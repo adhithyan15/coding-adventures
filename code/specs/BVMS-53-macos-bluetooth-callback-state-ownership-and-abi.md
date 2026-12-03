@@ -72,14 +72,18 @@ main-thread requirement before implementation is published.
 ## Callback-state ownership and borrow rules
 
 1. The link owns a stable `Rc<CallbackState>` containing the mutable CoreBluetooth
-   state behind `RefCell`. The Objective-C delegate stores only the
-   non-owning pointer returned by `Rc::as_ptr`; it does not own an `Rc` or form
-   a reference-count cycle.
-2. At callback entry, fetch `_state` on the owner thread and clone a strong
-   local `Rc` while the link's owner is known to remain live. Keep that `Rc`
-   across any foreign call that may reenter, so nested teardown cannot free
-   the allocation underneath the outer callback. Do not keep a
-   `&CoreBluetoothState`, `&mut CoreBluetoothState`, `Ref`, or `RefMut` live
+   state behind `RefCell`. A link-owned RAII registration guard holds a second
+   strong count created with `Rc::into_raw(Rc::clone(&owner))`; the delegate
+   stores that exact non-owning raw pointer. Do not use `Rc::as_ptr` as input
+   to `Rc::from_raw` or `Rc::increment_strong_count`: those APIs require the
+   pointer to originate from `Rc::into_raw`.
+2. At callback entry, fetch `_state` on the owner thread and acquire a local
+   strong `Rc` by incrementing the count represented by the registered
+   `into_raw` pointer, then reconstructing that one count with `Rc::from_raw`.
+   The registration guard must still own its strong count at this point. Keep
+   the callback-local `Rc` across any foreign call that may reenter, so nested
+   teardown cannot free the allocation underneath the outer callback. Do not
+   keep a `&CoreBluetoothState`, `&mut CoreBluetoothState`, `Ref`, or `RefMut` live
    across `objc_msgSend`, Objective-C retain/release, CoreFoundation calls, or
    `runMode:beforeDate:`. Borrowed closures return owned scalars, strings, or
    explicitly retained object handles only.
@@ -96,10 +100,11 @@ main-thread requirement before implementation is published.
    state access. Never dereference the earlier raw ivar value to decide if it
    is still registered. Do not hold a borrow while calling `retain`, `release`,
    a Foundation property, or a CoreBluetooth method.
-5. Off-main callbacks return before fetching the ivar. On the main queue,
-   callbacks and link methods are serialized by the owning thread; the design
-   relies on that documented queue choice and does not claim arbitrary-thread
-   callback safety.
+5. Off-main callbacks return before fetching the ivar. Callbacks and link
+   methods run on the same main thread, so they do not access state in
+   parallel; foreign calls may reenter them synchronously, which is why the
+   local `Rc` and fresh-registration checks are required. The design does not
+   claim arbitrary-thread callback safety.
 
 ### Notification copy without a live state borrow
 
@@ -141,8 +146,9 @@ or teardown.
 
 ## Delegate lifetime and teardown
 
-The raw pointer in `_state` is valid only while the link's owning `Rc` is live
-and the delegate remains registered. The implementation must:
+The raw pointer in `_state` is valid only while the link-owned registration
+guard still owns its `into_raw` strong count and the delegate remains
+registered. The implementation must:
 
 - clear `_state` before every detach, cancellation, delegate release, or error
   cleanup path that can relinquish the owner;
@@ -154,9 +160,10 @@ and the delegate remains registered. The implementation must:
   them using the correct foreign ABI;
 - clear `_state` in partial-construction cleanup whenever a delegate was
   created but manager setup failed; and
-- drop the final `Rc` only after the delegate can no longer retrieve its
-  pointer. Do not rely on cancellation completion to protect the Rust
-  allocation.
+- reclaim the registration count exactly once, using `Rc::from_raw` only after
+  `_state` is null and delegate teardown has completed; then drop the link's
+  owner `Rc`. Partial setup failures follow the same order. Do not rely on
+  cancellation completion to protect the Rust allocation.
 
 On the main thread, serialized callback delivery plus pointer clearing before
 foreign teardown calls means any reentrant callback during teardown sees a
@@ -203,6 +210,9 @@ test-only model. Run bounded tests on Linux for:
 
 - a wait/pump callback sequence where the callback can borrow state only after
   the outer owner borrow has ended;
+- raw-handle ownership counts proving registration, callback-local acquisition,
+  nested clearing, and final reclamation each transfer exactly one strong
+  count with no double `Rc::from_raw` or stale-pointer dereference;
 - borrow-conflict handling that latches a typed failure without panicking;
 - an outer callback whose nested foreign call clears registration and drops
   the link, then resumes using only its still-live local `Rc` and exits without
@@ -215,13 +225,14 @@ test-only model. Run bounded tests on Linux for:
 - the unchanged BVMS-50 terminal-error precedence over ready state and buffered
   data.
 
-Factor raw callback-handle cloning into a small platform-independent helper
-used by the adapter. Miri must exercise its unsafe `Rc::as_ptr` registration,
-strong-handle acquisition while the owner is live, and callback completion
-before the owner drops. Use the repository's reviewed Miri toolchain; if it is
-unavailable, report that tool gap explicitly instead of calling ordinary Rust
-tests a Miri pass. This establishes the helper's Rust ownership behavior only;
-it does not run CoreBluetooth, `objc_msgSend`, or the Objective-C delegate.
+Factor raw callback-handle management into a small platform-independent helper
+used by the adapter. Miri must exercise the actual `Rc::into_raw` registration,
+callback-local `increment_strong_count` plus matching `from_raw`, nested
+registration clear/reclamation, and owner/callback drop order. Use the
+repository's reviewed Miri toolchain; if it is unavailable, report that tool
+gap explicitly instead of calling ordinary Rust tests a Miri pass. This
+establishes the helper's Rust ownership behavior only; it does not run
+CoreBluetooth, `objc_msgSend`, or the Objective-C delegate.
 
 ### macOS no-radio runtime tests
 
