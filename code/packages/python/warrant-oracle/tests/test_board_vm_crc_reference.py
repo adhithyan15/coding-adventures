@@ -158,7 +158,7 @@ def run_controls() -> None:
             "-p", "coding_adventures_warrant_corpus_gen", "--bin", "warrant-corpus-gen", "--",
             "--warrant", cli_paths[0], "--profile", cli_paths[1], "--out", cli_paths[2],
         ]
-        # `run_command` owns the process group/tree and captures bounded output. Its
+        # `run_command` owns the process group/tree and captures output to temp files. Its
         # wrapper has no cwd parameter, so this constant Python shim changes cwd and
         # launches cargo with an argument vector, without involving a shell.
         launcher = [
