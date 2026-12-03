@@ -613,16 +613,16 @@ where
                     self.push(value, instruction_ip)?;
                 }
                 Op::JumpS8(offset) => {
-                    cursor.ip = jump_target(cursor.ip, offset, instruction_ip)?;
+                    cursor.ip = jump_target(cursor.ip, offset, code.len(), instruction_ip)?;
                 }
                 Op::JumpIfFalseS8(offset) => {
                     if !self.pop_bool(instruction_ip)? {
-                        cursor.ip = jump_target(cursor.ip, offset, instruction_ip)?;
+                        cursor.ip = jump_target(cursor.ip, offset, code.len(), instruction_ip)?;
                     }
                 }
                 Op::JumpIfTrueS8(offset) => {
                     if self.pop_bool(instruction_ip)? {
-                        cursor.ip = jump_target(cursor.ip, offset, instruction_ip)?;
+                        cursor.ip = jump_target(cursor.ip, offset, code.len(), instruction_ip)?;
                     }
                 }
                 Op::CallU8(capability_id) => self.call(capability_id as u16, instruction_ip)?,
@@ -1788,11 +1788,23 @@ fn require_dns_range(
     Ok(end)
 }
 
-fn jump_target(next_ip: usize, offset: i8, instruction_ip: usize) -> Result<usize, RuntimeError> {
-    checked_branch_target(next_ip, offset).ok_or(RuntimeError {
+fn jump_target(
+    next_ip: usize,
+    offset: i8,
+    code_len: usize,
+    instruction_ip: usize,
+) -> Result<usize, RuntimeError> {
+    let target = checked_branch_target(next_ip, offset).ok_or(RuntimeError {
         ip: instruction_ip,
         kind: RuntimeErrorKind::InvalidBytecode,
-    })
+    })?;
+    if target > code_len {
+        return Err(RuntimeError {
+            ip: instruction_ip,
+            kind: RuntimeErrorKind::InvalidBytecode,
+        });
+    }
+    Ok(target)
 }
 
 fn checked_branch_target(next_ip: usize, offset: i8) -> Option<usize> {
@@ -2416,6 +2428,69 @@ mod tests {
                 kind: RuntimeErrorKind::InvalidBytecode,
             })
         );
+        assert_eq!(cursor.ip, 2);
+    }
+
+    #[test]
+    fn run_code_slice_rejects_positive_targets_beyond_slice() {
+        let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
+        let mut cursor = RunCursor::new();
+
+        assert_eq!(
+            runtime.run_code_slice(&[0x30, 0x7f], &mut cursor, 1),
+            Err(RuntimeError {
+                ip: 0,
+                kind: RuntimeErrorKind::InvalidBytecode,
+            })
+        );
+        assert_eq!(cursor.ip, 2);
+
+        let mut legal_16_bit_code = vec![0x01; 32_755];
+        legal_16_bit_code[32_753..32_755].copy_from_slice(&[0x30, 0x7f]);
+        let mut narrow_cursor = RunCursor {
+            ip: 32_753,
+            ..RunCursor::new()
+        };
+        assert_eq!(
+            runtime.run_code_slice(&legal_16_bit_code, &mut narrow_cursor, 1),
+            Err(RuntimeError {
+                ip: 32_753,
+                kind: RuntimeErrorKind::InvalidBytecode,
+            })
+        );
+        assert_eq!(narrow_cursor.ip, 32_755);
+    }
+
+    #[test]
+    fn raw_conditional_jump_checks_out_of_slice_target_only_when_taken() {
+        let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
+        let mut taken_cursor = RunCursor::new();
+        assert_eq!(
+            runtime.run_code_slice(&[0x10, 0x31, 0x7f], &mut taken_cursor, 2),
+            Err(RuntimeError {
+                ip: 1,
+                kind: RuntimeErrorKind::InvalidBytecode,
+            })
+        );
+        assert_eq!(taken_cursor.ip, 3);
+
+        let mut untaken_cursor = RunCursor::new();
+        let report = runtime
+            .run_code_slice(&[0x11, 0x31, 0x7f], &mut untaken_cursor, 2)
+            .unwrap();
+        assert_eq!(report.status, RunStatus::Halted);
+        assert_eq!(untaken_cursor.ip, 3);
+    }
+
+    #[test]
+    fn run_code_slice_accepts_branch_to_exact_end_of_code() {
+        let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
+        let mut cursor = RunCursor::new();
+
+        let report = runtime
+            .run_code_slice(&[0x30, 0x00], &mut cursor, 1)
+            .unwrap();
+        assert_eq!(report.status, RunStatus::Halted);
         assert_eq!(cursor.ip, 2);
     }
 

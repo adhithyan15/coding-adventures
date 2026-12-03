@@ -15,7 +15,7 @@ long-lived cursor cannot change the work allowed by a slice.
 
 The `tests/validation.rs` integration suite checks public runtime error paths
 and finite input boundaries independently of the decoder/runtime implementation.
-The scoped LLVM coverage run exercised 834 of 988 lines in `src/lib.rs`; this
+The scoped LLVM coverage run exercised 839 of 993 lines in `src/lib.rs`; this
 line metric is not a proof over all bytecode inputs.
 The finite opcode, operand-truncation, GPIO-mode, byte-buffer, cursor, handle,
 and HAL-refusal domains are described in `../../../specs/BVM03-board-vm-rust-runtime.md`.
