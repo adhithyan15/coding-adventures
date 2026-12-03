@@ -18,6 +18,7 @@ import json
 import os
 import shutil
 import signal
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -129,7 +130,21 @@ _sleep = time.sleep  # indirection so tests do not wait
 def _is_transient(error: BaseException) -> bool:
     if isinstance(error, urllib.error.HTTPError):
         return error.code == 429 or 500 <= error.code < 600
+    # A certificate the client refuses is a security verdict (or an attack in
+    # progress), not network noise: never retry it.
+    if isinstance(error, ssl.CertificateError) or isinstance(
+        getattr(error, "reason", None), ssl.CertificateError
+    ):
+        return False
     return isinstance(error, (urllib.error.URLError, TimeoutError, ConnectionError))
+
+
+def _describe(error: BaseException) -> str:
+    """Exception class plus a bounded, printable repr: server-supplied reason
+    text never reaches the CI log raw (no control characters, no flooding)."""
+    if isinstance(error, urllib.error.HTTPError):
+        return f"HTTPError {error.code}"
+    return f"{type(error).__name__}: {str(error)!r}"[:200]
 
 
 def _fetch_with_retry(url: str, *, read_limit: int, label: str) -> bytes:
@@ -142,10 +157,13 @@ def _fetch_with_retry(url: str, *, read_limit: int, label: str) -> bytes:
         except Exception as error:  # classified by _is_transient just below
             if not _is_transient(error) or attempt == _DOWNLOAD_ATTEMPTS:
                 raise
+            if isinstance(error, urllib.error.HTTPError):
+                error.close()  # release the error response before waiting
             delay = _DOWNLOAD_BACKOFF_SECONDS[attempt - 1]
             print(
                 f"Unicode download of {label} failed transiently "
-                f"(attempt {attempt}/{_DOWNLOAD_ATTEMPTS}): {error}; retrying in {delay:g}s",
+                f"(attempt {attempt}/{_DOWNLOAD_ATTEMPTS}): {_describe(error)}; "
+                f"retrying in {delay:g}s",
                 file=sys.stderr,
             )
             _sleep(delay)

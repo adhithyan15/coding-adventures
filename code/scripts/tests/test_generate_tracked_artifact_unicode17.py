@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import signal
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -209,6 +210,33 @@ class UnicodeDownloadBoundaryTests(unittest.TestCase):
             self._download_abc()
         self.assertEqual(open_mock.call_count, 1)
         sleep_mock.assert_not_called()
+
+    def test_download_never_retries_a_certificate_failure(self) -> None:
+        cert = urllib.error.URLError(ssl.SSLCertVerificationError(1, "certificate verify failed"))
+        with (
+            mock.patch.object(generator._HTTPS_OPENER, "open", side_effect=[cert]) as open_mock,
+            mock.patch.object(generator, "_sleep") as sleep_mock,
+            self.assertRaises(urllib.error.URLError),
+        ):
+            self._download_abc()
+        self.assertEqual(open_mock.call_count, 1)
+        sleep_mock.assert_not_called()
+
+    def test_retry_log_line_is_bounded_and_escapes_server_text(self) -> None:
+        url = "https://www.unicode.org/test.txt"
+        noisy = urllib.error.URLError("bad\r\nInjected: header" + "x" * 500)
+        with (
+            mock.patch.object(
+                generator._HTTPS_OPENER, "open", side_effect=[noisy, _Response(url, b"abc")]
+            ),
+            mock.patch.object(generator, "_sleep"),
+            mock.patch("sys.stderr") as stderr,
+        ):
+            self.assertEqual(self._download_abc(), b"abc")
+        logged = "".join(call.args[0] for call in stderr.write.call_args_list)
+        self.assertNotIn("\r", logged)
+        self.assertEqual(logged.count("\n"), 1)  # print's own newline only
+        self.assertLess(len(logged), 400)
 
     def test_download_never_retries_an_integrity_failure(self) -> None:
         # Wrong bytes are a verdict about the content, not network noise: one
