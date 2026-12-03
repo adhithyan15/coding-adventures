@@ -33,3 +33,9 @@ class TransitionRecord {
 }
 
 String transitionKey(String state, String event) => '$state\u0000$event';
+
+/// Split a [transitionKey] back into `(source, event)`.
+(String, String) splitTransitionKey(String key) {
+  final sep = key.indexOf('\u0000');
+  return (key.substring(0, sep), key.substring(sep + 1));
+}

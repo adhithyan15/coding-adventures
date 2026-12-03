@@ -1,5 +1,7 @@
 import 'package:coding_adventures_directed_graph/directed_graph.dart';
 
+import 'definition_codec.dart';
+import 'definitions.dart';
 import 'dfa.dart';
 import 'types.dart';
 
@@ -224,6 +226,74 @@ class NFA {
     );
   }
 
+  /// Export this NFA into the canonical typed definition model.
+  StateMachineDefinition toDefinition(String name) {
+    return StateMachineDefinition(
+      name: name,
+      kind: MachineKind.nfa,
+      initial: _initial,
+      alphabet: sortedStrings(_alphabet),
+      states: [
+        for (final id in sortedStrings(_states))
+          StateDefinition(
+            id: id,
+            initial: id == _initial,
+            accepting: _accepting.contains(id),
+          ),
+      ],
+      transitions: [
+        for (final entry in _transitions.entries)
+          _exportTransition(entry.key, entry.value),
+      ],
+    );
+  }
+
+  /// Import a typed NFA definition into an executable NFA.
+  ///
+  /// Repeated `(from, on)` entries merge into one target set, matching the
+  /// mathematical transition function.
+  factory NFA.fromDefinition(StateMachineDefinition definition) {
+    if (definition.kind != MachineKind.nfa) {
+      throw StateMachineDefinitionError(
+          'Definition kind mismatch: expected ${MachineKind.nfa.asString}, '
+          'found ${definition.kind.asString}');
+    }
+    final sets = definitionStateSets(definition);
+    final alphabet = uniqueStringSet('alphabet', definition.alphabet);
+    if (definition.stackAlphabet.isNotEmpty ||
+        definition.initialStack != null) {
+      throw const StateMachineDefinitionError(
+          'NFA definitions must not declare stack alphabet or initial stack');
+    }
+    final transitions = <String, Set<String>>{};
+    for (final transition in definition.transitions) {
+      ensureTransitionStates(sets.states, transition);
+      rejectStackEffects('NFA', transition);
+      if (transition.to.isEmpty) {
+        throw StateMachineDefinitionError(
+            "NFA transition from '${transition.from}' must have at least one "
+            'target');
+      }
+      final on = transition.on;
+      final String event;
+      if (on == null) {
+        event = EPSILON;
+      } else if (on.isEmpty) {
+        throw const StateMachineDefinitionError(
+            'NFA transition events must use None for epsilon, not an empty '
+            'string');
+      } else {
+        ensureKnownEvent(alphabet, on);
+        event = on;
+      }
+      transitions
+          .putIfAbsent(transitionKey(transition.from, event), () => <String>{})
+          .addAll(transition.to);
+    }
+    return NFA(
+        sets.states, alphabet, transitions, sets.initial, sets.accepting);
+  }
+
   String toDot() {
     final lines = <String>[
       'digraph NFA {',
@@ -268,6 +338,15 @@ class NFA {
     lines.add('}');
     return lines.join('\n');
   }
+}
+
+TransitionDefinition _exportTransition(String key, Set<String> targets) {
+  final parts = splitTransitionKey(key);
+  return TransitionDefinition(
+    from: parts.$1,
+    on: parts.$2 == EPSILON ? null : parts.$2,
+    to: sortedStrings(targets),
+  );
 }
 
 String stateSetName(Set<String> states) {

@@ -1,3 +1,6 @@
+import 'definition_codec.dart';
+import 'definitions.dart';
+
 class PDATransition {
   const PDATransition({
     required this.source,
@@ -235,6 +238,108 @@ class PushdownAutomaton {
     _currentState = _initial;
     _stack = <String>[_initialStackSymbol];
     _trace.clear();
+  }
+
+  /// Export this PDA into the canonical typed definition model.
+  StateMachineDefinition toDefinition(String name) {
+    return StateMachineDefinition(
+      name: name,
+      kind: MachineKind.pda,
+      initial: _initial,
+      initialStack: _initialStackSymbol,
+      alphabet: sortedStrings(_inputAlphabet),
+      stackAlphabet: sortedStrings(_stackAlphabet),
+      states: [
+        for (final id in sortedStrings(_states))
+          StateDefinition(
+            id: id,
+            initial: id == _initial,
+            accepting: _accepting.contains(id),
+          ),
+      ],
+      transitions: [
+        for (final transition in _transitions)
+          TransitionDefinition(
+            from: transition.source,
+            on: transition.event,
+            to: [transition.target],
+            stackPop: transition.stackRead,
+            stackPush: List<String>.of(transition.stackPush),
+          ),
+      ],
+    );
+  }
+
+  /// Import a typed PDA definition into an executable deterministic PDA.
+  factory PushdownAutomaton.fromDefinition(StateMachineDefinition definition) {
+    if (definition.kind != MachineKind.pda) {
+      throw StateMachineDefinitionError(
+          'Definition kind mismatch: expected ${MachineKind.pda.asString}, '
+          'found ${definition.kind.asString}');
+    }
+    final sets = definitionStateSets(definition);
+    final alphabet = uniqueStringSet('alphabet', definition.alphabet);
+    final stackAlphabet =
+        uniqueStringSet('stack_alphabet', definition.stackAlphabet);
+    final initialStack = definition.initialStack;
+    if (initialStack == null) {
+      throw const StateMachineDefinitionError(
+          'PDA definitions must declare initial_stack');
+    }
+    ensureKnownStackSymbol('initial_stack', stackAlphabet, initialStack);
+    final transitions = <PDATransition>[];
+    for (final transition in definition.transitions) {
+      ensureTransitionStates(sets.states, transition);
+      final target = singleTarget('PDA', transition);
+      final on = transition.on;
+      if (on != null) ensureKnownEvent(alphabet, on);
+      final stackRead = transition.stackPop;
+      if (stackRead == null) {
+        throw StateMachineDefinitionError(
+            "PDA transition from '${transition.from}' on "
+            "'${eventLabel(transition)}' must declare stack_pop");
+      }
+      ensureKnownStackSymbol('stack_pop', stackAlphabet, stackRead);
+      for (final symbol in transition.stackPush) {
+        ensureKnownStackSymbol('stack_push', stackAlphabet, symbol);
+      }
+      transitions.add(PDATransition(
+        source: transition.from,
+        event: on,
+        stackRead: stackRead,
+        target: target,
+        stackPush: List<String>.of(transition.stackPush),
+      ));
+    }
+    _rejectDuplicateIndexKeys(transitions);
+    return PushdownAutomaton(
+      sets.states,
+      alphabet,
+      stackAlphabet,
+      transitions,
+      sets.initial,
+      initialStack,
+      sets.accepting,
+    );
+  }
+}
+
+/// Reject duplicate `(source, event, stackRead)` triples with the
+/// definition-channel error, matching the reference constructor.
+void _rejectDuplicateIndexKeys(List<PDATransition> transitions) {
+  final seen = <String>{};
+  for (final transition in transitions) {
+    final key = _transitionKey(
+        transition.source, transition.event, transition.stackRead);
+    if (!seen.add(key)) {
+      final event = transition.event == null
+          ? 'None'
+          : 'Some(${debugEscape(transition.event!)})';
+      throw StateMachineDefinitionError(
+          'Duplicate transition for (${transition.source}, $event, '
+          '${debugEscape(transition.stackRead)}) -- this PDA must be '
+          'deterministic');
+    }
   }
 }
 

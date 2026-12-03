@@ -1,5 +1,7 @@
 import 'package:coding_adventures_directed_graph/directed_graph.dart';
 
+import 'definition_codec.dart';
+import 'definitions.dart';
 import 'types.dart';
 
 class DFA {
@@ -309,6 +311,69 @@ class DFA {
     }
 
     return lines.join('\n');
+  }
+
+  /// Export this DFA into the canonical typed definition model.
+  StateMachineDefinition toDefinition(String name) {
+    return StateMachineDefinition(
+      name: name,
+      kind: MachineKind.dfa,
+      initial: _initial,
+      alphabet: sortedStrings(_alphabet),
+      states: [
+        for (final id in sortedStrings(_states))
+          StateDefinition(
+            id: id,
+            initial: id == _initial,
+            accepting: _accepting.contains(id),
+          ),
+      ],
+      transitions: [
+        for (final entry in _transitions.entries)
+          TransitionDefinition(
+            from: entry.key.substring(0, entry.key.indexOf('\u0000')),
+            on: entry.key.substring(entry.key.indexOf('\u0000') + 1),
+            to: [entry.value],
+          ),
+      ],
+    );
+  }
+
+  /// Import a typed DFA definition into an executable DFA.
+  factory DFA.fromDefinition(StateMachineDefinition definition) {
+    if (definition.kind != MachineKind.dfa) {
+      throw StateMachineDefinitionError(
+          'Definition kind mismatch: expected ${MachineKind.dfa.asString}, '
+          'found ${definition.kind.asString}');
+    }
+    final sets = definitionStateSets(definition);
+    final alphabet = uniqueStringSet('alphabet', definition.alphabet);
+    if (definition.stackAlphabet.isNotEmpty ||
+        definition.initialStack != null) {
+      throw const StateMachineDefinitionError(
+          'DFA definitions must not declare stack alphabet or initial stack');
+    }
+    final transitions = <String, String>{};
+    for (final transition in definition.transitions) {
+      ensureTransitionStates(sets.states, transition);
+      rejectStackEffects('DFA', transition);
+      final event = transition.on;
+      if (event == null) {
+        throw const StateMachineDefinitionError(
+            'DFA definitions must not contain epsilon transitions');
+      }
+      ensureKnownEvent(alphabet, event);
+      final target = singleTarget('DFA', transition);
+      final key = transitionKey(transition.from, event);
+      if (transitions.containsKey(key)) {
+        throw StateMachineDefinitionError(
+            'DFA definition has duplicate transition for '
+            '(${transition.from}, $event)');
+      }
+      transitions[key] = target;
+    }
+    return DFA(
+        sets.states, alphabet, transitions, sets.initial, sets.accepting);
   }
 
   List<List<String>> toTable() {
