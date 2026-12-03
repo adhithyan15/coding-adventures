@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
-import pytest
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from logic_engine import atom, goal_as_term, logic_list, relation, solve_all, term
 from prolog_core import iso_operator_table
 
@@ -71,11 +76,11 @@ class TestIsoParser:
         ) == [atom("bart"), atom("lisa")]
 
     def test_parse_iso_program_rejects_queries(self) -> None:
-        with pytest.raises(PrologParseError, match="expected only clauses"):
+        with _raises(PrologParseError, match="expected only clauses"):
             parse_iso_program("?- true.\n")
 
     def test_parse_iso_query_rejects_clauses(self) -> None:
-        with pytest.raises(PrologParseError, match="expected only a query"):
+        with _raises(PrologParseError, match="expected only a query"):
             parse_iso_query("parent(homer, bart).\n")
 
     def test_parse_iso_query_helper(self) -> None:
@@ -158,3 +163,51 @@ class TestIsoParser:
         assert solve_all(parsed.program, query.variables["Input"], query.goal) == [
             logic_list(["a", "b"]),
         ]
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all iso-prolog-parser tests into a deterministic ``Suite``."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("Test") and isinstance(obj, type):
+            for method_name, member in obj.__dict__.items():
+                if method_name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, m: str = method_name) -> None:
+                        getattr(cls(), m)()
+
+                    suite.add(f"{obj.__name__}.{method_name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

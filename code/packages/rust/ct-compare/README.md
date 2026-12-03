@@ -135,8 +135,13 @@ WIR-level trace proofs and the assurance report remain later VER26 steps.
 - `assurance_report.json` is *computed* from those manifests and cross-checked by
   `ca-assurance-report --check`; it contains no hand-written numbers.
 
-Proof labels are the bound actually discharged (`bounded(128)`; `proved` only for
-`ct_eq_u64`). Every certificate is a trivial miter-collapsed refutation.
+Proof labels are the bound actually discharged (`bounded(128)`; the generator
+label `proved` appears only for `ct_eq_u64`). Read that label with its context:
+it is rung R0, backed by a DRAT certificate of kind `trivial-miter` (a
+miter-collapsed refutation), and it rests on 53 listed assumptions
+(`assurance_report.json`, claim `ct_eq_u64_soundness`). The computed release
+rung is `checked`, not proved, and the report verdict is `report-only`. This
+is not a kernel-checked proof.
 
 ## Runtime capability conformance (VER08b)
 
@@ -178,7 +183,7 @@ Today:
 | Claim | Generator label | Computed rung |
 |---|---|---|
 | `ct_eq`, `ct_eq_fixed`, `ct_select_bytes` | `bounded(128)` | `bounded(128)` |
-| `ct_eq_u64` | `proved` | `checked`: 20 of this repository's own tool assumptions are still open |
+| `ct_eq_u64` | `proved` (rung R0, trivial-miter DRAT certificate, 53 assumptions) | `checked`: 20 of this repository's own tool assumptions are still open |
 
 The release tier is **Tested** (version 0.x): the report verdict is
 `report-only` (E2 not live, five unapproved exemptions), which caps every

@@ -39,6 +39,7 @@ void main() {
 ## Building and Testing
 
 ```bash
-dart pub get
-dart test
+dart pub get --offline
+dart run test/hostile_headers_test.dart
+dart run test/lzss_test.dart
 ```

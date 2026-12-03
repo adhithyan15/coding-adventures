@@ -1108,14 +1108,11 @@ jobs:
           # lesson could be filed twice without git ever seeing a collision.
           python3 code/scripts/lessons.py validate
           python3 -m unittest discover -s code/scripts/tests -p 'test_lessons.py'
-          # PF-003: the portfolio statistics are counted from git and committed;
-          # a hand edit or a script change that forgets to regenerate fails here.
-          python3 -I code/scripts/portfolio_stats.py --check
-          python3 -m unittest discover -s code/scripts/tests -p 'test_portfolio_stats.py'
-          # PF-020b: the package pages' data is computed from git (README text,
-          # manifests, floor checks, the release gate's rung) and committed.
-          python3 -I code/scripts/portfolio_packages.py --check
-          python3 -m unittest discover -s code/scripts/tests -p 'test_portfolio_packages.py'
+          # Portfolio checks (benchmark-content guard, privacy lint, ...). Each
+          # is one file in code/scripts/portfolio_checks.d/; add a check there,
+          # never here: a ci.yml edit runs every CI gate (the full macOS matrix).
+          python3 code/scripts/portfolio_checks.py
+          python3 -m unittest discover -s code/scripts/tests -p 'test_portfolio_checks.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_cargo_lockfiles.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_kiln_selected_success_output_ci.py'
           # Every BUILD must install with `npm ci`, and every lock it relies
@@ -1452,7 +1449,7 @@ jobs:
         shell: bash
         run: |
           python3 code/scripts/generate_phy00_phy01_dart_fixtures.py --check
-          (cd code/packages/dart/trig && dart pub get && dart test test/conformance_fixture_test.dart)
+          (cd code/packages/dart/trig && dart pub get && dart run test/conformance_fixture_test.dart)
           (cd code/packages/dart/wave && dart pub get && dart test test/conformance_fixture_test.dart)
 
   # ── Job 3: D18F six-language message conformance ───────────────
@@ -4733,23 +4730,38 @@ jobs:
           elif [ "$RUNNER_OS" = "macOS" ]; then
             brew install qpdf
           else
-            # The community Chocolatey feed answers 504 often enough to fail
-            # a required job outright, and when it does choco installs
-            # "0/0 packages" and EXITS 0, so its status says nothing. Judge
-            # by the result instead: retry until qpdf is actually on PATH,
-            # three attempts with a growing pause. A feed that stays down
-            # still fails below, at `qpdf --version`, naming qpdf -- loud,
-            # not skipped.
-            for attempt in 1 2 3; do
-              choco install qpdf -y --no-progress || true
-              if command -v qpdf >/dev/null 2>&1; then break; fi
-              if [ "$attempt" -lt 3 ]; then
-                echo "choco attempt $attempt did not install qpdf; retrying in $((attempt * 30))s"
-                sleep $((attempt * 30))
-              fi
-            done
+            # The Chocolatey community feed has repeatedly returned 504 for
+            # qpdf 12.4.2. Use qpdf's fixed MSVC x64 release asset so the PDF
+            # oracle remains independent and available without a package-feed
+            # lookup. Verify the release digest before extracting any files.
+            qpdf_version=12.4.2
+            qpdf_sha256=db87077e683630c1217e0e8f9a20a9749d952ab676e881c3689187763a5de25d
+            qpdf_url="https://github.com/qpdf/qpdf/releases/download/v${qpdf_version}/qpdf-${qpdf_version}-msvc64.zip"
+            qpdf_root="$(cygpath -u "$RUNNER_TEMP")/qpdf-${qpdf_version}"
+            qpdf_archive="${qpdf_root}.zip"
+            mkdir -p "$qpdf_root"
+            curl --fail --location --retry 3 --retry-all-errors \
+              --connect-timeout 20 --max-time 180 \
+              --output "$qpdf_archive" "$qpdf_url"
+            printf '%s  %s\n' "$qpdf_sha256" "$qpdf_archive" | sha256sum --check --strict
+            unzip -q -o "$qpdf_archive" -d "$qpdf_root"
+            qpdf_bin="$qpdf_root/qpdf-${qpdf_version}-msvc64/bin"
+            test -x "$qpdf_bin/qpdf.exe"
+            export PATH="$qpdf_bin:$PATH"
+            # GitHub's path file needs a native Windows path, while Bash needs
+            # the cygpath form above for this step.
+            cygpath -w "$qpdf_bin" >> "$GITHUB_PATH"
           fi
-          qpdf --version
+          qpdf_output="$(qpdf --version)"
+          printf '%s\n' "$qpdf_output"
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            qpdf_first_line="${qpdf_output%%$'\n'*}"
+            qpdf_first_line="${qpdf_first_line%$'\r'}"
+            if [ "$qpdf_first_line" != "qpdf version ${qpdf_version}" ]; then
+              echo "expected qpdf ${qpdf_version}, got: $qpdf_first_line" >&2
+              exit 1
+            fi
+          fi
 
       # qpdf proves the file is well FORMED. It cannot prove the page is the
       # right way up: an upside-down page is structurally perfect, and PDF's

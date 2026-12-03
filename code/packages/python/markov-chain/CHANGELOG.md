@@ -4,6 +4,7 @@
 
 ### Changed
 
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_markov_chain.py`).
 - Canonical and Windows BUILD fronts now recreate a pinned Python 3.13
   package-local environment, install the local graph dependency chain, and run
   Ruff, formatting, strict MyPy, and pytest through its explicit interpreter.

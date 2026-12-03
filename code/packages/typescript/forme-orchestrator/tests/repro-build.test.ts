@@ -13,7 +13,7 @@
  * `ctx.time.nowMs()` sees the same frozen value the run hook saw).
  */
 
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi } from "./test-helpers.js";
 import {
   KERNEL_API_VERSION,
   Kinds,

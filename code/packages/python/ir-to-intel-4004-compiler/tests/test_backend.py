@@ -11,7 +11,7 @@ We also test the module-level convenience functions: validate() and generate_asm
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 from compiler_ir import (
     IDGenerator,
     IrDataDecl,
@@ -205,13 +205,13 @@ class TestBackendValidationErrors:
     def test_load_word_raises_validation_error(self) -> None:
         """A program with LOAD_WORD should raise IrValidationError."""
         backend = Intel4004Backend()
-        with pytest.raises(IrValidationError):
+        with raises(IrValidationError):
             backend.compile(make_invalid_prog())
 
     def test_validation_error_message_is_informative(self) -> None:
         """The raised error's message should mention the violated rule."""
         backend = Intel4004Backend()
-        with pytest.raises(IrValidationError) as exc_info:
+        with raises(IrValidationError) as exc_info:
             backend.compile(make_invalid_prog())
         msg = exc_info.value.message
         assert "no_word_ops" in exc_info.value.rule or "no_word_ops" in msg
@@ -222,7 +222,7 @@ class TestBackendValidationErrors:
         prog = IrProgram(entry_label="_start")
         prog.add_data(IrDataDecl(label="big", size=300, init=0))
         prog.add_instruction(IrInstruction(IrOp.HALT, [], id=0))
-        with pytest.raises(IrValidationError):
+        with raises(IrValidationError):
             backend.compile(prog)
 
     def test_multiple_errors_combined_in_one_exception(self) -> None:
@@ -238,7 +238,7 @@ class TestBackendValidationErrors:
                 id=g.next(),
             )
         )  # no_word_ops
-        with pytest.raises(IrValidationError) as exc_info:
+        with raises(IrValidationError) as exc_info:
             backend.compile(prog)
         msg = exc_info.value.message
         assert "no_word_ops" in msg or "LOAD_WORD" in msg
@@ -319,8 +319,8 @@ class TestExactAssembly:
         assert "JCN 0x4, done" in asm
         assert "JUN loop_top" in asm
 
-    def test_syscall_program_does_not_crash(self) -> None:
-        """A program using SYSCALL should not raise during codegen."""
+    def test_syscall_program_is_a_compile_error(self) -> None:
+        """SYSCALL has no 4004 lowering, so it must fail instead of vanishing."""
         g = IDGenerator()
         prog = IrProgram(entry_label="_start")
         prog.add_instruction(IrInstruction(IrOp.LABEL, [IrLabel("_start")], id=-1))
@@ -328,9 +328,8 @@ class TestExactAssembly:
             IrInstruction(IrOp.SYSCALL, [IrImmediate(1)], id=g.next())
         )
         prog.add_instruction(IrInstruction(IrOp.HALT, [], id=g.next()))
-        backend = Intel4004Backend()
-        asm = backend.compile(prog)
-        assert "syscall" in asm.lower() or "WRITE" in asm
+        with raises(IrValidationError):
+            Intel4004Backend().compile(prog)
 
     def test_subroutine_call_and_return(self) -> None:
         """A program with CALL+RET should produce JMS and BBL 0."""

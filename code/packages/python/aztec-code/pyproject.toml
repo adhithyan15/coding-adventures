@@ -16,7 +16,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "pytest-cov>=5.0", "ruff>=0.4", "mypy>=1.10"]
+dev = ["ruff>=0.4", "mypy>=1.10"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/aztec_code"]
@@ -38,14 +38,3 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 # Tests don't need return-type annotations on methods.
 "tests/**" = ["ANN201", "ANN001", "ANN202"]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-addopts = "--cov=aztec_code --cov-report=term-missing --cov-fail-under=90"
-
-[tool.coverage.run]
-source = ["src/aztec_code"]
-
-[tool.coverage.report]
-fail_under = 90
-show_missing = true

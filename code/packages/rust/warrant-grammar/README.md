@@ -1,5 +1,8 @@
 # warrant-grammar
 
+See the [Boolean source showcase](examples/source-showcase/) for one checked
+Warrant definition emitted and executed in six languages.
+
 Canonical Warrant v0/v1 grammar data for [VER04 P006a](../../../specs/VER04-warrant-language.md#11-grammar-artifacts-and-syntax-corpus-staging-p006).
 The existing grammar-tools compiler turns the repository's `.tokens` and
 `.grammar` files into native Rust structures committed in `src/`.
@@ -294,6 +297,16 @@ The faults `ignore-limit`, `off-by-one-limit`, `limit-after-alloc` and
 wasteful and a capped subject is the pilot (`wxh_evidence`, `wxh_vulnerable`,
 `wxh_wasteful`, `wxh_caps*`); no `lz*` API is touched.
 
+WX-H generated runners opt into healthy-worker retirement before the terminal
+TAP result and manifest. On Windows the idle worker uses a stop latch and
+50 ms receive waits; the supervisor verifies actual OS-thread termination and
+joins within a separate five-second cleanup cap. A cleanup failure withholds
+the final TAP point and manifest. Calls already abandoned for timeout or an
+allocation-cap trip are never joined. This is a Windows-only shutdown guarantee;
+the other platforms retain their existing exit behavior. Existing adopter
+harnesses need regeneration after the final Warrant source freeze to receive
+the updated runner.
+
 ## Warrant v1: pinned external tables (VER04j WX-E)
 
 ```text
@@ -424,6 +437,17 @@ also changes the case *set* of a `List` of byte strings).
 until S13.
 
 ## Tests and regeneration
+
+`tests/d197_single_transition_evidence.rs` is a fixture-only check of one generated
+claim's actual native transition count. It runs an unfiltered `run_main`, checks the
+writer's fresh manifest, and uses bounded reader/judge subprocesses for duplicate-call
+and exact fault controls. It does not change generator behavior or provide adopter
+evidence. Run the focused fixture and exact regeneration check with:
+
+```sh
+cargo test -p coding_adventures_warrant_grammar --test d197_single_transition_evidence
+cargo test -p coding_adventures_warrant_grammar --test d197_single_transition_regen
+```
 
 From the Rust workspace:
 

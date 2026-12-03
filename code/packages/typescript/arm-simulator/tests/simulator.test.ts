@@ -2,7 +2,7 @@
  * Tests for the ARM simulator.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { formatPipeline } from "@coding-adventures/cpu-simulator";
 import {
   ARMDecoder,
@@ -161,7 +161,7 @@ describe("TestARMSimulator", () => {
     expect(trace.fetch.pc).toBe(0);
     expect(trace.decode.mnemonic).toBe("mov");
     expect(trace.decode.fields["imm"]).toBe(7);
-    expect(trace.execute.registersChanged).toHaveProperty("R0");
+    expect(Object.prototype.hasOwnProperty.call(trace.execute.registersChanged, "R0")).toBe(true);
     expect(trace.execute.registersChanged["R0"]).toBe(7);
   });
 

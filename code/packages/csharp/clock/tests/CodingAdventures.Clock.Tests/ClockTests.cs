@@ -1,20 +1,57 @@
+using System.Text;
+using CodingAdventures.TestBootstrap.L0;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
+
 namespace CodingAdventures.Clock.Tests;
 
-public sealed class ClockTests
+public static class ClockTests
 {
-    [Fact]
-    public void ClockStartsInKnownState()
+    public static int Main(string[] args)
+    {
+        try
+        {
+            Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        }
+        catch (IOException)
+        {
+            // RunMain handles stdout usability checks.
+        }
+
+        return RunMain.Run(BuildSuite(), args);
+    }
+
+    public static Suite BuildSuite()
+    {
+        Suite suite = new();
+        suite.Add("clock/clock-starts-in-known-state", _ => { ClockStartsInKnownState(); return Verdict.Pass; });
+        suite.Add("clock/tick-alternates-edges-and-cycles", _ => { TickAlternatesEdgesAndCycles(); return Verdict.Pass; });
+        suite.Add("clock/full-cycle-returns-rising-then-falling", _ => { FullCycleReturnsRisingThenFalling(); return Verdict.Pass; });
+        suite.Add("clock/run-produces-two-edges-per-cycle", _ => { RunProducesTwoEdgesPerCycle(); return Verdict.Pass; });
+        suite.Add("clock/listeners-receive-edges-and-can-be-removed", _ => { ListenersReceiveEdgesAndCanBeRemoved(); return Verdict.Pass; });
+        suite.Add("clock/reset-preserves-listeners-and-frequency", _ => { ResetPreservesListenersAndFrequency(); return Verdict.Pass; });
+        suite.Add("clock/period-uses-frequency/1mhz", _ => { PeriodUsesFrequency(1_000_000, 1000.0); return Verdict.Pass; });
+        suite.Add("clock/period-uses-frequency/1ghz", _ => { PeriodUsesFrequency(1_000_000_000, 1.0); return Verdict.Pass; });
+        suite.Add("clock/clock-rejects-invalid-frequency", _ => { ClockRejectsInvalidFrequency(); return Verdict.Pass; });
+        suite.Add("clock/divider-produces-output-cycles-from-rising-edges", _ => { DividerProducesOutputCyclesFromRisingEdges(); return Verdict.Pass; });
+        suite.Add("clock/divider-rejects-invalid-divisor/0", _ => { DividerRejectsInvalidDivisor(0); return Verdict.Pass; });
+        suite.Add("clock/divider-rejects-invalid-divisor/1", _ => { DividerRejectsInvalidDivisor(1); return Verdict.Pass; });
+        suite.Add("clock/divider-rejects-invalid-divisor/minus-1", _ => { DividerRejectsInvalidDivisor(-1); return Verdict.Pass; });
+        suite.Add("clock/multi-phase-clock-rotates-one-active-phase", _ => { MultiPhaseClockRotatesOneActivePhase(); return Verdict.Pass; });
+        suite.Add("clock/multi-phase-clock-rejects-invalid-phase-counts", _ => { MultiPhaseClockRejectsInvalidPhaseCounts(); return Verdict.Pass; });
+        return suite;
+    }
+
+    private static void ClockStartsInKnownState()
     {
         var clock = new Clock();
 
-        Assert.Equal(1_000_000, clock.FrequencyHz);
-        Assert.Equal(0, clock.Cycle);
-        Assert.Equal(0, clock.Value);
-        Assert.Equal(0, clock.TotalTicks);
+        Expect(clock.FrequencyHz).ToBe(1_000_000L);
+        Expect(clock.Cycle).ToBe(0L);
+        Expect(clock.Value).ToBe(0);
+        Expect(clock.TotalTicks).ToBe(0L);
     }
 
-    [Fact]
-    public void TickAlternatesEdgesAndCycles()
+    private static void TickAlternatesEdgesAndCycles()
     {
         var clock = new Clock();
 
@@ -22,40 +59,37 @@ public sealed class ClockTests
         var second = clock.Tick();
         var third = clock.Tick();
 
-        Assert.Equal(new ClockEdge(1, 1, true, false), first);
-        Assert.Equal(new ClockEdge(1, 0, false, true), second);
-        Assert.Equal(new ClockEdge(2, 1, true, false), third);
-        Assert.Equal(3, clock.TotalTicks);
+        Expect(first).ToBe(new ClockEdge(1, 1, true, false));
+        Expect(second).ToBe(new ClockEdge(1, 0, false, true));
+        Expect(third).ToBe(new ClockEdge(2, 1, true, false));
+        Expect(clock.TotalTicks).ToBe(3L);
     }
 
-    [Fact]
-    public void FullCycleReturnsRisingThenFalling()
+    private static void FullCycleReturnsRisingThenFalling()
     {
         var clock = new Clock();
 
         var (rising, falling) = clock.FullCycle();
 
-        Assert.True(rising.IsRising);
-        Assert.True(falling.IsFalling);
-        Assert.Equal(0, clock.Value);
-        Assert.Equal(1, clock.Cycle);
-        Assert.Equal(2, clock.TotalTicks);
+        Expect(rising.IsRising).ToBeTrue();
+        Expect(falling.IsFalling).ToBeTrue();
+        Expect(clock.Value).ToBe(0);
+        Expect(clock.Cycle).ToBe(1L);
+        Expect(clock.TotalTicks).ToBe(2L);
     }
 
-    [Fact]
-    public void RunProducesTwoEdgesPerCycle()
+    private static void RunProducesTwoEdgesPerCycle()
     {
         var clock = new Clock();
 
         var edges = clock.Run(5);
 
-        Assert.Equal(10, edges.Count);
-        Assert.Equal(5, clock.Cycle);
-        Assert.Empty(clock.Run(0));
+        Expect(edges.Count).ToBe(10);
+        Expect(clock.Cycle).ToBe(5L);
+        Expect(clock.Run(0)).ToHaveLength(0);
     }
 
-    [Fact]
-    public void ListenersReceiveEdgesAndCanBeRemoved()
+    private static void ListenersReceiveEdgesAndCanBeRemoved()
     {
         var clock = new Clock();
         var received = new List<ClockEdge>();
@@ -66,12 +100,11 @@ public sealed class ClockTests
         clock.UnregisterListener(Listener);
         clock.Tick();
 
-        Assert.Equal(4, received.Count);
-        Assert.Throws<ArgumentException>(() => clock.UnregisterListener(Listener));
+        Expect(received.Count).ToBe(4);
+        Expect(() => clock.UnregisterListener(Listener)).ToThrow<ArgumentException>();
     }
 
-    [Fact]
-    public void ResetPreservesListenersAndFrequency()
+    private static void ResetPreservesListenersAndFrequency()
     {
         var clock = new Clock(5_000_000);
         var received = new List<ClockEdge>();
@@ -81,55 +114,45 @@ public sealed class ClockTests
         clock.Reset();
         clock.Tick();
 
-        Assert.Equal(5_000_000, clock.FrequencyHz);
-        Assert.Equal(1, received.Last().Cycle);
-        Assert.Equal(1, clock.Cycle);
-        Assert.Equal(1, clock.TotalTicks);
+        Expect(clock.FrequencyHz).ToBe(5_000_000L);
+        Expect(received.Last().Cycle).ToBe(1L);
+        Expect(clock.Cycle).ToBe(1L);
+        Expect(clock.TotalTicks).ToBe(1L);
     }
 
-    [Theory]
-    [InlineData(1_000_000, 1000.0)]
-    [InlineData(1_000_000_000, 1.0)]
-    public void PeriodUsesFrequency(long frequency, double expectedPeriodNs)
+    private static void PeriodUsesFrequency(long frequency, double expectedPeriodNs)
     {
         var clock = new Clock(frequency);
 
-        Assert.Equal(expectedPeriodNs, clock.PeriodNs, precision: 10);
+        Expect(clock.PeriodNs).ToBeCloseTo(expectedPeriodNs, precision: 10);
     }
 
-    [Fact]
-    public void ClockRejectsInvalidFrequency()
+    private static void ClockRejectsInvalidFrequency()
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => new Clock(0));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new Clock(-1));
+        Expect(() => new Clock(0)).ToThrow<ArgumentOutOfRangeException>();
+        Expect(() => new Clock(-1)).ToThrow<ArgumentOutOfRangeException>();
     }
 
-    [Fact]
-    public void DividerProducesOutputCyclesFromRisingEdges()
+    private static void DividerProducesOutputCyclesFromRisingEdges()
     {
         var master = new Clock(1_000_000_000);
         var divider = new ClockDivider(master, 4);
 
         master.Run(8);
 
-        Assert.Equal(250_000_000, divider.Output.FrequencyHz);
-        Assert.Equal(2, divider.Output.Cycle);
-        Assert.Equal(0, divider.Output.Value);
+        Expect(divider.Output.FrequencyHz).ToBe(250_000_000L);
+        Expect(divider.Output.Cycle).ToBe(2L);
+        Expect(divider.Output.Value).ToBe(0);
     }
 
-    [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    [InlineData(-1)]
-    public void DividerRejectsInvalidDivisor(long divisor)
+    private static void DividerRejectsInvalidDivisor(long divisor)
     {
         var master = new Clock();
 
-        Assert.Throws<ArgumentOutOfRangeException>(() => new ClockDivider(master, divisor));
+        Expect(() => new ClockDivider(master, divisor)).ToThrow<ArgumentOutOfRangeException>();
     }
 
-    [Fact]
-    public void MultiPhaseClockRotatesOneActivePhase()
+    private static void MultiPhaseClockRotatesOneActivePhase()
     {
         var master = new Clock();
         var phases = new MultiPhaseClock(master, 4);
@@ -140,22 +163,21 @@ public sealed class ClockTests
 
             for (var phase = 0; phase < 4; phase++)
             {
-                Assert.Equal(phase == expected ? 1 : 0, phases.GetPhase(phase));
+                Expect(phases.GetPhase(phase)).ToBe(phase == expected ? 1 : 0);
             }
 
             master.Tick();
         }
 
         master.Tick();
-        Assert.Equal(1, phases.GetPhase(0));
+        Expect(phases.GetPhase(0)).ToBe(1);
     }
 
-    [Fact]
-    public void MultiPhaseClockRejectsInvalidPhaseCounts()
+    private static void MultiPhaseClockRejectsInvalidPhaseCounts()
     {
         var master = new Clock();
 
-        Assert.Throws<ArgumentOutOfRangeException>(() => new MultiPhaseClock(master, 1));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new MultiPhaseClock(master, 0));
+        Expect(() => new MultiPhaseClock(master, 1)).ToThrow<ArgumentOutOfRangeException>();
+        Expect(() => new MultiPhaseClock(master, 0)).ToThrow<ArgumentOutOfRangeException>();
     }
 }

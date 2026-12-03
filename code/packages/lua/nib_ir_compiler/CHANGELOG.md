@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Ported test suite from `busted` to `coding_adventures.test_bootstrap` (`Harness.Suite` / `Expect.expect`, TAP v14) and added `BUILD_windows`.
+
 ## 0.1.2
 
 - Fixed: handle `shift_expr` in expression dispatch. #11257 inserted a new

@@ -109,7 +109,7 @@ enum RepositorySourceInputBoundaryProjection {
     private static let embeddedJSON = #"""
         {
           "schema_version": 1,
-          "language_source_input_registry_sha256": "beede4c68d07249fde455326cff980128fefcdabe0e91f87f29e5c7b79a2ff90",
+          "language_source_input_registry_sha256": "61bf5e1faf63143ea76451a1fe3c89515fe4b2ac2c3c37ce7b5be8049727e6aa",
           "boundaries": [
             {
               "id": "dart-hash-map-v1-corpus-input",
@@ -192,19 +192,12 @@ enum RepositorySourceInputBoundaryProjection {
               "input_origin": "python",
               "applies_to": {
                 "exact_roots": [
-                  "code/packages/python/arithmetic",
-                  "code/packages/python/arm-simulator",
-                  "code/packages/python/arm1-simulator",
                   "code/packages/python/assembler",
                   "code/packages/python/blas-library",
                   "code/packages/python/bytecode-compiler",
                   "code/packages/python/ca-capability-analyzer",
-                  "code/packages/python/cache",
                   "code/packages/python/clock",
                   "code/packages/python/clr-simulator",
-                  "code/packages/python/compiler-pipeline",
-                  "code/packages/python/compute-runtime",
-                  "code/packages/python/compute-unit",
                   "code/packages/python/cpu-simulator",
                   "code/packages/python/daw-envelope-lfo",
                   "code/packages/python/daw-eq-dynamics",
@@ -229,11 +222,6 @@ enum RepositorySourceInputBoundaryProjection {
                   "code/packages/python/jvm-simulator",
                   "code/packages/python/lexer",
                   "code/packages/python/logic-gates",
-                  "code/packages/python/midi-core",
-                  "code/packages/python/ml-framework-core",
-                  "code/packages/python/ml-framework-keras",
-                  "code/packages/python/ml-framework-tf",
-                  "code/packages/python/ml-framework-torch",
                   "code/packages/python/music-analysis",
                   "code/packages/python/parallel-execution-engine",
                   "code/packages/python/parser",
@@ -1122,18 +1110,11 @@ enum RepositorySourceInputBoundaryProjection {
               "input_origin": "starlark",
               "applies_to": {
                 "exact_roots": [
-                  "code/packages/typescript/arithmetic",
-                  "code/packages/typescript/repl",
-                  "code/packages/typescript/sir-runtime-array",
                   "code/packages/typescript/sir-runtime-core",
                   "code/packages/typescript/sir-runtime-exceptions",
                   "code/packages/typescript/sir-runtime-oop",
-                  "code/packages/typescript/sir-runtime-pairs",
-                  "code/packages/typescript/sir-runtime-range",
-                  "code/packages/typescript/sir-runtime-regex",
                   "code/packages/typescript/sir-runtime-shell",
-                  "code/packages/typescript/sir-runtime-symbolic",
-                  "code/packages/typescript/symbolic-ir"
+                  "code/packages/typescript/sir-runtime-symbolic"
                 ],
                 "descendant_roots": [],
                 "excluded_roots": []
@@ -1266,6 +1247,7 @@ enum RepositorySourceInputBoundaryProjection {
                   "code/packages/typescript/directed-graph",
                   "code/packages/typescript/display",
                   "code/packages/typescript/document-ast",
+                  "code/packages/typescript/document-ast-sanitizer",
                   "code/packages/typescript/document-ast-to-html",
                   "code/packages/typescript/document-ast-to-layout",
                   "code/packages/typescript/dot-parser",

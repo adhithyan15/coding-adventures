@@ -14,7 +14,7 @@
       "packages": [],
       "dependency_edges": [],
       "orphan_package_root_snapshot": {
-        "registry_sha256": "beede4c68d07249fde455326cff980128fefcdabe0e91f87f29e5c7b79a2ff90",
+        "registry_sha256": "61bf5e1faf63143ea76451a1fe3c89515fe4b2ac2c3c37ce7b5be8049727e6aa",
         "roots": [
           {"path": "code/packages/python/demo", "language": "python", "kind": "package", "source_evidence": "code/packages/python/demo/demo.py"},
           {"path": "code/packages/python/reasonless", "language": "python", "kind": "package", "source_evidence": "code/packages/python/reasonless/demo.py"}

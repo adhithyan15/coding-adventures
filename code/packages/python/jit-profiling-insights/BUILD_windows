@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../interpreter-ir -e .[dev] --quiet
-.venv\Scripts\python -m pytest tests/ -v --cov=jit_profiling_insights --cov-report=term-missing
+REM # build-tool: deps=python/test-bootstrap,python/interpreter-ir
+set PYTHONPATH=src;..\test-bootstrap\src;..\interpreter-ir\src&& python tests\run_tests.py
