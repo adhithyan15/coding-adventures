@@ -1,6 +1,3 @@
-uv venv .venv --quiet --no-project --clear
-uv pip install --python .venv -e ../rank-statistics -e ".[dev]"
-.venv/bin/python -m ruff check src tests
-.venv/bin/python -m ruff format --check src tests
-.venv/bin/python -m pytest -q
+# build-tool: deps=python/rank-statistics
+PYTHONPATH="src:../test-bootstrap/src:../rank-statistics/src" python3 tests/test_microbenchmark.py
 python3 ../../../../code/scripts/microbenchmark-installed-consumer.py python

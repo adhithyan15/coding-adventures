@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import random
 
-import pytest
+from _harness import parametrize
 from conftest import assert_valid, cell_counts
 from hardware_vm import HnlSimulator
 from intel4004_gatelevel.pc import ProgramCounter
@@ -14,7 +14,7 @@ from nibble4_netlist import build_pc_netlist
 STEPS = 10_000
 
 
-@pytest.mark.parametrize("width", [8, 12])
+@parametrize("width", [8, 12])
 def test_valid_and_counts(width: int) -> None:
     nl = build_pc_netlist(width)
     assert_valid(nl)
@@ -48,7 +48,7 @@ def test_directed_wrap_and_priority() -> None:
     assert sim.read("pc") == 0
 
 
-@pytest.mark.parametrize("width", [8, 12])
+@parametrize("width", [8, 12])
 def test_random_sequence_matches_oracle(width: int) -> None:
     rng = random.Random(0x0C + width)
     mask = (1 << width) - 1
