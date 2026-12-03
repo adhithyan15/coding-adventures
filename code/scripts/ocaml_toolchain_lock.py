@@ -130,10 +130,9 @@ GENERIC_BOOTSTRAP_RUN_SHA256 = (
     "592a8dfd36c7464f64e485308c00c58eed94b9a48db01d40072522553995f817"
 )
 GENERIC_MATRIX_PLAN_RUN_SHA256 = (
-    # S0 adds an explicitly selected adaptive Linux PR-shard matrix. The full
-    # Plan build matrix block was reviewed with OCaml routing and full-build
-    # behavior preserved; keep its exact reviewed identity pinned.
-    "3e6a2e79ae3585e0a06aa629a1b551330b0b2f82e6ae3f05d30e1036d960cfa7"
+    # S0 adds adaptive Linux PR shards; B1 adds the selected VOS native-Windows
+    # owner. Review confirms OCaml routing and full-build behavior are unchanged.
+    "1c667cb5b9cf2c198b773e0c603a594152b8fcae8f1a29752c519876709b4cbe"
 )
 # The build job's checkout: shallow (depth 1, the build runs from the detect
 # job's build-plan.json and only the plan-less fallback deepens history), and
