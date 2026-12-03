@@ -293,10 +293,23 @@ defmodule FuzzPinsTest do
 
   # [base, len, new, total, expected]: the power schedule, from the Python oracle formula
   @energy [
-    [10, 4, 3, 6, 8], [10, 1, 0, 0, 10], [10, 4, 0, 0, 5], [1, 4, 0, 0, 1], [10, 16, 0, 0, 3],
-    [10, 100, 0, 0, 1], [3, 4, 0, 0, 2], [5, 4, 0, 0, 3], [10, 9, 0, 0, 3], [10, 2, 1, 2, 11],
-    [7, 1, 1, 3, 9], [0, 4, 0, 0, 1], [10, 4, 1, 1, 10], [25, 100, 0, 0, 3], [10, 25, 0, 0, 2],
-    [15, 1, 0, 0, 15], [10, 1, 5, 5, 20]
+    [10, 4, 3, 6, 8],
+    [10, 1, 0, 0, 10],
+    [10, 4, 0, 0, 5],
+    [1, 4, 0, 0, 1],
+    [10, 16, 0, 0, 3],
+    [10, 100, 0, 0, 1],
+    [3, 4, 0, 0, 2],
+    [5, 4, 0, 0, 3],
+    [10, 9, 0, 0, 3],
+    [10, 2, 1, 2, 11],
+    [7, 1, 1, 3, 9],
+    [0, 4, 0, 0, 1],
+    [10, 4, 1, 1, 10],
+    [25, 100, 0, 0, 3],
+    [10, 25, 0, 0, 2],
+    [15, 1, 0, 0, 15],
+    [10, 1, 5, 5, 20]
   ]
 
   test "power schedule rows, including exact half-way ties" do
@@ -443,7 +456,16 @@ defmodule FuzzPinsTest do
   end
 
   test "tap_failures for a report" do
-    crash = %Fuzz.CrashRecord{signature: "4eca7ae8", kind: "panic", frames: ["eval", "step"], minimal_input: "x", hits: 2, minimized: true, input_dropped: false}
+    crash = %Fuzz.CrashRecord{
+      signature: "4eca7ae8",
+      kind: "panic",
+      frames: ["eval", "step"],
+      minimal_input: "x",
+      hits: 2,
+      minimized: true,
+      input_dropped: false
+    }
+
     report = %Fuzz.Report{iterations: 5, crashes: [crash], timeouts: 1, ooms: 2, seed: 7, corpus: ["a"]}
 
     assert Signature.tap_failures(report, "t", 3) ==

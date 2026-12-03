@@ -1,9 +1,39 @@
 from __future__ import annotations
 
-import pytest
+import tempfile
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from wasm_runtime import WasmRuntime
 
-from nib_wasm_compiler import NibWasmCompiler, PackageError, compile_source, pack_source, write_wasm_file
+from nib_wasm_compiler import (
+    NibWasmCompiler,
+    PackageError,
+    compile_source,
+    pack_source,
+    write_wasm_file,
+)
+
+
+class _ExceptionInfo:
+    def __init__(self) -> None:
+        self.value: Any = None
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+) -> Iterator[_ExceptionInfo]:
+    info = _ExceptionInfo()
+    try:
+        yield info
+    except exc_type as exc:
+        info.value = exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
 
 
 def test_compile_source_returns_pipeline_artifacts() -> None:
@@ -27,12 +57,13 @@ def test_pack_source_is_alias_for_compile_source() -> None:
     assert packed.wasm_assembly == compiled.wasm_assembly
 
 
-def test_write_wasm_file_writes_output(tmp_path) -> None:
+def test_write_wasm_file_writes_output() -> None:
     source = "fn answer() -> u4 { return 7; }"
-    output = tmp_path / "program.wasm"
-    result = write_wasm_file(source, output)
-    assert output.exists()
-    assert output.read_bytes() == result.binary
+    with tempfile.TemporaryDirectory() as tmpdir:
+        output = Path(tmpdir) / "program.wasm"
+        result = write_wasm_file(source, output)
+        assert output.exists()
+        assert output.read_bytes() == result.binary
 
 
 def test_compiled_program_runs_in_wasm_runtime() -> None:
@@ -86,13 +117,37 @@ fn main() -> u4 {
 
 def test_type_error_raises_package_error() -> None:
     source = "fn main() { let x: bool = 1 +% 2; }"
-    with pytest.raises(PackageError) as exc_info:
+    with _raises(PackageError) as exc_info:
         compile_source(source)
     assert exc_info.value.stage == "type-check"
 
 
 def test_parse_error_raises_package_error() -> None:
     source = "fn main("
-    with pytest.raises(PackageError) as exc_info:
+    with _raises(PackageError) as exc_info:
         NibWasmCompiler().compile_source(source)
     assert exc_info.value.stage == "parse"
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all nib-wasm-compiler tests into one deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("test_") and callable(obj):
+            suite.add(name, _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

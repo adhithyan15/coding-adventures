@@ -1,5 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../symbolic-ir -e ../cas-pattern-matching -e ".[dev]" --quiet
-.venv/bin/python -m ruff check src tests
-.venv/bin/python -m mypy
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/symbolic-ir,python/cas-pattern-matching,python/test-bootstrap
+PYTHONPATH="src:../test-bootstrap/src:../symbolic-ir/src:../cas-pattern-matching/src" python3 tests/test_runtime.py

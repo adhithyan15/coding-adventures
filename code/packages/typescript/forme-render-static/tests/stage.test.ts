@@ -7,7 +7,30 @@
  * than hand-rolled mock ASTs.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
+
+async function expectRejects(
+  promise: Promise<unknown>,
+  expected?: string | RegExp,
+): Promise<void> {
+  let caught: unknown;
+  let threw = false;
+  try {
+    await promise;
+  } catch (err) {
+    threw = true;
+    caught = err;
+  }
+  expect(threw).toBe(true);
+  if (expected !== undefined) {
+    const msg = caught instanceof Error ? caught.message : String(caught);
+    if (typeof expected === "string") {
+      expect(msg).toContain(expected);
+    } else {
+      expect(expected.test(msg)).toBe(true);
+    }
+  }
+}
 import {
   Kinds,
   streamOf,
@@ -133,16 +156,16 @@ describe("renderStatic — stage shape", () => {
 
   it("rejects hostile top-level config without invoking traps", async () => {
     const node = makeNode({ sourcePath: "p.md", markdown: "# x\n" });
-    await expect(runRender([node], new Proxy({}, {}))).rejects.toThrow(/config must be a plain object/);
+    await expectRejects(runRender([node], new Proxy({}, {})), /config must be a plain object/);
     let reads = 0;
     const config = {} as Record<string, unknown>;
     Object.defineProperty(config, "siteTitle", { enumerable: true, get: () => { reads++; return "trap"; } });
-    await expect(runRender([node], config)).rejects.toThrow(/must not be an accessor/);
+    await expectRejects(runRender([node], config), /must not be an accessor/);
     expect(reads).toBe(0);
 
     let proxyReads = 0;
     const modules = new Proxy([], { get(target, key, receiver) { proxyReads++; return Reflect.get(target, key, receiver); } });
-    await expect(runRender([node], { islandModules: modules })).rejects.toThrow(/must be an array/);
+    await expectRejects(runRender([node], { islandModules: modules }), /must be an array/);
     expect(proxyReads).toBe(0);
   });
 
@@ -151,16 +174,16 @@ describe("renderStatic — stage shape", () => {
   });
 
   it("has a configSchema covering public metadata", () => {
-    expect(renderStatic.configSchema).toMatchObject({
-      type: "object",
-      properties: {
-        siteTitle:     { type: "string" },
-        siteUrl:       { type: "string" },
-        siteHomeRoute: { type: "string" },
-        rssRoute:      { type: "string" },
-        atomRoute:     { type: "string" },
-      },
-    });
+    const schema = renderStatic.configSchema as {
+      type?: unknown;
+      properties?: Record<string, { type?: unknown }>;
+    } | null;
+    expect(schema?.type).toBe("object");
+    expect(schema?.properties?.siteTitle).toEqual({ type: "string" });
+    expect(schema?.properties?.siteUrl).toEqual({ type: "string" });
+    expect(schema?.properties?.siteHomeRoute).toEqual({ type: "string" });
+    expect(schema?.properties?.rssRoute).toEqual({ type: "string" });
+    expect(schema?.properties?.atomRoute).toEqual({ type: "string" });
   });
 });
 
@@ -177,7 +200,7 @@ describe("renderStatic — single-node rendering", () => {
     const [page] = await runRender([
       makeNode({ sourcePath: "posts/hello.md", markdown: "# Hello\n\nBody.\n" }),
     ]);
-    expect(page!.html).toMatch(/^<!DOCTYPE html>/);
+    expect(/^<!DOCTYPE html>/.test(page!.html)).toBe(true);
     expect(page!.html).toContain("<h1>Hello</h1>");
     expect(page!.html).toContain("<p>Body.</p>");
     expect(page!.html).not.toContain("<style>");
@@ -200,7 +223,8 @@ describe("renderStatic — single-node rendering", () => {
       markdown: "# x\n",
       route: null,
     });
-    await expect(runRender([node])).rejects.toThrow(
+    await expectRejects(
+      runRender([node]),
       `forme-render-static: ContentNode ${node.identity} (posts/unrouted.md) has no route; add forme-router upstream`,
     );
   });
@@ -239,7 +263,7 @@ describe("renderStatic — single-node rendering", () => {
       identity: node.identity,
       revision: node.revision,
     }]);
-    expect(page!.provenance.revision).toMatch(/^blake2b:[0-9a-f]{64}$/);
+    expect(/^blake2b:[0-9a-f]{64}$/.test(page!.provenance.revision)).toBe(true);
   });
 
   it("leaves usage accumulators empty when no style or assets are configured", async () => {
@@ -285,7 +309,7 @@ describe("renderStatic — single-node rendering", () => {
 
   it("requires explicit executable-output authority for reviewed script mappings", async () => {
     const route = "/interactive.html";
-    await expect(runRender([makeNode({
+    await expectRejects(runRender([makeNode({
       sourcePath: "interactive.md",
       route,
       markdown: '<div id="counter-fallback"><button id="counter"></button></div>\n',
@@ -297,7 +321,7 @@ describe("renderStatic — single-node rendering", () => {
         assetId: MODULE_ASSET_ID,
         sha256: MODULE_SHA256,
       }],
-    })).rejects.toThrow(/allowExecutableAssets: true/);
+    }), /allowExecutableAssets: true/);
   });
 
   it("rejects missing, ambiguous, and raw-text-only authored element references", async () => {
@@ -313,25 +337,25 @@ describe("renderStatic — single-node rendering", () => {
       allowExecutableAssets: true,
     };
 
-    await expect(runRender([
+    await expectRejects(runRender([
       makeNode({ sourcePath: "missing.md", route, markdown: '<button id="counter">Count</button>\n' }),
-    ], config)).rejects.toThrow(/element id "counter-fallback" is missing/);
+    ], config), /element id "counter-fallback" is missing/);
 
-    await expect(runRender([
+    await expectRejects(runRender([
       makeNode({
         sourcePath: "duplicate.md",
         route,
         markdown: '<div id="counter-fallback"></div><button id="counter"></button><i id="counter"></i>\n',
       }),
-    ], config)).rejects.toThrow(/element id "counter" is ambiguous/);
+    ], config), /element id "counter" is ambiguous/);
 
-    await expect(runRender([
+    await expectRejects(runRender([
       makeNode({
         sourcePath: "raw-text.md",
         route,
         markdown: '<button id="counter"></button><script>const fake = \'<div id="counter-fallback">\';</script>\n',
       }),
-    ], config)).rejects.toThrow(/element id "counter-fallback" is missing/);
+    ], config), /element id "counter-fallback" is missing/);
   });
 
   it("fails closed for missing or duplicate reviewed module mappings", async () => {
@@ -343,25 +367,27 @@ describe("renderStatic — single-node rendering", () => {
     });
     const interactivity = [{ route, document: interactivityDocument() }];
 
-    await expect(runRender([node], { interactivity, islandModules: [], allowExecutableAssets: true }))
-      .rejects.toThrow(/has no reviewed module mapping/);
-    await expect(runRender([node], {
+    await expectRejects(
+      runRender([node], { interactivity, islandModules: [], allowExecutableAssets: true }),
+      /has no reviewed module mapping/,
+    );
+    await expectRejects(runRender([node], {
       interactivity,
       islandModules: [
         { packageName: "@example/counter-island", export: "enhanceCounter", assetId: MODULE_ASSET_ID, sha256: MODULE_SHA256 },
         { packageName: "@example/counter-island", export: "enhanceCounter", assetId: MODULE_ASSET_ID, sha256: MODULE_SHA256 },
       ],
       allowExecutableAssets: true,
-    })).rejects.toThrow(/duplicate island module mapping/);
+    }), /duplicate island module mapping/);
   });
 
   it("rejects configured interactivity routes that match no rendered page", async () => {
-    await expect(runRender([
+    await expectRejects(runRender([
       makeNode({ sourcePath: "static.md", route: "/static.html", markdown: "Static.\n" }),
     ], {
       interactivity: [{ route: "/typo.html", document: interactivityDocument({ islands: [] }) }],
       islandModules: [],
-    })).rejects.toThrow(/configured interactivity route "\/typo.html" did not match/);
+    }), /configured interactivity route "\/typo.html" did not match/);
   });
 
   it("renders resolved assets as placeholders and records unique usage", async () => {
@@ -389,12 +415,12 @@ describe("renderStatic — single-node rendering", () => {
         },
       ],
     };
-    await expect(runRender([resolved])).rejects.toThrow(/duplicate image AssetRef/);
+    await expectRejects(runRender([resolved]), /duplicate image AssetRef/);
     const missing = {
       ...resolved,
       assetRefs: [{ ...resolved.assetRefs[0]!, nodePath: [99] }],
     };
-    await expect(runRender([missing])).rejects.toThrow(/does not target an image node/);
+    await expectRejects(runRender([missing]), /does not target an image node/);
 
     const unrelatedId = "01952c0d-7e63-7000-8000-000000000098" as never;
     const oneRef = {
@@ -450,9 +476,8 @@ describe("renderStatic — single-node rendering", () => {
 
   it("rejects an unresolved named theme", async () => {
     const style = { ...emptyStyleDocument(), theme: "night" };
-    await expect(runRender([
-      makeNode({ sourcePath: "p.md", markdown: "Body.\n" }),
-    ], { style })).rejects.toThrow(
+    await expectRejects(
+      runRender([makeNode({ sourcePath: "p.md", markdown: "Body.\n" })], { style }),
       'forme-render-static: StyleDocument theme "night" is unresolved; compose it before rendering',
     );
   });
@@ -530,7 +555,7 @@ describe("renderStatic — markdown coverage", () => {
     expect(page!.html).toContain("<em>emphasis</em>");
     expect(page!.html).toContain("<strong>strong</strong>");
     expect(page!.html).toContain("<li>item 1</li>");
-    expect(page!.html).toMatch(/<code class="language-ts">const x: number = 1;\n<\/code>/);
+    expect(/<code class="language-ts">const x: number = 1;\n<\/code>/.test(page!.html)).toBe(true);
     expect(page!.html).toContain("<blockquote>");
   });
 });
@@ -541,7 +566,7 @@ describe("renderStatic — cancellation", () => {
     const ctx = makeCtx({ cancellation: cs.token });
     cs.cancel("test");
     const nodes = [makeNode({ sourcePath: "p.md", markdown: "# x\n" })];
-    await expect(runRender(nodes, {}, ctx)).rejects.toThrow();
+    await expectRejects(runRender(nodes, {}, ctx));
   });
 });
 

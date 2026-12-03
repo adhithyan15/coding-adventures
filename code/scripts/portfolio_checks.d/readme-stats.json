@@ -1,0 +1,7 @@
+{
+  "description": "PF-015: the root README's evidence table equals code/sites/data/portfolio-stats.json",
+  "commands": [
+    ["code/scripts/readme_stats.py", "--check"],
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_readme_stats.py"]
+  ]
+}

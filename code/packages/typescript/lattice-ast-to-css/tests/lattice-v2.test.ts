@@ -16,7 +16,7 @@
  * - Property nesting
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   // Errors
   LatticeError,

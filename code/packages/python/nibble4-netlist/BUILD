@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../logic-gates -e ../arithmetic -e ../clock -e ../intel4004-gatelevel -e ../hdl-ir -e ../gate-netlist-format -e ../hardware-vm -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/test-bootstrap,python/gate-netlist-format
+PYTHONPATH="src:../test-bootstrap/src:../logic-gates/src:../arithmetic/src:../clock/src:../intel4004-gatelevel/src:../hdl-ir/src:../gate-netlist-format/src:../hardware-vm/src" python3 tests/run_tests.py

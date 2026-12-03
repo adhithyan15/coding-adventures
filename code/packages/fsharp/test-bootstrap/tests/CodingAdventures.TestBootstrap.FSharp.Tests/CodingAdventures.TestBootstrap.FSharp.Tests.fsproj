@@ -27,5 +27,9 @@
     <Compile Include="FuzzCorpusTests.fs" />
     <Compile Include="FuzzWrapperPinTests.fs" />
     <Compile Include="FuzzCampaignTests.fs" />
+    <Compile Include="TfvTests.fs" />
+    <Compile Include="L0ContractsTests.fs" />
+    <Compile Include="ExpectTests.fs" />
+    <Compile Include="SelfCorpusTests.fs" />
   </ItemGroup>
 </Project>

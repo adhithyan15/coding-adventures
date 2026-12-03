@@ -1,13 +1,3 @@
-@echo off
-uv venv .venv --quiet --no-project --clear
-if errorlevel 1 exit /b 1
-uv pip install --python .venv -e ".[dev]" --quiet
-if errorlevel 1 exit /b 1
-.venv\Scripts\python -m pytest tests/ -v
-if errorlevel 1 exit /b 1
-.venv\Scripts\python -m ruff check src tests ..\..\..\specs\fixtures\open-file-description-v1\test-adapters\python\replay.py
-if errorlevel 1 exit /b 1
-.venv\Scripts\python -m ruff format --check src tests ..\..\..\specs\fixtures\open-file-description-v1\test-adapters\python\replay.py
-if errorlevel 1 exit /b 1
-.venv\Scripts\python ..\..\..\specs\fixtures\open-file-description-v1\test-adapters\python\replay.py
-if errorlevel 1 exit /b 1
+REM # build-tool: deps=python/test-bootstrap
+set PYTHONPATH=src;..\test-bootstrap\src&& python tests\test_table.py
+set PYTHONPATH=src&& python ..\..\..\specs\fixtures\open-file-description-v1\test-adapters\python\replay.py

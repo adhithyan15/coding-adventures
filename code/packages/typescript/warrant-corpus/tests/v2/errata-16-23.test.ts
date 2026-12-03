@@ -3,9 +3,9 @@
  * of the row, a bare `model_call` is `model-order`, an `env` entry or a fault row that breaks the case's own schema is a
  * kit error (a harness error, never an outcome), and a type text the reader refuses is still `ill-typed`.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { runCase } from "../../src/v2/kit.ts";
-import { kitCase } from "./support.ts";
+import { expectMatchObject, expectThrows, kitCase } from "./support.ts";
 
 type Json = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const clone = <X>(value: X): X => JSON.parse(JSON.stringify(value)) as X;
@@ -96,9 +96,9 @@ describe("R120 (b): an env entry that breaks the case's schema is a kit error", 
   };
   const ir = (env: Json): Json => ({ ...base(), env, ir: ["lit", true], expect: {} });
   it("the base case is a value", () => {
-    expect(runCase("v2-ir", ir([["x", { type: "U8", value: "7" }]]))).toMatchObject({ value: true });
+    expectMatchObject(runCase("v2-ir", ir([["x", { type: "U8", value: "7" }]])), { value: true });
   });
-  it.each([
+  for (const [label, env] of [
     ["no value", [["x", { type: "U8" }]]],
     ["no type", [["x", { value: 1 }]]],
     ["a non-text type", [["x", { type: 5, value: 1 }]]],
@@ -106,9 +106,11 @@ describe("R120 (b): an env entry that breaks the case's schema is a kit error", 
     ["an entry that is not a list", ["x"]],
     ["a non-object body", [["x", 5]]],
     ["an undecodable value", [["x", { type: "U8", value: 999 }]]],
-  ])("%s", (_name, env) => {
-    expect(() => runCase("v2-ir", ir(env))).toThrow(Error);
-  });
+  ] as const) {
+    it(label, () => {
+      expectThrows(() => runCase("v2-ir", ir(env)), Error);
+    });
+  }
   it("a type text the reader refuses stays ill-typed", () => {
     expect(runCase("v2-ir", ir([["x", { type: "Int", value: 1 }]]))).toEqual({ error: "ill-typed" });
     expect(runCase("v2-ir", ir([["x", { type: "Ghost", value: 1 }]]))).toEqual({ error: "ill-typed" });
@@ -121,7 +123,7 @@ describe("R126: a malformed fault row is a kit error, never a vector", () => {
     edit(c.fault);
     return c;
   };
-  it.each<[string, (fault: Json) => void]>([
+  for (const [label, edit] of [
     ["an extra key", (f) => (f.extra = 1)],
     ["a missing expr", (f) => delete f.expr],
     ["a bad kind", (f) => (f.kind = "swap")],
@@ -129,20 +131,24 @@ describe("R126: a malformed fault row is a kit error, never a vector", () => {
     ["requires that is not a list", (f) => (f.requires = "ir.core")],
     ["an op that is not a name", (f) => (f.op = 5)],
     ["a fault that is not text", (f) => (f.fault = 5)],
-  ])("%s", (_name, edit) => {
-    expect(() => runCase("v2-fault", withFault(edit))).toThrow(Error);
-  });
-  it.each<[string, Json]>([
+  ] as [string, (fault: Json) => void][]) {
+    it(label, () => {
+      expectThrows(() => runCase("v2-fault", withFault(edit)), Error);
+    });
+  }
+  for (const [label, rewrites] of [
     ["no rewrites", []],
     ["rewrites that is not a list", "x"],
     ["a rewrite without expr", [{ param: "a" }]],
     ["a rewrite of no parameter", [rw("zzz", ["var", "a"])]],
     ["a rewrite naming a parameter twice", [rw("a", ["var", "a"]), rw("a", ["var", "b"])]],
     ["a rewrite that is not an object", [5]],
-  ])("a pre row with %s", (_name, rewrites) => {
-    expect(() => runCase("v2-fault", pre(rewrites))).toThrow(Error);
-  });
+  ] as [string, Json][]) {
+    it(`a pre row with ${label}`, () => {
+      expectThrows(() => runCase("v2-fault", pre(rewrites)), Error);
+    });
+  }
   it("a malformed row beats a level defect (the shape is read whole)", () => {
-    expect(() => runCase("v2-fault", { ...pre([rw("zzz", ["bit_not", ["var", "a"]])]), levels: [] })).toThrow(Error);
+    expectThrows(() => runCase("v2-fault", { ...pre([rw("zzz", ["bit_not", ["var", "a"]])]), levels: [] }), Error);
   });
 });
