@@ -15,7 +15,8 @@ const (
 	MaxPayloadBytes = BlockBytes - HeaderBytes
 )
 
-// Type is the physical fragment kind in the LevelDB 1.23 log format.
+// Type is the raw physical type byte in the LevelDB 1.23 log format. FULL,
+// FIRST, MIDDLE and LAST are the four fragment kinds recognized by Decode.
 type Type byte
 
 const (
@@ -60,10 +61,20 @@ func Encode(offset int64, typ Type, payload []byte) ([]byte, error) {
 	return frame, nil
 }
 
-// Decode reads exactly one fragment from available, whose first byte is at the
-// block-relative offset. Following bytes are not consumed. A returned payload
-// is detached from available.
+// Decode reads exactly one recognized fragment from available, whose first
+// byte is at the block-relative offset. Unknown types are rejected before
+// checksum comparison. Following bytes are not consumed, and payload is owned.
 func Decode(offset int64, available []byte) (Fragment, int, error) {
+	return decode(offset, available, true)
+}
+
+// DecodeFrame verifies and reads one physical frame without classifying its
+// raw type byte. Its payload is owned, and bytes after the frame are ignored.
+func DecodeFrame(offset int64, available []byte) (Fragment, int, error) {
+	return decode(offset, available, false)
+}
+
+func decode(offset int64, available []byte, requireKnownType bool) (Fragment, int, error) {
 	if !validHeaderOffset(offset) {
 		return Fragment{}, 0, ErrInvalidBoundary
 	}
@@ -79,7 +90,7 @@ func Decode(offset int64, available []byte) (Fragment, int, error) {
 		return Fragment{}, 0, ErrShortInput
 	}
 	typ := Type(available[6])
-	if !validType(typ) {
+	if requireKnownType && !validType(typ) {
 		return Fragment{}, 0, ErrInvalidType
 	}
 	expected := storagecrc32c.Mask(storagecrc32c.Checksum(available[6:consumed]))
@@ -87,7 +98,7 @@ func Decode(offset int64, available []byte) (Fragment, int, error) {
 		return Fragment{}, 0, ErrChecksumMismatch
 	}
 	payload := make([]byte, payloadLength)
-	copy(payload, available[HeaderBytes:consumed])
+	copy(payload, available[HeaderBytes:HeaderBytes+payloadLength])
 	return Fragment{Type: typ, Payload: payload}, consumed, nil
 }
 

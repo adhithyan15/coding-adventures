@@ -53,3 +53,18 @@ run_mutation(
     "TestEncodeBlockBoundaries",
     "seven-byte remainder Encode",
 )
+
+run_mutation(
+    "raw-frame-checksum-before-type-classification",
+    "if requireKnownType && !validType(typ) {",
+    "if !validType(typ) {",
+    "TestDecodeFrameChecksUnknownRawChecksumBeforeStrictTypeError",
+    "raw bad checksum=",
+)
+run_mutation(
+    "strict-type-refusal-before-checksum",
+    "if requireKnownType && !validType(typ) {",
+    "if requireKnownType && false && !validType(typ) {",
+    "TestDecodeFrameChecksUnknownRawChecksumBeforeStrictTypeError",
+    "strict bad checksum=",
+)

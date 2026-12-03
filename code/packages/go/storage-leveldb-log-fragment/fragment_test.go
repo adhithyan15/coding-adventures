@@ -163,6 +163,105 @@ func TestDecodeConsumesOneAndDetachesPayload(t *testing.T) {
 	}
 }
 
+func TestDecodeFrameAcceptsEveryRawTypeAndStrictDecodeKeepsOrder(t *testing.T) {
+	for raw := 0; raw <= 255; raw++ {
+		typ := Type(raw)
+		payload := []byte{byte(raw), byte(raw >> 1), 0xff}
+		offset := int64((raw * 127) % (BlockBytes - HeaderBytes + 1))
+		frame := referenceFrame(typ, payload)
+		stream := append(bytes.Clone(frame), []byte("following")...)
+		got, consumed, err := DecodeFrame(offset, stream)
+		if err != nil || consumed != len(frame) || got.Type != typ || !bytes.Equal(got.Payload, payload) {
+			t.Fatalf("DecodeFrame type %d=(%+v,%d,%v), want payload %x width %d", raw, got, consumed, err, payload, len(frame))
+		}
+		if !bytes.Equal(stream[consumed:], []byte("following")) {
+			t.Fatalf("DecodeFrame type %d changed following bytes", raw)
+		}
+		strict, strictConsumed, strictErr := Decode(offset, frame)
+		if validType(typ) {
+			if strictErr != nil || strictConsumed != consumed || strict.Type != typ || !bytes.Equal(strict.Payload, payload) {
+				t.Fatalf("strict Decode type %d=(%+v,%d,%v)", raw, strict, strictConsumed, strictErr)
+			}
+		} else if !isZeroFragment(strict) || strictConsumed != 0 || strictErr != ErrInvalidType {
+			t.Fatalf("strict Decode unknown type %d=(%+v,%d,%v)", raw, strict, strictConsumed, strictErr)
+		}
+
+		corrupt := bytes.Clone(frame)
+		corrupt[0] ^= 1
+		if got, n, err := DecodeFrame(offset, corrupt); !isZeroFragment(got) || n != 0 || err != ErrChecksumMismatch {
+			t.Fatalf("raw bad checksum type %d=(%+v,%d,%v)", raw, got, n, err)
+		}
+		strict, n, strictErr := Decode(offset, corrupt)
+		wantErr := ErrChecksumMismatch
+		if !validType(typ) {
+			wantErr = ErrInvalidType
+		}
+		if !isZeroFragment(strict) || n != 0 || strictErr != wantErr {
+			t.Fatalf("strict bad checksum type %d=(%+v,%d,%v), want %v", raw, strict, n, strictErr, wantErr)
+		}
+	}
+}
+
+func TestDecodeFrameBoundsErrorsAndDetachedPayload(t *testing.T) {
+	frame := referenceFrame(Type(255), []byte("detached raw"))
+	for _, test := range []struct {
+		name      string
+		offset    int64
+		available []byte
+		want      error
+	}{
+		{"negative-offset", -1, nil, ErrInvalidBoundary},
+		{"short-header", 0, make([]byte, HeaderBytes-1), ErrShortInput},
+		{"short-payload", 0, frame[:len(frame)-1], ErrShortInput},
+		{"declared-crosses-block", BlockBytes - HeaderBytes, func() []byte {
+			data := make([]byte, HeaderBytes)
+			binary.LittleEndian.PutUint16(data[4:6], 1)
+			return data
+		}(), ErrInvalidBoundary},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if fragment, consumed, err := DecodeFrame(test.offset, test.available); !isZeroFragment(fragment) || consumed != 0 || err != test.want {
+				t.Fatalf("DecodeFrame=(%+v,%d,%v), want %v", fragment, consumed, err, test.want)
+			}
+		})
+	}
+
+	maximum, err := Encode(0, Full, bytes.Repeat([]byte{0x91}, MaxPayloadBytes))
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, consumed, err := DecodeFrame(0, maximum)
+	if err != nil || decoded.Type != Full || len(decoded.Payload) != MaxPayloadBytes || consumed != BlockBytes {
+		t.Fatalf("maximum raw frame=(type %d,len %d,%d,%v)", decoded.Type, len(decoded.Payload), consumed, err)
+	}
+
+	input := referenceFrame(Type(0), []byte("owned"))
+	decoded, _, err = DecodeFrame(0, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input[HeaderBytes] ^= 0xff
+	if !bytes.Equal(decoded.Payload, []byte("owned")) {
+		t.Fatal("raw frame payload aliases input bytes")
+	}
+	inputByte := input[HeaderBytes]
+	decoded.Payload[0] ^= 0xff
+	if input[HeaderBytes] != inputByte {
+		t.Fatal("mutating raw payload changed input")
+	}
+}
+
+func TestDecodeFrameChecksUnknownRawChecksumBeforeStrictTypeError(t *testing.T) {
+	frame := referenceFrame(Type(255), []byte("unknown raw type"))
+	frame[0] ^= 0x80
+	if fragment, consumed, err := DecodeFrame(0, frame); !isZeroFragment(fragment) || consumed != 0 || err != ErrChecksumMismatch {
+		t.Fatalf("raw bad checksum=(%+v,%d,%v)", fragment, consumed, err)
+	}
+	if fragment, consumed, err := Decode(0, frame); !isZeroFragment(fragment) || consumed != 0 || err != ErrInvalidType {
+		t.Fatalf("strict bad checksum=(%+v,%d,%v), want type refusal first", fragment, consumed, err)
+	}
+}
+
 func FuzzFragmentRoundTrip(f *testing.F) {
 	f.Add(int64(0), byte(Full), []byte("record"))
 	f.Add(int64(BlockBytes-HeaderBytes), byte(Last), []byte{})
@@ -203,6 +302,35 @@ func FuzzFragmentDecode(f *testing.F) {
 		}
 		if consumed < HeaderBytes || consumed > len(available) || !validType(fragment.Type) || len(fragment.Payload)+HeaderBytes != consumed {
 			t.Fatalf("invalid accepted result=(%+v,%d), available=%d", fragment, consumed, len(available))
+		}
+	})
+}
+
+func FuzzDecodeFrame(f *testing.F) {
+	f.Add(int64(0), referenceFrame(Type(0), nil))
+	f.Add(int64(1), referenceFrame(Type(255), []byte("raw")))
+	f.Add(int64(BlockBytes-HeaderBytes), referenceFrame(Type(128), nil))
+	f.Add(int64(-1), []byte{})
+	f.Fuzz(func(t *testing.T, offset int64, available []byte) {
+		if len(available) > BlockBytes*2 {
+			t.Skip()
+		}
+		fragment, consumed, err := DecodeFrame(offset, available)
+		if err != nil {
+			if !isZeroFragment(fragment) || consumed != 0 {
+				t.Fatalf("raw refusal leaked=(%+v,%d): %v", fragment, consumed, err)
+			}
+			return
+		}
+		if consumed < HeaderBytes || consumed > len(available) || HeaderBytes+len(fragment.Payload) != consumed {
+			t.Fatalf("invalid raw result=(%+v,%d), available=%d", fragment, consumed, len(available))
+		}
+		if validType(fragment.Type) {
+			if strict, width, err := Decode(offset, available); err != nil || width != consumed || strict.Type != fragment.Type || !bytes.Equal(strict.Payload, fragment.Payload) {
+				t.Fatalf("strict typed frame=(%+v,%d,%v)", strict, width, err)
+			}
+		} else if strict, width, err := Decode(offset, available); !isZeroFragment(strict) || width != 0 || err != ErrInvalidType {
+			t.Fatalf("strict unknown frame=(%+v,%d,%v)", strict, width, err)
 		}
 	})
 }
