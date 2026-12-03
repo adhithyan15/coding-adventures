@@ -110,9 +110,9 @@ func (v Violation) Format() string {
 	return v.Message
 }
 
-// AnalysisResult is the complete output of analyzing one package directory.
-// It is returned by AnalyzeDir and is also useful for programmatic consumers
-// that want to inspect individual fields rather than just the violation list.
+// AnalysisResult is the output of analyzing one source scope. AnalyzeDir returns
+// the flattened compatibility projection of production and tests; callers that
+// need independent declarations and findings use ScopedAnalysisResult.
 type AnalysisResult struct {
 	// Dir is the absolute path to the analyzed directory.
 	Dir string
@@ -130,23 +130,23 @@ type AnalysisResult struct {
 	// Empty if no manifest exists (treated as zero declared capabilities).
 	Declared []CapabilityString
 
-	// Violations is the final verdict: undeclared capabilities + disallowed
-	// restricted constructs.
-	// If len(Violations) == 0, the analysis passes.
+	// Violations records undeclared capabilities and disallowed restricted
+	// constructs. Scope errors and parse errors also make Passed false.
 	Violations []Violation
 
-	// ParseErrors records files that could not be parsed. These are reported as
-	// warnings (written to stderr by the CLI) rather than hard errors so that
-	// build-tag-restricted files or files with syntax errors don't abort the
-	// entire analysis. However they should be visible: a file that fails to
-	// parse is not analyzed, so violations within it go undetected.
+	// ParseErrors records admitted files that could not be parsed. The owning
+	// scope fails closed because unparsed source cannot establish purity.
 	ParseErrors []string
+
+	// Errors records scope metadata and type-resolution failures. Such failures
+	// are never interpreted as an empty declaration set or successful analysis.
+	Errors []string
 }
 
-// Passed reports whether the analysis found no violations. Use this as the
-// exit condition: if result.Passed() { os.Exit(0) } else { os.Exit(1) }.
+// Passed reports whether the scope has no violations, parse errors, or
+// metadata/type-resolution errors.
 func (r *AnalysisResult) Passed() bool {
-	return len(r.Violations) == 0
+	return len(r.Violations) == 0 && len(r.ParseErrors) == 0 && len(r.Errors) == 0
 }
 
 // newViolationCAP001 constructs a CAP001 (undeclared capability) violation

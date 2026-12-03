@@ -6,6 +6,7 @@ package main
 // Integration tests create temporary directories with real .go files.
 
 import (
+	"encoding/json"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -51,6 +52,7 @@ func containsCap(caps []DetectedCapability, want CapabilityString) bool {
 // writeGoFile writes content to filename in dir.
 func writeGoFile(t *testing.T, dir, filename, content string) {
 	t.Helper()
+	ensureTestModule(t, dir, "go/test-pkg")
 	if err := os.WriteFile(filepath.Join(dir, filename), []byte(content), 0o600); err != nil {
 		t.Fatalf("writeGoFile: %v", err)
 	}
@@ -59,8 +61,23 @@ func writeGoFile(t *testing.T, dir, filename, content string) {
 // writeManifestInDir writes a required_capabilities.json to dir.
 func writeManifestInDir(t *testing.T, dir, content string) {
 	t.Helper()
+	var metadata struct {
+		Package string `json:"package"`
+	}
+	if err := json.Unmarshal([]byte(content), &metadata); err != nil || metadata.Package == "" {
+		t.Fatalf("writeManifestInDir: invalid package metadata: %v", err)
+	}
+	ensureTestModule(t, dir, metadata.Package)
 	if err := os.WriteFile(filepath.Join(dir, "required_capabilities.json"), []byte(content), 0o600); err != nil {
 		t.Fatalf("writeManifestInDir: %v", err)
+	}
+}
+
+func ensureTestModule(t *testing.T, dir, identity string) {
+	t.Helper()
+	module := "module example.com/code/packages/" + identity + "\n\ngo 1.23\n"
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(module), 0o600); err != nil {
+		t.Fatalf("write test go.mod: %v", err)
 	}
 }
 
@@ -774,6 +791,7 @@ func f(x int) uintptr {
 // and no error.
 func TestAnalyzeDir_NoGoFiles(t *testing.T) {
 	dir := t.TempDir()
+	ensureTestModule(t, dir, "go/test-pkg")
 	result, err := AnalyzeDir(dir)
 	if err != nil {
 		t.Fatalf("AnalyzeDir: %v", err)

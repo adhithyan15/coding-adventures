@@ -4,6 +4,24 @@
 
 ### Added
 
+- `AnalyzeScopes` reports independent production and `_test.go` verdicts using
+  strict production and analyzer-only test manifests. `AnalyzeDir` and the CLI
+  continue to check both scopes; `--verbose` retains authorized detections.
+- Resolved `net` operations are classified as target-aware connect, listen, or
+  direct DNS effects. Unresolved effects remain non-authorizable coarse
+  findings. Offline standard-library exports are prepared by a separate pinned
+  Go helper and consumed through a closed `go/types` importer.
+- Scope manifests now require exact schema property names and enums, and use
+  Unicode scalar counts for schema minimum lengths. The export helper admits
+  only standard-library import roots before passing imports to `go list`;
+  analysis binds direct roots and hashes to the admitted source snapshots.
+- Typed analysis treats unknown network-handle escapes and dot-imported
+  function values conservatively. The established exact `gen_capabilities.go`
+  basename remains outside analyzer findings under a trusted-generator
+  assumption; no claim is made about that file's contents.
+- The analyzer package BUILD fronts compile, vet, cover, and run race tests for
+  the analyzer and its export-preparation helper.
+
 - D21's nondeterminism categories (VER00 §6.3). Manifests accept the
   25-pair taxonomy (`rand:read`, `thread:spawn`, `thread:message`,
   `ui:read`, `ui:write`, `ui:event` are new) and still reject cross-pairs.
@@ -16,9 +34,21 @@
 
 ### Fixed
 
+- Analyzer and export preparation now share one bounded in-memory `go.mod`
+  parser. Malformed, duplicate, quoted incorrectly, or misplaced module and Go
+  version directives fail closed; valid quoted directives and trailing line
+  comments are handled consistently without invoking `go` during analysis.
 - An unaliased import with a major-version suffix (`math/rand/v2`) was
   recorded under the name `v2`, so calls through its real name `rand` were
   never matched. The suffix is now skipped, as the Go toolchain does.
+- Caller-provided network handles remain coarse even when reassigned from a
+  recognized dial later in the function. Dot-imported interface-function
+  values and resolver method expressions also fail closed; UDP `WriteTo`
+  remains coarse because each call supplies its own destination.
+- Offline dot-import analysis treats unresolved exported net values as coarse
+  unless their pure function or type-only use is recognized. Precise handle
+  origin is limited to one-time, nonescaping function-local bindings; package
+  variables, reassigned handles, and address-taken locals remain coarse.
 
 ### Security
 

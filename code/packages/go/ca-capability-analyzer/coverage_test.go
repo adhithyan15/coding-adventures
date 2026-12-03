@@ -169,7 +169,6 @@ func TestDeclaredCapabilityList_NoManifest(t *testing.T) {
 	}
 }
 
-
 // ── detectSpecialCalls extra paths ────────────────────────────────────────────
 
 // TestDetect_Stderr_Write verifies that os.Stderr.Write is detected as stdout:write:*.
@@ -259,9 +258,12 @@ this is not valid Go {{{
 	if err != nil {
 		t.Fatalf("AnalyzeDir should not error on parse failures, got: %v", err)
 	}
-	// The valid file has no OS calls so should pass.
-	if !result.Passed() {
-		t.Errorf("expected pass with only parse-error file skipped, got %v", result.Violations)
+	// The valid file has no OS calls, but incomplete source must still fail closed.
+	if result.Passed() {
+		t.Fatal("expected parse error to make the result fail closed")
+	}
+	if len(result.ParseErrors) == 0 {
+		t.Fatal("expected parse error to be retained")
 	}
 }
 
@@ -301,6 +303,7 @@ func f() { os.ReadFile("x") }
 // TestAnalyzeDir_ResultDir verifies that AnalysisResult.Dir is the absolute path.
 func TestAnalyzeDir_ResultDir(t *testing.T) {
 	dir := t.TempDir()
+	ensureTestModule(t, dir, "go/test-pkg")
 	result, err := AnalyzeDir(dir)
 	if err != nil {
 		t.Fatalf("AnalyzeDir: %v", err)

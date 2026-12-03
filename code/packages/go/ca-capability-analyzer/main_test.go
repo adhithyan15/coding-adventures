@@ -7,8 +7,6 @@ package main
 
 import (
 	"bytes"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -17,11 +15,9 @@ import (
 // with no OS calls and no manifest.
 func TestRun_PassingPackage(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "foo.go"), []byte(`package foo
+	writeGoFile(t, dir, "foo.go", `package foo
 func Add(a, b int) int { return a + b }
-`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+`)
 
 	var stdout, stderr bytes.Buffer
 	code := run(dir, false, &stdout, &stderr)
@@ -34,12 +30,10 @@ func Add(a, b int) int { return a + b }
 // are violations.
 func TestRun_ViolationExitCode(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "foo.go"), []byte(`package foo
+	writeGoFile(t, dir, "foo.go", `package foo
 import "os"
 func f() { os.ReadFile("x") }
-`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+`)
 	// No manifest → undeclared capability → CAP001 violation.
 
 	var stdout, stderr bytes.Buffer
@@ -69,20 +63,16 @@ func TestRun_ToolError(t *testing.T) {
 // even when the package passes.
 func TestRun_Verbose(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "foo.go"), []byte(`package foo
+	writeGoFile(t, dir, "foo.go", `package foo
 import "os"
 func f() { os.ReadFile("x") }
-`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+`)
 	// Add a manifest declaring fs:read:* so the package passes.
-	if err := os.WriteFile(filepath.Join(dir, "required_capabilities.json"), []byte(`{
+	writeManifestInDir(t, dir, `{
 		"version": 1, "package": "go/test",
 		"capabilities": [{"category": "fs", "action": "read", "target": "*", "justification": "reads files"}],
 		"justification": "reads files"
-	}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	}`)
 
 	var stdout, stderr bytes.Buffer
 	code := run(dir, true, &stdout, &stderr) // verbose=true
@@ -102,24 +92,19 @@ func f() { os.ReadFile("x") }
 func TestRun_ParseWarning(t *testing.T) {
 	dir := t.TempDir()
 	// Write a valid file so AnalyzeDir has at least one parseable file.
-	if err := os.WriteFile(filepath.Join(dir, "good.go"), []byte(`package foo
+	writeGoFile(t, dir, "good.go", `package foo
 func Add(a, b int) int { return a + b }
-`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+`)
 	// Write a syntactically invalid .go file.
-	if err := os.WriteFile(filepath.Join(dir, "bad.go"), []byte(`package foo
+	writeGoFile(t, dir, "bad.go", `package foo
 func (((( broken syntax
-`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+`)
 
 	var stdout, stderr bytes.Buffer
-	// Even with a parse error, the overall result should still be 0 (pass) because
-	// the parseable file has no violations. The parse warning goes to stderr.
+	// Parse errors fail closed so source cannot silently escape analysis.
 	code := run(dir, false, &stdout, &stderr)
-	if code != 0 {
-		t.Errorf("expected exit code 0 (pass despite parse warning), got %d. stdout=%q stderr=%q",
+	if code != 1 {
+		t.Errorf("expected exit code 1 (failed closed on parse error), got %d. stdout=%q stderr=%q",
 			code, stdout.String(), stderr.String())
 	}
 	if !strings.Contains(stderr.String(), "warning") {
@@ -133,11 +118,9 @@ func (((( broken syntax
 // TestRun_VerboseWithBanned verifies that run() with violations prints banned constructs.
 func TestRun_VerboseWithBanned(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "foo.go"), []byte(`package foo
+	writeGoFile(t, dir, "foo.go", `package foo
 import "C"
-`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+`)
 
 	var stdout, stderr bytes.Buffer
 	code := run(dir, true, &stdout, &stderr)
