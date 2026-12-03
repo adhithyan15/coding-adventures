@@ -53,3 +53,19 @@ mutation(
     "TestReplayRecordAndDropOrderingWithoutNextBlockRead",
     "Next=",
 )
+
+mutation(
+    "only-round-the-last-five-block-bytes",
+    "blockBytes-6",
+    "blockBytes-7",
+    "TestNewAtValidationRoundingAndNoReadAtOrBeyondEOF",
+    "six_bytes_remaining",
+)
+
+mutation(
+    "report-filter-includes-equality",
+    "report.Bytes > uint64(consumed-reader.initialOffset)",
+    "report.Bytes >= uint64(consumed-reader.initialOffset)",
+    "TestNewAtReportFilterUsesConsumedSpanAndIncludesEquality",
+    "exact_consumed_span",
+)

@@ -10,6 +10,12 @@ Torn final fragments and ordinary EOF end replay quietly. Reserved zero slots
 skip the rest of their block without a physical report. The reader does not
 perform compatibility resynchronization or interpret manifests.
 
+`New` starts at byte zero. `NewAt` opens the containing block for a requested
+byte position, rounds requests in the last five bytes to the next block, and
+resynchronizes through eligible continuation fragments. Reports use their
+physical trigger offset and are filtered by the consumed byte span at the
+requested floor.
+
 Calls must be serialized. Keep the reader value in place after first use and do
 not reenter it from the reporting callback. The underlying file view must stay
 stable for the duration of the replay.

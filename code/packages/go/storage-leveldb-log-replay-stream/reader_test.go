@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"math"
 	"testing"
 
 	storagecrc32c "github.com/adhithyan15/coding-adventures/code/packages/go/storage-crc32c"
@@ -72,6 +73,191 @@ func TestNewValidationAndZeroReader(t *testing.T) {
 	}
 	if record, ok, err := reader.Next(); record.Offset != 0 || ok || err != nil || reader.Offset() != 0 || len(input.calls) != 0 {
 		t.Fatalf("empty reader=(%+v,%v,%v), offset=%d calls=%v", record, ok, err, reader.Offset(), input.calls)
+	}
+}
+
+func TestNewAtValidationRoundingAndNoReadAtOrBeyondEOF(t *testing.T) {
+	const block = int64(storageleveldblogfragment.BlockBytes)
+	input := &traceReader{}
+	if reader, err := NewAt(input, 10, -1, 8, nil); reader.Offset() != 0 || err != ErrNegativeInitialOffset || len(input.calls) != 0 {
+		t.Fatalf("negative initial=(%d,%v), calls=%v", reader.Offset(), err, input.calls)
+	}
+	for _, test := range []struct {
+		name    string
+		file    int64
+		initial int64
+		want    int64
+	}{
+		{"zero", 4 * block, 0, 0},
+		{"inside block", 4 * block, block + 17, block},
+		{"six bytes remaining", 4 * block, block + block - 6, block},
+		{"last five rounded", 4 * block, block + block - 5, 2 * block},
+		{"at file end", 3 * block, 3 * block, 3 * block},
+		{"beyond file end", 3 * block, 3*block + 1, 3 * block},
+		{"rounded start at EOF", 3*block - 4, 3*block - 5, 3*block - 4},
+		{"signed high rounded overflow", math.MaxInt64, math.MaxInt64 - 1, math.MaxInt64},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			reader, err := NewAt(input, test.file, test.initial, 8, nil)
+			if err != nil || reader.Offset() != test.want {
+				t.Fatalf("NewAt=(%d,%v), want offset %d", reader.Offset(), err, test.want)
+			}
+			before := len(input.calls)
+			if test.initial >= test.file || test.want == test.file {
+				if record, ok, err := reader.Next(); record.Offset != 0 || ok || err != nil || reader.Offset() != test.file || len(input.calls) != before {
+					t.Fatalf("no-read result=(%+v,%v,%v) offset=%d calls=%v", record, ok, err, reader.Offset(), input.calls)
+				}
+			}
+		})
+	}
+}
+
+func TestNewAtSkipsBeforeFloorAndKeepsExactStart(t *testing.T) {
+	before := frame(storageleveldblogfragment.Full, []byte("before"))
+	exact := frame(storageleveldblogfragment.Full, []byte("exact"))
+	image := append(append([]byte(nil), before...), exact...)
+	var reports []Report
+	input := &traceReader{image: image}
+	reader, err := NewAt(input, int64(len(image)), int64(len(before)), 64, func(report Report) { reports = append(reports, report) })
+	if err != nil || reader.Offset() != 0 {
+		t.Fatalf("NewAt=(%d,%v)", reader.Offset(), err)
+	}
+	record, ok, err := reader.Next()
+	if err != nil || !ok || record.Offset != int64(len(before)) || !bytes.Equal(record.Bytes, []byte("exact")) || len(reports) != 0 {
+		t.Fatalf("exact-boundary result=(%+v,%v,%v), reports=%+v", record, ok, err, reports)
+	}
+}
+
+func TestNewAtResynchronizesMiddleAndLastAfterRoundedBlockStart(t *testing.T) {
+	const block = storageleveldblogfragment.BlockBytes
+	middle := frame(storageleveldblogfragment.Middle, []byte("middle"))
+	last := frame(storageleveldblogfragment.Last, []byte("last"))
+	full := frame(storageleveldblogfragment.Full, []byte("record"))
+	image := make([]byte, block+len(middle)+len(last)+len(full))
+	copy(image[block:], append(append(append([]byte(nil), middle...), last...), full...))
+	var reports []Report
+	input := &traceReader{image: image}
+	initial := int64(block - 1)
+	reader, err := NewAt(input, int64(len(image)), initial, 64, func(report Report) { reports = append(reports, report) })
+	if err != nil || reader.Offset() != block {
+		t.Fatalf("rounded NewAt=(%d,%v)", reader.Offset(), err)
+	}
+	record, ok, err := reader.Next()
+	wantOffset := int64(block + len(middle) + len(last))
+	if err != nil || !ok || record.Offset != wantOffset || !bytes.Equal(record.Bytes, []byte("record")) || len(reports) != 0 {
+		t.Fatalf("resync=(%+v,%v,%v), reports=%+v", record, ok, err, reports)
+	}
+	if len(input.calls) != 1 || input.calls[0].offset != block {
+		t.Fatalf("reads=%v", input.calls)
+	}
+}
+
+func TestNewAtRetainsResynchronizationAcrossNormalFullBlockEnd(t *testing.T) {
+	const block = storageleveldblogfragment.BlockBytes
+	middle, err := storageleveldblogfragment.Encode(0, storageleveldblogfragment.Middle, bytes.Repeat([]byte{'m'}, block-storageleveldblogfragment.HeaderBytes))
+	if err != nil || len(middle) != block {
+		t.Fatalf("full-block middle length=%d err=%v", len(middle), err)
+	}
+	last := frame(storageleveldblogfragment.Last, []byte("discard"))
+	full := frame(storageleveldblogfragment.Full, []byte("keep"))
+	image := make([]byte, 2*block+len(last)+len(full))
+	copy(image[block:], middle)
+	copy(image[2*block:], append(append([]byte(nil), last...), full...))
+	var reports []Report
+	input := &traceReader{image: image}
+	initial := int64(block - 1)
+	reader, err := NewAt(input, int64(len(image)), initial, block, func(report Report) { reports = append(reports, report) })
+	if err != nil || reader.Offset() != block {
+		t.Fatalf("rounded NewAt=(%d,%v)", reader.Offset(), err)
+	}
+	record, ok, err := reader.Next()
+	if err != nil || !ok || record.Offset != int64(2*block+len(last)) || !bytes.Equal(record.Bytes, []byte("keep")) || len(reports) != 0 {
+		t.Fatalf("retained resync=(%+v,%v,%v), reports=%+v", record, ok, err, reports)
+	}
+	if len(input.calls) != 2 || input.calls[0].offset != block || input.calls[1].offset != 2*block {
+		t.Fatalf("reads=%v", input.calls)
+	}
+}
+
+func TestNewAtClassifiedFaultEndsResynchronization(t *testing.T) {
+	const block = storageleveldblogfragment.BlockBytes
+	bad := frame(storageleveldblogfragment.Full, []byte("bad"))
+	bad[0] ^= 1
+	middle := frame(storageleveldblogfragment.Middle, []byte("orphan"))
+	full := frame(storageleveldblogfragment.Full, []byte("after"))
+	image := make([]byte, 2*block+len(middle)+len(full))
+	copy(image[block:], bad)
+	copy(image[2*block:], append(append([]byte(nil), middle...), full...))
+	var reports []Report
+	input := &traceReader{image: image}
+	initial := int64(block - 1)
+	reader, err := NewAt(input, int64(len(image)), initial, 64, func(report Report) { reports = append(reports, report) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	record, ok, err := reader.Next()
+	wantRecordOffset := int64(2*block + len(middle))
+	if err != nil || !ok || record.Offset != wantRecordOffset || !bytes.Equal(record.Bytes, []byte("after")) {
+		t.Fatalf("post-fault resync=(%+v,%v,%v)", record, ok, err)
+	}
+	wantReports := []Report{
+		{Kind: PhysicalChecksum, Offset: block, Bytes: block},
+		{Kind: LogicalDrop, Offset: 2 * block, Bytes: uint64(len("orphan")), Reason: storageleveldblogreplayrecords.OrphanMiddle},
+	}
+	if len(reports) != len(wantReports) {
+		t.Fatalf("reports=%+v want=%+v", reports, wantReports)
+	}
+	for i := range wantReports {
+		if reports[i] != wantReports[i] {
+			t.Fatalf("reports[%d]=%+v want=%+v", i, reports[i], wantReports[i])
+		}
+	}
+}
+
+func TestNewAtReportFilterUsesConsumedSpanAndIncludesEquality(t *testing.T) {
+	const block = storageleveldblogfragment.BlockBytes
+	prefix := frame(storageleveldblogfragment.Full, []byte("pre"))
+	bad := frame(storageleveldblogfragment.Full, []byte("corrupt"))
+	bad[0] ^= 1
+	image := make([]byte, block)
+	copy(image, prefix)
+	copy(image[len(prefix):], bad)
+	for _, test := range []struct {
+		name        string
+		initial     int64
+		wantReports int
+	}{
+		{"exact consumed span", int64(len(prefix)), 1},
+		{"one byte too late", int64(len(prefix)) + 1, 0},
+		{"zero floor", 0, 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var reports []Report
+			input := &traceReader{image: image}
+			reader, err := NewAt(input, block, test.initial, 64, func(report Report) { reports = append(reports, report) })
+			if err != nil {
+				t.Fatal(err)
+			}
+			for {
+				record, ok, err := reader.Next()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !ok {
+					break
+				}
+				_ = record
+			}
+			if len(reports) != test.wantReports {
+				t.Fatalf("reports=%+v want count %d", reports, test.wantReports)
+			}
+			if test.wantReports == 1 {
+				want := Report{Kind: PhysicalChecksum, Offset: int64(len(prefix)), Bytes: uint64(block - len(prefix))}
+				if reports[0] != want {
+					t.Fatalf("report=%+v want=%+v", reports[0], want)
+				}
+			}
+		})
 	}
 }
 
@@ -260,6 +446,33 @@ func FuzzReplayStream(f *testing.F) {
 			}
 		}
 		_ = reports
+	})
+}
+
+func FuzzReplayStreamAt(f *testing.F) {
+	block := storageleveldblogfragment.BlockBytes
+	f.Add([]byte{}, uint16(0))
+	f.Add(frame(storageleveldblogfragment.Full, []byte("seed")), uint16(0))
+	f.Add(frame(storageleveldblogfragment.Full, []byte("seed")), uint16(3))
+	f.Add(make([]byte, block+2), uint16(block-5))
+	f.Fuzz(func(t *testing.T, image []byte, rawOffset uint16) {
+		if len(image) > 2*block {
+			t.Skip()
+		}
+		initial := int64(rawOffset)
+		reader, err := NewAt(&traceReader{image: image}, int64(len(image)), initial, 64, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i < 8; i++ {
+			record, ok, err := reader.Next()
+			if err != nil || !ok {
+				break
+			}
+			if record.Offset < initial || len(record.Bytes) > 64 {
+				t.Fatalf("invalid initial-offset record=%+v, initial=%d", record, initial)
+			}
+		}
 	})
 }
 
