@@ -43,7 +43,12 @@ Test Categories
 
 from __future__ import annotations
 
-import pytest
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from compiler_ir import IrOp, IrProgram
 
 from oct_ir_compiler import (
@@ -228,7 +233,7 @@ class TestBasicStructure:
         ast = parse_oct("fn main() { }")
         # Find a non-program child node.
         inner = ast.children[0]
-        with pytest.raises(ValueError, match="expected 'program'"):
+        with _raises(ValueError, match="expected 'program'"):
             compile_oct(inner)
 
 
@@ -1529,3 +1534,49 @@ class TestOctCompileConfig:
         """INTEL_8008_IO has None for both fields (port-based encoding)."""
         assert INTEL_8008_IO.write_byte_syscall is None
         assert INTEL_8008_IO.read_byte_syscall is None
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all oct-ir-compiler tests into one deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("Test") and isinstance(obj, type):
+            for method_name, member in obj.__dict__.items():
+                if method_name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, m: str = method_name) -> None:
+                        getattr(cls(), m)()
+
+                    suite.add(f"{obj.__name__}.{method_name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

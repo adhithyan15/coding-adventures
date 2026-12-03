@@ -4,6 +4,7 @@
 
 ### Changed
 
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_oct_lexer.py`).
 - **Compiled grammar (no more file-path navigation)**: the Oct token grammar is
   now compiled into `src/oct_lexer/_grammar.py` as a `TOKEN_GRAMMAR` constant,
   using the `grammar-tools` compiler.  `create_oct_lexer()` imports
