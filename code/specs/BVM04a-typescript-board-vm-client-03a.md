@@ -79,17 +79,32 @@ The wire contract follows BVM01 and the Rust `board-vm-protocol` decoder:
   Proxies that lack a real Uint8Array internal brand and revoked proxies are
   rejected as typed input errors.
   A genuine `Uint8Array` subclass is still a caller-controlled input object:
-  snapshotting it must not read its `constructor` property or invoke
-  `Symbol.species`. In particular, copy code must not use `subarray`, `slice`,
-  or another operation on the input whose typed-array species algorithm can
-  invoke those hooks. Use a bounded species-free intrinsic copy after obtaining
-  the true view length and backing store. Tests must exercise the public decode
-  path with a genuine subclass whose own `constructor` getter and inherited
-  `Symbol.species` getter record or throw, and prove neither hook runs while
-  the decoded result remains correct. This rule is about the input object; a
-  hostile replacement of trusted same-realm JavaScript intrinsics remains
-  outside this slice's threat model. Proxy reflection traps on option records
-  may run, but must be caught and reported as typed validation errors.
+  snapshotting it must not read its `constructor`, `length`, `byteOffset`, or
+  indexed properties, or invoke `Symbol.species`. Use the captured intrinsic
+  typed-array `length`, `byteOffset`, and `buffer` getters to validate the live
+  view and its exact bounds. Make an exact bounded plain view over that backing
+  store and copy with a species-free intrinsic operation; do not use
+  `subarray`, `slice`, or another operation on the input whose species or
+  property access can invoke hooks. Preserve prefix-copy semantics for an
+  explicit length from zero through the view length. Tests cover zero, partial,
+  and full prefix copies from a nonzero-offset view surrounded by guard bytes,
+  as well as public decoding of a genuine subclass whose own `constructor`,
+  `length`, and inherited `Symbol.species` getters record or throw. The public
+  decoded result must remain correct, guards must not be copied, and no hook may
+  run. An isolated source mutant restoring the input `subarray` copy must fail
+  on the named hook assertion. The Node session must apply the same intrinsic
+  length and snapshot rule to chunks from injected transports before inspecting
+  bytes; a public HELLO exchange with a valid subclass chunk whose `length`
+  getter throws must still complete without invoking it. This rule is about
+  caller input objects; replacing trusted same-realm JavaScript intrinsics
+  remains outside this slice's threat model.
+  Option records that are Proxies must be rejected as `InvalidField` before
+  reflection by using Node's proxy brand check. The public options test must
+  install counting or throwing `getPrototypeOf`, `ownKeys`, and
+  `getOwnPropertyDescriptor` traps and prove that all remain uncalled. An
+  isolated source mutant removing the early proxy check must fail this named
+  assertion. This does not extend to arbitrary replacement of trusted runtime
+  intrinsics.
 
 ## Session and transport behavior
 
