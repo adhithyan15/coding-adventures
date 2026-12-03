@@ -292,6 +292,21 @@ bytecode_offset
 message
 ```
 
+Session response admission follows BVM01: a successful reply has flags exactly
+`0x02` (`is_response`), a nonzero outer request id matching the outstanding
+request, and the expected response type. An error reply has flags exactly
+`0x06` (`is_response | is_error_response`), type `ERROR`, and an inner
+`ErrorPayload.request_id` matching that same outer and outstanding id. The
+`response_required` bit is clear on all replies. Generic frame codecs remain
+structural and do not perform these session checks.
+
+A complete SDK decodes a valid `ERROR` payload into its language-native remote
+error while preserving the fields above. A deliberately limited protocol or
+session slice that has no remote-error payload API may instead return its
+existing typed exchange failure and close the session. It must not accept an
+error reply as the expected successful response; that failure path is not
+credit for decoding or mapping the remote error payload.
+
 High-level APIs should fail early where possible. If the board does not report
 PWM, `board.pwm(...)` should fail before sending bytecode.
 

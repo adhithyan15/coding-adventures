@@ -134,21 +134,37 @@ Compression is reserved for larger future payloads. v1 senders must not set
 request ids. The board copies the id into the response. `0` is reserved for
 unsolicited events and logs.
 
+A host sets `response_required` when it expects a correlated command response.
+This bit is request-side expectation metadata; it is not authentication or
+authorization and does not change the board request-admission rules below.
+
 At most one request may be in flight on boards that do not advertise
 `transport.pipelining`. Hosts must assume no pipelining until the capability is
 reported.
 
-Host clients accept a command result only from a frame marked
-`FLAG_IS_RESPONSE`, and require the expected request id and message type. An
-error result must also carry `FLAG_IS_ERROR_RESPONSE`, use message type `ERROR`,
-and contain an `ErrorPayload.request_id` equal to both the outer frame id and
-the outstanding request id. A response whose transport-reported byte count is
-larger than the provided response buffer is rejected before slicing or frame
-decoding. Each failure is surfaced as a typed client error.
+At the high-level session boundary, a successful response has flags exactly
+`FLAG_IS_RESPONSE` (`0x02`), a nonzero outer request id equal to the outstanding
+request, and the expected response message type; `ERROR` is not a successful
+response type. An error response has flags exactly
+`FLAG_IS_RESPONSE | FLAG_IS_ERROR_RESPONSE` (`0x06`), message type `ERROR`, and
+an `ErrorPayload.request_id` equal to both the outer frame id and the
+outstanding request id. Thus `response_required` is clear on every response.
+Other structurally valid flag combinations are not admitted as session
+responses. A response whose transport-reported byte count is larger than the
+provided response buffer is rejected before slicing or frame decoding. Each
+failure is surfaced as a typed client error.
 
-The current Rust host client permits `FLAG_RESPONSE_REQUIRED` on a response.
-The v1 protocol does not yet define cross-implementation behavior for that
-combination, so client parity on this bit remains an open compatibility point.
+These are session rules, not generic-codec rules. A structural frame decoder
+validates the version, CRC, and reserved/compressed flag bits, but does not
+infer direction, response kind, message type, or request correlation from the
+flags. In particular, values `0x00..=0x07` remain structurally decodable; the
+high-level session applies the rules above.
+
+This rule tightens the current Rust host client, which permits
+`FLAG_RESPONSE_REQUIRED` on response flags `0x03` and `0x07`. TypeScript and Go
+session clients already reject those combinations. Current board responders
+emit success flags `0x02` and error flags `0x06`. A third-party emitter using
+`0x03` or `0x07` will no longer interoperate with a conforming host session.
 
 ### Board request admission
 
@@ -165,7 +181,8 @@ state change. The board returns a local admission error without writing an
 `ERROR` frame: request ID zero cannot correlate a response, and replying to a
 response or an `ERROR` frame can create an error loop. Frame decoding, including
 CRC validation, happens before admission, and the generic codec remains able to
-decode response frames and opaque message tags for host-side use.
+decode response frames and opaque message tags for host-side use. Inbound
+request admission is unchanged by the session response-flag rules above.
 
 ## Message Types
 
