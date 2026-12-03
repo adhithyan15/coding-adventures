@@ -64,7 +64,7 @@ Do not impose an arbitrary page or artifact-size limit on course length.
   to prove that private descriptor content cannot reach a production PDF.
 * Existing Bash guard/compatibility and real TeX policy suites still pass.
   Compile all 23 books and run the unchanged warning baseline locally before
-  considering this issue ready for publication. CI runs wait for user approval.
+  considering this issue ready for publication.
 
 ## CI TeX dependency readiness
 

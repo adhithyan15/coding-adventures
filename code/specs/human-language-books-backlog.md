@@ -16,10 +16,6 @@ cannot stand in for required qualified-human evidence.
 
 ## Selection and delivery cycle
 
-Current user constraint (session started 2026-12-02 Pacific): CI is backlogged.
-Prepare and verify work in local worktrees. Do not push, create PRs, trigger
-hosted runs or publish until the user says CI is ready again.
-
 Continue the user's loop: re-read current main/open PRs and the canonical
 machine completion planner; maintain one active owned PR; select a bounded
 highest-priority ready item; commit its spec before code; implement and validate;
@@ -60,54 +56,7 @@ permanent pins: rerun them before selecting the relevant work.
 
 ## Active item and delivery ledger
 
-Reconciled against GitHub and main on 2026-12-02 (Pacific):
+BS01 (#12753) is already selected in the security queue and remains first.
+No broader curriculum implementation is claimed by this planning document.
 
-- **Delivered:** BS01 TeX input policy and the bidi/layout prerequisite
-  (#12753/#20410) merged in #20401 as `97d8b2a236ab4b1e19d6d7cdc68de83b2c048491`.
-  The reviewed final head `5e45cdbc11f0ebd9e3313817835afd12da74989f` has a successful
-  check rollup (11 success, 25 skipped). The issue checklists still need to be
-  reconciled to the delivered scope; do not implement that same repair again.
-- **Prepared locally:** native-reader isolation #20405 (`73b6695085`), static
-  SVG recognition (`453ac4c4c5`) and action identities (`ff2d0ba53b`, both
-  #12754). The recorded unpublished `5ae42ed9` could not be recovered from
-  local Git, GitHub or accessible chat metadata; the user does not know its
-  location. These are fresh implementations and do not inherit that old
-  branch's claimed all-book/pixel-comparison evidence. Native controls and
-  corpus SVG checks pass; final-head all-book/hosted acceptance remains pending.
-- **Delivered performance slice:** #20447 merged as
-  `63f2c00cd1a98e8533e7f84c1410daa4f0121566`, avoiding unused narration
-  rendering and retained corpus ASTs. Its final head also has a successful
-  check rollup (11 success, 25 skipped). Re-measure the remaining platform
-  timing acceptance in #12732/#12554 instead of repeating this optimization.
-
-These deliveries do not establish broader curriculum attainment, qualified
-language review or book-only learner effectiveness. The remaining security
-queue and exact current planner still govern subsequent selection.
-
-## Current local curriculum/tooling slices
-
-Branch `codex/local-books-curriculum` retains separate spec/implementation
-commits for future focused PRs; none is delivered merely by being listed here.
-
-- #20448 (`928c0787aa`): human review is dispatched only for the exact
-  structurally complete, teaching-eligible mock IDs. The real planner retains
-  all 252 missing human-artifact slots, with seven ready human-review items
-  and 18 blocked human-review portions; these are not participant counts.
-- #20430 (`cc45e0771c`): both font declaration consumers share a bounded
-  forward-only scanner. All 23 font/wrapper inventories retain their baseline;
-  unmeasured referenced font coverage remains visible.
-- #20462 (`a9840f51bc`): both script-pace policy fields are now validated and
-  measured separately from glyph exposure. The one annotated Punjabi witness
-  teaches three signs against the one-sign budget, explicitly as recognition.
-  The 63,268-lesson corpus retains 1,791 unmeasured script/writing segments
-  across all 23 tracks. Missing declarations are not empty-list credit.
-
-Native filesystem checks currently use Linux Bubblewrap, TeX Live and Inkscape.
-The missing bidi dependency was repaired for local builds with the matching
-Debian Arabic package in a read-only public TeX tree. All five native policy/
-layout controls now pass, as do nine isolation controls; the actual Arabic
-book compiles with zero warnings. A fresh complete corpus rerun is running
-locally; no all-23/final-head success is claimed. CI now explicitly checks
-installed TeX package status/version and the resolved bidi package owner.
-Zero-warning baselines, independent review, human evidence and publication
-checks remain, with hosted execution still held for the user's CI backlog.
+Native-reader isolation #20405 is newly discovered P0 and follows BS01 before the remaining security queue. The TeX policy pin does not complete the full runner-file read boundary.
