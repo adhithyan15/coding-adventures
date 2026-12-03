@@ -742,6 +742,22 @@ and do not select it. That guard selects only `rust/warrant-grammar`, with
 its prerequisites; the Warrant adopters are selected by the per-crate rows
 below.
 
+The Go build-tool hash for `rust/warrant-grammar` also inventories the direct
+files read by its Warrant evidence tests: top-level `code/specs/*.warrant`,
+each immediate Rust package's `evidence.bindings`, and direct `.rs` files in
+the `tests/generated` directory of bound packages. It hashes the four exact
+recursive Warrant grammar/profile/vector trees and the BVMS-43/IR table files
+through their separately registered routes. The direct-file inventory is
+bounded by entry, path, per-file, and aggregate-byte limits; it rejects
+unstable or invalid bound-package paths, and compares the discovered file and
+directory snapshots before and after hashing. The bounded hasher verifies the
+opened file and final path against discovery-time identity while streaming,
+and keeps the existing direct-file hash frames.
+The broad `.warrant` change selector still schedules the repository-wide
+compatibility test, while this dynamic hash inventory covers the listed direct
+reader paths rather than claiming a recursive hash of every document selected
+by that guard.
+
 A third guard is the crate's **own spec**. Every Rust crate whose BUILD runs
 `gen_evidence -- --check <crate>` checks its committed evidence against
 `code/specs/<crate>.warrant`, a file outside the package. An edit to exactly

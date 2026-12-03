@@ -217,7 +217,7 @@ func copyFixedPointReaderInputs(t *testing.T, repositoryRoot, root string) {
 
 func ensureFixedPointReaderPackages(t *testing.T, root string) {
 	t.Helper()
-	for _, packageName := range []string{"fixed-point", "ca-assurance-report", "warrant-ir"} {
+	for _, packageName := range []string{"fixed-point", "ca-assurance-report", "warrant-ir", "warrant-grammar"} {
 		packageRoot := filepath.Join(root, "code/packages/rust", packageName)
 		if err := os.MkdirAll(packageRoot, 0o755); err != nil {
 			t.Fatal(err)

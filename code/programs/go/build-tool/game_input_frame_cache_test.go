@@ -112,6 +112,7 @@ func writeGameInputCacheFixture(t *testing.T) (string, []discovery.Package, *dir
 		})
 	}
 	ensureFixedPointReaderPackages(t, root)
+	ensureBoardVMIRDependencyPackage(t, root)
 	graph, _, err := resolver.ResolveWithTestTriggers(packages)
 	if err != nil {
 		t.Fatalf("resolve complete cache fixture: %v", err)
@@ -142,6 +143,7 @@ func copyTypeScriptGameInputFrameInputs(t *testing.T, root string) {
 resolver = "2"
 members = [
   "bit-blaster",
+  "board-vm-ir",
   "lexer",
   "sha256",
   "typescript-lexer",
