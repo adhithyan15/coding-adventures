@@ -1,5 +1,5 @@
 # needs-toolchain: rust
-REM # build-tool: deps=python/test-bootstrap
+REM # build-tool: deps=python/test-bootstrap rust/warrant-corpus-gen
 where uv >nul 2>&1 && (uv venv .venv --quiet --no-project --clear && uv pip install --python .venv ruff --quiet && .venv\Scripts\python.exe -m ruff check src tests) || python -m ruff check src tests
 set PYTHONPATH=src;..\test-bootstrap\src&& python tests\run_tests.py
 # CV2-S5b (VER04r 11, R23): the committed v2 conformance kit; see BUILD.

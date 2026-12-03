@@ -1,5 +1,5 @@
 # needs-toolchain: rust
-# build-tool: deps=python/test-bootstrap
+# build-tool: deps=python/test-bootstrap rust/warrant-corpus-gen
 uv venv .venv --quiet --no-project --clear
 uv pip install --python .venv ruff --quiet
 .venv/bin/python -m ruff check src tests
