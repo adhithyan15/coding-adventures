@@ -18,6 +18,8 @@ invocation gets a new user, PID and network namespace, read-only installed
 system tools/data and staged shared resources, a writable private book, fresh
 `/tmp`, `/dev` and `/proc`, and a cleared environment. Supply only fixed tool
 paths, private home/cache locations and the existing paranoid TeX policies.
+Every native invocation receives `/dev/null` as stdin: an inherited descriptor
+can expose caller data through `/proc/self/fd/0` even without a host path mount.
 Keep `latexmk -norc`, the trusted rc and disabled shell escape. Missing tools
 or an unavailable boundary must fail closed without running on the host.
 Non-Linux runs retain their existing behavior and explicitly report that this
@@ -39,6 +41,13 @@ never copy auxiliary files, arbitrary native-selected paths or figure outputs
 back. Keep the manifest's existing source-directory contract and append only
 after a successful compile and export. Remove staging on exit.
 
+Stream PDF/log exports in fixed-size chunks; native-controlled output sizes
+must not cause proportional allocations in the trusted host process. Validate
+both opened regular-file descriptors, PDF prefix/nonempty log and protected
+destinations before publishing either artifact. Finish both temporary copies
+before replacing their named outputs, and clean temporary files on failure.
+Do not impose an arbitrary page or artifact-size limit on course length.
+
 ## Acceptance
 
 * Real ordinary TeX, shared inputs, fonts and SVG conversion remain functional.
@@ -50,6 +59,9 @@ after a successful compile and export. Remove staging on exit.
   network access. Missing Bubblewrap/namespaces fail, never fall back.
 * Unit tests cover staging allowlists, tracked inventory, links, path traversal,
   command construction, output validation and protected export destinations.
+  A child-only memory-limited sparse-artifact test verifies bounded host export
+  memory. A real-driver PDF-stream fixture uses a test-owned regular stdin file
+  to prove that private descriptor content cannot reach a production PDF.
 * Existing Bash guard/compatibility and real TeX policy suites still pass.
   Compile all 23 books and run the unchanged warning baseline locally before
   considering this issue ready for publication. CI runs wait for user approval.
