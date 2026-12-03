@@ -68,6 +68,97 @@ class CargoConfigBoundary(unittest.TestCase):
                     runtime_libdir=runtime,
                 )
 
+    def test_refused_windows_ld_library_path_reports_only_first_refused_added_entry(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary).resolve(strict=True)
+            target = root / "target"
+            target_deps = target / "debug" / "deps"
+            target_deps.mkdir(parents=True)
+            tail = target / "debug" / "tail-secret"
+            tail.mkdir(parents=True)
+            runtime = root / "rust" / "lib"
+            runtime.mkdir(parents=True)
+            rejected = (
+                root
+                / "outside"
+                / ("雪" * 70)
+                / ("middle-" + "é" * 65)
+                / ("layer-" + "尾" * 65)
+                / ("last-" + "c" * 80)
+            )
+            rejected.mkdir(parents=True)
+            rejected_text = str(rejected)
+            self.assertGreater(len(rejected_text), 320)
+
+            inherited_path = str(target_deps)
+            baseline = {
+                "PATH": "INHERITED_PATH_SECRET",
+                "LD_LIBRARY_PATH": inherited_path,
+                "API_TOKEN": "UNRELATED_ENV_SECRET",
+            }
+            actual = {
+                **baseline,
+                "LD_LIBRARY_PATH": os.pathsep.join(
+                    (inherited_path, rejected_text, str(tail))
+                ),
+            }
+            with mock.patch.object(d174.sys, "platform", "win32"):
+                with self.assertRaises(d174.GateError) as caught:
+                    d174._validate_runner_environment(
+                        baseline, actual, target, runtime_libdir=runtime
+                    )
+
+                rendered, byte_count, digest = d174._bounded_path_preview(rejected_text)
+                message = str(caught.exception)
+                self.assertEqual(
+                    message,
+                    f"refused Windows LD_LIBRARY_PATH entry 1: path={rendered}; "
+                    f"under_target=False; equals_runtime_dir=False; "
+                    f"reparse_or_invalid=false; original_utf8_bytes={byte_count}; "
+                    f"original_sha256={digest}",
+                )
+                self.assertLessEqual(len(rendered.encode("ascii")), 4096)
+                self.assertEqual(byte_count, len(rejected_text.encode("utf-8")))
+                self.assertEqual(
+                    digest,
+                    d174.hashlib.sha256(rejected_text.encode("utf-8")).hexdigest(),
+                )
+                self.assertEqual(
+                    json.loads(rendered),
+                    rejected_text[:160] + "...<truncated>..." + rejected_text[-160:],
+                )
+                for secret in (
+                    "INHERITED_PATH_SECRET",
+                    "UNRELATED_ENV_SECRET",
+                    str(tail),
+                    inherited_path,
+                ):
+                    self.assertNotIn(secret, message)
+
+                # Existing target-local and exact-runtime additions remain accepted.
+                d174._validate_runner_environment(
+                    baseline,
+                    {
+                        **baseline,
+                        "LD_LIBRARY_PATH": os.pathsep.join(
+                            (inherited_path, str(target / "debug"), str(runtime))
+                        ),
+                    },
+                    target,
+                    runtime_libdir=runtime,
+                )
+
+            with mock.patch.object(d174.sys, "platform", "linux"):
+                with self.assertRaises(d174.GateError) as non_windows:
+                    d174._validate_runner_environment(
+                        baseline, actual, target, runtime_libdir=runtime
+                    )
+                self.assertEqual(
+                    str(non_windows.exception),
+                    "Cargo added a runner search path outside the target tree and "
+                    "pinned toolchain (ld_library_path)",
+                )
+
     def test_bounded_path_preview_escapes_and_hashes_truncated_values(self):
         short = 'C:\\runner\\"child"\n雪'
         rendered, byte_count, digest = d174._bounded_path_preview(short)

@@ -2331,7 +2331,11 @@ def _validate_runner_environment(
                                 "Cargo repeated the pinned sysroot library path"
                             )
                 if not sysroot_match:
-                    if sys.platform == "win32" and normalized == "path" and actual_item is not None:
+                    if (
+                        sys.platform == "win32"
+                        and normalized in {"path", "ld_library_path"}
+                        and actual_item is not None
+                    ):
                         rendered_path, original_bytes, original_sha256 = (
                             _bounded_path_preview(item)
                         )
