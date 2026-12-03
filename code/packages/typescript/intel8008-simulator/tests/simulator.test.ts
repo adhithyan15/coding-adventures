@@ -15,7 +15,7 @@
  * - Example programs from the spec
  */
 
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach } from "@coding-adventures/test-bootstrap";
 import { Intel8008Simulator } from "../src/index.js";
 
 // ---------------------------------------------------------------------------
@@ -921,8 +921,8 @@ describe("Intel8008Simulator", () => {
       prog[0x10] = RST0;
       prog[0x11] = MVI_B; prog[0x12] = 0x22;
       prog[0x13] = HLT;
-      sim.loadProgram(prog, 0);
-      sim.stackEntries[0] = 0x10;  // Start at main
+      sim.loadProgram(prog.subarray(0, 0x10), 0);
+      sim.loadProgram(prog.subarray(0x10), 0x10);  // Start at main
       while (!sim.isHalted) sim.step();
       expect(sim.a).toBe(0x11);   // set in handler
       expect(sim.b).toBe(0x22);   // set after return
@@ -934,8 +934,8 @@ describe("Intel8008Simulator", () => {
       prog[0x0A] = RET;
       prog[0x20] = RST1;
       prog[0x21] = HLT;
-      sim.loadProgram(prog, 0);
-      sim.stackEntries[0] = 0x20;
+      sim.loadProgram(prog.subarray(0, 0x20), 0);
+      sim.loadProgram(prog.subarray(0x20), 0x20);
       while (!sim.isHalted) sim.step();
       expect(sim.a).toBe(0x42);
     });
@@ -946,8 +946,8 @@ describe("Intel8008Simulator", () => {
       prog[0x3A] = RET;
       prog[0x3C] = RST7;
       prog[0x3D] = HLT;
-      sim.loadProgram(prog, 0);
-      sim.stackEntries[0] = 0x3C;
+      sim.loadProgram(prog.subarray(0, 0x3C), 0);
+      sim.loadProgram(prog.subarray(0x3C), 0x3C);
       while (!sim.isHalted) sim.step();
       expect(sim.a).toBe(0x7F);
     });

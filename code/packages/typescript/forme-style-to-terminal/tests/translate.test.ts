@@ -2,7 +2,7 @@
  * translate.test.ts — end-to-end translateToTerminal.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   styleRuleId, sel,
   type StyleDocument, type StyleRule,
@@ -85,7 +85,10 @@ describe("compileTerminalStyles — runtime renderer boundary", () => {
     const compiled = compileTerminalStyles(doc, { activeContexts: [] });
     expect(compiled.styles.get("body")).toEqual({ prefix: "\u001b[1m", suffix: "\u001b[0m" });
     expect(compiled.emittedRules).toEqual(["body"]);
-    expect(compiled.warnings).toMatchObject([{ code: "PROPERTY_SKIPPED", ruleId: "body", propertyKind: "padding" }]);
+    expect(compiled.warnings).toHaveLength(1);
+    expect(compiled.warnings[0]!.code).toBe("PROPERTY_SKIPPED");
+    expect(compiled.warnings[0]!.ruleId).toBe("body");
+    expect(compiled.warnings[0]!.propertyKind).toBe("padding");
   });
 
   it("preserves exact in-memory keys, including scope and source punctuation", () => {
@@ -230,7 +233,7 @@ describe("translateToTerminal — output safety (ANSI / TS-string injection)", (
     const { output } = translateToTerminal(doc, { activeContexts: [] });
     // No raw 0x1B should appear in the output.
     // eslint-disable-next-line no-control-regex
-    expect(output).not.toMatch(/\x1b(?!\[)/);   // (apart from the literal \x1b[ we emit as text, which is the 4 bytes \, x, 1, b)
+    expect(/\x1b(?!\[)/.test(output)).toBe(false);   // (apart from the literal \x1b[ we emit as text, which is the 4 bytes \, x, 1, b)
     // The id appears with the ESC stripped.
     expect(output).toContain("evil[31m");
   });

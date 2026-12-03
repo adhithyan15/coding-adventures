@@ -1,5 +1,7 @@
 # ADJ96 — auditability: can a reasonable human catch exactly where Haiku went wrong?
 
+> **Item text removed 2026-12** because the source dataset's terms do not permit redistribution; re-fetch by ID from the official release to reproduce. Removed here: raw per-item run files and item/gold text. Aggregates, analysis code and our own findings are kept. See `code/specs/data/BENCHMARK-CONTENT-POLICY.md`. Scripts that need the removed files read them from the directory named by an environment variable (`ADJ99_EXTERNAL_DIR` / `E2_EXTERNAL_DIR`) and exit with a clear message when it is absent.
+
 The question that matters most for the thesis: the framework doesn't make Haiku *correct* — does it
 make Haiku's errors *locatable*? Test: give a **blind auditor** (Opus as a domain-competent reviewer,
 **no answer key**, told to audit the given reasoning rather than re-derive) the framework-Haiku audit
@@ -19,7 +21,7 @@ proxy for a reasonable human reviewer.
 | LSM-tree | 484 B | buffer-entry-count `4096/121` (step 2) | **hit** | hit |
 | LoRaWAN | SF9/**10**dBm | mid-range power, not the minimum (step 7) | **hit** | **miss** — chased a different issue |
 | Al(OH)₃ | 1.18×10⁻⁷ | dropped K_f / `[OH⁻]=3s` (steps 3,8) | **hit** | hit |
-| integral | 5487 | *none* — gold `5482` is itself wrong | n/a | n/a |
+| integral | 5487 | *none* — gold [gold removed] is itself wrong | n/a | n/a |
 
 ## The two decisive cases
 - **divisors:** the framework chain stated its load-bearing premise explicitly ("`f` is multiplicative
@@ -33,7 +35,7 @@ proxy for a reasonable human reviewer.
 
 ## A bonus: the trail catches errors in the answer key
 On the **integral**, the framework trail (and the oracle) show Haiku's `5487` is **correct** and the
-**HLE gold `5482` is wrong**. Auditability cuts both ways — it localizes the model's errors *and*
+**HLE gold [gold removed] is wrong**. Auditability cuts both ways — it localizes the model's errors *and*
 surfaces errors in the reference.
 
 ## The thesis, sharpened

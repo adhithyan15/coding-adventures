@@ -1,11 +1,15 @@
 package com.codingadventures.hamurabi
 
+import com.codingadventures.testbootstrapkt.l0.BootstrapAssertionError
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.expect
 import java.io.File
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
 class ConformanceTest {
+
+    fun register(suite: Suite) {
+        addTest(suite, "conformance/testEveryCorpusCaseMatches", ::testEveryCorpusCaseMatches)
+    }
 
     private fun findCorpusPath(): File {
         val candidates = listOf(
@@ -94,25 +98,30 @@ class ConformanceTest {
         }
     }
 
-    private fun assertStateEquals(expected: HamurabiState, actual: HamurabiState, msg: String) {
-        assertEquals(expected.year, actual.year, "$msg [year]")
-        assertEquals(expected.population, actual.population, "$msg [population]")
-        assertEquals(expected.bushels, actual.bushels, "$msg [bushels]")
-        assertEquals(expected.acres, actual.acres, "$msg [acres]")
-        assertEquals(expected.landPrice, actual.landPrice, "$msg [landPrice]")
-        assertEquals(expected.harvestPerAcre, actual.harvestPerAcre, "$msg [harvestPerAcre]")
-        assertEquals(expected.ratsEaten, actual.ratsEaten, "$msg [ratsEaten]")
-        assertEquals(expected.starvedLastYear, actual.starvedLastYear, "$msg [starvedLastYear]")
-        assertEquals(expected.starvedTotal, actual.starvedTotal, "$msg [starvedTotal]")
-        assertEquals(expected.percentStarvedSum, actual.percentStarvedSum, "$msg [percentStarvedSum]")
-        assertEquals(expected.immigrantsLastYear, actual.immigrantsLastYear, "$msg [immigrantsLastYear]")
-        assertEquals(expected.plagueStruck, actual.plagueStruck, "$msg [plagueStruck]")
-        assertEquals(expected.status, actual.status, "$msg [status]")
-        assertEquals(expected.rngState, actual.rngState, "$msg [rngState]")
-        assertEquals(expected.rngInc, actual.rngInc, "$msg [rngInc]")
+    private fun assertField(expected: Any?, actual: Any?, msg: String) {
+        if (expected != actual) {
+            throw BootstrapAssertionError("$msg: expected $expected, got $actual")
+        }
     }
 
-    @Test
+    private fun assertStateEquals(expected: HamurabiState, actual: HamurabiState, msg: String) {
+        assertField(expected.year, actual.year, "$msg [year]")
+        assertField(expected.population, actual.population, "$msg [population]")
+        assertField(expected.bushels, actual.bushels, "$msg [bushels]")
+        assertField(expected.acres, actual.acres, "$msg [acres]")
+        assertField(expected.landPrice, actual.landPrice, "$msg [landPrice]")
+        assertField(expected.harvestPerAcre, actual.harvestPerAcre, "$msg [harvestPerAcre]")
+        assertField(expected.ratsEaten, actual.ratsEaten, "$msg [ratsEaten]")
+        assertField(expected.starvedLastYear, actual.starvedLastYear, "$msg [starvedLastYear]")
+        assertField(expected.starvedTotal, actual.starvedTotal, "$msg [starvedTotal]")
+        assertField(expected.percentStarvedSum, actual.percentStarvedSum, "$msg [percentStarvedSum]")
+        assertField(expected.immigrantsLastYear, actual.immigrantsLastYear, "$msg [immigrantsLastYear]")
+        assertField(expected.plagueStruck, actual.plagueStruck, "$msg [plagueStruck]")
+        assertField(expected.status, actual.status, "$msg [status]")
+        assertField(expected.rngState, actual.rngState, "$msg [rngState]")
+        assertField(expected.rngInc, actual.rngInc, "$msg [rngInc]")
+    }
+
     fun testEveryCorpusCaseMatches() {
         val file = findCorpusPath()
         val lines = file.readLines()
@@ -148,7 +157,11 @@ class ConformanceTest {
             } else if (line.startsWith("STATE ")) {
                 val expectedState = parseStateLine(line)
                 val stepRes = stepYear(currentState!!, pendingOrder!!)
-                assertTrue(stepRes.isOk, "Case $caseId stepYear failed: ${if (stepRes.isErr) stepRes.unwrapErr() else "none"}")
+                if (!stepRes.isOk) {
+                    throw BootstrapAssertionError(
+                        "Case $caseId stepYear failed: ${if (stepRes.isErr) stepRes.unwrapErr() else "none"}"
+                    )
+                }
                 val actualState = stepRes.unwrap()
                 assertStateEquals(expectedState, actualState, "Case $caseId state after turn")
                 currentState = actualState
@@ -156,7 +169,7 @@ class ConformanceTest {
             } else if (line.startsWith("REPORT ")) {
                 val expectedReport = line.substring(7).replace("\\n", "\n")
                 val actualReport = formatReport(currentState!!)
-                assertEquals(expectedReport, actualReport, "Case $caseId report mismatch")
+                assertField(expectedReport, actualReport, "Case $caseId report mismatch")
             } else if (line.startsWith("REFUSAL ")) {
                 val tokens = line.split(" ")
                 val acresDelta = tokens[1].toLong()
@@ -167,19 +180,23 @@ class ConformanceTest {
                 val badOrder = TurnOrder(acresDelta, bushelsToFeed, acresToPlant)
 
                 val valRes = validateOrder(currentState!!, badOrder)
-                assertTrue(valRes.isErr, "Case $caseId validateOrder expected error but succeeded")
-                assertEquals(expectedError, valRes.unwrapErr(), "Case $caseId validateOrder error mismatch")
+                if (!valRes.isErr) {
+                    throw BootstrapAssertionError("Case $caseId validateOrder expected error but succeeded")
+                }
+                assertField(expectedError, valRes.unwrapErr(), "Case $caseId validateOrder error mismatch")
 
                 val stepRes = stepYear(currentState!!, badOrder)
-                assertTrue(stepRes.isErr, "Case $caseId stepYear expected error but succeeded")
-                assertEquals(expectedError, stepRes.unwrapErr(), "Case $caseId stepYear error mismatch")
+                if (!stepRes.isErr) {
+                    throw BootstrapAssertionError("Case $caseId stepYear expected error but succeeded")
+                }
+                assertField(expectedError, stepRes.unwrapErr(), "Case $caseId stepYear error mismatch")
 
                 executedRefusals++
             }
         }
 
-        assertTrue(totalCases >= 31, "Total cases executed: $totalCases")
-        assertTrue(executedTurns >= 40, "Executed turns: $executedTurns")
-        assertTrue(executedRefusals >= 14, "Executed refusals: $executedRefusals")
+        expect(totalCases).toBeGreaterThanOrEqual(31)
+        expect(executedTurns).toBeGreaterThanOrEqual(40)
+        expect(executedRefusals).toBeGreaterThanOrEqual(14)
     }
 }

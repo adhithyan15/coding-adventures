@@ -1,72 +1,103 @@
+using System.Text;
 using CodingAdventures.Rope;
+using CodingAdventures.TestBootstrap.L0;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
 
 namespace CodingAdventures.Rope.Tests;
 
-public sealed class RopeTests
+public static class RopeTests
 {
-    [Fact]
-    public void EmptyAndFromStringExposeLength()
+    public static int Main(string[] args)
+    {
+        try
+        {
+            Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        }
+        catch (IOException)
+        {
+        }
+
+        Suite suite = new();
+        Register(suite, "empty-and-from-string-expose-length", EmptyAndFromStringExposeLength);
+        Register(suite, "concat-split-and-index-work", ConcatSplitAndIndexWork);
+        Register(suite, "instance-concat-preserves-empty-identities", InstanceConcatPreservesEmptyIdentities);
+        Register(suite, "insert-delete-and-substring-clamp", InsertDeleteAndSubstringClampLikeRust);
+        Register(suite, "rebalance-produces-balanced-tree", RebalanceProducesBalancedTreeWithSameText);
+        return RunMain.Run(suite, args);
+    }
+
+    private static void Register(Suite suite, string id, Action body) =>
+        suite.Add(id, _ =>
+        {
+            try
+            {
+                body();
+                return Verdict.Pass;
+            }
+            catch (AssertionFailedException ex)
+            {
+                return Verdict.Fail(ex.FailureId, ex.Message);
+            }
+        });
+
+    private static void EmptyAndFromStringExposeLength()
     {
         var empty = Rope.Empty();
         var rope = Rope.FromString("hello");
 
-        Assert.True(empty.IsEmpty);
-        Assert.Equal(0, empty.Length);
-        Assert.Equal(0, empty.Count);
-        Assert.Equal(string.Empty, empty.ToString());
-        Assert.True(empty.IsBalanced());
-        Assert.Equal(0, empty.Depth());
-        Assert.Equal("hello", Rope.RopeFromString("hello").ToString());
-        Assert.Equal(5, rope.Length);
-        Assert.Throws<ArgumentNullException>(() => Rope.FromString(null!));
+        Expect(empty.IsEmpty).ToBeTrue();
+        Expect(empty.Length).ToBe(0);
+        Expect(empty.Count).ToBe(0);
+        Expect(empty.ToString()).ToBe(string.Empty);
+        Expect(empty.IsBalanced()).ToBeTrue();
+        Expect(empty.Depth()).ToBe(0);
+        Expect(Rope.RopeFromString("hello").ToString()).ToBe("hello");
+        Expect(rope.Length).ToBe(5);
+        Expect(() => Rope.FromString(null!)).ToThrow<ArgumentNullException>();
     }
 
-    [Fact]
-    public void ConcatSplitAndIndexWork()
+    private static void ConcatSplitAndIndexWork()
     {
         var rope = Rope.Concat(Rope.FromString("hello"), Rope.FromString(" world"));
 
-        Assert.Equal(11, rope.Length);
-        Assert.Equal("hello world", rope.ToString());
-        Assert.Equal('e', rope.Index(1));
-        Assert.Null(rope.Index(-1));
-        Assert.Null(rope.Index(11));
+        Expect(rope.Length).ToBe(11);
+        Expect(rope.ToString()).ToBe("hello world");
+        Expect(rope.Index(1)).ToBe('e');
+        Expect(rope.Index(-1)).ToBeNull();
+        Expect(rope.Index(11)).ToBeNull();
 
         var (left, right) = rope.Split(5);
-        Assert.Equal("hello", left.ToString());
-        Assert.Equal(" world", right.ToString());
+        Expect(left.ToString()).ToBe("hello");
+        Expect(right.ToString()).ToBe(" world");
     }
 
-    [Fact]
-    public void InstanceConcatPreservesEmptyIdentities()
+    private static void InstanceConcatPreservesEmptyIdentities()
     {
         var left = Rope.Empty().Concat(Rope.FromString("a"));
         var right = Rope.FromString("b").Concat(Rope.Empty());
 
-        Assert.Equal("a", left.ToString());
-        Assert.Equal("b", right.ToString());
-        Assert.Throws<ArgumentNullException>(() => Rope.Concat(null!, Rope.Empty()));
-        Assert.Throws<ArgumentNullException>(() => Rope.Concat(Rope.Empty(), null!));
+        Expect(left.ToString()).ToBe("a");
+        Expect(right.ToString()).ToBe("b");
+        Expect(() => Rope.Concat(null!, Rope.Empty())).ToThrow<ArgumentNullException>();
+        Expect(() => Rope.Concat(Rope.Empty(), null!)).ToThrow<ArgumentNullException>();
     }
 
-    [Fact]
-    public void InsertDeleteAndSubstringClampLikeRust()
+    private static void InsertDeleteAndSubstringClampLikeRust()
     {
         var rope = Rope.FromString("ace").Insert(1, "b").Insert(3, "d");
 
-        Assert.Equal("abcde", rope.ToString());
-        Assert.Equal("bcd", rope.Substring(1, 4));
-        Assert.Equal(string.Empty, rope.Substring(4, 1));
-        Assert.Equal("abcde", rope.Substring(-20, 20));
-        Assert.Equal("ade", rope.Delete(1, 2).ToString());
-        Assert.Equal("abcde!", rope.Insert(99, "!").ToString());
-        Assert.Equal("bcde", rope.Delete(-10, 1).ToString());
-        Assert.Throws<ArgumentNullException>(() => rope.Insert(0, null!));
-        Assert.Throws<ArgumentOutOfRangeException>(() => rope.Delete(0, -1));
+        Expect(rope.ToString()).ToBe("abcde");
+        Expect(rope.Substring(1, 4)).ToBe("bcd");
+        Expect(rope.Substring(4, 1)).ToBe(string.Empty);
+        Expect(rope.Substring(-20, 20)).ToBe("abcde");
+        Expect(rope.Delete(1, 2).ToString()).ToBe("ade");
+        Expect(rope.Insert(99, "!").ToString()).ToBe("abcde!");
+        Expect(rope.Delete(-10, 1).ToString()).ToBe("bcde");
+        Expect(() => rope.Insert(0, null!)).ToThrow<ArgumentNullException>();
+        Expect(() => rope.Delete(0, -1)).ToThrow<ArgumentOutOfRangeException>();
     }
 
-    [Fact]
-    public void RebalanceProducesBalancedTreeWithSameText()
+    private static void RebalanceProducesBalancedTreeWithSameText()
     {
         var rope = Rope.FromString("a")
             .Concat(Rope.FromString("b"))
@@ -75,12 +106,12 @@ public sealed class RopeTests
             .Concat(Rope.FromString("e"))
             .Concat(Rope.FromString("f"));
 
-        Assert.False(rope.IsBalanced());
+        Expect(rope.IsBalanced()).ToBeFalse();
 
         var balanced = rope.Rebalance();
 
-        Assert.Equal("abcdef", balanced.ToString());
-        Assert.True(balanced.IsBalanced());
-        Assert.True(balanced.Depth() <= 3);
+        Expect(balanced.ToString()).ToBe("abcdef");
+        Expect(balanced.IsBalanced()).ToBeTrue();
+        Expect(balanced.Depth()).ToBeLessThanOrEqual(3);
     }
 }

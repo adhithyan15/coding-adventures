@@ -107,8 +107,8 @@ Phase indices are 0-based (phase 0 through phase N-1).
 ## Development
 
 ```bash
-# Run tests (requires busted)
-cd tests && busted . --verbose --pattern=test_
+# Run tests (Lua 5.4 + coding_adventures.test_bootstrap)
+cd tests && LUA_PATH="../src/?.lua;../src/?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;;" lua test_clock.lua
 
 # Or use the BUILD script
 bash BUILD

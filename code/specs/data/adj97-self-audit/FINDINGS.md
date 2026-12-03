@@ -1,5 +1,7 @@
 # ADJ97 — does Haiku self-auditing its own trail raise accuracy? No (auditability ≠ self-repair)
 
+> **Item text removed 2026-12** because the source dataset's terms do not permit redistribution; re-fetch by ID from the official release to reproduce. Removed here: raw per-item run files and item/gold text. Aggregates, analysis code and our own findings are kept. See `code/specs/data/BENCHMARK-CONTENT-POLICY.md`. Scripts that need the removed files read them from the directory named by an environment variable (`ADJ99_EXTERNAL_DIR` / `E2_EXTERNAL_DIR`) and exit with a clear message when it is absent.
+
 Natural payoff of ADJ96 (which showed the framework trail makes Haiku's errors *locatable* by an
 external Opus auditor, 5/5). Question: can Haiku find and fix its *own* errors by walking its own
 trail before finalizing? Per item (6 reasoning-bound items, known errors), 3 arms sharing one
@@ -10,12 +12,12 @@ iterating until it stops finding errors), **opus-audit** (Opus reviews+revises t
 ## Result — self-audit did NOT raise accuracy
 | item | gold | base | self-audit (Haiku) | opus-audit (ceiling) |
 |---|---|---|---|---|
-| divisors | 432 | 720 ✗ | 720 ✗ — **0 iters, found nothing** | 640 ✗ (changed) |
-| river | 3v₀/16v_r·L | 9v₀L/8v ✗ | 9v₀L/8v ✗ — **0 iters, found nothing** | 9v₀L/8v ✗ (0 iters) |
-| Al(OH)₃ | 1.776e-3 | 1.2e-7 ✗ | 1.2e-7 ✗ — **0 iters, found nothing** | 1.2e-7 ✗ (*derived 1.8e-3, rejected it*) |
-| LSM-tree | 321 | 968 ✗ | ">320 / 321 valid" ~partial (3 iters) | **321 ✓** (fixed, 1 iter) |
-| LoRaWAN | SF9/6dBm | SF9/8dBm (partial) | **SF10/11/14dBm ✗ — regressed** (3 iters) | SF8 ✗ (regressed, 3 iters) |
-| integral | (5482 — wrong gold) | 5487 ✓ | 5487 — correctly left alone | 5487 — left alone |
+| divisors | [gold removed] | 720 ✗ | 720 ✗ — **0 iters, found nothing** | 640 ✗ (changed) |
+| river | [gold removed] | 9v₀L/8v ✗ | 9v₀L/8v ✗ — **0 iters, found nothing** | 9v₀L/8v ✗ (0 iters) |
+| Al(OH)₃ | [gold removed] | 1.2e-7 ✗ | 1.2e-7 ✗ — **0 iters, found nothing** | 1.2e-7 ✗ (*derived 1.8e-3, rejected it*) |
+| LSM-tree | [gold removed] | 968 ✗ | "(near-miss range)" ~partial (3 iters) | **correct ✓** (fixed, 1 iter) |
+| LoRaWAN | [gold removed] | SF9/8dBm (partial) | **SF10/11/14dBm ✗ — regressed** (3 iters) | SF8 ✗ (regressed, 3 iters) |
+| integral | ([gold removed]) | 5487 ✓ | 5487 — correctly left alone | 5487 — left alone |
 
 **Self-audit net: 0→0 correct, plus one regression (LoRaWAN). Opus ceiling: 0→1 (LSM), with two
 regressions/churns (LoRaWAN, Al(OH)₃).**
@@ -47,7 +49,7 @@ external audit; self-review gets ≈0. For a correction loop, the auditor must b
 instance in adversarial framing — ideally one that does not "own" the reasoning it is checking.
 
 ## Honest caveats
-- N=6, single run/arm. Directional. Deterministic grading; the integral's gold (5482) is itself wrong
+- N=6, single run/arm. Directional. Deterministic grading; the integral's gold [gold removed] is itself wrong
   (5487 is correct) so only 5/6 had a real error to fix.
 - The self-audit prompt ("double-check your own work, be honest") is one framing; a more adversarial
   self-prompt might do better, but the ADJ96-vs-ADJ97 gap (external vs self) is large and the

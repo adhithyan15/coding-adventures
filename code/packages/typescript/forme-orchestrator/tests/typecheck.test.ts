@@ -2,7 +2,7 @@
  * forme-orchestrator — typecheck tests
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "./test-helpers.js";
 import { Kinds, streamOf } from "@coding-adventures/forme-types";
 import type {
   KindDescriptor,

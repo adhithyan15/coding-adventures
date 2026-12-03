@@ -1,3 +1,6 @@
+# build-tool: deps=typescript/test-bootstrap
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
 # VER31 F5: the property (VER05a) and fuzz (VER06b) engines are local file:
 # devDependencies; install and build them (leaf first) before this package's npm ci.
 cd ..\pbt && npm ci --silent && npx tsc

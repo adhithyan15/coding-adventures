@@ -2,6 +2,12 @@ package com.codingadventures.testbootstrap.prng;
 
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Objects;
 
 /**
  * Deterministic randomness shared by every test engine in the Java lane
@@ -201,5 +207,35 @@ public final class SplitMix64 {
    */
   public static long subSeed(long runSeed, String id) {
     return new SplitMix64(runSeed ^ fnv1a64(id)).nextU64();
+  }
+
+  /**
+   * Returns a deterministic permutation of {@code ids} per TF01 section 5.2:
+   *
+   * <pre>
+   *   ids ──sort by unsigned UTF-8 bytes──► Fisher-Yates with SplitMix64(runSeed)
+   * </pre>
+   *
+   * <p>Sorting by UTF-8 byte order first guarantees that registration order
+   * (such as JVM reflection order) never leaks into execution order. Java's
+   * {@link String#compareTo} compares UTF-16 code units, which diverges from
+   * UTF-8 byte order between BMP {@code U+E000..U+FFFF} and supplementary
+   * code points {@code >= U+10000}, so we compare UTF-8 byte arrays unsigned.
+   */
+  public static List<String> shuffleOrder(long runSeed, List<String> ids) {
+    Objects.requireNonNull(ids, "ids must not be null");
+    List<String> order = new ArrayList<>(ids.size());
+    for (String id : ids) {
+      order.add(Objects.requireNonNull(id, "id must not be null"));
+    }
+    order.sort(
+        Comparator.comparing(
+            s -> s.getBytes(StandardCharsets.UTF_8), Arrays::compareUnsigned));
+    SplitMix64 rng = new SplitMix64(runSeed);
+    for (int i = order.size() - 1; i >= 1; i--) {
+      int j = (int) rng.bounded(i + 1L);
+      Collections.swap(order, i, j);
+    }
+    return List.copyOf(order);
   }
 }

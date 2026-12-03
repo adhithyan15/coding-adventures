@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 
 import { IrOp, IrProgram, imm, lbl, reg } from "@coding-adventures/compiler-ir";
 import { parseClassFile } from "@coding-adventures/jvm-class-file";
@@ -66,6 +66,19 @@ function tryLinkFile(target: string, linkPath: string): boolean {
   }
 }
 
+function expectThrowsJvmBackendError(fn: () => void): void {
+  let caught: unknown;
+  let threw = false;
+  try {
+    fn();
+  } catch (err) {
+    threw = true;
+    caught = err;
+  }
+  expect(threw).toBe(true);
+  expect(caught instanceof JvmBackendError).toBe(true);
+}
+
 describe("ir-to-jvm-class-file", () => {
   it("lowers a simple program to a parseable class file", () => {
     const artifact = lowerIrToJvmClassFile(simpleProgram(), { className: "Example" });
@@ -89,8 +102,8 @@ describe("ir-to-jvm-class-file", () => {
   });
 
   it("rejects invalid class names", () => {
-    expect(() => lowerIrToJvmClassFile(simpleProgram(), { className: ".Bad" })).toThrow(
-      JvmBackendError,
+    expectThrowsJvmBackendError(() =>
+      lowerIrToJvmClassFile(simpleProgram(), { className: ".Bad" }),
     );
   });
 
@@ -106,9 +119,7 @@ describe("ir-to-jvm-class-file", () => {
         "demo/Exa\0mple.class",
         "/",
       ]) {
-        expect(() => writeClassFile({ ...artifact, classFilename }, tempdir)).toThrow(
-          JvmBackendError,
-        );
+        expectThrowsJvmBackendError(() => writeClassFile({ ...artifact, classFilename }, tempdir));
       }
       expect(readdirSync(tempdir)).toEqual([]);
     } finally {
@@ -128,15 +139,15 @@ describe("ir-to-jvm-class-file", () => {
     const badImmediate = new IrProgram("_start");
     badImmediate.addInstruction({ opcode: IrOp.LABEL, operands: [lbl("_start")], id: -1 });
     badImmediate.addInstruction({ opcode: IrOp.SYSCALL, operands: [lbl("not-an-immediate")], id: 0 });
-    expect(() => lowerIrToJvmClassFile(badImmediate, { className: "BadImmediate" })).toThrow(
-      JvmBackendError,
+    expectThrowsJvmBackendError(() =>
+      lowerIrToJvmClassFile(badImmediate, { className: "BadImmediate" }),
     );
 
     const badLabel = new IrProgram("_start");
     badLabel.addInstruction({ opcode: IrOp.LABEL, operands: [lbl("_start")], id: -1 });
     badLabel.addInstruction({ opcode: IrOp.JUMP, operands: [imm(1)], id: 0 });
-    expect(() => lowerIrToJvmClassFile(badLabel, { className: "BadLabel" })).toThrow(
-      JvmBackendError,
+    expectThrowsJvmBackendError(() =>
+      lowerIrToJvmClassFile(badLabel, { className: "BadLabel" }),
     );
   });
 });
@@ -146,134 +157,135 @@ describe("ir-to-jvm-class-file", () => {
 // Windows walk tested on every platform; on Windows both rows exercise it.
 const STRATEGIES: readonly ClassFileWriteStrategy[] = ["auto", "path-checks"];
 
-describe.each(STRATEGIES)("secure class-file writer (strategy: %s)", (strategy) => {
-  const write = (artifact: ReturnType<typeof lowerIrToJvmClassFile>, outputDir: string) =>
-    writeClassFileWithStrategy(artifact, outputDir, strategy);
+for (const strategy of STRATEGIES) {
+  describe(`secure class-file writer (strategy: ${strategy})`, () => {
+    const write = (artifact: ReturnType<typeof lowerIrToJvmClassFile>, outputDir: string) =>
+      writeClassFileWithStrategy(artifact, outputDir, strategy);
 
-  it("creates missing root and package directories", () => {
-    const tempdir = mkdtempSync(join(tmpdir(), "ts-jvm-create-"));
-    try {
-      const artifact = lowerIrToJvmClassFile(simpleProgram(), { className: "a.b.Example" });
-      const target = write(artifact, join(tempdir, "out", "classes"));
-      expect(target).toBe(
-        join(realpathSync.native(tempdir), "out", "classes", "a", "b", "Example.class"),
-      );
-      expect(new Uint8Array(readFileSync(target))).toEqual(artifact.classBytes);
-    } finally {
-      rmSync(tempdir, { recursive: true, force: true });
-    }
-  });
-
-  it("overwrites an existing class file and leaves no temp files behind", () => {
-    const tempdir = mkdtempSync(join(tmpdir(), "ts-jvm-overwrite-"));
-    try {
-      const first = lowerIrToJvmClassFile(simpleProgram(), { className: "demo.Example" });
-      const second = lowerIrToJvmClassFile(programWithCallAndStaticData(), { className: "demo.Example" });
-      write(first, tempdir);
-      const target = write(second, tempdir);
-      expect(new Uint8Array(readFileSync(target))).toEqual(second.classBytes);
-      expect(readdirSync(join(tempdir, "demo"))).toEqual(["Example.class"]);
-    } finally {
-      rmSync(tempdir, { recursive: true, force: true });
-    }
-  });
-
-  it("rejects symlinked parent directories", () => {
-    const tempdir = mkdtempSync(join(tmpdir(), "ts-jvm-symlink-"));
-    const sink = mkdtempSync(join(tmpdir(), "ts-jvm-symlink-sink-"));
-    try {
-      linkDirectory(sink, join(tempdir, "demo"));
-      const artifact = lowerIrToJvmClassFile(simpleProgram(), { className: "demo.Example" });
-      expect(() => write(artifact, tempdir)).toThrow(JvmBackendError);
-      expect(readdirSync(sink)).toEqual([]);
-    } finally {
-      rmSync(tempdir, { recursive: true, force: true });
-      rmSync(sink, { recursive: true, force: true });
-    }
-  });
-
-  it("rejects output roots with symlinked ancestors", () => {
-    const tempdir = mkdtempSync(join(tmpdir(), "ts-jvm-root-link-"));
-    const sink = mkdtempSync(join(tmpdir(), "ts-jvm-root-link-sink-"));
-    try {
-      linkDirectory(sink, join(tempdir, "linked-root"));
-      const artifact = lowerIrToJvmClassFile(simpleProgram(), { className: "demo.Example" });
-      expect(() => write(artifact, join(tempdir, "linked-root", "nested"))).toThrow(
-        JvmBackendError,
-      );
-      expect(readdirSync(sink)).toEqual([]);
-    } finally {
-      rmSync(tempdir, { recursive: true, force: true });
-      rmSync(sink, { recursive: true, force: true });
-    }
-  });
-
-  it("rejects an output root that is itself a symlink", () => {
-    const tempdir = mkdtempSync(join(tmpdir(), "ts-jvm-root-self-link-"));
-    const sink = mkdtempSync(join(tmpdir(), "ts-jvm-root-self-link-sink-"));
-    try {
-      linkDirectory(sink, join(tempdir, "linked-root"));
-      const artifact = lowerIrToJvmClassFile(simpleProgram(), { className: "Example" });
-      expect(() => write(artifact, join(tempdir, "linked-root"))).toThrow(JvmBackendError);
-      expect(readdirSync(sink)).toEqual([]);
-    } finally {
-      rmSync(tempdir, { recursive: true, force: true });
-      rmSync(sink, { recursive: true, force: true });
-    }
-  });
-
-  it("rejects output roots that are files instead of directories", () => {
-    const tempdir = mkdtempSync(join(tmpdir(), "ts-jvm-file-root-"));
-    const fileRoot = join(tempdir, "not-a-directory");
-    try {
-      const artifact = lowerIrToJvmClassFile(simpleProgram(), { className: "Example" });
-      writeFileSync(fileRoot, "x");
-      expect(() => write(artifact, fileRoot)).toThrow(JvmBackendError);
-      expect(readFileSync(fileRoot, "utf8")).toBe("x");
-    } finally {
-      rmSync(tempdir, { recursive: true, force: true });
-    }
-  });
-
-  it("rejects a package directory that is a file", () => {
-    const tempdir = mkdtempSync(join(tmpdir(), "ts-jvm-file-package-"));
-    try {
-      writeFileSync(join(tempdir, "demo"), "x");
-      const artifact = lowerIrToJvmClassFile(simpleProgram(), { className: "demo.Example" });
-      expect(() => write(artifact, tempdir)).toThrow(JvmBackendError);
-      expect(readFileSync(join(tempdir, "demo"), "utf8")).toBe("x");
-    } finally {
-      rmSync(tempdir, { recursive: true, force: true });
-    }
-  });
-
-  it("rejects an output file that is a directory", () => {
-    const tempdir = mkdtempSync(join(tmpdir(), "ts-jvm-dir-target-"));
-    try {
-      mkdirSync(join(tempdir, "Example.class"));
-      const artifact = lowerIrToJvmClassFile(simpleProgram(), { className: "Example" });
-      expect(() => write(artifact, tempdir)).toThrow(JvmBackendError);
-      expect(readdirSync(tempdir)).toEqual(["Example.class"]);
-    } finally {
-      rmSync(tempdir, { recursive: true, force: true });
-    }
-  });
-
-  it("refuses to write through a symlinked output file", (context) => {
-    const tempdir = mkdtempSync(join(tmpdir(), "ts-jvm-file-link-"));
-    const sink = mkdtempSync(join(tmpdir(), "ts-jvm-file-link-sink-"));
-    try {
-      const sentinel = join(sink, "sentinel.txt");
-      writeFileSync(sentinel, "untouched");
-      if (!tryLinkFile(sentinel, join(tempdir, "Example.class"))) {
-        context.skip();
+    it("creates missing root and package directories", () => {
+      const tempdir = mkdtempSync(join(tmpdir(), "ts-jvm-create-"));
+      try {
+        const artifact = lowerIrToJvmClassFile(simpleProgram(), { className: "a.b.Example" });
+        const target = write(artifact, join(tempdir, "out", "classes"));
+        expect(target).toBe(
+          join(realpathSync.native(tempdir), "out", "classes", "a", "b", "Example.class"),
+        );
+        expect(new Uint8Array(readFileSync(target))).toEqual(artifact.classBytes);
+      } finally {
+        rmSync(tempdir, { recursive: true, force: true });
       }
-      const artifact = lowerIrToJvmClassFile(simpleProgram(), { className: "Example" });
-      expect(() => write(artifact, tempdir)).toThrow(JvmBackendError);
-      expect(readFileSync(sentinel, "utf8")).toBe("untouched");
-    } finally {
-      rmSync(tempdir, { recursive: true, force: true });
-      rmSync(sink, { recursive: true, force: true });
-    }
+    });
+
+    it("overwrites an existing class file and leaves no temp files behind", () => {
+      const tempdir = mkdtempSync(join(tmpdir(), "ts-jvm-overwrite-"));
+      try {
+        const first = lowerIrToJvmClassFile(simpleProgram(), { className: "demo.Example" });
+        const second = lowerIrToJvmClassFile(programWithCallAndStaticData(), { className: "demo.Example" });
+        write(first, tempdir);
+        const target = write(second, tempdir);
+        expect(new Uint8Array(readFileSync(target))).toEqual(second.classBytes);
+        expect(readdirSync(join(tempdir, "demo"))).toEqual(["Example.class"]);
+      } finally {
+        rmSync(tempdir, { recursive: true, force: true });
+      }
+    });
+
+    it("rejects symlinked parent directories", () => {
+      const tempdir = mkdtempSync(join(tmpdir(), "ts-jvm-symlink-"));
+      const sink = mkdtempSync(join(tmpdir(), "ts-jvm-symlink-sink-"));
+      try {
+        linkDirectory(sink, join(tempdir, "demo"));
+        const artifact = lowerIrToJvmClassFile(simpleProgram(), { className: "demo.Example" });
+        expectThrowsJvmBackendError(() => write(artifact, tempdir));
+        expect(readdirSync(sink)).toEqual([]);
+      } finally {
+        rmSync(tempdir, { recursive: true, force: true });
+        rmSync(sink, { recursive: true, force: true });
+      }
+    });
+
+    it("rejects output roots with symlinked ancestors", () => {
+      const tempdir = mkdtempSync(join(tmpdir(), "ts-jvm-root-link-"));
+      const sink = mkdtempSync(join(tmpdir(), "ts-jvm-root-link-sink-"));
+      try {
+        linkDirectory(sink, join(tempdir, "linked-root"));
+        const artifact = lowerIrToJvmClassFile(simpleProgram(), { className: "demo.Example" });
+        expectThrowsJvmBackendError(() => write(artifact, join(tempdir, "linked-root", "nested")));
+        expect(readdirSync(sink)).toEqual([]);
+      } finally {
+        rmSync(tempdir, { recursive: true, force: true });
+        rmSync(sink, { recursive: true, force: true });
+      }
+    });
+
+    it("rejects an output root that is itself a symlink", () => {
+      const tempdir = mkdtempSync(join(tmpdir(), "ts-jvm-root-self-link-"));
+      const sink = mkdtempSync(join(tmpdir(), "ts-jvm-root-self-link-sink-"));
+      try {
+        linkDirectory(sink, join(tempdir, "linked-root"));
+        const artifact = lowerIrToJvmClassFile(simpleProgram(), { className: "Example" });
+        expectThrowsJvmBackendError(() => write(artifact, join(tempdir, "linked-root")));
+        expect(readdirSync(sink)).toEqual([]);
+      } finally {
+        rmSync(tempdir, { recursive: true, force: true });
+        rmSync(sink, { recursive: true, force: true });
+      }
+    });
+
+    it("rejects output roots that are files instead of directories", () => {
+      const tempdir = mkdtempSync(join(tmpdir(), "ts-jvm-file-root-"));
+      const fileRoot = join(tempdir, "not-a-directory");
+      try {
+        const artifact = lowerIrToJvmClassFile(simpleProgram(), { className: "Example" });
+        writeFileSync(fileRoot, "x");
+        expectThrowsJvmBackendError(() => write(artifact, fileRoot));
+        expect(readFileSync(fileRoot, "utf8")).toBe("x");
+      } finally {
+        rmSync(tempdir, { recursive: true, force: true });
+      }
+    });
+
+    it("rejects a package directory that is a file", () => {
+      const tempdir = mkdtempSync(join(tmpdir(), "ts-jvm-file-package-"));
+      try {
+        writeFileSync(join(tempdir, "demo"), "x");
+        const artifact = lowerIrToJvmClassFile(simpleProgram(), { className: "demo.Example" });
+        expectThrowsJvmBackendError(() => write(artifact, tempdir));
+        expect(readFileSync(join(tempdir, "demo"), "utf8")).toBe("x");
+      } finally {
+        rmSync(tempdir, { recursive: true, force: true });
+      }
+    });
+
+    it("rejects an output file that is a directory", () => {
+      const tempdir = mkdtempSync(join(tmpdir(), "ts-jvm-dir-target-"));
+      try {
+        mkdirSync(join(tempdir, "Example.class"));
+        const artifact = lowerIrToJvmClassFile(simpleProgram(), { className: "Example" });
+        expectThrowsJvmBackendError(() => write(artifact, tempdir));
+        expect(readdirSync(tempdir)).toEqual(["Example.class"]);
+      } finally {
+        rmSync(tempdir, { recursive: true, force: true });
+      }
+    });
+
+    it("refuses to write through a symlinked output file", (context) => {
+      const tempdir = mkdtempSync(join(tmpdir(), "ts-jvm-file-link-"));
+      const sink = mkdtempSync(join(tmpdir(), "ts-jvm-file-link-sink-"));
+      try {
+        const sentinel = join(sink, "sentinel.txt");
+        writeFileSync(sentinel, "untouched");
+        if (!tryLinkFile(sentinel, join(tempdir, "Example.class"))) {
+          context.skip();
+          return;
+        }
+        const artifact = lowerIrToJvmClassFile(simpleProgram(), { className: "Example" });
+        expectThrowsJvmBackendError(() => write(artifact, tempdir));
+        expect(readFileSync(sentinel, "utf8")).toBe("untouched");
+      } finally {
+        rmSync(tempdir, { recursive: true, force: true });
+        rmSync(sink, { recursive: true, force: true });
+      }
+    });
   });
-});
+}

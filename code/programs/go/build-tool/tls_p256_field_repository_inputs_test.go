@@ -21,6 +21,8 @@ func TestTlsP256FieldInputsSelectOnlyTheDedicatedRustPackage(t *testing.T) {
 		tlsP256FieldOraclePath,
 		tlsP256FieldMulCasesPath,
 		tlsP256FieldMulOraclePath,
+		tlsP256FieldSquareInverseCasesPath,
+		tlsP256FieldSquareInverseOraclePath,
 	}
 	for _, input := range inputs {
 		for _, language := range []string{"all", "rust", "python"} {
@@ -39,7 +41,7 @@ func TestTlsP256FieldInputsSelectOnlyTheDedicatedRustPackage(t *testing.T) {
 	}
 	exported := repositoryInputsByPackage()["rust/tls-p256-field"]
 	if exported == nil || !reflect.DeepEqual(exported.paths, inputs) || len(exported.globs) != 0 || exported.unknown {
-		t.Fatalf("Kiln inputs = %#v; want only the exact F04b/F04e files", exported)
+		t.Fatalf("Kiln inputs = %#v; want only the exact F04b/F04e/F04h files", exported)
 	}
 	for _, lookalike := range []string{
 		tlsP256FieldCasesPath + ".bak",
@@ -48,6 +50,9 @@ func TestTlsP256FieldInputsSelectOnlyTheDedicatedRustPackage(t *testing.T) {
 		tlsP256FieldMulCasesPath + ".bak",
 		"code/specs/data/tls-p256-field-mul/nested/cases.json",
 		"code/specs/data/tls-p256-field-mul/README.md",
+		tlsP256FieldSquareInverseCasesPath + ".bak",
+		"code/specs/data/tls-p256-field-square-inverse/nested/cases.json",
+		"code/specs/data/tls-p256-field-square-inverse/README.md",
 	} {
 		got, err := repositoryInputConsumersForChange([]string{lookalike}, packages, "all")
 		if err != nil || len(got) != 0 {

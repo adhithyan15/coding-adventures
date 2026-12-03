@@ -1,2 +1,5 @@
+# needs-toolchain: python
 REM prereqs: (none)
 powershell -NoProfile -ExecutionPolicy Bypass -File ..\..\..\scripts\run-perl-tests-windows.ps1
+perl -Ilib bin/self_corpus_runner.pl
+python ../../../scripts/warrant_negctl.py -- perl -Ilib bin/self_corpus_runner.pl --sabotage always-pass

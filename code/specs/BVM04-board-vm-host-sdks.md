@@ -121,6 +121,41 @@ stored slot 0 boot=run
 The REPL is not the protocol. It is a friendly host client that uses the same
 messages and bytecode as every SDK.
 
+## Simulated Board Endpoint (`sim://`)
+
+A person with no hardware must be able to run the whole REPL loop. The
+`sim://` endpoint scheme selects an in-process board instead of a serial port,
+socket, or radio:
+
+```
+$ board-vm sim                          # same as: board-vm repl --endpoint sim://
+board-vm> caps
+board-vm> blink
+[sim] D13 open Output
+[sim] D13 HIGH
+[sim] sleep 250 ms
+[sim] D13 LOW
+board-vm> stop
+```
+
+Contract:
+
+- The simulated board is the loopback board (`board-vm-loopback`): it speaks
+  the real wire protocol and runs uploaded bytecode on the real runtime with a
+  recording fake HAL. The simulator adds no protocol behaviour of its own.
+- It is attached behind the same `RawFrameTransport` trait as serial, TCP, and
+  Bluetooth, so `repl`, `smoke`, and `bootloader-reboot` accept `sim://`
+  unchanged. `smoke` reports `transport=simulator`.
+- After each exchange the host prints every new HAL event as `[sim] D<pin>
+  <HIGH|LOW|open|read|close>` or `[sim] sleep <ms> ms`, capped per exchange so
+  a runaway program cannot flood the terminal.
+- `sim://` cannot be combined with `--port`, and `board-vm sim` takes no
+  `--port`/`--endpoint`.
+- `eject blink --out <path>` never needs a board, so it works unchanged beside
+  the simulator.
+- A mistyped REPL line prints `error: ...` and re-prompts; it does not end the
+  session, because for the simulator that would discard the board's state.
+
 ## Board Discovery
 
 SDKs should support explicit and assisted connection.

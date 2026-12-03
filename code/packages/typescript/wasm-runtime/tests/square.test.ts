@@ -30,7 +30,7 @@
  * @module
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { WasmRuntime } from "../src/wasm_runtime.js";
 import { encodeSigned, encodeUnsigned } from "@coding-adventures/wasm-leb128";
 

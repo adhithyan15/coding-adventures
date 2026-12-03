@@ -1,5 +1,7 @@
 # E2 correctability — findings (honest; the localize-by-reading claim does NOT survive)
 
+> **Item text removed 2026-12** because the source dataset's terms do not permit redistribution; re-fetch by ID from the official release to reproduce. Removed here: raw per-item run files and item/gold text. Aggregates, analysis code and our own findings are kept. See `code/specs/data/BENCHMARK-CONTENT-POLICY.md`. Scripts that need the removed files read them from the directory named by an environment variable (`ADJ99_EXTERNAL_DIR` / `E2_EXTERNAL_DIR`) and exit with a clear message when it is absent.
+
 Implements [`PAPER1-E2-correctability-study.md`](../../papers/PAPER1-E2-correctability-study.md).
 Pre-registration: [`00-preregistration.md`](00-preregistration.md). This run reports the
 **pre-registered honest null** the spec said we must be able to surface — and a sharper,

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Migrated test runner from Vitest (`vitest`, `@vitest/coverage-v8`) to `@coding-adventures/test-bootstrap` + native Node test runner (`node --experimental-test-coverage --test-coverage-lines=80 --test`) via `tsconfig.test.json` (`dist-test/`), updated `BUILD` and `BUILD_windows`, and added `.gitignore`.
 - **Security:** Fixed CodeQL `js/bad-code-sanitization` alerts (`#243`–`#244`)
   in `tests/driver.test.ts` by replacing dynamic `JSON.stringify(...)`
   interpolation into `--eval` JS source strings with static `--eval` scripts

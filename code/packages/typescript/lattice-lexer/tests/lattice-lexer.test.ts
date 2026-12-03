@@ -9,7 +9,7 @@
  * category of tokens in turn.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { tokenizeLatticeLexer, createLatticeLexer } from "../src/index.js";
 import type { Token } from "../src/index.js";
 
