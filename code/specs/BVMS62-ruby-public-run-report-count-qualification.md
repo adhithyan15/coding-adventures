@@ -41,8 +41,11 @@ been accepted.
 
 | Case | Report content | Raw frame hex (including CRC) | COBS wire hex (including delimiter) | Expected semantic result |
 | --- | --- | --- | --- | --- |
-| `MAX_COUNT_NO_VALUES` | response flag; `RUN_REPORT`; request 11; program 7; halted; 1 instruction; 2 ms; zero stack/handles; count `0xffffffff`; no value bytes | `0102090b001207000001000000020000000000ffffffff0f0ece` | `050102090b031207010201010102020101010108ffffffff0f0ece00` | `RuntimeError` message includes `RunReturnCountExceedsPayload` |
+| `VALID_ZERO` | response flag; `RUN_REPORT`; request 11; program 7; halted; 1 instruction; 2 ms; zero stack/handles; count 0; no value bytes | `0102090b000e0700000100000002000000000000fee1` | `050102090b030e0701020101010202010101010103fee100` | decoded `kind=run_report`, `return_count=0`, `returns=[]` |
+| `VALID_ONE_UNIT` | same header; count 1; one `Value::Unit` tag byte (`00`) | `0102090b000f0700000100000002000000000001001a88` | `050102090b030f0701020101010202010101010201031a8800` | decoded `kind=run_report`, `return_count=1`, `returns=[{kind: unit, value: nil}]` |
 | `COUNT_TWO_ONE_UNIT` | same header; count 2; one `Value::Unit` tag byte (`00`) | `0102090b000f07000001000000020000000000020049dd` | `050102090b030f07010201010102020101010102020349dd00` | `RuntimeError` message includes `RunReturnCountExceedsPayload` |
+| `COUNT_ONE_TRUNCATED_BOOL` | same header; count 1; one bool tag (`01`) but no bool byte | `0102090b000f0700000100000002000000000001013b98` | `050102090b030f0701020101010202010101010501013b9800` | `RuntimeError` message includes `Protocol(InputTooShort)` after count admission |
+| `MAX_COUNT_NO_VALUES` | same header; count `0xffffffff`; no value bytes | `0102090b001207000001000000020000000000ffffffff0f0ece` | `050102090b031207010201010102020101010108ffffffff0f0ece00` | `RuntimeError` message includes `RunReturnCountExceedsPayload` |
 
 The second vector has a valid outer frame and only one remaining value tag for a
 declared count of two. A decoder that skips count admission and instead begins
@@ -56,13 +59,21 @@ Add focused Minitest coverage to the existing `board_vm` package test suite:
 
 1. Load the package's real `CodingAdventures::BoardVM::Native::Session` and call
    its public `decode_response` method with each binary string vector.
-2. Assert the exception class is `RuntimeError` and its message contains the
-   exact `RunReturnCountExceedsPayload` variant. A generic error, an
-   `InputTooShort` error, a process exit, or a successful result does not pass.
-3. Flip one CRC byte in a copy of `MAX_COUNT_NO_VALUES` and assert the error
+2. Assert `VALID_ZERO` and `VALID_ONE_UNIT` decode to `kind=run_report` and the
+   exact return counts/value list shown above. These known-good cases prove the
+   call reaches the real decoder and verify its small-count result shape.
+3. For `COUNT_TWO_ONE_UNIT` and `MAX_COUNT_NO_VALUES`, assert the exception
+   class is `RuntimeError` and the message contains the exact
+   `RunReturnCountExceedsPayload` variant. A generic error, `InputTooShort`, a
+   process exit, or a successful result does not pass.
+4. For `COUNT_ONE_TRUNCATED_BOOL`, assert `RuntimeError` and the
+   `Protocol(InputTooShort)` message. Its count fits the one remaining value
+   tag, so this confirms ordinary value decoding still refuses a truncated
+   value after count admission.
+5. Flip one CRC byte in a copy of `MAX_COUNT_NO_VALUES` and assert the error
    contains `Protocol(CrcMismatch)`, not the count error. Keep this control
-   separate from the two semantic count cases.
-4. Run `MAX_COUNT_NO_VALUES` only against the unmodified candidate. Never run a
+   separate from the semantic count cases.
+6. Run `MAX_COUNT_NO_VALUES` only against the unmodified candidate. Never run a
    reserve-before-check/high-count source mutant: that mutant could request a
    large reservation before it reads the truncated value body.
 
@@ -119,8 +130,9 @@ substitute any other language binding for the Ruby extension.
 
 Acceptance requires all of the following on the reviewed exact source head:
 
-- both fixed semantic vectors and the bad-CRC control pass through the actual
-  loaded Ruby native extension;
+- valid zero/small reports, both count-mismatch cases, post-admission value
+  truncation, and the bad-CRC control pass through the actual loaded Ruby native
+  extension with the named outcomes above;
 - the named small-count guard-removal mutant fails at the expected semantic
   assertion in an isolated source/build copy;
 - the package's complete `BUILD` succeeds, including native extension compile
