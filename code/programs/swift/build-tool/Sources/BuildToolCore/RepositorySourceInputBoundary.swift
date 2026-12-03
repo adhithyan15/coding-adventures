@@ -1208,6 +1208,7 @@ enum RepositorySourceInputBoundaryProjection {
                   "code/packages/typescript/blas-library",
                   "code/packages/typescript/block-ram",
                   "code/packages/typescript/bloom-filter",
+                  "code/packages/typescript/board-vm-client",
                   "code/packages/typescript/bootloader",
                   "code/packages/typescript/brainfuck",
                   "code/packages/typescript/brainfuck-ir-compiler",
