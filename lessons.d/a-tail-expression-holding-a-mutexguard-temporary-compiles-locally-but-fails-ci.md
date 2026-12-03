@@ -1,3 +1,7 @@
+---
+category: Rust
+---
+
 # A tail expression holding a MutexGuard temporary compiles locally but fails CI (E0597)
 
 `String::from_utf8(buf.lock().unwrap().clone()).expect(...)` as the **final

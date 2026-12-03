@@ -1,3 +1,7 @@
+---
+category: Testing & coverage
+---
+
 # Fixture completeness does not guarantee TypeScript branch coverage
 
 The TypeScript DER ASN.1 suite executed all 109 neutral cases and all tests

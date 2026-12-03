@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # Fetch the recorded merge SHA before running an exact post-merge report
 
 The pull request API returned the exact squash-merge SHA, but the local

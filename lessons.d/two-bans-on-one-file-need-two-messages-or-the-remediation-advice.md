@@ -1,3 +1,7 @@
+---
+category: Security boundaries
+---
+
 # Two bans on one file need two messages, or the remediation advice contradicts itself
 
 A symlink named `latexmkrc` violates both of this lint's rules. Collapsing them with

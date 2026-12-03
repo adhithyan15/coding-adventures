@@ -1118,7 +1118,6 @@ internal static class SourceInputRegistryProjection
           "code/packages/python/blas-library",
           "code/packages/python/bytecode-compiler",
           "code/packages/python/ca-capability-analyzer",
-          "code/packages/python/cache",
           "code/packages/python/clock",
           "code/packages/python/clr-simulator",
           "code/packages/python/cpu-simulator",

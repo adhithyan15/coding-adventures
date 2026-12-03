@@ -1,3 +1,7 @@
+---
+category: Security boundaries
+---
+
 # Flat repetition chains fold into a deep tree → stack-overflow DoS (parser depth cap does NOT catch them)
 
 **Context:** COBOL compound conditions (`A AND B AND C AND …`). The parser's
