@@ -10,3 +10,5 @@
   outer/inner request-id relations. The matrix records that this client accepts
   `FLAG_RESPONSE_REQUIRED` on replies while cross-implementation behavior
   remains unspecified by v1.
+- Validate high-level HELLO_ACK selections against the offered v1 version and
+  require the returned host nonce to match the outstanding HELLO request.

@@ -2327,12 +2327,13 @@ pub fn usage() -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use board_vm_client::{CapabilityInfo, TransportError};
+    use board_vm_client::{CapabilityInfo, ClientError, TransportError};
     use board_vm_loopback::{LoopbackBoard, LOOPBACK_BOARD_ID, LOOPBACK_RUNTIME_ID};
     use board_vm_protocol::{
         decode_frame, decode_hello, encode_frame, encode_hello_ack, Frame, HelloAck, MessageType,
         RunStatus, FLAG_IS_RESPONSE,
     };
+    use std::sync::{Arc, Mutex};
 
     struct LoopbackSmokeTransport {
         board: LoopbackBoard<512, 8, 8>,
@@ -2416,6 +2417,61 @@ mod tests {
                 _ => Err(TransportError::Io),
             }
         }
+    }
+
+    struct HelloValidationTransport {
+        selected_version: u8,
+        ack_nonce: u32,
+        requests: Arc<Mutex<Vec<MessageType>>>,
+    }
+
+    impl RawFrameTransport for HelloValidationTransport {
+        fn exchange_raw_frame(
+            &mut self,
+            request: &[u8],
+            response_out: &mut [u8],
+        ) -> Result<usize, TransportError> {
+            let request = decode_frame(request).map_err(|_| TransportError::Io)?;
+            self.requests.lock().unwrap().push(request.message_type);
+            let mut payload = [0; 128];
+            let payload_len = encode_hello_ack(
+                &HelloAck {
+                    selected_version: self.selected_version,
+                    board_name: LOOPBACK_BOARD_ID,
+                    runtime_name: LOOPBACK_RUNTIME_ID,
+                    host_nonce: self.ack_nonce,
+                    board_nonce: 0xB04D_B007,
+                    max_frame_payload: 256,
+                },
+                &mut payload,
+            )
+            .map_err(|_| TransportError::Io)?;
+            encode_frame(
+                &Frame {
+                    flags: FLAG_IS_RESPONSE,
+                    message_type: MessageType::HELLO_ACK,
+                    request_id: request.request_id,
+                    payload: &payload[..payload_len],
+                },
+                response_out,
+            )
+            .map_err(|_| TransportError::Io)
+        }
+    }
+
+    fn invalid_hello_transport(
+        selected_version: u8,
+        ack_nonce: u32,
+    ) -> (HelloValidationTransport, Arc<Mutex<Vec<MessageType>>>) {
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        (
+            HelloValidationTransport {
+                selected_version,
+                ack_nonce,
+                requests: Arc::clone(&requests),
+            },
+            requests,
+        )
     }
 
     struct LoopbackBluetoothWireTransactor {
@@ -3474,6 +3530,111 @@ stop program_id=3 status=Stopped instructions=0 elapsed_ms=250 stack_depth=0 ope
         assert_eq!(report.hello.board_name, LOOPBACK_BOARD_ID);
         assert_eq!(report.hello.runtime_name, LOOPBACK_RUNTIME_ID);
         assert_eq!(report.hello.host_nonce, 0x1020_3040);
+    }
+
+    #[test]
+    fn smoke_stops_after_a_mismatched_hello_nonce() {
+        let host_nonce = 0x1020_3040;
+        let options = SmokeOptions {
+            port: None,
+            endpoint: Some("tcp://127.0.0.1:4170".to_owned()),
+            board: "auto".to_owned(),
+            baud_rate: DEFAULT_BAUD_RATE,
+            timeout_ms: DEFAULT_TIMEOUT_MS,
+            program_id: 1,
+            instruction_budget: 100,
+            host_nonce,
+        };
+        let (transport, requests) = invalid_hello_transport(1, host_nonce ^ 1);
+
+        let result = run_smoke_with_transport(&options, transport);
+
+        assert_eq!(
+            result,
+            Err(CliError::Smoke {
+                stage: SmokeStage::Hello,
+                source: ClientError::HelloNonceMismatch {
+                    expected: host_nonce,
+                    actual: host_nonce ^ 1,
+                },
+            })
+        );
+        assert_eq!(
+            result.as_ref().unwrap_err().to_string(),
+            format!(
+                "smoke failed during hello: HelloNonceMismatch {{ expected: {host_nonce}, actual: {} }}",
+                host_nonce ^ 1
+            )
+        );
+        assert_eq!(*requests.lock().unwrap(), [MessageType::HELLO]);
+    }
+
+    #[test]
+    fn repl_does_not_consume_commands_after_an_unsupported_hello_version() {
+        let options = ReplOptions {
+            port: None,
+            endpoint: Some("tcp://127.0.0.1:4170".to_owned()),
+            board: "auto".to_owned(),
+            baud_rate: DEFAULT_BAUD_RATE,
+            timeout_ms: DEFAULT_TIMEOUT_MS,
+            program_id: 1,
+            instruction_budget: 100,
+            host_nonce: 0x1020_3040,
+        };
+        let (transport, requests) = invalid_hello_transport(0, options.host_nonce);
+        let mut input = std::io::Cursor::new(b"caps\nquit\n".as_slice());
+        let mut output = Vec::new();
+
+        let result = run_repl_with_transport(&options, transport, &mut input, &mut output);
+
+        assert_eq!(
+            result,
+            Err(CliError::Client(ClientError::Protocol(
+                board_vm_protocol::ProtocolError::UnsupportedVersion(0),
+            )))
+        );
+        assert_eq!(
+            result.as_ref().unwrap_err().to_string(),
+            "client error: Protocol(UnsupportedVersion(0))"
+        );
+        assert_eq!(input.position(), 0);
+        assert_eq!(*requests.lock().unwrap(), [MessageType::HELLO]);
+        let output = String::from_utf8(output).unwrap();
+        assert!(output.contains("connected "));
+        assert!(!output.contains("board-vm> "));
+        assert!(!output.contains("commands:"));
+    }
+
+    #[test]
+    fn bootloader_reboot_does_not_send_reboot_after_a_bad_hello() {
+        let options = BootloaderRebootOptions {
+            port: None,
+            endpoint: Some("tcp://127.0.0.1:4170".to_owned()),
+            board: "auto".to_owned(),
+            baud_rate: DEFAULT_BAUD_RATE,
+            timeout_ms: DEFAULT_TIMEOUT_MS,
+            host_nonce: 0x1020_3040,
+        };
+        let (transport, requests) = invalid_hello_transport(1, options.host_nonce ^ 1);
+
+        let result = run_bootloader_reboot_with_transport(&options, transport);
+
+        assert_eq!(
+            result,
+            Err(CliError::Client(ClientError::HelloNonceMismatch {
+                expected: options.host_nonce,
+                actual: options.host_nonce ^ 1,
+            }))
+        );
+        assert_eq!(
+            result.as_ref().unwrap_err().to_string(),
+            format!(
+                "client error: HelloNonceMismatch {{ expected: {}, actual: {} }}",
+                options.host_nonce,
+                options.host_nonce ^ 1
+            )
+        );
+        assert_eq!(*requests.lock().unwrap(), [MessageType::HELLO]);
     }
 
     #[test]
