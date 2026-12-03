@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fixed — malformed RUN_REPORT return counts
+
+- The native response decoder now rejects impossible return counts before
+  reserving values and reports the existing `RuntimeError` category with the
+  language-core diagnostic.
+
 ### Fixed — raw module input types
 
 - `Session.raw_module()`, its `module` alias, and `upload_raw_module()` now

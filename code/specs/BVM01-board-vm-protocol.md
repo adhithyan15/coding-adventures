@@ -334,7 +334,11 @@ a host client checks that the count is representable as a host index and no
 greater than the remaining encoded report bytes, since each `Value` consumes at
 least its one-byte tag. A count that cannot fit in the payload or a fallible
 reservation failure returns a typed client error; the count alone must never
-cause an unbounded allocation.
+cause an unbounded allocation. For the Rust language-core decoder, an
+impossible count is reported as a malformed response through the existing
+`RuntimeError` category. The per-value decoder still validates each complete
+encoding and the report decoder still rejects trailing payload bytes. This
+constraint applies even when a transport or frame-size limit is also enforced.
 
 Status:
 
