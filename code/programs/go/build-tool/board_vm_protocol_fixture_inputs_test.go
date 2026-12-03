@@ -85,9 +85,7 @@ func TestBoardVMProtocolCorpusSelectsOnlyTheRustConsumer(t *testing.T) {
 			want = map[string]bool{"rust/board-vm-protocol": true, "rust/board-vm-ir": true, "rust/warrant-grammar": true}
 		}
 		if input == "code/scripts/run_board_vm_crc_evidence.py" ||
-			input == "code/scripts/test_run_board_vm_crc_evidence.py" ||
-			input == "code/scripts/check_board_vm_crc_mutant.py" ||
-			input == "code/scripts/test_board_vm_crc_mutant.py" {
+			input == "code/scripts/check_board_vm_crc_mutant.py" {
 			want = map[string]bool{"rust/board-vm-protocol": true, "rust/board-vm-ir": true}
 		}
 		if input == "code/packages/rust/board-vm-protocol/evidence.bindings" {
@@ -161,6 +159,113 @@ func TestBoardVMProtocolCorpusSelectsOnlyTheRustConsumer(t *testing.T) {
 	protocolRow := rowForRepositoryInputConsumer(t, "rust/board-vm-protocol")
 	if !reflect.DeepEqual(protocolRow.treePaths, boardVMProtocolEvidenceTreePaths) {
 		t.Fatalf("protocol tree classification = %v; want %v", protocolRow.treePaths, boardVMProtocolEvidenceTreePaths)
+	}
+}
+
+func TestBoardVMProtocolAndIRDirectInputHashesStayScoped(t *testing.T) {
+	root := t.TempDir()
+	allFiles := append(
+		repositoryFileInputsExcludingTrees(boardVMIREvidencePaths, boardVMIREvidenceTreePaths),
+		repositoryFileInputsExcludingTrees(boardVMProtocolEvidencePaths, boardVMProtocolEvidenceTreePaths)...,
+	)
+	seen := make(map[string]bool)
+	for _, input := range allFiles {
+		if seen[input] {
+			continue
+		}
+		seen[input] = true
+		writeBoardVMHashFixture(t, root, input, []byte("stable evidence input\n"))
+	}
+	for _, tree := range append(append([]string{}, boardVMIREvidenceTreePaths...), boardVMProtocolEvidenceTreePaths...) {
+		writeBoardVMHashFixture(t, root, tree+"/fixture", []byte("stable tree input\n"))
+	}
+	protocolRoot := filepath.Join(root, "code", "packages", "rust", "board-vm-protocol")
+	irRoot := filepath.Join(root, "code", "packages", "rust", "board-vm-ir")
+	writeBoardVMHashFixture(t, root, "code/packages/rust/board-vm-protocol/src/lib.rs", []byte("pub fn protocol_probe() {}\n"))
+	writeBoardVMHashFixture(t, root, "code/packages/rust/board-vm-ir/src/lib.rs", []byte("pub fn ir_probe() {}\n"))
+	packages := []discovery.Package{
+		{Name: "rust/board-vm-protocol", Language: "rust", Path: protocolRoot},
+		{Name: "rust/board-vm-ir", Language: "rust", Path: irRoot},
+	}
+	byName := map[string]discovery.Package{}
+	for _, pkg := range packages {
+		byName[pkg.Name] = pkg
+	}
+	hash := func(name string) string {
+		t.Helper()
+		got, err := hashPackageWithRepositoryInputs(byName[name], root, hasher.HashPackage)
+		if err != nil {
+			t.Fatalf("hash %s: %v", name, err)
+		}
+		return got
+	}
+
+	protocolOnly := []string{
+		"code/packages/rust/board-vm-protocol/src/lib.rs",
+		"code/packages/rust/board-vm-protocol/evidence/test-manifest.json",
+		"code/scripts/test_run_board_vm_crc_evidence.py",
+		"code/scripts/test_board_vm_crc_mutant.py",
+	}
+	for _, input := range protocolOnly {
+		var selected map[string]bool
+		var err error
+		if input == "code/packages/rust/board-vm-protocol/src/lib.rs" {
+			selected, err = changedPackageRootsForPlatformAndLanguage([]string{input}, packages, root, "linux", "rust")
+		} else {
+			selected, err = repositoryInputConsumersForChange([]string{input}, packages, "all")
+		}
+		if err != nil || !selected["rust/board-vm-protocol"] || selected["rust/board-vm-ir"] {
+			t.Fatalf("direct selection for %s = %v, err %v; want protocol only", input, selected, err)
+		}
+		beforeProtocol, beforeIR := hash("rust/board-vm-protocol"), hash("rust/board-vm-ir")
+		path := filepath.Join(root, filepath.FromSlash(input))
+		before, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, append(before, []byte("changed\n")...), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got := hash("rust/board-vm-protocol"); got == beforeProtocol {
+			t.Errorf("protocol hash did not change for direct input %s", input)
+		}
+		if got := hash("rust/board-vm-ir"); got != beforeIR {
+			t.Errorf("IR hash changed for protocol-only direct input %s", input)
+		}
+	}
+
+	for _, input := range []string{"code/scripts/run_board_vm_crc_evidence.py", "code/scripts/check_board_vm_crc_mutant.py"} {
+		selected, err := repositoryInputConsumersForChange([]string{input}, packages, "all")
+		want := map[string]bool{"rust/board-vm-protocol": true, "rust/board-vm-ir": true}
+		if err != nil || !reflect.DeepEqual(selected, want) {
+			t.Fatalf("direct selection for shared helper %s = %v, err %v; want %v", input, selected, err, want)
+		}
+		beforeProtocol, beforeIR := hash("rust/board-vm-protocol"), hash("rust/board-vm-ir")
+		path := filepath.Join(root, filepath.FromSlash(input))
+		before, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, append(before, []byte("changed\n")...), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got := hash("rust/board-vm-protocol"); got == beforeProtocol {
+			t.Errorf("protocol hash did not change for shared helper %s", input)
+		}
+		if got := hash("rust/board-vm-ir"); got == beforeIR {
+			t.Errorf("IR hash did not change for shared helper %s", input)
+		}
+	}
+}
+
+func writeBoardVMHashFixture(t *testing.T, root, input string, contents []byte) {
+	t.Helper()
+	path := filepath.Join(root, filepath.FromSlash(input))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, contents, 0o644); err != nil {
+		t.Fatal(err)
 	}
 }
 
