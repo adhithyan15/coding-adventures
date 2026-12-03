@@ -200,5 +200,5 @@ Highlights both code variants without losing fenced name/info or prior decoratio
 
 See [TE04](../../../specs/TE04-gfm-extensions.md) for normalization,
 source retention, compatibility and validation boundaries. Run package-local
-`npm run build` when supplied and `npm test -- --coverage` after installing
+`npm run build` when supplied and `npm run test:coverage` after installing
 local dependencies; BUILD fronts also install required sibling packages.

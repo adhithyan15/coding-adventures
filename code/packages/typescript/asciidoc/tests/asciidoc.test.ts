@@ -5,7 +5,7 @@
  * We test the public `toHtml()` function which combines both steps.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { toHtml, parse, render } from "../src/index.js";
 
 describe("toHtml — headings", () => {
@@ -106,7 +106,7 @@ describe("toHtml — blockquote", () => {
 describe("toHtml — thematic break", () => {
   it("renders ''' as <hr />", () => {
     const html = toHtml("'''\n");
-    expect(html).toMatch(/<hr/);
+    expect(/<hr/.test(html)).toBe(true);
   });
 });
 

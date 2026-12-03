@@ -71,10 +71,7 @@ implementation (e.g. `argon2-cffi`).
 ## Running the tests
 
 ```bash
-uv venv
-uv pip install -e ../blake2b
-uv pip install -e ".[dev]"
-pytest
+PYTHONPATH=src:../test-bootstrap/src:../blake2b/src python3 tests/test_argon2id.py
 ```
 
 The suite includes the RFC 9106 §5.3 `argon2id` vector and a spread of

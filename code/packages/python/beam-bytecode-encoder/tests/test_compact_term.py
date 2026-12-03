@@ -12,12 +12,33 @@ decoder handles.
 
 from __future__ import annotations
 
-import pytest
+from collections.abc import Callable
+
+from coding_adventures_test_bootstrap import (
+    PASS,
+    Ctx,
+    HarnessVerdict,
+    Suite,
+    expect,
+    run_main,
+)
+
 from beam_bytecode_encoder import (
     BEAMEncodeError,
     BEAMTag,
     encode_compact_term,
 )
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _body(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _body
 
 
 class TestSmallForm:
@@ -35,13 +56,13 @@ class TestSmallForm:
         # value=15 fits in the high 4 bits.  tag=U → 0b11110000.
         assert encode_compact_term(BEAMTag.U, 15) == bytes([0xF0])
 
-    @pytest.mark.parametrize("value", list(range(16)))
-    def test_all_small_values_round_trip_via_first_byte(self, value: int) -> None:
-        """Every value 0..15 fits in one byte under the small form."""
-        encoded = encode_compact_term(BEAMTag.U, value)
-        assert len(encoded) == 1
-        assert (encoded[0] & 0b1000) == 0, "small form sets bit 3 to 0"
-        assert (encoded[0] >> 4) == value
+
+def _check_small_value_round_trip(value: int) -> None:
+    """Every value 0..15 fits in one byte under the small form."""
+    encoded = encode_compact_term(BEAMTag.U, value)
+    assert len(encoded) == 1
+    assert (encoded[0] & 0b1000) == 0, "small form sets bit 3 to 0"
+    assert (encoded[0] >> 4) == value
 
 
 class TestMediumForm:
@@ -60,13 +81,13 @@ class TestMediumForm:
         # First byte = (0b111 << 5) | 0b1000 | tag(U=0) = 0xE8.
         assert encode_compact_term(BEAMTag.U, 2047) == bytes([0xE8, 0xFF])
 
-    @pytest.mark.parametrize("value", [16, 100, 255, 256, 1023, 2047])
-    def test_medium_form_is_two_bytes(self, value: int) -> None:
-        encoded = encode_compact_term(BEAMTag.U, value)
-        assert len(encoded) == 2
-        # Bit 4 = 0, bit 3 = 1 ⇒ low nibble 0b1000 plus tag bits.
-        assert (encoded[0] & 0b00010000) == 0
-        assert (encoded[0] & 0b00001000) != 0
+
+def _check_medium_form_is_two_bytes(value: int) -> None:
+    encoded = encode_compact_term(BEAMTag.U, value)
+    assert len(encoded) == 2
+    # Bit 4 = 0, bit 3 = 1 ⇒ low nibble 0b1000 plus tag bits.
+    assert (encoded[0] & 0b00010000) == 0
+    assert (encoded[0] & 0b00001000) != 0
 
 
 class TestLargeForm:
@@ -81,10 +102,42 @@ class TestLargeForm:
     def test_three_byte_value(self) -> None:
         # value=0x10000 = 65536, needs 3 bytes; length-2 = 1.
         # First byte = (1 << 5) | 0b11000 | tag_U(0) = 0b00111000 = 0x38.
-        assert encode_compact_term(BEAMTag.U, 0x10000) == bytes([0x38, 0x01, 0x00, 0x00])
+        assert encode_compact_term(BEAMTag.U, 0x10000) == bytes(
+            [0x38, 0x01, 0x00, 0x00]
+        )
 
 
 class TestErrors:
     def test_negative_value_rejected(self) -> None:
-        with pytest.raises(BEAMEncodeError, match="non-negative"):
-            encode_compact_term(BEAMTag.U, -1)
+        expect(lambda: encode_compact_term(BEAMTag.U, -1)).to_raise(
+            BEAMEncodeError, "non-negative"
+        )
+
+
+def register_tests(suite: Suite, prefix: str = "compact_term") -> None:
+    """Register all compact-term encoding tests on ``suite``."""
+    for cls in (TestSmallForm, TestMediumForm, TestLargeForm, TestErrors):
+        instance = cls()
+        for attr in dir(instance):
+            if attr.startswith("test_"):
+                suite.add(
+                    f"{prefix}/{cls.__name__}/{attr}", _wrap(getattr(instance, attr))
+                )
+
+    for value in range(16):
+        suite.add(
+            f"{prefix}/TestSmallForm/small_value_{value}",
+            _wrap(lambda v=value: _check_small_value_round_trip(v)),
+        )
+
+    for value in (16, 100, 255, 256, 1023, 2047):
+        suite.add(
+            f"{prefix}/TestMediumForm/medium_value_{value}",
+            _wrap(lambda v=value: _check_medium_form_is_two_bytes(v)),
+        )
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

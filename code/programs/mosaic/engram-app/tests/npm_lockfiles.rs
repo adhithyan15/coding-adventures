@@ -105,6 +105,25 @@ fn electron_script_dev_dependencies() -> BTreeMap<String, String> {
         .collect()
 }
 
+/// The overrides build-electron.sh writes into the emitted package.json after
+/// emission, read from the script itself: lines of the form
+/// `pkg.setdefault("overrides", {})["name"] = "spec"`.
+fn electron_script_overrides() -> BTreeMap<String, String> {
+    let path = package_root().join("scripts").join("build-electron.sh");
+    let script = fs::read_to_string(&path).expect("read build-electron.sh");
+    script
+        .lines()
+        .filter_map(|line| {
+            let rest = line
+                .trim()
+                .strip_prefix("pkg.setdefault(\"overrides\", {})[\"")?;
+            let (name, rest) = rest.split_once("\"] = \"")?;
+            let version = rest.strip_suffix('"')?;
+            Some((name.to_string(), version.to_string()))
+        })
+        .collect()
+}
+
 fn assert_section_matches(
     lock: &str,
     key: &str,
@@ -328,4 +347,86 @@ fn only_known_packages_declare_install_scripts() {
             );
         }
     }
+}
+
+fn parse_semver_tuple(version: &str) -> (u64, u64, u64) {
+    let mut parts = version.split('.');
+    let major = parts
+        .next()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or_else(|| panic!("invalid semver major in {version:?}"));
+    let minor = parts
+        .next()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or_else(|| panic!("invalid semver minor in {version:?}"));
+    let patch = parts
+        .next()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or_else(|| panic!("invalid semver patch in {version:?}"));
+    assert!(
+        parts.next().is_none(),
+        "expected strict x.y.z version, got {version:?}"
+    );
+    (major, minor, patch)
+}
+
+/// GHSA-qxr8-q827-836c affects `glob >=13.0.5 <=14.0.5` and
+/// GHSA-3g3m-2fjr-6pw4 affects `glob >=9.0.0 <13.0.7`. Legacy `<9.0.0` callback
+/// branches (7.x/8.x under old tools) are unaffected; anything `>=9.0.0` must
+/// be at least `14.0.6`.
+fn is_outside_glob_advisory_ranges(version: &str) -> bool {
+    let (major, minor, patch) = parse_semver_tuple(version);
+    if major < 9 {
+        return true;
+    }
+    (major == 14 && (minor, patch) >= (0, 6)) || major >= 15
+}
+
+#[test]
+fn electron_lock_excludes_vulnerable_glob_ranges() {
+    assert!(is_outside_glob_advisory_ranges("7.2.3"));
+    assert!(is_outside_glob_advisory_ranges("8.1.0"));
+    assert!(!is_outside_glob_advisory_ranges("10.5.0"));
+    assert!(!is_outside_glob_advisory_ranges("13.0.6"));
+    assert!(!is_outside_glob_advisory_ranges("13.0.7"));
+    assert!(!is_outside_glob_advisory_ranges("14.0.5"));
+    assert!(is_outside_glob_advisory_ranges("14.0.6"));
+
+    let overrides = electron_script_overrides();
+    assert_eq!(
+        overrides.get("glob@>=9.0.0 <=14.0.5").map(String::as_str),
+        Some("^14.0.6"),
+        "build-electron.sh must pin the glob override excluding GHSA-qxr8-q827-836c"
+    );
+
+    let packages = lock_packages("electron");
+    let glob_entries: Vec<_> = packages
+        .iter()
+        .filter(|(key, _)| {
+            key.as_str() == "node_modules/glob" || key.ends_with("/node_modules/glob")
+        })
+        .collect();
+    assert!(
+        !glob_entries.is_empty(),
+        "expected at least one glob entry in npm/electron/package-lock.json"
+    );
+    for (key, entry) in glob_entries {
+        let version = entry["version"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{key} missing version"));
+        assert!(
+            is_outside_glob_advisory_ranges(version),
+            "npm/electron: {key} resolved vulnerable glob@{version}"
+        );
+    }
+
+    let top_glob = packages
+        .get("node_modules/glob")
+        .and_then(|entry| entry["version"].as_str())
+        .expect("top-level node_modules/glob in npm/electron/package-lock.json");
+    let (major, minor, patch) = parse_semver_tuple(top_glob);
+    assert!(
+        (major == 14 && (minor, patch) >= (0, 6)) || major >= 15,
+        "expected top-level glob >=14.0.6, got {top_glob}"
+    );
 }

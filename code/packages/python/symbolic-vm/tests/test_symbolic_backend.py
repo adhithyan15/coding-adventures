@@ -6,7 +6,7 @@ and implements the standard calculus rules for ``D``.
 
 from __future__ import annotations
 
-import pytest
+from _harness import fixture
 from symbolic_ir import (
     ADD,
     COS,
@@ -27,7 +27,7 @@ from symbolic_ir import (
 from symbolic_vm import VM, SymbolicBackend
 
 
-@pytest.fixture
+@fixture
 def vm() -> VM:
     return VM(SymbolicBackend())
 

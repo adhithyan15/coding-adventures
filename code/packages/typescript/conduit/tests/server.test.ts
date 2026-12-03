@@ -24,7 +24,7 @@
  * afterAll).  We use `server.localPort` to find the OS-assigned port.
  */
 
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll } from "@coding-adventures/test-bootstrap";
 import { Application, Server, halt, redirect, html, json, text } from "../src/index.js";
 
 // ── HTTP helpers ──────────────────────────────────────────────────────────────

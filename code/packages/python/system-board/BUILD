@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../directed-graph -e ../state-machine -e ../bootloader -e ../os-kernel -e ../riscv-simulator -e ../cpu-simulator -e ../logic-gates -e ../arithmetic -e ../display -e ../interrupt-handler -e ../rom-bios -e ../core -e ../cache -e ../branch-predictor -e ../cpu-pipeline -e ../hazard-detection -e ../clock -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/test-bootstrap
+PYTHONPATH="src:../test-bootstrap/src:../arithmetic/src:../bootloader/src:../branch-predictor/src:../cache/src:../clock/src:../core/src:../cpu-pipeline/src:../cpu-simulator/src:../directed-graph/src:../display/src:../graph/src:../hazard-detection/src:../interrupt-handler/src:../logic-gates/src:../os-kernel/src:../riscv-simulator/src:../rom-bios/src:../simulator-protocol/src:../state-machine/src" python3 tests/test_system_board.py

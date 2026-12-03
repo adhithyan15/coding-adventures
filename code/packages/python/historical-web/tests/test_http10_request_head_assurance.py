@@ -6,7 +6,7 @@ import json
 from dataclasses import FrozenInstanceError
 from pathlib import Path
 
-import pytest
+from _harness import raises
 from coding_adventures_test_bootstrap import (
     FuzzOptions,
     PbtOptions,
@@ -178,10 +178,10 @@ def test_shared_vectors_preserve_request_line_and_ordered_header_bytes() -> None
     for row in _FIXTURE["negative"]:
         wire = bytes.fromhex(row["wire_hex"])
         assert _model_request_head(wire) is None, row["id"]
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             parse_http10_request_head(wire)
     for value in _FIXTURE["type_errors"]:
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             parse_http10_request_head(value)  # type: ignore[arg-type]
 
 
@@ -215,7 +215,7 @@ def test_parser_rejects_non_exact_bytes_without_reading_spoofed_type() -> None:
         Spoofed(),
         None,
     ):
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             parse_http10_request_head(wire)  # type: ignore[arg-type]
 
 
@@ -231,7 +231,7 @@ def test_constructor_exact_types_validation_order_and_freezing() -> None:
         (valid_line, (_FieldSubclass(b"X", b"y"),)),
         (valid_line, (bad_member,)),
     ):
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             Http10RequestHead(line, headers)  # type: ignore[arg-type]
     for bad_line in (
         Http10RequestLine("PUT", "/"),
@@ -239,15 +239,15 @@ def test_constructor_exact_types_validation_order_and_freezing() -> None:
         Http10RequestLine("get", "/"),
         Http10RequestLine("GET", ""),
     ):
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             Http10RequestHead(bad_line, ())
 
     head = Http10RequestHead(valid_line, (valid_field,))
-    with pytest.raises(FrozenInstanceError):
+    with raises(FrozenInstanceError):
         head.headers = ()  # type: ignore[misc]
-    with pytest.raises(FrozenInstanceError):
+    with raises(FrozenInstanceError):
         head.request_line.method = "HEAD"  # type: ignore[misc]
-    with pytest.raises(FrozenInstanceError):
+    with raises(FrozenInstanceError):
         head.headers[0].value = b"changed"  # type: ignore[misc]
 
 

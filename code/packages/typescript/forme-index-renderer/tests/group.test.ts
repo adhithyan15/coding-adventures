@@ -2,7 +2,7 @@
  * group.test.ts — grouping by category / year / month.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { groupItems, type IndexItem } from "../src/index.js";
 
 const ITEMS: IndexItem[] = [

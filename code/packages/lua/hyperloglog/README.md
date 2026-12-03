@@ -27,5 +27,5 @@ a defensive register snapshot.
 cd code/packages/lua/hyperloglog
 luarocks make --local --deps-mode=none coding-adventures-hyperloglog-0.1.0-1.rockspec
 cd tests
-LUA_PATH="../src/?.lua;../src/?/init.lua;;" busted . --verbose --pattern=test_
+LUA_PATH="../src/?.lua;../src/?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;;" lua test_hyperloglog.lua
 ~~~

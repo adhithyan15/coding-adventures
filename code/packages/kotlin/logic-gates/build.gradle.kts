@@ -32,26 +32,38 @@ tasks.withType<JavaCompile> {
 }
 
 dependencies {
-    testImplementation(kotlin("test"))
-    testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testImplementation("com.codingadventures:test-bootstrap-kt:0.2.0")
 }
 
-tasks.test {
-    useJUnitPlatform()
-    finalizedBy(tasks.jacocoTestReport)
+val runTests = tasks.register<JavaExec>("runTests") {
+    group = "verification"
+    description = "Runs the test-bootstrap L0 suite."
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.codingadventures.logicgates.LogicGatesTestKt")
+    outputs.upToDateWhen { false }
 }
 
 jacoco { toolVersion = "0.8.12" }
+jacoco.applyTo(runTests.get())
+
+tasks.test {
+    enabled = false
+    dependsOn(runTests)
+    finalizedBy(tasks.jacocoTestReport)
+}
 
 tasks.jacocoTestReport {
-    dependsOn(tasks.test)
+    dependsOn(runTests)
+    executionData.setFrom(files(layout.buildDirectory.file("jacoco/runTests.exec")))
     reports { xml.required.set(true); html.required.set(true) }
     // `gradle test` finalizes with the report, which finalizes with the gate.
     finalizedBy(tasks.jacocoTestCoverageVerification)
 }
 
 tasks.jacocoTestCoverageVerification {
+    dependsOn(tasks.jacocoTestReport)
+    executionData.setFrom(files(layout.buildDirectory.file("jacoco/runTests.exec")))
     violationRules {
         rule {
             limit {

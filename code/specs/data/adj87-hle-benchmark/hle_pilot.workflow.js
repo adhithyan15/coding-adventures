@@ -4,11 +4,8 @@ export const meta = {
   phases: [{ title: 'Generate' }, { title: 'Judge' }],
 }
 
-// REAL cais/hle items (mirrors items_pilot.json) — recall-hard, web-groundable, exactMatch.
-const ITEMS = [
-  { id: '66e70c75bbb9b1754c0869ce', question: 'Which was the first statute in the modern State of Israel to explicitly introduce the concept of "good faith"? (Do not append "the" or the statute\'s year to the answer.)', answer: 'Sale Law' },
-  { id: '66e884515ab37f0a7da089bf', question: 'Which flying unit from 1 tier building in BAR can shoot and stun enemy targets?', answer: 'Shuriken' },
-]
+// REAL cais/hle items (supplied externally) — recall-hard, web-groundable, exactMatch.
+const ITEMS = JSON.parse(process.env.HLE_ITEMS_JSON ?? (() => { throw new Error('HLE_ITEMS_JSON is not set. Item text removed 2026-12 because the source dataset\'s terms do not permit redistribution; re-fetch by ID from the official release to reproduce.') })()) // ids: 66e70c75bbb9b1754c0869ce, 66e884515ab37f0a7da089bf
 const MODELS = ['haiku', 'opus']
 const JUDGE = 'opus' // fixed blind adjudicator + grader
 
