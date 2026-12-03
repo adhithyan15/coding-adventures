@@ -11,3 +11,7 @@ the same session logic.
 module header without allocating. Language frontends can use that generic
 builder directly, while `write_blink_module` remains the smallest fixture-driven
 program generator.
+
+`HostSession::reset_vm_frame()` builds the empty BVM01 `RESET_VM` request. The
+device acknowledges successful cleanup with an empty same-type response and
+returns a correlated error response when a HAL close fails.
