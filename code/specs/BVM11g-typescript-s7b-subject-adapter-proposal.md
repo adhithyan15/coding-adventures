@@ -128,16 +128,19 @@ export function makeV2Subject(
 factory accepts only the exact `V2Corpus` object returned by `loadV2Corpus`
 and the exact parser-owned binding token. `V2Corpus` is a mutable public object
 and its public `Program` maps are not trusted input. At load time,
-`loadV2Corpus` must snapshot the strict-JSON parsed raw `module`, `types`, and
+`loadV2Corpus` must retain the strict-JSON parsed raw `module`, `types`, and
 `ops` from `corpus.json` before `readOp` transforms the op rows—including
 `width_params`, `fresh`, `inout`, `ensures` and other metadata that `readOp`
-does not retain—into a deeply frozen, plain-data private record. The existing
-corpus checks still apply, and the S7b binding-context preflight validates the
-fields it consumes; the snapshot alone does not certify ignored metadata. The
-snapshot copy is made only after the existing
-16 MiB `corpus.json` cap and is bounded by that input's validated structure; it
-does not repeatedly clone the full document. A module-private `WeakMap` keys
-that snapshot by the exact returned `V2Corpus` identity. An internal accessor used only by
+does not retain—into a deeply frozen, plain-data private record. The parse
+tree is privately owned, so freeze it in place instead of making a second copy
+of attacker-sized nested metadata. After the existing 16 MiB input-byte cap,
+apply a bounded iterative walk to the retained type/op trees: at most 65,536
+visited JSON values, 1 MiB of string and property-name text, and depth 64. A
+tree over any snapshot bound is a corpus error before `readCorpusPart`
+transforms operations. The existing corpus checks still apply, and the S7b
+binding-context preflight validates the fields it consumes; the snapshot
+alone does not certify ignored metadata. A module-private `WeakMap` keys that
+snapshot by the exact returned `V2Corpus` identity. An internal accessor used only by
 `src/v2/subject.ts` rejects a copied, forged, or unrelated corpus object with a
 fixed `BindingArgumentError`; it never reconstructs the raw metadata from
 caller-visible `part.program.ops`, `levels`, or suite records. It also never
