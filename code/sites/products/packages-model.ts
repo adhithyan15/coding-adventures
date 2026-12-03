@@ -17,6 +17,7 @@
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { REPO_PATH } from "./activity.ts";
 import { LINES, type ProductModel } from "./model.ts";
 
 export const MET = 0;
@@ -140,6 +141,16 @@ function fail(message: string): never {
   throw new Error(`portfolio packages: ${message}`);
 }
 
+const HTTPS_URL = /^https:\/\/[A-Za-z0-9.-]+\/[^\s"'<>]*$/;
+
+function path(value: unknown, at: string): void {
+  if (typeof value !== "string" || !REPO_PATH.test(value)) fail(`${at} must be a portable repository-relative path`);
+}
+
+function url(value: unknown, at: string): void {
+  if (typeof value !== "string" || !HTTPS_URL.test(value)) fail(`${at} must be an https URL`);
+}
+
 /** Check the fields the pages read; everything else is passed through unread. */
 export function parsePackages(raw: unknown): PackagesData {
   const data = raw as PackagesData;
@@ -152,7 +163,21 @@ export function parsePackages(raw: unknown): PackagesData {
     if (seen.has(pkg.slug)) fail(`duplicate package ${pkg.slug}`);
     seen.add(pkg.slug);
     if (typeof pkg.what !== "string" || !Array.isArray(pkg.lanes) || pkg.lanes.length === 0) fail(`${pkg.slug}: what and lanes are required`);
+    // These strings become hrefs and link text on the public pages, so they
+    // face the same strict shapes as the activity and wayback models.
+    if (pkg.whatFrom !== null && pkg.whatFrom !== undefined) path(pkg.whatFrom, `${pkg.slug}.whatFrom`);
+    (pkg.docs ?? []).forEach((d: DocFile, i: number) => path(d.path, `${pkg.slug}.docs[${i}].path`));
+    (pkg.specs ?? []).forEach((s: string, i: number) => path(s, `${pkg.slug}.specs[${i}]`));
+    (pkg.backlog ?? []).forEach((r: BacklogRow, i: number) => {
+      path(r.file, `${pkg.slug}.backlog[${i}].file`);
+      if (!/^[1-9][0-9]*$/.test(String(r.line))) fail(`${pkg.slug}.backlog[${i}].line must be a positive integer`);
+    });
     for (const lane of pkg.lanes) {
+      if (lane.rung?.report !== undefined && lane.rung.report !== null) path(lane.rung.report, `${pkg.slug}/${lane.lane}.rung.report`);
+      if (lane.registry !== undefined) {
+        url(lane.registry.url, `${pkg.slug}/${lane.lane}.registry.url`);
+        if (lane.registry.provenance !== undefined) url(lane.registry.provenance, `${pkg.slug}/${lane.lane}.registry.provenance`);
+      }
       for (const [id, cell] of Object.entries(lane.floor ?? {}) as [string, readonly number[]][]) {
         if (![0, 1, 2].includes(cell[0]) || !Number.isInteger(cell[1]) || cell[1] < 0 || cell[1] >= data.details.length) fail(`${pkg.slug}/${lane.lane}: bad ${id} cell`);
       }

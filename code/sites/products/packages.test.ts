@@ -118,6 +118,26 @@ describe("package data", () => {
     expect(bad(d => { d.directories = 7; })).toThrow(/7 package directories but 6 lane rows/);
   });
 
+  it("refuses unsafe URLs and paths that the pages turn into links", () => {
+    const bad = (mutate: (data: any) => void) => {
+      const copy = JSON.parse(JSON.stringify(DATA));
+      mutate(copy);
+      return () => parsePackages(copy);
+    };
+    const beta = (d: any) => d.packages.find((p: any) => p.slug === "beta");
+    const alpha = (d: any) => d.packages.find((p: any) => p.slug === "alpha");
+    expect(bad(d => { beta(d).lanes[0].registry.url = "javascript:alert(1)"; })).toThrow(/registry\.url/);
+    expect(bad(d => { beta(d).lanes[0].registry.url = 'https://x.example/a"b'; })).toThrow(/registry\.url/);
+    expect(bad(d => { beta(d).lanes[0].registry.provenance = "http://example.com/x"; })).toThrow(/provenance/);
+    expect(bad(d => { alpha(d).whatFrom = "../etc"; })).toThrow(/whatFrom/);
+    expect(bad(d => { alpha(d).docs[0].path = "/abs/path"; })).toThrow(/docs\[0\]\.path/);
+    expect(bad(d => { alpha(d).specs[0] = 'a"b'; })).toThrow(/specs\[0\]/);
+    expect(bad(d => { alpha(d).backlog[0].file = "a b"; })).toThrow(/backlog\[0\]\.file/);
+    expect(bad(d => { alpha(d).backlog[0].line = "x1"; })).toThrow(/backlog\[0\]\.line/);
+    expect(bad(d => { alpha(d).backlog[0].line = "0"; })).toThrow(/backlog\[0\]\.line/);
+    expect(bad(d => { alpha(d).lanes[1].rung.report = "a/../b"; })).toThrow(/rung\.report/);
+  });
+
   it("loads the file from the data directory", () => {
     const dir = mkdtempSync(join(tmpdir(), "pkgs-"));
     writeFileSync(join(dir, "portfolio-packages.json"), JSON.stringify(DATA));
