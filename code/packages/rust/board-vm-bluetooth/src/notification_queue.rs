@@ -236,27 +236,38 @@ mod tests {
     fn production_limits_preserve_one_frame_and_worst_case_fragmentation() {
         let mut whole_frame = NotificationQueue::new(NotificationQueueLimits::PRODUCTION);
         let calls = Cell::new(0);
-        let frame = vec![0x5a; MAX_NOTIFICATION_BYTES];
+        // The language-core native BLE wire-frame buffer is independently
+        // fixed at 4096 bytes; keep this fixture literal so shrinking the
+        // production limit cannot shrink the test input with it.
+        let frame = vec![0x5a; 4096];
         whole_frame
             .admit_with(frame.len(), counted_copy(&calls, &frame))
             .unwrap();
         assert_eq!(calls.get(), 1);
         assert_eq!(whole_frame.pop_front(), Some(frame));
 
+        let mut oversized = NotificationQueue::new(NotificationQueueLimits::PRODUCTION);
+        let too_large = vec![0x5a; 4097];
+        assert_eq!(
+            oversized.admit_with(too_large.len(), counted_copy(&calls, &too_large)),
+            Err(BluetoothTransportError::FrameTooLarge)
+        );
+        assert_eq!(calls.get(), 1);
+
         let mut one_byte_chunks = NotificationQueue::new(NotificationQueueLimits::PRODUCTION);
-        for index in 0..MAX_QUEUED_NOTIFICATION_ITEMS {
+        for index in 0..4096 {
             let byte = index as u8;
             one_byte_chunks.admit_with(1, || Some(vec![byte])).unwrap();
         }
         assert_eq!(one_byte_chunks.queued_items(), 4096);
         assert_eq!(one_byte_chunks.queued_bytes(), 4096);
-        for index in 0..MAX_QUEUED_NOTIFICATION_ITEMS {
+        for index in 0..4096 {
             assert_eq!(one_byte_chunks.pop_front(), Some(vec![index as u8]));
         }
         assert_eq!(one_byte_chunks.queued_items(), 0);
 
         let mut empty_flood = NotificationQueue::new(NotificationQueueLimits::PRODUCTION);
-        for _ in 0..MAX_QUEUED_NOTIFICATION_ITEMS {
+        for _ in 0..4096 {
             empty_flood
                 .admit_with(0, || panic!("empty notification copied"))
                 .unwrap();
