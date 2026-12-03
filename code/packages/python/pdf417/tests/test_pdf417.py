@@ -16,12 +16,21 @@ Test strategy follows the spec (code/specs/pdf417.md):
 
 from __future__ import annotations
 
-import pytest
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
 
+from coding_adventures_test_bootstrap import (
+    PASS,
+    Ctx,
+    HarnessVerdict,
+    Suite,
+    run_main,
+)
 from pdf417 import (
+    InputTooLongError,
     InvalidDimensionsError,
     InvalidECCLevelError,
-    InputTooLongError,
     PDF417Error,
     compute_lri,
     compute_rri,
@@ -33,6 +42,7 @@ from pdf417.pdf417 import (
     _GF_EXP,
     _GF_LOG,
     _auto_ecc_level,
+    _build_generator,
     _byte_compact,
     _choose_dimensions,
     _expand_pattern,
@@ -40,7 +50,6 @@ from pdf417.pdf417 import (
     _gf_add,
     _gf_mul,
     _rs_encode,
-    _build_generator,
 )
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -726,38 +735,38 @@ class TestErrorHandling:
     """Error condition tests."""
 
     def test_invalid_ecc_level_low(self) -> None:
-        with pytest.raises(InvalidECCLevelError):
+        with _raises(InvalidECCLevelError):
             encode("A", ecc_level=-1)
 
     def test_invalid_ecc_level_high(self) -> None:
-        with pytest.raises(InvalidECCLevelError):
+        with _raises(InvalidECCLevelError):
             encode("A", ecc_level=9)
 
     def test_invalid_ecc_level_is_pdf417_error(self) -> None:
-        with pytest.raises(PDF417Error):
+        with _raises(PDF417Error):
             encode("A", ecc_level=99)
 
     def test_invalid_columns_low(self) -> None:
-        with pytest.raises(InvalidDimensionsError):
+        with _raises(InvalidDimensionsError):
             encode("A", columns=0)
 
     def test_invalid_columns_high(self) -> None:
-        with pytest.raises(InvalidDimensionsError):
+        with _raises(InvalidDimensionsError):
             encode("A", columns=31)
 
     def test_invalid_columns_is_pdf417_error(self) -> None:
-        with pytest.raises(PDF417Error):
+        with _raises(PDF417Error):
             encode("A", columns=100)
 
     def test_input_too_long_with_forced_columns(self) -> None:
         # Force 1 column with a huge input — should exceed 90 rows.
         big_data = "X" * 10000
-        with pytest.raises(InputTooLongError):
+        with _raises(InputTooLongError):
             encode(big_data, columns=1)
 
     def test_input_too_long_is_pdf417_error(self) -> None:
         big_data = "X" * 10000
-        with pytest.raises(PDF417Error):
+        with _raises(PDF417Error):
             encode(big_data, columns=1)
 
     def test_valid_ecc_levels(self) -> None:
@@ -826,3 +835,44 @@ class TestCrossVerification:
             assert grid.modules[r][last_col] is True, (
                 f"Row {r}: last module should be dark (stop pattern)"
             )
+
+
+@contextmanager
+def _raises(exc_type: type[BaseException]) -> Iterator[None]:
+    try:
+        yield
+    except exc_type:
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all PDF417 tests into a deterministic Suite."""
+    suite = Suite()
+    for attr_name, obj in list(globals().items()):
+        if attr_name.startswith("Test") and isinstance(obj, type):
+            for name, member in obj.__dict__.items():
+                if name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, method_name: str = name) -> None:
+                        getattr(cls(), method_name)()
+
+                    suite.add(f"{obj.__name__}.{name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

@@ -8,8 +8,8 @@ unreduced phase used to fail.
 
 import math
 
-import pytest
-
+from _harness import wrap_test
+from coding_adventures_test_bootstrap import Suite
 from percussion_kit.percussion_kit import _pseudo_noise
 
 CASES = [
@@ -31,13 +31,6 @@ EXPECTED: list[float] = [
 ]
 
 
-@pytest.mark.parametrize(("index", "seed"), CASES)
-def test_pseudo_noise_is_finite_and_in_range(index: int, seed: int) -> None:
-    value = _pseudo_noise(index, seed)
-    assert math.isfinite(value)
-    assert -1.0 <= value <= 1.0
-
-
 def test_pseudo_noise_over_a_long_run_never_fails() -> None:
     for i in range(0, 200_000, 997):
         assert math.isfinite(_pseudo_noise(i, 12345))
@@ -53,3 +46,18 @@ def test_non_finite_phase_is_nan_not_an_exception() -> None:
     # An overflowing phase gives NaN (as in the Rust and TypeScript lanes), not
     # the OverflowError math.floor would raise.
     assert math.isnan(_pseudo_noise(int(1e308), 10**9))
+
+
+def register_parametrized(suite: Suite) -> None:
+    """Register parametrized pseudo-noise test cases."""
+    for idx, (index, seed) in enumerate(CASES):
+
+        def _check(i: int = index, s: int = seed) -> None:
+            value = _pseudo_noise(i, s)
+            assert math.isfinite(value)
+            assert -1.0 <= value <= 1.0
+
+        suite.add(
+            f"test_noise_domain/test_pseudo_noise_is_finite_and_in_range.{idx}",
+            wrap_test(_check),
+        )
