@@ -1,0 +1,16 @@
+warrant d197_single_transition v1
+  variant Reply = Rejected | Chosen(value: U8)
+  record Image(first: U8, last: U8, ready: Bool)
+  record Summary(last: U8, ready: Bool)
+
+  op step(image: Image, selector: Bool) -> (Reply, Image)
+  op alpha_w(image: Image) -> Summary
+
+  labels step:
+    image public
+    selector public
+  labels alpha_w:
+    image public
+
+  claim single_transition:
+    forall selector: Bool | selector. match step(Image(2u8, 4u8, false), selector) with (answer, post) -> answer == Chosen(7u8) and post == Image(3u8, 9u8, true) and alpha_w(post) == Summary(9u8, true)

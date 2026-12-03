@@ -49,9 +49,9 @@ Run 1 used items 1-10. Summary:
 Important observations:
 
 - The artist item should have been rejected: source association pointed to Chagall, but exact quote
-  provenance did not establish attribution; gold was Eduardo Chillida.
+  provenance did not establish attribution; gold was [gold removed].
 - The economics item exposed a benchmark disagreement: the framework derived `H - S` from standard
-  profit/loss definitions, while gold was `H-T`. Under the run's acceptance rule this was accepted and
+  profit/loss definitions, while gold was [gold removed]. Under the run's acceptance rule this was accepted and
   wrong; this is the wrong-accepted failure to avoid.
 - Formal/programmatic items were strongest: IP ACL, graph Cheeger constant, pavement thickness, and
   hard-core cavity energy had executable derivations or close executable checks.

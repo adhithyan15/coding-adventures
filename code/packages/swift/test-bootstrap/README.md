@@ -1,9 +1,50 @@
 # TestBootstrap (Swift)
 
-The Swift lane of the VER05 property-based testing engine
-([VER05k](../../../specs/VER05k-swift-pbt-engine.md)). Zero dependencies (the
-standard library plus Foundation's `NSLock` and `Thread`). It replays the shared
-`pbt-v1` corpus exactly, shrink step counts included.
+The Swift lane of the **TF01 Level 0 bootstrap harness**
+([TF01l](../../../specs/TF01l-swift-test-bootstrap.md)), Level 1 `expect(...)`
+matchers, VER05 property-based testing engine
+([VER05k](../../../specs/VER05k-swift-pbt-engine.md)), and VER06 fuzz engine
+([VER06l](../../../specs/VER06l-swift-fuzz-engine.md)). Zero external
+package dependencies: the library uses only the Swift standard library and
+`Foundation`. It replays the shared `test-bootstrap-v1` (85 cases), `pbt-v1`
+(25 cases), and `fuzz-v1` (25 cases + Go oracle vectors) corpora.
+
+## Level 0 Bootstrap Harness & Level 1 Matchers (TF01l)
+
+```swift
+import TestBootstrap
+
+let suite = Suite()
+suite.add("math/addition") { ctx in
+    ctx.deepEqual(.fromInt(2 + 2), .fromInt(4))
+}
+
+let exitCode = runMain(suite) // TAP v14 on stdout (# tf-lane: swift, upfront 1..N)
+
+try expect(["b": 2, "a": 1]).toEqual(["a": 1, "b": 2])
+try expect(-0.0).not.toBe(0.0)
+try expect(Double.nan).toBe(Double.nan)
+```
+
+* **TFV v1 AST, strict parser & encoder (`Tfv`):** `TfvValue`, `TfvRecord`,
+  `Tfv.parseFile`, `Tfv.encodeValue` / `encodeRecord` / `encodeFile`, `Tfv.toValue`,
+  and IEEE-754 big-endian bit operations via `Double.bitPattern` /
+  `Double(bitPattern:)` (`doubleToF64Bits`, `f64BitsToDouble`, `canonicalF64`,
+  `f64Equals`, `valuesEqual`).
+* **Closed 15-ID failure vocabulary (`BootstrapFailureIds`, `isRegisteredFailureId`):**
+  Enforced at the TAP serialization boundary (`Bail out! invalid failure id` on
+  unregistered IDs).
+* **Deterministic run protocol (`Harness`):** UTF-8 byte-order sorting,
+  `SplitMix64` Fisher-Yates `shuffleOrder`, isolated per-test `subSeed`, upfront
+  flushed `1..N` plan, `do/catch` thrown-error containment without leaking error
+  messages, YAML double-quoted escaping, `--seed`, `--sabotage always-pass`, and
+  exit code `2` on CLI usage errors.
+* **Standalone self-corpus CLI (`self-corpus-runner`):**
+  `swift run self-corpus-runner` replays all 85 cases in
+  `code/specs/fixtures/test-bootstrap-v1/cases.tfv` and supports
+  `--sabotage always-pass` (verified externally by `code/scripts/warrant_negctl.py`).
+
+## Property-Based Testing (VER05k)
 
 A property test draws many random inputs, and when one breaks the property it
 **shrinks** the input to the smallest one that still breaks it, so the failure
@@ -104,6 +145,10 @@ FuzzSignature.tapFailures(report, target: "parse", firstTest: 1)
 ## Stack
 
 ```text
+Harness (Suite / Ctx / runMain) ── Matchers (expect) ── SelfCorpus / self-corpus-runner
+        │
+Tfv (AST, parseFile, encode, valuesEqual) ── SplitMix64 (fnv1a64, shuffleOrder, subSeed)
+
 Corpus / Runner ── Gens ── Shrink ── ShrinkBudget      FuzzEngine ── Mutate / Bitmap / Handle
         │            │                                  │
    StrictJson / Tfv  SplitMix64, BigInt            FuzzCorpus, FuzzSignature
@@ -112,7 +157,9 @@ Corpus / Runner ── Gens ── Shrink ── ShrinkBudget      FuzzEngine �
 ## Tests
 
 `swift test --enable-code-coverage`. The conformance suites replay the committed fixtures
+`code/specs/fixtures/test-bootstrap-v1/cases.tfv` (85 cases),
 `code/specs/fixtures/pbt-v1/cases.json` and `code/specs/fixtures/fuzz-v1/cases.json` (25 cases each;
-the fuzz suite also checks Go's 820 oracle vectors) and carries its own
+the fuzz suite also checks Go's 820 oracle vectors) and carry their own
 negative controls: per-case corruption must fail and name exactly that case,
-dropped or truncated corpora fail, and sabotage hooks are caught.
+dropped or truncated corpora fail, and sabotage hooks (`--sabotage always-pass`
+via `warrant_negctl.py`) are caught.

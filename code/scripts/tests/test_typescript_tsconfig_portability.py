@@ -479,10 +479,23 @@ console.log(prose, nested);
         # +1: riscv-core-adapter is a bounded shared-config RV32I package.
         # +1: historical-web is the HWEB04 TypeScript profile package with
         # standalone TypeScript configuration and a pinned package lockfile.
-        self.assertEqual(summary.total_projects, 525)
-        self.assertEqual(summary.shared_projects, 307)
-        self.assertEqual(summary.inherited_root_dir, 138)
-        self.assertEqual(summary.inherited_out_dir, 141)
+        # +6: daw-envelope-lfo, daw-mixer, midi-core, daw-timeline,
+        # daw-eq-dynamics, and daw-time-fx (PAR-W15-C DAW01-DAW06 standalone
+        # packages with pinned lockfiles and isolated dist output).
+        # +7: synth-subtractive, synth-fm-wavetable, synth-physical-granular,
+        # indian-music-theory, indian-plucked-drone, indian-wind-bowed-reed,
+        # and indian-percussion (PAR-W15-D standalone packages).
+        # +1: loss-functions added a standalone TypeScript `build` script when
+        # migrating off Jest onto @coding-adventures/test-bootstrap.
+        # +1: document-ast-sanitizer added a shared TypeScript `build` script
+        # and `tsconfig.json` extending `../tsconfig.base.json` when migrating
+        # off Vitest onto @coding-adventures/test-bootstrap.
+        # +1: aes-modes added a standalone TypeScript `build` script when
+        # migrating off Vitest onto @coding-adventures/test-bootstrap.
+        self.assertEqual(summary.total_projects, 541)
+        self.assertEqual(summary.shared_projects, 308)
+        self.assertEqual(summary.inherited_root_dir, 139)
+        self.assertEqual(summary.inherited_out_dir, 142)
         adapter_config_path = (
             REPO_ROOT / "code/packages/typescript/riscv-core-adapter/tsconfig.json"
         )
@@ -519,8 +532,17 @@ console.log(prose, nested);
         # +3: wave, analog-waveform, and discrete-waveform are isolated
         # standalone emitters (PHY-W8-E).
         # +1: historical-web has an isolated TypeScript output configuration.
-        self.assertEqual(summary.standalone_emit_projects, 184)
-        self.assertEqual(summary.isolated_standalone_projects, 184)
+        # +6: daw-envelope-lfo, daw-mixer, midi-core, daw-timeline,
+        # daw-eq-dynamics, and daw-time-fx are isolated standalone emitters
+        # (PAR-W15-C).
+        # +7: PAR-W15-D packages (SYN01-SYN03, IND01-IND04) are isolated
+        # standalone emitters.
+        # +1: loss-functions is an isolated standalone emitter (`outDir: ./dist`).
+        # +1: eniac is an isolated standalone emitter (`outDir: dist`) after
+        # migrating off vitest onto @coding-adventures/test-bootstrap.
+        # +1: aes-modes is an isolated standalone emitter (`outDir: ./dist`).
+        self.assertEqual(summary.standalone_emit_projects, 200)
+        self.assertEqual(summary.isolated_standalone_projects, 200)
         self.assertEqual(summary.unbounded_root_projects, 0)
         self.assertEqual(summary.outside_root_inputs, 0)
         # 94: +1 for script-ductus. Nothing the package SHIPS touches a Node
@@ -576,6 +598,9 @@ console.log(prose, nested);
         # +1: neural-framework reads fixtures and checkpoint stdin in tests/CLI.
         # +1: ca-capability-analyzer reads TypeScript packages off disk via Node APIs.
         # +1: os-architecture-simulator uses node:test and node:assert in its inline tests; shipped src stays Node-API-free.
+        # -1: chief-of-staff-channel-store moved tests/**/*.ts into tsconfig.test.json
+        # so tsconfig.json emits dist/index.js from src/ only.
+        # +1: unix-history-simulator reads its shared JSON fixture via Node fs/path/url APIs in tests; shipped src stays Node-API-free.
         self.assertEqual(summary.node_api_projects, 90)
         # +1: script-ductus owns `@types/node` directly, because its tests
         # read the shipped fonts off disk to verify the pen paths.
@@ -611,6 +636,9 @@ console.log(prose, nested);
         # +1: neural-framework directly owns its test/CLI Node type provider.
         # +1: ca-capability-analyzer owns `@types/node` directly.
         # +1: os-architecture-simulator directly owns @types/node for those test compiler inputs.
+        # -1: see node_api_projects -- chief-of-staff-channel-store moved tests/**/*.ts
+        # into tsconfig.test.json (shipped src uses no Node APIs).
+        # +1: unix-history-simulator directly owns @types/node for its test fixture reader.
         self.assertEqual(summary.node_provider_projects, 90)
         self.assertEqual(summary.missing_node_provider_projects, 0)
         self.assertEqual(summary.stale_node_provider_locks, 0)
@@ -690,7 +718,15 @@ console.log(prose, nested);
         # +1: rank-statistics locks its standalone compiler and test graph.
         # +1: historical-web locks its standalone compiler and local test harness.
         # +1: riscv-core-adapter locks its shared compiler and test toolchain.
-        self.assertEqual(summary.locked_compilers, 538)
+        # +6: daw-envelope-lfo, daw-mixer, midi-core, daw-timeline,
+        # daw-eq-dynamics, and daw-time-fx lock their standalone compilers
+        # and test-bootstrap graphs (PAR-W15-C).
+        # +7: PAR-W15-D packages (synth-subtractive, synth-fm-wavetable,
+        # synth-physical-granular, indian-music-theory, indian-plucked-drone,
+        # indian-wind-bowed-reed, indian-percussion) lock their standalone compilers.
+        # +1: document-ast-sanitizer locks its shared compiler and test-bootstrap graph.
+        # +1: scrypt locks its standalone compiler and test-bootstrap graph.
+        self.assertEqual(summary.locked_compilers, 553)
 
 
 if __name__ == "__main__":

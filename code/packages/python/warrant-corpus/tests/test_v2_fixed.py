@@ -14,7 +14,7 @@ refuses every tag).
 
 from __future__ import annotations
 
-import pytest
+import _harness as pytest
 
 from coding_adventures_warrant_corpus.v2 import STANDARD, Program
 from coding_adventures_warrant_corpus.v2 import fixed as fx

@@ -13,7 +13,8 @@
  * Reference for hand-computed values: numpy.matmul on identical inputs.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
+import assert from "node:assert/strict";
 import { Tensor, MatMulOp } from "../src/index.js";
 
 /** Helper: build a 2-D tensor by enumerating rows × cols starting from `start`. */
@@ -117,16 +118,18 @@ describe("Batched MatMul — forward shapes", () => {
 
 describe("Batched MatMul — shape validation", () => {
   it("rejects mismatched inner dim", () => {
-    expect(() =>
-      MatMulOp.apply(Tensor.zeros(2, 3, 4), Tensor.zeros(2, 5, 6)),
-    ).toThrow(RangeError);
+    assert.throws(
+      () => MatMulOp.apply(Tensor.zeros(2, 3, 4), Tensor.zeros(2, 5, 6)),
+      RangeError,
+    );
   });
 
   it("rejects incompatible batch shapes", () => {
     // (2, M, K) @ (3, K, N): batch dims 2 vs 3 can't broadcast.
-    expect(() =>
-      MatMulOp.apply(Tensor.zeros(2, 2, 3), Tensor.zeros(3, 3, 2)),
-    ).toThrow(RangeError);
+    assert.throws(
+      () => MatMulOp.apply(Tensor.zeros(2, 2, 3), Tensor.zeros(3, 3, 2)),
+      RangeError,
+    );
   });
 });
 

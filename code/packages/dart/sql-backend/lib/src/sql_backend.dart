@@ -1,5 +1,4 @@
 import 'dart:collection';
-import 'dart:convert';
 
 typedef Row = Map<String, Object?>;
 
@@ -668,11 +667,3 @@ int _comparePrefix(List<Object?> key, List<Object?> bound) {
   }
   return 0;
 }
-
-String _serializeKey(List<Object?> key) => key
-    .map((value) {
-      if (value == null) return 'NULL';
-      if (value is List<int>) return base64Encode(value);
-      return value.toString();
-    })
-    .join('\u001f');

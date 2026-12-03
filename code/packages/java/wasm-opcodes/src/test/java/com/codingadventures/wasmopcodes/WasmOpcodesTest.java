@@ -1,58 +1,65 @@
 package com.codingadventures.wasmopcodes;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static com.codingadventures.testbootstrap.l0.Expect.expect;
 
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+import com.codingadventures.testbootstrap.l0.Verdict;
 import java.util.List;
-import org.junit.jupiter.api.Test;
 
 class WasmOpcodesTest {
-    @Test
-    void exposesVersion() {
-        assertEquals("0.1.0", WasmOpcodes.VERSION);
+    static void register(Suite suite) {
+        suite.add("exposesVersion", ctx -> {
+            expect(WasmOpcodes.VERSION).toBe("0.1.0");
+            return Verdict.PASS;
+        });
+
+        suite.add("loadsFullOpcodeTable", ctx -> {
+            expect(WasmOpcodes.OPCODES.size()).toBeGreaterThanOrEqual(172);
+            expect(WasmOpcodes.OPCODES_BY_NAME.size()).toBe(WasmOpcodes.OPCODES.size());
+            return Verdict.PASS;
+        });
+
+        suite.add("looksUpOpcodeByByte", ctx -> {
+            WasmOpcodes.OpcodeInfo info = WasmOpcodes.getOpcode(0x6A);
+
+            expect(info).toBeNotNull();
+            expect(info.name()).toBe("i32.add");
+            expect(info.category()).toBe("numeric_i32");
+            expect(info.stackPop()).toBe(2);
+            expect(info.stackPush()).toBe(1);
+            return Verdict.PASS;
+        });
+
+        suite.add("looksUpOpcodeByName", ctx -> {
+            WasmOpcodes.OpcodeInfo info = WasmOpcodes.getOpcodeByName("call_indirect");
+
+            expect(info).toBeNotNull();
+            expect(info.opcode()).toBe(0x11);
+            expect(info.immediates()).toBe(List.of("typeidx", "tableidx"));
+            return Verdict.PASS;
+        });
+
+        suite.add("returnsNullForUnknownOpcodeOrName", ctx -> {
+            expect(WasmOpcodes.getOpcode(0x06)).toBeNull();
+            expect(WasmOpcodes.getOpcode(0xFF)).toBeNull();
+            expect(WasmOpcodes.getOpcodeByName("")).toBeNull();
+            expect(WasmOpcodes.getOpcodeByName("i32.foo")).toBeNull();
+            return Verdict.PASS;
+        });
+
+        suite.add("preservesImmediateAndCategoryMetadata", ctx -> {
+            expect(WasmOpcodes.getOpcodeByName("i32.const").immediates()).toBe(List.of("i32"));
+            expect(WasmOpcodes.getOpcodeByName("i32.store").immediates()).toBe(List.of("memarg"));
+            expect(WasmOpcodes.getOpcode(0xBF).category()).toBe("conversion");
+            expect(WasmOpcodes.getOpcodeByName("f64.sqrt").category()).toBe("numeric_f64");
+            return Verdict.PASS;
+        });
     }
 
-    @Test
-    void loadsFullOpcodeTable() {
-        assertTrue(WasmOpcodes.OPCODES.size() >= 172);
-        assertEquals(WasmOpcodes.OPCODES.size(), WasmOpcodes.OPCODES_BY_NAME.size());
-    }
-
-    @Test
-    void looksUpOpcodeByByte() {
-        WasmOpcodes.OpcodeInfo info = WasmOpcodes.getOpcode(0x6A);
-
-        assertNotNull(info);
-        assertEquals("i32.add", info.name());
-        assertEquals("numeric_i32", info.category());
-        assertEquals(2, info.stackPop());
-        assertEquals(1, info.stackPush());
-    }
-
-    @Test
-    void looksUpOpcodeByName() {
-        WasmOpcodes.OpcodeInfo info = WasmOpcodes.getOpcodeByName("call_indirect");
-
-        assertNotNull(info);
-        assertEquals(0x11, info.opcode());
-        assertEquals(List.of("typeidx", "tableidx"), info.immediates());
-    }
-
-    @Test
-    void returnsNullForUnknownOpcodeOrName() {
-        assertNull(WasmOpcodes.getOpcode(0x06));
-        assertNull(WasmOpcodes.getOpcode(0xFF));
-        assertNull(WasmOpcodes.getOpcodeByName(""));
-        assertNull(WasmOpcodes.getOpcodeByName("i32.foo"));
-    }
-
-    @Test
-    void preservesImmediateAndCategoryMetadata() {
-        assertEquals(List.of("i32"), WasmOpcodes.getOpcodeByName("i32.const").immediates());
-        assertEquals(List.of("memarg"), WasmOpcodes.getOpcodeByName("i32.store").immediates());
-        assertEquals("conversion", WasmOpcodes.getOpcode(0xBF).category());
-        assertEquals("numeric_f64", WasmOpcodes.getOpcodeByName("f64.sqrt").category());
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        register(suite);
+        System.exit(L0Runner.runMain(suite, args));
     }
 }

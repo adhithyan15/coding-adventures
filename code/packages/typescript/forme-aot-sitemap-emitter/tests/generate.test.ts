@@ -2,7 +2,7 @@
  * generate.test.ts — end-to-end generateSitemap.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { generateSitemap, type SitemapEntry } from "../src/index.js";
 
 describe("generateSitemap — XML envelope", () => {
@@ -212,27 +212,19 @@ describe("generateSitemap — purity / determinism", () => {
 
 describe("generateSitemap — fail-fast (no partial output)", () => {
   it("if entry N is invalid, NO XML is emitted at all", () => {
-    try {
+    expect(() =>
       generateSitemap([
         { url: "/" },
         { url: "/about" },
         { url: "javascript:bad" },
-      ], "https://b");
-      expect.fail("expected throw");
-    } catch (e) {
-      // No way to assert "nothing was emitted" since generateSitemap
-      // returns a string, but the throw is what proves it.
-      expect((e as Error).message).toMatch(/javascript/);
-    }
+      ], "https://b"),
+    ).toThrow(/javascript/);
   });
 
   it("if changefreq is invalid, NO XML emitted", () => {
-    try {
-      generateSitemap([{ url: "/", changefreq: "often" }], "https://b");
-      expect.fail("expected throw");
-    } catch (e) {
-      expect((e as Error).message).toMatch(/one of/);
-    }
+    expect(() =>
+      generateSitemap([{ url: "/", changefreq: "often" }], "https://b"),
+    ).toThrow(/one of/);
   });
 });
 

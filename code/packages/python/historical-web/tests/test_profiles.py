@@ -1,8 +1,15 @@
+"""Shared fixture profile tests for historical-web."""
+
+from __future__ import annotations
+
 import json
 from dataclasses import asdict
+from functools import partial
 from pathlib import Path
+from typing import Any
 
-import pytest
+from _harness import raises, wrap_test
+from coding_adventures_test_bootstrap import Suite
 
 from historical_web import (
     decode_http09_response,
@@ -20,15 +27,14 @@ VECTORS = json.loads(
 HTTP = VECTORS["http-0.9"]
 
 
-def portable_tree(source: str) -> list:
+def portable_tree(source: str) -> list[Any]:
     return [
         node if isinstance(node, str) else asdict(node)
         for node in parse_html_tags_1992(source)
     ]
 
 
-@pytest.mark.parametrize("vector", HTTP["requests"])
-def test_request(vector: dict) -> None:
+def _check_request(vector: dict[str, Any]) -> None:
     wire = bytes.fromhex(vector["wire_hex"])
     address = vector["address"]
     assert parse_http09_request(wire) == address
@@ -38,38 +44,30 @@ def test_request(vector: dict) -> None:
     )
 
 
-@pytest.mark.parametrize("address", HTTP["invalid_addresses"])
-def test_invalid_address(address: str) -> None:
-    with pytest.raises(ValueError, match="document address"):
+def _check_invalid_address(address: str) -> None:
+    with raises(ValueError, match="document address"):
         encode_http09_request(address)
 
 
-@pytest.mark.parametrize("wire_hex", HTTP["invalid_request_hex"])
-def test_invalid_request(wire_hex: str) -> None:
-    with pytest.raises(ValueError, match="request line"):
+def _check_invalid_request(wire_hex: str) -> None:
+    with raises(ValueError, match="request line"):
         parse_http09_request(bytes.fromhex(wire_hex))
 
 
-@pytest.mark.parametrize("vector", HTTP["responses"])
-def test_response(vector: dict) -> None:
+def _check_response(vector: dict[str, Any]) -> None:
     assert decode_http09_response(bytes.fromhex(vector["wire_hex"])) == vector["body"]
 
 
-@pytest.mark.parametrize("wire_hex", HTTP["invalid_response_hex"])
-def test_invalid_response(wire_hex: str) -> None:
-    with pytest.raises(UnicodeDecodeError):
+def _check_invalid_response(wire_hex: str) -> None:
+    with raises(UnicodeDecodeError):
         decode_http09_response(bytes.fromhex(wire_hex))
 
 
-@pytest.mark.parametrize(
-    "vector", VECTORS["html-tags-1992"], ids=lambda case: case["id"]
-)
-def test_document(vector: dict) -> None:
+def _check_document(vector: dict[str, Any]) -> None:
     assert portable_tree(vector["source"]) == vector["tree"]
 
 
-@pytest.mark.parametrize("exchange", VECTORS["exchanges"])
-def test_early_web_exchange(exchange: dict) -> None:
+def _check_early_web_exchange(exchange: dict[str, Any]) -> None:
     request = encode_http09_request(exchange["address"])
     assert request == bytes.fromhex(exchange["request_hex"])
     assert parse_http09_request(request) == exchange["address"]
@@ -87,3 +85,43 @@ def test_deep_unmatched_end_tags_do_not_change_scope() -> None:
         current = current.children[0]
     assert current.tag == "a"
     assert current.children == ["tail"]
+
+
+def register_parametrized(suite: Suite) -> None:
+    """Register all JSON fixture vector cases into ``suite``."""
+    mod = __name__
+    for idx, vector in enumerate(HTTP["requests"]):
+        suite.add(
+            f"{mod}/test_request.{idx}",
+            wrap_test(partial(_check_request, vector)),
+        )
+    for idx, address in enumerate(HTTP["invalid_addresses"]):
+        suite.add(
+            f"{mod}/test_invalid_address.{idx}",
+            wrap_test(partial(_check_invalid_address, address)),
+        )
+    for idx, wire_hex in enumerate(HTTP["invalid_request_hex"]):
+        suite.add(
+            f"{mod}/test_invalid_request.{idx}",
+            wrap_test(partial(_check_invalid_request, wire_hex)),
+        )
+    for idx, vector in enumerate(HTTP["responses"]):
+        suite.add(
+            f"{mod}/test_response.{idx}",
+            wrap_test(partial(_check_response, vector)),
+        )
+    for idx, wire_hex in enumerate(HTTP["invalid_response_hex"]):
+        suite.add(
+            f"{mod}/test_invalid_response.{idx}",
+            wrap_test(partial(_check_invalid_response, wire_hex)),
+        )
+    for idx, vector in enumerate(VECTORS["html-tags-1992"]):
+        suite.add(
+            f"{mod}/test_document.{idx}",
+            wrap_test(partial(_check_document, vector)),
+        )
+    for idx, exchange in enumerate(VECTORS["exchanges"]):
+        suite.add(
+            f"{mod}/test_early_web_exchange.{idx}",
+            wrap_test(partial(_check_early_web_exchange, exchange)),
+        )

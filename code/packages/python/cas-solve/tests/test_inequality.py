@@ -26,7 +26,8 @@ import types
 from contextlib import contextmanager
 from fractions import Fraction
 
-import pytest
+from _harness import assert_approx, register_class_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 from symbolic_ir import (
     AND,
     GREATER,
@@ -179,28 +180,28 @@ class TestPolyEvalFloat:
     def test_constant(self) -> None:
         """p(x) = 5 → always 5."""
         coeffs = (Fraction(5),)
-        assert _poly_eval_float(coeffs, 0.0) == pytest.approx(5.0)
-        assert _poly_eval_float(coeffs, 3.7) == pytest.approx(5.0)
+        assert_approx(_poly_eval_float(coeffs, 0.0), 5.0)
+        assert_approx(_poly_eval_float(coeffs, 3.7), 5.0)
 
     def test_linear(self) -> None:
         """p(x) = -1 + x → p(1) = 0, p(2) = 1."""
         coeffs = (Fraction(-1), Fraction(1))
-        assert _poly_eval_float(coeffs, 1.0) == pytest.approx(0.0)
-        assert _poly_eval_float(coeffs, 2.0) == pytest.approx(1.0)
+        assert_approx(_poly_eval_float(coeffs, 1.0), 0.0)
+        assert_approx(_poly_eval_float(coeffs, 2.0), 1.0)
 
     def test_quadratic(self) -> None:
         """p(x) = x² - 1 → p(1) = 0, p(0) = -1, p(-1) = 0."""
         coeffs = (Fraction(-1), Fraction(0), Fraction(1))
-        assert _poly_eval_float(coeffs, 1.0) == pytest.approx(0.0)
-        assert _poly_eval_float(coeffs, 0.0) == pytest.approx(-1.0)
-        assert _poly_eval_float(coeffs, -1.0) == pytest.approx(0.0)
+        assert_approx(_poly_eval_float(coeffs, 1.0), 0.0)
+        assert_approx(_poly_eval_float(coeffs, 0.0), -1.0)
+        assert_approx(_poly_eval_float(coeffs, -1.0), 0.0)
 
     def test_cubic(self) -> None:
         """p(x) = x³ - x = x(x-1)(x+1) → p(0)=0, p(2)=6."""
         coeffs = (Fraction(0), Fraction(-1), Fraction(0), Fraction(1))
-        assert _poly_eval_float(coeffs, 0.0) == pytest.approx(0.0)
-        assert _poly_eval_float(coeffs, 2.0) == pytest.approx(6.0)
-        assert _poly_eval_float(coeffs, -1.0) == pytest.approx(0.0)
+        assert_approx(_poly_eval_float(coeffs, 0.0), 0.0)
+        assert_approx(_poly_eval_float(coeffs, 2.0), 6.0)
+        assert_approx(_poly_eval_float(coeffs, -1.0), 0.0)
 
 
 # ===========================================================================
@@ -854,3 +855,32 @@ class TestFallthrough:
                 sys.modules.pop("symbolic_vm.polynomial_bridge", None)
             else:
                 sys.modules["symbolic_vm.polynomial_bridge"] = old_bridge
+
+
+_TEST_CLASSES: tuple[type[object], ...] = (
+    TestFracIr,
+    TestPolyEvalFloat,
+    TestSignOf,
+    TestExactRootsDeg1,
+    TestExactRootsDeg2,
+    TestMakeInterval,
+    TestSolvePolyIneqCore,
+    TestLinearIneq,
+    TestQuadIneqTwoRoots,
+    TestQuadIneqDoubleRoot,
+    TestQuadIneqNoRoots,
+    TestHighDegree,
+    TestConstantPolynomial,
+    TestFallthrough,
+)
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all polynomial inequality tests into ``suite``."""
+    register_class_tests(suite, "inequality", _TEST_CLASSES)
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

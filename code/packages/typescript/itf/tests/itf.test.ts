@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   VERSION,
   InvalidItfInputError,
@@ -28,15 +28,17 @@ describe("encodeItf()", () => {
   it("encodes digit pairs", () => {
     const encoded = encodeItf("123456");
     expect(encoded).toHaveLength(3);
-    expect(encoded[0]).toMatchObject({ pair: "12" });
+    expect(encoded[0].pair).toBe("12");
   });
 });
 
 describe("expandItfRuns()", () => {
   it("includes start and stop patterns", () => {
     const runs = expandItfRuns("123456");
-    expect(runs[0]).toMatchObject({ sourceLabel: "start", role: "start" });
-    expect(runs[runs.length - 1]).toMatchObject({ sourceLabel: "stop", role: "stop" });
+    expect(runs[0].sourceLabel).toBe("start");
+    expect(runs[0].role).toBe("start");
+    expect(runs[runs.length - 1].sourceLabel).toBe("stop");
+    expect(runs[runs.length - 1].role).toBe("stop");
   });
 });
 

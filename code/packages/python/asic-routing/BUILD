@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../lef-def -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/test-bootstrap,python/lef-def
+PYTHONPATH="src:../test-bootstrap/src:../lef-def/src" python3 tests/test_router.py

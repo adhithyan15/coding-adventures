@@ -1,5 +1,5 @@
 import type { IrProgram } from "@coding-adventures/compiler-ir";
-import { parseBrainfuck } from "@coding-adventures/brainfuck/src/parser.js";
+import { parseBrainfuck } from "@coding-adventures/brainfuck";
 import { compile, releaseConfig, type BuildConfig } from "@coding-adventures/brainfuck-ir-compiler";
 import { IrOptimizer, type OptimizationResult } from "@coding-adventures/ir-optimizer";
 import {

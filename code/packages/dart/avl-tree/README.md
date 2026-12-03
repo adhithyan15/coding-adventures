@@ -43,7 +43,7 @@ tree.balanceFactor(tree.root()!);  // in [-1, 1] when valid
 
 ```bash
 dart pub get
-dart test
+dart run test/avl_tree_test.dart
 ```
 
 The suite mirrors the reference tests (all four rotation shapes, order

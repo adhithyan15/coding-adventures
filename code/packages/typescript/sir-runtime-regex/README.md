@@ -70,7 +70,7 @@ matchData("\\d+", "none");           // null   (no match)
 ```bash
 npm ci
 npx tsc --noEmit      # strict typecheck
-npx vitest run --coverage
+npm test
 ```
 
 ## License

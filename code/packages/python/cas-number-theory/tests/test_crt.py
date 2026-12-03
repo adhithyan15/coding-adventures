@@ -1,6 +1,9 @@
 """Tests for cas_number_theory.crt."""
 from __future__ import annotations
-import pytest
+
+from _harness import assert_raises, register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
+
 from cas_number_theory.crt import chinese_remainder
 
 
@@ -31,5 +34,15 @@ def test_crt_three_moduli() -> None:
 
 
 def test_crt_mismatched_length() -> None:
-    with pytest.raises(ValueError):
-        chinese_remainder([1, 2], [3])
+    assert_raises(ValueError, lambda: chinese_remainder([1, 2], [3]))
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all CRT tests into ``suite``."""
+    register_module_tests(suite, "crt", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

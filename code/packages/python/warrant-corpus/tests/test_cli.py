@@ -7,7 +7,7 @@ import os
 import runpy
 import sys
 
-import pytest
+import _harness as pytest
 from helpers import CORPUS_DIR, REGISTRY_PATH, REPO_ROOT, mini_corpus, new_library
 
 from coding_adventures_warrant_corpus import main

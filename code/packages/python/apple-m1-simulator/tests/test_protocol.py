@@ -9,11 +9,23 @@ Also tests state property correctness and NEON register initialisation.
 
 from __future__ import annotations
 
-import pytest
+from collections.abc import Iterator
+from contextlib import contextmanager
+
 from conftest import run
 
 from apple_m1_simulator import AppleM1Simulator
 from apple_m1_simulator.simulator import HALT, dp_imm, fmov_gpr_to_fp_d, fmov_gpr_to_fp_s, movwide
+
+
+@contextmanager
+def _raises(exc_type: type[BaseException]) -> Iterator[None]:
+    """Assert that the enclosed block raises ``exc_type``."""
+    try:
+        yield
+    except exc_type:
+        return
+    raise AssertionError(f"expected {exc_type.__name__} to be raised")
 
 # ── Reset tests ───────────────────────────────────────────────────────────────
 
@@ -135,7 +147,7 @@ def test_execute_halted_on_zero_word(sim: AppleM1Simulator) -> None:
 def test_execute_max_steps_exceeded() -> None:
     """execute() raises ValueError for max_steps=0."""
     sim = AppleM1Simulator()
-    with pytest.raises(ValueError):
+    with _raises(ValueError):
         sim.execute(HALT, max_steps=0)
 
 
@@ -242,7 +254,7 @@ def test_get_state_is_immutable() -> None:
     """get_state() returns a frozen dataclass; mutating it raises TypeError."""
     sim = AppleM1Simulator()
     state = sim.get_state()
-    with pytest.raises(Exception):
+    with _raises(Exception):
         state.pc = 42  # type: ignore[misc]
 
 

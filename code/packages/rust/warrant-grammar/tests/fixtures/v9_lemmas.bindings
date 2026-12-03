@@ -1,0 +1,10 @@
+package v9_lemmas
+revision 0
+spec code/specs/v9-lemmas.warrant
+output code/packages/rust/v9-lemmas/tests/generated/evidence.rs
+seed 1
+property_cases 10
+fuzz_iterations 10
+negctl_fuzz_iterations 10
+exhaustive_budget 400000
+op unused export=unused args=u8,u8 ret=u8 faults=saturate-add

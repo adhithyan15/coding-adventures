@@ -40,7 +40,10 @@ Test organisation:
 
 from __future__ import annotations
 
-import pytest
+from functools import partial
+
+from _harness import raises, wrap_test
+from coding_adventures_test_bootstrap import Suite
 from compiler_ir import (
     IrImmediate,
     IrInstruction,
@@ -183,12 +186,6 @@ class TestEmitLabel:
 class TestEmitLoadImm:
     """LOAD_IMM emits MVI Rdst, imm."""
 
-    @pytest.mark.parametrize("vreg,preg", _PREG.items())
-    def test_all_virtual_registers(self, vreg: int, preg: str) -> None:
-        """Each virtual register maps to the correct physical register."""
-        lines = _gen_lines(_instr(IrOp.LOAD_IMM, _reg(vreg), _imm(0)))
-        assert lines == [f"{_INDENT}MVI  {preg}, 0"]
-
     def test_immediate_zero(self) -> None:
         """MVI with value 0 is emitted correctly."""
         lines = _gen_lines(_instr(IrOp.LOAD_IMM, _reg(2), _imm(0)))
@@ -278,16 +275,6 @@ class TestEmitLoadByte:
     This always produces exactly 3 lines.
     """
 
-    @pytest.mark.parametrize("vreg,preg", _PREG.items())
-    def test_all_destination_registers(self, vreg: int, preg: str) -> None:
-        """Each destination virtual register receives the byte via safe load."""
-        lines = _gen_lines(
-            _instr(IrOp.LOAD_BYTE, _reg(vreg), _reg(0), _reg(0))
-        )
-        assert lines[0] == f"{_INDENT}MVI  A, 0"
-        assert lines[1] == f"{_INDENT}ADD  M"
-        assert lines[2] == f"{_INDENT}MOV  {preg}, A"
-
     def test_three_line_sequence(self) -> None:
         """LOAD_BYTE always emits exactly three lines (safe load + MOV)."""
         lines = _gen_lines(_instr(IrOp.LOAD_BYTE, _reg(1), _reg(1), _reg(0)))
@@ -330,17 +317,6 @@ class TestEmitStoreByte:
     Safe source registers (B=v0, D=v2, E=v3, L=v5) use the standard 2-line
     ``MOV A, {reg}; MOV M, A`` sequence.
     """
-
-    @pytest.mark.parametrize("vreg,preg", {k: v for k, v in _PREG.items() if v not in ("C", "H")}.items())
-    def test_all_safe_source_registers(self, vreg: int, preg: str) -> None:
-        """Safe source registers (B, D, E, L) use standard MOV A, {reg}."""
-        lines = _gen_lines(
-            _instr(IrOp.STORE_BYTE, _reg(vreg), _reg(0), _reg(0))
-        )
-        assert lines == [
-            f"{_INDENT}MOV  A, {preg}",
-            f"{_INDENT}MOV  M, A",
-        ]
 
     def test_c_source_uses_safe_load(self) -> None:
         """STORE_BYTE with C (v1) as source: MVI A, 0; ADD C; MOV M, A.
@@ -1146,24 +1122,6 @@ class TestEmitSyscall:
         label_name = jfp_line.split("JFP  ")[1].strip()
         assert f"{label_name}:" in lines
 
-    @pytest.mark.parametrize("port", range(8))
-    def test_syscall_in_ports(self, port: int) -> None:
-        """SYSCALL 20+p (in): IN p; MOV C, A — for each port 0–7."""
-        lines = _gen_lines(_instr(IrOp.SYSCALL, _imm(20 + port)))
-        assert lines == [
-            f"{_INDENT}IN   {port}",
-            f"{_INDENT}MOV  C, A",
-        ]
-
-    @pytest.mark.parametrize("port", range(24))
-    def test_syscall_out_ports(self, port: int) -> None:
-        """SYSCALL 40+p (out): MOV A, D; OUT p — for each port 0–23."""
-        lines = _gen_lines(_instr(IrOp.SYSCALL, _imm(40 + port)))
-        assert lines == [
-            f"{_INDENT}MOV  A, D",
-            f"{_INDENT}OUT  {port}",
-        ]
-
     def test_syscall_unknown_number(self) -> None:
         """Unrecognised SYSCALL number emits a comment (defensive)."""
         lines = _gen_lines(_instr(IrOp.SYSCALL, _imm(99)))
@@ -1448,7 +1406,7 @@ class TestIrToIntel8008Compiler:
         # LOAD_WORD is rejected by the validator (no word ops on 8008)
         prog.add_instruction(IrInstruction(IrOp.LOAD_WORD, []))
         compiler = IrToIntel8008Compiler()
-        with pytest.raises(IrValidationError):
+        with raises(IrValidationError):
             compiler.compile(prog)
 
     def test_compile_error_message_contains_rule(self) -> None:
@@ -1456,7 +1414,7 @@ class TestIrToIntel8008Compiler:
         prog = IrProgram(entry_label="_start", version=1)
         prog.add_instruction(IrInstruction(IrOp.LOAD_WORD, []))
         compiler = IrToIntel8008Compiler()
-        with pytest.raises(IrValidationError) as exc_info:
+        with raises(IrValidationError) as exc_info:
             compiler.compile(prog)
         assert exc_info.value.rule  # rule must not be empty
 
@@ -1472,7 +1430,7 @@ class TestIrToIntel8008Compiler:
                 IrInstruction(IrOp.LOAD_IMM, [IrRegister(i), IrImmediate(0)])
             )
         compiler = IrToIntel8008Compiler()
-        with pytest.raises(IrValidationError) as exc_info:
+        with raises(IrValidationError) as exc_info:
             compiler.compile(prog)
         # The error is raised — message contains details
         assert str(exc_info.value)
@@ -1571,22 +1529,92 @@ class TestPublicApi:
 class TestRegisterMapping:
     """Verify the complete virtual → physical register mapping."""
 
-    @pytest.mark.parametrize("vreg,expected_preg", [
-        (0, "B"),
-        (1, "C"),
-        (2, "D"),
-        (3, "E"),
-        (4, "H"),
-        (5, "L"),
-    ])
-    def test_vreg_mapping(self, vreg: int, expected_preg: str) -> None:
-        """Each virtual register maps to the documented physical register."""
-        lines = _gen_lines(_instr(IrOp.LOAD_IMM, _reg(vreg), _imm(0)))
-        assert f"MVI  {expected_preg}, 0" in lines[0]
-
     def test_unknown_register_falls_back(self) -> None:
         """Virtual registers beyond v5 fall back gracefully (no crash)."""
         # v99 is not in the table; _preg() returns "B" as fallback
         lines = _gen_lines(_instr(IrOp.LOAD_IMM, _reg(99), _imm(7)))
         assert len(lines) == 1
         assert "MVI  B, 7" in lines[0]
+
+
+def _check_all_virtual_registers(vreg: int, preg: str) -> None:
+    lines = _gen_lines(_instr(IrOp.LOAD_IMM, _reg(vreg), _imm(0)))
+    assert lines == [f"{_INDENT}MVI  {preg}, 0"]
+
+
+def _check_all_destination_registers(vreg: int, preg: str) -> None:
+    lines = _gen_lines(_instr(IrOp.LOAD_BYTE, _reg(vreg), _reg(0), _reg(0)))
+    assert lines[0] == f"{_INDENT}MVI  A, 0"
+    assert lines[1] == f"{_INDENT}ADD  M"
+    assert lines[2] == f"{_INDENT}MOV  {preg}, A"
+
+
+def _check_all_safe_source_registers(vreg: int, preg: str) -> None:
+    lines = _gen_lines(_instr(IrOp.STORE_BYTE, _reg(vreg), _reg(0), _reg(0)))
+    assert lines == [
+        f"{_INDENT}MOV  A, {preg}",
+        f"{_INDENT}MOV  M, A",
+    ]
+
+
+def _check_syscall_in_ports(port: int) -> None:
+    lines = _gen_lines(_instr(IrOp.SYSCALL, _imm(20 + port)))
+    assert lines == [
+        f"{_INDENT}IN   {port}",
+        f"{_INDENT}MOV  C, A",
+    ]
+
+
+def _check_syscall_out_ports(port: int) -> None:
+    lines = _gen_lines(_instr(IrOp.SYSCALL, _imm(40 + port)))
+    assert lines == [
+        f"{_INDENT}MOV  A, D",
+        f"{_INDENT}OUT  {port}",
+    ]
+
+
+def _check_vreg_mapping(vreg: int, expected_preg: str) -> None:
+    lines = _gen_lines(_instr(IrOp.LOAD_IMM, _reg(vreg), _imm(0)))
+    assert f"MVI  {expected_preg}, 0" in lines[0]
+
+
+def register_parametrized(suite: Suite) -> None:
+    """Register parametrized Intel 8008 test cases into ``suite``."""
+    mod = __name__
+    for vreg, preg in _PREG.items():
+        suite.add(
+            f"{mod}/TestEmitLoadImm.test_all_virtual_registers.v{vreg}_{preg}",
+            wrap_test(partial(_check_all_virtual_registers, vreg, preg)),
+        )
+        suite.add(
+            f"{mod}/TestEmitLoadByte.test_all_destination_registers.v{vreg}_{preg}",
+            wrap_test(partial(_check_all_destination_registers, vreg, preg)),
+        )
+    for vreg, preg in _PREG.items():
+        if preg not in ("C", "H"):
+            suite.add(
+                f"{mod}/TestEmitStoreByte.test_all_safe_source_registers.v{vreg}_{preg}",
+                wrap_test(partial(_check_all_safe_source_registers, vreg, preg)),
+            )
+    for port in range(8):
+        suite.add(
+            f"{mod}/TestEmitSyscall.test_syscall_in_ports.{port}",
+            wrap_test(partial(_check_syscall_in_ports, port)),
+        )
+    for port in range(24):
+        suite.add(
+            f"{mod}/TestEmitSyscall.test_syscall_out_ports.{port}",
+            wrap_test(partial(_check_syscall_out_ports, port)),
+        )
+    for vreg, expected_preg in (
+        (0, "B"),
+        (1, "C"),
+        (2, "D"),
+        (3, "E"),
+        (4, "H"),
+        (5, "L"),
+    ):
+        suite.add(
+            f"{mod}/TestRegisterMapping.test_vreg_mapping.v{vreg}_{expected_preg}",
+            wrap_test(partial(_check_vreg_mapping, vreg, expected_preg)),
+        )
