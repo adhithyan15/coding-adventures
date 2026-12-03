@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # Search for every stale token after a mechanical API correction
 
 After replacing a nonexistent helper name, one generic call site remained and

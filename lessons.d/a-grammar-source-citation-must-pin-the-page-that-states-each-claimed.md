@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # A grammar-source citation must pin the page that states each claimed rule
 
 When one sentence cites a source for two grammatical claims, verify and record

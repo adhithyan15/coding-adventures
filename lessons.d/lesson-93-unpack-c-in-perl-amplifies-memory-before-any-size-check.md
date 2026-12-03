@@ -1,3 +1,7 @@
+---
+category: Perl
+---
+
 # Lesson 93 — `unpack('C*', ...)` in Perl amplifies memory before any size check
 
 **Date:** 2026-04-26

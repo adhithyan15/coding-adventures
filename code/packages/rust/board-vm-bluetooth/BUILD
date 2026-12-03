@@ -1,1 +1,1 @@
-cargo test -p board-vm-bluetooth -- --nocapture
+cargo test -p board-vm-bluetooth --features macos-no-radio-tests -- --nocapture
