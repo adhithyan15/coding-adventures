@@ -20,24 +20,29 @@ Coverage areas:
   - Custom max_level and probability
 """
 
-import random
+from __future__ import annotations
 
-import pytest
+import inspect
+import random
+from typing import TYPE_CHECKING, Any
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from skip_list import SkipList
 from skip_list.skip_list import NEG_INF, POS_INF
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 # ---------------------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------------------
 
 
-@pytest.fixture()
 def empty_sl() -> SkipList:
     return SkipList()
 
 
-@pytest.fixture()
 def small_sl() -> SkipList:
     """Skip list with keys [5, 12, 20, 37, 42, 50, 55, 63, 75, 100]."""
     sl = SkipList()
@@ -655,3 +660,49 @@ class TestSentinels:
 
     def test_pos_inf_repr(self) -> None:
         assert repr(POS_INF) == "+inf"
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all skip-list tests into a deterministic Suite."""
+    suite = Suite()
+    fixtures: dict[str, Callable[[], Any]] = {
+        "empty_sl": empty_sl,
+        "small_sl": small_sl,
+    }
+    for attr_name, obj in list(globals().items()):
+        if attr_name.startswith("Test") and isinstance(obj, type):
+            for name, member in obj.__dict__.items():
+                if name.startswith("test_") and callable(member):
+                    params = [
+                        p
+                        for p in inspect.signature(member).parameters
+                        if p != "self"
+                    ]
+
+                    def _call(
+                        cls: type[Any] = obj,
+                        method_name: str = name,
+                        param_names: list[str] = params,
+                    ) -> None:
+                        kwargs = {p: fixtures[p]() for p in param_names}
+                        getattr(cls(), method_name)(**kwargs)
+
+                    suite.add(f"{obj.__name__}.{name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

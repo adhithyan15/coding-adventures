@@ -6,13 +6,46 @@ import contextlib
 import copy
 import math
 import random
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator
 from typing import Any
 
-import pytest
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from process_table import MAX_CAPACITY, MAX_PID, ProcessTable, ProcessTableError
 from process_table.process_table import MAX_JSON_NODES, MAX_STRING_UNITS
+
+
+class _ExceptionInfo:
+    """Captured exception container matching ``pytest.raises(...) as caught``."""
+
+    def __init__(self) -> None:
+        self.value: Any = None
+
+
+@contextlib.contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+) -> Iterator[_ExceptionInfo]:
+    info = _ExceptionInfo()
+    try:
+        yield info
+    except exc_type as exc:
+        info.value = exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _parametrize(
+    argnames: str | tuple[str, ...],
+    argvalues: Iterable[Any],
+) -> Callable[[Callable[..., None]], Callable[..., None]]:
+    cases = list(argvalues)
+
+    def _decorator(fn: Callable[..., None]) -> Callable[..., None]:
+        fn._parametrize = (argnames, cases)  # type: ignore[attr-defined]
+        return fn
+
+    return _decorator
 
 
 def _code(operation: object, table: ProcessTable) -> str:
@@ -30,7 +63,7 @@ def _snapshot_with_one_record() -> dict[str, Any]:
     return table.snapshot()
 
 
-@pytest.mark.parametrize(
+@_parametrize(
     ("capacity", "pid_limit", "expected"),
     [
         (None, None, "E_INVALID_CAPACITY"),
@@ -46,7 +79,7 @@ def _snapshot_with_one_record() -> dict[str, Any]:
 def test_constructor_has_stable_config_errors(
     capacity: object, pid_limit: object, expected: str
 ) -> None:
-    with pytest.raises(ProcessTableError) as caught:
+    with _raises(ProcessTableError) as caught:
         ProcessTable(capacity, pid_limit)
     assert caught.value.code == expected
 
@@ -95,7 +128,7 @@ def test_exited_parent_remains_a_valid_historical_reference() -> None:
     assert table.records[0]["state"] == "exited"
 
 
-@pytest.mark.parametrize(
+@_parametrize(
     ("capacity", "pid_limit", "expected"),
     [
         (1, 4, "E_CAPACITY_EXHAUSTED"),
@@ -171,7 +204,7 @@ def test_reset_is_the_only_pid_reuse_boundary() -> None:
     assert table.apply({"kind": "create", "parentPid": None})["pid"] == 1
 
 
-@pytest.mark.parametrize(
+@_parametrize(
     "operation",
     [
         None,
@@ -227,7 +260,7 @@ def test_snapshot_restore_is_detached_and_continuable() -> None:
     assert restored.snapshot() == original.snapshot()
 
 
-@pytest.mark.parametrize(
+@_parametrize(
     "mutate",
     [
         lambda value: value.update(extra=True),
@@ -246,7 +279,7 @@ def test_snapshot_rejects_impossible_state_without_repair(
 ) -> None:
     source = _snapshot_with_one_record()
     mutate(source)
-    with pytest.raises(ProcessTableError) as caught:
+    with _raises(ProcessTableError) as caught:
         ProcessTable.from_snapshot(source)
     assert caught.value.code == "E_INVALID_SNAPSHOT"
 
@@ -323,7 +356,7 @@ def test_snapshot_validation_rejects_malformed_top_level_and_records() -> None:
     invalid_snapshots.append(too_many_records)
 
     for snapshot in invalid_snapshots:
-        with pytest.raises(ProcessTableError) as caught:
+        with _raises(ProcessTableError) as caught:
             ProcessTable.from_snapshot(snapshot)
         assert caught.value.code == "E_INVALID_SNAPSHOT"
 
@@ -431,3 +464,54 @@ def test_seeded_operation_sequences_restore_to_same_state() -> None:
             with contextlib.suppress(ProcessTableError):
                 restored.apply(previous)
         assert restored.snapshot() == table.snapshot()
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all process-table tests into a deterministic ``Suite``."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if not (name.startswith("test_") and callable(obj)):
+            continue
+        param = getattr(obj, "_parametrize", None)
+        if param is None:
+            suite.add(name, _wrap(obj))
+            continue
+        argnames, cases = param
+        multi = isinstance(argnames, (tuple, list)) or (
+            isinstance(argnames, str) and "," in argnames
+        )
+        for idx, case in enumerate(cases):
+            if multi:
+
+                def _call_multi(
+                    fn: Callable[..., None] = obj, args: tuple[Any, ...] = tuple(case)
+                ) -> None:
+                    fn(*args)
+
+                suite.add(f"{name}-{idx}", _wrap(_call_multi))
+            else:
+
+                def _call_single(
+                    fn: Callable[..., None] = obj, arg: object = case
+                ) -> None:
+                    fn(arg)
+
+                suite.add(f"{name}-{idx}", _wrap(_call_single))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

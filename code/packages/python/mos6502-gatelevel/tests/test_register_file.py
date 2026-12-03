@@ -2,15 +2,12 @@
 
 from __future__ import annotations
 
-import pytest
-
 from mos6502_gatelevel.register_file import (
     FlagRegister,
     Register8,
     Register16,
     RegisterFile6502,
 )
-
 
 # ── Register8 ─────────────────────────────────────────────────────────────────
 

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Migrate test suite from Vitest to `@coding-adventures/test-bootstrap` and native `node --test --experimental-transform-types` with `tests/resolve-ts.mjs` and `--experimental-test-coverage` (`--test-coverage-lines=80`).
+- Add `BUILD_windows` matching `BUILD`.
 - Highlights both code variants without losing fenced name/info or prior decoration. `HighlightedFencedBlockNode` complements the unchanged legacy interface; v0 still emits plain spans and executes no language plugins.
 - Reconcile the downstream pipeline documentation with the complete
   shipped DOC00 v0 cluster while retaining grammar colouring as v1 work.
