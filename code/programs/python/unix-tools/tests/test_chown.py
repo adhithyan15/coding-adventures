@@ -27,7 +27,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import pytest
+from _harness import CaptureFixture, raises
 
 SPEC_FILE = str(Path(__file__).parent.parent / "chown.json")
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -196,14 +196,14 @@ class TestParseOwnerGroup:
 
     def test_invalid_user_raises(self) -> None:
         """Invalid username raises ValueError."""
-        with pytest.raises(ValueError, match="invalid user"):
+        with raises(ValueError, match="invalid user"):
             parse_owner_group("nonexistent_user_12345")
 
     def test_invalid_group_raises(self) -> None:
         """Invalid group name raises ValueError."""
         uid = os.getuid()
         username = pwd.getpwuid(uid).pw_name
-        with pytest.raises(ValueError, match="invalid group"):
+        with raises(ValueError, match="invalid group"):
             parse_owner_group(f"{username}:nonexistent_group_12345")
 
     def test_dot_separator(self) -> None:
@@ -240,7 +240,7 @@ class TestChownFile:
         assert result is False
 
     def test_verbose_output(
-        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+        self, tmp_path: Path, capsys: CaptureFixture[str]
     ) -> None:
         """Verbose mode prints ownership information."""
         f = tmp_path / "test.txt"
@@ -253,7 +253,7 @@ class TestChownFile:
         assert "ownership" in captured.out
 
     def test_silent_suppresses_errors(
-        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+        self, tmp_path: Path, capsys: CaptureFixture[str]
     ) -> None:
         """Silent mode suppresses error messages."""
         result = chown_file(
@@ -336,7 +336,7 @@ class TestRecursiveChown:
 
 class TestChangesReporting:
     def test_changes_reports_when_changed(
-        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+        self, tmp_path: Path, capsys: CaptureFixture[str]
     ) -> None:
         """Changes mode reports when ownership changes."""
         f = tmp_path / "test.txt"

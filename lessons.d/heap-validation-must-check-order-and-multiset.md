@@ -1,3 +1,7 @@
+---
+category: Testing & coverage
+---
+
 # Heap validation must check order and multiset
 
 ### What happened

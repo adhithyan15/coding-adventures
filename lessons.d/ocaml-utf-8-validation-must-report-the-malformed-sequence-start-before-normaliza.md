@@ -1,3 +1,7 @@
+---
+category: Security boundaries
+---
+
 # OCaml UTF-8 validation must report the malformed sequence start before normalization
 
 When the historical-web parser accepted arbitrary OCaml strings as HTML, a
