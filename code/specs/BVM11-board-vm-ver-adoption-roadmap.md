@@ -20,16 +20,19 @@ Board VM adoption follows [VER04h](VER04h-warrant-derived-evidence.md),
 1. The Warrant document names real public exports and exact argument/result,
 error, ownership, and state semantics. Bindings call the exported function;
 they do not reimplement it as the subject.
-2. Every evidence count, case digest, source digest, and label comes from the
-run that executes the bound tests. Regeneration, source and fixture hashes,
-declared and observed counts, and the external independent oracle are checked
-fail-closed. `--check` must derive its expected output from current source and
-Warrant inputs; it must not accept a hand-entered result.
-3. Every evidence kind has a negative control that reaches the same public
-boundary and makes the required suite fail. Mutation controls also demonstrate
-that a changed production algorithm is detected. A suite that does not call
-the subject, runs zero cases, loses cases, or accepts a corrupted expected
-value fails.
+2. Evidence values come from the run that executes the bound tests, in the
+fields the existing evidence format actually defines. Regeneration, source
+and fixture hashes, declared and observed row counts, and the independent
+oracle are checked fail-closed. `--check` derives its expected generated
+output from current Warrant and fixture inputs; it does not accept a
+hand-entered result.
+3. Every real-export evidence kind has a negative control that reaches the
+same public boundary and makes the required suite fail. A model-only lemma is
+separate: it checks a model invariant, has no subject negative control, and
+earns no source evidence. Production-source mutation controls separately show
+that a changed algorithm is detected. A subject suite that runs zero cases,
+loses cases, never calls the export, or accepts a corrupted expected value
+fails.
 4. A label names its actual domain. A complete finite domain may be called
 `full`/`exhaustive` only when the descriptor and execution cover every value
 of that stated domain. A `bounded-set` is the defined edge set; a sample is
@@ -59,6 +62,15 @@ Any later v2 migration needs its own accepted model/corpus shape and an
 independent run. This roadmap does not add generator syntax or a second
 verification tool.
 
+The current native table manifest reports its supported fields: per table
+`cases`, `rows_pinned`, `table_sha256`, verdict and failed-row data; the run
+manifest pins the Warrant and source hashes and evidence seed; negative
+control rows report `caught_by`. It has no subject call count, transcript,
+Git SHA, toolchain identity, or portable domain-label field. Do not add or
+imply those fields for this adopter. Exact commit, toolchain, commands and
+run outcomes belong in the exact-head CI/PR receipt; one-byte domain scope is
+stated there and in this specification.
+
 The external `code/scripts/warrant_negctl.py --expect-failure-id` grammar
 accepts `example` and `exhaustive` IDs, not `table` IDs. The initial required
 external negative control therefore targets the named published CRC example
@@ -67,6 +79,12 @@ An external table judge is optional only if an existing supported interface
 can validate it without widening that ID grammar.
 
 ## 2. Board VM layer and surface inventory
+
+The package/path inventory and analyzer source counts below are pinned to
+`origin/main` commit `87f689c340f263048483d63fffbf0ffa268e98e6`. The analyzer
+commands ran in the tool environment on 2026-12-03 UTC against package source
+files at that same commit; the later BVM11 documentation commit is not part of
+the scanned packages.
 
 VER27 places the owned Board VM runtime at L5. BVM01/BVM02 and their Rust
 implementations are input boundaries; the Warrant claims sit at L8, and
@@ -131,7 +149,7 @@ a claim that any row has passed.
 
 | Order | Work | Gate / honest result |
 |---|---|---|
-| BVM-VER-01 | Rust protocol CRC first adopter: bind `board_vm_protocol::crc16_ccitt_false(&[u8]) -> u16`; run a 256-row singleton-byte TFV table generated independently in Python stdlib; include empty input and published `123456789 -> 0x29B1` examples; optionally add a pure finite model lemma about a separately written recurrence | native table/example/lemma manifest from the actual run; `gen_evidence --check`; fixture regeneration check; independent expected bytes; required example fault control and native table control; production-source mutants detected. Credit only the documented one-byte input domain plus named examples. No package report or tier |
+| BVM-VER-01 | Rust protocol CRC first adopter: bind `board_vm_protocol::crc16_ccitt_false(&[u8]) -> u16`; run a 256-row singleton-byte TFV table generated independently in Python stdlib; include empty input and published `123456789 -> 0x29B1` examples; add a mandatory nontrivial model-only lemma comparing independently written CRC bit-step recurrences over the complete `U16` state domain | native table/example/lemma manifest from the actual run; `gen_evidence --check`; fixture regeneration check; independent expected bytes; required example fault control and native table control; isolated production-source mutants detected after regeneration. Credit only the one-byte input domain plus named examples and model lemma. No package report or tier |
 | BVM-VER-02 | Complete Rust protocol public-surface map and Warrant binding | BVM09 `frames.tsv` and Python reference are useful seed vectors, not source-bound evidence by themselves. Add per-export Warrant cases, independent oracle checks, real generated manifest, full relevant finite domains and named malformed boundaries. State open ULEB and wire canonicality ambiguities until BVM01 resolves them |
 | BVM-VER-03 | Rust IR decoder and validator | separate opcode/value/length domains, underflow/overflow and capability-refusal cases; bind actual exported parsing/validation APIs; preserve full vs `bounded-set` labels |
 | BVM-VER-04 | Rust runtime scalar calls and resource state | first isolate stateless operations; then add Warrant sequence drivers for allocation, use, close, error and resume/stop transitions. The existing `Runtime` tests and `tests/validation.rs` are handwritten seeds; they do not supply a generated source-bound manifest |
@@ -143,16 +161,34 @@ a claim that any row has passed.
 
 The initial item is intentionally small enough to validate the source-bound
 workflow before it is applied to stateful or resource-bearing operations. A
-model-only lemma can validate only the model; it does not strengthen the
-subject result. A known-answer example is a concrete case, not a proof over all
-byte strings. The 256 singleton rows cover exactly the one-byte domain.
+model-only lemma is mandatory because the native generator refuses a document
+with no claims (`warrant-grammar/src/evidence.rs`). The lemma compares a
+branch-form CRC bit transition with a separately expressed mask/XOR form over
+all 65,536 `U16` states. It runs only those two models; it is model-only and
+does not strengthen the subject result. A known-answer example is a concrete
+case, not a proof over all byte strings. The 256 singleton rows cover exactly
+the one-byte domain; arbitrary-length inputs remain open.
 
 ### 3.1 First adopter acceptance details
 
 The first adopter reuses existing `warrant-grammar` constructs and build
-plumbing. It MUST NOT invent a new Warrant construct or modify generator
-semantics. The Warrant operation binds the real CRC export as `Bytes -> U16`
-with the current `flip-result-bit` adapter fault. The independent producer
+plumbing. Put the pinned table under
+`code/specs/fixtures/board-vm-crc16-v1/crc16-singletons.tfv`, with an
+independent stdlib-only `generate.py`, its `--check` mode, and a provenance
+README; WX-E resolves Warrant `vectors` from `code/specs/fixtures/` and embeds
+the pinned copy under the generated harness. Keep this fixture separate from
+BVM09's protocol corpus under `code/fixtures/board-vm/`.
+
+The adopter MUST NOT invent a new Warrant construct or modify generator
+semantics. A non-vacuous complete finite model-only lemma is required because
+the generator refuses to emit a document with no claims. The two model
+expressions state equivalent one-bit CRC transitions in independent forms and
+are checked over all 65,536 `U16` states. The lemma contains no subject call,
+is not run against the package export, and earns no source or package credit.
+Confirm its exact expression is accepted by the existing grammar and
+generator before authoring the adopter. The Warrant operation binds the real
+CRC export as `Bytes -> U16` with the current `flip-result-bit` adapter fault.
+The independent producer
 computes one-byte CRCs with Python standard-library `binascii.crc_hqx` at
 initial value `0xffff`, and checks the published CRC-16/CCITT-FALSE vector.
 The empty-message result is pinned from the same independently specified
@@ -169,14 +205,36 @@ of the actual CRC implementation (for example, changing the polynomial or
 initial value) must be caught by the table suite; mutation results are receipts
 from the run and are never checked-in pass literals.
 
-`gen_evidence --check` belongs in both `BUILD` and `BUILD_windows`; the
-independent fixture producer/check, native test target, external example
-negative control, table control, and mutation check are likewise wired into
-the package's platform build recipes. Record exact run outputs and source
-hashes in the generated manifest. Measure production-source line coverage
+The native run manifest records only supported source/spec hashes, seed,
+test outcomes, `cases`, `rows_pinned`, `table_sha256`, verdict/failed-row data,
+and negative-control `caught_by` values. Do not manufacture call counts,
+transcripts, commit/toolchain fields, or portable domain labels. Record the
+commit, toolchain, command, source revision and 256-row result in the
+exact-head CI/PR receipt. `gen_evidence --check` belongs in both `BUILD` and
+`BUILD_windows`; the independent fixture producer/check, native test target,
+external example negative control, and table control are likewise wired into
+the package's platform build recipes. Measure production-source line coverage
 with inline tests excluded: over 80% is the floor and 95% is the target for
 the added evidence package/surface. Coverage is not a correctness or proof
 label.
+
+The production algorithm mutation check has two separate purposes. First,
+test drift detection: stale source hashes, generated harnesses, table copies,
+or fixture pins must be refused. Second, semantic discrimination: in a
+temporary isolated worktree or copy of the source tree, mutate the CRC
+polynomial or initial value, regenerate the source-bound harness so hashes
+  match the mutant, then run the unchanged independent TFV and examples through
+the real public
+export. Require the specific table-row/example TAP failure; a generic
+nonzero build, stale-hash refusal, compile failure, or manifest refusal does
+not show that the oracle detects an algorithm bug. Use the existing external
+judge for the `example/crc16_check` failure ID. The native table control
+already checks table fault discrimination; if the source-mutant table failure
+needs an external assertion, a bounded cross-platform subprocess helper may
+check the named TAP point without becoming a verifier. Mutation runs use
+separate source, target, output and manifest directories, always clean them
+up, and never patch the working checkout. They must be safe in regular BUILD
+recipes.
 
 ## 4. Cross-cutting assurance requirements
 
@@ -228,11 +286,15 @@ with the same summary but warns that `board-vm-ir` and `board-vm-protocol`
 dependencies are unanalyzed (VER08a G-1). These results are scoped to the
 scanned package sources. They do not prove dependency closure, Rust
 standard-library behavior, build scripts, generated code, or hardware effects.
-The separate `--check-module` runs fail because `src/capabilities.rs` is
-missing or differs from `required_capabilities.json`. Exact invocations used
+The separate `--check-module` runs fail because the expected generated
+`src/capabilities.rs` is missing or differs from `required_capabilities.json`;
+this is the module-consistency check, not a `--verify-cert` proof-certificate
+run (no certificate verification was attempted). Exact invocations used
 `cargo run --locked --manifest-path
-code/packages/rust/ca-capability-analyzer/Cargo.toml -- --dir <package>` and
-the same command with `--check-module`, from the repository root. The host
+code/packages/rust/ca-capability-analyzer/Cargo.toml -- --dir
+code/packages/rust/board-vm-protocol` and the same command with
+`--dir code/packages/rust/board-vm-host`; repeating each command with
+`--check-module` produced the missing/different-module failure. The host
 crate's declared protocol/IR dependencies and runtime/device adapter
 dependencies require separate explicit review; one package run does not
 recurse through them. Do not add hand-authored capability modules or
@@ -286,8 +348,8 @@ Use evidence status per operation and lane:
 |---|---|
 | `seed` | Existing handwritten test or corpus row; informative, not a generated Warrant result |
 | `specified` | Warrant contract and independent model/oracle accepted; not yet run against a subject |
-| `generated` | Regenerated source-bound harness and manifest, still subject to executed-run receipt |
-| `executed` | Exact package/lane/build/toolchain/source hashes and counts recorded from an actual run |
+| `generated` | Warrant harness and fixture copies regenerate byte-identically; the actual test manifest is a separate run-produced artifact |
+| `executed` | Exact package/lane/build/toolchain/source revision and observed results recorded in the actual run receipt; manifest fields remain limited to the current schema |
 | `proof` | Separate machine-checkable obligation with its named checker and assumptions; never inferred from tests |
 
 These words are bookkeeping for this roadmap and do not replace VER04/VER31
@@ -296,8 +358,8 @@ labels.
 ## 6. Verification strategy and bounded verification of the work
 
 For each implementation row, verify in this order: the independently authored
-oracle and fixture; byte-identical generator `--check`; full row/case and
-subject-call counts from a clean run; positive real-export cases; required
+oracle and fixture; byte-identical generator `--check`; complete table-row and
+case counts supported by the actual format; positive real-export cases; required
 negative controls; bounded source mutations; relevant lane type/error/
 ownership suite; BUILD and BUILD_windows; and measured production coverage.
 Run debug and release where arithmetic/panic behavior can differ. Existing
@@ -317,6 +379,7 @@ shared runner. Use safe small witnesses for resource-limit checks.
   [BVM04](BVM04-board-vm-host-sdks.md), [BVM09](BVM09-board-vm-protocol-conformance-corpus.md),
   [BVM10](BVM10-board-vm-verification-profiles.md).
 - [VER04h](VER04h-warrant-derived-evidence.md),
+  [VER04j](VER04j-warrant-v1-extensions.md),
   [VER04i](VER04i-polyglot-warrant-evidence.md),
   [VER04r](VER04r-warrant-corpus-v2.md),
   [VER15a](VER15a-weakness-registry-v2-and-lane-matrices.md),
@@ -328,7 +391,10 @@ shared runner. Use safe small witnesses for resource-limit checks.
 
 ## Review record
 
-- 2026-12-03: initial staged roadmap from current `origin/main` inventory.
+- 2026-12-02: initial staged roadmap from the immutable source inventory at
+  `origin/main` SHA `87f689c340f263048483d63fffbf0ffa268e98e6`. Analyzer runs
+  executed in the tool environment on 2026-12-03 UTC against that source
+  snapshot.
   The no-fuzz CRC adopter reuses current Warrant `vectors`, `example`, and
   model-only lemma constructs; no generator or verifier extension is proposed.
   BVM08 was already reserved for the virtual-board worktree (see
