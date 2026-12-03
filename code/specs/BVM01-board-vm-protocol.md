@@ -138,6 +138,18 @@ At most one request may be in flight on boards that do not advertise
 `transport.pipelining`. Hosts must assume no pipelining until the capability is
 reported.
 
+Host clients accept a command result only from a frame marked
+`FLAG_IS_RESPONSE`, and require the expected request id and message type. An
+error result must also carry `FLAG_IS_ERROR_RESPONSE`, use message type `ERROR`,
+and contain an `ErrorPayload.request_id` equal to both the outer frame id and
+the outstanding request id. A response whose transport-reported byte count is
+larger than the provided response buffer is rejected before slicing or frame
+decoding. Each failure is surfaced as a typed client error.
+
+The current Rust host client permits `FLAG_RESPONSE_REQUIRED` on a response.
+The v1 protocol does not yet define cross-implementation behavior for that
+combination, so client parity on this bit remains an open compatibility point.
+
 ### Board request admission
 
 A board admits a frame to command dispatch only when its `request_id` is
@@ -317,15 +329,16 @@ return_count: uleb128
 returns: Value[return_count]
 ```
 
-`return_count` is untrusted input. A decoder MUST establish that the count is
-representable and no larger than the number of bytes remaining in the payload
-before reserving storage for the decoded values. Every `Value` encoding starts
-with a one-byte tag, so a larger count cannot be valid. A decoder MUST report
-an ordinary malformed-response error for an impossible count; it MUST NOT
-allocate from the count first. The per-value decoder still validates each
-value's complete encoding and the report decoder still rejects trailing
-payload bytes. This constraint applies even when a transport or frame-size
-limit is also enforced.
+The declared return count is untrusted. Before reserving storage for decoded
+values, a decoder MUST establish that the count is representable as a host
+index and no larger than the number of encoded bytes remaining, since each
+`Value` consumes at least its one-byte tag. The count alone MUST NOT drive an
+unbounded allocation. A host client reports an impossible count or fallible
+reservation failure through its typed client error; the Rust language-core
+decoder reports an impossible count as a malformed response. In either case,
+the per-value decoder still validates each complete encoding and the report
+decoder still rejects trailing payload bytes. This constraint applies even
+when a transport or frame-size limit is also enforced.
 
 Status:
 
