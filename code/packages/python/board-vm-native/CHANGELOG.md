@@ -9,6 +9,14 @@
   inputs are type-checked before snapshotting; subclasses are copied through
   built-in slice operations that bypass overridden conversion hooks.
 
+### Maintenance — lint and test collection
+
+- Resolved the package's Ruff findings while preserving its exported-name set
+  and the Bluetooth transport's close-owned stream lifetime. Removed one
+  identical smoke-test definition that Python had shadowed before pytest
+  collection, and added a temporary-file regression for stream reuse and
+  cleanup.
+
 ### Fixed — Windows build
 
 - Integer arguments are read with `PyLong_AsLongLong` instead of `PyLong_AsLong`.
