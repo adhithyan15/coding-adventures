@@ -455,8 +455,10 @@ If the board is running a background program, it must still accept `STOP`,
 - For nonce validation through `BoardVmClient::hello`, prove matching boundary
   values `0`, `1`, and `u32::MAX` succeed; prove boundary mismatches
   `(host=0, ack=1)`, `(host=1, ack=0)`, and
-  `(host=u32::MAX, ack=u32::MAX ^ 1)` fail; and reject every one-bit flip of a
-  fixed nontrivial 32-bit nonce (all 32 bit positions).
+  `(host=u32::MAX, ack=u32::MAX ^ 1)` fail. Keep these boundary cases separate
+  from a named test that rejects every one-bit flip of a fixed nontrivial
+  32-bit nonce (all 32 bit positions), so the nonce guard mutant must fail on a
+  one-bit case rather than a boundary case.
 - Run real public-API guard mutants in an isolated source/build copy: bypassing
   selected-version validation must fail the 256-value version matrix, and
   bypassing nonce validation must fail the single-bit mismatch matrix. The

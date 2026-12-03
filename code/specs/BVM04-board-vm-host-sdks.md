@@ -240,8 +240,10 @@ Every SDK must prove:
 The Rust client handshake tests additionally drive the high-level public
 `BoardVmClient::hello` API over a real `RawFrameTransport` response for all 256
 selected-version bytes, with an independently specified acceptance table.
-Check matching nonce boundaries (`0`, `1`, and `u32::MAX`), both boundary
-mismatches, and all 32 single-bit mismatches of a fixed nontrivial nonce.
+Check matching nonce boundaries (`0`, `1`, and `u32::MAX`) and the three
+boundary mismatches separately from a named test for all 32 single-bit
+mismatches of a fixed nontrivial nonce. The nonce-guard mutant must be run
+against that single-bit test and fail on one of its 32 cases.
 Include one public-API source mutant per validation guard: a version-check
 bypass must fail the exhaustive version matrix, and a nonce-check bypass must
 fail the single-bit mismatch matrix. Keep each mutant isolated from the real
