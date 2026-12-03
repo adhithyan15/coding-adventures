@@ -73,14 +73,18 @@ class UnsupportedTimeoutError(OSError):
 
 def _validate_max_frame_payload(value: Any) -> int:
     if (
-        isinstance(value, bool)
-        or not isinstance(value, int)
-        or not 1 <= value <= MAX_PROTOCOL_FRAME_PAYLOAD
+        type(value) is bool
+        or not issubclass(type(value), int)
     ):
         raise FrameLimitConfigurationError(
             f"max_frame_payload must be an integer from 1 to {MAX_PROTOCOL_FRAME_PAYLOAD}"
         )
-    return int(value)
+    normalized = int.__int__(value)
+    if not 1 <= normalized <= MAX_PROTOCOL_FRAME_PAYLOAD:
+        raise FrameLimitConfigurationError(
+            f"max_frame_payload must be an integer from 1 to {MAX_PROTOCOL_FRAME_PAYLOAD}"
+        )
+    return normalized
 
 
 def _wire_frame_limit(payload_limit: int) -> int:
@@ -133,6 +137,15 @@ def _outgoing_payload_length(wire: bytes) -> int:
     if payload_length is None:
         raise ValueError("Rust-built Board VM request has an invalid wire envelope")
     return payload_length
+
+
+def _snapshot_bounded_response(wire: Any, wire_limit: int) -> bytes:
+    """Bound actual immutable bytes storage before normalizing away overrides."""
+    if not issubclass(type(wire), bytes):
+        raise TypeError("Board VM transport responses must be bytes")
+    if bytes.__len__(wire) > wire_limit:
+        raise FrameTooLargeError("Board VM response exceeded the configured wire-frame limit")
+    return bytes.__getitem__(wire, slice(None))
 
 
 @dataclass(frozen=True)
@@ -622,6 +635,8 @@ class TcpTransport:
                     raise TimeoutError("response frame deadline expired")
                 stream.settimeout(remaining)
                 byte = stream.recv(1)
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("response frame deadline expired")
                 if not byte:
                     raise OSError(f"Board VM TCP endpoint {self.endpoint} closed")
                 response.extend(byte)
@@ -766,6 +781,8 @@ class BluetoothTransport:
                 finally:
                     if changed_blocking:
                         os.set_blocking(descriptor, original_blocking)
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("response frame deadline expired")
                 if byte is None:
                     continue
                 if not byte:
@@ -1403,17 +1420,17 @@ class Session:
                     )
             if response is not None:
                 if enforce_limit:
-                    if len(response) > _wire_frame_limit(self.effective_payload_limit):
-                        raise FrameTooLargeError(
-                            "Board VM response exceeded the configured wire-frame limit"
-                        )
+                    response = _snapshot_bounded_response(
+                        response,
+                        _wire_frame_limit(self.effective_payload_limit),
+                    )
                     payload_length = _try_wire_payload_length(response)
                     if payload_length is not None and payload_length > self.effective_payload_limit:
                         raise FrameTooLargeError(
                             f"Board VM response payload exceeds {self.effective_payload_limit} bytes"
                         )
                 decoded = self.decode_response(response)
-                if command == "hello" and decoded.get("kind") == "hello_ack":
+                if enforce_limit and command == "hello" and decoded.get("kind") == "hello_ack":
                     advertised = int(decoded["payload"]["max_frame_payload"])
                     if advertised == 0:
                         raise RuntimeError("HELLO_ACK max_frame_payload must be nonzero")

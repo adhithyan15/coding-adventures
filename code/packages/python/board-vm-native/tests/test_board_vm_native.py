@@ -338,6 +338,42 @@ def test_frame_payload_limit_validation_and_hello_preflight():
     assert transport.frames == []
 
 
+def test_frame_limit_normalizes_integer_subclasses_without_caller_hooks():
+    class Cap(int):
+        def __int__(self):
+            return 65_536
+
+        def __lt__(self, other):
+            raise AssertionError("comparison override must not run")
+
+        def __gt__(self, other):
+            raise AssertionError("comparison override must not run")
+
+    assert Session(max_frame_payload=Cap(7)).local_max_frame_payload == 7
+    with pytest.raises(FrameLimitConfigurationError):
+        Session(max_frame_payload=Cap(65_536))
+
+    events = []
+
+    class SpoofedClass:
+        @property
+        def __class__(self):
+            events.append("__class__")
+            return int
+
+        def __lt__(self, other):
+            events.append("__lt__")
+            return False
+
+        def __gt__(self, other):
+            events.append("__gt__")
+            return False
+
+    with pytest.raises(FrameLimitConfigurationError):
+        Session(max_frame_payload=SpoofedClass())
+    assert events == []
+
+
 def test_tcp_transport_accepts_delimiter_at_wire_cap_and_latches_overflow(monkeypatch):
     transport = TcpTransport("tcp://127.0.0.1:1", max_frame_payload=1)
     cap = transport.max_wire_bytes
@@ -379,7 +415,7 @@ def test_tcp_transport_restores_write_timeout_before_next_send(monkeypatch):
     stream = _ScriptSocket(b"A\x00B\x00")
     transport = TcpTransport("tcp://127.0.0.1:1", timeout_ms=100)
     transport._socket = stream
-    clock = iter((0.0, 0.0, 0.09, 0.1, 0.1, 0.1, 0.1))
+    clock = iter((0.0, 0.0, 0.09, 0.09, 0.095, 0.1, 0.1, 0.15, 0.15, 0.16))
     monkeypatch.setattr(board_vm_native_module.time, "monotonic", lambda: next(clock))
     assert transport.transact(b"Q\x00") == b"A\x00"
     assert transport.transact(b"R\x00") == b"B\x00"
@@ -418,16 +454,58 @@ def test_tcp_write_and_connect_failures_close_and_latch(monkeypatch):
     assert transport._closed_after_failure
 
 
-def test_stream_transport_deadline_expires_before_first_read(monkeypatch):
-    stream = _ScriptSocket(b"R\x00")
-    transport = TcpTransport("tcp://127.0.0.1:1", timeout_ms=1)
-    transport._socket = stream
+@pytest.mark.parametrize("transport_kind", ["tcp", "rfcomm"])
+def test_stream_transport_deadline_expires_before_first_read(monkeypatch, transport_kind):
+    if transport_kind == "tcp":
+        stream = _ScriptSocket(b"R\x00")
+        transport = TcpTransport("tcp://127.0.0.1:1", timeout_ms=1)
+        transport._socket = stream
+    else:
+        local, peer = socket.socketpair()
+        peer.sendall(b"R\x00")
+        transport = _scripted_bluetooth_transport(local, timeout_ms=1)
+        stream = transport._stream
     clock = iter((0.0, 0.01))
     monkeypatch.setattr(board_vm_native_module.time, "monotonic", lambda: next(clock))
     with pytest.raises(TimeoutError, match="timed out waiting"):
         transport.transact(b"Q\x00")
-    assert stream.recv_count == 0
-    assert stream.closed
+    if transport_kind == "tcp":
+        assert stream.recv_count == 0
+        assert stream.closed
+    else:
+        assert stream.read_count == 0
+        peer.close()
+        transport.close()
+
+
+@pytest.mark.parametrize("transport_kind", ["tcp", "rfcomm"])
+@pytest.mark.parametrize(("read_completed_at", "late"), [(0.05, False), (0.2, True)])
+def test_stream_transport_checks_deadline_after_terminal_delimiter(
+    monkeypatch,
+    transport_kind,
+    read_completed_at,
+    late,
+):
+    clock = iter((0.0, 0.0, read_completed_at))
+    monkeypatch.setattr(board_vm_native_module.time, "monotonic", lambda: next(clock))
+    if transport_kind == "tcp":
+        transport = TcpTransport("tcp://127.0.0.1:1", timeout_ms=100)
+        transport._socket = _ScriptSocket(b"\x00")
+    else:
+        local, peer = socket.socketpair()
+        peer.sendall(b"\x00")
+        transport = _scripted_bluetooth_transport(local, timeout_ms=100)
+    try:
+        if late:
+            with pytest.raises(TimeoutError):
+                transport.transact(b"Q\x00")
+            assert transport._closed_after_failure
+        else:
+            assert transport.transact(b"Q\x00") == b"\x00"
+    finally:
+        transport.close()
+        if transport_kind == "rfcomm":
+            peer.close()
 
 
 def test_rfcomm_unsupported_wait_and_write_errors_fail_closed(monkeypatch):
@@ -493,6 +571,89 @@ def test_session_latches_rfcomm_after_malformed_response_but_raw_api_returns_it(
         peer.close()
         thread.join(timeout=0.5)
         assert not thread.is_alive()
+
+
+@pytest.mark.parametrize(
+    "malformed",
+    [
+        b"garbage",
+        b"\x00\x00",
+        b"\x02\x00",
+        _cobs_frame(bytes((1, 1, 4, 1, 0)) + b"\x80\x00\x00"),
+        _cobs_frame(bytes((1, 1, 4, 1, 0)) + b"\x80\x80\x80\x80\x10\x00\x00"),
+        _cobs_frame(bytes((1, 1, 4, 1, 0)) + b"\x80\x80\x80\x80\x80\x00\x00"),
+    ],
+)
+def test_session_structural_decode_still_rejects_malformed_wire_envelopes(malformed):
+    session = Session(transport=_ResponseTransport(malformed), max_frame_payload=64)
+    with pytest.raises((RuntimeError, ValueError)):
+        session.capabilities()
+
+
+def test_session_rejects_oversized_wire_from_custom_transport_before_decode():
+    wire_cap = board_vm_native_module._wire_frame_limit(16)
+    response = b"A" * (wire_cap + 1)
+    transport = _ResponseTransport(response)
+    session = Session(transport=transport, max_frame_payload=16)
+    with pytest.raises(FrameTooLargeError, match="wire-frame limit"):
+        session.capabilities()
+    assert len(response) == wire_cap + 1
+
+
+@pytest.mark.parametrize("payload_size", [17, 40])
+def test_session_uses_actual_bytes_storage_for_custom_transport_limits(payload_size):
+    class ForgedWire(bytes):
+        def __len__(self):
+            return 1
+
+        def __getitem__(self, key):
+            return 1
+
+    response = ForgedWire(_wire_frame(0x7F, b"x" * payload_size))
+    actual_wire_length = bytes.__len__(response)
+    wire_limit = board_vm_native_module._wire_frame_limit(16)
+    if payload_size == 17:
+        assert actual_wire_length <= wire_limit
+    else:
+        assert actual_wire_length > wire_limit
+    session = Session(transport=_ResponseTransport(response), max_frame_payload=16)
+    with pytest.raises(FrameTooLargeError):
+        session.capabilities()
+
+
+def test_session_rejects_nonbytes_custom_response_without_calling_length_hooks():
+    events = []
+
+    class ForgedWire:
+        def __len__(self):
+            events.append("__len__")
+            raise AssertionError("untrusted response length hook must not run")
+
+    session = Session(transport=_ResponseTransport(ForgedWire()), max_frame_payload=16)
+    with pytest.raises(TypeError, match="responses must be bytes"):
+        session.capabilities()
+    assert events == []
+
+
+def test_session_rejects_transport_without_exchange_method():
+    session = Session(transport=object())
+    with pytest.raises(TypeError, match="transport must expose"):
+        session.capabilities()
+
+
+def test_native_bluetooth_keeps_its_existing_hello_ack_policy(monkeypatch):
+    transport = BluetoothTransport(
+        "ble://native",
+        backend={"status": "ready", "native_transport": True},
+    )
+    session = Session(transport=transport, max_frame_payload=64)
+    monkeypatch.setattr(
+        board_vm_native_module,
+        "bluetooth_transact",
+        lambda endpoint, frame: _hello_ack_wire(0),
+    )
+    session.hello()
+    assert session.effective_payload_limit == 64
 
 
 def test_session_clamps_post_hello_outgoing_payload_before_transport_io():
@@ -620,6 +781,45 @@ def test_rfcomm_retries_readiness_race_and_rejects_unbounded_stream():
         unsupported.transact(b"Q\x00")
     assert fake.closed
     assert unsupported._closed_after_failure
+
+
+def test_rfcomm_retries_none_read_and_fails_closed_when_nonblocking_unavailable(monkeypatch):
+    local, peer = socket.socketpair()
+    peer.sendall(b"R\x00")
+    transport = _scripted_bluetooth_transport(local)
+    stream = transport._stream
+    original_read = stream.read
+    attempts = 0
+
+    def read_none_then_data(size):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return None
+        return original_read(size)
+
+    stream.read = read_none_then_data
+    try:
+        assert transport.transact(b"Q\x00") == b"R\x00"
+    finally:
+        transport.close()
+        peer.close()
+
+    local, peer = socket.socketpair()
+    peer.sendall(b"R\x00")
+    transport = _scripted_bluetooth_transport(local)
+    monkeypatch.setattr(
+        board_vm_native_module.os,
+        "set_blocking",
+        lambda *args: (_ for _ in ()).throw(OSError("nonblocking unavailable")),
+    )
+    try:
+        with pytest.raises(UnsupportedTimeoutError, match="cannot use nonblocking reads"):
+            transport.transact(b"Q\x00")
+        assert transport._closed_after_failure
+    finally:
+        transport.close()
+        peer.close()
 
 
 @pytest.mark.parametrize(("local", "advertised", "expected"), [(64, 16, 16), (64, 64, 64), (32, 64, 32)])
