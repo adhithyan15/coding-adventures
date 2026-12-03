@@ -59,11 +59,12 @@ func boardVMProtocolLookalikeInputs() []string {
 	}
 }
 
-func TestBoardVMProtocolCorpusSelectsOnlyTheRustConsumer(t *testing.T) {
+func TestBoardVMProtocolCorpusSelectsDeclaredConsumers(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "rust/board-vm-protocol", Language: "rust"},
 		{Name: "rust/board-vm-ir", Language: "rust"},
 		{Name: "rust/warrant-grammar", Language: "rust"},
+		{Name: "python/warrant-oracle", Language: "python"},
 		{Name: "go/build-tool", Language: "go"},
 		{Name: "go/programs/build-tool", Language: "go"},
 	}
@@ -79,9 +80,13 @@ func TestBoardVMProtocolCorpusSelectsOnlyTheRustConsumer(t *testing.T) {
 			// external table and the adopter's embedded table copy.
 			want = map[string]bool{"rust/board-vm-protocol": true, "rust/warrant-grammar": true}
 		}
-		if input == "code/scripts/warrant_negctl.py" || input == "code/scripts/tests/test_warrant_negctl.py" {
-			// The checker is a shared input to the protocol and IR adopters as
-			// well as the Warrant grammar package.
+		if input == "code/scripts/warrant_negctl.py" {
+			// The implementation is shared by the protocol, IR, Warrant
+			// grammar, and Python oracle consumers.
+			want = map[string]bool{"rust/board-vm-protocol": true, "rust/board-vm-ir": true, "rust/warrant-grammar": true, "python/warrant-oracle": true}
+		}
+		if input == "code/scripts/tests/test_warrant_negctl.py" {
+			// The test file is input to the three Rust BUILD fronts only.
 			want = map[string]bool{"rust/board-vm-protocol": true, "rust/board-vm-ir": true, "rust/warrant-grammar": true}
 		}
 		if input == "code/scripts/run_board_vm_crc_evidence.py" ||
@@ -93,6 +98,9 @@ func TestBoardVMProtocolCorpusSelectsOnlyTheRustConsumer(t *testing.T) {
 		}
 		for _, language := range []string{"all", "rust"} {
 			languageWant := want
+			if language == "rust" && input == "code/scripts/warrant_negctl.py" {
+				languageWant = map[string]bool{"rust/board-vm-protocol": true, "rust/board-vm-ir": true, "rust/warrant-grammar": true}
+			}
 			if language == "rust" && input == "code/packages/rust/board-vm-protocol/evidence.bindings" {
 				languageWant = protocolOnly
 			}
@@ -104,6 +112,9 @@ func TestBoardVMProtocolCorpusSelectsOnlyTheRustConsumer(t *testing.T) {
 		for _, language := range []string{"go", "python", "typescript"} {
 			selected, err := repositoryInputConsumersForChange([]string{input}, packages, language)
 			languageWant := map[string]bool{}
+			if input == "code/scripts/warrant_negctl.py" && language == "python" {
+				languageWant = map[string]bool{"python/warrant-oracle": true}
+			}
 			if input == "code/packages/rust/board-vm-protocol/evidence.bindings" && language == "go" {
 				languageWant = map[string]bool{"go/programs/build-tool": true}
 			}

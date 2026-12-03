@@ -13,3 +13,6 @@
   adopters and inputs; this entry does not
   claim a repository-wide inventory of every Warrant consumer or external
   input.
+- Include the Python oracle in the shared `warrant_negctl.py` routing fixture
+  while keeping `test_warrant_negctl.py` scoped to its three Rust BUILD
+  consumers.
