@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # Verifying a chapter number in prose is the wrong instinct — the gate forbids the reference, not the staleness
 
 Authoring the round-two Hindi tranche I wrote seven pointers back at earlier

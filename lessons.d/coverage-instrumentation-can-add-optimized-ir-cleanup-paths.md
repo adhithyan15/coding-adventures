@@ -1,4 +1,5 @@
 ---
+category: Testing & coverage
 summary: "Coverage instrumentation can add optimized-IR cleanup paths, so secret-wipe codegen gates should assert required lower bounds instead of one uninstrumented call count."
 tags: [rust, coverage, llvm-ir, zeroize, testing]
 ---

@@ -1,3 +1,7 @@
+---
+category: Rust
+---
+
 # Don't hand-emulate a specific regex's backtracking — reach for the engine
 
 Context: Phase C2 of the Engram zero-dep program aimed to hand-write scanners

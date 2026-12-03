@@ -1,3 +1,7 @@
+---
+category: Python
+---
+
 # Typed Python dependencies need a py typed marker before strict consumers
 
 The first strict MyPy run for Python `der-asn1` rejected the fully annotated local

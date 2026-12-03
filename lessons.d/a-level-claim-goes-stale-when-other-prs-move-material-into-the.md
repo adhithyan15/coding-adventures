@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # A level claim goes stale when OTHER PRs move material INTO the level
 
 **What happened (#13061).** A branch drove Spanish's A1 reinforcement residue to

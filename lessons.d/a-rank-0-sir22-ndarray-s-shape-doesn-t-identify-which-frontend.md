@@ -1,3 +1,7 @@
+---
+category: Compiler / VM / language pipeline
+---
+
 # A rank-0 SIR22 `NDArray`'s shape doesn't identify which frontend produced it — gate display conventions on `source_language`, not value shape
 
 **Context:** Fixing `semantic-ir-to-javascript`'s three APL monadic-scalar-atom

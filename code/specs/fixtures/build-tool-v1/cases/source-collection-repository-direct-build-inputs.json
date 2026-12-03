@@ -12,7 +12,7 @@
       "mode": "repository_boundary",
       "language": "typescript",
       "package_root": "code/packages/typescript/human-language-data",
-      "boundary_sha256": "8ad651c6d49b022f5cf18f88bdd85bc391a038c5e75816e08c77fd9d90425e87",
+      "boundary_sha256": "f46df30f499cbd845ec34efe1b968211bc249661bb63e8ea487038e93be9b26d",
       "candidates": [
         {"path": "code/learning/human-languages/core/grammar-slots.json", "kind": "file", "tracked": true, "content_hex": "736f757263650a"},
         {"path": "code/learning/human-languages/data/generate_grammar_cells.py", "kind": "file", "tracked": true, "content_hex": "736f757263650a"},
