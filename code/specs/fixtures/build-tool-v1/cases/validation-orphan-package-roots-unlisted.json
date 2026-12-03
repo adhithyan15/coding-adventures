@@ -14,7 +14,7 @@
       "packages": [],
       "dependency_edges": [],
       "orphan_package_root_snapshot": {
-        "registry_sha256": "ff316989a00f8c7b61677dd5b4a6c6e5228c8de86b191efe1ea6a329cfcacf2b",
+        "registry_sha256": "812b64a02199082e549b368d4e0ec8a30319d8dd56e16e83fa689f9c5f5c294d",
         "roots": [
           {"path": "code/packages/python/comment-only", "language": "python", "kind": "package", "source_evidence": "code/packages/python/comment-only/demo.py"},
           {"path": "code/packages/python/missing", "language": "python", "kind": "package", "source_evidence": "code/packages/python/missing/demo.py"},

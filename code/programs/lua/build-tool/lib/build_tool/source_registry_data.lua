@@ -1,6 +1,6 @@
 -- Generated from the reviewed language source-input registry.
 -- Reviewed package-data projection; tests check the full registry and digest.
-return { digest = "ff316989a00f8c7b61677dd5b4a6c6e5228c8de86b191efe1ea6a329cfcacf2b", data = {
+return { digest = "812b64a02199082e549b368d4e0ec8a30319d8dd56e16e83fa689f9c5f5c294d", data = {
   ["languages"] = {
     {
       ["case_alias_groups"] = {
@@ -1639,6 +1639,7 @@ return { digest = "ff316989a00f8c7b61677dd5b4a6c6e5228c8de86b191efe1ea6a329cfcac
             "data/.2026-05-08-capability-typed-stages.md.id.json",
             "data/.2026-05-12-why-forme.md.id.json",
             "data/.2026-05-15-hello-forme.md.id.json",
+            "data/.2026-11-30-agent-engineering-from-first-principles.md.id.json",
             "data/.2026-12-01-why-we-wrote-our-own-build-tool.md.id.json",
             "data/.2026-12-02-ways-our-build-tool-failed-us.md.id.json",
             "data/.2026-12-03-swapping-the-engine-kiln.md.id.json",
@@ -1648,9 +1649,18 @@ return { digest = "ff316989a00f8c7b61677dd5b4a6c6e5228c8de86b191efe1ea6a329cfcac
             "data/.2026-12-07-nesting-dolls-supply-chain-defence.md.id.json",
             "data/.2026-12-08-rce-in-our-own-books-workflow.md.id.json",
             "data/.2026-12-09-why-were-replacing-electron.md.id.json",
+            "data/.2026-12-10-evidence-that-computes-itself.md.id.json",
+            "data/.2026-12-11-a-proof-checker-small-enough-to-trust.md.id.json",
+            "data/.2026-12-12-eight-backends-one-answer.md.id.json",
+            "data/.2026-12-13-grammar-files-as-lego-bricks.md.id.json",
+            "data/.2026-12-14-one-ui-language-nine-hosts.md.id.json",
+            "data/.2026-12-15-the-llm-decomposes-the-engine-decides.md.id.json",
+            "data/.2026-12-16-post-mortem-the-loop-that-stalled.md.id.json",
+            "data/.2026-12-17-a-spec-test-suite-beats-500-unit-tests.md.id.json",
             "data/2026-05-08-capability-typed-stages.md",
             "data/2026-05-12-why-forme.md",
             "data/2026-05-15-hello-forme.md",
+            "data/2026-11-30-agent-engineering-from-first-principles.md",
             "data/2026-12-01-why-we-wrote-our-own-build-tool.md",
             "data/2026-12-02-ways-our-build-tool-failed-us.md",
             "data/2026-12-03-swapping-the-engine-kiln.md",
@@ -1660,6 +1670,14 @@ return { digest = "ff316989a00f8c7b61677dd5b4a6c6e5228c8de86b191efe1ea6a329cfcac
             "data/2026-12-07-nesting-dolls-supply-chain-defence.md",
             "data/2026-12-08-rce-in-our-own-books-workflow.md",
             "data/2026-12-09-why-were-replacing-electron.md",
+            "data/2026-12-10-evidence-that-computes-itself.md",
+            "data/2026-12-11-a-proof-checker-small-enough-to-trust.md",
+            "data/2026-12-12-eight-backends-one-answer.md",
+            "data/2026-12-13-grammar-files-as-lego-bricks.md",
+            "data/2026-12-14-one-ui-language-nine-hosts.md",
+            "data/2026-12-15-the-llm-decomposes-the-engine-decides.md",
+            "data/2026-12-16-post-mortem-the-loop-that-stalled.md",
+            "data/2026-12-17-a-spec-test-suite-beats-500-unit-tests.md",
             "data/assets/.forme-pipeline.svg.id.json",
             "data/assets/.pipeline-steps.js.id.json",
             "data/assets/forme-pipeline.svg",
