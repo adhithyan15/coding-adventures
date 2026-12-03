@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import inspect
 import json
+import re
 import sys
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import FrozenInstanceError
 from pathlib import Path
 from typing import Any, cast
 
-import pytest
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from der_asn1 import Asn1Decoder, Asn1Element, Asn1Limits, ObjectIdentifier
 from der_tlv import DerLimits
 
@@ -17,6 +21,28 @@ from x509_extension import X509Extension, X509ExtensionError, decode_x509_extens
 FIXTURE_ROOT = Path(__file__).resolve().parents[4] / "specs/fixtures"
 FIXTURE = FIXTURE_ROOT / "x509-extension-v1/cases.json"
 UPSTREAM = FIXTURE_ROOT / "der-asn1-v1/cases.json"
+
+
+class _ExcInfo:
+    value: Any = None
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[_ExcInfo]:
+    info = _ExcInfo()
+    try:
+        yield info
+    except exc_type as exc:
+        info.value = exc
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
 
 
 def load(path: Path) -> dict[str, Any]:
@@ -93,7 +119,7 @@ def test_consumes_every_closed_x509_extension_case() -> None:
 def test_error_text_is_payload_blind() -> None:
     decoder = Asn1Decoder()
     root = decoder.decode_exact(bytes.fromhex("30080601800403deadbe"))
-    with pytest.raises(X509ExtensionError) as caught:
+    with _raises(X509ExtensionError) as caught:
         decode_x509_extension(decoder, root)
     assert "deadbe" not in str(caught.value).lower()
     assert "deadbe" not in repr(caught.value).lower()
@@ -112,9 +138,37 @@ def test_values_are_private_detached_and_immutable() -> None:
     assert isinstance(extension.extension_value, bytes)
     assert isinstance(extension.extension_id.encoded, bytes)
 
-    with pytest.raises(TypeError, match="created by decode_x509_extension"):
+    with _raises(TypeError, match="created by decode_x509_extension"):
         X509Extension(extension.extension_id, False, b"")  # type: ignore[call-arg]
-    with pytest.raises(TypeError, match="created by DER decoding"):
+    with _raises(TypeError, match="created by DER decoding"):
         ObjectIdentifier(b"\x55\x1d\x11", (2, 5, 29, 17))  # type: ignore[call-arg]
-    with pytest.raises(FrozenInstanceError):
+    with _raises(FrozenInstanceError):
         extension.critical = True  # type: ignore[misc]
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all x509-extension tests into one deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if (
+            name.startswith("test_")
+            and callable(obj)
+            and not inspect.signature(obj).parameters
+        ):
+            suite.add(name, _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

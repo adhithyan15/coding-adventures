@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Changed
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`).
 - Add VER15 CWE-20/190/400/674 validation hardening (`_safe_repr`, `_finite_float`,
   `_validate_state`, negative-zero normalization) to `Wave`.
 - Add `wave.warrant`, `tests/test_hostile_inputs.py`, `tests/test_pbt.py`

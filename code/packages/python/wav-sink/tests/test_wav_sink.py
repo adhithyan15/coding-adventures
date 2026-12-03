@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import os
 import stat
+import tempfile
 import wave
 from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
 
-import pytest
+from _harness import raises
 from pcm_audio import (
     MAX_CHANNELS,
     MAX_SAMPLE_RATE_HZ,
@@ -60,13 +62,13 @@ def test_calc_total_wav_bytes() -> None:
     assert calc_total_wav_bytes(100) == 144
     assert calc_total_wav_bytes(1000) == 1044
 
-    with pytest.raises(TypeError, match="payload must be an int"):
+    with raises(TypeError, match="payload must be an int"):
         calc_total_wav_bytes(True)  # type: ignore[arg-type]
 
-    with pytest.raises(TypeError, match="payload must be an int"):
+    with raises(TypeError, match="payload must be an int"):
         calc_total_wav_bytes("100")  # type: ignore[arg-type]
 
-    with pytest.raises(ValueError, match="payload must be non-negative"):
+    with raises(ValueError, match="payload must be non-negative"):
         calc_total_wav_bytes(-1)
 
 
@@ -82,35 +84,35 @@ def test_check_wav_size_bounds() -> None:
 
 
 def test_validate_wav_path_type_errors() -> None:
-    with pytest.raises(TypeError, match="path must be a str or PathLike"):
+    with raises(TypeError, match="path must be a str or PathLike"):
         validate_wav_path(True)  # type: ignore[arg-type]
 
-    with pytest.raises(TypeError, match="path must be a str or PathLike"):
+    with raises(TypeError, match="path must be a str or PathLike"):
         validate_wav_path(123)  # type: ignore[arg-type]
 
-    with pytest.raises(ValueError, match="null bytes"):
+    with raises(ValueError, match="null bytes"):
         validate_wav_path("audio\0.wav")
 
-    with pytest.raises(ValueError, match="must not be empty"):
+    with raises(ValueError, match="must not be empty"):
         validate_wav_path("   ")
 
 
 def test_validate_wav_path_traversal() -> None:
-    with pytest.raises(ValueError, match="Path traversal"):
+    with raises(ValueError, match="Path traversal"):
         validate_wav_path("sub/../file.wav")
 
-    with pytest.raises(ValueError, match="Path traversal"):
+    with raises(ValueError, match="Path traversal"):
         validate_wav_path("../file.wav")
 
-    with pytest.raises(ValueError, match="Path traversal"):
+    with raises(ValueError, match="Path traversal"):
         validate_wav_path("file.wav", base_dir="foo/../bar")
 
 
 def test_validate_wav_path_extension() -> None:
-    with pytest.raises(ValueError, match="Path must end in .wav or .wave"):
+    with raises(ValueError, match="Path must end in .wav or .wave"):
         validate_wav_path("file.mp3")
 
-    with pytest.raises(ValueError, match="Path must end in .wav or .wave"):
+    with raises(ValueError, match="Path must end in .wav or .wave"):
         validate_wav_path("file")
 
     p1 = validate_wav_path("sound.WAV")
@@ -120,95 +122,101 @@ def test_validate_wav_path_extension() -> None:
     assert p2.suffix.lower() == ".wave"
 
 
-def test_validate_wav_path_base_dir(tmp_path: Path) -> None:
-    base = tmp_path / "audio_root"
-    base.mkdir()
+def test_validate_wav_path_base_dir() -> None:
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_path = Path(tmp_dir)
+        base = tmp_path / "audio_root"
+        base.mkdir()
 
-    with pytest.raises(TypeError, match="base_dir must be a str or PathLike"):
-        validate_wav_path("sound.wav", base_dir=True)  # type: ignore[arg-type]
+        with raises(TypeError, match="base_dir must be a str or PathLike"):
+            validate_wav_path("sound.wav", base_dir=True)  # type: ignore[arg-type]
 
-    with pytest.raises(ValueError, match="base_dir must not contain null bytes"):
-        validate_wav_path("sound.wav", base_dir="dir\0")
+        with raises(ValueError, match="base_dir must not contain null bytes"):
+            validate_wav_path("sound.wav", base_dir="dir\0")
 
-    with pytest.raises(ValueError, match="does not exist"):
-        validate_wav_path("sound.wav", base_dir=tmp_path / "nonexistent")
+        with raises(ValueError, match="does not exist"):
+            validate_wav_path("sound.wav", base_dir=tmp_path / "nonexistent")
 
-    non_dir = tmp_path / "dummy.txt"
-    non_dir.write_text("hello")
-    with pytest.raises(ValueError, match="is not a directory"):
-        validate_wav_path("sound.wav", base_dir=non_dir)
+        non_dir = tmp_path / "dummy.txt"
+        non_dir.write_text("hello")
+        with raises(ValueError, match="is not a directory"):
+            validate_wav_path("sound.wav", base_dir=non_dir)
 
-    # Path escaping base_dir
-    with pytest.raises(ValueError, match="escapes base directory"):
-        validate_wav_path(tmp_path / "outside.wav", base_dir=base)
+        # Path escaping base_dir
+        with raises(ValueError, match="escapes base directory"):
+            validate_wav_path(tmp_path / "outside.wav", base_dir=base)
 
-    # Valid path in base_dir
-    inside = base / "nested" / "sound.wav"
-    inside.parent.mkdir()
-    validated = validate_wav_path(inside, base_dir=base)
-    assert validated == inside
-
-
-def test_validate_wav_path_symlinks(tmp_path: Path) -> None:
-    f = tmp_path / "test.wav"
-    f.touch()
-
-    with (
-        patch.object(Path, "is_symlink", return_value=True),
-        pytest.raises(ValueError, match="is a symlink"),
-    ):
-        validate_wav_path(f)
-
-    # Ancestor is symlink
-    parent_dir = tmp_path / "sub"
-    parent_dir.mkdir()
-    target_in_sub = parent_dir / "test.wav"
-    target_in_sub.touch()
-
-    def mock_is_symlink(self: Path) -> bool:
-        return self == parent_dir
-
-    with (
-        patch.object(Path, "is_symlink", mock_is_symlink),
-        pytest.raises(ValueError, match="ancestor .* is a symlink"),
-    ):
-        validate_wav_path(target_in_sub)
-
-    # Base dir itself is symlink
-    base_dir = tmp_path / "base"
-    base_dir.mkdir()
-
-    def mock_base_symlink(self: Path) -> bool:
-        return self == base_dir
-
-    with (
-        patch.object(Path, "is_symlink", mock_base_symlink),
-        pytest.raises(ValueError, match="is a symlink"),
-    ):
-        validate_wav_path(base_dir / "test.wav", base_dir=base_dir)
+        # Valid path in base_dir
+        inside = base / "nested" / "sound.wav"
+        inside.parent.mkdir()
+        validated = validate_wav_path(inside, base_dir=base)
+        assert validated == inside
 
 
-def test_validate_wav_path_existence(tmp_path: Path) -> None:
-    non_existent = tmp_path / "nonexistent.wav"
+def test_validate_wav_path_symlinks() -> None:
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_path = Path(tmp_dir)
+        f = tmp_path / "test.wav"
+        f.touch()
 
-    with pytest.raises(FileNotFoundError, match="does not exist"):
-        validate_wav_path(non_existent, must_exist=True)
+        with (
+            patch.object(Path, "is_symlink", return_value=True),
+            raises(ValueError, match="is a symlink"),
+        ):
+            validate_wav_path(f)
 
-    folder_with_wav_name = tmp_path / "folder.wav"
-    folder_with_wav_name.mkdir()
+        # Ancestor is symlink
+        parent_dir = tmp_path / "sub"
+        parent_dir.mkdir()
+        target_in_sub = parent_dir / "test.wav"
+        target_in_sub.touch()
 
-    with pytest.raises(ValueError, match="not a regular file"):
-        validate_wav_path(folder_with_wav_name, must_exist=True)
+        def mock_is_symlink(self: Path) -> bool:
+            return self == parent_dir
 
-    with pytest.raises(ValueError, match="exists and is not a regular file"):
-        validate_wav_path(folder_with_wav_name, must_exist=False)
+        with (
+            patch.object(Path, "is_symlink", mock_is_symlink),
+            raises(ValueError, match="ancestor .* is a symlink"),
+        ):
+            validate_wav_path(target_in_sub)
 
-    # Parent exists and is not a directory
-    file_as_parent = tmp_path / "not_a_dir"
-    file_as_parent.write_text("content")
-    bad_parent_path = file_as_parent / "test.wav"
-    with pytest.raises(ValueError, match="Parent .* is not a directory"):
-        validate_wav_path(bad_parent_path, must_exist=False)
+        # Base dir itself is symlink
+        base_dir = tmp_path / "base"
+        base_dir.mkdir()
+
+        def mock_base_symlink(self: Path) -> bool:
+            return self == base_dir
+
+        with (
+            patch.object(Path, "is_symlink", mock_base_symlink),
+            raises(ValueError, match="is a symlink"),
+        ):
+            validate_wav_path(base_dir / "test.wav", base_dir=base_dir)
+
+
+def test_validate_wav_path_existence() -> None:
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_path = Path(tmp_dir)
+        non_existent = tmp_path / "nonexistent.wav"
+
+        with raises(FileNotFoundError, match="does not exist"):
+            validate_wav_path(non_existent, must_exist=True)
+
+        folder_with_wav_name = tmp_path / "folder.wav"
+        folder_with_wav_name.mkdir()
+
+        with raises(ValueError, match="not a regular file"):
+            validate_wav_path(folder_with_wav_name, must_exist=True)
+
+        with raises(ValueError, match="exists and is not a regular file"):
+            validate_wav_path(folder_with_wav_name, must_exist=False)
+
+        # Parent exists and is not a directory
+        file_as_parent = tmp_path / "not_a_dir"
+        file_as_parent.write_text("content")
+        bad_parent_path = file_as_parent / "test.wav"
+        with raises(ValueError, match="Parent .* is not a directory"):
+            validate_wav_path(bad_parent_path, must_exist=False)
 
 
 def test_to_wav_bytes_basic() -> None:
@@ -226,61 +234,61 @@ def test_to_wav_bytes_basic() -> None:
 
 
 def test_to_wav_bytes_input_validation() -> None:
-    with pytest.raises(ValueError, match="pcm_buffer must be a PCMBuffer"):
+    with raises(ValueError, match="pcm_buffer must be a PCMBuffer"):
         to_wav_bytes(object())  # type: ignore[arg-type]
 
     # Non-integer sample rate
     pcm_non_int = PCMBuffer((0,), PCMFormat(sample_rate_hz=44_100.5))
-    with pytest.raises(ValueError, match="integer-valued"):
+    with raises(ValueError, match="integer-valued"):
         to_wav_bytes(pcm_non_int)
 
     # Sample rate out of range / bool / nan / inf
     bad_fmt1 = PCMFormat(sample_rate_hz=8.0)
     object.__setattr__(bad_fmt1, "sample_rate_hz", True)
-    with pytest.raises(TypeError, match="sample_rate_hz must be numeric"):
+    with raises(TypeError, match="sample_rate_hz must be numeric"):
         to_wav_bytes(PCMBuffer((0,), bad_fmt1))
 
     bad_fmt2 = PCMFormat(sample_rate_hz=8.0)
     object.__setattr__(bad_fmt2, "sample_rate_hz", float("nan"))
-    with pytest.raises(ValueError, match="NaN or Inf"):
+    with raises(ValueError, match="NaN or Inf"):
         to_wav_bytes(PCMBuffer((0,), bad_fmt2))
 
     bad_fmt3 = PCMFormat(sample_rate_hz=8.0)
     object.__setattr__(bad_fmt3, "sample_rate_hz", float("inf"))
-    with pytest.raises(ValueError, match="NaN or Inf"):
+    with raises(ValueError, match="NaN or Inf"):
         to_wav_bytes(PCMBuffer((0,), bad_fmt3))
 
     bad_fmt4 = PCMFormat(sample_rate_hz=8.0)
     object.__setattr__(bad_fmt4, "sample_rate_hz", 0.0)
-    with pytest.raises(ValueError, match="sample_rate_hz must be between 1"):
+    with raises(ValueError, match="sample_rate_hz must be between 1"):
         to_wav_bytes(PCMBuffer((0,), bad_fmt4))
 
     bad_fmt5 = PCMFormat(sample_rate_hz=8.0)
     object.__setattr__(bad_fmt5, "sample_rate_hz", MAX_SAMPLE_RATE_HZ + 1000)
-    with pytest.raises(ValueError, match="sample_rate_hz must be between 1"):
+    with raises(ValueError, match="sample_rate_hz must be between 1"):
         to_wav_bytes(PCMBuffer((0,), bad_fmt5))
 
     # Bad channel count
     bad_ch1 = PCMFormat(sample_rate_hz=8.0)
     object.__setattr__(bad_ch1, "channel_count", 0)
-    with pytest.raises(ValueError, match="channel count 0 out of range"):
+    with raises(ValueError, match="channel count 0 out of range"):
         to_wav_bytes(PCMBuffer((0,), bad_ch1))
 
     bad_ch2 = PCMFormat(sample_rate_hz=8.0)
     object.__setattr__(bad_ch2, "channel_count", MAX_CHANNELS + 1)
-    with pytest.raises(ValueError, match="channel count 9 out of range"):
+    with raises(ValueError, match="channel count 9 out of range"):
         to_wav_bytes(PCMBuffer((0,), bad_ch2))
 
     # Bad sample width
     bad_width = PCMFormat(sample_rate_hz=8.0)
     object.__setattr__(bad_width, "bit_depth", 24)
-    with pytest.raises(ValueError, match="unsupported sample width"):
+    with raises(ValueError, match="unsupported sample width"):
         to_wav_bytes(PCMBuffer((0,), bad_width))
 
     # Bad integer sample rate
     bad_irate = PCMFormat(sample_rate_hz=8.0)
     object.__setattr__(bad_irate, "integer_sample_rate", lambda: 0)
-    with pytest.raises(ValueError, match="integer sample rate must be between 1"):
+    with raises(ValueError, match="integer sample rate must be between 1"):
         to_wav_bytes(PCMBuffer((0,), bad_irate))
 
 
@@ -290,7 +298,7 @@ def test_to_wav_bytes_unbounded_limits() -> None:
     # Exceed MAX_SAMPLES
     buf = PCMBuffer((0,), fmt)
     object.__setattr__(buf, "sample_count", lambda: MAX_SAMPLES + 1)
-    with pytest.raises(ValueError, match="sample count .* exceeds MAX_SAMPLES"):
+    with raises(ValueError, match="sample count .* exceeds MAX_SAMPLES"):
         to_wav_bytes(buf)
 
     # Non-callable or invalid sample_count fallback
@@ -302,14 +310,14 @@ def test_to_wav_bytes_unbounded_limits() -> None:
     # Exceed MAX_DURATION_SECONDS
     long_samples = tuple(0 for _ in range(65))
     buf_long = PCMBuffer(long_samples, PCMFormat(sample_rate_hz=1.0))
-    with pytest.raises(ValueError, match="exceeds MAX_DURATION_SECONDS"):
+    with raises(ValueError, match="exceeds MAX_DURATION_SECONDS"):
         to_wav_bytes(buf_long)
 
     # Exceed MAX_WAV_BYTES check
     buf_size = PCMBuffer((0,), fmt)
     with (
         patch("wav_sink.wav_sink.check_wav_size_bounds", return_value=False),
-        pytest.raises(ValueError, match="exceeds MAX_WAV_BYTES"),
+        raises(ValueError, match="exceeds MAX_WAV_BYTES"),
     ):
         to_wav_bytes(buf_size)
 
@@ -342,111 +350,123 @@ def test_to_wav_bytes_unbounded_limits() -> None:
     with (
         patch("wav_sink.wav_sink.BytesIO", FakeBytesIO),
         patch("wav_sink.wav_sink.wave.open", return_value=FakeWave()),
-        pytest.raises(ValueError, match="serialized WAV size .* exceeds MAX_WAV_BYTES"),
+        raises(ValueError, match="serialized WAV size .* exceeds MAX_WAV_BYTES"),
     ):
         to_wav_bytes(buf_ser)
 
 
-def test_write_and_read_wav_roundtrip(tmp_path: Path) -> None:
+def test_write_and_read_wav_roundtrip() -> None:
     pcm = PCMBuffer((0, 100, -100, 32767, -32768), PCMFormat(sample_rate_hz=44_100.0))
-    wav_path = tmp_path / "test_roundtrip.wav"
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_path = Path(tmp_dir)
+        wav_path = tmp_path / "test_roundtrip.wav"
 
-    written_path = write_wav(wav_path, pcm)
-    assert written_path == wav_path
-    assert wav_path.is_file()
+        written_path = write_wav(wav_path, pcm)
+        assert written_path == wav_path
+        assert wav_path.is_file()
 
-    read_back = read_wav(wav_path)
-    assert read_back.samples == pcm.samples
-    assert read_back.pcm_format.sample_rate_hz == pcm.pcm_format.sample_rate_hz
-    assert read_back.pcm_format.channel_count == pcm.pcm_format.channel_count
+        read_back = read_wav(wav_path)
+        assert read_back.samples == pcm.samples
+        assert read_back.pcm_format.sample_rate_hz == pcm.pcm_format.sample_rate_hz
+        assert read_back.pcm_format.channel_count == pcm.pcm_format.channel_count
 
 
-def test_write_wav_rejects_non_regular_file(tmp_path: Path) -> None:
+def test_write_wav_rejects_non_regular_file() -> None:
     pcm = PCMBuffer((0,), PCMFormat(sample_rate_hz=8.0))
-    wav_path = tmp_path / "test_non_reg.wav"
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        wav_path = Path(tmp_dir) / "test_non_reg.wav"
 
-    class MockNonRegStat:
-        st_mode = stat.S_IFDIR
+        class MockNonRegStat:
+            st_mode = stat.S_IFDIR
 
-    with (
-        patch("os.fstat", return_value=MockNonRegStat()),
-        pytest.raises(ValueError, match="not a regular file"),
-    ):
-        write_wav(wav_path, pcm)
-
-
-def test_read_wav_rejects_non_regular_file(tmp_path: Path) -> None:
-    wav_path = tmp_path / "test_read_non_reg.wav"
-    wav_path.touch()
-
-    class MockNonRegStat:
-        st_mode = stat.S_IFDIR
-
-    with (
-        patch("os.fstat", return_value=MockNonRegStat()),
-        pytest.raises(ValueError, match="not a regular file"),
-    ):
-        read_wav(wav_path)
+        with (
+            patch("os.fstat", return_value=MockNonRegStat()),
+            raises(ValueError, match="not a regular file"),
+        ):
+            write_wav(wav_path, pcm)
 
 
-def test_read_wav_hostile_file_sizes(tmp_path: Path) -> None:
-    tiny_wav = tmp_path / "tiny.wav"
-    tiny_wav.write_bytes(b"RIFFshort")
-    with pytest.raises(ValueError, match="smaller than RIFF header"):
-        read_wav(tiny_wav)
+def test_read_wav_rejects_non_regular_file() -> None:
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        wav_path = Path(tmp_dir) / "test_read_non_reg.wav"
+        wav_path.touch()
 
-    oversized_wav = tmp_path / "large.wav"
-    oversized_wav.touch()
+        class MockNonRegStat:
+            st_mode = stat.S_IFDIR
 
-    class MockStat:
-        st_size = MAX_WAV_BYTES + 100
-        st_mode = stat.S_IFREG
-
-    with (
-        patch("os.fstat", return_value=MockStat()),
-        pytest.raises(ValueError, match="exceeds MAX_WAV_BYTES"),
-    ):
-        read_wav(oversized_wav)
+        with (
+            patch("os.fstat", return_value=MockNonRegStat()),
+            raises(ValueError, match="not a regular file"),
+        ):
+            read_wav(wav_path)
 
 
-def test_read_wav_rejects_payload_overflow(tmp_path: Path) -> None:
-    wav_path = tmp_path / "overflow.wav"
-    wav_path.write_bytes(b"x" * 50)
+def test_read_wav_hostile_file_sizes() -> None:
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_path = Path(tmp_dir)
+        tiny_wav = tmp_path / "tiny.wav"
+        tiny_wav.write_bytes(b"RIFFshort")
+        with raises(ValueError, match="smaller than RIFF header"):
+            read_wav(tiny_wav)
 
-    class MockFile:
-        def __enter__(self) -> MockFile:
-            return self
+        oversized_wav = tmp_path / "large.wav"
+        oversized_wav.touch()
 
-        def __exit__(self, *args: object) -> None:
-            pass
+        class MockStat:
+            st_size = MAX_WAV_BYTES + 100
+            st_mode = stat.S_IFREG
 
-        def read(self, n: int) -> bytes:
-            return b"x" * (MAX_WAV_BYTES + 10)
-
-    with (
-        patch("os.fdopen", return_value=MockFile()),
-        pytest.raises(ValueError, match="exceed MAX_WAV_BYTES"),
-    ):
-        read_wav(wav_path)
+        with (
+            patch("os.fstat", return_value=MockStat()),
+            raises(ValueError, match="exceeds MAX_WAV_BYTES"),
+        ):
+            read_wav(oversized_wav)
 
 
-def test_splitmix64_pbt_roundtrip(tmp_path: Path) -> None:
+def test_read_wav_rejects_payload_overflow() -> None:
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        wav_path = Path(tmp_dir) / "overflow.wav"
+        wav_path.write_bytes(b"x" * 50)
+
+        class MockFile:
+            def __init__(self, fd: int) -> None:
+                self._fd = fd
+
+            def __enter__(self) -> MockFile:
+                return self
+
+            def __exit__(self, *args: object) -> None:
+                os.close(self._fd)
+
+            def read(self, n: int) -> bytes:
+                return b"x" * (MAX_WAV_BYTES + 10)
+
+        with (
+            patch("os.fdopen", side_effect=lambda fd, *_a, **_kw: MockFile(fd)),
+            raises(ValueError, match="exceed MAX_WAV_BYTES"),
+        ):
+            read_wav(wav_path)
+
+
+def test_splitmix64_pbt_roundtrip() -> None:
     """SplitMix64 property-based testing of WAV encoding and reading."""
     rng = SplitMix64(0xCAFE_BABE_1234_5678)
     sample_rates = [8000.0, 11025.0, 16000.0, 22050.0, 44100.0, 48000.0, 96000.0]
 
-    for iteration in range(30):
-        sr = sample_rates[rng.next_int(0, len(sample_rates) - 1)]
-        sample_count = rng.next_int(1, 500)
-        samples = tuple(rng.next_int(-32768, 32767) for _ in range(sample_count))
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_path = Path(tmp_dir)
+        for iteration in range(30):
+            sr = sample_rates[rng.next_int(0, len(sample_rates) - 1)]
+            sample_count = rng.next_int(1, 500)
+            samples = tuple(rng.next_int(-32768, 32767) for _ in range(sample_count))
 
-        pcm = PCMBuffer(samples, PCMFormat(sample_rate_hz=sr))
-        target_path = tmp_path / f"pbt_{iteration}.wav"
+            pcm = PCMBuffer(samples, PCMFormat(sample_rate_hz=sr))
+            target_path = tmp_path / f"pbt_{iteration}.wav"
 
-        written = write_wav(target_path, pcm)
-        assert written == target_path
+            written = write_wav(target_path, pcm)
+            assert written == target_path
 
-        recovered = read_wav(target_path)
-        assert recovered.samples == samples
-        assert recovered.pcm_format.sample_rate_hz == sr
-        assert recovered.pcm_format.channel_count == 1
+            recovered = read_wav(target_path)
+            assert recovered.samples == samples
+            assert recovered.pcm_format.sample_rate_hz == sr
+            assert recovered.pcm_format.channel_count == 1

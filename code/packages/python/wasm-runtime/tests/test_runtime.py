@@ -7,7 +7,7 @@ load_and_run shortcut.
 
 from __future__ import annotations
 
-import pytest
+from _harness import approx_equal, raises
 from wasm_execution import TrapError, WasmExecutionLimits
 from wasm_types import (
     DataSegment,
@@ -125,7 +125,7 @@ class TestRuntimeBasic:
         runtime = WasmRuntime()
         module = _square_module()
         instance = runtime.instantiate(module)
-        with pytest.raises(TrapError, match='export "missing" not found'):
+        with raises(TrapError, match='export "missing" not found'):
             runtime.call(instance, "missing", [])
 
     def test_call_non_function_export(self) -> None:
@@ -149,14 +149,14 @@ class TestRuntimeBasic:
         )
         runtime = WasmRuntime()
         instance = runtime.instantiate(module)
-        with pytest.raises(TrapError, match="not a function"):
+        with raises(TrapError, match="not a function"):
             runtime.call(instance, "mem", [])
 
     def test_instruction_budget_traps_nonterminating_function(self) -> None:
         runtime = WasmRuntime(limits=WasmExecutionLimits(max_instructions=8))
         instance = runtime.instantiate(_spinning_module())
 
-        with pytest.raises(TrapError, match="instruction budget exhausted"):
+        with raises(TrapError, match="instruction budget exhausted"):
             runtime.call(instance, "spin", [])
 
 
@@ -324,7 +324,7 @@ class TestArgumentConversion:
         runtime = WasmRuntime()
         instance = runtime.instantiate(module)
         result = runtime.call(instance, "f", [3.14])
-        assert result[0] == pytest.approx(3.14)
+        assert approx_equal(result[0], 3.14)
 
     def test_i64_argument(self) -> None:
         module = WasmModule(
@@ -364,7 +364,7 @@ class TestArgumentConversion:
         runtime = WasmRuntime()
         instance = runtime.instantiate(module)
         result = runtime.call(instance, "f", [1.5])
-        assert result[0] == pytest.approx(1.5, abs=1e-5)
+        assert approx_equal(result[0], 1.5, abs_tol=1e-5)
 
 
 # ===========================================================================

@@ -233,8 +233,7 @@ enum RepositorySourceInputBoundaryProjection {
                   "code/packages/python/test-bootstrap",
                   "code/packages/python/tree-set-native",
                   "code/packages/python/vendor-api-simulators",
-                  "code/packages/python/virtual-machine",
-                  "code/packages/python/wasm-simulator"
+                  "code/packages/python/virtual-machine"
                 ],
                 "descendant_roots": [],
                 "excluded_roots": []

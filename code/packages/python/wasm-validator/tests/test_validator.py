@@ -7,7 +7,7 @@ the public validate() API.
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 from wasm_types import (
     DataSegment,
     Element,
@@ -101,7 +101,7 @@ class TestMemoryLimits:
         module = _minimal_module(
             memories=[MemoryType(limits=Limits(min=1, max=100000))]
         )
-        with pytest.raises(ValidationError) as exc_info:
+        with raises(ValidationError) as exc_info:
             validate(module)
         assert exc_info.value.kind == ValidationErrorKind.MEMORY_LIMIT_EXCEEDED
 
@@ -109,7 +109,7 @@ class TestMemoryLimits:
         module = _minimal_module(
             memories=[MemoryType(limits=Limits(min=10, max=5))]
         )
-        with pytest.raises(ValidationError) as exc_info:
+        with raises(ValidationError) as exc_info:
             validate(module)
         assert exc_info.value.kind == ValidationErrorKind.MEMORY_LIMIT_ORDER
 
@@ -132,7 +132,7 @@ class TestMultipleEntities:
             MemoryType(limits=Limits(min=1, max=None)),
             MemoryType(limits=Limits(min=1, max=None)),
         ])
-        with pytest.raises(ValidationError) as exc_info:
+        with raises(ValidationError) as exc_info:
             validate(module)
         assert exc_info.value.kind == ValidationErrorKind.MULTIPLE_MEMORIES
 
@@ -141,7 +141,7 @@ class TestMultipleEntities:
             TableType(element_type=0x70, limits=Limits(min=1, max=None)),
             TableType(element_type=0x70, limits=Limits(min=1, max=None)),
         ])
-        with pytest.raises(ValidationError) as exc_info:
+        with raises(ValidationError) as exc_info:
             validate(module)
         assert exc_info.value.kind == ValidationErrorKind.MULTIPLE_TABLES
 
@@ -156,7 +156,7 @@ class TestTableLimits:
         module = _minimal_module(
             tables=[TableType(element_type=0x70, limits=Limits(min=10, max=5))]
         )
-        with pytest.raises(ValidationError) as exc_info:
+        with raises(ValidationError) as exc_info:
             validate(module)
         assert exc_info.value.kind == ValidationErrorKind.TABLE_LIMIT_ORDER
 
@@ -172,7 +172,7 @@ class TestExportValidation:
             Export(name="func", kind=ExternalKind.FUNCTION, index=0),
             Export(name="func", kind=ExternalKind.FUNCTION, index=0),
         ])
-        with pytest.raises(ValidationError) as exc_info:
+        with raises(ValidationError) as exc_info:
             validate(module)
         assert exc_info.value.kind == ValidationErrorKind.DUPLICATE_EXPORT_NAME
 
@@ -180,7 +180,7 @@ class TestExportValidation:
         module = _minimal_module(exports=[
             Export(name="missing", kind=ExternalKind.FUNCTION, index=99),
         ])
-        with pytest.raises(ValidationError) as exc_info:
+        with raises(ValidationError) as exc_info:
             validate(module)
         assert exc_info.value.kind == ValidationErrorKind.EXPORT_INDEX_OUT_OF_RANGE
 
@@ -188,7 +188,7 @@ class TestExportValidation:
         module = _minimal_module(exports=[
             Export(name="tbl", kind=ExternalKind.TABLE, index=0),
         ])
-        with pytest.raises(ValidationError) as exc_info:
+        with raises(ValidationError) as exc_info:
             validate(module)
         assert exc_info.value.kind == ValidationErrorKind.EXPORT_INDEX_OUT_OF_RANGE
 
@@ -196,7 +196,7 @@ class TestExportValidation:
         module = _minimal_module(exports=[
             Export(name="mem", kind=ExternalKind.MEMORY, index=0),
         ])
-        with pytest.raises(ValidationError) as exc_info:
+        with raises(ValidationError) as exc_info:
             validate(module)
         assert exc_info.value.kind == ValidationErrorKind.EXPORT_INDEX_OUT_OF_RANGE
 
@@ -204,7 +204,7 @@ class TestExportValidation:
         module = _minimal_module(exports=[
             Export(name="glob", kind=ExternalKind.GLOBAL, index=0),
         ])
-        with pytest.raises(ValidationError) as exc_info:
+        with raises(ValidationError) as exc_info:
             validate(module)
         assert exc_info.value.kind == ValidationErrorKind.EXPORT_INDEX_OUT_OF_RANGE
 
@@ -220,7 +220,7 @@ class TestTypeIndexValidation:
             functions=[99],  # points to nonexistent type
             code=[FunctionBody(locals=(), code=bytes([0x0B]))],
         )
-        with pytest.raises(ValidationError) as exc_info:
+        with raises(ValidationError) as exc_info:
             validate(module)
         assert exc_info.value.kind == ValidationErrorKind.INVALID_TYPE_INDEX
 
@@ -229,7 +229,7 @@ class TestTypeIndexValidation:
             functions=[0, 0],  # 2 function declarations
             code=[FunctionBody(locals=(), code=bytes([0x0B]))],  # only 1 body
         )
-        with pytest.raises(ValidationError) as exc_info:
+        with raises(ValidationError) as exc_info:
             validate(module)
         assert exc_info.value.kind == ValidationErrorKind.INVALID_FUNC_INDEX
 
@@ -242,7 +242,7 @@ class TestTypeIndexValidation:
 class TestStartFunction:
     def test_start_out_of_range(self) -> None:
         module = _minimal_module(start=99)
-        with pytest.raises(ValidationError) as exc_info:
+        with raises(ValidationError) as exc_info:
             validate(module)
         assert exc_info.value.kind == ValidationErrorKind.INVALID_FUNC_INDEX
 
@@ -250,7 +250,7 @@ class TestStartFunction:
         """Start function must have type () -> ()."""
         module = _minimal_module(start=0)
         # func at index 0 has type (i32) -> (i32), which is invalid for start
-        with pytest.raises(ValidationError) as exc_info:
+        with raises(ValidationError) as exc_info:
             validate(module)
         assert exc_info.value.kind == ValidationErrorKind.START_FUNCTION_BAD_TYPE
 
@@ -290,7 +290,7 @@ class TestElements:
                 ),
             ],
         )
-        with pytest.raises(ValidationError) as exc_info:
+        with raises(ValidationError) as exc_info:
             validate(module)
         assert exc_info.value.kind == ValidationErrorKind.INVALID_FUNC_INDEX
 
@@ -312,7 +312,7 @@ class TestImportValidation:
                 ),
             ],
         )
-        with pytest.raises(ValidationError) as exc_info:
+        with raises(ValidationError) as exc_info:
             validate(module)
         assert exc_info.value.kind == ValidationErrorKind.INVALID_TYPE_INDEX
 

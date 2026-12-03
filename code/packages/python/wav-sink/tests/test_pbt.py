@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import tempfile
 from pathlib import Path
 
 from pcm_audio import MAX_WAV_BYTES, PCM16_MAX, PCM16_MIN, PCMBuffer, PCMFormat
@@ -52,25 +53,27 @@ def test_pbt_wav_size_algebra_and_bounds() -> None:
         assert check_wav_size_bounds(total) == (44 <= total <= MAX_WAV_BYTES)
 
 
-def test_pbt_wav_bytes_and_disk_roundtrip_under_base_dir(tmp_path: Path) -> None:
+def test_pbt_wav_bytes_and_disk_roundtrip_under_base_dir() -> None:
     rng = SplitMix64(0xCAFE_DEAD_BEEF_4321)
     rates = (8000.0, 11025.0, 16000.0, 22050.0, 44100.0, 48000.0, 96000.0)
     span = PCM16_MAX - PCM16_MIN + 1
 
-    for idx in range(25):
-        sr = rates[rng.bounded(len(rates))]
-        count = rng.bounded(300)
-        samples = tuple(PCM16_MIN + rng.bounded(span) for _ in range(count))
-        pcm = PCMBuffer(samples, PCMFormat(sample_rate_hz=sr))
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_path = Path(tmp_dir)
+        for idx in range(25):
+            sr = rates[rng.bounded(len(rates))]
+            count = rng.bounded(300)
+            samples = tuple(PCM16_MIN + rng.bounded(span) for _ in range(count))
+            pcm = PCMBuffer(samples, PCMFormat(sample_rate_hz=sr))
 
-        wav_bytes = to_wav_bytes(pcm)
-        assert len(wav_bytes) == calc_total_wav_bytes(count * 2)
-        assert check_wav_size_bounds(len(wav_bytes))
-        assert from_wav_bytes(wav_bytes).samples == samples
+            wav_bytes = to_wav_bytes(pcm)
+            assert len(wav_bytes) == calc_total_wav_bytes(count * 2)
+            assert check_wav_size_bounds(len(wav_bytes))
+            assert from_wav_bytes(wav_bytes).samples == samples
 
-        target = tmp_path / f"pbt_{idx}.wav"
-        written = write_wav(target, pcm, base_dir=tmp_path)
-        assert written == target
-        recovered = read_wav(target, base_dir=tmp_path)
-        assert recovered.samples == samples
-        assert recovered.pcm_format.sample_rate_hz == sr
+            target = tmp_path / f"pbt_{idx}.wav"
+            written = write_wav(target, pcm, base_dir=tmp_path)
+            assert written == target
+            recovered = read_wav(target, base_dir=tmp_path)
+            assert recovered.samples == samples
+            assert recovered.pcm_format.sample_rate_hz == sr
