@@ -2,7 +2,7 @@
  * Tests for analog amplifier analysis.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   analyzeCommonSourceAmp,
   analyzeCommonEmitterAmp,
@@ -38,10 +38,10 @@ describe("Common-Source Amplifier", () => {
   it("operating point should contain required keys", () => {
     const t = new NMOS();
     const result = analyzeCommonSourceAmp(t, 1.5, 3.3, 10_000);
-    expect(result.operatingPoint).toHaveProperty("vgs");
-    expect(result.operatingPoint).toHaveProperty("vds");
-    expect(result.operatingPoint).toHaveProperty("ids");
-    expect(result.operatingPoint).toHaveProperty("gm");
+    expect("vgs" in result.operatingPoint).toBe(true);
+    expect("vds" in result.operatingPoint).toBe(true);
+    expect("ids" in result.operatingPoint).toBe(true);
+    expect("gm" in result.operatingPoint).toBe(true);
   });
 
   it("higher Rd should give more voltage gain", () => {
@@ -83,9 +83,9 @@ describe("Common-Emitter Amplifier", () => {
   it("operating point should contain required keys", () => {
     const t = new NPN();
     const result = analyzeCommonEmitterAmp(t, 0.7, 5.0, 4700);
-    expect(result.operatingPoint).toHaveProperty("vbe");
-    expect(result.operatingPoint).toHaveProperty("vce");
-    expect(result.operatingPoint).toHaveProperty("ic");
-    expect(result.operatingPoint).toHaveProperty("ib");
+    expect("vbe" in result.operatingPoint).toBe(true);
+    expect("vce" in result.operatingPoint).toBe(true);
+    expect("ic" in result.operatingPoint).toBe(true);
+    expect("ib" in result.operatingPoint).toBe(true);
   });
 });

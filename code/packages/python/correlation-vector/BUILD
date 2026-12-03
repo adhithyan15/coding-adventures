@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../sha256 -e ../graph -e ../directed-graph -e ../state-machine -e ../grammar-tools -e ../lexer -e ../parser -e ../json-lexer -e ../json-parser -e ../json-value -e ../json-serializer -e .[dev] --quiet
-.venv/bin/python -m pytest tests/ -v --tb=short --cov=coding_adventures_correlation_vector --cov-report=term-missing
+# build-tool: deps=python/test-bootstrap,python/sha256,python/graph,python/directed-graph,python/state-machine,python/grammar-tools,python/lexer,python/parser,python/json-lexer,python/json-parser,python/json-value,python/json-serializer
+PYTHONPATH="src:../test-bootstrap/src:../sha256/src:../graph/src:../directed-graph/src:../state-machine/src:../grammar-tools/src:../lexer/src:../parser/src:../json-lexer/src:../json-parser/src:../json-value/src:../json-serializer/src" python3 tests/test_correlation_vector.py

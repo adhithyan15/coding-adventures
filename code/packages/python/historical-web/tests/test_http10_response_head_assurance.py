@@ -6,7 +6,7 @@ import json
 from dataclasses import FrozenInstanceError
 from pathlib import Path
 
-import pytest
+from _harness import raises
 from coding_adventures_test_bootstrap import (
     FuzzOptions,
     PbtOptions,
@@ -187,10 +187,10 @@ def test_shared_vectors_preserve_status_and_all_ordered_header_bytes() -> None:
     for row in _FIXTURE["negative"]:
         wire = bytes.fromhex(row["wire_hex"])
         assert _model_head(wire) is None, row["id"]
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             parse_http10_response_head(wire)
     for value in _FIXTURE["type_errors"]:
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             parse_http10_response_head(value)  # type: ignore[arg-type]
 
 
@@ -219,7 +219,7 @@ def test_parser_requires_exact_builtin_bytes() -> None:
         _BytesSubclass(b"HTTP/1.0 200 OK\r\n\r\n"),
         Spoofed(),
     ):
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             parse_http10_response_head(wire)  # type: ignore[arg-type]
 
 
@@ -234,15 +234,15 @@ def test_result_constructor_type_precedence_nested_invariants_and_freezing() -> 
         (status, (_FieldSubclass(b"X", b"y"),)),
         (status, (bad_member,)),
     ):
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             Http10ResponseHead(bad_status, bad_headers)  # type: ignore[arg-type]
 
     head = Http10ResponseHead(status, (field,))
-    with pytest.raises(FrozenInstanceError):
+    with raises(FrozenInstanceError):
         head.headers = ()  # type: ignore[misc]
-    with pytest.raises(FrozenInstanceError):
+    with raises(FrozenInstanceError):
         head.status_line.status_code = 404  # type: ignore[misc]
-    with pytest.raises(FrozenInstanceError):
+    with raises(FrozenInstanceError):
         head.headers[0].value = b"changed"  # type: ignore[misc]
 
 

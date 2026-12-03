@@ -29,7 +29,7 @@
  * @module
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { WasmRuntime } from "../src/wasm_runtime.js";
 import { WasiStub, ProcExitError } from "../src/wasi_stub.js";
 import { WasmModule, ValueType, ExternalKind, makeFuncType } from "@coding-adventures/wasm-types";

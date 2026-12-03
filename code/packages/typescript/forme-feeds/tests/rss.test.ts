@@ -2,7 +2,7 @@
  * rss.test.ts — RSS 2.0 generator.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   generateRssFeed, type ChannelMeta, type FeedItem,
 } from "../src/index.js";
@@ -49,7 +49,7 @@ describe("generateRssFeed — structure", () => {
       { ...CHANNEL, lastBuildDate: "2026-05-17T00:00:00Z" },
       [],
     );
-    expect(xml).toMatch(/<lastBuildDate>Sun, 17 May 2026 00:00:00 \+0000<\/lastBuildDate>/);
+    expect(xml).toContain("<lastBuildDate>Sun, 17 May 2026 00:00:00 +0000</lastBuildDate>");
   });
 
   it("passes through RFC 822-shaped lastBuildDate verbatim", () => {
@@ -107,7 +107,7 @@ describe("generateRssFeed — items", () => {
     const xml = generateRssFeed(CHANNEL, [
       item({ id: "id", title: "t", link: "l", pubDate: "2026-05-17T00:00:00Z" }),
     ]);
-    expect(xml).toMatch(/<pubDate>Sun, 17 May 2026 00:00:00 \+0000<\/pubDate>/);
+    expect(xml).toContain("<pubDate>Sun, 17 May 2026 00:00:00 +0000</pubDate>");
   });
 
   it("emits <author> as `email (Name)` when email is present", () => {
