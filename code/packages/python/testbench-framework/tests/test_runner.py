@@ -1,7 +1,13 @@
 """Tests for the testbench framework."""
 
-import pytest
+from __future__ import annotations
 
+import inspect
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from hdl_ir import (
     HIR,
     BinaryOp,
@@ -26,11 +32,20 @@ from testbench_framework import (
 )
 
 
-@pytest.fixture(autouse=True)
-def _clear():
-    clear_registry()
-    yield
-    clear_registry()
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
 
 
 def make_buffer_hir() -> HIR:
@@ -249,7 +264,7 @@ def test_exhaustive_too_many_bits_raises():
 
     vm = HardwareVM(make_buffer_hir())
     dut = DUTHandle(vm)
-    with pytest.raises(ValueError, match="exhaustive over"):
+    with _raises(ValueError, match="exhaustive over"):
         exhaustive(dut, inputs={"a": 25})
 
 
@@ -286,5 +301,36 @@ def test_dut_handle_private_attr_raises():
 
     vm = HardwareVM(make_buffer_hir())
     dut = DUTHandle(vm)
-    with pytest.raises(AttributeError):
+    with _raises(AttributeError):
         _ = dut.__private__
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        clear_registry()
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        finally:
+            clear_registry()
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all testbench-framework tests into one deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if (
+            name.startswith("test_")
+            and callable(obj)
+            and not inspect.signature(obj).parameters
+        ):
+            suite.add(name, _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

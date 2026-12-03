@@ -15,9 +15,8 @@ from __future__ import annotations
 
 import sqlite3
 
-import pytest
-
 import mini_sqlite
+from _harness import raises
 from mini_sqlite import errors as mini_errors
 
 
@@ -38,9 +37,9 @@ class TestLazyMaterialization:
         # Both engines reject the query identically.
         mini = mini_sqlite.connect(":memory:")
         ref = sqlite3.connect(":memory:")
-        with pytest.raises(sqlite3.Error):
+        with raises(sqlite3.Error):
             ref.execute("SELECT * FROM sqlite_sequence").fetchall()
-        with pytest.raises(mini_errors.Error):
+        with raises(mini_errors.Error):
             mini.execute("SELECT * FROM sqlite_sequence").fetchall()
 
     def test_plain_integer_pk_does_not_materialize(self) -> None:
@@ -51,9 +50,9 @@ class TestLazyMaterialization:
         for c in (mini, ref):
             c.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)")
             c.execute("INSERT INTO t(v) VALUES ('a')")
-        with pytest.raises(sqlite3.Error):
+        with raises(sqlite3.Error):
             ref.execute("SELECT * FROM sqlite_sequence").fetchall()
-        with pytest.raises(mini_errors.Error):
+        with raises(mini_errors.Error):
             mini.execute("SELECT * FROM sqlite_sequence").fetchall()
 
 
@@ -99,12 +98,12 @@ class TestReadOnly:
 
     def test_create_table_named_sqlite_sequence_rejected(self) -> None:
         mini = mini_sqlite.connect(":memory:")
-        with pytest.raises(mini_errors.Error):
+        with raises(mini_errors.Error):
             mini.execute("CREATE TABLE sqlite_sequence (a INT)")
 
     def test_drop_sqlite_sequence_rejected(self) -> None:
         mini = mini_sqlite.connect(":memory:")
-        with pytest.raises(mini_errors.Error):
+        with raises(mini_errors.Error):
             mini.execute("DROP TABLE sqlite_sequence")
 
     def test_insert_into_sqlite_sequence_rejected(self) -> None:
@@ -112,5 +111,5 @@ class TestReadOnly:
         # INSERT must still be rejected — SQLite's contract.
         mini = mini_sqlite.connect(":memory:")
         mini.execute("CREATE TABLE t (id INTEGER PRIMARY KEY AUTOINCREMENT)")
-        with pytest.raises(mini_errors.Error):
+        with raises(mini_errors.Error):
             mini.execute("INSERT INTO sqlite_sequence VALUES ('fake', 99)")

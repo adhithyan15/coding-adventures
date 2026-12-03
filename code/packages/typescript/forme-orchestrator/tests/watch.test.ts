@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "./test-helpers.js";
 import { createCancellationTokenSource } from "@coding-adventures/forme-stage";
 import { createWatchSession, type Pipeline, type RunResult } from "../src/index.js";
 

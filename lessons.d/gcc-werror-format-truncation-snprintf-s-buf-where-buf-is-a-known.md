@@ -1,3 +1,7 @@
+---
+category: Native extensions & FFI
+---
+
 # gcc `-Werror=format-truncation`: `snprintf("...%s", buf)` where `buf` is a known-size array can overflow the destination
 
 **Symptom:** A pure-ISO C package built clean on macOS (Apple clang) but failed

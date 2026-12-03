@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # Activate the repository toolchain before invoking Go commands
 
 **Category:** Repo policy / workflow reminders

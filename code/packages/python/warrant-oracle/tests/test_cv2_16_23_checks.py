@@ -14,7 +14,7 @@ from __future__ import annotations
 import copy
 import pathlib
 
-import pytest
+import _harness as pytest
 
 from coding_adventures_warrant_oracle import conformance as C
 

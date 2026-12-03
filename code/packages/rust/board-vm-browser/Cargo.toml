@@ -1,0 +1,16 @@
+[package]
+name = "board-vm-browser"
+version = "0.1.0"
+edition = "2021"
+description = "Native stage of the bounded Board VM browser demo adapter"
+
+[dependencies]
+board-vm-ir = { path = "../board-vm-ir" }
+board-vm-client = { path = "../board-vm-client" }
+board-vm-host = { path = "../board-vm-host" }
+board-vm-loopback = { path = "../board-vm-loopback" }
+board-vm-protocol = { path = "../board-vm-protocol" }
+board-vm-runtime = { path = "../board-vm-runtime" }
+
+[lib]
+path = "src/lib.rs"

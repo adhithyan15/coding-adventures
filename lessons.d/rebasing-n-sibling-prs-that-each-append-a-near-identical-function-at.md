@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # Rebasing N sibling PRs that each append a near-identical function at the same insertion point produces conflict markers that split MID-FUNCTION, not between functions — never trust a "resolved" file without building it
 
 - **Context:** a 9-architecture-expansion campaign landed 9 sibling PRs, each adding one new `pub fn compile_file_to_<arch>_bin(...)` function (plus an `EmitMode` variant, a `parse_emit_value` match arm, and a `dispatch()` `if` block) to the same shared file (`lang-aot/src/lib.rs`, `bin/lang_aot.rs`). Rebasing PR N+1 onto a base that already had PRs 1..N merged produced conflict markers as expected — but for the two files where each new function's doc-comment/body was structurally near-identical to its neighbors' (differing only in architecture name/types), git's diff3 did NOT cleanly bracket "HEAD's functions" vs "incoming's function" as two whole blocks. It found long stretches of *textually similar* boilerplate (doc-comment headers like `/// # Errors`, the `let source = ...; let stem = ...;` prologue, the `.map_err(...)?;` tail) as "common context" and drew the `<<<<<<</=======/>>>>>>>` markers **inside** individual function bodies and even inside function signatures — e.g. `pub fn compile_file_to_arm1_bin(` from one side directly followed by `/// lang-aot foo.twig --emit=mips-r2000 ...` from the other, or a `Mos6502Bin` dispatch arm's `.map_err(...)` call and closing `}` silently deleted because the *next* arch's arm's opening comment landed inside the same hunk.

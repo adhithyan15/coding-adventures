@@ -1,0 +1,108 @@
+{
+  "slug": "database",
+  "name": "Database from the physics up",
+  "line": "Systems & Data",
+  "status": "Prototype",
+  "evidence": [
+    {
+      "badge": "Tested",
+      "path": "code/packages/go/storage-wal-recovery",
+      "note": "replays committed write-ahead-log images and recovers the data reservation"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/go/ftl-page-map",
+      "note": "flash translation layer page mapping and reclamation, checked against the shared media fixtures"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/go/storage-bplus-leaf-split",
+      "note": "verified B+ tree page edits and leaf splits"
+    },
+    {
+      "badge": "Cross-language",
+      "path": "code/specs/fixtures/database-media-v1",
+      "note": "the HDD and NAND simulators read the same fixture files in C, C++, Go, Python and TypeScript lanes"
+    }
+  ],
+  "pitch": "A database built layer by layer from a model of a NAND cell, through flash translation and a write-ahead log, up to a B+ tree.",
+  "why": "Most database courses start at the table and stop at the disk. This one starts at the device that stores the bits and asks what each layer above has to guarantee when power can fail at any instant. A model of one flash cell leads to a page, a block and the flash translation layer that hides erase-before-write, then to a log that survives a crash and a tree that depends on it. Where it matters, the models come with crash cuts and fault schedules for the layer above to survive.",
+  "how": [
+    "Device models come first: a single-level NAND cell and string, word-line programming, page and block operations, factory bad blocks, read faults, and a hard-disk simulator with seek timing, a write-back cache and barriers.",
+    "Crash cuts are first-class. The NAND page-program and block-erase models and the HDD write model enumerate where a power loss can land, so the layers above are tested against interrupted writes, not only against clean ones.",
+    "The flash translation layer maps logical to physical pages, reclaims blocks, plans evacuation and retirement, and keeps its own metadata and checkpoints crash-safe.",
+    "On top, a write-ahead log commits transactions behind confirmed publication and recovers by replaying committed images, and the B+ tree publishes page edits, splits leaves and deletes through the same storage layer.",
+    "Scale, counted from the tree: 178 Go packages (100 storage, 53 flash translation, 14 NAND, 11 HDD) and about 139,000 lines of Go, begun in the last week of November 2026."
+  ],
+  "demo": {
+    "kind": "none",
+    "href": "",
+    "label": ""
+  },
+  "commands": [
+    {
+      "cmd": "cd code/packages/go && for p in storage-wal-recovery ftl-page-map storage-bplus-leaf-split hdd-write-crash-cuts nand-page-program-cuts; do (cd $p && go test -count=1 ./...); done",
+      "expected": "Each package prints ok. These cover WAL replay and recovery, the flash translation page map, B+ leaf splits, and the HDD and NAND crash-cut models. Run with Go 1.26 on macOS."
+    }
+  ],
+  "limitations": [
+    "There is no SQL layer and no integrated Open(): the layers are separate packages that do not yet form a database you can open and query. The pieces are tested one by one.",
+    "No web demo exists. A crash-cut demo page that shows power loss mid-write followed by recovery is planned, not built.",
+    "No performance numbers and no comparison against a real database.",
+    "The device models are simulations built for testing, not measurements of real hardware.",
+    "The package count is large because the work is split into very small, individually verified units. That makes the history traceable and the structure hard to take in at a glance."
+  ],
+  "timeline": [
+    {
+      "pr": 20200,
+      "date": "2026-11-27",
+      "note": "Deterministic HDD simulators and shared fixture routing."
+    },
+    {
+      "pr": 20226,
+      "date": "2026-11-27",
+      "note": "The verified Go HDD simulator."
+    },
+    {
+      "pr": 20230,
+      "date": "2026-11-28",
+      "note": "The HDD crash-cut model."
+    },
+    {
+      "pr": 20237,
+      "date": "2026-11-28",
+      "note": "WAL replay of committed images and recovery of the data reservation."
+    },
+    {
+      "pr": 20260,
+      "date": "2026-11-28",
+      "note": "Flash translation page mapping and reclamation."
+    },
+    {
+      "pr": 20282,
+      "date": "2026-11-28",
+      "note": "Verified B+ page edits and leaf splits."
+    },
+    {
+      "pr": 20418,
+      "date": "2026-11-29",
+      "note": "One SLC NAND flash cell modelled in Go."
+    }
+  ],
+  "paths": [
+    "code/packages/go/nand-slc-cell",
+    "code/packages/go/nand-flash",
+    "code/packages/go/nand-page-program-cuts",
+    "code/packages/go/hdd-simulator",
+    "code/packages/go/hdd-write-crash-cuts",
+    "code/packages/go/ftl-page-map",
+    "code/packages/go/storage-wal-recovery",
+    "code/packages/go/storage-wal-commit",
+    "code/packages/go/storage-bplus-leaf-split",
+    "code/specs/fixtures/database-media-v1",
+    "code/specs/DB-E177-go-ftl-page-map-release.md"
+  ],
+  "builtFrom": [],
+  "usedBy": [],
+  "posts": []
+}

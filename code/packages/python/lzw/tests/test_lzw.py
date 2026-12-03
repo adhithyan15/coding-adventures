@@ -18,22 +18,21 @@ from __future__ import annotations
 
 import struct
 
-import pytest
-
+from _harness import raises
 from coding_adventures_lzw import (
     CLEAR_CODE,
     INITIAL_CODE_SIZE,
     INITIAL_NEXT_CODE,
     MAX_CODE_SIZE,
     STOP_CODE,
-    compress,
-    decompress,
     _BitReader,
     _BitWriter,
     _decode_codes,
     _encode_codes,
     _pack_codes,
     _unpack_codes,
+    compress,
+    decompress,
 )
 
 
@@ -106,7 +105,7 @@ class TestBitWriter:
 class TestBitReader:
     def test_eof_error(self) -> None:
         r = _BitReader(b"")
-        with pytest.raises(EOFError):
+        with raises(EOFError):
             r.read(9)
 
     def test_exhausted(self) -> None:
@@ -189,7 +188,7 @@ class TestDecodeCodes:
     def test_invalid_code_raises(self) -> None:
         # Code far beyond next_code (e.g. 9999) must raise ValueError; the
         # stream is corrupt and silently continuing would produce wrong output.
-        with pytest.raises(ValueError, match="invalid LZW code"):
+        with raises(ValueError, match="invalid LZW code"):
             _decode_codes([CLEAR_CODE, 9999, 65, STOP_CODE])
 
 
