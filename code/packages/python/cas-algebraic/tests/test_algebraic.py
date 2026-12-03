@@ -15,8 +15,11 @@ Naming convention: test_<function>_<scenario>.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from fractions import Fraction
+from typing import Any
 
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from symbolic_ir import (
     ADD,
     MUL,
@@ -706,3 +709,47 @@ class TestAlgCoeffToIr:
         result = _alg_coeff_to_ir(Fraction(1), Fraction(1), sqrt_ir)
         assert isinstance(result, IRApply)
         assert result.head == ADD
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _body(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _body
+
+
+def build_suite() -> Suite:
+    """Register all cas-algebraic tests on a deterministic TAP v14 Suite."""
+    suite = Suite()
+    suite.add(
+        "test_build_alg_factor_handler_table_returns_dict",
+        _wrap(test_build_alg_factor_handler_table_returns_dict),
+    )
+    classes: tuple[type[Any], ...] = (
+        TestIsRationalSquare,
+        TestFactorOverExtension,
+        TestTrySplitQuadratic,
+        TestTrySplitDepressedQuartic,
+        TestExtractD,
+        TestAlgFactorHandler,
+        TestPolyHelpers,
+        TestIrToPolyCoeffs,
+        TestAlgCoeffToIr,
+    )
+    for test_cls in classes:
+        for name, member in test_cls.__dict__.items():
+            if name.startswith("test_") and callable(member):
+
+                def _call(cls: type[Any] = test_cls, method_name: str = name) -> None:
+                    getattr(cls(), method_name)()
+
+                suite.add(f"{test_cls.__name__}.{name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))
