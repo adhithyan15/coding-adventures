@@ -1,6 +1,6 @@
 # BVMS-62 — Qualify Ruby's public `RUN_REPORT` count guard
 
-**Status:** Proposal; implementation waits for root and Astra review.
+**Status:** Implemented and validated locally; exact-head root/Astra review remains pending.
 **Tracking issue:** [#20895](https://github.com/adhithyan15/coding-adventures/issues/20895)
 **Source candidate:** shared language-core decoder PR tree `a777c916b7e35c53c48115712e3ef29d115e8ec9`
 **Protocol contract:** [BVM01](BVM01-board-vm-protocol.md), `RunReport`.
