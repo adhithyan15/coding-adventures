@@ -329,16 +329,17 @@ return_count: uleb128
 returns: Value[return_count]
 ```
 
-The declared return count is untrusted. Before allocating return-value storage,
-a host client checks that the count is representable as a host index and no
-greater than the remaining encoded report bytes, since each `Value` consumes at
-least its one-byte tag. A count that cannot fit in the payload or a fallible
-reservation failure returns a typed client error; the count alone must never
-cause an unbounded allocation. For the Rust language-core decoder, an
-impossible count is reported as a malformed response through the existing
-`RuntimeError` category. The per-value decoder still validates each complete
-encoding and the report decoder still rejects trailing payload bytes. This
-constraint applies even when a transport or frame-size limit is also enforced.
+The declared return count is untrusted. Before reserving storage for decoded
+values, a decoder MUST establish that the count is representable as a host
+index and no larger than the number of encoded bytes remaining, since each
+`Value` consumes at least its one-byte tag. The count alone MUST NOT drive an
+unbounded allocation. A host client reports an impossible count or fallible
+reservation failure through its typed client error; the Rust language-core
+decoder reports an impossible count as a malformed response through the
+existing `RuntimeError` category. In either case, the per-value decoder still
+validates each complete encoding and the report decoder still rejects trailing
+payload bytes. This constraint applies even when a transport or frame-size
+limit is also enforced.
 
 Status:
 
