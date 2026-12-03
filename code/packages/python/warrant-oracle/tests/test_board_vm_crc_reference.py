@@ -6,7 +6,7 @@ import binascii
 import shutil
 import subprocess
 import tempfile
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from coding_adventures_warrant_oracle.corpus_v1 import build_program
 from coding_adventures_warrant_oracle.lower import lower_document
@@ -93,10 +93,23 @@ def run_controls() -> None:
 
         # Regenerate from a self-consistent but wrong model. Hash and v2 checks should pass;
         # the separate CRC oracle must still find the semantic error.
+        # The Rust CLI uses canonical repository-relative identities on every host.
+        # Path.__str__ would emit backslashes on Windows, which the Warrant reader rejects.
+        cli_paths = (SPEC_REL.as_posix(), PROFILE_REL.as_posix(), FIXTURE_REL.as_posix())
+        windows_cli_paths = tuple(
+            PureWindowsPath(*path.parts).as_posix() for path in (SPEC_REL, PROFILE_REL, FIXTURE_REL)
+        )
+        canonical_paths = (
+            "code/specs/board-vm-crc.warrant",
+            "code/specs/fixtures/board-vm-crc-warrant-v2/corpus.profile",
+            "code/specs/fixtures/board-vm-crc-warrant-v2",
+        )
+        if cli_paths != canonical_paths or windows_cli_paths != canonical_paths:
+            raise AssertionError(f"generator CLI paths are not canonical POSIX identities: {cli_paths!r}")
         command = [
             "cargo", "run", "-q", "--release", "--manifest-path", str(ROOT / "code/packages/rust/Cargo.toml"),
             "-p", "coding_adventures_warrant_corpus_gen", "--bin", "warrant-corpus-gen", "--",
-            "--warrant", str(SPEC_REL), "--profile", str(PROFILE_REL), "--out", str(FIXTURE_REL),
+            "--warrant", cli_paths[0], "--profile", cli_paths[1], "--out", cli_paths[2],
         ]
         subprocess.run(command, cwd=mirror, check=True, capture_output=True, text=True)
         regenerated_report, _ = verify_v2(fixture, spec, profile, repo_root=mirror)
