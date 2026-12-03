@@ -1,3 +1,7 @@
+---
+category: Cross-platform & Windows BUILD_windows
+---
+
 # An Erlang availability probe must not use `erl -h` on Windows
 
 Provisioning BEAM on the Windows build lane exposed a latent hang in

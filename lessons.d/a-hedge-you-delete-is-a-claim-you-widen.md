@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # A hedge you delete is a claim you widen
 
 Removing "in this course" from *"Every European language in this course splits the
