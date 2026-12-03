@@ -9,7 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
+from _harness import MonkeyPatch, fail, mark_skipif, parametrize, raises, skip
 
 import build_tool.hasher as hasher
 from build_tool.discovery import Package
@@ -64,9 +64,9 @@ def test_sync_command_finds_no_projection_drift() -> None:
     assert completed.returncode == 0, completed.stderr
 
 
-@pytest.mark.parametrize("name", CASES)
+@parametrize("name", CASES)
 def test_production_collector_matches_neutral_source_case(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+    tmp_path: Path, monkeypatch: MonkeyPatch, name: str
 ) -> None:
     """Materialize inert candidates and call the real disk collector."""
     case = json.loads((FIXTURES / "cases" / name).read_text(encoding="utf-8"))
@@ -124,7 +124,7 @@ def test_unknown_language_fails_before_enumeration(tmp_path: Path, monkeypatch) 
         raise AssertionError("unknown language must fail before walking")
 
     monkeypatch.setattr(os, "walk", forbidden_walk)
-    with pytest.raises(ValueError, match="unknown source-input language"):
+    with raises(ValueError, match="unknown source-input language"):
         hasher._collect_source_files(package)
 
 
@@ -155,7 +155,7 @@ def test_exact_package_rule_requires_matching_lane(tmp_path: Path) -> None:
         language="rust",
         repository_root=tmp_path,
     )
-    with pytest.raises(ValueError, match="package root language"):
+    with raises(ValueError, match="package root language"):
         hasher._collect_source_files(package)
 
 
@@ -201,7 +201,7 @@ def test_registered_site_requires_repository_anchor(tmp_path: Path) -> None:
     root = tmp_path / "code/sites/blog"
     root.mkdir(parents=True)
     package = Package(name="unknown/blog", path=root, language="unknown")
-    with pytest.raises(ValueError, match="anchored repository root"):
+    with raises(ValueError, match="anchored repository root"):
         hasher._collect_source_files(package)
 
 
@@ -211,12 +211,12 @@ def test_nested_site_suffix_cannot_claim_exact_registration(tmp_path: Path) -> N
     package = Package(
         name="unknown/blog", path=root, language="unknown", repository_root=tmp_path
     )
-    with pytest.raises(ValueError):
+    with raises(ValueError):
         hasher._collect_source_files(package)
 
 
 def test_linked_package_root_rejected_before_walk(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: MonkeyPatch
 ) -> None:
     root = tmp_path / "code/packages/python/linked"
     root.mkdir(parents=True)
@@ -235,9 +235,9 @@ def test_linked_package_root_rejected_before_walk(
     monkeypatch.setattr(
         os,
         "walk",
-        lambda *_args, **_kwargs: pytest.fail("linked root was enumerated"),
+        lambda *_args, **_kwargs: fail("linked root was enumerated"),
     )
-    with pytest.raises(OSError, match="linked directory"):
+    with raises(OSError, match="linked directory"):
         hasher._collect_source_files(package)
 
 
@@ -250,18 +250,18 @@ def test_hardlinked_source_cannot_import_ambient_bytes(tmp_path: Path) -> None:
     try:
         os.link(ambient, root / "main.py")
     except OSError as error:
-        pytest.skip(f"hardlinks unavailable: {error}")
+        skip(f"hardlinks unavailable: {error}")
     package = Package(
         name="python/hardlink",
         path=root,
         language="python",
         repository_root=tmp_path,
     )
-    with pytest.raises(OSError, match="not a regular file"):
+    with raises(OSError, match="not a regular file"):
         hasher.hash_package(package)
 
 
-@pytest.mark.parametrize(
+@parametrize(
     "relative",
     [
         "e\u0301.py",
@@ -274,24 +274,24 @@ def test_hardlinked_source_cannot_import_ambient_bytes(tmp_path: Path) -> None:
     ],
 )
 def test_nonportable_candidate_name_is_rejected(relative: str) -> None:
-    with pytest.raises(OSError):
+    with raises(OSError):
         hasher._validate_candidate_path(relative, {})
 
 
 def test_casefold_alias_is_rejected_even_for_unselected_inputs() -> None:
     seen: dict[str, str] = {}
     hasher._validate_candidate_path("Dir/a.txt", seen)
-    with pytest.raises(OSError, match="portable identity alias"):
+    with raises(OSError, match="portable identity alias"):
         hasher._validate_candidate_path("dir/b.txt", seen)
 
 
 def test_glob_work_ceiling_is_checked_before_matching() -> None:
-    with pytest.raises(OSError, match="SOURCE_HASH_LIMIT_EXCEEDED"):
+    with raises(OSError, match="SOURCE_HASH_LIMIT_EXCEEDED"):
         hasher._charge_glob_work("*.py", "main.py", hasher._MAX_GLOB_WORK)
 
 
 def test_candidate_ceiling_applies_incrementally(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: MonkeyPatch
 ) -> None:
     root = tmp_path / "code/packages/python/candidate-cap"
     root.mkdir(parents=True)
@@ -304,7 +304,7 @@ def test_candidate_ceiling_applies_incrementally(
         language="python",
         repository_root=tmp_path,
     )
-    with pytest.raises(OSError, match="SOURCE_HASH_LIMIT_EXCEEDED"):
+    with raises(OSError, match="SOURCE_HASH_LIMIT_EXCEEDED"):
         hasher._collect_source_files(package)
 
 
@@ -317,16 +317,16 @@ def test_source_byte_limits_checked_before_reading(tmp_path: Path) -> None:
     package = Package(
         name="python/large", path=root, language="python", repository_root=tmp_path
     )
-    with pytest.raises(OSError, match="SOURCE_HASH_LIMIT_EXCEEDED"):
+    with raises(OSError, match="SOURCE_HASH_LIMIT_EXCEEDED"):
         hasher.hash_package(package)
     source.write_bytes(b"x")
-    with pytest.raises(OSError, match="SOURCE_HASH_LIMIT_EXCEEDED"):
+    with raises(OSError, match="SOURCE_HASH_LIMIT_EXCEEDED"):
         hasher._update_file_frame(
             hashlib.sha256(), "code/packages/python/large/main.py", source, root, 0
         )
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX named pipe only")
+@mark_skipif(os.name == "nt", reason="POSIX named pipe only")
 def test_named_pipe_source_fails_without_blocking(tmp_path: Path) -> None:
     root = tmp_path / "code/packages/python/fifo"
     root.mkdir(parents=True)
@@ -334,5 +334,5 @@ def test_named_pipe_source_fails_without_blocking(tmp_path: Path) -> None:
     package = Package(
         name="python/fifo", path=root, language="python", repository_root=tmp_path
     )
-    with pytest.raises(OSError, match="not a regular file"):
+    with raises(OSError, match="not a regular file"):
         hasher.hash_package(package)

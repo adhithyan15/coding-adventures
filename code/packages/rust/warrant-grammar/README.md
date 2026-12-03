@@ -1,5 +1,8 @@
 # warrant-grammar
 
+See the [Boolean source showcase](examples/source-showcase/) for one checked
+Warrant definition emitted and executed in six languages.
+
 Canonical Warrant v0/v1 grammar data for [VER04 P006a](../../../specs/VER04-warrant-language.md#11-grammar-artifacts-and-syntax-corpus-staging-p006).
 The existing grammar-tools compiler turns the repository's `.tokens` and
 `.grammar` files into native Rust structures committed in `src/`.

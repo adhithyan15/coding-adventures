@@ -95,7 +95,11 @@ crc16_le:
 ```
 
 COBS gives the receiver a reliable frame boundary and lets it recover after
-garbage bytes. The terminating zero byte is not part of the CRC.
+garbage bytes. Within the encoded block, every code byte is nonzero and each
+code byte is followed by exactly `code - 1` nonzero data bytes. A decoder must
+reject a zero byte in a code or data position; the only literal zero in the wire
+form is the delimiter after the encoded block. The terminating zero byte is not
+part of the CRC.
 
 Packet transports may omit COBS if the packet layer already preserves message
 boundaries, but they must preserve the same `raw_frame || crc16_le` bytes.
@@ -133,6 +137,18 @@ unsolicited events and logs.
 At most one request may be in flight on boards that do not advertise
 `transport.pipelining`. Hosts must assume no pipelining until the capability is
 reported.
+
+Host clients accept a command result only from a frame marked
+`FLAG_IS_RESPONSE`, and require the expected request id and message type. An
+error result must also carry `FLAG_IS_ERROR_RESPONSE`, use message type `ERROR`,
+and contain an `ErrorPayload.request_id` equal to both the outer frame id and
+the outstanding request id. A response whose transport-reported byte count is
+larger than the provided response buffer is rejected before slicing or frame
+decoding. Each failure is surfaced as a typed client error.
+
+The current Rust host client permits `FLAG_RESPONSE_REQUIRED` on a response.
+The v1 protocol does not yet define cross-implementation behavior for that
+combination, so client parity on this bit remains an open compatibility point.
 
 ### Board request admission
 
@@ -179,6 +195,13 @@ decode response frames and opaque message tags for host-side use.
 
 Message types `0x80..0xFF` are board-vendor extensions. A portable host SDK
 must not require them for core behavior.
+
+`RESET_VM` has an empty request payload and a nonzero request id. A board must
+reject a response-flagged frame as a request so an echoed acknowledgement
+cannot reset the VM. A successful reset replies with an empty `RESET_VM`
+response carrying the request id; a cleanup failure replies with `ERROR` and
+the same request id, with `bytecode_offset` set to `0xFFFFFFFF`. The response
+is sent only after the runtime has released all resources it can close.
 
 ## Payloads
 
@@ -312,6 +335,18 @@ open_handles: u8
 return_count: uleb128
 returns: Value[return_count]
 ```
+
+The declared return count is untrusted. Before reserving storage for decoded
+values, a decoder MUST establish that the count is representable as a host
+index and no larger than the number of encoded bytes remaining, since each
+`Value` consumes at least its one-byte tag. The count alone MUST NOT drive an
+unbounded allocation. A host client reports an impossible count or fallible
+reservation failure through its typed client error; the Rust language-core
+decoder reports an impossible count as a malformed response through the
+existing `RuntimeError` category. In either case, the per-value decoder still
+validates each complete encoding and the report decoder still rejects trailing
+payload bytes. This constraint applies even when a transport or frame-size
+limit is also enforced.
 
 Status:
 
