@@ -111,6 +111,50 @@ func (m *Memtable) Delete(userKey []byte, sequence uint64) error {
 	return nil
 }
 
+// Mutation is one value or deletion to install in a batch. Delete ignores
+// Value, matching the individual Delete method.
+type Mutation struct {
+	UserKey  []byte
+	Value    []byte
+	Sequence uint64
+	Kind     internalkey.Kind
+}
+
+// ApplyBatch preflights every mutation before publishing any of them. Inputs
+// are copied into the table only after the whole batch is admitted. Callers
+// serialize this operation with all other reads and writes on the table.
+func (m *Memtable) ApplyBatch(mutations []Mutation) error {
+	if m == nil {
+		return ErrNilMemtable
+	}
+	if len(mutations) == 0 {
+		return nil
+	}
+
+	prepared := make([]record, 0, len(mutations))
+	for _, mutation := range mutations {
+		encoded, err := internalkey.Encode(mutation.UserKey, mutation.Sequence, mutation.Kind)
+		if err != nil {
+			return err
+		}
+		prepared = append(prepared, record{internalKey: encoded, value: mutation.Value})
+	}
+	for index := range prepared {
+		if mutations[index].Kind == internalkey.KindValue {
+			prepared[index].value = bytes.Clone(prepared[index].value)
+		} else {
+			prepared[index].value = nil
+		}
+	}
+	if m.entries == nil {
+		m.entries = newEntryIndex()
+	}
+	for _, entry := range prepared {
+		m.entries.Insert(entry)
+	}
+	return nil
+}
+
 // Get returns the newest version of userKey visible at snapshotSequence. It
 // seeks using a value-kind probe, the highest kind for the requested sequence,
 // then rejects the lower-bound result if it belongs to the next user key.
