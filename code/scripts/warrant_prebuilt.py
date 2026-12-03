@@ -6,6 +6,7 @@ import ctypes
 import hashlib
 import json
 import math
+import ntpath
 import os
 import pathlib
 import re
@@ -116,6 +117,16 @@ def _check_path(path: pathlib.Path, *, expect: str | None = None) -> os.stat_res
     if expect == "dir" and not stat.S_ISDIR(last.st_mode):
         raise GateError(f"not a directory: {path}")
     return last
+
+
+def _check_windows_drive_anchor(path: pathlib.Path) -> None:
+    """Reject a reparse or non-directory native Windows drive root."""
+    anchor = path.anchor
+    if not anchor:
+        raise GateError("Windows path has no drive anchor")
+    info = os.lstat(anchor)
+    if not _no_link_component(info) or not stat.S_ISDIR(info.st_mode):
+        raise GateError("Windows path drive anchor is a link or reparse point")
 
 
 def _is_target_tree_path(resolved: pathlib.PurePath, target: pathlib.PurePath) -> bool:
@@ -569,6 +580,7 @@ def _host_facts(
     cargo_stdout, _cargo_stderr = query([cargo, "--version"], "cargo --version")
     sysroot: pathlib.Path | None = None
     sysroot_libdir: pathlib.Path | None = None
+    sysroot_bindir: pathlib.Path | None = None
     if sys.platform == "linux":
         paths_stdout, _paths_stderr = query(
             [
@@ -583,6 +595,22 @@ def _host_facts(
             "rustc sysroot and target-libdir query",
         )
         sysroot, runtime_libdir, sysroot_libdir = _parse_linux_rustc_paths(
+            paths_stdout, host
+        )
+    elif sys.platform == "win32":
+        paths_stdout, _paths_stderr = query(
+            [
+                rustc_path,
+                "--print",
+                "sysroot",
+                "--print",
+                "target-libdir",
+                "--target",
+                host,
+            ],
+            "rustc sysroot and target-libdir query",
+        )
+        sysroot, runtime_libdir, sysroot_bindir = _parse_windows_rustc_paths(
             paths_stdout, host
         )
     else:
@@ -613,6 +641,8 @@ def _host_facts(
         facts["sysroot"] = str(sysroot)
     if sysroot_libdir is not None:
         facts["sysroot_libdir"] = str(sysroot_libdir)
+    if sysroot_bindir is not None:
+        facts["sysroot_bindir"] = str(sysroot_bindir)
     return facts
 
 
@@ -686,6 +716,104 @@ def _parse_linux_rustc_paths(
         # additional loader entry is granted for an absent or unsafe lib dir.
         sysroot_libdir = None
     return sysroot, runtime_libdir, sysroot_libdir
+
+
+def _parse_windows_rustc_lines(raw: bytes, host: str) -> tuple[str, str]:
+    """Parse strict Windows rustc sysroot/target-libdir output without rewriting paths."""
+    lines = raw.split(b"\n")
+    final_line_terminated = raw.endswith(b"\n")
+    if final_line_terminated:
+        lines.pop()
+    if len(lines) != 2:
+        raise GateError("rustc sysroot query must return exactly two path lines")
+
+    spellings: list[str] = []
+    for index, line in enumerate(lines):
+        line_terminated = index < len(lines) - 1 or final_line_terminated
+        if line_terminated and line.endswith(b"\r"):
+            line = line[:-1]
+        if not line or b"\r" in line:
+            raise GateError("rustc sysroot query contains an empty or malformed path line")
+        try:
+            spelling = line.decode("utf-8", "strict")
+        except UnicodeDecodeError as exc:
+            raise GateError("rustc sysroot query path is not UTF-8") from exc
+        if len(line) > MAX_PATH_BYTES or "\x00" in spelling:
+            raise GateError("rustc sysroot query path exceeds its bound or contains NUL")
+        if "/" in spelling or not re.fullmatch(
+            r"[A-Za-z]:\\(?:[^\\]+(?:\\[^\\]+)*)?", spelling
+        ):
+            raise GateError("rustc sysroot query path is not an ordinary absolute drive path")
+        components = [] if re.fullmatch(r"[A-Za-z]:\\", spelling) else spelling[3:].split("\\")
+        if any(
+            not component
+            or component in {".", ".."}
+            or component.endswith((".", " "))
+            or any(ord(char) < 32 or char in '<>:"|?*' for char in component)
+            for component in components
+        ):
+            raise GateError("rustc sysroot query path spelling is not canonical")
+        path = pathlib.PureWindowsPath(spelling)
+        if (
+            not path.is_absolute()
+            or not re.fullmatch(r"[A-Za-z]:", path.drive)
+            or path.root != "\\"
+            or str(path) != spelling
+        ):
+            raise GateError("rustc sysroot query path spelling would be normalized")
+        spellings.append(spelling)
+
+    sysroot_text, target_libdir_text = spellings
+    sysroot_pure = pathlib.PureWindowsPath(sysroot_text)
+    target_libdir_pure = pathlib.PureWindowsPath(target_libdir_text)
+    root_parts = sysroot_pure.parts
+    target_parts = target_libdir_pure.parts
+    if target_parts[: len(root_parts)] != root_parts:
+        raise GateError("rustc target-libdir is outside its reported sysroot")
+    target_relative_parts = target_parts[len(root_parts) :]
+    if target_relative_parts[-3:] != ("rustlib", host, "lib"):
+        raise GateError("rustc target-libdir does not end in rustlib/<host>/lib")
+    return sysroot_text, target_libdir_text
+
+
+def _parse_windows_rustc_paths(
+    raw: bytes,
+    host: str,
+) -> tuple[pathlib.Path, pathlib.Path, pathlib.Path | None]:
+    """Validate queried Windows rustc paths and derive the optional exact bin pin."""
+    sysroot_text, target_libdir_text = _parse_windows_rustc_lines(raw, host)
+    if os.name != "nt":
+        raise GateError("Windows rustc path identity checks require native Windows")
+
+    def checked_directory(spelling: str, label: str) -> pathlib.Path:
+        path = pathlib.Path(spelling)
+        if str(path) != spelling:
+            raise GateError(f"rustc {label} spelling would be normalized")
+        try:
+            _check_windows_drive_anchor(path)
+            # Refuse junctions/reparse points before resolving any component.
+            _check_path(path, expect="dir")
+            before = path.resolve(strict=True)
+            if str(before) != spelling:
+                raise GateError(f"rustc {label} is not its canonical path spelling")
+        except OSError as exc:
+            raise GateError(f"rustc {label} is unavailable: {exc}") from exc
+        return path
+
+    sysroot = checked_directory(sysroot_text, "sysroot")
+    runtime_libdir = checked_directory(target_libdir_text, "target-libdir")
+
+    bin_text = ntpath.join(sysroot_text, "bin")
+    sysroot_bindir: pathlib.Path | None = None
+    if len(bin_text.encode("utf-8", "strict")) <= MAX_PATH_BYTES:
+        try:
+            candidate = checked_directory(bin_text, "sysroot bin directory")
+            sysroot_bindir = candidate
+        except (OSError, GateError):
+            # The runtime target-libdir pin is independent. An absent or unsafe
+            # bin directory gives Cargo no additional PATH allowance.
+            sysroot_bindir = None
+    return sysroot, runtime_libdir, sysroot_bindir
 
 
 def _json_depth(raw: bytes) -> int:
@@ -2206,6 +2334,7 @@ def _validate_ready(
     target_dir: pathlib.Path,
     runtime_libdir: pathlib.Path,
     sysroot_libdir: pathlib.Path | None,
+    sysroot_bindir: pathlib.Path | None,
     artifact_size: int,
     artifact_sha256: str,
 ) -> None:
@@ -2232,7 +2361,12 @@ def _validate_ready(
     ):
         raise GateError("positive runner environment is not a string map")
     _validate_runner_environment(
-        env_snapshot, actual_env, target_dir, runtime_libdir, sysroot_libdir
+        env_snapshot,
+        actual_env,
+        target_dir,
+        runtime_libdir,
+        sysroot_libdir,
+        sysroot_bindir,
     )
     runner_started = value.get("runner_started_monotonic")
     if (
@@ -2250,6 +2384,7 @@ def _validate_runner_environment(
     target_dir: pathlib.Path,
     runtime_libdir: pathlib.Path | None = None,
     sysroot_libdir: pathlib.Path | None = None,
+    sysroot_bindir: pathlib.Path | None = None,
 ) -> None:
     """Allow target-local and exact pinned-toolchain loader additions from Cargo."""
     def normalized_map(values: Mapping[str, str]) -> dict[str, tuple[str, str]]:
@@ -2294,9 +2429,20 @@ def _validate_runner_environment(
         if cursor != len(original_parts):
             raise GateError("Cargo changed an approved runner search path")
         accepted_sysroot_entries = 0
+        accepted_sysroot_bin_entries = 0
         for entry_ordinal, item in enumerate(unmatched, 1):
             candidate = pathlib.Path(item)
             try:
+                if (
+                    os.name == "nt"
+                    and sys.platform == "win32"
+                    and normalized == "path"
+                    and actual_item is not None
+                    and actual_item[0] == "PATH"
+                    and sysroot_bindir is not None
+                    and item == str(sysroot_bindir)
+                ):
+                    _check_windows_drive_anchor(candidate)
                 _check_path(candidate, expect="dir")
                 resolved = candidate.resolve(strict=True)
                 target_match = _is_target_tree_path(resolved, target)
@@ -2330,6 +2476,22 @@ def _validate_runner_environment(
                             raise GateError(
                                 "Cargo repeated the pinned sysroot library path"
                             )
+                if (
+                    not sysroot_match
+                    and sys.platform == "win32"
+                    and normalized == "path"
+                    and actual_item is not None
+                    and actual_item[0] == "PATH"
+                    and sysroot_bindir is not None
+                ):
+                    expected_sysroot_bindir = str(sysroot_bindir)
+                    if item == expected_sysroot_bindir:
+                        if str(resolved) != expected_sysroot_bindir:
+                            raise GateError("Cargo sysroot bin path changed identity")
+                        sysroot_match = True
+                        accepted_sysroot_bin_entries += 1
+                        if accepted_sysroot_bin_entries > 1:
+                            raise GateError("Cargo repeated the pinned sysroot bin PATH entry")
                 if not sysroot_match:
                     if (
                         sys.platform == "win32"
@@ -3617,6 +3779,11 @@ def _supervise_locked(
                 if "sysroot_libdir" in facts
                 else None
             ),
+            sysroot_bindir=(
+                pathlib.Path(facts["sysroot_bindir"])
+                if "sysroot_bindir" in facts
+                else None
+            ),
             artifact_size=metadata["artifact"]["size"],
             artifact_sha256=metadata["artifact"]["sha256"],
         )
@@ -3814,6 +3981,8 @@ def _supervise_locked(
                 pins["rustc_sysroot"] = facts["sysroot"]
             if "sysroot_libdir" in facts:
                 pins["rustc_sysroot_libdir"] = facts["sysroot_libdir"]
+            if "sysroot_bindir" in facts:
+                pins["rustc_sysroot_bin"] = facts["sysroot_bindir"]
             pin_bytes = (json.dumps(pins, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
             _write_diagnostic_handoff_bytes(private_dir, "pins.json", pin_bytes)
             if time.monotonic() >= deadline:
@@ -4041,6 +4210,8 @@ def _supervise_locked(
                 summary["rustc_sysroot"] = facts["sysroot"]
             if "sysroot_libdir" in facts:
                 summary["rustc_sysroot_libdir"] = facts["sysroot_libdir"]
+            if "sysroot_bindir" in facts:
+                summary["rustc_sysroot_bin"] = facts["sysroot_bindir"]
             diagnostic_retain_attempted = True
             _retain_diagnostic_bundle(diagnostic, private_dir, summary=summary, deadline=deadline)
             diagnostic_holder.append(diagnostic)

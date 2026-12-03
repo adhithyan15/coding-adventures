@@ -536,7 +536,12 @@ class CargoConfigBoundary(unittest.TestCase):
                 target,
                 runtime_libdir,
             )
-            with self.assertRaisesRegex(d174.GateError, "outside the target tree"):
+            refusal = (
+                "refused Windows LD_LIBRARY_PATH entry 1:"
+                if sys.platform == "win32"
+                else "outside the target tree"
+            )
+            with self.assertRaisesRegex(d174.GateError, refusal):
                 d174._validate_runner_environment(
                     baseline,
                     {
@@ -545,6 +550,283 @@ class CargoConfigBoundary(unittest.TestCase):
                     },
                     target,
                     runtime_libdir,
+                )
+
+    def test_windows_rustc_path_lines_are_exact_ordered_and_bound_to_host(self):
+        host = "x86_64-pc-windows-msvc"
+        sysroot = r"C:\Users\runneradmin\.rustup\toolchains\1.100.0-x86_64-pc-windows-msvc"
+        target_lib = sysroot + rf"\lib\rustlib\{host}\lib"
+        for raw in (
+            f"{sysroot}\n{target_lib}\n".encode(),
+            f"{sysroot}\r\n{target_lib}\r\n".encode(),
+            f"{sysroot}\n{target_lib}".encode(),
+            f"C:\\\nC:\\altlib\\rustlib\\{host}\\lib\n".encode(),
+        ):
+            parsed = d174._parse_windows_rustc_lines(raw, host)
+            if raw.startswith(b"C:\\\n"):
+                self.assertEqual(
+                    parsed,
+                    ("C:\\", rf"C:\altlib\rustlib\{host}\lib"),
+                )
+            else:
+                self.assertEqual(parsed, (sysroot, target_lib))
+
+        bad_outputs = (
+            b"",
+            f"{sysroot}\n".encode(),
+            f"{target_lib}\n{sysroot}\n".encode(),
+            f"{sysroot}\n{sysroot}\\lib\\rustlib\\other-host\\lib\n".encode(),
+            f"{sysroot}\nD:\\other\\rustlib\\{host}\\lib\n".encode(),
+            f"{sysroot}\\..\\other\n{target_lib}\n".encode(),
+            f"{sysroot}\\\\bin\n{target_lib}\n".encode(),
+            f"{sysroot}\\\n{target_lib}\n".encode(),
+            f"{sysroot}\n{target_lib}\nextra\n".encode(),
+            f"{sysroot}\n{target_lib}\n\n".encode(),
+            f"{sysroot}\n{target_lib}\rX".encode(),
+            f"{sysroot}\n{target_lib}\n".encode()[:-1] + b"\xff\n",
+            f"C:relative\n{target_lib}\n".encode(),
+            f"\\\\server\\share\\toolchain\n{target_lib}\n".encode(),
+            f"\\\\?\\C:\\toolchain\n{target_lib}\n".encode(),
+            f"C:/toolchain\n{target_lib}\n".encode(),
+            f"C:\\Rust\\toolchain\nC:\\rust\\toolchain\\lib\\rustlib\\{host}\\lib\n".encode(),
+        )
+        for raw in bad_outputs:
+            with self.subTest(raw=raw), self.assertRaises(d174.GateError):
+                d174._parse_windows_rustc_lines(raw, host)
+
+    @unittest.skipUnless(os.name == "nt", "native Windows directory identity checks")
+    def test_windows_rustc_paths_require_canonical_reparse_free_directories(self):
+        host = "x86_64-pc-windows-msvc"
+        with tempfile.TemporaryDirectory(dir=d174.PACKAGE) as temporary:
+            root = pathlib.Path(temporary).resolve(strict=True)
+            sysroot = root / "toolchain"
+            target_lib = sysroot / "lib64" / "rustlib" / host / "lib"
+            sysroot_bin = sysroot / "bin"
+            target_lib.mkdir(parents=True)
+            sysroot_bin.mkdir()
+            raw = f"{sysroot}\n{target_lib}\n".encode()
+            parsed_root, parsed_target, parsed_bin = d174._parse_windows_rustc_paths(
+                raw, host
+            )
+            self.assertEqual(parsed_root, sysroot)
+            self.assertEqual(parsed_target, target_lib)
+            self.assertEqual(parsed_bin, sysroot_bin)
+            with (
+                mock.patch.object(d174, "_no_link_component", return_value=False),
+                self.assertRaisesRegex(d174.GateError, "drive anchor is a link or reparse"),
+            ):
+                d174._parse_windows_rustc_paths(raw, host)
+
+            # The root prefix comparison is byte/case sensitive even on a
+            # case-insensitive Windows filesystem.
+            alternate_case_root = str(sysroot).swapcase()
+            alternate_case_target = (
+                alternate_case_root + rf"\lib64\rustlib\{host}\lib"
+            )
+            with self.assertRaisesRegex(d174.GateError, "outside its reported sysroot"):
+                d174._parse_windows_rustc_lines(
+                    f"{sysroot}\n{alternate_case_target}\n".encode(), host
+                )
+            with self.assertRaisesRegex(d174.GateError, "canonical path spelling"):
+                d174._parse_windows_rustc_paths(
+                    f"{alternate_case_root}\n{alternate_case_target}\n".encode(),
+                    host,
+                )
+
+            sysroot_bin.rmdir()
+            parsed_root, parsed_target, parsed_bin = d174._parse_windows_rustc_paths(
+                raw, host
+            )
+            self.assertEqual(parsed_root, sysroot)
+            self.assertEqual(parsed_target, target_lib)
+            self.assertIsNone(parsed_bin)
+
+            real_bin = sysroot / "real-bin"
+            real_bin.mkdir()
+            import _winapi
+
+            _winapi.CreateJunction(str(real_bin), str(sysroot_bin))
+            _parsed_root, _parsed_target, parsed_bin = d174._parse_windows_rustc_paths(
+                raw, host
+            )
+            self.assertIsNone(parsed_bin)
+
+            alias_root = root / "toolchain-alias"
+            _winapi.CreateJunction(str(sysroot), str(alias_root))
+            alias_target = alias_root / "lib64" / "rustlib" / host / "lib"
+            with self.assertRaisesRegex(d174.GateError, "link or reparse"):
+                d174._parse_windows_rustc_paths(
+                    f"{alias_root}\n{alias_target}\n".encode(), host
+                )
+
+    @unittest.skipUnless(os.name == "nt", "native Windows short-name alias checks")
+    def test_windows_rustc_paths_reject_short_name_aliases(self):
+        import ctypes
+        import ntpath
+
+        with tempfile.TemporaryDirectory(dir=d174.PACKAGE) as temporary:
+            root = pathlib.Path(temporary).resolve(strict=True)
+            sysroot = root / "toolchain-with-a-long-name"
+            target_lib = sysroot / "lib" / "rustlib" / "x86_64-pc-windows-msvc" / "lib"
+            target_lib.mkdir(parents=True)
+            (sysroot / "bin").mkdir()
+            get_short_path_name = ctypes.windll.kernel32.GetShortPathNameW
+            buffer = ctypes.create_unicode_buffer(32768)
+            length = get_short_path_name(str(sysroot), buffer, len(buffer))
+            if not length or buffer.value == str(sysroot):
+                self.skipTest("the Windows volume does not expose an 8.3 short-name alias")
+            short_root = buffer.value
+            short_target = ntpath.join(
+                short_root, "lib", "rustlib", "x86_64-pc-windows-msvc", "lib"
+            )
+            with self.assertRaisesRegex(d174.GateError, "canonical path spelling"):
+                d174._parse_windows_rustc_paths(
+                    f"{short_root}\n{short_target}\n".encode(),
+                    "x86_64-pc-windows-msvc",
+                )
+
+    def test_host_facts_uses_one_bounded_combined_windows_path_query(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary).resolve(strict=True)
+            rustc = root / "rustc.exe"
+            cargo = root / "cargo.exe"
+            rustc.write_text("tool placeholder\n")
+            cargo.write_text("tool placeholder\n")
+            sysroot = root / "toolchain"
+            runtime_libdir = sysroot / "lib" / "rustlib" / "x86_64-pc-windows-msvc" / "lib"
+            sysroot_bin = sysroot / "bin"
+            runtime_libdir.mkdir(parents=True)
+            sysroot_bin.mkdir()
+            outputs = [
+                b"rustc 1.100.0\nhost: x86_64-pc-windows-msvc\nrelease: 1.100.0\n",
+                b"cargo 1.100.0\n",
+                b"checked paths\n",
+            ]
+            calls = []
+
+            def run_guarded(argv, **kwargs):
+                calls.append((list(argv), kwargs))
+                return 0, outputs[len(calls) - 1], b"", None, False, False, True
+
+            with (
+                mock.patch.object(d174.sys, "platform", "win32"),
+                mock.patch.object(d174.shutil, "which", side_effect=[str(rustc), str(cargo)]),
+                mock.patch.object(
+                    d174,
+                    "_parse_windows_rustc_paths",
+                    return_value=(sysroot, runtime_libdir, sysroot_bin),
+                ) as parse_paths,
+            ):
+                facts = d174._host_facts(
+                    {"PATH": str(root)},
+                    {},
+                    deadline=d174.time.monotonic() + 60,
+                    run_guarded=run_guarded,
+                )
+            self.assertEqual(len(calls), 3)
+            self.assertEqual(
+                calls[2][0][1:],
+                [
+                    "--print",
+                    "sysroot",
+                    "--print",
+                    "target-libdir",
+                    "--target",
+                    "x86_64-pc-windows-msvc",
+                ],
+            )
+            self.assertLessEqual(calls[2][1]["max_bytes"], 64 * 1024)
+            self.assertEqual(parse_paths.call_args.args, (b"checked paths\n", "x86_64-pc-windows-msvc"))
+            self.assertEqual(facts["sysroot"], str(sysroot))
+            self.assertEqual(facts["runtime_libdir"], str(runtime_libdir))
+            self.assertEqual(facts["sysroot_bindir"], str(sysroot_bin))
+
+    def test_windows_path_admits_one_exact_sysroot_bin_and_keeps_other_paths_closed(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary).resolve(strict=True)
+            target = root / "target"
+            target_deps = target / "debug" / "deps"
+            target_deps.mkdir(parents=True)
+            inherited = root / "inherited"
+            inherited.mkdir()
+            sysroot = root / "toolchain"
+            sysroot_bin = sysroot / "bin"
+            sysroot_bin.mkdir(parents=True)
+            outside = root / "outside"
+            outside.mkdir()
+            baseline = {"PATH": str(inherited), "LD_LIBRARY_PATH": ""}
+
+            with mock.patch.object(d174.sys, "platform", "win32"):
+                d174._validate_runner_environment(
+                    baseline,
+                    {
+                        "PATH": os.pathsep.join(
+                            (str(inherited), str(target_deps), str(sysroot_bin))
+                        ),
+                        "LD_LIBRARY_PATH": "",
+                    },
+                    target,
+                    sysroot_bindir=sysroot_bin,
+                )
+                with self.assertRaisesRegex(d174.GateError, "repeated the pinned sysroot bin"):
+                    d174._validate_runner_environment(
+                        baseline,
+                        {
+                            "PATH": os.pathsep.join(
+                                (str(inherited), str(sysroot_bin), str(sysroot_bin))
+                            ),
+                            "LD_LIBRARY_PATH": "",
+                        },
+                        target,
+                        sysroot_bindir=sysroot_bin,
+                    )
+                for candidate in (
+                    f"{sysroot_bin.parent}{os.sep}.{os.sep}bin",
+                    str(outside),
+                ):
+                    with self.subTest(candidate=candidate), self.assertRaises(d174.GateError):
+                        d174._validate_runner_environment(
+                            baseline,
+                            {"PATH": os.pathsep.join((str(inherited), candidate)), "LD_LIBRARY_PATH": ""},
+                            target,
+                            sysroot_bindir=sysroot_bin,
+                        )
+                with self.assertRaisesRegex(d174.GateError, "refused Windows LD_LIBRARY_PATH entry 1:"):
+                    d174._validate_runner_environment(
+                        baseline,
+                        {
+                            "PATH": str(inherited),
+                            "LD_LIBRARY_PATH": str(sysroot_bin),
+                        },
+                        target,
+                        sysroot_bindir=sysroot_bin,
+                    )
+                with self.assertRaises(d174.GateError):
+                    d174._validate_runner_environment(
+                        baseline,
+                        {
+                            "PATH": os.pathsep.join((str(inherited), str(sysroot_bin))),
+                            "LD_LIBRARY_PATH": "",
+                        },
+                        target,
+                    )
+
+            alias = root / "toolchain-link"
+            if os.name == "nt":
+                import _winapi
+
+                _winapi.CreateJunction(str(sysroot_bin), str(alias))
+            else:
+                alias.symlink_to(sysroot_bin, target_is_directory=True)
+            with (
+                mock.patch.object(d174.sys, "platform", "win32"),
+                self.assertRaisesRegex(d174.GateError, "link or reparse"),
+            ):
+                d174._validate_runner_environment(
+                    baseline,
+                    {"PATH": os.pathsep.join((str(inherited), str(alias))), "LD_LIBRARY_PATH": ""},
+                    target,
+                    sysroot_bindir=alias,
                 )
 
     @unittest.skipUnless(sys.platform == "linux", "Linux rustc path facts are POSIX-only")
