@@ -317,6 +317,16 @@ return_count: uleb128
 returns: Value[return_count]
 ```
 
+`return_count` is untrusted input. A decoder MUST establish that the count is
+representable and no larger than the number of bytes remaining in the payload
+before reserving storage for the decoded values. Every `Value` encoding starts
+with a one-byte tag, so a larger count cannot be valid. A decoder MUST report
+an ordinary malformed-response error for an impossible count; it MUST NOT
+allocate from the count first. The per-value decoder still validates each
+value's complete encoding and the report decoder still rejects trailing
+payload bytes. This constraint applies even when a transport or frame-size
+limit is also enforced.
+
 Status:
 
 | Value | Name | Meaning |
