@@ -233,9 +233,21 @@ fn capability_field_validation() {
     for ok in ["*", "a/b.txt", "../../grammars/*.tokens", "host.example-1_x/*"] {
         assert!(load(&cap("fs", "read", ok, "Long enough text.")).is_ok(), "target {ok:?}");
     }
-    for ok in ["127.0.0.1:4170", "127.0.0.1:*", "api.example.test:443", "api.example.test:*", "*:443"] {
-        assert!(load(&cap("net", "connect", ok, "Long enough text.")).is_ok(), "net target {ok:?}");
-        assert!(load(&cap("net", "listen", ok, "Long enough text.")).is_ok(), "net target {ok:?}");
+    for ok in [
+        "127.0.0.1:4170",
+        "127.0.0.1:*",
+        "api.example.test:443",
+        "api.example.test:*",
+        "*:443",
+    ] {
+        assert!(
+            load(&cap("net", "connect", ok, "Long enough text.")).is_ok(),
+            "net target {ok:?}"
+        );
+        assert!(
+            load(&cap("net", "listen", ok, "Long enough text.")).is_ok(),
+            "net target {ok:?}"
+        );
     }
     for (category, action, target) in [
         ("fs", "read", "/tmp/a:b"),
@@ -244,7 +256,10 @@ fn capability_field_validation() {
         ("net", "connect", "api.example.test:443@evil"),
         ("net", "connect", "api example.test:443"),
     ] {
-        assert!(load(&cap(category, action, target, "Long enough text.")).is_err(), "{category}:{action}:{target}");
+        assert!(
+            load(&cap(category, action, target, "Long enough text.")).is_err(),
+            "{category}:{action}:{target}"
+        );
     }
     assert!(err(&cap("fs", "read", "*", "short")).contains("at least 10 characters"));
     assert!(err(&cap("fs", "read", "*", "         x")).contains("at least 10 characters"));
