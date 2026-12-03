@@ -1,6 +1,6 @@
 # PF-047b — Board VM Browser WASM Demo
 
-- **Status:** Proposed contract; the PF-047b browser adapter, page integration, and WASM artifact are not implemented. The static products-site scaffold is on main; this work does not modify it.
+- **Status:** Native adapter stage A is implemented in `code/packages/rust/board-vm-browser` and locally qualified against the merged BVMS00C runtime cleanup. WASM production/manifest stage B, browser worker/CSP stage C, and static-page/hosted-header stages D remain unimplemented and unqualified. The static products-site scaffold is on main; this work does not modify it.
 - **Stable work item:** PF-047b in portfolio epic #20869. PF-047a (`sim://`) is already implemented; this is a separate browser presentation of the same in-process board.
 - **Priority:** Independent design work. Board VM runtime reset, handle ownership, and protocol correctness remain ahead of the demo in implementation priority.
 - **Implementation prerequisite:** reviewed and merged BVMS00C runtime reset/owned-handle cleanup (#20891). The demo MUST prove that STOP causes the real `FakeHal` to record GPIO close events; a zero `open_handles` report alone is not cleanup evidence.
@@ -358,7 +358,107 @@ not by hand.
    equivalent. This PF spec alone does not certify the site, publish an
    artifact, or make a deployment claim.
 
-## 8. Explicit non-goals
+## 8. Staged implementation boundary
+
+The first implementation slice is a native Rust crate at
+`code/packages/rust/board-vm-browser`. Its public API is
+`BrowserBoard::new()`, `BrowserBoard::run_blink(instruction_budget: u16)`, and
+`BrowserBoard::reset()`, with typed `DemoError` and bounded `DemoReport`
+values and public `DemoEvent` records. Export named limits for the 512-byte
+program, stack 8, handles 8, 256-byte decoded payload, 768-byte encoded frame,
+1,000-instruction RUN budget, and 24 returned trace records. `DemoError` uses
+fixed variants and carries no arbitrary source/error text. It depends on the
+real `board-vm-client`, `board-vm-host`, `board-vm-loopback`,
+`board-vm-runtime`, `board-vm-protocol`, and `board-vm-ir` crates. The native
+adapter uses the IR capability ID constants for its CAPS tuple checks; the
+loopback's existing IR dependency remains the bytecode validator.
+The stage uses no browser binding or platform export. It establishes the
+protocol adapter, cleanup semantics, and native behavior oracle before any
+WASM or page integration exists.
+
+This native stage must check every budget from 1 through 1,000 against an
+independent 11-instruction blink-loop phase model: GPIO-open is instruction 3;
+within each loop the high write/sleep and low write/sleep occur at one-based
+offsets 3, 5, 8, and 10. It checks instruction count, normalized event count,
+the sum of virtual sleep durations, and token close behavior. Budgets 1 and 2
+must not claim an open or close; budget 3 and above must observe one real
+close after the reviewed runtime cleanup prerequisite. Fresh board, repeated
+same-board, and reset behavior are separate cases. Frame admission is tested
+through the actual native adapter before the loopback dispatch boundary.
+
+### 8.1 Native adapter failure and qualification contract
+
+The oracle uses literal bounds `1..=1_000` and a literal report prefix of 24;
+it does not derive expected results from the adapter's exported constants.
+Tests separately assert that the exported values remain 1,000 and 24. They
+pin budgets 1, 2, 3, and 1,000, reject 0 and 1,001 before protocol exchange,
+and compare every allowed budget against the independent phase model. Repeated
+runs must observe distinct raw FakeHal tokens even though public traces
+normalize those tokens to pins.
+
+Construction verifies HELLO selected version 1, the echoed host nonce, the
+loopback board nonce `0xB04D_1001`, board/runtime names, and the advertised
+frame limit. Nonce correlation is not an authentication claim. It verifies
+the actual CAPS board/runtime/limits and validates required
+capability tuples by numeric ID, name, version, and flags: GPIO open `0x0001`,
+GPIO write `0x0002`, GPIO close `0x0004`, and time sleep `0x0010` are
+bytecode-callable version 1 capabilities; program RAM execution `0x7001` is a
+protocol-feature version 1 capability. A matching name with a different ID,
+version, or flags is a descriptor mismatch.
+
+Every accepted RUN must finish protocol cleanup before returning any result,
+including when the virtual clock wraps. `FakeHal::sleep_ms` advances its
+`u32` clock with wrapping addition, while the public elapsed delta is a checked
+per-run subtraction. The adapter computes the delta without returning early,
+then captures the run trace and attempts STOP. Failed or unverified cleanup
+takes precedence over `VirtualTimeOverflow`; after cleanup is confirmed,
+an unrepresentable delta returns `VirtualTimeOverflow` instead of a successful
+report. A deterministic rollover case advances the FakeHal clock to
+`u32::MAX` with 65,537 `u16::MAX` sleeps, clears the setup log, and runs a
+budget that executes one 250 ms sleep. It verifies a real close and a usable
+fresh subsequent run or reset, with no wall-clock wait.
+
+An empty token map is not evidence that STOP was acknowledged. The adapter
+tracks an explicit cleanup-pending state after any STOP failure, including a
+pre-dispatch transport error and a response lost after LoopbackBoard has
+already processed STOP, even for budgets 1 and 2 with no GPIO token. New RUNs
+remain quarantined until a successful STOP reports `Stopped`, reports zero
+open handles, and all retained close candidates can be reconciled. `FakeHal`
+logs `GpioClose` before its test-only close failure can be returned, so that
+event is a close attempt; token custody is retired only after successful STOP
+confirmation. Close candidates survive failed STOP responses so a retry can
+confirm a close that occurred before its reply was lost. A pre-dispatch STOP
+failure test is not evidence of a HAL close failure. On cleanup failure the
+adapter retains the session and returns a typed error; `reset()` must obtain
+the same verified STOP before replacing it.
+
+Frame-boundary tests use the actual private transport. They pin 256-byte
+decoded payload acceptance and 257-byte rejection, 768-byte response-buffer
+acceptance and 767-byte pre-dispatch rejection, and encoded lengths 768 and
+769 (the latter is rejected by the encoded-size guard). A deterministic
+post-dispatch corrupted reply must fail through the returned-frame validator,
+and an overreported response length must fail before slicing. The test records
+that the valid request was dispatched before reply corruption, so deleting the
+response-validation or reported-length guard makes the named test fail.
+
+Before native publication, record whole-crate production-only source coverage
+with the tool, exact source SHA, source/binary hashes, denominator, exclusions,
+and retained raw profiles. Inline test code is excluded; production behavior
+must not be excluded to improve the percentage. Run isolated source-bound
+mutants in overlays separate from the real checkout: a GPIO polarity or sleep
+duration mutation must fail the independent phase/time oracle; removing the
+cleanup-pending guard, request-admission guard, or returned-frame validation
+must fail its named regression. Keep each mutant's original source hash,
+mutated hash, command, and output as separate receipts. Do not mutate the real
+branch/worktree while a control runs.
+
+Later stages are separate acceptance gates: (B) the target-resolved WASM
+producer, manifest, binary-section/import checks, and source mutants; (C) the
+same-origin worker, actual-browser CSP/network tests, cancellation, and static
+portfolio embedding; (D) hosted page/worker response-header observation. The
+native crate alone earns no WASM, browser, site, or hosted-demo claim.
+
+## 9. Explicit non-goals
 
 - Replacing, merging with, or changing the terminal `sim://` endpoint (PF-047a).
 - Replacing or duplicating the TCP virtual-board server used by SDK tests.
