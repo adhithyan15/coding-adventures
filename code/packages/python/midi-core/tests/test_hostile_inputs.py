@@ -12,7 +12,7 @@ import ast
 import math
 from pathlib import Path
 
-import pytest
+from _harness import raises
 
 from midi_core import (
     MAX_EVENTS,
@@ -82,93 +82,93 @@ def _build_smf(
 
 
 def test_hostile_vlq_rejects_empty_truncated_overlong_and_overflow() -> None:
-    with pytest.raises(MidiError) as exc:
+    with raises(MidiError) as exc:
         decode_vlq(b"")
     assert exc.value == MidiError.unexpected_eof("VLQ")
 
-    with pytest.raises(MidiError) as exc:
+    with raises(MidiError) as exc:
         decode_vlq_checked(b"\x80")
     assert exc.value.kind == "UnexpectedEof"
 
-    with pytest.raises(MidiError) as exc:
+    with raises(MidiError) as exc:
         decode_vlq_checked(b"\x81\x80\x80")
     assert exc.value.kind == "UnexpectedEof"
 
     # 4 continuation bytes in a row -> CWE-835 bounded rejection
-    with pytest.raises(MidiError) as exc:
+    with raises(MidiError) as exc:
         decode_vlq_checked(b"\x80\x80\x80\x80\x00")
     assert exc.value == MidiError.vlq_too_long()
 
-    with pytest.raises(MidiError) as exc:
+    with raises(MidiError) as exc:
         decode_vlq(b"\xff\xff\xff\xff")
     assert exc.value.kind == "VlqTooLong"
 
-    with pytest.raises(MidiError) as exc:
+    with raises(MidiError) as exc:
         encode_vlq(MAX_VLQ_VALUE + 1)
     assert exc.value == MidiError.vlq_overflow(MAX_VLQ_VALUE + 1)
 
-    with pytest.raises(MidiError) as exc:
+    with raises(MidiError) as exc:
         encode_vlq(0xFFFF_FFFF)
     assert exc.value == MidiError.vlq_overflow(0xFFFF_FFFF)
 
 
 def test_hostile_smf_headers_and_allocation_bombs_rejected() -> None:
     # Truncated header
-    with pytest.raises(MidiError) as exc:
+    with raises(MidiError) as exc:
         parse_smf(b"MThd\x00\x00\x00\x06\x00\x00")
     assert exc.value.kind == "UnexpectedEof"
 
     # Bad magic
-    with pytest.raises(MidiError) as exc:
+    with raises(MidiError) as exc:
         parse_smf(b"RIFF\x00\x00\x00\x06\x00\x00\x00\x01\x01\xe0")
     assert exc.value.kind == "InvalidHeader"
 
     # MThd length != 6
     bad_len = bytearray(_build_smf(0, 1, 480, [b"\x00\xff\x2f\x00"]))
     bad_len[7] = 7
-    with pytest.raises(MidiError) as exc:
+    with raises(MidiError) as exc:
         parse_smf(bytes(bad_len))
     assert exc.value.kind == "InvalidHeader"
 
     # Unsupported SMF format 3
     bad_fmt = _build_smf(3, 1, 480, [b"\x00\xff\x2f\x00"])
-    with pytest.raises(MidiError) as exc:
+    with raises(MidiError) as exc:
         parse_smf(bad_fmt)
     assert exc.value.kind == "InvalidHeader"
 
     # Format 0 with 2 tracks
     fmt0_2trk = _build_smf(0, 2, 480, [b"\x00\xff\x2f\x00", b"\x00\xff\x2f\x00"])
-    with pytest.raises(MidiError) as exc:
+    with raises(MidiError) as exc:
         parse_smf(fmt0_2trk)
     assert exc.value.kind == "InvalidHeader"
 
     # Zero tracks
     zero_trk = _build_smf(1, 0, 480, [])
-    with pytest.raises(MidiError) as exc:
+    with raises(MidiError) as exc:
         parse_smf(zero_trk)
     assert exc.value.kind == "InvalidHeader"
 
     # > MAX_TRACKS
     too_many_trk = _build_smf(1, MAX_TRACKS + 1, 480, [])
-    with pytest.raises(MidiError) as exc:
+    with raises(MidiError) as exc:
         parse_smf(too_many_trk)
     assert exc.value.kind == "LimitExceeded"
     assert exc.value.limit == "MAX_TRACKS"
 
     # Zero PPQN (CWE-369)
     zero_ppqn = _build_smf(0, 1, 0, [b"\x00\xff\x2f\x00"])
-    with pytest.raises(MidiError) as exc:
+    with raises(MidiError) as exc:
         parse_smf(zero_ppqn)
     assert exc.value.kind == "InvalidHeader"
 
     # Invalid SMPTE fps & 0 subframes
     bad_smpte_fps = _build_smf(0, 1, 0x9010, [b"\x00\xff\x2f\x00"])
-    with pytest.raises(MidiError) as exc:
+    with raises(MidiError) as exc:
         parse_smf(bad_smpte_fps)
     assert exc.value.kind == "InvalidHeader"
 
     bad_smpte_sub = _build_smf(0, 1, 0xE800, [b"\x00\xff\x2f\x00"])
-    with pytest.raises(MidiError) as exc:
+    with raises(MidiError) as exc:
         parse_smf(bad_smpte_sub)
     assert exc.value.kind == "InvalidHeader"
 
@@ -177,13 +177,13 @@ def test_hostile_smf_headers_and_allocation_bombs_rejected() -> None:
         b"MThd\x00\x00\x00\x06\x00\x00\x00\x01\x01\xe0"
         b"MTrk\xff\xff\xff\xff\x00\xff\x2f\x00"
     )
-    with pytest.raises(MidiError) as exc:
+    with raises(MidiError) as exc:
         parse_smf(bomb)
     assert exc.value.kind == "TrackLengthMismatch"
 
     # Exceeds MAX_MIDI_BYTES upfront
     oversized = b"\x00" * (MAX_MIDI_BYTES + 1)
-    with pytest.raises(MidiError) as exc:
+    with raises(MidiError) as exc:
         parse_smf(oversized)
     assert exc.value == MidiError.limit_exceeded(
         "MAX_MIDI_BYTES", MAX_MIDI_BYTES + 1, MAX_MIDI_BYTES
@@ -193,7 +193,7 @@ def test_hostile_smf_headers_and_allocation_bombs_rejected() -> None:
 def test_hostile_running_status_and_sysex_meta_bombs_rejected() -> None:
     # Missing initial running status
     missing_rs = _build_smf(0, 1, 480, [b"\x00\x3c\x40\x00\xff\x2f\x00"])
-    with pytest.raises(MidiError) as exc:
+    with raises(MidiError) as exc:
         parse_smf(missing_rs)
     assert exc.value.kind == "MissingStatusByte"
 
@@ -204,7 +204,7 @@ def test_hostile_running_status_and_sysex_meta_bombs_rejected() -> None:
         480,
         [b"\x00\x90\x3c\x40\x00\xff\x03\x00\x00\x3e\x40\x00\xff\x2f\x00"],
     )
-    with pytest.raises(MidiError) as exc:
+    with raises(MidiError) as exc:
         parse_smf(after_meta)
     assert exc.value.kind == "MissingStatusByte"
 
@@ -236,26 +236,26 @@ def test_hostile_running_status_and_sysex_meta_bombs_rejected() -> None:
                 )
             ],
         )
-        with pytest.raises(MidiError) as exc:
+        with raises(MidiError) as exc:
             parse_smf(after_sysex)
         assert exc.value.kind == "MissingStatusByte"
 
     # Truncated channel message under running status
     trunc_msg = _build_smf(0, 1, 480, [b"\x00\x90\x3c"])
-    with pytest.raises(MidiError) as exc:
+    with raises(MidiError) as exc:
         parse_smf(trunc_msg)
     assert exc.value.kind == "UnexpectedEof"
 
     # High bit set inside MIDI data byte (0x80)
     bad_data = _build_smf(0, 1, 480, [b"\x00\x90\x80\x40\x00\xff\x2f\x00"])
-    with pytest.raises(MidiError) as exc:
+    with raises(MidiError) as exc:
         parse_smf(bad_data)
     assert exc.value.kind == "InvalidDataByte"
     assert exc.value.byte == 0x80
 
     # Disallowed system realtime byte in SMF
     bad_status = _build_smf(0, 1, 480, [b"\x00\xf8\x00\xff\x2f\x00"])
-    with pytest.raises(MidiError) as exc:
+    with raises(MidiError) as exc:
         parse_smf(bad_status)
     assert exc.value.kind == "InvalidStatusByte"
     assert exc.value.status == 0xF8
@@ -263,7 +263,7 @@ def test_hostile_running_status_and_sysex_meta_bombs_rejected() -> None:
     # SysEx bomb
     sysex_len_vlq = encode_vlq(MAX_SYSEX_BYTES + 1)
     trk = b"\x00\xf0" + sysex_len_vlq + b"\x00\xff\x2f\x00"
-    with pytest.raises(MidiError) as exc:
+    with raises(MidiError) as exc:
         parse_smf(_build_smf(0, 1, 480, [trk]))
     assert exc.value.kind == "LimitExceeded"
     assert exc.value.limit == "MAX_SYSEX_BYTES"
@@ -271,26 +271,26 @@ def test_hostile_running_status_and_sysex_meta_bombs_rejected() -> None:
     # Meta bomb
     meta_len_vlq = encode_vlq(MAX_META_BYTES + 1)
     mtrk = b"\x00\xff\x01" + meta_len_vlq + b"\x00\xff\x2f\x00"
-    with pytest.raises(MidiError) as exc:
+    with raises(MidiError) as exc:
         parse_smf(_build_smf(0, 1, 480, [mtrk]))
     assert exc.value.kind == "LimitExceeded"
     assert exc.value.limit == "MAX_META_BYTES"
 
     # Missing EndOfTrack
     no_eot = _build_smf(0, 1, 480, [b"\x00\x90\x3c\x40"])
-    with pytest.raises(MidiError) as exc:
+    with raises(MidiError) as exc:
         parse_smf(no_eot)
     assert exc.value.kind == "TrackLengthMismatch"
 
     # Trailing bytes after EndOfTrack inside MTrk
     after_eot = _build_smf(0, 1, 480, [b"\x00\xff\x2f\x00\x00\x90\x3c\x40"])
-    with pytest.raises(MidiError) as exc:
+    with raises(MidiError) as exc:
         parse_smf(after_eot)
     assert exc.value.kind == "TrackLengthMismatch"
 
     # Trailing bytes after final MTrk
     trailing_file = _build_smf(0, 1, 480, [b"\x00\xff\x2f\x00"]) + b"\x01\x02"
-    with pytest.raises(MidiError) as exc:
+    with raises(MidiError) as exc:
         parse_smf(trailing_file)
     assert exc.value.kind == "InvalidTrackHeader"
 
@@ -299,73 +299,73 @@ def test_hostile_max_events_enforced() -> None:
     # 500,000 NoteOn events + EndOfTrack = 500,001 events -> MAX_EVENTS exceeded
     trk = (b"\x00\x90\x3c\x40" * MAX_EVENTS) + b"\x00\xff\x2f\x00"
     smf = _build_smf(0, 1, 480, [trk])
-    with pytest.raises(MidiError) as exc:
+    with raises(MidiError) as exc:
         parse_smf(smf)
     assert exc.value.kind == "LimitExceeded"
     assert exc.value.limit == "MAX_EVENTS"
 
 
 def test_hostile_tempo_and_mpe_guards() -> None:
-    with pytest.raises(MidiError) as exc:
+    with raises(MidiError) as exc:
         ticks_to_samples_checked(480, 0, 500_000, 48_000)
     assert exc.value.kind == "InvalidParameter"
     assert exc.value.field == "ppqn"
 
-    with pytest.raises(MidiError) as exc:
+    with raises(MidiError) as exc:
         ticks_to_samples_checked(480, 480, 0, 48_000)
     assert exc.value.kind == "InvalidParameter"
     assert exc.value.field == "us_per_quarter"
 
-    with pytest.raises(MidiError) as exc:
+    with raises(MidiError) as exc:
         ticks_to_samples_checked(480, 480, 500_000, 0)
     assert exc.value.kind == "InvalidParameter"
     assert exc.value.field == "sample_rate_hz"
 
-    with pytest.raises(MidiError) as exc:
+    with raises(MidiError) as exc:
         ticks_to_samples_checked(U64_MAX, 1, 16_777_215, 384_000)
     assert exc.value.kind == "ArithmeticOverflow"
 
-    with pytest.raises(MidiError) as exc:
+    with raises(MidiError) as exc:
         ticks_to_micros_checked(U64_MAX, 1, 16_777_215)
     assert exc.value.kind == "ArithmeticOverflow"
 
-    with pytest.raises(MidiError) as exc:
+    with raises(MidiError) as exc:
         micros_to_ticks_checked(U64_MAX, 32_767, 1)
     assert exc.value.kind == "ArithmeticOverflow"
 
-    with pytest.raises(MidiError) as exc:
+    with raises(MidiError) as exc:
         samples_to_ticks_checked(U64_MAX, 32_767, 1, 1)
     assert exc.value.kind == "ArithmeticOverflow"
 
     for bad in (float("nan"), float("inf"), float("-inf"), 0.0, -120.0):
-        with pytest.raises(MidiError):
+        with raises(MidiError):
             bpm_to_us_per_quarter(bad)
-        with pytest.raises(MidiError):
+        with raises(MidiError):
             mpe_note_frequency_hz(69, 8192, 48, bad)
 
     for bad in (float("nan"), float("inf"), float("-inf")):
-        with pytest.raises(MidiError):
+        with raises(MidiError):
             semitones_to_pitch_bend_14(bad, 48)
-        with pytest.raises(MidiError):
+        with raises(MidiError):
             encode_meend_glide(1, bad, 0.0, 48, 8, 10)
-        with pytest.raises(MidiError):
+        with raises(MidiError):
             encode_meend_glide(1, 0.0, bad, 48, 8, 10)
 
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         semitones_to_pitch_bend_14(0.0, 0)
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         mpe_pitch_bend_cents_x1000(16_384, 48)
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         mpe_pitch_bend_cents_x1000(8_192, 97)
 
     # Overlapping MPE zones rejected
     lower = MpeZoneConfig.new(MpeZoneKind.Lower, 8)
     upper = MpeZoneConfig.new(MpeZoneKind.Upper, 7)
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         MpeConfiguration.new(lower, upper)
 
     # Non-monotonic tempo changes rejected
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         TempoMap.new(
             480,
             [
@@ -379,14 +379,14 @@ def test_hostile_tempo_and_mpe_guards() -> None:
         TempoChange(tick=i, microseconds_per_quarter=500_000)
         for i in range(MAX_TEMPO_CHANGES + 1)
     ]
-    with pytest.raises(MidiError) as exc:
+    with raises(MidiError) as exc:
         TempoMap.new(480, too_many)
     assert exc.value.kind == "LimitExceeded"
     assert exc.value.limit == "MAX_TEMPO_CHANGES"
 
     # Reject invalid ChannelMessage passed to encode_smf / MpeProcessor
     proc = MpeProcessor.new(MpeConfiguration.default_lower_15())
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         proc.process_message(ChannelMessage.NoteOn(channel=16, note=60, velocity=100))
 
     bad_file = MidiFile(
@@ -409,14 +409,14 @@ def test_hostile_tempo_and_mpe_guards() -> None:
             )
         ],
     )
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         encode_smf(bad_file)
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         MetaEvent.SetTempo(microseconds_per_quarter=0).to_raw()
 
 
 def test_hostile_review_regressions_meend_nrpn_and_meta() -> None:
-    with pytest.raises(MidiError) as exc:
+    with raises(MidiError) as exc:
         encode_meend_glide(1, 0.0, 2.0, 48, 0, 10)
     assert exc.value.kind == "InvalidParameter"
     assert exc.value.field == "steps"
@@ -468,21 +468,21 @@ def test_hostile_review_regressions_meend_nrpn_and_meta() -> None:
 
     # SMF 1.0 Meta validation & from_raw <-> to_raw symmetry
     bad_meta_smf = _build_smf(0, 1, 480, [b"\x00\xff\x80\x00\x00\xff\x2f\x00"])
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         parse_smf(bad_meta_smf)
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         MidiEventKind.Meta(meta_type=0x80, data=b"").validate()
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         MetaEvent.from_raw(0x80, b"")
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         MetaEvent.Other(meta_type=0x80, data=b"").to_raw()
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         MetaEvent.from_raw(0x59, b"\x10\x00")
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         MetaEvent.from_raw(0x59, b"\x00\x02")
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         MetaEvent.from_raw(0x59, b"\x00")
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         MetaEvent.from_raw(0x58, bytes([4, 2, 24]))
 
     ks = MetaEvent.from_raw(0x59, b"\xfd\x01")
@@ -493,84 +493,84 @@ def test_hostile_review_regressions_meend_nrpn_and_meta() -> None:
 
 def test_python_bool_rejection_and_integer_width_bounds() -> None:
     for b in (True, False):
-        with pytest.raises(MidiError):
+        with raises(MidiError):
             encode_vlq(b)
-        with pytest.raises(MidiError):
+        with raises(MidiError):
             validate_channel(b)
-        with pytest.raises(MidiError):
+        with raises(MidiError):
             validate_data7("note", b)
-        with pytest.raises(MidiError):
+        with raises(MidiError):
             validate_pitch_bend_14(b)
-        with pytest.raises(MidiError):
+        with raises(MidiError):
             validate_ppqn(b)
-        with pytest.raises(MidiError):
+        with raises(MidiError):
             validate_tempo_us(b)
-        with pytest.raises(MidiError):
+        with raises(MidiError):
             validate_sample_rate(b)
-        with pytest.raises(MidiError):
+        with raises(MidiError):
             validate_bend_range(b)
-        with pytest.raises(MidiError):
+        with raises(MidiError):
             mpe_pitch_bend_cents_x1000(b, 48)
-        with pytest.raises(MidiError):
+        with raises(MidiError):
             mpe_pitch_bend_cents_x1000(8192, b)
-        with pytest.raises(MidiError):
+        with raises(MidiError):
             mpe_note_frequency_hz(b, 8192, 48, 440.0)
-        with pytest.raises(MidiError):
+        with raises(MidiError):
             mpe_note_frequency_hz(69, 8192, 48, b)
-        with pytest.raises(MidiError):
+        with raises(MidiError):
             semitones_to_pitch_bend_14(b, 48)
-        with pytest.raises(MidiError):
+        with raises(MidiError):
             bpm_to_us_per_quarter(b)
-        with pytest.raises(MidiError):
+        with raises(MidiError):
             ticks_to_micros_checked(b, 480, 500_000)
-        with pytest.raises(MidiError):
+        with raises(MidiError):
             encode_meend_glide(1, 0.0, 1.0, 48, b, 10)
 
     # Explicit u8/u16/u32/u64 bounds
     for bad_u8 in (-1, 256):
-        with pytest.raises(MidiError):
+        with raises(MidiError):
             validate_channel(bad_u8)
-        with pytest.raises(MidiError):
+        with raises(MidiError):
             validate_data7("note", bad_u8)
-        with pytest.raises(MidiError):
+        with raises(MidiError):
             validate_bend_range(bad_u8)
     for bad_u16 in (-1, 65536):
-        with pytest.raises(MidiError):
+        with raises(MidiError):
             validate_pitch_bend_14(bad_u16)
-        with pytest.raises(MidiError):
+        with raises(MidiError):
             validate_ppqn(bad_u16)
     for bad_u32 in (-1, 1 << 32):
-        with pytest.raises(MidiError):
+        with raises(MidiError):
             encode_vlq(bad_u32)
-        with pytest.raises(MidiError):
+        with raises(MidiError):
             validate_tempo_us(bad_u32)
-        with pytest.raises(MidiError):
+        with raises(MidiError):
             validate_sample_rate(bad_u32)
     for bad_u64 in (-1, 1 << 64):
-        with pytest.raises(MidiError):
+        with raises(MidiError):
             ticks_to_micros_checked(bad_u64, 480, 500_000)
 
 
 def test_python_huge_int_overflow_and_ftz_canonicalization() -> None:
     # Huge int causing OverflowError in float() and >4300-digit int-to-str limit
     huge = 10**5000
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         bpm_to_us_per_quarter(huge)
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         mpe_note_frequency_hz(69, 8192, 48, huge)
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         semitones_to_pitch_bend_14(huge, 48)
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         encode_vlq(huge)
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         ticks_to_micros_checked(huge, 480, 500_000)
 
     # Non-byte inputs rejected fail-closed
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         decode_vlq("00")  # type: ignore[arg-type]
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         parse_smf("MThd")  # type: ignore[arg-type]
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         encode_vlq_into(0, [])  # type: ignore[arg-type]
 
     # FTZ 1.0e-30 + -0.0 -> +0.0
@@ -585,7 +585,7 @@ def test_python_huge_int_overflow_and_ftz_canonicalization() -> None:
     assert bend_zero == 0.0 and math.copysign(1.0, bend_zero) > 0.0
 
     # Subnormal a4_hz flushes to 0.0 and is rejected
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         mpe_note_frequency_hz(69, 8192, 48, 1.0e-35)
 
 
@@ -618,10 +618,10 @@ def test_hostile_tempomap_validates_midi_file_and_defensive_copies() -> None:
         division=TimeDivision.TicksPerQuarter(480),
         tracks=[MidiTrack(events=[])],
     )
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         TempoMap.from_midi_file(bad_file)
 
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         TempoMap.from_midi_file(None)  # type: ignore[arg-type]
 
     # Coercing mutable bytearray payloads to immutable bytes
@@ -651,5 +651,5 @@ def test_hostile_tempomap_validates_midi_file_and_defensive_copies() -> None:
     assert len(mf.tracks) == 1
     assert len(mf.tracks[0].events) == 1
 
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         TempoMap.new(480, bytearray())  # type: ignore[arg-type]

@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <AssemblyName>CodingAdventures.TestBootstrap.FSharp.Cli</AssemblyName>
+    <RootNamespace>CodingAdventures.TestBootstrap.FSharp.Cli</RootNamespace>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="Program.fs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../CodingAdventures.TestBootstrap.FSharp.fsproj" />
+  </ItemGroup>
+</Project>

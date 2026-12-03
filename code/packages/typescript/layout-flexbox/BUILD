@@ -1,6 +1,9 @@
+# build-tool: deps=typescript/test-bootstrap
 npm ci --prefix ../test-bootstrap --silent
 npm run build --prefix ../test-bootstrap
-cd ../layout-ir && npm ci --quiet
-cd ../layout-text-measure-estimated && npm ci --quiet
-npm ci --quiet
-npx vitest run --coverage
+npm ci --prefix ../layout-ir --silent
+npm run build --prefix ../layout-ir
+npm ci --prefix ../layout-text-measure-estimated --silent
+npm ci --silent
+npm run build
+npm test

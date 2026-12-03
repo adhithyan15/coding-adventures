@@ -5,10 +5,9 @@ Runs 50+ programs on both simulators and asserts identical final state.
 
 from __future__ import annotations
 
-import pytest
+from mos6502_simulator import MOS6502Simulator
 
 from mos6502_gatelevel import MOS6502GateLevelSimulator
-from mos6502_simulator import MOS6502Simulator
 
 
 def both(program: bytes, origin: int = 0x0000):

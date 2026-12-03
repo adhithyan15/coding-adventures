@@ -1,12 +1,15 @@
+# build-tool: deps=typescript/test-bootstrap
 npm ci --prefix ../test-bootstrap --silent
 npm run build --prefix ../test-bootstrap
-cd ../hash-map && npm ci --quiet
-cd ../hash-set && npm ci --quiet
-cd ../heap && npm ci --quiet && npm run build --silent
-cd ../hyperloglog && npm ci --quiet
-cd ../in-memory-data-store-engine && npm ci --quiet
-cd ../in-memory-data-store-protocol && npm ci --quiet
-cd ../resp-protocol && npm ci --quiet
-cd ../skip-list && npm ci --quiet
-npm ci --quiet
-npx vitest run --coverage
+npm ci --prefix ../hash-map --silent
+npm ci --prefix ../hash-set --silent
+npm ci --prefix ../heap --silent
+npm run build --prefix ../heap
+npm ci --prefix ../hyperloglog --silent
+npm ci --prefix ../resp-protocol --silent
+npm ci --prefix ../in-memory-data-store-protocol --silent
+npm ci --prefix ../skip-list --silent
+npm ci --prefix ../in-memory-data-store-engine --silent
+npm ci --silent
+npm run build
+npm test

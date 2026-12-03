@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import math
+import tempfile
 import wave
 from io import BytesIO
 from pathlib import Path
 
-import pytest
+from _harness import parametrize, raises
 from note_frequency import parse_note
 
 from note_audio import (
@@ -156,7 +157,7 @@ def test_speaker_gain_scales_pressure_linearly() -> None:
 
 def test_rendered_note_frequency_validates() -> None:
     chain = render_note_to_sound_chain("A4", duration_seconds=0.001)
-    with pytest.raises(ValueError, match="frequency_hz"):
+    with raises(ValueError, match="frequency_hz"):
         RenderedNote(
             note_event=chain.note_event,
             frequency_hz=0.0,
@@ -180,17 +181,18 @@ def test_to_wav_bytes_round_trip() -> None:
         assert wav_file.getnframes() == chain.pcm_buffer.sample_count()
 
 
-def test_write_wav_writes_the_same_bytes(tmp_path: Path) -> None:
+def test_write_wav_writes_the_same_bytes() -> None:
     pcm_buffer = PCMBuffer((0,), PCMFormat(sample_rate_hz=8.0))
-    output_path = tmp_path / "tone.wav"
+    with tempfile.TemporaryDirectory() as tmpdir:
+        output_path = Path(tmpdir) / "tone.wav"
 
-    returned_path = write_wav(output_path, pcm_buffer)
+        returned_path = write_wav(output_path, pcm_buffer)
 
-    assert returned_path == output_path
-    assert output_path.read_bytes() == to_wav_bytes(pcm_buffer)
+        assert returned_path == output_path
+        assert output_path.read_bytes() == to_wav_bytes(pcm_buffer)
 
 
-@pytest.mark.parametrize(
+@parametrize(
     ("note", "message"),
     [
         ("H4", "Invalid note"),
@@ -198,21 +200,21 @@ def test_write_wav_writes_the_same_bytes(tmp_path: Path) -> None:
     ],
 )
 def test_render_rejects_invalid_notes(note: object, message: str) -> None:
-    with pytest.raises(ValueError, match=message):
+    with raises(ValueError, match=message):
         render_note_to_sound_chain(note, duration_seconds=1.0)
 
 
 def test_render_rejects_nyquist_violation() -> None:
-    with pytest.raises(ValueError, match="below Nyquist"):
+    with raises(ValueError, match="below Nyquist"):
         render_note_to_sound_chain("A4", duration_seconds=1.0, sample_rate_hz=800.0)
 
 
 def test_render_rejects_oversized_sample_budget() -> None:
-    with pytest.raises(ValueError, match="above max_sample_count"):
+    with raises(ValueError, match="above max_sample_count"):
         render_note_to_sound_chain("A4", duration_seconds=1.0, max_sample_count=10)
 
 
-@pytest.mark.parametrize(
+@parametrize(
     ("kwargs", "message"),
     [
         ({"duration_seconds": -1.0}, "duration_seconds"),
@@ -237,20 +239,20 @@ def test_render_rejects_invalid_numeric_inputs(
 ) -> None:
     render_kwargs: dict[str, object] = {"duration_seconds": 1.0}
     render_kwargs.update(kwargs)
-    with pytest.raises(ValueError, match=message):
+    with raises(ValueError, match=message):
         render_note_to_sound_chain("A4", **render_kwargs)
 
 
 def test_helper_validation_branches() -> None:
     from note_audio.note_audio import _finite_float, _non_negative_int
 
-    with pytest.raises(ValueError, match="test must be finite"):
+    with raises(ValueError, match="test must be finite"):
         _finite_float("test", float("nan"))
-    with pytest.raises(ValueError, match="test must be >= 0"):
+    with raises(ValueError, match="test must be >= 0"):
         _non_negative_int("test", -5)
 
 
-@pytest.mark.parametrize(
+@parametrize(
     ("kwargs", "message"),
     [
         ({"sample_rate_hz": 0.0}, "sample_rate_hz"),
@@ -263,11 +265,11 @@ def test_pcm_format_rejects_unsupported_v1_shapes(
     kwargs: dict[str, object],
     message: str,
 ) -> None:
-    with pytest.raises(ValueError, match=message):
+    with raises(ValueError, match=message):
         PCMFormat(**kwargs)
 
 
-@pytest.mark.parametrize(
+@parametrize(
     ("samples", "message"),
     [
         ((True,), "PCM integer"),
@@ -279,42 +281,42 @@ def test_pcm_buffer_rejects_invalid_integer_samples(
     samples: tuple[object, ...],
     message: str,
 ) -> None:
-    with pytest.raises(ValueError, match=message):
+    with raises(ValueError, match=message):
         PCMBuffer(samples, PCMFormat())
 
 
 def test_pcm_buffer_rejects_invalid_metadata_and_indexes() -> None:
-    with pytest.raises(ValueError, match="pcm_format"):
+    with raises(ValueError, match="pcm_format"):
         PCMBuffer((0,), object())  # type: ignore[arg-type]
-    with pytest.raises(ValueError, match="clipped_sample_count"):
+    with raises(ValueError, match="clipped_sample_count"):
         PCMBuffer((0,), PCMFormat(), clipped_sample_count=-1)
 
     buffer = PCMBuffer((0,), PCMFormat())
-    with pytest.raises(ValueError, match="index"):
+    with raises(ValueError, match="index"):
         buffer.time_at(1)
-    with pytest.raises(ValueError, match="index"):
+    with raises(ValueError, match="index"):
         buffer.time_at(True)  # type: ignore[arg-type]
 
 
 def test_dac_and_encoder_reject_invalid_inputs() -> None:
-    with pytest.raises(ValueError, match="sample"):
+    with raises(ValueError, match="sample"):
         float_to_pcm16(math.nan)
-    with pytest.raises(ValueError, match="sample_buffer"):
+    with raises(ValueError, match="sample_buffer"):
         encode_sample_buffer(object())  # type: ignore[arg-type]
-    with pytest.raises(ValueError, match="pcm_buffer"):
+    with raises(ValueError, match="pcm_buffer"):
         ZeroOrderHoldDACSignal(object())  # type: ignore[arg-type]
 
     dac = ZeroOrderHoldDACSignal(PCMBuffer((0,), PCMFormat()))
-    with pytest.raises(ValueError, match="time_seconds"):
+    with raises(ValueError, match="time_seconds"):
         dac.value_at(math.inf)
 
 
 def test_wav_output_rejects_non_integer_sample_rates_and_bad_buffers() -> None:
     pcm_buffer = PCMBuffer((0,), PCMFormat(sample_rate_hz=44_100.5))
 
-    with pytest.raises(ValueError, match="integer-valued"):
+    with raises(ValueError, match="integer-valued"):
         to_wav_bytes(pcm_buffer)
-    with pytest.raises(ValueError, match="pcm_buffer"):
+    with raises(ValueError, match="pcm_buffer"):
         to_wav_bytes(object())  # type: ignore[arg-type]
 
 

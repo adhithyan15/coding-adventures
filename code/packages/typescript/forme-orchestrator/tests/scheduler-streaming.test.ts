@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "./test-helpers.js";
 import { KERNEL_API_VERSION, Kinds, streamOf } from "@coding-adventures/forme-types";
 import {
   createCancellationTokenSource,
@@ -596,10 +596,11 @@ describe("live stream scheduler integration", () => {
     await orchestrator.dispose();
   });
 
-  it.each([
+  for (const scenario of [
     { label: "fatal", recoverable: false, expectedOutcome: "failed" as const },
     { label: "recoverable best-effort", recoverable: true, expectedOutcome: "partial" as const },
-  ])("preserves buffered prefixes and attributes a $label source error once", async scenario => {
+  ]) {
+    it(`preserves buffered prefixes and attributes a ${scenario.label} source error once`, async () => {
     const failure = new StageError({
       code: "SOURCE_END",
       message: "source failed after its prefix",
@@ -663,7 +664,8 @@ describe("live stream scheduler integration", () => {
     expect(result.errors[0]).toMatchObject({ instanceId: "source", code: "SOURCE_END" });
     expect(result.stages.map(stage => stage.outcome)).toEqual(["failed", "skipped", "skipped"]);
     await orchestrator.dispose();
-  });
+    });
+  }
 
   it("restores a scheduler-promoted per-item stream on the second run", async () => {
     const cache = memoryCache();
@@ -733,9 +735,8 @@ describe("live stream scheduler integration", () => {
     await orchestrator.dispose();
   });
 
-  it.each(["null result", "throwing done getter"])(
-    "attributes a hostile iterator $s to its source without hanging unclaimed branches",
-    async variant => {
+  for (const variant of ["null result", "throwing done getter"]) {
+    it(`attributes a hostile iterator ${variant} to its source without hanging unclaimed branches`, async () => {
       const source = defineStage({
         name: `@test/hostile-${variant.replaceAll(" ", "-")}`,
         version: "0.1.0",
@@ -791,8 +792,8 @@ describe("live stream scheduler integration", () => {
       expect(result.errors[0]!.instanceId).toBe("source");
       expect(result.stages.map(stage => stage.outcome)).toEqual(["failed", "skipped"]);
       await orchestrator.dispose();
-    },
-  );
+    });
+  }
 
   it("keeps external cancellation during an active source pull classified as cancelled", async () => {
     const cancellation = createCancellationTokenSource();
