@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import pytest
-
 from interpreter_ir import IIRFunction, IIRInstr
 
 
@@ -47,7 +45,6 @@ def make_function(
 # Fixtures
 # ---------------------------------------------------------------------------
 
-@pytest.fixture
 def add_fn():
     """add(a, b) — both params always u8, 1,000,000 calls each."""
     return make_function(
@@ -62,7 +59,6 @@ def add_fn():
     )
 
 
-@pytest.fixture
 def fibonacci_fn():
     """fibonacci(n) — n always u8, 1,048,576 calls."""
     return make_function(
@@ -76,7 +72,6 @@ def fibonacci_fn():
     )
 
 
-@pytest.fixture
 def mixed_fn():
     """format_value(s) — s is polymorphic (u8 + str)."""
     return make_function(
@@ -88,7 +83,6 @@ def mixed_fn():
     )
 
 
-@pytest.fixture
 def never_called_fn():
     """A function that was defined but never executed."""
     return make_function(
@@ -100,7 +94,6 @@ def never_called_fn():
     )
 
 
-@pytest.fixture
 def typed_fn():
     """A function whose parameters are already typed."""
     return make_function(
@@ -114,7 +107,6 @@ def typed_fn():
     )
 
 
-@pytest.fixture
 def no_loader_fn():
     """A function with untyped params but no load_mem [arg[N]] instructions."""
     return make_function(

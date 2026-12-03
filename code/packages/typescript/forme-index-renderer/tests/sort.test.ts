@@ -2,7 +2,7 @@
  * sort.test.ts — comparators.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { sortItems, type IndexItem } from "../src/index.js";
 
 const items: IndexItem[] = [

@@ -20,7 +20,7 @@ TestRegressions             Previously-working tests are not broken
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 from macsyma_compiler import compile_macsyma
 from macsyma_parser import parse_macsyma
 from symbolic_ir import (
@@ -160,7 +160,7 @@ class TestWhile:
 
     def test_while_wrong_arity_raises(self) -> None:
         vm = VM(_sb())
-        with pytest.raises(TypeError, match="While expects 2 arguments"):
+        with raises(TypeError, match="While expects 2 arguments"):
             vm.eval(IRApply(WHILE, (TRUE,)))
 
     def test_while_exceeds_iteration_limit(self) -> None:
@@ -172,7 +172,7 @@ class TestWhile:
             vm = VM(_yb())
             # `while true do 1` — infinite loop, hits the cap at 5 iters
             expr = IRApply(WHILE, (TRUE, ONE))
-            with pytest.raises(RuntimeError, match="While loop exceeded"):
+            with raises(RuntimeError, match="While loop exceeded"):
                 vm.eval(expr)
         finally:
             _hmod.MAX_LOOP_ITERATIONS = old_limit
@@ -276,7 +276,7 @@ class TestForRange:
 
     def test_for_range_wrong_arity_raises(self) -> None:
         vm = VM(_sb())
-        with pytest.raises(TypeError, match="ForRange expects 5 arguments"):
+        with raises(TypeError, match="ForRange expects 5 arguments"):
             vm.eval(IRApply(FOR_RANGE, (IRSymbol("i"), ONE)))
 
     def test_for_range_exceeds_iteration_limit(self) -> None:
@@ -290,7 +290,7 @@ class TestForRange:
             var = IRSymbol("i")
             body = IRSymbol("i")
             expr = IRApply(FOR_RANGE, (var, ONE, ONE, IRInteger(1000), body))
-            with pytest.raises(RuntimeError, match="ForRange loop exceeded"):
+            with raises(RuntimeError, match="ForRange loop exceeded"):
                 vm.eval(expr)
         finally:
             _hmod.MAX_LOOP_ITERATIONS = old_limit
@@ -378,7 +378,7 @@ class TestForEach:
 
     def test_for_each_wrong_arity_raises(self) -> None:
         vm = VM(_sb())
-        with pytest.raises(TypeError, match="ForEach expects 3 arguments"):
+        with raises(TypeError, match="ForEach expects 3 arguments"):
             vm.eval(IRApply(FOR_EACH, (IRSymbol("x"),)))
 
 
@@ -521,7 +521,7 @@ class TestBlock:
         vm = VM(_yb())
         bad_local = IRInteger(5)  # not a symbol or Assign
         expr = IRApply(BLOCK, (IRApply(LIST, (bad_local,)), IRInteger(1)))
-        with pytest.raises(TypeError, match="Block: invalid local declaration"):
+        with raises(TypeError, match="Block: invalid local declaration"):
             vm.eval(expr)
 
 
@@ -537,13 +537,13 @@ class TestReturn:
         """Return raises _ReturnSignal when evaluated outside a block."""
         vm = VM(_yb())
         expr = IRApply(RETURN, (IRInteger(42),))
-        with pytest.raises(_ReturnSignal) as exc_info:
+        with raises(_ReturnSignal) as exc_info:
             vm.eval(expr)
         assert exc_info.value.value == IRInteger(42)
 
     def test_return_wrong_arity_raises(self) -> None:
         vm = VM(_sb())
-        with pytest.raises(TypeError, match="Return expects 1 argument"):
+        with raises(TypeError, match="Return expects 1 argument"):
             vm.eval(IRApply(RETURN, ()))
 
     def test_return_value_is_evaluated_before_signal(self) -> None:
@@ -551,7 +551,7 @@ class TestReturn:
         vm = VM(_yb())
         # Return(1 + 1)  →  _ReturnSignal(2)
         expr = IRApply(RETURN, (IRApply(ADD, (ONE, ONE)),))
-        with pytest.raises(_ReturnSignal) as exc_info:
+        with raises(_ReturnSignal) as exc_info:
             vm.eval(expr)
         assert exc_info.value.value == IRInteger(2)
 

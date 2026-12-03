@@ -10,7 +10,7 @@ Tests are organised in three classes:
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -248,7 +248,7 @@ class TestViewIntegration:
         conn.execute("CREATE VIEW v AS SELECT id FROM customers")
         conn.execute("DROP VIEW v")
         # After dropping, SELECT from the view should fail with an unknown-table error.
-        with pytest.raises(OperationalError):
+        with raises(OperationalError):
             conn.execute("SELECT id FROM v").fetchall()
 
     def test_create_view_if_not_exists_is_idempotent(self) -> None:
@@ -316,7 +316,7 @@ class TestViewErrors:
     def test_drop_nonexistent_view_raises(self) -> None:
         """DROP VIEW on an unknown view (without IF EXISTS) must raise."""
         conn = _make_conn()
-        with pytest.raises(Exception, match="no such view"):
+        with raises(Exception, match="no such view"):
             conn.execute("DROP VIEW nonexistent")
 
     def test_create_view_duplicate_raises(self) -> None:
@@ -326,7 +326,7 @@ class TestViewErrors:
         conn = _make_conn()
         conn.execute("CREATE TABLE t (id INTEGER)")
         conn.execute("CREATE VIEW v AS SELECT id FROM t")
-        with pytest.raises(ProgrammingError, match="already exists"):
+        with raises(ProgrammingError, match="already exists"):
             conn.execute("CREATE VIEW v AS SELECT id FROM t")
 
     def test_view_not_visible_after_drop(self) -> None:
@@ -339,5 +339,5 @@ class TestViewErrors:
         conn.execute("CREATE VIEW v AS SELECT id FROM t")
         assert conn.execute("SELECT id FROM v").fetchall() == [(1,)]
         conn.execute("DROP VIEW v")
-        with pytest.raises(OperationalError):
+        with raises(OperationalError):
             conn.execute("SELECT id FROM v").fetchall()

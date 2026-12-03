@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 from conftest import assert_valid, cell_counts
 from hardware_vm import HnlSimulator
 
@@ -36,9 +36,9 @@ def test_passthrough_and_fanout_get_buf() -> None:
 def test_width_mismatch_and_duplicate_port() -> None:
     b = NetlistBuilder("t")
     b.input("x")
-    with pytest.raises(ValueError):
+    with raises(ValueError):
         b.input("x")
-    with pytest.raises(ValueError):
+    with raises(ValueError):
         b.output("o", 2).drive([b.const(0)])
 
 

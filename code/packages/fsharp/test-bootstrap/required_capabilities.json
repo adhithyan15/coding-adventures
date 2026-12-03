@@ -3,5 +3,5 @@
   "version": 1,
   "package": "fsharp/test-bootstrap",
   "capabilities": [],
-  "justification": "Pure in-memory library. The F# binding performs no filesystem, process, environment, clock or network access; the tests read the committed pbt-v1 fixture, which the build tool declares as a repository input."
+  "justification": "Pure in-memory library. The F# binding performs no filesystem, process, environment, clock or network access; the standalone CLI and tests read the committed test-bootstrap-v1, pbt-v1, and fuzz-v1 fixtures, which the build tool declares as repository inputs."
 }

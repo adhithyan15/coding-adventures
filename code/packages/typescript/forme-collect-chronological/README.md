@@ -121,7 +121,7 @@ doesn't supply one:
 ## Tests
 
 ```
-npx vitest run --coverage
+npm test
 ```
 
 Coverage target 90%+ line. See `tests/slug.test.ts` for the slug

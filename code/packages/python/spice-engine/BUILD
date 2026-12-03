@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../device-physics -e ../mosfet-models -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/test-bootstrap,python/device-physics,python/mosfet-models
+PYTHONPATH="src:../test-bootstrap/src:../device-physics/src:../mosfet-models/src" python3 tests/run_tests.py

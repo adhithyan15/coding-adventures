@@ -8,7 +8,7 @@ unevaluated — the CAS never claims to have integrated what it didn't.
 
 from __future__ import annotations
 
-import pytest
+from _harness import fixture, raises
 from symbolic_ir import (
     ADD,
     COS,
@@ -31,7 +31,7 @@ from symbolic_ir import (
 from symbolic_vm import VM, SymbolicBackend
 
 
-@pytest.fixture
+@fixture
 def vm() -> VM:
     return VM(SymbolicBackend())
 
@@ -336,7 +336,7 @@ def test_integrate_non_symbol_variable_unevaluated(vm: VM) -> None:
 
 
 def test_integrate_wrong_arity_raises(vm: VM) -> None:
-    with pytest.raises(TypeError, match="Integrate expects 2 or 4 arguments"):
+    with raises(TypeError, match="Integrate expects 2 or 4 arguments"):
         vm.eval(IRApply(INTEGRATE, (X,)))
 
 

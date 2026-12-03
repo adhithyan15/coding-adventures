@@ -699,7 +699,16 @@
       text-transform: uppercase;
     }
 
-    .card-arrow { color: var(--signal-ink); font-size: 1rem; }
+    /* The decorative arrow is generated, not marked up: it saves ~50 bytes on each of
+       29 cards (page weight sets first paint) and the empty alternative text keeps it
+       out of the accessibility tree. The plain declaration is the fallback for
+       engines without the alt-text syntax. */
+    .card-top::after {
+      content: "↗";
+      content: "↗" / "";
+      color: var(--signal-ink);
+      font-size: 1rem;
+    }
 
     .lab-card h3 {
       margin: 50px 0 10px;

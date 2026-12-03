@@ -1,9 +1,10 @@
 """Tests for top-level HIR container, the canonical 4-bit-adder example, and JSON round-trip."""
 
 import json
+import tempfile
 from pathlib import Path
 
-import pytest
+from _harness import raises
 
 from hdl_ir import (
     HIR,
@@ -78,11 +79,12 @@ def test_adder4_json_string_round_trip():
     assert rt.modules["adder4"].cont_assigns == hir.modules["adder4"].cont_assigns
 
 
-def test_adder4_json_file_round_trip(tmp_path: Path):
+def test_adder4_json_file_round_trip():
     hir = make_adder4()
-    p = tmp_path / "adder4.json"
-    hir.to_json(p)
-    rt = HIR.from_json(p)
+    with tempfile.TemporaryDirectory() as tmp:
+        p = Path(tmp) / "adder4.json"
+        hir.to_json(p)
+        rt = HIR.from_json(p)
     assert rt.top == hir.top
 
 
@@ -93,13 +95,13 @@ def test_json_format_marker_is_HIR():
 
 
 def test_from_dict_rejects_non_hir():
-    with pytest.raises(ValueError, match="not an HIR"):
+    with raises(ValueError, match="not an HIR"):
         HIR.from_dict({"format": "something_else", "top": "x", "modules": {}})
 
 
 def test_from_dict_rejects_major_version_mismatch():
     bad = {"format": "HIR", "version": "99.0.0", "top": "x", "modules": {"x": {"name": "x"}}}
-    with pytest.raises(ValueError, match="major version"):
+    with raises(ValueError, match="major version"):
         HIR.from_dict(bad)
 
 
@@ -167,12 +169,12 @@ def test_provenance_preserved_through_json():
 
 
 def test_source_location_invalid_line():
-    with pytest.raises(ValueError, match="line"):
+    with raises(ValueError, match="line"):
         SourceLocation("a.v", 0, 1)
 
 
 def test_source_location_invalid_column():
-    with pytest.raises(ValueError, match="column"):
+    with raises(ValueError, match="column"):
         SourceLocation("a.v", 1, 0)
 
 
@@ -195,11 +197,12 @@ def test_module_find_net_when_present():
 # ---- JSON output is human-readable ----
 
 
-def test_json_output_is_indented(tmp_path: Path):
+def test_json_output_is_indented():
     hir = make_adder4()
-    p = tmp_path / "x.json"
-    hir.to_json(p)
-    text = p.read_text()
+    with tempfile.TemporaryDirectory() as tmp:
+        p = Path(tmp) / "x.json"
+        hir.to_json(p)
+        text = p.read_text()
     # Should have at least one line break per top-level field; trivially true for indent=2
     assert "\n" in text
     parsed = json.loads(text)
