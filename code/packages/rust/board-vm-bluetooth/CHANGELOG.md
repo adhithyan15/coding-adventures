@@ -11,11 +11,13 @@
   path, but actual macOS execution remains pending. Every reentrant retain or
   data-allocation boundary repeats typed admission checks, so terminal queue
   overflow still wins over a simultaneous selected-characteristic change.
-  Reopen coverage starts from an actually pending timed-out write and verifies
-  its detached delegate cannot settle the new link's flight. The selector has
-  no write ID, so this guarantees one outstanding write per live registration
-  and does not claim protection against duplicate or cross-registration
-  callbacks.
+  Separate identity-only and overflow-plus-replacement controls assert that
+  stale characteristic retain, NSData allocation, and send do not occur.
+  Reopen coverage starts from an actually pending timed-out write, confirms a
+  new flight ID, and verifies its detached delegate cannot settle that flight.
+  The selector has no write ID, so this guarantees one outstanding write per
+  live registration and does not claim protection against duplicate or
+  cross-registration callbacks.
 - Bound queued CoreBluetooth notifications to 4,096 bytes per item, 4,096
   queued bytes, and 4,096 items per link. Notifications from an unselected
   peripheral or characteristic are ignored, and admission limits are checked

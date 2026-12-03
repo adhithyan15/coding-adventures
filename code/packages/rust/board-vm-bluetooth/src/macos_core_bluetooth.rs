@@ -2952,7 +2952,9 @@ fn run_write_completion_tests() -> Result<(), String> {
         {
             return Err("reopened link did not establish its pending write".to_string());
         }
-        let reopened_flight = state.write_flight.callback_id();
+        let Some(reopened_flight) = state.write_flight.callback_id() else {
+            return Err("reopened write has no active native flight".to_string());
+        };
         dispatch(
             old_delegate,
             sel("peripheral:didWriteValueForCharacteristic:error:"),
@@ -2960,7 +2962,7 @@ fn run_write_completion_tests() -> Result<(), String> {
             old_characteristic,
             foreign_error,
         );
-        if state.write_flight.callback_id() != reopened_flight
+        if state.write_flight.callback_id() != Some(reopened_flight)
             || state
                 .with(|value| value.error_message.is_some())
                 .unwrap_or(true)
@@ -3092,6 +3094,46 @@ fn run_write_completion_tests() -> Result<(), String> {
         objc_release(peripheral);
         objc_release(characteristic);
         objc_release(manager);
+
+        let (mut link, peripheral, characteristic, manager, state) = new_write_test_link()?;
+        let counted = msg!(synthetic_counted_characteristic_class()? as Id, "new");
+        let replacement = msg!(objc_getClass(c_string("NSObject").as_ptr()) as Id, "new");
+        if counted == NIL || replacement == NIL {
+            objc_release(counted);
+            objc_release(replacement);
+            return Err("could not create identity-only retain-reentry fixture values".to_string());
+        }
+        let owned_counted = retain(counted);
+        let old = state
+            .with_mut(|value| std::mem::replace(&mut value.write_characteristic, owned_counted))
+            .ok_or_else(|| "identity-only fixture state was borrowed".to_string())?;
+        objc_release(old);
+        WRITE_TEST_CHARACTERISTIC_RETAINS.with(|counter| counter.set(0));
+        WRITE_TEST_DATA_ALLOCATIONS.with(|count| count.set(0));
+        WRITE_TEST_REPLACEMENT_CHARACTERISTIC.with(|slot| slot.set(replacement));
+        WRITE_TEST_REPLACE_ON_RETAIN.with(|flag| flag.set(true));
+        WRITE_TEST_OVERFLOW_ON_RETAIN.with(|flag| flag.set(false));
+        if link.write_characteristic("6e400002-b5a3-f393-e0a9-e50e24dcca9e", &[12])
+            != Err(BluetoothTransportError::Link)
+            || WRITE_TEST_CHARACTERISTIC_RETAINS.with(std::cell::Cell::get) != 0
+            || WRITE_TEST_DATA_ALLOCATIONS.with(std::cell::Cell::get) != 0
+            || WRITE_TEST_SENDS.with(std::cell::Cell::get) != 0
+            || !state
+                .with(|value| value.write_characteristic == replacement)
+                .unwrap_or(false)
+        {
+            return Err(
+                "identity-only retain reentry did not stop before stale characteristic retain or NSData allocation"
+                    .to_string(),
+            );
+        }
+        WRITE_TEST_REPLACEMENT_CHARACTERISTIC.with(|slot| slot.set(NIL));
+        drop(link);
+        objc_release(peripheral);
+        objc_release(characteristic);
+        objc_release(manager);
+        objc_release(counted);
+        objc_release(replacement);
 
         let (mut link, peripheral, characteristic, manager, state) = new_write_test_link()?;
         WRITE_TEST_MODE.with(|mode| mode.set(1));
