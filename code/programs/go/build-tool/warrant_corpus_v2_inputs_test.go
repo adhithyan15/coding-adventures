@@ -224,11 +224,10 @@ func TestWarrantCorpusV2FixtureSelectsGeneratorAndOracle(t *testing.T) {
 			}
 		}
 	}
-	if len(warrantAdopters) != 7 || !seen["ct-compare"] || !seen["x25519"] || !seen["lzw"] || !seen["wasm-leb128"] || !seen["indian-music-theory"] || !seen["daw-timeline"] || !seen["logic-gates-basic"] {
-		t.Errorf("warrantAdopters = %v, want exactly ct-compare, x25519, lzw, wasm-leb128, indian-music-theory, daw-timeline and logic-gates-basic", warrantAdopters)
+	if len(warrantAdopters) != 8 || !seen["ct-compare"] || !seen["x25519"] || !seen["lzw"] || !seen["wasm-leb128"] || !seen["indian-music-theory"] || !seen["daw-timeline"] || !seen["logic-gates-basic"] || !seen["board-vm-crc"] {
+		t.Errorf("warrantAdopters = %v, want the seven existing adopters and board-vm-crc", warrantAdopters)
 	}
-	// The one adopter without bindings (LGE-S1c) must not put an empty path in any input list, and
-	// its spec and fixture files select the generator and the oracle.
+	// Adopters without native bindings inventories must not put an empty path in an input list.
 	for _, list := range [][]string{warrantAdopterBindings(), warrantAdopterInputs(), warrantAdopterFixtures()} {
 		for _, path := range list {
 			if path == "" {
@@ -248,6 +247,52 @@ func TestWarrantCorpusV2FixtureSelectsGeneratorAndOracle(t *testing.T) {
 	for _, changed := range []string{"", "code/specs/logic-gates-basic.warrant.draft", "code/specs/fixtures/logic-gates-basic-warrant-v20/corpus.json"} {
 		if isWarrantCorpusGenInput(changed) || isWarrantOracleInput(changed) {
 			t.Errorf("%q must select neither the generator nor the oracle", changed)
+		}
+	}
+	// BVM11c: exact neutral CRC paths select the two v2 corpus consumers. Its independent
+	// model-vs-binascii checker is an oracle input only, since the generator does not read it.
+	crcFixtureFiles := []string{
+		"code/specs/fixtures/board-vm-crc-warrant-v2/corpus.json",
+		"code/specs/fixtures/board-vm-crc-warrant-v2/corpus.profile",
+		"code/specs/fixtures/board-vm-crc-warrant-v2/cases.tfv",
+		"code/specs/fixtures/board-vm-crc-warrant-v2/README.md",
+		"code/specs/fixtures/board-vm-crc-warrant-v2/chunks/crc16_singleton.txt",
+	}
+	for _, changed := range crcFixtureFiles {
+		got, err := repositoryInputConsumersForChange([]string{changed}, packages, "all")
+		if err != nil || !reflect.DeepEqual(got, both) {
+			t.Fatalf("%s selected %v (err %v), want exactly generator and oracle", changed, got, err)
+		}
+		if got, _ := repositoryInputConsumersForChange([]string{changed}, packages, "rust"); !reflect.DeepEqual(got, map[string]bool{"rust/warrant-corpus-gen": true}) {
+			t.Fatalf("%s: rust-only run selected %v", changed, got)
+		}
+		if got, _ := repositoryInputConsumersForChange([]string{changed}, packages, "python"); !reflect.DeepEqual(got, map[string]bool{"python/warrant-oracle": true}) {
+			t.Fatalf("%s: python-only run selected %v", changed, got)
+		}
+	}
+	crcSpec := "code/specs/board-vm-crc.warrant"
+	if !isWarrantCorpusGenInput(crcSpec) || !isWarrantOracleInput(crcSpec) || !isWarrantGrammarInput(crcSpec) {
+		t.Fatalf("%s did not select the generator, oracle, and grammar consumers", crcSpec)
+	}
+	got, err = repositoryInputConsumersForChange([]string{crcSpec}, packages, "all")
+	if err != nil || !got["rust/warrant-corpus-gen"] || !got["python/warrant-oracle"] || !got["rust/warrant-grammar"] {
+		t.Fatalf("%s selected %v (err %v), want all three Warrant consumers", crcSpec, got, err)
+	}
+	crcChecker := "code/packages/python/warrant-oracle/tests/test_board_vm_crc_reference.py"
+	if isWarrantCorpusGenInput(crcChecker) || !isWarrantOracleInput(crcChecker) {
+		t.Fatalf("CRC checker path selected wrong corpus consumers")
+	}
+	got, err = repositoryInputConsumersForChange([]string{crcChecker}, packages, "all")
+	if err != nil || !reflect.DeepEqual(got, map[string]bool{"python/warrant-oracle": true}) {
+		t.Fatalf("%s selected %v (err %v), want only python/warrant-oracle", crcChecker, got, err)
+	}
+	for _, changed := range []string{
+		"code/specs/board-vm-crc.warrant.draft",
+		"code/packages/python/warrant-oracle/tests/test_board_vm_crc_reference.py.bak",
+		"code/specs/fixtures/board-vm-crc-warrant-v20/corpus.json",
+	} {
+		if isWarrantCorpusGenInput(changed) || isWarrantOracleInput(changed) {
+			t.Errorf("lookalike path %q must not select the CRC corpus consumers", changed)
 		}
 	}
 	// The spec selects both too (among the other Warrant consumers of the document).

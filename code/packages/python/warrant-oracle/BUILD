@@ -1,3 +1,4 @@
+# needs-toolchain: rust
 # build-tool: deps=python/test-bootstrap
 uv venv .venv --quiet --no-project --clear
 uv pip install --python .venv ruff --quiet
@@ -37,6 +38,9 @@ PYTHONPATH="src" python3 -m coding_adventures_warrant_oracle verify-v2 ../../../
 PYTHONPATH="src" python3 -m coding_adventures_warrant_oracle verify-v2 ../../../specs/fixtures/indian-music-theory-warrant-v2 --warrant ../../../specs/indian-music-theory.warrant --profile ../../../specs/fixtures/indian-music-theory-warrant-v2/corpus.profile --bindings ../../rust/indian-music-theory/evidence.bindings --expect-generator warrant-corpus-gen@0.6.0
 # DAW-W11-D adopter (daw-timeline): the committed daw-timeline v2 fixture (774,234 cases), pinned and profile-checked as above.
 PYTHONPATH="src" python3 -m coding_adventures_warrant_oracle verify-v2 ../../../specs/fixtures/daw-timeline-warrant-v2 --warrant ../../../specs/daw-timeline.warrant --profile ../../../specs/fixtures/daw-timeline-warrant-v2/corpus.profile --bindings ../../rust/daw-timeline/evidence.bindings --expect-generator warrant-corpus-gen@0.6.0
+# BVM11c: the neutral CRC v2 corpus has no native evidence.bindings fault inventory.
+PYTHONPATH="src" python3 -m coding_adventures_warrant_oracle verify-v2 ../../../specs/fixtures/board-vm-crc-warrant-v2 --warrant ../../../specs/board-vm-crc.warrant --profile ../../../specs/fixtures/board-vm-crc-warrant-v2/corpus.profile --expect-generator warrant-corpus-gen@0.6.0
+PYTHONPATH="src" .venv/bin/python tests/test_board_vm_crc_reference.py
 PYTHONPATH="src" python3 -m coding_adventures_warrant_oracle check --spec ../../../specs/ct-compare.warrant
 PYTHONPATH="src" python3 -m coding_adventures_warrant_oracle check --spec ../../../specs/daw-timeline.warrant
 PYTHONPATH="src" python3 -m coding_adventures_warrant_oracle check --spec ../../../specs/gf256.warrant
@@ -46,6 +50,7 @@ PYTHONPATH="src" python3 -m coding_adventures_warrant_oracle check --spec ../../
 PYTHONPATH="src" python3 -m coding_adventures_warrant_oracle check --spec ../../../specs/arithmetic.warrant
 PYTHONPATH="src" python3 -m coding_adventures_warrant_oracle check --spec ../../../specs/x25519.warrant
 PYTHONPATH="src" python3 -m coding_adventures_warrant_oracle check --spec ../../../specs/indian-music-theory.warrant
+PYTHONPATH="src" python3 -m coding_adventures_warrant_oracle check --spec ../../../specs/board-vm-crc.warrant
 # CV2-S10a: the synthetic ir.fixed document (every built-in at every width) and its committed
 # lowering dump, the file the generator's slice S10b must reproduce byte for byte.
 PYTHONPATH="src" python3 tests/fixtures/fixed-forms-v1/make_fixed_forms.py --check

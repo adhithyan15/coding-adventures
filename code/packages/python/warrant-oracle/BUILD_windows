@@ -1,3 +1,4 @@
+# needs-toolchain: rust
 REM # build-tool: deps=python/test-bootstrap
 where uv >nul 2>&1 && (uv venv .venv --quiet --no-project --clear && uv pip install --python .venv ruff --quiet && .venv\Scripts\python.exe -m ruff check src tests) || python -m ruff check src tests
 set PYTHONPATH=src;..\test-bootstrap\src&& python tests\run_tests.py
@@ -25,6 +26,9 @@ set PYTHONPATH=src&& python -m coding_adventures_warrant_oracle verify-v2 ..\..\
 set PYTHONPATH=src&& python -m coding_adventures_warrant_oracle verify-v2 ..\..\..\specs\fixtures\indian-music-theory-warrant-v2 --warrant ..\..\..\specs\indian-music-theory.warrant --profile ..\..\..\specs\fixtures\indian-music-theory-warrant-v2\corpus.profile --bindings ..\..\rust\indian-music-theory\evidence.bindings --expect-generator warrant-corpus-gen@0.6.0
 # DAW-W11-D adopter (daw-timeline): the committed daw-timeline v2 fixture.
 set PYTHONPATH=src&& python -m coding_adventures_warrant_oracle verify-v2 ..\..\..\specs\fixtures\daw-timeline-warrant-v2 --warrant ..\..\..\specs\daw-timeline.warrant --profile ..\..\..\specs\fixtures\daw-timeline-warrant-v2\corpus.profile --bindings ..\..\rust\daw-timeline\evidence.bindings --expect-generator warrant-corpus-gen@0.6.0
+# BVM11c: the neutral CRC v2 corpus has no native evidence.bindings fault inventory.
+set PYTHONPATH=src&& python -m coding_adventures_warrant_oracle verify-v2 ..\..\..\specs\fixtures\board-vm-crc-warrant-v2 --warrant ..\..\..\specs\board-vm-crc.warrant --profile ..\..\..\specs\fixtures\board-vm-crc-warrant-v2\corpus.profile --expect-generator warrant-corpus-gen@0.6.0
+set PYTHONPATH=src&& python tests\test_board_vm_crc_reference.py
 set PYTHONPATH=src&& python -m coding_adventures_warrant_oracle check --spec ..\..\..\specs\ct-compare.warrant
 set PYTHONPATH=src&& python -m coding_adventures_warrant_oracle check --spec ..\..\..\specs\daw-timeline.warrant
 set PYTHONPATH=src&& python -m coding_adventures_warrant_oracle check --spec ..\..\..\specs\gf256.warrant
@@ -34,6 +38,7 @@ set PYTHONPATH=src&& python -m coding_adventures_warrant_oracle check --spec ..\
 set PYTHONPATH=src&& python -m coding_adventures_warrant_oracle check --spec ..\..\..\specs\arithmetic.warrant
 set PYTHONPATH=src&& python -m coding_adventures_warrant_oracle check --spec ..\..\..\specs\x25519.warrant
 set PYTHONPATH=src&& python -m coding_adventures_warrant_oracle check --spec ..\..\..\specs\indian-music-theory.warrant
+set PYTHONPATH=src&& python -m coding_adventures_warrant_oracle check --spec ..\..\..\specs\board-vm-crc.warrant
 # CV2-S10a: the synthetic ir.fixed document and its committed lowering dump.
 set PYTHONPATH=src&& python tests\fixtures\fixed-forms-v1\make_fixed_forms.py --check
 set PYTHONPATH=src&& python -m coding_adventures_warrant_oracle dump-lowering --spec tests\fixtures\fixed-forms-v1\fixed_forms_v1.warrant --check tests\fixtures\fixed-forms-v1\fixed_forms_v1.oracle-lowering.json

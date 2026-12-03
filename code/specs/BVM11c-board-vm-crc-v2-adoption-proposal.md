@@ -1,7 +1,8 @@
-# BVM11c — Board VM CRC v2 corpus proposal
+# BVM11c — Board VM CRC v2 corpus
 
-**Status:** proposed neutral corpus contract; no derived fixture or lane binding
-is included in this change.
+**Status:** accepted neutral corpus contract; the derived fixture and
+independent CRC qualification are committed. No language lane binding is
+included.
 
 **Scope:** define the first Board VM CRC contract in the `warrant-corpus-v2`
 profile. This is a shared corpus proposal, separate from any native Warrant
@@ -16,7 +17,7 @@ The public operation has the protocol contract `crc16(data: Bytes) -> U16`:
 CRC-16/CCITT-FALSE, polynomial `0x1021`, initial value `0xffff`, no reflected
 input/output, and no final xor, as specified by [BVM01](BVM01-board-vm-protocol.md).
 
-The single claim binds `crc16` against a pure Warrant model for `Bytes<1>`.
+The single Warrant claim specifies `crc16` against a pure Warrant model for `Bytes<1>`.
 That descriptor denotes exactly all 256 one-byte strings, `00` through `ff`.
 Its honest scope is the one-byte domain only; it does not cover arbitrary byte
 slices, frames, sessions, or other BVM09 operations. The separate
@@ -27,27 +28,26 @@ eight MSB-first steps. Each step shifts left by one in U16 and xors `0x1021`
 when the previous high bit was set. The model is an independent definition;
 it must not call the subject operation or import its implementation.
 
-## Proposed v2 corpus shape
+## Committed v2 corpus
 
-The derived fixture, once this contract is accepted, belongs under
+The committed fixture is under
 `code/specs/fixtures/board-vm-crc-warrant-v2/`. Its profile declares one
 operation fault, `crc16 xor-lsb`; its one reference suite enumerates exactly
 256 cases, declares `expected_calls = 256`, and is represented by one chunk.
-The expected values and chunk commitment must be
-generated from this Warrant source by the pinned `warrant-corpus-gen` and
-independently checked. This proposal does not commit `corpus.json`,
-`corpus.profile`, `cases.tfv`, or any chunk. The fixture generator version is
-pinned to `warrant-corpus-gen@0.6.0`.
+The expected values and chunk commitment were generated from this Warrant
+source by the pinned `warrant-corpus-gen` and independently checked. The
+fixture commits `README.md`, `corpus.json`, `corpus.profile`, `cases.tfv`, and
+the single chunk. Its generator version is pinned to `warrant-corpus-gen@0.6.0`.
 
-The independent expected-value check must compute every singleton result with
-Python's standard-library `binascii.crc_hqx(bytes([value]), 0xffff)` and compare
+The independent expected-value check computes every singleton result with
+Python's standard-library `binascii.crc_hqx(bytes([value]), 0xffff)` and compares
 it to the Warrant model's expected value for that same `value`. Matching hashes
 alone do not establish that the CRC model matches the protocol definition.
-`verify-v2` must independently verify the Warrant source, model-derived corpus,
+`verify-v2` independently verifies the Warrant source, model-derived corpus,
 case records, chunk digest, counts and labels. The full-domain corpus label
-must be tied to the `Bytes<1>` descriptor and exactly 256 corpus cases. It is
-not an observed lane-call count; a later lane run must derive its observed 256
-calls by invoking the bound public export.
+is tied to the `Bytes<1>` descriptor and exactly 256 corpus cases. It is not an
+observed lane-call count; a later lane run must derive its observed 256 calls
+by invoking the bound public export.
 The CRC-specific Python gate can use existing oracle APIs rather than a new
 Warrant evaluator: import `parse_source` from
 `coding_adventures_warrant_oracle.parser`, `lower_document` from `.lower`,
@@ -59,7 +59,7 @@ iterate the plan's admitted environments. Pin the suite id, reference kind,
 and require the final input set to equal all 256 byte values. This checks the
 actual claim wiring as well as the model.
 
-The future fixture generation/check commands are the pinned generator's
+The committed fixture is checked by the pinned generator's
 `--warrant code/specs/board-vm-crc.warrant --profile
 code/specs/fixtures/board-vm-crc-warrant-v2/corpus.profile --out
 code/specs/fixtures/board-vm-crc-warrant-v2` invocation, the same invocation
@@ -69,27 +69,23 @@ code/specs/fixtures/board-vm-crc-warrant-v2 --warrant
 code/specs/board-vm-crc.warrant --profile
 code/specs/fixtures/board-vm-crc-warrant-v2/corpus.profile --expect-generator
 warrant-corpus-gen@0.6.0`. The generator's `--bindings` argument is intentionally
-omitted because the neutral proposal has no native `evidence.bindings` fault
+omitted because the neutral corpus has no native `evidence.bindings` fault
 inventory to compare with the profile. Where supplied, `--bindings` checks that
 inventory's declared faults against the profile; it does not validate a future
 language lane's source binding, session, or observed call evidence. Those checks
 are separate lane requirements.
 
-When the fixture is implemented, route its exact inputs through the existing
-build graph. Add a `warrantAdopters` row in
-`code/programs/go/build-tool/repository_inputs.go` for module `board-vm-crc`,
-this `.warrant`, and the fixture directory, with no `bindings` path. Add both
-the Rust generator `--check` and Python `verify-v2` commands (without
-`--bindings`) to `code/packages/rust/warrant-corpus-gen/BUILD` and
-`BUILD_windows`, and to `code/packages/python/warrant-oracle/BUILD` and
-`BUILD_windows`; both oracle commands pin `--expect-generator
-warrant-corpus-gen@0.6.0`. Add the CRC-specific Python model-vs-`binascii`
-checker at
-`code/packages/python/warrant-oracle/tests/test_board_vm_crc_reference.py`,
-run it from both oracle BUILD files, and add that exact checker path to the
-oracle inputs in `repository_inputs.go`.
+The fixture's exact inputs are routed through the existing build graph by its
+`warrantAdopters` row in `code/programs/go/build-tool/repository_inputs.go` for
+module `board-vm-crc`, this `.warrant`, and the fixture directory, with no
+`bindings` path. The Rust generator `BUILD` and `BUILD_windows` run `--check`;
+the Python oracle `BUILD` and `BUILD_windows` run `verify-v2` without
+`--bindings` and pin `--expect-generator warrant-corpus-gen@0.6.0`. Both oracle
+BUILD files also run the CRC-specific Python model-vs-`binascii` checker at
+`code/packages/python/warrant-oracle/tests/test_board_vm_crc_reference.py`.
+That exact checker path is an oracle input in `repository_inputs.go`.
 
-Extend `warrant_corpus_v2_inputs_test.go` with exact-path cases proving that an
+`warrant_corpus_v2_inputs_test.go` has exact-path cases proving that an
 edit to the spec or each fixture artifact (`corpus.json`, `corpus.profile`,
 `cases.tfv`, README and every chunk) selects both `rust/warrant-corpus-gen` and
 `python/warrant-oracle` (and their respective single-language filters), while
@@ -105,7 +101,7 @@ new `.warrant` file. These registrations
 ensure a source, profile, corpus, chunk, or checker change cannot leave its
 independent gate stale.
 
-Required corruption controls for a later fixture change:
+The committed CRC checker runs bounded adverse controls:
 
 1. Flip a byte in a copied chunk. `verify-v2` must reject the chunk commitment.
 2. Change the Warrant model's CRC polynomial or initial value without
@@ -123,10 +119,10 @@ model, or this neutral corpus.
 
 ## Evidence boundary and prerequisites
 
-This proposal records no lane binding, source digest, observed subject call,
-manifest, negative-control execution, source-mutation result, or CRC export
-run. A local parser/generator/oracle/TypeScript v2 proof of shape is useful
-feasibility information but is not evidence for any implementation.
+This neutral corpus records no lane binding, observed subject call, manifest,
+lane negative-control execution, lane source-mutation result, or CRC export run.
+The checker qualifies the Warrant reference against CRC-16/CCITT-FALSE and
+checks corpus consistency; it is not evidence for any language implementation.
 
 The v1 Go `warrant-corpus` route is explicitly out of scope. VER04r §13 freezes
 the v1 compiler; the Go lane completes its `ct-compare` work on v1, then ports
@@ -136,9 +132,6 @@ separately specified and implemented Go v2 lane reader/runner and its source
 binding. Likewise, TypeScript parser/model support does not establish that
 TypeScript's public CRC export has been bound or run.
 
-The next fixture step requires acceptance of this Warrant source and proposal,
-then the pinned v2 generator, the independent Python oracle, explicit
-chunk/source corruption checks, and the build-tool/BUILD registrations above.
-Each subsequent lane requires its own
-accepted adapter and run-derived evidence. No package report, VER15 discharge,
-or VER31 tier follows from the 256-value corpus.
+Each language lane still requires its own accepted adapter and run-derived
+evidence. No package report, VER15 discharge, or VER31 tier follows from the
+256-value corpus.
