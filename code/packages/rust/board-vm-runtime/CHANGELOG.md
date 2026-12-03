@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Make `reset_vm()` return cleanup failures, retain failed owned GPIO/TCP/UDP
+  tokens for retry, and quarantine bytecode until cleanup succeeds. Include the
+  transient UDP socket used by DNS exchange in that custody. Bus identifiers
+  without a HAL close method remain borrowed and are not reported as released.
+- Preflight handle-table capacity before opening GPIO or network resources and
+  cap portable handles at 255 entries. Keep cleanup-generation advancement
+  stable across failed retries.
+
 ## 0.1.0
 
 - Compute signed branch targets with checked index arithmetic and keep runtime

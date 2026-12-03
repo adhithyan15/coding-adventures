@@ -16,6 +16,7 @@ import (
 func TestWarrantGrammarInputsSelectTheirConsumers(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "rust/warrant-grammar", Language: "rust"},
+		{Name: "python/warrant-oracle", Language: "python"},
 		{Name: "rust/ct-compare", Language: "rust"},
 		{Name: "rust/test-bootstrap", Language: "rust"},
 		{Name: "dart/test-bootstrap", Language: "dart"},
@@ -65,10 +66,20 @@ func TestWarrantGrammarInputsSelectTheirConsumers(t *testing.T) {
 		if input == "code/scripts/warrant_negctl.py" || input == "code/scripts/tests/test_warrant_negctl.py" {
 			want["rust/board-vm-protocol"] = true
 		}
+		if input == "code/scripts/warrant_negctl.py" {
+			// The CRC Warrant oracle also imports the shared process supervisor.
+			want["python/warrant-oracle"] = true
+		}
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("%s: got %v, err %v; want %v", input, got, err, want)
 		}
-		if _, err := repositoryInputConsumersForChange([]string{input}, packages[1:len(packages)-1], "all"); err == nil {
+		withoutGrammar := make([]discovery.Package, 0, len(packages)-1)
+		for _, pkg := range packages {
+			if pkg.Name != "rust/warrant-grammar" {
+				withoutGrammar = append(withoutGrammar, pkg)
+			}
+		}
+		if _, err := repositoryInputConsumersForChange([]string{input}, withoutGrammar, "all"); err == nil {
 			t.Fatal("missing Warrant consumer must fail closed")
 		}
 		if got, err := repositoryInputConsumersForChange([]string{input}, packages, "go"); err != nil || len(got) != 0 {
@@ -733,11 +744,13 @@ func TestWarrantDocumentGlobAgreesWithPredicate(t *testing.T) {
 	}
 }
 
-// WD-HARN1c: warrant_negctl.py is shared by Warrant grammar and BVM11 evidence;
-// edits must run both test homes without selecting unrelated adopters.
-func TestNegativeControlCheckerSelectsOnlyItsTestHomes(t *testing.T) {
+// WD-HARN1c: warrant_negctl.py is shared by Warrant grammar, the Board VM
+// protocol and IR evidence, and the Python CRC oracle. Its test file is run by
+// the three Rust package builds but not by the Python oracle.
+func TestNegativeControlCheckerSelectsDeclaredConsumers(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "rust/warrant-grammar", Language: "rust"},
+		{Name: "python/warrant-oracle", Language: "python"},
 		{Name: "rust/lzw", Language: "rust"},
 		{Name: "rust/wasm-leb128", Language: "rust"},
 		{Name: "rust/hash-functions", Language: "rust"},
@@ -751,6 +764,9 @@ func TestNegativeControlCheckerSelectsOnlyItsTestHomes(t *testing.T) {
 	} {
 		got, err := repositoryInputConsumersForChange([]string{input}, packages, "all")
 		want := map[string]bool{"rust/warrant-grammar": true, "rust/board-vm-protocol": true, "rust/board-vm-ir": true}
+		if input == "code/scripts/warrant_negctl.py" {
+			want["python/warrant-oracle"] = true
+		}
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("%s: got %v, err %v; want %v", input, got, err, want)
 		}

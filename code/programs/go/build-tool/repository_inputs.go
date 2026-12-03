@@ -531,6 +531,7 @@ var (
 		"code/scripts/ver04p_domain_witnesses.py",
 		"code/scripts/tests/test_ver04p_domain_witnesses.py",
 		"code/specs/ct-compare.warrant",
+		"code/specs/board-vm-crc.warrant",
 		"code/specs/fixtures/ct-compare-warrant-v1/cases.tfv",
 		"code/specs/fixtures/ct-compare-warrant-v1/corpus.json",
 		"code/specs/fixtures/ct-compare-warrant-v1/consumers.json",
@@ -634,6 +635,9 @@ var (
 		"code/specs/arithmetic.warrant",
 		"code/specs/x25519.warrant",
 		"code/specs/indian-music-theory.warrant",
+		"code/specs/board-vm-crc.warrant",
+		"code/packages/python/warrant-oracle/tests/test_board_vm_crc_reference.py",
+		"code/scripts/warrant_negctl.py",
 		"code/specs/fixtures/ct-compare-warrant-v1/corpus.json",
 		// CV2-S3d: the BUILD also runs verify-v2 on each adopter's committed v2 fixture, with
 		// the Rust bindings its profile's faults are cross-checked against (the bindings of
@@ -693,6 +697,12 @@ var (
 			module:  "logic-gates-basic",
 			spec:    "code/specs/logic-gates-basic.warrant",
 			fixture: "code/specs/fixtures/logic-gates-basic-warrant-v2",
+		},
+		{
+			// BVM11c: neutral CRC contract; no native evidence.bindings fault inventory.
+			module:  "board-vm-crc",
+			spec:    "code/specs/board-vm-crc.warrant",
+			fixture: "code/specs/fixtures/board-vm-crc-warrant-v2",
 		},
 	}
 	// warrantAcceptBlindFixture is the oracle's small synthetic corpus that the
