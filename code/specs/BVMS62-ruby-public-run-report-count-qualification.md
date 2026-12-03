@@ -34,10 +34,12 @@ The vectors were independently derived from BVM01's little-endian frame
 fields, CRC-16/CCITT-FALSE (initial value `0xffff`, polynomial `0x1021`, no
 reflection, xor-out `0`), COBS encoding, and the single zero delimiter.
 
-A CRC-corrupted copy of the maximum-count vector is the outer-frame negative
-control: it must fail with `Protocol(CrcMismatch)`, demonstrating that the
-unchanged vector reaches the semantic count check only after a valid frame has
-been accepted.
+A CRC-corrupted copy of the bounded `COUNT_EIGHT_NO_VALUES` vector is the
+outer-frame negative control and must fail with `Protocol(CrcMismatch)`. Its
+intact counterpart must reach the semantic count check after CRC validation.
+Do not send a maximum `return_count` through this allocating public decoder:
+BVMS49's allocation rule forbids that regression shape even against the
+correct implementation.
 
 | Case | Report content | Raw frame hex (including CRC) | COBS wire hex (including delimiter) | Expected semantic result |
 | --- | --- | --- | --- | --- |
@@ -45,12 +47,12 @@ been accepted.
 | `VALID_ONE_UNIT` | same header; count 1; one `Value::Unit` tag byte (`00`) | `0102090b000f0700000100000002000000000001001a88` | `050102090b030f0701020101010202010101010201031a8800` | decoded `kind=run_report`, `return_count=1`, `returns=[{kind: unit, value: nil}]` |
 | `COUNT_TWO_ONE_UNIT` | same header; count 2; one `Value::Unit` tag byte (`00`) | `0102090b000f07000001000000020000000000020049dd` | `050102090b030f07010201010102020101010102020349dd00` | `RuntimeError` message includes `RunReturnCountExceedsPayload` |
 | `COUNT_ONE_TRUNCATED_BOOL` | same header; count 1; one bool tag (`01`) but no bool byte | `0102090b000f0700000100000002000000000001013b98` | `050102090b030f0701020101010202010101010501013b9800` | `RuntimeError` message includes `Protocol(InputTooShort)` after count admission |
-| `MAX_COUNT_NO_VALUES` | same header; count `0xffffffff`; no value bytes | `0102090b001207000001000000020000000000ffffffff0f0ece` | `050102090b031207010201010102020101010108ffffffff0f0ece00` | `RuntimeError` message includes `RunReturnCountExceedsPayload` |
+| `COUNT_EIGHT_NO_VALUES` | same header; count 8; no value bytes | `0102090b000e0700000100000002000000000008f660` | `050102090b030e0701020101010202010101010408f66000` | `RuntimeError` message includes `RunReturnCountExceedsPayload` |
 
-The second vector has a valid outer frame and only one remaining value tag for a
-declared count of two. A decoder that skips count admission and instead begins
-reading values reaches the named `InputTooShort` protocol error. This provides
-a safe semantic discriminator for the guard-removal control without a
+`COUNT_TWO_ONE_UNIT` has a valid outer frame and only one remaining value tag
+for a declared count of two. A decoder that skips count admission and instead
+begins reading values reaches the named `InputTooShort` protocol error. This
+provides a safe semantic discriminator for the guard-removal control without a
 count-sized allocation.
 
 ## Public Ruby assertions
@@ -62,7 +64,7 @@ Add focused Minitest coverage to the existing `board_vm` package test suite:
 2. Assert `VALID_ZERO` and `VALID_ONE_UNIT` decode to `kind=run_report` and the
    exact return counts/value list shown above. These known-good cases prove the
    call reaches the real decoder and verify its small-count result shape.
-3. For `COUNT_TWO_ONE_UNIT` and `MAX_COUNT_NO_VALUES`, assert the exception
+3. For `COUNT_TWO_ONE_UNIT` and `COUNT_EIGHT_NO_VALUES`, assert the exception
    class is `RuntimeError` and the message contains the exact
    `RunReturnCountExceedsPayload` variant. A generic error, `InputTooShort`, a
    process exit, or a successful result does not pass.
@@ -70,12 +72,13 @@ Add focused Minitest coverage to the existing `board_vm` package test suite:
    `Protocol(InputTooShort)` message. Its count fits the one remaining value
    tag, so this confirms ordinary value decoding still refuses a truncated
    value after count admission.
-5. Flip one CRC byte in a copy of `MAX_COUNT_NO_VALUES` and assert the error
+5. Flip one CRC byte in a copy of `COUNT_EIGHT_NO_VALUES` and assert the error
    contains `Protocol(CrcMismatch)`, not the count error. Keep this control
    separate from the semantic count cases.
-6. Run `MAX_COUNT_NO_VALUES` only against the unmodified candidate. Never run a
-   reserve-before-check/high-count source mutant: that mutant could request a
-   large reservation before it reads the truncated value body.
+6. Keep all public decoder vectors small and bounded. Never test a maximum
+   count against an allocating public decoder or run a maximum-count
+   reserve-before-check mutant; the reservation may occur before truncated
+   value bytes are examined.
 
 The Ruby surface accepts wire bytes only. These assertions do not stand in for
 Rust raw-frame tests, generic malformed-value coverage, value ownership, session
@@ -91,9 +94,10 @@ mutated reservation is bounded. The unmodified Ruby assertion names
 `RunReturnCountExceedsPayload`; the mutated decoder must instead report
 `Protocol(InputTooShort)`, causing that exact assertion to fail. A mutant passes
 only if this named semantic mismatch is observed. Compile baseline and mutant
-from distinct source copies with distinct extension targets, compare source
-hashes, and prove the candidate worktree remains unchanged. Do not use a max
-count in any mutant.
+from distinct source copies, each using its own default
+`ext/board_vm_native/target` directory. Do not set a shared `CARGO_TARGET_DIR`.
+Compare source hashes and prove the candidate worktree remains unchanged. Do
+not use a maximum count in any mutant.
 
 Before compiling or invoking either source copy, record its full argv and cwd,
 the candidate and mutant source/test hashes, the unique Cargo target/output
@@ -113,9 +117,11 @@ bundle exec rake test
 ```
 
 `Rakefile`'s `test` task depends on `compile`. `compile` runs `cargo build
---release` in `ext/board_vm_native`, then copies that build's
-`libboard_vm_native.{DLEXT}` into the package's `lib/` directory before
-Minitest loads `coding_adventures_board_vm` and `board_vm_native`. Qualifying
+--release` in `ext/board_vm_native`, then copies that build's platform product
+(`libboard_vm_native.so` on Linux, `libboard_vm_native.dylib` on macOS, or
+`board_vm_native.dll` on Windows) into the package's `lib/` directory under
+the Ruby loader filename `board_vm_native.{DLEXT}` before Minitest loads
+`coding_adventures_board_vm` and `board_vm_native`. Qualifying
 results must bind to this locally built extension, not a globally installed gem
 or a Python extension with a similar filename.
 
