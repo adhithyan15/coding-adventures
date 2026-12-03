@@ -1,3 +1,4 @@
+REM # build-tool: deps=rust/warrant-grammar
 # needs-toolchain: python
 python ../../../fixtures/board-vm/protocol/v1/reference.py --check
 python ../../../specs/fixtures/board-vm-crc16-v1/generate.py --check

@@ -1,3 +1,4 @@
+# build-tool: deps=rust/warrant-grammar
 # needs-toolchain: python
 python3 ../../../fixtures/board-vm/protocol/v1/reference.py --check
 # BVM-VER-01: independent fixture and generator drift checks.

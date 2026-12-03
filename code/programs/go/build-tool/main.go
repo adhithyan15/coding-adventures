@@ -1294,6 +1294,12 @@ func hashPackageWithRepositoryInputs(
 	fallback func(discovery.Package) (string, error),
 ) (string, error) {
 	switch pkg.Name {
+	case "rust/warrant-grammar":
+		return hasher.HashPackageWithRepositoryInputsAndTrees(pkg, repoRoot,
+			repositoryFileInputsExcludingTrees(warrantGrammarPaths, warrantGrammarTreePaths), warrantGrammarTreePaths)
+	case "rust/board-vm-protocol":
+		return hasher.HashPackageWithRepositoryInputsAndTrees(pkg, repoRoot,
+			repositoryFileInputsExcludingTrees(boardVMProtocolEvidencePaths, boardVMProtocolEvidenceTreePaths), boardVMProtocolEvidenceTreePaths)
 	case "rust/fixed-point":
 		return hasher.HashPackageWithRepositoryInputs(pkg, repoRoot, fixedPointInputPaths)
 	case "rust/ca-assurance-report":
