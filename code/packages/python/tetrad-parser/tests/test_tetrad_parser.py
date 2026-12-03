@@ -27,8 +27,12 @@ Structure
 
 from __future__ import annotations
 
-import pytest
+import inspect
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from tetrad_parser import (
     ParseError,
     parse,
@@ -52,6 +56,29 @@ from tetrad_parser.ast import (
     UnaryExpr,
     WhileStmt,
 )
+
+
+class _ExceptionInfo[E: BaseException]:
+    def __init__(self) -> None:
+        self.value: E | None = None
+
+
+@contextmanager
+def _raises[E: BaseException](
+    exc_type: type[E] | tuple[type[E], ...],
+    match: str | None = None,
+) -> Iterator[_ExceptionInfo[E]]:
+    info: _ExceptionInfo[E] = _ExceptionInfo()
+    try:
+        yield info
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        info.value = exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -744,69 +771,69 @@ def test_bitwise_mask() -> None:
 
 
 def test_error_unexpected_top_level() -> None:
-    with pytest.raises(ParseError) as exc:
+    with _raises(ParseError) as exc:
         parse("42;")
     assert "expected fn or let at top level" in str(exc.value)
 
 
 def test_error_missing_brace() -> None:
-    with pytest.raises(ParseError):
+    with _raises(ParseError):
         parse("fn f() { let x = 1; ")
 
 
 def test_error_missing_semi() -> None:
-    with pytest.raises(ParseError):
+    with _raises(ParseError):
         parse("fn f() { let x = 1 }")
 
 
 def test_error_unexpected_token_in_expr() -> None:
-    with pytest.raises(ParseError) as exc:
+    with _raises(ParseError) as exc:
         parse("let x = ;")
     assert "unexpected token" in str(exc.value)
 
 
 def test_error_in_without_parens() -> None:
-    with pytest.raises(ParseError) as exc:
+    with _raises(ParseError) as exc:
         parse("let x = in;")
     assert "in must be called as in()" in str(exc.value)
 
 
 def test_error_unknown_type_param() -> None:
-    with pytest.raises(ParseError) as exc:
+    with _raises(ParseError) as exc:
         parse("fn f(x: foo) { }")
     assert "unknown type 'foo'" in str(exc.value)
 
 
 def test_error_unknown_type_return() -> None:
-    with pytest.raises(ParseError) as exc:
+    with _raises(ParseError) as exc:
         parse("fn f() -> bar { }")
     assert "unknown type 'bar'" in str(exc.value)
 
 
 def test_error_unknown_type_let() -> None:
-    with pytest.raises(ParseError) as exc:
+    with _raises(ParseError) as exc:
         parse("let x: int = 1;")
     assert "unknown type 'int'" in str(exc.value)
 
 
 def test_error_arrow_no_type() -> None:
-    with pytest.raises(ParseError) as exc:
+    with _raises(ParseError) as exc:
         parse("fn f() -> { }")
     assert "expected type" in str(exc.value)
 
 
 def test_error_missing_rparen_call() -> None:
-    with pytest.raises(ParseError):
+    with _raises(ParseError):
         parse("let x = f(1, 2;")
 
 
 def test_error_missing_rparen_group() -> None:
-    with pytest.raises(ParseError):
+    with _raises(ParseError):
         parse("let x = (1 + 2;")
 
 
 def test_error_has_line_col() -> None:
-    with pytest.raises(ParseError) as exc:
+    with _raises(ParseError) as exc:
         parse("let x = ;")
     err = exc.value
     assert hasattr(err, "line")
@@ -816,17 +843,17 @@ def test_error_has_line_col() -> None:
 
 
 def test_error_extra_comma_in_call() -> None:
-    with pytest.raises(ParseError):
+    with _raises(ParseError):
         parse("let x = f(1,,2);")
 
 
 def test_error_eof_in_expr() -> None:
-    with pytest.raises(ParseError):
+    with _raises(ParseError):
         parse("fn f() { let x = ")
 
 
 def test_parse_error_inherits_exception() -> None:
-    with pytest.raises(ParseError):
+    with _raises(ParseError):
         parse("bad")
 
 
@@ -838,5 +865,33 @@ def test_binary_position_tracked() -> None:
 
 
 def test_fn_return_type_only_u8() -> None:
-    with pytest.raises(ParseError):
+    with _raises(ParseError):
         parse("fn f() -> i32 { }")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all tetrad-parser tests into one deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if (
+            name.startswith("test_")
+            and callable(obj)
+            and not inspect.signature(obj).parameters
+        ):
+            suite.add(name, _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

@@ -258,8 +258,14 @@ impl MacosCoreBluetoothBleConnector for UnavailableCoreBluetoothBleConnector {
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", test))]
+mod callback_state;
+#[cfg(all(target_os = "macos", not(feature = "macos-no-radio-tests")))]
 mod macos_core_bluetooth;
+#[cfg(all(target_os = "macos", feature = "macos-no-radio-tests"))]
+pub mod macos_core_bluetooth;
+#[cfg(any(target_os = "macos", test))]
+mod notification_queue;
 
 #[cfg(target_os = "macos")]
 pub use macos_core_bluetooth::{
@@ -1132,9 +1138,7 @@ fn map_protocol_error(error: ProtocolError) -> BluetoothTransportError {
 }
 
 fn unsupported_bluetooth_io_error() -> io::Error {
-    io::Error::other(
-        "Board VM Bluetooth backend is unsupported on this platform",
-    )
+    io::Error::other("Board VM Bluetooth backend is unsupported on this platform")
 }
 
 fn macos_rfcomm_file_name(path: &str) -> &str {
@@ -1590,6 +1594,7 @@ mod tests {
         notifications: VecDeque<Vec<u8>>,
         fail_writes: bool,
         fail_reads: bool,
+        reported_read_count: Option<usize>,
     }
 
     impl BleGattIo for FakeBleGattLink {
@@ -1614,6 +1619,9 @@ mod tests {
             assert_eq!(characteristic_uuid, NOTIFY_UUID);
             if self.fail_reads {
                 return Err(BluetoothTransportError::Link);
+            }
+            if let Some(count) = self.reported_read_count {
+                return Ok(count);
             }
             let notification = self
                 .notifications
@@ -2051,6 +2059,90 @@ Device 11:22:33:44:55:66 (public)
     }
 
     #[test]
+    fn bluez_reports_ignore_orphans_and_bad_fields_and_append_info_only_devices() {
+        let devices_report = r#"
+not a Device row
+[NEW] Device aa-bb-cc-dd-ee-ff Initial board name
+Device 00-11-22-33-44-55 Headphones
+"#;
+        let matching_info = r#"
+Name: ignored before a Device header
+Device AA:BB:CC:DD:EE:FF (public)
+        Name: Reported board name
+        Alias: Name takes precedence
+        Paired: yes
+        RFCOMM Channel: 3
+        RFCOMM Channel: 3
+        RFCOMM Channel: 31
+        RFCOMM Channel: 256
+        UUID: Nordic UART Service 6e400001-b5a3-f393-e0a9-e50e24dcca9e
+        UUID: Vendor characteristic (6e400002-b5a3-f393-e0a9-e50e24dcca9e)
+        UUID: Vendor characteristic (6e400003-b5a3-f393-e0a9-e50e24dcca9e)
+        Characteristic UUID: 2A19
+        Service UUID: malformed-value
+"#;
+        let info_only = r#"
+Device 22-33-44-55-66-77 (public)
+        Alias: Info-only peripheral
+        Paired: maybe
+        RFCOMM Channel: 30
+        Service UUID: 180F
+"#;
+
+        let devices = bluetooth_devices_from_bluezctl_reports(
+            devices_report,
+            &[
+                "Name: orphan metadata\nUUID: malformed",
+                matching_info,
+                info_only,
+            ],
+        );
+
+        assert_eq!(devices.len(), 3);
+        assert_eq!(devices[0].id, "AA:BB:CC:DD:EE:FF");
+        assert_eq!(devices[0].address.as_deref(), Some("AA:BB:CC:DD:EE:FF"));
+        assert_eq!(devices[0].name.as_deref(), Some("Reported board name"));
+        assert!(devices[0].paired);
+        assert_eq!(devices[0].board_vm_rfcomm_channels, vec![3, 31]);
+        assert_eq!(
+            devices[0].service_uuids,
+            vec![
+                BOARD_VM_BLE_SERVICE_UUID.to_owned(),
+                BOARD_VM_BLE_WRITE_CHARACTERISTIC_UUID.to_owned(),
+                BOARD_VM_BLE_NOTIFY_CHARACTERISTIC_UUID.to_owned(),
+            ]
+        );
+        assert_eq!(
+            devices[0].characteristic_uuids,
+            vec![
+                BOARD_VM_BLE_WRITE_CHARACTERISTIC_UUID.to_owned(),
+                BOARD_VM_BLE_NOTIFY_CHARACTERISTIC_UUID.to_owned(),
+                "2a19".to_owned(),
+            ]
+        );
+        assert_eq!(devices[1].address.as_deref(), Some("00:11:22:33:44:55"));
+        assert_eq!(devices[2].name.as_deref(), Some("Info-only peripheral"));
+        assert!(!devices[2].paired);
+        assert_eq!(devices[2].service_uuids, vec!["180f".to_owned()]);
+        assert_eq!(devices[2].board_vm_rfcomm_channels, vec![30]);
+
+        let candidates = board_vm_endpoint_candidates(&devices);
+        assert_eq!(candidates.len(), 3);
+        assert!(candidates.iter().any(|candidate| {
+            candidate.device == "AA:BB:CC:DD:EE:FF"
+                && matches!(candidate.endpoint, BluetoothEndpoint::BleGatt(_))
+        }));
+        assert!(candidates.iter().any(|candidate| {
+            candidate.device == "AA:BB:CC:DD:EE:FF"
+                && matches!(candidate.endpoint, BluetoothEndpoint::Rfcomm(ref endpoint) if endpoint.channel == 3)
+        }));
+        assert!(candidates.iter().any(|candidate| {
+            candidate.device == "22:33:44:55:66:77"
+                && matches!(candidate.endpoint, BluetoothEndpoint::Rfcomm(ref endpoint) if endpoint.channel == 30)
+        }));
+    }
+
+    #[test]
     fn parses_windows_pnp_bluetooth_devices() {
         let report = concat!(
             "Uno R4 Board VM\tBTHLEDEVICE\\DEV_112233445566\\8&ABC&0&BLUETOOTHDEVICE_112233445566\tOK\n",
@@ -2164,6 +2256,56 @@ Device 11:22:33:44:55:66 (public)
     }
 
     #[test]
+    fn ble_gatt_transport_consumes_pending_frames_and_preserves_a_partial_tail() {
+        let endpoint = parse_ble_gatt_endpoint(&format!(
+            "ble://esp32?service={SERVICE_UUID}&write={WRITE_UUID}&notify={NOTIFY_UUID}"
+        ))
+        .unwrap();
+        let responses = [vec![0x41], vec![0x42, 0x43], vec![0x44, 0x45, 0x46]];
+        let mut wires = Vec::new();
+        for response in &responses {
+            let mut wire = [0u8; 12];
+            let wire_len = encode_wire_frame(response, &mut wire).unwrap();
+            wires.push(wire[..wire_len].to_vec());
+        }
+
+        let mut combined = wires[0].clone();
+        combined.extend_from_slice(&wires[1]);
+        combined.extend_from_slice(&wires[2][..wires[2].len() - 1]);
+        let mut link = FakeBleGattLink::default();
+        link.notifications.push_back(combined);
+        link.notifications
+            .push_back(wires[2][wires[2].len() - 1..].to_vec());
+        let mut transport = BoardBleGattTransport::<_, 32>::new(endpoint, link);
+        let mut raw_out = [0u8; 8];
+
+        for expected in &responses {
+            let len = transport.receive_raw_frame(&mut raw_out).unwrap();
+            assert_eq!(&raw_out[..len], expected);
+        }
+        assert!(transport.link().notifications.is_empty());
+    }
+
+    #[test]
+    fn ble_gatt_transport_rejects_backend_read_count_larger_than_output() {
+        let endpoint = parse_ble_gatt_endpoint(&format!(
+            "ble://esp32?service={SERVICE_UUID}&write={WRITE_UUID}&notify={NOTIFY_UUID}"
+        ))
+        .unwrap();
+        let link = FakeBleGattLink {
+            reported_read_count: Some(33),
+            ..FakeBleGattLink::default()
+        };
+        let mut transport = BoardBleGattTransport::<_, 32>::new(endpoint, link);
+        let mut raw_out = [0u8; 8];
+
+        assert_eq!(
+            transport.receive_raw_frame(&mut raw_out),
+            Err(BluetoothTransportError::FrameTooLarge)
+        );
+    }
+
+    #[test]
     fn ble_gatt_transport_rejects_empty_notifications() {
         let endpoint = parse_ble_gatt_endpoint(&format!(
             "ble://esp32?service={SERVICE_UUID}&write={WRITE_UUID}&notify={NOTIFY_UUID}"
@@ -2251,6 +2393,27 @@ Device 11:22:33:44:55:66 (public)
     }
 
     #[test]
+    fn ble_gatt_raw_transport_maps_too_small_response_output_to_response_too_large() {
+        let endpoint = parse_ble_gatt_endpoint(&format!(
+            "ble://esp32?service={SERVICE_UUID}&write={WRITE_UUID}&notify={NOTIFY_UUID}"
+        ))
+        .unwrap();
+        let mut response_wire = [0u8; 16];
+        let response_wire_len = encode_wire_frame(&[0x21, 0x22], &mut response_wire).unwrap();
+        let mut link = FakeBleGattLink::default();
+        link.notifications
+            .push_back(response_wire[..response_wire_len].to_vec());
+        let mut transport = BoardBleGattTransport::<_, 32>::new(endpoint, link);
+        let mut raw_out = [0u8; 1];
+
+        assert_eq!(
+            RawFrameTransport::exchange_raw_frame(&mut transport, &[0xAA], &mut raw_out),
+            Err(TransportError::ResponseTooLarge)
+        );
+        assert_eq!(transport.link().writes.len(), 1);
+    }
+
+    #[test]
     fn ble_gatt_raw_transport_maps_write_failures_to_io() {
         let endpoint = parse_ble_gatt_endpoint(&format!(
             "ble://esp32?service={SERVICE_UUID}&write={WRITE_UUID}&notify={NOTIFY_UUID}"
@@ -2312,6 +2475,28 @@ Device 11:22:33:44:55:66 (public)
     }
 
     #[test]
+    fn rfcomm_transport_sends_and_receives_separate_public_frames() {
+        let endpoint = parse_rfcomm_endpoint("btspp://ESP32-BoardVM:3").unwrap();
+        let request = [0x61, 0x62];
+        let response = [0x71, 0x72, 0x73];
+        let mut response_wire = [0u8; 16];
+        let response_wire_len = encode_wire_frame(&response, &mut response_wire).unwrap();
+        let stream = FakeRfcommStream::new(response_wire[..response_wire_len].to_vec());
+        let mut transport = BoardRfcommTransport::<_, 32>::from_stream(endpoint, stream);
+
+        let request_wire_len = transport.send_raw_frame(&request).unwrap();
+        let mut raw_out = [0u8; 8];
+        let response_len = transport.receive_raw_frame(&mut raw_out).unwrap();
+        let stream = transport.into_inner();
+        let mut decoded_request = [0u8; 8];
+        let decoded_request_len =
+            decode_wire_frame(&stream.written[..request_wire_len], &mut decoded_request).unwrap();
+
+        assert_eq!(&decoded_request[..decoded_request_len], request);
+        assert_eq!(&raw_out[..response_len], response);
+    }
+
+    #[test]
     fn rfcomm_raw_transport_maps_frame_overflow_to_response_too_large() {
         let endpoint = parse_rfcomm_endpoint("btspp://ESP32-BoardVM:3").unwrap();
         let stream = FakeRfcommStream::new(vec![0x11, 0x22, 0x33, 0x44]);
@@ -2357,6 +2542,34 @@ Device 11:22:33:44:55:66 (public)
         let stream = FakeRfcommStream::new(Vec::new()).with_read_failure();
         let mut transport = BoardRfcommTransport::<_, 32>::from_stream(endpoint, stream);
         let mut raw_out = [0u8; 16];
+
+        assert_eq!(
+            RawFrameTransport::exchange_raw_frame(&mut transport, &[0xAA], &mut raw_out),
+            Err(TransportError::Io)
+        );
+    }
+
+    #[test]
+    fn rfcomm_raw_transport_maps_invalid_wire_protocol_error_to_io() {
+        let endpoint = parse_rfcomm_endpoint("btspp://ESP32-BoardVM:3").unwrap();
+        let mut checked = BoardRfcommTransport::<_, 32>::from_stream(
+            endpoint.clone(),
+            FakeRfcommStream::new(vec![0xFF, 0x00]),
+        );
+        let mut raw_out = [0u8; 16];
+        let checked_error = checked
+            .exchange_raw_frame_checked(&[0xAA], &mut raw_out)
+            .unwrap_err();
+        assert!(matches!(
+            checked_error,
+            BluetoothTransportError::Stream(StreamTransportError::Protocol(_))
+        ));
+        assert_eq!(checked_error.as_transport_error(), TransportError::Io);
+
+        let mut transport = BoardRfcommTransport::<_, 32>::from_stream(
+            endpoint,
+            FakeRfcommStream::new(vec![0xFF, 0x00]),
+        );
 
         assert_eq!(
             RawFrameTransport::exchange_raw_frame(&mut transport, &[0xAA], &mut raw_out),

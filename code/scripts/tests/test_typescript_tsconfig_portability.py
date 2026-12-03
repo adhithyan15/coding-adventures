@@ -492,8 +492,14 @@ console.log(prose, nested);
         # off Vitest onto @coding-adventures/test-bootstrap.
         # +1: aes-modes added a standalone TypeScript `build` script when
         # migrating off Vitest onto @coding-adventures/test-bootstrap.
-        self.assertEqual(summary.total_projects, 541)
-        self.assertEqual(summary.shared_projects, 308)
+        # +1: board-vm-client is a compiled package extending the shared config.
+        client_manifest_path = REPO_ROOT / "code/packages/typescript/board-vm-client/package.json"
+        client_manifest = json.loads(client_manifest_path.read_text(encoding="utf-8"))
+        self.assertEqual(client_manifest["name"], "@coding-adventures/board-vm-client")
+        self.assertIn("build", client_manifest["scripts"])
+        self.assertTrue((client_manifest_path.parent / "tsconfig.json").is_file())
+        self.assertEqual(summary.total_projects, 542)
+        self.assertEqual(summary.shared_projects, 309)
         self.assertEqual(summary.inherited_root_dir, 139)
         self.assertEqual(summary.inherited_out_dir, 142)
         adapter_config_path = (
@@ -600,7 +606,9 @@ console.log(prose, nested);
         # +1: os-architecture-simulator uses node:test and node:assert in its inline tests; shipped src stays Node-API-free.
         # -1: chief-of-staff-channel-store moved tests/**/*.ts into tsconfig.test.json
         # so tsconfig.json emits dist/index.js from src/ only.
-        self.assertEqual(summary.node_api_projects, 89)
+        # +1: unix-history-simulator reads its shared JSON fixture via Node fs/path/url APIs in tests; shipped src stays Node-API-free.
+        # +1: board-vm-client's Node TCP adapter and node:test suite use Node APIs.
+        self.assertEqual(summary.node_api_projects, 91)
         # +1: script-ductus owns `@types/node` directly, because its tests
         # read the shipped fonts off disk to verify the pen paths.
         # +1: chief-of-staff-channel-store owns the test-only Node provider.
@@ -637,7 +645,9 @@ console.log(prose, nested);
         # +1: os-architecture-simulator directly owns @types/node for those test compiler inputs.
         # -1: see node_api_projects -- chief-of-staff-channel-store moved tests/**/*.ts
         # into tsconfig.test.json (shipped src uses no Node APIs).
-        self.assertEqual(summary.node_provider_projects, 89)
+        # +1: unix-history-simulator directly owns @types/node for its test fixture reader.
+        # +1: board-vm-client owns its Node compiler types for the TCP adapter.
+        self.assertEqual(summary.node_provider_projects, 91)
         self.assertEqual(summary.missing_node_provider_projects, 0)
         self.assertEqual(summary.stale_node_provider_locks, 0)
         # 0: matrix-rust-napi's lock exemption is retired; it commits a lock.
@@ -724,7 +734,8 @@ console.log(prose, nested);
         # indian-wind-bowed-reed, indian-percussion) lock their standalone compilers.
         # +1: document-ast-sanitizer locks its shared compiler and test-bootstrap graph.
         # +1: scrypt locks its standalone compiler and test-bootstrap graph.
-        self.assertEqual(summary.locked_compilers, 553)
+        # +1: board-vm-client locks its shared TypeScript compiler.
+        self.assertEqual(summary.locked_compilers, 554)
 
 
 if __name__ == "__main__":

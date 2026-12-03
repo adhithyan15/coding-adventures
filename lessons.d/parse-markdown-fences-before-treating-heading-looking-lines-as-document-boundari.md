@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # Parse Markdown fences before treating heading-looking lines as document boundaries
 
 The README migration treated every heading-looking line as a section boundary.
