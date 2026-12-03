@@ -77,16 +77,21 @@ main-thread requirement before implementation is published.
    stores that exact non-owning raw pointer. Do not use `Rc::as_ptr` as input
    to `Rc::from_raw` or `Rc::increment_strong_count`: those APIs require the
    pointer to originate from `Rc::into_raw`.
-2. At callback entry, fetch `_state` on the owner thread and acquire a local
-   strong `Rc` by incrementing the count represented by the registered
-   `into_raw` pointer, then reconstructing that one count with `Rc::from_raw`.
-   The registration guard must still own its strong count at this point. Keep
-   the callback-local `Rc` across any foreign call that may reenter, so nested
-   teardown cannot free the allocation underneath the outer callback. Do not
-   keep a `&CoreBluetoothState`, `&mut CoreBluetoothState`, `Ref`, or `RefMut` live
-   across `objc_msgSend`, Objective-C retain/release, CoreFoundation calls, or
-   `runMode:beforeDate:`. Borrowed closures return owned scalars, strings, or
-   explicitly retained object handles only.
+2. After the owner-thread check, take a callback-local +1 retain of the
+   Objective-C `this` receiver before any reentrant foreign call. The call
+   machinery does not itself retain the receiver; nested teardown may release
+   the link's owning delegate reference while the outer selector is still
+   running. Pair this retain with one typed `release` on every callback exit.
+3. Fetch `_state` on the owner thread and acquire a local strong `Rc` by
+   incrementing the count represented by the registered `into_raw` pointer,
+   then reconstructing that one count with `Rc::from_raw`. The registration
+   guard must still own its strong count at this point. Keep both the local
+   callback `Rc` and delegate retain across foreign calls that may reenter, so
+   nested teardown cannot free the state or receiver underneath the outer
+   callback. Do not keep a `&CoreBluetoothState`, `&mut CoreBluetoothState`,
+   `Ref`, or `RefMut` live across `objc_msgSend`, Objective-C retain/release,
+   CoreFoundation calls, or `runMode:beforeDate:`. Borrowed closures return
+   owned scalars, strings, or explicitly retained object handles only.
 3. A borrow conflict in an `extern "C"` callback must not panic or unwind
    across the foreign boundary. Record it in a separate non-borrowed reentry
    latch and return. The owner checks that latch after callbacks/run-loop
@@ -113,9 +118,10 @@ dropping every Rust state borrow before reading `NSData.bytes`:
 
 1. Check the callback's selected peripheral/characteristic identity before
    looking at its error or value. Preserve BVMS-50's rule that a foreign
-   callback error cannot poison the selected link. Clone a strong `Rc` at
-   callback entry; after any reentrant foreign call, verify the delegate still
-   registers that exact state before continuing.
+   callback error cannot poison the selected link. Acquire both the callback's
+   strong `Rc` and retained delegate receiver at entry; after any reentrant
+   foreign call, verify the delegate still registers that exact state before
+   continuing.
 2. Read and retain the characteristic's `NSData` value, then read its length,
    with no state borrow live. Because these foreign calls may reenter, recheck
    the selected identities, registration, and terminal state before reserving
@@ -158,6 +164,9 @@ registered. The implementation must:
 - after clearing the pointer, move any retained Objective-C handles out of
   Rust state under a short borrow, drop that borrow, then detach and release
   them using the correct foreign ABI;
+- retain the delegate receiver for the duration of each callback and release
+  that callback-local +1 after its last registration lookup; do not assume
+  `objc_msgSend` or CoreBluetooth keeps the receiver alive across nested Drop;
 - clear `_state` in partial-construction cleanup whenever a delegate was
   created but manager setup failed; and
 - reclaim the registration count exactly once, using `Rc::from_raw` only after
@@ -168,12 +177,14 @@ registered. The implementation must:
 On the main thread, serialized callback delivery plus pointer clearing before
 foreign teardown calls means any reentrant callback during teardown sees a
 null pointer. The same-thread reentry case still needs a direct regression:
-an outer callback holds its `Rc`, a nested foreign call detaches/drops the
-link, and the outer callback resumes. It must observe the now-null registration,
-return without touching cleared state, and keep the allocation alive only until
-its local `Rc` drops. A separate no-radio test must retain the synthetic
-delegate, clear its pointer, dispatch the real registered selector, and prove
-it returns without touching the state.
+an outer callback holds its local `Rc` and delegate retain, a nested foreign
+call detaches/drops the link, and the outer callback resumes. It must observe
+the now-null registration, return without touching cleared state, then release
+the receiver and local `Rc`. The test must not keep a separate test-owned
+delegate retain in this case; otherwise it would hide whether the callback's
+own +1 protects the receiver. A separate no-radio test may retain the
+synthetic delegate, clear its pointer, dispatch the real registered selector,
+and prove it returns without touching the state.
 
 ## Objective-C ABI and class registration
 
@@ -213,6 +224,9 @@ test-only model. Run bounded tests on Linux for:
 - raw-handle ownership counts proving registration, callback-local acquisition,
   nested clearing, and final reclamation each transfer exactly one strong
   count with no double `Rc::from_raw` or stale-pointer dereference;
+- callback-local delegate +1 accounting, including nested Drop that releases
+  the link's delegate ownership and proves the receiver stays alive until the
+  outer selector's paired release;
 - borrow-conflict handling that latches a typed failure without panicking;
 - an outer callback whose nested foreign call clears registration and drops
   the link, then resumes using only its still-live local `Rc` and exits without
@@ -228,11 +242,14 @@ test-only model. Run bounded tests on Linux for:
 Factor raw callback-handle management into a small platform-independent helper
 used by the adapter. Miri must exercise the actual `Rc::into_raw` registration,
 callback-local `increment_strong_count` plus matching `from_raw`, nested
-registration clear/reclamation, and owner/callback drop order. Use the
-repository's reviewed Miri toolchain; if it is unavailable, report that tool
-gap explicitly instead of calling ordinary Rust tests a Miri pass. This
-establishes the helper's Rust ownership behavior only; it does not run
-CoreBluetooth, `objc_msgSend`, or the Objective-C delegate.
+registration clear/reclamation, and owner/callback drop order. The callback
+helper must also exercise its registration recheck while a local owner remains
+live. Objective-C receiver retain/release is outside this Rust-only Miri
+model and is tested separately on macOS. Use the repository's reviewed Miri
+toolchain; if it is unavailable, report that tool gap explicitly instead of
+calling ordinary Rust tests a Miri pass. This establishes the helper's Rust
+ownership behavior only; it does not run CoreBluetooth, `objc_msgSend`, or the
+Objective-C delegate.
 
 ### macOS no-radio runtime tests
 
@@ -253,7 +270,8 @@ The no-radio runtime suite must exercise:
 - reentrant selector delivery while an owner wait/pump is in progress, with no
   borrow conflict and no callback unwinding through Objective-C;
 - nested teardown/drop during an outer selector followed by outer resumption,
-  plus the later cleared-pointer selector path;
+  with no extra test-owned delegate retain in that case, plus the later
+  cleared-pointer selector path that may have a separate test retain;
 - method type encodings, IMP identities, ivar type/size/alignment, and
   incompatible pre-existing delegate-class rejection; and
 - all void dispatch wrappers and their architecture-correct argument/return
