@@ -80,6 +80,32 @@ func TestBoardVMProtocolCorpusSelectsRustAndTypeScriptConsumers(t *testing.T) {
 }
 
 func TestBoardVMTypeScriptInputControlsSelectDeclaredConsumers(t *testing.T) {
+	// Independent contract pin: do not derive these from the production routing
+	// slice, or removing a declared input could silently shrink this test.
+	wantBluetoothInputs := []string{
+		".cargo/config.toml",
+		"code/packages/rust/.cargo/config.toml",
+		"code/packages/rust/Cargo.lock",
+		"code/packages/rust/Cargo.toml",
+		"code/packages/rust/board-vm-bluetooth/BUILD",
+		"code/scripts/board_vm_bluetooth_write_controls.py",
+		"code/scripts/tests/test_board_vm_bluetooth_write_controls.py",
+		"code/scripts/warrant_negctl.py",
+	}
+	if got := repositoryInputsForPackage("rust/board-vm-bluetooth"); !reflect.DeepEqual(got, wantBluetoothInputs) {
+		t.Fatalf("Bluetooth controller inputs = %v; want independently pinned %v", got, wantBluetoothInputs)
+	}
+	bluetoothPackageInventory := []discovery.Package{{Name: "rust/board-vm-bluetooth", Language: "rust"}}
+	for _, consumer := range repositoryInputConsumers {
+		bluetoothPackageInventory = append(bluetoothPackageInventory, discovery.Package{Name: consumer.name, Language: consumer.language})
+	}
+	for _, input := range wantBluetoothInputs {
+		selected, err := repositoryInputConsumersForChange([]string{input}, bluetoothPackageInventory, "all")
+		if err != nil || !selected["rust/board-vm-bluetooth"] {
+			t.Errorf("independent input %s selected %v, err %v; want Bluetooth consumer", input, selected, err)
+		}
+	}
+
 	packages := []discovery.Package{
 		{Name: "rust/board-vm-protocol", Language: "rust"},
 		{Name: "rust/warrant-grammar", Language: "rust"},
@@ -176,6 +202,78 @@ func TestBoardVMTypeScriptInputControlsSelectDeclaredConsumers(t *testing.T) {
 	}
 	if !foundSupervisor {
 		t.Fatal("shared supervisor source is missing from the Warrant consumer's exported build inputs")
+	}
+}
+
+func TestBoardVMBluetoothUniqueScriptRegistrationOmissionIsDetected(t *testing.T) {
+	const uniqueScript = "code/scripts/board_vm_bluetooth_write_controls.py"
+	// This path is deliberately unique to the BLE controller; unlike Cargo
+	// manifests/config, another package's global route cannot mask its removal.
+	original := append([]string(nil), boardVMBluetoothWriteControlPaths...)
+	defer func() { boardVMBluetoothWriteControlPaths = original }()
+
+	root := t.TempDir()
+	packageRoot := filepath.Join(root, "code/packages/rust/board-vm-bluetooth")
+	if err := os.MkdirAll(packageRoot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(packageRoot, "marker"), []byte("package\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, input := range boardVMBluetoothWriteControlPaths {
+		path := filepath.Join(root, filepath.FromSlash(input))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("baseline input\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pkg := discovery.Package{
+		Name: "rust/board-vm-bluetooth", Language: "rust", Path: packageRoot,
+	}
+	baselineHash, err := hashPackageWithRepositoryInputs(pkg, root, hasher.HashPackage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scriptPath := filepath.Join(root, filepath.FromSlash(uniqueScript))
+	if err := os.WriteFile(scriptPath, []byte("controller changed once\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	registeredChangeHash, err := hashPackageWithRepositoryInputs(pkg, root, hasher.HashPackage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if registeredChangeHash == baselineHash {
+		t.Fatal("production hasher omitted the unique external control script")
+	}
+
+	// Apply the narrow omission mutant to the production route data. Both the
+	// actual selector and production hash dispatcher must now miss this script.
+	boardVMBluetoothWriteControlPaths = make([]string, 0, len(original)-1)
+	for _, input := range original {
+		if input != uniqueScript {
+			boardVMBluetoothWriteControlPaths = append(boardVMBluetoothWriteControlPaths, input)
+		}
+	}
+	selected, selectErr := repositoryInputConsumersForChange([]string{uniqueScript}, []discovery.Package{pkg}, "all")
+	mutantHash, hashErr := hashPackageWithRepositoryInputs(pkg, root, hasher.HashPackage)
+	if selectErr != nil || selected[pkg.Name] {
+		// A passing test under the mutant means the selector omission escaped.
+		t.Fatalf("omission control not detected by actual selector: selected=%v err=%v", selected, selectErr)
+	}
+	if hashErr != nil {
+		t.Fatal(hashErr)
+	}
+	if err := os.WriteFile(scriptPath, []byte("controller changed twice\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	afterOmittedMutationHash, err := hashPackageWithRepositoryInputs(pkg, root, hasher.HashPackage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterOmittedMutationHash != mutantHash {
+		t.Fatalf("omission mutant did not remove script from actual hash: before=%s after=%s", mutantHash, afterOmittedMutationHash)
 	}
 }
 
