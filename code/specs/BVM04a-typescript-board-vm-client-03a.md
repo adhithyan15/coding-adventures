@@ -89,9 +89,10 @@ The wire contract follows BVM01 and the Rust `board-vm-protocol` decoder:
   explicit length from zero through the view length. Tests cover zero, partial,
   and full prefix copies from a nonzero-offset view surrounded by guard bytes,
   as well as public decoding of a genuine subclass whose own `constructor`,
-  `length`, and inherited `Symbol.species` getters record or throw. The public
-  decoded result must remain correct, guards must not be copied, and no hook may
-  run. An isolated source mutant restoring the input `subarray` copy must fail
+  `length`, `byteOffset`, and `buffer` getters and inherited `Symbol.species`
+  getter record or throw. The public decoded result must remain correct, guards
+  must not be copied, and no hook may run. An isolated source mutant restoring
+  the input `subarray` copy must fail
   on the named hook assertion. The Node session must apply the same intrinsic
   length and snapshot rule to chunks from injected transports before inspecting
   bytes; a public HELLO exchange with a valid subclass chunk whose `length`
@@ -99,7 +100,7 @@ The wire contract follows BVM01 and the Rust `board-vm-protocol` decoder:
   caller input objects; replacing trusted same-realm JavaScript intrinsics
   remains outside this slice's threat model.
   Option records that are Proxies must be rejected as `InvalidField` before
-  reflection by using Node's proxy brand check. The public options test must
+  reflection by using `node:util.types.isProxy`. The public options test must
   install counting or throwing `getPrototypeOf`, `ownKeys`, and
   `getOwnPropertyDescriptor` traps and prove that all remain uncalled. An
   isolated source mutant removing the early proxy check must fail this named
