@@ -25,6 +25,7 @@ func TestWarrantCorpusV2FixtureSelectsGeneratorAndOracle(t *testing.T) {
 		{Name: "python/ct-compare", Language: "python"},
 		{Name: "typescript/warrant-corpus", Language: "typescript"},
 		{Name: "typescript/ct-compare", Language: "typescript"},
+		{Name: "typescript/board-vm-client", Language: "typescript"},
 		{Name: "go/warrant-corpus", Language: "go"},
 		{Name: "go/ct-compare", Language: "go"},
 		{Name: "rust/arithmetic", Language: "rust"},
@@ -291,14 +292,22 @@ func TestWarrantCorpusV2FixtureSelectsGeneratorAndOracle(t *testing.T) {
 		t.Fatalf("shared process supervisor path selected wrong CRC consumers")
 	}
 	got, err = repositoryInputConsumersForChange([]string{crcSupervisor}, packages, "all")
-	if err != nil || !reflect.DeepEqual(got, map[string]bool{"python/warrant-oracle": true, "rust/warrant-grammar": true}) {
-		t.Fatalf("%s selected %v (err %v), want python/warrant-oracle and rust/warrant-grammar", crcSupervisor, got, err)
+	wantCRCSupervisor := map[string]bool{
+		"python/warrant-oracle":      true,
+		"rust/warrant-grammar":       true,
+		"typescript/board-vm-client": true,
+	}
+	if err != nil || !reflect.DeepEqual(got, wantCRCSupervisor) {
+		t.Fatalf("%s selected %v (err %v), want all three direct supervisor consumers", crcSupervisor, got, err)
 	}
 	if got, _ := repositoryInputConsumersForChange([]string{crcSupervisor}, packages, "python"); !reflect.DeepEqual(got, map[string]bool{"python/warrant-oracle": true}) {
 		t.Fatalf("%s: python-only run selected %v", crcSupervisor, got)
 	}
 	if got, _ := repositoryInputConsumersForChange([]string{crcSupervisor}, packages, "rust"); !reflect.DeepEqual(got, map[string]bool{"rust/warrant-grammar": true}) {
 		t.Fatalf("%s: rust-only run selected %v", crcSupervisor, got)
+	}
+	if got, _ := repositoryInputConsumersForChange([]string{crcSupervisor}, packages, "typescript"); !reflect.DeepEqual(got, map[string]bool{"typescript/board-vm-client": true}) {
+		t.Fatalf("%s: TypeScript-only run selected %v", crcSupervisor, got)
 	}
 	for _, changed := range []string{
 		"code/specs/board-vm-crc.warrant.draft",
