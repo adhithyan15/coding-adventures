@@ -1,0 +1,8 @@
+# Changelog
+
+## Unreleased
+
+- Add a single-owner versioned memtable that composes the standalone ordered
+  skip list with the canonical internal-key codec.
+- Add snapshot point reads, deletion markers, owned input/output bytes, and a
+  portable trace plus an independent version-map model.
