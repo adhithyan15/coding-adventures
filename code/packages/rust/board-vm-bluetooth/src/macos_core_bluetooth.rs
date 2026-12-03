@@ -978,7 +978,7 @@ mod tests {
                 error_class,
                 "errorWithDomain:code:userInfo:",
                 domain,
-                1usize,
+                1isize,
                 NIL
             );
             let notify_uuid =
@@ -1046,7 +1046,6 @@ mod tests {
 
             release(peripheral);
             release(wrong_peripheral);
-            release(foreign_error);
             release(characteristic);
             release(wrong_characteristic);
             release(notify_uuid);
