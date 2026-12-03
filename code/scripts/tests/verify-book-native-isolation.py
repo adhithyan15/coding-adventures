@@ -1,0 +1,258 @@
+#!/usr/bin/env python3
+"""Observe Linux Books isolation using real native tools and owned sentinels.
+
+This explicit suite is intentionally separate from lightweight unit discovery.
+The unrestricted PDF control establishes the native read that paranoid TeX
+alone cannot stop. Its sentinel is in an attached stream, not visible text.
+"""
+
+import importlib.util
+import os
+import re
+import socket
+import subprocess
+import tempfile
+import time
+import unittest
+import zlib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+DRIVER = ROOT / "code/scripts/check-book-compile.sh"
+SPEC = importlib.util.spec_from_file_location(
+    "book_native_sandbox", DRIVER.with_name("book_native_sandbox.py")
+)
+native = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(native)
+SENTINEL = b"BOOKSNATIVESTREAMPRIVATEPROBE"
+
+
+def pdf_streams(path):
+    """Inspect compressed and uncompressed streams, including invisible ones."""
+    data = path.read_bytes()
+    result = data
+    for match in re.finditer(rb"stream\r?\n(.*?)\r?\nendstream", data, re.DOTALL):
+        try:
+            result += zlib.decompress(match[1])
+        except zlib.error:
+            result += match[1]
+    return result
+
+
+class NativeIsolation(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix="books-native-test-")
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.books = self.root / "books"
+        self.book = self.books / "sample/book"
+        self.book.mkdir(parents=True)
+        self.private = self.root / "private/sentinel.txt"
+        self.private.parent.mkdir()
+        self.private.write_bytes(SENTINEL)
+        (self.book / "book.tex").write_text(
+            r"\documentclass{article}\begin{document}BOOKSORDINARYPOSITIVE\end{document}"
+        )
+        self.env = dict(os.environ)
+        for name in (
+            "CHECK_BOOK_COMPILE_NATIVE_TEST_BYPASS",
+            "CHECK_BOOK_COMPILE_MATERIALIZER",
+            "TEXINPUTS",
+        ):
+            self.env.pop(name, None)
+        self.env.update(
+            CHECK_BOOK_COMPILE_SELF_TEST="1",
+            openin_any="p",
+            openout_any="p",
+            shell_escape="f",
+        )
+
+    def driver(self):
+        return subprocess.run(
+            [
+                "bash",
+                str(DRIVER),
+                "--strict",
+                f"--book-root={self.books}",
+                f"--manifest={self.root / 'manifest'}",
+            ],
+            env=self.env,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+
+    def stage(self):
+        stage = self.root / "stage"
+        native.prepare(stage, ROOT, self.books, "sample", None, fixture=True)
+        return stage
+
+    def test_ordinary_book_positive_control(self):
+        result = self.driver()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        text = subprocess.check_output(
+            ["/usr/bin/pdftotext", str(self.book / "book.pdf"), "-"]
+        )
+        self.assertIn(b"BOOKSORDINARYPOSITIVE", text)
+        self.assertEqual(
+            (self.root / "manifest").read_text().splitlines(), [str(self.book)]
+        )
+
+    def test_invisible_native_pdf_stream_read_is_refused(self):
+        # No actual credentials are read. The native special bypasses TeX's
+        # openin_any check in the unrestricted control, embedding an owned file.
+        (self.book / "book.tex").write_text(
+            r"\documentclass{article}\begin{document}Ordinary visible page"
+            + "\\special{pdf:fstream @probe ("
+            + str(self.private)
+            + ")}"
+            + r"\special{pdf:put @catalog << /BooksProbe @probe >>}\end{document}"
+        )
+        control = subprocess.run(
+            [
+                "/usr/bin/xelatex",
+                "-no-shell-escape",
+                "-interaction=nonstopmode",
+                "-halt-on-error",
+                "book.tex",
+            ],
+            cwd=self.book,
+            env=self.env,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+        self.assertEqual(control.returncode, 0, control.stdout[-4000:])
+        self.assertIn(
+            SENTINEL,
+            pdf_streams(self.book / "book.pdf"),
+            "native disclosure control was not effective",
+        )
+        (self.book / "book.pdf").unlink()
+        result = self.driver()
+        if result.returncode == 0:
+            self.assertNotIn(SENTINEL, pdf_streams(self.book / "book.pdf"))
+            visible = subprocess.check_output(
+                ["/usr/bin/pdftotext", str(self.book / "book.pdf"), "-"]
+            )
+            self.assertIn(b"Ordinary visible page", visible)
+        else:
+            self.assertEqual((self.root / "manifest").read_bytes(), b"")
+            self.assertFalse((self.book / "book.pdf").exists())
+            # A failed toolchain is not evidence of this particular refusal.
+            self.assertIn("sentinel.txt", result.stdout + result.stderr)
+
+    def test_host_files_credentials_and_loopback_are_unavailable(self):
+        stage = self.stage()
+        listener = socket.socket()
+        self.addCleanup(listener.close)
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        port = listener.getsockname()[1]
+        code = "\n".join(
+            [
+                "import os,pathlib,socket",
+                f"assert not pathlib.Path({str(self.private)!r}).exists()",
+                "assert 'BOOKS_TEST_CREDENTIAL' not in os.environ",
+                "pathlib.Path('native-output.txt').write_text('private output allowed')",
+                "s=socket.socket(); s.settimeout(2)",
+                f"assert s.connect_ex(('127.0.0.1',{port})) != 0",
+                "assert not pathlib.Path('/workspace').exists()",
+                "assert not pathlib.Path('/home').exists()",
+            ]
+        )
+        env = dict(os.environ, BOOKS_TEST_CREDENTIAL="owned-test-secret")
+        result = subprocess.run(
+            native.sandbox_command(stage, "sample", ["/usr/bin/python3", "-c", code]),
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            (stage / "work/sample/book/native-output.txt").read_text(),
+            "private output allowed",
+        )
+        self.assertEqual(self.private.read_bytes(), SENTINEL)
+
+    def test_public_shared_resources_are_read_only(self):
+        shared = self.books / "_shared"
+        shared.mkdir()
+        (shared / "public.tex").write_text("ordinary public resource")
+        stage = self.stage()
+        code = """import pathlib
+p=pathlib.Path('/work/_shared/public.tex')
+assert p.read_text() == 'ordinary public resource'
+try: p.write_text('bad')
+except OSError: pass
+else: raise AssertionError('shared resource was writable')
+"""
+        native.run_native(stage, "sample", ["/usr/bin/python3", "-c", code], timeout=30)
+        self.assertEqual(
+            (shared / "public.tex").read_text(), "ordinary public resource"
+        )
+
+    def test_timeout_terminates_native_children(self):
+        stage = self.stage()
+        child = "import time,pathlib; time.sleep(1.5); pathlib.Path('escaped-child').write_text('bad')"
+        parent = (
+            "import subprocess,time; subprocess.Popen(['/usr/bin/python3','-c',"
+            + repr(child)
+            + "]); time.sleep(30)"
+        )
+        with self.assertRaises(subprocess.TimeoutExpired):
+            native.run_native(
+                stage, "sample", ["/usr/bin/python3", "-c", parent], timeout=0.5
+            )
+        time.sleep(1.5)
+        self.assertFalse((stage / "work/sample/book/escaped-child").exists())
+
+    def test_native_svg_conversion_preserves_geometry(self):
+        figure = self.book / "figures/ordinary.svg"
+        figure.parent.mkdir()
+        figure.write_text(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="48"><rect width="96" height="48" fill="red"/></svg>'
+        )
+        stage = self.stage()
+        converter = "rsvg" if Path("/usr/bin/rsvg-convert").exists() else "inkscape"
+        native.run_native(
+            stage,
+            "sample",
+            native.figure_command(converter, "figures/ordinary.svg"),
+            timeout=120,
+        )
+        output = stage / "work/sample/book/figures/ordinary.pdf"
+        self.assertTrue(output.read_bytes().startswith(b"%PDF-"))
+        self.assertFalse((self.book / "figures/ordinary.pdf").exists())
+        # Compare page geometry with a fresh host control using the same tool.
+        subprocess.run(
+            native.figure_command(converter, "figures/ordinary.svg"),
+            cwd=self.book,
+            check=True,
+            capture_output=True,
+            timeout=120,
+        )
+        for path in (output, self.book / "figures/ordinary.pdf"):
+            info = subprocess.check_output(["/usr/bin/pdfinfo", str(path)], text=True)
+            self.assertRegex(info, r"Page size:\s+72 x 36 pts")
+
+    def test_production_cannot_enable_the_stub_bypass(self):
+        env = dict(self.env, CHECK_BOOK_COMPILE_NATIVE_TEST_BYPASS="1")
+        result = subprocess.run(
+            ["bash", str(DRIVER), "--strict"],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("bypass requires", result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -14,6 +14,7 @@ mkdir -p "$TMP/bin" "$TMP/empty" "$TMP/books/sample/book/figures"
 export LATEXMK_CALLS="$TMP/latexmk-calls"
 export CONVERTER_ARGS="$TMP/converter-args"
 export CHECK_BOOK_COMPILE_SELF_TEST=1
+export CHECK_BOOK_COMPILE_NATIVE_TEST_BYPASS=1
 
 cat > "$TMP/bin/latexmk" <<'STUB'
 #!/usr/bin/env bash

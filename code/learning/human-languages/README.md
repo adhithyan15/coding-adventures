@@ -302,8 +302,22 @@ Live, latexmk and `pdftotext` to observe permissive sentinel disclosure versus
 the driver's refusal of absolute, parent and dotfile reads. The same native
 suite checks contents numbers and bilingual table layout after bidi's deferred
 package adaptations, including wrapped contents titles, with the warning
-baseline unchanged. This is a TeX Live
-policy, not a MiKTeX or filesystem-sandbox guarantee. The
+baseline unchanged. These filename settings are TeX Live policies. On Linux,
+the driver additionally requires Bubblewrap and working user namespaces: SVG
+conversion and the complete native PDF process tree run with no checkout/home
+mount, no host network, a cleared environment, read-only public resources and
+a private writable book copy. Only validated generated `book.pdf` and
+`book.log` are exported for the existing manifest consumers. Missing isolation
+fails closed; the driver never retries native tools on the host. Non-Linux
+runs explicitly report that this Linux boundary is unavailable.
+
+Install `bubblewrap` alongside the TeX toolchain, then run
+`python3 code/scripts/tests/verify-book-native-isolation.py` to exercise the
+invisible PDF-stream disclosure control, native file/environment/network
+refusals, ordinary compilation, SVG geometry and child termination on timeout.
+These checks require actual native tools; the separate unit suite is
+`python3 code/scripts/tests/test_book_native_sandbox.py`. See the
+[native isolation contract](../../specs/book-native-isolation.md). The
 [Books completion queue](../../specs/human-language-books-backlog.md) and
 [security queue](../../specs/human-language-books-security-backlog.md) record
 the remaining acceptance and dependencies.

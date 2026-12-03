@@ -128,6 +128,10 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 BOOKS="$ROOT/code/learning/human-languages"
 RC="$ROOT/code/scripts/latexmk-safe.rc"
 COMPILE_INPUT_ROOT=""
+NATIVE_ROOT=""
+NATIVE_STAGE=""
+NATIVE_HELPER="$ROOT/code/scripts/book_native_sandbox.py"
+NATIVE_ISOLATION=0
 MATERIALIZE_COMPILE_INPUTS=1
 
 # `--book-root` is resolved the same way, so the containment comparison stays a
@@ -140,6 +144,23 @@ if [ -n "$BOOK_ROOT" ]; then
     echo "--book-root does not exist or is not a directory: $BOOK_ROOT" >&2
     exit 2
   }
+fi
+
+# Stub-only Bash compatibility tests deliberately do not invoke native tools.
+# An ambient bypass must never weaken a normal production invocation.
+if [ "${CHECK_BOOK_COMPILE_NATIVE_TEST_BYPASS:-}" = 1 ]; then
+  if [ "${CHECK_BOOK_COMPILE_SELF_TEST:-}" != 1 ] || [ -z "$BOOK_ROOT" ]; then
+    echo "native test bypass requires CHECK_BOOK_COMPILE_SELF_TEST=1 and --book-root" >&2
+    exit 2
+  fi
+elif [ "$(uname -s)" = Linux ]; then
+  NATIVE_ISOLATION=1
+  [ -x /usr/bin/python3 ] && [ -x /usr/bin/bwrap ] || {
+    echo "CANNOT VERIFY: native Books isolation requires Python 3 and bubblewrap; no host fallback." >&2
+    exit 2
+  }
+else
+  echo "NOTE: Linux native filesystem isolation is unavailable on this platform." >&2
 fi
 
 # The guard suite can opt a static fixture into the same materialization path.
@@ -225,6 +246,11 @@ elif command -v magick >/dev/null 2>&1; then
 fi
 
 svg_to_pdf() {
+  if [ "$NATIVE_ISOLATION" = 1 ]; then
+    /usr/bin/python3 "$NATIVE_HELPER" figure --stage "$NATIVE_STAGE" --track "$track" \
+      --converter "$CONVERTER" --figure "${1#"$dir/"}"
+    return
+  fi
   case "$CONVERTER" in
     rsvg)     rsvg-convert --format=pdf --output="$2" "$1" ;;
     inkscape) inkscape "$1" --export-type=pdf --export-filename="$2" ;;
@@ -252,8 +278,15 @@ cleanup_compile_inputs() {
   if [ -n "$COMPILE_INPUT_ROOT" ] && [ -d "$COMPILE_INPUT_ROOT" ]; then
     rm -rf -- "$COMPILE_INPUT_ROOT"
   fi
+  if [ -n "$NATIVE_ROOT" ] && [ -d "$NATIVE_ROOT" ]; then
+    rm -rf -- "$NATIVE_ROOT"
+  fi
 }
 trap cleanup_compile_inputs EXIT
+
+if [ "$NATIVE_ISOLATION" = 1 ]; then
+  NATIVE_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/human-language-book-native.XXXXXX")" || exit 2
+fi
 
 if [ "$MATERIALIZE_COMPILE_INPUTS" = 1 ]; then
   # A basename found through TEXINPUTS can follow a symlink even with paranoid
@@ -310,6 +343,12 @@ fi
 compile_book() {
   local book_dir="$1"
   local track="$2"
+  if [ "$NATIVE_ISOLATION" = 1 ]; then
+    /usr/bin/python3 "$NATIVE_HELPER" compile --stage "$NATIVE_STAGE" --track "$track" || return 1
+    /usr/bin/python3 "$NATIVE_HELPER" export --stage "$NATIVE_STAGE" --track "$track" \
+      --destination "$real_dir" --repo "$ROOT"
+    return
+  fi
   if [ -n "$COMPILE_INPUT_ROOT" ]; then
     local book_input="$COMPILE_INPUT_ROOT/$track/book/book.tex"
     local modality_input="$COMPILE_INPUT_ROOT/$track/book/chapter-modalities.tex"
@@ -441,6 +480,20 @@ for dir in "${BOOK_DIRS[@]+"${BOOK_DIRS[@]}"}"; do
   if [ -L "$dir/book.pdf" ]; then
     printf 'FAIL %-12s book.pdf is a symlink\n' "$track"
     FAILED=$((FAILED + 1)); continue
+  fi
+
+  if [ "$NATIVE_ISOLATION" = 1 ]; then
+    NATIVE_STAGE="$NATIVE_ROOT/$track"
+    prepare_args=(prepare --stage "$NATIVE_STAGE" --track "$track" --repo "$ROOT" --books "$BOOKS")
+    [ -n "$BOOK_ROOT" ] && prepare_args+=(--fixture)
+    [ -n "$COMPILE_INPUT_ROOT" ] && prepare_args+=(--generated "$COMPILE_INPUT_ROOT/$track/book")
+    if ! /usr/bin/python3 "$NATIVE_HELPER" "${prepare_args[@]}"; then
+      printf 'FAIL %-12s could not stage public native inputs\n' "$track"
+      FAILED=$((FAILED + 1)); continue
+    fi
+    # All subsequent conversion and compilation uses this private copy. The
+    # original real_dir survives solely as the bounded artifact export target.
+    dir="$NATIVE_STAGE/work/$track/book"
   fi
 
   # NUL-delimited: a filename containing a newline would otherwise split into

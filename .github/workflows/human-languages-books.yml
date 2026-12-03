@@ -27,6 +27,9 @@ on:
       # which meant a pull request editing the script that compiles every book
       # never ran it — the books gate went green on the strength of nothing.
       - "code/scripts/check-book-compile.sh"
+      - "code/scripts/book_native_sandbox.py"
+      - "code/scripts/tests/test_book_native_sandbox.py"
+      - "code/scripts/tests/verify-book-native-isolation.py"
       - "code/scripts/check_book_tree_hygiene.py"
       - "code/scripts/latexmk-safe.rc"
       - "code/scripts/tests/test_build_human_language_book_catalog.py"
@@ -286,6 +289,9 @@ jobs:
             code/scripts/check_human_language_book_publication.py \
             code/scripts/scan_latex_log_warnings.py \
             code/scripts/check-book-compile.sh \
+            code/scripts/book_native_sandbox.py \
+            code/scripts/tests/test_book_native_sandbox.py \
+            code/scripts/tests/verify-book-native-isolation.py \
             code/scripts/check_book_tree_hygiene.py \
             code/scripts/latexmk-safe.rc \
             code/scripts/tests/test_build_human_language_book_catalog.py \
@@ -633,7 +639,7 @@ jobs:
           setup_started_at=$(date +%s)
           APT_DEB_CACHE="$HOME/.cache/tex-debs" \
             bash code/scripts/ci/apt-install.sh --no-install-recommends \
-            fontconfig latexmk lmodern poppler-utils texlive-fonts-recommended \
+            bubblewrap fontconfig latexmk lmodern poppler-utils texlive-fonts-recommended \
             librsvg2-bin texlive-lang-arabic texlive-xetex
 
           # An image that deletes archives after install leaves nothing to keep,
@@ -664,7 +670,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          for executable in xelatex latexmk kpsewhich fc-match rsvg-convert pdftotext; do
+          for executable in bwrap xelatex latexmk kpsewhich fc-match rsvg-convert pdftotext; do
             command -v "$executable"
           done
 
@@ -713,6 +719,12 @@ jobs:
       # by the real driver. An exit status alone cannot prove openin policy.
       - name: Verify native TeX read policy and layout
         run: python3 code/scripts/tests/verify-book-tex-read-policy.py
+
+      - name: Verify native Books filesystem isolation
+        run: |
+          set -euo pipefail
+          python3 code/scripts/tests/test_book_native_sandbox.py
+          python3 code/scripts/tests/verify-book-native-isolation.py
 
       # Re-run the book-tree hygiene lint immediately before the compile, as well
       # as at the top of the job.
