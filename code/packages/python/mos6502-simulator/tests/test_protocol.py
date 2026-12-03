@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 
 from mos6502_simulator import MOS6502Simulator, MOS6502State
 
@@ -50,7 +50,7 @@ class TestLoad:
 
     def test_load_invalid_origin(self) -> None:
         sim = MOS6502Simulator()
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             sim.load(bytes([0x00]), origin=0x10000)
 
 
@@ -68,7 +68,7 @@ class TestStep:
     def test_step_after_halt_raises(self) -> None:
         sim = MOS6502Simulator()
         sim.execute(bytes([0x00]))
-        with pytest.raises(RuntimeError):
+        with raises(RuntimeError):
             sim.step()
 
     def test_step_returns_step_trace(self) -> None:
@@ -120,17 +120,17 @@ class TestExecute:
 class TestPorts:
     def test_set_input_port_range(self) -> None:
         sim = MOS6502Simulator()
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             sim.set_input_port(240, 0)
 
     def test_set_input_port_value_range(self) -> None:
         sim = MOS6502Simulator()
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             sim.set_input_port(0, 256)
 
     def test_get_output_port_range(self) -> None:
         sim = MOS6502Simulator()
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             sim.get_output_port(240)
 
     def test_io_via_memory_mapped(self) -> None:

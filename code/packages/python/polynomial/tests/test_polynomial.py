@@ -1,8 +1,14 @@
 """Tests for the polynomial package."""
 
-from fractions import Fraction
+from __future__ import annotations
 
-import pytest
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from fractions import Fraction
+from typing import Any
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
+
 from polynomial import (
     VERSION,
     add,
@@ -235,9 +241,9 @@ class TestMultiply:
 
 class TestDivmodPoly:
     def test_raises_for_zero_divisor(self):
-        with pytest.raises(ValueError):
+        with _raises(ValueError):
             divmod_poly((1, 2, 3), ())
-        with pytest.raises(ValueError):
+        with _raises(ValueError):
             divmod_poly((1, 2, 3), (0,))
 
     def test_low_degree_dividend(self):
@@ -294,7 +300,7 @@ class TestDivide:
         assert poly_equal(multiply(b, q), normalize(a))
 
     def test_raises_for_zero_divisor(self):
-        with pytest.raises(ValueError):
+        with _raises(ValueError):
             divide((1, 2), ())
 
 
@@ -311,7 +317,7 @@ class TestMod:
         assert mod(p, (1, 1)) == ()
 
     def test_raises_for_zero_divisor(self):
-        with pytest.raises(ValueError):
+        with _raises(ValueError):
             mod((1, 2), ())
 
 
@@ -338,7 +344,7 @@ class TestEvaluate:
 
     def test_quadratic_spec_example(self):
         # 3 + x + 2x² at x=4 → 39
-        assert evaluate((3, 1, 2), 4) == pytest.approx(39.0)
+        assert evaluate((3, 1, 2), 4) == _approx(39.0)
 
     def test_at_zero_is_constant_term(self):
         assert evaluate((5, 3, 1), 0) == 5
@@ -347,14 +353,14 @@ class TestEvaluate:
         p = (1, -3, 2)  # 1 - 3x + 2x²
         x = 3
         naive = p[0] + p[1] * x + p[2] * x * x
-        assert evaluate(p, x) == pytest.approx(naive)
+        assert evaluate(p, x) == _approx(naive)
 
     def test_horner_consistency(self):
         """evaluate agrees with sum(coeff * x**i) naive computation."""
         p = (2, 0, -1, 3)
         x = 2.5
         naive = sum(c * x**i for i, c in enumerate(p))
-        assert evaluate(p, x) == pytest.approx(naive, rel=1e-9)
+        assert evaluate(p, x) == _approx(naive, rel=1e-9)
 
 
 # =============================================================================
@@ -818,3 +824,63 @@ class TestRationalRoots:
         # -z + 1 = 0 ⇒ z = 1. Exercises the sign-normalise path.
         p = (Fraction(1), Fraction(-1))
         assert rational_roots(p) == [Fraction(1)]
+
+
+class _Approx:
+    """Minimal float tolerance matcher replacing ``pytest.approx``."""
+
+    def __init__(self, expected: float, rel: float = 1e-6, abs_tol: float = 1e-12) -> None:
+        self.expected = expected
+        self.rel = rel
+        self.abs_tol = abs_tol
+
+    def __eq__(self, actual: object) -> bool:
+        if not isinstance(actual, (int, float)):
+            return False
+        tol = max(self.rel * abs(self.expected), self.abs_tol)
+        return abs(actual - self.expected) <= tol
+
+
+def _approx(expected: float, rel: float = 1e-6, abs_tol: float = 1e-12) -> _Approx:
+    return _Approx(expected, rel=rel, abs_tol=abs_tol)
+
+
+@contextmanager
+def _raises(exc_type: type[BaseException] | tuple[type[BaseException], ...]) -> Iterator[None]:
+    try:
+        yield
+    except exc_type:
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all polynomial tests into a deterministic ``Suite``."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("Test") and isinstance(obj, type):
+            for method_name, member in obj.__dict__.items():
+                if method_name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, m: str = method_name) -> None:
+                        getattr(cls(), m)()
+
+                    suite.add(f"{obj.__name__}.{method_name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))
