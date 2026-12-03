@@ -35,6 +35,20 @@ type record struct {
 	value       []byte
 }
 
+// Entry is one immutable run record returned by FrozenRun.EntryAt. Both byte
+// slices are detached from the run.
+type Entry struct {
+	InternalKey []byte
+	Value       []byte
+}
+
+// FrozenRun is an immutable ordered view captured from one memtable. Its
+// internal record bytes are privately owned by the source records that existed
+// at freeze time. Indexed reads clone those bytes before returning them.
+type FrozenRun struct {
+	entries []record
+}
+
 // Memtable is a mutable owner of encoded versions. Callers must serialize all
 // writes and reads that overlap a write. Inputs are copied before storage, and
 // values returned by Get are copied before they leave the table. Its zero value
@@ -135,4 +149,33 @@ func (m *Memtable) Len() int {
 		return 0
 	}
 	return m.entries.Len()
+}
+
+// Freeze captures the current canonical internal-key order. The source table
+// must have one mutable owner while this method runs. The returned run remains
+// stable if the source is edited afterward. Nil and zero-value sources produce
+// a usable empty run.
+func (m *Memtable) Freeze() FrozenRun {
+	if m == nil || m.entries == nil {
+		return FrozenRun{}
+	}
+	return FrozenRun{entries: m.entries.ToSlice()}
+}
+
+// Len returns the number of records captured by the run.
+func (run FrozenRun) Len() int {
+	return len(run.entries)
+}
+
+// EntryAt returns an indexed record with detached internal-key and value
+// bytes. An invalid index returns a zero entry and false.
+func (run FrozenRun) EntryAt(index int) (Entry, bool) {
+	if index < 0 || index >= len(run.entries) {
+		return Entry{}, false
+	}
+	entry := run.entries[index]
+	return Entry{
+		InternalKey: bytes.Clone(entry.internalKey),
+		Value:       bytes.Clone(entry.value),
+	}, true
 }

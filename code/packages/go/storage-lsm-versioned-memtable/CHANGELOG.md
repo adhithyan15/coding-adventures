@@ -6,3 +6,5 @@
   skip list with the canonical internal-key codec.
 - Add snapshot point reads, deletion markers, owned input/output bytes, and a
   portable trace plus an independent version-map model.
+- Add immutable ordered run capture with indexed reads that detach both byte
+  slices and remain stable across source mutations.
