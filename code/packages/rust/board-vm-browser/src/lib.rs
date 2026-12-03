@@ -6,10 +6,16 @@
 
 #![forbid(unsafe_code)]
 
-use board_vm_client::{BoardVmClient, RawFrameTransport, TransportError};
+use board_vm_client::{BoardDescriptorInfo, BoardVmClient, RawFrameTransport, TransportError};
 use board_vm_host::DEFAULT_PROGRAM_ID;
-use board_vm_loopback::{FakeEvent, LoopbackBoard, LOOPBACK_BOARD_ID, LOOPBACK_RUNTIME_ID};
-use board_vm_protocol::{decode_frame, Frame, RunStatus};
+use board_vm_ir::{CAP_GPIO_CLOSE, CAP_GPIO_OPEN, CAP_GPIO_WRITE, CAP_TIME_SLEEP_MS};
+use board_vm_loopback::{
+    FakeEvent, LoopbackBoard, LOOPBACK_BOARD_ID, LOOPBACK_BOARD_NONCE, LOOPBACK_RUNTIME_ID,
+};
+use board_vm_protocol::{
+    decode_frame, Frame, RunStatus, CAP_FLAG_BYTECODE_CALLABLE, CAP_FLAG_PROTOCOL_FEATURE,
+    CAP_PROGRAM_RAM_EXEC,
+};
 use board_vm_runtime::{GpioMode, Level};
 
 /// Stable identifier for the only program this adapter runs.
@@ -77,6 +83,7 @@ pub struct DemoReport {
 struct TokenPin {
     token: u32,
     pin: u16,
+    close_observed: bool,
 }
 
 /// A fixed-size mapping: the demo accepts no arbitrary program or HAL handle.
@@ -109,18 +116,33 @@ impl TokenPins {
             .iter_mut()
             .find(|entry| entry.is_none())
             .ok_or(DemoError::HandleTableFull)?;
-        *slot = Some(TokenPin { token, pin });
+        *slot = Some(TokenPin {
+            token,
+            pin,
+            close_observed: false,
+        });
         Ok(())
     }
 
-    fn remove(&mut self, token: u32) -> Result<u16, DemoError> {
-        let slot = self
+    fn mark_close_attempt(&mut self, token: u32) -> Result<u16, DemoError> {
+        let entry = self
             .entries
             .iter_mut()
-            .find(|entry| entry.is_some_and(|entry| entry.token == token))
+            .find_map(|entry| entry.as_mut().filter(|entry| entry.token == token))
             .ok_or(DemoError::UnknownHandleToken)?;
-        let entry = slot.take().ok_or(DemoError::UnknownHandleToken)?;
+        entry.close_observed = true;
         Ok(entry.pin)
+    }
+
+    fn confirm_close_attempts(&mut self) -> usize {
+        let mut confirmed = 0;
+        for slot in &mut self.entries {
+            if slot.is_some_and(|entry| entry.close_observed) {
+                *slot = None;
+                confirmed += 1;
+            }
+        }
+        confirmed
     }
 
     fn live_count(&self) -> usize {
@@ -182,7 +204,7 @@ impl TraceAccumulator {
                     .checked_add(1)
                     .ok_or(DemoError::TraceLimit)?;
                 DemoEvent::GpioClose {
-                    pin: token_pins.remove(token)?,
+                    pin: token_pins.mark_close_attempt(token)?,
                 }
             }
             FakeEvent::SleepMs(duration_ms) => DemoEvent::SleepMs(duration_ms),
@@ -214,6 +236,14 @@ struct BrowserTransport {
     payload: [u8; MAX_FRAME_PAYLOAD_BYTES],
     #[cfg(test)]
     fail_next_stop: bool,
+    #[cfg(test)]
+    lose_next_stop_reply: bool,
+    #[cfg(test)]
+    corrupt_next_response: bool,
+    #[cfg(test)]
+    overreport_next_response: bool,
+    #[cfg(test)]
+    dispatched_frames: usize,
 }
 
 impl BrowserTransport {
@@ -223,6 +253,14 @@ impl BrowserTransport {
             payload: [0; MAX_FRAME_PAYLOAD_BYTES],
             #[cfg(test)]
             fail_next_stop: false,
+            #[cfg(test)]
+            lose_next_stop_reply: false,
+            #[cfg(test)]
+            corrupt_next_response: false,
+            #[cfg(test)]
+            overreport_next_response: false,
+            #[cfg(test)]
+            dispatched_frames: 0,
         }
     }
 
@@ -281,6 +319,27 @@ impl RawFrameTransport for BrowserTransport {
             .board
             .handle_raw_frame(request, &mut self.payload, response_out)
             .map_err(|_| TransportError::Io)?;
+
+        #[cfg(test)]
+        let response_len = {
+            self.dispatched_frames = self.dispatched_frames.saturating_add(1);
+            if _frame.message_type == board_vm_protocol::MessageType::STOP
+                && self.lose_next_stop_reply
+            {
+                self.lose_next_stop_reply = false;
+                return Err(TransportError::Io);
+            }
+            if self.corrupt_next_response {
+                self.corrupt_next_response = false;
+                response_out[..2].copy_from_slice(&[1, 0]);
+                2
+            } else if self.overreport_next_response {
+                self.overreport_next_response = false;
+                MAX_ENCODED_FRAME_BYTES + 1
+            } else {
+                response_len
+            }
+        };
         let response = response_out
             .get(..response_len)
             .ok_or(TransportError::ResponseTooLarge)?;
@@ -299,6 +358,9 @@ impl RawFrameTransport for BrowserTransport {
 pub struct BrowserBoard {
     client: BrowserClient,
     token_pins: TokenPins,
+    cleanup_pending: bool,
+    #[cfg(test)]
+    observed_open_tokens: Vec<u32>,
 }
 
 impl BrowserBoard {
@@ -310,6 +372,7 @@ impl BrowserBoard {
             .map_err(|_| DemoError::ClientFailure)?;
         if hello.selected_version != 1
             || hello.host_nonce != HOST_NONCE
+            || hello.board_nonce != LOOPBACK_BOARD_NONCE
             || hello.board_name != LOOPBACK_BOARD_ID
             || hello.runtime_name != LOOPBACK_RUNTIME_ID
             || hello.max_frame_payload as usize != MAX_FRAME_PAYLOAD_BYTES
@@ -318,23 +381,16 @@ impl BrowserBoard {
         }
 
         let descriptor = client.query_caps().map_err(|_| DemoError::ClientFailure)?;
-        let has_required_caps = ["gpio.open", "gpio.write", "time.sleep_ms"]
-            .iter()
-            .all(|name| descriptor.capabilities.iter().any(|cap| cap.name == *name));
-        if descriptor.board_id != LOOPBACK_BOARD_ID
-            || descriptor.runtime_id != LOOPBACK_RUNTIME_ID
-            || descriptor.max_program_bytes as usize != MAX_PROGRAM_BYTES
-            || descriptor.max_stack_values as usize != MAX_STACK_VALUES
-            || descriptor.max_handles as usize != MAX_HANDLES
-            || descriptor.supports_store_program
-            || !has_required_caps
-        {
+        if !descriptor_matches(&descriptor) {
             return Err(DemoError::DescriptorMismatch);
         }
 
         Ok(Self {
             client,
             token_pins: TokenPins::new(),
+            cleanup_pending: false,
+            #[cfg(test)]
+            observed_open_tokens: Vec::new(),
         })
     }
 
@@ -342,13 +398,13 @@ impl BrowserBoard {
     ///
     /// The `u16` surface is checked before conversion to the client's `u32`
     /// fuel parameter. Even when RUN fails, STOP is attempted. A successful
-    /// report is returned only after real HAL closes and STOP status are
-    /// observed; otherwise the session remains available for reset retry.
+    /// report is returned only after STOP status and close-custody evidence
+    /// are reconciled; otherwise the session remains available for reset.
     pub fn run_blink(&mut self, instruction_budget: u16) -> Result<DemoReport, DemoError> {
         if !(1..=MAX_INSTRUCTION_BUDGET).contains(&instruction_budget) {
             return Err(DemoError::InvalidInstructionBudget);
         }
-        if !self.token_pins.is_empty() {
+        if self.cleanup_pending || !self.token_pins.is_empty() {
             return Err(DemoError::CleanupPending);
         }
 
@@ -357,9 +413,7 @@ impl BrowserBoard {
             .client
             .blink_onboard_led(DEFAULT_PROGRAM_ID, u32::from(instruction_budget));
         let after_ms = self.client.transport().now_ms();
-        let virtual_elapsed_delta_ms = after_ms
-            .checked_sub(before_ms)
-            .ok_or(DemoError::VirtualTimeOverflow)?;
+        let elapsed_delta_ms = after_ms.checked_sub(before_ms);
 
         let mut trace = TraceAccumulator::new();
         let run_trace_error = self.capture_events(&mut trace).err();
@@ -385,6 +439,7 @@ impl BrowserBoard {
         {
             return Err(DemoError::RunFailed);
         }
+        let virtual_elapsed_delta_ms = elapsed_delta_ms.ok_or(DemoError::VirtualTimeOverflow)?;
 
         Ok(DemoReport {
             demo_id: DEMO_ID,
@@ -401,8 +456,9 @@ impl BrowserBoard {
 
     /// Stop and verify this session before replacing it with a fresh board.
     ///
-    /// If STOP or a real HAL close fails, `self` is retained so the caller can
-    /// retry cleanup; it is never replaced by an apparently clean session.
+    /// If STOP or close-custody reconciliation fails, `self` is retained so
+    /// the caller can retry cleanup; it is never replaced by an unverified
+    /// session.
     pub fn reset(&mut self) -> Result<(), DemoError> {
         let expected_closes = self.token_pins.live_count();
         let mut trace = TraceAccumulator::new();
@@ -422,9 +478,19 @@ impl BrowserBoard {
     }
 
     fn capture_events(&mut self, trace: &mut TraceAccumulator) -> Result<(), DemoError> {
-        let BrowserBoard { client, token_pins } = self;
+        let BrowserBoard {
+            client,
+            token_pins,
+            #[cfg(test)]
+            observed_open_tokens,
+            ..
+        } = self;
         let mut first_error = None;
         for event in client.transport().events().iter().copied() {
+            #[cfg(test)]
+            if let FakeEvent::GpioOpen { token, .. } = event {
+                observed_open_tokens.push(token);
+            }
             if let Err(error) = trace.observe(event, token_pins) {
                 first_error.get_or_insert(error);
             }
@@ -437,24 +503,64 @@ impl BrowserBoard {
         &mut self,
         trace: &mut TraceAccumulator,
     ) -> Result<board_vm_client::RunReportInfo, DemoError> {
+        self.cleanup_pending = true;
         let stop_result = self.client.stop();
         let trace_result = self.capture_events(trace);
         let stop = stop_result.map_err(|_| DemoError::CleanupFailed)?;
-        if trace_result.is_err()
-            || stop.status != RunStatus::Stopped
-            || stop.open_handles != 0
-            || !self.token_pins.is_empty()
-        {
+        if trace_result.is_err() || stop.status != RunStatus::Stopped || stop.open_handles != 0 {
             return Err(DemoError::CleanupFailed);
         }
+        let confirmed_closes = self.token_pins.confirm_close_attempts();
+        trace.gpio_close_events =
+            u8::try_from(confirmed_closes).map_err(|_| DemoError::TraceLimit)?;
+        if !self.token_pins.is_empty() {
+            return Err(DemoError::CleanupFailed);
+        }
+        self.cleanup_pending = false;
         Ok(stop)
     }
+}
+
+fn descriptor_matches(descriptor: &BoardDescriptorInfo) -> bool {
+    let required_capabilities = [
+        (CAP_GPIO_OPEN, "gpio.open", CAP_FLAG_BYTECODE_CALLABLE),
+        (CAP_GPIO_WRITE, "gpio.write", CAP_FLAG_BYTECODE_CALLABLE),
+        (CAP_GPIO_CLOSE, "gpio.close", CAP_FLAG_BYTECODE_CALLABLE),
+        (
+            CAP_TIME_SLEEP_MS,
+            "time.sleep_ms",
+            CAP_FLAG_BYTECODE_CALLABLE,
+        ),
+        (
+            CAP_PROGRAM_RAM_EXEC,
+            "program.ram_exec",
+            CAP_FLAG_PROTOCOL_FEATURE,
+        ),
+    ];
+    descriptor.board_id == LOOPBACK_BOARD_ID
+        && descriptor.runtime_id == LOOPBACK_RUNTIME_ID
+        && descriptor.max_program_bytes as usize == MAX_PROGRAM_BYTES
+        && descriptor.max_stack_values as usize == MAX_STACK_VALUES
+        && descriptor.max_handles as usize == MAX_HANDLES
+        && !descriptor.supports_store_program
+        && required_capabilities.iter().all(|(id, name, flags)| {
+            descriptor.capabilities.iter().any(|capability| {
+                capability.id == *id
+                    && capability.name == *name
+                    && capability.version == 1
+                    && capability.flags == *flags
+            })
+        })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use board_vm_protocol::{encode_frame, MessageType};
+    use board_vm_runtime::BoardHal;
+
+    const ORACLE_MAX_BUDGET: u16 = 1_000;
+    const ORACLE_TRACE_PREFIX: usize = 24;
 
     /// A small independent model of the fixed bytecode's instruction phases.
     /// It derives output from the documented eleven-step loop, never from
@@ -515,10 +621,47 @@ mod tests {
     }
 
     #[test]
+    fn descriptor_guard_pins_capability_ids_versions_and_flags() {
+        let mut client = BrowserClient::new(BrowserTransport::new());
+        client.hello(HOST_NONCE).unwrap();
+        let descriptor = client.query_caps().unwrap();
+        assert!(descriptor_matches(&descriptor));
+
+        let mut wrong_id = descriptor.clone();
+        wrong_id
+            .capabilities
+            .iter_mut()
+            .find(|capability| capability.name == "gpio.open")
+            .unwrap()
+            .id ^= 1;
+        assert!(!descriptor_matches(&wrong_id));
+
+        let mut wrong_version = descriptor.clone();
+        wrong_version
+            .capabilities
+            .iter_mut()
+            .find(|capability| capability.name == "gpio.open")
+            .unwrap()
+            .version += 1;
+        assert!(!descriptor_matches(&wrong_version));
+
+        let mut wrong_flags = descriptor;
+        wrong_flags
+            .capabilities
+            .iter_mut()
+            .find(|capability| capability.name == "gpio.open")
+            .unwrap()
+            .flags ^= CAP_FLAG_PROTOCOL_FEATURE;
+        assert!(!descriptor_matches(&wrong_flags));
+    }
+
+    #[test]
     fn runs_the_real_loopback_blink_and_reports_real_stop_close() {
         let mut board = BrowserBoard::new().unwrap();
         let report = board.run_blink(100).unwrap();
         let (expected, sleep_ms) = expected_events(100);
+        assert_eq!(MAX_INSTRUCTION_BUDGET, ORACLE_MAX_BUDGET);
+        assert_eq!(MAX_TRACE_RECORDS, ORACLE_TRACE_PREFIX);
         assert_eq!(report.demo_id, DEMO_ID);
         assert_eq!(report.run_status, RunStatus::Running);
         assert_eq!(report.instructions_executed, 100);
@@ -528,21 +671,23 @@ mod tests {
         assert_eq!(report.gpio_close_events, 1);
         assert_eq!(
             report.events,
-            expected[..expected.len().min(MAX_TRACE_RECORDS)]
+            expected[..expected.len().min(ORACLE_TRACE_PREFIX)]
         );
         assert_eq!(
             report.omitted_event_count,
-            expected.len() - MAX_TRACE_RECORDS
+            expected.len() - ORACLE_TRACE_PREFIX
         );
     }
 
     #[test]
     fn every_allowed_budget_matches_the_independent_phase_time_and_close_oracle() {
-        for budget in 1..=MAX_INSTRUCTION_BUDGET {
+        assert_eq!(MAX_INSTRUCTION_BUDGET, ORACLE_MAX_BUDGET);
+        assert_eq!(MAX_TRACE_RECORDS, ORACLE_TRACE_PREFIX);
+        for budget in 1..=1_000 {
             let mut board = BrowserBoard::new().unwrap();
             let report = board.run_blink(budget).unwrap();
             let (expected, sleep_ms) = expected_events(budget);
-            let shown = expected.len().min(MAX_TRACE_RECORDS);
+            let shown = expected.len().min(ORACLE_TRACE_PREFIX);
             assert_eq!(report.demo_id, DEMO_ID, "budget={budget}");
             assert_eq!(report.run_status, RunStatus::Running, "budget={budget}");
             assert_eq!(report.instructions_executed, u32::from(budget));
@@ -552,7 +697,7 @@ mod tests {
             assert_eq!(report.gpio_close_events, usize::from(budget >= 3) as u8);
             assert_eq!(report.events, expected[..shown], "budget={budget}");
             assert_eq!(report.omitted_event_count, expected.len() - shown);
-            assert!(report.events.len() <= MAX_TRACE_RECORDS);
+            assert!(report.events.len() <= ORACLE_TRACE_PREFIX);
         }
     }
 
@@ -562,11 +707,12 @@ mod tests {
         let first = board.run_blink(100).unwrap();
         let second = board.run_blink(100).unwrap();
         let (expected, sleep_ms) = expected_events(100);
-        assert_eq!(first.events, expected[..MAX_TRACE_RECORDS]);
-        assert_eq!(second.events, expected[..MAX_TRACE_RECORDS]);
+        assert_eq!(first.events, expected[..ORACLE_TRACE_PREFIX]);
+        assert_eq!(second.events, expected[..ORACLE_TRACE_PREFIX]);
         assert_eq!(first.virtual_elapsed_delta_ms, sleep_ms);
         assert_eq!(second.virtual_elapsed_delta_ms, sleep_ms);
         assert_eq!(second.gpio_close_events, 1);
+        assert_eq!(board.observed_open_tokens, [1, 2]);
     }
 
     #[test]
@@ -593,8 +739,93 @@ mod tests {
         board.client.transport_mut().fail_next_stop = true;
         assert_eq!(board.run_blink(3), Err(DemoError::CleanupFailed));
         assert_eq!(board.token_pins.live_count(), 1);
+        assert!(!board.token_pins.entries[0].unwrap().close_observed);
+        assert!(board.cleanup_pending);
         board.reset().unwrap();
         assert!(board.token_pins.is_empty());
+        assert!(!board.cleanup_pending);
+    }
+
+    fn set_clock_to_wrapping_boundary(board: &mut BrowserBoard) {
+        for _ in 0..65_537 {
+            board
+                .client
+                .transport_mut()
+                .board
+                .fake_hal_mut()
+                .sleep_ms(u16::MAX)
+                .unwrap();
+        }
+        board.client.transport_mut().clear_events();
+        assert_eq!(board.client.transport().now_ms(), u32::MAX);
+    }
+
+    #[test]
+    fn virtual_clock_wrap_reports_error_only_after_real_stop_close_and_recovery() {
+        let mut board = BrowserBoard::new().unwrap();
+        set_clock_to_wrapping_boundary(&mut board);
+        assert_eq!(board.run_blink(11), Err(DemoError::VirtualTimeOverflow));
+        assert!(board.token_pins.is_empty());
+        assert!(!board.cleanup_pending);
+        assert_eq!(board.observed_open_tokens, [1]);
+        assert_eq!(board.run_blink(1).unwrap().virtual_elapsed_delta_ms, 0);
+    }
+
+    #[test]
+    fn cleanup_error_takes_priority_when_clock_wraps_and_stop_fails() {
+        let mut board = BrowserBoard::new().unwrap();
+        set_clock_to_wrapping_boundary(&mut board);
+        board.client.transport_mut().fail_next_stop = true;
+        assert_eq!(board.run_blink(11), Err(DemoError::CleanupFailed));
+        assert!(board.cleanup_pending);
+        assert_eq!(board.token_pins.live_count(), 1);
+        assert_eq!(board.run_blink(1), Err(DemoError::CleanupPending));
+        board.reset().unwrap();
+        assert!(board.token_pins.is_empty());
+        assert!(!board.cleanup_pending);
+    }
+
+    #[test]
+    fn lost_stop_reply_quarantines_even_when_run_opened_no_handles() {
+        let mut board = BrowserBoard::new().unwrap();
+        let before = board.client.transport().dispatched_frames;
+        board.client.transport_mut().lose_next_stop_reply = true;
+        assert_eq!(board.run_blink(1), Err(DemoError::CleanupFailed));
+        assert!(board.token_pins.is_empty());
+        assert!(board.cleanup_pending);
+        let after_failure = board.client.transport().dispatched_frames;
+        assert!(after_failure > before);
+        assert_eq!(board.run_blink(1), Err(DemoError::CleanupPending));
+        assert_eq!(board.client.transport().dispatched_frames, after_failure);
+        board.reset().unwrap();
+        assert!(!board.cleanup_pending);
+        assert!(board.run_blink(1).is_ok());
+    }
+
+    #[test]
+    fn predispatch_stop_failure_quarantines_zero_handle_runs() {
+        let mut board = BrowserBoard::new().unwrap();
+        board.client.transport_mut().fail_next_stop = true;
+        assert_eq!(board.run_blink(1), Err(DemoError::CleanupFailed));
+        assert!(board.token_pins.is_empty());
+        assert!(board.cleanup_pending);
+        assert_eq!(board.run_blink(1), Err(DemoError::CleanupPending));
+        board.reset().unwrap();
+        assert!(!board.cleanup_pending);
+        assert!(board.run_blink(1).is_ok());
+    }
+
+    #[test]
+    fn lost_stop_reply_retains_close_candidate_until_reset_confirms_it() {
+        let mut board = BrowserBoard::new().unwrap();
+        board.client.transport_mut().lose_next_stop_reply = true;
+        assert_eq!(board.run_blink(3), Err(DemoError::CleanupFailed));
+        assert_eq!(board.token_pins.live_count(), 1);
+        assert!(board.token_pins.entries[0].unwrap().close_observed);
+        assert!(board.cleanup_pending);
+        board.reset().unwrap();
+        assert!(board.token_pins.is_empty());
+        assert!(!board.cleanup_pending);
     }
 
     #[test]
@@ -602,7 +833,7 @@ mod tests {
         let mut board = BrowserBoard::new().unwrap();
         assert_eq!(board.run_blink(0), Err(DemoError::InvalidInstructionBudget));
         assert_eq!(
-            board.run_blink(MAX_INSTRUCTION_BUDGET + 1),
+            board.run_blink(1_001),
             Err(DemoError::InvalidInstructionBudget)
         );
         assert_eq!(
@@ -655,6 +886,30 @@ mod tests {
             Err(TransportError::Io)
         );
         assert!(transport.board.fake_hal().events().is_empty());
+        assert_eq!(transport.dispatched_frames, 0);
+    }
+
+    #[test]
+    fn exact_payload_limit_reaches_dispatch_but_payload_plus_one_does_not() {
+        let mut exact = BrowserTransport::new();
+        let mut request = [0; MAX_ENCODED_FRAME_BYTES];
+        let mut response = [0; MAX_ENCODED_FRAME_BYTES];
+        let exact_payload = [0u8; MAX_FRAME_PAYLOAD_BYTES];
+        let exact_len = encode_test_frame(MessageType::PING, 1, &exact_payload, &mut request);
+        assert!(exact
+            .exchange_raw_frame(&request[..exact_len], &mut response)
+            .is_ok());
+        assert_eq!(exact.dispatched_frames, 1);
+
+        let mut oversized = BrowserTransport::new();
+        let oversized_payload = [0u8; MAX_FRAME_PAYLOAD_BYTES + 1];
+        let oversized_len =
+            encode_test_frame(MessageType::PING, 1, &oversized_payload, &mut request);
+        assert_eq!(
+            oversized.exchange_raw_frame(&request[..oversized_len], &mut response),
+            Err(TransportError::Io)
+        );
+        assert_eq!(oversized.dispatched_frames, 0);
     }
 
     #[test]
@@ -668,16 +923,63 @@ mod tests {
             Err(TransportError::ResponseTooLarge)
         );
         assert!(transport.board.fake_hal().events().is_empty());
+        assert_eq!(transport.dispatched_frames, 0);
+    }
+
+    #[test]
+    fn exact_response_buffer_capacity_accepts_dispatched_reply() {
+        let mut transport = BrowserTransport::new();
+        let mut request = [0; 32];
+        let request_len = encode_test_frame(MessageType::PING, 1, &[], &mut request);
+        let mut response = [0; MAX_ENCODED_FRAME_BYTES];
+        let response_len = transport
+            .exchange_raw_frame(&request[..request_len], &mut response)
+            .unwrap();
+        assert!(response_len <= MAX_ENCODED_FRAME_BYTES);
+        assert!(validate_encoded_frame(&response[..response_len]).is_ok());
+        assert_eq!(transport.dispatched_frames, 1);
+    }
+
+    #[test]
+    fn corrupted_and_overreported_replies_fail_after_real_dispatch() {
+        let mut request = [0; 32];
+        let request_len = encode_test_frame(MessageType::PING, 1, &[], &mut request);
+
+        let mut corrupt = BrowserTransport::new();
+        corrupt.corrupt_next_response = true;
+        let mut response = [0; MAX_ENCODED_FRAME_BYTES];
+        assert_eq!(
+            corrupt.exchange_raw_frame(&request[..request_len], &mut response),
+            Err(TransportError::Io)
+        );
+        assert_eq!(corrupt.dispatched_frames, 1);
+
+        let mut overreported = BrowserTransport::new();
+        overreported.overreport_next_response = true;
+        assert_eq!(
+            overreported.exchange_raw_frame(&request[..request_len], &mut response),
+            Err(TransportError::ResponseTooLarge)
+        );
+        assert_eq!(overreported.dispatched_frames, 1);
     }
 
     #[test]
     fn response_validator_enforces_encoded_and_decoded_limits() {
         let mut encoded = [0; MAX_ENCODED_FRAME_BYTES + 1];
+        let exact_payload = [0u8; MAX_FRAME_PAYLOAD_BYTES];
+        let exact_payload_len =
+            encode_test_frame(MessageType::CAPS_REPORT, 1, &exact_payload, &mut encoded);
+        assert!(validate_encoded_frame(&encoded[..exact_payload_len]).is_ok());
+
         let payload = [0u8; MAX_FRAME_PAYLOAD_BYTES + 1];
         let encoded_len = encode_test_frame(MessageType::CAPS_REPORT, 1, &payload, &mut encoded);
         assert_eq!(
             validate_encoded_frame(&encoded[..encoded_len]),
             Err(FrameBoundsError::PayloadTooLarge)
+        );
+        assert_eq!(
+            validate_encoded_frame(&vec![0; MAX_ENCODED_FRAME_BYTES]),
+            Err(FrameBoundsError::Malformed)
         );
         assert_eq!(
             validate_encoded_frame(&vec![0; MAX_ENCODED_FRAME_BYTES + 1]),
