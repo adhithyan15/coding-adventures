@@ -196,7 +196,7 @@ decodeEmbedded label =
 
 languageSourceInputRegistryDigest :: String
 languageSourceInputRegistryDigest =
-    "61bf5e1faf63143ea76451a1fe3c89515fe4b2ac2c3c37ce7b5be8049727e6aa"
+    "ff316989a00f8c7b61677dd5b4a6c6e5228c8de86b191efe1ea6a329cfcacf2b"
 
 generatedDirectoryComponents :: [String]
 generatedDirectoryComponents =

@@ -1,6 +1,6 @@
 -- Generated from the reviewed language source-input registry.
 -- Reviewed package-data projection; tests check the full registry and digest.
-return { digest = "61bf5e1faf63143ea76451a1fe3c89515fe4b2ac2c3c37ce7b5be8049727e6aa", data = {
+return { digest = "ff316989a00f8c7b61677dd5b4a6c6e5228c8de86b191efe1ea6a329cfcacf2b", data = {
   ["languages"] = {
     {
       ["case_alias_groups"] = {
@@ -1721,14 +1721,19 @@ return { digest = "61bf5e1faf63143ea76451a1fe3c89515fe4b2ac2c3c37ce7b5be8049727e
             "data/mosaic.product",
             "data/nib.product",
             "data/nibble-4.product",
+            "data/pages/about.page",
+            "data/pages/factory-lessons.page",
+            "data/pages/factory-playbook.page",
+            "data/pages/factory.page",
             "data/proof-kernel.product",
             "data/trestle.product",
             "data/twig.product",
             "data/venture.product",
             "data/warrant.product",
+            "data/wayback.collection",
             "products.css",
           },
-          ["reason"] = "The products Forme pipeline consumes exactly the reviewed product data files, their persisted identities, and the root stylesheet; TypeScript code remains suffix-selected. Adding a product page means adding its two data files here and re-running sync-boundary.",
+          ["reason"] = "The products Forme pipeline consumes exactly the reviewed product data files, their persisted identities, the prose pages under data/pages and the wayback collection data/wayback.collection (both read by the render stage, so with no identity files), and the root stylesheet; TypeScript code remains suffix-selected. Adding a product page means adding its two data files (a prose page or the wayback collection, its one file) here and re-running sync-boundary.",
         },
       },
       ["recursive_exact_basenames"] = {},
