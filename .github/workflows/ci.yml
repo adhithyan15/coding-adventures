@@ -141,6 +141,9 @@ jobs:
       needs_c_neural_framework_windows: ${{ steps.build-matrix.outputs.needs_c_neural_framework_windows }}
       needs_cpp_bounded_json_windows: ${{ steps.build-matrix.outputs.needs_cpp_bounded_json_windows }}
       needs_cpp_neural_framework_windows: ${{ steps.build-matrix.outputs.needs_cpp_neural_framework_windows }}
+      vos_core_windows_required: ${{ steps.build-matrix.outputs.vos_core_windows_required }}
+      vos_core_windows_packages: ${{ steps.build-matrix.outputs.vos_core_windows_packages }}
+      vos_core_windows_valid: ${{ steps.build-matrix.outputs.vos_core_windows_valid }}
       needs_lang_windows: ${{ steps.lang-windows.outputs.required }}
       needs_venture_windows: ${{ steps.venture-windows.outputs.required }}
       needs_mosaic_xaml_windows: ${{ steps.mosaic-xaml-windows.outputs.required }}
@@ -575,6 +578,7 @@ jobs:
               or flag("NEEDS_OCAML")
               or flag("NEEDS_DOTNET")
               or flag("NEEDS_RUST")
+              or vos_core_windows_required
               or flag("NEEDS_LANG_WINDOWS")
               or flag("NEEDS_VENTURE_WINDOWS")
               or flag("NEEDS_MOSAIC_XAML_WINDOWS")
@@ -699,6 +703,65 @@ jobs:
           )
           print("needs_cpp_neural_framework_windows=" + str(cpp_neural_framework_windows).lower())
 
+          VOS_CORE_WINDOWS = (
+            "rust/warrant-grammar",
+            "rust/ca-assurance-report",
+            "rust/test-bootstrap",
+            "rust/vos-manifest",
+            "rust/programs/vos-link",
+          )
+
+          def selected_vos_core_windows(plan):
+            """Resolve the Windows closure strictly; null means conservative all."""
+            if plan is None:
+              return list(VOS_CORE_WINDOWS), False
+            if not isinstance(plan, dict):
+              return list(VOS_CORE_WINDOWS), False
+            overrides = plan.get("platform_overrides", {})
+            if not isinstance(overrides, dict):
+              return list(VOS_CORE_WINDOWS), False
+            if "windows" in overrides:
+              state = overrides["windows"]
+              if not isinstance(state, dict) or "affected_packages" not in state:
+                return list(VOS_CORE_WINDOWS), False
+              affected = state["affected_packages"]
+            else:
+              if "affected_packages" not in plan:
+                return list(VOS_CORE_WINDOWS), False
+              affected = plan["affected_packages"]
+            if affected is None:
+              return list(VOS_CORE_WINDOWS), True
+            if not isinstance(affected, list):
+              return list(VOS_CORE_WINDOWS), False
+            if any(
+              not isinstance(name, str)
+              or not name
+              or name != name.strip()
+              or any(character.isspace() for character in name)
+              or "\\" in name
+              or len(name.split("/")) < 2
+              or any(part in ("", ".", "..") for part in name.split("/"))
+              for name in affected
+            ):
+              return list(VOS_CORE_WINDOWS), False
+            if len(set(affected)) != len(affected):
+              return list(VOS_CORE_WINDOWS), False
+            affected_set = set(affected)
+            return [name for name in VOS_CORE_WINDOWS if name in affected_set], True
+
+          incremental_pr = os.environ.get("EVENT_NAME") == "pull_request" and not flag("FULL_BUILD")
+          if incremental_pr:
+            vos_core_windows_packages, vos_core_windows_valid = selected_vos_core_windows(plan)
+          else:
+            # Full, push, manual, and scheduled lanes keep their existing native
+            # package recipes and matrix semantics; this incremental receipt is PR-only.
+            vos_core_windows_packages = []
+            vos_core_windows_valid = True
+          vos_core_windows_required = bool(vos_core_windows_packages)
+          print("vos_core_windows_required=" + str(vos_core_windows_required).lower())
+          print("vos_core_windows_packages=" + json.dumps(vos_core_windows_packages, separators=(",", ":")))
+          print("vos_core_windows_valid=" + str(vos_core_windows_valid).lower())
+
           pr_sharded = False
           if os.environ["FULL_BUILD"] == "true":
             if os.environ.get("PR_SHARDED") == "true":
@@ -756,6 +819,11 @@ jobs:
             entries = [LINUX]
             shard_count = 0
             pr_sharded = False
+
+          if incremental_pr and vos_core_windows_required:
+            windows_rows = [entry for entry in entries if entry.get("os") == WINDOWS["os"]]
+            if len(windows_rows) != 1 or windows_rows[0].get("sharded") is not False or windows_rows[0].get("pr_shard") is not False:
+              raise SystemExit("selected VOS core Windows runtime requires exactly one unsharded Windows PR row")
 
           print("build_matrix=" + json.dumps(entries, separators=(",", ":")))
           print(f"shard_count={shard_count}")
@@ -4622,7 +4690,7 @@ jobs:
           clang --version | head -1
 
       - name: Set up Rust
-        if: needs.detect.outputs.needs_rust == 'true' || needs.detect.outputs.needs_lang_windows == 'true' || needs.detect.outputs.needs_venture_windows == 'true' || needs.detect.outputs.needs_mosaic_xaml_windows == 'true' || needs.detect.outputs.needs_mosaic_swift_runtime == 'true' || needs.detect.outputs.needs_mosaic_qt_runtime == 'true' || needs.detect.outputs.needs_mosaic_flutter_runtime == 'true' || needs.detect.outputs.needs_mosaic_compose_runtime == 'true'
+        if: needs.detect.outputs.needs_rust == 'true' || (runner.os == 'Windows' && needs.detect.outputs.vos_core_windows_required == 'true') || needs.detect.outputs.needs_lang_windows == 'true' || needs.detect.outputs.needs_venture_windows == 'true' || needs.detect.outputs.needs_mosaic_xaml_windows == 'true' || needs.detect.outputs.needs_mosaic_swift_runtime == 'true' || needs.detect.outputs.needs_mosaic_qt_runtime == 'true' || needs.detect.outputs.needs_mosaic_flutter_runtime == 'true' || needs.detect.outputs.needs_mosaic_compose_runtime == 'true'
         # Installs the exact Rust release named by `rust` in the root mise.toml
         # (code/scripts/toolchain_pins.py fails CI if the two disagree). The
         # floating `stable` channel let a Rust release change clippy's lints,
@@ -4654,6 +4722,97 @@ jobs:
           # rustfmt is requested for the same reason: arm1-gatelevel's BUILD runs
           # `cargo fmt --check`, which the minimal profile does not ship.
           components: clippy,llvm-tools,rustfmt
+
+      - name: Run selected VOS core Rust packages on native Windows
+        id: vos-core-windows-runtime
+        if: runner.os == 'Windows' && needs.detect.outputs.vos_core_windows_required == 'true'
+        shell: bash
+        timeout-minutes: 60
+        env:
+          VOS_CORE_WINDOWS_PACKAGES: ${{ needs.detect.outputs.vos_core_windows_packages }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          import shlex
+          import subprocess
+
+          workspace = {
+            "rust/warrant-grammar": "coding_adventures_warrant_grammar",
+            "rust/ca-assurance-report": "coding_adventures_ca_assurance_report",
+            "rust/test-bootstrap": "coding_adventures_test_bootstrap",
+            "rust/vos-manifest": "vos-manifest",
+          }
+          program = "rust/programs/vos-link"
+          allowed = (*workspace, program)
+          try:
+            selected = json.loads(os.environ["VOS_CORE_WINDOWS_PACKAGES"])
+          except (KeyError, json.JSONDecodeError) as error:
+            raise SystemExit(f"invalid VOS core Windows package selector: {error}")
+          if not isinstance(selected, list) or any(type(name) is not str for name in selected):
+            raise SystemExit("VOS core Windows package selector must be a string list")
+          if len(selected) != len(set(selected)) or any(name not in allowed for name in selected):
+            raise SystemExit("VOS core Windows package selector contains a duplicate or unknown package")
+          if not selected:
+            raise SystemExit("VOS core Windows runtime step was selected with an empty package set")
+
+          packages = [workspace[name] for name in workspace if name in selected]
+          if packages:
+            command = ["cargo", "test", "--locked", "--manifest-path", "code/packages/rust/Cargo.toml"]
+            for package in packages:
+              command.extend(["-p", package])
+            print("Running selected package tests: " + shlex.join(command), flush=True)
+            subprocess.run(command, check=True)
+          if program in selected:
+            command = ["cargo", "test", "--locked", "--manifest-path", "code/programs/rust/vos-link/Cargo.toml"]
+            print("Running selected program tests: " + shlex.join(command), flush=True)
+            subprocess.run(command, check=True)
+          PY
+
+      - name: Verify VOS core Windows runtime selector and outcome
+        if: always() && runner.os == 'Windows' && github.event_name == 'pull_request' && needs.detect.outputs.full_build != 'true'
+        shell: bash
+        env:
+          REQUIRED: ${{ needs.detect.outputs.vos_core_windows_required }}
+          PACKAGES: ${{ needs.detect.outputs.vos_core_windows_packages }}
+          VALID: ${{ needs.detect.outputs.vos_core_windows_valid }}
+          OUTCOME: ${{ steps.vos-core-windows-runtime.outcome }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+
+          allowed = [
+            "rust/warrant-grammar",
+            "rust/ca-assurance-report",
+            "rust/test-bootstrap",
+            "rust/vos-manifest",
+            "rust/programs/vos-link",
+          ]
+          required = os.environ.get("REQUIRED", "")
+          valid = os.environ.get("VALID", "")
+          try:
+            packages = json.loads(os.environ.get("PACKAGES", ""))
+          except json.JSONDecodeError:
+            raise SystemExit("VOS core Windows selector output is not valid JSON")
+          if required not in ("true", "false"):
+            raise SystemExit("VOS core Windows required output is missing or malformed")
+          if valid != "true":
+            raise SystemExit("VOS core Windows plan selector was malformed; conservative runtime ran but cannot pass")
+          if not isinstance(packages, list) or any(type(name) is not str or name not in allowed for name in packages):
+            raise SystemExit("VOS core Windows selector contains malformed or unknown package IDs")
+          if len(packages) != len(set(packages)) or packages != [name for name in allowed if name in packages]:
+            raise SystemExit("VOS core Windows selector contains duplicates or is not canonical")
+          if (required == "true") != bool(packages):
+            raise SystemExit("VOS core Windows required output disagrees with selected packages")
+          outcome = os.environ.get("OUTCOME", "")
+          expected = "success" if required == "true" else "skipped"
+          if outcome != expected:
+            raise SystemExit(f"VOS core Windows native result mismatch: required={required}, outcome={outcome}")
+          print(f"VOS core Windows selector and native outcome agree: {required} ({outcome})")
+          PY
 
       # Ruby native extensions on Windows compile with
       # `--target x86_64-pc-windows-gnu` to match RubyInstaller's MinGW Ruby
@@ -6784,6 +6943,7 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           EVENT_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          FULL_BUILD: ${{ needs.detect.outputs.full_build }}
           DETECT_RESULT: ${{ needs.detect.result }}
           CONTRACTS_RESULT: ${{ needs.contracts.result }}
           ADJ_CONSUMER_REQUIRED: ${{ needs.detect.outputs.run_contracts_adj_stdlib }}
@@ -6812,6 +6972,9 @@ jobs:
           FORME_RELEASE_PLATFORM_RESULT: ${{ needs['forme-release-platform'].result }}
           FORME_RELEASE_VERDICT_RESULT: ${{ needs['forme-release-verdict'].result }}
           BUILD_RESULT: ${{ needs.build.result }}
+          VOS_CORE_WINDOWS_REQUIRED: ${{ needs.detect.outputs.vos_core_windows_required }}
+          VOS_CORE_WINDOWS_PACKAGES: ${{ needs.detect.outputs.vos_core_windows_packages }}
+          VOS_CORE_WINDOWS_VALID: ${{ needs.detect.outputs.vos_core_windows_valid }}
           PR_SHARDED: ${{ needs.detect.outputs.pr_sharded }}
           MOSAIC_LINUX_RUNTIME_RESULT: ${{ needs['mosaic-linux-runtime'].result }}
         run: |
@@ -6852,6 +7015,38 @@ jobs:
           if [ "$PR_SHARDED" = "true" ] && [ "$BUILD_RESULT" != "success" ]; then
             echo "::error::adaptive PR sharding was selected but the aggregate build matrix did not succeed (result: $BUILD_RESULT)"
             fail=1
+          fi
+          if [ "$EVENT_NAME" = "pull_request" ] && [ "$FULL_BUILD" != "true" ]; then
+            python3 - <<'PY'
+          import json
+          import os
+
+          allowed = [
+            "rust/warrant-grammar",
+            "rust/ca-assurance-report",
+            "rust/test-bootstrap",
+            "rust/vos-manifest",
+            "rust/programs/vos-link",
+          ]
+          required = os.environ.get("VOS_CORE_WINDOWS_REQUIRED", "")
+          valid = os.environ.get("VOS_CORE_WINDOWS_VALID", "")
+          try:
+            packages = json.loads(os.environ.get("VOS_CORE_WINDOWS_PACKAGES", ""))
+          except json.JSONDecodeError:
+            raise SystemExit("VOS core Windows package selection is invalid JSON")
+          if required not in ("true", "false") or valid != "true":
+            raise SystemExit("VOS core Windows selector is missing or invalid")
+          if not isinstance(packages, list) or any(type(name) is not str or name not in allowed for name in packages):
+            raise SystemExit("VOS core Windows selector contains malformed or unknown package IDs")
+          if len(packages) != len(set(packages)) or packages != [name for name in allowed if name in packages]:
+            raise SystemExit("VOS core Windows selector contains duplicates or is not canonical")
+          if (required == "true") != bool(packages):
+            raise SystemExit("VOS core Windows required output disagrees with selected packages")
+          PY
+            if [ "$VOS_CORE_WINDOWS_REQUIRED" = "true" ] && [ "$BUILD_RESULT" != "success" ]; then
+              echo "::error::selected VOS core native Windows runtime did not pass through the required build matrix (result: $BUILD_RESULT)"
+              fail=1
+            fi
           fi
           case "$ADJ_CONSUMER_REQUIRED:$BUILD_TOOL_CONFORMANCE_REQUIRED:$CONSUMER_VALIDATION_RESULT" in
             true:true:success|true:false:success|false:true:success|false:false:skipped) ;;
