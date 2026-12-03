@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # Anything you author is a candidate for the duplicate screen — including words you added to satisfy a checklist
 
 The same tranche screened **76 exam-derived candidates** and found eight already-owned. It then

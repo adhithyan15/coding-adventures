@@ -20,7 +20,6 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import pytest
 
 SPEC_FILE = str(Path(__file__).parent.parent / "uniq.json")
 

@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # Backticks in `git commit -m "..."` are shell command substitution (any repo)
 
 A commit message written with `-m` inside double quotes contained `` `review` `` and

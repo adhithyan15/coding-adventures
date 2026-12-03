@@ -1,3 +1,7 @@
+---
+category: Cross-platform & Windows BUILD_windows
+---
+
 # `smart-home-platform-http`: Windows RST-on-close race in test HTTP client — same accepted quirk as the embeddable TCP tests, this time on the client side
 
 `build (windows-latest)` failed with exactly 2 of 54 `smart-home-platform-http`

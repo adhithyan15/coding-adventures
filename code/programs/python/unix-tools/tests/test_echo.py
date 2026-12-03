@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import pytest
+from _harness import CaptureFixture
 
 # The spec file lives alongside the main script.
 SPEC_FILE = str(Path(__file__).parent.parent / "echo.json")
@@ -91,7 +91,7 @@ class TestNoNewlineFlag:
         assert isinstance(result, ParseResult)
         assert result.flags.get("no_newline") is True
 
-    def test_main_n_flag_output(self, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_main_n_flag_output(self, capsys: CaptureFixture[str]) -> None:
         """With -n, output should not end with a newline."""
         sys.path.insert(0, str(Path(__file__).parent.parent))
         from echo_tool import main
@@ -121,7 +121,7 @@ class TestEnableEscapes:
         assert isinstance(result, ParseResult)
         assert result.flags.get("enable_escapes") is True
 
-    def test_newline_escape(self, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_newline_escape(self, capsys: CaptureFixture[str]) -> None:
         """\\n should be converted to an actual newline."""
         sys.path.insert(0, str(Path(__file__).parent.parent))
         from echo_tool import main
@@ -135,7 +135,7 @@ class TestEnableEscapes:
         captured = capsys.readouterr()
         assert captured.out == "hello\nworld\n"
 
-    def test_tab_escape(self, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_tab_escape(self, capsys: CaptureFixture[str]) -> None:
         """\\t should be converted to a tab."""
         sys.path.insert(0, str(Path(__file__).parent.parent))
         from echo_tool import main
@@ -149,7 +149,7 @@ class TestEnableEscapes:
         captured = capsys.readouterr()
         assert captured.out == "hello\tworld\n"
 
-    def test_backslash_escape(self, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_backslash_escape(self, capsys: CaptureFixture[str]) -> None:
         """\\\\  should be converted to a single backslash."""
         sys.path.insert(0, str(Path(__file__).parent.parent))
         from echo_tool import main
