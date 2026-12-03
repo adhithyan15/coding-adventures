@@ -7,7 +7,7 @@ to verify the complete framed extent and decode its trailer. Feed
 the resulting payload to the admitted restart-block opener.
 
 Return its immutable checked block so clients can create independent
-cursors. Preserve the lower error and return a nil result when the
+cursors. Preserve the lower error and return a zero Block when the
 read or codec fails. A valid handle reaches the device at most once.
 A bad range is refused before I/O. The caller chooses the data-region
 bound identified through table metadata. Comparator rules and SST
