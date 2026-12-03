@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import pytest
+from _harness import CaptureFixture, require_symlink
 
 SPEC_FILE = str(Path(__file__).parent.parent / "ln.json")
 
@@ -98,6 +98,7 @@ class TestMakeLink:
         assert os.stat(str(target)).st_ino == os.stat(link_name).st_ino
 
     def test_symbolic_link(self, tmp_path: Path) -> None:
+        require_symlink(tmp_path)
         target = tmp_path / "target.txt"
         target.write_text("hello")
         link_name = str(tmp_path / "symlink.txt")
@@ -110,6 +111,7 @@ class TestMakeLink:
         assert os.path.islink(link_name)
 
     def test_force_overwrites(self, tmp_path: Path) -> None:
+        require_symlink(tmp_path)
         target = tmp_path / "target.txt"
         target.write_text("hello")
         link_name = str(tmp_path / "existing.txt")
@@ -134,7 +136,8 @@ class TestMakeLink:
         )
         assert result is False
 
-    def test_verbose_output(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_verbose_output(self, tmp_path: Path, capsys: CaptureFixture[str]) -> None:
+        require_symlink(tmp_path)
         target = tmp_path / "target.txt"
         target.write_text("hello")
         link_name = str(tmp_path / "verboselink.txt")
@@ -147,6 +150,7 @@ class TestMakeLink:
         assert "->" in captured.out
 
     def test_relative_symlink(self, tmp_path: Path) -> None:
+        require_symlink(tmp_path)
         target = tmp_path / "subdir" / "target.txt"
         target.parent.mkdir()
         target.write_text("hello")
