@@ -30,10 +30,13 @@ module builder call or transport write.
 
 ## Input contract
 
-1. Both `code` and `const_pool` must be validated as instances of `bytes` or
-   `bytearray` before either input is copied or passed to native code. Validate
-   `code` first and `const_pool` second; if both are invalid, the `code` error
-   is the deterministic first error.
+1. Both `code` and `const_pool` must be validated against their actual runtime
+   types before either input is copied or passed to native code. Use
+   `issubclass(type(value), (bytes, bytearray))` (or equivalent actual-type
+   checks), not `isinstance(value, ...)`: Python's `isinstance` may consult a
+   user-controlled `value.__class__` property and accept a non-bytes object or
+   run a property that raises. Validate `code` first and `const_pool` second; if
+   both are invalid, the `code` error is the deterministic first error.
 2. Accept subclasses of the two built-in types. Snapshot their stored byte
    contents using the corresponding built-in base-class slice operation, which
    bypasses an override of `__bytes__`, `__getitem__`, or `__iter__`:
@@ -49,7 +52,12 @@ module builder call or transport write.
    builder, frame builder, or transport writer. Validation of both argument
    types precedes either snapshot operation, so an invalid `const_pool` does not
    cause an unnecessary copy of valid `code`.
-5. Preserve the existing keyword-only arguments, defaults, alias, Rust-produced
+5. Keep validation and snapshotting as distinct operations. A private snapshot
+   routine (for example, `_snapshot_raw_module_bytes`) performs the two
+   built-in slice operations only after both actual-type checks pass. This
+   boundary gives tests a bounded spy point for verifying that no snapshot was
+   taken before all arguments were validated.
+6. Preserve the existing keyword-only arguments, defaults, alias, Rust-produced
    module bytes, and upload frame order for valid inputs. This proposal adds no
    resource limit beyond the existing BVM module length contract.
 
@@ -62,16 +70,27 @@ boundary.
 ### Refusal cases
 
 For each of `code` and `const_pool`, test a small integer, `bool`, iterable,
-iterator, and custom object with a side-effecting `__bytes__` method. Assert the
-argument-specific `TypeError`, assert the conversion hook was not called, and
-assert a monkeypatched `_native.raw_module` was not called. Repeat through
-`upload_raw_module` with `FakeWriteTransport`; assert no native module/frame
-builder ran and the transport received no writes. Keep all invalid integer
-probes small; do not allocate large buffers to test this guard.
+iterator, `memoryview`, custom object with a side-effecting `__bytes__` method,
+a spoof object whose `__class__` property returns `bytes`, and an object whose
+`__class__` property raises. Assert the argument-specific `TypeError`, assert
+no conversion or `__class__` hook was called, and assert a monkeypatched
+`_native.raw_module` was not called. Keep all invalid integer probes small; do
+not allocate large buffers to test this guard.
+
+Exercise the refusal behavior through `Session.raw_module` and the public
+`Session.module` alias, including the spoof object, so tests observe both
+public names rather than only their shared implementation. Repeat invalid
+inputs through `Session.upload_raw_module` with `FakeWriteTransport` for both
+argument positions; assert no native module/frame builder ran and the
+transport received no writes.
 
 When both arguments are invalid, assert the documented `code`-first error.
 Also pass valid `code` with invalid `const_pool` and assert no native call or
-transport write; this verifies the validate-both-before-copy/call ordering.
+transport write. Wrap the actual private snapshot routine with a bounded spy
+and assert that it was called zero times for this invalid pair, proving that
+the valid `code` input was not copied before `const_pool` validation. For valid
+`code` and `const_pool`, assert exactly two snapshot calls with the expected
+immutable bytes before the native builder call.
 
 ### Accepted values and snapshot behavior
 
@@ -93,10 +112,14 @@ Rust module encoding or device behavior.
 
 Use the existing package `BUILD` command, which builds the extension and runs
 `PYTHONPATH=src python -m pytest tests/ -v`, plus the repository's normal Python
-lint and package coverage commands if available. Report actual tool versions,
-full-package coverage scope and measured result; the repository target for a
-library is above 80 percent and aims for 95 percent. Do not narrow coverage to
-the new helper or count a test-only shim as production behavior.
+lint command. Keep two evidence views distinct: package tests must run against
+the built extension, while wrapper-boundary tests may monkeypatch the private
+snapshot routine and `_native.raw_module` to observe type rejection and copy
+ordering. Report actual tool versions and full-package coverage scope/results
+only when a coverage tool is actually configured and run; the package currently
+declares pytest but no coverage plugin in `pyproject.toml`. The repository
+target for a library is above 80 percent and aims for 95 percent. Do not narrow
+coverage to the new helper or count a test-only shim as production behavior.
 
 The tests are hardware-free and establish Python wrapper behavior against the
 actual built extension or an explicitly monkeypatched boundary, as identified
