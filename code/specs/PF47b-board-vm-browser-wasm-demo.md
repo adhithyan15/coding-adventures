@@ -461,12 +461,21 @@ byte-size boundaries, and duplicate rejection.
 The in-repository parser establishes the encoded structure and policy fields;
 it does not fully validate instruction streams or module typing. Run every
 small binary fixture through a pinned independent WebAssembly engine using
-`WebAssembly.validate`/`WebAssembly.compile`. Report three outcomes
-separately: engine-invalid inputs rejected by the engine and parser; modules
-valid to the engine but rejected by demo policy; and modules accepted by both.
-This engine fixture gate is not a substitute for executing the actual
-generated WASM export through its generated binding glue and the independent
-trace oracle.
+`WebAssembly.validate`/`WebAssembly.compile`. Report these outcomes
+separately: structurally malformed inputs rejected by the parser; structurally
+accepted but engine-invalid inputs (for example, a well-formed function whose
+body returns the wrong value type), rejected by the engine; engine-valid
+modules rejected by the stricter demo policy; and modules accepted by both.
+The engine-invalid/type-invalid fixture is not expected to fail the structural
+parser. A bounded five-local module is engine-valid; it is rejected only by the
+four-local injected parser limit in the parser unit control, so it is not
+classified as malformed WASM. That 4/5 control qualifies the bounded parser
+API, not a lower test limit on the public policy wrapper. The policy wrapper
+must separately exercise its public entry point on a small allowed module and
+show that production calls the bounded parser with its fixed constants. This
+engine fixture gate is not a substitute for executing the actual generated
+WASM export through its generated binding glue and the independent trace
+oracle.
 
 ### 6.4 Generated-output boundaries
 
