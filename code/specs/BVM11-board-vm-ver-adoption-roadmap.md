@@ -213,28 +213,38 @@ commit, toolchain, command, source revision and 256-row result in the
 exact-head CI/PR receipt. `gen_evidence --check` belongs in both `BUILD` and
 `BUILD_windows`; the independent fixture producer/check, native test target,
 external example negative control, and table control are likewise wired into
-the package's platform build recipes. Measure production-source line coverage
-with inline tests excluded: over 80% is the floor and 95% is the target for
-the added evidence package/surface. Coverage is not a correctness or proof
-label.
+the package's platform build recipes. Register the Warrant, binding file, TFV,
+fixture producer and tests, generated harness/table, run manifest, package
+build recipes, and mutation helper/test in the repository build tool's
+package-input matcher and digest rules. Matcher tests must prove those exact
+paths route to `board-vm-protocol`, while lookalike fixture or script paths do
+not match. Do not widen matching to all of `code/specs` or `code/scripts`.
+Measure production-source line coverage with inline tests excluded: over 80%
+is the floor and 95% is the target for the added evidence package/surface.
+Coverage is not a correctness or proof label.
 
 The production algorithm mutation check has two separate purposes. First,
-test drift detection: stale source hashes, generated harnesses, table copies,
-or fixture pins must be refused. Second, semantic discrimination: in a
-temporary isolated worktree or copy of the source tree, mutate the CRC
-polynomial or initial value, regenerate the source-bound harness so hashes
-  match the mutant, then run the unchanged independent TFV and examples through
-the real public
-export. Require the specific table-row/example TAP failure; a generic
-nonzero build, stale-hash refusal, compile failure, or manifest refusal does
-not show that the oracle detects an algorithm bug. Use the existing external
-judge for the `example/crc16_check` failure ID. The native table control
-already checks table fault discrimination; if the source-mutant table failure
-needs an external assertion, a bounded cross-platform subprocess helper may
-check the named TAP point without becoming a verifier. Mutation runs use
-separate source, target, output and manifest directories, always clean them
-up, and never patch the working checkout. They must be safe in regular BUILD
-recipes.
+test drift detection: `gen_evidence --check` checks the Warrant, binding,
+pinned TFV and generated harness/table copies; an actual test run computes the
+source hash in its run-produced manifest, and comparing that manifest with the
+committed receipt detects source-only drift. Second, semantic discrimination:
+run the existing generator `--check` against those immutable evidence inputs,
+then copy the checked-in generated harness and package into an isolated
+worktree or directory, mutate the CRC polynomial or initial value, and execute
+the unchanged harness against the mutated real export. The harness itself does
+not embed a source hash; the actual mutant run must produce a manifest with a
+well-formed source hash that differs from the committed source hash. Require
+the specific table-row TAP failure in stdout and the published example failure
+accepted by the existing `warrant_negctl.py` judge. A generic nonzero build,
+stale-hash refusal, compile failure, missing manifest, malformed TAP, or
+failure reported only on stderr does not show that the oracle detects an
+algorithm bug. The native table control already checks table fault
+discrimination; do not add an unsupported table ID to the external judge.
+Mutation runs use separate source, target, output and manifest directories,
+clean their owned temporary directory on every exit, and never patch the
+working checkout. The child process and descendants must be terminated on
+timeout before temporary files are removed. They must be safe in concurrent
+regular BUILD recipes.
 
 ## 4. Cross-cutting assurance requirements
 
