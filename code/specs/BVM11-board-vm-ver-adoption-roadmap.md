@@ -62,6 +62,11 @@ Any later v2 migration needs its own accepted model/corpus shape and an
 independent run. This roadmap does not add generator syntax or a second
 verification tool.
 
+The build graph and recursive input-hash closure for the native CRC adopter are
+specified separately in [BVM11f](BVM11f-board-vm-protocol-provider-closure.md).
+That proposal changes how the existing generator and its inputs are selected
+and hashed; it does not change this adopter's Warrant or evidence contract.
+
 The current native table manifest reports its supported fields: per table
 `cases`, `rows_pinned`, `table_sha256`, verdict and failed-row data; the run
 manifest pins the Warrant and source hashes and evidence seed; negative
