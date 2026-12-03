@@ -373,14 +373,18 @@ must receive a denied/missing-file result and fail its named assertion.
 The filesystem and network sandbox enforces the boundary; syscall tracing is
 an audit, not the enforcement mechanism. A pinned file/exec tracer runs in
 the same sandbox as the build and follows all descendants. It records
-successful and failed file opens plus executions. Each observed object must
-map to a stable logical source/tool input digest, a write under the private
-output/temp roots, or an explicitly named kernel pseudo-file provided by the
-pinned image/runtime contract. Prefix-only path allowlists are insufficient.
-Unexpected open or execution events fail the producer check. The tracer,
-runner, OCI digest, and any kernel-facing interfaces are recorded in the
-external run receipt; host absolute paths are not written into the committed
-manifest.
+successful and failed file opens plus executions. Successful reads and
+executions map to a stable logical source/tool input digest or, for an
+artifact created by a declared sandbox descendant during this run, to that
+artifact's logical output path, content digest, and producing command. Writes
+are permitted only under private output/temp roots. Kernel pseudo-files are
+named individually under the pinned image/runtime contract. Failed lookups
+are accepted only when the manifest names the exact logical path, operation,
+and expected errno (for example, a Cargo optional-file probe returning
+`ENOENT`); no directory-prefix allowance is sufficient. Unexpected opens,
+resolutions, or executions fail the producer check. The tracer, runner, OCI
+digest, and kernel-facing interfaces are recorded in the external run
+receipt; host absolute paths are not written into the committed manifest.
 
 The file-denial and unset-environment controls run through this same sandbox
 entrypoint and environment construction. Two independent clean builds start
@@ -393,9 +397,13 @@ artifacts or the committed manifest.
 ### 6.3 Binary structure and import authority
 
 The parser validates the emitted core WebAssembly binary directly, including
-magic/version, section lengths, ordering, and section uniqueness. It rejects
-malformed lengths, duplicate memory sections, unsupported memory flags, and
-custom page-size forms it does not implement. There must be exactly one
+magic/version, bounded section lengths, and the standard core section order
+(including the DataCount section's specified position). Every non-custom
+core section must be unique; custom sections may repeat in valid positions.
+It rejects malformed lengths, duplicate non-custom sections, unsupported
+memory flags, and custom page-size forms it does not implement. The parser
+must not allocate from a declared section length until verifying that the
+length fits within the bounded artifact. There must be exactly one
 memory total, defined in the memory section: no imported memory and no second
 defined memory. It must be unshared memory32 with an explicit maximum,
 `minimum <= maximum <= 1,024` standard 64-KiB pages. Imported tables, globals,
@@ -405,12 +413,15 @@ and kind; no wildcard is allowed. The parser also rejects unallowlisted
 function imports and every WASI, network, or storage capability.
 
 Parser positives include the actual built module and an in-memory fixture
-with one defined unshared memory32 and a finite allowed maximum. Negatives
+with one defined unshared memory32, a finite allowed maximum, and two harmless
+custom sections. Negatives
 include imported or multiple memories, shared memory, memory64, missing
 maximum, maximum above 1,024, minimum above maximum, malformed and duplicate
-memory sections, unsupported flags/page sizes, non-function imports, and an
-unallowlisted function import. These parser fixtures do not substitute for
-checking the actual generated binary. The committed function-import
+memory sections, duplicate standard non-custom sections, invalid ordering
+(including DataCount), unsupported flags/page sizes, oversized/truncated
+sections, non-function imports, and an unallowlisted function import. These
+parser fixtures do not substitute for checking the actual generated binary.
+The committed function-import
 allowlist (for example,
 `code/packages/rust/board-vm-browser/wasm/import-allowlist.json`) is reviewed
 against the actual wasm-bindgen imports and their exact generated JavaScript
