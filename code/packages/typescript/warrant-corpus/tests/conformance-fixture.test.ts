@@ -12,7 +12,7 @@ import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, posix, win32 } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { relativeInside } from "../src/containment.ts";
 import { CorpusError } from "../src/errors.ts";
 import { parseJson, renderJson } from "../src/jsonio.ts";
@@ -199,7 +199,7 @@ describe("fixture index", () => {
     expect(checkIndex(FIXTURE)).toBeGreaterThanOrEqual(CATEGORIES.length);
     const rows = new Map<string, Case>((index["files"] as Case[]).map((row) => [row["category"], row]));
     for (const category of CATEGORIES) {
-      expect(cases[category]?.length, `${category}: case count moved`).toBe(rows.get(category)?.["cases"]);
+      expect(cases[category]?.length).toBe(rows.get(category)?.["cases"]);
     }
   });
 
@@ -232,15 +232,15 @@ describe("json", () => {
         try {
           parseJson(data);
         } catch (error) {
-          expect(error).toBeInstanceOf(CorpusError);
+          expect(error instanceof CorpusError).toBe(true);
           code = (error as CorpusError).code;
         }
-        expect(code, item["id"]).toBe(expected["error"]);
+        expect(code).toBe(expected["error"]);
         return;
       }
       const text = renderJson(parseJson(data));
-      expect(sha256(text), item["id"]).toBe(expected["canonical_sha256"]);
-      if ("canonical" in expected) expect(text, item["id"]).toBe(expected["canonical"]);
+      expect(sha256(text)).toBe(expected["canonical_sha256"]);
+      if ("canonical" in expected) expect(text).toBe(expected["canonical"]);
     });
   }
 });
@@ -256,16 +256,16 @@ describe("tagged", () => {
         ty = parseType(item["type"]);
         value = decodeJson(parseJson(fromHex(item["input_hex"])), ty, errors);
       } catch (error) {
-        expect(expected["outcome"], item["id"]).toBe("reject");
-        expect((error as CorpusError).code, item["id"]).toBe(expected["error"]);
+        expect(expected["outcome"]).toBe("reject");
+        expect((error as CorpusError).code).toBe(expected["error"]);
         return;
       }
-      expect(expected["outcome"], item["id"]).toBe("accept");
+      expect(expected["outcome"]).toBe("accept");
       // The hasher is the lane's stream encoder: an empty prefix leaves the
       // digest of exactly the encoded value bytes.
       const hasher = new StreamHasher(new Uint8Array(0));
       hasher.write(value, ty);
-      expect(hasher.hexdigest(), item["id"]).toBe(expected["stream_sha256"]);
+      expect(hasher.hexdigest()).toBe(expected["stream_sha256"]);
     });
   }
 });
@@ -275,8 +275,8 @@ describe("containment", () => {
     it(item["id"], () => {
       const mod = item["flavor"] === "win32" ? win32 : posix;
       const verdict = relativeInside(item["root"], item["child"], mod);
-      expect(verdict !== null, item["id"]).toBe(item["expect"]["inside"]);
-      expect(verdict === "", item["id"]).toBe(item["expect"]["same"]);
+      expect(verdict !== null).toBe(item["expect"]["inside"]);
+      expect(verdict === "").toBe(item["expect"]["same"]);
     });
   }
 });

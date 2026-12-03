@@ -1,8 +1,19 @@
-import { describe, it, expect } from "vitest";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { CenterArc, SvgArc } from "../src/index.js";
 import { Point } from "@coding-adventures/point2d";
 import { PI } from "trig";
-import fixtures from "../../../../specs/fixtures/geometry2d-v1/cases.json";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const fixtureRelPath = "specs/fixtures/geometry2d-v1/cases.json";
+const FIXTURE_PATH = existsSync(join(here, "../../../../", fixtureRelPath))
+  ? join(here, "../../../../", fixtureRelPath)
+  : join(here, "../../../../../", fixtureRelPath);
+const fixtures = JSON.parse(readFileSync(FIXTURE_PATH, "utf8")) as {
+  cases: Array<Record<string, unknown> & { operation: string }>;
+};
 
 const EPS = 1e-5;
 function approxEq(a: number, b: number) { return Math.abs(a - b) < EPS; }
@@ -120,7 +131,7 @@ describe("SvgArc", () => {
     const cases = fixtures.cases.filter((entry) => entry.operation === "svg-arc-degenerate");
     expect(cases).toHaveLength(4);
     for (const entry of cases) {
-      const values = entry as {
+      const values = entry as unknown as {
         id: string; from: number[]; to: number[]; rx: number; ry: number;
         sample_t: number; expected_point: number[]; expected_bounds: number[];
       };
@@ -129,17 +140,17 @@ describe("SvgArc", () => {
         new Point(values.to[0], values.to[1]),
         values.rx, values.ry, 0, false, true
       );
-      expect(arc.toCenterArc(), values.id).toBeNull();
-      expect(arc.toCubicBeziers(), values.id).toEqual([]);
+      expect(arc.toCenterArc()).toBeNull();
+      expect(arc.toCubicBeziers()).toEqual([]);
       const point = arc.evaluate(values.sample_t);
-      expect(point, values.id).not.toBeNull();
-      expect(point!.x, values.id).toBeCloseTo(values.expected_point[0], 14);
-      expect(point!.y, values.id).toBeCloseTo(values.expected_point[1], 14);
+      expect(point).not.toBeNull();
+      expect(point!.x).toBeCloseTo(values.expected_point[0], 14);
+      expect(point!.y).toBeCloseTo(values.expected_point[1], 14);
       const bounds = arc.boundingBox();
-      expect(bounds, values.id).not.toBeNull();
+      expect(bounds).not.toBeNull();
       const actual = [bounds!.x, bounds!.y, bounds!.width, bounds!.height];
       for (let i = 0; i < 4; i++) {
-        expect(actual[i], values.id).toBeCloseTo(values.expected_bounds[i], 14);
+        expect(actual[i]).toBeCloseTo(values.expected_bounds[i], 14);
       }
     }
   });

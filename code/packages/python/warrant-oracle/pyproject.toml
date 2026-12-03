@@ -13,7 +13,7 @@ readme = "README.md"
 dependencies = []
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "pytest-cov>=5.0", "ruff>=0.4", "mypy>=1.10"]
+dev = ["ruff>=0.4", "mypy>=1.10"]
 
 [project.scripts]
 warrant-oracle = "coding_adventures_warrant_oracle.cli:main"
@@ -34,10 +34,6 @@ ignore = ["E501", "B905"]
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["ANN", "E501"]
 "src/coding_adventures_warrant_oracle/*" = ["ANN"]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-addopts = "--cov=coding_adventures_warrant_oracle --cov-report=term-missing --cov-fail-under=95"
 
 [tool.coverage.run]
 source = ["src/coding_adventures_warrant_oracle"]

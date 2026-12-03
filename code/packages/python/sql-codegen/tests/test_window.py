@@ -15,7 +15,7 @@ Coverage targets
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 from sql_planner import (
     Column,
     Literal,
@@ -197,7 +197,7 @@ class TestNtileCodegen:
             alias="bucket",
             extra_args=(),
         )
-        with pytest.raises(UnsupportedNode, match="NTILE requires a bucket-count argument"):
+        with raises(UnsupportedNode, match="NTILE requires a bucket-count argument"):
             _compile_window([spec], ["bucket"])
 
     def test_ntile_non_literal_arg_raises(self) -> None:
@@ -210,7 +210,7 @@ class TestNtileCodegen:
             alias="bucket",
             extra_args=(),
         )
-        with pytest.raises(UnsupportedNode):
+        with raises(UnsupportedNode):
             _compile_window([spec], ["a", "bucket"])
 
 
@@ -246,7 +246,7 @@ class TestNthValueCodegen:
             alias="nth",
             extra_args=(),            # missing n
         )
-        with pytest.raises(UnsupportedNode, match="NTH_VALUE requires two arguments"):
+        with raises(UnsupportedNode, match="NTH_VALUE requires two arguments"):
             _compile_window([spec], ["a", "nth"])
 
     def test_nth_value_non_literal_n_raises(self) -> None:
@@ -259,7 +259,7 @@ class TestNthValueCodegen:
             alias="nth",
             extra_args=(_col("b"),),   # column ref instead of literal
         )
-        with pytest.raises(UnsupportedNode):
+        with raises(UnsupportedNode):
             _compile_window([spec], ["a", "b", "nth"])
 
 
@@ -372,7 +372,7 @@ class TestWindowCodegenErrors:
             alias="x",
             extra_args=(),
         )
-        with pytest.raises(UnsupportedNode, match="unknown window function"):
+        with raises(UnsupportedNode, match="unknown window function"):
             _compile_window([spec], ["x"])
 
     def test_lag_extra_arg_non_literal_raises(self) -> None:
@@ -385,7 +385,7 @@ class TestWindowCodegenErrors:
             alias="l",
             extra_args=(_col("b"),),   # column ref, not literal
         )
-        with pytest.raises(UnsupportedNode, match="LAG/LEAD offset"):
+        with raises(UnsupportedNode, match="LAG/LEAD offset"):
             _compile_window([spec], ["a", "b", "l"])
 
     def test_lag_string_offset_raises(self) -> None:
@@ -398,7 +398,7 @@ class TestWindowCodegenErrors:
             alias="l",
             extra_args=(Literal("two"),),
         )
-        with pytest.raises(UnsupportedNode, match="integer literal"):
+        with raises(UnsupportedNode, match="integer literal"):
             _compile_window([spec], ["a", "l"])
 
     def test_lag_float_offset_raises(self) -> None:
@@ -411,7 +411,7 @@ class TestWindowCodegenErrors:
             alias="l",
             extra_args=(Literal(1.5),),
         )
-        with pytest.raises(UnsupportedNode, match="integer literal"):
+        with raises(UnsupportedNode, match="integer literal"):
             _compile_window([spec], ["a", "l"])
 
     def test_ntile_string_n_raises(self) -> None:
@@ -424,7 +424,7 @@ class TestWindowCodegenErrors:
             alias="t",
             extra_args=(),
         )
-        with pytest.raises(UnsupportedNode, match="integer literal"):
+        with raises(UnsupportedNode, match="integer literal"):
             _compile_window([spec], ["t"])
 
     def test_ntile_float_n_raises(self) -> None:
@@ -437,7 +437,7 @@ class TestWindowCodegenErrors:
             alias="t",
             extra_args=(),
         )
-        with pytest.raises(UnsupportedNode, match="integer literal"):
+        with raises(UnsupportedNode, match="integer literal"):
             _compile_window([spec], ["t"])
 
     def test_nth_value_string_n_raises(self) -> None:
@@ -450,5 +450,5 @@ class TestWindowCodegenErrors:
             alias="nv",
             extra_args=(Literal("one"),),
         )
-        with pytest.raises(UnsupportedNode, match="integer literal"):
+        with raises(UnsupportedNode, match="integer literal"):
             _compile_window([spec], ["a", "nv"])

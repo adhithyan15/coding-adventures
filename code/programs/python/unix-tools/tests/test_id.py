@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
-import pytest
+from _harness import raises, skip
 
 SPEC_FILE = str(Path(__file__).parent.parent / "id.json")
 
@@ -129,14 +129,14 @@ class TestGetUserInfo:
     def test_euid_matches_os(self) -> None:
         """On Unix, euid should match os.geteuid()."""
         if not hasattr(os, "geteuid"):
-            pytest.skip("Not on Unix")
+            skip("Not on Unix")
         info = get_user_info()
         assert info["euid"] == os.geteuid()
 
     def test_nonexistent_user_raises(self) -> None:
         if not hasattr(os, "getuid"):
-            pytest.skip("Not on Unix")
-        with pytest.raises(KeyError):
+            skip("Not on Unix")
+        with raises(KeyError):
             get_user_info("nonexistent_user_12345")
 
 

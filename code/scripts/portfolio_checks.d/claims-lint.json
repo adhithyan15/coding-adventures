@@ -1,0 +1,7 @@
+{
+  "description": "PF-002: portfolio product files claim only what the repository can show",
+  "commands": [
+    ["code/scripts/portfolio_claims_lint.py"],
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_portfolio_claims_lint.py"]
+  ]
+}

@@ -7,16 +7,16 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { KNOWN_CATEGORIES, jsonEqual, runKit } from "../../src/v2/kit.ts";
-import { KIT_DIR, kitWithExtraCategory, tamperedKit } from "./support.ts";
+import { KIT_DIR, kitWithExtraCategory, tamperedKit, expectMatch, expectMatchObject } from "./support.ts";
 
 const index = JSON.parse(readFileSync(join(KIT_DIR, "index.json"), "utf8")) as { files: { category: string; cases: number }[]; total_cases: number };
 const indexed = (category: string): number => index.files.find((row) => row.category === category)?.cases ?? 0;
 // S10d added 670 cases at ir.fixed and ir.tuple; 613 of them were skipped by their requires while this lane implemented ir.core
-// alone (value 39, ir 458, domain 44, chunk 15, fault 57).  S10f implements both levels, so nothing of the six categories is
+// alone (value 39, ir 458, domain 44, chunk 15, fault 57).  S10f implements both levels, so nothing of the seven categories is
 // skipped now: every case's requires is inside ir.core, ir.fixed and ir.tuple (no case of the kit needs ir.data, ir.list or ir.seq).
-const SKIPPED: Record<string, number> = { "v2-value": 0, "v2-arith": 0, "v2-ir": 0, "v2-domain": 0, "v2-chunk": 0, "v2-fault": 0 };
+const SKIPPED: Record<string, number> = { "v2-value": 0, "v2-arith": 0, "v2-ir": 0, "v2-domain": 0, "v2-chunk": 0, "v2-fault": 0, "v2-binding": 0 };
 const SKIPPED_BEFORE_S10F = 613;
 const SKIPPED_TOTAL = Object.values(SKIPPED).reduce((sum, n) => sum + n, 0);
 
@@ -25,51 +25,52 @@ describe("the committed kit", () => {
   let report = {} as ReturnType<typeof runKit>;
   beforeAll(() => {
     report = runKit(KIT_DIR, { sequential: true });
-  }, 600_000);
+  }, { timeout: 600_000 });
 
-  it("passes every case of the six known categories whose requires it implements: 0 failed", () => {
+  it("passes every case of the seven known categories whose requires it implements: 0 failed", () => {
     expect(report.failed).toBe(0);
     for (const category of KNOWN_CATEGORIES) {
       const row = report.categories.find((r) => r.category === category);
-      expect(row, category).toBeDefined();
-      expect(row?.failed, category).toEqual([]);
-      expect(row?.skipped, category).toBe(SKIPPED[category]);
-      expect(row?.run, category).toBe(indexed(category) - SKIPPED[category]);
-      expect((row?.run ?? 0) + (row?.skipped ?? 0), category).toBe(indexed(category));
-      expect(row?.passed, category).toBe(indexed(category) - SKIPPED[category]);
+      expect(row).toBeDefined();
+      expect(row?.failed).toEqual([]);
+      expect(row?.skipped).toBe(SKIPPED[category]);
+      expect(row?.run).toBe(indexed(category) - SKIPPED[category]);
+      expect((row?.run ?? 0) + (row?.skipped ?? 0)).toBe(indexed(category));
+      expect(row?.passed).toBe(indexed(category) - SKIPPED[category]);
     }
   });
 
   it("holds at least the 782 cases S5b and S5e committed, and runs the 613 that S10d added at the two levels", () => {
     const known = KNOWN_CATEGORIES.reduce((sum, category) => sum + indexed(category), 0);
     expect(known).toBeGreaterThanOrEqual(782);
-    expect(known).toBe(1452);
+    expect(known).toBe(1628);
     expect(report.run).toBe(known - SKIPPED_TOTAL);
-    // 839 ran at ir.core alone; the other 613 are the ones S10f turns from skipped to run.
-    expect(report.run).toBe(839 + SKIPPED_BEFORE_S10F);
+    // 839 ran at ir.core alone; S10f adds 613 and S7b adds the 176 level-independent binding cases.
+    expect(report.run).toBe(839 + SKIPPED_BEFORE_S10F + 176);
   });
 
-  it("treats a category it does not know (v2-binding) as digest-checked and skipped whole", () => {
+  it("runs v2-binding and digest-checks any category it does not know", () => {
     const unknown = index.files.filter((row) => row.category.startsWith("v2-") && !(KNOWN_CATEGORIES as readonly string[]).includes(row.category));
     expect(report.skipped).toBe(unknown.reduce((sum, row) => sum + row.cases, 0) + SKIPPED_TOTAL);
+    const binding = report.categories.find((row) => row.category === "v2-binding");
+    expectMatchObject(binding, { indexed: 176, run: 176, skipped: 0, passed: 176, failed: [], unrunnable: 0 });
   });
 });
 
 describe("the harness", () => {
   it("skips a category it does not know and still counts it", () => {
     const dir = kitWithExtraCategory("v2-binding-x", 3);
-    const report = runKit(dir, { sequential: false });
+    const report = runKit(dir, { sequential: false, only: ["v2-binding-x"] });
     const extra = report.categories.find((row) => row.category === "v2-binding-x");
-    expect(extra).toMatchObject({ indexed: 3, run: 0, skipped: 3, passed: 0, failed: [], unrunnable: 3 });
+    expectMatchObject(extra, { indexed: 3, run: 0, skipped: 3, passed: 0, failed: [], unrunnable: 3 });
     expect(report.failed).toBe(0);
     // cases of an unknown category the runner implements the levels of are cases nothing ran: a manifest may not be written (S7b).
-    // The committed kit has such a category of its own since S5d: `v2-binding` (176 `ir.core` cases), which this runner
-    // digest-checks and skips whole until S7b runs it.  So the extra category adds its 3 to whatever the rest already holds.
+    // The committed `v2-binding` category is now known: `only` excludes it, so its 176 cases are skipped, but not unrunnable.
     const binding = report.categories.find((row) => row.category === "v2-binding");
     if (binding) {
-      expect(binding).toMatchObject({ run: 0, failed: [] });
+      expectMatchObject(binding, { run: 0, failed: [] });
       expect(binding.skipped).toBe(binding.indexed);
-      expect(binding.unrunnable).toBe(binding.indexed);
+      expect(binding.unrunnable).toBe(0);
     }
     const others = report.categories
       .filter((row) => row.category !== "v2-binding-x")
@@ -99,7 +100,7 @@ describe("the harness", () => {
     });
     const arith = runKit(dir, { sequential: false, only: ["v2-arith"] }).categories.find((row) => row.category === "v2-arith");
     expect(arith?.failed.map((f) => f.id)).toEqual(["v2-arith/u8-add-wrap"]);
-    expect(arith?.failed[0]?.note).toMatch(/outcome differs/);
+    expectMatch(arith?.failed[0]?.note, /outcome differs/);
   });
 
   it("reports an error the runner does not map as a harness failure, not a crash", () => {
@@ -107,7 +108,7 @@ describe("the harness", () => {
       (cases[0] as { input_hex: string }).input_hex = "zz";
     });
     const value = runKit(dir, { sequential: false, only: ["v2-value"] }).categories.find((row) => row.category === "v2-value");
-    expect(value?.failed[0]?.note).toMatch(/harness error/);
+    expectMatch(value?.failed[0]?.note, /harness error/);
   });
 
   it("refuses a fixture whose digest, count, total or file moved", () => {
@@ -153,7 +154,7 @@ describe("the harness", () => {
       Object.assign(cases[0] as object, { type: "Option<U8>", input_hex: "5b5d" });
     });
     const value = runKit(dir, { sequential: false, only: ["v2-value"] }).categories.find((row) => row.category === "v2-value");
-    expect(value?.failed[0]?.note).toMatch(/harness error/);
+    expectMatch(value?.failed[0]?.note, /harness error/);
   });
 
   it("walks an also_sequential chunk case from chunk 0 unless asked not to", () => {

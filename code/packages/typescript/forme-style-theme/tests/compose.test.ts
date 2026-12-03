@@ -17,7 +17,7 @@
  * - Prototype-pollution defence (deny-list keys silently dropped).
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   canonicalStyleDocument,
   emptyStyleDocument, styleRuleId, sel,
@@ -291,7 +291,7 @@ describe("composeWithTheme — security (prototype-pollution defence)", () => {
 
     const out = composeWithTheme(base, theme);
     // The legitimate key landed.
-    expect(out.tokens.colors).toHaveProperty("accent");
+    expect(Object.prototype.hasOwnProperty.call(out.tokens.colors, "accent")).toBe(true);
     // The pollution did NOT land in the merged record.
     expect(Object.prototype.hasOwnProperty.call(out.tokens.colors, "__proto__")).toBe(false);
     // And critically, `Object.prototype` was not poisoned.
@@ -309,8 +309,8 @@ describe("composeWithTheme — security (prototype-pollution defence)", () => {
       tokens: { radii: overlay as unknown as Record<string, never> },
     } as unknown as Theme;
     const out = composeWithTheme(base, theme);
-    expect(out.tokens.radii).toHaveProperty("good");
-    expect(out.tokens.radii).toHaveProperty("sm");           // base preserved
+    expect(Object.prototype.hasOwnProperty.call(out.tokens.radii, "good")).toBe(true);
+    expect(Object.prototype.hasOwnProperty.call(out.tokens.radii, "sm")).toBe(true);           // base preserved
     expect(Object.prototype.hasOwnProperty.call(out.tokens.radii, "prototype")).toBe(false);
   });
 
@@ -322,7 +322,7 @@ describe("composeWithTheme — security (prototype-pollution defence)", () => {
       tokens: { space: overlay as unknown as Record<string, never> },
     } as unknown as Theme;
     const out = composeWithTheme(base, theme);
-    expect(out.tokens.space).toHaveProperty("ok");
+    expect(Object.prototype.hasOwnProperty.call(out.tokens.space, "ok")).toBe(true);
     // We back the merged record with `Object.create(null)` AND refuse
     // the "constructor" key.  So the overlay's `constructor: {evil:true}`
     // does NOT land, and there's no inherited `constructor` either —

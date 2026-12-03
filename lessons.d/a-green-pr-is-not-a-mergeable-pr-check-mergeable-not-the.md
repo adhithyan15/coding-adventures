@@ -1,3 +1,7 @@
+---
+category: CI & GitHub Actions
+---
+
 # A green PR is not a mergeable PR — check `mergeable`, not the check marks
 
 **Symptom:** fourteen of fifteen human-language PRs merged on their own. The

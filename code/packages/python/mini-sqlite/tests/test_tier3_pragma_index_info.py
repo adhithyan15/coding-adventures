@@ -96,12 +96,11 @@ class TestIndexInfoRequiresName:
     """Calling without an argument raises a ProgrammingError."""
 
     def test_no_arg(self) -> None:
-        import pytest
-
+        from _harness import raises
         from mini_sqlite import errors as mini_errors
 
         mini = mini_sqlite.connect(":memory:")
-        with pytest.raises(mini_errors.ProgrammingError):
+        with raises(mini_errors.ProgrammingError):
             mini.execute("PRAGMA index_info").fetchall()
 
 

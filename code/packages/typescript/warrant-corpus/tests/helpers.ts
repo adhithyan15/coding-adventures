@@ -17,7 +17,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll } from "vitest";
+import { afterAll, expect } from "@coding-adventures/test-bootstrap";
 import { loadCorpus, type Corpus } from "../src/corpus.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -150,4 +150,71 @@ export function realCorpus(): Corpus {
 export function collect(): { lines: string[]; emit: (line: string) => void } {
   const lines: string[] = [];
   return { lines, emit: (line) => lines.push(line) };
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Assert that `actual` is a string matching `pattern`. */
+export function expectMatch(actual: string | undefined, pattern: RegExp): void {
+  expect(typeof actual === "string" && pattern.test(actual)).toBe(true);
+}
+
+/** Assert that `actual` contains every property in `expected` recursively. */
+export function expectMatchObject(actual: unknown, expected: Record<string, unknown>): void {
+  expect(isPlainObject(actual)).toBe(true);
+  const record = actual as Record<string, unknown>;
+  for (const [key, value] of Object.entries(expected)) {
+    if (isPlainObject(value) && isPlainObject(record[key])) {
+      expectMatchObject(record[key], value);
+    } else {
+      expect(record[key]).toEqual(value);
+    }
+  }
+}
+
+/** Assert that `promise` rejects, optionally matching `expected` message/pattern. */
+export async function expectRejects(promise: Promise<unknown>, expected?: string | RegExp): Promise<void> {
+  let caught: unknown;
+  let threw = false;
+  try {
+    await promise;
+  } catch (err) {
+    threw = true;
+    caught = err;
+  }
+  expect(threw).toBe(true);
+  if (expected !== undefined) {
+    const msg = caught instanceof Error ? caught.message : String(caught);
+    if (typeof expected === "string") {
+      expect(msg).toContain(expected);
+    } else {
+      expect(expected.test(msg)).toBe(true);
+    }
+  }
+}
+
+/** Assert that a code path is never reached. */
+export function expectUnreachable(message = "expected unreachable"): never {
+  throw new Error(message);
+}
+
+/** Assert that `action` throws an instance of `expected`. */
+export function expectThrows(
+  action: () => unknown,
+  expected?: abstract new (...args: never[]) => unknown,
+): void {
+  let caught: unknown;
+  let threw = false;
+  try {
+    action();
+  } catch (err) {
+    threw = true;
+    caught = err;
+  }
+  expect(threw).toBe(true);
+  if (expected !== undefined) {
+    expect(caught instanceof expected).toBe(true);
+  }
 }
