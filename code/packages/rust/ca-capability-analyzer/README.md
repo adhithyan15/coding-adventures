@@ -87,6 +87,8 @@ and [VER23a](../../../specs/VER23a-rust-effect-modules.md). Out of scope, stated
 
 - third-party dependencies are not analysed (they are listed as `WARN`/`unanalyzed_dependencies`);
 - capability `target` is not enforced: `fs:read:/x` covers every detected `fs:read`;
+- the Rust manifest loader accepts ASCII `:` only in `net` targets (for example, `127.0.0.1:4170` or `*:443`); this is a character check, not host/port parsing, DNS resolution or runtime endpoint enforcement, and other categories still reject `:`;
+- generated capability witness names normally keep their existing CamelCase form. If distinct network targets collapse to the same name, the generator appends a deterministic `FromNetTargetN` suffix; adding or removing colliding declarations can change those suffixed names, so regenerate the module after manifest edits;
 - `tests/`, `benches/`, `examples/` and dev-dependencies are not analysed;
 - macros are not expanded (authority produced only by another crate's macros is invisible);
 - implicit authority that is never named in source (HashMap entropy seeding, allocation, panic output).

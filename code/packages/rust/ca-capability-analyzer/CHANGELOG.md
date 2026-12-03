@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased - Network host-port targets and generated witness collisions
+
+- The Rust manifest loader accepts ASCII `:` in `net` targets for host:port patterns; other categories still reject it. This is lexical validation only and does not parse or enforce endpoints.
+- Generated witness names stay unchanged for non-colliding legacy manifests. If network targets normalize to the same Rust type name, the generator adds a deterministic UpperCamelCase `FromNetTargetN` suffix and checks it against names already in the module.
+
 ## Unreleased - Cross-stack Music/Audio/DSP capability audit (VER-W9-D)
 
 - [false positive, `dsp-filters`] Third-party capability crate root matching (`windows`, `rand`, `nix`, `hyper`, `smol`, `mio`, etc.) in `src/rules.rs` (`third_party_crate_capability`) now requires `segs.len() >= 2` in `classify_segments`, matching `SHORTHAND_HEADS` so local variables/fields like `let windows = [...]` are not falsely flagged as `ffi:call:*`. Bare `use <crate>;` and `use <crate>::*;` remain detected via `src/parser.rs`.
