@@ -149,42 +149,51 @@ class VosCoreWindowsCITests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("exactly one unsharded Windows PR row", result.stderr)
 
-    def test_adaptive_pr_keeps_two_linux_shards_and_one_unsharded_windows_row(self):
-        affected = CORE[:2]
-        packages = [{"name": name, "language": "rust"} for name in affected]
-        shards = [
-            {
-                "index": index,
-                "assigned_packages": [name],
-                "package_names": [name],
-                "languages_needed": {"rust": True},
-            }
-            for index, name in enumerate(affected)
-        ]
-        out = self.matrix(
-            {
-                "schema_version": 1,
-                "force": False,
-                "affected_packages": affected,
-                "dependency_edges": [],
-                "packages": packages,
-                "platform_overrides": {
-                    "linux": {"affected_packages": affected, "dependency_edges": []},
-                    "darwin": {"affected_packages": affected, "dependency_edges": []},
-                    "windows": {"affected_packages": affected, "dependency_edges": []},
-                },
-                "pr_sharding_selected": True,
-                "pr_shards": shards,
-            },
-            PR_SHARDED="true",
-        )
-        entries = json.loads(out["build_matrix"])
-        linux_shards = [entry for entry in entries if entry["pr_shard"]]
-        windows = [entry for entry in entries if entry["os"] == "windows-2025"]
-        self.assertEqual(len(linux_shards), 2)
-        self.assertEqual(len(windows), 1)
-        self.assertFalse(windows[0]["sharded"])
-        self.assertEqual([entry["shard_index"] for entry in linux_shards], [0, 1])
+    def test_adaptive_pr_keeps_two_or_three_linux_shards_and_one_windows_row(self):
+        for shard_count in (2, 3):
+            with self.subTest(shard_count=shard_count):
+                affected = CORE[:shard_count]
+                packages = [{"name": name, "language": "rust"} for name in affected]
+                shards = [
+                    {
+                        "index": index,
+                        "assigned_packages": [name],
+                        "package_names": [name],
+                        "languages_needed": {"rust": True},
+                    }
+                    for index, name in enumerate(affected)
+                ]
+                out = self.matrix(
+                    {
+                        "schema_version": 1,
+                        "force": False,
+                        "affected_packages": affected,
+                        "dependency_edges": [],
+                        "packages": packages,
+                        "platform_overrides": {
+                            "linux": {"affected_packages": affected, "dependency_edges": []},
+                            "darwin": {"affected_packages": affected, "dependency_edges": []},
+                            "windows": {"affected_packages": affected, "dependency_edges": []},
+                        },
+                        "pr_sharding_selected": True,
+                        "pr_shards": shards,
+                    },
+                    PR_SHARDED="true",
+                )
+                entries = json.loads(out["build_matrix"])
+                linux_shards = [entry for entry in entries if entry["pr_shard"]]
+                windows = [entry for entry in entries if entry["os"] == "windows-2025"]
+                self.assertEqual(len(linux_shards), shard_count)
+                self.assertEqual(len(windows), 1)
+                self.assertFalse(windows[0]["sharded"])
+                self.assertEqual(
+                    [entry["shard_index"] for entry in linux_shards],
+                    list(range(shard_count)),
+                )
+                self.assertEqual(
+                    [entry["label"] for entry in linux_shards],
+                    [f"ubuntu-latest pr-shard-{index + 1}-of-{shard_count}" for index in range(shard_count)],
+                )
 
     def test_full_schedule_does_not_enable_incremental_runtime_or_duplicate_windows_shards(self):
         shards = [
