@@ -583,9 +583,11 @@ build plan. A Windows platform override is authoritative when present; when it
 is absent, use the top-level affected-package set. An explicit empty list selects
 no core package. A null or otherwise unbounded affected set selects the entire
 five-package allowlist conservatively. Malformed plan/override/list data MUST
-fail closed; it cannot silently produce an empty selection. Only these exact
-canonical identifiers may be dispatched. This bounded lane MUST NOT select
-Warrant adopters, `Any`, or unrelated Rust packages.
+fail closed; it cannot silently produce an empty selection. The conservative
+five-package dispatch is marked invalid and the final outcome guard fails, even
+if those tests happen to pass. Only these exact canonical identifiers may be
+dispatched. This bounded lane MUST NOT select Warrant adopters, `Any`, or
+unrelated Rust packages.
 
 A nonempty selection MUST add the Windows runner to an incremental pull-request
 matrix and install the pinned Rust 1.100.0 toolchain even if the global Rust
