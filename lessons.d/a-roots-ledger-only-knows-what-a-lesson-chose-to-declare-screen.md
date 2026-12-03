@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # A `roots:` ledger only knows what a lesson CHOSE to declare — screen the PROSE too
 
 Two candidate headwords came back clean from a three-way screen (headword list, atom

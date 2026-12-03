@@ -1,0 +1,51 @@
+import { createHash } from "node:crypto";
+import { execFile } from "node:child_process";
+import { readFile, readdir } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { describe, expect, it } from "vitest";
+
+const execFileAsync = promisify(execFile);
+const here = dirname(fileURLToPath(import.meta.url));
+const forme = resolve(here, "../../packages/typescript/forme-cli/bin/forme.mjs");
+
+describe("reproducible build", () => {
+  it("produces byte-identical output from two clean builds", async () => {
+    const first = await cleanBuild();
+    const second = await cleanBuild();
+    const slugs = (await readdir(resolve(here, "data")))
+      .filter(name => name.endsWith(".product"))
+      .map(name => name.replace(/\.product$/, ""));
+    expect(Object.keys(first).sort()).toEqual(
+      ["products/index.html", "products/build-report.json", "products/build-report/index.html", ...slugs.map(slug => `products/${slug}/index.html`)].sort(),
+    );
+    expect(second).toEqual(first);
+  }, 60_000);
+});
+
+async function cleanBuild(): Promise<Record<string, string>> {
+  await run("clean");
+  await run("build", "--reproducible");
+  const hashes: Record<string, string> = {};
+  for (const path of await walk(resolve(here, "dist"))) {
+    const bytes = await readFile(resolve(here, "dist", path));
+    hashes[path] = createHash("sha256").update(bytes).digest("hex");
+  }
+  return hashes;
+}
+
+async function run(...args: string[]): Promise<void> {
+  const result = await execFileAsync(process.execPath, [forme, ...args], { cwd: here });
+  expect(result.stderr).toBe("");
+}
+
+async function walk(root: string, prefix = ""): Promise<string[]> {
+  const out: string[] = [];
+  for (const entry of await readdir(join(root, prefix), { withFileTypes: true })) {
+    const rel = prefix === "" ? entry.name : `${prefix}/${entry.name}`;
+    if (entry.isDirectory()) out.push(...await walk(root, rel));
+    else out.push(rel);
+  }
+  return out;
+}
