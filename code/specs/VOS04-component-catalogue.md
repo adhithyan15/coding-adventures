@@ -1053,6 +1053,45 @@ pin as compiler facts, not as a Cargo artifact observation. This pins the
 loader directory used by the selected compiler; it does not establish
 compiler authenticity or race-free loader behavior.
 
+**Exact Windows Rustup toolchain PATH entry (VOS-D214).** On native Windows,
+Cargo may add the active Rustup toolchain's `bin` directory to `PATH` for the
+positive runner. Resolve the effective `RUSTC` exactly as the existing D174
+preflight does, and use that same selected executable for one guarded
+`rustc --print sysroot --print target-libdir --target <host>` query, replacing
+the Windows target-libdir-only query. Keep the existing three compiler/Cargo
+probes total, process-tree supervision, 30-second per-query deadline, 64 KiB
+output cap, and overall D174 deadline. Parse exactly two ordered, nonempty
+UTF-8 path lines, allowing only LF or CRLF line endings and an optional final
+newline. Do not trim or rewrite output. Both reported paths must use ordinary
+absolute drive-qualified Windows spelling; refuse UNC/device namespaces,
+drive-relative paths, dot components, repeated separators, trailing
+separators, and spellings that are aliases by case or short-name resolution.
+Check every path component for links/reparse points and require the reported
+spelling to match its checked canonical filesystem identity before and after
+path validation. The reported target-libdir must be within the reported
+sysroot and end in `rustlib/<exact host>/lib`; allow the compiler's actual
+intermediate lib directory name rather than assuming `lib`.
+
+Derive only the exact `<sysroot>\bin` path as an optional PATH pin, and enable
+it only when it is an existing canonical directory with no link/reparse
+component. If it is absent or unsafe, the existing target-libdir pin remains
+valid but no toolchain-bin PATH addition is admitted. After the approved PATH
+baseline has matched byte-for-byte and in order, allow at most one unmatched
+entry whose spelling exactly matches the recorded `<sysroot>\bin` pin and
+whose canonical identity is revalidated. Do not allow prefixes, siblings,
+case/short-name aliases, additional toolchain directories, or a generic copy
+of any Cargo-added environment path. This new exception applies only to
+`PATH`; it grants no additional `LD_LIBRARY_PATH`, `DYLD_*`, or other
+environment permission. Keep existing target-tree and exact runtime
+target-libdir allowances unchanged. Record the sysroot and optional bin pin
+through the existing approved facts, pins, and summary fields. Do not add a
+query, retry, rights, environment discard, timeout, or acceptance condition.
+This pins the selected compiler's reported directories; it does not establish
+compiler authenticity or loader-race freedom. Cargo-added Windows
+`LD_LIBRARY_PATH` entries outside the existing exact pins, including the
+temporary external entry in run `47057361610` job `144153794270`, remain
+refused and receive the existing bounded refusal diagnostic.
+
 For an explicitly requested local review, `VOS_D174_KEEP_DIAGNOSTICS=1` retains
 an output-only diagnostic bundle in a second unique private directory under the
 verified Git lease namespace. The unset variable keeps the normal cleanup path;
