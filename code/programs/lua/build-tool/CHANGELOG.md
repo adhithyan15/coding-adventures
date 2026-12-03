@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased - generated embedded registry
+
+- `lib/build_tool/source_registry_data.lua` is now generated, not hand-edited.
+  `tools/generate_source_registry_data.py` (and `sync-boundary`, which owns the
+  file) renders it from the checked registry fixture with
+  `render_lua_registry` in `code/scripts/build_tool_boundary_sync.py`. The
+  rendering reproduces the previously committed file byte for byte. A hand edit
+  had once pasted a new registry entry inside its neighbour, under a correct
+  digest; `sync-boundary --check` now catches that and `sync-boundary` repairs it.
+
 ## Unreleased - BUILD-001 registry update
 
 - Source-input registry and repository boundary updated for BUILD-001 (generated wasm artifacts are built, not committed): `code/packages/rust/engram-wasm/pkg/engram_engine.wasm` is no longer an exact package input of `rust-engram-wasm-build-inputs`, and `visicalc-html/vendor/spreadsheet-engine-wasm.js` is no longer a cross-package input of the Deno VisiCalc boundary. Registry digest is now `8f3d9ee3...`, boundary digest `ec516870... (combined with the #19050 TypeScript boundary sync)`.

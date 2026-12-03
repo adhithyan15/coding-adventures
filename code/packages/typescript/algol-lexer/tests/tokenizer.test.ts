@@ -41,7 +41,7 @@
  *  12. **Position tracking** -- line and column numbers
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { tokenizeAlgol } from "../src/tokenizer.js";
 
 /**

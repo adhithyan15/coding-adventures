@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import re
+from contextlib import contextmanager
 from itertools import islice
+from typing import TYPE_CHECKING, Any
 
-import pytest
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from coding_adventures_sir_runtime_range import (
     Range,
@@ -15,6 +18,9 @@ from coding_adventures_sir_runtime_range import (
 from coding_adventures_sir_runtime_range import (
     range as sir_range,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
 
 
 class TestConstructor:
@@ -51,7 +57,7 @@ class TestIteration:
         assert list(islice(r, 4)) == [10, 11, 12, 13]
 
     def test_beginless_range_cannot_be_iterated(self) -> None:
-        with pytest.raises(TypeError, match="beginless"):
+        with _raises(TypeError, match="beginless"):
             list(sir_range(None, 5, False))
 
 
@@ -91,11 +97,11 @@ class TestToList:
         assert sir_range(1, 4, True).to_list() == [1, 2, 3]
 
     def test_to_list_on_endless_raises(self) -> None:
-        with pytest.raises(TypeError, match="endless"):
+        with _raises(TypeError, match="endless"):
             sir_range(1, None, False).to_list()
 
     def test_to_list_on_beginless_raises(self) -> None:
-        with pytest.raises(TypeError, match="beginless"):
+        with _raises(TypeError, match="beginless"):
             sir_range(None, 5, False).to_list()
 
 
@@ -135,3 +141,51 @@ class TestRepr:
 
     def test_beginless_repr(self) -> None:
         assert repr(sir_range(None, 5, False)) == "..5"
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException],
+    match: str | None = None,
+) -> Iterator[None]:
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all sir-runtime-range tests into a deterministic Suite."""
+    suite = Suite()
+    for attr_name, obj in list(globals().items()):
+        if attr_name.startswith("Test") and isinstance(obj, type):
+            for name, member in obj.__dict__.items():
+                if name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, method_name: str = name) -> None:
+                        getattr(cls(), method_name)()
+
+                    suite.add(f"{obj.__name__}.{name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

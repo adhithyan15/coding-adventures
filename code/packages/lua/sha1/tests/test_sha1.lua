@@ -3,131 +3,156 @@
 -- Validates the pure-Lua SHA-1 implementation against NIST FIPS 180-4
 -- test vectors and other well-known reference values.
 
-package.path = "../src/?.lua;" .. "../src/?/init.lua;" .. package.path
+package.path = table.concat({
+  "../src/?.lua",
+  "../src/?/init.lua",
+  "../../test_bootstrap/src/?.lua",
+  "../../test_bootstrap/src/?/init.lua",
+  package.path,
+}, ";")
+
+local tb = require("coding_adventures.test_bootstrap")
+local Harness, Verdict, expect = tb.Harness, tb.Verdict, tb.Expect.expect
+
 local m = require("coding_adventures.sha1")
 
-describe("sha1", function()
+local suite = Harness.Suite.new()
 
-    -- -----------------------------------------------------------------------
-    -- Meta / version
-    -- -----------------------------------------------------------------------
+local function test(id, fn)
+  suite:add(id, function(ctx)
+    local ok, err = pcall(fn, ctx)
+    if ok then
+      return Verdict.pass()
+    end
+    if type(err) == "table" and err.name == "AssertionError" then
+      return Verdict.fail("not-deep-equal", tostring(err))
+    end
+    error(err, 0)
+  end)
+end
 
-    it("has VERSION", function()
-        assert.is_not_nil(m.VERSION)
-        assert.equals("0.1.0", m.VERSION)
-    end)
+-- ---------------------------------------------------------------------------
+-- Meta / version
+-- ---------------------------------------------------------------------------
 
-    it("exposes hex function", function()
-        assert.is_function(m.hex)
-    end)
-
-    it("exposes digest function", function()
-        assert.is_function(m.digest)
-    end)
-
-    -- -----------------------------------------------------------------------
-    -- NIST / well-known test vectors
-    -- -----------------------------------------------------------------------
-
-    it('sha1("") == da39a3ee5e6b4b0d3255bfef95601890afd80709', function()
-        assert.equals("da39a3ee5e6b4b0d3255bfef95601890afd80709", m.hex(""))
-    end)
-
-    it('sha1("abc") == a9993e364706816aba3e25717850c26c9cd0d89d', function()
-        assert.equals("a9993e364706816aba3e25717850c26c9cd0d89d", m.hex("abc"))
-    end)
-
-    it('sha1("hello") == aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d', function()
-        assert.equals("aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d", m.hex("hello"))
-    end)
-
-    it('sha1("The quick brown fox...") == 2fd4e1c67a2d28fced849ee1bb76e7391b93eb12', function()
-        assert.equals("2fd4e1c67a2d28fced849ee1bb76e7391b93eb12",
-            m.hex("The quick brown fox jumps over the lazy dog"))
-    end)
-
-    it('sha1("The quick brown fox... cog") == de9f2c7fd25e1b3afad3e85a0bd17d9b100db4b3', function()
-        -- "cog" instead of "dog" — one-bit difference ripples through the whole hash
-        assert.equals("de9f2c7fd25e1b3afad3e85a0bd17d9b100db4b3",
-            m.hex("The quick brown fox jumps over the lazy cog"))
-    end)
-
-    it('sha1("SHA1 test") has expected length', function()
-        local h = m.hex("SHA1 test")
-        assert.equals(40, #h)
-    end)
-
-    it('sha1("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")', function()
-        -- NIST FIPS 180-4 example B.1
-        assert.equals("84983e441c3bd26ebaae4aa1f95129e5e54670f1",
-            m.hex("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"))
-    end)
-
-    it("sha1 of single 'a'", function()
-        assert.equals("86f7e437faa5a7fce15d1ddcb9eaeaea377667b8", m.hex("a"))
-    end)
-
-    -- -----------------------------------------------------------------------
-    -- digest() function — raw byte array
-    -- -----------------------------------------------------------------------
-
-    it("digest returns 20 integers", function()
-        local raw = m.digest("hello")
-        assert.equals(20, #raw)
-    end)
-
-    it("digest bytes are in 0..255 range", function()
-        local raw = m.digest("abc")
-        for _, b in ipairs(raw) do
-            assert.is_true(b >= 0 and b <= 255)
-        end
-    end)
-
-    it("digest of empty string first 5 bytes match", function()
-        -- da39a3ee...
-        local raw = m.digest("")
-        assert.equals(0xda, raw[1])
-        assert.equals(0x39, raw[2])
-        assert.equals(0xa3, raw[3])
-        assert.equals(0xee, raw[4])
-        assert.equals(0x5e, raw[5])
-    end)
-
-    -- -----------------------------------------------------------------------
-    -- Multi-block message (> 64 bytes)
-    -- -----------------------------------------------------------------------
-
-    it("handles message longer than one 64-byte block", function()
-        -- 72 'a' characters crosses the 64-byte block boundary
-        local s = string.rep("a", 72)
-        assert.equals("227c150957bf386497eb4f8eeabbaf9fe5ff5b96", m.hex(s))
-    end)
-
-    -- -----------------------------------------------------------------------
-    -- Error handling
-    -- -----------------------------------------------------------------------
-
-    it("errors when passed a non-string to hex()", function()
-        assert.has_error(function() m.hex(42) end)
-    end)
-
-    it("errors when passed a non-string to digest()", function()
-        assert.has_error(function() m.digest(nil) end)
-    end)
-
-    -- -----------------------------------------------------------------------
-    -- Consistency: hex and digest agree
-    -- -----------------------------------------------------------------------
-
-    it("hex and digest are consistent", function()
-        local msg = "sha1 consistency test"
-        local raw = m.digest(msg)
-        local hex = m.hex(msg)
-        local rebuilt = ""
-        for _, b in ipairs(raw) do
-            rebuilt = rebuilt .. string.format("%02x", b)
-        end
-        assert.equals(hex, rebuilt)
-    end)
-
+test("meta/has_version", function()
+  expect(m.VERSION).is_not.to_be_nil()
+  expect(m.VERSION).to_be("0.1.0")
 end)
+
+test("meta/exposes_hex_function", function()
+  expect(type(m.hex)).to_be("function")
+end)
+
+test("meta/exposes_digest_function", function()
+  expect(type(m.digest)).to_be("function")
+end)
+
+-- ---------------------------------------------------------------------------
+-- NIST / well-known test vectors
+-- ---------------------------------------------------------------------------
+
+test("vectors/empty_string", function()
+  expect(m.hex("")).to_be("da39a3ee5e6b4b0d3255bfef95601890afd80709")
+end)
+
+test("vectors/abc", function()
+  expect(m.hex("abc")).to_be("a9993e364706816aba3e25717850c26c9cd0d89d")
+end)
+
+test("vectors/hello", function()
+  expect(m.hex("hello")).to_be("aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d")
+end)
+
+test("vectors/pangram_dog", function()
+  expect(m.hex("The quick brown fox jumps over the lazy dog")).to_be(
+    "2fd4e1c67a2d28fced849ee1bb76e7391b93eb12"
+  )
+end)
+
+test("vectors/pangram_cog", function()
+  -- "cog" instead of "dog" — one-bit difference ripples through the whole hash
+  expect(m.hex("The quick brown fox jumps over the lazy cog")).to_be(
+    "de9f2c7fd25e1b3afad3e85a0bd17d9b100db4b3"
+  )
+end)
+
+test("vectors/sha1_test_length", function()
+  local h = m.hex("SHA1 test")
+  expect(#h).to_be(40)
+end)
+
+test("vectors/fips_b1", function()
+  -- NIST FIPS 180-4 example B.1
+  expect(m.hex("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")).to_be(
+    "84983e441c3bd26ebaae4aa1f95129e5e54670f1"
+  )
+end)
+
+test("vectors/single_a", function()
+  expect(m.hex("a")).to_be("86f7e437faa5a7fce15d1ddcb9eaeaea377667b8")
+end)
+
+-- ---------------------------------------------------------------------------
+-- digest() function — raw byte array
+-- ---------------------------------------------------------------------------
+
+test("digest/returns_20_integers", function()
+  local raw = m.digest("hello")
+  expect(#raw).to_be(20)
+end)
+
+test("digest/bytes_in_0_to_255", function()
+  local raw = m.digest("abc")
+  for _, b in ipairs(raw) do
+    expect(b >= 0 and b <= 255).to_be(true)
+  end
+end)
+
+test("digest/empty_string_first_5_bytes", function()
+  -- da39a3ee...
+  local raw = m.digest("")
+  expect(raw[1]).to_be(0xda)
+  expect(raw[2]).to_be(0x39)
+  expect(raw[3]).to_be(0xa3)
+  expect(raw[4]).to_be(0xee)
+  expect(raw[5]).to_be(0x5e)
+end)
+
+-- ---------------------------------------------------------------------------
+-- Multi-block message (> 64 bytes)
+-- ---------------------------------------------------------------------------
+
+test("multi_block/message_longer_than_64_bytes", function()
+  local s = string.rep("a", 72)
+  expect(m.hex(s)).to_be("227c150957bf386497eb4f8eeabbaf9fe5ff5b96")
+end)
+
+-- ---------------------------------------------------------------------------
+-- Error handling
+-- ---------------------------------------------------------------------------
+
+test("errors/non_string_to_hex", function()
+  expect(function() m.hex(42) end).to_throw()
+end)
+
+test("errors/non_string_to_digest", function()
+  expect(function() m.digest(nil) end).to_throw()
+end)
+
+-- ---------------------------------------------------------------------------
+-- Consistency: hex and digest agree
+-- ---------------------------------------------------------------------------
+
+test("consistency/hex_and_digest_agree", function()
+  local msg = "sha1 consistency test"
+  local raw = m.digest(msg)
+  local hex = m.hex(msg)
+  local rebuilt = ""
+  for _, b in ipairs(raw) do
+    rebuilt = rebuilt .. string.format("%02x", b)
+  end
+  expect(rebuilt).to_be(hex)
+end)
+
+os.exit(Harness.run_main(suite), true)

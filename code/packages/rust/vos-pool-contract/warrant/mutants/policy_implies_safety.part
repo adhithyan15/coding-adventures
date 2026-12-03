@@ -1,0 +1,1 @@
+  model policy_alloc(m: Pool, o: Alloc, m2: Pool) -> Bool = true

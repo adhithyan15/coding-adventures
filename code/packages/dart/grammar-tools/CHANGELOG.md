@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Migrated test suites off external `package:test` onto `coding_adventures_test_bootstrap` (`Suite`, `runMain`, `expect`).
+- Updated `BUILD` and `BUILD_windows` to run `dart pub get --offline`, `dart analyze --fatal-infos`, and `dart run test/<file>_test.dart`.
 - Fix: `parseTokenGrammar` normalizes Rust-regex syntax Dart's
   `RegExp` rejects — `(?i:...)` scoped groups become explicit ASCII
   case pairs (letters and same-case ranges, inside and outside

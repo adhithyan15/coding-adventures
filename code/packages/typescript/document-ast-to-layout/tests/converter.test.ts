@@ -5,7 +5,15 @@
  * LayoutNode tree structure, ext fields, font properties, and colors.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
+
+function expectMatchObject(actual: unknown, expected: Record<string, unknown>): void {
+  expect(typeof actual === "object" && actual !== null).toBe(true);
+  const record = actual as Record<string, unknown>;
+  for (const [key, value] of Object.entries(expected)) {
+    expect(record[key]).toEqual(value);
+  }
+}
 import type {
   DocumentNode,
   BlockNode,
@@ -131,7 +139,7 @@ describe("document structure", () => {
     expect(result.content).toBeNull();
     expect(result.children).toHaveLength(0);
     expect(result.width).toEqual({ kind: "fill" });
-    expect(result.ext["block"]).toMatchObject({ display: "block" });
+    expectMatchObject(result.ext["block"], { display: "block" });
   });
 
   it("two paragraphs → two block children", () => {
@@ -165,7 +173,7 @@ describe("heading", () => {
   it("heading block has display:block", () => {
     const result = document_ast_to_layout(doc(heading(1, text("Hello"))), theme);
     const h = result.children[0];
-    expect(h.ext["block"]).toMatchObject({ display: "block" });
+    expectMatchObject(h.ext["block"], { display: "block" });
   });
 
   it("h1 text has bold font", () => {
@@ -230,13 +238,13 @@ describe("heading", () => {
 describe("paragraph", () => {
   it("paragraph block has display:block", () => {
     const result = document_ast_to_layout(doc(para(text("Hi"))), theme);
-    expect(result.children[0].ext["block"]).toMatchObject({ display: "block" });
+    expectMatchObject(result.children[0].ext["block"], { display: "block" });
   });
 
   it("paragraph text leaf has display:inline", () => {
     const result = document_ast_to_layout(doc(para(text("Hi"))), theme);
     const leaf = firstLeaf(result);
-    expect(leaf.ext["block"]).toMatchObject({ display: "inline" });
+    expectMatchObject(leaf.ext["block"], { display: "inline" });
   });
 
   it("paragraph uses body color", () => {
@@ -344,7 +352,7 @@ describe("inline nodes", () => {
     if (leaf.content?.kind === "image") {
       expect(leaf.content.src).toBe("cat.png");
     }
-    expect(leaf.ext["block"]).toMatchObject({ display: "inline" });
+    expectMatchObject(leaf.ext["block"], { display: "inline" });
     expect(leaf.ext["imageAlt"]).toBe("a cat");
   });
 
@@ -410,7 +418,7 @@ describe("code_block", () => {
   it("has whiteSpace pre in block ext", () => {
     const result = document_ast_to_layout(doc(codeBlock("x\n")), theme);
     const node = result.children[0];
-    expect(node.ext["block"]).toMatchObject({ whiteSpace: "pre" });
+    expectMatchObject(node.ext["block"], { whiteSpace: "pre" });
   });
 
   it("has padding", () => {
@@ -579,7 +587,7 @@ describe("bullet list", () => {
       theme
     );
     const row = result.children[0].children[0];
-    expect(row.ext["flex"]).toMatchObject({ direction: "row" });
+    expectMatchObject(row.ext["flex"], { direction: "row" });
   });
 
   it("item body has block children", () => {
@@ -711,8 +719,8 @@ describe("table", () => {
     const table = result.children[0];
     const cell1 = table.children[0];
     const cell2 = table.children[1];
-    expect(cell1.ext["grid"]).toMatchObject({ columnStart: 1, rowStart: 1 });
-    expect(cell2.ext["grid"]).toMatchObject({ columnStart: 2, rowStart: 1 });
+    expectMatchObject(cell1.ext["grid"], { columnStart: 1, rowStart: 1 });
+    expectMatchObject(cell2.ext["grid"], { columnStart: 2, rowStart: 1 });
   });
 
   it("header text is bold", () => {

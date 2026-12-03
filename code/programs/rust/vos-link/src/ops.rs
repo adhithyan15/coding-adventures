@@ -21,7 +21,7 @@ use vos_manifest::Tier;
 use crate::check::{first_difference_line, verify};
 use crate::error::{Finding, NoVerdict};
 use crate::fsio::{ensure_plain_dirs, read_regular_opt, write_replacing};
-use crate::inputs::{load, Load, Loaded};
+use crate::inputs::{load, resolve_layout, Load, Loaded};
 
 /// The result of a run that reached a verdict.
 #[derive(Debug, Default)]
@@ -192,4 +192,17 @@ pub fn check_doc(crate_arg: &Path, root_arg: Option<&Path>) -> Result<Outcome, N
         ));
     }
     Ok(out)
+}
+
+/// `vos-link clear-evidence <crate-dir>` removes only the crate's expected test manifest.
+pub fn clear_evidence(crate_arg: &Path, root_arg: Option<&Path>) -> Result<Outcome, NoVerdict> {
+    let layout = resolve_layout(crate_arg, root_arg)?;
+    let path = layout.impl_dir.join("evidence").join("test-manifest.json");
+    coding_adventures_test_bootstrap::manifest::remove_if_present(&path)
+        .map_err(|e| NoVerdict::new(format!("cannot clear evidence/test-manifest.json: {e}")))?;
+    Ok(Outcome {
+        header: format!("crate {}", layout.impl_pkg),
+        action: Some("cleared evidence/test-manifest.json if present".to_string()),
+        ..Outcome::default()
+    })
 }

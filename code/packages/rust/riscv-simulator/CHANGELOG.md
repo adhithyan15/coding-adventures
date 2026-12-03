@@ -4,6 +4,8 @@
 
 ### Added
 
+- Add a register-only RV32I topology test that compares four-stage and five-stage Core retirement timing and full architectural state with the sequential simulator.
+
 - Test-only integration evidence that the shared D05
   `addi`/`sw`/`lw`/`beq`/exact-ECALL fixture runs on the reusable five-stage
   Core with actual snapshots, forwarding, retirement PCs, registers, and RAM.

@@ -11,7 +11,7 @@ fault change a tuple's component (R94, R96 to R98).
 
 from __future__ import annotations
 
-import pytest
+import _harness as pytest
 
 from coding_adventures_warrant_corpus.v2 import STANDARD, Program, Semantics
 from coding_adventures_warrant_corpus.v2 import patterns as pat

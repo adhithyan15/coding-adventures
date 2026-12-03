@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import math
 
-import pytest
+from _harness import importorskip, raises
 from symbolic_ir import (
     ADD,
     COS,
@@ -528,7 +528,7 @@ class TestPhase24_Unevaluated:
         """Integrate with 3 arguments raises TypeError."""
         vm = _vm()
         expr = IRApply(INTEGRATE, (_pow(X, 2), X, _i(0)))
-        with pytest.raises(TypeError, match="Integrate expects 2 or 4"):
+        with raises(TypeError, match="Integrate expects 2 or 4"):
             vm.eval(expr)
 
 
@@ -578,7 +578,7 @@ class TestPhase24_Macsyma:
     """End-to-end tests using MACSYMA surface syntax."""
 
     def _run(self, src: str) -> IRNode:
-        pytest.importorskip(
+        importorskip(
             "macsyma_runtime",
             reason="macsyma-runtime not installed; skipping MACSYMA e2e test",
         )

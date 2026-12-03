@@ -197,7 +197,7 @@ pub fn lanes_to_json(lanes: &[LaneRung]) -> JsonValue {
                     JsonValue::Object(
                         lane.cases_by_label
                             .iter()
-                            .map(|(k, v)| (k.clone(), JsonValue::Number(*v as f64)))
+                            .map(|(k, v)| (k.clone(), JsonValue::from_u64(*v)))
                             .collect(),
                     ),
                 );

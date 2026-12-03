@@ -1,5 +1,18 @@
 # Changelog — engram-app
 
+## [Unreleased]
+
+### Changed
+
+- Migrated the test suite from `vitest` / `@vitest/coverage-v8` /
+  `@testing-library/jest-dom` to `@coding-adventures/test-bootstrap` and Node's
+  native test runner (`node --import=./test/setup.mjs --test`), adding
+  `test/loader.mjs` and `test/setup.mjs` and removing `vitest.config.ts`.
+- Added `BUILD_windows` and updated `BUILD` to install and build
+  `@coding-adventures/test-bootstrap` and run `npm run build` + `npm test`.
+
+---
+
 ## 0.2.0 — 2026-03-25
 
 ### Changed

@@ -1,35 +1,62 @@
 # CodingAdventures.TestBootstrap (C#)
 
-The C# lane of the Level 2 property-based testing engine (spec `code/specs/VER05g-csharp-pbt-engine.md`,
-parent `VER05-property-engine.md`). It is a port of the Java engine (VER05e) and conforms to the shared
-`pbt-v1` corpus (`code/specs/fixtures/pbt-v1/`) with exact generated values, minimal witnesses and
-shrink step counts.
+The C# lane of the verification testing stack:
+
+- **Level 0 bootstrap harness & Level 1 assertions** (`code/specs/TF01h-csharp-test-bootstrap.md`, parent `TF01-bootstrap-harness.md`): conforms to the 85-case `test-bootstrap-v1` self-corpus (`code/specs/fixtures/test-bootstrap-v1/cases.tfv`), TAP v14 output, closed 15-ID failure vocabulary, TFV v1 typed AST/parser/encoder, and `Assertions.Expect(...)` matchers.
+- **Level 2 property-based testing engine** (`code/specs/VER05g-csharp-pbt-engine.md`, parent `VER05-property-engine.md`): conforms to `pbt-v1` (`code/specs/fixtures/pbt-v1/`) with exact generated values, minimal witnesses and shrink step counts.
+- **Level 2 coverage-guided fuzz engine** (`code/specs/VER06h-csharp-fuzz-engine.md`, parent `VER06-coverage-guided-fuzz-engine.md`): conforms to `fuzz-v1` (`code/specs/fixtures/fuzz-v1/`) and Go reference vectors.
 
 ## Where it sits in the stack
 
 ```text
- your property tests ──► Runner.Check(seed, gen, prop, options)  ──► Verdict
-                              │
-                              ▼
-                  Gen<T> (Sample, Shrink)  ◄── Gens.* combinators
-                              │
-                              ▼
-        Shrink (integrated shrinkers, one global attempt budget)
-                              │
-                              ▼
-                  Prng.SplitMix64 (ulong, bounded, sub-seeds)
+ Level 1: Assertions.Expect(x).ToEqual(y)
+                   │
+ Level 0: Suite / Ctx / RunMain ──► TAP v14 on stdout (1..N, closed 15-ID gate)
+                   │
+ Level 2: Runner.Check (PBT) / FuzzEngine.Run (Fuzz)
+                   │
+                   ▼
+          Prng.SplitMix64 (NextU64, Bounded, Fnv1a64, SubSeed, ShuffleOrder)
 ```
 
 | Namespace (`CodingAdventures.TestBootstrap.`) | Role |
 |---|---|
-| `Prng` | `SplitMix64`, `Bounded`, `BoundedBig`, `Fnv1a64`, `SubSeed` |
+| `L0` | `Suite`, `Ctx`, `RunOptions`, `RunMain`, `Verdict`, `L0FailureIds`, `Assertions.Expect(...)`, `SelfCorpus` |
+| `Prng` | `SplitMix64`, `Bounded`, `BoundedBig`, `Fnv1a64`, `SubSeed`, `ShuffleOrder` |
+| `Tfv` | `TfvCodec` (`TfvValue`, `TfvRecord`, `TfvKind`, `ValuesEqual`, `Encode`, `ParseFile`), `TfvValidator` |
 | `Pbt` | `Gen<T>`, `Gens`, `Shrink`, `Runner`, `Verdict`, `Options`, `CiMode`, `FailureIds`, `Limits`, `Corpus` |
 | `CorpusJson` | strict JSON reader, strict value decoding, total `Canon` rendering |
-| `Tfv` | strict TFV v1 validator (`TfvValidator`) |
 | `Fuzz` | coverage-guided fuzz engine (VER06h): `FuzzEngine`, `Mutate`, `Bitmap`, `Handle`, `FuzzSignature`, `FuzzCorpus` |
 
 Zero third-party runtime dependencies (BCL and `System.Numerics.BigInteger` only). No file, clock,
 network or environment access.
+
+## Level 0 & Level 1 Usage
+
+```csharp
+using CodingAdventures.TestBootstrap.L0;
+using CodingAdventures.TestBootstrap.Tfv;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
+
+Suite suite = new();
+suite.Add("math/two-plus-two", ctx =>
+    ctx.DeepEqual(TfvValue.FromInt64(2 + 2), TfvValue.FromInt64(4)));
+suite.Add("l1/expect", _ =>
+{
+    Expect(new[] { 1, 2, 3 }).ToContain(2);
+    Expect(-0.0).Not.ToBe(+0.0);
+    return Verdict.Pass;
+});
+
+int exitCode = RunMain.Run(suite, args); // TAP v14 on stdout, --seed & --sabotage always-pass
+```
+
+Standalone self-corpus CLI:
+
+```sh
+dotnet run --project cli/CodingAdventures.TestBootstrap.Cli.csproj --disable-build-servers
+python3 ../../../scripts/warrant_negctl.py -- dotnet run --no-build --project cli/CodingAdventures.TestBootstrap.Cli.csproj --disable-build-servers -- --sabotage always-pass
+```
 
 ## Usage
 

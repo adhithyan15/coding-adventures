@@ -24,7 +24,7 @@
  *  10. **Error cases** -- invalid input that should cause lexer errors
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { tokenizeJSON } from "../src/tokenizer.js";
 
 /**

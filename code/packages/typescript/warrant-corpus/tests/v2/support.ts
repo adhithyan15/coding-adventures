@@ -8,8 +8,9 @@ import { createHash } from "node:crypto";
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll } from "vitest";
-import { REPO_ROOT } from "../helpers.ts";
+import { afterAll } from "@coding-adventures/test-bootstrap";
+import { REPO_ROOT, expectMatch, expectMatchObject, expectThrows, expectUnreachable } from "../helpers.ts";
+export { expectMatch, expectMatchObject, expectThrows, expectUnreachable };
 
 export const KIT_DIR = join(REPO_ROOT, "code", "specs", "fixtures", "warrant-corpus-conformance-v1");
 export const CORPORA = ["ct-compare", "x25519", "lzw", "wasm-leb128"].map((name) => ({

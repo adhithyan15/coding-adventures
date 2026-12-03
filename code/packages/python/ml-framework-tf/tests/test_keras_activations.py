@@ -1,7 +1,8 @@
 """Tests for tf.keras.activations — activation function lookup."""
 
-import pytest
 from ml_framework_core import Tensor
+
+from _harness import raises
 from ml_framework_tf.keras import activations
 
 
@@ -52,7 +53,7 @@ class TestGetFunction:
         assert fn is custom
 
     def test_get_unknown(self):
-        with pytest.raises(ValueError, match="Unknown activation"):
+        with raises(ValueError, match="Unknown activation"):
             activations.get("nonexistent")
 
     def test_all_string_keys(self):

@@ -6,7 +6,21 @@
  * when the actual code path is "open a tmp dir and write to it".
  */
 
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach } from "@coding-adventures/test-bootstrap";
+
+async function expectRejects(promise: Promise<unknown>, pattern?: string | RegExp): Promise<void> {
+  let caught: unknown;
+  let threw = false;
+  try {
+    await promise;
+  } catch (err) {
+    threw = true;
+    caught = err;
+  }
+  expect(() => {
+    if (threw) throw caught;
+  }).toThrow(pattern);
+}
 import { mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -117,20 +131,25 @@ describe("emitFs — stage shape", () => {
   });
 
   it("has a configSchema requiring outDir", () => {
-    expect(emitFs.configSchema).toMatchObject({
-      type: "object",
-      required: ["outDir"],
-      properties: { outDir: { type: "string" } },
-    });
+    const schema = emitFs.configSchema as {
+      type: string;
+      required: string[];
+      properties: { outDir: unknown };
+    };
+    expect(schema.type).toBe("object");
+    expect(schema.required).toEqual(["outDir"]);
+    expect(schema.properties.outDir).toEqual({ type: "string" });
   });
 });
 
 describe("emitFs — running", () => {
   it("rejects a legacy source-only page before writing output", async () => {
     const { provenance: _provenance, ...legacy } = makePage({ route: "/legacy.html" });
-    await expect(runEmit([{ ...legacy, source: "01952c0d-7e63-7000-8000-000000000099" } as never]))
-      .rejects.toThrow(/page.provenance is required/);
-    await expect(readFile(resolve(outDir, "legacy.html"))).rejects.toThrow();
+    await expectRejects(
+      runEmit([{ ...legacy, source: "01952c0d-7e63-7000-8000-000000000099" } as never]),
+      /page.provenance is required/,
+    );
+    await expectRejects(readFile(resolve(outDir, "legacy.html")));
   });
 
   it("writes one file per page with the expected bytes", async () => {
@@ -165,15 +184,22 @@ describe("emitFs — running", () => {
       ...artifact,
       files: { "a.html": new Uint8Array([1]), "z/../escape.html": new Uint8Array([2]) },
     };
-    await expect(emitFs.replay!(unsafe as never, { outDir }, makeCtx()))
-      .rejects.toThrow(/normalized portable relative path/);
-    await expect(readFile(resolve(outDir, "a.html"))).rejects.toThrow();
-    await expect(emitFs.replay!({
-      ...artifact,
-      files: { "foo/D:outside/pwn.html": new Uint8Array([1]) },
-    } as never, { outDir }, makeCtx())).rejects.toThrow(/normalized portable relative path/);
-    await expect(emitFs.replay!({ ...artifact, variant: { kind: "pdf", pageCount: 1 } } as never, { outDir }, makeCtx()))
-      .rejects.toThrow(/dist-tree DeployArtifact/);
+    await expectRejects(
+      emitFs.replay!(unsafe as never, { outDir }, makeCtx()),
+      /normalized portable relative path/,
+    );
+    await expectRejects(readFile(resolve(outDir, "a.html")));
+    await expectRejects(
+      emitFs.replay!({
+        ...artifact,
+        files: { "foo/D:outside/pwn.html": new Uint8Array([1]) },
+      } as never, { outDir }, makeCtx()),
+      /normalized portable relative path/,
+    );
+    await expectRejects(
+      emitFs.replay!({ ...artifact, variant: { kind: "pdf", pageCount: 1 } } as never, { outDir }, makeCtx()),
+      /dist-tree DeployArtifact/,
+    );
   });
 
   it("rejects directory symlinks beneath outDir during replay", async () => {
@@ -181,18 +207,22 @@ describe("emitFs — running", () => {
     const outside = await mkdtemp(join(tmpdir(), "forme-emit-fs-outside-"));
     try {
       await symlink(outside, resolve(outDir, "linked"), process.platform === "win32" ? "junction" : "dir");
-      await expect(emitFs.replay!({
-        ...artifact,
-        files: { "linked/pwn.html": new TextEncoder().encode("outside") },
-      } as never, { outDir }, makeCtx())).rejects.toThrow(/real directory/);
-      await expect(readFile(resolve(outside, "pwn.html"))).rejects.toThrow();
+      await expectRejects(
+        emitFs.replay!({
+          ...artifact,
+          files: { "linked/pwn.html": new TextEncoder().encode("outside") },
+        } as never, { outDir }, makeCtx()),
+        /real directory/,
+      );
+      await expectRejects(readFile(resolve(outside, "pwn.html")));
     } finally {
       await rm(outside, { recursive: true, force: true });
     }
   });
 
-  it.skipIf(process.platform === "win32")(
+  it(
     "rejects final-file symlinks without modifying their targets",
+    { skip: process.platform === "win32" },
     async () => {
       const artifact = await runEmit([makePage({ route: "/index.html" })]);
       const outside = await mkdtemp(join(tmpdir(), "forme-emit-fs-file-link-"));
@@ -200,10 +230,13 @@ describe("emitFs — running", () => {
       try {
         await writeFile(target, "original");
         await symlink(target, resolve(outDir, "linked.html"), "file");
-        await expect(emitFs.replay!({
-          ...artifact,
-          files: { "linked.html": new TextEncoder().encode("replacement") },
-        } as never, { outDir }, makeCtx())).rejects.toThrow(/symbolic link/);
+        await expectRejects(
+          emitFs.replay!({
+            ...artifact,
+            files: { "linked.html": new TextEncoder().encode("replacement") },
+          } as never, { outDir }, makeCtx()),
+          /symbolic link/,
+        );
         expect(await readFile(target, "utf8")).toBe("original");
       } finally {
         await rm(outside, { recursive: true, force: true });
@@ -262,7 +295,7 @@ describe("emitFs — running", () => {
 
   it("buildTime is a valid ISO-8601 string", async () => {
     const out = await runEmit([makePage({ route: "/a.html" })]);
-    expect(out.manifest.buildTime).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    expect(/^\d{4}-\d{2}-\d{2}T/.test(out.manifest.buildTime)).toBe(true);
     expect(() => new Date(out.manifest.buildTime).toISOString()).not.toThrow();
   });
 
@@ -275,7 +308,7 @@ describe("emitFs — running", () => {
 
   it("buildId is a blake2b RevisionId", async () => {
     const out = await runEmit([makePage({ route: "/a.html" })]);
-    expect(out.manifest.buildId).toMatch(/^blake2b:[0-9a-f]+$/);
+    expect(/^blake2b:[0-9a-f]+$/.test(out.manifest.buildId)).toBe(true);
   });
 
   it("buildId is deterministic across runs with the same input bytes", async () => {
@@ -306,24 +339,26 @@ describe("emitFs — running", () => {
 describe("emitFs — config validation", () => {
   it("rejects empty outDir", async () => {
     const ctx = makeCtx();
-    await expect(
+    await expectRejects(
       emitFs.run(
         fromArray([makePage({ route: "/a.html" })]) as never,
         { outDir: "" } as never,
         ctx,
       ),
-    ).rejects.toThrow(/non-empty string/);
+      /non-empty string/,
+    );
   });
 
   it("rejects missing outDir", async () => {
     const ctx = makeCtx();
-    await expect(
+    await expectRejects(
       emitFs.run(
         fromArray([makePage({ route: "/a.html" })]) as never,
         {} as never,
         ctx,
       ),
-    ).rejects.toThrow(/non-empty string/);
+      /non-empty string/,
+    );
   });
 });
 
@@ -332,9 +367,9 @@ describe("emitFs — cancellation", () => {
     const cs = createCancellationTokenSource();
     const ctx = makeCtx({ cancellation: cs.token });
     cs.cancel("test");
-    await expect(
+    await expectRejects(
       runEmit([makePage({ route: "/a.html" })], ctx),
-    ).rejects.toThrow();
+    );
   });
 });
 
@@ -349,8 +384,9 @@ describe("emitFs — sha256 helper", () => {
 
 describe("emitFs — safety", () => {
   it("rejects a route that tries to traverse out of outDir", async () => {
-    await expect(
+    await expectRejects(
       runEmit([makePage({ route: "/../../escape.html" })]),
-    ).rejects.toThrow(/escape outDir/);
+      /escape outDir/,
+    );
   });
 });

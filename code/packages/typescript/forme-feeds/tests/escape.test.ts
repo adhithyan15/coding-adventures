@@ -2,7 +2,7 @@
  * escape.test.ts — XML escaping + invalid-char stripping.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { escapeXml, stripInvalidXml, wrapCdata } from "../src/index.js";
 
 describe("escapeXml", () => {

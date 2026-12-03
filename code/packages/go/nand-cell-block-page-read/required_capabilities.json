@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "go/nand-cell-block-page-read",
+  "capabilities": [],
+  "justification": "Page reads are immutable value projections over the in-memory cell block and DB01 test oracle."
+}

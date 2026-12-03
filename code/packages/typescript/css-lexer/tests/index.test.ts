@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { CssLexerError, createCssLexer, tokenizeCss } from "../src/index.js";
 
 const nonEof = (source: string) => tokenizeCss(source).filter((token) => token.type !== "EOF");
@@ -96,7 +96,7 @@ describe("tokenizeCss", () => {
 
   it("tokenizes realistic CSS snippets and tracks positions", () => {
     const tokens = tokenizeCss("h1 {\n  color: #333;\n  width: calc(100% - 20px);\n}");
-    expect(tokens[0]).toMatchObject({ type: "IDENT", value: "h1", line: 1, column: 1 });
+    expect(tokens[0]).toEqual({ type: "IDENT", value: "h1", line: 1, column: 1 });
     expect(types("color: rgb(255, 0, 0);")).toEqual([
       "IDENT",
       "COLON",
@@ -110,7 +110,8 @@ describe("tokenizeCss", () => {
       "SEMICOLON",
     ]);
     const color = tokens.find((token) => token.value === "color");
-    expect(color).toMatchObject({ line: 2, column: 3 });
+    expect(color?.line).toBe(2);
+    expect(color?.column).toBe(3);
   });
 
   it("emits error tokens where the grammar recovers", () => {
@@ -124,6 +125,12 @@ describe("tokenizeCss", () => {
   it("supports the lexer factory and throws on truly unknown characters", () => {
     const lexer = createCssLexer("a { }");
     expect(lexer.tokenize().at(-1)?.type).toBe("EOF");
-    expect(() => tokenizeCss("`")).toThrow(CssLexerError);
+    let caught: unknown;
+    try {
+      tokenizeCss("`");
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught instanceof CssLexerError).toBe(true);
   });
 });

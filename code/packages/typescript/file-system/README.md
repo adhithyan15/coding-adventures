@@ -66,5 +66,5 @@ vfs.close(fd2);
 
 ```bash
 npm install
-npx vitest run --coverage
+npm test
 ```

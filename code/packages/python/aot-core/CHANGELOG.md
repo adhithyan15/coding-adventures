@@ -7,6 +7,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- Migrated the test suite off `pytest` / `pytest-cov` onto the zero-dependency
+  `coding-adventures-test-bootstrap` TAP v14 harness.
+
 ### Changed — LANG19: Removed backwards dependency on jit-core; use codegen-core
 
 `aot-core` previously depended on `jit-core` solely to import `CIRInstr`

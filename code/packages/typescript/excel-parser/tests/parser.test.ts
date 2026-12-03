@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { parseExcelFormula } from "../src/parser.js";
 import { isASTNode } from "@coding-adventures/parser";
 import type { ASTNode } from "@coding-adventures/parser";
@@ -118,9 +118,11 @@ describe("Excel formula parser conformance matrix", () => {
     "SUM(A1,,)",
   ];
 
-  it.each(parseableFormulas)("parses %s", (formula) => {
-    expect(() => parseExcelFormula(formula)).not.toThrow();
-  });
+  for (const formula of parseableFormulas) {
+    it(`parses ${formula}`, () => {
+      expect(() => parseExcelFormula(formula)).not.toThrow();
+    });
+  }
 
   const atomicExpressions = [
     "1",
@@ -161,9 +163,11 @@ describe("Excel formula parser conformance matrix", () => {
     ...generatedBinaryFormulas.slice(0, 8),
   ];
 
-  it.each(representativeBinaryFormulas)("parses generated binary formula %s", (formula) => {
-    expect(() => parseExcelFormula(formula)).not.toThrow();
-  });
+  for (const formula of representativeBinaryFormulas) {
+    it(`parses generated binary formula ${formula}`, () => {
+      expect(() => parseExcelFormula(formula)).not.toThrow();
+    });
+  }
 
   const allOperatorBinaryFormulas = binaryOperators.flatMap((operator) =>
     atomicExpressions.slice(0, 6).flatMap((left) =>
@@ -171,9 +175,11 @@ describe("Excel formula parser conformance matrix", () => {
     ),
   );
 
-  it.each(allOperatorBinaryFormulas)("parses expanded generated binary formula %s", (formula) => {
-    expect(() => parseExcelFormula(formula)).not.toThrow();
-  });
+  for (const formula of allOperatorBinaryFormulas) {
+    it(`parses expanded generated binary formula ${formula}`, () => {
+      expect(() => parseExcelFormula(formula)).not.toThrow();
+    });
+  }
 
   const unaryAtoms = [
     "1",
@@ -191,9 +197,11 @@ describe("Excel formula parser conformance matrix", () => {
     `-${atom}%`,
   ]);
 
-  it.each(generatedUnaryFormulas)("parses generated unary formula %s", (formula) => {
-    expect(() => parseExcelFormula(formula)).not.toThrow();
-  });
+  for (const formula of generatedUnaryFormulas) {
+    it(`parses generated unary formula ${formula}`, () => {
+      expect(() => parseExcelFormula(formula)).not.toThrow();
+    });
+  }
 
   const generatedReferenceFormulas = [
     "A1:B2",
@@ -212,9 +220,11 @@ describe("Excel formula parser conformance matrix", () => {
     "'Sales Data'!Table1[[#Headers],[Sales Amount]]",
   ];
 
-  it.each(generatedReferenceFormulas)("parses generated reference formula %s", (formula) => {
-    expect(() => parseExcelFormula(formula)).not.toThrow();
-  });
+  for (const formula of generatedReferenceFormulas) {
+    it(`parses generated reference formula ${formula}`, () => {
+      expect(() => parseExcelFormula(formula)).not.toThrow();
+    });
+  }
 
   const nodeExpectationCases: Array<[string, string, number]> = [
     ["=1+2*3", "comparison_expr", 1],
@@ -237,13 +247,12 @@ describe("Excel formula parser conformance matrix", () => {
     ["Table1[@[Sales Amount]]", "structure_reference", 1],
   ];
 
-  it.each(nodeExpectationCases)(
-    "finds %s node(s) in %s",
-    (formula, ruleName, expectedCount) => {
+  for (const [formula, ruleName, expectedCount] of nodeExpectationCases) {
+    it(`finds ${expectedCount} ${ruleName} node(s) in ${formula}`, () => {
       const ast = parseExcelFormula(formula);
       expect(findNodes(ast, ruleName)).toHaveLength(expectedCount);
-    },
-  );
+    });
+  }
 
   it("normalizes column and row range references", () => {
     const { tokens } = parseAndCollect("SUM(A:C,1:3)");
@@ -304,9 +313,11 @@ describe("Excel formula parser conformance matrix", () => {
     "SUM())",
   ];
 
-  it.each(invalidFormulas)("rejects invalid formula %s", (formula) => {
-    expect(() => parseExcelFormula(formula)).toThrow();
-  });
+  for (const formula of invalidFormulas) {
+    it(`rejects invalid formula ${formula}`, () => {
+      expect(() => parseExcelFormula(formula)).toThrow();
+    });
+  }
 });
 
 describe("official Microsoft examples", () => {
@@ -324,7 +335,9 @@ describe("official Microsoft examples", () => {
     "=COLUMNS({1,2,3;4,5,6})",
   ];
 
-  it.each(officialExamples)("parses official example %s", (formula) => {
-    expect(() => parseExcelFormula(formula)).not.toThrow();
-  });
+  for (const formula of officialExamples) {
+    it(`parses official example ${formula}`, () => {
+      expect(() => parseExcelFormula(formula)).not.toThrow();
+    });
+  }
 });

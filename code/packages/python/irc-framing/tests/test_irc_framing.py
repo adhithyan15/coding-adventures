@@ -14,9 +14,12 @@ mirror the spec's test-strategy sections:
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
 
-import pytest
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from irc_framing import Framer, __version__
 
@@ -343,7 +346,7 @@ class TestFramesIsGenerator:
         gen: Iterator[bytes] = f.frames()
         assert next(gen) == b"A"
         assert next(gen) == b"B"
-        with pytest.raises(StopIteration):
+        with _raises(StopIteration):
             next(gen)
 
     def test_frames_empty_when_no_complete_line(self) -> None:
@@ -351,7 +354,7 @@ class TestFramesIsGenerator:
         f = Framer()
         f.feed(b"partial")
         gen = f.frames()
-        with pytest.raises(StopIteration):
+        with _raises(StopIteration):
             next(gen)
 
 
@@ -435,3 +438,49 @@ class TestPendingLineBound:
         f.reset()
         f.feed(b"NICK a\r\n")
         assert drain(f) == [b"NICK a"]
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all irc-framing tests into one deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("Test") and isinstance(obj, type):
+            for method_name, member in obj.__dict__.items():
+                if method_name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, m: str = method_name) -> None:
+                        getattr(cls(), m)()
+
+                    suite.add(f"{obj.__name__}.{method_name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))
