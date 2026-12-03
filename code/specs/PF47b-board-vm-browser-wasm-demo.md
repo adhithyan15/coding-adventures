@@ -1,6 +1,6 @@
 # PF-047b — Board VM Browser WASM Demo
 
-- **Status:** Proposed contract; the PF-047b browser adapter, page integration, and WASM artifact are not implemented. The static products-site scaffold is on main; this work does not modify it.
+- **Status:** Native adapter stage A is implemented in `code/packages/rust/board-vm-browser` and locally qualified against the merged BVMS00C runtime cleanup. WASM production/manifest stage B, browser worker/CSP stage C, and static-page/hosted-header stages D remain unimplemented and unqualified. The static products-site scaffold is on main; this work does not modify it.
 - **Stable work item:** PF-047b in portfolio epic #20869. PF-047a (`sim://`) is already implemented; this is a separate browser presentation of the same in-process board.
 - **Priority:** Independent design work. Board VM runtime reset, handle ownership, and protocol correctness remain ahead of the demo in implementation priority.
 - **Implementation prerequisite:** reviewed and merged BVMS00C runtime reset/owned-handle cleanup (#20891). The demo MUST prove that STOP causes the real `FakeHal` to record GPIO close events; a zero `open_handles` report alone is not cleanup evidence.
