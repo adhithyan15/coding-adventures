@@ -1,0 +1,34 @@
+# Proposal: admit host:port targets in the Rust analyzer
+
+**Status:** Proposal for amendment to [VER08a §2](VER08a-rust-capability-analyzer.md#2-manifest-contract). No implementation is included in this change.
+
+## Problem statement
+
+VER08a says manifests conform to `required_capabilities.schema.json` v1 and documents `target` as category-dependent. The schema's target property is a nonempty string; it has no character pattern. Its description says network targets use `host:port`. The Rust analyzer applies an additional lexical character check in `ca-capability-analyzer/src/manifest.rs`: it accepts only ASCII letters and digits, `_`, `-`, `.`, `/`, and `*`, for every category. Consequently a manifest with `net:listen:127.0.0.1:4170` or `net:connect:api.example.test:443` passes the JSON shape but the real Rust checker refuses it as a validation error (CLI exit 2) for containing `:`.
+
+The runtime cage already treats colon as part of network targets. Its documented patterns include `host:port`, `*:443`, and `api.weather.gov:*`; its matcher distinguishes both host and port. The analyzer refusal therefore blocks the documented network-target form before it can be used by an adopter.
+
+The schema and analyzer have different responsibilities here. The schema does not enforce the current Rust safe-character set; the Rust analyzer does. The runtime matcher compares target strings, but VER08a G-3 explicitly says analyzer targets are documentation and are not verified bounds on detected calls.
+
+## Proposed narrow rule
+
+Amend VER08a §2 to require the Rust analyzer's existing target character set for every category, with one addition: ASCII `:` is permitted when and only when `category` is `net`. All other target validation remains as specified and currently implemented: target must be a string, nonempty after trimming, and contain only the permitted ASCII characters. Existing category/action validation, duplicate detection, JSON parsing, and justification requirements do not change.
+
+This is a character-set exception, not a host/port parser. It does not validate host syntax, port ranges, number of colons, DNS names, or bracketed addresses. No other category gains colon or any other character. In particular, `fs` paths, `env` names, `proc` command names, and other non-network targets continue to reject colon. There is no general target alphabet expansion, schema-wide regex, new verifier, analyzer target enforcement, or change to the runtime matcher.
+
+The documented positive forms include `127.0.0.1:*`, `127.0.0.1:4170`, `api.example.test:443`, and `*:443`. The current adopter use case is the Rust Board VM virtual server's loopback `net:listen`/`net:connect` declarations; this proposal does not change that package or assert that manifest targets themselves confine sockets.
+
+## Acceptance criteria for an implementation
+
+1. **Manifest parser positives.** Exercise the real Rust `load_manifest` path with valid `net:listen` and `net:connect` declarations using `127.0.0.1:4170`, `127.0.0.1:*`, `api.example.test:443`, `api.example.test:*`, and `*:443`. Confirm the parsed category, action, and target are retained byte-for-byte.
+2. **Parser negatives and compatibility.** Exercise the existing validator with empty/whitespace-only and non-string targets, invalid category/action pairs, whitespace/control and non-ASCII characters, and punctuation outside the existing set plus the new conditional colon. Confirm `fs:read:/tmp/a:b`, `env:read:FOO:BAR`, and analogous non-net examples still fail; confirm `net` still rejects `@`, whitespace, and every character outside the existing set plus colon. Do not characterize malformed host/port syntax as rejected: this proposal intentionally adds no endpoint parser. Existing tests for all target categories and malformed manifests must continue to pass.
+3. **Schema behavior.** Check the actual JSON Schema validator against both a network target containing colon and a non-network target containing colon. Record that schema v1's `target` constraint is only string plus `minLength: 1` and therefore accepts both strings; the category-sensitive rejection of the non-net colon belongs to the Rust analyzer's extra validation. Keep the schema generic; do not add a global target pattern that conflicts with category-specific rules. If schema prose is clarified, it must say the example is descriptive and does not encode Rust analyzer lexical validation.
+4. **Runtime matcher comparison.** Use the actual `capability-cage` matcher (and manifest check if available) without changing it. Show `127.0.0.1:*` matches `127.0.0.1:4170` and rejects `192.0.2.1:4170`; show `api.example.test:443` matches that exact host/port and rejects `api.example.test:80` and `other.example.test:443`. This establishes consistency with existing semantics, not analyzer enforcement of runtime arguments.
+5. **Generated module behavior.** Pass a colon-bearing network target through the normal manifest-to-module generator and check path. Confirm generation succeeds, its witness identifier remains valid and deterministic, and `check_module_on_disk` observes byte-identical output on a second generation/check. Confirm pre-existing generated modules remain byte-identical when their source manifests are unchanged.
+6. **Native CLI controls.** Run the real analyzer binary against a temporary package with a valid network host/port manifest and require success. Run malformed network punctuation and non-network colon control manifests and require the existing exit-2 refusal. These controls must invoke the built analyzer, not a stub or copied validator.
+7. **Full validation and coverage.** Run the full `ca-capability-analyzer` Rust test suite, strict Clippy for all targets, and its generated-module checks. Measure production-source line coverage for the final implementation using a full crate test run that includes parser, CLI, and generator paths; exclude inline test code, test harnesses, and dependencies from both numerator and denominator. Report the exact tool, command, production-source denominator, covered lines, and percentage. Compare against the repository's greater-than-80% floor and 95% target without describing the target as the floor. The workspace's `cargo llvm-cov` may hit E2BIG; if so, use the documented manual `rustc -C instrument-coverage` / rustup `llvm-profdata` / `llvm-cov` workflow and state the exact scope measured.
+
+## Limits and security meaning
+
+The change makes the Rust analyzer accept the network-target notation already documented by the schema and runtime cage. It does not resolve names, parse or normalize endpoints, prove that a program's socket arguments match a manifest target, or make target strings an enforcement boundary. Runtime cage checks remain the enforcement point when callers actually use that API. This proposal makes no authentication, isolation, or security-certification claim.
+
