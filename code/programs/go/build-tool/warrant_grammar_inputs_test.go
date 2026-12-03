@@ -201,6 +201,61 @@ func TestBoardVMTableInputsSelectAndHashTheCompatibilitySweep(t *testing.T) {
 	}
 }
 
+func TestBoardVMTableInputsChangeProductionWarrantGrammarHash(t *testing.T) {
+	root := t.TempDir()
+	packageRoot := filepath.Join(root, "code", "packages", "rust", "warrant-grammar")
+	if err := os.MkdirAll(packageRoot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(packageRoot, "marker.rs"), []byte("// package\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, input := range warrantGrammarPaths {
+		path := filepath.Join(root, filepath.FromSlash(input))
+		if containsString(warrantGrammarTreePaths, input) {
+			if err := os.MkdirAll(path, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			marker := filepath.Join(path, "marker")
+			if err := os.WriteFile(marker, []byte("tree\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("initial\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pkg := discovery.Package{Name: "rust/warrant-grammar", Language: "rust", Path: packageRoot}
+	for _, input := range []string{
+		"code/specs/fixtures/board-vm-crc16-v1/crc16-singletons.tfv",
+		"code/packages/rust/board-vm-protocol/tests/generated/tables/crc16_singletons.tfv",
+		"code/specs/fixtures/board-vm-ir-v1/call-u8.tfv",
+		"code/specs/fixtures/board-vm-ir-v1/call-u16.tfv",
+		"code/packages/rust/board-vm-ir/tests/generated/tables/call_u8.tfv",
+		"code/packages/rust/board-vm-ir/tests/generated/tables/call_u16.tfv",
+	} {
+		before, err := hashPackageWithRepositoryInputs(pkg, root, hasher.HashPackage)
+		if err != nil {
+			t.Fatalf("production dispatch before editing %s: %v", input, err)
+		}
+		path := filepath.Join(root, filepath.FromSlash(input))
+		if err := os.WriteFile(path, []byte("changed exact table bytes\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		after, err := hashPackageWithRepositoryInputs(pkg, root, hasher.HashPackage)
+		if err != nil {
+			t.Fatalf("production dispatch after editing %s: %v", input, err)
+		}
+		if before == after {
+			t.Errorf("editing exact table input %s did not change the production Warrant grammar hash", input)
+		}
+	}
+}
+
 func TestWarrantLaneArtifactsSelectGrammarAndAssuranceConsumers(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "rust/warrant-grammar", Language: "rust"},
