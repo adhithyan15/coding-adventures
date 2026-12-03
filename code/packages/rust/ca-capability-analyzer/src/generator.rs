@@ -158,15 +158,17 @@ fn capability_type_names(capabilities: &[Capability]) -> Vec<String> {
         )
     });
 
+    let mut next_suffix_by_base = BTreeMap::<String, usize>::new();
     for (base_name, index) in rename {
-        let mut suffix = 1usize;
+        let suffix = next_suffix_by_base.entry(base_name.clone()).or_insert(1);
         loop {
-            let candidate = format!("{base_name}_FromNetTarget{suffix}");
+            let stem = base_name.strip_suffix("Cap").unwrap_or(&base_name);
+            let candidate = format!("{stem}FromNetTarget{suffix}Cap");
+            *suffix += 1;
             if used.insert(candidate.clone()) {
                 names[index] = candidate;
                 break;
             }
-            suffix += 1;
         }
     }
 

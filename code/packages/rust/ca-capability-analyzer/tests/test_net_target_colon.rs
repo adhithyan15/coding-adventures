@@ -1,5 +1,6 @@
 mod common;
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::process::Command;
 
@@ -29,7 +30,12 @@ fn colon_targets_generate_unique_compilable_witnesses_and_stay_deterministic() {
         "net_colon_compile",
         &[(
             "required_capabilities.json",
-            &network_manifest(&["api.example:443", "api-example:443", "api-example443"]),
+            &network_manifest(&[
+                "api.example:443",
+                "api-example:443",
+                "api-example443",
+                "api-example443FromNetTarget1",
+            ]),
         )],
     );
     let manifest = load_manifest(package.dir()).unwrap();
@@ -43,14 +49,18 @@ fn colon_targets_generate_unique_compilable_witnesses_and_stay_deterministic() {
     );
     let renamed: Vec<_> = generated
         .lines()
-        .filter(|line| line.starts_with("pub struct NetConnectApiExample443Cap_FromNetTarget"))
+        .filter(|line| line.starts_with("pub struct NetConnectApiExample443FromNetTarget"))
         .collect();
-    assert_eq!(
-        renamed.len(),
-        2,
-        "both colliding colon targets get distinct names"
-    );
-    assert_ne!(renamed[0], renamed[1]);
+    assert_eq!(renamed.len(), 3, "two new names plus the legacy collision control");
+    let unique_names: BTreeSet<_> = renamed
+        .iter()
+        .map(|line| line.strip_prefix("pub struct ").unwrap().trim_end_matches(';'))
+        .collect();
+    assert_eq!(unique_names.len(), renamed.len());
+    assert_ne!(renamed[1], renamed[2]);
+    assert!(generated.contains("pub struct NetConnectApiExample443FromNetTarget1Cap;"));
+    assert!(generated.contains("pub struct NetConnectApiExample443FromNetTarget2Cap;"));
+    assert!(generated.contains("pub struct NetConnectApiExample443FromNetTarget3Cap;"));
 
     write_module_to_disk(package.dir()).unwrap();
     let generated_path = package.path("src/capabilities.rs");
@@ -67,6 +77,7 @@ fn colon_targets_generate_unique_compilable_witnesses_and_stay_deterministic() {
     let output = Command::new(rustc)
         .arg("--crate-type=lib")
         .arg("--edition=2021")
+        .arg("-Dnon-camel-case-types")
         .arg(&generated_path)
         .arg("-o")
         .arg(package.path("generated.rlib"))
