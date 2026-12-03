@@ -36,7 +36,10 @@
 // 0, 1, 2.
 package prng
 
-import "math/big"
+import (
+	"math/big"
+	"sort"
+)
 
 const (
 	goldenGamma    uint64 = 0x9e3779b97f4a7c15
@@ -178,4 +181,30 @@ func FNV1a64String(s string) uint64 {
 // section 2.2.)
 func SubSeed(runSeed uint64, id string) uint64 {
 	return New(runSeed ^ FNV1a64String(id)).NextU64()
+}
+
+// ShuffleOrder returns a deterministic permutation of ids for runSeed (TF01
+// section 5.2):
+//
+//  1. Copy ids into a fresh slice and sort by raw UTF-8 byte order, so the
+//     caller's registration or slice order never influences execution order.
+//  2. Run Fisher-Yates from i = len(order)-1 down to 1, swapping index i with
+//     j = Bounded(i + 1) drawn from SplitMix64(runSeed).
+//
+// The input slice is never mutated.  Panics if len(ids) > 2^32.
+func ShuffleOrder(runSeed uint64, ids []string) []string {
+	order := make([]string, len(ids))
+	copy(order, ids)
+	// Go's string comparison is lexicographic over raw bytes (UTF-8 byte order).
+	sort.Strings(order)
+	rng := New(runSeed)
+	for i := len(order) - 1; i >= 1; i-- {
+		span := uint64(i) + 1
+		if span > 1<<32 {
+			panic("prng: ShuffleOrder supports at most 2^32 ids")
+		}
+		j := int(rng.Bounded(span))
+		order[i], order[j] = order[j], order[i]
+	}
+	return order
 }

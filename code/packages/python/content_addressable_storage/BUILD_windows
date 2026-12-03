@@ -1,3 +1,2 @@
-uv venv .venv --quiet --no-project --clear
-uv pip install --python .venv -e ..\sha1 -e .[dev] --quiet
-.venv\Scripts\python -m pytest tests/ -v
+REM # build-tool: deps=python/test-bootstrap,python/sha1
+set PYTHONPATH=src;..\test-bootstrap\src;..\sha1\src&& python tests\test_content_addressable_storage.py

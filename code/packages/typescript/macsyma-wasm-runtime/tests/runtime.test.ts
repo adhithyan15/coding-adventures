@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { MacsymaWasmRuntime, loadMacsymaWasmRuntime, parseEvalResponse, type MacsymaWasmGeneratedModule } from "../src/index";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
+import { MacsymaWasmRuntime, loadMacsymaWasmRuntime, parseEvalResponse, type MacsymaWasmGeneratedModule } from "../src/index.js";
 
 describe("MacsymaWasmRuntime", () => {
   it("loads generated wasm-bindgen modules and runs default init once", async () => {
@@ -30,13 +30,11 @@ describe("MacsymaWasmRuntime", () => {
     const response = parseEvalResponse(fakeEvalJson("x + 1"));
 
     expect(response.ok).toBe(true);
-    expect(response.results[0]).toMatchObject({
-      inputIndex: 1,
-      outputIndex: 1,
-      inputMacsyma: "x",
-      outputMacsyma: "x + 1",
-      outputLisp: "(Add x 1)",
-    });
+    expect(response.results[0].inputIndex).toBe(1);
+    expect(response.results[0].outputIndex).toBe(1);
+    expect(response.results[0].inputMacsyma).toBe("x");
+    expect(response.results[0].outputMacsyma).toBe("x + 1");
+    expect(response.results[0].outputLisp).toBe("(Add x 1)");
     expect(response.results[0].outputIr).toEqual({
       kind: "apply",
       head: { kind: "symbol", name: "Add" },

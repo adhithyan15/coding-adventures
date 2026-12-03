@@ -11,7 +11,7 @@
  * (4'b1010) and four-value logic (x for unknown, z for high-impedance).
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   tokenizeVerilog,
   createVerilogLexer,

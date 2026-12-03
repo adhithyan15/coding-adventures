@@ -2,6 +2,10 @@
 
 All notable changes to the JavaScript Parser package will be documented in this file.
 
+## [Unreleased]
+
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_javascript_parser.py`).
+
 ## [0.2.0] - 2026-04-05
 
 ### Added

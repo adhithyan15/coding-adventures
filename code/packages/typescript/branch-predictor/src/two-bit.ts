@@ -65,7 +65,7 @@
  *     - MIPS R10000: 2-bit counters as base predictor in a tournament scheme
  */
 
-import { DFA } from "../../state-machine/src/index.js";
+import { DFA } from "@coding-adventures/state-machine";
 import type { BranchPredictor, Prediction } from "./base.js";
 import { PredictionStats } from "./stats.js";
 

@@ -2,6 +2,7 @@
 
 ## Unreleased - 2026-08-26
 
+- Migrate unit tests and generated fixture consumer off external `busted` onto `coding_adventures.test_bootstrap` (`Harness.Suite`, `Expect.expect`, TAP v14), updating `BUILD` and `BUILD_windows`.
 - Add a generated native consumer for all 18 language-neutral Scytale fixture cases.
 - Align grid cells with CR02 Unicode scalar values, including decomposed combining sequences.
 - Define ragged-ciphertext decryption and remove only trailing U+0020 padding.

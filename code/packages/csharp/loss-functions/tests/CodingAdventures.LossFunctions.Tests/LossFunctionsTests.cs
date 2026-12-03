@@ -1,27 +1,39 @@
+using CodingAdventures.TestBootstrap.L0;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
 using Loss = CodingAdventures.LossFunctions.LossFunctions;
 
 namespace CodingAdventures.LossFunctions.Tests;
 
-public sealed class LossFunctionsTests
+public static class LossFunctionsTests
 {
+    public static int Main(string[] args)
+    {
+        Suite suite = new();
+        suite.Add("CoreLossFunctionsMatchTheSpecVectors", _ => { CoreLossFunctionsMatchTheSpecVectors(); return Verdict.Pass; });
+        suite.Add("IdenticalVectorsHaveZeroRegressionLoss", _ => { IdenticalVectorsHaveZeroRegressionLoss(); return Verdict.Pass; });
+        suite.Add("DerivativesMatchTheReferenceCalculations", _ => { DerivativesMatchTheReferenceCalculations(); return Verdict.Pass; });
+        suite.Add("InvalidShapesThrowForEveryLoss", _ => { InvalidShapesThrowForEveryLoss(); return Verdict.Pass; });
+        suite.Add("EmptyVectorsThrowForEveryLoss", _ => { EmptyVectorsThrowForEveryLoss(); return Verdict.Pass; });
+        suite.Add("CrossEntropyClampsBoundaryProbabilitiesToStayFinite", _ => { CrossEntropyClampsBoundaryProbabilitiesToStayFinite(); return Verdict.Pass; });
+        return RunMain.Run(suite, args);
+    }
+
     private static void AssertClose(double expected, double actual, double tolerance = 1e-9)
     {
-        Assert.True(
-            Math.Abs(expected - actual) <= tolerance,
-            $"Expected {expected:R} but got {actual:R}.");
+        Expect(double.IsNaN(actual)).ToBeFalse();
+        Expect(Math.Abs(expected - actual)).ToBeLessThanOrEqual(tolerance);
     }
 
     private static void AssertClose(double[] expected, double[] actual, double tolerance = 1e-9)
     {
-        Assert.Equal(expected.Length, actual.Length);
+        Expect(actual.Length).ToBe(expected.Length);
         for (var i = 0; i < expected.Length; i++)
         {
             AssertClose(expected[i], actual[i], tolerance);
         }
     }
 
-    [Fact]
-    public void CoreLossFunctionsMatchTheSpecVectors()
+    private static void CoreLossFunctionsMatchTheSpecVectors()
     {
         AssertClose(0.02, Loss.Mse([1.0, 0.0, 0.0], [0.9, 0.1, 0.2]));
         AssertClose(0.13333333333333333, Loss.Mae([1.0, 0.0, 0.0], [0.9, 0.1, 0.2]));
@@ -29,16 +41,14 @@ public sealed class LossFunctionsTests
         AssertClose(0.07438118377140324, Loss.Cce([1.0, 0.0, 0.0], [0.8, 0.1, 0.1]));
     }
 
-    [Fact]
-    public void IdenticalVectorsHaveZeroRegressionLoss()
+    private static void IdenticalVectorsHaveZeroRegressionLoss()
     {
         var values = new[] { 1.0, 0.0, 0.5 };
         AssertClose(0.0, Loss.Mse(values, values));
         AssertClose(0.0, Loss.Mae(values, values));
     }
 
-    [Fact]
-    public void DerivativesMatchTheReferenceCalculations()
+    private static void DerivativesMatchTheReferenceCalculations()
     {
         AssertClose([-0.2, 0.2], Loss.MseDerivative([1.0, 0.0], [0.8, 0.2]));
         AssertClose([-1.0 / 3.0, 1.0 / 3.0, 0.0], Loss.MaeDerivative([1.0, 0.0, 0.5], [0.8, 0.2, 0.5]));
@@ -46,31 +56,28 @@ public sealed class LossFunctionsTests
         AssertClose([-0.625, 0.0], Loss.CceDerivative([1.0, 0.0], [0.8, 0.2]));
     }
 
-    [Fact]
-    public void InvalidShapesThrowForEveryLoss()
+    private static void InvalidShapesThrowForEveryLoss()
     {
-        Assert.Throws<ArgumentException>(() => Loss.Mse([1.0], [0.9, 0.1]));
-        Assert.Throws<ArgumentException>(() => Loss.Mae([1.0], [0.9, 0.1]));
-        Assert.Throws<ArgumentException>(() => Loss.Bce([1.0], [0.9, 0.1]));
-        Assert.Throws<ArgumentException>(() => Loss.Cce([1.0], [0.9, 0.1]));
+        Expect(() => Loss.Mse([1.0], [0.9, 0.1])).ToThrow<ArgumentException>();
+        Expect(() => Loss.Mae([1.0], [0.9, 0.1])).ToThrow<ArgumentException>();
+        Expect(() => Loss.Bce([1.0], [0.9, 0.1])).ToThrow<ArgumentException>();
+        Expect(() => Loss.Cce([1.0], [0.9, 0.1])).ToThrow<ArgumentException>();
     }
 
-    [Fact]
-    public void EmptyVectorsThrowForEveryLoss()
+    private static void EmptyVectorsThrowForEveryLoss()
     {
-        Assert.Throws<ArgumentException>(() => Loss.Mse([], []));
-        Assert.Throws<ArgumentException>(() => Loss.Mae([], []));
-        Assert.Throws<ArgumentException>(() => Loss.Bce([], []));
-        Assert.Throws<ArgumentException>(() => Loss.Cce([], []));
+        Expect(() => Loss.Mse([], [])).ToThrow<ArgumentException>();
+        Expect(() => Loss.Mae([], [])).ToThrow<ArgumentException>();
+        Expect(() => Loss.Bce([], [])).ToThrow<ArgumentException>();
+        Expect(() => Loss.Cce([], [])).ToThrow<ArgumentException>();
     }
 
-    [Fact]
-    public void CrossEntropyClampsBoundaryProbabilitiesToStayFinite()
+    private static void CrossEntropyClampsBoundaryProbabilitiesToStayFinite()
     {
         var bce = Loss.Bce([1.0, 0.0], [1.0, 0.0]);
         var cce = Loss.Cce([1.0, 0.0, 0.0], [1.0, 0.0, 0.0]);
 
-        Assert.True(double.IsFinite(bce));
-        Assert.True(double.IsFinite(cce));
+        Expect(double.IsFinite(bce)).ToBeTrue();
+        Expect(double.IsFinite(cce)).ToBeTrue();
     }
 }

@@ -38,7 +38,7 @@ import {
   type IRNode,
 } from "@coding-adventures/symbolic-ir";
 
-import { GAMMA_FUNC } from "./index";
+import { GAMMA_FUNC } from "./index.js";
 
 // ---------------------------------------------------------------------------
 // Exact rational arithmetic (mirrors Python's `fractions.Fraction`).

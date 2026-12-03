@@ -1,4 +1,8 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
+
+function expectMatch(actual: string, pattern: RegExp): void {
+  expect(pattern.test(actual)).toBe(true);
+}
 import { validateAgainstSchema } from "../src/index.js";
 
 describe("validateAgainstSchema — type", () => {
@@ -14,7 +18,7 @@ describe("validateAgainstSchema — type", () => {
   it("rejects a mismatched primitive type", () => {
     const r = validateAgainstSchema(42, { type: "string" });
     expect(r.ok).toBe(false);
-    expect(r.violations[0]!.message).toMatch(/expected type string, got number/);
+    expectMatch(r.violations[0]!.message, /expected type string, got number/);
   });
 
   it("integer type rejects floats", () => {
@@ -113,14 +117,14 @@ describe("validateAgainstSchema — object", () => {
     const r = validateAgainstSchema({}, s);
     expect(r.ok).toBe(false);
     expect(r.violations[0]!.path).toBe("a");
-    expect(r.violations[0]!.message).toMatch(/required.*missing/);
+    expectMatch(r.violations[0]!.message, /required.*missing/);
   });
 
   it("property type mismatch surfaces nested path", () => {
     const r = validateAgainstSchema({ a: 42 }, s);
     expect(r.ok).toBe(false);
     expect(r.violations[0]!.path).toBe("a");
-    expect(r.violations[0]!.message).toMatch(/expected type string/);
+    expectMatch(r.violations[0]!.message, /expected type string/);
   });
 
   it("nested object", () => {
@@ -142,7 +146,7 @@ describe("validateAgainstSchema — object", () => {
     const r = validateAgainstSchema({ a: "hi", b: "extra" }, strict);
     expect(r.ok).toBe(false);
     expect(r.violations[0]!.path).toBe("b");
-    expect(r.violations[0]!.message).toMatch(/additional property/);
+    expectMatch(r.violations[0]!.message, /additional property/);
   });
 
   it("additionalProperties default (true): unknown keys allowed", () => {
@@ -242,7 +246,7 @@ describe("validateAgainstSchema — security: prototype-chain bypass", () => {
       required: ["toString"],
     });
     expect(r.ok).toBe(false);
-    expect(r.violations[0]!.message).toMatch(/required.*missing/);
+    expectMatch(r.violations[0]!.message, /required.*missing/);
   });
 
   it("additionalProperties:false does NOT accept inherited Object.prototype keys", () => {
@@ -257,7 +261,7 @@ describe("validateAgainstSchema — security: prototype-chain bypass", () => {
     });
     expect(r.ok).toBe(false);
     expect(r.violations[0]!.path).toBe("toString");
-    expect(r.violations[0]!.message).toMatch(/additional property/);
+    expectMatch(r.violations[0]!.message, /additional property/);
   });
 
   it("required check uses own-property: 'hasOwnProperty' as required key isn't free-passed", () => {
@@ -304,7 +308,7 @@ describe("validateAgainstSchema — security: pattern length cap", () => {
       pattern: longPattern,
     });
     expect(r.ok).toBe(false);
-    expect(r.violations[0]!.message).toMatch(/pattern length.*cap/);
+    expectMatch(r.violations[0]!.message, /pattern length.*cap/);
   });
 
   it("accepts patterns up to 1024 characters", () => {

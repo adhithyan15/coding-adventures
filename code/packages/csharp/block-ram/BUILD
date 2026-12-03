@@ -1,1 +1,2 @@
-dotnet test tests/CodingAdventures.BlockRam.Tests/CodingAdventures.BlockRam.Tests.csproj --disable-build-servers /p:CollectCoverage=true /p:Threshold=80 /p:ThresholdType=line "/p:Include=[CodingAdventures.BlockRam]*"
+# build-tool: deps=csharp/test-bootstrap
+dotnet run --project tests/CodingAdventures.BlockRam.Tests/CodingAdventures.BlockRam.Tests.csproj --disable-build-servers
