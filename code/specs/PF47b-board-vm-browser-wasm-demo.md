@@ -412,6 +412,26 @@ must match exactly one separately reviewed allowlist entry by module, name,
 and kind; no wildcard is allowed. The parser also rejects unallowlisted
 function imports and every WASI, network, or storage capability.
 
+This policy runs in the host-only `board-vm-browser-wasm-policy` component;
+the checker is not linked into the browser WASM artifact. Its input API accepts
+only the byte slice and the reviewed import allowlist. The artifact ceiling is
+a fixed 2 MiB constant and cannot be widened by a caller argument. It rejects
+oversized input before parsing. The allowlist is limited to 256 entries and
+16 KiB combined UTF-8 module/name bytes, with duplicate `(module, name, kind)`
+keys rejected before parse and indexed exact-key lookup. The check must not
+clone unbounded caller strings or use prefix/module-wide matching.
+
+The checker uses the existing `wasm-module-parser` for structural decoding,
+but it MUST call its bounded parse API, not the legacy `WasmModuleParser::parse`
+entry point. The bounded API carries a checked module-wide `max_total_locals`
+budget across every function body and charges each local run before expanding
+or appending it to an AST vector. It also retains the existing per-function
+1,000,000-local rejection. The browser policy pins the aggregate limit to
+262,144 locals. `parse()` remains behavior-compatible for existing callers;
+it still has only the per-function cap and is not claimed to bound aggregate
+local expansion. That legacy API gap is tracked separately; no untrusted demo
+artifact may pass through it.
+
 Parser positives include the actual built module and an in-memory fixture
 with one defined unshared memory32, a finite allowed maximum, and two harmless
 custom sections. Negatives
@@ -427,6 +447,26 @@ allowlist (for example,
 against the actual wasm-bindgen imports and their exact generated JavaScript
 implementations before the first artifact is accepted. No names are
 pre-approved from a crate/version guess.
+
+The aggregate parser budget has a small safe regression independent of the
+per-function ceiling: a valid two-function module with 2 locals in each body
+parses at an injected total budget of 4; a second module with 2 locals and 3
+locals parses each body below the old per-function limit but MUST fail at the
+same aggregate budget of 4. A source mutant that resets the aggregate counter
+for each body must be run against the named 5-local rejection assertion and
+must fail it. No huge input or large-allocation stress case is needed. The
+policy tests also pin the fixed 2 MiB input ceiling, exact allowlist entry and
+byte-size boundaries, and duplicate rejection.
+
+The in-repository parser establishes the encoded structure and policy fields;
+it does not fully validate instruction streams or module typing. Run every
+small binary fixture through a pinned independent WebAssembly engine using
+`WebAssembly.validate`/`WebAssembly.compile`. Report three outcomes
+separately: engine-invalid inputs rejected by the engine and parser; modules
+valid to the engine but rejected by demo policy; and modules accepted by both.
+This engine fixture gate is not a substitute for executing the actual
+generated WASM export through its generated binding glue and the independent
+trace oracle.
 
 ### 6.4 Generated-output boundaries
 
