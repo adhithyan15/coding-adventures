@@ -95,7 +95,11 @@ crc16_le:
 ```
 
 COBS gives the receiver a reliable frame boundary and lets it recover after
-garbage bytes. The terminating zero byte is not part of the CRC.
+garbage bytes. Within the encoded block, every code byte is nonzero and each
+code byte is followed by exactly `code - 1` nonzero data bytes. A decoder must
+reject a zero byte in a code or data position; the only literal zero in the wire
+form is the delimiter after the encoded block. The terminating zero byte is not
+part of the CRC.
 
 Packet transports may omit COBS if the packet layer already preserves message
 boundaries, but they must preserve the same `raw_frame || crc16_le` bytes.
