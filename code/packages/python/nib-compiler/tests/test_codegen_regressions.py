@@ -38,7 +38,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-import pytest
+from _harness import parametrize
 from intel4004_simulator import Intel4004Simulator
 from intel_4004_packager import decode_hex
 
@@ -63,7 +63,8 @@ def _run_behavioural(source: str) -> list[int]:
 
 def _run_gatelevel(source: str) -> list[int]:
     """Run on the gate-level simulator; return the 16 registers."""
-    gatelevel = pytest.importorskip("intel4004_gatelevel")
+    import intel4004_gatelevel as gatelevel
+
     cpu = gatelevel.Intel4004GateLevel()
     cpu.run(_binary(source), max_steps=_MAX_STEPS)
     assert cpu.halted, "program did not halt (infinite loop?)"
@@ -71,7 +72,7 @@ def _run_gatelevel(source: str) -> list[int]:
 
 
 # Both simulators must give the *source-semantics* answer.
-_RUNNERS = pytest.mark.parametrize(
+_RUNNERS = parametrize(
     "run", [_run_behavioural, _run_gatelevel], ids=["behavioural", "gatelevel"]
 )
 
@@ -187,7 +188,7 @@ fn main() {{
 
 
 @_RUNNERS
-@pytest.mark.parametrize(
+@parametrize(
     ("x", "y", "expected"),
     [(3, 3, 1), (3, 4, 2), (0, 0, 1), (0, 15, 2), (15, 15, 1), (7, 0, 2)],
 )
@@ -212,7 +213,7 @@ fn main() {{
 
 
 @_RUNNERS
-@pytest.mark.parametrize(
+@parametrize(
     ("x", "y"), [(12, 10), (15, 15), (0, 15), (5, 10), (9, 3), (1, 1)]
 )
 def test_bitwise_and_matches_python(run: Runner, x: int, y: int) -> None:

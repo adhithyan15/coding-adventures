@@ -6,8 +6,12 @@ comments for the rationale behind each scenario), translated to pytest.
 
 from __future__ import annotations
 
-import pytest
+import re
+from contextlib import contextmanager
+from typing import TYPE_CHECKING, Any
+
 from cas_pattern_matching import Bindings
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from symbolic_ir import ADD, IRApply, IRFloat, IRInteger, IRRational, IRString, IRSymbol
 
 from coding_adventures_sir_runtime_symbolic import (
@@ -41,6 +45,9 @@ from coding_adventures_sir_runtime_symbolic.runtime import (
     _term_exceeds_depth,
 )
 
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
+
 # Reusable "x_ + 0 -> x_" identity-elimination rule, the running example in
 # this package's own module docstring and the Rust/TS/Ruby sibling
 # packages' own examples.
@@ -70,7 +77,7 @@ class TestReexportedMatcherPrimitives:
         assert not is_rule(sym("x"))
 
     def test_apply_rule_raises_on_a_non_rule(self) -> None:
-        with pytest.raises(ValueError, match="Rule/RuleDelayed"):
+        with _raises(ValueError, match="Rule/RuleDelayed"):
             apply_rule(sym("not-a-rule"), int_(1))
 
 
@@ -269,7 +276,7 @@ class TestDepthGuard:
         # `ValueError` when the walk actually tries to apply it, later.
         # The pre-flight depth check must not itself raise or misfire on
         # a malformed entry.
-        with pytest.raises(ValueError, match="Rule/RuleDelayed"):
+        with _raises(ValueError, match="Rule/RuleDelayed"):
             replace_all(sym("shallow"), [sym("not-a-rule")])
 
 
@@ -383,7 +390,7 @@ class TestUnwrap:
             node = apply(f, [node])
         result = replace_all(node, [])
         assert isinstance(result, DepthLimitError)
-        with pytest.raises(ValueError, match="depth-limit"):
+        with _raises(ValueError, match="depth-limit"):
             unwrap(result)
 
     def test_raises_on_rewrite_cycle_error_instead_of_the_sentinel(self) -> None:
@@ -391,7 +398,7 @@ class TestUnwrap:
         never_converges = rule(apply(f, [X_PAT]), apply(f, [apply(f, [X_PAT])]))
         result = replace_repeated(apply(f, [sym("a")]), [never_converges], 50)
         assert isinstance(result, RewriteCycleError)
-        with pytest.raises(ValueError, match="rewrite-cycle"):
+        with _raises(ValueError, match="rewrite-cycle"):
             unwrap(result)
 
     def test_never_mistakes_an_ordinary_ir_node_for_an_error_sentinel(self) -> None:
@@ -455,3 +462,53 @@ def test_ir_apply_and_ir_node_types_reexported() -> None:
 
     assert ReexportedIRApply is IRApply
     assert isinstance(apply(sym("f"), []), ReexportedIRNode)
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException],
+    match: str | None = None,
+) -> Iterator[None]:
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all sir-runtime-symbolic tests into a deterministic Suite."""
+    suite = Suite()
+    for attr_name, obj in list(globals().items()):
+        if attr_name.startswith("Test") and isinstance(obj, type):
+            for name, member in obj.__dict__.items():
+                if name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, method_name: str = name) -> None:
+                        getattr(cls(), method_name)()
+
+                    suite.add(f"{obj.__name__}.{name}", _wrap(_call))
+        elif attr_name.startswith("test_") and callable(obj):
+            suite.add(attr_name, _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

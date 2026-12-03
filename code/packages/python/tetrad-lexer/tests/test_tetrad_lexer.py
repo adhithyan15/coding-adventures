@@ -11,14 +11,41 @@ stay one-liners.
 
 from __future__ import annotations
 
-import pytest
+import inspect
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from tetrad_lexer import (
     LexError,
     Token,
     TokenType,
     tokenize,
 )
+
+
+class _ExceptionInfo[E: BaseException]:
+    def __init__(self) -> None:
+        self.value: E | None = None
+
+
+@contextmanager
+def _raises[E: BaseException](
+    exc_type: type[E] | tuple[type[E], ...],
+    match: str | None = None,
+) -> Iterator[_ExceptionInfo[E]]:
+    info: _ExceptionInfo[E] = _ExceptionInfo()
+    try:
+        yield info
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        info.value = exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -164,18 +191,18 @@ def test_hex_all_digits() -> None:
 
 
 def test_hex_error_empty() -> None:
-    with pytest.raises(LexError) as exc_info:
+    with _raises(LexError) as exc_info:
         tokenize("0x")
     assert "empty hex literal" in str(exc_info.value)
 
 
 def test_hex_error_empty_uppercase() -> None:
-    with pytest.raises(LexError):
+    with _raises(LexError):
         tokenize("0X")
 
 
 def test_hex_error_position() -> None:
-    with pytest.raises(LexError) as exc_info:
+    with _raises(LexError) as exc_info:
         tokenize("0x")
     err = exc_info.value
     assert err.line == 1
@@ -240,8 +267,7 @@ KEYWORDS: list[tuple[str, TokenType]] = [
 ]
 
 
-@pytest.mark.parametrize("src,expected_type", KEYWORDS)
-def test_keyword(src: str, expected_type: TokenType) -> None:
+def _check_keyword(src: str, expected_type: TokenType) -> None:
     t = tok(src)
     assert t.type is expected_type
     assert t.value is None
@@ -297,8 +323,7 @@ ONE_CHAR_CASES: list[tuple[str, TokenType]] = [
 ]
 
 
-@pytest.mark.parametrize("src,expected_type", ONE_CHAR_CASES)
-def test_one_char_op(src: str, expected_type: TokenType) -> None:
+def _check_one_char_op(src: str, expected_type: TokenType) -> None:
     t = tok(src)
     assert t.type is expected_type
     assert t.value is None
@@ -322,8 +347,7 @@ TWO_CHAR_CASES: list[tuple[str, TokenType]] = [
 ]
 
 
-@pytest.mark.parametrize("src,expected_type", TWO_CHAR_CASES)
-def test_two_char_op(src: str, expected_type: TokenType) -> None:
+def _check_two_char_op(src: str, expected_type: TokenType) -> None:
     t = tok(src)
     assert t.type is expected_type
     assert t.value is None
@@ -559,41 +583,41 @@ fn main() -> u8 {
 
 
 def test_illegal_char_at_symbol() -> None:
-    with pytest.raises(LexError) as exc_info:
+    with _raises(LexError) as exc_info:
         tokenize("@")
     assert "@" in str(exc_info.value)
 
 
 def test_illegal_char_dollar() -> None:
-    with pytest.raises(LexError):
+    with _raises(LexError):
         tokenize("$foo")
 
 
 def test_illegal_char_backtick() -> None:
-    with pytest.raises(LexError):
+    with _raises(LexError):
         tokenize("`")
 
 
 def test_illegal_char_hash() -> None:
-    with pytest.raises(LexError):
+    with _raises(LexError):
         tokenize("#")
 
 
 def test_illegal_char_question() -> None:
-    with pytest.raises(LexError):
+    with _raises(LexError):
         tokenize("?")
 
 
 def test_illegal_char_after_valid() -> None:
     # Error should fire on the bad character, not on earlier good tokens
-    with pytest.raises(LexError) as exc_info:
+    with _raises(LexError) as exc_info:
         tokenize("42 @")
     err = exc_info.value
     assert err.column == 4  # '@' is at column 4
 
 
 def test_lex_error_line_col() -> None:
-    with pytest.raises(LexError) as exc_info:
+    with _raises(LexError) as exc_info:
         tokenize("\n\n  @")
     err = exc_info.value
     assert err.line == 3
@@ -601,13 +625,13 @@ def test_lex_error_line_col() -> None:
 
 
 def test_lex_error_message_contains_char() -> None:
-    with pytest.raises(LexError) as exc_info:
+    with _raises(LexError) as exc_info:
         tokenize("§")
     assert "unexpected character" in str(exc_info.value)
 
 
 def test_lex_error_has_attributes() -> None:
-    with pytest.raises(LexError) as exc_info:
+    with _raises(LexError) as exc_info:
         tokenize("@")
     err = exc_info.value
     assert hasattr(err, "line")
@@ -623,7 +647,7 @@ def test_lex_error_has_attributes() -> None:
 
 def test_token_is_frozen() -> None:
     t = tok("42")
-    with pytest.raises((AttributeError, TypeError)):
+    with _raises((AttributeError, TypeError)):
         t.type = TokenType.EOF  # type: ignore[misc]
 
 
@@ -679,7 +703,7 @@ def test_zero_followed_by_alpha() -> None:
 
 def test_zero_followed_by_x_then_non_hex() -> None:
     # "0xg" — 'x' triggers hex scan, 'g' is not a hex digit → LexError
-    with pytest.raises(LexError):
+    with _raises(LexError):
         tokenize("0xg")
 
 
@@ -749,3 +773,46 @@ def test_gt_eq_not_two_gts() -> None:
 def test_lt_eq_not_two_lts() -> None:
     assert types("<=") == [TokenType.LT_EQ]
     assert types("< =") == [TokenType.LT, TokenType.EQ]
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all tetrad-lexer tests into one deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if (
+            name.startswith("test_")
+            and callable(obj)
+            and not inspect.signature(obj).parameters
+        ):
+            suite.add(name, _wrap(obj))
+    for src, expected_type in KEYWORDS:
+        suite.add(
+            f"test_keyword/{src}",
+            _wrap(lambda s=src, e=expected_type: _check_keyword(s, e)),
+        )
+    for idx, (src, expected_type) in enumerate(ONE_CHAR_CASES):
+        suite.add(
+            f"test_one_char_op/{idx}_{expected_type.name}",
+            _wrap(lambda s=src, e=expected_type: _check_one_char_op(s, e)),
+        )
+    for idx, (src, expected_type) in enumerate(TWO_CHAR_CASES):
+        suite.add(
+            f"test_two_char_op/{idx}_{expected_type.name}",
+            _wrap(lambda s=src, e=expected_type: _check_two_char_op(s, e)),
+        )
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))
