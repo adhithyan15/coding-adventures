@@ -1,4 +1,4 @@
-# Board VM client response bounds
+### Board VM client response bounds
 
 - Reject impossible RUN report return counts before allocation, report
   reservation failure as a typed client error, and check response lengths
