@@ -50,7 +50,8 @@ func New(levels []storageleveldblevelfiles.List) (Version, error) {
 		for index := 0; index < list.Len(); index++ {
 			// At succeeds throughout the half-open range [0, Len()).
 			file, _ := list.At(index)
-			number := file.Entry().Number
+			metadata, _ := file.Metadata()
+			number := metadata.Number
 			if version.byNumber == nil {
 				version.byNumber = make(map[uint64]storageleveldbfilerange.File)
 			}

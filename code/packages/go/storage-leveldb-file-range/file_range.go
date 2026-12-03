@@ -27,6 +27,13 @@ type File struct {
 	largest    []byte
 }
 
+// Metadata is the fixed-width identity and size of a checked file declaration.
+type Metadata struct {
+	Level    uint32
+	Number   uint64
+	FileSize uint64
+}
+
 // New validates one decoded new-file declaration and copies both internal-key
 // boundaries. Empty file contents and zero file numbers are representable.
 func New(entry storageleveldbversionedit.NewFile) (File, error) {
@@ -59,6 +66,15 @@ func (file File) Entry() storageleveldbversionedit.NewFile {
 		Level: file.level, Number: file.number, FileSize: file.size,
 		Smallest: bytes.Clone(file.smallest), Largest: bytes.Clone(file.largest),
 	}
+}
+
+// Metadata returns the admitted scalar fields without copying boundary bytes.
+// It performs no allocation. The zero File returns zero metadata and false.
+func (file File) Metadata() (Metadata, bool) {
+	if !file.configured {
+		return Metadata{}, false
+	}
+	return Metadata{Level: file.level, Number: file.number, FileSize: file.size}, true
 }
 
 // CompareSmallest orders file declarations by smallest internal key, then by

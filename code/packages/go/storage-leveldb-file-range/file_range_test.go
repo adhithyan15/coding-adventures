@@ -72,6 +72,50 @@ func TestZeroFileEntryIsZero(t *testing.T) {
 	if got := (File{}).Entry(); got.Level != 0 || got.Number != 0 || got.FileSize != 0 || got.Smallest != nil || got.Largest != nil {
 		t.Fatalf("zero Entry = %#v", got)
 	}
+	if got, ok := (File{}).Metadata(); got != (Metadata{}) || ok {
+		t.Fatalf("zero Metadata = %#v, %v", got, ok)
+	}
+}
+
+var metadataSink Metadata
+var metadataSinkOK bool
+
+func TestMetadataExactWidthAndAllocationFree(t *testing.T) {
+	file := mustFile(t, declaration(6, math.MaxUint64, internal([]byte("a"), math.MaxUint64>>8, 1), internal([]byte("z"), 0, 0)))
+	entry := file.Entry()
+	entry.FileSize = math.MaxUint64
+	file = mustFile(t, entry)
+	want := Metadata{Level: 6, Number: math.MaxUint64, FileSize: math.MaxUint64}
+	if got, ok := file.Metadata(); got != want || !ok {
+		t.Fatalf("Metadata = %#v, %v; want %#v, true", got, ok, want)
+	}
+	allocations := testing.AllocsPerRun(1000, func() {
+		metadataSink, metadataSinkOK = file.Metadata()
+	})
+	if allocations != 0 || metadataSink != want || !metadataSinkOK {
+		t.Fatalf("Metadata allocated %.2f times or returned %#v/%v", allocations, metadataSink, metadataSinkOK)
+	}
+}
+
+func TestConcurrentMetadataAndDetachedEntryObservations(t *testing.T) {
+	file := mustFile(t, declaration(5, 0, internal([]byte("key"), 7, 1), internal([]byte("key"), 7, 1)))
+	want := Metadata{Level: 5, Number: 0, FileSize: math.MaxUint64}
+	var group sync.WaitGroup
+	for worker := 0; worker < 24; worker++ {
+		group.Add(1)
+		go func() {
+			defer group.Done()
+			for i := 0; i < 50; i++ {
+				metadata, ok := file.Metadata()
+				entry := file.Entry()
+				if !ok || metadata != want || entry.Level != want.Level || entry.Number != want.Number || entry.FileSize != want.FileSize || entry.Smallest[0] != 'k' {
+					t.Errorf("concurrent observation = %#v/%v, %#v", metadata, ok, entry)
+					return
+				}
+			}
+		}()
+	}
+	group.Wait()
 }
 
 func TestNewValidationOrderAndExactCodecErrors(t *testing.T) {

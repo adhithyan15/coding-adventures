@@ -14,7 +14,8 @@ if err != nil {
 copy := file.Entry() // both boundary byte slices are detached
 ```
 
-`CompareSmallest` orders by the LevelDB internal-key comparator, then ascending
-file number. `Overlaps` treats each range boundary as inclusive. The zero
+`Metadata` returns level, file number and size by value without copying keys.
+`Entry` continues to return detached boundary bytes. `CompareSmallest` orders by
+the LevelDB internal-key comparator, then ascending file number. `Overlaps` treats each range boundary as inclusive. The zero
 `File` is intentionally unconfigured and returns `ErrUnconfigured` from both
 comparison helpers.

@@ -33,19 +33,17 @@ func New(level uint32, files []storageleveldbfilerange.File) (List, error) {
 
 	seenNumbers := make(map[uint64]struct{}, len(files))
 	for _, file := range files {
-		entry := file.Entry()
-		// A configured boundary always contains an eight-byte internal-key
-		// trailer. Entry's nil boundary therefore marks the zero File.
-		if entry.Smallest == nil {
+		metadata, configured := file.Metadata()
+		if !configured {
 			return List{}, storageleveldbfilerange.ErrUnconfigured
 		}
-		if entry.Level != level {
+		if metadata.Level != level {
 			return List{}, ErrWrongLevel
 		}
-		if _, exists := seenNumbers[entry.Number]; exists {
+		if _, exists := seenNumbers[metadata.Number]; exists {
 			return List{}, ErrDuplicateFileNumber
 		}
-		seenNumbers[entry.Number] = struct{}{}
+		seenNumbers[metadata.Number] = struct{}{}
 	}
 
 	ordered := slices.Clone(files)
