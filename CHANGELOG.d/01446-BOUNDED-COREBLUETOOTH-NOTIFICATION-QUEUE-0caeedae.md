@@ -1,3 +1,5 @@
+### Bounded CoreBluetooth notification queue
+
 Added selected-peripheral and notify-characteristic checks to the macOS
 CoreBluetooth notification callback. Rust-owned notification bytes and queue
 items are bounded before copying Foundation data; a bound violation clears the
