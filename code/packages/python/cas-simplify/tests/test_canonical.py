@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from _harness import register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 from symbolic_ir import ADD, MUL, IRApply, IRInteger, IRSymbol
 
 from cas_simplify import canonical
@@ -67,3 +69,14 @@ def test_non_commutative_head_is_not_sorted() -> None:
 
     expr = IRApply(SUB, (IRSymbol("b"), IRSymbol("a")))
     assert canonical(expr) == expr
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all canonicalization tests into ``suite``."""
+    register_module_tests(suite, "canonical", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

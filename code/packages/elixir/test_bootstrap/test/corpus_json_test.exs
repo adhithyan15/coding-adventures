@@ -1,8 +1,10 @@
 defmodule HostileInspect do
   defstruct [:a]
+
   defimpl Inspect do
     def inspect(_, _), do: raise("hostile inspect must never run")
   end
+
   defimpl String.Chars do
     def to_string(_), do: raise("hostile to_string must never run")
   end
@@ -87,7 +89,27 @@ defmodule CorpusJsonTest do
   end
 
   test "rejects trailing data, commas, comments and structure errors" do
-    for bad <- ["1 2", "[1,]", "[1 2]", "{\"a\":1,}", "{\"a\" 1}", "{a: 1}", "{1: 1}", "// c\n1", "[1] /* c */", "[", "{", "", "   ", "[1}", "{\"a\":1]", "\"a\" x", "{\"a\":}", "@", "[1,,2]"] do
+    for bad <- [
+          "1 2",
+          "[1,]",
+          "[1 2]",
+          "{\"a\":1,}",
+          "{\"a\" 1}",
+          "{a: 1}",
+          "{1: 1}",
+          "// c\n1",
+          "[1] /* c */",
+          "[",
+          "{",
+          "",
+          "   ",
+          "[1}",
+          "{\"a\":1]",
+          "\"a\" x",
+          "{\"a\":}",
+          "@",
+          "[1,,2]"
+        ] do
       rejects(bad)
     end
   end

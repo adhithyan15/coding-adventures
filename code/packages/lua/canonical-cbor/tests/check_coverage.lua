@@ -5,7 +5,7 @@
 -- Asserts >= 95% executable line coverage across all production source files.
 -- ============================================================================
 
-package.path = "./?.lua;../src/?.lua;../src/?/init.lua;" .. package.path
+package.path = "./?.lua;../src/?.lua;../src/?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;" .. package.path
 
 local source_files = {
   "../src/coding_adventures/canonical_cbor/constants.lua",
@@ -83,10 +83,17 @@ package.loaded["coding_adventures.canonical_cbor.codec"] = nil
 
 debug.sethook(hook, "l")
 
--- Execute full test suite via busted.runner:
-arg = { ".", "--pattern=test_" }
-local runner = require("busted.runner")
-runner({ standalone = false })
+-- Execute full test suite via coding_adventures.test_bootstrap:
+_G.__CANONICAL_CBOR_RETURN_SUITE = true
+local suite = dofile("test_canonical_cbor.lua")
+_G.__CANONICAL_CBOR_RETURN_SUITE = nil
+local silent_writer = {
+  write = function() return true end,
+  flush = function() return true end,
+}
+local summary = suite:run_recorded({ seed = 0 }, silent_writer)
+assert(summary and summary.exit_code == 0 and not summary.bailed,
+  "canonical-cbor test suite failed during coverage run")
 
 debug.sethook()
 

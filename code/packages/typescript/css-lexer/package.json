@@ -1,19 +1,27 @@
 {
   "name": "@coding-adventures/css-lexer",
   "version": "0.1.0",
-  "description": "A CSS lexer with grammar-compatible token priority",
+  "description": "CSS tokenizer following CSS Syntax Module Level 3 token priority order",
   "type": "module",
   "main": "src/index.ts",
-  "scripts": {
-    "build": "tsc",
-    "test": "vitest run",
-    "test:coverage": "vitest run --coverage"
+  "exports": {
+    ".": {
+      "development": "./src/index.ts",
+      "module": "./src/index.ts",
+      "types": "./src/index.ts",
+      "import": "./dist/index.js"
+    }
   },
-  "license": "MIT",
+  "scripts": {
+    "build": "node node_modules/typescript/bin/tsc",
+    "test": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=dist-test/tests/** --test-coverage-lines=80 --test dist-test/tests/*.test.js",
+    "test:coverage": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=dist-test/tests/** --test-coverage-lines=80 --test dist-test/tests/*.test.js"
+  },
   "author": "Adhithya Rajasekaran",
+  "license": "MIT",
+  "dependencies": {},
   "devDependencies": {
-    "@vitest/coverage-v8": "^4.1.11",
-    "typescript": "^5.0.0",
-    "vitest": "^4.1.11"
+    "@coding-adventures/test-bootstrap": "file:../test-bootstrap",
+    "typescript": "^5.0.0"
   }
 }

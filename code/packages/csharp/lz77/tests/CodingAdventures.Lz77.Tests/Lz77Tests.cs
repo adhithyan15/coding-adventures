@@ -1,96 +1,105 @@
 using System.Text;
-using CodingAdventures.Lz77;
+using CodingAdventures.TestBootstrap.L0;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
 
 namespace CodingAdventures.Lz77.Tests;
 
-public sealed class Lz77Tests
+public static class Lz77Tests
 {
     private static byte[] EncodeText(string value) => Encoding.UTF8.GetBytes(value);
 
     private static string DecodeText(byte[] value) => Encoding.UTF8.GetString(value);
 
-    [Fact]
-    public void EmptyInput_RoundTripsAsNoTokens()
+    public static void Register(Suite suite)
     {
-        Assert.Empty(Lz77.Encode([]));
-        Assert.Empty(Lz77.Decode([]));
+        suite.Add("Lz77Tests/EmptyInput_RoundTripsAsNoTokens", _ => { EmptyInput_RoundTripsAsNoTokens(); return Verdict.Pass; });
+        suite.Add("Lz77Tests/AllIdenticalBytes_UseOverlapBackreference", _ => { AllIdenticalBytes_UseOverlapBackreference(); return Verdict.Pass; });
+        suite.Add("Lz77Tests/RepeatedPair_UsesSingleBackreference", _ => { RepeatedPair_UsesSingleBackreference(); return Verdict.Pass; });
+        suite.Add("Lz77Tests/Aabcbbabc_DefaultMinMatchLeavesAllLiterals", _ => { Aabcbbabc_DefaultMinMatchLeavesAllLiterals(); return Verdict.Pass; });
+
+        suite.Add("Lz77Tests/CompressAndDecompress_RoundTripKnownInputs/empty", _ => { CompressAndDecompress_RoundTripKnownInputs(""); return Verdict.Pass; });
+        suite.Add("Lz77Tests/CompressAndDecompress_RoundTripKnownInputs/single_A", _ => { CompressAndDecompress_RoundTripKnownInputs("A"); return Verdict.Pass; });
+        suite.Add("Lz77Tests/CompressAndDecompress_RoundTripKnownInputs/ABCDE", _ => { CompressAndDecompress_RoundTripKnownInputs("ABCDE"); return Verdict.Pass; });
+        suite.Add("Lz77Tests/CompressAndDecompress_RoundTripKnownInputs/hello_world", _ => { CompressAndDecompress_RoundTripKnownInputs("hello world"); return Verdict.Pass; });
+        suite.Add("Lz77Tests/CompressAndDecompress_RoundTripKnownInputs/ABABABABAB", _ => { CompressAndDecompress_RoundTripKnownInputs("ABABABABAB"); return Verdict.Pass; });
+
+        suite.Add("Lz77Tests/Decode_UsesInitialBufferForStreamingStyleBackreferences", _ => { Decode_UsesInitialBufferForStreamingStyleBackreferences(); return Verdict.Pass; });
+        suite.Add("Lz77Tests/Encode_RespectsWindowAndMaxMatchLimits", _ => { Encode_RespectsWindowAndMaxMatchLimits(); return Verdict.Pass; });
+        suite.Add("Lz77Tests/SerialiseAndDeserialise_AreInverseForTeachingFormat", _ => { SerialiseAndDeserialise_AreInverseForTeachingFormat(); return Verdict.Pass; });
+        suite.Add("Lz77Tests/Decode_RejectsOffsetsBeforeTheOutputBuffer", _ => { Decode_RejectsOffsetsBeforeTheOutputBuffer(); return Verdict.Pass; });
     }
 
-    [Fact]
-    public void AllIdenticalBytes_UseOverlapBackreference()
+    private static void EmptyInput_RoundTripsAsNoTokens()
+    {
+        Expect(Lz77.Encode([])).ToHaveLength(0);
+        Expect(Lz77.Decode([])).ToHaveLength(0);
+    }
+
+    private static void AllIdenticalBytes_UseOverlapBackreference()
     {
         var tokens = Lz77.Encode(EncodeText("AAAAAAA"));
 
-        Assert.Equal(2, tokens.Count);
-        Assert.Equal(new Lz77Token(0, 0, (byte)'A'), tokens[0]);
-        Assert.Equal(1, tokens[1].Offset);
-        Assert.Equal(5, tokens[1].Length);
-        Assert.Equal((byte)'A', tokens[1].NextChar);
-        Assert.Equal("AAAAAAA", DecodeText(Lz77.Decode(tokens)));
+        Expect(tokens.Count).ToBe(2);
+        Expect(tokens[0]).ToBe(new Lz77Token(0, 0, (byte)'A'));
+        Expect(tokens[1].Offset).ToBe(1);
+        Expect(tokens[1].Length).ToBe(5);
+        Expect(tokens[1].NextChar).ToBe((byte)'A');
+        Expect(DecodeText(Lz77.Decode(tokens))).ToBe("AAAAAAA");
     }
 
-    [Fact]
-    public void RepeatedPair_UsesSingleBackreference()
+    private static void RepeatedPair_UsesSingleBackreference()
     {
         var tokens = Lz77.Encode(EncodeText("ABABABAB"));
 
-        Assert.Equal(3, tokens.Count);
-        Assert.Equal(new Lz77Token(0, 0, (byte)'A'), tokens[0]);
-        Assert.Equal(new Lz77Token(0, 0, (byte)'B'), tokens[1]);
-        Assert.Equal(2, tokens[2].Offset);
-        Assert.Equal(5, tokens[2].Length);
-        Assert.Equal((byte)'B', tokens[2].NextChar);
-        Assert.Equal("ABABABAB", DecodeText(Lz77.Decode(tokens)));
+        Expect(tokens.Count).ToBe(3);
+        Expect(tokens[0]).ToBe(new Lz77Token(0, 0, (byte)'A'));
+        Expect(tokens[1]).ToBe(new Lz77Token(0, 0, (byte)'B'));
+        Expect(tokens[2].Offset).ToBe(2);
+        Expect(tokens[2].Length).ToBe(5);
+        Expect(tokens[2].NextChar).ToBe((byte)'B');
+        Expect(DecodeText(Lz77.Decode(tokens))).ToBe("ABABABAB");
     }
 
-    [Fact]
-    public void Aabcbbabc_DefaultMinMatchLeavesAllLiterals()
+    private static void Aabcbbabc_DefaultMinMatchLeavesAllLiterals()
     {
         var tokens = Lz77.Encode(EncodeText("AABCBBABC"));
 
-        Assert.Equal(9, tokens.Count);
-        Assert.All(tokens, token =>
+        Expect(tokens.Count).ToBe(9);
+        foreach (var token in tokens)
         {
-            Assert.Equal(0, token.Offset);
-            Assert.Equal(0, token.Length);
-        });
+            Expect(token.Offset).ToBe(0);
+            Expect(token.Length).ToBe(0);
+        }
     }
 
-    [Theory]
-    [InlineData("")]
-    [InlineData("A")]
-    [InlineData("ABCDE")]
-    [InlineData("hello world")]
-    [InlineData("ABABABABAB")]
-    public void CompressAndDecompress_RoundTripKnownInputs(string value)
+    private static void CompressAndDecompress_RoundTripKnownInputs(string value)
     {
         var data = EncodeText(value);
-        Assert.Equal(data, Lz77.Decompress(Lz77.Compress(data)));
+        Expect(Lz77.Decompress(Lz77.Compress(data))).ToEqual(data);
     }
 
-    [Fact]
-    public void Decode_UsesInitialBufferForStreamingStyleBackreferences()
+    private static void Decode_UsesInitialBufferForStreamingStyleBackreferences()
     {
         var result = Lz77.Decode([new Lz77Token(2, 3, (byte)'Z')], [(byte)'A', (byte)'B']);
-        Assert.Equal("ABABAZ", DecodeText(result));
+        Expect(DecodeText(result)).ToBe("ABABAZ");
     }
 
-    [Fact]
-    public void Encode_RespectsWindowAndMaxMatchLimits()
+    private static void Encode_RespectsWindowAndMaxMatchLimits()
     {
         var data = new byte[1000];
         Array.Fill(data, (byte)'A');
         var tokens = Lz77.Encode(data, windowSize: 100, maxMatch: 50);
 
-        Assert.All(tokens, token =>
+        foreach (var token in tokens)
         {
-            Assert.InRange(token.Offset, 0, 100);
-            Assert.InRange(token.Length, 0, 50);
-        });
+            Expect(token.Offset).ToBeGreaterThanOrEqual(0);
+            Expect(token.Offset).ToBeLessThanOrEqual(100);
+            Expect(token.Length).ToBeGreaterThanOrEqual(0);
+            Expect(token.Length).ToBeLessThanOrEqual(50);
+        }
     }
 
-    [Fact]
-    public void SerialiseAndDeserialise_AreInverseForTeachingFormat()
+    private static void SerialiseAndDeserialise_AreInverseForTeachingFormat()
     {
         var tokens = new List<Lz77Token>
         {
@@ -102,13 +111,22 @@ public sealed class Lz77Tests
         var serialised = Lz77.SerialiseTokens(tokens);
         var deserialised = Lz77.DeserialiseTokens(serialised);
 
-        Assert.Equal(tokens, deserialised);
+        Expect(tokens.SequenceEqual(deserialised)).ToBeTrue();
     }
 
-    [Fact]
-    public void Decode_RejectsOffsetsBeforeTheOutputBuffer()
+    private static void Decode_RejectsOffsetsBeforeTheOutputBuffer()
     {
-        var error = Assert.Throws<InvalidOperationException>(() => Lz77.Decode([new Lz77Token(4, 1, (byte)'A')]));
-        Assert.Contains("before the output buffer", error.Message);
+        InvalidOperationException? caught = null;
+        try
+        {
+            Lz77.Decode([new Lz77Token(4, 1, (byte)'A')]);
+        }
+        catch (InvalidOperationException ex)
+        {
+            caught = ex;
+        }
+
+        Expect(caught).ToNotBeNull();
+        Expect(caught!.Message).ToContain("before the output buffer");
     }
 }

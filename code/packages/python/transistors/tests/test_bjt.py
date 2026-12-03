@@ -1,7 +1,5 @@
 """Tests for BJT transistors (NPN and PNP)."""
 
-import pytest
-
 from transistors.bjt import NPN, PNP
 from transistors.types import BJTParams, BJTRegion
 

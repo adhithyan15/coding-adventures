@@ -1,7 +1,7 @@
 /**
  * Tests for fp-adder.ts -- floating-point addition, subtraction, and comparison.
  */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { FP32, type FloatBits } from "../src/formats.js";
 import {
   shiftRight, shiftLeft, findLeadingOne,

@@ -1,201 +1,213 @@
 package com.codingadventures.sqlbackend
 
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
+import com.codingadventures.testbootstrapkt.l0.expectThrown
+import kotlin.system.exitProcess
 
-class SqlBackendTest {
-    @Test
-    fun classifiesAndComparesSqlValues() {
-        assertTrue(SqlValues.isSqlValue(null))
-        assertTrue(SqlValues.isSqlValue(true))
-        assertTrue(SqlValues.isSqlValue(42))
-        assertTrue(SqlValues.isSqlValue(1.5))
-        assertTrue(SqlValues.isSqlValue("text"))
-        assertTrue(SqlValues.isSqlValue(Blob("abc")))
-        assertFalse(SqlValues.isSqlValue(Any()))
+fun main(args: Array<String>) {
+    val suite = Suite()
+    registerSqlBackendTests(suite)
+    exitProcess(L0Runner.runMain(suite, args))
+}
 
-        assertEquals("NULL", SqlValues.typeName(null))
-        assertEquals("BOOLEAN", SqlValues.typeName(false))
-        assertEquals("INTEGER", SqlValues.typeName(1))
-        assertEquals("REAL", SqlValues.typeName(1.0))
-        assertEquals("TEXT", SqlValues.typeName("x"))
-        assertEquals("BLOB", SqlValues.typeName(Blob("x")))
+private fun users(): InMemoryBackend {
+    val backend = InMemoryBackend()
+    backend.createTable(
+        "users",
+        listOf(
+            ColumnDef("id", "INTEGER", primaryKey = true),
+            ColumnDef("name", "TEXT", notNull = true),
+            ColumnDef("email", "TEXT", unique = true),
+        ),
+        ifNotExists = false,
+    )
+    backend.insert("users", row("id", 1, "name", "Ada", "email", "ada@example.test"))
+    backend.insert("users", row("id", 2, "name", "Grace"))
+    return backend
+}
 
-        assertTrue(SqlValues.compare(null, 1) < 0)
-        assertTrue(SqlValues.compare(false, true) < 0)
-        assertTrue(SqlValues.compare(1, 2) < 0)
-        assertTrue(SqlValues.compare("b", "a") > 0)
-        assertEquals(0, SqlValues.compare(Blob("a"), Blob("a")))
+private fun row(vararg values: Any?): Row {
+    val row = Row()
+    var index = 0
+    while (index < values.size) {
+        row[values[index] as String] = values[index + 1]
+        index += 2
+    }
+    return row
+}
+
+private fun RowIterator.toList(): List<Row> {
+    val rows = mutableListOf<Row>()
+    use {
+        while (true) {
+            rows += it.next() ?: break
+        }
+    }
+    return rows
+}
+
+internal fun registerSqlBackendTests(suite: Suite) {
+    suite.add("sql_backend/classifies_and_compares_sql_values") {
+        expect(SqlValues.isSqlValue(null)).toBeTrue()
+        expect(SqlValues.isSqlValue(true)).toBeTrue()
+        expect(SqlValues.isSqlValue(42)).toBeTrue()
+        expect(SqlValues.isSqlValue(1.5)).toBeTrue()
+        expect(SqlValues.isSqlValue("text")).toBeTrue()
+        expect(SqlValues.isSqlValue(Blob("abc"))).toBeTrue()
+        expect(SqlValues.isSqlValue(Any())).toBeFalse()
+
+        expect(SqlValues.typeName(null)).toBe("NULL")
+        expect(SqlValues.typeName(false)).toBe("BOOLEAN")
+        expect(SqlValues.typeName(1)).toBe("INTEGER")
+        expect(SqlValues.typeName(1.0)).toBe("REAL")
+        expect(SqlValues.typeName("x")).toBe("TEXT")
+        expect(SqlValues.typeName(Blob("x"))).toBe("BLOB")
+
+        expect(SqlValues.compare(null, 1)).toBeLessThan(0)
+        expect(SqlValues.compare(false, true)).toBeLessThan(0)
+        expect(SqlValues.compare(1, 2)).toBeLessThan(0)
+        expect(SqlValues.compare("b", "a")).toBeGreaterThan(0)
+        expect(SqlValues.compare(Blob("a"), Blob("a"))).toBe(0)
+        Verdict.PASS
     }
 
-    @Test
-    fun iteratorsAndCursorsReturnCopies() {
+    suite.add("sql_backend/iterators_and_cursors_return_copies") {
         val rows = listOf(row("id", 1, "name", "Ada"), row("id", 2, "name", "Grace"))
         val iterator = ListRowIterator(rows)
         val first = iterator.next()!!
         first["name"] = "mutated"
-        assertEquals("Grace", iterator.next()!!["name"])
-        assertNull(iterator.next())
+        expect(iterator.next()!!["name"]).toBe("Grace")
+        expect(iterator.next()).toBeNull()
 
         val cursor = ListCursor(rows, "users")
-        assertEquals("Ada", cursor.next()!!["name"])
+        expect(cursor.next()!!["name"]).toBe("Ada")
         val current = cursor.currentRow()!!
         current["name"] = "mutated"
-        assertEquals("Ada", cursor.currentRow()!!["name"])
-        assertEquals(0, cursor.currentIndex())
+        expect(cursor.currentRow()!!["name"]).toBe("Ada")
+        expect(cursor.currentIndex()).toBe(0)
+        Verdict.PASS
     }
 
-    @Test
-    fun createsInsertsScansAndAdaptsSchema() {
+    suite.add("sql_backend/creates_inserts_scans_and_adapts_schema") {
         val backend = users()
-        assertEquals(listOf("users"), backend.tables())
-        assertEquals(listOf("id", "name", "email"), backend.columns("USERS").map { it.name })
-        assertEquals(listOf("id", "name", "email"), backendAsSchemaProvider(backend).columns("users"))
+        expect(backend.tables()).toBe(listOf("users"))
+        expect(backend.columns("USERS").map { it.name }).toBe(listOf("id", "name", "email"))
+        expect(backendAsSchemaProvider(backend).columns("users")).toBe(listOf("id", "name", "email"))
 
         val rows = backend.scan("users").toList()
-        assertEquals(2, rows.size)
-        assertEquals("Ada", rows[0]["name"])
-        assertNull(rows[1]["email"])
+        expect(rows.size).toBe(2)
+        expect(rows[0]["name"]).toBe("Ada")
+        expect(rows[1]["email"]).toBeNull()
+        Verdict.PASS
     }
 
-    @Test
-    fun constraintsRejectBadRows() {
+    suite.add("sql_backend/constraints_reject_bad_rows") {
         val backend = users()
-        assertFailsWith<ConstraintViolation> { backend.insert("users", row("id", 2)) }
-        assertFailsWith<ConstraintViolation> { backend.insert("users", row("id", 1, "name", "Ada Again")) }
-        assertFailsWith<ColumnNotFound> { backend.insert("users", row("id", 3, "name", "Lin", "missing", 1)) }
+        expectThrown { backend.insert("users", row("id", 2)) }.toThrow<ConstraintViolation>()
+        expectThrown { backend.insert("users", row("id", 1, "name", "Ada Again")) }
+            .toThrow<ConstraintViolation>()
+        expectThrown { backend.insert("users", row("id", 3, "name", "Lin", "missing", 1)) }
+            .toThrow<ColumnNotFound>()
         backend.insert("users", row("id", 3, "name", "Lin", "email", "lin@example.test"))
-        assertFailsWith<ConstraintViolation> {
+        expectThrown {
             backend.insert("users", row("id", 4, "name", "Other Lin", "email", "lin@example.test"))
-        }
+        }.toThrow<ConstraintViolation>()
+        Verdict.PASS
     }
 
-    @Test
-    fun updatesAndDeletesPositionedRows() {
+    suite.add("sql_backend/updates_and_deletes_positioned_rows") {
         val backend = users()
         val cursor = backend.openCursor("users")
         cursor.next()
         backend.update("users", cursor, mapOf("name" to "Augusta Ada"))
-        assertEquals("Augusta Ada", backend.scan("users").toList()[0]["name"])
+        expect(backend.scan("users").toList()[0]["name"]).toBe("Augusta Ada")
 
         cursor.next()
         backend.delete("users", cursor)
         val rows = backend.scan("users").toList()
-        assertEquals(1, rows.size)
-        assertEquals("Augusta Ada", rows[0]["name"])
+        expect(rows.size).toBe(1)
+        expect(rows[0]["name"]).toBe("Augusta Ada")
+        Verdict.PASS
     }
 
-    @Test
-    fun ddlCreatesAddsAndDropsTables() {
+    suite.add("sql_backend/ddl_creates_adds_and_drops_tables") {
         val backend = users()
-        assertFailsWith<TableAlreadyExists> { backend.createTable("users", emptyList(), ifNotExists = false) }
+        expectThrown { backend.createTable("users", emptyList(), ifNotExists = false) }
+            .toThrow<TableAlreadyExists>()
         backend.createTable("users", emptyList(), ifNotExists = true)
         backend.addColumn("users", ColumnDef.withDefault("active", "BOOLEAN", true))
-        assertEquals(true, backend.scan("users").toList()[0]["active"])
-        assertFailsWith<ColumnAlreadyExists> { backend.addColumn("users", ColumnDef("ACTIVE", "BOOLEAN")) }
+        expect(backend.scan("users").toList()[0]["active"]).toBe(true)
+        expectThrown { backend.addColumn("users", ColumnDef("ACTIVE", "BOOLEAN")) }
+            .toThrow<ColumnAlreadyExists>()
 
         backend.dropTable("users", ifExists = false)
-        assertFailsWith<TableNotFound> { backend.columns("users") }
+        expectThrown { backend.columns("users") }.toThrow<TableNotFound>()
         backend.dropTable("users", ifExists = true)
+        Verdict.PASS
     }
 
-    @Test
-    fun indexesScanRowidsAndEnforceUniqueness() {
+    suite.add("sql_backend/indexes_scan_rowids_and_enforce_uniqueness") {
         val backend = users()
         backend.insert("users", row("id", 3, "name", "Lin"))
         backend.createIndex(IndexDef("idx_users_name", "users", listOf("name")))
 
         val rowids = backend.scanIndex("idx_users_name", listOf("G"), listOf("M"), loInclusive = false, hiInclusive = false)
-        assertEquals(listOf("Grace", "Lin"), backend.scanByRowids("users", rowids).toList().map { it["name"] })
-        assertEquals("idx_users_name", backend.listIndexes("users")[0].name)
-        assertFailsWith<IndexAlreadyExists> { backend.createIndex(IndexDef("idx_users_name", "users", listOf("id"))) }
+        expect(backend.scanByRowids("users", rowids).toList().map { it["name"] })
+            .toBe(listOf("Grace", "Lin"))
+        expect(backend.listIndexes("users")[0].name).toBe("idx_users_name")
+        expectThrown { backend.createIndex(IndexDef("idx_users_name", "users", listOf("id"))) }
+            .toThrow<IndexAlreadyExists>()
         backend.dropIndex("idx_users_name")
-        assertEquals(emptyList(), backend.listIndexes())
+        expect(backend.listIndexes()).toBe(emptyList<IndexDef>())
         backend.dropIndex("idx_users_name", ifExists = true)
-        assertFailsWith<IndexNotFound> { backend.scanIndex("missing") }
+        expectThrown { backend.scanIndex("missing") }.toThrow<IndexNotFound>()
 
         backend.createIndex(IndexDef("idx_email", "users", listOf("email"), unique = true))
-        assertFailsWith<ConstraintViolation> {
+        expectThrown {
             backend.insert("users", row("id", 4, "name", "Other Ada", "email", "ada@example.test"))
-        }
+        }.toThrow<ConstraintViolation>()
+        Verdict.PASS
     }
 
-    @Test
-    fun transactionsAndSavepointsRestoreSnapshots() {
+    suite.add("sql_backend/transactions_and_savepoints_restore_snapshots") {
         val backend = users()
         val handle = backend.beginTransaction()
         backend.insert("users", row("id", 3, "name", "Lin"))
-        assertEquals(handle, backend.currentTransaction())
+        expect(backend.currentTransaction()).toBe(handle)
         backend.rollback(handle)
-        assertEquals(2, backend.scan("users").toList().size)
+        expect(backend.scan("users").toList().size).toBe(2)
 
         val committed = backend.beginTransaction()
         backend.insert("users", row("id", 3, "name", "Lin"))
         backend.createSavepoint("after_lin")
         backend.insert("users", row("id", 4, "name", "Katherine"))
         backend.rollbackToSavepoint("after_lin")
-        assertEquals(3, backend.scan("users").toList().size)
+        expect(backend.scan("users").toList().size).toBe(3)
         backend.releaseSavepoint("after_lin")
         backend.commit(committed)
-        assertNull(backend.currentTransaction())
+        expect(backend.currentTransaction()).toBeNull()
+        Verdict.PASS
     }
 
-    @Test
-    fun triggersAndVersionsAreStored() {
+    suite.add("sql_backend/triggers_and_versions_are_stored") {
         val backend = users()
         val initial = backend.schemaVersion
         val trigger = TriggerDef("users_ai", "users", "after", "insert", "SELECT 1")
         backend.createTrigger(trigger)
 
-        assertTrue(backend.schemaVersion > initial)
-        assertEquals("users_ai", backend.listTriggers("users")[0].name)
-        assertEquals("AFTER", backend.listTriggers("users")[0].timing)
-        assertFailsWith<TriggerAlreadyExists> { backend.createTrigger(trigger) }
+        expect(backend.schemaVersion).toBeGreaterThan(initial)
+        expect(backend.listTriggers("users")[0].name).toBe("users_ai")
+        expect(backend.listTriggers("users")[0].timing).toBe("AFTER")
+        expectThrown { backend.createTrigger(trigger) }.toThrow<TriggerAlreadyExists>()
         backend.userVersion = 7
-        assertEquals(7, backend.userVersion)
+        expect(backend.userVersion).toBe(7)
         backend.dropTrigger("users_ai")
-        assertEquals(emptyList(), backend.listTriggers("users"))
+        expect(backend.listTriggers("users")).toBe(emptyList<TriggerDef>())
         backend.dropTrigger("users_ai", ifExists = true)
-        assertFailsWith<TriggerNotFound> { backend.dropTrigger("users_ai") }
-    }
-
-    private fun users(): InMemoryBackend {
-        val backend = InMemoryBackend()
-        backend.createTable(
-            "users",
-            listOf(
-                ColumnDef("id", "INTEGER", primaryKey = true),
-                ColumnDef("name", "TEXT", notNull = true),
-                ColumnDef("email", "TEXT", unique = true),
-            ),
-            ifNotExists = false,
-        )
-        backend.insert("users", row("id", 1, "name", "Ada", "email", "ada@example.test"))
-        backend.insert("users", row("id", 2, "name", "Grace"))
-        return backend
-    }
-
-    private fun row(vararg values: Any?): Row {
-        val row = Row()
-        var index = 0
-        while (index < values.size) {
-            row[values[index] as String] = values[index + 1]
-            index += 2
-        }
-        return row
-    }
-
-    private fun RowIterator.toList(): List<Row> {
-        val rows = mutableListOf<Row>()
-        use {
-            while (true) {
-                rows += it.next() ?: break
-            }
-        }
-        return rows
+        expectThrown { backend.dropTrigger("users_ai") }.toThrow<TriggerNotFound>()
+        Verdict.PASS
     }
 }

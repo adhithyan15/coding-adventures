@@ -43,8 +43,24 @@ import os
 import re
 from collections import defaultdict
 
+def _external_dir(var="ADJ99_EXTERNAL_DIR"):
+    """Directory holding items_100.json and batches/.
+
+    Item text removed 2026-12 because the source dataset's terms do not permit redistribution; re-fetch by ID from the official release to reproduce.
+    Fails loudly (never silently) when the directory is not supplied.
+    """
+    path = os.environ.get(var)
+    if not path or not os.path.isdir(path):
+        raise SystemExit(
+            f"{var} must point to a local directory with the removed benchmark-derived "
+            f"files (items_100.json and batches/). Item text removed 2026-12 because the source dataset's terms do not permit redistribution; re-fetch by ID from the official release to reproduce."
+        )
+    return path
+
+
+
 HERE = os.path.dirname(os.path.abspath(__file__))
-RUN_ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))  # adj99-hle100-run/
+RUN_ROOT = None  # set from ADJ99_EXTERNAL_DIR below (items_100.json + batches/)
 OUT = HERE
 CELLS_DIR = os.path.join(OUT, "judge_cells")
 os.makedirs(CELLS_DIR, exist_ok=True)
@@ -133,6 +149,7 @@ def normalize(reasoning, answer):
 # Load + join.
 # ---------------------------------------------------------------------------
 
+RUN_ROOT = _external_dir()
 items = {i["id"]: i for i in json.load(open(os.path.join(RUN_ROOT, "items_100.json")))}
 batch_files = sorted(
     f for f in glob.glob(os.path.join(RUN_ROOT, "batches", "batch_*.json"))

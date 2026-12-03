@@ -1,3 +1,1 @@
-uv venv --quiet --clear
-uv pip install -e ".[dev]" --quiet
-uv run python -m pytest tests/ -v
+PYTHONPATH="src:../test-bootstrap/src" python3 tests/run_tests.py

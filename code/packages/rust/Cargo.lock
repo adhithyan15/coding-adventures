@@ -1062,6 +1062,7 @@ dependencies = [
  "board-vm-language-core",
  "board-vm-loopback",
  "board-vm-protocol",
+ "board-vm-runtime",
  "board-vm-serial",
  "board-vm-targets",
  "board-vm-tcp",
@@ -5482,6 +5483,7 @@ dependencies = [
  "grammar-tools",
  "lexer",
  "parser",
+ "serde_json",
 ]
 
 [[package]]
@@ -6109,6 +6111,10 @@ dependencies = [
 
 [[package]]
 name = "daw-envelope-lfo"
+version = "0.1.0"
+
+[[package]]
+name = "daw-mixer"
 version = "0.1.0"
 
 [[package]]
@@ -8468,6 +8474,15 @@ checksum = "3a580c13f0ffc335ef42dd3f6b1a41b726051c5e1656d9a3aa6fddb3c5dfbbf9"
 dependencies = [
  "block-padding",
  "hybrid-array",
+]
+
+[[package]]
+name = "install-sandbox"
+version = "0.1.0"
+dependencies = [
+ "capability-cage",
+ "capability-os-sandbox",
+ "coding-adventures-json-value",
 ]
 
 [[package]]
@@ -16427,6 +16442,15 @@ dependencies = [
  "lexer",
  "parser",
  "vos-sched-contract",
+]
+
+[[package]]
+name = "vos-pool-any"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "vos-pool-contract",
 ]
 
 [[package]]

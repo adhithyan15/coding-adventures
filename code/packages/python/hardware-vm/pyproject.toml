@@ -13,6 +13,7 @@ readme = "README.md"
 keywords = ["hdl", "verilog", "vhdl", "simulator", "event-driven", "education"]
 dependencies = [
     "coding-adventures-hdl-ir",
+    "coding-adventures-gate-netlist-format",
 ]
 classifiers = [
     "Development Status :: 3 - Alpha",

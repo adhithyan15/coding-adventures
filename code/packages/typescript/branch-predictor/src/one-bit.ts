@@ -50,7 +50,7 @@
  *     The two-bit predictor solves this — see two-bit.ts.
  */
 
-import { DFA } from "../../state-machine/src/index.js";
+import { DFA } from "@coding-adventures/state-machine";
 import type { BranchPredictor, Prediction } from "./base.js";
 import { PredictionStats } from "./stats.js";
 

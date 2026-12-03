@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 
 from sql_backend.values import is_sql_value, sql_type_name
 
@@ -31,9 +31,9 @@ class TestSqlTypeName:
         assert sql_type_name("") == "TEXT"
 
     def test_rejects_non_sql_types(self) -> None:
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             sql_type_name([1, 2, 3])  # type: ignore[arg-type]
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             sql_type_name({"a": 1})  # type: ignore[arg-type]
 
 
