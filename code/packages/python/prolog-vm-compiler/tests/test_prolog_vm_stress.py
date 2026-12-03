@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-import pytest
+from _harness import CaptureFixture
 from logic_engine import (
     Compound,
     Disequality,
@@ -1452,7 +1452,7 @@ class TestPrologVMStress:
 
     def test_standard_streams_run_through_vm(
         self,
-        capsys: pytest.CaptureFixture[str],
+        capsys: CaptureFixture[str],
     ) -> None:
         compiled = compile_swi_prolog_source(
             """

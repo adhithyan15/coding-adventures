@@ -1,4 +1,43 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "@coding-adventures/test-bootstrap";
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function expectMatchObject(actual: unknown, expected: Record<string, unknown>): void {
+  expect(isPlainObject(actual)).toBe(true);
+  const record = actual as Record<string, unknown>;
+  for (const [key, value] of Object.entries(expected)) {
+    if (isPlainObject(value) && isPlainObject(record[key])) {
+      expectMatchObject(record[key], value);
+    } else {
+      expect(record[key]).toEqual(value);
+    }
+  }
+}
+
+async function expectRejects(
+  promise: Promise<unknown>,
+  expected?: string | RegExp,
+): Promise<void> {
+  let caught: unknown;
+  let threw = false;
+  try {
+    await promise;
+  } catch (err) {
+    threw = true;
+    caught = err;
+  }
+  expect(threw).toBe(true);
+  if (expected !== undefined) {
+    const msg = caught instanceof Error ? caught.message : String(caught);
+    if (typeof expected === "string") {
+      expect(msg).toContain(expected);
+    } else {
+      expect(expected.test(msg)).toBe(true);
+    }
+  }
+}
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -129,7 +168,7 @@ describe("loadAssetsFs stage", () => {
     ), { root });
 
     expect(assets.map(asset => asset.identity)).toEqual([ID_A, ID_B]);
-    expect(assets[0]).toMatchObject({
+    expectMatchObject(assets[0], {
       identity: ID_A,
       role: "image",
       mimeType: "image/jpeg",
@@ -146,16 +185,20 @@ describe("loadAssetsFs stage", () => {
 
   it("returns an empty stream for content without asset references", async () => {
     const root = await tempRoot();
-    await expect(collect(nodes(node()), { root })).resolves.toEqual([]);
+    expect(await collect(nodes(node()), { root })).toEqual([]);
   });
 
   it("rejects missing source locators and malformed portable paths", async () => {
     const root = await tempRoot();
-    await expect(collect(nodes(node(ref(ID_A, undefined))), { root }))
-      .rejects.toThrow(/forme-resolve-asset-refs-fs upstream/);
+    await expectRejects(
+      collect(nodes(node(ref(ID_A, undefined))), { root }),
+      /forme-resolve-asset-refs-fs upstream/,
+    );
     for (const sourcePath of ["", "../secret.png", "a/../b.png", "/root.png", "C:/root.png", "a\\b.png"]) {
-      await expect(collect(nodes(node(ref(ID_A, sourcePath))), { root }))
-        .rejects.toThrow(/invalid resolved sourcePath/);
+      await expectRejects(
+        collect(nodes(node(ref(ID_A, sourcePath))), { root }),
+        /invalid resolved sourcePath/,
+      );
     }
   });
 
@@ -163,31 +206,39 @@ describe("loadAssetsFs stage", () => {
     const root = await tempRoot();
     await mkdir(join(root, "directory.png"));
     await writeFile(join(root, "root-file"), "not a root");
-    await expect(collect(nodes(node(ref(ID_A, "missing.png"))), { root }))
-      .rejects.toThrow(/does not exist/);
-    await expect(collect(nodes(node(ref(ID_A, "directory.png"))), { root }))
-      .rejects.toThrow(/not a regular file/);
-    await expect(collect(nodes(), { root: join(root, "missing-root") }))
-      .rejects.toThrow(/storage root is unavailable/);
-    await expect(collect(nodes(), { root: join(root, "root-file") }))
-      .rejects.toThrow(/storage root is not a directory/);
-    await expect(collect(nodes(), { root: "" })).rejects.toThrow(/config.root/);
+    await expectRejects(
+      collect(nodes(node(ref(ID_A, "missing.png"))), { root }),
+      /does not exist/,
+    );
+    await expectRejects(
+      collect(nodes(node(ref(ID_A, "directory.png"))), { root }),
+      /not a regular file/,
+    );
+    await expectRejects(
+      collect(nodes(), { root: join(root, "missing-root") }),
+      /storage root is unavailable/,
+    );
+    await expectRejects(
+      collect(nodes(), { root: join(root, "root-file") }),
+      /storage root is not a directory/,
+    );
+    await expectRejects(collect(nodes(), { root: "" }), /config.root/);
   });
 
   it("rejects conflicting identity, source, and role claims before emitting", async () => {
     const root = await tempRoot();
-    await expect(collect(nodes(node(
+    await expectRejects(collect(nodes(node(
       ref(ID_A, "same.png"),
       ref(ID_B, "same.png"),
-    )), { root })).rejects.toThrow(/source .* conflicting identity or role/);
-    await expect(collect(nodes(node(
+    )), { root }), /source .* conflicting identity or role/);
+    await expectRejects(collect(nodes(node(
       ref(ID_A, "a.png"),
       ref(ID_A, "b.png"),
-    )), { root })).rejects.toThrow(/logical id .* conflicting source or role/);
-    await expect(collect(nodes(node(
+    )), { root }), /logical id .* conflicting source or role/);
+    await expectRejects(collect(nodes(node(
       ref(ID_A, "same.png", "image"),
       ref(ID_A, "same.png", "binary"),
-    )), { root })).rejects.toThrow(/conflicting identity or role/);
+    )), { root }), /conflicting identity or role/);
   });
 
   it("allows an in-root symlink but rejects a symlink escape", async () => {
@@ -204,13 +255,14 @@ describe("loadAssetsFs stage", () => {
     }
     const [inside] = await collect(nodes(node(ref(ID_A, "images/inside.png"))), { root });
     expect(inside!.bytes).toEqual(new Uint8Array([1, 2, 3]));
-    await expect(collect(nodes(node(ref(ID_B, "images/outside.png"))), { root }))
-      .rejects.toThrow(/resolves outside storage root via symlink/);
+    await expectRejects(
+      collect(nodes(node(ref(ID_B, "images/outside.png"))), { root }),
+      /resolves outside storage root via symlink/,
+    );
   });
 
   it("honours cancellation before filesystem collection", async () => {
     const root = await tempRoot();
-    await expect(collect(nodes(node(ref(ID_A, "asset.png"))), { root }, true))
-      .rejects.toThrow("test");
+    await expectRejects(collect(nodes(node(ref(ID_A, "asset.png"))), { root }, true), "test");
   });
 });

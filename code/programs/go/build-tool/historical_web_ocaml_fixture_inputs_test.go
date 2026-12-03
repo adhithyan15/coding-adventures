@@ -63,8 +63,14 @@ func TestOCamlHistoricalWebVectorsSelectionAndKilnInputsAreExact(t *testing.T) {
 		if stringSliceContains(bootstrap.RepoInputs, historicalWebVectorsPath) {
 			t.Fatalf("%s OCaml test-bootstrap unexpectedly owns HWEB00 inputs: %v", goos, bootstrap.RepoInputs)
 		}
-		if !reflect.DeepEqual(bootstrap.RepoInputs, pbtV1CorpusPaths) || len(bootstrap.RepoInputGlobs) != 0 || bootstrap.RepoInputsUnknown {
-			t.Fatalf("%s OCaml test-bootstrap inputs = %v, globs = %v, unknown = %v; want pbt-v1 only", goos, bootstrap.RepoInputs, bootstrap.RepoInputGlobs, bootstrap.RepoInputsUnknown)
+		wantBootstrapInputs := []string{
+			"code/scripts/bootstrap_harness_conformance.py",
+			"code/scripts/tfv.py",
+			"code/specs/fixtures/pbt-v1",
+			"code/specs/fixtures/test-bootstrap-v1",
+		}
+		if !reflect.DeepEqual(bootstrap.RepoInputs, wantBootstrapInputs) || len(bootstrap.RepoInputGlobs) != 0 || bootstrap.RepoInputsUnknown {
+			t.Fatalf("%s OCaml test-bootstrap inputs = %v, globs = %v, unknown = %v; want %v", goos, bootstrap.RepoInputs, bootstrap.RepoInputGlobs, bootstrap.RepoInputsUnknown, wantBootstrapInputs)
 		}
 
 		resolved, err := resolver.ResolveDependencies(projected)
