@@ -6,7 +6,7 @@
 
 This proposal names the first bounded TypeScript S7b implementation increment: load, parse, validate, normalize, and kit-check Warrant v2 `evidence.bindings`. It implements the existing VER04r sections 7.1, 11, 13 (S7b), and 16.19 R79–R93 contract. It does not change that contract, the shared kit, a verifier, or an evidence schema.
 
-The work starts from the TypeScript CRC source-loading checkpoint `39e427890e1a2a94e96e6510ded8bc524ce84d9b`, which is unpublished and is not assumed to exist on `main`. Proposal authoring is isolated in a sparse worktree based on `origin/main` `87f689c340f263048483d63fffbf0ffa268e98e6`. The source-loading prerequisite remains a separate change. This proposal grants no Warrant adoption credit for the CRC source-loading prerequisite.
+The generic parser and kit handler are implemented from the existing `typescript/warrant-corpus` library on `main`; they do not depend on Board VM or its package. This proposal was authored in a sparse worktree based on `origin/main` `87f689c340f263048483d63fffbf0ffa268e98e6`. The TypeScript CRC source-loading checkpoint `39e427890e1a2a94e96e6510ded8bc524ce84d9b` is separate context and a future adopter prerequisite only; this generic parser/kit increment neither depends on it nor grants Warrant adoption credit for it.
 
 S7b as a whole remains responsible for a runtime session/source resolver, invoking the subject, aliasing/fault controls, v2 manifest/check support and the TypeScript/Python byte-for-byte conformance comparison. Those are later S7b increments. This component adds no session, subject-call wrapper, manifest writer, adopter, or report. It creates no Board VM binding or fixture. S7c's `ct-compare` migration remains separate.
 
@@ -51,11 +51,16 @@ export interface V2BindingHost {
   readonly discriminators: readonly string[];
   readonly immutable: readonly string[];
 }
-export interface ParsedV2Binding { /* parser-owned immutable syntax tree */ }
+/** Opaque identity minted only by parseV2Binding; there are no public fields. */
+declare const parsedV2BindingBrand: unique symbol;
+export interface ParsedV2Binding { readonly [parsedV2BindingBrand]: true }
 export interface NormalizedV2Binding { /* exactly the R85(c) eleven-key JSON form */ }
 export class BindingInvalid extends Error {
   readonly code: "BindingInvalid";
   readonly reason: BindingReason;
+}
+export class BindingArgumentError extends TypeError {
+  readonly code: "BindingArgumentError";
 }
 export function parseV2Binding(bytes: Uint8Array): ParsedV2Binding;
 export function validateV2Binding(
@@ -65,13 +70,13 @@ export function validateV2Binding(
 ): NormalizedV2Binding;
 ```
 
-`parseV2Binding` performs the bytes and line phases only. `validateV2Binding` performs the model phase and returns a fresh JSON-compatible normalized value. The kit adapter catches only `BindingInvalid` and produces the exact fixture outcome `{outcome:"reject",error:"BindingInvalid",reason}`. Acceptance is `{outcome:"accept",normalized}`. A malformed kit envelope, `corpus`, or `host` is a kit/harness error and must not be disguised as a `BindingInvalid` outcome: these three fixture inputs are trusted schema, while the binding bytes are the object under test. No thrown error may echo binding text, an input token, source path, module export, or host value. Internal programmer errors remain harness errors, not one of the closed reasons.
+`ParsedV2Binding` is opaque at both the TypeScript and JavaScript boundary. The implementation retains parsed state only in a module-private `WeakMap`, returns a frozen opaque handle with no syntax-tree references, and accepts a handle only if the exact object identity was minted by `parseV2Binding`. `validateV2Binding` returns a fresh JSON-compatible normalized value. The kit adapter catches only `BindingInvalid` and produces the exact fixture outcome `{outcome:"reject",error:"BindingInvalid",reason}`. Acceptance is `{outcome:"accept",normalized}`. Wrong JavaScript argument types, a forged/cross-module parsed handle, or malformed API context are programmer/harness misuse: report a stable `TypeError`-class `BindingArgumentError` (with a non-echoing fixed message), not a `BindingInvalid` and not a new Warrant reason. The kit adapter treats such misuse as a harness failure. A malformed kit envelope, `corpus`, or `host` is never disguised as a `BindingInvalid` outcome: these fixture inputs are trusted schema, while binding bytes are the object under test. No thrown error may echo binding text, an input token, source path, module export, or host value. Internal programmer errors remain harness errors, not one of the closed reasons.
 
 The byte parser checks the 65,536-byte bound before decoding/copying; uses fatal UTF-8; rejects BOM, CR, C0 controls other than LF, and DEL; enforces the exact LF/token/comment grammar and strict bounded seed parsing before any BigInt conversion. It has no filesystem, module loader, `eval`, subject invocation, or ambient host discovery. The validator treats corpus and host values as data and reads only their declared own fields.
 
 ## 4. Corpus metadata needed by validation
 
-`Program.table` currently retains error cases and a data-name-to-kind map. That is insufficient for R85's exact type validation: the validator must compare host record field names and corpus-order variant constructor names and payload shapes. Extend `TypeTable` with validated, immutable structural metadata for each record and variant, for example ordered `records: ReadonlyMap<string, readonly {name:string; type:string}[]>` and `variants: ReadonlyMap<string, readonly {name:string; payload:readonly string[]}[]>`. The concrete interfaces may follow local naming, but order and names must survive parsing. Preserve `errors` and `data` compatibility. Copy rows and nested arrays at parse time; a read-only TypeScript type alone does not defend runtime consumers from mutation.
+`Program.table` currently retains error cases and a data-name-to-kind map. That is insufficient for R85's exact type validation: the validator must compare host record field names and corpus-order variant constructor names and payload shapes. Extend `TypeTable` with validated, ordered structural metadata for each record and variant, for example `records` and `variants` views of those rows. Preserve `errors` and `data` compatibility. Copy the caller's raw objects, rows and nested arrays when validating; never retain caller-owned references. A `ReadonlyMap` annotation or `Object.freeze(new Map())` is insufficient because JavaScript callers can still invoke `.set()`. Keep mutable backing state private and either expose detached copies on read or a genuinely non-mutable view. Tests must prove isolation at runtime: mutate the original raw `types`/`ops` after parsing and mutate every public map/array/object view obtained from the validated metadata; subsequent reads and binding results must still match the original validated snapshot. Also check nested payload arrays and declaration order. A read-only TypeScript annotation alone does not meet this requirement.
 
 The kit API receives raw `types` and `ops`, so the pure validator must also build/read the same bounded metadata from its `V2BindingCorpus` argument. It must not assume the evaluator's `TypeTable` or `ir.data`/`ir.tuple` support. The later runtime loader may pass a validated metadata view derived from the already-validated `V2Corpus.part.program`, provided it is semantically identical to this table and keeps the same corpus declaration order.
 
@@ -90,7 +95,7 @@ Controls report their case IDs and must fail if a named control case disappears 
 
 ## 6. Same-increment ct-compare v1 evidence refresh
 
-The current main v1 manifest at this proposal base declares `runner.src_sha256` `ff7061f6cc4a7be8ddcdbdccf3c3658176552c510143a97f1b470de232735d5a`. The existing `runnerDigest()` includes every production `.ts` file recursively under this package's `src`, including `src/v2`. Therefore **the first implementation increment that adds or edits `src/v2/binding.ts`, `src/v2/kit.ts`, `src/v2/types.ts`, `src/v2/index.ts` or any other runner source must, in that same increment, mechanically regenerate and commit `code/packages/typescript/ct-compare/evidence/test-manifest.json`**. Verify the new digest from the actual resulting source using the existing generator, run the same v1 corpus, and show that its cases, binding/corpus/spec digests and outcomes are unchanged; only fields mechanically affected by the runner-source hash may move. Do not defer this refresh to a later S7b session/manifest increment. Do not migrate ct-compare to v2 as part of this refresh.
+The current main v1 manifest at this proposal base declares `runner.src_sha256` `ff7061f6cc4a7be8ddcdbdccf3c3658176552c510143a97f1b470de232735d5a`. The existing `runnerDigest()` includes every production `.ts` file recursively under this package's `src`, including `src/v2`. Therefore **the first implementation increment that adds or edits `src/v2/binding.ts`, `src/v2/kit.ts`, `src/v2/types.ts`, `src/v2/index.ts` or any other runner source must, in that same increment, mechanically regenerate and commit both `code/packages/typescript/ct-compare/evidence/test-manifest.json` and `code/packages/typescript/ct-compare/evidence/domain-labels.json`**. The existing `run` path writes both; `domain-labels.json` commits to the manifest digest, and `check`/`validate-manifest` reject a stale sidecar. Verify the new digest from the actual resulting source using the existing generator, run the same v1 corpus, and show that its cases, binding/corpus/spec digests and outcomes are unchanged. The only expected sidecar change is its `manifest_sha256`, and only mechanically affected manifest fields may move. Do not defer either output to a later S7b session/manifest increment. Do not migrate ct-compare to v2 as part of this refresh.
 
 The source-loading prerequisite at `39e42789` is separate from this branch and does not change `warrant-corpus/src`; it does not satisfy the same-increment refresh requirement for the future S7b runner change.
 
