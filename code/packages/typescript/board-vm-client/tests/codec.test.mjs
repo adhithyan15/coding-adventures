@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { copyUint8Array } from "../dist/validation.js";
+import { hookedByteView, zeroByteInputHooks } from "./byte_input_helpers.mjs";
 import {
   BoardVmError,
   FLAG_IS_RESPONSE,
@@ -62,6 +64,7 @@ test("bounded ULEB decoder classifies every single-byte prefix and fixed boundar
   expectCode("InvalidField", () => encodeUleb128(1.5));
   expectCode("InvalidField", () => encodeUleb128(Number.NaN));
   expectCode("InvalidField", () => encodeUleb128(0x1_0000_0000));
+  expectCode("InvalidField", () => encodeUleb128(1n));
   expectCode("InvalidField", () => decodeUleb128(bytes("01"), -1));
   expectCode("InvalidField", () => decodeUleb128(bytes("01"), 2));
 });
@@ -320,6 +323,41 @@ test("revoked proxies and unbranded typed-array proxies become typed input error
   expectCode("InvalidField", () => decodeRawFrame(bytesProxy.proxy));
 });
 
+test("byte snapshots ignore subclass hooks and copy exact prefixes from offset views", () => {
+  const backing = Uint8Array.of(0xee, 0xa1, 0xb2, 0xc3, 0xd4, 0xff);
+  const source = hookedByteView(backing.buffer, 1, 4);
+  const empty = copyUint8Array(source.view, 0);
+  const partial = copyUint8Array(source.view, 2);
+  const full = copyUint8Array(source.view);
+  const fullExplicit = copyUint8Array(source.view, 4);
+  assert.deepEqual([...empty], []);
+  assert.deepEqual([...partial], [0xa1, 0xb2]);
+  assert.deepEqual([...full], [0xa1, 0xb2, 0xc3, 0xd4]);
+  assert.deepEqual([...fullExplicit], [0xa1, 0xb2, 0xc3, 0xd4]);
+  assert.notEqual(full.buffer, backing.buffer);
+  assert.equal(full.byteOffset, 0);
+  full[0] = 0;
+  assert.equal(backing[1], 0xa1);
+  assert.deepEqual([...backing], [0xee, 0xa1, 0xb2, 0xc3, 0xd4, 0xff]);
+  assert.deepEqual(source.hooks, zeroByteInputHooks(), "copy must not consult caller-owned typed-array hooks");
+
+  const raw = encodeRawFrame({ flags: 0, messageType: 0x14, requestId: 3, payload: Uint8Array.of(9, 8) });
+  const guarded = new Uint8Array(raw.length + 4);
+  guarded.fill(0xee);
+  guarded.set(raw, 2);
+  guarded[raw.length + 2] = 0xff;
+  const input = hookedByteView(guarded.buffer, 2, raw.length);
+  const decoded = decodeRawFrame(input.view);
+  assert.equal(decoded.messageType, 0x14);
+  assert.equal(decoded.requestId, 3);
+  assert.deepEqual([...decoded.payload], [9, 8]);
+  assert.deepEqual(input.hooks, zeroByteInputHooks(), "public decode must not consult caller-owned typed-array hooks");
+  assert.equal(guarded[0], 0xee);
+  assert.equal(guarded[1], 0xee);
+  assert.equal(guarded[raw.length + 2], 0xff);
+  assert.equal(guarded[raw.length + 3], 0xee);
+});
+
 test("growable shared backing is rejected before byte parsing or encoding", { skip: typeof SharedArrayBuffer === "undefined" || typeof SharedArrayBuffer.prototype.grow !== "function" }, () => {
   const growable = new SharedArrayBuffer(4, { maxByteLength: 8 });
   const growableView = new Uint8Array(growable);
@@ -378,6 +416,7 @@ test("HELLO_ACK and PING/PONG payloads round-trip exact little-endian fields", (
   expectCode("TrailingBytes", () => decodePong(bytes("0102030405")));
   expectCode("PayloadTooLarge", () => encodePing({ nonce: 1 }, 3));
   expectCode("InvalidField", () => encodePing({ nonce: 1.5 }));
+  expectCode("InvalidField", () => encodePing({ nonce: 1n }));
 });
 
 test("frame size and header fields stay bounded and reject runtime coercion", () => {

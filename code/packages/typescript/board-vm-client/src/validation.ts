@@ -9,6 +9,10 @@ const typedArrayBufferGetter = Object.getOwnPropertyDescriptor(
   Object.getPrototypeOf(Uint8Array.prototype),
   "buffer",
 )?.get;
+const typedArrayByteOffsetGetter = Object.getOwnPropertyDescriptor(
+  Object.getPrototypeOf(Uint8Array.prototype),
+  "byteOffset",
+)?.get;
 const arrayBufferResizableGetter = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, "resizable")?.get;
 const arrayBufferDetachedGetter = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, "detached")?.get;
 const sharedArrayBufferGrowableGetter = typeof SharedArrayBuffer === "undefined"
@@ -99,14 +103,20 @@ export function uint8ArrayLength(value: Uint8Array): number {
   return typedArrayLengthGetter.call(value) as number;
 }
 
-export function copyUint8Array(value: Uint8Array, length = uint8ArrayLength(value)): Uint8Array {
+export function copyUint8Array(value: Uint8Array, length?: number): Uint8Array {
   assertUint8Array(value, "input");
   const actualLength = uint8ArrayLength(value);
-  if (!Number.isSafeInteger(length) || length < 0 || length > actualLength) {
+  const copyLength = length === undefined ? actualLength : length;
+  if (!Number.isSafeInteger(copyLength) || copyLength < 0 || copyLength > actualLength) {
     throw new BoardVmError("InvalidField", "copy length is outside the input view");
   }
-  const copy = new Uint8Array(length);
-  const boundedView = Uint8Array.prototype.subarray.call(value, 0, length) as Uint8Array;
+  if (!typedArrayBufferGetter || !typedArrayByteOffsetGetter) {
+    throw new BoardVmError("InvalidField", "Uint8Array backing-store intrinsics are unavailable");
+  }
+  const backing = typedArrayBufferGetter.call(value) as ArrayBufferLike;
+  const byteOffset = typedArrayByteOffsetGetter.call(value) as number;
+  const copy = new Uint8Array(copyLength);
+  const boundedView = new Uint8Array(backing, byteOffset, copyLength);
   Uint8Array.prototype.set.call(copy, boundedView);
   return copy;
 }
@@ -121,6 +131,9 @@ export function requireObjectFields(
     throw new BoardVmError("InvalidField", `${label} must be a plain record`);
   }
   try {
+    if (utilTypes.isProxy(value)) {
+      throw new BoardVmError("InvalidField", `${label} must not be a Proxy`);
+    }
     if (Array.isArray(value)) throw new BoardVmError("InvalidField", `${label} must be a plain record`);
     const prototype = Object.getPrototypeOf(value);
     if (prototype !== Object.prototype && prototype !== null) {

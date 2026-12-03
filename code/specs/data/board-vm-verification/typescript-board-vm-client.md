@@ -2,7 +2,7 @@
 
 Review-only package map using the BVM10 row format integrated in PR #20421. It records current surfaces and evidence locations, not outcomes, exclusions, proof status, tier, or coverage claims. Fuzzing is deferred. The package is the BVM04a 03a protocol/session slice; upload/run SDK scope remains in BVM04b.
 
-Production scope: `code/packages/typescript/board-vm-client/src/*.ts`; runtime dependency-free Node ESM. The explicit TCP adapter targets caller-supplied host/port and is plain TCP, intended for trusted networks. Build/tests read the shared BVM09 fixture and Python oracle. Validation command for package evidence: `cd code/packages/typescript/board-vm-client && npm run test:coverage` (coverage is emitted-source scoped).
+Production scope: `code/packages/typescript/board-vm-client/src/*.ts`; runtime dependency-free Node ESM. The explicit TCP adapter targets caller-supplied host/port and is plain TCP, intended for trusted networks. Build/tests read the shared BVM09 fixture and Python oracle. Package BUILD runs `python3 ../../../scripts/board_vm_typescript_input_controls.py .`; this repository-level controller and `code/scripts/warrant_negctl.py` process-tree supervisor are exact TypeScript package hash inputs, but are outside npm publication and the package capability analyzer's scan scope. Validation commands: `cd code/packages/typescript/board-vm-client && npm run test:coverage` (coverage is emitted-source scoped) and the full package `BUILD`.
 
 | Weakness / CWE ID | Boundary and bad outcome | Production symbol(s) | Invariant | Exact validation command and named test / analyzer rule | Finite domain and assumptions | Open gap / follow-up |
 |---|---|---|---|---|---|---|

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:net";
 import test from "node:test";
+import { hookedByteView, zeroByteInputHooks } from "./byte_input_helpers.mjs";
 import {
   BoardVmError,
   BoardVmSession,
@@ -129,6 +130,70 @@ test("HELLO establishes a descriptor, then PING returns the matching PONG", asyn
   assert.equal(transport.readsOutstanding, 0);
 });
 
+test("session snapshots injected chunks using intrinsic view bounds", async () => {
+  const transport = {
+    writes: [],
+    async write(bytes) {
+      const request = decodeFrame(bytes);
+      this.writes.push(bytes.slice());
+      this.reply = defaultReply(request);
+    },
+    async read() {
+      const guarded = new Uint8Array(this.reply.length + 4);
+      guarded.fill(0xee);
+      guarded.set(this.reply, 2);
+      guarded[this.reply.length + 2] = 0xff;
+      const hooked = hookedByteView(guarded.buffer, 2, this.reply.length);
+      this.hooks = hooked.hooks;
+      return hooked.view;
+    },
+    async close() { this.closed = true; },
+  };
+
+  const session = await BoardVmSession.connect(transport, options);
+  assert.deepEqual(transport.hooks, zeroByteInputHooks(), "session must snapshot without consulting chunk properties or species");
+  assert.equal(session.descriptor.boardName, "fixture-board");
+  assert.equal(transport.writes.length, 1);
+  await session.close();
+  assert.equal(transport.closed, true);
+});
+
+test("option record proxies are rejected before reflection", async () => {
+  const hooks = { getPrototypeOf: 0, ownKeys: 0, getOwnPropertyDescriptor: 0 };
+  const proxyOptions = new Proxy({ ...options }, {
+    getPrototypeOf(target) {
+      hooks.getPrototypeOf += 1;
+      return Reflect.getPrototypeOf(target);
+    },
+    ownKeys(target) {
+      hooks.ownKeys += 1;
+      return Reflect.ownKeys(target);
+    },
+    getOwnPropertyDescriptor(target, property) {
+      hooks.getOwnPropertyDescriptor += 1;
+      return Reflect.getOwnPropertyDescriptor(target, property);
+    },
+  });
+  const transport = {
+    writes: 0,
+    closed: false,
+    async write() { this.writes += 1; },
+    async read() { return null; },
+    async close() { this.closed = true; },
+  };
+  let caught;
+  try {
+    await BoardVmSession.connect(transport, proxyOptions);
+  } catch (error) {
+    caught = error;
+  }
+  assert.deepEqual(hooks, { getPrototypeOf: 0, ownKeys: 0, getOwnPropertyDescriptor: 0 }, "proxy input must be rejected before invoking reflection traps");
+  assert.ok(caught instanceof BoardVmError);
+  assert.equal(caught.code, "InvalidField");
+  assert.equal(transport.writes, 0);
+  assert.equal(transport.closed, false);
+});
+
 test("HELLO_ACK checks selected version, echoed nonce, and bounded frame size", async () => {
   const wrongNonce = fake((request) => [encodeFrame({
     flags: FLAG_IS_RESPONSE,
@@ -201,6 +266,7 @@ test("TCP option nulls and HELLO size failures are rejected before any dial", as
 test("runtime option validation rejects inherited, accessor, and coerced values", async () => {
   const transport = fake();
   await expectCode("InvalidField", BoardVmSession.connect(transport, { ...options, hostNonce: "7" }));
+  await expectCode("InvalidField", BoardVmSession.connect(transport, { ...options, hostNonce: 7n }));
   assert.equal(transport.writes.length, 0);
   const inherited = Object.create({ hostName: "inherited" });
   Object.defineProperty(inherited, "hostNonce", { value: 1, enumerable: true });
@@ -442,6 +508,7 @@ test("an explicit localhost TCP peer performs fragmented HELLO and PING exchange
 test("TCP target validation rejects coercion and unsafe syntax before connecting", async () => {
   for (const target of [
     { host: "127.0.0.1", port: "3" },
+    { host: "127.0.0.1", port: 3n },
     { host: "127.0.0.1", port: 0 },
     { host: "127.0.0.1", port: 65_536 },
     { host: "bad/path", port: 80 },

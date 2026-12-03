@@ -19,6 +19,8 @@ import {
   requireString,
   requireU32,
   isUint8Array,
+  uint8ArrayLength,
+  copyUint8Array,
 } from "./validation.js";
 
 export const MESSAGE_HELLO = 0x01;
@@ -205,15 +207,20 @@ export class BoardVmSession {
     for (;;) {
       const chunk = await this.transport.read();
       if (chunk === null) throw new BoardVmError("InputTooShort", "transport reached EOF before a complete frame");
-      if (!isUint8Array(chunk) || chunk.length === 0) {
+      if (!isUint8Array(chunk)) {
         throw new BoardVmError("TransportFailure", "transport returned an empty or invalid byte chunk");
       }
-      if (chunk.length > encoded.length) throw new BoardVmError("PayloadTooLarge", "transport chunk exceeds maximum frame size");
-      for (let index = 0; index < chunk.length; index += 1) {
-        const byte = chunk[index]!;
+      const chunkLength = uint8ArrayLength(chunk);
+      if (chunkLength === 0) {
+        throw new BoardVmError("TransportFailure", "transport returned an empty or invalid byte chunk");
+      }
+      if (chunkLength > encoded.length) throw new BoardVmError("PayloadTooLarge", "transport chunk exceeds maximum frame size");
+      const snapshot = copyUint8Array(chunk, chunkLength);
+      for (let index = 0; index < chunkLength; index += 1) {
+        const byte = snapshot[index]!;
         if (byte === 0) {
           if (length === 0) throw new BoardVmError("InputTooShort", "empty wire frame received");
-          if (index !== chunk.length - 1) {
+          if (index !== chunkLength - 1) {
             throw new BoardVmError("UnexpectedResponse", "unexpected extra frame bytes arrived without a pending request");
           }
           const wireFrame = new Uint8Array(length + 1);

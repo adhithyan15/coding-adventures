@@ -16,3 +16,6 @@
   frame consumer.
 - Keep the session single-flight guard active through typed response validation
   and synchronous closure after a malformed or mismatched PONG.
+- Snapshot byte views using intrinsic offset/length bounds and a species-free
+  copy; reject Proxy option records before reflection. The injected transport
+  session applies the same intrinsic bounds before parsing received chunks.

@@ -39,6 +39,9 @@ block; the wire delimiter is handled separately.
 Byte input is accepted only when the Node runtime exposes the backing-store
 state getters needed to distinguish fixed and live storage; package validation
 uses the repository-pinned Node 22.23.5 runtime.
+Byte snapshots use intrinsic view bounds and do not consult caller-owned
+typed-array subclass properties or `Symbol.species`; option records backed by
+Proxies are rejected before reflective enumeration.
 
 ## Validation
 

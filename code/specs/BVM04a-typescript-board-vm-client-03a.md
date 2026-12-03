@@ -61,7 +61,8 @@ The wire contract follows BVM01 and the Rust `board-vm-protocol` decoder:
   UTF-16 surrogates rather than allowing `TextEncoder` replacement.
 - Every numeric field is validated at runtime as an integer in its wire range.
   The API rejects strings, booleans, fractions, `NaN`, infinities, and
-  out-of-range numbers; it does not coerce.
+  out-of-range numbers, and rejects `BigInt` without conversion; it does not
+  coerce.
 - Optional session/TCP numbers use defaults only when omitted or `undefined`;
   explicit `null` is invalid. TCP connection validates every local option and
   the complete encoded HELLO payload size before opening the caller-supplied
@@ -152,8 +153,13 @@ header, CRC, flags, length, and payload-size rejection; HELLO/PING field type,
 range, UTF-8, BOM, and surrogate boundaries; fragmented TCP replies; wrong
 response ID/type/direction; overlapping requests; timeout; EOF; and close while
 reading. Local TCP tests bind only to loopback and assert bounded completion and
-socket cleanup. Mutations of named expectations and guarded branches must be
-shown to fail. Fuzzing is deferred.
+socket cleanup. Package BUILD runs
+`python3 ../../../scripts/board_vm_typescript_input_controls.py .` after the
+positive suite. This external controller uses the repository process-tree
+supervisor, compiles bounded isolated source mutants, and accepts only the
+intended named TAP assertion as a semantic failure. The controller is a
+build-time input outside the npm package, not runtime authority. Fuzzing is
+deferred.
 
 Coverage is reported for package source only, with tested and total line counts
 and branch coverage where available. The hard floor is greater than 80%; target
@@ -171,7 +177,10 @@ account for the complete registry-v2 ID set and local hazards, retaining open
 gaps; check results and source hashes belong to the exact-head PR receipt.
 The `required_capabilities` manifest declares the network connect/DNS access
 used by the explicit TCP adapter and test-only read access to the shared fixture.
-No exemption or verification-tier claim is made.
+The package source analyzer does not scan the repository-level mutant
+controller; its source and process-tree supervisor are exact build-tool inputs
+instead. This is an analyzer scope limit, not a runtime capability claim. No
+exemption or verification-tier claim is made.
 
 ## Later slice (03b)
 
