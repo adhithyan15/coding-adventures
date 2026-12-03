@@ -22,6 +22,11 @@ for {
 }
 ```
 
+`Open` retains the strict fragment-type and zero-trailer policy. The opt-in
+`OpenForReplay` uses the same single checked read and returns a replay cursor
+that preserves checksum-qualified raw types and accepts any short trailer at a
+complete block. Higher layers can interpret those physical facts.
+
 The caller must keep the selected file view stable for the call. A successful
 open copies bytes into the cursor's private observation. Read and physical
 format errors retain the lower packages' exact sentinels. This package does

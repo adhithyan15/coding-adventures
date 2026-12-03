@@ -8,7 +8,7 @@ require (
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-log-fragment v0.0.0
 )
 
-require github.com/adhithyan15/coding-adventures/code/packages/go/storage-crc32c v0.0.0 // indirect
+require github.com/adhithyan15/coding-adventures/code/packages/go/storage-crc32c v0.0.0
 
 replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-exact-read-at => ../storage-exact-read-at
 

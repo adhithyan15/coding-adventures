@@ -2,6 +2,7 @@ package storageleveldblogreadblock
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"io"
 	"math"
@@ -9,6 +10,7 @@ import (
 	"sync"
 	"testing"
 
+	storagecrc32c "github.com/adhithyan15/coding-adventures/code/packages/go/storage-crc32c"
 	storageexactreadat "github.com/adhithyan15/coding-adventures/code/packages/go/storage-exact-read-at"
 	storageleveldblogblockcursor "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-log-block-cursor"
 	storageleveldblogfragment "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-log-fragment"
@@ -254,6 +256,171 @@ func TestOpenAtSignedFileCeilingUsesBoundedRequest(t *testing.T) {
 	if err != nil || cursor.Offset() != lastAligned || len(reader.calls) != 1 || reader.calls[0].length != int(remaining) {
 		t.Fatalf("signed-ceiling Open=(offset %d, err %v), calls=%v", cursor.Offset(), err, reader.calls)
 	}
+}
+
+func TestOpenForReplayKeepsRawTypeAndContinuesThroughOneCheckedRead(t *testing.T) {
+	raw := referenceRawFrame(255, []byte("unknown"))
+	known := referenceFrame(storageleveldblogfragment.Full, []byte("known"))
+	image := append(append([]byte(nil), raw...), known...)
+	reader := &scriptedReader{image: image, count: -2}
+	cursor, err := OpenForReplay(reader, int64(len(image)), 0)
+	if err != nil || len(reader.calls) != 1 || reader.calls[0] != (readCall{offset: 0, length: len(image)}) {
+		t.Fatalf("replay open=(%+v,%v), calls=%v", cursor, err, reader.calls)
+	}
+	first, ok, err := cursor.Next()
+	if err != nil || !ok || first.Offset != 0 || first.Fragment.Type != 255 || !bytes.Equal(first.Fragment.Payload, []byte("unknown")) {
+		t.Fatalf("raw frame=(%+v,%v,%v)", first, ok, err)
+	}
+	second, ok, err := cursor.Next()
+	if err != nil || !ok || second.Offset != int64(len(raw)) || second.Fragment.Type != storageleveldblogfragment.Full || !bytes.Equal(second.Fragment.Payload, []byte("known")) {
+		t.Fatalf("following frame=(%+v,%v,%v)", second, ok, err)
+	}
+	if item, ok, err := cursor.Next(); item.Offset != 0 || ok || err != nil {
+		t.Fatalf("replay exhausted=(%+v,%v,%v)", item, ok, err)
+	}
+
+	strictReader := &scriptedReader{image: image, count: -2}
+	strict, err := Open(strictReader, int64(len(image)), 0)
+	if err != nil || len(strictReader.calls) != 1 {
+		t.Fatalf("strict open=(%+v,%v), calls=%v", strict, err, strictReader.calls)
+	}
+	if item, ok, err := strict.Next(); item.Offset != 0 || ok || err != storageleveldblogfragment.ErrInvalidType {
+		t.Fatalf("strict raw frame=(%+v,%v,%v)", item, ok, err)
+	}
+}
+
+func TestOpenForReplayUsesReplayCursorForNonzeroFullBlockTrailer(t *testing.T) {
+	const trailer = 3
+	payload := bytes.Repeat([]byte{0x5a}, storageleveldblogfragment.BlockBytes-storageleveldblogfragment.HeaderBytes-trailer)
+	frame := referenceRawFrame(255, payload)
+	image := append(frame, 1, 2, 3)
+	reader := &scriptedReader{image: image, count: -2}
+	cursor, err := OpenForReplay(reader, int64(len(image)), 0)
+	if err != nil || len(reader.calls) != 1 || reader.calls[0] != (readCall{offset: 0, length: storageleveldblogfragment.BlockBytes}) {
+		t.Fatalf("replay open=(%+v,%v), calls=%v", cursor, err, reader.calls)
+	}
+	item, ok, err := cursor.Next()
+	if err != nil || !ok || item.Fragment.Type != 255 || !bytes.Equal(item.Fragment.Payload, payload) {
+		t.Fatalf("replay frame=(%+v,%v,%v)", item, ok, err)
+	}
+	if item, ok, err := cursor.Next(); item.Offset != 0 || ok || err != nil || cursor.Offset() != storageleveldblogfragment.BlockBytes {
+		t.Fatalf("replay trailer=(%+v,%v,%v), offset=%d", item, ok, err, cursor.Offset())
+	}
+
+	strictReader := &scriptedReader{image: image, count: -2}
+	strict, err := Open(strictReader, int64(len(image)), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if item, ok, err := strict.Next(); item.Offset != 0 || ok || err != storageleveldblogfragment.ErrInvalidType {
+		t.Fatalf("strict raw type=(%+v,%v,%v)", item, ok, err)
+	}
+}
+
+func TestOpenForReplayPreservesPreflightReadOwnershipAndEmptyEOF(t *testing.T) {
+	const block = int64(storageleveldblogfragment.BlockBytes)
+	reader := &scriptedReader{count: -2}
+	for _, tc := range []struct {
+		name  string
+		read  io.ReaderAt
+		size  int64
+		start int64
+		want  error
+	}{
+		{"nil", nil, -1, -1, storageexactreadat.ErrNilReader},
+		{"negative-size", reader, -1, -1, ErrNegativeFileSize},
+		{"invalid-start", reader, 1, -1, storageleveldblogblockcursor.ErrInvalidBlockStart},
+		{"past-eof", reader, block - 1, block, ErrBlockPastEOF},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cursor, err := OpenForReplay(tc.read, tc.size, tc.start)
+			if cursor.Offset() != 0 || err != tc.want || len(reader.calls) != 0 {
+				t.Fatalf("OpenForReplay=(%d,%v), calls=%v, want %v", cursor.Offset(), err, reader.calls, tc.want)
+			}
+		})
+	}
+	cursor, err := OpenForReplay(reader, block, block)
+	if err != nil || cursor.Offset() != block || len(reader.calls) != 0 {
+		t.Fatalf("empty replay EOF=(%d,%v), calls=%v", cursor.Offset(), err, reader.calls)
+	}
+
+	frame := referenceRawFrame(250, []byte("detached"))
+	ownedReader := &scriptedReader{image: frame, count: -2}
+	owned, err := OpenForReplay(ownedReader, int64(len(frame)), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clear(frame)
+	item, ok, err := owned.Next()
+	if err != nil || !ok || item.Fragment.Type != 250 || !bytes.Equal(item.Fragment.Payload, []byte("detached")) {
+		t.Fatalf("detached replay=(%+v,%v,%v)", item, ok, err)
+	}
+}
+
+func TestOpenForReplayForwardsExactReadFailures(t *testing.T) {
+	joined := errors.Join(io.EOF, errDevice)
+	for _, outcome := range []struct {
+		name  string
+		count int
+		err   error
+		want  error
+	}{
+		{"short-nil", 2, nil, storageexactreadat.ErrShortRead},
+		{"partial-device", 2, errDevice, errDevice},
+		{"full-device", storageleveldblogfragment.HeaderBytes, errDevice, errDevice},
+		{"exact-eof", storageleveldblogfragment.HeaderBytes, io.EOF, nil},
+		{"joined-eof-device", storageleveldblogfragment.HeaderBytes, joined, joined},
+	} {
+		t.Run(outcome.name, func(t *testing.T) {
+			reader := &scriptedReader{count: outcome.count, readError: outcome.err, fillBefore: true}
+			cursor, err := OpenForReplay(reader, storageleveldblogfragment.HeaderBytes, 0)
+			if len(reader.calls) != 1 || reader.calls[0] != (readCall{offset: 0, length: storageleveldblogfragment.HeaderBytes}) {
+				t.Fatalf("calls=%v", reader.calls)
+			}
+			if outcome.want == nil {
+				if err != nil || cursor.Offset() != 0 {
+					t.Fatalf("accepted EOF=(%d,%v)", cursor.Offset(), err)
+				}
+				return
+			}
+			if cursor.Offset() != 0 || err != outcome.want {
+				t.Fatalf("failure=(%d,%v), want exact %v", cursor.Offset(), err, outcome.want)
+			}
+		})
+	}
+}
+
+func FuzzOpenReplayBlock(f *testing.F) {
+	f.Add(uint16(0), uint16(1), []byte{0, 0, 0, 0, 0, 0, 0})
+	f.Add(uint16(1), uint16(0), []byte{})
+	f.Add(uint16(2), uint16(storageleveldblogfragment.BlockBytes), make([]byte, storageleveldblogfragment.BlockBytes))
+	f.Fuzz(func(t *testing.T, rawStart, rawSize uint16, image []byte) {
+		if len(image) > storageleveldblogfragment.BlockBytes*2 {
+			t.Skip()
+		}
+		start := int64(rawStart) * storageleveldblogfragment.BlockBytes
+		fileSize := int64(rawSize) * storageleveldblogfragment.BlockBytes
+		reader := &scriptedReader{image: image, count: -2}
+		cursor, err := OpenForReplay(reader, fileSize, start)
+		if err != nil {
+			if cursor.Offset() != 0 {
+				t.Fatalf("refusal leaked cursor offset %d: %v", cursor.Offset(), err)
+			}
+			return
+		}
+		if cursor.Offset() != start {
+			t.Fatalf("cursor start=%d want=%d", cursor.Offset(), start)
+		}
+	})
+}
+
+func referenceRawFrame(rawType byte, payload []byte) []byte {
+	frame := make([]byte, storageleveldblogfragment.HeaderBytes+len(payload))
+	binary.LittleEndian.PutUint16(frame[4:6], uint16(len(payload)))
+	frame[6] = rawType
+	copy(frame[storageleveldblogfragment.HeaderBytes:], payload)
+	binary.LittleEndian.PutUint32(frame[:4], storagecrc32c.Mask(storagecrc32c.Checksum(frame[6:])))
+	return frame
 }
 
 func referenceFrame(typ storageleveldblogfragment.Type, payload []byte) []byte {

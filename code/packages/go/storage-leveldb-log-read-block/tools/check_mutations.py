@@ -55,3 +55,19 @@ mutation(
     "TestOpenReadsOneByteFullBlockAndLateShortBlock",
     "caps-multi-block-file",
 )
+
+mutation(
+    "replay-opener-selects-replay-cursor",
+    "return open(reader, fileSize, blockStart, storageleveldblogblockcursor.NewForReplay)",
+    "return open(reader, fileSize, blockStart, storageleveldblogblockcursor.New)",
+    "TestOpenForReplayKeepsRawTypeAndContinuesThroughOneCheckedRead",
+    "raw frame=",
+)
+
+mutation(
+    "strict-opener-retains-strict-cursor",
+    "return open(reader, fileSize, blockStart, storageleveldblogblockcursor.New)",
+    "return open(reader, fileSize, blockStart, storageleveldblogblockcursor.NewForReplay)",
+    "TestOpenForReplayKeepsRawTypeAndContinuesThroughOneCheckedRead",
+    "strict raw frame=",
+)
