@@ -1,0 +1,215 @@
+// Package storageleveldblogreplaystream replays checked LevelDB physical
+// fragments into bounded logical records.
+package storageleveldblogreplaystream
+
+import (
+	"io"
+
+	storageexactreadat "github.com/adhithyan15/coding-adventures/code/packages/go/storage-exact-read-at"
+	storageleveldblogblockcursor "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-log-block-cursor"
+	storageleveldblogfragment "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-log-fragment"
+	storageleveldblogreadblock "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-log-read-block"
+	storageleveldblogreplayphysicalfault "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-log-replay-physical-fault"
+	storageleveldblogreplayrecords "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-log-replay-records"
+)
+
+// ReportKind distinguishes physical corruption reports from logical drops.
+type ReportKind uint8
+
+const (
+	PhysicalBadLength ReportKind = iota
+	PhysicalChecksum
+	LogicalDrop
+)
+
+// Report is one physical or logical corruption observation.
+type Report struct {
+	Kind   ReportKind
+	Offset int64
+	Bytes  uint64
+	Reason storageleveldblogreplayrecords.DropReason
+}
+
+// Record is one detached complete logical record at its original file offset.
+type Record struct {
+	Offset int64
+	Bytes  []byte
+}
+
+// Reader replays one stable ReaderAt. Calls must be serialized, the value must
+// remain in place after first use, and the report callback must not reenter it.
+type Reader struct {
+	source        io.ReaderAt
+	fileSize      int64
+	offset        int64
+	blockStart    int64
+	observedBytes int
+	cursor        storageleveldblogblockcursor.Cursor
+	cursorActive  bool
+	replayer      storageleveldblogreplayrecords.Replayer
+	report        func(Report)
+	sticky        error
+}
+
+// New validates the reader, declared file size, and logical record cap without
+// reading. The caller must keep the selected file view stable during replay.
+func New(reader io.ReaderAt, fileSize int64, maxRecordBytes int, report func(Report)) (Reader, error) {
+	if reader == nil {
+		return Reader{}, storageexactreadat.ErrNilReader
+	}
+	if fileSize < 0 {
+		return Reader{}, storageleveldblogreadblock.ErrNegativeFileSize
+	}
+	replayer, err := storageleveldblogreplayrecords.New(maxRecordBytes)
+	if err != nil {
+		return Reader{}, err
+	}
+	return Reader{source: reader, fileSize: fileSize, replayer: replayer, report: report}, nil
+}
+
+// Offset returns the next physical position, the attempted block after a
+// source refusal, or the declared file end after normal exhaustion.
+func (reader *Reader) Offset() int64 {
+	if reader == nil {
+		return 0
+	}
+	return reader.offset
+}
+
+// Next returns one complete logical record. It does not read another block
+// after completing a record in the current one.
+func (reader *Reader) Next() (Record, bool, error) {
+	if reader == nil || reader.source == nil {
+		return Record{}, false, nil
+	}
+	if reader.sticky != nil {
+		return Record{}, false, reader.sticky
+	}
+	if reader.offset == reader.fileSize {
+		reader.finish()
+		return Record{}, false, nil
+	}
+
+	for {
+		if !reader.cursorActive {
+			if err := reader.openBlock(); err != nil {
+				return Record{}, false, reader.fail(err)
+			}
+		}
+
+		item, ok, err := reader.cursor.Next()
+		if err != nil {
+			if result, reportErr := reader.handlePhysicalFault(err); reportErr != nil {
+				return Record{}, false, reader.fail(reportErr)
+			} else if result {
+				if reader.offset == reader.fileSize {
+					return Record{}, false, nil
+				}
+				continue
+			}
+			return Record{}, false, nil
+		}
+		if !ok {
+			reader.advanceBlock()
+			if reader.offset == reader.fileSize {
+				return Record{}, false, nil
+			}
+			continue
+		}
+
+		reader.offset = reader.cursor.Offset()
+		outcome, err := reader.replayer.Feed(item.Offset, item.Fragment)
+		if err != nil {
+			reader.offset = item.Offset
+			return Record{}, false, reader.fail(err)
+		}
+		reader.emitLogical(item.Offset, outcome.Drop)
+		if outcome.Complete {
+			return Record{Offset: outcome.Offset, Bytes: outcome.Bytes}, true, nil
+		}
+	}
+}
+
+func (reader *Reader) openBlock() error {
+	reader.offset = reader.blockStart
+	cursor, err := storageleveldblogreadblock.OpenForReplay(reader.source, reader.fileSize, reader.blockStart)
+	if err != nil {
+		return err
+	}
+	remaining := reader.fileSize - reader.blockStart
+	readLength := remaining
+	if readLength > int64(storageleveldblogfragment.BlockBytes) {
+		readLength = int64(storageleveldblogfragment.BlockBytes)
+	}
+	reader.observedBytes = int(readLength)
+	reader.cursor = cursor
+	reader.cursorActive = true
+	return nil
+}
+
+func (reader *Reader) handlePhysicalFault(fault error) (bool, error) {
+	faultOffset := reader.cursor.Offset()
+	reader.offset = faultOffset
+	decision, err := storageleveldblogreplayphysicalfault.Classify(reader.blockStart, reader.observedBytes, faultOffset, fault)
+	if err != nil {
+		return false, err
+	}
+	switch decision.Action {
+	case storageleveldblogreplayphysicalfault.EndOfFile:
+		reader.finish()
+		return false, nil
+	case storageleveldblogreplayphysicalfault.SkipBlock:
+		drop := reader.replayer.BadPhysical()
+		reader.emitLogical(faultOffset, drop)
+		reader.advanceBlock()
+		return true, nil
+	case storageleveldblogreplayphysicalfault.ReportBadLength:
+		reader.emit(Report{Kind: PhysicalBadLength, Offset: faultOffset, Bytes: uint64(decision.DropBytes)})
+	case storageleveldblogreplayphysicalfault.ReportChecksum:
+		reader.emit(Report{Kind: PhysicalChecksum, Offset: faultOffset, Bytes: uint64(decision.DropBytes)})
+	default:
+		return false, storageleveldblogreplayphysicalfault.ErrUnexpectedFault
+	}
+	drop := reader.replayer.BadPhysical()
+	reader.emitLogical(faultOffset, drop)
+	reader.advanceBlock()
+	return true, nil
+}
+
+func (reader *Reader) advanceBlock() {
+	reader.cursorActive = false
+	reader.cursor = storageleveldblogblockcursor.Cursor{}
+	if reader.fileSize-reader.blockStart <= int64(storageleveldblogfragment.BlockBytes) {
+		reader.finish()
+		return
+	}
+	reader.blockStart += int64(storageleveldblogfragment.BlockBytes)
+	reader.offset = reader.blockStart
+}
+
+func (reader *Reader) finish() {
+	reader.replayer.End()
+	reader.cursorActive = false
+	reader.cursor = storageleveldblogblockcursor.Cursor{}
+	reader.offset = reader.fileSize
+}
+
+func (reader *Reader) emitLogical(offset int64, drop storageleveldblogreplayrecords.Drop) {
+	if drop.Reason == storageleveldblogreplayrecords.NoDrop {
+		return
+	}
+	reader.emit(Report{Kind: LogicalDrop, Offset: offset, Bytes: drop.Bytes, Reason: drop.Reason})
+}
+
+func (reader *Reader) emit(report Report) {
+	if reader.report != nil {
+		reader.report(report)
+	}
+}
+
+func (reader *Reader) fail(err error) error {
+	reader.sticky = err
+	reader.cursorActive = false
+	reader.cursor = storageleveldblogblockcursor.Cursor{}
+	return err
+}
