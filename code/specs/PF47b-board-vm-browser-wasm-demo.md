@@ -601,6 +601,87 @@ same-origin worker, actual-browser CSP/network tests, cancellation, and static
 portfolio embedding; (D) hosted page/worker response-header observation. The
 native crate alone earns no WASM, browser, site, or hosted-demo claim.
 
+### 8.1.2 Native Stage A2 public-input and constructor controls
+
+Stage A2 closes two verification gaps in the native adapter without changing
+its public API or adding a test-only transport hook.
+
+The public integration test in `code/packages/rust/board-vm-browser/tests/native_behavior.rs`
+constructs `BrowserBoard` through
+`BrowserBoard::new()`, then calls `run_blink` with literal budgets `0`,
+`1_001`, and `u16::MAX`. Each call must return exactly
+`DemoError::InvalidInstructionBudget`. On the same board, a subsequent
+`run_blink(1)` must succeed and match the independent budget-1 oracle: one
+instruction, `Running` RUN status, `Stopped` STOP status, zero reported open
+handles, zero close events, an empty normalized event trace, and zero virtual
+elapsed delta. It then calls public `reset()` and verifies that
+`run_blink(3)` succeeds with exactly a `GpioOpen { pin: 13, mode: Output }`
+followed by `GpioClose { pin: 13 }`, one reported close event, zero reported
+open handles, and normal RUN/STOP statuses. These follow-on assertions make stale
+protocol/HAL effects from rejected budgets visible without inspecting private
+transport state. The existing in-crate dispatched-frame counter remains a
+separate private unit witness; it is not presented as public API evidence.
+Expected error variants, event values, and sequence are literal contract
+values, not values inferred from the subject implementation. The existing
+all-budgets independent oracle remains unchanged.
+
+The disposable constructor-control test is named
+`public_constructor_rejects_bad_caps_with_descriptor_mismatch` and is added
+only to `code/packages/rust/board-vm-browser/tests/constructor_descriptor_control.rs`
+inside each isolated copy. It contains only the public constructor call and
+the literal expected typed error; it cannot inspect `BrowserTransport`, the
+loopback's internal descriptor structure, or private adapter state.
+
+Constructor validation also receives a two-layer source-bound control. In an
+isolated copy of the exact qualified package/dependency source closure, a
+dependency fixture changes one required CAPS tuple while keeping the CAPS
+wire response well-formed and decodable (for example, change only the flags
+for `gpio.open` from bytecode-callable to protocol-feature). A control-only
+integration test calls the public `BrowserBoard::new()` and asserts exactly
+`Err(DemoError::DescriptorMismatch)`. The fixture edit must not change the
+subject assertion or derive its expected error from the descriptor bytes.
+This proves that the dependency can deliver a bad peer and that the subject
+constructor rejects it with the specified typed error.
+
+The subject-guard control uses that same bad-peer fixture and the same
+control-only integration test, but applies a separately identified mutation
+to the subject constructor that bypasses the CAPS `descriptor_matches`
+rejection. The expected `DescriptorMismatch` assertion must then fail by
+observing that construction succeeds. A failure caused only by the malformed
+dependency fixture, compilation, or setup does not count as a killed subject
+control. Record the unmodified subject pass and the guard-bypass failure as
+separate named outcomes. The negative fixture and subject mutation are
+confined to hash-recorded disposable copies; canonical package source and
+public constructor behavior remain unmodified.
+
+Before either control is applied, record the exact Git revision, workspace
+`Cargo.toml` and `Cargo.lock`, the `board-vm-browser` package source and
+manifest, and every path dependency source/manifest used by its resolved
+locked package graph. At the reviewed native-stage graph this means the
+`board-vm-ir`, `board-vm-client`, `board-vm-host`, `board-vm-loopback`,
+`board-vm-protocol`, and `board-vm-runtime` package manifests and compiled
+source, plus `board-vm-browser`; `board-vm-client` and `board-vm-loopback`
+reuse members of that same set. Confirm this exact set from locked host-target
+Cargo resolution on the tested head instead of assuming it remains stable.
+Include any build script, generated source input, target-specific config, or
+additional dependency if actual Cargo resolution/build commands use one.
+Each control receipt records the per-file source hashes,
+the single intentional fixture or subject mutation, target directory, Rust
+toolchain identity, exact command, process status, and raw output. Build and
+test the control copies with the repository's existing locked package
+recipes; keep separate target directories for the baseline, malformed-peer
+fixture, and subject-guard mutant. The constructor control test is injected
+only into each disposable copy because the canonical in-process peer has a
+valid descriptor; do not add an impossible public injection API merely to
+make the fixture selectable. Review the named error assertion itself and
+confirm that the guard-bypass run reaches and fails it.
+
+Stage A2 reports the measured production-source coverage for the exact final
+head and test command, including line/region denominators and any uncovered
+branches. These cases close only the named public validation and constructor
+guard gaps; they do not establish browser, WASM, physical-board, or exhaustive
+package coverage.
+
 ## 9. Explicit non-goals
 
 - Replacing, merging with, or changing the terminal `sim://` endpoint (PF-047a).
