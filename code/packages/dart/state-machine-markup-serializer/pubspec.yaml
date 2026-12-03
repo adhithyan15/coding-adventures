@@ -1,0 +1,18 @@
+name: coding_adventures_state_machine_markup_serializer
+version: 0.1.0
+description: State Machine Markup writer for typed state-machine definitions. Dart lane of state-machine-markup-serializer.
+repository: https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/dart/state-machine-markup-serializer
+publish_to: none
+
+environment:
+  sdk: ^3.0.0
+
+dependencies:
+  coding_adventures_state_machine:
+    path: ../state-machine
+
+dev_dependencies:
+  test: ^1.24.0
+  coverage: ^1.6.0
+  coding_adventures_pbt:
+    path: ../pbt
