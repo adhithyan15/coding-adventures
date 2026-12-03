@@ -1,6 +1,6 @@
 """Basic tests for the WASM execution engine."""
 
-import pytest
+import _harness as pytest
 from wasm_types import FuncType, FunctionBody, GlobalType, ValueType
 
 from wasm_execution import (
