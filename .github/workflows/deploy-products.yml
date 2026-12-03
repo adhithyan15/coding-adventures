@@ -209,6 +209,8 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
+    # Bounds the Pages live-check wait below (about 30 min) plus the publish.
+    timeout-minutes: 60
     permissions:
       contents: write
     concurrency:
@@ -268,7 +270,7 @@ jobs:
           test -s "$RUNNER_TEMP/preserved-urls.txt"
           failed=0
           while IFS= read -r url; do
-            if curl -sfI --location --retry 90 --retry-delay 20 --retry-all-errors --retry-all-errors --max-time 20 "$url" > /dev/null; then
+            if curl -sfI --location --retry 6 --retry-delay 10 --retry-all-errors --max-time 20 "$url" > /dev/null; then
               echo "ok   $url"
             else
               echo "FAIL $url"

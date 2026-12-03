@@ -179,6 +179,8 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
+    # Bounds the Pages live-check wait below (about 30 min) plus the publish.
+    timeout-minutes: 60
     permissions:
       contents: write
     concurrency:
