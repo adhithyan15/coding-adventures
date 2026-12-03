@@ -1,0 +1,217 @@
+# BVMS-58 — macOS BLE write completion and error precedence
+
+## Status and scope
+
+This document is a design proposal for `board-vm-bluetooth`. No implementation
+change is authorized until root and Astra review this spec. It addresses an
+observed source ordering defect in the macOS CoreBluetooth write-completion
+path. It does not change BLE deadline values or arithmetic (BVMS-52), UUID
+validation or selection rules (BVMS-59), notification admission and buffering
+(BVMS-50), or callback ownership and ABI requirements (BVMS-53).
+
+The proposal preserves the public Rust API and error variants. It does not
+claim behavior of a physical peripheral, CoreBluetooth's internal write queue,
+delivery timing, or radio failures beyond a synthetic native callback. The
+no-radio runner has not yet been executed on macOS.
+
+## Source finding
+
+`MacosCoreBluetoothBleLink::write_characteristic` sets
+`pending_write = true`, sends `writeValue:forCharacteristic:type:`, and waits
+with the ready predicate `!pending_write`. In
+`peripheral_did_write_value`, a selected callback with a non-nil `NSError`
+records `error_message`, then clears `pending_write`. In `wait_until_io`, the
+current status order is notification terminal error, ready predicate, then the
+one-shot `error_message` check.
+
+For a failed write completion, clearing `pending_write` makes the link ready
+before the waiter checks the callback error. The write therefore returns
+success and leaves the error to be consumed by a later I/O operation. This
+misattributes a failed write and can report a successful command that
+CoreBluetooth explicitly failed.
+
+## Write-flight identity and state
+
+CoreBluetooth's registered `peripheral:didWriteValueForCharacteristic:error:`
+selector reports a peripheral, characteristic, and optional error; it carries
+no write-operation token. Assign a monotonically increasing, checked local
+`WriteFlightId` to each accepted `writeValue` send and allow only one live
+flight per link. The callback associates with the sole active flight only
+after the currently selected peripheral and write characteristic match.
+Never wrap or reuse a flight ID within a link; if the checked counter cannot
+advance, refuse the write with the existing `BluetoothTransportError::Link`
+before sending it.
+
+Model a flight with these states:
+
+| State | Meaning | Next write allowed? |
+|---|---|---|
+| `Idle` | No native write is outstanding | Yes |
+| `Waiting(id)` | A caller is waiting for this send's completion | No |
+| `Abandoned(id)` | The caller returned before CoreBluetooth completed the send | No |
+| `Completed(id, result)` | One matching callback completed a waiting flight; its writer has not consumed the result | No |
+
+The callback must claim the current flight before any optional foreign
+diagnostic call so nested duplicate callbacks cannot complete the same flight
+twice. Prefer not to call `NSError.localizedDescription` in this path: the
+public transport API maps write failure to `BluetoothTransportError::Link`,
+and the current internal description is discarded by that mapping. A typed
+`Success`/`Failure` outcome avoids unnecessary foreign reentry and preserves
+the actual information exposed to callers. If a future implementation retains
+private diagnostics, it must hold no Rust state borrow over the getter, retain
+the callback receiver as required by BVMS-53, and revalidate registration,
+selected identities, and the same flight ID before committing.
+
+## Contract
+
+1. **Validate before admission.** Before retaining selected objects or creating
+   `NSData`, refuse a mismatched write UUID, sticky notification overflow, a
+   previously latched non-write callback error, or a non-idle write flight.
+   Snapshot the registered state, selected peripheral, and write characteristic
+   under a short borrow. After every retain/allocation/foreign call that can
+   reenter, revalidate registration, both selected object identities, the
+   error/overflow state, and that the flight slot remains idle. On refusal,
+   release every local +1; do not leave a reserved-but-unsent flight. If state
+   reservation fails, release the retained peripheral, characteristic, and
+   data before returning `Link`.
+2. **Reserve immediately before sending.** With no Rust borrow live across
+   `writeValue:forCharacteristic:type:`, allocate the next checked flight ID
+   and install `Waiting(id)` in one short state operation immediately before
+   the native send. A synchronous delegate callback during that send completes
+   this same flight. The public `write_characteristic` waits only for this ID.
+3. **Treat callback completion as a result, not just readiness.** A matching
+   registered callback with `error == NIL` completes the sole active flight
+   successfully. A matching callback with a non-nil error completes it with
+   failure. Both settle the active flight; failure must never become success
+   merely because the pending marker was cleared. The error detail is not
+   exposed; a failure maps to `BluetoothTransportError::Link`, then to
+   `TransportError::Io`. Do not add a public enum variant or change trait
+   signatures.
+4. **Check callback identity first.** Wrong peripheral, wrong characteristic,
+   no registered state, and no active flight are ignored before any error
+   processing. They do not settle a flight or write to the generic
+   `error_message` slot. A completed flight can be settled only once; later
+   callbacks observed while the flight is idle are ignored.
+5. **Keep write errors with their writer.** Store the completion outcome under
+   its `WriteFlightId`. The waiting writer consumes exactly its own outcome:
+   success returns `Ok(())`; failure returns `Link`. A write failure must not
+   become a generic one-shot error that a later read or write consumes. If the
+   writer has already abandoned the flight, discard the eventual success or
+   error and clear that old flight without affecting later operations.
+6. **Preserve status precedence.** During the write wait, a callback-state
+   borrow conflict returns `Link` first. Sticky notification queue overflow
+   remains next and returns its stored terminal error (`FrameTooLarge`), even
+   if the write callback is ready or failed. A matching write failure returns
+   `Link` before any ready predicate. General callback errors retain their
+   existing first-error-wins, one-shot custody and are checked before
+   readiness. Only a successful completion for the waiting ID returns
+   `Ok(())`; otherwise the loop remains pending.
+7. **Define every wait exit.** If a waiter exits without consuming a matching
+   completion because of deadline, run-loop/pump error, borrow conflict,
+   terminal notification overflow, or a general callback error, change the
+   still-registered flight from `Waiting(id)` to `Abandoned(id)` before
+   returning. If a higher-priority error wins after a completion was recorded,
+   discard that matching `Completed(id, result)` instead of leaking it to a
+   later operation. On registration detachment, do not mutate detached state;
+   teardown invalidates the entire flight with the registration. Keep an
+   abandoned flight occupied so a later write cannot overtake it. A late
+   matching success or failure drains the abandoned flight and discards its
+   result. If no callback arrives, the link cannot send another write until it
+   is dropped. The deadline value and when it expires remain BVMS-52 concerns.
+8. **Do not misclassify disconnect as write completion.** A selected
+   `didDisconnectPeripheral` callback, whether its `NSError` is nil or
+   non-nil, is not a write-completion token. It must not mark the write
+   successful or permit a later write to reuse the flight while the original
+   completion could still arrive. Existing disconnect error mapping and
+   deadline behavior remain unchanged; the write waiter abandons on its normal
+   existing exit. Drop/cancellation clears the delegate registration and
+   invalidates the entire old flight. Reopening constructs a fresh state and
+   registration; old callbacks through the old delegate see a cleared `_state`
+   and cannot touch the new state.
+
+The selector contains no operation ID. The single-flight rule prevents a new
+write from overlapping a callback that has not yet settled the previous write.
+It cannot distinguish a duplicate old callback delivered after a later write
+has begun, nor a stale callback that CoreBluetooth routes through a new
+delegate with the same peripheral/characteristic identities. Do not claim
+arbitrary duplicate or cross-registration callback correlation. The contract
+assumes CoreBluetooth delivers at most one completion callback for each
+with-response write through the live registration that submitted it.
+
+## Evidence required before implementation
+
+### Platform-independent production helper
+
+Factor the flight-state transitions into a small private helper used by the
+CoreBluetooth adapter. Linux tests must exercise that same helper for:
+
+- checked ID allocation, one active flight, and refusal to begin a second;
+- success and failure completion for the current waiting ID, consumed only by
+  that ID's writer;
+- timeout/abort changing `Waiting` to `Abandoned`, rejection of a second send,
+  and late success/error draining without leaking into reads or new writes;
+- mismatched/stale completion being ignored, completion being claimed once,
+  and fresh registration state starting with no old flight; and
+- borrow-conflict, sticky queue overflow, callback error, successful
+  completion, ready, and pending precedence.
+
+These tests establish the bounded Rust flight/precedence model only; they do
+not exercise Objective-C dispatch or prove CoreBluetooth ordering.
+
+### Source-bound no-radio controls
+
+The opt-in `macos-no-radio-tests` runner must invoke the actual registered
+`peripheral:didWriteValueForCharacteristic:error:` IMP and exercise the
+production write path with synthetic Objective-C objects. It must not create
+a `CBCentralManager`, scan, connect, or access physical Bluetooth hardware.
+
+- A synthetic `writeValue:forCharacteristic:type:` send dispatches a matching
+  successful callback and the public write returns `Ok(())`.
+- A synthetic failed completion uses a non-nil `NSError` and the public write
+  returns exactly `BluetoothTransportError::Link`, not success. A hostile
+  `localizedDescription` test method records that the write path does not call
+  it when private error detail is not used.
+- Wrong-peripheral, wrong-characteristic, detached, no-flight, and already
+  completed callbacks are ignored and do not settle a current flight.
+- Seed an abandoned flight A, call the public write path for B, and assert
+  there is no second native send. Dispatch A's late success and error in
+  separate fresh fixtures; each drains A without reporting A's result to B or
+  poisoning a later read. Then prove a new write can start after the late
+  callback drains A.
+- Dispatch selected disconnect callbacks with nil and non-nil `NSError` while
+  a flight is pending; neither is treated as a write completion. Drop clears
+  the old registration before cancellation, and an old delegate selector after
+  Drop cannot change any reopened link state.
+- Use a completion selector dispatch that reenters while the original send is
+  on the stack; assert no borrow conflict, double completion, or false success.
+- Keep sticky queue overflow ahead of write completion; a terminal queue error
+  wins even if the synthetic completion is ready.
+- Apply separate source mutants in owned copies: ready-before-write-error,
+  dropping the callback failure, allowing a new send while A is abandoned, and
+  removing identity/flight guards. Each named no-radio or shared-helper control
+  must reject its corresponding mutation. A mutation restored in the candidate
+  checkout is not valid evidence.
+
+The synthetic selector suite can execute only on macOS. Apple cross-compilation
+and Linux tests are supporting evidence, not a substitute for running the
+registered Objective-C methods in the native no-radio harness. Do not claim
+physical BLE behavior or a deadline bound from these tests.
+
+## Compatibility and non-goals
+
+- A write that returns its existing timeout/error while CoreBluetooth still has
+  an outstanding flight leaves that flight abandoned. Subsequent writes fail
+  fast with the existing `Link` error until a matching completion drains the
+  old flight or the link is dropped. This prevents an old callback from being
+  assigned to a newer write; it does not change the original deadline value.
+- Reads remain independent of an abandoned write's eventual completion result.
+  Existing notification terminal overflow and general callback errors retain
+  their established behavior.
+- No write retry, cancellation command, reconnect policy, or new deadline
+  arithmetic is introduced. No operation-token correlation beyond the local
+  one-flight rule is claimed.
+- No changes to UUID validation, notification queue budgets, stream framing,
+  BVM01 protocol fields, `TransportError` variants, or public method signatures.
+- No physical Bluetooth, CoreBluetooth internal-buffer, native runtime, fuzz,
+  or memory-safety claim is implied by source review, Linux helper tests, or
+  cross-compilation.
