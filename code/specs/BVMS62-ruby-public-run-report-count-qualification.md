@@ -95,6 +95,13 @@ from distinct source copies with distinct extension targets, compare source
 hashes, and prove the candidate worktree remains unchanged. Do not use a max
 count in any mutant.
 
+Before compiling or invoking either source copy, record its full argv and cwd,
+the candidate and mutant source/test hashes, the unique Cargo target/output
+paths, and the exact Ruby/Cargo/Rust versions. Retain raw stdout, stderr, and
+exit status for the baseline and mutant processes. Hash both generated native
+extension binaries and bind each one to its source copy and target path; do not
+infer mutant activation from a nonzero status alone.
+
 ## Exact extension and source binding
 
 The package `BUILD` is the required recipe:
@@ -139,6 +146,11 @@ Acceptance requires all of the following on the reviewed exact source head:
   and Minitest suite;
 - loaded extension path/hash and source closure are recorded; and
 - the source tree remains unchanged by the mutation run.
+
+Retain the actual package `BUILD` argv/cwd/status/stdout/stderr, source and test
+hashes recorded before the run, loaded extension path/hash, and the bounded
+control's separate source/target/binary hashes and raw logs as the durable
+receipt.
 
 This does not establish Ruby raw decoding, every Ruby SDK call path, all
 allocation behavior, memory-exhaustion resistance, all FFI safety, platform ABI
