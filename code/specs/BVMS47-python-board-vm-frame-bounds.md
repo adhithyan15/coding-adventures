@@ -117,11 +117,15 @@ inactivity timeout must still hit the original deadline; progress does not
 restart it.
 
 - TCP computes one `time.monotonic()` deadline and sets the socket timeout to
-  the remaining duration before each read.
+  the remaining duration before each read. Before the next transaction's
+  `sendall`, restore its configured write timeout so a small leftover read
+  timeout from the previous response cannot unexpectedly govern a later send.
 - RFCOMM stream reads must wait for readiness using a timeout-capable stream
-  path, then read available bytes without blocking past the remaining deadline.
-  If the platform stream cannot provide bounded reads, fail with a typed
-  unsupported-timeout error instead of ignoring `timeout_ms`.
+  path, then read available bytes in nonblocking mode. On `EAGAIN`, wait again
+  using only the remaining deadline; do not allow readiness followed by a
+  blocking read to exceed it. If the platform stream cannot provide bounded
+  reads, fail with a typed unsupported-timeout error instead of ignoring
+  `timeout_ms`.
 - Native CoreBluetooth notification waits are outside this component. Their
   separate 5-second I/O timeout and pre-copy unbounded queue remain open; do
   not claim that Python's request deadline reaches that path.
@@ -196,7 +200,9 @@ Required bounded cases:
 4. Use a fake peer that sends bytes continuously at an interval shorter than
    the configured `timeout_ms`. Assert the whole-frame deadline fires within a
    small bounded wall-clock tolerance despite ongoing progress. Also cover a
-   silent peer and a partial-frame peer.
+   silent peer and a partial-frame peer. After a response completes near its
+   deadline, run a second transaction and confirm the previous reduced TCP
+   read timeout does not leak into its `sendall`.
 5. Run the same timeout and cap boundary cases for the RFCOMM stream path using
    a fake file/stream peer. Native BLE queue bounding and deadline propagation
    are explicitly not claimed by this component and require a separate review
