@@ -1,6 +1,6 @@
 # BVMS-47 — Bounded Python Board VM response framing
 
-**Status:** proposal; implementation requires separate review and authorization.
+**Status:** implemented candidate; scoped review and exact-head qualification pending.
 **Baseline:** `origin/main` at `fadfc8af314c619f4ad6d69bb70b8b4ad199ce18`.
 **Scope:** bounded receive framing and response deadlines in the Python Board VM
 host SDK's built-in TCP and stream-backed RFCOMM transports. The native BLE
