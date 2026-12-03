@@ -138,6 +138,47 @@ from the normal and coverage targets, and record the source and executable
 hashes and named failing oracle. These controls validate the scenario
 assertions; they are not product features or coverage exclusions.
 
+### Missing-port smoke refusals
+
+Exercise two additional public CLI behaviors with the actual binary and the
+same bounded owned-stub harness. Both scenarios set the paths for every
+invoked tool explicitly, omit `--upload`, run with an owned temporary working
+directory, and use no real tool, serial-device enumeration, bootloader touch,
+hardware, or port. The
+CLI performs its normal startup `rustup which --toolchain stable rustc` and
+`rustc -vV` resolver calls. In the print-only case, stubs are in read-only mode
+and reject any later invocation. In the execution case, only the exact build
+and objcopy vectors below are accepted; cargo/Arduino CLI invocations are
+logged and rejected. `fill_host_defaults` may inspect the isolated PATH for
+optional compiler executables, but this is filesystem lookup only; PATH
+contains only the owned stubs and no serial enumeration occurs.
+
+| Scenario | CLI setup and expected stub behavior | Required public result |
+| --- | --- | --- |
+| Print-only smoke with no port | Pass `--print-only --smoke` and explicit `--rustc`, `--target-dir`, `--objcopy`, and `--arduino-cli`; omit `--port` and `--upload`. Stubs permit only the two startup resolver lookups. | Exit 2; stderr contains `--port is required with --smoke` and usage; stdout is empty (no planned command is printed); log contains only `rustup which` and `rustc -vV`; no stage or other tool invocation occurs. |
+| Executed smoke with no port | Pass `--smoke` and explicit `--rustc`, `--target-dir`, `--objcopy`, and `--arduino-cli`; omit `--port` and `--upload`. In execute mode, build and explicit objcopy stubs return zero for their exact vectors. | Exit 2 after successful build and objcopy; stderr contains `--port is required with --smoke` and usage; log contains startup resolver calls, build, and objcopy only, in that order. Build and objcopy markers appear; no cargo smoke, Arduino CLI, bootloader touch, or serial path is invoked. |
+
+In each case, compare the entire ordered invocation log including argc and each
+argv field. The first test's expected log is exactly the two startup resolver
+records. The second test's expected log is those records followed by the
+existing exact build and objcopy records from the orchestration matrix. Also
+assert the expected status, diagnostic, usage, stdout/marker behavior, and that
+the sandbox contains no unexpected files. These are missing-port refusals,
+distinct from command-launch and stage-failure behavior above.
+
+Add isolated semantic controls for both assertions: (f) make `command_plan`
+omit smoke validation when `self.port` is absent (for example, condition the
+smoke addition on `self.port.is_some()`); the print-only test must detect the
+wrong success status, missing refusal, and planned-command output. (g) make
+`smoke_port_after_upload_output` return an empty port instead of `MissingPort`
+when no upload-discovered or configured port exists; the execution test must
+detect the unexpected cargo smoke invocation as its primary oracle and also
+retain the wrong child status and missing-port diagnostic observations. Run
+each mutant from its own isolated source copy and unique target, hash the
+mutated source/test/binary inputs before execution, and retain the named
+failing oracle. These controls test refusal and side-effect assertions; they
+are not product behavior or coverage exclusions.
+
 Pure CLI tests may additionally pin meaningful parser refusal results and
 `CommandSpec::shell_line` quoting for spaces and embedded single quotes. They
 must not call `CommandSpec::to_command` to execute a command. No tests are added
