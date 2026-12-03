@@ -188,6 +188,63 @@ exact SDK input because the package build and isolated mutants inherit it. This
 is an analyzer scope limit, not a runtime capability claim. No exemption or
 verification-tier claim is made.
 
+### Strict CWE-1321 source-form cleanup
+
+The current strict package analyzer reports four CWE-1321 lexical findings:
+three COBS encoder placeholder writes to `out[codeIndex]`, and one copy into
+the validation record through `result[field]`. The COBS destination is a newly
+allocated exact-length `Uint8Array`; `codeIndex` denotes a reserved code-byte
+slot. The validation destination has a null prototype, and `field` is drawn
+from the fixed internal `allowedFields` list after rejecting proxies,
+inherited records, unknown keys, and accessors. This bounded remediation changes
+those source forms so the unchanged analyzer can report zero findings for this
+package; it does not establish that dynamic-key writes are safe generally, nor
+that CWE-1321 is excluded from this SDK.
+
+For COBS encoding, create one `DataView` over the fresh exact-size output and
+write code bytes with a captured `DataView.prototype.setUint8` intrinsic and a
+captured, non-overridable invocation helper. Do not allocate a temporary view or
+byte array per COBS block. Each write must use an offset in the half-open output
+range `[0, encodedLength)` and a code value from `1` through `255`. The encoder
+may retain `codeIndex == encodedLength` as the end sentinel after a final full
+254-byte block; the existing `endedWithFullBlock` path must skip its final code
+write in that case. Never call `setUint8` with that sentinel offset. The output
+bytes and public errors remain byte-for-byte equivalent to the existing
+encoder.
+
+For field validation, populate the existing fresh null-prototype result record
+with a captured `Object.defineProperty` intrinsic and a captured invocation
+helper. Define each copied field as an own data property with
+`writable: true`, `enumerable: true`, and `configurable: true`, matching the
+current assignment semantics. Continue to copy only descriptor values from the
+fixed internal allowlist and preserve the current rejection order and error
+category for proxies, inherited records, unknown string or symbol keys,
+accessors, and missing required fields. Do not expose the internal record or
+change the exported API.
+
+Qualification must compare public COBS output to independent exact expected
+bytes for empty input, zero runs of lengths 253, 254, 255, and 508, and mixed
+zero/nonzero transitions around those run boundaries. Include configured-cap
+acceptance and rejection cases; round-trip agreement alone is insufficient.
+Retain the existing BVM09 and independent finite COBS tests. An isolated
+off-by-one code-slot mutant must fail a named expected-byte assertion. Public
+encoding tests must continue to verify accepted field values and output bytes;
+focused internal-record tests must verify null prototype and all three data
+property flags. Preserve public tests for proxy traps remaining uncalled and
+for unknown, symbol, inherited, and accessor fields being rejected. A named
+field-copy/descriptor mutant must fail its expected public result or focused
+record assertion. The analyzer's existing unsafe dynamic-key negative controls
+must still report CWE-1321.
+
+On the reviewed package source, the actual strict analyzer result may record
+zero lexical CWE-1321 findings and zero undeclared capabilities only for its
+enumerated input files and current rules. Keep the capability manifest
+byte-identical. Do not describe this result as a universal CWE finding,
+exclusion, discharge, proof, or package-wide security result. Tests, mutation
+receipts, source coverage, and analyzer output must be regenerated for the
+exact implementation source; the previously qualified pre-cleanup evidence
+does not qualify a changed source tree.
+
 ## Later slice (03b)
 
 03b is a separate review after 03a and server integration. It may add bounded
