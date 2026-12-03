@@ -385,13 +385,71 @@ close after the reviewed runtime cleanup prerequisite. Fresh board, repeated
 same-board, and reset behavior are separate cases. Frame admission is tested
 through the actual native adapter before the loopback dispatch boundary.
 
-On errors, the adapter attempts protocol STOP when a session exists. It may
-return a successful stopped report only after STOP reports `Stopped` and the
-HAL close events for all live tokens are observed. Failed cleanup returns a
-typed error, preserves the live in-memory session for a later reset attempt,
-and never emits a successful stopped report. `reset()` performs and verifies
-the same cleanup before replacing the board/client; if it cannot prove
-cleanup, it retains the current session and returns an error.
+### 8.1 Native adapter failure and qualification contract
+
+The oracle uses literal bounds `1..=1_000` and a literal report prefix of 24;
+it does not derive expected results from the adapter's exported constants.
+Tests separately assert that the exported values remain 1,000 and 24. They
+pin budgets 1, 2, 3, and 1,000, reject 0 and 1,001 before protocol exchange,
+and compare every allowed budget against the independent phase model. Repeated
+runs must observe distinct raw FakeHal tokens even though public traces
+normalize those tokens to pins.
+
+Construction verifies HELLO selected version 1, the echoed host nonce, the
+loopback board nonce `0xB04D_1001`, board/runtime names, and the advertised
+frame limit. Nonce correlation is not an authentication claim. It verifies
+the actual CAPS board/runtime/limits and validates required
+capability tuples by numeric ID, name, version, and flags: GPIO open `0x0001`,
+GPIO write `0x0002`, GPIO close `0x0004`, and time sleep `0x0010` are
+bytecode-callable version 1 capabilities; program RAM execution `0x7001` is a
+protocol-feature version 1 capability. A matching name with a different ID,
+version, or flags is a descriptor mismatch.
+
+Every accepted RUN must finish protocol cleanup before returning any result,
+including when the virtual clock wraps. `FakeHal::sleep_ms` advances its
+`u32` clock with wrapping addition, while the public elapsed delta is a checked
+per-run subtraction. The adapter computes the delta without returning early,
+then captures the run trace and attempts STOP. Failed or unverified cleanup
+takes precedence over `VirtualTimeOverflow`; after cleanup is confirmed,
+an unrepresentable delta returns `VirtualTimeOverflow` instead of a successful
+report. A deterministic rollover case advances the FakeHal clock to
+`u32::MAX` with 65,537 `u16::MAX` sleeps, clears the setup log, and runs a
+budget that executes one 250 ms sleep. It verifies a real close and a usable
+fresh subsequent run or reset, with no wall-clock wait.
+
+An empty token map is not evidence that STOP was acknowledged. The adapter
+tracks an explicit cleanup-pending state after any STOP failure, including a
+pre-dispatch transport error and a response lost after LoopbackBoard has
+already processed STOP, even for budgets 1 and 2 with no GPIO token. New RUNs
+remain quarantined until a successful STOP reports `Stopped`, reports zero
+open handles, and all retained close candidates can be reconciled. `FakeHal`
+logs `GpioClose` before its test-only close failure can be returned, so that
+event is a close attempt; token custody is retired only after successful STOP
+confirmation. Close candidates survive failed STOP responses so a retry can
+confirm a close that occurred before its reply was lost. A pre-dispatch STOP
+failure test is not evidence of a HAL close failure. On cleanup failure the
+adapter retains the session and returns a typed error; `reset()` must obtain
+the same verified STOP before replacing it.
+
+Frame-boundary tests use the actual private transport. They pin 256-byte
+decoded payload acceptance and 257-byte rejection, 768-byte response-buffer
+acceptance and 767-byte pre-dispatch rejection, and encoded lengths 768 and
+769 (the latter is rejected by the encoded-size guard). A deterministic
+post-dispatch corrupted reply must fail through the returned-frame validator,
+and an overreported response length must fail before slicing. The test records
+that the valid request was dispatched before reply corruption, so deleting the
+response-validation or reported-length guard makes the named test fail.
+
+Before native publication, record whole-crate production-only source coverage
+with the tool, exact source SHA, source/binary hashes, denominator, exclusions,
+and retained raw profiles. Inline test code is excluded; production behavior
+must not be excluded to improve the percentage. Run isolated source-bound
+mutants in overlays separate from the real checkout: a GPIO polarity or sleep
+duration mutation must fail the independent phase/time oracle; removing the
+cleanup-pending guard, request-admission guard, or returned-frame validation
+must fail its named regression. Keep each mutant's original source hash,
+mutated hash, command, and output as separate receipts. Do not mutate the real
+branch/worktree while a control runs.
 
 Later stages are separate acceptance gates: (B) the target-resolved WASM
 producer, manifest, binary-section/import checks, and source mutants; (C) the
