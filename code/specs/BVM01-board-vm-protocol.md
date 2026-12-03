@@ -196,6 +196,13 @@ decode response frames and opaque message tags for host-side use.
 Message types `0x80..0xFF` are board-vendor extensions. A portable host SDK
 must not require them for core behavior.
 
+`RESET_VM` has an empty request payload and a nonzero request id. A board must
+reject a response-flagged frame as a request so an echoed acknowledgement
+cannot reset the VM. A successful reset replies with an empty `RESET_VM`
+response carrying the request id; a cleanup failure replies with `ERROR` and
+the same request id, with `bytecode_offset` set to `0xFFFFFFFF`. The response
+is sent only after the runtime has released all resources it can close.
+
 ## Payloads
 
 ### `Hello`
