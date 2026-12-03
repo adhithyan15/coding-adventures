@@ -1,0 +1,247 @@
+-- SYN03 -- Physical Modeling & Granular Synthesis
+-- (KarplusStrongString, BidirectionalWaveguide, ModalResonator, GranularSynth).
+--
+-- Warrant specification for rust/synth-physical-granular (VER04c / SYN03).
+-- Compatible with both test-bootstrap parseWarrant(...) and warrant-grammar.
+-- Covers bounded resource limits (CWE-400), finite/Nyquist/damping validation
+-- (CWE-20), zero-division / overflow prevention (CWE-190 / CWE-369),
+-- iterative execution (CWE-674), and safe narrowing (CWE-681).
+
+warrant synth_physical_granular
+  error SynthError = NON_FINITE | OUT_OF_RANGE | ZERO_DIVISION | ZERO_DIMENSION | LIMIT_EXCEEDED | CHECKED_OVERFLOW | SHAPE_MISMATCH
+
+  model valid_rate(rate_hz: Int) -> Bool = rate_hz >= 1 and rate_hz <= 384000
+  model valid_frames(frames: Int) -> Bool = frames >= 0 and frames <= 65536
+  model valid_modes(modes: Int) -> Bool = modes >= 1 and modes <= 64
+  model valid_grains(grains: Int) -> Bool = grains >= 1 and grains <= 128
+  model valid_source_samples(samples: Int) -> Bool = samples >= 1 and samples <= 16777216
+  model valid_bridge_gain_micros(gain_micros: Int) -> Bool = gain_micros >= 0 - 999999 and gain_micros <= 999999
+  model valid_unit_milli(val_milli: Int) -> Bool = val_milli >= 0 and val_milli <= 1000
+  model valid_decay_ms(decay_ms: Int) -> Bool = decay_ms >= 1 and decay_ms <= 60000
+  model valid_grain_dur_tenths(dur_tenths: Int) -> Bool = dur_tenths >= 1 and dur_tenths <= 100000
+  model clamp_bridge_model(gain_micros: Int) -> Int = if gain_micros > 999999 then 999999 else (if gain_micros < 0 - 999999 then 0 - 999999 else gain_micros)
+
+  op validate_sample_rate(rate_hz: Int) -> Result<Int, SynthError>
+  op validate_block_frames(frames: Int) -> Result<Int, SynthError>
+  op validate_modes(modes: Int) -> Result<Int, SynthError>
+  op validate_grains(grains: Int) -> Result<Int, SynthError>
+  op validate_source_samples(samples: Int) -> Result<Int, SynthError>
+  op validate_freq_hz(freq_hz: Int, rate_hz: Int) -> Result<Int, SynthError>
+  op validate_bridge_gain_micros(gain_micros: Int) -> Result<Int, SynthError>
+  op validate_unit_milli(val_milli: Int) -> Result<Int, SynthError>
+  op validate_decay_ms(decay_ms: Int) -> Result<Int, SynthError>
+  op validate_grain_duration_tenths_ms(dur_tenths: Int) -> Result<Int, SynthError>
+  op clamp_bridge_gain_micros(gain_micros: Int) -> Int
+  op flush_subnormal_abs(abs_scaled: Nat, threshold: Nat) -> Nat
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_sample_rate:
+    rate_hz public
+  labels validate_block_frames:
+    frames public
+  labels validate_modes:
+    modes public
+  labels validate_grains:
+    grains public
+  labels validate_source_samples:
+    samples public
+  labels validate_freq_hz:
+    freq_hz public
+    rate_hz public
+  labels validate_bridge_gain_micros:
+    gain_micros public
+  labels validate_unit_milli:
+    val_milli public
+  labels validate_decay_ms:
+    decay_ms public
+  labels validate_grain_duration_tenths_ms:
+    dur_tenths public
+  labels clamp_bridge_gain_micros:
+    gain_micros public
+  labels flush_subnormal_abs:
+    abs_scaled public
+    threshold public
+
+  input validate_sample_rate.rate_hz:
+    hostile
+    rejects rate_hz == 0 with SynthError.ZERO_DIVISION
+    ensures no_panic, terminates
+
+  input validate_block_frames.frames:
+    hostile
+    rejects frames > 65536 with SynthError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_modes.modes:
+    hostile
+    rejects modes > 64 with SynthError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_grains.grains:
+    hostile
+    rejects grains > 128 with SynthError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_source_samples.samples:
+    hostile
+    rejects samples > 16777216 with SynthError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_freq_hz.freq_hz:
+    hostile
+    rejects freq_hz == 0 with SynthError.ZERO_DIVISION
+    ensures no_panic, terminates
+  input validate_freq_hz.rate_hz:
+    hostile
+    rejects rate_hz == 0 with SynthError.ZERO_DIVISION
+    ensures no_panic, terminates
+
+  input validate_bridge_gain_micros.gain_micros:
+    hostile
+    rejects gain_micros > 999999 or gain_micros < 0 - 999999 with SynthError.OUT_OF_RANGE
+    ensures no_panic, terminates
+
+  input validate_unit_milli.val_milli:
+    hostile
+    rejects val_milli < 0 or val_milli > 1000 with SynthError.OUT_OF_RANGE
+    ensures no_panic, terminates
+
+  input validate_decay_ms.decay_ms:
+    hostile
+    rejects decay_ms == 0 with SynthError.ZERO_DIVISION
+    ensures no_panic, terminates
+
+  input validate_grain_duration_tenths_ms.dur_tenths:
+    hostile
+    rejects dur_tenths == 0 with SynthError.ZERO_DIVISION
+    ensures no_panic, terminates
+
+  input clamp_bridge_gain_micros.gain_micros:
+    hostile
+    ensures no_panic, terminates
+
+  input flush_subnormal_abs.abs_scaled:
+    hostile
+    ensures no_panic, terminates
+  input flush_subnormal_abs.threshold:
+    hostile
+    ensures no_panic, terminates
+
+  bound validate_sample_rate:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_block_frames:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_modes:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_grains:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_source_samples:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_freq_hz:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_bridge_gain_micros:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_unit_milli:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_decay_ms:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_grain_duration_tenths_ms:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound clamp_bridge_gain_micros:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound flush_subnormal_abs:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+
+  example rate_48000_ok:
+    validate_sample_rate(48000) == Ok(48000)
+  example rate_zero_rejected:
+    validate_sample_rate(0) == Err(SynthError.ZERO_DIVISION)
+  example rate_over_max_rejected:
+    validate_sample_rate(384001) == Err(SynthError.OUT_OF_RANGE)
+  example frames_65536_ok:
+    validate_block_frames(65536) == Ok(65536)
+  example frames_65537_rejected:
+    validate_block_frames(65537) == Err(SynthError.LIMIT_EXCEEDED)
+  example modes_64_ok:
+    validate_modes(64) == Ok(64)
+  example modes_0_rejected:
+    validate_modes(0) == Err(SynthError.ZERO_DIMENSION)
+  example modes_65_rejected:
+    validate_modes(65) == Err(SynthError.LIMIT_EXCEEDED)
+  example grains_128_ok:
+    validate_grains(128) == Ok(128)
+  example grains_0_rejected:
+    validate_grains(0) == Err(SynthError.ZERO_DIMENSION)
+  example grains_129_rejected:
+    validate_grains(129) == Err(SynthError.LIMIT_EXCEEDED)
+  example source_max_ok:
+    validate_source_samples(16777216) == Ok(16777216)
+  example source_0_rejected:
+    validate_source_samples(0) == Err(SynthError.ZERO_DIMENSION)
+  example source_over_max_rejected:
+    validate_source_samples(16777217) == Err(SynthError.LIMIT_EXCEEDED)
+  example freq_440_at_48k_ok:
+    validate_freq_hz(440, 48000) == Ok(440)
+  example freq_zero_rejected:
+    validate_freq_hz(0, 48000) == Err(SynthError.ZERO_DIVISION)
+  example freq_nyquist_rejected:
+    validate_freq_hz(24000, 48000) == Err(SynthError.OUT_OF_RANGE)
+  example bridge_gain_pos_ok:
+    validate_bridge_gain_micros(999999) == Ok(999999)
+  example bridge_gain_neg_ok:
+    validate_bridge_gain_micros(0 - 999999) == Ok(0 - 999999)
+  example bridge_gain_unity_rejected:
+    validate_bridge_gain_micros(1000000) == Err(SynthError.OUT_OF_RANGE)
+  example pick_pos_half_ok:
+    validate_unit_milli(500) == Ok(500)
+  example pick_pos_over_rejected:
+    validate_unit_milli(1001) == Err(SynthError.OUT_OF_RANGE)
+  example decay_zero_rejected:
+    validate_decay_ms(0) == Err(SynthError.ZERO_DIVISION)
+  example decay_2000_ok:
+    validate_decay_ms(2000) == Ok(2000)
+  example decay_over_max_rejected:
+    validate_decay_ms(60001) == Err(SynthError.OUT_OF_RANGE)
+  example grain_dur_zero_rejected:
+    validate_grain_duration_tenths_ms(0) == Err(SynthError.ZERO_DIVISION)
+  example grain_dur_500_ok:
+    validate_grain_duration_tenths_ms(500) == Ok(500)
+  example clamp_pos_overflow:
+    clamp_bridge_gain_micros(1500000) == 999999
+  example clamp_neg_overflow:
+    clamp_bridge_gain_micros(0 - 1500000) == 0 - 999999
+  example ftz_flushes_below_threshold:
+    flush_subnormal_abs(5, 10) == 0
+
+  claim bridge_gain_always_bounded:
+    forall g: Int. clamp_bridge_gain_micros(g) == clamp_bridge_model(g)
+  claim ftz_zero_stays_zero:
+    forall t: Nat. flush_subnormal_abs(0, t) == 0
