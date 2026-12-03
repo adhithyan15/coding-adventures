@@ -48,17 +48,48 @@ fn table_copies_match(
     Ok(())
 }
 
-fn assert_table_shape(package: &str, tables: &[LoadedTable]) {
+fn check_pinned_table_shape(package: &str, tables: &[LoadedTable]) -> Result<(), String> {
     let expected: &[(&str, usize)] = match package {
         "board-vm-protocol" => &[("crc16_singletons", 256)],
         "board-vm-ir" => &[("call_u8", 256), ("call_u16", 65_536)],
-        other => panic!("unexpected table-bearing Warrant package: {other}"),
+        _ => return Ok(()),
     };
     let actual: Vec<(&str, usize)> = tables
         .iter()
         .map(|table| (table.name.as_str(), table.rows.len()))
         .collect();
-    assert_eq!(actual, expected, "{package}: pinned table inventory");
+    if actual != expected {
+        return Err(format!(
+            "{package}: pinned table inventory {actual:?}, expected {expected:?}"
+        ));
+    }
+    Ok(())
+}
+
+#[test]
+fn unknown_table_adopters_remain_on_the_generic_copy_path() {
+    let table = LoadedTable {
+        name: "future_table".to_string(),
+        source: "future-fixture/table.tfv".to_string(),
+        sha256: String::new(),
+        bytes: b"table bytes".to_vec(),
+        rows: Vec::new(),
+        columns: Vec::new(),
+    };
+    assert!(check_pinned_table_shape("future-adopter", &[table.clone()]).is_ok());
+
+    let root = temporary_package_dir("future-adopter");
+    let relative_path = "tests/generated/tables/future_table.tfv".to_string();
+    let copy = root.join(&relative_path);
+    std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
+    std::fs::write(&copy, &table.bytes).unwrap();
+    assert!(table_copies_match(
+        &root,
+        &[(relative_path, table.bytes.as_slice())],
+        MAX_COMPAT_READ
+    )
+    .is_ok());
+    std::fs::remove_dir_all(root).unwrap();
 }
 
 fn temporary_package_dir(package: &str) -> PathBuf {
@@ -99,28 +130,29 @@ fn check_table_copy_controls(package: &str, files: &[(String, &[u8])]) {
         );
 
         std::fs::remove_file(&copy).unwrap();
-        assert!(
+        let missing =
             table_copies_match(&root, &[(relative_path.clone(), expected)], MAX_COMPAT_READ)
-                .is_err()
-        );
+                .expect_err("missing copies must fail");
+        assert!(missing.contains("does not exist"), "{missing}");
 
         std::fs::write(&copy, expected).unwrap();
         let below_size = u64::try_from(expected.len() - 1).unwrap();
-        assert!(
-            table_copies_match(&root, &[(relative_path.clone(), expected)], below_size).is_err()
-        );
+        let oversized = table_copies_match(&root, &[(relative_path.clone(), expected)], below_size)
+            .expect_err("over-limit copies must fail");
+        assert!(oversized.contains("larger than"), "{oversized}");
 
         #[cfg(unix)]
         {
             use std::os::unix::fs::symlink;
+            let sentinel = copy.with_file_name("table-copy-sentinel");
+            std::fs::write(&sentinel, expected).unwrap();
             std::fs::remove_file(&copy).unwrap();
-            symlink(copy.with_extension("missing"), &copy).unwrap();
-            assert!(table_copies_match(
-                &root,
-                &[(relative_path.clone(), expected)],
-                MAX_COMPAT_READ
-            )
-            .is_err());
+            symlink(&sentinel, &copy).unwrap();
+            let linked =
+                table_copies_match(&root, &[(relative_path.clone(), expected)], MAX_COMPAT_READ)
+                    .expect_err("linked copies must fail");
+            assert!(linked.contains("passes through a symlink"), "{linked}");
+            assert_eq!(std::fs::read(&sentinel).unwrap().as_slice(), *expected);
         }
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -252,8 +284,8 @@ fn every_bound_package_regenerates_its_checked_in_evidence_byte_for_byte() {
             tables: &tables,
         };
         let table_files = table_set.files();
+        check_pinned_table_shape(&package, &tables).unwrap_or_else(|e| panic!("{e}"));
         if !tables.is_empty() {
-            assert_table_shape(&package, &tables);
             table_copies_match(&dir, &table_files, MAX_COMPAT_READ)
                 .unwrap_or_else(|e| panic!("{package}: {e}"));
             check_table_copy_controls(&package, &table_files);
