@@ -412,6 +412,16 @@ where
         self.expect_run_report(written.request_id, written.len)
     }
 
+    pub fn reset_vm(&mut self) -> Result<(), ClientError> {
+        let written = self.session.reset_vm_frame(&mut self.request)?;
+        let payload =
+            self.exchange_checked(written.request_id, written.len, MessageType::RESET_VM)?;
+        if !payload.is_empty() {
+            return Err(ClientError::Protocol(ProtocolError::PayloadLengthMismatch));
+        }
+        Ok(())
+    }
+
     pub fn ping(&mut self) -> Result<(), ClientError> {
         let written = self.session.ping_frame(&mut self.request)?;
         self.exchange_checked(written.request_id, written.len, MessageType::PONG)?;
@@ -544,9 +554,174 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use board_vm_device::{BoardVmDevice, DeviceDescriptor};
+    use board_vm_ir::CapabilitySet;
     use board_vm_loopback::{FakeEvent, LoopbackBoard, LOOPBACK_BOARD_ID, LOOPBACK_RUNTIME_ID};
-    use board_vm_protocol::{RunStatus, CAP_PROGRAM_RAM_EXEC};
-    use board_vm_runtime::{GpioMode, Level};
+    use board_vm_protocol::{RunStatus, CAP_PROGRAM_RAM_EXEC, NO_BYTECODE_OFFSET};
+    use board_vm_runtime::{BoardHal, GpioMode, HalError, Level};
+    use std::collections::VecDeque;
+
+    const RESET_REQUEST_ID_1: [u8; 8] = [1, 1, 0x0B, 1, 0, 0, 0xCE, 0xC8];
+    const RESET_RESPONSE_ID_1: [u8; 8] = [1, 2, 0x0B, 1, 0, 0, 0x1C, 0x26];
+
+    /// Independent BVM01 frame writer for test responses and request oracles.
+    /// It writes the v1 header, canonical ULEB payload length, and CCITT-FALSE
+    /// CRC directly instead of calling the production protocol encoder.
+    fn reference_raw_frame(
+        flags: u8,
+        message_type: u8,
+        request_id: u16,
+        payload: &[u8],
+    ) -> Vec<u8> {
+        let mut bytes = vec![1, flags, message_type];
+        bytes.extend_from_slice(&request_id.to_le_bytes());
+        let mut remaining = payload.len() as u32;
+        while remaining >= 0x80 {
+            bytes.push(((remaining & 0x7F) as u8) | 0x80);
+            remaining >>= 7;
+        }
+        bytes.push(remaining as u8);
+        bytes.extend_from_slice(payload);
+
+        let mut crc = 0xFFFFu16;
+        for byte in &bytes {
+            crc ^= u16::from(*byte) << 8;
+            for _ in 0..8 {
+                crc = if crc & 0x8000 != 0 {
+                    (crc << 1) ^ 0x1021
+                } else {
+                    crc << 1
+                };
+            }
+        }
+        bytes.extend_from_slice(&crc.to_le_bytes());
+        bytes
+    }
+
+    fn reset_error_payload(request_id: u16) -> Vec<u8> {
+        let mut payload = vec![7, 0];
+        payload.extend_from_slice(&request_id.to_le_bytes());
+        payload.extend_from_slice(&42u16.to_le_bytes());
+        payload.extend_from_slice(&NO_BYTECODE_OFFSET.to_le_bytes());
+        payload.push(12);
+        payload.extend_from_slice(b"close failed");
+        payload
+    }
+
+    struct ScriptedResetTransport {
+        responses: VecDeque<Vec<u8>>,
+        requests: Vec<Vec<u8>>,
+    }
+
+    impl ScriptedResetTransport {
+        fn new(responses: Vec<Vec<u8>>) -> Self {
+            Self {
+                responses: responses.into(),
+                requests: Vec::new(),
+            }
+        }
+    }
+
+    impl RawFrameTransport for ScriptedResetTransport {
+        fn exchange_raw_frame(
+            &mut self,
+            request: &[u8],
+            response_out: &mut [u8],
+        ) -> Result<usize, TransportError> {
+            self.requests.push(request.to_vec());
+            let response = self.responses.pop_front().ok_or(TransportError::Io)?;
+            if response.len() > response_out.len() {
+                return Err(TransportError::ResponseTooLarge);
+            }
+            response_out[..response.len()].copy_from_slice(&response);
+            Ok(response.len())
+        }
+    }
+
+    #[derive(Default)]
+    struct ResetHal {
+        close_attempts: usize,
+        fail_first_close: bool,
+    }
+
+    impl ResetHal {
+        fn new(fail_first_close: bool) -> Self {
+            Self {
+                close_attempts: 0,
+                fail_first_close,
+            }
+        }
+    }
+
+    impl BoardHal for ResetHal {
+        fn capabilities(&self) -> CapabilitySet {
+            CapabilitySet::blink_mvp()
+        }
+
+        fn gpio_open(&mut self, _pin: u16, _mode: GpioMode) -> Result<u32, HalError> {
+            Ok(1)
+        }
+
+        fn gpio_write(&mut self, _token: u32, _level: Level) -> Result<(), HalError> {
+            Ok(())
+        }
+
+        fn gpio_read(&mut self, _token: u32) -> Result<Level, HalError> {
+            Ok(Level::Low)
+        }
+
+        fn gpio_close(&mut self, _token: u32) -> Result<(), HalError> {
+            self.close_attempts += 1;
+            if self.fail_first_close {
+                self.fail_first_close = false;
+                Err(HalError::BoardFault)
+            } else {
+                Ok(())
+            }
+        }
+
+        fn sleep_ms(&mut self, _duration_ms: u16) -> Result<(), HalError> {
+            Ok(())
+        }
+
+        fn now_ms(&self) -> u32 {
+            0
+        }
+    }
+
+    type ResetDevice = BoardVmDevice<'static, ResetHal, 256, 8, 8>;
+
+    struct DeviceTransport {
+        device: ResetDevice,
+        payload: [u8; 256],
+        requests: Vec<Vec<u8>>,
+    }
+
+    impl DeviceTransport {
+        fn new(fail_first_close: bool) -> Self {
+            Self {
+                device: BoardVmDevice::new(
+                    DeviceDescriptor::blink_mvp("reset-client-test", 0x1234),
+                    ResetHal::new(fail_first_close),
+                ),
+                payload: [0; 256],
+                requests: Vec::new(),
+            }
+        }
+    }
+
+    impl RawFrameTransport for DeviceTransport {
+        fn exchange_raw_frame(
+            &mut self,
+            request: &[u8],
+            response_out: &mut [u8],
+        ) -> Result<usize, TransportError> {
+            self.requests.push(request.to_vec());
+            self.device
+                .handle_raw_frame(request, &mut self.payload, response_out)
+                .map_err(|_| TransportError::Io)
+        }
+    }
 
     struct LoopbackTransport {
         board: LoopbackBoard<256, 8, 8>,
@@ -639,6 +814,212 @@ mod tests {
         let stop = client.stop().unwrap();
         assert_eq!(stop.status, RunStatus::Stopped);
         assert_eq!(stop.open_handles, 0);
+    }
+
+    #[test]
+    fn reset_vm_emits_the_literal_empty_request_and_accepts_only_empty_ack() {
+        assert_eq!(
+            reference_raw_frame(
+                board_vm_protocol::FLAG_RESPONSE_REQUIRED,
+                MessageType::RESET_VM.0,
+                1,
+                &[],
+            ),
+            RESET_REQUEST_ID_1
+        );
+        assert_eq!(
+            reference_raw_frame(
+                board_vm_protocol::FLAG_IS_RESPONSE,
+                MessageType::RESET_VM.0,
+                1,
+                &[],
+            ),
+            RESET_RESPONSE_ID_1
+        );
+
+        let mut client: BoardVmClient<_, 256, 512, 512> =
+            BoardVmClient::new(ScriptedResetTransport::new(vec![
+                RESET_RESPONSE_ID_1.to_vec()
+            ]));
+        assert_eq!(client.reset_vm(), Ok(()));
+        assert_eq!(
+            client.transport().requests,
+            vec![RESET_REQUEST_ID_1.to_vec()],
+            "one RESET call must write one empty correlated request"
+        );
+    }
+
+    #[test]
+    fn reset_vm_rejects_nonempty_ack_and_uses_next_request_id_after_refusal() {
+        let nonempty = reference_raw_frame(
+            board_vm_protocol::FLAG_IS_RESPONSE,
+            MessageType::RESET_VM.0,
+            1,
+            &[0xA5],
+        );
+        let next_ack = reference_raw_frame(
+            board_vm_protocol::FLAG_IS_RESPONSE,
+            MessageType::RESET_VM.0,
+            2,
+            &[],
+        );
+        let mut client: BoardVmClient<_, 256, 512, 512> =
+            BoardVmClient::new(ScriptedResetTransport::new(vec![nonempty, next_ack]));
+
+        assert_eq!(
+            client.reset_vm(),
+            Err(ClientError::Protocol(ProtocolError::PayloadLengthMismatch)),
+            "a nonempty RESET_VM ACK must be refused"
+        );
+        assert_eq!(client.reset_vm(), Ok(()));
+        assert_eq!(
+            client.transport().requests,
+            vec![
+                RESET_REQUEST_ID_1.to_vec(),
+                reference_raw_frame(
+                    board_vm_protocol::FLAG_RESPONSE_REQUIRED,
+                    MessageType::RESET_VM.0,
+                    2,
+                    &[],
+                ),
+            ],
+            "a refusal leaves the client ready to issue the next session id"
+        );
+    }
+
+    #[test]
+    fn reset_vm_keeps_wrong_envelopes_as_typed_refusals() {
+        let mut bad_crc = reference_raw_frame(
+            board_vm_protocol::FLAG_IS_RESPONSE,
+            MessageType::RESET_VM.0,
+            1,
+            &[],
+        );
+        let last_byte = bad_crc.len() - 1;
+        bad_crc[last_byte] ^= 0x01;
+        let cases = [
+            (bad_crc, ClientError::Protocol(ProtocolError::BadCrc)),
+            (
+                reference_raw_frame(
+                    board_vm_protocol::FLAG_IS_RESPONSE,
+                    MessageType::CAPS_REPORT.0,
+                    1,
+                    &[],
+                ),
+                ClientError::UnexpectedMessage {
+                    expected: MessageType::RESET_VM,
+                    actual: MessageType::CAPS_REPORT,
+                },
+            ),
+            (
+                reference_raw_frame(
+                    board_vm_protocol::FLAG_IS_RESPONSE,
+                    MessageType::RESET_VM.0,
+                    2,
+                    &[],
+                ),
+                ClientError::RequestIdMismatch {
+                    expected: 1,
+                    actual: 2,
+                },
+            ),
+            (
+                reference_raw_frame(0, MessageType::RESET_VM.0, 1, &[]),
+                ClientError::ResponseNotMarked,
+            ),
+        ];
+        for (response, expected) in cases {
+            let mut client: BoardVmClient<_, 256, 512, 512> =
+                BoardVmClient::new(ScriptedResetTransport::new(vec![response]));
+            assert_eq!(client.reset_vm(), Err(expected));
+            assert_eq!(client.transport().requests.len(), 1);
+        }
+    }
+
+    #[test]
+    fn reset_vm_returns_correlated_cleanup_error_and_can_retry() {
+        let board_error = reference_raw_frame(
+            board_vm_protocol::FLAG_IS_RESPONSE | board_vm_protocol::FLAG_IS_ERROR_RESPONSE,
+            MessageType::ERROR.0,
+            1,
+            &reset_error_payload(1),
+        );
+        let valid_retry = reference_raw_frame(
+            board_vm_protocol::FLAG_IS_RESPONSE,
+            MessageType::RESET_VM.0,
+            2,
+            &[],
+        );
+        let mut client: BoardVmClient<_, 256, 512, 512> =
+            BoardVmClient::new(ScriptedResetTransport::new(vec![board_error, valid_retry]));
+        assert_eq!(
+            client.reset_vm(),
+            Err(ClientError::Board(BoardError {
+                code: 7,
+                request_id: 1,
+                program_id: 42,
+                bytecode_offset: NO_BYTECODE_OFFSET,
+                message: "close failed".to_string(),
+            })),
+            "a correlated cleanup ERROR must remain a board error"
+        );
+        assert_eq!(client.reset_vm(), Ok(()));
+        assert_eq!(
+            client.transport().requests,
+            vec![
+                RESET_REQUEST_ID_1.to_vec(),
+                reference_raw_frame(
+                    board_vm_protocol::FLAG_RESPONSE_REQUIRED,
+                    MessageType::RESET_VM.0,
+                    2,
+                    &[],
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn reset_vm_cleans_up_device_runtime_and_reports_retryable_cleanup_failure() {
+        let mut client: BoardVmClient<_, 256, 512, 512> =
+            BoardVmClient::new(DeviceTransport::new(true));
+        let run = client.blink_onboard_led(7, 100).unwrap();
+        assert_eq!(run.open_handles, 1);
+        assert_eq!(client.transport().device.loaded_program_id(), Some(7));
+
+        let cleanup_error = client.reset_vm().unwrap_err();
+        let ClientError::Board(cleanup_error) = cleanup_error else {
+            panic!("device cleanup failure must remain a typed board error");
+        };
+        assert_eq!(cleanup_error.request_id, 5);
+        assert_eq!(cleanup_error.bytecode_offset, NO_BYTECODE_OFFSET);
+        assert_eq!(client.transport().device.hal().close_attempts, 1);
+
+        assert_eq!(client.reset_vm(), Ok(()));
+        assert_eq!(client.transport().device.hal().close_attempts, 2);
+        let requests = &client.transport().requests;
+        assert_eq!(
+            requests.len(),
+            6,
+            "upload/run/reset/retry must be serialized"
+        );
+        assert_eq!(
+            requests[4],
+            reference_raw_frame(
+                board_vm_protocol::FLAG_RESPONSE_REQUIRED,
+                MessageType::RESET_VM.0,
+                5,
+                &[],
+            )
+        );
+        assert_eq!(
+            requests[5],
+            reference_raw_frame(
+                board_vm_protocol::FLAG_RESPONSE_REQUIRED,
+                MessageType::RESET_VM.0,
+                6,
+                &[],
+            )
+        );
     }
 
     #[test]

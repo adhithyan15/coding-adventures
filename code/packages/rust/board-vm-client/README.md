@@ -34,6 +34,7 @@ let mut client: BoardVmClient<_, 256, 512, 512> =
     BoardVmClient::new(SerialTransport { /* ... */ });
 let board = client.hello(0x1234)?;
 let descriptor = client.query_caps()?;
+client.reset_vm()?;
 ```
 
 RUN report decoding validates the untrusted return count against the remaining
@@ -44,6 +45,13 @@ and inner request ids before the client exposes them. Ordinary responses must
 also carry the response marker and match the outstanding request id and expected
 message type. These checks harden the transport-to-client boundary against
 malformed or inconsistent frames; they do not authenticate the transport peer.
+
+`reset_vm()` sends the empty BVM01 `RESET_VM` request through the existing
+`HostSession` writer. It returns success only for an empty, response-marked
+`RESET_VM` frame with the matching request ID. A correlated board cleanup error
+is returned as `ClientError::Board`; a nonempty successful payload is returned
+as `ClientError::Protocol(ProtocolError::PayloadLengthMismatch)`. The client
+does not retry the reset or invalidate the supplied transport after a refusal.
 
 The crate has no direct operating-system, network, process, clock, or hardware
 capabilities. Those belong to the `RawFrameTransport` implementation supplied
