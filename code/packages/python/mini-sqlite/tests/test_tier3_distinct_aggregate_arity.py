@@ -25,9 +25,8 @@ These tests verify:
 
 from __future__ import annotations
 
-import pytest
-
 import mini_sqlite
+from _harness import raises
 from mini_sqlite import ProgrammingError
 
 _DISTINCT_MSG = "DISTINCT aggregates must have exactly one argument"
@@ -47,24 +46,24 @@ class TestDistinctMultiArgRejected:
 
     def test_group_concat_distinct_with_separator(self) -> None:
         conn = self._setup()
-        with pytest.raises(ProgrammingError, match=_DISTINCT_MSG):
+        with raises(ProgrammingError, match=_DISTINCT_MSG):
             conn.execute("SELECT group_concat(DISTINCT v, ',') FROM t")
 
     def test_group_concat_distinct_with_pipe_separator(self) -> None:
         conn = self._setup()
-        with pytest.raises(ProgrammingError, match=_DISTINCT_MSG):
+        with raises(ProgrammingError, match=_DISTINCT_MSG):
             conn.execute("SELECT group_concat(DISTINCT v, '|') FROM t")
 
     def test_string_agg_distinct_with_separator(self) -> None:
         # STRING_AGG shares the GROUP_CONCAT code path so the rule applies
         # identically to the SQLite 3.44+ alias.
         conn = self._setup()
-        with pytest.raises(ProgrammingError, match=_DISTINCT_MSG):
+        with raises(ProgrammingError, match=_DISTINCT_MSG):
             conn.execute("SELECT string_agg(DISTINCT v, ',') FROM t")
 
     def test_json_group_object_distinct(self) -> None:
         conn = self._setup()
-        with pytest.raises(ProgrammingError, match=_DISTINCT_MSG):
+        with raises(ProgrammingError, match=_DISTINCT_MSG):
             conn.execute("SELECT json_group_object(DISTINCT k, v) FROM t")
 
     def test_error_message_exact_match(self) -> None:

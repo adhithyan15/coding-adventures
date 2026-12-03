@@ -15,7 +15,7 @@
  * 5. **Edge cases** -- empty writes, address methods, defaults
  */
 
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach } from "@coding-adventures/test-bootstrap";
 import * as net from "net";
 import {
   VERSION,
@@ -38,6 +38,20 @@ import {
 // Each helper returns { port, server } so the test can connect to the
 // server and close it when done. Using port 0 lets the OS pick an
 // available port, avoiding conflicts when tests run in parallel.
+
+async function expectRejectsInstanceOf<T extends Error>(
+  promise: Promise<unknown>,
+  ctor: abstract new (...args: never[]) => T,
+): Promise<T> {
+  let caught: unknown;
+  try {
+    await promise;
+  } catch (err) {
+    caught = err;
+  }
+  expect(caught instanceof ctor).toBe(true);
+  return caught as T;
+}
 
 /** Servers to clean up after each test. */
 const servers: net.Server[] = [];
@@ -179,7 +193,7 @@ describe("tcp-client", () => {
     const conn = await connect("127.0.0.1", port, testOptions);
     connections.push(conn);
     // If we got here without throwing, the connection succeeded
-    expect(conn).toBeInstanceOf(TcpConnection);
+    expect(conn instanceof TcpConnection).toBe(true);
     conn.close();
   });
 
@@ -289,13 +303,8 @@ describe("tcp-client", () => {
     });
     connections.push(conn);
 
-    try {
-      await conn.readLine();
-      expect.fail("should have timed out");
-    } catch (err) {
-      expect(err).toBeInstanceOf(TimeoutError);
-      expect((err as TimeoutError).phase).toBe("read");
-    }
+    const err = await expectRejectsInstanceOf(conn.readLine(), TimeoutError);
+    expect(err.phase).toBe("read");
     conn.close();
   });
 
@@ -315,28 +324,24 @@ describe("tcp-client", () => {
     // Small delay to let the OS release the port
     await new Promise((r) => setTimeout(r, 100));
 
-    try {
-      const conn = await connect("127.0.0.1", port, testOptions);
-      connections.push(conn);
-      expect.fail("should have been refused");
-    } catch (err) {
-      expect(err).toBeInstanceOf(ConnectionRefusedError);
-    }
+    await expectRejectsInstanceOf(
+      connect("127.0.0.1", port, testOptions).then((conn) => {
+        connections.push(conn);
+        return conn;
+      }),
+      ConnectionRefusedError,
+    );
   });
 
   it("DNS failure", async () => {
-    try {
-      const conn = await connect(
-        "this.host.does.not.exist.example",
-        80,
-        testOptions,
-      );
-      connections.push(conn);
-      expect.fail("should have failed DNS");
-    } catch (err) {
-      // Some ISPs hijack NXDOMAIN, so accept multiple error types
-      expect(err).toBeInstanceOf(TcpError);
-    }
+    // Some ISPs hijack NXDOMAIN, so accept multiple error types
+    await expectRejectsInstanceOf(
+      connect("this.host.does.not.exist.example", 80, testOptions).then((conn) => {
+        connections.push(conn);
+        return conn;
+      }),
+      TcpError,
+    );
   });
 
   it("unexpected EOF on readExact", async () => {
@@ -351,15 +356,9 @@ describe("tcp-client", () => {
     // Wait for server to send and close
     await new Promise((r) => setTimeout(r, 200));
 
-    try {
-      await conn.readExact(100);
-      expect.fail("should have thrown UnexpectedEofError");
-    } catch (err) {
-      expect(err).toBeInstanceOf(UnexpectedEofError);
-      const eof = err as UnexpectedEofError;
-      expect(eof.expected).toBe(100);
-      expect(eof.received).toBe(50);
-    }
+    const eof = await expectRejectsInstanceOf(conn.readExact(100), UnexpectedEofError);
+    expect(eof.expected).toBe(100);
+    expect(eof.received).toBe(50);
   });
 
   it("broken pipe on write after server close", async () => {
@@ -532,8 +531,8 @@ describe("tcp-client", () => {
       new UnexpectedEofError(0, 0),
     ];
     for (const err of errors) {
-      expect(err).toBeInstanceOf(TcpError);
-      expect(err).toBeInstanceOf(Error);
+      expect(err instanceof TcpError).toBe(true);
+      expect(err instanceof Error).toBe(true);
     }
   });
 
@@ -589,7 +588,7 @@ describe("tcp-client", () => {
     // "localhost" should resolve to 127.0.0.1 via the OS resolver
     const conn = await connect("localhost", port, testOptions);
     connections.push(conn);
-    expect(conn).toBeInstanceOf(TcpConnection);
+    expect(conn instanceof TcpConnection).toBe(true);
     conn.close();
   });
 
@@ -620,7 +619,7 @@ describe("tcp-client", () => {
     const port = await startPartialServer(Buffer.from("hello"));
     const conn = await connect("127.0.0.1", port, testOptions);
     connections.push(conn);
-    await expect(conn.readExact(10)).rejects.toBeInstanceOf(UnexpectedEofError);
+    await expectRejectsInstanceOf(conn.readExact(10), UnexpectedEofError);
   });
 
   it("readLine sees EOF and returns empty string after server closes", async () => {
@@ -648,7 +647,7 @@ describe("tcp-client", () => {
     await new Promise<void>((r) => probe.listen(0, "127.0.0.1", () => r()));
     const port = (probe.address() as net.AddressInfo).port;
     await new Promise<void>((r) => probe.close(() => r()));
-    await expect(connect("127.0.0.1", port, testOptions)).rejects.toBeInstanceOf(TcpError);
+    await expectRejectsInstanceOf(connect("127.0.0.1", port, testOptions), TcpError);
   });
 
   it("readLine returns remaining buffer (no newline) at clean EOF", async () => {

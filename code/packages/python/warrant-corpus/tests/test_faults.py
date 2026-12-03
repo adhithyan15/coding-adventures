@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
+import _harness as pytest
 
 from coding_adventures_warrant_corpus.errors import UsageError
 from coding_adventures_warrant_corpus.faults import FAULTS, fault_applies, get_fault

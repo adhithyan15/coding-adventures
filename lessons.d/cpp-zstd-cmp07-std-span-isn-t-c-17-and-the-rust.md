@@ -1,3 +1,7 @@
+---
+category: Native extensions & FFI
+---
+
 # `cpp/zstd` (CMP07): std::span isn't C++17, and the Rust reference itself skips a spec-required check
 
 **Date:** 2026-08-05
