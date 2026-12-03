@@ -22,4 +22,13 @@ restart offsets plus their count. The interval must be 1 through 16,384, the
 entry count is capped at 16,384, and the complete block is limited to 1 MiB.
 The returned block owns its bytes and does not alias the input entries.
 
-Run `sh BUILD` for native tests, coverage, race checks, and vet.
+`Open` validates the complete restart table and every entry before returning an
+immutable `Block`. It also owns a copy of the input bytes. Each `Block.Cursor`
+creates an independent sequential reader. A cursor returns detached key and
+value bytes and is intended for one caller at a time. Use separate cursors to
+read one block concurrently. The zero `Block` is an empty block. Decoding
+reconstructs only one prior key at a time, rather than retaining all expanded
+keys in memory.
+
+Run `sh BUILD` for native tests, coverage, race checks, and vet. The Windows
+recipe is `sh BUILD_windows`.
