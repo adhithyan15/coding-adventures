@@ -84,11 +84,50 @@ func (table Table) SeekBlock(key []byte) (storagesstrestartblock.Block, bool, er
 	if !found {
 		return storagesstrestartblock.Block{}, false, nil
 	}
-	block, err := storagesstopendatablock.Open(table.reader, table.handles[position], table.metadataStart)
+	block, err := table.readBlock(position)
 	if err != nil {
 		return storagesstrestartblock.Block{}, false, err
 	}
 	return block, true, nil
+}
+
+// LowerBound returns the first checked entry whose key compares greater than
+// or equal to key across the entire table. It reads the separator candidate
+// and, only when the key lies after that block's final key, its immediate
+// successor. A query beyond the final separator performs no data read. The
+// backing table view must remain stable and must have passed separator
+// coverage verification, such as storage-sst-index-coverage.Verify. Open
+// checks the index format and order but does not establish data coverage.
+// Comparator, index, block, and reader failures are preserved unchanged.
+func (table Table) LowerBound(key []byte) (storagesstrestartblock.Entry, bool, error) {
+	if table.reader == nil {
+		return storagesstrestartblock.Entry{}, false, ErrUnopenedTable
+	}
+	position, found, err := table.search.LowerBound(key)
+	if err != nil || !found {
+		return storagesstrestartblock.Entry{}, false, err
+	}
+	block, err := table.readBlock(position)
+	if err != nil {
+		return storagesstrestartblock.Entry{}, false, err
+	}
+	entry, found, err := storagesstblocklowerbound.LowerBound(block, key, storagesstblocklowerbound.Comparator(table.compare))
+	if err != nil || found {
+		return entry, found, err
+	}
+	position++
+	if position >= len(table.handles) {
+		return storagesstrestartblock.Entry{}, false, nil
+	}
+	block, err = table.readBlock(position)
+	if err != nil {
+		return storagesstrestartblock.Entry{}, false, err
+	}
+	return storagesstblocklowerbound.LowerBound(block, key, storagesstblocklowerbound.Comparator(table.compare))
+}
+
+func (table Table) readBlock(position int) (storagesstrestartblock.Block, error) {
+	return storagesstopendatablock.Open(table.reader, table.handles[position], table.metadataStart)
 }
 
 // Get returns the value whose key compares equal to key. It reads only the

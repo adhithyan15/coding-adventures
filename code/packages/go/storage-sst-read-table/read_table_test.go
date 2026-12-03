@@ -28,16 +28,20 @@ type readEvent struct {
 }
 
 type tracedReader struct {
-	data  []byte
-	mu    sync.Mutex
-	reads []readEvent
-	err   error
+	data   []byte
+	mu     sync.Mutex
+	reads  []readEvent
+	err    error
+	faults map[int]error
 }
 
 func (reader *tracedReader) ReadAt(destination []byte, offset int64) (int, error) {
 	reader.mu.Lock()
 	defer reader.mu.Unlock()
 	reader.reads = append(reader.reads, readEvent{offset: offset, size: len(destination)})
+	if err := reader.faults[len(reader.reads)-1]; err != nil {
+		return 0, err
+	}
 	if reader.err != nil {
 		return 0, reader.err
 	}
@@ -205,6 +209,142 @@ func TestGetExactRecordsAcrossCandidateBlocks(t *testing.T) {
 	if initialReads != 2 {
 		t.Fatalf("Open reads = %d, want footer and index", initialReads)
 	}
+}
+
+func TestTableLowerBoundCrossesCoveredSeparatorGap(t *testing.T) {
+	blocks := []sourceBlock{
+		{payload: encodeBlock(t, []storagesstrestartblock.Entry{{Key: []byte("a"), Value: []byte("one")}, {Key: []byte("c"), Value: []byte("three")}}, 1)},
+		{payload: encodeBlock(t, []storagesstrestartblock.Entry{{Key: []byte("f"), Value: []byte("six")}, {Key: []byte("h"), Value: []byte("eight")}}, 1)},
+	}
+	reader := &tracedReader{data: buildTable(t, blocks, [][]byte{[]byte("d"), []byte("z")})}
+	table, err := Open(reader, int64(len(reader.data)), bytesComparator)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := len(reader.snapshotReads()); got != 2 {
+		t.Fatalf("Open reads=%d, want metadata reads only", got)
+	}
+	for _, test := range []struct {
+		query string
+		key   string
+		value string
+		found bool
+		reads int
+	}{
+		{query: "", key: "a", value: "one", found: true, reads: 1},
+		{query: "b", key: "c", value: "three", found: true, reads: 1},
+		{query: "c", key: "c", value: "three", found: true, reads: 1},
+		{query: "d", key: "f", value: "six", found: true, reads: 2},
+		{query: "e", key: "f", value: "six", found: true, reads: 1},
+		{query: "i", found: false, reads: 1},
+		{query: "zz", found: false, reads: 0},
+	} {
+		before := len(reader.snapshotReads())
+		entry, found, err := table.LowerBound([]byte(test.query))
+		if err != nil || found != test.found || (found && (string(entry.Key) != test.key || string(entry.Value) != test.value)) || (!found && (entry.Key != nil || entry.Value != nil)) {
+			t.Fatalf("LowerBound(%q)=(%q,%q,%v,%v)", test.query, entry.Key, entry.Value, found, err)
+		}
+		if got := len(reader.snapshotReads()) - before; got != test.reads {
+			t.Fatalf("LowerBound(%q) data reads=%d, want %d", test.query, got, test.reads)
+		}
+	}
+}
+
+func TestTableLowerBoundStopsOnFirstOrNextBlockFault(t *testing.T) {
+	blocks := []sourceBlock{
+		{payload: encodeBlock(t, []storagesstrestartblock.Entry{{Key: []byte("a"), Value: []byte("one")}}, 1)},
+		{payload: encodeBlock(t, []storagesstrestartblock.Entry{{Key: []byte("e"), Value: []byte("five")}}, 1)},
+		{payload: encodeBlock(t, []storagesstrestartblock.Entry{{Key: []byte("i"), Value: []byte("nine")}}, 1)},
+	}
+	contents := buildTable(t, blocks, [][]byte{[]byte("c"), []byte("g"), []byte("z")})
+	t.Run("candidate read", func(t *testing.T) {
+		reader := &tracedReader{data: contents}
+		table, err := Open(reader, int64(len(contents)), bytesComparator)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reader.err = errRead
+		entry, found, err := table.LowerBound([]byte("b"))
+		if err != errRead || found || entry.Key != nil || len(reader.snapshotReads()) != 3 {
+			t.Fatalf("LowerBound=(%+v,%v,%v), reads=%v", entry, found, err, reader.snapshotReads())
+		}
+	})
+	t.Run("successor read", func(t *testing.T) {
+		reader := &tracedReader{data: contents}
+		table, err := Open(reader, int64(len(contents)), bytesComparator)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reader.faults = map[int]error{3: errRead}
+		entry, found, err := table.LowerBound([]byte("b"))
+		if err != errRead || found || entry.Key != nil || len(reader.snapshotReads()) != 4 {
+			t.Fatalf("LowerBound=(%+v,%v,%v), reads=%v", entry, found, err, reader.snapshotReads())
+		}
+	})
+}
+
+func TestTableLowerBoundReturnsDetachedEntryAndKeepsDescendingOrder(t *testing.T) {
+	blocks := []sourceBlock{
+		{payload: encodeBlock(t, []storagesstrestartblock.Entry{{Key: []byte("z"), Value: []byte("top")}, {Key: []byte("m"), Value: []byte("middle")}}, 1)},
+		{payload: encodeBlock(t, []storagesstrestartblock.Entry{{Key: []byte("a"), Value: []byte("bottom")}}, 1)},
+	}
+	contents := buildTable(t, blocks, [][]byte{[]byte("m"), []byte("a")})
+	descending := func(left, right []byte) (int, error) { return bytes.Compare(right, left), nil }
+	reader := &tracedReader{data: contents}
+	table, err := Open(reader, int64(len(contents)), descending)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry, found, err := table.LowerBound([]byte("n"))
+	if err != nil || !found || string(entry.Key) != "m" {
+		t.Fatalf("descending LowerBound=(%+v,%v,%v)", entry, found, err)
+	}
+	entry.Key[0] = 'X'
+	entry.Value[0] = 'X'
+	again, found, err := table.LowerBound([]byte("n"))
+	if err != nil || !found || string(again.Key) != "m" || string(again.Value) != "middle" {
+		t.Fatalf("result mutation escaped: (%+v,%v,%v)", again, found, err)
+	}
+	if entry, found, err := (Table{}).LowerBound([]byte("n")); err != ErrUnopenedTable || found || entry.Key != nil || entry.Value != nil {
+		t.Fatalf("zero table LowerBound=(%+v,%v,%v)", entry, found, err)
+	}
+}
+
+func FuzzTableLowerBound(F *testing.F) {
+	F.Add([]byte(""))
+	F.Add([]byte("b"))
+	F.Add([]byte("d"))
+	F.Add([]byte("e"))
+	F.Add([]byte("zz"))
+	F.Fuzz(func(t *testing.T, query []byte) {
+		if len(query) > 64 {
+			t.Skip()
+		}
+		blocks := []sourceBlock{
+			{payload: encodeBlock(t, []storagesstrestartblock.Entry{{Key: []byte("a")}, {Key: []byte("c")}}, 1)},
+			{payload: encodeBlock(t, []storagesstrestartblock.Entry{{Key: []byte("f")}, {Key: []byte("h")}}, 1)},
+		}
+		contents := buildTable(t, blocks, [][]byte{[]byte("d"), []byte("z")})
+		reader := &tracedReader{data: contents}
+		table, err := Open(reader, int64(len(contents)), bytesComparator)
+		if err != nil {
+			t.Fatal(err)
+		}
+		entry, found, err := table.LowerBound(query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var want []byte
+		for _, key := range [][]byte{[]byte("a"), []byte("c"), []byte("f"), []byte("h")} {
+			if bytes.Compare(key, query) >= 0 {
+				want = key
+				break
+			}
+		}
+		if found != (want != nil) || (found && !bytes.Equal(entry.Key, want)) {
+			t.Fatalf("LowerBound(%x)=(%x,%v), want (%x,%v)", query, entry.Key, found, want, want != nil)
+		}
+	})
 }
 
 func TestGetUsesTheOpenComparatorForEquivalentEncodings(t *testing.T) {

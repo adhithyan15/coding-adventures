@@ -51,8 +51,8 @@ run_mutation(
 )
 run_mutation(
     "allow-zero-table-seek",
-    "if table.reader == nil {",
-    "if false && table.reader == nil {",
+    "func (table Table) SeekBlock(key []byte) (storagesstrestartblock.Block, bool, error) {\n\tif table.reader == nil {",
+    "func (table Table) SeekBlock(key []byte) (storagesstrestartblock.Block, bool, error) {\n\tif false && table.reader == nil {",
     "TestOpenRefusesMissingComparatorBeforeIOAndZeroTableIsTyped",
     "zero table seek",
 )
@@ -62,4 +62,12 @@ run_mutation(
     "if false && order != 0 {\n\t\treturn nil, false, nil\n\t}",
     "TestGetExactRecordsAcrossCandidateBlocks",
     'Get("b")',
+)
+
+run_mutation(
+    "read-the-successor-after-a-covered-separator-gap",
+    "position++\n\tif position >= len(table.handles) {",
+    "position = len(table.handles)\n\tif position >= len(table.handles) {",
+    "TestTableLowerBoundCrossesCoveredSeparatorGap",
+    'LowerBound("d")',
 )
