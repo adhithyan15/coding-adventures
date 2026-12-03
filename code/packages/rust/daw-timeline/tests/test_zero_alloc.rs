@@ -13,7 +13,7 @@ use daw_timeline::{
     TempoMap, TempoPoint, Timeline, TrackKind, TransportState,
 };
 use std::hint::black_box;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -51,67 +51,38 @@ fn counting_allocator_detects_same_thread_allocation() {
 #[test]
 fn foreign_thread_allocation_does_not_pollute_measured_thread() {
     let start = Arc::new(AtomicBool::new(false));
-    let ready = Arc::new(AtomicBool::new(false));
-    let done = Arc::new(AtomicBool::new(false));
-    let worker_allocations = Arc::new(AtomicU64::new(0));
-    let worker_bytes = Arc::new(AtomicU64::new(0));
-
     let worker_start = Arc::clone(&start);
-    let worker_ready = Arc::clone(&ready);
-    let worker_done = Arc::clone(&done);
-    let worker_allocations_out = Arc::clone(&worker_allocations);
-    let worker_bytes_out = Arc::clone(&worker_bytes);
     let worker = thread::spawn(move || {
-        let before = counting_alloc::thread_stats();
-        worker_ready.store(true, Ordering::Release);
-
-        let deadline = Instant::now() + Duration::from_secs(3);
-        while !worker_start.load(Ordering::Acquire) && Instant::now() < deadline {
-            std::hint::spin_loop();
+        while !worker_start.load(Ordering::Acquire) {
+            thread::yield_now();
         }
-
-        if worker_start.load(Ordering::Acquire) {
-            black_box(Box::new(0xD2_u64));
-            let after = counting_alloc::thread_stats().since(before);
-            worker_allocations_out.store(after.allocations, Ordering::Release);
-            worker_bytes_out.store(after.bytes_allocated, Ordering::Release);
-        }
-        worker_done.store(true, Ordering::Release);
+        counting_alloc::measure(|| black_box(Box::new(0xD2_u64))).1
     });
-
-    let ready_deadline = Instant::now() + Duration::from_secs(3);
-    while !ready.load(Ordering::Acquire) && Instant::now() < ready_deadline {
-        std::hint::spin_loop();
-    }
-    if !ready.load(Ordering::Acquire) {
-        start.store(true, Ordering::Release);
-        worker
-            .join()
-            .expect("worker should exit after its bounded wait");
-        panic!("foreign allocation worker did not become ready before timeout");
-    }
 
     let (completed, stats) = counting_alloc::measure(|| {
         start.store(true, Ordering::Release);
-        let deadline = Instant::now() + Duration::from_secs(3);
-        while !done.load(Ordering::Acquire) && Instant::now() < deadline {
-            std::hint::spin_loop();
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !worker.is_finished() && Instant::now() < deadline {
+            thread::yield_now();
         }
-        done.load(Ordering::Acquire)
+        worker.is_finished()
     });
-    worker.join().expect("foreign allocation worker panicked");
 
+    if !completed {
+        drop(worker);
+        panic!("foreign allocation worker did not finish in 30 seconds");
+    }
+    let worker_stats = worker
+        .join()
+        .expect("foreign allocation worker panicked")
+        .expect("the counting allocator must be installed on the worker");
     assert!(
-        completed,
-        "foreign allocation worker did not finish in time"
+        worker_stats.allocations > 0,
+        "worker Box allocation was missed"
     );
     assert!(
-        worker_allocations.load(Ordering::Acquire) > 0,
-        "worker did not prove its own allocation was counted"
-    );
-    assert!(
-        worker_bytes.load(Ordering::Acquire) > 0,
-        "worker allocation reported no bytes"
+        worker_stats.bytes_allocated > 0,
+        "worker Box allocation reported no bytes"
     );
     let stats = stats.expect("the counting allocator must be installed");
     assert_eq!(
