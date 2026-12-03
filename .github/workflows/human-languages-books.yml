@@ -653,6 +653,8 @@ jobs:
           APT_INSTALL_TIMEOUT: "270"
         run: |
           setup_started_at=$(date +%s)
+          # Keep bidi.sty in the same distro-managed TeX installation. A newer
+          # CTAN bidi can require array/LaTeX macros absent from this TeX base.
           APT_DEB_CACHE="$HOME/.cache/tex-debs" \
             bash code/scripts/ci/apt-install.sh --no-install-recommends \
             bubblewrap fontconfig latexmk lmodern poppler-utils texlive-fonts-recommended \
@@ -682,12 +684,21 @@ jobs:
           path: ~/.cache/tex-debs
           key: ${{ steps.tex-debs-key.outputs.key }}
 
-      - name: Verify focused TeX toolchain
+      - name: Verify focused TeX toolchain and bidi package
         run: |
           set -euo pipefail
 
           for executable in bwrap xelatex latexmk kpsewhich fc-match rsvg-convert pdftotext; do
             command -v "$executable"
+          done
+
+          for package in texlive-latex-base texlive-lang-arabic texlive-xetex; do
+            package_status=$(dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null) || package_status=missing
+            if [ "$package_status" != installed ]; then
+              echo "::error::Required TeX package $package is not installed ($package_status)."
+              exit 1
+            fi
+            dpkg-query -W -f='${binary:Package} ${Version}\n' "$package"
           done
 
           for tex_asset in \
@@ -696,8 +707,17 @@ jobs:
             hyperref.sty titlesec.sty polyglossia.sty bidi.sty pzdr.tfm; do
             asset_path=$(kpsewhich "$tex_asset")
             test -n "$asset_path"
+            test -f "$asset_path"
+            test -r "$asset_path"
             echo "$tex_asset -> $asset_path"
           done
+
+          bidi_path=$(kpsewhich bidi.sty)
+          bidi_owner=$(dpkg-query -S "$bidi_path" 2>/dev/null) || bidi_owner=unmanaged
+          case "$bidi_owner" in
+            texlive-lang-arabic:*) ;;
+            *) echo "::error::bidi.sty must resolve to the installed texlive-lang-arabic package: $bidi_path"; exit 1 ;;
+          esac
 
           latin_modern_path=$(fc-match -f '%{file}\n' 'Latin Modern Roman' | head -n 1)
           test -f "$latin_modern_path"
@@ -733,7 +753,7 @@ jobs:
 
       # A readable sentinel must reach the permissive control PDF and be refused
       # by the real driver. An exit status alone cannot prove openin policy.
-      - name: Verify native TeX read policy and layout
+      - name: Verify native TeX read policy and bidi layout
         run: python3 code/scripts/tests/verify-book-tex-read-policy.py
 
       - name: Verify native Books filesystem isolation

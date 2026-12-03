@@ -302,7 +302,12 @@ Live, latexmk and `pdftotext` to observe permissive sentinel disclosure versus
 the driver's refusal of absolute, parent and dotfile reads. The same native
 suite checks contents numbers and bilingual table layout after bidi's deferred
 package adaptations, including wrapped contents titles, with the warning
-baseline unchanged. These filename settings are TeX Live policies. On Linux,
+baseline unchanged. Ubuntu CI installs `texlive-lang-arabic` with the other
+TeX packages, verifies installed status and records package versions, then
+requires `bidi.sty` to resolve to that package. Use a compatible distribution
+package locally too: a newer upstream bidi can require macros missing from
+an older LaTeX base. The real bilingual fixture checks compatibility beyond
+the file lookup. These filename settings are TeX Live policies. On Linux,
 the driver additionally requires Bubblewrap and working user namespaces: SVG
 conversion and the complete native PDF process tree run with no checkout/home
 mount, no host network, a cleared environment, read-only public resources and

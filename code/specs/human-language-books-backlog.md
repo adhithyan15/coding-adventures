@@ -103,7 +103,11 @@ commits for future focused PRs; none is delivered merely by being listed here.
   across all 23 tracks. Missing declarations are not empty-list credit.
 
 Native filesystem checks currently use Linux Bubblewrap, TeX Live and Inkscape.
-This environment lacks the system `bidi.sty` dependency, so affected books and
-the bilingual layout control cannot pass here yet. The remaining corpus build
-is running locally; no all-23/final-head success is claimed. Zero-warning
-baselines, independent review, human evidence and publication checks remain.
+The missing bidi dependency was repaired for local builds with the matching
+Debian Arabic package in a read-only public TeX tree. All five native policy/
+layout controls now pass, as do nine isolation controls; the actual Arabic
+book compiles with zero warnings. A fresh complete corpus rerun is running
+locally; no all-23/final-head success is claimed. CI now explicitly checks
+installed TeX package status/version and the resolved bidi package owner.
+Zero-warning baselines, independent review, human evidence and publication
+checks remain, with hosted execution still held for the user's CI backlog.
