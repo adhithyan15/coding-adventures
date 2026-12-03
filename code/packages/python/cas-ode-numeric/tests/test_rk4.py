@@ -16,8 +16,16 @@ Test organisation:
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 
-import pytest
+from coding_adventures_test_bootstrap import (
+    PASS,
+    Ctx,
+    HarnessVerdict,
+    Suite,
+    expect,
+    run_main,
+)
 
 from symbolic_ir import (
     ADD,
@@ -206,28 +214,32 @@ def test_smaller_dt_gives_lower_error() -> None:
 
 def test_negative_dt_raises_value_error() -> None:
     vm = _vm()
-    with pytest.raises(ValueError, match="dt must be positive"):
-        rk4_solve([_int(0)], [1.0], (0.0, 1.0), -0.1, vm, state_names=["y"])
+    expect(
+        lambda: rk4_solve([_int(0)], [1.0], (0.0, 1.0), -0.1, vm, state_names=["y"])
+    ).to_raise(ValueError, "dt must be positive")
 
 
 def test_zero_dt_raises_value_error() -> None:
     vm = _vm()
-    with pytest.raises(ValueError, match="dt must be positive"):
-        rk4_solve([_int(0)], [1.0], (0.0, 1.0), 0.0, vm, state_names=["y"])
+    expect(
+        lambda: rk4_solve([_int(0)], [1.0], (0.0, 1.0), 0.0, vm, state_names=["y"])
+    ).to_raise(ValueError, "dt must be positive")
 
 
 def test_mismatched_y0_f_ir_raises_value_error() -> None:
     vm = _vm()
-    with pytest.raises(ValueError, match="y0 has 2 entries"):
-        rk4_solve([_int(0)], [1.0, 2.0], (0.0, 1.0), 0.1, vm)
+    expect(
+        lambda: rk4_solve([_int(0)], [1.0, 2.0], (0.0, 1.0), 0.1, vm)
+    ).to_raise(ValueError, "y0 has 2 entries")
 
 
 def test_mismatched_state_names_raises_value_error() -> None:
     vm = _vm()
-    with pytest.raises(ValueError, match="state_names has"):
-        rk4_solve(
+    expect(
+        lambda: rk4_solve(
             [_int(0)], [1.0], (0.0, 1.0), 0.1, vm, state_names=["a", "b"]
         )
+    ).to_raise(ValueError, "state_names has")
 
 
 # ---------------------------------------------------------------------------
@@ -360,3 +372,27 @@ def test_rk4_uses_ir_float_nodes_for_binding() -> None:
     assert abs(state[0] - 2.0) < 0.01, (
         f"dy/dt=t → y(2)=2, got {state[0]:.6f}"
     )
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Register all RK4 numeric ODE tests into a deterministic TAP v14 Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("test_") and callable(obj):
+            suite.add(f"rk4/{name}", _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

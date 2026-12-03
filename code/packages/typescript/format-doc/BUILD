@@ -1,3 +1,5 @@
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
 npm ci --silent
-npx tsc --noEmit
-npx vitest run --coverage
+npm run build
+npm test

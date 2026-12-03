@@ -1,8 +1,9 @@
+import { existsSync } from "node:fs";
 import { cp, mkdtemp, readFile, rm, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   CONFORMANCE_STAGE,
   RunnerConformanceError,
@@ -10,8 +11,12 @@ import {
   type RunnerCommand,
 } from "../src/index.js";
 
-const fixtureSource = fileURLToPath(new URL("./fixtures/typescript-runner.mjs", import.meta.url));
-const packagesRoot = fileURLToPath(new URL("../..", import.meta.url));
+const here = dirname(fileURLToPath(import.meta.url));
+const packageRoot = existsSync(join(here, "../tests/fixtures/typescript-runner.mjs"))
+  ? join(here, "..")
+  : join(here, "../..");
+const fixtureSource = join(packageRoot, "tests/fixtures/typescript-runner.mjs");
+const packagesRoot = join(packageRoot, "..");
 let fixtureRoot = "";
 let command: RunnerCommand;
 
@@ -44,7 +49,7 @@ afterAll(async () => { if (fixtureRoot) await rm(fixtureRoot, { recursive: true,
 
 describe("language-neutral runner conformance", () => {
   it("accepts the TypeScript reference runner across the canonical corpus", async () => {
-    await expect(runRunnerConformance(command)).resolves.toEqual({
+    expect(await runRunnerConformance(command)).toEqual({
       runner: command.expectedRunner,
       runnerVersion: command.expectedRunnerVersion,
       vectors: [
@@ -56,10 +61,16 @@ describe("language-neutral runner conformance", () => {
   });
 
   it("rejects an executable that cannot satisfy the runner protocol", async () => {
-    await expect(runRunnerConformance({
-      ...command,
-      args: ["--eval", "process.exit(0)"],
-      modeArgument: false,
-    })).rejects.toBeInstanceOf(RunnerConformanceError);
+    let caught: unknown;
+    try {
+      await runRunnerConformance({
+        ...command,
+        args: ["--eval", "process.exit(0)"],
+        modeArgument: false,
+      });
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught instanceof RunnerConformanceError).toBe(true);
   });
 });

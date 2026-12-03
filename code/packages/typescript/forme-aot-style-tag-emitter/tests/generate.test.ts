@@ -2,7 +2,7 @@
  * generate.test.ts — end-to-end generateStyleTags.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { generateStyleTags } from "../src/index.js";
 
 const SHA384_B64 = "A".repeat(64);

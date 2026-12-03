@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { parse } from "../src/index.js";
 const corpus = JSON.parse(readFileSync(new URL("../../../../specs/gfm-fenced-block-v1/cases.json", import.meta.url), "utf8"));
 describe("TE04 independent fenced metadata literals", () => {

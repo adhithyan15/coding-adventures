@@ -1,0 +1,2 @@
+REM # build-tool: deps=python/test-bootstrap,python/gate-netlist-format
+set PYTHONPATH=src;..\test-bootstrap\src;..\logic-gates\src;..\arithmetic\src;..\clock\src;..\intel4004-gatelevel\src;..\hdl-ir\src;..\gate-netlist-format\src;..\hardware-vm\src&& python tests\run_tests.py

@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-import pytest
+import tempfile
+from pathlib import Path
+
+from _harness import raises
 from intel_4004_packager import decode_hex
 from intel4004_simulator import Intel4004Simulator
 
@@ -31,15 +34,16 @@ def test_pack_source_is_alias_for_compile_source() -> None:
     assert packed.binary == compiled.binary
 
 
-def test_write_hex_file_writes_hex_output(tmp_path) -> None:
+def test_write_hex_file_writes_hex_output() -> None:
     source = "fn main() { let x: u4 = 5; }"
-    output = tmp_path / "program.hex"
-    result = write_hex_file(source, output)
-    assert output.exists()
-    assert output.read_text(encoding="utf-8") == result.hex_text
-    origin, binary = decode_hex(result.hex_text)
-    assert origin == 0
-    assert binary == result.binary
+    with tempfile.TemporaryDirectory() as tmpdir:
+        output = Path(tmpdir) / "program.hex"
+        result = write_hex_file(source, output)
+        assert output.exists()
+        assert output.read_text(encoding="utf-8") == result.hex_text
+        origin, binary = decode_hex(result.hex_text)
+        assert origin == 0
+        assert binary == result.binary
 
 
 def test_compiled_program_runs_in_intel4004_simulator() -> None:
@@ -53,7 +57,7 @@ def test_compiled_program_runs_in_intel4004_simulator() -> None:
 
 def test_type_error_raises_package_error() -> None:
     source = "fn main() { let x: bool = 1 +% 2; }"
-    with pytest.raises(PackageError) as exc_info:
+    with raises(PackageError) as exc_info:
         compile_source(source)
     assert exc_info.value.stage == "type-check"
 
@@ -66,6 +70,6 @@ fn b() { c(); }
 fn a() { b(); }
 fn main() { a(); }
 """
-    with pytest.raises(PackageError) as exc_info:
+    with raises(PackageError) as exc_info:
         NibCompiler().compile_source(source)
     assert exc_info.value.stage == "validate"

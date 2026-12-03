@@ -6,6 +6,10 @@ All notable changes to the Ruby Parser (TypeScript) package will be documented i
 
 ### Changed
 
+- Migrated test runner from Vitest (`vitest`, `@vitest/coverage-v8`) to
+  `@coding-adventures/test-bootstrap` and Node's native test runner
+  (`node --test --experimental-transform-types` with
+  `--experimental-test-coverage --test-coverage-lines=80`).
 - Updated by hand (the same shape the generator emits) for #18798's next batch: `return`, `break` and `next` take a
   trailing modifier (`return x if c`, `next unless c`) as a
   `modifier_statement`, and a jump followed by a modifier is no longer a

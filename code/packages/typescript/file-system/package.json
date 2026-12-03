@@ -4,8 +4,15 @@
   "description": "Simplified inode-based file system (ext2-inspired) with VFS, directories, file descriptors, and block I/O",
   "type": "module",
   "main": "src/index.ts",
-  "scripts": { "build": "tsc", "test": "vitest run" },
+  "scripts": {
+    "build": "node node_modules/typescript/bin/tsc",
+    "test": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=dist-test/tests/** --test-coverage-lines=80 --test dist-test/tests/*.test.js",
+    "test:coverage": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=dist-test/tests/** --test-coverage-lines=80 --test dist-test/tests/*.test.js"
+  },
   "author": "Adhithya Rajasekaran",
   "license": "MIT",
-  "devDependencies": { "typescript": "^5.0.0", "vitest": "^4.1.11", "@vitest/coverage-v8": "^4.1.11" }
+  "devDependencies": {
+    "@coding-adventures/test-bootstrap": "file:../test-bootstrap",
+    "typescript": "^5.0.0"
+  }
 }

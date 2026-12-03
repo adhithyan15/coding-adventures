@@ -20,7 +20,7 @@ observe symptom(hemoptysis)
 observe symptom(dyspnea)
 % raw_value(o9) = 'new-onset facial swelling'
 observe symptom(facial_swelling_new_onset)
-% raw_value(o10) = 'Neck CT showed prevertebral soft tissue swelling'
+% [article text removed 2026-12-01]
 observe imaging_neck_ct(prevertebral_soft_tissue_swelling)
 % raw_value(o11) = 'Augmentin and azithromycin'
 observe initial_antibiotic_therapy(augmentin_azithromycin)
@@ -28,7 +28,7 @@ observe initial_antibiotic_therapy(augmentin_azithromycin)
 observe initial_disposition(discharged)
 % raw_value(o13) = 'Two days later'
 observe interval_since_initial(two_days)
-% raw_value(o14) = 'persistent neck and facial swelling'
+% [article text removed 2026-12-01]
 observe symptom_course(persistent_neck_facial_swelling)
 % raw_value(o15) = 'primary care provider'
 observe referral_source(primary_care_provider)
@@ -38,11 +38,11 @@ observe referral_destination(dental_services)
 observe intervention(tooth_extraction)
 % raw_value(o18) = 'Swelling persisted'
 observe response_to_intervention(no_improvement)
-% raw_value(o19) = 'Three weeks after initial symptoms'
+% [article text removed 2026-12-01]
 observe interval_since_initial(three_weeks)
 % raw_value(o20) = 'continued facial swelling'
 observe symptom(persistent_facial_swelling)
-% raw_value(o21) = 'worsening cough with blood-tinged sputum'
+% [article text removed 2026-12-01]
 observe symptom_progression(worsening_hemoptysis)
 % raw_value(o22) = 'new-onset night sweats'
 observe symptom(night_sweats)
@@ -54,13 +54,13 @@ observe denies(sick_contacts)
 observe denies(recent_travel)
 % raw_value(o26) = 'known tuberculosis exposure'
 observe denies(tuberculosis_exposure)
-% raw_value(o27) = 'weight loss that she attributed to intentional efforts'
+% [article text removed 2026-12-01]
 observe symptom(weight_loss_self_attributed_intentional)
-% raw_value(o28) = 'no smoking, alcohol, or intravenous drug use history'
+% [article text removed 2026-12-01]
 observe substance_use_history(none)
-% raw_value(o29) = 'dentist confirmed no active dental infection'
+% [article text removed 2026-12-01]
 observe dental_infection(absent)
-% raw_value(o30) = 'white blood cell count 44,000 per microliter'
+% [article text removed 2026-12-01]
 observe white_blood_cell_count(markedly_elevated)
 % raw_value(o31) = 'absolute neutrophilia'
 observe differential(neutrophilia)
@@ -68,9 +68,9 @@ observe differential(neutrophilia)
 observe differential(left_shift_myelocyte_precursors)
 % raw_value(o33) = 'monocytosis'
 observe differential(monocytosis)
-% raw_value(o34) = 'hemoglobin 9.1 grams per deciliter'
+% [article text removed 2026-12-01]
 observe hemoglobin(moderately_low)
-% raw_value(o35) = 'platelet count 585,000 per microliter'
+% [article text removed 2026-12-01]
 observe platelet_count(elevated)
 % raw_value(o36) = 'Urinalysis was negative'
 observe urinalysis(negative)
@@ -84,7 +84,7 @@ observe imaging_chest_ct(regional_lymphadenopathy)
 observe imaging_chest_ct(right_pleural_effusion)
 % raw_value(o41) = 'She was admitted'
 observe disposition(admitted)
-% raw_value(o42) = 'white blood cell count rose to 55,000 per microliter'
+% [article text removed 2026-12-01]
 observe white_blood_cell_count_trend(rising_markedly_elevated)
 % raw_value(o43) = 'ceftriaxone'
 observe inpatient_antibiotic(ceftriaxone)

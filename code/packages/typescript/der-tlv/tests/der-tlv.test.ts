@@ -1,6 +1,8 @@
-import { readFileSync } from "node:fs";
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   DEFAULT_MAX_ELEMENTS,
   DEFAULT_MAX_VALUE_LEN,
@@ -17,7 +19,11 @@ interface Segment { hex?: string; repeat_hex?: string; count?: number }
 interface FixtureCase { id: string; operation: "decode-exact" | "decode-one" | "cursor"; input: Segment[]; limits?: Record<string, number | string>; actions?: ("read" | "finish")[]; redacted_input_hex?: string; expected: unknown }
 interface Fixture { defaults: Record<string, number>; error_ids: string[]; cases: FixtureCase[] }
 
-const path = fileURLToPath(new URL("../../../../specs/fixtures/der-tlv-v1/cases.json", import.meta.url));
+const here = dirname(fileURLToPath(import.meta.url));
+const fixtureRelPath = "specs/fixtures/der-tlv-v1/cases.json";
+const path = existsSync(join(here, "../../../../", fixtureRelPath))
+  ? join(here, "../../../../", fixtureRelPath)
+  : join(here, "../../../../../", fixtureRelPath);
 const fixture = JSON.parse(readFileSync(path, "utf8")) as Fixture;
 
 function bytes(segments: Segment[]): Uint8Array {
@@ -47,7 +53,7 @@ function elementResult(element: DerElement, offset: number): unknown {
 }
 
 function errorResult(error: unknown): unknown {
-  expect(error).toBeInstanceOf(DerError);
+  expect(error instanceof DerError).toBe(true);
   const failure = error as DerError;
   return { outcome: "error", error_id: failure.kind, offset: failure.offset };
 }
@@ -100,27 +106,29 @@ describe("DER TLV v1 portable conformance", () => {
     input[2] = 0x7f;
     expect([...element.value]).toEqual([0x7f]);
   });
-  it.each([
+  for (const [name, limits] of [
     ["non-finite input limit", { ...defaultLimits(), maxInputLen: Number.NaN }],
     ["infinite element limit", { ...defaultLimits(), maxElements: Number.POSITIVE_INFINITY }],
     ["fractional element limit", { ...defaultLimits(), maxElements: 1.5 }],
     ["negative tag limit", { ...defaultLimits(), maxTagNumber: -1 }],
     ["oversized tag limit", { ...defaultLimits(), maxTagNumber: 0x1_0000_0000 }],
     ["negative value limit", { ...defaultLimits(), maxValueLen: -1n }],
-  ])("rejects %s", (_name, limits) => {
-    const input = Uint8Array.of(0x05, 0x00);
-    expect(() => decodeExact(input, limits)).toThrow(RangeError);
-    expect(() => new DerCursor(input, limits)).toThrow(RangeError);
-  });
+  ] as const) {
+    it(`rejects ${name}`, () => {
+      const input = Uint8Array.of(0x05, 0x00);
+      assert.throws(() => decodeExact(input, limits), RangeError);
+      assert.throws(() => new DerCursor(input, limits), RangeError);
+    });
+  }
   it("snapshots cursor limits against caller mutation", () => {
     const limits = { ...defaultLimits(), maxElements: 1 };
     const cursor = new DerCursor(Uint8Array.of(0x05, 0x00, 0x05, 0x00), limits);
-    expect(cursor.read()).toBeInstanceOf(DerElement);
+    expect(cursor.read() instanceof DerElement).toBe(true);
     limits.maxElements = 2;
-    expect(() => cursor.read()).toThrowError(expect.objectContaining({
-      kind: "element-limit-exceeded",
-      offset: 2,
-    }));
+    assert.throws(
+      () => cursor.read(),
+      (err: unknown) => err instanceof DerError && err.kind === "element-limit-exceeded" && err.offset === 2,
+    );
     expect(cursor.elementsRead).toBe(1);
     expect(cursor.remaining).toEqual(Uint8Array.of(0x05, 0x00));
   });
@@ -135,8 +143,10 @@ describe("DER TLV v1 portable conformance", () => {
       maxElements: DEFAULT_MAX_ELEMENTS,
       maxTagNumber: 0xffff_ffff,
     };
-    expect(() => new DerCursor(Uint8Array.of(0x05, 0x00, 0x05, 0x00), limits))
-      .toThrowError(expect.objectContaining({ kind: "input-limit-exceeded", offset: 0 }));
+    assert.throws(
+      () => new DerCursor(Uint8Array.of(0x05, 0x00, 0x05, 0x00), limits),
+      (err: unknown) => err instanceof DerError && err.kind === "input-limit-exceeded" && err.offset === 0,
+    );
     expect(inputLimitReads).toBe(1);
   });
   it("keeps a cursor within the input extent captured at construction", () => {
@@ -148,7 +158,7 @@ describe("DER TLV v1 portable conformance", () => {
     const bytes = new Uint8Array(buffer);
     bytes.set([0x05, 0x00]);
     const cursor = new DerCursor(bytes, { ...defaultLimits(), maxInputLen: 2 });
-    expect(cursor.read()).toBeInstanceOf(DerElement);
+    expect(cursor.read() instanceof DerElement).toBe(true);
     (buffer as ArrayBuffer & { resize(byteLength: number): void }).resize(4);
     new Uint8Array(buffer).set([0x05, 0x00], 2);
     expect(cursor.read()).toBeUndefined();
@@ -162,8 +172,10 @@ describe("DER TLV v1 portable conformance", () => {
       length: { get: () => Number.NaN },
       subarray: { value: () => oversized },
     });
-    expect(() => new DerCursor(oversized, { ...defaultLimits(), maxInputLen: 2 }))
-      .toThrowError(expect.objectContaining({ kind: "input-limit-exceeded", offset: 0 }));
+    assert.throws(
+      () => new DerCursor(oversized, { ...defaultLimits(), maxInputLen: 2 }),
+      (err: unknown) => err instanceof DerError && err.kind === "input-limit-exceeded" && err.offset === 0,
+    );
 
     const encoded = Uint8Array.of(0x04, 0x01, 0x2a);
     Object.defineProperties(encoded, {

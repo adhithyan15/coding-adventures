@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_oct_clr_compiler.py`).
+
 ## 0.1.0
 
 - Add end-to-end Oct to CLR compiler facade.
