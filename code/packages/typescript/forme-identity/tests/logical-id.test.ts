@@ -2,15 +2,29 @@
  * forme-identity — LogicalId tests
  */
 
-import { afterEach, describe, it, expect, vi } from "vitest";
+import { afterEach, describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   buildLogicalIdFrom,
   generateLogicalId,
   isLogicalIdShape,
 } from "../src/index.js";
 
+const originalCryptoDescriptor = Object.getOwnPropertyDescriptor(globalThis, "crypto");
+
+function stubCrypto(value: unknown): void {
+  Object.defineProperty(globalThis, "crypto", {
+    value,
+    configurable: true,
+    writable: true,
+  });
+}
+
 afterEach(() => {
-  vi.unstubAllGlobals();
+  if (originalCryptoDescriptor) {
+    Object.defineProperty(globalThis, "crypto", originalCryptoDescriptor);
+  } else {
+    delete (globalThis as Record<string, unknown>)["crypto"];
+  }
 });
 
 describe("generateLogicalId", () => {
@@ -26,14 +40,14 @@ describe("generateLogicalId", () => {
   });
 
   it("throws a clear error when crypto.getRandomValues is unavailable", () => {
-    vi.stubGlobal("crypto", undefined);
+    stubCrypto(undefined);
     expect(() => generateLogicalId()).toThrow(
       /globalThis.crypto.getRandomValues is not available/,
     );
   });
 
   it("throws when crypto exists but lacks getRandomValues", () => {
-    vi.stubGlobal("crypto", { /* deliberately incomplete */ });
+    stubCrypto({ /* deliberately incomplete */ });
     expect(() => generateLogicalId()).toThrow(
       /globalThis.crypto.getRandomValues is not available/,
     );

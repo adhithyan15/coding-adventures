@@ -7,6 +7,7 @@ from hardware_vm.eval import (
     evaluate,
     referenced_signals,
 )
+from hardware_vm.hnl import HnlSimulator
 from hardware_vm.vm import Event, HardwareVM, RunResult
 
 __version__ = "0.1.0"
@@ -14,6 +15,7 @@ __version__ = "0.1.0"
 __all__ = [
     "Event",
     "HardwareVM",
+    "HnlSimulator",
     "RunResult",
     "__version__",
     "evaluate",

@@ -6,7 +6,8 @@ We verify:
 - Various lower bounds and coefficients.
 """
 
-import pytest
+from _harness import assert_approx, register_class_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 from symbolic_ir import IRInteger, IRRational
 
 from cas_summation.geometric_sum import geometric_sum_ir
@@ -74,7 +75,7 @@ class TestFiniteGeometricSum:
             hi=IRInteger(4),
             is_infinite=False,
         )
-        assert _eval_ir(result) == pytest.approx(31 / 16)
+        assert_approx(_eval_ir(result), 31 / 16)
 
     def test_r2_lo0_hi4(self):
         """Σ_{k=0}^4 2^k = 1+2+4+8+16 = 31."""
@@ -86,7 +87,7 @@ class TestFiniteGeometricSum:
             hi=IRInteger(4),
             is_infinite=False,
         )
-        assert _eval_ir(result) == pytest.approx(31.0)
+        assert_approx(_eval_ir(result), 31.0)
 
     def test_r3_lo0_hi3(self):
         """Σ_{k=0}^3 3^k = 1+3+9+27 = 40."""
@@ -98,7 +99,7 @@ class TestFiniteGeometricSum:
             hi=IRInteger(3),
             is_infinite=False,
         )
-        assert _eval_ir(result) == pytest.approx(40.0)
+        assert_approx(_eval_ir(result), 40.0)
 
     def test_lo1_hi5_r2(self):
         """Σ_{k=1}^5 2^k = 2+4+8+16+32 = 62."""
@@ -110,7 +111,7 @@ class TestFiniteGeometricSum:
             hi=IRInteger(5),
             is_infinite=False,
         )
-        assert _eval_ir(result) == pytest.approx(62.0)
+        assert_approx(_eval_ir(result), 62.0)
 
     def test_coeff_3_r2_lo0_hi3(self):
         """Σ_{k=0}^3 3·2^k = 3·(1+2+4+8) = 45."""
@@ -122,7 +123,7 @@ class TestFiniteGeometricSum:
             hi=IRInteger(3),
             is_infinite=False,
         )
-        assert _eval_ir(result) == pytest.approx(45.0)
+        assert_approx(_eval_ir(result), 45.0)
 
 
 # ---------------------------------------------------------------------------
@@ -143,7 +144,7 @@ class TestInfiniteGeometricSum:
             hi=None,
             is_infinite=True,
         )
-        assert _eval_ir(result) == pytest.approx(2.0)
+        assert_approx(_eval_ir(result), 2.0)
 
     def test_r_third_lo0_inf(self):
         """Σ_{k=0}^∞ (1/3)^k = 3/2."""
@@ -155,7 +156,7 @@ class TestInfiniteGeometricSum:
             hi=None,
             is_infinite=True,
         )
-        assert _eval_ir(result) == pytest.approx(1.5)
+        assert_approx(_eval_ir(result), 1.5)
 
     def test_r_half_lo1_inf(self):
         """Σ_{k=1}^∞ (1/2)^k = (1/2)/(1 - 1/2) = 1."""
@@ -167,7 +168,7 @@ class TestInfiniteGeometricSum:
             hi=None,
             is_infinite=True,
         )
-        assert _eval_ir(result) == pytest.approx(1.0)
+        assert_approx(_eval_ir(result), 1.0)
 
     def test_coeff2_r_half_lo0_inf(self):
         """Σ_{k=0}^∞ 2·(1/2)^k = 2·2 = 4."""
@@ -179,7 +180,7 @@ class TestInfiniteGeometricSum:
             hi=None,
             is_infinite=True,
         )
-        assert _eval_ir(result) == pytest.approx(4.0)
+        assert_approx(_eval_ir(result), 4.0)
 
     def test_r_quarter_lo2_inf(self):
         """Σ_{k=2}^∞ (1/4)^k = (1/4)^2 / (1 - 1/4) = (1/16)/(3/4) = 1/12."""
@@ -191,4 +192,21 @@ class TestInfiniteGeometricSum:
             hi=None,
             is_infinite=True,
         )
-        assert _eval_ir(result) == pytest.approx(1 / 12)
+        assert_approx(_eval_ir(result), 1 / 12)
+
+
+_TEST_CLASSES: tuple[type[object], ...] = (
+    TestFiniteGeometricSum,
+    TestInfiniteGeometricSum,
+)
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all geometric sum tests into ``suite``."""
+    register_class_tests(suite, "geometric_sum", _TEST_CLASSES)
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

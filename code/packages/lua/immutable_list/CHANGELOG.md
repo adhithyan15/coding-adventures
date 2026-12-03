@@ -2,6 +2,12 @@
 
 All notable changes to this package will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+
+- Port `tests/test_immutable_list.lua` off `busted` onto `coding_adventures.test_bootstrap` (`Harness.Suite`, `Expect.expect`, `Harness.run_main` emitting TAP v14), and update `BUILD` / `BUILD_windows` with `# build-tool: deps=lua/test_bootstrap`.
+
 ## [0.1.0] - 2026-03-28
 
 ### Added

@@ -29,6 +29,10 @@ local M = {
   Tfv = require(prefix .. "tfv"),
   Corpus = require(prefix .. "corpus"),
   Fuzz = require(prefix .. "fuzz"),
+  Verdict = require(prefix .. "verdict"),
+  Harness = require(prefix .. "harness"),
+  Expect = require(prefix .. "expect"),
+  SelfCorpus = require(prefix .. "self_corpus"),
 }
 
 M.VERSION = "0.1.0"

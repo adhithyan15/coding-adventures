@@ -2,7 +2,7 @@
 
 import math
 
-import pytest
+from _harness import raises
 
 from ml_framework_core.tensor import (
     Tensor,
@@ -201,7 +201,7 @@ class TestTensorFromList:
         assert all(isinstance(x, float) for x in t.data)
 
     def test_from_list_inconsistent_shape_raises(self):
-        with pytest.raises(ValueError, match="Inconsistent"):
+        with raises(ValueError, match="Inconsistent"):
             Tensor.from_list([[1, 2], [3]])
 
 
@@ -212,7 +212,7 @@ class TestTensorFromList:
 
 class TestTensorConstructor:
     def test_shape_mismatch_raises(self):
-        with pytest.raises(ValueError, match="doesn't match shape"):
+        with raises(ValueError, match="doesn't match shape"):
             Tensor([1.0, 2.0], (3,))
 
     def test_default_grad_none(self):
@@ -320,17 +320,17 @@ class TestTensorIndexing:
 
     def test_getitem_out_of_range(self):
         t = Tensor.from_list([1.0, 2.0])
-        with pytest.raises(IndexError):
+        with raises(IndexError):
             t[5]
 
     def test_getitem_non_int_raises(self):
         t = Tensor.from_list([1.0, 2.0])
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             t[0.5]
 
     def test_getitem_negative_out_of_range(self):
         t = Tensor.from_list([1.0, 2.0])
-        with pytest.raises(IndexError):
+        with raises(IndexError):
             t[-3]
 
 
@@ -379,7 +379,7 @@ class TestTensorItem:
 
     def test_item_non_scalar_raises(self):
         t = Tensor.zeros(3)
-        with pytest.raises(ValueError, match="single-element"):
+        with raises(ValueError, match="single-element"):
             t.item()
 
 
@@ -549,7 +549,7 @@ class TestTensorShapeOps:
 
     def test_t_non_2d_raises(self):
         t = Tensor.zeros(2, 3, 4)
-        with pytest.raises(ValueError, match="2-D"):
+        with raises(ValueError, match="2-D"):
             t.t()
 
     def test_reshape(self):

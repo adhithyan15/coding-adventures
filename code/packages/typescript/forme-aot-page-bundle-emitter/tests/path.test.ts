@@ -2,7 +2,7 @@
  * path.test.ts — route → output-path derivation.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { routeToOutputPath } from "../src/index.js";
 
 describe("routeToOutputPath", () => {

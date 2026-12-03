@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import json
 from dataclasses import FrozenInstanceError
+from functools import partial
 from itertools import product
 from pathlib import Path
 
-import pytest
+from _harness import raises, wrap_test
 from coding_adventures_test_bootstrap import (
     FuzzOptions,
     PbtOptions,
+    Suite,
     check_property,
     fuzz_function,
     gen_bytes,
@@ -105,19 +107,19 @@ def test_shared_vectors_replay_exact_values_and_wire_bytes() -> None:
     for row in _FIXTURE["invalid_wire"]:
         wire = bytes.fromhex(row["wire_hex"])
         assert _wire_model(wire) is None, row["id"]
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             parse_http10_status_line(wire)
 
     for status_code in _FIXTURE["invalid_status_codes"]:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             encode_http10_status_line(status_code, b"")
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             Http10StatusLine(status_code, b"")
     for reason_hex in _FIXTURE["invalid_reason_hex"]:
         reason = bytes.fromhex(reason_hex)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             encode_http10_status_line(200, reason)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             Http10StatusLine(200, reason)
 
 
@@ -129,47 +131,43 @@ class _BytesSubclass(bytes):
     pass
 
 
-@pytest.mark.parametrize(
-    "wire",
-    [
-        bytearray(b"HTTP/1.0 200 OK\r\n"),
-        memoryview(b"HTTP/1.0 200 OK\r\n"),
-        "HTTP/1.0 200 OK\r\n",
-        _BytesSubclass(b"HTTP/1.0 200 OK\r\n"),
-    ],
-)
-def test_parser_requires_exact_builtin_bytes(wire: object) -> None:
-    with pytest.raises(TypeError):
+_NON_BYTES_WIRES: list[object] = [
+    bytearray(b"HTTP/1.0 200 OK\r\n"),
+    memoryview(b"HTTP/1.0 200 OK\r\n"),
+    "HTTP/1.0 200 OK\r\n",
+    _BytesSubclass(b"HTTP/1.0 200 OK\r\n"),
+]
+_NON_BUILTIN_STATUS_FIELDS: list[tuple[object, object]] = [
+    (True, b"ok"),
+    (False, b"ok"),
+    (_IntSubclass(200), b"ok"),
+    (200, bytearray(b"ok")),
+    (200, memoryview(b"ok")),
+    (200, "ok"),
+    (200, _BytesSubclass(b"ok")),
+    (None, b"ok"),
+    (200, None),
+]
+
+
+def _check_parser_requires_exact_builtin_bytes(wire: object) -> None:
+    with raises(TypeError):
         parse_http10_status_line(wire)  # type: ignore[arg-type]
 
 
-@pytest.mark.parametrize(
-    ("status_code", "reason"),
-    [
-        (True, b"ok"),
-        (False, b"ok"),
-        (_IntSubclass(200), b"ok"),
-        (200, bytearray(b"ok")),
-        (200, memoryview(b"ok")),
-        (200, "ok"),
-        (200, _BytesSubclass(b"ok")),
-        (None, b"ok"),
-        (200, None),
-    ],
-)
-def test_encoder_and_record_require_exact_builtin_field_types(
+def _check_encoder_and_record_require_exact_builtin_field_types(
     status_code: object, reason: object
 ) -> None:
-    with pytest.raises(TypeError):
+    with raises(TypeError):
         encode_http10_status_line(status_code, reason)  # type: ignore[arg-type]
-    with pytest.raises(TypeError):
+    with raises(TypeError):
         Http10StatusLine(status_code, reason)  # type: ignore[arg-type]
 
 
 def test_exact_types_take_precedence_over_invalid_field_values() -> None:
-    with pytest.raises(TypeError):
+    with raises(TypeError):
         encode_http10_status_line(99, bytearray())  # type: ignore[arg-type]
-    with pytest.raises(TypeError):
+    with raises(TypeError):
         Http10StatusLine(99, bytearray())  # type: ignore[arg-type]
 
 
@@ -182,7 +180,7 @@ def test_record_is_frozen_and_preserves_arbitrary_reason_octets() -> None:
     assert encode_http10_status_line(value.status_code, value.reason) == (
         b"HTTP/1.0 299 " + reason + b"\r\n"
     )
-    with pytest.raises(FrozenInstanceError):
+    with raises(FrozenInstanceError):
         value.status_code = 200  # type: ignore[misc]
 
 
@@ -309,9 +307,9 @@ def test_ver06_fuzz_independent_status_line_oracle() -> None:
 def test_http09_plain_body_remains_separate_from_status_lines() -> None:
     body = b"<TITLE>Old Web</TITLE>\r\nplain body"
     assert decode_http09_response(body) == body.decode("ascii")
-    with pytest.raises(ValueError):
+    with raises(ValueError):
         parse_http10_status_line(body)
-    with pytest.raises(ValueError):
+    with raises(ValueError):
         parse_http10_status_line(b"HTTP/1.0 200 OK\r\n" + body)
 
 
@@ -322,5 +320,26 @@ def test_long_reason_is_preserved_and_terminator_is_unambiguous() -> None:
     assert value == Http10StatusLine(200, reason)
     assert encode_http10_status_line(200, value.reason) == wire
     for malformed in (wire[:-2], wire[:-1], wire + b"x", wire + b"\r\n"):
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             parse_http10_status_line(malformed)
+
+
+def register_parametrized(suite: Suite) -> None:
+    """Register parametrized HTTP/1.0 status-line cases into ``suite``."""
+    mod = __name__
+    for idx, wire in enumerate(_NON_BYTES_WIRES):
+        suite.add(
+            f"{mod}/test_parser_requires_exact_builtin_bytes.{idx}",
+            wrap_test(partial(_check_parser_requires_exact_builtin_bytes, wire)),
+        )
+    for idx, (status_code, reason) in enumerate(_NON_BUILTIN_STATUS_FIELDS):
+        suite.add(
+            f"{mod}/test_encoder_and_record_require_exact_builtin_field_types.{idx}",
+            wrap_test(
+                partial(
+                    _check_encoder_and_record_require_exact_builtin_field_types,
+                    status_code,
+                    reason,
+                )
+            ),
+        )

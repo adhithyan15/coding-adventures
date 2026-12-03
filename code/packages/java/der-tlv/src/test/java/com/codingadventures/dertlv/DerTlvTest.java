@@ -1,5 +1,14 @@
 package com.codingadventures.dertlv;
 
+import static com.codingadventures.testbootstrap.l0.Expect.expect;
+import static com.codingadventures.testbootstrap.l0.Expect.expectThrown;
+
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.Expect;
+import com.codingadventures.testbootstrap.l0.FailureIds;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+import com.codingadventures.testbootstrap.l0.Verdict;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
@@ -9,56 +18,72 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Stream;
-import org.junit.jupiter.api.DynamicTest;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.TestFactory;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-
-final class DerTlvTest {
+public final class DerTlvTest {
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final JsonNode FIXTURE = readFixture();
 
-    @TestFactory
-    Stream<DynamicTest> portableConformance() {
-        var tests = new ArrayList<DynamicTest>();
+    private DerTlvTest() {}
+
+    public static void main(String[] args) {
+        Suite suite = new Suite();
         for (JsonNode testCase : FIXTURE.path("cases")) {
-            tests.add(DynamicTest.dynamicTest(testCase.path("id").asText(), () -> {
-                byte[] input = materialize(testCase.path("input"));
-                Object actual = testCase.path("operation").asText().equals("cursor")
-                    ? runCursor(testCase, input)
-                    : runDecode(testCase, input);
-                assertEquals(
-                    testCase.path("expected"),
-                    MAPPER.readTree(MAPPER.writeValueAsString(actual)));
-                if (testCase.has("redacted_input_hex")) {
-                    String serialized = MAPPER.writeValueAsString(actual);
-                    assertEquals(-1, serialized.indexOf(testCase.path("redacted_input_hex").asText()));
-                }
-            }));
+            String caseId = testCase.path("id").asText();
+            test(suite, caseId, () -> runConformanceCase(testCase));
         }
-        return tests.stream();
+        test(
+                suite,
+                "viewsShareTheCallerArrayAndDefaultsArePublic",
+                DerTlvTest::viewsShareTheCallerArrayAndDefaultsArePublic);
+        test(suite, "rejectsInvalidLimitsAndNulls", DerTlvTest::rejectsInvalidLimitsAndNulls);
+        System.exit(L0Runner.runMain(suite, args));
     }
 
-    @Test
-    void viewsShareTheCallerArrayAndDefaultsArePublic() {
+    private static void test(Suite suite, String id, Expect.ThrowingRunnable body) {
+        suite.add(
+                id,
+                ctx -> {
+                    try {
+                        body.run();
+                        return Verdict.PASS;
+                    } catch (BootstrapAssertionError e) {
+                        return Verdict.fail(FailureIds.NOT_DEEP_EQUAL, e.getMessage());
+                    } catch (RuntimeException | Error e) {
+                        throw e;
+                    } catch (Throwable t) {
+                        throw new AssertionError(t);
+                    }
+                });
+    }
+
+    private static void runConformanceCase(JsonNode testCase) throws Exception {
+        byte[] input = materialize(testCase.path("input"));
+        Object actual = testCase.path("operation").asText().equals("cursor")
+                ? runCursor(testCase, input)
+                : runDecode(testCase, input);
+        expect(MAPPER.readTree(MAPPER.writeValueAsString(actual)))
+                .toBe(testCase.path("expected"));
+        if (testCase.has("redacted_input_hex")) {
+            String serialized = MAPPER.writeValueAsString(actual);
+            expect(serialized.indexOf(testCase.path("redacted_input_hex").asText())).toBe(-1);
+        }
+    }
+
+    static void viewsShareTheCallerArrayAndDefaultsArePublic() {
         byte[] input = {4, 1, 42};
         var element = DerTlv.decodeExact(input);
         input[2] = 127;
-        assertArrayEquals(new byte[] {127}, bytes(element.value()));
-        assertEquals(4_096, DerTlv.Limits.defaults().maxElements());
-        assertEquals(2, new DerTlv.Cursor(new byte[] {5, 0}).remaining().remaining());
+        expect(bytes(element.value())).toEqual(new byte[] {127});
+        expect(DerTlv.Limits.defaults().maxElements()).toBe(4_096L);
+        expect(new DerTlv.Cursor(new byte[] {5, 0}).remaining().remaining()).toBe(2);
     }
 
-    @Test
-    void rejectsInvalidLimitsAndNulls() {
-        assertThrows(IllegalArgumentException.class, () -> new DerTlv.Limits(1, 1, -1, 1));
-        assertThrows(IllegalArgumentException.class, () -> new DerTlv.Limits(1, 1, 1, 0x1_0000_0000L));
-        assertThrows(NullPointerException.class, () -> DerTlv.decodeExact(null));
-        assertThrows(NullPointerException.class, () -> new DerTlv.Cursor(null));
+    static void rejectsInvalidLimitsAndNulls() {
+        expectThrown(() -> new DerTlv.Limits(1, 1, -1, 1)).toThrow(IllegalArgumentException.class);
+        expectThrown(() -> new DerTlv.Limits(1, 1, 1, 0x1_0000_0000L))
+                .toThrow(IllegalArgumentException.class);
+        expectThrown(() -> DerTlv.decodeExact(null)).toThrow(NullPointerException.class);
+        expectThrown(() -> new DerTlv.Cursor(null)).toThrow(NullPointerException.class);
     }
 
     private static Object runDecode(JsonNode testCase, byte[] input) {
@@ -66,7 +91,8 @@ final class DerTlvTest {
             if (testCase.path("operation").asText().equals("decode-one")) {
                 var decoded = DerTlv.decodeOne(input, limits(testCase));
                 var result = elementProjection(decoded.element(), 0);
-                assertEquals(result.get("remainder_offset"), input.length - decoded.remainder().remaining());
+                expect(input.length - decoded.remainder().remaining())
+                        .toBe(result.get("remainder_offset"));
                 return result;
             }
             return elementProjection(DerTlv.decodeExact(input, limits(testCase)), 0);
@@ -97,9 +123,9 @@ final class DerTlvTest {
             }
         }
         return Map.of(
-            "events", events,
-            "elements_read", cursor.elementsRead(),
-            "remaining_offset", input.length - cursor.remaining().remaining());
+                "events", events,
+                "elements_read", cursor.elementsRead(),
+                "remaining_offset", input.length - cursor.remaining().remaining());
     }
 
     private static Map<String, Object> elementProjection(DerTlv.Element element, int offset) {
@@ -107,9 +133,9 @@ final class DerTlvTest {
         result.put("outcome", "element");
         result.put("element_offset", offset);
         result.put("tag", Map.of(
-            "class", element.tag().tagClass(),
-            "constructed", element.tag().constructed(),
-            "number", element.tag().number()));
+                "class", element.tag().tagClass(),
+                "constructed", element.tag().constructed(),
+                "number", element.tag().number()));
         result.put("header_len", element.header().remaining());
         result.put("encoded_len", element.encoded().remaining());
         result.put("remainder_offset", offset + element.encoded().remaining());
@@ -124,10 +150,10 @@ final class DerTlvTest {
         JsonNode overrides = testCase.path("limits");
         JsonNode defaults = FIXTURE.path("defaults");
         return new DerTlv.Limits(
-            limit(defaults, overrides, "max_input_len"),
-            limit(defaults, overrides, "max_value_len"),
-            limit(defaults, overrides, "max_elements"),
-            limit(defaults, overrides, "max_tag_number"));
+                limit(defaults, overrides, "max_input_len"),
+                limit(defaults, overrides, "max_value_len"),
+                limit(defaults, overrides, "max_elements"),
+                limit(defaults, overrides, "max_tag_number"));
     }
 
     private static long limit(JsonNode defaults, JsonNode overrides, String name) {

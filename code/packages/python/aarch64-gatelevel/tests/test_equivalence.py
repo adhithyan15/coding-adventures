@@ -28,11 +28,12 @@ Programs tested
 from __future__ import annotations
 
 import struct
-import pytest
+
+from aarch64_simulator.simulator import AArch64Simulator
+from coding_adventures_test_bootstrap import Suite, run_main
+from conftest import register_module_tests
 
 from aarch64_gatelevel.simulator import AArch64GateLevelSimulator
-from aarch64_simulator.simulator import AArch64Simulator
-
 
 HALT = b"\x00\x00\x00\x00"
 
@@ -359,3 +360,14 @@ def test_equiv_movwide_sequence():
         HALT
     )
     assert_equivalent(prog, label="movwide_sequence")
+
+
+def register_tests(suite: Suite, prefix: str = "equivalence") -> None:
+    """Register all equivalence tests on ``suite``."""
+    register_module_tests(suite, prefix, globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

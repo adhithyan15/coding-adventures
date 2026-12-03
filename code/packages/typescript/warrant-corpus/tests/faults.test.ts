@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
+import { expectThrows } from "./helpers.ts";
 import { UsageError } from "../src/errors.ts";
 import { FAULTS, faultApplies, getFault } from "../src/faults.ts";
 import { parseType, type OpSig } from "../src/values.ts";
@@ -28,8 +29,8 @@ describe("the registry", () => {
   });
 
   it("refuses an unknown fault", () => {
-    expect(() => getFault("nope")).toThrow(UsageError);
-    expect(() => faultApplies("nope", EQ)).toThrow(UsageError);
+    expectThrows(() => getFault("nope"), UsageError);
+    expectThrows(() => faultApplies("nope", EQ), UsageError);
     expect(faultApplies("invert", EQ)).toBe(true);
   });
 });

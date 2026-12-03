@@ -1,2 +1,5 @@
-npm ci --silent 2>/dev/null
-npx vitest run
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
+npm ci --silent
+npm run build
+npm test

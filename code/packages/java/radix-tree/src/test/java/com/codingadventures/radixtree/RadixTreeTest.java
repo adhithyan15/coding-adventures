@@ -1,55 +1,83 @@
 package com.codingadventures.radixtree;
 
-import org.junit.jupiter.api.Test;
+import static com.codingadventures.testbootstrap.l0.Expect.expect;
 
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.FailureIds;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+import com.codingadventures.testbootstrap.l0.Verdict;
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.*;
+final class RadixTreeTest {
 
-class RadixTreeTest {
-    @Test
-    void insertAndSearchCoverSplitCases() {
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        register(suite);
+        System.exit(L0Runner.runMain(suite, args));
+    }
+
+    static void register(Suite suite) {
+        addCheck(suite, "radixTree/insertAndSearchCoverSplitCases", RadixTreeTest::insertAndSearchCoverSplitCases);
+        addCheck(suite, "radixTree/deletePrunesAndMerges", RadixTreeTest::deletePrunesAndMerges);
+        addCheck(suite, "radixTree/supportsPrefixQueriesAndMatches", RadixTreeTest::supportsPrefixQueriesAndMatches);
+        addCheck(suite, "radixTree/supportsEmptyStringAndSortedKeys", RadixTreeTest::supportsEmptyStringAndSortedKeys);
+    }
+
+    private static void addCheck(Suite suite, String id, Runnable body) {
+        suite.add(
+                id,
+                ctx -> {
+                    try {
+                        body.run();
+                        return Verdict.PASS;
+                    } catch (BootstrapAssertionError e) {
+                        return Verdict.fail(
+                                FailureIds.NOT_DEEP_EQUAL,
+                                e.getMessage() == null ? "assertion failed" : e.getMessage());
+                    }
+                });
+    }
+
+    static void insertAndSearchCoverSplitCases() {
         RadixTree<Integer> tree = new RadixTree<>();
         tree.insert("application", 1);
         tree.insert("apple", 2);
         tree.insert("app", 3);
         tree.insert("apt", 4);
-        assertEquals(1, tree.search("application"));
-        assertEquals(2, tree.search("apple"));
-        assertEquals(3, tree.search("app"));
-        assertEquals(4, tree.search("apt"));
-        assertNull(tree.search("appl"));
+        expect(tree.search("application")).toBe(1);
+        expect(tree.search("apple")).toBe(2);
+        expect(tree.search("app")).toBe(3);
+        expect(tree.search("apt")).toBe(4);
+        expect(tree.search("appl")).toBeNull();
     }
 
-    @Test
-    void deletePrunesAndMerges() {
+    static void deletePrunesAndMerges() {
         RadixTree<Integer> tree = new RadixTree<>();
         tree.insert("app", 1);
         tree.insert("apple", 2);
-        assertEquals(3, tree.nodeCount());
-        assertTrue(tree.delete("app"));
-        assertNull(tree.search("app"));
-        assertEquals(2, tree.search("apple"));
-        assertEquals(2, tree.nodeCount());
+        expect(tree.nodeCount()).toBe(3);
+        expect(tree.delete("app")).toBeTrue();
+        expect(tree.search("app")).toBeNull();
+        expect(tree.search("apple")).toBe(2);
+        expect(tree.nodeCount()).toBe(2);
     }
 
-    @Test
-    void supportsPrefixQueriesAndMatches() {
+    static void supportsPrefixQueriesAndMatches() {
         RadixTree<Integer> tree = new RadixTree<>();
         tree.insert("search", 1);
         tree.insert("searcher", 2);
         tree.insert("searching", 3);
         tree.insert("banana", 4);
 
-        assertTrue(tree.startsWith("sear"));
-        assertFalse(tree.startsWith("seek"));
-        assertEquals(List.of("search", "searcher", "searching"), tree.wordsWithPrefix("search"));
-        assertEquals("search", tree.longestPrefixMatch("search-party"));
-        assertNull(tree.longestPrefixMatch("xyz"));
+        expect(tree.startsWith("sear")).toBeTrue();
+        expect(tree.startsWith("seek")).toBeFalse();
+        expect(tree.wordsWithPrefix("search")).toEqual(List.of("search", "searcher", "searching"));
+        expect(tree.longestPrefixMatch("search-party")).toBe("search");
+        expect(tree.longestPrefixMatch("xyz")).toBeNull();
     }
 
-    @Test
-    void supportsEmptyStringAndSortedKeys() {
+    static void supportsEmptyStringAndSortedKeys() {
         RadixTree<Integer> tree = new RadixTree<>();
         tree.insert("", 1);
         tree.insert("banana", 2);
@@ -57,12 +85,12 @@ class RadixTreeTest {
         tree.insert("apricot", 4);
         tree.insert("app", 5);
 
-        assertEquals(1, tree.search(""));
-        assertEquals("", tree.longestPrefixMatch("xyz"));
-        assertTrue(tree.delete(""));
-        assertNull(tree.search(""));
-        assertEquals(List.of("app", "apple", "apricot", "banana"), tree.keys());
-        assertEquals(4, tree.len());
-        assertFalse(tree.isEmpty());
+        expect(tree.search("")).toBe(1);
+        expect(tree.longestPrefixMatch("xyz")).toBe("");
+        expect(tree.delete("")).toBeTrue();
+        expect(tree.search("")).toBeNull();
+        expect(tree.keys()).toEqual(List.of("app", "apple", "apricot", "banana"));
+        expect(tree.len()).toBe(4);
+        expect(tree.isEmpty()).toBeFalse();
     }
 }

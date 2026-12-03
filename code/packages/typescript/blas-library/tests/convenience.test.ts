@@ -2,7 +2,7 @@
  * Tests for the convenience API: createBlas() and useBackend().
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { createBlas, useBackend } from "../src/convenience.js";
 import { globalRegistry } from "../src/registry.js";
 import { CpuBlas } from "../src/backends/cpu.js";

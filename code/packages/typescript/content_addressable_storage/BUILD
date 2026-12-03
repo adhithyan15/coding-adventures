@@ -1,3 +1,7 @@
-cd ../sha1 && npm ci --silent
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
+npm ci --prefix ../sha1 --silent
+npm run build --prefix ../sha1
 npm ci --silent
-npx vitest run --coverage
+npm run build
+npm test
