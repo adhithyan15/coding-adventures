@@ -2647,7 +2647,9 @@ mod tests {
         event_len: usize,
         capabilities: CapabilitySet,
         supports_bootloader_reboot: bool,
-        gpio_close_count: u8,
+        gpio_open_count: usize,
+        gpio_close_count: usize,
+        gpio_close_success_count: usize,
         gpio_close_failures_remaining: u8,
     }
 
@@ -2660,7 +2662,9 @@ mod tests {
                 event_len: 0,
                 capabilities,
                 supports_bootloader_reboot: false,
+                gpio_open_count: 0,
                 gpio_close_count: 0,
+                gpio_close_success_count: 0,
                 gpio_close_failures_remaining: 0,
             }
         }
@@ -2690,6 +2694,7 @@ mod tests {
         fn gpio_open(&mut self, pin: u16, mode: GpioMode) -> Result<u32, HalError> {
             let token = self.next_token;
             self.next_token += 1;
+            self.gpio_open_count += 1;
             self.push_event(Event::GpioOpen { pin, mode });
             Ok(token)
         }
@@ -2704,12 +2709,13 @@ mod tests {
         }
 
         fn gpio_close(&mut self, token: u32) -> Result<(), HalError> {
-            self.gpio_close_count = self.gpio_close_count.saturating_add(1);
+            self.gpio_close_count += 1;
             self.push_event(Event::GpioClose(token));
             if self.gpio_close_failures_remaining > 0 {
                 self.gpio_close_failures_remaining -= 1;
                 Err(HalError::BoardFault)
             } else {
+                self.gpio_close_success_count += 1;
                 Ok(())
             }
         }
@@ -3258,6 +3264,8 @@ mod tests {
         assert_eq!(error.request_id, stop.request_id);
         assert_eq!(error.bytecode_offset, NO_BYTECODE_OFFSET);
         assert!(!device.is_background_running());
+        assert_eq!(device.hal().gpio_open_count, 1);
+        assert_eq!(device.hal().gpio_close_success_count, 0);
 
         let run = session
             .run_background_frame(DEFAULT_PROGRAM_ID, 100, &mut host_payload, &mut request)
@@ -3275,6 +3283,8 @@ mod tests {
             ERROR_BOARD_FAULT
         );
         assert!(!device.is_background_running());
+        assert_eq!(device.hal().gpio_open_count, 1);
+        assert_eq!(device.hal().gpio_close_success_count, 0);
         assert_eq!(
             device
                 .hal()
@@ -3334,6 +3344,8 @@ mod tests {
             ERROR_BOARD_FAULT
         );
         assert!(!device.take_bootloader_reboot_requested());
+        assert_eq!(device.hal().gpio_open_count, 1);
+        assert_eq!(device.hal().gpio_close_success_count, 0);
 
         let reset = session.reset_vm_frame(&mut request).unwrap();
         let response_len = handle(
@@ -3347,7 +3359,9 @@ mod tests {
         assert_eq!(frame.flags, FLAG_IS_RESPONSE);
         assert_eq!(frame.request_id, reset.request_id);
         assert!(frame.payload.is_empty());
+        assert_eq!(device.hal().gpio_open_count, 1);
         assert_eq!(device.hal().gpio_close_count, 4);
+        assert_eq!(device.hal().gpio_close_success_count, 1);
         assert_eq!(
             device
                 .hal()
@@ -3360,7 +3374,7 @@ mod tests {
     }
 
     #[test]
-    fn repeated_same_session_runs_and_stops_release_every_gpio_handle() {
+    fn repeated_same_session_runs_and_stops_release_every_gpio_handle_past_capacity() {
         let mut device = new_device();
         let mut session = HostSession::new();
         let mut host_payload = [0u8; 128];
@@ -3376,7 +3390,7 @@ mod tests {
             &mut response,
         );
 
-        for expected_closes in 1..=20 {
+        for expected_closes in 1..=300 {
             let run = session
                 .run_background_frame(DEFAULT_PROGRAM_ID, 100, &mut host_payload, &mut request)
                 .unwrap();
@@ -3391,6 +3405,8 @@ mod tests {
             let (report, decoder) = decode_run_report_header(frame.payload).unwrap();
             decoder.finish().unwrap();
             assert_eq!(report.open_handles, 1);
+            assert_eq!(device.hal().gpio_open_count, expected_closes);
+            assert_eq!(device.hal().gpio_close_success_count, expected_closes - 1);
 
             let stop = session.stop_frame(&mut request).unwrap();
             let response_len = handle(
@@ -3405,7 +3421,8 @@ mod tests {
             decoder.finish().unwrap();
             assert_eq!(report.status, RunStatus::Stopped);
             assert_eq!(report.open_handles, 0);
-            assert_eq!(device.hal().gpio_close_count as usize, expected_closes);
+            assert_eq!(device.hal().gpio_close_count, expected_closes);
+            assert_eq!(device.hal().gpio_close_success_count, expected_closes);
         }
         assert!(!device.is_background_running());
     }
