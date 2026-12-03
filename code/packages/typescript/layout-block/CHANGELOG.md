@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Changed
+
+- Migrated test runner from Vitest (`vitest`, `@vitest/coverage-v8`) to
+  `@coding-adventures/test-bootstrap` and Node's native test runner
+  (`node --test --experimental-transform-types` with
+  `--experimental-test-coverage --test-coverage-lines=80`).
+
 ### Fixed
 
 - Inline tokens (words sliced out of a text node during word-wrap) no longer carry the parent node's full text value. Previously each token's `content.value` was the entire string, which caused paint backends to render the whole paragraph at every word position. The token now carries just its own word — correct for PaintText backends (which would double-paint severely) and neater for PaintGlyphRun backends (which used to rely on per-glyph positioning to accidentally mask the bug).

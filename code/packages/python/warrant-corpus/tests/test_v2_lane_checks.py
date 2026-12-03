@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import json
 
-import pytest
+import _harness as pytest
 from test_v2_chunks import OPS, bare
 from test_v2_ir import bump, case, u8, var
 

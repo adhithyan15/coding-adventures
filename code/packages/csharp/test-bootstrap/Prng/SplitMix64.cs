@@ -212,4 +212,51 @@ public sealed class SplitMix64
     {
         return new SplitMix64(runSeed ^ Fnv1a64(id)).NextU64();
     }
+
+    /// <summary>
+    /// Orders <paramref name="ids"/> deterministically by UTF-8 byte sort followed by a
+    /// SplitMix64 Fisher-Yates shuffle (TF01 section 5.2, rules 2-3).
+    /// </summary>
+    /// <remarks>
+    /// Reflection and hash-table iteration orders vary across runtimes, so the list is sorted
+    /// by raw UTF-8 bytes before any PRNG draw happens. Fisher-Yates then walks from
+    /// <c>len - 1</c> down to <c>1</c>, swapping index <c>i</c> with <c>Bounded(i + 1)</c>.
+    /// </remarks>
+    public static IReadOnlyList<string> ShuffleOrder(ulong runSeed, IEnumerable<string> ids)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+
+        List<string> ordered = new();
+        foreach (string id in ids)
+        {
+            if (id == null)
+            {
+                throw new ArgumentException("test ids cannot contain null", nameof(ids));
+            }
+
+            ordered.Add(id);
+        }
+
+        ordered.Sort(CompareUtf8Bytes);
+        SplitMix64 rng = new(runSeed);
+        for (int i = ordered.Count - 1; i >= 1; i--)
+        {
+            int j = (int)rng.Bounded((ulong)(i + 1));
+            (ordered[i], ordered[j]) = (ordered[j], ordered[i]);
+        }
+
+        return ordered;
+    }
+
+    private static int CompareUtf8Bytes(string left, string right)
+    {
+        if (ReferenceEquals(left, right))
+        {
+            return 0;
+        }
+
+        byte[] leftBytes = Encoding.UTF8.GetBytes(left);
+        byte[] rightBytes = Encoding.UTF8.GetBytes(right);
+        return leftBytes.AsSpan().SequenceCompareTo(rightBytes);
+    }
 }

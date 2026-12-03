@@ -5,7 +5,8 @@
  * the pure-TypeScript halt/redirect helpers.
  */
 
-import { describe, it, expect } from "vitest";
+import assert from "node:assert/strict";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { HaltError, halt, redirect } from "../src/halt_error.js";
 
 // ── HaltError construction ────────────────────────────────────────────────────
@@ -31,8 +32,8 @@ describe("HaltError", () => {
 
   it("is an instanceof Error", () => {
     const err = new HaltError(404, "Not Found");
-    expect(err).toBeInstanceOf(Error);
-    expect(err).toBeInstanceOf(HaltError);
+    expect(err instanceof Error).toBe(true);
+    expect(err instanceof HaltError).toBe(true);
   });
 
   it("has name = 'HaltError'", () => {
@@ -61,7 +62,7 @@ describe("HaltError", () => {
 
 describe("halt()", () => {
   it("throws a HaltError with the given status and body", () => {
-    expect(() => halt(404, "Not found")).toThrow(HaltError);
+    assert.throws(() => halt(404, "Not found"), HaltError);
     expect(() => halt(404, "Not found")).toThrow("404");
   });
 
@@ -93,7 +94,7 @@ describe("halt()", () => {
   it("never returns (return type is never)", () => {
     // TypeScript enforces this statically, but we also verify at runtime.
     const fn = () => halt(200);
-    expect(fn).toThrow(HaltError);
+    assert.throws(fn, HaltError);
   });
 });
 

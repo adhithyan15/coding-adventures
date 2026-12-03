@@ -1,106 +1,137 @@
+using System.Text;
+using CodingAdventures.TestBootstrap.L0;
 using CodingAdventures.TreeSet;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
 
 namespace CodingAdventures.TreeSet.Tests;
 
-public sealed class TreeSetTests
+public static class TreeSetTests
 {
-    [Fact]
-    public void ConstructionAndMutationCollapseDuplicates()
+    public static int Main(string[] args)
+    {
+        try
+        {
+            Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        }
+        catch (IOException)
+        {
+        }
+
+        Suite suite = new();
+        Register(suite, "construction-and-mutation-collapse-duplicates", ConstructionAndMutationCollapseDuplicates);
+        Register(suite, "min-max-predecessor-successor-and-rank", MinMaxPredecessorSuccessorAndRankWork);
+        Register(suite, "by-rank-kth-and-range-sorted", ByRankKthAndRangeReturnSortedResults);
+        Register(suite, "set-algebra-does-not-mutate-inputs", SetAlgebraDoesNotMutateInputs);
+        Register(suite, "predicates-and-equality-compare-contents", PredicatesAndEqualityCompareSetContents);
+        Register(suite, "iteration-and-to-string-sorted-order", IterationAndToStringUseSortedOrder);
+        Register(suite, "stress-matches-framework-sorted-set", StressMatchesFrameworkSortedSet);
+        return RunMain.Run(suite, args);
+    }
+
+    private static void Register(Suite suite, string id, Action body) =>
+        suite.Add(id, _ =>
+        {
+            try
+            {
+                body();
+                return Verdict.Pass;
+            }
+            catch (AssertionFailedException ex)
+            {
+                return Verdict.Fail(ex.FailureId, ex.Message);
+            }
+        });
+
+    private static void ConstructionAndMutationCollapseDuplicates()
     {
         var set = new TreeSet<int>([3, 1, 4, 1, 5]);
 
         set.Add(9).Add(2).Add(6).Add(5);
 
-        Assert.Equal(7, set.Count);
-        Assert.Equal(7, set.Size);
-        Assert.False(set.IsEmpty);
-        Assert.True(set.Contains(9));
-        Assert.True(set.Has(3));
-        Assert.False(set.Contains(8));
-        Assert.True(set.Remove(4));
-        Assert.True(set.Delete(9));
-        Assert.False(set.Discard(99));
-        Assert.Equal([1, 2, 3, 5, 6], set.ToList());
+        Expect(set.Count).ToBe(7);
+        Expect(set.Size).ToBe(7);
+        Expect(set.IsEmpty).ToBeFalse();
+        Expect(set.Contains(9)).ToBeTrue();
+        Expect(set.Has(3)).ToBeTrue();
+        Expect(set.Contains(8)).ToBeFalse();
+        Expect(set.Remove(4)).ToBeTrue();
+        Expect(set.Delete(9)).ToBeTrue();
+        Expect(set.Discard(99)).ToBeFalse();
+        Expect(set.ToList()).ToEqual(new[] { 1, 2, 3, 5, 6 });
     }
 
-    [Fact]
-    public void MinMaxPredecessorSuccessorAndRankWork()
+    private static void MinMaxPredecessorSuccessorAndRankWork()
     {
         var set = new TreeSet<int>([10, 20, 30, 40, 50]);
 
-        Assert.Equal(10, set.Min());
-        Assert.Equal(50, set.Max());
-        Assert.Equal(10, set.First());
-        Assert.Equal(50, set.Last());
-        Assert.Null(new TreeSet<string>().Min());
-        Assert.Null(new TreeSet<string>(["alpha"]).Predecessor("alpha"));
-        Assert.Equal(20, set.Predecessor(25));
-        Assert.Equal(30, set.Successor(25));
-        Assert.Null(new TreeSet<string>(["alpha"]).Successor("alpha"));
-        Assert.Equal(2, set.Rank(30));
-        Assert.Equal(1, set.Rank(15));
+        Expect(set.Min()).ToBe(10);
+        Expect(set.Max()).ToBe(50);
+        Expect(set.First()).ToBe(10);
+        Expect(set.Last()).ToBe(50);
+        Expect(new TreeSet<string>().Min()).ToBeNull();
+        Expect(new TreeSet<string>(["alpha"]).Predecessor("alpha")).ToBeNull();
+        Expect(set.Predecessor(25)).ToBe(20);
+        Expect(set.Successor(25)).ToBe(30);
+        Expect(new TreeSet<string>(["alpha"]).Successor("alpha")).ToBeNull();
+        Expect(set.Rank(30)).ToBe(2);
+        Expect(set.Rank(15)).ToBe(1);
     }
 
-    [Fact]
-    public void ByRankKthAndRangeReturnSortedResults()
+    private static void ByRankKthAndRangeReturnSortedResults()
     {
         var set = new TreeSet<int>(Enumerable.Range(1, 10));
 
-        Assert.Equal(1, set.ByRank(0));
-        Assert.Equal(10, set.ByRank(9));
+        Expect(set.ByRank(0)).ToBe(1);
+        Expect(set.ByRank(9)).ToBe(10);
         var words = new TreeSet<string>(["alpha", "beta"]);
-        Assert.Null(words.ByRank(-1));
-        Assert.Null(words.ByRank(2));
-        Assert.Equal(3, set.KthSmallest(3));
-        Assert.Null(words.KthSmallest(0));
-        Assert.Equal([3, 4, 5, 6, 7], set.Range(3, 7));
-        Assert.Equal([4, 5, 6], set.Range(3, 7, inclusive: false));
-        Assert.Empty(set.Range(7, 3));
-        Assert.Equal(set.ToList(), set.ToSortedArray());
+        Expect(words.ByRank(-1)).ToBeNull();
+        Expect(words.ByRank(2)).ToBeNull();
+        Expect(set.KthSmallest(3)).ToBe(3);
+        Expect(words.KthSmallest(0)).ToBeNull();
+        Expect(set.Range(3, 7)).ToEqual(new[] { 3, 4, 5, 6, 7 });
+        Expect(set.Range(3, 7, inclusive: false)).ToEqual(new[] { 4, 5, 6 });
+        Expect(set.Range(7, 3)).ToHaveLength(0);
+        Expect(set.ToSortedArray()).ToEqual(set.ToList());
     }
 
-    [Fact]
-    public void SetAlgebraDoesNotMutateInputs()
+    private static void SetAlgebraDoesNotMutateInputs()
     {
         var a = new TreeSet<int>([1, 2, 3, 4]);
         var b = new TreeSet<int>([3, 4, 5, 6]);
 
-        Assert.Equal([1, 2, 3, 4, 5, 6], a.Union(b).ToList());
-        Assert.Equal([3, 4], a.Intersection(b).ToList());
-        Assert.Equal([1, 2], a.Difference(b).ToList());
-        Assert.Equal([1, 2, 5, 6], a.SymmetricDifference(b).ToList());
-        Assert.Equal([1, 2, 3, 4], a.ToList());
-        Assert.Equal([3, 4, 5, 6], b.ToList());
+        Expect(a.Union(b).ToList()).ToEqual(new[] { 1, 2, 3, 4, 5, 6 });
+        Expect(a.Intersection(b).ToList()).ToEqual(new[] { 3, 4 });
+        Expect(a.Difference(b).ToList()).ToEqual(new[] { 1, 2 });
+        Expect(a.SymmetricDifference(b).ToList()).ToEqual(new[] { 1, 2, 5, 6 });
+        Expect(a.ToList()).ToEqual(new[] { 1, 2, 3, 4 });
+        Expect(b.ToList()).ToEqual(new[] { 3, 4, 5, 6 });
     }
 
-    [Fact]
-    public void PredicatesAndEqualityCompareSetContents()
+    private static void PredicatesAndEqualityCompareSetContents()
     {
         var small = new TreeSet<int>([2, 3]);
         var large = new TreeSet<int>([1, 2, 3, 4]);
         var disjoint = new TreeSet<int>([8, 9]);
         var same = new TreeSet<int>([3, 2]);
 
-        Assert.True(small.IsSubset(large));
-        Assert.True(large.IsSuperset(small));
-        Assert.True(small.IsDisjoint(disjoint));
-        Assert.False(small.IsDisjoint(large));
-        Assert.Equal(small, same);
-        Assert.Equal(small.GetHashCode(), same.GetHashCode());
-        Assert.NotEqual(small, large);
+        Expect(small.IsSubset(large)).ToBeTrue();
+        Expect(large.IsSuperset(small)).ToBeTrue();
+        Expect(small.IsDisjoint(disjoint)).ToBeTrue();
+        Expect(small.IsDisjoint(large)).ToBeFalse();
+        Expect(small).ToBe(same);
+        Expect(small.GetHashCode()).ToBe(same.GetHashCode());
+        Expect(small).Not.ToBe(large);
     }
 
-    [Fact]
-    public void IterationAndToStringUseSortedOrder()
+    private static void IterationAndToStringUseSortedOrder()
     {
         var set = new TreeSet<int>([5, 2, 8, 1, 9, 3]);
 
-        Assert.Equal([1, 2, 3, 5, 8, 9], set.ToArray());
-        Assert.Equal("TreeSet([1, 2, 3, 5, 8, 9])", set.ToString());
+        Expect(set.ToArray()).ToEqual(new[] { 1, 2, 3, 5, 8, 9 });
+        Expect(set.ToString()).ToBe("TreeSet([1, 2, 3, 5, 8, 9])");
     }
 
-    [Fact]
-    public void StressMatchesFrameworkSortedSet()
+    private static void StressMatchesFrameworkSortedSet()
     {
         var ours = new TreeSet<int>();
         var reference = new SortedSet<int>();
@@ -115,7 +146,7 @@ public sealed class TreeSetTests
 
         foreach (var key in reference.Take(200).ToList())
         {
-            Assert.Equal(reference.Remove(key), ours.Remove(key));
+            Expect(ours.Remove(key)).ToBe(reference.Remove(key));
         }
 
         for (var i = 0; i < 300; i++)
@@ -128,12 +159,12 @@ public sealed class TreeSetTests
             }
             else
             {
-                Assert.Equal(reference.Remove(key), ours.Remove(key));
+                Expect(ours.Remove(key)).ToBe(reference.Remove(key));
             }
         }
 
-        Assert.Equal(reference, ours.ToList());
-        Assert.Equal(reference.Min, ours.Min());
-        Assert.Equal(reference.Max, ours.Max());
+        Expect(ours.ToList()).ToEqual(reference);
+        Expect(ours.Min()).ToBe(reference.Min);
+        Expect(ours.Max()).ToBe(reference.Max);
     }
 }

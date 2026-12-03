@@ -189,8 +189,8 @@ The written file has been confirmed readable by `file`, macOS `sips`, and
 Python's `zlib`.
 
 ```bash
-npm install
-npx vitest run --coverage
+npm ci
+npm test
 ```
 
 ## API

@@ -2,6 +2,8 @@
 
 
 
+from _harness import register_class_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 from symbolic_ir import (
     ADD,
     DIV,
@@ -2332,3 +2334,36 @@ class TestPhase86GenericLogSqrtPoly:
         result = evaluate_sum(f, _k, IRInteger(1), IRSymbol("%inf"), _VM)
         # Phase 49 catches this — sum closes.
         assert not (isinstance(result, IRApply) and result.head == SUM)
+
+
+_TEST_CLASSES: tuple[type[object], ...] = (
+    TestEvaluateSum,
+    TestEvaluateProduct,
+    TestEvaluateSumTelescoping,
+    TestEvaluateSumPhase41InfiniteTelescope,
+    TestEvaluateSumPhase42DegreeAware,
+    TestEvaluateSumPhase43Transcendental,
+    TestEvaluateSumPhase44LogDivergence,
+    TestEvaluateSumPhase49BoundedNumerator,
+    TestEvaluateSumPhase50LogOverPolynomial,
+    TestEvaluateSumPhase52BoundedTimesPolynomial,
+    TestEvaluateSumPhase51SqrtNumerator,
+    TestEvaluateSumPhase53SqrtTimesPolynomialNumerator,
+    TestEvaluateSumPhase54LogTimesPolynomialNumerator,
+    TestEvaluateSumPhase55BoundedTimesLogNumerator,
+    TestEvaluateSumPhase56BoundedTimesSqrtNumerator,
+    TestEvaluateSumPhase57BoundedLogSqrtNumerator,
+    TestEvaluateSumPhase58BoundedLogPolyNumerator,
+    TestPhase86GenericLogSqrtPoly,
+)
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all summation dispatcher tests into ``suite``."""
+    register_class_tests(suite, "summation", _TEST_CLASSES)
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

@@ -1,8 +1,9 @@
 """Tests for tf.keras.layers — neural network building blocks."""
 
-import pytest
-import ml_framework_tf as tf
 from ml_framework_core import Tensor
+
+import ml_framework_tf as tf
+from _harness import raises
 from ml_framework_tf.keras.layers import (
     BatchNormalization,
     Dense,
@@ -97,7 +98,7 @@ class TestDropout:
         assert y.data == [1.0] * 10
 
     def test_invalid_rate(self):
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             Dropout(rate=1.0)
 
     def test_repr(self):
@@ -139,7 +140,7 @@ class TestBatchNormalization:
     def test_invalid_ndim(self):
         bn = BatchNormalization()
         x = Tensor.from_list([1.0, 2.0, 3.0])
-        with pytest.raises(ValueError, match="2-D"):
+        with raises(ValueError, match="2-D"):
             bn(x)
 
 
@@ -182,7 +183,7 @@ class TestEmbedding:
     def test_out_of_range(self):
         embed = Embedding(10, 4)
         indices = Tensor.from_list([10.0])
-        with pytest.raises(IndexError):
+        with raises(IndexError):
             embed(indices)
 
     def test_trainable_weights(self):
@@ -216,7 +217,7 @@ class TestInput:
 class TestLayerBase:
     def test_abstract_call(self):
         layer = Layer()
-        with pytest.raises(NotImplementedError):
+        with raises(NotImplementedError):
             layer(Tensor.ones(2))
 
     def test_name(self):

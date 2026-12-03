@@ -2,7 +2,7 @@
  * hash.test.ts — SHA-256 base64 + UTF-8 byte length.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { sha256Base64, utf8ByteLength } from "../src/index.js";
 
 describe("sha256Base64", () => {

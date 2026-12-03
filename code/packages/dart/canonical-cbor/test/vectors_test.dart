@@ -3,10 +3,11 @@
 // license that can be found in the LICENSE file.
 
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:coding_adventures_canonical_cbor/canonical_cbor.dart';
-import 'package:test/test.dart';
+import 'package:coding_adventures_test_bootstrap/test_bootstrap.dart';
 
 const String canonicalCborCasesJson = r'''{
   "schema_version": 1,
@@ -126,111 +127,125 @@ Uint8List buildNestedArrayWire(int depth) {
   return result;
 }
 
-void main() {
+Future<void> main(List<String> args) async {
   final fixture = json.decode(canonicalCborCasesJson) as Map<String, dynamic>;
   final cases = fixture['cases'] as List<dynamic>;
 
-  group('CBR01 Conformance Vectors', () {
-    test('covers all 55 canonical fixture cases', () {
-      expect(cases.length, equals(55));
+  final suite = Suite()
+    ..add('cbr01/covers_all_55_canonical_fixture_cases', (ctx) {
+      expect(cases.length).toBe(55);
+      return const Pass();
     });
 
-    for (final rawCase in cases) {
-      final caseMap = rawCase as Map<String, dynamic>;
-      final id = caseMap['id'] as String;
-      final op = caseMap['operation'] as String;
-      final input = caseMap['input'] as String;
-      final expected = caseMap['expected'] as String;
+  for (final rawCase in cases) {
+    final caseMap = rawCase as Map<String, dynamic>;
+    final id = caseMap['id'] as String;
+    final op = caseMap['operation'] as String;
+    final input = caseMap['input'] as String;
+    final expected = caseMap['expected'] as String;
 
-      test('$id ($op)', () {
-        switch (op) {
-          case 'round-trip':
-            final inBytes = hexToBytes(input);
-            final val = decode(inBytes);
-            final outBytes = encodeChecked(val);
-            expect(bytesToHex(outBytes), equals(expected));
-            final val2 = decode(outBytes);
-            expect(val2, equals(val));
-            break;
+    suite.add('cbr01/$id/$op', (ctx) {
+      switch (op) {
+        case 'round-trip':
+          final inBytes = hexToBytes(input);
+          final val = decode(inBytes);
+          final outBytes = encodeChecked(val);
+          expect(bytesToHex(outBytes)).toBe(expected);
+          final val2 = decode(outBytes);
+          expect(val2 == val).toBeTruthy();
 
-          case 'encode-map':
-            // input format: "6162=f6;1818=f5;60=f4;00=01;6161=02"
-            final pairs = input.split(';');
-            final entries = <CborMapEntry>[];
-            for (final pair in pairs) {
-              final parts = pair.split('=');
-              final k = decode(hexToBytes(parts[0]));
-              final v = decode(hexToBytes(parts[1]));
-              entries.add(CborMapEntry(k, v));
-            }
-            final mapVal = CborMap(entries);
-            final outBytes = encodeChecked(mapVal);
-            expect(bytesToHex(outBytes), equals(expected));
-            break;
+        case 'encode-map':
+          // input format: "6162=f6;1818=f5;60=f4;00=01;6161=02"
+          final pairs = input.split(';');
+          final entries = <CborMapEntry>[];
+          for (final pair in pairs) {
+            final parts = pair.split('=');
+            final k = decode(hexToBytes(parts[0]));
+            final v = decode(hexToBytes(parts[1]));
+            entries.add(CborMapEntry(k, v));
+          }
+          final mapVal = CborMap(entries);
+          final outBytes = encodeChecked(mapVal);
+          expect(bytesToHex(outBytes)).toBe(expected);
 
-          case 'generated-round-trip':
-            if (input == 'nested-array:128') {
-              final val = buildNestedArray(128);
-              final wire = buildNestedArrayWire(128);
-              final enc = encodeChecked(val);
-              expect(enc, equals(wire));
-              final dec = decode(wire);
-              expect(dec, equals(val));
-            } else if (input == 'bytes-repeat:1048571:00') {
-              final payload = Uint8List(1048571);
-              final val = CborBytes(payload);
-              final enc = encodeChecked(val);
-              expect(enc.length, equals(1048576));
-              final dec = decode(enc);
-              expect(dec, equals(val));
-            } else {
-              fail('unknown generated-round-trip input: $input');
-            }
-            break;
+        case 'generated-round-trip':
+          if (input == 'nested-array:128') {
+            final val = buildNestedArray(128);
+            final wire = buildNestedArrayWire(128);
+            final enc = encodeChecked(val);
+            expect(enc).toEqual(wire);
+            final dec = decode(wire);
+            expect(dec == val).toBeTruthy();
+          } else if (input == 'bytes-repeat:1048571:00') {
+            final payload = Uint8List(1048571);
+            final val = CborBytes(payload);
+            final enc = encodeChecked(val);
+            expect(enc.length).toBe(1048576);
+            final dec = decode(enc);
+            expect(dec == val).toBeTruthy();
+          } else {
+            throw BootstrapAssertionError(
+              'unknown generated-round-trip input: $input',
+            );
+          }
 
-          case 'decode-error':
-            Uint8List wire;
-            if (input == 'nested-array-wire:129') {
-              wire = buildNestedArrayWire(129);
-            } else {
-              wire = hexToBytes(input);
-            }
-            try {
-              decode(wire);
-              fail('expected decode error $expected, but decode succeeded');
-            } on CborError catch (e) {
-              expect(e.id.value, equals(expected));
-              expect(e.toString(), startsWith('canonical-cbor: '));
-            }
-            break;
+        case 'decode-error':
+          Uint8List wire;
+          if (input == 'nested-array-wire:129') {
+            wire = buildNestedArrayWire(129);
+          } else {
+            wire = hexToBytes(input);
+          }
+          var threw = false;
+          try {
+            decode(wire);
+          } on CborError catch (e) {
+            threw = true;
+            expect(e.id.value).toBe(expected);
+            expect(e.toString().startsWith('canonical-cbor: ')).toBeTruthy();
+          }
+          if (!threw) {
+            throw BootstrapAssertionError(
+              'expected decode error $expected, but decode succeeded',
+            );
+          }
 
-          case 'encode-error':
-            CborValue val;
-            if (input == 'duplicate-map-key') {
-              val = CborMap([
-                CborMapEntry(CborText('dup'), CborUnsigned.fromInt(1)),
-                CborMapEntry(CborText('dup'), CborUnsigned.fromInt(2)),
-              ]);
-            } else if (input == 'nested-array:129') {
-              val = buildNestedArray(129);
-            } else if (input == 'bytes-repeat:1048572:00') {
-              val = CborBytes(Uint8List(1048572));
-            } else {
-              fail('unknown encode-error input: $input');
-            }
-            try {
-              encodeChecked(val);
-              fail('expected encode error $expected, but encode succeeded');
-            } on CborError catch (e) {
-              expect(e.id.value, equals(expected));
-              expect(e.toString(), startsWith('canonical-cbor: '));
-            }
-            break;
+        case 'encode-error':
+          CborValue val;
+          if (input == 'duplicate-map-key') {
+            val = CborMap([
+              CborMapEntry(CborText('dup'), CborUnsigned.fromInt(1)),
+              CborMapEntry(CborText('dup'), CborUnsigned.fromInt(2)),
+            ]);
+          } else if (input == 'nested-array:129') {
+            val = buildNestedArray(129);
+          } else if (input == 'bytes-repeat:1048572:00') {
+            val = CborBytes(Uint8List(1048572));
+          } else {
+            throw BootstrapAssertionError(
+              'unknown encode-error input: $input',
+            );
+          }
+          var threw = false;
+          try {
+            encodeChecked(val);
+          } on CborError catch (e) {
+            threw = true;
+            expect(e.id.value).toBe(expected);
+            expect(e.toString().startsWith('canonical-cbor: ')).toBeTruthy();
+          }
+          if (!threw) {
+            throw BootstrapAssertionError(
+              'expected encode error $expected, but encode succeeded',
+            );
+          }
 
-          default:
-            fail('unknown operation: $op');
-        }
-      });
-    }
-  });
+        default:
+          throw BootstrapAssertionError('unknown operation: $op');
+      }
+      return const Pass();
+    });
+  }
+
+  exitCode = await runMain(suite, args);
 }

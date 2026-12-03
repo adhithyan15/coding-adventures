@@ -16,6 +16,13 @@ harness. Fifteen other language lanes have their own `logic-gates` package
 (every one of the 18 lanes except C and C++, and Rust itself), and LG01 says honestly that "no other port has
 been checked against this contract" (LG01, "Cross-language expectations").
 
+> **Evidence wording.** All 18 lanes are *tested* mirrors of the Rust package
+> (evidence badge `Tested`, plus `Cross-language` only where a lane replays the
+> shared corpus); they are not "verified in 18 languages". The Rust lane's
+> assurance report is `report-only`: its BUILD passes `--allow-unverified`
+> (`code/packages/rust/logic-gates/BUILD`, lines 92-94) because the report still
+> cites `unverified::` static attestations.
+
 This document picks the part of LG01 that every language can and must agree on,
 the **eleven basic gates**, and fixes how that agreement is written down,
 guarded against drift and (eventually) replayed in each lane. It also fixes how

@@ -2,7 +2,7 @@
  * validate.test.ts — changefreq allowlist + priority clamping.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { validateChangefreq, clampPriority } from "../src/index.js";
 
 describe("validateChangefreq — accepts allowlist", () => {
@@ -43,12 +43,7 @@ describe("validateChangefreq — rejects", () => {
   });
 
   it("error message includes the bad value", () => {
-    try {
-      validateChangefreq("often");
-      expect.fail("expected throw");
-    } catch (e) {
-      expect((e as Error).message).toContain('"often"');
-    }
+    expect(() => validateChangefreq("often")).toThrow('"often"');
   });
 });
 
@@ -80,12 +75,12 @@ describe("clampPriority — defensive defaults", () => {
 
 describe("clampPriority — output always single-decimal", () => {
   it("integer 0 still emits '0.0'", () => {
-    expect(clampPriority(0)).toMatch(/^[0-1]\.\d$/);
+    expect(/^[0-1]\.\d$/.test(clampPriority(0))).toBe(true);
   });
 
   it("output always matches /^[0-1]\\.\\d$/", () => {
     for (const v of [0, 0.1, 0.5, 0.9, 1, -1, 2, NaN]) {
-      expect(clampPriority(v)).toMatch(/^[0-1]\.\d$/);
+      expect(/^[0-1]\.\d$/.test(clampPriority(v))).toBe(true);
     }
   });
 });

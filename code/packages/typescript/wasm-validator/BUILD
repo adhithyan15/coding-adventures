@@ -1,6 +1,10 @@
-cd ../wasm-leb128 && npm ci --quiet
-cd ../wasm-types && npm ci --quiet
-cd ../wasm-opcodes && npm ci --quiet
-cd ../wasm-module-parser && npm ci --quiet
+# build-tool: deps=typescript/test-bootstrap
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
+cd ../wasm-leb128 && npm ci --quiet && npm run build --silent
+cd ../wasm-types && npm ci --quiet && npm run build --silent
+cd ../wasm-opcodes && npm ci --quiet && npm run build --silent
+cd ../wasm-module-parser && npm ci --quiet && npm run build --silent
 npm ci --quiet
-npx vitest run --coverage
+npm run build
+npm test

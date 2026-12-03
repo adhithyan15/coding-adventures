@@ -1,10 +1,10 @@
 """Tests for the models module (Sequential and Functional API)."""
 
-import pytest
 from ml_framework_core import Tensor
 
+from _harness import raises
 from ml_framework_keras.layers import Dense, Input
-from ml_framework_keras.models import Sequential, Model
+from ml_framework_keras.models import Model, Sequential
 
 
 class TestSequential:
@@ -70,14 +70,14 @@ class TestSequential:
         model = Sequential([Dense(2)])
         x = Tensor.from_list([[1.0]], shape=(1, 1))
         y = Tensor.from_list([[1.0, 0.0]], shape=(1, 2))
-        with pytest.raises(RuntimeError, match="compiled"):
+        with raises(RuntimeError, match="compiled"):
             model.fit(x, y, epochs=1)
 
     def test_evaluate_requires_compile(self):
         model = Sequential([Dense(2)])
         x = Tensor.from_list([[1.0]], shape=(1, 1))
         y = Tensor.from_list([[1.0, 0.0]], shape=(1, 2))
-        with pytest.raises(RuntimeError):
+        with raises(RuntimeError):
             model.evaluate(x, y)
 
 
