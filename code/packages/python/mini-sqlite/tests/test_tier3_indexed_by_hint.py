@@ -17,9 +17,8 @@ from __future__ import annotations
 
 import sqlite3
 
-import pytest
-
 import mini_sqlite
+from _harness import raises
 from mini_sqlite import errors as mini_errors
 
 
@@ -111,7 +110,7 @@ class TestErrorOnMissingIndex:
         c.execute("CREATE TABLE t (x INTEGER)")
         c.execute("INSERT INTO t VALUES (1)")
         # We don't define any index — the hint must error.
-        with pytest.raises(mini_errors.OperationalError) as exc:
+        with raises(mini_errors.OperationalError) as exc:
             c.execute(
                 "SELECT * FROM t INDEXED BY no_such_index WHERE x = 1"
             ).fetchall()
@@ -121,7 +120,7 @@ class TestErrorOnMissingIndex:
         # Sanity-check: real SQLite errors on unknown INDEXED BY too.
         ref = sqlite3.connect(":memory:")
         ref.execute("CREATE TABLE t (x INTEGER)")
-        with pytest.raises(sqlite3.Error):
+        with raises(sqlite3.Error):
             ref.execute(
                 "SELECT * FROM t INDEXED BY no_such_index WHERE x = 1"
             ).fetchall()

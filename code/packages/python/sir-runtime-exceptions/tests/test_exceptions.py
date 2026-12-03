@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
-import pytest
+import re
+from contextlib import contextmanager
+from typing import TYPE_CHECKING, Any
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from coding_adventures_sir_runtime_exceptions import (
     SirError,
@@ -13,6 +17,9 @@ from coding_adventures_sir_runtime_exceptions import (
     rescue_matches,
 )
 from coding_adventures_sir_runtime_exceptions import exceptions as _exc_mod
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
 
 
 class TestSirError:
@@ -34,13 +41,13 @@ class TestSirError:
 
 class TestRaiseError:
     def test_raises_sir_error_of_named_class_with_message(self) -> None:
-        with pytest.raises(SirError) as info:
+        with _raises(SirError) as info:
             raise_error("TypeError", "nope")
         assert info.value.sir_class == "TypeError"
         assert str(info.value) == "nope"
 
     def test_bare_reraise_defaults_to_runtime_error(self) -> None:
-        with pytest.raises(SirError) as info:
+        with _raises(SirError) as info:
             raise_error()
         assert info.value.sir_class == "RuntimeError"
 
@@ -101,16 +108,6 @@ class TestRescueMatches:
         # Without a registered ancestry edge, a user class matches only itself.
         assert rescue_matches(SirError("MyError"), ["MyError"]) is True
         assert rescue_matches(SirError("MyError"), ["StandardError"]) is False
-
-
-@pytest.fixture(autouse=True)
-def _restore_ancestry() -> None:
-    """Snapshot and restore the live ancestry so a `register_ancestry` in one
-    test cannot leak edges into another (the table is module-global mutable)."""
-    saved = dict(_exc_mod._ANCESTRY)
-    yield
-    _exc_mod._ANCESTRY.clear()
-    _exc_mod._ANCESTRY.update(saved)
 
 
 class TestRegisterAncestry:
@@ -193,3 +190,63 @@ class TestAncestryChain:
         chain = ancestry_chain("A")
         assert chain[0] == "A"
         assert chain.count("A") == 1 and chain.count("B") == 1
+
+
+class _ExcInfo[ExcT: BaseException]:
+    """Lightweight holder mimicking ``pytest.ExceptionInfo``."""
+
+    value: ExcT
+
+
+@contextmanager
+def _raises[ExcT: BaseException](
+    exc_type: type[ExcT],
+    match: str | None = None,
+) -> Iterator[_ExcInfo[ExcT]]:
+    info: _ExcInfo[ExcT] = _ExcInfo()
+    try:
+        yield info
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        info.value = exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a test function to a ``Suite`` callback with ancestry isolation."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        saved = dict(_exc_mod._ANCESTRY)
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        finally:
+            _exc_mod._ANCESTRY.clear()
+            _exc_mod._ANCESTRY.update(saved)
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all sir-runtime-exceptions tests into a deterministic Suite."""
+    suite = Suite()
+    for attr_name, obj in list(globals().items()):
+        if attr_name.startswith("Test") and isinstance(obj, type):
+            for name, member in obj.__dict__.items():
+                if name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, method_name: str = name) -> None:
+                        getattr(cls(), method_name)()
+
+                    suite.add(f"{obj.__name__}.{name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

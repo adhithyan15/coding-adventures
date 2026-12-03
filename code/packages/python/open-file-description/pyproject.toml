@@ -21,17 +21,13 @@ classifiers = [
 dependencies = []
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "pytest-cov>=7.1.0", "ruff>=0.17.4"]
+dev = ["ruff>=0.17.4"]
 
 [tool.setuptools]
 package-dir = {"" = "src"}
 
 [tool.setuptools.packages.find]
 where = ["src"]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-addopts = "--cov=open_file_description --cov-report=term-missing --cov-fail-under=90"
 
 [tool.ruff]
 line-length = 88

@@ -7,13 +7,13 @@ import json
 import sys
 from pathlib import Path
 
-import pytest
+from _harness import CaptureFixture, MonkeyPatch, parametrize
 
 from prolog_vm_compiler.cli import main
 
 
 def test_cli_dumps_capability_manifest_without_source(
-    capsys: pytest.CaptureFixture[str],
+    capsys: CaptureFixture[str],
 ) -> None:
     status = main(["--dump-capabilities", "--format", "json"])
 
@@ -29,7 +29,7 @@ def test_cli_dumps_capability_manifest_without_source(
 
 
 def test_cli_dump_capabilities_rejects_source_modes(
-    capsys: pytest.CaptureFixture[str],
+    capsys: CaptureFixture[str],
 ) -> None:
     status = main([
         "--dump-capabilities",
@@ -44,7 +44,7 @@ def test_cli_dump_capabilities_rejects_source_modes(
 
 
 def test_cli_runs_inline_ad_hoc_query_with_bytecode_values(
-    capsys: pytest.CaptureFixture[str],
+    capsys: CaptureFixture[str],
 ) -> None:
     status = main([
         "--source",
@@ -61,8 +61,8 @@ def test_cli_runs_inline_ad_hoc_query_with_bytecode_values(
 
 
 def test_cli_reads_source_from_stdin_for_ad_hoc_queries(
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
+    monkeypatch: MonkeyPatch,
+    capsys: CaptureFixture[str],
 ) -> None:
     monkeypatch.setattr(
         sys,
@@ -86,8 +86,8 @@ def test_cli_reads_source_from_stdin_for_ad_hoc_queries(
 
 
 def test_cli_reads_source_queries_from_stdin(
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
+    monkeypatch: MonkeyPatch,
+    capsys: CaptureFixture[str],
 ) -> None:
     monkeypatch.setattr(
         sys,
@@ -102,7 +102,7 @@ def test_cli_reads_source_queries_from_stdin(
 
 
 def test_cli_source_stdin_rejects_interactive_mode_without_reading_stdin(
-    capsys: pytest.CaptureFixture[str],
+    capsys: CaptureFixture[str],
 ) -> None:
     status = main([
         "--source-stdin",
@@ -116,7 +116,7 @@ def test_cli_source_stdin_rejects_interactive_mode_without_reading_stdin(
 
 
 def test_cli_repeated_queries_share_committed_runtime_state(
-    capsys: pytest.CaptureFixture[str],
+    capsys: CaptureFixture[str],
 ) -> None:
     status = main([
         "--source",
@@ -138,7 +138,7 @@ def test_cli_repeated_queries_share_committed_runtime_state(
 
 
 def test_cli_commit_requires_ad_hoc_query(
-    capsys: pytest.CaptureFixture[str],
+    capsys: CaptureFixture[str],
 ) -> None:
     status = main([
         "--source",
@@ -150,7 +150,7 @@ def test_cli_commit_requires_ad_hoc_query(
     assert "--commit requires at least one --query" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize(
+@parametrize(
     "compile_only_flag",
     [
         "--check",
@@ -162,7 +162,7 @@ def test_cli_commit_requires_ad_hoc_query(
 )
 def test_cli_limit_rejects_compile_only_modes(
     compile_only_flag: str,
-    capsys: pytest.CaptureFixture[str],
+    capsys: CaptureFixture[str],
 ) -> None:
     status = main([
         "--source",
@@ -178,7 +178,7 @@ def test_cli_limit_rejects_compile_only_modes(
     )
 
 
-@pytest.mark.parametrize(
+@parametrize(
     "compile_only_flag",
     [
         "--check",
@@ -190,7 +190,7 @@ def test_cli_limit_rejects_compile_only_modes(
 )
 def test_cli_values_rejects_compile_only_modes(
     compile_only_flag: str,
-    capsys: pytest.CaptureFixture[str],
+    capsys: CaptureFixture[str],
 ) -> None:
     status = main([
         "--source",
@@ -205,7 +205,7 @@ def test_cli_values_rejects_compile_only_modes(
     )
 
 
-@pytest.mark.parametrize(
+@parametrize(
     "diagnostic_flag",
     [
         "--dump-bytecode",
@@ -216,7 +216,7 @@ def test_cli_values_rejects_compile_only_modes(
 )
 def test_cli_no_initialize_rejects_non_initializing_diagnostic_modes(
     diagnostic_flag: str,
-    capsys: pytest.CaptureFixture[str],
+    capsys: CaptureFixture[str],
 ) -> None:
     status = main([
         "--source",
@@ -231,7 +231,7 @@ def test_cli_no_initialize_rejects_non_initializing_diagnostic_modes(
     )
 
 
-@pytest.mark.parametrize(
+@parametrize(
     ("mode_flags", "conflicting_flag"),
     [
         (["--query", "parent(homer, Who)"], "--query"),
@@ -247,7 +247,7 @@ def test_cli_no_initialize_rejects_non_initializing_diagnostic_modes(
 def test_cli_source_query_index_rejects_non_source_query_modes(
     mode_flags: list[str],
     conflicting_flag: str,
-    capsys: pytest.CaptureFixture[str],
+    capsys: CaptureFixture[str],
 ) -> None:
     status = main([
         "--source",
@@ -265,7 +265,7 @@ def test_cli_source_query_index_rejects_non_source_query_modes(
 
 
 def test_cli_check_compiles_source_without_queries(
-    capsys: pytest.CaptureFixture[str],
+    capsys: CaptureFixture[str],
 ) -> None:
     status = main([
         "--source",
@@ -278,7 +278,7 @@ def test_cli_check_compiles_source_without_queries(
 
 
 def test_cli_check_json_reports_query_counts(
-    capsys: pytest.CaptureFixture[str],
+    capsys: CaptureFixture[str],
 ) -> None:
     status = main([
         "--source",
@@ -302,7 +302,7 @@ def test_cli_check_json_reports_query_counts(
 
 
 def test_cli_check_rejects_ad_hoc_queries(
-    capsys: pytest.CaptureFixture[str],
+    capsys: CaptureFixture[str],
 ) -> None:
     status = main([
         "--source",
@@ -317,7 +317,7 @@ def test_cli_check_rejects_ad_hoc_queries(
 
 
 def test_cli_dump_bytecode_renders_disassembly(
-    capsys: pytest.CaptureFixture[str],
+    capsys: CaptureFixture[str],
 ) -> None:
     status = main([
         "--source",
@@ -334,7 +334,7 @@ def test_cli_dump_bytecode_renders_disassembly(
 
 
 def test_cli_dump_bytecode_json_reports_pools_and_lines(
-    capsys: pytest.CaptureFixture[str],
+    capsys: CaptureFixture[str],
 ) -> None:
     status = main([
         "--source",
@@ -369,7 +369,7 @@ def test_cli_dump_bytecode_json_reports_pools_and_lines(
 
 
 def test_cli_dump_bytecode_rejects_execution_modes(
-    capsys: pytest.CaptureFixture[str],
+    capsys: CaptureFixture[str],
 ) -> None:
     status = main([
         "--source",
@@ -386,7 +386,7 @@ def test_cli_dump_bytecode_rejects_execution_modes(
 
 
 def test_cli_dump_instructions_renders_instruction_stream(
-    capsys: pytest.CaptureFixture[str],
+    capsys: CaptureFixture[str],
 ) -> None:
     status = main([
         "--source",
@@ -403,7 +403,7 @@ def test_cli_dump_instructions_renders_instruction_stream(
 
 
 def test_cli_dump_instructions_json_reports_instruction_records(
-    capsys: pytest.CaptureFixture[str],
+    capsys: CaptureFixture[str],
 ) -> None:
     status = main([
         "--source",
@@ -431,7 +431,7 @@ def test_cli_dump_instructions_json_reports_instruction_records(
 
 
 def test_cli_dump_instructions_rejects_execution_modes(
-    capsys: pytest.CaptureFixture[str],
+    capsys: CaptureFixture[str],
 ) -> None:
     status = main([
         "--source",
@@ -448,7 +448,7 @@ def test_cli_dump_instructions_rejects_execution_modes(
 
 
 def test_cli_dump_source_metadata_reports_query_counts(
-    capsys: pytest.CaptureFixture[str],
+    capsys: CaptureFixture[str],
 ) -> None:
     status = main([
         "--source",
@@ -473,7 +473,7 @@ def test_cli_dump_source_metadata_reports_query_counts(
 
 
 def test_cli_dump_source_metadata_json_reports_source_queries(
-    capsys: pytest.CaptureFixture[str],
+    capsys: CaptureFixture[str],
 ) -> None:
     status = main([
         "--source",
@@ -504,7 +504,7 @@ def test_cli_dump_source_metadata_json_reports_source_queries(
 
 
 def test_cli_dump_source_metadata_rejects_execution_modes(
-    capsys: pytest.CaptureFixture[str],
+    capsys: CaptureFixture[str],
 ) -> None:
     status = main([
         "--source",
@@ -521,7 +521,7 @@ def test_cli_dump_source_metadata_rejects_execution_modes(
 
 
 def test_cli_lists_source_query_variables(
-    capsys: pytest.CaptureFixture[str],
+    capsys: CaptureFixture[str],
 ) -> None:
     status = main([
         "--source",
@@ -537,7 +537,7 @@ def test_cli_lists_source_query_variables(
 
 
 def test_cli_lists_source_query_variables_as_json(
-    capsys: pytest.CaptureFixture[str],
+    capsys: CaptureFixture[str],
 ) -> None:
     status = main([
         "--source",
@@ -561,7 +561,7 @@ def test_cli_lists_source_query_variables_as_json(
 
 
 def test_cli_list_source_queries_rejects_execution_modes(
-    capsys: pytest.CaptureFixture[str],
+    capsys: CaptureFixture[str],
 ) -> None:
     status = main([
         "--source",
@@ -578,7 +578,7 @@ def test_cli_list_source_queries_rejects_execution_modes(
 
 
 def test_cli_json_output_serializes_named_answers(
-    capsys: pytest.CaptureFixture[str],
+    capsys: CaptureFixture[str],
 ) -> None:
     status = main([
         "--source",
@@ -608,7 +608,7 @@ def test_cli_json_output_serializes_named_answers(
 
 
 def test_cli_jsonl_output_streams_repeated_query_records(
-    capsys: pytest.CaptureFixture[str],
+    capsys: CaptureFixture[str],
 ) -> None:
     status = main([
         "--source",
@@ -642,7 +642,7 @@ def test_cli_jsonl_output_streams_repeated_query_records(
 
 
 def test_cli_repeated_queries_report_script_failure(
-    capsys: pytest.CaptureFixture[str],
+    capsys: CaptureFixture[str],
 ) -> None:
     status = main([
         "--source",
@@ -661,7 +661,7 @@ def test_cli_repeated_queries_report_script_failure(
 
 
 def test_cli_summary_reports_noninteractive_text_counts(
-    capsys: pytest.CaptureFixture[str],
+    capsys: CaptureFixture[str],
 ) -> None:
     status = main([
         "--source",
@@ -682,7 +682,7 @@ def test_cli_summary_reports_noninteractive_text_counts(
 
 
 def test_cli_json_summary_wraps_query_results(
-    capsys: pytest.CaptureFixture[str],
+    capsys: CaptureFixture[str],
 ) -> None:
     status = main([
         "--source",
@@ -710,7 +710,7 @@ def test_cli_json_summary_wraps_query_results(
 
 
 def test_cli_jsonl_summary_appends_summary_record(
-    capsys: pytest.CaptureFixture[str],
+    capsys: CaptureFixture[str],
 ) -> None:
     status = main([
         "--source",
@@ -741,7 +741,7 @@ def test_cli_jsonl_summary_appends_summary_record(
 
 
 def test_cli_summary_rejects_interactive(
-    capsys: pytest.CaptureFixture[str],
+    capsys: CaptureFixture[str],
 ) -> None:
     status = main([
         "--source",
@@ -757,7 +757,7 @@ def test_cli_summary_rejects_interactive(
 
 
 def test_cli_json_format_rejects_interactive(
-    capsys: pytest.CaptureFixture[str],
+    capsys: CaptureFixture[str],
 ) -> None:
     status = main([
         "--source",
@@ -773,13 +773,13 @@ def test_cli_json_format_rejects_interactive(
     )
 
 
-@pytest.mark.parametrize(
+@parametrize(
     "dump_flag",
     ["--dump-bytecode", "--dump-instructions", "--dump-source-metadata"],
 )
 def test_cli_summary_rejects_compile_only_dump_modes(
     dump_flag: str,
-    capsys: pytest.CaptureFixture[str],
+    capsys: CaptureFixture[str],
 ) -> None:
     status = main([
         "--source",
@@ -795,8 +795,8 @@ def test_cli_summary_rejects_compile_only_dump_modes(
 
 
 def test_cli_interactive_loop_runs_queries_from_stdin(
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
+    monkeypatch: MonkeyPatch,
+    capsys: CaptureFixture[str],
 ) -> None:
     monkeypatch.setattr(
         sys,
@@ -817,8 +817,8 @@ def test_cli_interactive_loop_runs_queries_from_stdin(
 
 
 def test_cli_interactive_loop_preserves_committed_setup_queries(
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
+    monkeypatch: MonkeyPatch,
+    capsys: CaptureFixture[str],
 ) -> None:
     monkeypatch.setattr(sys, "stdin", io.StringIO("memo(Value)\n:q\n"))
 
@@ -840,7 +840,7 @@ def test_cli_interactive_loop_preserves_committed_setup_queries(
 
 def test_cli_runs_file_embedded_query_with_named_answers(
     tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
+    capsys: CaptureFixture[str],
 ) -> None:
     source_path = tmp_path / "family.pl"
     source_path.write_text(
@@ -861,7 +861,7 @@ def test_cli_runs_file_embedded_query_with_named_answers(
 
 def test_cli_runs_all_file_embedded_queries(
     tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
+    capsys: CaptureFixture[str],
 ) -> None:
     source_path = tmp_path / "family.pl"
     source_path.write_text(
@@ -886,7 +886,7 @@ def test_cli_runs_all_file_embedded_queries(
 
 
 def test_cli_json_output_serializes_all_source_queries(
-    capsys: pytest.CaptureFixture[str],
+    capsys: CaptureFixture[str],
 ) -> None:
     status = main([
         "--source",
@@ -915,7 +915,7 @@ def test_cli_json_output_serializes_all_source_queries(
 
 def test_cli_runs_project_file_graph_with_query_module(
     tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
+    capsys: CaptureFixture[str],
 ) -> None:
     family_path = tmp_path / "family.pl"
     family_path.write_text(
@@ -951,8 +951,8 @@ def test_cli_runs_project_file_graph_with_query_module(
 
 def test_cli_interactive_project_file_graph_uses_query_module(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
+    monkeypatch: MonkeyPatch,
+    capsys: CaptureFixture[str],
 ) -> None:
     family_path = tmp_path / "family.pl"
     family_path.write_text(
@@ -982,7 +982,7 @@ def test_cli_interactive_project_file_graph_uses_query_module(
     assert capsys.readouterr().out == "Who = bart.\n"
 
 
-@pytest.mark.parametrize(
+@parametrize(
     "mode_flag",
     [
         "--check",
@@ -996,7 +996,7 @@ def test_cli_interactive_project_file_graph_uses_query_module(
 def test_cli_query_module_rejects_non_query_modes(
     tmp_path: Path,
     mode_flag: str,
-    capsys: pytest.CaptureFixture[str],
+    capsys: CaptureFixture[str],
 ) -> None:
     family_path = tmp_path / "family.pl"
     family_path.write_text("parent(homer, bart).\n", encoding="utf-8", newline="")
@@ -1019,7 +1019,7 @@ def test_cli_query_module_rejects_non_query_modes(
 
 def test_cli_query_module_rejects_non_project_inputs(
     tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
+    capsys: CaptureFixture[str],
 ) -> None:
     source_path = tmp_path / "family.pl"
     source_path.write_text("parent(homer, bart).\n", encoding="utf-8", newline="")
@@ -1037,7 +1037,7 @@ def test_cli_query_module_rejects_non_project_inputs(
 
 
 def test_cli_help_is_generated_by_cli_builder(
-    capsys: pytest.CaptureFixture[str],
+    capsys: CaptureFixture[str],
 ) -> None:
     status = main(["--help"])
 
@@ -1048,7 +1048,7 @@ def test_cli_help_is_generated_by_cli_builder(
 
 
 def test_cli_no_solution_returns_false_and_nonzero(
-    capsys: pytest.CaptureFixture[str],
+    capsys: CaptureFixture[str],
 ) -> None:
     status = main([
         "--source",
@@ -1061,7 +1061,7 @@ def test_cli_no_solution_returns_false_and_nonzero(
     assert capsys.readouterr().out == "false.\n"
 
 
-def test_cli_rejects_missing_input(capsys: pytest.CaptureFixture[str]) -> None:
+def test_cli_rejects_missing_input(capsys: CaptureFixture[str]) -> None:
     status = main(["--query", "parent(homer, Who)"])
 
     assert status == 2
@@ -1069,7 +1069,7 @@ def test_cli_rejects_missing_input(capsys: pytest.CaptureFixture[str]) -> None:
 
 
 def test_cli_rejects_all_source_queries_with_ad_hoc_query(
-    capsys: pytest.CaptureFixture[str],
+    capsys: CaptureFixture[str],
 ) -> None:
     status = main([
         "--source",
@@ -1084,7 +1084,7 @@ def test_cli_rejects_all_source_queries_with_ad_hoc_query(
 
 
 def test_cli_json_output_serializes_validation_errors(
-    capsys: pytest.CaptureFixture[str],
+    capsys: CaptureFixture[str],
 ) -> None:
     status = main([
         "--query",
@@ -1108,7 +1108,7 @@ def test_cli_json_output_serializes_validation_errors(
 
 
 def test_cli_json_output_serializes_parse_errors(
-    capsys: pytest.CaptureFixture[str],
+    capsys: CaptureFixture[str],
 ) -> None:
     status = main(["--format", "json", "--unknown"])
 
@@ -1125,7 +1125,7 @@ def test_cli_json_output_serializes_parse_errors(
 
 
 def test_cli_jsonl_output_serializes_runtime_errors(
-    capsys: pytest.CaptureFixture[str],
+    capsys: CaptureFixture[str],
 ) -> None:
     status = main([
         "--source",

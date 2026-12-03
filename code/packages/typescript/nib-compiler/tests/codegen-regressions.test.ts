@@ -23,7 +23,7 @@
  * register) that is out of scope here.
  */
 import { Intel4004Simulator } from "@coding-adventures/intel4004-simulator";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 
 import { compileSource, decodeHex } from "../src/index.js";
 

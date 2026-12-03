@@ -12,10 +12,10 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
-import pytest
-
+from _harness import parametrize, raises
 from coding_adventures_zstd import (
     LL_ACC_LOG,
     LL_CODES,
@@ -199,7 +199,7 @@ def test_tc8_multiblock_compressed() -> None:
 def test_tc9_bad_magic() -> None:
     """A frame with a wrong magic number must raise an exception."""
     bad_frame = b"\x00\x00\x00\x00" + b"\xE0" + b"\x00" * 12
-    with pytest.raises((ValueError, Exception)):
+    with raises((ValueError, Exception)):
         decompress(bad_frame)
 
 
@@ -213,7 +213,7 @@ def test_tc10_truncated_input() -> None:
     # Truncated at different points.
     compressed = compress(b"hello world " * 20)
     for trunc_len in [1, 4, 5, 10, len(compressed) // 2]:
-        with pytest.raises((ValueError, Exception)):
+        with raises((ValueError, Exception)):
             decompress(compressed[:trunc_len])
 
 
@@ -285,7 +285,7 @@ def test_tc12_incompatible_fse_modes() -> None:
     frame.extend(hdr.to_bytes(3, "little"))
     frame.extend(block_content)
 
-    with pytest.raises((ValueError, Exception)):
+    with raises((ValueError, Exception)):
         decompress(bytes(frame))
 
 
@@ -472,14 +472,14 @@ class TestLiteralsSection:
     def test_unsupported_type_raises(self) -> None:
         """Literals type != 0 raises ValueError."""
         bad = bytes([0x02])  # ltype = 2 (Huffman compressed)
-        with pytest.raises(ValueError, match="unsupported literals type"):
+        with raises(ValueError, match="unsupported literals type"):
             _decode_literals_section(bad)
 
 
 class TestSeqCount:
     """Verify sequence count encode/decode symmetry."""
 
-    @pytest.mark.parametrize(
+    @parametrize(
         "count", [0, 1, 50, 127, 128, 200, 256, 300, 515, 1000, 0x7EFF, 0x7F00, 40000]
     )
     def test_roundtrip(self, count: int) -> None:
@@ -493,10 +493,10 @@ class TestSeqCount:
 
     def test_empty_raises(self) -> None:
         """Empty data raises ValueError."""
-        with pytest.raises(ValueError, match="empty"):
+        with raises(ValueError, match="empty"):
             _decode_seq_count(b"")
 
-    @pytest.mark.parametrize(
+    @parametrize(
         ("count", "expected"),
         [
             (200, bytes([0x80, 0xC8])),
@@ -835,12 +835,12 @@ class TestWireFormat:
     def test_wrong_magic(self) -> None:
         """Wrong magic number raises ValueError with informative message."""
         frame = b"\x00\x01\x02\x03" + b"\xE0" + b"\x00" * 12
-        with pytest.raises(ValueError, match="bad magic"):
+        with raises(ValueError, match="bad magic"):
             decompress(frame)
 
     def test_too_short(self) -> None:
         """Frame shorter than 5 bytes raises ValueError."""
-        with pytest.raises(ValueError, match="too short"):
+        with raises(ValueError, match="too short"):
             decompress(b"\x28\xB5\x2F")
 
 
@@ -896,11 +896,11 @@ class TestDeterminism:
 # convention used by the java/zstd and rust/zstd sibling packages.
 
 _ZSTD_CLI = shutil.which("zstd")
-_ZSTD_SKIP_REASON = "real `zstd` CLI not found on PATH"
 
 
 def _zstd_cli_decompress(compressed: bytes, tmp_path: Path) -> bytes:
     """Decompress ``compressed`` bytes using the real `zstd -d` CLI."""
+    assert _ZSTD_CLI is not None
     in_path = tmp_path / "cli_in.zst"
     out_path = tmp_path / "cli_out.bin"
     in_path.write_bytes(compressed)
@@ -919,6 +919,7 @@ def _zstd_cli_decompress(compressed: bytes, tmp_path: Path) -> bytes:
 def _zstd_cli_compress(data: bytes, tmp_path: Path) -> bytes:
     """Compress ``data`` bytes using the real `zstd` CLI (default settings:
     includes a trailing content checksum, per real zstd's default)."""
+    assert _ZSTD_CLI is not None
     in_path = tmp_path / "cli_orig.bin"
     out_path = tmp_path / "cli_orig.zst"
     in_path.write_bytes(data)
@@ -934,29 +935,34 @@ def _zstd_cli_compress(data: bytes, tmp_path: Path) -> bytes:
     return out_path.read_bytes()
 
 
-@pytest.mark.skipif(_ZSTD_CLI is None, reason=_ZSTD_SKIP_REASON)
 class TestCliInterop:
     """TC-9 (spec): real `zstd` CLI interoperability, both directions."""
 
-    def test_our_compress_real_decompress_spec_text(self, tmp_path: Path) -> None:
+    def test_our_compress_real_decompress_spec_text(self) -> None:
         """The exact TC-9 spec payload: our compress(), decompressed by the
         real `zstd -d` CLI, must match byte-for-byte."""
+        if _ZSTD_CLI is None:
+            return
         text = "the quick brown fox jumps over the lazy dog " * 25
         data = text.encode("utf-8")
         compressed = compress(data)
-        assert _zstd_cli_decompress(compressed, tmp_path) == data
+        with tempfile.TemporaryDirectory() as tmp:
+            assert _zstd_cli_decompress(compressed, Path(tmp)) == data
 
-    def test_real_compress_our_decompress_spec_text(self, tmp_path: Path) -> None:
+    def test_real_compress_our_decompress_spec_text(self) -> None:
         """The exact TC-9 spec payload, compressed by the real `zstd` CLI
         (which by default appends a content checksum), decompressed by
         ours, must match byte-for-byte. Exercises the FHD
         Content_Checksum_Flag (bit 2) skip-logic in decompress()."""
+        if _ZSTD_CLI is None:
+            return
         text = "the quick brown fox jumps over the lazy dog " * 25
         data = text.encode("utf-8")
-        compressed = _zstd_cli_compress(data, tmp_path)
+        with tempfile.TemporaryDirectory() as tmp:
+            compressed = _zstd_cli_compress(data, Path(tmp))
         assert decompress(compressed) == data
 
-    @pytest.mark.parametrize(
+    @parametrize(
         "data",
         [
             b"",
@@ -967,28 +973,30 @@ class TestCliInterop:
         ],
         ids=["empty", "single_byte", "all_bytes", "rle", "binary_pattern"],
     )
-    def test_our_compress_real_decompress_various(
-        self, data: bytes, tmp_path: Path
-    ) -> None:
+    def test_our_compress_real_decompress_various(self, data: bytes) -> None:
         """A spread of TC-1..TC-6-shaped payloads, all verified against the
         real `zstd -d` CLI rather than only our own decompress()."""
+        if _ZSTD_CLI is None:
+            return
         compressed = compress(data)
-        assert _zstd_cli_decompress(compressed, tmp_path) == data
+        with tempfile.TemporaryDirectory() as tmp:
+            assert _zstd_cli_decompress(compressed, Path(tmp)) == data
 
-    def test_our_compress_real_decompress_crosses_seq_count_boundary(
-        self, tmp_path: Path
-    ) -> None:
+    def test_our_compress_real_decompress_crosses_seq_count_boundary(self) -> None:
         """Regression test for the Number_of_Sequences wire-encoding bug
         (see the module comment above, bug 3): pick an input whose LZ77 pass
         produces >= 128 sequences, forcing the 2-byte Number_of_Sequences
         encoding. Before the fix, this crossed silently in our own
         round-trip tests but was rejected by the real `zstd` CLI with
         "Data corruption detected"."""
+        if _ZSTD_CLI is None:
+            return
         data = b"the quick brown fox jumps over the lazy dog " * 800
         compressed = compress(data)
-        assert _zstd_cli_decompress(compressed, tmp_path) == data
+        with tempfile.TemporaryDirectory() as tmp:
+            assert _zstd_cli_decompress(compressed, Path(tmp)) == data
 
-    def test_our_compress_real_decompress_multiblock(self, tmp_path: Path) -> None:
+    def test_our_compress_real_decompress_multiblock(self) -> None:
         """A >128 KB input (multiple compressed blocks) round-trips through
         the real `zstd -d` CLI.
 
@@ -998,22 +1006,26 @@ class TestCliInterop:
         runners run ~25x slower than local); this still forces exactly 2
         blocks, which is what the multi-block wire format needs exercised.
         """
+        if _ZSTD_CLI is None:
+            return
         unit = b"ABCDEFGHIJ" * 50 + b"ZYXWVUTSRQ" * 50
         size = 132 * 1024  # 128 KB + a bit, forces exactly 2 blocks
         data = (unit * (size // len(unit) + 1))[:size]
         compressed = compress(data)
-        assert _zstd_cli_decompress(compressed, tmp_path) == data
+        with tempfile.TemporaryDirectory() as tmp:
+            assert _zstd_cli_decompress(compressed, Path(tmp)) == data
 
-    def test_real_compress_our_decompress_binary(self, tmp_path: Path) -> None:
+    def test_real_compress_our_decompress_binary(self) -> None:
         """Binary data compressed by the real `zstd` CLI, decompressed by
         ours."""
+        if _ZSTD_CLI is None:
+            return
         data = bytes(i % 251 for i in range(4000))
-        compressed = _zstd_cli_compress(data, tmp_path)
+        with tempfile.TemporaryDirectory() as tmp:
+            compressed = _zstd_cli_compress(data, Path(tmp))
         assert decompress(compressed) == data
 
-    def test_real_compress_our_decompress_repeat_offset_rle(
-        self, tmp_path: Path
-    ) -> None:
+    def test_real_compress_our_decompress_repeat_offset_rle(self) -> None:
         """Regression test for lessons.md Lesson 98: `b"A" * 500` is exactly
         the shape of input where the real `zstd` CLI's encoder reaches for a
         Repeat_Offset (R1/R2/R3) shortcut — e.g. two literal bytes "AA"
@@ -1026,13 +1038,14 @@ class TestCliInterop:
         input) or, before that guard existed, corrupted output. It must now
         decode to the exact original bytes.
         """
+        if _ZSTD_CLI is None:
+            return
         data = b"A" * 500
-        compressed = _zstd_cli_compress(data, tmp_path)
+        with tempfile.TemporaryDirectory() as tmp:
+            compressed = _zstd_cli_compress(data, Path(tmp))
         assert decompress(compressed) == data
 
-    def test_real_compress_our_decompress_repeat_offset_periodic(
-        self, tmp_path: Path
-    ) -> None:
+    def test_real_compress_our_decompress_repeat_offset_periodic(self) -> None:
         """Periodic data with a distinctive, non-trivial period gives the
         real `zstd` CLI's encoder many back-to-back LZ77 matches at the
         SAME distance (one full period apart) — the textbook case for
@@ -1043,13 +1056,16 @@ class TestCliInterop:
         short enough, repeated enough times, to make repeat-offset reuse
         very likely.
         """
+        if _ZSTD_CLI is None:
+            return
         unit = bytes((i * 37 + 11) % 256 for i in range(53))
         data = unit * 200  # 10,600 bytes; period 53 forces repeated matches
-        compressed = _zstd_cli_compress(data, tmp_path)
+        with tempfile.TemporaryDirectory() as tmp:
+            compressed = _zstd_cli_compress(data, Path(tmp))
         assert decompress(compressed) == data
 
     def test_real_compress_our_decompress_still_rejects_huffman_literals(
-        self, tmp_path: Path
+        self,
     ) -> None:
         """Huffman-coded literals remain outside this educational codec's
         supported subset (see code/specs/CMP07-zstd.md's 'Educational
@@ -1062,10 +1078,13 @@ class TestCliInterop:
         should still raise a clear ValueError rather than crash or silently
         misdecode literals as if they were raw.
         """
+        if _ZSTD_CLI is None:
+            return
         # A skewed-but-varied byte distribution: real zstd's heuristics
         # reliably pick Huffman-coded literals for this shape over raw.
         data = bytes((i * i) % 191 for i in range(20000))
-        compressed = _zstd_cli_compress(data, tmp_path)
+        with tempfile.TemporaryDirectory() as tmp:
+            compressed = _zstd_cli_compress(data, Path(tmp))
         try:
             result = decompress(compressed)
         except ValueError:

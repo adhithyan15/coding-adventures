@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../md5 -e ../sha1 -e ../sha256 -e ../sha512 -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/md5,python/sha1,python/sha256,python/sha512
+PYTHONPATH="src:../test-bootstrap/src:../md5/src:../sha1/src:../sha256/src:../sha512/src" python3 tests/test_hmac.py

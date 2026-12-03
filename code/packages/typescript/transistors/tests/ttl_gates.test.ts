@@ -2,7 +2,7 @@
  * Tests for TTL logic gates (historical BJT-based).
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { TTLNand, RTLInverter } from "../src/ttl_gates.js";
 
 describe("TTLNand", () => {

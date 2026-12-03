@@ -18,9 +18,12 @@ from __future__ import annotations
 
 import io
 import json
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from typing import Any
 
-import pytest
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from json_rpc import (
     INTERNAL_ERROR,
@@ -38,7 +41,6 @@ from json_rpc import (
     message_to_dict,
     parse_message,
 )
-
 
 # ===========================================================================
 # Helpers
@@ -134,51 +136,51 @@ class TestParseMessage:
         assert msg.error.data == "details"
 
     def test_parse_invalid_json_raises_parse_error(self) -> None:
-        with pytest.raises(JsonRpcError) as exc_info:
+        with _raises(JsonRpcError) as exc_info:
             parse_message("{not valid json}")
         assert exc_info.value.code == PARSE_ERROR
 
     def test_parse_json_array_raises_invalid_request(self) -> None:
         # A JSON array is not a valid JSON-RPC message object.
-        with pytest.raises(JsonRpcError) as exc_info:
+        with _raises(JsonRpcError) as exc_info:
             parse_message('[{"jsonrpc":"2.0"}]')
         assert exc_info.value.code == INVALID_REQUEST
 
     def test_parse_missing_jsonrpc_field_raises_invalid_request(self) -> None:
-        with pytest.raises(JsonRpcError) as exc_info:
+        with _raises(JsonRpcError) as exc_info:
             parse_message('{"id":1,"method":"foo"}')
         assert exc_info.value.code == INVALID_REQUEST
 
     def test_parse_wrong_jsonrpc_version_raises_invalid_request(self) -> None:
-        with pytest.raises(JsonRpcError) as exc_info:
+        with _raises(JsonRpcError) as exc_info:
             parse_message('{"jsonrpc":"1.0","id":1,"method":"foo"}')
         assert exc_info.value.code == INVALID_REQUEST
 
     def test_parse_missing_method_raises_invalid_request(self) -> None:
-        with pytest.raises(JsonRpcError) as exc_info:
+        with _raises(JsonRpcError) as exc_info:
             parse_message('{"jsonrpc":"2.0","id":1}')
         assert exc_info.value.code == INVALID_REQUEST
 
     def test_parse_non_string_method_raises_invalid_request(self) -> None:
-        with pytest.raises(JsonRpcError) as exc_info:
+        with _raises(JsonRpcError) as exc_info:
             parse_message('{"jsonrpc":"2.0","id":1,"method":42}')
         assert exc_info.value.code == INVALID_REQUEST
 
     def test_parse_null_id_raises_invalid_request(self) -> None:
         # "id" present but null is invalid for a Request (id must be str or int)
-        with pytest.raises(JsonRpcError) as exc_info:
+        with _raises(JsonRpcError) as exc_info:
             parse_message('{"jsonrpc":"2.0","id":null,"method":"foo"}')
         assert exc_info.value.code == INVALID_REQUEST
 
     def test_parse_response_bad_error_object_raises(self) -> None:
         raw = '{"jsonrpc":"2.0","id":1,"error":"not an object"}'
-        with pytest.raises(JsonRpcError) as exc_info:
+        with _raises(JsonRpcError) as exc_info:
             parse_message(raw)
         assert exc_info.value.code == INVALID_REQUEST
 
     def test_parse_response_error_non_int_code_raises(self) -> None:
         raw = '{"jsonrpc":"2.0","id":1,"error":{"code":"oops","message":"bad"}}'
-        with pytest.raises(JsonRpcError) as exc_info:
+        with _raises(JsonRpcError) as exc_info:
             parse_message(raw)
         assert exc_info.value.code == INVALID_REQUEST
 
@@ -229,7 +231,7 @@ class TestMessageToDict:
         assert "params" not in d
 
     def test_unknown_type_raises_typeerror(self) -> None:
-        with pytest.raises(TypeError):
+        with _raises(TypeError):
             message_to_dict("not a message")  # type: ignore[arg-type]
 
 
@@ -289,7 +291,7 @@ class TestMessageReader:
         payload = b"not-json!!!"
         header = f"Content-Length: {len(payload)}\r\n\r\n".encode()
         reader = MessageReader(io.BytesIO(header + payload))
-        with pytest.raises(JsonRpcError) as exc_info:
+        with _raises(JsonRpcError) as exc_info:
             reader.read_message()
         assert exc_info.value.code == PARSE_ERROR
 
@@ -297,7 +299,7 @@ class TestMessageReader:
         """Valid JSON but not a JSON-RPC object."""
         raw = '"just a string"'
         reader = make_reader(raw)
-        with pytest.raises(JsonRpcError) as exc_info:
+        with _raises(JsonRpcError) as exc_info:
             reader.read_message()
         assert exc_info.value.code == INVALID_REQUEST
 
@@ -318,7 +320,7 @@ class TestMessageReader:
         """A framed block with no Content-Length header should raise."""
         data = b"Content-Type: text/plain\r\n\r\nhello"
         reader = make_reader_bytes(data)
-        with pytest.raises(JsonRpcError) as exc_info:
+        with _raises(JsonRpcError) as exc_info:
             reader.read_message()
         assert exc_info.value.code == PARSE_ERROR
 
@@ -326,7 +328,7 @@ class TestMessageReader:
         """Content-Length says 100 but only 5 bytes follow."""
         header = b"Content-Length: 100\r\n\r\nhello"
         reader = MessageReader(io.BytesIO(header))
-        with pytest.raises(JsonRpcError) as exc_info:
+        with _raises(JsonRpcError) as exc_info:
             reader.read_message()
         assert exc_info.value.code == PARSE_ERROR
 
@@ -686,3 +688,59 @@ class TestRoundTrip:
 
         assert isinstance(recovered, Notification)
         assert recovered.params["text"] == "日本語 🌸"
+
+
+class _ExcInfo[_ExcT: BaseException]:
+    """Lightweight holder mimicking ``pytest.ExceptionInfo``."""
+
+    value: _ExcT
+
+
+@contextmanager
+def _raises[_ExcT: BaseException](
+    exc_type: type[_ExcT],
+    match: str | None = None,
+) -> Iterator[_ExcInfo[_ExcT]]:
+    info: _ExcInfo[_ExcT] = _ExcInfo()
+    try:
+        yield info
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        info.value = exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all JSON-RPC tests into a deterministic Suite."""
+    suite = Suite()
+    for attr_name, obj in list(globals().items()):
+        if attr_name.startswith("Test") and isinstance(obj, type):
+            for name, member in obj.__dict__.items():
+                if name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, method_name: str = name) -> None:
+                        getattr(cls(), method_name)()
+
+                    suite.add(f"{obj.__name__}.{name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))
