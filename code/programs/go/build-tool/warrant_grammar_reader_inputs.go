@@ -56,6 +56,9 @@ func discoverWarrantGrammarReaderInputsWithLimits(repoRoot string, limits warran
 		fileInfo: make(map[string]os.FileInfo),
 	}
 	budget := warrantReaderBudget{limits: limits}
+	if err := chargeWarrantReaderPath("code", &budget); err != nil {
+		return warrantGrammarReaderInventory{}, err
+	}
 
 	specs, specsInfo, err := readWarrantReaderDirectory(root, "code/specs", &budget)
 	if err != nil {
@@ -63,7 +66,7 @@ func discoverWarrantGrammarReaderInputsWithLimits(repoRoot string, limits warran
 	}
 	inventory.dirs["code/specs"] = specsInfo
 	for _, entry := range specs {
-		if filepath.Ext(entry.Name()) != ".warrant" {
+		if !isWarrantReaderSpecName(entry.Name()) {
 			continue
 		}
 		rel := "code/specs/" + entry.Name()
@@ -98,6 +101,9 @@ func discoverWarrantGrammarReaderInputsWithLimits(repoRoot string, limits warran
 
 		bindingRel := packageRel + "/evidence.bindings"
 		bindingPath := filepath.Join(root, filepath.FromSlash(bindingRel))
+		if err := chargeWarrantReaderPath(bindingRel, &budget); err != nil {
+			return warrantGrammarReaderInventory{}, err
+		}
 		if err := ensureWarrantReaderPathComponents(root, absolute); err != nil {
 			return warrantGrammarReaderInventory{}, fmt.Errorf("inspect evidence binding parent %q: %w", packageRel, err)
 		}
@@ -120,7 +126,10 @@ func discoverWarrantGrammarReaderInputsWithLimits(repoRoot string, limits warran
 
 		testsRel := packageRel + "/tests"
 		generatedRel := testsRel + "/generated"
-		for _, dirRel := range []string{testsRel, generatedRel} {
+		if err := chargeWarrantReaderPath(testsRel, &budget); err != nil {
+			return warrantGrammarReaderInventory{}, err
+		}
+		for _, dirRel := range []string{testsRel} {
 			dirPath := filepath.Join(root, filepath.FromSlash(dirRel))
 			if err := ensureWarrantReaderPathComponents(root, dirPath); err != nil {
 				return warrantGrammarReaderInventory{}, fmt.Errorf("inspect generated directory path %q: %w", dirRel, err)
@@ -137,7 +146,7 @@ func discoverWarrantGrammarReaderInputsWithLimits(repoRoot string, limits warran
 		}
 		inventory.dirs[generatedRel] = outputDirInfo
 		for _, output := range outputs {
-			if filepath.Ext(output.Name()) != ".rs" {
+			if !isWarrantReaderOutputName(output.Name()) {
 				continue
 			}
 			outputRel := generatedRel + "/" + output.Name()
@@ -152,6 +161,9 @@ func discoverWarrantGrammarReaderInputsWithLimits(repoRoot string, limits warran
 }
 
 func readWarrantReaderDirectory(repoRoot, rel string, budget *warrantReaderBudget) ([]os.DirEntry, os.FileInfo, error) {
+	if err := chargeWarrantReaderPath(rel, budget); err != nil {
+		return nil, nil, err
+	}
 	path := filepath.Join(repoRoot, filepath.FromSlash(rel))
 	if err := ensureWarrantReaderDirectory(repoRoot, path); err != nil {
 		return nil, nil, fmt.Errorf("inspect reader directory %q: %w", rel, err)
@@ -173,17 +185,11 @@ func readWarrantReaderDirectory(repoRoot, rel string, budget *warrantReaderBudge
 	for {
 		batch, readErr := dir.ReadDir(budget.limits.readPage)
 		for _, entry := range batch {
-			budget.entries++
 			entryRel := rel + "/" + entry.Name()
-			if budget.entries > budget.limits.maxEntries {
+			if err := chargeWarrantReaderPath(entryRel, budget); err != nil {
 				_ = dir.Close()
-				return nil, nil, fmt.Errorf("Warrant reader inventory exceeds entry limit")
+				return nil, nil, err
 			}
-			if len(entryRel) > budget.limits.maxPathBytes || budget.pathBytes > budget.limits.maxPathTotal-len(entryRel) {
-				_ = dir.Close()
-				return nil, nil, fmt.Errorf("Warrant reader inventory exceeds path limit")
-			}
-			budget.pathBytes += len(entryRel)
 			entries = append(entries, entry)
 		}
 		if readErr != nil {
@@ -209,6 +215,18 @@ func readWarrantReaderDirectory(repoRoot, rel string, budget *warrantReaderBudge
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
 	return entries, before, nil
+}
+
+func chargeWarrantReaderPath(rel string, budget *warrantReaderBudget) error {
+	budget.entries++
+	if budget.entries > budget.limits.maxEntries {
+		return fmt.Errorf("Warrant reader inventory exceeds entry limit")
+	}
+	if len(rel) > budget.limits.maxPathBytes || budget.pathBytes > budget.limits.maxPathTotal-len(rel) {
+		return fmt.Errorf("Warrant reader inventory exceeds path limit")
+	}
+	budget.pathBytes += len(rel)
+	return nil
 }
 
 func ensureWarrantReaderDirectory(repoRoot, path string) error {
@@ -280,7 +298,15 @@ func isLegalWarrantPackageName(name string) bool {
 }
 
 func isWarrantPackageNameByte(b byte, first bool) bool {
-	return b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' && !first || !first && (b == '_' || b == '-')
+	return b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || !first && (b == '_' || b == '-')
+}
+
+func isWarrantReaderSpecName(name string) bool {
+	return name != ".warrant" && strings.HasSuffix(name, ".warrant")
+}
+
+func isWarrantReaderOutputName(name string) bool {
+	return name != "" && strings.HasSuffix(name, ".rs")
 }
 
 func isWarrantReaderLink(info os.FileInfo) bool {
@@ -336,7 +362,7 @@ func isWarrantGrammarReaderPath(changed string) bool {
 		return false
 	}
 	parts := strings.Split(changed, "/")
-	if len(parts) == 3 && parts[0] == "code" && parts[1] == "specs" && filepath.Ext(parts[2]) == ".warrant" && len(parts[2]) > len(".warrant") {
+	if len(parts) == 3 && parts[0] == "code" && parts[1] == "specs" && isWarrantReaderSpecName(parts[2]) {
 		return true
 	}
 	if len(parts) == 5 && parts[0] == "code" && parts[1] == "packages" && parts[2] == "rust" &&
@@ -345,5 +371,5 @@ func isWarrantGrammarReaderPath(changed string) bool {
 	}
 	return len(parts) == 7 && parts[0] == "code" && parts[1] == "packages" && parts[2] == "rust" &&
 		isLegalWarrantPackageName(parts[3]) && parts[4] == "tests" && parts[5] == "generated" &&
-		filepath.Ext(parts[6]) == ".rs" && len(parts[6]) > len(".rs")
+		isWarrantReaderOutputName(parts[6])
 }

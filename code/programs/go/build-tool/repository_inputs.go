@@ -545,7 +545,7 @@ var (
 	warrantGrammarReaderGlobs = []string{
 		warrantDocumentGlob,
 		"code/packages/rust/?*/evidence.bindings",
-		"code/packages/rust/?*/tests/generated/?*.rs",
+		"code/packages/rust/?*/tests/generated/*.rs",
 	}
 	// warrantConformanceFixture is the shared runner conformance fixture
 	// (VER04i 9.1, WD-100). Every lane's runner package runs all of its cases

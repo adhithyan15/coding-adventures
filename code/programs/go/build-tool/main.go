@@ -1310,8 +1310,12 @@ func hashPackageWithRepositoryInputs(
 				staticWithoutReaderFiles = append(staticWithoutReaderFiles, file)
 			}
 		}
+		boundedFiles := make([]hasher.BoundedRepositoryFile, 0, len(before.files))
+		for _, file := range before.files {
+			boundedFiles = append(boundedFiles, hasher.BoundedRepositoryFile{Path: file, Info: before.fileInfo[file]})
+		}
 		hash, err := hasher.HashPackageWithRepositoryInputsAndTreesAndBoundedFiles(
-			pkg, repoRoot, staticWithoutReaderFiles, before.files, warrantGrammarTreePaths)
+			pkg, repoRoot, staticWithoutReaderFiles, boundedFiles, warrantGrammarTreePaths)
 		if err != nil {
 			return "", err
 		}

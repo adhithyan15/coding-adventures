@@ -13,7 +13,7 @@ import (
 )
 
 func TestWarrantGrammarReaderStructuralSelection(t *testing.T) {
-	if want := []string{warrantDocumentGlob, "code/packages/rust/?*/evidence.bindings", "code/packages/rust/?*/tests/generated/?*.rs"}; !reflect.DeepEqual(warrantGrammarReaderGlobs, want) {
+	if want := []string{warrantDocumentGlob, "code/packages/rust/?*/evidence.bindings", "code/packages/rust/?*/tests/generated/*.rs"}; !reflect.DeepEqual(warrantGrammarReaderGlobs, want) {
 		t.Fatalf("reader input glob export = %v, want %v", warrantGrammarReaderGlobs, want)
 	}
 	row := rowForRepositoryInputConsumer(t, "rust/warrant-grammar")
@@ -27,7 +27,9 @@ func TestWarrantGrammarReaderStructuralSelection(t *testing.T) {
 	for _, tc := range []struct{ glob, input string }{
 		{warrantDocumentGlob, "code/specs/new-direct.warrant"},
 		{"code/packages/rust/?*/evidence.bindings", "code/packages/rust/bad.name/evidence.bindings"},
-		{"code/packages/rust/?*/tests/generated/?*.rs", "code/packages/rust/new-package/tests/generated/removed.rs"},
+		{"code/packages/rust/?*/evidence.bindings", "code/packages/rust/3d-math/evidence.bindings"},
+		{"code/packages/rust/?*/tests/generated/*.rs", "code/packages/rust/new-package/tests/generated/removed.rs"},
+		{"code/packages/rust/?*/tests/generated/*.rs", "code/packages/rust/3d-math/tests/generated/.rs"},
 	} {
 		if !globmatch.MatchPath(tc.glob, tc.input) {
 			t.Errorf("structural glob %q does not match %q", tc.glob, tc.input)
@@ -43,9 +45,12 @@ func TestWarrantGrammarReaderStructuralSelection(t *testing.T) {
 		"code/specs/new-direct.warrant",
 		"code/packages/rust/new-package/evidence.bindings",
 		"code/packages/rust/new-package/tests/generated/evidence.rs",
+		"code/packages/rust/3d-math/tests/generated/.rs",
 		// Removed output and last-binding paths remain structural matches.
 		"code/packages/rust/removed-package/evidence.bindings",
 		"code/packages/rust/removed-package/tests/generated/old.rs",
+		"code/packages/rust/3d-math/evidence.bindings",
+		"code/packages/rust/3d-math/tests/generated/.rs",
 		"code/packages/rust/bad.name/evidence.bindings", // selected so the fail-closed diagnostic runs
 	} {
 		if !isWarrantGrammarReaderPath(input) || !isWarrantGrammarInput(input) {
@@ -65,6 +70,7 @@ func TestWarrantGrammarReaderStructuralSelection(t *testing.T) {
 	}
 	for _, input := range []string{
 		"code/specs/nested/new.warrant", // retained broad Warrant route, outside direct reader inventory
+		"code/specs/.warrant",
 		"code/packages/rustish/new-package/evidence.bindings",
 		"code/packages/rust/new-package/tests/generated/nested/evidence.rs",
 		"code/packages/rust/new-package/tests/generated/evidence.RS",
@@ -78,11 +84,16 @@ func TestWarrantGrammarReaderStructuralSelection(t *testing.T) {
 	if !isWarrantGrammarInput("code/specs/nested/new.warrant") {
 		t.Fatal("existing broad Warrant-document selector was narrowed")
 	}
+	if isWarrantGrammarReaderPath("code/specs/.warrant") || isWarrantGrammarInput("code/specs/.warrant") {
+		t.Fatal("bare .warrant path was selected although Rust Path::extension ignores it")
+	}
 	for _, glob := range warrantGrammarReaderGlobs {
 		if glob == "code/packages/rust/?*/evidence.bindings" && !globmatch.MatchPath(glob, "code/packages/rust/deleted/evidence.bindings") {
 			t.Error("evidence binding structural glob does not match a deleted path")
 		}
-		if glob == "code/packages/rust/?*/tests/generated/?*.rs" && !globmatch.MatchPath(glob, "code/packages/rust/deleted/tests/generated/old.rs") {
+		if glob == "code/packages/rust/?*/tests/generated/*.rs" &&
+			(!globmatch.MatchPath(glob, "code/packages/rust/deleted/tests/generated/old.rs") ||
+				!globmatch.MatchPath(glob, "code/packages/rust/deleted/tests/generated/.rs")) {
 			t.Error("generated output structural glob does not match a deleted path")
 		}
 	}
@@ -95,7 +106,10 @@ func TestWarrantGrammarReaderInventoryIsExactAndFailsClosed(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{
+		"code/packages/rust/3d-math/evidence.bindings",
+		"code/packages/rust/3d-math/tests/generated/.rs",
 		"code/packages/rust/sample/evidence.bindings",
+		"code/packages/rust/sample/tests/generated/.rs",
 		"code/packages/rust/sample/tests/generated/a.rs",
 		"code/specs/ct-compare.warrant",
 		"code/specs/extra.warrant",
@@ -104,14 +118,14 @@ func TestWarrantGrammarReaderInventoryIsExactAndFailsClosed(t *testing.T) {
 	if !reflect.DeepEqual(inventory.files, want) {
 		t.Fatalf("inventory = %v, want %v", inventory.files, want)
 	}
-	if len(inventory.dirs) != 5 {
-		t.Fatalf("directory inventory has %d entries, want roots + package + tests/generated", len(inventory.dirs))
+	if len(inventory.dirs) != 8 {
+		t.Fatalf("directory inventory has %d entries, want roots + two packages + tests/generated", len(inventory.dirs))
 	}
 
 	if err := os.RemoveAll(filepath.Join(root, "code", "packages", "rust", "sample", "tests", "generated")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := discoverWarrantGrammarReaderInputs(root); err == nil || !strings.Contains(err.Error(), "generated directory") {
+	if _, err := discoverWarrantGrammarReaderInputs(root); err == nil || !strings.Contains(err.Error(), "code/packages/rust/sample/tests/generated") {
 		t.Fatalf("missing required generated directory error = %v", err)
 	}
 
@@ -173,6 +187,26 @@ func TestWarrantGrammarReaderInventoryLimitsFailClosed(t *testing.T) {
 				t.Fatalf("limit error = %v, want %q", err, tc.want)
 			}
 		})
+	}
+}
+
+func TestWarrantGrammarReaderChargesDirectlyProbedPaths(t *testing.T) {
+	root := t.TempDir()
+	for _, dir := range []string{
+		"code/specs",
+		"code/packages/rust/demo/tests/generated",
+	} {
+		if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(dir)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeReaderFixtureFile(t, root, "code/packages/rust/demo/evidence.bindings", "")
+	limits := defaultWarrantReaderLimits
+	// The empty spec and generated directories still retain seven paths:
+	// code, specs, rust, package, binding, tests, and generated.
+	limits.maxEntries = 6
+	if _, err := discoverWarrantGrammarReaderInputsWithLimits(root, limits); err == nil || !strings.Contains(err.Error(), "entry limit") {
+		t.Fatalf("directly probed empty paths escaped the inventory entry budget: %v", err)
 	}
 }
 
@@ -291,6 +325,7 @@ func TestWarrantGrammarReaderInventoryChangesActualPackageHash(t *testing.T) {
 	}
 
 	writeReaderFixtureFile(t, root, "code/specs/sample.warrant", "sample\n")
+	writeReaderFixtureFile(t, root, "code/specs/.warrant", "ignored by Rust Path::extension\n")
 	writeReaderFixtureFile(t, root, "code/packages/rust/sample/evidence.bindings", "binding one\n")
 	writeReaderFixtureFile(t, root, "code/packages/rust/sample/tests/generated/evidence.rs", "// evidence one\n")
 	withBinding := hash()
@@ -480,6 +515,7 @@ func makeWarrantReaderFixture(t *testing.T) string {
 	for _, dir := range []string{
 		"code/specs",
 		"code/packages/rust/sample/tests/generated",
+		"code/packages/rust/3d-math/tests/generated",
 	} {
 		if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(dir)), 0o755); err != nil {
 			t.Fatal(err)
@@ -490,7 +526,10 @@ func makeWarrantReaderFixture(t *testing.T) string {
 	writeReaderFixtureFile(t, root, "code/specs/sample.warrant", "sample\n")
 	writeReaderFixtureFile(t, root, "code/specs/notes.txt", "ignored\n")
 	writeReaderFixtureFile(t, root, "code/packages/rust/sample/evidence.bindings", "spec=code/specs/sample.warrant\noutput=code/packages/rust/sample/tests/generated/a.rs\n")
+	writeReaderFixtureFile(t, root, "code/packages/rust/3d-math/evidence.bindings", "spec=code/specs/sample.warrant\noutput=code/packages/rust/3d-math/tests/generated/.rs\n")
+	writeReaderFixtureFile(t, root, "code/packages/rust/3d-math/tests/generated/.rs", "// Rust accepts this direct .rs output name\n")
 	writeReaderFixtureFile(t, root, "code/packages/rust/sample/tests/generated/a.rs", "// generated\n")
+	writeReaderFixtureFile(t, root, "code/packages/rust/sample/tests/generated/.rs", "// empty stem is accepted by Rust\n")
 	writeReaderFixtureFile(t, root, "code/packages/rust/sample/tests/generated/readme.txt", "ignored\n")
 	if err := os.Mkdir(filepath.Join(root, "code", "packages", "rust", "sample", "tests", "generated", "nested"), 0o755); err != nil {
 		t.Fatal(err)

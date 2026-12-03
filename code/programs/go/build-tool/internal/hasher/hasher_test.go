@@ -1243,17 +1243,40 @@ func TestBoundedRepositoryFilesPreserveFramesAndEnforceBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bounded, err := HashPackageWithRepositoryInputsAndTreesAndBoundedFiles(pkg, repositoryRoot, nil, []string{"code/specs/demo.warrant"}, nil)
+	info, err := os.Lstat(external)
+	if err != nil {
+		t.Fatal(err)
+	}
+	boundedFiles := []BoundedRepositoryFile{{Path: "code/specs/demo.warrant", Info: info}}
+	bounded, err := HashPackageWithRepositoryInputsAndTreesAndBoundedFiles(pkg, repositoryRoot, nil, boundedFiles, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if bounded != ordinary {
 		t.Fatalf("bounded file changed the existing hash frames: bounded=%s ordinary=%s", bounded, ordinary)
 	}
+	replacement := filepath.Join(filepath.Dir(external), "replacement.warrant")
+	if err := os.WriteFile(replacement, []byte("bounded input\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(external); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(replacement, external); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := HashPackageWithRepositoryInputsAndTreesAndBoundedFiles(pkg, repositoryRoot, nil, boundedFiles, nil); err == nil {
+		t.Fatal("same-content replacement after discovery was accepted by bounded input hashing")
+	}
 	if err := os.Truncate(external, defaultRepositoryTreeLimits.maxFileBytes+1); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := HashPackageWithRepositoryInputsAndTreesAndBoundedFiles(pkg, repositoryRoot, nil, []string{"code/specs/demo.warrant"}, nil); err == nil {
+	tooLarge, err := os.Lstat(external)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := HashPackageWithRepositoryInputsAndTreesAndBoundedFiles(pkg, repositoryRoot, nil,
+		[]BoundedRepositoryFile{{Path: "code/specs/demo.warrant", Info: tooLarge}}, nil); err == nil {
 		t.Fatal("oversize bounded repository file was accepted")
 	}
 }
@@ -1387,6 +1410,53 @@ func TestStableContentFrameRejectsAtomicReplacementAndGrowth(t *testing.T) {
 			t.Fatal("file growth after open was accepted")
 		}
 	})
+}
+
+type boundedFrameCountingWriter struct {
+	writes       int
+	contentBytes int
+}
+
+func (w *boundedFrameCountingWriter) Write(p []byte) (int, error) {
+	if w.writes == 0 {
+		if len(p) != 8 {
+			return 0, fmt.Errorf("first frame write had %d bytes, want 8-byte length", len(p))
+		}
+	} else {
+		w.contentBytes += len(p)
+	}
+	w.writes++
+	return len(p), nil
+}
+
+func TestStableContentFrameGrowthBoundLimitsBytesActuallyWritten(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "source.bin")
+	if err := os.WriteFile(path, []byte("tiny"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writer := &boundedFrameCountingWriter{}
+	err := writeStableContentFrameBoundedWithHook(writer, root, path, nil, 8, nil, 8, func() error {
+		file, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+		if err != nil {
+			return err
+		}
+		_, writeErr := file.Write(bytes.Repeat([]byte{'x'}, 128*1024))
+		closeErr := file.Close()
+		if writeErr != nil {
+			return writeErr
+		}
+		return closeErr
+	})
+	if err == nil {
+		t.Fatal("file growth after open was accepted")
+	}
+	if writer.contentBytes > 9 {
+		t.Fatalf("bounded read wrote %d content bytes, want at most 9 (8-byte limit plus sentinel byte)", writer.contentBytes)
+	}
+	if writer.contentBytes != 9 {
+		t.Fatalf("bounded read wrote %d content bytes, want 9 including the overflow sentinel", writer.contentBytes)
+	}
 }
 
 func TestHashPackageFramesAndSortsMultipleFilesByUTF8Bytes(t *testing.T) {
