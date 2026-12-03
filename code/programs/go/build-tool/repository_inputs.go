@@ -804,6 +804,73 @@ var historicalWebGoInputPaths = []string{
 
 var openFileDescriptionPythonPaths = []string{openFileDescriptionFixturePath, openFileDescriptionPythonReplayPath}
 
+// boardVMIREvidencePaths are the exact BVM11d Warrant adopter inputs.
+var boardVMIREvidencePaths = []string{
+	"code/packages/rust/Cargo.lock",
+	"code/specs/board-vm-ir.warrant",
+	"code/packages/rust/board-vm-ir/evidence.bindings",
+	"code/specs/fixtures/board-vm-ir-v1/call-u8.tfv",
+	"code/specs/fixtures/board-vm-ir-v1/call-u16.tfv",
+	"code/specs/fixtures/board-vm-ir-v1/generate.py",
+	"code/specs/fixtures/board-vm-ir-v1/test_generate.py",
+	"code/specs/fixtures/board-vm-ir-v1/README.md",
+	"code/packages/rust/board-vm-ir/tests/generated/warrant_evidence.rs",
+	"code/packages/rust/board-vm-ir/tests/generated/tables/call_u8.tfv",
+	"code/packages/rust/board-vm-ir/tests/generated/tables/call_u16.tfv",
+	"code/packages/rust/board-vm-ir/tests/warrant_evidence.rs",
+	"code/packages/rust/board-vm-ir/evidence/test-manifest.json",
+	"code/packages/rust/board-vm-ir/Cargo.toml",
+	"code/packages/rust/board-vm-ir/BUILD",
+	"code/packages/rust/board-vm-ir/BUILD_windows",
+	"code/scripts/run_board_vm_ir_evidence.py",
+	"code/scripts/test_run_board_vm_ir_evidence.py",
+	"code/scripts/run_board_vm_crc_evidence.py",
+	"code/scripts/test_run_board_vm_crc_evidence.py",
+	"code/scripts/check_board_vm_ir_mutant.py",
+	"code/scripts/test_board_vm_ir_mutant.py",
+	"code/scripts/check_board_vm_crc_mutant.py",
+	"code/scripts/test_board_vm_crc_mutant.py",
+	"code/scripts/warrant_negctl.py",
+	"code/scripts/tests/test_warrant_negctl.py",
+	"code/packages/rust/warrant-grammar/Cargo.toml",
+	"code/packages/rust/warrant-grammar/src",
+	"code/packages/rust/ct-compare/Cargo.toml",
+	"code/packages/rust/ct-compare/src",
+	"code/packages/rust/sha256/Cargo.toml",
+	"code/packages/rust/sha256/src",
+	"code/packages/rust/test-bootstrap/Cargo.toml",
+	"code/packages/rust/test-bootstrap/src",
+	"code/packages/rust/zeroize/Cargo.toml",
+	"code/packages/rust/zeroize/src",
+	"code/packages/rust/directed-graph/Cargo.toml",
+	"code/packages/rust/directed-graph/src",
+	"code/packages/rust/grammar-tools/Cargo.toml",
+	"code/packages/rust/grammar-tools/src",
+	"code/packages/rust/graph/Cargo.toml",
+	"code/packages/rust/graph/src",
+	"code/packages/rust/lexer/Cargo.toml",
+	"code/packages/rust/lexer/src",
+	"code/packages/rust/parser/Cargo.toml",
+	"code/packages/rust/parser/src",
+	"code/packages/rust/state-machine/Cargo.toml",
+	"code/packages/rust/state-machine/src",
+}
+
+var boardVMIRGeneratorTreePaths = []string{
+	"code/packages/rust/warrant-grammar/src",
+	"code/packages/rust/ct-compare/src",
+	"code/packages/rust/sha256/src",
+	"code/packages/rust/test-bootstrap/src",
+	"code/packages/rust/zeroize/src",
+	"code/packages/rust/directed-graph/src",
+	"code/packages/rust/grammar-tools/src",
+	"code/packages/rust/graph/src",
+	"code/packages/rust/lexer/src",
+	"code/packages/rust/parser/src",
+	"code/packages/rust/state-machine/src",
+}
+
+
 // boardVMProtocolEvidencePaths are the exact BVM09 and BVM11 files consumed
 // by the Rust protocol package's corpus and CRC evidence checks.
 var boardVMProtocolEvidencePaths = []string{
@@ -841,6 +908,14 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		inputs:   "the predeclared traversal and growth experiment plans",
 		matches:  isMicrobenchmarkExperimentPlan,
 		paths:    microbenchmarkExperimentPlanPaths,
+	},
+	// BVM11d binds the IR evidence and the locked Warrant generator dependency tree.
+	{
+		name: "rust/board-vm-ir", language: "rust",
+		inputs: "the BVM11d evidence and the locked Warrant generator plus its local Cargo source dependency tree",
+		matches: isBoardVMIREvidenceInput,
+		paths: boardVMIREvidencePaths,
+		treePaths: boardVMIRGeneratorTreePaths,
 	},
 	// BVM09/BVM11: the protocol corpus and CRC evidence checks consume these
 	// exact Warrant, fixture, generated evidence, and helper files.
@@ -2890,6 +2965,20 @@ func isRustRiscvD05Input(changed string) bool {
 	return changed == goRiscvD05FixtureInputPath
 }
 
+func isBoardVMIREvidenceInput(changed string) bool {
+	for _, path := range boardVMIREvidencePaths {
+		if changed == path {
+			return true
+		}
+	}
+	for _, tree := range boardVMIRGeneratorTreePaths {
+		if strings.HasPrefix(changed, tree+"/") {
+			return true
+		}
+	}
+	return false
+}
+
 func isBoardVMProtocolCorpusInput(changed string) bool {
 	for _, path := range boardVMProtocolEvidencePaths {
 		if changed == path {
@@ -3079,6 +3168,8 @@ func repositoryInputsForPackage(packageName string) []string {
 		return inputs
 	}
 	switch packageName {
+	case "rust/board-vm-ir":
+		return append([]string(nil), boardVMIREvidencePaths...)
 	case "rust/board-vm-protocol":
 		return append([]string(nil), boardVMProtocolEvidencePaths...)
 	case "rust/tls-limb-arithmetic":

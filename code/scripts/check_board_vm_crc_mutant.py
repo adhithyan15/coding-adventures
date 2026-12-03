@@ -120,10 +120,14 @@ def _replace_owned_file(root: Path, target: Path, content: bytes) -> None:
                 pass
 
 
-def copy_mutant_package(crate_dir: Path, mutant: Path, rust_root: Path) -> None:
+def copy_mutant_package(
+    crate_dir: Path, mutant: Path, rust_root: Path, *,
+    dependencies: Sequence[str] = ("sha256", "zeroize", "test-bootstrap"),
+    source_mutator=mutate_source,
+) -> None:
     """Copy the package and rewrite only validated, owned regular files."""
     shutil.copytree(crate_dir, mutant, ignore=shutil.ignore_patterns("target", ".git"), symlinks=True)
-    for dependency in ("sha256", "zeroize", "test-bootstrap"):
+    for dependency in dependencies:
         shutil.copytree(
             rust_root / dependency,
             mutant.parent / dependency,
@@ -138,7 +142,7 @@ def copy_mutant_package(crate_dir: Path, mutant: Path, rust_root: Path) -> None:
     require_owned_regular_file(mutant, manifest_path)
     source = source_path.read_text(encoding="utf-8")
     manifest = manifest_path.read_text(encoding="utf-8")
-    rewritten_source = mutate_source(source).encode("utf-8")
+    rewritten_source = source_mutator(source).encode("utf-8")
     rewritten_manifest = (manifest + "\n[workspace]\n").encode("utf-8")
     _replace_owned_file(mutant, source_path, rewritten_source)
     _replace_owned_file(mutant, manifest_path, rewritten_manifest)
@@ -259,9 +263,9 @@ def _table_keys(table_path: Path) -> set[str]:
     return keys
 
 
-def _committed_manifest(repo_root: Path) -> dict:
+def _committed_manifest(repo_root: Path, manifest_rel: str = MANIFEST_REL) -> dict:
     code, stdout, stderr, launch_error, timed_out = run_command(
-        ["git", "show", f"HEAD:{MANIFEST_REL}"],
+        ["git", "show", f"HEAD:{manifest_rel}"],
         timeout=30,
         cwd=str(repo_root),
         env=os.environ.copy(),
