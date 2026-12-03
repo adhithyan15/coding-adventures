@@ -1,13 +1,17 @@
 """Checks the independent Board VM IR TFV fixture producer."""
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import importlib.util
+import io
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 SCRIPT = Path(__file__).with_name("generate.py")
 SPEC = importlib.util.spec_from_file_location("board_vm_ir_fixture_generator", SCRIPT)
@@ -18,12 +22,25 @@ SPEC.loader.exec_module(GENERATOR)
 
 class FixtureGeneratorTests(unittest.TestCase):
     def run_entrypoint(self, directory: Path) -> subprocess.CompletedProcess[str]:
+        command = [sys.executable]
+        coverage_config = os.environ.get("BVM_IR_COVERAGE_RC")
+        if coverage_config:
+            command.extend(["-m", "coverage", "run", "--rcfile", coverage_config, "--parallel-mode"])
+        command.extend([str(SCRIPT), "--check", "--fixture-dir", str(directory)])
         return subprocess.run(
-            [sys.executable, str(SCRIPT), "--check", "--fixture-dir", str(directory)],
+            command,
             check=False,
             capture_output=True,
             text=True,
+            timeout=30,
         )
+
+    def run_main(self, directory: Path, *, check: bool) -> tuple[int, str]:
+        args = ["generate.py"] + (["--check"] if check else [])
+        with patch.object(GENERATOR, "FIXTURE_DIR", directory), patch.object(sys, "argv", args):
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                result = GENERATOR.main()
+        return result, output.getvalue()
 
     def test_call_domains_have_exact_rows_and_pins(self) -> None:
         expected = {
@@ -57,6 +74,16 @@ class FixtureGeneratorTests(unittest.TestCase):
         for name, expected in GENERATOR.expected_tables().items():
             with self.subTest(name=name):
                 self.assertEqual((GENERATOR.FIXTURE_DIR / name).read_bytes(), expected)
+
+    def test_write_entrypoint_emits_both_exact_tables(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="board-vm-ir-fixture-write-") as temporary:
+            directory = Path(temporary)
+            status, output = self.run_main(directory, check=False)
+            self.assertEqual(status, 0, output)
+            for name, expected in GENERATOR.expected_tables().items():
+                self.assertEqual((directory / name).read_bytes(), expected)
+            self.assertIn("wrote call-u8.tfv", output)
+            self.assertIn("wrote call-u16.tfv", output)
 
     def test_entrypoint_check_refuses_a_missing_table_without_creating_it(self) -> None:
         with tempfile.TemporaryDirectory(prefix="board-vm-ir-fixture-check-") as temporary:
