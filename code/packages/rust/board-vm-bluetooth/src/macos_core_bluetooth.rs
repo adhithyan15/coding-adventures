@@ -3194,6 +3194,62 @@ fn run_write_completion_tests() -> Result<(), String> {
     }
 }
 
+/// Runs the exact public waiter sequence used by the persistent source mutant.
+///
+/// This entry point is intentionally separate from the broader no-radio suite:
+/// the controller runs it once against clean source and once against a source
+/// copy with only the timeout-abandonment transition removed. Its named error
+/// is the semantic discriminator for that mutation.
+#[cfg(feature = "macos-no-radio-tests")]
+pub fn run_deadline_exit_control() -> Result<(), String> {
+    unsafe {
+        let _tls_reset = TestTlsReset;
+        let _pool = AutoreleasePool::new()?;
+        let (mut link, peripheral, characteristic, manager, state) = new_write_test_link()?;
+        WRITE_TEST_MODE.with(|mode| mode.set(0));
+        let uuid = "6e400002-b5a3-f393-e0a9-e50e24dcca9e";
+
+        if link.write_characteristic(uuid, &[1]) != Err(BluetoothTransportError::Link)
+            || WRITE_TEST_SENDS.with(std::cell::Cell::get) != 1
+            || state.write_flight.callback_id().is_none()
+        {
+            return Err("public timed-out write A did not send once and retain its flight".into());
+        }
+        if link.write_characteristic(uuid, &[2]) != Err(BluetoothTransportError::Link)
+            || WRITE_TEST_SENDS.with(std::cell::Cell::get) != 1
+        {
+            return Err("public write B was not refused while A was outstanding".into());
+        }
+
+        let dispatch: unsafe extern "C" fn(Id, Sel, Id, Id, Id) =
+            std::mem::transmute(objc_msgSend as *const ());
+        dispatch(
+            link.delegate,
+            sel("peripheral:didWriteValueForCharacteristic:error:"),
+            peripheral,
+            characteristic,
+            NIL,
+        );
+        if !state.write_flight.is_idle() {
+            return Err("late success did not drain the abandoned flight".into());
+        }
+
+        WRITE_TEST_MODE.with(|mode| mode.set(1));
+        if link.write_characteristic(uuid, &[3]) != Ok(())
+            || WRITE_TEST_SENDS.with(std::cell::Cell::get) != 2
+            || !state.write_flight.is_idle()
+        {
+            return Err("fresh public write B did not complete after A drained".into());
+        }
+
+        drop(link);
+        objc_release(peripheral);
+        objc_release(characteristic);
+        objc_release(manager);
+        Ok(())
+    }
+}
+
 #[cfg(feature = "macos-no-radio-tests")]
 pub fn run_incompatible_delegate_collision_test() -> Result<(), String> {
     unsafe {

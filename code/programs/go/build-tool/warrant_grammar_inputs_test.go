@@ -35,6 +35,7 @@ func TestWarrantGrammarInputsSelectOnlyTheirConsumer(t *testing.T) {
 		{Name: "fsharp/test-bootstrap", Language: "fsharp"},
 		{Name: "ocaml/test-bootstrap", Language: "ocaml"},
 		{Name: "rust/ca-assurance-report", Language: "rust"},
+		{Name: "rust/board-vm-bluetooth", Language: "rust"},
 	}
 	for _, input := range []string{
 		"code/grammars/warrant/warrant.tokens",
@@ -58,8 +59,9 @@ func TestWarrantGrammarInputsSelectOnlyTheirConsumer(t *testing.T) {
 		got, err := repositoryInputConsumersForChange([]string{input}, packages, "all")
 		want := map[string]bool{"rust/warrant-grammar": true}
 		if input == "code/scripts/warrant_negctl.py" {
-			// The CRC Warrant checker also imports the shared process supervisor.
+			// The CRC oracle, assurance report, and BLE gate share the supervisor.
 			want["python/warrant-oracle"] = true
+			want["rust/board-vm-bluetooth"] = true
 		}
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("%s: got %v, err %v", input, got, err)
@@ -106,6 +108,7 @@ func TestWarrantLaneArtifactsSelectGrammarAndAssuranceConsumers(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "rust/warrant-grammar", Language: "rust"},
 		{Name: "rust/ca-assurance-report", Language: "rust"},
+		{Name: "rust/board-vm-bluetooth", Language: "rust"},
 		{Name: "rust/ct-compare", Language: "rust"},
 		{Name: "rust/test-bootstrap", Language: "rust"},
 		{Name: "dart/test-bootstrap", Language: "dart"},
@@ -579,12 +582,14 @@ func TestWarrantDocumentGlobAgreesWithPredicate(t *testing.T) {
 	}
 }
 
-// WD-HARN1c: warrant_negctl.py is the grammar test home and is also used by the
-// CRC oracle for bounded generator controls. It must not rebuild unrelated lanes.
+// The shared process supervisor is used by the grammar, assurance report, CRC
+// oracle, and native BLE waiter controller; changes select each declared user.
 func TestNegativeControlCheckerSelectsDeclaredConsumers(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "rust/warrant-grammar", Language: "rust"},
 		{Name: "python/warrant-oracle", Language: "python"},
+		{Name: "rust/ca-assurance-report", Language: "rust"},
+		{Name: "rust/board-vm-bluetooth", Language: "rust"},
 		{Name: "rust/lzw", Language: "rust"},
 		{Name: "rust/wasm-leb128", Language: "rust"},
 		{Name: "rust/hash-functions", Language: "rust"},
@@ -598,6 +603,7 @@ func TestNegativeControlCheckerSelectsDeclaredConsumers(t *testing.T) {
 		want := map[string]bool{"rust/warrant-grammar": true}
 		if input == "code/scripts/warrant_negctl.py" {
 			want["python/warrant-oracle"] = true
+			want["rust/board-vm-bluetooth"] = true
 		}
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("%s: got %v, err %v", input, got, err)

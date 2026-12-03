@@ -17,7 +17,12 @@
   new flight ID, and verifies its detached delegate cannot settle that flight.
   The selector has no write ID, so this guarantees one outstanding write per
   live registration and does not claim protection against duplicate or
-  cross-registration callbacks.
+  cross-registration callbacks. BUILD now runs a checked-in, bounded macOS
+  controller that compares the resolved target/feature graph across isolated
+  baseline and waiter-transition mutant copies, then executes the public
+  `io_ms = 0` timeout/late-success sequence against both binaries. Linux emits
+  an explicit skip; native Mac execution is still required for the runtime
+  claim.
 - Bound queued CoreBluetooth notifications to 4,096 bytes per item, 4,096
   queued bytes, and 4,096 items per link. Notifications from an unselected
   peripheral or characteristic are ignored, and admission limits are checked
