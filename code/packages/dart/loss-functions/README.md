@@ -19,7 +19,7 @@ final gradient = mseDerivative([1.0, 0.0], [0.9, 0.1]);
 Run the package checks with:
 
 ```sh
-dart pub get
-dart analyze
-dart test
+dart pub get --offline
+dart analyze --fatal-infos
+dart run test/loss_functions_test.dart
 ```

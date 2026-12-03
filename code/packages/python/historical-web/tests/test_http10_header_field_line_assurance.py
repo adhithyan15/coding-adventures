@@ -7,7 +7,7 @@ from dataclasses import FrozenInstanceError
 from itertools import product
 from pathlib import Path
 
-import pytest
+from _harness import raises
 from coding_adventures_test_bootstrap import (
     FuzzOptions,
     PbtOptions,
@@ -100,16 +100,16 @@ def test_shared_vectors_replay_exact_fields_and_atomic_errors() -> None:
     for row in _FIXTURE["negative"]:
         wire = bytes.fromhex(row["wire_hex"])
         assert _model_parse(wire) is None, row["id"]
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             parse_http10_header_field_line(wire)
 
     for value in _FIXTURE["type_errors"]:
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             parse_http10_header_field_line(value)  # type: ignore[arg-type]
 
 
 def test_empty_name_is_rejected_and_first_colon_alone_delimits() -> None:
-    with pytest.raises(ValueError):
+    with raises(ValueError):
         parse_http10_header_field_line(b":value\r\n")
     observed = parse_http10_header_field_line(b"A::\r\n")
     assert observed == Http10HeaderFieldLine(b"A", b":")
@@ -135,7 +135,7 @@ def test_parser_requires_exact_builtin_bytes_before_wire_validation() -> None:
         _BytesSubclass(b"A:x\r\n"),
         Spoofed(),
     ):
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             parse_http10_header_field_line(wire)  # type: ignore[arg-type]
 
 
@@ -146,16 +146,16 @@ def test_record_types_precede_value_validation_and_fields_are_immutable() -> Non
         (_BytesSubclass(b"A"), b"x"),
         (b"A", _BytesSubclass(b"x")),
     ):
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             Http10HeaderFieldLine(name, value)  # type: ignore[arg-type]
     for name, value in ((b"", b"x"), (b"Bad Name", b"x"), (b"A", b"\x00")):
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             Http10HeaderFieldLine(name, value)
 
     record = Http10HeaderFieldLine(b"X-Test", b" \tvalue\xff")
     assert type(record) is Http10HeaderFieldLine
     assert record.name == b"X-Test" and record.value == b" \tvalue\xff"
-    with pytest.raises(FrozenInstanceError):
+    with raises(FrozenInstanceError):
         record.value = b"changed"  # type: ignore[misc]
 
 

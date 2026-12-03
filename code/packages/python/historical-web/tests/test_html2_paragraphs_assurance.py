@@ -11,7 +11,7 @@ import json
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-import pytest
+from _harness import raises
 from coding_adventures_test_bootstrap import (
     FuzzOptions,
     PbtOptions,
@@ -159,10 +159,10 @@ def test_new_fixture_replays_every_positive_and_negative_vector() -> None:
     for vector in FIXTURE["negative"]:
         error_name = vector["error"]
         error_type = {"ValueError": ValueError}[error_name]
-        with pytest.raises(error_type):
+        with raises(error_type):
             parse_html2_paragraphs_1995(vector["source"])
 
-    with pytest.raises(TypeError):
+    with raises(TypeError):
         parse_html2_paragraphs_1995(7)  # type: ignore[arg-type]
 
 
@@ -178,7 +178,7 @@ def test_xml_1_0_comparison_uses_the_same_omitted_end_source() -> None:
         if example["xml_well_formed"]:
             ET.fromstring(example["source"])
         else:
-            with pytest.raises(ET.ParseError):
+            with raises(ET.ParseError):
                 ET.fromstring(example["source"])
 
 
@@ -286,5 +286,5 @@ def test_long_sequential_paragraphs_and_malformed_heading_boundary() -> None:
     assert len(nodes) == count
     _assert_document_invariants(nodes)
 
-    with pytest.raises(ValueError):
+    with raises(ValueError):
         parse_html2_paragraphs_1995("<H1>" + ("x" * 100_000))

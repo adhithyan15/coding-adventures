@@ -1,5 +1,6 @@
 /** Values: decode by declared type, the canonical stream, TFV, equality (VER04r sections 2.3 to 2.5, 7.2). */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
+import { expectUnreachable } from "./support.ts";
 import { KitError } from "../../src/v2/errors.ts";
 import { parseTfv } from "../../src/tfv.ts";
 import { type Ty, parseType, readTypeTable } from "../../src/v2/types.ts";
@@ -26,7 +27,7 @@ describe("hex and decimal text", () => {
     expect(toHex(Uint8Array.of(0, 15, 255))).toBe("000fff");
     expect(fromHex("000fff")).toEqual(Uint8Array.of(0, 15, 255));
     expect(fromHex("")).toEqual(new Uint8Array(0));
-    for (const bad of ["0", "0F", "zz", "0x00", "00 "]) expect(fromHex(bad), bad).toBeUndefined();
+    for (const bad of ["0", "0F", "zz", "0x00", "00 "]) expect(fromHex(bad)).toBeUndefined();
   });
 
   it("parses canonical decimal only: no +, no leading zero, no -0, at most 20 digits", () => {
@@ -35,7 +36,7 @@ describe("hex and decimal text", () => {
     expect(parseDecimal("18446744073709551615")).toBe(18446744073709551615n);
     expect(parseDecimal("99999999999999999999")).toBe(99999999999999999999n);
     for (const bad of ["", "-", "+1", "01", "00", "-0", "1.0", "1e3", " 1", "1 ", "0x1", "100000000000000000000", "-100000000000000000000"]) {
-      expect(parseDecimal(bad), bad).toBeUndefined();
+      expect(parseDecimal(bad)).toBeUndefined();
     }
     expect(parseDecimal(5)).toBeUndefined();
     expect(parseDecimal(null)).toBeUndefined();
@@ -99,9 +100,9 @@ describe("decodeJson", () => {
     for (const [ty, level] of [["Option<U8>", "ir.data"], ["List<U8>", "ir.list"], ["Rec", "ir.data"], ["(U8,Option<U8>)", "ir.data"], ["(U8,List<U8>)", "ir.list"]] as const) {
       try {
         decodeJson(ty.startsWith("(") ? ["1", []] : [], t(ty), table);
-        expect.unreachable();
+        expectUnreachable();
       } catch (error) {
-        expect(error).toBeInstanceOf(KitError);
+        expect(error instanceof KitError).toBe(true);
         expect((error as KitError).code).toBe("level-missing");
         expect((error as KitError).level).toBe(level);
       }
@@ -218,7 +219,7 @@ describe("TFV values (section 2.5)", () => {
       ["M1 I1 I1", "Result<U8,E>"], ["M1 S6f6b T", "Result<U8,E>"], ["M1 S657272 S4e4f5045", "Result<U8,E>"], ["M1 S657272 I1", "Result<U8,E>"],
       ["M1 S6e6f I1", "Result<U8,E>"],
     ] as const) {
-      expect(code(() => one(text, ty)), `${text} as ${ty}`).toBe("value");
+      expect(code(() => one(text, ty))).toBe("value");
     }
     expect(code(() => one("X" + "00".repeat(4097), "Bytes"))).toBe("value");
     expect(code(() => decodeTfv(["int", 1n], { k: "Result", ok: null, err: "E" }, table))).toBe("value");

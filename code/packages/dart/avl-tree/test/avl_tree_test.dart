@@ -8,58 +8,59 @@
 // immutability (old versions never change), duplicates, string keys, and
 // free-function entry points.
 
+import 'dart:io';
 import 'dart:math';
 
 import 'package:coding_adventures_avl_tree/coding_adventures_avl_tree.dart';
-import 'package:test/test.dart';
+import 'package:coding_adventures_test_bootstrap/test_bootstrap.dart';
 
-void main() {
-  group('reference behavior', () {
-    test('empty tree behaves', () {
+Future<void> main(List<String> args) async {
+  final suite = Suite()
+    ..add('reference/empty_tree_behaves', (_) {
       final tree = AvlTree<int>.empty();
-      expect(tree.size(), 0);
-      expect(tree.height(), -1);
-      expect(tree.search(1), isNull);
-      expect(tree.contains(1), isFalse);
-      expect(tree.minValue(), isNull);
-      expect(tree.maxValue(), isNull);
-      expect(tree.predecessor(1), isNull);
-      expect(tree.successor(1), isNull);
-      expect(tree.kthSmallest(1), isNull);
-      expect(tree.rank(1), 0);
-      expect(tree.toSortedArray(), isEmpty);
-      expect(tree.isValidBst(), isTrue);
-      expect(tree.isValidAvl(), isTrue);
-      expect(tree.root(), isNull);
-    });
-
-    test('LL rotation rebalances (30, 20, 10)', () {
+      expect(tree.size()).toBe(0);
+      expect(tree.height()).toBe(-1);
+      expect(tree.search(1)).toBeNull();
+      expect(tree.contains(1)).toBeFalsy();
+      expect(tree.minValue()).toBeNull();
+      expect(tree.maxValue()).toBeNull();
+      expect(tree.predecessor(1)).toBeNull();
+      expect(tree.successor(1)).toBeNull();
+      expect(tree.kthSmallest(1)).toBeNull();
+      expect(tree.rank(1)).toBe(0);
+      expect(tree.toSortedArray()).toHaveLength(0);
+      expect(tree.isValidBst()).toBeTruthy();
+      expect(tree.isValidAvl()).toBeTruthy();
+      expect(tree.root()).toBeNull();
+      return const Pass();
+    })
+    ..add('reference/ll_rotation_rebalances_30_20_10', (_) {
       final tree = AvlTree<int>.empty().insert(30).insert(20).insert(10);
-      expect(tree.root()?.value, 20);
-      expect(tree.isValidAvl(), isTrue);
-      expect(tree.toSortedArray(), [10, 20, 30]);
-    });
-
-    test('RR rotation rebalances (10, 20, 30)', () {
+      expect(tree.root()?.value).toBe(20);
+      expect(tree.isValidAvl()).toBeTruthy();
+      expect(tree.toSortedArray()).toEqual([10, 20, 30]);
+      return const Pass();
+    })
+    ..add('reference/rr_rotation_rebalances_10_20_30', (_) {
       final tree = AvlTree<int>.empty().insert(10).insert(20).insert(30);
-      expect(tree.root()?.value, 20);
-      expect(tree.isValidAvl(), isTrue);
-      expect(tree.toSortedArray(), [10, 20, 30]);
-    });
-
-    test('LR rotation rebalances (30, 10, 20)', () {
+      expect(tree.root()?.value).toBe(20);
+      expect(tree.isValidAvl()).toBeTruthy();
+      expect(tree.toSortedArray()).toEqual([10, 20, 30]);
+      return const Pass();
+    })
+    ..add('reference/lr_rotation_rebalances_30_10_20', (_) {
       final tree = AvlTree<int>.empty().insert(30).insert(10).insert(20);
-      expect(tree.root()?.value, 20);
-      expect(tree.isValidAvl(), isTrue);
-    });
-
-    test('RL rotation rebalances (10, 30, 20)', () {
+      expect(tree.root()?.value).toBe(20);
+      expect(tree.isValidAvl()).toBeTruthy();
+      return const Pass();
+    })
+    ..add('reference/rl_rotation_rebalances_10_30_20', (_) {
       final tree = AvlTree<int>.empty().insert(10).insert(30).insert(20);
-      expect(tree.root()?.value, 20);
-      expect(tree.isValidAvl(), isTrue);
-    });
-
-    test('search and order statistics work', () {
+      expect(tree.root()?.value).toBe(20);
+      expect(tree.isValidAvl()).toBeTruthy();
+      return const Pass();
+    })
+    ..add('reference/search_and_order_statistics_work', (_) {
       final tree = AvlTree<int>.empty()
           .insert(8)
           .insert(3)
@@ -69,71 +70,72 @@ void main() {
           .insert(14)
           .insert(4)
           .insert(7);
-      expect(tree.contains(6), isTrue);
-      expect(tree.contains(99), isFalse);
-      expect(tree.search(6)?.value, 6);
-      expect(tree.minValue(), 1);
-      expect(tree.maxValue(), 14);
-      expect(tree.rank(6), 3);
-      expect(tree.kthSmallest(4), 6);
-      expect(tree.kthSmallest(0), isNull);
-      expect(tree.kthSmallest(99), isNull);
-      expect(tree.toSortedArray(), [1, 3, 4, 6, 7, 8, 10, 14]);
-      expect(tree.isValidBst(), isTrue);
-      expect(tree.isValidAvl(), isTrue);
-      expect(tree.size(), 8);
-      expect(tree.balanceFactor(tree.root()!), inInclusiveRange(-1, 1));
-    });
-
-    test('predecessor and successor walk neighbors', () {
+      expect(tree.contains(6)).toBeTruthy();
+      expect(tree.contains(99)).toBeFalsy();
+      expect(tree.search(6)?.value).toBe(6);
+      expect(tree.minValue()).toBe(1);
+      expect(tree.maxValue()).toBe(14);
+      expect(tree.rank(6)).toBe(3);
+      expect(tree.kthSmallest(4)).toBe(6);
+      expect(tree.kthSmallest(0)).toBeNull();
+      expect(tree.kthSmallest(99)).toBeNull();
+      expect(tree.toSortedArray()).toEqual([1, 3, 4, 6, 7, 8, 10, 14]);
+      expect(tree.isValidBst()).toBeTruthy();
+      expect(tree.isValidAvl()).toBeTruthy();
+      expect(tree.size()).toBe(8);
+      final bf = tree.balanceFactor(tree.root()!);
+      expect(bf).toBeGreaterThanOrEqual(-1);
+      expect(bf).toBeLessThanOrEqual(1);
+      return const Pass();
+    })
+    ..add('reference/predecessor_and_successor_walk_neighbors', (_) {
       final tree =
           AvlTree<int>.empty().insert(10).insert(20).insert(30).insert(40);
-      expect(tree.predecessor(30), 20);
-      expect(tree.successor(30), 40);
-      expect(tree.predecessor(10), isNull);
-      expect(tree.successor(40), isNull);
+      expect(tree.predecessor(30)).toBe(20);
+      expect(tree.successor(30)).toBe(40);
+      expect(tree.predecessor(10)).toBeNull();
+      expect(tree.successor(40)).toBeNull();
       // Absent values resolve against their would-be position.
-      expect(tree.predecessor(25), 20);
-      expect(tree.successor(25), 30);
-    });
-
-    test('deletions cover leaf, single-child, and two-child cases', () {
+      expect(tree.predecessor(25)).toBe(20);
+      expect(tree.successor(25)).toBe(30);
+      return const Pass();
+    })
+    ..add('reference/deletions_cover_leaf_single_child_and_two_child_cases',
+        (_) {
       var tree = AvlTree<int>.empty();
       for (final v in [50, 30, 70, 20, 40, 60, 80]) {
         tree = tree.insert(v);
       }
       // Leaf.
       tree = tree.delete(20);
-      expect(tree.contains(20), isFalse);
-      expect(tree.isValidAvl(), isTrue);
+      expect(tree.contains(20)).toBeFalsy();
+      expect(tree.isValidAvl()).toBeTruthy();
       // One child (30 now has only right child 40).
       tree = tree.delete(30);
-      expect(tree.contains(30), isFalse);
-      expect(tree.isValidAvl(), isTrue);
+      expect(tree.contains(30)).toBeFalsy();
+      expect(tree.isValidAvl()).toBeTruthy();
       // Two children (root 50).
       tree = tree.delete(50);
-      expect(tree.contains(50), isFalse);
-      expect(tree.isValidAvl(), isTrue);
-      expect(tree.toSortedArray(), [40, 60, 70, 80]);
+      expect(tree.contains(50)).toBeFalsy();
+      expect(tree.isValidAvl()).toBeTruthy();
+      expect(tree.toSortedArray()).toEqual([40, 60, 70, 80]);
       // Missing key is a no-op.
       final before = tree.toSortedArray();
       tree = tree.delete(999);
-      expect(tree.toSortedArray(), before);
-      expect(tree.isValidAvl(), isTrue);
-    });
-
-    test('rank counts strictly smaller values', () {
+      expect(tree.toSortedArray()).toEqual(before);
+      expect(tree.isValidAvl()).toBeTruthy();
+      return const Pass();
+    })
+    ..add('reference/rank_counts_strictly_smaller_values', (_) {
       final tree = AvlTree<int>.empty().insert(10).insert(20).insert(30);
-      expect(tree.rank(5), 0);
-      expect(tree.rank(10), 0);
-      expect(tree.rank(15), 1);
-      expect(tree.rank(30), 2);
-      expect(tree.rank(99), 3);
-    });
-  });
-
-  group('model-based sweep', () {
-    test('1,500 mixed ops agree with a sorted-list oracle', () {
+      expect(tree.rank(5)).toBe(0);
+      expect(tree.rank(10)).toBe(0);
+      expect(tree.rank(15)).toBe(1);
+      expect(tree.rank(30)).toBe(2);
+      expect(tree.rank(99)).toBe(3);
+      return const Pass();
+    })
+    ..add('model/1500_mixed_ops_agree_with_a_sorted_list_oracle', (_) {
       final rng = Random(0xA71);
       var tree = AvlTree<int>.empty();
       final oracle = <int>[];
@@ -148,94 +150,91 @@ void main() {
         } else {
           final wasPresent = oracle.contains(value);
           tree = tree.delete(value);
-          expect(tree.contains(value), isFalse);
+          expect(tree.contains(value)).toBeFalsy();
           oracle.remove(value);
           if (wasPresent) {
-            expect(tree.size(), oracle.length);
+            expect(tree.size()).toBe(oracle.length);
           }
         }
-        expect(tree.toSortedArray(), oracle, reason: 'step $step order');
-        expect(tree.size(), oracle.length, reason: 'step $step size');
-        expect(tree.isValidAvl(), isTrue, reason: 'step $step avl');
-        expect(tree.height() < 20, isTrue,
-            reason: 'step $step logarithmic height');
+        expect(tree.toSortedArray()).toEqual(oracle);
+        expect(tree.size()).toBe(oracle.length);
+        expect(tree.isValidAvl()).toBeTruthy();
+        expect(tree.height() < 20).toBeTruthy();
         if (oracle.isNotEmpty) {
           final sample = oracle[rng.nextInt(oracle.length)];
-          expect(tree.rank(sample), oracle.indexOf(sample));
+          expect(tree.rank(sample)).toBe(oracle.indexOf(sample));
           final k = 1 + rng.nextInt(oracle.length);
-          expect(tree.kthSmallest(k), oracle[k - 1]);
-          expect(tree.minValue(), oracle.first);
-          expect(tree.maxValue(), oracle.last);
+          expect(tree.kthSmallest(k)).toBe(oracle[k - 1]);
+          expect(tree.minValue()).toBe(oracle.first);
+          expect(tree.maxValue()).toBe(oracle.last);
         }
       }
-    });
-  });
-
-  group('edge cases', () {
-    test('old versions never change', () {
+      return const Pass();
+    })
+    ..add('edge/old_versions_never_change', (_) {
       final v0 = AvlTree<int>.empty();
       final v1 = v0.insert(1);
       final v2 = v1.insert(2);
       final v3 = v2.delete(1);
-      expect(v0.toSortedArray(), isEmpty);
-      expect(v1.toSortedArray(), [1]);
-      expect(v2.toSortedArray(), [1, 2]);
-      expect(v3.toSortedArray(), [2]);
+      expect(v0.toSortedArray()).toHaveLength(0);
+      expect(v1.toSortedArray()).toEqual([1]);
+      expect(v2.toSortedArray()).toEqual([1, 2]);
+      expect(v3.toSortedArray()).toEqual([2]);
       for (final v in [v0, v1, v2, v3]) {
-        expect(v.isValidAvl(), isTrue);
+        expect(v.isValidAvl()).toBeTruthy();
       }
-    });
-
-    test('duplicate inserts are no-ops', () {
+      return const Pass();
+    })
+    ..add('edge/duplicate_inserts_are_no_ops', (_) {
       final tree = AvlTree<int>.empty().insert(5).insert(5).insert(5);
-      expect(tree.toSortedArray(), [5]);
-      expect(tree.size(), 1);
-      expect(tree.isValidAvl(), isTrue);
-    });
-
-    test('string keys sort lexicographically', () {
+      expect(tree.toSortedArray()).toEqual([5]);
+      expect(tree.size()).toBe(1);
+      expect(tree.isValidAvl()).toBeTruthy();
+      return const Pass();
+    })
+    ..add('edge/string_keys_sort_lexicographically', (_) {
       final tree =
           AvlTree<String>.empty().insert('pear').insert('apple').insert('fig');
-      expect(tree.toSortedArray(), ['apple', 'fig', 'pear']);
-      expect(tree.rank('fig'), 1);
-      expect(tree.kthSmallest(3), 'pear');
-      expect(tree.predecessor('fig'), 'apple');
-      expect(tree.successor('fig'), 'pear');
-    });
-
-    test('node strings render values', () {
-      expect(AvlNode(1).toString(), 'AvlNode(1)');
-    });
-
-    test('read-only free functions inspect nodes', () {
+      expect(tree.toSortedArray()).toEqual(['apple', 'fig', 'pear']);
+      expect(tree.rank('fig')).toBe(1);
+      expect(tree.kthSmallest(3)).toBe('pear');
+      expect(tree.predecessor('fig')).toBe('apple');
+      expect(tree.successor('fig')).toBe('pear');
+      return const Pass();
+    })
+    ..add('edge/node_strings_render_values', (_) {
+      expect(AvlNode(1).toString()).toBe('AvlNode(1)');
+      return const Pass();
+    })
+    ..add('edge/read_only_free_functions_inspect_nodes', (_) {
       final tree = AvlTree<int>.empty().insert(2).insert(1).insert(3);
       final root = tree.root()!;
-      expect(avlSearch(root, 2)?.value, 2);
-      expect(avlSearch(root, 9), isNull);
-      expect(avlSearch(null, 2), isNull);
-      expect(avlHeight(root), 1);
-      expect(avlSize(root), 3);
-      expect(balanceFactorOf(root), 0);
-      expect(isValidAvlRoot(root), isTrue);
-      expect(avlHeight(null), -1);
-      expect(avlSize(null), 0);
-      expect(isValidAvlRoot(null), isTrue);
-    });
-
-    test('rotations are pinned through inserts with exact roots', () {
+      expect(avlSearch(root, 2)?.value).toBe(2);
+      expect(avlSearch(root, 9)).toBeNull();
+      expect(avlSearch(null, 2)).toBeNull();
+      expect(avlHeight(root)).toBe(1);
+      expect(avlSize(root)).toBe(3);
+      expect(balanceFactorOf(root)).toBe(0);
+      expect(isValidAvlRoot(root)).toBeTruthy();
+      expect(avlHeight(null)).toBe(-1);
+      expect(avlSize(null)).toBe(0);
+      expect(isValidAvlRoot(null)).toBeTruthy();
+      return const Pass();
+    })
+    ..add('edge/rotations_are_pinned_through_inserts_with_exact_roots', (_) {
       // Nodes are externally immutable, so rotation behavior is pinned
       // through the sequences that force each shape — not by hand-linking.
-      expect(
-          AvlTree<int>.empty().insert(1).insert(2).insert(3).root()?.value, 2);
-      expect(
-          AvlTree<int>.empty().insert(3).insert(2).insert(1).root()?.value, 2);
-      expect(
-          AvlTree<int>.empty().insert(1).insert(3).insert(2).root()?.value, 2);
-      expect(
-          AvlTree<int>.empty().insert(3).insert(1).insert(2).root()?.value, 2);
-    });
-
-    test('kept versions stay valid across hundreds of updates', () {
+      expect(AvlTree<int>.empty().insert(1).insert(2).insert(3).root()?.value)
+          .toBe(2);
+      expect(AvlTree<int>.empty().insert(3).insert(2).insert(1).root()?.value)
+          .toBe(2);
+      expect(AvlTree<int>.empty().insert(1).insert(3).insert(2).root()?.value)
+          .toBe(2);
+      expect(AvlTree<int>.empty().insert(3).insert(1).insert(2).root()?.value)
+          .toBe(2);
+      return const Pass();
+    })
+    ..add('edge/kept_versions_stay_valid_across_hundreds_of_updates', (_) {
       // Path copying shares subtrees between versions; every kept version
       // must stay independently valid and correctly ordered to the end.
       final rng = Random(0xBE57);
@@ -260,17 +259,14 @@ void main() {
           keptOracles.add([...oracle]);
         }
       }
-      expect(kept.length, keptOracles.length);
+      expect(kept.length).toBe(keptOracles.length);
       for (var i = 0; i < kept.length; i++) {
-        expect(kept[i].toSortedArray(), keptOracles[i],
-            reason: 'kept version $i order');
-        expect(kept[i].isValidAvl(), isTrue,
-            reason: 'kept version $i validity');
-        expect(kept[i].size(), keptOracles[i].length);
+        expect(kept[i].toSortedArray()).toEqual(keptOracles[i]);
+        expect(kept[i].isValidAvl()).toBeTruthy();
+        expect(kept[i].size()).toBe(keptOracles[i].length);
       }
+      return const Pass();
     });
-  });
-}
 
-Matcher inInclusiveRange(int lo, int hi) =>
-    predicate<int>((v) => v >= lo && v <= hi, 'in [$lo, $hi]');
+  exitCode = await runMain(suite, args);
+}

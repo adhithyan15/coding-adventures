@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-import pytest
+from _harness import wrap_test
+from coding_adventures_test_bootstrap import Suite
 from conftest import make_fn, make_instr
 
 from jit_core.cir import CIRInstr
@@ -125,17 +126,6 @@ class TestRetTranslation:
 # ---------------------------------------------------------------------------
 
 class TestPassthroughOps:
-    @pytest.mark.parametrize("op", [
-        "label", "jmp", "call", "call_builtin",
-        "cast", "type_assert", "load_reg", "store_reg",
-        "load_mem", "store_mem", "io_in", "io_out",
-    ])
-    def test_passthrough(self, op):
-        fn = make_fn("f", [], make_instr(op, "v0", ["v1"]))
-        cir = specialise(fn)
-        assert cir[0].op == op
-        assert cir[0].srcs == ["v1"]
-
     def test_jmp_passthrough_no_guard(self):
         fn = make_fn("f", [], make_instr("jmp", srcs=["loop_start"]))
         cir = specialise(fn)
@@ -161,16 +151,6 @@ class TestBinaryGenericPath:
         cir = specialise(fn)
         assert cir[0].op == "call_runtime"
         assert cir[0].srcs[0] == "generic_sub"
-
-    @pytest.mark.parametrize("op", [
-        "mul", "div", "mod", "and", "or", "xor", "shl", "shr",
-        "cmp_eq", "cmp_ne", "cmp_lt", "cmp_le", "cmp_gt", "cmp_ge",
-    ])
-    def test_binary_any_emits_call_runtime(self, op):
-        fn = make_fn("f", [], make_instr(op, "v0", ["a", "b"]))
-        cir = specialise(fn)
-        assert cir[0].op == "call_runtime"
-        assert cir[0].srcs[0] == f"generic_{op}"
 
 
 # ---------------------------------------------------------------------------
@@ -341,3 +321,37 @@ class TestMultiInstrFn:
         fn = make_fn("f", [], make_instr("exotic_op", "v0", ["x"]))
         cir = specialise(fn)
         assert cir[0].op == "exotic_op"
+
+
+def register_parametrized(suite: Suite) -> None:
+    """Register parametrized specialization test cases."""
+    for op in (
+        "label", "jmp", "call", "call_builtin",
+        "cast", "type_assert", "load_reg", "store_reg",
+        "load_mem", "store_mem", "io_in", "io_out",
+    ):
+        def _passthrough(op_name: str = op) -> None:
+            fn = make_fn("f", [], make_instr(op_name, "v0", ["v1"]))
+            cir = specialise(fn)
+            assert cir[0].op == op_name
+            assert cir[0].srcs == ["v1"]
+
+        suite.add(
+            f"test_specialise/TestPassthroughOps.test_passthrough.{op}",
+            wrap_test(_passthrough),
+        )
+
+    for op in (
+        "mul", "div", "mod", "and", "or", "xor", "shl", "shr",
+        "cmp_eq", "cmp_ne", "cmp_lt", "cmp_le", "cmp_gt", "cmp_ge",
+    ):
+        def _binary_any(op_name: str = op) -> None:
+            fn = make_fn("f", [], make_instr(op_name, "v0", ["a", "b"]))
+            cir = specialise(fn)
+            assert cir[0].op == "call_runtime"
+            assert cir[0].srcs[0] == f"generic_{op_name}"
+
+        suite.add(
+            f"test_specialise/TestBinaryGenericPath.test_binary_any_emits_call_runtime.{op}",
+            wrap_test(_binary_any),
+        )

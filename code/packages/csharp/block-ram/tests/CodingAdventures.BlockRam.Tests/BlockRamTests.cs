@@ -1,116 +1,156 @@
+using System.Text;
 using CodingAdventures.BlockRam;
+using CodingAdventures.TestBootstrap.L0;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
 
-public sealed class SRAMTests
+namespace CodingAdventures.BlockRam.Tests;
+
+public static class Program
 {
-    [Fact]
-    public void CellHoldsReadsAndWritesOneBit()
+    public static int Main(string[] args)
     {
-        var cell = new SRAMCell();
-        Assert.Equal(0, cell.Value);
-        Assert.Null(cell.Read(0));
-        cell.Write(0, 1);
-        Assert.Equal(0, cell.Value);
-        cell.Write(1, 1);
-        Assert.Equal(1, cell.Read(1));
-        cell.Write(1, 0);
-        Assert.Equal(0, cell.Value);
+        try
+        {
+            Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        }
+        catch (IOException)
+        {
+            // RunMain handles stdout usability checks.
+        }
+
+        return RunMain.Run(BuildSuite(), args);
     }
 
-    [Fact]
-    public void CellRejectsNonBits()
+    public static Suite BuildSuite()
     {
-        var cell = new SRAMCell();
-        Assert.Throws<ArgumentOutOfRangeException>(() => cell.Read(2));
-        Assert.Throws<ArgumentOutOfRangeException>(() => cell.Write(1, -1));
-    }
-
-    [Fact]
-    public void ArrayStoresIndependentRows()
-    {
-        var memory = new SRAMArray(3, 4);
-        Assert.Equal((3, 4), memory.Shape);
-        memory.Write(0, [1, 0, 1, 0]);
-        memory.Write(2, [0, 1, 0, 1]);
-        Assert.Equal([1, 0, 1, 0], memory.Read(0));
-        Assert.Equal([0, 0, 0, 0], memory.Read(1));
-        Assert.Equal([0, 1, 0, 1], memory.Read(2));
-    }
-
-    [Fact]
-    public void ArrayValidatesShapeAddressAndData()
-    {
-        Assert.Throws<ArgumentOutOfRangeException>(() => new SRAMArray(0, 1));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new SRAMArray(1, 0));
-        var memory = new SRAMArray(2, 2);
-        Assert.Throws<ArgumentOutOfRangeException>(() => memory.Read(2));
-        Assert.Throws<ArgumentException>(() => memory.Write(0, [1]));
-        Assert.Throws<ArgumentNullException>(() => memory.Write(0, null!));
-        Assert.Throws<ArgumentOutOfRangeException>(() => memory.Write(0, [0, 2]));
+        Suite suite = new();
+        SRAMTests.Register(suite);
+        SinglePortRAMTests.Register(suite);
+        DualPortRAMTests.Register(suite);
+        ConfigurableBRAMTests.Register(suite);
+        return suite;
     }
 }
 
-public sealed class SinglePortRAMTests
+public static class SRAMTests
 {
-    [Fact]
-    public void ReadFirstReturnsOldValueAndWritesNewValue()
+    public static void Register(Suite suite)
+    {
+        suite.Add("sram/cell-holds-reads-and-writes-one-bit", _ => { CellHoldsReadsAndWritesOneBit(); return Verdict.Pass; });
+        suite.Add("sram/cell-rejects-non-bits", _ => { CellRejectsNonBits(); return Verdict.Pass; });
+        suite.Add("sram/array-stores-independent-rows", _ => { ArrayStoresIndependentRows(); return Verdict.Pass; });
+        suite.Add("sram/array-validates-shape-address-and-data", _ => { ArrayValidatesShapeAddressAndData(); return Verdict.Pass; });
+    }
+
+    private static void CellHoldsReadsAndWritesOneBit()
+    {
+        var cell = new SRAMCell();
+        Expect(cell.Value).ToBe(0);
+        Expect(cell.Read(0)).ToBeNull();
+        cell.Write(0, 1);
+        Expect(cell.Value).ToBe(0);
+        cell.Write(1, 1);
+        Expect(cell.Read(1)).ToBe(1);
+        cell.Write(1, 0);
+        Expect(cell.Value).ToBe(0);
+    }
+
+    private static void CellRejectsNonBits()
+    {
+        var cell = new SRAMCell();
+        Expect(() => cell.Read(2)).ToThrow<ArgumentOutOfRangeException>();
+        Expect(() => cell.Write(1, -1)).ToThrow<ArgumentOutOfRangeException>();
+    }
+
+    private static void ArrayStoresIndependentRows()
+    {
+        var memory = new SRAMArray(3, 4);
+        Expect(memory.Shape).ToBe((3, 4));
+        memory.Write(0, [1, 0, 1, 0]);
+        memory.Write(2, [0, 1, 0, 1]);
+        Expect(memory.Read(0)).ToEqual(new[] { 1, 0, 1, 0 });
+        Expect(memory.Read(1)).ToEqual(new[] { 0, 0, 0, 0 });
+        Expect(memory.Read(2)).ToEqual(new[] { 0, 1, 0, 1 });
+    }
+
+    private static void ArrayValidatesShapeAddressAndData()
+    {
+        Expect(() => new SRAMArray(0, 1)).ToThrow<ArgumentOutOfRangeException>();
+        Expect(() => new SRAMArray(1, 0)).ToThrow<ArgumentOutOfRangeException>();
+        var memory = new SRAMArray(2, 2);
+        Expect(() => memory.Read(2)).ToThrow<ArgumentOutOfRangeException>();
+        Expect(() => memory.Write(0, [1])).ToThrow<ArgumentException>();
+        Expect(() => memory.Write(0, null!)).ToThrow<ArgumentNullException>();
+        Expect(() => memory.Write(0, [0, 2])).ToThrow<ArgumentOutOfRangeException>();
+    }
+}
+
+public static class SinglePortRAMTests
+{
+    public static void Register(Suite suite)
+    {
+        suite.Add("single-port-ram/read-first-returns-old-value-and-writes-new-value", _ => { ReadFirstReturnsOldValueAndWritesNewValue(); return Verdict.Pass; });
+        suite.Add("single-port-ram/write-first-returns-new-value", _ => { WriteFirstReturnsNewValue(); return Verdict.Pass; });
+        suite.Add("single-port-ram/no-change-retains-output-during-write", _ => { NoChangeRetainsOutputDuringWrite(); return Verdict.Pass; });
+        suite.Add("single-port-ram/only-rising-edge-performs-operation-and-results-are-copies", _ => { OnlyRisingEdgePerformsOperationAndResultsAreCopies(); return Verdict.Pass; });
+        suite.Add("single-port-ram/dump-returns-all-rows", _ => { DumpReturnsAllRows(); return Verdict.Pass; });
+        suite.Add("single-port-ram/validates-constructor-and-signals", _ => { ValidatesConstructorAndSignals(); return Verdict.Pass; });
+    }
+
+    private static void ReadFirstReturnsOldValueAndWritesNewValue()
     {
         var ram = new SinglePortRAM(4, 4);
         Write(ram, 0, [1, 0, 1, 0]);
-        Assert.Equal([1, 0, 1, 0], Write(ram, 0, [0, 1, 0, 1]));
-        Assert.Equal([0, 1, 0, 1], Read(ram, 0));
-        Assert.Equal(4, ram.Depth);
-        Assert.Equal(4, ram.Width);
+        Expect(Write(ram, 0, [0, 1, 0, 1])).ToEqual(new[] { 1, 0, 1, 0 });
+        Expect(Read(ram, 0)).ToEqual(new[] { 0, 1, 0, 1 });
+        Expect(ram.Depth).ToBe(4);
+        Expect(ram.Width).ToBe(4);
     }
 
-    [Fact]
-    public void WriteFirstReturnsNewValue()
+    private static void WriteFirstReturnsNewValue()
     {
         var ram = new SinglePortRAM(2, 2, ReadMode.WriteFirst);
-        Assert.Equal([1, 1], Write(ram, 0, [1, 1]));
+        Expect(Write(ram, 0, [1, 1])).ToEqual(new[] { 1, 1 });
     }
 
-    [Fact]
-    public void NoChangeRetainsOutputDuringWrite()
+    private static void NoChangeRetainsOutputDuringWrite()
     {
         var ram = new SinglePortRAM(2, 2, ReadMode.NoChange);
-        Assert.Equal([0, 0], Read(ram, 0));
-        Assert.Equal([0, 0], Write(ram, 0, [1, 1]));
-        Assert.Equal([1, 1], Read(ram, 0));
+        Expect(Read(ram, 0)).ToEqual(new[] { 0, 0 });
+        Expect(Write(ram, 0, [1, 1])).ToEqual(new[] { 0, 0 });
+        Expect(Read(ram, 0)).ToEqual(new[] { 1, 1 });
     }
 
-    [Fact]
-    public void OnlyRisingEdgePerformsOperationAndResultsAreCopies()
+    private static void OnlyRisingEdgePerformsOperationAndResultsAreCopies()
     {
         var ram = new SinglePortRAM(2, 2, ReadMode.WriteFirst);
         var low = ram.Tick(0, 0, new[] { 1, 0 }, 1);
-        Assert.Equal([0, 0], low);
+        Expect(low).ToEqual(new[] { 0, 0 });
         var high = ram.Tick(1, 0, new[] { 1, 0 }, 1);
         high[0] = 0;
-        Assert.Equal([1, 0], ram.Tick(1, 0, new[] { 0, 0 }, 0));
-        Assert.Equal([1, 0], Read(ram, 0));
+        Expect(ram.Tick(1, 0, new[] { 0, 0 }, 0)).ToEqual(new[] { 1, 0 });
+        Expect(Read(ram, 0)).ToEqual(new[] { 1, 0 });
     }
 
-    [Fact]
-    public void DumpReturnsAllRows()
+    private static void DumpReturnsAllRows()
     {
         var ram = new SinglePortRAM(3, 2);
         Write(ram, 1, [1, 0]);
         var dump = ram.Dump();
-        Assert.Equal(3, dump.Length);
-        Assert.Equal([0, 0], dump[0]);
-        Assert.Equal([1, 0], dump[1]);
+        Expect(dump.Length).ToBe(3);
+        Expect(dump[0]).ToEqual(new[] { 0, 0 });
+        Expect(dump[1]).ToEqual(new[] { 1, 0 });
     }
 
-    [Fact]
-    public void ValidatesConstructorAndSignals()
+    private static void ValidatesConstructorAndSignals()
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => new SinglePortRAM(0, 1));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new SinglePortRAM(1, 0));
+        Expect(() => new SinglePortRAM(0, 1)).ToThrow<ArgumentOutOfRangeException>();
+        Expect(() => new SinglePortRAM(1, 0)).ToThrow<ArgumentOutOfRangeException>();
         var ram = new SinglePortRAM(2, 2);
-        Assert.Throws<ArgumentOutOfRangeException>(() => ram.Tick(2, 0, [0, 0], 0));
-        Assert.Throws<ArgumentOutOfRangeException>(() => ram.Tick(1, 0, [0, 0], 2));
-        Assert.Throws<ArgumentOutOfRangeException>(() => ram.Tick(1, 2, [0, 0], 0));
-        Assert.Throws<ArgumentException>(() => ram.Tick(1, 0, [0], 0));
+        Expect(() => ram.Tick(2, 0, [0, 0], 0)).ToThrow<ArgumentOutOfRangeException>();
+        Expect(() => ram.Tick(1, 0, [0, 0], 2)).ToThrow<ArgumentOutOfRangeException>();
+        Expect(() => ram.Tick(1, 2, [0, 0], 0)).ToThrow<ArgumentOutOfRangeException>();
+        Expect(() => ram.Tick(1, 0, [0], 0)).ToThrow<ArgumentException>();
     }
 
     private static int[] Write(SinglePortRAM ram, int address, int[] data)
@@ -127,117 +167,152 @@ public sealed class SinglePortRAMTests
     }
 }
 
-public sealed class DualPortRAMTests
+public static class DualPortRAMTests
 {
-    [Fact]
-    public void PortsReadAndWriteDifferentAddressesTogether()
+    public static void Register(Suite suite)
+    {
+        suite.Add("dual-port-ram/ports-read-and-write-different-addresses-together", _ => { PortsReadAndWriteDifferentAddressesTogether(); return Verdict.Pass; });
+        suite.Add("dual-port-ram/collision-reports-address-without-writing", _ => { CollisionReportsAddressWithoutWriting(); return Verdict.Pass; });
+        suite.Add("dual-port-ram/per-port-read-modes-are-independent", _ => { PerPortReadModesAreIndependent(); return Verdict.Pass; });
+        suite.Add("dual-port-ram/read-first-port-returns-old-data", _ => { ReadFirstPortReturnsOldData(); return Verdict.Pass; });
+        suite.Add("dual-port-ram/validates-constructor-and-port-inputs", _ => { ValidatesConstructorAndPortInputs(); return Verdict.Pass; });
+    }
+
+    private static void PortsReadAndWriteDifferentAddressesTogether()
     {
         var ram = new DualPortRAM(4, 4);
         ram.Tick(0, 0, new[] { 1, 0, 0, 0 }, 1, 1, new[] { 0, 1, 0, 0 }, 1);
         ram.Tick(1, 0, new[] { 1, 0, 0, 0 }, 1, 1, new[] { 0, 1, 0, 0 }, 1);
         ram.Tick(0, 0, new int[4], 0, 1, new int[4], 0);
         var result = ram.Tick(1, 0, new int[4], 0, 1, new int[4], 0);
-        Assert.Equal([1, 0, 0, 0], result.DataOutA);
-        Assert.Equal([0, 1, 0, 0], result.DataOutB);
-        Assert.Equal(4, ram.Depth);
-        Assert.Equal(4, ram.Width);
+        Expect(result.DataOutA).ToEqual(new[] { 1, 0, 0, 0 });
+        Expect(result.DataOutB).ToEqual(new[] { 0, 1, 0, 0 });
+        Expect(ram.Depth).ToBe(4);
+        Expect(ram.Width).ToBe(4);
     }
 
-    [Fact]
-    public void CollisionReportsAddressWithoutWriting()
+    private static void CollisionReportsAddressWithoutWriting()
     {
         var ram = new DualPortRAM(2, 2);
         ram.Tick(0, 0, new[] { 1, 0 }, 1, 0, new[] { 0, 1 }, 1);
-        var error = Assert.Throws<WriteCollisionException>(() =>
+        var error = ExpectThrows<WriteCollisionException>(() =>
             ram.Tick(1, 0, new[] { 1, 0 }, 1, 0, new[] { 0, 1 }, 1));
-        Assert.Equal(0, error.Address);
-        Assert.Contains("address 0", error.Message);
+        Expect(error.Address).ToBe(0);
+        Expect(error.Message).ToContain("address 0");
     }
 
-    [Fact]
-    public void PerPortReadModesAreIndependent()
+    private static void PerPortReadModesAreIndependent()
     {
         var ram = new DualPortRAM(4, 2, ReadMode.NoChange, ReadMode.WriteFirst);
         ram.Tick(0, 0, new[] { 1, 1 }, 1, 1, new[] { 1, 0 }, 1);
         var result = ram.Tick(1, 0, new[] { 1, 1 }, 1, 1, new[] { 1, 0 }, 1);
-        Assert.Equal([0, 0], result.DataOutA);
-        Assert.Equal([1, 0], result.DataOutB);
+        Expect(result.DataOutA).ToEqual(new[] { 0, 0 });
+        Expect(result.DataOutB).ToEqual(new[] { 1, 0 });
 
         ram.Tick(0, 0, new[] { 0, 0 }, 0, 1, new[] { 0, 1 }, 1);
         result = ram.Tick(1, 0, new[] { 0, 0 }, 0, 1, new[] { 0, 1 }, 1);
-        Assert.Equal([1, 1], result.DataOutA);
-        Assert.Equal([0, 1], result.DataOutB);
+        Expect(result.DataOutA).ToEqual(new[] { 1, 1 });
+        Expect(result.DataOutB).ToEqual(new[] { 0, 1 });
     }
 
-    [Fact]
-    public void ReadFirstPortReturnsOldData()
+    private static void ReadFirstPortReturnsOldData()
     {
         var ram = new DualPortRAM(2, 2);
         ram.Tick(0, 0, new[] { 1, 1 }, 1, 1, new int[2], 0);
         ram.Tick(1, 0, new[] { 1, 1 }, 1, 1, new int[2], 0);
         ram.Tick(0, 0, new[] { 0, 0 }, 1, 1, new int[2], 0);
         var result = ram.Tick(1, 0, new[] { 0, 0 }, 1, 1, new int[2], 0);
-        Assert.Equal([1, 1], result.DataOutA);
+        Expect(result.DataOutA).ToEqual(new[] { 1, 1 });
     }
 
-    [Fact]
-    public void ValidatesConstructorAndPortInputs()
+    private static void ValidatesConstructorAndPortInputs()
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => new DualPortRAM(0, 1));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new DualPortRAM(1, 0));
+        Expect(() => new DualPortRAM(0, 1)).ToThrow<ArgumentOutOfRangeException>();
+        Expect(() => new DualPortRAM(1, 0)).ToThrow<ArgumentOutOfRangeException>();
         var ram = new DualPortRAM(2, 2);
-        Assert.Throws<ArgumentOutOfRangeException>(() => ram.Tick(2, 0, [0, 0], 0, 0, [0, 0], 0));
-        Assert.Throws<ArgumentOutOfRangeException>(() => ram.Tick(1, 0, [0, 0], 2, 0, [0, 0], 0));
-        Assert.Throws<ArgumentOutOfRangeException>(() => ram.Tick(1, 0, [0, 0], 0, 0, [0, 0], -1));
-        Assert.Throws<ArgumentOutOfRangeException>(() => ram.Tick(1, -1, [0, 0], 0, 0, [0, 0], 0));
-        Assert.Throws<ArgumentOutOfRangeException>(() => ram.Tick(1, 0, [0, 0], 0, 2, [0, 0], 0));
-        Assert.Throws<ArgumentException>(() => ram.Tick(1, 0, [0], 0, 0, [0, 0], 0));
-        Assert.Throws<ArgumentException>(() => ram.Tick(1, 0, [0, 0], 0, 0, [0], 0));
+        Expect(() => ram.Tick(2, 0, [0, 0], 0, 0, [0, 0], 0)).ToThrow<ArgumentOutOfRangeException>();
+        Expect(() => ram.Tick(1, 0, [0, 0], 2, 0, [0, 0], 0)).ToThrow<ArgumentOutOfRangeException>();
+        Expect(() => ram.Tick(1, 0, [0, 0], 0, 0, [0, 0], -1)).ToThrow<ArgumentOutOfRangeException>();
+        Expect(() => ram.Tick(1, -1, [0, 0], 0, 0, [0, 0], 0)).ToThrow<ArgumentOutOfRangeException>();
+        Expect(() => ram.Tick(1, 0, [0, 0], 0, 2, [0, 0], 0)).ToThrow<ArgumentOutOfRangeException>();
+        Expect(() => ram.Tick(1, 0, [0], 0, 0, [0, 0], 0)).ToThrow<ArgumentException>();
+        Expect(() => ram.Tick(1, 0, [0, 0], 0, 0, [0], 0)).ToThrow<ArgumentException>();
+    }
+
+    private static TException ExpectThrows<TException>(Action action)
+        where TException : Exception
+    {
+        try
+        {
+            action();
+        }
+        catch (TException ex)
+        {
+            return ex;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            throw new AssertionFailedException(
+                $"expected exception {typeof(TException).Name}, got {ex.GetType().Name}",
+                ex.GetType(),
+                typeof(TException),
+                L0FailureIds.WrongError);
+        }
+
+        throw new AssertionFailedException(
+            $"expected exception {typeof(TException).Name}, none thrown",
+            null,
+            typeof(TException),
+            L0FailureIds.NoError);
     }
 }
 
-public sealed class ConfigurableBRAMTests
+public static class ConfigurableBRAMTests
 {
-    [Fact]
-    public void DefaultsToAnEighteenKilobitEightWideBlock()
+    public static void Register(Suite suite)
     {
-        var bram = new ConfigurableBRAM();
-        Assert.Equal(18_432, bram.TotalBits);
-        Assert.Equal(8, bram.Width);
-        Assert.Equal(2_304, bram.Depth);
+        suite.Add("configurable-bram/defaults-to-an-eighteen-kilobit-eight-wide-block", _ => { DefaultsToAnEighteenKilobitEightWideBlock(); return Verdict.Pass; });
+        suite.Add("configurable-bram/ports-share-storage", _ => { PortsShareStorage(); return Verdict.Pass; });
+        suite.Add("configurable-bram/reconfigure-changes-shape-and-clears-storage", _ => { ReconfigureChangesShapeAndClearsStorage(); return Verdict.Pass; });
+        suite.Add("configurable-bram/validates-configurations", _ => { ValidatesConfigurations(); return Verdict.Pass; });
     }
 
-    [Fact]
-    public void PortsShareStorage()
+    private static void DefaultsToAnEighteenKilobitEightWideBlock()
+    {
+        var bram = new ConfigurableBRAM();
+        Expect(bram.TotalBits).ToBe(18_432);
+        Expect(bram.Width).ToBe(8);
+        Expect(bram.Depth).ToBe(2_304);
+    }
+
+    private static void PortsShareStorage()
     {
         var bram = new ConfigurableBRAM(64, 4);
         bram.TickA(0, 3, new[] { 1, 0, 1, 1 }, 1);
         bram.TickA(1, 3, new[] { 1, 0, 1, 1 }, 1);
         bram.TickB(0, 3, new int[4], 0);
-        Assert.Equal([1, 0, 1, 1], bram.TickB(1, 3, new int[4], 0));
+        Expect(bram.TickB(1, 3, new int[4], 0)).ToEqual(new[] { 1, 0, 1, 1 });
     }
 
-    [Fact]
-    public void ReconfigureChangesShapeAndClearsStorage()
+    private static void ReconfigureChangesShapeAndClearsStorage()
     {
         var bram = new ConfigurableBRAM(64, 4);
         bram.TickB(0, 0, new[] { 1, 1, 1, 1 }, 1);
         bram.TickB(1, 0, new[] { 1, 1, 1, 1 }, 1);
         bram.Reconfigure(8);
-        Assert.Equal(8, bram.Width);
-        Assert.Equal(8, bram.Depth);
+        Expect(bram.Width).ToBe(8);
+        Expect(bram.Depth).ToBe(8);
         bram.TickA(0, 0, new int[8], 0);
-        Assert.Equal(new int[8], bram.TickA(1, 0, new int[8], 0));
+        Expect(bram.TickA(1, 0, new int[8], 0)).ToEqual(new int[8]);
     }
 
-    [Fact]
-    public void ValidatesConfigurations()
+    private static void ValidatesConfigurations()
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => new ConfigurableBRAM(0, 1));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new ConfigurableBRAM(8, 0));
-        Assert.Throws<ArgumentException>(() => new ConfigurableBRAM(8, 3));
+        Expect(() => new ConfigurableBRAM(0, 1)).ToThrow<ArgumentOutOfRangeException>();
+        Expect(() => new ConfigurableBRAM(8, 0)).ToThrow<ArgumentOutOfRangeException>();
+        Expect(() => new ConfigurableBRAM(8, 3)).ToThrow<ArgumentException>();
         var bram = new ConfigurableBRAM(8, 2);
-        Assert.Throws<ArgumentOutOfRangeException>(() => bram.Reconfigure(0));
-        Assert.Throws<ArgumentException>(() => bram.Reconfigure(3));
+        Expect(() => bram.Reconfigure(0)).ToThrow<ArgumentOutOfRangeException>();
+        Expect(() => bram.Reconfigure(3)).ToThrow<ArgumentException>();
     }
 }

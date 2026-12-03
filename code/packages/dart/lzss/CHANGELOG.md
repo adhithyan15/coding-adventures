@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Migrated test suites (`test/hostile_headers_test.dart`, `test/lzss_test.dart`) off external `package:test` onto `coding_adventures_test_bootstrap` (`Suite`, `runMain`, `expect`).
+- Updated `BUILD` and `README.md`, and added `BUILD_windows`, to run `dart pub get --offline`, `dart format --output=none --set-exit-if-changed test`, `dart analyze --fatal-infos`, and `dart run` on both test files.
+
 ### Security
 
 - No code change: declared length is bounded by maxOriginalLength and the stream is strictly validated. Not run locally.

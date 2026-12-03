@@ -3964,6 +3964,8 @@ fn generate_evidence_harness_with_tables_checked(
     // observation rows, so include those support types for every mixed doc.
     if obs || mixed_monitors {
         features.insert("obs");
+    } else {
+        features.insert("noobs");
     }
     if has_post {
         features.insert("post");

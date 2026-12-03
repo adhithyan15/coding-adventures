@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   ADD,
   BESSEL_J,
@@ -29,7 +29,7 @@ import {
   sym,
   type IRNode,
 } from "@coding-adventures/symbolic-ir";
-import { C, C1, C2, ODE2, buildOdeHandlerTable, ode2, solveOde, substRatioIr } from "../src/index";
+import { C, C1, C2, ODE2, buildOdeHandlerTable, ode2, solveOde, substRatioIr } from "../src/index.js";
 
 const x = sym("x");
 const y = sym("y");
@@ -37,7 +37,7 @@ const yp = app(D, [y, x]);
 const ypp = app(D, [yp, x]);
 
 function expectEqual(actual: IRNode, expected: IRNode): void {
-  expect(equals(actual, expected), `${display(actual)} !== ${display(expected)}`).toBe(true);
+  expect(equals(actual, expected)).toBe(true);
 }
 
 function display(node: IRNode): string {
@@ -63,7 +63,7 @@ function lhsOfEqual(node: IRNode): IRNode {
 describe("cas-ode package shape", () => {
   it("exports an ODE2 handler table", () => {
     const table = buildOdeHandlerTable();
-    expect(table.get("ODE2")).toBeTypeOf("function");
+    expect(typeof table.get("ODE2")).toBe("function");
   });
 
   it("falls through as an unevaluated ODE2 node", () => {
@@ -497,6 +497,6 @@ describe("Track C2 — Frobenius power-series", () => {
     const result = solveOde(expr, y, x);
     expect(result).not.toBeNull();
     // sin and cos — no Frobenius series shape.
-    expect(display(result!)).toMatch(/Sin|Cos/);
+    expect(/Sin|Cos/.test(display(result!))).toBe(true);
   });
 });

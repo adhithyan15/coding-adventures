@@ -14,12 +14,15 @@ dependencies = ["coding-adventures-paint-instructions"]
 
 [project.optional-dependencies]
 dev = [
+  "coding-adventures-test-bootstrap",
   "jsonschema>=4.22",
   "mypy>=1.10",
-  "pytest>=8.0",
-  "pytest-cov>=5.0",
   "ruff>=0.4",
 ]
+
+[tool.uv.sources]
+coding-adventures-paint-instructions = { path = "../paint-instructions", editable = true }
+coding-adventures-test-bootstrap = { path = "../test-bootstrap", editable = true }
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/barcode_layout_1d"]
@@ -30,14 +33,3 @@ line-length = 88
 
 [tool.ruff.lint]
 select = ["E", "W", "F", "I", "UP", "B", "SIM", "ANN"]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-addopts = "--cov=barcode_layout_1d --cov-report=term-missing --cov-fail-under=80"
-
-[tool.coverage.run]
-source = ["src/barcode_layout_1d"]
-
-[tool.coverage.report]
-fail_under = 80
-show_missing = true

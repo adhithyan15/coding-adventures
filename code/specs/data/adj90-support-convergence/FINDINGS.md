@@ -1,5 +1,7 @@
 # ADJ90 — convergence control on the support loop + batch validation on Opus's failure set
 
+> **Item text removed 2026-12** because the source dataset's terms do not permit redistribution; re-fetch by ID from the official release to reproduce. Removed here: raw per-item run files and item/gold text. Aggregates, analysis code and our own findings are kept. See `code/specs/data/BENCHMARK-CONTENT-POLICY.md`. Scripts that need the removed files read them from the directory named by an environment variable (`ADJ99_EXTERNAL_DIR` / `E2_EXTERNAL_DIR`) and exit with a clear message when it is absent.
+
 Two ADJ89 follow-ups: (1) **convergence control** for the support-loop oscillation that cost 1/3
 on both models; (2) **scaling** the convergence-controlled inference-support gate to the FULL set
 of Opus failures from the ADJ88 10-item HLE run. All-Opus; no hints; the answer is never shown to
@@ -24,11 +26,11 @@ the support check flag the approximation?), not loop dynamics.
 ## 2. Batch: convergence-gated gate on ALL 5 Opus failures (N=2 each)
 | item | kind | gold | plain | gated |
 |---|---|---|---|---|
-| Spin bordism | graduate derivation | `Z+Z+Z+Z+Z` | 0/2 | **2/2** |
-| Al(OH)₃ | reasoning over givens | `1.776×10⁻³` | 0/2 | **1/2** |
-| ferrite chart | chart/lookup | `10` | 0/2 | **1/2** |
-| BAR unit | pure recall | `Shuriken` | 2/2 | 2/2 |
-| PIE linguistics | specific knowledge | `hereth` | 0/2 | 0/2 (1 partial) |
+| Spin bordism | graduate derivation | [gold removed] | 0/2 | **2/2** |
+| Al(OH)₃ | reasoning over givens | [gold removed] | 0/2 | **1/2** |
+| ferrite chart | chart/lookup | [gold removed] | 0/2 | **1/2** |
+| BAR unit | pure recall | [gold removed] | 2/2 | 2/2 |
+| PIE linguistics | specific knowledge | [gold removed] | 0/2 | 0/2 (1 partial) |
 | **TOTAL** | | | **2/10** | **6/10** |
 
 **The inference-support gate roughly TRIPLED Opus's correctness on its own failure set (2→6/10).**

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-import pytest
+from _harness import assert_raises, register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 from symbolic_ir import (
     ADD,
     COS,
@@ -326,14 +327,12 @@ def test_unknown_node_type_raises() -> None:
     class Bogus:
         pass
 
-    with pytest.raises(TypeError):
-        pretty(Bogus(), D_MAC)  # type: ignore[arg-type]
+    assert_raises(TypeError, lambda: pretty(Bogus(), D_MAC))  # type: ignore[arg-type]
 
 
 def test_unsupported_style_raises() -> None:
     # "2d" is now a valid style; use a truly unknown style instead.
-    with pytest.raises(ValueError):
-        pretty(IRInteger(1), D_MAC, style="3d")
+    assert_raises(ValueError, lambda: pretty(IRInteger(1), D_MAC, style="3d"))
 
 
 # ---- MACSYMA-specific function-name aliases --------------------------------
@@ -497,3 +496,14 @@ def test_alias_transpose() -> None:
     m = IRSymbol("M")
     head = IRSymbol("Transpose")
     assert fmt(IRApply(head, (m,))) == "transpose(M)"
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all MACSYMA dialect tests into ``suite``."""
+    register_module_tests(suite, "macsyma_dialect", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

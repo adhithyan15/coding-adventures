@@ -129,6 +129,8 @@ fn checked_in_harness_matches_the_spec_and_generator() {
         "tests/generated/warrant_evidence.rs is stale; run the gen_evidence example"
     );
     assert!(CHECKED_IN.contains(&sha256_hex(SPEC.as_bytes())));
+    assert!(CHECKED_IN.contains("run::main_recorded(&suite, write_manifest)"));
+    assert!(!CHECKED_IN.contains("main_recorded_with_preterminal"));
 }
 
 #[test]

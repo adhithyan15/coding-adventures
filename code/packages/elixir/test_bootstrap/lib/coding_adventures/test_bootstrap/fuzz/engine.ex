@@ -84,7 +84,7 @@ defmodule CodingAdventures.TestBootstrap.Fuzz.Engine do
         {cur, spent, false}
 
       true ->
-        <<pre::binary-size(i), _::8, post::binary>> = cur
+        <<pre::binary-size(^i), _::8, post::binary>> = cur
         candidate = <<pre::binary, 0, post::binary>>
 
         if same_crash?(probe.(candidate), sig),

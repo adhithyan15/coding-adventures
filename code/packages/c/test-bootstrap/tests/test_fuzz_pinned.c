@@ -186,10 +186,15 @@ static void test_constants(void)
     ISO_CHECK_EQ_INT(FZ_COVERAGE_MAP_SIZE, 65536);
     ISO_CHECK_EQ_INT(FZ_COVERAGE_BYTES, 8192);
     ISO_CHECK_EQ_INT(FZ_MAX_ITERATIONS, 1000000);
-    ISO_CHECK(FZ_MAX_INPUT_BYTES == ((size_t)1 << 20));
-    ISO_CHECK_EQ_INT(FZ_MAX_CRASHES, 1000);
-    ISO_CHECK(FZ_MAX_RETAINED_BYTES == ((uint64_t)256 << 20));
-    ISO_CHECK(FZ_CORPUS_MAX_SEQUENCE_WORK == ((uint64_t)1 << 24));
+    {
+        size_t exp_in = (size_t)1 << 20;
+        uint64_t exp_ret = (uint64_t)256 << 20;
+        uint64_t exp_seq = (uint64_t)1 << 24;
+        ISO_CHECK(FZ_MAX_INPUT_BYTES == exp_in);
+        ISO_CHECK_EQ_INT(FZ_MAX_CRASHES, 1000);
+        ISO_CHECK(FZ_MAX_RETAINED_BYTES == exp_ret);
+        ISO_CHECK(FZ_CORPUS_MAX_SEQUENCE_WORK == exp_seq);
+    }
     ISO_CHECK_EQ_INT(FZ_MAX_TARGET_LEN, 128);
 }
 

@@ -1,5 +1,10 @@
-cd ../der-tlv && npm ci --quiet
-cd ../der-asn1 && npm ci --quiet
+# build-tool: deps=typescript/test-bootstrap
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
+npm ci --prefix ../der-tlv --silent
+npm run build --prefix ../der-tlv
+npm ci --prefix ../der-asn1 --silent
+npm run build --prefix ../der-asn1
 npm ci --quiet
 npm run build
-npm run test:coverage
+npm test

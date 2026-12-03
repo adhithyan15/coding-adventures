@@ -1,4 +1,1 @@
-uv venv --quiet --clear
-uv pip install -e ../paint-instructions --quiet
-uv pip install -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+PYTHONPATH="src:../paint-instructions/src:../test-bootstrap/src" python3 tests/test_barcode_2d.py
