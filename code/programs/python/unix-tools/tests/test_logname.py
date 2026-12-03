@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
-import pytest
+from _harness import CaptureFixture, raises
 
 # The spec file lives alongside the main script.
 SPEC_FILE = str(Path(__file__).parent.parent / "logname.json")
@@ -75,7 +75,7 @@ class TestGetLoginName:
 
         with (
             patch("logname_tool.os.getlogin", side_effect=OSError("no login")),
-            pytest.raises(OSError),
+            raises(OSError),
         ):
             get_login_name()
 
@@ -88,7 +88,7 @@ class TestGetLoginName:
 class TestMain:
     """Test the main function end-to-end."""
 
-    def test_main_success_prints_name(self, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_main_success_prints_name(self, capsys: CaptureFixture[str]) -> None:
         from logname_tool import main
 
         old_argv = sys.argv
@@ -103,14 +103,14 @@ class TestMain:
         captured = capsys.readouterr()
         assert captured.out.strip() == "alice"
 
-    def test_main_failure_prints_err(self, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_main_failure_prints_err(self, capsys: CaptureFixture[str]) -> None:
         from logname_tool import main
 
         old_argv = sys.argv
         try:
             sys.argv = ["logname"]
             with patch("logname_tool.get_login_name", side_effect=OSError("no login")):
-                with pytest.raises(SystemExit) as exc_info:
+                with raises(SystemExit) as exc_info:
                     main()
                 assert exc_info.value.code == 1
         finally:
@@ -125,7 +125,7 @@ class TestMain:
         try:
             sys.argv = ["logname"]
             with patch("logname_tool.get_login_name", side_effect=OSError("no login")):
-                with pytest.raises(SystemExit) as exc_info:
+                with raises(SystemExit) as exc_info:
                     main()
                 assert exc_info.value.code == 1
         finally:
@@ -184,5 +184,5 @@ class TestUnknownFlags:
     def test_unknown_flag_raises(self) -> None:
         from cli_builder import ParseErrors
 
-        with pytest.raises(ParseErrors):
+        with raises(ParseErrors):
             parse_argv(["logname", "--unknown"])
