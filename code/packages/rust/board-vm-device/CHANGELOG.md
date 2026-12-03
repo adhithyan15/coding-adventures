@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Propagate failed runtime cleanup through STOP, RESET_VM, reset-before-run,
+  program replacement, and reboot; never report STOPPED or acknowledge reboot
+  while owned resources remain quarantined.
 - Make `serve_available()` poll `try_read_byte()` across partial frames, dispatch at most
   one frame per call, and resume buffered frames in `serve_one()`. The adapter must
   provide nonblocking reads and bounded writes/flushes for the full call to be bounded.

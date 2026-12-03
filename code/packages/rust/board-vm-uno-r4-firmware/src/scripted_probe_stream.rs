@@ -62,3 +62,44 @@ impl<const READ_BYTES: usize, const WRITE_BYTES: usize> DeviceByteStream
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{ProbeStream, ProbeStreamError};
+    use board_vm_device::DeviceByteStream;
+
+    #[test]
+    fn bounded_read_owns_input_and_reports_end_of_input_stably() {
+        let mut input = [0x12, 0x34];
+        let mut stream = ProbeStream::<2, 0>::with_read(&input).unwrap();
+        input[0] = 0xff;
+
+        assert_eq!(input[0], 0xff);
+        assert_eq!(stream.read_byte(), Ok(0x12));
+        assert_eq!(stream.read_byte(), Ok(0x34));
+        assert_eq!(stream.read_byte(), Err(ProbeStreamError::EndOfInput));
+        assert_eq!(stream.read_byte(), Err(ProbeStreamError::EndOfInput));
+    }
+
+    #[test]
+    fn bounded_read_rejects_input_that_exceeds_its_fixed_array() {
+        assert!(matches!(
+            ProbeStream::<1, 0>::with_read(&[0x12, 0x34]),
+            Err(ProbeStreamError::BufferTooSmall)
+        ));
+    }
+
+    #[test]
+    fn bounded_writes_append_and_reject_overflow_without_partial_append() {
+        let mut stream = ProbeStream::<0, 3>::with_read(&[]).unwrap();
+        assert_eq!(stream.write_all(&[0x10, 0x20]), Ok(()));
+        assert_eq!(stream.write_all(&[0x30]), Ok(()));
+        assert_eq!(stream.written(), &[0x10, 0x20, 0x30]);
+
+        assert_eq!(
+            stream.write_all(&[0x40]),
+            Err(ProbeStreamError::BufferTooSmall)
+        );
+        assert_eq!(stream.written(), &[0x10, 0x20, 0x30]);
+    }
+}

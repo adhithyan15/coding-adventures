@@ -226,7 +226,10 @@ export function readOp(name: string, raw: unknown): OpSig {
     if (!Array.isArray(requiresRaw) || requiresRaw.some((x) => typeof x !== "string" || !DEFINED_LEVELS.has(x))) {
       return fail("ill-typed", "an op's requires lists only levels this document defines");
     }
-    requires = requiresRaw as string[];
+    // The caller-visible OpSig must not retain an array from the loader's
+    // frozen raw corpus snapshot. Keep the parsed projection independently
+    // mutable like the rest of Program's public metadata.
+    requires = [...(requiresRaw as string[])];
   }
   return { name, params, ret, widthParams, requires };
 }
