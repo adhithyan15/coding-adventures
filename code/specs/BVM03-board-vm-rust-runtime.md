@@ -516,10 +516,13 @@ The package-level validation record includes these concrete domains:
   generation reuse, default optional-HAL refusal mappings, and a literal
   expected DNS A-query byte sequence plus malformed hostname boundaries.
 - **Measured result:** with repository-pinned Rust and `cargo-tarpaulin`
-  0.37.2 using the LLVM engine, the scoped package run reports 835/989 lines
-  (84.43%) in `board-vm-runtime/src/lib.rs`. The command selects only
-  `board-vm-runtime`, includes that crate's `src/*`, and runs its library and
-  tests; it is not a workspace aggregate.
+  0.37.2 using the LLVM engine, the scoped run reports 263/280 lines in
+  `board-vm-ir/src/lib.rs` and 834/988 lines in
+  `board-vm-runtime/src/lib.rs` (1097/1268 combined, 86.51%). It selects only
+  `board-vm-ir` and `board-vm-runtime`, filters coverage to their `src/*` files,
+  and runs the library and runtime validation tests. Inline test functions and
+  other workspace packages are excluded from this production-source measure.
+  This is a scoped package result, not a workspace aggregate.
 
 Finite subdomains are named with their exact values and expected outcomes in
 the tests. A bounded set of cases is never called “exhaustive” for the full
