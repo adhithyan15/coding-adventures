@@ -2826,15 +2826,20 @@ module CodingAdventures
         assert_equal [{"kind" => "unit", "value" => nil}], one_unit.fetch("payload").fetch("returns")
       end
 
-      def test_native_session_rejects_bounded_impossible_run_report_return_counts
+      def test_native_session_rejects_two_declared_returns_with_one_tag
         session = BoardVM::Native::Session.new
         count_two_one_unit = ["050102090b030f07010201010102020101010102020349dd00"].pack("H*")
+
+        error = assert_raises(RuntimeError) { session.decode_response(count_two_one_unit) }
+        assert_includes error.message, "RunReturnCountExceedsPayload"
+      end
+
+      def test_native_session_rejects_eight_declared_returns_with_no_values
+        session = BoardVM::Native::Session.new
         count_eight_no_values = ["050102090b030e0701020101010202010101010408f66000"].pack("H*")
 
-        [count_two_one_unit, count_eight_no_values].each do |wire|
-          error = assert_raises(RuntimeError) { session.decode_response(wire) }
-          assert_includes error.message, "RunReturnCountExceedsPayload"
-        end
+        error = assert_raises(RuntimeError) { session.decode_response(count_eight_no_values) }
+        assert_includes error.message, "RunReturnCountExceedsPayload"
       end
 
       def test_native_session_still_decodes_values_after_admitting_the_count
