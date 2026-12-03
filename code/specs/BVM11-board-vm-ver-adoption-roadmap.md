@@ -221,8 +221,10 @@ process tree on timeout before cleaning its owned temp directory. Reuse the
 existing `warrant_negctl.py` example-ID judge; do not add table-ID grammar or a
 new judge path. Register the Warrant, binding file, TFV, fixture producer and
 tests, generated harness/table, run manifest, package build recipes,
-fresh-output helper/test, `warrant_negctl.py`, and mutation helper/test in the
-repository build tool's package-input matcher and digest rules. Matcher tests
+fresh-output helper/test, `warrant_negctl.py` plus its
+`code/scripts/tests/test_warrant_negctl.py` regression suite, and mutation
+helper/test in the repository build tool's package-input matcher and digest
+rules. Matcher tests
 must prove those exact
 paths route to `board-vm-protocol`, while lookalike fixture or script paths do
 not match. Do not widen matching to all of `code/specs` or `code/scripts`.
