@@ -8,9 +8,14 @@
   completion drains the flight. Existing callback errors are consumed before
   a new write is sent. The platform-independent flight ledger tests run on
   Linux; source-bound synthetic Objective-C controls cover the public write
-  path, but actual macOS execution remains pending. The selector has no write
-  ID, so this guarantees one outstanding write per live registration and does
-  not claim protection against duplicate or cross-registration callbacks.
+  path, but actual macOS execution remains pending. Every reentrant retain or
+  data-allocation boundary repeats typed admission checks, so terminal queue
+  overflow still wins over a simultaneous selected-characteristic change.
+  Reopen coverage starts from an actually pending timed-out write and verifies
+  its detached delegate cannot settle the new link's flight. The selector has
+  no write ID, so this guarantees one outstanding write per live registration
+  and does not claim protection against duplicate or cross-registration
+  callbacks.
 - Bound queued CoreBluetooth notifications to 4,096 bytes per item, 4,096
   queued bytes, and 4,096 items per link. Notifications from an unselected
   peripheral or characteristic are ignored, and admission limits are checked

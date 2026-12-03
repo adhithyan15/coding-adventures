@@ -477,22 +477,32 @@ impl MacosCoreBluetoothBleLink {
         unsafe { registration_matches(self.delegate, &self.state) }
     }
 
-    fn write_admission_matches_snapshot(
+    fn recheck_write_admission(
         &self,
         characteristic_uuid: &str,
         peripheral: Id,
         characteristic: Id,
-    ) -> bool {
-        self.current_registration_matches()
-            && self
-                .state
-                .with(|state| {
-                    state.peripheral == peripheral
-                        && state.write_characteristic == characteristic
-                        && characteristic_uuid
-                            .eq_ignore_ascii_case(&state.request.write_characteristic_uuid)
-                })
-                .unwrap_or(false)
+    ) -> Result<(), BluetoothTransportError> {
+        if self.state.take_borrow_conflict() || !self.current_registration_matches() {
+            return Err(BluetoothTransportError::Link);
+        }
+        self.state
+            .with_mut(|state| {
+                if let Some(error) = state.notifications.terminal_error() {
+                    return Err(error);
+                }
+                if state.error_message.take().is_some()
+                    || state.peripheral != peripheral
+                    || state.write_characteristic != characteristic
+                    || !characteristic_uuid
+                        .eq_ignore_ascii_case(&state.request.write_characteristic_uuid)
+                    || !self.state.write_flight.is_idle()
+                {
+                    return Err(BluetoothTransportError::Link);
+                }
+                Ok(())
+            })
+            .ok_or(BluetoothTransportError::Link)?
     }
 }
 
@@ -539,31 +549,58 @@ impl BleGattIo for MacosCoreBluetoothBleLink {
             .ok_or(BluetoothTransportError::Link)??;
 
         let peripheral = unsafe { retain(admission.0) };
+        // `retain` is an Objective-C call. It can reenter teardown, so do not
+        // dereference the saved characteristic until registration and both
+        // selected identities, terminal error, and write-flight state have
+        // been checked again.
+        if let Err(error) =
+            self.recheck_write_admission(characteristic_uuid, admission.0, admission.1)
+        {
+            if peripheral != NIL {
+                unsafe { objc_release(peripheral) };
+            }
+            return Err(error);
+        }
         if peripheral == NIL {
             return Err(BluetoothTransportError::Link);
         }
-        // `retain` is an Objective-C call. It can reenter teardown, so do not
-        // dereference the saved characteristic until registration and both
-        // selected identities have been checked again.
-        if !self.write_admission_matches_snapshot(characteristic_uuid, admission.0, admission.1) {
-            unsafe { objc_release(peripheral) };
-            return Err(BluetoothTransportError::Link);
-        }
         let characteristic = unsafe { retain(admission.1) };
+        if let Err(error) =
+            self.recheck_write_admission(characteristic_uuid, admission.0, admission.1)
+        {
+            unsafe {
+                if characteristic != NIL {
+                    objc_release(characteristic);
+                }
+                objc_release(peripheral);
+            }
+            return Err(error);
+        }
         if characteristic == NIL {
             unsafe { objc_release(peripheral) };
             return Err(BluetoothTransportError::Link);
         }
-        if !self.write_admission_matches_snapshot(characteristic_uuid, admission.0, admission.1) {
-            unsafe {
-                objc_release(characteristic);
-                objc_release(peripheral);
+        let data_result = unsafe { ns_data_with_bytes(bytes) };
+        let admission_result =
+            self.recheck_write_admission(characteristic_uuid, admission.0, admission.1);
+        let data = match (data_result, admission_result) {
+            (Ok(data), Ok(())) => data,
+            (Ok(data), Err(error)) => {
+                unsafe {
+                    objc_release(data);
+                    objc_release(characteristic);
+                    objc_release(peripheral);
+                }
+                return Err(error);
             }
-            return Err(BluetoothTransportError::Link);
-        }
-        let data = match unsafe { ns_data_with_bytes(bytes) } {
-            Ok(data) => data,
-            Err(error) => {
+            (Err(error), Ok(())) => {
+                unsafe {
+                    objc_release(characteristic);
+                    objc_release(peripheral);
+                }
+                return Err(error);
+            }
+            (Err(_), Err(error)) => {
                 unsafe {
                     objc_release(characteristic);
                     objc_release(peripheral);
@@ -571,17 +608,6 @@ impl BleGattIo for MacosCoreBluetoothBleLink {
                 return Err(error);
             }
         };
-
-        if self.state.take_borrow_conflict()
-            || !self.write_admission_matches_snapshot(characteristic_uuid, admission.0, admission.1)
-        {
-            unsafe {
-                objc_release(data);
-                objc_release(characteristic);
-                objc_release(peripheral);
-            }
-            return Err(BluetoothTransportError::Link);
-        }
 
         let flight = self.state.with_mut(|state| {
             if let Some(error) = state.notifications.terminal_error() {
@@ -1930,6 +1956,8 @@ unsafe fn ns_array_with_objects(objects: &[Id]) -> Result<Id, BluetoothOpenError
 }
 
 unsafe fn ns_data_with_bytes(bytes: &[u8]) -> Result<Id, BluetoothTransportError> {
+    #[cfg(feature = "macos-no-radio-tests")]
+    WRITE_TEST_DATA_ALLOCATIONS.with(|count| count.set(count.get().saturating_add(1)));
     let class = objc_class("NSData").map_err(|_error| BluetoothTransportError::Link)? as Id;
     let send: unsafe extern "C" fn(Id, Sel, *const c_void, usize) -> Id =
         std::mem::transmute(objc_msgSend as *const ());
@@ -2446,6 +2474,8 @@ unsafe fn retain_super(this: Id) -> Id {
 extern "C" fn synthetic_peripheral_retain(this: Id, _cmd: Sel) -> Id {
     if WRITE_TEST_REPLACE_ON_RETAIN.with(std::cell::Cell::get) {
         WRITE_TEST_REPLACE_ON_RETAIN.with(|flag| flag.set(false));
+        let overflow = WRITE_TEST_OVERFLOW_ON_RETAIN.with(std::cell::Cell::get);
+        WRITE_TEST_OVERFLOW_ON_RETAIN.with(|flag| flag.set(false));
         let replacement = WRITE_TEST_REPLACEMENT_CHARACTERISTIC.with(std::cell::Cell::get);
         if replacement != NIL {
             unsafe {
@@ -2456,10 +2486,16 @@ extern "C" fn synthetic_peripheral_retain(this: Id, _cmd: Sel) -> Id {
                         .and_then(Weak::upgrade)
                         .and_then(|state| {
                             state.with_mut(|value| {
-                                std::mem::replace(
+                                let old = std::mem::replace(
                                     &mut value.write_characteristic,
                                     owned_replacement,
-                                )
+                                );
+                                if overflow {
+                                    let _ = value.notifications.reserve(
+                                        crate::notification_queue::MAX_NOTIFICATION_BYTES + 1,
+                                    );
+                                }
+                                old
                             })
                         })
                 });
@@ -2893,14 +2929,23 @@ fn run_write_completion_tests() -> Result<(), String> {
         objc_release(characteristic);
         objc_release(manager);
 
-        let (old_link, old_peripheral, old_characteristic, old_manager, old_state) =
+        let (mut old_link, old_peripheral, old_characteristic, old_manager, old_state) =
             new_write_test_link()?;
+        WRITE_TEST_MODE.with(|mode| mode.set(0));
+        if old_link.write_characteristic("6e400002-b5a3-f393-e0a9-e50e24dcca9e", &[9])
+            != Err(BluetoothTransportError::Link)
+            || old_state.write_flight.callback_id().is_none()
+            || WRITE_TEST_SENDS.with(std::cell::Cell::get) != 1
+        {
+            return Err("old link did not time out with a pending native write".to_string());
+        }
         let old_delegate = retain(old_link.delegate);
         drop(old_link);
         if !registered_state(old_delegate).is_null() || !old_state.write_flight.is_idle() {
             return Err("old link did not detach and invalidate before reopening".to_string());
         }
         let (mut link, peripheral, characteristic, manager, state) = new_write_test_link()?;
+        WRITE_TEST_SENDS.with(|sends| sends.set(0));
         WRITE_TEST_MODE.with(|mode| mode.set(0));
         if link.write_characteristic("6e400002-b5a3-f393-e0a9-e50e24dcca9e", &[11])
             != Err(BluetoothTransportError::Link)
@@ -3079,16 +3124,19 @@ fn run_write_completion_tests() -> Result<(), String> {
         WRITE_TEST_CHARACTERISTIC_RETAINS.with(|counter| counter.set(0));
         WRITE_TEST_REPLACEMENT_CHARACTERISTIC.with(|slot| slot.set(replacement));
         WRITE_TEST_REPLACE_ON_RETAIN.with(|flag| flag.set(true));
+        WRITE_TEST_DATA_ALLOCATIONS.with(|count| count.set(0));
+        WRITE_TEST_OVERFLOW_ON_RETAIN.with(|flag| flag.set(true));
         if link.write_characteristic("6e400002-b5a3-f393-e0a9-e50e24dcca9e", &[12])
-            != Err(BluetoothTransportError::Link)
+            != Err(BluetoothTransportError::FrameTooLarge)
             || WRITE_TEST_CHARACTERISTIC_RETAINS.with(std::cell::Cell::get) != 0
+            || WRITE_TEST_DATA_ALLOCATIONS.with(std::cell::Cell::get) != 0
             || WRITE_TEST_SENDS.with(std::cell::Cell::get) != 0
             || !state
                 .with(|value| value.write_characteristic == replacement)
                 .unwrap_or(false)
         {
             return Err(
-                "peripheral retain reentry did not stop before stale characteristic retain"
+                "terminal overflow after peripheral retain did not win before stale characteristic retain or NSData allocation"
                     .to_string(),
             );
         }
@@ -3144,8 +3192,10 @@ thread_local! {
     static WRITE_TEST_OVERFLOW_AFTER_CALLBACK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static WRITE_TEST_STATE: RefCell<Option<Weak<SharedCoreBluetoothState>>> = const { RefCell::new(None) };
     static WRITE_TEST_REPLACE_ON_RETAIN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static WRITE_TEST_OVERFLOW_ON_RETAIN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static WRITE_TEST_REPLACEMENT_CHARACTERISTIC: std::cell::Cell<Id> = const { std::cell::Cell::new(NIL) };
     static WRITE_TEST_CHARACTERISTIC_RETAINS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    static WRITE_TEST_DATA_ALLOCATIONS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(feature = "macos-no-radio-tests")]
@@ -3232,8 +3282,10 @@ impl Drop for TestTlsReset {
         WRITE_TEST_OVERFLOW_AFTER_CALLBACK.with(|overflow| overflow.set(false));
         WRITE_TEST_STATE.with(|state| *state.borrow_mut() = None);
         WRITE_TEST_REPLACE_ON_RETAIN.with(|flag| flag.set(false));
+        WRITE_TEST_OVERFLOW_ON_RETAIN.with(|flag| flag.set(false));
         WRITE_TEST_REPLACEMENT_CHARACTERISTIC.with(|slot| slot.set(NIL));
         WRITE_TEST_CHARACTERISTIC_RETAINS.with(|counter| counter.set(0));
+        WRITE_TEST_DATA_ALLOCATIONS.with(|counter| counter.set(0));
     }
 }
 
