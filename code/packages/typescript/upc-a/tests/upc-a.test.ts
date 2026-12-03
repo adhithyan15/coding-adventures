@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   VERSION,
   InvalidUpcACheckDigitError,
@@ -40,8 +40,12 @@ describe("encodeUpcA()", () => {
   it("encodes the final digit as the check digit on the right side", () => {
     const encoded = encodeUpcA("03600029145");
     expect(encoded).toHaveLength(12);
-    expect(encoded[0]).toMatchObject({ digit: "0", encoding: "L", role: "data" });
-    expect(encoded[11]).toMatchObject({ digit: "2", encoding: "R", role: "check" });
+    expect(encoded[0]?.digit).toBe("0");
+    expect(encoded[0]?.encoding).toBe("L");
+    expect(encoded[0]?.role).toBe("data");
+    expect(encoded[11]?.digit).toBe("2");
+    expect(encoded[11]?.encoding).toBe("R");
+    expect(encoded[11]?.role).toBe("check");
   });
 });
 
@@ -50,7 +54,9 @@ describe("expandUpcARuns()", () => {
     const runs = expandUpcARuns("03600029145");
     const totalModules = runs.reduce((sum, run) => sum + run.modules, 0);
     expect(totalModules).toBe(95);
-    expect(runs[0]).toMatchObject({ color: "bar", role: "guard", sourceLabel: "start" });
+    expect(runs[0]?.color).toBe("bar");
+    expect(runs[0]?.role).toBe("guard");
+    expect(runs[0]?.sourceLabel).toBe("start");
   });
 });
 

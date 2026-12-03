@@ -14,7 +14,7 @@ import math
 from dataclasses import dataclass, field
 from typing import Any
 
-import pytest
+import _harness as pytest
 from virtual_machine.generic_vm import GenericVM
 from virtual_machine.vm import CodeObject, Instruction
 from wasm_types import FuncType, GlobalType, ValueType

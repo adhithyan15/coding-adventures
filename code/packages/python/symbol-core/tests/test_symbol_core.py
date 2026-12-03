@@ -7,7 +7,7 @@ representations.
 
 from __future__ import annotations
 
-import pytest
+from _harness import parametrize, raises
 
 from symbol_core import (
     Symbol,
@@ -83,7 +83,7 @@ class TestSymbolTable:
 class TestValidation:
     """Reject malformed symbol names instead of normalizing them silently."""
 
-    @pytest.mark.parametrize(
+    @parametrize(
         ("name", "namespace"),
         [
             ("", None),
@@ -101,7 +101,7 @@ class TestValidation:
     ) -> None:
         table = SymbolTable()
 
-        with pytest.raises(SymbolError):
+        with raises(SymbolError):
             table.intern(name, namespace=namespace)
 
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import itertools
 
-import pytest
+from _harness import parametrize
 from conftest import assert_valid, cell_counts
 from hardware_vm import HnlSimulator
 from intel4004_gatelevel import Intel4004GateLevel
@@ -48,7 +48,7 @@ def test_netlist_is_valid() -> None:
     assert_valid(build_alu_netlist())
 
 
-@pytest.mark.parametrize("op", [OP_ADD, OP_SUB, OP_IAC, OP_CMA])
+@parametrize("op", [OP_ADD, OP_SUB, OP_IAC, OP_CMA])
 def test_exhaustive_against_gate_alu(op: int) -> None:
     sim = HnlSimulator(build_alu_netlist())
     for a, b, cy in itertools.product(range(16), range(16), range(2)):

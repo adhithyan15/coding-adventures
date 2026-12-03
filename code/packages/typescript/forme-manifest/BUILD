@@ -6,4 +6,6 @@ npm run build --prefix ../test-bootstrap
 cd ../blake2b && npm ci --silent
 cd ../sha512 && npm ci --silent
 cd ../ed25519 && npm ci --silent
-npm ci --silent && npx vitest run --coverage
+npm ci --silent
+npm run build
+npm test

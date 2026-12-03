@@ -7,7 +7,7 @@ import sys
 from itertools import product
 from pathlib import Path
 
-import pytest
+from _harness import raises
 from coding_adventures_test_bootstrap import (
     FuzzOptions,
     PbtOptions,
@@ -83,10 +83,10 @@ def test_shared_fixture_replay_and_parse_only_boundary() -> None:
         assert parse_http10_content_length(value) == expected, row["id"]
         _assert_matches_reference(value)
     for row in _FIXTURE["negative"]:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             parse_http10_content_length(bytes.fromhex(row["value_hex"]))
     assert parse_http10_content_length(b"123") == 123
-    with pytest.raises(ValueError):
+    with raises(ValueError):
         parse_http10_content_length(b"Content-Length: 123")
 
 
@@ -109,7 +109,7 @@ def test_parser_requires_exact_builtin_bytes_before_value_validation() -> None:
         None,
         7,
     ):
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             parse_http10_content_length(value)  # type: ignore[arg-type]
 
 
@@ -144,7 +144,7 @@ def test_63_bit_boundary_and_all_adjacent_decimal_pairs() -> None:
     assert checked == 100
     assert accepted == 8
     assert parse_http10_content_length(str(_MAX).encode("ascii")) == _MAX
-    with pytest.raises(ValueError):
+    with raises(ValueError):
         parse_http10_content_length(str(_MAX + 1).encode("ascii"))
 
     digits = b"9223372036854775807"
@@ -168,9 +168,9 @@ def test_huge_leading_zeroes_and_early_overflow_ignore_int_digit_limit() -> None
         max_digits = str(_MAX).encode("ascii")
         assert parse_http10_content_length(b"0" * 20_000 + max_digits) == _MAX
         assert parse_http10_content_length(b"0" * 100_000) == 0
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             parse_http10_content_length(b"9" * 100_000)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             parse_http10_content_length(b"0" * 20_000 + str(_MAX + 1).encode("ascii"))
     finally:
         sys.set_int_max_str_digits(old_limit)
@@ -190,7 +190,7 @@ def test_only_outer_space_and_horizontal_tab_are_trimmed() -> None:
         b"4 2",
         b"4\t2",
     ):
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             parse_http10_content_length(value)
 
 

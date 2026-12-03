@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   RiscVSimulator,
   CSR_MTVEC, CSR_MEPC, CSR_MCAUSE, CSR_MSTATUS,
