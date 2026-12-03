@@ -21,6 +21,16 @@ MUTATIONS = {
         "return rightStartToLeftEnd < 0, nil",
         "TestOverlapsInclusivePointAndSeparatedRanges",
     ),
+    "user-bound-ascending-comparison": (
+        "bytes.Compare(user, smallest.UserKey)",
+        "bytes.Compare(smallest.UserKey, user)",
+        "TestCompareUserBoundsUsesOnlyUserKeyBytes",
+    ),
+    "largest-bound-internal-order": (
+        "storageleveldbinternalkey.Compare(file.largest, probe)",
+        "storageleveldbinternalkey.Compare(probe, file.largest)",
+        "TestCompareLargestKeyUsesInternalOrderAndExactErrors",
+    ),
 }
 
 
