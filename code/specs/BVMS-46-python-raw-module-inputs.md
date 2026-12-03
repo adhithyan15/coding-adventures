@@ -112,14 +112,18 @@ Rust module encoding or device behavior.
 
 Use the existing package `BUILD` command, which builds the extension and runs
 `PYTHONPATH=src python -m pytest tests/ -v`, plus the repository's normal Python
-lint command. Keep two evidence views distinct: package tests must run against
-the built extension, while wrapper-boundary tests may monkeypatch the private
-snapshot routine and `_native.raw_module` to observe type rejection and copy
-ordering. Report actual tool versions and full-package coverage scope/results
-only when a coverage tool is actually configured and run; the package currently
-declares pytest but no coverage plugin in `pyproject.toml`. The repository
-target for a library is above 80 percent and aims for 95 percent. Do not narrow
-coverage to the new helper or count a test-only shim as production behavior.
+lint command. Run standalone `coverage.py` 7.17.2 over the entire Python
+package with branch measurement and the built extension loaded by pytest; report
+statement and branch numerators separately. Keep two evidence views distinct:
+package tests must run against the built extension, while wrapper-boundary
+tests may monkeypatch the private snapshot routine and `_native.raw_module` to
+observe type rejection and copy ordering. Python coverage does not instrument
+the Rust extension and must not be reported as native-code coverage. The
+package's `pyproject.toml` currently declares pytest but no pytest-cov plugin;
+the standalone coverage tool is sufficient and should execute the suite
+directly. The repository target for a library is above 80 percent and aims for
+95 percent. Do not narrow coverage to the new helper or count a test-only shim
+as production behavior.
 
 The tests are hardware-free and establish Python wrapper behavior against the
 actual built extension or an explicitly monkeypatched boundary, as identified
