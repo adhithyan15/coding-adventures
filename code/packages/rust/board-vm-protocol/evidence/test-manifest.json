@@ -2,7 +2,7 @@
   "evidence_seed": "4780092928177423186",
   "module": "board_vm_protocol",
   "schema": "warrant-test-evidence-v1",
-  "source_sha256": "9196aa01ee4beaa8c520ae6f8a845bc9b6bdb41bb3e4701eb1573da81e9037e8",
+  "source_sha256": "8e299aca0e3cc8e791ce14ce34b938e00d0c74ef17eacfa1dc1e89b22686e66b",
   "spec": "code/specs/board-vm-protocol.warrant",
   "spec_sha256": "59a0c0314c4fb334b0a55e84d30db7b2b6c1f6d779e4adc16aab14e4b8501f18",
   "tests": [
