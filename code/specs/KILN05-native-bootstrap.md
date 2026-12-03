@@ -217,6 +217,15 @@ relative-path metadata retained or considered during one inventory; it does
 not change the 4,096 distinct selected input file, 16 MiB per file, or 256 MiB
 total frozen input byte limits.
 
+Before those selected-file limits apply, nested-package exclusion must also
+have bounded work: test each regular or special candidate and its
+slash-delimited ancestors against the nested BUILD-directory map. The number
+of boundary lookups depends only on that candidate's path depth, independently
+of the number of sibling nested packages. Do not scan all nested boundaries
+per candidate. Preserve N1's exact equality/component-prefix exclusions,
+near-prefix distinction, sorting, ignore and unmatched-selector behavior; this
+lookup must not introduce path normalization or a new source policy.
+
 Build and test use distinct, fresh workspaces outside the checkout. Each
 workspace contains only the target package's inputs for that phase, copied as
 regular files; it has no `.git`, sibling package, parent configuration,
