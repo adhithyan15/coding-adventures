@@ -1583,6 +1583,7 @@ members = [
     "indian-percussion",
     "indian-wind-bowed-reed",
     "daw-mixer",
+    "daw-eq-dynamics",
     "synth-fm-wavetable",
   "synth-physical-granular",
   "synth-subtractive",
