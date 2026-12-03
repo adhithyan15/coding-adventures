@@ -1,5 +1,3 @@
-uv venv .venv --quiet --no-project --clear --python 3.13
-uv pip install --python .venv -e .[dev] --quiet
-.venv\Scripts\python.exe -m pytest tests/ -v
-.venv\Scripts\python.exe -m ruff check src tests
-.venv\Scripts\python.exe -m mypy src
+REM # build-tool: deps=python/test-bootstrap
+where uv >nul 2>&1 & if errorlevel 1 (python -m ruff check src tests && python -m mypy src) else (uv venv .venv --quiet --no-project --clear --python 3.13 && uv pip install --python .venv ruff mypy --quiet && .venv\Scripts\python.exe -m ruff check src tests && .venv\Scripts\python.exe -m mypy src)
+set PYTHONPATH=src;..\test-bootstrap\src&& python tests\test_canonical_cbor.py

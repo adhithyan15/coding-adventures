@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # The font a ROMANIZATION renders in is not the font the script renders in — scope the glyph probe to the whole page, not to the script (human-language books)
 
 **Context:** HL-C222, the Bengali script tranche. HL-C214 had been written ONE

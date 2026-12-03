@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # A late retrieval lesson still needs an explicit prerequisite path to the atom it assesses
 
 Curriculum reading order does not make every earlier atom transitively available.
