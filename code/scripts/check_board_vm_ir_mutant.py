@@ -11,7 +11,7 @@ import tempfile
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_board_vm_crc_mutant import _committed_manifest, copy_mutant_package, source_sha256
-from warrant_negctl import run_command
+from warrant_negctl import judge, run_command
 
 PACKAGE = "board-vm-ir"
 MANIFEST_REL = "code/packages/rust/board-vm-ir/evidence/test-manifest.json"
@@ -19,6 +19,7 @@ SPEC_REL = "code/specs/board-vm-ir.warrant"
 CALL_U16_ID = "warrant/board_vm_ir/table/call_u16"
 WIDE_ID = "warrant/board_vm_ir/example/wide_call"
 HALT_ID = "warrant/board_vm_ir/example/none_halt"
+APPROVED_U16_TABLE_SHA256 = "19fcc3a757e2c90430f3aad5406413f5f2e6432b56f6587717d2e464f78be858"
 
 
 def mutate_wide(source: str) -> str:
@@ -41,7 +42,40 @@ def _row(manifest: dict, test_id: str) -> dict | None:
     return matches[0] if len(matches) == 1 else None
 
 
-def run_one(crate_dir: Path, *, temp_parent: Path | None, name: str, mutator, required: tuple[str, ...]) -> tuple[bool, str]:
+def named_failure(output: str, test_id: str) -> bool:
+    return re.search(rf"^not ok [0-9]+ - {re.escape(test_id)}\s*$", output, re.MULTILINE) is not None
+
+
+def semantic_problems(
+    returncode: int,
+    stdout: str,
+    stderr: str,
+    expected_failure_id: str,
+    table_failure_id: str | None = None,
+) -> list[str]:
+    problems = []
+    if returncode < 0:
+        problems.append(f"mutant test process was terminated by signal (return code {returncode})")
+    problems.extend(judge(returncode, stdout, stderr, expected_failure_id))
+    if table_failure_id is not None and not named_failure(stdout, table_failure_id):
+        problems.append(f"required named table TAP failure was absent: {table_failure_id}")
+    return problems
+
+
+def call_u16_table_problems(row: dict) -> list[str]:
+    problems = []
+    if row.get("verdict") != "fail":
+        problems.append("CallU16 table manifest row is not fail")
+    if row.get("cases") != 65536 or row.get("rows_pinned") != 65536:
+        problems.append("CallU16 table manifest does not retain its 65,536-row pin")
+    if row.get("table_sha256") != APPROVED_U16_TABLE_SHA256:
+        problems.append("CallU16 table manifest has the wrong pinned TFV SHA-256")
+    if row.get("failed_rows") != 65280:
+        problems.append("CallU16 truncation must fail exactly 65,280 operands above 255")
+    return problems
+
+
+def run_one(crate_dir: Path, *, temp_parent: Path | None, name: str, mutator, required: tuple[str, ...], expected_failure_id: str, table_failure_id: str | None = None) -> tuple[bool, str]:
     repo = crate_dir.parents[3]
     rust_root = repo / "code/packages/rust"
     try:
@@ -74,8 +108,9 @@ def run_one(crate_dir: Path, *, temp_parent: Path | None, name: str, mutator, re
             code, stdout, stderr, launch_error, timed_out = run_command(argv, timeout=300, cwd=str(rust_root), env=env)
             if launch_error or timed_out:
                 return False, f"mutant process did not complete safely: {launch_error or 'timeout'}"
-            if code == 0:
-                return False, "mutated implementation unexpectedly passed"
+            problems = semantic_problems(code, stdout, stderr, expected_failure_id, table_failure_id)
+            if problems:
+                return False, "mutant run lacked complete named TAP evidence: " + "; ".join(problems)
             if not output.is_file() or output.is_symlink():
                 return False, "mutant run did not create a fresh regular manifest\n" + (stdout + "\n" + stderr)[-5000:]
             manifest = json.loads(output.read_text(encoding="utf-8"))
@@ -88,14 +123,11 @@ def run_one(crate_dir: Path, *, temp_parent: Path | None, name: str, mutator, re
                 row = _row(manifest, test_id)
                 if row is None or row.get("verdict") != "fail":
                     return False, f"manifest did not record required failed row {test_id}"
-                if not re.search(rf"^not ok [0-9]+ - {re.escape(test_id)}\s*$", stdout, re.MULTILINE):
-                    return False, f"stdout did not report named TAP failure {test_id}"
             if CALL_U16_ID in required:
                 row = _row(manifest, CALL_U16_ID)
-                if row.get("cases") != 65536 or row.get("rows_pinned") != 65536 or row.get("table_sha256") != "19fcc3a757e2c90430f3aad5406413f5f2e6432b56f6587717d2e464f78be858":
-                    return False, "CallU16 table failure does not retain the approved 65,536-row pin"
-                if row.get("failed_rows") != 65280:
-                    return False, "CallU16 truncation must fail exactly the 65,280 operands above 255"
+                problems = call_u16_table_problems(row)
+                if problems:
+                    return False, "; ".join(problems)
     except (OSError, ValueError, TypeError, KeyError) as error:
         return False, f"isolated mutation run failed closed: {error}"
     return True, f"{name} mutant was detected at named real-export rows: {', '.join(required)}"
@@ -103,12 +135,12 @@ def run_one(crate_dir: Path, *, temp_parent: Path | None, name: str, mutator, re
 
 def run_all(crate_dir: Path, *, temp_parent: Path | None = None) -> tuple[bool, str]:
     cases = [
-        ("call-u16-truncation", mutate_wide, (WIDE_ID, CALL_U16_ID)),
-        ("halt-some", mutate_halt, (HALT_ID,)),
+        ("call-u16-truncation", mutate_wide, (WIDE_ID, CALL_U16_ID), WIDE_ID, CALL_U16_ID),
+        ("halt-some", mutate_halt, (HALT_ID,), HALT_ID, None),
     ]
     results = []
-    for name, mutator, required in cases:
-        ok, detail = run_one(crate_dir, temp_parent=temp_parent, name=name, mutator=mutator, required=required)
+    for name, mutator, required, expected_failure_id, table_failure_id in cases:
+        ok, detail = run_one(crate_dir, temp_parent=temp_parent, name=name, mutator=mutator, required=required, expected_failure_id=expected_failure_id, table_failure_id=table_failure_id)
         results.append(detail)
         if not ok:
             return False, detail

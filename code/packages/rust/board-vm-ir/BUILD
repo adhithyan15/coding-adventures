@@ -1,4 +1,5 @@
 # needs-toolchain: python
+# build-tool: deps=rust/warrant-grammar
 python ../../../specs/fixtures/board-vm-ir-v1/generate.py --check
 cargo run --locked -q -p coding_adventures_warrant_grammar --example gen_evidence -- --check board-vm-ir
 cargo test --locked -p board-vm-ir -- --nocapture

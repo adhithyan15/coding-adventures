@@ -35,6 +35,7 @@ func TestWarrantGrammarInputsSelectTheirConsumers(t *testing.T) {
 		{Name: "ocaml/test-bootstrap", Language: "ocaml"},
 		{Name: "rust/ca-assurance-report", Language: "rust"},
 		{Name: "rust/board-vm-protocol", Language: "rust"},
+		{Name: "rust/board-vm-ir", Language: "rust"},
 	}
 	for _, input := range []string{
 		"code/grammars/warrant/warrant.tokens",
@@ -57,6 +58,9 @@ func TestWarrantGrammarInputsSelectTheirConsumers(t *testing.T) {
 		}
 		got, err := repositoryInputConsumersForChange([]string{input}, packages, "all")
 		want := map[string]bool{"rust/warrant-grammar": true}
+		if input == "code/grammars/warrant/warrant.tokens" || input == "code/grammars/warrant/warrant.grammar" || input == "code/scripts/warrant_negctl.py" || input == "code/scripts/tests/test_warrant_negctl.py" {
+			want["rust/board-vm-ir"] = true
+		}
 		if input == "code/scripts/warrant_negctl.py" || input == "code/scripts/tests/test_warrant_negctl.py" {
 			want["rust/board-vm-protocol"] = true
 		}
@@ -582,13 +586,14 @@ func TestNegativeControlCheckerSelectsOnlyItsTestHomes(t *testing.T) {
 		{Name: "rust/hash-functions", Language: "rust"},
 		{Name: "typescript/test-bootstrap", Language: "typescript"},
 		{Name: "rust/board-vm-protocol", Language: "rust"},
+		{Name: "rust/board-vm-ir", Language: "rust"},
 	}
 	for _, input := range []string{
 		"code/scripts/warrant_negctl.py",
 		"code/scripts/tests/test_warrant_negctl.py",
 	} {
 		got, err := repositoryInputConsumersForChange([]string{input}, packages, "all")
-		want := map[string]bool{"rust/warrant-grammar": true, "rust/board-vm-protocol": true}
+		want := map[string]bool{"rust/warrant-grammar": true, "rust/board-vm-protocol": true, "rust/board-vm-ir": true}
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("%s: got %v, err %v; want %v", input, got, err, want)
 		}

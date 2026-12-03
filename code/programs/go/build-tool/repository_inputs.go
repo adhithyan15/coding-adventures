@@ -536,6 +536,12 @@ var (
 		"code/specs/fixtures/ct-compare-warrant-v1/consumers.json",
 		"code/specs/fixtures/ct-compare-warrant-v1/consumers.schema.json",
 	}
+	warrantGrammarTreePaths = []string{
+		"code/grammars/warrant",
+		"code/specs/fixtures/warrant-syntax-v1",
+		"code/specs/fixtures/warrant-profile-algorithm-v1",
+		"code/specs/fixtures/warrant-vectors-synthetic-v1",
+	}
 	// warrantConformanceFixture is the shared runner conformance fixture
 	// (VER04i 9.1, WD-100). Every lane's runner package runs all of its cases
 	// in its own tests, so an edit to any case selects each runner package.
@@ -854,7 +860,10 @@ var boardVMIREvidencePaths = []string{
 	"code/packages/rust/parser/src",
 	"code/packages/rust/state-machine/Cargo.toml",
 	"code/packages/rust/state-machine/src",
+	"code/grammars/warrant",
 }
+
+var boardVMIREvidenceTreePaths = append(append([]string{}, boardVMIRGeneratorTreePaths...), "code/grammars/warrant")
 
 var boardVMIRGeneratorTreePaths = []string{
 	"code/packages/rust/warrant-grammar/src",
@@ -914,8 +923,8 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		name: "rust/board-vm-ir", language: "rust",
 		inputs: "the BVM11d evidence and the locked Warrant generator plus its local Cargo source dependency tree",
 		matches: isBoardVMIREvidenceInput,
-		paths: boardVMIREvidencePaths,
-		treePaths: boardVMIRGeneratorTreePaths,
+		paths:     boardVMIREvidencePaths,
+		treePaths: boardVMIREvidenceTreePaths,
 	},
 	// BVM09/BVM11: the protocol corpus and CRC evidence checks consume these
 	// exact Warrant, fixture, generated evidence, and helper files.
@@ -2632,6 +2641,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		inputs:   "canonical Warrant grammars, syntax corpus, vector fixtures, transport gate and the shared negative-control checker",
 		matches:  isWarrantGrammarInput,
 		paths:    warrantGrammarPaths,
+		treePaths: warrantGrammarTreePaths,
 		globs:    []string{warrantDocumentGlob},
 	},
 	{
@@ -2971,12 +2981,22 @@ func isBoardVMIREvidenceInput(changed string) bool {
 			return true
 		}
 	}
-	for _, tree := range boardVMIRGeneratorTreePaths {
+	for _, tree := range boardVMIREvidenceTreePaths {
 		if strings.HasPrefix(changed, tree+"/") {
 			return true
 		}
 	}
 	return false
+}
+
+func repositoryFileInputsExcludingTrees(paths, trees []string) []string {
+	files := make([]string, 0, len(paths))
+	for _, path := range paths {
+		if !containsString(trees, path) {
+			files = append(files, path)
+		}
+	}
+	return files
 }
 
 func isBoardVMProtocolCorpusInput(changed string) bool {

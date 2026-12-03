@@ -1,10 +1,13 @@
 package main
 
 import (
-	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
 	"path/filepath"
 	"reflect"
 	"testing"
+
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/hasher"
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/resolver"
 )
 
 func TestBoardVMIREvidenceInputRoutesExactly(t *testing.T) {
@@ -29,6 +32,7 @@ func TestBoardVMIREvidenceInputRoutesExactly(t *testing.T) {
 		"code/packages/rust/lexer/Cargo.toml", "code/packages/rust/lexer/src",
 		"code/packages/rust/parser/Cargo.toml", "code/packages/rust/parser/src",
 		"code/packages/rust/state-machine/Cargo.toml", "code/packages/rust/state-machine/src",
+		"code/grammars/warrant",
 	}
 	if !reflect.DeepEqual(boardVMIREvidencePaths, want) {
 		t.Fatalf("IR matcher inputs differ: %#v", boardVMIREvidencePaths)
@@ -46,9 +50,10 @@ func TestBoardVMIREvidenceInputRoutesExactly(t *testing.T) {
 			declaredTrees = consumer.treePaths
 		}
 	}
-	if !reflect.DeepEqual(declaredTrees, boardVMIRGeneratorTreePaths) {
-		t.Fatalf("declared source tree inputs = %v", declaredTrees)
+	if !reflect.DeepEqual(declaredTrees, boardVMIREvidenceTreePaths) {
+		t.Fatalf("grammar tree inputs = %v", declaredTrees)
 	}
+
 	root := filepath.Clean(filepath.Join("..", "..", "..", ".."))
 	packages, err := discovery.DiscoverPackagesAllPlatforms(filepath.Join(root, "code"))
 	if err != nil {
@@ -58,6 +63,9 @@ func TestBoardVMIREvidenceInputRoutesExactly(t *testing.T) {
 		if !isBoardVMIREvidenceInput(input) {
 			t.Errorf("exact path not matched: %s", input)
 		}
+	}
+	if !isBoardVMIREvidenceInput("code/grammars/warrant/warrant.grammar") {
+		t.Fatal("embedded Warrant grammar edits must select the IR adopter")
 	}
 	for _, input := range []string{"code/specs/board-vm-ir.warrant", "code/packages/rust/board-vm-ir/evidence.bindings", "code/specs/fixtures/board-vm-ir-v1/call-u8.tfv", "code/packages/rust/board-vm-ir/BUILD"} {
 		selected, err := repositoryInputConsumersForChange([]string{input}, packages, "all")
@@ -71,11 +79,7 @@ func TestBoardVMIREvidenceInputRoutesExactly(t *testing.T) {
 			t.Errorf("binding change did not select build-tool")
 		}
 	}
-	for _, nested := range []string{"code/packages/rust/warrant-grammar/src/example/gen_evidence.rs", "code/packages/rust/sha256/src/lib.rs"} {
-		if !isBoardVMIREvidenceInput(nested) {
-			t.Errorf("generator dependency tree path not matched: %s", nested)
-		}
-	}
+
 	for _, bad := range []string{"code/specs/board-vm-ir.warrant.bak", "code/specs/fixtures/board-vm-ir-v1/nested/call-u8.tfv", `code\specs\board-vm-ir.warrant`, "code/scripts/check_board_vm_ir_mutant.py.bak"} {
 		if isBoardVMIREvidenceInput(bad) {
 			t.Errorf("accepted lookalike %q", bad)
@@ -84,5 +88,63 @@ func TestBoardVMIREvidenceInputRoutesExactly(t *testing.T) {
 		if err != nil || len(selected) != 0 {
 			t.Errorf("lookalike %q selected %v, err %v", bad, selected, err)
 		}
+	}
+}
+
+func TestBoardVMIRGeneratorEdgeCoversEmbeddedGrammarAndDependencyHashes(t *testing.T) {
+	root := filepath.Clean(filepath.Join("..", "..", "..", ".."))
+	packages, err := discovery.DiscoverPackagesAllPlatforms(filepath.Join(root, "code"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	graph, err := resolver.ResolveDependencies(packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !graph.HasEdge("rust/warrant-grammar", "rust/board-vm-ir") {
+		t.Fatal("Warrant generator must be an actual build prerequisite of board-vm-ir")
+	}
+	if !containsString(boardVMIREvidenceTreePaths, "code/grammars/warrant") {
+		t.Fatal("the IR evidence package hash must retain the embedded Warrant grammar tree input")
+	}
+	irPkg, generatorPkg := discovery.Package{}, discovery.Package{}
+	for _, pkg := range packages {
+		switch pkg.Name {
+		case "rust/board-vm-ir":
+			irPkg = pkg
+		case "rust/warrant-grammar":
+			generatorPkg = pkg
+		}
+	}
+	if irPkg.Name == "" || generatorPkg.Name == "" {
+		t.Fatal("IR or generator package missing from full discovery")
+	}
+	closure, err := cacheHashPackages([]discovery.Package{irPkg}, packages, graph, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hashes := make(map[string]string, len(closure))
+	for _, pkg := range closure {
+		hash, err := hashPackageWithRepositoryInputs(pkg, root, hasher.HashPackage)
+		if err != nil {
+			t.Fatalf("hash dependency %s: %v", pkg.Name, err)
+		}
+		hashes[pkg.Name] = hash
+	}
+	before, err := hasher.HashDeps("rust/board-vm-ir", graph, hashes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	originalGeneratorHash := hashes["rust/warrant-grammar"]
+	if originalGeneratorHash == "" {
+		t.Fatal("generator package hash missing from IR cache closure")
+	}
+	hashes["rust/warrant-grammar"] = originalGeneratorHash + "-changed-source"
+	after, err := hasher.HashDeps("rust/board-vm-ir", graph, hashes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before == after {
+		t.Fatal("changing the actual generator dependency hash must change the IR dependency hash")
 	}
 }
