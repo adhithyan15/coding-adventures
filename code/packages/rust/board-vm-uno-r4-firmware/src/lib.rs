@@ -11,6 +11,9 @@ pub mod arduino_usb_link;
 pub mod ejected_blink;
 #[cfg(target_arch = "arm")]
 pub mod scripted_probe_stream;
+#[cfg(all(test, not(target_arch = "arm")))]
+#[path = "scripted_probe_stream.rs"]
+mod scripted_probe_stream;
 #[cfg(not(target_arch = "arm"))]
 pub mod serial_usb_artifact;
 pub mod serial_usb_server;
