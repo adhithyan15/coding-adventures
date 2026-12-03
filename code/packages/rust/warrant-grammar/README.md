@@ -1,5 +1,8 @@
 # warrant-grammar
 
+See the [Boolean source showcase](examples/source-showcase/) for one checked
+Warrant definition emitted and executed in six languages.
+
 Canonical Warrant v0/v1 grammar data for [VER04 P006a](../../../specs/VER04-warrant-language.md#11-grammar-artifacts-and-syntax-corpus-staging-p006).
 The existing grammar-tools compiler turns the repository's `.tokens` and
 `.grammar` files into native Rust structures committed in `src/`.
@@ -331,6 +334,14 @@ and drift-checks the copies. A table whose expected column is constant is W0601.
 The shipped fixtures are synthetic (`warrant-vectors-synthetic-v1`, README there
 records provenance); adding a NIST/RFC set is an owner decision and the loader is
 the hook.
+
+The repository-wide `tests/v0_compat.rs` regeneration sweep also loads each
+bound document's declared tables before compiling its harness. It compares
+table-bearing harnesses and their checked-in copies byte-for-byte with the
+existing table-aware generator; copies are read through the bounded,
+symlink-refusing fixture reader. This covers the CRC adopter and, when
+integrated, the IR adopter without changing their generated output or the v0
+goldens.
 
 ## Warrant v1: sequence built-ins, checker and evaluator (VER04k WX-D1)
 

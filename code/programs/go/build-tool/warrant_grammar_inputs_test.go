@@ -9,6 +9,7 @@ import (
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/globmatch"
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/hasher"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/validator"
 )
 
@@ -35,6 +36,7 @@ func TestWarrantGrammarInputsSelectTheirConsumers(t *testing.T) {
 		{Name: "ocaml/test-bootstrap", Language: "ocaml"},
 		{Name: "rust/ca-assurance-report", Language: "rust"},
 		{Name: "rust/board-vm-protocol", Language: "rust"},
+		{Name: "rust/board-vm-ir", Language: "rust"},
 	}
 	for _, input := range []string{
 		"code/grammars/warrant/warrant.tokens",
@@ -57,6 +59,9 @@ func TestWarrantGrammarInputsSelectTheirConsumers(t *testing.T) {
 		}
 		got, err := repositoryInputConsumersForChange([]string{input}, packages, "all")
 		want := map[string]bool{"rust/warrant-grammar": true}
+		if input == "code/grammars/warrant/warrant.tokens" || input == "code/grammars/warrant/warrant.grammar" || input == "code/scripts/warrant_negctl.py" || input == "code/scripts/tests/test_warrant_negctl.py" {
+			want["rust/board-vm-ir"] = true
+		}
 		if input == "code/scripts/warrant_negctl.py" || input == "code/scripts/tests/test_warrant_negctl.py" {
 			want["rust/board-vm-protocol"] = true
 		}
@@ -92,6 +97,162 @@ func TestWarrantGrammarInputsSelectTheirConsumers(t *testing.T) {
 	want := map[string]bool{"rust/warrant-grammar": true, "rust/ct-compare": true, "rust/test-bootstrap": true, "dart/test-bootstrap": true, "java/test-bootstrap": true, "swift/test-bootstrap": true, "elixir/test_bootstrap": true, "haskell/test-bootstrap": true, "perl/test-bootstrap": true, "ruby/test_bootstrap": true, "go/test-bootstrap": true, "python/test-bootstrap": true, "lua/test_bootstrap": true, "kotlin/test-bootstrap": true, "csharp/test-bootstrap": true, "c/test-bootstrap": true, "cpp/test-bootstrap": true, "fsharp/test-bootstrap": true, "ocaml/test-bootstrap": true, "rust/ca-assurance-report": true}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("shared TFV must select every consumer: %v, %v", got, err)
+	}
+}
+
+func TestBoardVMTableInputsSelectAndHashTheCompatibilitySweep(t *testing.T) {
+	packages := []discovery.Package{
+		{Name: "rust/warrant-grammar", Language: "rust"},
+		{Name: "rust/board-vm-protocol", Language: "rust"},
+		{Name: "rust/board-vm-ir", Language: "rust"},
+	}
+	crcConsumers := map[string]bool{"rust/warrant-grammar": true, "rust/board-vm-protocol": true}
+	irConsumers := map[string]bool{"rust/warrant-grammar": true, "rust/board-vm-ir": true}
+	for _, input := range warrantGrammarBoardVMTablePaths {
+		if !isWarrantGrammarInput(input) {
+			t.Errorf("exact table input is missing from Warrant grammar matcher: %s", input)
+		}
+		got, err := repositoryInputConsumersForChange([]string{input}, packages, "all")
+		wantConsumers := crcConsumers
+		if strings.Contains(input, "board-vm-ir") {
+			wantConsumers = irConsumers
+		}
+		if err != nil || !reflect.DeepEqual(got, wantConsumers) {
+			t.Errorf("%s selected %v, err %v; want direct grammar and adopter consumers %v", input, got, err, wantConsumers)
+		}
+		if got, err := repositoryInputConsumersForChange([]string{input}, packages, "rust"); err != nil || !reflect.DeepEqual(got, wantConsumers) {
+			t.Errorf("Rust filter for %s selected %v, err %v", input, got, err)
+		}
+		if _, err := repositoryInputConsumersForChange([]string{input}, []discovery.Package{packages[1], packages[2]}, "all"); err == nil {
+			t.Errorf("missing warrant-grammar consumer did not fail closed for %s", input)
+		}
+	}
+	for _, lookalike := range []string{
+		"code/specs/fixtures/board-vm-crc16-v1/crc16-singletons.tfv.bak",
+		"code/specs/fixtures/board-vm-crc16-v10/crc16-singletons.tfv",
+		"code/specs/fixtures/board-vm-crc16-v1/nested/crc16_singletons.tfv",
+		"code/packages/rust/board-vm-protocol/tests/generated/tables/crc16_singletons.tfv.bak",
+		"code/packages/rust/board-vm-protocol/tests/generated/tables-extra/crc16_singletons.tfv",
+	} {
+		if isWarrantGrammarInput(lookalike) {
+			t.Errorf("Warrant grammar matcher accepted table lookalike %q", lookalike)
+		}
+		got, err := repositoryInputConsumersForChange([]string{lookalike}, packages, "all")
+		if err != nil || got["rust/warrant-grammar"] {
+			t.Errorf("lookalike %q unexpectedly selected warrant-grammar: %v, %v", lookalike, got, err)
+		}
+	}
+
+	consumer := repositoryInputsByPackage()["rust/warrant-grammar"]
+	if consumer == nil || consumer.unknown || len(consumer.globs) == 0 {
+		t.Fatalf("Warrant grammar direct inputs were not exported: %#v", consumer)
+	}
+	for _, input := range warrantGrammarBoardVMTablePaths {
+		found := false
+		for _, path := range consumer.paths {
+			if path == input {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("exact table input %s missing from Kiln package input export", input)
+		}
+	}
+
+	root := t.TempDir()
+	packageRoot := filepath.Join(root, "code", "packages", "rust", "warrant-grammar")
+	if err := os.MkdirAll(packageRoot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(packageRoot, "marker.rs"), []byte("// package\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	inputs := repositoryInputsForPackage("rust/warrant-grammar")
+	if !reflect.DeepEqual(inputs, warrantGrammarBoardVMCompatPaths) {
+		t.Fatalf("fallback provider hash inputs = %v; want %v", inputs, warrantGrammarBoardVMCompatPaths)
+	}
+	for _, input := range inputs {
+		path := filepath.Join(root, filepath.FromSlash(input))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("initial\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pkg := discovery.Package{Name: "rust/warrant-grammar", Language: "rust", Path: packageRoot}
+	for _, input := range inputs {
+		before, err := hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(root, filepath.FromSlash(input))
+		if err := os.WriteFile(path, []byte("changed\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		after, err := hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if before == after {
+			t.Errorf("editing exact table input %s did not change provider hash", input)
+		}
+	}
+}
+
+func TestBoardVMTableInputsChangeProductionWarrantGrammarHash(t *testing.T) {
+	root := t.TempDir()
+	packageRoot := filepath.Join(root, "code", "packages", "rust", "warrant-grammar")
+	if err := os.MkdirAll(packageRoot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(packageRoot, "marker.rs"), []byte("// package\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, input := range warrantGrammarPaths {
+		path := filepath.Join(root, filepath.FromSlash(input))
+		if containsString(warrantGrammarTreePaths, input) {
+			if err := os.MkdirAll(path, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			marker := filepath.Join(path, "marker")
+			if err := os.WriteFile(marker, []byte("tree\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("initial\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pkg := discovery.Package{Name: "rust/warrant-grammar", Language: "rust", Path: packageRoot}
+	for _, input := range []string{
+		"code/specs/fixtures/board-vm-crc16-v1/crc16-singletons.tfv",
+		"code/packages/rust/board-vm-protocol/tests/generated/tables/crc16_singletons.tfv",
+		"code/specs/fixtures/board-vm-ir-v1/call-u8.tfv",
+		"code/specs/fixtures/board-vm-ir-v1/call-u16.tfv",
+		"code/packages/rust/board-vm-ir/tests/generated/tables/call_u8.tfv",
+		"code/packages/rust/board-vm-ir/tests/generated/tables/call_u16.tfv",
+	} {
+		before, err := hashPackageWithRepositoryInputs(pkg, root, hasher.HashPackage)
+		if err != nil {
+			t.Fatalf("production dispatch before editing %s: %v", input, err)
+		}
+		path := filepath.Join(root, filepath.FromSlash(input))
+		if err := os.WriteFile(path, []byte("changed exact table bytes\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		after, err := hashPackageWithRepositoryInputs(pkg, root, hasher.HashPackage)
+		if err != nil {
+			t.Fatalf("production dispatch after editing %s: %v", input, err)
+		}
+		if before == after {
+			t.Errorf("editing exact table input %s did not change the production Warrant grammar hash", input)
+		}
 	}
 }
 
@@ -582,13 +743,14 @@ func TestNegativeControlCheckerSelectsOnlyItsTestHomes(t *testing.T) {
 		{Name: "rust/hash-functions", Language: "rust"},
 		{Name: "typescript/test-bootstrap", Language: "typescript"},
 		{Name: "rust/board-vm-protocol", Language: "rust"},
+		{Name: "rust/board-vm-ir", Language: "rust"},
 	}
 	for _, input := range []string{
 		"code/scripts/warrant_negctl.py",
 		"code/scripts/tests/test_warrant_negctl.py",
 	} {
 		got, err := repositoryInputConsumersForChange([]string{input}, packages, "all")
-		want := map[string]bool{"rust/warrant-grammar": true, "rust/board-vm-protocol": true}
+		want := map[string]bool{"rust/warrant-grammar": true, "rust/board-vm-protocol": true, "rust/board-vm-ir": true}
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("%s: got %v, err %v; want %v", input, got, err, want)
 		}
