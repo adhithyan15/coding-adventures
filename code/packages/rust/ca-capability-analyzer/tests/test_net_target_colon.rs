@@ -51,10 +51,18 @@ fn colon_targets_generate_unique_compilable_witnesses_and_stay_deterministic() {
         .lines()
         .filter(|line| line.starts_with("pub struct NetConnectApiExample443FromNetTarget"))
         .collect();
-    assert_eq!(renamed.len(), 3, "two new names plus the legacy collision control");
+    assert_eq!(
+        renamed.len(),
+        3,
+        "two new names plus the legacy collision control"
+    );
     let unique_names: BTreeSet<_> = renamed
         .iter()
-        .map(|line| line.strip_prefix("pub struct ").unwrap().trim_end_matches(';'))
+        .map(|line| {
+            line.strip_prefix("pub struct ")
+                .unwrap()
+                .trim_end_matches(';')
+        })
         .collect();
     assert_eq!(unique_names.len(), renamed.len());
     assert_ne!(renamed[1], renamed[2]);
