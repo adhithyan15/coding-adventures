@@ -46,6 +46,7 @@ import { readLessons, repoLessonIo } from "./lessons.ts";
 import { loadStats } from "./stats.ts";
 import { NOW_BUILDING_PAGE } from "./now-building-page.ts";
 import { NO_ACTIVITY, loadActivity, type ActivityContext } from "./activity.ts";
+import { loadWordlist } from "./claims.ts";
 import { renderRecentActivity } from "./render-activity.ts";
 import { gitRepoIo } from "./docs-generators.ts";
 import { docsHref, docsInventory, docsRoutes, renderDocs } from "./render-docs.ts";
@@ -156,7 +157,7 @@ const renderProducts = defineStage({
     const lessons = readLessons(repoLessonIo(resolve(config.repoRoot)));
     // Optional feed files (PF-019): absent in a plain checkout, written by the
     // deploy workflow.  A build without them is complete, just without a feed.
-    const activity = loadActivity(config.statsDir);
+    const activity = loadActivity(config.statsDir, loadWordlist());
     const published: ReturnType<typeof describeOutput>[] = [];
     const catalogHtml = renderCatalog(models, css);
     published.push(describeOutput("/products/index.html", catalogHtml));

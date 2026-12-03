@@ -64,6 +64,10 @@ on:
       - "code/sites/data/**"
       - "code/sites/blog/*quality*.ts"
       - "code/sites/blog/package.json"
+      - "code/sites/*/package.json"
+      - "code/sites/*/deploy.github-pages.json"
+      - "code/sites/blog/README.md"
+      - "code/sites/landing-page/README.md"
       - ".github/workflows/deploy-products.yml"
   push:
     branches: [main]
@@ -113,6 +117,10 @@ on:
       - "code/sites/data/**"
       - "code/sites/blog/*quality*.ts"
       - "code/sites/blog/package.json"
+      - "code/sites/*/package.json"
+      - "code/sites/*/deploy.github-pages.json"
+      - "code/sites/blog/README.md"
+      - "code/sites/landing-page/README.md"
       - ".github/workflows/deploy-products.yml"
   # PF-019: the "Now building" feed is generated from history, so the site is
   # redeployed daily even when no products-site file changed.  A schedule only
@@ -159,9 +167,20 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          # The feed publishes PR titles, which are attacker-controlled text.
+          # Keep only PRs from people with write-ish standing, and scrub
+          # control, bidi and zero-width format characters so a title can
+          # neither spoof the page nor break the model parser.  Titles are
+          # truncated to 200 characters.
           gh pr list --repo "$GITHUB_REPOSITORY" --state open --limit 200 \
-            --json number,title,headRefName,updatedAt \
-            | jq '{generatedAt: (now | strftime("%Y-%m-%dT%H:%M:%SZ")), prs: .}' \
+            --json number,title,headRefName,updatedAt,authorAssociation \
+            | jq '{generatedAt: (now | strftime("%Y-%m-%dT%H:%M:%SZ")),
+                   prs: [ .[]
+                     | select(.authorAssociation == "OWNER" or .authorAssociation == "MEMBER" or .authorAssociation == "COLLABORATOR")
+                     | {number, headRefName, updatedAt,
+                        title: (.title
+                          | gsub("[\u0000-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]"; "")
+                          | .[0:200])} ]}' \
             > "$RUNNER_TEMP/open-prs.json"
           mv "$RUNNER_TEMP/open-prs.json" code/sites/data/open-prs.json
 

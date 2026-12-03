@@ -18,6 +18,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { lintText } from "./claims.ts";
 
 export interface FeedId {
   readonly id: string;
@@ -79,7 +80,12 @@ export interface OpenPr {
 export interface OpenPrs {
   readonly generatedAt: string;
   readonly prs: readonly OpenPr[];
+  /** How many titles were replaced by the placeholder (hostile or failing the privacy lint). */
+  readonly withheldTitles: number;
 }
+
+/** Shown in place of an open-PR title that cannot be published safely. */
+export const OPEN_PR_PLACEHOLDER = "[withheld by the privacy lint]";
 
 /** What the renderer is given: either part may be absent. */
 export interface ActivityContext {
@@ -97,12 +103,12 @@ const FILE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const PREFIX = /^[a-z0-9][a-z0-9-]{0,19}$/;
 const MAX_TEXT = 400;
 
-export function loadActivity(dir: string): ActivityContext {
+export function loadActivity(dir: string, wordlist: readonly string[] = []): ActivityContext {
   const feed = resolve(dir, "portfolio-activity.json");
   const open = resolve(dir, "open-prs.json");
   return {
     data: existsSync(feed) ? parseActivity(JSON.parse(readFileSync(feed, "utf8"))) : null,
-    openPrs: existsSync(open) ? parseOpenPrs(JSON.parse(readFileSync(open, "utf8"))) : null,
+    openPrs: existsSync(open) ? parseOpenPrs(JSON.parse(readFileSync(open, "utf8")), wordlist) : null,
   };
 }
 
@@ -183,14 +189,19 @@ export function parseActivity(raw: unknown): Activity {
  * Validate the open-PR snapshot.  Accepts the raw `gh pr list --json` shape
  * (`headRefName`) and keeps only the branch prefix, so a full branch name is
  * never published.
+ *
+ * Titles are written by outside contributors, so the feed must never be able
+ * to block a deploy: a title that is not clean text, or that trips the privacy
+ * lint (e-mail, home path, private wordlist), is replaced by a placeholder and
+ * counted rather than thrown on.  Structural problems (a bad timestamp or
+ * number) still throw because those come from our own workflow, not from a PR.
  */
-export function parseOpenPrs(raw: unknown): OpenPrs {
+export function parseOpenPrs(raw: unknown, wordlist: readonly string[] = []): OpenPrs {
   const o = obj(raw, "open-prs");
   const generatedAt = str(o.generatedAt, "open-prs.generatedAt");
   if (!TIMESTAMP.test(generatedAt)) throw new Error("open-prs.generatedAt must be a UTC timestamp like 2026-12-01T00:00:00Z");
-  return {
-    generatedAt,
-    prs: arr(o.prs, "open-prs.prs").map((item, i) => {
+  let withheldTitles = 0;
+  const prs = arr(o.prs, "open-prs.prs").map((item, i) => {
       const at = `open-prs.prs[${i}]`;
       const p = obj(item, at);
       const branch = typeof p.headRefName === "string" ? p.headRefName : "";
@@ -199,12 +210,18 @@ export function parseOpenPrs(raw: unknown): OpenPrs {
       if (!TIMESTAMP.test(updatedAt)) throw new Error(`${at}.updatedAt must be a UTC timestamp`);
       return {
         number: nat(p.number, `${at}.number`),
-        title: text(p.title, `${at}.title`),
+        title: safeTitle(p.title),
         branchPrefix: PREFIX.test(prefix) ? prefix : null,
         updatedAt,
       };
-    }).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.number - a.number),
-  };
+    }).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.number - a.number);
+  return { generatedAt, prs, withheldTitles };
+
+  function safeTitle(value: unknown): string {
+    if (isDisplayText(value) && lintText([value], "open-prs", wordlist).length === 0) return value;
+    withheldTitles += 1;
+    return OPEN_PR_PLACEHOLDER;
+  }
 }
 
 /** Every string that will be published, for the privacy deny-list. */
@@ -249,9 +266,18 @@ function str(value: unknown, at: string): string {
 /** Display text: non-empty, bounded, and free of control characters. */
 function text(value: unknown, at: string): string {
   const s = str(value, at);
-  // eslint-disable-next-line no-control-regex
-  if (s.length > MAX_TEXT || /[\u0000-\u001f\u007f]/.test(s)) throw new Error(`${at} must be short text without control characters`);
+  if (!isDisplayText(s)) throw new Error(`${at} must be short text without control characters`);
   return s;
+}
+
+/**
+ * Non-empty, bounded, and free of C0/DEL controls and Unicode format
+ * characters (\p{Cf}: bidi overrides, zero-width joiners, BOM).  The latter
+ * let a title visually reorder or hide text without being "printable".
+ */
+function isDisplayText(value: unknown): value is string {
+  // eslint-disable-next-line no-control-regex
+  return typeof value === "string" && value.length > 0 && value.length <= MAX_TEXT && !/[\u0000-\u001f\u007f\p{Cf}]/u.test(value);
 }
 
 function nat(value: unknown, at: string): number {

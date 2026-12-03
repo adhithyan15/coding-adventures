@@ -136,7 +136,7 @@ for (const [index, page] of pages.entries()) {
 // they render, so their strings face the same deny-list.  loadActivity also
 // validates their shape and refuses anything malformed.
 problems.push(...lintText(packageStrings(packages), "package pages", wordlist));
-problems.push(...lintText(activityStrings(loadActivity(resolve(repoRoot, "code/sites/data"))), "activity feed", wordlist));
+problems.push(...lintText(activityStrings(loadActivity(resolve(repoRoot, "code/sites/data"), wordlist)), "activity feed", wordlist));
 if (problems.length > 0) throw new Error(`Claims lint failed:\n${problems.join("\n")}`);
 
 // PF-021: every internal link of every page resolves to an emitted file and anchor.

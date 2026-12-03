@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { NO_ACTIVITY, activityStrings, loadActivity, parseActivity, parseOpenPrs, recentFor, type ActivityContext } from "./activity.ts";
+import { OPEN_PR_PLACEHOLDER, NO_ACTIVITY, activityStrings, loadActivity, parseActivity, parseOpenPrs, recentFor, type ActivityContext } from "./activity.ts";
 import { lintText } from "./claims.ts";
 import { parseProductModel } from "./model.ts";
 import { renderNowBuilding, renderRecentActivity, renderRecentLessons } from "./render-activity.ts";
@@ -57,6 +57,23 @@ describe("activity parsing", () => {
     expect(() => parseActivity({ ...feed, summary: { ...feed.summary, products: -1 } })).toThrow(/non-negative/);
     expect(() => parseOpenPrs({ generatedAt: "now", prs: [] })).toThrow(/UTC timestamp/);
     expect(() => parseOpenPrs({ generatedAt: open.generatedAt, prs: [{ number: 1, title: "t", headRefName: "a/b", updatedAt: "soon" }] })).toThrow(/UTC timestamp/);
+  });
+  it("withholds hostile open-PR titles instead of failing the build", () => {
+    const hostile = ["mail me a@b.example", "see ~/secrets", "see /Users/someone/x", "bell\u0007", "bidi\u202eevil", "zero\u200bwidth", "x".repeat(500), 42, ""];
+    const raw = { generatedAt: open.generatedAt, prs: [
+      ...hostile.map((title, i) => ({ number: 100 + i, title, headRefName: "a/b", updatedAt: "2026-12-01T02:00:00Z" })),
+      { number: 1, title: "A clean title", headRefName: "a/b", updatedAt: "2026-12-01T03:00:00Z" },
+    ] };
+    const parsed = parseOpenPrs(raw, ["secretword"]);
+    expect(parsed.prs.find(p => p.number === 1)!.title).toBe("A clean title");
+    for (const p of parsed.prs.filter(p => p.number >= 100)) expect(p.title).toBe(OPEN_PR_PLACEHOLDER);
+    expect(parsed.withheldTitles).toBe(hostile.length);
+    expect(parseOpenPrs({ ...raw, prs: [{ number: 2, title: "has SecretWord", headRefName: "a/b", updatedAt: "2026-12-01T03:00:00Z" }] }, ["secretword"]).prs[0]!.title).toBe(OPEN_PR_PLACEHOLDER);
+    expect(parseOpenPrs(open).withheldTitles).toBe(0);
+  });
+  it("rejects bidi and zero-width format characters in repository-authored text", () => {
+    expect(() => parseActivity({ ...feed, items: [{ ...feed.items[0], title: "bidi\u202eevil" }] })).toThrow(/control characters/);
+    expect(() => parseActivity({ ...feed, items: [{ ...feed.items[0], title: "zero\u200bwidth" }] })).toThrow(/control characters/);
   });
   it("loads both files when present and neither when absent", () => {
     const dir = mkdtempSync(join(tmpdir(), "feed-"));
