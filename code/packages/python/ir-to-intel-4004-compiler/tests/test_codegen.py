@@ -11,7 +11,10 @@ output.  We test:
 
 from __future__ import annotations
 
-import pytest
+from functools import partial
+
+from _harness import raises, wrap_test
+from coding_adventures_test_bootstrap import Suite
 from compiler_ir import (
     IDGenerator,
     IrImmediate,
@@ -536,28 +539,9 @@ def _is_instruction(line: str) -> bool:
 class TestFailClosed:
     """Every IR op either lowers to instructions or raises -- never a comment."""
 
-    @pytest.mark.parametrize("op", sorted(_LOWERED, key=lambda o: o.name))
-    def test_lowered_ops_emit_real_instructions(self, op: IrOp) -> None:
-        lines = asm_lines(single_instr(op, list(_LOWERED[op])))
-        assert any(_is_instruction(ln) for ln in lines), f"{op.name}: only comments"
-
-    @pytest.mark.parametrize(
-        "op", [o for o in IrOp if o not in _LOWERED and o not in _STRUCTURAL]
-    )
-    def test_every_other_op_raises(self, op: IrOp) -> None:
-        with pytest.raises(IrValidationError):
-            CodeGenerator().generate(single_instr(op, [_R(2), _R(3), _R(4)]))
-
     def test_syscall_is_an_error(self) -> None:
-        with pytest.raises(IrValidationError, match="syscall"):
+        with raises(IrValidationError, match="syscall"):
             CodeGenerator().generate(single_instr(IrOp.SYSCALL, [IrImmediate(1)]))
-
-    @pytest.mark.parametrize("op", sorted(_LOWERED, key=lambda o: o.name))
-    def test_malformed_operands_raise(self, op: IrOp) -> None:
-        if not _LOWERED[op]:
-            return  # RET / HALT take no operands
-        with pytest.raises(IrValidationError):
-            CodeGenerator().generate(single_instr(op, []))
 
     def test_no_comment_only_lowering_in_source(self) -> None:
         """Static scan: codegen.py has no ``return [f"...; ..."]`` fallback paths."""
@@ -571,6 +555,43 @@ class TestFailClosed:
         # Allowed: the COMMENT op, the provably-empty AND_IMM no-op, and nothing else.
         allowed = [h for h in hits if "no-op" in h or "{ops[0]" in h]
         assert hits == allowed, hits
+
+
+def _check_lowered_ops_emit_real_instructions(op: IrOp) -> None:
+    lines = asm_lines(single_instr(op, list(_LOWERED[op])))
+    assert any(_is_instruction(ln) for ln in lines), f"{op.name}: only comments"
+
+
+def _check_every_other_op_raises(op: IrOp) -> None:
+    with raises(IrValidationError):
+        CodeGenerator().generate(single_instr(op, [_R(2), _R(3), _R(4)]))
+
+
+def _check_malformed_operands_raise(op: IrOp) -> None:
+    if not _LOWERED[op]:
+        return  # RET / HALT take no operands
+    with raises(IrValidationError):
+        CodeGenerator().generate(single_instr(op, []))
+
+
+def register_parametrized(suite: Suite) -> None:
+    """Register parametrized fail-closed test cases into ``suite``."""
+    mod = __name__
+    for op in sorted(_LOWERED, key=lambda o: o.name):
+        suite.add(
+            f"{mod}/TestFailClosed.test_lowered_ops_emit_real_instructions.{op.name}",
+            wrap_test(partial(_check_lowered_ops_emit_real_instructions, op)),
+        )
+        suite.add(
+            f"{mod}/TestFailClosed.test_malformed_operands_raise.{op.name}",
+            wrap_test(partial(_check_malformed_operands_raise, op)),
+        )
+    for op in IrOp:
+        if op not in _LOWERED and op not in _STRUCTURAL:
+            suite.add(
+                f"{mod}/TestFailClosed.test_every_other_op_raises.{op.name}",
+                wrap_test(partial(_check_every_other_op_raises, op)),
+            )
 
 
 # ---------------------------------------------------------------------------

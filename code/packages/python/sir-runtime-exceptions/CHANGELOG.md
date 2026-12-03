@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Test bootstrap migration
+
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_exceptions.py`).
+
 ## Unreleased — `class_of_thrown` reads a `sir_class` tag from any exception (issue #18466)
 
 Any exception carrying a string `sir_class` attribute is now classed by it,

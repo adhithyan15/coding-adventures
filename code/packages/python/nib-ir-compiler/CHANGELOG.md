@@ -5,6 +5,10 @@ This project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_nib_ir_compiler.py`).
+
 ### Fixed
 
 - Expression temporaries: a left operand sitting in scratch `v1` is copied to a

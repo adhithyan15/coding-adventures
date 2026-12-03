@@ -11,7 +11,7 @@
  *   - Error handling: wrong block/key lengths
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   aesEncryptBlock,
   aesDecryptBlock,

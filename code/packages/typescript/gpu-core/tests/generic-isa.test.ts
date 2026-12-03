@@ -2,7 +2,7 @@
  * Tests for the GenericISA instruction set implementation.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { GenericISA } from "../src/generic-isa.js";
 import { LocalMemory } from "../src/memory.js";
 import { FPRegisterFile } from "../src/registers.js";

@@ -1,7 +1,7 @@
 import { IrOp, IrProgram, imm, lbl, reg, type IrOperand } from "@coding-adventures/compiler-ir";
 
 type IrOperandList = IrOperand[];
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 
 import { IrValidationError } from "@coding-adventures/intel-4004-ir-validator";
 import { CodeGenerator, IrToIntel4004Compiler } from "../src/index.js";
