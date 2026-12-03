@@ -29,10 +29,13 @@ fn run(suite: &Suite, seed: u64) -> Vec<Outcome> {
 }
 
 fn output_path(case: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!(
-        "d005b1-provenance-{case}-{}.json",
-        std::process::id()
-    ));
+    let path = std::env::temp_dir()
+        .canonicalize()
+        .expect("canonical temp directory")
+        .join(format!(
+            "d005b1-provenance-{case}-{}.json",
+            std::process::id()
+        ));
     let _ = std::fs::remove_file(&path);
     std::env::set_var("WARRANT_EVIDENCE_OUT", &path);
     path
