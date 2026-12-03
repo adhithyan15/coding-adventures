@@ -3,7 +3,8 @@
  * structural `==`, `match` on a `Result`, the tuple value (JSON, TFV, stream tag `64`), the `tuple` descriptor, and the
  * common type of a fault row under a tuple.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
+import { expectMatchObject, expectThrows } from "./support.ts";
 import { buildDomain } from "../../src/v2/domains.ts";
 import { KitError } from "../../src/v2/errors.ts";
 import { compileFault } from "../../src/v2/faults.ts";
@@ -63,7 +64,7 @@ const shown = (ir: Json, vars: [string, string, Json][] = [], p?: Program): Json
 describe("tuple types", () => {
   it("is a type of 2 to 8 components and a level of its own; the components count for the level", () => {
     expect(showType(T("(U8,(Bool,Bytes<2>),Result<U8,E>)"))).toBe("(U8,(Bool,Bytes<2>),Result<U8,E>)");
-    for (const bad of ["(U8)", "()", "(U8,U8,U8,U8,U8,U8,U8,U8,U8)", "(U8,)", "(,U8)", "(U8,U8", "U8,U8)"]) expect(() => T(bad), bad).toThrow(KitError);
+    for (const bad of ["(U8)", "()", "(U8,U8,U8,U8,U8,U8,U8,U8,U8)", "(U8,)", "(,U8)", "(U8,U8", "U8,U8)"]) expectThrows(() => T(bad), KitError);
     const levels = (text: string): string[] => {
       const out = new Set<string>();
       typeLevels(T(text), out);
@@ -93,7 +94,7 @@ describe("tuple values: JSON, TFV and the stream", () => {
       [["256", true], "(U8,Bool)"], [["1", "true"], "(U8,Bool)"], [["01", true], "(U8,Bool)"], [["-1", true], "(U8,Bool)"], [["0a", true], "(Bytes<2>,Bool)"],
       [[["1"], true], "((U8,U8),Bool)"], [["1", true], "((U8,U8),Bool)"], [["1", { err: "NOPE" }], "(U8,Result<U8,E>)"],
     ] as const) {
-      expect(refusal(() => decodeJson(raw, T(ty), table))?.code, `${JSON.stringify(raw)} as ${ty}`).toBe("value");
+      expect(refusal(() => decodeJson(raw, T(ty), table))?.code).toBe("value");
     }
     // a component of a level this lane lacks names that level
     expect(refusal(() => decodeJson(["1", []], T("(U8,Option<U8>)"), table))?.level).toBe("ir.data");
@@ -200,23 +201,23 @@ describe("the tuple descriptor (section 5.1)", () => {
 
 describe("tuple, project and ==", () => {
   it("types a literal from its components and costs 1 plus their sum", () => {
-    expect(evaluate(["tuple", [U8(1), TRUE]])).toMatchObject({ value: [1, true], type: "(U8,Bool)", cost: 3 });
-    expect(evaluate(["tuple", [["add", lit("Nat", 1), lit("Nat", 2)], U8(0)]])).toMatchObject({ value: [3n, 0], type: "(Int,U8)" });
-    expect(evaluate(["tuple", [["tuple", [U8(1), U8(2)]], TRUE]])).toMatchObject({ value: [[1, 2], true], type: "((U8,U8),Bool)" });
+    expectMatchObject(evaluate(["tuple", [U8(1), TRUE]]), { value: [1, true], type: "(U8,Bool)", cost: 3 });
+    expectMatchObject(evaluate(["tuple", [["add", lit("Nat", 1), lit("Nat", 2)], U8(0)]]), { value: [3n, 0], type: "(Int,U8)" });
+    expectMatchObject(evaluate(["tuple", [["tuple", [U8(1), U8(2)]], TRUE]]), { value: [[1, 2], true], type: "((U8,U8),Bool)" });
     expect(evaluate(["tuple", [["lit", { type: "Bytes", value: "0a0b" }], TRUE]]).type).toBe("(Bytes<2>,Bool)");
     expect(evaluate(["tuple", [["ok", U8(1)], U8(2)]], [], program()).type).toBe("(Result<U8,?>,U8)");
     for (const bad of [["tuple"], ["tuple", []], ["tuple", [U8(1)]], ["tuple", Array.from({ length: 9 }, () => U8(1))], ["tuple", U8(1)], ["tuple", [U8(1), U8(2)], 3], ["tuple", 5]]) {
-      expect(outcome(() => evaluate(bad)), JSON.stringify(bad)).toBe("ill-typed");
+      expect(outcome(() => evaluate(bad))).toBe("ill-typed");
     }
   });
 
   it("projects a component, by a 0-based JSON integer below the arity", () => {
     const pair = ["tuple", [U8(7), TRUE]];
-    expect(evaluate(["project", pair, 0])).toMatchObject({ value: 7, type: "U8", cost: 4 });
-    expect(evaluate(["project", pair, 1])).toMatchObject({ value: true, type: "Bool" });
+    expectMatchObject(evaluate(["project", pair, 0]), { value: 7, type: "U8", cost: 4 });
+    expectMatchObject(evaluate(["project", pair, 1]), { value: true, type: "Bool" });
     expect(evaluate(["project", ["project", ["tuple", [pair, U8(2)]], 0], 0]).value).toBe(7);
     for (const bad of [["project", pair, 2], ["project", pair, -1], ["project", pair, 1.5], ["project", pair, "0"], ["project", pair], ["project", U8(1), 0], ["project", pair, 0, 1]]) {
-      expect(outcome(() => evaluate(bad)), JSON.stringify(bad)).toBe("ill-typed");
+      expect(outcome(() => evaluate(bad))).toBe("ill-typed");
     }
   });
 
@@ -378,7 +379,7 @@ describe("match on a Result (R76; Appendix A.1)", () => {
       for (let i = 0; i < n; i += 1) arms.push(arm(["ok", shape((k) => (k === i ? ["err_any"] : ["wild"]))], U8(i)));
       arms.push(arm(["err_any"], U8(9)));
       const value = { ok: n === 8 ? Array.from({ length: 8 }, () => ({ ok: "1" })) : [Array.from({ length: 5 }, () => ({ ok: "1" })), Array.from({ length: 5 }, () => ({ ok: "1" }))] };
-      expect(outcome(() => evaluate(["match", ["var", "r"], arms], [["r", type, value]])), `${n} columns`).toBe("ok");
+      expect(outcome(() => evaluate(["match", ["var", "r"], arms], [["r", type, value]]))).toBe("ok");
     }
   });
 
@@ -412,7 +413,7 @@ describe("match on a Result (R76; Appendix A.1)", () => {
       ["match", ["var", "r"], [ok, any, ...Array.from({ length: 256 }, () => any)]],
       ["match", ["var", "r"], [arm(["tuple", [["wild"], ["wild"]]], U8(0)), ok, any]],
     ]) {
-      expect(outcome(() => E(bad, vars)), JSON.stringify(bad)).toBe("ill-typed");
+      expect(outcome(() => E(bad, vars))).toBe("ill-typed");
     }
   });
 
@@ -427,7 +428,7 @@ describe("match on a Result (R76; Appendix A.1)", () => {
       ["match", ["var", "r"], [arm(["none"], U8(1)), arm(["wild"], U8(2))]],
     ]) {
       const error = refusal(() => evaluate(ir, vars));
-      expect([error?.code, error?.level], JSON.stringify(ir)).toEqual(["level-missing", "ir.data"]);
+      expect([error?.code, error?.level]).toEqual(["level-missing", "ir.data"]);
     }
     // a lane without ir.tuple names ir.tuple for any match
     const noTuple = program({ levels: ["ir.core", "ir.fixed"] });

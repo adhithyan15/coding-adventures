@@ -1,14 +1,26 @@
 npm ci --prefix ../test-bootstrap --silent
 npm run build --prefix ../test-bootstrap
-cd ../directed-graph && npm ci --quiet
-cd ../state-machine && npm ci --quiet
-cd ../virtual-machine && npm ci --quiet
-cd ../lexer && npm ci --quiet
-cd ../cli-builder && npm ci --quiet
-cd ../grammar-tools && npm ci --quiet
-cd ../parser && npm ci --quiet
-cd ../interpreter-ir && npm ci --quiet
-cd ../vm-core && npm ci --quiet
-cd ../codegen-core && npm ci --quiet
-cd ../jit-core && npm ci --quiet
-npm ci --quiet && npx vitest run --coverage
+npm ci --prefix ../directed-graph --silent
+npm run build --prefix ../directed-graph
+npm ci --prefix ../state-machine --silent
+npm run build --prefix ../state-machine
+npm ci --prefix ../virtual-machine --silent
+npm run build --prefix ../virtual-machine
+npm ci --prefix ../cli-builder --silent
+npm ci --prefix ../grammar-tools --silent
+npm run build --prefix ../grammar-tools
+npm ci --prefix ../lexer --silent
+npm run build --prefix ../lexer
+npm ci --prefix ../parser --silent
+npm run build --prefix ../parser
+npm ci --prefix ../interpreter-ir --silent
+npm run build --prefix ../interpreter-ir
+npm ci --prefix ../vm-core --silent
+npm run build --prefix ../vm-core
+npm ci --prefix ../codegen-core --silent
+npm run build --prefix ../codegen-core
+npm ci --prefix ../jit-core --silent
+npm run build --prefix ../jit-core
+npm ci --silent
+npm run build
+npm test

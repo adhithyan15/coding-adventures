@@ -881,8 +881,8 @@ internal static class SourceInputRegistryProjection
         {
           "id": "typescript-blog-authored-inputs",
           "package_root": "code/sites/blog",
-          "paths": ["data/.2026-05-08-capability-typed-stages.md.id.json", "data/.2026-05-12-why-forme.md.id.json", "data/.2026-05-15-hello-forme.md.id.json", "data/2026-05-08-capability-typed-stages.md", "data/2026-05-12-why-forme.md", "data/2026-05-15-hello-forme.md", "data/assets/.forme-pipeline.svg.id.json", "data/assets/.pipeline-steps.js.id.json", "data/assets/forme-pipeline.svg"],
-          "reason": "The blog Forme pipeline consumes exactly the three reviewed posts, their persisted identities, the checked SVG asset, and the progressive module identity sidecar; TypeScript code remains suffix-selected.",
+          "paths": ["data/.2026-05-08-capability-typed-stages.md.id.json", "data/.2026-05-12-why-forme.md.id.json", "data/.2026-05-15-hello-forme.md.id.json", "data/.2026-12-01-why-we-wrote-our-own-build-tool.md.id.json", "data/.2026-12-02-ways-our-build-tool-failed-us.md.id.json", "data/.2026-12-03-swapping-the-engine-kiln.md.id.json", "data/.2026-12-04-one-lesson-per-file.md.id.json", "data/.2026-12-05-gates-that-fail-closed.md.id.json", "data/.2026-12-06-green-is-not-mergeable.md.id.json", "data/.2026-12-07-nesting-dolls-supply-chain-defence.md.id.json", "data/.2026-12-08-rce-in-our-own-books-workflow.md.id.json", "data/.2026-12-09-why-were-replacing-electron.md.id.json", "data/2026-05-08-capability-typed-stages.md", "data/2026-05-12-why-forme.md", "data/2026-05-15-hello-forme.md", "data/2026-12-01-why-we-wrote-our-own-build-tool.md", "data/2026-12-02-ways-our-build-tool-failed-us.md", "data/2026-12-03-swapping-the-engine-kiln.md", "data/2026-12-04-one-lesson-per-file.md", "data/2026-12-05-gates-that-fail-closed.md", "data/2026-12-06-green-is-not-mergeable.md", "data/2026-12-07-nesting-dolls-supply-chain-defence.md", "data/2026-12-08-rce-in-our-own-books-workflow.md", "data/2026-12-09-why-were-replacing-electron.md", "data/assets/.forme-pipeline.svg.id.json", "data/assets/.pipeline-steps.js.id.json", "data/assets/forme-pipeline.svg"],
+          "reason": "The blog Forme pipeline consumes exactly the reviewed Markdown posts under data/, their persisted identities, the checked SVG asset, and the progressive module identity sidecar; the registered post set is mirrored by the blog verifier, which derives its expected routes from data/*.md; TypeScript code remains suffix-selected.",
           "owner": "build-tool-site-authored-resource-source-input-extension"
         },
         {
@@ -1024,7 +1024,7 @@ internal static class SourceInputRegistryProjection
     internal const string RepositoryBoundaryJson = """
 {
   "schema_version": 1,
-  "language_source_input_registry_sha256": "4b695e89c165297a539091b9e74b60a3be0fd6b056c13fb36d66cdc696e7a1d2",
+  "language_source_input_registry_sha256": "63c460690782885e03c2d1c8cb4dd1b9b74e5d72bf6a8497bc2217a5dca8cac7",
   "boundaries": [
     {
       "id": "dart-hash-map-v1-corpus-input",
@@ -1113,9 +1113,6 @@ internal static class SourceInputRegistryProjection
           "code/packages/python/cache",
           "code/packages/python/clock",
           "code/packages/python/clr-simulator",
-          "code/packages/python/compiler-pipeline",
-          "code/packages/python/compute-runtime",
-          "code/packages/python/compute-unit",
           "code/packages/python/cpu-simulator",
           "code/packages/python/daw-envelope-lfo",
           "code/packages/python/daw-eq-dynamics",
@@ -1140,11 +1137,6 @@ internal static class SourceInputRegistryProjection
           "code/packages/python/jvm-simulator",
           "code/packages/python/lexer",
           "code/packages/python/logic-gates",
-          "code/packages/python/midi-core",
-          "code/packages/python/ml-framework-core",
-          "code/packages/python/ml-framework-keras",
-          "code/packages/python/ml-framework-tf",
-          "code/packages/python/ml-framework-torch",
           "code/packages/python/music-analysis",
           "code/packages/python/parallel-execution-engine",
           "code/packages/python/parser",
@@ -2033,17 +2025,11 @@ internal static class SourceInputRegistryProjection
       "input_origin": "starlark",
       "applies_to": {
         "exact_roots": [
-          "code/packages/typescript/arithmetic",
-          "code/packages/typescript/sir-runtime-array",
           "code/packages/typescript/sir-runtime-core",
           "code/packages/typescript/sir-runtime-exceptions",
           "code/packages/typescript/sir-runtime-oop",
-          "code/packages/typescript/sir-runtime-pairs",
-          "code/packages/typescript/sir-runtime-range",
-          "code/packages/typescript/sir-runtime-regex",
           "code/packages/typescript/sir-runtime-shell",
-          "code/packages/typescript/sir-runtime-symbolic",
-          "code/packages/typescript/symbolic-ir"
+          "code/packages/typescript/sir-runtime-symbolic"
         ],
         "descendant_roots": [],
         "excluded_roots": []
@@ -2176,6 +2162,7 @@ internal static class SourceInputRegistryProjection
           "code/packages/typescript/directed-graph",
           "code/packages/typescript/display",
           "code/packages/typescript/document-ast",
+          "code/packages/typescript/document-ast-sanitizer",
           "code/packages/typescript/document-ast-to-html",
           "code/packages/typescript/document-ast-to-layout",
           "code/packages/typescript/dot-parser",

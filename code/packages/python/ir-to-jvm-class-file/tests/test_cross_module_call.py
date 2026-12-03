@@ -14,12 +14,13 @@ Covers:
 
 from __future__ import annotations
 
+import shutil
 import struct
 import subprocess
 import tempfile
 from pathlib import Path
 
-import pytest
+from _harness import raises
 from compiler_ir import IrImmediate, IrInstruction, IrLabel, IrOp, IrProgram, IrRegister
 
 from ir_to_jvm_class_file import (
@@ -30,7 +31,6 @@ from ir_to_jvm_class_file import (
     lower_ir_to_jvm_class_file,
 )
 from ir_to_jvm_class_file.backend import JvmBackendError
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -109,7 +109,7 @@ class TestCrossModuleCallableRegions:
         prog.add_instruction(IrInstruction(IrOp.CALL,   [IrLabel("missing_fn")], id=1))
         prog.add_instruction(IrInstruction(IrOp.HALT,   [], id=2))
         config = JvmBackendConfig(class_name="TestClass", emit_main_wrapper=False)
-        with pytest.raises(JvmBackendError, match="Missing callable labels"):
+        with raises(JvmBackendError, match="Missing callable labels"):
             lower_ir_to_jvm_class_file(prog, config)
 
 
@@ -244,12 +244,10 @@ class TestRuntimeClassArtifact:
         # Different reg_count → different class bytes
         assert art_128.class_bytes != art_256.class_bytes
 
-    @pytest.mark.skipif(
-        not __import__("shutil").which("java"),
-        reason="java not available",
-    )
     def test_runtime_class_loads_on_real_java(self) -> None:
         """The TwigRuntime class must pass the JVM verifier."""
+        if not shutil.which("java"):
+            return
         art = build_runtime_class_artifact()
         with tempfile.TemporaryDirectory() as tmp:
             # Write to the correct directory structure for the package

@@ -10,7 +10,7 @@
  * behavior of specific opcodes without needing to go through the translator.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 
 import type { Instruction, CodeObject } from "@coding-adventures/virtual-machine";
 import type { GenericVM } from "@coding-adventures/virtual-machine";
@@ -18,6 +18,10 @@ import type { GenericVM } from "@coding-adventures/virtual-machine";
 import { HANDLERS, TAPE_SIZE, BrainfuckError } from "../src/handlers.js";
 import { Op } from "../src/opcodes.js";
 import { createBrainfuckVm } from "../src/vm.js";
+
+const BrainfuckErrorCtor = BrainfuckError as unknown as new (...args: unknown[]) => Error;
+
+type BfInstruction = { readonly opcode: number; readonly operand?: number | string | null };
 
 // =========================================================================
 // Test Helper
@@ -31,11 +35,11 @@ import { createBrainfuckVm } from "../src/vm.js";
  * position, output, etc.
  */
 function execCode(
-  instructions: Instruction[],
+  instructions: BfInstruction[],
   inputData: string = "",
 ): GenericVM {
   const code: CodeObject = {
-    instructions: [...instructions, { opcode: Op.HALT }],
+    instructions: [...instructions, { opcode: Op.HALT }] as Instruction[],
     constants: [],
     names: [],
   };
@@ -105,7 +109,7 @@ describe("PointerMovement", () => {
   });
 
   it("throws BrainfuckError when moving left at position 0", () => {
-    expect(() => execCode([{ opcode: Op.LEFT }])).toThrow(BrainfuckError);
+    expect(() => execCode([{ opcode: Op.LEFT }])).toThrow(BrainfuckErrorCtor);
     expect(() => execCode([{ opcode: Op.LEFT }])).toThrow(/before start/);
   });
 
@@ -113,7 +117,7 @@ describe("PointerMovement", () => {
     const instrs: Instruction[] = Array.from({ length: TAPE_SIZE }, () => ({
       opcode: Op.RIGHT,
     }));
-    expect(() => execCode(instrs)).toThrow(BrainfuckError);
+    expect(() => execCode(instrs)).toThrow(BrainfuckErrorCtor);
     expect(() => execCode(instrs)).toThrow(/past end/);
   });
 });
@@ -183,8 +187,8 @@ describe("Output", () => {
 
   it("outputs cell value as ASCII character", () => {
     /** Set cell to 65 ('A'). */
-    const instrs: Instruction[] = [
-      ...Array.from({ length: 65 }, (): Instruction => ({ opcode: Op.INC })),
+    const instrs: BfInstruction[] = [
+      ...Array.from({ length: 65 }, (): BfInstruction => ({ opcode: Op.INC })),
       { opcode: Op.OUTPUT },
     ];
     const vm = execCode(instrs);
@@ -273,7 +277,7 @@ describe("ControlFlow", () => {
         { opcode: Op.INC },                     // should be skipped
         { opcode: Op.LOOP_END, operand: 0 },   // should be skipped
         { opcode: Op.HALT },
-      ],
+      ] as Instruction[],
       constants: [],
       names: [],
     };
@@ -292,7 +296,7 @@ describe("ControlFlow", () => {
         { opcode: Op.RIGHT },                   // dp = 1
         { opcode: Op.LOOP_END, operand: 1 },   // cell[1] == 0, exit
         { opcode: Op.HALT },
-      ],
+      ] as Instruction[],
       constants: [],
       names: [],
     };
@@ -316,7 +320,7 @@ describe("ControlFlow", () => {
         { opcode: Op.DEC },                     // cell[0]--
         { opcode: Op.LOOP_END, operand: 3 },   // ]
         { opcode: Op.HALT },
-      ],
+      ] as Instruction[],
       constants: [],
       names: [],
     };

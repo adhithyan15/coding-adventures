@@ -14,6 +14,8 @@ Concrete spot-checks:
 """
 
 
+from _harness import assert_approx, register_class_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 from symbolic_ir import IRInteger, IRSymbol
 
 from cas_summation.poly_sum import faulhaber_ir, poly_sum_ir
@@ -96,55 +98,55 @@ class TestFaulhaberIR:
         """Σ_{k=1}^4 k^0 = 4."""
         node = faulhaber_ir(0, IRInteger(4))
         assert node is not None
-        assert _eval_ir(node) == pytest.approx(4.0)
+        assert_approx(_eval_ir(node), 4.0)
 
     def test_m1_n4(self):
         """Σ_{k=1}^4 k^1 = 10."""
         node = faulhaber_ir(1, IRInteger(4))
         assert node is not None
-        assert _eval_ir(node) == pytest.approx(10.0)
+        assert_approx(_eval_ir(node), 10.0)
 
     def test_m2_n4(self):
         """Σ_{k=1}^4 k^2 = 30."""
         node = faulhaber_ir(2, IRInteger(4))
         assert node is not None
-        assert _eval_ir(node) == pytest.approx(30.0)
+        assert_approx(_eval_ir(node), 30.0)
 
     def test_m3_n4(self):
         """Σ_{k=1}^4 k^3 = 100."""
         node = faulhaber_ir(3, IRInteger(4))
         assert node is not None
-        assert _eval_ir(node) == pytest.approx(100.0)
+        assert_approx(_eval_ir(node), 100.0)
 
     def test_m4_n4(self):
         """Σ_{k=1}^4 k^4 = 354."""
         node = faulhaber_ir(4, IRInteger(4))
         assert node is not None
-        assert _eval_ir(node) == pytest.approx(354.0)
+        assert_approx(_eval_ir(node), 354.0)
 
     def test_m5_n4(self):
         """Σ_{k=1}^4 k^5 = 1300."""
         node = faulhaber_ir(5, IRInteger(4))
         assert node is not None
-        assert _eval_ir(node) == pytest.approx(1300.0)
+        assert_approx(_eval_ir(node), 1300.0)
 
     def test_m1_n10(self):
         """Σ_{k=1}^10 k = 55."""
         node = faulhaber_ir(1, IRInteger(10))
         assert node is not None
-        assert _eval_ir(node) == pytest.approx(55.0)
+        assert_approx(_eval_ir(node), 55.0)
 
     def test_m2_n10(self):
         """Σ_{k=1}^10 k^2 = 385."""
         node = faulhaber_ir(2, IRInteger(10))
         assert node is not None
-        assert _eval_ir(node) == pytest.approx(385.0)
+        assert_approx(_eval_ir(node), 385.0)
 
     def test_m3_n10(self):
         """Σ_{k=1}^10 k^3 = 3025."""
         node = faulhaber_ir(3, IRInteger(10))
         assert node is not None
-        assert _eval_ir(node) == pytest.approx(3025.0)
+        assert_approx(_eval_ir(node), 3025.0)
 
     def test_m6_returns_none(self):
         """m=6 is unsupported: should return None."""
@@ -173,7 +175,7 @@ class TestPolySumIR:
 
         node = poly_sum_ir(m=2, coeff=Fraction(1), lo_val=1, hi=IRInteger(4))
         assert node is not None
-        assert _eval_ir(node) == pytest.approx(30.0)
+        assert_approx(_eval_ir(node), 30.0)
 
     def test_lo0_m1_n4(self):
         """Σ_{k=0}^4 k = 0+1+2+3+4 = 10."""
@@ -181,7 +183,7 @@ class TestPolySumIR:
 
         node = poly_sum_ir(m=1, coeff=Fraction(1), lo_val=0, hi=IRInteger(4))
         assert node is not None
-        assert _eval_ir(node) == pytest.approx(10.0)
+        assert_approx(_eval_ir(node), 10.0)
 
     def test_lo0_m0_n4(self):
         """Σ_{k=0}^4 k^0 = 5 (five ones: k=0,1,2,3,4)."""
@@ -189,7 +191,7 @@ class TestPolySumIR:
 
         node = poly_sum_ir(m=0, coeff=Fraction(1), lo_val=0, hi=IRInteger(4))
         assert node is not None
-        assert _eval_ir(node) == pytest.approx(5.0)
+        assert_approx(_eval_ir(node), 5.0)
 
     def test_lo2_m1_n5(self):
         """Σ_{k=2}^5 k = 2+3+4+5 = 14."""
@@ -197,7 +199,7 @@ class TestPolySumIR:
 
         node = poly_sum_ir(m=1, coeff=Fraction(1), lo_val=2, hi=IRInteger(5))
         assert node is not None
-        assert _eval_ir(node) == pytest.approx(14.0)
+        assert_approx(_eval_ir(node), 14.0)
 
     def test_coeff_3_m1_n4(self):
         """Σ_{k=1}^4 3k = 3·10 = 30."""
@@ -205,7 +207,7 @@ class TestPolySumIR:
 
         node = poly_sum_ir(m=1, coeff=Fraction(3), lo_val=1, hi=IRInteger(4))
         assert node is not None
-        assert _eval_ir(node) == pytest.approx(30.0)
+        assert_approx(_eval_ir(node), 30.0)
 
     def test_m6_returns_none(self):
         """m=6 → None (unsupported)."""
@@ -215,4 +217,18 @@ class TestPolySumIR:
         assert node is None
 
 
-import pytest  # noqa: E402 — placed here to avoid import-before-use in type stubs
+_TEST_CLASSES: tuple[type[object], ...] = (
+    TestFaulhaberIR,
+    TestPolySumIR,
+)
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all poly_sum tests into ``suite``."""
+    register_class_tests(suite, "poly_sum", _TEST_CLASSES)
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

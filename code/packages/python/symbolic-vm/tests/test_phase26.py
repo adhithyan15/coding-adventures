@@ -38,7 +38,7 @@ from __future__ import annotations
 
 import math
 
-import pytest
+from _harness import importorskip
 from symbolic_ir import (
     ADD,
     COS,
@@ -849,7 +849,7 @@ class TestPhase26_Macsyma:
     """End-to-end tests via the MACSYMA compiler + runtime stack."""
 
     def _run(self, src: str) -> IRNode:
-        pytest.importorskip(
+        importorskip(
             "macsyma_runtime",
             reason="macsyma-runtime not installed; skipping MACSYMA e2e test",
         )

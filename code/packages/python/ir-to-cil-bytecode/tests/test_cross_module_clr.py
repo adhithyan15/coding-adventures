@@ -14,16 +14,15 @@ Coverage targets
 
 from __future__ import annotations
 
-import pytest
-
+from _harness import raises
 from compiler_ir import IrImmediate, IrInstruction, IrLabel, IrOp, IrProgram, IrRegister
+
 from ir_to_cil_bytecode import (
     CILBackendConfig,
     CILBackendError,
     lower_ir_to_cil_bytecode,
 )
 from ir_to_cil_bytecode.backend import SequentialCILTokenProvider
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -83,7 +82,7 @@ class TestSequentialTokenOffset:
 
     def test_unknown_method_raises(self) -> None:
         provider = SequentialCILTokenProvider(("main",), method_token_offset=0)
-        with pytest.raises(CILBackendError, match="Unknown CIL method token"):
+        with raises(CILBackendError, match="Unknown CIL method token"):
             provider.method_token("nonexistent")
 
     def test_large_offset(self) -> None:
@@ -164,7 +163,7 @@ class TestExtraCallableLabels:
     def test_extra_callable_labels_unknown_label_raises(self) -> None:
         """A label in ``extra_callable_labels`` that doesn't exist in the IR errors."""
         prog = _simple_program([])
-        with pytest.raises(CILBackendError, match="Missing callable labels"):
+        with raises(CILBackendError, match="Missing callable labels"):
             lower_ir_to_cil_bytecode(
                 prog,
                 CILBackendConfig(extra_callable_labels=("nonexistent",)),
@@ -198,7 +197,7 @@ class TestExternalMethodTokens:
     def test_cross_module_call_without_token_raises(self) -> None:
         """A cross-module CALL with no pre-assigned token raises at lowering."""
         prog = self._make_cross_module_program("a/math/add")
-        with pytest.raises(CILBackendError, match="No pre-assigned token"):
+        with raises(CILBackendError, match="No pre-assigned token"):
             lower_ir_to_cil_bytecode(
                 prog,
                 CILBackendConfig(call_register_count=None),

@@ -1,14 +1,10 @@
 """Tests for coverage measurement."""
 
-from coverage_hdl import (
-    CoverageRecorder,
-    CoverageReport,
-    Coverpoint,
-    CrossPoint,
-    bin_default,
-    bin_range,
-    bin_value,
-)
+from __future__ import annotations
+
+from collections.abc import Callable
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from hardware_vm import HardwareVM
 from hdl_ir import (
     HIR,
@@ -21,6 +17,16 @@ from hdl_ir import (
     PortRef,
     TyLogic,
     TyVector,
+)
+
+from coverage_hdl import (
+    CoverageRecorder,
+    CoverageReport,
+    Coverpoint,
+    CrossPoint,
+    bin_default,
+    bin_range,
+    bin_value,
 )
 
 
@@ -278,3 +284,29 @@ def test_sample_cross_returns_early_without_value():
     # No _last_values populated -> sample short-circuits
     cross.sample()
     assert cross.hits == {}
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all coverage-hdl tests into a deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("test_") and callable(obj):
+            suite.add(name, _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))
