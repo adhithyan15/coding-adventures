@@ -3,12 +3,49 @@ package main
 import (
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/hasher"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/resolver"
 )
+
+func TestBoardVMIRBuildFrontsRunOnlyIROwnedCRCIndependentChecks(t *testing.T) {
+	root := filepath.Clean(filepath.Join("..", "..", "..", ".."))
+	required := []string{
+		"python ../../../scripts/run_board_vm_ir_evidence.py",
+		"python ../../../scripts/test_run_board_vm_ir_evidence.py",
+		"python ../../../scripts/test_board_vm_ir_mutant.py",
+		"python ../../../scripts/check_board_vm_ir_mutant.py --check",
+		"python ../../../scripts/tests/test_warrant_negctl.py",
+	}
+	for _, name := range []string{"BUILD", "BUILD_windows"} {
+		path := filepath.Join(root, "code", "packages", "rust", "board-vm-ir", name)
+		commands := discovery.ReadLines(path)
+		for _, requiredCommand := range required {
+			count := 0
+			for _, command := range commands {
+				if command == requiredCommand {
+					count++
+				}
+			}
+			if count != 1 {
+				t.Errorf("%s command %q occurs %d times; want exactly once", name, requiredCommand, count)
+			}
+		}
+		for _, forbiddenPath := range []string{
+			"test_run_board_vm_crc_evidence.py",
+			"test_board_vm_crc_mutant.py",
+		} {
+			for _, command := range commands {
+				if strings.Contains(command, forbiddenPath) {
+					t.Errorf("%s runs CRC-only protocol command %q", name, command)
+				}
+			}
+		}
+	}
+}
 
 func TestBoardVMIREvidenceInputRoutesExactly(t *testing.T) {
 	want := []string{
@@ -19,8 +56,8 @@ func TestBoardVMIREvidenceInputRoutesExactly(t *testing.T) {
 		"code/packages/rust/board-vm-ir/tests/generated/warrant_evidence.rs", "code/packages/rust/board-vm-ir/tests/generated/tables/call_u8.tfv", "code/packages/rust/board-vm-ir/tests/generated/tables/call_u16.tfv",
 		"code/packages/rust/board-vm-ir/tests/warrant_evidence.rs", "code/packages/rust/board-vm-ir/evidence/test-manifest.json",
 		"code/packages/rust/board-vm-ir/Cargo.toml", "code/packages/rust/board-vm-ir/BUILD", "code/packages/rust/board-vm-ir/BUILD_windows",
-		"code/scripts/run_board_vm_ir_evidence.py", "code/scripts/test_run_board_vm_ir_evidence.py", "code/scripts/run_board_vm_crc_evidence.py", "code/scripts/test_run_board_vm_crc_evidence.py",
-		"code/scripts/check_board_vm_ir_mutant.py", "code/scripts/test_board_vm_ir_mutant.py", "code/scripts/check_board_vm_crc_mutant.py", "code/scripts/test_board_vm_crc_mutant.py", "code/scripts/warrant_negctl.py", "code/scripts/tests/test_warrant_negctl.py",
+		"code/scripts/run_board_vm_ir_evidence.py", "code/scripts/test_run_board_vm_ir_evidence.py", "code/scripts/run_board_vm_crc_evidence.py",
+		"code/scripts/check_board_vm_ir_mutant.py", "code/scripts/test_board_vm_ir_mutant.py", "code/scripts/check_board_vm_crc_mutant.py", "code/scripts/warrant_negctl.py", "code/scripts/tests/test_warrant_negctl.py",
 		"code/packages/rust/warrant-grammar/Cargo.toml", "code/packages/rust/warrant-grammar/src",
 		"code/packages/rust/ct-compare/Cargo.toml", "code/packages/rust/ct-compare/src",
 		"code/packages/rust/sha256/Cargo.toml", "code/packages/rust/sha256/src",
@@ -62,6 +99,11 @@ func TestBoardVMIREvidenceInputRoutesExactly(t *testing.T) {
 	for _, input := range want {
 		if !isBoardVMIREvidenceInput(input) {
 			t.Errorf("exact path not matched: %s", input)
+		}
+	}
+	for _, crcOnly := range []string{"code/scripts/test_run_board_vm_crc_evidence.py", "code/scripts/test_board_vm_crc_mutant.py"} {
+		if isBoardVMIREvidenceInput(crcOnly) {
+			t.Errorf("CRC-only test module must not be an IR direct input: %s", crcOnly)
 		}
 	}
 	if !isBoardVMIREvidenceInput("code/grammars/warrant/warrant.grammar") {
