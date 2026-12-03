@@ -95,7 +95,11 @@ crc16_le:
 ```
 
 COBS gives the receiver a reliable frame boundary and lets it recover after
-garbage bytes. The terminating zero byte is not part of the CRC.
+garbage bytes. Within the encoded block, every code byte is nonzero and each
+code byte is followed by exactly `code - 1` nonzero data bytes. A decoder must
+reject a zero byte in a code or data position; the only literal zero in the wire
+form is the delimiter after the encoded block. The terminating zero byte is not
+part of the CRC.
 
 Packet transports may omit COBS if the packet layer already preserves message
 boundaries, but they must preserve the same `raw_frame || crc16_le` bytes.
@@ -133,6 +137,18 @@ unsolicited events and logs.
 At most one request may be in flight on boards that do not advertise
 `transport.pipelining`. Hosts must assume no pipelining until the capability is
 reported.
+
+Host clients accept a command result only from a frame marked
+`FLAG_IS_RESPONSE`, and require the expected request id and message type. An
+error result must also carry `FLAG_IS_ERROR_RESPONSE`, use message type `ERROR`,
+and contain an `ErrorPayload.request_id` equal to both the outer frame id and
+the outstanding request id. A response whose transport-reported byte count is
+larger than the provided response buffer is rejected before slicing or frame
+decoding. Each failure is surfaced as a typed client error.
+
+The current Rust host client permits `FLAG_RESPONSE_REQUIRED` on a response.
+The v1 protocol does not yet define cross-implementation behavior for that
+combination, so client parity on this bit remains an open compatibility point.
 
 ### Board request admission
 
@@ -319,6 +335,13 @@ open_handles: u8
 return_count: uleb128
 returns: Value[return_count]
 ```
+
+The declared return count is untrusted. Before allocating return-value storage,
+a host client checks that the count is representable as a host index and no
+greater than the remaining encoded report bytes, since each `Value` consumes at
+least its one-byte tag. A count that cannot fit in the payload or a fallible
+reservation failure returns a typed client error; the count alone must never
+cause an unbounded allocation.
 
 Status:
 

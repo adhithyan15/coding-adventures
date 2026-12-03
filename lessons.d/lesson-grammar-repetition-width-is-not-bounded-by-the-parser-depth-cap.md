@@ -1,3 +1,7 @@
+---
+category: Security boundaries
+---
+
 # Lesson: grammar `{ }` repetition width is NOT bounded by the parser depth cap
 
 **Context:** After hardening `cobol-parser` with `.with_max_depth(DEFAULT_MAX_RULE_DEPTH)`

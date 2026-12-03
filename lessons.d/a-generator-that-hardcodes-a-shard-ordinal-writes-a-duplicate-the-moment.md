@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # A generator that hardcodes a shard ordinal writes a DUPLICATE the moment `--shard` moves the stride
 
 Bit me twice in one session, in two different scripts, and the second time it threw

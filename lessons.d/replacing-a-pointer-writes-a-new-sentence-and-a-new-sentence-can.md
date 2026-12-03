@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # Replacing a pointer writes a new sentence, and a new sentence can be false
 
 Removing "you met this in the Spanish track" means composing something in its place.

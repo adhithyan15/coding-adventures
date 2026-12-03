@@ -1,4 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e "../../../packages/python/repl" --quiet
-uv pip install -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/test-bootstrap,python/repl
+PYTHONPATH="src:../../../packages/python/test-bootstrap/src:../../../packages/python/repl/src" python3 tests/run_tests.py
