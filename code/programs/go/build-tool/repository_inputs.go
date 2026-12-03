@@ -542,6 +542,11 @@ var (
 		"code/specs/fixtures/warrant-profile-algorithm-v1",
 		"code/specs/fixtures/warrant-vectors-synthetic-v1",
 	}
+	warrantGrammarReaderGlobs = []string{
+		warrantDocumentGlob,
+		"code/packages/rust/?*/evidence.bindings",
+		"code/packages/rust/?*/tests/generated/?*.rs",
+	}
 	// warrantConformanceFixture is the shared runner conformance fixture
 	// (VER04i 9.1, WD-100). Every lane's runner package runs all of its cases
 	// in its own tests, so an edit to any case selects each runner package.
@@ -2564,11 +2569,11 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name:      "rust/warrant-grammar",
 		language:  "rust",
-		inputs:    "canonical Warrant grammars, syntax corpus, vector fixtures, transport gate and the shared negative-control checker",
+		inputs:    "canonical Warrant grammars, v0 reader documents and bound Rust evidence files, syntax corpus, vector fixtures, and the shared negative-control checker",
 		matches:   isWarrantGrammarInput,
 		paths:     warrantGrammarPaths,
 		treePaths: warrantGrammarTreePaths,
-		globs:     []string{warrantDocumentGlob},
+		globs:     warrantGrammarReaderGlobs,
 	},
 	{
 		name:      "rust/ca-assurance-report",
@@ -3487,7 +3492,7 @@ func isWarrantDocument(changed string) bool {
 // and slash-delimited prefixes avoid selecting lookalike versions/directories.
 // Validator-test edits select the consumer too: its BUILD runs those tests.
 func isWarrantGrammarInput(changed string) bool {
-	return isWarrantDocument(changed) ||
+	return isWarrantDocument(changed) || isWarrantGrammarReaderPath(changed) ||
 		strings.HasPrefix(changed, "code/grammars/warrant/") ||
 		strings.HasPrefix(changed, "code/specs/fixtures/warrant-syntax-v1/") ||
 		// ADL-001a: the profile-header and `realizes` diagnostics corpus that

@@ -103,6 +103,30 @@ func copyFixedPointReaderInputs(t *testing.T, repositoryRoot, root string) {
 		seen[input] = true
 		copyFixedPointFixturePath(t, repositoryRoot, root, input)
 	}
+	readerInventory, err := discoverWarrantGrammarReaderInputs(repositoryRoot)
+	if err != nil {
+		t.Fatalf("discover real Warrant grammar reader inventory: %v", err)
+	}
+	for _, input := range readerInventory.files {
+		if strings.HasPrefix(input, "code/specs/") {
+			copyFixedPointFixturePath(t, repositoryRoot, root, input)
+			continue
+		}
+		if !strings.HasSuffix(input, "/evidence.bindings") {
+			continue
+		}
+		targetBinding := filepath.Join(root, filepath.FromSlash(input))
+		if _, err := os.Stat(targetBinding); err != nil {
+			continue
+		}
+		copyFixedPointFixturePath(t, repositoryRoot, root, input)
+		packagePrefix := strings.TrimSuffix(input, "/evidence.bindings") + "/tests/generated/"
+		for _, output := range readerInventory.files {
+			if strings.HasPrefix(output, packagePrefix) {
+				copyFixedPointFixturePath(t, repositoryRoot, root, output)
+			}
+		}
+	}
 }
 
 func ensureFixedPointReaderPackages(t *testing.T, root string) {
@@ -366,7 +390,7 @@ func TestFixedPointVerifierInputsSelectExactConsumersInRustPlans(t *testing.T) {
 	}{
 		{"code/packages/rust/fixed-point/src/lib.rs", "const SCALE: i128 = 65_536;", "const SCALE: i128 = 65_535;", []string{"rust/ca-assurance-report", "rust/fixed-point", "rust/warrant-ir"}},
 		{"code/packages/rust/fixed-point/evidence/proof-manifest.json", "\"max_len\": 0", "\"max_len\": 1", []string{"rust/ca-assurance-report", "rust/fixed-point"}},
-		{"code/packages/rust/fixed-point/evidence.bindings", "fuzz_iterations 4096", "fuzz_iterations 4097", []string{"rust/ca-assurance-report", "rust/fixed-point", "rust/warrant-ir"}},
+		{"code/packages/rust/fixed-point/evidence.bindings", "fuzz_iterations 4096", "fuzz_iterations 4097", []string{"rust/ca-assurance-report", "rust/fixed-point", "rust/warrant-grammar", "rust/warrant-ir"}},
 	}
 	for _, probe := range probes {
 		fixedPointGit(t, root, "reset", "--hard", base)

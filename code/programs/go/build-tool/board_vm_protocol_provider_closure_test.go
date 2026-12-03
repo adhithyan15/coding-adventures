@@ -206,6 +206,9 @@ func TestWarrantGrammarProviderTreeHashFlowsThroughProtocolHashDeps(t *testing.T
 	for _, tree := range warrantGrammarTreePaths {
 		copyRepositoryInput(t, root, tempRepo, tree)
 	}
+	if err := os.MkdirAll(filepath.Join(tempRepo, "code", "packages", "rust"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	providerBefore, err := hashPackageWithRepositoryInputs(providerPackage, tempRepo, hasher.HashPackage)
 	if err != nil {
 		t.Fatalf("hash provider before tree edit: %v", err)

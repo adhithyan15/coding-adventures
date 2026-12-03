@@ -59,7 +59,7 @@ func boardVMProtocolLookalikeInputs() []string {
 	}
 }
 
-func TestBoardVMProtocolCorpusSelectsOnlyTheRustConsumer(t *testing.T) {
+func TestBoardVMProtocolCorpusSelectsRustConsumers(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "rust/board-vm-protocol", Language: "rust"},
 		{Name: "rust/board-vm-ir", Language: "rust"},
@@ -78,12 +78,15 @@ func TestBoardVMProtocolCorpusSelectsOnlyTheRustConsumer(t *testing.T) {
 			want = map[string]bool{"rust/board-vm-protocol": true, "rust/warrant-grammar": true}
 		}
 		if input == "code/packages/rust/board-vm-protocol/evidence.bindings" {
-			want = map[string]bool{"rust/board-vm-protocol": true, "go/programs/build-tool": true}
+			want = map[string]bool{"rust/board-vm-protocol": true, "rust/warrant-grammar": true, "go/programs/build-tool": true}
+		}
+		if input == "code/packages/rust/board-vm-protocol/tests/generated/warrant_evidence.rs" {
+			want = map[string]bool{"rust/board-vm-protocol": true, "rust/warrant-grammar": true}
 		}
 		for _, language := range []string{"all", "rust"} {
 			languageWant := want
 			if language == "rust" && input == "code/packages/rust/board-vm-protocol/evidence.bindings" {
-				languageWant = protocolOnly
+				languageWant = map[string]bool{"rust/board-vm-protocol": true, "rust/warrant-grammar": true}
 			}
 			selected, err := repositoryInputConsumersForChange([]string{input}, packages, language)
 			if err != nil || !reflect.DeepEqual(selected, languageWant) {

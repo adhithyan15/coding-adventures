@@ -3752,7 +3752,7 @@ func TestFixedPointInputConsumersSelectExactRustReaders(t *testing.T) {
 	}{
 		{"code/packages/rust/fixed-point/src/lib.rs", map[string]bool{"rust/ca-assurance-report": true, "rust/warrant-ir": true}},
 		{"code/packages/rust/fixed-point/evidence/proof-manifest.json", map[string]bool{"rust/ca-assurance-report": true}},
-		{"code/packages/rust/fixed-point/evidence.bindings", map[string]bool{"rust/ca-assurance-report": true, "rust/warrant-ir": true}},
+		{"code/packages/rust/fixed-point/evidence.bindings", map[string]bool{"rust/ca-assurance-report": true, "rust/warrant-grammar": true, "rust/warrant-ir": true}},
 		{"code/packages/rust/fixed-point/Cargo.toml", map[string]bool{"rust/ca-assurance-report": true, "rust/warrant-ir": true}},
 	} {
 		selected, err := repositoryInputConsumersForChange([]string{tc.input}, packages, "rust")
@@ -3775,6 +3775,7 @@ func TestFixedPointBindingsSelectGoVerifierForAllLanguages(t *testing.T) {
 		{Name: "rust/fixed-point", Language: "rust"},
 		{Name: "rust/ca-assurance-report", Language: "rust"},
 		{Name: "rust/warrant-ir", Language: "rust"},
+		{Name: "rust/warrant-grammar", Language: "rust"},
 		{Name: "go/programs/build-tool", Language: "go"},
 	}
 	got, err := repositoryInputConsumersForChange(
@@ -3782,6 +3783,7 @@ func TestFixedPointBindingsSelectGoVerifierForAllLanguages(t *testing.T) {
 	)
 	want := map[string]bool{
 		"rust/ca-assurance-report": true,
+		"rust/warrant-grammar":     true,
 		"rust/warrant-ir":          true,
 		"go/programs/build-tool":   true,
 	}
@@ -3793,6 +3795,7 @@ func TestFixedPointBindingsSelectGoVerifierForAllLanguages(t *testing.T) {
 	)
 	wantRust := map[string]bool{
 		"rust/ca-assurance-report": true,
+		"rust/warrant-grammar":     true,
 		"rust/warrant-ir":          true,
 	}
 	if err != nil || !reflect.DeepEqual(gotRust, wantRust) {

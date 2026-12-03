@@ -1221,6 +1221,43 @@ func TestRepositoryInputKindIsExplicitAndRejectsSubstitution(t *testing.T) {
 	}
 }
 
+func TestBoundedRepositoryFilesPreserveFramesAndEnforceBudget(t *testing.T) {
+	root := t.TempDir()
+	pkgRoot := filepath.Join(root, "code", "packages", "rust", "demo")
+	repositoryRoot := filepath.Join(root, "external")
+	if err := os.MkdirAll(filepath.Join(pkgRoot, "src"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(repositoryRoot, "code", "specs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pkgRoot, "src", "lib.rs"), []byte("pub fn demo() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	external := filepath.Join(repositoryRoot, "code", "specs", "demo.warrant")
+	if err := os.WriteFile(external, []byte("bounded input\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pkg := discovery.Package{Name: "rust/demo", Language: "rust", Path: pkgRoot}
+	ordinary, err := HashPackageWithRepositoryInputsAndTrees(pkg, repositoryRoot, []string{"code/specs/demo.warrant"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bounded, err := HashPackageWithRepositoryInputsAndTreesAndBoundedFiles(pkg, repositoryRoot, nil, []string{"code/specs/demo.warrant"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bounded != ordinary {
+		t.Fatalf("bounded file changed the existing hash frames: bounded=%s ordinary=%s", bounded, ordinary)
+	}
+	if err := os.Truncate(external, defaultRepositoryTreeLimits.maxFileBytes+1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := HashPackageWithRepositoryInputsAndTreesAndBoundedFiles(pkg, repositoryRoot, nil, []string{"code/specs/demo.warrant"}, nil); err == nil {
+		t.Fatal("oversize bounded repository file was accepted")
+	}
+}
+
 func TestRepositoryTreeRejectsSymlinkedAncestorsForEmptyTree(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("symlink creation may require elevated privileges on Windows")
