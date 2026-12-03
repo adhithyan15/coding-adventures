@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # `--shard` renames other people's shards, and `--check` does not ask it to
 
 `doc-shard-cli --shard` regenerates **every** filename from its heading text. Several

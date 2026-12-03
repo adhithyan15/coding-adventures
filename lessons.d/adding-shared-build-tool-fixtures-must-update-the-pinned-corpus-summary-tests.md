@@ -1,3 +1,7 @@
+---
+category: Testing & coverage
+---
+
 # Adding shared build-tool fixtures must update the pinned corpus-summary tests
 
 Adding three valid conformance cases changed `validate-corpus` from 38 to 41,
