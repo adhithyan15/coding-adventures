@@ -62,6 +62,12 @@ Any later v2 migration needs its own accepted model/corpus shape and an
 independent run. This roadmap does not add generator syntax or a second
 verification tool.
 
+The repository-wide compatibility regeneration test must load and pass
+declared external tables for every bound package. Its focused repair is
+specified in [BVM11h](BVM11h-board-vm-table-aware-v0-compat.md); it preserves
+existing v0 goldens and generated v1 bytes without changing the evidence
+generator.
+
 The build graph and recursive input-hash closure for the native CRC adopter are
 specified separately in [BVM11f](BVM11f-board-vm-protocol-provider-closure.md).
 That proposal changes how the existing generator and its inputs are selected
@@ -420,6 +426,8 @@ shared runner. Use safe small witnesses for resource-limit checks.
   [VER-BACKLOG](VER-BACKLOG.md), [portable Warrant queue](VER-BACKLOG.d/portable-warrant.md),
   [polyglot testing tooling](VER-BACKLOG.d/polyglot-testing-tooling.md), and
   [logic-gates-everywhere](VER-BACKLOG.d/logic-gates-everywhere.md) shard.
+- [BVM11h](BVM11h-board-vm-table-aware-v0-compat.md) specifies the shared
+  table-aware v0/v1 compatibility test repair.
 
 ## Review record
 
