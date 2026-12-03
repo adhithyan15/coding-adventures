@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Eight backends, one answer</title>
+<meta name="description" content="One shared IR, fifteen language frontends and eight ways to execute it. The execution matrix asserts that every declared cell gives the known answer, and the bugs it caught are more instructive than its size.">
+<link rel="canonical" href="https://adhithyan15.github.io/coding-adventures/blog/2026-12-12-eight-backends-one-answer.html">
+<link rel="alternate" type="application/rss+xml" title="Coding Adventures RSS" href="https://adhithyan15.github.io/coding-adventures/blog/rss.xml">
+<link rel="alternate" type="application/atom+xml" title="Coding Adventures Atom" href="https://adhithyan15.github.io/coding-adventures/blog/atom.xml">
+<meta name="color-scheme" content="light dark">
+<style>
+html {
+  text-align: center;
+}
+
+body {
+  display: inline-block;
+  max-width: 72ch;
+  text-align: start;
+  font-family: ui-sans-serif, system-ui, "-apple-system", BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 1rem;
+  line-height: 1.65;
+  color: #1f2937;
+  background-color: #ffffff;
+  padding: 2rem 1.25rem 4rem 1.25rem;
+}
+
+main {
+  max-width: 72ch;
+}
+
+header {
+  max-width: 72ch;
+  margin-bottom: 2rem;
+  color: #64748b;
+  font-size: 0.9rem;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  line-height: 1.2;
+  font-weight: 650;
+  margin-top: 2rem;
+  margin-bottom: 1rem;
+}
+
+h1 {
+  font-size: 2.25rem;
+  margin-top: 0px;
+}
+
+h2 {
+  font-size: 1.55rem;
+  border-bottom: 1px solid #cbd5e1;
+  padding: 0px 0px 0.35rem 0px;
+}
+
+p {
+  margin-bottom: 1rem;
+}
+
+a {
+  color: #2563eb;
+  text-decoration: underline 1px;
+}
+
+strong {
+  font-weight: 650;
+}
+
+em {
+  font-style: italic;
+}
+
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9em;
+  padding: 0.15em 0.35em 0.15em 0.35em;
+  background-color: #f1f5f9;
+  border-radius: 5px;
+}
+
+blockquote {
+  color: #64748b;
+  padding: 0.25rem 1rem 0.25rem 1rem;
+  border-left: 4px solid #cbd5e1;
+}
+
+ul, ol {
+  padding: 0px 0px 0px 1.5rem;
+  margin-bottom: 1rem;
+}
+
+li {
+  margin-bottom: 0.25rem;
+}
+
+th, td {
+  border: 1px solid #cbd5e1;
+  padding: 0.45rem 0.7rem 0.45rem 0.7rem;
+  text-align: start;
+}
+
+th {
+  background-color: #f1f5f9;
+  font-weight: 650;
+}
+
+@media (prefers-color-scheme: dark) {
+  body, main {
+    color: #e5e7eb;
+    background-color: #111827;
+  }
+  header, blockquote, #post-index time, #post-index p {
+    color: #a8b3c5;
+  }
+  a {
+    color: #7dd3fc;
+  }
+  code, pre, th {
+    background-color: #1f2937;
+  }
+  h2, blockquote, hr, th, td, #post-index li {
+    border-color: #475569;
+  }
+}
+
+@media (max-width: 40rem) {
+  body {
+    padding: 1.25rem 0.85rem 3rem 0.85rem;
+  }
+}
+
+@media (prefers-contrast: more) {
+  a {
+    text-decoration: underline 2px;
+  }
+}
+</style>
+</head>
+<body>
+<header><a href="https://adhithyan15.github.io/coding-adventures/blog/index.html">Coding Adventures</a></header>
+<main>
+<h1>Eight backends, one answer</h1>
+<blockquote>
+<p><strong>How this post was written.</strong> AI coding agents drafted this post from the repository's own history: its commits, pull requests, specs and lessons. Its figures cite pull requests or reproducible commands. Adhithya Rajasekaran reviewed and approved it for publication.</p>
+</blockquote>
+<p>We have a shared intermediate representation, IIR, and a growing set of language frontends that lower to it. The claim worth testing is that the same IIR program, run through very different execution engines, produces the same observable behaviour. This post covers the harness that checks it, the bugs it found, and where its green cells mean less than they appear to. Counts below are as of <code>94390dfc82</code> on main unless stated.</p>
+<h2>Which eight</h2>
+<p>The harness is <code>code/packages/rust/lang-aot/tests/lang_matrix.rs</code>. Its <code>Backend</code> enum has exactly eight variants, and a constant <code>EVERY_COLUMN</code> lists all of them:</p>
+<table>
+<thead>
+<tr>
+<th>Column</th>
+<th>What runs</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>NativeAot</td>
+<td>IIR to a host object, system linker, run</td>
+</tr>
+<tr>
+<td>Llvm</td>
+<td>textual <code>.ll</code>, real <code>clang</code>, run</td>
+</tr>
+<tr>
+<td>Wasm</td>
+<td>wasm bytes in the in-process <code>wasm-runtime</code></td>
+</tr>
+<tr>
+<td>Jvm</td>
+<td>class file, real <code>java</code></td>
+</tr>
+<tr>
+<td>Clr</td>
+<td>textual <code>.il</code>, real <code>ilasm</code>, real <code>dotnet</code></td>
+</tr>
+<tr>
+<td>Beam</td>
+<td>BEAM bytecode, real <code>erl</code></td>
+</tr>
+<tr>
+<td>Vm</td>
+<td>the generic register VM (<code>vm-core</code>) interpreting IIR directly</td>
+</tr>
+<tr>
+<td>Jit</td>
+<td>the generic JIT (<code>jit-core</code>) over the same IIR</td>
+</tr>
+</tbody>
+</table>
+<p>So: eight, with two caveats. First, one of the eight, BEAM, is opt-in per row, and the repository's own coverage document calls the baseline &quot;seven standard columns&quot; with BEAM added for rows proven on real <code>erl</code> (<code>code/specs/LANG-VM-FEATURE-COVERAGE.md</code>). Second, a different table in <code>op_check.rs</code> has nine entries, because it splits native into x86-64 and AArch64. That table drives compile-time refusals, not execution, and a host runs only one native target.</p>
+<p>Fifteen <code>Language</code> variants feed this: Twig, Nib, Brainfuck, Dartmouth BASIC, Oct, MacroOct, McCarthy Lisp, ALGOL 60, FLOW-MATIC, COBOL-60, Perl, Ruby, Python, JavaScript and Macsyma (<code>lang-aot/src/lib.rs</code>). McCarthy Lisp and Macsyma have their own capstone test files rather than rows in the shared corpus.</p>
+<h2>What a row is, and what a cell is</h2>
+<p>A row is a <code>Prog</code>: a language, a source string, an expected result, and a list of backends the row is <em>declared</em> to run on. A cell is one (row, backend) pair. The expected result is one of an exit code, trimmed stdout, a trap, or &quot;this stdout, then this trap kind&quot;. The aggregate test <code>matrix_every_proven_cell_agrees</code> runs every declared cell and asserts the result.</p>
+<p>Two rules matter more than the size of the grid.</p>
+<p><strong>A cell counts only when it runs.</strong> The declaration is the coverage unit, not the language name. A row lists only backends someone has actually executed it on. Twig's <code>(if (&lt; -8 100) 1 2)</code> rows, for instance, list six columns and not CLR or BEAM, with a source comment saying those were not run where the rows were added.</p>
+<p><strong>A missing tool is a skip, a present tool that fails is a failure.</strong> The runner returns &quot;none&quot; when a toolchain is absent and the sweep counts a skip. The sibling test <code>proven_columns_do_not_silently_skip</code> then requires that when <code>clang</code>, <code>java</code>, <code>erl</code>, or <code>dotnet</code> with <code>ilasm</code> is present, every row tagged for that column runs, and that the in-process WASM, VM and JIT columns always run. Its own comment explains why BEAM needed an independent floor: the gate for <code>erl</code> ends in <code>.unwrap_or(false)</code>, so a transient spawn failure could otherwise turn every BEAM cell into a skip.</p>
+<p>A third guard keeps the documentation honest. <code>feature_coverage_doc_counts_match_programs_source</code> pins, for each non-ALGOL language, how many rows and cells the source declares. The pinned figures sum to 496 rows and 3,787 declared cells (computed from the test's table at <code>94390dfc82</code>). ALGOL 60 is deliberately not pinned: a separate campaign is adding rows, and pinning would make every ALGOL PR edit a shared document.</p>
+<h2>How it started</h2>
+<p>PR #5403 was the specs-first kickoff, merged 2026-06-11. It set the goal as bringing six frontends up to the cross-backend bar McCarthy Lisp already met, on every backend except BEAM, &quot;verified by running&quot;. It called the work mostly verification, since each frontend already lowered to IIR, and flagged two wiring gaps: the JIT was McCarthy-only, and the I/O languages needed stdout capture. BEAM was excluded on the grounds that its immutable-term model did not fit imperative state. BEAM later joined as the eighth column for the rows it can take, and it refuses some IIR ops at validation instead of approximating them.</p>
+<h2>What the disagreements caught</h2>
+<p><strong>A green that proved nothing (PR #5899, 2026-06-16).</strong> While wiring Nib's <code>u8</code> wrap, the plan was to prove <code>200u8 + 100u8 = 44</code> across backends. The PR records that this proof was a false positive: the harness compares exit codes, exit codes are masked to 8 bits, and <code>300 &amp; 0xFF</code> is 44 whether or not any backend masks. A real proof needed the value at full width. The same PR found that the Nib type-hint lookup was a silent no-op, and that the JVM and CLR mask legs had only been tested structurally. The author discarded the frontend change and wrote a lesson instead.</p>
+<p><strong>A backend model that was wrong on one engine (PR #5956, 2026-06-16).</strong> The JVM backend had been moved to a 64-bit register model for narrow unsigned types, by analogy with WASM. But scalar programs reach the JVM backend after a pass that narrows <code>i64</code> to <code>i32</code>, which left the narrow op as <code>long</code> over <code>int</code> operands: unverifiable bytecode that real <code>java</code> rejected. The unit tests bypassed that pass, so they passed. The fix reverted to an int model and added a regression test on the post-narrowing shape, and the PR reports <code>44</code> from real <code>java</code>. The PR also says WASM legitimately keeps its i64 model, so &quot;one IR&quot; does not mean one representation per backend.</p>
+<p><strong>Float negation that looked right twice (PR #18184, merged 2026-10-25).</strong> On both native backends, negating a real was lowered as an integer two's-complement negate of the raw IEEE bits. <code>LET X = 2.5</code> then <code>PRINT -X</code> printed <code>-1.75</code>. The matrix row meant to prove the op was <code>PRINT ABS(-42)</code>, which negates twice, and a two's-complement negate undoes itself, so the wrong encoding round-tripped to the right answer. The fix flips only the sign bit, and the new row negates once. The lesson file <code>a-matrix-row-whose-operation-is-its-own-inverse-cannot-detect-an.md</code> states the rule: choose inputs a wrong encoding cannot pass through unchanged.</p>
+<p><strong>A fixed <code>max_stack</code> and an ABI limit (PR #17796, merged 2026-10-20).</strong> Two real backend bugs kept the ALGOL part of the matrix out of CI. The JVM backend declared <code>max_stack = 8</code>, and captured 3-D and 4-D <code>real</code> arrays overflowed it with <code>VerifyError: Stack size too large</code>. The x86-64 backend refused any call with more than six arguments, and a captured 4-D array formal needs eight. The PR measures <code>max_stack</code> from the emitted bytecode and implements stack-passed arguments, and its security review also found a missing arity check in <code>twig-aot</code>. The PR reports a full <code>lang_matrix</code> run at 499 of 499 tests passing with the fix, against 493 passed and 8 failed on main.</p>
+<p><strong>Every backend trapped differently (PR #18365, merged 2026-10-27).</strong> A real-to-integer narrowing that fails (NaN, infinity, out of range) used to fail in whatever way each backend preferred: a custom VM error, a bare illegal instruction, <code>@llvm.trap</code>, WASM's unnamed trap, an <code>ArithmeticException</code>, an <code>OverflowException</code>, and on BEAM an unchecked bignum. After the PR every backend raises the typed trap <code>Trap.ConvRange</code>, and the matrix's trap rows check both the output before the trap and the kind.</p>
+<p><strong>A register shuffle on one backend (BEAM).</strong> The BEAM lowering emitted call-argument moves in argument order, which clobbers a source register that sits in an earlier argument's slot. Python float printing produced the first IIR to hit it, and <code>print(1.5)</code> wrote <code>.5</code>. It first showed in the macOS BEAM matrix cell of PR #18400, one PR in a stacked series, because hosts without <code>erl</code> skip that column. The fix sequences the moves as a parallel move, and a model test runs all 625 ways of passing four arguments from five registers. #18400 itself was closed unmerged; the fix reached main inside the squash of the stack, <code>81dbd44a99</code> (PR #18412), as the lesson <code>a-register-backend-s-call-argument-moves-are-a-parallel-move-and.md</code> records.</p>
+<p><strong>A signed compare on one engine (issue #18483, PR #18489, merged 2026-10-29).</strong> On the native column, <code>(if (&lt; -8 100) 1 2)</code> exited 2 where the VM said 1. The issue blamed a <code>u64</code> comparison. Dumping the compiled IR showed otherwise: the comparison was hinted with its result type, so the op became <code>cmp_lt_bool</code>, which the x86-64 and AArch64 backends read as unsigned. The fix retypes it <code>i64</code>. The issue notes that a wrong branch could reach a dead <code>(car 7)</code>, so this was a potential memory-safety bug, not only a wrong answer. Each added row takes the other branch under an unsigned compare.</p>
+<h2>Where the cells are weaker than they look</h2>
+<ul>
+<li><strong>The oracle is a hand-written expectation, not agreement between backends.</strong> <code>assert_cell</code> compares each backend to the row's expected value. For Perl, Ruby, Python and JavaScript there are extra tests that re-check the expectations against the host interpreter, and four seeded differential tests compare engines to each other (160 random Nib <code>u8</code> programs, and 160, 120 and 120 random Dartmouth BASIC programs; the VM is the reference, WASM and JIT run every program, and native, LLVM and CLR every tenth or fifteenth). But most of the grid is &quot;matches the author's expectation&quot;.</li>
+<li><strong>The JIT column often tests the interpreter.</strong> A lesson records that <code>execute_with_jit</code> compiles only fully typed functions, and a function that prints counts as partially typed, so it falls back to the VM. The matrix's JIT column drives printing programs this way, so those green cells prove the interpreter fallback. The conformance suite now asserts compilation explicitly. The matrix runner fix is tracked as VM-078d in <code>LANG-VM-NON-ALGOL-BACKLOG.md</code>.</li>
+<li><strong>The matrix trims stdout.</strong> A lesson records that a row whose evidence is a leading or trailing empty line cannot see it, so such cases now put the empty line between other output.</li>
+<li><strong>A filter that matches nothing passes silently.</strong> <code>lang-aot/BUILD</code> runs name-filtered invocations of <code>lang_matrix</code>, and a lesson records two cases where a test matched no filter, one from the start and one after a rename, and so did not run in CI. The BUILD now includes <code>build_filter_inventory_matches_intended_test_set</code>, which checks the filters against the compiled test list.</li>
+<li><strong>The full target is not run as one plain command.</strong> Since #17796, <code>lang-aot/BUILD</code> runs the whole-corpus <code>matrix_every_proven_cell_agrees</code> aggregate, including ALGOL rows, but the unfiltered <code>cargo test --test lang_matrix</code> is not what CI runs; <code>LANG-PLATFORM-MATRIX.md</code> keeps putting it in normal CI as open item VM-025. We have not run the matrix ourselves for this post.</li>
+</ul>
+<p>An earlier step, PR #14317 (merged 2026-09-05), added the non-ALGOL aggregate to normal CI. Its description reports a Windows run of 163 programs and 1,161 executed backend cells with zero skips, in 351.52 seconds, and says no backend was removed to get that result. That figure predates today's corpus.</p>
+<h2>Status</h2>
+<p>We label this Tested and Cross-backend. It is not a proof: nothing here is machine-checked, and a cell is evidence about a specific program on a specific host with the tools that host had.</p>
+<h2>What we would repeat</h2>
+<ol>
+<li>Declare coverage per cell and fail when a present tool refuses to run it.</li>
+<li>Give every optional column its own floor test.</li>
+<li>Check an operation once, on an asymmetric input.</li>
+<li>Where a column has a fallback tier, assert which tier ran.</li>
+</ol>
+</main>
+</body>
+</html>

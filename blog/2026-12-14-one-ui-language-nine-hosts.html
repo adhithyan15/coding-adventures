@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>One UI language, nine hosts</title>
+<meta name="description" content="Mosaic compiles one component description to nine host targets. Here is which nine, what &quot;native&quot; was decided to mean, the three apps built on it, and the places where hosts disagreed with each other.">
+<link rel="canonical" href="https://adhithyan15.github.io/coding-adventures/blog/2026-12-14-one-ui-language-nine-hosts.html">
+<link rel="alternate" type="application/rss+xml" title="Coding Adventures RSS" href="https://adhithyan15.github.io/coding-adventures/blog/rss.xml">
+<link rel="alternate" type="application/atom+xml" title="Coding Adventures Atom" href="https://adhithyan15.github.io/coding-adventures/blog/atom.xml">
+<meta name="color-scheme" content="light dark">
+<style>
+html {
+  text-align: center;
+}
+
+body {
+  display: inline-block;
+  max-width: 72ch;
+  text-align: start;
+  font-family: ui-sans-serif, system-ui, "-apple-system", BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 1rem;
+  line-height: 1.65;
+  color: #1f2937;
+  background-color: #ffffff;
+  padding: 2rem 1.25rem 4rem 1.25rem;
+}
+
+main {
+  max-width: 72ch;
+}
+
+header {
+  max-width: 72ch;
+  margin-bottom: 2rem;
+  color: #64748b;
+  font-size: 0.9rem;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  line-height: 1.2;
+  font-weight: 650;
+  margin-top: 2rem;
+  margin-bottom: 1rem;
+}
+
+h1 {
+  font-size: 2.25rem;
+  margin-top: 0px;
+}
+
+h2 {
+  font-size: 1.55rem;
+  border-bottom: 1px solid #cbd5e1;
+  padding: 0px 0px 0.35rem 0px;
+}
+
+p {
+  margin-bottom: 1rem;
+}
+
+a {
+  color: #2563eb;
+  text-decoration: underline 1px;
+}
+
+strong {
+  font-weight: 650;
+}
+
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9em;
+  padding: 0.15em 0.35em 0.15em 0.35em;
+  background-color: #f1f5f9;
+  border-radius: 5px;
+}
+
+pre {
+  font-size: 0.9rem;
+  line-height: 1.5;
+  padding: 1rem 1rem 1rem 1rem;
+  background-color: #f1f5f9;
+  border-radius: 9px;
+}
+
+pre code {
+  padding: 0px 0px 0px 0px;
+  background-color: transparent;
+  border-radius: 0px;
+}
+
+blockquote {
+  color: #64748b;
+  padding: 0.25rem 1rem 0.25rem 1rem;
+  border-left: 4px solid #cbd5e1;
+}
+
+ul, ol {
+  padding: 0px 0px 0px 1.5rem;
+  margin-bottom: 1rem;
+}
+
+li {
+  margin-bottom: 0.25rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  body, main {
+    color: #e5e7eb;
+    background-color: #111827;
+  }
+  header, blockquote, #post-index time, #post-index p {
+    color: #a8b3c5;
+  }
+  a {
+    color: #7dd3fc;
+  }
+  code, pre, th {
+    background-color: #1f2937;
+  }
+  h2, blockquote, hr, th, td, #post-index li {
+    border-color: #475569;
+  }
+}
+
+@media (max-width: 40rem) {
+  body {
+    padding: 1.25rem 0.85rem 3rem 0.85rem;
+  }
+}
+
+@media (prefers-contrast: more) {
+  a {
+    text-decoration: underline 2px;
+  }
+}
+</style>
+</head>
+<body>
+<header><a href="https://adhithyan15.github.io/coding-adventures/blog/index.html">Coding Adventures</a></header>
+<main>
+<h1>One UI language, nine hosts</h1>
+<blockquote>
+<p><strong>How this post was written.</strong> AI coding agents drafted this post from the repository's own history: its commits, pull requests, specs and lessons. Its figures cite pull requests or reproducible commands. Adhithya Rajasekaran reviewed and approved it for publication.</p>
+</blockquote>
+<p>Mosaic is a small declarative language for describing a user interface. You write one component description, a compiler emits source code for a host, and a shared Rust core supplies the behaviour. This post covers what the nine hosts are (the number is less obvious than it sounds), the decision about what &quot;native&quot; means, the three apps built on it, and some of the places where hosts disagreed. Counts are as of <code>aa4440111d</code> on <code>main</code>.</p>
+<h2>Status first</h2>
+<p>Using the vocabulary from our portfolio spec (PF00 §2.1):</p>
+<ul>
+<li><strong>Mosaic itself: Ready.</strong> It works end to end and is tested in CI, but it is not packaged or published anywhere.</li>
+<li><strong>Trestle (the task app): Live.</strong> It has 21 GitHub releases, <code>task-app-v0.1.0</code> (2026-08-31) to <code>task-app-v0.5.15</code> (2026-10-29), and a continuously deployed web build.</li>
+<li><strong>Engram (spaced-repetition cards): Live.</strong> It has a deployed web build and four releases. Three are Mosaic builds: <code>engram-v0.3.0</code>, <code>v0.3.1</code> and <code>v0.4.0</code> (2026-09-01 to 2026-09-03). The first, <code>engram-v0.2.0</code> (2026-03-25), predates Mosaic and came from the earlier TypeScript app (PR #292).</li>
+<li><strong>Journal: Live as a web page only.</strong> <code>deploy-journal.yml</code> publishes it, and the releases listing below shows no <code>journal-v*</code> tag. A <code>release-journal.yml</code> exists but has not produced one.</li>
+<li><strong>Not done:</strong> the latest Trestle and Engram release notes say their macOS and Windows builds are unsigned, and Trestle's Linux archives are portable bundles, not signed packages. Signing is tracked in issue #13977 because it needs credentials the repository does not hold (<code>code/programs/mosaic/task-app/README.md</code>). No iOS or Android build is released.</li>
+</ul>
+<p>Release counts come from the last command in &quot;Check it yourself&quot;. The three web pages answered HTTP 200 when we requested <code>https://adhithyan15.github.io/coding-adventures/{task-app,journal,engram}/</code> on 2026-12-03.</p>
+<h2>The language</h2>
+<p>The design is <code>code/specs/UI00-mosaic.md</code> (PR #498, merged 2026-04-04). A <code>.mosaic</code> file declares a component tree with named, typed slots. It is never interpreted at runtime. A compiler emits readable, checked-in code for the target, using the same &quot;.tokens and .grammar, then a compiler&quot; pattern as the rest of the repository. The PR lists a closed grammar and no <code>eval</code> among its design decisions.</p>
+<p>The language later split into three files per component: <code>.mil</code> (interface, the slots and events), <code>.mll</code> (layout) and <code>.msl</code> (style). The component library lives in <code>code/packages/mosaic/</code> as <code>mosaic-pkg-*</code> packages (24 directories, including two <code>mosaic-std-*</code> packages).</p>
+<p>The backends were kept small. PRs #3619 and #3700 split a kernel of primitives from &quot;userland&quot; components. #3700 rewrote the WinUI backend spec around a 15-primitive kernel (<code>Box</code>, <code>Row</code>, <code>Column</code>, <code>Text</code>, <code>HostInput</code>, <code>HostButton</code>, <code>HostScroll</code> and so on), with a data grid becoming a package. The kernel has since grown: PR #4136 (the <code>HostTable</code> family, with an accessibility and RTL contract per backend) planned a growth from 21 to 27 primitives. On current <code>main</code>, <code>KERNEL_PRIMITIVES</code> in <code>code/packages/rust/mosaic-package-resolver/src/lib.rs</code> lists 35 tags, counting <code>Else</code>, which the resolver treats as a tag of its own.</p>
+<h2>Which nine?</h2>
+<p>Checked against the code, there are two defensible lists of nine that differ by one entry.</p>
+<ol>
+<li><strong>The package builder's list.</strong> <code>Backend::ALL</code> in <code>code/packages/rust/mosaic-package-artifact-builder/src/lib.rs</code> is an array of nine: React, Electron, SwiftUI, Qt, WebComponent, HTML, XAML, Flutter, Compose. Electron is not a separate emitter. Its component artifacts reuse React's <code>.tsx</code> and the project shell adds Electron main and preload files.</li>
+<li><strong>The emitter crates.</strong> <code>git ls-tree --name-only origin/main code/packages/rust/ | grep mosaic-emit-</code> gives nine crates: compose, flutter, html, paint, qt, react, swiftui, webcomponent, xaml. Paint turns a component into PNG bytes through the Paint VM. It has no <code>Backend::ALL</code> entry.</li>
+</ol>
+<p><code>mosaic-compile</code>'s pipeline mode takes the second set. Its backend check is derived from <code>Backend::ALL</code> minus Electron, plus the literal <code>&quot;paint&quot;</code> (<code>code/packages/rust/mosaic-compile/src/main.rs</code>). So there are ten distinct target names across the two lists. The &quot;nine&quot; in PR #20592 (the gallery) is list 1. The &quot;nine&quot; in the task app's own completion spec is list 2.</p>
+<p>Three of list 2 do not ship. Trestle's README is explicit that its static HTML snapshot, Web Components parity bundle and Paint goldens are CI-only. They add no release artifact, and &quot;the Paint snapshots do not claim a Paint host or interaction support&quot;. Two of those, HTML and Paint, are snapshots rather than hosts. That leaves six targets that ship in Trestle's releases: React (web), Qt, Flutter, Compose Desktop, SwiftUI on macOS and WinUI/XAML.</p>
+<p>One more qualifier: <code>compose</code> began as Compose Desktop, and the completion spec still says &quot;Android has no Mosaic backend on <code>main</code>&quot;. That is out of date. Under UI89 (<code>code/specs/UI89-mobile-targets.md</code>) the Compose build also writes an Android project: CI builds a Trestle debug APK (<code>ci.yml</code>) and runs Engram on an x86_64 emulator (<code>engram-app/README.md</code>). iOS builds launch on iPhone and iPad simulators (PRs #16035, #16041, #16144). Neither mobile platform has a signed device build or a release artifact.</p>
+<p>The #20592 gallery shows this concretely. It renders <code>mosaic-pkg-card</code> source beside the output of the real <code>mosaic-compile pkg</code> for all nine package backends. The generator exits non-zero if any backend yields no source, and the deploy workflow asserts nine panes in the built site. Live previews exist for html and webcomponent only.</p>
+<h2>What &quot;native&quot; was decided to mean</h2>
+<p>On 2026-05-31, PR #4671 amended the platform review (UI33-S2, #4666) with words worth quoting in full, since they shaped the project: &quot;I am not trying to build pixel-perfect UI in every platform. I am trying to native UI for each platform.&quot;</p>
+<p>The consequences it spelled out were concrete. It dropped the idea of using one adopted cross-platform stack (Compose Multiplatform for mobile) because that renders Material widgets on iOS. It named five tier-1 native-widget emitters (React DOM, SwiftUI, Jetpack Compose, WinUI XAML, HTML) and put Flutter and Qt in &quot;tier 2&quot;.</p>
+<p>Reality has since moved past that table. Qt and Flutter are not second-class in the shipped product: Trestle's CI gates both, along with Compose Desktop and SwiftUI on macOS, under a strict <code>native-complete</code> profile with zero degradations, and launches the installed app without an injected runtime path (<code>task-app/README.md</code>). The tier table was a plan, and the product's gates describe what exists.</p>
+<h2>The shared core</h2>
+<p>The behaviour does not live in the generated UI. <code>mosaic-app-runtime</code> defines a <code>MosaicApp</code> trait. An app implements it once in Rust, and generated hosts send semantic events and receive revisioned props. The runtime rejects a second startup and duplicate, stale or skipped event sequence numbers. It reaches hosts two ways: <code>mosaic-app-capi</code>, a C ABI that Swift, Kotlin/JNI, Dart FFI, C# and Qt/C++ bindings use, and <code>mosaic-app-wasm</code> for the browser. <code>mosaic-app-conformance</code> is a fixture app that host bindings execute against the real ABI, so a passing Trestle launch cannot mask a broken binding.</p>
+<h2>What was hard</h2>
+<p><strong>Gates that asserted text, not behaviour.</strong> PR #13926 opens: <code>mosaic-emit-react</code> had 215 passing tests and none of them built the project it emitted. A Vite config with no <code>base</code> passed every test and shipped in <code>engram-v0.3.0</code> as a bundle that only worked at the root of a domain. The gate serves the built bundle from a nested path, derives what to fetch from <code>index.html</code>, and scans built JavaScript for root-absolute literals that name files in the bundle. Serving alone cannot catch a request for <code>/engram_engine.wasm</code> when the file is also present at the relative path. It rejects the published v0.3.0 bundle, and accepts v0.3.1. Then PR #14484 ran the same verifier against Trestle for the first time and it failed: <code>boot()</code> fetched <code>/task_engine.wasm</code> from an absolute path. It was fixed in the same PR that began deploying Trestle.</p>
+<p><strong>A deploy that reported success and served 404.</strong> The header of <code>deploy-journal.yml</code> records that the earlier Journal workflow published a Pages artifact on a site built from the <code>gh-pages</code> branch, so <code>/journal/</code> &quot;was never served ... while every run reported success.&quot;</p>
+<p><strong>One layout vocabulary, four host surprises.</strong> <code>HostNavigationSplit</code> is a window-shell container. PR #18458 recorded what happens when it sits inside a vertical <code>HostScroll</code>: Compose throws <code>Size(984 x 2147483647) is out of range</code>, and SwiftUI's <code>NavigationSplitView</code> measured 0 points tall in a probe, against 776 without the scroll view. Every package gate was green: no CI test opened that view. In Qt, binding a layout to its parent spreads spare room between children instead of packing them at the start (lesson <code>a-qt-layout-given-spare-room-with-no-growing-child-spreads-it</code>, PR #18481). In SwiftUI, a hidden <code>keyboardShortcut</code> button did not fire while a <code>TextEditor</code> was first responder, and the repair used <code>onKeyPress</code>. Both were found by driving a real editor from a small <code>swiftc</code> probe program, not by review (lesson <code>a-hidden-swiftui-keyboardshortcut-button-does-not-fire-while-a-texteditor-is</code>, PR #17798).</p>
+<p><strong>Names.</strong> An emitted Qt component named <code>Button</code> collides with <code>QtQuick.Controls.Button</code>, and the imported module wins over the same-directory file. A consumer gets the platform button and an error like <code>Cannot assign to non-existent property &quot;variant&quot;</code>, or, if only shared properties are set, the wrong widget with no error (lesson <code>mosaic-qt-output-component-names-collide-with-qtquick-controls-and-the-module</code>, verified there on Qt 6.8.1). The lesson says not to rename the Qt type to <code>MosaicButton</code>: the MIL component name is the cross-backend contract that all the other emitters use verbatim. The consumer must use a namespaced import instead. A subtler one: a layout expression comparing a kebab-case slot (<code>item[0] == selected-outline-key</code>) passed every compile stage, then Swift and Kotlin read <code>selected - outline - key</code> as subtraction (lesson <code>a-mosaic-layout-expression-comparing-a-kebab-case-slot-compiles-to-subtraction</code>, PR #15962).</p>
+<p><strong>A hand-written override that broke the build.</strong> Engram's README records that its Flutter host once overrode the generated one with a 730-line hand-written binding. It defined <code>load()</code> but not <code>loadRequired()</code>, so <code>flutter analyze</code> failed on the emitted project. Nothing caught it because Engram was not in that lane's acceptance set.</p>
+<h2>Measuring where each host stands</h2>
+<p>PR #13971 (2026-09-02) did something simple: it counted. Reading <code>ci.yml</code>, the release workflow and every emitter crate for task-app references, it found six backends gated and shipped, and three (html, webcomponent, paint) with zero coverage. Earlier work on portable input labels had touched the html and webcomponent emitters but drove them from emitter-local fixtures, so they read as covered without ever running the app.</p>
+<p>By the README on <code>main</code> today, all nine have task-app-level coverage: HTML has a structural snapshot gate, Web Components a real-engine interactive parity gate, and Paint reviewed light/dark PNG goldens (issue #16151). The same README keeps a ratchet of known style drops per backend and calls it explicit debt, not a claim of visual completeness. The ceilings in <code>STYLE_DROP_BASELINES</code> (<code>code/scripts/taskapp_native_control_contract.py</code>) sum to 29 XAML, 57 SwiftUI, 40 Compose, 77 Qt and 69 Flutter drops on current <code>main</code>. A new property or an increase fails CI. The README's own Qt figure, 81, predates later fixes.</p>
+<h2>What is not done</h2>
+<ul>
+<li>The Qt host does not scroll in Engram (README: &quot;its emitter does not bound the <code>ScrollView</code>&quot;).</li>
+<li>Journal's README lists the desktop SwiftUI launch and the Flutter and XAML lanes as &quot;Not yet&quot;.</li>
+<li>The current Trestle and Engram desktop builds are unsigned, and the iOS and Android builds run only in CI.</li>
+<li>The <code>mosaic-compile</code> README still describes four backends. It is stale, and the code is the source of truth.</li>
+<li>Most of the correctness evidence is CI launches and golden files. None of it is a machine-checked proof.</li>
+</ul>
+<h2>Check it yourself</h2>
+<pre><code class="language-sh">git ls-tree --name-only origin/main code/packages/rust/ | grep mosaic-emit-
+grep -n &quot;pub const ALL&quot; -A 12 code/packages/rust/mosaic-package-artifact-builder/src/lib.rs
+gh api &quot;repos/adhithyan15/coding-adventures/releases?per_page=100&quot; --paginate \
+  --jq '.[].tag_name' | grep -E '^(task-app|engram|journal)'
+</code></pre>
+<p>The first two commands give the two lists of nine. The third lists the releases for the three apps. If a claim here does not trace to a PR, a path or one of these commands, please treat it as unverified.</p>
+</main>
+</body>
+</html>

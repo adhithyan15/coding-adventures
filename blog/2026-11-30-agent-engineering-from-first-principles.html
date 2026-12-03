@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agent engineering from first principles</title>
+<meta name="description" content="What happens when agents work from versioned specifications and assemble components whose behaviour can be checked independently? A short tour of the contracts, checks and records that hold the repository together.">
+<link rel="canonical" href="https://adhithyan15.github.io/coding-adventures/blog/2026-11-30-agent-engineering-from-first-principles.html">
+<link rel="alternate" type="application/rss+xml" title="Coding Adventures RSS" href="https://adhithyan15.github.io/coding-adventures/blog/rss.xml">
+<link rel="alternate" type="application/atom+xml" title="Coding Adventures Atom" href="https://adhithyan15.github.io/coding-adventures/blog/atom.xml">
+<meta name="color-scheme" content="light dark">
+<style>
+html {
+  text-align: center;
+}
+
+body {
+  display: inline-block;
+  max-width: 72ch;
+  text-align: start;
+  font-family: ui-sans-serif, system-ui, "-apple-system", BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 1rem;
+  line-height: 1.65;
+  color: #1f2937;
+  background-color: #ffffff;
+  padding: 2rem 1.25rem 4rem 1.25rem;
+}
+
+main {
+  max-width: 72ch;
+}
+
+header {
+  max-width: 72ch;
+  margin-bottom: 2rem;
+  color: #64748b;
+  font-size: 0.9rem;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  line-height: 1.2;
+  font-weight: 650;
+  margin-top: 2rem;
+  margin-bottom: 1rem;
+}
+
+h1 {
+  font-size: 2.25rem;
+  margin-top: 0px;
+}
+
+h2 {
+  font-size: 1.55rem;
+  border-bottom: 1px solid #cbd5e1;
+  padding: 0px 0px 0.35rem 0px;
+}
+
+p {
+  margin-bottom: 1rem;
+}
+
+a {
+  color: #2563eb;
+  text-decoration: underline 1px;
+}
+
+strong {
+  font-weight: 650;
+}
+
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9em;
+  padding: 0.15em 0.35em 0.15em 0.35em;
+  background-color: #f1f5f9;
+  border-radius: 5px;
+}
+
+pre {
+  font-size: 0.9rem;
+  line-height: 1.5;
+  padding: 1rem 1rem 1rem 1rem;
+  background-color: #f1f5f9;
+  border-radius: 9px;
+}
+
+pre code {
+  padding: 0px 0px 0px 0px;
+  background-color: transparent;
+  border-radius: 0px;
+}
+
+blockquote {
+  color: #64748b;
+  padding: 0.25rem 1rem 0.25rem 1rem;
+  border-left: 4px solid #cbd5e1;
+}
+
+@media (prefers-color-scheme: dark) {
+  body, main {
+    color: #e5e7eb;
+    background-color: #111827;
+  }
+  header, blockquote, #post-index time, #post-index p {
+    color: #a8b3c5;
+  }
+  a {
+    color: #7dd3fc;
+  }
+  code, pre, th {
+    background-color: #1f2937;
+  }
+  h2, blockquote, hr, th, td, #post-index li {
+    border-color: #475569;
+  }
+}
+
+@media (max-width: 40rem) {
+  body {
+    padding: 1.25rem 0.85rem 3rem 0.85rem;
+  }
+}
+
+@media (prefers-contrast: more) {
+  a {
+    text-decoration: underline 2px;
+  }
+}
+</style>
+</head>
+<body>
+<header><a href="https://adhithyan15.github.io/coding-adventures/blog/index.html">Coding Adventures</a></header>
+<main>
+<h1>Agent engineering from first principles</h1>
+<blockquote>
+<p><strong>How this post was written.</strong> AI coding agents drafted this post from the repository's own history: its commits, pull requests, specs and lessons. Its figures cite pull requests or reproducible commands. Adhithya Rajasekaran reviewed and approved it for publication.</p>
+</blockquote>
+<p>Coding Adventures began on 18 March 2026 (commit <code>f5bc074e31</code>) as a way to
+learn how a computer fits together by rebuilding its layers. It also became the
+place where we work out how agents should build software. The working habits
+appeared early. The first commit added a file of working instructions for
+agents and an empty lessons log. The first lesson followed the same day
+(<code>42e40fb358</code>), and so did a directed-graph library, BUILD files, a build tool
+and CI (PR #9). Within the first week, PR #202 added a skill for monitoring a
+pull request's CI and PR #205 added a separate pre-push security review.</p>
+<h2>Define the interfaces</h2>
+<p>The most reusable result of a small experiment is often its contract. A JSON
+file says which commands, flags and arguments a tool accepts, and CLI Builder
+turns it into parsing, validation and help (<code>code/packages/go/cli-builder/README.md</code>).
+The benchmark runner embeds its contract,
+<code>code/programs/go/benchmark-tool/benchmark-tool.json</code>, with <code>go:embed</code> and
+hands it to the Go CLI Builder. The Adj-Lang driver does the same in Rust.</p>
+<p>Languages get the same treatment. A <code>.tokens</code> file defines vocabulary, a
+<code>.grammar</code> file defines structure, and the grammar tools compile them into data
+a lexer and parser consume. The Go and Rust JSON parsers carry grammar data
+generated from <code>code/grammars/json/json.grammar</code>, and the Python JSON lexer is
+compiled from <code>json.tokens</code>. Warrant's surface syntax lives in
+<code>code/grammars/warrant/</code> and goes through the same compiler. That directory's
+README is candid about the limit: a few version-1 rules the grammar cannot
+express are enforced by a hand-written parser layer.</p>
+<h2>Check the decisions</h2>
+<p>Adj-Lang applies the principle to reasoning. <code>adj-lang-cli</code> reads a rulebook
+and observations, runs the reasoner without any model calls, and prints a
+decision plus a proof trail in which every step cites its source. A second
+binary, <code>adj-verify</code>, re-executes the work instead of trusting the trail: it
+re-unifies facts, re-runs negated subgoals and re-multiplies every log-odds
+contribution. It reports two verdicts. <code>verified</code> means every step
+re-executed. <code>fully_verified</code> also requires every quoted span to match a
+pinned source snapshot. The README states that the current standard library
+records source labels rather than pinned spans, so today it reports
+<code>verified: true, fully_verified: false</code>
+(<code>code/packages/rust/adj-lang-cli/README.md</code>). Adjudication is at Research
+status in our portfolio vocabulary (PF00 §2.2).</p>
+<p>A runnable Warrant source showcase is being added separately. We will link it
+once it is on main.</p>
+<h2>Compose working products</h2>
+<p>The IRC architecture spec (PR #651, April 2026) names the pattern a Russian
+Nesting Doll: each layer exposes a stable interface to the layer above, so a
+deeper implementation can replace it without touching the application logic
+(<code>code/specs/irc-architecture.md</code>). Its end goal, an IRC server on bare metal,
+is a design target in that spec.</p>
+<p>Venture applies the idea to a browser. <code>venture-browser-core</code>, in Rust, owns
+navigation and the URL-to-paint pipeline. A shared Mosaic package authors the
+chrome once, and each native host supplies only the page surface
+(<code>code/programs/mosaic/venture-browser/README.md</code>). Venture is a Prototype.
+Its one prerelease, <code>venture-v0.9.1</code>, publishes <code>SHA256SUMS</code>, generated
+projects and Linux, macOS and Windows archives. It ships libraries and host
+projects to build, not a ready-to-run browser (PF00 §S6c). Trestle, the task app, is Live: release
+<code>task-app-v0.5.15</code> carries a release manifest, <code>SHA256SUMS</code>, and bundles for
+Linux, macOS, Windows and the web.</p>
+<h2>Limit what each layer can do</h2>
+<p>Replaceable components make it easier to see where authority belongs. Kiln's
+Linux sandbox builds a new root from an allowlist (read-only host tool paths,
+the writable checkout, fresh empty temporary directories) and runs the step in
+an empty network namespace. Its
+trace classifier records which paths a step observed and lists every reason a
+trace cannot be trusted (<code>code/programs/go/kiln/README.md</code>, sections &quot;Sandbox&quot;
+and &quot;Trace classification&quot;). Kiln is still a Prototype: it has no native
+<code>build</code> command yet (<code>code/specs/KILN-BACKLOG.md</code>).</p>
+<p>Forme's landing-page workflow splits the same way.
+<code>.github/workflows/deploy-root.yml</code> builds with <code>contents: read</code> and writes
+<code>CHECKSUMS.sha256</code> over the output. A separate job, which runs only on pushes
+to main, holds <code>contents: write</code>, checks the artifact with <code>sha256sum -c</code>, and
+publishes to the root of the Pages branch while preserving the sub-app
+directories.</p>
+<h2>Close the loop with lessons</h2>
+<p>Lessons record what went wrong, what the fix was and what to do differently
+(the template in <code>code/scripts/lessons.py</code>). The repository's agent
+instructions tell every agent to read <code>lessons.d/_meta.md</code> and the categories their work touches before
+implementing. The log started as a single <code>lessons.md</code>. Because every branch
+appended to it, concurrent PRs kept conflicting on it and auto-merge stalled.
+PR #15145 (merged 14 September 2026) split the 640 KB file into one file per
+lesson, 502 at the time. As of <code>f3807c8a39</code> there are 2,416:</p>
+<pre><code class="language-sh">git ls-tree -r --name-only origin/main lessons.d/ | grep -v _meta.md | grep -c '\.md$'
+</code></pre>
+<p>Those files, read beside the PR and CI history, show how the workflow changed
+from one experiment to the next.</p>
+</main>
+</body>
+</html>

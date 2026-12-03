@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>When a spec test suite beats nearly 500 unit tests</title>
+<meta name="description" content="Our WebAssembly crates had 498 unit tests. The official spec testsuite then led us to three interpreter bugs that none of them had caught. Here is what the numbers were and what we changed.">
+<link rel="canonical" href="https://adhithyan15.github.io/coding-adventures/blog/2026-12-17-a-spec-test-suite-beats-500-unit-tests.html">
+<link rel="alternate" type="application/rss+xml" title="Coding Adventures RSS" href="https://adhithyan15.github.io/coding-adventures/blog/rss.xml">
+<link rel="alternate" type="application/atom+xml" title="Coding Adventures Atom" href="https://adhithyan15.github.io/coding-adventures/blog/atom.xml">
+<meta name="color-scheme" content="light dark">
+<style>
+html {
+  text-align: center;
+}
+
+body {
+  display: inline-block;
+  max-width: 72ch;
+  text-align: start;
+  font-family: ui-sans-serif, system-ui, "-apple-system", BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 1rem;
+  line-height: 1.65;
+  color: #1f2937;
+  background-color: #ffffff;
+  padding: 2rem 1.25rem 4rem 1.25rem;
+}
+
+main {
+  max-width: 72ch;
+}
+
+header {
+  max-width: 72ch;
+  margin-bottom: 2rem;
+  color: #64748b;
+  font-size: 0.9rem;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  line-height: 1.2;
+  font-weight: 650;
+  margin-top: 2rem;
+  margin-bottom: 1rem;
+}
+
+h1 {
+  font-size: 2.25rem;
+  margin-top: 0px;
+}
+
+h2 {
+  font-size: 1.55rem;
+  border-bottom: 1px solid #cbd5e1;
+  padding: 0px 0px 0.35rem 0px;
+}
+
+p {
+  margin-bottom: 1rem;
+}
+
+a {
+  color: #2563eb;
+  text-decoration: underline 1px;
+}
+
+strong {
+  font-weight: 650;
+}
+
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9em;
+  padding: 0.15em 0.35em 0.15em 0.35em;
+  background-color: #f1f5f9;
+  border-radius: 5px;
+}
+
+pre {
+  font-size: 0.9rem;
+  line-height: 1.5;
+  padding: 1rem 1rem 1rem 1rem;
+  background-color: #f1f5f9;
+  border-radius: 9px;
+}
+
+pre code {
+  padding: 0px 0px 0px 0px;
+  background-color: transparent;
+  border-radius: 0px;
+}
+
+blockquote {
+  color: #64748b;
+  padding: 0.25rem 1rem 0.25rem 1rem;
+  border-left: 4px solid #cbd5e1;
+}
+
+ul, ol {
+  padding: 0px 0px 0px 1.5rem;
+  margin-bottom: 1rem;
+}
+
+li {
+  margin-bottom: 0.25rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  body, main {
+    color: #e5e7eb;
+    background-color: #111827;
+  }
+  header, blockquote, #post-index time, #post-index p {
+    color: #a8b3c5;
+  }
+  a {
+    color: #7dd3fc;
+  }
+  code, pre, th {
+    background-color: #1f2937;
+  }
+  h2, blockquote, hr, th, td, #post-index li {
+    border-color: #475569;
+  }
+}
+
+@media (max-width: 40rem) {
+  body {
+    padding: 1.25rem 0.85rem 3rem 0.85rem;
+  }
+}
+
+@media (prefers-contrast: more) {
+  a {
+    text-decoration: underline 2px;
+  }
+}
+</style>
+</head>
+<body>
+<header><a href="https://adhithyan15.github.io/coding-adventures/blog/index.html">Coding Adventures</a></header>
+<main>
+<h1>When a spec test suite beats nearly 500 unit tests</h1>
+<blockquote>
+<p><strong>How this post was written.</strong> AI coding agents drafted this post from the repository's own history: its commits, pull requests, specs and lessons. Its figures cite pull requests or reproducible commands. Adhithya Rajasekaran reviewed and approved it for publication.</p>
+</blockquote>
+<p>Our WebAssembly interpreter (<code>wasm-execution</code>, with <code>wasm-runtime</code> around
+it) had a healthy-looking test suite. Then we pointed the official
+WebAssembly spec testsuite at it, and it led us to three
+correctness bugs that the unit tests had never shown us. This post is about
+that episode (PR #11366), how many unit tests there really were,
+and the smaller echoes of the same pattern elsewhere in the repository.</p>
+<h2>How many unit tests was it, really?</h2>
+<p>The working title said 500. We measured instead of trusting it. The parent
+of the PR's merge commit is <code>bcc9d6def6</code>. At that commit, counting <code>#[test]</code>
+attributes across every Rust crate whose directory starts with <code>wasm-</code>:</p>
+<pre><code class="language-sh">git grep -h -c '#\[test\]' bcc9d6def6 -- 'code/packages/rust/wasm-*' \
+  | awk '{s+=$1} END{print s}'
+# 498
+</code></pre>
+<p>So 498, across eleven crates: close to 500 but not 500, which is why the
+title says &quot;nearly&quot;. Two caveats. First, that is every <code>wasm-*</code> crate,
+including the LEB128 codec, the type definitions and a four-test simulator. The three crates #11366
+touched (<code>wasm-execution</code>, <code>wasm-runtime</code>, <code>wasm-conformance</code>) held 247 of
+them. Second, a count of <code>#[test]</code> attributes is not a count of
+independent behaviours; it says nothing about which ones matter. We use it
+only to show the suite was not thin.</p>
+<h2>What the spec testsuite did</h2>
+<p>Two PRs merged earlier the same day had built the means to ask the question. PR
+#11132 vendored 48 <code>.wast</code> files from the official <code>WebAssembly/testsuite</code>
+repository, pinned at commit <code>28864811cf03</code> and re-fetchable by script. PR
+#11146 added the <code>wasm-conformance</code> crate, which runs them and grades each
+directive. That crate's README gives the reason for the whole effort: every
+earlier claim about the interpreter's coverage (&quot;the complete WASM
+instruction set&quot;, &quot;~182 instruction handlers&quot;) &quot;was self-reported by the
+crate's own doc comments, never independently verified&quot;.</p>
+<p>The first baseline, in PR #11146's description, was <code>assert_return</code>
+11518 of 12238 (94.1%), measured on the 32 of 48 files that parsed. Running
+the real corpus also found five bugs in the WAT parser, which had its own
+hand-written unit tests. Before #11146 merged, one of its own commits
+(<code>56aecdd46d</code>) fixed three float bugs in <code>wasm-execution</code> that the baseline
+had exposed; its message says the <code>min</code>/<code>max</code> NaN fix alone moved
+<code>assert_return</code> from 94.1% to 98.3%.</p>
+<p>By the time #11366 started, the committed baseline stood at
+12,030 of 12,238 passing <code>assert_return</code> directives (<code>git show bcc9d6def6:code/packages/rust/wasm-conformance/tests/fixtures/testsuite-status.json</code>),
+with 208 failures (the one PR in between, #11346, had traded two passes for
+a call-depth guard). The PR's own description called them &quot;real failures, not
+opcode-coverage gaps&quot;: the interpreter got wrong results, including spurious
+traps, for programs it claimed to support. Reading the failures led to three root causes.</p>
+<p><strong>A function body is an implicit outer block.</strong> In WebAssembly a bare
+top-level <code>(br 0)</code> means &quot;return&quot;. The interpreter had no label on its label
+stack to resolve it against, so it trapped with &quot;branch target N out of
+range&quot;. The fix pushes an implicit label at call entry, and it had to be
+applied in two separate call-entry code paths, because the crate had two
+independent dispatch loops.</p>
+<p><strong><code>call_indirect</code> checked the wrong index space.</strong> The instruction's
+immediate indexes the module's type section. The interpreter compared the
+callee against a table indexed by function number. The crate's changelog counts &quot;~40 hand-built
+single/few-function unit-test modules&quot;. We think, but have not proved, that in tiny
+modules the two index spaces happen to agree, which would explain why they
+never showed it. The real corpus, with
+many functions sharing types, hit it &quot;across dozens of real testsuite
+cases&quot;.</p>
+<p><strong>A trap erased the instance.</strong> <code>wasm-runtime</code>'s <code>call_engine</code> used <code>?</code> to
+return early on a trap, before writing the engine's memory, tables and host
+functions back onto the long-lived instance. The first trap, including an
+intentional <code>assert_trap</code>, silently broke every later call on that
+instance.</p>
+<p>The PR's security review then found the same pattern one layer inward:
+<code>WasmExecutionEngine::call_function</code> also moved its host-function table out
+of the engine and skipped restoring it on a trap. Because <code>wasm-runtime</code>
+wires its WASI imports through that field, any instance that trapped once
+would have lost all of them. That was fixed in the same PR, and the review's
+second round found no third occurrence.</p>
+<p>The result: <code>assert_return</code> went from 12030 of 12238 to 12169 of 12238
+(98.3% to 99.4%), closing 139 of the 208 failures. This is not a clean
+story. 69 failures remained, and the PR description lists four new backlog items
+(WASM11 to WASM14) for the distinct bugs it had found but not fixed.</p>
+<h2>What the unit tests were and were not</h2>
+<p>The PR added 211 lines of regression tests for the execution crate and 74 for
+the runtime (<code>wasm07_regression.rs</code> in each). The PR's test plan reports the first two test results moving from 173 to
+178 and from 32 to 34. So the unit suite did grow, and each of the seven new
+tests is named after one of the bugs. That is the point we want to be careful about: these tests exist
+because the corpus found the bugs first. None of the 498 had caught them.</p>
+<p>We do not claim the unit tests were bad. They checked what their authors
+imagined. The spec testsuite checks what the specification authors imagined,
+which is a different and, for a conformance claim, more relevant set. The
+two do not substitute for each other. The unit tests also localise a failure far
+better than &quot;a directive in <code>func.wast</code> returned the wrong value&quot;.</p>
+<h2>The same pattern, elsewhere in the repository</h2>
+<p>The lessons directory records several smaller versions of this episode.</p>
+<ul>
+<li><strong>A normaliser that agreed with us.</strong> In <code>html-lexer</code>, the script that
+converts upstream html5lib tests rewrote four expectations to match the
+lexer's output. The conformance suite passed. The defect surfaced
+only as 31 failures in <code>html-tree-builder</code>. The lesson
+(<code>a-fixture-normalizer-must-not-rewrite-upstream-expectations-to-match-current-out</code>,
+added with #16056) is that a normaliser may change names and formats,
+never outcomes.</li>
+<li><strong>A pass list that was right for the wrong reason.</strong> A test262 case sat on
+the JavaScript parse gate's expected list although the lexer did not
+support the feature; it &quot;passed&quot; because of a misparse. The fix, #17914,
+went into the lexer (lesson
+<code>a-test262-pass-list-can-hold-tests-that-pass-only-because-the</code>).</li>
+<li><strong>A gate that counted what we stopped rejecting.</strong> After #19068 taught the
+JavaScript grammar to parse object-method shorthand and async functions,
+the test262 gate reported 264 regressions. Most (245) were negative tests
+that had &quot;passed&quot; only because the old grammar refused that syntax outright. The fix,
+#19103, added the missing early errors. The lesson
+(<code>a-parser-change-that-accepts-more-syntax-must-ship-its-early-errors</code>)
+also records that the gate was not a required check, and four PRs merged
+over it.</li>
+</ul>
+<p>The last two show the same fact from the opposite side: an external corpus
+is only worth what its pass list honestly records. A list that can be
+satisfied accidentally is another kind of self-report.</p>
+<h2>What the repository does now</h2>
+<p>As of <code>aa4440111d</code> on main:</p>
+<ul>
+<li>The vendored corpus has grown from 48 to 257 files in the committed
+baseline (<code>testsuite-status.json</code>). The corpus <code>NOTICE</code> and
+<code>fetch_testsuite.py</code> still name a single pinned upstream commit.</li>
+<li>That file's aggregate records 52,600 <code>assert_return</code> passes and 0 failures,
+with 164 marked <code>not_yet_supported</code>, plus 2,642 <code>assert_invalid</code> and 1,828
+<code>assert_malformed</code> passes. The <code>not_yet_supported</code> buckets are real: 120
+and 112 respectively for those two kinds. &quot;Zero failures&quot; means zero graded
+failures, not full coverage.</li>
+<li>One data-driven test, <code>tests/testsuite_conformance.rs</code>, fails on any drift
+from the baseline, in either direction. An improvement has to be a
+reviewed commit that regenerates the file.</li>
+<li>The same <code>git grep</code> count gives 2,153 <code>#[test]</code> attributes across the
+<code>wasm-*</code> crates on main now, against 498 then. The unit suite did not stop growing.</li>
+</ul>
+<p>In the status vocabulary we are publishing (PF00 section 2.1), the planned
+label for <code>wasm-runtime</code> is Prototype with the Conformance badge, which means checked against an external corpus. That
+is as far as the evidence goes. It is not Kernel-checked, and nothing here
+says it is as complete as a production engine. The <code>wasm-conformance</code> README describes that crate as Phase A of a
+wasmtime-parity arc; the baseline's <code>not_yet_supported</code> rows are part of
+what that would still need.</p>
+<h2>How to check any of this yourself</h2>
+<pre><code class="language-sh">git show d331f19859 --stat
+cargo test -p wasm-conformance
+cargo run --bin wasm_conformance_report -p wasm-conformance
+</code></pre>
+<p>The first shows the merge commit of #11366. The second is the drift gate.
+The third prints the live pass rates, directive kind by directive kind.</p>
+</main>
+</body>
+</html>

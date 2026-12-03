@@ -5,7 +5,63 @@
     <link>https://adhithyan15.github.io/coding-adventures/blog/index.html</link>
     <description>Small systems, built from first principles.</description>
     <language>en-US</language>
-    <lastBuildDate>Wed, 09 Dec 2026 00:00:00 +0000</lastBuildDate>
+    <lastBuildDate>Thu, 17 Dec 2026 00:00:00 +0000</lastBuildDate>
+    <item>
+      <title>When a spec test suite beats nearly 500 unit tests</title>
+      <link>https://adhithyan15.github.io/coding-adventures/blog/2026-12-17-a-spec-test-suite-beats-500-unit-tests.html</link>
+      <guid isPermaLink="true">https://adhithyan15.github.io/coding-adventures/blog/2026-12-17-a-spec-test-suite-beats-500-unit-tests.html</guid>
+      <description>Our WebAssembly crates had 498 unit tests. The official spec testsuite then led us to three interpreter bugs that none of them had caught. Here is what the numbers were and what we changed.</description>
+      <pubDate>Thu, 17 Dec 2026 00:00:00 +0000</pubDate>
+    </item>
+    <item>
+      <title>&quot;Post-mortem: the loop that stalled for twelve days&quot;</title>
+      <link>https://adhithyan15.github.io/coding-adventures/blog/2026-12-16-post-mortem-the-loop-that-stalled.html</link>
+      <guid isPermaLink="true">https://adhithyan15.github.io/coding-adventures/blog/2026-12-16-post-mortem-the-loop-that-stalled.html</guid>
+      <description>An autonomous agent loop working on our Closure Compiler port kept producing commits for days and merged nothing. A blameless timeline, the measured length of the stall (not the eight days we had been calling it), and the rules that changed.</description>
+      <pubDate>Wed, 16 Dec 2026 00:00:00 +0000</pubDate>
+    </item>
+    <item>
+      <title>The LLM decomposes, the engine decides, and the honest nulls</title>
+      <link>https://adhithyan15.github.io/coding-adventures/blog/2026-12-15-the-llm-decomposes-the-engine-decides.html</link>
+      <guid isPermaLink="true">https://adhithyan15.github.io/coding-adventures/blog/2026-12-15-the-llm-decomposes-the-engine-decides.html</guid>
+      <description>Adjudication is our research line on letting a language model turn text into a typed structure while a deterministic engine makes the decision. Here is the design, the measured gap on a small local model, and the results that went against us.</description>
+      <pubDate>Tue, 15 Dec 2026 00:00:00 +0000</pubDate>
+    </item>
+    <item>
+      <title>One UI language, nine hosts</title>
+      <link>https://adhithyan15.github.io/coding-adventures/blog/2026-12-14-one-ui-language-nine-hosts.html</link>
+      <guid isPermaLink="true">https://adhithyan15.github.io/coding-adventures/blog/2026-12-14-one-ui-language-nine-hosts.html</guid>
+      <description>Mosaic compiles one component description to nine host targets. Here is which nine, what &quot;native&quot; was decided to mean, the three apps built on it, and the places where hosts disagreed with each other.</description>
+      <pubDate>Mon, 14 Dec 2026 00:00:00 +0000</pubDate>
+    </item>
+    <item>
+      <title>Grammar files as Lego bricks</title>
+      <link>https://adhithyan15.github.io/coding-adventures/blog/2026-12-13-grammar-files-as-lego-bricks.html</link>
+      <guid isPermaLink="true">https://adhithyan15.github.io/coding-adventures/blog/2026-12-13-grammar-files-as-lego-bricks.html</guid>
+      <description>A lexer and a parser are data in this repository, not code. What that bought us across languages, what it cost, and which of the &quot;languages built from bricks&quot; really are.</description>
+      <pubDate>Sun, 13 Dec 2026 00:00:00 +0000</pubDate>
+    </item>
+    <item>
+      <title>Eight backends, one answer</title>
+      <link>https://adhithyan15.github.io/coding-adventures/blog/2026-12-12-eight-backends-one-answer.html</link>
+      <guid isPermaLink="true">https://adhithyan15.github.io/coding-adventures/blog/2026-12-12-eight-backends-one-answer.html</guid>
+      <description>One shared IR, fifteen language frontends and eight ways to execute it. The execution matrix asserts that every declared cell gives the known answer, and the bugs it caught are more instructive than its size.</description>
+      <pubDate>Sat, 12 Dec 2026 00:00:00 +0000</pubDate>
+    </item>
+    <item>
+      <title>A proof checker small enough to trust</title>
+      <link>https://adhithyan15.github.io/coding-adventures/blog/2026-12-11-a-proof-checker-small-enough-to-trust.html</link>
+      <guid isPermaLink="true">https://adhithyan15.github.io/coding-adventures/blog/2026-12-11-a-proof-checker-small-enough-to-trust.html</guid>
+      <description>We wrote our own checker for Lean 4&apos;s type theory and our own proof file format, and kept the kernel under a line budget. Here is what it checks, how big it is, what it assumes, and which proofs we do not have yet.</description>
+      <pubDate>Fri, 11 Dec 2026 00:00:00 +0000</pubDate>
+    </item>
+    <item>
+      <title>Evidence that computes itself</title>
+      <link>https://adhithyan15.github.io/coding-adventures/blog/2026-12-10-evidence-that-computes-itself.html</link>
+      <guid isPermaLink="true">https://adhithyan15.github.io/coding-adventures/blog/2026-12-10-evidence-that-computes-itself.html</guid>
+      <description>A claim about code is worth what the build can recompute. How a Warrant document, a manifest-derived assurance report and an independent oracle replaced a hand-written report, and how much of that is still unfinished.</description>
+      <pubDate>Thu, 10 Dec 2026 00:00:00 +0000</pubDate>
+    </item>
     <item>
       <title>92% of our dependency alerts came from the JavaScript toolchain</title>
       <link>https://adhithyan15.github.io/coding-adventures/blog/2026-12-09-why-were-replacing-electron.html</link>
@@ -68,6 +124,13 @@
       <guid isPermaLink="true">https://adhithyan15.github.io/coding-adventures/blog/2026-12-01-why-we-wrote-our-own-build-tool.html</guid>
       <description>One repository, up to eighteen language lanes per package, and a build tool that kept pull-request CI near five minutes until the repository outgrew it.</description>
       <pubDate>Tue, 01 Dec 2026 00:00:00 +0000</pubDate>
+    </item>
+    <item>
+      <title>Agent engineering from first principles</title>
+      <link>https://adhithyan15.github.io/coding-adventures/blog/2026-11-30-agent-engineering-from-first-principles.html</link>
+      <guid isPermaLink="true">https://adhithyan15.github.io/coding-adventures/blog/2026-11-30-agent-engineering-from-first-principles.html</guid>
+      <description>What happens when agents work from versioned specifications and assemble components whose behaviour can be checked independently? A short tour of the contracts, checks and records that hold the repository together.</description>
+      <pubDate>Mon, 30 Nov 2026 00:00:00 +0000</pubDate>
     </item>
     <item>
       <title>Hello, Forme</title>

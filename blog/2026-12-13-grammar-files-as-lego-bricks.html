@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Grammar files as Lego bricks</title>
+<meta name="description" content="A lexer and a parser are data in this repository, not code. What that bought us across languages, what it cost, and which of the &quot;languages built from bricks&quot; really are.">
+<link rel="canonical" href="https://adhithyan15.github.io/coding-adventures/blog/2026-12-13-grammar-files-as-lego-bricks.html">
+<link rel="alternate" type="application/rss+xml" title="Coding Adventures RSS" href="https://adhithyan15.github.io/coding-adventures/blog/rss.xml">
+<link rel="alternate" type="application/atom+xml" title="Coding Adventures Atom" href="https://adhithyan15.github.io/coding-adventures/blog/atom.xml">
+<meta name="color-scheme" content="light dark">
+<style>
+html {
+  text-align: center;
+}
+
+body {
+  display: inline-block;
+  max-width: 72ch;
+  text-align: start;
+  font-family: ui-sans-serif, system-ui, "-apple-system", BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 1rem;
+  line-height: 1.65;
+  color: #1f2937;
+  background-color: #ffffff;
+  padding: 2rem 1.25rem 4rem 1.25rem;
+}
+
+main {
+  max-width: 72ch;
+}
+
+header {
+  max-width: 72ch;
+  margin-bottom: 2rem;
+  color: #64748b;
+  font-size: 0.9rem;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  line-height: 1.2;
+  font-weight: 650;
+  margin-top: 2rem;
+  margin-bottom: 1rem;
+}
+
+h1 {
+  font-size: 2.25rem;
+  margin-top: 0px;
+}
+
+h2 {
+  font-size: 1.55rem;
+  border-bottom: 1px solid #cbd5e1;
+  padding: 0px 0px 0.35rem 0px;
+}
+
+p {
+  margin-bottom: 1rem;
+}
+
+a {
+  color: #2563eb;
+  text-decoration: underline 1px;
+}
+
+strong {
+  font-weight: 650;
+}
+
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9em;
+  padding: 0.15em 0.35em 0.15em 0.35em;
+  background-color: #f1f5f9;
+  border-radius: 5px;
+}
+
+pre {
+  font-size: 0.9rem;
+  line-height: 1.5;
+  padding: 1rem 1rem 1rem 1rem;
+  background-color: #f1f5f9;
+  border-radius: 9px;
+}
+
+pre code {
+  padding: 0px 0px 0px 0px;
+  background-color: transparent;
+  border-radius: 0px;
+}
+
+blockquote {
+  color: #64748b;
+  padding: 0.25rem 1rem 0.25rem 1rem;
+  border-left: 4px solid #cbd5e1;
+}
+
+ul, ol {
+  padding: 0px 0px 0px 1.5rem;
+  margin-bottom: 1rem;
+}
+
+li {
+  margin-bottom: 0.25rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  body, main {
+    color: #e5e7eb;
+    background-color: #111827;
+  }
+  header, blockquote, #post-index time, #post-index p {
+    color: #a8b3c5;
+  }
+  a {
+    color: #7dd3fc;
+  }
+  code, pre, th {
+    background-color: #1f2937;
+  }
+  h2, blockquote, hr, th, td, #post-index li {
+    border-color: #475569;
+  }
+}
+
+@media (max-width: 40rem) {
+  body {
+    padding: 1.25rem 0.85rem 3rem 0.85rem;
+  }
+}
+
+@media (prefers-contrast: more) {
+  a {
+    text-decoration: underline 2px;
+  }
+}
+</style>
+</head>
+<body>
+<header><a href="https://adhithyan15.github.io/coding-adventures/blog/index.html">Coding Adventures</a></header>
+<main>
+<h1>Grammar files as Lego bricks</h1>
+<blockquote>
+<p><strong>How this post was written.</strong> AI coding agents drafted this post from the repository's own history: its commits, pull requests, specs and lessons. Its figures cite pull requests or reproducible commands. Adhithya Rajasekaran reviewed and approved it for publication.</p>
+</blockquote>
+<p>&quot;Lego&quot; is only an analogy here: a small set of standard pieces (a token file, a grammar file, an engine that reads both) that snap together into things nobody designed the pieces for. This post tests how far that holds. The short version: the grammar files really are shared, the engines that read them are not, and one of the products often grouped under this idea uses a different mechanism.</p>
+<h2>The idea, and the count</h2>
+<p>A grammar-driven front end in this repository is two text files. A <code>.tokens</code> file lists the lexical rules (token names and patterns, skip rules, keywords). A <code>.grammar</code> file lists the syntax rules in an EBNF-like notation. A generic lexer and a generic parser read both, so a new language needs no new lexer or parser engine, only data and thin wrapper packages.</p>
+<p>As of <code>aa4440111d</code> on main, <code>code/grammars</code> contains:</p>
+<pre><code class="language-sh">git ls-tree -r --name-only origin/main code/grammars | grep -c '\.tokens$'   # 309
+git ls-tree -r --name-only origin/main code/grammars | grep -c '\.grammar$'  # 306
+</code></pre>
+<p>Those files sit in 63 top-level directories. The count overstates the number of distinct languages: one directory (<code>perl</code>) holds 238 of them across release versions, and C#, Java, F#, Python, ECMAScript and Haskell are each stored as a family of versioned pairs. The same two file formats describe JSON, CSS, TOML, XML, SQL, ALGOL 60, Prolog, Mermaid (34 <code>.grammar</code> files under <code>code/grammars/mermaid</code>), and a <code>strace</code> line format used by Kiln's tracer.</p>
+<p>The engine side is where the analogy bends. <code>lexer</code>, <code>parser</code> and <code>grammar-tools</code> each exist as a package in the same 15 language directories under <code>code/packages</code>. That is 15 implementations of the engine, not one engine called from 15 places. PR #42 shows what that cost on day one: its Elixir part says &quot;infrastructure built from scratch&quot; and ported the grammar-tools, lexer and parser packages in the same pull request as the JSON grammar. What is written once is the grammar, and what is re-implemented per lane is everything that reads it.</p>
+<h2>Each grammar forced an engine feature</h2>
+<p>JSON was the first one (PR #42, merged 2026-03-20). Its description lists 11 token types and 4 grammar rules, and one infrastructure fix: the lexer's escape handling needed <code>\b</code>, <code>\f</code>, <code>\r</code>, <code>\/</code> and <code>\uXXXX</code>.</p>
+<p>CSS3 was deliberately an &quot;infrastructure stress test&quot; (PR #49, same day). It added two directives to the token format: <code>escapes: none</code>, because CSS escapes differ from JSON's, and an <code>errors:</code> section of fallback patterns such as <code>BAD_STRING</code>. It also added a command-line grammar validator. The CSS grammar was 40 token definitions and 36 rules.</p>
+<p>XML needed the lexer to change mode in the middle of a file: inside a tag, a comment and a CDATA section the same characters mean different things. PR #112 (merged 2026-03-22) added <code>group NAME:</code> sections to <code>.tokens</code> files, a stack of active groups, and an on-token callback that can push and pop groups. Its description says it was implemented in six languages (Python, Ruby, TypeScript, Go, Rust, Elixir). As of <code>aa4440111d</code>, 28 <code>.tokens</code> files contain a <code>group</code> section.</p>
+<p>The same pattern repeats, each time with a feature rather than a special case:</p>
+<ul>
+<li><strong>Indentation as syntax</strong> (<code>mode: indentation</code>) for Python-style input. 19 <code>.tokens</code> files use it, and Kiln's embedded BUILD grammar uses the same mode (next section).</li>
+<li><strong>Soft keywords</strong>, words that are keywords only in some positions, were added with versioned Python lexers in PR #545. 6 <code>.tokens</code> files carry the section.</li>
+<li><strong>Layout (offside rule) lexing</strong> for Haskell. PR #770 started it as a prototype in the Ruby stack only; PR #780 ported it to the shared lexer stacks. 7 <code>.tokens</code> files declare <code>mode: layout</code>.</li>
+</ul>
+<p>(Counts: <code>git grep -l -E '&lt;pattern&gt;' origin/main -- 'code/grammars/*.tokens' | wc -l</code>.)</p>
+<p>Each feature hardens the engine, and each must then behave identically in 15 lanes, which is the cost we turn to below.</p>
+<h2>What was built from the bricks</h2>
+<p><strong>Lattice</strong>, a CSS superset (variables, mixins, <code>@if</code>/<code>@for</code>/<code>@each</code>, functions, modules), is two data files, <code>code/grammars/lattice/lattice.tokens</code> (204 lines) and <code>lattice.grammar</code> (447 lines), plus a transformer and an emitter per language. The first version was PR #169 (merged 2026-03-23, &quot;4 packages, 372 tests&quot;). As of <code>aa4440111d</code>, <code>lattice-lexer</code> and <code>lattice-parser</code> exist in 14 language lanes (plus WebAssembly bindings of the Rust one), but <code>lattice-transpiler</code> (the part that turns the syntax tree into CSS) exists in only 8 (elixir, go, lua, perl, python, ruby, rust, typescript). The grammar spreads cheaply; the semantics have to be written per language. Its documentation site and playground, <code>code/programs/typescript/lattice-docs</code>, has a GitHub Pages deploy workflow; we have not re-checked the deployment.</p>
+<p>The best evidence of usability came from use. PR #303 (merged 2026-03-25) fixed five bugs found by compiling the stylesheet of one of our own applications, Engram. Where they landed is instructive: two were grammar bugs (a map literal could not appear in a variable declaration, and a named mixin argument such as <code>@include btn($gap: 2px)</code> was silently parsed as an unknown at-rule because a colon was not valid in that position), and one was a stack overflow in the evaluator when a mixin parameter shared a name with a caller's variable. The other two were in value conversion and function-argument spacing. The grammar was the right place to fix some of the failures and the wrong place for others. The PR added 26 tests and reports 117 passing.</p>
+<p><strong>Mermaid</strong> (PR #10137, merged 2026-08-09, &quot;Build the grammar-first Mermaid compatibility pipeline&quot;) is a family of 34 <code>.grammar</code> files, one per diagram type, most with corpora from a pinned Mermaid version (<code>11.16.1</code> in the file names).</p>
+<p><strong>Kiln's BUILD syntax</strong> is the case where our own framing needs a correction. Kiln has no <code>.tokens</code>/<code>.grammar</code> pair under <code>code/grammars</code>. Its native planner, <code>code/programs/go/kiln/nativeplan.go</code>, holds a small token string (<code>mode: indentation</code>) and grammar string as Go constants, and its comment says &quot;Kiln owns no tokenizer or parser&quot;: they are passed to the shared <code>grammar-tools</code>, <code>lexer</code> and <code>parser</code> Go packages. So the framing holds in spirit (no hand-written parser), but the grammar is embedded in the program, is a &quot;small, closed BUILD profile&quot;, and is not one of the 309 files. The full language, KILN01, is still a draft. An earlier post in this series covers Kiln's actual status.</p>
+<p><strong>CLI Builder</strong> belongs in a different drawer. PR #59 (spec, merged 2026-03-21) describes &quot;declarative CLI parsing via directed graph + state machine&quot;: a JSON file states a tool's flags and subcommands, and a runtime library parses <code>argv</code> against it. It does not use the token and grammar files. It rhymes with them (the shape lives in data, the engine is generic) and <code>cli-builder</code> exists in the same 15 language directories, but it is a second mechanism. The two meet at least once: PR #345 moved the grammar-tools command line out of the library packages into per-language programs driven by one shared spec, <code>code/specs/grammar-tools.json</code>. The tool that validates grammars is itself described by a CLI Builder file.</p>
+<h2>Costs</h2>
+<p><strong>Startup and deployment: compile the grammar.</strong> Originally every lexer and parser found <code>code/grammars</code> by walking up the directory tree and re-parsed the file on each run. <code>code/specs/compiled-grammars.md</code> lists the three costs: file I/O at startup, parse overhead, and coupling the program to the repository layout. The answer, a four-PR series, was to compile each grammar into a checked-in, language-native <code>_grammar.&lt;ext&gt;</code> file. Its third step, PR #356 (merged 2026-03-27), generated 127 such files; as of <code>aa4440111d</code> there are 311 files named <code>_grammar.&lt;ext&gt;</code> (<code>git ls-tree -r --name-only origin/main code | grep -c -E '(^|/)_grammar\.[a-z]+$'</code>). That list does not cover every embedded form: the Swift lane keeps its own copies.</p>
+<p><strong>Drift.</strong> A checked-in projection of a shared source can go stale, and CI only catches it in the lane it selects. Three lessons record this:</p>
+<ul>
+<li><code>a-shared-grammar-edit-must-regenerate-every-checked-in-language-projection-selec</code>: after editing <code>code/grammars/toml/toml.tokens</code>, only the TypeScript copy was regenerated, and Ruby's <code>_grammar.rb</code> was stale.</li>
+<li><code>a-shared-tokens-edit-must-regenerate-the-swift-embedded-grammars-too-and</code>: two earlier PRs (#17722, #17901) edited shared <code>.tokens</code> files and merged green because they never built a Swift package. Later PRs that did build one failed, and eleven Swift lexer and parser packages were skipped as a result.</li>
+<li><code>a-huge-diff-from-regenerating-a-committed-grammar-rs-may-be-only</code>: a regeneration produced a 65,302-line diff that was first written up as generator drift and steered a plan. It was only <code>rustfmt</code>; formatting the output reproduced the committed file byte for byte.</li>
+</ul>
+<p><strong>The engine's own surprises.</strong> One lesson shows why a spec for a token file is a claim about the engine, not a fact: a grammar with no <code>skip</code> section still has the lexer skip spaces, tabs and carriage returns, so a whitespace-exact format must declare a skip pattern that can never match (<code>a-grammar-with-no-skip-section-still-has-the-grammarlexer-silently-skip</code>, applied in <code>code/grammars/pif/pif.tokens</code>).</p>
+<p><strong>Recursion depth.</strong> A generic recursive-descent parser fed hostile nesting needs a depth limit, and the limit has to be reported honestly. The lesson <code>a-grammarparser-depth-refusal-that-an-optional-or-repetition-backtracks-past-sur</code> records that when the refusal happened inside an optional or a repetition, the enclosing rule backtracked, succeeded on less input, and the user saw an ordinary &quot;expected NEWLINE&quot; error instead of the depth-limit message. It is marked superseded: <code>parse()</code> now always returns the dedicated message. The limit itself remains, so deeply nested input is refused, not parsed.</p>
+<p><strong>Speed.</strong> Kiln's tracer lexes <code>strace</code> output with the shared Go lexer and the <code>strace</code> grammar. PR #19537 (merged 2026-11-17) compiled the lexer's patterns and added byte-loop matchers, and reports strace-like input going from 0.23 to about 39–46 MB/s per line on one Apple M2 Max core. <code>code/programs/go/kiln/ci/G1_PROFILE_RECEIPT.md</code> records a 66,600-byte synthetic slice at 13.2 MB/s against a 14 MB/s gate on one runner type, with <code>GrammarLexer.applyTransitions</code> at 10.22 to 12.15 percent of flat CPU samples. PR #19657 (merged 2026-11-18) walks the transition table by index; the receipt reports that function falling from 13.79–15.17 percent to 1.47–1.84 percent on one host type, and elapsed time 2.09 to 8.55 percent lower across four. Its protected CI run still failed, at 13.7 MB/s. Meanwhile PR #19633 found the fixed floor was measuring host speed (12.3 to 21.6 MB/s across runners) and restated it as a raw 8 MB/s floor plus a host-normalised 14 MB/s, and #19657's description reports its jobs passing under that gate. The receipt calls its own numbers bounded evidence for those runners.</p>
+<h2>What we would claim</h2>
+<p>The grammar files, the validator and the compiled projections are checked by tests in the lanes CI selects, and the pieces really do compose. We would not claim the engines are equivalent across 15 languages. The closest check is small: <code>code/specs/fixtures/language-frontends-v1</code> holds one expected token stream and syntax tree for each of 12 grammar families, produced by the Python engine and replayed by 16 Dart lexer and parser tests and one Swift test. Its README says these simple cases do not establish parity for indentation, preprocessing and other contextual features. We also would not claim that Lattice or Kiln are &quot;just grammars&quot;: the evaluator, the emitter and the build planner are ordinary code per language. The bricks are real, but they are the cheap part.</p>
+<h2>Check it yourself</h2>
+<pre><code class="language-sh">git ls-tree -r --name-only origin/main code/grammars | grep -c '\.tokens$'
+git ls-tree -r --name-only origin/main code/grammars | grep -c '\.grammar$'
+git show origin/main:code/specs/compiled-grammars.md | head -20
+git show origin/main:code/programs/go/kiln/nativeplan.go | sed -n 20,50p
+</code></pre>
+</main>
+</body>
+</html>

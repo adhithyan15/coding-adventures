@@ -2,9 +2,73 @@
 <feed xmlns="http://www.w3.org/2005/Atom">
   <id>https://adhithyan15.github.io/coding-adventures/blog/atom.xml</id>
   <title>Coding Adventures</title>
-  <updated>2026-12-09T00:00:00Z</updated>
+  <updated>2026-12-17T00:00:00Z</updated>
   <link rel="self" href="https://adhithyan15.github.io/coding-adventures/blog/atom.xml"/>
   <subtitle>Small systems, built from first principles.</subtitle>
+  <entry>
+    <id>https://adhithyan15.github.io/coding-adventures/blog/2026-12-17-a-spec-test-suite-beats-500-unit-tests.html</id>
+    <title>When a spec test suite beats nearly 500 unit tests</title>
+    <link href="https://adhithyan15.github.io/coding-adventures/blog/2026-12-17-a-spec-test-suite-beats-500-unit-tests.html"/>
+    <updated>2026-12-17T00:00:00Z</updated>
+    <summary>Our WebAssembly crates had 498 unit tests. The official spec testsuite then led us to three interpreter bugs that none of them had caught. Here is what the numbers were and what we changed.</summary>
+    <content type="text">Our WebAssembly crates had 498 unit tests. The official spec testsuite then led us to three interpreter bugs that none of them had caught. Here is what the numbers were and what we changed.</content>
+  </entry>
+  <entry>
+    <id>https://adhithyan15.github.io/coding-adventures/blog/2026-12-16-post-mortem-the-loop-that-stalled.html</id>
+    <title>&quot;Post-mortem: the loop that stalled for twelve days&quot;</title>
+    <link href="https://adhithyan15.github.io/coding-adventures/blog/2026-12-16-post-mortem-the-loop-that-stalled.html"/>
+    <updated>2026-12-16T00:00:00Z</updated>
+    <summary>An autonomous agent loop working on our Closure Compiler port kept producing commits for days and merged nothing. A blameless timeline, the measured length of the stall (not the eight days we had been calling it), and the rules that changed.</summary>
+    <content type="text">An autonomous agent loop working on our Closure Compiler port kept producing commits for days and merged nothing. A blameless timeline, the measured length of the stall (not the eight days we had been calling it), and the rules that changed.</content>
+  </entry>
+  <entry>
+    <id>https://adhithyan15.github.io/coding-adventures/blog/2026-12-15-the-llm-decomposes-the-engine-decides.html</id>
+    <title>The LLM decomposes, the engine decides, and the honest nulls</title>
+    <link href="https://adhithyan15.github.io/coding-adventures/blog/2026-12-15-the-llm-decomposes-the-engine-decides.html"/>
+    <updated>2026-12-15T00:00:00Z</updated>
+    <summary>Adjudication is our research line on letting a language model turn text into a typed structure while a deterministic engine makes the decision. Here is the design, the measured gap on a small local model, and the results that went against us.</summary>
+    <content type="text">Adjudication is our research line on letting a language model turn text into a typed structure while a deterministic engine makes the decision. Here is the design, the measured gap on a small local model, and the results that went against us.</content>
+  </entry>
+  <entry>
+    <id>https://adhithyan15.github.io/coding-adventures/blog/2026-12-14-one-ui-language-nine-hosts.html</id>
+    <title>One UI language, nine hosts</title>
+    <link href="https://adhithyan15.github.io/coding-adventures/blog/2026-12-14-one-ui-language-nine-hosts.html"/>
+    <updated>2026-12-14T00:00:00Z</updated>
+    <summary>Mosaic compiles one component description to nine host targets. Here is which nine, what &quot;native&quot; was decided to mean, the three apps built on it, and the places where hosts disagreed with each other.</summary>
+    <content type="text">Mosaic compiles one component description to nine host targets. Here is which nine, what &quot;native&quot; was decided to mean, the three apps built on it, and the places where hosts disagreed with each other.</content>
+  </entry>
+  <entry>
+    <id>https://adhithyan15.github.io/coding-adventures/blog/2026-12-13-grammar-files-as-lego-bricks.html</id>
+    <title>Grammar files as Lego bricks</title>
+    <link href="https://adhithyan15.github.io/coding-adventures/blog/2026-12-13-grammar-files-as-lego-bricks.html"/>
+    <updated>2026-12-13T00:00:00Z</updated>
+    <summary>A lexer and a parser are data in this repository, not code. What that bought us across languages, what it cost, and which of the &quot;languages built from bricks&quot; really are.</summary>
+    <content type="text">A lexer and a parser are data in this repository, not code. What that bought us across languages, what it cost, and which of the &quot;languages built from bricks&quot; really are.</content>
+  </entry>
+  <entry>
+    <id>https://adhithyan15.github.io/coding-adventures/blog/2026-12-12-eight-backends-one-answer.html</id>
+    <title>Eight backends, one answer</title>
+    <link href="https://adhithyan15.github.io/coding-adventures/blog/2026-12-12-eight-backends-one-answer.html"/>
+    <updated>2026-12-12T00:00:00Z</updated>
+    <summary>One shared IR, fifteen language frontends and eight ways to execute it. The execution matrix asserts that every declared cell gives the known answer, and the bugs it caught are more instructive than its size.</summary>
+    <content type="text">One shared IR, fifteen language frontends and eight ways to execute it. The execution matrix asserts that every declared cell gives the known answer, and the bugs it caught are more instructive than its size.</content>
+  </entry>
+  <entry>
+    <id>https://adhithyan15.github.io/coding-adventures/blog/2026-12-11-a-proof-checker-small-enough-to-trust.html</id>
+    <title>A proof checker small enough to trust</title>
+    <link href="https://adhithyan15.github.io/coding-adventures/blog/2026-12-11-a-proof-checker-small-enough-to-trust.html"/>
+    <updated>2026-12-11T00:00:00Z</updated>
+    <summary>We wrote our own checker for Lean 4&apos;s type theory and our own proof file format, and kept the kernel under a line budget. Here is what it checks, how big it is, what it assumes, and which proofs we do not have yet.</summary>
+    <content type="text">We wrote our own checker for Lean 4&apos;s type theory and our own proof file format, and kept the kernel under a line budget. Here is what it checks, how big it is, what it assumes, and which proofs we do not have yet.</content>
+  </entry>
+  <entry>
+    <id>https://adhithyan15.github.io/coding-adventures/blog/2026-12-10-evidence-that-computes-itself.html</id>
+    <title>Evidence that computes itself</title>
+    <link href="https://adhithyan15.github.io/coding-adventures/blog/2026-12-10-evidence-that-computes-itself.html"/>
+    <updated>2026-12-10T00:00:00Z</updated>
+    <summary>A claim about code is worth what the build can recompute. How a Warrant document, a manifest-derived assurance report and an independent oracle replaced a hand-written report, and how much of that is still unfinished.</summary>
+    <content type="text">A claim about code is worth what the build can recompute. How a Warrant document, a manifest-derived assurance report and an independent oracle replaced a hand-written report, and how much of that is still unfinished.</content>
+  </entry>
   <entry>
     <id>https://adhithyan15.github.io/coding-adventures/blog/2026-12-09-why-were-replacing-electron.html</id>
     <title>92% of our dependency alerts came from the JavaScript toolchain</title>
@@ -76,6 +140,14 @@
     <updated>2026-12-01T00:00:00Z</updated>
     <summary>One repository, up to eighteen language lanes per package, and a build tool that kept pull-request CI near five minutes until the repository outgrew it.</summary>
     <content type="text">One repository, up to eighteen language lanes per package, and a build tool that kept pull-request CI near five minutes until the repository outgrew it.</content>
+  </entry>
+  <entry>
+    <id>https://adhithyan15.github.io/coding-adventures/blog/2026-11-30-agent-engineering-from-first-principles.html</id>
+    <title>Agent engineering from first principles</title>
+    <link href="https://adhithyan15.github.io/coding-adventures/blog/2026-11-30-agent-engineering-from-first-principles.html"/>
+    <updated>2026-11-30T00:00:00Z</updated>
+    <summary>What happens when agents work from versioned specifications and assemble components whose behaviour can be checked independently? A short tour of the contracts, checks and records that hold the repository together.</summary>
+    <content type="text">What happens when agents work from versioned specifications and assemble components whose behaviour can be checked independently? A short tour of the contracts, checks and records that hold the repository together.</content>
   </entry>
   <entry>
     <id>https://adhithyan15.github.io/coding-adventures/blog/2026-05-15-hello-forme.html</id>

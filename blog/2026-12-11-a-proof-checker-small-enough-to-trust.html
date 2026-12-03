@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>A proof checker small enough to trust</title>
+<meta name="description" content="We wrote our own checker for Lean 4&#39;s type theory and our own proof file format, and kept the kernel under a line budget. Here is what it checks, how big it is, what it assumes, and which proofs we do not have yet.">
+<link rel="canonical" href="https://adhithyan15.github.io/coding-adventures/blog/2026-12-11-a-proof-checker-small-enough-to-trust.html">
+<link rel="alternate" type="application/rss+xml" title="Coding Adventures RSS" href="https://adhithyan15.github.io/coding-adventures/blog/rss.xml">
+<link rel="alternate" type="application/atom+xml" title="Coding Adventures Atom" href="https://adhithyan15.github.io/coding-adventures/blog/atom.xml">
+<meta name="color-scheme" content="light dark">
+<style>
+html {
+  text-align: center;
+}
+
+body {
+  display: inline-block;
+  max-width: 72ch;
+  text-align: start;
+  font-family: ui-sans-serif, system-ui, "-apple-system", BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 1rem;
+  line-height: 1.65;
+  color: #1f2937;
+  background-color: #ffffff;
+  padding: 2rem 1.25rem 4rem 1.25rem;
+}
+
+main {
+  max-width: 72ch;
+}
+
+header {
+  max-width: 72ch;
+  margin-bottom: 2rem;
+  color: #64748b;
+  font-size: 0.9rem;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  line-height: 1.2;
+  font-weight: 650;
+  margin-top: 2rem;
+  margin-bottom: 1rem;
+}
+
+h1 {
+  font-size: 2.25rem;
+  margin-top: 0px;
+}
+
+h2 {
+  font-size: 1.55rem;
+  border-bottom: 1px solid #cbd5e1;
+  padding: 0px 0px 0.35rem 0px;
+}
+
+p {
+  margin-bottom: 1rem;
+}
+
+a {
+  color: #2563eb;
+  text-decoration: underline 1px;
+}
+
+strong {
+  font-weight: 650;
+}
+
+em {
+  font-style: italic;
+}
+
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9em;
+  padding: 0.15em 0.35em 0.15em 0.35em;
+  background-color: #f1f5f9;
+  border-radius: 5px;
+}
+
+pre {
+  font-size: 0.9rem;
+  line-height: 1.5;
+  padding: 1rem 1rem 1rem 1rem;
+  background-color: #f1f5f9;
+  border-radius: 9px;
+}
+
+pre code {
+  padding: 0px 0px 0px 0px;
+  background-color: transparent;
+  border-radius: 0px;
+}
+
+blockquote {
+  color: #64748b;
+  padding: 0.25rem 1rem 0.25rem 1rem;
+  border-left: 4px solid #cbd5e1;
+}
+
+ul, ol {
+  padding: 0px 0px 0px 1.5rem;
+  margin-bottom: 1rem;
+}
+
+li {
+  margin-bottom: 0.25rem;
+}
+
+th, td {
+  border: 1px solid #cbd5e1;
+  padding: 0.45rem 0.7rem 0.45rem 0.7rem;
+  text-align: start;
+}
+
+th {
+  background-color: #f1f5f9;
+  font-weight: 650;
+}
+
+@media (prefers-color-scheme: dark) {
+  body, main {
+    color: #e5e7eb;
+    background-color: #111827;
+  }
+  header, blockquote, #post-index time, #post-index p {
+    color: #a8b3c5;
+  }
+  a {
+    color: #7dd3fc;
+  }
+  code, pre, th {
+    background-color: #1f2937;
+  }
+  h2, blockquote, hr, th, td, #post-index li {
+    border-color: #475569;
+  }
+}
+
+@media (max-width: 40rem) {
+  body {
+    padding: 1.25rem 0.85rem 3rem 0.85rem;
+  }
+}
+
+@media (prefers-contrast: more) {
+  a {
+    text-decoration: underline 2px;
+  }
+}
+</style>
+</head>
+<body>
+<header><a href="https://adhithyan15.github.io/coding-adventures/blog/index.html">Coding Adventures</a></header>
+<main>
+<h1>A proof checker small enough to trust</h1>
+<blockquote>
+<p><strong>How this post was written.</strong> AI coding agents drafted this post from the repository's own history: its commits, pull requests, specs and lessons. Its figures cite pull requests or reproducible commands. Adhithya Rajasekaran reviewed and approved it for publication.</p>
+</blockquote>
+<p>A proof is only as good as the program that checks it. If that program is
+large, you have moved the question from &quot;is the theorem true?&quot; to &quot;is the
+checker right?&quot;, and you have not made it much easier. The classic answer is
+the de Bruijn criterion: let anything produce proofs, but make the checker so
+small that a person can read all of it. This post is about our attempt at that,
+and it starts with what we do not have.</p>
+<h2>What is and is not done</h2>
+<p>Stated up front, as of <code>94390dfc82</code> on <code>main</code>:</p>
+<ul>
+<li><strong>No logic-gate proof is kernel-checked on <code>main</code>.</strong> The first proof target
+in the spec (VER32) is the repository's logic gates. The backlog (<code>warrant-adl.md</code>,
+the G-M1 rows) says the full gate proof pipeline is &quot;not confirmed on inspected <code>main</code>&quot;,
+and treats an earlier report of 89 checked goals as &quot;a historical branch snapshot,
+not verified on <code>main</code>&quot;.</li>
+<li><strong>The kernel is tested, not proved.</strong> The independent agreement checks
+(a differential against Lean's official kernel, and a second checker written
+in another language) are backlog items KRN-004 and KRN-019 in
+<code>VER-BACKLOG.md</code>, both still listed as <code>P1</code> rather than <code>done</code>.</li>
+<li><strong>It cannot check everything Lean can.</strong> Mutual and nested inductives,
+structure projections, quotients and literals are rejected, not accepted
+(<code>lean-kernel/README.md</code>).</li>
+<li><strong>No signed sign-off exists.</strong> The gate's report never says <code>&quot;signed&quot;</code>;
+the sign-off check in <code>pif-check</code> verifies digests and goals but not a
+signature (<code>pif-check/README.md</code>).</li>
+</ul>
+<p>By the repository's own status words, the checker is a <em>Prototype</em> with the
+<em>Tested</em> badge. It is not
+<em>Kernel-checked</em> itself, and no claim in the repository is labelled through it
+yet.</p>
+<h2>The design: untrusted producers, one small reader</h2>
+<p>VER32, a draft spec (PR #20009, merged 2026-11-25), draws the trust boundary as a table. Anything
+that produces a proof is untrusted for validity: a Lean exporter, a Rocq
+converter, our own case-split procedure. They all emit one format, the Proof
+Interchange Format (PIF): line-oriented, one record per line, backward
+references only. The trusted side is short: the kernel, the PIF reader with
+SHA-256 and the import resolver, the gate-side code that decides which theorem
+is accepted for which claim, and the printer a signer reads goals through.</p>
+<p>The spec's table of &quot;a wrong producer can...&quot; is the part worth reading. An
+ill-typed term is rejected by the kernel. A well-typed proof of a different
+statement than the claim is caught by comparing the theorem's type with a signed
+goal. A file that declares <code>axiom propext : False</code> is rejected because a claim
+file may declare no axiom except pinned ones. A producer cannot supply a recursor,
+because the format has no place for one: the kernel derives recursors itself.</p>
+<p>The spec is also blunt about the limit. A converter that mistranslates a source
+statement yields a true theorem about something else. Trust moves into the
+converter for <em>meaning</em>, even though it never has any for <em>validity</em>. That is
+why the signed object is the canonical term of the goal.</p>
+<h2>What the kernel checks</h2>
+<p><code>lean-kernel</code> implements Lean 4's type theory, written from its documented
+rules (<code>code/packages/rust/lean-kernel/README.md</code>). It has hash-consed
+expressions in de Bruijn form, universe levels, an append-only environment,
+<code>infer</code> and <code>check</code>, weak-head normal form with beta, zeta, delta and iota
+reduction, definitional equality with proof irrelevance and eta for functions,
+and single non-nested inductive types with derived recursors. Declarations go
+in through <code>add_declaration</code> or <code>add_inductive</code>, and the environment is left
+unchanged on error. Every limit (call depth 200, term depth 1000, 2M steps, 4M
+new expressions) fails closed with <code>ResourceLimit</code>.</p>
+<p>The milestone in PR #20032 (merged 2026-11-25) is the PIF reader. Its test
+reads the VER32 section 4.6 worked example
+(<code>lean-kernel/tests/fixtures/worked-example.pif</code>) under the strictest
+claim-file rules and has the kernel check, end to end from the PIF text, that
+a Boolean <code>and</code> is commutative. The example declares its own <code>Bool</code>, <code>Eq</code> and
+<code>Pif.and</code>; it is a worked example of the pipeline, not one of the repository's
+gate functions. A second test edits one record of the proof
+(<code>eapp 43 42 17</code> to <code>eapp 43 42 18</code>), which is still well-formed PIF, and
+asserts the kernel refuses it. That test is the difference between &quot;checked&quot;
+and &quot;assumed&quot;.</p>
+<p>The same PR records a bug. A security review found that hashing a legal
+2 MiB name millions of times cost hours of CPU, a denial of service in the
+trusted base. The fix caches a structural hash in <code>Name</code> and caps names at
+4 KiB. A related lesson (<code>lessons.d/a-hostile-dag-test-for-a-checker-with-a-call-depth-limit.md</code>)
+records a test we got wrong: a well-typed doubling DAG was rejected at depth
+because the kernel's 200-deep recursion limit, not the reader's 1,000, is what
+binds. We now assert acceptance at 90 doublings and rejection at 499.</p>
+<h2>How big is the trusted base</h2>
+<p>The budget comes from VER11a section 4.2: a total of at most 8,500
+non-blank, non-comment lines of Rust for the kernel, with a row per part.
+<code>lean-kernel/tests/ceiling.rs</code> enforces five of those rows, plus a 40-line cap on
+a test observer, and a second test fails if a source file is not listed in any
+row. A line counts if, after trimming, it is non-empty and does not begin with
+<code>//</code>, so doc comments are free. That is deliberate: the source is written to be
+read.</p>
+<p>We measured with the same rule. At <code>94390dfc82</code>:</p>
+<pre><code class="language-sh">M=origin/main
+for f in $(git ls-tree -r --name-only $M code/packages/rust/lean-kernel/src); do
+  git show $M:$f | awk -v f=&quot;$f&quot; '{s=$0; gsub(/^[ \t]+|[ \t]+$/,&quot;&quot;,s)}
+    s!=&quot;&quot; &amp;&amp; substr(s,1,2)!=&quot;//&quot;{n++} END{print n+0, f}'
+done
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Part</th>
+<th>Counted lines</th>
+<th>Budget</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Names, levels, expressions</td>
+<td>1,182</td>
+<td>1,200</td>
+</tr>
+<tr>
+<td>Errors, local context, environment, checker, <code>infer</code></td>
+<td>754</td>
+<td>1,500</td>
+</tr>
+<tr>
+<td><code>whnf</code> and <code>is_def_eq</code></td>
+<td>328</td>
+<td>2,200</td>
+</tr>
+<tr>
+<td>Inductive types</td>
+<td>549</td>
+<td>1,800</td>
+</tr>
+<tr>
+<td>PIF reader (<code>pif.rs</code>)</td>
+<td>593</td>
+<td>600</td>
+</tr>
+<tr>
+<td>Test observer</td>
+<td>25</td>
+<td>40</td>
+</tr>
+<tr>
+<td><code>lib.rs</code>, <code>name_tests.rs</code> (unbudgeted)</td>
+<td>108</td>
+<td>none</td>
+</tr>
+<tr>
+<td><strong>All of <code>lean-kernel/src</code></strong></td>
+<td><strong>3,539</strong></td>
+<td>8,500 total</td>
+</tr>
+</tbody>
+</table>
+<p>Two cautions on reading that table. The kernel is at 3,539 against 8,500
+because several budgeted parts do not exist yet (literals, mutual and nested
+inductives, quotients, lazy delta); we expect it to grow, and the budget is
+revisited once after a feasibility reading and then only by owner decision
+(VER11a section 4.2). Second, the reader sits at 593 of 600
+only after work: a lesson records that the first complete reader was 756
+counted lines, mostly rustfmt splitting one-line checks into four, and that
+the fix was reshaping the code rather than dropping a rule
+(<code>lessons.d/a-line-budget-ceiling-on-rustfmt-formatted-code-is-eaten-by-rustfmt.md</code>).</p>
+<p>Kernel lines are not the whole trusted base. VER32 section 1.1 also trusts
+SHA-256, the import resolver, the printer and the gate-side binding code. That code is
+<code>pif-check</code> (<code>tcb.pif.gate-binding</code>), and its <code>src</code> is 6,417 counted lines by
+the same command, almost twice the kernel, because it holds the resolver, the
+environment chain, canonical term encoding, goal digests, footprints, the
+printer and a dependency-closure diagnostic. <code>bignum-core</code> (used for <code>Nat</code>
+literals) and the SHA-256 crate are further trusted code that we did not
+measure here. Both crates use <code>#![forbid(unsafe_code)]</code>. <code>lean-kernel</code> depends only on
+<code>bignum-core</code>; <code>pif-check</code> depends on <code>lean-kernel</code> and the repository's own SHA-256, and
+neither has a third-party crate.</p>
+<p>The honest summary is that the kernel is small and the gate around it is not.
+The gate is where most of the remaining review effort belongs.</p>
+<h2>What the gate adds</h2>
+<p>The kernel decides whether a declaration is well typed. It does not decide
+which files it was shown or which theorem counts for which claim. <code>pif-check</code>
+does. It verifies the SHA-256 of every file against a fixed, ordered chain,
+and runs the reader with a class per role (prelude, ADL, library, model,
+axioms, unsigned proof-side, claim), and refuses a base that is neither
+allow-listed nor covered by a sign-off unless an explicit
+<code>--unsafe-no-allow</code> flag is given. It then computes the axiom footprint of each theorem:
+anything not registered counts as an unclassified assumption, including
+<code>propext</code>, <code>Classical.choice</code> and <code>Quot.sound</code> (CHANGELOG, <code>pif-check</code> 0.3.0).</p>
+<p>PR #20562 (merged 2026-12-01) is a small example of the style. It adds
+<code>--dependency-closure CLAIM-ID</code> to the strict diagnostic, a per-file count of
+the declarations a checked goal uses. Its description says the output is
+&quot;diagnostic evidence&quot; and &quot;adds no certificate, signer authentication, or
+authorization decision&quot;, and that requests fail completely before output.</p>
+<h2>What actually is kernel-checked on main</h2>
+<p>Beyond the worked example, the kernel-checked material on <code>main</code> is mostly the
+generated ADL layer: <code>Adl.Nat.beq</code> and its four constructor equations (PR
+#20530, merged 2026-11-30), plus the core, Int, Int additive, Int multiplicative and order layers,
+committed as <code>code/specs/data/pif/adl-*.pif</code>. Tests regenerate each file
+byte for byte and read it back through the kernel. A generator for proof-only
+helpers, including soundness and completeness of <code>beq</code>, is also on <code>main</code>
+(<code>adl-prelude/src/nat_reflection.rs</code>). The universal <code>beq_spec</code> theorem paired with a
+claim, which the gate would need, is only described as frozen local work in
+the backlog. We found no generator for it on <code>main</code>.</p>
+<p>Logic gates themselves carry Warrant evidence of other kinds. The gate
+crate's proof manifest records every steps-bound obligation as <code>not-live</code>
+because the Rust front end refuses many gate sources, and its <code>BUILD</code> still
+passes <code>--allow-unverified</code> to the report checker
+(<code>rust/logic-gates/BUILD</code>, <code>evidence/proof-manifest.json</code>).</p>
+<h2>What is assumed</h2>
+<p>The assumption catalogue sorts every assumption into a bucket
+(<code>code/assumptions/buckets-v1.json</code>, VER31). Bucket (a) is the accepted
+platform baseline: 35 ids covering the compiler, machine code, microarchitecture,
+gates, physics and the operating system. The one recorded kernel-trust decision is that we trust the
+compiler that builds our verifiers, as Lean does (<code>tcb.rust-toolchain.trusted</code>);
+CPU and gate-level models are baseline by a layer rule, not goals (VER31 section 3.1). Bucket (b) is five
+statement ids, closed by an owner's sign-off of the Warrant statement. Bucket (c) is 44
+own-gap ids, and these do block a <code>proved</code> label.</p>
+<p>The proof checker itself is bucket (c), on purpose. The older checker ids
+<code>tcb.drat.checker-correct</code> and <code>tcb.report.checker-correct</code> are (c), with the
+rationale &quot;the owner declined kernel trust&quot;. The Lean-logic kernel's own id,
+<code>kernel.checker.correct</code>, is registered only in the unsigned proposal
+<code>buckets-v2.proposed.json</code>, which no gate reads, with the rule that no claim is <code>proved</code> while it is
+open and that it is closed by independent agreement, never by argument. So,
+as the repository stands, nothing the kernel checks raises a claim's label.</p>
+<p>The <code>ct-compare</code> assurance report gives one claim, <code>ct_eq_u64_soundness</code>, the
+generator label <code>proved</code> at rung R0. That label comes from the earlier
+propositional route, not from this kernel: it rests on a DRAT certificate of
+kind <code>trivial-miter</code>, which the backlog describes as the fixed x and not-x
+refutation (WD-005), and the generated <code>ASSURANCE.md</code> computes the claim's rung
+as <code>checked</code>, not <code>proved</code>, because 20 bucket (c) assumptions remain open. Its proof block lists 53 assumptions, including <code>compiler.preserves_timing</code> and several <code>gate.*</code> ids. We think the
+list is useful: it writes down what any <code>proved</code> label here would rest on, a
+trusted compiler and CPU among them.</p>
+<h2>Check it yourself</h2>
+<pre><code class="language-sh">cd code/packages/rust
+cargo test --locked -p lean-kernel --test ceiling
+cargo test --locked -p lean-kernel --test pif_worked_example
+cargo test --locked -p pif-check --test control_binding_diagnostic
+</code></pre>
+<p>The first enforces the line budgets and fails if a source file is uncounted.
+The second reads the worked example, checks the theorem, and checks that a
+corrupted proof is refused. The third runs the opt-in control-binding
+diagnostic tests. We have
+not run them for this post; the line counts above come from the awk command.
+If a claim here does not trace to a pull request, a path or one of those
+commands, please treat it as unverified.</p>
+</main>
+</body>
+</html>

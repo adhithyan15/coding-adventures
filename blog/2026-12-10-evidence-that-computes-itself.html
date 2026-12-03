@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Evidence that computes itself</title>
+<meta name="description" content="A claim about code is worth what the build can recompute. How a Warrant document, a manifest-derived assurance report and an independent oracle replaced a hand-written report, and how much of that is still unfinished.">
+<link rel="canonical" href="https://adhithyan15.github.io/coding-adventures/blog/2026-12-10-evidence-that-computes-itself.html">
+<link rel="alternate" type="application/rss+xml" title="Coding Adventures RSS" href="https://adhithyan15.github.io/coding-adventures/blog/rss.xml">
+<link rel="alternate" type="application/atom+xml" title="Coding Adventures Atom" href="https://adhithyan15.github.io/coding-adventures/blog/atom.xml">
+<meta name="color-scheme" content="light dark">
+<style>
+html {
+  text-align: center;
+}
+
+body {
+  display: inline-block;
+  max-width: 72ch;
+  text-align: start;
+  font-family: ui-sans-serif, system-ui, "-apple-system", BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 1rem;
+  line-height: 1.65;
+  color: #1f2937;
+  background-color: #ffffff;
+  padding: 2rem 1.25rem 4rem 1.25rem;
+}
+
+main {
+  max-width: 72ch;
+}
+
+header {
+  max-width: 72ch;
+  margin-bottom: 2rem;
+  color: #64748b;
+  font-size: 0.9rem;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  line-height: 1.2;
+  font-weight: 650;
+  margin-top: 2rem;
+  margin-bottom: 1rem;
+}
+
+h1 {
+  font-size: 2.25rem;
+  margin-top: 0px;
+}
+
+h2 {
+  font-size: 1.55rem;
+  border-bottom: 1px solid #cbd5e1;
+  padding: 0px 0px 0.35rem 0px;
+}
+
+p {
+  margin-bottom: 1rem;
+}
+
+a {
+  color: #2563eb;
+  text-decoration: underline 1px;
+}
+
+strong {
+  font-weight: 650;
+}
+
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9em;
+  padding: 0.15em 0.35em 0.15em 0.35em;
+  background-color: #f1f5f9;
+  border-radius: 5px;
+}
+
+blockquote {
+  color: #64748b;
+  padding: 0.25rem 1rem 0.25rem 1rem;
+  border-left: 4px solid #cbd5e1;
+}
+
+ul, ol {
+  padding: 0px 0px 0px 1.5rem;
+  margin-bottom: 1rem;
+}
+
+li {
+  margin-bottom: 0.25rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  body, main {
+    color: #e5e7eb;
+    background-color: #111827;
+  }
+  header, blockquote, #post-index time, #post-index p {
+    color: #a8b3c5;
+  }
+  a {
+    color: #7dd3fc;
+  }
+  code, pre, th {
+    background-color: #1f2937;
+  }
+  h2, blockquote, hr, th, td, #post-index li {
+    border-color: #475569;
+  }
+}
+
+@media (max-width: 40rem) {
+  body {
+    padding: 1.25rem 0.85rem 3rem 0.85rem;
+  }
+}
+
+@media (prefers-contrast: more) {
+  a {
+    text-decoration: underline 2px;
+  }
+}
+</style>
+</head>
+<body>
+<header><a href="https://adhithyan15.github.io/coding-adventures/blog/index.html">Coding Adventures</a></header>
+<main>
+<h1>Evidence that computes itself</h1>
+<blockquote>
+<p><strong>How this post was written.</strong> AI coding agents drafted this post from the repository's own history: its commits, pull requests, specs and lessons. Its figures cite pull requests or reproducible commands. Adhithya Rajasekaran reviewed and approved it for publication.</p>
+</blockquote>
+<p>Most statements about code quality are prose or a badge: &quot;fully tested&quot;, &quot;fuzzed&quot;, a green tick. Prose does not recompute. If the code changes, the sentence stays. The Warrant work in this repository is an attempt to make the sentence a build product: write what a package claims once, derive every kind of evidence from that one document, and have the build regenerate the report and refuse it when it disagrees with the runs.</p>
+<p>This post covers how far that got. It is a Prototype: the core works, with documented gaps, and the gaps get as much space here as the results. Counts are as of <code>aa4440111d</code> on main unless a pull request is cited.</p>
+<h2>The report that was a literal</h2>
+<p>PR #19054 (merged 2026-11-09) follows an audit of <code>rust/ct-compare</code>, a constant-time comparison crate. The assurance report for it was a literal inside the report tool, not a measurement. According to the PR description it claimed 10,000 property cases, but none ran against ct-compare, and the only &quot;property test&quot; compared <code>a == b</code> with <code>a == b</code>. It claimed 100,000 fuzz iterations when the real number was 300 to 500. Its proof certificate was a commit hash followed by an ellipsis. It excluded memory-safety weaknesses because &quot;the analyzer proved no unsafe blocks&quot;, while the crate has two declared <code>unsafe</code> blocks.</p>
+<p>The repository's lesson for this is titled &quot;A report that hardcodes its own evidence passes an assurance gate that only checks shape&quot; (<code>lessons.d/a-report-that-hardcodes-its-own-evidence-passes-an-assurance-gate-that.md</code>). The checker verified that the report had the right fields. Nothing verified that the numbers had happened. Our sibling post on gates that fail closed has the same shape from another angle.</p>
+<h2>One document, several kinds of evidence</h2>
+<p>The design predates the audit. VER00 (PR #18769, 2026-11-01) describes the intent: there is one description of what a package claims, written in a formal language, and each kind of evidence is compiled from it so that claims cannot drift apart (<code>code/specs/VER00-verified-shipping-program.md</code> §2). It names a ladder of evidence rungs (§3): E1 unit tests from <code>example</code> blocks, E3 property tests from <code>claim</code> blocks, E4 fuzzing from <code>input</code> shapes, E5 formal verification, with E0 for the security audit and E2 for integration tests against real capabilities.</p>
+<p>Two caveats belong next to that design. VER00 opens its policy section with &quot;Target policy, not yet enforced&quot;, and says nothing has been published to a package registry. And the VER04 language spec (<code>code/specs/VER04-warrant-language.md</code>) still carries a header saying it is &quot;Specification, not an implemented compiler&quot;. That header describes the document, not the tree: it says the parser, typing and code generation are supplied by later items, and the packages exist on main (<code>rust/warrant-grammar</code>, <code>rust/warrant-ir</code>, <code>rust/warrant-corpus-gen</code>, <code>rust/ca-assurance-report</code>, and a zero-dependency TypeScript <code>warrant-compiler</code> that parses, type-checks, evaluates and checks claims). Read VER04 as the contract and VER04h onward as the record of what runs.</p>
+<p>VER04h is the repair spec, and its rule is one sentence: evidence is never written by hand. Every case count, seed, iteration count, proof label and certificate hash in a report is read from a manifest produced by the run that made it, and the checker rejects a report that disagrees with the manifests or the Warrant document (<code>code/specs/VER04h-warrant-derived-evidence.md</code> §0).</p>
+<p>Concretely, for <code>ct-compare</code>, PR #19054 grew <code>code/specs/ct-compare.warrant</code> from one claim to nine, and a generator turns them into an executed Rust test target. Each claim yields a bounded-exhaustive suite, a property suite and a fuzz suite, and the spec requires each suite to be re-run with a deliberate fault injected and to fail (VER04h §2). The <code>ct-compare</code> BUILD file first checks that the checked-in generated file has not drifted, then rewrites the evidence manifest from a real run, then runs five sabotage modes against the exhaustive suites. &quot;Exhaustive&quot; is only ever relative to a stated finite domain: byte strings are every string of length 0 or 1, every string of length 2 to 3 over a small alphabet, and fills for longer lengths (VER04h §3). A claim whose domain would exceed 400,000 cases fails generation instead of being sampled.</p>
+<p>The report then comes from the manifests. <code>ca-assurance-report --check</code> fails closed on unknown, failing, duplicate or stale evidence, on count or digest drift, on uncovered claims, and on <code>unsafe</code> contradictions found by scanning the source (PR #19054). The result for <code>ct-compare</code> is a report whose per-claim cases sum to 572,109 exhaustive cases (120,409, 68,753, 240,818 and 142,129 across four operations, in <code>code/packages/rust/ct-compare/assurance_report.json</code>).</p>
+<h2>What the label says, and what it does not</h2>
+<p>The same report contains the sentence we most want readers to check. Three of its four claims are labelled <code>bounded(128)</code> and one, <code>ct_eq_u64_soundness</code>, carries the generator label <code>proved</code>. All four carry certificate kind <code>trivial-miter</code> at rung R0 and cite 53 assumptions. The generated <code>ASSURANCE.md</code> beside the report shows the computed rung for that claim as <code>checked</code>, not <code>proved</code>, because 20 assumptions in the repository's own bucket (c) remain open, and the overall verdict is <code>report-only</code>. PR #19054 itself lists the trivial miter certificates (backlog WD-005) among its known limits.</p>
+<p>So the strongest honest reading is this: the <code>proved</code> label rests on a DRAT certificate of kind <code>trivial-miter</code>, which the backlog describes as the fixed x and not-x refutation (WD-005), all four claims cite the same certificate, and the repository's own computation rates the claim <code>checked</code>, not <code>proved</code>. We do not call this <code>Kernel-checked</code>, which in our vocabulary means a proof checked by <code>lean-kernel</code> and <code>pif-check</code>. That is a different system, and the subject of its own post.</p>
+<p>Across the tree there are 57 <code>assurance_report.json</code> files holding 274 claims. Of those, 270 carry no proof label, 3 are <code>bounded(128)</code> and 1 is <code>proved</code> (a script over <code>git show origin/main:&lt;path&gt;</code> for each file; the fact sheet records it). The <code>ct-compare</code> report is the only one with any proof label. Everywhere else the evidence is tests, properties and fuzzing, with the proof column empty.</p>
+<h2>A second opinion that shares no code</h2>
+<p>A generator checked by tests the same generator wrote is circular. Two things in the history address that.</p>
+<p>The first is an oracle. PR #19499 (merged 2026-11-16) added <code>python/warrant-oracle</code>, a stdlib-only Python lexer, parser, type checker, lowering and evaluator for <code>.warrant</code> files that shares no code with the Rust generator. Its gate recomputes the 572,109 <code>ct-compare</code> cases across nine suites in about 1.3 seconds, with type-strict comparison of every row. It passed review only on the second round. The first round failed on soundness: loose <code>==</code> let <code>true</code> match <code>1</code>, extra and reordered rows passed, <code>not-live</code> suites passed silently, and <code>emit-v2</code> exited 0 on partial runs.</p>
+<p>The second is a corpus replayed per language. The Rust generator emits a portable corpus, and each lane enumerates the same cases in its own language and must reproduce byte-equal digests. Python (PR #19354), TypeScript (PR #19368) and Go (PR #19484) each enumerate 572,109 cases with equal input, expected and call-count digests, and eight negative controls that each have to be caught (VER-BACKLOG.d/portable-warrant.md, rows WD-101 to WD-103). That is the <code>Cross-language</code> badge, for three lanes, on one package.</p>
+<h2>The kit that found the same bugs repeatedly</h2>
+<p>Running lane after lane exposed a pattern. PR #19489 says every lane independently rediscovered the same runner bugs in review: duplicate JSON keys accepted, integers above 2^53 rounded, unpaired surrogates accepted, <code>__proto__</code> dropped, path containment bypassed across Windows drives, and a hard-coded toolchain name in a label digest.</p>
+<p>The fix was a shared conformance kit, <code>warrant-corpus-conformance-v1</code>, that every lane must pass, with an independent stdlib checker. It began at 397 cases and is 461 cases in the v1 categories today (<code>code/specs/fixtures/warrant-corpus-conformance-v1/index.json</code>: json 231, tagged 76, containment 141, label-digest 13). The same PR fixed the Python and TypeScript lanes to pass it, and the Go lane, merged just before the kit, needed its own follow-up (PR #19493). One of PR #19489's review findings was a place the fixture could not see: three medium containment divergences in the Python lane. Those became fixture cases.</p>
+<p>The kit has since grown a second half for corpus v2: the same index lists 2,089 cases in total, of which the v2 categories carry 1,628. PR #20204 (merged 2026-11-27) made the TypeScript lane run <code>ir.fixed</code> and <code>ir.tuple</code> levels, and its companion PR #20205 did the same for Python; both report running all 1,452 evaluated kit cases, up from 839 run and 613 skipped. That PR also says the 176 <code>v2-binding</code> cases are skipped whole until a later slice, and that the TypeScript lane was written from the spec and the kit's JSON only, without reading the oracle, the generator or the Python lane. Its review compared the lanes and the oracle across about 36,000 probes. Forty-one mutants were killed, 13 of them new for these levels.</p>
+<h2>What does not exist yet</h2>
+<ul>
+<li><strong>Most packages have no proofs.</strong> See the 270 unlabelled claims above.</li>
+<li><strong>The report still takes some things on trust.</strong> Fourteen Rust BUILD files, <code>ct-compare</code> and <code>logic-gates</code> among them, pass <code>--allow-unverified</code> (<code>code/packages/rust/logic-gates/BUILD:94</code>). Without it, the check exits 1 with &quot;evidence id(s) are static attestations no tool checks&quot; (<code>ca-assurance-report/src/main.rs</code>). PR #19054 counts nine such attestations, tracked as WD-008. The flag prints every accepted id so the dependence is visible, but it is a flag that has to be removed.</li>
+<li><strong>Logic gates have no E5.</strong> Their report (22 claims) lists E5 as <code>not-live</code> and E2 as <code>not-live</code>, and the verdict is <code>report-only</code>.</li>
+<li><strong>Certificate binding is partial.</strong> PR #19054 states that tying a proof certificate to the obligation is not recomputed from source (WD-009).</li>
+<li><strong>Not all targets run.</strong> <code>ct-compare</code>'s own rungs show E2 <code>not-live</code>.</li>
+<li><strong>Warrant generates evidence, not code.</strong> Turning one algorithm definition into idiomatic source in each language is a separate draft spec (VER33, &quot;Spec only; no code exists&quot;) and a backlog queue, not something on main.</li>
+<li><strong>Three-lane equality is one package deep.</strong> The Python, TypeScript and Go digest equality above is for <code>ct-compare</code>'s v1 corpus. Committed v2 corpora now exist for seven packages (<code>code/specs/fixtures/*-warrant-v2</code>), and PRs #20204 and #20205 report the TypeScript and Python lanes reproducing the committed digests of the v2 corpora on main at the time; Go is not part of that work. When PR #19499 merged, five adopters (wasm-leb128, logic-gates, lzw, arithmetic, x25519) reported named <code>not-live</code> suites in the oracle; we have not re-checked each since.</li>
+</ul>
+<h2>What we take from it</h2>
+<p>Three habits came out of the repair, and none is specific to Warrant. A number in a report must have a run behind it, and a check must be able to say so. A second implementation of the checker must share no code with the first. And a green badge must be able to say what it does not cover: the <code>ct-compare</code> report lists its 53 assumptions, and the repository computes a rung below the label it was given.</p>
+<p>This is a Prototype with <code>Cross-language</code> and <code>Tested</code> evidence. It is not yet a gate that blocks releases, and nothing described here has been published to a registry.</p>
+</main>
+</body>
+</html>
