@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # A repertoire check is only as good as the corpus you scope it to
 
 The Spanish book compiles with **Latin Modern**; the Indic and CJK books load vendored

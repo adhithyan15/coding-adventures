@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # Criterion 4 counts distinct later LESSONS, so a zero-revisit atom needs TWO reviews — plan against slots, not atoms
 
 The HL09 §3.1 reinforcement criterion is `revisits < 2`, and `measureContinuity`
