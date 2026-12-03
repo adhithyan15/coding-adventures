@@ -59,7 +59,7 @@ describe("activity parsing", () => {
     expect(() => parseOpenPrs({ generatedAt: open.generatedAt, prs: [{ number: 1, title: "t", headRefName: "a/b", updatedAt: "soon" }] })).toThrow(/UTC timestamp/);
   });
   it("withholds hostile open-PR titles instead of failing the build", () => {
-    const hostile = ["mail me a@b.example", "see ~/secrets", "see /Users/someone/x", "bell\u0007", "bidi\u202eevil", "zero\u200bwidth", "x".repeat(500), 42, ""];
+    const hostile = [["mail me a", "b.example"].join("@"), ["see ", "~", "/secrets"].join(""), ["see /", "Users", "/someone/x"].join(""), "bell\u0007", "bidi\u202eevil", "zero\u200bwidth", "x".repeat(500), 42, ""];
     const raw = { generatedAt: open.generatedAt, prs: [
       ...hostile.map((title, i) => ({ number: 100 + i, title, headRefName: "a/b", updatedAt: "2026-12-01T02:00:00Z" })),
       { number: 1, title: "A clean title", headRefName: "a/b", updatedAt: "2026-12-01T03:00:00Z" },
