@@ -148,6 +148,12 @@ dropping every Rust state borrow before reading `NSData.bytes`:
    calling `.bytes`; it consumes item credit and zero byte credit, as in
    BVMS-50.
 
+The checks after `.bytes` and `localizedDescription` must revalidate the
+selected peripheral and characteristic as well as the registration pointer.
+A reentrant foreign getter may replace the selected link while leaving the
+delegate registration intact. In that case, cancel the still-live reservation
+and do not copy, enqueue, or latch an error for the replacement link.
+
 Reservations are tokens, not guards or references to the queue. Token creation,
 commit, cancellation, and overflow invalidation must use checked generation
 accounting so a stale completion cannot restore bytes after terminal overflow
@@ -170,6 +176,10 @@ registered. The implementation must:
 - retain the delegate receiver for the duration of each callback and release
   that callback-local +1 after its last registration lookup; do not assume
   `objc_msgSend` or CoreBluetooth keeps the receiver alive across nested Drop;
+- prove on macOS that a zeroing weak observer still sees the synthetic delegate
+  during nested Drop because the callback-local +1 owns it, and sees it
+  deallocated after the selector returns; the outer-drop case must not retain
+  the delegate in test code across dispatch;
 - clear `_state` in partial-construction cleanup whenever a delegate was
   created but manager setup failed; and
 - reclaim the registration count exactly once, using `Rc::from_raw` only after
@@ -205,8 +215,10 @@ and prove it returns without touching the state.
   value. Retain object-returning sends as `Id`.
 - Use target-correct Objective-C `BOOL` types (signed 8-bit on x86_64 and
   `bool` on arm64), `NSInteger` as `isize`, and `NSUInteger` as `usize` in
-  typed call signatures. Decode Objective-C `BOOL` to Rust `bool` only after
-  using the target-correct ABI type, including for the run-loop return.
+  typed call signatures and for Objective-C runtime functions such as
+  `class_addIvar` and `class_addMethod`. Decode Objective-C `BOOL` to Rust
+  `bool` only after using the target-correct ABI type, including for the
+  run-loop return.
 - Pass `class_addIvar` the base-2 logarithm of the pointer alignment and test
   the resulting ivar offset and type/size metadata.
 - Use a private versioned delegate class name with a per-image registration
@@ -270,15 +282,17 @@ The no-radio runtime suite must exercise:
   rejection before any manager or delegate setup;
 - the real registered delegate methods, including a worker-thread synthetic
   selector that is ignored before `_state` is read;
-- reentrant selector delivery while an owner wait/pump is in progress, with no
-  borrow conflict and no callback unwinding through Objective-C;
+- reentrant selector delivery while the actual owner wait method pumps the
+  process main run loop (for example, via a synthetic Foundation timer), with
+  no borrow conflict and no callback unwinding through Objective-C;
 - nested teardown/drop during an outer selector followed by outer resumption,
   with no extra test-owned delegate retain in that case, plus the later
   cleared-pointer selector path that may have a separate test retain;
 - method type encodings, IMP identities, ivar type/size/alignment, and
   incompatible pre-existing delegate-class rejection; and
-- all void dispatch wrappers and their architecture-correct argument/return
-  signatures.
+- every void dispatch wrapper using synthetic receivers that record selector
+  arguments without constructing a central manager or sending radio commands,
+  including their architecture-correct argument/return signatures.
 
 Any test-only access needed by this `harness = false` runner is behind the
 opt-in `macos-no-radio-tests` feature, which is disabled in ordinary library
