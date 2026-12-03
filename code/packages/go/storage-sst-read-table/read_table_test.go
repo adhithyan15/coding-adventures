@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	storagesstblockhandle "github.com/adhithyan15/coding-adventures/code/packages/go/storage-sst-block-handle"
@@ -168,6 +169,191 @@ func TestOpenAndSeekRealFileCandidateOrder(t *testing.T) {
 	}
 }
 
+func TestGetExactRecordsAcrossCandidateBlocks(t *testing.T) {
+	blocks := []sourceBlock{
+		{payload: encodeBlock(t, []storagesstrestartblock.Entry{
+			{Key: []byte("a"), Value: []byte("one")},
+			{Key: []byte("c"), Value: []byte{}},
+		}, 1)},
+		{payload: encodeBlock(t, []storagesstrestartblock.Entry{
+			{Key: []byte("g"), Value: []byte("seven")},
+			{Key: []byte("z"), Value: []byte("last")},
+		}, 1)},
+	}
+	contents := buildTable(t, blocks, [][]byte{[]byte("c"), []byte("z")})
+	reader := &tracedReader{data: contents}
+	table, err := Open(reader, int64(len(contents)), bytesComparator)
+	if err != nil {
+		t.Fatal(err)
+	}
+	initialReads := len(reader.snapshotReads())
+	for _, tc := range []struct {
+		key   string
+		value string
+		found bool
+		reads int
+	}{{"a", "one", true, 1}, {"c", "", true, 1}, {"b", "", false, 1}, {"g", "seven", true, 1}, {"y", "", false, 1}, {"zz", "", false, 0}} {
+		before := len(reader.snapshotReads())
+		value, found, err := table.Get([]byte(tc.key))
+		if err != nil || found != tc.found || (found && string(value) != tc.value) || (!found && value != nil) {
+			t.Fatalf("Get(%q) = (%q,%v,%v), want (%q,%v,nil)", tc.key, value, found, err, tc.value, tc.found)
+		}
+		if got := len(reader.snapshotReads()) - before; got != tc.reads {
+			t.Fatalf("Get(%q) data reads = %d, want %d", tc.key, got, tc.reads)
+		}
+	}
+	if initialReads != 2 {
+		t.Fatalf("Open reads = %d, want footer and index", initialReads)
+	}
+}
+
+func TestGetUsesTheOpenComparatorForEquivalentEncodings(t *testing.T) {
+	payload := encodeBlock(t, []storagesstrestartblock.Entry{
+		{Key: []byte("Alpha"), Value: []byte("first")},
+		{Key: []byte("Bravo"), Value: []byte{}},
+	}, 1)
+	contents := buildTable(t, []sourceBlock{{payload: payload}}, [][]byte{[]byte("Bravo")})
+	reader := &tracedReader{data: contents}
+	compare := func(left, right []byte) (int, error) {
+		return bytes.Compare(bytes.ToLower(left), bytes.ToLower(right)), nil
+	}
+	table, err := Open(reader, int64(len(contents)), compare)
+	if err != nil {
+		t.Fatal(err)
+	}
+	value, found, err := table.Get([]byte("bRAvO"))
+	if err != nil || !found || value == nil || len(value) != 0 {
+		t.Fatalf("equivalent encoding Get = (%#v,%v,%v), want a present empty value", value, found, err)
+	}
+}
+
+func TestGetUsesDescendingOrderAndPreservesGappedBlocks(t *testing.T) {
+	descendingBlocks := []sourceBlock{
+		{payload: encodeBlock(t, []storagesstrestartblock.Entry{{Key: []byte("z"), Value: []byte("top")}, {Key: []byte("m"), Value: []byte("middle")}}, 1)},
+		{payload: encodeBlock(t, []storagesstrestartblock.Entry{{Key: []byte("a"), Value: []byte("bottom")}}, 1)},
+	}
+	contents := buildTable(t, descendingBlocks, [][]byte{[]byte("m"), []byte("a")})
+	reader := &tracedReader{data: contents}
+	descending := func(left, right []byte) (int, error) { return bytes.Compare(right, left), nil }
+	table, err := Open(reader, int64(len(contents)), descending)
+	if err != nil {
+		t.Fatal(err)
+	}
+	value, found, err := table.Get([]byte("m"))
+	if err != nil || !found || string(value) != "middle" {
+		t.Fatalf("descending Get = (%q,%v,%v)", value, found, err)
+	}
+
+	gappedBlocks := []sourceBlock{{payload: encodeBlock(t, []storagesstrestartblock.Entry{{Key: []byte("first"), Value: []byte("one")}}, 1)}, {payload: encodeBlock(t, []storagesstrestartblock.Entry{{Key: []byte("last"), Value: []byte("two")}}, 1)}}
+	gappedReader := &tracedReader{data: buildTableWithGap(t, gappedBlocks, [][]byte{[]byte("first"), []byte("last")}, 13)}
+	gapped, err := Open(gappedReader, int64(len(gappedReader.data)), bytesComparator)
+	if err != nil {
+		t.Fatal(err)
+	}
+	value, found, err = gapped.Get([]byte("last"))
+	if err != nil || !found || string(value) != "two" {
+		t.Fatalf("gapped Get = (%q,%v,%v)", value, found, err)
+	}
+}
+
+func TestGetPreservesSelectedBlockValidationAndReadErrors(t *testing.T) {
+	blocks := []sourceBlock{{payload: encodeBlock(t, []storagesstrestartblock.Entry{
+		{Key: []byte("a"), Value: []byte("first")},
+		{Key: []byte("c"), Value: []byte("candidate")},
+		{Key: []byte("z"), Value: []byte("later")},
+	}, 1)}}
+	reader := &tracedReader{data: buildTable(t, blocks, [][]byte{[]byte("z")})}
+	var failLater atomic.Bool
+	compare := func(left, right []byte) (int, error) {
+		if failLater.Load() && bytes.Equal(left, []byte("z")) && bytes.Equal(right, []byte("z")) {
+			return 0, errRead
+		}
+		return bytes.Compare(left, right), nil
+	}
+	table, err := Open(reader, int64(len(reader.data)), compare)
+	if err != nil {
+		t.Fatal(err)
+	}
+	failLater.Store(true)
+	value, found, err := table.Get([]byte("b"))
+	if err != errRead || found || value != nil {
+		t.Fatalf("late selected-block comparator error = (%q,%v,%v)", value, found, err)
+	}
+
+	badContents := buildTable(t, []sourceBlock{{payload: []byte{1, 2, 3}}}, [][]byte{[]byte("z")})
+	badReader := &tracedReader{data: badContents}
+	badTable, err := Open(badReader, int64(len(badContents)), bytesComparator)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if value, found, err := badTable.Get([]byte("z")); err != storagesstrestartblock.ErrInvalidRestartTable || found || value != nil {
+		t.Fatalf("bad selected frame = (%q,%v,%v)", value, found, err)
+	}
+
+	deviceReader := &tracedReader{data: buildTable(t, blocks, [][]byte{[]byte("z")})}
+	deviceTable, err := Open(deviceReader, int64(len(deviceReader.data)), bytesComparator)
+	if err != nil {
+		t.Fatal(err)
+	}
+	deviceReader.err = errRead
+	before := len(deviceReader.snapshotReads())
+	if value, found, err := deviceTable.Get([]byte("a")); err != errRead || found || value != nil {
+		t.Fatalf("candidate device refusal = (%q,%v,%v)", value, found, err)
+	}
+	if got := len(deviceReader.snapshotReads()) - before; got != 1 {
+		t.Fatalf("device refusal reads = %d, want one", got)
+	}
+
+	validPayload := encodeBlock(t, nil, 1)
+	corruptBytes := buildTable(t, []sourceBlock{{payload: validPayload}}, [][]byte{[]byte("z")})
+	corruptBytes[len(validPayload)+1] ^= 1
+	corruptReader := &tracedReader{data: corruptBytes}
+	corruptTable, err := Open(corruptReader, int64(len(corruptBytes)), bytesComparator)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if value, found, err := corruptTable.Get([]byte("z")); err != storagesstblocktrailer.ErrChecksumMismatch || found || value != nil {
+		t.Fatalf("corrupt selected frame = (%q,%v,%v)", value, found, err)
+	}
+}
+
+func TestGetReadsAnEmptySelectedBlockThenReportsMissing(t *testing.T) {
+	contents := buildTable(t, []sourceBlock{{payload: encodeBlock(t, nil, 1)}}, [][]byte{[]byte("z")})
+	reader := &tracedReader{data: contents}
+	table, err := Open(reader, int64(len(contents)), bytesComparator)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := len(reader.snapshotReads())
+	value, found, err := table.Get([]byte("a"))
+	if err != nil || found || value != nil || len(reader.snapshotReads()) != before+1 {
+		t.Fatalf("empty selected block Get = (%q,%v,%v), reads=%v", value, found, err, reader.snapshotReads())
+	}
+}
+
+func TestGetReturnsDetachedValueAndZeroTableError(t *testing.T) {
+	contents := buildTable(t, []sourceBlock{{payload: encodeBlock(t, []storagesstrestartblock.Entry{
+		{Key: []byte("key"), Value: []byte("value")},
+	}, 1)}}, [][]byte{[]byte("key")})
+	reader := &tracedReader{data: contents}
+	table, err := Open(reader, int64(len(contents)), bytesComparator)
+	if err != nil {
+		t.Fatal(err)
+	}
+	value, found, err := table.Get([]byte("key"))
+	if err != nil || !found {
+		t.Fatalf("Get = (%q,%v,%v)", value, found, err)
+	}
+	value[0] = 'X'
+	again, found, err := table.Get([]byte("key"))
+	if err != nil || !found || !bytes.Equal(again, []byte("value")) {
+		t.Fatalf("mutated Get result escaped: (%q,%v,%v)", again, found, err)
+	}
+	if value, found, err := (Table{}).Get([]byte("key")); value != nil || found || err != ErrUnopenedTable {
+		t.Fatalf("zero table Get = (%q,%v,%v)", value, found, err)
+	}
+}
+
 type countingReaderAt struct {
 	io.ReaderAt
 	mu    sync.Mutex
@@ -327,7 +513,7 @@ func TestConcurrentQueriesReadOnlySelectedBlocks(t *testing.T) {
 			if i%2 == 0 {
 				query = []byte("zz")
 			}
-			_, _, err := table.SeekBlock(query)
+			_, _, err := table.Get(query)
 			if err != nil {
 				t.Errorf("concurrent seek: %v", err)
 			}
@@ -360,6 +546,41 @@ func FuzzSeekBlock(F *testing.F) {
 		}
 		if found != (bytes.Compare([]byte("a"), query) >= 0) {
 			t.Fatalf("candidate = %v for query %q", found, query)
+		}
+	})
+}
+
+func FuzzGet(F *testing.F) {
+	F.Add([]byte("a"))
+	F.Add([]byte("b"))
+	F.Add([]byte("c"))
+	F.Add([]byte("z"))
+	F.Fuzz(func(t *testing.T, query []byte) {
+		if len(query) > 256 {
+			t.Skip()
+		}
+		entries := []storagesstrestartblock.Entry{{Key: []byte("a"), Value: []byte("one")}, {Key: []byte("c"), Value: []byte("three")}, {Key: []byte("e"), Value: []byte{}}}
+		contents := buildTable(t, []sourceBlock{{payload: encodeBlock(t, entries, 2)}}, [][]byte{[]byte("e")})
+		reader := &tracedReader{data: contents}
+		table, err := Open(reader, int64(len(contents)), bytesComparator)
+		if err != nil {
+			t.Fatal(err)
+		}
+		value, found, err := table.Get(query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var want []byte
+		wantFound := false
+		for _, entry := range entries {
+			if bytes.Equal(entry.Key, query) {
+				want = entry.Value
+				wantFound = true
+				break
+			}
+		}
+		if found != wantFound || (found && !bytes.Equal(value, want)) || (!found && value != nil) {
+			t.Fatalf("Get(%x) = (%x,%v), want (%x,%v)", query, value, found, want, wantFound)
 		}
 	})
 }

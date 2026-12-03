@@ -7,6 +7,7 @@ import (
 	"io"
 
 	storagesstblockhandle "github.com/adhithyan15/coding-adventures/code/packages/go/storage-sst-block-handle"
+	storagesstblocklowerbound "github.com/adhithyan15/coding-adventures/code/packages/go/storage-sst-block-lower-bound"
 	storagesstblocktrailer "github.com/adhithyan15/coding-adventures/code/packages/go/storage-sst-block-trailer"
 	storagesstindexsearch "github.com/adhithyan15/coding-adventures/code/packages/go/storage-sst-index-search"
 	storagesstopendatablock "github.com/adhithyan15/coding-adventures/code/packages/go/storage-sst-open-data-block"
@@ -21,6 +22,7 @@ var ErrUnopenedTable = errors.New("SST read table: table is not open")
 type Table struct {
 	reader        io.ReaderAt
 	search        storagesstindexsearch.Index
+	compare       storagesstindexsearch.Comparator
 	handles       []storagesstblockhandle.Handle
 	metadataStart int64
 }
@@ -29,6 +31,11 @@ type Table struct {
 // Data extents remain unread until SeekBlock selects a candidate. The caller
 // keeps the ReaderAt's backing bytes stable for the Table's lifetime. Shared
 // concurrent queries require a concurrency-safe ReaderAt and comparator.
+// For Get's absent result to mean a file-wide miss, each nonfinal index
+// separator must compare at least equal to the final key in its block and
+// strictly less than the first key in the following block. The last separator
+// must compare at least equal to its block's final key. Open validates
+// separator ordering but does not compare separators with data-block contents.
 func Open(reader io.ReaderAt, fileSize int64, compare storagesstindexsearch.Comparator) (Table, error) {
 	if compare == nil {
 		return Table{}, storagesstindexsearch.ErrMissingComparator
@@ -57,6 +64,7 @@ func Open(reader io.ReaderAt, fileSize int64, compare storagesstindexsearch.Comp
 	return Table{
 		reader:        reader,
 		search:        search,
+		compare:       compare,
 		handles:       handles,
 		metadataStart: openedIndex.Directory.Metaindex.Offset,
 	}, nil
@@ -81,4 +89,28 @@ func (table Table) SeekBlock(key []byte) (storagesstrestartblock.Block, bool, er
 		return storagesstrestartblock.Block{}, false, err
 	}
 	return block, true, nil
+}
+
+// Get returns the value whose key compares equal to key. It reads only the
+// selected candidate block and validates that entire block before returning a
+// record. A missing key performs no additional read after SeekBlock's lookup.
+// The returned value is detached, including when it is empty. Its absent result
+// relies on the separator-to-block key relationship documented by Open.
+func (table Table) Get(key []byte) ([]byte, bool, error) {
+	block, found, err := table.SeekBlock(key)
+	if err != nil || !found {
+		return nil, false, err
+	}
+	entry, found, err := storagesstblocklowerbound.LowerBound(block, key, storagesstblocklowerbound.Comparator(table.compare))
+	if err != nil || !found {
+		return nil, false, err
+	}
+	order, err := table.compare(entry.Key, key)
+	if err != nil {
+		return nil, false, err
+	}
+	if order != 0 {
+		return nil, false, nil
+	}
+	return entry.Value, true, nil
 }

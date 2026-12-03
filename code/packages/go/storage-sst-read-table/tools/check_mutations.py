@@ -56,3 +56,10 @@ run_mutation(
     "TestOpenRefusesMissingComparatorBeforeIOAndZeroTableIsTyped",
     "zero table seek",
 )
+run_mutation(
+    "return-greater-lower-bound-candidate-as-record",
+    "if order != 0 {\n\t\treturn nil, false, nil\n\t}",
+    "if false && order != 0 {\n\t\treturn nil, false, nil\n\t}",
+    "TestGetExactRecordsAcrossCandidateBlocks",
+    'Get("b")',
+)

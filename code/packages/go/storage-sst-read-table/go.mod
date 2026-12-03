@@ -4,6 +4,7 @@ go 1.26
 
 require (
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-sst-block-handle v0.0.0
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-sst-block-lower-bound v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-sst-block-trailer v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-sst-index-search v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-sst-open-data-block v0.0.0
@@ -30,6 +31,8 @@ replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-sst-op
 replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-sst-open-index => ../storage-sst-open-index
 
 replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-sst-block-handle => ../storage-sst-block-handle
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-sst-block-lower-bound => ../storage-sst-block-lower-bound
 
 replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-sst-block-trailer => ../storage-sst-block-trailer
 
