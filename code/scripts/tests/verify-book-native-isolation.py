@@ -240,6 +240,44 @@ else: raise AssertionError('shared resource was writable')
             info = subprocess.check_output(["/usr/bin/pdfinfo", str(path)], text=True)
             self.assertRegex(info, r"Page size:\s+72 x 36 pts")
 
+    def test_driver_converts_static_svg_and_builds_pdf(self):
+        figure = self.book / "figures/ordinary.svg"
+        figure.parent.mkdir()
+        figure.write_text(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="48"><rect width="96" height="48" fill="red"/></svg>'
+        )
+        (self.book / "book.tex").write_text(
+            r"\documentclass{article}\usepackage{graphicx}\begin{document}BOOKSFIGUREPOSITIVE\includegraphics{figures/ordinary.pdf}\end{document}"
+        )
+        result = self.driver()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue((self.book / "book.pdf").read_bytes().startswith(b"%PDF-"))
+        self.assertFalse((self.book / "figures/ordinary.pdf").exists())
+        self.assertEqual(
+            (self.root / "manifest").read_text().splitlines(), [str(self.book)]
+        )
+
+    def test_production_driver_rejects_svg_resource_inclusion(self):
+        figure = self.book / "figures/probe.svg"
+        figure.parent.mkdir()
+        for content in (
+            f'<image href="{self.private.as_uri()}"/>',
+            '<image href="https://example.test/owned-probe"/>',
+            f'<xi:include xmlns:xi="http://www.w3.org/2001/XInclude" href="{self.private.as_uri()}" parse="text"/>',
+        ):
+            with self.subTest(content=content):
+                figure.write_text(
+                    '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="48">'
+                    + content
+                    + "</svg>"
+                )
+                result = self.driver()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("unsupported Books SVG", result.stdout)
+                self.assertEqual((self.root / "manifest").read_bytes(), b"")
+                self.assertFalse((self.book / "book.pdf").exists())
+        self.assertEqual(self.private.read_bytes(), SENTINEL)
+
     def test_production_cannot_enable_the_stub_bypass(self):
         env = dict(self.env, CHECK_BOOK_COMPILE_NATIVE_TEST_BYPASS="1")
         result = subprocess.run(

@@ -131,6 +131,7 @@ COMPILE_INPUT_ROOT=""
 NATIVE_ROOT=""
 NATIVE_STAGE=""
 NATIVE_HELPER="$ROOT/code/scripts/book_native_sandbox.py"
+SVG_POLICY="$ROOT/code/scripts/book_svg_policy.py"
 NATIVE_ISOLATION=0
 MATERIALIZE_COMPILE_INPUTS=1
 
@@ -246,6 +247,9 @@ elif command -v magick >/dev/null 2>&1; then
 fi
 
 svg_to_pdf() {
+  # Every renderer receives the same static, bounded drawing grammar. Check
+  # the actual input immediately before dispatch; do not sanitize its bytes.
+  python3 "$SVG_POLICY" "$1" || return 1
   if [ "$NATIVE_ISOLATION" = 1 ]; then
     /usr/bin/python3 "$NATIVE_HELPER" figure --stage "$NATIVE_STAGE" --track "$track" \
       --converter "$CONVERTER" --figure "${1#"$dir/"}"
@@ -534,11 +538,15 @@ for dir in "${BOOK_DIRS[@]+"${BOOK_DIRS[@]}"}"; do
       FAILED=$((FAILED + 1))
       continue 2
     fi
-    if ! svg_to_pdf "$svg" "${svg%.svg}.pdf" >/dev/null 2>&1; then
+    figure_log="$(mktemp)" || exit 2
+    if ! svg_to_pdf "$svg" "${svg%.svg}.pdf" >"$figure_log" 2>&1; then
       printf 'FAIL %-12s could not convert %s\n' "$track" "$(basename "$svg")"
+      tail -n 8 "$figure_log"
+      rm -f "$figure_log"
       FAILED=$((FAILED + 1))
       continue 2
     fi
+    rm -f "$figure_log"
   done
 
   log="$(mktemp)"

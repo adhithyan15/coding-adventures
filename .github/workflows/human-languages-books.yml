@@ -28,6 +28,8 @@ on:
       # never ran it — the books gate went green on the strength of nothing.
       - "code/scripts/check-book-compile.sh"
       - "code/scripts/book_native_sandbox.py"
+      - "code/scripts/book_svg_policy.py"
+      - "code/scripts/tests/test_book_svg_policy.py"
       - "code/scripts/tests/test_book_native_sandbox.py"
       - "code/scripts/tests/verify-book-native-isolation.py"
       - "code/scripts/check_book_tree_hygiene.py"
@@ -290,6 +292,8 @@ jobs:
             code/scripts/scan_latex_log_warnings.py \
             code/scripts/check-book-compile.sh \
             code/scripts/book_native_sandbox.py \
+            code/scripts/book_svg_policy.py \
+            code/scripts/tests/test_book_svg_policy.py \
             code/scripts/tests/test_book_native_sandbox.py \
             code/scripts/tests/verify-book-native-isolation.py \
             code/scripts/check_book_tree_hygiene.py \
@@ -724,6 +728,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 code/scripts/tests/test_book_native_sandbox.py
+          python3 code/scripts/tests/test_book_svg_policy.py
           python3 code/scripts/tests/verify-book-native-isolation.py
 
       # Re-run the book-tree hygiene lint immediately before the compile, as well

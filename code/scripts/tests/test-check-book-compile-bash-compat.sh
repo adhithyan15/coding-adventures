@@ -58,7 +58,7 @@ grep -q 'STRICT: no book was compiled' "$TMP/unmatched.out"
 
 # NUL-delimited SVG enumeration must preserve a filename containing a newline.
 figure="$TMP/books/sample/book/figures/line"$'\n'"break.svg"
-printf '<svg xmlns="http://www.w3.org/2000/svg"/>\n' > "$figure"
+printf '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>\n' > "$figure"
 "$BASH_BIN" "$SCRIPT" --strict --book-root="$TMP/books" \
   --manifest="$TMP/figures.manifest" > "$TMP/figures.out" 2>&1
 grep -q 'compiled 1, skipped 0, failed 0' "$TMP/figures.out"

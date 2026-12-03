@@ -318,6 +318,13 @@ refusals, ordinary compilation, SVG geometry and child termination on timeout.
 These checks require actual native tools; the separate unit suite is
 `python3 code/scripts/tests/test_book_native_sandbox.py`. See the
 [native isolation contract](../../specs/book-native-isolation.md). The
+[static SVG contract](../../specs/book-static-svg-inputs.md) separately limits
+every renderer to UTF-8 local drawing primitives, numeric paths/transforms,
+literal colors and plain text. The shared driver rejects external resources,
+foreign XML, entities, styles and scripts before conversion. Python 3 is
+required for this check on every platform. To validate the current figures
+and the actual converter dispatch, run
+`python3 code/scripts/tests/test_book_svg_policy.py`. The
 [Books completion queue](../../specs/human-language-books-backlog.md) and
 [security queue](../../specs/human-language-books-security-backlog.md) record
 the remaining acceptance and dependencies.
