@@ -211,6 +211,13 @@ func TestBoardVMProtocolAndIRDirectInputHashesStayScoped(t *testing.T) {
 		var err error
 		if input == "code/packages/rust/board-vm-protocol/src/lib.rs" {
 			selected, err = changedPackageRootsForPlatformAndLanguage([]string{input}, packages, root, "linux", "rust")
+			if err != nil || !selected["rust/board-vm-protocol"] || selected["rust/board-vm-ir"] {
+				t.Fatalf("package-source selection for %s = %v, err %v; want protocol only", input, selected, err)
+			}
+			consumers, consumerErr := repositoryInputConsumersForChange([]string{input}, packages, "all")
+			if consumerErr != nil || consumers["rust/board-vm-ir"] {
+				t.Fatalf("direct repository-input consumers for protocol source %s = %v, err %v; want no IR direct match", input, consumers, consumerErr)
+			}
 		} else {
 			selected, err = repositoryInputConsumersForChange([]string{input}, packages, "all")
 		}

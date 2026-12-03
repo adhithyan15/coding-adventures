@@ -1,7 +1,6 @@
 package main
 
 import (
-	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -14,25 +13,35 @@ import (
 
 func TestBoardVMIRBuildFrontsRunOnlyIROwnedCRCIndependentChecks(t *testing.T) {
 	root := filepath.Clean(filepath.Join("..", "..", "..", ".."))
+	required := []string{
+		"python ../../../scripts/run_board_vm_ir_evidence.py",
+		"python ../../../scripts/test_run_board_vm_ir_evidence.py",
+		"python ../../../scripts/test_board_vm_ir_mutant.py",
+		"python ../../../scripts/check_board_vm_ir_mutant.py --check",
+		"python ../../../scripts/tests/test_warrant_negctl.py",
+	}
 	for _, name := range []string{"BUILD", "BUILD_windows"} {
-		content, err := os.ReadFile(filepath.Join(root, "code", "packages", "rust", "board-vm-ir", name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		text := string(content)
-		for _, required := range []string{
-			"test_run_board_vm_ir_evidence.py",
-			"test_board_vm_ir_mutant.py",
-			"check_board_vm_ir_mutant.py --check",
-			"test_warrant_negctl.py",
-		} {
-			if !strings.Contains(text, required) {
-				t.Errorf("%s is missing required IR acceptance command %q", name, required)
+		path := filepath.Join(root, "code", "packages", "rust", "board-vm-ir", name)
+		commands := discovery.ReadLines(path)
+		for _, requiredCommand := range required {
+			count := 0
+			for _, command := range commands {
+				if command == requiredCommand {
+					count++
+				}
+			}
+			if count != 1 {
+				t.Errorf("%s command %q occurs %d times; want exactly once", name, requiredCommand, count)
 			}
 		}
-		for _, forbidden := range []string{"test_run_board_vm_crc_evidence.py", "test_board_vm_crc_mutant.py"} {
-			if strings.Contains(text, forbidden) {
-				t.Errorf("%s runs CRC-only protocol test %q", name, forbidden)
+		for _, forbiddenPath := range []string{
+			"test_run_board_vm_crc_evidence.py",
+			"test_board_vm_crc_mutant.py",
+		} {
+			for _, command := range commands {
+				if strings.Contains(command, forbiddenPath) {
+					t.Errorf("%s runs CRC-only protocol command %q", name, command)
+				}
 			}
 		}
 	}
