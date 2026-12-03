@@ -273,19 +273,26 @@ def test_4bit_adder_mapping_smoke():
             *[Instance(
                 f"x{i}", "XOR2",
                 {"A": NetSlice("a", (i % 4,)), "B": NetSlice("b", (i % 4,)),
-                 "Y": NetSlice("sum", (i % 4,))},
+                 "Y": NetSlice(f"xo{i}", (0,))},
             ) for i in range(8)],
             *[Instance(
                 f"a{i}", "AND2",
                 {"A": NetSlice("a", (i % 4,)), "B": NetSlice("b", (i % 4,)),
-                 "Y": NetSlice("cout", (0,))},
+                 "Y": NetSlice(f"ao{i}", (0,))},
             ) for i in range(8)],
             *[Instance(
                 f"o{i}", "OR2",
                 {"A": NetSlice("a", (i,)), "B": NetSlice("b", (i,)),
-                 "Y": NetSlice("cout", (0,))},
+                 "Y": NetSlice(f"oo{i}", (0,))},
             ) for i in range(4)],
+            # A real consumer so the port bits are driven.
+            Instance("s", "BUF", {"A": NetSlice("xo0", (0,)), "Y": NetSlice("sum", (0,))}),
+            Instance("c", "BUF", {"A": NetSlice("ao0", (0,)), "Y": NetSlice("cout", (0,))}),
+            *[Instance(f"sb{i}", "BUF", {"A": NetSlice("xo1", (0,)), "Y": NetSlice("sum", (i,))})
+              for i in (1, 2, 3)],
         ],
+        nets=[Net(f"xo{i}", 1) for i in range(8)] + [Net(f"ao{i}", 1) for i in range(8)]
+        + [Net(f"oo{i}", 1) for i in range(4)],
     )
     nl = Netlist(top="adder4", modules={"adder4": m}, level=Level.GENERIC)
 
@@ -583,6 +590,275 @@ def test_sky130_pin_names_audit():
     assert DEFAULT_MAP["CONST_0"][1]["Y"] == "LO"
     assert DEFAULT_MAP["CONST_1"][1]["Y"] == "HI"
     assert "DLATCH" not in DEFAULT_INVERTED_PINS
+
+
+# ---- Hardening: performance, fail-closed bubble pushing, input validation ----
+
+
+def _inv(name: str, a: NetSlice, y: NetSlice) -> Instance:
+    return Instance(name, "inv_1", {"A": a, "Y": y})
+
+
+def _sl(net: str, bit: int = 0) -> NetSlice:
+    return NetSlice(net, (bit,))
+
+
+def _chain(n: int, out_net: str = "w") -> Module:
+    """in -> n inverters -> out_net (an internal net read by a BUF -> y)."""
+    nets = [Net(f"c{i}", 1) for i in range(1, n)] + [Net(out_net, 1)]
+    insts = []
+    for i in range(n):
+        src = _sl("a") if i == 0 else _sl(f"c{i}")
+        dst = _sl(out_net) if i == n - 1 else _sl(f"c{i + 1}")
+        insts.append(_inv(f"i{i}", src, dst))
+    insts.append(Instance("b", "buf_1", {"A": _sl(out_net), "X": _sl("y")}))
+    ports = [Port("a", Direction.INPUT, 1), Port("y", Direction.OUTPUT, 1)]
+    return Module("m", ports, nets, insts)
+
+
+def test_long_inverter_chain_is_linear_time():
+    import time
+
+    for n, remaining in ((20000, 0), (20001, 1)):
+        nl = Netlist("m", {"m": _chain(n)}, Level.STDCELL)
+        t0 = time.time()
+        opt, pairs = push_bubbles(nl)
+        assert time.time() - t0 < 5.0
+        assert pairs == n // 2
+        assert len(_insts(opt, "inv_1")) == remaining
+
+
+def test_chain_parity_rewires_consumer():
+    opt, _ = push_bubbles(Netlist("m", {"m": _chain(4)}, Level.STDCELL))
+    assert _insts(opt, "buf_1")[0].connections["A"].net == "a"
+    opt, _ = push_bubbles(Netlist("m", {"m": _chain(3)}, Level.STDCELL))
+    (inv,) = _insts(opt, "inv_1")
+    assert inv.connections["A"].net == "a"
+    assert _insts(opt, "buf_1")[0].connections["A"] == inv.connections["Y"]
+
+
+def test_many_polarity_inverters_are_fast():
+    import time
+
+    ports = [Port("clk", Direction.INPUT, 1), Port("d", Direction.INPUT, 1)]
+    nets, insts = [], []
+    for i in range(3000):
+        nets.append(Net(f"r{i}", 1))
+        nets.append(Net(f"q{i}", 1))
+        insts.append(Instance(f"f{i}", "DFF_R", {
+            "D": _sl("d"), "CLK": _sl("clk"), "R": _sl(f"r{i}"), "Q": _sl(f"q{i}")}))
+        insts.append(Instance(f"s{i}", "BUF", {"A": _sl(f"q{i}"), "Y": _sl(f"r{i}")}))
+    # (nets r{i} are driven by the BUFs; flops read them as reset)
+    nl = Netlist("m", {"m": Module("m", ports, nets, insts)}, Level.GENERIC)
+    t0 = time.time()
+    _, report = map_to_stdcell(nl)
+    assert time.time() - t0 < 5.0
+    assert report.polarity_inverters == 3000
+
+
+def _pb(insts: list[Instance], nets: list[str], extra_ports: list[Port] | None = None):
+    ports = [Port("a", Direction.INPUT, 1), Port("y", Direction.OUTPUT, 1)] + (extra_ports or [])
+    m = Module("m", ports, [Net(n, 1) for n in nets], insts)
+    return push_bubbles(Netlist("m", {"m": m}, Level.STDCELL))
+
+
+def test_unknown_cell_on_middle_net_blocks_cancellation():
+    """(a) a cell we know nothing about may read or drive the wire."""
+    insts = [
+        _inv("i1", _sl("a"), _sl("mid")),
+        _inv("i2", _sl("mid"), _sl("w")),
+        Instance("mystery", "weird_cell", {"P": _sl("mid"), "Q": _sl("w")}),
+        Instance("b", "buf_1", {"A": _sl("w"), "X": _sl("y")}),
+    ]
+    _, n = _pb(insts, ["mid", "w"])
+    assert n == 0
+
+
+def test_inout_or_unknown_pin_on_known_cell_blocks_cancellation():
+    insts = [
+        _inv("i1", _sl("a"), _sl("mid")),
+        _inv("i2", _sl("mid"), _sl("w")),
+        Instance("b", "buf_1", {"A": _sl("w"), "X": _sl("y"), "ODD": _sl("w")}),
+    ]
+    _, n = _pb(insts, ["mid", "w"])
+    assert n == 0
+
+
+def test_direction_comes_from_table_not_pin_name():
+    """A hierarchical instance's pin called 'Y' that is really an INPUT must
+    count as a reader (the old name heuristic called it a driver)."""
+    sub = Module("sub", [Port("Y", Direction.INPUT, 1), Port("o", Direction.OUTPUT, 1)])
+    insts = [
+        _inv("i1", _sl("a"), _sl("mid")),
+        _inv("i2", _sl("mid"), _sl("w")),
+        Instance("u", "sub", {"Y": _sl("w"), "o": _sl("y")}),
+    ]
+    top = Module("m", [Port("a", Direction.INPUT, 1), Port("y", Direction.OUTPUT, 1)],
+                 [Net("mid", 1), Net("w", 1)], insts)
+    opt, n = push_bubbles(Netlist("m", {"m": top, "sub": sub}, Level.STDCELL))
+    assert n == 1
+    u = next(i for i in opt.modules["m"].instances if i.name == "u")
+    assert u.connections["Y"].net == "a"
+
+
+def test_partial_overlap_reader_blocks_cancellation():
+    """(b) a reader of a 2-bit slice that includes the dead bit."""
+    insts = [
+        _inv("i1", _sl("a"), _sl("mid")),
+        _inv("i2", _sl("mid"), _sl("w", 0)),
+        Instance("d1", "buf_1", {"A": _sl("a"), "X": _sl("w", 1)}),
+        Instance("b", "buf_1", {"A": NetSlice("w", (0, 1)), "X": _sl("y")}),
+    ]
+    m = Module("m", [Port("a", Direction.INPUT, 1), Port("y", Direction.OUTPUT, 1),
+                     Port("w1", Direction.INPUT, 1)],
+               [Net("mid", 1), Net("w", 2)], insts)
+    _, n = push_bubbles(Netlist("m", {"m": m}, Level.STDCELL))
+    assert n == 0
+
+
+def test_two_inverter_ring_is_not_cancelled():
+    """(c) inv1.A = n and inv2.Y = n."""
+    insts = [
+        _inv("i1", _sl("n"), _sl("mid")),
+        _inv("i2", _sl("mid"), _sl("n")),
+        Instance("b", "buf_1", {"A": _sl("n"), "X": _sl("y")}),
+    ]
+    opt, n = _pb(insts, ["n", "mid"])
+    assert n == 0
+    assert len(_insts(opt, "inv_1")) == 2
+
+
+def test_chain_whose_output_feeds_its_own_input_is_kept():
+    insts = [
+        _inv("i1", _sl("n"), _sl("m1")),
+        _inv("i2", _sl("m1"), _sl("n")),
+        Instance("b", "buf_1", {"A": _sl("n"), "X": _sl("y")}),
+        Instance("c", "buf_1", {"A": _sl("n"), "X": _sl("z")}),
+    ]
+    opt, n = _pb(insts, ["n", "m1", "z"])
+    assert n == 0
+
+
+def test_second_driver_on_dead_net_blocks_cancellation():
+    """(d) inv2.Y's net is also driven by something else."""
+    insts = [
+        _inv("i1", _sl("a"), _sl("mid")),
+        _inv("i2", _sl("mid"), _sl("w")),
+        Instance("other", "buf_1", {"A": _sl("a"), "X": _sl("w")}),
+        Instance("b", "buf_1", {"A": _sl("w"), "X": _sl("y")}),
+    ]
+    mod = Module("m", [Port("a", Direction.INPUT, 1), Port("y", Direction.OUTPUT, 1)],
+                 [Net("mid", 1), Net("w", 1)], insts)
+    from tech_mapping.mapper import _cancel_inv_pairs, _directions, _inverter_specs
+
+    nl = Netlist("m", {"m": mod}, Level.STDCELL)
+    _, n = _cancel_inv_pairs(mod, _directions(nl, DEFAULT_MAP), _inverter_specs(DEFAULT_MAP))
+    assert n == 0
+    # ...and the fail-closed validator flags the already-broken input.
+    from tech_mapping import TechMappingError
+
+    try:
+        push_bubbles(nl)
+    except TechMappingError:
+        return
+    raise AssertionError("expected TechMappingError")
+
+
+def test_validator_rejects_undriven_input_bit():
+    from tech_mapping import TechMappingError, check_drivers
+
+    insts = [Instance("b", "buf_1", {"A": _sl("floating"), "X": _sl("y")})]
+    m = Module("m", [Port("a", Direction.INPUT, 1), Port("y", Direction.OUTPUT, 1)],
+               [Net("floating", 1)], insts)
+    try:
+        check_drivers(Netlist("m", {"m": m}, Level.STDCELL))
+    except TechMappingError:
+        return
+    raise AssertionError("expected TechMappingError")
+
+
+def test_validator_rejects_double_driver_but_allows_tristate_bus():
+    from tech_mapping import TechMappingError, check_drivers
+
+    def mod(cell: str, ap: str, op: str) -> Netlist:
+        insts = [
+            Instance("t1", cell, {"A": _sl("a"), "TE_B": _sl("a"), "Z": _sl("bus")}),
+            Instance("t2", cell, {"A": _sl("a"), "TE_B": _sl("a"), "Z": _sl("bus")}),
+            Instance("b", "buf_1", {"A": _sl("bus"), "X": _sl("y")}),
+        ]
+        m = Module("m", [Port("a", Direction.INPUT, 1), Port("y", Direction.OUTPUT, 1)],
+                   [Net("bus", 1)], insts)
+        return Netlist("m", {"m": m}, Level.STDCELL)
+
+    check_drivers(mod("ebufn_1", "A", "Z"))  # tristate bus is legal
+    bad = mod("buf_1", "A", "X")
+    m = bad.modules["m"]
+    m.instances[:2] = [Instance(n, "buf_1", {"A": _sl("a"), "X": _sl("bus")}) for n in ("t1", "t2")]
+    try:
+        check_drivers(bad)
+    except TechMappingError:
+        return
+    raise AssertionError("expected TechMappingError")
+
+
+def test_map_runs_validator_and_rejects_netlist_it_would_break():
+    from tech_mapping import TechMappingError
+
+    insts = [Instance("b", "BUF", {"A": _sl("nowhere"), "Y": _sl("y")})]
+    m = Module("m", [Port("y", Direction.OUTPUT, 1)], [Net("nowhere", 1)], insts)
+    try:
+        map_to_stdcell(Netlist("m", {"m": m}, Level.GENERIC))
+    except TechMappingError:
+        return
+    raise AssertionError("expected TechMappingError")
+
+
+def test_missing_control_pin_is_an_error():
+    from tech_mapping import TechMappingError
+
+    for cell, pin in (("DFF_R", "R"), ("DFF_S", "S"), ("TBUF", "OE")):
+        nl = _control_netlist(cell, [pin], "Q" if cell != "TBUF" else "Y")
+        del nl.modules["m"].instances[0].connections[pin]
+        try:
+            map_to_stdcell(nl)
+        except TechMappingError as exc:
+            assert pin in str(exc)
+        else:
+            raise AssertionError(f"{cell} without {pin} should be rejected")
+    nl = _control_netlist("DFF_RS", ["R", "S"], "Q")
+    del nl.modules["m"].instances[0].connections["S"]
+    try:
+        map_to_stdcell(nl)
+    except TechMappingError:
+        return
+    raise AssertionError("DFF_RS without S should be rejected")
+
+
+def test_polarity_inverter_uses_custom_not_mapping():
+    cmap = dict(DEFAULT_MAP)
+    cmap["NOT"] = ("myinv_2", {"A": "I", "Y": "O"})
+    mapped, _ = TechMapper(cell_map=cmap).map(_control_netlist("DFF_R", ["R"], "Q"))
+    (inv,) = _insts(mapped, "myinv_2")
+    assert inv.connections["I"].net == "r" and "O" in inv.connections
+    assert not _insts(mapped, "inv_1")
+    flop = _insts(mapped, "dfrtp_1")[0]
+    assert flop.connections["RESET_B"] == inv.connections["O"]
+
+
+def test_pin_remap_collision_is_an_error():
+    from tech_mapping import TechMappingError
+
+    cmap = dict(DEFAULT_MAP)
+    cmap["AND2"] = ("and2_1", {"A": "A", "B": "A", "Y": "X"})
+    nl = Netlist("m", {"m": Module(
+        "m", [Port("a", Direction.INPUT, 1), Port("b", Direction.INPUT, 1),
+              Port("y", Direction.OUTPUT, 1)], [],
+        [Instance("g", "AND2", {"A": _sl("a"), "B": _sl("b"), "Y": _sl("y")})])}, Level.GENERIC)
+    try:
+        TechMapper(cell_map=cmap).map(nl)
+    except TechMappingError:
+        return
+    raise AssertionError("expected TechMappingError")
 
 
 def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:

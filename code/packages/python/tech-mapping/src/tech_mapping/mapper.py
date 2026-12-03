@@ -15,6 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from gate_netlist_format import (
+    Direction,
     Instance,
     Level,
     Module,
@@ -57,6 +58,10 @@ DEFAULT_MAP: dict[str, tuple[str, dict[str, str]]] = {
     "CONST_0": ("conb_1", {"Y": "LO"}),
     "CONST_1": ("conb_1", {"Y": "HI"}),
 }
+
+class TechMappingError(ValueError):
+    """The netlist or cell map cannot be mapped (or optimised) safely."""
+
 
 # Polarity table: generic cell type -> the GENERIC pins whose signal sense is
 # the opposite of the library pin they are mapped to.
@@ -112,15 +117,16 @@ class TechMapper:
             new_modules[mod_name] = new_module
 
         report.cells_after = sum(len(m.instances) for m in new_modules.values())
-        return (
-            Netlist(
-                top=netlist.top,
-                modules=new_modules,
-                level=Level.STDCELL,
-                version=netlist.version,
-            ),
-            report,
+        result = Netlist(
+            top=netlist.top,
+            modules=new_modules,
+            level=Level.STDCELL,
+            version=netlist.version,
         )
+        # Fail closed: never hand back a netlist with undriven or multiply
+        # driven nets (see check_drivers).
+        check_drivers(result, self.cell_map)
+        return result, report
 
     def _map_module(self, mod: Module, report: MappingReport) -> Module:
         new_instances: list[Instance] = []
@@ -131,10 +137,17 @@ class TechMapper:
         used_nets = {n.name for n in mod.nets} | {p.name for p in mod.ports}
         extra_nets: list[Net] = []
         inverter_instances: list[Instance] = []
+        counter = 0  # monotonic: names are probed forward, never from zero
+
+        # The polarity inverter is whatever the cell map says NOT is.
+        inv_cell, inv_remap = self.cell_map.get("NOT", ("inv_1", {"A": "A", "Y": "Y"}))
+        inv_a = inv_remap.get("A", "A")
+        inv_y = inv_remap.get("Y", "Y")
 
         def invert(src: NetSlice) -> NetSlice:
+            nonlocal counter
             if len(src.bits) != 1:
-                raise ValueError(
+                raise TechMappingError(
                     f"cannot insert a polarity inverter on a {len(src.bits)}-bit slice "
                     f"of net {src.net!r}; control pins must be 1 bit"
                 )
@@ -147,17 +160,18 @@ class TechMapper:
                 k += 1
                 net_name = f"{base}{k}"
             used_nets.add(net_name)
-            k = 0
-            while f"pol_inv_{k}" in used_names:
-                k += 1
-            inv_name = f"pol_inv_{k}"
+            inv_name = f"pol_inv_{counter}"
+            while inv_name in used_names:
+                counter += 1
+                inv_name = f"pol_inv_{counter}"
+            counter += 1
             used_names.add(inv_name)
             out = NetSlice(net_name, (0,))
             extra_nets.append(Net(net_name, 1))
             inverter_instances.append(Instance(
                 name=inv_name,
-                cell_type="inv_1",
-                connections={"A": src, "Y": out},
+                cell_type=inv_cell,
+                connections={inv_a: src, inv_y: out},
             ))
             shared_inverters[key] = out
             report.polarity_inverters += 1
@@ -175,11 +189,24 @@ class TechMapper:
 
             stdcell, pin_remap = mapping
             flipped = self.inverted_pins.get(inst.cell_type, frozenset())
+            for pin in sorted(flipped):
+                if pin not in inst.connections:
+                    # An unconnected active-high control would become a
+                    # floating active-low pin on the library cell.
+                    raise TechMappingError(
+                        f"{mod.name}.{inst.name} ({inst.cell_type}): control pin "
+                        f"{pin} is not connected"
+                    )
             new_conns: dict[str, NetSlice] = {}
             for generic_pin, slice_ in inst.connections.items():
                 stdcell_pin = pin_remap.get(generic_pin, generic_pin)
                 if generic_pin in flipped:
                     slice_ = invert(slice_)
+                if stdcell_pin in new_conns:
+                    raise TechMappingError(
+                        f"{mod.name}.{inst.name} ({inst.cell_type}): two generic pins "
+                        f"map to library pin {stdcell_pin}"
+                    )
                 new_conns[stdcell_pin] = slice_
 
             new_instances.append(Instance(
@@ -207,124 +234,257 @@ def map_to_stdcell(netlist: Netlist) -> tuple[Netlist, MappingReport]:
 # ----------------------------------------------------------------------------
 
 
-def push_bubbles(netlist: Netlist) -> tuple[Netlist, int]:
-    """Eliminate adjacent INV-INV pairs.
+def push_bubbles(
+    netlist: Netlist,
+    cell_map: dict[str, tuple[str, dict[str, str]]] | None = None,
+) -> tuple[Netlist, int]:
+    """Eliminate INV-INV pairs in one linear pass per module.
 
-    Walks each module; finds pairs (inv1.Y -> inv2.A) where both are inv_1 and
-    the wire between them is private (see ``_find_cancellable_pair``).
-    Removes the pair and short-circuits inv1.A -> every reader of inv2.Y.
+    Runs of inverters joined by private wires are cancelled two at a time
+    (see ``_cancel_inv_pairs``); the result is re-checked with
+    ``check_drivers`` and a violation raises ``TechMappingError``.
 
     Returns (new netlist, count of pairs canceled).
     """
+    cmap = DEFAULT_MAP if cell_map is None else cell_map
+    dirs = _directions(netlist, cmap)
+    inv_specs = _inverter_specs(cmap)
     cancelled = 0
     new_modules: dict[str, Module] = {}
 
     for mod_name, mod in netlist.modules.items():
-        new_mod, n = _cancel_inv_pairs(mod)
+        new_mod, n = _cancel_inv_pairs(mod, dirs, inv_specs)
         new_modules[mod_name] = new_mod
         cancelled += n
 
-    return (
-        Netlist(
-            top=netlist.top,
-            modules=new_modules,
-            level=netlist.level,
-            version=netlist.version,
-        ),
-        cancelled,
+    result = Netlist(
+        top=netlist.top,
+        modules=new_modules,
+        level=netlist.level,
+        version=netlist.version,
     )
+    check_drivers(result, cmap)
+    return result, cancelled
 
 
-# Pin names that are OUTPUTS across the cells this package emits.  Everything
-# else on an instance is treated as an input (a reader of its net).
-_OUTPUT_PINS = frozenset({"Y", "X", "Q", "Q_N", "Z", "HI", "LO"})
-_INV_CELL_TYPES = frozenset({"inv_1", "NOT"})
+# ----------------------------------------------------------------------------
+# Pin directions (a table, never a guess from pin names)
+# ----------------------------------------------------------------------------
+
+_PinDirs = tuple[frozenset[str], frozenset[str]]  # (input pins, output pins)
+_TRISTATE_CELLS = frozenset({"TBUF", "ebufn_1"})
 
 
-def _find_cancellable_pair(mod: Module, instances: list[Instance]) -> tuple[Instance, Instance] | None:
-    """Return (inv1, inv2) with inv1.Y -> inv2.A that is safe to delete, or None.
+def _directions(
+    netlist: Netlist, cell_map: dict[str, tuple[str, dict[str, str]]]
+) -> dict[str, _PinDirs | None]:
+    """cell_type -> (inputs, outputs); None when the direction is not known.
 
-    Safe means: the middle net has no other reader and is not a module port
-    (a port is observable from outside), and inv2's output net is not a port
-    either (deleting its driver would leave the port undriven).  Readers are
-    counted over EVERY instance, not just inverters, so a net that also feeds a
-    flop's RESET_B or a buffer is never treated as a private inverter-to-
-    inverter wire.
+    * Generic cells and the library cells they map to come from ``cell_map``:
+      a generic cell's outputs are ``Q`` (state cells) or ``Y``; the library
+      cell's pins are the remapped names.
+    * Hierarchical instances take directions from their module's ports; an
+      INOUT port makes the whole cell unknown.
+    * Anything else is unknown and callers must treat it as opaque.
     """
-    port_nets = {p.name for p in mod.ports}
-    readers: dict[tuple[str, int], int] = {}
-    for inst in instances:
-        for pin, sl in inst.connections.items():
-            if pin not in _OUTPUT_PINS:
+    table: dict[str, _PinDirs | None] = {}
+    for generic, (lib, remap) in cell_map.items():
+        outs = {"Q"} if "Q" in remap else {"Y"}
+        g_in = frozenset(set(remap) - outs)
+        table[generic] = (g_in, frozenset(outs))
+        lib_outs = {remap[o] for o in outs if o in remap}
+        lib_ins = frozenset(set(remap.values()) - lib_outs)
+        prev = table.get(lib)
+        if isinstance(prev, tuple):  # e.g. conb_1 serves CONST_0 and CONST_1
+            lib_ins |= prev[0]
+            lib_outs |= prev[1]
+        table[lib] = (lib_ins, frozenset(lib_outs))
+    for name, mod in netlist.modules.items():
+        if name in table:
+            continue
+        if any(p.direction == Direction.INOUT for p in mod.ports):
+            table[name] = None
+            continue
+        table[name] = (
+            frozenset(p.name for p in mod.ports if p.direction == Direction.INPUT),
+            frozenset(p.name for p in mod.ports if p.direction == Direction.OUTPUT),
+        )
+    return table
+
+
+def _inverter_specs(
+    cell_map: dict[str, tuple[str, dict[str, str]]],
+) -> dict[str, tuple[str, str]]:
+    """cell_type -> (input pin, output pin) for every inverter we may cancel."""
+    specs = {"NOT": ("A", "Y")}
+    if "NOT" in cell_map:
+        cell, remap = cell_map["NOT"]
+        specs[cell] = (remap.get("A", "A"), remap.get("Y", "Y"))
+    return specs
+
+
+def check_drivers(
+    netlist: Netlist,
+    cell_map: dict[str, tuple[str, dict[str, str]]] | None = None,
+) -> None:
+    """Raise TechMappingError unless every consumed bit has a sane driver.
+
+    For each module: every bit read by an instance input pin (and every bit of
+    an OUTPUT port) that is not driven from outside (INPUT/INOUT port) must have
+    exactly one driving output pin.  Several drivers are allowed only when all
+    of them are tristate buffers (a shared bus).  Bits touched by a pin whose
+    direction is unknown are skipped: we cannot judge them.
+    """
+    cmap = DEFAULT_MAP if cell_map is None else cell_map
+    dirs = _directions(netlist, cmap)
+    for mod in netlist.modules.values():
+        external = {p.name for p in mod.ports if p.direction != Direction.OUTPUT}
+        drivers: dict[tuple[str, int], list[str]] = {}
+        needed: dict[tuple[str, int], str] = {}
+        opaque: set[tuple[str, int]] = set()
+        for inst in mod.instances:
+            d = dirs.get(inst.cell_type)
+            for pin, sl in inst.connections.items():
                 for bit in sl.bits:
-                    readers[(sl.net, bit)] = readers.get((sl.net, bit), 0) + 1
-
-    inv_by_input: dict[tuple[str, int], Instance] = {}
-    for inst in instances:
-        if inst.cell_type in _INV_CELL_TYPES:
-            a = inst.connections.get("A")
-            if a is not None and len(a.bits) == 1:
-                inv_by_input[(a.net, a.bits[0])] = inst
-
-    for inv1 in instances:
-        if inv1.cell_type not in _INV_CELL_TYPES:
-            continue
-        y1 = inv1.connections.get("Y")
-        a1 = inv1.connections.get("A")
-        if y1 is None or a1 is None or len(y1.bits) != 1 or len(a1.bits) != 1:
-            continue
-        if y1.net in port_nets or readers.get((y1.net, y1.bits[0])) != 1:
-            continue
-        inv2 = inv_by_input.get((y1.net, y1.bits[0]))
-        if inv2 is None or inv2 is inv1:
-            continue
-        y2 = inv2.connections.get("Y")
-        if y2 is None or len(y2.bits) != 1 or y2.net in port_nets:
-            continue
-        return inv1, inv2
-    return None
-
-
-def _cancel_inv_pairs(mod: Module) -> tuple[Module, int]:
-    """Repeatedly delete an inverter pair and wire inv1's input straight to
-    every reader of inv2's output, until no safe pair remains.
-
-    One pair is applied at a time and the connectivity is re-derived, so
-    chains (INV-INV-INV-INV) and pairs that share a polarity inverter stay
-    consistent.
-    """
-    instances = list(mod.instances)
-    cancelled = 0
-    while True:
-        pair = _find_cancellable_pair(mod, instances)
-        if pair is None:
-            break
-        inv1, inv2 = pair
-        src = inv1.connections["A"]
-        dead = inv2.connections["Y"]
-        survivors: list[Instance] = []
-        for inst in instances:
-            if inst is inv1 or inst is inv2:
+                    key = (sl.net, bit)
+                    if d is None or (pin not in d[0] and pin not in d[1]):
+                        opaque.add(key)
+                    elif pin in d[1]:
+                        drivers.setdefault(key, []).append(inst.cell_type)
+                    else:
+                        needed.setdefault(key, f"{inst.name}.{pin}")
+        # An instance-free module is a black-box declaration: nothing drives
+        # its outputs here, by design.
+        for p in mod.ports if mod.instances else ():
+            if p.direction == Direction.OUTPUT:
+                for bit in range(p.width):
+                    needed.setdefault((p.name, bit), f"port {p.name}")
+        for key, who in needed.items():
+            if key in opaque or key[0] in external:
                 continue
-            conns = dict(inst.connections)
-            for pin, sl in conns.items():
-                if pin not in _OUTPUT_PINS and sl == dead:
-                    conns[pin] = src
-            survivors.append(Instance(
-                name=inst.name,
-                cell_type=inst.cell_type,
-                connections=conns,
-                parameters=dict(inst.parameters),
-            ))
-        instances = survivors
-        cancelled += 1
+            ds = drivers.get(key, [])
+            if len(ds) == 1 or (len(ds) > 1 and all(c in _TRISTATE_CELLS for c in ds)):
+                continue
+            raise TechMappingError(
+                f"{mod.name}: net bit {key[0]}[{key[1]}] read by {who} has "
+                f"{len(ds)} drivers"
+            )
 
+
+# ----------------------------------------------------------------------------
+# Single-pass inverter-pair cancellation
+# ----------------------------------------------------------------------------
+
+
+def _cancel_inv_pairs(
+    mod: Module,
+    dirs: dict[str, _PinDirs | None],
+    inv_specs: dict[str, tuple[str, str]],
+) -> tuple[Module, int]:
+    """Cancel inverter pairs along chains, in O(instances).
+
+    1. Index once: for every net bit, who reads it, who drives it, and whether
+       an opaque pin (unknown cell/pin direction, multi-bit reader) touches it.
+    2. A *link* inv_a -> inv_b exists when inv_a.Y is read by exactly inv_b.A,
+       has exactly one driver, is not a port, and is touched by nothing else.
+       Each inverter has at most one successor and one predecessor, so links
+       form disjoint paths (pure rings have no start and are left alone).
+    3. Along a path c1..cL remove an even number k of inverters from the front
+       (k = L when L is even and the final output is safe to re-source, else
+       the largest even number below L).  The first survivor (or every reader
+       of cL.Y when k = L) is re-pointed at c1's input.  Parity is preserved.
+    4. Apply all rewrites in one final pass.
+    """
+    insts = mod.instances
+    port_nets = {p.name for p in mod.ports}
+    readers: dict[tuple[str, int], list[tuple[int, str]]] = {}
+    drivers: dict[tuple[str, int], int] = {}
+    opaque: set[tuple[str, int]] = set()
+    inv_idx: dict[int, tuple[str, str]] = {}
+    for i, inst in enumerate(insts):
+        d = dirs.get(inst.cell_type)
+        spec = inv_specs.get(inst.cell_type)
+        if spec is not None and set(inst.connections) == set(spec) and all(
+            len(sl.bits) == 1 for sl in inst.connections.values()
+        ):
+            inv_idx[i] = spec
+        for pin, sl in inst.connections.items():
+            wide = len(sl.bits) > 1
+            for bit in sl.bits:
+                key = (sl.net, bit)
+                if d is None or (pin not in d[0] and pin not in d[1]) or wide:
+                    opaque.add(key)
+                elif pin in d[1]:
+                    drivers[key] = drivers.get(key, 0) + 1
+                else:
+                    readers.setdefault(key, []).append((i, pin))
+
+    def key_of(i: int, pin: str) -> tuple[str, int]:
+        sl = insts[i].connections[pin]
+        return (sl.net, sl.bits[0])
+
+    succ: dict[int, int] = {}
+    has_pred: set[int] = set()
+    for i, (_a, y) in inv_idx.items():
+        k = key_of(i, y)
+        rs = readers.get(k, [])
+        if k[0] in port_nets or k in opaque or drivers.get(k) != 1 or len(rs) != 1:
+            continue
+        j, pin = rs[0]
+        if j == i or j not in inv_idx or pin != inv_idx[j][0]:
+            continue
+        succ[i] = j
+        has_pred.add(j)
+
+    removed: set[int] = set()
+    rewrites: dict[tuple[int, str], NetSlice] = {}
+    pairs = 0
+    for start in inv_idx:
+        if start in has_pred or start not in succ:
+            continue
+        path = [start]
+        while path[-1] in succ:
+            path.append(succ[path[-1]])
+        last = path[-1]
+        src = insts[start].connections[inv_idx[start][0]]
+        k = len(path) - len(path) % 2
+        dead_key = key_of(last, inv_idx[last][1])
+        dead = insts[last].connections[inv_idx[last][1]]
+        if k == len(path):
+            safe = (
+                dead.net not in port_nets
+                and dead_key not in opaque
+                and drivers.get(dead_key) == 1
+                and src != dead
+            )
+            if not safe:
+                k -= 2
+        if k <= 0:
+            continue
+        removed.update(path[:k])
+        pairs += k // 2
+        if k == len(path):
+            for r, pin in readers.get(dead_key, []):
+                rewrites[(r, pin)] = src
+        else:
+            rewrites[(path[k], inv_idx[path[k]][0])] = src
+
+    out: list[Instance] = []
+    for i, inst in enumerate(insts):
+        if i in removed:
+            continue
+        conns = dict(inst.connections)
+        for pin in conns:
+            new = rewrites.get((i, pin))
+            if new is not None:
+                conns[pin] = new
+        out.append(Instance(
+            name=inst.name,
+            cell_type=inst.cell_type,
+            connections=conns,
+            parameters=dict(inst.parameters),
+        ))
     return (
-        Module(
-            name=mod.name,
-            ports=list(mod.ports),
-            nets=list(mod.nets),
-            instances=instances,
-        ),
-        cancelled,
+        Module(name=mod.name, ports=list(mod.ports), nets=list(mod.nets), instances=out),
+        pairs,
     )
