@@ -1,18 +1,66 @@
 # fsharp/test-bootstrap
 
-An idiomatic F# face for the deterministic property-based testing engine
-(`pbt-v1`). It is a **binding**: the engine itself (SplitMix64 PRNG, shrink
-order, step counts, the shrink-budget tree, caps, failure ids, redaction) is the
-C# engine in [`csharp/test-bootstrap`](../../csharp/test-bootstrap), referenced
-with a `ProjectReference`. One engine, not two: a second F# engine would share
-the runtime and arithmetic of the C# one and could only drift from it (the
-TypeScript lane's WD-901 problem). Spec: [VER05l](../../../specs/VER05l-fsharp-pbt-binding.md).
+An idiomatic F# face for the deterministic verification testing stack over
+[`csharp/test-bootstrap`](../../csharp/test-bootstrap), referenced with a `ProjectReference`.
+One engine, not two: F# compiles to the same CIL and shares the .NET runtime with C#, so
+all arithmetic, PRNG streams, TFV parsing, deep equality, shrinking, and fuzzing stay
+bit-exact across both lanes.
+
+- **Level 0 bootstrap harness & Level 1 matchers**
+  ([TF01m](../../../specs/TF01m-fsharp-test-bootstrap.md), parent
+  [TF01](../../../specs/TF01-bootstrap-harness.md)): `CodingAdventures.TestBootstrap.FSharp.Tfv`
+  and `CodingAdventures.TestBootstrap.FSharp.L0` — typed `TfvValue` union, strict parser/encoder,
+  closed 15-ID failure vocabulary, `Suite`/`Harness` (`# tf-lane: fsharp`), declarative DSL
+  (`suite`, `test`, `unitTest`, `group`, `beforeEach`, `afterEach`, `skip`, `todo`, `runMain`),
+  `expect` / `expectThrown` / `Expect` matchers, and the 85-case `test-bootstrap-v1` self-corpus.
+- **Level 2 property-based testing** ([VER05l](../../../specs/VER05l-fsharp-pbt-binding.md)):
+  `CodingAdventures.TestBootstrap.FSharp` (`Gen<'T>`, `gen { }`, `Prop.check`, `Verdict`).
+- **Level 2 coverage-guided fuzzing** ([VER06m](../../../specs/VER06m-fsharp-fuzz-binding.md)):
+  `CodingAdventures.TestBootstrap.FSharp.Fuzzing` (`fuzz { }`, `Campaign.run`, mutators,
+  signatures, TAP).
 
 ```text
- F# code -> Gen<'T> / Prop.check -> C# engine (CodingAdventures.TestBootstrap)
+ Level 1: expect x |> Expect.toEqual y
+                   │
+ Level 0: suite [...] |> runMain argv ──► TAP v14 (# tf-lane: fsharp, 1..N, 15-ID gate)
+                   │
+ Level 2: Prop.check (PBT) / Campaign.run (Fuzz)
+                   │
+                   ▼
+          C# engine (CodingAdventures.TestBootstrap)
 ```
 
-## Usage
+## Level 0 & Level 1 Usage
+
+```fsharp
+open CodingAdventures.TestBootstrap.FSharp.Tfv
+open CodingAdventures.TestBootstrap.FSharp.L0
+
+let mySuite =
+    suite [
+        test "tfv/deep-equal" (fun ctx ->
+            ctx.DeepEqual(Tfv.ofInt64 (2L + 2L), Tfv.ofInt64 4L))
+        group "math" [
+            unitTest "expect-matchers" (fun () ->
+                expect [ 1; 2; 3 ] |> Expect.toContain 2
+                expect (Some 42) |> Expect.toBeSome
+                expect -0.0 |> Expect.not_ |> Expect.toBe +0.0
+                expectThrown (fun () -> failwith "boom") |> Expect.toThrowMessage "boom")
+        ]
+    ]
+
+// Runs with --seed <u64> and --sabotage always-pass, emitting TAP v14 (# tf-lane: fsharp).
+let exitCode = mySuite |> runMain [||]
+```
+
+Standalone self-corpus CLI (`code/specs/fixtures/test-bootstrap-v1/cases.tfv`, 85 cases):
+
+```sh
+dotnet run --project cli/CodingAdventures.TestBootstrap.FSharp.Cli.fsproj --disable-build-servers
+python3 ../../../scripts/warrant_negctl.py -- dotnet run --no-build --project cli/CodingAdventures.TestBootstrap.FSharp.Cli.fsproj --disable-build-servers -- --sabotage always-pass
+```
+
+## Property-Based Testing (pbt-v1)
 
 ```fsharp
 open CodingAdventures.TestBootstrap.FSharp
@@ -89,16 +137,16 @@ for line in Tap.failures report "my-target" 1 do printfn "%s" line   // not ok 1
 
 ## Conformance
 
-The tests replay the whole shared `pbt-v1` corpus (25 cases, exact outputs,
-minimals and shrink step counts) **through the F# API** with their own runner,
-plus per-op negative controls and F#-layer sabotage seams (seed shift, dropped
-shrink step, swapped bounds) that must make the corpus fail. The shared `fuzz-v1` corpus
-(25 cases, 14 ops) is replayed the same way by `FsFuzzCorpusRunner`, with nine fuzz seams
-(offset shift, byte-order swap, inverted dedup, leaked TAP target, admit-everything,
-accept-any failure id, seed shift, energy delta, dropped signature frame).
+* **L0 (`test-bootstrap-v1`)**: `SelfCorpus` replays all 85 cases (8 ops) exclusively through the
+  F# L0/TFV surface, verified by unit tests, `Cli/Program.fs`, `warrant_negctl.py -- --sabotage
+  always-pass`, `bootstrap_harness_conformance.py`, and four F#-layer L0 sabotage seams.
+* **PBT (`pbt-v1`)**: `FsCorpusRunner` replays all 25 cases (exact outputs, minimals, shrink step
+  counts) through the F# API, plus per-op negative controls and F#-layer sabotage seams.
+* **Fuzz (`fuzz-v1`)**: `FsFuzzCorpusRunner` replays all 25 cases (14 ops) through the F# API,
+  with nine fuzz sabotage seams.
 
 ## Build
 
 ```sh
-sh BUILD   # dotnet test, coverlet filtered to this assembly, line threshold 95
+sh BUILD   # dotnet test (Coverlet >= 95% line), standalone CLI, warrant_negctl, bootstrap_harness_conformance
 ```

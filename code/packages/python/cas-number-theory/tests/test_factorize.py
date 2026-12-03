@@ -1,7 +1,11 @@
 """Tests for cas_number_theory.factorize."""
 from __future__ import annotations
+
 import math
-import pytest
+
+from _harness import assert_raises, register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
+
 from cas_number_theory.factorize import factor_integer
 
 
@@ -30,10 +34,8 @@ def test_factor_integer_large_semiprime() -> None:
 
 
 def test_factor_integer_invalid() -> None:
-    with pytest.raises(ValueError):
-        factor_integer(0)
-    with pytest.raises(ValueError):
-        factor_integer(-5)
+    assert_raises(ValueError, lambda: factor_integer(0))
+    assert_raises(ValueError, lambda: factor_integer(-5))
 
 
 def test_factor_integer_stress() -> None:
@@ -42,3 +44,14 @@ def test_factor_integer_stress() -> None:
         factors = factor_integer(n)
         product = math.prod(p**e for p, e in factors)
         assert product == n, f"factor_integer({n}) gave wrong product"
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all factorize tests into ``suite``."""
+    register_module_tests(suite, "factorize", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

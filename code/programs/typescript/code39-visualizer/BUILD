@@ -1,3 +1,5 @@
+npm ci --prefix ../../../packages/typescript/test-bootstrap --silent
+npm run build --prefix ../../../packages/typescript/test-bootstrap
 cd ../../../packages/typescript/directed-graph && npm ci
 cd ../../../packages/typescript/cli-builder && npm ci
 cd ../../../packages/typescript/grammar-tools && npm ci

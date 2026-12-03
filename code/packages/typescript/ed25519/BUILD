@@ -1,3 +1,7 @@
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
 npm ci --prefix ../sha512 --silent
+npm run build --prefix ../sha512
 npm ci --silent
-npx vitest run --coverage
+npm run build
+npm test

@@ -1,8 +1,2 @@
-uv venv --quiet --clear
-uv pip install --no-deps -e ../clock --quiet
-uv pip install --no-deps -e ../logic-gates --quiet
-uv pip install --no-deps -e ../arithmetic --quiet
-uv pip install --no-deps -e ../arm1-simulator --quiet
-uv pip install --no-deps -e .[dev] --quiet
-uv pip install pytest pytest-cov ruff mypy --quiet
-uv run --no-project python -m pytest tests/ -v
+REM # build-tool: deps=python/test-bootstrap,python/arm1-simulator,python/arithmetic,python/clock,python/logic-gates,python/simulator-protocol
+set PYTHONPATH=src;..\test-bootstrap\src;..\arm1-simulator\src;..\arithmetic\src;..\clock\src;..\logic-gates\src;..\simulator-protocol\src&& python tests\test_arm1_gatelevel.py

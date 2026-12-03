@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Migrated test runner from `vitest` / `@vitest/coverage-v8` to `@coding-adventures/test-bootstrap` and `node --test` with `--experimental-test-coverage`.
+- Added conditional `"exports"` (`development`/`module`/`types`/`import`) while preserving `"main": "src/index.ts"`, `tsconfig.json`, `tsconfig.test.json`, `BUILD_windows`, and `tests/resolve-ts.mjs` for TypeScript ESM resolution of `document-ast`.
 - Applies `dropCodeBlocks` to both code variants. Retained fenced nodes preserve inert name/info/payload fields; no fence-specific execution or broader sanitization guarantee is introduced.
 
 ## 0.1.0 — 2026-03-24

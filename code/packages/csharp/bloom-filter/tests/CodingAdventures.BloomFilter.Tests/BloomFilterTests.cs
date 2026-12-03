@@ -1,31 +1,61 @@
+using System.Text;
+using CodingAdventures.TestBootstrap.L0;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
+
 namespace CodingAdventures.BloomFilter.Tests;
 
-public sealed class BloomFilterTests
+public static class BloomFilterTests
 {
-    [Fact]
-    public void ConstructorSizesFilter()
+    public static int Main(string[] args)
+    {
+        try
+        {
+            Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        }
+        catch (IOException)
+        {
+            // RunMain handles stdout usability checks.
+        }
+
+        return RunMain.Run(BuildSuite(), args);
+    }
+
+    public static Suite BuildSuite()
+    {
+        Suite suite = new();
+        suite.Add("bloom-filter/constructor-sizes-filter", _ => { ConstructorSizesFilter(); return Verdict.Pass; });
+        suite.Add("bloom-filter/explicit-constructor-sets-parameters", _ => { ExplicitConstructorSetsParameters(); return Verdict.Pass; });
+        suite.Add("bloom-filter/added-elements-are-always-found", _ => { AddedElementsAreAlwaysFound(); return Verdict.Pass; });
+        suite.Add("bloom-filter/empty-filter-rejects-missing-item", _ => { EmptyFilterRejectsMissingItem(); return Verdict.Pass; });
+        suite.Add("bloom-filter/works-with-non-string-values", _ => { WorksWithNonStringValues(); return Verdict.Pass; });
+        suite.Add("bloom-filter/over-capacity-tracks-auto-sized-filters-only", _ => { OverCapacityTracksAutoSizedFiltersOnly(); return Verdict.Pass; });
+        suite.Add("bloom-filter/utility-functions-match-expected-shape", _ => { UtilityFunctionsMatchExpectedShape(); return Verdict.Pass; });
+        suite.Add("bloom-filter/invalid-arguments-are-rejected", _ => { InvalidArgumentsAreRejected(); return Verdict.Pass; });
+        suite.Add("bloom-filter/to-string-includes-key-fields", _ => { ToStringIncludesKeyFields(); return Verdict.Pass; });
+        return suite;
+    }
+
+    private static void ConstructorSizesFilter()
     {
         var filter = new BloomFilter<string>(1000, 0.01);
 
-        Assert.True(filter.BitCount > 8000);
-        Assert.True(filter.HashCount >= 5);
-        Assert.Equal(0, filter.BitsSet);
-        Assert.Equal(0, filter.Count);
-        Assert.True(filter.SizeBytes * 8 >= filter.BitCount);
+        Expect(filter.BitCount > 8000).ToBeTrue();
+        Expect(filter.HashCount >= 5).ToBeTrue();
+        Expect(filter.BitsSet).ToBe(0);
+        Expect(filter.Count).ToBe(0);
+        Expect(filter.SizeBytes * 8 >= filter.BitCount).ToBeTrue();
     }
 
-    [Fact]
-    public void ExplicitConstructorSetsParameters()
+    private static void ExplicitConstructorSetsParameters()
     {
         var filter = new BloomFilter<string>(1000, 5, explicitParameters: true);
 
-        Assert.Equal(1000, filter.BitCount);
-        Assert.Equal(5, filter.HashCount);
-        Assert.False(filter.IsOverCapacity);
+        Expect(filter.BitCount).ToBe(1000);
+        Expect(filter.HashCount).ToBe(5);
+        Expect(filter.IsOverCapacity).ToBeFalse();
     }
 
-    [Fact]
-    public void AddedElementsAreAlwaysFound()
+    private static void AddedElementsAreAlwaysFound()
     {
         var filter = new BloomFilter<string>(1000, 0.01);
         var words = new[] { "apple", "banana", "cherry", "date", "elderberry" };
@@ -37,45 +67,43 @@ public sealed class BloomFilterTests
 
         foreach (var word in words)
         {
-            Assert.True(filter.Contains(word));
+            Expect(filter.Contains(word)).ToBeTrue();
         }
 
-        Assert.Equal(words.Length, filter.Size);
-        Assert.True(filter.BitsSet > 0);
-        Assert.InRange(filter.FillRatio, 0.0, 1.0);
-        Assert.True(filter.EstimatedFalsePositiveRate > 0.0);
+        Expect(filter.Size).ToBe(words.Length);
+        Expect(filter.BitsSet > 0).ToBeTrue();
+        Expect(filter.FillRatio).ToBeGreaterThanOrEqual(0.0);
+        Expect(filter.FillRatio).ToBeLessThanOrEqual(1.0);
+        Expect(filter.EstimatedFalsePositiveRate > 0.0).ToBeTrue();
     }
 
-    [Fact]
-    public void EmptyFilterRejectsMissingItem()
+    private static void EmptyFilterRejectsMissingItem()
     {
         var filter = new BloomFilter<string>(1000, 0.01);
 
-        Assert.False(filter.Contains("not-added"));
-        Assert.Equal(0.0, filter.FillRatio);
-        Assert.Equal(0.0, filter.EstimatedFalsePositiveRate);
+        Expect(filter.Contains("not-added")).ToBeFalse();
+        Expect(filter.FillRatio).ToBe(0.0);
+        Expect(filter.EstimatedFalsePositiveRate).ToBe(0.0);
     }
 
-    [Fact]
-    public void WorksWithNonStringValues()
+    private static void WorksWithNonStringValues()
     {
         var filter = new BloomFilter<int>(1000, 0.01);
         filter.Add(42);
         filter.Add(100);
 
-        Assert.True(filter.Contains(42));
-        Assert.True(filter.Contains(100));
+        Expect(filter.Contains(42)).ToBeTrue();
+        Expect(filter.Contains(100)).ToBeTrue();
     }
 
-    [Fact]
-    public void OverCapacityTracksAutoSizedFiltersOnly()
+    private static void OverCapacityTracksAutoSizedFiltersOnly()
     {
         var auto = new BloomFilter<string>(2, 0.1);
         auto.Add("a");
         auto.Add("b");
-        Assert.False(auto.IsOverCapacity);
+        Expect(auto.IsOverCapacity).ToBeFalse();
         auto.Add("c");
-        Assert.True(auto.IsOverCapacity);
+        Expect(auto.IsOverCapacity).ToBeTrue();
 
         var explicitFilter = new BloomFilter<string>(16, 2, true);
         for (var i = 0; i < 20; i++)
@@ -83,44 +111,41 @@ public sealed class BloomFilterTests
             explicitFilter.Add(i.ToString());
         }
 
-        Assert.False(explicitFilter.IsOverCapacity);
+        Expect(explicitFilter.IsOverCapacity).ToBeFalse();
     }
 
-    [Fact]
-    public void UtilityFunctionsMatchExpectedShape()
+    private static void UtilityFunctionsMatchExpectedShape()
     {
         var m100 = BloomFilter<string>.OptimalM(100, 0.01);
         var m1000 = BloomFilter<string>.OptimalM(1000, 0.01);
-        Assert.True(m1000 > m100);
-        Assert.True(BloomFilter<string>.OptimalM(1000, 0.001) > m1000);
-        Assert.True(BloomFilter<string>.OptimalK(100, 1000) >= 1);
-        Assert.True(BloomFilter<string>.CapacityForMemory(1_000_000, 0.01) > 0);
+        Expect(m1000 > m100).ToBeTrue();
+        Expect(BloomFilter<string>.OptimalM(1000, 0.001) > m1000).ToBeTrue();
+        Expect(BloomFilter<string>.OptimalK(100, 1000) >= 1).ToBeTrue();
+        Expect(BloomFilter<string>.CapacityForMemory(1_000_000, 0.01) > 0).ToBeTrue();
     }
 
-    [Fact]
-    public void InvalidArgumentsAreRejected()
+    private static void InvalidArgumentsAreRejected()
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => new BloomFilter<string>(0, 0.01));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new BloomFilter<string>(100, 0.0));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new BloomFilter<string>(0, 5, true));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new BloomFilter<string>(100, 0, true));
-        Assert.Throws<ArgumentOutOfRangeException>(() => BloomFilter<string>.OptimalM(0, 0.01));
-        Assert.Throws<ArgumentOutOfRangeException>(() => BloomFilter<string>.OptimalM(100, 1.0));
-        Assert.Throws<ArgumentOutOfRangeException>(() => BloomFilter<string>.OptimalK(100, 0));
-        Assert.Throws<ArgumentOutOfRangeException>(() => BloomFilter<string>.CapacityForMemory(0, 0.01));
-        Assert.Throws<ArgumentNullException>(() => new BloomFilter<string>(10, 0.1).Add(null!));
+        Expect(() => new BloomFilter<string>(0, 0.01)).ToThrow<ArgumentOutOfRangeException>();
+        Expect(() => new BloomFilter<string>(100, 0.0)).ToThrow<ArgumentOutOfRangeException>();
+        Expect(() => new BloomFilter<string>(0, 5, true)).ToThrow<ArgumentOutOfRangeException>();
+        Expect(() => new BloomFilter<string>(100, 0, true)).ToThrow<ArgumentOutOfRangeException>();
+        Expect(() => BloomFilter<string>.OptimalM(0, 0.01)).ToThrow<ArgumentOutOfRangeException>();
+        Expect(() => BloomFilter<string>.OptimalM(100, 1.0)).ToThrow<ArgumentOutOfRangeException>();
+        Expect(() => BloomFilter<string>.OptimalK(100, 0)).ToThrow<ArgumentOutOfRangeException>();
+        Expect(() => BloomFilter<string>.CapacityForMemory(0, 0.01)).ToThrow<ArgumentOutOfRangeException>();
+        Expect(() => new BloomFilter<string>(10, 0.1).Add(null!)).ToThrow<ArgumentNullException>();
     }
 
-    [Fact]
-    public void ToStringIncludesKeyFields()
+    private static void ToStringIncludesKeyFields()
     {
         var filter = new BloomFilter<string>(100, 0.01);
         filter.Add("a");
 
         var text = filter.ToString();
-        Assert.Contains("BloomFilter", text);
-        Assert.Contains("m=", text);
-        Assert.Contains("k=", text);
-        Assert.Contains("~fp=", text);
+        Expect(text).ToContain("BloomFilter");
+        Expect(text).ToContain("m=");
+        Expect(text).ToContain("k=");
+        Expect(text).ToContain("~fp=");
     }
 }

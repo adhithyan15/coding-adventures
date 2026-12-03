@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
+from _harness import approx, raises
 from clock import Clock
 from gpu_core import fadd, fmul, halt, limm, load
 
@@ -121,7 +121,7 @@ class TestAMDComputeUnit:
             program=self._simple_program(),
             thread_count=8,  # 2 wavefronts
         ))
-        assert cu.occupancy == pytest.approx(2 / 8)
+        assert cu.occupancy == approx(2 / 8)
 
     def test_resource_error_wavefront_slots(self) -> None:
         clock = Clock()
@@ -134,7 +134,7 @@ class TestAMDComputeUnit:
             thread_count=8,  # 2 wavefronts — fills capacity
         ))
 
-        with pytest.raises(ResourceError, match="wavefront slots"):
+        with raises(ResourceError, match="wavefront slots"):
             cu.dispatch(WorkItem(
                 work_id=1,
                 program=self._simple_program(),
@@ -146,7 +146,7 @@ class TestAMDComputeUnit:
         config = AMDCUConfig(max_wavefronts=16, lds_size=1024)
         cu = AMDComputeUnit(config, clock)
 
-        with pytest.raises(ResourceError, match="LDS"):
+        with raises(ResourceError, match="LDS"):
             cu.dispatch(WorkItem(
                 work_id=0,
                 program=self._simple_program(),

@@ -1,15 +1,54 @@
 package com.codingadventures.clibuilder
 
+import com.codingadventures.testbootstrapkt.l0.BootstrapAssertionError
+import com.codingadventures.testbootstrapkt.l0.FailureIds
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
 import java.nio.file.Files
 import java.nio.file.Path
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertIs
-import kotlin.test.assertTrue
-import kotlin.test.fail
+import kotlin.system.exitProcess
+
+fun main(args: Array<String>) {
+    val suite = Suite()
+    val t = CliBuilderTest()
+
+    add(suite, "validatesMinimalSpec", t::validatesMinimalSpec)
+    add(suite, "parsesCountFlagsAndExplicitFlags", t::parsesCountFlagsAndExplicitFlags)
+    add(suite, "supportsDefaultWhenPresentForEnumFlags", t::supportsDefaultWhenPresentForEnumFlags)
+    add(suite, "resolvesVariadicArgumentsWithLastWins", t::resolvesVariadicArgumentsWithLastWins)
+    add(suite, "returnsHelpAndVersionResults", t::returnsHelpAndVersionResults)
+    add(suite, "inheritsParentCommandFlagsForNestedCommands", t::inheritsParentCommandFlagsForNestedCommands)
+    add(suite, "reportsConflictingFlags", t::reportsConflictingFlags)
+
+    exitProcess(L0Runner.runMain(suite, args))
+}
+
+private fun add(suite: Suite, id: String, body: () -> Unit) {
+    suite.add(id) {
+        try {
+            body()
+            Verdict.Pass
+        } catch (e: BootstrapAssertionError) {
+            Verdict.Fail(FailureIds.NOT_DEEP_EQUAL, e.message)
+        }
+    }
+}
+
+private inline fun <reified E : Throwable> expectThrows(action: () -> Unit): E {
+    try {
+        action()
+    } catch (caught: Throwable) {
+        if (caught is E) {
+            return caught
+        }
+        throw BootstrapAssertionError("expected ${E::class.java.name}, got ${caught::class.java.name}")
+    }
+    throw BootstrapAssertionError("expected ${E::class.java.name}, but action returned normally")
+}
 
 class CliBuilderTest {
-    @Test
     fun validatesMinimalSpec() {
         val path = writeSpec(
             """
@@ -35,11 +74,10 @@ class CliBuilderTest {
         )
 
         val result = CliBuilder.validateSpec(path)
-        assertTrue(result.valid)
-        assertEquals(emptyList(), result.errors)
+        expect(result.valid).toBeTrue()
+        expect(result.errors).toBe(emptyList<Any>())
     }
 
-    @Test
     fun parsesCountFlagsAndExplicitFlags() {
         val outcome = parse(
             """
@@ -72,13 +110,13 @@ class CliBuilderTest {
             "-vqv",
         )
 
-        val result = assertIs<ParseResult>(outcome)
-        assertEquals(2L, result.flags["verbose"])
-        assertEquals(true, result.flags["quiet"])
-        assertEquals(listOf("verbose", "quiet", "verbose"), result.explicitFlags)
+        expect(outcome).toBeInstanceOf<ParseResult>()
+        val result = outcome as ParseResult
+        expect(result.flags["verbose"]).toBe(2L)
+        expect(result.flags["quiet"]).toBe(true)
+        expect(result.explicitFlags).toBe(listOf("verbose", "quiet", "verbose"))
     }
 
-    @Test
     fun supportsDefaultWhenPresentForEnumFlags() {
         val outcome = parse(
             """
@@ -114,12 +152,12 @@ class CliBuilderTest {
             "file.txt",
         )
 
-        val result = assertIs<ParseResult>(outcome)
-        assertEquals("always", result.flags["color"])
-        assertEquals("file.txt", result.arguments["file"])
+        expect(outcome).toBeInstanceOf<ParseResult>()
+        val result = outcome as ParseResult
+        expect(result.flags["color"]).toBe("always")
+        expect(result.arguments["file"]).toBe("file.txt")
     }
 
-    @Test
     fun resolvesVariadicArgumentsWithLastWins() {
         val outcome = parse(
             """
@@ -155,12 +193,12 @@ class CliBuilderTest {
             "/dest",
         )
 
-        val result = assertIs<ParseResult>(outcome)
-        assertEquals(listOf("a.txt", "b.txt"), result.arguments["source"])
-        assertEquals("/dest", result.arguments["dest"])
+        expect(outcome).toBeInstanceOf<ParseResult>()
+        val result = outcome as ParseResult
+        expect(result.arguments["source"]).toBe(listOf("a.txt", "b.txt"))
+        expect(result.arguments["dest"]).toBe("/dest")
     }
 
-    @Test
     fun returnsHelpAndVersionResults() {
         val spec = """
             {
@@ -184,13 +222,14 @@ class CliBuilderTest {
         val help = parse(spec, "tool", "--help")
         val version = parse(spec, "tool", "--version")
 
-        val helpResult = assertIs<HelpResult>(help)
-        assertTrue(helpResult.text.contains("USAGE"))
-        val versionResult = assertIs<VersionResult>(version)
-        assertEquals("2.0.0", versionResult.version)
+        expect(help).toBeInstanceOf<HelpResult>()
+        val helpResult = help as HelpResult
+        expect(helpResult.text).toContain("USAGE")
+        expect(version).toBeInstanceOf<VersionResult>()
+        val versionResult = version as VersionResult
+        expect(versionResult.version).toBe("2.0.0")
     }
 
-    @Test
     fun inheritsParentCommandFlagsForNestedCommands() {
         val outcome = parse(
             """
@@ -242,15 +281,15 @@ class CliBuilderTest {
             "origin",
         )
 
-        val result = assertIs<ParseResult>(outcome)
-        assertEquals(true, result.flags["dry-run"])
-        assertEquals("origin", result.arguments["name"])
-        assertEquals(listOf("git", "remote", "add"), result.commandPath)
+        expect(outcome).toBeInstanceOf<ParseResult>()
+        val result = outcome as ParseResult
+        expect(result.flags["dry-run"]).toBe(true)
+        expect(result.arguments["name"]).toBe("origin")
+        expect(result.commandPath).toBe(listOf("git", "remote", "add"))
     }
 
-    @Test
     fun reportsConflictingFlags() {
-        try {
+        val error = expectThrows<ParseErrors> {
             parse(
                 """
                 {
@@ -283,11 +322,9 @@ class CliBuilderTest {
                 "-e",
                 "-E",
             )
-            fail("Expected ParseErrors")
-        } catch (error: ParseErrors) {
-            assertEquals(1, error.errors.size)
-            assertEquals("conflicting_flags", error.errors.first().errorType)
         }
+        expect(error.errors.size).toBe(1)
+        expect(error.errors.first().errorType).toBe("conflicting_flags")
     }
 
     private fun parse(specJson: String, vararg argv: String): ParseOutcome {

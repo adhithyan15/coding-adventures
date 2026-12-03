@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- Port test suite off external xUnit / Coverlet / NuGet packages onto the zero-dependency `csharp/test-bootstrap` Level 0 TAP v14 harness (`PORT-CS-09`).
+
 ### Fixed
 
 - Wire both Coverlet integrations into the native test project and make the

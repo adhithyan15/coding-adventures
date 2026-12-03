@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../graph -e ../directed-graph -e ../state-machine -e ../grammar-tools -e ../lexer -e ../parser -e ../json-lexer -e ../json-parser -e ../json-value -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v --tb=short --cov=json_serializer --cov-report=term-missing
+# build-tool: deps=python/test-bootstrap,python/graph,python/directed-graph,python/grammar-tools,python/state-machine,python/lexer,python/json-lexer,python/parser,python/json-parser,python/json-value
+PYTHONPATH="src:../test-bootstrap/src:../graph/src:../directed-graph/src:../grammar-tools/src:../state-machine/src:../lexer/src:../json-lexer/src:../parser/src:../json-parser/src:../json-value/src" python3 tests/test_serializer.py

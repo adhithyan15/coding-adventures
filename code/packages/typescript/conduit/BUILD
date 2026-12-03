@@ -33,15 +33,17 @@ cd ext/conduit_native_node && cargo build --release && cd ../..
 node -e "const {execSync}=require('child_process'),p='ext/conduit_native_node/target/release/',os=process.platform,src=os==='darwin'?p+'libconduit_native_node.dylib':os==='win32'?p+'conduit_native_node.dll':p+'libconduit_native_node.so',fs=require('fs');if(!fs.existsSync(src))throw new Error('Built .node not found at '+src);fs.copyFileSync(src,'conduit_native_node.node');console.log('Copied',src,'→ conduit_native_node.node');"
 
 # ── Step 3: Install npm dependencies ─────────────────────────────────────────
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
 npm ci --quiet
 
 # ── Step 4: Type-check ────────────────────────────────────────────────────────
 # Compile the src/ tree to dist/ for publishing, and also check the tests.
-npx tsc --project tsconfig.json
-npx tsc --project tsconfig.test.json --noEmit
+node node_modules/typescript/bin/tsc --project tsconfig.json
+node node_modules/typescript/bin/tsc --project tsconfig.test.json --noEmit
 
 # ── Step 5: Run tests ────────────────────────────────────────────────────────
 # Unit tests (halt_error, request, handler_context, application) run without
 # the native module.  E2E tests (server.test.ts) start a real TCP server via
 # serveBackground() and make requests with Node's built-in fetch.
-npx vitest run
+npm test
