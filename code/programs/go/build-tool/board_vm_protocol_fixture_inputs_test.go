@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
@@ -16,10 +17,7 @@ func expectedBoardVMProtocolRepositoryInputs() []string {
 		"code/fixtures/board-vm/protocol/v1/reference.py",
 		"code/specs/board-vm-protocol.warrant",
 		"code/packages/rust/board-vm-protocol/evidence.bindings",
-		"code/specs/fixtures/board-vm-crc16-v1/crc16-singletons.tfv",
-		"code/specs/fixtures/board-vm-crc16-v1/generate.py",
-		"code/specs/fixtures/board-vm-crc16-v1/test_generate.py",
-		"code/specs/fixtures/board-vm-crc16-v1/README.md",
+		boardVMCRC16FixtureTree,
 		"code/packages/rust/board-vm-protocol/tests/generated/warrant_evidence.rs",
 		"code/packages/rust/board-vm-protocol/tests/generated/tables/crc16_singletons.tfv",
 		"code/packages/rust/board-vm-protocol/tests/warrant_evidence.rs",
@@ -45,8 +43,9 @@ func boardVMProtocolLookalikeInputs() []string {
 		"code/specs/board-vm-protocol.warrant.draft",
 		"code/packages/rust/board-vm-protocol/evidence.bindings.bak",
 		"code/specs/fixtures/board-vm-crc16-v1x/crc16-singletons.tfv",
-		"code/specs/fixtures/board-vm-crc16-v1/nested/crc16-singletons.tfv",
-		"code/specs/fixtures/board-vm-crc16-v1/crc16-singletons.tfv.bak",
+		"code/specs/fixtures/board-vm-crc16-v1/../board-vm-crc16-v1x/file.tfv",
+		"code/specs/fixtures/board-vm-crc16-v1//nested/file.tfv",
+		`code\specs\fixtures\board-vm-crc16-v1\nested\file.tfv`,
 		"code/packages/rust/board-vm-protocol/tests/generated/warrant_evidence.rs.bak",
 		"code/packages/rust/board-vm-protocol/tests/generated/tables/crc16_singletons.tfv.bak",
 		"code/packages/rust/board-vm-protocol/BUILD_unix",
@@ -118,6 +117,18 @@ func TestBoardVMProtocolCorpusSelectsOnlyTheRustConsumer(t *testing.T) {
 			t.Errorf("lookalike %q selected %v, err %v; want none", lookalike, selected, err)
 		}
 	}
+	for _, treeDescendant := range []string{
+		boardVMCRC16FixtureTree + "/crc16-singletons.tfv",
+		boardVMCRC16FixtureTree + "/nested/new-table.tfv",
+	} {
+		if !isBoardVMProtocolCorpusInput(treeDescendant) {
+			t.Errorf("CRC fixture tree predicate rejected %q", treeDescendant)
+		}
+		selected, err := repositoryInputConsumersForChange([]string{treeDescendant}, packages, "all")
+		if err != nil || !reflect.DeepEqual(selected, protocolOnly) {
+			t.Errorf("tree descendant %q selected %v, err %v; want %v", treeDescendant, selected, err, protocolOnly)
+		}
+	}
 	if _, err := repositoryInputConsumersForChange([]string{boardVMProtocolVectorsPath}, packages[1:], "all"); err == nil {
 		t.Fatal("fixture-only change without its Rust consumer must fail closed")
 	}
@@ -129,9 +140,16 @@ func TestBoardVMProtocolCorpusSelectsOnlyTheRustConsumer(t *testing.T) {
 	if got := repositoryInputsForPackage("rust/board-vm-protocol"); !reflect.DeepEqual(got, wantInputs) {
 		t.Fatalf("concrete fallback hash inputs = %v; want %v", got, wantInputs)
 	}
+	if got := repositoryInputTreesForPackage("rust/board-vm-protocol"); !reflect.DeepEqual(got, boardVMProtocolEvidenceTreePaths) {
+		t.Fatalf("protocol tree inputs = %v; want %v", got, boardVMProtocolEvidenceTreePaths)
+	}
 	exported := repositoryInputsByPackage()["rust/board-vm-protocol"]
 	if exported == nil || !reflect.DeepEqual(exported.paths, wantInputs) || len(exported.globs) != 0 || exported.unknown {
 		t.Fatalf("Kiln input export = %#v; want exact fixture, evidence, and helper paths", exported)
+	}
+	protocolRow := rowForRepositoryInputConsumer(t, "rust/board-vm-protocol")
+	if !reflect.DeepEqual(protocolRow.treePaths, boardVMProtocolEvidenceTreePaths) {
+		t.Fatalf("protocol tree classification = %v; want %v", protocolRow.treePaths, boardVMProtocolEvidenceTreePaths)
 	}
 }
 
@@ -148,7 +166,9 @@ func TestBoardVMProtocolCorpusInputsChangeTheConsumerHash(t *testing.T) {
 	if got := repositoryInputsForPackage("rust/board-vm-protocol"); !reflect.DeepEqual(got, inputs) {
 		t.Fatalf("concrete repository hash inputs = %v; want %v", got, inputs)
 	}
-	for _, input := range inputs {
+	trees := repositoryInputTreesForPackage("rust/board-vm-protocol")
+	files := repositoryFileInputsExcludingTrees(inputs, trees)
+	for _, input := range files {
 		path := filepath.Join(root, filepath.FromSlash(input))
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
@@ -157,9 +177,21 @@ func TestBoardVMProtocolCorpusInputsChangeTheConsumerHash(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	for _, tree := range trees {
+		treeRoot := filepath.Join(root, filepath.FromSlash(tree))
+		if err := os.MkdirAll(filepath.Join(treeRoot, "nested"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(treeRoot, "initial.tfv"), []byte("initial tree\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(treeRoot, "nested", "initial.tfv"), []byte("initial nested tree\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	pkg := discovery.Package{Name: "rust/board-vm-protocol", Language: "rust", Path: packageRoot}
-	for _, input := range inputs {
-		before, err := hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
+	for _, input := range files {
+		before, err := hashPackageWithRepositoryInputs(pkg, root, hasher.HashPackage)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -167,7 +199,7 @@ func TestBoardVMProtocolCorpusInputsChangeTheConsumerHash(t *testing.T) {
 		if err := os.WriteFile(path, []byte("changed\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		after, err := hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
+		after, err := hashPackageWithRepositoryInputs(pkg, root, hasher.HashPackage)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -175,8 +207,43 @@ func TestBoardVMProtocolCorpusInputsChangeTheConsumerHash(t *testing.T) {
 			t.Errorf("editing declared source input %s did not change the Rust package hash", input)
 		}
 	}
+	for _, tree := range trees {
+		before, err := hashPackageWithRepositoryInputs(pkg, root, hasher.HashPackage)
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(root, filepath.FromSlash(tree), "nested", "initial.tfv")
+		if err := os.WriteFile(path, []byte("changed nested tree\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		after, err := hashPackageWithRepositoryInputs(pkg, root, hasher.HashPackage)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if before == after {
+			t.Errorf("editing nested tree source %s did not change the Rust package hash", path)
+		}
+		before = after
+		if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(tree), "added.tfv"), []byte("new tree member\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		after, err = hashPackageWithRepositoryInputs(pkg, root, hasher.HashPackage)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if before == after {
+			t.Errorf("adding tree source under %s did not change the Rust package hash", tree)
+		}
+	}
 
 	for _, lookalike := range boardVMProtocolLookalikeInputs() {
+		// A literal backslash in a Git path is a distinct non-match on every
+		// host, but filepath.FromSlash interprets it as a separator on Windows
+		// and aliases the registered slash path. Its selector behavior is
+		// covered above; do not model it as a distinct filesystem file here.
+		if strings.Contains(lookalike, `\`) || filepath.ToSlash(filepath.Clean(filepath.FromSlash(lookalike))) != lookalike {
+			continue
+		}
 		path := filepath.Join(root, filepath.FromSlash(lookalike))
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
@@ -184,14 +251,14 @@ func TestBoardVMProtocolCorpusInputsChangeTheConsumerHash(t *testing.T) {
 		if err := os.WriteFile(path, []byte("lookalike before\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		before, err := hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
+		before, err := hashPackageWithRepositoryInputs(pkg, root, hasher.HashPackage)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(path, []byte("lookalike after\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		after, err := hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
+		after, err := hashPackageWithRepositoryInputs(pkg, root, hasher.HashPackage)
 		if err != nil {
 			t.Fatal(err)
 		}

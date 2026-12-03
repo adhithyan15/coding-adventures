@@ -169,47 +169,47 @@ var (
 		"code/packages/rust/wasm-leb128/src",
 		"code/packages/rust/wasm-module-parser/src",
 	}
-	osArchitectureProfilesPath      = "code/specs/fixtures/os-architecture-v1/profiles.json"
-	osArchitectureVerifyPath        = "code/specs/fixtures/os-architecture-v1/verify_profiles.mjs"
-	osArchitecturePythonVerifyPath  = "code/specs/fixtures/os-architecture-v1/test-adapters/python/verify_profiles.py"
-	osArchitectureGoConformancePath = "code/specs/fixtures/os-architecture-v1/test-adapters/go/conformance.go"
-	virtualIOFixturePath            = "code/specs/fixtures/virtual-io-v1/cases.json"
-	virtualIOGoReplayPath           = "code/specs/fixtures/virtual-io-v1/test-adapters/go/replay.go"
-	virtualIOPythonReplayPath       = "code/specs/fixtures/virtual-io-v1/test-adapters/python/replay.py"
+	osArchitectureProfilesPath          = "code/specs/fixtures/os-architecture-v1/profiles.json"
+	osArchitectureVerifyPath            = "code/specs/fixtures/os-architecture-v1/verify_profiles.mjs"
+	osArchitecturePythonVerifyPath      = "code/specs/fixtures/os-architecture-v1/test-adapters/python/verify_profiles.py"
+	osArchitectureGoConformancePath     = "code/specs/fixtures/os-architecture-v1/test-adapters/go/conformance.go"
+	virtualIOFixturePath                = "code/specs/fixtures/virtual-io-v1/cases.json"
+	virtualIOGoReplayPath               = "code/specs/fixtures/virtual-io-v1/test-adapters/go/replay.go"
+	virtualIOPythonReplayPath           = "code/specs/fixtures/virtual-io-v1/test-adapters/python/replay.py"
 	openFileDescriptionFixturePath      = "code/specs/fixtures/open-file-description-v1/descriptors.json"
 	openFileDescriptionPythonReplayPath = "code/specs/fixtures/open-file-description-v1/test-adapters/python/replay.py"
-	processTableFixturePath         = "code/specs/fixtures/process-table-v1/processes.json"
-	processTablePythonReplayPath    = "code/specs/fixtures/process-table-v1/test-adapters/python/replay.py"
-	gmnaaBatchFixturePath           = "code/specs/fixtures/gmnaa-batch-monitor-v1/batches.json"
-	gmnaaGoReplayPath               = "code/specs/fixtures/gmnaa-batch-monitor-v1/test-adapters/go/replay.go"
-	virtualDeadlineFixturePath      = "code/specs/fixtures/virtual-deadline-queue-v2/timers.json"
-	virtualDeadlinePythonReplayPath = "code/specs/fixtures/virtual-deadline-queue-v2/test-adapters/python/replay.py"
-	sleeperWakeupFixturePath        = "code/specs/fixtures/sleeper-wakeup-v1/cases.json"
-	sleeperWakeupPythonReplayPath   = "code/specs/fixtures/sleeper-wakeup-v1/test-adapters/python/replay.py"
-	sleeperWakeupPythonMachinePath  = "code/specs/fixtures/sleeper-wakeup-v1/test-adapters/python/verify_machine.py"
-	goRiscvD05FixtureInputPath      = "code/specs/fixtures/go-riscv-d05-v1/input.json"
-	goRiscvD05FixtureTracePath      = "code/specs/fixtures/go-riscv-d05-v1/expected_trace.json"
-	goRiscvD05FixtureAdapterPath    = "code/specs/fixtures/go-riscv-d05-v1/test-adapters/go/main.go"
-	goRiscvD05FixturePaths          = []string{goRiscvD05FixtureInputPath, goRiscvD05FixtureTracePath, goRiscvD05FixtureAdapterPath}
-	riscvD05InputPath               = goRiscvD05FixtureInputPath
-	riscvD05TypeScriptAdapterPath   = "code/specs/fixtures/go-riscv-d05-v1/test-adapters/typescript/adapter.test.ts"
-	goRiscvDmemReadyInputPath       = "code/specs/fixtures/go-riscv-dmem-ready-v1/input.json"
-	goRiscvDmemReadyOraclePath      = "code/specs/fixtures/go-riscv-dmem-ready-v1/expected_oracle.json"
-	goRiscvDmemReadyTracePath       = "code/specs/fixtures/go-riscv-dmem-ready-v1/expected_trace.json"
-	goRiscvDmemReadyAdapterPath     = "code/specs/fixtures/go-riscv-dmem-ready-v1/test-adapters/go/main.go"
-	goRiscvDmemReadyPackagePaths    = []string{goRiscvDmemReadyInputPath, goRiscvDmemReadyOraclePath, goRiscvDmemReadyTracePath, goRiscvDmemReadyAdapterPath}
-	goRiscvDmemReadyFixturePaths    = goRiscvDmemReadyPackagePaths
-	rustRiscvDmemReadyPaths         = []string{goRiscvDmemReadyInputPath, goRiscvDmemReadyOraclePath}
-	goRiscvTopologyInputPath        = "code/specs/fixtures/rv32i-topology-v1/input.json"
-	goRiscvTopologyAdapterPath      = "code/specs/fixtures/rv32i-topology-v1/test-adapters/go/main.go"
-	goRiscvTopologyFixturePaths     = []string{goRiscvTopologyInputPath, goRiscvTopologyAdapterPath}
-	rv32iBranchDepthInputPath       = "code/specs/fixtures/rv32i-branch-depth-v1/input.json"
-	rv32iBranchDepthGoAdapterPath   = "code/specs/fixtures/rv32i-branch-depth-v1/test-adapters/go/main.go"
-	rv32iBranchDepthGoPaths         = []string{rv32iBranchDepthInputPath, rv32iBranchDepthGoAdapterPath}
-	osMachineBoardsPath             = "code/specs/fixtures/os-machine-v1/boards.json"
-	osMachineVerifyPath             = "code/specs/fixtures/os-machine-v1/verify_boards.mjs"
-	osMachineRiscvPath              = "code/specs/fixtures/os-machine-v1/riscv.json"
-	osMachineRiscvVerifyPath        = "code/specs/fixtures/os-machine-v1/verify_riscv.test.ts"
+	processTableFixturePath             = "code/specs/fixtures/process-table-v1/processes.json"
+	processTablePythonReplayPath        = "code/specs/fixtures/process-table-v1/test-adapters/python/replay.py"
+	gmnaaBatchFixturePath               = "code/specs/fixtures/gmnaa-batch-monitor-v1/batches.json"
+	gmnaaGoReplayPath                   = "code/specs/fixtures/gmnaa-batch-monitor-v1/test-adapters/go/replay.go"
+	virtualDeadlineFixturePath          = "code/specs/fixtures/virtual-deadline-queue-v2/timers.json"
+	virtualDeadlinePythonReplayPath     = "code/specs/fixtures/virtual-deadline-queue-v2/test-adapters/python/replay.py"
+	sleeperWakeupFixturePath            = "code/specs/fixtures/sleeper-wakeup-v1/cases.json"
+	sleeperWakeupPythonReplayPath       = "code/specs/fixtures/sleeper-wakeup-v1/test-adapters/python/replay.py"
+	sleeperWakeupPythonMachinePath      = "code/specs/fixtures/sleeper-wakeup-v1/test-adapters/python/verify_machine.py"
+	goRiscvD05FixtureInputPath          = "code/specs/fixtures/go-riscv-d05-v1/input.json"
+	goRiscvD05FixtureTracePath          = "code/specs/fixtures/go-riscv-d05-v1/expected_trace.json"
+	goRiscvD05FixtureAdapterPath        = "code/specs/fixtures/go-riscv-d05-v1/test-adapters/go/main.go"
+	goRiscvD05FixturePaths              = []string{goRiscvD05FixtureInputPath, goRiscvD05FixtureTracePath, goRiscvD05FixtureAdapterPath}
+	riscvD05InputPath                   = goRiscvD05FixtureInputPath
+	riscvD05TypeScriptAdapterPath       = "code/specs/fixtures/go-riscv-d05-v1/test-adapters/typescript/adapter.test.ts"
+	goRiscvDmemReadyInputPath           = "code/specs/fixtures/go-riscv-dmem-ready-v1/input.json"
+	goRiscvDmemReadyOraclePath          = "code/specs/fixtures/go-riscv-dmem-ready-v1/expected_oracle.json"
+	goRiscvDmemReadyTracePath           = "code/specs/fixtures/go-riscv-dmem-ready-v1/expected_trace.json"
+	goRiscvDmemReadyAdapterPath         = "code/specs/fixtures/go-riscv-dmem-ready-v1/test-adapters/go/main.go"
+	goRiscvDmemReadyPackagePaths        = []string{goRiscvDmemReadyInputPath, goRiscvDmemReadyOraclePath, goRiscvDmemReadyTracePath, goRiscvDmemReadyAdapterPath}
+	goRiscvDmemReadyFixturePaths        = goRiscvDmemReadyPackagePaths
+	rustRiscvDmemReadyPaths             = []string{goRiscvDmemReadyInputPath, goRiscvDmemReadyOraclePath}
+	goRiscvTopologyInputPath            = "code/specs/fixtures/rv32i-topology-v1/input.json"
+	goRiscvTopologyAdapterPath          = "code/specs/fixtures/rv32i-topology-v1/test-adapters/go/main.go"
+	goRiscvTopologyFixturePaths         = []string{goRiscvTopologyInputPath, goRiscvTopologyAdapterPath}
+	rv32iBranchDepthInputPath           = "code/specs/fixtures/rv32i-branch-depth-v1/input.json"
+	rv32iBranchDepthGoAdapterPath       = "code/specs/fixtures/rv32i-branch-depth-v1/test-adapters/go/main.go"
+	rv32iBranchDepthGoPaths             = []string{rv32iBranchDepthInputPath, rv32iBranchDepthGoAdapterPath}
+	osMachineBoardsPath                 = "code/specs/fixtures/os-machine-v1/boards.json"
+	osMachineVerifyPath                 = "code/specs/fixtures/os-machine-v1/verify_boards.mjs"
+	osMachineRiscvPath                  = "code/specs/fixtures/os-machine-v1/riscv.json"
+	osMachineRiscvVerifyPath            = "code/specs/fixtures/os-machine-v1/verify_riscv.test.ts"
 	// kilnToolchainPinPaths are the pin sources Kiln's committed
 	// code/kiln/legacy/toolchains.json is checked against by its drift test
 	// (realpolicy_test.go). A toolchain bump that edits only these files must
@@ -547,6 +547,12 @@ var (
 		"code/specs/fixtures/board-vm-crc16-v1/crc16-singletons.tfv",
 		"code/packages/rust/board-vm-protocol/tests/generated/tables/crc16_singletons.tfv",
 	}
+	warrantGrammarTreePaths = []string{
+		"code/grammars/warrant",
+		"code/specs/fixtures/warrant-syntax-v1",
+		"code/specs/fixtures/warrant-profile-algorithm-v1",
+		"code/specs/fixtures/warrant-vectors-synthetic-v1",
+	}
 	// warrantConformanceFixture is the shared runner conformance fixture
 	// (VER04i 9.1, WD-100). Every lane's runner package runs all of its cases
 	// in its own tests, so an edit to any case selects each runner package.
@@ -815,17 +821,20 @@ var historicalWebGoInputPaths = []string{
 
 var openFileDescriptionPythonPaths = []string{openFileDescriptionFixturePath, openFileDescriptionPythonReplayPath}
 
-// boardVMProtocolEvidencePaths are the exact BVM09 and BVM11 files consumed
-// by the Rust protocol package's corpus and CRC evidence checks.
+// boardVMProtocolEvidencePaths are the exact BVM09 and BVM11 inputs consumed
+// by the Rust protocol package's corpus and CRC evidence checks. The CRC v1
+// fixture directory is a recursive tree because the Warrant generator resolves
+// every declared table below code/specs/fixtures.
+const boardVMCRC16FixtureTree = "code/specs/fixtures/board-vm-crc16-v1"
+
+var boardVMProtocolEvidenceTreePaths = []string{boardVMCRC16FixtureTree}
+
 var boardVMProtocolEvidencePaths = []string{
 	"code/fixtures/board-vm/protocol/v1/frames.tsv",
 	"code/fixtures/board-vm/protocol/v1/reference.py",
 	"code/specs/board-vm-protocol.warrant",
 	"code/packages/rust/board-vm-protocol/evidence.bindings",
-	"code/specs/fixtures/board-vm-crc16-v1/crc16-singletons.tfv",
-	"code/specs/fixtures/board-vm-crc16-v1/generate.py",
-	"code/specs/fixtures/board-vm-crc16-v1/test_generate.py",
-	"code/specs/fixtures/board-vm-crc16-v1/README.md",
+	boardVMCRC16FixtureTree,
 	"code/packages/rust/board-vm-protocol/tests/generated/warrant_evidence.rs",
 	"code/packages/rust/board-vm-protocol/tests/generated/tables/crc16_singletons.tfv",
 	"code/packages/rust/board-vm-protocol/tests/warrant_evidence.rs",
@@ -857,9 +866,10 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	// exact Warrant, fixture, generated evidence, and helper files.
 	{
 		name: "rust/board-vm-protocol", language: "rust",
-		inputs:  "the BVM01 protocol vectors/reference and BVM11 Warrant, CRC, fresh-output and mutation evidence inputs",
-		matches: isBoardVMProtocolCorpusInput,
-		paths:   boardVMProtocolEvidencePaths,
+		inputs:    "the BVM01 protocol vectors/reference and BVM11 Warrant, CRC, fresh-output and mutation evidence inputs",
+		matches:   isBoardVMProtocolCorpusInput,
+		paths:     boardVMProtocolEvidencePaths,
+		treePaths: boardVMProtocolEvidenceTreePaths,
 	},
 	// F02's public Python replay reads the canonical Rust-owned corpus and its
 	// independent candidate oracle. Register both exact inputs for selection,
@@ -2563,12 +2573,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		paths:    testBootstrapPaths,
 	},
 	{
-		name:     "rust/warrant-grammar",
-		language: "rust",
-		inputs:   "canonical Warrant grammars, syntax corpus, vector fixtures, transport gate and the shared negative-control checker",
-		matches:  isWarrantGrammarInput,
-		paths:    warrantGrammarPaths,
-		globs:    []string{warrantDocumentGlob},
+		name:      "rust/warrant-grammar",
+		language:  "rust",
+		inputs:    "canonical Warrant grammars, syntax corpus, vector fixtures, transport gate and the shared negative-control checker",
+		matches:   isWarrantGrammarInput,
+		paths:     warrantGrammarPaths,
+		treePaths: warrantGrammarTreePaths,
+		globs:     []string{warrantDocumentGlob},
 	},
 	{
 		name:      "rust/ca-assurance-report",
@@ -2902,12 +2913,27 @@ func isRustRiscvD05Input(changed string) bool {
 }
 
 func isBoardVMProtocolCorpusInput(changed string) bool {
+	if path.Clean(changed) != changed || strings.Contains(changed, `\`) {
+		return false
+	}
 	for _, path := range boardVMProtocolEvidencePaths {
-		if changed == path {
+		if changed == path || slices.Contains(boardVMProtocolEvidenceTreePaths, path) && strings.HasPrefix(changed, path+"/") {
 			return true
 		}
 	}
 	return false
+}
+
+// repositoryFileInputsExcludingTrees partitions one registered path list into
+// file inputs and typed recursive trees without inferring kinds from disk.
+func repositoryFileInputsExcludingTrees(paths, trees []string) []string {
+	files := make([]string, 0, len(paths))
+	for _, path := range paths {
+		if !slices.Contains(trees, path) {
+			files = append(files, path)
+		}
+	}
+	return files
 }
 
 func isRustRiscvDmemReadyInput(changed string) bool {
@@ -3187,6 +3213,12 @@ func repositoryInputsForPackage(packageName string) []string {
 // trees. The WAT guest's fixture-side build helper compiles these local Rust
 // sources, so edits/additions/deletions must invalidate its package cache.
 func repositoryInputTreesForPackage(packageName string) []string {
+	if packageName == "rust/warrant-grammar" {
+		return append([]string(nil), warrantGrammarTreePaths...)
+	}
+	if packageName == "rust/board-vm-protocol" {
+		return append([]string(nil), boardVMProtocolEvidenceTreePaths...)
+	}
 	if packageName == "wasm/unix-history-simulator" {
 		return append([]string{}, historicalUnixWasmCompilerTrees...)
 	}

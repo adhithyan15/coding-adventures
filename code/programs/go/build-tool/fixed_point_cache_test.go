@@ -90,7 +90,12 @@ func writeFixedPointCacheFixture(t *testing.T) (string, discovery.Package, *dire
 
 func copyFixedPointReaderInputs(t *testing.T, repositoryRoot, root string) {
 	t.Helper()
-	inputs := append(append(append(append(append([]string{}, fixedPointInputPaths...), fixedPointReporterInputs...), fixedPointWarrantIRInputs...), warrantAssurancePaths...), warrantGrammarBoardVMTablePaths...)
+	inputs := append(append(append(append([]string{}, fixedPointInputPaths...), fixedPointReporterInputs...), fixedPointWarrantIRInputs...), warrantAssurancePaths...)
+	// Cache-plan subprocess fixtures now include the real Warrant provider as a
+	// prerequisite. Its typed external trees must exist in the synthetic repo
+	// root so the production package hasher can exercise the declared closure.
+	inputs = append(inputs, warrantGrammarPaths...)
+	inputs = append(inputs, warrantGrammarBoardVMTablePaths...)
 	seen := map[string]bool{}
 	for _, input := range inputs {
 		if seen[input] {

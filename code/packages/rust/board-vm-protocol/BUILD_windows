@@ -1,3 +1,4 @@
+REM # build-tool: deps=rust/warrant-grammar
 # needs-toolchain: python
 python ../../../fixtures/board-vm/protocol/v1/reference.py --check
 python ../../../specs/fixtures/board-vm-crc16-v1/generate.py --check
@@ -6,7 +7,7 @@ cargo test --locked -p board-vm-protocol -- --nocapture
 python ../../../scripts/run_board_vm_crc_evidence.py
 set WARRANT_EVIDENCE_FAULT=flip-result-bit&& set WARRANT_EVIDENCE_FILTER=/example/crc16_check&& python ../../../scripts/warrant_negctl.py --expect-failure-id warrant/board_vm_protocol/example/crc16_check -- cargo test --locked -q -p board-vm-protocol --test warrant_evidence -- --nocapture
 set WARRANT_EVIDENCE_FAULT=&& set WARRANT_EVIDENCE_FILTER=
-python ../../../specs/fixtures/board-vm-crc16-v1/test_generate.py
+python -B ../../../specs/fixtures/board-vm-crc16-v1/test_generate.py
 python ../../../scripts/test_run_board_vm_crc_evidence.py
 python ../../../scripts/test_board_vm_crc_mutant.py
 python ../../../scripts/tests/test_warrant_negctl.py
