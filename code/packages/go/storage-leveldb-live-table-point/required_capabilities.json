@@ -1,0 +1,13 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "go/storage-leveldb-live-table-point",
+  "capabilities": [
+    {
+      "name": "fs",
+      "operations": ["read"],
+      "scope": "The caller-supplied filesystem is read only to hold the exact manifest-bound table identity."
+    }
+  ],
+  "justification": "The package reads a caller-selected live table, verifies its checked SST contents, and retains the file until Close."
+}
