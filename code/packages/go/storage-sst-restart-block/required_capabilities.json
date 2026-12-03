@@ -1,0 +1,7 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "go/storage-sst-restart-block",
+  "capabilities": [],
+  "justification": "The restart-block payload encoder uses only caller-owned byte slices and the Go standard library."
+}
