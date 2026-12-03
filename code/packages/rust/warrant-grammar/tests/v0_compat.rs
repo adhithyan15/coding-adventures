@@ -76,7 +76,7 @@ fn unknown_table_adopters_remain_on_the_generic_copy_path() {
         rows: Vec::new(),
         columns: Vec::new(),
     };
-    assert!(check_pinned_table_shape("future-adopter", &[table.clone()]).is_ok());
+    assert!(check_pinned_table_shape("future-adopter", std::slice::from_ref(&table)).is_ok());
 
     let root = temporary_package_dir("future-adopter");
     let relative_path = "tests/generated/tables/future_table.tfv".to_string();
