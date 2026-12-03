@@ -22833,29 +22833,24 @@ mod tests {
             ),
         ] {
             let raw = run_report_raw_fixture(count, unit_values, trailing_units);
-            match (decode_raw_response(&raw), expected_error) {
-                (Ok(decoded), None) => match decoded.body {
-                    DecodedLanguageResponseBody::RunReport(report) => {
-                        assert_eq!(report.return_count as usize, unit_values);
-                        assert_eq!(report.returns.len(), unit_values);
-                    }
-                    other => panic!("expected RUN_REPORT, got {other:?}"),
-                },
-                (Err(actual), Some(expected)) => assert_eq!(actual, expected),
-                (actual, expected) => {
-                    panic!("unexpected raw decoder disposition: {actual:?}, expected {expected:?}")
-                }
-            }
+            let expected = expected_error.map_or(Ok(unit_values), Err);
+            assert_run_report_raw_and_wire(&raw, expected);
         }
 
-        let raw = run_report_raw_fixture(8, 7, 0);
-        let mut wire = [0u8; 128];
-        let wire_len = encode_wire_frame(&raw, &mut wire).unwrap();
-        let mut decoded_raw = [0u8; 128];
-        assert_eq!(
-            decode_wire_response(&wire[..wire_len], &mut decoded_raw),
-            Err(LanguageCoreError::RunReturnCountExceedsPayload)
-        );
+        for (encoded_values, expected_error) in [
+            (&[0x01][..], ProtocolError::InputTooShort),
+            (&[0x01, 0x02][..], ProtocolError::InvalidBool(2)),
+            (&[0x07, 0x01][..], ProtocolError::InputTooShort),
+            (&[0x08, 0x01][..], ProtocolError::InputTooShort),
+            (
+                &[0x07, 0x80, 0x80, 0x80, 0x80, 0x10][..],
+                ProtocolError::UlebOverflow,
+            ),
+            (&[0xFF][..], ProtocolError::UnsupportedValue(0xFF)),
+        ] {
+            let raw = run_report_raw_values_fixture(1, encoded_values);
+            assert_run_report_raw_and_wire(&raw, Err(LanguageCoreError::Protocol(expected_error)));
+        }
     }
 
     #[test]
@@ -22950,6 +22945,11 @@ mod tests {
         unit_values: usize,
         trailing_units: usize,
     ) -> Vec<u8> {
+        let value_bytes = vec![0; unit_values + trailing_units];
+        run_report_raw_values_fixture(return_count, &value_bytes)
+    }
+
+    fn run_report_raw_values_fixture(return_count: u32, value_bytes: &[u8]) -> Vec<u8> {
         let header = RunReportHeader {
             program_id: 7,
             status: RunStatus::Halted,
@@ -22962,10 +22962,8 @@ mod tests {
         let mut payload = [0u8; 64];
         let mut payload_len =
             board_vm_protocol::encode_run_report_header(&header, &mut payload).unwrap();
-        for _ in 0..unit_values + trailing_units {
-            payload[payload_len] = 0; // Protocol Value::Unit has a one-byte encoding.
-            payload_len += 1;
-        }
+        payload[payload_len..payload_len + value_bytes.len()].copy_from_slice(value_bytes);
+        payload_len += value_bytes.len();
         let mut raw = [0u8; 128];
         let raw_len = encode_frame(
             &Frame {
@@ -22978,5 +22976,25 @@ mod tests {
         )
         .unwrap();
         raw[..raw_len].to_vec()
+    }
+
+    fn assert_run_report_raw_and_wire(raw: &[u8], expected: Result<usize, LanguageCoreError>) {
+        let raw_result = decode_raw_response(raw).map(|decoded| match decoded.body {
+            DecodedLanguageResponseBody::RunReport(report) => report.returns.len(),
+            other => panic!("expected RUN_REPORT, got {other:?}"),
+        });
+        assert_eq!(raw_result, expected);
+
+        let mut wire = [0u8; 128];
+        let wire_len = encode_wire_frame(raw, &mut wire).unwrap();
+        let mut decoded_raw = [0u8; 128];
+        let wire_result =
+            decode_wire_response(&wire[..wire_len], &mut decoded_raw).map(|decoded| match decoded
+                .body
+            {
+                DecodedLanguageResponseBody::RunReport(report) => report.returns.len(),
+                other => panic!("expected RUN_REPORT, got {other:?}"),
+            });
+        assert_eq!(wire_result, expected);
     }
 }
