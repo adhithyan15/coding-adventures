@@ -448,6 +448,68 @@ can read the zero-allocation and equal-step results instead of asserting them.
 Manifests are checked in. Regenerating them is part of the package `BUILD`;
 because they are deterministic, `--check` on a stale or hand-edited report fails.
 
+### 8.2 Native test-manifest publication failures (BVMS-34)
+
+For a generated Rust evidence target, a non-empty `WARRANT_EVIDENCE_OUT` asks
+that run to publish its test manifest. If the run is eligible to write and
+`manifest::write` returns an I/O error, the generated runner must propagate
+that failure to its process status. A passing TAP suite followed by a failed
+manifest write exits `1`; an assertion-failing suite remains nonzero. The
+writer emits one fixed, non-path-bearing stderr diagnostic for this failure,
+so an output path or operating-system error cannot inject additional lines.
+The manifest schema, deterministic successful bytes, and TAP test outcomes do
+not change. The TAP report is already complete and flushed before the existing
+post-run finish callback, so a publication error does not append a synthetic
+TAP failure or suppress the suite's actual points. The opt-in preterminal
+observer-retirement callback keeps its existing ordering and failure
+precedence, as do command-line rejection, unusable stdout and protocol
+bailouts.
+
+An unset or empty `WARRANT_EVIDENCE_OUT` means no output was requested and
+does not affect the run status. Existing intentional filtered/sabotage
+no-write refusals are not filesystem write errors and keep their current
+behavior. Consumers must accept a fresh evidence run only when the child
+process exits `0` and the newly created manifest matches the expected bytes;
+the presence of an older file, or a passing TAP transcript by itself, is not
+success. This matters because a failed atomic replacement may leave the prior
+regular file unchanged. `manifest::write` continues to use its checked path
+rules, a fresh same-directory `create_new` file, and atomic rename; no failure
+path may truncate or remove an existing manifest.
+
+The result must be observable through every generated entry point, including
+the in-process `write_manifest_for` wrapper: these return or retain the
+writer's `io::Result` rather than logging and discarding it. For the normal
+test-binary entry point, the process result is `1` on a requested publication
+error even when the assertion summary is otherwise successful. A caller that
+never requested output, or whose command line/stdout is rejected before the
+finish callback, retains the runner's existing status.
+
+Required controls exercise the actual generated Rust test binary with a
+passing suite and (a) a destination that is an existing directory and (b) a
+parent path that is an existing regular file. Both must exit `1`, preserve the
+complete TAP plan and passing point, print the fixed diagnostic, and leave any
+pre-seeded sentinel untouched. A separate deterministic low-level writer
+control uses a temporary directory, seeds an existing manifest with known
+bytes, and occupies all 16 `create_new` temporary names for the current
+process id. It must observe the returned `AlreadyExists` error and prove the
+old manifest bytes remain unchanged; it needs no privilege-dependent chmod
+assumption. Controls for unset output, a successful fresh output, an assertion
+failure, a filtered/sabotage refusal, stdout failure and observer retirement
+pin the unchanged cases and their status ordering.
+
+Acceptance covers every native Rust Warrant adopter registered by
+`evidence.bindings` in the candidate tree. Regenerate/check each adopter's
+embedded harness with the existing `gen_evidence --check` path and run each
+existing native evidence target with a unique fresh output path. On successful
+runs, the fresh manifest bytes must equal the committed manifest byte for
+byte; do not refresh or hand-edit the committed receipts. The existing stale
+source negative controls remain effective. `source_sha256` remains the
+`warrant-src-v1` digest of the adopter's `src/**/*.rs` tree: the shared
+bootstrap/prelude change and generated test-file changes do not change that
+source digest. Native benchmark writers that already propagate `manifest::write`
+errors need no behavior change; Python, Go and TypeScript evidence runners use
+their own writer and process contracts and are outside this Rust change.
+
 ## 9. Report derivation and fail-closed checking
 
 `generate_ct_compare_report` takes the manifests as input and computes:
