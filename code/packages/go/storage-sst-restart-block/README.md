@@ -30,6 +30,11 @@ read one block concurrently. The zero `Block` is an empty block. Decoding
 reconstructs only one prior key at a time, rather than retaining all expanded
 keys in memory.
 
+`Block.EntryCount` and `Block.RestartCount` return immutable metadata recorded
+during that validation. They do not create cursors or reconstruct keys. A zero
+`Block` reports `(0, 0)`, while the canonical encoded empty block reports
+`(0, 1)` because it contains one restart offset.
+
 `NewBuilder` admits a restart interval and `Add` appends entries in supplied
 order. The builder retains packed entry bytes and a detached copy of only the
 last key. An append that exceeds the entry or byte bound leaves the prior

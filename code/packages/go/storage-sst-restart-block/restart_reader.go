@@ -16,8 +16,10 @@ var (
 // Block is an immutable, fully validated restart block. Its zero value is an
 // empty block. Open owns a detached copy of the supplied bytes.
 type Block struct {
-	data       []byte
-	entriesEnd int
+	data         []byte
+	entriesEnd   int
+	entryCount   int
+	restartCount int
 }
 
 // Open validates the footer and every entry before admitting a readable
@@ -60,55 +62,70 @@ func Open(encoded []byte) (Block, error) {
 		return Block{}, ErrInvalidRestartTable
 	}
 	if entriesEnd == 0 {
-		return Block{data: bytes.Clone(encoded), entriesEnd: 0}, nil
+		return Block{data: bytes.Clone(encoded), entriesEnd: 0, entryCount: 0, restartCount: 1}, nil
 	}
 
-	if err := validateEntries(encoded[:entriesEnd], offsets); err != nil {
+	entryCount, err := validateEntries(encoded[:entriesEnd], offsets)
+	if err != nil {
 		return Block{}, err
 	}
 	return Block{
-		data:       bytes.Clone(encoded),
-		entriesEnd: entriesEnd,
+		data:         bytes.Clone(encoded),
+		entriesEnd:   entriesEnd,
+		entryCount:   entryCount,
+		restartCount: int(restartCount),
 	}, nil
 }
 
-func validateEntries(data []byte, restarts []uint32) error {
+// EntryCount returns the validated number of encoded entries without creating
+// a cursor or reconstructing any keys. The zero Block reports zero.
+func (block Block) EntryCount() int {
+	return block.entryCount
+}
+
+// RestartCount returns the number of offsets in the validated restart table.
+// A canonical empty block reports one, while a zero Block reports zero.
+func (block Block) RestartCount() int {
+	return block.restartCount
+}
+
+func validateEntries(data []byte, restarts []uint32) (int, error) {
 	position := 0
 	restartIndex := 0
 	entryCount := 0
 	previousKeyLength := 0
 	for position < len(data) {
 		if entryCount >= MaxEntries {
-			return ErrTooManyEntries
+			return 0, ErrTooManyEntries
 		}
 		isRestart := restartIndex < len(restarts) && uint64(restarts[restartIndex]) == uint64(position)
 		if restartIndex < len(restarts) && uint64(restarts[restartIndex]) < uint64(position) {
-			return ErrInvalidRestartTable
+			return 0, ErrInvalidRestartTable
 		}
 		shared, next, ok := readVarint32(data, position)
 		if !ok {
-			return ErrInvalidEntryHeader
+			return 0, ErrInvalidEntryHeader
 		}
 		position = next
 		suffixLength, next, ok := readVarint32(data, position)
 		if !ok {
-			return ErrInvalidEntryHeader
+			return 0, ErrInvalidEntryHeader
 		}
 		position = next
 		valueLength, next, ok := readVarint32(data, position)
 		if !ok {
-			return ErrInvalidEntryHeader
+			return 0, ErrInvalidEntryHeader
 		}
 		position = next
 		if isRestart && shared != 0 {
-			return ErrInvalidPrefix
+			return 0, ErrInvalidPrefix
 		}
 		if uint64(shared) > uint64(previousKeyLength) {
-			return ErrInvalidPrefix
+			return 0, ErrInvalidPrefix
 		}
 		remaining := uint64(len(data) - position)
 		if uint64(suffixLength) > remaining || uint64(valueLength) > remaining-uint64(suffixLength) {
-			return ErrEntryExtent
+			return 0, ErrEntryExtent
 		}
 		position += int(suffixLength) + int(valueLength)
 		previousKeyLength = int(shared + suffixLength)
@@ -118,9 +135,9 @@ func validateEntries(data []byte, restarts []uint32) error {
 		}
 	}
 	if restartIndex != len(restarts) {
-		return ErrInvalidRestartTable
+		return 0, ErrInvalidRestartTable
 	}
-	return nil
+	return entryCount, nil
 }
 
 func readVarint32(data []byte, position int) (uint32, int, bool) {

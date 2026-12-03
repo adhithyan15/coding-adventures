@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"sync"
 	"testing"
 )
 
@@ -50,11 +51,77 @@ func TestOpenEmptyBlockAndZeroBlock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if block.EntryCount() != 0 || block.RestartCount() != 1 {
+		t.Fatalf("canonical empty counts = (%d, %d), want (0, 1)", block.EntryCount(), block.RestartCount())
+	}
+	if (Block{}).EntryCount() != 0 || (Block{}).RestartCount() != 0 {
+		t.Fatalf("zero block counts = (%d, %d), want (0, 0)", (Block{}).EntryCount(), (Block{}).RestartCount())
+	}
 	if entry, ok := block.Cursor().Next(); ok || entry.Key != nil || entry.Value != nil {
 		t.Fatalf("empty cursor = %#v, %v", entry, ok)
 	}
 	if entry, ok := (Block{}).Cursor().Next(); ok || entry.Key != nil || entry.Value != nil {
 		t.Fatalf("zero block cursor = %#v, %v", entry, ok)
+	}
+}
+
+func TestOpenCountsEntriesAndPhysicalRestarts(t *testing.T) {
+	entries := []Entry{
+		{Key: []byte("a"), Value: []byte{1}},
+		{Key: []byte("ab"), Value: []byte{2}},
+		{Key: []byte("abc"), Value: []byte{3}},
+		{Key: []byte("z"), Value: []byte{4}},
+		{Key: []byte("zz"), Value: []byte{5}},
+	}
+	for _, interval := range []int{1, 2, 3, 8} {
+		wire, err := Encode(entries, interval)
+		if err != nil {
+			t.Fatal(err)
+		}
+		block, err := Open(wire)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantRestarts := (len(entries)-1)/interval + 1
+		if block.EntryCount() != len(entries) || block.RestartCount() != wantRestarts {
+			t.Fatalf("interval %d counts = (%d, %d), want (%d, %d)",
+				interval, block.EntryCount(), block.RestartCount(), len(entries), wantRestarts)
+		}
+	}
+
+	// This valid layout restarts at entries zero and two, rather than at a
+	// fixed interval. Counts describe validated physical structure, not policy.
+	wire := []byte{
+		0, 1, 0, 'a', // key "a"
+		1, 1, 0, 'b', // key "ab", sharing the first byte
+		0, 1, 0, 'z', // restart key "z"
+		0, 0, 0, 0, 8, 0, 0, 0, // offsets 0 and 8
+		2, 0, 0, 0, // two restart entries
+	}
+	block, err := Open(wire)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if block.EntryCount() != 3 || block.RestartCount() != 2 {
+		t.Fatalf("irregular counts = (%d, %d), want (3, 2)", block.EntryCount(), block.RestartCount())
+	}
+}
+
+func TestOpenCountsFullEntryCapacityWithoutCursor(t *testing.T) {
+	entries := make([]Entry, MaxEntries)
+	for index := range entries {
+		entries[index] = Entry{Key: []byte{}, Value: []byte{byte(index)}}
+	}
+	wire, err := Encode(entries, MaxEntries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	block, err := Open(wire)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if block.EntryCount() != MaxEntries || block.RestartCount() != 1 {
+		t.Fatalf("full block counts = (%d, %d), want (%d, 1)", block.EntryCount(), block.RestartCount(), MaxEntries)
 	}
 }
 
@@ -124,12 +191,14 @@ func TestOpenPreciseMalformedWireRefusals(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			block, err := Open(test.wire)
-			if !errors.Is(err, test.want) || len(block.data) != 0 {
+			if !errors.Is(err, test.want) || len(block.data) != 0 ||
+				block.EntryCount() != 0 || block.RestartCount() != 0 {
 				t.Fatalf("Open = %#v, %v; want zero block and %v", block, err, test.want)
 			}
 		})
 	}
-	if block, err := Open(bytes.Repeat([]byte{0}, MaxBlockBytes+1)); !errors.Is(err, ErrBlockTooLarge) || len(block.data) != 0 {
+	if block, err := Open(bytes.Repeat([]byte{0}, MaxBlockBytes+1)); !errors.Is(err, ErrBlockTooLarge) || len(block.data) != 0 ||
+		block.EntryCount() != 0 || block.RestartCount() != 0 {
 		t.Fatalf("oversized block = %#v, %v, want size refusal", block, err)
 	}
 	tooManyEntries := make([]byte, 0, MaxEntries*3+8)
@@ -137,7 +206,8 @@ func TestOpenPreciseMalformedWireRefusals(t *testing.T) {
 		tooManyEntries = append(tooManyEntries, 0, 0, 0)
 	}
 	tooManyEntries = append(tooManyEntries, 0, 0, 0, 0, 1, 0, 0, 0)
-	if block, err := Open(tooManyEntries); !errors.Is(err, ErrTooManyEntries) || len(block.data) != 0 {
+	if block, err := Open(tooManyEntries); !errors.Is(err, ErrTooManyEntries) || len(block.data) != 0 ||
+		block.EntryCount() != 0 || block.RestartCount() != 0 {
 		t.Fatalf("over-count block = %#v, %v, want entry-count refusal", block, err)
 	}
 }
@@ -199,6 +269,9 @@ func TestOpenValidatesRepeatedExpandedKeysWithoutMaterializingThem(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if block.EntryCount() != MaxEntries || block.RestartCount() != 1 {
+		t.Fatalf("compact block counts = (%d, %d), want (%d, 1)", block.EntryCount(), block.RestartCount(), MaxEntries)
+	}
 	cursor := block.Cursor()
 	for range 2 {
 		entry, ok := cursor.Next()
@@ -206,6 +279,48 @@ func TestOpenValidatesRepeatedExpandedKeysWithoutMaterializingThem(t *testing.T)
 			t.Fatalf("repeated key = len(%d), %v", len(entry.Key), ok)
 		}
 	}
+}
+
+func TestBlockCountsAreConcurrentImmutableMetadata(t *testing.T) {
+	entries := []Entry{
+		{Key: []byte("alpha"), Value: []byte{1}},
+		{Key: []byte("beta"), Value: []byte{2}},
+		{Key: []byte("gamma"), Value: []byte{3}},
+	}
+	wire, err := Encode(entries, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	block, err := Open(wire)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var workers sync.WaitGroup
+	for range 8 {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			for range 100 {
+				if block.EntryCount() != 3 || block.RestartCount() != 2 {
+					t.Errorf("counts = (%d, %d), want (3, 2)", block.EntryCount(), block.RestartCount())
+					return
+				}
+				cursor := block.Cursor()
+				count := 0
+				for {
+					if _, ok := cursor.Next(); !ok {
+						break
+					}
+					count++
+				}
+				if count != 3 {
+					t.Errorf("cursor count = %d, want 3", count)
+					return
+				}
+			}
+		}()
+	}
+	workers.Wait()
 }
 
 func FuzzOpenValidatesBeforeReturning(f *testing.F) {
@@ -225,6 +340,7 @@ func FuzzOpenValidatesBeforeReturning(f *testing.F) {
 		}
 		input := bytes.Clone(encoded)
 		cursor := block.Cursor()
+		count := 0
 		for index := 0; index <= MaxEntries; index++ {
 			entry, ok := cursor.Next()
 			if !ok {
@@ -236,6 +352,10 @@ func FuzzOpenValidatesBeforeReturning(f *testing.F) {
 			if index == MaxEntries {
 				t.Fatal("validated block exceeded entry limit")
 			}
+			count++
+		}
+		if block.EntryCount() != count || block.RestartCount() > MaxEntries {
+			t.Fatalf("metadata counts = (%d, %d) after %d entries", block.EntryCount(), block.RestartCount(), count)
 		}
 		if !bytes.Equal(encoded, input) {
 			t.Fatal("Open or Cursor modified caller bytes")

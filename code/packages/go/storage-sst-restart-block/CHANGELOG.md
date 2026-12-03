@@ -16,3 +16,5 @@
 - Added an incremental bounded builder that retains packed entry bytes and the
   most recent key, preserves its state on refused appends, and snapshots the
   same wire format as `Encode`.
+- Add immutable `Block.EntryCount` and `Block.RestartCount` metadata captured
+  during `Open` validation without reconstructing keys.
