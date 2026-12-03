@@ -60,10 +60,10 @@ export type Ty =
   /** A record or variant declared in `types` (level `ir.data`). */
   | { readonly k: "Name"; readonly name: string };
 
-export const BOOL: Ty = { k: "Bool" };
-export const INT: Ty = { k: "Int" };
-export const NAT: Ty = { k: "Nat" };
-export const BYTES: Ty = { k: "Bytes", n: null };
+export const BOOL: Ty = Object.freeze({ k: "Bool" as const });
+export const INT: Ty = Object.freeze({ k: "Int" as const });
+export const NAT: Ty = Object.freeze({ k: "Nat" as const });
+export const BYTES: Ty = Object.freeze({ k: "Bytes" as const, n: null });
 
 /**
  * The scalar type names.  A `Map`, never a plain object: a name read from input
@@ -147,7 +147,7 @@ export function parseType(text: string, options: ParseOptions = {}): Ty {
     const word = identifier();
     if (word === "") return fail("a type was expected");
     if (word === "Bytes") {
-      if (text.charAt(at) !== "<") return BYTES;
+      if (text.charAt(at) !== "<") return { k: "Bytes", n: null };
       at += 1;
       const close = text.indexOf(">", at);
       if (close < 0) return fail("unclosed Bytes<");
@@ -178,7 +178,9 @@ export function parseType(text: string, options: ParseOptions = {}): Ty {
     }
     if (word === "Int" && options.allowInt !== true) return fail("Int is IR-internal");
     const scalar = SCALARS.get(word);
-    if (scalar !== undefined) return scalar;
+    // An OpSig is publicly reachable from Program. Never let its mutable Ty
+    // leaf share the singleton template used by later parseType/readOp calls.
+    if (scalar !== undefined) return { ...scalar };
     return { k: "Name", name: word };
   };
 

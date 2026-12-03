@@ -38,6 +38,8 @@ export { compileFault } from "./faults.ts";
 export type { CompiledFault } from "./faults.ts";
 export { BindingArgumentError, BindingInvalid, MAX_BINDING_BYTES, REASONS, parseV2Binding, validateV2Binding } from "./binding.ts";
 export type { BindingReason, ParsedV2Binding, NormalizedV2Binding, V2BindingCorpus, V2BindingHost } from "./binding.ts";
+export { makeV2Subject, SubjectCallError, SubjectSetupError } from "./subject.ts";
+export type { V2Subject } from "./subject.ts";
 export { checkWork, chunkFileName, loadV2Corpus, runSuite } from "./corpus.ts";
 export type { ControlRecord, SuiteRecord, V2Corpus, Work } from "./corpus.ts";
 export { KNOWN_CATEGORIES, runCase, runKit } from "./kit.ts";

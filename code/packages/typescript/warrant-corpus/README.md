@@ -114,6 +114,22 @@ What differs from Python, and why:
   well-formed Unicode: invalid UTF-8 and unpaired surrogate escapes are refused
   (the Python lane still accepts a lone-surrogate escape).
 
+## The v2 subject-call adapter
+
+The v2 library now has a bounded `makeV2Subject` call wrapper beneath the
+future S7b session. It accepts only a parser-minted binding, the exact object
+returned by `loadV2Corpus`, a host description, and an already-resolved native
+export map. The loader privately retains a bounded, frozen view of raw type and
+operation metadata, including fields the evaluator's `Program` view does not
+need. The wrapper resolves by the normalized `export=` name, copies each
+`Bytes` argument into its own fixed buffer, checks exact scalar host types and
+ranges, and records calls at the function-entry boundary.
+
+This first call wrapper covers `Bool`, fixed-width signed and unsigned
+integers, `Nat`, and unsized `Bytes` inputs, with scalar results. It does not
+resolve source paths, run corpus suites, or write lane evidence. The full
+session and manifest remain separate S7b work.
+
 ## The model IR runs without `eval`
 
 Claim bodies are tiny expression trees. They are compiled once, before any case
