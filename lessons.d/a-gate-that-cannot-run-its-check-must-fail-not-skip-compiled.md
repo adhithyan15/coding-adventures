@@ -1,3 +1,7 @@
+---
+category: Testing & coverage
+---
+
 # A gate that cannot run its check must fail, not skip — "compiled 0, skipped 1, failed 0" and exit 0
 
 `check-book-compile.sh` skips any track whose SVG figures it cannot convert, because a

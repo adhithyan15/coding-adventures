@@ -1,3 +1,7 @@
+---
+category: CI & GitHub Actions
+---
+
 # The diagnostic I added to fix one bug immediately exposed the next
 
 Having replaced the apt guard with one that prints what survived, the first

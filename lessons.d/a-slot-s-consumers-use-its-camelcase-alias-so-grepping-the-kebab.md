@@ -1,3 +1,7 @@
+---
+category: Mosaic compiler pipeline
+---
+
 # A slot's consumers use its camelCase alias, so grepping the kebab key misses them
 
 Renaming a Mosaic slot `deck-names` → `deck-rows`, I swept the repo for
