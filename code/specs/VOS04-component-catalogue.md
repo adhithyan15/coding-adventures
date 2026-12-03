@@ -1064,11 +1064,13 @@ output cap, and overall D174 deadline. Parse exactly two ordered, nonempty
 UTF-8 path lines, allowing only LF or CRLF line endings and an optional final
 newline. Do not trim or rewrite output. Both reported paths must use ordinary
 absolute drive-qualified Windows spelling; refuse UNC/device namespaces,
-drive-relative paths, dot components, repeated separators, trailing
-separators, and spellings that are aliases by case or short-name resolution.
-Check every path component for links/reparse points and require the reported
-spelling to match its checked canonical filesystem identity before and after
-path validation. The reported target-libdir must be within the reported
+drive-relative paths, dot components, repeated separators, redundant trailing
+separators (the canonical `C:\` drive-root spelling remains valid), and
+spellings that are aliases by case or short-name resolution.
+Check every path component for links/reparse points before resolution, then
+require exact case-sensitive string equality with the canonical resolved
+spelling. Revalidate the optional bin pin when Cargo's ready receipt is checked.
+The reported target-libdir must be within the reported
 sysroot and end in `rustlib/<exact host>/lib`; allow the compiler's actual
 intermediate lib directory name rather than assuming `lib`.
 
