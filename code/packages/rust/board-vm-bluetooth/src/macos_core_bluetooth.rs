@@ -2224,25 +2224,29 @@ thread_local! {
 
 #[cfg(feature = "macos-no-radio-tests")]
 struct WeakObserver {
-    slot: Box<Id>,
+    // libobjc may write nil into this slot asynchronously when the observed
+    // object is deallocated. Keep its address stable and avoid creating any
+    // Rust references to the memory while the weak registration is active.
+    slot: *mut Id,
 }
 
 #[cfg(feature = "macos-no-radio-tests")]
 impl WeakObserver {
     unsafe fn new(value: Id) -> Result<Self, String> {
-        let mut slot = Box::new(NIL);
-        if objc_initWeak(&mut *slot, value) != value {
-            objc_destroyWeak(&mut *slot);
+        let slot = Box::into_raw(Box::new(NIL));
+        if objc_initWeak(slot, value) != value {
+            objc_destroyWeak(slot);
+            drop(Box::from_raw(slot));
             return Err("could not initialize Objective-C weak observer".to_string());
         }
         Ok(Self { slot })
     }
 
-    fn location(&mut self) -> *mut Id {
-        &mut *self.slot
+    fn location(&self) -> *mut Id {
+        self.slot
     }
 
-    unsafe fn is_alive(&mut self) -> bool {
+    unsafe fn is_alive(&self) -> bool {
         let retained = objc_loadWeakRetained(self.location());
         if retained == NIL {
             false
@@ -2262,7 +2266,10 @@ impl Drop for WeakObserver {
                 slot.set(ptr::null_mut());
             }
         });
-        unsafe { objc_destroyWeak(location) };
+        unsafe {
+            objc_destroyWeak(location);
+            drop(Box::from_raw(location));
+        }
     }
 }
 
@@ -2654,7 +2661,7 @@ fn run_void_dispatch_wrapper_tests() -> Result<(), String> {
                 "void Objective-C wrapper ABI/arguments differed: {calls:?}"
             ));
         }
-        let mut weak_probe = WeakObserver::new(probe)?;
+        let weak_probe = WeakObserver::new(probe)?;
         objc_release(probe);
         if weak_probe.is_alive() {
             return Err("typed release wrapper did not deallocate synthetic receiver".to_string());
@@ -2841,7 +2848,7 @@ fn run_missing_write_characteristic_test() -> Result<(), String> {
         if array == NIL {
             return Err("could not create owned characteristics array".to_string());
         }
-        let mut weak_characteristic = WeakObserver::new(characteristic)?;
+        let weak_characteristic = WeakObserver::new(characteristic)?;
         let service = new_synthetic_service()?;
         SYNTHETIC_CHARACTERISTICS_ARRAY.with(|slot| slot.set(array));
         let retained_peripheral = retain(peripheral);
@@ -2909,7 +2916,7 @@ fn run_partial_refusal_ownership_tests() -> Result<(), String> {
         let object_class = objc_getClass(c_string("NSObject").as_ptr()) as Id;
 
         let service = msg!(object_class, "new");
-        let mut weak_service = WeakObserver::new(service)?;
+        let weak_service = WeakObserver::new(service)?;
         if install_service_if_array_ready(&state, service, NIL).is_some() {
             return Err("service was installed without its required array".to_string());
         }
@@ -2918,7 +2925,7 @@ fn run_partial_refusal_ownership_tests() -> Result<(), String> {
         }
 
         let manager = msg!(object_class, "new");
-        let mut weak_manager = WeakObserver::new(manager)?;
+        let weak_manager = WeakObserver::new(manager)?;
         let nested_result = state.with_mut(|_| try_install_manager(&state, manager));
         let Some(Err(manager)) = nested_result else {
             return Err("manager installation did not reject a borrow conflict".to_string());
@@ -3105,7 +3112,7 @@ fn run_nested_drop_selector_test() -> Result<(), String> {
         };
         // This zeroing weak slot observes the delegate without adding a
         // strong test-owned reference across the nested Drop.
-        let mut delegate_weak = WeakObserver::new(delegate)?;
+        let delegate_weak = WeakObserver::new(delegate)?;
         NESTED_DROP_DELEGATE_WEAK_SLOT.with(|slot| slot.set(delegate_weak.location()));
         NESTED_DROP_STATE.with(|slot| *slot.borrow_mut() = Some(weak.clone()));
         NESTED_DROP_LINK.with(|slot| *slot.borrow_mut() = Some(link));
