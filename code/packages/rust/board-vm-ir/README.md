@@ -25,7 +25,9 @@ board-specific backend validates or compiles them.
 `CallU8` operand (256 rows) and every `CallU16` operand (65,536 rows); 17 named,
 bounded examples cover the other `Op` constructors. The build checks generated
 fixture and harness bytes, runs a fresh evidence manifest against the committed
-baseline, and applies isolated source mutants. The `CallU16`-to-`u8` truncation
+baseline, and applies isolated source mutants through
+`check_board_vm_ir_mutant.py --check`, which is run by both platform BUILD
+fronts. The `CallU16`-to-`u8` truncation
 mutant fails exactly 65,280 table inputs above 255, while a `Halt => Some(0)`
 mutant is caught by the named `none_halt` example.
 

@@ -3613,7 +3613,7 @@ func isWarrantDocument(changed string) bool {
 // Validator-test edits select the consumer too: its BUILD runs those tests.
 func isWarrantGrammarInput(changed string) bool {
 	return isWarrantDocument(changed) ||
-		containsString(warrantGrammarBoardVMCompatPaths, changed) ||
+		slices.Contains(warrantGrammarBoardVMCompatPaths, changed) ||
 		strings.HasPrefix(changed, "code/grammars/warrant/") ||
 		strings.HasPrefix(changed, "code/specs/fixtures/warrant-syntax-v1/") ||
 		// ADL-001a: the profile-header and `realizes` diagnostics corpus that
