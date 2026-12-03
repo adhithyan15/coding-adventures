@@ -29,6 +29,9 @@ on:
       - "code/scripts/check-book-compile.sh"
       - "code/scripts/book_native_sandbox.py"
       - "code/scripts/book_svg_policy.py"
+      - "code/scripts/check_books_action_pins.py"
+      - "code/scripts/config/books-action-pins.json"
+      - "code/scripts/tests/test_books_action_pins.py"
       - "code/scripts/tests/test_book_svg_policy.py"
       - "code/scripts/tests/test_book_native_sandbox.py"
       - "code/scripts/tests/verify-book-native-isolation.py"
@@ -76,7 +79,7 @@ jobs:
       # credentials that persist-credentials: false removes. If this job ever
       # starts reading file contents, drop the filter and sparse-checkout.
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -293,6 +296,9 @@ jobs:
             code/scripts/check-book-compile.sh \
             code/scripts/book_native_sandbox.py \
             code/scripts/book_svg_policy.py \
+            code/scripts/check_books_action_pins.py \
+            code/scripts/config/books-action-pins.json \
+            code/scripts/tests/test_books_action_pins.py \
             code/scripts/tests/test_book_svg_policy.py \
             code/scripts/tests/test_book_native_sandbox.py \
             code/scripts/tests/verify-book-native-isolation.py \
@@ -339,11 +345,11 @@ jobs:
         os: [ubuntu-latest, macos-latest]
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.13.17'
       - name: Test with the system Bash
@@ -362,11 +368,11 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.13.17'
       - name: Test Windows junction and handle-relative shard safety
@@ -396,7 +402,7 @@ jobs:
       contents: read
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           # Do not leave a usable credential in `.git/config` for the steps
           # below to find. Nothing in this job talks to the API or pushes.
@@ -433,8 +439,14 @@ jobs:
           python3 code/scripts/check_book_tree_hygiene.py \
             --book-root code/learning/human-languages
 
+      - name: Verify reviewed Books action identities
+        run: |
+          set -euo pipefail
+          python3 code/scripts/tests/test_books_action_pins.py
+          python3 code/scripts/check_books_action_pins.py
+
       - name: Set up Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "22.23.5"
 
@@ -610,7 +622,7 @@ jobs:
         id: tex-debs
         timeout-minutes: 5
         continue-on-error: true
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/tex-debs
           key: ${{ steps.tex-debs-key.outputs.key }}
@@ -665,7 +677,7 @@ jobs:
         if: >-
           steps.tex-debs.outputs.cache-hit != 'true' &&
           steps.tex-install.outputs.cacheable == 'true'
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/tex-debs
           key: ${{ steps.tex-debs-key.outputs.key }}
@@ -932,7 +944,7 @@ jobs:
           test -n "$(find dist/human-languages/books -maxdepth 1 -name '*.pdf' -print -quit)"
 
       - name: Upload complete publication bundle
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: human-language-books
           path: dist/human-languages/books
@@ -962,13 +974,13 @@ jobs:
       name: ${{ steps.check.outputs.name }}
     steps:
       - name: Checkout read-only preflight code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
           sparse-checkout: code/scripts
 
       - name: Download the publication bundle
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: human-language-books
           path: dist/human-languages/books
@@ -1007,7 +1019,7 @@ jobs:
       queue: max
     steps:
       - name: Download the publication bundle
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: human-language-books
           path: dist/human-languages/books

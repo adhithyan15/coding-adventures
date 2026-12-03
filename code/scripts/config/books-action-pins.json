@@ -1,0 +1,89 @@
+{
+  "version": 1,
+  "verified_on": "2026-12-02",
+  "actions": [
+    {
+      "action": "actions/checkout",
+      "sha": "3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "ref": "v7",
+      "runtime": "node24",
+      "occurrences": 5,
+      "ref_url": "https://api.github.com/repos/actions/checkout/git/ref/tags/v7",
+      "action_url": "https://github.com/actions/checkout/blob/3d3c42e5aac5ba805825da76410c181273ba90b1/action.yml"
+    },
+    {
+      "action": "actions/setup-python",
+      "sha": "6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",
+      "ref": "v7",
+      "runtime": "node24",
+      "occurrences": 2,
+      "ref_url": "https://api.github.com/repos/actions/setup-python/git/ref/tags/v7",
+      "action_url": "https://github.com/actions/setup-python/blob/6d4fd22b20465ccc0f7354476588e8df7c9ca0e0/action.yml"
+    },
+    {
+      "action": "actions/setup-node",
+      "sha": "8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+      "ref": "v7",
+      "runtime": "node24",
+      "occurrences": 1,
+      "ref_url": "https://api.github.com/repos/actions/setup-node/git/ref/tags/v7",
+      "action_url": "https://github.com/actions/setup-node/blob/8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce/action.yml"
+    },
+    {
+      "action": "actions/cache/restore",
+      "sha": "55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+      "ref": "v6",
+      "runtime": "node24",
+      "occurrences": 1,
+      "ref_url": "https://api.github.com/repos/actions/cache/git/ref/tags/v6",
+      "action_url": "https://github.com/actions/cache/blob/55cc8345863c7cc4c66a329aec7e433d2d1c52a9/restore/action.yml"
+    },
+    {
+      "action": "actions/cache/save",
+      "sha": "55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+      "ref": "v6",
+      "runtime": "node24",
+      "occurrences": 1,
+      "ref_url": "https://api.github.com/repos/actions/cache/git/ref/tags/v6",
+      "action_url": "https://github.com/actions/cache/blob/55cc8345863c7cc4c66a329aec7e433d2d1c52a9/save/action.yml"
+    },
+    {
+      "action": "actions/upload-artifact",
+      "sha": "cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+      "ref": "v7",
+      "runtime": "node24",
+      "occurrences": 1,
+      "ref_url": "https://api.github.com/repos/actions/upload-artifact/git/ref/tags/v7",
+      "action_url": "https://github.com/actions/upload-artifact/blob/cf430e030ddbb5b0abf93d22962f4752f3646cd9/action.yml"
+    },
+    {
+      "action": "actions/download-artifact",
+      "sha": "9000827ccba6bdab643e8b6fd33ac0654aef8333",
+      "ref": "v8",
+      "runtime": "node24",
+      "occurrences": 2,
+      "ref_url": "https://api.github.com/repos/actions/download-artifact/git/ref/tags/v8",
+      "action_url": "https://github.com/actions/download-artifact/blob/9000827ccba6bdab643e8b6fd33ac0654aef8333/action.yml"
+    },
+    {
+      "action": "softprops/action-gh-release",
+      "sha": "8a0cd651e5b2365bd640854a3fa5dfc70e4875f3",
+      "ref": "v3.0.4",
+      "runtime": "node24",
+      "occurrences": 1,
+      "ref_url": "https://api.github.com/repos/softprops/action-gh-release/git/ref/tags/v3.0.4",
+      "action_url": "https://github.com/softprops/action-gh-release/blob/8a0cd651e5b2365bd640854a3fa5dfc70e4875f3/action.yml",
+      "annotated_tag_sha": "28ab305d0ffa26d60ec4bd614126329e26c7a0ec"
+    },
+    {
+      "action": "peaceiris/actions-gh-pages",
+      "sha": "84c30a85c19949d7eee79c4ff27748b70285e453",
+      "ref": "v4.1.0",
+      "runtime": "node24",
+      "occurrences": 1,
+      "ref_url": "https://api.github.com/repos/peaceiris/actions-gh-pages/git/ref/tags/v4.1.0",
+      "action_url": "https://github.com/peaceiris/actions-gh-pages/blob/84c30a85c19949d7eee79c4ff27748b70285e453/action.yml",
+      "annotated_tag_sha": "1ef5a1b1df4c63fe21a2242edbee6cac921ece01"
+    }
+  ]
+}

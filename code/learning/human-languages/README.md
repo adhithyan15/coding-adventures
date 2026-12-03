@@ -329,6 +329,15 @@ and the actual converter dispatch, run
 [security queue](../../specs/human-language-books-security-backlog.md) record
 the remaining acceptance and dependencies.
 
+The Books workflow's 15 external action invocations use nine recorded immutable
+identities. Run `python3 code/scripts/check_books_action_pins.py` and
+`python3 code/scripts/tests/test_books_action_pins.py` offline before changing
+them. Deliberate updates must resolve the intended tag, peel annotated tags,
+review the runtime metadata, and update the workflow's SHA/version comment and
+`code/scripts/config/books-action-pins.json` provenance together. The guard
+rejects unsupported YAML action syntax rather than claiming to parse arbitrary
+YAML. See the [action identity contract](../../specs/book-action-identities.md).
+
 The data package recognizes a book from its authored `frontmatter.tex`,
 `backmatter.tex`, and `book/chapters/ch*.tex`, then exposes the projected
 `<track>/book/book.tex` identity without requiring that generated root to exist
