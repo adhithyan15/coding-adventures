@@ -62,7 +62,7 @@ describe("portable Lua source hashing", function()
         local fixture = decode(fixture_dir .. "language-source-input-registry.json")
         assert.same(fixture, SourceHashing.registry())
         assert.equals(
-            "63c460690782885e03c2d1c8cb4dd1b9b74e5d72bf6a8497bc2217a5dca8cac7",
+            "56e64c63122eb864210598a183eb162be299b2935557bca2ee7567989664d4a0",
             SourceHashing.registry_digest()
         )
         local canonical = canonical_json(fixture)
