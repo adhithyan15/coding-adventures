@@ -6,8 +6,9 @@ import tempfile
 import threading
 import time
 
-import board_vm_native as board_vm_native_module
 import pytest
+
+import board_vm_native as board_vm_native_module
 from board_vm_native import (
     BluetoothTransport,
     BoardDescriptor,

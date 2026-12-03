@@ -335,10 +335,11 @@ index and no larger than the number of encoded bytes remaining, since each
 `Value` consumes at least its one-byte tag. The count alone MUST NOT drive an
 unbounded allocation. A host client reports an impossible count or fallible
 reservation failure through its typed client error; the Rust language-core
-decoder reports an impossible count as a malformed response. In either case,
-the per-value decoder still validates each complete encoding and the report
-decoder still rejects trailing payload bytes. This constraint applies even
-when a transport or frame-size limit is also enforced.
+decoder reports an impossible count as a malformed response through the
+existing `RuntimeError` category. In either case, the per-value decoder still
+validates each complete encoding and the report decoder still rejects trailing
+payload bytes. This constraint applies even when a transport or frame-size
+limit is also enforced.
 
 Status:
 

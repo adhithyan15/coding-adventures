@@ -18,11 +18,13 @@ import json
 import os
 import shutil
 import signal
+import ssl
 import subprocess
 import sys
 import tempfile
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -105,6 +107,68 @@ class _RejectRedirects(urllib.request.HTTPRedirectHandler):
 
 _HTTPS_OPENER = urllib.request.build_opener(_RejectRedirects())
 
+# Transient-failure retry for the pinned Unicode download.
+#
+# CI runners occasionally fail the TLS handshake to www.unicode.org ("The
+# handshake operation timed out"), which used to fail a whole conformance job
+# on infrastructure noise.  Only failures that say nothing about the bytes are
+# retried:
+#
+#     retried    socket/TLS timeouts, refused or reset connections,
+#                HTTP 429 and 5xx
+#     never      a redirect (refused by _RejectRedirects), HTTP 4xx other than
+#                429, a final-URL drift, and (in _download_exact) a size or
+#                SHA-256 mismatch
+#
+# The integrity checks stay fail-closed: a retry can only ever hand back bytes
+# that must still match the pinned size and digest exactly.
+_DOWNLOAD_ATTEMPTS = 4
+_DOWNLOAD_BACKOFF_SECONDS = (2.0, 4.0, 8.0)
+_sleep = time.sleep  # indirection so tests do not wait
+
+
+def _is_transient(error: BaseException) -> bool:
+    if isinstance(error, urllib.error.HTTPError):
+        return error.code == 429 or 500 <= error.code < 600
+    # A certificate the client refuses is a security verdict (or an attack in
+    # progress), not network noise: never retry it.
+    if isinstance(error, ssl.CertificateError) or isinstance(
+        getattr(error, "reason", None), ssl.CertificateError
+    ):
+        return False
+    return isinstance(error, (urllib.error.URLError, TimeoutError, ConnectionError))
+
+
+def _describe(error: BaseException) -> str:
+    """Exception class plus a bounded, printable repr: server-supplied reason
+    text never reaches the CI log raw (no control characters, no flooding)."""
+    if isinstance(error, urllib.error.HTTPError):
+        return f"HTTPError {error.code}"
+    return f"{type(error).__name__}: {str(error)!r}"[:200]
+
+
+def _fetch_with_retry(url: str, *, read_limit: int, label: str) -> bytes:
+    for attempt in range(1, _DOWNLOAD_ATTEMPTS + 1):
+        try:
+            with _HTTPS_OPENER.open(url, timeout=30) as response:  # nosec B310
+                if response.geturl() != url:
+                    raise RuntimeError(f"Unicode source final URL drift for {label}")
+                return response.read(read_limit)
+        except Exception as error:  # classified by _is_transient just below
+            if not _is_transient(error) or attempt == _DOWNLOAD_ATTEMPTS:
+                raise
+            if isinstance(error, urllib.error.HTTPError):
+                error.close()  # release the error response before waiting
+            delay = _DOWNLOAD_BACKOFF_SECONDS[attempt - 1]
+            print(
+                f"Unicode download of {label} failed transiently "
+                f"(attempt {attempt}/{_DOWNLOAD_ATTEMPTS}): {_describe(error)}; "
+                f"retrying in {delay:g}s",
+                file=sys.stderr,
+            )
+            _sleep(delay)
+    raise AssertionError("unreachable: the loop either returns or raises")
+
 
 def _download_exact(
     url: str,
@@ -122,10 +186,7 @@ def _download_exact(
         or parsed.password is not None
     ):
         raise RuntimeError(f"Unicode source URL left the pinned HTTPS origin: {url}")
-    with _HTTPS_OPENER.open(url, timeout=30) as response:  # nosec B310
-        if response.geturl() != url:
-            raise RuntimeError(f"Unicode source final URL drift for {label}")
-        payload = response.read(expected_size + 1)
+    payload = _fetch_with_retry(url, read_limit=expected_size + 1, label=label)
     if len(payload) != expected_size:
         raise RuntimeError(
             f"Unicode source size mismatch for {label}: "

@@ -597,9 +597,9 @@ describe("N6: a missing level is named by the one rule (D63)", () => {
 });
 
 describe("the closed run of the kit with the corrected harness", () => {
-  it("runs every case of the six categories and none fails (1,452 of 1,452: S10f runs the 613 ir.fixed and ir.tuple cases S10d added)", () => {
+  it("runs every case of the seven categories and none fails (1,628 of 1,628: S10f and S7b cases are live)", () => {
     const report = runKit(KIT_DIR, { sequential: false });
     expect(report.failed).toBe(0);
-    expect(report.run).toBe(1452);
+    expect(report.run).toBe(1628);
   });
 });

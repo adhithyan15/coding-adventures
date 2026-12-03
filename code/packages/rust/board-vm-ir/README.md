@@ -17,3 +17,8 @@ length.
 without allocation. Host frontends and eject tooling can use it to attach a
 module's capability requirements to target-independent artifacts before a
 board-specific backend validates or compiles them.
+
+Signed branch targets are computed with checked arithmetic relative to the
+instruction pointer after the branch instruction. Validation preserves the
+end-of-code target and rejects arithmetic underflow, targets beyond the code,
+and targets inside instruction operands.
