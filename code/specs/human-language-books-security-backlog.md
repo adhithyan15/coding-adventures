@@ -23,9 +23,9 @@ Do not cancel another run or relax a required gate to make progress.
 
 | Order | Work | Acceptance and dependencies | Status |
 |---:|---|---|---|
-| 1 | BS01 — TeX input policy (#12753) | Pin `openin_any=p` in the shared driver. Prove that the real driver refuses absolute, parent and dotfile reads while a permissive control reads the same harmless sentinel; local inputs and standard packages still work. Build all 23 books on real TeX Live and retain manifest/log-warning evidence. | PR #20401; reviewed head `9c122326f1f32d4fee2508c1431868083104740f`; native read controls and guards14/14 pass; bidi compatibility prerequisite #20410 is being repaired in this PR; full corpus/hosted CI pending. Specification: `book-tex-input-policy.md` |
-| 2 | BS06 — Native-reader isolation (#20405) | A real strict-driver PDF stream fixture embeds a harmless external sentinel through xdvipdfmx despite `openin_any=p`. Isolate the native toolchain's filesystem/network and credentials, prove actual stream refusal with a positive control, then validate all books under the effective boundary. | Newly discovered P0; next after BS01, before SVG/action/publication work. User/network namespaces and bubblewrap feasibility confirmed; implementation not shipped. |
-| 3 | BS02 — SVG converter boundary (#12754) | Re-inventory the current SVG corpus and installed renderer; test file/network inclusion and entity hazards against real conversion. Implement a bounded, format-aware accepted-input contract if needed; preserve every supported generated figure and validate all books. | Ready after BS01; the old one-figure count is obsolete (1,181 SVGs at baseline) |
+| 1 | BS01 — TeX input policy (#12753) | Pin `openin_any=p` in the shared driver. Prove that the real driver refuses absolute, parent and dotfile reads while a permissive control reads the same harmless sentinel; local inputs and standard packages still work. Build all 23 books on real TeX Live and retain manifest/log-warning evidence. | Delivered in merged PR #20401 (`97d8b2a236ab4b1e19d6d7cdc68de83b2c048491`), including the #20410 bidi/layout prerequisite. Reviewed final head `5e45cdbc11f0ebd9e3313817835afd12da74989f` has a successful check rollup (11 success, 25 skipped); the PR records real strict acceptance for all 23 books. Reconcile the still-open issue scope; do not repeat BS01. Specification: `book-tex-input-policy.md` |
+| 2 | BS06 — Native-reader isolation (#20405) | A real strict-driver PDF stream fixture embeds a harmless external sentinel through xdvipdfmx despite `openin_any=p`. Isolate the native toolchain's filesystem/network and credentials, prove actual stream refusal with a positive control, then validate all books under the effective boundary. | Next P0; BS01 merge prerequisite satisfied. #20405 records prepared unpublished isolation code and local all-book/figure acceptance. Inspect that branch, integrate on current main, and require independent final-head review plus hosted acceptance; implementation is not shipped. |
+| 3 | BS02 — SVG converter boundary (#12754) | Re-inventory the current SVG corpus and installed renderer; test file/network inclusion and entity hazards against real conversion. Implement a bounded, format-aware accepted-input contract if needed; preserve every supported generated figure and validate all books. | After BS06 in this delivery order; BS01 is merged. The old one-figure count is obsolete (1,181 SVGs at baseline) |
 | 4 | BS03 — Action identities (#12754) | The two third-party publishers are already SHA-pinned. Verify their version identity, pin the remaining Books first-party build/cache/artifact actions to reviewed full SHAs and add a non-vacuous workflow contract guard. Keep supported runtimes and credentials unchanged. | Re-audit after BS02; one bounded pinning PR |
 | 5 | BS04 — Publication ordering and immutable replay (#18279) | The existing read-only preflight already implements ancestry/release checks. Audit its time-of-check/write boundary and asset integrity; test older-run refusal, exact replay and mismatch. Verify an actual main publish and safe replay before closing. | Depends on security controls and exact current-source publication audit |
 | 6 | BS05 — Release 403 (#18274) | Explain the effective permission failure with exact job/token/rules evidence and verify tag, source and assets after a justified retry. Keep write credentials out of PR/build jobs. | Safe retry depends on BS04; external repository policy may require owner action |
@@ -39,7 +39,7 @@ Do not cancel another run or relax a required gate to make progress.
 - #15531: shared Pages writers. Coordinate serialization with other publishers;
   a Books-only lock cannot prove safety against an unrelated writer.
 
-## Current observations and evidence boundaries
+## Baseline observations and evidence boundaries (before #20401)
 
 - The baseline driver pins shell escape off and `openout_any=p`, but leaves
   `openin_any` at the TeX distribution's default. It uses isolated generated
@@ -58,8 +58,19 @@ Do not cancel another run or relax a required gate to make progress.
 
 ## Completion ledger
 
-No implementation is delivered by this planning commit. Each merged item must
-record its PR, merge commit, final-source checks and any precise remaining work.
+The original planning commit delivered no implementation. Current delivery was
+reconciled on 2026-12-02 (Pacific): #20401 is merged at
+`97d8b2a236ab4b1e19d6d7cdc68de83b2c048491`; final reviewed head
+`5e45cdbc11f0ebd9e3313817835afd12da74989f` has a successful check rollup,
+with 11 successful and 25 skipped checks. BS01 and the #20410 compatibility
+repair are delivered; native-reader isolation #20405 and the remaining queue
+retain their separate acceptance. These observations are not new native tests
+or a claim that every still-open issue is closed.
+
+### Historical validation notes (recorded before that merge)
+
+The pending wording below records intermediate findings. #20401's final-source
+validation and merge supersede the BS01/#20410 delivery blockers described here.
 
 - Full-corpus compatibility discovery: shared preambles use parent-relative TeX inputs. BS01 must migrate these to basename lookup through the exact `_shared` search root; native font readers remain outside the `openin` claim.
 

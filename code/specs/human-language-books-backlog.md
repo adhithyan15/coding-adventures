@@ -56,7 +56,24 @@ permanent pins: rerun them before selecting the relevant work.
 
 ## Active item and delivery ledger
 
-BS01 (#12753) is already selected in the security queue and remains first.
-No broader curriculum implementation is claimed by this planning document.
+Reconciled against GitHub and main on 2026-12-02 (Pacific):
 
-Native-reader isolation #20405 is newly discovered P0 and follows BS01 before the remaining security queue. The TeX policy pin does not complete the full runner-file read boundary.
+- **Delivered:** BS01 TeX input policy and the bidi/layout prerequisite
+  (#12753/#20410) merged in #20401 as `97d8b2a236ab4b1e19d6d7cdc68de83b2c048491`.
+  The reviewed final head `5e45cdbc11f0ebd9e3313817835afd12da74989f` has a successful
+  check rollup (11 success, 25 skipped). The issue checklists still need to be
+  reconciled to the delivered scope; do not implement that same repair again.
+- **Next P0:** native-reader isolation #20405. Its BS01 merge prerequisite is
+  now satisfied. The issue records prepared unpublished implementation and
+  local all-book/figure acceptance; inspect and reuse that work before
+  starting another implementation. TeX input policy does not complete the
+  native toolchain's filesystem boundary.
+- **Delivered performance slice:** #20447 merged as
+  `63f2c00cd1a98e8533e7f84c1410daa4f0121566`, avoiding unused narration
+  rendering and retained corpus ASTs. Its final head also has a successful
+  check rollup (11 success, 25 skipped). Re-measure the remaining platform
+  timing acceptance in #12732/#12554 instead of repeating this optimization.
+
+These deliveries do not establish broader curriculum attainment, qualified
+language review or book-only learner effectiveness. The remaining security
+queue and exact current planner still govern subsequent selection.
