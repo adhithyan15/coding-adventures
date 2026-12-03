@@ -87,6 +87,15 @@ That exact checker path and its shared helper `code/scripts/warrant_negctl.py`
 are oracle inputs in `repository_inputs.go`; the helper also remains an input
 to the Warrant grammar package.
 
+The CRC checker’s regenerated-wrong-model control invokes the real
+`rust/warrant-corpus-gen` tool. The Python oracle package must therefore declare
+`rust/warrant-corpus-gen` as a build-tool dependency in both platform BUILD
+files, alongside `python/test-bootstrap`. `# needs-toolchain: rust` only makes
+the Rust toolchain available; it does not add the package dependency. This
+dependency edge is required so generator source and transitive dependency
+changes select the Python checker consumer and enter its dependency-hash
+closure. A graph/hash regression must pin both selection and invalidation.
+
 `warrant_corpus_v2_inputs_test.go` has exact-path cases proving that an
 edit to the spec or each fixture artifact (`corpus.json`, `corpus.profile`,
 `cases.tfv`, README and every chunk) selects both `rust/warrant-corpus-gen` and
