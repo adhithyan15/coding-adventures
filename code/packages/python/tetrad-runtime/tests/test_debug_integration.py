@@ -32,14 +32,11 @@ from __future__ import annotations
 
 from typing import Any
 
-import pytest
-
 from debug_sidecar import DebugSidecarReader
-from vm_core import DebugHooks, VMCore, VMFrame
 from interpreter_ir import IIRInstr
-
 from tetrad_runtime import TetradRuntime
 from tetrad_runtime.sidecar_builder import code_object_to_iir_with_sidecar
+from vm_core import DebugHooks, VMCore, VMFrame
 
 # ---------------------------------------------------------------------------
 # Shared source programs — each function on its own line so source-line

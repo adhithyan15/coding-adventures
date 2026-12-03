@@ -2,7 +2,7 @@
  * labels.test.ts — humanise() tests.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { humanise } from "../src/index.js";
 
 describe("humanise — basic", () => {

@@ -1,13 +1,13 @@
 {
   "name": "@coding-adventures/gpu-core",
   "version": "0.1.0",
-  "description": "Generic, pluggable GPU processing element simulator — vendor-agnostic core with configurable ISA, registers, and memory",
+  "description": "Generic, pluggable GPU processing element simulator \u2014 vendor-agnostic core with configurable ISA, registers, and memory",
   "type": "module",
   "main": "src/index.ts",
   "scripts": {
-    "build": "tsc",
-    "test": "vitest run",
-    "test:coverage": "vitest run --coverage"
+    "build": "node node_modules/typescript/bin/tsc",
+    "test": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-lines=80 tests/*.test.ts",
+    "test:coverage": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-lines=80 tests/*.test.ts"
   },
   "keywords": [
     "gpu",
@@ -24,8 +24,7 @@
     "@coding-adventures/fp-arithmetic": "file:../fp-arithmetic"
   },
   "devDependencies": {
-    "typescript": "^5.0.0",
-    "vitest": "^4.1.11",
-    "@vitest/coverage-v8": "^4.1.11"
+    "@coding-adventures/test-bootstrap": "file:../test-bootstrap",
+    "typescript": "^5.0.0"
   }
 }

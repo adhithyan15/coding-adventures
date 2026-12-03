@@ -5,12 +5,28 @@
  * afterEach.  No subprocesses, no network.
  */
 
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "@coding-adventures/test-bootstrap";
 import { createHash, randomBytes } from "node:crypto";
 import { promises as fs } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { createFsCacheIO } from "../src/index.js";
+
+async function expectRejects(promise: Promise<unknown>, pattern?: RegExp): Promise<void> {
+  let caught: unknown;
+  let rejected = false;
+  try {
+    await promise;
+  } catch (err) {
+    rejected = true;
+    caught = err;
+  }
+  expect(rejected).toBe(true);
+  if (pattern !== undefined) {
+    const msg = caught instanceof Error ? caught.message : String(caught);
+    expect(pattern.test(msg)).toBe(true);
+  }
+}
 
 // ─── Helpers ─────────────────────────────────────────────────────────────
 
@@ -115,20 +131,20 @@ describe("createFsCacheIO — sharded layout", () => {
 describe("createFsCacheIO — key validation", () => {
   it("rejects keys that aren't 64 hex chars", async () => {
     const io = createFsCacheIO({ cacheDir });
-    await expect(io.get("short")).rejects.toThrow(/invalid cache key/);
-    await expect(io.put("short", "v", META)).rejects.toThrow(/invalid cache key/);
+    await expectRejects(io.get("short"), /invalid cache key/);
+    await expectRejects(io.put("short", "v", META), /invalid cache key/);
   });
 
   it("rejects keys with non-hex chars", async () => {
     const io = createFsCacheIO({ cacheDir });
     const bad = "z".repeat(64);
-    await expect(io.get(bad)).rejects.toThrow(/invalid cache key/);
+    await expectRejects(io.get(bad), /invalid cache key/);
   });
 
   it("rejects uppercase hex (we use lowercase consistently)", async () => {
     const io = createFsCacheIO({ cacheDir });
     const bad = "A".repeat(64);
-    await expect(io.get(bad)).rejects.toThrow(/invalid cache key/);
+    await expectRejects(io.get(bad), /invalid cache key/);
   });
 
   it("rejects path-traversal attempts dressed as keys", async () => {
@@ -136,18 +152,18 @@ describe("createFsCacheIO — key validation", () => {
     // 64 chars total, but containing `/` — fails the hex regex.
     const bad = "../" + "a".repeat(61);
     expect(bad.length).toBe(64);
-    await expect(io.get(bad)).rejects.toThrow(/invalid cache key/);
+    await expectRejects(io.get(bad), /invalid cache key/);
   });
 
   it("rejects empty key", async () => {
     const io = createFsCacheIO({ cacheDir });
-    await expect(io.get("")).rejects.toThrow(/invalid cache key/);
+    await expectRejects(io.get(""), /invalid cache key/);
   });
 
   it("rejects key with embedded null byte", async () => {
     const io = createFsCacheIO({ cacheDir });
     const bad = "a".repeat(63) + "\x00";
-    await expect(io.get(bad)).rejects.toThrow(/invalid cache key/);
+    await expectRejects(io.get(bad), /invalid cache key/);
   });
 });
 
@@ -165,14 +181,14 @@ describe("createFsCacheIO — cacheDir validation", () => {
   it("put throws when cacheDir doesn't exist (config error)", async () => {
     await rmRf(cacheDir);
     const io = createFsCacheIO({ cacheDir });
-    await expect(io.put(key("x"), "v", META)).rejects.toThrow(/does not exist/);
+    await expectRejects(io.put(key("x"), "v", META), /does not exist/);
   });
 
   it("put throws when cacheDir is a file, not a directory", async () => {
     await rmRf(cacheDir);
     await fs.writeFile(cacheDir, "i am a file");
     const io = createFsCacheIO({ cacheDir });
-    await expect(io.put(key("x"), "v", META)).rejects.toThrow(/not a directory/);
+    await expectRejects(io.put(key("x"), "v", META), /not a directory/);
   });
 });
 
@@ -212,18 +228,25 @@ describe("createFsCacheIO — atomic writes", () => {
 
     const realRename = fs.rename.bind(fs);
     const renameError = Object.assign(new Error("destination exists"), { code: "EEXIST" });
-    const platformSpy = vi.spyOn(process, "platform", "get").mockReturnValue("win32");
-    const renameSpy = vi.spyOn(fs, "rename")
-      .mockRejectedValueOnce(renameError)
-      .mockImplementation((from, to) => realRename(from, to));
+    const originalPlatform = Object.getOwnPropertyDescriptor(process, "platform")!;
+    Object.defineProperty(process, "platform", { value: "win32", configurable: true });
+    let calls = 0;
+    const renameSpy = vi.fn((from: Parameters<typeof fs.rename>[0], to: Parameters<typeof fs.rename>[1]) => {
+      calls += 1;
+      if (calls === 1) {
+        return Promise.reject(renameError);
+      }
+      return realRename(from, to);
+    });
+    fs.rename = renameSpy as typeof fs.rename;
 
     try {
       await io.put(k, "new", META);
       expect(await io.get(k)).toBe("new");
-      expect(renameSpy).toHaveBeenCalledTimes(2);
+      expect(renameSpy.mock.calls.length).toBe(2);
     } finally {
-      renameSpy.mockRestore();
-      platformSpy.mockRestore();
+      fs.rename = realRename;
+      Object.defineProperty(process, "platform", originalPlatform);
     }
   });
 
@@ -288,7 +311,7 @@ describe("createFsCacheIO — defensive non-ENOENT error handling", () => {
     const file = path.join(cacheDir, k.slice(0, 2), `${k.slice(2)}.cache`);
     await fs.mkdir(path.dirname(file), { recursive: true });
     await fs.mkdir(file);
-    await expect(io.get(k)).rejects.toThrow();   // not null — actual throw
+    await expectRejects(io.get(k));   // not null — actual throw
   });
 
   it("list skips shard entries that aren't directories (e.g. stray file named like a shard)", async () => {
@@ -309,7 +332,7 @@ describe("createFsCacheIO — defensive non-ENOENT error handling", () => {
     await fs.writeFile(cacheDir, "i am not a directory");
     const io = createFsCacheIO({ cacheDir });
     // fs.readdir on a file gives ENOTDIR — not ENOENT — should throw.
-    await expect(io.list()).rejects.toThrow();
+    await expectRejects(io.list());
   });
 
   it("put cleans up temp file when rename fails (destination path is a directory → EISDIR)", async () => {
@@ -321,7 +344,7 @@ describe("createFsCacheIO — defensive non-ENOENT error handling", () => {
     const file = path.join(cacheDir, k.slice(0, 2), `${k.slice(2)}.cache`);
     await fs.mkdir(path.dirname(file), { recursive: true });
     await fs.mkdir(file);
-    await expect(io.put(k, "v", META)).rejects.toThrow();
+    await expectRejects(io.put(k, "v", META));
     // No leftover .tmp.* file in the shard dir.
     const shard = path.join(cacheDir, k.slice(0, 2));
     const entries = await fs.readdir(shard);

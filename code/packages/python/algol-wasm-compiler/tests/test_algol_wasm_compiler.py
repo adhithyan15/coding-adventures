@@ -1,9 +1,13 @@
 """Tests for ALGOL 60 to WebAssembly packaging."""
 
-from pathlib import Path
+from __future__ import annotations
 
-import pytest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from _bootstrap_helpers import raises, register_test_classes
 from algol_ir_compiler.compiler import _MAX_STRING_OUTPUT_BYTES, _MAX_TOTAL_OUTPUT_BYTES
+from coding_adventures_test_bootstrap import Suite
 from wasm_execution import TrapError
 from wasm_runtime import WasiConfig, WasiHost, WasmExecutionLimits, WasmRuntime
 
@@ -75,19 +79,20 @@ class TestAlgolWasmCompiler:
         assert runtime.load_and_run(result.binary, "_start", []) == [0]
         assert "".join(captured) == "Hi"
 
-    def test_write_wasm_file(self, tmp_path: Path) -> None:
-        out = tmp_path / "answer.wasm"
-        result = write_wasm_file("begin integer result; result := 9 end", out)
-        assert result.wasm_path == out
-        assert out.read_bytes() == result.binary
+    def test_write_wasm_file(self) -> None:
+        with TemporaryDirectory() as raw_tmp:
+            out = Path(raw_tmp) / "answer.wasm"
+            result = write_wasm_file("begin integer result; result := 9 end", out)
+            assert result.wasm_path == out
+            assert out.read_bytes() == result.binary
 
     def test_type_error_reports_stage(self) -> None:
-        with pytest.raises(AlgolWasmError) as raised:
+        with raises(AlgolWasmError) as raised:
             compile_source("begin integer result; result := false end")
         assert raised.value.stage == "type-check"
 
     def test_source_length_limit_reports_before_parse(self) -> None:
-        with pytest.raises(AlgolWasmError) as raised:
+        with raises(AlgolWasmError) as raised:
             compile_source("x" * (MAX_SOURCE_LENGTH + 1))
         assert raised.value.stage == "source"
         assert "source length" in raised.value.message
@@ -818,7 +823,7 @@ class TestAlgolWasmCompiler:
         result = compile_source("begin integer result; loop: goto loop end")
         runtime = WasmRuntime(limits=WasmExecutionLimits(max_instructions=128))
 
-        with pytest.raises(TrapError, match="instruction budget exhausted"):
+        with raises(TrapError, match="instruction budget exhausted"):
             runtime.load_and_run(result.binary, "_start", [])
 
     def test_local_goto_strategy_preserves_procedure_calls(self) -> None:
@@ -1411,7 +1416,7 @@ class TestAlgolWasmCompiler:
     def test_formal_procedure_nested_procedure_argument_rejects_mismatch(
         self,
     ) -> None:
-        with pytest.raises(AlgolWasmError) as excinfo:
+        with raises(AlgolWasmError) as excinfo:
             compile_source(
                 "begin integer result; "
                 "procedure bump; begin result := result + 1 end; "
@@ -1891,7 +1896,7 @@ class TestAlgolWasmCompiler:
         assert WasmRuntime().load_and_run(result.binary, "_start", []) == [9]
 
     def test_later_array_accesses_in_array_bounds_are_rejected(self) -> None:
-        with pytest.raises(AlgolWasmError) as excinfo:
+        with raises(AlgolWasmError) as excinfo:
             compile_source(
                 "begin integer result; integer array a[b[1]:b[1]]; "
                 "integer array b[1:1]; result := 0 end"
@@ -1903,7 +1908,7 @@ class TestAlgolWasmCompiler:
     def test_later_array_accesses_through_array_bound_procedures_are_rejected(
         self,
     ) -> None:
-        with pytest.raises(AlgolWasmError) as excinfo:
+        with raises(AlgolWasmError) as excinfo:
             compile_source(
                 "begin integer result; integer array a[lower():lower()]; "
                 "integer procedure lower; begin lower := b[0] end; "
@@ -1917,7 +1922,7 @@ class TestAlgolWasmCompiler:
     def test_later_array_accesses_through_bound_formal_procedures_are_rejected(
         self,
     ) -> None:
-        with pytest.raises(AlgolWasmError) as excinfo:
+        with raises(AlgolWasmError) as excinfo:
             compile_source(
                 "begin integer result; "
                 "integer array a[wrapper(reader):wrapper(reader)]; "
@@ -2753,3 +2758,8 @@ class TestAlgolWasmCompiler:
             "end"
         )
         assert WasmRuntime().load_and_run(result.binary, "_start", []) == [0]
+
+
+def register(suite: Suite) -> None:
+    """Register all compiler tests into ``suite``."""
+    register_test_classes(suite, TestVersion, TestAlgolWasmCompiler)

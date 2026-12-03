@@ -1,0 +1,151 @@
+{
+  "schema": "tls-p256-field-square-inverse-v1",
+  "contract": "code/specs/tls-p256-field-square-inverse.md",
+  "provenance": {
+    "parameter_source": "NIST SP 800-186 section 3.2.1.3",
+    "published_square_inverse_known_answer_vectors_claimed": false,
+    "generated_values_are_standardized_vectors": false
+  },
+  "modulus_hex": "ffffffff00000001000000000000000000000000ffffffffffffffffffffffff",
+  "encoding": "canonical field values and outputs are 32-byte big-endian lowercase hex",
+  "arithmetic": {
+    "operations": [
+      "square",
+      "inverse"
+    ],
+    "family_order": [
+      "E",
+      "L"
+    ],
+    "families": {
+      "E": [
+        "0",
+        "1",
+        "2",
+        "p-2",
+        "p-1"
+      ],
+      "L": [
+        "0",
+        "1",
+        "2^64-1",
+        "2^64",
+        "2^128-1",
+        "2^128",
+        "2^192-1",
+        "2^192",
+        "2^224-1",
+        "2^224",
+        "p-2",
+        "p-1"
+      ]
+    },
+    "square_accounting": {
+      "family_memberships": 17,
+      "distinct_inputs": 13,
+      "overlap_values": [
+        "0",
+        "1",
+        "p-2",
+        "p-1"
+      ]
+    },
+    "inverse_accounting": {
+      "nonzero_family_memberships": 15,
+      "distinct_nonzero_inputs": 12,
+      "zero_rejection_cases": 1,
+      "overlap_values": [
+        "1",
+        "p-2",
+        "p-1"
+      ]
+    },
+    "zero_error": "zero_field_element",
+    "inverse_exponent_hex": "ffffffff00000001000000000000000000000000fffffffffffffffffffffffd",
+    "inverse_exponent_bits": 256,
+    "inverse_exponent_one_bits": 128,
+    "samples": {
+      "generator": "sha256-counter-v1",
+      "domain_utf8": "coding-adventures/TLS-F04h/P256-square-invert/v1",
+      "sample_indices": "i=0..4095 inclusive; one value per i; j=0",
+      "sample_count": 4096,
+      "derivation": "SHA256(domain_utf8 || 00 || u32_be(i) || u8(0) || u32_be(k)); interpret digest big-endian and accept iff 1 <= digest < p; retry k from 0 through 2^32-1",
+      "seed_or_nonce": "none; domain and counters fully specify the stream"
+    }
+  },
+  "mutation_controls": {
+    "oracle": [
+      "identity-square-path",
+      "accept-zero-inverse",
+      "p-minus-three-exponent"
+    ],
+    "candidate_output": [],
+    "witnesses": [
+      {
+        "id": "identity-square-path",
+        "operation": "square",
+        "a": "0000000000000000000000000000000000000000000000000000000000000002",
+        "expected_result": "0000000000000000000000000000000000000000000000000000000000000004",
+        "mutant_result": "0000000000000000000000000000000000000000000000000000000000000002"
+      },
+      {
+        "id": "accept-zero-inverse",
+        "operation": "inverse",
+        "a": "0000000000000000000000000000000000000000000000000000000000000000",
+        "expected_error": "zero_field_element",
+        "mutant_result": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "id": "p-minus-three-exponent",
+        "operation": "inverse",
+        "a": "0000000000000000000000000000000000000000000000000000000000000002",
+        "expected_result": "7fffffff80000000800000000000000000000000800000000000000000000000",
+        "mutant_result": "3fffffffc0000000400000000000000000000000400000000000000000000000"
+      }
+    ]
+  },
+  "receipts": {
+    "receipt_format": "SHA-256 over ordered ASCII rows, each terminated by LF; exact row fields are documented in README.md",
+    "square_family_memberships": 17,
+    "square_distinct_inputs": 13,
+    "inverse_nonzero_family_memberships": 15,
+    "inverse_distinct_nonzero_inputs": 12,
+    "inverse_zero_rejection_cases": 1,
+    "square_boundary_inputs": {
+      "count": 13,
+      "sha256": "1a874ec6125756f725d3739614964fc0d921f80a8aab7ae9e7b39d3ca9a49a15"
+    },
+    "square_boundary_outputs": {
+      "count": 13,
+      "sha256": "2fdee4843203f25434d48e68107dbf06a98b220311912fddd25dbf31f16b8765"
+    },
+    "inverse_boundary_inputs": {
+      "count": 13,
+      "sha256": "89cf1ceda3b0da15c224823e57373551babb829e994b8571b943a6d4b4a481c4"
+    },
+    "inverse_boundary_outputs": {
+      "count": 13,
+      "sha256": "13689ed9cf6faba95b53b6dcd9ead351d726415ff907dfa87f64e2e6b8ac26eb"
+    },
+    "sample_inputs": {
+      "count": 4096,
+      "sha256": "ee90da2de61890ee593bfe296f4d239a9bc3509e745f1c8a287b8bbf665cf3b5"
+    },
+    "sample_square_outputs": {
+      "count": 4096,
+      "sha256": "e11deeb32f71f463c6bde66288439e6848d9f206a5ba8b09a96cc13071d99469"
+    },
+    "sample_inverse_outputs": {
+      "count": 4096,
+      "sha256": "44ee90195ebdef29c145ce0e83a8a4651340ff7b6ea5cf6eea7eebf6707f5bd8"
+    },
+    "mutation_controls": {
+      "count": 3,
+      "sha256": "57293984903c828c791ac5460e315e5da46ed9b9bc4b04cdf284bfe57aaff1b5"
+    },
+    "mutation_count": {
+      "oracle": 3,
+      "candidate_output": 0
+    }
+  }
+}

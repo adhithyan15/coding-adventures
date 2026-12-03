@@ -1,306 +1,306 @@
 package com.codingadventures.binarytree
 
-import org.junit.jupiter.api.Test
-import kotlin.test.*
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
+import kotlin.system.exitProcess
 
-class BinaryTreeTest {
+private fun sample(): BinaryTree<Int> =
+    BinaryTree.fromLevelOrder(listOf(1, 2, 3, 4, 5, null, 6))
 
-    // -------------------------------------------------------------------------
-    // Helpers
-    // -------------------------------------------------------------------------
+private fun perfect(): BinaryTree<Int> =
+    BinaryTree.fromLevelOrder(listOf(1, 2, 3, 4, 5, 6, 7))
 
-    /**
-     * Build the tree used in most tests:
-     *
-     *        1
-     *       / \
-     *      2   3
-     *     / \   \
-     *    4   5   6
-     */
-    private fun sample(): BinaryTree<Int> =
-        BinaryTree.fromLevelOrder(listOf(1, 2, 3, 4, 5, null, 6))
-
-    /**
-     * Perfect tree of height 2:
-     *         1
-     *        / \
-     *       2   3
-     *      / \ / \
-     *     4  5 6  7
-     */
-    private fun perfect(): BinaryTree<Int> =
-        BinaryTree.fromLevelOrder(listOf(1, 2, 3, 4, 5, 6, 7))
+fun buildSuite(): Suite {
+    val suite = Suite()
 
     // -------------------------------------------------------------------------
     // Construction
     // -------------------------------------------------------------------------
 
-    @Test fun emptyTreeHasSizeZeroAndHeightMinusOne() {
+    suite.add("construction/empty-tree") {
         val t = BinaryTree<Int>()
-        assertEquals(0, t.size)
-        assertEquals(-1, t.height())
-        assertTrue(t.isEmpty)
+        expect(t.size).toBe(0)
+        expect(t.height()).toBe(-1)
+        expect(t.isEmpty).toBeTrue()
+        Verdict.Pass
     }
-
-    @Test fun singleNodeTree() {
+    suite.add("construction/single-node-tree") {
         val t = BinaryTree.fromLevelOrder(listOf(42))
-        assertEquals(1, t.size)
-        assertEquals(0, t.height())
-        assertFalse(t.isEmpty)
-        assertEquals(42, t.root?.value)
+        expect(t.size).toBe(1)
+        expect(t.height()).toBe(0)
+        expect(t.isEmpty).toBeFalse()
+        expect(t.root?.value).toBe(42)
+        Verdict.Pass
     }
-
-    @Test fun fromLevelOrderBuildsCorrectTree() {
+    suite.add("construction/from-level-order-builds-correct-tree") {
         val t = sample()
-        assertEquals(6, t.size)
-        assertEquals(2, t.height())
-        assertEquals(1, t.root?.value)
-        assertEquals(2, t.root?.left?.value)
-        assertEquals(3, t.root?.right?.value)
-        assertNull(t.root?.right?.left)
-        assertEquals(6, t.root?.right?.right?.value)
+        expect(t.size).toBe(6)
+        expect(t.height()).toBe(2)
+        expect(t.root?.value).toBe(1)
+        expect(t.root?.left?.value).toBe(2)
+        expect(t.root?.right?.value).toBe(3)
+        expect(t.root?.right?.left).toBeNull()
+        expect(t.root?.right?.right?.value).toBe(6)
+        Verdict.Pass
     }
-
-    @Test fun fromLevelOrderNullValuesCreateAbsentNodes() {
+    suite.add("construction/from-level-order-null-values") {
         val t = BinaryTree.fromLevelOrder(listOf(1, null, 3))
-        assertNull(t.root?.left)
-        assertEquals(3, t.root?.right?.value)
+        expect(t.root?.left).toBeNull()
+        expect(t.root?.right?.value).toBe(3)
+        Verdict.Pass
     }
-
-    @Test fun fromLevelOrderEmptyListReturnsEmptyTree() {
+    suite.add("construction/from-level-order-empty-list") {
         val t = BinaryTree.fromLevelOrder<Int>(emptyList())
-        assertTrue(t.isEmpty)
+        expect(t.isEmpty).toBeTrue()
+        Verdict.Pass
     }
 
     // -------------------------------------------------------------------------
     // find / leftChild / rightChild
     // -------------------------------------------------------------------------
 
-    @Test fun findLocatesExistingNode() {
+    suite.add("find/existing-node") {
         val node = sample().find(4)
-        assertNotNull(node)
-        assertEquals(4, node.value)
+        expect(node).toBeNotNull()
+        expect(node!!.value).toBe(4)
+        Verdict.Pass
     }
-
-    @Test fun findReturnsNullForAbsentValue() {
-        assertNull(sample().find(99))
+    suite.add("find/absent-value") {
+        expect(sample().find(99)).toBeNull()
+        Verdict.Pass
     }
-
-    @Test fun findReturnsNullForEmptyTree() {
-        assertNull(BinaryTree<Int>().find(1))
+    suite.add("find/empty-tree") {
+        expect(BinaryTree<Int>().find(1)).toBeNull()
+        Verdict.Pass
     }
-
-    @Test fun leftChildReturnsCorrectChild() {
+    suite.add("left-child/correct-child") {
         val t = sample()
-        assertEquals(4, t.leftChild(2)?.value)
-        assertNull(t.leftChild(4))
+        expect(t.leftChild(2)?.value).toBe(4)
+        expect(t.leftChild(4)).toBeNull()
+        Verdict.Pass
     }
-
-    @Test fun rightChildReturnsCorrectChild() {
+    suite.add("right-child/correct-child") {
         val t = sample()
-        assertEquals(5, t.rightChild(2)?.value)
-        assertEquals(6, t.rightChild(3)?.value)
+        expect(t.rightChild(2)?.value).toBe(5)
+        expect(t.rightChild(3)?.value).toBe(6)
+        Verdict.Pass
     }
-
-    @Test fun leftChildOfAbsentValueReturnsNull() {
-        assertNull(sample().leftChild(99))
+    suite.add("left-child/absent-value") {
+        expect(sample().leftChild(99)).toBeNull()
+        Verdict.Pass
     }
 
     // -------------------------------------------------------------------------
     // isFull
     // -------------------------------------------------------------------------
 
-    @Test fun isFullReturnsTrueForFullTree() {
-        assertTrue(BinaryTree.fromLevelOrder(listOf(1, 2, 3, 4, 5, 6, 7)).isFull())
+    suite.add("is-full/full-tree") {
+        expect(BinaryTree.fromLevelOrder(listOf(1, 2, 3, 4, 5, 6, 7)).isFull()).toBeTrue()
+        Verdict.Pass
     }
-
-    @Test fun isFullReturnsFalseWhenNodeHasOneChild() {
-        assertFalse(sample().isFull())
+    suite.add("is-full/one-child-false") {
+        expect(sample().isFull()).toBeFalse()
+        Verdict.Pass
     }
-
-    @Test fun isFullReturnsTrueForSingleNode() {
-        assertTrue(BinaryTree.fromLevelOrder(listOf(1)).isFull())
+    suite.add("is-full/single-node") {
+        expect(BinaryTree.fromLevelOrder(listOf(1)).isFull()).toBeTrue()
+        Verdict.Pass
     }
-
-    @Test fun isFullReturnsTrueForEmptyTree() {
-        assertTrue(BinaryTree<Int>().isFull())
+    suite.add("is-full/empty-tree") {
+        expect(BinaryTree<Int>().isFull()).toBeTrue()
+        Verdict.Pass
     }
-
-    @Test fun isFullReturnsTrueForNodeWithBothChildren() {
-        assertTrue(BinaryTree.fromLevelOrder(listOf(1, 2, 3)).isFull())
+    suite.add("is-full/both-children") {
+        expect(BinaryTree.fromLevelOrder(listOf(1, 2, 3)).isFull()).toBeTrue()
+        Verdict.Pass
     }
 
     // -------------------------------------------------------------------------
     // isComplete
     // -------------------------------------------------------------------------
 
-    @Test fun isCompleteReturnsTrueForCompleteTree() {
-        assertTrue(BinaryTree.fromLevelOrder(listOf(1, 2, 3, 4, 5, 6)).isComplete())
+    suite.add("is-complete/complete-tree") {
+        expect(BinaryTree.fromLevelOrder(listOf(1, 2, 3, 4, 5, 6)).isComplete()).toBeTrue()
+        Verdict.Pass
     }
-
-    @Test fun isCompleteReturnsFalseForNonCompleteTree() {
-        assertFalse(sample().isComplete())
+    suite.add("is-complete/non-complete-false") {
+        expect(sample().isComplete()).toBeFalse()
+        Verdict.Pass
     }
-
-    @Test fun isCompleteReturnsTrueForSingleNode() {
-        assertTrue(BinaryTree.fromLevelOrder(listOf(1)).isComplete())
+    suite.add("is-complete/single-node") {
+        expect(BinaryTree.fromLevelOrder(listOf(1)).isComplete()).toBeTrue()
+        Verdict.Pass
     }
-
-    @Test fun isCompleteReturnsTrueForEmptyTree() {
-        assertTrue(BinaryTree<Int>().isComplete())
+    suite.add("is-complete/empty-tree") {
+        expect(BinaryTree<Int>().isComplete()).toBeTrue()
+        Verdict.Pass
     }
-
-    @Test fun isCompleteReturnsTrueForPerfectTree() {
-        assertTrue(perfect().isComplete())
+    suite.add("is-complete/perfect-tree") {
+        expect(perfect().isComplete()).toBeTrue()
+        Verdict.Pass
     }
 
     // -------------------------------------------------------------------------
     // isPerfect
     // -------------------------------------------------------------------------
 
-    @Test fun isPerfectReturnsTrueForPerfectTree() {
-        assertTrue(perfect().isPerfect())
+    suite.add("is-perfect/perfect-tree") {
+        expect(perfect().isPerfect()).toBeTrue()
+        Verdict.Pass
     }
-
-    @Test fun isPerfectReturnsFalseForImperfectTree() {
-        assertFalse(sample().isPerfect())
-        assertFalse(BinaryTree.fromLevelOrder(listOf(1, 2, 3, 4, 5, 6)).isPerfect())
+    suite.add("is-perfect/imperfect-false") {
+        expect(sample().isPerfect()).toBeFalse()
+        expect(BinaryTree.fromLevelOrder(listOf(1, 2, 3, 4, 5, 6)).isPerfect()).toBeFalse()
+        Verdict.Pass
     }
-
-    @Test fun isPerfectReturnsTrueForSingleNode() {
-        assertTrue(BinaryTree.fromLevelOrder(listOf(1)).isPerfect())
+    suite.add("is-perfect/single-node") {
+        expect(BinaryTree.fromLevelOrder(listOf(1)).isPerfect()).toBeTrue()
+        Verdict.Pass
     }
-
-    @Test fun isPerfectReturnsTrueForEmptyTree() {
-        assertTrue(BinaryTree<Int>().isPerfect())
+    suite.add("is-perfect/empty-tree") {
+        expect(BinaryTree<Int>().isPerfect()).toBeTrue()
+        Verdict.Pass
     }
 
     // -------------------------------------------------------------------------
     // Traversals
     // -------------------------------------------------------------------------
 
-    @Test fun inorderTraversalCorrect() {
-        assertEquals(listOf(4, 2, 5, 1, 3, 6), sample().inorder())
+    suite.add("traversals/inorder") {
+        expect(sample().inorder()).toEqual(listOf(4, 2, 5, 1, 3, 6))
+        Verdict.Pass
     }
-
-    @Test fun preorderTraversalCorrect() {
-        assertEquals(listOf(1, 2, 4, 5, 3, 6), sample().preorder())
+    suite.add("traversals/preorder") {
+        expect(sample().preorder()).toEqual(listOf(1, 2, 4, 5, 3, 6))
+        Verdict.Pass
     }
-
-    @Test fun postorderTraversalCorrect() {
-        assertEquals(listOf(4, 5, 2, 6, 3, 1), sample().postorder())
+    suite.add("traversals/postorder") {
+        expect(sample().postorder()).toEqual(listOf(4, 5, 2, 6, 3, 1))
+        Verdict.Pass
     }
-
-    @Test fun levelOrderTraversalCorrect() {
-        assertEquals(listOf(1, 2, 3, 4, 5, 6), sample().levelOrder())
+    suite.add("traversals/level-order") {
+        expect(sample().levelOrder()).toEqual(listOf(1, 2, 3, 4, 5, 6))
+        Verdict.Pass
     }
-
-    @Test fun traversalsOnEmptyTreeReturnEmptyList() {
+    suite.add("traversals/empty-tree") {
         val t = BinaryTree<Int>()
-        assertTrue(t.inorder().isEmpty())
-        assertTrue(t.preorder().isEmpty())
-        assertTrue(t.postorder().isEmpty())
-        assertTrue(t.levelOrder().isEmpty())
+        expect(t.inorder().isEmpty()).toBeTrue()
+        expect(t.preorder().isEmpty()).toBeTrue()
+        expect(t.postorder().isEmpty()).toBeTrue()
+        expect(t.levelOrder().isEmpty()).toBeTrue()
+        Verdict.Pass
     }
-
-    @Test fun traversalsOnSingleNode() {
+    suite.add("traversals/single-node") {
         val t = BinaryTree.fromLevelOrder(listOf(42))
-        assertEquals(listOf(42), t.inorder())
-        assertEquals(listOf(42), t.preorder())
-        assertEquals(listOf(42), t.postorder())
-        assertEquals(listOf(42), t.levelOrder())
+        expect(t.inorder()).toEqual(listOf(42))
+        expect(t.preorder()).toEqual(listOf(42))
+        expect(t.postorder()).toEqual(listOf(42))
+        expect(t.levelOrder()).toEqual(listOf(42))
+        Verdict.Pass
     }
 
     // -------------------------------------------------------------------------
     // toArray
     // -------------------------------------------------------------------------
 
-    @Test fun toArrayProducesLevelOrderWithNulls() {
+    suite.add("to-array/level-order-with-nulls") {
         val arr = sample().toArray()
-        assertEquals(7, arr.size)
-        assertEquals(1,    arr[0])
-        assertEquals(2,    arr[1])
-        assertEquals(3,    arr[2])
-        assertEquals(4,    arr[3])
-        assertEquals(5,    arr[4])
-        assertNull(         arr[5])
-        assertEquals(6,    arr[6])
+        expect(arr.size).toBe(7)
+        expect(arr[0]).toBe(1)
+        expect(arr[1]).toBe(2)
+        expect(arr[2]).toBe(3)
+        expect(arr[3]).toBe(4)
+        expect(arr[4]).toBe(5)
+        expect(arr[5]).toBeNull()
+        expect(arr[6]).toBe(6)
+        Verdict.Pass
     }
-
-    @Test fun toArrayOnEmptyTreeReturnsEmptyList() {
-        assertTrue(BinaryTree<Int>().toArray().isEmpty())
+    suite.add("to-array/empty-tree") {
+        expect(BinaryTree<Int>().toArray().isEmpty()).toBeTrue()
+        Verdict.Pass
     }
 
     // -------------------------------------------------------------------------
     // toAscii
     // -------------------------------------------------------------------------
 
-    @Test fun toAsciiOnEmptyTreeReturnsEmptyString() {
-        assertEquals("", BinaryTree<Int>().toAscii())
+    suite.add("to-ascii/empty-tree") {
+        expect(BinaryTree<Int>().toAscii()).toBe("")
+        Verdict.Pass
     }
-
-    @Test fun toAsciiOnSingleNodeReturnsRootLine() {
+    suite.add("to-ascii/single-node") {
         val ascii = BinaryTree.fromLevelOrder(listOf(42)).toAscii()
-        assertTrue(ascii.contains("42"), "Expected '42' in: $ascii")
+        expect(ascii).toContain("42")
+        Verdict.Pass
     }
-
-    @Test fun toAsciiContainsAllValues() {
+    suite.add("to-ascii/contains-all-values") {
         val ascii = sample().toAscii()
         for (v in 1..6) {
-            assertTrue(ascii.contains(v.toString()),
-                "Expected '$v' in ASCII output:\n$ascii")
+            expect(ascii).toContain(v.toString())
         }
+        Verdict.Pass
     }
 
     // -------------------------------------------------------------------------
     // height / size
     // -------------------------------------------------------------------------
 
-    @Test fun heightForVariousTrees() {
-        assertEquals(-1, BinaryTree<Int>().height())
-        assertEquals( 0, BinaryTree.fromLevelOrder(listOf(1)).height())
-        assertEquals( 2, sample().height())
-        assertEquals( 2, perfect().height())
+    suite.add("metrics/height") {
+        expect(BinaryTree<Int>().height()).toBe(-1)
+        expect(BinaryTree.fromLevelOrder(listOf(1)).height()).toBe(0)
+        expect(sample().height()).toBe(2)
+        expect(perfect().height()).toBe(2)
+        Verdict.Pass
     }
-
-    @Test fun sizeForVariousTrees() {
-        assertEquals(0, BinaryTree<Int>().size)
-        assertEquals(1, BinaryTree.fromLevelOrder(listOf(1)).size)
-        assertEquals(6, sample().size)
-        assertEquals(7, perfect().size)
+    suite.add("metrics/size") {
+        expect(BinaryTree<Int>().size).toBe(0)
+        expect(BinaryTree.fromLevelOrder(listOf(1)).size).toBe(1)
+        expect(sample().size).toBe(6)
+        expect(perfect().size).toBe(7)
+        Verdict.Pass
     }
 
     // -------------------------------------------------------------------------
     // toString
     // -------------------------------------------------------------------------
 
-    @Test fun toStringShowsRootAndSize() {
-        assertEquals("BinaryTree(root=null, size=0)", BinaryTree<Int>().toString())
-        assertEquals("BinaryTree(root=1, size=6)", sample().toString())
+    suite.add("to-string/shows-root-and-size") {
+        expect(BinaryTree<Int>().toString()).toBe("BinaryTree(root=null, size=0)")
+        expect(sample().toString()).toBe("BinaryTree(root=1, size=6)")
+        Verdict.Pass
     }
 
     // -------------------------------------------------------------------------
     // String values
     // -------------------------------------------------------------------------
 
-    @Test fun worksWithStringValues() {
+    suite.add("types/string-values") {
         val t = BinaryTree.fromLevelOrder(listOf("root", "left", "right", null, "leaf", null, null))
-        assertEquals(listOf("root", "left", "right", "leaf"), t.levelOrder())
-        assertNotNull(t.find("leaf"))
+        expect(t.levelOrder()).toEqual(listOf("root", "left", "right", "leaf"))
+        expect(t.find("leaf")).toBeNotNull()
+        Verdict.Pass
     }
 
     // -------------------------------------------------------------------------
     // Manual tree construction
     // -------------------------------------------------------------------------
 
-    @Test fun manualTreeConstruction() {
+    suite.add("construction/manual-tree") {
         val t = BinaryTree<Int>()
         t.root = t.Node(10)
-        t.root!!.left  = t.Node(5)
+        t.root!!.left = t.Node(5)
         t.root!!.right = t.Node(15)
-        assertEquals(listOf(5, 10, 15), t.inorder())
-        assertTrue(t.isFull())
-        assertTrue(t.isComplete())
+        expect(t.inorder()).toEqual(listOf(5, 10, 15))
+        expect(t.isFull()).toBeTrue()
+        expect(t.isComplete()).toBeTrue()
+        Verdict.Pass
     }
+
+    return suite
+}
+
+fun main(args: Array<String>) {
+    exitProcess(L0Runner.runMain(buildSuite(), args))
 }

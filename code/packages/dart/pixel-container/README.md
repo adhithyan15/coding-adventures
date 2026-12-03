@@ -28,5 +28,5 @@ The package also exports `createPixelContainer`, `pixelAt`, `setPixel`, and
 dart pub get
 dart format --output=none --set-exit-if-changed .
 dart analyze
-dart test
+dart run test/pixel_container_test.dart
 ```

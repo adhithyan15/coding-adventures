@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { ADD, DIV, INV, LIST, MUL, NEG, POW, SQRT, app, int, numberNode, rational, stringNode, sym } from "@coding-adventures/symbolic-ir";
-import { Box, MacsymaDialect, MathematicaDialect, atomBox, formatLisp, hbox, pretty, pretty2D, vbox } from "../src/index";
+import { Box, MacsymaDialect, MathematicaDialect, atomBox, formatLisp, hbox, pretty, pretty2D, vbox } from "../src/index.js";
 
 describe("cas-pretty-printer", () => {
   it("formats Lisp prefix trees", () => {

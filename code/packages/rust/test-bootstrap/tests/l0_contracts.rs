@@ -801,6 +801,39 @@ fn exit_status_one_for_failure_panic_and_bailout() {
 }
 
 #[test]
+fn opt_in_invalid_failure_id_never_calls_finish_for_early_or_final_row() {
+    let ids = ["fixture/invalid", "fixture/pass"];
+    for invalid_position in 0..2 {
+        let seed = (0..1000)
+            .find(|seed| shuffled(*seed, &ids)[invalid_position] == ids[0])
+            .expect("a small seed places the invalid result at either position");
+        let marker = std::env::temp_dir().join(format!(
+            "tfb-preterminal-finish-{}-{seed}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&marker);
+        let seed_text = seed.to_string();
+        let out = Command::new(sibling_binary("exit_fixture"))
+            .args(["--seed", &seed_text])
+            .env("TFB_FIXTURE", "preterminal-bad-failure-id")
+            .env("TFB_FINISH_PATH", &marker)
+            .output()
+            .expect("spawn exit_fixture");
+        assert_eq!(out.status.code(), Some(1));
+        let tap = stdout_of(&out);
+        assert!(tap.contains("1..2\n"));
+        assert!(tap.contains("Bail out! invalid failure id"));
+        assert!(!tap.contains("not ok "));
+        assert_eq!(ok_count(&tap), invalid_position);
+        assert!(!tap_is_complete(&tap));
+        assert!(
+            !marker.exists(),
+            "finish callback ran for an incomplete opt-in run"
+        );
+    }
+}
+
+#[test]
 fn exit_status_two_for_a_command_line_it_does_not_understand() {
     for args in [
         &["--bogus"][..],

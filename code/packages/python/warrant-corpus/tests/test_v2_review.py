@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import sys
 
-import pytest
+import _harness as pytest
 from test_v2_ir import INC, bump, case, u8, var
 
 from coding_adventures_warrant_corpus.v2 import STANDARD, Program

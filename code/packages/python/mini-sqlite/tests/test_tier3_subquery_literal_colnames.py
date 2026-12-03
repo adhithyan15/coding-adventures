@@ -14,9 +14,8 @@ from __future__ import annotations
 
 import sqlite3
 
-import pytest
-
 import mini_sqlite
+from _harness import parametrize
 
 
 def _both(sql: str, setup: list[str] | None = None) -> tuple[list[tuple], list[tuple]]:
@@ -136,7 +135,7 @@ class TestSubqueryLiteralColumns:
 class TestLiteralRoundTrips:
     """Parametric round-trip checks for bare integer literals."""
 
-    @pytest.mark.parametrize("val", [0, -1, 100, 9999])
+    @parametrize("val", [0, -1, 100, 9999])
     def test_integer_literal_round_trips(self, val: int) -> None:
         ref, ours = _both(f"SELECT {val}")
         assert ours == ref

@@ -53,7 +53,7 @@ import type { Token } from "@coding-adventures/lexer";
 import { ScopeChain } from "./scope.js";
 import { ExpressionEvaluator } from "./evaluator.js";
 import {
-  LatticeValue,
+  type LatticeValue,
   LatticeNumber,
   LatticeNull,
   LatticeIdent,
@@ -289,7 +289,7 @@ function getChildren(node: ASTNode): Array<ASTNode | Token> {
 
 /** Set children on an ASTNode (mutation). */
 function setChildren(node: ASTNode, children: Array<ASTNode | Token>): void {
-  (node as { children: Array<ASTNode | Token> }).children = children;
+  (node as unknown as { children: Array<ASTNode | Token> }).children = children;
 }
 
 // =============================================================================

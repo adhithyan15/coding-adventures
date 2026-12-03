@@ -13,3 +13,5 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "feature-normalization"
+
+includeBuild("../test-bootstrap") { name = "test-bootstrap-kt" }

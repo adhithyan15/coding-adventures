@@ -3858,6 +3858,8 @@ fn generate_evidence_harness_with_tables_checked(
     features.insert(if comp { "comp" } else { "plain" });
     if obs {
         features.insert("obs");
+    } else {
+        features.insert("noobs");
     }
     if has_post {
         features.insert("post");

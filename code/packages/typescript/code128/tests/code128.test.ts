@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   VERSION,
   InvalidCode128InputError,
@@ -8,6 +8,16 @@ import {
   expandCode128Runs,
   drawCode128,
 } from "../src/index.js";
+
+function expectThrows(fn: () => unknown, ErrorClass: new (message: string) => Error): void {
+  let caught: unknown;
+  try {
+    fn();
+  } catch (err) {
+    caught = err;
+  }
+  expect(caught instanceof ErrorClass).toBe(true);
+}
 
 describe("VERSION", () => {
   it("stays at 0.1.0", () => {
@@ -21,7 +31,7 @@ describe("normalizeCode128B()", () => {
   });
 
   it("rejects control characters", () => {
-    expect(() => normalizeCode128B("bad\ninput")).toThrow(InvalidCode128InputError);
+    expectThrows(() => normalizeCode128B("bad\ninput"), InvalidCode128InputError);
   });
 });
 
@@ -34,16 +44,22 @@ describe("computeCode128Checksum()", () => {
 describe("encodeCode128B()", () => {
   it("adds Start B, checksum, and stop", () => {
     const encoded = encodeCode128B("Code 128");
-    expect(encoded[0]).toMatchObject({ label: "Start B", role: "start", value: 104 });
-    expect(encoded[encoded.length - 2]).toMatchObject({ label: "Checksum 64", role: "check" });
-    expect(encoded[encoded.length - 1]).toMatchObject({ label: "Stop", role: "stop", value: 106 });
+    expect(encoded[0].label).toBe("Start B");
+    expect(encoded[0].role).toBe("start");
+    expect(encoded[0].value).toBe(104);
+    expect(encoded[encoded.length - 2].label).toBe("Checksum 64");
+    expect(encoded[encoded.length - 2].role).toBe("check");
+    expect(encoded[encoded.length - 1].label).toBe("Stop");
+    expect(encoded[encoded.length - 1].role).toBe("stop");
+    expect(encoded[encoded.length - 1].value).toBe(106);
   });
 });
 
 describe("expandCode128Runs()", () => {
   it("creates a run stream that ends with the stop pattern", () => {
     const runs = expandCode128Runs("Hi");
-    expect(runs[runs.length - 1]).toMatchObject({ sourceLabel: "Stop", role: "stop" });
+    expect(runs[runs.length - 1].sourceLabel).toBe("Stop");
+    expect(runs[runs.length - 1].role).toBe("stop");
   });
 });
 

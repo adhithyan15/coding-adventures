@@ -1,4 +1,9 @@
-cd ../trig && npm ci --silent
-cd ../point2d && npm ci --silent
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
+npm ci --prefix ../trig --silent
+npm run build --prefix ../trig
+npm ci --prefix ../point2d --silent
+npm run build --prefix ../point2d
 npm ci --silent
-npx vitest run --coverage
+npm run build
+npm test

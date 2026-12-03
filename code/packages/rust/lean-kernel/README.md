@@ -235,6 +235,12 @@ checks end to end), `pif_lexical`, `pif_structure`, `pif_decls`, `pif_claims` an
 deterministic mutations, all on a large-stack thread so a pass means an error was
 returned).
 
+The checker may schedule repeated direct applications of the same metadata-verified
+zero-parameter, one-field constructor iteratively. It still checks each application
+premise and charges structural, step, and node budgets; the recursive-call limit remains
+200 for genuinely nested checker calls. This handles long constructor chains such as
+`Nat.succ^255 Nat.zero` without a name-specific shortcut or a raised resource limit.
+
 ## Testing
 
 ```bash

@@ -2,7 +2,7 @@
  * translate.test.ts — end-to-end `translateToCss` integration.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { translateToCss } from "../src/index.js";
 import {
   emptyStyleDocument, styleRuleId, sel,
@@ -110,7 +110,7 @@ describe("translateToCss — context filtering + @media wrapping", () => {
       rule("r-dark",   sel.type("p"), [{ kind: "color", value: { kind: "named", name: "white" } }], "dark"),
     ], ["dark"]);
     const out = translateToCss(d, { activeContexts: ["dark"] }).output;
-    expect(out).toMatch(/^p \{\n {2}color: black;\n\}\n\n@media \(prefers-color-scheme: dark\)/);
+    expect(/^p \{\n {2}color: black;\n\}\n\n@media \(prefers-color-scheme: dark\)/.test(out)).toBe(true);
   });
 
   it("rules sharing a context are grouped in one @media block in order", () => {
