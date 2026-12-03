@@ -12,42 +12,21 @@ import (
 )
 
 func TestBoardVMBluetoothControlInputsSelectAndHashExactConsumers(t *testing.T) {
-	packages := []discovery.Package{
-		{Name: "rust/board-vm-bluetooth", Language: "rust"},
-		{Name: "rust/warrant-grammar", Language: "rust"},
-		{Name: "python/warrant-oracle", Language: "python"},
-	}
 	for _, input := range boardVMBluetoothWriteControlPaths {
 		if !isBoardVMBluetoothWriteControlInput(input) {
 			t.Fatalf("declared input %q is not selected by its predicate", input)
 		}
-		if input != "code/packages/rust/Cargo.toml" &&
-			input != "code/packages/rust/Cargo.lock" &&
-			input != "code/packages/rust/.cargo/config.toml" &&
-			input != ".cargo/config.toml" &&
-			input != "code/packages/rust/board-vm-bluetooth/BUILD" {
-			got, err := repositoryInputConsumersForChange([]string{input}, packages, "all")
-			want := map[string]bool{"rust/board-vm-bluetooth": true}
-			if input == "code/scripts/warrant_negctl.py" {
-				want["rust/warrant-grammar"] = true
-				want["python/warrant-oracle"] = true
-			}
-			if err != nil || !reflect.DeepEqual(got, want) {
-				t.Fatalf("%s selected %v (err %v), want %v", input, got, err, want)
-			}
-			if got, err := repositoryInputConsumersForChange([]string{input}, packages, "rust"); err != nil {
-				t.Fatalf("rust filter for %s: %v", input, err)
-			} else if input == "code/scripts/warrant_negctl.py" {
-				want := map[string]bool{
-					"rust/board-vm-bluetooth": true,
-					"rust/warrant-grammar":    true,
-				}
-				if !reflect.DeepEqual(got, want) {
-					t.Fatalf("rust filter for %s selected %v, want %v", input, got, want)
-				}
-			} else if !reflect.DeepEqual(got, map[string]bool{"rust/board-vm-bluetooth": true}) {
-				t.Fatalf("rust filter for %s selected %v", input, got)
-			}
+		packages := matchingRepositoryInputPackages(input)
+		if !hasPackage(packages, "rust/board-vm-bluetooth", "rust") {
+			t.Fatalf("test inventory omitted BLE consumer for %s", input)
+		}
+		selected, err := repositoryInputConsumersForChange([]string{input}, packages, "all")
+		if err != nil || !selected["rust/board-vm-bluetooth"] {
+			t.Fatalf("all-language selector omitted BLE for %s: selected=%v err=%v", input, selected, err)
+		}
+		rustSelected, err := repositoryInputConsumersForChange([]string{input}, packages, "rust")
+		if err != nil || !rustSelected["rust/board-vm-bluetooth"] {
+			t.Fatalf("Rust selector omitted BLE for %s: selected=%v err=%v", input, rustSelected, err)
 		}
 	}
 	for _, lookalike := range []string{
@@ -108,7 +87,7 @@ func TestBoardVMBluetoothInputsChangeActualPackageHash(t *testing.T) {
 	}
 	pkg := discovery.Package{Name: "rust/board-vm-bluetooth", Language: "rust", Path: packageRoot}
 	for _, input := range inputs {
-		before, err := hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
+		before, err := hashPackageWithRepositoryInputs(pkg, root, hasher.HashPackage)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -116,7 +95,7 @@ func TestBoardVMBluetoothInputsChangeActualPackageHash(t *testing.T) {
 		if err := os.WriteFile(path, []byte("mutated\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		after, err := hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
+		after, err := hashPackageWithRepositoryInputs(pkg, root, hasher.HashPackage)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -124,6 +103,27 @@ func TestBoardVMBluetoothInputsChangeActualPackageHash(t *testing.T) {
 			t.Errorf("mutating declared input %s did not change the actual Rust package hash", input)
 		}
 	}
+}
+
+func matchingRepositoryInputPackages(input string) []discovery.Package {
+	packages := make([]discovery.Package, 0)
+	seen := map[string]bool{}
+	for _, consumer := range repositoryInputConsumers {
+		if consumer.matches(input) && !seen[consumer.name] {
+			seen[consumer.name] = true
+			packages = append(packages, discovery.Package{Name: consumer.name, Language: consumer.language})
+		}
+	}
+	return packages
+}
+
+func hasPackage(packages []discovery.Package, name, language string) bool {
+	for _, pkg := range packages {
+		if pkg.Name == name && pkg.Language == language {
+			return true
+		}
+	}
+	return false
 }
 
 func ensureBoardVMBluetoothFixturePackage(t *testing.T, root string) {

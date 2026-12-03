@@ -48,6 +48,34 @@ class DeadlineControlTests(unittest.TestCase):
             self.assertEqual(receipt["stdout"], "raw stdout")
             self.assertEqual(receipt["stderr"], "raw stderr")
 
+    def test_mutant_failure_keeps_distinct_baseline_receipt(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "baseline/source"
+            source.mkdir(parents=True)
+            mutant_source = root / "mutant/source"
+            mutant_source.mkdir(parents=True)
+            executable = root / "macos_no_radio"
+            executable.write_bytes(b"synthetic stable executable")
+            outcomes = [
+                (0, PASS_MARKER + "\n", "", None, False),
+                (1, "unrelated failure\n", "", None, False),
+            ]
+            with (
+                mock.patch.object(gate, "_ACTIVE_RECEIPT_DIR", root),
+                mock.patch.object(gate, "_run", side_effect=outcomes),
+            ):
+                baseline = gate._run_control(executable, source, "baseline", False)
+                with self.assertRaises(RuntimeError):
+                    gate._run_control(executable, mutant_source, "mutant", True)
+            baseline_receipt = json.loads((root / "control-baseline.json").read_text())
+            mutant_receipt = json.loads((root / "control-mutant.json").read_text())
+            self.assertEqual(baseline["run_label"], "baseline")
+            self.assertEqual(baseline_receipt["status"], "completed")
+            self.assertEqual(baseline_receipt["stdout"], PASS_MARKER + "\n")
+            self.assertEqual(mutant_receipt["status"], "rejected")
+            self.assertEqual(mutant_receipt["run_label"], "mutant")
+
     def test_only_named_exit_one_is_accepted_for_mutant(self) -> None:
         self.assertTrue(_control_outcome(1, FAIL_MARKER + "\n", None, False, True))
         for args in (

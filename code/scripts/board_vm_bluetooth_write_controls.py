@@ -547,17 +547,24 @@ def _control_outcome(code: int, stdout: str, launch_error: str | None, timed_out
     return code == 0 and marker_lines == [PASS_MARKER]
 
 
-def _run_control(executable: Path, cwd: Path, mutant: bool) -> dict[str, Any]:
+def _run_control(executable: Path, cwd: Path, run_label: str, mutant: bool) -> dict[str, Any]:
+    if run_label not in {"baseline", "mutant"}:
+        raise ValueError(f"unexpected control run label: {run_label}")
+    receipt_path = (
+        _ACTIVE_RECEIPT_DIR / f"control-{run_label}.json"
+        if _ACTIVE_RECEIPT_DIR is not None else None
+    )
     executable_hash = _hash_file(executable)
     receipt = {
         "argv": [str(executable), "--deadline-exit-control"],
         "cwd": str(cwd.resolve()),
+        "run_label": run_label,
         "executable_sha256_before_execution": executable_hash,
         "mutant": mutant,
         "status": "running",
     }
-    if _ACTIVE_RECEIPT_DIR is not None:
-        _write_durable_json(_ACTIVE_RECEIPT_DIR / f"control-{Path(cwd).name}.json", receipt)
+    if receipt_path is not None:
+        _write_durable_json(receipt_path, receipt)
     code, stdout, stderr, launch_error, timed_out = _run(
         [str(executable), "--deadline-exit-control"], cwd, RUN_SECONDS
     )
@@ -572,16 +579,16 @@ def _run_control(executable: Path, cwd: Path, mutant: bool) -> dict[str, Any]:
     })
     binary_unchanged = receipt["executable_sha256_after_execution"] == executable_hash
     receipt["binary_unchanged_during_execution"] = binary_unchanged
-    if _ACTIVE_RECEIPT_DIR is not None:
-        _write_durable_json(_ACTIVE_RECEIPT_DIR / f"control-{Path(cwd).name}.json", receipt)
+    if receipt_path is not None:
+        _write_durable_json(receipt_path, receipt)
     if (
         not _control_outcome(code, stdout, launch_error, timed_out, mutant)
         or any("BVMS58_DEADLINE_EXIT_CONTROL=" in line for line in stderr.splitlines())
         or not binary_unchanged
     ):
         receipt["status"] = "rejected"
-        if _ACTIVE_RECEIPT_DIR is not None:
-            _write_durable_json(_ACTIVE_RECEIPT_DIR / f"control-{Path(cwd).name}.json", receipt)
+        if receipt_path is not None:
+            _write_durable_json(receipt_path, receipt)
         raise RuntimeError(f"native control outcome rejected: {json.dumps(receipt, sort_keys=True)}")
     return receipt
 
@@ -637,7 +644,7 @@ def _run_copy(
                 "sha256_before_execution": binary_hash,
             },
         )
-    control = _run_control(executable, source, mutant)
+    control = _run_control(executable, source, name, mutant)
     return {
         "name": name,
         "copy": copy_info,
