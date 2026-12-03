@@ -54,11 +54,13 @@ and RUF022; test rules I001, F401, and F811.
 2. The module defines
    `test_session_smoke_dispatches_hello_and_capabilities` twice with identical
    bodies. Python replaces the first function binding with the second before
-   pytest collects the module, so only one test is collected. Give the two
-   definitions distinct descriptive names and preserve every assertion in both
-   bodies. The candidate suite currently collects 109 tests; renaming the
-   shadowed body should add one collected test. The new stream lifetime test
-   adds one more, for an expected 111 tests before any unrelated additions.
+   pytest collects the module, so only one test is collected. The two bodies
+   are AST-identical and contain no comments, so remove one redundant
+   definition and retain the other body intact; do not rename or execute a
+   duplicate test merely to increase the count. Preserve any unique assertion
+   or comment if source review finds one in the final tree. The candidate suite
+   currently collects 109 tests; the new stream lifetime test should add one,
+   for an expected 110 tests before unrelated additions.
 
 ## Qualification after approval
 
@@ -66,10 +68,9 @@ Use the package's existing `BUILD` flow and run full `ruff check
 src/board_vm_native tests` with the repository's pinned Ruff. The expected lint
 result is no findings, including no module-wide ignore. Run the full pytest
 suite against the already-built native extension; include the new temporary
-file lifetime regression and confirm both renamed smoke tests are collected
-and pass. Report the exact pytest count and distinguish Python wrapper tests
-from Rust extension coverage. No physical board or external Bluetooth endpoint
-is needed for this repair.
+file lifetime regression and report the exact pytest count. Distinguish Python
+wrapper tests from Rust extension coverage. No physical board or external
+Bluetooth endpoint is needed for this repair.
 
 The ownership regression establishes only the Python file-stream lifecycle
 implemented by `BluetoothTransport`; it does not establish OS device discovery,
