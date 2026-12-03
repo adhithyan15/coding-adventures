@@ -394,6 +394,7 @@ def check_drivers(
                     f"{mod.name}: net bit {key[0]}[{key[1]}] read by {who} has "
                     f"{len(ds)} drivers (undriven or conflicting)"
                 )
+        opaque_nets = {k[0] for k in opaque}
         # Output ports: compare COUNTS of correctly driven bits with the
         # declared width, never enumerating the width (it is untrusted input).
         if not mod.instances:
@@ -404,7 +405,7 @@ def check_drivers(
         for p in mod.ports:
             if p.direction != Direction.OUTPUT:
                 continue
-            if any(k[0] == p.name for k in opaque):
+            if p.name in opaque_nets:
                 continue
             good = sum(1 for bit, ds in by_net.get(p.name, []) if 0 <= bit < p.width and sane(ds))
             if good != p.width:
@@ -487,8 +488,14 @@ def _cancel_inv_pairs(
     dead_map: dict[tuple[str, int], NetSlice] = {}
 
     def resolve(sl: NetSlice) -> NetSlice:
+        # Follow replacements to the terminal slice, then point every visited
+        # entry straight at it (path compression) so repeated lookups are O(1).
+        trail: list[tuple[str, int]] = []
         while (sl.net, sl.bits[0]) in dead_map:
-            sl = dead_map[(sl.net, sl.bits[0])]
+            trail.append((sl.net, sl.bits[0]))
+            sl = dead_map[trail[-1]]
+        for key in trail:
+            dead_map[key] = sl
         return sl
     pairs = 0
     for start in inv_idx:
@@ -509,6 +516,7 @@ def _cancel_inv_pairs(
                 and drivers.get(dead_key) == 1
                 and src != dead
             )
+            end = src
             if safe:
                 end = resolve(src)
                 safe = (end.net, end.bits[0]) != dead_key
@@ -519,7 +527,7 @@ def _cancel_inv_pairs(
         removed.update(path[:k])
         pairs += k // 2
         if k == len(path):
-            dead_map[dead_key] = src
+            dead_map[dead_key] = end
             for r, pin in readers.get(dead_key, []):
                 rewrites[(r, pin)] = src
         else:

@@ -987,6 +987,47 @@ def test_inout_net_needs_tristate_drivers():
     raise AssertionError("expected TechMappingError")
 
 
+def _ladder(n: int, reverse: bool) -> Module:
+    """Stage i: D(i-1) -> inv -> m(i) -> inv -> D(i); D(i) also feeds a buffer."""
+    insts, nets = [], []
+    for i in range(1, n + 1):
+        src = _sl("a") if i == 1 else _sl(f"D{i - 1}")
+        insts.append(_inv(f"p{i}", src, _sl(f"m{i}")))
+        insts.append(_inv(f"q{i}", _sl(f"m{i}"), _sl(f"D{i}")))
+        insts.append(Instance(f"b{i}", "buf_1", {"A": _sl(f"D{i}"), "X": _sl(f"o{i}")}))
+        nets += [Net(f"m{i}", 1), Net(f"D{i}", 1), Net(f"o{i}", 1)]
+    if reverse:
+        insts.reverse()
+    return Module("m", [Port("a", Direction.INPUT, 1)], nets, insts)
+
+
+def test_ladder_resolution_is_linear_time():
+    import time
+
+    for reverse in (False, True):
+        nl = Netlist("m", {"m": _ladder(50000, reverse)}, Level.STDCELL)
+        t0 = time.time()
+        opt, pairs = push_bubbles(nl)
+        assert time.time() - t0 < 10.0
+        assert pairs == 50000
+        assert all(b.connections["A"].net == "a" for b in _insts(opt, "buf_1"))
+
+
+def test_many_output_ports_with_many_opaque_bits_is_fast():
+    import time
+
+    from tech_mapping import check_drivers
+
+    n = 8000
+    ports = [Port("a", Direction.INPUT, 1)] + [Port(f"y{i}", Direction.OUTPUT, 1) for i in range(n)]
+    insts = [Instance(f"b{i}", "buf_1", {"A": _sl("a"), "X": _sl(f"y{i}")}) for i in range(n)]
+    insts += [Instance(f"u{i}", "blackbox", {"P": _sl(f"w{i}")}) for i in range(n)]
+    nets = [Net(f"w{i}", 1) for i in range(n)]
+    t0 = time.time()
+    check_drivers(Netlist("m", {"m": Module("m", ports, nets, insts)}, Level.STDCELL))
+    assert time.time() - t0 < 5.0
+
+
 def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
     def _run(_ctx: Ctx) -> HarnessVerdict:
         try:
