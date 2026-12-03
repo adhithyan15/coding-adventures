@@ -19,6 +19,8 @@ func TestWarrantCorpusV2FixtureSelectsGeneratorAndOracle(t *testing.T) {
 		{Name: "rust/warrant-corpus-gen", Language: "rust"},
 		{Name: "python/warrant-oracle", Language: "python"},
 		{Name: "rust/warrant-grammar", Language: "rust"},
+		{Name: "rust/board-vm-protocol", Language: "rust"},
+		{Name: "rust/board-vm-ir", Language: "rust"},
 		{Name: "rust/ca-assurance-report", Language: "rust"},
 		{Name: "rust/ct-compare", Language: "rust"},
 		{Name: "python/warrant-corpus", Language: "python"},
@@ -291,13 +293,19 @@ func TestWarrantCorpusV2FixtureSelectsGeneratorAndOracle(t *testing.T) {
 		t.Fatalf("shared process supervisor path selected wrong CRC consumers")
 	}
 	got, err = repositoryInputConsumersForChange([]string{crcSupervisor}, packages, "all")
-	if err != nil || !reflect.DeepEqual(got, map[string]bool{"python/warrant-oracle": true, "rust/warrant-grammar": true}) {
-		t.Fatalf("%s selected %v (err %v), want python/warrant-oracle and rust/warrant-grammar", crcSupervisor, got, err)
+	wantCRCConsumers := map[string]bool{
+		"python/warrant-oracle":  true,
+		"rust/warrant-grammar":   true,
+		"rust/board-vm-protocol": true,
+		"rust/board-vm-ir":       true,
+	}
+	if err != nil || !reflect.DeepEqual(got, wantCRCConsumers) {
+		t.Fatalf("%s selected %v (err %v), want %v", crcSupervisor, got, err, wantCRCConsumers)
 	}
 	if got, _ := repositoryInputConsumersForChange([]string{crcSupervisor}, packages, "python"); !reflect.DeepEqual(got, map[string]bool{"python/warrant-oracle": true}) {
 		t.Fatalf("%s: python-only run selected %v", crcSupervisor, got)
 	}
-	if got, _ := repositoryInputConsumersForChange([]string{crcSupervisor}, packages, "rust"); !reflect.DeepEqual(got, map[string]bool{"rust/warrant-grammar": true}) {
+	if got, _ := repositoryInputConsumersForChange([]string{crcSupervisor}, packages, "rust"); !reflect.DeepEqual(got, map[string]bool{"rust/warrant-grammar": true, "rust/board-vm-protocol": true, "rust/board-vm-ir": true}) {
 		t.Fatalf("%s: rust-only run selected %v", crcSupervisor, got)
 	}
 	for _, changed := range []string{
