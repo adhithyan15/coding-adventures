@@ -182,6 +182,29 @@ pub(crate) fn classify_io_wait(
     }
 }
 
+/// Select an I/O outcome before consuming a one-shot callback error. A sticky
+/// terminal queue error wins and leaves the lower-priority callback error in
+/// custody for later inspection/consumption.
+pub(crate) fn classify_io_wait_with_error(
+    borrow_conflict: bool,
+    terminal: Option<BluetoothTransportError>,
+    callback_error: &mut Option<String>,
+    write_result: Option<WriteOutcome>,
+    ready: bool,
+) -> IoWaitDecision {
+    let decision = classify_io_wait(
+        borrow_conflict,
+        terminal,
+        callback_error.is_some(),
+        write_result,
+        ready,
+    );
+    if decision == IoWaitDecision::CallbackError {
+        callback_error.take();
+    }
+    decision
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -346,5 +369,27 @@ mod tests {
             classify_io_wait(false, None, false, None, false),
             IoWaitDecision::Pending,
         );
+    }
+
+    #[test]
+    fn sticky_terminal_error_does_not_consume_lower_priority_callback_error() {
+        let mut callback_error = Some("disconnect detail".to_string());
+        assert_eq!(
+            classify_io_wait_with_error(
+                false,
+                Some(BluetoothTransportError::FrameTooLarge),
+                &mut callback_error,
+                Some(WriteOutcome::Failed),
+                true,
+            ),
+            IoWaitDecision::Terminal(BluetoothTransportError::FrameTooLarge),
+        );
+        assert_eq!(callback_error.as_deref(), Some("disconnect detail"));
+
+        assert_eq!(
+            classify_io_wait_with_error(false, None, &mut callback_error, None, true),
+            IoWaitDecision::CallbackError,
+        );
+        assert_eq!(callback_error, None);
     }
 }

@@ -16,12 +16,13 @@
   peripheral or characteristic are ignored, and admission limits are checked
   before notification bytes are copied. Overflow becomes a terminal link
   error ahead of buffered data.
-- Validate the package with 57 Linux debug tests, 57 Linux release tests, and
-  Apple-target all-target compile checks for both architectures. Linux
-  production coverage is 659/784 lines (84.06%); the macOS-only callback code
-  is outside that denominator and still needs actual no-radio execution on a
-  Mac CI host. Queue limits apply to the Rust queue, not CoreBluetooth's
-  operating-system buffers or physical radio behavior.
+- Validate the package with 66 Linux debug tests, 66 Linux release tests, and
+  strict all-target checks for both Apple architectures. Tarpaulin 0.37.2
+  LLVM line coverage for Linux production files is 730/858 (85.08%), excluding
+  inline tests; macOS-only callback code is not compiled into that denominator
+  and still needs actual no-radio execution on a Mac CI host. Queue limits
+  apply to the Rust queue, not CoreBluetooth's operating-system buffers or
+  physical radio behavior.
 - Require `MacosCoreBluetoothRuntimeBleConnector` to be opened and used on the
   process main thread. Keep callback state alive through a counted `Rc`
   registration, use short checked borrows across run-loop dispatch, and send
