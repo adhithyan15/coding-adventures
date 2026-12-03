@@ -233,9 +233,18 @@ run may alter the candidate checkout. The mutant changes only the real
 `write_characteristic` waiter-exit transition that records
 `Waiting(id) -> Abandoned(id)` (or its equivalent ledger call); replacement
 must match exactly once. The controller records the original and mutant file
-hashes and verifies that this is the only source-file difference. The source
-copy must preserve package manifests, lockfile, toolchain files, build scripts,
-and test harness bytes, except for this one exact mutation.
+hashes and verifies that this is the only source-code difference. The source
+copies preserve package manifests, lockfile, toolchain files, build scripts,
+and test harness bytes. Prefer a complete canonical-layout copy that uses the
+original configuration unchanged. If standalone copies require sandbox
+rewrites, enumerate every allowed path/workspace rewrite; apply the identical
+rewrites to both copies, preserve and hash the originals, and fail on any
+unlisted change. If a standalone lockfile must be seeded or normalized, retain
+the original lockfile and prove resolved closure equivalence below; do not
+silently replace or omit registry pins.
+Record hashes for every copied build/configuration input; after applying only
+the enumerated sandbox rewrites, require baseline and mutant copies to match
+byte-for-byte outside the single mutated Rust source file.
 
 Before either build, derive the selected test's dependency closure from Cargo
 metadata for the actual macOS host target and the
@@ -252,14 +261,18 @@ from the canonical tree with both rewired source copies. Any package, feature,
 target, or edge drift is a hard failure. Linux-resolved metadata and a Linux
 build cannot qualify the macOS graph or runtime control.
 
-For each copy, invoke the same selected `BUILD` test command with
-`--no-run --message-format=json`, retain the bounded supervisor receipt, and
-identify the emitted `macos_no_radio` executable from Cargo's artifact JSON.
-Record its resolved path and binary hash, then run that executable directly
-with a dedicated deadline-exit-control selector. Cargo compilation and direct
-execution each have explicit finite timeouts. A timeout, signal termination,
-compile failure, malformed or incomplete output, or unexpected marker is a
-controller failure, never a mutant detection.
+For each copy, invoke only the selected package and test target, equivalent to
+`cargo test --manifest-path <copy>/code/packages/rust/Cargo.toml -p
+board-vm-bluetooth --features macos-no-radio-tests --test macos_no_radio
+--no-run --message-format=json`; do not build or test the whole workspace.
+Retain the bounded supervisor receipt and identify the `macos_no_radio`
+executable from Cargo's artifact JSON by package ID, target name, target kind,
+and executable path. Require exactly one matching executable, then record its
+resolved path and binary hash and run it directly with a dedicated
+deadline-exit-control selector. Cargo compilation and direct execution each
+have explicit finite timeouts. A timeout, signal termination, compile failure,
+malformed or incomplete output, or unexpected marker is a controller failure,
+never a mutant detection.
 
 The direct native scenario is the real public-waiter sequence specified above:
 write A sends exactly once and times out at `io_ms = 0`; write B is refused
@@ -270,12 +283,18 @@ must exit successfully and emit exactly one
 the same named assertion and fail specifically with exactly one
 `BVMS58_DEADLINE_EXIT_CONTROL=FAIL assertion=late success did not drain the abandoned flight`
 marker, with no PASS marker. A compiler error, crash, timeout, skipped test,
-or unrelated assertion failure does not satisfy this negative control.
+or unrelated assertion failure does not satisfy this negative control. The
+mutant's semantic failure must use ordinary exit status 1; panic/abort status
+(including Rust test panic status 101), signal termination, and late crashes
+are rejected even if partial output contains the failure marker.
 
 The controller must use the repository's bounded process-tree supervisor,
-route its own source and the supervisor as exact build-tool inputs for
-`rust/board-vm-bluetooth`, and include any controller tests that the BUILD
-command executes. Preserve the raw command receipts, Cargo metadata snapshots,
+route its controller, controller tests executed by BUILD, supervisor, and
+selection/configuration inputs as exact Go build-tool inputs for
+`rust/board-vm-bluetooth`. The Go graph must select each applicable file for
+this consumer, hash its bytes, and test selector/hash behavior, including
+overlapping consumers. Add the Python toolchain directive to BUILD where
+needed. Preserve the raw command receipts, Cargo metadata snapshots,
 source-copy manifests, marker output, and before/after candidate-checkout
 status/hash evidence under the established receipts directory. Temporary
 copies and targets must be created beneath an owned temporary root and cleaned
