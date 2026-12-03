@@ -1,0 +1,201 @@
+import { readFile, readdir } from "node:fs/promises";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { createHash } from "node:crypto";
+import { buildReport, describeOutput, reportJson } from "./build-report.ts";
+import { existsAtHead, gitExecutable, lintProduct, loadWordlist } from "./claims.ts";
+import { LINES, lineId, parseProductModel, type ProductModel } from "./model.ts";
+import { renderCatalog, renderProductPage } from "./render-products.ts";
+
+const dataDir = new URL("./data/", import.meta.url);
+// fileURLToPath, not URL.pathname: on Windows .pathname is "/D:/a/..." and
+// resolve() then prefixes the drive again ("D:\\D:\\a\\...").
+const repoRoot = resolve(fileURLToPath(new URL(".", import.meta.url)), "../../..");
+const files = (await readdir(dataDir)).filter(name => name.endsWith(".product")).sort();
+const raws = await Promise.all(files.map(async name => JSON.parse(await readFile(new URL(name, dataDir), "utf8"))));
+const models = raws.map((raw, i) => parseProductModel(raw, files[i]));
+const kiln = models.find(model => model.slug === "kiln")!;
+const raw = (slug: string) => structuredClone(raws[files.indexOf(`${slug}.product`)]);
+
+describe("product model", () => {
+  it("accepts every product file, seeds included, with the slug equal to the file stem", () => {
+    expect(models.map(model => model.slug)).toEqual(files.map(name => name.replace(/\.product$/, "")));
+    expect(models.map(model => model.slug)).toEqual(expect.arrayContaining(["build-tool", "kiln", "lattice"]));
+  });
+
+  it("rejects words outside the closed vocabulary", () => {
+    expect(() => parseProductModel({ ...raw("kiln"), status: "Shipped" })).toThrow(/status must be one of/);
+    const bad = raw("kiln"); bad.evidence[0].badge = "Verified";
+    expect(() => parseProductModel(bad)).toThrow(/badge must be one of/);
+    expect(() => parseProductModel({ ...raw("kiln"), line: "misc" })).toThrow(/line must be one of/);
+  });
+
+  it("requires limitations below Live", () => {
+    expect(() => parseProductModel({ ...raw("kiln"), limitations: [] })).toThrow(/non-empty for status Prototype/);
+    expect(() => parseProductModel({ ...raw("lattice"), limitations: [] })).not.toThrow();
+  });
+
+  it("rejects unsafe links, paths and unknown fields", () => {
+    for (const href of ["javascript:alert(1)", "//evil.example/x", "http://example.com"]) {
+      const bad = raw("lattice"); bad.demo.href = href;
+      expect(() => parseProductModel(bad)).toThrow(/root-relative path or an https URL/);
+    }
+    for (const path of ["../etc/passwd", "/etc/passwd", "a/../b"]) {
+      const bad = raw("lattice"); bad.paths = [path];
+      expect(() => parseProductModel(bad)).toThrow(/repository-relative path/);
+    }
+    expect(() => parseProductModel({ ...raw("lattice"), extra: 1 })).toThrow(/unknown field/);
+    expect(() => parseProductModel({ ...raw("lattice"), pitch: "{{stat:counts.packages}} bricks" })).toThrow(/stat tokens/);
+  });
+});
+
+describe("claims lint", () => {
+  it("passes every seed product against the repository", () => {
+    for (const model of models) expect(lintProduct(model, { repoRoot })).toEqual([]);
+  });
+
+  it("flags missing paths, unbacked Live claims and Kernel-checked", () => {
+    const missing = { ...kiln, paths: ["code/does/not/exist/"] };
+    expect(lintProduct(missing, { repoRoot }).join()).toMatch(/does not exist/);
+    const live = { ...kiln, status: "Live" as const };
+    expect(lintProduct(live, { repoRoot }).join()).toMatch(/status Live needs/);
+    const kernel: ProductModel = { ...kiln, evidence: [{ ...kiln.evidence[0]!, badge: "Kernel-checked" }] };
+    expect(lintProduct(kernel, { repoRoot }).join()).toMatch(/Kernel-checked/);
+  });
+
+  it("refuses home paths, emails and private-wordlist hits", () => {
+    const dirty = { ...kiln, why: "see /Users/someone/x, mail a@b.example, the secret word" }; // privacy-lint: allow (deliberate fixture)
+    const found = lintProduct(dirty, { repoRoot, wordlist: ["secret word"] }).join("\n");
+    expect(found).toMatch(/home path/);
+    expect(found).toMatch(/email/);
+    expect(found).toMatch(/wordlist/);
+  });
+
+  it("fails closed when the wordlist file is unreadable", () => {
+    expect(() => loadWordlist({ PORTFOLIO_PRIVACY_WORDLIST: "/nonexistent/wordlist" })).toThrow();
+    expect(loadWordlist({})).toEqual([]);
+  });
+});
+
+describe("renderer", () => {
+  const css = "body{color:#000}";
+  it("renders every section of the product template without JavaScript", () => {
+    const page = renderProductPage(kiln, models, css);
+    for (const id of ["why", "how", "try-it", "evidence", "not-done", "lego", "timeline", "source", "posts"]) {
+      expect(page).toContain(`id="${id}-title"`);
+    }
+    expect(page).toContain("As of <code>c4b6c10cded</code>");
+    expect(page.split('id="why"')[0].match(/Evidence: <\/span>Tested/g)).toHaveLength(1); // hero shows each badge once
+    expect(page).toContain("Built with <a");
+    expect(page).not.toContain("<script");
+    expect(page.match(/<h1>/g)).toHaveLength(1);
+  });
+
+  it("omits the not-done section only for Live products", () => {
+    const lattice = models.find(model => model.slug === "lattice")!;
+    expect(renderProductPage(lattice, models, css)).not.toContain('id="not-done"');
+    expect(renderProductPage(kiln, models, css)).toContain('id="not-done"');
+  });
+
+  it("escapes text", () => {
+    const page = renderProductPage({ ...kiln, pitch: "<img src=x onerror=1>" }, models, css);
+    expect(page).not.toContain("<img src=x");
+  });
+
+  it("groups the catalog by all seven product lines", () => {
+    const page = renderCatalog(models, css);
+    for (const line of LINES) expect(page).toContain(`id="line-${lineId(line.name)}"`);
+    expect(page.match(/class="card"/g)).toHaveLength(models.length);
+    expect(page).toContain('href="/coding-adventures/products/kiln/"');
+    expect(page).not.toContain("No product page yet");
+    // A product that has a page must never be listed as still in progress.
+    const pending = [...page.matchAll(/Product pages in progress: ([^<]*)\./g)].flatMap(m => m[1].split(", "));
+    for (const model of models) expect(pending).not.toContain(model.slug);
+  });
+});
+
+describe("existsAtHead", () => {
+  it("answers from git HEAD for files and directories, not the filesystem", () => {
+    expect(existsAtHead(repoRoot, resolve(repoRoot, "code/sites/products/claims.ts"))).toBe(true);
+    expect(existsAtHead(repoRoot, resolve(repoRoot, "code/sites/products"))).toBe(true);
+    expect(existsAtHead(repoRoot, resolve(repoRoot, "code/sites/products/no-such-file.ts"))).toBe(false);
+  });
+  it("refuses paths outside the repository", () => {
+    expect(existsAtHead(repoRoot, resolve(repoRoot, "..", "elsewhere"))).toBe(false);
+  });
+});
+
+describe("published build report", () => {
+  const outputs = [
+    describeOutput("/products/index.html", "<p>a</p>"),
+    describeOutput("/products/x/index.html", "<p>b</p>"),
+  ];
+  it("hashes the exact UTF-8 bytes and is order-independent", () => {
+    expect(outputs[0]).toEqual({
+      path: "products/index.html",
+      bytes: 8,
+      sha256: createHash("sha256").update("<p>a</p>").digest("hex"),
+    });
+    expect(reportJson(buildReport([...outputs].reverse()))).toBe(reportJson(buildReport(outputs)));
+  });
+  it("changes its content id when any page changes", () => {
+    const changed = [outputs[0]!, describeOutput("/products/x/index.html", "<p>c</p>")];
+    expect(buildReport(changed).contentId).not.toBe(buildReport(outputs).contentId);
+  });
+  it("carries no timings, absolute paths or machine data", () => {
+    const text = reportJson(buildReport(outputs));
+    expect(text).not.toMatch(/\/Users\/|\/home\/|[A-Za-z]:\\|"ms"|elapsed|duration|hostname/i);
+  });
+  it("is linked from the footer of the catalog and every product page", () => {
+    const css = "";
+    expect(renderCatalog(models, css)).toContain('href="/coding-adventures/products/build-report/"');
+    for (const model of models) {
+      expect(renderProductPage(model, models, css)).toContain('href="/coding-adventures/products/build-report/"');
+    }
+  });
+});
+
+describe("build-tool source-input registry", () => {
+  it("lists every data file, its identity sidecar and the stylesheet", async () => {
+    const registryPath = resolve(repoRoot, "code/specs/fixtures/build-tool-v1/language-source-input-registry.json");
+    const registry = JSON.parse(await readFile(registryPath, "utf8")) as {
+      languages: { package_exact_inputs?: { package_root: string; paths: string[] }[] }[];
+    };
+    const entry = registry.languages
+      .flatMap(language => language.package_exact_inputs ?? [])
+      .find(candidate => candidate.package_root === "code/sites/products");
+    const listed = new Set(entry?.paths ?? []);
+    const expected = ["products.css", ...files.flatMap(name => [`data/${name}`, `data/.${name}.id.json`])];
+    const missing = expected.filter(path => !listed.has(path));
+    expect(
+      missing,
+      "Adding a product page requires adding its two data files to the typescript-products-site-authored-inputs " +
+        "entry in code/specs/fixtures/build-tool-v1/language-source-input-registry.json, mirroring it into the " +
+        "build-tool projections, and running: python3 code/scripts/build_tool_conformance.py sync-boundary",
+    ).toEqual([]);
+    expect([...listed].sort()).toEqual([...expected].sort());
+  });
+});
+
+describe("gitExecutable", () => {
+  it("uses git from PATH everywhere except Windows", () => {
+    expect(gitExecutable("linux", {}, () => false)).toBe("git");
+    expect(gitExecutable("darwin", {}, () => true)).toBe("git");
+  });
+
+  it("on Windows prefers a git.exe found on PATH", () => {
+    const env = { Path: "C:\\tools;C:\\Program Files\\Git\\cmd\\", ProgramFiles: "C:\\Program Files" };
+    const found = gitExecutable("win32", env, p => p === "C:\\Program Files\\Git\\cmd\\git.exe");
+    expect(found).toBe("C:\\Program Files\\Git\\cmd\\git.exe");
+  });
+
+  it("on Windows falls back to Git's install directory when PATH lacks it", () => {
+    const env = { PATH: "C:\\Windows\\system32", ProgramFiles: "D:\\Apps" };
+    expect(gitExecutable("win32", env, p => p === "D:\\Apps\\Git\\bin\\git.exe")).toBe("D:\\Apps\\Git\\bin\\git.exe");
+  });
+
+  it("on Windows returns plain git (so the spawn fails loudly) when Git is nowhere", () => {
+    expect(gitExecutable("win32", { PATH: "C:\\Windows" }, () => false)).toBe("git");
+  });
+});
