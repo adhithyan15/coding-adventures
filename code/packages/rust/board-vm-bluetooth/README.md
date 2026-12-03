@@ -24,6 +24,13 @@ adapters report oversized outgoing frames and oversized or unterminated response
 as `ResponseTooLarge` through the shared client transport trait, while link and
 stream failures are exposed as `Io`.
 
+The CoreBluetooth callback accepts values only from the selected peripheral
+and subscribed notification characteristic. It bounds the Rust-owned
+notification queue to 4096 bytes per notification, 4096 queued payload bytes,
+and 4096 queue items. Exceeding a bound clears queued values and makes the link
+report `ResponseTooLarge`. These limits apply after callback delivery; they do
+not specify ATT packet size or bound CoreBluetooth's internal buffering.
+
 OS-specific scanners can also pass discovered device metadata into
 `board_vm_endpoint_candidates`. The macOS scanner reads `system_profiler`, the
 Linux scanner reads BlueZ metadata through `bluetoothctl devices` and

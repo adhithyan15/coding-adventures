@@ -260,6 +260,8 @@ impl MacosCoreBluetoothBleConnector for UnavailableCoreBluetoothBleConnector {
 
 #[cfg(target_os = "macos")]
 mod macos_core_bluetooth;
+#[cfg(any(target_os = "macos", test))]
+mod notification_queue;
 
 #[cfg(target_os = "macos")]
 pub use macos_core_bluetooth::{

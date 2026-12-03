@@ -1,3 +1,4 @@
+use crate::notification_queue::{NotificationQueue, NotificationQueueLimits};
 use crate::{
     BleGattIo, BluetoothOpenError, BluetoothTransportError, MacosCoreBluetoothBleConnector,
     MacosCoreBluetoothBleOpenRequest,
@@ -8,7 +9,6 @@ use objc_bridge::{
     release, retain, sel, CFRelease, CFStringGetCString, ClassPtr, Id, Sel,
     K_CF_STRING_ENCODING_UTF8, NIL,
 };
-use std::collections::VecDeque;
 use std::ffi::{c_void, CString};
 use std::ptr;
 use std::time::{Duration, Instant};
@@ -141,6 +141,9 @@ impl BleGattIo for MacosCoreBluetoothBleLink {
         characteristic_uuid: &str,
         bytes: &[u8],
     ) -> Result<(), BluetoothTransportError> {
+        if let Some(error) = self.state.notifications.terminal_error() {
+            return Err(error);
+        }
         if !characteristic_uuid.eq_ignore_ascii_case(&self.state.request.write_characteristic_uuid)
         {
             return Err(BluetoothTransportError::Link);
@@ -173,6 +176,9 @@ impl BleGattIo for MacosCoreBluetoothBleLink {
         characteristic_uuid: &str,
         out: &mut [u8],
     ) -> Result<usize, BluetoothTransportError> {
+        if let Some(error) = self.state.notifications.terminal_error() {
+            return Err(error);
+        }
         if !characteristic_uuid.eq_ignore_ascii_case(&self.state.request.notify_characteristic_uuid)
         {
             return Err(BluetoothTransportError::Link);
@@ -180,7 +186,7 @@ impl BleGattIo for MacosCoreBluetoothBleLink {
 
         self.state.wait_until_io(
             "timed out waiting for CoreBluetooth notification",
-            |state| !state.notifications.is_empty(),
+            |state| state.notifications.has_items(),
         )?;
 
         let Some(notification) = self.state.notifications.pop_front() else {
@@ -224,7 +230,7 @@ struct CoreBluetoothState {
     scanning: bool,
     ready: bool,
     pending_write: bool,
-    notifications: VecDeque<Vec<u8>>,
+    notifications: NotificationQueue,
     error_message: Option<String>,
 }
 
@@ -256,7 +262,7 @@ impl CoreBluetoothState {
             scanning: false,
             ready: false,
             pending_write: false,
-            notifications: VecDeque::new(),
+            notifications: NotificationQueue::new(NotificationQueueLimits::PRODUCTION),
             error_message: None,
         })
     }
@@ -271,7 +277,15 @@ impl CoreBluetoothState {
         F: Fn(&Self) -> bool,
     {
         let deadline = Deadline::new(timeout_ms);
-        while !ready(self) {
+        loop {
+            if self.notifications.terminal_error().is_some() {
+                return Err(BluetoothOpenError::Backend {
+                    message: "CoreBluetooth BLE notification queue exceeded its budget".to_string(),
+                });
+            }
+            if ready(self) {
+                return Ok(());
+            }
             if let Some(message) = self.error_message.take() {
                 return Err(BluetoothOpenError::Backend { message });
             }
@@ -285,7 +299,6 @@ impl CoreBluetoothState {
             }
             unsafe { pump_run_loop_once(self.timeouts.poll_ms)? };
         }
-        Ok(())
     }
 
     fn wait_until_io<F>(
@@ -297,7 +310,13 @@ impl CoreBluetoothState {
         F: Fn(&Self) -> bool,
     {
         let deadline = Deadline::new(self.timeouts.io_ms);
-        while !ready(self) {
+        loop {
+            if let Some(error) = self.notifications.terminal_error() {
+                return Err(error);
+            }
+            if ready(self) {
+                return Ok(());
+            }
             if let Some(message) = self.error_message.take() {
                 let _ = message;
                 return Err(BluetoothTransportError::Link);
@@ -311,7 +330,6 @@ impl CoreBluetoothState {
                     .map_err(|_error| BluetoothTransportError::Link)?;
             }
         }
-        Ok(())
     }
 
     fn set_error(&mut self, message: impl Into<String>) {
@@ -675,7 +693,7 @@ extern "C" fn peripheral_did_discover_characteristics(
 extern "C" fn peripheral_did_update_value(
     this: Id,
     _cmd: Sel,
-    _peripheral: Id,
+    peripheral: Id,
     characteristic: Id,
     error: Id,
 ) {
@@ -683,6 +701,13 @@ extern "C" fn peripheral_did_update_value(
         let Some(state) = state_from_delegate(this) else {
             return;
         };
+        if state.peripheral == NIL
+            || state.notify_characteristic == NIL
+            || peripheral != state.peripheral
+            || characteristic != state.notify_characteristic
+        {
+            return;
+        }
         if error != NIL {
             state.set_error(format!(
                 "CoreBluetooth failed to read BLE notification from {}: {}",
@@ -696,13 +721,14 @@ extern "C" fn peripheral_did_update_value(
         if data == NIL {
             return;
         }
-        let bytes = msg_ptr!(data, "bytes") as *const u8;
         let len = msg_usize!(data, "length");
-        if bytes.is_null() {
-            return;
-        }
-        let notification = std::slice::from_raw_parts(bytes, len).to_vec();
-        state.notifications.push_back(notification);
+        let _ = state.notifications.admit_with(len, || {
+            let bytes = msg_ptr!(data, "bytes") as *const u8;
+            if bytes.is_null() {
+                return None;
+            }
+            Some(std::slice::from_raw_parts(bytes, len).to_vec())
+        });
     }
 }
 
@@ -902,5 +928,122 @@ mod tests {
         assert!(timeouts.connect_ms >= timeouts.poll_ms);
         assert!(timeouts.io_ms >= timeouts.poll_ms);
         assert!(timeouts.poll_ms > 0);
+    }
+
+    #[test]
+    fn registered_value_selector_checks_identity_and_uses_bounded_queue() {
+        unsafe {
+            let request = MacosCoreBluetoothBleOpenRequest {
+                device: "synthetic-test-device".to_string(),
+                service_uuid: "6e400001-b5a3-f393-e0a9-e50e24dcca9e".to_string(),
+                write_characteristic_uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e".to_string(),
+                notify_characteristic_uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e".to_string(),
+            };
+            let mut state = Box::new(
+                CoreBluetoothState::new(request, MacosCoreBluetoothTimeouts::default()).unwrap(),
+            );
+            state.notifications = NotificationQueue::new(NotificationQueueLimits {
+                item_bytes: 2,
+                queued_bytes: 2,
+                items: 2,
+            });
+
+            let ns_object_class = objc_getClass(c_string("NSObject").as_ptr()) as Id;
+            let peripheral = msg!(ns_object_class, "new");
+            let wrong_peripheral = msg!(ns_object_class, "new");
+            let foreign_error = msg!(ns_object_class, "new");
+            let notify_uuid =
+                core_bluetooth_uuid(&state.request.notify_characteristic_uuid).unwrap();
+            let data = retain(ns_data_with_bytes(&[0x31, 0x32]).unwrap());
+            let characteristic_class =
+                objc_getClass(c_string("CBMutableCharacteristic").as_ptr()) as Id;
+            let characteristic = msg!(
+                msg!(characteristic_class, "alloc"),
+                "initWithType:properties:value:permissions:",
+                notify_uuid,
+                0x10usize,
+                data,
+                1usize
+            );
+            let wrong_characteristic = msg!(
+                msg!(characteristic_class, "alloc"),
+                "initWithType:properties:value:permissions:",
+                notify_uuid,
+                0x10usize,
+                data,
+                1usize
+            );
+            assert_ne!(characteristic, NIL);
+            assert_ne!(wrong_characteristic, NIL);
+
+            state.peripheral = retain(peripheral);
+            state.notify_characteristic = retain(characteristic);
+            let delegate = create_delegate(state.as_mut() as *mut CoreBluetoothState).unwrap();
+
+            // Dispatch by selector without holding a Rust borrow of `state`.
+            msg!(
+                delegate,
+                "peripheral:didUpdateValueForCharacteristic:error:",
+                peripheral,
+                wrong_characteristic,
+                foreign_error
+            );
+            msg!(
+                delegate,
+                "peripheral:didUpdateValueForCharacteristic:error:",
+                wrong_peripheral,
+                characteristic,
+                foreign_error
+            );
+            assert!(!state.notifications.has_items());
+            assert!(state.error_message.is_none());
+
+            msg!(
+                delegate,
+                "peripheral:didUpdateValueForCharacteristic:error:",
+                peripheral,
+                characteristic,
+                NIL
+            );
+            assert!(state.notifications.has_items());
+
+            // The next selected value crosses the aggregate budget. It latches
+            // the typed error and clears the previously queued notification.
+            msg!(
+                delegate,
+                "peripheral:didUpdateValueForCharacteristic:error:",
+                peripheral,
+                characteristic,
+                NIL
+            );
+            assert_eq!(
+                state.notifications.terminal_error(),
+                Some(BluetoothTransportError::FrameTooLarge)
+            );
+            assert!(!state.notifications.has_items());
+
+            assert!(matches!(
+                state.wait_until(1, "unused", |_| true),
+                Err(BluetoothOpenError::Backend { .. })
+            ));
+            let mut link = MacosCoreBluetoothBleLink { delegate, state };
+            assert_eq!(
+                link.read_notification("wrong-characteristic", &mut []),
+                Err(BluetoothTransportError::FrameTooLarge)
+            );
+            assert_eq!(
+                link.write_characteristic("wrong-characteristic", &[]),
+                Err(BluetoothTransportError::FrameTooLarge)
+            );
+            drop(link);
+
+            release(peripheral);
+            release(wrong_peripheral);
+            release(foreign_error);
+            release(characteristic);
+            release(wrong_characteristic);
+            release(notify_uuid);
+            release(data);
+        }
     }
 }
