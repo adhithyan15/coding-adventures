@@ -38,6 +38,7 @@ func TestWarrantGrammarInputsSelectTheirConsumers(t *testing.T) {
 		{Name: "rust/ca-assurance-report", Language: "rust"},
 		{Name: "rust/board-vm-protocol", Language: "rust"},
 		{Name: "rust/board-vm-ir", Language: "rust"},
+		{Name: "typescript/board-vm-client", Language: "typescript"},
 	}
 	for _, input := range []string{
 		"code/grammars/warrant/warrant.tokens",
@@ -69,6 +70,7 @@ func TestWarrantGrammarInputsSelectTheirConsumers(t *testing.T) {
 		if input == "code/scripts/warrant_negctl.py" {
 			// The CRC Warrant oracle also imports the shared process supervisor.
 			want["python/warrant-oracle"] = true
+			want["typescript/board-vm-client"] = true
 		}
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("%s: got %v, err %v; want %v", input, got, err, want)
@@ -116,6 +118,7 @@ func TestBoardVMTableInputsSelectAndHashTheCompatibilitySweep(t *testing.T) {
 		{Name: "rust/warrant-grammar", Language: "rust"},
 		{Name: "rust/board-vm-protocol", Language: "rust"},
 		{Name: "rust/board-vm-ir", Language: "rust"},
+		{Name: "typescript/board-vm-client", Language: "typescript"},
 	}
 	crcConsumers := map[string]bool{"rust/warrant-grammar": true, "rust/board-vm-protocol": true}
 	irConsumers := map[string]bool{"rust/warrant-grammar": true, "rust/board-vm-ir": true}
@@ -757,6 +760,7 @@ func TestNegativeControlCheckerSelectsDeclaredConsumers(t *testing.T) {
 		{Name: "typescript/test-bootstrap", Language: "typescript"},
 		{Name: "rust/board-vm-protocol", Language: "rust"},
 		{Name: "rust/board-vm-ir", Language: "rust"},
+		{Name: "typescript/board-vm-client", Language: "typescript"},
 	}
 	for _, input := range []string{
 		"code/scripts/warrant_negctl.py",
@@ -766,6 +770,7 @@ func TestNegativeControlCheckerSelectsDeclaredConsumers(t *testing.T) {
 		want := map[string]bool{"rust/warrant-grammar": true, "rust/board-vm-protocol": true, "rust/board-vm-ir": true}
 		if input == "code/scripts/warrant_negctl.py" {
 			want["python/warrant-oracle"] = true
+			want["typescript/board-vm-client"] = true
 		}
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("%s: got %v, err %v; want %v", input, got, err, want)

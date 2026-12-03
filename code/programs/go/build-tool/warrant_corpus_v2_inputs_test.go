@@ -21,6 +21,7 @@ func TestWarrantCorpusV2FixtureSelectsGeneratorAndOracle(t *testing.T) {
 		{Name: "rust/warrant-grammar", Language: "rust"},
 		{Name: "rust/board-vm-protocol", Language: "rust"},
 		{Name: "rust/board-vm-ir", Language: "rust"},
+		{Name: "typescript/board-vm-client", Language: "typescript"},
 		{Name: "rust/ca-assurance-report", Language: "rust"},
 		{Name: "rust/ct-compare", Language: "rust"},
 		{Name: "python/warrant-corpus", Language: "python"},
@@ -294,10 +295,11 @@ func TestWarrantCorpusV2FixtureSelectsGeneratorAndOracle(t *testing.T) {
 	}
 	got, err = repositoryInputConsumersForChange([]string{crcSupervisor}, packages, "all")
 	wantCRCConsumers := map[string]bool{
-		"python/warrant-oracle":  true,
-		"rust/warrant-grammar":   true,
-		"rust/board-vm-protocol": true,
-		"rust/board-vm-ir":       true,
+		"python/warrant-oracle":      true,
+		"rust/warrant-grammar":       true,
+		"rust/board-vm-protocol":     true,
+		"rust/board-vm-ir":           true,
+		"typescript/board-vm-client": true,
 	}
 	if err != nil || !reflect.DeepEqual(got, wantCRCConsumers) {
 		t.Fatalf("%s selected %v (err %v), want %v", crcSupervisor, got, err, wantCRCConsumers)
@@ -307,6 +309,9 @@ func TestWarrantCorpusV2FixtureSelectsGeneratorAndOracle(t *testing.T) {
 	}
 	if got, _ := repositoryInputConsumersForChange([]string{crcSupervisor}, packages, "rust"); !reflect.DeepEqual(got, map[string]bool{"rust/warrant-grammar": true, "rust/board-vm-protocol": true, "rust/board-vm-ir": true}) {
 		t.Fatalf("%s: rust-only run selected %v", crcSupervisor, got)
+	}
+	if got, _ := repositoryInputConsumersForChange([]string{crcSupervisor}, packages, "typescript"); !reflect.DeepEqual(got, map[string]bool{"typescript/board-vm-client": true}) {
+		t.Fatalf("%s: TypeScript-only run selected %v", crcSupervisor, got)
 	}
 	for _, changed := range []string{
 		"code/specs/board-vm-crc.warrant.draft",
