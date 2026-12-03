@@ -4,6 +4,8 @@ import socket
 import tempfile
 import threading
 
+import pytest
+
 import board_vm_native as board_vm_native_module
 from board_vm_native import (
     BoardDevice,
@@ -60,6 +62,50 @@ class FakeRunner:
     def __call__(self, command, *, cwd=None):
         self.calls.append((command, cwd))
         return {"command": command, "cwd": cwd}
+
+
+def _invalid_raw_module_input(kind, events):
+    if kind == "integer":
+        return 7
+    if kind == "boolean":
+        return False
+    if kind == "iterable":
+        return [0x41]
+    if kind == "custom-iterable":
+        class IterableOnly:
+            def __iter__(self):
+                events.append("__iter__")
+                return iter((0x41,))
+
+        return IterableOnly()
+    if kind == "iterator":
+        return iter((0x41,))
+    if kind == "memoryview":
+        return memoryview(b"A")
+    if kind == "bytes-only":
+        class BytesOnly:
+            def __bytes__(self):
+                events.append("__bytes__")
+                return b"A"
+
+        return BytesOnly()
+    if kind == "class-spoof":
+        class ClassSpoof:
+            @property
+            def __class__(self):
+                events.append("__class__")
+                return bytes
+
+        return ClassSpoof()
+    if kind == "class-raises":
+        class ClassRaises:
+            @property
+            def __class__(self):
+                events.append("__class__")
+                raise AssertionError("the wrapper inspected a spoofed __class__")
+
+        return ClassRaises()
+    raise AssertionError(f"unknown invalid input kind: {kind}")
 
 
 def test_native_session_builds_protocol_bytes_in_rust():
@@ -119,6 +165,173 @@ def test_native_session_builds_protocol_bytes_in_rust():
     assert isinstance(stop.frame, bytes)
     assert len(stop.frame) > 0
     assert session.next_request_id == 4
+
+
+@pytest.mark.parametrize("method_name", ["raw_module", "module", "upload_raw_module"])
+@pytest.mark.parametrize("argument_name", ["code", "const_pool"])
+@pytest.mark.parametrize(
+    "input_kind",
+    [
+        "integer",
+        "boolean",
+        "iterable",
+        "custom-iterable",
+        "iterator",
+        "memoryview",
+        "bytes-only",
+        "class-spoof",
+        "class-raises",
+    ],
+)
+def test_raw_module_public_methods_reject_non_bytes_without_side_effects(
+    monkeypatch,
+    method_name,
+    argument_name,
+    input_kind,
+):
+    events = []
+    snapshot_calls = []
+    builder_calls = []
+    original_snapshot = board_vm_native_module._snapshot_raw_module_bytes
+
+    def snapshot_spy(value):
+        snapshot_calls.append(value)
+        return original_snapshot(value)
+
+    def forbidden_builder(*args, **kwargs):
+        builder_calls.append((args, kwargs))
+        raise AssertionError("invalid raw module input reached a native builder")
+
+    monkeypatch.setattr(board_vm_native_module, "_snapshot_raw_module_bytes", snapshot_spy)
+    for builder_name in (
+        "raw_module",
+        "program_begin_wire",
+        "program_chunk_wire",
+        "program_end_wire",
+    ):
+        monkeypatch.setattr(board_vm_native_module._native, builder_name, forbidden_builder)
+
+    transport = FakeWriteTransport()
+    session = Session(transport=transport)
+    bad_value = _invalid_raw_module_input(input_kind, events)
+    values = {"code": b"\x00", "const_pool": b""}
+    values[argument_name] = bad_value
+
+    with pytest.raises(TypeError) as error:
+        getattr(session, method_name)(max_stack=1, **values)
+
+    assert str(error.value) == f"{argument_name} must be bytes or bytearray"
+    assert events == []
+    if input_kind == "iterator":
+        assert next(bad_value) == 0x41
+    assert snapshot_calls == []
+    assert builder_calls == []
+    assert transport.frames == []
+
+
+def test_raw_module_validates_both_inputs_before_snapshotting(monkeypatch):
+    snapshot_calls = []
+    native_calls = []
+    original_snapshot = board_vm_native_module._snapshot_raw_module_bytes
+
+    def snapshot_spy(value):
+        snapshot_calls.append(value)
+        return original_snapshot(value)
+
+    def forbidden_builder(*args):
+        native_calls.append(args)
+        raise AssertionError("native builder must not run when const_pool is invalid")
+
+    monkeypatch.setattr(board_vm_native_module, "_snapshot_raw_module_bytes", snapshot_spy)
+    monkeypatch.setattr(board_vm_native_module._native, "raw_module", forbidden_builder)
+    with pytest.raises(TypeError) as error:
+        Session().raw_module(code=bytearray(b"code"), max_stack=1, const_pool=3)
+
+    assert str(error.value) == "const_pool must be bytes or bytearray"
+    assert snapshot_calls == []
+    assert native_calls == []
+
+
+def test_raw_module_reports_code_error_first_when_both_inputs_are_invalid():
+    with pytest.raises(TypeError) as error:
+        Session().raw_module(code=1, max_stack=1, const_pool=memoryview(b"x"))
+
+    assert str(error.value) == "code must be bytes or bytearray"
+
+
+def test_raw_module_snapshots_hostile_bytes_subclasses_before_native_call(monkeypatch):
+    events = []
+    snapshots = []
+    native_args = []
+    original_snapshot = board_vm_native_module._snapshot_raw_module_bytes
+
+    class HostileBytes(bytes):
+        def __new__(cls, data):
+            return super().__new__(cls, data)
+
+        @property
+        def __class__(self):
+            events.append("bytes.__class__")
+            return bytearray
+
+        def __bytes__(self):
+            events.append("bytes.__bytes__")
+            raise AssertionError("subclass conversion hook must not run")
+
+        def __getitem__(self, key):
+            events.append("bytes.__getitem__")
+            raise AssertionError("subclass index hook must not run")
+
+        def __iter__(self):
+            events.append("bytes.__iter__")
+            raise AssertionError("subclass iterator hook must not run")
+
+    class HostileBytearray(bytearray):
+        @property
+        def __class__(self):
+            events.append("bytearray.__class__")
+            return bytes
+
+        def __bytes__(self):
+            events.append("bytearray.__bytes__")
+            raise AssertionError("subclass conversion hook must not run")
+
+        def __getitem__(self, key):
+            events.append("bytearray.__getitem__")
+            raise AssertionError("subclass index hook must not run")
+
+        def __iter__(self):
+            events.append("bytearray.__iter__")
+            raise AssertionError("subclass iterator hook must not run")
+
+    def snapshot_spy(value):
+        result = original_snapshot(value)
+        snapshots.append(result)
+        events.append("snapshot")
+        return result
+
+    def native_builder(flags, max_stack, code, const_pool):
+        native_args.append((flags, max_stack, code, const_pool))
+        events.append("native")
+        return b"module"
+
+    monkeypatch.setattr(board_vm_native_module, "_snapshot_raw_module_bytes", snapshot_spy)
+    monkeypatch.setattr(board_vm_native_module._native, "raw_module", native_builder)
+    caller_code = HostileBytearray(b"\x10\x20")
+    caller_const_pool = HostileBytes(b"\xAA\x55")
+
+    result = Session().module(
+        code=caller_code,
+        max_stack=2,
+        const_pool=caller_const_pool,
+    )
+
+    assert result == b"module"
+    assert snapshots == [b"\x10\x20", b"\xAA\x55"]
+    assert native_args == [(0, 2, b"\x10\x20", b"\xAA\x55")]
+    assert events == ["snapshot", "snapshot", "native"]
+    caller_code[0] = 0x99
+    assert native_args[0][2] == b"\x10\x20"
 
 
 def test_known_targets_are_exposed_from_rust_registry():
@@ -1343,9 +1556,9 @@ def test_upload_raw_module_uses_rust_owned_module_builder():
 
     result = session.upload_raw_module(
         program_id=12,
-        code=b"\x00",
+        code=bytearray(b"\x00"),
         max_stack=1,
-        const_pool=b"\xAA\x55",
+        const_pool=bytearray(b"\xAA\x55"),
     )
 
     assert [item.command for item in result.results] == [

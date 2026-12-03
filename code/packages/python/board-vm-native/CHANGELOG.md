@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Fixed — raw module input types
+
+- `Session.raw_module()`, its `module` alias, and `upload_raw_module()` now
+  accept only `bytes` and `bytearray` inputs for `code` and `const_pool`. Both
+  inputs are type-checked before snapshotting; subclasses are copied through
+  built-in slice operations that bypass overridden conversion hooks.
+
 ### Fixed — Windows build
 
 - Integer arguments are read with `PyLong_AsLongLong` instead of `PyLong_AsLong`.

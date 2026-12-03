@@ -592,6 +592,20 @@ class BluetoothTransport:
             raise OSError(f"failed to read Board VM response from {self.endpoint}: {error}") from error
 
 
+def _validate_raw_module_byte_inputs(code: Any, const_pool: Any) -> None:
+    """Validate actual bytes-like runtime types before taking either snapshot."""
+    for name, value in (("code", code), ("const_pool", const_pool)):
+        if not issubclass(type(value), (bytes, bytearray)):
+            raise TypeError(f"{name} must be bytes or bytearray")
+
+
+def _snapshot_raw_module_bytes(value: bytes | bytearray) -> bytes:
+    """Copy built-in byte storage without dispatching subclass conversion hooks."""
+    if issubclass(type(value), bytes):
+        return bytes.__getitem__(value, slice(None))
+    return bytes(bytearray.__getitem__(value, slice(None)))
+
+
 class Session:
     def __init__(self, *, next_request_id: int = 1, transport: Any = None, timeout_ms: int = 1000):
         self.next_request_id = next_request_id
@@ -658,7 +672,10 @@ class Session:
         flags: int = 0,
         const_pool: bytes | bytearray = b"",
     ) -> bytes:
-        return _native.raw_module(flags, max_stack, bytes(code), bytes(const_pool))
+        _validate_raw_module_byte_inputs(code, const_pool)
+        code_bytes = _snapshot_raw_module_bytes(code)
+        const_pool_bytes = _snapshot_raw_module_bytes(const_pool)
+        return _native.raw_module(flags, max_stack, code_bytes, const_pool_bytes)
 
     module = raw_module
 
