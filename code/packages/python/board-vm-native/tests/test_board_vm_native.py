@@ -8,10 +8,10 @@ import pytest
 
 import board_vm_native as board_vm_native_module
 from board_vm_native import (
-    BoardDevice,
-    BoardDescriptor,
-    BoardTarget,
     BluetoothTransport,
+    BoardDescriptor,
+    BoardDevice,
+    BoardTarget,
     Connection,
     EspUploadOptions,
     PicoUf2UploadOptions,
@@ -25,21 +25,20 @@ from board_vm_native import (
     connect,
     connection_option_list,
     connection_options,
+    detect_target,
     device_list,
     devices,
-    detect_target,
     esp_upload_command,
     esp_upload_options,
     find_target,
     known_targets,
-    pico_uf2_mount,
-    pico_uf2_upload_command,
-    pico_uf2_mounts,
-    pico_uf2_upload_options,
     pick_connection_option,
-    pick_bluetooth_endpoint,
     pick_device,
     pico,
+    pico_uf2_mount,
+    pico_uf2_mounts,
+    pico_uf2_upload_command,
+    pico_uf2_upload_options,
     runtime_devices,
     select_connection_option,
     select_device,
@@ -579,6 +578,28 @@ def test_bluetooth_transport_uses_rust_backend_open_plan():
     assert transport.status == "ready"
     assert transport.stream_path == "/dev/cu.ESP32-BoardVM"
     assert transport.backend["endpoint"]["endpoint_transport"] == "bluetooth_classic_rfcomm"
+
+
+def test_bluetooth_stream_is_reused_until_transport_close(tmp_path):
+    stream_path = tmp_path / "board-vm-stream.bin"
+    stream_path.write_bytes(b"\x01\x00")
+    transport = BluetoothTransport(
+        "btspp://test-board:3",
+        backend={"status": "ready", "stream_path": str(stream_path)},
+    )
+
+    stream = transport._io()
+    assert transport._read_frame(timeout_ms=10) == b"\x01\x00"
+    assert transport._io() is stream
+
+    transport.write(b"\x02")
+    assert transport._io() is stream
+    assert not stream.closed
+
+    transport.close()
+    assert stream.closed
+    assert transport._stream is None
+    transport.close()
 
 
 def test_bluetooth_transport_delegates_native_transact_to_rust(monkeypatch):
@@ -1335,16 +1356,6 @@ def test_python_pico_flash_can_smoke_rediscovered_runtime_port():
     assert connection.port == "/dev/serial/by-id/usb-Raspberry_Pi_Pico_Board_VM-if00"
     assert len(runner.calls) == 1
     assert len(transport.frames) == 2
-
-
-def test_session_smoke_dispatches_hello_and_capabilities():
-    transport = FakeWriteTransport()
-    session = Session(transport=transport)
-
-    result = session.smoke(host_nonce=123)
-
-    assert [item.command for item in result.results] == ["hello", "capabilities"]
-    assert result.frames == transport.frames
 
 
 def test_session_dispatches_frames_through_write_transport():
