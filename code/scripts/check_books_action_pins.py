@@ -23,6 +23,7 @@ ACTION = r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*"
 SHA = r"[0-9a-f]{40}"
 KEY = re.compile(r"^(?:- +)?([A-Za-z_][A-Za-z0-9_-]*):(?:\s+(.*))?$")
 USES = re.compile(r"(" + ACTION + r")@(" + SHA + r")\s+#\s*(v[0-9][A-Za-z0-9.-]*)\s*")
+SCALAR_HEADER = re.compile(r"[|>](?:[+-][1-9]?|[1-9][+-]?)?\s*(?:#.*)?")
 
 
 def reviewed_pins(document: dict) -> dict[str, dict]:
@@ -127,10 +128,17 @@ def check_workflow(text: str, document: dict) -> Counter:
             raise ValueError(
                 f"{label}: jobs/steps require conventional block mappings/lists"
             )
+        elif value.startswith(("|", ">")):
+            if SCALAR_HEADER.fullmatch(value) is None:
+                raise ValueError(f"{label}: unsupported block scalar header")
+            # In `- name: |`, the mapping key begins AFTER the dash and its
+            # spaces. A sibling `uses` aligns with that key. Measuring from
+            # the dash instead would hide the sibling as if it were content.
+            # KEY's capture position also handles extra spaces and indentless
+            # sequences without assuming the dash is always two columns wide.
+            block_indent = indent + entry.start(1)
         elif re.search(r"\buses\s*:", value, re.IGNORECASE):
             raise ValueError(f"{label}: flow/dynamic action syntax is unsupported")
-        elif re.fullmatch(r"[|>][1-9+-]*\s*(?:#.*)?", value):
-            block_indent = indent
     expected = Counter({action: pin["occurrences"] for action, pin in pins.items()})
     if found != expected:
         raise ValueError(

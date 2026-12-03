@@ -83,6 +83,66 @@ class BooksActionPins(unittest.TestCase):
 """
         self.assertEqual(sum(check(self.text + data, self.document).values()), 15)
 
+    def test_multiline_step_name_cannot_hide_sibling_action(self):
+        # A name may itself be a scalar body. Its real sibling `uses` starts
+        # at the name key, not at the earlier sequence dash column.
+        for header in (
+            "|",
+            ">",
+            "|-",
+            ">+",
+            "|2",
+            ">-2",
+            "|2+",
+            "| # uses: is comment data",
+        ):
+            for sequence_indent, dash_spaces in ((6, 1), (6, 3), (4, 1)):
+                key_indent = sequence_indent + 1 + dash_spaces
+                data = (
+                    "\n  fixture:\n    runs-on: ubuntu-latest\n    steps:\n"
+                    + " " * sequence_indent
+                    + "-"
+                    + " " * dash_spaces
+                    + "name: "
+                    + header
+                    + "\n"
+                    + " " * (key_indent + 2)
+                    + "ordinary display name\n"
+                    + " " * key_indent
+                    + "uses: other/unreviewed@"
+                    + "a" * 40
+                    + " # v1\n"
+                )
+                with (
+                    self.subTest(
+                        header=header, indent=sequence_indent, spaces=dash_spaces
+                    ),
+                    self.assertRaisesRegex(ValueError, "unreviewed"),
+                ):
+                    check(self.text + data, self.document)
+
+    def test_scalar_name_keeps_literal_uses_text_and_counts_approved_sibling(self):
+        data = (
+            "\n  fixture:\n    runs-on: ubuntu-latest\n    steps:\n"
+            "      - name: |\n"
+            "          uses: unreviewed/name-text@v1\n"
+            "        uses: " + self.reference + " # v7\n"
+        )
+        document = copy.deepcopy(self.document)
+        document["actions"][0]["occurrences"] += 1
+        self.assertEqual(sum(check(self.text + data, document).values()), 16)
+
+    def test_malformed_scalar_header_is_not_guessed(self):
+        for header in ("|22", "|0", ">--", "|+2-", "| unsupported"):
+            with (
+                self.subTest(header=header),
+                self.assertRaisesRegex(ValueError, "scalar"),
+            ):
+                check(
+                    self.text + "\n  fixture:\n    name: " + header + "\n",
+                    self.document,
+                )
+
     def test_unsupported_yaml_forms_cannot_hide_an_action(self):
         for data in (
             '      - "uses": ' + self.reference + " # v7",
