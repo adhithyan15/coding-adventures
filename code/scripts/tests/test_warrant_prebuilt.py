@@ -2083,6 +2083,32 @@ class WindowsJobCompletion(unittest.TestCase):
         self.assertFalse(result[6])
         self.assertTrue(job.terminated)
 
+    def test_observed_three_process_snapshot_refuses_with_image_error_five(self):
+        def query_image(_handle, _flags, _buffer, _length):
+            return 0
+
+        with mock.patch.object(
+            d174.ctypes, "get_last_error", return_value=5, create=True
+        ):
+            member_report, _calls, _kernel = self.member_image_report(query_image)
+        self.assertIn(
+            "pid=222 member=yes image_status=query_failed image=unavailable "
+            "image_error=5 state=running",
+            member_report,
+        )
+
+        with mock.patch.object(
+            d174, "_job_process_diagnostic", return_value=member_report
+        ) as diagnostic:
+            result, job, _process = self.run_windows_with_counts(
+                [(3, 1), (3, 0), (3, 0)]
+            )
+        self.assertIn("total=3 active=1", result[3] or "")
+        self.assertIn("image_error=5 state=running", result[3] or "")
+        self.assertFalse(result[6])
+        self.assertTrue(job.terminated)
+        diagnostic.assert_called_once()
+
     def test_member_snapshot_checks_job_membership_before_identity_or_state(self):
         class ProcessIds(ctypes.Structure):
             _fields_ = [

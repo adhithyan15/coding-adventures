@@ -533,7 +533,7 @@ time.sleep(60)
         sd = lease._P()
         api.check(
             api.ConvertStringSecurityDescriptorToSecurityDescriptorW(
-                f"O:{user}D:P(A;;FA;;;{user})(A;;DC;;;WD)", 1, ct.byref(sd), None
+                f"O:{user}D:P(A;;FA;;;{user})(A;;0x40;;;WD)", 1, ct.byref(sd), None
             ),
             "test ACL",
         )
@@ -542,8 +542,22 @@ time.sleep(60)
             api.mkdir(self.common, ct.byref(attrs))
         finally:
             api.LocalFree(sd)
+
+        # Read back the native ACL rather than assuming the SDDL token made the
+        # intended filesystem ACE.  FILE_DELETE_CHILD is 0x40; the SDDL token
+        # "DC" instead denotes the directory-service right 0x2.
+        handle = api.open(self.common, directory=True)
+        try:
+            owner, protected, aces = api.security(handle)
+            self.assertEqual(owner, user)
+            self.assertTrue(protected)
+            self.assertIn((0, 0, 0x40, "S-1-1-0"), aces)
+        finally:
+            api.close_handle(handle)
+
         with self.assertRaisesRegex(OSError, "namespace modification"):
-            self.acquire()
+            unexpected_owner = self.acquire()
+            self.addCleanup(unexpected_owner.close)
         self.assertEqual(list(self.common.iterdir()), [])
 
     def test_rejects_extra_read_ace_on_preexisting_lease_directory(self):
