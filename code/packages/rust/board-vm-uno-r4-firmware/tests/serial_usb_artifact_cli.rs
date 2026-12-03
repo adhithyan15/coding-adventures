@@ -545,6 +545,82 @@ fn print_only_plans_commands_without_running_tools_or_uploading() {
 }
 
 #[test]
+fn missing_port_smoke_refusals_do_not_run_unplanned_commands() {
+    let print_sandbox = OwnedSandbox::new();
+    let print_args = [
+        "--print-only",
+        "--smoke",
+        "--rustc",
+        print_sandbox.rustc.to_str().unwrap(),
+        "--target-dir",
+        print_sandbox.target_dir.to_str().unwrap(),
+        "--objcopy",
+        print_sandbox.objcopy.to_str().unwrap(),
+        "--arduino-cli",
+        print_sandbox.arduino_cli.to_str().unwrap(),
+    ];
+    let print_result = print_sandbox.invoke("print-only-missing-port", &print_args);
+    let print_status = print_result.status.code();
+    let print_stdout = String::from_utf8_lossy(&print_result.stdout).into_owned();
+    let print_stderr = String::from_utf8_lossy(&print_result.stderr).into_owned();
+    let print_records = print_sandbox.invocation_records();
+    let expected_resolver_records = vec![
+        invocation_record("rustup", &["which", "--toolchain", "stable", "rustc"]),
+        invocation_record("rustc", &["-vV"]),
+    ];
+    let print_refused = print_status == Some(2)
+        && print_stderr.contains("--port is required with --smoke")
+        && print_stderr.contains("usage:")
+        && print_stdout.is_empty()
+        && print_records == expected_resolver_records;
+    assert!(
+        print_refused,
+        "print-only missing-port refusal mismatch: status={print_status:?}, records={print_records:?}, stdout={print_stdout:?}, stderr={print_stderr:?}"
+    );
+    print_sandbox.assert_no_unexpected_files("print-only-missing-port");
+
+    let execute_sandbox = OwnedSandbox::new();
+    let execute_args = [
+        "--smoke",
+        "--rustc",
+        execute_sandbox.rustc.to_str().unwrap(),
+        "--target-dir",
+        execute_sandbox.target_dir.to_str().unwrap(),
+        "--objcopy",
+        execute_sandbox.objcopy.to_str().unwrap(),
+        "--arduino-cli",
+        execute_sandbox.arduino_cli.to_str().unwrap(),
+    ];
+    let execute_result = execute_sandbox.invoke_with_scenario(
+        "execute-missing-port",
+        &execute_args,
+        "execute",
+        "",
+        "sentinel-not-a-real-port",
+    );
+    let execute_status = execute_result.status.code();
+    let execute_stdout = String::from_utf8_lossy(&execute_result.stdout).into_owned();
+    let execute_stderr = String::from_utf8_lossy(&execute_result.stderr).into_owned();
+    let execute_records = execute_sandbox.invocation_records();
+    let expected_execute_records =
+        execute_sandbox.expected_orchestration_invocations(&["build", "objcopy"]);
+    let execute_refused = execute_records == expected_execute_records
+        && execute_status == Some(2)
+        && execute_stderr.contains("--port is required with --smoke")
+        && execute_stderr.contains("usage:")
+        && execute_stdout.contains("STAGE:build")
+        && execute_stdout.contains("STAGE:objcopy")
+        && !execute_stdout.contains("STAGE:smoke")
+        && !execute_stdout.contains("STAGE:forbidden-arduino-cli")
+        && !execute_stdout.contains("touch-arduino-bootloader");
+    assert!(
+        execute_refused,
+        "execution missing-port refusal mismatch: status={execute_status:?}, records={execute_records:?}, stdout={execute_stdout:?}, stderr={execute_stderr:?}"
+    );
+    execute_sandbox.assert_no_unexpected_files("execute-missing-port");
+}
+
+#[test]
 fn actual_cli_runs_owned_no_upload_stages_and_stops_on_failures() {
     let success_sandbox = OwnedSandbox::new();
     let success =
