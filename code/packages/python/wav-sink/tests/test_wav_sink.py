@@ -124,7 +124,7 @@ def test_validate_wav_path_extension() -> None:
 
 def test_validate_wav_path_base_dir() -> None:
     with tempfile.TemporaryDirectory() as tmp_dir:
-        tmp_path = Path(tmp_dir)
+        tmp_path = Path(tmp_dir).resolve()
         base = tmp_path / "audio_root"
         base.mkdir()
 
@@ -155,7 +155,7 @@ def test_validate_wav_path_base_dir() -> None:
 
 def test_validate_wav_path_symlinks() -> None:
     with tempfile.TemporaryDirectory() as tmp_dir:
-        tmp_path = Path(tmp_dir)
+        tmp_path = Path(tmp_dir).resolve()
         f = tmp_path / "test.wav"
         f.touch()
 
@@ -196,7 +196,7 @@ def test_validate_wav_path_symlinks() -> None:
 
 def test_validate_wav_path_existence() -> None:
     with tempfile.TemporaryDirectory() as tmp_dir:
-        tmp_path = Path(tmp_dir)
+        tmp_path = Path(tmp_dir).resolve()
         non_existent = tmp_path / "nonexistent.wav"
 
         with raises(FileNotFoundError, match="does not exist"):
@@ -358,7 +358,7 @@ def test_to_wav_bytes_unbounded_limits() -> None:
 def test_write_and_read_wav_roundtrip() -> None:
     pcm = PCMBuffer((0, 100, -100, 32767, -32768), PCMFormat(sample_rate_hz=44_100.0))
     with tempfile.TemporaryDirectory() as tmp_dir:
-        tmp_path = Path(tmp_dir)
+        tmp_path = Path(tmp_dir).resolve()
         wav_path = tmp_path / "test_roundtrip.wav"
 
         written_path = write_wav(wav_path, pcm)
@@ -374,7 +374,7 @@ def test_write_and_read_wav_roundtrip() -> None:
 def test_write_wav_rejects_non_regular_file() -> None:
     pcm = PCMBuffer((0,), PCMFormat(sample_rate_hz=8.0))
     with tempfile.TemporaryDirectory() as tmp_dir:
-        wav_path = Path(tmp_dir) / "test_non_reg.wav"
+        wav_path = Path(tmp_dir).resolve() / "test_non_reg.wav"
 
         class MockNonRegStat:
             st_mode = stat.S_IFDIR
@@ -388,7 +388,7 @@ def test_write_wav_rejects_non_regular_file() -> None:
 
 def test_read_wav_rejects_non_regular_file() -> None:
     with tempfile.TemporaryDirectory() as tmp_dir:
-        wav_path = Path(tmp_dir) / "test_read_non_reg.wav"
+        wav_path = Path(tmp_dir).resolve() / "test_read_non_reg.wav"
         wav_path.touch()
 
         class MockNonRegStat:
@@ -403,7 +403,7 @@ def test_read_wav_rejects_non_regular_file() -> None:
 
 def test_read_wav_hostile_file_sizes() -> None:
     with tempfile.TemporaryDirectory() as tmp_dir:
-        tmp_path = Path(tmp_dir)
+        tmp_path = Path(tmp_dir).resolve()
         tiny_wav = tmp_path / "tiny.wav"
         tiny_wav.write_bytes(b"RIFFshort")
         with raises(ValueError, match="smaller than RIFF header"):
@@ -425,7 +425,7 @@ def test_read_wav_hostile_file_sizes() -> None:
 
 def test_read_wav_rejects_payload_overflow() -> None:
     with tempfile.TemporaryDirectory() as tmp_dir:
-        wav_path = Path(tmp_dir) / "overflow.wav"
+        wav_path = Path(tmp_dir).resolve() / "overflow.wav"
         wav_path.write_bytes(b"x" * 50)
 
         class MockFile:
@@ -454,7 +454,7 @@ def test_splitmix64_pbt_roundtrip() -> None:
     sample_rates = [8000.0, 11025.0, 16000.0, 22050.0, 44100.0, 48000.0, 96000.0]
 
     with tempfile.TemporaryDirectory() as tmp_dir:
-        tmp_path = Path(tmp_dir)
+        tmp_path = Path(tmp_dir).resolve()
         for iteration in range(30):
             sr = sample_rates[rng.next_int(0, len(sample_rates) - 1)]
             sample_count = rng.next_int(1, 500)

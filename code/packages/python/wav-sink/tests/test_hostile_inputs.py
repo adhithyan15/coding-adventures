@@ -132,7 +132,7 @@ class TestCwe22PathAndSymlinkSafety:
 
     def test_rejects_bytes_pathlike_and_oversized_paths(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:
-            tmp_path = Path(tmp_dir)
+            tmp_path = Path(tmp_dir).resolve()
             with raises(TypeError, match="resolve to str"):
                 validate_wav_path(_BytesPathLike())  # type: ignore[arg-type]
             with raises(TypeError, match="resolve to str"):
@@ -150,7 +150,7 @@ class TestCwe22PathAndSymlinkSafety:
 
     def test_rejects_symlink_and_directory_on_write_and_read(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:
-            tmp_path = Path(tmp_dir)
+            tmp_path = Path(tmp_dir).resolve()
             d = tmp_path / "dir.wav"
             d.mkdir()
             pcm = PCMBuffer((0,), PCMFormat(sample_rate_hz=8.0))
@@ -169,7 +169,7 @@ class TestCwe22PathAndSymlinkSafety:
 
     def test_rejects_ntfs_junction_and_relative_ancestor_symlink(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_dir:
-            tmp_path = Path(tmp_dir)
+            tmp_path = Path(tmp_dir).resolve()
             pcm = PCMBuffer((0,), PCMFormat(sample_rate_hz=8.0))
             sub = tmp_path / "sub"
             sub.mkdir()

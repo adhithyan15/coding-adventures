@@ -59,7 +59,7 @@ def test_pbt_wav_bytes_and_disk_roundtrip_under_base_dir() -> None:
     span = PCM16_MAX - PCM16_MIN + 1
 
     with tempfile.TemporaryDirectory() as tmp_dir:
-        tmp_path = Path(tmp_dir)
+        tmp_path = Path(tmp_dir).resolve()
         for idx in range(25):
             sr = rates[rng.bounded(len(rates))]
             count = rng.bounded(300)
