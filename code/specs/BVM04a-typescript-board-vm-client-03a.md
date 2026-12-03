@@ -89,6 +89,9 @@ then verifies the matching response type, response flag, request ID, selected
 version, and echoed host nonce. `ping(nonce)` similarly requires a matching
 PONG. A request ID is nonzero and wraps without using zero. Only one request
 may be in flight; a concurrent request fails immediately with a typed error.
+The in-flight guard covers the full public operation: response identity and
+typed payload validation, plus synchronous session failure closure. A malformed
+or mismatched PONG must close the session before another request can write.
 The API validates both inbound and outbound payloads against the negotiated
 maximum.
 
