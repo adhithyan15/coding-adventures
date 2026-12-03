@@ -358,7 +358,48 @@ not by hand.
    equivalent. This PF spec alone does not certify the site, publish an
    artifact, or make a deployment claim.
 
-## 8. Explicit non-goals
+## 8. Staged implementation boundary
+
+The first implementation slice is a native Rust crate at
+`code/packages/rust/board-vm-browser`. Its public API is
+`BrowserBoard::new()`, `BrowserBoard::run_blink(instruction_budget: u16)`, and
+`BrowserBoard::reset()`, with typed `DemoError` and bounded `DemoReport`
+values and public `DemoEvent` records. Export named limits for the 512-byte
+program, stack 8, handles 8, 256-byte decoded payload, 768-byte encoded frame,
+1,000-instruction RUN budget, and 24 returned trace records. `DemoError` uses
+fixed variants and carries no arbitrary source/error text. It depends on the
+real `board-vm-client`, `board-vm-host`,
+`board-vm-loopback`, `board-vm-runtime`, and `board-vm-protocol` crates; the
+loopback's existing `board-vm-ir` dependency remains the bytecode validator.
+The stage uses no browser binding or platform export. It establishes the
+protocol adapter, cleanup semantics, and native behavior oracle before any
+WASM or page integration exists.
+
+This native stage must check every budget from 1 through 1,000 against an
+independent 11-instruction blink-loop phase model: GPIO-open is instruction 3;
+within each loop the high write/sleep and low write/sleep occur at one-based
+offsets 3, 5, 8, and 10. It checks instruction count, normalized event count,
+the sum of virtual sleep durations, and token close behavior. Budgets 1 and 2
+must not claim an open or close; budget 3 and above must observe one real
+close after the reviewed runtime cleanup prerequisite. Fresh board, repeated
+same-board, and reset behavior are separate cases. Frame admission is tested
+through the actual native adapter before the loopback dispatch boundary.
+
+On errors, the adapter attempts protocol STOP when a session exists. It may
+return a successful stopped report only after STOP reports `Stopped` and the
+HAL close events for all live tokens are observed. Failed cleanup returns a
+typed error, preserves the live in-memory session for a later reset attempt,
+and never emits a successful stopped report. `reset()` performs and verifies
+the same cleanup before replacing the board/client; if it cannot prove
+cleanup, it retains the current session and returns an error.
+
+Later stages are separate acceptance gates: (B) the target-resolved WASM
+producer, manifest, binary-section/import checks, and source mutants; (C) the
+same-origin worker, actual-browser CSP/network tests, cancellation, and static
+portfolio embedding; (D) hosted page/worker response-header observation. The
+native crate alone earns no WASM, browser, site, or hosted-demo claim.
+
+## 9. Explicit non-goals
 
 - Replacing, merging with, or changing the terminal `sim://` endpoint (PF-047a).
 - Replacing or duplicating the TCP virtual-board server used by SDK tests.
