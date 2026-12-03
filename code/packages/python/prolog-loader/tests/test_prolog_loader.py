@@ -2,10 +2,18 @@
 
 from __future__ import annotations
 
+import inspect
+import io
 import os
+import re
+import tempfile
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
-import pytest
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from logic_engine import (
     Atom,
     Compound,
@@ -57,6 +65,52 @@ from prolog_loader import (
     run_initialization_goals,
     run_prolog_initialization_goals,
 )
+
+
+class _CaptureFixture:
+    """Minimal stdout/stderr capture helper replacing ``pytest.CaptureFixture``."""
+
+    def __init__(self, out_buf: io.StringIO, err_buf: io.StringIO) -> None:
+        self._out = out_buf
+        self._err = err_buf
+
+    def readouterr(self) -> SimpleNamespace:
+        out = self._out.getvalue()
+        err = self._err.getvalue()
+        self._out.seek(0)
+        self._out.truncate(0)
+        self._err.seek(0)
+        self._err.truncate(0)
+        return SimpleNamespace(out=out, err=err)
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _parametrize(
+    argnames: str | tuple[str, ...],
+    argvalues: Iterable[Any],
+) -> Callable[[Callable[..., None]], Callable[..., None]]:
+    cases = list(argvalues)
+
+    def _decorator(fn: Callable[..., None]) -> Callable[..., None]:
+        fn._parametrize = (argnames, cases)  # type: ignore[attr-defined]
+        return fn
+
+    return _decorator
 
 
 class TestVersion:
@@ -133,7 +187,7 @@ class TestPrologLoader:
     def test_load_prolog_source_rejects_tracked_but_unimplemented_dialects(
         self,
     ) -> None:
-        with pytest.raises(ValueError, match="does not have an implemented loader"):
+        with _raises(ValueError, match="does not have an implemented loader"):
             load_prolog_source("parent(homer, bart).\n", dialect="gnu")
 
     def test_load_swi_source_collects_module_metadata(self) -> None:
@@ -215,7 +269,7 @@ class TestPrologLoader:
         assert run_initialization_goals(loaded) == State()
 
     def test_load_swi_source_raises_for_invalid_term_expansion_output(self) -> None:
-        with pytest.raises(
+        with _raises(
             PrologExpansionError,
             match=r"term expansion produced invalid clause term: 42",
         ):
@@ -300,7 +354,7 @@ class TestPrologLoader:
     def test_run_initialization_goals_raises_for_failed_startup_goals(self) -> None:
         loaded = load_iso_prolog_source(":- initialization(missing_goal).\n")
 
-        with pytest.raises(
+        with _raises(
             PrologInitializationError,
             match=r"initialization directive 1 failed: missing_goal",
         ):
@@ -381,7 +435,7 @@ class TestPrologLoader:
             """,
         )
 
-        with pytest.raises(ValueError, match="query module missing"):
+        with _raises(ValueError, match="query module missing"):
             rewrite_loaded_prolog_query(
                 project,
                 parse_swi_query("?- anything."),
@@ -710,7 +764,7 @@ class TestPrologLoader:
             """,
         )
 
-        with pytest.raises(
+        with _raises(
             ValueError,
             match=r"module qualification references unknown module missing",
         ):
@@ -758,7 +812,7 @@ class TestPrologLoader:
             r"use_module file target .*helper\.pl "
             r"must load a module/2 declaration"
         )
-        with pytest.raises(
+        with _raises(
             ValueError,
             match=expected_message,
         ):
@@ -805,7 +859,7 @@ class TestPrologLoader:
             encoding="utf-8",
         )
 
-        with pytest.raises(
+        with _raises(
             ValueError,
             match=r"included file .*helpers\.pl must not declare module/2",
         ):
@@ -820,7 +874,7 @@ class TestPrologLoader:
         first_path.write_text(":- include('second.pl').\n", encoding="utf-8")
         second_path.write_text(":- include('first.pl').\n", encoding="utf-8")
 
-        with pytest.raises(
+        with _raises(
             ValueError,
             match=r"circular include detected at .*first\.pl",
         ):
@@ -878,7 +932,7 @@ class TestPrologLoader:
 class TestPrologGoalAdapter:
     """The shared adapter should translate common Prolog builtin shapes."""
 
-    @pytest.mark.parametrize(
+    @_parametrize(
         "goal",
         [
             relation("var", 1)(atom("X")),
@@ -1705,7 +1759,7 @@ class TestPrologGoalAdapter:
 
     def test_adapt_prolog_goal_rewrites_standard_streams(
         self,
-        capsys: pytest.CaptureFixture[str],
+        capsys: _CaptureFixture,
     ) -> None:
         parsed = parse_swi_query(
             "?- set_input(user_input), "
@@ -2638,3 +2692,94 @@ class TestPrologGoalAdapter:
 
         assert isinstance(adapt_prolog_goal(current_goal), FreshExpr)
         assert isinstance(adapt_prolog_goal(property_goal), FreshExpr)
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def _invoke_with_fixtures(
+    cls: type[Any],
+    method_name: str,
+    extra_args: tuple[Any, ...] = (),
+) -> None:
+    method = getattr(cls(), method_name)
+    params = [p for p in inspect.signature(method).parameters if p != "self"]
+    needs_tmp = "tmp_path" in params
+    needs_cap = "capsys" in params
+    kwargs: dict[str, Any] = {}
+    if needs_tmp and needs_cap:
+        out_buf = io.StringIO()
+        err_buf = io.StringIO()
+        with (
+            tempfile.TemporaryDirectory() as td,
+            redirect_stdout(out_buf),
+            redirect_stderr(err_buf),
+        ):
+            kwargs["tmp_path"] = Path(td)
+            kwargs["capsys"] = _CaptureFixture(out_buf, err_buf)
+            method(*extra_args, **kwargs)
+    elif needs_tmp:
+        with tempfile.TemporaryDirectory() as td:
+            kwargs["tmp_path"] = Path(td)
+            method(*extra_args, **kwargs)
+    elif needs_cap:
+        out_buf = io.StringIO()
+        err_buf = io.StringIO()
+        with redirect_stdout(out_buf), redirect_stderr(err_buf):
+            kwargs["capsys"] = _CaptureFixture(out_buf, err_buf)
+            method(*extra_args, **kwargs)
+    else:
+        method(*extra_args)
+
+
+def build_suite() -> Suite:
+    """Collect all prolog-loader tests into a deterministic ``Suite``."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("Test") and isinstance(obj, type):
+            for method_name, member in obj.__dict__.items():
+                if not (method_name.startswith("test_") and callable(member)):
+                    continue
+                param = getattr(member, "_parametrize", None)
+                if param is None:
+
+                    def _call(
+                        cls: type[Any] = obj, m: str = method_name
+                    ) -> None:
+                        _invoke_with_fixtures(cls, m)
+
+                    suite.add(f"{obj.__name__}.{method_name}", _wrap(_call))
+                else:
+                    argnames, cases = param
+                    multi = isinstance(argnames, (tuple, list)) or (
+                        isinstance(argnames, str) and "," in argnames
+                    )
+                    for idx, case in enumerate(cases):
+                        args = tuple(case) if multi else (case,)
+
+                        def _call_p(
+                            cls: type[Any] = obj,
+                            m: str = method_name,
+                            a: tuple[Any, ...] = args,
+                        ) -> None:
+                            _invoke_with_fixtures(cls, m, a)
+
+                        suite.add(
+                            f"{obj.__name__}.{method_name}-{idx}",
+                            _wrap(_call_p),
+                        )
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

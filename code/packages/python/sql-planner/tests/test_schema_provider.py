@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 
 from sql_planner import InMemorySchemaProvider, SchemaProvider, UnknownTable
 
@@ -20,7 +20,7 @@ class TestColumns:
 
     def test_unknown_table_raises(self) -> None:
         sp = InMemorySchemaProvider({"users": ["id"]})
-        with pytest.raises(UnknownTable) as ei:
+        with raises(UnknownTable) as ei:
             sp.columns("nope")
         assert ei.value.table == "nope"
 
