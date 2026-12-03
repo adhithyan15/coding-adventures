@@ -4,8 +4,9 @@
 Board VM lane credit is authorized by this document.
 
 **Purpose:** choose the next small generic TypeScript v2 runner increment after
-the S7b binding parser/kit: turn one already-resolved host export into a
-type-checked Warrant subject call. The operation shape is useful for the
+the S7b binding parser/kit: turn a parser-owned binding token, a loader-minted
+corpus context and one already-resolved host export into a type-checked Warrant
+subject call. The operation shape is useful for the
 canonical Board VM CRC operation (`Bytes -> U16`), while this increment remains
 independent of Board VM and does not execute a Board VM export.
 
@@ -57,27 +58,50 @@ not a TypeScript runner. Neither PR implements the S7b subject/session path.
 
 Add one production module, `typescript/warrant-corpus/src/v2/subject.ts`, with a
 small, opaque `V2Subject` call wrapper. It receives a normalized binding minted
-by the S7b parser/validator, the already-validated `V2Corpus` type/signature
-metadata, and a map of actual callable exports supplied by the later session
-loader. It does not discover exports, read paths, import modules, read fixture
-files, schedule cases, or write a manifest.
+by the S7b parser/validator, the exact `V2Corpus` object returned by the
+loader, a host description, and a map of pre-resolved callable exports supplied
+by the later session loader. It obtains types and raw operation metadata only
+through the private loader snapshot. It does not discover exports, read paths,
+import modules, read fixture files, schedule cases, or write a manifest.
 
-The initial supported signature subset is deliberately the plain value path
-needed for useful first calls: `Bool`, fixed-width integer types, `Nat`, `Int`,
-`Bytes`, `Bytes<N>`, and tuples composed of those values where the lane's
-implemented levels permit them; operations have no `Result` return, no mapped
-errors, no `inout`, and no `fresh` requirement. Unsupported live operation
-metadata is a harness refusal before any case runs. A missing IR level is
-handled by `loadV2Corpus` as `not-live` under VER04r §4.1 and §16.18; the
-adapter must not silently widen `IMPLEMENTED_LEVELS` or compile missing-level
-types.
+This is deliberately a first call-path slice, not a complete S7b lane. Its
+parameter types are scalar `Bool`, `U8`, `U16`, `U32`, `U64`, `I8`, `I16`,
+`I32`, `I64`, `Nat`, and unsized `Bytes`; its result types are `Bool`, the
+integer types, and `Nat`. `Bytes` input and `U16` output cover the canonical
+CRC operation shape. `Int` is
+forbidden recursively in op signatures by VER04r §2.1 and R105; model-only
+`Int` support is irrelevant to this adapter.
+`Nat` is a `bigint` in `0..=2^64-1`, as the current v2 value codec specifies.
+Operations in this slice have no `Result` return or mapped error, no `inout`,
+no `fresh`, and no `ensures`. The adapter supports no named `width_params`,
+literal-width `Bytes<N>`, or runtime-width argument. Any `args=` or `ret=` binding
+override must equal the single canonical TypeScript representation below. A valid
+binding using other legal v2 features remains valid Warrant data, but this
+partial adapter reports a setup refusal before any case; it must not relabel
+that refusal `BindingInvalid` or as a v2 case outcome. Missing IR levels remain
+`not-live` under VER04r §4.1 and §16.18; the adapter never widens
+`IMPLEMENTED_LEVELS`.
+
+The supported host mapping is closed for this increment: `Bool` is primitive
+`boolean`; unsigned and signed 8-, 16- and 32-bit integers are integral
+`number`s in their exact mathematical ranges; `U64` and `I64` are `bigint`s in
+their exact ranges; `Nat` is `bigint` in `0..=2^64-1`; `Bytes` is accepted
+only as an input and is a same-realm built-in `Uint8Array`. Byte results,
+`Bytes<N>`, `Tuple`, `Option`, `Result`, records,
+variants, lists, named widths and `Int` are outside this increment's
+subject-call subset. A representation that differs from this mapping is a
+setup refusal, not a coercion. For `number`, require a finite integer in the
+exact signed or unsigned width range and reject negative zero. For `bigint`,
+require the exact `U64`, `I64`, or `Nat` bound. For `Bytes`, require the
+same-realm built-in `Uint8Array` with a fixed ordinary `ArrayBuffer`, a live
+view, and at most 4096 bytes.
 
 The proposed API is intentionally small and cannot be called with a forged
-binding or caller-built signature:
+binding, corpus identity, or caller-built signature:
 
 ```ts
 export interface V2Subject {
-  call(op: string, args: readonly Value[], width?: number): Value;
+  call(op: string, args: readonly Value[]): Value;
   callsTo(op: string): number;
 }
 
@@ -85,31 +109,108 @@ export function makeV2Subject(
   binding: ParsedV2Binding,
   corpus: V2Corpus,
   host: V2BindingHost,
-  exports: ReadonlyMap<string, (...args: unknown[]) => unknown>,
+  exports: Map<string, unknown>,
 ): V2Subject;
 ```
 
 `ParsedV2Binding` is the opaque parser-owned token defined by BVM11e. The
-factory revalidates it against the already-validated corpus and runtime host
-description, snapshots the resulting normalized data into private state, and
-validates export completeness before the first call. It returns an opaque
-wrapper. `V2BindingHost` is the shape defined by BVM11e. The export map is
-keyed by Warrant op name and is made only after the future source resolver has
-verified the binding's declared `export=` names. It is not a second binding
-registry.
+factory accepts only the exact `V2Corpus` object returned by `loadV2Corpus`
+and the exact parser-owned binding token. `V2Corpus` is a mutable public object
+and its public `Program` maps are not trusted input. At load time,
+`loadV2Corpus` must snapshot the strict-JSON parsed raw `module`, `types`, and
+`ops` from `corpus.json` before `readOp` transforms the op rows—including
+`width_params`, `fresh`, `inout`, `ensures` and other metadata that `readOp`
+does not retain—into a deeply frozen, plain-data private record. The existing
+corpus checks still apply, and the S7b binding-context preflight validates the
+fields it consumes; the snapshot alone does not certify ignored metadata. The
+snapshot copy is made only after the existing
+16 MiB `corpus.json` cap and is bounded by that input's validated structure; it
+does not repeatedly clone the full document. A module-private `WeakMap` keys
+that snapshot by the exact returned `V2Corpus` identity. An internal accessor used only by
+`src/v2/subject.ts` rejects a copied, forged, or unrelated corpus object with a
+fixed `BindingArgumentError`; it never reconstructs the raw metadata from
+caller-visible `part.program.ops`, `levels`, or suite records. It also never
+accepts caller-built signatures. The parser validator receives this private
+raw `{types, ops}` context and the runtime host description before the subject
+wrapper is constructed. It creates a private invocation schema from that raw
+snapshot and keeps any derived `TypeTable`, operation signatures and counters
+in module-private state; it does not read the caller-visible `Program` maps.
+The wrapper exposes no metadata objects or mutable maps.
 
-For each call, the wrapper checks arity and any declared width, converts the
-canonical Warrant values to the lane host forms, invokes exactly the resolved
-export once with no receiver, checks the returned host value against the
-declared Warrant result type without coercion, and converts it back to a
-canonical `Value`. In particular, `Bytes`/`Bytes<N>` arguments are fresh copies
-so host mutation cannot alter evaluator-owned bytes; a `U16` host value is a
-finite integer in `0..65535`, not a rounded, wrapped, or string-coerced value.
-The call counter increments at the invocation boundary and is queryable per
-op. A wrong type or value uses the existing `type-mismatch` failure id; an
-unmapped throw uses `unexpected-error` from VER04i §6.2. Neither is converted
-to a success value. This slice adds no new Warrant refusal reason or manifest
-field.
+`V2BindingHost` has the shape defined by BVM11e. In this slice the caller
+supplies a trusted host description and a pre-resolved in-process `Map` of
+export names to values. This is an explicit assumption for this internal
+adapter seam: the factory can check that each normalized `export=` resolves to
+a callable value, but it cannot prove that a name came from the declared
+`import` or `source` path. The later S7b source resolver must establish that
+provenance. The factory reads the map through the built-in `Map` entry
+operation captured by the module, not caller-overridden map methods,
+snapshots each required callable, and resolves by the actual normalized
+`export=` name. Two ops may
+name the same export and receive the same callable where the binding contract
+allows it; the map is not keyed by op and is not a second binding registry.
+Before returning, the factory checks `lane == "typescript"`,
+`binding.module == snapshot.module`, total binding coverage, and callable
+resolution for every normalized export. It records the support status of each
+op in private state but does not reject a whole mixed corpus merely because an
+unreached op uses a feature outside this first-call subset. Before an op is
+invoked, `call` checks that op against the subset; an unsupported op fails
+before the counter changes. A future session cannot write a passing manifest
+after such a failure. This lets a test exercise one supported op in a real
+committed corpus that also declares `Result` operations without pretending the
+partial wrapper implements them. The factory returns an opaque wrapper with
+its own copied context and call counters.
+
+The API error boundary is closed and does not add a Warrant result code:
+
+- Invalid JavaScript arguments, a forged `ParsedV2Binding`, a non-loader
+  `V2Corpus`, an overridden/non-Map export container, an unknown `call` op,
+  invalid canonical argument values, or `callsTo` on an unknown op raise the
+  fixed non-echoing `BindingArgumentError` before invoking the subject.
+- A valid binding/corpus/host combination whose called operation uses an unsupported
+  byte results, `Bytes<N>`, `Tuple`, `Result`, `Option`, data type, named width, `inout`,
+  `fresh`, `ensures`, or representation raises a fixed non-echoing
+  `SubjectSetupError` with the closed code `unsupported-contract`. Missing or
+  non-callable values for a normalized export name are setup errors with code
+  `export-resolution`; they
+  are not `BindingInvalid` because the binding file may be valid while the
+  supplied pre-resolved module is wrong.
+- After invocation, an invalid returned value is the existing
+  `type-mismatch`; a throw of any value, including a string or non-Error, is
+  `unexpected-error`. Those failures count one call. A known bound op not yet
+  called has count zero. The factory snapshots the export map, so later map
+  changes do not change which function is invoked.
+
+`BindingArgumentError` and `SubjectSetupError` are harness/API errors. They
+must never be returned as a v2 kit outcome or relabeled as one of the 39
+`v2-binding` file reasons. No path, input text, map key, or thrown payload is
+included in their messages.
+
+For each call, the wrapper checks that the op is bound and the argument list is
+a dense, exact-arity array of parameter values, using own data values without
+calling caller-defined getters or array methods. Caller misuse, an unknown op,
+or an invalid canonical argument raises a fixed, non-echoing
+`BindingArgumentError` before
+the counter changes. For each bytes parameter it validates a genuine, live,
+fixed-backing `Uint8Array` with a maximum length of 4096 **before copying**;
+resizable and shared backing stores, detached views, proxies and other typed
+array classes are refused. Each bytes argument gets its own copy, so two
+parameters that refer to the same input view still receive distinct host
+buffers. Each argument copy is independent of the canonical Warrant value and
+of other arguments.
+
+The wrapper then invokes exactly the resolved export once with no receiver.
+The per-op counter advances only at this invocation boundary. Returned values
+are checked against their declared host representation without coercion and
+copied into canonical values. A wrong host result uses
+`type-mismatch`; a synchronous throw of any value uses `unexpected-error` from
+VER04i §6.2. Both failures count the one invocation. A genuine returned native
+`Promise` is not awaited: the wrapper attaches a rejection sink through a
+captured intrinsic and reports `type-mismatch`; it does not read or invoke a
+caller-defined `.then` property. An invalid argument or a refusal before
+calling the export leaves the count unchanged. `callsTo` returns zero only for
+a known bound op that has not yet run; an unknown op is `BindingArgumentError`.
+No new Warrant refusal reason or manifest field is added.
 
 The API is a call wrapper, not a case runner: the later session compares its
 return value and `callsTo` result with corpus expectations. No call outcome is
@@ -117,40 +218,68 @@ persisted here.
 
 ## 3. Tests and falsification controls
 
-Tests exercise the public `makeV2Subject` API from the package's existing v2
-test suite. They do not add a second CLI, harness, fixture registry, corpus, or
-Warrant evaluator. The controls use small deterministic test exports and
-spec-authored local signatures so they test the production adapter seam rather
-than copied test logic.
+Tests exercise `makeV2Subject` and the loader-minted context from the package's
+existing v2 test suite. They do not add a second CLI, runner, fixture
+registry, corpus, or Warrant evaluator. Context/identity tests load the
+committed `ct-compare-warrant-v2` corpus through `loadV2Corpus`; they then
+mutate public `V2Corpus` fields and `Program` maps and show that the private
+snapshot and subject call remain based on the bytes that were loaded. A spread
+copy or caller-built `V2Corpus` and a forged parser token must fail before any
+call. The committed corpus also supplies metadata counterexamples: `eq_fixed`
+has a named `width_params` entry, while `select_bytes` has `fresh: true` and a
+`Result` return, despite `readOp` not retaining those fields. Those operations
+must fail as unsupported before invocation; `eq` and `eq_u64` exercise
+supported calls. The call controls use small deterministic test exports, but
+signatures and metadata come from an actual loaded corpus, not a test-built
+`Program`. The test binding is formed in memory from the package's committed
+v1 binding bytes with only the required v2 `depth` and `levels` directives;
+there is no second checked-in binding or registry.
 
 Required positive cases:
 
 - A real function is invoked once per `call`; `callsTo` distinguishes zero,
   one, and repeated calls.
-- A `Bytes -> U16` export receives the exact input bytes in order and its
-  integer result is returned as a canonical `Value`.
-- The wrapper accepts exactly the host representations required by VER04r
-  §7.2–§7.3 and rejects invalid ranges, wrong arity, wrong widths, non-integer
-  numbers, `NaN`, infinities, `-0` where the representation forbids it, and
-  wrong result shapes without coercion.
+- The `ct-compare` `eq` operation receives the exact `Bytes` inputs in order
+  and its Boolean result is returned as a canonical `Value`; `eq_u64` exercises
+  the `bigint` host representation.
+- A map entry is selected by the normalized export name, not the Warrant op
+  name. The committed `ct-compare` binding's `eq` operation calls `ctEq`; a
+  decoy under the `eq` key remains unused. Two ops naming one export resolve
+  to the same captured callable.
+- The wrapper accepts exactly the closed representations above and rejects
+  invalid numeric ranges, wrong arity, sparse or proxied argument arrays,
+  non-integer numbers, `NaN`, infinities, forbidden `-0`, over-limit,
+  resizable, shared, detached or wrong-class byte views, and wrong result
+  shapes without coercion.
 - Host mutation of a copied byte argument does not mutate the canonical input
-  held by the caller; mutating input after a previous call cannot change that
-  call's result or retained metadata.
+  held by the caller; two byte parameters referencing one input arrive as two
+  independent buffers. Post-load mutation of public corpus maps does not
+  change the private binding snapshot.
 
 Required named semantic negative controls:
 
-- A deterministic test export for a `Bytes -> U16` probe is compared with
-  independently pinned expected results. A test-local wrong export that flips
-  one result bit disagrees on the same public adapter path; the observed call
-  count remains one. This is a test-local adapter falsification control, not a
-  claim that the Board VM export ran.
+- A deterministic test export for `Bytes -> Bool` is compared with
+  independently pinned equality results. A test-local wrong export that flips
+  the Boolean disagrees on the same public adapter path; an export-side
+  witness independently records one invocation. This is a test-local subject
+  falsification control, not an adapter mutant or a claim that the Board VM
+  export ran.
 - An adapter mutant that passes the caller's original `Uint8Array` rather than
   a copy is caught by a host function that mutates its input and by a post-call
   assertion over the original canonical bytes.
-- An adapter mutant that skips the subject call is caught by a required call
-  count assertion, even if a cached or hard-coded expected result is returned.
-- A result mutant that coerces a fractional or out-of-range `number` into a
-  `U16` is caught by the named invalid-result case.
+- An adapter mutant that skips the subject call but increments its own counter
+  is caught by the independently observed export-side witness (a private
+  closure count plus call log), even if a cached or hard-coded expected result
+  is returned.
+- A result mutant that coerces a non-Boolean value into a Boolean is caught by
+  the named invalid-result case. The exact `Bytes -> U16` range check remains
+  a required later CRC-adopter test against its canonical shared corpus; this
+  generic adapter slice does not claim that check has been exercised.
+- A thrown string or non-Error is `unexpected-error`; an invalid return is
+  `type-mismatch`; both increment the counter exactly once. Bad arguments and
+  unsupported op metadata leave it at zero. A returned native Promise,
+  including a rejected Promise, is not awaited, yields `type-mismatch`, and
+  cannot leave an unhandled rejection; a hostile `.then` getter is never read.
 
 Each control must fail when its corresponding deliberately wrong adapter rule
 is enabled in an isolated test copy and pass with production code. Controls
