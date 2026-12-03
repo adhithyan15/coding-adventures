@@ -7,8 +7,9 @@
   the protocol-owned recursive tree and the locked Warrant generator source
   dependencies as typed trees for the matching native consumers.
 - Route the six CRC/IR TFV fixture and generated-copy files through the shared
-  `rust/warrant-grammar` compatibility provider, with exact-path selection and
-  real provider-hash regressions. The declared Board VM provider routes and
-  tested paths are scoped to these adopters and inputs; this entry does not
+  `rust/warrant-grammar` compatibility provider, with exact-path selection
+  compiled into production code and real provider-hash regressions. The
+  declared Board VM provider routes and tested paths are scoped to these
+  adopters and inputs; this entry does not
   claim a repository-wide inventory of every Warrant consumer or external
   input.
