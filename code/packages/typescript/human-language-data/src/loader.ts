@@ -33,6 +33,7 @@
 // Those are not ledgers and have no sharded form.
 
 import { readFileSync, readdirSync, existsSync } from "node:fs";
+import { scanFontDeclarations } from "./font-declarations.js";
 import { readFile } from "node:fs/promises";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -1531,7 +1532,7 @@ export function loadBookFonts(root = defaultCurriculumRoot()): {
     // `cover.has`. The write side only accepts `.ttf`/`.otf`; the READ side had
     // no such filter, and that asymmetry was the bug.
     const scriptFonts: Record<string, Set<number>> = Object.create(null);
-    for (const [, file] of preamble.matchAll(/\\newfontfamily\\\w+\s*(?:\[[^\]]*\])?\s*\{([^}]*)\}/g)) {
+    for (const { file } of scanFontDeclarations(preamble)) {
       const name = file.trim();
       if (!name.endsWith(".ttf") && !name.endsWith(".otf")) continue;
       let cover = fontCache.get(name);

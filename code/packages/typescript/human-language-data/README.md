@@ -447,3 +447,12 @@ by piece" source) is authored incrementally, one script at a time, starting with
 Telugu/Kannada/Malayalam/Gurmukhi. This package reads whatever is present and
 degrades gracefully (coverage checks become warnings, then errors once a script
 file declares itself complete).
+
+## Static book font declarations
+
+The font loader and glyph wrapper reader share a forward-only scanner for
+static fontspec family declarations. Malformed or unsupported declarations
+refuse measurement with an offset diagnostic. Unknown referenced font coverage
+is reported as `unmeasuredFontUses` and `unmeasuredFonts`; it cannot print the
+healthy “every character renders” result. This remains a glyph measurement,
+not a native compiler sandbox. See [the scanning contract](../../../specs/book-font-declaration-scanning.md).
