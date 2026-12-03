@@ -7,12 +7,12 @@ import socket
 import subprocess
 import sys
 import time
+from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Any, Iterable
+from typing import Any
 from urllib.parse import urlparse
 
 from . import board_vm_native as _native
-
 
 DEFAULT_RUST_WORKSPACE = pathlib.Path(__file__).resolve().parents[4] / "rust"
 DEFAULT_HOST_NAME = "python-board-vm"
@@ -514,7 +514,7 @@ class TcpTransport:
                 response.extend(byte)
                 if byte == self.FRAME_DELIMITER:
                     return bytes(response)
-        except socket.timeout as error:
+        except TimeoutError as error:
             raise TimeoutError(f"timed out waiting for Board VM response on {self.endpoint}") from error
         except OSError as error:
             raise OSError(f"failed to read Board VM response from {self.endpoint}: {error}") from error
@@ -571,7 +571,9 @@ class BluetoothTransport:
                 message = self.backend.get("message") or "Bluetooth backend is not ready"
                 raise OSError(f"failed to open Board VM Bluetooth endpoint {self.endpoint}: {message}")
             try:
-                self._stream = open(str(self.stream_path), "r+b", buffering=0)
+                self._stream = open(  # noqa: SIM115 - owned until BluetoothTransport.close()
+                    str(self.stream_path), "r+b", buffering=0
+                )
             except OSError as error:
                 raise OSError(
                     f"failed to open Board VM Bluetooth stream {self.stream_path}: {error}"
@@ -590,6 +592,20 @@ class BluetoothTransport:
                     return bytes(response)
         except OSError as error:
             raise OSError(f"failed to read Board VM response from {self.endpoint}: {error}") from error
+
+
+def _validate_raw_module_byte_inputs(code: Any, const_pool: Any) -> None:
+    """Validate actual bytes-like runtime types before taking either snapshot."""
+    for name, value in (("code", code), ("const_pool", const_pool)):
+        if not issubclass(type(value), (bytes, bytearray)):
+            raise TypeError(f"{name} must be bytes or bytearray")
+
+
+def _snapshot_raw_module_bytes(value: bytes | bytearray) -> bytes:
+    """Copy built-in byte storage without dispatching subclass conversion hooks."""
+    if issubclass(type(value), bytes):
+        return bytes.__getitem__(value, slice(None))
+    return bytes(bytearray.__getitem__(value, slice(None)))
 
 
 class Session:
@@ -658,7 +674,10 @@ class Session:
         flags: int = 0,
         const_pool: bytes | bytearray = b"",
     ) -> bytes:
-        return _native.raw_module(flags, max_stack, bytes(code), bytes(const_pool))
+        _validate_raw_module_byte_inputs(code, const_pool)
+        code_bytes = _snapshot_raw_module_bytes(code)
+        const_pool_bytes = _snapshot_raw_module_bytes(const_pool)
+        return _native.raw_module(flags, max_stack, code_bytes, const_pool_bytes)
 
     module = raw_module
 
@@ -2413,26 +2432,26 @@ def device_list(device_candidates: Iterable[BoardDevice | dict[str, Any]] | None
 
 
 __all__ = [
-    "BoardDevice",
-    "BoardDescriptor",
-    "BoardTarget",
     "BOOT_POLICIES",
-    "BluetoothTransport",
-    "Capability",
-    "Connection",
     "DEFAULT_PICO_RUNTIME_PORT_POLL_MS",
     "DEFAULT_PICO_RUNTIME_PORT_WAIT_MS",
     "DEFAULT_RUN_FLAGS",
     "DEFAULT_RUST_WORKSPACE",
-    "EspUploadOptions",
     "GPIO_MODES",
     "GPIO_READ_MODES",
-    "PicoUf2UploadOptions",
-    "ProtocolResult",
+    "RUN_FLAGS",
     "RUN_FLAG_BACKGROUND_RUN",
     "RUN_FLAG_KEEP_HANDLES_AFTER_RUN",
     "RUN_FLAG_RESET_VM_BEFORE_RUN",
-    "RUN_FLAGS",
+    "BluetoothTransport",
+    "BoardDescriptor",
+    "BoardDevice",
+    "BoardTarget",
+    "Capability",
+    "Connection",
+    "EspUploadOptions",
+    "PicoUf2UploadOptions",
+    "ProtocolResult",
     "Session",
     "SessionResult",
     "TcpTransport",
@@ -2442,27 +2461,27 @@ __all__ = [
     "bluetooth_endpoint",
     "bluetooth_endpoint_candidates",
     "bluetooth_transact",
-    "connection_option_list",
     "connect",
+    "connection_option_list",
     "connection_options",
+    "detect_target",
     "device_list",
     "devices",
-    "detect_target",
     "esp32",
     "esp32_devkit_v1",
     "esp_upload_command",
     "esp_upload_options",
     "find_target",
     "known_targets",
-    "pico",
-    "pico_w",
     "pick_bluetooth_endpoint",
     "pick_connection_option",
-    "pico_uf2_mount",
-    "pico_uf2_upload_command",
-    "pico_uf2_mounts",
-    "pico_uf2_upload_options",
     "pick_device",
+    "pico",
+    "pico_uf2_mount",
+    "pico_uf2_mounts",
+    "pico_uf2_upload_command",
+    "pico_uf2_upload_options",
+    "pico_w",
     "raspberry_pi_pico",
     "raspberry_pi_pico_w",
     "runtime_devices",
