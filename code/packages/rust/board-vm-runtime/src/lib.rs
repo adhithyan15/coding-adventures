@@ -676,16 +676,16 @@ where
                     self.push(value, instruction_ip)?;
                 }
                 Op::JumpS8(offset) => {
-                    cursor.ip = jump_target(cursor.ip, offset, instruction_ip)?;
+                    cursor.ip = jump_target(cursor.ip, offset, code.len(), instruction_ip)?;
                 }
                 Op::JumpIfFalseS8(offset) => {
                     if !self.pop_bool(instruction_ip)? {
-                        cursor.ip = jump_target(cursor.ip, offset, instruction_ip)?;
+                        cursor.ip = jump_target(cursor.ip, offset, code.len(), instruction_ip)?;
                     }
                 }
                 Op::JumpIfTrueS8(offset) => {
                     if self.pop_bool(instruction_ip)? {
-                        cursor.ip = jump_target(cursor.ip, offset, instruction_ip)?;
+                        cursor.ip = jump_target(cursor.ip, offset, code.len(), instruction_ip)?;
                     }
                 }
                 Op::CallU8(capability_id) => self.call(capability_id as u16, instruction_ip)?,
@@ -1904,15 +1904,27 @@ fn require_dns_range(
     Ok(end)
 }
 
-fn jump_target(next_ip: usize, offset: i8, instruction_ip: usize) -> Result<usize, RuntimeError> {
-    let target = next_ip as isize + offset as isize;
-    if target < 0 {
+fn jump_target(
+    next_ip: usize,
+    offset: i8,
+    code_len: usize,
+    instruction_ip: usize,
+) -> Result<usize, RuntimeError> {
+    let target = checked_branch_target(next_ip, offset).ok_or(RuntimeError {
+        ip: instruction_ip,
+        kind: RuntimeErrorKind::InvalidBytecode,
+    })?;
+    if target > code_len {
         return Err(RuntimeError {
             ip: instruction_ip,
             kind: RuntimeErrorKind::InvalidBytecode,
         });
     }
-    Ok(target as usize)
+    Ok(target)
+}
+
+fn checked_branch_target(next_ip: usize, offset: i8) -> Option<usize> {
+    next_ip.checked_add_signed(offset as isize)
 }
 
 fn hal_error_kind(error: HalError) -> RuntimeErrorKind {
@@ -2817,6 +2829,197 @@ mod tests {
         assert_eq!(third.status, RunStatus::BudgetExceeded);
         assert_eq!(third.instructions_executed, 17);
         assert_eq!(&runtime.hal().events[5..], &[Event::Write(13, Level::High)]);
+    }
+
+    #[test]
+    fn run_module_slice_executes_wide_backward_branch_consistently() {
+        let mut code = vec![0x01; 40_000];
+        code[39_998..40_000].copy_from_slice(&[0x30, 0xfe]);
+        let module = Module {
+            flags: 0,
+            max_stack: 1,
+            code: &code,
+            const_pool: &[],
+        };
+        let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
+        let mut cursor = RunCursor {
+            ip: 39_998,
+            ..RunCursor::new()
+        };
+
+        let report = runtime.run_module_slice(&module, &mut cursor, 1).unwrap();
+        assert_eq!(report.status, RunStatus::BudgetExceeded);
+        assert_eq!(cursor.ip, 39_998);
+        assert_eq!(report.instructions_executed, 1);
+    }
+
+    #[test]
+    fn run_module_slice_rejects_wide_out_of_bounds_branch_before_execution() {
+        let mut code = vec![0x01; 65_520];
+        code[65_518..65_520].copy_from_slice(&[0x30, 0x7f]);
+        let module = Module {
+            flags: 0,
+            max_stack: 1,
+            code: &code,
+            const_pool: &[],
+        };
+        let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
+        let mut cursor = RunCursor {
+            ip: 65_518,
+            ..RunCursor::new()
+        };
+
+        assert_eq!(
+            runtime.run_module_slice(&module, &mut cursor, 1),
+            Err(RuntimeError {
+                ip: 0,
+                kind: RuntimeErrorKind::ValidationFailed,
+            })
+        );
+        assert_eq!(cursor.ip, 65_518);
+        assert_eq!(runtime.hal().events, vec![]);
+
+        let mut legal_16_bit_module_code = vec![0x01; 32_755];
+        legal_16_bit_module_code[32_753..32_755].copy_from_slice(&[0x30, 0x7f]);
+        let legal_16_bit_module = Module {
+            flags: 0,
+            max_stack: 1,
+            code: &legal_16_bit_module_code,
+            const_pool: &[],
+        };
+        let mut narrow_cursor = RunCursor {
+            ip: 32_753,
+            ..RunCursor::new()
+        };
+        assert_eq!(
+            runtime.run_module_slice(&legal_16_bit_module, &mut narrow_cursor, 1),
+            Err(RuntimeError {
+                ip: 0,
+                kind: RuntimeErrorKind::ValidationFailed,
+            })
+        );
+        assert_eq!(narrow_cursor.ip, 32_753);
+        assert_eq!(runtime.hal().events, vec![]);
+    }
+
+    #[test]
+    fn run_code_slice_rejects_branch_target_underflow() {
+        let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
+        let mut cursor = RunCursor::new();
+
+        assert_eq!(
+            runtime.run_code_slice(&[0x30, 0x80], &mut cursor, 1),
+            Err(RuntimeError {
+                ip: 0,
+                kind: RuntimeErrorKind::InvalidBytecode,
+            })
+        );
+        assert_eq!(cursor.ip, 2);
+    }
+
+    #[test]
+    fn run_code_slice_rejects_positive_targets_beyond_slice() {
+        let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
+        let mut cursor = RunCursor::new();
+
+        assert_eq!(
+            runtime.run_code_slice(&[0x30, 0x7f], &mut cursor, 1),
+            Err(RuntimeError {
+                ip: 0,
+                kind: RuntimeErrorKind::InvalidBytecode,
+            })
+        );
+        assert_eq!(cursor.ip, 2);
+
+        let mut legal_16_bit_code = vec![0x01; 32_755];
+        legal_16_bit_code[32_753..32_755].copy_from_slice(&[0x30, 0x7f]);
+        let mut narrow_cursor = RunCursor {
+            ip: 32_753,
+            ..RunCursor::new()
+        };
+        assert_eq!(
+            runtime.run_code_slice(&legal_16_bit_code, &mut narrow_cursor, 1),
+            Err(RuntimeError {
+                ip: 32_753,
+                kind: RuntimeErrorKind::InvalidBytecode,
+            })
+        );
+        assert_eq!(narrow_cursor.ip, 32_755);
+    }
+
+    #[test]
+    fn raw_conditional_jump_checks_out_of_slice_target_only_when_taken() {
+        let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
+        let mut taken_cursor = RunCursor::new();
+        assert_eq!(
+            runtime.run_code_slice(&[0x10, 0x31, 0x7f], &mut taken_cursor, 2),
+            Err(RuntimeError {
+                ip: 1,
+                kind: RuntimeErrorKind::InvalidBytecode,
+            })
+        );
+        assert_eq!(taken_cursor.ip, 3);
+
+        let mut untaken_cursor = RunCursor::new();
+        let report = runtime
+            .run_code_slice(&[0x11, 0x31, 0x7f], &mut untaken_cursor, 2)
+            .unwrap();
+        assert_eq!(report.status, RunStatus::Halted);
+        assert_eq!(untaken_cursor.ip, 3);
+    }
+
+    #[test]
+    fn run_code_slice_accepts_branch_to_exact_end_of_code() {
+        let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
+        let mut cursor = RunCursor::new();
+
+        let report = runtime
+            .run_code_slice(&[0x30, 0x00], &mut cursor, 1)
+            .unwrap();
+        assert_eq!(report.status, RunStatus::Halted);
+        assert_eq!(cursor.ip, 2);
+    }
+
+    #[test]
+    fn run_module_slice_accepts_branch_to_exact_end_of_code() {
+        let module = Module {
+            flags: 0,
+            max_stack: 1,
+            code: &[0x30, 0x00],
+            const_pool: &[],
+        };
+        let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
+        let mut cursor = RunCursor::new();
+
+        let report = runtime.run_module_slice(&module, &mut cursor, 1).unwrap();
+        assert_eq!(report.status, RunStatus::Halted);
+        assert_eq!(cursor.ip, 2);
+        assert_eq!(report.instructions_executed, 1);
+    }
+
+    #[test]
+    fn runtime_branch_arithmetic_matches_independent_u16_i8_oracle() {
+        for next_ip in 0_u32..=u16::MAX as u32 {
+            for offset in i8::MIN..=i8::MAX {
+                let mathematical = next_ip as i32 + i32::from(offset);
+                let expected = if mathematical >= 0 {
+                    usize::try_from(mathematical).ok()
+                } else {
+                    None
+                };
+                assert_eq!(
+                    checked_branch_target(next_ip as usize, offset),
+                    expected,
+                    "next_ip={next_ip}, offset={offset}"
+                );
+            }
+        }
+
+        let old_narrowing =
+            |next_ip: u16, offset: i8| (next_ip as i16).wrapping_add(i16::from(offset));
+        assert_eq!(old_narrowing(40_000, -2), -25_538);
+        assert_eq!(old_narrowing(65_520, 127), 111);
+        assert_eq!(old_narrowing(32_755, 127), -32_654);
     }
 
     #[test]
