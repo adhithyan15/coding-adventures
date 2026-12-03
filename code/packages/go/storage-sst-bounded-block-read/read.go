@@ -3,18 +3,18 @@
 package storagesstboundedblockread
 
 import (
-	"errors"
 	"io"
 
+	storageexactreadat "github.com/adhithyan15/coding-adventures/code/packages/go/storage-exact-read-at"
 	storagesstblockextent "github.com/adhithyan15/coding-adventures/code/packages/go/storage-sst-block-extent"
 	storagesstblockhandle "github.com/adhithyan15/coding-adventures/code/packages/go/storage-sst-block-handle"
 	storagesstblocktrailer "github.com/adhithyan15/coding-adventures/code/packages/go/storage-sst-block-trailer"
 )
 
 var (
-	ErrNilReader       = errors.New("SST block read: ReaderAt is nil")
-	ErrShortRead       = errors.New("SST block read: ReaderAt returned a short read without an error")
-	ErrInvalidReadSize = errors.New("SST block read: ReaderAt returned an invalid byte count")
+	ErrNilReader       = storageexactreadat.ErrNilReader
+	ErrShortRead       = storageexactreadat.ErrShortRead
+	ErrInvalidReadSize = storageexactreadat.ErrInvalidReadSize
 )
 
 // Read resolves handle within regionEnd, reads its complete framed extent
@@ -29,18 +29,8 @@ func Read(reader io.ReaderAt, handle storagesstblockhandle.Handle, regionEnd int
 		return nil, err
 	}
 	framed := make([]byte, int(extent.Length))
-	readBytes, readErr := reader.ReadAt(framed, extent.Offset)
-	if readBytes < 0 || readBytes > len(framed) {
-		return nil, ErrInvalidReadSize
-	}
-	if readBytes != len(framed) {
-		if readErr != nil {
-			return nil, readErr
-		}
-		return nil, ErrShortRead
-	}
-	if readErr != nil && readErr != io.EOF {
-		return nil, readErr
+	if err := storageexactreadat.Read(reader, framed, extent.Offset); err != nil {
+		return nil, err
 	}
 	return storagesstblocktrailer.Decode(framed)
 }

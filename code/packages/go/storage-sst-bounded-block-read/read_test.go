@@ -7,6 +7,7 @@ import (
 	"math"
 	"testing"
 
+	storageexactreadat "github.com/adhithyan15/coding-adventures/code/packages/go/storage-exact-read-at"
 	storagesstblockextent "github.com/adhithyan15/coding-adventures/code/packages/go/storage-sst-block-extent"
 	storagesstblockhandle "github.com/adhithyan15/coding-adventures/code/packages/go/storage-sst-block-handle"
 	storagesstblocktrailer "github.com/adhithyan15/coding-adventures/code/packages/go/storage-sst-block-trailer"
@@ -117,6 +118,9 @@ func TestReadFaultsReturnNoPartialBytes(t *testing.T) {
 }
 
 func TestReadPreflightAndDecodeErrors(t *testing.T) {
+	if ErrNilReader != storageexactreadat.ErrNilReader || ErrShortRead != storageexactreadat.ErrShortRead || ErrInvalidReadSize != storageexactreadat.ErrInvalidReadSize {
+		t.Fatal("public sentinels are not identical to storage-exact-read-at sentinels")
+	}
 	t.Run("nil reader", func(t *testing.T) {
 		got, err := Read(nil, storagesstblockhandle.Handle{}, 5)
 		if !errors.Is(err, ErrNilReader) || got != nil {

@@ -1,4 +1,4 @@
-"""Check that full-EOF and checksum validation are observable."""
+"""Check that shared read errors and trailer validation are preserved."""
 
 from __future__ import annotations
 
@@ -42,11 +42,11 @@ def run_mutation(name: str, old: str, new: str, test_name: str, marker: str) -> 
 
 
 run_mutation(
-    "reject-complete-eof",
-    "if readErr != nil && readErr != io.EOF {",
-    "if readErr != nil {",
-    "TestReadOneExactCallAtEOF",
-    "Read() =",
+    "ignore-shared-short-read-error",
+    "if err := storageexactreadat.Read(reader, framed, extent.Offset); err != nil {",
+    "if err := storageexactreadat.Read(reader, framed, extent.Offset); false && err != nil {",
+    "TestReadFaultsReturnNoPartialBytes/short_nil",
+    "want exact error",
 )
 run_mutation(
     "skip-trailer-validation",
