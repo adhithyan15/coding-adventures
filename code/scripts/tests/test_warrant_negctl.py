@@ -619,6 +619,86 @@ class Hang(unittest.TestCase):
         self.assertFalse(timed_out)
 
 
+class RunCommandContext(unittest.TestCase):
+    def test_optional_cwd_and_child_env_are_scoped(self):
+        with tempfile.TemporaryDirectory(prefix="negctl-context-") as tmp:
+            env = os.environ.copy()
+            env["WARRANT_NEGCTL_CONTEXT_TEST"] = "child-only"
+            code, stdout, stderr, launch, timed_out = negctl.run_command(
+                child("import os; print(os.getcwd()); print(os.environ['WARRANT_NEGCTL_CONTEXT_TEST'])"),
+                5,
+                cwd=tmp,
+                env=env,
+            )
+        self.assertIsNone(launch)
+        self.assertFalse(timed_out, stderr)
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(stdout.splitlines(), [tmp, "child-only"])
+        self.assertNotIn("WARRANT_NEGCTL_CONTEXT_TEST", os.environ)
+
+    def test_short_timeout_kills_grandchild_before_temp_cleanup(self):
+        with tempfile.TemporaryDirectory(prefix="negctl-grandchild-") as tmp:
+            marker = pathlib.Path(tmp) / "escaped-child.txt"
+            grandchild = (
+                "import pathlib,time; time.sleep(.5); pathlib.Path("
+                + repr(str(marker))
+                + ").write_text('alive')"
+            )
+            parent = (
+                "import subprocess,sys,time; subprocess.Popen([sys.executable,'-c',"
+                + repr(grandchild)
+                + "]); time.sleep(600)"
+            )
+            code, _, stderr, launch, timed_out = negctl.run_command(
+                child(parent), 0.2, cwd=tmp, env=os.environ.copy()
+            )
+            self.assertIsNone(launch, stderr)
+            self.assertTrue(timed_out)
+            self.assertNotEqual(code, 0)
+            time.sleep(0.7)
+            self.assertFalse(marker.exists(), "grandchild survived process-tree timeout cleanup")
+
+
+class RunCommandContext(unittest.TestCase):
+    def test_optional_cwd_and_child_env_are_scoped(self):
+        with tempfile.TemporaryDirectory(prefix="negctl-context-") as tmp:
+            env = os.environ.copy()
+            env["WARRANT_NEGCTL_CONTEXT_TEST"] = "child-only"
+            code, stdout, stderr, launch, timed_out = negctl.run_command(
+                child("import os; print(os.getcwd()); print(os.environ['WARRANT_NEGCTL_CONTEXT_TEST'])"),
+                5,
+                cwd=tmp,
+                env=env,
+            )
+        self.assertIsNone(launch)
+        self.assertFalse(timed_out, stderr)
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual(stdout.splitlines(), [tmp, "child-only"])
+        self.assertNotIn("WARRANT_NEGCTL_CONTEXT_TEST", os.environ)
+
+    def test_short_timeout_kills_grandchild_before_temp_cleanup(self):
+        with tempfile.TemporaryDirectory(prefix="negctl-grandchild-") as tmp:
+            marker = pathlib.Path(tmp) / "escaped-child.txt"
+            grandchild = (
+                "import pathlib,time; time.sleep(.5); pathlib.Path("
+                + repr(str(marker))
+                + ").write_text('alive')"
+            )
+            parent = (
+                "import subprocess,sys,time; subprocess.Popen([sys.executable,'-c',"
+                + repr(grandchild)
+                + "]); time.sleep(600)"
+            )
+            code, _, stderr, launch, timed_out = negctl.run_command(
+                child(parent), 0.2, cwd=tmp, env=os.environ.copy()
+            )
+            self.assertIsNone(launch, stderr)
+            self.assertTrue(timed_out)
+            self.assertNotEqual(code, 0)
+            time.sleep(0.7)
+            self.assertFalse(marker.exists(), "grandchild survived process-tree timeout cleanup")
+
+
 class WorkflowIntegration(unittest.TestCase):
     """The Windows workflow runs this suite for the package that owns it."""
 
