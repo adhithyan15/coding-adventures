@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # Set package commands and repository validators in separate working directories
 
 A validation chain mixed package-local `npm` scripts with a repository-root

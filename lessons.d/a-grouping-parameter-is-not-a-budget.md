@@ -1,3 +1,7 @@
+---
+category: BUILD files & dependency management
+---
+
 # A grouping parameter is not a budget
 
 `language-ladder` fails at >353 lazy lesson batches, and separately caps the largest batch.
