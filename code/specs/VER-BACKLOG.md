@@ -26,6 +26,11 @@ CWE threat lists, corpus runners, analyzers and publishing),
 [logic-gates-everywhere.md](VER-BACKLOG.d/logic-gates-everywhere.md) holds
 the audit, definition of done, queue and status.
 
+For adopting VER evidence in Board VM packages and SDK lanes,
+[BVM11](BVM11-board-vm-ver-adoption-roadmap.md) defines the staged source-bound
+roadmap and its first bounded Rust CRC operation. It complements the BVM10
+review-only profiles; it is not a report, proof, or release-tier claim.
+
 ## Delivery and prioritization
 
 One bounded change per PR, spec committed before tests/code, meaningful local

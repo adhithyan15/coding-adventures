@@ -1143,6 +1143,10 @@ dependencies = [
 [[package]]
 name = "board-vm-ir"
 version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+]
 
 [[package]]
 name = "board-vm-language-core"
@@ -1190,6 +1194,10 @@ dependencies = [
 [[package]]
 name = "board-vm-protocol"
 version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+]
 
 [[package]]
 name = "board-vm-runtime"
