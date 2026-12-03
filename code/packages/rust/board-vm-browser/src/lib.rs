@@ -315,6 +315,10 @@ impl RawFrameTransport for BrowserTransport {
             return Err(TransportError::ResponseTooLarge);
         }
         let response_out = &mut response_out[..MAX_ENCODED_FRAME_BYTES];
+        #[cfg(test)]
+        {
+            self.dispatched_frames = self.dispatched_frames.saturating_add(1);
+        }
         let response_len = self
             .board
             .handle_raw_frame(request, &mut self.payload, response_out)
@@ -322,7 +326,6 @@ impl RawFrameTransport for BrowserTransport {
 
         #[cfg(test)]
         let response_len = {
-            self.dispatched_frames = self.dispatched_frames.saturating_add(1);
             if _frame.message_type == board_vm_protocol::MessageType::STOP
                 && self.lose_next_stop_reply
             {
