@@ -13,8 +13,6 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-import pytest
-
 from twig_jit_wasm import TwigJITRunner, compile_to_iir, run_with_jit
 
 
@@ -67,9 +65,7 @@ class TestRunnerWithStubBackend:
 
     def test_define_and_call_works(self) -> None:
         runner = TwigJITRunner(backend=_RecordingBackend())
-        result = runner.run(
-            "(define (square x) (* x x)) (square 7)"
-        )
+        result = runner.run("(define (square x) (* x x)) (square 7)")
         assert result == 49
 
     def test_recursion_works_via_interpreter_fallback(self) -> None:

@@ -130,9 +130,9 @@ def test_literals_have_no_free_vars() -> None:
 
 def test_unhandled_node_type_raises() -> None:
     """Defensive: ``_walk`` rejects an AST shape it doesn't know."""
-    import pytest
+    from _harness import raises
 
     from twig.free_vars import _walk
 
-    with pytest.raises(TypeError):
+    with raises(TypeError):
         _walk("not-an-expr", set(), set(), {})

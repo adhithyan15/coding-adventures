@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../graph -e ../directed-graph -e ../state-machine -e ../grammar-tools -e ../lexer -e ../parser -e ../interpreter-ir -e ../vm-core -e ../twig -e ../compiler-ir -e ../ir-optimizer -e ../jvm-class-file -e ../ir-to-jvm-class-file -e ../jvm-jar-writer -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/test-bootstrap,python/graph,python/directed-graph,python/grammar-tools,python/state-machine,python/lexer,python/parser,python/interpreter-ir,python/vm-core,python/twig,python/compiler-ir,python/ir-optimizer,python/jvm-class-file,python/ir-to-jvm-class-file,python/jvm-jar-writer
+PYTHONPATH="src:../test-bootstrap/src:../graph/src:../directed-graph/src:../grammar-tools/src:../state-machine/src:../lexer/src:../parser/src:../interpreter-ir/src:../vm-core/src:../twig/src:../compiler-ir/src:../ir-optimizer/src:../jvm-class-file/src:../ir-to-jvm-class-file/src:../jvm-jar-writer/src" python3 tests/run_tests.py

@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
+from _harness import raises
 
 from twig.errors import TwigCompileError
 from twig.module_resolver import (
@@ -102,12 +102,9 @@ def test_nested_module_path(tmp_path: Path) -> None:
     _write(
         tmp_path,
         "user/compiler/lexer.tw",
-        "(module user/compiler/lexer (export tokenise))\n"
-        "(define tokenise 0)\n",
+        "(module user/compiler/lexer (export tokenise))\n(define tokenise 0)\n",
     )
-    result = resolve_modules(
-        "user/compiler/lexer", search_paths=[tmp_path]
-    )
+    result = resolve_modules("user/compiler/lexer", search_paths=[tmp_path])
     assert len(result) == 1
     assert result[0].name == "user/compiler/lexer"
 
@@ -170,7 +167,7 @@ def test_two_module_cycle_rejected(tmp_path: Path) -> None:
     """``a`` imports ``b`` imports ``a``."""
     _write(tmp_path, "a.tw", "(module a (import b))\n(define x 1)\n")
     _write(tmp_path, "b.tw", "(module b (import a))\n(define y 2)\n")
-    with pytest.raises(TwigCompileError, match=r"cycle.*a -> b -> a"):
+    with raises(TwigCompileError, match=r"cycle.*a -> b -> a"):
         resolve_modules("a", search_paths=[tmp_path])
 
 
@@ -180,14 +177,14 @@ def test_three_module_cycle_rejected(tmp_path: Path) -> None:
     _write(tmp_path, "a.tw", "(module a (import b))\n(define x 1)\n")
     _write(tmp_path, "b.tw", "(module b (import c))\n(define y 2)\n")
     _write(tmp_path, "c.tw", "(module c (import a))\n(define z 3)\n")
-    with pytest.raises(TwigCompileError, match=r"cycle.*a -> b -> c -> a"):
+    with raises(TwigCompileError, match=r"cycle.*a -> b -> c -> a"):
         resolve_modules("a", search_paths=[tmp_path])
 
 
 def test_self_cycle_rejected(tmp_path: Path) -> None:
     """A module that imports itself."""
     _write(tmp_path, "a.tw", "(module a (import a))\n(define x 1)\n")
-    with pytest.raises(TwigCompileError, match=r"cycle.*a -> a"):
+    with raises(TwigCompileError, match=r"cycle.*a -> a"):
         resolve_modules("a", search_paths=[tmp_path])
 
 
@@ -195,14 +192,14 @@ def test_self_cycle_rejected(tmp_path: Path) -> None:
 
 
 def test_missing_entry_module(tmp_path: Path) -> None:
-    with pytest.raises(TwigCompileError, match=r"not found"):
+    with raises(TwigCompileError, match=r"not found"):
         resolve_modules("nope", search_paths=[tmp_path])
 
 
 def test_missing_transitive_import(tmp_path: Path) -> None:
     """Entry exists but imports a module that doesn't."""
     _write(tmp_path, "a.tw", "(module a (import nope))\n(define x 1)\n")
-    with pytest.raises(TwigCompileError, match=r"'nope'.*not found"):
+    with raises(TwigCompileError, match=r"'nope'.*not found"):
         resolve_modules("a", search_paths=[tmp_path])
 
 
@@ -212,7 +209,7 @@ def test_no_search_paths_configured() -> None:
     ``include_stdlib=False`` opts out of the auto-stdlib injection so
     the empty search_paths list triggers the guard.
     """
-    with pytest.raises(TwigCompileError, match=r"No module search paths"):
+    with raises(TwigCompileError, match=r"No module search paths"):
         resolve_modules("anything", search_paths=[], include_stdlib=False)
 
 
@@ -226,7 +223,7 @@ def test_file_with_no_module_form_rejected_when_imported(
     ``(module ...)`` form whose name matches.  Implicit-default-
     module is only legal for the direct compile-source API."""
     _write(tmp_path, "a.tw", "(define x 1)\n")  # no (module ...)
-    with pytest.raises(TwigCompileError, match=r"no \(module \.\.\.\)"):
+    with raises(TwigCompileError, match=r"no \(module \.\.\.\)"):
         resolve_modules("a", search_paths=[tmp_path])
 
 
@@ -236,9 +233,7 @@ def test_file_declaring_wrong_module_name_rejected(tmp_path: Path) -> None:
         "stdlib/io.tw",
         "(module wrong-name (export f))\n(define f 1)\n",
     )
-    with pytest.raises(
-        TwigCompileError, match=r"declares.*'wrong-name'.*'stdlib/io'"
-    ):
+    with raises(TwigCompileError, match=r"declares.*'wrong-name'.*'stdlib/io'"):
         resolve_modules("stdlib/io", search_paths=[tmp_path])
 
 
