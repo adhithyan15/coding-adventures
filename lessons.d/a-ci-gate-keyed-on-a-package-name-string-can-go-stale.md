@@ -1,3 +1,7 @@
+---
+category: CI & GitHub Actions
+---
+
 # A CI gate keyed on a package name string can go stale silently when the classifier improves (dependabot/CodeQL alert fix PR)
 
 **Context:** PR #11876 (5x extract-zip, 5x js-yaml, 2x CodeQL alert fixes). The
