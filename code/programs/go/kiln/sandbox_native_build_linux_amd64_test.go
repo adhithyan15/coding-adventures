@@ -5,6 +5,7 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -165,6 +166,48 @@ func runNativeBuiltinBuildCheck(t *testing.T, cli, base, home string) {
 	}
 	if _, err := os.Stat(filepath.Join(pkg, "build-dir")); !os.IsNotExist(err) {
 		t.Fatalf("build workspace scratch escaped: %v", err)
+	}
+	runNativeBuildWithClosedStdout(t, cli, base, repo, home)
+}
+
+func runNativeBuildWithClosedStdout(t *testing.T, cli, base, repo, home string) {
+	t.Helper()
+	runsPath := filepath.Join(home, ".local", "share", "kiln", "native-n2", "runs")
+	before, err := os.ReadDir(runsPath)
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := reader.Close(); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(cli, "build", "--check", "--root", repo, "--package", "pkg")
+	cmd.Dir = base
+	cmd.Env = setEnvValues(os.Environ(), map[string]string{"HOME": home})
+	cmd.Stdout = writer
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	if err := cmd.Start(); err != nil {
+		_ = writer.Close()
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	runErr := cmd.Wait()
+	var exitErr *exec.ExitError
+	if !errors.As(runErr, &exitErr) || exitErr.ExitCode() != 1 || stderr.String() != "kiln: INTERNAL\n" {
+		t.Fatalf("closed stdout: err=%v stderr=%q; want exit 1 and fixed INTERNAL", runErr, stderr.String())
+	}
+	after, err := os.ReadDir(runsPath)
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if len(after) != len(before) {
+		t.Fatalf("closed-stdout failure left run residue: before=%d after=%d", len(before), len(after))
 	}
 }
 

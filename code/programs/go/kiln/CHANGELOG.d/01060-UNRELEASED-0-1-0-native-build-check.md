@@ -6,3 +6,7 @@
   successful testing and cleanup.
 - Added the static CLI and helper integration fixture to the required sandbox
   test set.
+- Bounded source inventory entry count, cumulative relative-path metadata, and
+  path depth before filtering or execution. Native receipt publication now
+  reports closed-stdout writes as `INTERNAL`, and uncertain initial staging
+  directories are preserved with their run ID in the diagnostic.

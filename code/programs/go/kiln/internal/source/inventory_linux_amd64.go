@@ -14,6 +14,54 @@ import (
 	"syscall"
 )
 
+const (
+	maxInventoryEntries        = uint64(1_048_576)
+	maxInventoryPathBytes      = uint64(128 << 20)
+	maxInventoryPathComponents = uint64(128)
+	inventoryReadBatchSize     = 128
+)
+
+type inventoryMetadataLimits struct {
+	entries    uint64
+	pathBytes  uint64
+	components uint64
+}
+
+type inventoryMetadataBudget struct {
+	entries   uint64
+	pathBytes uint64
+}
+
+var nativeInventoryMetadataLimits = inventoryMetadataLimits{
+	entries: maxInventoryEntries, pathBytes: maxInventoryPathBytes, components: maxInventoryPathComponents,
+}
+
+// charge accounts for one raw directory entry before its relative path is
+// joined, stored, filtered, or traversed. Relative path bytes include the
+// separator between prefix and name.
+func (b *inventoryMetadataBudget) charge(prefix, name string, limits inventoryMetadataLimits) error {
+	if b.entries >= limits.entries {
+		return fmt.Errorf("source inventory exceeds %d entries", limits.entries)
+	}
+	components := uint64(1)
+	if prefix != "" {
+		components += uint64(strings.Count(prefix, "/")) + 1
+	}
+	if components > limits.components {
+		return fmt.Errorf("source inventory path exceeds %d components", limits.components)
+	}
+	pathBytes := uint64(len(name))
+	if prefix != "" {
+		pathBytes += uint64(len(prefix)) + 1
+	}
+	if pathBytes > limits.pathBytes || b.pathBytes > limits.pathBytes-pathBytes {
+		return fmt.Errorf("source inventory paths exceed %d bytes", limits.pathBytes)
+	}
+	b.entries++
+	b.pathBytes += pathBytes
+	return nil
+}
+
 // Inventory is a descriptor-rooted snapshot of the N1-visible tree. Special
 // entries are retained separately so execution admission can refuse a selected
 // FIFO/device without changing Source.Files or package discovery.
@@ -49,7 +97,8 @@ func OpenInventory(dir string) (*Inventory, error) {
 	i := &Inventory{root: root, entries: map[string]Entry{}}
 	pats, err := i.readIgnore()
 	if err == nil {
-		err = i.walk(fd, "", pats)
+		budget := inventoryMetadataBudget{}
+		err = i.walk(fd, "", pats, &budget, nativeInventoryMetadataLimits)
 	}
 	if err == nil {
 		err = i.verifyIgnore()
@@ -150,15 +199,31 @@ func (i *Inventory) readIgnore() ([]string, error) {
 	return pats, nil
 }
 
-func (i *Inventory) walk(parent int, prefix string, pats []string) error {
+func (i *Inventory) walk(parent int, prefix string, pats []string, budget *inventoryMetadataBudget, limits inventoryMetadataLimits) error {
 	dup, err := dupCloexec(parent)
 	if err != nil {
 		return err
 	}
 	d := os.NewFile(uintptr(dup), prefix)
-	names, err := d.Readdirnames(-1)
-	d.Close()
-	if err != nil {
+	var names []string
+	for {
+		batch, readErr := d.Readdirnames(inventoryReadBatchSize)
+		for _, name := range batch {
+			if err := budget.charge(prefix, name, limits); err != nil {
+				_ = d.Close()
+				return err
+			}
+			names = append(names, name)
+		}
+		if readErr == io.EOF {
+			break
+		}
+		if readErr != nil {
+			_ = d.Close()
+			return readErr
+		}
+	}
+	if err := d.Close(); err != nil {
 		return err
 	}
 	sort.Strings(names)
@@ -207,7 +272,7 @@ func (i *Inventory) walk(parent int, prefix string, pats []string) error {
 				syscall.Close(dfd)
 				return err
 			}
-			err = i.walk(dfd, rel, pats)
+			err = i.walk(dfd, rel, pats, budget, limits)
 			syscall.Close(dfd)
 			if err != nil {
 				return err

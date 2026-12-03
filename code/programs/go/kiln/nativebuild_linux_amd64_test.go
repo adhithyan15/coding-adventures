@@ -409,6 +409,45 @@ func TestNativeLayoutCleanupFailureCarriesRunIDThroughAdmission(t *testing.T) {
 	}
 }
 
+func TestNativeInitialRunOwnerFailurePreservesSentinelAndReportsRunID(t *testing.T) {
+	runsPath := t.TempDir()
+	const runID = "0123456789abcdef"
+	runPath := filepath.Join(runsPath, runID)
+	if err := os.Mkdir(runPath, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(runPath, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	const sentinel = "preserve unknown initial owner"
+	if err := os.WriteFile(filepath.Join(runPath, "sentinel"), []byte(sentinel), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runsFD, err := syscall.Open(runsPath, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer syscall.Close(runsFD)
+	runFD, _, err := openVerifiedInitialNativeRunRoot(runsFD, runID)
+	if err == nil {
+		_ = syscall.Close(runFD)
+		t.Fatal("unsafe initial run directory was accepted")
+	}
+	mapped := nativeLayoutPreparationFailure(err)
+	var failure *nativeBuildFailure
+	if !errors.As(mapped, &failure) || failure.Code != "CLEANUP" || failure.RunID != runID {
+		t.Fatalf("mapped initial ownership failure=%+v; want CLEANUP with run ID %q", failure, runID)
+	}
+	var diagnostic strings.Builder
+	writeNativeBuildDiagnostic(&diagnostic, failure)
+	if want := "kiln: CLEANUP [run=" + runID + "]\n"; diagnostic.String() != want {
+		t.Fatalf("diagnostic=%q want=%q", diagnostic.String(), want)
+	}
+	if got, err := os.ReadFile(filepath.Join(runPath, "sentinel")); err != nil || string(got) != sentinel {
+		t.Fatalf("unknown-owner sentinel changed: got=%q err=%v", got, err)
+	}
+}
+
 func TestNativeLayoutCleanupPreservesReplacedPhaseDirectoryAndContents(t *testing.T) {
 	l := nativeTestLayout(t)
 	runID := l.RunID

@@ -3,6 +3,7 @@
 package source
 
 import (
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -152,6 +153,109 @@ func TestInventoryFilesMatchFolderAndKeepSpecialsSeparate(t *testing.T) {
 	if !reflect.DeepEqual(special, []string{"src/pipe"}) {
 		t.Fatalf("special side list = %q", special)
 	}
+}
+
+func TestInventoryMetadataBudgetExactBoundsAndOneOver(t *testing.T) {
+	t.Run("entries", func(t *testing.T) {
+		limits := inventoryMetadataLimits{entries: 1, pathBytes: 20, components: 4}
+		budget := inventoryMetadataBudget{}
+		if err := budget.charge("", "a", limits); err != nil {
+			t.Fatalf("exact entry limit refused: %v", err)
+		}
+		if err := budget.charge("", "b", limits); err == nil {
+			t.Fatal("entry one-over admitted")
+		}
+	})
+	t.Run("relative-path-bytes", func(t *testing.T) {
+		limits := inventoryMetadataLimits{entries: 2, pathBytes: 3, components: 2}
+		budget := inventoryMetadataBudget{}
+		if err := budget.charge("a", "b", limits); err != nil {
+			t.Fatalf("exact path-byte limit refused: %v", err)
+		}
+		if err := budget.charge("", "x", limits); err == nil {
+			t.Fatal("path-byte one-over admitted")
+		}
+	})
+	t.Run("components", func(t *testing.T) {
+		limits := inventoryMetadataLimits{entries: 2, pathBytes: 20, components: 2}
+		budget := inventoryMetadataBudget{}
+		if err := budget.charge("a", "b", limits); err != nil {
+			t.Fatalf("exact component limit refused: %v", err)
+		}
+		if err := budget.charge("a/b", "c", limits); err == nil {
+			t.Fatal("component one-over admitted")
+		}
+	})
+}
+
+func TestInventoryBatchesLargeDirectoryAndKeepsN1Ordering(t *testing.T) {
+	root := t.TempDir()
+	for index := 299; index >= 0; index-- {
+		name := filepath.Join(root, fmt.Sprintf("file-%03d", index))
+		if err := os.WriteFile(name, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	folder := NewFolder(root)
+	want, err := folder.Files("", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inventory, err := OpenInventory(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer inventory.Close()
+	got, err := inventory.Files("", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("batched inventory order differs from N1:\n got %q\nwant %q", got, want)
+	}
+}
+
+func TestInventoryChargesIgnoredRawEntriesBeforeFiltering(t *testing.T) {
+	rootPath := t.TempDir()
+	if err := os.WriteFile(filepath.Join(rootPath, IgnoreFile), []byte("ignored.txt\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(rootPath, "ignored.txt"), []byte("ignored"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	newInventory := func() (*Inventory, []string, int) {
+		fd, openErr := openDirectoryPath(rootPath)
+		if openErr != nil {
+			t.Fatal(openErr)
+		}
+		walkFD, openErr := openDirectoryPath(rootPath)
+		if openErr != nil {
+			t.Fatal(openErr)
+		}
+		i := &Inventory{root: os.NewFile(uintptr(fd), rootPath), entries: map[string]Entry{}}
+		patterns, readErr := i.readIgnore()
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+		return i, patterns, walkFD
+	}
+	limits := inventoryMetadataLimits{entries: 2, pathBytes: 128, components: 4}
+	i, patterns, walkFD := newInventory()
+	if err := i.walk(walkFD, "", patterns, &inventoryMetadataBudget{}, limits); err != nil {
+		t.Fatalf("exact count including ignored raw entry refused: %v", err)
+	}
+	_ = syscall.Close(walkFD)
+	_ = i.Close()
+	if _, listed := i.entries["ignored.txt"]; listed {
+		t.Fatal("ignored regular file leaked into inventory")
+	}
+	i, patterns, walkFD = newInventory()
+	limits.entries = 1
+	if err := i.walk(walkFD, "", patterns, &inventoryMetadataBudget{}, limits); err == nil {
+		t.Fatal("ignored raw entry did not consume the entry budget")
+	}
+	_ = syscall.Close(walkFD)
+	_ = i.Close()
 }
 
 func TestInventoryIgnoresGitDirectoryButNotGitLeaf(t *testing.T) {
@@ -381,7 +485,7 @@ func TestInventoryDetectsIgnoreControlChangesAcrossTheWalk(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			walkErr := i.walk(int(dir.Fd()), "", pats)
+			walkErr := i.walk(int(dir.Fd()), "", pats, &inventoryMetadataBudget{}, nativeInventoryMetadataLimits)
 			verifyErr := i.verifyIgnore()
 			if walkErr == nil && verifyErr == nil {
 				t.Fatal("changed ignore control was accepted")

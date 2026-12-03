@@ -318,7 +318,12 @@ acknowledgement is not proof of quiescence. Cleanup is allowed only after
 confirmed quiescence. A cleanup error is a run
 failure with no receipt. If quiescence is unknown, do not recursively delete
 owned state; preserve it and report a generated run identifier for locating it
-under the configured private base. Any handled signal or phase/output/cleanup
+under the configured private base. Before the initial run-directory handle and
+identity are established, any open, ownership-check, or identity failure also
+preserves the candidate name without unlinking it; diagnostics use the fixed
+`CLEANUP` code and generated run identifier. Pin and identify the trusted runs
+parent before `mkdir` so a parent-handle failure cannot create an untracked
+candidate. Any handled signal or phase/output/cleanup
 failure stops later steps. Child stdout/stderr are drained and discarded, so
 tool output is never copied into diagnostics. Stderr uses exactly one UTF-8
 line, `kiln: CODE [phase=PHASE step=N] [run=ID]\n`, omitting inapplicable
@@ -360,7 +365,9 @@ and deadline. A cancellation or deadline accepted before that decision emits
 no receipt bytes and retains its specified status. Committing publication
 authorizes one write of the buffered line. Later cancellation does not relabel
 successful delivery. Success requires the writer to accept every byte without
-error. On a short or failed write, do not retry or publish another receipt;
+error. The native publisher handles `SIGPIPE` only around this write so a
+closed stdout pipe becomes a failed write without entering cancellation
+handling. On a short or failed write, do not retry or publish another receipt;
 report `kiln: INTERNAL` followed by LF on stderr and exit 1 if reporting remains
 possible. A transport failure or process loss during publication can expose
 any prefix, including the full line; Kiln cannot retract it or guarantee

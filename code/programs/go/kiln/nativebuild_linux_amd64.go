@@ -290,65 +290,32 @@ func createNativeLayout(home, checkout string) (*nativeLayout, error) {
 		parent = fd
 	}
 	runsFD := parent
+	// Pin and identify the trusted runs parent before creating a run name. If
+	// this fails there is no new namespace entry to identify or clean up.
+	runsParentFD, err := dupNativeCloexec(runsFD)
+	if err != nil {
+		return nil, fmt.Errorf("pin private runs parent: %w", err)
+	}
+	runsParent := os.NewFile(uintptr(runsParentFD), runsPath)
+	runsIdentity, err := nativeIdentityForFD(runsParentFD)
+	if err != nil {
+		_ = runsParent.Close()
+		return nil, fmt.Errorf("identify private runs parent: %w", err)
+	}
 	var token [8]byte
 	if _, err := rand.Read(token[:]); err != nil {
+		_ = runsParent.Close()
 		return nil, err
 	}
 	runID := hex.EncodeToString(token[:])
 	if err := syscall.Mkdirat(runsFD, runID, 0o700); err != nil {
+		_ = runsParent.Close()
 		return nil, fmt.Errorf("create private run directory: %w", err)
 	}
-	runsParentFD, err := dupNativeCloexec(runsFD)
+	runFD, rootIdentity, err := openVerifiedInitialNativeRunRoot(runsFD, runID)
 	if err != nil {
-		removeErr := unlinkNativeAt(runsFD, runID, atRemovedir)
-		if removeErr != nil {
-			cause := fmt.Errorf("run %s parent pin failed: %v; cleanup failed: %w", runID, err, removeErr)
-			return nil, &nativeLayoutCleanupFailure{RunID: runID, Cause: cause}
-		}
-		return nil, fmt.Errorf("run %s parent pin: %w", runID, err)
-	}
-	runsParent := os.NewFile(uintptr(runsParentFD), runsPath)
-	runFD, err := syscall.Openat(runsFD, runID, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW, 0)
-	if err != nil {
-		removeErr := unlinkNativeAt(runsFD, runID, atRemovedir)
-		runsParent.Close()
-		if removeErr != nil {
-			cause := fmt.Errorf("open run %s failed: %v; cleanup failed: %w", runID, err, removeErr)
-			return nil, &nativeLayoutCleanupFailure{RunID: runID, Cause: cause}
-		}
-		return nil, fmt.Errorf("open run %s: %w", runID, err)
-	}
-	if err := verifyNativeOwnerDir(runFD, nativeDirPrivate); err != nil {
-		syscall.Close(runFD)
-		removeErr := unlinkNativeAt(runsFD, runID, atRemovedir)
-		runsParent.Close()
-		if removeErr != nil {
-			cause := fmt.Errorf("run %s ownership check failed: %v; cleanup failed: %w", runID, err, removeErr)
-			return nil, &nativeLayoutCleanupFailure{RunID: runID, Cause: cause}
-		}
-		return nil, fmt.Errorf("run %s ownership check: %w", runID, err)
-	}
-	rootIdentity, err := nativeIdentityForFD(runFD)
-	if err != nil {
-		syscall.Close(runFD)
-		removeErr := unlinkNativeAt(runsFD, runID, atRemovedir)
-		runsParent.Close()
-		if removeErr != nil {
-			cause := fmt.Errorf("run %s identity read failed: %v; cleanup failed: %w", runID, err, removeErr)
-			return nil, &nativeLayoutCleanupFailure{RunID: runID, Cause: cause}
-		}
-		return nil, fmt.Errorf("run %s identity read: %w", runID, err)
-	}
-	runsIdentity, err := nativeIdentityForFD(runsParentFD)
-	if err != nil {
-		syscall.Close(runFD)
-		removeErr := unlinkNativeAt(runsFD, runID, atRemovedir)
-		runsParent.Close()
-		if removeErr != nil {
-			cause := fmt.Errorf("run %s parent identity read failed: %v; cleanup failed: %w", runID, err, removeErr)
-			return nil, &nativeLayoutCleanupFailure{RunID: runID, Cause: cause}
-		}
-		return nil, fmt.Errorf("run %s parent identity read: %w", runID, err)
+		_ = runsParent.Close()
+		return nil, err
 	}
 	rootFile := os.NewFile(uintptr(runFD), runID)
 	rootPath := filepath.Join(runsPath, runID)
@@ -835,6 +802,26 @@ func openOrCreateNativeDir(parent int, name string, mode uint32, policy nativeDi
 		return -1, err
 	}
 	return fd, nil
+}
+
+// openVerifiedInitialNativeRunRoot is the setup-completion cut point after
+// mkdirat. A failed open, ownership check, or identity read leaves the name in
+// place: without a held positive identity it is not safe to remove by name.
+func openVerifiedInitialNativeRunRoot(runsFD int, runID string) (int, nativeFileIdentity, error) {
+	runFD, err := syscall.Openat(runsFD, runID, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return -1, nativeFileIdentity{}, &nativeLayoutCleanupFailure{RunID: runID, Cause: fmt.Errorf("run %s initial ownership is unknown; preserving residue: %w", runID, err)}
+	}
+	if err := verifyNativeOwnerDir(runFD, nativeDirPrivate); err != nil {
+		_ = syscall.Close(runFD)
+		return -1, nativeFileIdentity{}, &nativeLayoutCleanupFailure{RunID: runID, Cause: fmt.Errorf("run %s initial ownership is unknown; preserving residue: %w", runID, err)}
+	}
+	identity, err := nativeIdentityForFD(runFD)
+	if err != nil {
+		_ = syscall.Close(runFD)
+		return -1, nativeFileIdentity{}, &nativeLayoutCleanupFailure{RunID: runID, Cause: fmt.Errorf("run %s initial ownership is unknown; preserving residue: %w", runID, err)}
+	}
+	return runFD, identity, nil
 }
 
 func verifyNativeOwnerDir(fd int, policy nativeDirTrust) error {

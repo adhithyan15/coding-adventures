@@ -327,6 +327,13 @@ func nativeStepFailureCode(result sandbox.NativeStepResult, err error) string {
 }
 
 func publishNativeReceipt(w io.Writer, receipt []byte) error {
+	// A write to fd 1 with no reader can otherwise terminate the process with
+	// SIGPIPE before the promised INTERNAL diagnostic reaches stderr. Keep this
+	// handler scoped to the one authorized publication write; it is deliberately
+	// separate from the invocation's SIGINT/SIGTERM cancellation controller.
+	pipeSignals := make(chan os.Signal, 1)
+	signal.Notify(pipeSignals, syscall.SIGPIPE)
+	defer signal.Stop(pipeSignals)
 	n, err := w.Write(receipt)
 	if err != nil {
 		return err
