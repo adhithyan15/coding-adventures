@@ -468,13 +468,18 @@ bailouts.
 An unset or empty `WARRANT_EVIDENCE_OUT` means no output was requested and
 does not affect the run status. Existing intentional filtered/sabotage
 no-write refusals are not filesystem write errors and keep their current
-behavior. Consumers must accept a fresh evidence run only when the child
-process exits `0` and the newly created manifest matches the expected bytes;
-the presence of an older file, or a passing TAP transcript by itself, is not
-success. This matters because a failed atomic replacement may leave the prior
-regular file unchanged. `manifest::write` continues to use its checked path
-rules, a fresh same-directory `create_new` file, and atomic rename; no failure
-path may truncate or remove an existing manifest.
+behavior. A normal positive drift check accepts only when the child exits `0`
+and its newly created manifest matches the expected bytes; an older file, or
+a passing TAP transcript by itself, is not success. This matters because a
+failed atomic replacement may leave the prior regular file unchanged. An
+ordinary assertion-failing, unfiltered and unsabotaged run remains eligible to
+publish its fresh failing manifest, emits its actual failing TAP point, and
+exits `1`; source-mutant consumers may inspect that exact fresh manifest and
+named failure evidence according to their own contract. The writer-I/O
+failure diagnostic distinguishes a failed publication from that ordinary
+test failure. `manifest::write` continues to use its checked path rules, a
+fresh same-directory `create_new` file, and atomic rename; no failure path may
+truncate or remove an existing manifest.
 
 The result must be observable through every generated entry point, including
 the in-process `write_manifest_for` wrapper: these return or retain the
@@ -495,7 +500,10 @@ process id. It must observe the returned `AlreadyExists` error and prove the
 old manifest bytes remain unchanged; it needs no privilege-dependent chmod
 assumption. Controls for unset output, a successful fresh output, an assertion
 failure, a filtered/sabotage refusal, stdout failure and observer retirement
-pin the unchanged cases and their status ordering.
+pin the unchanged cases and their status ordering. In particular, an ordinary
+assertion failure with a successful manifest write must exit `1` while still
+leaving a fresh manifest with the real failed verdict, and must not print the
+manifest-write diagnostic.
 
 Acceptance covers every native Rust Warrant adopter registered by
 `evidence.bindings` in the candidate tree. Regenerate/check each adopter's
