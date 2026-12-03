@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # Discharging a criterion can DELETE the only test that proves it works
 
 Authoring sixteen verbs cleared `verb-vocabulary` for Spanish — and Spanish was the
