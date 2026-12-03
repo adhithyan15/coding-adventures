@@ -14,6 +14,8 @@ fn direct_faulted_suite_cannot_publish_accepted_observations() {
     use coding_adventures_test_bootstrap::run::{Options, Suite};
 
     let path = std::env::temp_dir()
+        .canonicalize()
+        .expect("canonical temp directory")
         .join("vos-d005b1-fixtures")
         .join("direct-faulted")
         .join("evidence/test-manifest.json");
