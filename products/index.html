@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Every product in the Coding Adventures factory, grouped by product line, with its status and the evidence behind it.">
+  <link rel="canonical" href="https://adhithyan15.github.io/coding-adventures/products/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Products · Coding Adventures">
+  <meta property="og:description" content="Every product in the Coding Adventures factory, grouped by product line, with its status and the evidence behind it.">
+  <meta property="og:url" content="https://adhithyan15.github.io/coding-adventures/products/">
+  <meta name="generator" content="Forme">
+  <title>Products · Coding Adventures</title>
+  <style>
+/* products.css — layout and theme for the products site.
+ *
+ * Colours are tokens on :root. Light text/background pairs are at least
+ * 7:1; the dark scheme is selected with prefers-color-scheme. Focus is
+ * always visible. Nothing animates, so prefers-reduced-motion only has to
+ * keep smooth scrolling off. The layout is one column up to 40rem, so it
+ * holds at a 360px viewport with no horizontal page scroll.
+ */
+:root {
+  --bg: #fbfaf6; --fg: #15231f; --muted: #3f4f49; --card: #ffffff; --line: #c9d1cc;
+  --accent: #a82c10; --link: #0b5a8f; --focus: #0b5a8f;
+  --live: #0b5a2b; --ready: #0b5a8f; --proto: #7a4a00; --research: #5a2a8a; --spec: #4a4a4a;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #101816; --fg: #eef3f0; --muted: #b8c6bf; --card: #18221f; --line: #34443e;
+    --accent: #ff9b80; --link: #8cc8f5; --focus: #8cc8f5;
+    --live: #7fdc9f; --ready: #8cc8f5; --proto: #f0c070; --research: #d2aef5; --spec: #c8c8c8;
+  }
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body { margin: 0; background: var(--bg); color: var(--fg);
+  font: 1rem/1.6 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+.shell { max-width: 62rem; margin: 0 auto; padding: 0 1rem; }
+a { color: var(--link); text-underline-offset: 0.15em; }
+a:focus-visible, pre:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 2px; }
+.skip-link { position: absolute; left: -999px; top: 0; background: var(--card); color: var(--fg); padding: 0.5rem 1rem; z-index: 10; }
+.skip-link:focus { left: 0.5rem; top: 0.5rem; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.site-header { border-bottom: 1px solid var(--line); }
+.site-header .shell { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; align-items: center; justify-content: space-between; padding-top: 0.75rem; padding-bottom: 0.75rem; }
+.brand { font-weight: 800; color: var(--fg); text-decoration: none; }
+nav a { margin-right: 1rem; }
+h1 { font: 800 clamp(2rem, 7vw, 3.25rem)/1.1 Georgia, "Iowan Old Style", serif; margin: 0.25rem 0 0.75rem; overflow-wrap: anywhere; }
+h2 { font-size: 1.5rem; line-height: 1.25; margin: 0 0 0.75rem; }
+h3 { font-size: 1.125rem; margin: 0 0 0.35rem; }
+section { padding: 1.5rem 0; border-top: 1px solid var(--line); }
+.hero, .page-head { padding: 2rem 0 1.5rem; }
+.crumb, .asof, .recorded, .empty { color: var(--muted); }
+.lede { font-size: 1.2rem; max-width: 46rem; color: var(--muted); }
+.badges { list-style: none; display: flex; flex-wrap: wrap; gap: 0.5rem; padding: 0; margin: 1rem 0 0; }
+.badge { border: 2px solid currentColor; border-radius: 999px; padding: 0.1rem 0.7rem; font-size: 0.875rem; font-weight: 700; }
+.evidence-badge { color: var(--muted); }
+.status-live { color: var(--live); } .status-ready { color: var(--ready); }
+.status-prototype { color: var(--proto); } .status-research { color: var(--research); } .status-spec { color: var(--spec); }
+.cards { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr)); gap: 1rem; padding: 0; margin: 0; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 1rem; }
+.card p { margin: 0.25rem 0; }
+.two-col { display: grid; gap: 1.5rem; }
+@media (min-width: 40rem) { .two-col { grid-template-columns: 1fr 1fr; } }
+.button { display: inline-block; background: var(--link); color: var(--bg); padding: 0.6rem 1.1rem; border-radius: 6px; font-weight: 700; text-decoration: none; }
+pre { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 0.75rem; overflow-x: auto; margin: 0; }
+code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 0.9em; overflow-wrap: anywhere; }
+pre code { overflow-wrap: normal; }
+.command { margin: 1rem 0; }
+figcaption { margin-top: 0.5rem; }
+.evidence, .paths { padding-left: 1.25rem; }
+.evidence li, .timeline li { margin-bottom: 0.5rem; }
+.evidence .badge { display: inline-block; }
+.site-footer { border-top: 1px solid var(--line); margin-top: 2rem; padding: 1.5rem 0; color: var(--muted); }
+.muted { color: var(--muted); }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: 0.35rem 0.6rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+td code { overflow-wrap: anywhere; word-break: break-all; }
+
+  </style>
+</head>
+<body>
+  <!-- Generated by Forme. Edit data/*.product or products.css, not this file. -->
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header"><div class="shell">
+    <a class="brand" href="/coding-adventures/">coding-adventures</a>
+    <nav aria-label="Primary navigation"><a href="/coding-adventures/products/">Products</a><a href="/coding-adventures/blog/index.html">Blog</a><a href="https://github.com/adhithyan15/coding-adventures">Source</a></nav>
+  </div></header>
+  <div class="shell">
+  <main id="main">
+    <header class="page-head"><h1>Products</h1>
+    <p class="lede">What the factory has built, one page per product. Every page states its status and links the evidence, and anything below Live says what is not done yet.</p></header>
+    <section class="line" aria-labelledby="line-developer-infrastructure"><h2 id="line-developer-infrastructure">Developer Infrastructure</h2><ul class="cards"><li class="card"><h3><a href="/coding-adventures/products/build-tool/">Build tool</a></h3>
+    <p>The Go build tool that decides what each pull request must rebuild, then runs the independent packages in parallel.</p>
+    <ul class="badges" aria-label="Status and evidence"><li class="badge status status-ready"><span class="sr-only">Status: </span>Ready</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Tested</li></ul></li><li class="card"><h3><a href="/coding-adventures/products/cli-builder/">CLI Builder</a></h3>
+    <p>Describe a command line once, in JSON. Get routing, parsing, validation, did-you-mean errors and generated help in 15 languages.</p>
+    <ul class="badges" aria-label="Status and evidence"><li class="badge status status-ready"><span class="sr-only">Status: </span>Ready</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Tested</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Mirror</li></ul></li><li class="card"><h3><a href="/coding-adventures/products/forme/">Forme</a></h3>
+    <p>Author content once and publish it to the web, a terminal or LaTeX through one typed, capability-aware pipeline. It builds the page you are reading.</p>
+    <ul class="badges" aria-label="Status and evidence"><li class="badge status status-ready"><span class="sr-only">Status: </span>Ready</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Tested</li></ul></li><li class="card"><h3><a href="/coding-adventures/products/kiln/">Kiln</a></h3>
+    <p>A language-agnostic, content-addressed build system, developed beside the build tool while that tool keeps CI running.</p>
+    <ul class="badges" aria-label="Status and evidence"><li class="badge status status-prototype"><span class="sr-only">Status: </span>Prototype</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Tested</li></ul></li></ul><p class="empty">Product pages in progress: polyglot-testing, scaffold-generator, release-pipeline.</p></section>
+    <section class="line" aria-labelledby="line-trust-security"><h2 id="line-trust-security">Trust &amp; Security</h2><ul class="cards"><li class="card"><h3><a href="/coding-adventures/products/adjudication/">Adjudication</a></h3>
+    <p>Let a small language model read the messy text; let a deterministic engine decide, with a proof a second program can re-check.</p>
+    <ul class="badges" aria-label="Status and evidence"><li class="badge status status-research"><span class="sr-only">Status: </span>Research</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Tested</li></ul></li><li class="card"><h3><a href="/coding-adventures/products/capability-security/">Capability Security</a></h3>
+    <p>Every package declares what it may touch, static analysis checks the source, and a Linux sandbox checks what the code actually did.</p>
+    <ul class="badges" aria-label="Status and evidence"><li class="badge status status-ready"><span class="sr-only">Status: </span>Ready</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Tested</li></ul></li><li class="card"><h3><a href="/coding-adventures/products/proof-kernel/">Proof Kernel</a></h3>
+    <p>A small proof checker we wrote ourselves, implementing Lean 4's type theory, plus the file format and gate that decide which of its verdicts are accepted.</p>
+    <ul class="badges" aria-label="Status and evidence"><li class="badge status status-prototype"><span class="sr-only">Status: </span>Prototype</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Tested</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Planned</li></ul></li><li class="card"><h3><a href="/coding-adventures/products/warrant/">Warrant</a></h3>
+    <p>Write a claim once and compute its evidence: the same portable corpus is replayed by Rust, Python, TypeScript and Go lanes and has to agree to the byte.</p>
+    <ul class="badges" aria-label="Status and evidence"><li class="badge status status-prototype"><span class="sr-only">Status: </span>Prototype</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Cross-language</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Conformance</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Tested</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Planned</li></ul></li></ul><p class="empty">Product pages in progress: vault-pm, tls-x509, crypto-primitives, vos.</p></section>
+    <section class="line" aria-labelledby="line-languages-compilers"><h2 id="line-languages-compilers">Languages &amp; Compilers</h2><ul class="cards"><li class="card"><h3><a href="/coding-adventures/products/grammar-engine/">Grammar Engine</a></h3>
+    <p>Write a language's tokens and grammar once, in two small text files, and get a lexer and parser in every lane.</p>
+    <ul class="badges" aria-label="Status and evidence"><li class="badge status status-ready"><span class="sr-only">Status: </span>Ready</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Mirror</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Tested</li></ul></li><li class="card"><h3><a href="/coding-adventures/products/lang-platform/">Language Platform</a></h3>
+    <p>One shared interpreter IR, lowered to native code, LLVM, WASM, the JVM, the CLR, a VM and a JIT, with a test matrix that has to agree on every program.</p>
+    <ul class="badges" aria-label="Status and evidence"><li class="badge status status-ready"><span class="sr-only">Status: </span>Ready</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Cross-backend</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Tested</li></ul></li><li class="card"><h3><a href="/coding-adventures/products/lattice/">Lattice</a></h3>
+    <p>A pure CSS superset language, with a live in-browser playground.</p>
+    <ul class="badges" aria-label="Status and evidence"><li class="badge status status-live"><span class="sr-only">Status: </span>Live</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Tested</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Mirror</li></ul></li><li class="card"><h3><a href="/coding-adventures/products/nib/">Nib</a></h3>
+    <p>A small typed language for the Intel 4004, compiled in your browser and run on a 4004 simulator.</p>
+    <ul class="badges" aria-label="Status and evidence"><li class="badge status status-live"><span class="sr-only">Status: </span>Live</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Tested</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Cross-backend</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Mirror</li></ul></li><li class="card"><h3><a href="/coding-adventures/products/twig/">Twig</a></h3>
+    <p>A small Lisp on the shared language VM, with opt-in refinement types discharged by a constraint solver.</p>
+    <ul class="badges" aria-label="Status and evidence"><li class="badge status status-prototype"><span class="sr-only">Status: </span>Prototype</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Tested</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Cross-backend</li></ul></li></ul><p class="empty">Product pages in progress: semantic-ir, closurec, wasm-runtime, historical-languages, cas, js-engine.</p></section>
+    <section class="line" aria-labelledby="line-interfaces-apps"><h2 id="line-interfaces-apps">Interfaces &amp; Apps</h2><ul class="cards"><li class="card"><h3><a href="/coding-adventures/products/engram/">Engram</a></h3>
+    <p>Local-first spaced-repetition flashcards with Anki package import and export, built on a shared Rust core and one Mosaic UI.</p>
+    <ul class="badges" aria-label="Status and evidence"><li class="badge status status-live"><span class="sr-only">Status: </span>Live</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Tested</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Conformance</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Cross-backend</li></ul></li><li class="card"><h3><a href="/coding-adventures/products/mosaic/">Mosaic</a></h3>
+    <p>Write a UI once as a small component language and compile it to React, Electron, SwiftUI, Qt, Web Components, HTML, XAML, Flutter and Compose.</p>
+    <ul class="badges" aria-label="Status and evidence"><li class="badge status status-ready"><span class="sr-only">Status: </span>Ready</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Cross-backend</li></ul></li><li class="card"><h3><a href="/coding-adventures/products/trestle/">Trestle</a></h3>
+    <p>A task and scheduling app where kanban, Gantt and to-do lists are views of one Task, running on the web and on five native hosts from one Mosaic UI.</p>
+    <ul class="badges" aria-label="Status and evidence"><li class="badge status status-live"><span class="sr-only">Status: </span>Live</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Tested</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Conformance</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Cross-backend</li></ul></li><li class="card"><h3><a href="/coding-adventures/products/venture/">Venture</a></h3>
+    <p>A browser engine climbing the web's history one conformant era at a time: small, embeddable, exhaustively validated and safe.</p>
+    <ul class="badges" aria-label="Status and evidence"><li class="badge status status-prototype"><span class="sr-only">Status: </span>Prototype</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Conformance</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Tested</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Mirror</li></ul></li></ul><p class="empty">Product pages in progress: journal, visicalc, mermaid, documents, paint-text-fonts, barcodes.</p></section>
+    <section class="line" aria-labelledby="line-systems-data"><h2 id="line-systems-data">Systems &amp; Data</h2><ul class="cards"><li class="card"><h3><a href="/coding-adventures/products/board-vm/">Board VM</a></h3>
+    <p>Put a tiny bytecode VM on a microcontroller board, drive the hardware from a REPL, then eject what you built into a standalone artifact.</p>
+    <ul class="badges" aria-label="Status and evidence"><li class="badge status status-prototype"><span class="sr-only">Status: </span>Prototype</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Tested</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Cross-language</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Planned</li></ul></li><li class="card"><h3><a href="/coding-adventures/products/chief-of-staff/">Chief of Staff</a></h3>
+    <p>A personal-agent daemon built on the assumption that the agent is compromised.</p>
+    <ul class="badges" aria-label="Status and evidence"><li class="badge status status-prototype"><span class="sr-only">Status: </span>Prototype</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Tested</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Cross-language</li></ul></li><li class="card"><h3><a href="/coding-adventures/products/database/">Database from the physics up</a></h3>
+    <p>A database built layer by layer from a model of a NAND cell, through flash translation and a write-ahead log, up to a B+ tree.</p>
+    <ul class="badges" aria-label="Status and evidence"><li class="badge status status-prototype"><span class="sr-only">Status: </span>Prototype</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Tested</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Cross-language</li></ul></li></ul><p class="empty">Product pages in progress: sql, mini-redis, compression, conduit, unix-tools-irc, smart-home.</p></section>
+    <section class="line" aria-labelledby="line-machines"><h2 id="line-machines">Machines</h2><ul class="cards"><li class="card"><h3><a href="/coding-adventures/products/nibble-4/">Nibble-4 (working name)</a></h3>
+    <p>Our own 4-bit CPU, built only from our own gates, to be run by our own simulator on programs from our own compiler.</p>
+    <ul class="badges" aria-label="Status and evidence"><li class="badge status status-spec"><span class="sr-only">Status: </span>Spec</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Planned</li></ul></li></ul><p class="empty">Product pages in progress: build-a-computer, vintage-cpus, nibble-cpu, spice, silicon, gpu-matrix, neural.</p></section>
+    <section class="line" aria-labelledby="line-learn"><h2 id="line-learn">Learn</h2><p class="empty">Product pages in progress: Human-language curriculum, Language Ladder, Books, visualizers, code/learning.</p></section>
+  </main>
+  </div>
+  <footer class="site-footer"><div class="shell"><p>Built with <a href="/coding-adventures/blog/2026-05-12-why-forme.html">Forme</a>, the repository's own static-site pipeline. <a href="/coding-adventures/products/build-report/">Build report</a>.</p></div></footer>
+</body>
+</html>

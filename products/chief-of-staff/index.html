@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="A personal-agent daemon built on the assumption that the agent is compromised.">
+  <link rel="canonical" href="https://adhithyan15.github.io/coding-adventures/products/chief-of-staff/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Chief of Staff · Coding Adventures products">
+  <meta property="og:description" content="A personal-agent daemon built on the assumption that the agent is compromised.">
+  <meta property="og:url" content="https://adhithyan15.github.io/coding-adventures/products/chief-of-staff/">
+  <meta name="generator" content="Forme">
+  <title>Chief of Staff · Coding Adventures products</title>
+  <style>
+/* products.css — layout and theme for the products site.
+ *
+ * Colours are tokens on :root. Light text/background pairs are at least
+ * 7:1; the dark scheme is selected with prefers-color-scheme. Focus is
+ * always visible. Nothing animates, so prefers-reduced-motion only has to
+ * keep smooth scrolling off. The layout is one column up to 40rem, so it
+ * holds at a 360px viewport with no horizontal page scroll.
+ */
+:root {
+  --bg: #fbfaf6; --fg: #15231f; --muted: #3f4f49; --card: #ffffff; --line: #c9d1cc;
+  --accent: #a82c10; --link: #0b5a8f; --focus: #0b5a8f;
+  --live: #0b5a2b; --ready: #0b5a8f; --proto: #7a4a00; --research: #5a2a8a; --spec: #4a4a4a;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #101816; --fg: #eef3f0; --muted: #b8c6bf; --card: #18221f; --line: #34443e;
+    --accent: #ff9b80; --link: #8cc8f5; --focus: #8cc8f5;
+    --live: #7fdc9f; --ready: #8cc8f5; --proto: #f0c070; --research: #d2aef5; --spec: #c8c8c8;
+  }
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body { margin: 0; background: var(--bg); color: var(--fg);
+  font: 1rem/1.6 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+.shell { max-width: 62rem; margin: 0 auto; padding: 0 1rem; }
+a { color: var(--link); text-underline-offset: 0.15em; }
+a:focus-visible, pre:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 2px; }
+.skip-link { position: absolute; left: -999px; top: 0; background: var(--card); color: var(--fg); padding: 0.5rem 1rem; z-index: 10; }
+.skip-link:focus { left: 0.5rem; top: 0.5rem; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.site-header { border-bottom: 1px solid var(--line); }
+.site-header .shell { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; align-items: center; justify-content: space-between; padding-top: 0.75rem; padding-bottom: 0.75rem; }
+.brand { font-weight: 800; color: var(--fg); text-decoration: none; }
+nav a { margin-right: 1rem; }
+h1 { font: 800 clamp(2rem, 7vw, 3.25rem)/1.1 Georgia, "Iowan Old Style", serif; margin: 0.25rem 0 0.75rem; overflow-wrap: anywhere; }
+h2 { font-size: 1.5rem; line-height: 1.25; margin: 0 0 0.75rem; }
+h3 { font-size: 1.125rem; margin: 0 0 0.35rem; }
+section { padding: 1.5rem 0; border-top: 1px solid var(--line); }
+.hero, .page-head { padding: 2rem 0 1.5rem; }
+.crumb, .asof, .recorded, .empty { color: var(--muted); }
+.lede { font-size: 1.2rem; max-width: 46rem; color: var(--muted); }
+.badges { list-style: none; display: flex; flex-wrap: wrap; gap: 0.5rem; padding: 0; margin: 1rem 0 0; }
+.badge { border: 2px solid currentColor; border-radius: 999px; padding: 0.1rem 0.7rem; font-size: 0.875rem; font-weight: 700; }
+.evidence-badge { color: var(--muted); }
+.status-live { color: var(--live); } .status-ready { color: var(--ready); }
+.status-prototype { color: var(--proto); } .status-research { color: var(--research); } .status-spec { color: var(--spec); }
+.cards { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr)); gap: 1rem; padding: 0; margin: 0; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 1rem; }
+.card p { margin: 0.25rem 0; }
+.two-col { display: grid; gap: 1.5rem; }
+@media (min-width: 40rem) { .two-col { grid-template-columns: 1fr 1fr; } }
+.button { display: inline-block; background: var(--link); color: var(--bg); padding: 0.6rem 1.1rem; border-radius: 6px; font-weight: 700; text-decoration: none; }
+pre { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 0.75rem; overflow-x: auto; margin: 0; }
+code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 0.9em; overflow-wrap: anywhere; }
+pre code { overflow-wrap: normal; }
+.command { margin: 1rem 0; }
+figcaption { margin-top: 0.5rem; }
+.evidence, .paths { padding-left: 1.25rem; }
+.evidence li, .timeline li { margin-bottom: 0.5rem; }
+.evidence .badge { display: inline-block; }
+.site-footer { border-top: 1px solid var(--line); margin-top: 2rem; padding: 1.5rem 0; color: var(--muted); }
+.muted { color: var(--muted); }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: 0.35rem 0.6rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+td code { overflow-wrap: anywhere; word-break: break-all; }
+
+  </style>
+</head>
+<body>
+  <!-- Generated by Forme. Edit data/*.product or products.css, not this file. -->
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header"><div class="shell">
+    <a class="brand" href="/coding-adventures/">coding-adventures</a>
+    <nav aria-label="Primary navigation"><a href="/coding-adventures/products/">Products</a><a href="/coding-adventures/blog/index.html">Blog</a><a href="https://github.com/adhithyan15/coding-adventures">Source</a></nav>
+  </div></header>
+  <div class="shell">
+  <main id="main">
+    <article>
+    <header class="hero"><p class="crumb"><a href="/coding-adventures/products/">Products</a> / Systems &amp; Data</p>
+    <h1>Chief of Staff</h1>
+    <p class="lede">A personal-agent daemon built on the assumption that the agent is compromised.</p>
+    <ul class="badges" aria-label="Status and evidence"><li class="badge status status-prototype"><span class="sr-only">Status: </span>Prototype</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Tested</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Cross-language</li></ul></header>
+    <section id="why" aria-labelledby="why-title"><h2 id="why-title">Why we built it</h2><p>The common design is one gateway that holds every API key, reads every message and runs all the agent logic, so one compromise is total access. Chief of Staff splits those roles into isolated actors that each hold the least they need. The core is ready: it works end to end and is tested. As a product it is a prototype, because it has one reference pipeline and no attack evaluation yet.</p></section>
+    <section id="how" aria-labelledby="how-title"><h2 id="how-title">How it works</h2><p>The orchestrator verifies signatures and supervises agents, and holds no keys and sees no data. Each agent talks to the world only through its own broker, and channel keys live only in brokers (#17429).</p><p>A rule, enforced before any code runs: no agent may both ingest untrusted input and produce external actuation. A manifest that does both is rejected.</p><p>Agent manifests are signed and include the tools an agent may call. The vault leases secrets and pins them to a destination you name; stdin-only secret input keeps them out of argv.</p><p>OS sandboxes are applied at spawn: seccomp and Landlock on Linux, a pinned Seatbelt shim on macOS, AppContainer on Windows. The sandbox spec separates real boundaries (the OS sandbox and the broker) from checks and ergonomics, which only detect or refuse.</p><p>Written in Rust with unsafe code forbidden. The error paths of the CLI are payload-blind: a rejected argument is never echoed back.</p></section>
+    <section id="try-it" aria-labelledby="try-it-title"><h2 id="try-it-title">Try it</h2><figure class="command">
+      <pre tabindex="0"><code>cd code/packages/rust &amp;&amp; cargo test --offline -p chief-of-staff-cli -p chief-of-staff-cli-core -p chief-of-staff-daemon -p read-write-separation -p weather-agent-e2e</code></pre>
+      <figcaption><strong>Expected:</strong> All pass on the commit this page was written against: chief-of-staff-cli 22, chief-of-staff-cli-core 21, chief-of-staff-daemon 58 unit plus 2 smoke, read-write-separation 13, weather-agent-e2e 6 unit plus 7 end-to-end (1 ignored). About 70 seconds after a warm build on macOS. This runs the host-side logic, not the sandboxes on real agent code. <span class="recorded">Recorded by hand from the PF00 audit; CI does not run it yet.</span></figcaption></figure></section>
+    <section id="evidence" aria-labelledby="evidence-title"><h2 id="evidence-title">Evidence</h2><p class="asof">As of <code>c4b6c10cded</code>, 2026-11-30.</p>
+    <ul class="evidence"><li><span class="badge evidence-badge"><span class="sr-only">Evidence: </span>Tested</span> <span>60 tests including a daemon smoke test; the CLI has 43 (cli 22, core 21), read-write-separation 13, the weather end-to-end 13</span> <a href="https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/rust/chief-of-staff-daemon"><code>code/packages/rust/chief-of-staff-daemon</code></a></li><li><span class="badge evidence-badge"><span class="sr-only">Evidence: </span>Tested</span> <span>the classifier that rejects a manifest that both ingests untrusted input and takes external action</span> <a href="https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/rust/read-write-separation"><code>code/packages/rust/read-write-separation</code></a></li><li><span class="badge evidence-badge"><span class="sr-only">Evidence: </span>Cross-language</span> <span>channel cryptography conformance in 6 languages (Rust, Go, Python, Ruby, TypeScript, Elixir)</span> <a href="https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/go/chief-of-staff-channel-crypto"><code>code/packages/go/chief-of-staff-channel-crypto</code></a></li></ul></section>
+    <section id="not-done" aria-labelledby="not-done-title"><h2 id="not-done-title">What is not done yet</h2><ul><li>No prompt-injection evaluation. There is no committed experiment showing that a planted instruction in fetched content cannot reach an external action; a fixture suite for that is the next planned item. The read-and-write separation rule is a design property, not a measured result.</li><li>No performance or throughput numbers.</li><li>One reference pipeline (weather and umbrella). That is the only agent flow tested end to end, and live tool turns with a real model were not run for this page.</li><li>The Linux, macOS and Windows sandbox appliers are merged but were not exercised on real agent code for this page, and none has had an independent audit.</li><li>Earlier threat tables overstated what static analysis blocks. The sandbox spec corrected them, so the first layers detect and refuse to sign, rather than prevent.</li><li>It is not a consumer assistant, and the smart-home replacement it hints at is explicitly not done.</li></ul></section>
+    <section id="lego" aria-labelledby="lego-title"><h2 id="lego-title">Built from and used by</h2><div class="two-col">
+    <div><h3>Built from</h3><p class="empty">Nothing recorded yet.</p></div>
+    <div><h3>Used by</h3><p class="empty">Nothing recorded yet.</p></div></div></section>
+    <section id="timeline" aria-labelledby="timeline-title"><h2 id="timeline-title">Timeline</h2><ol class="timeline"><li><time datetime="2026-03-22">2026-03-22</time> <a href="https://github.com/adhithyan15/coding-adventures/pull/127">#127</a> D18 specification: a personal AI agent system built from isolated actors.</li><li><time datetime="2026-10-08">2026-10-08</time> <a href="https://github.com/adhithyan15/coding-adventures/pull/17171">#17171</a> The per-agent broker, its protocol and the daemon's callback server.</li><li><time datetime="2026-10-08">2026-10-08</time> <a href="https://github.com/adhithyan15/coding-adventures/pull/17119">#17119</a> Seccomp and Landlock applier for compiled agents.</li><li><time datetime="2026-10-13">2026-10-13</time> <a href="https://github.com/adhithyan15/coding-adventures/pull/17429">#17429</a> The flip: channel keys live only in brokers.</li><li><time datetime="2026-10-13">2026-10-13</time> <a href="https://github.com/adhithyan15/coding-adventures/pull/17404">#17404</a> The macOS applier through a pinned Seatbelt shim.</li><li><time datetime="2026-10-14">2026-10-14</time> <a href="https://github.com/adhithyan15/coding-adventures/pull/17449">#17449</a> The Windows AppContainer applier.</li></ol></section>
+    <section id="source" aria-labelledby="source-title"><h2 id="source-title">Source paths</h2><ul class="paths"><li><a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/D18-chief-of-staff.md"><code>code/specs/D18-chief-of-staff.md</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/D18S-chief-of-staff-agent-sandbox.md"><code>code/specs/D18S-chief-of-staff-agent-sandbox.md</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/read-write-separation.md"><code>code/specs/read-write-separation.md</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/rust/chief-of-staff-cli"><code>code/packages/rust/chief-of-staff-cli</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/rust/chief-of-staff-daemon"><code>code/packages/rust/chief-of-staff-daemon</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/rust/chief-of-staff-agent-broker"><code>code/packages/rust/chief-of-staff-agent-broker</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/rust/chief-of-staff-host"><code>code/packages/rust/chief-of-staff-host</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/rust/chief-of-staff-linux-sandbox"><code>code/packages/rust/chief-of-staff-linux-sandbox</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/rust/chief-of-staff-macos-sandbox"><code>code/packages/rust/chief-of-staff-macos-sandbox</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/rust/chief-of-staff-windows-sandbox"><code>code/packages/rust/chief-of-staff-windows-sandbox</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/rust/read-write-separation"><code>code/packages/rust/read-write-separation</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/rust/weather-agent-e2e"><code>code/packages/rust/weather-agent-e2e</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/go/chief-of-staff-channel-crypto"><code>code/packages/go/chief-of-staff-channel-crypto</code></a></li></ul></section>
+    <section id="posts" aria-labelledby="posts-title"><h2 id="posts-title">Related posts</h2><p class="empty">No related posts yet.</p></section>
+    </article>
+  </main>
+  </div>
+  <footer class="site-footer"><div class="shell"><p>Built with <a href="/coding-adventures/blog/2026-05-12-why-forme.html">Forme</a>, the repository's own static-site pipeline. <a href="/coding-adventures/products/build-report/">Build report</a>.</p></div></footer>
+</body>
+</html>

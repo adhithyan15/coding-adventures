@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Describe a command line once, in JSON. Get routing, parsing, validation, did-you-mean errors and generated help in 15 languages.">
+  <link rel="canonical" href="https://adhithyan15.github.io/coding-adventures/products/cli-builder/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="CLI Builder · Coding Adventures products">
+  <meta property="og:description" content="Describe a command line once, in JSON. Get routing, parsing, validation, did-you-mean errors and generated help in 15 languages.">
+  <meta property="og:url" content="https://adhithyan15.github.io/coding-adventures/products/cli-builder/">
+  <meta name="generator" content="Forme">
+  <title>CLI Builder · Coding Adventures products</title>
+  <style>
+/* products.css — layout and theme for the products site.
+ *
+ * Colours are tokens on :root. Light text/background pairs are at least
+ * 7:1; the dark scheme is selected with prefers-color-scheme. Focus is
+ * always visible. Nothing animates, so prefers-reduced-motion only has to
+ * keep smooth scrolling off. The layout is one column up to 40rem, so it
+ * holds at a 360px viewport with no horizontal page scroll.
+ */
+:root {
+  --bg: #fbfaf6; --fg: #15231f; --muted: #3f4f49; --card: #ffffff; --line: #c9d1cc;
+  --accent: #a82c10; --link: #0b5a8f; --focus: #0b5a8f;
+  --live: #0b5a2b; --ready: #0b5a8f; --proto: #7a4a00; --research: #5a2a8a; --spec: #4a4a4a;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #101816; --fg: #eef3f0; --muted: #b8c6bf; --card: #18221f; --line: #34443e;
+    --accent: #ff9b80; --link: #8cc8f5; --focus: #8cc8f5;
+    --live: #7fdc9f; --ready: #8cc8f5; --proto: #f0c070; --research: #d2aef5; --spec: #c8c8c8;
+  }
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body { margin: 0; background: var(--bg); color: var(--fg);
+  font: 1rem/1.6 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+.shell { max-width: 62rem; margin: 0 auto; padding: 0 1rem; }
+a { color: var(--link); text-underline-offset: 0.15em; }
+a:focus-visible, pre:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 2px; }
+.skip-link { position: absolute; left: -999px; top: 0; background: var(--card); color: var(--fg); padding: 0.5rem 1rem; z-index: 10; }
+.skip-link:focus { left: 0.5rem; top: 0.5rem; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.site-header { border-bottom: 1px solid var(--line); }
+.site-header .shell { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; align-items: center; justify-content: space-between; padding-top: 0.75rem; padding-bottom: 0.75rem; }
+.brand { font-weight: 800; color: var(--fg); text-decoration: none; }
+nav a { margin-right: 1rem; }
+h1 { font: 800 clamp(2rem, 7vw, 3.25rem)/1.1 Georgia, "Iowan Old Style", serif; margin: 0.25rem 0 0.75rem; overflow-wrap: anywhere; }
+h2 { font-size: 1.5rem; line-height: 1.25; margin: 0 0 0.75rem; }
+h3 { font-size: 1.125rem; margin: 0 0 0.35rem; }
+section { padding: 1.5rem 0; border-top: 1px solid var(--line); }
+.hero, .page-head { padding: 2rem 0 1.5rem; }
+.crumb, .asof, .recorded, .empty { color: var(--muted); }
+.lede { font-size: 1.2rem; max-width: 46rem; color: var(--muted); }
+.badges { list-style: none; display: flex; flex-wrap: wrap; gap: 0.5rem; padding: 0; margin: 1rem 0 0; }
+.badge { border: 2px solid currentColor; border-radius: 999px; padding: 0.1rem 0.7rem; font-size: 0.875rem; font-weight: 700; }
+.evidence-badge { color: var(--muted); }
+.status-live { color: var(--live); } .status-ready { color: var(--ready); }
+.status-prototype { color: var(--proto); } .status-research { color: var(--research); } .status-spec { color: var(--spec); }
+.cards { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr)); gap: 1rem; padding: 0; margin: 0; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 1rem; }
+.card p { margin: 0.25rem 0; }
+.two-col { display: grid; gap: 1.5rem; }
+@media (min-width: 40rem) { .two-col { grid-template-columns: 1fr 1fr; } }
+.button { display: inline-block; background: var(--link); color: var(--bg); padding: 0.6rem 1.1rem; border-radius: 6px; font-weight: 700; text-decoration: none; }
+pre { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 0.75rem; overflow-x: auto; margin: 0; }
+code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 0.9em; overflow-wrap: anywhere; }
+pre code { overflow-wrap: normal; }
+.command { margin: 1rem 0; }
+figcaption { margin-top: 0.5rem; }
+.evidence, .paths { padding-left: 1.25rem; }
+.evidence li, .timeline li { margin-bottom: 0.5rem; }
+.evidence .badge { display: inline-block; }
+.site-footer { border-top: 1px solid var(--line); margin-top: 2rem; padding: 1.5rem 0; color: var(--muted); }
+.muted { color: var(--muted); }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: 0.35rem 0.6rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+td code { overflow-wrap: anywhere; word-break: break-all; }
+
+  </style>
+</head>
+<body>
+  <!-- Generated by Forme. Edit data/*.product or products.css, not this file. -->
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header"><div class="shell">
+    <a class="brand" href="/coding-adventures/">coding-adventures</a>
+    <nav aria-label="Primary navigation"><a href="/coding-adventures/products/">Products</a><a href="/coding-adventures/blog/index.html">Blog</a><a href="https://github.com/adhithyan15/coding-adventures">Source</a></nav>
+  </div></header>
+  <div class="shell">
+  <main id="main">
+    <article>
+    <header class="hero"><p class="crumb"><a href="/coding-adventures/products/">Products</a> / Developer Infrastructure</p>
+    <h1>CLI Builder</h1>
+    <p class="lede">Describe a command line once, in JSON. Get routing, parsing, validation, did-you-mean errors and generated help in 15 languages.</p>
+    <ul class="badges" aria-label="Status and evidence"><li class="badge status status-ready"><span class="sr-only">Status: </span>Ready</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Tested</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Mirror</li></ul></header>
+    <section id="why" aria-labelledby="why-title"><h2 id="why-title">Why we built it</h2><p>Most CLI libraries mix what a tool accepts with what it does. CLI Builder (spec #59, 2026-03-21) keeps the first in a language-agnostic JSON file and treats a valid argv as a path through a directed graph, so the same spec behaves the same in every lane. It also answers a practical need: the repository's unix tools, grammar tools, scaffold generator and cowsay all want uniform command lines.</p></section>
+    <section id="how" aria-labelledby="how-title"><h2 id="how-title">How it works</h2><p>Parsing has three phases. Routing walks a directed graph of subcommands. Scanning is a modal state machine with a token classifier that prefers the longest match, so -classpath is one flag rather than stacked -c -l -a. Validation checks flag dependencies and conflicts, a second graph, so cycles in a spec are caught as spec errors.</p><p>Four parsing modes cover real tools: gnu, posix, subcommand_first and traditional (tar-style stacked flags without a dash).</p><p>It dogfoods the repository's own directed-graph and state-machine packages, and 353 spec JSON files in the tree use it, from code/specs/cowsay.json to the Mosaic compiler's.</p></section>
+    <section id="try-it" aria-labelledby="try-it-title"><h2 id="try-it-title">Try it</h2><figure class="command">
+      <pre tabindex="0"><code>cd code/packages/go/cli-builder &amp;&amp; go test -cover ./...</code></pre>
+      <figcaption><strong>Expected:</strong> ok, with coverage: 91.9% of statements (measured at the time of writing). <span class="recorded">Recorded by hand from the PF00 audit; CI does not run it yet.</span></figcaption></figure><figure class="command">
+      <pre tabindex="0"><code>cd code/programs/go/cowsay &amp;&amp; go build -o /tmp/cowsay . &amp;&amp; /tmp/cowsay --help &amp;&amp; /tmp/cowsay --bogus hi</code></pre>
+      <figcaption><strong>Expected:</strong> --help prints generated USAGE, DESCRIPTION and OPTIONS sections with defaults (for example '-e, --eyes &lt;EYES&gt; ... [default: oo]'). The bogus flag prints: parse error: unknown flag "--bogus", and the process exits with status 1. <span class="recorded">Recorded by hand from the PF00 audit; CI does not run it yet.</span></figcaption></figure></section>
+    <section id="evidence" aria-labelledby="evidence-title"><h2 id="evidence-title">Evidence</h2><p class="asof">As of <code>c4b6c10cded</code>, 2026-11-30.</p>
+    <ul class="evidence"><li><span class="badge evidence-badge"><span class="sr-only">Evidence: </span>Tested</span> <span>the Go lane reports 91.9% statement coverage</span> <a href="https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/go/cli-builder"><code>code/packages/go/cli-builder</code></a></li><li><span class="badge evidence-badge"><span class="sr-only">Evidence: </span>Mirror</span> <span>one JSON spec format implemented in 15 language lanes, each tested on its own; 353 spec JSON files in the repository use it</span> <a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/cli-builder-spec.md"><code>code/specs/cli-builder-spec.md</code></a></li></ul></section>
+    <section id="not-done" aria-labelledby="not-done-title"><h2 id="not-done-title">What is not done yet</h2><ul><li>There is no shared conformance corpus: each lane tests itself, so 'identical in 15 languages' is a design goal enforced by the spec text, not by a replayed set of argv cases.</li><li>There is no JSON Schema for the spec file, so editors cannot validate a spec while you type.</li><li>There are no shell-completion generators (bash, zsh, fish) yet.</li><li>The spec is written by hand; it does not generate typed structs.</li><li>Nothing is published to a package registry. The Go lane is the one measured here; coverage in the other 14 lanes was not re-measured.</li></ul></section>
+    <section id="lego" aria-labelledby="lego-title"><h2 id="lego-title">Built from and used by</h2><div class="two-col">
+    <div><h3>Built from</h3><p class="empty">Nothing recorded yet.</p></div>
+    <div><h3>Used by</h3><ul><li><a href="/coding-adventures/products/forme/">forme</a></li></ul></div></div></section>
+    <section id="timeline" aria-labelledby="timeline-title"><h2 id="timeline-title">Timeline</h2><ol class="timeline"><li><time datetime="2026-03-21">2026-03-21</time> <a href="https://github.com/adhithyan15/coding-adventures/pull/59">#59</a> Specification: declarative CLI parsing via a directed graph and a state machine.</li><li><time datetime="2026-03-21">2026-03-21</time> <a href="https://github.com/adhithyan15/coding-adventures/pull/61">#61</a> First implementations in Go, Ruby, Python, TypeScript, Rust and Elixir.</li><li><time datetime="2026-03-21">2026-03-21</time> <a href="https://github.com/adhithyan15/coding-adventures/pull/64">#64</a> Coverage expanded to about 95% across the six lanes.</li><li><time datetime="2026-03-22">2026-03-22</time> <a href="https://github.com/adhithyan15/coding-adventures/pull/114">#114</a> Roadmap of 56 unix tools that become CLI Builder's heaviest consumers.</li><li><time datetime="2026-03-23">2026-03-23</time> <a href="https://github.com/adhithyan15/coding-adventures/pull/156">#156</a> Spec v1.1: count type, optional enum values, explicit flags, int64 range.</li><li><time datetime="2026-03-26">2026-03-26</time> <a href="https://github.com/adhithyan15/coding-adventures/pull/345">#345</a> grammar-tools becomes a program driven by a CLI Builder spec.</li><li><time datetime="2026-09-21">2026-09-21</time> <a href="https://github.com/adhithyan15/coding-adventures/pull/15608">#15608</a> closurec adds upstream long-flag aliases, a consumer driving the library.</li></ol></section>
+    <section id="source" aria-labelledby="source-title"><h2 id="source-title">Source paths</h2><ul class="paths"><li><a href="https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/go/cli-builder"><code>code/packages/go/cli-builder</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/python/cli-builder"><code>code/packages/python/cli-builder</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/typescript/cli-builder"><code>code/packages/typescript/cli-builder</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/rust/cli-builder"><code>code/packages/rust/cli-builder</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/swift/cli-builder"><code>code/packages/swift/cli-builder</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/ruby/cli_builder"><code>code/packages/ruby/cli_builder</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/cli-builder-spec.md"><code>code/specs/cli-builder-spec.md</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/cli-builder-v1.1-spec.md"><code>code/specs/cli-builder-v1.1-spec.md</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/cowsay.json"><code>code/specs/cowsay.json</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/tree/main/code/programs/go/cowsay"><code>code/programs/go/cowsay</code></a></li></ul></section>
+    <section id="posts" aria-labelledby="posts-title"><h2 id="posts-title">Related posts</h2><p class="empty">No related posts yet.</p></section>
+    </article>
+  </main>
+  </div>
+  <footer class="site-footer"><div class="shell"><p>Built with <a href="/coding-adventures/blog/2026-05-12-why-forme.html">Forme</a>, the repository's own static-site pipeline. <a href="/coding-adventures/products/build-report/">Build report</a>.</p></div></footer>
+</body>
+</html>

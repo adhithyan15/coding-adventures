@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="A small typed language for the Intel 4004, compiled in your browser and run on a 4004 simulator.">
+  <link rel="canonical" href="https://adhithyan15.github.io/coding-adventures/products/nib/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Nib · Coding Adventures products">
+  <meta property="og:description" content="A small typed language for the Intel 4004, compiled in your browser and run on a 4004 simulator.">
+  <meta property="og:url" content="https://adhithyan15.github.io/coding-adventures/products/nib/">
+  <meta name="generator" content="Forme">
+  <title>Nib · Coding Adventures products</title>
+  <style>
+/* products.css — layout and theme for the products site.
+ *
+ * Colours are tokens on :root. Light text/background pairs are at least
+ * 7:1; the dark scheme is selected with prefers-color-scheme. Focus is
+ * always visible. Nothing animates, so prefers-reduced-motion only has to
+ * keep smooth scrolling off. The layout is one column up to 40rem, so it
+ * holds at a 360px viewport with no horizontal page scroll.
+ */
+:root {
+  --bg: #fbfaf6; --fg: #15231f; --muted: #3f4f49; --card: #ffffff; --line: #c9d1cc;
+  --accent: #a82c10; --link: #0b5a8f; --focus: #0b5a8f;
+  --live: #0b5a2b; --ready: #0b5a8f; --proto: #7a4a00; --research: #5a2a8a; --spec: #4a4a4a;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #101816; --fg: #eef3f0; --muted: #b8c6bf; --card: #18221f; --line: #34443e;
+    --accent: #ff9b80; --link: #8cc8f5; --focus: #8cc8f5;
+    --live: #7fdc9f; --ready: #8cc8f5; --proto: #f0c070; --research: #d2aef5; --spec: #c8c8c8;
+  }
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body { margin: 0; background: var(--bg); color: var(--fg);
+  font: 1rem/1.6 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+.shell { max-width: 62rem; margin: 0 auto; padding: 0 1rem; }
+a { color: var(--link); text-underline-offset: 0.15em; }
+a:focus-visible, pre:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 2px; }
+.skip-link { position: absolute; left: -999px; top: 0; background: var(--card); color: var(--fg); padding: 0.5rem 1rem; z-index: 10; }
+.skip-link:focus { left: 0.5rem; top: 0.5rem; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.site-header { border-bottom: 1px solid var(--line); }
+.site-header .shell { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; align-items: center; justify-content: space-between; padding-top: 0.75rem; padding-bottom: 0.75rem; }
+.brand { font-weight: 800; color: var(--fg); text-decoration: none; }
+nav a { margin-right: 1rem; }
+h1 { font: 800 clamp(2rem, 7vw, 3.25rem)/1.1 Georgia, "Iowan Old Style", serif; margin: 0.25rem 0 0.75rem; overflow-wrap: anywhere; }
+h2 { font-size: 1.5rem; line-height: 1.25; margin: 0 0 0.75rem; }
+h3 { font-size: 1.125rem; margin: 0 0 0.35rem; }
+section { padding: 1.5rem 0; border-top: 1px solid var(--line); }
+.hero, .page-head { padding: 2rem 0 1.5rem; }
+.crumb, .asof, .recorded, .empty { color: var(--muted); }
+.lede { font-size: 1.2rem; max-width: 46rem; color: var(--muted); }
+.badges { list-style: none; display: flex; flex-wrap: wrap; gap: 0.5rem; padding: 0; margin: 1rem 0 0; }
+.badge { border: 2px solid currentColor; border-radius: 999px; padding: 0.1rem 0.7rem; font-size: 0.875rem; font-weight: 700; }
+.evidence-badge { color: var(--muted); }
+.status-live { color: var(--live); } .status-ready { color: var(--ready); }
+.status-prototype { color: var(--proto); } .status-research { color: var(--research); } .status-spec { color: var(--spec); }
+.cards { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr)); gap: 1rem; padding: 0; margin: 0; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 1rem; }
+.card p { margin: 0.25rem 0; }
+.two-col { display: grid; gap: 1.5rem; }
+@media (min-width: 40rem) { .two-col { grid-template-columns: 1fr 1fr; } }
+.button { display: inline-block; background: var(--link); color: var(--bg); padding: 0.6rem 1.1rem; border-radius: 6px; font-weight: 700; text-decoration: none; }
+pre { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 0.75rem; overflow-x: auto; margin: 0; }
+code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 0.9em; overflow-wrap: anywhere; }
+pre code { overflow-wrap: normal; }
+.command { margin: 1rem 0; }
+figcaption { margin-top: 0.5rem; }
+.evidence, .paths { padding-left: 1.25rem; }
+.evidence li, .timeline li { margin-bottom: 0.5rem; }
+.evidence .badge { display: inline-block; }
+.site-footer { border-top: 1px solid var(--line); margin-top: 2rem; padding: 1.5rem 0; color: var(--muted); }
+.muted { color: var(--muted); }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: 0.35rem 0.6rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+td code { overflow-wrap: anywhere; word-break: break-all; }
+
+  </style>
+</head>
+<body>
+  <!-- Generated by Forme. Edit data/*.product or products.css, not this file. -->
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header"><div class="shell">
+    <a class="brand" href="/coding-adventures/">coding-adventures</a>
+    <nav aria-label="Primary navigation"><a href="/coding-adventures/products/">Products</a><a href="/coding-adventures/blog/index.html">Blog</a><a href="https://github.com/adhithyan15/coding-adventures">Source</a></nav>
+  </div></header>
+  <div class="shell">
+  <main id="main">
+    <article>
+    <header class="hero"><p class="crumb"><a href="/coding-adventures/products/">Products</a> / Languages &amp; Compilers</p>
+    <h1>Nib</h1>
+    <p class="lede">A small typed language for the Intel 4004, compiled in your browser and run on a 4004 simulator.</p>
+    <ul class="badges" aria-label="Status and evidence"><li class="badge status status-live"><span class="sr-only">Status: </span>Live</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Tested</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Cross-backend</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Mirror</li></ul></header>
+    <section id="why" aria-labelledby="why-title"><h2 id="why-title">Why we built it</h2><p>Nib is the top of the NAND-to-program story. A language with 4-bit and 8-bit integers and explicit wrapping arithmetic is small enough to be understood completely, and its target is a 1971 processor whose behaviour we simulate both as software and gate by gate. That makes a compiler bug visible: the same program can be run on two simulators and the answers compared. The first audit of the 4004 backend found that the two simulators agreed with each other on programs that were wrong, because agreement between simulators only proves the hardware model is consistent, not that the compiler preserved the program's meaning.</p></section>
+    <section id="how" aria-labelledby="how-title"><h2 id="how-title">How it works</h2><p>The lexer and parser are generated from code/grammars/nib/nib.tokens and nib.grammar, the same grammar engine that powers the other languages. A type checker and an intermediate representation sit between the parser and the backends.</p><p>The 4004 backend lowers the IR to assembly, an assembler produces machine code, and a packager emits Intel HEX. The same front end also feeds WASM, JVM and CLR backends.</p><p>The playground (nib-web) runs the TypeScript toolchain and the TypeScript 4004 simulator entirely in the page, styled with Lattice. It needs no server.</p><p>Rigour found a real defect class. An audit compiled small programs and ran them on both 4004 simulators, then checked the results against the source semantics by hand. Four code-generation bugs surfaced: ADD and SUB did not clear the carry first (a stale carry leaked into the next addition), the for-loop comparison used TCS, which never yields zero, so loops never ended; the == comparison had inverted polarity; and the &amp; operator emitted an AND mnemonic that the 4004 does not have.</p><p>Each fix ships with end-to-end regression programs whose expected values are derived from the source text, never read back from a simulator. A follow-up makes every IR operation either lower to real instructions or raise a compile error, so unsupported operations stop silently becoming comments.</p></section>
+    <section id="try-it" aria-labelledby="try-it-title"><h2 id="try-it-title">Try it</h2><p><a class="button" href="/coding-adventures/nib-web/">Open the Nib playground</a></p><figure class="command">
+      <pre tabindex="0"><code>cd code/packages/python &amp;&amp; PYTHONPATH=$(ls -d */src | paste -sd: -) python3.12 -c "from nib_compiler import compile_source; from intel_4004_packager import decode_hex; from intel4004_simulator import Intel4004Simulator; src = 'fn main() { let a: u4 = 5; let b: u4 = 7; let c: u4 = a +% b; }'; _, binary = decode_hex(compile_source(src).hex_text); r = Intel4004Simulator().execute(binary, max_steps=5000); print('halted', r.halted, 'R4 =', r.final_state.registers[4])"</code></pre>
+      <figcaption><strong>Expected:</strong> Prints: halted True R4 = 12. Compiles the Nib source to a 4004 binary and runs it on the behavioural simulator; c lives in register R4. Needs Python 3.12 or later, because the toolchain uses PEP 695 syntax; the default python3 on many machines is older and fails. <span class="recorded">Recorded by hand from the PF00 audit; CI does not run it yet.</span></figcaption></figure><figure class="command">
+      <pre tabindex="0"><code>cd code/packages/python &amp;&amp; PYTHONPATH=$(ls -d */src | paste -sd: -) python3.12 -c "from nib_compiler import compile_source; from intel_4004_packager import decode_hex; from intel4004_simulator import Intel4004Simulator; src = 'fn main() { let a: u4 = 15; let b: u4 = 1; let c: u4 = a +% b; let d: u4 = 2; let e: u4 = 3; let f: u4 = d +% e; }'; _, binary = decode_hex(compile_source(src).hex_text); r = Intel4004Simulator().execute(binary, max_steps=5000); print('f =', r.final_state.registers[7])"</code></pre>
+      <figcaption><strong>Expected:</strong> On main at 43904daec3 it prints f = 6 even though 2 + 3 is 5: the carry from 15 + 1 leaked into the second addition (the stale-carry bug). On the branch of open PR #20601, which clears carry before ADD, it prints f = 5. <span class="recorded">Recorded by hand from the PF00 audit; CI does not run it yet.</span></figcaption></figure></section>
+    <section id="evidence" aria-labelledby="evidence-title"><h2 id="evidence-title">Evidence</h2><p class="asof">As of <code>c4b6c10cded</code>, 2026-11-30.</p>
+    <ul class="evidence"><li><span class="badge evidence-badge"><span class="sr-only">Evidence: </span>Tested</span> <span>6 end-to-end tests on main today (91.7% coverage); the 4004 code-generation regression suite is in open PR #20601</span> <a href="https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/python/nib-compiler"><code>code/packages/python/nib-compiler</code></a></li><li><span class="badge evidence-badge"><span class="sr-only">Evidence: </span>Cross-backend</span> <span>Nib is one of ten language variants in the execution matrix, which warns that a wired frontend is not a full language proof</span> <a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/LANG-PLATFORM-MATRIX.md"><code>code/specs/LANG-PLATFORM-MATRIX.md</code></a></li><li><span class="badge evidence-badge"><span class="sr-only">Evidence: </span>Mirror</span> <span>the toolchain is ported to several languages; rigour varies by lane</span> <a href="https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/go/nib-compiler"><code>code/packages/go/nib-compiler</code></a></li></ul></section>
+    <section id="not-done" aria-labelledby="not-done-title"><h2 id="not-done-title">What is not done yet</h2><ul><li>The four code-generation fixes (stale carry, loop comparison, == polarity, AND lowering) are in open pull requests (#20601 Python, #20602 TypeScript, #20604 Go, #20605 Rust, which fixes only the carry) and are not on main yet. The playground uses the TypeScript lane, so it carries the old lowering until #20602 merges and the site is redeployed.</li><li>The fail-closed follow-ups (unsupported operations raise a compile error, distinct temporaries for expressions, working != &gt; &lt;= &gt;=) are stacked on those pull requests: #20608, #20612 and #20614 merged into the fix branches, not into main.</li><li>Before the follow-ups, two literal operands in one expression (2 +% 3) were both loaded into the same scratch register, so the expression computed 3 + 3; while, | and * compiled to code with no body. Do not build programs on those on main.</li><li>The playground does not yet show a register or memory view, and there is no short tutorial.</li><li>Agreement between the behavioural and gate-level simulators is not proof the compiler is right. The new regression tests use source-level oracles for that reason, but coverage is a handful of constructs, not the whole language.</li></ul></section>
+    <section id="lego" aria-labelledby="lego-title"><h2 id="lego-title">Built from and used by</h2><div class="two-col">
+    <div><h3>Built from</h3><ul><li><a href="/coding-adventures/products/grammar-engine/">grammar-engine</a></li><li><a href="/coding-adventures/products/lattice/">lattice</a></li></ul></div>
+    <div><h3>Used by</h3><ul><li><a href="/coding-adventures/products/nibble-4/">nibble-4</a></li></ul></div></div></section>
+    <section id="timeline" aria-labelledby="timeline-title"><h2 id="timeline-title">Timeline</h2><ol class="timeline"><li><time datetime="2026-04-13">2026-04-13</time> <a href="https://github.com/adhithyan15/coding-adventures/pull/687">#687</a> Nib grammar files and the NIB00/NIB01 specs for the language and the Intel 4004 backend.</li><li><time datetime="2026-04-14">2026-04-14</time> <a href="https://github.com/adhithyan15/coding-adventures/pull/717">#717</a> The Lattice-powered Nib web playground.</li><li><time datetime="2026-04-14">2026-04-14</time> <a href="https://github.com/adhithyan15/coding-adventures/pull/718">#718</a> Go and Rust ports of the Nib compiler toolchain.</li><li><time datetime="2026-12-01">2026-12-01</time> <a href="https://github.com/adhithyan15/coding-adventures/pull/20601">#20601</a> Open: correct 4004 codegen for ADD/SUB carry, for-loops, == and &amp; (Python lane); the TypeScript, Go and Rust lanes are #20602, #20604 and #20605.</li><li><time datetime="2026-12-01">2026-12-01</time> <a href="https://github.com/adhithyan15/coding-adventures/pull/20608">#20608</a> Merged into the #20601 branch: fail-closed 4004 codegen and distinct expression temporaries (Python lane; TypeScript #20612, Go #20614).</li></ol></section>
+    <section id="source" aria-labelledby="source-title"><h2 id="source-title">Source paths</h2><ul class="paths"><li><a href="https://github.com/adhithyan15/coding-adventures/tree/main/code/programs/typescript/nib-web"><code>code/programs/typescript/nib-web</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/blob/main/.github/workflows/deploy-nib-web.yml"><code>.github/workflows/deploy-nib-web.yml</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/grammars/nib/nib.tokens"><code>code/grammars/nib/nib.tokens</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/grammars/nib/nib.grammar"><code>code/grammars/nib/nib.grammar</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/NIB00-nib-language.md"><code>code/specs/NIB00-nib-language.md</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/NIB01-intel-4004-backend.md"><code>code/specs/NIB01-intel-4004-backend.md</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/python/nib-compiler"><code>code/packages/python/nib-compiler</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/python/ir-to-intel-4004-compiler"><code>code/packages/python/ir-to-intel-4004-compiler</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/typescript/ir-to-intel-4004-compiler"><code>code/packages/typescript/ir-to-intel-4004-compiler</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/python/intel4004-simulator"><code>code/packages/python/intel4004-simulator</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/python/intel4004-gatelevel"><code>code/packages/python/intel4004-gatelevel</code></a></li></ul></section>
+    <section id="posts" aria-labelledby="posts-title"><h2 id="posts-title">Related posts</h2><p class="empty">No related posts yet.</p></section>
+    </article>
+  </main>
+  </div>
+  <footer class="site-footer"><div class="shell"><p>Built with <a href="/coding-adventures/blog/2026-05-12-why-forme.html">Forme</a>, the repository's own static-site pipeline. <a href="/coding-adventures/products/build-report/">Build report</a>.</p></div></footer>
+</body>
+</html>

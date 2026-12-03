@@ -1,0 +1,152 @@
+{
+  "schemaVersion": 1,
+  "pipeline": "coding-adventures-products",
+  "reproducible": true,
+  "contentId": "sha256:9896282e40a3c76133a1c02995ed5410f6c683ea18e287977b1326ad2fe01d0f",
+  "stages": [
+    {
+      "id": "source",
+      "stage": "@coding-adventures/forme-source-fs"
+    },
+    {
+      "id": "parse",
+      "stage": "@coding-adventures/site-products-parse"
+    },
+    {
+      "id": "resolve-assets",
+      "stage": "@coding-adventures/forme-resolve-asset-refs-fs"
+    },
+    {
+      "id": "route",
+      "stage": "@coding-adventures/forme-router"
+    },
+    {
+      "id": "render",
+      "stage": "@coding-adventures/site-products-render"
+    },
+    {
+      "id": "load-assets",
+      "stage": "@coding-adventures/forme-load-assets-fs"
+    },
+    {
+      "id": "emit",
+      "stage": "@coding-adventures/forme-emit-site-fs"
+    }
+  ],
+  "outputs": [
+    {
+      "path": "products/adjudication/index.html",
+      "bytes": 19841,
+      "sha256": "f152dd940e84bd3eadd8b29084d749de4a472c6f3420c2a760f5696a854f8458"
+    },
+    {
+      "path": "products/board-vm/index.html",
+      "bytes": 17684,
+      "sha256": "68a3b84a0e07129e74fe60eec8c6b31de86968bc50099d6267485649b910dabd"
+    },
+    {
+      "path": "products/build-tool/index.html",
+      "bytes": 13324,
+      "sha256": "0d2f08a0923d13f3d9ac8ea05e2adc14202c0ba255102fdf70a7e68096acf9cd"
+    },
+    {
+      "path": "products/capability-security/index.html",
+      "bytes": 16744,
+      "sha256": "ad2dd32b4702d073f9bb4e628c5d824e10dd2e466dd912ab4bb02372c12a3507"
+    },
+    {
+      "path": "products/chief-of-staff/index.html",
+      "bytes": 15888,
+      "sha256": "25c735d0cee4b3788412a0bbc899d5ee69cc6878e8efa5baac075a6ac90b91f9"
+    },
+    {
+      "path": "products/cli-builder/index.html",
+      "bytes": 14587,
+      "sha256": "9b7abf449c065528f21d7a59f87f2a9b569443af6893c3d021caa9996c17f6a1"
+    },
+    {
+      "path": "products/database/index.html",
+      "bytes": 15655,
+      "sha256": "b2d3d4982243689f1709c73b00957e9adde079f6ed1a27d1018cb8a77146e760"
+    },
+    {
+      "path": "products/engram/index.html",
+      "bytes": 13767,
+      "sha256": "8137ce9f464f99bd6f70da1847a6c19ab98677d443a7c6d334969e0d6c5e0536"
+    },
+    {
+      "path": "products/forme/index.html",
+      "bytes": 17855,
+      "sha256": "9c845ae464f9ee40abf53bccecd2e82fed7f63e1068fa56f68441f941b75fd09"
+    },
+    {
+      "path": "products/grammar-engine/index.html",
+      "bytes": 15163,
+      "sha256": "e015d2f8ce6d39d7f559e07701d972aed5ecb4e6664383dbfe5b31c856e6933a"
+    },
+    {
+      "path": "products/index.html",
+      "bytes": 19907,
+      "sha256": "6bc9c15cac00310c7cbd45051a3d09b7eccb49a4fa8119b367af046f851d0370"
+    },
+    {
+      "path": "products/kiln/index.html",
+      "bytes": 13536,
+      "sha256": "0dafbfc5e03488387247d602019864a5f4af5958dfadbe2730eb7a086d890640"
+    },
+    {
+      "path": "products/lang-platform/index.html",
+      "bytes": 16006,
+      "sha256": "e8a088e97c41139c5bdf71bde16aa82afd44dc3a415254d339ae3730e3771d7c"
+    },
+    {
+      "path": "products/lattice/index.html",
+      "bytes": 10181,
+      "sha256": "398af63ede912413a1c51cffb120d0faed838110899f95da5a8fe5f641836b33"
+    },
+    {
+      "path": "products/mosaic/index.html",
+      "bytes": 15691,
+      "sha256": "9c4fa895106fef5b2c2fc3cf3a814ef5d8a06251ad7febf5c6c22644e113cce0"
+    },
+    {
+      "path": "products/nib/index.html",
+      "bytes": 17746,
+      "sha256": "7d081366c4b43cb95a77cf6996ec297702dd2ae57095b5e944078a9009496e16"
+    },
+    {
+      "path": "products/nibble-4/index.html",
+      "bytes": 15183,
+      "sha256": "5fd91d1524b9ef646f4e25b9cea2a5717c4373daeeebfe68063546df43a1d196"
+    },
+    {
+      "path": "products/proof-kernel/index.html",
+      "bytes": 16610,
+      "sha256": "b77607ba08b19303b68d2b5e4894102d52f23dcddfea2307d17c055643d50ae8"
+    },
+    {
+      "path": "products/trestle/index.html",
+      "bytes": 14793,
+      "sha256": "760af3c45332313d10b31b06d8938a195f51c64360617a1121eaec9685f15973"
+    },
+    {
+      "path": "products/twig/index.html",
+      "bytes": 17765,
+      "sha256": "55fbf34d6fde0a3435cfd91a835c3769c8c26386d70d45591f9c57b5693e31e3"
+    },
+    {
+      "path": "products/venture/index.html",
+      "bytes": 17775,
+      "sha256": "b56a96c95d6b883924f8fa3661e149aa08eb01df98f8b036af0e69e9444dca3f"
+    },
+    {
+      "path": "products/warrant/index.html",
+      "bytes": 17488,
+      "sha256": "7bb9f0d4f1810d357d69a1e50ddcbaf76cfc6b4368600f9122a94ffdb39c2ade"
+    }
+  ],
+  "notes": [
+    "Hashes cover every page except this report and its human-readable page.",
+    "No timings, absolute paths or machine data are recorded, so two clean builds publish identical reports."
+  ]
+}

@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Put a tiny bytecode VM on a microcontroller board, drive the hardware from a REPL, then eject what you built into a standalone artifact.">
+  <link rel="canonical" href="https://adhithyan15.github.io/coding-adventures/products/board-vm/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Board VM · Coding Adventures products">
+  <meta property="og:description" content="Put a tiny bytecode VM on a microcontroller board, drive the hardware from a REPL, then eject what you built into a standalone artifact.">
+  <meta property="og:url" content="https://adhithyan15.github.io/coding-adventures/products/board-vm/">
+  <meta name="generator" content="Forme">
+  <title>Board VM · Coding Adventures products</title>
+  <style>
+/* products.css — layout and theme for the products site.
+ *
+ * Colours are tokens on :root. Light text/background pairs are at least
+ * 7:1; the dark scheme is selected with prefers-color-scheme. Focus is
+ * always visible. Nothing animates, so prefers-reduced-motion only has to
+ * keep smooth scrolling off. The layout is one column up to 40rem, so it
+ * holds at a 360px viewport with no horizontal page scroll.
+ */
+:root {
+  --bg: #fbfaf6; --fg: #15231f; --muted: #3f4f49; --card: #ffffff; --line: #c9d1cc;
+  --accent: #a82c10; --link: #0b5a8f; --focus: #0b5a8f;
+  --live: #0b5a2b; --ready: #0b5a8f; --proto: #7a4a00; --research: #5a2a8a; --spec: #4a4a4a;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #101816; --fg: #eef3f0; --muted: #b8c6bf; --card: #18221f; --line: #34443e;
+    --accent: #ff9b80; --link: #8cc8f5; --focus: #8cc8f5;
+    --live: #7fdc9f; --ready: #8cc8f5; --proto: #f0c070; --research: #d2aef5; --spec: #c8c8c8;
+  }
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body { margin: 0; background: var(--bg); color: var(--fg);
+  font: 1rem/1.6 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+.shell { max-width: 62rem; margin: 0 auto; padding: 0 1rem; }
+a { color: var(--link); text-underline-offset: 0.15em; }
+a:focus-visible, pre:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 2px; }
+.skip-link { position: absolute; left: -999px; top: 0; background: var(--card); color: var(--fg); padding: 0.5rem 1rem; z-index: 10; }
+.skip-link:focus { left: 0.5rem; top: 0.5rem; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.site-header { border-bottom: 1px solid var(--line); }
+.site-header .shell { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; align-items: center; justify-content: space-between; padding-top: 0.75rem; padding-bottom: 0.75rem; }
+.brand { font-weight: 800; color: var(--fg); text-decoration: none; }
+nav a { margin-right: 1rem; }
+h1 { font: 800 clamp(2rem, 7vw, 3.25rem)/1.1 Georgia, "Iowan Old Style", serif; margin: 0.25rem 0 0.75rem; overflow-wrap: anywhere; }
+h2 { font-size: 1.5rem; line-height: 1.25; margin: 0 0 0.75rem; }
+h3 { font-size: 1.125rem; margin: 0 0 0.35rem; }
+section { padding: 1.5rem 0; border-top: 1px solid var(--line); }
+.hero, .page-head { padding: 2rem 0 1.5rem; }
+.crumb, .asof, .recorded, .empty { color: var(--muted); }
+.lede { font-size: 1.2rem; max-width: 46rem; color: var(--muted); }
+.badges { list-style: none; display: flex; flex-wrap: wrap; gap: 0.5rem; padding: 0; margin: 1rem 0 0; }
+.badge { border: 2px solid currentColor; border-radius: 999px; padding: 0.1rem 0.7rem; font-size: 0.875rem; font-weight: 700; }
+.evidence-badge { color: var(--muted); }
+.status-live { color: var(--live); } .status-ready { color: var(--ready); }
+.status-prototype { color: var(--proto); } .status-research { color: var(--research); } .status-spec { color: var(--spec); }
+.cards { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr)); gap: 1rem; padding: 0; margin: 0; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 1rem; }
+.card p { margin: 0.25rem 0; }
+.two-col { display: grid; gap: 1.5rem; }
+@media (min-width: 40rem) { .two-col { grid-template-columns: 1fr 1fr; } }
+.button { display: inline-block; background: var(--link); color: var(--bg); padding: 0.6rem 1.1rem; border-radius: 6px; font-weight: 700; text-decoration: none; }
+pre { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 0.75rem; overflow-x: auto; margin: 0; }
+code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 0.9em; overflow-wrap: anywhere; }
+pre code { overflow-wrap: normal; }
+.command { margin: 1rem 0; }
+figcaption { margin-top: 0.5rem; }
+.evidence, .paths { padding-left: 1.25rem; }
+.evidence li, .timeline li { margin-bottom: 0.5rem; }
+.evidence .badge { display: inline-block; }
+.site-footer { border-top: 1px solid var(--line); margin-top: 2rem; padding: 1.5rem 0; color: var(--muted); }
+.muted { color: var(--muted); }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: 0.35rem 0.6rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+td code { overflow-wrap: anywhere; word-break: break-all; }
+
+  </style>
+</head>
+<body>
+  <!-- Generated by Forme. Edit data/*.product or products.css, not this file. -->
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header"><div class="shell">
+    <a class="brand" href="/coding-adventures/">coding-adventures</a>
+    <nav aria-label="Primary navigation"><a href="/coding-adventures/products/">Products</a><a href="/coding-adventures/blog/index.html">Blog</a><a href="https://github.com/adhithyan15/coding-adventures">Source</a></nav>
+  </div></header>
+  <div class="shell">
+  <main id="main">
+    <article>
+    <header class="hero"><p class="crumb"><a href="/coding-adventures/products/">Products</a> / Systems &amp; Data</p>
+    <h1>Board VM</h1>
+    <p class="lede">Put a tiny bytecode VM on a microcontroller board, drive the hardware from a REPL, then eject what you built into a standalone artifact.</p>
+    <ul class="badges" aria-label="Status and evidence"><li class="badge status status-prototype"><span class="sr-only">Status: </span>Prototype</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Tested</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Cross-language</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Planned</li></ul></header>
+    <section id="why" aria-labelledby="why-title"><h2 id="why-title">Why we built it</h2><p>Embedded work usually means edit, compile, flash, wait. Board VM aims for the feel of a REPL on a real board without putting a language interpreter on it. The board runs a small, capability-aware bytecode VM; any host language talks to it over one binary protocol; and when the behaviour is right, the exact program you explored is packaged to run without the host attached. It is deliberately not a Python or Ruby interpreter on the board: host languages are clients that encode portable operations.</p></section>
+    <section id="how" aria-labelledby="how-title"><h2 id="how-title">How it works</h2><p>A host (the CLI, a Ruby gem, a Python extension) builds a validated bytecode module with a CRC, uploads it over serial, USB CDC, TCP or Bluetooth, and the no_std runtime runs it in fuel-limited slices. The board reports its capabilities first, and a module declares the capabilities it needs; the IR re-derives them so a front end cannot lie.</p><p>The blink program is 36 bytes. Handles, stack depth and types are validated fail-closed.</p><p>board-vm sim runs the REPL against a simulated board built from the loopback harness. It speaks the real protocol and runs the real runtime; only the pins are fake, and every pin change is printed.</p><p>Eject packages the module with its capability and boot metadata. Today that means embedding the bytecode in firmware or storing it on the device, not native code.</p><p>Scale of the codebase: 28 board-vm Rust crates, a Ruby gem, a Python native extension and C/C++ protocol ports, under specs BVM00 to BVM07 and BVM10. The core landed on 2026-05-05 and fixes continued through 2026-11-29.</p></section>
+    <section id="try-it" aria-labelledby="try-it-title"><h2 id="try-it-title">Try it</h2><figure class="command">
+      <pre tabindex="0"><code>cd code/packages/rust &amp;&amp; printf 'caps\nblink\nstop\nquit\n' | cargo run -q -p board-vm-cli --bin board-vm -- sim</code></pre>
+      <figcaption><strong>Expected:</strong> Needs open PR #20589, which adds sim and is not on main yet. Recorded on that branch with no hardware: it connects to sim://loopback, caps lists 6 capabilities (gpio.open, gpio.write, gpio.read, gpio.close, time.sleep_ms, program.ram_exec), and blink uploads program_id=1 (bytes=36, crc32=0xBAD6949E), then prints [sim] D13 open Output, D13 HIGH, sleep 250 ms, D13 LOW and a run line with instructions=12 elapsed_ms=250. stop reports Stopped. <span class="recorded">Recorded by hand from the PF00 audit; CI does not run it yet.</span></figcaption></figure><figure class="command">
+      <pre tabindex="0"><code>cd code/packages/rust &amp;&amp; cargo run -q -p board-vm-cli --bin board-vm -- eject blink --out /tmp/blink.rs --boot-policy run-if-no-host</code></pre>
+      <figcaption><strong>Expected:</strong> Writes a Rust constants file for embedding in firmware and prints one line: program_id=1, bytes=36, crc32=0xBAD6949E, required_capabilities=[0x0001,0x0002,0x0010], boot_policy=2. Needs no board. Recorded on the #20589 branch; the same code is on main. <span class="recorded">Recorded by hand from the PF00 audit; CI does not run it yet.</span></figcaption></figure><figure class="command">
+      <pre tabindex="0"><code>cd code/packages/rust &amp;&amp; cargo test --offline -p board-vm-cli -p board-vm-loopback -p board-vm-eject</code></pre>
+      <figcaption><strong>Expected:</strong> Every test binary reports ok. On the #20589 branch: 50 CLI unit tests plus 5 simulated-session tests, 3 loopback and 7 eject tests, 0 failures. The audit that preceded this page measured ir 89, protocol 14, runtime 54 and CLI 48 on main. <span class="recorded">Recorded by hand from the PF00 audit; CI does not run it yet.</span></figcaption></figure></section>
+    <section id="evidence" aria-labelledby="evidence-title"><h2 id="evidence-title">Evidence</h2><p class="asof">As of <code>c4b6c10cded</code>, 2026-11-30.</p>
+    <ul class="evidence"><li><span class="badge evidence-badge"><span class="sr-only">Evidence: </span>Tested</span> <span>its tests drive HELLO, capabilities, upload, run, PING and STOP against an in-memory fake board, over loopback TCP and over fake BLE</span> <a href="https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/rust/board-vm-cli"><code>code/packages/rust/board-vm-cli</code></a></li><li><span class="badge evidence-badge"><span class="sr-only">Evidence: </span>Tested</span> <span>fuel-limited, no_std device runtime; the slice-fuel bug fix (#20396) shipped with a regression test</span> <a href="https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/rust/board-vm-runtime"><code>code/packages/rust/board-vm-runtime</code></a></li><li><span class="badge evidence-badge"><span class="sr-only">Evidence: </span>Cross-language</span> <span>Ruby and Python bridges and C/C++ protocol ports speak the same wire protocol; the Rust core owns the logic so bridges stay thin</span> <a href="https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/ruby/board_vm"><code>code/packages/ruby/board_vm</code></a></li><li><span class="badge evidence-badge"><span class="sr-only">Evidence: </span>Planned</span> <span>true AOT eject, which lowers the bytecode to native firmware without the interpreter, exists only as a specification</span> <a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/BVM00-board-vm-architecture.md"><code>code/specs/BVM00-board-vm-architecture.md</code></a></li></ul></section>
+    <section id="not-done" aria-labelledby="not-done-title"><h2 id="not-done-title">What is not done yet</h2><ul><li>No committed receipt from a real board. Firmware scaffolds exist for Uno R4, ESP32 and Pico, but there is no commit-bound log of a physical board blinking an LED; that needs the owner's hardware. Everything on this page was exercised against the simulator or the in-memory fake board.</li><li>Eject is bytecode today. The 36-byte blink program is wrapped for embedding, but lowering to native code that removes the interpreter (true AOT) is specified and not built.</li><li>Eject only knows the blink program; it cannot yet capture a REPL session as a program.</li><li>board-vm sim is in open PR #20589. Until it merges there is no hardware-free entry point on main: the fake board was test-only.</li><li>There is no browser demo and no WASM build yet.</li><li>Firmware cross-builds, the Ruby and Python bridge tests and Miri were not run for this page.</li></ul></section>
+    <section id="lego" aria-labelledby="lego-title"><h2 id="lego-title">Built from and used by</h2><div class="two-col">
+    <div><h3>Built from</h3><p class="empty">Nothing recorded yet.</p></div>
+    <div><h3>Used by</h3><p class="empty">Nothing recorded yet.</p></div></div></section>
+    <section id="timeline" aria-labelledby="timeline-title"><h2 id="timeline-title">Timeline</h2><ol class="timeline"><li><time datetime="2026-05-05">2026-05-05</time> <a href="https://github.com/adhithyan15/coding-adventures/pull/2081">#2081</a> BVM00 to BVM07: the interactive hardware specs, including the eject and AOT design.</li><li><time datetime="2026-05-05">2026-05-05</time> <a href="https://github.com/adhithyan15/coding-adventures/pull/2180">#2180</a> The loopback fake board and protocol harness.</li><li><time datetime="2026-05-06">2026-05-06</time> <a href="https://github.com/adhithyan15/coding-adventures/pull/2218">#2218</a> The CLI blink eject command.</li><li><time datetime="2026-05-09">2026-05-09</time> <a href="https://github.com/adhithyan15/coding-adventures/pull/2545">#2545</a> TCP endpoint transport.</li><li><time datetime="2026-11-29">2026-11-29</time> <a href="https://github.com/adhithyan15/coding-adventures/pull/20396">#20396</a> Enforce slice fuel independently of counter totals.</li><li><time datetime="2026-12-01">2026-12-01</time> <a href="https://github.com/adhithyan15/coding-adventures/pull/20589">#20589</a> Open: sim:// simulated board and board-vm sim, the hardware-free demo.</li></ol></section>
+    <section id="source" aria-labelledby="source-title"><h2 id="source-title">Source paths</h2><ul class="paths"><li><a href="https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/rust/board-vm-cli"><code>code/packages/rust/board-vm-cli</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/rust/board-vm-eject"><code>code/packages/rust/board-vm-eject</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/rust/board-vm-loopback"><code>code/packages/rust/board-vm-loopback</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/rust/board-vm-runtime"><code>code/packages/rust/board-vm-runtime</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/rust/board-vm-ir"><code>code/packages/rust/board-vm-ir</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/rust/board-vm-protocol"><code>code/packages/rust/board-vm-protocol</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/rust/board-vm-uno-r4-firmware"><code>code/packages/rust/board-vm-uno-r4-firmware</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/ruby/board_vm"><code>code/packages/ruby/board_vm</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/python/board-vm-native"><code>code/packages/python/board-vm-native</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/c/board-vm-protocol"><code>code/packages/c/board-vm-protocol</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/BVM00-board-vm-architecture.md"><code>code/specs/BVM00-board-vm-architecture.md</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/BVM05-board-vm-blink-mvp.md"><code>code/specs/BVM05-board-vm-blink-mvp.md</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/BVM10-board-vm-verification-profiles.md"><code>code/specs/BVM10-board-vm-verification-profiles.md</code></a></li></ul></section>
+    <section id="posts" aria-labelledby="posts-title"><h2 id="posts-title">Related posts</h2><p class="empty">No related posts yet.</p></section>
+    </article>
+  </main>
+  </div>
+  <footer class="site-footer"><div class="shell"><p>Built with <a href="/coding-adventures/blog/2026-05-12-why-forme.html">Forme</a>, the repository's own static-site pipeline. <a href="/coding-adventures/products/build-report/">Build report</a>.</p></div></footer>
+</body>
+</html>

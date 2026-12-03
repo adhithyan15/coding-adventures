@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="One shared interpreter IR, lowered to native code, LLVM, WASM, the JVM, the CLR, a VM and a JIT, with a test matrix that has to agree on every program.">
+  <link rel="canonical" href="https://adhithyan15.github.io/coding-adventures/products/lang-platform/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Language Platform · Coding Adventures products">
+  <meta property="og:description" content="One shared interpreter IR, lowered to native code, LLVM, WASM, the JVM, the CLR, a VM and a JIT, with a test matrix that has to agree on every program.">
+  <meta property="og:url" content="https://adhithyan15.github.io/coding-adventures/products/lang-platform/">
+  <meta name="generator" content="Forme">
+  <title>Language Platform · Coding Adventures products</title>
+  <style>
+/* products.css — layout and theme for the products site.
+ *
+ * Colours are tokens on :root. Light text/background pairs are at least
+ * 7:1; the dark scheme is selected with prefers-color-scheme. Focus is
+ * always visible. Nothing animates, so prefers-reduced-motion only has to
+ * keep smooth scrolling off. The layout is one column up to 40rem, so it
+ * holds at a 360px viewport with no horizontal page scroll.
+ */
+:root {
+  --bg: #fbfaf6; --fg: #15231f; --muted: #3f4f49; --card: #ffffff; --line: #c9d1cc;
+  --accent: #a82c10; --link: #0b5a8f; --focus: #0b5a8f;
+  --live: #0b5a2b; --ready: #0b5a8f; --proto: #7a4a00; --research: #5a2a8a; --spec: #4a4a4a;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #101816; --fg: #eef3f0; --muted: #b8c6bf; --card: #18221f; --line: #34443e;
+    --accent: #ff9b80; --link: #8cc8f5; --focus: #8cc8f5;
+    --live: #7fdc9f; --ready: #8cc8f5; --proto: #f0c070; --research: #d2aef5; --spec: #c8c8c8;
+  }
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body { margin: 0; background: var(--bg); color: var(--fg);
+  font: 1rem/1.6 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+.shell { max-width: 62rem; margin: 0 auto; padding: 0 1rem; }
+a { color: var(--link); text-underline-offset: 0.15em; }
+a:focus-visible, pre:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 2px; }
+.skip-link { position: absolute; left: -999px; top: 0; background: var(--card); color: var(--fg); padding: 0.5rem 1rem; z-index: 10; }
+.skip-link:focus { left: 0.5rem; top: 0.5rem; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.site-header { border-bottom: 1px solid var(--line); }
+.site-header .shell { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; align-items: center; justify-content: space-between; padding-top: 0.75rem; padding-bottom: 0.75rem; }
+.brand { font-weight: 800; color: var(--fg); text-decoration: none; }
+nav a { margin-right: 1rem; }
+h1 { font: 800 clamp(2rem, 7vw, 3.25rem)/1.1 Georgia, "Iowan Old Style", serif; margin: 0.25rem 0 0.75rem; overflow-wrap: anywhere; }
+h2 { font-size: 1.5rem; line-height: 1.25; margin: 0 0 0.75rem; }
+h3 { font-size: 1.125rem; margin: 0 0 0.35rem; }
+section { padding: 1.5rem 0; border-top: 1px solid var(--line); }
+.hero, .page-head { padding: 2rem 0 1.5rem; }
+.crumb, .asof, .recorded, .empty { color: var(--muted); }
+.lede { font-size: 1.2rem; max-width: 46rem; color: var(--muted); }
+.badges { list-style: none; display: flex; flex-wrap: wrap; gap: 0.5rem; padding: 0; margin: 1rem 0 0; }
+.badge { border: 2px solid currentColor; border-radius: 999px; padding: 0.1rem 0.7rem; font-size: 0.875rem; font-weight: 700; }
+.evidence-badge { color: var(--muted); }
+.status-live { color: var(--live); } .status-ready { color: var(--ready); }
+.status-prototype { color: var(--proto); } .status-research { color: var(--research); } .status-spec { color: var(--spec); }
+.cards { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr)); gap: 1rem; padding: 0; margin: 0; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 1rem; }
+.card p { margin: 0.25rem 0; }
+.two-col { display: grid; gap: 1.5rem; }
+@media (min-width: 40rem) { .two-col { grid-template-columns: 1fr 1fr; } }
+.button { display: inline-block; background: var(--link); color: var(--bg); padding: 0.6rem 1.1rem; border-radius: 6px; font-weight: 700; text-decoration: none; }
+pre { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 0.75rem; overflow-x: auto; margin: 0; }
+code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 0.9em; overflow-wrap: anywhere; }
+pre code { overflow-wrap: normal; }
+.command { margin: 1rem 0; }
+figcaption { margin-top: 0.5rem; }
+.evidence, .paths { padding-left: 1.25rem; }
+.evidence li, .timeline li { margin-bottom: 0.5rem; }
+.evidence .badge { display: inline-block; }
+.site-footer { border-top: 1px solid var(--line); margin-top: 2rem; padding: 1.5rem 0; color: var(--muted); }
+.muted { color: var(--muted); }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: 0.35rem 0.6rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+td code { overflow-wrap: anywhere; word-break: break-all; }
+
+  </style>
+</head>
+<body>
+  <!-- Generated by Forme. Edit data/*.product or products.css, not this file. -->
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header"><div class="shell">
+    <a class="brand" href="/coding-adventures/">coding-adventures</a>
+    <nav aria-label="Primary navigation"><a href="/coding-adventures/products/">Products</a><a href="/coding-adventures/blog/index.html">Blog</a><a href="https://github.com/adhithyan15/coding-adventures">Source</a></nav>
+  </div></header>
+  <div class="shell">
+  <main id="main">
+    <article>
+    <header class="hero"><p class="crumb"><a href="/coding-adventures/products/">Products</a> / Languages &amp; Compilers</p>
+    <h1>Language Platform</h1>
+    <p class="lede">One shared interpreter IR, lowered to native code, LLVM, WASM, the JVM, the CLR, a VM and a JIT, with a test matrix that has to agree on every program.</p>
+    <ul class="badges" aria-label="Status and evidence"><li class="badge status status-ready"><span class="sr-only">Status: </span>Ready</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Cross-backend</li><li class="badge evidence-badge"><span class="sr-only">Evidence: </span>Tested</li></ul></header>
+    <section id="why" aria-labelledby="why-title"><h2 id="why-title">Why we built it</h2><p>The claim worth proving is that one narrow IR produces the same observable behaviour on very different targets, for many source languages. Each matrix row declares the backends it is proven on, and a cell counts only when it actually runs and its output is asserted. A missing external tool is a skip; a real error is a failure.</p></section>
+    <section id="how" aria-labelledby="how-title"><h2 id="how-title">How it works</h2><p>Frontends compile to IIR, the shared narrow waist. Lowerings then target native AOT, LLVM, WASM, JVM, CLR, a VM and a JIT, with BEAM on selected rows.</p><p>The matrix is an executed Rust test table, lang_matrix.rs. matrix_every_proven_cell_agrees runs every declared cell, and a guard test keeps the coverage document's counts in sync with the source.</p><p>Frontends in the table include Twig, Nib, Brainfuck, Dartmouth BASIC, ALGOL 60, COBOL-60, FLOW-MATIC, Oct, Python, JavaScript, Perl and Ruby. McCarthy Lisp and Macsyma have their own conformance suites.</p><p>Lead with the language spread, not the row total: Algol60 accounts for 558 of about 1,077 rows, Python 138, Twig 86, BASIC 60 and COBOL-60 59 (recorded from the 2026-11-30 audit).</p><p>The runtime substrate crates, lang-runtime-core and dynval-runtime, are run under Miri by a workflow that triggers on pull requests touching them, and a cargo-geiger report prints their unsafe counts (it reports; it does not fail the build).</p></section>
+    <section id="try-it" aria-labelledby="try-it-title"><h2 id="try-it-title">Try it</h2><figure class="command">
+      <pre tabindex="0"><code>cd code/packages/rust &amp;&amp; cargo test --offline -p lang-aot --test lang_matrix -- --list</code></pre>
+      <figcaption><strong>Expected:</strong> Ends with 589 tests, 0 benchmarks. <span class="recorded">Recorded by hand from the PF00 audit; CI does not run it yet.</span></figcaption></figure><figure class="command">
+      <pre tabindex="0"><code>cd code/packages/rust &amp;&amp; cargo test --offline -p lang-aot --test lang_matrix twig_</code></pre>
+      <figcaption><strong>Expected:</strong> test result: ok. 9 passed; 0 failed; 580 filtered out. <span class="recorded">Recorded by hand from the PF00 audit; CI does not run it yet.</span></figcaption></figure><figure class="command">
+      <pre tabindex="0"><code>cd code/packages/rust &amp;&amp; cargo test --offline -p lang-runtime-core -p dynval-runtime</code></pre>
+      <figcaption><strong>Expected:</strong> Every test binary reports ok; 262 tests passed in total. <span class="recorded">Recorded by hand from the PF00 audit; CI does not run it yet.</span></figcaption></figure></section>
+    <section id="evidence" aria-labelledby="evidence-title"><h2 id="evidence-title">Evidence</h2><p class="asof">As of <code>c4b6c10cded</code>, 2026-11-30.</p>
+    <ul class="evidence"><li><span class="badge evidence-badge"><span class="sr-only">Evidence: </span>Cross-backend</span> <span>589 test functions listed; each program row declares the backends it is proven on, and about 1,077 rows span 15 frontends (Algol60 is 558 of them)</span> <a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/packages/rust/lang-aot/tests/lang_matrix.rs"><code>code/packages/rust/lang-aot/tests/lang_matrix.rs</code></a></li><li><span class="badge evidence-badge"><span class="sr-only">Evidence: </span>Tested</span> <span>with dynval-runtime, 262 tests pass; the runtime substrate whose unsafe code Miri checks</span> <a href="https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/rust/lang-runtime-core"><code>code/packages/rust/lang-runtime-core</code></a></li><li><span class="badge evidence-badge"><span class="sr-only">Evidence: </span>Tested</span> <span>Miri on lang-runtime-core and dynval-runtime for pull requests that touch them, plus a cargo-geiger unsafe report</span> <a href="https://github.com/adhithyan15/coding-adventures/blob/main/.github/workflows/lang-runtime-safety.yml"><code>.github/workflows/lang-runtime-safety.yml</code></a></li></ul></section>
+    <section id="not-done" aria-labelledby="not-done-title"><h2 id="not-done-title">What is not done yet</h2><ul><li>The full unfiltered matrix is not in normal CI. The ALGOL 60 rows are excluded because of a recorded native-array failure (VM-025), while the non-ALGOL subset runs in normal builds (#14317).</li><li>The cited full run, recorded in LANG-FULL-IMPLEMENTATION.md and #14317, is 163 non-ALGOL programs and 1,161 backend cells with 0 skips, on Windows. It was not reproduced for this page; only the Twig subset and the list count were run.</li><li>A wired frontend or a green baseline program is not a full language proof, as the matrix document itself warns.</li><li>The header of LANG-PLATFORM-MATRIX.md is stale: it says ten languages as of 2026-09-05, while 15 frontends now appear in the table.</li><li>Backends that need an external tool (clang, java, dotnet and ilasm, erl, a macOS linker) skip when it is absent, so a CI host without them reports skips, not failures.</li><li>There are no compiler performance benchmarks.</li></ul></section>
+    <section id="lego" aria-labelledby="lego-title"><h2 id="lego-title">Built from and used by</h2><div class="two-col">
+    <div><h3>Built from</h3><ul><li><a href="/coding-adventures/products/grammar-engine/">grammar-engine</a></li></ul></div>
+    <div><h3>Used by</h3><ul><li><a href="/coding-adventures/products/twig/">twig</a></li></ul></div></div></section>
+    <section id="timeline" aria-labelledby="timeline-title"><h2 id="timeline-title">Timeline</h2><ol class="timeline"><li><time datetime="2026-04-21">2026-04-21</time> <a href="https://github.com/adhithyan15/coding-adventures/pull/1028">#1028</a> LANG00 to LANG05: the generic language pipeline specification series.</li><li><time datetime="2026-05-20">2026-05-20</time> <a href="https://github.com/adhithyan15/coding-adventures/pull/3673">#3673</a> lang-aot: a multi-language AOT driver for Twig, Nib and Brainfuck.</li><li><time datetime="2026-06-11">2026-06-11</time> <a href="https://github.com/adhithyan15/coding-adventures/pull/5403">#5403</a> Spec for every language on every non-BEAM backend.</li><li><time datetime="2026-09-05">2026-09-05</time> <a href="https://github.com/adhithyan15/coding-adventures/pull/14317">#14317</a> The non-ALGOL matrix runs in normal CI: 163 programs, 1,161 cells, 0 skips on Windows.</li><li><time datetime="2026-11-30">2026-11-30</time> <a href="https://github.com/adhithyan15/coding-adventures/pull/20445">#20445</a> Reduced lang-aot test work with guarded batching and JVM helper reuse.</li></ol></section>
+    <section id="source" aria-labelledby="source-title"><h2 id="source-title">Source paths</h2><ul class="paths"><li><a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/LANG00-generic-language-pipeline.md"><code>code/specs/LANG00-generic-language-pipeline.md</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/LANG01-interpreter-ir.md"><code>code/specs/LANG01-interpreter-ir.md</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/LANG-PLATFORM-MATRIX.md"><code>code/specs/LANG-PLATFORM-MATRIX.md</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/LANG-VM-FEATURE-COVERAGE.md"><code>code/specs/LANG-VM-FEATURE-COVERAGE.md</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/LANG-FULL-IMPLEMENTATION.md"><code>code/specs/LANG-FULL-IMPLEMENTATION.md</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/packages/rust/lang-aot/src/lib.rs"><code>code/packages/rust/lang-aot/src/lib.rs</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/packages/rust/lang-aot/tests/lang_matrix.rs"><code>code/packages/rust/lang-aot/tests/lang_matrix.rs</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/rust/lang-aot/BUILD"><code>code/packages/rust/lang-aot/BUILD</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/rust/lang-runtime-core"><code>code/packages/rust/lang-runtime-core</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/rust/dynval-runtime"><code>code/packages/rust/dynval-runtime</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/blob/main/.github/workflows/lang-runtime-safety.yml"><code>.github/workflows/lang-runtime-safety.yml</code></a></li></ul></section>
+    <section id="posts" aria-labelledby="posts-title"><h2 id="posts-title">Related posts</h2><p class="empty">No related posts yet.</p></section>
+    </article>
+  </main>
+  </div>
+  <footer class="site-footer"><div class="shell"><p>Built with <a href="/coding-adventures/blog/2026-05-12-why-forme.html">Forme</a>, the repository's own static-site pipeline. <a href="/coding-adventures/products/build-report/">Build report</a>.</p></div></footer>
+</body>
+</html>

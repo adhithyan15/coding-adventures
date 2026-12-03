@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="The Forme build report for this site: stage list and the sha256 of every page.">
+  <link rel="canonical" href="https://adhithyan15.github.io/coding-adventures/products/build-report/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Build report · Coding Adventures products">
+  <meta property="og:description" content="The Forme build report for this site: stage list and the sha256 of every page.">
+  <meta property="og:url" content="https://adhithyan15.github.io/coding-adventures/products/build-report/">
+  <meta name="generator" content="Forme">
+  <title>Build report · Coding Adventures products</title>
+  <style>
+/* products.css — layout and theme for the products site.
+ *
+ * Colours are tokens on :root. Light text/background pairs are at least
+ * 7:1; the dark scheme is selected with prefers-color-scheme. Focus is
+ * always visible. Nothing animates, so prefers-reduced-motion only has to
+ * keep smooth scrolling off. The layout is one column up to 40rem, so it
+ * holds at a 360px viewport with no horizontal page scroll.
+ */
+:root {
+  --bg: #fbfaf6; --fg: #15231f; --muted: #3f4f49; --card: #ffffff; --line: #c9d1cc;
+  --accent: #a82c10; --link: #0b5a8f; --focus: #0b5a8f;
+  --live: #0b5a2b; --ready: #0b5a8f; --proto: #7a4a00; --research: #5a2a8a; --spec: #4a4a4a;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #101816; --fg: #eef3f0; --muted: #b8c6bf; --card: #18221f; --line: #34443e;
+    --accent: #ff9b80; --link: #8cc8f5; --focus: #8cc8f5;
+    --live: #7fdc9f; --ready: #8cc8f5; --proto: #f0c070; --research: #d2aef5; --spec: #c8c8c8;
+  }
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body { margin: 0; background: var(--bg); color: var(--fg);
+  font: 1rem/1.6 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+.shell { max-width: 62rem; margin: 0 auto; padding: 0 1rem; }
+a { color: var(--link); text-underline-offset: 0.15em; }
+a:focus-visible, pre:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 2px; }
+.skip-link { position: absolute; left: -999px; top: 0; background: var(--card); color: var(--fg); padding: 0.5rem 1rem; z-index: 10; }
+.skip-link:focus { left: 0.5rem; top: 0.5rem; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.site-header { border-bottom: 1px solid var(--line); }
+.site-header .shell { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; align-items: center; justify-content: space-between; padding-top: 0.75rem; padding-bottom: 0.75rem; }
+.brand { font-weight: 800; color: var(--fg); text-decoration: none; }
+nav a { margin-right: 1rem; }
+h1 { font: 800 clamp(2rem, 7vw, 3.25rem)/1.1 Georgia, "Iowan Old Style", serif; margin: 0.25rem 0 0.75rem; overflow-wrap: anywhere; }
+h2 { font-size: 1.5rem; line-height: 1.25; margin: 0 0 0.75rem; }
+h3 { font-size: 1.125rem; margin: 0 0 0.35rem; }
+section { padding: 1.5rem 0; border-top: 1px solid var(--line); }
+.hero, .page-head { padding: 2rem 0 1.5rem; }
+.crumb, .asof, .recorded, .empty { color: var(--muted); }
+.lede { font-size: 1.2rem; max-width: 46rem; color: var(--muted); }
+.badges { list-style: none; display: flex; flex-wrap: wrap; gap: 0.5rem; padding: 0; margin: 1rem 0 0; }
+.badge { border: 2px solid currentColor; border-radius: 999px; padding: 0.1rem 0.7rem; font-size: 0.875rem; font-weight: 700; }
+.evidence-badge { color: var(--muted); }
+.status-live { color: var(--live); } .status-ready { color: var(--ready); }
+.status-prototype { color: var(--proto); } .status-research { color: var(--research); } .status-spec { color: var(--spec); }
+.cards { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr)); gap: 1rem; padding: 0; margin: 0; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 1rem; }
+.card p { margin: 0.25rem 0; }
+.two-col { display: grid; gap: 1.5rem; }
+@media (min-width: 40rem) { .two-col { grid-template-columns: 1fr 1fr; } }
+.button { display: inline-block; background: var(--link); color: var(--bg); padding: 0.6rem 1.1rem; border-radius: 6px; font-weight: 700; text-decoration: none; }
+pre { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 0.75rem; overflow-x: auto; margin: 0; }
+code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 0.9em; overflow-wrap: anywhere; }
+pre code { overflow-wrap: normal; }
+.command { margin: 1rem 0; }
+figcaption { margin-top: 0.5rem; }
+.evidence, .paths { padding-left: 1.25rem; }
+.evidence li, .timeline li { margin-bottom: 0.5rem; }
+.evidence .badge { display: inline-block; }
+.site-footer { border-top: 1px solid var(--line); margin-top: 2rem; padding: 1.5rem 0; color: var(--muted); }
+.muted { color: var(--muted); }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: 0.35rem 0.6rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+td code { overflow-wrap: anywhere; word-break: break-all; }
+
+  </style>
+</head>
+<body>
+  <!-- Generated by Forme. Edit data/*.product or products.css, not this file. -->
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header"><div class="shell">
+    <a class="brand" href="/coding-adventures/">coding-adventures</a>
+    <nav aria-label="Primary navigation"><a href="/coding-adventures/products/">Products</a><a href="/coding-adventures/blog/index.html">Blog</a><a href="https://github.com/adhithyan15/coding-adventures">Source</a></nav>
+  </div></header>
+  <div class="shell">
+  <main id="main">
+    <header class="page-head"><h1>Build report</h1>
+    <p class="lede">This site is built by Forme. The report lists the pipeline stages and the sha256 of every page, so a reader can check the bytes they were served. The same data is available as <a href="/coding-adventures/products/build-report.json">JSON</a>. No timings or machine details are recorded, so two clean builds publish the same report.</p></header>
+    <section aria-labelledby="report-id"><h2 id="report-id">Content id</h2><p><code>sha256:9896282e40a3c76133a1c02995ed5410f6c683ea18e287977b1326ad2fe01d0f</code></p></section>
+    <section aria-labelledby="report-stages"><h2 id="report-stages">Stages</h2><ol><li><code>source</code> <span class="muted">@coding-adventures/forme-source-fs</span></li><li><code>parse</code> <span class="muted">@coding-adventures/site-products-parse</span></li><li><code>resolve-assets</code> <span class="muted">@coding-adventures/forme-resolve-asset-refs-fs</span></li><li><code>route</code> <span class="muted">@coding-adventures/forme-router</span></li><li><code>render</code> <span class="muted">@coding-adventures/site-products-render</span></li><li><code>load-assets</code> <span class="muted">@coding-adventures/forme-load-assets-fs</span></li><li><code>emit</code> <span class="muted">@coding-adventures/forme-emit-site-fs</span></li></ol></section>
+    <section aria-labelledby="report-outputs"><h2 id="report-outputs">Outputs</h2>
+    <table><thead><tr><th scope="col">Path</th><th scope="col">Bytes</th><th scope="col">sha256</th></tr></thead><tbody>
+<tr><td><code>products/adjudication/index.html</code></td><td>19841</td><td><code>f152dd940e84bd3eadd8b29084d749de4a472c6f3420c2a760f5696a854f8458</code></td></tr>
+<tr><td><code>products/board-vm/index.html</code></td><td>17684</td><td><code>68a3b84a0e07129e74fe60eec8c6b31de86968bc50099d6267485649b910dabd</code></td></tr>
+<tr><td><code>products/build-tool/index.html</code></td><td>13324</td><td><code>0d2f08a0923d13f3d9ac8ea05e2adc14202c0ba255102fdf70a7e68096acf9cd</code></td></tr>
+<tr><td><code>products/capability-security/index.html</code></td><td>16744</td><td><code>ad2dd32b4702d073f9bb4e628c5d824e10dd2e466dd912ab4bb02372c12a3507</code></td></tr>
+<tr><td><code>products/chief-of-staff/index.html</code></td><td>15888</td><td><code>25c735d0cee4b3788412a0bbc899d5ee69cc6878e8efa5baac075a6ac90b91f9</code></td></tr>
+<tr><td><code>products/cli-builder/index.html</code></td><td>14587</td><td><code>9b7abf449c065528f21d7a59f87f2a9b569443af6893c3d021caa9996c17f6a1</code></td></tr>
+<tr><td><code>products/database/index.html</code></td><td>15655</td><td><code>b2d3d4982243689f1709c73b00957e9adde079f6ed1a27d1018cb8a77146e760</code></td></tr>
+<tr><td><code>products/engram/index.html</code></td><td>13767</td><td><code>8137ce9f464f99bd6f70da1847a6c19ab98677d443a7c6d334969e0d6c5e0536</code></td></tr>
+<tr><td><code>products/forme/index.html</code></td><td>17855</td><td><code>9c845ae464f9ee40abf53bccecd2e82fed7f63e1068fa56f68441f941b75fd09</code></td></tr>
+<tr><td><code>products/grammar-engine/index.html</code></td><td>15163</td><td><code>e015d2f8ce6d39d7f559e07701d972aed5ecb4e6664383dbfe5b31c856e6933a</code></td></tr>
+<tr><td><code>products/index.html</code></td><td>19907</td><td><code>6bc9c15cac00310c7cbd45051a3d09b7eccb49a4fa8119b367af046f851d0370</code></td></tr>
+<tr><td><code>products/kiln/index.html</code></td><td>13536</td><td><code>0dafbfc5e03488387247d602019864a5f4af5958dfadbe2730eb7a086d890640</code></td></tr>
+<tr><td><code>products/lang-platform/index.html</code></td><td>16006</td><td><code>e8a088e97c41139c5bdf71bde16aa82afd44dc3a415254d339ae3730e3771d7c</code></td></tr>
+<tr><td><code>products/lattice/index.html</code></td><td>10181</td><td><code>398af63ede912413a1c51cffb120d0faed838110899f95da5a8fe5f641836b33</code></td></tr>
+<tr><td><code>products/mosaic/index.html</code></td><td>15691</td><td><code>9c4fa895106fef5b2c2fc3cf3a814ef5d8a06251ad7febf5c6c22644e113cce0</code></td></tr>
+<tr><td><code>products/nib/index.html</code></td><td>17746</td><td><code>7d081366c4b43cb95a77cf6996ec297702dd2ae57095b5e944078a9009496e16</code></td></tr>
+<tr><td><code>products/nibble-4/index.html</code></td><td>15183</td><td><code>5fd91d1524b9ef646f4e25b9cea2a5717c4373daeeebfe68063546df43a1d196</code></td></tr>
+<tr><td><code>products/proof-kernel/index.html</code></td><td>16610</td><td><code>b77607ba08b19303b68d2b5e4894102d52f23dcddfea2307d17c055643d50ae8</code></td></tr>
+<tr><td><code>products/trestle/index.html</code></td><td>14793</td><td><code>760af3c45332313d10b31b06d8938a195f51c64360617a1121eaec9685f15973</code></td></tr>
+<tr><td><code>products/twig/index.html</code></td><td>17765</td><td><code>55fbf34d6fde0a3435cfd91a835c3769c8c26386d70d45591f9c57b5693e31e3</code></td></tr>
+<tr><td><code>products/venture/index.html</code></td><td>17775</td><td><code>b56a96c95d6b883924f8fa3661e149aa08eb01df98f8b036af0e69e9444dca3f</code></td></tr>
+<tr><td><code>products/warrant/index.html</code></td><td>17488</td><td><code>7bb9f0d4f1810d357d69a1e50ddcbaf76cfc6b4368600f9122a94ffdb39c2ade</code></td></tr>
+    </tbody></table></section>
+  </main>
+  </div>
+  <footer class="site-footer"><div class="shell"><p>Built with <a href="/coding-adventures/blog/2026-05-12-why-forme.html">Forme</a>, the repository's own static-site pipeline. <a href="/coding-adventures/products/build-report/">Build report</a>.</p></div></footer>
+</body>
+</html>
