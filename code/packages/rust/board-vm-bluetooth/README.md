@@ -31,6 +31,13 @@ and 4096 queue items. Exceeding a bound clears queued values and makes the link
 report `ResponseTooLarge`. These limits apply after callback delivery; they do
 not specify ATT packet size or bound CoreBluetooth's internal buffering.
 
+`MacosCoreBluetoothRuntimeBleConnector` must be opened, used, and dropped on
+the process main thread. Opening it on a background thread returns a backend
+error because the adapter pumps the main run loop for CoreBluetooth callbacks.
+The returned link remains neither `Send` nor `Sync`. The package's no-radio
+selector test uses synthetic Objective-C objects; it does not create a central
+manager, scan, connect, or require Bluetooth hardware.
+
 OS-specific scanners can also pass discovered device metadata into
 `board_vm_endpoint_candidates`. The macOS scanner reads `system_profiler`, the
 Linux scanner reads BlueZ metadata through `bluetoothctl devices` and

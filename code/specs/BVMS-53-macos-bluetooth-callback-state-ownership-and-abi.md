@@ -2,12 +2,15 @@
 
 ## Status and scope
 
-This is a spec-only proposal for the macOS CoreBluetooth adapter in
+This spec defines the implementation in the macOS CoreBluetooth adapter in
 `board-vm-bluetooth`. It closes the callback-state lifetime, thread ownership,
 and selector ABI gaps around the notification queue added by BVMS-50. It does
 not change BVMS-50's selected-link checks, queue limits, FIFO policy, sticky
 overflow behavior, or error precedence. BLE deadlines remain a separate BVMS
-work item.
+work item. The implementation currently passes the package's Linux tests and
+compile checks for both Apple architectures; the no-radio selector runner
+still requires execution on a macOS CI host. Miri is unavailable on the pinned
+Rust toolchain installed in this workspace.
 
 The scope is the Rust/CoreBluetooth boundary, not physical BLE behavior. Linux
 tests and Miri can validate the platform-independent owner and queue helpers;
@@ -15,7 +18,7 @@ only an actual macOS run can exercise the Objective-C runtime. Neither form of
 test proves CoreBluetooth's internal buffering, delivery timing, cancellation
 completion, or radio behavior.
 
-## Existing source path and hazards
+## Source path and hazards addressed
 
 `MacosCoreBluetoothBleLink::open` constructs a `CBCentralManager` with a nil
 dispatch queue, then its wait methods pump `NSRunLoop.currentRunLoop()`. A nil
@@ -23,8 +26,8 @@ CoreBluetooth callback queue selects the main queue, while the run-loop helper
 pumps the calling thread. Opening from a background thread can therefore wait
 on a run loop that does not service the manager's callbacks.
 
-The current state is a `Box<CoreBluetoothState>` whose pointer is placed in the
-delegate's `_state` ivar. `state_from_delegate` reconstructs an
+Before this implementation, the state was a `Box<CoreBluetoothState>` whose
+pointer was placed in the delegate's `_state` ivar. `state_from_delegate` reconstructed an
 `&'static mut CoreBluetoothState` from that pointer. The actual allocation
 lives only as long as the link, so `'static` overstates its lifetime. More
 directly, `wait_until` and `wait_until_io` retain `&mut CoreBluetoothState`
@@ -277,9 +280,9 @@ The no-radio runtime suite must exercise:
 - all void dispatch wrappers and their architecture-correct argument/return
   signatures.
 
-Any test-only access needed by this `harness = false` runner must be behind an
-internal test-support feature or equivalent that is disabled in ordinary
-library builds; do not publish callback-state internals as production API.
+Any test-only access needed by this `harness = false` runner is behind the
+opt-in `macos-no-radio-tests` feature, which is disabled in ordinary library
+builds; callback-state internals are not part of the default production API.
 
 Compile-check all targets for `x86_64-apple-darwin` and
 `aarch64-apple-darwin` when those targets are available, and run the package's

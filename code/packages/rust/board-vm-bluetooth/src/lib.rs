@@ -258,8 +258,12 @@ impl MacosCoreBluetoothBleConnector for UnavailableCoreBluetoothBleConnector {
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", test))]
+mod callback_state;
+#[cfg(all(target_os = "macos", not(feature = "macos-no-radio-tests")))]
 mod macos_core_bluetooth;
+#[cfg(all(target_os = "macos", feature = "macos-no-radio-tests"))]
+pub mod macos_core_bluetooth;
 #[cfg(any(target_os = "macos", test))]
 mod notification_queue;
 
@@ -1134,9 +1138,7 @@ fn map_protocol_error(error: ProtocolError) -> BluetoothTransportError {
 }
 
 fn unsupported_bluetooth_io_error() -> io::Error {
-    io::Error::other(
-        "Board VM Bluetooth backend is unsupported on this platform",
-    )
+    io::Error::other("Board VM Bluetooth backend is unsupported on this platform")
 }
 
 fn macos_rfcomm_file_name(path: &str) -> &str {
