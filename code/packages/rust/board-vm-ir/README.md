@@ -35,3 +35,8 @@ The `u8_widen_roundtrip` lemma is a Warrant-model property; it does not call the
 Rust implementation. The bounded examples and complete call-operand tables do
 not establish behavior for every possible `Op` value, bytecode module, or VM
 execution path.
+
+Signed branch targets are computed with checked arithmetic relative to the
+instruction pointer after the branch instruction. Validation preserves the
+end-of-code target and rejects arithmetic underflow, targets beyond the code,
+and targets inside instruction operands.
