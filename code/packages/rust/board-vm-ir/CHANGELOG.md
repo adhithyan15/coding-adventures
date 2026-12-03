@@ -12,3 +12,5 @@
   `None` examples for the other `Op` constructors. Fresh-manifest checks and
   isolated narrowing/`Halt` mutants check that generated evidence observes the
   real export.
+- Run the bounded IR source-mutation acceptance checker from both platform
+  BUILD fronts, not just its helper tests.
