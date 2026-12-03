@@ -20,7 +20,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-import pytest
+from _harness import CaptureFixture, raises
 
 SPEC_FILE = str(Path(__file__).parent.parent / "sha256sum.json")
 
@@ -123,7 +123,7 @@ class TestComputeSha256:
             os.unlink(fname)
 
     def test_nonexistent_file_raises(self) -> None:
-        with pytest.raises(FileNotFoundError):
+        with raises(FileNotFoundError):
             compute_sha256("/nonexistent/file/path")
 
     def test_binary_content(self) -> None:
@@ -246,7 +246,7 @@ class TestCheckChecksums:
         finally:
             os.unlink(check_file)
 
-    def test_quiet_mode(self, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_quiet_mode(self, capsys: CaptureFixture[str]) -> None:
         with tempfile.NamedTemporaryFile(delete=False, mode="wb") as f:
             f.write(b"test")
             data_file = f.name
@@ -266,7 +266,7 @@ class TestCheckChecksums:
             os.unlink(data_file)
             os.unlink(check_file)
 
-    def test_status_mode(self, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_status_mode(self, capsys: CaptureFixture[str]) -> None:
         """Status mode suppresses all output."""
         with tempfile.NamedTemporaryFile(delete=False, mode="wb") as f:
             f.write(b"test")
