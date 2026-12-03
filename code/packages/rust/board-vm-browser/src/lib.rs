@@ -834,6 +834,7 @@ mod tests {
     #[test]
     fn invalid_budget_does_not_start_a_protocol_exchange() {
         let mut board = BrowserBoard::new().unwrap();
+        let before = board.client.transport().dispatched_frames;
         assert_eq!(board.run_blink(0), Err(DemoError::InvalidInstructionBudget));
         assert_eq!(
             board.run_blink(1_001),
@@ -843,8 +844,10 @@ mod tests {
             board.run_blink(u16::MAX),
             Err(DemoError::InvalidInstructionBudget)
         );
+        assert_eq!(board.client.transport().dispatched_frames, before);
         assert_eq!(board.client.transport().events(), &[]);
         assert!(board.run_blink(1).is_ok());
+        assert!(board.client.transport().dispatched_frames > before);
     }
 
     #[test]
