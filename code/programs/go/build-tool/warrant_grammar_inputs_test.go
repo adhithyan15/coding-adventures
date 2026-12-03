@@ -36,6 +36,7 @@ func TestWarrantGrammarInputsSelectTheirConsumers(t *testing.T) {
 		{Name: "ocaml/test-bootstrap", Language: "ocaml"},
 		{Name: "rust/ca-assurance-report", Language: "rust"},
 		{Name: "rust/board-vm-protocol", Language: "rust"},
+		{Name: "rust/board-vm-ir", Language: "rust"},
 	}
 	for _, input := range []string{
 		"code/grammars/warrant/warrant.tokens",
@@ -58,6 +59,9 @@ func TestWarrantGrammarInputsSelectTheirConsumers(t *testing.T) {
 		}
 		got, err := repositoryInputConsumersForChange([]string{input}, packages, "all")
 		want := map[string]bool{"rust/warrant-grammar": true}
+		if input == "code/grammars/warrant/warrant.tokens" || input == "code/grammars/warrant/warrant.grammar" || input == "code/scripts/warrant_negctl.py" || input == "code/scripts/tests/test_warrant_negctl.py" {
+			want["rust/board-vm-ir"] = true
+		}
 		if input == "code/scripts/warrant_negctl.py" || input == "code/scripts/tests/test_warrant_negctl.py" {
 			want["rust/board-vm-protocol"] = true
 		}
@@ -100,20 +104,26 @@ func TestBoardVMTableInputsSelectAndHashTheCompatibilitySweep(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "rust/warrant-grammar", Language: "rust"},
 		{Name: "rust/board-vm-protocol", Language: "rust"},
+		{Name: "rust/board-vm-ir", Language: "rust"},
 	}
-	wantConsumers := map[string]bool{"rust/warrant-grammar": true, "rust/board-vm-protocol": true}
+	crcConsumers := map[string]bool{"rust/warrant-grammar": true, "rust/board-vm-protocol": true}
+	irConsumers := map[string]bool{"rust/warrant-grammar": true, "rust/board-vm-ir": true}
 	for _, input := range warrantGrammarBoardVMTablePaths {
 		if !isWarrantGrammarInput(input) {
 			t.Errorf("exact table input is missing from Warrant grammar matcher: %s", input)
 		}
 		got, err := repositoryInputConsumersForChange([]string{input}, packages, "all")
+		wantConsumers := crcConsumers
+		if strings.Contains(input, "board-vm-ir") {
+			wantConsumers = irConsumers
+		}
 		if err != nil || !reflect.DeepEqual(got, wantConsumers) {
-			t.Errorf("%s selected %v, err %v; want both direct grammar and existing protocol consumers", input, got, err)
+			t.Errorf("%s selected %v, err %v; want direct grammar and adopter consumers %v", input, got, err, wantConsumers)
 		}
 		if got, err := repositoryInputConsumersForChange([]string{input}, packages, "rust"); err != nil || !reflect.DeepEqual(got, wantConsumers) {
 			t.Errorf("Rust filter for %s selected %v, err %v", input, got, err)
 		}
-		if _, err := repositoryInputConsumersForChange([]string{input}, packages[1:], "all"); err == nil {
+		if _, err := repositoryInputConsumersForChange([]string{input}, []discovery.Package{packages[1], packages[2]}, "all"); err == nil {
 			t.Errorf("missing warrant-grammar consumer did not fail closed for %s", input)
 		}
 	}
@@ -159,8 +169,8 @@ func TestBoardVMTableInputsSelectAndHashTheCompatibilitySweep(t *testing.T) {
 		t.Fatal(err)
 	}
 	inputs := repositoryInputsForPackage("rust/warrant-grammar")
-	if !reflect.DeepEqual(inputs, warrantGrammarBoardVMTablePaths) {
-		t.Fatalf("fallback provider hash inputs = %v; want %v", inputs, warrantGrammarBoardVMTablePaths)
+	if !reflect.DeepEqual(inputs, warrantGrammarBoardVMCompatPaths) {
+		t.Fatalf("fallback provider hash inputs = %v; want %v", inputs, warrantGrammarBoardVMCompatPaths)
 	}
 	for _, input := range inputs {
 		path := filepath.Join(root, filepath.FromSlash(input))
@@ -678,13 +688,14 @@ func TestNegativeControlCheckerSelectsOnlyItsTestHomes(t *testing.T) {
 		{Name: "rust/hash-functions", Language: "rust"},
 		{Name: "typescript/test-bootstrap", Language: "typescript"},
 		{Name: "rust/board-vm-protocol", Language: "rust"},
+		{Name: "rust/board-vm-ir", Language: "rust"},
 	}
 	for _, input := range []string{
 		"code/scripts/warrant_negctl.py",
 		"code/scripts/tests/test_warrant_negctl.py",
 	} {
 		got, err := repositoryInputConsumersForChange([]string{input}, packages, "all")
-		want := map[string]bool{"rust/warrant-grammar": true, "rust/board-vm-protocol": true}
+		want := map[string]bool{"rust/warrant-grammar": true, "rust/board-vm-protocol": true, "rust/board-vm-ir": true}
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("%s: got %v, err %v; want %v", input, got, err, want)
 		}

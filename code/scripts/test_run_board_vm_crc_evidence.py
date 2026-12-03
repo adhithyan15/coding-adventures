@@ -162,6 +162,14 @@ class FreshManifestTests(unittest.TestCase):
             ["cargo", "test", "--locked", "-q", "-p", "board-vm-protocol", "--test", "warrant_evidence"],
         )
 
+    def test_package_and_manifest_are_parameterized_without_changing_crc_defaults(self) -> None:
+        self.assertEqual(GATE.evidence_argv("board-vm-ir")[5], "board-vm-ir")
+        with patch.object(GATE, "run_command", return_value=(0, "{\"ok\":true}\n", "", None, False)) as runner:
+            baseline, error = GATE.committed_baseline(Path("repo"), "code/packages/rust/board-vm-ir/evidence/test-manifest.json")
+        self.assertEqual(baseline, b"{\"ok\":true}\n")
+        self.assertEqual(error, "")
+        self.assertIn("HEAD:code/packages/rust/board-vm-ir/evidence/test-manifest.json", runner.call_args.args[0])
+
 
 if __name__ == "__main__":
     unittest.main()

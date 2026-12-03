@@ -70,11 +70,7 @@ func TestBoardVMProtocolCorpusSelectsOnlyTheRustConsumer(t *testing.T) {
 	protocolOnly := map[string]bool{"rust/board-vm-protocol": true}
 	for _, input := range expectedBoardVMProtocolRepositoryInputs() {
 		want := protocolOnly
-		if input == "code/specs/board-vm-protocol.warrant" ||
-			input == "code/scripts/warrant_negctl.py" ||
-			input == "code/scripts/tests/test_warrant_negctl.py" {
-			// The checker is already a repository input to warrant-grammar; this
-			// new exact route adds board-vm-protocol without dropping its owner.
+		if input == "code/specs/board-vm-protocol.warrant" {
 			want = map[string]bool{"rust/board-vm-protocol": true, "rust/warrant-grammar": true}
 		}
 		if input == "code/specs/fixtures/board-vm-crc16-v1/crc16-singletons.tfv" ||
@@ -82,6 +78,17 @@ func TestBoardVMProtocolCorpusSelectsOnlyTheRustConsumer(t *testing.T) {
 			// BVMS-43's repository-wide compatibility test now consumes both the
 			// external table and the adopter's embedded table copy.
 			want = map[string]bool{"rust/board-vm-protocol": true, "rust/warrant-grammar": true}
+		}
+		if input == "code/scripts/warrant_negctl.py" || input == "code/scripts/tests/test_warrant_negctl.py" {
+			// The checker is a shared input to the protocol and IR adopters as
+			// well as the Warrant grammar package.
+			want = map[string]bool{"rust/board-vm-protocol": true, "rust/board-vm-ir": true, "rust/warrant-grammar": true}
+		}
+		if input == "code/scripts/run_board_vm_crc_evidence.py" ||
+			input == "code/scripts/test_run_board_vm_crc_evidence.py" ||
+			input == "code/scripts/check_board_vm_crc_mutant.py" ||
+			input == "code/scripts/test_board_vm_crc_mutant.py" {
+			want = map[string]bool{"rust/board-vm-protocol": true, "rust/board-vm-ir": true}
 		}
 		if input == "code/packages/rust/board-vm-protocol/evidence.bindings" {
 			want = map[string]bool{"rust/board-vm-protocol": true, "go/programs/build-tool": true}
@@ -125,8 +132,12 @@ func TestBoardVMProtocolCorpusSelectsOnlyTheRustConsumer(t *testing.T) {
 			t.Errorf("CRC fixture tree predicate rejected %q", treeDescendant)
 		}
 		selected, err := repositoryInputConsumersForChange([]string{treeDescendant}, packages, "all")
-		if err != nil || !reflect.DeepEqual(selected, protocolOnly) {
-			t.Errorf("tree descendant %q selected %v, err %v; want %v", treeDescendant, selected, err, protocolOnly)
+		want := protocolOnly
+		if containsString(warrantGrammarBoardVMTablePaths, treeDescendant) {
+			want = map[string]bool{"rust/board-vm-protocol": true, "rust/warrant-grammar": true}
+		}
+		if err != nil || !reflect.DeepEqual(selected, want) {
+			t.Errorf("tree descendant %q selected %v, err %v; want %v", treeDescendant, selected, err, want)
 		}
 	}
 	if _, err := repositoryInputConsumersForChange([]string{boardVMProtocolVectorsPath}, packages[1:], "all"); err == nil {

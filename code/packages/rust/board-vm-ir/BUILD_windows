@@ -1,0 +1,13 @@
+# needs-toolchain: python
+# build-tool: deps=rust/warrant-grammar
+python ../../../specs/fixtures/board-vm-ir-v1/generate.py --check
+cargo run --locked -q -p coding_adventures_warrant_grammar --example gen_evidence -- --check board-vm-ir
+cargo test --locked -p board-vm-ir -- --nocapture
+python ../../../scripts/run_board_vm_ir_evidence.py
+set WARRANT_EVIDENCE_FAULT=flip-result-bit&& set WARRANT_EVIDENCE_FILTER=/example/narrow_call&& python ../../../scripts/warrant_negctl.py --expect-failure-id warrant/board_vm_ir/example/narrow_call -- cargo test --locked -q -p board-vm-ir --test warrant_evidence -- --nocapture
+set WARRANT_EVIDENCE_FAULT=&& set WARRANT_EVIDENCE_FILTER=
+python ../../../specs/fixtures/board-vm-ir-v1/test_generate.py
+python ../../../scripts/test_run_board_vm_crc_evidence.py
+python ../../../scripts/test_run_board_vm_ir_evidence.py
+python ../../../scripts/test_board_vm_ir_mutant.py
+python ../../../scripts/tests/test_warrant_negctl.py

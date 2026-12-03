@@ -22,8 +22,8 @@ MANIFEST_REL = "code/packages/rust/board-vm-protocol/evidence/test-manifest.json
 PACKAGE = "board-vm-protocol"
 
 
-def evidence_argv() -> list[str]:
-    return ["cargo", "test", "--locked", "-q", "-p", PACKAGE, "--test", "warrant_evidence"]
+def evidence_argv(package: str = PACKAGE) -> list[str]:
+    return ["cargo", "test", "--locked", "-q", "-p", package, "--test", "warrant_evidence"]
 
 
 def fresh_manifest_run(
@@ -33,11 +33,12 @@ def fresh_manifest_run(
     *,
     temp_parent: Path | None = None,
     runner=run_command,
+    prefix: str = "board-vm-crc-evidence-",
 ) -> tuple[bool, str]:
     """Run with an absent unique output and accept only exact newly written bytes."""
     try:
         with tempfile.TemporaryDirectory(
-            prefix="board-vm-crc-evidence-",
+            prefix=prefix,
             dir=temp_parent,
         ) as temp_name:
             output = Path(temp_name) / "test-manifest.json"
@@ -77,9 +78,12 @@ def exact_baseline_bytes(decoded: str) -> bytes | None:
         return None
 
 
-def committed_baseline(repo_root: Path) -> tuple[bytes | None, str]:
+def committed_baseline(
+    repo_root: Path,
+    manifest_rel: str = MANIFEST_REL,
+) -> tuple[bytes | None, str]:
     code, stdout, stderr, launch_error, timed_out = run_command(
-        ["git", "show", f"HEAD:{MANIFEST_REL}"],
+        ["git", "show", f"HEAD:{manifest_rel}"],
         timeout=30,
         cwd=str(repo_root),
         env=os.environ.copy(),
