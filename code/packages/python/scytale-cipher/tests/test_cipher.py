@@ -17,7 +17,8 @@ Test Categories
 8. Character preservation: All character types are transposed, not substituted.
 """
 
-import pytest
+from _harness import raises, wrap_test
+from coding_adventures_test_bootstrap import Suite
 
 from scytale_cipher import brute_force, decrypt, encrypt
 
@@ -102,31 +103,25 @@ class TestBasicDecryption:
         assert decrypt(ciphertext, 2) == "A B C"
 
 
+_ROUND_TRIP_CASES: list[tuple[str, int]] = [
+    ("HELLO WORLD", 3),
+    ("ABCDEF", 2),
+    ("ABCDEF", 3),
+    ("The quick brown fox", 4),
+    ("12345", 2),
+    ("AB", 2),
+    ("ABCDEFGHIJKLMNOP", 4),
+    ("Test with spaces and 123!", 5),
+    ("a", 1),  # Invalid key for this text length; skipped like before
+]
+
+
 class TestRoundTrip:
     """Verify decrypt(encrypt(text, key), key) == text for various inputs.
 
     This is the fundamental correctness property: encrypting then decrypting
     with the same key must return the original text.
     """
-
-    @pytest.mark.parametrize(
-        "text,key",
-        [
-            ("HELLO WORLD", 3),
-            ("ABCDEF", 2),
-            ("ABCDEF", 3),
-            ("The quick brown fox", 4),
-            ("12345", 2),
-            ("AB", 2),
-            ("ABCDEFGHIJKLMNOP", 4),
-            ("Test with spaces and 123!", 5),
-            ("a", 1),  # This will fail validation — tested in edge cases
-        ],
-    )
-    def test_round_trip(self, text: str, key: int) -> None:
-        if key < 2 or key > len(text):
-            pytest.skip("Invalid key for this text length")
-        assert decrypt(encrypt(text, key), key) == text
 
     def test_round_trip_long_text(self) -> None:
         """Round-trip with a longer text to stress-test correctness."""
@@ -166,27 +161,27 @@ class TestKeyValidation:
     """Test that invalid keys raise ValueError."""
 
     def test_key_zero(self) -> None:
-        with pytest.raises(ValueError, match="Key must be >= 2"):
+        with raises(ValueError, match="Key must be >= 2"):
             encrypt("HELLO", 0)
 
     def test_key_one(self) -> None:
-        with pytest.raises(ValueError, match="Key must be >= 2"):
+        with raises(ValueError, match="Key must be >= 2"):
             encrypt("HELLO", 1)
 
     def test_key_negative(self) -> None:
-        with pytest.raises(ValueError, match="Key must be >= 2"):
+        with raises(ValueError, match="Key must be >= 2"):
             encrypt("HELLO", -1)
 
     def test_key_too_large_encrypt(self) -> None:
-        with pytest.raises(ValueError, match="Key must be <= text length"):
+        with raises(ValueError, match="Key must be <= text length"):
             encrypt("HI", 3)
 
     def test_key_too_large_decrypt(self) -> None:
-        with pytest.raises(ValueError, match="Key must be <= text length"):
+        with raises(ValueError, match="Key must be <= text length"):
             decrypt("HI", 3)
 
     def test_decrypt_key_zero(self) -> None:
-        with pytest.raises(ValueError, match="Key must be >= 2"):
+        with raises(ValueError, match="Key must be >= 2"):
             decrypt("HELLO", 0)
 
 
@@ -225,7 +220,7 @@ class TestBruteForce:
             assert isinstance(r["text"], str)
 
     def test_brute_force_rejects_oversized_scalar_input(self) -> None:
-        with pytest.raises(ValueError, match="^scytale-brute-force-limit$"):
+        with raises(ValueError, match="^scytale-brute-force-limit$"):
             brute_force("A" * 4097)
 
 
@@ -301,3 +296,15 @@ class TestVersion:
         assert "encrypt" in __all__
         assert "decrypt" in __all__
         assert "brute_force" in __all__
+
+
+def register_parametrized(suite: Suite) -> None:
+    """Register parametrized round-trip cases into ``suite``."""
+    for idx, (text, key) in enumerate(_ROUND_TRIP_CASES):
+
+        def _case(t: str = text, k: int = key) -> None:
+            if k < 2 or k > len(t):
+                return
+            assert decrypt(encrypt(t, k), k) == t
+
+        suite.add(f"test_cipher/TestRoundTrip.test_round_trip_{idx}", wrap_test(_case))

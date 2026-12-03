@@ -899,8 +899,23 @@ def render_python(cases: list[dict[str, Any]], digest: str) -> str:
         "# ruff: noqa: E501, I001",
         "# fmt: off",
         '"""Generated native consumer for the normative Scytale fixture cases."""\n',
-        "import pytest",
+        "from contextlib import contextmanager",
+        "import re",
+        "from collections.abc import Iterator",
         "from scytale_cipher import brute_force, decrypt, encrypt\n",
+        "class _ExcInfo:",
+        "    value: BaseException\n",
+        "@contextmanager",
+        "def _raises(exc_type: type[BaseException], match: str | None = None) -> Iterator[_ExcInfo]:",
+        "    info = _ExcInfo()",
+        "    try:",
+        "        yield info",
+        "    except exc_type as exc:",
+        "        if match is not None and not re.search(match, str(exc)):",
+        '            raise AssertionError(f"Pattern {match!r} did not match {str(exc)!r}") from exc',
+        "        info.value = exc",
+        "        return",
+        '    raise AssertionError(f"Expected {exc_type} to be raised")\n',
         "def test_generated_classical_cipher_scytale_cases() -> None:",
     ]
     for case in _text_cases(cases):
@@ -913,7 +928,7 @@ def render_python(cases: list[dict[str, Any]], digest: str) -> str:
         fn = "encrypt" if case["operation"].endswith("encrypt") else "decrypt"
         lines += [
             f"    # {case['id']}",
-            f"    with pytest.raises(ValueError) as invalid_error{index}:",
+            f"    with _raises(ValueError) as invalid_error{index}:",
             f"        {fn}({_quote_python(case['input']['text'])}, {case['input']['key']})",
             f"    assert ({_quote_python('scytale-invalid-key')} if str(invalid_error{index}.value).startswith({_quote_python('Key must')}) else {_quote_python('unexpected-error')}) == {_quote_python(case['expected']['error_id'])}",
         ]
@@ -933,7 +948,7 @@ def render_python(cases: list[dict[str, Any]], digest: str) -> str:
         f"    # {short['id']}",
         f"    assert brute_force({_quote_python(short['input']['text'])}) == []",
         f"    # {limit['id']}",
-        f"    with pytest.raises(ValueError, match={_quote_python(limit['expected']['error_id'])}):",
+        f"    with _raises(ValueError, match={_quote_python(limit['expected']['error_id'])}):",
         f"        brute_force({_quote_python(repeat_scalar)} * {repeat_count})",
         "# fmt: on",
     ]

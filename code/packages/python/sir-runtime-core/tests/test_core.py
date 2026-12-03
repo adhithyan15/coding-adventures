@@ -2,9 +2,17 @@
 
 from __future__ import annotations
 
-import pytest
+import io
+import re
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
+from typing import TYPE_CHECKING, Any
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 import coding_adventures_sir_runtime_core as sir
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
 
 # --- truthiness (false/nil-only) -------------------------------------------
 
@@ -14,10 +22,7 @@ def test_only_false_and_nil_are_falsy() -> None:
     assert sir.truthy(None) is False
 
 
-@pytest.mark.parametrize("v", [0, 0.0, "", [], {}, 1, "x", [1], sir.intern("s")])
-def test_everything_else_is_truthy(v: object) -> None:
-    # The whole point of the library: 0/""/[]/{} are TRUE under SIR.
-    assert sir.truthy(v) is True
+_TRUTHY_CASES: list[object] = [0, 0.0, "", [], {}, 1, "x", [1], sir.intern("s")]
 
 
 # --- symbols (interned identity) -------------------------------------------
@@ -50,9 +55,9 @@ def test_cons_car_cdr() -> None:
 
 
 def test_car_cdr_reject_non_pair() -> None:
-    with pytest.raises(TypeError):
+    with _raises(TypeError):
         sir.car(1)
-    with pytest.raises(TypeError):
+    with _raises(TypeError):
         sir.cdr(1)
 
 
@@ -147,16 +152,17 @@ def test_display_convention_python_booleans_and_none() -> None:
     assert sir.to_display(None) == "nil"
 
 
-def test_ruby_puts_and_print_of_nil(capsys: pytest.CaptureFixture[str]) -> None:
+def test_ruby_puts_and_print_of_nil() -> None:
     # #18798: `puts nil` is an empty line, `print nil` prints nothing, and a
     # nil inside a `puts`ed array is an empty line too (`puts` flattens).
-    try:
-        sir.set_display_convention("ruby")
-        sir.sir_write("stdout", "per_value", True, None, [1, None], True)
-        sir.sir_write("stdout", "none", False, "a", None, "b")
-    finally:
-        sir.set_display_convention("lisp")
-    assert capsys.readouterr().out == "\n1\n\ntrue\nab"
+    with _capture_stdio() as cap:
+        try:
+            sir.set_display_convention("ruby")
+            sir.sir_write("stdout", "per_value", True, None, [1, None], True)
+            sir.sir_write("stdout", "none", False, "a", None, "b")
+        finally:
+            sir.set_display_convention("lisp")
+        assert cap.out == "\n1\n\ntrue\nab"
 
 
 # --- sir_write (SIR28 §2.1: __sys_write__) ----------------------------------
@@ -171,75 +177,65 @@ def test_ruby_puts_and_print_of_nil(capsys: pytest.CaptureFixture[str]) -> None:
 # behavior.
 
 
-def test_write_terminator_none_writes_values_back_to_back(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    assert sir.sir_write("stdout", "none", False, "a", "b") is None
-    assert capsys.readouterr().out == "ab"
+def test_write_terminator_none_writes_values_back_to_back() -> None:
+    with _capture_stdio() as cap:
+        assert sir.sir_write("stdout", "none", False, "a", "b") is None
+        assert cap.out == "ab"
 
 
-def test_write_terminator_per_value_writes_one_newline_per_value(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    sir.sir_write("stdout", "per_value", False, 1, 2)
-    assert capsys.readouterr().out == "1\n2\n"
+def test_write_terminator_per_value_writes_one_newline_per_value() -> None:
+    with _capture_stdio() as cap:
+        sir.sir_write("stdout", "per_value", False, 1, 2)
+        assert cap.out == "1\n2\n"
 
 
-def test_write_terminator_once_space_joins_with_one_trailing_newline(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    sir.sir_write("stdout", "once", False, 1, 2)
-    assert capsys.readouterr().out == "1 2\n"
+def test_write_terminator_once_space_joins_with_one_trailing_newline() -> None:
+    with _capture_stdio() as cap:
+        sir.sir_write("stdout", "once", False, 1, 2)
+        assert cap.out == "1 2\n"
 
 
-def test_write_per_value_with_unpack_arrays_flattens_nested_array(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    sir.sir_write("stdout", "per_value", True, [1, [2, 3], 4])
-    assert capsys.readouterr().out == "1\n2\n3\n4\n"
+def test_write_per_value_with_unpack_arrays_flattens_nested_array() -> None:
+    with _capture_stdio() as cap:
+        sir.sir_write("stdout", "per_value", True, [1, [2, 3], 4])
+        assert cap.out == "1\n2\n3\n4\n"
 
 
-def test_write_per_value_without_unpack_arrays_bracket_displays_array(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    sir.sir_write("stdout", "per_value", False, [1, 2])
-    assert capsys.readouterr().out == "[1, 2]\n"
+def test_write_per_value_without_unpack_arrays_bracket_displays_array() -> None:
+    with _capture_stdio() as cap:
+        sir.sir_write("stdout", "per_value", False, [1, 2])
+        assert cap.out == "[1, 2]\n"
 
 
-def test_write_stream_stderr_writes_to_stderr_not_stdout(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    sir.sir_write("stderr", "once", False, "oops")
-    captured = capsys.readouterr()
-    assert captured.out == ""
-    assert captured.err == "oops\n"
+def test_write_stream_stderr_writes_to_stderr_not_stdout() -> None:
+    with _capture_stdio() as cap:
+        sir.sir_write("stderr", "once", False, "oops")
+        assert cap.out == ""
+        assert cap.err == "oops\n"
 
 
-def test_write_per_value_with_zero_values_writes_a_single_blank_line(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    sir.sir_write("stdout", "per_value", False)
-    assert capsys.readouterr().out == "\n"
+def test_write_per_value_with_zero_values_writes_a_single_blank_line() -> None:
+    with _capture_stdio() as cap:
+        sir.sir_write("stdout", "per_value", False)
+        assert cap.out == "\n"
 
 
-def test_write_does_not_suppress_trailing_newline_unlike_puts(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
+def test_write_does_not_suppress_trailing_newline_unlike_puts() -> None:
     # Deliberate divergence from sir_puts: __sys_write__ always appends
     # exactly one newline per value under "per_value", even when the
     # value's display form already ends in one (SIR28 §2.1's table, not
     # sir_puts's extra suppression nuance).
-    sir.sir_write("stdout", "per_value", False, "x\n")
-    assert capsys.readouterr().out == "x\n\n"
+    with _capture_stdio() as cap:
+        sir.sir_write("stdout", "per_value", False, "x\n")
+        assert cap.out == "x\n\n"
 
 
-def test_write_self_referential_array_terminates(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    a: list = []
+def test_write_self_referential_array_terminates() -> None:
+    a: list[Any] = []
     a.append(a)
-    assert sir.sir_write("stdout", "per_value", True, a) is None
-    assert capsys.readouterr().out == "[...]\n"
+    with _capture_stdio() as cap:
+        assert sir.sir_write("stdout", "per_value", True, a) is None
+        assert cap.out == "[...]\n"
 
 
 # --- arithmetic ------------------------------------------------------------
@@ -374,7 +370,7 @@ def test_shift_left_string_non_string_operand_raises_type_error() -> None:
     # Python's own `+` already raises TypeError for a non-str RHS, matching
     # Ruby's TypeError for `<<` on an incompatible operand -- no explicit
     # check needed, mirroring `add`'s String arm.
-    with pytest.raises(TypeError):
+    with _raises(TypeError):
         sir.shift_left("ab", 1)
 
 
@@ -419,7 +415,7 @@ def test_int_division_by_zero_raises_typed_zero_division_error() -> None:
     # it (not merely the over-broad StandardError).
     from coding_adventures_sir_runtime_exceptions import SirError
 
-    with pytest.raises(SirError) as excinfo:
+    with _raises(SirError) as excinfo:
         sir.div(1, 0)
     assert excinfo.value.sir_class == "ZeroDivisionError"
     assert excinfo.value.args[0] == "divided by 0"
@@ -430,7 +426,7 @@ def test_float_division_by_zero_raises_typed_zero_division_error() -> None:
     # ``1.0 / 0`` raises natively too, so the same wrap applies).
     from coding_adventures_sir_runtime_exceptions import SirError
 
-    with pytest.raises(SirError) as excinfo:
+    with _raises(SirError) as excinfo:
         sir.div(1.0, 0)
     assert excinfo.value.sir_class == "ZeroDivisionError"
 
@@ -439,7 +435,7 @@ def test_division_by_zero_reports_the_step_that_faulted() -> None:
     # A variadic fold that only hits the zero divisor mid-chain still raises.
     from coding_adventures_sir_runtime_exceptions import SirError
 
-    with pytest.raises(SirError) as excinfo:
+    with _raises(SirError) as excinfo:
         sir.div(10, 2, 0)
     assert excinfo.value.sir_class == "ZeroDivisionError"
 
@@ -493,7 +489,7 @@ def test_trunc_div_exact_for_python_bignums() -> None:
 def test_trunc_div_by_zero_raises_typed_zero_division_error() -> None:
     from coding_adventures_sir_runtime_exceptions import SirError
 
-    with pytest.raises(SirError) as excinfo:
+    with _raises(SirError) as excinfo:
         sir.trunc_div(1, 0)
     assert excinfo.value.sir_class == "ZeroDivisionError"
     assert excinfo.value.args[0] == "divided by 0"
@@ -510,7 +506,7 @@ def test_utrunc_div_matches_trunc_div_python_has_no_fixed_width() -> None:
 def test_utrunc_div_by_zero_raises_typed_zero_division_error() -> None:
     from coding_adventures_sir_runtime_exceptions import SirError
 
-    with pytest.raises(SirError) as excinfo:
+    with _raises(SirError) as excinfo:
         sir.utrunc_div(1, 0)
     assert excinfo.value.sir_class == "ZeroDivisionError"
 
@@ -528,7 +524,7 @@ def test_true_div_always_true_divides_even_on_integer_operands() -> None:
 def test_true_div_by_zero_raises_typed_zero_division_error() -> None:
     from coding_adventures_sir_runtime_exceptions import SirError
 
-    with pytest.raises(SirError) as excinfo:
+    with _raises(SirError) as excinfo:
         sir.true_div(1, 0)
     assert excinfo.value.sir_class == "ZeroDivisionError"
     assert excinfo.value.args[0] == "divided by 0"
@@ -553,7 +549,7 @@ def test_mod_dispatches_via_call_builtin() -> None:
 def test_mod_by_zero_raises_typed_zero_division_error() -> None:
     from coding_adventures_sir_runtime_exceptions import SirError
 
-    with pytest.raises(SirError) as excinfo:
+    with _raises(SirError) as excinfo:
         sir.mod(1, 0)
     assert excinfo.value.sir_class == "ZeroDivisionError"
     assert excinfo.value.args[0] == "divided by 0"
@@ -577,7 +573,7 @@ def test_make_closure_prepends_captures() -> None:
 
 
 def test_apply_rejects_non_closure() -> None:
-    with pytest.raises(TypeError):
+    with _raises(TypeError):
         sir.apply(42, [])
 
 
@@ -585,12 +581,12 @@ def test_apply_nil_target_raises_local_jump_error() -> None:
     # No-block-given case: a `yield` reached through a nil block parameter
     # (apply target is None) raises the dedicated LocalJumpError, not the
     # generic non-closure TypeError.
-    with pytest.raises(sir.LocalJumpError):
+    with _raises(sir.LocalJumpError):
         sir.apply(None, [1, 2])
 
 
 def test_local_jump_error_message_mentions_no_block() -> None:
-    with pytest.raises(sir.LocalJumpError, match="no block given"):
+    with _raises(sir.LocalJumpError, match="no block given"):
         sir.apply(None, [])
 
 
@@ -612,9 +608,9 @@ def test_global_store_roundtrip() -> None:
 
 
 def test_global_get_undefined_errors() -> None:
-    with pytest.raises(NameError):
+    with _raises(NameError):
         sir.global_get("never_defined")
-    with pytest.raises(NameError):
+    with _raises(NameError):
         sir.global_get_static("also_never")
 
 
@@ -626,7 +622,7 @@ def test_call_builtin() -> None:
 
 
 def test_call_unknown_builtin_errors() -> None:
-    with pytest.raises(NameError):
+    with _raises(NameError):
         sir.call_builtin("nope", [])
 
 
@@ -668,13 +664,13 @@ def test_lambda_is_strict_on_too_many_args() -> None:
     # of Ruby's ArgumentError) instead of silently dropping args.
     c = sir.as_lambda(sir.make_closure(lambda x: x, []))
     assert sir.apply(c, [5]) == 5
-    with pytest.raises(TypeError):
+    with _raises(TypeError):
         sir.apply(c, [1, 2])
 
 
 def test_lambda_is_strict_on_too_few_args() -> None:
     c = sir.as_lambda(sir.make_closure(lambda x, y: (x, y), []))
-    with pytest.raises(TypeError):
+    with _raises(TypeError):
         sir.apply(c, [1])
 
 
@@ -684,7 +680,7 @@ def test_lambda_arity_error_is_tagged_argument_error() -> None:
     # the closure's own body never runs.
     ran = []
     c = sir.as_lambda(sir.make_closure(lambda x, y: ran.append((x, y)), []), 2)
-    with pytest.raises(sir.ArityError) as info:
+    with _raises(sir.ArityError) as info:
         sir.apply(c, [1])
     assert info.value.sir_class == "ArgumentError"
     assert str(info.value) == "arity mismatch: closure expects 2 argument(s), got 1"
@@ -697,7 +693,7 @@ def test_lambda_arity_counts_call_arguments_not_captures() -> None:
     # call's own parameters; the captured values are bound ahead of them.
     c = sir.as_lambda(sir.make_closure(lambda cap, x: cap + x, [10]), 1)
     assert sir.apply(c, [5]) == 15
-    with pytest.raises(sir.ArityError):
+    with _raises(sir.ArityError):
         sir.apply(c, [5, 6])
 
 
@@ -711,7 +707,7 @@ def test_lambda_with_a_default_has_no_exact_arity_and_binds_it() -> None:
     assert sir.apply(c, [1, 2]) == 3
     # Too many arguments is still Python's own error (no exact count to
     # check), as before #18466.
-    with pytest.raises(TypeError):
+    with _raises(TypeError):
         sir.apply(c, [1, 2, 3])
 
 
@@ -739,3 +735,83 @@ def test_iadd_mutates_list_in_place() -> None:
 def test_iadd_falls_back_for_numbers() -> None:
     assert sir.iadd(1, 2) == 3
     assert sir.call_builtin("+=", [5, 10]) == 15
+
+
+class _Captured:
+    """Captured stdout/stderr buffers replacing ``pytest.CaptureFixture``."""
+
+    def __init__(self, out_buf: io.StringIO, err_buf: io.StringIO) -> None:
+        self._out = out_buf
+        self._err = err_buf
+
+    @property
+    def out(self) -> str:
+        return self._out.getvalue()
+
+    @property
+    def err(self) -> str:
+        return self._err.getvalue()
+
+
+@contextmanager
+def _capture_stdio() -> Iterator[_Captured]:
+    out_buf = io.StringIO()
+    err_buf = io.StringIO()
+    with redirect_stdout(out_buf), redirect_stderr(err_buf):
+        yield _Captured(out_buf, err_buf)
+
+
+class _ExcInfo[ExcT: BaseException]:
+    """Lightweight holder mimicking ``pytest.ExceptionInfo``."""
+
+    value: ExcT
+
+
+@contextmanager
+def _raises[ExcT: BaseException](
+    exc_type: type[ExcT],
+    match: str | None = None,
+) -> Iterator[_ExcInfo[ExcT]]:
+    info: _ExcInfo[ExcT] = _ExcInfo()
+    try:
+        yield info
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        info.value = exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all sir-runtime-core tests into a deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("test_") and callable(obj):
+            suite.add(name, _wrap(obj))
+    for idx, val in enumerate(_TRUTHY_CASES):
+
+        def _truthy(v: object = val) -> None:
+            assert sir.truthy(v) is True
+
+        suite.add(f"test_everything_else_is_truthy_{idx}", _wrap(_truthy))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))
