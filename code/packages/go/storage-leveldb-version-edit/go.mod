@@ -7,7 +7,7 @@ require (
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-version-edit-entry v0.0.0
 )
 
-require github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-length-prefixed v0.0.0 // indirect
+require github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-length-prefixed v0.0.0
 
 replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-length-prefixed => ../storage-leveldb-length-prefixed
 

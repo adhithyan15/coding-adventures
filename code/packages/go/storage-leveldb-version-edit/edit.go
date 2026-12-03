@@ -5,7 +5,7 @@ package storageleveldbversionedit
 import (
 	"bytes"
 	"errors"
-	"sort"
+	"slices"
 
 	storageleveldbversioneditentry "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-version-edit-entry"
 )
@@ -138,10 +138,25 @@ func (edit *Edit) finish(deleted map[DeletedFile]struct{}) {
 	for file := range deleted {
 		edit.DeletedFiles = append(edit.DeletedFiles, file)
 	}
-	sort.Slice(edit.DeletedFiles, func(left, right int) bool {
-		if edit.DeletedFiles[left].Level != edit.DeletedFiles[right].Level {
-			return edit.DeletedFiles[left].Level < edit.DeletedFiles[right].Level
-		}
-		return edit.DeletedFiles[left].Number < edit.DeletedFiles[right].Number
-	})
+	sortDeleted(edit.DeletedFiles)
+}
+
+func sortDeleted(files []DeletedFile) {
+	slices.SortFunc(files, compareDeleted)
+}
+
+func compareDeleted(left, right DeletedFile) int {
+	if left.Level < right.Level {
+		return -1
+	}
+	if left.Level > right.Level {
+		return 1
+	}
+	if left.Number < right.Number {
+		return -1
+	}
+	if left.Number > right.Number {
+		return 1
+	}
+	return 0
 }
