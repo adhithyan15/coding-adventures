@@ -51,6 +51,13 @@ Model a flight with these states:
 | `Abandoned(id)` | The caller returned before CoreBluetooth completed the send | No |
 | `Completed(id, result)` | One matching callback completed a waiting flight; its writer has not consumed the result | No |
 
+The per-link flight ledger must be outside `RefCell<CoreBluetoothState>` (for
+example, a private `Cell` owned beside it in `CallbackState`). A waiter must
+record `Abandoned(id)` even when the main state borrow is temporarily
+conflicted. Do not attempt a second borrow and silently leave an ownerless
+`Completed` result. The ledger contains only copyable flight state/result; it
+does not expose a public API or make the link sendable.
+
 The callback must claim the current flight before any optional foreign
 diagnostic call so nested duplicate callbacks cannot complete the same flight
 twice. Prefer not to call `NSError.localizedDescription` in this path: the
@@ -67,6 +74,8 @@ selected identities, and the same flight ID before committing.
 1. **Validate before admission.** Before retaining selected objects or creating
    `NSData`, refuse a mismatched write UUID, sticky notification overflow, a
    previously latched non-write callback error, or a non-idle write flight.
+   Consume a pre-existing one-shot non-write callback error and return `Link`
+   before any native send; do not let a later write claim that earlier error.
    Snapshot the registered state, selected peripheral, and write characteristic
    under a short borrow. After every retain/allocation/foreign call that can
    reenter, revalidate registration, both selected object identities, the
@@ -110,14 +119,16 @@ selected identities, and the same flight ID before committing.
    completion because of deadline, run-loop/pump error, borrow conflict,
    terminal notification overflow, or a general callback error, change the
    still-registered flight from `Waiting(id)` to `Abandoned(id)` before
-   returning. If a higher-priority error wins after a completion was recorded,
-   discard that matching `Completed(id, result)` instead of leaking it to a
-   later operation. On registration detachment, do not mutate detached state;
-   teardown invalidates the entire flight with the registration. Keep an
-   abandoned flight occupied so a later write cannot overtake it. A late
-   matching success or failure drains the abandoned flight and discards its
-   result. If no callback arrives, the link cannot send another write until it
-   is dropped. The deadline value and when it expires remain BVMS-52 concerns.
+   returning. On the borrow-conflict path, update the out-of-band flight ledger
+   without trying to borrow `CoreBluetoothState` again. If a higher-priority
+   error wins after a completion was recorded, discard that matching
+   `Completed(id, result)` instead of leaking it to a later operation. On
+   registration detachment, do not mutate detached state; teardown invalidates
+   the entire flight with the registration. Keep an abandoned flight occupied
+   so a later write cannot overtake it. A late matching success or failure
+   drains the abandoned flight and discards its result. If no callback arrives,
+   the link cannot send another write until it is dropped. The deadline value
+   and when it expires remain BVMS-52 concerns.
 8. **Do not misclassify disconnect as write completion.** A selected
    `didDisconnectPeripheral` callback, whether its `NSError` is nil or
    non-nil, is not a write-completion token. It must not mark the write
@@ -150,6 +161,10 @@ CoreBluetooth adapter. Linux tests must exercise that same helper for:
   that ID's writer;
 - timeout/abort changing `Waiting` to `Abandoned`, rejection of a second send,
   and late success/error draining without leaking into reads or new writes;
+- a live `CoreBluetoothState` borrow at waiter exit still recording the
+  ID-specific abandonment in the out-of-band ledger, followed by a late
+  callback that drains it rather than stranding a completed result with no
+  waiting owner;
 - mismatched/stale completion being ignored, completion being claimed once,
   and fresh registration state starting with no old flight; and
 - borrow-conflict, sticky queue overflow, callback error, successful
@@ -171,13 +186,19 @@ a `CBCentralManager`, scan, connect, or access physical Bluetooth hardware.
   returns exactly `BluetoothTransportError::Link`, not success. A hostile
   `localizedDescription` test method records that the write path does not call
   it when private error detail is not used.
+- Drive abandonment through the actual public path, not a pre-seeded
+  `Abandoned` fixture: a synthetic with-response send counts A once and
+  suppresses completion; use the existing test timeout fixture with `io_ms = 0`
+  (`Deadline::expired` is inclusive) so A returns `Link` immediately without
+  sleeping. Then B must return `Link` without a second native send. Deliver A's
+  late success and failure in separate fixtures; each drains A without
+  surfacing its result to later read/write calls, after which a fresh write
+  succeeds. Mutating the real waiter's `Waiting(id) -> Abandoned(id)` exit
+  transition must make this named sequence fail.
 - Wrong-peripheral, wrong-characteristic, detached, no-flight, and already
   completed callbacks are ignored and do not settle a current flight.
-- Seed an abandoned flight A, call the public write path for B, and assert
-  there is no second native send. Dispatch A's late success and error in
-  separate fresh fixtures; each drains A without reporting A's result to B or
-  poisoning a later read. Then prove a new write can start after the late
-  callback drains A.
+- A pre-existing non-write `error_message` is consumed by the attempted write
+  before `writeValue` is sent; assert the send counter remains zero.
 - Dispatch selected disconnect callbacks with nil and non-nil `NSError` while
   a flight is pending; neither is treated as a write completion. Drop clears
   the old registration before cancellation, and an old delegate selector after
@@ -188,9 +209,10 @@ a `CBCentralManager`, scan, connect, or access physical Bluetooth hardware.
   wins even if the synthetic completion is ready.
 - Apply separate source mutants in owned copies: ready-before-write-error,
   dropping the callback failure, allowing a new send while A is abandoned, and
-  removing identity/flight guards. Each named no-radio or shared-helper control
-  must reject its corresponding mutation. A mutation restored in the candidate
-  checkout is not valid evidence.
+  removing identity/flight guards, or removing waiter-exit abandonment. Each
+  named no-radio or shared-helper control must reject its corresponding
+  mutation. A mutation restored in the candidate checkout is not valid
+  evidence.
 
 The synthetic selector suite can execute only on macOS. Apple cross-compilation
 and Linux tests are supporting evidence, not a substitute for running the
