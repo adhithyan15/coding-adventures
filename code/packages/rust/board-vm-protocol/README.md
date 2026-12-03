@@ -25,3 +25,19 @@ The slice tests every truncation point of valid HELLO/PING wire and raw frames,
 frame payload ULEB width boundaries, and deterministic valid/error boundaries
 for the payload decoders. It does not cover array-bearing report bodies, BVM02
 bytecode, fuzzing, or proof tiers; those are separate corpus slices.
+
+## First source-bound VER adopter
+
+`code/specs/board-vm-protocol.warrant` currently binds only the public
+`crc16_ccitt_false(&[u8]) -> u16` export. Its generated native evidence runs a
+pinned independent Python `binascii.crc_hqx` table for all 256 singleton bytes,
+the empty input, and the published `123456789 -> 0x29B1` check vector. A separate
+model-only lemma checks two bit-step expressions across all 65,536 `U16` states;
+it does not call or establish the Rust implementation.
+
+The evidence scope is one-byte inputs plus those two named messages. CRCs for
+arbitrary-length inputs, other protocol exports, other Board VM layers, and
+other language lanes remain open. The build derives the harness and fixture,
+runs the actual source-bound test and its negative controls, and exercises a
+source mutation in an isolated temporary copy. This slice does not create a
+package assurance report or verification/release tier.

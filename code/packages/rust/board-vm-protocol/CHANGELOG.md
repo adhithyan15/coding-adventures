@@ -8,3 +8,8 @@
   and selected malformed boundaries.
 - Consume the corpus from the Rust protocol tests and check its Python reference
   in the package build.
+- Add the first source-bound VER adopter for the public CRC-16 function, with an
+  independent 256-byte singleton table, known-answer examples, a separate
+  model-only lemma, generated evidence, and bounded mutation controls. Its scope
+  is limited to those named inputs and does not cover the package or arbitrary
+  byte strings.
