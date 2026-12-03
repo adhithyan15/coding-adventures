@@ -386,14 +386,7 @@ func (p nativePlanner) resolveFiles(pkg string, patterns []string, defaults bool
 		if strings.HasPrefix(rel, ".build/") || rel == ".build" {
 			continue
 		}
-		excluded := false
-		for dir := range nested {
-			if rel == dir || strings.HasPrefix(rel, dir+"/") {
-				excluded = true
-				break
-			}
-		}
-		if !excluded {
+		if !nativeNestedPackageContains(rel, nested) {
 			out = append(out, rel)
 		}
 	}
@@ -415,20 +408,32 @@ func (p nativePlanner) resolveFiles(pkg string, patterns []string, defaults bool
 			if strings.HasPrefix(rel, ".build/") || rel == ".build" {
 				continue
 			}
-			excluded := false
-			for dir := range nested {
-				if rel == dir || strings.HasPrefix(rel, dir+"/") {
-					excluded = true
-					break
-				}
-			}
-			if !excluded {
+			if !nativeNestedPackageContains(rel, nested) {
 				return nil, fmt.Errorf("selected input %q is a special file", rel)
 			}
 		}
 	}
 	sort.Strings(out)
 	return dedupe(out), nil
+}
+
+// A boundary excludes its exact path and every slash-delimited descendant.
+// Those are precisely the candidate and its ancestors, so map lookups replace
+// a scan of every nested package. Wide sibling trees cannot multiply the work
+// for one candidate: each unsuccessful lookup removes one path component.
+// Slice the existing spelling rather than cleaning it, preserving N1's exact
+// prefix semantics for regular and special candidates alike.
+func nativeNestedPackageContains(rel string, nested map[string]bool) bool {
+	for {
+		if _, found := nested[rel]; found {
+			return true
+		}
+		slash := strings.LastIndexByte(rel, '/')
+		if slash < 0 {
+			return false
+		}
+		rel = rel[:slash]
+	}
 }
 
 func decodeNativeValues(toks []lexer.Token) ([]string, error) {
