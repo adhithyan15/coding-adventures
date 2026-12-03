@@ -804,6 +804,31 @@ var historicalWebGoInputPaths = []string{
 
 var openFileDescriptionPythonPaths = []string{openFileDescriptionFixturePath, openFileDescriptionPythonReplayPath}
 
+// boardVMProtocolEvidencePaths are the exact BVM09 and BVM11 files consumed
+// by the Rust protocol package's corpus and CRC evidence checks.
+var boardVMProtocolEvidencePaths = []string{
+	"code/fixtures/board-vm/protocol/v1/frames.tsv",
+	"code/fixtures/board-vm/protocol/v1/reference.py",
+	"code/specs/board-vm-protocol.warrant",
+	"code/packages/rust/board-vm-protocol/evidence.bindings",
+	"code/specs/fixtures/board-vm-crc16-v1/crc16-singletons.tfv",
+	"code/specs/fixtures/board-vm-crc16-v1/generate.py",
+	"code/specs/fixtures/board-vm-crc16-v1/test_generate.py",
+	"code/specs/fixtures/board-vm-crc16-v1/README.md",
+	"code/packages/rust/board-vm-protocol/tests/generated/warrant_evidence.rs",
+	"code/packages/rust/board-vm-protocol/tests/generated/tables/crc16_singletons.tfv",
+	"code/packages/rust/board-vm-protocol/tests/warrant_evidence.rs",
+	"code/packages/rust/board-vm-protocol/evidence/test-manifest.json",
+	"code/packages/rust/board-vm-protocol/BUILD",
+	"code/packages/rust/board-vm-protocol/BUILD_windows",
+	"code/scripts/run_board_vm_crc_evidence.py",
+	"code/scripts/test_run_board_vm_crc_evidence.py",
+	"code/scripts/warrant_negctl.py",
+	"code/scripts/tests/test_warrant_negctl.py",
+	"code/scripts/check_board_vm_crc_mutant.py",
+	"code/scripts/test_board_vm_crc_mutant.py",
+}
+
 const (
 	tlsP256FieldSquareInverseCasesPath  = "code/specs/data/tls-p256-field-square-inverse/cases.json"
 	tlsP256FieldSquareInverseOraclePath = "code/specs/data/tls-p256-field-square-inverse/oracle.py"
@@ -817,13 +842,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		matches:  isMicrobenchmarkExperimentPlan,
 		paths:    microbenchmarkExperimentPlanPaths,
 	},
-	// BVM09: the protocol integration test reads the canonical vectors, and the
-	// package BUILD checks the independent standard-library reference oracle.
+	// BVM09/BVM11: the protocol corpus and CRC evidence checks consume these
+	// exact Warrant, fixture, generated evidence, and helper files.
 	{
 		name: "rust/board-vm-protocol", language: "rust",
-		inputs:  "the language-neutral BVM01 v1 vectors and independent Python reference",
+		inputs:  "the BVM01 protocol vectors/reference and BVM11 Warrant, CRC, fresh-output and mutation evidence inputs",
 		matches: isBoardVMProtocolCorpusInput,
-		paths:   []string{boardVMProtocolVectorsPath, boardVMProtocolReferencePath},
+		paths:   boardVMProtocolEvidencePaths,
 	},
 	// F02's public Python replay reads the canonical Rust-owned corpus and its
 	// independent candidate oracle. Register both exact inputs for selection,
@@ -2866,7 +2891,12 @@ func isRustRiscvD05Input(changed string) bool {
 }
 
 func isBoardVMProtocolCorpusInput(changed string) bool {
-	return changed == boardVMProtocolVectorsPath || changed == boardVMProtocolReferencePath
+	for _, path := range boardVMProtocolEvidencePaths {
+		if changed == path {
+			return true
+		}
+	}
+	return false
 }
 
 func isRustRiscvDmemReadyInput(changed string) bool {
@@ -3050,7 +3080,7 @@ func repositoryInputsForPackage(packageName string) []string {
 	}
 	switch packageName {
 	case "rust/board-vm-protocol":
-		return []string{boardVMProtocolVectorsPath, boardVMProtocolReferencePath}
+		return append([]string(nil), boardVMProtocolEvidencePaths...)
 	case "rust/tls-limb-arithmetic":
 		return []string{tlsLimbArithmeticCasesPath, tlsLimbArithmeticOraclePath, tlsLimbMultiplyCasesPath, tlsLimbMultiplyOraclePath}
 	case "rust/tls-p256-field":
