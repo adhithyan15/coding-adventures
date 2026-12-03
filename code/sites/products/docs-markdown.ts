@@ -216,7 +216,34 @@ function raw(value: string): BlockNode {
   return { type: "raw_block", format: "html", value };
 }
 
-function transformBlock(block: BlockNode, context: LinkContext, counter: { tables: number }): BlockNode | null {
+/**
+ * How deep blockquotes and lists may nest before we stop recursing.  A README
+ * with a few thousand nested ">" would otherwise overflow the stack in this
+ * transform (and in the HTML emitter after it) and fail the whole site build.
+ * Real documents never nest past a handful of levels, so 64 is generous.
+ */
+export const MAX_BLOCK_DEPTH = 64;
+
+/**
+ * Every text value under a node, found with an explicit stack so that the
+ * walk itself cannot overflow on the pathological input it exists to tame.
+ */
+function flatText(root: unknown): string {
+  const parts: string[] = [];
+  const stack: unknown[] = [root];
+  while (stack.length > 0) {
+    const node = stack.pop() as { value?: unknown; children?: unknown[] } | null;
+    if (node === null || typeof node !== "object") continue;
+    if (typeof node.value === "string") parts.push(node.value);
+    if (Array.isArray(node.children)) for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]);
+  }
+  return parts.join(" ");
+}
+
+function transformBlock(block: BlockNode, context: LinkContext, counter: { tables: number }, depth = 0): BlockNode | null {
+  if (depth > MAX_BLOCK_DEPTH && (block.type === "blockquote" || block.type === "list")) {
+    return raw(`<p>${html(flatText(block))}</p>\n`);
+  }
   switch (block.type) {
     case "heading": {
       const id = (block as HeadingNode & { id?: string }).id;
@@ -236,14 +263,14 @@ function transformBlock(block: BlockNode, context: LinkContext, counter: { table
       return raw(`<div class="table-scroll" role="region" aria-label="Table ${counter.tables}" tabindex="0">${table}</div>\n`);
     }
     case "paragraph": return { ...block, children: mapInlines(block.children, context) };
-    case "blockquote": return { ...block, children: kids(block.children, context, counter) };
-    case "list": return { ...block, children: block.children.map(item => ({ ...item, children: kids(item.children, context, counter) }) as ListChildNode) };
+    case "blockquote": return { ...block, children: kids(block.children, context, counter, depth + 1) };
+    case "list": return { ...block, children: block.children.map(item => ({ ...item, children: kids(item.children, context, counter, depth + 1) }) as ListChildNode) };
     default: return block;
   }
 }
 
-function kids(children: readonly BlockNode[], context: LinkContext, counter: { tables: number }): BlockNode[] {
-  return children.map(child => transformBlock(child, context, counter)).filter((b): b is BlockNode => b !== null);
+function kids(children: readonly BlockNode[], context: LinkContext, counter: { tables: number }, depth: number): BlockNode[] {
+  return children.map(child => transformBlock(child, context, counter, depth)).filter((b): b is BlockNode => b !== null);
 }
 
 function mapInlinesInTable(table: Extract<BlockNode, { type: "table" }>, context: LinkContext): BlockNode {

@@ -24,6 +24,22 @@ const repoRoot = resolve(fileURLToPath(new URL(".", import.meta.url)), "../../..
 
 // ─── the docs list in a product record ──────────────────────────────────
 
+describe("block nesting", () => {
+  it("renders blocks nested past the cap as escaped plain text instead of overflowing the stack", () => {
+    const blocks = parseSource("a.md", `${"> ".repeat(60)}ok\n`).children;
+    const out = renderBlocks(blocks, { sourcePath: "a.md", pages: new Map() });
+    expect(out).toContain("ok");
+    const deep = renderBlocks([{ type: "blockquote", children: Array.from({ length: 1 }, () => nest(500, "deep <i>x</i>")) } as never], { sourcePath: "a.md", pages: new Map() });
+    expect(deep).toContain("deep");
+    expect(deep).not.toContain("<i>x</i>");
+  });
+});
+function nest(depth: number, leaf: string): any {
+  let node: any = { type: "paragraph", children: [{ type: "text", value: leaf }] };
+  for (let i = 0; i < depth; i++) node = { type: "blockquote", children: [node] };
+  return node;
+}
+
 describe("docs model", () => {
   const entry = { slug: "overview", title: "Overview", source: "code/specs/a.md" };
   it("accepts a file, a list of parts and a generated page", () => {

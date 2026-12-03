@@ -81,8 +81,15 @@ const STATE_CLASS = ["ok", "no", "nc"] as const;
 
 /** Render one README section through the docs renderer (links rewritten, raw HTML dropped). */
 export function renderSection(section: Section, sourcePath: string): string {
-  const document_ = parseSource(sourcePath, section.md);
-  const body = renderBlocks(document_.children, { sourcePath, pages: new Map() });
+  // One unrenderable README must not fail the whole site build: fall back to
+  // the section's text, escaped, rather than letting the error escape.
+  let body: string;
+  try {
+    const document_ = parseSource(sourcePath, section.md);
+    body = renderBlocks(document_.children, { sourcePath, pages: new Map() });
+  } catch {
+    body = `<p>${html(section.md.replace(/[>#*_`\[\]]/g, " ").replace(/\s+/g, " ").trim())}</p>`;
+  }
   const note = section.truncated ? `<p class="muted">Shortened here. The rest is in the <a href="${REPO_URL}/blob/main/${attr(sourcePath)}">README</a>.</p>` : "";
   return `<div class="readme">${body}</div>${note}`;
 }

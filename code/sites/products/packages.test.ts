@@ -299,6 +299,13 @@ describe("package pages", () => {
     expect(html).not.toContain("Shortened");
   });
 
+  it("survives a README with 2,000 nested block quotes", () => {
+    const md = `${"> ".repeat(2000)}deep text <b>x</b>`;
+    const out = renderSection({ md, truncated: false }, "code/packages/python/alpha/README.md");
+    expect(out).toContain("deep text");
+    expect(out).not.toContain("<b>x</b>");
+  });
+
   it("never emits the literal Forme asset placeholder that a README may quote", () => {
     const quoting = { ...ALPHA, usage: { md: "Write `forme-asset:abc` in the source.\n\n```\nforme-asset:x\n```", truncated: false } };
     const out = renderPackagePage(quoting, idx, css, bySlug).html;
