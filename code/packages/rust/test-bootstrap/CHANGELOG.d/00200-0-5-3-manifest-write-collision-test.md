@@ -1,3 +1,3 @@
-# Preserve old manifests when all temporary names are occupied
+## 0.5.3 — manifest temporary-name exhaustion
 
-Add regression coverage proving that exhausting the bounded atomic temporary filename attempts returns an I/O error without replacing the existing manifest.
+- Add regression coverage proving exhausting bounded temporary names returns an I/O error without replacing an existing manifest.
