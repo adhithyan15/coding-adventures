@@ -85,17 +85,20 @@ func TestBoardVMTypeScriptInputControlsSelectOnlyTypeScriptConsumer(t *testing.T
 		{Name: "rust/warrant-grammar", Language: "rust"},
 		{Name: "typescript/board-vm-client", Language: "typescript"},
 		{Name: "typescript/game-input-frame", Language: "typescript"},
+		{Name: "python/warrant-oracle", Language: "python"},
 		{Name: "go/build-tool", Language: "go"},
 	}
 	for _, testCase := range []struct {
-		input string
-		all   map[string]bool
-		rust  map[string]bool
+		input  string
+		all    map[string]bool
+		rust   map[string]bool
+		python map[string]bool
 	}{
 		{
-			input: boardVMTypeScriptInputControlsPath,
-			all:   map[string]bool{"typescript/board-vm-client": true},
-			rust:  map[string]bool{},
+			input:  boardVMTypeScriptInputControlsPath,
+			all:    map[string]bool{"typescript/board-vm-client": true},
+			rust:   map[string]bool{},
+			python: map[string]bool{},
 		},
 		{
 			input: boardVMTypeScriptBaseConfigPath,
@@ -103,15 +106,18 @@ func TestBoardVMTypeScriptInputControlsSelectOnlyTypeScriptConsumer(t *testing.T
 				"typescript/board-vm-client":  true,
 				"typescript/game-input-frame": true,
 			},
-			rust: map[string]bool{},
+			rust:   map[string]bool{},
+			python: map[string]bool{},
 		},
 		{
 			input: boardVMTypeScriptInputSupervisorPath,
 			all: map[string]bool{
 				"typescript/board-vm-client": true,
 				"rust/warrant-grammar":       true,
+				"python/warrant-oracle":      true,
 			},
-			rust: map[string]bool{"rust/warrant-grammar": true},
+			rust:   map[string]bool{"rust/warrant-grammar": true},
+			python: map[string]bool{"python/warrant-oracle": true},
 		},
 	} {
 		input := testCase.input
@@ -130,6 +136,10 @@ func TestBoardVMTypeScriptInputControlsSelectOnlyTypeScriptConsumer(t *testing.T
 		selected, err = repositoryInputConsumersForChange([]string{input}, packages, "rust")
 		if err != nil || !reflect.DeepEqual(selected, testCase.rust) {
 			t.Errorf("%s (rust) selected %v, err %v; want %v", input, selected, err, testCase.rust)
+		}
+		selected, err = repositoryInputConsumersForChange([]string{input}, packages, "python")
+		if err != nil || !reflect.DeepEqual(selected, testCase.python) {
+			t.Errorf("%s (python) selected %v, err %v; want %v", input, selected, err, testCase.python)
 		}
 	}
 	for _, lookalike := range []string{
