@@ -248,6 +248,7 @@ test("subject snapshots bytes before independent host mutation and rejects malfo
   assert.equal(errorCode(() => subject.call("eq", [shared] as Value[])), "BindingArgumentError");
   assert.equal(subject.callsTo("eq"), 1);
 });
+
 test("subject rejects resizable, shared, detached, proxied and wrong-realm byte views before allocation", () => {
   const fixture = base();
   const subject = makeV2Subject(parseV2Binding(fixture.binding), fixture.corpus, fixture.host, fixture.exports);
