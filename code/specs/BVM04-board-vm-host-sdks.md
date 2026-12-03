@@ -337,6 +337,27 @@ pub trait BoardVmClient {
 }
 ```
 
+### `reset_vm` response contract
+
+The Rust `BoardVmClient::reset_vm` operation writes an empty `RESET_VM`
+request with the next nonzero session request ID. It returns `Ok(())` only for
+an empty `RESET_VM` response whose outer request ID matches the request and
+whose response flag is set. A correlated `ERROR` remains a typed board error;
+wrong message type, request ID, response direction, malformed frame, or
+nonempty `RESET_VM` response must remain a typed client refusal. A nonempty
+success payload is malformed even though the outer message and request ID
+match. In Rust, report a nonempty successful payload through the existing
+`ClientError::Protocol(ProtocolError::PayloadLengthMismatch)` variant rather
+than adding another `ClientError` variant.
+
+The client delegates request-ID allocation and frame encoding to
+`HostSession::reset_vm_frame` and response-envelope validation to the existing
+checked exchange path. Each invocation performs one raw-frame exchange. A
+refusal does not report cleanup success, silently consume an error, invalidate
+or promise recovery of the caller's transport, or add retry behavior. A caller
+may invoke the operation again; the session generates the next request ID and
+applies the same checks to the next exchange.
+
 The high-level hardware facade:
 
 ```rust
