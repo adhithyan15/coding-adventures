@@ -67,8 +67,16 @@ import modules, read fixture files, schedule cases, or write a manifest.
 This is deliberately a first call-path slice, not a complete S7b lane. Its
 parameter types are scalar `Bool`, `U8`, `U16`, `U32`, `U64`, `I8`, `I16`,
 `I32`, `I64`, `Nat`, and unsized `Bytes`; its result types are `Bool`, the
-integer types, and `Nat`. `Bytes` input and `U16` output cover the canonical
-CRC operation shape. `Int` is
+integer types, and `Nat`. The committed `ct-compare-warrant-v2` corpus
+exercises `Bytes` and `U64` parameters and `Bool` results, but has no
+numeric-returning operation. Package tests therefore create bounded
+temporary corpus directories from that committed corpus, each adding one
+otherwise-unreferenced scalar identity operation and matching binding entry,
+and load them through the real `loadV2Corpus` path. These temporary corpora
+exercise every supported numeric result representation at its minimum,
+maximum, and invalid boundary without adding a persistent fixture, registry,
+or claim that a production export ran. A temporary `Bytes -> U16` operation
+exercises the canonical CRC shape at the adapter boundary. `Int` is
 forbidden recursively in op signatures by VER04r §2.1 and R105; model-only
 `Int` support is irrelevant to this adapter.
 `Nat` is a `bigint` in `0..=2^64-1`, as the current v2 value codec specifies.
@@ -77,8 +85,11 @@ no `fresh`, and no `ensures`. The adapter supports no named `width_params`,
 literal-width `Bytes<N>`, or runtime-width argument. Any `args=` or `ret=` binding
 override must equal the single canonical TypeScript representation below. A valid
 binding using other legal v2 features remains valid Warrant data, but this
-partial adapter reports a setup refusal before any case; it must not relabel
-that refusal `BindingInvalid` or as a v2 case outcome. Missing IR levels remain
+partial adapter reports a setup refusal when a case attempts to call an
+unsupported operation, before that operation is invoked; supported operations
+in the same corpus remain callable. A session using this partial adapter must
+not turn an unsupported-operation refusal into a passing run. It must not
+relabel that refusal `BindingInvalid` or as a v2 case outcome. Missing IR levels remain
 `not-live` under VER04r §4.1 and §16.18; the adapter never widens
 `IMPLEMENTED_LEVELS`.
 
@@ -204,10 +215,17 @@ The per-op counter advances only at this invocation boundary. Returned values
 are checked against their declared host representation without coercion and
 copied into canonical values. A wrong host result uses
 `type-mismatch`; a synchronous throw of any value uses `unexpected-error` from
-VER04i §6.2. Both failures count the one invocation. A genuine returned native
-`Promise` is not awaited: the wrapper attaches a rejection sink through a
-captured intrinsic and reports `type-mismatch`; it does not read or invoke a
-caller-defined `.then` property. An invalid argument or a refusal before
+VER04i §6.2. Both failures count the one invocation. Under the trusted-host
+assumption that exports return ordinary same-realm native promises with the
+standard `Promise` constructor and species, such a returned `Promise` is not
+awaited: the wrapper attaches a rejection sink through the captured intrinsic
+and reports `type-mismatch`. It does not read or invoke a caller-defined
+`.then` property. This does not promise rejection suppression for decorated,
+subclassed, cross-realm, or otherwise hostile promise objects, nor does it
+install a process-wide rejection hook. A test uses a normally settled ordinary
+promise with standard constructor/species and observes its sink. A hostile
+thenable-like object with a `.then` getter is rejected as an invalid result
+without reading that getter. An invalid argument or a refusal before
 calling the export leaves the count unchanged. `callsTo` returns zero only for
 a known bound op that has not yet run; an unknown op is `BindingArgumentError`.
 No new Warrant refusal reason or manifest field is added.
@@ -277,9 +295,11 @@ Required named semantic negative controls:
   generic adapter slice does not claim that check has been exercised.
 - A thrown string or non-Error is `unexpected-error`; an invalid return is
   `type-mismatch`; both increment the counter exactly once. Bad arguments and
-  unsupported op metadata leave it at zero. A returned native Promise,
-  including a rejected Promise, is not awaited, yields `type-mismatch`, and
-  cannot leave an unhandled rejection; a hostile `.then` getter is never read.
+  unsupported op metadata leave it at zero. An ordinary same-realm native
+  Promise with standard constructor/species is not awaited and yields
+  `type-mismatch`; its rejection sink is observed in the test. No rejection
+  suppression is claimed for decorated or hostile promise objects, and a
+  hostile `.then` getter is never read.
 
 Each control must fail when its corresponding deliberately wrong adapter rule
 is enabled in an isolated test copy and pass with production code. Controls
