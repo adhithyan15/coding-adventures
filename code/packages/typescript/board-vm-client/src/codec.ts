@@ -185,7 +185,11 @@ export function cobsDecode(input: Uint8Array, maximum = MAX_RAW_FRAME_BYTES): Ui
     if (writeIndex + blockLength > maximum) {
       throw new BoardVmError("PayloadTooLarge", "decoded COBS frame exceeds the configured bound");
     }
-    for (let i = 0; i < blockLength; i += 1) out[writeIndex++] = encoded[readIndex + i]!;
+    for (let i = 0; i < blockLength; i += 1) {
+      const byte = encoded[readIndex + i]!;
+      if (byte === 0) throw new BoardVmError("InvalidCobs", "COBS data bytes cannot be zero");
+      out[writeIndex++] = byte;
+    }
     readIndex += blockLength;
     if (code !== 0xff && readIndex < inputLength) {
       if (writeIndex >= maximum) throw new BoardVmError("PayloadTooLarge", "decoded COBS frame exceeds the configured bound");

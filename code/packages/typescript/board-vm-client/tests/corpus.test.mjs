@@ -35,9 +35,9 @@ test("BVM09 vectors for the implemented 03a operations match bytes, fields, and 
   });
   const ids = rows.map((row) => row.id);
   assert.equal(new Set(ids).size, rows.length, "vector IDs must be unique");
-  assert.equal(rows.length, 149, "this consumer is pinned to the BVM09 slice-1 corpus size");
+  assert.equal(rows.length, 150, "this consumer is pinned to the BVM09 slice-1 corpus size");
   const selected = rows.filter((row) => supportedOperations.has(row.operation));
-  assert.equal(selected.length, 95, "03a consumes all CRC, raw/frame, HELLO, and PING/PONG vectors");
+  assert.equal(selected.length, 96, "03a consumes all CRC, raw/frame, HELLO, and PING/PONG vectors");
 
   for (const row of selected) {
     await t.test(`${row.id} (${row.operation})`, () => checkVector(row));

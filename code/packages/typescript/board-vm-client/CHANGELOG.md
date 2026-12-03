@@ -10,3 +10,7 @@
 - Pin COBS capacity behavior at pre-copy lower bounds, exact canonical output
   size, and decode ceilings; test every fifth-byte ULEB spelling against an
   independent BigInt expectation.
+- Reject zero bytes inside COBS blocks and reject resizable, growable, or
+  detached input backing stores before parsing or copying.
+- Consume the shared BVM09 embedded-zero rejection vector in the TypeScript
+  frame consumer.

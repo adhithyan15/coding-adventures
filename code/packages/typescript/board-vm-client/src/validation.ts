@@ -9,6 +9,8 @@ const typedArrayBufferGetter = Object.getOwnPropertyDescriptor(
   Object.getPrototypeOf(Uint8Array.prototype),
   "buffer",
 )?.get;
+const arrayBufferResizableGetter = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, "resizable")?.get;
+const arrayBufferDetachedGetter = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, "detached")?.get;
 const sharedArrayBufferGrowableGetter = typeof SharedArrayBuffer === "undefined"
   ? undefined
   : Object.getOwnPropertyDescriptor(SharedArrayBuffer.prototype, "growable")?.get;
@@ -75,9 +77,21 @@ export function assertUint8Array(value: unknown, label: string): asserts value i
 
 export function isUint8Array(value: unknown): value is Uint8Array {
   if (!utilTypes.isUint8Array(value)) return false;
-  if (!typedArrayBufferGetter || !sharedArrayBufferGrowableGetter) return true;
-  const backing = typedArrayBufferGetter.call(value) as ArrayBufferLike;
-  return !utilTypes.isSharedArrayBuffer(backing) || sharedArrayBufferGrowableGetter.call(backing) !== true;
+  if (!typedArrayBufferGetter) return false;
+  try {
+    const backing = typedArrayBufferGetter.call(value) as ArrayBufferLike;
+    if (utilTypes.isSharedArrayBuffer(backing)) {
+      return sharedArrayBufferGrowableGetter !== undefined
+        && sharedArrayBufferGrowableGetter.call(backing) === false;
+    }
+    return utilTypes.isArrayBuffer(backing)
+      && arrayBufferResizableGetter !== undefined
+      && arrayBufferResizableGetter.call(backing) === false
+      && arrayBufferDetachedGetter !== undefined
+      && arrayBufferDetachedGetter.call(backing) === false;
+  } catch {
+    return false;
+  }
 }
 
 export function uint8ArrayLength(value: Uint8Array): number {

@@ -33,6 +33,10 @@ The wire contract follows BVM01 and the Rust `board-vm-protocol` decoder:
 - A byte-stream frame is COBS(`raw || crc`) followed by one `0x00` delimiter.
   When the final COBS block contains exactly 254 nonzero bytes, the canonical
   encoding ends at that full block and does not append an empty code byte.
+  Every code byte and each of its `code - 1` data bytes inside the encoded
+  block must be nonzero. A literal zero is valid only as the final wire
+  delimiter; `cobsDecode`, `decodeWireFrame`, and `decodeFrame` reject zero in
+  any encoded-block position as `InvalidCobs`.
 - The v1 flags are `response_required`, `is_response`, and
   `is_error_response`; reserved or compressed bits are rejected.
 - ULEB128 input is bounded to unsigned 32-bit values and at most five bytes.
@@ -65,10 +69,13 @@ The wire contract follows BVM01 and the Rust `board-vm-protocol` decoder:
 - Frame, payload, and COBS decode paths snapshot accepted byte input before
   parsing; returned payload bytes are owned by the decoded frame and do not
   alias the caller's `Buffer` or typed-array storage. Public byte inputs must be
-  genuine `Uint8Array`/`Buffer` views over fixed-size backing storage. Growable
-  `SharedArrayBuffer` views are rejected as typed input errors so another
-  worker cannot enlarge the view between length validation and copying; fixed
-  size shared views remain accepted.
+  genuine `Uint8Array`/`Buffer` views over live, fixed-size backing storage.
+  Resizable `ArrayBuffer`, growable `SharedArrayBuffer`, and detached backing
+  stores are rejected as `InvalidField` before length checks or copying; fixed
+  size shared views remain accepted. This keeps input bounds stable while a
+  snapshot is validated and copied. A runtime that does not expose the required
+  backing-state intrinsic getters fails closed by rejecting byte inputs; the
+  bounded test run uses the repository-pinned Node 22.23.5 runtime.
   Proxies that lack a real Uint8Array internal brand and revoked proxies are
   rejected as typed input errors.
   Defending against hostile same-realm overrides on genuine typed-array
@@ -110,7 +117,9 @@ this implementation.
 
 The deterministic suite covers the published CRC check vector; all 256 one-
 byte values for bounded ULEB; every truncation prefix and overflow length; COBS
-zero/run boundaries and all strict truncation prefixes of valid frames; raw
+zero/run boundaries, all 121 raw strings of length zero through four over
+`{0x00, 0x01, 0xFF}` against an independent block-list encoder, and all strict
+truncation prefixes of valid frames; raw
 header, CRC, flags, length, and payload-size rejection; HELLO/PING field type,
 range, UTF-8, BOM, and surrogate boundaries; fragmented TCP replies; wrong
 response ID/type/direction; overlapping requests; timeout; EOF; and close while

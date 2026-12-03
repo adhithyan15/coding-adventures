@@ -229,6 +229,15 @@ test("request response identity requires the matching ID, type, and response-onl
   }
 });
 
+test("stream delimiter cannot terminate a COBS block that still expects data bytes", async () => {
+  const transport = new ScriptedTransport(() => [Uint8Array.of(0x03, 0x01, 0x00)]);
+  await assert.rejects(
+    () => BoardVmSession.connect(transport, { ...options, requestTimeoutMs: 100 }),
+    (error) => error instanceof BoardVmError && error.code === "InvalidCobs",
+  );
+  assert.equal(transport.closed, true);
+});
+
 test("response frames may arrive in arbitrary TCP-like fragments", async () => {
   const transport = fake((request) => splitEvery(defaultReply(request), [1, 1, 2, 3, 1, 5]));
   const session = await BoardVmSession.connect(transport, options);

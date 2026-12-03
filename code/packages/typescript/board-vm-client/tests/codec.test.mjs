@@ -8,6 +8,7 @@ import {
   MAX_FRAME_PAYLOAD,
   crc16CcittFalse,
   decodeFrame,
+  decodeWireFrame,
   decodeHello,
   decodeRawFrame,
   decodeUleb128,
@@ -208,6 +209,50 @@ test("COBS capacities reject before copying, then honor exact canonical output a
   )), 0);
 });
 
+test("COBS rejects literal zero bytes inside an encoded block", () => {
+  const malformedWire = bytes("03010002010103807c00");
+  expectCode("InvalidCobs", () => cobsDecode(malformedWire.subarray(0, 3)));
+  expectCode("InvalidCobs", () => decodeWireFrame(malformedWire));
+  expectCode("InvalidCobs", () => decodeFrame(malformedWire));
+});
+
+test("COBS matches an independent encoder over every short zero/nonzero pattern", () => {
+  const alphabet = [0x00, 0x01, 0xff];
+  for (let length = 0; length <= 4; length += 1) {
+    const combinations = alphabet.length ** length;
+    for (let ordinal = 0; ordinal < combinations; ordinal += 1) {
+      const input = new Uint8Array(length);
+      let digits = ordinal;
+      for (let index = 0; index < length; index += 1) {
+        input[index] = alphabet[digits % alphabet.length];
+        digits = Math.floor(digits / alphabet.length);
+      }
+      const expected = referenceCobsEncode(input);
+      assert.deepEqual(cobsEncode(input), expected, `input=${hex(input)}`);
+      assert.deepEqual(cobsDecode(expected), input, `input=${hex(input)}`);
+    }
+  }
+});
+
+function referenceCobsEncode(input) {
+  const blocks = [];
+  let run = [];
+  for (let index = 0; index < input.length; index += 1) {
+    if (input[index] === 0) {
+      blocks.push(run);
+      run = [];
+    } else {
+      run.push(input[index]);
+      if (run.length === 254 && index + 1 < input.length) {
+        blocks.push(run);
+        run = [];
+      }
+    }
+  }
+  if (run.length > 0 || blocks.length === 0 || input[input.length - 1] === 0) blocks.push(run);
+  return Uint8Array.from(blocks.flatMap((block) => [block.length + 1, ...block]));
+}
+
 test("frame rejects invalid CRC, flags, version, and exact payload length", () => {
   const validRaw = bytes("01010134120a01010362766dcdab34121949");
   const corrupt = validRaw.slice();
@@ -291,6 +336,26 @@ test("growable shared backing is rejected before byte parsing or encoding", { sk
   const fixed = new SharedArrayBuffer(4);
   new Uint8Array(fixed).set([0, 0, 0, 0]);
   assert.deepEqual(decodePing(new Uint8Array(fixed)), { nonce: 0 });
+});
+
+test("resizable and detached ArrayBuffer views are rejected as typed input errors", { skip: typeof ArrayBuffer.prototype.resize !== "function" || typeof Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, "detached")?.get !== "function" }, () => {
+  const resizable = new Uint8Array(new ArrayBuffer(4, { maxByteLength: 8 }));
+  expectCode("InvalidField", () => decodeRawFrame(resizable));
+  expectCode("InvalidField", () => cobsEncode(resizable));
+  expectCode("InvalidField", () => decodePing(resizable));
+
+  const detachedBuffer = new ArrayBuffer(4);
+  const detachedView = new Uint8Array(detachedBuffer);
+  structuredClone(detachedBuffer, { transfer: [detachedBuffer] });
+  expectCode("InvalidField", () => decodeRawFrame(detachedView));
+  expectCode("InvalidField", () => cobsEncode(detachedView));
+  expectCode("InvalidField", () => decodePing(detachedView));
+  expectCode("InvalidField", () => encodeRawFrame({
+    flags: 0,
+    messageType: 1,
+    requestId: 1,
+    payload: detachedView,
+  }));
 });
 
 test("the response flag value is exactly the BVM01 response bit", () => {
