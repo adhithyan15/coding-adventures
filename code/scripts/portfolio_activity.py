@@ -64,7 +64,8 @@ import os
 import re
 import subprocess
 import sys
-from datetime import datetime, timezone
+import unicodedata
+from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -162,6 +163,19 @@ def load_wordlist(env: dict[str, str] | None = None) -> list[str]:
     return [line.strip().lower() for line in lines if line.strip() and not line.strip().startswith("#")]
 
 
+def scrub(text: str) -> str:
+    """Drop invisible control (Cc) and format (Cf) characters.
+
+    Commit subjects and lesson titles are free text: a byte-order mark, a
+    zero-width space or a bidi override can arrive from any editor or agent
+    (2026-12-03: a squash subject on main began with U+FEFF). The site renderer
+    rejects such characters outright, so the generator removes them here and
+    the published feed stays renderable. Visible text is never changed.
+    """
+
+    return "".join(ch for ch in text if unicodedata.category(ch) not in ("Cc", "Cf"))
+
+
 def is_clean(text: str, wordlist: list[str]) -> bool:
     """True when ``text`` has no home path, e-mail address or wordlist term."""
 
@@ -188,7 +202,7 @@ class Commit:
         self.files = files
         match = PR_SUFFIX.search(subject)
         self.pr = int(match.group(1)) if match else None
-        self.title = PR_SUFFIX.sub("", subject).strip()
+        self.title = scrub(PR_SUFFIX.sub("", subject)).strip()
 
     @property
     def text(self) -> str:
@@ -198,7 +212,7 @@ class Commit:
 def read_commits(repo: Path, sha: str, since_ts: int) -> list[Commit]:
     """First-parent commits at or after ``since_ts``, newest first, with their files."""
 
-    since = datetime.fromtimestamp(since_ts, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S+0000")
+    since = datetime.fromtimestamp(since_ts, UTC).strftime("%Y-%m-%dT%H:%M:%S+0000")
     # NUL-delimited: a commit message can contain almost any byte except NUL,
     # so NUL is the one separator a hostile message cannot forge.  Each record
     # is  NUL sha NUL ts NUL email NUL subject NUL body NUL  followed by the
@@ -432,7 +446,7 @@ def summarise_change(files: list[str]) -> dict[str, object]:
 def read_lessons(repo: Path, sha: str, since_ts: int, commits: list[Commit], wordlist: list[str]) -> dict[str, object]:
     """Lessons added in the window, newest first, with change summaries and later citations."""
 
-    since = datetime.fromtimestamp(since_ts, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S+0000")
+    since = datetime.fromtimestamp(since_ts, UTC).strftime("%Y-%m-%dT%H:%M:%S+0000")
     out = git(
         repo, "log", "--first-parent", "--no-renames", "--diff-filter=A", f"--since={since}", "--name-only",
         "--format=%x01%H", sha, "--", "lessons.d",
@@ -454,7 +468,7 @@ def read_lessons(repo: Path, sha: str, since_ts: int, commits: list[Commit], wor
         position, commit = by_sha[csha]
         match = re.search(r"^# (.+?)\s*$", text, re.MULTILINE)
         cat = re.search(r"^category:[ \t]*(.*?)[ \t]*$", text.split("\n---\n", 1)[0], re.MULTILINE) if text.startswith("---\n") else None
-        title = match.group(1) if match else PurePosixPath(path).stem
+        title = scrub(match.group(1) if match else PurePosixPath(path).stem)
         file = PurePosixPath(path).stem
         later = sorted({
             c.pr for c in commits[:position]
@@ -464,7 +478,7 @@ def read_lessons(repo: Path, sha: str, since_ts: int, commits: list[Commit], wor
         items.append({
             "file": file,
             "title": title[:MAX_TITLE] if clean else PLACEHOLDER,
-            "category": cat.group(1) if cat and cat.group(1) else "Uncategorised",
+            "category": scrub(cat.group(1)) if cat and cat.group(1) else "Uncategorised",
             "date": day(commit.ts),
             "pr": commit.pr,
             "change": summarise_change([f for f in commit.files if f != path]),
@@ -490,7 +504,7 @@ def read_lessons(repo: Path, sha: str, since_ts: int, commits: list[Commit], wor
 
 
 def day(ts: int) -> str:
-    return datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%d")
+    return datetime.fromtimestamp(ts, UTC).strftime("%Y-%m-%d")
 
 
 def build(repo: Path, as_of: str, days: int, wordlist: list[str]) -> dict[str, object]:
@@ -530,7 +544,7 @@ def build(repo: Path, as_of: str, days: int, wordlist: list[str]) -> dict[str, o
         })
 
     in_progress = [
-        {"id": r["id"], "file": r["file"], "status": r["status"], "text": r["text"] if is_clean(r["text"], wordlist) else PLACEHOLDER}
+        {"id": r["id"], "file": r["file"], "status": r["status"], "text": scrub(r["text"]) if is_clean(r["text"], wordlist) else PLACEHOLDER}
         for r in index.in_progress
     ]
     return {

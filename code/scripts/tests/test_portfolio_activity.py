@@ -376,5 +376,26 @@ class Cli(FixtureCase):
         self.assertEqual(pa.main(["--repo", str(self.repo), "--days=-5"]), 2)
 
 
+class ScrubTests(unittest.TestCase):
+    """Invisible control and format characters never reach the published feed.
+
+    Regression: a squash subject on main began with U+FEFF (a byte-order mark),
+    and the products renderer, which rejects \\p{Cf}, failed the deploy build.
+    """
+
+    def test_scrub_drops_format_and_control_characters(self) -> None:
+        dirty = "\ufeffchore(ts):\u200b migrate\u202e x\u0007"
+        self.assertEqual(pa.scrub(dirty), "chore(ts): migrate x")
+
+    def test_scrub_keeps_visible_text_unchanged(self) -> None:
+        text = "feat(products): café — naïve ✓ (#1)"
+        self.assertEqual(pa.scrub(text), text)
+
+    def test_commit_title_is_scrubbed(self) -> None:
+        commit = pa.Commit("a" * 40, 0, False, "\ufeffchore(ts): wave 26 (#20800)", "", [])
+        self.assertEqual(commit.title, "chore(ts): wave 26")
+        self.assertEqual(commit.pr, 20800)
+
+
 if __name__ == "__main__":
     unittest.main()
