@@ -439,10 +439,24 @@ pub fn validate(module: &Module, caps: &CapabilitySet) -> Result<(), ValidateErr
   public validation rejects its target 65,647 as out of bounds. These fixtures
   keep the exact encoded offsets and expected targets literal.
 - Compare checked target arithmetic against an independent finite oracle for
-  every `next_ip` in `0..=65,535` and every `i8` offset. Include a test-only
-  16-bit narrowing negative control that demonstrates why the old cast-and-add
-  expression disagrees; this finite arithmetic oracle is not a proof about all
-  modules or execution on native 16-bit hardware.
+  every `next_ip` in `0..=65,535` and every `i8` offset. Compute the expected
+  arithmetic result independently as an `i32` mathematical sum, then convert
+  it to `Some(usize)` only when it is nonnegative and representable by the
+  host's `usize`; compare this result to the production helper before applying
+  the separate `target <= code_len` check. Include a test-only model of the old
+  16-bit signed narrowing expression as a negative control. These wide-index
+  fixtures exercise production source on a wide host: safe Rust slices on a
+  16-bit target cannot reach those indices because their length is bounded by
+  `isize::MAX`, and they do not demonstrate an accepted wrong branch on such a
+  target. Also model a legal 32,755-byte code section whose final branch bytes
+  are `[0x30, 0x7f]` at indices 32,753..32,754. Its three-byte ULEB code
+  length, eight-byte fixed header, and one-byte zero constant length make a
+  32,767-byte module. The mathematical target is 32,882, so checked unsigned
+  arithmetic rejects it as out of bounds. On a 16-bit signed intermediate, the
+  old addition overflows with overflow checks enabled; wrapping arithmetic
+  yields a negative target and rejects, but reports the clamped index 0. The
+  arithmetic model is not a proof about all `usize` widths and does not claim
+  execution on native 16-bit hardware.
 - Reject unknown opcodes.
 - Reject out-of-bounds and oversized constant-pool byte slices.
 - Validate stack effects for straight-line programs.

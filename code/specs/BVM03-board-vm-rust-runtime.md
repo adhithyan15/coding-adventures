@@ -480,14 +480,26 @@ The package-level validation record includes these concrete domains:
   so each specified branch location is an instruction boundary. Keep the
   encoded instruction offsets and expected targets as literal fixture values.
 - **Finite branch-arithmetic oracle:** independently enumerate every unsigned
-  16-bit `next_ip` value and every `i8` offset, compute the mathematical
-  target with checked unsigned addition/subtraction, and compare the production
-  helper's result. Include a test-only model of 16-bit signed narrowing as a
-  negative control for both wide fixtures. State explicitly that this is a
-  finite arithmetic model and source-level regression, not execution on native
-  16-bit hardware, an exhaustive proof for arbitrary `usize` widths, or a claim
-  about a deployed board profile. The runtime and IR validator must agree on
-  valid, end-of-code, and out-of-bounds branch targets.
+  16-bit `next_ip` value and every `i8` offset. Use an independent `i32`
+  mathematical sum as the expected arithmetic result, converting to `Some(usize)`
+  only when nonnegative and representable on the host; compare the production
+  helper's `Option<usize>` result before separately checking the module bound.
+  Include a test-only model of 16-bit signed narrowing as a negative control
+  for the wide fixtures. The 40,000- and 65,520-byte code slices are wide-host
+  source regressions, not valid safe slices on a 16-bit target, whose slice
+  length is bounded by `isize::MAX`; they do not demonstrate acceptance of an
+  invalid branch on a 16-bit target. Add a literal 32,755-byte code-section
+  model ending with `[0x30, 0x7f]`: its next ip is 32,755, mathematical target
+  is 32,882, and serialized module size is 32,767 bytes (8-byte fixed header,
+  three-byte code-length ULEB, code, one-byte empty constant-length ULEB). The
+  old signed intermediate overflows with 16-bit overflow checks; wrapping
+  arithmetic rejects after producing a negative target that is clamped to 0.
+  The expected behavior is rejection as out of bounds, not a wrong branch
+  acceptance. State explicitly that these tests are a finite arithmetic model
+  and source-level regression, not execution on native 16-bit hardware, an
+  exhaustive proof for arbitrary `usize` widths, or a claim about a deployed
+  board profile. The runtime and IR validator must agree on valid, end-of-code,
+  and out-of-bounds branch targets.
 - **Stack values and operands:** check empty-stack underflow, stack-capacity
   overflow, and wrong-type operands for each public value kind consumed by an
   instruction. Check byte-buffer offsets and lengths at empty, one-byte,
