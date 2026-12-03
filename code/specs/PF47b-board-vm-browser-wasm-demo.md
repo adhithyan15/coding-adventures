@@ -368,9 +368,10 @@ values and public `DemoEvent` records. Export named limits for the 512-byte
 program, stack 8, handles 8, 256-byte decoded payload, 768-byte encoded frame,
 1,000-instruction RUN budget, and 24 returned trace records. `DemoError` uses
 fixed variants and carries no arbitrary source/error text. It depends on the
-real `board-vm-client`, `board-vm-host`,
-`board-vm-loopback`, `board-vm-runtime`, and `board-vm-protocol` crates; the
-loopback's existing `board-vm-ir` dependency remains the bytecode validator.
+real `board-vm-client`, `board-vm-host`, `board-vm-loopback`,
+`board-vm-runtime`, `board-vm-protocol`, and `board-vm-ir` crates. The native
+adapter uses the IR capability ID constants for its CAPS tuple checks; the
+loopback's existing IR dependency remains the bytecode validator.
 The stage uses no browser binding or platform export. It establishes the
 protocol adapter, cleanup semantics, and native behavior oracle before any
 WASM or page integration exists.
