@@ -154,6 +154,13 @@ responses. A response whose transport-reported byte count is larger than the
 provided response buffer is rejected before slicing or frame decoding. Each
 failure is surfaced as a typed client error.
 
+A structurally valid frame with a session-invalid flag combination is a
+response-admission error, not a structural `ReservedFlags` codec error. If the
+Rust client has no existing error variant that accurately represents a
+response-flag mismatch, it uses a distinct typed client error and records the
+source-compatibility impact of adding a public enum variant for downstream
+callers with exhaustive matches.
+
 These are session rules, not generic-codec rules. A structural frame decoder
 validates the version, CRC, and reserved/compressed flag bits, but does not
 infer direction, response kind, message type, or request correlation from the
