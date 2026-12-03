@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 
-import pytest
+from _harness import raises
 
 from midi_core import (
     MAX_MIDI_BYTES,
@@ -50,7 +50,7 @@ from midi_core import (
 
 def test_warrant_examples_parity() -> None:
     # VLQ examples
-    with pytest.raises(MidiError) as exc:
+    with raises(MidiError) as exc:
         decode_vlq_checked(b"")
     assert exc.value == MidiError.unexpected_eof("VLQ")
 
@@ -60,10 +60,10 @@ def test_warrant_examples_parity() -> None:
     assert decode_vlq_checked(b"\xff\xff\xff\x7f") == VlqDecoded(
         value=268_435_455, consumed=4
     )
-    with pytest.raises(MidiError) as exc:
+    with raises(MidiError) as exc:
         decode_vlq_checked(b"\x81\x80\x80\x80\x00")
     assert exc.value == MidiError.vlq_too_long()
-    with pytest.raises(MidiError) as exc:
+    with raises(MidiError) as exc:
         decode_vlq_checked(b"\x81")
     assert exc.value == MidiError.unexpected_eof("VLQ")
 
@@ -71,7 +71,7 @@ def test_warrant_examples_parity() -> None:
     assert encode_vlq(127) == b"\x7f"
     assert encode_vlq(128) == b"\x81\x00"
     assert encode_vlq(268_435_455) == b"\xff\xff\xff\x7f"
-    with pytest.raises(MidiError) as exc:
+    with raises(MidiError) as exc:
         encode_vlq(268_435_456)
     assert exc.value == MidiError.vlq_overflow(268_435_456)
 
@@ -100,7 +100,7 @@ def test_vlq_encode_into_and_3byte() -> None:
         value=16_384, consumed=3
     )
 
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         encode_vlq_into(MAX_VLQ_VALUE + 1, buf)
     assert buf == b"hdr\x81\x80\x00"
 
@@ -128,15 +128,15 @@ def test_midi_events_and_meta_roundtrip() -> None:
         assert used == len(buf) - 1
 
     # ChannelMessage decode edge cases
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         ChannelMessage.decode_with_status(0x90, memoryview(b"\x3c\x80"), 0)
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         ChannelMessage.decode_with_status(0xC0, memoryview(b""), 0)
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         ChannelMessage.decode_with_status(0xC0, memoryview(b"\x80"), 0)
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         ChannelMessage.decode_with_status(0xF8, memoryview(b""), 0)
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         msgs[0].encode_into([])  # type: ignore[arg-type]
 
     # MetaEvent roundtrips
@@ -159,27 +159,27 @@ def test_midi_events_and_meta_roundtrip() -> None:
         assert MetaEvent.from_raw(mt, raw) == meta
 
     # MetaEvent error cases
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         MetaEvent.KeySignature(sharps_flats=8, is_minor=False).to_raw()
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         MetaEvent.KeySignature(sharps_flats=0, is_minor=1).to_raw()  # type: ignore[arg-type]
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         MetaEvent.TrackName(data="abc").to_raw()  # type: ignore[arg-type]
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         MetaEvent.TrackName(data=b"x" * (65_536 + 1)).to_raw()
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         MetaEvent.Other(meta_type=0x01, data=b"x" * (65_536 + 1)).to_raw()
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         MetaEvent.Other(meta_type=0x01, data="bad").to_raw()  # type: ignore[arg-type]
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         MetaEvent.from_raw(0x2F, b"\x00")
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         MetaEvent.from_raw(0x51, b"\x00\x00")
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         MetaEvent.from_raw(0x51, b"\x00\x00\x00")
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         MetaEvent.from_raw(0x01, b"x" * (65_536 + 1))
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         MetaEvent.from_raw(0x01, "bad")  # type: ignore[arg-type]
 
     # MidiEventKind validation & as_meta
@@ -188,11 +188,11 @@ def test_midi_events_and_meta_roundtrip() -> None:
     assert (
         MidiEvent.new(0, MidiEventKind.Channel(msgs[0])).kind.as_meta() is None
     )
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         MidiEvent.new(MAX_VLQ_VALUE + 1, MidiEventKind.Meta(meta_type=0x2F, data=b""))
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         MidiEventKind.Meta(meta_type=0x2F, data=b"\x01").validate()
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         MidiEventKind.SysEx(kind=SysExKind.F0, data=b"x" * (65_536 + 1)).validate()
 
 
@@ -237,27 +237,27 @@ def test_smf_running_status_parsing_and_validation() -> None:
     for fps in (SmpteFps.Fps24, SmpteFps.Fps25, SmpteFps.Fps29Drop, SmpteFps.Fps30):
         div = TimeDivision.Smpte(fps=fps, ticks_per_frame=40)
         assert TimeDivision.from_u16(div.to_u16()) == div
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         TimeDivision.TicksPerQuarter(0).to_u16()
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         TimeDivision.Smpte(fps=SmpteFps.Fps24, ticks_per_frame=0).to_u16()
 
     # MidiFile validation errors
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         MidiFile.new(SmfFormat.SingleTrack, TimeDivision.TicksPerQuarter(480), [])
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         MidiFile.new(
             SmfFormat.SingleTrack,
             TimeDivision.TicksPerQuarter(480),
             [MidiTrack(events=[]), MidiTrack(events=[])],
         )
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         MidiFile.new(
             SmfFormat.SingleTrack,
             TimeDivision.TicksPerQuarter(480),
             [MidiTrack(events=[])],
         )
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         MidiFile.new(
             SmfFormat.SingleTrack,
             TimeDivision.TicksPerQuarter(480),
@@ -276,7 +276,7 @@ def test_smf_running_status_parsing_and_validation() -> None:
                 )
             ],
         )
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         MidiFile.new(
             SmfFormat.SingleTrack,
             TimeDivision.TicksPerQuarter(480),
@@ -304,7 +304,7 @@ def test_smf_running_status_parsing_and_validation() -> None:
         events=[big_sysex] * n_needed
         + [MidiEvent(delta_ticks=0, kind=MidiEventKind.Meta(meta_type=0x2F, data=b""))]
     )
-    with pytest.raises(MidiError) as exc:
+    with raises(MidiError) as exc:
         encode_smf(
             MidiFile(
                 format=SmfFormat.SingleTrack,
@@ -465,5 +465,5 @@ def test_tempo_map_extraction_and_bpm() -> None:
             )
         ],
     )
-    with pytest.raises(MidiError):
+    with raises(MidiError):
         TempoMap.from_midi_file(smpte_smf)
