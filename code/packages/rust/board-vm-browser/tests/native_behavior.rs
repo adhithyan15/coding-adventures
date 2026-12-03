@@ -67,3 +67,40 @@ fn public_adapter_matches_independent_oracle_for_every_allowed_budget() {
     assert_eq!(after_reset.virtual_elapsed_delta_ms, 0);
     assert_eq!(after_reset.gpio_close_events, 1);
 }
+
+#[test]
+fn public_invalid_budgets_leave_the_session_usable_through_run_and_reset() {
+    let mut board = BrowserBoard::new().unwrap();
+
+    for budget in [0, 1_001, u16::MAX] {
+        assert_eq!(
+            board.run_blink(budget),
+            Err(board_vm_browser::DemoError::InvalidInstructionBudget),
+            "budget={budget}"
+        );
+    }
+
+    let first = board.run_blink(1).unwrap();
+    let (expected_first_events, expected_first_elapsed) = expected_events(1);
+    assert_eq!(first.instructions_executed, 1);
+    assert_eq!(first.run_status, RunStatus::Running);
+    assert_eq!(first.stop_status, RunStatus::Stopped);
+    assert_eq!(first.stop_open_handles, 0);
+    assert_eq!(first.virtual_elapsed_delta_ms, expected_first_elapsed);
+    assert_eq!(first.gpio_close_events, 0);
+    assert_eq!(first.events, expected_first_events);
+    assert_eq!(first.omitted_event_count, 0);
+
+    board.reset().unwrap();
+
+    let after_reset = board.run_blink(3).unwrap();
+    let (expected_reset_events, expected_reset_elapsed) = expected_events(3);
+    assert_eq!(after_reset.instructions_executed, 3);
+    assert_eq!(after_reset.run_status, RunStatus::Running);
+    assert_eq!(after_reset.stop_status, RunStatus::Stopped);
+    assert_eq!(after_reset.stop_open_handles, 0);
+    assert_eq!(after_reset.virtual_elapsed_delta_ms, expected_reset_elapsed);
+    assert_eq!(after_reset.gpio_close_events, 1);
+    assert_eq!(after_reset.events, expected_reset_events);
+    assert_eq!(after_reset.omitted_event_count, 0);
+}
