@@ -708,6 +708,9 @@ extern "C" fn peripheral_did_update_value(
         {
             return;
         }
+        if state.notifications.terminal_error().is_some() {
+            return;
+        }
         if error != NIL {
             state.set_error(format!(
                 "CoreBluetooth failed to read BLE notification from {}: {}",
@@ -1021,6 +1024,14 @@ mod tests {
                 Some(BluetoothTransportError::FrameTooLarge)
             );
             assert!(!state.notifications.has_items());
+            msg!(
+                delegate,
+                "peripheral:didUpdateValueForCharacteristic:error:",
+                peripheral,
+                characteristic,
+                foreign_error
+            );
+            assert!(state.error_message.is_none());
 
             assert!(matches!(
                 state.wait_until(1, "unused", |_| true),
