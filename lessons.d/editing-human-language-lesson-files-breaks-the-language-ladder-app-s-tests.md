@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # Editing human-language LESSON files breaks the language-ladder APP's tests, not just the data package's
 
 - **A content change under `code/learning/human-languages/*/lessons/` crosses two packages.** `code/packages/typescript/human-language-data` parses the lessons, but `code/programs/typescript/language-ladder` ALSO loads them at build time via `import.meta.glob` and pins facts about them. Running only the data-package suite is not enough, and CI will catch what you skipped.

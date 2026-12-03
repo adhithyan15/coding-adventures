@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Migrated test runner from `pytest` / `pytest-cov` to `coding_adventures_test_bootstrap` TAP v14 runner.
 - Added `ParsedOperatorTerm` and `parse_operator_named_term_tokens(...)` so
   dialect frontends can parse one term while retaining named variable bindings.
 

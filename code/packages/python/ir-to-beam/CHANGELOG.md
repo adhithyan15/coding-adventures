@@ -1,5 +1,9 @@
 # Changelog — ir-to-beam
 
+## Unreleased
+
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`).
+
 ## 0.6.0 — 2026-05-12 — TW04 Phase 4f host-call bridge (IrOp.SYSCALL support)
 
 Adds `IrOp.SYSCALL` lowering to the BEAM backend, completing the host-call

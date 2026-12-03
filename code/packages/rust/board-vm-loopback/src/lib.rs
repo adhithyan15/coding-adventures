@@ -67,6 +67,8 @@ pub struct FakeHal {
     now_ms: u32,
     next_token: u32,
     events: Vec<FakeEvent>,
+    #[cfg(test)]
+    close_failures_remaining: usize,
 }
 
 impl FakeHal {
@@ -75,6 +77,8 @@ impl FakeHal {
             now_ms: 0,
             next_token: 1,
             events: Vec::new(),
+            #[cfg(test)]
+            close_failures_remaining: 0,
         }
     }
 
@@ -124,6 +128,11 @@ impl BoardHal for FakeHal {
 
     fn gpio_close(&mut self, token: u32) -> Result<(), HalError> {
         self.events.push(FakeEvent::GpioClose { token });
+        #[cfg(test)]
+        if self.close_failures_remaining > 0 {
+            self.close_failures_remaining -= 1;
+            return Err(HalError::BoardFault);
+        }
         Ok(())
     }
 
@@ -215,6 +224,7 @@ impl<const MAX_PROGRAM_BYTES: usize, const MAX_STACK: usize, const MAX_HANDLES: 
             MessageType::PROGRAM_END => self.handle_program_end(request, payload_out, frame_out),
             MessageType::RUN => self.handle_run(request, payload_out, frame_out),
             MessageType::STOP => self.handle_stop(request, payload_out, frame_out),
+            MessageType::RESET_VM => self.handle_reset_vm(request, frame_out),
             MessageType::PING => self.handle_ping(request, frame_out),
             _ => Err(BoardError::UnsupportedMessage),
         }
@@ -265,7 +275,7 @@ impl<const MAX_PROGRAM_BYTES: usize, const MAX_STACK: usize, const MAX_HANDLES: 
                 runtime_id: LOOPBACK_RUNTIME_ID,
                 max_program_bytes: MAX_PROGRAM_BYTES as u32,
                 max_stack_values: MAX_STACK as u8,
-                max_handles: MAX_HANDLES as u8,
+                max_handles: MAX_HANDLES.min(u8::MAX as usize) as u8,
                 supports_store_program: false,
                 capability_count: caps.len() as u32,
             },
@@ -360,7 +370,7 @@ impl<const MAX_PROGRAM_BYTES: usize, const MAX_STACK: usize, const MAX_HANDLES: 
             return Err(BoardError::InvalidProgram);
         }
         if run.flags & RUN_FLAG_RESET_VM_BEFORE_RUN != 0 {
-            self.runtime.reset_vm();
+            self.runtime.reset_vm().map_err(BoardError::Runtime)?;
         }
 
         let module = parse_module(&self.program[..self.program_len])
@@ -406,7 +416,7 @@ impl<const MAX_PROGRAM_BYTES: usize, const MAX_STACK: usize, const MAX_HANDLES: 
         if !request.payload.is_empty() {
             return Err(BoardError::InvalidFrame);
         }
-        self.runtime.reset_vm();
+        self.runtime.reset_vm().map_err(BoardError::Runtime)?;
         let payload_len = encode_run_report_header(
             &RunReportHeader {
                 program_id: self.program_id,
@@ -425,6 +435,21 @@ impl<const MAX_PROGRAM_BYTES: usize, const MAX_STACK: usize, const MAX_HANDLES: 
             &payload_out[..payload_len],
             frame_out,
         )
+    }
+
+    fn handle_reset_vm(
+        &mut self,
+        request: Frame<'_>,
+        frame_out: &mut [u8],
+    ) -> Result<usize, BoardError> {
+        if !request.payload.is_empty()
+            || request.request_id == 0
+            || request.flags & (FLAG_IS_RESPONSE | FLAG_IS_ERROR_RESPONSE) != 0
+        {
+            return Err(BoardError::InvalidFrame);
+        }
+        self.runtime.reset_vm().map_err(BoardError::Runtime)?;
+        write_response(MessageType::RESET_VM, request.request_id, &[], frame_out)
     }
 
     fn handle_ping(
@@ -900,6 +925,325 @@ mod tests {
         board
             .handle_raw_frame(request, payload, response)
             .expect("loopback response")
+    }
+
+    fn upload_blink(
+        board: &mut Board,
+        session: &mut HostSession,
+        module: &[u8],
+        host_payload: &mut [u8],
+        request: &mut [u8],
+        board_payload: &mut [u8],
+        response: &mut [u8],
+    ) {
+        let begin = session
+            .program_begin_frame(DEFAULT_PROGRAM_ID, module, host_payload, request)
+            .unwrap();
+        let response_len = handle(board, &request[..begin.len], board_payload, response);
+        assert_eq!(
+            decode_frame(&response[..response_len])
+                .unwrap()
+                .message_type,
+            MessageType::PROGRAM_BEGIN
+        );
+
+        let chunk = session
+            .program_chunk_frame(DEFAULT_PROGRAM_ID, 0, module, host_payload, request)
+            .unwrap();
+        let response_len = handle(board, &request[..chunk.len], board_payload, response);
+        assert_eq!(
+            decode_frame(&response[..response_len])
+                .unwrap()
+                .message_type,
+            MessageType::PROGRAM_CHUNK
+        );
+
+        let end = session
+            .program_end_frame(DEFAULT_PROGRAM_ID, host_payload, request)
+            .unwrap();
+        let response_len = handle(board, &request[..end.len], board_payload, response);
+        assert_eq!(
+            decode_frame(&response[..response_len])
+                .unwrap()
+                .message_type,
+            MessageType::PROGRAM_END
+        );
+    }
+
+    #[test]
+    fn public_loopback_run_stop_cycles_release_handles_past_capacity() {
+        let mut board = Board::new();
+        let mut session = HostSession::new();
+        let mut module = [0u8; board_vm_host::BLINK_MODULE_LEN];
+        let module_len = write_blink_module(BlinkProgram::onboard_led(), &mut module).unwrap();
+        let module = &module[..module_len];
+        let mut host_payload = [0u8; 128];
+        let mut request = [0u8; 192];
+        let mut board_payload = [0u8; 256];
+        let mut response = [0u8; 320];
+        upload_blink(
+            &mut board,
+            &mut session,
+            module,
+            &mut host_payload,
+            &mut request,
+            &mut board_payload,
+            &mut response,
+        );
+
+        let mut owned_by_fake_hal = None;
+        for cycle in 1u32..=300 {
+            assert_eq!(
+                owned_by_fake_hal, None,
+                "cycle {cycle} starts with leaked HAL ownership"
+            );
+            let event_start = board.fake_hal().events().len();
+            let run = session
+                .run_background_frame(DEFAULT_PROGRAM_ID, 100, &mut host_payload, &mut request)
+                .unwrap();
+            let response_len = handle(
+                &mut board,
+                &request[..run.len],
+                &mut board_payload,
+                &mut response,
+            );
+            let frame = decode_frame(&response[..response_len]).unwrap();
+            assert_eq!(frame.message_type, MessageType::RUN_REPORT);
+            let (report, decoder) = decode_run_report_header(frame.payload).unwrap();
+            assert_eq!(decoder.finish(), Ok(()));
+            assert_eq!(report.status, ProtocolRunStatus::Running);
+            assert_eq!(report.open_handles, 1);
+            let run_events = &board.fake_hal().events()[event_start..];
+            let opened: Vec<u32> = run_events
+                .iter()
+                .filter_map(|event| match event {
+                    FakeEvent::GpioOpen { token, .. } => Some(*token),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(opened, vec![cycle], "cycle {cycle} HAL open trace");
+            owned_by_fake_hal = opened.first().copied();
+
+            let event_start = board.fake_hal().events().len();
+            let stop = session.stop_frame(&mut request).unwrap();
+            let response_len = handle(
+                &mut board,
+                &request[..stop.len],
+                &mut board_payload,
+                &mut response,
+            );
+            let frame = decode_frame(&response[..response_len]).unwrap();
+            assert_eq!(frame.message_type, MessageType::RUN_REPORT);
+            let (report, decoder) = decode_run_report_header(frame.payload).unwrap();
+            assert_eq!(decoder.finish(), Ok(()));
+            assert_eq!(report.status, ProtocolRunStatus::Stopped);
+            assert_eq!(report.open_handles, 0);
+            let closed: Vec<u32> = board.fake_hal().events()[event_start..]
+                .iter()
+                .filter_map(|event| match event {
+                    FakeEvent::GpioClose { token } => Some(*token),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(
+                closed,
+                vec![cycle],
+                "cycle {cycle} HAL close trace"
+            );
+            assert_eq!(owned_by_fake_hal.take(), Some(cycle));
+        }
+
+        assert_eq!(owned_by_fake_hal, None);
+        let all_events = board.fake_hal().events();
+        assert_eq!(
+            all_events
+                .iter()
+                .filter(|event| matches!(event, FakeEvent::GpioOpen { .. }))
+                .count(),
+            300
+        );
+        assert_eq!(
+            all_events
+                .iter()
+                .filter(|event| matches!(event, FakeEvent::GpioClose { .. }))
+                .count(),
+            300
+        );
+    }
+
+    #[test]
+    fn public_loopback_stop_and_reset_retry_bounded_close_failures() {
+        let mut board = Board::new();
+        let mut session = HostSession::new();
+        let mut module = [0u8; board_vm_host::BLINK_MODULE_LEN];
+        let module_len = write_blink_module(BlinkProgram::onboard_led(), &mut module).unwrap();
+        let module = &module[..module_len];
+        let mut host_payload = [0u8; 128];
+        let mut request = [0u8; 192];
+        let mut board_payload = [0u8; 256];
+        let mut response = [0u8; 320];
+        upload_blink(
+            &mut board,
+            &mut session,
+            module,
+            &mut host_payload,
+            &mut request,
+            &mut board_payload,
+            &mut response,
+        );
+
+        let run = session
+            .run_background_frame(DEFAULT_PROGRAM_ID, 100, &mut host_payload, &mut request)
+            .unwrap();
+        let response_len = handle(
+            &mut board,
+            &request[..run.len],
+            &mut board_payload,
+            &mut response,
+        );
+        let frame = decode_frame(&response[..response_len]).unwrap();
+        let (report, decoder) = decode_run_report_header(frame.payload).unwrap();
+        assert_eq!(decoder.finish(), Ok(()));
+        assert_eq!(report.open_handles, 1);
+        let owned_by_fake_hal = board
+            .fake_hal()
+            .events()
+            .iter()
+            .find_map(|event| match event {
+                FakeEvent::GpioOpen { token, .. } => Some(*token),
+                _ => None,
+            });
+        assert_eq!(owned_by_fake_hal, Some(1));
+        board.fake_hal_mut().close_failures_remaining = 3;
+
+        let stop = session.stop_frame(&mut request).unwrap();
+        let response_len = handle(
+            &mut board,
+            &request[..stop.len],
+            &mut board_payload,
+            &mut response,
+        );
+        let frame = decode_frame(&response[..response_len]).unwrap();
+        assert_eq!(frame.message_type, MessageType::ERROR);
+        assert_eq!(
+            decode_error_payload(frame.payload).unwrap().code,
+            ERROR_BOARD_FAULT
+        );
+        assert_eq!(
+            owned_by_fake_hal,
+            Some(1),
+            "a failed STOP close leaves the HAL owner live"
+        );
+        assert_eq!(
+            board
+                .fake_hal()
+                .events()
+                .iter()
+                .filter(|event| matches!(event, FakeEvent::GpioClose { token: 1 }))
+                .count(),
+            1
+        );
+
+        let blocked_run = session
+            .run_background_frame(DEFAULT_PROGRAM_ID, 100, &mut host_payload, &mut request)
+            .unwrap();
+        let response_len = handle(
+            &mut board,
+            &request[..blocked_run.len],
+            &mut board_payload,
+            &mut response,
+        );
+        let frame = decode_frame(&response[..response_len]).unwrap();
+        assert_eq!(frame.message_type, MessageType::ERROR);
+        assert_eq!(
+            decode_error_payload(frame.payload).unwrap().code,
+            ERROR_BOARD_FAULT
+        );
+        assert_eq!(
+            board
+                .fake_hal()
+                .events()
+                .iter()
+                .filter(|event| matches!(event, FakeEvent::GpioOpen { .. }))
+                .count(),
+            1,
+            "quarantined run must not acquire another resource"
+        );
+
+        for expected_close_attempts in 3..=4 {
+            let reset = session.reset_vm_frame(&mut request).unwrap();
+            let response_len = handle(
+                &mut board,
+                &request[..reset.len],
+                &mut board_payload,
+                &mut response,
+            );
+            let frame = decode_frame(&response[..response_len]).unwrap();
+            if expected_close_attempts < 4 {
+                assert_eq!(frame.message_type, MessageType::ERROR);
+                assert_eq!(
+                    decode_error_payload(frame.payload).unwrap().code,
+                    ERROR_BOARD_FAULT
+                );
+            } else {
+                assert_eq!(frame.message_type, MessageType::RESET_VM);
+                assert!(frame.payload.is_empty());
+            }
+            let close_tokens: Vec<u32> = board
+                .fake_hal()
+                .events()
+                .iter()
+                .filter_map(|event| match event {
+                    FakeEvent::GpioClose { token } => Some(*token),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(close_tokens, vec![1; expected_close_attempts]);
+        }
+
+        let run = session
+            .run_background_frame(DEFAULT_PROGRAM_ID, 100, &mut host_payload, &mut request)
+            .unwrap();
+        let response_len = handle(
+            &mut board,
+            &request[..run.len],
+            &mut board_payload,
+            &mut response,
+        );
+        let frame = decode_frame(&response[..response_len]).unwrap();
+        let (report, decoder) = decode_run_report_header(frame.payload).unwrap();
+        assert_eq!(decoder.finish(), Ok(()));
+        assert_eq!(report.open_handles, 1);
+        let stop = session.stop_frame(&mut request).unwrap();
+        let response_len = handle(
+            &mut board,
+            &request[..stop.len],
+            &mut board_payload,
+            &mut response,
+        );
+        let frame = decode_frame(&response[..response_len]).unwrap();
+        let (report, decoder) = decode_run_report_header(frame.payload).unwrap();
+        assert_eq!(decoder.finish(), Ok(()));
+        assert_eq!(report.status, ProtocolRunStatus::Stopped);
+        assert_eq!(report.open_handles, 0);
+        assert_eq!(
+            board
+                .fake_hal()
+                .events()
+                .iter()
+                .filter(|event| matches!(event, FakeEvent::GpioOpen { .. }))
+                .count(),
+            2
+        );
+        assert_eq!(
+            board
+                .fake_hal()
+                .events()
+                .iter()
+                .filter(|event| matches!(event, FakeEvent::GpioClose { .. }))
+                .count(),
+            5
+        );
     }
 
     #[test]

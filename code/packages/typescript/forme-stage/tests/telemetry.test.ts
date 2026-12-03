@@ -2,7 +2,7 @@
  * forme-stage — telemetry tests
  */
 
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi } from "@coding-adventures/test-bootstrap";
 import {
   callbackTelemetryEmitter,
   noOpTelemetryEmitter,
@@ -21,8 +21,8 @@ describe("callbackTelemetryEmitter", () => {
     const e = callbackTelemetryEmitter(sink);
     e.emit("a.b", { count: 1 });
     e.emit("c.d", {});
-    expect(sink).toHaveBeenCalledTimes(2);
-    expect(sink).toHaveBeenNthCalledWith(1, "a.b", { count: 1 });
-    expect(sink).toHaveBeenNthCalledWith(2, "c.d", {});
+    expect(sink.mock.calls.length).toBe(2);
+    expect(sink.mock.calls[0]).toEqual(["a.b", { count: 1 }]);
+    expect(sink.mock.calls[1]).toEqual(["c.d", {}]);
   });
 });

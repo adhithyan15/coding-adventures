@@ -1,3 +1,4 @@
+# build-tool: deps=typescript/test-bootstrap
 npm ci --prefix ../test-bootstrap --silent
 npm run build --prefix ../test-bootstrap
 (cd ../directed-graph && npm ci --quiet)
@@ -8,4 +9,5 @@ npm run build --prefix ../test-bootstrap
 (cd ../parser && npm ci --quiet)
 (cd ../vhdl-lexer && npm ci --quiet)
 npm ci --quiet
-npx vitest run --coverage
+npm run build
+npm test

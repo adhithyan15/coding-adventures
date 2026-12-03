@@ -1,3 +1,7 @@
+---
+category: TypeScript / JavaScript
+---
+
 # Scaffold generator requires TypeScript dependency closure before execution
 
 Installing only `code/programs/typescript/scaffold-generator` is insufficient in a clean

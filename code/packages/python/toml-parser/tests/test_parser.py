@@ -11,10 +11,9 @@ test_converter.py. These tests focus on:
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 from lang_parser import ASTNode, GrammarParseError
 from lexer import LexerError, Token
-
 from toml_parser.parser import create_toml_parser, parse_toml_ast
 
 # =============================================================================
@@ -424,20 +423,20 @@ class TestSyntaxErrors:
 
     def test_missing_equals(self) -> None:
         """Missing = in key-value pair."""
-        with pytest.raises((LexerError, GrammarParseError)):
+        with raises((LexerError, GrammarParseError)):
             parse_toml_ast("key value")
 
     def test_unclosed_bracket(self) -> None:
         """Unclosed table header bracket."""
-        with pytest.raises((LexerError, GrammarParseError)):
+        with raises((LexerError, GrammarParseError)):
             parse_toml_ast("[server")
 
     def test_unclosed_array(self) -> None:
         """Unclosed array bracket."""
-        with pytest.raises((LexerError, GrammarParseError)):
+        with raises((LexerError, GrammarParseError)):
             parse_toml_ast("key = [1, 2")
 
     def test_unclosed_inline_table(self) -> None:
         """Unclosed inline table brace."""
-        with pytest.raises((LexerError, GrammarParseError)):
+        with raises((LexerError, GrammarParseError)):
             parse_toml_ast("key = { a = 1")
