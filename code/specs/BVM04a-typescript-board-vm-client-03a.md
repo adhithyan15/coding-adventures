@@ -190,16 +190,18 @@ verification-tier claim is made.
 
 ### Strict CWE-1321 source-form cleanup
 
-The current strict package analyzer reports four CWE-1321 lexical findings:
-three COBS encoder placeholder writes to `out[codeIndex]`, and one copy into
-the validation record through `result[field]`. The COBS destination is a newly
-allocated exact-length `Uint8Array`; `codeIndex` denotes a reserved code-byte
-slot. The validation destination has a null prototype, and `field` is drawn
-from the fixed internal `allowedFields` list after rejecting proxies,
-inherited records, unknown keys, and accessors. This bounded remediation changes
-those source forms so the unchanged analyzer can report zero findings for this
-package; it does not establish that dynamic-key writes are safe generally, nor
-that CWE-1321 is excluded from this SDK.
+At pre-cleanup source head
+`0706c4472226866f93c8f7bebbacf07485006266`, the strict package analyzer
+reported four CWE-1321 lexical findings: three COBS encoder placeholder writes
+to `out[codeIndex]`, and one copy into the validation record through
+`result[field]`. The COBS destination is a newly allocated exact-length
+`Uint8Array`; `codeIndex` denotes a reserved code-byte slot. The validation
+destination has a null prototype, and `field` is drawn from the fixed internal
+`allowedFields` list after rejecting proxies, inherited records, unknown keys,
+and accessors. This bounded remediation changes those source forms so the
+unchanged analyzer can report zero findings for this package; it does not
+establish that dynamic-key writes are safe generally, nor that CWE-1321 is
+excluded from this SDK.
 
 For COBS encoding, create one `DataView` over the fresh exact-size output and
 write code bytes with a captured `DataView.prototype.setUint8` intrinsic and a
@@ -212,9 +214,10 @@ write in that case. Never call `setUint8` with that sentinel offset. The output
 bytes and public errors remain byte-for-byte equivalent to the existing
 encoder.
 
-For field validation, populate the existing fresh null-prototype result record
-with a captured `Object.defineProperty` intrinsic and a captured invocation
-helper. Define each copied field as an own data property with
+For field validation, capture `Object.defineProperty` once and call it with its
+target-first signature to populate the existing fresh null-prototype result
+record. Do not dynamically read `Object.defineProperty` or bind the target as a
+method receiver. Define each copied field as an own data property with
 `writable: true`, `enumerable: true`, and `configurable: true`, matching the
 current assignment semantics. Continue to copy only descriptor values from the
 fixed internal allowlist and preserve the current rejection order and error
@@ -242,9 +245,11 @@ field-copy/descriptor mutant must fail its expected public result or focused
 record assertion. The analyzer's existing unsafe dynamic-key negative controls
 must still report CWE-1321.
 
-On the reviewed package source, the actual strict analyzer result may record
-zero lexical CWE-1321 findings and zero undeclared capabilities only for its
-enumerated input files and current rules. Keep the capability manifest
+At implementation head
+`9eda37653e9c68ba68c7a5a4a6770e9c18567714`, the actual strict analyzer
+inspected the seven TypeScript files under `src/` and reported zero detected
+weaknesses and zero undeclared capabilities. This is the analyzer result for
+those enumerated files and current rules only. Keep the capability manifest
 byte-identical. Do not describe this result as a universal CWE finding,
 exclusion, discharge, proof, or package-wide security result. Tests, mutation
 receipts, source coverage, and analyzer output must be regenerated for the
