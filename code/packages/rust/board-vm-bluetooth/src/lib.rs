@@ -2391,6 +2391,27 @@ Device 22-33-44-55-66-77 (public)
     }
 
     #[test]
+    fn ble_gatt_raw_transport_maps_too_small_response_output_to_response_too_large() {
+        let endpoint = parse_ble_gatt_endpoint(&format!(
+            "ble://esp32?service={SERVICE_UUID}&write={WRITE_UUID}&notify={NOTIFY_UUID}"
+        ))
+        .unwrap();
+        let mut response_wire = [0u8; 16];
+        let response_wire_len = encode_wire_frame(&[0x21, 0x22], &mut response_wire).unwrap();
+        let mut link = FakeBleGattLink::default();
+        link.notifications
+            .push_back(response_wire[..response_wire_len].to_vec());
+        let mut transport = BoardBleGattTransport::<_, 32>::new(endpoint, link);
+        let mut raw_out = [0u8; 1];
+
+        assert_eq!(
+            RawFrameTransport::exchange_raw_frame(&mut transport, &[0xAA], &mut raw_out),
+            Err(TransportError::ResponseTooLarge)
+        );
+        assert_eq!(transport.link().writes.len(), 1);
+    }
+
+    #[test]
     fn ble_gatt_raw_transport_maps_write_failures_to_io() {
         let endpoint = parse_ble_gatt_endpoint(&format!(
             "ble://esp32?service={SERVICE_UUID}&write={WRITE_UUID}&notify={NOTIFY_UUID}"
