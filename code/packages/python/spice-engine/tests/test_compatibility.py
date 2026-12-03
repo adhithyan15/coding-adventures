@@ -1,4 +1,4 @@
-import pytest
+from _harness import approx, raises
 
 from spice_engine import (
     BERKELEY_SPICE_GRAMMAR_NAME,
@@ -792,10 +792,10 @@ V1 in 0 SIN(0 1 1k)
     assert summary.end_line_number == 6
     assert summary.diagnostics == ()
     assert len(summary.fourier) == 2
-    assert summary.fourier[0].fundamental_frequency == pytest.approx(1000.0)
+    assert summary.fourier[0].fundamental_frequency == approx(1000.0)
     assert summary.fourier[0].probes == ("V(in)", "V(out)")
     assert summary.fourier[0].harmonics == 5
-    assert summary.fourier[0].from_value == pytest.approx(1.0e-3)
+    assert summary.fourier[0].from_value == approx(1.0e-3)
     assert summary.fourier[1].probes == ("I(V1)",)
     assert summary.fourier[1].harmonics is None
 
@@ -907,23 +907,23 @@ R1 in out 1k
     dc = summary.analyses[1]
     assert dc.directive == ".dc"
     assert dc.source_name == "V1"
-    assert dc.start_value == pytest.approx(0.0)
-    assert dc.stop_value == pytest.approx(5.0)
-    assert dc.step_value == pytest.approx(1.0)
+    assert dc.start_value == approx(0.0)
+    assert dc.stop_value == approx(5.0)
+    assert dc.step_value == approx(1.0)
 
     ac = summary.analyses[2]
     assert ac.directive == ".ac"
     assert ac.sweep_kind == "dec"
     assert ac.point_count == 10
-    assert ac.start_frequency == pytest.approx(1.0e3)
-    assert ac.stop_frequency == pytest.approx(1.0e6)
+    assert ac.start_frequency == approx(1.0e3)
+    assert ac.stop_frequency == approx(1.0e6)
 
     tran = summary.analyses[3]
     assert tran.directive == ".tran"
-    assert tran.step_time == pytest.approx(1.0e-6)
-    assert tran.stop_time == pytest.approx(2.0e-3)
-    assert tran.start_time == pytest.approx(0.0)
-    assert tran.max_step == pytest.approx(1.0e-5)
+    assert tran.step_time == approx(1.0e-6)
+    assert tran.stop_time == approx(2.0e-3)
+    assert tran.start_time == approx(0.0)
+    assert tran.max_step == approx(1.0e-5)
     assert tran.use_initial_conditions is True
 
     tf = summary.analyses[4]
@@ -942,8 +942,8 @@ R1 in out 1k
     assert noise.source_name == "V1"
     assert noise.sweep_kind == "dec"
     assert noise.point_count == 1
-    assert noise.start_frequency == pytest.approx(1.0e3)
-    assert noise.stop_frequency == pytest.approx(1.0e3)
+    assert noise.start_frequency == approx(1.0e3)
+    assert noise.stop_frequency == approx(1.0e3)
 
 
 def test_resolve_deck_analyses_accepts_parser_style_noise_tails() -> None:
@@ -956,8 +956,8 @@ def test_resolve_deck_analyses_accepts_parser_style_noise_tails() -> None:
 
     assert summary.diagnostics == ()
     noise = summary.analyses[0]
-    assert noise.frequencies == pytest.approx((1.0e3, 2.0e3))
-    assert noise.temperature == pytest.approx(310.0)
+    assert noise.frequencies == approx((1.0e3, 2.0e3))
+    assert noise.temperature == approx(310.0)
 
 
 def test_resolve_deck_analyses_reports_invalid_cards() -> None:
@@ -1014,7 +1014,7 @@ V1 in 0 DC 0
     assert selected.directive == ".tran"
     assert selected.analysis == "tran"
     assert selected.line_number == 4
-    assert selected.stop_time == pytest.approx(2.0e-3)
+    assert selected.stop_time == approx(2.0e-3)
 
     tf = select_deck_analysis_plan(
         """
@@ -1059,12 +1059,12 @@ R1 in out 1k
     assert noise.source_name == "V1"
     assert noise.sweep_kind == "lin"
     assert noise.point_count == 1
-    assert noise.start_frequency == pytest.approx(1.0e3)
-    assert noise.stop_frequency == pytest.approx(1.0e3)
+    assert noise.start_frequency == approx(1.0e3)
+    assert noise.stop_frequency == approx(1.0e3)
 
 
 def test_select_deck_analysis_plan_reports_ambiguous_or_invalid_selection() -> None:
-    with pytest.raises(ValueError, match="multiple analysis cards"):
+    with raises(ValueError, match="multiple analysis cards"):
         select_deck_analysis_plan(
             """
 .dc V1 0 5 1
@@ -1073,7 +1073,7 @@ def test_select_deck_analysis_plan_reports_ambiguous_or_invalid_selection() -> N
 """
         )
 
-    with pytest.raises(ValueError, match=r"multiple \.tran analysis cards"):
+    with raises(ValueError, match=r"multiple \.tran analysis cards"):
         select_deck_analysis_plan(
             """
 .tran 1u 2m
@@ -1083,10 +1083,10 @@ def test_select_deck_analysis_plan_reports_ambiguous_or_invalid_selection() -> N
             ".tran",
         )
 
-    with pytest.raises(ValueError, match="unsupported analysis"):
+    with raises(ValueError, match="unsupported analysis"):
         select_deck_analysis_plan(".op\n.end\n", "pz")
 
-    with pytest.raises(ValueError, match=r"line 2: \.dc step value must be non-zero"):
+    with raises(ValueError, match=r"line 2: \.dc step value must be non-zero"):
         select_deck_analysis_plan(
             """
 .dc V1 0 1 0
@@ -1126,7 +1126,7 @@ def test_resolve_deck_outputs_reports_invalid_cards() -> None:
     ]
     assert summary.selections[0].probes == ("V(out)",)
 
-    with pytest.raises(ValueError, match=r"line 2: \.save requires"):
+    with raises(ValueError, match=r"line 2: \.save requires"):
         select_deck_output_probes(
             """
 .save
@@ -1134,7 +1134,7 @@ def test_resolve_deck_outputs_reports_invalid_cards() -> None:
 """,
             "dc",
         )
-    with pytest.raises(ValueError, match=r"line 2: \.save requires"):
+    with raises(ValueError, match=r"line 2: \.save requires"):
         select_deck_output_probe_lines(
             """
 .save

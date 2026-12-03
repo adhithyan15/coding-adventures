@@ -1,3 +1,7 @@
+---
+category: Cross-platform & Windows BUILD_windows
+---
+
 # Use PowerShell-native exit-code handling in validation commands
 
 POSIX `|| exit 0` is not valid PowerShell control flow, and a diagnostic command

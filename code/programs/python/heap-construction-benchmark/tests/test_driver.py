@@ -7,8 +7,9 @@ import json
 import random
 from collections.abc import Callable
 from types import SimpleNamespace
+from unittest.mock import patch
 
-import pytest
+from _harness import parametrize, raises
 from microbenchmark import Report
 
 from heap_construction_benchmark import driver
@@ -42,9 +43,7 @@ def test_builders_match_same_input_and_checksum_without_draining_inputs() -> Non
     assert baseline(4) == candidate(4) == per_instance * 4
 
 
-def test_driver_uses_fake_clock_and_emits_replayable_standard_report(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_driver_uses_fake_clock_and_emits_replayable_standard_report() -> None:
     stdout = io.StringIO()
     stderr = io.StringIO()
     argv = [
@@ -59,15 +58,18 @@ def test_driver_uses_fake_clock_and_emits_replayable_standard_report(
         "--revision",
         "spec-test",
     ]
-    monkeypatch.setattr(
-        "heap_construction_benchmark.driver.platform.system",
-        lambda: pytest.fail("CLI metadata must not probe the host OS"),
-    )
-    monkeypatch.setattr(
-        "heap_construction_benchmark.driver.platform.machine",
-        lambda: pytest.fail("CLI metadata must not probe the host architecture"),
-    )
-    assert driver.run(argv, stdout, stderr, ticking_clock()) == 0
+
+    def _forbid_os() -> str:
+        raise AssertionError("CLI metadata must not probe the host OS")
+
+    def _forbid_arch() -> str:
+        raise AssertionError("CLI metadata must not probe the host architecture")
+
+    with (
+        patch.object(driver.platform, "system", _forbid_os),
+        patch.object(driver.platform, "machine", _forbid_arch),
+    ):
+        assert driver.run(argv, stdout, stderr, ticking_clock()) == 0
     document = json.loads(stdout.getvalue())
     core = {key: document[key] for key in ("config", "batch_size", "pairs", "analysis")}
     report = Report.from_dict(core)
@@ -84,28 +86,26 @@ def test_driver_uses_fake_clock_and_emits_replayable_standard_report(
     assert [pair.order for pair in report.pairs].count("candidate-first") == 2
 
 
-def test_platform_metadata_uses_constants_and_nonempty_fallback(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
+def test_platform_metadata_uses_constants_and_nonempty_fallback() -> None:
+    with patch.object(
         driver,
         "sys",
         SimpleNamespace(
             platform="test-os",
             implementation=SimpleNamespace(_multiarch="test-arch"),
         ),
-    )
-    assert driver._platform_metadata() == ("test-os", "test-arch")
+    ):
+        assert driver._platform_metadata() == ("test-os", "test-arch")
 
-    monkeypatch.setattr(
+    with patch.object(
         driver,
         "sys",
         SimpleNamespace(platform="", implementation=SimpleNamespace()),
-    )
-    assert driver._platform_metadata() == ("unknown", "unknown")
+    ):
+        assert driver._platform_metadata() == ("unknown", "unknown")
 
 
-@pytest.mark.parametrize(
+@parametrize(
     "argv",
     [
         ["--size", "0"],
@@ -122,8 +122,9 @@ def test_invalid_configuration_fails_before_clock_or_json(argv: list[str]) -> No
         return len(calls)
 
     stderr = io.StringIO()
-    with pytest.raises(SystemExit) as error:
+    with raises(SystemExit) as error:
         driver.run(argv, io.StringIO(), stderr, clock)
+    assert isinstance(error.value, SystemExit)
     assert error.value.code == 2
     assert calls == []
     assert stderr.getvalue()

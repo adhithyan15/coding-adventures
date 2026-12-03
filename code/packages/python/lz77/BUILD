@@ -1,4 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e . --quiet
-uv pip install pytest pytest-cov --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/test-bootstrap
+PYTHONPATH="src:../test-bootstrap/src" python3 tests/run_tests.py
