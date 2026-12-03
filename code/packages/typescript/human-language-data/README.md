@@ -401,6 +401,15 @@ remain legal through distinct ordered path segments.
 
 ## Completion-plan assessment readiness
 
+Human-review dispatch joins missing evidence IDs to the exact structurally
+complete mock forms and their teaching prerequisites. Each item exposes
+`mockIds`; mixed readiness produces separate ready and blocked portions.
+Completed earlier forms remain reviewable while later rungs are unfinished.
+Unknown per-form or human-status coverage stays blocked and cannot count a
+track done. This is eligibility for review, not evidence that review or a
+learner study occurred. See [the readiness contract](../../../specs/book-human-validation-readiness.md).
+
+
 The direct `npm run plan` command awaits bounded canonical lesson and
 curriculum-membership reads. Its synchronous `runCompletionPlan` library API
 remains available; both paths use the same planner and output contract.

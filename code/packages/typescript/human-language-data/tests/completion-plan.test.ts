@@ -84,6 +84,11 @@ function plan(input: Partial<CompletionPlanInput> & Pick<CompletionPlanInput, "l
     // paid this debt.
     assessmentContracts: input.levelGate.tracks.map((track) => track.language),
     assessmentPrerequisites: [],
+    // Older-family fixtures are explicitly human-measured so unknown status
+    // does not distract from the family each case is isolating.
+    humanValidation: input.levelGate.tracks.flatMap((track) => TASK_SHAPE_LEVELS.map((level) => ({
+      language: track.language, level, requiredMocks: 2, validatedMocks: 2, missingMocks: [],
+    }))),
     taskShapes,
     ...input,
   });
@@ -223,7 +228,13 @@ describe("completion plan", () => {
         missingMocks: ["a1-mock-1", "a1-mock-2"],
       },
     ];
-    const missing = plan({ levelGate, humanValidation });
+    const mockAssessments = ["pre-A1", "A1"].map((level) => ({
+      language: "alpha", level: level as CefrLevel, requiredMocks: 2, completeMocks: 2, missingMocks: [], blockedBy: [],
+      forms: (level === "pre-A1" ? ["pre-a1-mock-2"] : ["a1-mock-1", "a1-mock-2"])
+        .map((id) => ({ id, complete: true, blockedBy: [] })),
+    }));
+    const args = { levelGate, humanValidation, mockAssessments, ceiling: "A1" as const };
+    const missing = plan(args);
     expect(missing.head[0]).toMatchObject({
       id: "human-validation/alpha/pre-A1",
       kind: "human-validation",
@@ -235,12 +246,12 @@ describe("completion plan", () => {
     });
 
     humanValidation[0] = { ...humanValidation[0]!, validatedMocks: 2, missingMocks: [] };
-    const partial = plan({ levelGate, humanValidation });
+    const partial = plan(args);
     expect(partial.head.some((item) => item.id === "human-validation/alpha/pre-A1")).toBe(false);
     expect(partial.head.some((item) => item.id === "human-validation/alpha/A1")).toBe(true);
 
     humanValidation[1] = { ...humanValidation[1]!, validatedMocks: 2, missingMocks: [] };
-    const complete = plan({ levelGate, humanValidation });
+    const complete = plan(args);
     expect(complete.head.some((item) => item.kind === "human-validation")).toBe(false);
     expect(complete.projection.find((entry) => entry.kind === "human-validation")?.items).toBe(0);
   });
@@ -409,12 +420,17 @@ describe("completion plan", () => {
   it("does not call a structurally finished track done while human evidence is missing", () => {
     const built = plan({
       levelGate: gate([{ language: "alpha", inProgressAt: null }]),
+      ceiling: "pre-A1",
       humanValidation: [{
         language: "alpha",
         level: "pre-A1",
         requiredMocks: 2,
         validatedMocks: 1,
         missingMocks: ["pre-a1-mock-2"],
+      }],
+      mockAssessments: [{
+        language: "alpha", level: "pre-A1", requiredMocks: 2, completeMocks: 2, missingMocks: [], blockedBy: [],
+        forms: [{ id: "pre-a1-mock-2", complete: true, blockedBy: [] }],
       }],
     });
     expect(built.summary.tracksDone).toBe(0);
@@ -547,5 +563,95 @@ describe("exam points outrank vocabulary (HL-C226)", () => {
   it("still reports not-projectable when no inventory has been written", () => {
     const built = plan({ levelGate: gateWith(254) });
     expect(built.projection.find((entry) => entry.kind === "exam-point")!.items).toBeNull();
+  });
+});
+
+describe("exact-form human-review dispatch (#20448)", () => {
+  const form = (id: string, complete: boolean, blockedBy = complete ? [] : [`mock-evidence/alpha/B2/${id}`]) => ({ id, complete, blockedBy });
+  function fixture(branch: CefrLevel | null) {
+    return {
+      levelGate: gate([{ language: "alpha", inProgressAt: branch }]),
+      humanValidation: TASK_SHAPE_LEVELS.map((level) => ({
+        language: "alpha", level, requiredMocks: 2, validatedMocks: level === "B2" ? 0 : 2,
+        missingMocks: level === "B2" ? ["mock-1", "mock-2"] : [],
+      })),
+      mockAssessments: [{
+        language: "alpha", level: "B2" as CefrLevel, requiredMocks: 2, completeMocks: 0,
+        missingMocks: ["mock-1", "mock-2"], blockedBy: [],
+        forms: [form("mock-1", false), form("mock-2", false)],
+      }],
+    };
+  }
+  for (const branch of ["B2", null] as const) {
+    it(`blocks incomplete forms in the ${branch ?? "finished"} branch`, () => {
+      const built = plan(fixture(branch));
+      expect(built.head.filter((x) => x.kind === "human-validation")).toEqual([]);
+      expect(built.blocked.find((x) => x.kind === "human-validation")).toMatchObject({
+        id: "human-validation/alpha/B2/blocked", mockIds: ["mock-1", "mock-2"], outstanding: 2,
+        blockedBy: ["mock-evidence/alpha/B2/mock-1", "mock-evidence/alpha/B2/mock-2"],
+      });
+      expect(built.summary.tracksDone).toBe(0);
+    });
+    it(`splits mixed readiness, including extra forms, in the ${branch ?? "finished"} branch`, () => {
+      const args = fixture(branch);
+      args.humanValidation.find((x) => x.level === "B2")!.missingMocks.push("extra");
+      args.humanValidation.find((x) => x.level === "B2")!.requiredMocks = 3;
+      args.mockAssessments[0] = { ...args.mockAssessments[0], completeMocks: 2, missingMocks: [],
+        forms: [form("mock-1", true), form("mock-2", false), form("extra", true)] };
+      const built = plan(args);
+      expect(built.head.find((x) => x.kind === "human-validation")).toMatchObject({
+        id: "human-validation/alpha/B2", mockIds: ["mock-1", "extra"], outstanding: 2,
+      });
+      expect(built.blocked.find((x) => x.kind === "human-validation")).toMatchObject({
+        id: "human-validation/alpha/B2/blocked", mockIds: ["mock-2"], outstanding: 1,
+      });
+      const ids = [...built.head, ...built.blocked].map((x) => x.id);
+      expect(new Set(ids).size).toBe(ids.length);
+      expect(built.projection.find((x) => x.kind === "human-validation")?.detail).toContain("3 mock");
+    });
+  }
+  it("retains an earlier eligible rung alongside later blocked forms", () => {
+    const args = fixture("B2");
+    args.humanValidation[0].missingMocks = ["early-1", "early-2"];
+    args.humanValidation[0].validatedMocks = 0;
+    args.mockAssessments.push({ language: "alpha", level: "pre-A1", requiredMocks: 2,
+      completeMocks: 2, missingMocks: [], blockedBy: [], forms: [form("early-1", true), form("early-2", true)] });
+    const built = plan(args);
+    expect(built.head.find((x) => x.kind === "human-validation")).toMatchObject({
+      id: "human-validation/alpha/pre-A1", level: "pre-A1", mockIds: ["early-1", "early-2"],
+    });
+    expect(built.blocked.find((x) => x.kind === "human-validation")?.id).toBe("human-validation/alpha/B2/blocked");
+  });
+  it("does not infer form readiness from aggregate counts", () => {
+    const args = fixture(null);
+    const { forms: _unmeasured, ...aggregate } = args.mockAssessments[0];
+    const built = plan({ ...args, mockAssessments: [{ ...aggregate, completeMocks: 2, missingMocks: [] }] });
+    expect(built.head.filter((x) => x.kind === "human-validation")).toEqual([]);
+    expect(built.blocked.find((x) => x.kind === "human-validation")?.blockedBy)
+      .toEqual(["mock-status/alpha/B2/mock-1", "mock-status/alpha/B2/mock-2"]);
+  });
+  it("preserves a teaching blocker despite a nominal complete flag", () => {
+    const args = fixture(null);
+    args.mockAssessments[0].forms = [form("mock-1", true, ["book-teaching/alpha/B2/frame"]), form("mock-2", true)];
+    const built = plan(args);
+    expect(built.head.find((x) => x.kind === "human-validation")?.mockIds).toEqual(["mock-2"]);
+    expect(built.blocked.find((x) => x.kind === "human-validation")?.blockedBy).toEqual(["book-teaching/alpha/B2/frame"]);
+  });
+  for (const humanValidation of [undefined, []]) {
+    it(`does not count unknown human status as done (${humanValidation})`, () => {
+      const built = plan({ ...fixture(null), humanValidation });
+      expect(built.summary.tracksDone).toBe(0);
+      expect(built.projection.find((x) => x.kind === "human-validation")?.items).toBeNull();
+      expect(built.blocked.find((x) => x.kind === "human-validation")).toMatchObject({
+        id: "human-validation/alpha/status", blockedBy: expect.arrayContaining(["human-status/alpha/pre-A1"]),
+      });
+    });
+  }
+  it("keeps an omitted rung unmeasured", () => {
+    const args = fixture(null);
+    args.humanValidation = args.humanValidation.filter((x) => x.level !== "A1").map((x) => ({ ...x, missingMocks: [] }));
+    const built = plan(args);
+    expect(built.summary.tracksDone).toBe(0);
+    expect(built.blocked.find((x) => x.kind === "human-validation")?.blockedBy).toEqual(["human-status/alpha/A1"]);
   });
 });

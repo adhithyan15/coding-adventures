@@ -16,6 +16,8 @@ export interface MockAssessmentCoverage {
   missingMocks: string[];
   /** An absent inventory is a prerequisite, not evidence of zero mock debt. */
   blockedBy: string[];
+  /** Exact readiness for every declared form, including extras beyond the minimum. */
+  forms: { id: string; complete: boolean; blockedBy: string[] }[];
 }
 
 /**
@@ -95,6 +97,9 @@ export function listMockAssessmentStatuses(root = defaultCurriculumRoot()): Mock
           language, level: level.level, requiredMocks,
           completeMocks: 0, missingMocks: level.fullMocks.slice(0, requiredMocks).map((mock) => mock.id),
           blockedBy: [`task-shape/${shapeId}`],
+          forms: level.fullMocks.map((mock) => ({
+            id: mock.id, complete: false, blockedBy: [`task-shape/${shapeId}`],
+          })),
         };
       }
       const shape = loadTaskShapeInventory(language, level.level, root);
@@ -104,13 +109,18 @@ export function listMockAssessmentStatuses(root = defaultCurriculumRoot()): Mock
           root, language, level.level, mock.id, mock.bookPrerequisites ?? [],
         ),
       ]));
-      const incompleteMocks = level.fullMocks.filter((mock) => {
+      const forms = level.fullMocks.map((mock) => {
+        const blockedBy = [...(unmetByMock.get(mock.id) ?? [])];
+        const incomplete = (): { id: string; complete: boolean; blockedBy: string[] } => ({
+          id: mock.id, complete: false,
+          blockedBy: [...new Set([`mock-evidence/${language}/${level.level}/${mock.id}`, ...blockedBy])],
+        });
         const references = [mock.paper, mock.rubric, mock.answerKey, mock.manifest];
         const paths = references.map((reference) => reference?.split("#", 1)[0]);
         // Neither a paper nor a rubric nor a key nor a structure manifest can
         // stand in for another of those independent pieces of evidence.
-        if (paths.some((path) => path === undefined || !present.has(path))) return true;
-        if (new Set(paths).size !== paths.length) return true;
+        if (paths.some((path) => path === undefined || !present.has(path))) return incomplete();
+        if (new Set(paths).size !== paths.length) return incomplete();
         const manifestPath = paths[3]!;
         const parsed = parseMockManifest(
           readMockManifest(evidence, root, language, manifestPath), language, level.level, mock.id, shape,
@@ -118,8 +128,9 @@ export function listMockAssessmentStatuses(root = defaultCurriculumRoot()): Mock
         validateMockPaper(parsed, requiredEvidence(evidence, paths[0]!));
         validateMockRubric(parsed, requiredEvidence(evidence, paths[1]!));
         validateMockAnswerKey(parsed, requiredEvidence(evidence, paths[2]!));
-        return (unmetByMock.get(mock.id)?.length ?? 0) > 0;
-      }).map((mock) => mock.id);
+        return { id: mock.id, complete: blockedBy.length === 0, blockedBy };
+      });
+      const incompleteMocks = forms.filter((mock) => !mock.complete).map((mock) => mock.id);
       const completeMocks = level.fullMocks.length - incompleteMocks.length;
       const missingMocks = incompleteMocks.slice(0, Math.max(0, requiredMocks - completeMocks));
       return {
@@ -127,6 +138,7 @@ export function listMockAssessmentStatuses(root = defaultCurriculumRoot()): Mock
         completeMocks,
         missingMocks,
         blockedBy: [...new Set(missingMocks.flatMap((id) => unmetByMock.get(id) ?? []))],
+        forms,
       };
     });
   });
