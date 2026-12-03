@@ -106,6 +106,9 @@ class ActivityError(Exception):
 # --------------------------------------------------------------------------
 
 
+MAX_DAYS = 3650  # ten years: beyond this the window arithmetic only invites overflow
+
+
 def git(repo: Path, *args: str) -> str:
     """Run git in ``repo`` and return stdout; raise ActivityError on failure."""
 
@@ -196,17 +199,22 @@ def read_commits(repo: Path, sha: str, since_ts: int) -> list[Commit]:
     """First-parent commits at or after ``since_ts``, newest first, with their files."""
 
     since = datetime.fromtimestamp(since_ts, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S+0000")
+    # NUL-delimited: a commit message can contain almost any byte except NUL,
+    # so NUL is the one separator a hostile message cannot forge.  Each record
+    # is  NUL sha NUL ts NUL email NUL subject NUL body NUL  followed by the
+    # --name-only file list up to the next record's leading NUL.
     out = git(
         repo, "log", "--first-parent", "--no-renames", f"--since={since}", "--name-only",
-        "--format=%x01%H%x1f%ct%x1f%ae%x1f%s%x1f%b%x1e", sha,
+        "--format=%x00%H%x00%ct%x00%ae%x00%s%x00%b%x00", sha,
     )
     commits: list[Commit] = []
-    for chunk in out.split("\x01")[1:]:
-        head, _, tail = chunk.partition("\x1e")
-        fields = head.split("\x1f")
-        if len(fields) != 5:
-            raise ActivityError("unexpected git log record")
-        csha, cts, email, subject, body = fields
+    parts = out.split("\x00")[1:]
+    for k in range(0, len(parts) - 5, 6):
+        csha, cts, email, subject, body, tail = parts[k:k + 6]
+        # A record that does not parse is skipped rather than raised on: one odd
+        # commit must not take down the whole feed.
+        if not re.fullmatch(r"[0-9a-f]{40}", csha) or not cts.isdigit():
+            continue
         if int(cts) < since_ts:
             continue
         files = sorted(line for line in tail.splitlines() if line.strip())
@@ -488,7 +496,7 @@ def day(ts: int) -> str:
 def build(repo: Path, as_of: str, days: int, wordlist: list[str]) -> dict[str, object]:
     """The whole feed for ``as_of``; a pure function of the repository at that commit."""
 
-    sha = git(repo, "rev-parse", "--verify", f"{as_of}^{{commit}}").strip()
+    sha = git(repo, "rev-parse", "--verify", "--end-of-options", f"{as_of}^{{commit}}").strip()
     as_of_ts = int(git(repo, "show", "-s", "--format=%ct", sha).strip())
     since_ts = as_of_ts - days * 86400
     commits = read_commits(repo, sha, since_ts)
@@ -555,8 +563,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, default=None, help=f"default <repo>/{OUT_REL}")
     parser.add_argument("--check", action="store_true", help="change nothing; exit 1 if the file is stale")
     args = parser.parse_args(argv)
-    if args.days < 1:
-        print("portfolio_activity: --days must be at least 1", file=sys.stderr)
+    if not 1 <= args.days <= MAX_DAYS:
+        print(f"portfolio_activity: --days must be between 1 and {MAX_DAYS}", file=sys.stderr)
         return 2
     out = args.out or args.repo / OUT_REL
     try:

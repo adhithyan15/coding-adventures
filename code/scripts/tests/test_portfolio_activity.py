@@ -350,14 +350,30 @@ class Cli(FixtureCase):
         self.assertEqual(pa.main(["--repo", str(self.repo), "--days", "0"]), 2)
         self.assertEqual(pa.main(["--repo", "/nonexistent-repo-dir"]), 2)
 
-    def test_unexpected_git_log_record_is_an_error(self) -> None:
+    def test_malformed_git_log_record_is_skipped_not_fatal(self) -> None:
         original = pa.git
         try:
-            pa.git = lambda *_a: "\x01only-one-field\x1e\n"  # type: ignore[assignment]
-            with self.assertRaises(pa.ActivityError):
-                pa.read_commits(self.repo, "HEAD", 0)
+            pa.git = lambda *_a: "\x00only-one-field\x00\n"  # type: ignore[assignment]
+            self.assertEqual(pa.read_commits(self.repo, "HEAD", 0), [])
         finally:
             pa.git = original  # type: ignore[assignment]
+
+    def test_commit_message_with_separator_bytes_does_not_break_the_feed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            run(repo, "init", "-q", "-b", "main")
+            commit(repo, 0, "init (#1)", {"README.md": "x\n"})
+            commit(repo, 1, "hostile body (#2)", {"a.txt": "a\n"}, body="has \x01 and \x1e and \x1f inside")
+            commit(repo, 2, "after (#3)", {"b.txt": "b\n"})
+            commits = pa.read_commits(repo, "HEAD", 0)
+            self.assertEqual([c.pr for c in commits], [3, 2, 1])
+            self.assertIn("\x1f", commits[1].body)
+            self.assertEqual(commits[1].files, ["a.txt"])
+
+    def test_rev_cannot_be_an_option_and_days_are_bounded(self) -> None:
+        self.assertEqual(pa.main(["--repo", str(self.repo), "--as-of=--output=/tmp/x"]), 2)
+        self.assertEqual(pa.main(["--repo", str(self.repo), "--days=99999999"]), 2)
+        self.assertEqual(pa.main(["--repo", str(self.repo), "--days=-5"]), 2)
 
 
 if __name__ == "__main__":
