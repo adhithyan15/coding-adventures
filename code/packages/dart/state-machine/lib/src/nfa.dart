@@ -95,6 +95,8 @@ class NFA {
 
   Set<String> get states => Set<String>.unmodifiable(_states);
   Set<String> get alphabet => Set<String>.unmodifiable(_alphabet);
+  Map<String, Set<String>> get transitions =>
+      Map<String, Set<String>>.unmodifiable(_transitions);
   String get initial => _initial;
   Set<String> get accepting => Set<String>.unmodifiable(_accepting);
   Set<String> get currentStates => Set<String>.unmodifiable(_currentStates);

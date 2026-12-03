@@ -269,4 +269,61 @@ void main() {
       expect(machine.trace, isEmpty);
     });
   });
+
+  group('Introspection getters', () {
+    test('NFA exposes its transition table', () {
+      final machine = NFA(
+        <String>{'q0', 'q1'},
+        <String>{'a'},
+        <String, Set<String>>{
+          transitionKey('q0', 'a'): <String>{'q0', 'q1'},
+        },
+        'q0',
+        <String>{'q1'},
+      );
+      expect(
+        machine.transitions,
+        <String, Set<String>>{
+          transitionKey('q0', 'a'): <String>{'q0', 'q1'},
+        },
+      );
+      expect(
+          () => machine.transitions['x'] = <String>{}, throwsUnsupportedError);
+    });
+
+    test('PDA exposes transitions, initial, accepting, and stack start', () {
+      final machine = PushdownAutomaton(
+        <String>{'q0', 'accept'},
+        <String>{'(', ')'},
+        <String>{'(', r'$'},
+        <PDATransition>[
+          const PDATransition(
+            source: 'q0',
+            event: '(',
+            stackRead: r'$',
+            target: 'q0',
+            stackPush: [r'$', '('],
+          ),
+        ],
+        'q0',
+        r'$',
+        <String>{'accept'},
+      );
+      expect(machine.transitions, hasLength(1));
+      expect(machine.transitions.single.source, 'q0');
+      expect(machine.initial, 'q0');
+      expect(machine.initialStackSymbol, r'$');
+      expect(machine.accepting, <String>{'accept'});
+      expect(
+        () => machine.transitions.add(const PDATransition(
+          source: 'q0',
+          event: null,
+          stackRead: r'$',
+          target: 'q0',
+          stackPush: [],
+        )),
+        throwsUnsupportedError,
+      );
+    });
+  });
 }

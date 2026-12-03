@@ -134,6 +134,11 @@ class PushdownAutomaton {
   Set<String> get states => Set<String>.unmodifiable(_states);
   Set<String> get inputAlphabet => Set<String>.unmodifiable(_inputAlphabet);
   Set<String> get stackAlphabet => Set<String>.unmodifiable(_stackAlphabet);
+  List<PDATransition> get transitions =>
+      List<PDATransition>.unmodifiable(_transitions);
+  String get initial => _initial;
+  String get initialStackSymbol => _initialStackSymbol;
+  Set<String> get accepting => Set<String>.unmodifiable(_accepting);
   String get currentState => _currentState;
   List<String> get stack => List<String>.unmodifiable(_stack);
   String? get stackTop => _stack.isEmpty ? null : _stack.last;
