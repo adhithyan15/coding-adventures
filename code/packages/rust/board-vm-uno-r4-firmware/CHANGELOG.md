@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add host-only HAL close-failure tests for the blink, ejected-program, and
+  ejected-boot wrappers. Each wrapper propagates a failed reset and retries the
+  retained GPIO owner before running again.
+
 - **One more Windows test expectation.** `parses_print_upload_and_smoke_options`
   still compared `arm_gxx` and `arm_ar` against Unix-formatted paths; they now
   use the same `native_tool` helper as `arm_gcc` (`\\` separators and `.exe` on
