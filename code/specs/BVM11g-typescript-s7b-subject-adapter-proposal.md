@@ -135,11 +135,16 @@ does not retain—into a deeply frozen, plain-data private record. The parse
 tree is privately owned, so freeze it in place instead of making a second copy
 of attacker-sized nested metadata. After the existing 16 MiB input-byte cap,
 apply a bounded iterative walk to the retained type/op trees: at most 65,536
-visited JSON values, 1 MiB of string and property-name text, and depth 64. A
-tree over any snapshot bound is a corpus error before `readCorpusPart`
-transforms operations. The existing corpus checks still apply, and the S7b
-binding-context preflight validates the fields it consumes; the snapshot
-alone does not certify ignored metadata. A module-private `WeakMap` keys that
+visited JSON values, 1,048,576 UTF-16 code units across string values and
+property names, and depth 64. A tree over any snapshot bound is a corpus error
+before `readCorpusPart` transforms operations. These are additional loader
+limits: a `corpus.json` that fit the prior 16 MiB byte cap can now be rejected
+if its types/ops metadata exceeds a snapshot budget. The existing corpus
+checks still apply, and the S7b binding-context preflight validates the fields
+it consumes; the snapshot alone does not certify ignored metadata.
+`readCorpusPart` constructs fresh `TypeTable` and `OpSig` data rather than
+retaining references to the private JSON subtrees, so mutation of the public
+`Program` maps cannot mutate the snapshot. A module-private `WeakMap` keys that
 snapshot by the exact returned `V2Corpus` identity. An internal accessor used only by
 `src/v2/subject.ts` rejects a copied, forged, or unrelated corpus object with a
 fixed `BindingArgumentError`; it never reconstructs the raw metadata from
