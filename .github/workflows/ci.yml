@@ -1267,6 +1267,7 @@ jobs:
           python3 -m unittest discover -s code/scripts/tests -p 'test_c_neural_framework_windows_ci.py'
             python3 -m unittest discover -s code/scripts/tests -p 'test_cpp_bounded_json_windows_ci.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_cpp_neural_framework_windows_ci.py'
+          python3 -m unittest discover -s code/scripts/tests -p 'test_vos_core_windows_ci.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_neural_framework_c.py'
           # LANG84 release inventories (`code/grammars/*/releases.csv`): the
           # common header (every inventory, Perl's included since phase 2b),

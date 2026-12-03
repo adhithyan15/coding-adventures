@@ -281,6 +281,10 @@ class VosCoreWindowsCITests(unittest.TestCase):
 
     def test_selector_is_wired_through_rust_setup_runtime_and_required_rollup(self):
         self.assertIn(
+            "python3 -m unittest discover -s code/scripts/tests -p 'test_vos_core_windows_ci.py'",
+            CI,
+        )
+        self.assertIn(
             "vos_core_windows_required: ${{ steps.build-matrix.outputs.vos_core_windows_required }}",
             CI,
         )
