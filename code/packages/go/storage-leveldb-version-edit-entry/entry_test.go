@@ -15,8 +15,8 @@ func TestReadEveryTagAndFieldShape(t *testing.T) {
 		input []byte
 		want  Entry
 	}{
-		{"comparator", appendField(TagComparator, []byte("bytewise")), Entry{Tag: TagComparator, Comparator: []byte("bytewise")}},
-		{"empty comparator", appendField(TagComparator, nil), Entry{Tag: TagComparator, Comparator: []byte{}}},
+		{"comparator", appendTestField(TagComparator, []byte("bytewise")), Entry{Tag: TagComparator, Comparator: []byte("bytewise")}},
+		{"empty comparator", appendTestField(TagComparator, nil), Entry{Tag: TagComparator, Comparator: []byte{}}},
 		{"log number", appendNumber(TagLogNumber, math.MaxUint64), Entry{Tag: TagLogNumber, Number: math.MaxUint64}},
 		{"next file", appendNumber(TagNextFileNumber, 0), Entry{Tag: TagNextFileNumber}},
 		{"last sequence", appendNumber(TagLastSequence, 1<<56), Entry{Tag: TagLastSequence, Number: 1 << 56}},
@@ -86,7 +86,7 @@ func TestReadRequiresNonemptyInternalKeysButAllowsEmptyComparator(t *testing.T) 
 			t.Fatalf("tag %d empty key = %#v, %d, %v", tag, entry, consumed, err)
 		}
 	}
-	entry, consumed, err := Read(appendField(TagComparator, nil), 0)
+	entry, consumed, err := Read(appendTestField(TagComparator, nil), 0)
 	if err != nil || entry.Comparator == nil || len(entry.Comparator) != 0 || consumed != 2 {
 		t.Fatalf("empty comparator = %#v, %d, %v", entry, consumed, err)
 	}
@@ -174,7 +174,7 @@ func TestReadReturnsExactCapacityBorrowsAndDoesNotAllocate(t *testing.T) {
 }
 
 func TestReadLeavesBorrowedFieldsIndependentOfTrailingEntry(t *testing.T) {
-	first := appendField(TagComparator, []byte("cmp"))
+	first := appendTestField(TagComparator, []byte("cmp"))
 	second := appendNewFile(1, 2, 3, []byte("a"), []byte("z"))
 	input := append(bytes.Clone(first), second...)
 	entry, consumed, err := Read(input, 1024)
@@ -184,6 +184,127 @@ func TestReadLeavesBorrowedFieldsIndependentOfTrailingEntry(t *testing.T) {
 	input[consumed] ^= 0xff
 	if string(entry.Comparator) != "cmp" {
 		t.Fatal("borrow overlaps following entry")
+	}
+}
+
+func TestEncodedSizeAndEncodeMatchCanonicalWireForEveryTag(t *testing.T) {
+	tests := []struct {
+		name  string
+		entry Entry
+		want  []byte
+	}{
+		{"comparator", Entry{Tag: TagComparator, Comparator: []byte("cmp")}, appendTestField(TagComparator, []byte("cmp"))},
+		{"log number", Entry{Tag: TagLogNumber, Number: math.MaxUint64}, appendNumber(TagLogNumber, math.MaxUint64)},
+		{"next file", Entry{Tag: TagNextFileNumber, Number: 128}, appendNumber(TagNextFileNumber, 128)},
+		{"last sequence", Entry{Tag: TagLastSequence, Number: 0}, appendNumber(TagLastSequence, 0)},
+		{"previous log", Entry{Tag: TagPrevLogNumber, Number: 7}, appendNumber(TagPrevLogNumber, 7)},
+		{"compact pointer", Entry{Tag: TagCompactPointer, Level: 6, Key: []byte{0, 0xff}}, appendKeyEntry(TagCompactPointer, 6, []byte{0, 0xff})},
+		{"deleted file", Entry{Tag: TagDeletedFile, Level: 2, Number: math.MaxUint64}, appendLevelNumber(TagDeletedFile, 2, math.MaxUint64)},
+		{"new file", Entry{Tag: TagNewFile, Level: 0, Number: 128, FileSize: math.MaxUint64, Smallest: []byte("a"), Largest: []byte("z")}, appendNewFile(0, 128, math.MaxUint64, []byte("a"), []byte("z"))},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			size, err := EncodedSize(test.entry, 1024)
+			if err != nil || size != len(test.want) {
+				t.Fatalf("EncodedSize = %d, %v; want %d", size, err, len(test.want))
+			}
+			got, err := Encode(test.entry, 1024)
+			if err != nil || !bytes.Equal(got, test.want) || cap(got) != len(got) {
+				t.Fatalf("Encode = %x, cap %d, %v; want %x", got, cap(got), err, test.want)
+			}
+			decoded, consumed, err := Read(got, 1024)
+			if err != nil || consumed != len(got) || !sameWireEntry(decoded, test.entry) {
+				t.Fatalf("encoded readback = %#v, %d, %v", decoded, consumed, err)
+			}
+		})
+	}
+}
+
+func TestEncodeCanonicalizesPermissiveInput(t *testing.T) {
+	input := []byte{0x81, 0x80, 0x80, 0x80, 0x00, 0x81, 0x00, 'x'}
+	entry, _, err := Read(input, 16)
+	if err != nil || entry.Tag != TagComparator || string(entry.Comparator) != "x" {
+		t.Fatalf("Read non-canonical entry = %#v, %v", entry, err)
+	}
+	encoded, err := Encode(entry, 16)
+	want := appendTestField(TagComparator, []byte("x"))
+	if err != nil || !bytes.Equal(encoded, want) {
+		t.Fatalf("canonical output = %x, %v; want %x", encoded, err, want)
+	}
+}
+
+func TestEncodeRefusalOrderAndZeroOutput(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		entry Entry
+		limit uint32
+		want  error
+	}{
+		{"unknown tag", Entry{Tag: 8}, 0, ErrUnknownTag},
+		{"invalid level before key", Entry{Tag: TagCompactPointer, Level: 7}, 0, ErrInvalidLevel},
+		{"empty key", Entry{Tag: TagCompactPointer, Level: 0}, 0, ErrEmptyKey},
+		{"empty smallest precedes largest cap", Entry{Tag: TagNewFile, Level: 0, Number: 1, FileSize: 1, Largest: bytes.Repeat([]byte{'x'}, 4)}, 3, ErrEmptyKey},
+		{"field cap", Entry{Tag: TagComparator, Comparator: []byte("four")}, 3, storageleveldblengthprefixed.ErrFieldTooLarge},
+		{"new file smallest cap order", Entry{Tag: TagNewFile, Level: 0, Number: 1, FileSize: 1, Smallest: []byte("four")}, 3, storageleveldblengthprefixed.ErrFieldTooLarge},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			size, sizeErr := EncodedSize(test.entry, test.limit)
+			encoded, encodeErr := Encode(test.entry, test.limit)
+			if sizeErr != test.want || size != 0 || encodeErr != test.want || encoded != nil {
+				t.Fatalf("refusal size=(%d,%v) encode=(%x,%v), want %v", size, sizeErr, encoded, encodeErr, test.want)
+			}
+		})
+	}
+}
+
+func TestEncodedSizeChecksSignedIntWidthWithoutOverflow(t *testing.T) {
+	maxInt := uint64(^uint(0) >> 1)
+	if size, err := checkedNativeSize(maxInt); err != nil || uint64(size) != maxInt {
+		t.Fatalf("max native size = %d, %v", size, err)
+	}
+	if size, err := checkedNativeSize(maxInt + 1); err != ErrEntrySizeOverflow || size != 0 {
+		t.Fatalf("over-native size = %d, %v", size, err)
+	}
+}
+
+func TestEncodedSizeDoesNotAllocate(t *testing.T) {
+	entry := Entry{Tag: TagNewFile, Level: 3, Number: math.MaxUint64, FileSize: 1 << 56, Smallest: []byte("first"), Largest: []byte("last")}
+	if allocations := testing.AllocsPerRun(1000, func() {
+		if _, err := EncodedSize(entry, 1024); err != nil {
+			panic(err)
+		}
+	}); allocations != 0 {
+		t.Fatalf("EncodedSize allocated %v times per call", allocations)
+	}
+}
+
+func TestEncodedSizeAcceptsEmptyComparatorAtZeroCapAndIgnoresUnusedFields(t *testing.T) {
+	empty := Entry{Tag: TagComparator, Comparator: []byte{}}
+	emptySize, err := EncodedSize(empty, 0)
+	emptyWire, encodeErr := Encode(empty, 0)
+	wantEmpty := appendTestField(TagComparator, nil)
+	if err != nil || encodeErr != nil || emptySize != len(wantEmpty) || !bytes.Equal(emptyWire, wantEmpty) {
+		t.Fatalf("empty comparator size=(%d,%v) wire=(%x,%v)", emptySize, err, emptyWire, encodeErr)
+	}
+	unused := Entry{Tag: TagLogNumber, Number: 12, Level: 99, FileSize: 88, Comparator: []byte("ignored"), Key: []byte("ignored")}
+	got, err := Encode(unused, 0)
+	want := appendNumber(TagLogNumber, 12)
+	if err != nil || !bytes.Equal(got, want) {
+		t.Fatalf("unused fields changed output: %x, %v; want %x", got, err, want)
+	}
+}
+
+func TestEncodeOwnsOutput(t *testing.T) {
+	key := []byte("opaque")
+	entry := Entry{Tag: TagCompactPointer, Level: 2, Key: key}
+	encoded, err := Encode(entry, 32)
+	if err != nil {
+		t.Fatal(err)
+	}
+	original := bytes.Clone(encoded)
+	key[0] ^= 1
+	if !bytes.Equal(encoded, original) {
+		t.Fatal("encoded output aliases the input entry")
 	}
 }
 
@@ -218,6 +339,29 @@ func FuzzRead(f *testing.F) {
 	})
 }
 
+func FuzzEncode(f *testing.F) {
+	f.Add(uint32(TagComparator), uint32(0), uint64(0), uint64(0), []byte("cmp"), []byte("key"), []byte("small"), []byte("large"), uint32(64))
+	f.Add(uint32(TagNewFile), uint32(6), uint64(math.MaxUint64), uint64(math.MaxUint64), []byte(""), []byte(""), []byte("a"), []byte("z"), uint32(1))
+	f.Fuzz(func(t *testing.T, tag, level uint32, number, fileSize uint64, comparator, key, smallest, largest []byte, maxFieldBytes uint32) {
+		entry := Entry{Tag: tag, Level: level, Number: number, FileSize: fileSize, Comparator: comparator, Key: key, Smallest: smallest, Largest: largest}
+		size, sizeErr := EncodedSize(entry, maxFieldBytes)
+		encoded, encodeErr := Encode(entry, maxFieldBytes)
+		if sizeErr != encodeErr || (sizeErr == nil && size != len(encoded)) {
+			t.Fatalf("size/encode mismatch: (%d,%v) (%x,%v)", size, sizeErr, encoded, encodeErr)
+		}
+		if sizeErr != nil {
+			if size != 0 || encoded != nil {
+				t.Fatalf("refusal returned partial encoding: %d, %x, %v", size, encoded, sizeErr)
+			}
+			return
+		}
+		decoded, consumed, err := Read(encoded, maxFieldBytes)
+		if err != nil || consumed != len(encoded) || !sameWireEntry(decoded, usedFields(entry)) {
+			t.Fatalf("encoded entry failed readback: %#v, %d, %v", decoded, consumed, err)
+		}
+	})
+}
+
 func appendNumber(tag uint32, number uint64) []byte {
 	input := storageleveldbvarint.Append32(nil, tag)
 	return storageleveldbvarint.Append64(input, number)
@@ -244,7 +388,31 @@ func appendNewFile(level uint32, number, fileSize uint64, smallest, largest []by
 	return appendFieldBytes(input, largest)
 }
 
-func appendField(tag uint32, field []byte) []byte {
+func sameWireEntry(left, right Entry) bool {
+	return left.Tag == right.Tag && left.Level == right.Level && left.Number == right.Number &&
+		left.FileSize == right.FileSize && bytes.Equal(left.Comparator, right.Comparator) &&
+		bytes.Equal(left.Key, right.Key) && bytes.Equal(left.Smallest, right.Smallest) &&
+		bytes.Equal(left.Largest, right.Largest)
+}
+
+func usedFields(entry Entry) Entry {
+	switch entry.Tag {
+	case TagComparator:
+		return Entry{Tag: entry.Tag, Comparator: entry.Comparator}
+	case TagLogNumber, TagNextFileNumber, TagLastSequence, TagPrevLogNumber:
+		return Entry{Tag: entry.Tag, Number: entry.Number}
+	case TagCompactPointer:
+		return Entry{Tag: entry.Tag, Level: entry.Level, Key: entry.Key}
+	case TagDeletedFile:
+		return Entry{Tag: entry.Tag, Level: entry.Level, Number: entry.Number}
+	case TagNewFile:
+		return Entry{Tag: entry.Tag, Level: entry.Level, Number: entry.Number, FileSize: entry.FileSize, Smallest: entry.Smallest, Largest: entry.Largest}
+	default:
+		return Entry{}
+	}
+}
+
+func appendTestField(tag uint32, field []byte) []byte {
 	input := storageleveldbvarint.Append32(nil, tag)
 	return appendFieldBytes(input, field)
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check unknown-tag and nonempty internal-key admission controls."""
+"""Check level bounds and canonical-varint size accounting."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ def mutation(name: str, old: str, new: str, test: str, marker: str) -> None:
     source = SOURCE.read_text(encoding="utf-8")
     if source.count(old) != 1:
         raise SystemExit(f"{name}: source anchor is not unique")
-    with tempfile.TemporaryDirectory(prefix="version-edit-mutant-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="version-edit-entry-mutant-") as temporary:
         root = Path(temporary)
         mutated = root / "entry.go"
         overlay = root / "overlay.json"
@@ -40,16 +40,16 @@ def mutation(name: str, old: str, new: str, test: str, marker: str) -> None:
 
 
 mutation(
-    "reject-retired-tag-eight",
-    "default:\n\t\treturn Entry{}, 0, ErrUnknownTag",
-    "case 8:\n\t\treturn Entry{Tag: tag}, position, nil\n\tdefault:\n\t\treturn Entry{}, 0, ErrUnknownTag",
-    "TestReadRejectsUnknownIncludingRetiredTag",
-    "tag 8 =",
+    "level-six-remains-valid",
+    "case TagCompactPointer:\n\t\tif entry.Level > MaxLevel {",
+    "case TagCompactPointer:\n\t\tif entry.Level >= MaxLevel {",
+    "TestEncodedSizeAndEncodeMatchCanonicalWireForEveryTag",
+    "invalid level",
 )
 mutation(
-    "reject-empty-internal-key",
-    "if len(field) == 0 {",
-    "if len(field) < 0 {",
-    "TestReadRequiresNonemptyInternalKeysButAllowsEmptyComparator",
-    "tag 5 empty key",
+    "count-continuation-octet-in-size",
+    "for value >= 0x80 {",
+    "for value > 0x80 {",
+    "TestEncodedSizeAndEncodeMatchCanonicalWireForEveryTag",
+    "EncodedSize =",
 )
