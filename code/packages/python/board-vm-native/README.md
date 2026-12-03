@@ -99,4 +99,8 @@ the repo-local `python-bridge` extension.
 For lower-level language experiments, `raw_module(code:, max_stack:, flags:,
 const_pool:)` still routes through Rust. Python supplies bytecode bytes, while
 `board-vm-language-core` owns the BVM header, length encoding, validation, and
-upload framing.
+upload framing. `code` and `const_pool` accept `bytes` or `bytearray`; Python
+snapshots both inputs before calling the native module builder and rejects
+other types with `TypeError` without invoking conversion hooks. The
+`upload_raw_module()` helper applies the same input contract before dispatching
+upload frames.

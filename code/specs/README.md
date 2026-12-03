@@ -57,6 +57,7 @@ Specs are numbered **top-down** — from the user-facing language down to silico
 | BVM06 | Board VM Target Matrix | Explicit board/ISA/backend support plan |
 | BVM09 | Board VM Protocol Conformance Corpus | Shared deterministic BVM01 protocol vectors and consumer contract |
 | BVM10 | Review-Only Board VM Verification Profiles | Per-package threat and evidence maps with explicit finite domains, assumptions, and open gaps |
+| [BVM11g](BVM11g-typescript-s7b-subject-adapter-proposal.md) | TypeScript S7b subject-call adapter proposal | Spec-only bounded next step toward generic TypeScript v2 subject invocation; no source loading, session, manifest, or adopter credit |
 
 ## Verified-shipping pilot
 
