@@ -24,9 +24,8 @@ from __future__ import annotations
 
 import sqlite3
 
-import pytest
-
 import mini_sqlite
+from _harness import raises
 
 # ---------------------------------------------------------------------------
 # Oracle helper
@@ -308,7 +307,7 @@ class TestInsertOrAbort:
         mini_cur = mini_con.cursor()
         mini_cur.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, val TEXT)")
         mini_cur.execute("INSERT INTO t VALUES (1, 'first')")
-        with pytest.raises(mini_sqlite.IntegrityError):
+        with raises(mini_sqlite.IntegrityError):
             mini_cur.execute("INSERT OR ABORT INTO t VALUES (1, 'conflict')")
         # Original row is unchanged.
         mini_cur.execute("SELECT val FROM t WHERE id = 1")
@@ -323,6 +322,6 @@ class TestInsertOrAbort:
         mini_cur = mini_con.cursor()
         mini_cur.execute("CREATE TABLE t (id INTEGER PRIMARY KEY)")
         mini_cur.execute("INSERT INTO t VALUES (1)")
-        with pytest.raises(mini_sqlite.IntegrityError):
+        with raises(mini_sqlite.IntegrityError):
             mini_cur.execute("INSERT INTO t VALUES (1)")
         mini_con.close()

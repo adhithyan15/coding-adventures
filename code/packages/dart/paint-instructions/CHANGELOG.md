@@ -10,6 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Migrated `test/paint_instructions_test.dart` off external `package:test` onto `coding_adventures_test_bootstrap` (`Suite`, `runMain`, `expect`).
+- Updated `BUILD`, `BUILD_windows`, and `README.md` to run `dart pub get --offline`, `dart format --output=none --set-exit-if-changed test`, `dart analyze --fatal-infos`, and `dart run test/paint_instructions_test.dart`.
+- Added `.gitignore` and removed tracked `pubspec.lock`.
+
 ### Added
 
 - `PaintLine` — a straight stroked line segment (x1, y1, x2, y2, stroke,

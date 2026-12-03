@@ -1,3 +1,7 @@
+---
+category: Testing & coverage
+---
+
 # Verifying a package by running its tests can miss the check that actually fails CI
 
 **What happened (HL-C242).** Chinese chapter 7 was verified locally with

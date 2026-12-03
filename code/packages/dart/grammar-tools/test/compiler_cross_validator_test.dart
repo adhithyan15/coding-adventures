@@ -1,9 +1,11 @@
-import 'package:coding_adventures_grammar_tools/grammar_tools.dart';
-import 'package:test/test.dart';
+import 'dart:io';
 
-void main() {
-  group('crossValidate', () {
-    test('flags missing and unused tokens while respecting aliases', () {
+import 'package:coding_adventures_grammar_tools/grammar_tools.dart';
+import 'package:coding_adventures_test_bootstrap/test_bootstrap.dart';
+
+Future<void> main(List<String> args) async {
+  final suite = Suite()
+    ..add('cross-validate/flags-missing-and-unused-tokens', (ctx) {
       final tokenGrammar = parseTokenGrammar('''
 STRING_DQ = /"[^"]*"/ -> STRING
 UNUSED = "~"
@@ -13,32 +15,24 @@ UNUSED = "~"
       );
 
       final issues = crossValidate(tokenGrammar, parserGrammar);
-      expect(
-        issues,
-        contains(
-          "Error: Grammar references token 'MISSING' which is not defined in the tokens file",
-        ),
+      expect(issues).toContain(
+        "Error: Grammar references token 'MISSING' which is not defined in the tokens file",
       );
-      expect(
-        issues,
-        contains(
-          "Warning: Token 'UNUSED' (line 2) is defined but never used in the grammar",
-        ),
+      expect(issues).toContain(
+        "Warning: Token 'UNUSED' (line 2) is defined but never used in the grammar",
       );
-    });
-  });
-
-  group('compiler', () {
-    test('compiles token grammar to Dart source', () {
+      return const Pass();
+    })
+    ..add('compiler/compiles-token-grammar', (ctx) {
       final grammar = parseTokenGrammar('NUMBER = /[0-9]+/');
       final source = compileTokenGrammar(grammar, sourceFile: 'json.tokens');
 
-      expect(source, contains('AUTO-GENERATED FILE'));
-      expect(source, contains('TokenGrammar('));
-      expect(source, contains('json.tokens'));
-    });
-
-    test('escapes dollar signs in emitted strings', () {
+      expect(source).toContain('AUTO-GENERATED FILE');
+      expect(source).toContain('TokenGrammar(');
+      expect(source).toContain('json.tokens');
+      return const Pass();
+    })
+    ..add('compiler/escapes-dollar-signs', (ctx) {
       // JSON escaping (the emitter's string strategy) leaves `$` bare,
       // which Dart would read as interpolation. Every `$` must come out
       // as `\$` so generated files always parse.
@@ -47,29 +41,29 @@ DOLLAR_EQUALS = "$="
 BAD_STRING = /"[^"]*$/
 ''');
       final source = compileTokenGrammar(grammar);
-      expect(source, contains(r'pattern: "\$="'));
-      expect(source, contains(r'pattern: "\"[^\"]*\$"'));
-      expect(source, isNot(contains(r'"$="')));
-    });
-
-    test('compiles parser grammar to Dart source', () {
+      expect(source).toContain(r'pattern: "\$="');
+      expect(source).toContain(r'pattern: "\"[^\"]*\$"');
+      expect(source).not.toContain(r'"$="');
+      return const Pass();
+    })
+    ..add('compiler/compiles-parser-grammar', (ctx) {
       final grammar = parseParserGrammar('program = NUMBER ;');
       final source = compileParserGrammar(grammar, sourceFile: 'json.grammar');
 
-      expect(source, contains('ParserGrammar('));
-      expect(source, contains('RuleReference("NUMBER"'));
-      expect(source, contains('json.grammar'));
-    });
-
-    test('emits empty start mode and transitions as null and const', () {
+      expect(source).toContain('ParserGrammar(');
+      expect(source).toContain('RuleReference("NUMBER"');
+      expect(source).toContain('json.grammar');
+      return const Pass();
+    })
+    ..add('compiler/empty-start-mode-and-transitions', (ctx) {
       final grammar = parseTokenGrammar('NUMBER = /[0-9]+/');
       final source = compileTokenGrammar(grammar);
 
-      expect(source, contains('startMode: null'));
-      expect(source, contains('transitions: const []'));
-    });
-
-    test('emits groups, start mode, and transitions', () {
+      expect(source).toContain('startMode: null');
+      expect(source).toContain('transitions: const []');
+      return const Pass();
+    })
+    ..add('compiler/groups-start-mode-and-transitions', (ctx) {
       final grammar = parseTokenGrammar('''
 NAME = /[a-z]+/
 group div:
@@ -81,25 +75,19 @@ transitions:
 ''');
       final source = compileTokenGrammar(grammar);
 
-      expect(source, contains('startMode: "div"'));
-      expect(
-        source,
-        contains(
-          'ModeTransition(onTokens: ["NAME"], onValue: null, inMode: null, '
-          'conditions: [TransitionCondition.spaceBefore], '
-          'actions: [SetMode("div")], lineNumber: 6)',
-        ),
+      expect(source).toContain('startMode: "div"');
+      expect(source).toContain(
+        'ModeTransition(onTokens: ["NAME"], onValue: null, inMode: null, '
+        'conditions: [TransitionCondition.spaceBefore], '
+        'actions: [SetMode("div")], lineNumber: 6)',
       );
-      expect(
-        source,
-        contains(
-          'actions: [SetMode("default"), const EnableSkip()], lineNumber: 7',
-        ),
+      expect(source).toContain(
+        'actions: [SetMode("default"), const EnableSkip()], lineNumber: 7',
       );
-      expect(source, contains('"div": PatternGroup('));
-    });
-
-    test('emits every condition and action', () {
+      expect(source).toContain('"div": PatternGroup(');
+      return const Pass();
+    })
+    ..add('compiler/emits-every-condition-and-action', (ctx) {
       final grammar = parseTokenGrammar('''
 NAME = /[a-z]+/
 BANG = "!"
@@ -119,7 +107,7 @@ transitions:
         'lineStart',
         'notLineStart',
       ]) {
-        expect(source, contains('TransitionCondition.$condition'));
+        expect(source).toContain('TransitionCondition.$condition');
       }
       for (final action in [
         'SetMode("div")',
@@ -129,8 +117,10 @@ transitions:
         'const DisableSkip()',
         'const RefuseToken()',
       ]) {
-        expect(source, contains(action));
+        expect(source).toContain(action);
       }
+      return const Pass();
     });
-  });
+
+  exitCode = await runMain(suite, args);
 }

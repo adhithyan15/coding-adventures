@@ -66,9 +66,9 @@ argon2id(
 ## Running the tests
 
 ```bash
-cd ../blake2b && npm install
-cd ../argon2id && npm install
-npx vitest run --coverage
+npm ci --prefix ../test-bootstrap && npm run build --prefix ../test-bootstrap
+npm ci --prefix ../blake2b && npm run build --prefix ../blake2b
+npm ci && npm run build && npm test
 ```
 
 The suite includes the RFC 9106 §5.3 `argon2id` vector plus a spread

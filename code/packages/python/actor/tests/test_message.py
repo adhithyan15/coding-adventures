@@ -7,9 +7,17 @@ correctly serialize to and from the binary wire format.
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from io import BytesIO
 
-import pytest
+from coding_adventures_test_bootstrap import (
+    PASS,
+    Ctx,
+    HarnessVerdict,
+    Suite,
+    expect,
+    run_main,
+)
 
 from actor.message import (
     HEADER_SIZE,
@@ -55,26 +63,28 @@ class TestImmutability:
     def test_cannot_set_sender_id(self) -> None:
         """Attempting to set sender_id raises AttributeError."""
         msg = Message.text("agent", "hello")
-        with pytest.raises(AttributeError, match="immutable"):
-            msg.sender_id = "hacker"  # type: ignore[misc]
+        expect(lambda: setattr(msg, "sender_id", "hacker")).to_raise(
+            AttributeError, "immutable"
+        )
 
     def test_cannot_set_payload(self) -> None:
         """Attempting to set payload raises AttributeError."""
         msg = Message.text("agent", "hello")
-        with pytest.raises(AttributeError, match="immutable"):
-            msg.payload = b"evil"  # type: ignore[misc]
+        expect(lambda: setattr(msg, "payload", b"evil")).to_raise(
+            AttributeError, "immutable"
+        )
 
     def test_cannot_set_arbitrary_attribute(self) -> None:
         """Attempting to add a new attribute raises AttributeError."""
         msg = Message.text("agent", "hello")
-        with pytest.raises(AttributeError):
-            msg.new_field = "oops"  # type: ignore[attr-defined]
+        expect(lambda: setattr(msg, "new_field", "oops")).to_raise(AttributeError)
 
     def test_cannot_delete_attribute(self) -> None:
         """Attempting to delete an attribute raises AttributeError."""
         msg = Message.text("agent", "hello")
-        with pytest.raises(AttributeError, match="immutable"):
-            del msg.sender_id  # type: ignore[misc]
+        expect(lambda: delattr(msg, "sender_id")).to_raise(
+            AttributeError, "immutable"
+        )
 
     def test_metadata_copy(self) -> None:
         """Modifying the returned metadata dict does not affect the message."""
@@ -377,10 +387,12 @@ class TestFutureVersionRejection:
         data = bytearray(msg.to_bytes())
         # Overwrite version byte (offset 4) with a future version
         data[4] = 99
-        with pytest.raises(VersionError) as exc_info:
+        try:
             Message.from_bytes(bytes(data))
-        assert exc_info.value.encountered == 99
-        assert exc_info.value.max_supported == WIRE_VERSION
+            raise AssertionError("expected VersionError")
+        except VersionError as exc:
+            assert exc.encountered == 99
+            assert exc.max_supported == WIRE_VERSION
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -396,8 +408,7 @@ class TestCorruptMagicRejection:
         msg = Message.text("agent", "hello")
         data = bytearray(msg.to_bytes())
         data[0:4] = b"NOPE"
-        with pytest.raises(InvalidFormatError):
-            Message.from_bytes(bytes(data))
+        expect(lambda: Message.from_bytes(bytes(data))).to_raise(InvalidFormatError)
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -494,3 +505,57 @@ class TestDefaultMetadata:
         """No metadata argument results in empty dict."""
         msg = Message.text("agent", "hello")
         assert msg.metadata == {}
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _body(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _body
+
+
+_TEST_CLASSES = (
+    TestCreateMessage,
+    TestImmutability,
+    TestUniqueIDs,
+    TestTimestampOrdering,
+    TestWireFormatRoundTripText,
+    TestWireFormatRoundTripBinary,
+    TestMetadataPassthrough,
+    TestEmptyPayload,
+    TestLargePayload,
+    TestContentType,
+    TestConvenienceConstructors,
+    TestPayloadText,
+    TestPayloadJson,
+    TestEnvelopeSerialization,
+    TestWireFormatMagic,
+    TestWireFormatVersion,
+    TestFutureVersionRejection,
+    TestCorruptMagicRejection,
+    TestStreamReading,
+    TestMessageEquality,
+    TestMessageRepr,
+    TestDefaultMetadata,
+)
+
+
+def register_tests(suite: Suite, prefix: str = "message") -> None:
+    """Register all message unit tests on ``suite``."""
+    for cls in _TEST_CLASSES:
+        instance = cls()
+        for attr in dir(instance):
+            if attr.startswith("test_"):
+                suite.add(
+                    f"{prefix}/{cls.__name__}/{attr}", _wrap(getattr(instance, attr))
+                )
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

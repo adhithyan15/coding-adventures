@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # In zsh, `status` and `path` are special parameters, not scratch variables
 
 A merge-verification script assigned command output to `status`; zsh stopped

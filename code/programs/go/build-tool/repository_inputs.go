@@ -122,35 +122,38 @@ var (
 		"code/scripts/ct_compare_conformance.py",
 		"code/scripts/tfv.py",
 	}
-	ctCompareCorpusPaths              = []string{"code/specs/fixtures/ct-compare-v1/cases.json"}
-	boardVMProtocolVectorsPath        = "code/fixtures/board-vm/protocol/v1/frames.tsv"
-	boardVMProtocolReferencePath      = "code/fixtures/board-vm/protocol/v1/reference.py"
-	historicalUnixFixturePath         = "code/specs/fixtures/historical-unix-v1/file-read.json"
-	historicalUnixReplayPath          = "code/specs/fixtures/historical-unix-v1/replay_cli.py"
-	historicalUnixElixirBuildPath     = "code/specs/fixtures/historical-unix-v1/build_elixir.py"
-	historicalUnixBuildNativePath     = "code/specs/fixtures/historical-unix-v1/build_native.py"
-	historicalUnixCAdapterPath        = "code/specs/fixtures/historical-unix-v1/test-adapters/c/fixture_cli.c"
-	historicalUnixCppAdapterPath      = "code/specs/fixtures/historical-unix-v1/test-adapters/cpp/fixture_cli.cpp"
-	historicalUnixJavaAdapterPath     = "code/specs/fixtures/historical-unix-v1/test-adapters/java/FixtureCli.java"
-	historicalUnixLuaAdapterPath      = "code/specs/fixtures/historical-unix-v1/test-adapters/lua/fixture_cli.lua"
-	historicalUnixCsharpAdapterPath   = "code/specs/fixtures/historical-unix-v1/test-adapters/csharp/FixtureCli.cs"
-	historicalUnixCsharpProjectPath   = "code/specs/fixtures/historical-unix-v1/test-adapters/csharp/FixtureCli.csproj"
-	historicalUnixFsharpAdapterPath   = "code/specs/fixtures/historical-unix-v1/test-adapters/fsharp/FixtureCli.fs"
-	historicalUnixFsharpProjectPath   = "code/specs/fixtures/historical-unix-v1/test-adapters/fsharp/FixtureCli.fsproj"
-	historicalUnixBuildDotnetPath     = "code/specs/fixtures/historical-unix-v1/build_dotnet.py"
-	historicalUnixDartAdapterPath     = "code/specs/fixtures/historical-unix-v1/test-adapters/dart/fixture_cli.dart"
-	historicalUnixKotlinAdapterPath   = "code/specs/fixtures/historical-unix-v1/test-adapters/kotlin/FixtureReplayTest.kt"
-	historicalUnixElixirAdapterPath   = "code/specs/fixtures/historical-unix-v1/test-adapters/elixir/fixture_cli.exs"
-	historicalUnixHaskellCabalPath    = "code/specs/fixtures/historical-unix-v1/test-adapters/haskell/historical-unix-fixture-cli.cabal"
-	historicalUnixHaskellMainPath     = "code/specs/fixtures/historical-unix-v1/test-adapters/haskell/Main.hs"
-	historicalUnixBuildOcamlSwiftPath = "code/specs/fixtures/historical-unix-v1/build_ocaml_swift.py"
-	historicalUnixOcamlAdapterPath    = "code/specs/fixtures/historical-unix-v1/test-adapters/ocaml/fixture_cli.ml"
-	historicalUnixSwiftPackagePath    = "code/specs/fixtures/historical-unix-v1/test-adapters/swift/Package.swift"
-	historicalUnixSwiftMainPath       = "code/specs/fixtures/historical-unix-v1/test-adapters/swift/Sources/FixtureCLI/main.swift"
-	historicalUnixWasmAdapterPath     = "code/specs/fixtures/historical-unix-v1/test-adapters/wasm/fixture_cli.mjs"
-	historicalUnixWasmComponentPath   = "code/specs/fixtures/historical-unix-v1/test-adapters/wasm/component.test.mjs"
-	historicalUnixWasmCompilerRoot    = "code/specs/fixtures/historical-unix-v1/test-adapters/wasm"
-	historicalUnixWasmCompilerFiles   = []string{
+	ctCompareCorpusPaths                 = []string{"code/specs/fixtures/ct-compare-v1/cases.json"}
+	boardVMProtocolVectorsPath           = "code/fixtures/board-vm/protocol/v1/frames.tsv"
+	boardVMProtocolReferencePath         = "code/fixtures/board-vm/protocol/v1/reference.py"
+	boardVMTypeScriptBaseConfigPath      = "code/packages/typescript/tsconfig.base.json"
+	boardVMTypeScriptInputControlsPath   = "code/scripts/board_vm_typescript_input_controls.py"
+	boardVMTypeScriptInputSupervisorPath = "code/scripts/warrant_negctl.py"
+	historicalUnixFixturePath            = "code/specs/fixtures/historical-unix-v1/file-read.json"
+	historicalUnixReplayPath             = "code/specs/fixtures/historical-unix-v1/replay_cli.py"
+	historicalUnixElixirBuildPath        = "code/specs/fixtures/historical-unix-v1/build_elixir.py"
+	historicalUnixBuildNativePath        = "code/specs/fixtures/historical-unix-v1/build_native.py"
+	historicalUnixCAdapterPath           = "code/specs/fixtures/historical-unix-v1/test-adapters/c/fixture_cli.c"
+	historicalUnixCppAdapterPath         = "code/specs/fixtures/historical-unix-v1/test-adapters/cpp/fixture_cli.cpp"
+	historicalUnixJavaAdapterPath        = "code/specs/fixtures/historical-unix-v1/test-adapters/java/FixtureCli.java"
+	historicalUnixLuaAdapterPath         = "code/specs/fixtures/historical-unix-v1/test-adapters/lua/fixture_cli.lua"
+	historicalUnixCsharpAdapterPath      = "code/specs/fixtures/historical-unix-v1/test-adapters/csharp/FixtureCli.cs"
+	historicalUnixCsharpProjectPath      = "code/specs/fixtures/historical-unix-v1/test-adapters/csharp/FixtureCli.csproj"
+	historicalUnixFsharpAdapterPath      = "code/specs/fixtures/historical-unix-v1/test-adapters/fsharp/FixtureCli.fs"
+	historicalUnixFsharpProjectPath      = "code/specs/fixtures/historical-unix-v1/test-adapters/fsharp/FixtureCli.fsproj"
+	historicalUnixBuildDotnetPath        = "code/specs/fixtures/historical-unix-v1/build_dotnet.py"
+	historicalUnixDartAdapterPath        = "code/specs/fixtures/historical-unix-v1/test-adapters/dart/fixture_cli.dart"
+	historicalUnixKotlinAdapterPath      = "code/specs/fixtures/historical-unix-v1/test-adapters/kotlin/FixtureReplayTest.kt"
+	historicalUnixElixirAdapterPath      = "code/specs/fixtures/historical-unix-v1/test-adapters/elixir/fixture_cli.exs"
+	historicalUnixHaskellCabalPath       = "code/specs/fixtures/historical-unix-v1/test-adapters/haskell/historical-unix-fixture-cli.cabal"
+	historicalUnixHaskellMainPath        = "code/specs/fixtures/historical-unix-v1/test-adapters/haskell/Main.hs"
+	historicalUnixBuildOcamlSwiftPath    = "code/specs/fixtures/historical-unix-v1/build_ocaml_swift.py"
+	historicalUnixOcamlAdapterPath       = "code/specs/fixtures/historical-unix-v1/test-adapters/ocaml/fixture_cli.ml"
+	historicalUnixSwiftPackagePath       = "code/specs/fixtures/historical-unix-v1/test-adapters/swift/Package.swift"
+	historicalUnixSwiftMainPath          = "code/specs/fixtures/historical-unix-v1/test-adapters/swift/Sources/FixtureCLI/main.swift"
+	historicalUnixWasmAdapterPath        = "code/specs/fixtures/historical-unix-v1/test-adapters/wasm/fixture_cli.mjs"
+	historicalUnixWasmComponentPath      = "code/specs/fixtures/historical-unix-v1/test-adapters/wasm/component.test.mjs"
+	historicalUnixWasmCompilerRoot       = "code/specs/fixtures/historical-unix-v1/test-adapters/wasm"
+	historicalUnixWasmCompilerFiles      = []string{
 		historicalUnixWasmCompilerRoot + "/Cargo.toml",
 		historicalUnixWasmCompilerRoot + "/Cargo.lock",
 		"code/packages/rust/wasm-wast-parser/Cargo.toml",
@@ -169,47 +172,47 @@ var (
 		"code/packages/rust/wasm-leb128/src",
 		"code/packages/rust/wasm-module-parser/src",
 	}
-	osArchitectureProfilesPath      = "code/specs/fixtures/os-architecture-v1/profiles.json"
-	osArchitectureVerifyPath        = "code/specs/fixtures/os-architecture-v1/verify_profiles.mjs"
-	osArchitecturePythonVerifyPath  = "code/specs/fixtures/os-architecture-v1/test-adapters/python/verify_profiles.py"
-	osArchitectureGoConformancePath = "code/specs/fixtures/os-architecture-v1/test-adapters/go/conformance.go"
-	virtualIOFixturePath            = "code/specs/fixtures/virtual-io-v1/cases.json"
-	virtualIOGoReplayPath           = "code/specs/fixtures/virtual-io-v1/test-adapters/go/replay.go"
-	virtualIOPythonReplayPath       = "code/specs/fixtures/virtual-io-v1/test-adapters/python/replay.py"
+	osArchitectureProfilesPath          = "code/specs/fixtures/os-architecture-v1/profiles.json"
+	osArchitectureVerifyPath            = "code/specs/fixtures/os-architecture-v1/verify_profiles.mjs"
+	osArchitecturePythonVerifyPath      = "code/specs/fixtures/os-architecture-v1/test-adapters/python/verify_profiles.py"
+	osArchitectureGoConformancePath     = "code/specs/fixtures/os-architecture-v1/test-adapters/go/conformance.go"
+	virtualIOFixturePath                = "code/specs/fixtures/virtual-io-v1/cases.json"
+	virtualIOGoReplayPath               = "code/specs/fixtures/virtual-io-v1/test-adapters/go/replay.go"
+	virtualIOPythonReplayPath           = "code/specs/fixtures/virtual-io-v1/test-adapters/python/replay.py"
 	openFileDescriptionFixturePath      = "code/specs/fixtures/open-file-description-v1/descriptors.json"
 	openFileDescriptionPythonReplayPath = "code/specs/fixtures/open-file-description-v1/test-adapters/python/replay.py"
-	processTableFixturePath         = "code/specs/fixtures/process-table-v1/processes.json"
-	processTablePythonReplayPath    = "code/specs/fixtures/process-table-v1/test-adapters/python/replay.py"
-	gmnaaBatchFixturePath           = "code/specs/fixtures/gmnaa-batch-monitor-v1/batches.json"
-	gmnaaGoReplayPath               = "code/specs/fixtures/gmnaa-batch-monitor-v1/test-adapters/go/replay.go"
-	virtualDeadlineFixturePath      = "code/specs/fixtures/virtual-deadline-queue-v2/timers.json"
-	virtualDeadlinePythonReplayPath = "code/specs/fixtures/virtual-deadline-queue-v2/test-adapters/python/replay.py"
-	sleeperWakeupFixturePath        = "code/specs/fixtures/sleeper-wakeup-v1/cases.json"
-	sleeperWakeupPythonReplayPath   = "code/specs/fixtures/sleeper-wakeup-v1/test-adapters/python/replay.py"
-	sleeperWakeupPythonMachinePath  = "code/specs/fixtures/sleeper-wakeup-v1/test-adapters/python/verify_machine.py"
-	goRiscvD05FixtureInputPath      = "code/specs/fixtures/go-riscv-d05-v1/input.json"
-	goRiscvD05FixtureTracePath      = "code/specs/fixtures/go-riscv-d05-v1/expected_trace.json"
-	goRiscvD05FixtureAdapterPath    = "code/specs/fixtures/go-riscv-d05-v1/test-adapters/go/main.go"
-	goRiscvD05FixturePaths          = []string{goRiscvD05FixtureInputPath, goRiscvD05FixtureTracePath, goRiscvD05FixtureAdapterPath}
-	riscvD05InputPath               = goRiscvD05FixtureInputPath
-	riscvD05TypeScriptAdapterPath   = "code/specs/fixtures/go-riscv-d05-v1/test-adapters/typescript/adapter.test.ts"
-	goRiscvDmemReadyInputPath       = "code/specs/fixtures/go-riscv-dmem-ready-v1/input.json"
-	goRiscvDmemReadyOraclePath      = "code/specs/fixtures/go-riscv-dmem-ready-v1/expected_oracle.json"
-	goRiscvDmemReadyTracePath       = "code/specs/fixtures/go-riscv-dmem-ready-v1/expected_trace.json"
-	goRiscvDmemReadyAdapterPath     = "code/specs/fixtures/go-riscv-dmem-ready-v1/test-adapters/go/main.go"
-	goRiscvDmemReadyPackagePaths    = []string{goRiscvDmemReadyInputPath, goRiscvDmemReadyOraclePath, goRiscvDmemReadyTracePath, goRiscvDmemReadyAdapterPath}
-	goRiscvDmemReadyFixturePaths    = goRiscvDmemReadyPackagePaths
-	rustRiscvDmemReadyPaths         = []string{goRiscvDmemReadyInputPath, goRiscvDmemReadyOraclePath}
-	goRiscvTopologyInputPath        = "code/specs/fixtures/rv32i-topology-v1/input.json"
-	goRiscvTopologyAdapterPath      = "code/specs/fixtures/rv32i-topology-v1/test-adapters/go/main.go"
-	goRiscvTopologyFixturePaths     = []string{goRiscvTopologyInputPath, goRiscvTopologyAdapterPath}
-	rv32iBranchDepthInputPath       = "code/specs/fixtures/rv32i-branch-depth-v1/input.json"
-	rv32iBranchDepthGoAdapterPath   = "code/specs/fixtures/rv32i-branch-depth-v1/test-adapters/go/main.go"
-	rv32iBranchDepthGoPaths         = []string{rv32iBranchDepthInputPath, rv32iBranchDepthGoAdapterPath}
-	osMachineBoardsPath             = "code/specs/fixtures/os-machine-v1/boards.json"
-	osMachineVerifyPath             = "code/specs/fixtures/os-machine-v1/verify_boards.mjs"
-	osMachineRiscvPath              = "code/specs/fixtures/os-machine-v1/riscv.json"
-	osMachineRiscvVerifyPath        = "code/specs/fixtures/os-machine-v1/verify_riscv.test.ts"
+	processTableFixturePath             = "code/specs/fixtures/process-table-v1/processes.json"
+	processTablePythonReplayPath        = "code/specs/fixtures/process-table-v1/test-adapters/python/replay.py"
+	gmnaaBatchFixturePath               = "code/specs/fixtures/gmnaa-batch-monitor-v1/batches.json"
+	gmnaaGoReplayPath                   = "code/specs/fixtures/gmnaa-batch-monitor-v1/test-adapters/go/replay.go"
+	virtualDeadlineFixturePath          = "code/specs/fixtures/virtual-deadline-queue-v2/timers.json"
+	virtualDeadlinePythonReplayPath     = "code/specs/fixtures/virtual-deadline-queue-v2/test-adapters/python/replay.py"
+	sleeperWakeupFixturePath            = "code/specs/fixtures/sleeper-wakeup-v1/cases.json"
+	sleeperWakeupPythonReplayPath       = "code/specs/fixtures/sleeper-wakeup-v1/test-adapters/python/replay.py"
+	sleeperWakeupPythonMachinePath      = "code/specs/fixtures/sleeper-wakeup-v1/test-adapters/python/verify_machine.py"
+	goRiscvD05FixtureInputPath          = "code/specs/fixtures/go-riscv-d05-v1/input.json"
+	goRiscvD05FixtureTracePath          = "code/specs/fixtures/go-riscv-d05-v1/expected_trace.json"
+	goRiscvD05FixtureAdapterPath        = "code/specs/fixtures/go-riscv-d05-v1/test-adapters/go/main.go"
+	goRiscvD05FixturePaths              = []string{goRiscvD05FixtureInputPath, goRiscvD05FixtureTracePath, goRiscvD05FixtureAdapterPath}
+	riscvD05InputPath                   = goRiscvD05FixtureInputPath
+	riscvD05TypeScriptAdapterPath       = "code/specs/fixtures/go-riscv-d05-v1/test-adapters/typescript/adapter.test.ts"
+	goRiscvDmemReadyInputPath           = "code/specs/fixtures/go-riscv-dmem-ready-v1/input.json"
+	goRiscvDmemReadyOraclePath          = "code/specs/fixtures/go-riscv-dmem-ready-v1/expected_oracle.json"
+	goRiscvDmemReadyTracePath           = "code/specs/fixtures/go-riscv-dmem-ready-v1/expected_trace.json"
+	goRiscvDmemReadyAdapterPath         = "code/specs/fixtures/go-riscv-dmem-ready-v1/test-adapters/go/main.go"
+	goRiscvDmemReadyPackagePaths        = []string{goRiscvDmemReadyInputPath, goRiscvDmemReadyOraclePath, goRiscvDmemReadyTracePath, goRiscvDmemReadyAdapterPath}
+	goRiscvDmemReadyFixturePaths        = goRiscvDmemReadyPackagePaths
+	rustRiscvDmemReadyPaths             = []string{goRiscvDmemReadyInputPath, goRiscvDmemReadyOraclePath}
+	goRiscvTopologyInputPath            = "code/specs/fixtures/rv32i-topology-v1/input.json"
+	goRiscvTopologyAdapterPath          = "code/specs/fixtures/rv32i-topology-v1/test-adapters/go/main.go"
+	goRiscvTopologyFixturePaths         = []string{goRiscvTopologyInputPath, goRiscvTopologyAdapterPath}
+	rv32iBranchDepthInputPath           = "code/specs/fixtures/rv32i-branch-depth-v1/input.json"
+	rv32iBranchDepthGoAdapterPath       = "code/specs/fixtures/rv32i-branch-depth-v1/test-adapters/go/main.go"
+	rv32iBranchDepthGoPaths             = []string{rv32iBranchDepthInputPath, rv32iBranchDepthGoAdapterPath}
+	osMachineBoardsPath                 = "code/specs/fixtures/os-machine-v1/boards.json"
+	osMachineVerifyPath                 = "code/specs/fixtures/os-machine-v1/verify_boards.mjs"
+	osMachineRiscvPath                  = "code/specs/fixtures/os-machine-v1/riscv.json"
+	osMachineRiscvVerifyPath            = "code/specs/fixtures/os-machine-v1/verify_riscv.test.ts"
 	// kilnToolchainPinPaths are the pin sources Kiln's committed
 	// code/kiln/legacy/toolchains.json is checked against by its drift test
 	// (realpolicy_test.go). A toolchain bump that edits only these files must
@@ -220,6 +223,11 @@ var (
 		"code/specs/data/toolchain-pins.json",
 		".github/workflows/ci.yml",
 	}
+	// landingPortfolioStatsPaths is the generated statistics file the landing
+	// page's Forme render stage reads at build time (PF-012). It lives in
+	// code/sites/data/, outside the site's package root, so without a row a
+	// stats refresh would rebuild nothing and the deployed page would go stale.
+	landingPortfolioStatsPaths = []string{"code/sites/data/portfolio-stats.json"}
 	// goFuzzReferenceVectorPaths is the Go fuzz engine's generated oracle table
 	// (820 vectors from scripts/fuzz_conformance.py). java/test-bootstrap's
 	// ReferenceVectorsTest parses this Go source file directly, so an edit to it
@@ -258,6 +266,7 @@ var (
 		"code/specs/data/pif/adl-int.pif",
 		"code/specs/data/pif/adl-int-additive.pif",
 		"code/specs/data/pif/adl-int-multiplicative.pif",
+		"code/specs/data/pif/adl-order.pif",
 	}
 	// vosToolPaths are the sources a VOS implementation's BUILD reads or runs outside its own
 	// Cargo edges (VOS-D066): `vos-link check-doc` (a standalone cargo root, run by manifest
@@ -525,6 +534,7 @@ var (
 		"code/scripts/ver04p_domain_witnesses.py",
 		"code/scripts/tests/test_ver04p_domain_witnesses.py",
 		"code/specs/ct-compare.warrant",
+		"code/specs/board-vm-crc.warrant",
 		"code/specs/fixtures/ct-compare-warrant-v1/cases.tfv",
 		"code/specs/fixtures/ct-compare-warrant-v1/corpus.json",
 		"code/specs/fixtures/ct-compare-warrant-v1/consumers.json",
@@ -594,6 +604,9 @@ var (
 		"code/specs/arithmetic.warrant",
 		"code/specs/x25519.warrant",
 		"code/specs/indian-music-theory.warrant",
+		"code/specs/board-vm-crc.warrant",
+		"code/packages/python/warrant-oracle/tests/test_board_vm_crc_reference.py",
+		"code/scripts/warrant_negctl.py",
 		"code/specs/fixtures/ct-compare-warrant-v1/corpus.json",
 		// CV2-S3d: the BUILD also runs verify-v2 on each adopter's committed v2 fixture, with
 		// the Rust bindings its profile's faults are cross-checked against (the bindings of
@@ -653,6 +666,12 @@ var (
 			module:  "logic-gates-basic",
 			spec:    "code/specs/logic-gates-basic.warrant",
 			fixture: "code/specs/fixtures/logic-gates-basic-warrant-v2",
+		},
+		{
+			// BVM11c: neutral CRC contract; no native evidence.bindings fault inventory.
+			module:  "board-vm-crc",
+			spec:    "code/specs/board-vm-crc.warrant",
+			fixture: "code/specs/fixtures/board-vm-crc-warrant-v2",
 		},
 	}
 	// warrantAcceptBlindFixture is the oracle's small synthetic corpus that the
@@ -798,7 +817,19 @@ var historicalWebGoInputPaths = []string{
 
 var openFileDescriptionPythonPaths = []string{openFileDescriptionFixturePath, openFileDescriptionPythonReplayPath}
 
+const (
+	tlsP256FieldSquareInverseCasesPath  = "code/specs/data/tls-p256-field-square-inverse/cases.json"
+	tlsP256FieldSquareInverseOraclePath = "code/specs/data/tls-p256-field-square-inverse/oracle.py"
+)
+
 var repositoryInputConsumers = []repositoryInputConsumer{
+	{
+		name:     "go/programs/microbenchmark-experiments",
+		language: "go",
+		inputs:   "the predeclared traversal and growth experiment plans",
+		matches:  isMicrobenchmarkExperimentPlan,
+		paths:    microbenchmarkExperimentPlanPaths,
+	},
 	// BVM09: the protocol integration test reads the canonical vectors, and the
 	// package BUILD checks the independent standard-library reference oracle.
 	{
@@ -806,6 +837,18 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		inputs:  "the language-neutral BVM01 v1 vectors and independent Python reference",
 		matches: isBoardVMProtocolCorpusInput,
 		paths:   []string{boardVMProtocolVectorsPath, boardVMProtocolReferencePath},
+	},
+	{
+		name: "typescript/board-vm-client", language: "typescript",
+		inputs:  "the language-neutral BVM01 v1 vectors and independent Python reference",
+		matches: isBoardVMProtocolCorpusInput,
+		paths:   []string{boardVMProtocolVectorsPath, boardVMProtocolReferencePath},
+	},
+	{
+		name: "typescript/board-vm-client", language: "typescript",
+		inputs:  "the shared TypeScript base config, isolated source-mutation controller, and process-tree supervisor",
+		matches: isBoardVMTypeScriptInputControl,
+		paths:   []string{boardVMTypeScriptBaseConfigPath, boardVMTypeScriptInputControlsPath, boardVMTypeScriptInputSupervisorPath},
 	},
 	// F02's public Python replay reads the canonical Rust-owned corpus and its
 	// independent candidate oracle. Register both exact inputs for selection,
@@ -824,12 +867,12 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		matches: isTlsLimbArithmeticInput,
 		paths:   []string{tlsLimbArithmeticCasesPath, tlsLimbArithmeticOraclePath, tlsLimbMultiplyCasesPath, tlsLimbMultiplyOraclePath},
 	},
-	// F04c/F04f's separate Rust field package replays the independent F04b/F04e corpora.
+	// F04c/F04f/F04i's separate Rust field package replays the independent field corpora.
 	{
 		name: "rust/tls-p256-field", language: "rust",
-		inputs:  "the pinned P-256 add/subtract and multiply cases and independent Python oracles",
+		inputs:  "the pinned P-256 add/subtract, multiply, square, and inverse cases and independent Python oracles",
 		matches: isTlsP256FieldInput,
-		paths:   []string{tlsP256FieldCasesPath, tlsP256FieldOraclePath, tlsP256FieldMulCasesPath, tlsP256FieldMulOraclePath},
+		paths:   []string{tlsP256FieldCasesPath, tlsP256FieldOraclePath, tlsP256FieldMulCasesPath, tlsP256FieldMulOraclePath, tlsP256FieldSquareInverseCasesPath, tlsP256FieldSquareInverseOraclePath},
 	},
 	// HOS-07b: the staged Rust adapter consumes only the canonical instruction
 	// input. Its independent architectural oracle is local to the Rust test.
@@ -1339,7 +1382,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name:     "rust/adl-prelude",
 		language: "rust",
-		inputs:   "the committed PIF prelude and ordered ADL core, Nat, Int, additive, and multiplicative files read by the kernel and printer tests",
+		inputs:   "the committed PIF prelude and ordered ADL core, Nat, Int, additive, multiplicative, and order files read by the kernel and printer tests",
 		matches:  isAdlPreludePifInput,
 		paths:    adlPreludePifPaths,
 	},
@@ -1361,6 +1404,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		paths:    pifPreludePifPaths,
 	},
 	vosImplementationRow("vos-sched-fp-bitmap"),
+	vosImplementationRow("vos-pool-any"),
 	vosImplementationRow("vos-sched-any"),
 	vosImplementationRow("vos-sched-rr"),
 	vosImplementationRow("vos-probe-ready"),
@@ -2110,6 +2154,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		paths:    kilnToolchainPinPaths,
 	},
 	{
+		name:     "unknown/landing-page",
+		language: "unknown",
+		inputs:   "the generated portfolio-stats.json its evidence strip is rendered from",
+		matches:  isLandingPortfolioStats,
+		paths:    landingPortfolioStatsPaths,
+	},
+	{
 		name:     "python/test-bootstrap",
 		language: "python",
 		inputs:   "the shared pbt-v1 property-engine conformance corpus",
@@ -2122,6 +2173,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		inputs:   "the shared fuzz-v1 fuzz-engine conformance corpus",
 		matches:  isFuzzV1Corpus,
 		paths:    fuzzV1CorpusPaths,
+	},
+	{
+		name:     "python/test-bootstrap",
+		language: "python",
+		inputs:   "the TF01 self-corpus and its Python reference",
+		matches:  isTestBootstrapInput,
+		paths:    testBootstrapPaths,
 	},
 	{
 		name:     "go/test-bootstrap",
@@ -2273,6 +2331,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name:     "lua/test_bootstrap",
 		language: "lua",
+		inputs:   "the TF01 self-corpus and its Python reference",
+		matches:  isTestBootstrapInput,
+		paths:    testBootstrapPaths,
+	},
+	{
+		name:     "lua/test_bootstrap",
+		language: "lua",
 		inputs:   "the shared pbt-v1 property-engine conformance corpus",
 		matches:  isPbtV1Corpus,
 		paths:    pbtV1CorpusPaths,
@@ -2383,6 +2448,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		paths:    goFuzzReferenceVectorPaths,
 	},
 	{
+		name:     "csharp/test-bootstrap",
+		language: "csharp",
+		inputs:   "the TF01 self-corpus and its Python reference",
+		matches:  isTestBootstrapInput,
+		paths:    testBootstrapPaths,
+	},
+	{
 		name:     "rust/test-bootstrap",
 		language: "rust",
 		inputs:   "the TF01 self-corpus and its Python reference",
@@ -2392,6 +2464,90 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name:     "dart/test-bootstrap",
 		language: "dart",
+		inputs:   "the TF01 self-corpus and its Python reference",
+		matches:  isTestBootstrapInput,
+		paths:    testBootstrapPaths,
+	},
+	{
+		name:     "java/test-bootstrap",
+		language: "java",
+		inputs:   "the TF01 self-corpus and its Python reference",
+		matches:  isTestBootstrapInput,
+		paths:    testBootstrapPaths,
+	},
+	{
+		name:     "swift/test-bootstrap",
+		language: "swift",
+		inputs:   "the TF01 self-corpus and its Python reference",
+		matches:  isTestBootstrapInput,
+		paths:    testBootstrapPaths,
+	},
+	{
+		name:     "elixir/test_bootstrap",
+		language: "elixir",
+		inputs:   "the TF01 self-corpus and its Python reference",
+		matches:  isTestBootstrapInput,
+		paths:    testBootstrapPaths,
+	},
+	{
+		name:     "haskell/test-bootstrap",
+		language: "haskell",
+		inputs:   "the TF01 self-corpus and its Python reference",
+		matches:  isTestBootstrapInput,
+		paths:    testBootstrapPaths,
+	},
+	{
+		name:     "perl/test-bootstrap",
+		language: "perl",
+		inputs:   "the TF01 self-corpus and its Python reference",
+		matches:  isTestBootstrapInput,
+		paths:    testBootstrapPaths,
+	},
+	{
+		name:     "ruby/test_bootstrap",
+		language: "ruby",
+		inputs:   "the TF01 self-corpus and its Python reference",
+		matches:  isTestBootstrapInput,
+		paths:    testBootstrapPaths,
+	},
+	{
+		name:     "go/test-bootstrap",
+		language: "go",
+		inputs:   "the TF01 self-corpus and its Python reference",
+		matches:  isTestBootstrapInput,
+		paths:    testBootstrapPaths,
+	},
+	{
+		name:     "kotlin/test-bootstrap",
+		language: "kotlin",
+		inputs:   "the TF01 self-corpus and its Python reference",
+		matches:  isTestBootstrapInput,
+		paths:    testBootstrapPaths,
+	},
+	{
+		name:     "c/test-bootstrap",
+		language: "c",
+		inputs:   "the TF01 self-corpus and its Python reference",
+		matches:  isTestBootstrapInput,
+		paths:    testBootstrapPaths,
+	},
+	{
+		name:     "cpp/test-bootstrap",
+		language: "cpp",
+		inputs:   "the TF01 self-corpus and its Python reference",
+		matches:  isTestBootstrapInput,
+		paths:    testBootstrapPaths,
+	},
+	{
+		name:     "fsharp/test-bootstrap",
+		language: "fsharp",
+		inputs:   "the TF01 self-corpus and its Python reference",
+		matches:  isTestBootstrapInput,
+		paths:    testBootstrapPaths,
+	},
+	{
+		name:     "ocaml/test-bootstrap",
+		language: "ocaml",
 		inputs:   "the TF01 self-corpus and its Python reference",
 		matches:  isTestBootstrapInput,
 		paths:    testBootstrapPaths,
@@ -2525,6 +2681,20 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 // directory paths, and noncanonical spellings must not select these tests.
 func isMicrobenchmarkPairsFixture(changed string) bool {
 	return changed == microbenchmarkPairsFixturePath
+}
+
+var microbenchmarkExperimentPlanPaths = []string{
+	"code/benchmarks/microbenchmarks/learning-plan.json",
+	"code/benchmarks/microbenchmarks/smoke-plan.json",
+}
+
+func isMicrobenchmarkExperimentPlan(changed string) bool {
+	for _, input := range microbenchmarkExperimentPlanPaths {
+		if changed == input {
+			return true
+		}
+	}
+	return false
 }
 
 func historicalUnixFixtureRow(language string) repositoryInputConsumer {
@@ -2668,7 +2838,8 @@ func isTlsLimbArithmeticInput(changed string) bool {
 
 func isTlsP256FieldInput(changed string) bool {
 	return changed == tlsP256FieldCasesPath || changed == tlsP256FieldOraclePath ||
-		changed == tlsP256FieldMulCasesPath || changed == tlsP256FieldMulOraclePath
+		changed == tlsP256FieldMulCasesPath || changed == tlsP256FieldMulOraclePath ||
+		changed == tlsP256FieldSquareInverseCasesPath || changed == tlsP256FieldSquareInverseOraclePath
 }
 
 func isOSArchitectureFixtureInput(changed string) bool {
@@ -2722,6 +2893,10 @@ func isRustRiscvD05Input(changed string) bool {
 
 func isBoardVMProtocolCorpusInput(changed string) bool {
 	return changed == boardVMProtocolVectorsPath || changed == boardVMProtocolReferencePath
+}
+
+func isBoardVMTypeScriptInputControl(changed string) bool {
+	return changed == boardVMTypeScriptBaseConfigPath || changed == boardVMTypeScriptInputControlsPath || changed == boardVMTypeScriptInputSupervisorPath
 }
 
 func isRustRiscvDmemReadyInput(changed string) bool {
@@ -2791,6 +2966,9 @@ func isGoRV32IBranchDepthInput(changed string) bool {
 // repositoryInputsForPackage returns exact repository-relative files that
 // package tests read and that must participate in the fallback cache key.
 func repositoryInputsForPackage(packageName string) []string {
+	if packageName == "go/programs/microbenchmark-experiments" {
+		return microbenchmarkExperimentPlanPaths
+	}
 	if packageName == "rust/adl-prelude" {
 		return append([]string(nil), adlPreludePifPaths...)
 	}
@@ -2903,10 +3081,18 @@ func repositoryInputsForPackage(packageName string) []string {
 	switch packageName {
 	case "rust/board-vm-protocol":
 		return []string{boardVMProtocolVectorsPath, boardVMProtocolReferencePath}
+	case "typescript/board-vm-client":
+		return []string{
+			boardVMProtocolVectorsPath,
+			boardVMProtocolReferencePath,
+			boardVMTypeScriptBaseConfigPath,
+			boardVMTypeScriptInputControlsPath,
+			boardVMTypeScriptInputSupervisorPath,
+		}
 	case "rust/tls-limb-arithmetic":
 		return []string{tlsLimbArithmeticCasesPath, tlsLimbArithmeticOraclePath, tlsLimbMultiplyCasesPath, tlsLimbMultiplyOraclePath}
 	case "rust/tls-p256-field":
-		return []string{tlsP256FieldCasesPath, tlsP256FieldOraclePath, tlsP256FieldMulCasesPath, tlsP256FieldMulOraclePath}
+		return []string{tlsP256FieldCasesPath, tlsP256FieldOraclePath, tlsP256FieldMulCasesPath, tlsP256FieldMulOraclePath, tlsP256FieldSquareInverseCasesPath, tlsP256FieldSquareInverseOraclePath}
 	case "rust/pif-prelude":
 		return append([]string(nil), pifPreludePifPaths...)
 	case "python/tls13-hkdf-label":
@@ -3643,6 +3829,12 @@ func isKilnToolchainPinInput(changed string) bool {
 		return true
 	}
 	return false
+}
+
+// isLandingPortfolioStats reports whether a changed path is the statistics
+// file the landing page renders its evidence strip from.
+func isLandingPortfolioStats(changed string) bool {
+	return changed == "code/sites/data/portfolio-stats.json"
 }
 
 // isRngCorpus reports whether a changed path is in the shared rng corpus,

@@ -29,7 +29,7 @@ Tests are grouped into:
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 
 # ---------------------------------------------------------------------------
 # Helper
@@ -82,7 +82,7 @@ class TestTempTable:
         conn.execute("CREATE TEMP TABLE t (x INTEGER)")
         conn.execute("INSERT INTO t VALUES (1)")
         conn.execute("DROP TABLE t")
-        with pytest.raises(OperationalError):
+        with raises(OperationalError):
             conn.execute("SELECT * FROM t")
 
     def test_create_temp_table_col_types(self):
@@ -169,7 +169,7 @@ class TestTempView:
         conn.execute("CREATE TABLE t (x INTEGER)")
         conn.execute("CREATE TEMP VIEW v AS SELECT x FROM t")
         conn.execute("DROP VIEW v")
-        with pytest.raises(OperationalError):
+        with raises(OperationalError):
             conn.execute("SELECT * FROM v")
 
 

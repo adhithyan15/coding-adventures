@@ -1,0 +1,348 @@
+{
+  "accepted_blind_faults": [],
+  "assumes": [],
+  "budget": 16777216,
+  "chunk_size": 1024,
+  "controls": [
+    {
+      "blind_claims": [],
+      "fault": "xor-lsb",
+      "id": "warrant/board_vm_crc/negctl/exhaustive/crc16/xor-lsb",
+      "op": "crc16",
+      "required_claims": [
+        "warrant/board_vm_crc/exhaustive/crc16_singleton"
+      ],
+      "requires": [
+        "ir.fixed"
+      ],
+      "slim_witness": [
+        {
+          "chunk": 0,
+          "claim": "warrant/board_vm_crc/exhaustive/crc16_singleton"
+        }
+      ],
+      "target_kind": "exhaustive"
+    }
+  ],
+  "document": "v1",
+  "examples": [
+    {
+      "args": [
+        "00"
+      ],
+      "expected": "57840",
+      "id": "warrant/board_vm_crc/example/singleton_zero",
+      "op": "crc16",
+      "result_type": "U16"
+    }
+  ],
+  "fault_models": {},
+  "faults": [
+    {
+      "expr": [
+        "bit_xor",
+        [
+          "var",
+          "result"
+        ],
+        [
+          "lit",
+          {
+            "type": "U16",
+            "value": "1"
+          }
+        ]
+      ],
+      "fault": "xor-lsb",
+      "kind": "post",
+      "op": "crc16",
+      "requires": [
+        "ir.fixed"
+      ]
+    }
+  ],
+  "generator": {
+    "name": "warrant-corpus-gen",
+    "version": "0.6.0"
+  },
+  "levels": [
+    "ir.core",
+    "ir.fixed"
+  ],
+  "max_ir_cost": 2000,
+  "model_order": [
+    "crc_bit",
+    "crc_four_bits",
+    "crc16_reference"
+  ],
+  "models": {
+    "crc16_reference": {
+      "body": [
+        "model_call",
+        "crc_four_bits",
+        [
+          [
+            "model_call",
+            "crc_four_bits",
+            [
+              [
+                "bit_xor",
+                [
+                  "lit",
+                  {
+                    "type": "U16",
+                    "value": "65535"
+                  }
+                ],
+                [
+                  "shl",
+                  [
+                    "widen",
+                    "U16",
+                    [
+                      "from_be",
+                      "U8",
+                      [
+                        "var",
+                        "a"
+                      ]
+                    ]
+                  ],
+                  [
+                    "lit",
+                    {
+                      "type": "Nat",
+                      "value": "8"
+                    }
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ]
+      ],
+      "params": [
+        [
+          "a",
+          "Bytes<1>"
+        ]
+      ]
+    },
+    "crc_bit": {
+      "body": [
+        "if",
+        [
+          "ge",
+          [
+            "var",
+            "s"
+          ],
+          [
+            "lit",
+            {
+              "type": "U16",
+              "value": "32768"
+            }
+          ]
+        ],
+        [
+          "bit_xor",
+          [
+            "shl",
+            [
+              "var",
+              "s"
+            ],
+            [
+              "lit",
+              {
+                "type": "Nat",
+                "value": "1"
+              }
+            ]
+          ],
+          [
+            "lit",
+            {
+              "type": "U16",
+              "value": "4129"
+            }
+          ]
+        ],
+        [
+          "shl",
+          [
+            "var",
+            "s"
+          ],
+          [
+            "lit",
+            {
+              "type": "Nat",
+              "value": "1"
+            }
+          ]
+        ]
+      ],
+      "params": [
+        [
+          "s",
+          "U16"
+        ]
+      ]
+    },
+    "crc_four_bits": {
+      "body": [
+        "model_call",
+        "crc_bit",
+        [
+          [
+            "model_call",
+            "crc_bit",
+            [
+              [
+                "model_call",
+                "crc_bit",
+                [
+                  [
+                    "model_call",
+                    "crc_bit",
+                    [
+                      [
+                        "var",
+                        "s"
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ]
+      ],
+      "params": [
+        [
+          "s",
+          "U16"
+        ]
+      ]
+    }
+  },
+  "module": "board_vm_crc",
+  "ops": {
+    "crc16": {
+      "params": [
+        [
+          "data",
+          "Bytes"
+        ]
+      ],
+      "requires": [
+        "ir.core"
+      ],
+      "ret": "U16"
+    }
+  },
+  "profile": "warrant-corpus-v2",
+  "profile_sha256": "578c2fdf24743f317f02013ed0a1586a308bd76ffa7a5efbed075ea6423ceac1",
+  "schema_version": 2,
+  "spec": "code/specs/board-vm-crc.warrant",
+  "spec_sha256": "46edcc5a2e18659ee6f049ff8d1d9583c8389465b70b2f5a7e23f40d2ce32059",
+  "suites": [
+    {
+      "admit": [
+        "lit",
+        true
+      ],
+      "binders": [
+        [
+          "a",
+          {
+            "domain": {
+              "d": "bytes_n",
+              "n": 1,
+              "size": 256
+            },
+            "type": "Bytes<1>"
+          }
+        ]
+      ],
+      "body": [
+        "eq",
+        [
+          "subject_op",
+          "crc16",
+          [
+            [
+              "var",
+              "a"
+            ]
+          ]
+        ],
+        [
+          "model_call",
+          "crc16_reference",
+          [
+            [
+              "var",
+              "a"
+            ]
+          ]
+        ]
+      ],
+      "cases": 256,
+      "chunks": 1,
+      "chunks_sha256": "77927a3d4bc1f29c156f012a5c936bf8e42433f0f90825a720f963cb779737c5",
+      "claim": "crc16_singleton",
+      "demoted": [],
+      "discarded": 0,
+      "domain_label": "full",
+      "expected_calls": 256,
+      "expected_sha256": "fd4252007a6455277860d394c6acfc1ec79d1f0295ab782159cb2d49234d56d5",
+      "id": "warrant/board_vm_crc/exhaustive/crc16_singleton",
+      "inputs_sha256": "1c305225b88e2e7010693694702c0a811cf9f106d5b13fdd989a0c01429cc53a",
+      "ir_cost": 190,
+      "kind": "exhaustive",
+      "ops": [
+        "crc16"
+      ],
+      "oracle": {
+        "expected": [
+          "model_call",
+          "crc16_reference",
+          [
+            [
+              "var",
+              "a"
+            ]
+          ]
+        ],
+        "kind": "reference",
+        "subject": [
+          "subject_op",
+          "crc16",
+          [
+            [
+              "var",
+              "a"
+            ]
+          ]
+        ]
+      },
+      "product": 256,
+      "requires": [
+        "ir.core",
+        "ir.fixed"
+      ],
+      "result_type": "U16",
+      "slim_chunks": [
+        0
+      ],
+      "slim_expected_sha256": "fd4252007a6455277860d394c6acfc1ec79d1f0295ab782159cb2d49234d56d5",
+      "slim_inputs_sha256": "1c305225b88e2e7010693694702c0a811cf9f106d5b13fdd989a0c01429cc53a",
+      "stream": "warrant-stream-v2",
+      "wraps": 0
+    }
+  ],
+  "types": {}
+}

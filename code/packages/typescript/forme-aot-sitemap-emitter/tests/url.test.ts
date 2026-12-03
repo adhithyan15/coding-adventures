@@ -2,7 +2,7 @@
  * url.test.ts — normaliseBaseUrl + resolveEntryUrl.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { normaliseBaseUrl, resolveEntryUrl } from "../src/index.js";
 
 describe("normaliseBaseUrl — accepts", () => {
@@ -60,14 +60,16 @@ describe("normaliseBaseUrl — rejects", () => {
 
   it("very long invalid URL truncated in error message", () => {
     const long = "ftp://" + "x".repeat(500);
+    let caught: unknown;
     try {
       normaliseBaseUrl(long);
-      expect.fail("expected throw");
     } catch (e) {
-      const msg = (e as Error).message;
-      expect(msg).toMatch(/…/);
-      expect(msg.length).toBeLessThan(400);
+      caught = e;
     }
+    expect(caught instanceof Error).toBe(true);
+    const msg = (caught as Error).message;
+    expect(msg.includes("…")).toBe(true);
+    expect(msg.length).toBeLessThan(400);
   });
 });
 
@@ -147,26 +149,26 @@ describe("resolveEntryUrl — rejects", () => {
   });
 
   it("non-string", () => {
-    // @ts-expect-error
     expect(() => resolveEntryUrl(42, "https://b"))
       .toThrow(/non-empty/);
   });
 
   it("null", () => {
-    // @ts-expect-error
     expect(() => resolveEntryUrl(null, "https://b"))
       .toThrow(/null/);
   });
 
   it("long unsafe URL truncated in error", () => {
     const long = "javascript:" + "a".repeat(500);
+    let caught: unknown;
     try {
       resolveEntryUrl(long, "https://b");
-      expect.fail("expected throw");
     } catch (e) {
-      const msg = (e as Error).message;
-      expect(msg).toMatch(/…/);
-      expect(msg.length).toBeLessThan(400);
+      caught = e;
     }
+    expect(caught instanceof Error).toBe(true);
+    const msg = (caught as Error).message;
+    expect(msg.includes("…")).toBe(true);
+    expect(msg.length).toBeLessThan(400);
   });
 });

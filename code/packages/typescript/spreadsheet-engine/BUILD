@@ -17,6 +17,8 @@
 # without having to retrofit BUILD files onto symbolic-ir/symbolic-vm (which
 # would cascade into six existing cas-* BUILD files that under-declare their
 # own symbolic-ir prerequisite).
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
 cd ../directed-graph && npm ci --quiet
 cd ../state-machine && npm ci --quiet
 cd ../cli-builder && npm ci --quiet

@@ -1,2 +1,3 @@
+# build-tool: deps=lua/test_bootstrap
 luac -p src/coding_adventures/canonical_cbor/constants.lua src/coding_adventures/canonical_cbor/messages.lua src/coding_adventures/canonical_cbor/types.lua src/coding_adventures/canonical_cbor/codec.lua src/coding_adventures/canonical_cbor/init.lua tests/corpus.lua tests/test_canonical_cbor.lua tests/check_coverage.lua
-cd tests && busted . --verbose --pattern=test_ && lua check_coverage.lua
+cd tests && LUA_PATH="../src/?.lua;../src/?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;;" lua test_canonical_cbor.lua && LUA_PATH="../src/?.lua;../src/?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;;" lua check_coverage.lua

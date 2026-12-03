@@ -6,8 +6,7 @@ canonical fibonacci example and verify the full insight pipeline end-to-end.
 
 from __future__ import annotations
 
-import pytest
-
+from _harness import fixture
 from jit_profiling_insights import analyze
 from jit_profiling_insights.types import DispatchCost, ProfilingReport
 
@@ -46,7 +45,7 @@ class TestAnalyzeEmpty:
 class TestAnalyzeFibonacci:
     """End-to-end test with the canonical fibonacci fixture."""
 
-    @pytest.fixture
+    @fixture
     def report(self, fibonacci_fn):
         return analyze([fibonacci_fn], program_name="fibonacci")
 
@@ -99,7 +98,7 @@ class TestAnalyzeFibonacci:
 class TestAnalyzeMultiFunctions:
     """Tests with fibonacci + main to verify cross-function handling."""
 
-    @pytest.fixture
+    @fixture
     def report(self, fibonacci_fn, main_fn):
         return analyze([fibonacci_fn, main_fn], program_name="fibonacci_program")
 

@@ -65,6 +65,6 @@ The Caesar cipher has only 25 non-trivial keys, so it is trivially broken:
 ## Running the tests
 
 ```
-dart pub get
-dart test
+dart pub get --offline
+dart run test/caesar_cipher_test.dart
 ```

@@ -2,8 +2,11 @@
 
 The Java lane of the portable test framework's bootstrap layer
 ([TF00](../../../specs/TF00-portable-test-framework.md),
-[TF01](../../../specs/TF01-bootstrap-harness.md)): a deterministic PRNG and the
-Level 2 property-based testing engine of
+[TF01](../../../specs/TF01-bootstrap-harness.md),
+[TF01f](../../../specs/TF01f-java-test-bootstrap.md)): a deterministic PRNG,
+the full TF01 Level 0 bootstrap harness (`Suite`, `Ctx`, `L0Runner`, TFV v1 AST,
+Level 1 `expect(...)` matchers, and the 85-case `test-bootstrap-v1` self-corpus),
+and the Level 2 property-based testing engine of
 [VER05](../../../specs/VER05-property-engine.md), specified for Java in
 [VER05e](../../../specs/VER05e-java-pbt-engine.md). It follows the Go and Python
 lanes ([VER05d](../../../specs/VER05d-go-pbt-engine.md),
@@ -14,19 +17,37 @@ counts. It also carries the Level 2 coverage-guided fuzz engine of
 in [VER06f](../../../specs/VER06f-java-fuzz-engine.md), which conforms to the
 shared `fuzz-v1` corpus (25 cases).
 
-No third-party runtime dependencies (JDK only). JUnit 5 and JaCoCo are
-test-time only. The library performs no I/O, so `required_capabilities.json` is
-empty.
+No third-party runtime dependencies (JDK 21 only). JUnit 5 and JaCoCo are
+test-time only. The core library performs no I/O, so `required_capabilities.json`
+is empty.
 
 ## Layout
 
 | Package `com.codingadventures.testbootstrap.` | What |
 |---|---|
-| `prng` | `SplitMix64`, unsigned `bounded`, `boundedBig`, `fnv1a64`, `subSeed` |
+| `prng` | `SplitMix64`, unsigned `bounded`, `boundedBig`, `fnv1a64`, `subSeed`, `shuffleOrder` |
+| `l0` | `Suite`, `Ctx`, `L0Runner`, `RunOptions`, `Verdict`, `FailureIds` (15 IDs), `Expect`, `SelfCorpus`, `SelfCorpusRunner` |
 | `pbt` | `Gens` (generator algebra), `Shrink`, `Runner`, `Verdict`, `Options`, `FailureIds`, `Corpus` |
 | `fuzz` | `Mutate` (mutator algebra), `Bitmap`, `Fuzz` (campaign), `Handle`, `Signature`, `FailureIds`, `Corpus` |
 | `corpusjson` | strict JSON reader, value decoding, equality, `Canon` rendering |
-| `tfv` | strict TFV v1 validator |
+| `tfv` | strict TFV v1 AST (`TfvValue`, `TfvRecord`), parser (`parseFile`), canonical encoder (`encode`), `valuesEqual`, `validate` |
+
+## Level 0 Harness & Matchers
+
+```java
+import com.codingadventures.testbootstrap.l0.*;
+import com.codingadventures.testbootstrap.tfv.TfvValue;
+import static com.codingadventures.testbootstrap.l0.Expect.expect;
+
+Suite suite = new Suite();
+suite.add("math/two-plus-two", ctx ->
+    ctx.deepEqual(TfvValue.of(2 + 2), TfvValue.of(4)));
+suite.add("matchers/float-zero", ctx -> {
+    expect(-0.0d).not().toEqual(0.0d);
+    return Verdict.PASS;
+});
+int exitCode = L0Runner.runMain(suite, args); // TAP v14 on stdout; 0=pass, 1=fail/bail, 2=usage
+```
 
 ## Usage
 
@@ -105,13 +126,18 @@ Things worth knowing:
 
 ```
 cd code/packages/java/test-bootstrap
-gradle test check
+gradle --no-daemon --no-build-cache --max-workers=1 test check
+java -cp gradle-build/classes/java/main com.codingadventures.testbootstrap.l0.SelfCorpusRunner
+python3 ../../../scripts/warrant_negctl.py -- java -cp gradle-build/classes/java/main com.codingadventures.testbootstrap.l0.SelfCorpusRunner --sabotage always-pass
+python3 ../../../scripts/bootstrap_harness_conformance.py
 ```
 
-The corpus tests read `code/specs/fixtures/pbt-v1/cases.json` and
+The corpus tests read `code/specs/fixtures/test-bootstrap-v1/cases.tfv`,
+`code/specs/fixtures/pbt-v1/cases.json` and
 `code/specs/fixtures/fuzz-v1/cases.json` from the repository (never a copy), and
 the fuzz differential test reads the Go lane's committed 820-vector oracle table;
 the build fails below 95% line coverage. The independent references
+`python3 code/scripts/bootstrap_harness_conformance.py`,
 `python3 code/scripts/pbt_conformance.py` and `python3 code/scripts/fuzz_conformance.py`
 define the expected values.
 

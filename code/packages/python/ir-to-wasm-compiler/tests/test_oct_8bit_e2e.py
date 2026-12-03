@@ -32,7 +32,6 @@ validator correctly refuses Oct I/O SYSCALLs at compile time.
 """
 from __future__ import annotations
 
-import pytest
 from compiler_ir import (
     IDGenerator,
     IrImmediate,
@@ -46,7 +45,6 @@ from wasm_module_encoder import encode_module
 from wasm_runtime import WasiConfig, WasiHost, WasmRuntime
 
 from ir_to_wasm_compiler import FunctionSignature, IrToWasmCompiler, validate_for_wasm
-
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 

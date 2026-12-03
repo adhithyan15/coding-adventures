@@ -2,7 +2,7 @@
  * Tests for CMOS logic gates built from transistors.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   CMOSInverter,
   CMOSNand,
@@ -201,11 +201,21 @@ describe("CMOSXnor", () => {
   });
 });
 
+function expectRangeError(fn: () => void): void {
+  let caught: unknown;
+  try {
+    fn();
+  } catch (error) {
+    caught = error;
+  }
+  expect(caught instanceof RangeError).toBe(true);
+}
+
 describe("validateBit rejects -0", () => {
   it("every CMOS gate throws RangeError for -0", () => {
-    expect(() => new CMOSInverter().evaluateDigital(-0)).toThrow(RangeError);
-    expect(() => new CMOSNand().evaluateDigital(-0, 1)).toThrow(RangeError);
-    expect(() => new CMOSNand().evaluateDigital(1, -0)).toThrow(RangeError);
-    expect(() => new CMOSNor().evaluateDigital(-0, 0)).toThrow(RangeError);
+    expectRangeError(() => new CMOSInverter().evaluateDigital(-0));
+    expectRangeError(() => new CMOSNand().evaluateDigital(-0, 1));
+    expectRangeError(() => new CMOSNand().evaluateDigital(1, -0));
+    expectRangeError(() => new CMOSNor().evaluateDigital(-0, 0));
   });
 });
