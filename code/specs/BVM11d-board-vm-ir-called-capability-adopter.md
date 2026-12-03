@@ -1,0 +1,203 @@
+# BVM11d — Rust IR capability-classification adopter proposal
+
+**Status:** proposed; do not implement until this exact shape is accepted.
+**Base inventory:** `origin/main` at `87f689c340f263048483d63fffbf0ffa268e98e6`.
+**Roadmap contract:** BVM11 review head `79fe3ce7eeb3c419d5dd56b4988d8d1323b9f864`; this proposal depends on that roadmap being adopted.
+**Owner package:** `code/packages/rust/board-vm-ir`.
+**Evidence profile:** native Warrant WX-E `vectors`, named examples, one model-only finite lemma; no subject property/fuzz suite.
+
+This is a deliberately small first IR evidence slice under BVM11's staged
+adoption contract. It binds the existing public
+`board_vm_ir::called_capability(Op) -> Option<u16>` function. It does not
+establish evidence for parsing, decoding, validation, runtime behavior, the
+other IR exports, or the whole `Op` domain. The BVM-VER-03 queue remains open.
+
+## 1. Real subject and exact type mapping
+
+`board-vm-ir/src/lib.rs` publicly defines the 19-constructor `Op` enum and the
+free function `called_capability`. The function returns `Some(id)` for
+`CallU8(id)` and `CallU16(id)`, widening the former without changing its
+numeric value; it returns `None` for the other 17 variants. The Warrant subject
+must use this public export. It must not reimplement the match as the subject.
+
+The Warrant type declares every constructor and its payload type:
+
+```text
+variant Op = Halt | Nop | PushFalse | PushTrue
+  | PushU8(id: U8) | PushU16(id: U16) | PushU32(id: U32)
+  | PushI16(id: I16) | PushBytes(offset: U16, len: U8)
+  | Dup | Drop | Swap | Over
+  | JumpS8(id: I8) | JumpIfFalseS8(id: I8) | JumpIfTrueS8(id: I8)
+  | CallU8(id: U8) | CallU16(id: U16) | ReturnTop
+
+op called_capability(op: Op) -> Option<U16>
+```
+
+The native binding maps this exact shape to `board_vm_ir::Op`, including
+positional fields for tuple variants and named fields for `PushBytes`, and
+binds `export=called_capability`, `args=Op`, `ret=opt<u16>`, and
+`faults=flip-result-bit`. No export shim, new Warrant syntax, generator
+semantics change, or fuzz target is part of this proposal.
+
+## 2. Input domains and independent expected values
+
+Use two pinned TFV tables. A separate all-`None` table is intentionally not
+used: it would not be discriminated by the `flip-result-bit` fault and the
+native generator rejects such a non-discriminating table (W0601).
+
+| Table | Rows | Stated domain | Expected result | Probe SHA-256 |
+|---|---:|---|---|---|
+| `call_u8` | 256 | Every payload of `CallU8`, `0..=255` | `Some(U16(id))` | `b002d7963c83a627a99bb3f2678ed4cab97f1fcd955ee98460e72557a034cf6b` |
+| `call_u16` | 65,536 | Every payload of `CallU16`, `0..=65,535` | `Some(U16(id))` | `19fcc3a757e2c90430f3aad5406413f5f2e6432b56f6587717d2e464f78be858` |
+
+A standard-library-only Python fixture producer computes those rows directly
+from the declared mapping above. It must not import `board-vm-ir`, the Rust
+implementation, generated Rust, or expected values copied from a Rust test.
+It writes deterministic TFV bytes and has a `--check` mode. Pin each table's
+path, SHA-256, and row count in Warrant. The two row domains are complete for
+their named call constructors. They do not make the function exhaustive over
+all `Op` values.
+
+Represent the other 17 constructors with named Warrant examples, one example
+per variant, all expecting `None`. Use explicit payload samples at edges where
+available: `PushU8(255)`, `PushU16(65535)`, `PushU32(4294967295)`, a negative
+`PushI16`, `PushBytes(65535, 255)`, and signed jump payloads. Include two
+additional positive examples, `CallU8(255) -> Some(255)` (`narrow_call`) and
+`CallU16(256) -> Some(256)` (`wide_call`), so the example fault control is
+known to discriminate. These are named bounded points, not full payload
+domains. Keep each `None` result in an example rather than an all-`None` table.
+
+The independent oracle's complete rules are: calls return their input ID as a
+`U16`; every other constructor returns `None`. The generated tables supply the
+complete two call payload domains. The 17 examples cover the non-call
+constructors only at their written values. Report the descriptor and observed
+row counts. Do not call the whole subject input domain exhaustive or infer a
+package-wide coverage label from these rows.
+
+## 3. Model-only lemma and evidence limits
+
+The existing no-fuzz native generator requires a claim. Add exactly one
+model-only finite lemma:
+
+```text
+claim u8_widen_roundtrip:
+  forall id: U8. wrap<U8>(widen<U16>(id)) == id
+```
+
+This checks the model's fixed-width widening and wrapping over all 256 `U8`
+values. It has no subject call and earns no source evidence. Do not add a
+subject `forall`: the current native generator registers property and fuzz
+suites for quantified subject claims, and this adopter must not filter or
+zero-iteration a fuzz suite. Do not call this lemma a proof about
+`called_capability` or about any parser/validator behavior.
+
+## 4. Negative controls and real-source mutations
+
+The binding's `flip-result-bit` fault must make the real-export example suite
+fail at `narrow_call` and the native table negative-control suite fail. Both
+tables contain only `Some` outputs, so either can discriminate the fault. The
+current native manifest reports only the first table that catches it (`call_u8`);
+do not claim that this aggregated row separately controls `call_u16`. The
+example suite includes `narrow_call` and `wide_call`; its aggregate negative
+control reports the first caught example, `narrow_call`. Run the existing
+`warrant_negctl.py --expect-failure-id` judge against the exact
+`warrant/board_vm_ir/example/narrow_call` ID with the matching evidence filter
+and `flip-result-bit`. Do not add table IDs to the external judge. The separate
+CallU16 source mutant below must fail the actual `wide_call` example and
+`call_u16` table, proving that the wide result path is exercised. This mutant
+is distinct from the native adapter-fault control.
+
+Separately run bounded mutations against a temporary copy of the real
+`board-vm-ir` source with the generated harness and pinned evidence unchanged:
+
+1. **Call-result mutation:** truncate the `CallU16` result through `u8` before
+   widening it again. Require the actual mutant run to report failures in both
+   `wide_call` and `call_u16`; a compile error, stale-source refusal, or generic
+   nonzero exit is not a caught mutation.
+2. **Non-call mutation:** change only `Halt` from `None` to `Some(0)`. Require
+   the actual mutant run's manifest to mark `none_halt` as failed. This proves
+   the sampled non-call behavior reaches the real export.
+
+For each mutation, regenerate/check only the immutable evidence inputs before
+copying the package; then execute the unchanged generated harness against the
+mutated source. Compute the `warrant-src-v1` digest from the copied source and
+require it to equal the mutant run's `source_sha256` and differ from the clean
+run. Capture the observed failed test IDs and table rows from that run; never
+check in guessed pass/fail output or treat a generic failure as mutation
+detection. Use an exclusively owned system-temporary directory for source,
+target, output, and manifest. A timed-out child and its descendants must be
+terminated before cleanup. No mutation may patch the working checkout.
+
+## 5. Fresh run outputs and build integration
+
+Use the existing native generator and evidence manifest, not another verifier.
+The adopter must run `gen_evidence --check` against the current Warrant,
+bindings, and pinned fixture bytes, then execute the real package harness with
+a fresh, owned `WARRANT_EVIDENCE_OUT` directory. Repeated runs must not read a
+stale manifest or output directory. Preserve the existing manifest schema and
+record only fields it supports: source/spec digests, seed, suite outcomes,
+rows/cases, table digest/verdict, and `caught_by`. The exact-head receipt, not
+new manifest fields, records commit, pinned toolchain, commands, and observed
+domain counts.
+
+The eventual package BUILD and BUILD_windows must run fixture regeneration
+checks, Warrant generation `--check`, the generated test, the external example
+negative control, and both source mutants through a bounded fresh-output
+controller. Reuse the corrected `run_board_vm_crc_evidence.py` controller
+design: shell-free bounded child invocation, scoped environment, owned
+per-run temporary directory, timeout process-tree cleanup, and fail-closed
+manifest/TAP validation. Give the IR wrapper its own name and tests; do not
+change shared generator semantics or build a second evidence judge.
+
+Register the exact IR inputs in the Go build tool's package matcher and digest
+rules, with positive routing and lookalike negative controls. The paths include:
+
+- `code/specs/board-vm-ir.warrant`;
+- `code/specs/fixtures/board-vm-ir-v1/call-u8.tfv` and `call-u16.tfv`, the
+  independent producer, its tests, and fixture README;
+- `code/packages/rust/board-vm-ir/evidence.bindings`,
+  `tests/warrant_evidence.rs`, `tests/generated/warrant_evidence.rs`, and the
+  generated run-manifest path;
+- `code/packages/rust/board-vm-ir/BUILD`, `BUILD_windows`, and Cargo metadata;
+- the IR fresh-output controller/test, mutation controller/test, and the
+  existing `code/scripts/warrant_negctl.py` path.
+
+Do not match all of `code/specs`, all of `code/scripts`, or lookalike fixture
+paths to `board-vm-ir`. The generator package and its transitive dependencies
+remain inputs of the evidence build; describe and hash their actual dependency
+scope rather than claiming they are absent from the run.
+
+## 6. Qualification and honest scope
+
+Before calling the slice accepted, run the fixture producer/check, native
+Warrant generation `--check`, fresh debug and release evidence tests, the
+external example control, both source mutants, package BUILD and BUILD_windows,
+scoped strict Clippy and formatting, and production-source coverage with inline
+test functions excluded. Report actual analyzer commands and the scanned
+package/dependency scope. `required_capabilities.json` is a declaration, not
+an analyzer result. Measure coverage only on `board-vm-ir` production source;
+exclude generated/test code and dependencies from that denominator, with over
+80% as the floor and 95% the target. State any unavailable host/target checks
+explicitly; do not claim native AVR execution from an x86-only toolchain.
+
+This slice provides evidence only for the bound capability classifier over
+the two complete call-operand domains and the written non-call examples. The
+other `Op` operand products, bytecode module parsing, instruction decoding,
+stack/control-flow/capability validation, required-capability collection,
+error mappings, runtimes, other language lanes, and physical-board behavior
+remain open.
+
+## 7. Compatibility probe record
+
+A temporary WX-E compatibility probe on the real unchanged `board-vm-ir`
+source compiled and ran this split-table shape with the current native
+generator. It observed 24 passing TAP points: 19 examples, the 256-case
+model-only lemma, two passing tables (256 and 65,536 rows), and two negative
+controls. The temporary tables were 13,756 and 4,095,444 bytes, with the
+probe digests shown above. Its table control reports only `caught_by=call_u8`;
+the external example control reports only `caught_by=narrow_call`. Separate
+source-mutation gates for the `CallU16` and non-call arms are therefore
+required. The probe confirmed the binding shape and existing
+`flip-result-bit` support; its files, manifests, hashes, and passing results
+are scratch artifacts, not committed fixtures or accepted adopter evidence. The implementation must regenerate
+and rerun everything from the committed inputs at its own exact head.
