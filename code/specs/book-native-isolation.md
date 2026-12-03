@@ -53,3 +53,14 @@ after a successful compile and export. Remove staging on exit.
 * Existing Bash guard/compatibility and real TeX policy suites still pass.
   Compile all 23 books and run the unchanged warning baseline locally before
   considering this issue ready for publication. CI runs wait for user approval.
+
+## CI TeX dependency readiness
+
+Install `texlive-lang-arabic` in the same distribution-managed transaction as
+the other TeX packages; it supplies `bidi.sty`. Do not overlay a newer upstream
+bidi on an older LaTeX base. Before native checks, require the base, Arabic and
+XeTeX packages to be installed, log their versions, require readable regular
+TeX assets, and confirm the resolved bidi file belongs to the Arabic package.
+The existing real bilingual contents/table fixture remains the compatibility
+check; a successful filename lookup alone is insufficient. Keep the bounded
+installer, cache integrity, warning baselines and sandbox controls unchanged.
