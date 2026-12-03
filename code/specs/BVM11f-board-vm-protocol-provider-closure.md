@@ -35,10 +35,23 @@ does not substitute for this build-tool edge.
 
 `rust/warrant-grammar` remains the owner of its own source and external Warrant
 input trees, including `code/grammars/warrant` and its registered Warrant
-grammar fixtures. Their recursive tree hashes belong to the provider package
-hash; the protocol consumer receives them through the declared provider edge
-and its dependency-hash closure. Do not duplicate those provider trees as
-protocol-owned direct inputs.
+grammar fixtures. On the current base, its repository-input row lists those
+directories as paths but has no `treePaths` classification or package-hash
+dispatch through the typed-tree hasher. A path-only registry row does not
+recursively hash the directory. The implementation must route the provider
+through the existing `HashPackageWithRepositoryInputsAndTrees` mechanism and
+classify its recursive inputs as trees, coordinating the same generic
+provider-tree change already qualified on the parser branch. Its provider tree
+set is the exact four-path set: `code/grammars/warrant`,
+`code/specs/fixtures/warrant-syntax-v1`,
+`code/specs/fixtures/warrant-profile-algorithm-v1`, and
+`code/specs/fixtures/warrant-vectors-synthetic-v1`. Do not add a second
+tree-hash mechanism or broaden this set.
+
+The provider's corrected tree hashes belong to the `rust/warrant-grammar`
+package hash; the protocol consumer receives them through the declared
+provider edge and its dependency-hash closure. Do not duplicate those provider
+trees as protocol-owned direct inputs.
 
 ## 3. Required direct fixture input
 
@@ -72,13 +85,15 @@ descendants select it; and neighboring lookalike paths do not. Preserve
 language filtering and keep unrelated Rust packages unselected unless they are
 actual prerequisites.
 
-The hash regression must use the real resolved graph and prove that changing
-the `rust/warrant-grammar` package hash changes the protocol package's
-`HashDeps` result. Separately, prove that changing or adding content under the
-registered CRC fixture tree changes the protocol input hash, while a path
-outside that tree is not absorbed. These checks use the existing generic
-provider-tree hashing support; they must not add another hash format or
-registry mechanism.
+The hash regression must use the real resolved graph and prove both stages of
+the provider closure: editing a nested file under a registered Warrant grammar
+provider tree changes the actual `rust/warrant-grammar` package hash, and that
+updated provider hash changes the protocol package's `HashDeps` result. A
+synthetic provider-hash change alone is insufficient. Separately, prove that
+changing or adding content under the registered CRC fixture tree changes the
+protocol input hash, while a path outside that tree is not absorbed. These
+checks use the existing generic provider-tree hashing support; they must not
+add another hash format or registry mechanism.
 
 ## 5. Evidence boundary
 
