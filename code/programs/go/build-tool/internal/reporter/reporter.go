@@ -21,6 +21,8 @@
 package reporter
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"os"
@@ -180,4 +182,65 @@ func PrintReport(results map[string]executor.BuildResult, w io.Writer) {
 	}
 	report := FormatReport(results)
 	fmt.Fprint(w, report)
+}
+
+// PrintSelectedSuccessOutput writes the captured output for one selected,
+// successfully built package. It is opt-in so the default report remains
+// unchanged. Both streams go to the same writer as the report; section
+// boundaries are outside the captured payload bytes.
+func PrintSelectedSuccessOutput(results map[string]executor.BuildResult, packageName string, w io.Writer) {
+	printSelectedSuccessOutput(results, packageName, w, os.Getenv("GITHUB_ACTIONS") == "true", rand.Reader)
+}
+
+func printSelectedSuccessOutput(results map[string]executor.BuildResult, packageName string, w io.Writer, githubActions bool, random io.Reader) {
+	if packageName == "" {
+		return
+	}
+	result, ok := results[packageName]
+	if !ok || result.Status != "built" {
+		return
+	}
+	if w == nil {
+		w = os.Stdout
+	}
+	if githubActions {
+		token, err := githubActionsStopToken(random)
+		if err != nil {
+			fmt.Fprintln(w, "Selected successful output suppressed: could not create a GitHub Actions log guard.")
+			return
+		}
+		if _, err := fmt.Fprintf(w, "::stop-commands::%s\n", token); err != nil {
+			return
+		}
+		fmt.Fprintf(w, "--- SUCCESS OUTPUT: %s stdout ---\n", packageName)
+		writePayloadSection(w, result.Stdout)
+		fmt.Fprintf(w, "--- SUCCESS OUTPUT: %s stderr ---\n", packageName)
+		writePayloadSection(w, result.Stderr)
+		fmt.Fprintf(w, "::%s::\n", token)
+		return
+	}
+
+	fmt.Fprintf(w, "\n--- SUCCESS OUTPUT: %s stdout ---\n", packageName)
+	writePayloadSection(w, result.Stdout)
+	fmt.Fprintf(w, "--- SUCCESS OUTPUT: %s stderr ---\n", packageName)
+	writePayloadSection(w, result.Stderr)
+}
+
+// writePayloadSection writes payload without trimming or normalizing it, then
+// adds a separator newline when needed so the following header starts cleanly.
+func writePayloadSection(w io.Writer, payload string) {
+	_, _ = io.WriteString(w, payload)
+	if !strings.HasSuffix(payload, "\n") {
+		_, _ = io.WriteString(w, "\n")
+	}
+}
+
+// githubActionsStopToken returns a 128-bit opaque token for the workflow
+// command stop/resume protocol. Callers must not fall back to a fixed token.
+func githubActionsStopToken(random io.Reader) (string, error) {
+	var raw [16]byte
+	if _, err := io.ReadFull(random, raw[:]); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(raw[:]), nil
 }

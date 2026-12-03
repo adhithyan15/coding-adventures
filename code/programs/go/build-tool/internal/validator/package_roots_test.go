@@ -2,10 +2,12 @@ package validator
 
 import (
 	"encoding/json"
+	"math/rand"
 	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"sort"
 	"strings"
 	"testing"
 
@@ -77,7 +79,7 @@ func TestOrphanPackageRootSnapshotPinsGeneratedRegistry(t *testing.T) {
 	if _, err := ValidateOrphanPackageRootSnapshot(snapshot); err == nil || !strings.Contains(err.Error(), "does not pin") {
 		t.Fatalf("expected digest mismatch, got %v", err)
 	}
-	if hasher.SourceInputRegistryDigest() != "4b695e89c165297a539091b9e74b60a3be0fd6b056c13fb36d66cdc696e7a1d2" {
+	if hasher.SourceInputRegistryDigest() != "63c460690782885e03c2d1c8cb4dd1b9b74e5d72bf6a8497bc2217a5dca8cac7" {
 		t.Fatalf("unexpected generated registry digest %s", hasher.SourceInputRegistryDigest())
 	}
 }
@@ -340,4 +342,206 @@ func jsonEqual(left, right any) bool {
 	leftJSON, leftErr := json.Marshal(left)
 	rightJSON, rightErr := json.Marshal(right)
 	return leftErr == nil && rightErr == nil && string(leftJSON) == string(rightJSON)
+}
+
+func TestClosestPackageBuildIndexMatchesHistoricalScanAndSort(t *testing.T) {
+	cases := []struct {
+		name      string
+		rootPath  string
+		builds    []OrphanPackageBuildFile
+		wantRun   string
+		wantEmpty string
+	}{
+		{
+			name:     "same-directory build name rank and sibling prefix",
+			rootPath: "code/packages/python/alpha",
+			builds: []OrphanPackageBuildFile{
+				{Path: "code/packages/python/alpha-neighbor/BUILD", State: "runnable"},
+				{Path: "code/packages/python/alpha/BUILD", State: "empty"},
+				{Path: "code/packages/python/alpha/BUILD_mac", State: "runnable"},
+				{Path: "code/packages/python/alpha/BUILD_linux", State: "runnable"},
+				{Path: "code/packages/python/alpha/BUILD_mac_and_linux", State: "runnable"},
+				{Path: "code/packages/python/alpha/BUILD_windows", State: "runnable"},
+			},
+			wantRun:   "code/packages/python/alpha/BUILD_windows",
+			wantEmpty: "code/packages/python/alpha/BUILD",
+		},
+		{
+			name:     "near empty front does not hide farther runnable front",
+			rootPath: "code/packages/python/alpha",
+			builds: []OrphanPackageBuildFile{
+				{Path: "code/packages/python/BUILD_linux", State: "runnable"},
+				{Path: "code/packages/python/alpha/BUILD", State: "empty"},
+			},
+			wantRun:   "code/packages/python/BUILD_linux",
+			wantEmpty: "code/packages/python/alpha/BUILD",
+		},
+		{
+			name:     "near runnable front does not hide farther empty front",
+			rootPath: "code/packages/python/beta",
+			builds: []OrphanPackageBuildFile{
+				{Path: "code/packages/BUILD", State: "empty"},
+				{Path: "code/packages/python/BUILD_mac", State: "empty"},
+				{Path: "code/packages/python/beta/BUILD_windows", State: "runnable"},
+			},
+			wantRun:   "code/packages/python/beta/BUILD_windows",
+			wantEmpty: "code/packages/python/BUILD_mac",
+		},
+		{
+			name:     "code directory is an inclusive ancestor",
+			rootPath: "code/packages/python/gamma",
+			builds: []OrphanPackageBuildFile{
+				{Path: "code/BUILD", State: "runnable"},
+				{Path: "code/packages/BUILD_windows", State: "empty"},
+			},
+			wantRun:   "code/BUILD",
+			wantEmpty: "code/packages/BUILD_windows",
+		},
+		{
+			name:     "sibling prefix is not an ancestor",
+			rootPath: "code/packages/python/gamma",
+			builds: []OrphanPackageBuildFile{
+				{Path: "code/packages/python/gamma-extra/BUILD", State: "runnable"},
+			},
+		},
+		{
+			name:     "ancestor keys are byte exact",
+			rootPath: "code/packages/python/gamma",
+			builds: []OrphanPackageBuildFile{
+				{Path: "code/packages/Python/BUILD", State: "runnable"},
+			},
+		},
+	}
+
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			builds := append([]OrphanPackageBuildFile(nil), testCase.builds...)
+			sort.Slice(builds, func(i, j int) bool { return builds[i].Path < builds[j].Path })
+			snapshot := OrphanPackageRootSnapshot{
+				RegistrySHA256: hasher.SourceInputRegistryDigest(),
+				Roots: []OrphanPackageRoot{{
+					Path: testCase.rootPath, Language: "python", Kind: "package",
+					SourceEvidence: testCase.rootPath + "/demo.py",
+				}},
+				BuildFiles: builds,
+			}
+			if err := validatePackageRootSnapshotShape(snapshot); err != nil {
+				t.Fatalf("test fixture is not a valid sorted snapshot: %v", err)
+			}
+
+			compare := func(buildRows []OrphanPackageBuildFile) {
+				t.Helper()
+				index := indexPackageRootBuildFiles(buildRows)
+				for _, state := range []string{"runnable", "empty"} {
+					want := closestPackageBuildScanSortReference(testCase.rootPath, buildRows, state)
+					got := closestPackageBuild(testCase.rootPath, index, state)
+					if !reflect.DeepEqual(got, want) {
+						t.Fatalf("closest %s front = %#v, historical scan/sort = %#v", state, got, want)
+					}
+				}
+			}
+			compare(snapshot.BuildFiles)
+
+			// The public snapshot is sorted, but the private index should not
+			// accidentally depend on insertion order if its builder is reused.
+			for seed := int64(0); seed < 5; seed++ {
+				permuted := append([]OrphanPackageBuildFile(nil), snapshot.BuildFiles...)
+				rand.New(rand.NewSource(seed)).Shuffle(len(permuted), func(i, j int) {
+					permuted[i], permuted[j] = permuted[j], permuted[i]
+				})
+				compare(permuted)
+			}
+
+			for _, selection := range []struct {
+				state    string
+				expected string
+			}{
+				{state: "runnable", expected: testCase.wantRun},
+				{state: "empty", expected: testCase.wantEmpty},
+			} {
+				got := closestPackageBuild(testCase.rootPath, indexPackageRootBuildFiles(snapshot.BuildFiles), selection.state)
+				if selection.expected == "" {
+					if got != nil {
+						t.Fatalf("closest %s front = %#v, want none", selection.state, got)
+					}
+				} else if got == nil || got.Path != selection.expected {
+					t.Fatalf("closest %s front = %#v, want path %q", selection.state, got, selection.expected)
+				}
+			}
+		})
+	}
+}
+
+func TestValidateOrphanPackageRootSnapshotLeavesInputAndDiagnosticsStable(t *testing.T) {
+	snapshot := OrphanPackageRootSnapshot{
+		RegistrySHA256: hasher.SourceInputRegistryDigest(),
+		Roots: []OrphanPackageRoot{
+			{Path: "code/packages/python/alpha", Language: "python", Kind: "package", SourceEvidence: "code/packages/python/alpha/demo.py"},
+			{Path: "code/packages/python/beta", Language: "python", Kind: "package", SourceEvidence: "code/packages/python/beta/demo.py"},
+			{Path: "code/packages/python/gamma", Language: "python", Kind: "package", SourceEvidence: "code/packages/python/gamma/demo.py"},
+		},
+		BuildFiles: []OrphanPackageBuildFile{
+			{Path: "code/packages/python/alpha/BUILD", State: "empty"},
+			{Path: "code/packages/python/alpha/BUILD_mac", State: "runnable"},
+			{Path: "code/packages/python/alpha/BUILD_windows", State: "runnable"},
+			{Path: "code/packages/python/gamma/BUILD", State: "empty"},
+			{Path: "code/packages/python/gamma/BUILD_windows", State: "empty"},
+		},
+	}
+	before := snapshot
+	before.Roots = append([]OrphanPackageRoot(nil), snapshot.Roots...)
+	before.BuildFiles = append([]OrphanPackageBuildFile(nil), snapshot.BuildFiles...)
+	before.Exemptions = append([]OrphanPackageExemption(nil), snapshot.Exemptions...)
+
+	result, err := ValidateOrphanPackageRootSnapshot(snapshot)
+	if err != nil {
+		t.Fatalf("validate snapshot: %v", err)
+	}
+	if result.Valid || !reflect.DeepEqual(result.DiagnosticCodes, []string{
+		"ORPHAN_PACKAGE_ROOT_EMPTY_BUILD", "ORPHAN_PACKAGE_ROOT_UNLISTED",
+	}) {
+		t.Fatalf("diagnostic codes = %#v, valid=%t", result.DiagnosticCodes, result.Valid)
+	}
+	if len(result.Diagnostics) != 2 ||
+		result.Diagnostics[0].Path != "code/packages/python/gamma" ||
+		result.Diagnostics[0].Details["build_path"] != "code/packages/python/gamma/BUILD" ||
+		result.Diagnostics[1].Path != "code/packages/python/beta" {
+		t.Fatalf("diagnostics = %#v", result.Diagnostics)
+	}
+	if !reflect.DeepEqual(snapshot, before) {
+		t.Fatal("validator mutated caller-owned snapshot rows")
+	}
+}
+
+// closestPackageBuildScanSortReference is the pre-index selection algorithm.
+// Keep it as an independent differential oracle for the package-local index.
+func closestPackageBuildScanSortReference(rootPath string, builds []OrphanPackageBuildFile, state string) *OrphanPackageBuildFile {
+	var candidates []OrphanPackageBuildFile
+	for _, build := range builds {
+		if build.State != state {
+			continue
+		}
+		parent := strings.TrimSuffix(build.Path, "/"+filepath.Base(filepath.FromSlash(build.Path)))
+		if rootPath == parent || strings.HasPrefix(rootPath, parent+"/") {
+			candidates = append(candidates, build)
+		}
+	}
+	sort.Slice(candidates, func(i, j int) bool {
+		leftParent := strings.TrimSuffix(candidates[i].Path, "/"+filepath.Base(filepath.FromSlash(candidates[i].Path)))
+		rightParent := strings.TrimSuffix(candidates[j].Path, "/"+filepath.Base(filepath.FromSlash(candidates[j].Path)))
+		if strings.Count(leftParent, "/") != strings.Count(rightParent, "/") {
+			return strings.Count(leftParent, "/") > strings.Count(rightParent, "/")
+		}
+		leftRank := buildNameRank(filepath.Base(filepath.FromSlash(candidates[i].Path)))
+		rightRank := buildNameRank(filepath.Base(filepath.FromSlash(candidates[j].Path)))
+		if leftRank != rightRank {
+			return leftRank < rightRank
+		}
+		return candidates[i].Path < candidates[j].Path
+	})
+	if len(candidates) == 0 {
+		return nil
+	}
+	result := candidates[0]
+	return &result
 }

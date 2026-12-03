@@ -23,7 +23,7 @@
  * continue to resolve without source change.
  */
 
-import type { Matrix, MatrixBackend } from "../matrix";
+import type { Matrix, MatrixBackend } from "../matrix.js";
 
 /**
  * Pure-TypeScript `CpuMatrixBackend`.  Identical to the

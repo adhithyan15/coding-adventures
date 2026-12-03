@@ -7,7 +7,7 @@
  * so any unintended bump is caught in code review.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   KERNEL_API_VERSION,
   KINDS,
@@ -46,10 +46,17 @@ describe("KINDS", () => {
   });
 
   it("is frozen at runtime — push/splice throw rather than corrupt", () => {
-    expect(() => {
+    let caught: unknown;
+    let threw = false;
+    try {
       // @ts-expect-error — KINDS is readonly at the type level.
       KINDS.push("Bogus");
-    }).toThrow(TypeError);
+    } catch (err) {
+      threw = true;
+      caught = err;
+    }
+    expect(threw).toBe(true);
+    expect(caught instanceof TypeError).toBe(true);
     expect(KINDS.length).toBe(14);
   });
 });
@@ -68,7 +75,7 @@ describe("Kinds canonical descriptors", () => {
 
   it("uses semver-compatible version strings", () => {
     for (const key of Object.keys(Kinds) as Array<keyof typeof Kinds>) {
-      expect(Kinds[key].version).toMatch(/^\d+\.\d+(\.\d+)?$/);
+      expect(/^\d+\.\d+(\.\d+)?$/.test(Kinds[key].version)).toBe(true);
     }
   });
 
@@ -118,7 +125,7 @@ describe("KindName", () => {
 
   it("accepts ext:-prefixed extension names", () => {
     const a: KindName = "ext:youtube-embed";
-    expect(a).toMatch(/^ext:/);
+    expect(/^ext:/.test(a)).toBe(true);
   });
 
   it("rejects arbitrary strings without ext: prefix at compile time", () => {

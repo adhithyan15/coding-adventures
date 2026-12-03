@@ -1,5 +1,7 @@
+import 'dart:io';
+
+import 'package:coding_adventures_test_bootstrap/test_bootstrap.dart';
 import 'package:coding_adventures_trig/trig.dart' as trig;
-import 'package:test/test.dart';
 
 import '../../../../specs/fixtures/phy00-phy01-v1/dart/generated_cases.dart';
 import '../../../../specs/fixtures/phy00-phy01-v1/dart/validated_fixture_loader.dart';
@@ -58,49 +60,60 @@ void expectValue(double actual, Map<String, dynamic> expected) {
   switch (comparison['kind']) {
     case 'exact':
       if (expectedValue.isNaN) {
-        expect(actual.isNaN, isTrue);
+        expect(actual.isNaN).toBeTruthy();
       } else if (expectedValue == 0.0) {
-        expect(actual, 0.0);
-        expect(actual.isNegative, expectedValue.isNegative);
+        expect(actual == 0.0).toBeTruthy();
+        expect(actual.isNegative).toBe(expectedValue.isNegative);
       } else {
-        expect(actual, expectedValue);
+        expect(actual).toBe(expectedValue);
       }
       return;
     case 'absolute':
       final tolerance = double.parse(comparison['tolerance'] as String);
-      expect((actual - expectedValue).abs(), lessThanOrEqualTo(tolerance));
+      expect((actual - expectedValue).abs() <= tolerance).toBeTruthy();
       return;
     case 'relative':
       final tolerance = double.parse(comparison['tolerance'] as String);
       expect(
-        (actual - expectedValue).abs(),
-        lessThanOrEqualTo(tolerance * expectedValue.abs()),
-      );
+        (actual - expectedValue).abs() <= tolerance * expectedValue.abs(),
+      ).toBeTruthy();
       return;
     default:
       throw StateError('unknown comparison: ${comparison['kind']}');
   }
 }
 
-void main() {
+void _expectThrowsArgumentError(void Function() body) {
+  try {
+    body();
+  } on ArgumentError {
+    return;
+  }
+  throw BootstrapAssertionError('expected ArgumentError to be thrown');
+}
+
+Future<void> main(List<String> args) async {
   final document = decodeValidatedFixture(
     phy00TrigFixtureBase64,
     expectedSuite: 'phy00-trig',
   );
   final fixtureCases = document['cases'] as List;
 
-  group('PHY00 language-neutral conformance corpus', () {
-    for (final entry in fixtureCases) {
-      final fixtureCase = entry as Map<String, dynamic>;
-      test(fixtureCase['id'] as String, () {
-        final expected = fixtureCase['expected'] as Map<String, dynamic>;
-        if (expected['outcome'] == 'error') {
-          expect(() => evaluateCase(fixtureCase), throwsArgumentError);
-          return;
-        }
-        expect(expected['outcome'], 'value');
-        expectValue(evaluateCase(fixtureCase), expected);
-      });
-    }
-  });
+  final suite = Suite();
+  for (final entry in fixtureCases) {
+    final fixtureCase = entry as Map<String, dynamic>;
+    final id = fixtureCase['id'] as String;
+    suite.add('phy00/$id', (_) {
+      final expected = fixtureCase['expected'] as Map<String, dynamic>;
+      if (expected['outcome'] == 'error') {
+        _expectThrowsArgumentError(() => evaluateCase(fixtureCase));
+        return const Pass();
+      }
+      expect(expected['outcome']).toBe('value');
+      expectValue(evaluateCase(fixtureCase), expected);
+      return const Pass();
+    });
+  }
+
+  exitCode = await runMain(suite, args);
 }

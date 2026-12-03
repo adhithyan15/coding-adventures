@@ -32,6 +32,7 @@
 //! |---|---|
 //! | `CK11` | a contract with `sat = "model"`: the BUILD lane line, a well-formed `warrant/lemmas.sat` covering every lemma, none ran = fail |
 //! | `CC12` | an implementation makes no SAT claim (`vos.toml`, BUILD or `warrant/`) |
+//! | `CC13` | every component kind has a root arithmetic-side-effects lint with no scoped waiver |
 //! | `GD01`..`GD05` | the inputs: part admission, `contract.vos`, tier files, claim-only obligations, `vos.toml` |
 //! | `CD01` | the document exists and its marker skeleton parses |
 //! | `CD02` | each marker digest equals the digest of its block |
@@ -66,5 +67,5 @@ pub use build_gen::gen_build;
 pub use component::check_component;
 pub use contract_check::{check_contract, gen_contract};
 pub use error::{Finding, NoVerdict};
-pub use ops::{check_doc, gen_doc, Outcome};
+pub use ops::{check_doc, clear_evidence, gen_doc, Outcome};
 pub use publish::check_publish;

@@ -42,7 +42,31 @@ var (
 // Admit applies one detached physical observation to the append prefix. Every
 // refusal returns the exact prior value and a zero outcome.
 func Admit(before Progress, slot ftlmetadatarecordslot.Observation) (Progress, Outcome, error) {
-	switch slot.State {
+	return admitPhysical(before, slot.State, func(cursor ftlmetadatareplayorder.Cursor) (ftlmetadatareplayorder.Cursor, ftlmetadatareplayorder.Outcome, error) {
+		return ftlmetadatareplayorder.Admit(cursor, slot)
+	})
+}
+
+// AdmitValidatedFrame applies a classified physical slot and an exact canonical
+// frame. The caller owns family validity and committed provenance. Frame bytes
+// are ignored for erased and spent states. For committed slots, physical-prefix
+// refusals precede replay-rank validation and lower replay errors are unchanged.
+func AdmitValidatedFrame(
+	before Progress,
+	state ftlmappingrecordpage.SlotState,
+	frame [52]byte,
+) (Progress, Outcome, error) {
+	return admitPhysical(before, state, func(cursor ftlmetadatareplayorder.Cursor) (ftlmetadatareplayorder.Cursor, ftlmetadatareplayorder.Outcome, error) {
+		return ftlmetadatareplayorder.AdmitValidatedFrame(cursor, frame)
+	})
+}
+
+func admitPhysical(
+	before Progress,
+	state ftlmappingrecordpage.SlotState,
+	admitCommitted func(ftlmetadatareplayorder.Cursor) (ftlmetadatareplayorder.Cursor, ftlmetadatareplayorder.Outcome, error),
+) (Progress, Outcome, error) {
+	switch state {
 	case ftlmappingrecordpage.Erased:
 		if before.SeenErased {
 			return before, ErasedTail, nil
@@ -59,7 +83,7 @@ func Admit(before Progress, slot ftlmetadatarecordslot.Observation) (Progress, O
 		if before.SeenErased {
 			return before, 0, ErrAppendPosition
 		}
-		next, replayOutcome, err := ftlmetadatareplayorder.Admit(before.Cursor, slot)
+		next, replayOutcome, err := admitCommitted(before.Cursor)
 		if err != nil {
 			return before, 0, err
 		}

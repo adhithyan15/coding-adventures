@@ -5,7 +5,7 @@
  * against known physical behavior of triode vacuum tubes.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   triodePlateCurrent,
   isConducting,

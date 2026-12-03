@@ -18,6 +18,7 @@ defmodule Fx do
   end
 
   def fixture_path(name \\ "cases.json"), do: Path.join([repo_root(), "code/specs/fixtures/pbt-v1", name])
+  def test_bootstrap_path(name \\ "cases.tfv"), do: Path.join([repo_root(), "code/specs/fixtures/test-bootstrap-v1", name])
   def raw, do: File.read!(fixture_path())
   # A fresh, independent parse of the committed corpus.
   def cases, do: Corpus.parse(raw())

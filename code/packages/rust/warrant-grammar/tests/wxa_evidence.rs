@@ -106,7 +106,10 @@ mod harness {
             (u8::from(!d.is_empty()), d.len())
         }
         pub fn blob(a: u8) -> Blob {
-            Blob { tag: a, data: vec![a] }
+            Blob {
+                tag: a,
+                data: vec![a],
+            }
         }
         pub fn tok(a: u8, b: u8) -> Tok {
             match (a == 0, b == 0) {
@@ -162,11 +165,7 @@ mod harness {
     }
 
     /// The composite-aware shrinker (`true` from `prop` means the property holds).
-    pub fn shrink_env(
-        tys: &[Ty],
-        cand: Vec<V>,
-        prop: &dyn Fn(&Vec<V>) -> bool,
-    ) -> (Vec<V>, usize) {
+    pub fn shrink_env(tys: &[Ty], cand: Vec<V>, prop: &dyn Fn(&Vec<V>) -> bool) -> (Vec<V>, usize) {
         shrink_comp(tys, cand, prop)
     }
 
@@ -212,8 +211,14 @@ mod harness {
                 CLAIM_COMPOSITE_BINDER_DOMAINS_TYS,
                 CLAIM_COMPOSITE_BINDER_DOMAINS_NAMES,
             ),
-            "area_matches_the_model" => (CLAIM_AREA_MATCHES_THE_MODEL_TYS, CLAIM_AREA_MATCHES_THE_MODEL_NAMES),
-            "order_on_a_tuple_binder" => (CLAIM_ORDER_ON_A_TUPLE_BINDER_TYS, CLAIM_ORDER_ON_A_TUPLE_BINDER_NAMES),
+            "area_matches_the_model" => (
+                CLAIM_AREA_MATCHES_THE_MODEL_TYS,
+                CLAIM_AREA_MATCHES_THE_MODEL_NAMES,
+            ),
+            "order_on_a_tuple_binder" => (
+                CLAIM_ORDER_ON_A_TUPLE_BINDER_TYS,
+                CLAIM_ORDER_ON_A_TUPLE_BINDER_NAMES,
+            ),
             other => panic!("no claim {other}"),
         }
     }
@@ -244,11 +249,7 @@ const U8T: Ty = Ty::Fx(F::U8);
 const U16E: Ty = Ty::FxEdge(F::U16);
 const SHAPE: Ty = Ty::Data(
     "Shape",
-    &[
-        ("Circle", &[U8T]),
-        ("Rect", &[U8T, U8T]),
-        ("Empty", &[]),
-    ],
+    &[("Circle", &[U8T]), ("Rect", &[U8T, U8T]), ("Empty", &[])],
 );
 
 // ---------------------------------------------------------------------------
@@ -315,7 +316,10 @@ fn run_suite_and_manifest() -> String {
         .expect("run");
     std::panic::set_hook(previous);
     assert_eq!(summary.failed, 0);
-    let out = std::env::temp_dir().join(format!("wxa_manifest_{}.json", std::process::id()));
+    let out = std::env::temp_dir()
+        .canonicalize()
+        .expect("canonical temp directory")
+        .join(format!("wxa_manifest_{}.json", std::process::id()));
     std::env::set_var("WARRANT_EVIDENCE_OUT", &out);
     harness::write_manifest_for(&outcomes);
     std::env::remove_var("WARRANT_EVIDENCE_OUT");
@@ -386,21 +390,14 @@ fn domain_sizes_equal_the_formulas() {
     // A variant is the concatenation of its constructors' products.
     let v = Ty::Data(
         "S",
-        &[
-            ("A", &[Ty::Bool]),
-            ("B", &[Ty::Bool, Ty::Bool]),
-            ("C", &[]),
-        ],
+        &[("A", &[Ty::Bool]), ("B", &[Ty::Bool, Ty::Bool]), ("C", &[])],
     );
     assert_eq!(harness::domain_size(v), Some(2 + 4 + 1));
     let d = harness::domain(v);
     let names: Vec<(usize, Vec<bool>)> = d
         .iter()
         .map(|x| match x {
-            V::Con("S", i, _, fs) => (
-                *i,
-                fs.iter().map(|f| matches!(f, V::Bool(true))).collect(),
-            ),
+            V::Con("S", i, _, fs) => (*i, fs.iter().map(|f| matches!(f, V::Bool(true))).collect()),
             other => panic!("{other:?}"),
         })
         .collect();
@@ -532,7 +529,10 @@ fn byte_budgets_multiply_size_by_the_per_element_cost() {
     );
     // A record with a Bytes field costs the payload per element.
     let rec = Ty::Data("R", &[("R", &[Ty::Bytes, Ty::Bool])]);
-    assert_eq!(harness::domain_bytes(rec), Some(347 * 2 * (o + (o + 8) + o)));
+    assert_eq!(
+        harness::domain_bytes(rec),
+        Some(347 * 2 * (o + (o + 8) + o))
+    );
     // The budget check refuses a product that is over either budget before
     // anything is materialised, including a composite whose size overflows.
     assert!(harness::within_budget(&[Ty::Tuple(&[U8T, U8T])]));
@@ -718,9 +718,11 @@ fn shrinkers_work_componentwise_and_prefer_earlier_constructors() {
     // Result: the Ok payload shrinks.
     let res = Ty::Res(&U8T, &["X"]);
     let ok9 = V::Ok(Box::new(V::Fixed(F::U8, 9)));
-    let (shrunk, _) = harness::shrink_env(&[res], vec![ok9], &|e: &Vec<V>| {
-        !matches!(&e[0], V::Ok(x) if x.int() >= 2)
-    });
+    let (shrunk, _) = harness::shrink_env(
+        &[res],
+        vec![ok9],
+        &|e: &Vec<V>| !matches!(&e[0], V::Ok(x) if x.int() >= 2),
+    );
     assert_eq!(shrunk, vec![V::Ok(Box::new(V::Fixed(F::U8, 2)))]);
     // A list shrinks toward [], then loses elements, then shrinks them.
     let list = Ty::List(&U8T);
@@ -757,7 +759,9 @@ fn shrinkers_work_componentwise_and_prefer_earlier_constructors() {
 fn the_attack_switch_is_validated() {
     let ops: Vec<&str> = vec!["normalize", "blob"];
     // The generated list names every operation the bindings declare.
-    assert!(harness::harness_ops().contains(&"normalize") && harness::harness_ops().contains(&"blob"));
+    assert!(
+        harness::harness_ops().contains(&"normalize") && harness::harness_ops().contains(&"blob")
+    );
     assert!(harness::attack_check(None, None, &ops).is_ok());
     assert!(harness::attack_check(Some("normalize"), Some("field-flip"), &ops).is_ok());
     // Set without a fault: refused, not silently the honest suite.
@@ -786,7 +790,10 @@ fn each_fault_rewrites_exactly_what_the_specification_says() {
         harness::drop_consumed(V::Opt(Some(Box::new(pair(fx(5), fx(9)))))),
         V::Opt(Some(Box::new(pair(fx(5), fx(0)))))
     );
-    assert_eq!(harness::drop_consumed(V::Err("X".into())), V::Err("X".into()));
+    assert_eq!(
+        harness::drop_consumed(V::Err("X".into())),
+        V::Err("X".into())
+    );
     // off-by-one-consumed: +1 on an even second component, -1 on an odd one.
     assert_eq!(
         harness::off_by_one(pair(fx(5), V::Int(0))),
@@ -836,7 +843,10 @@ fn each_fault_rewrites_exactly_what_the_specification_says() {
     assert_ne!(harness::field_flip(zero.clone()), harness::field_zero(zero));
     // A plain Int (the numeric tower) flips too, a negative one by two's complement.
     let neg = V::Con("R", 0, "R", vec![V::Int(-1)]);
-    assert_eq!(harness::field_flip(neg), V::Con("R", 0, "R", vec![V::Int(-2)]));
+    assert_eq!(
+        harness::field_flip(neg),
+        V::Con("R", 0, "R", vec![V::Int(-2)])
+    );
     // field-flip-last (VOS-039c): the LAST numeric field flips and the first is untouched,
     // flipping twice restores the record, and a zero field is not inert.
     let span = V::Con("Span", 0, "Span", vec![V::Bool(true), fx(4), fx(0)]);
@@ -844,7 +854,10 @@ fn each_fault_rewrites_exactly_what_the_specification_says() {
         harness::field_flip_last(span.clone()),
         V::Con("Span", 0, "Span", vec![V::Bool(true), fx(4), fx(1)])
     );
-    assert_eq!(harness::field_flip_last(harness::field_flip_last(span.clone())), span);
+    assert_eq!(
+        harness::field_flip_last(harness::field_flip_last(span.clone())),
+        span
+    );
     // A record whose only numeric field comes first is flipped there (the same field as `field-flip`).
     let solo = V::Con("R", 0, "R", vec![V::Int(6), V::Bool(false)]);
     assert_eq!(
@@ -1133,7 +1146,10 @@ fn composites_are_rescued_exactly_when_every_component_is_enumerable() {
     assert!(harness::exact(Ty::Opt(&Ty::Fx(F::U8))));
     assert!(!harness::exact(Ty::Opt(&Ty::Fx(F::U64))));
     assert!(harness::exact(Ty::Res(&Ty::Bool, &["E"])));
-    assert!(harness::exact(Ty::Data("D", &[("A", &[Ty::Bool]), ("B", &[])])));
+    assert!(harness::exact(Ty::Data(
+        "D",
+        &[("A", &[Ty::Bool]), ("B", &[])]
+    )));
     assert!(!harness::exact(Ty::Data("D", &[("A", &[Ty::Bytes])])));
     assert!(!harness::exact(Ty::List(&Ty::Bool)));
 }

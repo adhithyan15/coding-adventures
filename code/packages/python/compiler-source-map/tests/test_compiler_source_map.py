@@ -17,7 +17,17 @@ Tests cover:
 
 from __future__ import annotations
 
-import pytest
+from collections.abc import Callable
+from typing import Any
+
+from coding_adventures_test_bootstrap import (
+    PASS,
+    Ctx,
+    HarnessVerdict,
+    Suite,
+    expect,
+    run_main,
+)
 
 from compiler_source_map import (
     AstToIr,
@@ -31,7 +41,6 @@ from compiler_source_map import (
     SourceToAst,
     SourceToAstEntry,
 )
-
 
 # =============================================================================
 # Test helpers
@@ -132,8 +141,7 @@ class TestSourcePosition:
     def test_frozen(self) -> None:
         """SourcePosition is immutable (frozen dataclass)."""
         pos = SourcePosition("a.bf", 1, 1, 1)
-        with pytest.raises(Exception):
-            pos.line = 2  # type: ignore[misc]
+        expect(lambda: setattr(pos, "line", 2)).to_raise(Exception)
 
     def test_hashable(self) -> None:
         """SourcePosition is hashable and can be used in sets."""
@@ -684,3 +692,35 @@ class TestOptimizerDeletion:
 
         results = chain.source_to_mc(SourcePosition("t.bf", 1, 1, 1))
         assert results is None
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test method to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all compiler_source_map tests into a deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("Test") and isinstance(obj, type):
+            for method_name, member in obj.__dict__.items():
+                if method_name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, m: str = method_name) -> None:
+                        getattr(cls(), m)()
+
+                    suite.add(f"{obj.__name__}.{method_name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

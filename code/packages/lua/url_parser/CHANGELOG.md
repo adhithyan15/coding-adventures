@@ -2,6 +2,10 @@
 
 All notable changes to this package will be documented in this file.
 
+## [Unreleased]
+
+- Migrate tests off external `busted` onto `coding_adventures.test_bootstrap` (`Harness.Suite`, `Expect.expect`, TAP v14), updating `BUILD` and `BUILD_windows`.
+
 ## [0.1.0] - 2026-04-12
 
 ### Added

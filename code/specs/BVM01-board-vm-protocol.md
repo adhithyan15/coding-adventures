@@ -142,6 +142,23 @@ the outstanding request id. A response whose transport-reported byte count is
 larger than the provided response buffer is rejected before slicing or frame
 decoding. Each failure is surfaced as a typed client error.
 
+### Board request admission
+
+A board admits a frame to command dispatch only when its `request_id` is
+nonzero, neither `is_response` nor `is_error_response` is set, and the message
+type is host-to-board or bidirectional. The board-only message types are
+`HELLO_ACK`, `CAPS_REPORT`, `RUN_REPORT`, `STATE_REPORT`, `EVENT`, `LOG`, and
+`ERROR`; `PING` and `PONG` are bidirectional. Unknown and vendor-extension tags
+continue through envelope admission when their ID and direction are valid, so
+normal dispatch can report them as unsupported.
+
+A frame rejected by this admission check causes no command dispatch or device
+state change. The board returns a local admission error without writing an
+`ERROR` frame: request ID zero cannot correlate a response, and replying to a
+response or an `ERROR` frame can create an error loop. Frame decoding, including
+CRC validation, happens before admission, and the generic codec remains able to
+decode response frames and opaque message tags for host-side use.
+
 ## Message Types
 
 | Type | Name | Direction | Payload |

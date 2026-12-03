@@ -9,3 +9,6 @@ license = "MIT"
 grammar-tools = { path = "../grammar-tools" }
 lexer = { path = "../lexer" }
 parser = { path = "../parser" }
+
+[dev-dependencies]
+lean-kernel = { path = "../lean-kernel" }

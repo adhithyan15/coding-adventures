@@ -19,6 +19,8 @@ cd ../../../packages/typescript/paint-instructions && npm ci --quiet
 cd ../../../packages/typescript/paint-vm && npm ci --quiet
 cd ../../../packages/typescript/paint-vm-canvas && npm ci --quiet
 cd ../../../packages/typescript/ui-components && npm ci --quiet
+cd ../../../packages/typescript/test-bootstrap && npm ci --quiet && npm run build
 cd ../engram-app && npm ci --quiet && npm run build
-cd ../engram-electron && npm ci
-npx tsc -p electron/tsconfig.json
+npm ci --quiet
+npm run build
+npm test

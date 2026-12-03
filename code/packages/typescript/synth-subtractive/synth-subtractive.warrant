@@ -1,0 +1,247 @@
+-- SYN01 -- Polyphonic Subtractive Synthesizer
+-- (PolyBlepOscillator, ZdfSvfFilter, LadderFilter, VoiceAllocator, SubtractiveSynth).
+--
+-- Warrant specification for rust/synth-subtractive (VER04c / SYN01).
+-- Compatible with both test-bootstrap parseWarrant(...) and warrant-grammar.
+-- Covers bounded resource limits (CWE-400), finite/cutoff/resonance/PWM/MPE
+-- validation (CWE-20), zero-division / overflow prevention (CWE-190 / CWE-369),
+-- iterative execution (CWE-674), and safe narrowing (CWE-681).
+
+warrant synth_subtractive
+  error SynthError = NON_FINITE | OUT_OF_RANGE | ZERO_DIVISION | ZERO_DIMENSION | LIMIT_EXCEEDED | CHECKED_OVERFLOW | SHAPE_MISMATCH
+
+  model valid_rate(rate_hz: Int) -> Bool = rate_hz >= 1 and rate_hz <= 384000
+  model valid_frames(frames: Int) -> Bool = frames >= 0 and frames <= 65536
+  model valid_unison(unison: Int) -> Bool = unison >= 1 and unison <= 8
+  model valid_voices(voices: Int) -> Bool = voices >= 1 and voices <= 64
+  model valid_duty_milli(duty_milli: Int) -> Bool = duty_milli >= 50 and duty_milli <= 950
+  model valid_resonance_milli(res_milli: Int) -> Bool = res_milli >= 0 and res_milli <= 995
+  model valid_pitch_bend_cents(cents: Int) -> Bool = cents >= 0 - 9600 and cents <= 9600
+  model valid_midi_note(note: Int) -> Bool = note >= 0 and note <= 127
+  model valid_midi_channel(channel: Int) -> Bool = channel >= 0 and channel <= 15
+  model clamp_bend_model(cents: Int) -> Int = if cents > 9600 then 9600 else (if cents < 0 - 9600 then 0 - 9600 else cents)
+
+  op validate_sample_rate(rate_hz: Int) -> Result<Int, SynthError>
+  op validate_block_frames(frames: Int) -> Result<Int, SynthError>
+  op validate_unison(unison: Int) -> Result<Int, SynthError>
+  op validate_voices(voices: Int) -> Result<Int, SynthError>
+  op validate_duty_milli(duty_milli: Int) -> Result<Int, SynthError>
+  op validate_filter_cutoff_hz(cutoff_hz: Int, rate_hz: Int) -> Result<Int, SynthError>
+  op validate_resonance_milli(res_milli: Int) -> Result<Int, SynthError>
+  op validate_pitch_bend_cents(cents: Int) -> Result<Int, SynthError>
+  op validate_midi_note(note: Int) -> Result<Int, SynthError>
+  op validate_midi_channel(channel: Int) -> Result<Int, SynthError>
+  op clamp_pitch_bend_cents(cents: Int) -> Int
+  op flush_subnormal_abs(abs_scaled: Nat, threshold: Nat) -> Nat
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_sample_rate:
+    rate_hz public
+  labels validate_block_frames:
+    frames public
+  labels validate_unison:
+    unison public
+  labels validate_voices:
+    voices public
+  labels validate_duty_milli:
+    duty_milli public
+  labels validate_filter_cutoff_hz:
+    cutoff_hz public
+    rate_hz public
+  labels validate_resonance_milli:
+    res_milli public
+  labels validate_pitch_bend_cents:
+    cents public
+  labels validate_midi_note:
+    note public
+  labels validate_midi_channel:
+    channel public
+  labels clamp_pitch_bend_cents:
+    cents public
+  labels flush_subnormal_abs:
+    abs_scaled public
+    threshold public
+
+  input validate_sample_rate.rate_hz:
+    hostile
+    rejects rate_hz == 0 with SynthError.ZERO_DIVISION
+    ensures no_panic, terminates
+
+  input validate_block_frames.frames:
+    hostile
+    rejects frames > 65536 with SynthError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_unison.unison:
+    hostile
+    rejects unison > 8 with SynthError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_voices.voices:
+    hostile
+    rejects voices > 64 with SynthError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_duty_milli.duty_milli:
+    hostile
+    rejects duty_milli < 50 or duty_milli > 950 with SynthError.OUT_OF_RANGE
+    ensures no_panic, terminates
+
+  input validate_filter_cutoff_hz.cutoff_hz:
+    hostile
+    rejects cutoff_hz < 20 with SynthError.OUT_OF_RANGE
+    ensures no_panic, terminates
+  input validate_filter_cutoff_hz.rate_hz:
+    hostile
+    rejects rate_hz == 0 with SynthError.ZERO_DIVISION
+    ensures no_panic, terminates
+
+  input validate_resonance_milli.res_milli:
+    hostile
+    rejects res_milli < 0 or res_milli > 995 with SynthError.OUT_OF_RANGE
+    ensures no_panic, terminates
+
+  input validate_pitch_bend_cents.cents:
+    hostile
+    rejects cents < 0 - 9600 or cents > 9600 with SynthError.OUT_OF_RANGE
+    ensures no_panic, terminates
+
+  input validate_midi_note.note:
+    hostile
+    rejects note < 0 or note > 127 with SynthError.OUT_OF_RANGE
+    ensures no_panic, terminates
+
+  input validate_midi_channel.channel:
+    hostile
+    rejects channel < 0 or channel > 15 with SynthError.OUT_OF_RANGE
+    ensures no_panic, terminates
+
+  input clamp_pitch_bend_cents.cents:
+    hostile
+    ensures no_panic, terminates
+
+  input flush_subnormal_abs.abs_scaled:
+    hostile
+    ensures no_panic, terminates
+  input flush_subnormal_abs.threshold:
+    hostile
+    ensures no_panic, terminates
+
+  bound validate_sample_rate:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_block_frames:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_unison:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_voices:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_duty_milli:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_filter_cutoff_hz:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_resonance_milli:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_pitch_bend_cents:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_midi_note:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_midi_channel:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound clamp_pitch_bend_cents:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound flush_subnormal_abs:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+
+  example rate_48000_ok:
+    validate_sample_rate(48000) == Ok(48000)
+  example rate_zero_rejected:
+    validate_sample_rate(0) == Err(SynthError.ZERO_DIVISION)
+  example rate_over_max_rejected:
+    validate_sample_rate(384001) == Err(SynthError.OUT_OF_RANGE)
+  example frames_65536_ok:
+    validate_block_frames(65536) == Ok(65536)
+  example frames_65537_rejected:
+    validate_block_frames(65537) == Err(SynthError.LIMIT_EXCEEDED)
+  example unison_8_ok:
+    validate_unison(8) == Ok(8)
+  example unison_0_rejected:
+    validate_unison(0) == Err(SynthError.ZERO_DIMENSION)
+  example unison_9_rejected:
+    validate_unison(9) == Err(SynthError.LIMIT_EXCEEDED)
+  example voices_64_ok:
+    validate_voices(64) == Ok(64)
+  example voices_0_rejected:
+    validate_voices(0) == Err(SynthError.ZERO_DIMENSION)
+  example voices_65_rejected:
+    validate_voices(65) == Err(SynthError.LIMIT_EXCEEDED)
+  example duty_500_ok:
+    validate_duty_milli(500) == Ok(500)
+  example duty_low_rejected:
+    validate_duty_milli(49) == Err(SynthError.OUT_OF_RANGE)
+  example duty_high_rejected:
+    validate_duty_milli(951) == Err(SynthError.OUT_OF_RANGE)
+  example cutoff_1000_at_48k_ok:
+    validate_filter_cutoff_hz(1000, 48000) == Ok(1000)
+  example cutoff_19_rejected:
+    validate_filter_cutoff_hz(19, 48000) == Err(SynthError.OUT_OF_RANGE)
+  example cutoff_over_45pct_rejected:
+    validate_filter_cutoff_hz(21601, 48000) == Err(SynthError.OUT_OF_RANGE)
+  example cutoff_zero_rate_rejected:
+    validate_filter_cutoff_hz(1000, 0) == Err(SynthError.ZERO_DIVISION)
+  example res_995_ok:
+    validate_resonance_milli(995) == Ok(995)
+  example res_996_rejected:
+    validate_resonance_milli(996) == Err(SynthError.OUT_OF_RANGE)
+  example bend_pos_9600_ok:
+    validate_pitch_bend_cents(9600) == Ok(9600)
+  example bend_neg_9600_ok:
+    validate_pitch_bend_cents(0 - 9600) == Ok(0 - 9600)
+  example bend_over_rejected:
+    validate_pitch_bend_cents(9601) == Err(SynthError.OUT_OF_RANGE)
+  example note_60_ok:
+    validate_midi_note(60) == Ok(60)
+  example note_128_rejected:
+    validate_midi_note(128) == Err(SynthError.OUT_OF_RANGE)
+  example channel_15_ok:
+    validate_midi_channel(15) == Ok(15)
+  example channel_16_rejected:
+    validate_midi_channel(16) == Err(SynthError.OUT_OF_RANGE)
+  example clamp_bend_pos:
+    clamp_pitch_bend_cents(12000) == 9600
+  example clamp_bend_neg:
+    clamp_pitch_bend_cents(0 - 12000) == 0 - 9600
+  example ftz_flushes_below_threshold:
+    flush_subnormal_abs(5, 10) == 0
+
+  claim bend_always_bounded:
+    forall c: Int. clamp_pitch_bend_cents(c) == clamp_bend_model(c)
+  claim ftz_zero_stays_zero:
+    forall t: Nat. flush_subnormal_abs(0, t) == 0

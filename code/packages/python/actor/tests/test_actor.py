@@ -6,9 +6,17 @@ the stop lifecycle, and error handling.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
-import pytest
+from coding_adventures_test_bootstrap import (
+    PASS,
+    Ctx,
+    HarnessVerdict,
+    Suite,
+    expect,
+    run_main,
+)
 
 from actor.actor import IDLE, STOPPED, Actor, ActorResult, ActorSpec
 from actor.actor_system import (
@@ -361,8 +369,9 @@ class TestDuplicateActorId:
         """DuplicateActorError is raised for duplicate IDs."""
         system = ActorSystem()
         system.create_actor("actor1", None, counter_behavior)
-        with pytest.raises(DuplicateActorError):
-            system.create_actor("actor1", None, counter_behavior)
+        expect(
+            lambda: system.create_actor("actor1", None, counter_behavior)
+        ).to_raise(DuplicateActorError)
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -431,3 +440,51 @@ class TestActorSpec:
         assert spec.actor_id == "worker"
         assert spec.initial_state == 0
         assert spec.behavior is counter_behavior
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _body(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _body
+
+
+_TEST_CLASSES = (
+    TestCreateActor,
+    TestSendMessage,
+    TestProcessMessage,
+    TestStateUpdate,
+    TestMessagesToSend,
+    TestActorCreation,
+    TestStopActor,
+    TestStoppedActorRejectsMessages,
+    TestDeadLetters,
+    TestSequentialProcessing,
+    TestMailboxDrainOnStop,
+    TestBehaviorException,
+    TestDuplicateActorId,
+    TestActorDirectCreation,
+    TestActorResultDefaults,
+    TestActorSpec,
+)
+
+
+def register_tests(suite: Suite, prefix: str = "actor") -> None:
+    """Register all actor unit tests on ``suite``."""
+    for cls in _TEST_CLASSES:
+        instance = cls()
+        for attr in dir(instance):
+            if attr.startswith("test_"):
+                suite.add(
+                    f"{prefix}/{cls.__name__}/{attr}", _wrap(getattr(instance, attr))
+                )
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

@@ -168,6 +168,9 @@ func metadataPatternReferences(text string, patterns ...*regexp.Regexp) []string
 		if strings.HasPrefix(trimmed, "//") {
 			continue
 		}
+		if !metadataPatternLineMayContainClassPath(line) {
+			continue
+		}
 		for _, pattern := range patterns {
 			for _, match := range pattern.FindAllStringSubmatch(line, -1) {
 				if IsMetadataClassPath(match[1]) {
@@ -177,6 +180,25 @@ func metadataPatternReferences(text string, patterns ...*regexp.Regexp) []string
 		}
 	}
 	return found
+}
+
+// metadataPatternLineMayContainClassPath is a necessary-literal screen before
+// RE2. IsMetadataClassPath can only accept one of these exact basename or
+// directory markers, so a line with none cannot produce a reference. Keep both
+// maps as the sole source of markers; extra candidate lines remain safe because
+// the existing patterns and path classifier still decide every result.
+func metadataPatternLineMayContainClassPath(line string) bool {
+	for marker := range metadataExecBasenames {
+		if strings.Contains(line, marker) {
+			return true
+		}
+	}
+	for marker := range metadataExecDirectories {
+		if strings.Contains(line, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 // MetadataExecutionReferences returns the metadata-class paths that the

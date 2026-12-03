@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { parse } from "@coding-adventures/gfm-parser";
 import type { DocumentNode } from "@coding-adventures/document-ast";
 import {

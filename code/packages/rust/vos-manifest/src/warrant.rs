@@ -417,6 +417,15 @@ pub fn declared_names(text: &str) -> Result<(Vec<String>, Vec<String>), WarrantF
     })
 }
 
+/// The module name in a Warrant document's parsed header.
+///
+/// `vos-link gen-build` uses this exact parsed value when it constructs the
+/// positive TAP id for a sabotage target; it must not infer the identity from
+/// a package or file name.
+pub fn document_module(text: &str) -> Result<String, WarrantFailure> {
+    with_parsed(text, |file, _tokens, _norm| Ok(file.name.to_string()))
+}
+
 /// One `metric <= bound` row of a `bound OP:` declaration.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BoundFact {
@@ -508,6 +517,27 @@ pub fn claim_calls(
                 let mut found = Vec::new();
                 calls_in(&c.body, ops, &mut found);
                 out.push((c.name.to_string(), found));
+            }
+        }
+        Ok(out)
+    })
+}
+
+/// For each example of a parsed document, which of `ops` its body calls.
+///
+/// This is the example counterpart to [`claim_calls`], used when a targeted
+/// sabotage entry names an example rather than an exhaustive claim.
+pub fn example_calls(
+    text: &str,
+    ops: &[String],
+) -> Result<Vec<(String, Vec<String>)>, WarrantFailure> {
+    with_parsed(text, |file, _tokens, _norm| {
+        let mut out = Vec::new();
+        for d in &file.declarations {
+            if let Declaration::Example(e) = d {
+                let mut found = Vec::new();
+                calls_in(&e.body, ops, &mut found);
+                out.push((e.name.to_string(), found));
             }
         }
         Ok(out)

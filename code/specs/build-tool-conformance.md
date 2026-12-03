@@ -334,6 +334,20 @@ strictly decoded, and every path must remain unique after platform-native case
 folding and Unicode normalization. The fixture `id` is data and is never used
 as a filesystem path.
 
+Implementations MAY memoize successful schema-metadata checks for repeated
+documents. Such a cache MUST be keyed by an insertion-order-preserving compact
+UTF-8 JSON snapshot of a recursively detached exact built-in JSON tree, and
+MUST store only successful external-reference scans and Draft 2020-12
+`check_schema` results. The bounded cache holds at most 16 snapshots, each no
+larger than 128 KiB; errors and per-document validation results are never
+cached. Oversized schemas bypass the cache but are still checked using their
+detached snapshot. Inputs that cannot be represented by exact JSON built-ins
+bypass snapshotting and retain the runner's uncached validation behavior. Each
+document MUST get a fresh validator over its own detached schema and MUST run
+instance validation independently. Snapshotting MUST preserve mapping order;
+sorting schema keys could change which same-path validation diagnostic is
+reported first.
+
 ## Canonical result
 
 The `expected` object and adapter output share this shape:
@@ -1185,8 +1199,12 @@ their legacy build-graph identities remain `unknown/blog` and
 `unknown/landing-page`. Their authored inputs are therefore admitted only by
 two TypeScript `package_exact_inputs` rules bound to the canonical roots
 `code/sites/blog` and `code/sites/landing-page`. The blog rule contains exactly
-the three checked Markdown posts, their three persisted-identity JSON
-sidecars, the checked SVG asset, and its sidecar. The landing-page rule contains
+the checked Markdown posts under `data/`, their persisted-identity JSON
+sidecars, the checked SVG asset, and its sidecar. The rule lists every post
+spelling explicitly (it is not a glob); the blog verifier and product test
+derive their expected routes from `data/*.md`, and the corpus test derives the
+expected registered post set from the same directory, so a post added without
+registration fails closed. The landing-page rule contains
 exactly `data/index.landing`, its persisted-identity sidecar, the checked JPEG
 asset and sidecar, and root `landing.css`. The sidecars are inputs because both
 pipelines enable persisted identities; the stylesheet is an input because the

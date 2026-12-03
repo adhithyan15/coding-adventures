@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Raise the inline content bundle read bound (`--content-inline-fd`) from
+  128 MiB to 384 MiB so a base64-encoded site up to the 256 MiB
+  `forme-emit-site-fs` cap can be deployed inline.
+
 - Load explicitly selected `.toml` pipeline configs and discover
   `forme.config.toml` after the canonical executable config names. Reads are
   bounded to the parser's one-MiB contract, require valid UTF-8, reject linked
