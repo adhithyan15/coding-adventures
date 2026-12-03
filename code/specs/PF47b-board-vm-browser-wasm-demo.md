@@ -258,9 +258,10 @@ components, wasm-bindgen/CLI, bundler and optimizer binaries/digests and
 lockfiles,
 adapter and embedding-site package manifests/lockfiles and bundler config,
 worker/loader sources, generator scripts, and every file/environment input
-read by build scripts or bundling. Build scripts and tools run in a closed
-input workspace with a closed environment allowlist so an undeclared file or
-environment read fails instead of escaping the manifest. Tool identity uses
+read by build scripts or bundling. Build scripts and tools run under the
+enforced closed-input policy in §6.1; an undeclared file read must be denied.
+The environment policy guarantees that undeclared variables are absent; it
+does not claim to detect a `getenv` call for an unset name. Tool identity uses
 the pinned distribution/container digest and the digest of each executable
 actually invoked; version strings alone are insufficient.
 The producer must derive this closure from the resolved target graph plus
@@ -268,10 +269,11 @@ actual tool inputs; a hand-maintained list of only the Board VM crates is not
 complete. Dev-only/test-only dependencies are not part of the shipped
 artifact closure unless the generator actually consumes them.
 
-Each manifest input is a workspace-relative canonical path plus content
-digest. Paths are normalized and sorted before length-framed hashing; registry
-package checksums alone are not a substitute for hashing the source actually
-compiled. The separately reviewed
+Each manifest input has a canonical logical path plus content digest.
+Repository inputs use workspace-relative paths; registry and tool inputs use
+stable logical roots named below. Paths are normalized and sorted before
+length-framed hashing; registry package checksums alone are not a substitute
+for hashing the source actually compiled. The separately reviewed
 import allowlist is an input. Generated artifacts and the manifest itself are
 outputs, never members of the input closure. The manifest records the resolved
 package IDs/features, compiler and target identity, input closure digest,
@@ -286,21 +288,147 @@ does not require hashing all of `code/` or claim whole-repository closure.
 The clean-check gate regenerates artifacts from the current source/input
 closure and requires byte equality with the recorded artifact hashes and
 manifest. Changing a listed source without refreshing the manifest must fail.
-A second, semantic mutant gate changes the blink GPIO polarity or 250 ms delay,
-rebuilds the artifacts and manifest through the real producer, and then
-requires the independent browser trace oracle to fail. This proves the trace
-test consumes the generated program path rather than merely checking fixture
-text. No manual manifest refresh or edited expected trace can count as a
-passing control.
+A semantic mutant changes the blink GPIO polarity or 250 ms delay, rebuilds
+the artifacts and manifest through the real producer, then executes the
+generated module through its generated `wasm-bindgen` glue and an independent
+trace oracle. If Stage B cannot execute the actual export through that
+consumer path, the semantic mutant result remains pending for the Stage C
+browser gate; it cannot be reported as a Stage B semantic pass. The actual
+browser oracle remains independently required in Stage C. No manual manifest
+refresh or edited expected trace can count as a passing control.
 
 The WASM import table is checked by a real binary-section parser against a
-separately reviewed, committed allowlist of module/name/kind capabilities.
-The allowlist is not generated from the same WASM module being checked. No
-WASI or browser networking/storage imports are allowed. The same parser reads
-the memory section and verifies a finite maximum no greater than the limit
-above; the browser reflection API is not sufficient for this check. Loader or
-binding changes must refresh the source manifest through the real producer,
-not by hand.
+separately reviewed, committed allowlist of exact function-import
+module/name/kind triples. The allowlist is not generated from the same WASM
+module being checked. Function imports are permitted only when their exact
+triple is listed and their generated JavaScript implementation is reviewed;
+prefix or module-wide wildcard entries are forbidden. No WASI or browser
+networking/storage imports are allowed. All glue and worker wrapper bytes are
+bound to the generated manifest, so an allowed import cannot silently gain a
+new JavaScript implementation. Imported memory is forbidden. The same parser
+reads the memory section and verifies the exact memory shape in §6.3; the
+browser reflection API is not sufficient for this check. Loader or binding
+changes must refresh the source manifest through the real producer, not by
+hand.
+
+### 6.1 Resolved build units and closed inputs
+
+The target dependency inventory is anchored to `board-vm-browser`, the
+production profile, and the exact enabled features. `cargo metadata
+--filter-platform wasm32-unknown-unknown` and `cargo tree` are inventories,
+not proof of what the build executed. Capture the actual locked target build
+and its verbose compiler/build-script invocations. The closure includes every
+selected WASM target crate, host-target build-script and procedural-macro
+crate, and every file those units actually compile or read, including
+`include_bytes!`/`include_str!` inputs and generated-source inputs. Record
+target-specific cfg, feature sets, and the host/target unit distinction.
+
+The isolated source mirror contains the actual workspace root manifest,
+`Cargo.lock`, `.cargo` configuration, workspace member manifests and the
+tracked target entrypoints Cargo inspects while loading the workspace, plus
+the complete source for the resolved build closure and the exact `BUILD` and
+`BUILD_windows` fronts. This mirrors real source bytes; no placeholders or
+hand-written package substitutes are allowed. Hash these actual inputs, but
+do not copy or hash unrelated package implementation trees merely to claim a
+whole-repository closure. A changed workspace or dependency graph invalidates
+the derived mirror and requires resolving it again.
+
+Vendored registry inputs are addressed with stable logical identifiers such
+as `registry/<crate>@<version>/<relative-path>` and their actual bytes are
+hashed. Toolchain, target-component, compiler, `wasm-bindgen` CLI, bundler,
+optimizer when invoked, and consumer-runtime executables use stable logical
+names and executable digests. The OCI root-filesystem digest is recorded as a
+system/tool input. The committed manifest contains no absolute host checkout,
+cache, or temporary-directory paths. It may list workspace-relative logical
+paths and content hashes; the exact Git revision and dirty-tree state belong
+only in the external run receipt.
+
+Pin the `wasm-bindgen` crate in the selected target graph and its CLI to the
+same exact version; hash the actual CLI binary and the crate source compiled.
+Pin the bundler and consumer runtime if used. An optimizer is not required if
+the raw output meets the size ceiling; if one is invoked, its exact binary,
+version, configuration, and inputs become closure members. Do not select an
+import list or assume generated glue behavior from a version label alone.
+
+### 6.2 Enforced sandbox and environment
+
+The producer executes from a clean source mirror inside a pinned OCI
+root-filesystem sandbox with network disabled. The sandbox mounts declared
+inputs and toolchain roots read-only; only a private empty output directory
+and private temporary/home/cache directories are writable. It receives no
+host repository mount, host socket, undeclared inherited file descriptor,
+credential, or ambient secret; only declared standard input/output channels
+are available. Registry access is vendored and the build is locked and
+offline. The source mirror contains no `.git` directory; build identity is
+provided by the external receipt, not by a build script probing Git.
+
+The runner starts the build with `env -i` and the exact documented variable
+set and values needed by Cargo, rustc, the producer, and consumer. Undeclared
+environment keys are absent. This does not make `getenv` calls observable; do
+not claim that the producer detects attempts to read unset names. A benign
+control that requires an undeclared variable must fail because the variable
+is absent. A separate benign control that attempts to open an undeclared file
+must receive a denied/missing-file result and fail its named assertion.
+
+The filesystem and network sandbox enforces the boundary; syscall tracing is
+an audit, not the enforcement mechanism. A pinned file/exec tracer runs in
+the same sandbox as the build and follows all descendants. It records
+successful and failed file opens plus executions. Each observed object must
+map to a stable logical source/tool input digest, a write under the private
+output/temp roots, or an explicitly named kernel pseudo-file provided by the
+pinned image/runtime contract. Prefix-only path allowlists are insufficient.
+Unexpected open or execution events fail the producer check. The tracer,
+runner, OCI digest, and any kernel-facing interfaces are recorded in the
+external run receipt; host absolute paths are not written into the committed
+manifest.
+
+The file-denial and unset-environment controls run through this same sandbox
+entrypoint and environment construction. Two independent clean builds start
+with empty output, target cache, temporary, and home directories and must
+produce byte-identical WASM, glue, worker bundle, and input/artifact manifest.
+Use a fixed source epoch/timezone/locale where required for deterministic
+outputs. The Git commit identity is deliberately not injected into generated
+artifacts or the committed manifest.
+
+### 6.3 Binary structure and import authority
+
+The parser validates the emitted core WebAssembly binary directly, including
+magic/version, section lengths, ordering, and section uniqueness. It rejects
+malformed lengths, duplicate memory sections, unsupported memory flags, and
+custom page-size forms it does not implement. There must be exactly one
+memory total, defined in the memory section: no imported memory and no second
+defined memory. It must be unshared memory32 with an explicit maximum,
+`minimum <= maximum <= 1,024` standard 64-KiB pages. Imported tables, globals,
+and other non-function external resources are rejected. Each function import
+must match exactly one separately reviewed allowlist entry by module, name,
+and kind; no wildcard is allowed. The parser also rejects unallowlisted
+function imports and every WASI, network, or storage capability.
+
+Parser positives include the actual built module and an in-memory fixture
+with one defined unshared memory32 and a finite allowed maximum. Negatives
+include imported or multiple memories, shared memory, memory64, missing
+maximum, maximum above 1,024, minimum above maximum, malformed and duplicate
+memory sections, unsupported flags/page sizes, non-function imports, and an
+unallowlisted function import. These parser fixtures do not substitute for
+checking the actual generated binary. The committed function-import
+allowlist (for example,
+`code/packages/rust/board-vm-browser/wasm/import-allowlist.json`) is reviewed
+against the actual wasm-bindgen imports and their exact generated JavaScript
+implementations before the first artifact is accepted. No names are
+pre-approved from a crate/version guess.
+
+### 6.4 Generated-output boundaries
+
+The producer binds output digests for the WASM module, generated
+wasm-bindgen glue, and embedded worker bundle into the committed manifest.
+Generated binaries/bundles stay in the disposable build-output directory and
+are not committed as hand-maintained source artifacts. Only the deterministic
+producer, worker/loader source, input manifest, and separately reviewed
+function-import allowlist are maintained in source. If the Stage B consumer
+runtime cannot execute the generated exports, defer semantic mutant
+qualification to the real Stage C browser path and record the gap; do not
+weaken the independent trace oracle or count a parser-only result as semantic
+execution.
 
 ## 7. Acceptance tests
 
@@ -318,10 +446,14 @@ not by hand.
    actual adapter; assert rejection before board state changes, and similarly
    reject oversized responses before exposing them to the client.
 2. **Generated artifact checks.** Build the pinned `wasm32-unknown-unknown`
-   artifact and glue, verify imports and finite memory, enforce the artifact
-   size ceilings, and run the source-manifest byte-equality check. A stale
-   listed input and each rebuilt GPIO/sleep semantic mutant must fail through
-   the real producer and consumer path.
+   artifact and glue inside the closed producer sandbox, verify the actual
+   binary against the exact function-import allowlist and memory contract,
+   run parser negative controls, enforce artifact size ceilings, and compare
+   two clean builds byte-for-byte. A stale listed input and each rebuilt
+   GPIO/sleep semantic mutant must fail through the real producer and an
+   actual generated-module consumer path. If the generated export cannot be
+   executed in the Stage B consumer runner, defer that semantic mutant result
+   to Stage C and do not mark it as a Stage B pass.
 3. **Actual-browser positive test.** Launch the generated static app in pinned
    headless Chromium from a loopback-only static file server. The test must
    observe a real `WebAssembly` module executing in the worker, assert the
