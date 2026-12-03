@@ -3,7 +3,7 @@ use board_vm_protocol::{
     decode_caps_report_header, decode_error_payload, decode_frame, decode_hello_ack,
     decode_program_begin, decode_program_chunk, decode_program_end, decode_run_report_header,
     ErrorPayload, HelloAck, MessageType, ProgramBegin, ProgramChunk, ProgramEnd, ProtocolError,
-    RunReportHeader, RunStatus, Value, FLAG_IS_ERROR_RESPONSE,
+    RunReportHeader, RunStatus, Value, FLAG_IS_ERROR_RESPONSE, FLAG_IS_RESPONSE,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,6 +35,26 @@ pub enum ClientError {
         actual: u16,
     },
     ResponseNotMarked,
+    ResponseLengthOutOfBounds {
+        reported: usize,
+        capacity: usize,
+    },
+    ErrorResponseNotMarked,
+    ErrorResponseWrongType {
+        actual: MessageType,
+    },
+    ErrorPayloadRequestIdMismatch {
+        expected: u16,
+        actual: u16,
+    },
+    RunReturnCountNotRepresentable {
+        declared: u32,
+    },
+    RunReturnCountExceedsPayload {
+        declared: u32,
+        remaining_bytes: usize,
+    },
+    RunReturnAllocationFailed,
 }
 
 impl From<HostError> for ClientError {
@@ -426,7 +446,22 @@ where
     ) -> Result<RunReportInfo, ClientError> {
         let payload = self.exchange_checked(request_id, request_len, MessageType::RUN_REPORT)?;
         let (report, mut decoder) = decode_run_report_header(payload)?;
-        let mut returns = Vec::with_capacity(report.return_count as usize);
+        let return_count = usize::try_from(report.return_count).map_err(|_| {
+            ClientError::RunReturnCountNotRepresentable {
+                declared: report.return_count,
+            }
+        })?;
+        let remaining_bytes = decoder.remaining_len();
+        if return_count > remaining_bytes {
+            return Err(ClientError::RunReturnCountExceedsPayload {
+                declared: report.return_count,
+                remaining_bytes,
+            });
+        }
+        let mut returns = Vec::new();
+        returns
+            .try_reserve_exact(return_count)
+            .map_err(|_| ClientError::RunReturnAllocationFailed)?;
         for _ in 0..report.return_count {
             returns.push(decoder.read_value()?.into());
         }
@@ -451,17 +486,40 @@ where
         let response_len = self
             .transport
             .exchange_raw_frame(&self.request[..request_len], &mut self.response)?;
-        let frame = decode_frame(&self.response[..response_len])?;
+        let response_bytes =
+            self.response
+                .get(..response_len)
+                .ok_or(ClientError::ResponseLengthOutOfBounds {
+                    reported: response_len,
+                    capacity: self.response.len(),
+                })?;
+        let frame = decode_frame(response_bytes)?;
         if frame.request_id != request_id {
             return Err(ClientError::RequestIdMismatch {
                 expected: request_id,
                 actual: frame.request_id,
             });
         }
+        if frame.flags & FLAG_IS_RESPONSE == 0 {
+            return Err(ClientError::ResponseNotMarked);
+        }
         if frame.flags & FLAG_IS_ERROR_RESPONSE != 0 {
-            return Err(ClientError::Board(
-                decode_error_payload(frame.payload)?.into(),
-            ));
+            if frame.message_type != MessageType::ERROR {
+                return Err(ClientError::ErrorResponseWrongType {
+                    actual: frame.message_type,
+                });
+            }
+            let error = decode_error_payload(frame.payload)?;
+            if error.request_id != request_id {
+                return Err(ClientError::ErrorPayloadRequestIdMismatch {
+                    expected: request_id,
+                    actual: error.request_id,
+                });
+            }
+            return Err(ClientError::Board(error.into()));
+        }
+        if frame.message_type == MessageType::ERROR {
+            return Err(ClientError::ErrorResponseNotMarked);
         }
         if frame.message_type != expected_message {
             return Err(ClientError::UnexpectedMessage {
@@ -636,6 +694,533 @@ mod tests {
 
         let run = client.run_background(2, 32).unwrap();
         assert_eq!(run.returns, vec![RunValue::Bool(false), RunValue::U32(42)]);
+    }
+
+    #[test]
+    fn decodes_each_run_value_variant_with_bounded_payload_count() {
+        use board_vm_protocol::{
+            decode_frame, encode_frame, encode_run_report_header, encode_value, Frame,
+            RunReportHeader, Value, FLAG_IS_RESPONSE,
+        };
+
+        struct AllValuesTransport {
+            payload: [u8; 128],
+        }
+
+        impl RawFrameTransport for AllValuesTransport {
+            fn exchange_raw_frame(
+                &mut self,
+                request: &[u8],
+                response_out: &mut [u8],
+            ) -> Result<usize, TransportError> {
+                let request = decode_frame(request).map_err(|_| TransportError::Io)?;
+                let values = [
+                    Value::Unit,
+                    Value::Bool(true),
+                    Value::U8(7),
+                    Value::U16(8),
+                    Value::U32(9),
+                    Value::I16(-10),
+                    Value::Handle(11),
+                    Value::Bytes(b"xy"),
+                    Value::String("z"),
+                ];
+                let mut payload_len = encode_run_report_header(
+                    &RunReportHeader {
+                        program_id: 3,
+                        status: RunStatus::Halted,
+                        instructions_executed: 12,
+                        elapsed_ms: 13,
+                        stack_depth: 9,
+                        open_handles: 0,
+                        return_count: values.len() as u32,
+                    },
+                    &mut self.payload,
+                )
+                .map_err(|_| TransportError::Io)?;
+                for value in values {
+                    payload_len += encode_value(&value, &mut self.payload[payload_len..])
+                        .map_err(|_| TransportError::Io)?;
+                }
+                encode_frame(
+                    &Frame {
+                        flags: FLAG_IS_RESPONSE,
+                        message_type: MessageType::RUN_REPORT,
+                        request_id: request.request_id,
+                        payload: &self.payload[..payload_len],
+                    },
+                    response_out,
+                )
+                .map_err(|_| TransportError::Io)
+            }
+        }
+
+        let mut client: BoardVmClient<_, 256, 512, 512> =
+            BoardVmClient::new(AllValuesTransport { payload: [0; 128] });
+        let report = client.run_background(3, 1).unwrap();
+        assert_eq!(report.program_id, 3);
+        assert_eq!(report.instructions_executed, 12);
+        assert_eq!(report.elapsed_ms, 13);
+        assert_eq!(report.stack_depth, 9);
+        assert_eq!(
+            report.returns,
+            vec![
+                RunValue::Unit,
+                RunValue::Bool(true),
+                RunValue::U8(7),
+                RunValue::U16(8),
+                RunValue::U32(9),
+                RunValue::I16(-10),
+                RunValue::Handle(11),
+                RunValue::Bytes(b"xy".to_vec()),
+                RunValue::String("z".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn public_report_conversions_and_transport_accessors_preserve_values() {
+        use board_vm_host::HostError;
+        use board_vm_protocol::{
+            ProgramBegin, ProgramChunk, ProgramEnd, ProgramFormat, ProtocolError, RunReportHeader,
+        };
+
+        assert_eq!(
+            ClientError::from(HostError::OutputTooSmall),
+            ClientError::Host(HostError::OutputTooSmall)
+        );
+        assert_eq!(
+            ClientError::from(ProtocolError::BadCrc),
+            ClientError::Protocol(ProtocolError::BadCrc)
+        );
+        assert_eq!(
+            ClientError::from(TransportError::Io),
+            ClientError::Transport(TransportError::Io)
+        );
+
+        assert_eq!(
+            UploadReport::from(ProgramBegin {
+                program_id: 5,
+                format: ProgramFormat::BvmModule,
+                total_len: 7,
+                program_crc32: 9,
+            }),
+            UploadReport {
+                program_id: 5,
+                total_len: 7,
+                program_crc32: 9,
+            }
+        );
+        assert_eq!(
+            ChunkReport::from(ProgramChunk {
+                program_id: 5,
+                offset: 3,
+                bytes: b"abc",
+            }),
+            ChunkReport {
+                program_id: 5,
+                offset: 3,
+                len: 3,
+            }
+        );
+        assert_eq!(
+            ProgramEndReport::from(ProgramEnd { program_id: 5 }),
+            ProgramEndReport { program_id: 5 }
+        );
+        assert_eq!(
+            RunReportInfo::from(RunReportHeader {
+                program_id: 5,
+                status: RunStatus::BudgetExceeded,
+                instructions_executed: 11,
+                elapsed_ms: 12,
+                stack_depth: 4,
+                open_handles: 2,
+                return_count: 0,
+            }),
+            RunReportInfo {
+                program_id: 5,
+                status: RunStatus::BudgetExceeded,
+                instructions_executed: 11,
+                elapsed_ms: 12,
+                stack_depth: 4,
+                open_handles: 2,
+                returns: Vec::new(),
+            }
+        );
+
+        let mut client: BoardVmClient<LoopbackTransport, 256, 512, 512> =
+            BoardVmClient::new(LoopbackTransport::new());
+        assert!(client.transport_mut().board.fake_hal().events().is_empty());
+        assert!(client.into_transport().board.fake_hal().events().is_empty());
+    }
+
+    #[test]
+    fn rejects_run_return_count_that_exceeds_remaining_payload_before_reserving() {
+        use board_vm_protocol::{
+            decode_frame, encode_frame, encode_run_report_header, Frame, RunReportHeader,
+            FLAG_IS_RESPONSE,
+        };
+
+        struct DeclaredReturnsTransport {
+            payload: [u8; 32],
+        }
+
+        impl RawFrameTransport for DeclaredReturnsTransport {
+            fn exchange_raw_frame(
+                &mut self,
+                request: &[u8],
+                response_out: &mut [u8],
+            ) -> Result<usize, TransportError> {
+                let request = decode_frame(request).map_err(|_| TransportError::Io)?;
+                let payload_len = encode_run_report_header(
+                    &RunReportHeader {
+                        program_id: 1,
+                        status: RunStatus::Halted,
+                        instructions_executed: 0,
+                        elapsed_ms: 0,
+                        stack_depth: 0,
+                        open_handles: 0,
+                        return_count: 8,
+                    },
+                    &mut self.payload,
+                )
+                .map_err(|_| TransportError::Io)?;
+                encode_frame(
+                    &Frame {
+                        flags: FLAG_IS_RESPONSE,
+                        message_type: MessageType::RUN_REPORT,
+                        request_id: request.request_id,
+                        payload: &self.payload[..payload_len],
+                    },
+                    response_out,
+                )
+                .map_err(|_| TransportError::Io)
+            }
+        }
+
+        let transport = DeclaredReturnsTransport { payload: [0; 32] };
+        let mut client: BoardVmClient<_, 256, 512, 512> = BoardVmClient::new(transport);
+        assert_eq!(
+            client.run_background(1, 1),
+            Err(ClientError::RunReturnCountExceedsPayload {
+                declared: 8,
+                remaining_bytes: 0,
+            }),
+            "tiny response must reject impossible count before allocation"
+        );
+    }
+
+    #[test]
+    fn checks_run_return_count_against_payload_boundary_matrix() {
+        use board_vm_protocol::{
+            decode_frame, encode_frame, encode_run_report_header, encode_value, Frame,
+            RunReportHeader, Value, FLAG_IS_RESPONSE,
+        };
+
+        struct CountBoundaryTransport {
+            declared: u32,
+            present_values: usize,
+            payload: [u8; 32],
+        }
+
+        impl RawFrameTransport for CountBoundaryTransport {
+            fn exchange_raw_frame(
+                &mut self,
+                request: &[u8],
+                response_out: &mut [u8],
+            ) -> Result<usize, TransportError> {
+                let request = decode_frame(request).map_err(|_| TransportError::Io)?;
+                let mut payload_len = encode_run_report_header(
+                    &RunReportHeader {
+                        program_id: 1,
+                        status: RunStatus::Halted,
+                        instructions_executed: 0,
+                        elapsed_ms: 0,
+                        stack_depth: 0,
+                        open_handles: 0,
+                        return_count: self.declared,
+                    },
+                    &mut self.payload,
+                )
+                .map_err(|_| TransportError::Io)?;
+                for _ in 0..self.present_values {
+                    payload_len += encode_value(&Value::Unit, &mut self.payload[payload_len..])
+                        .map_err(|_| TransportError::Io)?;
+                }
+                encode_frame(
+                    &Frame {
+                        flags: FLAG_IS_RESPONSE,
+                        message_type: MessageType::RUN_REPORT,
+                        request_id: request.request_id,
+                        payload: &self.payload[..payload_len],
+                    },
+                    response_out,
+                )
+                .map_err(|_| TransportError::Io)
+            }
+        }
+
+        let mut cases = 0;
+        for declared in 0..=3 {
+            for present_values in 0..=3 {
+                let transport = CountBoundaryTransport {
+                    declared,
+                    present_values,
+                    payload: [0; 32],
+                };
+                let mut client: BoardVmClient<_, 256, 512, 512> = BoardVmClient::new(transport);
+                let actual = client.run_background(1, 1).map(|report| report.returns);
+                let expected = if declared as usize > present_values {
+                    Err(ClientError::RunReturnCountExceedsPayload {
+                        declared,
+                        remaining_bytes: present_values,
+                    })
+                } else if (declared as usize) < present_values {
+                    Err(ClientError::Protocol(ProtocolError::TrailingBytes))
+                } else {
+                    Ok(vec![RunValue::Unit; present_values])
+                };
+                assert_eq!(
+                    actual, expected,
+                    "declared={declared}, bytes={present_values}"
+                );
+                cases += 1;
+            }
+        }
+        assert_eq!(cases, 16);
+    }
+
+    struct EncodedReplyTransport {
+        frame: Vec<u8>,
+        reported_len: Option<usize>,
+    }
+
+    impl RawFrameTransport for EncodedReplyTransport {
+        fn exchange_raw_frame(
+            &mut self,
+            _request: &[u8],
+            response_out: &mut [u8],
+        ) -> Result<usize, TransportError> {
+            response_out[..self.frame.len()].copy_from_slice(&self.frame);
+            Ok(self.reported_len.unwrap_or(self.frame.len()))
+        }
+    }
+
+    fn encoded_reply(
+        flags: u8,
+        message_type: MessageType,
+        request_id: u16,
+        payload: &[u8],
+    ) -> Vec<u8> {
+        let mut frame = vec![0; 64];
+        let len = board_vm_protocol::encode_frame(
+            &board_vm_protocol::Frame {
+                flags,
+                message_type,
+                request_id,
+                payload,
+            },
+            &mut frame,
+        )
+        .unwrap();
+        frame.truncate(len);
+        frame
+    }
+
+    fn encoded_board_error(request_id: u16) -> Vec<u8> {
+        let mut payload = [0; 64];
+        let len = board_vm_protocol::encode_error_payload(
+            &ErrorPayload {
+                code: 9,
+                request_id,
+                program_id: 1,
+                bytecode_offset: u32::MAX,
+                message: "test error",
+            },
+            &mut payload,
+        )
+        .unwrap();
+        payload[..len].to_vec()
+    }
+
+    #[test]
+    fn validates_response_and_error_envelope_markers_and_correlation() {
+        use board_vm_protocol::{FLAG_IS_ERROR_RESPONSE, FLAG_IS_RESPONSE};
+
+        let unmarked = EncodedReplyTransport {
+            frame: encoded_reply(0, MessageType::PONG, 7, &[]),
+            reported_len: None,
+        };
+        let mut client: BoardVmClient<_, 64, 64, 64> = BoardVmClient::new(unmarked);
+        assert_eq!(
+            client.exchange_checked(7, 0, MessageType::PONG),
+            Err(ClientError::ResponseNotMarked),
+            "unmarked frame must not satisfy a host request"
+        );
+
+        let error_payload = encoded_board_error(7);
+        let wrong_type = EncodedReplyTransport {
+            frame: encoded_reply(
+                FLAG_IS_RESPONSE | FLAG_IS_ERROR_RESPONSE,
+                MessageType::PONG,
+                7,
+                &error_payload,
+            ),
+            reported_len: None,
+        };
+        let mut client: BoardVmClient<_, 64, 64, 64> = BoardVmClient::new(wrong_type);
+        assert_eq!(
+            client.exchange_checked(7, 0, MessageType::PONG),
+            Err(ClientError::ErrorResponseWrongType {
+                actual: MessageType::PONG,
+            }),
+            "error flag with non-ERROR type must be rejected"
+        );
+
+        let mismatched_id_payload = encoded_board_error(8);
+        let mismatched_id = EncodedReplyTransport {
+            frame: encoded_reply(
+                FLAG_IS_RESPONSE | FLAG_IS_ERROR_RESPONSE,
+                MessageType::ERROR,
+                7,
+                &mismatched_id_payload,
+            ),
+            reported_len: None,
+        };
+        let mut client: BoardVmClient<_, 64, 64, 64> = BoardVmClient::new(mismatched_id);
+        assert_eq!(
+            client.exchange_checked(7, 0, MessageType::PONG),
+            Err(ClientError::ErrorPayloadRequestIdMismatch {
+                expected: 7,
+                actual: 8,
+            }),
+            "inner error correlation must match the outstanding request"
+        );
+
+        let unmarked_error = EncodedReplyTransport {
+            frame: encoded_reply(FLAG_IS_RESPONSE, MessageType::ERROR, 7, &error_payload),
+            reported_len: None,
+        };
+        let mut client: BoardVmClient<_, 64, 64, 64> = BoardVmClient::new(unmarked_error);
+        assert_eq!(
+            client.exchange_checked(7, 0, MessageType::PONG),
+            Err(ClientError::ErrorResponseNotMarked),
+            "ERROR type without error-response flag must not be surfaced as board error"
+        );
+    }
+
+    #[test]
+    fn exhaustively_checks_all_response_flag_bytes_and_correlation_relations() {
+        use board_vm_protocol::{
+            crc16_ccitt_false, ALLOWED_V1_FLAGS, FLAG_IS_ERROR_RESPONSE, FLAG_IS_RESPONSE,
+        };
+
+        // This public-path oracle is derived from the protocol contract rather
+        // than the implementation's sequence of checks. Reserved bits reject
+        // during frame decode. For admitted flags, the outer ID and response
+        // marker are required; error marker/type/inner ID must agree; normal
+        // replies must have the expected type. Bit 0 remains allowed on
+        // responses because v1 does not prohibit it.
+        let message_types = [
+            MessageType::PONG,
+            MessageType::ERROR,
+            MessageType::PING,
+            MessageType(0x80),
+        ];
+        let mut cases = 0;
+        for flags in 0..=u8::MAX {
+            for message_type in message_types {
+                for outer_id_matches in [false, true] {
+                    for inner_id_matches in [false, true] {
+                        let outer_id = if outer_id_matches { 7 } else { 8 };
+                        let inner_id = if inner_id_matches { 7 } else { 8 };
+                        let payload = if message_type == MessageType::ERROR {
+                            encoded_board_error(inner_id)
+                        } else {
+                            Vec::new()
+                        };
+                        let mut frame = encoded_reply(0, message_type, outer_id, &payload);
+                        frame[1] = flags;
+                        let crc_offset = frame.len() - 2;
+                        let crc = crc16_ccitt_false(&frame[..crc_offset]);
+                        frame[crc_offset..].copy_from_slice(&crc.to_le_bytes());
+                        let transport = EncodedReplyTransport {
+                            frame,
+                            reported_len: None,
+                        };
+                        let mut client: BoardVmClient<_, 64, 64, 64> =
+                            BoardVmClient::new(transport);
+
+                        let expected = if flags & !ALLOWED_V1_FLAGS != 0 {
+                            Err(ClientError::Protocol(ProtocolError::ReservedFlags(
+                                flags & !ALLOWED_V1_FLAGS,
+                            )))
+                        } else if !outer_id_matches {
+                            Err(ClientError::RequestIdMismatch {
+                                expected: 7,
+                                actual: 8,
+                            })
+                        } else if flags & FLAG_IS_RESPONSE == 0 {
+                            Err(ClientError::ResponseNotMarked)
+                        } else if flags & FLAG_IS_ERROR_RESPONSE != 0 {
+                            if message_type != MessageType::ERROR {
+                                Err(ClientError::ErrorResponseWrongType {
+                                    actual: message_type,
+                                })
+                            } else if !inner_id_matches {
+                                Err(ClientError::ErrorPayloadRequestIdMismatch {
+                                    expected: 7,
+                                    actual: 8,
+                                })
+                            } else {
+                                Err(ClientError::Board(BoardError {
+                                    code: 9,
+                                    request_id: 7,
+                                    program_id: 1,
+                                    bytecode_offset: u32::MAX,
+                                    message: "test error".to_owned(),
+                                }))
+                            }
+                        } else if message_type == MessageType::ERROR {
+                            Err(ClientError::ErrorResponseNotMarked)
+                        } else if message_type != MessageType::PONG {
+                            Err(ClientError::UnexpectedMessage {
+                                expected: MessageType::PONG,
+                                actual: message_type,
+                            })
+                        } else {
+                            Ok(())
+                        };
+
+                        assert_eq!(
+                            client.exchange_checked(7, 0, MessageType::PONG).map(|_| ()),
+                            expected,
+                            "flags={flags:#04x}, type={:#04x}, outer_id_matches={outer_id_matches}, inner_id_matches={inner_id_matches}",
+                            message_type.0
+                        );
+                        cases += 1;
+                    }
+                }
+            }
+        }
+        assert_eq!(cases, 256 * 4 * 2 * 2);
+    }
+
+    #[test]
+    fn rejects_transport_length_beyond_response_buffer_without_slicing() {
+        let transport = EncodedReplyTransport {
+            frame: Vec::new(),
+            reported_len: Some(65),
+        };
+        let mut client: BoardVmClient<_, 64, 64, 64> = BoardVmClient::new(transport);
+        assert_eq!(
+            client.exchange_checked(7, 0, MessageType::PONG),
+            Err(ClientError::ResponseLengthOutOfBounds {
+                reported: 65,
+                capacity: 64,
+            }),
+            "transport length must be checked before frame slice creation"
+        );
     }
 
     #[test]

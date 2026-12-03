@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # Making a safety detector *less* trigger-happy can add a false negative in exactly the direction it exists to prevent
 
 `modality.ts` decides whether a lesson can be done while driving. Its stated bias is to

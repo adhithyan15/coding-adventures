@@ -1,3 +1,7 @@
+---
+category: Security boundaries
+---
+
 # Depth limits do not bound breadth
 
 `glyph-parser` capped composite nesting at 10 levels, which reads like a

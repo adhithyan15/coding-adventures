@@ -1,3 +1,7 @@
+---
+category: Mosaic compiler pipeline
+---
+
 # Native depth tokens must retire only their non-inset web-shadow companions
 
 When a stylesheet authors both a portable elevation token and a CSS shadow,
