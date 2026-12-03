@@ -4,6 +4,9 @@ All notable changes to this package are documented here.
 
 ## Unreleased — supervised bitmap BUILD evidence (VOS-D174)
 
+- Existing Windows `LD_LIBRARY_PATH` refusals now report the first rejected
+  entry through the same bounded, refusal-only diagnostic as `PATH`. The
+  runner still refuses the path; this does not add a loader allowance.
 - The `ghost`-feature BUILD uses one positive Cargo harness artifact and a
   newly written manifest for its 17 direct negative controls. The Linux pilot
   passed; fresh native Windows CI remains pending. Refusal diagnostics now
