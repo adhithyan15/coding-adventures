@@ -20,3 +20,8 @@ Its current scoped LLVM coverage run exercised 835 of 989 lines in
 The finite opcode, operand-truncation, GPIO-mode, byte-buffer, cursor, handle,
 and HAL-refusal domains are described in `../../../specs/BVM03-board-vm-rust-runtime.md`.
 Fuzzing remains deferred.
+
+Branch offsets use checked arithmetic from the instruction pointer after each
+branch. `run_module` and `run_module_slice` validate branch targets before
+execution so the runtime follows the same boundary and end-of-code rules as the
+IR validator.

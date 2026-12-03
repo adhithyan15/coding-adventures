@@ -573,8 +573,7 @@ fn push_unique_capability(
     count: usize,
     capability_id: u16,
 ) -> Result<usize, RequiredCapabilitiesError> {
-    if out[..count].contains(&capability_id)
-    {
+    if out[..count].contains(&capability_id) {
         return Ok(count);
     }
     let Some(slot) = out.get_mut(count) else {
@@ -589,15 +588,19 @@ fn validate_jump_target(code: &[u8], op: Op, next_ip: usize) -> Result<(), Valid
         Op::JumpS8(offset) | Op::JumpIfFalseS8(offset) | Op::JumpIfTrueS8(offset) => offset,
         _ => return Ok(()),
     };
-    let target = next_ip as isize + offset as isize;
-    if target < 0 || target as usize > code.len() {
-        return Err(ValidateError::JumpTargetOutOfBounds(target.max(0) as usize));
+    let target =
+        checked_branch_target(next_ip, offset).ok_or(ValidateError::JumpTargetOutOfBounds(0))?;
+    if target > code.len() {
+        return Err(ValidateError::JumpTargetOutOfBounds(target));
     }
-    let target = target as usize;
     if target != code.len() && !is_instruction_boundary(code, target) {
         return Err(ValidateError::JumpTargetNotBoundary(target));
     }
     Ok(())
+}
+
+fn checked_branch_target(next_ip: usize, offset: i8) -> Option<usize> {
+    next_ip.checked_add_signed(offset as isize)
 }
 
 fn is_instruction_boundary(code: &[u8], target: usize) -> bool {
@@ -744,7 +747,10 @@ fn read_uleb128(bytes: &[u8], offset: &mut usize) -> Result<u32, ModuleError> {
 
 #[cfg(test)]
 mod tests {
+    extern crate std;
+
     use super::*;
+    use std::vec;
 
     const BLINK_CODE: &[u8] = &[
         0x12, 0x0d, 0x12, 0x01, 0x40, 0x01, 0x20, 0x11, 0x40, 0x02, 0x13, 0xfa, 0x00, 0x40, 0x10,
@@ -2633,6 +2639,101 @@ mod tests {
             validate(&module, CapabilitySet::blink_mvp(), 8),
             Err(ValidateError::JumpTargetNotBoundary(1))
         );
+    }
+
+    #[test]
+    fn accepts_branch_target_at_exact_end_of_code() {
+        let module = Module {
+            flags: 0,
+            max_stack: 1,
+            code: &[0x30, 0x00],
+            const_pool: &[],
+        };
+        assert_eq!(validate(&module, CapabilitySet::blink_mvp(), 1), Ok(()));
+    }
+
+    #[test]
+    fn rejects_branch_target_underflow() {
+        let module = Module {
+            flags: 0,
+            max_stack: 1,
+            code: &[0x30, 0x80],
+            const_pool: &[],
+        };
+        assert_eq!(
+            validate(&module, CapabilitySet::blink_mvp(), 1),
+            Err(ValidateError::JumpTargetOutOfBounds(0))
+        );
+    }
+
+    #[test]
+    fn validates_wide_branch_targets_with_public_api() {
+        let mut valid_code = vec![0x01; 40_000];
+        valid_code[39_998..40_000].copy_from_slice(&[0x30, 0xfe]);
+        let valid_module = Module {
+            flags: 0,
+            max_stack: 1,
+            code: &valid_code,
+            const_pool: &[],
+        };
+        assert_eq!(
+            validate(&valid_module, CapabilitySet::blink_mvp(), 1),
+            Ok(())
+        );
+
+        let mut oob_code = vec![0x01; 65_520];
+        oob_code[65_518..65_520].copy_from_slice(&[0x30, 0x7f]);
+        let oob_module = Module {
+            flags: 0,
+            max_stack: 1,
+            code: &oob_code,
+            const_pool: &[],
+        };
+        assert_eq!(
+            validate(&oob_module, CapabilitySet::blink_mvp(), 1),
+            Err(ValidateError::JumpTargetOutOfBounds(65_647))
+        );
+
+        let mut legal_16_bit_module_code = vec![0x01; 32_755];
+        legal_16_bit_module_code[32_753..32_755].copy_from_slice(&[0x30, 0x7f]);
+        let legal_16_bit_module = Module {
+            flags: 0,
+            max_stack: 1,
+            code: &legal_16_bit_module_code,
+            const_pool: &[],
+        };
+        assert_eq!(
+            validate(&legal_16_bit_module, CapabilitySet::blink_mvp(), 1),
+            Err(ValidateError::JumpTargetOutOfBounds(32_882))
+        );
+    }
+
+    #[test]
+    fn checked_branch_target_matches_independent_u16_i8_oracle() {
+        for next_ip in 0_u32..=u16::MAX as u32 {
+            for offset in i8::MIN..=i8::MAX {
+                let mathematical = next_ip as i32 + i32::from(offset);
+                let expected = if mathematical >= 0 {
+                    usize::try_from(mathematical).ok()
+                } else {
+                    None
+                };
+                assert_eq!(
+                    checked_branch_target(next_ip as usize, offset),
+                    expected,
+                    "next_ip={next_ip}, offset={offset}"
+                );
+            }
+        }
+
+        let old_narrowing =
+            |next_ip: u16, offset: i8| (next_ip as i16).wrapping_add(i16::from(offset));
+        assert_eq!(40_000_i32 - 2, 39_998);
+        assert_eq!(old_narrowing(40_000, -2), -25_538);
+        assert_eq!(65_520_i32 + 127, 65_647);
+        assert_eq!(old_narrowing(65_520, 127), 111);
+        assert_eq!(32_755_i32 + 127, 32_882);
+        assert_eq!(old_narrowing(32_755, 127), -32_654);
     }
 
     #[test]
