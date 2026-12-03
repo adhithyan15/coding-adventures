@@ -117,9 +117,9 @@ fn capability_type_names(capabilities: &[Capability]) -> Vec<String> {
 
     let mut rename = Vec::new();
     for (base_name, indexes) in groups {
-        let has_new_net_target = indexes.iter().any(|&i| {
-            capabilities[i].category == "net" && capabilities[i].target.contains(':')
-        });
+        let has_new_net_target = indexes
+            .iter()
+            .any(|&i| capabilities[i].category == "net" && capabilities[i].target.contains(':'));
         if indexes.len() < 2 || !has_new_net_target {
             continue;
         }
