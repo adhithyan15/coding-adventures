@@ -46,6 +46,7 @@ impl OwnedSandbox {
         let target_dir = root.join("owned-target");
         let objcopy = tools.join("llvm-objcopy");
         let arduino_cli = tools.join("arduino-cli");
+        let path_objcopy = bin.join("llvm-objcopy");
 
         write_executable(
             &bin.join("rustup"),
@@ -63,6 +64,9 @@ record rustup "$@"
 if [ "$#" -eq 4 ] && [ "$1" = "which" ] && [ "$2" = "--toolchain" ] && [ "$3" = "stable" ] && [ "$4" = "rustc" ]; then
   printf '%s\n' "$BVMS00C_RUSTC_STUB"
   exit 0
+fi
+if [ "$BVMS00C_CHILD_MODE" != "execute" ]; then
+  exit 93
 fi
 if [ "$#" -eq 11 ] && [ "$1" = "run" ] && [ "$2" = "stable" ] && [ "$3" = "cargo" ] && [ "$4" = "build" ] && [ "$5" = "--target" ] && [ "$6" = "thumbv7em-none-eabihf" ] && [ "$7" = "-p" ] && [ "$8" = "board-vm-uno-r4-firmware" ] && [ "$9" = "--bin" ] && [ "${10}" = "uno-r4-wifi-serialusb-server" ] && [ "${11}" = "--release" ]; then
   printf 'STAGE:build\n'
@@ -107,6 +111,9 @@ record() {
   printf '\n' >> "$BVMS00C_TOOL_LOG"
 }
 record cargo "$@"
+if [ "$BVMS00C_CHILD_MODE" != "execute" ]; then
+  exit 93
+fi
 if [ "$#" -eq 13 ] && [ "$1" = "run" ] && [ "$2" = "-p" ] && [ "$3" = "board-vm-cli" ] && [ "$4" = "--bin" ] && [ "$5" = "board-vm" ] && [ "$6" = "--" ] && [ "$7" = "smoke" ] && [ "$8" = "--port" ] && [ "$9" = "$BVMS00C_FAKE_PORT" ] && [ "${10}" = "--baud" ] && [ "${11}" = "115200" ] && [ "${12}" = "--timeout-ms" ] && [ "${13}" = "1000" ]; then
   printf 'STAGE:smoke\n'
   if [ "$BVMS00C_FAIL_STAGE" = "smoke" ]; then
@@ -115,6 +122,23 @@ if [ "$#" -eq 13 ] && [ "$1" = "run" ] && [ "$2" = "-p" ] && [ "$3" = "board-vm-
   exit 0
 fi
 exit 93
+"#,
+        );
+        write_executable(
+            &path_objcopy,
+            r#"#!/bin/sh
+record() {
+  tool=$1
+  shift
+  printf '%s\t%s' "$tool" "$#" >> "$BVMS00C_TOOL_LOG"
+  for argument do
+    printf '\t%s' "$argument" >> "$BVMS00C_TOOL_LOG"
+  done
+  printf '\n' >> "$BVMS00C_TOOL_LOG"
+}
+record llvm-objcopy "$@"
+printf 'STAGE:fallback-objcopy\n'
+exit 94
 "#,
         );
         write_executable(
@@ -130,6 +154,9 @@ record() {
   printf '\n' >> "$BVMS00C_TOOL_LOG"
 }
 record objcopy "$@"
+if [ "$BVMS00C_CHILD_MODE" != "execute" ]; then
+  exit 93
+fi
 elf="$BVMS00C_TARGET_DIR/thumbv7em-none-eabihf/release/uno-r4-wifi-serialusb-server"
 binfile="$elf.bin"
 if [ "$#" -eq 4 ] && [ "$1" = "-O" ] && [ "$2" = "binary" ] && [ "$3" = "$elf" ] && [ "$4" = "$binfile" ]; then
@@ -168,13 +195,14 @@ exit 93
     }
 
     fn invoke(&self, label: &str, args: &[&str]) -> Output {
-        self.invoke_with_scenario(label, args, "", "")
+        self.invoke_with_scenario(label, args, "readonly", "", "")
     }
 
     fn invoke_with_scenario(
         &self,
         label: &str,
         args: &[&str],
+        child_mode: &str,
         failure_stage: &str,
         fake_port: &str,
     ) -> Output {
@@ -191,6 +219,7 @@ exit 93
             .env("BVMS00C_TOOL_LOG", &self.log)
             .env("BVMS00C_RUSTC_STUB", &self.rustc)
             .env("BVMS00C_TARGET_DIR", &self.target_dir)
+            .env("BVMS00C_CHILD_MODE", child_mode)
             .env("BVMS00C_FAIL_STAGE", failure_stage)
             .env("BVMS00C_FAKE_PORT", fake_port)
             .stdin(Stdio::null())
@@ -206,8 +235,7 @@ exit 93
     }
 
     fn assert_only_owned_resolver_calls(&self) {
-        let log = fs::read_to_string(&self.log).expect("read owned stub log");
-        let actual: Vec<_> = log.lines().map(str::to_string).collect();
+        let actual = self.invocation_records();
         assert_eq!(
             actual,
             vec![
@@ -241,7 +269,7 @@ exit 93
         bin_entries.sort();
         assert_eq!(
             bin_entries,
-            ["cargo", "rustc", "rustup"].map(OsString::from)
+            ["cargo", "llvm-objcopy", "rustc", "rustup"].map(OsString::from)
         );
 
         let mut tool_entries: Vec<_> = fs::read_dir(&self.tools)
@@ -256,29 +284,44 @@ exit 93
     }
 
     fn assert_invocations(&self, expected: &[String], reason: &str) {
-        let log = fs::read_to_string(&self.log).expect("read owned stub log");
-        let actual: Vec<_> = log.lines().map(str::to_string).collect();
+        let actual = self.invocation_records();
         assert_eq!(actual, expected, "{reason}");
     }
 
-    fn invoke_orchestration(&self, label: &str, failure_stage: &str) -> Output {
+    fn invocation_records(&self) -> Vec<String> {
+        fs::read_to_string(&self.log)
+            .expect("read owned stub log")
+            .lines()
+            .map(str::to_string)
+            .collect()
+    }
+
+    fn invoke_orchestration(
+        &self,
+        label: &str,
+        failure_stage: &str,
+        objcopy_path: &Path,
+        run_smoke: bool,
+    ) -> Output {
         const FAKE_PORT: &str = "sentinel-not-a-real-port";
-        let args = vec![
+        let mut args = vec![
             "--rustc".to_string(),
             self.rustc.to_string_lossy().into_owned(),
             "--target-dir".to_string(),
             self.target_dir.to_string_lossy().into_owned(),
             "--objcopy".to_string(),
-            self.objcopy.to_string_lossy().into_owned(),
+            objcopy_path.to_string_lossy().into_owned(),
             "--arduino-cli".to_string(),
             self.arduino_cli.to_string_lossy().into_owned(),
-            "--smoke".to_string(),
-            "--port".to_string(),
-            FAKE_PORT.to_string(),
         ];
+        if run_smoke {
+            args.push("--smoke".to_string());
+        }
+        args.push("--port".to_string());
+        args.push(FAKE_PORT.to_string());
         assert!(!args.iter().any(|arg| arg == "--upload"));
         let arg_refs: Vec<_> = args.iter().map(String::as_str).collect();
-        self.invoke_with_scenario(label, &arg_refs, failure_stage, FAKE_PORT)
+        self.invoke_with_scenario(label, &arg_refs, "execute", failure_stage, FAKE_PORT)
     }
 
     fn expected_orchestration_invocations(&self, stages: &[&str]) -> Vec<String> {
@@ -504,7 +547,8 @@ fn print_only_plans_commands_without_running_tools_or_uploading() {
 #[test]
 fn actual_cli_runs_owned_no_upload_stages_and_stops_on_failures() {
     let success_sandbox = OwnedSandbox::new();
-    let success = success_sandbox.invoke_orchestration("success", "");
+    let success =
+        success_sandbox.invoke_orchestration("success", "", &success_sandbox.objcopy, true);
     assert!(success.status.success());
     assert!(success.stderr.is_empty());
     let success_stdout = String::from_utf8_lossy(&success.stdout);
@@ -524,7 +568,12 @@ fn actual_cli_runs_owned_no_upload_stages_and_stops_on_failures() {
     success_sandbox.assert_no_unexpected_files("success");
 
     let build_failure_sandbox = OwnedSandbox::new();
-    let build_failure = build_failure_sandbox.invoke_orchestration("build-failure", "build");
+    let build_failure = build_failure_sandbox.invoke_orchestration(
+        "build-failure",
+        "build",
+        &build_failure_sandbox.objcopy,
+        true,
+    );
     build_failure_sandbox.assert_invocations(
         &build_failure_sandbox.expected_orchestration_invocations(&["build"]),
         "build failure must not start objcopy or smoke",
@@ -538,8 +587,12 @@ fn actual_cli_runs_owned_no_upload_stages_and_stops_on_failures() {
     build_failure_sandbox.assert_no_unexpected_files("build-failure");
 
     let objcopy_failure_sandbox = OwnedSandbox::new();
-    let objcopy_failure =
-        objcopy_failure_sandbox.invoke_orchestration("objcopy-failure", "objcopy");
+    let objcopy_failure = objcopy_failure_sandbox.invoke_orchestration(
+        "objcopy-failure",
+        "objcopy",
+        &objcopy_failure_sandbox.objcopy,
+        true,
+    );
     objcopy_failure_sandbox.assert_invocations(
         &objcopy_failure_sandbox.expected_orchestration_invocations(&["build", "objcopy"]),
         "objcopy failure must not start smoke",
@@ -553,7 +606,12 @@ fn actual_cli_runs_owned_no_upload_stages_and_stops_on_failures() {
     objcopy_failure_sandbox.assert_no_unexpected_files("objcopy-failure");
 
     let smoke_failure_sandbox = OwnedSandbox::new();
-    let smoke_failure = smoke_failure_sandbox.invoke_orchestration("smoke-failure", "smoke");
+    let smoke_failure = smoke_failure_sandbox.invoke_orchestration(
+        "smoke-failure",
+        "smoke",
+        &smoke_failure_sandbox.objcopy,
+        true,
+    );
     smoke_failure_sandbox.assert_invocations(
         &smoke_failure_sandbox.expected_orchestration_invocations(&["build", "objcopy", "smoke"]),
         "smoke failure must be observed after preceding stages",
@@ -565,6 +623,51 @@ fn actual_cli_runs_owned_no_upload_stages_and_stops_on_failures() {
         assert!(smoke_stdout.contains(marker));
     }
     smoke_failure_sandbox.assert_no_unexpected_files("smoke-failure");
+
+    let no_smoke_sandbox = OwnedSandbox::new();
+    let no_smoke =
+        no_smoke_sandbox.invoke_orchestration("no-smoke", "", &no_smoke_sandbox.objcopy, false);
+    no_smoke_sandbox.assert_invocations(
+        &no_smoke_sandbox.expected_orchestration_invocations(&["build", "objcopy"]),
+        "no-smoke success must not start cargo",
+    );
+    assert!(no_smoke.status.success());
+    assert!(no_smoke.stderr.is_empty());
+    let no_smoke_stdout = String::from_utf8_lossy(&no_smoke.stdout);
+    assert!(no_smoke_stdout.contains("STAGE:build"));
+    assert!(no_smoke_stdout.contains("STAGE:objcopy"));
+    assert!(!no_smoke_stdout.contains("STAGE:smoke"));
+    assert!(!no_smoke_stdout.contains("STAGE:fallback-objcopy"));
+    no_smoke_sandbox.assert_no_unexpected_files("no-smoke");
+
+    let missing_objcopy_sandbox = OwnedSandbox::new();
+    let missing_objcopy_path = missing_objcopy_sandbox.tools.join("missing-objcopy");
+    assert!(!missing_objcopy_path.exists());
+    let missing_objcopy_result = missing_objcopy_sandbox.invoke_orchestration(
+        "missing-objcopy",
+        "",
+        &missing_objcopy_path,
+        true,
+    );
+    let missing_objcopy_records = missing_objcopy_sandbox.invocation_records();
+    let missing_objcopy_expected =
+        missing_objcopy_sandbox.expected_orchestration_invocations(&["build"]);
+    let missing_objcopy_status = missing_objcopy_result.status.code();
+    let missing_objcopy_path_text = missing_objcopy_path.to_string_lossy().into_owned();
+    let missing_objcopy_stdout = String::from_utf8_lossy(&missing_objcopy_result.stdout);
+    let missing_objcopy_stderr = String::from_utf8_lossy(&missing_objcopy_result.stderr);
+    let start_error = missing_objcopy_stderr.contains("failed to start command")
+        && !missing_objcopy_stderr.contains("command exited");
+    assert!(
+        missing_objcopy_records == missing_objcopy_expected
+            && missing_objcopy_status == Some(1)
+            && start_error
+            && missing_objcopy_stdout.contains(&missing_objcopy_path_text)
+            && !missing_objcopy_stdout.contains("STAGE:fallback-objcopy")
+            && !missing_objcopy_stdout.contains("STAGE:smoke"),
+        "explicit missing objcopy must be a launch error without PATH fallback or smoke; status={missing_objcopy_status:?}, log={missing_objcopy_records:?}, stdout={missing_objcopy_stdout:?}, stderr={missing_objcopy_stderr:?}"
+    );
+    missing_objcopy_sandbox.assert_no_unexpected_files("missing-objcopy");
 }
 
 #[test]
