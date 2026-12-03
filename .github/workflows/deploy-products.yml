@@ -248,7 +248,13 @@ jobs:
 
       - name: Assert bounded live availability
         run: |
-          curl --fail --location --retry 6 --retry-delay 10 --max-time 20 https://adhithyan15.github.io/coding-adventures/products/ -o /tmp/forme-products.html
+          # GitHub Pages rebuilds gh-pages in its own Actions job, which can sit in the
+          # queue for many minutes when runners are busy, and the site answers 404
+          # until it runs (2026-12-03: the products deploy failed after the 60 s
+          # window). --retry-all-errors makes curl retry that 404; 90 tries x 20 s
+          # bound the wait at about 30 minutes. The content checks below still
+          # fail closed on a wrong page.
+          curl --fail --location --retry 90 --retry-delay 20 --retry-all-errors --max-time 20 https://adhithyan15.github.io/coding-adventures/products/ -o /tmp/forme-products.html
           grep -q '<title>Products · Coding Adventures</title>' /tmp/forme-products.html
 
       # PF-011: every route that existed before the products site must still
@@ -262,7 +268,7 @@ jobs:
           test -s "$RUNNER_TEMP/preserved-urls.txt"
           failed=0
           while IFS= read -r url; do
-            if curl -sfI --location --retry 6 --retry-delay 10 --retry-all-errors --max-time 20 "$url" > /dev/null; then
+            if curl -sfI --location --retry 90 --retry-delay 20 --retry-all-errors --retry-all-errors --max-time 20 "$url" > /dev/null; then
               echo "ok   $url"
             else
               echo "FAIL $url"
