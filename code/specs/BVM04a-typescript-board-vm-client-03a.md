@@ -78,9 +78,18 @@ The wire contract follows BVM01 and the Rust `board-vm-protocol` decoder:
   bounded test run uses the repository-pinned Node 22.23.5 runtime.
   Proxies that lack a real Uint8Array internal brand and revoked proxies are
   rejected as typed input errors.
-  Defending against hostile same-realm overrides on genuine typed-array
-  subclasses or modified JavaScript intrinsics is outside this slice's threat
-  model.
+  A genuine `Uint8Array` subclass is still a caller-controlled input object:
+  snapshotting it must not read its `constructor` property or invoke
+  `Symbol.species`. In particular, copy code must not use `subarray`, `slice`,
+  or another operation on the input whose typed-array species algorithm can
+  invoke those hooks. Use a bounded species-free intrinsic copy after obtaining
+  the true view length and backing store. Tests must exercise the public decode
+  path with a genuine subclass whose own `constructor` getter and inherited
+  `Symbol.species` getter record or throw, and prove neither hook runs while
+  the decoded result remains correct. This rule is about the input object; a
+  hostile replacement of trusted same-realm JavaScript intrinsics remains
+  outside this slice's threat model. Proxy reflection traps on option records
+  may run, but must be caught and reported as typed validation errors.
 
 ## Session and transport behavior
 
