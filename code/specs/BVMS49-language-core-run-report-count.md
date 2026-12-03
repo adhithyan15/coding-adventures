@@ -1,9 +1,9 @@
 # BVMS-49 — Bound `RUN_REPORT` return-count allocation
 
-**Status:** Proposed; specification review required before implementation.  
-**Priority:** P0, malformed-input allocation denial of service.  
-**Audit base:** `origin/main` at `fadfc8af314c619f4ad6d69bb70b8b4ad199ce18`.  
-**Protocol contract:** [BVM01](BVM01-board-vm-protocol.md), `RunReport`.  
+**Status:** Implemented bounded candidate; local qualification passed, awaiting independent review.
+**Priority:** P0, malformed-input allocation denial of service.
+**Audit base:** `origin/main` at `fadfc8af314c619f4ad6d69bb70b8b4ad199ce18`.
+**Protocol contract:** [BVM01](BVM01-board-vm-protocol.md), `RunReport`.
 **SDK contract:** [BVM04](BVM04-board-vm-host-sdks.md), Error Handling.
 
 ## Problem
@@ -23,11 +23,10 @@ by `Session.decode_response` / `Session._dispatch`. Other wrappers that invoke
 these semantic Rust decoders inherit the same issue. A source audit also
 confirmed the Ruby native extension's `session_decode_response` calls
 `decode_wire_response` and maps failures through its existing Ruby error
-surface. This proposal does not claim that every SDK lane has been inventoried;
-the implementation qualification adds a direct Python public-path regression,
-while a Ruby public-path regression remains out of scope unless separately
-approved. The C ABI
-`board_vm_language_decode_wire_frame` currently decodes only the frame
+surface. This candidate does not claim that every SDK lane has been inventoried;
+bounded qualification includes a direct Python public-path regression, while a
+Ruby public-path regression remains out of scope unless separately approved.
+The C ABI `board_vm_language_decode_wire_frame` currently decodes only the frame
 envelope and returns a view into the raw payload; it does not decode
 `RUN_REPORT` values. Preserve that structural API's behavior and ABI.
 
@@ -37,7 +36,7 @@ uses checked count conversion, a remaining-byte guard, and `try_reserve_exact`
 with typed errors. It is a useful local pattern, not a fix for this distinct
 language-core decoder or its Python binding.
 
-## Required behavior
+## Implemented behavior
 
 For the `RUN_REPORT` arm of `decode_response_body`, after decoding the header
 and before allocating the return vector, the implementation must:
