@@ -1,3 +1,7 @@
+---
+category: Rust
+---
+
 # Adding match arms to a hot recursive fn can overflow a calibrated deep-recursion guard (CLOC12.171)
 
 When a new AST `Expression` variant forces new arms into a *recursive* dispatch fn

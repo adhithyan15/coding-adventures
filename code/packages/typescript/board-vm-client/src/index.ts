@@ -1,0 +1,55 @@
+export {
+  ALLOWED_V1_FLAGS,
+  FLAG_COMPRESSED_PAYLOAD,
+  FLAG_IS_ERROR_RESPONSE,
+  FLAG_IS_RESPONSE,
+  FLAG_RESPONSE_REQUIRED,
+  MAX_RAW_FRAME_BYTES,
+  MAX_WIRE_FRAME_BYTES,
+  cobsDecode,
+  cobsEncode,
+  crc16CcittFalse,
+  decodeFrame,
+  decodeRawFrame,
+  decodeUleb128,
+  decodeWireFrame,
+  encodeFrame,
+  encodeRawFrame,
+  encodeUleb128,
+  encodeWireFrame,
+  maxCobsEncodedLength,
+  maxWireFrameBytes,
+  type DecodedUleb128,
+  type Frame,
+} from "./codec.js";
+export { BoardVmError, type ProtocolErrorCode } from "./errors.js";
+export {
+  decodeHello,
+  decodeHelloAck,
+  decodePing,
+  decodePong,
+  encodeHello,
+  encodeHelloAck,
+  encodePing,
+  encodePong,
+  type Hello,
+  type HelloAck,
+  type Ping,
+  type Pong,
+} from "./payload.js";
+export {
+  BoardVmSession,
+  MESSAGE_HELLO,
+  MESSAGE_HELLO_ACK,
+  MESSAGE_PING,
+  MESSAGE_PONG,
+  type SessionOptions,
+  type TcpSessionOptions,
+} from "./session.js";
+export { connectTcp, type ByteTransport, type TcpTarget } from "./transport.js";
+export {
+  DEFAULT_MAX_FRAME_PAYLOAD,
+  MAX_FRAME_PAYLOAD,
+  SESSION_MAX_FRAME_PAYLOAD,
+  PROTOCOL_VERSION,
+} from "./validation.js";

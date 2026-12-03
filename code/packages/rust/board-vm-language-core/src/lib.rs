@@ -9538,6 +9538,9 @@ pub enum LanguageCoreError {
     NullPointer(&'static str),
     InvalidUtf8,
     ValueTooLarge,
+    RunReturnCountNotRepresentable,
+    RunReturnCountExceedsPayload,
+    RunReturnReservationFailed,
     OutputTooSmall,
     Protocol(ProtocolError),
     Host(HostError),
@@ -10140,8 +10143,10 @@ fn decode_response_body(
         }
         MessageType::RUN_REPORT => {
             let (report, mut decoder) = decode_run_report_header(frame.payload)?;
-            let mut returns = Vec::with_capacity(report.return_count as usize);
-            for _ in 0..report.return_count {
+            let return_count =
+                checked_run_return_count(report.return_count, decoder.remaining_len())?;
+            let mut returns = reserve_run_returns(return_count)?;
+            for _ in 0..return_count {
                 returns.push(language_value_from_protocol(decoder.read_value()?)?);
             }
             decoder.finish()?;
@@ -10158,6 +10163,26 @@ fn decode_response_body(
         }
         _ => Ok(DecodedLanguageResponseBody::Raw),
     }
+}
+
+fn checked_run_return_count(
+    return_count: u32,
+    remaining_value_bytes: usize,
+) -> Result<usize, LanguageCoreError> {
+    let return_count = usize::try_from(return_count)
+        .map_err(|_| LanguageCoreError::RunReturnCountNotRepresentable)?;
+    if return_count > remaining_value_bytes {
+        return Err(LanguageCoreError::RunReturnCountExceedsPayload);
+    }
+    Ok(return_count)
+}
+
+fn reserve_run_returns(return_count: usize) -> Result<Vec<LanguageValue>, LanguageCoreError> {
+    let mut returns = Vec::new();
+    returns
+        .try_reserve_exact(return_count)
+        .map_err(|_| LanguageCoreError::RunReturnReservationFailed)?;
+    Ok(returns)
 }
 
 fn language_value_from_protocol(
@@ -11553,6 +11578,9 @@ fn status_code_for_error(error: &LanguageCoreError) -> BoardVmLanguageStatusCode
         LanguageCoreError::NullPointer(_) => BoardVmLanguageStatusCode::NullPointer,
         LanguageCoreError::InvalidUtf8 => BoardVmLanguageStatusCode::InvalidUtf8,
         LanguageCoreError::ValueTooLarge => BoardVmLanguageStatusCode::ValueTooLarge,
+        LanguageCoreError::RunReturnCountNotRepresentable
+        | LanguageCoreError::RunReturnReservationFailed => BoardVmLanguageStatusCode::ValueTooLarge,
+        LanguageCoreError::RunReturnCountExceedsPayload => BoardVmLanguageStatusCode::ProtocolError,
         LanguageCoreError::OutputTooSmall => BoardVmLanguageStatusCode::OutputTooSmall,
         LanguageCoreError::Protocol(_) => BoardVmLanguageStatusCode::ProtocolError,
         LanguageCoreError::Host(_) => BoardVmLanguageStatusCode::HostError,
@@ -22734,6 +22762,121 @@ mod tests {
     }
 
     #[test]
+    fn run_report_count_admission_checks_minimum_tags_before_allocation() {
+        assert_eq!(checked_run_return_count(0, 0), Ok(0));
+        assert_eq!(
+            checked_run_return_count(1, 0),
+            Err(LanguageCoreError::RunReturnCountExceedsPayload)
+        );
+        assert_eq!(checked_run_return_count(1, 1), Ok(1));
+        assert_eq!(
+            checked_run_return_count(8, 7),
+            Err(LanguageCoreError::RunReturnCountExceedsPayload)
+        );
+        assert_eq!(checked_run_return_count(8, 8), Ok(8));
+
+        let max_expected = match usize::try_from(u32::MAX) {
+            Ok(_) => Err(LanguageCoreError::RunReturnCountExceedsPayload),
+            Err(_) => Err(LanguageCoreError::RunReturnCountNotRepresentable),
+        };
+        assert_eq!(checked_run_return_count(u32::MAX, 0), max_expected);
+    }
+
+    #[test]
+    fn run_report_reservation_failure_is_typed_without_heap_pressure() {
+        let outcome = panic::catch_unwind(|| reserve_run_returns(usize::MAX));
+        assert!(
+            outcome.is_ok(),
+            "fallible RUN_REPORT reservation must return an error instead of panicking"
+        );
+        assert_eq!(
+            outcome.unwrap(),
+            Err(LanguageCoreError::RunReturnReservationFailed)
+        );
+        assert_eq!(
+            status_code_for_error(&LanguageCoreError::RunReturnCountExceedsPayload),
+            BoardVmLanguageStatusCode::ProtocolError
+        );
+        assert_eq!(
+            status_code_for_error(&LanguageCoreError::RunReturnCountNotRepresentable),
+            BoardVmLanguageStatusCode::ValueTooLarge
+        );
+        assert_eq!(
+            status_code_for_error(&LanguageCoreError::RunReturnReservationFailed),
+            BoardVmLanguageStatusCode::ValueTooLarge
+        );
+    }
+
+    #[test]
+    fn raw_and_wire_run_report_decoders_reject_small_impossible_counts() {
+        for (count, unit_values, trailing_units, expected_error) in [
+            (0, 0, 0, None),
+            (
+                1,
+                0,
+                0,
+                Some(LanguageCoreError::RunReturnCountExceedsPayload),
+            ),
+            (1, 1, 0, None),
+            (
+                8,
+                7,
+                0,
+                Some(LanguageCoreError::RunReturnCountExceedsPayload),
+            ),
+            (8, 8, 0, None),
+            (
+                8,
+                8,
+                1,
+                Some(LanguageCoreError::Protocol(ProtocolError::TrailingBytes)),
+            ),
+        ] {
+            let raw = run_report_raw_fixture(count, unit_values, trailing_units);
+            let expected = expected_error.map_or(Ok(unit_values), Err);
+            assert_run_report_raw_and_wire(&raw, expected);
+        }
+
+        for (encoded_values, expected_error) in [
+            (&[0x01][..], ProtocolError::InputTooShort),
+            (&[0x01, 0x02][..], ProtocolError::InvalidBool(2)),
+            (&[0x07, 0x01][..], ProtocolError::InputTooShort),
+            (&[0x08, 0x01][..], ProtocolError::InputTooShort),
+            (
+                &[0x07, 0x80, 0x80, 0x80, 0x80, 0x10][..],
+                ProtocolError::UlebOverflow,
+            ),
+            (&[0xFF][..], ProtocolError::UnsupportedValue(0xFF)),
+        ] {
+            let raw = run_report_raw_values_fixture(1, encoded_values);
+            assert_run_report_raw_and_wire(&raw, Err(LanguageCoreError::Protocol(expected_error)));
+        }
+    }
+
+    #[test]
+    fn c_wire_frame_decoder_remains_structural_only_for_run_report() {
+        let raw = run_report_raw_fixture(8, 0, 0);
+        let mut wire = [0u8; 128];
+        let wire_len = encode_wire_frame(&raw, &mut wire).unwrap();
+        let mut decoded_raw = [0u8; 128];
+        let status = unsafe {
+            board_vm_language_decode_wire_frame(
+                wire.as_ptr(),
+                wire_len as u64,
+                decoded_raw.as_mut_ptr(),
+                decoded_raw.len() as u64,
+            )
+        };
+
+        assert_eq!(status.code, BoardVmLanguageStatusCode::Ok as u32);
+        assert_eq!(status.message_type, MessageType::RUN_REPORT.0);
+        assert_eq!(
+            decode_wire_response(&wire[..wire_len], &mut decoded_raw),
+            Err(LanguageCoreError::RunReturnCountExceedsPayload)
+        );
+    }
+
+    #[test]
     fn c_abi_reports_null_output_buffers_without_unwinding() {
         let status = unsafe { board_vm_language_blink_module(13, 250, 250, 4, ptr::null_mut(), 0) };
 
@@ -22795,5 +22938,63 @@ mod tests {
         let wire_len = encode_wire_frame(&raw[..raw_len], &mut wire).unwrap();
         let mut decoded_raw = [0u8; 256];
         decode_wire_response(&wire[..wire_len], &mut decoded_raw).unwrap()
+    }
+
+    fn run_report_raw_fixture(
+        return_count: u32,
+        unit_values: usize,
+        trailing_units: usize,
+    ) -> Vec<u8> {
+        let value_bytes = vec![0; unit_values + trailing_units];
+        run_report_raw_values_fixture(return_count, &value_bytes)
+    }
+
+    fn run_report_raw_values_fixture(return_count: u32, value_bytes: &[u8]) -> Vec<u8> {
+        let header = RunReportHeader {
+            program_id: 7,
+            status: RunStatus::Halted,
+            instructions_executed: 1,
+            elapsed_ms: 2,
+            stack_depth: 0,
+            open_handles: 0,
+            return_count,
+        };
+        let mut payload = [0u8; 64];
+        let mut payload_len =
+            board_vm_protocol::encode_run_report_header(&header, &mut payload).unwrap();
+        payload[payload_len..payload_len + value_bytes.len()].copy_from_slice(value_bytes);
+        payload_len += value_bytes.len();
+        let mut raw = [0u8; 128];
+        let raw_len = encode_frame(
+            &Frame {
+                flags: FLAG_IS_RESPONSE,
+                message_type: MessageType::RUN_REPORT,
+                request_id: 11,
+                payload: &payload[..payload_len],
+            },
+            &mut raw,
+        )
+        .unwrap();
+        raw[..raw_len].to_vec()
+    }
+
+    fn assert_run_report_raw_and_wire(raw: &[u8], expected: Result<usize, LanguageCoreError>) {
+        let raw_result = decode_raw_response(raw).map(|decoded| match decoded.body {
+            DecodedLanguageResponseBody::RunReport(report) => report.returns.len(),
+            other => panic!("expected RUN_REPORT, got {other:?}"),
+        });
+        assert_eq!(raw_result, expected);
+
+        let mut wire = [0u8; 128];
+        let wire_len = encode_wire_frame(raw, &mut wire).unwrap();
+        let mut decoded_raw = [0u8; 128];
+        let wire_result =
+            decode_wire_response(&wire[..wire_len], &mut decoded_raw).map(|decoded| match decoded
+                .body
+            {
+                DecodedLanguageResponseBody::RunReport(report) => report.returns.len(),
+                other => panic!("expected RUN_REPORT, got {other:?}"),
+            });
+        assert_eq!(wire_result, expected);
     }
 }

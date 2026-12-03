@@ -1,0 +1,11 @@
+[package]
+name = "daw-eq-dynamics"
+version = "0.1.0"
+edition = "2021"
+description = "DAW05: 8-band ZDF/DFII-T Parametric EQ, VCA/RMS Compressor, Brickwall Lookahead True-Peak Limiter, Noise Gate, and ITU-R BS.1770 LUFS/RMS/True-Peak Meter"
+license = "MIT"
+readme = "README.md"
+
+[dependencies]
+
+[dev-dependencies]

@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../symbolic-ir -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v --tb=short
+# build-tool: deps=python/symbolic-ir
+PYTHONPATH="src:../test-bootstrap/src:../symbolic-ir/src:tests" python3 tests/run_tests.py

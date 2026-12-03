@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # `git checkout <branch> -- <file>` destroys an uncommitted edit in that file
 
 Immediately after the above, moving the `lessons.md` write onto its own branch,
