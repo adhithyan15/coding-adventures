@@ -238,14 +238,20 @@ class SyncBoundaryTests(unittest.TestCase):
         )
         self.assert_refuses_without_writing("file format is not recognised")
 
+    def _first_case_with_boundary_pin(self) -> Path:
+        for path in sorted((self.root / sync.CASES_DIR).glob("*.json")):
+            if '"boundary_sha256"' in path.read_text("utf-8"):
+                return path
+        self.fail("no case fixture with a boundary_sha256 pin found")
+
     def test_malformed_case_pin_is_an_error(self) -> None:
-        case = next((self.root / sync.CASES_DIR).glob("*.json"))
-        case.write_text(
-            case.read_text("utf-8").replace(
-                '"boundary_sha256": "', '"boundary_sha256": "not-hex-', 1
-            ),
-            encoding="utf-8",
+        case = self._first_case_with_boundary_pin()
+        original = case.read_text("utf-8")
+        updated = original.replace(
+            '"boundary_sha256": "', '"boundary_sha256": "not-hex-', 1
         )
+        self.assertNotEqual(updated, original)
+        case.write_text(updated, encoding="utf-8")
         self.assert_refuses_without_writing("recognised format")
 
     def test_non_canonical_fixture_is_an_error(self) -> None:
@@ -285,13 +291,13 @@ class SyncBoundaryTests(unittest.TestCase):
     def test_second_stale_copy_under_another_case_key_is_an_error(self) -> None:
         self.add_root()
         old = runner.repository_source_input_boundary_digest(load_boundary(self.root))
-        case = next((self.root / sync.CASES_DIR).glob("*.json"))
-        case.write_text(
-            case.read_text("utf-8").replace(
-                '"boundary_sha256"', f'"other_digest": "{old}", "boundary_sha256"', 1
-            ),
-            encoding="utf-8",
+        case = self._first_case_with_boundary_pin()
+        original = case.read_text("utf-8")
+        updated = original.replace(
+            '"boundary_sha256"', f'"other_digest": "{old}", "boundary_sha256"', 1
         )
+        self.assertNotEqual(updated, original)
+        case.write_text(updated, encoding="utf-8")
         self.assert_refuses_without_writing("still contains the stale boundary digest")
 
     def test_scan_has_no_suffix_allowlist_and_skips_binary_and_narrative(self) -> None:

@@ -1,4 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ..\grammar-tools -e ..\graph -e ..\directed-graph -e ..\state-machine -e ..\lexer -e ..\parser -e ..\sql-lexer -e ..\sql-parser -e ..\sql-backend -e ..\sql-planner -e ..\sql-optimizer -e ..\sql-codegen -e ..\sql-vm -e ..\storage-sqlite -e .[dev] --quiet
-uv pip install pytest pytest-cov ruff --quiet
-.venv\Scripts\python.exe -m pytest tests/
+REM # build-tool: deps=python/test-bootstrap,python/grammar-tools,python/graph,python/directed-graph,python/state-machine,python/lexer,python/parser,python/sql-lexer,python/sql-parser,python/sql-backend,python/sql-planner,python/sql-optimizer,python/sql-codegen,python/sql-vm,python/storage-sqlite
+set PYTHONPATH=src;..\test-bootstrap\src;..\grammar-tools\src;..\graph\src;..\directed-graph\src;..\state-machine\src;..\lexer\src;..\parser\src;..\sql-lexer\src;..\sql-parser\src;..\sql-backend\src;..\sql-planner\src;..\sql-optimizer\src;..\sql-codegen\src;..\sql-vm\src;..\storage-sqlite\src&& python tests\run_tests.py

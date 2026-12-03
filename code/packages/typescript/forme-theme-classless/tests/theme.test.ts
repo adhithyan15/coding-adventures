@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { validateStyleDocument } from "@coding-adventures/forme-style-ir";
 import { classlessTheme } from "../src/index.js";
 

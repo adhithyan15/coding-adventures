@@ -37,7 +37,7 @@ public sealed class HasherConformanceTests
             "63c460690782885e03c2d1c8cb4dd1b9b74e5d72bf6a8497bc2217a5dca8cac7",
             Hasher.LanguageSourceInputRegistryDigest);
         Assert.Equal(
-            "f75483198983bd3e497a1c9fe7042f797037005c3a01a05eb66019d6daae7baa",
+            "aefcbe4978bd86d8db2dc4740459236db89a503868bdbd7232245d66f059a648",
             Hasher.RepositorySourceInputBoundaryDigest);
         Assert.Equal(
             Hasher.LanguageSourceInputRegistryDigest,

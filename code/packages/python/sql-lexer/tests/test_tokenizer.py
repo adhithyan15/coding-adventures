@@ -20,10 +20,39 @@ Key behaviours under test:
 
 from __future__ import annotations
 
-import pytest
+import itertools
+from collections.abc import Callable, Iterable, Sequence
+from typing import Any
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from lexer import GrammarLexer, Token
 
 from sql_lexer import create_sql_lexer, tokenize_sql
+
+
+def _parametrize[F: Callable[..., Any]](
+    argnames: str | Sequence[str],
+    argvalues: Iterable[Any],
+) -> Callable[[F], F]:
+    names = (
+        tuple(p.strip() for p in argnames.split(",") if p.strip())
+        if isinstance(argnames, str)
+        else tuple(argnames)
+    )
+    rows: list[dict[str, Any]] = []
+    for item in argvalues:
+        if len(names) == 1:
+            rows.append({names[0]: item})
+        else:
+            rows.append(dict(zip(names, item, strict=True)))
+
+    def _decorator(fn: F) -> F:
+        specs: list[list[dict[str, Any]]] = getattr(fn, "_parametrize_specs", [])
+        specs.insert(0, rows)
+        fn._parametrize_specs = specs  # type: ignore[attr-defined]
+        return fn
+
+    return _decorator
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -149,7 +178,7 @@ class TestCaseInsensitiveKeywords:
     +------------+---------------+---------------+
     """
 
-    @pytest.mark.parametrize("input_kw,expected_val", [
+    @_parametrize("input_kw,expected_val", [
         ("select", "SELECT"),
         ("SELECT", "SELECT"),
         ("Select", "SELECT"),
@@ -179,14 +208,14 @@ class TestNumberTokens:
     arithmetic expressions.
     """
 
-    @pytest.mark.parametrize("source", ["42", "3.14", "0", "100"])
+    @_parametrize("source", ["42", "3.14", "0", "100"])
     def test_number_type(self, source: str) -> None:
         """Each numeric literal tokenizes as a single NUMBER token."""
         tokens = non_eof(source)
         assert len(tokens) == 1
         assert type_name(tokens[0]) == "NUMBER"
 
-    @pytest.mark.parametrize("source", ["42", "3.14", "0", "100"])
+    @_parametrize("source", ["42", "3.14", "0", "100"])
     def test_number_value_preserved(self, source: str) -> None:
         """NUMBER token value matches the source text exactly."""
         tokens = non_eof(source)
@@ -264,7 +293,7 @@ class TestOperators:
     stored in the grammar (e.g., "GREATER_EQUALS", not an enum value).
     """
 
-    @pytest.mark.parametrize("source,expected_type", [
+    @_parametrize("source,expected_type", [
         ("=", "EQUALS"),
         ("!=", "NOT_EQUALS"),
         ("<>", "NOT_EQUALS"),
@@ -319,7 +348,7 @@ class TestPunctuation:
     RPAREN).
     """
 
-    @pytest.mark.parametrize("source,expected_type", [
+    @_parametrize("source,expected_type", [
         ("(", "LPAREN"),
         (")", "RPAREN"),
         (",", "COMMA"),
@@ -524,7 +553,7 @@ class TestNullTrueFalse:
     They are case-insensitive: null, NULL, Null all produce KEYWORD("NULL").
     """
 
-    @pytest.mark.parametrize("source", ["NULL", "null", "TRUE", "true", "FALSE", "false"])
+    @_parametrize("source", ["NULL", "null", "TRUE", "true", "FALSE", "false"])
     def test_is_keyword(self, source: str) -> None:
         """NULL/TRUE/FALSE in any case must be KEYWORD tokens."""
         tokens = non_eof(source)
@@ -596,3 +625,56 @@ class TestEOF:
         tokens = tokenize_sql("")
         assert len(tokens) == 1
         assert (tokens[0].type if isinstance(tokens[0].type, str) else tokens[0].type.name) == "EOF"
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all sql-lexer tests into a deterministic Suite."""
+    suite = Suite()
+    for attr_name, obj in list(globals().items()):
+        if attr_name.startswith("Test") and isinstance(obj, type):
+            for name, member in obj.__dict__.items():
+                if not (name.startswith("test_") and callable(member)):
+                    continue
+                specs: list[list[dict[str, Any]]] | None = getattr(
+                    member, "_parametrize_specs", None
+                )
+                if specs is None:
+
+                    def _call(
+                        cls: type[Any] = obj, method_name: str = name
+                    ) -> None:
+                        getattr(cls(), method_name)()
+
+                    suite.add(f"{obj.__name__}.{name}", _wrap(_call))
+                else:
+                    for idx, combo in enumerate(itertools.product(*specs)):
+                        merged: dict[str, Any] = {}
+                        for part in combo:
+                            merged.update(part)
+
+                        def _pcall(
+                            cls: type[Any] = obj,
+                            method_name: str = name,
+                            kwargs: dict[str, Any] = merged,
+                        ) -> None:
+                            getattr(cls(), method_name)(**kwargs)
+
+                        suite.add(f"{obj.__name__}.{name}.{idx}", _wrap(_pcall))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))
