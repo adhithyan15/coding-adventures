@@ -311,8 +311,11 @@ the file lookup. These filename settings are TeX Live policies. On Linux,
 the driver additionally requires Bubblewrap and working user namespaces: SVG
 conversion and the complete native PDF process tree run with no checkout/home
 mount, no host network, a cleared environment, read-only public resources and
-a private writable book copy. Only validated generated `book.pdf` and
-`book.log` are exported for the existing manifest consumers. Missing isolation
+a private writable book copy. Native tools receive empty standard input,
+including when the caller redirects a private file into the driver. Only
+validated generated `book.pdf` and `book.log` are streamed back in bounded
+chunks for the existing manifest consumers, without retaining whole native
+artifacts in host memory. Missing isolation
 fails closed; the driver never retries native tools on the host. Non-Linux
 runs explicitly report that this Linux boundary is unavailable.
 

@@ -17,7 +17,10 @@ import stat
 import subprocess
 import sys
 import tempfile
+from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager
 from pathlib import Path, PurePosixPath
+from typing import BinaryIO
 
 SYSTEM_PATH = "/usr/bin:/bin"
 PUBLIC_SUFFIXES = {
@@ -48,8 +51,9 @@ SYSTEM_ROOTS = (
 )
 
 
-def regular_bytes(path: Path) -> bytes:
-    """Reject links in every component, then read through a no-follow fd.
+@contextmanager
+def regular_file(path: Path) -> Iterator[BinaryIO]:
+    """Reject links in every component, then open a regular no-follow fd.
 
     The driver assumes no concurrent hostile checkout editor. The native child
     cannot race these checks: it has not started and never sees the host tree.
@@ -59,9 +63,19 @@ def regular_bytes(path: Path) -> bytes:
         if component.is_symlink():
             raise ValueError(f"symlink is not a public input/output: {component}")
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    with os.fdopen(fd, "rb") as stream:
-        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise ValueError(f"not a regular file: {path}")
+    except BaseException:
+        os.close(fd)
+        raise
+    with os.fdopen(fd, "rb") as stream:
+        yield stream
+
+
+def regular_bytes(path: Path) -> bytes:
+    """Read a public staging input; native outputs use bounded streaming below."""
+    with regular_file(path) as stream:
         return stream.read()
 
 
@@ -232,6 +246,9 @@ def run_native(stage: Path, track: str, command: list[str], timeout: int = 900) 
             check=True,
             timeout=timeout,
             env={"PATH": SYSTEM_PATH, "LC_ALL": "C.UTF-8"},
+            # Filesystem mounts do not close inherited descriptors. Native
+            # PDF readers can read fd 0 through /proc even with no host path.
+            stdin=subprocess.DEVNULL,
         )
     except subprocess.CalledProcessError as error:
         raise RuntimeError(
@@ -267,49 +284,64 @@ def figure_command(converter: str, relative: str) -> list[str]:
 
 def export_outputs(stage: Path, track: str, destination: Path, repo: Path) -> None:
     validate_track(track)
-    outputs: list[tuple[Path, bytes]] = []
-    for name in ("book.pdf", "book.log"):
-        data = regular_bytes(stage / "work" / track / "book" / name)
-        if not data or (name.endswith(".pdf") and not data.startswith(b"%PDF-")):
-            raise ValueError(f"invalid native artifact: {name}")
-        target = destination / name
-        # Reject linked ancestors as well as a linked final destination. The
-        # only host writes are named generated outputs, never authored inputs.
-        for component in (target, *target.parents):
-            if component.is_symlink():
-                raise ValueError(f"symlink export destination: {component}")
-        if target.exists() and not target.is_file():
-            raise ValueError(f"non-regular export destination: {target}")
-        if target.is_relative_to(repo):
-            tracked = subprocess.run(
-                [
-                    "git",
-                    "-C",
-                    str(repo),
-                    "ls-files",
-                    "--error-unmatch",
-                    "--",
-                    str(target.relative_to(repo)),
-                ],
-                capture_output=True,
-                check=False,
+    # Validate both descriptors and destinations before copying or publishing
+    # anything. Holding descriptors does not retain native-controlled contents
+    # in Python memory; a long course needs no arbitrary PDF/page-size cap.
+    with ExitStack() as stack:
+        outputs: list[tuple[BinaryIO, Path]] = []
+        for name in ("book.pdf", "book.log"):
+            source = stack.enter_context(
+                regular_file(stage / "work" / track / "book" / name)
             )
-            if tracked.returncode == 0:
-                raise ValueError(f"refusing to overwrite tracked artifact: {target}")
-            if tracked.returncode != 1:
-                raise RuntimeError(
-                    "could not verify export destination against Git inventory"
+            prefix = source.read(5 if name.endswith(".pdf") else 1)
+            if not prefix or (name.endswith(".pdf") and prefix != b"%PDF-"):
+                raise ValueError(f"invalid native artifact: {name}")
+            source.seek(0)
+            target = destination / name
+            for component in (target, *target.parents):
+                if component.is_symlink():
+                    raise ValueError(f"symlink export destination: {component}")
+            if target.exists() and not target.is_file():
+                raise ValueError(f"non-regular export destination: {target}")
+            if target.is_relative_to(repo):
+                tracked = subprocess.run(
+                    [
+                        "git",
+                        "-C",
+                        str(repo),
+                        "ls-files",
+                        "--error-unmatch",
+                        "--",
+                        str(target.relative_to(repo)),
+                    ],
+                    capture_output=True,
+                    check=False,
                 )
-        outputs.append((target, data))
-    for target, data in outputs:
-        fd, temporary = tempfile.mkstemp(prefix=".books-export-", dir=destination)
+                if tracked.returncode == 0:
+                    raise ValueError(
+                        f"refusing to overwrite tracked artifact: {target}"
+                    )
+                if tracked.returncode != 1:
+                    raise RuntimeError(
+                        "could not verify export destination against Git inventory"
+                    )
+            outputs.append((source, target))
+        temporary_outputs: list[tuple[str, Path]] = []
         try:
-            with os.fdopen(fd, "wb") as stream:
-                stream.write(data)
-            os.replace(temporary, target)
+            for source, target in outputs:
+                fd, temporary = tempfile.mkstemp(
+                    prefix=".books-export-", dir=destination
+                )
+                temporary_outputs.append((temporary, target))
+                with os.fdopen(fd, "wb") as stream:
+                    shutil.copyfileobj(source, stream, length=1024 * 1024)
+            # A failed second copy leaves both original outputs untouched.
+            for temporary, target in temporary_outputs:
+                os.replace(temporary, target)
         finally:
-            if os.path.exists(temporary):
-                os.unlink(temporary)
+            for temporary, _ in temporary_outputs:
+                if os.path.exists(temporary):
+                    os.unlink(temporary)
 
 
 def main() -> None:

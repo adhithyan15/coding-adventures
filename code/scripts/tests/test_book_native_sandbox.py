@@ -3,11 +3,13 @@
 import importlib.util
 import io
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+ROOT = Path(__file__).resolve().parents[3]
 SPEC = importlib.util.spec_from_file_location(
     "book_native_sandbox",
     Path(__file__).resolve().parents[1] / "book_native_sandbox.py",
@@ -144,6 +146,7 @@ class NativeSandbox(unittest.TestCase):
             run.call_args.kwargs["env"], {"PATH": "/usr/bin:/bin", "LC_ALL": "C.UTF-8"}
         )
         self.assertEqual(run.call_args.kwargs["timeout"], 123)
+        self.assertEqual(run.call_args.kwargs["stdin"], subprocess.DEVNULL)
 
     def test_export_only_named_valid_artifacts(self):
         book = self.artifacts()
@@ -154,12 +157,78 @@ class NativeSandbox(unittest.TestCase):
         self.assertFalse((self.book / "book.aux").exists())
         self.assertEqual((self.book / "book.tex").read_text(), "ordinary public book")
 
+    def test_large_native_artifact_export_has_bounded_host_memory(self):
+        book = self.artifacts()
+        size = 128 * 1024 * 1024
+        with (book / "book.pdf").open("wb") as stream:
+            stream.write(b"%PDF-1.7\n")
+            stream.truncate(size)
+        # Limit only a fresh child, never this test runner or the host. The old
+        # whole-file read cannot fit; fixed chunks can copy this sparse output.
+        code = """import importlib.util,resource,sys
+from pathlib import Path
+spec=importlib.util.spec_from_file_location('native',sys.argv[1])
+native=importlib.util.module_from_spec(spec); spec.loader.exec_module(native)
+resource.setrlimit(resource.RLIMIT_AS,(64*1024*1024,64*1024*1024))
+native.export_outputs(Path(sys.argv[2]),'sample',Path(sys.argv[3]),Path(sys.argv[4]))
+"""
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                code,
+                str(SPEC.origin),
+                str(self.stage),
+                str(self.book),
+                str(ROOT),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr[-3000:])
+        self.assertEqual((self.book / "book.pdf").stat().st_size, size)
+        with (self.book / "book.pdf").open("rb") as stream:
+            self.assertEqual(stream.read(5), b"%PDF-")
+        self.assertEqual((self.book / "book.log").read_text(), "native log")
+
     def test_invalid_output_prevents_any_export(self):
         book = self.artifacts()
         (book / "book.pdf").write_text("not PDF")
         with self.assertRaisesRegex(ValueError, "invalid native artifact"):
             native.export_outputs(self.stage, "sample", self.book, self.repo)
         self.assertFalse((self.book / "book.log").exists())
+
+    def test_invalid_second_output_prevents_first_output_export(self):
+        book = self.artifacts()
+        (book / "book.log").write_bytes(b"")
+        with self.assertRaisesRegex(ValueError, "invalid native artifact: book.log"):
+            native.export_outputs(self.stage, "sample", self.book, self.repo)
+        self.assertFalse((self.book / "book.pdf").exists())
+
+    def test_second_copy_failure_preserves_originals_and_cleans_temporary_files(self):
+        self.artifacts()
+        (self.book / "book.pdf").write_bytes(b"%PDF-previous")
+        (self.book / "book.log").write_text("previous log")
+        original_copy = native.shutil.copyfileobj
+        calls = 0
+
+        def fail_second(source, target, length):
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                raise OSError("test-owned second copy failure")
+            return original_copy(source, target, length)
+
+        with (
+            patch.object(native.shutil, "copyfileobj", side_effect=fail_second),
+            self.assertRaises(OSError),
+        ):
+            native.export_outputs(self.stage, "sample", self.book, self.repo)
+        self.assertEqual((self.book / "book.pdf").read_bytes(), b"%PDF-previous")
+        self.assertEqual((self.book / "book.log").read_text(), "previous log")
+        self.assertEqual(list(self.book.glob(".books-export-*")), [])
 
     def test_linked_output_or_destination_is_refused(self):
         book = self.artifacts()

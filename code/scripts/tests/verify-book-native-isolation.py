@@ -67,7 +67,7 @@ class NativeIsolation(unittest.TestCase):
             shell_escape="f",
         )
 
-    def driver(self):
+    def driver(self, stdin=None):
         return subprocess.run(
             [
                 "bash",
@@ -77,6 +77,7 @@ class NativeIsolation(unittest.TestCase):
                 f"--manifest={self.root / 'manifest'}",
             ],
             env=self.env,
+            stdin=stdin,
             capture_output=True,
             text=True,
             timeout=120,
@@ -143,6 +144,58 @@ class NativeIsolation(unittest.TestCase):
             self.assertFalse((self.book / "book.pdf").exists())
             # A failed toolchain is not evidence of this particular refusal.
             self.assertIn("sentinel.txt", result.stdout + result.stderr)
+
+    def test_native_pdf_stream_cannot_read_callers_stdin(self):
+        (self.book / "book.tex").write_text(
+            r"\documentclass{article}\begin{document}Ordinary page"
+            r"\special{pdf:fstream @probe (/proc/self/fd/0)}"
+            r"\special{pdf:put @catalog << /BooksProbe @probe >>}\end{document}"
+        )
+        # The unrestricted control proves a real native read of the test-owned
+        # descriptor. Reopen it for production so EOF cannot fake a refusal.
+        with self.private.open("rb") as stream:
+            control = subprocess.run(
+                [
+                    "/usr/bin/latexmk",
+                    "-norc",
+                    "-r",
+                    str(ROOT / "code/scripts/latexmk-safe.rc"),
+                    "-xelatex",
+                    "-interaction=nonstopmode",
+                    "-halt-on-error",
+                    "book.tex",
+                ],
+                cwd=self.book,
+                env=self.env,
+                stdin=stream,
+                capture_output=True,
+                text=True,
+                timeout=120,
+                check=False,
+            )
+        self.assertEqual(
+            control.returncode, 0, control.stdout[-4000:] + control.stderr[-1000:]
+        )
+        self.assertIn(SENTINEL, pdf_streams(self.book / "book.pdf"))
+        (self.book / "book.pdf").unlink()
+        with self.private.open("rb") as stream:
+            result = self.driver(stdin=stream)
+        if result.returncode == 0:
+            self.assertFalse(
+                SENTINEL in pdf_streams(self.book / "book.pdf"),
+                "native PDF must not include test-owned caller stdin",
+            )
+            visible = subprocess.check_output(
+                ["/usr/bin/pdftotext", str(self.book / "book.pdf"), "-"]
+            )
+            self.assertIn(b"Ordinary page", visible)
+            self.assertEqual(
+                (self.root / "manifest").read_text().splitlines(), [str(self.book)]
+            )
+        else:
+            self.assertIn("/proc/self/fd/0", result.stdout + result.stderr)
+            self.assertEqual((self.root / "manifest").read_bytes(), b"")
+            self.assertFalse((self.book / "book.pdf").exists())
 
     def test_host_files_credentials_and_loopback_are_unavailable(self):
         stage = self.stage()
