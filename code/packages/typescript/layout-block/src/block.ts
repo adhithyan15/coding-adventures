@@ -94,10 +94,10 @@ interface Size {
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
-/** Clamp a value between lo and hi (either bound may be undefined = no clamp) */
-function clamp(v: number, lo: number | undefined, hi: number | undefined): number {
-  if (lo !== undefined && v < lo) v = lo;
-  if (hi !== undefined && v > hi) v = hi;
+/** Clamp a value between lo and hi (either bound may be null/undefined = no clamp) */
+function clamp(v: number, lo: number | null | undefined, hi: number | null | undefined): number {
+  if (lo != null && v < lo) v = lo;
+  if (hi != null && v > hi) v = hi;
   return v;
 }
 
@@ -133,8 +133,8 @@ function measureInline(node: LayoutNode, maxWidth: number, measurer: TextMeasure
 
   if (node.content !== null && node.content.kind === "image") {
     // Images are block-sized for inline flow: use the node's fixed dimensions if available.
-    const w = node.width.kind === "fixed" ? node.width.value : maxWidth;
-    const h = node.height.kind === "fixed" ? node.height.value : w; // square fallback
+    const w = node.width?.kind === "fixed" ? node.width.value : maxWidth;
+    const h = node.height?.kind === "fixed" ? node.height.value : w; // square fallback
     return { width: Math.min(w, maxWidth), height: h };
   }
 
@@ -421,13 +421,13 @@ export function layout_block(
   const constrainedW = constraints.maxWidth;
 
   let containerWidth: number;
-  if (container.width.kind === "fixed") {
+  if (container.width?.kind === "fixed") {
     containerWidth = clamp(container.width.value, container.minWidth, container.maxWidth);
-  } else if (container.width.kind === "fill") {
+  } else if (container.width?.kind === "fill") {
     // Fill: take all available width
     containerWidth = clamp(constrainedW ?? 0, container.minWidth, container.maxWidth);
   } else {
-    // Wrap: measure content, then clamp
+    // Wrap (or null): measure content, then clamp
     containerWidth = clamp(constrainedW ?? 0, container.minWidth, container.maxWidth);
   }
 
@@ -445,11 +445,11 @@ export function layout_block(
       leafHeight = measured.height;
     } else {
       // image: honour a fixed height, otherwise square
-      leafHeight = container.height.kind === "fixed" ? container.height.value : innerWidth;
+      leafHeight = container.height?.kind === "fixed" ? container.height.value : innerWidth;
     }
 
     const finalHeight =
-      container.height.kind === "fixed"
+      container.height?.kind === "fixed"
         ? clamp(container.height.value, container.minHeight, container.maxHeight)
         : clamp(padding.top + leafHeight + padding.bottom, container.minHeight, container.maxHeight);
 
@@ -495,16 +495,16 @@ export function layout_block(
 
     // ── Resolve child width ───────────────────────────────────────────────
     let childWidth: number;
-    if (child.width.kind === "fixed") {
+    if (child.width?.kind === "fixed") {
       childWidth = clamp(child.width.value, child.minWidth, child.maxWidth);
-    } else if (child.width.kind === "fill") {
+    } else if (child.width?.kind === "fill") {
       childWidth = clamp(
         innerWidth - childMargin.left - childMargin.right,
         child.minWidth,
         child.maxWidth
       );
     } else {
-      // wrap: use available inner width (child will shrink to content)
+      // wrap (or null): use available inner width (child will shrink to content)
       childWidth = clamp(innerWidth, child.minWidth, child.maxWidth);
     }
 
@@ -556,10 +556,10 @@ export function layout_block(
 
   // ── Resolve container height ─────────────────────────────────────────────
   let containerHeight: number;
-  if (container.height.kind === "fixed") {
+  if (container.height?.kind === "fixed") {
     containerHeight = clamp(container.height.value, container.minHeight, container.maxHeight);
   } else {
-    // wrap or fill: shrink to content
+    // wrap or fill (or null): shrink to content
     const naturalHeight = containerInnerHeight;
     containerHeight = clamp(naturalHeight, container.minHeight, container.maxHeight);
   }

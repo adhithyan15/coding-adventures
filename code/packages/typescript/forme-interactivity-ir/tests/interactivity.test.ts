@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   DEFAULT_INTERACTIVITY_LIMITS,
   EMPTY_INTERACTIVITY,
@@ -312,7 +312,8 @@ describe("Interactivity IR validation", () => {
     for (const to of ["/docs/start", "#details", "https://example.com/path?q=1"]) {
       const input = validDocument();
       (input.handlers as Array<Record<string, unknown>>)[0]!.effects = [{ kind: "navigate", to }];
-      expect(validateInteractivityDocument(input).handlers[0]!.effects[0]).toMatchObject({ to });
+      const effect = validateInteractivityDocument(input).handlers[0]!.effects[0] as { to?: unknown };
+      expect(effect.to).toBe(to);
     }
     for (const to of ["javascript:alert(1)", "//evil.example/x", "/a\\b", "https://user@example.com/x", "/a\u0000b"]) {
       const input = validDocument();
@@ -571,7 +572,7 @@ describe("Interactivity IR canonical serialization", () => {
 
   it("accepts a validated document type", () => {
     const document: InteractivityDocument = validateInteractivityDocument(validDocument());
-    expect(canonicalInteractivityDocument(document)).toMatch(/^\{"bindings":/);
+    expect(/^\{"bindings":/.test(canonicalInteractivityDocument(document))).toBe(true);
   });
 
   it("orders object keys by Unicode scalar value", () => {

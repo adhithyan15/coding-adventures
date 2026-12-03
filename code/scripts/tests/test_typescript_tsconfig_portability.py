@@ -487,10 +487,15 @@ console.log(prose, nested);
         # and indian-percussion (PAR-W15-D standalone packages).
         # +1: loss-functions added a standalone TypeScript `build` script when
         # migrating off Jest onto @coding-adventures/test-bootstrap.
-        self.assertEqual(summary.total_projects, 539)
-        self.assertEqual(summary.shared_projects, 307)
-        self.assertEqual(summary.inherited_root_dir, 138)
-        self.assertEqual(summary.inherited_out_dir, 141)
+        # +1: document-ast-sanitizer added a shared TypeScript `build` script
+        # and `tsconfig.json` extending `../tsconfig.base.json` when migrating
+        # off Vitest onto @coding-adventures/test-bootstrap.
+        # +1: aes-modes added a standalone TypeScript `build` script when
+        # migrating off Vitest onto @coding-adventures/test-bootstrap.
+        self.assertEqual(summary.total_projects, 541)
+        self.assertEqual(summary.shared_projects, 308)
+        self.assertEqual(summary.inherited_root_dir, 139)
+        self.assertEqual(summary.inherited_out_dir, 142)
         adapter_config_path = (
             REPO_ROOT / "code/packages/typescript/riscv-core-adapter/tsconfig.json"
         )
@@ -535,8 +540,9 @@ console.log(prose, nested);
         # +1: loss-functions is an isolated standalone emitter (`outDir: ./dist`).
         # +1: eniac is an isolated standalone emitter (`outDir: dist`) after
         # migrating off vitest onto @coding-adventures/test-bootstrap.
-        self.assertEqual(summary.standalone_emit_projects, 199)
-        self.assertEqual(summary.isolated_standalone_projects, 199)
+        # +1: aes-modes is an isolated standalone emitter (`outDir: ./dist`).
+        self.assertEqual(summary.standalone_emit_projects, 200)
+        self.assertEqual(summary.isolated_standalone_projects, 200)
         self.assertEqual(summary.unbounded_root_projects, 0)
         self.assertEqual(summary.outside_root_inputs, 0)
         # 94: +1 for script-ductus. Nothing the package SHIPS touches a Node
@@ -594,7 +600,8 @@ console.log(prose, nested);
         # +1: os-architecture-simulator uses node:test and node:assert in its inline tests; shipped src stays Node-API-free.
         # -1: chief-of-staff-channel-store moved tests/**/*.ts into tsconfig.test.json
         # so tsconfig.json emits dist/index.js from src/ only.
-        self.assertEqual(summary.node_api_projects, 89)
+        # +1: unix-history-simulator reads its shared JSON fixture via Node fs/path/url APIs in tests; shipped src stays Node-API-free.
+        self.assertEqual(summary.node_api_projects, 90)
         # +1: script-ductus owns `@types/node` directly, because its tests
         # read the shipped fonts off disk to verify the pen paths.
         # +1: chief-of-staff-channel-store owns the test-only Node provider.
@@ -631,7 +638,8 @@ console.log(prose, nested);
         # +1: os-architecture-simulator directly owns @types/node for those test compiler inputs.
         # -1: see node_api_projects -- chief-of-staff-channel-store moved tests/**/*.ts
         # into tsconfig.test.json (shipped src uses no Node APIs).
-        self.assertEqual(summary.node_provider_projects, 89)
+        # +1: unix-history-simulator directly owns @types/node for its test fixture reader.
+        self.assertEqual(summary.node_provider_projects, 90)
         self.assertEqual(summary.missing_node_provider_projects, 0)
         self.assertEqual(summary.stale_node_provider_locks, 0)
         # 0: matrix-rust-napi's lock exemption is retired; it commits a lock.
@@ -716,7 +724,9 @@ console.log(prose, nested);
         # +7: PAR-W15-D packages (synth-subtractive, synth-fm-wavetable,
         # synth-physical-granular, indian-music-theory, indian-plucked-drone,
         # indian-wind-bowed-reed, indian-percussion) lock their standalone compilers.
-        self.assertEqual(summary.locked_compilers, 551)
+        # +1: document-ast-sanitizer locks its shared compiler and test-bootstrap graph.
+        # +1: scrypt locks its standalone compiler and test-bootstrap graph.
+        self.assertEqual(summary.locked_compilers, 553)
 
 
 if __name__ == "__main__":

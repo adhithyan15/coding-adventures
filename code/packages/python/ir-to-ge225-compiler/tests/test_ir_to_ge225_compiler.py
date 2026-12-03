@@ -25,7 +25,7 @@ Test coverage plan (from spec IR01):
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 from compiler_ir import (
     IrImmediate,
     IrInstruction,
@@ -642,7 +642,7 @@ class TestAndImm:
             _instr(IrOp.AND_IMM, _reg(2), _reg(1), _imm(0xFF)),
             _instr(IrOp.HALT),
         )
-        with pytest.raises(CodeGenError, match="AND_IMM"):
+        with raises(CodeGenError, match="AND_IMM"):
             compile_to_ge225(program)
 
 
@@ -684,7 +684,7 @@ class TestSyscall:
             _instr(IrOp.SYSCALL, _imm(2)),
             _instr(IrOp.HALT),
         )
-        with pytest.raises(CodeGenError, match="SYSCALL"):
+        with raises(CodeGenError, match="SYSCALL"):
             compile_to_ge225(program)
 
 
@@ -721,7 +721,7 @@ class TestErrors:
             _instr(IrOp.JUMP, _lbl("_nowhere")),
             _instr(IrOp.HALT),
         )
-        with pytest.raises(CodeGenError, match="undefined label"):
+        with raises(CodeGenError, match="undefined label"):
             compile_to_ge225(program)
 
     def test_unsupported_opcode_load_byte_raises(self) -> None:
@@ -730,7 +730,7 @@ class TestErrors:
             _instr(IrOp.LOAD_BYTE, _reg(1), _reg(2)),
             _instr(IrOp.HALT),
         )
-        with pytest.raises(CodeGenError, match="unsupported"):
+        with raises(CodeGenError, match="unsupported"):
             compile_to_ge225(program)
 
     def test_unsupported_opcode_call_raises(self) -> None:
@@ -739,7 +739,7 @@ class TestErrors:
             _instr(IrOp.CALL, _lbl("_func")),
             _instr(IrOp.HALT),
         )
-        with pytest.raises(CodeGenError, match="unsupported"):
+        with raises(CodeGenError, match="unsupported"):
             compile_to_ge225(program)
 
     def test_unsupported_opcode_and_raises(self) -> None:
@@ -748,7 +748,7 @@ class TestErrors:
             _instr(IrOp.AND, _reg(3), _reg(1), _reg(2)),
             _instr(IrOp.HALT),
         )
-        with pytest.raises(CodeGenError, match="unsupported"):
+        with raises(CodeGenError, match="unsupported"):
             compile_to_ge225(program)
 
     def test_label_map_contains_defined_labels(self) -> None:
@@ -940,14 +940,14 @@ class TestValidateForGe225:
         """compile_to_ge225 must raise CodeGenError (not silently corrupt data)
         when the IR contains a constant that overflows a 20-bit word."""
         program = _prog(_instr(IrOp.LOAD_IMM, _reg(1), _imm(1_000_000_000)))
-        with pytest.raises(CodeGenError, match="pre-flight"):
+        with raises(CodeGenError, match="pre-flight"):
             compile_to_ge225(program)
 
     def test_compile_to_ge225_rejects_unsupported_opcode_before_codegen(self) -> None:
         """The error must say 'pre-flight' (raised by the validator, not mid-
         codegen) so callers know the binary is still clean."""
         program = _prog(_instr(IrOp.LOAD_BYTE, _reg(0), _reg(1), _imm(0)))
-        with pytest.raises(CodeGenError, match="pre-flight"):
+        with raises(CodeGenError, match="pre-flight"):
             compile_to_ge225(program)
 
 
@@ -999,7 +999,7 @@ class TestOctIrRejected:
         assert errors, "CALL should be rejected by GE-225 validator"
         assert any("CALL" in e for e in errors)
 
-        with pytest.raises(CodeGenError, match="pre-flight"):
+        with raises(CodeGenError, match="pre-flight"):
             compile_to_ge225(program)
 
     def test_ret_rejected(self) -> None:
@@ -1129,5 +1129,5 @@ class TestOctIrRejected:
         assert "CALL" in opcodes_mentioned
         assert "RET" in opcodes_mentioned
 
-        with pytest.raises(CodeGenError, match="pre-flight"):
+        with raises(CodeGenError, match="pre-flight"):
             compile_to_ge225(program)

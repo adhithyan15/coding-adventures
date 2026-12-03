@@ -2,7 +2,7 @@ import json
 from math import isclose
 from pathlib import Path
 
-import pytest
+from _harness import approx, parametrize, raises
 from mosfet_models import Level1Model, MosfetType
 from spice_engine import (
     BJT,
@@ -195,7 +195,7 @@ def test_runs_shared_ltspice_step_v1_corpus() -> None:
         ] == expected["stepCards"]
         results = parsed.run_analysis_plan()
         assert [result.step_values for result in results] == expected["stepValues"]
-        assert [result.result.node_voltages["out"] for result in results] == pytest.approx(expected["out"])
+        assert [result.result.node_voltages["out"] for result in results] == approx(expected["out"])
         cli_payload = json.loads(run_netlist_json(case["deck"]))
         assert [analysis["stepValues"] for analysis in cli_payload["analyses"]] == expected["stepValues"]
 
@@ -211,13 +211,13 @@ def test_runs_shared_ngspice_control_parameter_corpus() -> None:
         ] == expected["stepCards"]
         results = parsed.run_analysis_plan()
         assert [result.step_values for result in results] == expected["stepValues"]
-        assert [result.result.node_voltages["out"] for result in results] == pytest.approx(expected["out"])
+        assert [result.result.node_voltages["out"] for result in results] == approx(expected["out"])
         payload = json.loads(run_netlist_json(case["deck"]))
         assert [analysis["stepValues"] for analysis in payload["analyses"]] == expected["stepValues"]
 
 
 def test_ngspice_control_parameter_runs_require_alter_reset_run_order() -> None:
-    with pytest.raises(NetlistParseError, match="alterparam followed by reset and run"):
+    with raises(NetlistParseError, match="alterparam followed by reset and run"):
         parse_netlist(
             ".param RLOAD=1k\n.control\nforeach load 1k 3k\n  reset\n  alterparam RLOAD=$load\n  run\nend\n.endc\n.end\n"
         )
@@ -321,7 +321,7 @@ def test_runs_shared_berkeley_v1_syntax_corpus() -> None:
             "deliberate-exclusion",
         }
         if case["outcome"] == "rejected":
-            with pytest.raises(NetlistParseError):
+            with raises(NetlistParseError):
                 parse_netlist(case["deck"])
             continue
 
@@ -410,7 +410,7 @@ Kcouple Lpri Lsec 0.75
 
 
 def test_mutual_inductor_rejects_missing_referenced_inductor() -> None:
-    with pytest.raises(NetlistParseError, match="referenced inductor"):
+    with raises(NetlistParseError, match="referenced inductor"):
         parse_netlist(
             """
 Lpri p 0 10m
@@ -420,7 +420,7 @@ Kbad Lpri Lmissing 0.75
 
 
 def test_mutual_inductor_rejects_non_finite_coupling() -> None:
-    with pytest.raises(NetlistParseError, match="coupling must be finite"):
+    with raises(NetlistParseError, match="coupling must be finite"):
         parse_netlist(
             """
 Lpri p 0 10m
@@ -449,19 +449,19 @@ Tdelay in 0 out 0 Z0=50 TD=1n
 
 
 def test_transmission_line_rejects_unsupported_positional_form() -> None:
-    with pytest.raises(NetlistParseError, match="invalid transmission line parameter syntax"):
+    with raises(NetlistParseError, match="invalid transmission line parameter syntax"):
         parse_netlist("Tdelay in 0 out 0 50 1n")
 
 
 def test_transmission_line_rejects_missing_parameters() -> None:
-    with pytest.raises(NetlistParseError, match="requires TD"):
+    with raises(NetlistParseError, match="requires TD"):
         parse_netlist("Tdelay in 0 out 0 Z0=50")
 
 
 def test_transmission_line_rejects_non_positive_parameters() -> None:
-    with pytest.raises(NetlistParseError, match="characteristic impedance must be positive"):
+    with raises(NetlistParseError, match="characteristic impedance must be positive"):
         parse_netlist("Tdelay in 0 out 0 Z0=0 TD=1n")
-    with pytest.raises(NetlistParseError, match="delay must be positive"):
+    with raises(NetlistParseError, match="delay must be positive"):
         parse_netlist("Tdelay in 0 out 0 Z0=50 TD=0")
 
 
@@ -539,19 +539,19 @@ def test_operating_temperature_defaults_without_temp_cards() -> None:
     parsed = parse_netlist("R1 in out 1k")
 
     assert parsed.operating_temperature_kelvin(default=301.0) == 301.0
-    with pytest.raises(NetlistParseError, match=r"temperature index 3 exceeds \.temp entries"):
+    with raises(NetlistParseError, match=r"temperature index 3 exceeds \.temp entries"):
         parse_netlist(".temp 27").operating_temperature_kelvin(3)
 
 
 def test_analysis_temperature_rejects_values_below_absolute_zero() -> None:
     parsed = parse_netlist(".temp -274\n.op")
 
-    with pytest.raises(NetlistParseError, match="finite positive Kelvin"):
+    with raises(NetlistParseError, match="finite positive Kelvin"):
         parsed.analysis_temperatures_kelvin()
 
 
 def test_temp_card_rejects_missing_temperatures() -> None:
-    with pytest.raises(NetlistParseError, match=r"\.temp expects at least 2 fields"):
+    with raises(NetlistParseError, match=r"\.temp expects at least 2 fields"):
         parse_netlist(".temp")
 
 
@@ -615,19 +615,19 @@ def test_parse_save_probe_and_measure_cards() -> None:
 
 
 def test_output_cards_reject_missing_or_unknown_probes() -> None:
-    with pytest.raises(NetlistParseError, match=r"\.print expects at least 3 fields"):
+    with raises(NetlistParseError, match=r"\.print expects at least 3 fields"):
         parse_netlist(".print tran")
-    with pytest.raises(NetlistParseError, match=r"\.plot probe must be V\(node\[,node\]\) or I\(element\)"):
+    with raises(NetlistParseError, match=r"\.plot probe must be V\(node\[,node\]\) or I\(element\)"):
         parse_netlist(".plot tran P(out)")
-    with pytest.raises(NetlistParseError, match=r"\.save probe must be V\(node\[,node\]\) or I\(element\)"):
+    with raises(NetlistParseError, match=r"\.save probe must be V\(node\[,node\]\) or I\(element\)"):
         parse_netlist(".save P(out)")
-    with pytest.raises(NetlistParseError, match=r"\.probe probe must be V\(node\[,node\]\) or I\(element\)"):
+    with raises(NetlistParseError, match=r"\.probe probe must be V\(node\[,node\]\) or I\(element\)"):
         parse_netlist(".probe tran")
-    with pytest.raises(NetlistParseError, match=r"\.save probe must be V\(node\[,node\]\) or I\(element\)"):
+    with raises(NetlistParseError, match=r"\.save probe must be V\(node\[,node\]\) or I\(element\)"):
         parse_netlist(".save I(Vin,Vout)")
-    with pytest.raises(NetlistParseError, match=r"\.measure FIND requires AT=<value>"):
+    with raises(NetlistParseError, match=r"\.measure FIND requires AT=<value>"):
         parse_netlist(".measure tran final FIND V(out)")
-    with pytest.raises(NetlistParseError, match=r"\.measure operation must be FIND"):
+    with raises(NetlistParseError, match=r"\.measure operation must be FIND"):
         parse_netlist(".measure tran peak PEAK V(out) AT=1m")
 
 
@@ -703,9 +703,9 @@ def test_parse_four_analysis_card() -> None:
 
 
 def test_four_card_rejects_missing_or_unknown_probes() -> None:
-    with pytest.raises(NetlistParseError, match=r"\.four expects at least 3 fields"):
+    with raises(NetlistParseError, match=r"\.four expects at least 3 fields"):
         parse_netlist(".four 1k")
-    with pytest.raises(NetlistParseError, match=r"\.four probe must be V\(node\[,node\]\) or I\(element\)"):
+    with raises(NetlistParseError, match=r"\.four probe must be V\(node\[,node\]\) or I\(element\)"):
         parse_netlist(".four 1k P(out)")
 
 
@@ -735,13 +735,13 @@ def test_parse_distortion_and_pole_zero_analysis_cards() -> None:
 
 
 def test_distortion_and_pole_zero_cards_reject_invalid_shapes() -> None:
-    with pytest.raises(NetlistParseError, match=r"\.disto expects at least 6 fields"):
+    with raises(NetlistParseError, match=r"\.disto expects at least 6 fields"):
         parse_netlist(".disto dec 5 1k 1meg")
-    with pytest.raises(NetlistParseError, match=r"\.disto probe must be V\(node\[,node\]\) or I\(element\)"):
+    with raises(NetlistParseError, match=r"\.disto probe must be V\(node\[,node\]\) or I\(element\)"):
         parse_netlist(".disto dec 5 1k 1meg P(out)")
-    with pytest.raises(NetlistParseError, match=r"\.pz output must be a voltage probe"):
+    with raises(NetlistParseError, match=r"\.pz output must be a voltage probe"):
         parse_netlist(".pz out Vin")
-    with pytest.raises(NetlistParseError, match=r"\.pz kind must be"):
+    with raises(NetlistParseError, match=r"\.pz kind must be"):
         parse_netlist(".pz V(out) Vin residue")
 
 
@@ -768,24 +768,24 @@ def test_transient_method_falls_back_to_options_and_tran_takes_precedence() -> N
 
 
 def test_transient_method_rejects_unsupported_values() -> None:
-    with pytest.raises(NetlistParseError, match="must be euler, trap, or gear2"):
+    with raises(NetlistParseError, match="must be euler, trap, or gear2"):
         parse_netlist(".tran 1n 20n method=bogus")
-    with pytest.raises(NetlistParseError, match="must be euler, trap, or gear2"):
+    with raises(NetlistParseError, match="must be euler, trap, or gear2"):
         parse_netlist(".options method=bogus")
 
 
 def test_options_card_rejects_empty_values() -> None:
-    with pytest.raises(NetlistParseError, match=r"\.options 'gmin' requires a value"):
+    with raises(NetlistParseError, match=r"\.options 'gmin' requires a value"):
         parse_netlist(".options gmin=")
 
 
 def test_capacitor_rejects_unsupported_element_params() -> None:
-    with pytest.raises(NetlistParseError, match="unsupported capacitor parameter"):
+    with raises(NetlistParseError, match="unsupported capacitor parameter"):
         parse_netlist("C1 in 0 1u FOO=1")
 
 
 def test_inductor_rejects_unsupported_element_params() -> None:
-    with pytest.raises(NetlistParseError, match="unsupported inductor parameter"):
+    with raises(NetlistParseError, match="unsupported inductor parameter"):
         parse_netlist("L1 in 0 1u FOO=1")
 
 
@@ -807,7 +807,7 @@ R2 out 0 1k
 
 
 def test_tf_analysis_card_rejects_non_voltage_output_probe() -> None:
-    with pytest.raises(NetlistParseError, match=r"\.tf output must be a voltage probe"):
+    with raises(NetlistParseError, match=r"\.tf output must be a voltage probe"):
         parse_netlist(
             """
 Vin in 0 DC 1
@@ -840,7 +840,7 @@ Rbot out 0 1k
 
 
 def test_sens_analysis_card_rejects_non_voltage_output_probe() -> None:
-    with pytest.raises(NetlistParseError, match=r"\.sens output must be a voltage probe"):
+    with raises(NetlistParseError, match=r"\.sens output must be a voltage probe"):
         parse_netlist(
             """
 Vin in 0 DC 1
@@ -885,7 +885,7 @@ Rbot out 0 1k
 
 
 def test_mc_analysis_card_rejects_non_voltage_output_probe() -> None:
-    with pytest.raises(NetlistParseError, match=r"\.mc output must be a voltage probe"):
+    with raises(NetlistParseError, match=r"\.mc output must be a voltage probe"):
         parse_netlist(
             """
 Vin in 0 DC 1
@@ -961,13 +961,13 @@ Rbot out 0 1k
     )
 
     cards = parsed.noise_cards()
-    assert cards[0].freqs == pytest.approx((1e3, 2e3))
-    assert cards[1].freqs == pytest.approx((1.0, 10.0, 100.0, 1e3))
-    assert cards[2].freqs == pytest.approx((1.0, 2.0, 4.0, 8.0))
+    assert cards[0].freqs == approx((1e3, 2e3))
+    assert cards[1].freqs == approx((1.0, 10.0, 100.0, 1e3))
+    assert cards[2].freqs == approx((1.0, 2.0, 4.0, 8.0))
 
 
 def test_noise_analysis_card_rejects_non_voltage_output_probe() -> None:
-    with pytest.raises(NetlistParseError, match=r"\.noise output must be a voltage probe"):
+    with raises(NetlistParseError, match=r"\.noise output must be a voltage probe"):
         parse_netlist(
             """
 Vin in 0 DC 1
@@ -1105,12 +1105,12 @@ D1 in out clamp
     assert diode.Is == 2.0e-12
 
 
-@pytest.mark.parametrize("parameter", ["IS", "JS"])
-@pytest.mark.parametrize("value", ["0", "-1p", "1e999"])
+@parametrize("parameter", ["IS", "JS"])
+@parametrize("value", ["0", "-1p", "1e999"])
 def test_rejects_invalid_diode_saturation_current(
     parameter: str, value: str
 ) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match="diode IS must be finite and positive"
     ):
         parse_netlist(f".model clamp D({parameter}={value})")
@@ -1129,16 +1129,16 @@ D1 in out clamp
     assert isclose(diode.Vt, 27.0e-3)
 
 
-@pytest.mark.parametrize("parameter", ["VT", "V_T"])
-@pytest.mark.parametrize("value", ["0", "-1m", "1e999"])
+@parametrize("parameter", ["VT", "V_T"])
+@parametrize("value", ["0", "-1m", "1e999"])
 def test_rejects_invalid_diode_thermal_voltage(parameter: str, value: str) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match="diode VT must be finite and positive"
     ):
         parse_netlist(f".model clamp D({parameter}={value})")
 
 
-@pytest.mark.parametrize(("value", "expected"), [("0.5", 0.5), ("2", 2.0)])
+@parametrize(("value", "expected"), [("0.5", 0.5), ("2", 2.0)])
 def test_accepts_valid_diode_emission_coefficient(
     value: str, expected: float
 ) -> None:
@@ -1149,13 +1149,13 @@ def test_accepts_valid_diode_emission_coefficient(
     assert expected == diode.N
 
 
-@pytest.mark.parametrize("value", ["0", "-1", "1e999"])
+@parametrize("value", ["0", "-1", "1e999"])
 def test_rejects_invalid_diode_emission_coefficient(value: str) -> None:
-    with pytest.raises(NetlistParseError, match="diode N must be finite and positive"):
+    with raises(NetlistParseError, match="diode N must be finite and positive"):
         parse_netlist(f".model clamp D(N={value})")
 
 
-@pytest.mark.parametrize(("value", "expected"), [("1", 1.0), ("5.5", 5.5)])
+@parametrize(("value", "expected"), [("1", 1.0), ("5.5", 5.5)])
 def test_accepts_valid_diode_breakdown_voltage(value: str, expected: float) -> None:
     parsed = parse_netlist(f".model clamp D(BV={value})\nD1 in out clamp")
 
@@ -1164,13 +1164,13 @@ def test_accepts_valid_diode_breakdown_voltage(value: str, expected: float) -> N
     assert expected == diode.BV
 
 
-@pytest.mark.parametrize("value", ["0", "-1", "1e999"])
+@parametrize("value", ["0", "-1", "1e999"])
 def test_rejects_invalid_diode_breakdown_voltage(value: str) -> None:
-    with pytest.raises(NetlistParseError, match="diode BV must be finite and positive"):
+    with raises(NetlistParseError, match="diode BV must be finite and positive"):
         parse_netlist(f".model clamp D(BV={value})")
 
 
-@pytest.mark.parametrize(("value", "expected"), [("1u", 1.0e-6), ("2m", 2.0e-3)])
+@parametrize(("value", "expected"), [("1u", 1.0e-6), ("2m", 2.0e-3)])
 def test_accepts_valid_diode_breakdown_current(value: str, expected: float) -> None:
     parsed = parse_netlist(f".model clamp D(IBV={value})\nD1 in out clamp")
 
@@ -1179,15 +1179,15 @@ def test_accepts_valid_diode_breakdown_current(value: str, expected: float) -> N
     assert expected == diode.IBV
 
 
-@pytest.mark.parametrize("value", ["0", "-1u", "1e999"])
+@parametrize("value", ["0", "-1u", "1e999"])
 def test_rejects_invalid_diode_breakdown_current(value: str) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match="diode IBV must be finite and positive"
     ):
         parse_netlist(f".model clamp D(IBV={value})")
 
 
-@pytest.mark.parametrize(("value", "expected"), [("0", 0.0), ("2.5", 2.5)])
+@parametrize(("value", "expected"), [("0", 0.0), ("2.5", 2.5)])
 def test_accepts_valid_diode_series_resistance(value: str, expected: float) -> None:
     parsed = parse_netlist(f".model clamp D(RS={value})\nD1 in out clamp")
 
@@ -1196,15 +1196,15 @@ def test_accepts_valid_diode_series_resistance(value: str, expected: float) -> N
     assert expected == diode.Rs
 
 
-@pytest.mark.parametrize("value", ["-1", "1e999"])
+@parametrize("value", ["-1", "1e999"])
 def test_rejects_invalid_diode_series_resistance(value: str) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match="diode RS must be finite and non-negative"
     ):
         parse_netlist(f".model clamp D(RS={value})")
 
 
-@pytest.mark.parametrize("parameter", ["VJ", "PB"])
+@parametrize("parameter", ["VJ", "PB"])
 def test_lowers_diode_junction_potential_alias(parameter: str) -> None:
     parsed = parse_netlist(f".model clamp D({parameter}=0.8)\nD1 in out clamp")
 
@@ -1221,16 +1221,16 @@ def test_diode_junction_potential_prefers_canonical_name() -> None:
     assert diode.Vj == 0.7
 
 
-@pytest.mark.parametrize("parameter", ["VJ", "PB"])
-@pytest.mark.parametrize("value", ["0", "-0.1", "1e999"])
+@parametrize("parameter", ["VJ", "PB"])
+@parametrize("value", ["0", "-0.1", "1e999"])
 def test_rejects_invalid_diode_junction_potential(
     parameter: str, value: str
 ) -> None:
-    with pytest.raises(NetlistParseError, match="diode VJ must be finite and positive"):
+    with raises(NetlistParseError, match="diode VJ must be finite and positive"):
         parse_netlist(f".model clamp D({parameter}={value})")
 
 
-@pytest.mark.parametrize("parameter", ["M", "MJ"])
+@parametrize("parameter", ["M", "MJ"])
 def test_lowers_diode_grading_coefficient_alias(parameter: str) -> None:
     parsed = parse_netlist(f".model clamp D({parameter}=0.4)\nD1 in out clamp")
 
@@ -1247,18 +1247,18 @@ def test_diode_grading_coefficient_prefers_canonical_name() -> None:
     assert diode.M == 0.3
 
 
-@pytest.mark.parametrize("parameter", ["M", "MJ"])
-@pytest.mark.parametrize("value", ["-0.1", "1e999"])
+@parametrize("parameter", ["M", "MJ"])
+@parametrize("value", ["-0.1", "1e999"])
 def test_rejects_invalid_diode_grading_coefficient(
     parameter: str, value: str
 ) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match="diode M must be finite and non-negative"
     ):
         parse_netlist(f".model clamp D({parameter}={value})")
 
 
-@pytest.mark.parametrize(("value", "expected"), [("0", 0.0), ("0.6", 0.6)])
+@parametrize(("value", "expected"), [("0", 0.0), ("0.6", 0.6)])
 def test_lowers_valid_diode_depletion_coefficient(
     value: str, expected: float
 ) -> None:
@@ -1269,15 +1269,15 @@ def test_lowers_valid_diode_depletion_coefficient(
     assert diode.Fc == expected
 
 
-@pytest.mark.parametrize("value", ["-0.1", "1", "1e999"])
+@parametrize("value", ["-0.1", "1", "1e999"])
 def test_rejects_invalid_diode_depletion_coefficient(value: str) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match=r"diode FC must be finite and in \[0, 1\)"
     ):
         parse_netlist(f".model clamp D(FC={value})")
 
 
-@pytest.mark.parametrize(("value", "expected"), [("-1", -1.0), ("4", 4.0)])
+@parametrize(("value", "expected"), [("-1", -1.0), ("4", 4.0)])
 def test_lowers_finite_diode_temperature_exponent(
     value: str, expected: float
 ) -> None:
@@ -1289,11 +1289,11 @@ def test_lowers_finite_diode_temperature_exponent(
 
 
 def test_rejects_non_finite_diode_temperature_exponent() -> None:
-    with pytest.raises(NetlistParseError, match="diode XTI must be finite"):
+    with raises(NetlistParseError, match="diode XTI must be finite"):
         parse_netlist(".model clamp D(XTI=1e999)")
 
 
-@pytest.mark.parametrize(("value", "expected"), [("0.5", 0.5), ("1.2", 1.2)])
+@parametrize(("value", "expected"), [("0.5", 0.5), ("1.2", 1.2)])
 def test_lowers_positive_diode_energy_gap(value: str, expected: float) -> None:
     parsed = parse_netlist(f".model clamp D(EG={value})\nD1 in out clamp")
 
@@ -1302,15 +1302,15 @@ def test_lowers_positive_diode_energy_gap(value: str, expected: float) -> None:
     assert diode.Eg == expected
 
 
-@pytest.mark.parametrize("value", ["0", "-0.1", "1e999"])
+@parametrize("value", ["0", "-0.1", "1e999"])
 def test_rejects_invalid_diode_energy_gap(value: str) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match="diode EG must be finite and positive"
     ):
         parse_netlist(f".model clamp D(EG={value})")
 
 
-@pytest.mark.parametrize(("value", "expected"), [("0", 0.0), ("2e-18", 2e-18)])
+@parametrize(("value", "expected"), [("0", 0.0), ("2e-18", 2e-18)])
 def test_lowers_valid_diode_flicker_noise_coefficient(
     value: str, expected: float
 ) -> None:
@@ -1321,15 +1321,15 @@ def test_lowers_valid_diode_flicker_noise_coefficient(
     assert diode.Kf == expected
 
 
-@pytest.mark.parametrize("value", ["-1e-18", "1e999"])
+@parametrize("value", ["-1e-18", "1e999"])
 def test_rejects_invalid_diode_flicker_noise_coefficient(value: str) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match="diode KF must be finite and non-negative"
     ):
         parse_netlist(f".model clamp D(KF={value})")
 
 
-@pytest.mark.parametrize(("value", "expected"), [("0", 0.0), ("1.5", 1.5)])
+@parametrize(("value", "expected"), [("0", 0.0), ("1.5", 1.5)])
 def test_lowers_valid_diode_flicker_noise_exponent(
     value: str, expected: float
 ) -> None:
@@ -1340,9 +1340,9 @@ def test_lowers_valid_diode_flicker_noise_exponent(
     assert diode.Af == expected
 
 
-@pytest.mark.parametrize("value", ["-0.1", "1e999"])
+@parametrize("value", ["-0.1", "1e999"])
 def test_rejects_invalid_diode_flicker_noise_exponent(value: str) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match="diode AF must be finite and non-negative"
     ):
         parse_netlist(f".model clamp D(AF={value})")
@@ -1361,18 +1361,18 @@ D1 in out clamp
     assert diode.Cjo == 3.0e-12
 
 
-@pytest.mark.parametrize("parameter", ["CJO", "CJ", "CJ0"])
-@pytest.mark.parametrize("value", ["-1p", "1e999"])
+@parametrize("parameter", ["CJO", "CJ", "CJ0"])
+@parametrize("value", ["-1p", "1e999"])
 def test_rejects_invalid_diode_junction_capacitance(
     parameter: str, value: str
 ) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match="diode CJO must be finite and non-negative"
     ):
         parse_netlist(f".model clamp D({parameter}={value})")
 
 
-@pytest.mark.parametrize("value", ["0", "4n"])
+@parametrize("value", ["0", "4n"])
 def test_accepts_valid_diode_transit_time(value: str) -> None:
     parsed = parse_netlist(f".model clamp D(TT={value})\nD1 in out clamp")
 
@@ -1381,9 +1381,9 @@ def test_accepts_valid_diode_transit_time(value: str) -> None:
     assert diode.Tt == parse_value(value)
 
 
-@pytest.mark.parametrize("value", ["-1n", "1e999"])
+@parametrize("value", ["-1n", "1e999"])
 def test_rejects_invalid_diode_transit_time(value: str) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match="diode TT must be finite and non-negative"
     ):
         parse_netlist(f".model clamp D(TT={value})")
@@ -1435,9 +1435,9 @@ Q1 col base 0 fast
     assert 0.0 < result.node_voltages["col"] < 5.0
 
 
-@pytest.mark.parametrize("value", ["0", "-1p", "1e999"])
+@parametrize("value", ["0", "-1p", "1e999"])
 def test_rejects_invalid_bjt_saturation_current(value: str) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match="BJT IS must be finite and positive"
     ):
         parse_netlist(f".model fast NPN(IS={value})")
@@ -1480,10 +1480,10 @@ Q3 col base emit legacy
     assert third.beta_f == 65.0
 
 
-@pytest.mark.parametrize("parameter", ["BF", "BETA", "BETA_F", "HFE"])
-@pytest.mark.parametrize("value", ["0", "-1", "1e999"])
+@parametrize("parameter", ["BF", "BETA", "BETA_F", "HFE"])
+@parametrize("value", ["0", "-1", "1e999"])
 def test_rejects_invalid_bjt_forward_beta(parameter: str, value: str) -> None:
-    with pytest.raises(NetlistParseError, match="BJT BF must be finite and positive"):
+    with raises(NetlistParseError, match="BJT BF must be finite and positive"):
         parse_netlist(f".model fast NPN({parameter}={value})")
 
 
@@ -1504,10 +1504,10 @@ Q2 col base emit slow
     assert second.Vt == 28.0e-3
 
 
-@pytest.mark.parametrize("parameter", ["VT", "V_T"])
-@pytest.mark.parametrize("value", ["0", "-1m", "1e999"])
+@parametrize("parameter", ["VT", "V_T"])
+@parametrize("value", ["0", "-1m", "1e999"])
 def test_rejects_invalid_bjt_thermal_voltage(parameter: str, value: str) -> None:
-    with pytest.raises(NetlistParseError, match="BJT VT must be finite and positive"):
+    with raises(NetlistParseError, match="BJT VT must be finite and positive"):
         parse_netlist(f".model fast NPN({parameter}={value})")
 
 
@@ -1528,12 +1528,12 @@ Q2 col base emit slow
     assert second.Cje == 5.0e-12
 
 
-@pytest.mark.parametrize("parameter", ["CJE", "CJE0", "CBE"])
-@pytest.mark.parametrize("value", ["-1p", "1e999"])
+@parametrize("parameter", ["CJE", "CJE0", "CBE"])
+@parametrize("value", ["-1p", "1e999"])
 def test_rejects_invalid_bjt_base_emitter_capacitance(
     parameter: str, value: str
 ) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match="BJT CJE must be finite and non-negative"
     ):
         parse_netlist(f".model fast NPN({parameter}={value})")
@@ -1556,21 +1556,21 @@ Q2 col base emit slow
     assert second.Cjc == 5.0e-12
 
 
-@pytest.mark.parametrize("parameter", ["CJC", "CJC0", "CBC"])
-@pytest.mark.parametrize("value", ["-1p", "1e999"])
+@parametrize("parameter", ["CJC", "CJC0", "CBC"])
+@parametrize("value", ["-1p", "1e999"])
 def test_rejects_invalid_bjt_base_collector_capacitance(
     parameter: str, value: str
 ) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match="BJT CJC must be finite and non-negative"
     ):
         parse_netlist(f".model fast NPN({parameter}={value})")
 
 
-@pytest.mark.parametrize("parameter", ["TF", "TR"])
-@pytest.mark.parametrize("value", ["-1n", "1e999"])
+@parametrize("parameter", ["TF", "TR"])
+@parametrize("value", ["-1n", "1e999"])
 def test_rejects_invalid_bjt_transit_time(parameter: str, value: str) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError,
         match=f"BJT {parameter} must be finite and non-negative",
     ):
@@ -1591,7 +1591,7 @@ Q1 col base emit fast
     assert transistor.Tr == 5.0e-9
 
 
-@pytest.mark.parametrize(
+@parametrize(
     ("value", "expected"), [("-1", -1.0), ("0", 0.0), ("4.5", 4.5)]
 )
 def test_parse_bjt_temperature_exponent(value: str, expected: float) -> None:
@@ -1608,11 +1608,11 @@ Q1 col base emit fast
 
 
 def test_rejects_non_finite_bjt_temperature_exponent() -> None:
-    with pytest.raises(NetlistParseError, match="BJT XTI must be finite"):
+    with raises(NetlistParseError, match="BJT XTI must be finite"):
         parse_netlist(".model fast NPN(XTI=1e999)")
 
 
-@pytest.mark.parametrize(("value", "expected"), [("0.5", 0.5), ("1.2", 1.2)])
+@parametrize(("value", "expected"), [("0.5", 0.5), ("1.2", 1.2)])
 def test_parse_bjt_energy_gap(value: str, expected: float) -> None:
     parsed = parse_netlist(
         f"""
@@ -1626,16 +1626,16 @@ Q1 col base emit fast
     assert transistor.Eg == expected
 
 
-@pytest.mark.parametrize("value", ["0", "-0.1", "1e999"])
+@parametrize("value", ["0", "-0.1", "1e999"])
 def test_rejects_invalid_bjt_energy_gap(value: str) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match="BJT EG must be finite and positive"
     ):
         parse_netlist(f".model fast NPN(EG={value})")
 
 
-@pytest.mark.parametrize("alias", ["VAF", "VA"])
-@pytest.mark.parametrize(("value", "expected"), [("0", 0.0), ("80", 80.0)])
+@parametrize("alias", ["VAF", "VA"])
+@parametrize(("value", "expected"), [("0", 0.0), ("80", 80.0)])
 def test_parse_bjt_forward_early_voltage(
     alias: str, value: str, expected: float
 ) -> None:
@@ -1656,17 +1656,17 @@ def test_bjt_vaf_takes_precedence_over_va() -> None:
     assert transistor.Vaf == 80.0
 
 
-@pytest.mark.parametrize("alias", ["VAF", "VA"])
-@pytest.mark.parametrize("value", ["-0.1", "1e999"])
+@parametrize("alias", ["VAF", "VA"])
+@parametrize("value", ["-0.1", "1e999"])
 def test_rejects_invalid_bjt_forward_early_voltage(alias: str, value: str) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match="BJT VAF must be finite and non-negative"
     ):
         parse_netlist(f".model fast NPN({alias}={value})")
 
 
-@pytest.mark.parametrize("alias", ["VAR", "VB"])
-@pytest.mark.parametrize(("value", "expected"), [("0", 0.0), ("120", 120.0)])
+@parametrize("alias", ["VAR", "VB"])
+@parametrize(("value", "expected"), [("0", 0.0), ("120", 120.0)])
 def test_parse_bjt_reverse_early_voltage(
     alias: str, value: str, expected: float
 ) -> None:
@@ -1687,16 +1687,16 @@ def test_bjt_var_takes_precedence_over_vb() -> None:
     assert transistor.Var == 120.0
 
 
-@pytest.mark.parametrize("alias", ["VAR", "VB"])
-@pytest.mark.parametrize("value", ["-0.1", "1e999"])
+@parametrize("alias", ["VAR", "VB"])
+@parametrize("value", ["-0.1", "1e999"])
 def test_rejects_invalid_bjt_reverse_early_voltage(alias: str, value: str) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match="BJT VAR must be finite and non-negative"
     ):
         parse_netlist(f".model fast NPN({alias}={value})")
 
 
-@pytest.mark.parametrize(("value", "expected"), [("0.5", 0.5), ("2", 2.0)])
+@parametrize(("value", "expected"), [("0.5", 0.5), ("2", 2.0)])
 def test_parse_bjt_forward_emission_coefficient(value: str, expected: float) -> None:
     parsed = parse_netlist(f".model fast NPN(NF={value})\nQ1 col base emit fast")
 
@@ -1705,13 +1705,13 @@ def test_parse_bjt_forward_emission_coefficient(value: str, expected: float) -> 
     assert transistor.Nf == expected
 
 
-@pytest.mark.parametrize("value", ["0", "-0.1", "1e999"])
+@parametrize("value", ["0", "-0.1", "1e999"])
 def test_rejects_invalid_bjt_forward_emission_coefficient(value: str) -> None:
-    with pytest.raises(NetlistParseError, match="BJT NF must be finite and positive"):
+    with raises(NetlistParseError, match="BJT NF must be finite and positive"):
         parse_netlist(f".model fast NPN(NF={value})")
 
 
-@pytest.mark.parametrize(("value", "expected"), [("0.5", 0.5), ("2", 2.0)])
+@parametrize(("value", "expected"), [("0.5", 0.5), ("2", 2.0)])
 def test_parse_bjt_reverse_emission_coefficient(value: str, expected: float) -> None:
     parsed = parse_netlist(f".model fast NPN(NR={value})\nQ1 col base emit fast")
 
@@ -1720,14 +1720,14 @@ def test_parse_bjt_reverse_emission_coefficient(value: str, expected: float) -> 
     assert transistor.Nr == expected
 
 
-@pytest.mark.parametrize("value", ["0", "-0.1", "1e999"])
+@parametrize("value", ["0", "-0.1", "1e999"])
 def test_rejects_invalid_bjt_reverse_emission_coefficient(value: str) -> None:
-    with pytest.raises(NetlistParseError, match="BJT NR must be finite and positive"):
+    with raises(NetlistParseError, match="BJT NR must be finite and positive"):
         parse_netlist(f".model fast NPN(NR={value})")
 
 
-@pytest.mark.parametrize("alias", ["VJE", "PE"])
-@pytest.mark.parametrize(("value", "expected"), [("0.5", 0.5), ("0.8", 0.8)])
+@parametrize("alias", ["VJE", "PE"])
+@parametrize(("value", "expected"), [("0.5", 0.5), ("0.8", 0.8)])
 def test_parse_bjt_base_emitter_junction_potential(
     alias: str, value: str, expected: float
 ) -> None:
@@ -1748,17 +1748,17 @@ def test_bjt_vje_takes_precedence_over_pe() -> None:
     assert transistor.Vje == 0.8
 
 
-@pytest.mark.parametrize("alias", ["VJE", "PE"])
-@pytest.mark.parametrize("value", ["0", "-0.1", "1e999"])
+@parametrize("alias", ["VJE", "PE"])
+@parametrize("value", ["0", "-0.1", "1e999"])
 def test_rejects_invalid_bjt_base_emitter_junction_potential(
     alias: str, value: str
 ) -> None:
-    with pytest.raises(NetlistParseError, match="BJT VJE must be finite and positive"):
+    with raises(NetlistParseError, match="BJT VJE must be finite and positive"):
         parse_netlist(f".model fast NPN({alias}={value})")
 
 
-@pytest.mark.parametrize("alias", ["MJE", "ME"])
-@pytest.mark.parametrize(("value", "expected"), [("0", 0.0), ("0.4", 0.4)])
+@parametrize("alias", ["MJE", "ME"])
+@parametrize(("value", "expected"), [("0", 0.0), ("0.4", 0.4)])
 def test_parse_bjt_base_emitter_grading_coefficient(
     alias: str, value: str, expected: float
 ) -> None:
@@ -1779,19 +1779,19 @@ def test_bjt_mje_takes_precedence_over_me() -> None:
     assert transistor.Mje == 0.4
 
 
-@pytest.mark.parametrize("alias", ["MJE", "ME"])
-@pytest.mark.parametrize("value", ["-0.1", "1", "1e999"])
+@parametrize("alias", ["MJE", "ME"])
+@parametrize("value", ["-0.1", "1", "1e999"])
 def test_rejects_invalid_bjt_base_emitter_grading_coefficient(
     alias: str, value: str
 ) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match=r"BJT MJE must be finite and in \[0, 1\)"
     ):
         parse_netlist(f".model fast NPN({alias}={value})")
 
 
-@pytest.mark.parametrize("alias", ["VJC", "PC"])
-@pytest.mark.parametrize(("value", "expected"), [("0.5", 0.5), ("0.8", 0.8)])
+@parametrize("alias", ["VJC", "PC"])
+@parametrize(("value", "expected"), [("0.5", 0.5), ("0.8", 0.8)])
 def test_parse_bjt_base_collector_junction_potential(
     alias: str, value: str, expected: float
 ) -> None:
@@ -1812,17 +1812,17 @@ def test_bjt_vjc_takes_precedence_over_pc() -> None:
     assert transistor.Vjc == 0.8
 
 
-@pytest.mark.parametrize("alias", ["VJC", "PC"])
-@pytest.mark.parametrize("value", ["0", "-0.1", "1e999"])
+@parametrize("alias", ["VJC", "PC"])
+@parametrize("value", ["0", "-0.1", "1e999"])
 def test_rejects_invalid_bjt_base_collector_junction_potential(
     alias: str, value: str
 ) -> None:
-    with pytest.raises(NetlistParseError, match="BJT VJC must be finite and positive"):
+    with raises(NetlistParseError, match="BJT VJC must be finite and positive"):
         parse_netlist(f".model fast NPN({alias}={value})")
 
 
-@pytest.mark.parametrize("alias", ["MJC", "MC"])
-@pytest.mark.parametrize(("value", "expected"), [("0", 0.0), ("0.4", 0.4)])
+@parametrize("alias", ["MJC", "MC"])
+@parametrize(("value", "expected"), [("0", 0.0), ("0.4", 0.4)])
 def test_parse_bjt_base_collector_grading_coefficient(
     alias: str, value: str, expected: float
 ) -> None:
@@ -1843,18 +1843,18 @@ def test_bjt_mjc_takes_precedence_over_mc() -> None:
     assert transistor.Mjc == 0.4
 
 
-@pytest.mark.parametrize("alias", ["MJC", "MC"])
-@pytest.mark.parametrize("value", ["-0.1", "1", "1e999"])
+@parametrize("alias", ["MJC", "MC"])
+@parametrize("value", ["-0.1", "1", "1e999"])
 def test_rejects_invalid_bjt_base_collector_grading_coefficient(
     alias: str, value: str
 ) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match=r"BJT MJC must be finite and in \[0, 1\)"
     ):
         parse_netlist(f".model fast NPN({alias}={value})")
 
 
-@pytest.mark.parametrize(("value", "expected"), [("0", 0.0), ("0.5", 0.5)])
+@parametrize(("value", "expected"), [("0", 0.0), ("0.5", 0.5)])
 def test_parse_bjt_forward_bias_depletion_coefficient(
     value: str, expected: float
 ) -> None:
@@ -1865,16 +1865,16 @@ def test_parse_bjt_forward_bias_depletion_coefficient(
     assert transistor.Fc == expected
 
 
-@pytest.mark.parametrize("value", ["-0.1", "1", "1e999"])
+@parametrize("value", ["-0.1", "1", "1e999"])
 def test_rejects_invalid_bjt_forward_bias_depletion_coefficient(value: str) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match=r"BJT FC must be finite and in \[0, 1\)"
     ):
         parse_netlist(f".model fast NPN(FC={value})")
 
 
-@pytest.mark.parametrize("alias", ["IKF", "IK"])
-@pytest.mark.parametrize(("value", "expected"), [("0", 0.0), ("2m", 2.0e-3)])
+@parametrize("alias", ["IKF", "IK"])
+@parametrize(("value", "expected"), [("0", 0.0), ("2m", 2.0e-3)])
 def test_parse_bjt_forward_beta_rolloff_current(
     alias: str, value: str, expected: float
 ) -> None:
@@ -1895,18 +1895,18 @@ def test_bjt_ikf_takes_precedence_over_ik() -> None:
     assert transistor.Ikf == 2.0e-3
 
 
-@pytest.mark.parametrize("alias", ["IKF", "IK"])
-@pytest.mark.parametrize("value", ["-1m", "1e999"])
+@parametrize("alias", ["IKF", "IK"])
+@parametrize("value", ["-1m", "1e999"])
 def test_rejects_invalid_bjt_forward_beta_rolloff_current(
     alias: str, value: str
 ) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match="BJT IKF must be finite and non-negative"
     ):
         parse_netlist(f".model fast NPN({alias}={value})")
 
 
-@pytest.mark.parametrize(("parameter", "value", "expected"), [("ISE", "3p", 3e-12), ("C2", "2", 2e-14)])
+@parametrize(("parameter", "value", "expected"), [("ISE", "3p", 3e-12), ("C2", "2", 2e-14)])
 def test_parse_bjt_base_emitter_leakage_current(
     parameter: str, value: str, expected: float
 ) -> None:
@@ -1929,12 +1929,12 @@ def test_bjt_ise_takes_precedence_over_c2() -> None:
     assert transistor.Ise == 4e-12
 
 
-@pytest.mark.parametrize("parameter", ["ISE", "C2"])
-@pytest.mark.parametrize("value", ["-1p", "1e999"])
+@parametrize("parameter", ["ISE", "C2"])
+@parametrize("value", ["-1p", "1e999"])
 def test_rejects_invalid_bjt_base_emitter_leakage_parameter(
     parameter: str, value: str
 ) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError,
         match=f"BJT {parameter} must be finite and non-negative",
     ):
@@ -1942,13 +1942,13 @@ def test_rejects_invalid_bjt_base_emitter_leakage_parameter(
 
 
 def test_rejects_non_finite_bjt_c2_derived_leakage_current() -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match="BJT ISE must be finite and non-negative"
     ):
         parse_netlist(".model fast NPN(IS=1e308 C2=2)")
 
 
-@pytest.mark.parametrize(("value", "expected"), [("0.5", 0.5), ("2", 2.0)])
+@parametrize(("value", "expected"), [("0.5", 0.5), ("2", 2.0)])
 def test_parse_bjt_base_emitter_leakage_emission_coefficient(
     value: str, expected: float
 ) -> None:
@@ -1959,15 +1959,15 @@ def test_parse_bjt_base_emitter_leakage_emission_coefficient(
     assert transistor.Ne == expected
 
 
-@pytest.mark.parametrize("value", ["0", "-0.1", "1e999"])
+@parametrize("value", ["0", "-0.1", "1e999"])
 def test_rejects_invalid_bjt_base_emitter_leakage_emission_coefficient(
     value: str,
 ) -> None:
-    with pytest.raises(NetlistParseError, match="BJT NE must be finite and positive"):
+    with raises(NetlistParseError, match="BJT NE must be finite and positive"):
         parse_netlist(f".model fast NPN(NE={value})")
 
 
-@pytest.mark.parametrize(
+@parametrize(
     ("parameter", "value", "expected"),
     [("ISC", "3p", 3e-12), ("C4", "2", 2e-14)],
 )
@@ -1993,12 +1993,12 @@ def test_bjt_isc_takes_precedence_over_c4() -> None:
     assert transistor.Isc == 4e-12
 
 
-@pytest.mark.parametrize("parameter", ["ISC", "C4"])
-@pytest.mark.parametrize("value", ["-1p", "1e999"])
+@parametrize("parameter", ["ISC", "C4"])
+@parametrize("value", ["-1p", "1e999"])
 def test_rejects_invalid_bjt_base_collector_leakage_parameter(
     parameter: str, value: str
 ) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError,
         match=f"BJT {parameter} must be finite and non-negative",
     ):
@@ -2006,13 +2006,13 @@ def test_rejects_invalid_bjt_base_collector_leakage_parameter(
 
 
 def test_rejects_non_finite_bjt_c4_derived_leakage_current() -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match="BJT ISC must be finite and non-negative"
     ):
         parse_netlist(".model fast NPN(IS=1e308 C4=2)")
 
 
-@pytest.mark.parametrize(("value", "expected"), [("0.5", 0.5), ("2", 2.0)])
+@parametrize(("value", "expected"), [("0.5", 0.5), ("2", 2.0)])
 def test_parse_bjt_base_collector_leakage_emission_coefficient(
     value: str, expected: float
 ) -> None:
@@ -2023,15 +2023,15 @@ def test_parse_bjt_base_collector_leakage_emission_coefficient(
     assert transistor.Nc == expected
 
 
-@pytest.mark.parametrize("value", ["0", "-0.1", "1e999"])
+@parametrize("value", ["0", "-0.1", "1e999"])
 def test_rejects_invalid_bjt_base_collector_leakage_emission_coefficient(
     value: str,
 ) -> None:
-    with pytest.raises(NetlistParseError, match="BJT NC must be finite and positive"):
+    with raises(NetlistParseError, match="BJT NC must be finite and positive"):
         parse_netlist(f".model fast NPN(NC={value})")
 
 
-@pytest.mark.parametrize(("value", "expected"), [("-1", -1.0), ("2", 2.0)])
+@parametrize(("value", "expected"), [("-1", -1.0), ("2", 2.0)])
 def test_parse_bjt_forward_beta_temperature_exponent(
     value: str, expected: float
 ) -> None:
@@ -2043,11 +2043,11 @@ def test_parse_bjt_forward_beta_temperature_exponent(
 
 
 def test_rejects_non_finite_bjt_forward_beta_temperature_exponent() -> None:
-    with pytest.raises(NetlistParseError, match="BJT XTB must be finite"):
+    with raises(NetlistParseError, match="BJT XTB must be finite"):
         parse_netlist(".model fast NPN(XTB=1e999)")
 
 
-@pytest.mark.parametrize("alias", ["BR", "BETA_R"])
+@parametrize("alias", ["BR", "BETA_R"])
 def test_parse_bjt_reverse_beta(alias: str) -> None:
     parsed = parse_netlist(
         f".model fast NPN({alias}=25)\nQ1 col base emit fast"
@@ -2068,14 +2068,14 @@ def test_bjt_br_takes_precedence_over_beta_r() -> None:
     assert transistor.beta_r == 30.0
 
 
-@pytest.mark.parametrize("alias", ["BR", "BETA_R"])
-@pytest.mark.parametrize("value", ["0", "-1", "1e999"])
+@parametrize("alias", ["BR", "BETA_R"])
+@parametrize("value", ["0", "-1", "1e999"])
 def test_rejects_invalid_bjt_reverse_beta(alias: str, value: str) -> None:
-    with pytest.raises(NetlistParseError, match="BJT BR must be finite and positive"):
+    with raises(NetlistParseError, match="BJT BR must be finite and positive"):
         parse_netlist(f".model fast NPN({alias}={value})")
 
 
-@pytest.mark.parametrize(("value", "expected"), [("0", 0.0), ("2m", 2e-3)])
+@parametrize(("value", "expected"), [("0", 0.0), ("2m", 2e-3)])
 def test_parse_bjt_reverse_beta_rolloff_current(
     value: str, expected: float
 ) -> None:
@@ -2086,15 +2086,15 @@ def test_parse_bjt_reverse_beta_rolloff_current(
     assert transistor.Ikr == expected
 
 
-@pytest.mark.parametrize("value", ["-1m", "1e999"])
+@parametrize("value", ["-1m", "1e999"])
 def test_rejects_invalid_bjt_reverse_beta_rolloff_current(value: str) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match="BJT IKR must be finite and non-negative"
     ):
         parse_netlist(f".model fast NPN(IKR={value})")
 
 
-@pytest.mark.parametrize(("alias", "value"), [("TNOM", "50"), ("T_NOM", "75")])
+@parametrize(("alias", "value"), [("TNOM", "50"), ("T_NOM", "75")])
 def test_parse_bjt_nominal_temperature(alias: str, value: str) -> None:
     parsed = parse_netlist(
         f".model fast NPN({alias}={value})\nQ1 col base emit fast"
@@ -2102,7 +2102,7 @@ def test_parse_bjt_nominal_temperature(alias: str, value: str) -> None:
 
     transistor = parsed.circuit.elements[0]
     assert isinstance(transistor, BJT)
-    assert transistor.Tnom == pytest.approx(float(value) + 273.15)
+    assert transistor.Tnom == approx(float(value) + 273.15)
 
 
 def test_bjt_tnom_takes_precedence_over_t_nom() -> None:
@@ -2112,19 +2112,19 @@ def test_bjt_tnom_takes_precedence_over_t_nom() -> None:
 
     transistor = parsed.circuit.elements[0]
     assert isinstance(transistor, BJT)
-    assert transistor.Tnom == pytest.approx(298.15)
+    assert transistor.Tnom == approx(298.15)
 
 
-@pytest.mark.parametrize("alias", ["TNOM", "T_NOM"])
-@pytest.mark.parametrize("value", ["0", "-1", "1e999"])
+@parametrize("alias", ["TNOM", "T_NOM"])
+@parametrize("value", ["0", "-1", "1e999"])
 def test_rejects_invalid_bjt_nominal_temperature(alias: str, value: str) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match="BJT TNOM must be finite and positive"
     ):
         parse_netlist(f".model fast NPN({alias}={value})")
 
 
-@pytest.mark.parametrize(("value", "expected"), [("0", 0.0), ("2e-18", 2e-18)])
+@parametrize(("value", "expected"), [("0", 0.0), ("2e-18", 2e-18)])
 def test_parse_bjt_flicker_noise_coefficient(value: str, expected: float) -> None:
     parsed = parse_netlist(f".model fast NPN(KF={value})\nQ1 col base emit fast")
 
@@ -2133,15 +2133,15 @@ def test_parse_bjt_flicker_noise_coefficient(value: str, expected: float) -> Non
     assert transistor.Kf == expected
 
 
-@pytest.mark.parametrize("value", ["-1e-18", "1e999"])
+@parametrize("value", ["-1e-18", "1e999"])
 def test_rejects_invalid_bjt_flicker_noise_coefficient(value: str) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match="BJT KF must be finite and non-negative"
     ):
         parse_netlist(f".model fast NPN(KF={value})")
 
 
-@pytest.mark.parametrize(("value", "expected"), [("0", 0.0), ("1.5", 1.5)])
+@parametrize(("value", "expected"), [("0", 0.0), ("1.5", 1.5)])
 def test_parse_bjt_flicker_noise_exponent(value: str, expected: float) -> None:
     parsed = parse_netlist(f".model fast NPN(AF={value})\nQ1 col base emit fast")
 
@@ -2150,15 +2150,15 @@ def test_parse_bjt_flicker_noise_exponent(value: str, expected: float) -> None:
     assert transistor.Af == expected
 
 
-@pytest.mark.parametrize("value", ["-0.1", "1e999"])
+@parametrize("value", ["-0.1", "1e999"])
 def test_rejects_invalid_bjt_flicker_noise_exponent(value: str) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match="BJT AF must be finite and non-negative"
     ):
         parse_netlist(f".model fast NPN(AF={value})")
 
 
-@pytest.mark.parametrize(("value", "expected"), [("0", 0.0), ("45", 45.0)])
+@parametrize(("value", "expected"), [("0", 0.0), ("45", 45.0)])
 def test_parse_bjt_forward_excess_phase(value: str, expected: float) -> None:
     parsed = parse_netlist(f".model fast NPN(PTF={value})\nQ1 col base emit fast")
 
@@ -2167,15 +2167,15 @@ def test_parse_bjt_forward_excess_phase(value: str, expected: float) -> None:
     assert transistor.Ptf == expected
 
 
-@pytest.mark.parametrize("value", ["-0.1", "1e999"])
+@parametrize("value", ["-0.1", "1e999"])
 def test_rejects_invalid_bjt_forward_excess_phase(value: str) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match="BJT PTF must be finite and non-negative"
     ):
         parse_netlist(f".model fast NPN(PTF={value})")
 
 
-@pytest.mark.parametrize(("value", "expected"), [("0", 0.0), ("2.5", 2.5)])
+@parametrize(("value", "expected"), [("0", 0.0), ("2.5", 2.5)])
 def test_parse_bjt_forward_transit_time_bias_coefficient(
     value: str, expected: float
 ) -> None:
@@ -2186,17 +2186,17 @@ def test_parse_bjt_forward_transit_time_bias_coefficient(
     assert transistor.Xtf == expected
 
 
-@pytest.mark.parametrize("value", ["-0.1", "1e999"])
+@parametrize("value", ["-0.1", "1e999"])
 def test_rejects_invalid_bjt_forward_transit_time_bias_coefficient(
     value: str,
 ) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match="BJT XTF must be finite and non-negative"
     ):
         parse_netlist(f".model fast NPN(XTF={value})")
 
 
-@pytest.mark.parametrize(("value", "expected"), [("0", 0.0), ("2m", 2e-3)])
+@parametrize(("value", "expected"), [("0", 0.0), ("2m", 2e-3)])
 def test_parse_bjt_forward_transit_time_current(
     value: str, expected: float
 ) -> None:
@@ -2207,15 +2207,15 @@ def test_parse_bjt_forward_transit_time_current(
     assert transistor.Itf == expected
 
 
-@pytest.mark.parametrize("value", ["-1m", "1e999"])
+@parametrize("value", ["-1m", "1e999"])
 def test_rejects_invalid_bjt_forward_transit_time_current(value: str) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match="BJT ITF must be finite and non-negative"
     ):
         parse_netlist(f".model fast NPN(ITF={value})")
 
 
-@pytest.mark.parametrize(("value", "expected"), [("0", 0.0), ("600m", 0.6)])
+@parametrize(("value", "expected"), [("0", 0.0), ("600m", 0.6)])
 def test_parse_bjt_forward_transit_time_voltage(
     value: str, expected: float
 ) -> None:
@@ -2226,15 +2226,15 @@ def test_parse_bjt_forward_transit_time_voltage(
     assert transistor.Vtf == expected
 
 
-@pytest.mark.parametrize("value", ["-1m", "1e999"])
+@parametrize("value", ["-1m", "1e999"])
 def test_rejects_invalid_bjt_forward_transit_time_voltage(value: str) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match="BJT VTF must be finite and non-negative"
     ):
         parse_netlist(f".model fast NPN(VTF={value})")
 
 
-@pytest.mark.parametrize(("value", "expected"), [("0", 0.0), ("12.5", 12.5)])
+@parametrize(("value", "expected"), [("0", 0.0), ("12.5", 12.5)])
 def test_parse_bjt_emitter_resistance(value: str, expected: float) -> None:
     parsed = parse_netlist(f".model fast NPN(RE={value})\nQ1 col base emit fast")
 
@@ -2243,15 +2243,15 @@ def test_parse_bjt_emitter_resistance(value: str, expected: float) -> None:
     assert transistor.Re == expected
 
 
-@pytest.mark.parametrize("value", ["-1", "1e999"])
+@parametrize("value", ["-1", "1e999"])
 def test_rejects_invalid_bjt_emitter_resistance(value: str) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match="BJT RE must be finite and non-negative"
     ):
         parse_netlist(f".model fast NPN(RE={value})")
 
 
-@pytest.mark.parametrize(("value", "expected"), [("0", 0.0), ("13.5", 13.5)])
+@parametrize(("value", "expected"), [("0", 0.0), ("13.5", 13.5)])
 def test_parse_bjt_collector_resistance(value: str, expected: float) -> None:
     parsed = parse_netlist(f".model fast NPN(RC={value})\nQ1 col base emit fast")
 
@@ -2260,15 +2260,15 @@ def test_parse_bjt_collector_resistance(value: str, expected: float) -> None:
     assert transistor.Rc == expected
 
 
-@pytest.mark.parametrize("value", ["-1", "1e999"])
+@parametrize("value", ["-1", "1e999"])
 def test_rejects_invalid_bjt_collector_resistance(value: str) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match="BJT RC must be finite and non-negative"
     ):
         parse_netlist(f".model fast NPN(RC={value})")
 
 
-@pytest.mark.parametrize(("value", "expected"), [("0", 0.0), ("14.5", 14.5)])
+@parametrize(("value", "expected"), [("0", 0.0), ("14.5", 14.5)])
 def test_parse_bjt_base_resistance(value: str, expected: float) -> None:
     parsed = parse_netlist(f".model fast NPN(RB={value})\nQ1 col base emit fast")
 
@@ -2277,15 +2277,15 @@ def test_parse_bjt_base_resistance(value: str, expected: float) -> None:
     assert transistor.Rb == expected
 
 
-@pytest.mark.parametrize("value", ["-1", "1e999"])
+@parametrize("value", ["-1", "1e999"])
 def test_rejects_invalid_bjt_base_resistance(value: str) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match="BJT RB must be finite and non-negative"
     ):
         parse_netlist(f".model fast NPN(RB={value})")
 
 
-@pytest.mark.parametrize(("value", "expected"), [("0", 0.0), ("2.5", 2.5)])
+@parametrize(("value", "expected"), [("0", 0.0), ("2.5", 2.5)])
 def test_parse_bjt_minimum_base_resistance(value: str, expected: float) -> None:
     parsed = parse_netlist(f".model fast NPN(RBM={value})\nQ1 col base emit fast")
 
@@ -2302,15 +2302,15 @@ def test_bjt_omitted_minimum_base_resistance_preserves_fallback() -> None:
     assert transistor.Rbm is None
 
 
-@pytest.mark.parametrize("value", ["-1", "1e999"])
+@parametrize("value", ["-1", "1e999"])
 def test_rejects_invalid_bjt_minimum_base_resistance(value: str) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match="BJT RBM must be finite and non-negative"
     ):
         parse_netlist(f".model fast NPN(RBM={value})")
 
 
-@pytest.mark.parametrize(("value", "expected"), [("0", 0.0), ("5u", 5e-6)])
+@parametrize(("value", "expected"), [("0", 0.0), ("5u", 5e-6)])
 def test_parse_bjt_base_resistance_half_current(
     value: str, expected: float
 ) -> None:
@@ -2318,18 +2318,18 @@ def test_parse_bjt_base_resistance_half_current(
 
     transistor = parsed.circuit.elements[0]
     assert isinstance(transistor, BJT)
-    assert transistor.Irb == pytest.approx(expected)
+    assert transistor.Irb == approx(expected)
 
 
-@pytest.mark.parametrize("value", ["-1u", "1e999"])
+@parametrize("value", ["-1u", "1e999"])
 def test_rejects_invalid_bjt_base_resistance_half_current(value: str) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match="BJT IRB must be finite and non-negative"
     ):
         parse_netlist(f".model fast NPN(IRB={value})")
 
 
-@pytest.mark.parametrize(("value", "expected"), [("0", 0.0), ("0.4", 0.4), ("1", 1.0)])
+@parametrize(("value", "expected"), [("0", 0.0), ("0.4", 0.4), ("1", 1.0)])
 def test_parse_bjt_base_collector_capacitance_fraction(
     value: str, expected: float
 ) -> None:
@@ -2348,9 +2348,9 @@ def test_bjt_omitted_base_collector_capacitance_fraction_defaults_to_one() -> No
     assert transistor.Xcjc == 1.0
 
 
-@pytest.mark.parametrize("value", ["-0.1", "1.1", "1e999"])
+@parametrize("value", ["-0.1", "1.1", "1e999"])
 def test_rejects_invalid_bjt_base_collector_capacitance_fraction(value: str) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match="BJT XCJC must be finite and between zero and one"
     ):
         parse_netlist(f".model fast NPN(XCJC={value})")
@@ -2429,17 +2429,17 @@ def test_parse_jfet_b_as_doping_tail_parameter_not_beta_alias() -> None:
     assert jfet.B == 1.1
 
 
-@pytest.mark.parametrize("parameter", ["BETA", "BET"])
-@pytest.mark.parametrize("value", ["0", "-1m", "1e999"])
+@parametrize("parameter", ["BETA", "BET"])
+@parametrize("value", ["0", "-1m", "1e999"])
 def test_rejects_invalid_jfet_transconductance(parameter: str, value: str) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match="JFET BETA must be finite and positive"
     ):
         parse_netlist(f".model fast NJF({parameter}={value})")
 
 
 def test_rejects_non_finite_jfet_doping_tail_parameter() -> None:
-    with pytest.raises(NetlistParseError, match="JFET B must be finite"):
+    with raises(NetlistParseError, match="JFET B must be finite"):
         parse_netlist(".model fast NJF(B=1e999)")
 
 
@@ -2462,9 +2462,9 @@ def test_parse_jfet_threshold_aliases_with_canonical_precedence() -> None:
     assert threshold.vto == -1.0
 
 
-@pytest.mark.parametrize("parameter", ["VTO", "VT0", "VTH"])
+@parametrize("parameter", ["VTO", "VT0", "VTH"])
 def test_rejects_non_finite_jfet_threshold_voltage(parameter: str) -> None:
-    with pytest.raises(NetlistParseError, match="JFET VTO must be finite"):
+    with raises(NetlistParseError, match="JFET VTO must be finite"):
         parse_netlist(f".model fast NJF({parameter}=1e999)")
 
 
@@ -2483,9 +2483,9 @@ def test_parse_jfet_lam_alias_with_canonical_precedence() -> None:
     assert aliased.lambda_ == 0.04
 
 
-@pytest.mark.parametrize("parameter", ["LAMBDA", "LAM"])
+@parametrize("parameter", ["LAMBDA", "LAM"])
 def test_rejects_non_finite_jfet_channel_length_modulation(parameter: str) -> None:
-    with pytest.raises(NetlistParseError, match="JFET LAMBDA must be finite"):
+    with raises(NetlistParseError, match="JFET LAMBDA must be finite"):
         parse_netlist(f".model fast NJF({parameter}=1e999)")
 
 
@@ -2511,7 +2511,7 @@ def test_parse_pj_model_type_alias() -> None:
     assert jfet.beta == 2.0e-3
 
 
-@pytest.mark.parametrize("parameter", ["CGS", "CGS0"])
+@parametrize("parameter", ["CGS", "CGS0"])
 def test_parse_jfet_gate_source_capacitance_aliases(parameter: str) -> None:
     parsed = parse_netlist(
         f"""
@@ -2525,15 +2525,15 @@ J1 drain gate source fast
     assert isclose(jfet.Cgs, 3.0e-12)
 
 
-@pytest.mark.parametrize("value", ["-1p", "1e999"])
+@parametrize("value", ["-1p", "1e999"])
 def test_rejects_invalid_jfet_gate_source_capacitance(value: str) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match="JFET CGS must be finite and non-negative"
     ):
         parse_netlist(f".model fast NJF(CGS={value})")
 
 
-@pytest.mark.parametrize("parameter", ["CGD", "CGD0"])
+@parametrize("parameter", ["CGD", "CGD0"])
 def test_parse_jfet_gate_drain_capacitance_aliases(parameter: str) -> None:
     parsed = parse_netlist(
         f"""
@@ -2547,9 +2547,9 @@ J1 drain gate source fast
     assert isclose(jfet.Cgd, 4.0e-12)
 
 
-@pytest.mark.parametrize("value", ["-1p", "1e999"])
+@parametrize("value", ["-1p", "1e999"])
 def test_rejects_invalid_jfet_gate_drain_capacitance(value: str) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match="JFET CGD must be finite and non-negative"
     ):
         parse_netlist(f".model fast NJF(CGD={value})")
@@ -2568,9 +2568,9 @@ J1 drain gate source fast
     assert isclose(jfet.Kf, 2.0e-18)
 
 
-@pytest.mark.parametrize("value", ["-1e-18", "1e999"])
+@parametrize("value", ["-1e-18", "1e999"])
 def test_rejects_invalid_jfet_flicker_noise_coefficient(value: str) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match="JFET KF must be finite and non-negative"
     ):
         parse_netlist(f".model fast NJF(KF={value})")
@@ -2589,15 +2589,15 @@ J1 drain gate source fast
     assert isclose(jfet.Af, 1.4)
 
 
-@pytest.mark.parametrize("value", ["-0.1", "1e999"])
+@parametrize("value", ["-0.1", "1e999"])
 def test_rejects_invalid_jfet_flicker_noise_exponent(value: str) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match="JFET AF must be finite and non-negative"
     ):
         parse_netlist(f".model fast NJF(AF={value})")
 
 
-@pytest.mark.parametrize("parameter", ["PB", "VJ"])
+@parametrize("parameter", ["PB", "VJ"])
 def test_parse_jfet_junction_potential_aliases(parameter: str) -> None:
     parsed = parse_netlist(
         f"""
@@ -2624,16 +2624,16 @@ J1 drain gate source fast
     assert isclose(jfet.Pb, 0.9)
 
 
-@pytest.mark.parametrize("parameter", ["PB", "VJ"])
-@pytest.mark.parametrize("value", ["0", "-0.1", "1e999"])
+@parametrize("parameter", ["PB", "VJ"])
+@parametrize("value", ["0", "-0.1", "1e999"])
 def test_rejects_invalid_jfet_junction_potential(
     parameter: str, value: str
 ) -> None:
-    with pytest.raises(NetlistParseError, match="JFET PB must be finite and positive"):
+    with raises(NetlistParseError, match="JFET PB must be finite and positive"):
         parse_netlist(f".model fast NJF({parameter}={value})")
 
 
-@pytest.mark.parametrize(("value", "expected"), [("0", 0.0), ("0.6", 0.6)])
+@parametrize(("value", "expected"), [("0", 0.0), ("0.6", 0.6)])
 def test_parse_jfet_forward_bias_depletion_coefficient(
     value: str, expected: float
 ) -> None:
@@ -2649,9 +2649,9 @@ J1 drain gate source fast
     assert isclose(jfet.Fc, expected)
 
 
-@pytest.mark.parametrize("value", ["-0.1", "1", "1e999"])
+@parametrize("value", ["-0.1", "1", "1e999"])
 def test_rejects_invalid_jfet_forward_bias_depletion_coefficient(value: str) -> None:
-    with pytest.raises(NetlistParseError, match=r"JFET FC must be finite and in \[0, 1\)"):
+    with raises(NetlistParseError, match=r"JFET FC must be finite and in \[0, 1\)"):
         parse_netlist(f".model fast NJF(FC={value})")
 
 
@@ -2668,13 +2668,13 @@ J1 drain gate source fast
     assert isclose(jfet.Is, 2.0e-12)
 
 
-@pytest.mark.parametrize("value", ["0", "-1p", "1e999"])
+@parametrize("value", ["0", "-1p", "1e999"])
 def test_rejects_invalid_jfet_gate_saturation_current(value: str) -> None:
-    with pytest.raises(NetlistParseError, match="JFET IS must be finite and positive"):
+    with raises(NetlistParseError, match="JFET IS must be finite and positive"):
         parse_netlist(f".model fast NJF(IS={value})")
 
 
-@pytest.mark.parametrize(("value", "expected"), [("0", 0.0), ("2.5", 2.5)])
+@parametrize(("value", "expected"), [("0", 0.0), ("2.5", 2.5)])
 def test_parse_jfet_temperature_exponent(value: str, expected: float) -> None:
     parsed = parse_netlist(
         f"""
@@ -2689,7 +2689,7 @@ J1 drain gate source fast
 
 
 def test_rejects_non_finite_jfet_temperature_exponent() -> None:
-    with pytest.raises(NetlistParseError, match="JFET XTI must be finite"):
+    with raises(NetlistParseError, match="JFET XTI must be finite"):
         parse_netlist(".model fast NJF(XTI=1e999)")
 
 
@@ -2706,13 +2706,13 @@ J1 drain gate source fast
     assert isclose(jfet.Eg, 1.05)
 
 
-@pytest.mark.parametrize("value", ["0", "-0.1", "1e999"])
+@parametrize("value", ["0", "-0.1", "1e999"])
 def test_rejects_invalid_jfet_energy_gap(value: str) -> None:
-    with pytest.raises(NetlistParseError, match="JFET EG must be finite and positive"):
+    with raises(NetlistParseError, match="JFET EG must be finite and positive"):
         parse_netlist(f".model fast NJF(EG={value})")
 
 
-@pytest.mark.parametrize(("value", "expected"), [("1", 1.0), ("3", 3.0)])
+@parametrize(("value", "expected"), [("1", 1.0), ("3", 3.0)])
 def test_parse_jfet_noise_equation_level(value: str, expected: float) -> None:
     parsed = parse_netlist(
         f"""
@@ -2726,16 +2726,16 @@ J1 drain gate source fast
     assert jfet.Nlev == expected
 
 
-@pytest.mark.parametrize("value", ["0", "1.5", "1e999"])
+@parametrize("value", ["0", "1.5", "1e999"])
 def test_rejects_invalid_jfet_noise_equation_level(value: str) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError,
         match="JFET NLEV must be a finite integer greater than or equal to 1",
     ):
         parse_netlist(f".model fast NJF(NLEV={value})")
 
 
-@pytest.mark.parametrize(("value", "expected"), [("0", 0.0), ("1.5", 1.5)])
+@parametrize(("value", "expected"), [("0", 0.0), ("1.5", 1.5)])
 def test_parse_jfet_channel_noise_coefficient(value: str, expected: float) -> None:
     parsed = parse_netlist(
         f"""
@@ -2749,15 +2749,15 @@ J1 drain gate source fast
     assert jfet.Gdsnoi == expected
 
 
-@pytest.mark.parametrize("value", ["-0.1", "1e999"])
+@parametrize("value", ["-0.1", "1e999"])
 def test_rejects_invalid_jfet_channel_noise_coefficient(value: str) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match="JFET GDSNOI must be finite and non-negative"
     ):
         parse_netlist(f".model fast NJF(GDSNOI={value})")
 
 
-@pytest.mark.parametrize(("value", "expected"), [("0", 0.0), ("12.5", 12.5)])
+@parametrize(("value", "expected"), [("0", 0.0), ("12.5", 12.5)])
 def test_parse_jfet_drain_resistance(value: str, expected: float) -> None:
     parsed = parse_netlist(
         f"""
@@ -2771,15 +2771,15 @@ J1 drain gate source fast
     assert jfet.Rd == expected
 
 
-@pytest.mark.parametrize("value", ["-0.1", "1e999"])
+@parametrize("value", ["-0.1", "1e999"])
 def test_rejects_invalid_jfet_drain_resistance(value: str) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match="JFET RD must be finite and non-negative"
     ):
         parse_netlist(f".model fast NJF(RD={value})")
 
 
-@pytest.mark.parametrize(("value", "expected"), [("0", 0.0), ("9.75", 9.75)])
+@parametrize(("value", "expected"), [("0", 0.0), ("9.75", 9.75)])
 def test_parse_jfet_source_resistance(value: str, expected: float) -> None:
     parsed = parse_netlist(
         f"""
@@ -2793,15 +2793,15 @@ J1 drain gate source fast
     assert jfet.Rs == expected
 
 
-@pytest.mark.parametrize("value", ["-0.1", "1e999"])
+@parametrize("value", ["-0.1", "1e999"])
 def test_rejects_invalid_jfet_source_resistance(value: str) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match="JFET RS must be finite and non-negative"
     ):
         parse_netlist(f".model fast NJF(RS={value})")
 
 
-@pytest.mark.parametrize(
+@parametrize(
     ("value", "expected"), [("-0.01", -0.01), ("0", 0.0), ("0.02", 0.02)]
 )
 def test_parse_jfet_threshold_voltage_temperature_coefficient(
@@ -2820,11 +2820,11 @@ J1 drain gate source fast
 
 
 def test_rejects_non_finite_jfet_threshold_voltage_temperature_coefficient() -> None:
-    with pytest.raises(NetlistParseError, match="JFET TCV must be finite"):
+    with raises(NetlistParseError, match="JFET TCV must be finite"):
         parse_netlist(".model fast NJF(TCV=1e999)")
 
 
-@pytest.mark.parametrize(
+@parametrize(
     ("value", "expected"), [("-0.004", -0.004), ("0", 0.0), ("0.006", 0.006)]
 )
 def test_parse_jfet_alternative_threshold_voltage_temperature_coefficient(
@@ -2843,11 +2843,11 @@ J1 drain gate source fast
 
 
 def test_rejects_non_finite_jfet_alternative_threshold_voltage_coefficient() -> None:
-    with pytest.raises(NetlistParseError, match="JFET VTOTC must be finite"):
+    with raises(NetlistParseError, match="JFET VTOTC must be finite"):
         parse_netlist(".model fast NJF(VTOTC=1e999)")
 
 
-@pytest.mark.parametrize(("alias", "value"), [("TNOM", "50"), ("T_NOM", "75")])
+@parametrize(("alias", "value"), [("TNOM", "50"), ("T_NOM", "75")])
 def test_parse_jfet_nominal_temperature(alias: str, value: str) -> None:
     parsed = parse_netlist(
         f"""
@@ -2858,7 +2858,7 @@ J1 drain gate source fast
 
     jfet = parsed.circuit.elements[0]
     assert isinstance(jfet, JFET)
-    assert jfet.Tnom == pytest.approx(float(value) + 273.15)
+    assert jfet.Tnom == approx(float(value) + 273.15)
 
 
 def test_jfet_tnom_takes_precedence_over_t_nom() -> None:
@@ -2871,19 +2871,19 @@ J1 drain gate source fast
 
     jfet = parsed.circuit.elements[0]
     assert isinstance(jfet, JFET)
-    assert jfet.Tnom == pytest.approx(298.15)
+    assert jfet.Tnom == approx(298.15)
 
 
-@pytest.mark.parametrize("alias", ["TNOM", "T_NOM"])
-@pytest.mark.parametrize("value", ["0", "-1", "1e999"])
+@parametrize("alias", ["TNOM", "T_NOM"])
+@parametrize("value", ["0", "-1", "1e999"])
 def test_rejects_invalid_jfet_nominal_temperature(alias: str, value: str) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match="JFET TNOM must be finite and positive"
     ):
         parse_netlist(f".model fast NJF({alias}={value})")
 
 
-@pytest.mark.parametrize(
+@parametrize(
     ("value", "expected"), [("-2.5", -2.5), ("0", 0.0), ("1.75", 1.75)]
 )
 def test_parse_jfet_mobility_temperature_exponent(
@@ -2902,11 +2902,11 @@ J1 drain gate source fast
 
 
 def test_rejects_non_finite_jfet_mobility_temperature_exponent() -> None:
-    with pytest.raises(NetlistParseError, match="JFET BEX must be finite"):
+    with raises(NetlistParseError, match="JFET BEX must be finite"):
         parse_netlist(".model fast NJF(BEX=1e999)")
 
 
-@pytest.mark.parametrize(
+@parametrize(
     ("value", "expected"), [("-0.5", -0.5), ("0", 0.0), ("1.25", 1.25)]
 )
 def test_parse_jfet_alternative_mobility_temperature_coefficient(
@@ -2933,7 +2933,7 @@ def test_omitted_jfet_alternative_mobility_temperature_coefficient_stays_none() 
 
 
 def test_rejects_non_finite_jfet_alternative_mobility_temperature_coefficient() -> None:
-    with pytest.raises(NetlistParseError, match="JFET BETATCE must be finite"):
+    with raises(NetlistParseError, match="JFET BETATCE must be finite"):
         parse_netlist(".model fast NJF(BETATCE=1e999)")
 
 
@@ -3072,9 +3072,9 @@ Mp out gate vdd vdd pfast W=3u L=250n
     assert isclose(mosfet.model.model.params.L, 250.0e-9)
 
 
-@pytest.mark.parametrize("drain_squares", ["-1", "1e999"])
+@parametrize("drain_squares", ["-1", "1e999"])
 def test_rejects_invalid_mosfet_instance_drain_squares(drain_squares: str) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match="MOSFET NRD must be finite and non-negative"
     ):
         parse_netlist(
@@ -3082,7 +3082,7 @@ def test_rejects_invalid_mosfet_instance_drain_squares(drain_squares: str) -> No
         )
 
 
-@pytest.mark.parametrize(("drain_squares", "expected"), [("0", 0.0), ("2.5", 2.5)])
+@parametrize(("drain_squares", "expected"), [("0", 0.0), ("2.5", 2.5)])
 def test_lowers_valid_mosfet_instance_drain_squares(
     drain_squares: str, expected: float
 ) -> None:
@@ -3094,9 +3094,9 @@ def test_lowers_valid_mosfet_instance_drain_squares(
     assert expected == mosfet.model.model.params.NRD
 
 
-@pytest.mark.parametrize("source_squares", ["-1", "1e999"])
+@parametrize("source_squares", ["-1", "1e999"])
 def test_rejects_invalid_mosfet_instance_source_squares(source_squares: str) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match="MOSFET NRS must be finite and non-negative"
     ):
         parse_netlist(
@@ -3104,7 +3104,7 @@ def test_rejects_invalid_mosfet_instance_source_squares(source_squares: str) -> 
         )
 
 
-@pytest.mark.parametrize(("source_squares", "expected"), [("0", 0.0), ("3.5", 3.5)])
+@parametrize(("source_squares", "expected"), [("0", 0.0), ("3.5", 3.5)])
 def test_lowers_valid_mosfet_instance_source_squares(
     source_squares: str, expected: float
 ) -> None:
@@ -3116,15 +3116,15 @@ def test_lowers_valid_mosfet_instance_source_squares(
     assert expected == mosfet.model.model.params.NRS
 
 
-@pytest.mark.parametrize("drain_area", ["-1n", "1e999"])
+@parametrize("drain_area", ["-1n", "1e999"])
 def test_rejects_invalid_mosfet_instance_drain_area(drain_area: str) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match="MOSFET AD must be finite and non-negative"
     ):
         parse_netlist(f".model nfast NMOS\nM1 d g s b nfast AD={drain_area}\n")
 
 
-@pytest.mark.parametrize(("drain_area", "expected"), [("0", 0.0), ("3n", 3.0e-9)])
+@parametrize(("drain_area", "expected"), [("0", 0.0), ("3n", 3.0e-9)])
 def test_lowers_valid_mosfet_instance_drain_area(
     drain_area: str, expected: float
 ) -> None:
@@ -3134,15 +3134,15 @@ def test_lowers_valid_mosfet_instance_drain_area(
     assert isclose(mosfet.model.model.params.AD, expected)
 
 
-@pytest.mark.parametrize("source_area", ["-1n", "1e999"])
+@parametrize("source_area", ["-1n", "1e999"])
 def test_rejects_invalid_mosfet_instance_source_area(source_area: str) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match="MOSFET AS must be finite and non-negative"
     ):
         parse_netlist(f".model nfast NMOS\nM1 d g s b nfast AS={source_area}\n")
 
 
-@pytest.mark.parametrize(("source_area", "expected"), [("0", 0.0), ("4n", 4.0e-9)])
+@parametrize(("source_area", "expected"), [("0", 0.0), ("4n", 4.0e-9)])
 def test_lowers_valid_mosfet_instance_source_area(
     source_area: str, expected: float
 ) -> None:
@@ -3152,11 +3152,11 @@ def test_lowers_valid_mosfet_instance_source_area(
     assert isclose(mosfet.model.model.params.AS, expected)
 
 
-@pytest.mark.parametrize("drain_perimeter", ["-1u", "1e999"])
+@parametrize("drain_perimeter", ["-1u", "1e999"])
 def test_rejects_invalid_mosfet_instance_drain_perimeter(
     drain_perimeter: str,
 ) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match="MOSFET PD must be finite and non-negative"
     ):
         parse_netlist(
@@ -3164,7 +3164,7 @@ def test_rejects_invalid_mosfet_instance_drain_perimeter(
         )
 
 
-@pytest.mark.parametrize(
+@parametrize(
     ("drain_perimeter", "expected"), [("0", 0.0), ("6u", 6.0e-6)]
 )
 def test_lowers_valid_mosfet_instance_drain_perimeter(
@@ -3178,11 +3178,11 @@ def test_lowers_valid_mosfet_instance_drain_perimeter(
     assert isclose(mosfet.model.model.params.PD, expected)
 
 
-@pytest.mark.parametrize("source_perimeter", ["-1u", "1e999"])
+@parametrize("source_perimeter", ["-1u", "1e999"])
 def test_rejects_invalid_mosfet_instance_source_perimeter(
     source_perimeter: str,
 ) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError, match="MOSFET PS must be finite and non-negative"
     ):
         parse_netlist(
@@ -3190,7 +3190,7 @@ def test_rejects_invalid_mosfet_instance_source_perimeter(
         )
 
 
-@pytest.mark.parametrize(
+@parametrize(
     ("source_perimeter", "expected"), [("0", 0.0), ("7u", 7.0e-6)]
 )
 def test_lowers_valid_mosfet_instance_source_perimeter(
@@ -3543,7 +3543,7 @@ def test_engineering_suffixes() -> None:
 
 
 def test_rejects_unsupported_element_with_line_number() -> None:
-    with pytest.raises(NetlistParseError, match="line 2: unsupported element 'Z1'"):
+    with raises(NetlistParseError, match="line 2: unsupported element 'Z1'"):
         parse_netlist(
             """
 Z1 c b e model
@@ -3552,7 +3552,7 @@ Z1 c b e model
 
 
 def test_rejects_diode_with_unknown_model() -> None:
-    with pytest.raises(NetlistParseError, match="line 2: unknown model 'missing' for diode 'D1'"):
+    with raises(NetlistParseError, match="line 2: unknown model 'missing' for diode 'D1'"):
         parse_netlist(
             """
 D1 a 0 missing
@@ -3561,7 +3561,7 @@ D1 a 0 missing
 
 
 def test_rejects_diode_bound_to_non_diode_model() -> None:
-    with pytest.raises(NetlistParseError, match="line 3: model 'amp' has kind 'NPN'"):
+    with raises(NetlistParseError, match="line 3: model 'amp' has kind 'NPN'"):
         parse_netlist(
             """
 .model amp NPN(IS=1e-15)
@@ -3571,7 +3571,7 @@ D1 a 0 amp
 
 
 def test_rejects_bjt_with_unknown_model() -> None:
-    with pytest.raises(NetlistParseError, match="line 2: unknown model 'missing' for BJT 'Q1'"):
+    with raises(NetlistParseError, match="line 2: unknown model 'missing' for BJT 'Q1'"):
         parse_netlist(
             """
 Q1 c b e missing
@@ -3580,7 +3580,7 @@ Q1 c b e missing
 
 
 def test_rejects_bjt_bound_to_non_bjt_model() -> None:
-    with pytest.raises(NetlistParseError, match="line 3: model 'clamp' has kind 'D'"):
+    with raises(NetlistParseError, match="line 3: model 'clamp' has kind 'D'"):
         parse_netlist(
             """
 .model clamp D(IS=1e-15)
@@ -3590,7 +3590,7 @@ Q1 c b e clamp
 
 
 def test_rejects_mosfet_with_unknown_model() -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError,
         match="line 2: unknown model 'missing' for MOSFET 'M1'",
     ):
@@ -3602,7 +3602,7 @@ M1 d g s b missing
 
 
 def test_rejects_mosfet_bound_to_non_mosfet_model() -> None:
-    with pytest.raises(NetlistParseError, match="line 3: model 'clamp' has kind 'D'"):
+    with raises(NetlistParseError, match="line 3: model 'clamp' has kind 'D'"):
         parse_netlist(
             """
 .model clamp D(IS=1e-15)
@@ -3612,7 +3612,7 @@ M1 d g s b clamp
 
 
 def test_rejects_mosfet_parameter_without_assignment() -> None:
-    with pytest.raises(NetlistParseError, match="line 3: invalid MOSFET parameter syntax 'W'"):
+    with raises(NetlistParseError, match="line 3: invalid MOSFET parameter syntax 'W'"):
         parse_netlist(
             """
 .model nfast NMOS
@@ -3621,25 +3621,25 @@ M1 d g s b nfast W
         )
 
 
-@pytest.mark.parametrize("level", ["0", "2", "1.000000000002", "1e999"])
+@parametrize("level", ["0", "2", "1.000000000002", "1e999"])
 def test_rejects_unsupported_mosfet_model_levels(level: str) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError,
         match="only MOS LEVEL=1 model cards are supported",
     ):
         parse_netlist(f".model nfast NMOS(LEVEL={level})\nM1 d g s b nfast\n")
 
 
-@pytest.mark.parametrize("parameters", ["LEVEL=1", "LEVEL=1.0000000000005", ""])
+@parametrize("parameters", ["LEVEL=1", "LEVEL=1.0000000000005", ""])
 def test_preserves_supported_and_implicit_mosfet_model_level_one(parameters: str) -> None:
     parsed = parse_netlist(f".model nfast NMOS({parameters})\nM1 d g s b nfast\n")
 
     assert isinstance(parsed.circuit.elements[0], Mosfet)
 
 
-@pytest.mark.parametrize("oxide_thickness", ["0", "-1n", "1e999"])
+@parametrize("oxide_thickness", ["0", "-1n", "1e999"])
 def test_rejects_invalid_mosfet_model_oxide_thickness(oxide_thickness: str) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError,
         match="MOSFET TOX must be finite and positive",
     ):
@@ -3654,16 +3654,16 @@ def test_lowers_mosfet_model_oxide_thickness() -> None:
     assert isclose(mosfet.model.model.params.TOX, 7.0e-9)
 
 
-@pytest.mark.parametrize("surface_mobility", ["-1", "1e999"])
+@parametrize("surface_mobility", ["-1", "1e999"])
 def test_rejects_invalid_mosfet_model_surface_mobility(surface_mobility: str) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError,
         match="MOSFET U0 must be finite and non-negative",
     ):
         parse_netlist(f".model nfast NMOS(U0={surface_mobility})\nM1 d g s b nfast\n")
 
 
-@pytest.mark.parametrize("alias", ["U0", "UO"])
+@parametrize("alias", ["U0", "UO"])
 def test_lowers_mosfet_model_surface_mobility_and_derives_kp(alias: str) -> None:
     parsed = parse_netlist(f".model nfast NMOS({alias}=450 TOX=12n)\nM1 d g s b nfast\n")
 
@@ -3692,11 +3692,11 @@ def test_explicit_mosfet_model_kp_overrides_mobility_derivation() -> None:
     assert isclose(mosfet.model.model.params.KP, 123.0e-6)
 
 
-@pytest.mark.parametrize("transconductance", ["0", "-1u", "1e999"])
+@parametrize("transconductance", ["0", "-1u", "1e999"])
 def test_rejects_invalid_explicit_mosfet_model_transconductance(
     transconductance: str,
 ) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError,
         match="MOSFET KP must be finite and positive",
     ):
@@ -3711,13 +3711,13 @@ def test_preserves_positive_explicit_mosfet_model_transconductance() -> None:
     assert isclose(mosfet.model.model.params.KP, 175.0e-6)
 
 
-@pytest.mark.parametrize("alias", ["VT0", "VTO", "VTH"])
+@parametrize("alias", ["VT0", "VTO", "VTH"])
 def test_rejects_non_finite_mosfet_model_threshold_voltage(alias: str) -> None:
-    with pytest.raises(NetlistParseError, match="MOSFET VT0 must be finite"):
+    with raises(NetlistParseError, match="MOSFET VT0 must be finite"):
         parse_netlist(f".model nfast NMOS({alias}=1e999)\nM1 d g s b nfast\n")
 
 
-@pytest.mark.parametrize("alias", ["VT0", "VTO", "VTH"])
+@parametrize("alias", ["VT0", "VTO", "VTH"])
 def test_lowers_finite_mosfet_model_threshold_voltage_aliases(alias: str) -> None:
     parsed = parse_netlist(f".model nfast NMOS({alias}=-0.38)\nM1 d g s b nfast\n")
 
@@ -3766,13 +3766,13 @@ def test_gives_mosfet_cbd_precedence_over_drain_junction_capacitance_alias() -> 
     assert isclose(mosfet.model.model.params.CBD, 7.0e-12)
 
 
-@pytest.mark.parametrize("alias", ["LAMBDA", "LAM"])
+@parametrize("alias", ["LAMBDA", "LAM"])
 def test_rejects_non_finite_mosfet_model_channel_modulation(alias: str) -> None:
-    with pytest.raises(NetlistParseError, match="MOSFET LAMBDA must be finite"):
+    with raises(NetlistParseError, match="MOSFET LAMBDA must be finite"):
         parse_netlist(f".model nfast NMOS({alias}=1e999)\nM1 d g s b nfast\n")
 
 
-@pytest.mark.parametrize("alias", ["LAMBDA", "LAM"])
+@parametrize("alias", ["LAMBDA", "LAM"])
 def test_lowers_finite_mosfet_model_channel_modulation_aliases(alias: str) -> None:
     parsed = parse_netlist(f".model nfast NMOS({alias}=-0.02)\nM1 d g s b nfast\n")
 
@@ -3791,16 +3791,16 @@ def test_gives_mosfet_lambda_precedence_over_lam() -> None:
     assert mosfet.model.model.params.LAMBDA == 0.02
 
 
-@pytest.mark.parametrize("body_effect", ["-0.01", "1e999"])
+@parametrize("body_effect", ["-0.01", "1e999"])
 def test_rejects_invalid_mosfet_model_body_effect(body_effect: str) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError,
         match="MOSFET GAMMA must be finite and non-negative",
     ):
         parse_netlist(f".model nfast NMOS(GAMMA={body_effect})\nM1 d g s b nfast\n")
 
 
-@pytest.mark.parametrize("body_effect", ["0", "0.45"])
+@parametrize("body_effect", ["0", "0.45"])
 def test_lowers_valid_mosfet_model_body_effect(body_effect: str) -> None:
     parsed = parse_netlist(f".model nfast NMOS(GAMMA={body_effect})\nM1 d g s b nfast\n")
 
@@ -3809,11 +3809,11 @@ def test_lowers_valid_mosfet_model_body_effect(body_effect: str) -> None:
     assert float(body_effect) == mosfet.model.model.params.GAMMA
 
 
-@pytest.mark.parametrize("surface_potential", ["0", "-0.01", "1e999"])
+@parametrize("surface_potential", ["0", "-0.01", "1e999"])
 def test_rejects_invalid_mosfet_model_surface_potential(
     surface_potential: str,
 ) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError,
         match="MOSFET PHI must be finite and positive",
     ):
@@ -3830,9 +3830,9 @@ def test_lowers_positive_mosfet_model_surface_potential() -> None:
     assert mosfet.model.model.params.PHI == 0.65
 
 
-@pytest.mark.parametrize("width", ["0", "-1u", "1e999"])
+@parametrize("width", ["0", "-1u", "1e999"])
 def test_rejects_invalid_mosfet_model_width(width: str) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError,
         match="MOSFET W must be finite and positive",
     ):
@@ -3847,9 +3847,9 @@ def test_lowers_positive_mosfet_model_width() -> None:
     assert isclose(mosfet.model.model.params.W, 4.0e-6)
 
 
-@pytest.mark.parametrize("length", ["0", "-1u", "1e999"])
+@parametrize("length", ["0", "-1u", "1e999"])
 def test_rejects_invalid_mosfet_model_length(length: str) -> None:
-    with pytest.raises(NetlistParseError, match="MOSFET L must be finite and positive"):
+    with raises(NetlistParseError, match="MOSFET L must be finite and positive"):
         parse_netlist(f".model nfast NMOS(L={length})\nM1 d g s b nfast\n")
 
 
@@ -3860,16 +3860,16 @@ def test_lowers_positive_mosfet_model_length() -> None:
     assert isclose(mosfet.model.model.params.L, 2.0e-6)
 
 
-@pytest.mark.parametrize("parameters", ["LD=-1n", "LD=1e999", "L=100n LD=50n"])
+@parametrize("parameters", ["LD=-1n", "LD=1e999", "L=100n LD=50n"])
 def test_rejects_invalid_mosfet_model_lateral_diffusion(parameters: str) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError,
         match=r"MOSFET LD must be finite and non-negative with L - 2\*LD > 0",
     ):
         parse_netlist(f".model nfast NMOS({parameters})\nM1 d g s b nfast\n")
 
 
-@pytest.mark.parametrize("lateral_diffusion", ["0", "10n"])
+@parametrize("lateral_diffusion", ["0", "10n"])
 def test_lowers_valid_mosfet_model_lateral_diffusion(
     lateral_diffusion: str,
 ) -> None:
@@ -3881,11 +3881,11 @@ def test_lowers_valid_mosfet_model_lateral_diffusion(
     assert isclose(mosfet.model.model.params.LD, parse_value(lateral_diffusion))
 
 
-@pytest.mark.parametrize("saturation_current", ["0", "-1p", "1e999"])
+@parametrize("saturation_current", ["0", "-1p", "1e999"])
 def test_rejects_invalid_mosfet_model_saturation_current(
     saturation_current: str,
 ) -> None:
-    with pytest.raises(NetlistParseError, match="MOSFET IS must be finite and positive"):
+    with raises(NetlistParseError, match="MOSFET IS must be finite and positive"):
         parse_netlist(
             f".model nfast NMOS(IS={saturation_current})\nM1 d g s b nfast\n"
         )
@@ -3898,16 +3898,16 @@ def test_lowers_positive_mosfet_model_saturation_current() -> None:
     assert isclose(mosfet.model.model.params.IS, 2.0e-15)
 
 
-@pytest.mark.parametrize("alias", ["TNOM", "T_NOM"])
-@pytest.mark.parametrize("temperature", ["0", "-1", "1e999"])
+@parametrize("alias", ["TNOM", "T_NOM"])
+@parametrize("temperature", ["0", "-1", "1e999"])
 def test_rejects_invalid_mosfet_model_nominal_temperature(
     alias: str, temperature: str
 ) -> None:
-    with pytest.raises(NetlistParseError, match="MOSFET TNOM must be finite and positive"):
+    with raises(NetlistParseError, match="MOSFET TNOM must be finite and positive"):
         parse_netlist(f".model nfast NMOS({alias}={temperature})\nM1 d g s b nfast\n")
 
 
-@pytest.mark.parametrize("alias", ["TNOM", "T_NOM"])
+@parametrize("alias", ["TNOM", "T_NOM"])
 def test_lowers_positive_mosfet_model_nominal_temperature(alias: str) -> None:
     parsed = parse_netlist(f".model nfast NMOS({alias}=325)\nM1 d g s b nfast\n")
     mosfet = parsed.circuit.elements[0]
@@ -3924,11 +3924,11 @@ def test_gives_mosfet_t_nom_precedence_over_tnom() -> None:
     assert mosfet.model.model.params.T_NOM == 325.0
 
 
-@pytest.mark.parametrize("drain_resistance", ["-1", "1e999"])
+@parametrize("drain_resistance", ["-1", "1e999"])
 def test_rejects_invalid_mosfet_model_drain_resistance(
     drain_resistance: str,
 ) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError,
         match="MOSFET RD must be finite and non-negative",
     ):
@@ -3937,7 +3937,7 @@ def test_rejects_invalid_mosfet_model_drain_resistance(
         )
 
 
-@pytest.mark.parametrize("drain_resistance", ["0", "12.5"])
+@parametrize("drain_resistance", ["0", "12.5"])
 def test_lowers_valid_mosfet_model_drain_resistance(
     drain_resistance: str,
 ) -> None:
@@ -3949,11 +3949,11 @@ def test_lowers_valid_mosfet_model_drain_resistance(
     assert float(drain_resistance) == mosfet.model.model.params.RD
 
 
-@pytest.mark.parametrize("source_resistance", ["-1", "1e999"])
+@parametrize("source_resistance", ["-1", "1e999"])
 def test_rejects_invalid_mosfet_model_source_resistance(
     source_resistance: str,
 ) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError,
         match="MOSFET RS must be finite and non-negative",
     ):
@@ -3962,7 +3962,7 @@ def test_rejects_invalid_mosfet_model_source_resistance(
         )
 
 
-@pytest.mark.parametrize("source_resistance", ["0", "9.75"])
+@parametrize("source_resistance", ["0", "9.75"])
 def test_lowers_valid_mosfet_model_source_resistance(
     source_resistance: str,
 ) -> None:
@@ -3974,11 +3974,11 @@ def test_lowers_valid_mosfet_model_source_resistance(
     assert float(source_resistance) == mosfet.model.model.params.RS
 
 
-@pytest.mark.parametrize("sheet_resistance", ["-1", "1e999"])
+@parametrize("sheet_resistance", ["-1", "1e999"])
 def test_rejects_invalid_mosfet_model_sheet_resistance(
     sheet_resistance: str,
 ) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError,
         match="MOSFET RSH must be finite and non-negative",
     ):
@@ -3987,7 +3987,7 @@ def test_rejects_invalid_mosfet_model_sheet_resistance(
         )
 
 
-@pytest.mark.parametrize("sheet_resistance", ["0", "42.5"])
+@parametrize("sheet_resistance", ["0", "42.5"])
 def test_lowers_valid_mosfet_model_sheet_resistance(
     sheet_resistance: str,
 ) -> None:
@@ -3999,11 +3999,11 @@ def test_lowers_valid_mosfet_model_sheet_resistance(
     assert float(sheet_resistance) == mosfet.model.model.params.RSH
 
 
-@pytest.mark.parametrize("junction_capacitance", ["-1p", "1e999"])
+@parametrize("junction_capacitance", ["-1p", "1e999"])
 def test_rejects_invalid_mosfet_model_junction_capacitance(
     junction_capacitance: str,
 ) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError,
         match="MOSFET CJ must be finite and non-negative",
     ):
@@ -4012,7 +4012,7 @@ def test_rejects_invalid_mosfet_model_junction_capacitance(
         )
 
 
-@pytest.mark.parametrize(
+@parametrize(
     ("junction_capacitance", "expected"), [("0", 0.0), ("2p", 2.0e-12)]
 )
 def test_lowers_valid_mosfet_model_junction_capacitance(
@@ -4026,11 +4026,11 @@ def test_lowers_valid_mosfet_model_junction_capacitance(
     assert isclose(mosfet.model.model.params.CJ, expected)
 
 
-@pytest.mark.parametrize("sidewall_capacitance", ["-1p", "1e999"])
+@parametrize("sidewall_capacitance", ["-1p", "1e999"])
 def test_rejects_invalid_mosfet_model_sidewall_capacitance(
     sidewall_capacitance: str,
 ) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError,
         match="MOSFET CJSW must be finite and non-negative",
     ):
@@ -4039,7 +4039,7 @@ def test_rejects_invalid_mosfet_model_sidewall_capacitance(
         )
 
 
-@pytest.mark.parametrize(
+@parametrize(
     ("sidewall_capacitance", "expected"), [("0", 0.0), ("3p", 3.0e-12)]
 )
 def test_lowers_valid_mosfet_model_sidewall_capacitance(
@@ -4053,11 +4053,11 @@ def test_lowers_valid_mosfet_model_sidewall_capacitance(
     assert isclose(mosfet.model.model.params.CJSW, expected)
 
 
-@pytest.mark.parametrize("gate_source_overlap", ["-1p", "1e999"])
+@parametrize("gate_source_overlap", ["-1p", "1e999"])
 def test_rejects_invalid_mosfet_model_gate_source_overlap_capacitance(
     gate_source_overlap: str,
 ) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError,
         match="MOSFET CGSO must be finite and non-negative",
     ):
@@ -4066,7 +4066,7 @@ def test_rejects_invalid_mosfet_model_gate_source_overlap_capacitance(
         )
 
 
-@pytest.mark.parametrize(
+@parametrize(
     ("gate_source_overlap", "expected"), [("0", 0.0), ("3p", 3.0e-12)]
 )
 def test_lowers_valid_mosfet_model_gate_source_overlap_capacitance(
@@ -4080,11 +4080,11 @@ def test_lowers_valid_mosfet_model_gate_source_overlap_capacitance(
     assert isclose(mosfet.model.model.params.CGSO, expected)
 
 
-@pytest.mark.parametrize("gate_drain_overlap", ["-1p", "1e999"])
+@parametrize("gate_drain_overlap", ["-1p", "1e999"])
 def test_rejects_invalid_mosfet_model_gate_drain_overlap_capacitance(
     gate_drain_overlap: str,
 ) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError,
         match="MOSFET CGDO must be finite and non-negative",
     ):
@@ -4093,7 +4093,7 @@ def test_rejects_invalid_mosfet_model_gate_drain_overlap_capacitance(
         )
 
 
-@pytest.mark.parametrize(
+@parametrize(
     ("gate_drain_overlap", "expected"), [("0", 0.0), ("4p", 4.0e-12)]
 )
 def test_lowers_valid_mosfet_model_gate_drain_overlap_capacitance(
@@ -4107,11 +4107,11 @@ def test_lowers_valid_mosfet_model_gate_drain_overlap_capacitance(
     assert isclose(mosfet.model.model.params.CGDO, expected)
 
 
-@pytest.mark.parametrize("gate_body_overlap", ["-1p", "1e999"])
+@parametrize("gate_body_overlap", ["-1p", "1e999"])
 def test_rejects_invalid_mosfet_model_gate_body_overlap_capacitance(
     gate_body_overlap: str,
 ) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError,
         match="MOSFET CGBO must be finite and non-negative",
     ):
@@ -4120,7 +4120,7 @@ def test_rejects_invalid_mosfet_model_gate_body_overlap_capacitance(
         )
 
 
-@pytest.mark.parametrize(
+@parametrize(
     ("gate_body_overlap", "expected"), [("0", 0.0), ("5p", 5.0e-12)]
 )
 def test_lowers_valid_mosfet_model_gate_body_overlap_capacitance(
@@ -4134,11 +4134,11 @@ def test_lowers_valid_mosfet_model_gate_body_overlap_capacitance(
     assert isclose(mosfet.model.model.params.CGBO, expected)
 
 
-@pytest.mark.parametrize("junction_current", ["-1p", "1e999"])
+@parametrize("junction_current", ["-1p", "1e999"])
 def test_rejects_invalid_mosfet_model_junction_current(
     junction_current: str,
 ) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError,
         match="MOSFET JS must be finite and non-negative",
     ):
@@ -4147,7 +4147,7 @@ def test_rejects_invalid_mosfet_model_junction_current(
         )
 
 
-@pytest.mark.parametrize(
+@parametrize(
     ("junction_current", "expected"), [("0", 0.0), ("4p", 4.0e-12)]
 )
 def test_lowers_valid_mosfet_model_junction_current(
@@ -4161,11 +4161,11 @@ def test_lowers_valid_mosfet_model_junction_current(
     assert isclose(mosfet.model.model.params.JS, expected)
 
 
-@pytest.mark.parametrize("bulk_potential", ["0", "-0.1", "1e999"])
+@parametrize("bulk_potential", ["0", "-0.1", "1e999"])
 def test_rejects_invalid_mosfet_model_bulk_potential(
     bulk_potential: str,
 ) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError,
         match="MOSFET PB must be finite and positive",
     ):
@@ -4181,11 +4181,11 @@ def test_lowers_positive_mosfet_model_bulk_potential() -> None:
     assert isclose(mosfet.model.model.params.PB, 0.72)
 
 
-@pytest.mark.parametrize("grading_coefficient", ["-0.1", "1e999"])
+@parametrize("grading_coefficient", ["-0.1", "1e999"])
 def test_rejects_invalid_mosfet_model_junction_grading(
     grading_coefficient: str,
 ) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError,
         match="MOSFET MJ must be finite and non-negative",
     ):
@@ -4194,7 +4194,7 @@ def test_rejects_invalid_mosfet_model_junction_grading(
         )
 
 
-@pytest.mark.parametrize("grading_coefficient", ["0", "0.45"])
+@parametrize("grading_coefficient", ["0", "0.45"])
 def test_lowers_valid_mosfet_model_junction_grading(
     grading_coefficient: str,
 ) -> None:
@@ -4206,11 +4206,11 @@ def test_lowers_valid_mosfet_model_junction_grading(
     assert isclose(mosfet.model.model.params.MJ, float(grading_coefficient))
 
 
-@pytest.mark.parametrize("grading_coefficient", ["-0.1", "1e999"])
+@parametrize("grading_coefficient", ["-0.1", "1e999"])
 def test_rejects_invalid_mosfet_model_sidewall_grading(
     grading_coefficient: str,
 ) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError,
         match="MOSFET MJSW must be finite and non-negative",
     ):
@@ -4219,7 +4219,7 @@ def test_rejects_invalid_mosfet_model_sidewall_grading(
         )
 
 
-@pytest.mark.parametrize("grading_coefficient", ["0", "0.33"])
+@parametrize("grading_coefficient", ["0", "0.33"])
 def test_lowers_valid_mosfet_model_sidewall_grading(
     grading_coefficient: str,
 ) -> None:
@@ -4231,18 +4231,18 @@ def test_lowers_valid_mosfet_model_sidewall_grading(
     assert isclose(mosfet.model.model.params.MJSW, float(grading_coefficient))
 
 
-@pytest.mark.parametrize("coefficient", ["-0.1", "1", "1e999"])
+@parametrize("coefficient", ["-0.1", "1", "1e999"])
 def test_rejects_invalid_mosfet_model_forward_bias_coefficient(
     coefficient: str,
 ) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError,
         match=r"MOSFET FC must be finite and in \[0, 1\)",
     ):
         parse_netlist(f".model nfast NMOS(FC={coefficient})\nM1 d g s b nfast\n")
 
 
-@pytest.mark.parametrize("coefficient", ["0", "0.5"])
+@parametrize("coefficient", ["0", "0.5"])
 def test_lowers_valid_mosfet_model_forward_bias_coefficient(
     coefficient: str,
 ) -> None:
@@ -4254,18 +4254,18 @@ def test_lowers_valid_mosfet_model_forward_bias_coefficient(
     assert isclose(mosfet.model.model.params.FC, float(coefficient))
 
 
-@pytest.mark.parametrize("coefficient", ["-1e-18", "1e999"])
+@parametrize("coefficient", ["-1e-18", "1e999"])
 def test_rejects_invalid_mosfet_model_flicker_noise_coefficient(
     coefficient: str,
 ) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError,
         match="MOSFET KF must be finite and non-negative",
     ):
         parse_netlist(f".model nfast NMOS(KF={coefficient})\nM1 d g s b nfast\n")
 
 
-@pytest.mark.parametrize("coefficient", ["0", "2e-18"])
+@parametrize("coefficient", ["0", "2e-18"])
 def test_lowers_valid_mosfet_model_flicker_noise_coefficient(
     coefficient: str,
 ) -> None:
@@ -4277,16 +4277,16 @@ def test_lowers_valid_mosfet_model_flicker_noise_coefficient(
     assert isclose(mosfet.model.model.params.KF, float(coefficient))
 
 
-@pytest.mark.parametrize("exponent", ["-0.1", "1e999"])
+@parametrize("exponent", ["-0.1", "1e999"])
 def test_rejects_invalid_mosfet_model_flicker_noise_exponent(exponent: str) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError,
         match="MOSFET AF must be finite and non-negative",
     ):
         parse_netlist(f".model nfast NMOS(AF={exponent})\nM1 d g s b nfast\n")
 
 
-@pytest.mark.parametrize("exponent", ["0", "1.5"])
+@parametrize("exponent", ["0", "1.5"])
 def test_lowers_valid_mosfet_model_flicker_noise_exponent(exponent: str) -> None:
     parsed = parse_netlist(f".model nfast NMOS(AF={exponent})\nM1 d g s b nfast\n")
     mosfet = parsed.circuit.elements[0]
@@ -4294,15 +4294,15 @@ def test_lowers_valid_mosfet_model_flicker_noise_exponent(exponent: str) -> None
     assert isclose(mosfet.model.model.params.AF, float(exponent))
 
 
-@pytest.mark.parametrize(
+@parametrize(
     ("alias", "canonical"),
     [("CJS", "CBS"), ("CJD", "CBD")],
 )
-@pytest.mark.parametrize("capacitance", ["-1p", "1e999"])
+@parametrize("capacitance", ["-1p", "1e999"])
 def test_rejects_invalid_mosfet_junction_capacitance_aliases(
     alias: str, canonical: str, capacitance: str
 ) -> None:
-    with pytest.raises(
+    with raises(
         NetlistParseError,
         match=f"MOSFET {canonical} must be finite and non-negative",
     ):
@@ -4311,7 +4311,7 @@ def test_rejects_invalid_mosfet_junction_capacitance_aliases(
         )
 
 
-@pytest.mark.parametrize(
+@parametrize(
     ("alias", "canonical"),
     [("CJS", "CBS"), ("CJD", "CBD")],
 )
@@ -4324,7 +4324,7 @@ def test_lowers_mosfet_junction_capacitance_aliases(
     assert isclose(getattr(mosfet.model.model.params, canonical), 2.0e-12)
 
 
-@pytest.mark.parametrize("parameter", ["NSS=-1", "NSS=1e999", "TPG=0.5"])
+@parametrize("parameter", ["NSS=-1", "NSS=1e999", "TPG=0.5"])
 def test_rejects_invalid_mosfet_electrostatic_process_parameters(
     parameter: str,
 ) -> None:
@@ -4333,7 +4333,7 @@ def test_rejects_invalid_mosfet_electrostatic_process_parameters(
         if parameter.startswith("NSS")
         else "MOSFET TPG must be -1, 0, or 1"
     )
-    with pytest.raises(NetlistParseError, match=message):
+    with raises(NetlistParseError, match=message):
         parse_netlist(f".model nfast NMOS({parameter})\nM1 d g s b nfast\n")
 
 
@@ -4357,12 +4357,12 @@ def test_derives_mosfet_electrostatic_defaults_with_explicit_precedence() -> Non
 
 
 def test_rejects_unbalanced_waveform_parenthesis() -> None:
-    with pytest.raises(NetlistParseError, match="unclosed parenthesis"):
+    with raises(NetlistParseError, match="unclosed parenthesis"):
         parse_netlist("V1 in 0 PULSE(0 1\n")
 
 
 def test_rejects_unknown_subcircuit_instance() -> None:
-    with pytest.raises(NetlistParseError, match="line 1: unknown subcircuit 'missing'"):
+    with raises(NetlistParseError, match="line 1: unknown subcircuit 'missing'"):
         parse_netlist("X1 a b missing\n")
 
 

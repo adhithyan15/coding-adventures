@@ -15903,7 +15903,7 @@
       "selection_revision": "6bcec12e1559f0944005f10570a2771e617e4d7f",
       "selection_notes": "Selected only after PR #16327 completed every final-head check acceptably and merged through guarded squash auto-merge as 6bcec12e1559f0944005f10570a2771e617e4d7f. The collision-checked package topology remains unchanged at 15 established lanes, 1,473 implementation identities, 4,740 slots, 1,515 all-reported identities, completion bands 178/265, 123/934, 181/2,282, and 991/13,874, 805 Rust singletons, five emerging OCaml packages, zero canonical collisions, and zero unknown buckets. This newly ready adoption owner has two direct and thirteen total unfinished descendants, ahead of the neutral facade alternative at one direct and five total, and no open PR exactly overlaps any of the eight barcode-layout-1d roots. The fresh clean sparse worktree starts from the exact merge revision.",
       "notes": "Dynamically execute the neutral layout corpus in every current lane and reconcile observed divergence in empty patterns, zero quiet zones, run alternation, integer versus fractional geometry, text behavior, metadata projection, error precedence, overflow, and output mutability before those implementations become the oracle for missing lanes.",
-      "implementation_revision": "e5afbb403c08fb5816091ce9347f659b3fcd1300",
+      "implementation_revision": "e2c532ede3b2b07b86cc344d81b342976d309eeb",
       "validation_revision": "2a75d68df071c01cbe9cd76d791904afb19819a5",
       "merged_head_revision": "f12ad9eca4532044feafe8c4ac12ad6842cd0dd2",
       "merge_revision": "2a75d68df071c01cbe9cd76d791904afb19819a5",

@@ -33,7 +33,7 @@ import type { ASTNode } from "@coding-adventures/parser";
 import type { Token } from "@coding-adventures/lexer";
 import type { ScopeChain } from "./scope.js";
 import {
-  LatticeValue,
+  type LatticeValue,
   LatticeNull,
   LatticeIdent,
   isTruthy,
