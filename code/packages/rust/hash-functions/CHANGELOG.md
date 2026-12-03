@@ -3,6 +3,7 @@
 All notable changes to this package will be documented in this file.
 
 ## Unreleased — DT17 v1 shared fixture
+- Regenerate the source-bound Warrant evidence harness for the shared manifest writer contract: requested manifest write failures now produce exit status 1 after complete TAP output.
 
 - Add a test-only shared fixture consumer for the existing public hash APIs, with exhaustive parameterized polynomial coverage using a nondefault base. No runtime API or Warrant claim changes.
 - Keep the fixture test warning-clean on the repository's pinned Rust toolchain; odd-length hex remains rejected before fixed-size chunk decoding.

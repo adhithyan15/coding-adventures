@@ -3,6 +3,7 @@
 All notable changes to this project will be documented in this file.
 
 ## Unreleased - the 9-binder claim is split in two (VER04r 16.22 D76, R109)
+- Regenerate the source-bound Warrant evidence harness for the shared manifest writer contract: requested manifest write failures now produce exit status 1 after complete TAP output.
 
 - **`ripple_carry_adder_with_carry_4_bit_exhaustive` (9 `Bool` binders, 512 cases) is replaced by two claims of 8 binders:
   `ripple_carry_adder_with_carry_4_bit_exhaustive_cin_0` and `_cin_1`**, each over `a0` to `a3` and `b0` to `b3` with the carry-in written as the literal `0u8`

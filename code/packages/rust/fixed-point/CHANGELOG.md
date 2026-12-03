@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Regenerate the source-bound Warrant evidence harness for the shared manifest writer contract: requested manifest write failures now produce exit status 1 after complete TAP output.
 
 - Add the raw signed Q16.16 API with four rounding modes, checked and saturating arithmetic, and
   deterministic shared vectors.

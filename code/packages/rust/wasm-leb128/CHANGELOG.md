@@ -3,6 +3,7 @@
 All notable changes to this package will be documented in this file.
 
 ## Unreleased — regenerated evidence harness (VOS-038c)
+- Regenerate the source-bound Warrant evidence harness for the shared manifest writer contract: requested manifest write failures now produce exit status 1 after complete TAP output.
 
 - `tests/generated/warrant_evidence.rs` regenerated with `gen_evidence`: the allocation observer counts the
   export call only (VOS-D063, VER04j 14.3 item 54). No `heap` or `output` row changes; a recorded

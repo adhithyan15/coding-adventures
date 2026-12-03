@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Generated Warrant harnesses now fail with status 1 when a requested manifest cannot be written, after the complete TAP report is flushed.
+
 - Reject module code and constant-pool lengths that cannot be represented by the
   target `usize`; preserve the existing `LengthOutOfBounds` error and serialized
   parse-error precedence.
