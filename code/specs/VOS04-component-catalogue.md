@@ -1234,11 +1234,12 @@ length and SHA-256. Emit this diagnostic only on the existing
 outside-target/exact-runtime refusal path; do not probe additional entries or
 create a new validation stage. Preserve the same environment comparison, path
 predicates, refusal, and no-permit behavior; do not add any allowlist entry or
-print other environment values. Windows run #20528 reports the generic refusal
-for `LD_LIBRARY_PATH`, but its full job log and sole build-plan artifact do not
-retain the rejected entry. A fresh native Windows run is needed to identify it;
-this diagnostic does not authorize a loader-path exception or establish Windows
-acceptance. Any later policy decision requires separate evidence and review.
+print other environment values. PR #20528's Windows job 144047003447 in run
+47044531421 at head `b53fd4e5` reports the generic refusal for `LD_LIBRARY_PATH`,
+but its full job log and sole build-plan artifact do not retain the rejected
+entry. A fresh native Windows run is needed to identify it; this diagnostic
+does not authorize a loader-path exception or establish Windows acceptance. Any
+later policy decision requires separate evidence and review.
 
 **Refusal-only process-image query status (VOS-D209).** In the existing bounded
 Job-member refusal diagnostic, report a closed `image_status` separately from
