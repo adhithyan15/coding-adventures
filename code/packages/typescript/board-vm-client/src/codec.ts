@@ -16,6 +16,12 @@ import {
   uint8ArrayLength,
 } from "./validation.js";
 
+const setDataViewUint8 = Function.prototype.call.bind(DataView.prototype.setUint8) as (
+  view: DataView,
+  byteOffset: number,
+  value: number,
+) => void;
+
 export const FLAG_RESPONSE_REQUIRED = 0x01;
 export const FLAG_IS_RESPONSE = 0x02;
 export const FLAG_IS_ERROR_RESPONSE = 0x04;
@@ -109,6 +115,7 @@ export function cobsEncode(input: Uint8Array, maximum = maxCobsEncodedLength(MAX
   const exactLength = cobsEncodedLength(snapshot);
   if (exactLength > maximum) throw new BoardVmError("PayloadTooLarge", "COBS input exceeds the configured bound");
   const out = new Uint8Array(exactLength);
+  const outputView = new DataView(out.buffer, out.byteOffset, out.byteLength);
   let readIndex = 0;
   let writeIndex = 1;
   let codeIndex = 0;
@@ -118,7 +125,7 @@ export function cobsEncode(input: Uint8Array, maximum = maxCobsEncodedLength(MAX
     endedWithFullBlock = false;
     const byte = snapshot[readIndex]!;
     if (byte === 0) {
-      out[codeIndex] = code;
+      setDataViewUint8(outputView, codeIndex, code);
       codeIndex = writeIndex;
       writeIndex += 1;
       code = 1;
@@ -129,7 +136,7 @@ export function cobsEncode(input: Uint8Array, maximum = maxCobsEncodedLength(MAX
       readIndex += 1;
       code += 1;
       if (code === 0xff) {
-        out[codeIndex] = code;
+        setDataViewUint8(outputView, codeIndex, code);
         codeIndex = writeIndex;
         writeIndex += 1;
         code = 1;
@@ -137,7 +144,7 @@ export function cobsEncode(input: Uint8Array, maximum = maxCobsEncodedLength(MAX
       }
     }
   }
-  if (!endedWithFullBlock) out[codeIndex] = code;
+  if (!endedWithFullBlock) setDataViewUint8(outputView, codeIndex, code);
   const encodedLength = endedWithFullBlock ? writeIndex - 1 : writeIndex;
   if (encodedLength > maximum) throw new BoardVmError("PayloadTooLarge", "COBS input exceeds the configured bound");
   return out.slice(0, encodedLength);

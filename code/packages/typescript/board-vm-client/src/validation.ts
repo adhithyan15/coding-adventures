@@ -18,6 +18,7 @@ const arrayBufferDetachedGetter = Object.getOwnPropertyDescriptor(ArrayBuffer.pr
 const sharedArrayBufferGrowableGetter = typeof SharedArrayBuffer === "undefined"
   ? undefined
   : Object.getOwnPropertyDescriptor(SharedArrayBuffer.prototype, "growable")?.get;
+const defineOwnProperty = Object.defineProperty;
 
 export const PROTOCOL_VERSION = 1;
 export const MAX_U8 = 0xff;
@@ -153,7 +154,12 @@ export function requireObjectFields(
       if (!("value" in descriptor)) {
         throw new BoardVmError("InvalidField", `${label}.${field} must be an own data field`);
       }
-      result[field] = descriptor.value as unknown;
+      defineOwnProperty(result, field, {
+        value: descriptor.value as unknown,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
     }
     return result;
   } catch (error) {

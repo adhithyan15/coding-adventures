@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { copyUint8Array } from "../dist/validation.js";
+import { copyUint8Array, requireObjectFields } from "../dist/validation.js";
 import { hookedByteView, zeroByteInputHooks } from "./byte_input_helpers.mjs";
 import {
   BoardVmError,
@@ -136,6 +136,78 @@ test("COBS covers empty, zero, nonzero, and embedded-zero independent vectors", 
     assert.deepEqual(cobsEncode(input, expected.length), expected);
     assert.deepEqual(cobsDecode(expected), input);
   }
+});
+
+test("COBS patch slots match independent exact zero and nonzero boundary bytes", () => {
+  const beforeNonzeroRun = Uint8Array.from([0, ...new Uint8Array(253).fill(0x31), 0, 0x72]);
+  assert.deepEqual(
+    cobsEncode(beforeNonzeroRun),
+    referenceCobsEncode(beforeNonzeroRun),
+    "COBS patch slot mixed transition before zero run",
+  );
+
+  for (const length of [253, 254, 255, 508]) {
+    const zeroInput = new Uint8Array(length);
+    const zeroExpected = new Uint8Array(length + 1).fill(1);
+    assert.deepEqual(cobsEncode(zeroInput), zeroExpected, `COBS patch slot zero run length=${length}`);
+    assert.deepEqual(cobsEncode(zeroInput, zeroExpected.length), zeroExpected);
+
+    const input = new Uint8Array(length).fill(0x5a);
+    let expected;
+    if (length === 253) {
+      expected = Uint8Array.from([0xfe, ...input]);
+    } else if (length === 254) {
+      expected = Uint8Array.from([0xff, ...input]);
+    } else if (length === 255) {
+      expected = Uint8Array.from([0xff, ...input.slice(0, 254), 0x02, input[254]]);
+    } else {
+      expected = Uint8Array.from([0xff, ...input.slice(0, 254), 0xff, ...input.slice(254)]);
+    }
+    assert.deepEqual(cobsEncode(input), expected, `COBS patch slot nonzero run length=${length}`);
+    assert.deepEqual(cobsEncode(input, expected.length), expected);
+    assert.deepEqual(cobsDecode(expected), input);
+    expectCode("PayloadTooLarge", () => cobsEncode(input, expected.length - 1));
+  }
+
+  const transitions = [
+    Uint8Array.from([0, ...new Uint8Array(253).fill(0x31), 0, 0x72]),
+    Uint8Array.from([...new Uint8Array(254).fill(0x32), 0]),
+    Uint8Array.from([0, ...new Uint8Array(255).fill(0x33), 0]),
+    Uint8Array.from([0, ...new Uint8Array(508).fill(0x34), 0x75]),
+  ];
+  for (const input of transitions) {
+    const expected = referenceCobsEncode(input);
+    assert.deepEqual(cobsEncode(input), expected, `transition length=${input.length}`);
+    assert.deepEqual(cobsEncode(input, expected.length), expected);
+  }
+});
+
+test("field validation copies allowlisted data fields with ordinary descriptors", () => {
+  const input = Object.create(null);
+  Object.defineProperty(input, "required", {
+    value: 0x1234,
+    writable: false,
+    enumerable: false,
+    configurable: false,
+  });
+  const copied = requireObjectFields(input, ["required"], "fixture", ["required", "optional"]);
+
+  assert.equal(Object.getPrototypeOf(copied), null);
+  assert.deepEqual(Reflect.ownKeys(copied), ["required"]);
+  assert.deepEqual(Object.getOwnPropertyDescriptor(copied, "required"), {
+    value: 0x1234,
+    writable: true,
+    enumerable: true,
+    configurable: true,
+  }, "field validation output descriptor");
+  assert.equal(Object.hasOwn(copied, "optional"), false);
+  expectCode("InvalidField", () => encodeHello({
+    minVersion: 1,
+    maxVersion: 1,
+    hostName: "bvm",
+    hostNonce: 1,
+    [Symbol("unexpected")]: true,
+  }));
 });
 
 test("HELLO and its stream frame match independent BVM01 golden bytes", () => {

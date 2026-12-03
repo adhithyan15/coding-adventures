@@ -51,6 +51,39 @@ CASES = (
         "test_name": "option record proxies are rejected before reflection",
         "assertion": "proxy input must be rejected before invoking reflection traps",
     },
+    {
+        "name": "COBS code slot off-by-one",
+        "source": "codec.ts",
+        "original": (
+            "if (byte === 0) {\n"
+            "      setDataViewUint8(outputView, codeIndex, code);"
+        ),
+        "replacement": (
+            "if (byte === 0) {\n"
+            "      setDataViewUint8(outputView, codeIndex + 1, code);"
+        ),
+        "test_file": "codec.test.mjs",
+        "test_name": "COBS patch slots match independent exact zero and nonzero boundary bytes",
+        "assertion": "COBS patch slot mixed transition before zero run",
+    },
+    {
+        "name": "validation field copy drops value",
+        "source": "validation.ts",
+        "original": "value: descriptor.value as unknown,",
+        "replacement": "value: undefined,",
+        "test_file": "codec.test.mjs",
+        "test_name": "field validation copies allowlisted data fields with ordinary descriptors",
+        "assertion": "field validation output descriptor",
+    },
+    {
+        "name": "validation record descriptor loses enumerable flag",
+        "source": "validation.ts",
+        "original": "enumerable: true,\n        configurable: true,",
+        "replacement": "enumerable: false,\n        configurable: true,",
+        "test_file": "codec.test.mjs",
+        "test_name": "field validation copies allowlisted data fields with ordinary descriptors",
+        "assertion": "field validation output descriptor",
+    },
 )
 
 

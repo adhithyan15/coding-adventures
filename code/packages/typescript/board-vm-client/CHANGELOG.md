@@ -19,3 +19,7 @@
 - Snapshot byte views using intrinsic offset/length bounds and a species-free
   copy; reject Proxy option records before reflection. The injected transport
   session applies the same intrinsic bounds before parsing received chunks.
+- Write COBS code slots through one captured DataView setter and copy validated
+  fields with captured `Object.defineProperty`, preserving exact wire bytes and
+  ordinary own-property descriptors while clearing the current strict
+  analyzer's four lexical CWE-1321 findings.
