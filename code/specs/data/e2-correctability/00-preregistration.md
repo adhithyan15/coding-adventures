@@ -106,7 +106,7 @@ which arm happened to be right.
 - **Prose strawman** — the plain arm is best-effort same-model prose with work shown (not terse).
 - **Reasoning confound** — fw and plain are *different* reasonings; mitigated by same solver, large
   n, matched both-wrong pairing, and reporting per-item paired deltas.
-- **Gold-is-wrong items** — dropped and logged (cf. ADJ96 `integral` 5482).
+- **Gold-is-wrong items** — dropped and logged.
 - **Auditor ceiling** — Opus auditor is competent-but-not-omniscient; report the Opus-solver
   subset where the auditor cannot simply re-derive.
 
