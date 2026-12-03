@@ -288,13 +288,34 @@ fn direct_exit_does_not_wait_for_a_short_lived_descendant() {
     let sandbox = OwnedSandbox::new();
     let stdout_path = sandbox.root.join("holder.stdout");
     let stderr_path = sandbox.root.join("holder.stderr");
+    let release_path = sandbox.root.join("release-descendant");
+    let observed_path = sandbox.root.join("descendant-observed-release");
+    let expired_path = sandbox.root.join("descendant-expired");
     let stdout = fs::File::create(&stdout_path).unwrap();
     let stderr = fs::File::create(&stderr_path).unwrap();
     let mut command = Command::new("/bin/sh");
     command
-        .args(["-c", "sleep 0.25 & exit 0"])
+        .args([
+            "-c",
+            r#"(
+  i=0
+  while [ "$i" -lt 200 ]; do
+    if [ -e "$BVMS00C_RELEASE_DESCENDANT" ]; then
+      : > "$BVMS00C_DESCENDANT_OBSERVED"
+      exit 0
+    fi
+    /bin/sleep 0.01
+    i=$((i + 1))
+  done
+  : > "$BVMS00C_DESCENDANT_EXPIRED"
+) &
+exit 0"#,
+        ])
         .current_dir(&sandbox.root)
         .env_clear()
+        .env("BVMS00C_RELEASE_DESCENDANT", &release_path)
+        .env("BVMS00C_DESCENDANT_OBSERVED", &observed_path)
+        .env("BVMS00C_DESCENDANT_EXPIRED", &expired_path)
         .stdin(Stdio::null())
         .stdout(Stdio::from(stdout))
         .stderr(Stdio::from(stderr));
@@ -307,5 +328,20 @@ fn direct_exit_does_not_wait_for_a_short_lived_descendant() {
     assert!(output.status.success());
     assert!(output.stdout.is_empty());
     assert!(output.stderr.is_empty());
-    assert!(start.elapsed() < Duration::from_millis(150));
+    fs::write(&release_path, []).unwrap();
+
+    let completion_deadline = Instant::now() + Duration::from_secs(3);
+    while !observed_path.exists() && !expired_path.exists() {
+        assert!(
+            Instant::now() < completion_deadline,
+            "descendant did not finish"
+        );
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(
+        observed_path.exists(),
+        "descendant timed out before the parent released it"
+    );
+    assert!(!expired_path.exists());
+    assert!(start.elapsed() < CHILD_TIMEOUT);
 }
