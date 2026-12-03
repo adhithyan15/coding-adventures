@@ -641,6 +641,24 @@ def test_session_rejects_transport_without_exchange_method():
         session.capabilities()
 
 
+def test_session_does_not_classify_custom_transport_by_spoofed_class():
+    events = []
+
+    class SpoofedBluetooth:
+        @property
+        def __class__(self):
+            events.append("__class__")
+            return BluetoothTransport
+
+        def transact(self, frame, *, timeout_ms):
+            return _wire_frame(0x7F, b"x" * 17)
+
+    session = Session(transport=SpoofedBluetooth(), max_frame_payload=16)
+    with pytest.raises(FrameTooLargeError, match="payload exceeds 16"):
+        session.capabilities()
+    assert events == []
+
+
 def test_native_bluetooth_keeps_its_existing_hello_ack_policy(monkeypatch):
     transport = BluetoothTransport(
         "ble://native",

@@ -1442,19 +1442,22 @@ class Session:
         return ProtocolResult(command=command, frame=frame, response=response, decoded_response=decoded)
 
     def _frame_limit_enabled(self) -> bool:
+        transport_type = type(self.transport)
         return not (
-            isinstance(self.transport, BluetoothTransport) and self.transport.native_transport
+            issubclass(transport_type, BluetoothTransport) and self.transport.native_transport
         )
 
     def _set_builtin_transport_limit(self, value: int) -> None:
-        if isinstance(self.transport, TcpTransport) or (
-            isinstance(self.transport, BluetoothTransport) and not self.transport.native_transport
+        transport_type = type(self.transport)
+        if issubclass(transport_type, TcpTransport) or (
+            issubclass(transport_type, BluetoothTransport) and not self.transport.native_transport
         ):
             self.transport.set_max_frame_payload(value)
 
     def _close_builtin_transport_after_failure(self) -> None:
-        if isinstance(self.transport, TcpTransport) or (
-            isinstance(self.transport, BluetoothTransport) and not self.transport.native_transport
+        transport_type = type(self.transport)
+        if issubclass(transport_type, TcpTransport) or (
+            issubclass(transport_type, BluetoothTransport) and not self.transport.native_transport
         ):
             self.transport._close_after_failure()
 
