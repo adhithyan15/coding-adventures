@@ -611,6 +611,39 @@ mod tests {
         }
     }
 
+    struct MalformedHelloAckTransport {
+        requests: Vec<MessageType>,
+    }
+
+    // BVM09 HELLO_ACK_TRUNCATED: independently specified payload bytes whose
+    // expected decoder result is input_too_short.
+    const TRUNCATED_HELLO_ACK_FIXTURE: &[u8] = &[
+        0x01, 0x0a, 0x6c, 0x75, 0x6e, 0x61, 0x2d, 0x62, 0x6f, 0x61, 0x72, 0x64, 0x0b, 0x62, 0x76,
+        0x6d, 0x2d, 0x72, 0x75, 0x6e, 0x74, 0x69, 0x6d, 0x65, 0xcd, 0xab, 0x34, 0x12, 0x04, 0x03,
+        0x02, 0x01, 0x00,
+    ];
+
+    impl RawFrameTransport for MalformedHelloAckTransport {
+        fn exchange_raw_frame(
+            &mut self,
+            request: &[u8],
+            response_out: &mut [u8],
+        ) -> Result<usize, TransportError> {
+            let request = decode_frame(request).map_err(|_| TransportError::Io)?;
+            self.requests.push(request.message_type);
+            board_vm_protocol::encode_frame(
+                &board_vm_protocol::Frame {
+                    flags: FLAG_IS_RESPONSE,
+                    message_type: MessageType::HELLO_ACK,
+                    request_id: request.request_id,
+                    payload: TRUNCATED_HELLO_ACK_FIXTURE,
+                },
+                response_out,
+            )
+            .map_err(|_| TransportError::Io)
+        }
+    }
+
     impl RawFrameTransport for HelloAckTransport {
         fn exchange_raw_frame(
             &mut self,
@@ -778,6 +811,20 @@ mod tests {
             mismatch_cases += 1;
         }
         assert_eq!(mismatch_cases, u32::BITS);
+    }
+
+    #[test]
+    fn public_hello_propagates_a_malformed_ack_without_follow_up_requests() {
+        let transport = MalformedHelloAckTransport {
+            requests: Vec::new(),
+        };
+        let mut client: BoardVmClient<_, 256, 512, 512> = BoardVmClient::new(transport);
+
+        assert_eq!(
+            client.hello(0x1234_5678),
+            Err(ClientError::Protocol(ProtocolError::InputTooShort))
+        );
+        assert_eq!(client.transport().requests, [MessageType::HELLO]);
     }
 
     #[test]

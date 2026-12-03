@@ -2422,8 +2422,17 @@ mod tests {
     struct HelloValidationTransport {
         selected_version: u8,
         ack_nonce: u32,
+        malformed_ack: bool,
         requests: Arc<Mutex<Vec<MessageType>>>,
     }
+
+    // BVM09 HELLO_ACK_TRUNCATED: a shared protocol-corpus payload with a
+    // valid selected version and a missing final field.
+    const TRUNCATED_HELLO_ACK_FIXTURE: &[u8] = &[
+        0x01, 0x0a, 0x6c, 0x75, 0x6e, 0x61, 0x2d, 0x62, 0x6f, 0x61, 0x72, 0x64, 0x0b, 0x62, 0x76,
+        0x6d, 0x2d, 0x72, 0x75, 0x6e, 0x74, 0x69, 0x6d, 0x65, 0xcd, 0xab, 0x34, 0x12, 0x04, 0x03,
+        0x02, 0x01, 0x00,
+    ];
 
     impl RawFrameTransport for HelloValidationTransport {
         fn exchange_raw_frame(
@@ -2433,6 +2442,18 @@ mod tests {
         ) -> Result<usize, TransportError> {
             let request = decode_frame(request).map_err(|_| TransportError::Io)?;
             self.requests.lock().unwrap().push(request.message_type);
+            if self.malformed_ack {
+                return encode_frame(
+                    &Frame {
+                        flags: FLAG_IS_RESPONSE,
+                        message_type: MessageType::HELLO_ACK,
+                        request_id: request.request_id,
+                        payload: TRUNCATED_HELLO_ACK_FIXTURE,
+                    },
+                    response_out,
+                )
+                .map_err(|_| TransportError::Io);
+            }
             let mut payload = [0; 128];
             let payload_len = encode_hello_ack(
                 &HelloAck {
@@ -2468,6 +2489,20 @@ mod tests {
             HelloValidationTransport {
                 selected_version,
                 ack_nonce,
+                malformed_ack: false,
+                requests: Arc::clone(&requests),
+            },
+            requests,
+        )
+    }
+
+    fn malformed_hello_transport() -> (HelloValidationTransport, Arc<Mutex<Vec<MessageType>>>) {
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        (
+            HelloValidationTransport {
+                selected_version: 1,
+                ack_nonce: 0,
+                malformed_ack: true,
                 requests: Arc::clone(&requests),
             },
             requests,
@@ -3633,6 +3668,32 @@ stop program_id=3 status=Stopped instructions=0 elapsed_ms=250 stack_depth=0 ope
                 options.host_nonce,
                 options.host_nonce ^ 1
             )
+        );
+        assert_eq!(*requests.lock().unwrap(), [MessageType::HELLO]);
+    }
+
+    #[test]
+    fn smoke_stops_after_a_malformed_hello_ack() {
+        let options = SmokeOptions {
+            port: None,
+            endpoint: Some("tcp://127.0.0.1:4170".to_owned()),
+            board: "auto".to_owned(),
+            baud_rate: DEFAULT_BAUD_RATE,
+            timeout_ms: DEFAULT_TIMEOUT_MS,
+            program_id: 1,
+            instruction_budget: 100,
+            host_nonce: 0x1020_3040,
+        };
+        let (transport, requests) = malformed_hello_transport();
+
+        let result = run_smoke_with_transport(&options, transport);
+
+        assert_eq!(
+            result,
+            Err(CliError::Smoke {
+                stage: SmokeStage::Hello,
+                source: ClientError::Protocol(board_vm_protocol::ProtocolError::InputTooShort),
+            })
         );
         assert_eq!(*requests.lock().unwrap(), [MessageType::HELLO]);
     }
