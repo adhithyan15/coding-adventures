@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fixed — malformed RUN_REPORT return counts
+
+- The native response decoder now rejects impossible return counts before
+  reserving values and reports the existing `RuntimeError` category with the
+  language-core diagnostic.
+
 ### Fixed — Windows build
 
 - Integer arguments are read with `PyLong_AsLongLong` instead of `PyLong_AsLong`.
