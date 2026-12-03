@@ -55,3 +55,18 @@ mutation(
     "TestFullBlockConsumesZeroTrailerAndRejectsNonzero",
     "zero trailer",
 )
+
+mutation(
+    "replay-uses-raw-checksum-decoder",
+    "decode = storageleveldblogfragment.DecodeFrame",
+    "decode = storageleveldblogfragment.Decode",
+    "TestReplayCursorWalksAllRawTypesAndContinuesAfterUnknown",
+    "raw type 0=",
+)
+mutation(
+    "replay-consumes-nonzero-short-trailer",
+    "if !cursor.replay {",
+    "if true {",
+    "TestReplayCursorConsumesAnyShortTrailerButStrictRequiresZero",
+    "replay trailer=1 nonzero=true",
+)

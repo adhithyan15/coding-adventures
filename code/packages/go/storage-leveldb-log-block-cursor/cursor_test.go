@@ -218,6 +218,165 @@ func TestPreservesPhysicalCodecErrorsAndErrorOffset(t *testing.T) {
 	}
 }
 
+func TestReplayCursorWalksAllRawTypesAndContinuesAfterUnknown(t *testing.T) {
+	const block = storageleveldblogfragment.BlockBytes
+	for raw := 0; raw <= 255; raw++ {
+		typ := storageleveldblogfragment.Type(raw)
+		payload := []byte{byte(raw), 0xaa}
+		unknownOrKnown := referenceFrame(typ, payload)
+		following := referenceFrame(storageleveldblogfragment.Last, []byte("next"))
+		observed := append(bytes.Clone(unknownOrKnown), following...)
+		cursor, err := NewForReplay(6*block, observed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		item, ok, err := cursor.Next()
+		if err != nil || !ok || item.Offset != 6*block || item.Fragment.Type != typ || !bytes.Equal(item.Fragment.Payload, payload) {
+			t.Fatalf("raw type %d=(%+v,%v,%v)", raw, item, ok, err)
+		}
+		strict, err := New(6*block, observed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		strictItem, strictOK, strictErr := strict.Next()
+		if storageleveldblogfragment.Type(raw) >= storageleveldblogfragment.Full && storageleveldblogfragment.Type(raw) <= storageleveldblogfragment.Last {
+			if strictErr != nil || !strictOK || strictItem.Fragment.Type != typ {
+				t.Fatalf("strict known type %d=(%+v,%v,%v)", raw, strictItem, strictOK, strictErr)
+			}
+		} else if !isZeroItem(strictItem) || strictOK || strictErr != storageleveldblogfragment.ErrInvalidType {
+			t.Fatalf("strict unknown type %d=(%+v,%v,%v)", raw, strictItem, strictOK, strictErr)
+		}
+		second, secondOK, secondErr := cursor.Next()
+		if secondErr != nil || !secondOK || second.Offset != 6*block+int64(len(unknownOrKnown)) || second.Fragment.Type != storageleveldblogfragment.Last || !bytes.Equal(second.Fragment.Payload, []byte("next")) {
+			t.Fatalf("after raw type %d=(%+v,%v,%v)", raw, second, secondOK, secondErr)
+		}
+	}
+}
+
+func TestReplayCursorConsumesAnyShortTrailerButStrictRequiresZero(t *testing.T) {
+	const block = storageleveldblogfragment.BlockBytes
+	for trailer := 1; trailer <= 6; trailer++ {
+		payloadLength := block - storageleveldblogfragment.HeaderBytes - trailer
+		frame := referenceFrame(storageleveldblogfragment.Full, bytes.Repeat([]byte{0x34}, payloadLength))
+		for _, nonzero := range []bool{false, true} {
+			observed := make([]byte, block)
+			copy(observed, frame)
+			if nonzero {
+				observed[block-1] = 0x7f
+			}
+			replay, err := NewForReplay(0, observed)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, ok, err := replay.Next(); err != nil || !ok {
+				t.Fatalf("trailer=%d nonzero=%v frame=(%v,%v)", trailer, nonzero, ok, err)
+			}
+			if item, ok, err := replay.Next(); !isZeroItem(item) || ok || err != nil || replay.Offset() != block {
+				t.Fatalf("replay trailer=%d nonzero=%v=(%+v,%v,%v) offset=%d", trailer, nonzero, item, ok, err, replay.Offset())
+			}
+			strict, err := New(0, observed)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, ok, err := strict.Next(); err != nil || !ok {
+				t.Fatalf("strict trailer frame=(%v,%v)", ok, err)
+			}
+			item, ok, err := strict.Next()
+			if nonzero {
+				if !isZeroItem(item) || ok || err != ErrNonzeroTrailer || strict.Offset() != int64(len(frame)) {
+					t.Fatalf("strict nonzero trailer=(%+v,%v,%v), offset=%d", item, ok, err, strict.Offset())
+				}
+			} else if !isZeroItem(item) || ok || err != nil || strict.Offset() != block {
+				t.Fatalf("strict zero trailer=(%+v,%v,%v), offset=%d", item, ok, err, strict.Offset())
+			}
+		}
+	}
+}
+
+func TestReplayCursorReservedSlotsShortTailsAndStickyErrors(t *testing.T) {
+	reserved := make([]byte, storageleveldblogfragment.HeaderBytes)
+	reserved[0] = 0xff
+	reserved[3] = 0x7a
+	strict, err := New(0, reserved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replay, err := NewForReplay(0, reserved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, cursor := range []*Cursor{&strict, &replay} {
+		if item, ok, err := cursor.Next(); !isZeroItem(item) || ok || err != ErrZeroTypeSlot || cursor.Offset() != 0 {
+			t.Fatalf("reserved slot=(%+v,%v,%v), offset=%d", item, ok, err, cursor.Offset())
+		}
+	}
+
+	for tail := 1; tail <= 6; tail++ {
+		frame := referenceFrame(storageleveldblogfragment.Full, []byte("frame"))
+		short := append(bytes.Clone(frame), bytes.Repeat([]byte{0x81}, tail)...)
+		cursor, err := NewForReplay(0, short)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok, err := cursor.Next(); err != nil || !ok {
+			t.Fatalf("short observation frame=(%v,%v)", ok, err)
+		}
+		for repeat := 0; repeat < 2; repeat++ {
+			if item, ok, err := cursor.Next(); !isZeroItem(item) || ok || err != ErrTruncatedHeader || cursor.Offset() != int64(len(frame)) {
+				t.Fatalf("short replay tail %d=(%+v,%v,%v) offset=%d", tail, item, ok, err, cursor.Offset())
+			}
+		}
+	}
+
+	bad := referenceFrame(storageleveldblogfragment.Type(200), []byte("bad"))
+	bad[0] ^= 0x40
+	cursor, err := NewForReplay(2*storageleveldblogfragment.BlockBytes, bad)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for repeat := 0; repeat < 2; repeat++ {
+		if item, ok, err := cursor.Next(); !isZeroItem(item) || ok || err != storageleveldblogfragment.ErrChecksumMismatch || cursor.Offset() != 2*storageleveldblogfragment.BlockBytes {
+			t.Fatalf("raw CRC error repeat %d=(%+v,%v,%v), offset=%d", repeat, item, ok, err, cursor.Offset())
+		}
+	}
+}
+
+func TestReplayConstructorSharesValidationAndOwnedInput(t *testing.T) {
+	input := referenceFrame(storageleveldblogfragment.Type(240), []byte("owned"))
+	cursor, err := NewForReplay(3*storageleveldblogfragment.BlockBytes, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input[storageleveldblogfragment.HeaderBytes] ^= 0xff
+	item, ok, err := cursor.Next()
+	if err != nil || !ok || item.Fragment.Type != storageleveldblogfragment.Type(240) || !bytes.Equal(item.Fragment.Payload, []byte("owned")) {
+		t.Fatalf("owned replay=(%+v,%v,%v)", item, ok, err)
+	}
+	first := referenceFrame(storageleveldblogfragment.Type(200), []byte("raw"))
+	second := referenceFrame(storageleveldblogfragment.Full, []byte("next"))
+	forked, err := NewForReplay(0, append(bytes.Clone(first), second...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := forked.Next(); err != nil || !ok {
+		t.Fatalf("fork preface=(%v,%v)", ok, err)
+	}
+	fork := forked
+	left, leftOK, leftErr := forked.Next()
+	right, rightOK, rightErr := fork.Next()
+	if leftErr != nil || rightErr != nil || !leftOK || !rightOK || left.Offset != right.Offset || left.Fragment.Type != right.Fragment.Type || !bytes.Equal(left.Fragment.Payload, right.Fragment.Payload) {
+		t.Fatalf("replay fork=(%+v,%v,%v), (%+v,%v,%v)", left, leftOK, leftErr, right, rightOK, rightErr)
+	}
+	for _, constructor := range []func(int64, []byte) (Cursor, error){New, NewForReplay} {
+		if cursor, err := constructor(-1, nil); cursor.Offset() != 0 || err != ErrInvalidBlockStart {
+			t.Fatalf("constructor invalid start=(%d,%v)", cursor.Offset(), err)
+		}
+		if cursor, err := constructor(0, make([]byte, storageleveldblogfragment.BlockBytes+1)); cursor.Offset() != 0 || err != ErrBlockTooLarge {
+			t.Fatalf("constructor oversize=(%d,%v)", cursor.Offset(), err)
+		}
+	}
+}
+
 func TestCursorCopiesForkAndFragmentPayloadIsDetached(t *testing.T) {
 	first := referenceFrame(storageleveldblogfragment.First, []byte("first"))
 	second := referenceFrame(storageleveldblogfragment.Last, []byte("second"))
@@ -282,6 +441,50 @@ func FuzzCursor(f *testing.F) {
 			last = cursor.Offset()
 		}
 		t.Fatal("cursor did not terminate within one-block frame bound")
+	})
+}
+
+func FuzzReplayCursor(f *testing.F) {
+	f.Add(uint16(0), referenceFrame(storageleveldblogfragment.Type(255), []byte("raw")))
+	f.Add(uint16(1), make([]byte, storageleveldblogfragment.BlockBytes))
+	f.Add(uint16(2), []byte{0x11, 0x22, 0x33})
+	f.Fuzz(func(t *testing.T, startUnits uint16, observed []byte) {
+		if len(observed) > 2*storageleveldblogfragment.BlockBytes {
+			t.Skip()
+		}
+		start := int64(startUnits) * storageleveldblogfragment.BlockBytes
+		cursor, err := NewForReplay(start, observed)
+		if err != nil {
+			if cursor.Offset() != 0 {
+				t.Fatalf("constructor refusal offset %d: %v", cursor.Offset(), err)
+			}
+			return
+		}
+		last := start
+		for steps := 0; steps <= storageleveldblogfragment.BlockBytes/storageleveldblogfragment.HeaderBytes+1; steps++ {
+			item, ok, nextErr := cursor.Next()
+			if nextErr != nil {
+				if !isZeroItem(item) || ok || cursor.Offset() != last {
+					t.Fatalf("replay refusal=(%+v,%v), offset=%d last=%d: %v", item, ok, cursor.Offset(), last, nextErr)
+				}
+				_, again, repeated := cursor.Next()
+				if again || repeated != nextErr || cursor.Offset() != last {
+					t.Fatalf("sticky replay=(%v,%v), offset=%d", again, repeated, cursor.Offset())
+				}
+				return
+			}
+			if !ok {
+				if !isZeroItem(item) {
+					t.Fatalf("replay exhaustion item=%+v", item)
+				}
+				return
+			}
+			if item.Offset != last || cursor.Offset() <= last {
+				t.Fatalf("replay progress=(%+v,offset %d,previous %d)", item, cursor.Offset(), last)
+			}
+			last = cursor.Offset()
+		}
+		t.Fatal("replay cursor exceeded one-block frame bound")
 	})
 }
 

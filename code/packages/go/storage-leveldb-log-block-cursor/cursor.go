@@ -31,6 +31,7 @@ type Cursor struct {
 	offset     int64
 	observed   []byte
 	terminal   error
+	replay     bool
 }
 
 // New validates and copies one observed physical block. A final observation
@@ -48,6 +49,18 @@ func New(blockStart int64, observed []byte) (Cursor, error) {
 	owned := make([]byte, len(observed))
 	copy(owned, observed)
 	return Cursor{blockStart: blockStart, offset: blockStart, observed: owned}, nil
+}
+
+// NewForReplay creates the same checked, detached observation as New but
+// preserves any CRC-qualified raw physical type and LevelDB's short-trailer
+// replay rule. New retains its strict type and trailer policy.
+func NewForReplay(blockStart int64, observed []byte) (Cursor, error) {
+	cursor, err := New(blockStart, observed)
+	if err != nil {
+		return Cursor{}, err
+	}
+	cursor.replay = true
+	return cursor, nil
 }
 
 // Offset returns the absolute next-fragment offset, or the offending offset
@@ -77,9 +90,11 @@ func (cursor *Cursor) Next() (Item, bool, error) {
 	remaining := cursor.observed[position:]
 	if len(remaining) < storageleveldblogfragment.HeaderBytes {
 		if len(cursor.observed) == storageleveldblogfragment.BlockBytes {
-			for _, value := range remaining {
-				if value != 0 {
-					return Item{}, false, cursor.fail(ErrNonzeroTrailer)
+			if !cursor.replay {
+				for _, value := range remaining {
+					if value != 0 {
+						return Item{}, false, cursor.fail(ErrNonzeroTrailer)
+					}
 				}
 			}
 			cursor.offset += int64(len(remaining))
@@ -92,7 +107,11 @@ func (cursor *Cursor) Next() (Item, bool, error) {
 		return Item{}, false, cursor.fail(ErrZeroTypeSlot)
 	}
 
-	fragment, consumed, err := storageleveldblogfragment.Decode(cursor.offset-cursor.blockStart, remaining)
+	decode := storageleveldblogfragment.Decode
+	if cursor.replay {
+		decode = storageleveldblogfragment.DecodeFrame
+	}
+	fragment, consumed, err := decode(cursor.offset-cursor.blockStart, remaining)
 	if err != nil {
 		return Item{}, false, cursor.fail(err)
 	}

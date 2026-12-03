@@ -7,6 +7,7 @@ frame offset and the lower codec's exact typed errors.
 
 ```go
 cursor, err := storageleveldblogblockcursor.New(blockStart, blockBytes)
+replayCursor, err := storageleveldblogblockcursor.NewForReplay(blockStart, blockBytes)
 if err != nil {
     return err
 }
@@ -22,7 +23,10 @@ for {
 }
 ```
 
-A cursor value can be copied to fork independent positions over its immutable
+`New` uses the strict physical-fragment policy. `NewForReplay` keeps every
+CRC-qualified raw type byte and consumes any short trailer at the end of a full
+block, as required by LevelDB compatibility replay. Both constructors own a
+detached observation. A cursor value can be copied to fork independent positions over its immutable
 owned observation. Each decoded fragment owns its payload. The cursor treats a
 zero-type, zero-length header as a preallocated slot and only consumes a short
 zero trailer at the end of a complete block. It does not read files, reassemble
