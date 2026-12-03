@@ -182,6 +182,32 @@ test("over-limit raw and COBS inputs are rejected before private-copy allocation
   assert.equal(countUint8ArrayAllocations(() => expectCode("PayloadTooLarge", () => cobsEncode(input, 1))), 0);
 });
 
+test("COBS capacities reject before copying, then honor exact canonical output and decode limits", () => {
+  const fullRun = Uint8Array.from({ length: 255 }, (_, index) => (index % 251) + 1);
+  const canonical = cobsEncode(fullRun);
+  assert.equal(canonical.length, maxCobsEncodedLength(fullRun.length));
+
+  // The minimum possible encoded size is input length + 1. A smaller caller
+  // cap can be rejected without inspecting or snapshotting the input.
+  assert.equal(countUint8ArrayAllocations(() => expectCode(
+    "PayloadTooLarge",
+    () => cobsEncode(fullRun, fullRun.length),
+  )), 0);
+
+  // This cap clears the cheap lower bound but is one byte below the exact
+  // canonical size, so the bounded snapshot is needed to prove rejection.
+  expectCode("PayloadTooLarge", () => cobsEncode(fullRun, canonical.length - 1));
+  assert.deepEqual(cobsEncode(fullRun, canonical.length), canonical);
+  assert.deepEqual(cobsDecode(canonical, fullRun.length), fullRun);
+  expectCode("PayloadTooLarge", () => cobsDecode(canonical, fullRun.length - 1));
+
+  const oversizedEncoded = new Uint8Array(maxCobsEncodedLength(2) + 1);
+  assert.equal(countUint8ArrayAllocations(() => expectCode(
+    "PayloadTooLarge",
+    () => cobsDecode(oversizedEncoded, 2),
+  )), 0);
+});
+
 test("frame rejects invalid CRC, flags, version, and exact payload length", () => {
   const validRaw = bytes("01010134120a01010362766dcdab34121949");
   const corrupt = validRaw.slice();
