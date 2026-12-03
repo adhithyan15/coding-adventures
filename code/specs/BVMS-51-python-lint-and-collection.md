@@ -4,9 +4,10 @@
 
 This spec proposes a small cleanup in the Python `board-vm-native` package:
 resolve the eight existing Ruff findings without changing the public Python API
-or discarding either of two shadowed pytest test bodies. It is based on a
-read-only inspection of the candidate package source, tests, and package build
-entrypoint. No implementation is authorized until this spec is reviewed.
+or discarding any unique assertions from the shadowed pytest test bodies. The
+AST-identical duplicate body is removed. It is based on a read-only inspection
+of the candidate package source, tests, and package build entrypoint. No
+implementation is authorized until this spec is reviewed.
 
 The repair does not change transport protocol behavior, device discovery,
 Bluetooth endpoint selection, or the BVMS46 raw-module input contract. It does
