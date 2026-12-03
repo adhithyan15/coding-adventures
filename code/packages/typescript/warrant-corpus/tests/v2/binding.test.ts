@@ -256,15 +256,23 @@ describe("Warrant v2 binding parser and validator", () => {
     const fixture = byId("v2-binding/accept-record-variant-and-tuple");
     expect(fixture.requires).toEqual(["ir.core"]);
     const text = Buffer.from(bytes(fixture)).toString("utf8");
-    const malformed = text.replace("type Point host=Point fields=x,y", "type Point host=Point fields=x");
+    const actual = direct(fixture);
+    expect(jsonEqual(actual, fixture.expect)).toBe(true);
+    const malformed = text.replace("type Point host=Point fields=x,y", "type Point host=Point unknown=x");
     const correct = direct(fixture, new TextEncoder().encode(malformed));
     expectMatchObject(correct, { outcome: "reject", error: "BindingInvalid", reason: "type-shape" });
-    // Deliberately faulty line-phase checker: it treats type directives as
-    // level-gated, so this required malformed record declaration is skipped
-    // when the case itself only requires ir.core. This control stops at the
-    // line phase; it does not claim to model a complete lane validator.
-    const wrongGatedInput = malformed.split("\n").filter((line) => !(line.startsWith("type ") && !fixture.requires.includes("ir.data"))).join("\n");
-    expect(() => parseV2Binding(new TextEncoder().encode(wrongGatedInput))).not.toThrow();
+    const malformedBytes = new TextEncoder().encode(malformed);
+    expect(() => parseV2Binding(malformedBytes)).toThrow("BindingInvalid: type-shape");
+    // Deliberately faulty line-phase checker: it gates every `type` line on
+    // evaluator levels. With only ir.core, it skips the malformed option key;
+    // without that filter, the same bytes must fail in the production parser.
+    const gatedText = malformed.split("\n").filter((line) => !(line.startsWith("type ") && !fixture.requires.includes("ir.data"))).join("\n");
+    expect(() => parseV2Binding(new TextEncoder().encode(gatedText))).not.toThrow();
+
+    // Applying the same mistaken gate to the whole original binding changes
+    // the full validator result from the committed accept to missing type data.
+    const fullyGatedText = text.split("\n").filter((line) => !(line.startsWith("type ") && !fixture.requires.includes("ir.data"))).join("\n");
+    expectMatchObject(direct(fixture, new TextEncoder().encode(fullyGatedText)), { outcome: "reject", error: "BindingInvalid", reason: "type-missing" });
   });
 
   it("reports a corrupted binding expectation against its committed case ID", () => {
