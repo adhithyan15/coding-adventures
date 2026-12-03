@@ -429,9 +429,7 @@ func TestCanonicalBoundaryJSONUsesRawUTF8AndEmptyArrays(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	expected := `{"boundaries":[{"applies_to":{"descendant_roots":[],"exact_roots":[],"excluded_roots":[]}}],"language_source_input_registry_sha256":"<tag>&
-
-","schema_version":1}`
+	expected := `{"boundaries":[{"applies_to":{"descendant_roots":[],"exact_roots":[],"excluded_roots":[]}}],"language_source_input_registry_sha256":"<tag>&  ","schema_version":1}`
 	if string(actual) != expected {
 		t.Fatalf("canonical JSON = %q, want %q", actual, expected)
 	}
