@@ -35,7 +35,7 @@ fields, CRC-16/CCITT-FALSE (initial value `0xffff`, polynomial `0x1021`, no
 reflection, xor-out `0`), COBS encoding, and the single zero delimiter.
 
 A CRC-corrupted copy of the bounded `COUNT_EIGHT_NO_VALUES` vector is the
-outer-frame negative control and must fail with `Protocol(CrcMismatch)`. Its
+outer-frame negative control and must fail with `Protocol(BadCrc)`. Its
 intact counterpart must reach the semantic count check after CRC validation.
 Do not send a maximum `return_count` through this allocating public decoder:
 BVMS49's allocation rule forbids that regression shape even against the
@@ -73,7 +73,7 @@ Add focused Minitest coverage to the existing `board_vm` package test suite:
    tag, so this confirms ordinary value decoding still refuses a truncated
    value after count admission.
 5. Flip one CRC byte in a copy of `COUNT_EIGHT_NO_VALUES` and assert the error
-   contains `Protocol(CrcMismatch)`, not the count error. Keep this control
+   contains `Protocol(BadCrc)`, not the count error. Keep this control
    separate from the semantic count cases.
 6. Keep all public decoder vectors small and bounded. Never test a maximum
    count against an allocating public decoder or run a maximum-count
