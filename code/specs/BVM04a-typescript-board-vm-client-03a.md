@@ -223,9 +223,15 @@ accessors, and missing required fields. Do not expose the internal record or
 change the exported API.
 
 Qualification must compare public COBS output to independent exact expected
-bytes for empty input, zero runs of lengths 253, 254, 255, and 508, and mixed
-zero/nonzero transitions around those run boundaries. Include configured-cap
-acceptance and rejection cases; round-trip agreement alone is insufficient.
+bytes for empty input; all-zero and all-nonzero runs of lengths 253, 254, 255,
+and 508; and mixed zero/nonzero transitions around those run boundaries. For
+all-nonzero runs, assert the exact code-byte sequence and every payload byte:
+253 bytes start with `0xFE`; 254 bytes are exactly `0xFF` followed by 254 data
+bytes; 255 bytes are `0xFF`, 254 data bytes, `0x02`, and the last data byte;
+508 bytes are two `0xFF` blocks, each followed by 254 data bytes, with no
+trailing empty code byte. These cases exercise the reserved-slot and final
+full-block sentinel behavior. Include configured-cap acceptance and rejection
+cases; round-trip agreement alone is insufficient.
 Retain the existing BVM09 and independent finite COBS tests. An isolated
 off-by-one code-slot mutant must fail a named expected-byte assertion. Public
 encoding tests must continue to verify accepted field values and output bytes;
