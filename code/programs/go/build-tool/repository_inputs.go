@@ -603,6 +603,7 @@ var (
 		"code/specs/indian-music-theory.warrant",
 		"code/specs/board-vm-crc.warrant",
 		"code/packages/python/warrant-oracle/tests/test_board_vm_crc_reference.py",
+		"code/scripts/warrant_negctl.py",
 		"code/specs/fixtures/ct-compare-warrant-v1/corpus.json",
 		// CV2-S3d: the BUILD also runs verify-v2 on each adopter's committed v2 fixture, with
 		// the Rust bindings its profile's faults are cross-checked against (the bindings of

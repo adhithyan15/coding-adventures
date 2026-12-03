@@ -83,7 +83,9 @@ the Python oracle `BUILD` and `BUILD_windows` run `verify-v2` without
 `--bindings` and pin `--expect-generator warrant-corpus-gen@0.6.0`. Both oracle
 BUILD files also run the CRC-specific Python model-vs-`binascii` checker at
 `code/packages/python/warrant-oracle/tests/test_board_vm_crc_reference.py`.
-That exact checker path is an oracle input in `repository_inputs.go`.
+That exact checker path and its shared helper `code/scripts/warrant_negctl.py`
+are oracle inputs in `repository_inputs.go`; the helper also remains an input
+to the Warrant grammar package.
 
 `warrant_corpus_v2_inputs_test.go` has exact-path cases proving that an
 edit to the spec or each fixture artifact (`corpus.json`, `corpus.profile`,
@@ -113,6 +115,10 @@ The committed CRC checker runs bounded adverse controls:
    `binascii.crc_hqx` comparison must still reject the changed expected values;
    a consistent source/corpus hash refresh must not make the incorrect model
    appear correct.
+5. The regeneration subprocess must use the shared process supervisor with a
+   bounded deadline, process-tree cleanup, and refusal handling. Its entrypoint
+   must prove that a benign timeout is killed/reaped and a missing executable is
+   reported as a launch refusal.
 
 When an actual language binding is added, that lane must also run its bound
 public CRC export across all 256 inputs, prove the `crc16 xor-lsb` control

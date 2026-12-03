@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import binascii
 import shutil
-import subprocess
+import sys
 import tempfile
 from pathlib import Path, PureWindowsPath
 
@@ -16,6 +16,9 @@ from coding_adventures_warrant_oracle.suites import SuitePlan
 from coding_adventures_warrant_oracle.verify_v2 import verify_v2
 
 ROOT = Path(__file__).resolve().parents[5]
+sys.path.insert(0, str(ROOT / "code/scripts"))
+from warrant_negctl import run_command  # noqa: E402
+
 SPEC_REL = Path("code/specs/board-vm-crc.warrant")
 FIXTURE_REL = Path("code/specs/fixtures/board-vm-crc-warrant-v2")
 PROFILE_REL = FIXTURE_REL / "corpus.profile"
@@ -25,6 +28,7 @@ PROFILE = ROOT / PROFILE_REL
 SUITE_ID = "warrant/board_vm_crc/exhaustive/crc16_singleton"
 EXPECTED_RHS = ["model_call", "crc16_reference", [["var", "a"]]]
 EXPECTED_SUBJECT = ["subject_op", "crc16", [["var", "a"]]]
+GENERATOR_TIMEOUT_SECS = 600
 
 
 def reference_mismatches(warrant: Path) -> list[tuple[int, int, int]]:
@@ -154,13 +158,50 @@ def run_controls() -> None:
             "-p", "coding_adventures_warrant_corpus_gen", "--bin", "warrant-corpus-gen", "--",
             "--warrant", cli_paths[0], "--profile", cli_paths[1], "--out", cli_paths[2],
         ]
-        subprocess.run(command, cwd=mirror, check=True, capture_output=True, text=True)
+        # `run_command` owns the process group/tree and captures bounded output. Its
+        # wrapper has no cwd parameter, so this constant Python shim changes cwd and
+        # launches cargo with an argument vector, without involving a shell.
+        launcher = [
+            sys.executable,
+            "-c",
+            "import subprocess,sys; sys.exit(subprocess.call(sys.argv[2:], cwd=sys.argv[1]))",
+            str(mirror),
+            *command,
+        ]
+        code, stdout, stderr, launch_error, timed_out = run_command(
+            launcher, timeout=GENERATOR_TIMEOUT_SECS
+        )
+        if launch_error is not None or timed_out or code != 0:
+            raise AssertionError(
+                f"bounded generator failed (code={code}, launch={launch_error}, timed_out={timed_out})\n"
+                f"stdout:\n{stdout}\nstderr:\n{stderr}"
+            )
         regenerated_report, _ = verify_v2(fixture, spec, profile, repo_root=mirror)
         if not regenerated_report.ok:
             raise AssertionError(f"regenerated wrong-model corpus failed v2 self-consistency: {regenerated_report.mismatches!r}")
         mismatches = reference_mismatches(spec)
         if len(mismatches) != 255 or mismatches[0][0] != 0:
             raise AssertionError(f"independent CRC control expected 255 mismatches starting at 00; got {mismatches[:3]!r}")
+
+
+def run_supervisor_controls() -> None:
+    code, _, _, launch_error, timed_out = run_command(
+        [sys.executable, "-c", "import time; time.sleep(10)"], timeout=1
+    )
+    if launch_error is not None or not timed_out or code == 0:
+        raise AssertionError(
+            f"supervisor did not time out and reap a benign sleeper: "
+            f"code={code}, launch={launch_error}, timed_out={timed_out}"
+        )
+
+    code, _, _, launch_error, timed_out = run_command(
+        ["board-vm-crc-command-that-does-not-exist"], timeout=1
+    )
+    if launch_error is None or timed_out or code != -1:
+        raise AssertionError(
+            f"supervisor did not refuse a missing executable: "
+            f"code={code}, launch={launch_error}, timed_out={timed_out}"
+        )
 
 
 def main() -> int:
@@ -171,9 +212,10 @@ def main() -> int:
     if not report.ok:
         raise AssertionError(f"committed v2 corpus failed independent verification: {report.mismatches!r}")
     run_shape_controls()
+    run_supervisor_controls()
     run_controls()
     print("board-vm-crc: PASS, 256/256 Bytes<1> claim RHS values match binascii.crc_hqx; missing, malformed, wrong-suite, wrong-RHS, and incomplete-domain claims rejected")
-    print("board-vm-crc controls: PASS, stale source hash rejected; damaged chunk rejected; regenerated wrong model passes v2 but fails 255/256 CRC comparisons")
+    print("board-vm-crc controls: PASS, supervisor timeout/refusal; stale source hash; damaged chunk; regenerated wrong model passes v2 but fails 255/256 CRC comparisons")
     return 0
 
 
