@@ -1,6 +1,6 @@
 """Tests for MMU — Memory Management Unit."""
 
-import pytest
+from _harness import raises
 
 from virtual_memory.mmu import MMU
 from virtual_memory.replacement import ClockPolicy, FIFOPolicy, LRUPolicy
@@ -19,7 +19,7 @@ class TestMMUAddressSpace:
         """Creating an address space for an existing PID raises ValueError."""
         mmu = MMU(total_frames=16)
         mmu.create_address_space(pid=1)
-        with pytest.raises(ValueError, match="already exists"):
+        with raises(ValueError, match="already exists"):
             mmu.create_address_space(pid=1)
 
     def test_destroy_address_space(self) -> None:
@@ -40,7 +40,7 @@ class TestMMUAddressSpace:
     def test_destroy_nonexistent_raises(self) -> None:
         """Destroying an address space that doesn't exist raises KeyError."""
         mmu = MMU(total_frames=16)
-        with pytest.raises(KeyError):
+        with raises(KeyError):
             mmu.destroy_address_space(pid=99)
 
 
@@ -59,7 +59,7 @@ class TestMMUMapPage:
     def test_map_page_no_address_space_raises(self) -> None:
         """Mapping a page for a nonexistent PID raises KeyError."""
         mmu = MMU(total_frames=16)
-        with pytest.raises(KeyError):
+        with raises(KeyError):
             mmu.map_page(pid=99, virtual_addr=0x1000)
 
     def test_map_multiple_pages(self) -> None:
@@ -93,7 +93,7 @@ class TestMMUTranslate:
     def test_translate_no_address_space_raises(self) -> None:
         """Translating for a nonexistent PID raises KeyError."""
         mmu = MMU(total_frames=16)
-        with pytest.raises(KeyError):
+        with raises(KeyError):
             mmu.translate(pid=99, virtual_addr=0x1000)
 
     def test_translate_page_fault_allocates(self) -> None:
@@ -165,7 +165,7 @@ class TestMMUTLBIntegration:
     def test_context_switch_nonexistent_pid_raises(self) -> None:
         """Context switching to a nonexistent PID raises KeyError."""
         mmu = MMU(total_frames=16)
-        with pytest.raises(KeyError):
+        with raises(KeyError):
             mmu.context_switch(new_pid=99)
 
     def test_tlb_after_flush_causes_miss(self) -> None:
@@ -217,7 +217,7 @@ class TestMMUCloneAddressSpace:
     def test_clone_nonexistent_source_raises(self) -> None:
         """Cloning from a nonexistent PID raises KeyError."""
         mmu = MMU(total_frames=16)
-        with pytest.raises(KeyError):
+        with raises(KeyError):
             mmu.clone_address_space(from_pid=99, to_pid=2)
 
     def test_clone_existing_dest_raises(self) -> None:
@@ -225,7 +225,7 @@ class TestMMUCloneAddressSpace:
         mmu = MMU(total_frames=16)
         mmu.create_address_space(pid=1)
         mmu.create_address_space(pid=2)
-        with pytest.raises(ValueError, match="already exists"):
+        with raises(ValueError, match="already exists"):
             mmu.clone_address_space(from_pid=1, to_pid=2)
 
     def test_cow_write_creates_private_copy(self) -> None:

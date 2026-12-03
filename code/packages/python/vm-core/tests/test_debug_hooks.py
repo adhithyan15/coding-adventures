@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from typing import Any
 
-import pytest
+from _harness import raises
 from interpreter_ir import IIRFunction, IIRInstr, IIRModule
 from interpreter_ir.function import FunctionTypeStatus
 
@@ -486,7 +486,7 @@ class TestPatchFunction:
 
         class PatchAdapter(DebugHooks):
             def on_instruction(self2, frame: VMFrame, instr: IIRInstr) -> None:
-                with pytest.raises(KeyError):
+                with raises(KeyError):
                     vm2.patch_function("nonexistent", new_fn)
                 vm2.continue_()
 
@@ -548,7 +548,7 @@ class TestOnException:
 
         bad_fn = _fn("main", _i("totally_unknown_opcode"))
         mod = _mod(bad_fn)
-        with pytest.raises(UnknownOpcodeError):
+        with raises(UnknownOpcodeError):
             vm.execute(mod)
 
         assert len(adapter.exceptions) == 1
@@ -567,7 +567,7 @@ class TestOnException:
         vm.attach_debug_hooks(BrokenAdapter())
         bad_fn = _fn("main", _i("bad_op"))
         mod = _mod(bad_fn)
-        with pytest.raises(UnknownOpcodeError):
+        with raises(UnknownOpcodeError):
             vm.execute(mod)
 
 

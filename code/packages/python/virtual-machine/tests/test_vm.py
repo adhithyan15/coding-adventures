@@ -10,7 +10,7 @@ We follow the Arrange-Act-Assert pattern throughout:
     3. Assert: Check the stack, variables, output, and traces.
 """
 
-import pytest
+from _harness import raises
 
 from virtual_machine import (
     CallFrame,
@@ -90,7 +90,7 @@ class TestLoadConst:
 
     def test_invalid_index(self) -> None:
         """LOAD_CONST with an out-of-range index should raise an error."""
-        with pytest.raises(InvalidOperandError, match="out of range"):
+        with raises(InvalidOperandError, match="out of range"):
             run(
                 [Instruction(OpCode.LOAD_CONST, 5), Instruction(OpCode.HALT)],
                 constants=[42],
@@ -98,7 +98,7 @@ class TestLoadConst:
 
     def test_missing_operand(self) -> None:
         """LOAD_CONST without an operand should raise an error."""
-        with pytest.raises(InvalidOperandError, match="requires an operand"):
+        with raises(InvalidOperandError, match="requires an operand"):
             run([Instruction(OpCode.LOAD_CONST), Instruction(OpCode.HALT)])
 
 
@@ -120,7 +120,7 @@ class TestPop:
 
     def test_pop_empty_stack(self) -> None:
         """POP on an empty stack should raise StackUnderflowError."""
-        with pytest.raises(StackUnderflowError):
+        with raises(StackUnderflowError):
             run([Instruction(OpCode.POP), Instruction(OpCode.HALT)])
 
 
@@ -141,7 +141,7 @@ class TestDup:
 
     def test_dup_empty_stack(self) -> None:
         """DUP on an empty stack should raise StackUnderflowError."""
-        with pytest.raises(StackUnderflowError, match="DUP requires"):
+        with raises(StackUnderflowError, match="DUP requires"):
             run([Instruction(OpCode.DUP), Instruction(OpCode.HALT)])
 
 
@@ -181,7 +181,7 @@ class TestAdd:
 
     def test_add_underflow(self) -> None:
         """ADD with fewer than two values should raise StackUnderflowError."""
-        with pytest.raises(StackUnderflowError):
+        with raises(StackUnderflowError):
             run(
                 [
                     Instruction(OpCode.LOAD_CONST, 0),
@@ -270,7 +270,7 @@ class TestDiv:
 
     def test_div_by_zero(self) -> None:
         """DIV by zero should raise DivisionByZeroError."""
-        with pytest.raises(DivisionByZeroError, match="Division by zero"):
+        with raises(DivisionByZeroError, match="Division by zero"):
             run(
                 [
                     Instruction(OpCode.LOAD_CONST, 0),
@@ -320,7 +320,7 @@ class TestNamedVariables:
 
     def test_load_undefined(self) -> None:
         """LOAD_NAME for an undefined variable should raise UndefinedNameError."""
-        with pytest.raises(UndefinedNameError, match="'x' is not defined"):
+        with raises(UndefinedNameError, match="'x' is not defined"):
             run(
                 [Instruction(OpCode.LOAD_NAME, 0), Instruction(OpCode.HALT)],
                 names=["x"],
@@ -345,7 +345,7 @@ class TestNamedVariables:
 
     def test_store_name_invalid_index(self) -> None:
         """STORE_NAME with out-of-range index should raise InvalidOperandError."""
-        with pytest.raises(InvalidOperandError, match="out of range"):
+        with raises(InvalidOperandError, match="out of range"):
             run(
                 [
                     Instruction(OpCode.LOAD_CONST, 0),
@@ -358,7 +358,7 @@ class TestNamedVariables:
 
     def test_load_name_invalid_index(self) -> None:
         """LOAD_NAME with out-of-range index should raise InvalidOperandError."""
-        with pytest.raises(InvalidOperandError, match="out of range"):
+        with raises(InvalidOperandError, match="out of range"):
             run(
                 [Instruction(OpCode.LOAD_NAME, 5), Instruction(OpCode.HALT)],
                 names=["x"],
@@ -399,7 +399,7 @@ class TestLocalVariables:
 
     def test_load_local_uninitialized(self) -> None:
         """LOAD_LOCAL from an uninitialized slot should raise an error."""
-        with pytest.raises(InvalidOperandError, match="not been initialized"):
+        with raises(InvalidOperandError, match="not been initialized"):
             run(
                 [Instruction(OpCode.LOAD_LOCAL, 0), Instruction(OpCode.HALT)],
             )
@@ -420,7 +420,7 @@ class TestLocalVariables:
 
     def test_store_local_missing_operand(self) -> None:
         """STORE_LOCAL without an operand should raise InvalidOperandError."""
-        with pytest.raises(InvalidOperandError, match="requires an operand"):
+        with raises(InvalidOperandError, match="requires an operand"):
             run(
                 [
                     Instruction(OpCode.LOAD_CONST, 0),
@@ -432,7 +432,7 @@ class TestLocalVariables:
 
     def test_load_local_missing_operand(self) -> None:
         """LOAD_LOCAL without an operand should raise InvalidOperandError."""
-        with pytest.raises(InvalidOperandError, match="requires an operand"):
+        with raises(InvalidOperandError, match="requires an operand"):
             run(
                 [Instruction(OpCode.LOAD_LOCAL), Instruction(OpCode.HALT)],
             )
@@ -564,7 +564,7 @@ class TestJump:
 
     def test_jump_missing_operand(self) -> None:
         """JUMP without an operand should raise InvalidOperandError."""
-        with pytest.raises(InvalidOperandError, match="requires an operand"):
+        with raises(InvalidOperandError, match="requires an operand"):
             run([Instruction(OpCode.JUMP), Instruction(OpCode.HALT)])
 
 
@@ -738,7 +738,7 @@ class TestPrint:
 
     def test_print_empty_stack(self) -> None:
         """PRINT on an empty stack should raise StackUnderflowError."""
-        with pytest.raises(StackUnderflowError):
+        with raises(StackUnderflowError):
             run([Instruction(OpCode.PRINT), Instruction(OpCode.HALT)])
 
 
@@ -812,7 +812,7 @@ class TestFunctions:
 
     def test_call_undefined_function(self) -> None:
         """CALL on an undefined name should raise UndefinedNameError."""
-        with pytest.raises(UndefinedNameError, match="'no_such_func' is not defined"):
+        with raises(UndefinedNameError, match="'no_such_func' is not defined"):
             run(
                 [Instruction(OpCode.CALL, 0), Instruction(OpCode.HALT)],
                 names=["no_such_func"],
@@ -827,7 +827,7 @@ class TestFunctions:
             [Instruction(OpCode.CALL, 0), Instruction(OpCode.HALT)],
             names=["not_func"],
         )
-        with pytest.raises(VMError, match="not callable"):
+        with raises(VMError, match="not callable"):
             vm.execute(code)
 
     def test_return_at_top_level(self) -> None:
@@ -949,12 +949,12 @@ class TestErrors:
 
     def test_stack_underflow_on_arithmetic(self) -> None:
         """Arithmetic on an empty stack should raise StackUnderflowError."""
-        with pytest.raises(StackUnderflowError):
+        with raises(StackUnderflowError):
             run([Instruction(OpCode.SUB), Instruction(OpCode.HALT)])
 
     def test_stack_underflow_on_comparison(self) -> None:
         """Comparison on an empty stack should raise StackUnderflowError."""
-        with pytest.raises(StackUnderflowError):
+        with raises(StackUnderflowError):
             run([Instruction(OpCode.CMP_EQ), Instruction(OpCode.HALT)])
 
     def test_unknown_opcode(self) -> None:
@@ -970,7 +970,7 @@ class TestErrors:
             names=[],
         )
         vm = VirtualMachine()
-        with pytest.raises(InvalidOpcodeError, match="Unknown opcode"):
+        with raises(InvalidOpcodeError, match="Unknown opcode"):
             vm.execute(code)
 
 
@@ -1263,12 +1263,12 @@ class TestEdgeCases:
 
     def test_mul_underflow(self) -> None:
         """MUL on empty stack should raise StackUnderflowError."""
-        with pytest.raises(StackUnderflowError):
+        with raises(StackUnderflowError):
             run([Instruction(OpCode.MUL), Instruction(OpCode.HALT)])
 
     def test_div_underflow(self) -> None:
         """DIV on empty stack should raise StackUnderflowError."""
-        with pytest.raises(StackUnderflowError):
+        with raises(StackUnderflowError):
             run([Instruction(OpCode.DIV), Instruction(OpCode.HALT)])
 
     def test_describe_div_by_zero(self) -> None:

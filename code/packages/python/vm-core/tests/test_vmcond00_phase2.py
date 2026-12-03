@@ -32,7 +32,7 @@ Coverage targets
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 
 from interpreter_ir import (
     CATCH_ALL,
@@ -114,7 +114,7 @@ class TestExceptionTableEntry:
     def test_frozen_dataclass(self) -> None:
         """ExceptionTableEntry is immutable after construction."""
         e = _entry(0, 5, 5)
-        with pytest.raises(Exception):  # FrozenInstanceError
+        with raises(Exception):  # FrozenInstanceError
             e.from_ip = 99  # type: ignore[misc]
 
     def test_equality(self) -> None:
@@ -197,7 +197,7 @@ class TestThrowSameFrame:
 
     def test_typed_catch_does_not_match_wrong_type(self) -> None:
         """type_id='str' does NOT catch an integer — raises UncaughtConditionError."""
-        with pytest.raises(UncaughtConditionError):
+        with raises(UncaughtConditionError):
             self._run(7, type_id="str")
 
     def test_condition_placed_in_val_reg(self) -> None:
@@ -308,7 +308,7 @@ class TestThrowRangeBoundaries:
             exception_table=[_entry(1, 2, 5)],  # covers only [1, 2)
         )
         vm = VMCore()
-        with pytest.raises(UncaughtConditionError) as exc_info:
+        with raises(UncaughtConditionError) as exc_info:
             vm.execute(_mod(prog))
         assert exc_info.value.condition == 55
 
@@ -333,7 +333,7 @@ class TestThrowRangeBoundaries:
             exception_table=[_entry(2, 4, 4)],  # covers [2, 4)
         )
         vm = VMCore()
-        with pytest.raises(UncaughtConditionError) as exc_info:
+        with raises(UncaughtConditionError) as exc_info:
             vm.execute(_mod(prog))
         assert exc_info.value.condition == 77
 
@@ -452,7 +452,7 @@ class TestThrowAcrossFrames:
             _i("ret_void"),
         )
         vm = VMCore()
-        with pytest.raises(UncaughtConditionError) as exc_info:
+        with raises(UncaughtConditionError) as exc_info:
             vm.execute(_mod(thrower, caller), fn="main")
         assert exc_info.value.condition == "gone"
 
@@ -508,7 +508,7 @@ class TestUncaughtConditionError:
             _i("ret_void"),
         )
         vm = VMCore()
-        with pytest.raises(UncaughtConditionError) as exc_info:
+        with raises(UncaughtConditionError) as exc_info:
             vm.execute(_mod(prog))
         assert exc_info.value.condition is cond
 
@@ -531,7 +531,7 @@ class TestUncaughtConditionError:
             _i("ret_void"),
         )
         vm = VMCore()
-        with pytest.raises(UncaughtConditionError) as exc_info:
+        with raises(UncaughtConditionError) as exc_info:
             vm.execute(_mod(prog))
         assert exc_info.value.condition == "root-level"
 

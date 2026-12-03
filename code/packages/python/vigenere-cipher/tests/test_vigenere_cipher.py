@@ -7,7 +7,7 @@ The parity test vectors are shared across all 9 language implementations
 to ensure identical behavior.
 """
 
-import pytest
+from _harness import parametrize, raises
 
 from vigenere_cipher import break_cipher, decrypt, encrypt, find_key, find_key_length
 
@@ -96,12 +96,12 @@ class TestEncrypt:
 
     def test_invalid_key_empty(self) -> None:
         """Empty key raises ValueError."""
-        with pytest.raises(ValueError, match="must not be empty"):
+        with raises(ValueError, match="must not be empty"):
             encrypt("hello", "")
 
     def test_invalid_key_non_alpha(self) -> None:
         """Key with non-alphabetic characters raises ValueError."""
-        with pytest.raises(ValueError, match="only letters"):
+        with raises(ValueError, match="only letters"):
             encrypt("hello", "key1")
 
     def test_long_key(self) -> None:
@@ -142,12 +142,12 @@ class TestDecrypt:
 
     def test_invalid_key_empty(self) -> None:
         """Empty key raises ValueError."""
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             decrypt("hello", "")
 
     def test_invalid_key_non_alpha(self) -> None:
         """Key with digits raises ValueError."""
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             decrypt("hello", "k3y")
 
 
@@ -159,7 +159,7 @@ class TestDecrypt:
 class TestRoundTrip:
     """Verify that decrypt(encrypt(text, key), key) == text for all inputs."""
 
-    @pytest.mark.parametrize(
+    @parametrize(
         "text,key",
         [
             ("ATTACKATDAWN", "LEMON"),

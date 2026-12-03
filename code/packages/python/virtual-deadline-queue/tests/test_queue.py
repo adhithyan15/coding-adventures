@@ -5,7 +5,10 @@ from __future__ import annotations
 import itertools
 import json
 import unittest
+from collections.abc import Callable
 from decimal import Decimal
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from virtual_deadline_queue import (
     MAX_HISTORY_OPERATIONS,
@@ -363,5 +366,27 @@ class TimerQueueTests(unittest.TestCase):
         self.assertEqual(checked, len(alphabet) ** 4)
 
 
+def _wrap_method(method_name: str) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a ``TimerQueueTests`` method to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            getattr(TimerQueueTests(), method_name)()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all virtual deadline queue tests into a deterministic ``Suite``."""
+    suite = Suite()
+    for name, member in TimerQueueTests.__dict__.items():
+        if name.startswith("test_") and callable(member):
+            suite.add(f"TimerQueueTests.{name}", _wrap_method(name))
+    return suite
+
+
 if __name__ == "__main__":
-    unittest.main()
+    raise SystemExit(run_main(build_suite()))

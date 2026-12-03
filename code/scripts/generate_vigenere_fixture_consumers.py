@@ -1167,7 +1167,6 @@ def render_python(cases: list[dict[str, Any]], digest: str) -> str:
     q = shared._quote_python
     lines = [
         _header("#", digest),
-        "import pytest",
         "from vigenere_cipher import break_cipher, decrypt, encrypt, find_key, find_key_length",
         "",
         "def error_id(error: Exception) -> str:",
@@ -1189,9 +1188,13 @@ def render_python(cases: list[dict[str, Any]], digest: str) -> str:
                 lines.append(f"    assert {call} == {q(expected['text'])}")
             else:
                 lines += [
-                    "    with pytest.raises(ValueError) as captured:",
+                    "    captured: ValueError | None = None",
+                    "    try:",
                     f"        {call}",
-                    f"    assert error_id(captured.value) == {q(expected['error_id'])}",
+                    "    except ValueError as error:",
+                    "        captured = error",
+                    "    assert captured is not None",
+                    f"    assert error_id(captured) == {q(expected['error_id'])}",
                 ]
         elif op == "vigenere-find-key-length":
             call = f"find_key_length({value}, {case['input']['max_length']})"
@@ -1199,9 +1202,13 @@ def render_python(cases: list[dict[str, Any]], digest: str) -> str:
                 lines.append(f"    assert {call} == {expected['key_length']}")
             else:
                 lines += [
-                    "    with pytest.raises(ValueError) as captured:",
+                    "    captured: ValueError | None = None",
+                    "    try:",
                     f"        {call}",
-                    f"    assert error_id(captured.value) == {q(expected['error_id'])}",
+                    "    except ValueError as error:",
+                    "        captured = error",
+                    "    assert captured is not None",
+                    f"    assert error_id(captured) == {q(expected['error_id'])}",
                 ]
         elif op == "vigenere-find-key":
             call = f"find_key({value}, {case['input']['key_length']})"
@@ -1209,9 +1216,13 @@ def render_python(cases: list[dict[str, Any]], digest: str) -> str:
                 lines.append(f"    assert {call} == {q(expected['key'])}")
             else:
                 lines += [
-                    "    with pytest.raises(ValueError) as captured:",
+                    "    captured: ValueError | None = None",
+                    "    try:",
                     f"        {call}",
-                    f"    assert error_id(captured.value) == {q(expected['error_id'])}",
+                    "    except ValueError as error:",
+                    "        captured = error",
+                    "    assert captured is not None",
+                    f"    assert error_id(captured) == {q(expected['error_id'])}",
                 ]
         else:
             lines += [

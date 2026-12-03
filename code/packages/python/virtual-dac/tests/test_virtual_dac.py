@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 
-import pytest
+from _harness import MonkeyPatch, raises
 from pcm_audio import PCMBuffer, PCMFormat
 
 from virtual_dac import (
@@ -107,47 +107,47 @@ def test_zero_order_hold_float_rounding_at_boundary() -> None:
 
 
 def test_rejects_invalid_inputs() -> None:
-    with pytest.raises(ValueError, match="pcm_buffer"):
+    with raises(ValueError, match="pcm_buffer"):
         ZeroOrderHoldDACSignal(object())  # type: ignore[arg-type]
-    with pytest.raises(ValueError, match="must fit signed 16-bit"):
+    with raises(ValueError, match="must fit signed 16-bit"):
         pcm16_to_voltage(32768)
-    with pytest.raises(ValueError, match="must fit signed 16-bit"):
+    with raises(ValueError, match="must fit signed 16-bit"):
         pcm16_to_voltage(-32769)
-    with pytest.raises(ValueError, match="sample must be a PCM integer"):
+    with raises(ValueError, match="sample must be a PCM integer"):
         pcm16_to_voltage(True)  # type: ignore[arg-type]
-    with pytest.raises(ValueError, match="sample must be a PCM integer"):
+    with raises(ValueError, match="sample must be a PCM integer"):
         pcm16_to_voltage(1.5)  # type: ignore[arg-type]
-    with pytest.raises(ValueError, match="pcm_format"):
+    with raises(ValueError, match="pcm_format"):
         pcm16_to_voltage(0, object())  # type: ignore[arg-type]
 
     dac = ZeroOrderHoldDACSignal(PCMBuffer((0,), PCMFormat()))
-    with pytest.raises(ValueError, match="time_seconds"):
+    with raises(ValueError, match="time_seconds"):
         dac.value_at(math.inf)
-    with pytest.raises(ValueError, match="time_seconds"):
+    with raises(ValueError, match="time_seconds"):
         dac.value_at(math.nan)
-    with pytest.raises(ValueError, match="time_seconds"):
+    with raises(ValueError, match="time_seconds"):
         dac.value_at(True)  # type: ignore[arg-type]
 
 
 def test_zero_order_hold_rejects_oversized_sample_count(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: MonkeyPatch,
 ) -> None:
     import virtual_dac.virtual_dac as dac_mod
 
     monkeypatch.setattr(dac_mod, "MAX_SAMPLES", 2)
     pcm = PCMBuffer((0, 10, 20), PCMFormat())
-    with pytest.raises(ValueError, match="MAX_SAMPLES"):
+    with raises(ValueError, match="MAX_SAMPLES"):
         ZeroOrderHoldDACSignal(pcm)
 
 
 def test_zero_order_hold_rejects_oversized_sample_rate(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: MonkeyPatch,
 ) -> None:
     import virtual_dac.virtual_dac as dac_mod
 
     monkeypatch.setattr(dac_mod, "MAX_SAMPLE_RATE_HZ", 100.0)
     pcm = PCMBuffer((0,), PCMFormat(sample_rate_hz=200.0))
-    with pytest.raises(ValueError, match="MAX_SAMPLE_RATE_HZ"):
+    with raises(ValueError, match="MAX_SAMPLE_RATE_HZ"):
         ZeroOrderHoldDACSignal(pcm)
 
 

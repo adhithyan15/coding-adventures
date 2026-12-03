@@ -6,7 +6,7 @@ import math
 from dataclasses import dataclass
 from numbers import Real
 
-import pytest
+from _harness import raises
 
 from virtual_speaker import (
     DEFAULT_SPEAKER_GAIN,
@@ -79,25 +79,25 @@ def test_default_gain_is_unity() -> None:
 
 
 def test_rejects_invalid_speaker_gain() -> None:
-    with pytest.raises(ValueError, match="speaker_gain"):
+    with raises(ValueError, match="speaker_gain"):
         LinearSpeakerSignal(ConstantSignal(0.0), speaker_gain=math.nan)
-    with pytest.raises(ValueError, match="speaker_gain"):
+    with raises(ValueError, match="speaker_gain"):
         LinearSpeakerSignal(ConstantSignal(0.0), speaker_gain=True)  # type: ignore[arg-type]
-    with pytest.raises(ValueError, match="MAX_SPEAKER_GAIN"):
+    with raises(ValueError, match="MAX_SPEAKER_GAIN"):
         LinearSpeakerSignal(ConstantSignal(0.0), speaker_gain=MAX_SPEAKER_GAIN + 1.0)
 
 
 def test_rejects_invalid_time_values() -> None:
     speaker = LinearSpeakerSignal(ConstantSignal(0.0))
 
-    with pytest.raises(ValueError, match="time_seconds"):
+    with raises(ValueError, match="time_seconds"):
         speaker.value_at(math.inf)
-    with pytest.raises(ValueError, match="time_seconds"):
+    with raises(ValueError, match="time_seconds"):
         speaker.value_at(True)  # type: ignore[arg-type]
 
 
 def test_rejects_objects_without_value_at() -> None:
-    with pytest.raises(ValueError, match="analog_signal"):
+    with raises(ValueError, match="analog_signal"):
         LinearSpeakerSignal(object())  # type: ignore[arg-type]
 
 
@@ -110,11 +110,11 @@ def test_rejects_signal_returning_non_finite_or_bool() -> None:
             return self.bad_val  # type: ignore[return-value]
 
     nan_speaker = LinearSpeakerSignal(HostileSignal(math.nan))
-    with pytest.raises(ValueError, match="must be finite"):
+    with raises(ValueError, match="must be finite"):
         nan_speaker.value_at(0.0)
 
     bool_speaker = LinearSpeakerSignal(HostileSignal(True))
-    with pytest.raises(ValueError, match="must be a finite real number"):
+    with raises(ValueError, match="must be a finite real number"):
         bool_speaker.value_at(0.0)
 
 
