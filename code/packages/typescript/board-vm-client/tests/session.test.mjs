@@ -290,6 +290,34 @@ test("malformed PONG payload and unsolicited frame bytes close the session", asy
   });
 });
 
+test("a mismatched PONG closes before a queued caller can write another request", async () => {
+  const transport = fake((request) => {
+    if (request.messageType !== MESSAGE_PING) return [defaultReply(request)];
+    return [defaultReply(request, { payload: encodePong({ nonce: decodePing(request.payload).nonce + 1 }) })];
+  });
+  const session = await BoardVmSession.connect(transport, options);
+  const originalExchange = session.exchange.bind(session);
+  let resolveContender;
+  const contender = new Promise((resolve) => { resolveContender = resolve; });
+  session.exchange = (...args) => {
+    const result = originalExchange(...args);
+    if (args[0] !== MESSAGE_PING) return result;
+    // A reaction registered here runs after exchange settles but before
+    // ping's continuation validates a PONG returned by the old implementation.
+    return result.finally(() => {
+      void session.ping(2).then(
+        () => resolveContender("resolved"),
+        (error) => resolveContender(error instanceof BoardVmError ? error.code : "unexpected"),
+      );
+    });
+  };
+
+  await expectCode("UnexpectedResponse", session.ping(1));
+  assert.ok(["RequestInFlight", "SessionClosed"].includes(await contender));
+  assert.equal(transport.writes.filter((wire) => decodeFrame(wire).messageType === MESSAGE_PING).length, 1);
+  assert.equal(transport.closed, true);
+});
+
 test("concurrent requests are rejected without disturbing the active request", async () => {
   let holdPing = false;
   const transport = fake((request) => {

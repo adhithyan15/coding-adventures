@@ -14,3 +14,5 @@
   detached input backing stores before parsing or copying.
 - Consume the shared BVM09 embedded-zero rejection vector in the TypeScript
   frame consumer.
+- Keep the session single-flight guard active through typed response validation
+  and synchronous closure after a malformed or mismatched PONG.

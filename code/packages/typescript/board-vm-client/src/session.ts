@@ -5,6 +5,7 @@ import {
   FLAG_IS_RESPONSE,
   FLAG_RESPONSE_REQUIRED,
   maxWireFrameBytes,
+  type Frame,
 } from "./codec.js";
 import { decodeHelloAck, decodePong, encodeHello, encodePing, type HelloAck } from "./payload.js";
 import { ByteTransport, connectTcp, type TcpTarget } from "./transport.js";
@@ -114,15 +115,11 @@ export class BoardVmSession {
   async ping(nonce: number): Promise<{ readonly nonce: number }> {
     this.assertConnected();
     const payload = encodePing({ nonce }, this.negotiatedMaxPayload);
-    const response = await this.exchange(MESSAGE_PING, payload, MESSAGE_PONG);
-    try {
+    return this.exchange(MESSAGE_PING, payload, MESSAGE_PONG, (response) => {
       const pong = decodePong(response.payload, this.negotiatedMaxPayload);
       if (pong.nonce !== nonce) throw new BoardVmError("UnexpectedResponse", "PONG nonce does not match the request");
       return pong;
-    } catch (error) {
-      this.closeQuietly();
-      throw error;
-    }
+    });
   }
 
   async close(): Promise<void> {
@@ -138,17 +135,23 @@ export class BoardVmSession {
       { minVersion: PROTOCOL_VERSION, maxVersion: PROTOCOL_VERSION, hostName: this.hostName, hostNonce: this.hostNonce },
       this.localMaxPayload,
     );
-    const response = await this.exchange(MESSAGE_HELLO, payload, MESSAGE_HELLO_ACK);
-    const ack = decodeHelloAck(response.payload, this.localMaxPayload);
-    if (ack.selectedVersion !== PROTOCOL_VERSION || ack.hostNonce !== this.hostNonce || ack.maxFramePayload === 0) {
-      throw new BoardVmError("UnexpectedResponse", "HELLO_ACK selected invalid version, nonce, or frame limit");
-    }
-    this.negotiatedMaxPayload = Math.min(ack.maxFramePayload, this.localMaxPayload);
-    this.board = ack;
-    this.connected = true;
+    await this.exchange(MESSAGE_HELLO, payload, MESSAGE_HELLO_ACK, (response) => {
+      const ack = decodeHelloAck(response.payload, this.localMaxPayload);
+      if (ack.selectedVersion !== PROTOCOL_VERSION || ack.hostNonce !== this.hostNonce || ack.maxFramePayload === 0) {
+        throw new BoardVmError("UnexpectedResponse", "HELLO_ACK selected invalid version, nonce, or frame limit");
+      }
+      this.negotiatedMaxPayload = Math.min(ack.maxFramePayload, this.localMaxPayload);
+      this.board = ack;
+      this.connected = true;
+    });
   }
 
-  private async exchange(messageType: number, payload: Uint8Array, expectedType: number) {
+  private async exchange<T>(
+    messageType: number,
+    payload: Uint8Array,
+    expectedType: number,
+    validateResponse: (response: Frame) => T,
+  ): Promise<T> {
     if (this.closed) throw new BoardVmError("SessionClosed", "session is closed");
     if (this.requestPending) throw new BoardVmError("RequestInFlight", "only one request may be active");
     this.requestPending = true;
@@ -166,7 +169,7 @@ export class BoardVmSession {
         if (response.requestId !== requestId || response.messageType !== expectedType || response.flags !== FLAG_IS_RESPONSE) {
           throw new BoardVmError("UnexpectedResponse", "response ID, type, or direction does not match the request");
         }
-        return response;
+        return validateResponse(response);
       })();
       const response = await this.withDeadline(operation);
       return response;
