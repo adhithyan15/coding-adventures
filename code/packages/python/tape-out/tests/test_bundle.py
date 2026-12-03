@@ -2,8 +2,6 @@
 
 from pathlib import Path
 
-import pytest
-
 from tape_out import (
     PadLocation,
     Shuttle,

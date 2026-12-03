@@ -13,10 +13,30 @@ Test strategy mirrors spec TET03:
 
 from __future__ import annotations
 
-import pytest
+import inspect
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from tetrad_compiler import CompilerError, Op, compile_program
 from tetrad_compiler.bytecode import CodeObject, Instruction
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -91,7 +111,7 @@ def test_literal_255_is_valid() -> None:
 
 
 def test_literal_overflow_raises() -> None:
-    with pytest.raises(CompilerError, match="out of u8 range"):
+    with _raises(CompilerError, match="out of u8 range"):
         cp("let x = 256;")
 
 
@@ -129,7 +149,7 @@ def test_name_expr_emits_lda_var() -> None:
 
 
 def test_undefined_variable_raises() -> None:
-    with pytest.raises(CompilerError, match="undefined variable"):
+    with _raises(CompilerError, match="undefined variable"):
         cp("fn f() { let x = y; }")
 
 
@@ -142,7 +162,7 @@ def test_assign_updates_existing_var() -> None:
 
 
 def test_assign_undefined_raises() -> None:
-    with pytest.raises(CompilerError, match="undefined variable"):
+    with _raises(CompilerError, match="undefined variable"):
         cp("fn f() { x = 1; }")
 
 
@@ -487,12 +507,12 @@ def test_call_stores_args_in_registers() -> None:
 
 
 def test_call_undefined_function_raises() -> None:
-    with pytest.raises(CompilerError, match="undefined function"):
+    with _raises(CompilerError, match="undefined function"):
         cp("fn f() { let x = ghost(1); }")
 
 
 def test_call_wrong_argc_raises() -> None:
-    with pytest.raises(CompilerError, match="expects 2 args, got 3"):
+    with _raises(CompilerError, match="expects 2 args, got 3"):
         cp("fn add(a, b) { return a + b; }\nfn f() { let x = add(1, 2, 3); }")
 
 
@@ -575,7 +595,7 @@ def test_compile_checked_raises_on_type_errors() -> None:
     prog = parse("fn f() -> u8 { return in(); }")
     result = check(prog)
     assert result.errors  # type error from type checker
-    with pytest.raises(CompilerError):
+    with _raises(CompilerError):
         from tetrad_compiler import compile_checked
         compile_checked(result)
 
@@ -637,14 +657,14 @@ def test_compile_mixed_program() -> None:
 def test_compile_program_raises_on_lex_error() -> None:
     from tetrad_lexer import LexError
 
-    with pytest.raises(LexError):
+    with _raises(LexError):
         cp("fn f() { let x = @; }")
 
 
 def test_compile_program_raises_on_parse_error() -> None:
     from tetrad_parser import ParseError
 
-    with pytest.raises(ParseError):
+    with _raises(ParseError):
         cp("fn f( { }")
 
 
@@ -677,7 +697,7 @@ def test_register_spill_raises() -> None:
     # Exhaust all 8 registers by allocating without freeing
     for _ in range(8):
         _cm._alloc_reg(state)  # type: ignore[attr-defined]
-    with pytest.raises(CompilerError, match="8 virtual registers"):
+    with _raises(CompilerError, match="8 virtual registers"):
         _cm._alloc_reg(state)  # type: ignore[attr-defined]
 
 
@@ -693,22 +713,21 @@ def test_compile_expr_unknown_node_raises() -> None:
         function_index={},
         all_functions=[],
     )
-    with pytest.raises(CompilerError, match="unknown expression type"):
+    with _raises(CompilerError, match="unknown expression type"):
         _cm._compile_expr("not_an_ast_node", state)  # type: ignore[attr-defined]
 
 
 def test_add_imm_right_literal_overflow_raises() -> None:
     # ADD_IMM path with right literal > 255 (line 340)
-    with pytest.raises(CompilerError, match="out of u8 range"):
+    with _raises(CompilerError, match="out of u8 range"):
         cp("fn f(a) { return a + 300; }")
 
 
 def test_compile_stmt_bare_block() -> None:
     # Block as a direct statement in _compile_stmt (lines 493-494)
-    from tetrad_parser.ast import Block, IntLiteral, LetStmt
-
     import tetrad_compiler as _cm
     from tetrad_compiler.bytecode import CodeObject
+    from tetrad_parser.ast import Block, IntLiteral, LetStmt
 
     state = _cm._CompilerState(  # type: ignore[attr-defined]
         code=CodeObject(name="f", params=[]),
@@ -732,3 +751,31 @@ def test_compile_stmt_bare_block() -> None:
     )
     _cm._compile_stmt(inner_block, state)  # type: ignore[attr-defined]
     assert state.code.var_names == ["z"]
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all tetrad-compiler tests into one deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if (
+            name.startswith("test_")
+            and callable(obj)
+            and not inspect.signature(obj).parameters
+        ):
+            suite.add(name, _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))
