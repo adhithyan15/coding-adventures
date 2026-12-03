@@ -219,6 +219,71 @@ and Linux tests are supporting evidence, not a substitute for running the
 registered Objective-C methods in the native no-radio harness. Do not claim
 physical BLE behavior or a deadline bound from these tests.
 
+### Persistent macOS waiter mutation gate
+
+The public-waiter timeout control and its unique source mutant are required
+gates, not a one-off manual experiment. The repository `BUILD` command must
+invoke a checked-in controller that runs this control on a macOS host and
+emits a machine-readable receipt. A non-macOS invocation must report an
+explicit skip; it is not evidence that the native control passed.
+
+The control uses two fresh, separate, owned source copies and two separate
+`CARGO_TARGET_DIR`s: an unmodified baseline copy and one mutant copy. Neither
+run may alter the candidate checkout. The mutant changes only the real
+`write_characteristic` waiter-exit transition that records
+`Waiting(id) -> Abandoned(id)` (or its equivalent ledger call); replacement
+must match exactly once. The controller records the original and mutant file
+hashes and verifies that this is the only source-file difference. The source
+copy must preserve package manifests, lockfile, toolchain files, build scripts,
+and test harness bytes, except for this one exact mutation.
+
+Before either build, derive the selected test's dependency closure from Cargo
+metadata for the actual macOS host target and the
+`macos-no-radio-tests` feature. Start from the selected
+`board-vm-bluetooth` integration-test target `macos_no_radio`, include its
+test/dev dependencies, and recursively include the normal, build, proc-macro,
+and target-specific dependencies Cargo resolves for that target. Do not use a
+hand-maintained package count as the closure. Record each package identity,
+version, source and registry checksum, active features, target names/kinds,
+dependency edges and target conditions, plus the selected target triple,
+Cargo/Rust versions, lockfile hash, and applicable Cargo configuration. The
+controller must compare the normalized selected graph and target inventory
+from the canonical tree with both rewired source copies. Any package, feature,
+target, or edge drift is a hard failure. Linux-resolved metadata and a Linux
+build cannot qualify the macOS graph or runtime control.
+
+For each copy, invoke the same selected `BUILD` test command with
+`--no-run --message-format=json`, retain the bounded supervisor receipt, and
+identify the emitted `macos_no_radio` executable from Cargo's artifact JSON.
+Record its resolved path and binary hash, then run that executable directly
+with a dedicated deadline-exit-control selector. Cargo compilation and direct
+execution each have explicit finite timeouts. A timeout, signal termination,
+compile failure, malformed or incomplete output, or unexpected marker is a
+controller failure, never a mutant detection.
+
+The direct native scenario is the real public-waiter sequence specified above:
+write A sends exactly once and times out at `io_ms = 0`; write B is refused
+without a second send; a matching late success for A drains the abandoned
+flight; and a fresh write B then sends and completes. The baseline executable
+must exit successfully and emit exactly one
+`BVMS58_DEADLINE_EXIT_CONTROL=PASS` marker. The mutant executable must reach
+the same named assertion and fail specifically with exactly one
+`BVMS58_DEADLINE_EXIT_CONTROL=FAIL assertion=late success did not drain the abandoned flight`
+marker, with no PASS marker. A compiler error, crash, timeout, skipped test,
+or unrelated assertion failure does not satisfy this negative control.
+
+The controller must use the repository's bounded process-tree supervisor,
+route its own source and the supervisor as exact build-tool inputs for
+`rust/board-vm-bluetooth`, and include any controller tests that the BUILD
+command executes. Preserve the raw command receipts, Cargo metadata snapshots,
+source-copy manifests, marker output, and before/after candidate-checkout
+status/hash evidence under the established receipts directory. Temporary
+copies and targets must be created beneath an owned temporary root and cleaned
+only after receipts are durably written. This gate demonstrates only the
+specified native synthetic public-waiter sequence and exact mutant
+discrimination; it does not establish behavior on physical BLE hardware or
+unbounded callback ordering.
+
 ## Compatibility and non-goals
 
 - A write that returns its existing timeout/error while CoreBluetooth still has
