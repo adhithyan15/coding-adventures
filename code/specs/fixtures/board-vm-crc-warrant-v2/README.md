@@ -8,4 +8,6 @@ language binding or observed subject calls.
 The Python oracle verifies the committed source/profile hashes and chunk
 commitment. `tests/test_board_vm_crc_reference.py` independently compares the
 claim's actual reference expression with `binascii.crc_hqx` and runs stale
-source, damaged chunk, and regenerated-wrong-model controls.
+source, damaged chunk, and regenerated-wrong-model controls. It also rejects a
+missing claim, wrong suite id/kind, malformed binder, altered reference
+expression, or an incomplete one-byte domain.

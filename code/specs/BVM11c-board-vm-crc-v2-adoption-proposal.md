@@ -103,10 +103,13 @@ independent gate stale.
 
 The committed CRC checker runs bounded adverse controls:
 
-1. Flip a byte in a copied chunk. `verify-v2` must reject the chunk commitment.
-2. Change the Warrant model's CRC polynomial or initial value without
+1. Remove the claim, change its suite id or kind, change its binder type or
+   reference expression, or exclude a byte from the input domain. The checker
+   must reject each shape regression.
+2. Flip a byte in a copied chunk. `verify-v2` must reject the chunk commitment.
+3. Change the Warrant model's CRC polynomial or initial value without
    regenerating the corpus. The stale source binding must be rejected.
-3. Regenerate a temporary corpus from that changed model. The independent
+4. Regenerate a temporary corpus from that changed model. The independent
    `binascii.crc_hqx` comparison must still reject the changed expected values;
    a consistent source/corpus hash refresh must not make the incorrect model
    appear correct.
