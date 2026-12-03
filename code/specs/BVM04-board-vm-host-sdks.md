@@ -178,6 +178,41 @@ discover()
 Discovery must be conservative. It should not spam arbitrary serial devices
 with long messages. A single short `HELLO` with timeout is acceptable.
 
+## High-Level `HELLO_ACK` Validation
+
+Successful structural decoding of a `HELLO_ACK` is not sufficient to establish
+a host session. The high-level Rust client validates the decoded values
+against the outstanding `HELLO` before returning `HelloAckInfo`:
+
+- `selected_version` must be inside the outstanding offer and supported by the
+  client. The current Rust client offers and implements only version `1`, so
+  it accepts `1` and rejects every other `u8` value.
+- `host_nonce` must exactly echo the nonce from that same outstanding request.
+  The nonce is a correlation value, not authentication or replay protection.
+- Unsupported selected versions and nonce mismatches return typed client
+  errors. Use `ProtocolError::UnsupportedVersion(selected_version)` through
+  the existing `ClientError::Protocol` wrapper for the unsupported version;
+  use a narrowly typed client error carrying expected and received nonce values
+  for a nonce mismatch. Do not report a nonce mismatch as a transport error,
+  frame request-id mismatch, or message-type mismatch.
+- A failed validation returns an error from that handshake operation. This
+  contract does not promise that the client closes, resets, or invalidates the
+  transport or a wider session; the current API does not implement such
+  lifecycle behavior.
+
+The protocol decoder remains structural: direct `decode_hello_ack` calls may
+decode all 256 `selected_version` values. The high-level API is the semantic
+boundary that enforces the outstanding offer and implementation support.
+
+CLI operations must stop at a failed initial handshake. `smoke` must not query
+capabilities, upload, run, ping, or stop after a bad acknowledgment. `repl`
+must return the handshake error without displaying the prompt or consuming
+scripted REPL commands. `bootloader-reboot` must not issue
+`BOOTLOADER_REBOOT`. Test these flows with an actual public CLI routine and a
+transport that records request types; a bad acknowledgment must produce only
+the one `HELLO` exchange. The REPL may have printed its connection label before
+attempting `HELLO`, but it must not enter its command loop on failure.
+
 ## Golden Vectors
 
 The repository should contain shared fixtures:
@@ -201,6 +236,22 @@ Every SDK must prove:
 1. JSON model -> bytes equals `.hex`.
 2. bytes -> JSON model equals `.json`.
 3. High-level blink builder -> `blink.hex`.
+
+The Rust client handshake tests additionally drive the high-level public
+`BoardVmClient::hello` API over a real `RawFrameTransport` response for all 256
+selected-version bytes, with an independently specified acceptance table.
+Check matching nonce boundaries (`0`, `1`, and `u32::MAX`), both boundary
+mismatches, and all 32 single-bit mismatches of a fixed nontrivial nonce.
+Include one public-API source mutant per validation guard: a version-check
+bypass must fail the exhaustive version matrix, and a nonce-check bypass must
+fail the single-bit mismatch matrix. Keep each mutant isolated from the real
+checkout and require the named public assertion to fail.
+
+CLI acceptance tests use bad HELLO acknowledgments through the public smoke,
+REPL, and bootloader-reboot routines. They assert that no request following
+HELLO is written (including capability query and `BOOTLOADER_REBOOT`) and that
+the handshake error is returned. These tests prove operation ordering only;
+they do not claim transport invalidation after an error.
 
 This is the mechanism that keeps Ruby, Python, JS, Java, Lua, and Rust honest.
 
