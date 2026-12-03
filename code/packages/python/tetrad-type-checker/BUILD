@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../tetrad-lexer -e ../tetrad-parser -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/tetrad-lexer,python/tetrad-parser
+PYTHONPATH="src:../test-bootstrap/src:../tetrad-lexer/src:../tetrad-parser/src" python3 tests/test_tetrad_type_checker.py

@@ -2,7 +2,7 @@
  * title.test.ts — three-step title fallback unit tests.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { deriveTitle } from "../src/title.js";
 import type { ContentNode } from "@coding-adventures/forme-types";
 

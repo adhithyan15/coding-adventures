@@ -1,5 +1,11 @@
 # Changelog — coding-adventures-polynomial
 
+## [Unreleased]
+
+### Changed
+
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_polynomial.py`).
+
 ## [0.4.0] — 2026-04-19
 
 ### Added
