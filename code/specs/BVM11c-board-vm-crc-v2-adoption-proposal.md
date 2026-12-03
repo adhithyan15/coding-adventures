@@ -83,9 +83,14 @@ the Python oracle `BUILD` and `BUILD_windows` run `verify-v2` without
 `--bindings` and pin `--expect-generator warrant-corpus-gen@0.6.0`. Both oracle
 BUILD files also run the CRC-specific Python model-vs-`binascii` checker at
 `code/packages/python/warrant-oracle/tests/test_board_vm_crc_reference.py`.
-That exact checker path and its shared helper `code/scripts/warrant_negctl.py`
-are oracle inputs in `repository_inputs.go`; the helper also remains an input
-to the Warrant grammar package.
+That checker regenerates from a temporary mirror, so it must pass the canonical
+`code/packages/rust/.cargo/config.toml` explicitly with Cargo `--config`; Cargo
+configuration discovery follows the process working directory and does not
+search beside a separate `--manifest-path`. The canonical config pins
+`rust-lld` for the Windows MSVC target, avoiding Git for Windows’ incompatible
+`link.exe`. The exact checker path, that config file, and shared helper
+`code/scripts/warrant_negctl.py` are oracle inputs in `repository_inputs.go`;
+the helper also remains an input to the Warrant grammar package.
 
 The CRC checker’s regenerated-wrong-model control invokes the real
 `rust/warrant-corpus-gen` tool. The Python oracle package must therefore declare
@@ -127,7 +132,10 @@ The committed CRC checker runs bounded adverse controls:
 5. The regeneration subprocess must use the shared process supervisor with a
    bounded deadline, process-tree cleanup, and refusal handling. Its entrypoint
    must prove that a benign timeout is killed/reaped and a missing executable is
-   reported as a launch refusal.
+   reported as a launch refusal. The Cargo argv must include the canonical
+   workspace linker config with `--config`; editing that config selects and
+   changes the oracle package hash. A control checks both the active Windows
+   front and this real hash route.
 
 When an actual language binding is added, that lane must also run its bound
 public CRC export across all 256 inputs, prove the `crc16 xor-lsb` control
