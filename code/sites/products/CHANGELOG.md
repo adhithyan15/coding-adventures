@@ -68,3 +68,13 @@ All notable changes to the products site are recorded here.
 - Timing, measured on one machine after the change (the page count went from 55 to 2,144): `forme build` takes about 60 s clean and about 57 s with nothing changed (it was about 16 s before; a CPU profile attributes about 32 s to Forme's TypeScript BLAKE2b, which hashes every page on every build, and 12 s to `git` calls), so incremental builds do not reuse unchanged pages at this scale. Rendering the packages themselves takes under a second.
 - Lighthouse targets for the package index, `ct-compare`, `cli-builder` and `logic-gates`.
 
+
+### Security
+
+- Open-PR snapshot hardening. The deploy workflow now keeps only OWNER, MEMBER and COLLABORATOR pull requests, strips control, bidi and zero-width format characters and truncates titles to 200 characters. `parseOpenPrs` never throws on a title: unsafe text, or text that fails the privacy lint (including the private wordlist, via `loadActivity(dir, wordlist)`), becomes a placeholder and is counted in `withheldTitles`, so the feed cannot block a deploy. Repository-authored activity text still fails the build, and now also rejects `\p{Cf}` format characters.
+- `deploymentOwner` must match `[a-z0-9-]+` and is attribute-escaped on the "Built with Forme" page.
+- Package data: `registry.url`, `registry.provenance` and every path the pages link (`whatFrom`, `docs[].path`, `specs[]`, `backlog[].file`, `rung.report`) are validated; `backlog[].line` must be a positive integer.
+- Markdown nesting is capped at 64 levels (deeper blocks render as escaped text) and a README section that fails to render falls back to escaped text instead of failing the build.
+- The docs and lessons readers refuse symbolic links (`safe-read.ts`).
+- `portfolio_activity.py`: NUL-delimited `git log` records, `--end-of-options` before the `--as-of` revision, `--days` bounded to 1..3650 with exit 2.
+- `deploy-products.yml` path filters now include `code/sites/*/package.json`, `deploy.github-pages.json` and the blog and landing READMEs; the build-tool products row schedules the site for every spec or site path its product and page records name, guarded by a drift test.
