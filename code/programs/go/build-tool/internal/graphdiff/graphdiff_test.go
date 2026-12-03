@@ -390,7 +390,7 @@ func TestBoundaryDigestAndCallerInputsAreStable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if digest != "d649a7641eeb9ce23205b3ee18ca9aff5e5a25c05d73079087918681abb9daff" {
+	if digest != "b4ff77dea8ee94131e01d2a518573d29d9e08c1c4de17f09d767540735fe477f" {
 		t.Fatalf("boundary digest = %s", digest)
 	}
 
@@ -429,7 +429,9 @@ func TestCanonicalBoundaryJSONUsesRawUTF8AndEmptyArrays(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	expected := `{"boundaries":[{"applies_to":{"descendant_roots":[],"exact_roots":[],"excluded_roots":[]}}],"language_source_input_registry_sha256":"<tag>&  ","schema_version":1}`
+	expected := `{"boundaries":[{"applies_to":{"descendant_roots":[],"exact_roots":[],"excluded_roots":[]}}],"language_source_input_registry_sha256":"<tag>&
+
+","schema_version":1}`
 	if string(actual) != expected {
 		t.Fatalf("canonical JSON = %q, want %q", actual, expected)
 	}

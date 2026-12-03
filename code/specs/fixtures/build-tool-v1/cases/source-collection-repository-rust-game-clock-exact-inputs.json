@@ -20,7 +20,7 @@
       "mode": "repository_boundary",
       "language": "rust",
       "package_root": "code/packages/rust/game-clock",
-      "boundary_sha256": "d649a7641eeb9ce23205b3ee18ca9aff5e5a25c05d73079087918681abb9daff",
+      "boundary_sha256": "b4ff77dea8ee94131e01d2a518573d29d9e08c1c4de17f09d767540735fe477f",
       "candidates": [
         {
           "path": ".cargo/config.toml",

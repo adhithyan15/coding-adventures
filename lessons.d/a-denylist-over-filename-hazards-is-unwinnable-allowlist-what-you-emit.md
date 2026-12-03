@@ -1,3 +1,7 @@
+---
+category: Security boundaries
+---
+
 # A denylist over filename hazards is unwinnable; allowlist what you emit
 
 Four rounds of security review on one archiving function. Each round found one

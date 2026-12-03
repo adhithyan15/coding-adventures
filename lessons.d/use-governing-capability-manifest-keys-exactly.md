@@ -1,3 +1,7 @@
+---
+category: Workspace & package metadata
+---
+
 # Use governing capability manifest keys exactly
 
 The Kotlin DER ASN.1 package copied the parity fixture convention and wrote

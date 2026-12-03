@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import pytest
+from _harness import MonkeyPatch, raises
 
 from build_tool import ci_gate_selection
 from build_tool.ci_gate_selection import (
@@ -123,7 +123,7 @@ def test_replays_the_complete_neutral_ci_gate_corpus() -> None:
 
 
 def test_ceiling_is_checked_before_any_glob_call(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: MonkeyPatch,
 ) -> None:
     calls = 0
     original = ci_gate_selection.match_path
@@ -148,7 +148,7 @@ def test_ceiling_is_checked_before_any_glob_call(
     assert result.gates == ()
 
 
-def test_force_bypasses_only_match_work(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_force_bypasses_only_match_work(monkeypatch: MonkeyPatch) -> None:
     def forbidden_match(_pattern: str, _path: str) -> bool:
         raise AssertionError("force must not call the matcher")
 
@@ -166,7 +166,7 @@ def test_force_bypasses_only_match_work(monkeypatch: pytest.MonkeyPatch) -> None
 
 
 def test_package_only_registry_needs_no_path_match(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: MonkeyPatch,
 ) -> None:
     def forbidden_match(_pattern: str, _path: str) -> bool:
         raise AssertionError("a package-only registry has no glob work")
@@ -189,13 +189,13 @@ def test_invalid_registry_and_glob_precede_force() -> None:
             Gate("a_b", "job", "Second.", (), ("src/**",)),
         ),
     )
-    with pytest.raises(ValueError, match="output name"):
+    with raises(ValueError, match="output name"):
         evaluate(SelectionInput(collision, (), (), True))
 
     invalid = Registry(1, (Gate("broken", "job", "Bad class.", (), ("[z-a]",)),))
-    with pytest.raises(ValueError, match="glob"):
+    with raises(ValueError, match="glob"):
         evaluate(SelectionInput(invalid, (), (), True))
 
     surrogate = Registry(1, (Gate("broken", "job", "Bad scalar.", (), ("x/\ud800",)),))
-    with pytest.raises(ValueError, match="glob"):
+    with raises(ValueError, match="glob"):
         evaluate(SelectionInput(surrogate, (), (), True))

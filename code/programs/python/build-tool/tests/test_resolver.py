@@ -6,7 +6,7 @@ import json
 import time
 from pathlib import Path
 
-import pytest
+from _harness import param, parametrize, raises
 
 from build_tool.discovery import Package, discover_packages
 from build_tool.resolver import (
@@ -413,7 +413,7 @@ class TestParseLuaDeps:
         )
         pkg = Package(name="lua/pkg", path=pkg_dir, language="lua")
 
-        with pytest.raises(MetadataEncodingError) as error:
+        with raises(MetadataEncodingError) as error:
             _parse_lua_deps(pkg, {})
 
         assert error.value.code == "METADATA_INVALID_UTF8"
@@ -481,10 +481,10 @@ class TestParseRustDeps:
     the same named case failing.
     """
 
-    @pytest.mark.parametrize(
+    @parametrize(
         ("manifest", "expected"),
         [
-        pytest.param(
+        param(
             (
                 "[dependencies]\n"
                 "a = { path = \"../a\" }\n"
@@ -492,7 +492,7 @@ class TestParseRustDeps:
             ["a"],
             id="top-level inline",
         ),
-        pytest.param(
+        param(
             (
                 "[build-dependencies]\n"
                 "a = { path = \"../a\" }\n"
@@ -500,7 +500,7 @@ class TestParseRustDeps:
             ["a"],
             id="build-dependencies",
         ),
-        pytest.param(
+        param(
             (
                 "[build_dependencies]\n"
                 "a = { path = \"../a\" }\n"
@@ -508,7 +508,7 @@ class TestParseRustDeps:
             ["a"],
             id="legacy build_dependencies",
         ),
-        pytest.param(
+        param(
             (
                 "[target.'cfg(any(target_os = \"linux\", windows))'.dependencies]\n"
                 "a = { path = \"../a\" }\n"
@@ -516,7 +516,7 @@ class TestParseRustDeps:
             ["a"],
             id="quoted cfg target",
         ),
-        pytest.param(
+        param(
             (
                 "[target.x86_64-pc-windows-msvc.build-dependencies]\n"
                 "a = { path = \"../a\" }\n"
@@ -524,7 +524,7 @@ class TestParseRustDeps:
             ["a"],
             id="bare triple target build",
         ),
-        pytest.param(
+        param(
             (
                 "[target.'cfg(unix)'.build_dependencies]\n"
                 "a = { path = \"../a\" }\n"
@@ -532,7 +532,7 @@ class TestParseRustDeps:
             ["a"],
             id="legacy target build",
         ),
-        pytest.param(
+        param(
             (
                 "[ target . 'cfg(unix)' . dependencies ]\n"
                 "a = { path = \"../a\" }\n"
@@ -540,7 +540,7 @@ class TestParseRustDeps:
             ["a"],
             id="spaced header segments",
         ),
-        pytest.param(
+        param(
             (
                 "[\"dependencies\"]\n"
                 "a = { path = \"../a\" }\n"
@@ -548,7 +548,7 @@ class TestParseRustDeps:
             ["a"],
             id="quoted table segment",
         ),
-        pytest.param(
+        param(
             (
                 "[dependencies.a]\n"
                 "version = \"1\"\n"
@@ -557,7 +557,7 @@ class TestParseRustDeps:
             ["a"],
             id="sub-table",
         ),
-        pytest.param(
+        param(
             (
                 "[build-dependencies.x]\n"
                 "package = \"A\"\n"
@@ -566,7 +566,7 @@ class TestParseRustDeps:
             ["a"],
             id="sub-table rename before path",
         ),
-        pytest.param(
+        param(
             (
                 "[target.\"thumbv8m.main-none-eabihf\".dependencies.a]\n"
                 "path = \"../a\"\n"
@@ -574,7 +574,7 @@ class TestParseRustDeps:
             ["a"],
             id="target sub-table, dotted quoted triple",
         ),
-        pytest.param(
+        param(
             (
                 "[dependencies.\"a\"]\n"
                 "path = \"../a\"\n"
@@ -582,7 +582,7 @@ class TestParseRustDeps:
             ["a"],
             id="quoted sub-table key",
         ),
-        pytest.param(
+        param(
             (
                 "[dependencies.a]\n"
                 "version = \"1\"\n"
@@ -590,7 +590,7 @@ class TestParseRustDeps:
             [],
             id="sub-table without path",
         ),
-        pytest.param(
+        param(
             (
                 "[dependencies.a]\n"
                 "path = \"../a\"\n"
@@ -601,7 +601,7 @@ class TestParseRustDeps:
             ["a"],
             id="sub-table first path wins, ended by header",
         ),
-        pytest.param(
+        param(
             (
                 "[dependencies.a]\n"
                 "path = 1\n"
@@ -609,7 +609,7 @@ class TestParseRustDeps:
             [],
             id="sub-table non-string path",
         ),
-        pytest.param(
+        param(
             (
                 "[dependencies.a]\n"
                 "path = \"\"\n"
@@ -617,7 +617,7 @@ class TestParseRustDeps:
             [],
             id="sub-table empty path",
         ),
-        pytest.param(
+        param(
             (
                 "[dependencies.a]\n"
                 "Path = \"../a\"\n"
@@ -625,7 +625,7 @@ class TestParseRustDeps:
             [],
             id="sub-table capitalised Path key",
         ),
-        pytest.param(
+        param(
             (
                 "[dependencies]\n"
                 "x = { package = \"Logic-Gates\", path = \"../g\" }\n"
@@ -633,7 +633,7 @@ class TestParseRustDeps:
             ["logic-gates"],
             id="rename",
         ),
-        pytest.param(
+        param(
             (
                 "[dependencies]\n"
                 "x = { Package = \"y\", path = \"../g\" }\n"
@@ -641,7 +641,7 @@ class TestParseRustDeps:
             ["x"],
             id="capitalised Package is not a rename",
         ),
-        pytest.param(
+        param(
             (
                 "[dependencies]\n"
                 "x = { Path = \"../g\" }\n"
@@ -649,7 +649,7 @@ class TestParseRustDeps:
             [],
             id="capitalised Path is not a path",
         ),
-        pytest.param(
+        param(
             (
                 "[dependencies]\n"
                 "a = { version = \"1\", path = \"../a\" } # b = { path = \"../b\" }\n"
@@ -657,7 +657,7 @@ class TestParseRustDeps:
             ["a"],
             id="version plus path with trailing comment",
         ),
-        pytest.param(
+        param(
             (
                 "[dependencies]\n"
                 "a = { path = \"../a#1\" }\n"
@@ -665,7 +665,7 @@ class TestParseRustDeps:
             ["a"],
             id="hash inside a string is not a comment",
         ),
-        pytest.param(
+        param(
             (
                 "[dependencies]\n"
                 "\"a\" = { path = \"../a\" }\n"
@@ -673,7 +673,7 @@ class TestParseRustDeps:
             ["a"],
             id="quoted entry key",
         ),
-        pytest.param(
+        param(
             (
                 "[dependencies]\n"
                 "a = { version = \"1\", features = [\"path\", \"x\"] }\n"
@@ -682,7 +682,7 @@ class TestParseRustDeps:
             [],
             id="registry entry with path feature",
         ),
-        pytest.param(
+        param(
             (
                 "[dependencies]\n"
                 "a = { x = { path = \"../a\" } }\n"
@@ -690,7 +690,7 @@ class TestParseRustDeps:
             [],
             id="nested table path is not the entry's",
         ),
-        pytest.param(
+        param(
             (
                 "[dependencies]\n"
                 "a = { features = [\"p\", \"q\"], path = \"../a\" }\n"
@@ -698,7 +698,7 @@ class TestParseRustDeps:
             ["a"],
             id="features array commas do not split fields",
         ),
-        pytest.param(
+        param(
             (
                 "[dependencies]\n"
                 "a = { path = \"\" }\n"
@@ -706,7 +706,7 @@ class TestParseRustDeps:
             [],
             id="empty path",
         ),
-        pytest.param(
+        param(
             (
                 "[dependencies]\n"
                 "a = { path = \"../a\", features = [\n"
@@ -717,7 +717,7 @@ class TestParseRustDeps:
             ["a", "b"],
             id="array continued onto later lines",
         ),
-        pytest.param(
+        param(
             (
                 "[dependencies]\n"
                 "a = { path = \"../a\", features = [\n"
@@ -728,7 +728,7 @@ class TestParseRustDeps:
             ["a", "b"],
             id="continuation lines are not headers",
         ),
-        pytest.param(
+        param(
             (
                 "[dependencies]\n"
                 "a = { version = \"1\",\n"
@@ -737,7 +737,7 @@ class TestParseRustDeps:
             ["a"],
             id="braces continued onto later lines",
         ),
-        pytest.param(
+        param(
             (
                 "[dependencies]\n"
                 "a = { path = \"../a\", features = [\n"
@@ -746,7 +746,7 @@ class TestParseRustDeps:
             [],
             id="file ends inside the value",
         ),
-        pytest.param(
+        param(
             (
                 "[dependencies]\n"
                 "a = { path = \"../a\", features = [\n"
@@ -755,7 +755,7 @@ class TestParseRustDeps:
             [],
             id="continued value must end with a brace",
         ),
-        pytest.param(
+        param(
             (
                 "[dependencies]\n"
                 "a.path = \"../a\"\n"
@@ -763,7 +763,7 @@ class TestParseRustDeps:
             [],
             id="dotted key is out of scope",
         ),
-        pytest.param(
+        param(
             (
                 "[dependencies]\n"
                 "# a = { path = \"../a\" }\n"
@@ -771,7 +771,7 @@ class TestParseRustDeps:
             [],
             id="commented-out entry",
         ),
-        pytest.param(
+        param(
             (
                 "[dev-dependencies]\n"
                 "a = { path = \"../a\" }\n"
@@ -781,7 +781,7 @@ class TestParseRustDeps:
             [],
             id="dev-dependencies",
         ),
-        pytest.param(
+        param(
             (
                 "[target.'cfg(unix)'.dev-dependencies]\n"
                 "a = { path = \"../a\" }\n"
@@ -789,7 +789,7 @@ class TestParseRustDeps:
             [],
             id="target dev-dependencies",
         ),
-        pytest.param(
+        param(
             (
                 "[dev-dependencies.a]\n"
                 "path = \"../a\"\n"
@@ -797,7 +797,7 @@ class TestParseRustDeps:
             [],
             id="dev-dependencies sub-table",
         ),
-        pytest.param(
+        param(
             (
                 "[patch.crates-io]\n"
                 "a = { path = \"../a\" }\n"
@@ -809,7 +809,7 @@ class TestParseRustDeps:
             [],
             id="patch, replace, workspace",
         ),
-        pytest.param(
+        param(
             (
                 "[Dependencies]\n"
                 "a = { path = \"../a\" }\n"
@@ -817,7 +817,7 @@ class TestParseRustDeps:
             [],
             id="capitalised table name",
         ),
-        pytest.param(
+        param(
             (
                 "[dependencies.a.features]\n"
                 "path = \"../a\"\n"
@@ -825,7 +825,7 @@ class TestParseRustDeps:
             [],
             id="features sub-table of a dependency",
         ),
-        pytest.param(
+        param(
             (
                 "[target.'cfg(unix)']\n"
                 "a = { path = \"../a\" }\n"
@@ -833,7 +833,7 @@ class TestParseRustDeps:
             [],
             id="target table itself",
         ),
-        pytest.param(
+        param(
             (
                 "[dependencies]\n"
                 "[[bin]]\n"
@@ -842,7 +842,7 @@ class TestParseRustDeps:
             [],
             id="array of tables ends the table",
         ),
-        pytest.param(
+        param(
             (
                 "[dependencies]\n"
                 "[a b]\n"
@@ -851,7 +851,7 @@ class TestParseRustDeps:
             [],
             id="malformed header ends the table",
         ),
-        pytest.param(
+        param(
             (
                 "[dependencies]\n"
                 "[target.'cfg(unix).dependencies]\n"
@@ -860,7 +860,7 @@ class TestParseRustDeps:
             [],
             id="unterminated quoted header ends the table",
         ),
-        pytest.param(
+        param(
             (
                 "\ufeff[dependencies]\r\n"
                 "a = { path = \"../a\" }\r\n"
@@ -868,7 +868,7 @@ class TestParseRustDeps:
             ["a"],
             id="CRLF and BOM",
         ),
-        pytest.param(
+        param(
             (
                 "[dependencies]\n"
                 "a = { path = \"../a\" }\n"
@@ -878,7 +878,7 @@ class TestParseRustDeps:
             ["a", "a"],
             id="union across tables keeps duplicates for the caller",
         ),
-        pytest.param(
+        param(
             (
                 "[dependencies]\n"
                 "a = { \"path\" = \"../a\" }\n"
@@ -886,7 +886,7 @@ class TestParseRustDeps:
             ["a"],
             id="quoted inline path key",
         ),
-        pytest.param(
+        param(
             (
                 "[dependencies]\n"
                 "a = { 'path' = \"../a\" }\n"
@@ -894,7 +894,7 @@ class TestParseRustDeps:
             ["a"],
             id="literal-quoted inline path key",
         ),
-        pytest.param(
+        param(
             (
                 "[dependencies]\n"
                 "x = { \"package\" = \"a\", path = \"../a\" }\n"
@@ -902,7 +902,7 @@ class TestParseRustDeps:
             ["a"],
             id="quoted inline package key renames",
         ),
-        pytest.param(
+        param(
             (
                 "[dependencies]\n"
                 "a = { \"Path\" = \"../a\" }\n"
@@ -910,7 +910,7 @@ class TestParseRustDeps:
             [],
             id="quoted capitalised inline Path key",
         ),
-        pytest.param(
+        param(
             (
                 "[dependencies]\n"
                 "a = { \"pa\\u0074h\" = \"../a\" }\n"
@@ -918,7 +918,7 @@ class TestParseRustDeps:
             [],
             id="escaped inline path key is compared verbatim",
         ),
-        pytest.param(
+        param(
             (
                 "[dependencies]\n"
                 "a = { path.x = \"../a\" }\n"
@@ -926,7 +926,7 @@ class TestParseRustDeps:
             [],
             id="dotted inline field key",
         ),
-        pytest.param(
+        param(
             (
                 "[dependencies.a]\n"
                 "\"path\" = \"../a\"\n"
@@ -934,7 +934,7 @@ class TestParseRustDeps:
             ["a"],
             id="quoted sub-table path key",
         ),
-        pytest.param(
+        param(
             (
                 "[dependencies.x]\n"
                 "'package' = \"a\"\n"
@@ -943,7 +943,7 @@ class TestParseRustDeps:
             ["a"],
             id="quoted sub-table package key",
         ),
-        pytest.param(
+        param(
             (
                 "[dependencies.a]\n"
                 "\"Path\" = \"../a\"\n"
@@ -951,7 +951,7 @@ class TestParseRustDeps:
             [],
             id="quoted capitalised sub-table Path key",
         ),
-        pytest.param(
+        param(
             (
                 "[dependencies]\n"
                 "a = { path = \"../a\", x = \"q [\n"
@@ -960,7 +960,7 @@ class TestParseRustDeps:
             ["a"],
             id="open string continues across the join",
         ),
-        pytest.param(
+        param(
             (
                 "[dependencies]\n"
                 "a = { x = \"q\\\n"
@@ -1070,17 +1070,17 @@ class TestParseRustDeps:
 
         assert _read_cargo_package_name(tmp_path) == "app"
 
-    @pytest.mark.parametrize(
+    @parametrize(
         "entry",
         [
-            pytest.param(
+            param(
                 '[dependencies]\napp-dir = { path = "." }\n', id="directory alias"
             ),
-            pytest.param(
+            param(
                 '[build-dependencies.self]\npackage = "app-crate"\npath = "."\n',
                 id="cargo name via a renamed sub-table",
             ),
-            pytest.param(
+            param(
                 "[target.'cfg(unix)'.dependencies]\napp-crate = { path = \".\" }\n",
                 id="target table",
             ),
@@ -1096,7 +1096,7 @@ class TestParseRustDeps:
         )
         packages = [Package(name="rust/app-dir", path=app, language="rust")]
 
-        with pytest.raises(DependencySelfEdgeError) as error:
+        with raises(DependencySelfEdgeError) as error:
             resolve_dependencies(packages)
 
         assert error.value.code == "DEPENDENCY_SELF_EDGE"
@@ -1188,7 +1188,7 @@ class TestFieldAwareManifestResolution:
             )
         return case, packages
 
-    @pytest.mark.parametrize(
+    @parametrize(
         "fixture_name",
         [
             "resolution-haskell-field-aware.json",
@@ -1215,7 +1215,7 @@ class TestFieldAwareManifestResolution:
             tuple(edge) for edge in case["expected"]["result"]["edges"]
         }
 
-    @pytest.mark.parametrize(
+    @parametrize(
         ("fixture_name", "changed", "unexpected"),
         [
             (

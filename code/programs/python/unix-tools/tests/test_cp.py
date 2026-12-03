@@ -23,7 +23,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-import pytest
+from _harness import CaptureFixture, require_symlink
 
 SPEC_FILE = str(Path(__file__).parent.parent / "cp.json")
 
@@ -227,7 +227,7 @@ class TestOverwriteModes:
 
 
 class TestVerbose:
-    def test_verbose_output(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_verbose_output(self, tmp_path: Path, capsys: CaptureFixture[str]) -> None:
         """With verbose=True, cp prints what it did."""
         src = tmp_path / "source.txt"
         dst = tmp_path / "dest.txt"
@@ -256,6 +256,7 @@ class TestLinkModes:
 
     def test_symbolic_link(self, tmp_path: Path) -> None:
         """With symbolic_link=True, a symlink is created."""
+        require_symlink(tmp_path)
         src = tmp_path / "source.txt"
         dst = tmp_path / "link.txt"
         src.write_text("content")
@@ -320,7 +321,7 @@ class TestCopyDirectory:
         assert copy_directory(str(src_dir), str(dst_dir)) is True
         assert (dst_dir / "b.txt").read_text() == "b"
 
-    def test_copy_verbose(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_copy_verbose(self, tmp_path: Path, capsys: CaptureFixture[str]) -> None:
         """Verbose mode prints what was copied."""
         src_dir = tmp_path / "src"
         src_dir.mkdir()

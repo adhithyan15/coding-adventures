@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`).
 - Added `?` / `? topic` help queries backed by the shared MACSYMA help catalog.
 - Route visible REPL output through `macsyma_runtime.output_text_for(...)`, so
   `ev(expr, display2d)` displays the 2D MACSYMA box layout in interactive and
