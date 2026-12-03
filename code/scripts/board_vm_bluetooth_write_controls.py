@@ -18,6 +18,7 @@ import shutil
 import sys
 import tempfile
 import tomllib
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +36,8 @@ FAIL_MARKER = (
 )
 TIMEOUT_SECONDS = 300
 RUN_SECONDS = 30
+_ACTIVE_RECEIPT_DIR: Path | None = None
+_COMMAND_SEQUENCE = 0
 _MUTANT_OLD = """            if deadline.expired() {
                 self.state.write_flight.abandon_or_discard(flight);
                 return Err(BluetoothTransportError::Link);
@@ -112,9 +115,63 @@ def _checked_run(argv: list[str], cwd: Path, timeout: float, env: dict[str, str]
         "stdout": stdout,
         "stderr": stderr,
     }
+    _persist_command_receipt(receipt)
     if launch_error or timed_out or code != 0:
         raise RuntimeError(f"command failed: {json.dumps(receipt, sort_keys=True)}")
     return stdout, receipt
+
+
+def _write_durable_json(path: Path, value: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    with temporary.open("wb") as stream:
+        stream.write(_json_bytes(value))
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.replace(temporary, path)
+
+
+def _persist_command_receipt(receipt: dict[str, Any]) -> None:
+    global _COMMAND_SEQUENCE
+    if _ACTIVE_RECEIPT_DIR is None:
+        return
+    _COMMAND_SEQUENCE += 1
+    name = Path(receipt["argv"][0]).name or "command"
+    _write_durable_json(
+        _ACTIVE_RECEIPT_DIR / "commands" / f"{_COMMAND_SEQUENCE:03d}-{name}.json",
+        receipt,
+    )
+
+
+def _registry_checksums(
+    metadata: dict[str, Any], lock_bytes: bytes | None = None
+) -> dict[tuple[str, str, str], str]:
+    """Load pinned registry checksums from the exact Cargo.lock for metadata."""
+    if lock_bytes is None:
+        lock_path = Path(metadata["workspace_root"]) / "Cargo.lock"
+        lock_bytes = lock_path.read_bytes()
+    lock = tomllib.loads(lock_bytes.decode("utf-8"))
+    result: dict[tuple[str, str, str], str] = {}
+    for package in lock.get("package", []):
+        source = package.get("source")
+        if not isinstance(source, str) or not source.startswith("registry+"):
+            continue
+        checksum = package.get("checksum")
+        try:
+            valid_checksum = (
+                isinstance(checksum, str)
+                and len(checksum) == 64
+                and len(bytes.fromhex(checksum)) == 32
+            )
+        except ValueError:
+            valid_checksum = False
+        if not valid_checksum:
+            raise RuntimeError(f"registry lock entry lacks a SHA-256 checksum: {package.get('name')} {package.get('version')}")
+        key = (package["name"], package["version"], source)
+        if key in result:
+            raise RuntimeError(f"duplicate registry lock identity: {key}")
+        result[key] = checksum
+    return result
 
 
 def _host_triple(repo: Path) -> tuple[str, dict[str, Any]]:
@@ -165,7 +222,9 @@ def _cargo_metadata(
         raise RuntimeError(f"Cargo metadata emitted invalid JSON: {error}") from error
 
 
-def _selected_graph(metadata: dict[str, Any], target: str) -> dict[str, Any]:
+def _selected_graph(
+    metadata: dict[str, Any], target: str, *, lock_bytes: bytes | None = None
+) -> dict[str, Any]:
     """Return the selected test's resolved closure and normalized package graph."""
     packages = {package["id"]: package for package in metadata["packages"]}
     matches = [package for package in packages.values() if package["name"] == PACKAGE]
@@ -209,6 +268,7 @@ def _selected_graph(metadata: dict[str, Any], target: str) -> dict[str, Any]:
                 pending.append(dependency)
 
     workspace_root = Path(metadata["workspace_root"]).resolve()
+    lock_checksums = _registry_checksums(metadata, lock_bytes)
 
     def identity(package: dict[str, Any]) -> tuple[str, str | None]:
         workspace_path = None
@@ -222,8 +282,17 @@ def _selected_graph(metadata: dict[str, Any], target: str) -> dict[str, Any]:
             normalized_source = f"path:{workspace_path}"
         else:
             normalized_source = source
+        checksum = ""
+        if source is not None:
+            key = (package["name"], package["version"], source)
+            checksum = lock_checksums.get(key, "")
+            if source.startswith("registry+") and not checksum:
+                raise RuntimeError(f"registry package missing from Cargo.lock: {key}")
+            metadata_checksum = package.get("checksum")
+            if metadata_checksum and metadata_checksum != checksum:
+                raise RuntimeError(f"Cargo metadata checksum disagrees with Cargo.lock: {key}")
         return (
-            "|".join((package["name"], package["version"], normalized_source, package.get("checksum") or "")),
+            "|".join((package["name"], package["version"], normalized_source, checksum)),
             workspace_path,
         )
 
@@ -424,7 +493,12 @@ def _cargo_command(copy_source: Path, target_dir: Path, rust_root: Path) -> list
     ]
 
 
-def _artifact_path(stdout: str, target_dir: Path) -> tuple[Path, str]:
+def _artifact_path(
+    stdout: str,
+    target_dir: Path,
+    expected_package_id: str,
+    expected_target: dict[str, Any],
+) -> tuple[Path, str]:
     matches = []
     for line in stdout.splitlines():
         try:
@@ -434,14 +508,22 @@ def _artifact_path(stdout: str, target_dir: Path) -> tuple[Path, str]:
         if event.get("reason") != "compiler-artifact":
             continue
         target = event.get("target", {})
-        if target.get("name") == TEST_TARGET and "test" in target.get("kind", []):
+        if (
+            target.get("name") == TEST_TARGET
+            and target.get("kind") == expected_target["kind"]
+            and target.get("crate_types") == expected_target["crate_types"]
+            and target.get("required-features", []) == expected_target.get("required-features", [])
+            and Path(target.get("src_path", "")).resolve()
+            == Path(expected_target["src_path"]).resolve()
+            and FEATURE in event.get("features", [])
+        ):
             executable = event.get("executable")
             if executable:
                 matches.append((Path(executable).resolve(), event.get("package_id", "")))
     if len(matches) != 1:
         raise RuntimeError(f"expected exactly one {TEST_TARGET} executable artifact, found {len(matches)}")
     executable, package_id = matches[0]
-    if f"#{PACKAGE}@" not in package_id:
+    if package_id != expected_package_id:
         raise RuntimeError(f"Cargo artifact belongs to unexpected package: {package_id}")
     try:
         executable.relative_to(target_dir.resolve())
@@ -456,30 +538,50 @@ def _control_outcome(code: int, stdout: str, launch_error: str | None, timed_out
     """Accept only the exact baseline pass or the named ordinary mutant failure."""
     if timed_out or launch_error or code < 0:
         return False
+    marker_lines = [
+        line for line in stdout.splitlines()
+        if "BVMS58_DEADLINE_EXIT_CONTROL=" in line
+    ]
     if mutant:
-        return (
-            code == 1
-            and stdout.count(FAIL_MARKER) == 1
-            and PASS_MARKER not in stdout
-        )
-    return code == 0 and stdout.count(PASS_MARKER) == 1 and FAIL_MARKER not in stdout
+        return code == 1 and marker_lines == [FAIL_MARKER]
+    return code == 0 and marker_lines == [PASS_MARKER]
 
 
 def _run_control(executable: Path, cwd: Path, mutant: bool) -> dict[str, Any]:
-    code, stdout, stderr, launch_error, timed_out = _run(
-        [str(executable), "--deadline-exit-control"], cwd, RUN_SECONDS
-    )
+    executable_hash = _hash_file(executable)
     receipt = {
         "argv": [str(executable), "--deadline-exit-control"],
         "cwd": str(cwd.resolve()),
+        "executable_sha256_before_execution": executable_hash,
+        "mutant": mutant,
+        "status": "running",
+    }
+    if _ACTIVE_RECEIPT_DIR is not None:
+        _write_durable_json(_ACTIVE_RECEIPT_DIR / f"control-{Path(cwd).name}.json", receipt)
+    code, stdout, stderr, launch_error, timed_out = _run(
+        [str(executable), "--deadline-exit-control"], cwd, RUN_SECONDS
+    )
+    receipt.update({
         "returncode": code,
         "timed_out": timed_out,
         "launch_error": launch_error,
         "stdout": stdout,
         "stderr": stderr,
-        "executable_sha256": _hash_file(executable),
-    }
-    if not _control_outcome(code, stdout, launch_error, timed_out, mutant):
+        "executable_sha256_after_execution": _hash_file(executable),
+        "status": "completed",
+    })
+    binary_unchanged = receipt["executable_sha256_after_execution"] == executable_hash
+    receipt["binary_unchanged_during_execution"] = binary_unchanged
+    if _ACTIVE_RECEIPT_DIR is not None:
+        _write_durable_json(_ACTIVE_RECEIPT_DIR / f"control-{Path(cwd).name}.json", receipt)
+    if (
+        not _control_outcome(code, stdout, launch_error, timed_out, mutant)
+        or any("BVMS58_DEADLINE_EXIT_CONTROL=" in line for line in stderr.splitlines())
+        or not binary_unchanged
+    ):
+        receipt["status"] = "rejected"
+        if _ACTIVE_RECEIPT_DIR is not None:
+            _write_durable_json(_ACTIVE_RECEIPT_DIR / f"control-{Path(cwd).name}.json", receipt)
         raise RuntimeError(f"native control outcome rejected: {json.dumps(receipt, sort_keys=True)}")
     return receipt
 
@@ -511,7 +613,30 @@ def _run_copy(
     argv = _cargo_command(source, target_dir, source / RUST_ROOT_REL)
     env = {"CARGO_TARGET_DIR": str(target_dir), "CARGO_NET_OFFLINE": "true"}
     stdout, cargo_receipt = _checked_run(argv, source, TIMEOUT_SECONDS, env)
-    executable, package_id = _artifact_path(stdout, target_dir)
+    root_packages = [package for package in metadata["packages"] if package["name"] == PACKAGE]
+    if len(root_packages) != 1:
+        raise RuntimeError("copy metadata does not contain exactly one Bluetooth package")
+    package = root_packages[0]
+    target_rows = [
+        item for item in package["targets"]
+        if item["name"] == TEST_TARGET and "test" in item["kind"]
+    ]
+    if len(target_rows) != 1 or target_rows[0].get("required-features", []) != [FEATURE]:
+        raise RuntimeError("copy metadata selected target/features do not match the approved gate")
+    target_info = target_rows[0]
+    executable, package_id = _artifact_path(stdout, target_dir, package["id"], target_info)
+    binary_hash = _hash_file(executable)
+    if _ACTIVE_RECEIPT_DIR is not None:
+        _write_durable_json(
+            _ACTIVE_RECEIPT_DIR / f"artifact-{name}.json",
+            {
+                "package_id": package_id,
+                "target": target_info,
+                "feature_argument": FEATURE,
+                "path": str(executable),
+                "sha256_before_execution": binary_hash,
+            },
+        )
     control = _run_control(executable, source, mutant)
     return {
         "name": name,
@@ -524,7 +649,7 @@ def _run_copy(
         "build_command": cargo_receipt,
         "artifact_package_id": package_id,
         "artifact_path": str(executable),
-        "artifact_sha256": _hash_file(executable),
+        "artifact_sha256_before_execution": binary_hash,
         "control": control,
     }
 
@@ -550,7 +675,7 @@ def _refresh_copy_manifest(copy_info: dict[str, Any]) -> None:
     copy_info["source_manifest"] = _tree_manifest(source)
 
 
-def run_gate(repo: Path) -> dict[str, Any]:
+def _run_gate(repo: Path, receipt_dir: Path, temp_root: Path) -> dict[str, Any]:
     rust_root = repo / RUST_ROOT_REL
     target, rustc_receipt = _host_triple(repo)
     if not target.endswith("-apple-darwin"):
@@ -588,46 +713,65 @@ def run_gate(repo: Path) -> dict[str, Any]:
         ) if path.is_file()
     )
     checkout_hashes_before = {path.relative_to(repo).as_posix(): _hash_file(path) for path in checkout_inputs}
+    _write_durable_json(
+        receipt_dir / "canonical-source-inputs-before.json",
+        {
+            "selected_graph": graph,
+            "source_closure_tree_sha256": closure_sources,
+            "manifest_support_tree_sha256": manifest_support_sources,
+            "cargo_workspace_manifest_sha256": workspace_manifest_hash,
+            "cargo_lock_sha256": _sha256(lock_bytes),
+            "checkout_input_sha256": checkout_hashes_before,
+            "checkout_status": checkout_status_before,
+            "mutant_source_sha256": source_hash_before,
+        },
+    )
 
-    receipt_dir = repo / ".tools/receipts/board-vm-bluetooth-write-controls"
-    receipt_dir.mkdir(parents=True, exist_ok=True)
     receipt_file = receipt_dir / "latest.json"
     canonical_metadata_path = receipt_dir / "metadata-canonical.json"
     canonical_metadata_path.write_bytes(_json_bytes(metadata))
     cargo_version, cargo_version_receipt = _checked_run(["cargo", "--version"], repo, 20)
-    with tempfile.TemporaryDirectory(prefix="bvms58-write-controls-") as temporary:
-        temp_root = Path(temporary).resolve()
-        baseline_copy = _copy_closure(
-            repo, temp_root / "baseline", copied_package_roots, rust_root, lock_bytes, False
-        )
-        baseline_source = Path(baseline_copy["source_root"])
-        normalized_metadata, lock_normalization = _cargo_metadata(
-            baseline_source, baseline_source / RUST_ROOT_REL, target, locked=False, offline=False
-        )
-        normalized_graph = _selected_graph(normalized_metadata, target)
-        if normalized_graph != graph:
-            raise RuntimeError("offline lock normalization changed the selected canonical Cargo graph")
-        normalized_lock = (baseline_source / RUST_ROOT_REL / "Cargo.lock").read_bytes()
-        normalized_lock_receipt = receipt_dir / "normalized-Cargo.lock"
-        normalized_lock_receipt.write_bytes(normalized_lock)
-        _refresh_copy_manifest(baseline_copy)
-        fetch_argv = [
-            "cargo", "fetch", "--manifest-path", str(baseline_source / RUST_ROOT_REL / "Cargo.toml"),
-            "--locked", "--target", target,
-        ]
-        _fetch_output, fetch_receipt = _checked_run(fetch_argv, baseline_source, TIMEOUT_SECONDS)
-        mutant_copy = _copy_closure(
-            repo, temp_root / "mutant", copied_package_roots, rust_root, normalized_lock, True
-        )
-        _refresh_copy_manifest(mutant_copy)
-        baseline = _run_copy(repo, temp_root, "baseline", baseline_copy, False, graph, receipt_dir)
-        mutant = _run_copy(repo, temp_root, "mutant", mutant_copy, True, graph, receipt_dir)
-        _verify_copy_pair(baseline, mutant)
-        expected_source_trees = closure_sources | manifest_support_sources
-        if baseline["copy"]["package_tree_sha256"] != {
-            path.relative_to(rust_root).as_posix(): expected_source_trees[str(path)] for path in copied_package_roots
-        }:
-            raise RuntimeError("baseline source-copy package tree hashes differ from canonical inputs")
+    baseline_copy = _copy_closure(
+        repo, temp_root / "baseline", copied_package_roots, rust_root, lock_bytes, False
+    )
+    _write_durable_json(
+        receipt_dir / "source-manifest-baseline-before-build.json",
+        baseline_copy["source_manifest"],
+    )
+    baseline_source = Path(baseline_copy["source_root"])
+    normalized_metadata, lock_normalization = _cargo_metadata(
+        baseline_source, baseline_source / RUST_ROOT_REL, target, locked=False, offline=False
+    )
+    normalized_graph = _selected_graph(normalized_metadata, target)
+    if normalized_graph != graph:
+        raise RuntimeError("copy lock normalization changed the canonical selected Cargo graph")
+    normalized_lock = (baseline_source / RUST_ROOT_REL / "Cargo.lock").read_bytes()
+    canonical_registry_pins = _registry_checksums(metadata, lock_bytes)
+    normalized_registry_pins = _registry_checksums(normalized_metadata, normalized_lock)
+    normalized_lock_receipt = receipt_dir / "normalized-Cargo.lock"
+    normalized_lock_receipt.write_bytes(normalized_lock)
+    _refresh_copy_manifest(baseline_copy)
+    fetch_argv = [
+        "cargo", "fetch", "--manifest-path", str(baseline_source / RUST_ROOT_REL / "Cargo.toml"),
+        "--locked", "--target", target,
+    ]
+    _fetch_output, fetch_receipt = _checked_run(fetch_argv, baseline_source, TIMEOUT_SECONDS)
+    mutant_copy = _copy_closure(
+        repo, temp_root / "mutant", copied_package_roots, rust_root, normalized_lock, True
+    )
+    _refresh_copy_manifest(mutant_copy)
+    _write_durable_json(
+        receipt_dir / "source-manifest-mutant-before-build.json",
+        mutant_copy["source_manifest"],
+    )
+    baseline = _run_copy(repo, temp_root, "baseline", baseline_copy, False, graph, receipt_dir)
+    mutant = _run_copy(repo, temp_root, "mutant", mutant_copy, True, graph, receipt_dir)
+    _verify_copy_pair(baseline, mutant)
+    expected_source_trees = closure_sources | manifest_support_sources
+    if baseline["copy"]["package_tree_sha256"] != {
+        path.relative_to(rust_root).as_posix(): expected_source_trees[str(path)] for path in copied_package_roots
+    }:
+        raise RuntimeError("baseline source-copy package tree hashes differ from canonical inputs")
 
     source_hash_after = _hash_file(source_file)
     checkout_status_after, checkout_status_sha256_after = _candidate_status(repo)
@@ -645,6 +789,16 @@ def run_gate(repo: Path) -> dict[str, Any]:
         or checkout_status_after != checkout_status_before
     ):
         raise RuntimeError("candidate Cargo/source inputs changed during isolated controls")
+    _write_durable_json(
+        receipt_dir / "canonical-source-inputs-after.json",
+        {
+            "source_closure_tree_sha256": closure_sources_after,
+            "manifest_support_tree_sha256": manifest_support_after,
+            "checkout_input_sha256": checkout_hashes_after,
+            "checkout_status": checkout_status_after,
+            "mutant_source_sha256": source_hash_after,
+        },
+    )
     receipt = {
         "schema": "BVMS58-native-waiter-control-v1",
         "status": "PASS",
@@ -654,13 +808,23 @@ def run_gate(repo: Path) -> dict[str, Any]:
             "cargo_version_command": cargo_version_receipt,
         },
         "cargo_metadata_command": metadata_receipt,
-        "offline_lock_normalization_command": lock_normalization,
+        "lock_normalization_command": lock_normalization,
         "dependency_fetch_command": fetch_receipt,
         "selected_graph": graph,
         "canonical_source_trees": closure_sources,
         "cargo_manifest_support_trees": manifest_support_sources,
         "canonical_lock_sha256": _sha256(lock_bytes),
         "normalized_copy_lock_sha256": baseline["copy"]["normalized_lock_sha256"],
+        "canonical_lock_registry_pin_count": len(canonical_registry_pins),
+        "canonical_lock_registry_pins_sha256": _sha256(_json_bytes(sorted((list(key), value) for key, value in canonical_registry_pins.items()))),
+        "normalized_lock_registry_pin_count": len(normalized_registry_pins),
+        "normalized_lock_registry_pins_sha256": _sha256(_json_bytes(sorted((list(key), value) for key, value in normalized_registry_pins.items()))),
+        "reachable_registry_package_count": sum(
+            "|registry+" in row["identity"] for row in graph["packages"]
+        ),
+        "reachable_registry_packages": [
+            row["identity"] for row in graph["packages"] if "|registry+" in row["identity"]
+        ],
         "normalized_copy_lock_path": str(normalized_lock_receipt.resolve()),
         "canonical_workspace_manifest_sha256": workspace_manifest_hash,
         "candidate_checkout_inputs_before": checkout_hashes_before,
@@ -675,6 +839,43 @@ def run_gate(repo: Path) -> dict[str, Any]:
     }
     receipt_file.write_bytes(_json_bytes(receipt))
     return {"receipt": str(receipt_file), "graph_packages": len(graph["packages"]), "target": target}
+
+
+def run_gate(repo: Path) -> dict[str, Any]:
+    """Run one durable attempt; keep command evidence even if a stage fails."""
+    global _ACTIVE_RECEIPT_DIR, _COMMAND_SEQUENCE
+    attempt = uuid.uuid4().hex
+    receipt_dir = repo / ".tools/receipts/board-vm-bluetooth-write-controls" / f"run-{attempt}"
+    receipt_dir.mkdir(parents=True, exist_ok=False)
+    _ACTIVE_RECEIPT_DIR = receipt_dir
+    _COMMAND_SEQUENCE = 0
+    initial = {
+        "status": "running",
+        "attempt": attempt,
+        "candidate_head": "unknown",
+        "candidate_source_sha256": "unknown",
+    }
+    try:
+        head, _head_receipt = _checked_run(["git", "rev-parse", "HEAD"], repo, 20)
+        source_hash = _hash_file(repo / MUTANT_REL)
+        initial.update({"candidate_head": head.strip(), "candidate_source_sha256": source_hash})
+        _write_durable_json(receipt_dir / "run-state.json", initial)
+        with tempfile.TemporaryDirectory(prefix="owned-temp-", dir=receipt_dir) as temporary:
+            try:
+                result = _run_gate(repo, receipt_dir, Path(temporary).resolve())
+            except Exception as error:
+                initial.update({"status": "failed", "error_type": type(error).__name__, "error": str(error)})
+                _write_durable_json(receipt_dir / "run-state.json", initial)
+                raise
+            initial.update({"status": "pass", "result": result})
+            _write_durable_json(receipt_dir / "run-state.json", initial)
+            return result
+    except Exception as error:
+        initial.update({"status": "failed", "error_type": type(error).__name__, "error": str(error)})
+        _write_durable_json(receipt_dir / "run-state.json", initial)
+        raise
+    finally:
+        _ACTIVE_RECEIPT_DIR = None
 
 
 def main() -> int:

@@ -152,6 +152,7 @@ func TestGameClockInputsSelectRustConsumerAndGlobalWarrantChecker(t *testing.T) 
 		// selects the generator too, and a consumer missing from discovery is a hard error
 		{Name: "rust/warrant-corpus-gen", Language: "rust"},
 		{Name: "python/warrant-oracle", Language: "python"},
+		{Name: "rust/board-vm-bluetooth", Language: "rust"},
 		{Name: "go/warrant-corpus", Language: "go"},
 		{Name: "go/build-tool", Language: "go"},
 	}
@@ -235,6 +236,7 @@ func TestGameInputFrameV1SelectsRustAndTypeScriptConsumers(t *testing.T) {
 		{Name: "rust/fixed-point", Language: "rust"},
 		{Name: "rust/ca-assurance-report", Language: "rust"},
 		{Name: "rust/warrant-ir", Language: "rust"},
+		{Name: "rust/board-vm-bluetooth", Language: "rust"},
 		{Name: "typescript/game-input-frame", Language: "typescript"},
 	}
 	for _, changed := range typescriptGameInputFrameInputs {
@@ -3707,6 +3709,7 @@ func TestRepositoryInputConsumersPlan(t *testing.T) {
 func TestFixedPointInputConsumersSelectExactRustReaders(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "rust/fixed-point", Language: "rust"},
+		{Name: "rust/board-vm-bluetooth", Language: "rust"},
 		{Name: "rust/game-clock", Language: "rust"},
 		{Name: "rust/ca-assurance-report", Language: "rust"},
 		{Name: "rust/warrant-ir", Language: "rust"},
@@ -3717,6 +3720,7 @@ func TestFixedPointInputConsumersSelectExactRustReaders(t *testing.T) {
 		want := map[string]bool{"rust/fixed-point": true}
 		switch input {
 		case ".cargo/config.toml", "code/packages/rust/.cargo/config.toml", "code/packages/rust/Cargo.toml", "code/packages/rust/Cargo.lock":
+			want["rust/board-vm-bluetooth"] = true
 			want["rust/game-clock"] = true
 			want["rust/ca-assurance-report"] = true
 			want["rust/warrant-ir"] = true

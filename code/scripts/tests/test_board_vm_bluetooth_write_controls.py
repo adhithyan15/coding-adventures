@@ -3,13 +3,17 @@
 
 from __future__ import annotations
 
+import importlib
 import json
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+gate = importlib.import_module("board_vm_bluetooth_write_controls")
 
 from board_vm_bluetooth_write_controls import (
     _MUTANT_NEW,
@@ -29,6 +33,21 @@ from board_vm_bluetooth_write_controls import (
 
 
 class DeadlineControlTests(unittest.TestCase):
+    def test_failed_command_is_durably_recorded_before_error(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            receipt_root = Path(temp)
+            with (
+                mock.patch.object(gate, "_ACTIVE_RECEIPT_DIR", receipt_root),
+                mock.patch.object(gate, "_COMMAND_SEQUENCE", 0),
+                mock.patch.object(gate, "_run", return_value=(17, "raw stdout", "raw stderr", None, False)),
+                self.assertRaises(RuntimeError),
+            ):
+                gate._checked_run(["cargo", "test"], Path(temp), 1)
+            receipt = json.loads((receipt_root / "commands/001-cargo.json").read_text())
+            self.assertEqual(receipt["returncode"], 17)
+            self.assertEqual(receipt["stdout"], "raw stdout")
+            self.assertEqual(receipt["stderr"], "raw stderr")
+
     def test_only_named_exit_one_is_accepted_for_mutant(self) -> None:
         self.assertTrue(_control_outcome(1, FAIL_MARKER + "\n", None, False, True))
         for args in (
@@ -36,6 +55,10 @@ class DeadlineControlTests(unittest.TestCase):
             (1, FAIL_MARKER, None, True, True),
             (-9, FAIL_MARKER, None, False, True),
             (1, FAIL_MARKER + "\n" + PASS_MARKER, None, False, True),
+            (1, FAIL_MARKER + " trailing text", None, False, True),
+            (1, "prefix " + FAIL_MARKER, None, False, True),
+            (1, FAIL_MARKER + "\nBVMS58_DEADLINE_EXIT_CONTROL=FAIL other", None, False, True),
+            (1, FAIL_MARKER + "\nprefix " + PASS_MARKER, None, False, True),
             (1, "unrelated assertion failed", None, False, True),
             (1, FAIL_MARKER, "launch failed", False, True),
         ):
@@ -130,7 +153,7 @@ class DeadlineControlTests(unittest.TestCase):
                 package(dev_id, "not-in-closure", dev_manifest, "not_in_closure", "lib"),
                 package(transitive_dev_id, "transitive-test-only", transitive_dev_manifest, "transitive_test_only", "lib"),
                 dict(package(registry_id, "serde", "/registry/serde/Cargo.toml", "serde", "lib"),
-                     version="1.0.0", source="registry+https://github.com/rust-lang/crates.io-index", checksum="deadbeef"),
+                     version="1.0.0", source="registry+https://github.com/rust-lang/crates.io-index", checksum=None),
             ],
             "resolve": {"nodes": [
                 {
@@ -153,18 +176,33 @@ class DeadlineControlTests(unittest.TestCase):
                 {"id": registry_id, "features": ["default"], "deps": []},
             ]},
         }
-        graph = _selected_graph(metadata, "aarch64-apple-darwin")
+        checksum_a = "a" * 64
+        lock_a = (
+            'version = 4\n\n[[package]]\nname = "serde"\nversion = "1.0.0"\n'
+            'source = "registry+https://github.com/rust-lang/crates.io-index"\n'
+            f'checksum = "{checksum_a}"\n'
+        ).encode()
+        graph = _selected_graph(metadata, "aarch64-apple-darwin", lock_bytes=lock_a)
         identities = {row["identity"] for row in graph["packages"]}
         self.assertEqual(len(identities), 4)
         self.assertIn("board-vm-client|0.1.0|path:board-vm-client|", identities)
         self.assertIn("board-vm-bluetooth|0.1.0|path:board-vm-bluetooth|", identities)
         self.assertIn("not-in-closure|0.1.0|path:not-in-closure|", identities)
         self.assertIn(
-            "serde|1.0.0|registry+https://github.com/rust-lang/crates.io-index|deadbeef",
+            f"serde|1.0.0|registry+https://github.com/rust-lang/crates.io-index|{checksum_a}",
             identities,
         )
         self.assertNotIn("transitive-test-only|0.1.0|path:transitive-test-only|", identities)
         self.assertEqual(graph["selected_test"]["name"], TEST_TARGET)
+        checksum_b = "b" * 64
+        lock_b = lock_a.replace(checksum_a.encode(), checksum_b.encode())
+        changed_graph = _selected_graph(metadata, "aarch64-apple-darwin", lock_bytes=lock_b)
+        self.assertNotEqual(graph, changed_graph)
+        with self.assertRaises(RuntimeError):
+            _selected_graph(metadata, "aarch64-apple-darwin", lock_bytes=b"version = 4\n")
+        lock_without_checksum = lock_a.replace(f'checksum = "{checksum_a}"\n'.encode(), b"")
+        with self.assertRaisesRegex(RuntimeError, "lacks a SHA-256 checksum"):
+            _selected_graph(metadata, "aarch64-apple-darwin", lock_bytes=lock_without_checksum)
 
     def test_artifact_must_be_unique_and_inside_owned_target(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
@@ -172,20 +210,35 @@ class DeadlineControlTests(unittest.TestCase):
             executable = target / "debug/deps/macos_no_radio-test"
             executable.parent.mkdir(parents=True)
             executable.write_bytes(b"native executable stand-in")
+            package_id = "path+file:///tmp/owned-copy/board-vm-bluetooth#0.1.0"
+            expected_target = {
+                "name": TEST_TARGET,
+                "kind": ["test"],
+                "crate_types": ["bin"],
+                "required-features": ["macos-no-radio-tests"],
+                "src_path": str(Path(temp) / "owned-copy/tests/macos_no_radio.rs"),
+            }
             event = {
                 "reason": "compiler-artifact",
-                "package_id": "path+file:///copy#board-vm-bluetooth@0.1.0",
-                "target": {"name": TEST_TARGET, "kind": ["test"]},
+                "package_id": package_id,
+                "target": expected_target,
+                "features": ["macos-no-radio-tests"],
                 "executable": str(executable),
             }
-            path, package_id = _artifact_path(json.dumps(event), target)
+            path, reported_id = _artifact_path(json.dumps(event), target, package_id, expected_target)
             self.assertEqual(path, executable.resolve())
-            self.assertIn(PACKAGE, package_id)
+            self.assertEqual(reported_id, package_id)
             with self.assertRaises(RuntimeError):
-                _artifact_path(json.dumps(event) + "\n" + json.dumps(event), target)
+                _artifact_path(json.dumps(event) + "\n" + json.dumps(event), target, package_id, expected_target)
             outside = dict(event, executable=str(Path(temp) / "outside"))
             with self.assertRaises(RuntimeError):
-                _artifact_path(json.dumps(outside), target)
+                _artifact_path(json.dumps(outside), target, package_id, expected_target)
+            wrong_package = dict(event, package_id="path+file:///copy#0.2.0")
+            with self.assertRaises(RuntimeError):
+                _artifact_path(json.dumps(wrong_package), target, package_id, expected_target)
+            wrong_feature = dict(event, features=[])
+            with self.assertRaises(RuntimeError):
+                _artifact_path(json.dumps(wrong_feature), target, package_id, expected_target)
 
 
 if __name__ == "__main__":

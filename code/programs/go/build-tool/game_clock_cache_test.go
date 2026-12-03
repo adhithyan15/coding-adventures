@@ -26,6 +26,7 @@ func writeGameClockCacheFixture(t *testing.T) (string, discovery.Package, *direc
 	root := t.TempDir()
 	repositoryRoot := toolchainFixtureRepoRoot(t)
 	copyFixedPointReaderInputs(t, repositoryRoot, root)
+	ensureBoardVMBluetoothFixturePackage(t, root)
 	for _, input := range gameClockInputPaths {
 		original, err := os.ReadFile(filepath.Join(repositoryRoot, filepath.FromSlash(input)))
 		if err != nil {

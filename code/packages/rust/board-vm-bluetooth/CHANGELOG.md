@@ -22,7 +22,11 @@
   baseline and waiter-transition mutant copies, then executes the public
   `io_ms = 0` timeout/late-success sequence against both binaries. Linux emits
   an explicit skip; native Mac execution is still required for the runtime
-  claim.
+  claim. The gate matches Cargo artifact IDs against the same copy's metadata,
+  binds reachable registry identities to lockfile checksums, and durably saves
+  source, command, and binary-hash receipts before its temporary copies are
+  removed. Go package inputs include the controller's Cargo workspace, lock,
+  configuration, BUILD selector, Python checks, and shared process supervisor.
 - Bound queued CoreBluetooth notifications to 4,096 bytes per item, 4,096
   queued bytes, and 4,096 items per link. Notifications from an unselected
   peripheral or characteristic are ignored, and admission limits are checked
