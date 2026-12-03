@@ -1,5 +1,6 @@
-### Add eight more portfolio blog posts (B9–B15, B17)
+### Add nine more portfolio blog posts (B9–B15, B17, and an adopted article)
 
+- Added "Agent engineering from first principles" (2026-11-30), adopted from #20577, rewritten in the series voice with the AI-authorship note and fact-checked; its dead link to a dropped spec became primary sources.
 - Added eight posts to `code/sites/blog/data/`, dated 2026-12-10 to 2026-12-17:
   - evidence that computes itself (Warrant);
   - a proof checker small enough to trust (`lean-kernel`/`pif-check`);

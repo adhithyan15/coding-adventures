@@ -1,6 +1,6 @@
 -- Generated from the reviewed language source-input registry.
 -- Reviewed package-data projection; tests check the full registry and digest.
-return { digest = "56e64c63122eb864210598a183eb162be299b2935557bca2ee7567989664d4a0", data = {
+return { digest = "98fa1731c59c6eb9ba5b1e2810fd3be5f2d7c93dd4a67d7e1cec9c408649ea26", data = {
   ["languages"] = {
     {
       ["case_alias_groups"] = {
@@ -1639,6 +1639,7 @@ return { digest = "56e64c63122eb864210598a183eb162be299b2935557bca2ee7567989664d
             "data/.2026-05-08-capability-typed-stages.md.id.json",
             "data/.2026-05-12-why-forme.md.id.json",
             "data/.2026-05-15-hello-forme.md.id.json",
+            "data/.2026-11-30-agent-engineering-from-first-principles.md.id.json",
             "data/.2026-12-01-why-we-wrote-our-own-build-tool.md.id.json",
             "data/.2026-12-02-ways-our-build-tool-failed-us.md.id.json",
             "data/.2026-12-03-swapping-the-engine-kiln.md.id.json",
@@ -1659,6 +1660,7 @@ return { digest = "56e64c63122eb864210598a183eb162be299b2935557bca2ee7567989664d
             "data/2026-05-08-capability-typed-stages.md",
             "data/2026-05-12-why-forme.md",
             "data/2026-05-15-hello-forme.md",
+            "data/2026-11-30-agent-engineering-from-first-principles.md",
             "data/2026-12-01-why-we-wrote-our-own-build-tool.md",
             "data/2026-12-02-ways-our-build-tool-failed-us.md",
             "data/2026-12-03-swapping-the-engine-kiln.md",
