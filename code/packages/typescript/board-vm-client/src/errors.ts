@@ -32,4 +32,3 @@ export class BoardVmError extends Error {
     this.name = "BoardVmError";
   }
 }
-
