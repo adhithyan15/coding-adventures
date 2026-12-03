@@ -202,8 +202,20 @@ blocking. If `BUILD` is a declared input, reuse its frozen copy; never reopen
 it for execution. A resolved file that disappears or changes identity while
 read is an error. Traversal, links in any component, non-regular files,
 FIFOs, handle-identity changes, and invalid UTF-8/control path bytes fail
-closed. Limits are 4,096 distinct input files, 16 MiB per file, and 256 MiB
-total frozen input bytes.
+closed. Native execution inventory also has metadata admission limits,
+independent of selected-input limits: at most 1,048,576 encountered entries,
+128 MiB cumulative full-relative-path bytes, and 128 components per relative
+path. Enumerate directory names in batches of at most 128. Charge each raw
+encountered entry and its prospective full relative path before joining or
+storing the path, applying ignore filters, or descending into it. Exceeding
+any metadata limit refuses the native input admission without returning a
+partial inventory or entering a tool. Existing `.git` and ignored-directory
+pruning semantics remain unchanged; entries encountered before pruning count
+toward the limits. Admitted inventories preserve N1 file listing, ordering,
+matching, and boundary behavior. The 128 MiB path budget bounds the total
+relative-path metadata retained or considered during one inventory; it does
+not change the 4,096 distinct selected input file, 16 MiB per file, or 256 MiB
+total frozen input byte limits.
 
 Build and test use distinct, fresh workspaces outside the checkout. Each
 workspace contains only the target package's inputs for that phase, copied as
