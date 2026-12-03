@@ -31,13 +31,23 @@ def expected_tables() -> dict[str, bytes]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="refuse stale or missing fixture bytes")
+    parser.add_argument(
+        "--fixture-dir",
+        type=Path,
+        default=FIXTURE_DIR,
+        help="directory to check or write (defaults to this fixture directory)",
+    )
     args = parser.parse_args()
     failed = False
     for name, expected in expected_tables().items():
-        path = FIXTURE_DIR / name
+        path = args.fixture_dir / name
         digest = hashlib.sha256(expected).hexdigest()
         if args.check:
-            if not path.is_file() or path.read_bytes() != expected:
+            try:
+                actual = path.read_bytes() if path.is_file() and not path.is_symlink() else None
+            except OSError:
+                actual = None
+            if actual != expected:
                 print(f"stale or missing fixture: {path}")
                 failed = True
             else:

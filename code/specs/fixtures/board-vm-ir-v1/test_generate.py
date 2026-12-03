@@ -3,6 +3,9 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
+import subprocess
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -14,6 +17,14 @@ SPEC.loader.exec_module(GENERATOR)
 
 
 class FixtureGeneratorTests(unittest.TestCase):
+    def run_entrypoint(self, directory: Path) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, str(SCRIPT), "--check", "--fixture-dir", str(directory)],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+
     def test_call_domains_have_exact_rows_and_pins(self) -> None:
         expected = {
             "call-u8.tfv": (256, "b002d7963c83a627a99bb3f2678ed4cab97f1fcd955ee98460e72557a034cf6b"),
@@ -46,6 +57,47 @@ class FixtureGeneratorTests(unittest.TestCase):
         for name, expected in GENERATOR.expected_tables().items():
             with self.subTest(name=name):
                 self.assertEqual((GENERATOR.FIXTURE_DIR / name).read_bytes(), expected)
+
+    def test_entrypoint_check_refuses_a_missing_table_without_creating_it(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="board-vm-ir-fixture-check-") as temporary:
+            directory = Path(temporary)
+            for name, expected in GENERATOR.expected_tables().items():
+                (directory / name).write_bytes(expected)
+            missing = directory / "call-u8.tfv"
+            missing.unlink()
+            preserved = (directory / "call-u16.tfv").read_bytes()
+
+            result = self.run_entrypoint(directory)
+
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertIn("stale or missing fixture", result.stdout)
+            self.assertFalse(missing.exists(), "--check must not repair a missing table")
+            self.assertEqual((directory / "call-u16.tfv").read_bytes(), preserved)
+
+    def test_entrypoint_check_refuses_truncated_duplicated_and_corrupt_rows_without_repair(self) -> None:
+        cases = {
+            "truncated": lambda data: b"\n".join(data.splitlines()[:-1]) + b"\n",
+            "duplicated": lambda data: data + data.splitlines()[-1] + b"\n",
+            "corrupt": lambda data: data.replace(b"call-0 ", b"call-9 ", 1),
+        }
+        expected = GENERATOR.expected_tables()["call-u8.tfv"]
+        for label, mutate in cases.items():
+            with self.subTest(case=label), tempfile.TemporaryDirectory(prefix="board-vm-ir-fixture-check-") as temporary:
+                directory = Path(temporary)
+                for name, content in GENERATOR.expected_tables().items():
+                    (directory / name).write_bytes(content)
+                damaged = mutate(expected)
+                self.assertNotEqual(damaged, expected)
+                fixture = directory / "call-u8.tfv"
+                fixture.write_bytes(damaged)
+                preserved_u16 = (directory / "call-u16.tfv").read_bytes()
+
+                result = self.run_entrypoint(directory)
+
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn("stale or missing fixture", result.stdout)
+                self.assertEqual(fixture.read_bytes(), damaged, "--check must not overwrite corrupt rows")
+                self.assertEqual((directory / "call-u16.tfv").read_bytes(), preserved_u16)
 
 
 if __name__ == "__main__":
