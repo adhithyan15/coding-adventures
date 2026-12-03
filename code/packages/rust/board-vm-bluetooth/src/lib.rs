@@ -2473,6 +2473,28 @@ Device 22-33-44-55-66-77 (public)
     }
 
     #[test]
+    fn rfcomm_transport_sends_and_receives_separate_public_frames() {
+        let endpoint = parse_rfcomm_endpoint("btspp://ESP32-BoardVM:3").unwrap();
+        let request = [0x61, 0x62];
+        let response = [0x71, 0x72, 0x73];
+        let mut response_wire = [0u8; 16];
+        let response_wire_len = encode_wire_frame(&response, &mut response_wire).unwrap();
+        let stream = FakeRfcommStream::new(response_wire[..response_wire_len].to_vec());
+        let mut transport = BoardRfcommTransport::<_, 32>::from_stream(endpoint, stream);
+
+        let request_wire_len = transport.send_raw_frame(&request).unwrap();
+        let mut raw_out = [0u8; 8];
+        let response_len = transport.receive_raw_frame(&mut raw_out).unwrap();
+        let stream = transport.into_inner();
+        let mut decoded_request = [0u8; 8];
+        let decoded_request_len =
+            decode_wire_frame(&stream.written[..request_wire_len], &mut decoded_request).unwrap();
+
+        assert_eq!(&decoded_request[..decoded_request_len], request);
+        assert_eq!(&raw_out[..response_len], response);
+    }
+
+    #[test]
     fn rfcomm_raw_transport_maps_frame_overflow_to_response_too_large() {
         let endpoint = parse_rfcomm_endpoint("btspp://ESP32-BoardVM:3").unwrap();
         let stream = FakeRfcommStream::new(vec![0x11, 0x22, 0x33, 0x44]);
