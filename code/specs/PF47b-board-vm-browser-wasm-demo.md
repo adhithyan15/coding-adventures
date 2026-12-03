@@ -3,6 +3,7 @@
 - **Status:** Proposed contract; no browser adapter, portfolio page, or WASM artifact is implemented by this specification.
 - **Stable work item:** PF-047b in portfolio epic #20869. PF-047a (`sim://`) is already implemented; this is a separate browser presentation of the same in-process board.
 - **Priority:** Independent design work. Board VM runtime reset, handle ownership, and protocol correctness remain ahead of the demo in implementation priority.
+- **Implementation prerequisite:** reviewed and merged BVMS00C runtime reset/owned-handle cleanup (#20891). The demo MUST prove that STOP causes the real `FakeHal` to record GPIO close events; a zero `open_handles` report alone is not cleanup evidence.
 
 ## 1. Purpose and boundary
 
@@ -45,17 +46,20 @@ BrowserBoard::reset() -> Result<(), DemoError>
 ```
 
 `new` owns `LoopbackBoard<512, 8, 8>` behind a `RawFrameTransport` adapter and
-the real `BoardVmClient`. It performs HELLO and CAPS through that client and
-checks the returned descriptor against the loopback board expected by this
-demo. It does not open a socket or consult browser APIs.
+the real `BoardVmClient<_, 256, 768, 768>`. It performs HELLO and CAPS through
+that client and checks the returned descriptor against the loopback board
+expected by this demo. It does not open a socket or consult browser APIs.
 
 `run_blink` accepts only budgets from 1 through 1,000 instructions. It uses
-the existing `BlinkProgram::onboard_led()` module writer, uploads the result
-through BVM01, sends RUN with the requested bounded budget, then sends STOP
-before returning. The upper bound is a deterministic VM instruction limit,
-not a wall-clock guarantee. On an error after a successful HELLO, the adapter
-attempts STOP, discards that run's event storage, and returns a fixed error
-code. It never returns arbitrary Rust error text or input data.
+the existing `BlinkProgram::onboard_led()` module writer (currently a 36-byte
+module), uploads the result through BVM01, sends RUN with the requested bounded
+budget, then sends STOP before returning. The upper bound is a deterministic
+VM instruction limit, not a wall-clock guarantee. On an error after a
+successful HELLO, the adapter attempts STOP, discards that run's event
+storage, and returns a fixed error code. It never returns arbitrary Rust error
+text or input data. After the BVMS00C prerequisite lands, STOP MUST be observed
+to call `FakeHal::gpio_close` for every live token; the adapter must not
+manufacture or simulate a close event itself.
 
 `reset` discards and recreates the in-memory board/client session. The browser
 uses it when the user requests a fresh run or when it recovers from a worker
@@ -65,23 +69,47 @@ discards the entire simulated board state.
 `DemoReport` contains only bounded scalar values and typed event records:
 
 ```text
-run_status, instructions_executed, virtual_elapsed_ms, stop_open_handles,
-events[0..24], omitted_event_count
+run_status, instructions_executed, virtual_elapsed_delta_ms,
+stop_open_handles, gpio_close_events, events[0..24], omitted_event_count
 ```
 
 An event is one of `gpio_open(pin, output)`, `gpio_write(pin, high|low)`,
 `gpio_read(pin)`, `gpio_close(pin)`, or `sleep_ms(duration)`. The adapter maps
-HAL tokens to pins using the observed open events; token values are not a UI
-identity. The event vector is copied and then `FakeHal::clear_events()` is
-called after every exchange, including error cleanup. No event history grows
-across runs.
+HAL tokens to pins using opens observed in this session; the map is bounded by
+the eight-handle limit and removes a token only after the real close event.
+Unknown tokens fail closed. A fresh board begins with token 1; later runs on
+the same board MUST be checked with the new token rather than assuming token 1.
+`gpio_close_events` counts real `FakeEvent::GpioClose` observations across RUN
+and STOP even when those records fall beyond the 24-entry display prefix.
+`virtual_elapsed_delta_ms` is computed with checked subtraction from the
+board's cumulative `now_ms` before and after this run. The event vector is
+examined in place, at most the first 24 records are copied into the report,
+the omitted count is computed from its bounded length, and then
+`FakeHal::clear_events()` is called after each exchange. The whole unbounded
+`Vec<FakeEvent>` MUST NOT be cloned or copied. No event history grows across
+runs.
 
 The worker accepts only structured messages of the form
 `{type: "run", request_id, instruction_budget}` or
 `{type: "reset", request_id}`. `request_id` is an unsigned 32-bit integer;
-the complete structured request is capped at 1 KiB before dispatch. Unknown
-fields, message types, or out-of-range budgets produce a fixed `invalid_request`
-error. Responses use structured clone data, never HTML or arbitrary text.
+`instruction_budget` is an unsigned integer from 1 through 1,000. Before
+calling generated WASM bindings, JavaScript MUST check `typeof value ===
+"number"`, `Number.isSafeInteger(value)`, and the field's numeric range; it
+MUST NOT coerce with `Number`, bitwise operators, or a `u16`/`u32` binding
+conversion first. Reject `null`, strings, booleans, NaN, infinities,
+fractions, negatives, `65537` as a budget, and `2**32` as a request ID.
+
+Admission is post-structured-clone: a worker can validate only after the
+browser has cloned the message, so this limit is not a bound on the browser's
+clone-time allocation. After clone, accept only a plain fixed-shape object
+with exactly the allowed keys and primitive fields. Count its canonical
+fixed-shape representation in schema order (literal field names, the fixed
+`run`/`reset` tag, validated base-10 integer digits, and delimiters) without
+generic `JSON.stringify`, getters, or input coercion; it must be at most 1 KiB
+before WASM dispatch. This representation is tiny by construction, but the
+limit is explicit and tested. Reject unknown fields/message types immediately.
+The request schema cannot carry module bytes, text, paths, or nested objects.
+Responses use structured clone data, never HTML or arbitrary text.
 
 ## 3. Resource limits
 
@@ -89,23 +117,28 @@ error. Responses use structured clone data, never HTML or arbitrary text.
 |---|---|
 | Uploaded demo program | Fixed `BlinkProgram::onboard_led()` only; encoded module must fit the loopback's 512-byte program slot. No user-supplied module bytes. |
 | Loopback runtime | `LoopbackBoard<512, 8, 8>`: 512 program bytes, stack depth 8, at most 8 handles. |
-| BVM frame payload | At most the loopback's advertised 256-byte payload. The client uses fixed 768-byte request and response buffers; adapter inputs cannot enlarge them. |
+| BVM frame payload | At most 256 decoded payload bytes, matching HELLO's advertised limit. The current `LoopbackBoard::handle_raw_frame` does not enforce that advertisement globally, so the transport adapter MUST decode and reject oversized requests before dispatch and reject oversized responses before returning. |
+| Client/frame buffers | Pin `BoardVmClient<_, 256, 768, 768>`; its payload, encoded request, and encoded response buffers are fixed at 256/768/768 bytes. The transport adapter independently caps incoming and outgoing encoded frames at 768 bytes and rejects lengths before slicing/copying. |
 | VM execution | At most 1,000 instructions per RUN; accepted budget is 1–1,000. This bounds VM work only, not browser scheduling time. |
-| HAL events | At most 1,008 records per run: one HAL event per executed instruction plus no more than eight handle-close records from STOP. Tests must pin this bound for the fixed blink module/runtime path. The returned trace contains at most 24 records and an exact omitted count. |
-| Worker message | At most 1 KiB, checked before conversion or allocation in WASM. No module, text, or path fields are accepted. |
+| HAL events | The fixed RUN budget permits at most 1,000 executed-instruction HAL events, plus at most eight actual close events from STOP. Tests must verify the one-event-per-instruction bound for this fixed module/runtime path and fail if exceeded. The returned trace contains at most 24 records and an exact omitted count; implementation examines the HAL vector in place and never clones it wholesale. |
+| Worker message | After structured clone, accept only the fixed scalar schema described above; its canonical accepted representation is at most 1 KiB. This is not a bound on browser clone-time allocation. No module, arbitrary text, path, or nested object fields are accepted. |
 | WASM artifact | At most 2 MiB raw. Generated worker bundle, including embedded WASM bytes, at most 3 MiB before compression. |
-| WASM linear memory | Declared maximum 64 MiB (1,024 64-KiB pages); instantiation fails closed if the module has no finite maximum or declares a larger one. |
+| WASM linear memory | Declared maximum 64 MiB (1,024 64-KiB pages); instantiation fails closed if the module has no finite maximum or declares a larger one. A binary-section parser MUST inspect the actual memory section; `WebAssembly.Module.imports()` alone does not report memory maxima. |
 | Wall-clock supervision | The parent page terminates the worker after 2 seconds for one request. This is a watchdog for a wedged worker, not a timing or throughput claim. A timed-out worker's result is ignored and its board state is discarded. |
 
 These are application limits for one fixed demo. They do not establish a
 general bound for arbitrary Board VM bytecode, every WASM host, or the wider
-Rust workspace.
+Rust workspace. The current `FakeHal` stores events in a `Vec`; its type is
+not intrinsically capped. The 1,008-record bound is derived only from this
+fixed program, VM budget, one-HAL-event-per-executed-instruction behavior, and
+the eight-handle cleanup bound. If that premise changes, the producer must
+stop accepting the result rather than trust a display truncation.
 
 ## 4. Independent behavior oracle
 
-The primary expected GPIO/time trace is literal and is not derived from the
-browser adapter's returned trace. It matches the existing loopback test for a
-1,000-instruction onboard blink RUN:
+The primary expected GPIO/time prefix is literal and is not derived from the
+browser adapter's returned trace. It matches the existing loopback test's
+100-instruction background RUN of the current 36-byte `BlinkProgram` module:
 
 ```text
 GpioOpen { pin: 13, mode: Output, token: 1 }
@@ -117,12 +150,27 @@ SleepMs(250)
 
 The native adapter test and the browser test MUST independently assert this
 ordered prefix. The run report must identify the fixed program and stay within
-the requested instruction budget. After STOP it must report zero open handles;
-this report is not evidence of physical pin cleanup. Trace overflow (more than
-1,008 internal records) is a bounded `trace_limit` error, not silent truncation.
-The UI may animate recorded `SleepMs` intervals at a visual 250 ms scale, but
-must label them virtual time and not claim that the browser waited for those
-durations while the VM ran.
+the requested instruction budget. The 1,000-instruction browser run is a new
+acceptance point; its exact event count and virtual-time sum MUST be obtained
+from the actual producer during implementation and pinned against an
+independent instruction-phase oracle before a numeric golden is committed.
+Do not reuse or relabel the existing 100-instruction test as a 1,000-budget
+receipt. The independent oracle MUST cover every accepted budget from 1
+through 1,000, including the partial-loop boundaries, and report event counts
+and `SleepMs` sums without calling the runtime or reading its trace to compute
+expected values.
+
+The dependency on BVMS00C/#20891 is mandatory: after STOP the trace MUST
+contain the real `GpioClose` for the opened token, and the protocol report
+must have zero open handles. These are separate assertions: a reported handle
+count does not substitute for observing the HAL close. Current `Runtime::reset_vm`
+clears handle slots without a HAL close, so the current `STOP` path does not
+meet this contract and must not be marked as passing. Repeated runs on one
+board MUST check token-to-pin mapping, cleared per-exchange event storage, and
+virtual-time deltas; a fresh/reset board and a same-board second run are
+separate cases. The UI may animate recorded `SleepMs` intervals at a visual
+250 ms scale, but must label them virtual time and must not claim that the
+browser waited for those durations while the VM ran.
 
 ## 5. Browser worker and static-page policy
 
@@ -158,10 +206,21 @@ Starting a run creates or uses one worker. A second run is not queued while a
 run is active. The page can cancel at any point with `Worker.terminate()`;
 because synchronous WASM cannot process a cancellation message until it yields,
 the worker is terminated and replaced rather than joined or awaited. A late
-message from an old worker is ignored by request ID. The 2-second watchdog
-uses the same termination path. An ordinary completed run sends protocol STOP
-inside the WASM adapter; cancellation destroys the in-memory board rather than
-claiming that a STOP frame ran.
+message from an old worker is ignored unless both the originating Worker
+object/generation and request ID match the currently active operation. Request
+IDs may wrap or be reused; request ID alone is not a generation token. The
+2-second watchdog uses the same termination path. An ordinary completed run
+sends protocol STOP inside the WASM adapter; cancellation destroys the
+in-memory board rather than claiming that a STOP frame ran.
+
+The HTML document and worker script MUST both be served with the declared CSP
+as HTTP response headers. Local Chromium acceptance uses a loopback static
+server that sets and verifies those headers on each response. A static site
+artifact or a successful local test does not prove that the production host
+can emit them. The current GitHub Pages artifact/content workflow is not
+accepted as a CSP delivery mechanism by itself; hosted delivery remains
+blocked until browser-observed response headers meet this contract for both
+the page and worker. No hosting configuration is added by this spec.
 
 All visible messages are fixed UI strings selected by error code. The page
 creates text nodes or writes to `textContent`; it never puts a worker message,
@@ -171,60 +230,97 @@ generic fixed message. This applies to the LED label and trace display too.
 ## 6. Artifact and source-drift contract
 
 The static build generates the WASM module, wasm-bindgen glue, embedded worker
-bundle, and a source manifest from a pinned Rust toolchain and pinned
-wasm-bindgen toolchain. The manifest records the exact git revision and
-SHA-256 of the source closure: the browser adapter, the `board-vm-client`,
-`board-vm-host`, `board-vm-loopback`, `board-vm-runtime`, `board-vm-ir`, and
-`board-vm-protocol` manifests and Rust sources, the workspace `Cargo.lock`,
-Rust toolchain declaration, and the worker/loader sources. The producer owns
-the path list; it does not hash all of `code/` or claim whole-repository
-closure. WASM and bundle digests and the declared import/memory limits are also
-recorded.
+bundle, and an input/artifact manifest. The producer first resolves
+`wasm32-unknown-unknown` dependencies and features from the locked workspace
+with the exact production features. The hashed input closure MUST include
+every reachable production, build, and procedural-macro crate's actual source
+package and manifest; workspace/package manifests, `Cargo.lock`, `.cargo`
+configuration, target-specific cfg and feature resolution, Rust toolchain and
+target components, wasm-bindgen/CLI, bundler and optimizer versions, lockfiles,
+worker/loader sources, generator scripts, and every file/environment input
+read by build scripts or bundling. Build scripts and tools run in a closed
+input workspace so an undeclared read fails instead of escaping the manifest.
+The producer must derive this closure from the resolved target graph plus
+actual tool inputs; a hand-maintained list of only the Board VM crates is not
+complete. Dev-only/test-only dependencies are not part of the shipped
+artifact closure unless the generator actually consumes them.
 
-The clean-check gate regenerates artifacts from the current tracked source
-and requires byte equality with the recorded artifact hashes and manifest.
-Changing a listed source without refreshing the manifest must fail. A second,
-semantic mutant gate changes the blink GPIO polarity or 250 ms delay, rebuilds
-the artifacts and manifest through the real producer, and then requires the
-independent browser trace oracle to fail. This proves the trace test consumes
-the generated program path rather than merely checking fixture text. No manual
-manifest refresh or edited expected trace can count as a passing control.
+Each manifest input is a canonical path plus content digest, framed before
+the closure digest is calculated; registry package checksums alone are not a
+substitute for hashing the source actually compiled. The separately reviewed
+import allowlist is an input. Generated artifacts and the manifest itself are
+outputs, never members of the input closure. The manifest records the resolved
+package IDs/features, compiler and target identity, input closure digest,
+generated WASM/bundle digests, and the declared import/memory limits.
+It MUST NOT contain the commit ID of the commit that contains that manifest:
+that identity would be self-referential. The generated run receipt instead
+records the checked-out Git revision, dirty-tree state, manifest digest,
+producer command, and artifact digests outside the committed manifest. This
+does not require hashing all of `code/` or claim whole-repository closure.
 
-The WASM import table is checked against the exact generated glue allowlist;
-no WASI or browser networking/storage imports are allowed. The generated
-module must declare the finite memory limit above. Loader or binding changes
-must refresh the source manifest through the real producer, not by hand.
+The clean-check gate regenerates artifacts from the current source/input
+closure and requires byte equality with the recorded artifact hashes and
+manifest. Changing a listed source without refreshing the manifest must fail.
+A second, semantic mutant gate changes the blink GPIO polarity or 250 ms delay,
+rebuilds the artifacts and manifest through the real producer, and then
+requires the independent browser trace oracle to fail. This proves the trace
+test consumes the generated program path rather than merely checking fixture
+text. No manual manifest refresh or edited expected trace can count as a
+passing control.
+
+The WASM import table is checked by a real binary-section parser against a
+separately reviewed, committed allowlist of module/name/kind capabilities.
+The allowlist is not generated from the same WASM module being checked. No
+WASI or browser networking/storage imports are allowed. The same parser reads
+the memory section and verifies a finite maximum no greater than the limit
+above; the browser reflection API is not sufficient for this check. Loader or
+binding changes must refresh the source manifest through the real producer,
+not by hand.
 
 ## 7. Acceptance tests
 
 1. **Native adapter tests.** Exercise HELLO, CAPS, fixed blink upload, RUN,
    STOP, reset, invalid budget, malformed worker command, trace cap, and
    event-history clearing through the real BoardVmClient/LoopbackBoard path.
-   Assert the literal GPIO/sleep prefix above, bounded result shape, and zero
-   open handles after a normal STOP.
+   Assert the literal GPIO/sleep prefix above, bounded result shape, actual
+   GPIO close event after STOP (after #20891), and zero open handles as a
+   separate report assertion. Run every accepted budget 1–1,000 against an
+   independent instruction-phase oracle with expected event counts and virtual
+   sleep sums. Cover a fresh board, a second same-board run (including distinct
+   token mapping and cumulative-time delta), and explicit reset/restart.
 2. **Generated artifact checks.** Build the pinned `wasm32-unknown-unknown`
    artifact and glue, verify imports and finite memory, enforce the artifact
    size ceilings, and run the source-manifest byte-equality check. A stale
    listed input and each rebuilt GPIO/sleep semantic mutant must fail through
    the real producer and consumer path.
-3. **Actual-browser test.** Launch the generated static app in pinned headless
-   Chromium from a loopback-only static file server. The test must observe a
-   real `WebAssembly` module executing in the worker, assert the exact expected
-   trace prefix and report bounds, exercise reset and worker cancellation, and
-   fail on console errors or CSP violations. Intercept all requests: accept
-   only same-origin static page assets and the worker script; assert no request
-   to any API/backend path or foreign origin. The server serves files only and
+3. **Actual-browser positive test.** Launch the generated static app in pinned
+   headless Chromium from a loopback-only static file server. The test must
+   observe a real `WebAssembly` module executing in the worker, assert the
+   exact expected trace prefix and report bounds, exercise reset and worker
+   cancellation, verify the page and worker response CSP headers, and observe
+   no console errors or CSP violations. Intercept all requests: accept only
+   same-origin static page assets and the worker script; assert no request to
+   any API/backend path or foreign origin. The server serves files only and
    is not part of the demo runtime.
-4. **Policy and safety negatives.** The browser test attempts a worker-side
-   `fetch` and a blob worker; CSP must block them and no request may reach the
-   test server. Over-limit instruction budgets and worker messages fail before
-   execution. Attempting memory growth beyond the declared maximum fails.
-   Injected error-shaped strings are rendered as literal text and never create
-   DOM elements.
-5. **Static output.** The portfolio integration remains a later static-page
-   task. When that page is implemented, it must retain the same CSP and
-   network/resource budgets; this PF spec alone does not certify the site,
-   publish an artifact, or make a deployment claim.
+4. **Separate policy/safety negative tests.** In a separate browser context or
+   page that deliberately triggers violations, attempt worker-side `fetch`
+   and a blob worker. Assert the precise `connect-src` and `worker-src`
+   violation reasons and verify that no request reached the test server. Do
+   not count expected violations from this negative run against the clean
+   positive test. Over-limit budgets and malformed post-clone worker messages
+   fail before WASM dispatch. A binary-section parser rejects a module whose
+   memory maximum is absent or above the limit. Injected error-shaped strings
+   are rendered as literal text and never create DOM elements. Test stale
+   responses with a prior Worker instance and a reused request ID; only the
+   current Worker-generation/request-ID pair may update the page.
+5. **Static output and hosting.** The portfolio integration remains a later
+   static-page task. When that page is implemented, it must retain the same
+   CSP and network/resource budgets. Before hosted acceptance, a browser test
+   must observe the actual deployed HTTP headers on both HTML and worker
+   responses. If the host cannot provide them, the demo must remain
+   unhosted/blocked rather than treating artifact bytes or meta tags as an
+   equivalent. This PF spec alone does not certify the site, publish an
+   artifact, or make a deployment claim.
 
 ## 8. Explicit non-goals
 
