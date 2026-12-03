@@ -181,5 +181,5 @@ in this package.
 ```sh
 npm install
 npx tsc --noEmit
-npx vitest run --coverage
+npm test
 ```
