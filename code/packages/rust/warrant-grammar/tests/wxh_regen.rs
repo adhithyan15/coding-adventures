@@ -51,7 +51,7 @@ pub fn generate() -> String {
 fn wxh_runner_opts_into_preterminal_observer_retirement() {
     let text = generate();
     assert!(text.contains(
-        "run::main_recorded_with_preterminal(&suite, write_manifest, obs_retire_healthy_worker)"
+        "run::main_recorded_with_preterminal(&suite, finish, obs_retire_healthy_worker)"
     ));
     assert!(!text.contains("run::main_recorded(&suite, write_manifest)"));
 }

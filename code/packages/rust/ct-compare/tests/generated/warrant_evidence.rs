@@ -835,15 +835,15 @@ fn seed_of(tag: &str) -> u64 {
     SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64()
 }
 
-fn write_manifest(outcomes: &[Outcome]) {
+fn write_manifest(outcomes: &[Outcome]) -> std::io::Result<()> {
     let Some(path) = manifest::output_path("WARRANT_EVIDENCE_OUT") else {
-        return;
+        return Ok(());
     };
     if std::env::var("WARRANT_EVIDENCE_FAULT").is_ok()
         || std::env::var("WARRANT_EVIDENCE_FILTER").is_ok()
     {
         eprintln!("refusing to write an evidence manifest from a sabotaged or filtered run");
-        return;
+        return Ok(());
     }
     let metas = lock_or_recover(&META).clone();
     let stats = lock_or_recover(&STATS).clone();
@@ -898,9 +898,7 @@ fn write_manifest(outcomes: &[Outcome]) {
         ("evidence_seed", Json::Str(EVIDENCE_SEED.to_string())),
         ("tests", Json::Arr(tests)),
     ]);
-    if let Err(e) = manifest::write(&path, &doc) {
-        eprintln!("cannot write evidence manifest: {e}");
-    }
+    manifest::write(&path, &doc)
 }
 
 /// Decide the injected fault from the two sabotage variables.
@@ -963,7 +961,19 @@ pub fn run_main(src_dir: &std::path::Path) -> i32 {
         eprintln!("{msg}");
         return 2;
     }
-    run::main_recorded(&suite, write_manifest)
+    let mut manifest_write_result = None;
+    let finish = |outcomes: &[Outcome]| {
+        manifest_write_result = Some(write_manifest(outcomes));
+    };
+    let status =
+        run::main_recorded(&suite, finish)
+    ;
+    if matches!(manifest_write_result, Some(Err(_))) {
+        eprintln!("warrant: cannot write evidence manifest");
+        1
+    } else {
+        status
+    }
 }
 
 impl Meta {

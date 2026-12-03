@@ -321,7 +321,7 @@ fn run_suite_and_manifest() -> String {
         .expect("canonical temp directory")
         .join(format!("wxa_manifest_{}.json", std::process::id()));
     std::env::set_var("WARRANT_EVIDENCE_OUT", &out);
-    harness::write_manifest_for(&outcomes);
+    harness::write_manifest_for(&outcomes).expect("write evidence manifest");
     std::env::remove_var("WARRANT_EVIDENCE_OUT");
     let text = std::fs::read_to_string(&out).expect("manifest written");
     let _ = std::fs::remove_file(&out);

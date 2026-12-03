@@ -46,7 +46,7 @@ pub fn run_once() -> &'static RunResult {
             .expect("canonical temp directory")
             .join(format!("wxh_manifest_{}.json", std::process::id()));
         std::env::set_var("WARRANT_EVIDENCE_OUT", &out);
-        harness::write_manifest_for(&outcomes);
+        harness::write_manifest_for(&outcomes).expect("write observer evidence manifest");
         std::env::remove_var("WARRANT_EVIDENCE_OUT");
         let manifest = std::fs::read_to_string(&out).unwrap_or_default();
         let _ = std::fs::remove_file(&out);

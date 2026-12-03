@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 import contextlib
 import io
+import json
 import os
 import importlib.util
 import sys
@@ -38,6 +39,102 @@ class FreshManifestTests(unittest.TestCase):
             self.assertEqual(list(Path(parent).iterdir()), [])
         self.assertTrue(ok, detail)
         self.assertIn("byte-for-byte", detail)
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.rust_root = SCRIPT.resolve().parents[1] / "packages" / "rust"
+        code, stdout, stderr, launch_error, timed_out = GATE.run_command(
+            [
+                "cargo",
+                "test",
+                "--no-run",
+                "--locked",
+                "--message-format=json",
+                "-p",
+                "board-vm-protocol",
+                "--test",
+                "warrant_evidence",
+            ],
+            timeout=300,
+            cwd=str(cls.rust_root),
+            env=os.environ.copy(),
+        )
+        if launch_error is not None or timed_out or code != 0:
+            failure = launch_error or ("timeout" if timed_out else f"exit={code}")
+            raise RuntimeError(
+                f"could not build the small no-fuzz CRC evidence target: "
+                f"{failure}\n{stdout}\n{stderr}"
+            )
+        executable = None
+        for line in stdout.splitlines():
+            try:
+                message = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            target = message.get("target", {})
+            if message.get("reason") == "compiler-artifact" and target.get("name") == "warrant_evidence":
+                executable = message.get("executable")
+        if not executable:
+            raise RuntimeError(f"Cargo did not report the CRC evidence executable:\n{stdout}\n{stderr}")
+        cls.evidence_executable = executable
+
+    def run_evidence_binary(self, output: Path) -> tuple[int, str, str, str | None, bool]:
+        env = os.environ.copy()
+        for name in ("WARRANT_EVIDENCE_FAULT", "WARRANT_EVIDENCE_FILTER", "WARRANT_EVIDENCE_ATTACK"):
+            env.pop(name, None)
+        env["WARRANT_EVIDENCE_OUT"] = str(output)
+        return GATE.run_command(
+            [self.evidence_executable],
+            timeout=30,
+            cwd=str(self.rust_root),
+            env=env,
+        )
+
+    def assert_full_passing_tap(self, stdout: str) -> None:
+        lines = stdout.splitlines()
+        self.assertGreaterEqual(len(lines), 4)
+        self.assertEqual(lines[0], "TAP version 14")
+        plan = next((line for line in lines if line.startswith("1..")), None)
+        self.assertEqual(plan, "1..6")
+        points = [line for line in lines if line.startswith(("ok ", "not ok "))]
+        self.assertEqual(len(points), 6)
+        self.assertTrue(all(line.startswith("ok ") for line in points), points)
+        point_ids = {line.split(" - ", 1)[1].split(" #", 1)[0] for line in points}
+        self.assertEqual(
+            point_ids,
+            {
+                "warrant/board_vm_protocol/negctl/table/crc16_ccitt_false/flip-result-bit",
+                "warrant/board_vm_protocol/lemma/crc_model_step_forms_agree",
+                "warrant/board_vm_protocol/table/crc16_singletons",
+                "warrant/board_vm_protocol/negctl/example/crc16_ccitt_false/flip-result-bit",
+                "warrant/board_vm_protocol/example/crc16_check",
+                "warrant/board_vm_protocol/example/crc16_empty",
+            },
+        )
+
+    def assert_write_failure(self, output: Path, sentinel: Path) -> None:
+        code, stdout, stderr, launch_error, timed_out = self.run_evidence_binary(output)
+        self.assertIsNone(launch_error)
+        self.assertFalse(timed_out)
+        self.assertEqual(code, 1, f"stdout={stdout!r}, stderr={stderr!r}")
+        self.assert_full_passing_tap(stdout)
+        self.assertEqual(stderr, "warrant: cannot write evidence manifest\n")
+        self.assertEqual(sentinel.read_bytes(), b"preserve this output\n")
+
+    def test_generated_binary_fails_when_output_is_a_directory(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="board-vm-manifest-dir-") as parent:
+            output = Path(parent) / "manifest.json"
+            output.mkdir()
+            sentinel = output / "keep.txt"
+            sentinel.write_bytes(b"preserve this output\n")
+            self.assert_write_failure(output, sentinel)
+
+    def test_generated_binary_fails_when_output_parent_is_a_regular_file(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="board-vm-manifest-parent-") as parent:
+            sentinel = Path(parent) / "not-a-directory"
+            sentinel.write_bytes(b"preserve this output\n")
+            output = sentinel / "manifest.json"
+            self.assert_write_failure(output, sentinel)
 
     def test_missing_output_fails_and_temp_directory_is_cleaned(self) -> None:
         with tempfile.TemporaryDirectory(prefix="board-vm-evidence-test-") as parent:

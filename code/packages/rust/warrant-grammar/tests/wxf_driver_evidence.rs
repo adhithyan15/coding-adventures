@@ -410,7 +410,7 @@ fn the_full_generated_suite_passes_and_manifest_names_drivers() {
         .expect("canonical temp directory")
         .join(format!("wxf_manifest_{}.json", std::process::id()));
     std::env::set_var("WARRANT_EVIDENCE_OUT", &out);
-    harness::write_manifest_for(&outcomes);
+    harness::write_manifest_for(&outcomes).expect("write evidence manifest");
     std::env::remove_var("WARRANT_EVIDENCE_OUT");
     let manifest = std::fs::read_to_string(&out).expect("manifest written");
     let _ = std::fs::remove_file(&out);
