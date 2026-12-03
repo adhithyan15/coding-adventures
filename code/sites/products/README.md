@@ -1,0 +1,80 @@
+# products site
+
+The product catalog and product pages for Coding Adventures, built with
+[Forme](../../packages/typescript/forme-cli). It is a sibling of
+`code/sites/landing-page` and `code/sites/blog` and reuses their stage DAG,
+but is multi-route.
+
+| Route | Page |
+|---|---|
+| `/coding-adventures/products/` | Catalog, grouped by the seven product lines |
+| `/coding-adventures/products/<slug>/` | One page per `data/<slug>.product` |
+
+Seed pages: `build-tool`, `kiln`, `lattice`.
+
+## Pipeline
+
+`source → parse → resolve-assets → route → render → load-assets → emit`
+(see `forme.config.ts`). `parse-product.ts` validates each record,
+`render-products.ts` emits the catalog plus every product page, and
+`reproducibleBuild: true` makes two clean builds byte-identical.
+
+## Adding a product
+
+Create `data/<slug>.product`. The format is PF01
+([`code/specs/PF01-product-data-format.md`](../../specs/PF01-product-data-format.md)):
+JSON with exactly the fields `slug` (equals the file stem), `name`, `line`,
+`status`, `evidence[] {badge, path, note}`, `pitch`, `why` (string), `how[]`,
+`demo {kind, href, label}`, `commands[] {cmd, expected}`, `limitations[]`,
+`timeline[] {pr, date, note}`, `paths[]`, `builtFrom[]` and `usedBy[]` (product
+slugs) and `posts[]` (blog post identifiers). See `data/kiln.product` for a full
+example.
+
+- `line` is the display name, one of the seven lines in `model.ts`.
+- `status`: `Live`, `Ready`, `Prototype`, `Research`, `Spec`.
+- `evidence[].badge`: `Tested`, `Conformance`, `Cross-language`, `Cross-backend`,
+  `Property/Fuzz`, `Kernel-checked` (refused until its lint exists), `Mirror`, `Planned`.
+  The hero and catalog cards show each distinct badge once.
+- `demo.kind`: `app`, `page`, `video`, `none`. `Live` needs an `app` or `page`
+  demo on a deployed route (`claims.ts`).
+- Every path must exist at HEAD, with forward slashes and no trailing slash.
+- The "as of" stamp on the Evidence section is the site-wide `MEASURED_AT`
+  constant in `model.ts`, since PF01 has no per-record field.
+- `{{stat:...}}` tokens are refused until `portfolio-stats.json` exists.
+
+Facts must come from the PF00 specification or the repository. Leave out
+anything you cannot verify.
+
+## Commands
+
+```bash
+npm run build:clean   # bootstrap file: deps, clean, build, verify
+npm test              # model, claims lint, renderer, reproducibility
+npx tsc --noEmit
+npm run deploy:dry-run   # needs GITHUB_TOKEN; lists writes, touches nothing
+```
+
+Set `PORTFOLIO_PRIVACY_WORDLIST` to an untracked file of private words to extend
+the privacy lint; if set but unreadable the build fails.
+
+## Not yet done
+
+Follow-up: once PF-002 (`code/scripts/portfolio_claims_lint.py`) and this site
+both merge, make `verify.ts` call the Python lint so there is one source of
+truth, then delete `claims.ts`.
+
+Catalog status/evidence filters, the generated stats strip, Lighthouse gating in
+the blog's web-quality target list (that harness mounts a single site root and
+needs a products mount, so it is a follow-up), and the post-deploy route check
+(PF-011).
+
+## Adding a product page
+
+A new `data/<slug>.product` needs two more edits besides the page itself: add
+`data/<slug>.product` and `data/.<slug>.product.id.json` to the
+`typescript-products-site-authored-inputs` entry of
+`code/specs/fixtures/build-tool-v1/language-source-input-registry.json`, mirror
+that entry into the per-language build-tool projections, and re-run
+`python3 code/scripts/build_tool_conformance.py sync-boundary` (needs
+`jsonschema==4.26.0`). Without it the build tool refuses to hash this package
+(`HASH_PACKAGE_FAILED`), and `products.test.ts` fails with these instructions.

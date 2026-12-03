@@ -44,6 +44,7 @@ import { createHash } from "node:crypto";
 import { lstatSync, readdirSync, realpathSync } from "node:fs";
 import { join, sep } from "node:path";
 import { KitError, type KitCode } from "./errors.ts";
+import { BindingArgumentError, type V2BindingCorpus } from "./binding.ts";
 import { parseJson, readBytes } from "../jsonio.ts";
 import { MAX_CHUNK_FILE_BYTES, asCorpusError, checkClaimDevice, enumerateChunks, loadSuite, readChunkFile, readCorpusPart, type CorpusPart, type Suite } from "./chunks.ts";
 import { type CompiledFault, compileFault } from "./faults.ts";
@@ -94,6 +95,67 @@ export interface V2Corpus {
   readonly controls: ControlRecord[];
   /** The number of not-live suites plus the number of not-live controls (section 4.1). */
   readonly notLive: number;
+}
+
+interface BindingSnapshot extends V2BindingCorpus { readonly module: string }
+const bindingSnapshots = new WeakMap<object, BindingSnapshot>();
+const MAX_BINDING_SNAPSHOT_NODES = 65_536;
+const MAX_BINDING_SNAPSHOT_TEXT = 1_048_576;
+const MAX_BINDING_SNAPSHOT_DEPTH = 64;
+
+/** Freeze the private JSON tree in place; it is never returned through V2Corpus. */
+function freezeBindingTree(types: unknown, ops: unknown): void {
+  const stack: { value: unknown; depth: number }[] = [
+    { value: types, depth: 0 },
+    { value: ops, depth: 0 },
+  ];
+  let nodes = 0;
+  let text = 0;
+  while (stack.length > 0) {
+    const item = stack.pop() as { value: unknown; depth: number };
+    nodes += 1;
+    if (nodes > MAX_BINDING_SNAPSHOT_NODES || item.depth > MAX_BINDING_SNAPSHOT_DEPTH) {
+      corrupt("binding metadata exceeds the private snapshot bounds");
+    }
+    const value = item.value;
+    if (typeof value === "string") {
+      text += value.length;
+      if (text > MAX_BINDING_SNAPSHOT_TEXT) corrupt("binding metadata exceeds the private snapshot bounds");
+      continue;
+    }
+    if (value === null || typeof value === "boolean" || typeof value === "number") continue;
+    if (typeof value !== "object") corrupt("binding metadata is not JSON data");
+    if (Array.isArray(value)) {
+      if (value.length > MAX_BINDING_SNAPSHOT_NODES || stack.length + value.length > MAX_BINDING_SNAPSHOT_NODES) {
+        corrupt("binding metadata exceeds the private snapshot bounds");
+      }
+      Object.freeze(value);
+      for (let index = value.length - 1; index >= 0; index -= 1) {
+        stack.push({ value: value[index], depth: item.depth + 1 });
+      }
+      continue;
+    }
+    const keys = Object.keys(value);
+    if (keys.length > MAX_BINDING_SNAPSHOT_NODES || stack.length + keys.length > MAX_BINDING_SNAPSHOT_NODES) {
+      corrupt("binding metadata exceeds the private snapshot bounds");
+    }
+    for (const key of keys) {
+      text += key.length;
+      if (text > MAX_BINDING_SNAPSHOT_TEXT) corrupt("binding metadata exceeds the private snapshot bounds");
+    }
+    Object.freeze(value);
+    for (let index = keys.length - 1; index >= 0; index -= 1) {
+      stack.push({ value: (value as Record<string, unknown>)[keys[index] as string], depth: item.depth + 1 });
+    }
+  }
+}
+
+/** Internal bridge for the subject adapter; deliberately omitted from the public barrel. */
+export function bindingSnapshotForSubject(corpus: V2Corpus): BindingSnapshot {
+  if (typeof corpus !== "object" || corpus === null) throw new BindingArgumentError();
+  const snapshot = bindingSnapshots.get(corpus as object);
+  if (snapshot === undefined) throw new BindingArgumentError();
+  return snapshot;
 }
 
 /** What one suite's run found. */
@@ -187,6 +249,13 @@ export function loadV2Corpus(dir: string, levels: readonly string[] = IMPLEMENTE
   if (typeof raw["module"] !== "string") corrupt("module is text");
   if (Object.hasOwn(raw, "omitted_examples")) checkOmittedExamples(raw["omitted_examples"]);
   if (raw["profile_sha256"] !== sha256(regularFile(dir, ["corpus.profile"], 64 * 1024))) corrupt("profile_sha256 is stale");
+
+  // Retain this parse-owned metadata before `readCorpusPart` turns ops into
+  // `OpSig`s and drops fields such as `ensures`. No clone is needed because
+  // the strict JSON parse tree has no external aliases; freezing it in place
+  // avoids a second copy of attacker-sized nested metadata.
+  freezeBindingTree(raw["types"], raw["ops"]);
+  const bindingSnapshot = Object.freeze({ module: raw["module"] as string, types: raw["types"], ops: raw["ops"] });
 
   const part = readCorpusPart(
     {
@@ -287,7 +356,9 @@ export function loadV2Corpus(dir: string, levels: readonly string[] = IMPLEMENTE
   }
 
   const notLive = suites.filter((s) => s.state === "not-live").length + controls.filter((c) => c.state === "not-live").length;
-  return { dir, module: raw["module"] as string, levels: laneLevels, part, suites, controls, notLive };
+  const loaded: V2Corpus = { dir, module: raw["module"] as string, levels: laneLevels, part, suites, controls, notLive };
+  bindingSnapshots.set(loaded, bindingSnapshot);
+  return loaded;
 }
 
 /** The closed vocabulary of an omitted example's `reason` (section 1.4, [D34]). */
