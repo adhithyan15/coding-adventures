@@ -223,11 +223,6 @@ enum RepositorySourceInputBoundaryProjection {
                   "code/packages/python/jvm-simulator",
                   "code/packages/python/lexer",
                   "code/packages/python/logic-gates",
-                  "code/packages/python/midi-core",
-                  "code/packages/python/ml-framework-core",
-                  "code/packages/python/ml-framework-keras",
-                  "code/packages/python/ml-framework-tf",
-                  "code/packages/python/ml-framework-torch",
                   "code/packages/python/parallel-execution-engine",
                   "code/packages/python/parser",
                   "code/packages/python/riscv-simulator",
@@ -1115,16 +1110,11 @@ enum RepositorySourceInputBoundaryProjection {
               "input_origin": "starlark",
               "applies_to": {
                 "exact_roots": [
-                  "code/packages/typescript/sir-runtime-array",
                   "code/packages/typescript/sir-runtime-core",
                   "code/packages/typescript/sir-runtime-exceptions",
                   "code/packages/typescript/sir-runtime-oop",
-                  "code/packages/typescript/sir-runtime-pairs",
-                  "code/packages/typescript/sir-runtime-range",
-                  "code/packages/typescript/sir-runtime-regex",
                   "code/packages/typescript/sir-runtime-shell",
-                  "code/packages/typescript/sir-runtime-symbolic",
-                  "code/packages/typescript/symbolic-ir"
+                  "code/packages/typescript/sir-runtime-symbolic"
                 ],
                 "descendant_roots": [],
                 "excluded_roots": []
