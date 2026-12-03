@@ -117,15 +117,19 @@ inactivity timeout must still hit the original deadline; progress does not
 restart it.
 
 - TCP computes one `time.monotonic()` deadline and sets the socket timeout to
-  the remaining duration before each read. Before the next transaction's
-  `sendall`, restore its configured write timeout so a small leftover read
-  timeout from the previous response cannot unexpectedly govern a later send.
+  the remaining duration before each read. Recheck the monotonic deadline as
+  soon as each read returns, before accepting a delimiter; a terminal byte
+  received at or after the deadline is still a timeout. Before the next
+  transaction's `sendall`, restore its configured write timeout so a small
+  leftover read timeout from the previous response cannot unexpectedly govern
+  a later send.
 - RFCOMM stream reads must wait for readiness using a timeout-capable stream
   path, then read available bytes in nonblocking mode. On `EAGAIN`, wait again
   using only the remaining deadline; do not allow readiness followed by a
-  blocking read to exceed it. If the platform stream cannot provide bounded
-  reads, fail with a typed unsupported-timeout error instead of ignoring
-  `timeout_ms`.
+  blocking read to exceed it. Recheck the deadline after each read and before
+  accepting a terminal delimiter. If the platform stream cannot provide
+  bounded reads, fail with a typed unsupported-timeout error instead of
+  ignoring `timeout_ms`.
 - Native CoreBluetooth notification waits are outside this component. Their
   separate 5-second I/O timeout and pre-copy unbounded queue remain open; do
   not claim that Python's request deadline reaches that path.
@@ -166,9 +170,17 @@ The existing custom transport call shape
 transports may receive the cap through their constructor or an optional
 built-in-only setting; do not add a new required keyword to custom
 `transact` implementations. `Session` checks the returned wire length and
-decoded payload before high-level body decoding. A custom transport's own
-allocation cannot be bounded by this post-return check, so document its
-responsibility without claiming every injected transport is protected.
+decoded payload before high-level body decoding. Check a returned `bytes`
+object's actual underlying length without calling subclass `__len__` or
+indexing hooks, reject other response types before invoking their hooks, and
+normalize an accepted bytes subclass to plain immutable bytes before parsing.
+A custom transport's own allocation cannot be bounded by this post-return
+check, so document its responsibility without claiming every injected
+transport is protected.
+
+The HELLO_ACK payload-limit policy is also limited to TCP and stream-backed
+RFCOMM. Native BLE's existing decode/handshake behavior is unchanged by this
+component, including how it handles a zero advertised payload limit.
 
 ## 5. Bounded fake-peer verification
 
