@@ -12,3 +12,6 @@
   remains unspecified by v1.
 - Validate high-level HELLO_ACK selections against the offered v1 version and
   require the returned host nonce to match the outstanding HELLO request.
+- Added the public `ClientError::HelloNonceMismatch` variant for a HELLO_ACK
+  that echoes a different host nonce. This is a source-breaking API addition
+  for downstream exhaustive matches on `ClientError`.
