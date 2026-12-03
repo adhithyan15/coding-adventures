@@ -8,7 +8,7 @@ to a ``types`` row, an op signature or a binder.  A model signature, a ``lit`` a
 
 from __future__ import annotations
 
-import pytest
+import _harness as pytest
 
 from coding_adventures_warrant_oracle.corpus_v2 import derive
 from coding_adventures_warrant_oracle.emit import emit

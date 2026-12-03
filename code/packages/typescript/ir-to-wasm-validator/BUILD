@@ -1,21 +1,29 @@
-cd ../compiler-ir && npm ci --quiet
-cd ../compiler-source-map && npm ci --quiet
-cd ../directed-graph && npm ci --quiet
-cd ../state-machine && npm ci --quiet
-cd ../virtual-machine && npm ci --quiet
-cd ../lexer && npm ci --quiet
-cd ../cli-builder && npm ci --quiet
-cd ../grammar-tools && npm ci --quiet
-cd ../parser && npm ci --quiet
-cd ../interpreter-ir && npm ci --quiet
-cd ../vm-core && npm ci --quiet
-cd ../codegen-core && npm ci --quiet
-cd ../jit-core && npm ci --quiet
-cd ../brainfuck && npm ci --quiet
-cd ../brainfuck-ir-compiler && npm ci --quiet
-cd ../wasm-leb128 && npm ci --quiet
-cd ../wasm-types && npm ci --quiet
-cd ../wasm-opcodes && npm ci --quiet
-cd ../ir-to-wasm-compiler && npm ci --quiet
-npm ci --quiet
-npx vitest run --coverage
+# build-tool: deps=typescript/test-bootstrap
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
+npm ci --prefix ../compiler-ir --silent
+npm run build --prefix ../compiler-ir
+npm ci --prefix ../compiler-source-map --silent
+npm ci --prefix ../directed-graph --silent
+npm ci --prefix ../state-machine --silent
+npm ci --prefix ../virtual-machine --silent
+npm ci --prefix ../lexer --silent
+npm ci --prefix ../cli-builder --silent
+npm ci --prefix ../grammar-tools --silent
+npm ci --prefix ../parser --silent
+npm ci --prefix ../interpreter-ir --silent
+npm ci --prefix ../vm-core --silent
+npm ci --prefix ../codegen-core --silent
+npm ci --prefix ../jit-core --silent
+npm ci --prefix ../brainfuck --silent
+npm ci --prefix ../brainfuck-ir-compiler --silent
+npm ci --prefix ../wasm-leb128 --silent
+npm run build --prefix ../wasm-leb128
+npm ci --prefix ../wasm-types --silent
+npm run build --prefix ../wasm-types
+npm ci --prefix ../wasm-opcodes --silent
+npm run build --prefix ../wasm-opcodes
+npm ci --prefix ../ir-to-wasm-compiler --silent
+npm ci --silent
+npm run build
+npm test

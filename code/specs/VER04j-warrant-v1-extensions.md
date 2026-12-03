@@ -644,8 +644,97 @@ to an earlier constructor with minimal fields, then field-wise; `Option` toward
 | `wrong-ctor` | variant results | constructor replaced by its predecessor |
 | `ok-as-err` | `Result` of a composite | success reported as the first error case |
 | `off-by-one-consumed` | `(value, consumed)` pairs | `consumed + 1` / `- 1` |
+| `tuple0-wrong-ctor` | component 0 of a plain two-component tuple result | that variant's predecessor constructor |
+| `tuple1-wrong-ctor` | component 1 of a plain two-component tuple result | that variant's predecessor constructor |
+| `tuple1-field-zero` | component 1 of a plain two-component tuple result whose component is a record | the first direct numeric field becomes zero |
+| `tuple1-field-flip` | component 1 of a plain two-component tuple result whose component is a record | the lowest bit of the first direct numeric field is flipped |
+| `tuple1-bool-field-flip` | component 1 of a plain two-component tuple result whose component is a record with a direct Boolean field | the first direct Boolean field is toggled |
+| `tuple1-field-flip-last` | component 1 of a plain two-component tuple result whose component is a record with at least two direct numeric fields | the lowest bit of the last direct numeric field is flipped |
+| `record-change` | direct single-constructor record result | the first eligible direct Boolean, numeric, or multi-constructor variant field is changed |
+| `tuple1-record-change` | component 1 of a plain two-component tuple result whose component is a single-constructor record | the first eligible direct Boolean, numeric, or multi-constructor variant field is changed |
+| `drop-state-update` | plain two-component tuple result whose component 1 and argument 0 have equal full resolved Warrant types | component 1 is replaced by the original Warrant value of argument 0 |
 
-The last is the principal LEB128 bug class: right value, wrong bytes consumed.
+The existing `off-by-one-consumed` fault is the principal LEB128 bug class:
+right value, wrong bytes consumed.
+
+**WX-SV item 2, slice D021a: by-value tuple faults.** The names above are a
+closed, opt-in extension. They are plain fault names in `faults=`; there is no
+suffix or `@` syntax. `tuple0-wrong-ctor` and `tuple1-wrong-ctor` require the
+selected tuple component itself to be a variant with at least two constructors.
+The `tuple1-field-*` record faults require a declared single-constructor
+`record` and the named direct field shape. Their numeric fields have the same
+eligibility as `field-zero` / `field-flip` in this section (fixed-width
+integers, `Nat`, and shift-count `Nat`); `tuple1-field-flip-last` requires at
+least two such direct numeric fields. `record-change` requires a direct
+single-constructor `record` result, and `tuple1-record-change` requires that
+shape in component 1. A record-change selects the first direct field, in
+declaration order, whose type
+is `Bool`, one of the numeric types just listed, or a declared variant with at
+least two constructors. It toggles the Boolean, flips the numeric value's low
+bit, or replaces the field with its predecessor constructor. The transformation
+changes the value for every eligible input, including `false`, integer zero,
+and a value of the first variant constructor. A record with no eligible field
+is not a valid target. These faults do not recursively search nested records
+or containers. A one-constructor `variant` is never treated as a `record`.
+
+For a predecessor variant's payload, code generation admits only `Bool`,
+fixed-width integers, and declared variants whose constructor fields recursively
+have those same types. It validates every constructor arm and all of its fields
+before emitting the fault, because a predecessor may select any arm at runtime.
+It constructs one typed first value per field (`false`, unsigned zero, the
+signed minimum for a signed fixed-width integer, or the first constructor
+recursively) with the existing 64-level type expansion bound; it does not
+enumerate a domain. `Bytes`, lists, tuples, records, `Option`, `Result`,
+unbounded integers, and unsupported aggregate payloads are rejected at
+generation with W0701. This keeps the constructor mutation bounded and prevents
+a generated runtime panic from serving as a successful control.
+
+The tuple faults apply only to an exact plain return type `(Out, State)`: no
+`Result` or `Option` wrapper and no nested tuple path. `drop-state-update`
+requires one or more operation arguments, with argument 0 and component 1
+having equal full resolved Warrant types. Aliases resolve before comparison;
+ADT names and `Result` error names remain nominal, so structurally identical
+but differently named records do not match. This equality may be a primitive
+type or a declared aggregate; it defines only this fault's applicability and
+does not assert a semantic `State` annotation (D005). The fault leaves component
+0 and every other result value unchanged and installs the original Warrant
+argument value as the successor. It does not apply to a zero-argument
+initializer. An operation with
+one state argument, such as `alloc(s) -> (Out, State)`, is supported: “unary”
+here describes the operation's one state argument, not a `State -> State`
+return shape. No separate `State -> State` fault is added in this slice.
+
+The D021a names, including `tuple1-field-flip-last`, are emitted only when
+listed by a binding. The generated adapter executes the real export once; the
+fault transform runs after the export and outside its observer window. A
+negative-control plan entry for these faults names its exact operation with
+`attack=<op>`. `attack=` is valid only when that operation lists the same fault,
+and the selected positive claim or example must directly call that operation.
+The generator walks parsed claim and example expressions for this check, but does
+not follow calls into `model` bodies (VOS-D108). Every bound
+operation/fault pair needs a matching attack entry. The generated
+`WARRANT_EVIDENCE_ATTACK` selector affects only that operation, so another
+operation using the same fault remains honest. VOS BUILD generation must pass
+both the selector and D165's exact positive claim/example TAP ID on Unix and
+Windows. Old packages that do not opt into these names retain byte-identical
+generated harnesses.
+
+The supported fault matrix is deliberately one level deep: tuple component 0
+supports only `tuple0-wrong-ctor`; component 1 supports the listed state,
+record, and predecessor faults. No arbitrary tuple path, nested wrapper, or
+fault composition is inferred. This slice supplies generator support and an
+isolated compiled fixture with signed and unsigned predecessor payloads, enum
+wrap-around, alias acceptance, a same-layout/different-name record rejection,
+a single-constructor variant-versus-record refusal, and an exact primitive-type
+match that asserts no semantic state annotation. The fixture exercises an exact
+natural step, a one-state-argument operation returning `(Out, State)`, and a
+zero-argument initializer. It checks that `drop-state-update` preserves `Out`
+and restores the original argument on a state-changing input, while the other
+operation listing the same fault stays honest; `record-change` changes false,
+numeric zero, and the first `Cell`-like enum constructor. It does not
+adapt `check-component`'s CC11 rule to recognize tuple successors or migrate
+any adopter's contract obligations; those remain in D021b, after D005, so
+contract and lemma digests change once.
 
 **`field-flip` (WX-SV2).** `field-zero` is *inert* on a record whose first numeric
 field is already `0`: the faulted result equals the real one, so no claim can
@@ -1841,6 +1930,46 @@ The numbering continues from 14.1.
     (`tests/wxf_array.rs`).  **Not part of this item:** the second half of VOS-D025, that a
     claim which calls no operation (the contract's lemmas) is W0701 (VOS-D005), is unchanged:
     those lemmas stay unevidenced.
+
+56. **Retire healthy observer workers before normal process exit (VOS-D184).**
+    The bounded per-call supervisor and the intentionally abandoned worker path
+    in item 53 remain unchanged. On Windows, an opt-in WX-H generated runner
+    retires its healthy observer worker before it emits the terminal TAP result
+    or writes an evidence manifest. Its single monotonic cleanup deadline is
+    five seconds and starts before extracting the worker from thread-local
+    storage; extraction, releasing borrows/locks, requesting stop, waiting for
+    actual OS-thread termination, joining, and disposing of the sender all
+    consume that same budget. The worker checks a private stop latch while
+    idle, using a receive wait no longer than 50 ms. The supervisor retains the
+    OS join handle and on Windows waits for the owned thread handle to signal
+    before joining or dropping the sender; a stop acknowledgement,
+    `JoinHandle::is_finished`, or receipt of a message is not proof that thread
+    teardown and TLS destructors completed. This cleanup sub-cap does not add
+    time to the observer-call, negctl, BUILD, or other outer deadline and does
+    not change allocations, measured peaks, fault behavior, or acceptance
+    budgets.
+
+    If healthy retirement cannot be verified within the sub-cap, the runner
+    must withhold the terminal TAP result and evidence manifest. The failure
+    path must retain the uncertain worker state without unwinding, dropping its
+    sender/receiver/join handle, or restoring it to TLS. On Windows it uses an
+    immediate no-unwind process-termination primitive with status 70, with a
+    non-returning no-unwind fallback if that primitive fails; it does not use
+    `std::process::exit` or perform potentially blocking diagnostics after the
+    deadline. Thus a negative control cannot receive credit from a complete
+    `not ok` stream when cleanup failed, even if the diagnostic cannot be
+    written. This initial termination guarantee is Windows-only; other
+    platforms retain the existing behavior and receive no D184 quiescence
+    claim. Stalled calls, allocation-cap trips, and other intentionally
+    abandoned workers are never joined or treated as healthy retirement.
+
+    The opt-in runner uses TF01 §5.2.1's preterminal finalizer. Default
+    test-bootstrap behavior is unchanged. Generated adopter harnesses that
+    enable D184 must be regenerated together after the Warrant source freeze;
+    a producer-only change does not establish that existing generated
+    harnesses have the shutdown fix. The finalizer also runs before returning
+    a TAP result-write error after callback execution has begun, so an output
+    failure cannot bypass healthy worker retirement; `finish` remains withheld.
 
 ### 14.3 WX-E (fixed-length byte arrays across the host boundary)
 

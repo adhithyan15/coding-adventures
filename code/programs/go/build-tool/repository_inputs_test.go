@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -99,21 +101,23 @@ func TestRngCorpusSelectsEveryFixedLane(t *testing.T) {
 	}
 }
 
-func TestMicrobenchmarkPairsFixtureSelectsFourConsumers(t *testing.T) {
+func TestMicrobenchmarkPairsFixtureSelectsFiveConsumers(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "go/microbenchmark", Language: "go"},
 		{Name: "go/rank-statistics", Language: "go"},
 		{Name: "python/microbenchmark", Language: "python"},
 		{Name: "python/rank-statistics", Language: "python"},
+		{Name: "typescript/rank-statistics", Language: "typescript"},
 	}
 	fixture := []string{microbenchmarkPairsFixturePath}
-	want := map[string]bool{"go/microbenchmark": true, "go/rank-statistics": true, "python/microbenchmark": true, "python/rank-statistics": true}
+	want := map[string]bool{"go/microbenchmark": true, "go/rank-statistics": true, "python/microbenchmark": true, "python/rank-statistics": true, "typescript/rank-statistics": true}
 	if got, err := repositoryInputConsumersForChange(fixture, packages, "all"); err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("all-language fixture selection got %v, err %v; want %v", got, err, want)
 	}
 	for language, expected := range map[string]map[string]bool{
-		"go":     {"go/microbenchmark": true, "go/rank-statistics": true},
-		"python": {"python/microbenchmark": true, "python/rank-statistics": true},
+		"go":         {"go/microbenchmark": true, "go/rank-statistics": true},
+		"python":     {"python/microbenchmark": true, "python/rank-statistics": true},
+		"typescript": {"typescript/rank-statistics": true},
 	} {
 		if got, err := repositoryInputConsumersForChange(fixture, packages, language); err != nil || !reflect.DeepEqual(got, expected) {
 			t.Errorf("%s fixture selection got %v, err %v; want %v", language, got, err, expected)
@@ -646,7 +650,23 @@ func TestIsTestBootstrapInput(t *testing.T) {
 
 func TestTestBootstrapCorpusSelectsTheHarness(t *testing.T) {
 	packages := []discovery.Package{
+		{Name: "go/test-bootstrap", Language: "go"},
 		{Name: "rust/test-bootstrap", Language: "rust"},
+		{Name: "dart/test-bootstrap", Language: "dart"},
+		{Name: "java/test-bootstrap", Language: "java"},
+		{Name: "swift/test-bootstrap", Language: "swift"},
+		{Name: "elixir/test_bootstrap", Language: "elixir"},
+		{Name: "haskell/test-bootstrap", Language: "haskell"},
+		{Name: "perl/test-bootstrap", Language: "perl"},
+		{Name: "ruby/test_bootstrap", Language: "ruby"},
+		{Name: "python/test-bootstrap", Language: "python"},
+		{Name: "lua/test_bootstrap", Language: "lua"},
+		{Name: "kotlin/test-bootstrap", Language: "kotlin"},
+		{Name: "csharp/test-bootstrap", Language: "csharp"},
+		{Name: "c/test-bootstrap", Language: "c"},
+		{Name: "cpp/test-bootstrap", Language: "cpp"},
+		{Name: "fsharp/test-bootstrap", Language: "fsharp"},
+		{Name: "ocaml/test-bootstrap", Language: "ocaml"},
 		{Name: "rust/ct-compare", Language: "rust"},
 	}
 	corpus := []string{"code/specs/fixtures/test-bootstrap-v1/cases.tfv"}
@@ -654,11 +674,95 @@ func TestTestBootstrapCorpusSelectsTheHarness(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := map[string]bool{"rust/test-bootstrap": true}; !reflect.DeepEqual(got, want) {
+	if want := map[string]bool{"go/test-bootstrap": true, "rust/test-bootstrap": true, "dart/test-bootstrap": true, "java/test-bootstrap": true, "swift/test-bootstrap": true, "elixir/test_bootstrap": true, "haskell/test-bootstrap": true, "perl/test-bootstrap": true, "ruby/test_bootstrap": true, "python/test-bootstrap": true, "lua/test_bootstrap": true, "kotlin/test-bootstrap": true, "csharp/test-bootstrap": true, "c/test-bootstrap": true, "cpp/test-bootstrap": true, "fsharp/test-bootstrap": true, "ocaml/test-bootstrap": true}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
-	if _, err := repositoryInputConsumersForChange(corpus, packages[1:], "all"); err == nil {
+	gotJava, err := repositoryInputConsumersForChange(corpus, packages, "java")
+	if err != nil || !reflect.DeepEqual(gotJava, map[string]bool{"java/test-bootstrap": true}) {
+		t.Fatalf("java filter: got %v, err %v", gotJava, err)
+	}
+	gotElixir, err := repositoryInputConsumersForChange(corpus, packages, "elixir")
+	if err != nil || !reflect.DeepEqual(gotElixir, map[string]bool{"elixir/test_bootstrap": true}) {
+		t.Fatalf("elixir filter: got %v, err %v", gotElixir, err)
+	}
+	gotSwift, err := repositoryInputConsumersForChange(corpus, packages, "swift")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wantSwift := map[string]bool{"swift/test-bootstrap": true}; !reflect.DeepEqual(gotSwift, wantSwift) {
+		t.Fatalf("swift filter: got %v, want %v", gotSwift, wantSwift)
+	}
+	gotHaskell, err := repositoryInputConsumersForChange(corpus, packages, "haskell")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wantHaskell := map[string]bool{"haskell/test-bootstrap": true}; !reflect.DeepEqual(gotHaskell, wantHaskell) {
+		t.Fatalf("haskell filter: got %v, want %v", gotHaskell, wantHaskell)
+	}
+	gotGo, err := repositoryInputConsumersForChange(corpus, packages, "go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wantGo := map[string]bool{"go/test-bootstrap": true}; !reflect.DeepEqual(gotGo, wantGo) {
+		t.Fatalf("go filter: got %v, want %v", gotGo, wantGo)
+	}
+	if _, err := repositoryInputConsumersForChange(corpus, packages[1:], "go"); err == nil {
+		t.Fatal("a corpus change with go/test-bootstrap missing must fail closed")
+	}
+	gotPython, err := repositoryInputConsumersForChange(corpus, packages, "python")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wantPython := map[string]bool{"python/test-bootstrap": true}; !reflect.DeepEqual(gotPython, wantPython) {
+		t.Fatalf("python filter: got %v, want %v", gotPython, wantPython)
+	}
+	gotOcaml, err := repositoryInputConsumersForChange(corpus, packages, "ocaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wantOcaml := map[string]bool{"ocaml/test-bootstrap": true}; !reflect.DeepEqual(gotOcaml, wantOcaml) {
+		t.Fatalf("ocaml filter: got %v, want %v", gotOcaml, wantOcaml)
+	}
+	gotKotlin, err := repositoryInputConsumersForChange(corpus, packages, "kotlin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wantKotlin := map[string]bool{"kotlin/test-bootstrap": true}; !reflect.DeepEqual(gotKotlin, wantKotlin) {
+		t.Fatalf("kotlin filter: got %v, want %v", gotKotlin, wantKotlin)
+	}
+	gotFsharp, err := repositoryInputConsumersForChange(corpus, packages, "fsharp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wantFsharp := map[string]bool{"fsharp/test-bootstrap": true}; !reflect.DeepEqual(gotFsharp, wantFsharp) {
+		t.Fatalf("fsharp filter: got %v, want %v", gotFsharp, wantFsharp)
+	}
+	if _, err := repositoryInputConsumersForChange(corpus, packages[17:], "all"); err == nil {
 		t.Fatal("a corpus change with the harness missing must fail closed")
+	}
+	if _, err := repositoryInputConsumersForChange(corpus, packages[:1], "all"); err == nil {
+		t.Fatal("a corpus change with csharp/test-bootstrap missing must fail closed")
+	}
+	var withoutFsharp []discovery.Package
+	for _, pkg := range packages {
+		if pkg.Name != "fsharp/test-bootstrap" {
+			withoutFsharp = append(withoutFsharp, pkg)
+		}
+	}
+	if _, err := repositoryInputConsumersForChange(corpus, withoutFsharp, "fsharp"); err == nil {
+		t.Fatal("a corpus change with fsharp/test-bootstrap missing must fail closed")
+	}
+	if got, err := repositoryInputConsumersForChange(corpus, packages, "lua"); err != nil || !reflect.DeepEqual(got, map[string]bool{"lua/test_bootstrap": true}) {
+		t.Fatalf("lua-only filter got %v, err %v", got, err)
+	}
+	var withoutLua []discovery.Package
+	for _, pkg := range packages {
+		if pkg.Name != "lua/test_bootstrap" {
+			withoutLua = append(withoutLua, pkg)
+		}
+	}
+	if _, err := repositoryInputConsumersForChange(corpus, withoutLua, "lua"); err == nil {
+		t.Fatal("a corpus change with lua/test_bootstrap missing must fail closed")
 	}
 }
 
@@ -2004,6 +2108,7 @@ func TestRubyHistoricalUnixFixtureHashIsExactAndIsolated(t *testing.T) {
 func TestOSArchitectureFixtureRoutesGoTypescriptAndPythonConsumers(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "typescript/os-architecture-simulator", Language: "typescript"},
+		{Name: "typescript/programs/unix-history-simulator", Language: "typescript"},
 		{Name: "go/os-architecture-simulator", Language: "go"},
 		{Name: "python/os-architecture-simulator", Language: "python"},
 		{Name: "typescript/adjacent", Language: "typescript"},
@@ -2020,6 +2125,8 @@ func TestOSArchitectureFixtureRoutesGoTypescriptAndPythonConsumers(t *testing.T)
 		if changed == osArchitectureProfilesPath {
 			want["go/os-architecture-simulator"] = true
 			want["python/os-architecture-simulator"] = true
+			want["typescript/programs/unix-history-simulator"] = true
+			tsWant["typescript/programs/unix-history-simulator"] = true
 		}
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Errorf("%s selected %v, err %v; want %v", changed, got, err, want)
@@ -2075,6 +2182,7 @@ func TestOSArchitectureFixtureRoutesGoTypescriptAndPythonConsumers(t *testing.T)
 		if renamedInput == osArchitectureProfilesPath {
 			want["go/os-architecture-simulator"] = true
 			want["python/os-architecture-simulator"] = true
+			want["typescript/programs/unix-history-simulator"] = true
 		}
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Errorf("rename paths for %s selected %v, err %v; want %v", renamedInput, got, err, want)
@@ -2083,7 +2191,14 @@ func TestOSArchitectureFixtureRoutesGoTypescriptAndPythonConsumers(t *testing.T)
 	if got := repositoryInputsForPackage("typescript/os-architecture-simulator"); !reflect.DeepEqual(got, tsInputs) {
 		t.Fatalf("TypeScript package hash inputs = %v, want exactly %v", got, tsInputs)
 	}
-	goInputs := []string{osArchitectureProfilesPath, osArchitectureGoConformancePath}
+	wantWorkbench := []string{riscvD05InputPath, goRiscvTopologyInputPath, osArchitectureProfilesPath, riscvD05TypeScriptAdapterPath}
+	if got := repositoryInputsForPackage("typescript/programs/unix-history-simulator"); !reflect.DeepEqual(got, wantWorkbench) {
+		t.Fatalf("HOS03 workbench cache inputs = %v, want exact D05+D07+profiles+existing verifier union %v", got, wantWorkbench)
+	}
+	goInputs := []string{
+		osArchitectureProfilesPath, osArchitectureGoConformancePath,
+		virtualIOFixturePath, virtualIOGoReplayPath,
+	}
 	if got := repositoryInputsForPackage("go/os-architecture-simulator"); !reflect.DeepEqual(got, goInputs) {
 		t.Fatalf("Go package hash inputs = %v, want exactly %v", got, goInputs)
 	}
@@ -2107,6 +2222,7 @@ func TestPythonOSArchitectureFixtureRoutesOnlyItsExactConsumer(t *testing.T) {
 		if changed == osArchitectureProfilesPath {
 			want["go/os-architecture-simulator"] = true
 			want["typescript/os-architecture-simulator"] = true
+			want["typescript/programs/unix-history-simulator"] = true
 		}
 		got, err := repositoryInputConsumersForChange([]string{changed}, packages, "all")
 		if err != nil || !reflect.DeepEqual(got, want) {
@@ -2124,6 +2240,7 @@ func TestPythonOSArchitectureFixtureRoutesOnlyItsExactConsumer(t *testing.T) {
 			}
 			if changed == osArchitectureProfilesPath && language == "typescript" {
 				languageWant["typescript/os-architecture-simulator"] = true
+				languageWant["typescript/programs/unix-history-simulator"] = true
 			}
 			if err != nil || !reflect.DeepEqual(got, languageWant) {
 				t.Errorf("%s-only %s selected %v, err %v; want %v", language, changed, got, err, languageWant)
@@ -2154,9 +2271,10 @@ func TestPythonOSArchitectureFixtureRoutesOnlyItsExactConsumer(t *testing.T) {
 	}
 	got, err := repositoryInputConsumersForChange([]string{osArchitectureProfilesPath, "docs/renamed-profiles.json"}, packages, "all")
 	want := map[string]bool{
-		"go/os-architecture-simulator":         true,
-		"typescript/os-architecture-simulator": true,
-		pythonPackage:                          true,
+		"go/os-architecture-simulator":               true,
+		"typescript/os-architecture-simulator":       true,
+		"typescript/programs/unix-history-simulator": true,
+		pythonPackage: true,
 	}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("profile rename selected %v, err %v; want %v", got, err, want)
@@ -2279,9 +2397,9 @@ func TestGoRiscvD05FixtureRoutesOnlyItsExactConsumerAndInputs(t *testing.T) {
 	if got, err := repositoryInputConsumersForChange([]string{"docs/renamed-input.json"}, packages, "all"); err != nil || len(got) != 0 {
 		t.Errorf("new non-fixture name selected %v, err %v; want none", got, err)
 	}
-	wantInputs := append(append([]string(nil), goRiscvD05FixturePaths...), goRiscvDmemReadyPackagePaths...)
+	wantInputs := append(append(append(append([]string(nil), goRiscvD05FixturePaths...), goRiscvDmemReadyPackagePaths...), goRiscvTopologyFixturePaths...), rv32iBranchDepthGoPaths...)
 	if got := repositoryInputsForPackage("go/riscv-simulator"); !reflect.DeepEqual(got, wantInputs) {
-		t.Fatalf("Go RISC-V package hash inputs = %v, want exact D05+D-MEM inputs %v", got, wantInputs)
+		t.Fatalf("Go RISC-V package hash inputs = %v, want exact D05+D-MEM+D07+D08 inputs %v", got, wantInputs)
 	}
 }
 
@@ -2354,14 +2472,220 @@ func TestGoRiscvDmemReadyFixtureRoutesExactInputsAndCache(t *testing.T) {
 	if got, err := repositoryInputConsumersForChange([]string{goRiscvDmemReadyInputPath}, packages[1:], "all"); err == nil || len(got) != 0 {
 		t.Errorf("missing Go RISC-V consumer selected %v, err %v; want fail-closed no selection", got, err)
 	}
-	wantInputs := append(append([]string(nil), goRiscvD05FixturePaths...), goRiscvDmemReadyPackagePaths...)
+	wantInputs := append(append(append(append([]string(nil), goRiscvD05FixturePaths...), goRiscvDmemReadyPackagePaths...), goRiscvTopologyFixturePaths...), rv32iBranchDepthGoPaths...)
 	if got := repositoryInputsForPackage("go/riscv-simulator"); !reflect.DeepEqual(got, wantInputs) {
-		t.Fatalf("Go RISC-V package hash inputs = %v, want exact union %v", got, wantInputs)
+		t.Fatalf("Go RISC-V package hash inputs = %v, want exact D05+D-MEM+D07+D08 union %v", got, wantInputs)
 	}
 	seen := map[string]bool{}
 	for _, input := range wantInputs {
 		if seen[input] {
 			t.Fatalf("duplicate package hash input %q", input)
+		}
+		seen[input] = true
+	}
+}
+
+func TestGoRiscvTopologyFixtureRoutesExactFilesAndCacheInputs(t *testing.T) {
+	packages := []discovery.Package{
+		{Name: "go/riscv-simulator", Language: "go"},
+		{Name: "rust/riscv-simulator", Language: "rust"},
+		{Name: "typescript/riscv-core-adapter", Language: "typescript"},
+		{Name: "typescript/programs/unix-history-simulator", Language: "typescript"},
+		{Name: "go/os-architecture-simulator", Language: "go"},
+	}
+	for _, platform := range []string{"linux", "darwin", "windows"} {
+		platformPackages := packagesForPlatform(packages, platform)
+		for _, changed := range goRiscvTopologyFixturePaths {
+			wantAll := map[string]bool{"go/riscv-simulator": true}
+			tsWant := map[string]bool{}
+			rustWant := map[string]bool{}
+			if changed == goRiscvTopologyInputPath {
+				wantAll["rust/riscv-simulator"] = true
+				rustWant["rust/riscv-simulator"] = true
+				wantAll["typescript/riscv-core-adapter"] = true
+				wantAll["typescript/programs/unix-history-simulator"] = true
+				tsWant["typescript/riscv-core-adapter"] = true
+				tsWant["typescript/programs/unix-history-simulator"] = true
+			}
+			for language, want := range map[string]map[string]bool{
+				"all":        wantAll,
+				"go":         {"go/riscv-simulator": true},
+				"rust":       rustWant,
+				"typescript": tsWant,
+			} {
+				got, err := repositoryInputConsumersForChange([]string{changed}, platformPackages, language)
+				if err != nil || !reflect.DeepEqual(got, want) {
+					t.Errorf("%s/%s %s selected %v, err %v; want %v", platform, language, changed, got, err, want)
+				}
+			}
+			got, err := repositoryInputConsumersForChange([]string{changed, "docs/renamed-topology-input.json"}, platformPackages, "all")
+			if err != nil || !reflect.DeepEqual(got, wantAll) {
+				t.Errorf("rename removal for %s selected %v, err %v; want %v", changed, got, err, wantAll)
+			}
+		}
+	}
+	if got, err := repositoryInputConsumersForChange([]string{"docs/renamed-topology-input.json"}, packages, "all"); err != nil || len(got) != 0 {
+		t.Errorf("rename destination selected %v, err %v; want none", got, err)
+	}
+	for _, unrelated := range []string{
+		"code/specs/fixtures/rv32i-topology-v1",
+		"code/specs/fixtures/rv32i-topology-v1/README.md",
+		"code/specs/fixtures/rv32i-topology-v1/schema.json",
+		goRiscvTopologyInputPath + ".bak",
+		goRiscvTopologyAdapterPath + ".bak",
+		"code/specs/fixtures/rv32i-topology-v1/input.json/child",
+	} {
+		if isGoRiscvTopologyFixtureInput(unrelated) {
+			t.Errorf("topology selector accepted unrelated path %q", unrelated)
+		}
+		if got, err := repositoryInputConsumersForChange([]string{unrelated}, packages, "all"); err != nil || len(got) != 0 {
+			t.Errorf("unrelated path %q selected %v, err %v; want none", unrelated, got, err)
+		}
+	}
+	if got, err := repositoryInputConsumersForChange([]string{goRiscvTopologyInputPath}, packages[1:], "all"); err == nil || len(got) != 0 {
+		t.Errorf("missing Go RISC-V consumer selected %v, err %v; want fail-closed no selection", got, err)
+	}
+	wantInputs := append(append(append(append([]string(nil), goRiscvD05FixturePaths...), goRiscvDmemReadyPackagePaths...), goRiscvTopologyFixturePaths...), rv32iBranchDepthGoPaths...)
+	if got := repositoryInputsForPackage("go/riscv-simulator"); !reflect.DeepEqual(got, wantInputs) {
+		t.Fatalf("Go RISC-V package cache inputs = %v, want exact D05+D-MEM+D07+D08 union %v", got, wantInputs)
+	}
+}
+
+func TestTypeScriptD07WorkbenchInputHasExactConsumerAndCacheScope(t *testing.T) {
+	packages := []discovery.Package{
+		{Name: "go/riscv-simulator", Language: "go"},
+		{Name: "rust/riscv-simulator", Language: "rust"},
+		{Name: "typescript/riscv-core-adapter", Language: "typescript"},
+		{Name: "typescript/programs/unix-history-simulator", Language: "typescript"},
+		{Name: "typescript/unix-history-simulator", Language: "typescript"},
+	}
+	wantAll := map[string]bool{
+		"go/riscv-simulator":                         true,
+		"rust/riscv-simulator":                       true,
+		"typescript/riscv-core-adapter":              true,
+		"typescript/programs/unix-history-simulator": true,
+	}
+	wantTypeScript := map[string]bool{
+		"typescript/riscv-core-adapter":              true,
+		"typescript/programs/unix-history-simulator": true,
+	}
+	for language, want := range map[string]map[string]bool{
+		"all":        wantAll,
+		"go":         {"go/riscv-simulator": true},
+		"typescript": wantTypeScript,
+		"rust":       {"rust/riscv-simulator": true},
+	} {
+		got, err := repositoryInputConsumersForChange([]string{goRiscvTopologyInputPath}, packages, language)
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s D07 input selected %v, err %v; want %v", language, got, err, want)
+		}
+	}
+	adapterOnly, err := repositoryInputConsumersForChange(
+		[]string{rv32iTopologyTypeScriptAdapterPath}, packages, "typescript",
+	)
+	if err != nil || !reflect.DeepEqual(adapterOnly, map[string]bool{"typescript/riscv-core-adapter": true}) {
+		t.Errorf("D07 TypeScript verifier selected %v, err %v; want adapter only", adapterOnly, err)
+	}
+	for _, unrelated := range []string{
+		goRiscvTopologyInputPath + ".bak",
+		"code/specs/fixtures/rv32i-topology-v1/schema.json",
+		"code/specs/fixtures/rv32i-topology-v1/README.md",
+		"code/specs/fixtures/rv32i-topology-v1/input.json/child",
+		rv32iTopologyTypeScriptAdapterPath + ".bak",
+		"code/specs/fixtures/rv32i-topology-v1/test-adapters/typescript/other.test.ts",
+	} {
+		got, err := repositoryInputConsumersForChange([]string{unrelated}, packages, "all")
+		if err != nil || len(got) != 0 {
+			t.Errorf("unrelated D07 path %q selected %v, err %v; want none", unrelated, got, err)
+		}
+	}
+	goOnly, err := repositoryInputConsumersForChange([]string{goRiscvTopologyAdapterPath}, packages, "all")
+	if err != nil || !reflect.DeepEqual(goOnly, map[string]bool{"go/riscv-simulator": true}) {
+		t.Errorf("Go-only D07 adapter selected %v, err %v; want Go simulator only", goOnly, err)
+	}
+	withoutAdapter := []discovery.Package{
+		packages[0], packages[1], packages[3], packages[4],
+	}
+	if _, err := repositoryInputConsumersForChange([]string{goRiscvTopologyInputPath}, withoutAdapter, "typescript"); err == nil {
+		t.Fatal("missing TypeScript D07 adapter consumer must fail closed")
+	}
+	wantWorkbench := []string{riscvD05InputPath, goRiscvTopologyInputPath, osArchitectureProfilesPath, riscvD05TypeScriptAdapterPath}
+	if got := repositoryInputsForPackage("typescript/programs/unix-history-simulator"); !reflect.DeepEqual(got, wantWorkbench) {
+		t.Fatalf("workbench cache inputs = %v; want exact D05+D07+HOS03 profiles+existing verifier union %v", got, wantWorkbench)
+	}
+	wantAdapter := []string{
+		riscvD05InputPath, riscvD05TypeScriptAdapterPath,
+		goRiscvTopologyInputPath, rv32iTopologyTypeScriptAdapterPath,
+	}
+	if got := repositoryInputsForPackage("typescript/riscv-core-adapter"); !reflect.DeepEqual(got, wantAdapter) {
+		t.Fatalf("adapter cache inputs = %v; want exact D05+D07 set %v", got, wantAdapter)
+	}
+}
+
+func TestGoRV32IBranchDepthFixtureRoutesExactInputsAndCache(t *testing.T) {
+	packages := []discovery.Package{
+		{Name: "go/riscv-simulator", Language: "go"},
+		{Name: "go/core", Language: "go"},
+		{Name: "rust/riscv-simulator", Language: "rust"},
+		{Name: "typescript/riscv-core-adapter", Language: "typescript"},
+		{Name: "ruby/unix_history_simulator", Language: "ruby"},
+	}
+	want := map[string]bool{"go/riscv-simulator": true}
+	for _, platform := range []string{"linux", "darwin", "windows"} {
+		platformPackages := packagesForPlatform(packages, platform)
+		for _, changed := range rv32iBranchDepthGoPaths {
+			got, err := repositoryInputConsumersForChange([]string{changed}, platformPackages, "all")
+			if err != nil || !reflect.DeepEqual(got, want) {
+				t.Errorf("%s %s selected %v, err %v; want %v", platform, changed, got, err, want)
+			}
+			got, err = repositoryInputConsumersForChange([]string{changed}, platformPackages, "go")
+			if err != nil || !reflect.DeepEqual(got, want) {
+				t.Errorf("Go-only %s %s selected %v, err %v; want %v", platform, changed, got, err, want)
+			}
+			for _, language := range []string{"rust", "typescript", "ruby"} {
+				got, err = repositoryInputConsumersForChange([]string{changed}, platformPackages, language)
+				if err != nil || len(got) != 0 {
+					t.Errorf("%s-only %s %s selected %v, err %v; want none", language, platform, changed, got, err)
+				}
+			}
+		}
+	}
+	for _, unrelated := range []string{
+		"code/specs/fixtures/rv32i-branch-depth-v1",
+		"code/specs/fixtures/rv32i-branch-depth-v1/README.md",
+		"code/specs/fixtures/rv32i-branch-depth-v1/schema.json",
+		rv32iBranchDepthInputPath + ".bak",
+		rv32iBranchDepthGoAdapterPath + ".bak",
+		"code/specs/fixtures/rv32i-branch-depth-v1/test-adapters/rust/main.go",
+		rv32iBranchDepthInputPath + "/child",
+	} {
+		if isGoRV32IBranchDepthInput(unrelated) {
+			t.Errorf("D08 Go selector accepted unrelated path %q", unrelated)
+		}
+		if got, err := repositoryInputConsumersForChange([]string{unrelated}, packages, "all"); err != nil || len(got) != 0 {
+			t.Errorf("unrelated path %q selected %v, err %v; want none", unrelated, got, err)
+		}
+	}
+	for _, removed := range rv32iBranchDepthGoPaths {
+		got, err := repositoryInputConsumersForChange([]string{removed, "docs/renamed-input.json"}, packages, "all")
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("rename removal side %s selected %v, err %v; want %v", removed, got, err, want)
+		}
+	}
+	if got, err := repositoryInputConsumersForChange([]string{"docs/renamed-input.json"}, packages, "all"); err != nil || len(got) != 0 {
+		t.Errorf("rename destination selected %v, err %v; want none", got, err)
+	}
+	if got, err := repositoryInputConsumersForChange([]string{rv32iBranchDepthInputPath}, packages[1:], "all"); err == nil || len(got) != 0 {
+		t.Errorf("missing Go RISC-V consumer selected %v, err %v; want fail-closed no selection", got, err)
+	}
+	wantInputs := append(append(append(append([]string(nil), goRiscvD05FixturePaths...), goRiscvDmemReadyPackagePaths...), goRiscvTopologyFixturePaths...), rv32iBranchDepthGoPaths...)
+	if got := repositoryInputsForPackage("go/riscv-simulator"); !reflect.DeepEqual(got, wantInputs) {
+		t.Fatalf("Go RISC-V hash inputs = %v, want exact D05+D-MEM+D07+D08 inputs %v", got, wantInputs)
+	}
+	seen := map[string]bool{}
+	for _, input := range wantInputs {
+		if seen[input] {
+			t.Fatalf("duplicate Go RISC-V package input %q", input)
 		}
 		seen[input] = true
 	}
@@ -2406,12 +2730,14 @@ func TestGoRiscvPipelineRepositoryInputsHashEveryExactFile(t *testing.T) {
 	}
 }
 
-func TestGoRiscvPipelineBuildFrontsRunBothExternalReplays(t *testing.T) {
+func TestGoRiscvPipelineBuildFrontsRunAllExternalReplays(t *testing.T) {
 	root := findRepoRoot("")
 	packageRoot := filepath.Join(root, "code", "packages", "go", "riscv-simulator")
 	wants := []string{
 		"go run ../../../specs/fixtures/go-riscv-d05-v1/test-adapters/go/main.go",
 		"go run ../../../specs/fixtures/go-riscv-dmem-ready-v1/test-adapters/go/main.go",
+		"go run ../../../specs/fixtures/rv32i-topology-v1/test-adapters/go/main.go",
+		"go run ../../../specs/fixtures/rv32i-branch-depth-v1/test-adapters/go/main.go",
 	}
 	for _, platform := range []string{"linux", "darwin", "windows"} {
 		buildFile := discovery.GetBuildFileForPlatform(packageRoot, platform)
@@ -2577,8 +2903,9 @@ func TestRustD05InputSelectsOnlyRustSimulatorAndHashesExactInput(t *testing.T) {
 	}
 	wantInputs := []string{goRiscvD05FixtureInputPath}
 	wantInputs = append(wantInputs, rustRiscvDmemReadyPaths...)
+	wantInputs = append(wantInputs, goRiscvTopologyInputPath)
 	if got := repositoryInputsForPackage("rust/riscv-simulator"); !reflect.DeepEqual(got, wantInputs) {
-		t.Fatalf("Rust cache inputs = %v; want exact D05 + D-MEM inputs %v", got, wantInputs)
+		t.Fatalf("Rust cache inputs = %v; want exact D05 + D-MEM + D07 inputs %v", got, wantInputs)
 	}
 
 	root := t.TempDir()
@@ -2690,6 +3017,99 @@ func TestRustD05RouteMatchesPhysicalPackageAndBothBuildFronts(t *testing.T) {
 	}
 }
 
+func TestRustD07TopologyFixtureSelectsExactNativeAndSharedConsumers(t *testing.T) {
+	root := findRepoRoot("")
+	packages, err := discovery.DiscoverPackages(filepath.Join(root, "code", "packages", "rust"))
+	if err != nil {
+		t.Fatalf("discover Rust packages: %v", err)
+	}
+	var rustPackage *discovery.Package
+	for i := range packages {
+		if packages[i].Name == "rust/riscv-simulator" {
+			rustPackage = &packages[i]
+			break
+		}
+	}
+	if rustPackage == nil {
+		t.Fatal("physical rust/riscv-simulator package was not discovered")
+	}
+	contents, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(goRiscvTopologyInputPath)))
+	if err != nil {
+		t.Fatalf("read canonical D07 input: %v", err)
+	}
+	digest := sha256.Sum256(contents)
+	if got := hex.EncodeToString(digest[:]); got != "b7505044a95610ebbd0f07482b9e4bb267f0c14f0bcf65a840963102cb3e6b22" {
+		t.Fatalf("canonical D07 input SHA-256 = %s", got)
+	}
+
+	consumers := []discovery.Package{
+		*rustPackage,
+		{Name: "go/riscv-simulator", Language: "go"},
+		{Name: "typescript/riscv-core-adapter", Language: "typescript"},
+		{Name: "typescript/programs/unix-history-simulator", Language: "typescript"},
+	}
+	wantAll := map[string]bool{
+		"go/riscv-simulator": true, "rust/riscv-simulator": true,
+		"typescript/riscv-core-adapter":              true,
+		"typescript/programs/unix-history-simulator": true,
+	}
+	for language, want := range map[string]map[string]bool{
+		"all":        wantAll,
+		"go":         {"go/riscv-simulator": true},
+		"rust":       {"rust/riscv-simulator": true},
+		"typescript": {"typescript/riscv-core-adapter": true, "typescript/programs/unix-history-simulator": true},
+	} {
+		got, err := repositoryInputConsumersForChange([]string{goRiscvTopologyInputPath}, consumers, language)
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s D07 route selected %v, err %v; want %v", language, got, err, want)
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		want []string
+	}{
+		{"rust/riscv-simulator", []string{goRiscvD05FixtureInputPath, goRiscvDmemReadyInputPath, goRiscvDmemReadyOraclePath, goRiscvTopologyInputPath}},
+		{"typescript/riscv-core-adapter", []string{riscvD05InputPath, riscvD05TypeScriptAdapterPath, goRiscvTopologyInputPath, rv32iTopologyTypeScriptAdapterPath}},
+		{"typescript/programs/unix-history-simulator", []string{riscvD05InputPath, goRiscvTopologyInputPath, osArchitectureProfilesPath, riscvD05TypeScriptAdapterPath}},
+	} {
+		if got := repositoryInputsForPackage(tc.name); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s exact hashed inputs = %v; want %v", tc.name, got, tc.want)
+		}
+	}
+	wantGoInputs := append(append(append(append([]string(nil), goRiscvD05FixturePaths...), goRiscvDmemReadyPackagePaths...), goRiscvTopologyFixturePaths...), rv32iBranchDepthGoPaths...)
+	if got := repositoryInputsForPackage("go/riscv-simulator"); !reflect.DeepEqual(got, wantGoInputs) {
+		t.Errorf("Go D05/D-MEM/D07/D08 input union changed: %v", got)
+	}
+	if got := repositoryInputsForPackage("rust/riscv-simulator"); !reflect.DeepEqual(got, []string{goRiscvD05FixtureInputPath, goRiscvDmemReadyInputPath, goRiscvDmemReadyOraclePath, goRiscvTopologyInputPath}) {
+		t.Errorf("Rust D05/D-MEM/D07 input union = %v", got)
+	}
+	for _, unrelated := range []string{
+		goRiscvTopologyInputPath + ".bak",
+		"code/specs/fixtures/rv32i-topology-v1/schema.json",
+		"code/specs/fixtures/rv32i-topology-v1/README.md",
+		"code/specs/fixtures/rv32i-topology-v1/input.json/child",
+		goRiscvTopologyAdapterPath,
+	} {
+		got, err := repositoryInputConsumersForChange([]string{unrelated}, consumers, "rust")
+		if err != nil || len(got) != 0 {
+			t.Errorf("Rust D07 near miss %q selected %v, err %v", unrelated, got, err)
+		}
+	}
+	for _, platform := range []string{"linux", "windows"} {
+		build := discovery.GetBuildFileForPlatform(rustPackage.Path, platform)
+		if build == "" {
+			t.Fatalf("no Rust BUILD front for %s", platform)
+		}
+		contents, err := os.ReadFile(build)
+		if err != nil {
+			t.Fatalf("read %s: %v", build, err)
+		}
+		if !strings.Contains(string(contents), "cargo test -p riscv-simulator") {
+			t.Errorf("%s BUILD front does not build the routed package", platform)
+		}
+	}
+}
+
 func TestRustDmemReadyFixtureRoutesExactInputAndOracle(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "go/riscv-simulator", Language: "go"},
@@ -2755,6 +3175,7 @@ func TestRustDmemReadyFixtureRoutesExactInputAndOracle(t *testing.T) {
 		t.Errorf("missing Rust D-MEM consumer selected %v, err %v; want fail closed", got, err)
 	}
 	want := append([]string{goRiscvD05FixtureInputPath}, rustRiscvDmemReadyPaths...)
+	want = append(want, goRiscvTopologyInputPath)
 	if got := repositoryInputsForPackage("rust/riscv-simulator"); !reflect.DeepEqual(got, want) {
 		t.Fatalf("Rust RISC-V cache inputs %v; want exact %v", got, want)
 	}
@@ -3820,9 +4241,15 @@ func TestRiscVD05FixtureRoutesActualTypeScriptConsumers(t *testing.T) {
 			t.Errorf("unrelated path %q selected %v, err %v; want none", unrelated, got, err)
 		}
 	}
-	for _, packageName := range []string{"typescript/riscv-core-adapter", "typescript/programs/unix-history-simulator"} {
-		if got := repositoryInputsForPackage(packageName); !reflect.DeepEqual(got, inputs) {
-			t.Errorf("%s RV32I repository inputs = %v, want exactly %v", packageName, got, inputs)
+	for packageName, want := range map[string][]string{
+		"typescript/riscv-core-adapter": {
+			riscvD05InputPath, riscvD05TypeScriptAdapterPath,
+			goRiscvTopologyInputPath, rv32iTopologyTypeScriptAdapterPath,
+		},
+		"typescript/programs/unix-history-simulator": {riscvD05InputPath, goRiscvTopologyInputPath, osArchitectureProfilesPath, riscvD05TypeScriptAdapterPath},
+	} {
+		if got := repositoryInputsForPackage(packageName); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s RV32I repository inputs = %v, want exactly %v", packageName, got, want)
 		}
 	}
 }
@@ -3890,8 +4317,37 @@ func TestRiscVD05FixtureRouteUsesDiscoveredProgramIdentity(t *testing.T) {
 			t.Fatalf("expected actual discovered identity %q", packageName)
 		}
 	}
-	if got := repositoryInputsForPackage("typescript/programs/unix-history-simulator"); !reflect.DeepEqual(got, []string{riscvD05InputPath, riscvD05TypeScriptAdapterPath}) {
+	if got := repositoryInputsForPackage("typescript/programs/unix-history-simulator"); !reflect.DeepEqual(got, []string{riscvD05InputPath, goRiscvTopologyInputPath, osArchitectureProfilesPath, riscvD05TypeScriptAdapterPath}) {
 		t.Fatalf("discovered workbench cache inputs = %v", got)
+	}
+
+	changedRoots, _, err = selectPackageRoots([]string{goRiscvTopologyInputPath}, nil, discovered, repoRoot, runtime.GOOS, "typescript")
+	if err != nil || len(changedRoots) != 0 {
+		t.Fatalf("D07 fixture-only path produced package roots %v, err %v; want no in-package source roots", changedRoots, err)
+	}
+	d07Consumers, err := repositoryInputConsumersForChange([]string{goRiscvTopologyInputPath}, discovered, "typescript")
+	wantD07 := map[string]bool{
+		"typescript/riscv-core-adapter":              true,
+		"typescript/programs/unix-history-simulator": true,
+	}
+	if err != nil || !reflect.DeepEqual(d07Consumers, wantD07) {
+		t.Fatalf("D07 input selected TypeScript consumers %v, err %v; want %v", d07Consumers, err, wantD07)
+	}
+	wantAdapterInputs := []string{
+		riscvD05InputPath, riscvD05TypeScriptAdapterPath,
+		goRiscvTopologyInputPath, rv32iTopologyTypeScriptAdapterPath,
+	}
+	if got := repositoryInputsForPackage("typescript/riscv-core-adapter"); !reflect.DeepEqual(got, wantAdapterInputs) {
+		t.Fatalf("discovered adapter cache inputs = %v; want %v", got, wantAdapterInputs)
+	}
+
+	profileConsumers, err := repositoryInputConsumersForChange([]string{osArchitectureProfilesPath}, discovered, "typescript")
+	wantProfiles := map[string]bool{
+		"typescript/os-architecture-simulator":       true,
+		"typescript/programs/unix-history-simulator": true,
+	}
+	if err != nil || !reflect.DeepEqual(profileConsumers, wantProfiles) {
+		t.Fatalf("HOS03 profile input selected TypeScript consumers %v, err %v; want discovered package and workbench %v", profileConsumers, err, wantProfiles)
 	}
 }
 
@@ -3996,5 +4452,264 @@ func TestRiscVD05InputSelectsGoRustAndBothTypeScriptConsumers(t *testing.T) {
 		if err != nil || !reflect.DeepEqual(got, map[string]bool{"go/riscv-simulator": true}) {
 			t.Errorf("Go-only D05 input %s selected %v, err %v", goOnly, got, err)
 		}
+	}
+}
+
+func TestPythonVirtualIOFixtureRoutesExactInputsAndBuildOnlyMachineEdge(t *testing.T) {
+	const packageName = "python/virtual-io-profiles"
+	const machinePackage = "python/os-architecture-simulator"
+	packages := []discovery.Package{
+		{Name: packageName, Language: "python"},
+		{Name: machinePackage, Language: "python"},
+		{Name: "python/virtual-deadline-queue", Language: "python"},
+		{Name: "go/os-architecture-simulator", Language: "go"},
+		{Name: "typescript/os-architecture-simulator", Language: "typescript"},
+		{Name: "typescript/programs/unix-history-simulator", Language: "typescript"},
+		{Name: "typescript/adjacent", Language: "typescript"},
+		{Name: "rust/adjacent", Language: "rust"},
+	}
+	inputs := []string{virtualIOFixturePath, virtualIOPythonReplayPath}
+	if got := repositoryInputsForPackage(packageName); !reflect.DeepEqual(got, inputs) {
+		t.Fatalf("Python virtual-I/O cache inputs = %v, want %v", got, inputs)
+	}
+	exported := repositoryInputsByPackage()[packageName]
+	if exported == nil || !reflect.DeepEqual(exported.paths, inputs) || len(exported.globs) != 0 || exported.unknown {
+		t.Fatalf("Python virtual-I/O Kiln inputs = %#v, want exact files %v", exported, inputs)
+	}
+	if got := repositoryInputsForPackage(machinePackage); !reflect.DeepEqual(got, []string{osArchitectureProfilesPath, osArchitecturePythonVerifyPath}) {
+		t.Fatalf("Python OS-architecture cache inputs changed: %v", got)
+	}
+	if got := repositoryInputsForPackage("go/os-architecture-simulator"); !reflect.DeepEqual(got, []string{
+		osArchitectureProfilesPath, osArchitectureGoConformancePath, virtualIOFixturePath, virtualIOGoReplayPath,
+	}) {
+		t.Fatalf("Go HOS03/HOS03f cache inputs changed: %v", got)
+	}
+	for _, tc := range []struct {
+		path                    string
+		all, pythonOnly, goOnly map[string]bool
+	}{
+		{virtualIOFixturePath, map[string]bool{"go/os-architecture-simulator": true, packageName: true}, map[string]bool{packageName: true}, map[string]bool{"go/os-architecture-simulator": true}},
+		{virtualIOPythonReplayPath, map[string]bool{packageName: true}, map[string]bool{packageName: true}, map[string]bool{}},
+	} {
+		for language, want := range map[string]map[string]bool{"all": tc.all, "python": tc.pythonOnly, "go": tc.goOnly} {
+			got, err := repositoryInputConsumersForChange([]string{tc.path}, packages, language)
+			if err != nil || (len(want) == 0 && len(got) != 0) || (len(want) != 0 && !reflect.DeepEqual(got, want)) {
+				t.Errorf("%s under %s selected %v, err %v; want %v", tc.path, language, got, err, want)
+			}
+		}
+	}
+	for _, unrelated := range []string{
+		"code/specs/fixtures/virtual-io-v1/cases.schema.json",
+		"code/specs/fixtures/virtual-io-v1/README.md",
+		"code/specs/fixtures/virtual-io-v1/cases.json.bak",
+		"code/specs/fixtures/virtual-io-v10/cases.json",
+		"code/specs/fixtures/virtual-io-v1/test-adapters/python",
+	} {
+		got, err := repositoryInputConsumersForChange([]string{unrelated}, packages, "all")
+		if err != nil || len(got) != 0 {
+			t.Errorf("unread/lookalike path %q selected %v, err %v; want none", unrelated, got, err)
+		}
+	}
+	if got, err := repositoryInputConsumersForChange([]string{osArchitectureProfilesPath}, packages, "all"); err != nil || !reflect.DeepEqual(got, map[string]bool{
+		"go/os-architecture-simulator": true, machinePackage: true,
+		"typescript/os-architecture-simulator":       true,
+		"typescript/programs/unix-history-simulator": true,
+	}) {
+		t.Errorf("HOS03 profiles selected %v, err %v; Python VIO must remain separate", got, err)
+	}
+	if got, err := repositoryInputConsumersForChange([]string{osArchitecturePythonVerifyPath}, packages, "all"); err != nil || !reflect.DeepEqual(got, map[string]bool{machinePackage: true}) {
+		t.Errorf("Python HOS03 verifier selected %v, err %v; want only %s", got, err, machinePackage)
+	}
+
+	root, err := filepath.Abs(filepath.Join("..", "..", "..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	physical, err := discovery.DiscoverPackages(filepath.Join(root, "code", "packages", "python"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	byName := make(map[string]discovery.Package, len(physical))
+	for _, pkg := range physical {
+		byName[pkg.Name] = pkg
+	}
+	consumer, ok := byName[packageName]
+	if !ok {
+		t.Fatalf("physical package %s was not discovered", packageName)
+	}
+	machine, ok := byName[machinePackage]
+	if !ok {
+		t.Fatalf("build-only provider %s was not discovered", machinePackage)
+	}
+	for _, platform := range []string{"linux", "windows"} {
+		front := discovery.GetBuildFileForPlatform(consumer.Path, platform)
+		wantFront := map[string]string{"linux": "BUILD", "windows": "BUILD_windows"}[platform]
+		if filepath.Base(front) != wantFront {
+			t.Fatalf("%s selected %s, want %s", platform, filepath.Base(front), wantFront)
+		}
+		content, err := os.ReadFile(front)
+		if err != nil {
+			t.Fatalf("read %s front: %v", platform, err)
+		}
+		if !strings.Contains(string(content), machinePackage) || !strings.Contains(string(content), "test-adapters") {
+			t.Errorf("%s BUILD must declare HOS03 as a build edge and run the external adapter", platform)
+		}
+		platformConsumer := consumer
+		platformConsumer.BuildContent = string(content)
+		graph, err := resolver.ResolveDependencies([]discovery.Package{machine, platformConsumer})
+		if err != nil {
+			t.Fatalf("resolve %s dependency: %v", platform, err)
+		}
+		predecessors, err := graph.Predecessors(packageName)
+		if err != nil || !reflect.DeepEqual(predecessors, []string{machinePackage}) {
+			t.Errorf("%s prerequisites = %v, err %v; want [%s]", platform, predecessors, err, machinePackage)
+		}
+	}
+
+	hashRoot := t.TempDir()
+	packageRoot := filepath.Join(hashRoot, "code", "packages", "python", "virtual-io-profiles")
+	if err := os.MkdirAll(packageRoot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(packageRoot, "probe.py"), []byte("probe = True\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, input := range inputs {
+		path := filepath.Join(hashRoot, filepath.FromSlash(input))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("initial\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pkg := discovery.Package{Name: packageName, Language: "python", Path: packageRoot}
+	for _, input := range inputs {
+		before, err := hasher.HashPackageWithRepositoryInputs(pkg, hashRoot, inputs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(hashRoot, filepath.FromSlash(input))
+		if err := os.WriteFile(path, []byte("changed\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		after, err := hasher.HashPackageWithRepositoryInputs(pkg, hashRoot, inputs)
+		if err != nil || before == after {
+			t.Errorf("editing routed input %s did not change cache key (err %v)", input, err)
+		}
+		if err := os.WriteFile(path, []byte("initial\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	profilePath := filepath.Join(hashRoot, filepath.FromSlash(osArchitectureProfilesPath))
+	if err := os.MkdirAll(filepath.Dir(profilePath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(profilePath, []byte("HOS03 profiles\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	before, err := hasher.HashPackageWithRepositoryInputs(pkg, hashRoot, inputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(profilePath, []byte("changed HOS03 profiles\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	after, err := hasher.HashPackageWithRepositoryInputs(pkg, hashRoot, inputs)
+	if err != nil || before != after {
+		t.Errorf("HOS03 profile changed Python VIO hash: before %s after %s err %v", before, after, err)
+	}
+}
+
+func TestPythonOpenFileDescriptionFixtureRoutesExactInputs(t *testing.T) {
+	const packageName = "python/open-file-description"
+	inputs := []string{openFileDescriptionFixturePath, openFileDescriptionPythonReplayPath}
+	if got := repositoryInputsForPackage(packageName); !reflect.DeepEqual(got, inputs) {
+		t.Fatalf("Python OFD repository inputs = %v, want %v", got, inputs)
+	}
+	exported := repositoryInputsByPackage()[packageName]
+	if exported == nil || !reflect.DeepEqual(exported.paths, inputs) || len(exported.globs) != 0 || exported.unknown {
+		t.Fatalf("Python OFD Kiln inputs = %#v, want exact files %v", exported, inputs)
+	}
+	packages := []discovery.Package{
+		{Name: packageName, Language: "python"},
+		{Name: "python/virtual-io-profiles", Language: "python"},
+		{Name: "go/os-architecture-simulator", Language: "go"},
+	}
+	for _, changed := range inputs {
+		for language, want := range map[string]map[string]bool{
+			"all":    {packageName: true},
+			"python": {packageName: true},
+			"go":     {},
+		} {
+			got, err := repositoryInputConsumersForChange([]string{changed}, packages, language)
+			if err != nil || len(got) != len(want) || (len(want) != 0 && !reflect.DeepEqual(got, want)) {
+				t.Errorf("%s under %s selected %v, err %v; want %v", changed, language, got, err, want)
+			}
+		}
+	}
+	for _, unrelated := range []string{
+		"code/specs/fixtures/open-file-description-v1",
+		"code/specs/fixtures/open-file-description-v1/README.md",
+		"code/specs/fixtures/open-file-description-v1/schema.json",
+		openFileDescriptionFixturePath + ".bak",
+		openFileDescriptionPythonReplayPath + ".bak",
+	} {
+		if isPythonOpenFileDescriptionFixtureInput(unrelated) {
+			t.Errorf("Python OFD selector accepted lookalike %q", unrelated)
+		}
+		if got, err := repositoryInputConsumersForChange([]string{unrelated}, packages, "all"); err != nil || len(got) != 0 {
+			t.Errorf("lookalike %q selected %v, err %v; want none", unrelated, got, err)
+		}
+	}
+	if got, err := repositoryInputConsumersForChange([]string{openFileDescriptionFixturePath, "docs/renamed-descriptors.json"}, packages, "all"); err != nil || !reflect.DeepEqual(got, map[string]bool{packageName: true}) {
+		t.Errorf("fixture rename-away selected %v, err %v; want only %s", got, err, packageName)
+	}
+	if got, err := repositoryInputConsumersForChange([]string{"docs/renamed-descriptors.json"}, packages, "all"); err != nil || len(got) != 0 {
+		t.Errorf("renamed path selected %v, err %v; want none", got, err)
+	}
+	if got := repositoryInputsForPackage("python/virtual-io-profiles"); !reflect.DeepEqual(got, []string{virtualIOFixturePath, virtualIOPythonReplayPath}) {
+		t.Errorf("existing Python VIO inputs changed: %v", got)
+	}
+	if got := repositoryInputsForPackage("go/os-architecture-simulator"); !reflect.DeepEqual(got, []string{
+		osArchitectureProfilesPath, osArchitectureGoConformancePath, virtualIOFixturePath, virtualIOGoReplayPath,
+	}) {
+		t.Errorf("existing Go OS architecture/VIO inputs changed: %v", got)
+	}
+	physical, err := discovery.DiscoverPackages(filepath.Join("..", "..", "..", "..", "code", "packages", "python"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var consumer *discovery.Package
+	for i := range physical {
+		if physical[i].Name == packageName {
+			consumer = &physical[i]
+			break
+		}
+	}
+	if consumer == nil {
+		t.Fatalf("physical package %s was not discovered", packageName)
+	}
+	for _, platform := range []string{"linux", "windows"} {
+		front := discovery.GetBuildFileForPlatform(consumer.Path, platform)
+		content, err := os.ReadFile(front)
+		if err != nil {
+			t.Fatalf("read %s build front: %v", platform, err)
+		}
+		if !strings.Contains(strings.ReplaceAll(string(content), "\\", "/"), "test-adapters/python/replay.py") {
+			t.Errorf("%s BUILD does not run the external HOS04b adapter", platform)
+		}
+	}
+	root, err := filepath.Abs(filepath.Join("..", "..", "..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(openFileDescriptionFixturePath)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(fixture)
+	if got, want := hex.EncodeToString(sum[:]), "1e8492d9d3ed374d4d29b70b03f30ee40bc02d618f0381e098fd336d015126cb"; got != want {
+		t.Errorf("HOS04b descriptor fixture SHA-256 = %s, want %s", got, want)
 	}
 }

@@ -5,7 +5,7 @@
  * HTML using the @coding-adventures/gfm pipeline with RELAXED sanitization.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "./test-utils.js";
 import { renderPreview } from "../preview.js";
 
 describe("renderPreview", () => {

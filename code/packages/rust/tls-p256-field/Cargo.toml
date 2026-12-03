@@ -1,0 +1,13 @@
+[package]
+name = "tls-p256-field"
+version = "0.1.0"
+edition = "2021"
+description = "Canonical P-256 field conversion and modular arithmetic"
+license = "MIT"
+
+[dependencies]
+tls-limb-arithmetic = { path = "../tls-limb-arithmetic" }
+
+[dev-dependencies]
+coding_adventures_sha256 = { path = "../sha256" }
+serde_json = "1.0"

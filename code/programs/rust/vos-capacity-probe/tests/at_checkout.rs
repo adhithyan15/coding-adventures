@@ -256,7 +256,7 @@ fn a_file_with_no_tree_ids_still_refuses_with_the_flag() {
 }
 
 #[test]
-fn legacy_whole_crate_ids_still_refuse_with_the_flag() {
+fn merged_full_record_is_ineligible_and_legacy_tool_ids_still_refuse() {
     let dir = scratch("legacy");
     // The legacy names are history that only a MERGE record may keep (the tool block must name
     // the entries, which the structural guard refuses before anything runs).  Build a file whose
@@ -284,20 +284,15 @@ fn legacy_whole_crate_ids_still_refuse_with_the_flag() {
         .map(|n| (n.to_string(), "a".repeat(40)))
         .collect();
     let p = write(&dir, "r.json", &merged);
-    let (r, o, e) = run(&["check", &p, "--full", "--at-checkout", "--exe", NO_SUCH_EXE]);
+    let (r, o, _) = run(&["check", &p, "--full", "--at-checkout", "--exe", NO_SUCH_EXE]);
     assert!(
-        matches!(r, Err(Failure::Violations(n)) if n >= 1),
-        "{r:?}
-{o}
-{e}"
+        matches!(r, Err(Failure::Usage(ref message)) if message.contains("merged results are not eligible")),
+        "{r:?}\n{o}"
     );
-    assert!(e.contains("whole-crate tree ids"), "{e}");
-    // Not a note: it is a refusal, and its line keeps the `stale:` form.
     assert!(
-        o.contains("stale: merges[0]: recorded at whole-crate tree ids"),
-        "{o}"
+        o.is_empty(),
+        "ineligible input must be refused before any rerun/output: {o}"
     );
-    assert!(!o.contains("note: merges[0]"), "{o}");
 
     // In the tool block they are refused structurally, flag or no flag: exit 2, nothing re-run.
     let mut g = committed();

@@ -1,10 +1,12 @@
 # ADJ88 — HLE 10-item 6-arm run + byte-provenance coverage gate
 
+> **Item text removed 2026-12** because the source dataset's terms do not permit redistribution; re-fetch by ID from the official release to reproduce. Removed here: raw per-item run files and item/gold text. Aggregates, analysis code and our own findings are kept. See `code/specs/data/BENCHMARK-CONTENT-POLICY.md`. Scripts that need the removed files read them from the directory named by an environment variable (`ADJ99_EXTERNAL_DIR` / `E2_EXTERNAL_DIR`) and exit with a clear message when it is absent.
+
 Broader follow-up to the ADJ87 2-item pilot: 10 real `cais/hle` items (text-only, exactMatch;
 2 web-groundable, 2 lookup, 6 pure-reasoning), 6 arms `{Haiku,Opus} × {plain, framework-closed-
 book, framework+spider+CAS}`, blind Opus defensibility adjudicator + accuracy vs gold. Then a
 focused byte-provenance coverage-gate experiment on the Al(OH)₃ item. All run artifacts saved
-(`hle_run10_results.json`, `hle_run10_flat.json`, the two `bp_coverage_*` result files) for
+(aggregate results (per-item result files removed, see note above)) for
 later adversarial-config testing.
 
 ## 1. Scorecard (10 items)
@@ -57,7 +59,7 @@ which the HLE pipeline never enforced on the decomposition. We built a recursive
   mechanism and ruling the discard **INVALID**. Forced to make K_f load-bearing, Haiku rebuilt
   the **correct coupled model** (`K_net = Ksp·Kf`, Al(OH)₄⁻ dominant) and got **`2.02×10⁻³`**.
 
-**Result: `1.1×10⁻⁷` → `2.02×10⁻³`** (gold `1.776×10⁻³`). From ~4 orders of magnitude wrong to
+**Result: `1.1×10⁻⁷` → `2.02×10⁻³`** (gold [gold removed]). From ~4 orders of magnitude wrong to
 ~14% off — right order, right dominant term, right model. Still *exact-match incorrect*; the
 residual ~14% is a **localized, auditable** slip (used `[Al³⁺]` not `3[Al³⁺]` in the charge
 balance), not a silent omission.

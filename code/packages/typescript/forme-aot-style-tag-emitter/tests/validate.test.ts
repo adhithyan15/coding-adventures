@@ -3,7 +3,7 @@
  * inline-CSS, escape helpers.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   escapeHtmlAttr,
   stripAsciiControl,
@@ -55,14 +55,16 @@ describe("validateStyleHref — reject", () => {
   });
   it("long URL truncated", () => {
     const long = "bad://" + "a".repeat(500);
+    let caught: unknown;
     try {
       validateStyleHref(long, "f");
-      expect.fail("expected throw");
     } catch (e) {
-      const msg = (e as Error).message;
-      expect(msg).toContain("…");
-      expect(msg.length).toBeLessThan(long.length + 100);
+      caught = e;
     }
+    expect(caught instanceof Error).toBe(true);
+    const msg = (caught as Error).message;
+    expect(msg).toContain("…");
+    expect(msg.length).toBeLessThan(long.length + 100);
   });
 });
 

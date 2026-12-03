@@ -8,8 +8,8 @@
  * expected signature. We verify all four match exactly.
  */
 
-import { describe, it, expect } from "vitest";
-import { generateKeypair, sign, verify, hexToBytes, bytesToHex } from "../src/index";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
+import { generateKeypair, sign, verify, hexToBytes, bytesToHex } from "../src/index.js";
 
 // ─── RFC 8032 Section 7.1 Test Vectors ──────────────────────────────────────
 //

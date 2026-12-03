@@ -841,6 +841,93 @@ fn fault_field_flip_last(v: V) -> V {
 }
 
 //@endif
+//@if tuplefaults
+/// Apply an existing direct-record field mutator to one component of a tuple.
+fn fault_tuple_component(v: V, index: usize, mutate: fn(V) -> V) -> V {
+    match v {
+        V::Tup(mut values) if index < values.len() => {
+            values[index] = mutate(values[index].clone());
+            V::Tup(values)
+        }
+        other => other,
+    }
+}
+
+/// Toggle the first direct Bool field in tuple component 1's record.
+fn fault_tuple_bool_field_flip(v: V) -> V {
+    match v {
+        V::Tup(mut values) if values.len() == 2 => {
+            if let V::Con(name, ctor, ctor_name, mut fields) = values[1].clone() {
+                if let Some(slot) = fields.iter_mut().find(|field| matches!(field, V::Bool(_))) {
+                    if let V::Bool(value) = slot { *value = !*value; }
+                }
+                values[1] = V::Con(name, ctor, ctor_name, fields);
+            }
+            V::Tup(values)
+        }
+        other => other,
+    }
+}
+
+/// Replace one tuple component by the statically generated predecessor value
+/// for its variant constructor.
+fn fault_tuple_wrong_ctor(v: V, index: usize, constructors: &[V]) -> V {
+    match v {
+        V::Tup(mut values) if index < values.len() && !constructors.is_empty() => {
+            if let V::Con(_, current, _, _) = &values[index] {
+                let previous = (current + constructors.len() - 1) % constructors.len();
+                values[index] = constructors[previous].clone();
+            }
+            V::Tup(values)
+        }
+        other => other,
+    }
+}
+
+/// Change one selected direct record field, optionally inside a tuple.
+/// mode: 0 toggles Bool, 1 flips a numeric low bit, 2 selects a predecessor
+/// variant value from the generation-time typed constructor table.
+fn fault_record_change(v: V, component: Option<usize>, field: usize, mode: u8, values: &[V]) -> V {
+    let change = |record: V| match record {
+        V::Con(name, ctor, ctor_name, mut fields) if field < fields.len() => {
+            fields[field] = match mode {
+                0 => match fields[field].clone() { V::Bool(b) => V::Bool(!b), other => other },
+                1 => match fields[field].clone() {
+                    V::Int(n) => V::Int(n ^ 1),
+                    V::Fixed(f, n) => V::Fixed(f, n ^ 1),
+                    other => other,
+                },
+                2 => match &fields[field] {
+                    V::Con(_, current, _, _) if !values.is_empty() => values[(current + values.len() - 1) % values.len()].clone(),
+                    other => other.clone(),
+                },
+                _ => fields[field].clone(),
+            };
+            V::Con(name, ctor, ctor_name, fields)
+        }
+        other => other,
+    };
+    match (component, v) {
+        (None, value) => change(value),
+        (Some(index), V::Tup(mut tuple)) if index < tuple.len() => {
+            tuple[index] = change(tuple[index].clone());
+            V::Tup(tuple)
+        }
+        (_, other) => other,
+    }
+}
+
+/// Restore tuple component 1 to the original Warrant value of argument 0.
+fn fault_drop_state_update(v: V, original: V) -> V {
+    match v {
+        V::Tup(mut values) if values.len() == 2 => {
+            values[1] = original;
+            V::Tup(values)
+        }
+        other => other,
+    }
+}
+//@endif
 /// Fault `off-by-one-consumed`: the second component of a `(value, consumed)`
 /// pair is off by one, `+ 1` when even and `- 1` when odd, so both directions
 /// occur and a claim that pins `consumed` on every input catches the fault.
@@ -1002,10 +1089,9 @@ fn attacking<T>(op: &'static str, body: impl FnOnce() -> T) -> T {
 //     `WARRANT_OBS_TIMEOUT_SECS` may raise the 120 s bound (a slower machine);
 //     a value below the default is ignored, so it cannot be used to make a
 //     run time out sooner.
-//   * An abandoned worker is never joined: its `JoinHandle` is dropped at spawn
-//     (the thread is detached), its job channel is dropped when it is
-//     abandoned, and the process leaves through `process::exit`, which does not
-//     wait for threads (the generated `main` and libtest alike).
+//   * An abandoned worker is never joined. Dropping its job sender and any
+//     retained JoinHandle detaches it. Only a healthy Windows worker still
+//     owned by the supervisor can enter preterminal retirement (VER04j §56).
 //   * A worker only ever takes its own reply slot, and only for a few
 //     instructions.  No lock the supervisor, the TAP printer or the manifest
 //     writer needs (META, STATS, OBS_STATS, TABLE_STATS, SOURCE_SHA256) is ever
@@ -1282,6 +1368,10 @@ type ObsJob = Box<dyn FnOnce() + Send>;
 struct Worker {
     jobs: std::sync::mpsc::Sender<ObsJob>,
     slot: &'static Slot,
+    #[cfg(windows)]
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    #[cfg(windows)]
+    thread: std::thread::JoinHandle<()>,
 }
 
 fn obs_spawn() -> Worker {
@@ -1290,17 +1380,39 @@ fn obs_spawn() -> Worker {
         ready: std::sync::Condvar::new(),
     }));
     let (jobs, rx) = std::sync::mpsc::channel::<ObsJob>();
-    std::thread::Builder::new()
+    #[cfg(windows)]
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    #[cfg(windows)]
+    let worker_stop = std::sync::Arc::clone(&stop);
+    let thread = std::thread::Builder::new()
         .name("warrant-observer".into())
         .stack_size(16 << 20)
         .spawn(move || {
             WIN.with(|w| w.slot.set(Some(slot)));
+            #[cfg(not(windows))]
             while let Ok(job) = rx.recv() {
                 job();
             }
+            #[cfg(windows)]
+            while !worker_stop.load(std::sync::atomic::Ordering::Acquire) {
+                match rx.recv_timeout(std::time::Duration::from_millis(50)) {
+                    Ok(job) => job(),
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                }
+            }
         })
         .expect("cannot start the allocation observer worker");
-    Worker { jobs, slot }
+    #[cfg(not(windows))]
+    drop(thread);
+    Worker {
+        jobs,
+        slot,
+        #[cfg(windows)]
+        stop,
+        #[cfg(windows)]
+        thread,
+    }
 }
 
 static OBS_ABANDONED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -1308,6 +1420,79 @@ static OBS_HELD: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::ne
 
 thread_local! {
     static OBS_WORKER: std::cell::RefCell<Option<Worker>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(windows)]
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn GetCurrentProcess() -> *mut std::ffi::c_void;
+    fn TerminateProcess(process: *mut std::ffi::c_void, status: u32) -> i32;
+    fn WaitForSingleObject(handle: *mut std::ffi::c_void, milliseconds: u32) -> u32;
+}
+
+/// The last TAP point is still withheld. No stdio, sender drop, or process-exit
+/// TLS/CRT cleanup is safe here: the observer may be stuck in thread teardown.
+#[cfg(windows)]
+fn obs_retirement_fatal() -> ! {
+    // SAFETY: the pseudohandle is for this process and must never be closed.
+    unsafe { TerminateProcess(GetCurrentProcess(), OBS_TIMEOUT_EXIT as u32) };
+    std::process::abort()
+}
+
+#[cfg(windows)]
+fn obs_retire_healthy_worker() -> std::io::Result<()> {
+    use std::mem::ManuallyDrop;
+    use std::os::windows::io::AsRawHandle;
+    use std::time::{Duration, Instant};
+
+    let started = Instant::now();
+    let budget = Duration::from_secs(5);
+    // Extract without creating a worker. Neither the RefCell borrow nor a
+    // reply-slot lock is held while the worker runs its thread/TLS destructors.
+    let worker = OBS_WORKER.try_with(|cell| {
+        cell.try_borrow_mut().map(|mut slot| slot.take().map(ManuallyDrop::new))
+    });
+    let worker = match worker {
+        Ok(Ok(worker)) => worker,
+        _ => obs_retirement_fatal(),
+    };
+    if started.elapsed() >= budget {
+        obs_retirement_fatal();
+    }
+    let Some(worker) = worker else { return Ok(()) };
+    worker.stop.store(true, std::sync::atomic::Ordering::Release);
+    let remaining = budget.saturating_sub(started.elapsed());
+    // A zero-millisecond wait only probes. A positive fraction of a millisecond
+    // can round down: an early timeout refuses instead of extending the budget.
+    let milliseconds = remaining.as_millis() as u32;
+    // SAFETY: this is the still-owned Rust thread HANDLE. WAIT_OBJECT_0
+    // certifies OS thread termination, including completion of TLS teardown.
+    let status = unsafe { WaitForSingleObject(worker.thread.as_raw_handle(), milliseconds) };
+    if status != 0 || started.elapsed() >= budget {
+        obs_retirement_fatal();
+    }
+    // Keep the sender outside TLS and undropped until the terminated thread
+    // has joined. On a bad join the fatal routine never returns or unwinds.
+    let Worker { jobs, thread, stop, .. } = ManuallyDrop::into_inner(worker);
+    let jobs = ManuallyDrop::new(jobs);
+    if let Err(payload) = thread.join() {
+        std::mem::forget(payload);
+        obs_retirement_fatal();
+    }
+    if started.elapsed() >= budget {
+        obs_retirement_fatal();
+    }
+    drop(ManuallyDrop::into_inner(jobs));
+    drop(stop);
+    if started.elapsed() >= budget {
+        obs_retirement_fatal();
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn obs_retire_healthy_worker() -> std::io::Result<()> {
+    Ok(())
 }
 
 /// The result of one observed call.
@@ -3343,6 +3528,16 @@ fn write_manifest(outcomes: &[Outcome]) {
                 );
 //@endif
             }
+//@if lemma
+            "lemma" => {
+                e.insert("cases".into(), Json::Num(s.cases));
+                e.insert("discarded".into(), Json::Num(s.discarded));
+                // In exhaustive lemma rows, `cases` is exactly the admitted
+                // count. Keep the manifest field explicit for consumers that
+                // distinguish sampled attempts from admitted assignments.
+                e.insert("admitted".into(), Json::Num(s.cases));
+            }
+//@endif
             "property" => {
                 e.insert("cases".into(), Json::Num(s.cases));
                 e.insert("discarded".into(), Json::Num(s.discarded));
@@ -3483,6 +3678,23 @@ pub fn check_attack(attack: Option<&str>, fault: Option<&str>, ops: &[&str]) -> 
     Ok(())
 }
 
+//@if d021attack
+/// D021a faults must target an operation that registered that exact fault.
+pub fn check_d021_attack(attack: Option<&str>, fault: Option<&str>, pairs: &[(&str, &str)]) -> Result<(), String> {
+    let Some(fault) = fault else { return Ok(()); };
+    if !matches!(fault,
+        "tuple0-wrong-ctor" | "tuple1-wrong-ctor" | "tuple1-field-zero" | "tuple1-field-flip" |
+        "tuple1-bool-field-flip" | "tuple1-field-flip-last" | "record-change" |
+        "tuple1-record-change" | "drop-state-update") { return Ok(()); }
+    let Some(op) = attack else {
+        return Err(format!("WARRANT_EVIDENCE_FAULT={fault:?} requires WARRANT_EVIDENCE_ATTACK"));
+    };
+    if !pairs.contains(&(op, fault)) {
+        return Err(format!("WARRANT_EVIDENCE_ATTACK={op:?} does not bind fault `{fault}`"));
+    }
+    Ok(())
+}
+//@endif
 //@if boolfieldflip
 /// WX-FAULT2: an aimed bool-field attack must select an operation that opted
 /// into this fault, not merely any operation that exists in the harness.
@@ -3548,6 +3760,16 @@ pub fn run_main(src_dir: &std::path::Path) -> i32 {
         eprintln!("{msg}");
         return 2;
     }
+//@if d021attack
+    if let Err(msg) = check_d021_attack(
+        std::env::var("WARRANT_EVIDENCE_ATTACK").ok().as_deref(),
+        fault_var.as_deref(),
+        HARNESS_D021_ATTACKS,
+    ) {
+        eprintln!("{msg}");
+        return 2;
+    }
+//@endif
 //@endif
 //@if boolfieldflip
     if let Err(msg) = check_bool_field_attack(
@@ -3559,7 +3781,12 @@ pub fn run_main(src_dir: &std::path::Path) -> i32 {
         return 2;
     }
 //@endif
+//@if obs
+    run::main_recorded_with_preterminal(&suite, write_manifest, obs_retire_healthy_worker)
+//@endif
+//@if noobs
     run::main_recorded(&suite, write_manifest)
+//@endif
 }
 
 impl Meta {

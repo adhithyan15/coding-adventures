@@ -15,280 +15,307 @@
 
 package com.codingadventures.csvparser;
 
-import org.junit.jupiter.api.Test;
+import static com.codingadventures.testbootstrap.l0.Expect.expect;
+import static com.codingadventures.testbootstrap.l0.Expect.expectThrown;
 
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.Expect;
+import com.codingadventures.testbootstrap.l0.FailureIds;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+import com.codingadventures.testbootstrap.l0.Verdict;
 import java.util.List;
 import java.util.Map;
 
-import static org.junit.jupiter.api.Assertions.*;
+public final class CsvParserTest {
 
-class CsvParserTest {
+    private CsvParserTest() {}
+
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        test(suite, "singleRowWithHeader", CsvParserTest::singleRowWithHeader);
+        test(suite, "multipleDataRows", CsvParserTest::multipleDataRows);
+        test(suite, "headerOnlyReturnsEmptyList", CsvParserTest::headerOnlyReturnsEmptyList);
+        test(suite, "emptyInputReturnsEmptyList", CsvParserTest::emptyInputReturnsEmptyList);
+        test(suite, "singleColumnCSV", CsvParserTest::singleColumnCSV);
+        test(suite, "quotedFieldWithComma", CsvParserTest::quotedFieldWithComma);
+        test(suite, "quotedFieldWithNewline", CsvParserTest::quotedFieldWithNewline);
+        test(suite, "escapedDoubleQuote", CsvParserTest::escapedDoubleQuote);
+        test(suite, "quotedEmptyField", CsvParserTest::quotedEmptyField);
+        test(suite, "quotedFieldAtEndOfRow", CsvParserTest::quotedFieldAtEndOfRow);
+        test(suite, "shortRowPaddedWithEmptyStrings", CsvParserTest::shortRowPaddedWithEmptyStrings);
+        test(suite, "longRowTruncated", CsvParserTest::longRowTruncated);
+        test(suite, "tabDelimitedValues", CsvParserTest::tabDelimitedValues);
+        test(suite, "pipeDelimitedValues", CsvParserTest::pipeDelimitedValues);
+        test(suite, "semicolonDelimitedValues", CsvParserTest::semicolonDelimitedValues);
+        test(suite, "windowsCRLFNewlines", CsvParserTest::windowsCRLFNewlines);
+        test(suite, "oldMacCRNewlines", CsvParserTest::oldMacCRNewlines);
+        test(suite, "noTrailingNewline", CsvParserTest::noTrailingNewline);
+        test(suite, "emptyFieldsInMiddleOfRow", CsvParserTest::emptyFieldsInMiddleOfRow);
+        test(suite, "emptyFieldAtStartOfRow", CsvParserTest::emptyFieldAtStartOfRow);
+        test(suite, "emptyFieldAtEndOfRow", CsvParserTest::emptyFieldAtEndOfRow);
+        test(suite, "whitespacePreserved", CsvParserTest::whitespacePreserved);
+        test(suite, "multipleBlankLinesIgnored", CsvParserTest::multipleBlankLinesIgnored);
+        test(suite, "mapKeysMatchHeaderOrder", CsvParserTest::mapKeysMatchHeaderOrder);
+        test(suite, "unclosedQuotedFieldThrows", CsvParserTest::unclosedQuotedFieldThrows);
+        test(suite, "unclosedQuoteInMiddleOfFileThrows", CsvParserTest::unclosedQuoteInMiddleOfFileThrows);
+        test(suite, "numericValuesReturnedAsStrings", CsvParserTest::numericValuesReturnedAsStrings);
+        System.exit(L0Runner.runMain(suite, args));
+    }
+
+    private static void test(Suite suite, String id, Expect.ThrowingRunnable body) {
+        suite.add(
+                id,
+                ctx -> {
+                    try {
+                        body.run();
+                        return Verdict.PASS;
+                    } catch (BootstrapAssertionError e) {
+                        return Verdict.fail(FailureIds.NOT_DEEP_EQUAL, e.getMessage());
+                    } catch (RuntimeException | Error e) {
+                        throw e;
+                    } catch (Throwable t) {
+                        throw new AssertionError(t);
+                    }
+                });
+    }
 
     // =========================================================================
     // 1. Basic CSV
     // =========================================================================
 
-    @Test
-    void singleRowWithHeader() throws Exception {
+    static void singleRowWithHeader() throws Exception {
         List<Map<String, String>> rows = CsvParser.parseCSV("name,age\nAlice,30\n");
-        assertEquals(1, rows.size());
-        assertEquals("Alice", rows.get(0).get("name"));
-        assertEquals("30", rows.get(0).get("age"));
+        expect(rows.size()).toBe(1);
+        expect(rows.get(0).get("name")).toBe("Alice");
+        expect(rows.get(0).get("age")).toBe("30");
     }
 
-    @Test
-    void multipleDataRows() throws Exception {
+    static void multipleDataRows() throws Exception {
         String csv = "name,age\nAlice,30\nBob,25\nCarol,35\n";
         List<Map<String, String>> rows = CsvParser.parseCSV(csv);
-        assertEquals(3, rows.size());
-        assertEquals("Alice", rows.get(0).get("name"));
-        assertEquals("Bob", rows.get(1).get("name"));
-        assertEquals("Carol", rows.get(2).get("name"));
+        expect(rows.size()).toBe(3);
+        expect(rows.get(0).get("name")).toBe("Alice");
+        expect(rows.get(1).get("name")).toBe("Bob");
+        expect(rows.get(2).get("name")).toBe("Carol");
     }
 
-    @Test
-    void headerOnlyReturnsEmptyList() throws Exception {
+    static void headerOnlyReturnsEmptyList() throws Exception {
         List<Map<String, String>> rows = CsvParser.parseCSV("name,age\n");
-        assertTrue(rows.isEmpty());
+        expect(rows.isEmpty()).toBeTrue();
     }
 
-    @Test
-    void emptyInputReturnsEmptyList() throws Exception {
-        assertTrue(CsvParser.parseCSV("").isEmpty());
+    static void emptyInputReturnsEmptyList() throws Exception {
+        expect(CsvParser.parseCSV("").isEmpty()).toBeTrue();
     }
 
-    @Test
-    void singleColumnCSV() throws Exception {
+    static void singleColumnCSV() throws Exception {
         List<Map<String, String>> rows = CsvParser.parseCSV("name\nAlice\nBob\n");
-        assertEquals(2, rows.size());
-        assertEquals("Alice", rows.get(0).get("name"));
-        assertEquals("Bob", rows.get(1).get("name"));
+        expect(rows.size()).toBe(2);
+        expect(rows.get(0).get("name")).toBe("Alice");
+        expect(rows.get(1).get("name")).toBe("Bob");
     }
 
     // =========================================================================
     // 2. Quoted Fields
     // =========================================================================
 
-    @Test
-    void quotedFieldWithComma() throws Exception {
+    static void quotedFieldWithComma() throws Exception {
         // Field value contains a comma — must be quoted
         String csv = "name,address\nAlice,\"123 Main St, Suite 4\"\n";
         List<Map<String, String>> rows = CsvParser.parseCSV(csv);
-        assertEquals("123 Main St, Suite 4", rows.get(0).get("address"));
+        expect(rows.get(0).get("address")).toBe("123 Main St, Suite 4");
     }
 
-    @Test
-    void quotedFieldWithNewline() throws Exception {
+    static void quotedFieldWithNewline() throws Exception {
         // Field value contains an embedded newline
         String csv = "name,bio\nAlice,\"Line1\nLine2\"\n";
         List<Map<String, String>> rows = CsvParser.parseCSV(csv);
-        assertEquals("Line1\nLine2", rows.get(0).get("bio"));
+        expect(rows.get(0).get("bio")).toBe("Line1\nLine2");
     }
 
-    @Test
-    void escapedDoubleQuote() throws Exception {
+    static void escapedDoubleQuote() throws Exception {
         // "" inside a quoted field is an escaped double-quote
         // "say ""hello""" → say "hello"
         String csv = "name,greeting\nAlice,\"say \"\"hello\"\"\"\n";
         List<Map<String, String>> rows = CsvParser.parseCSV(csv);
-        assertEquals("say \"hello\"", rows.get(0).get("greeting"));
+        expect(rows.get(0).get("greeting")).toBe("say \"hello\"");
     }
 
-    @Test
-    void quotedEmptyField() throws Exception {
+    static void quotedEmptyField() throws Exception {
         // A quoted field with no content = empty string
         String csv = "a,b\n\"\",x\n";
         List<Map<String, String>> rows = CsvParser.parseCSV(csv);
-        assertEquals("", rows.get(0).get("a"));
-        assertEquals("x", rows.get(0).get("b"));
+        expect(rows.get(0).get("a")).toBe("");
+        expect(rows.get(0).get("b")).toBe("x");
     }
 
-    @Test
-    void quotedFieldAtEndOfRow() throws Exception {
+    static void quotedFieldAtEndOfRow() throws Exception {
         String csv = "a,b\nfoo,\"bar baz\"\n";
         List<Map<String, String>> rows = CsvParser.parseCSV(csv);
-        assertEquals("bar baz", rows.get(0).get("b"));
+        expect(rows.get(0).get("b")).toBe("bar baz");
     }
 
     // =========================================================================
     // 3. Ragged Rows
     // =========================================================================
 
-    @Test
-    void shortRowPaddedWithEmptyStrings() throws Exception {
+    static void shortRowPaddedWithEmptyStrings() throws Exception {
         // Row has fewer fields than the header
         String csv = "a,b,c\n1,2\n";
         List<Map<String, String>> rows = CsvParser.parseCSV(csv);
-        assertEquals("1", rows.get(0).get("a"));
-        assertEquals("2", rows.get(0).get("b"));
-        assertEquals("", rows.get(0).get("c")); // padded with ""
+        expect(rows.get(0).get("a")).toBe("1");
+        expect(rows.get(0).get("b")).toBe("2");
+        expect(rows.get(0).get("c")).toBe(""); // padded with ""
     }
 
-    @Test
-    void longRowTruncated() throws Exception {
+    static void longRowTruncated() throws Exception {
         // Row has more fields than the header — extras are silently discarded
         String csv = "a,b\n1,2,3,4\n";
         List<Map<String, String>> rows = CsvParser.parseCSV(csv);
-        assertEquals("1", rows.get(0).get("a"));
-        assertEquals("2", rows.get(0).get("b"));
-        assertFalse(rows.get(0).containsKey("c")); // extra fields not present
+        expect(rows.get(0).get("a")).toBe("1");
+        expect(rows.get(0).get("b")).toBe("2");
+        expect(rows.get(0).containsKey("c")).toBeFalse(); // extra fields not present
     }
 
     // =========================================================================
     // 4. Custom Delimiter
     // =========================================================================
 
-    @Test
-    void tabDelimitedValues() throws Exception {
+    static void tabDelimitedValues() throws Exception {
         String tsv = "name\tage\nAlice\t30\nBob\t25\n";
         List<Map<String, String>> rows = CsvParser.parseCSVWithDelimiter(tsv, '\t');
-        assertEquals(2, rows.size());
-        assertEquals("Alice", rows.get(0).get("name"));
-        assertEquals("30", rows.get(0).get("age"));
+        expect(rows.size()).toBe(2);
+        expect(rows.get(0).get("name")).toBe("Alice");
+        expect(rows.get(0).get("age")).toBe("30");
     }
 
-    @Test
-    void pipeDelimitedValues() throws Exception {
+    static void pipeDelimitedValues() throws Exception {
         String csv = "a|b|c\n1|2|3\n";
         List<Map<String, String>> rows = CsvParser.parseCSVWithDelimiter(csv, '|');
-        assertEquals("1", rows.get(0).get("a"));
-        assertEquals("2", rows.get(0).get("b"));
-        assertEquals("3", rows.get(0).get("c"));
+        expect(rows.get(0).get("a")).toBe("1");
+        expect(rows.get(0).get("b")).toBe("2");
+        expect(rows.get(0).get("c")).toBe("3");
     }
 
-    @Test
-    void semicolonDelimitedValues() throws Exception {
+    static void semicolonDelimitedValues() throws Exception {
         // Common in European CSV files (comma is the decimal separator there)
         String csv = "city;country\nParis;France\nBerlin;Germany\n";
         List<Map<String, String>> rows = CsvParser.parseCSVWithDelimiter(csv, ';');
-        assertEquals("Paris", rows.get(0).get("city"));
-        assertEquals("France", rows.get(0).get("country"));
+        expect(rows.get(0).get("city")).toBe("Paris");
+        expect(rows.get(0).get("country")).toBe("France");
     }
 
     // =========================================================================
     // 5. Newline Variants
     // =========================================================================
 
-    @Test
-    void windowsCRLFNewlines() throws Exception {
+    static void windowsCRLFNewlines() throws Exception {
         // Windows-style \r\n line endings
         String csv = "name,age\r\nAlice,30\r\nBob,25\r\n";
         List<Map<String, String>> rows = CsvParser.parseCSV(csv);
-        assertEquals(2, rows.size());
-        assertEquals("Alice", rows.get(0).get("name"));
-        assertEquals("Bob", rows.get(1).get("name"));
+        expect(rows.size()).toBe(2);
+        expect(rows.get(0).get("name")).toBe("Alice");
+        expect(rows.get(1).get("name")).toBe("Bob");
     }
 
-    @Test
-    void oldMacCRNewlines() throws Exception {
+    static void oldMacCRNewlines() throws Exception {
         // Old Mac-style \r line endings (pre-OS X)
         String csv = "name,age\rAlice,30\rBob,25\r";
         List<Map<String, String>> rows = CsvParser.parseCSV(csv);
-        assertEquals(2, rows.size());
-        assertEquals("Alice", rows.get(0).get("name"));
+        expect(rows.size()).toBe(2);
+        expect(rows.get(0).get("name")).toBe("Alice");
     }
 
-    @Test
-    void noTrailingNewline() throws Exception {
+    static void noTrailingNewline() throws Exception {
         // Last row has no trailing newline — still parsed correctly
         String csv = "name,age\nAlice,30\nBob,25";
         List<Map<String, String>> rows = CsvParser.parseCSV(csv);
-        assertEquals(2, rows.size());
-        assertEquals("Alice", rows.get(0).get("name"));
-        assertEquals("Bob", rows.get(1).get("name"));
+        expect(rows.size()).toBe(2);
+        expect(rows.get(0).get("name")).toBe("Alice");
+        expect(rows.get(1).get("name")).toBe("Bob");
     }
 
     // =========================================================================
     // 6. Edge Cases
     // =========================================================================
 
-    @Test
-    void emptyFieldsInMiddleOfRow() throws Exception {
+    static void emptyFieldsInMiddleOfRow() throws Exception {
         // Two consecutive delimiters produce an empty field
         String csv = "a,b,c\n1,,3\n";
         List<Map<String, String>> rows = CsvParser.parseCSV(csv);
-        assertEquals("1", rows.get(0).get("a"));
-        assertEquals("", rows.get(0).get("b")); // empty middle field
-        assertEquals("3", rows.get(0).get("c"));
+        expect(rows.get(0).get("a")).toBe("1");
+        expect(rows.get(0).get("b")).toBe(""); // empty middle field
+        expect(rows.get(0).get("c")).toBe("3");
     }
 
-    @Test
-    void emptyFieldAtStartOfRow() throws Exception {
+    static void emptyFieldAtStartOfRow() throws Exception {
         String csv = "a,b,c\n,2,3\n";
         List<Map<String, String>> rows = CsvParser.parseCSV(csv);
-        assertEquals("", rows.get(0).get("a"));
-        assertEquals("2", rows.get(0).get("b"));
+        expect(rows.get(0).get("a")).toBe("");
+        expect(rows.get(0).get("b")).toBe("2");
     }
 
-    @Test
-    void emptyFieldAtEndOfRow() throws Exception {
+    static void emptyFieldAtEndOfRow() throws Exception {
         // Trailing delimiter produces empty last field
         String csv = "a,b,c\n1,2,\n";
         List<Map<String, String>> rows = CsvParser.parseCSV(csv);
-        assertEquals("1", rows.get(0).get("a"));
-        assertEquals("2", rows.get(0).get("b"));
-        assertEquals("", rows.get(0).get("c"));
+        expect(rows.get(0).get("a")).toBe("1");
+        expect(rows.get(0).get("b")).toBe("2");
+        expect(rows.get(0).get("c")).toBe("");
     }
 
-    @Test
-    void whitespacePreserved() throws Exception {
+    static void whitespacePreserved() throws Exception {
         // The parser does NOT trim whitespace — that's application logic
         String csv = "name,value\n Alice , 42 \n";
         List<Map<String, String>> rows = CsvParser.parseCSV(csv);
-        assertEquals(" Alice ", rows.get(0).get("name"));
-        assertEquals(" 42 ", rows.get(0).get("value"));
+        expect(rows.get(0).get("name")).toBe(" Alice ");
+        expect(rows.get(0).get("value")).toBe(" 42 ");
     }
 
-    @Test
-    void multipleBlankLinesIgnored() throws Exception {
+    static void multipleBlankLinesIgnored() throws Exception {
         // Blank lines between data rows are skipped
         String csv = "name,age\n\nAlice,30\n\nBob,25\n\n";
         List<Map<String, String>> rows = CsvParser.parseCSV(csv);
-        assertEquals(2, rows.size());
-        assertEquals("Alice", rows.get(0).get("name"));
-        assertEquals("Bob", rows.get(1).get("name"));
+        expect(rows.size()).toBe(2);
+        expect(rows.get(0).get("name")).toBe("Alice");
+        expect(rows.get(1).get("name")).toBe("Bob");
     }
 
-    @Test
-    void mapKeysMatchHeaderOrder() throws Exception {
+    static void mapKeysMatchHeaderOrder() throws Exception {
         // The returned maps preserve the header column order (LinkedHashMap)
         String csv = "c,b,a\n3,2,1\n";
         List<Map<String, String>> rows = CsvParser.parseCSV(csv);
         List<String> keys = new java.util.ArrayList<>(rows.get(0).keySet());
-        assertEquals(List.of("c", "b", "a"), keys);
+        expect(keys).toBe(List.of("c", "b", "a"));
     }
 
     // =========================================================================
     // 7. Error Case
     // =========================================================================
 
-    @Test
-    void unclosedQuotedFieldThrows() {
+    static void unclosedQuotedFieldThrows() {
         // A quoted field with no closing '"' is malformed
         String csv = "name,age\n\"Alice,30\n";
-        assertThrows(CsvParser.CsvParseException.class,
-            () -> CsvParser.parseCSV(csv));
+        expectThrown(() -> CsvParser.parseCSV(csv)).toThrow(CsvParser.CsvParseException.class);
     }
 
-    @Test
-    void unclosedQuoteInMiddleOfFileThrows() {
+    static void unclosedQuoteInMiddleOfFileThrows() {
         // Unclosed quote anywhere in the file is an error
         String csv = "a,b\n\"unclosed,1\nok,2\n";
-        assertThrows(CsvParser.CsvParseException.class,
-            () -> CsvParser.parseCSV(csv));
+        expectThrown(() -> CsvParser.parseCSV(csv)).toThrow(CsvParser.CsvParseException.class);
     }
 
     // =========================================================================
     // 8. Numeric Values
     // =========================================================================
 
-    @Test
-    void numericValuesReturnedAsStrings() throws Exception {
+    static void numericValuesReturnedAsStrings() throws Exception {
         // All values are strings — the caller does type conversion
         String csv = "x,y,z\n1,3.14,-7\n";
         List<Map<String, String>> rows = CsvParser.parseCSV(csv);
-        assertEquals("1", rows.get(0).get("x"));
-        assertEquals("3.14", rows.get(0).get("y"));
-        assertEquals("-7", rows.get(0).get("z"));
+        expect(rows.get(0).get("x")).toBe("1");
+        expect(rows.get(0).get("y")).toBe("3.14");
+        expect(rows.get(0).get("z")).toBe("-7");
     }
 }

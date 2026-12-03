@@ -5,11 +5,13 @@ from __future__ import annotations
 import contextlib
 import itertools
 from collections.abc import Callable
+from functools import partial
 
-import pytest
+from _harness import raises, wrap_test
 from coding_adventures_test_bootstrap import (
     FuzzOptions,
     PbtOptions,
+    Suite,
     check_property,
     fuzz_function,
     gen_bytes,
@@ -57,7 +59,7 @@ def test_exhaustive_small_http_address_domain() -> None:
     valid = 0
     for address in _addresses():
         if not address:
-            with pytest.raises(ValueError):
+            with raises(ValueError):
                 encode_http09_request(address)
             continue
         valid += 1
@@ -106,7 +108,7 @@ def _check_http_wire_oracle(
         if all(byte < 128 for byte in body):
             assert decode_fn(body) == body.decode("ascii")
         else:
-            with pytest.raises(UnicodeDecodeError):
+            with raises(UnicodeDecodeError):
                 decode_fn(body)
 
 
@@ -116,7 +118,7 @@ def test_http_checker_rejects_wrong_implementation() -> None:
     def wrong_parse(_: bytes) -> str:
         return "/"
 
-    with pytest.raises(AssertionError):
+    with raises(AssertionError):
         _check_http_wire_oracle(
             wrong_parse, encode_http09_request, decode_http09_response, wires
         )
@@ -141,12 +143,16 @@ def test_pbt_arbitrary_wire_acceptance_and_outputs() -> None:
     assert verdict.cases_run == 256
 
 
-@pytest.mark.parametrize(
-    "wire",
-    [b"GET / x\r\n", b"GET /\r\nextra", b"POST /\r\n", b"GET \xff\r\n"],
-)
-def test_http_negative_controls(wire: bytes) -> None:
-    with pytest.raises(ValueError):
+_NEGATIVE_WIRE_CASES = [
+    b"GET / x\r\n",
+    b"GET /\r\nextra",
+    b"POST /\r\n",
+    b"GET \xff\r\n",
+]
+
+
+def _check_http_negative_controls(wire: bytes) -> None:
+    with raises(ValueError):
         parse_http09_request(wire)
 
 
@@ -160,7 +166,7 @@ def test_exhaustive_small_response_domain() -> None:
     )
     for body in cases:
         assert decode_http09_response(body) == body.decode("ascii")
-    with pytest.raises(UnicodeDecodeError):
+    with raises(UnicodeDecodeError):
         decode_http09_response(b"\x80")
     assert len(cases) == 13
 
@@ -213,7 +219,7 @@ def test_generated_html_omitted_li_semantics_and_wrong_control() -> None:
     assert verdict.passed, verdict.message
     assert verdict.cases_run == 256
 
-    with pytest.raises(AssertionError):
+    with raises(AssertionError):
         _list_semantic_oracle(lambda _: [], "a", "b")
 
 
@@ -237,3 +243,13 @@ def test_fuzz_real_tree_export_is_crash_clean() -> None:
     assert report.iterations == 2048
     assert report.is_clean
     assert not report.crashes and not report.timeouts and not report.ooms
+
+
+def register_parametrized(suite: Suite) -> None:
+    """Register parametrized assurance cases into ``suite``."""
+    mod = __name__
+    for idx, wire in enumerate(_NEGATIVE_WIRE_CASES):
+        suite.add(
+            f"{mod}/test_http_negative_controls.{idx}",
+            wrap_test(partial(_check_http_negative_controls, wire)),
+        )

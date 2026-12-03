@@ -430,7 +430,12 @@
       "paths": [
         "code/specs/data/adj-facts-stdlib/**",
         "code/specs/data/adj-formula-stdlib/**",
+        "code/specs/data/adj-stdlib-coverage/**",
+        "code/specs/data/adj-stdlib-provenance/**",
         "code/specs/data/mycin-2026/**",
+        "code/packages/rust/Cargo.toml",
+        "code/packages/rust/Cargo.lock",
+        ".cargo/config.toml",
         "code/scripts/adj_stdlib_report.py",
         "code/scripts/adj_stdlib_manifest.py",
         "code/scripts/adj_stdlib_provenance.py",
@@ -627,7 +632,8 @@
         "code/packages/go/state-machine/**",
         "code/packages/go/directed-graph/**",
         "code/grammars/strace/**",
-        "code/scripts/tests/test_assert_kiln_sandbox_tests.py"
+        "code/scripts/tests/test_assert_kiln_sandbox_tests.py",
+        ".github/workflows/kiln-sandbox.yml"
       ]
     }
   }

@@ -1,18 +1,53 @@
 # elixir/test_bootstrap
 
-The Elixir lane of the Level 2 property-based testing engine (VER05m) and the
-coverage-guided fuzz engine (VER06n). Pure Elixir/OTP, zero dependencies, no NIFs.
-The property engine conforms to the shared `pbt-v1` corpus
-(`code/specs/fixtures/pbt-v1/`, 25 cases) with exact outputs, minimal witnesses
-and shrink step counts; the fuzz engine conforms to `fuzz-v1`
-(`code/specs/fixtures/fuzz-v1/`, 25 cases) and replays Go's 820 reference vectors.
+The Elixir lane of the Level 0 bootstrap harness (TF01n), Level 1 `expect/1` matchers,
+the Level 2 property-based testing engine (VER05m), and the coverage-guided fuzz engine
+(VER06n). Pure Elixir/OTP, zero dependencies, no NIFs.
+
+- **Level 0 (`test-bootstrap-v1`, 85 cases):** TFV v1 typed AST/parser/encoder,
+  canonical IEEE-754 float64 bit equality, `Prng.shuffle_order/2`, closed 15-ID failure
+  vocabulary, `Verdict`, TAP v14 `Harness` (`lane = "elixir"`), and standalone CLI
+  `bin/self_corpus_runner.exs` verified with `--sabotage always-pass`.
+- **Level 1 (`Expect`):** `expect/1` assertions with `negate/1` / `not_/1` built on TF01
+  deep equality.
+- **Level 2 PBT (`pbt-v1`, 25 cases):** Exact outputs, minimal witnesses, and shrink step
+  counts.
+- **Level 2 Fuzz (`fuzz-v1`, 25 cases):** Replays `fuzz-v1` and Go's 820 reference
+  vectors.
 
 ## Where it fits
 
-The same engines exist in Python, Go, Java, Kotlin, C#, C and Ruby; every lane
-passes the same corpus and follows the verdict-honesty rules of VER05 7.1:
-zero cases is never a pass, the witness is re-verified, and CI-redacted verdicts
-carry no seed, witness or minimal.
+The same harnesses and engines exist across the repository's host languages; every lane
+passes the same shared corpora and follows TF01 §5–6 and VER05 §7.1 honesty rules:
+zero cases is never a pass, panics/throws/exits are contained without leaking input
+bytes, and CI-redacted verdicts carry no seed, witness, or minimal.
+
+## Level 0 & Level 1 Usage
+
+```elixir
+import CodingAdventures.TestBootstrap.Expect
+alias CodingAdventures.TestBootstrap.{Harness, Tfv, Verdict}
+alias CodingAdventures.TestBootstrap.Harness.{Ctx, Suite}
+
+expect(%{a: 1, b: [1, 2]}) |> to_equal(%{b: [1, 2], a: 1})
+expect(-0.0) |> not_() |> to_be(0.0)
+
+suite =
+  Suite.new()
+  |> Suite.add("math/add", fn ctx ->
+    Ctx.deep_equal(ctx, Tfv.to_value(1 + 2), Tfv.to_value(3))
+  end)
+
+Harness.run_main(System.argv(), suite)
+```
+
+Run the 85-case `test-bootstrap-v1` self-corpus CLI after `mix compile`:
+
+```sh
+mix compile --warnings-as-errors
+mix run --no-compile bin/self_corpus_runner.exs
+mix run --no-compile bin/self_corpus_runner.exs --sabotage always-pass
+```
 
 ## Usage
 

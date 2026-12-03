@@ -1,7 +1,8 @@
 # run-tests.ps1 -- Windows counterpart of run-tests.sh for C# Conduit.
 #
 # Recipe (same as the Unix script): build conduit-capi (Rust), tell the .NET
-# native-library resolver exactly where the library is, then run `dotnet test`.
+# native-library resolver exactly where the library is, then run the L0 harness
+# via `dotnet run`.
 #
 # The Rust build and the staging of conduit_capi.dll are delegated to the shared
 # helper code\scripts\stage-conduit-capi-windows.ps1.  The helper copies the DLL
@@ -13,6 +14,7 @@
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+$extraArgs = @($args)
 
 # Signed 32-bit exit codes; NTSTATUS values are only readable in hex
 # (-1073741515 = 0xC0000135 = a DLL could not be found).
@@ -63,29 +65,29 @@ try {
     $env:PATH = "$stageDir;$env:PATH"
     Write-Host "==> CONDUIT_CAPI_PATH=$env:CONDUIT_CAPI_PATH"
 
-    # ---- 3. dotnet test ---------------------------------------------------------
+    # ---- 3. dotnet run ---------------------------------------------------------
     Set-Location -LiteralPath $packageDir
     Write-Host '==> dotnet --version'
     $null = Invoke-Native { & dotnet --version }
 
     # An ARRAY of single-quoted literals: PowerShell hands each element to
-    # dotnet.exe as one argument, verbatim, so MSBuild sees the property
-    # syntax exactly as the Unix script writes it, with no shell quoting layer.
+    # dotnet.exe as one argument, verbatim, with no shell quoting layer.
     $dotnetArgs = @(
-        'test',
+        'run',
+        '--project',
         'tests/CodingAdventures.Conduit.Tests/CodingAdventures.Conduit.Tests.csproj',
-        '--disable-build-servers',
-        '/p:CollectCoverage=true',
-        '/p:Threshold=80',
-        '/p:ThresholdType=line'
+        '--disable-build-servers'
     )
+    if ($extraArgs.Count -gt 0) {
+        $dotnetArgs += $extraArgs
+    }
     Write-Host "==> dotnet $($dotnetArgs -join ' ')"
     $rc = Invoke-Native { & dotnet @dotnetArgs }
     if ($rc -ne 0) {
-        Write-Host "==> dotnet test FAILED with exit code $(Format-ExitCode $rc)"
+        Write-Host "==> dotnet run FAILED with exit code $(Format-ExitCode $rc)"
         exit $rc
     }
-    Write-Host '==> dotnet test passed'
+    Write-Host '==> dotnet run passed'
     exit 0
 }
 catch {

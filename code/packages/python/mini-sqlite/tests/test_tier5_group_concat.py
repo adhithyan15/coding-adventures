@@ -27,9 +27,8 @@ from __future__ import annotations
 
 import sqlite3
 
-import pytest
-
 import mini_sqlite
+from _harness import fixture, raises
 from mini_sqlite import ProgrammingError
 
 # ---------------------------------------------------------------------------
@@ -37,7 +36,7 @@ from mini_sqlite import ProgrammingError
 # ---------------------------------------------------------------------------
 
 
-@pytest.fixture
+@fixture
 def conn():
     """Fresh mini_sqlite in-memory connection with an employees table."""
     c = mini_sqlite.connect(":memory:")
@@ -247,7 +246,7 @@ class TestGroupConcatErrors:
         conn = mini_sqlite.connect(":memory:")
         cur = conn.cursor()
         cur.execute("CREATE TABLE t (v TEXT)")
-        with pytest.raises(ProgrammingError):
+        with raises(ProgrammingError):
             cur.execute("SELECT GROUP_CONCAT() FROM t")
 
     def test_too_many_args_raises(self) -> None:
@@ -255,5 +254,5 @@ class TestGroupConcatErrors:
         conn = mini_sqlite.connect(":memory:")
         cur = conn.cursor()
         cur.execute("CREATE TABLE t (v TEXT)")
-        with pytest.raises(ProgrammingError):
+        with raises(ProgrammingError):
             cur.execute("SELECT GROUP_CONCAT(v, ',', 'extra') FROM t")

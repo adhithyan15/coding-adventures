@@ -5,7 +5,10 @@ Generic board-side protocol device core for Board VM firmware.
 The crate turns validated raw protocol frames into runtime operations over a
 caller-provided `BoardHal`. It owns the in-RAM uploaded program, upload CRC
 checks, capability reporting, run/stop responses, and structured board error
-frames.
+frames. Before dispatching a decoded frame, the board requires a nonzero
+request ID, host-request direction flags, and a host-to-board or bidirectional
+message type. Rejected envelopes return a local error without generating an
+error response or mutating device state.
 
 Board targets such as Uno R4 supply the concrete HAL and descriptor. They can
 either feed decoded raw frames into `BoardVmDevice` directly or wrap a UART, USB
@@ -14,7 +17,13 @@ stream endpoint reads one zero-terminated COBS wire frame, dispatches it through
 the device, writes the encoded response frame, and keeps the transport itself
 board-specific. Blocking transports can use `serve_one()`, while USB CDC-style
 transports can use `serve_available()` to return quickly when no host byte is
-ready.
+ready. `serve_available()` calls only `try_read_byte()`, retains partial
+frames across polls, and dispatches at most one complete frame per call. The
+transport adapter must make `try_read_byte()` genuinely nonblocking (the trait
+default delegates to the blocking `read_byte()`); `write_all()` and `flush()`
+must also be bounded for the full call to return promptly. A blocking
+`serve_one()` can resume a partial frame. Oversize input is discarded through
+its terminating zero before a later frame is accepted.
 
 Background `RUN` requests are scheduled into a resumable VM cursor and execute a
 bounded instruction slice before returning `RUN_REPORT`. Firmware can call

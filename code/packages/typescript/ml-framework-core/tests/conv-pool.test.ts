@@ -18,7 +18,8 @@
  * it independently verifies the analytical gradient is correct.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
+import assert from "node:assert/strict";
 import { Tensor, Conv2DOp, MaxPool2DOp } from "../src/index.js";
 
 /** Helper: build a tensor from a flat array + shape. */
@@ -52,13 +53,13 @@ describe("Conv2D — forward output shape", () => {
   it("rejects kernel larger than padded input", () => {
     const x = Tensor.zeros(1, 1, 3, 3);
     const w = Tensor.zeros(1, 1, 5, 5);
-    expect(() => Conv2DOp.apply(x, w)).toThrow(RangeError);
+    assert.throws(() => Conv2DOp.apply(x, w), RangeError);
   });
 
   it("rejects in-channel mismatch", () => {
     const x = Tensor.zeros(1, 3, 5, 5);
     const w = Tensor.zeros(2, 4 /* wrong */, 3, 3); // weight expects C=4, x has 3
-    expect(() => Conv2DOp.apply(x, w)).toThrow(RangeError);
+    assert.throws(() => Conv2DOp.apply(x, w), RangeError);
   });
 });
 

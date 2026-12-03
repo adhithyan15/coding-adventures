@@ -33,8 +33,8 @@
  * @module
  */
 
-import { describe, it, expect } from "vitest";
-import { WasiStub, WasiClock, WasiRandom } from "../src/wasi_stub.js";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
+import { WasiStub, type WasiClock, type WasiRandom } from "../src/wasi_stub.js";
 import { LinearMemory, i32, i64 } from "@coding-adventures/wasm-execution";
 
 // =========================================================================

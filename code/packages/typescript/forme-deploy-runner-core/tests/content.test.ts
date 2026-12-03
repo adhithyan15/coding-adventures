@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   ContentPreflightError,
   createVerifiedContentReader,
@@ -40,6 +40,26 @@ function store(values: ReadonlyMap<string, Uint8Array>): ContentStore {
   };
 }
 
+async function expectPreflightError(
+  promise: Promise<unknown>,
+  expected: Partial<ContentPreflightError>,
+): Promise<void> {
+  let caught: unknown;
+  let rejected = false;
+  try {
+    await promise;
+  } catch (err) {
+    rejected = true;
+    caught = err;
+  }
+  expect(rejected).toBe(true);
+  expect(caught instanceof ContentPreflightError).toBe(true);
+  const record = caught as unknown as Record<string, unknown>;
+  for (const [k, v] of Object.entries(expected)) {
+    expect(record[k]).toBe(v);
+  }
+}
+
 describe("preflightDeployContent", () => {
   it("resolves and verifies every current file before publication without retaining bytes", async () => {
     const body = bytes("hello");
@@ -48,22 +68,28 @@ describe("preflightDeployContent", () => {
   });
 
   it("reports missing content with a stable code", async () => {
-    await expect(preflightDeployContent(single(bytes("hello")), store(new Map())))
-      .rejects.toMatchObject<Partial<ContentPreflightError>>({ code: "CONTENT_MISSING", outputPath: "index.html" });
+    await expectPreflightError(
+      preflightDeployContent(single(bytes("hello")), store(new Map())),
+      { code: "CONTENT_MISSING", outputPath: "index.html" },
+    );
   });
 
   it("rejects size mismatches even when the store key is trusted", async () => {
     const expected = bytes("hello");
     const wrong = bytes("longer");
-    await expect(preflightDeployContent(single(expected), store(new Map([[sha(expected), wrong]]))))
-      .rejects.toMatchObject<Partial<ContentPreflightError>>({ code: "CONTENT_SIZE_MISMATCH" });
+    await expectPreflightError(
+      preflightDeployContent(single(expected), store(new Map([[sha(expected), wrong]]))),
+      { code: "CONTENT_SIZE_MISMATCH" },
+    );
   });
 
   it("rejects digest mismatches with equal-length bytes", async () => {
     const expected = bytes("hello");
     const wrong = bytes("jello");
-    await expect(preflightDeployContent(single(expected), store(new Map([[sha(expected), wrong]]))))
-      .rejects.toMatchObject<Partial<ContentPreflightError>>({ code: "CONTENT_HASH_MISMATCH" });
+    await expectPreflightError(
+      preflightDeployContent(single(expected), store(new Map([[sha(expected), wrong]]))),
+      { code: "CONTENT_HASH_MISMATCH" },
+    );
   });
 
   it("normalizes content-store availability errors", async () => {
@@ -73,8 +99,10 @@ describe("preflightDeployContent", () => {
       get: async () => body,
       hashes: async function* () { yield sha(body); },
     };
-    await expect(preflightDeployContent(single(body), broken))
-      .rejects.toMatchObject<Partial<ContentPreflightError>>({ code: "CONTENT_READ_ERROR" });
+    await expectPreflightError(
+      preflightDeployContent(single(body), broken),
+      { code: "CONTENT_READ_ERROR" },
+    );
   });
 
   it("normalizes content-store read errors", async () => {
@@ -84,8 +112,10 @@ describe("preflightDeployContent", () => {
       get: async () => { throw new Error("offline"); },
       hashes: async function* () { yield sha(body); },
     };
-    await expect(preflightDeployContent(single(body), broken))
-      .rejects.toMatchObject<Partial<ContentPreflightError>>({ code: "CONTENT_READ_ERROR" });
+    await expectPreflightError(
+      preflightDeployContent(single(body), broken),
+      { code: "CONTENT_READ_ERROR" },
+    );
   });
 
   it("rejects a non-byte store result", async () => {
@@ -95,8 +125,10 @@ describe("preflightDeployContent", () => {
       get: async () => "hello",
       hashes: async function* () { yield sha(body); },
     } as unknown as ContentStore;
-    await expect(preflightDeployContent(single(body), broken))
-      .rejects.toMatchObject<Partial<ContentPreflightError>>({ code: "CONTENT_READ_ERROR" });
+    await expectPreflightError(
+      preflightDeployContent(single(body), broken),
+      { code: "CONTENT_READ_ERROR" },
+    );
   });
 
   it("rejects proxied typed arrays without consuming an attacker iterator", async () => {
@@ -116,8 +148,10 @@ describe("preflightDeployContent", () => {
         return Reflect.get(target, property, target) as unknown;
       },
     });
-    await expect(preflightDeployContent(single(good), store(new Map([[sha(good), proxied]]))))
-      .rejects.toMatchObject<Partial<ContentPreflightError>>({ code: "CONTENT_READ_ERROR" });
+    await expectPreflightError(
+      preflightDeployContent(single(good), store(new Map([[sha(good), proxied]]))),
+      { code: "CONTENT_READ_ERROR" },
+    );
     expect(iterated).toBe(false);
   });
 
@@ -131,8 +165,10 @@ describe("preflightDeployContent", () => {
       }
     }
     const oversized = new OversizedBytes(bytes("too large"));
-    await expect(preflightDeployContent(single(expected), store(new Map([[sha(expected), oversized]]))))
-      .rejects.toMatchObject<Partial<ContentPreflightError>>({ code: "CONTENT_SIZE_MISMATCH" });
+    await expectPreflightError(
+      preflightDeployContent(single(expected), store(new Map([[sha(expected), oversized]]))),
+      { code: "CONTENT_SIZE_MISMATCH" },
+    );
     expect(iterated).toBe(false);
   });
 
@@ -141,14 +177,16 @@ describe("preflightDeployContent", () => {
     const digest = sha(detached);
     structuredClone(detached.buffer, { transfer: [detached.buffer] });
     const reader = createVerifiedContentReader(single(bytes("")), store(new Map([[digest, detached]])));
-    await expect(reader.read("index.html"))
-      .rejects.toMatchObject<Partial<ContentPreflightError>>({ code: "CONTENT_READ_ERROR" });
+    await expectPreflightError(
+      reader.read("index.html"),
+      { code: "CONTENT_READ_ERROR" },
+    );
   });
 
   it("snapshots hostile typed-array subclasses before verification and return", async () => {
     const expected = bytes("good");
     class HostileBytes extends Uint8Array {
-      override slice(): Uint8Array { return bytes("evil"); }
+      override slice() { return new Uint8Array(bytes("evil")); }
     }
     const hostile = new HostileBytes(expected);
     const result = await preflightDeployContent(single(expected), store(new Map([[sha(expected), hostile]])));
@@ -173,7 +211,8 @@ describe("preflightDeployContent", () => {
         "b.txt": { outputPath: "b.txt", contentType: "text/plain", sizeBytes: 4, sha256: digest, source: "extra" },
       },
     });
-    await expect(preflightDeployContent(parsed, contentStore)).resolves.toMatchObject({ uniqueContentCount: 1 });
+    const res = await preflightDeployContent(parsed, contentStore);
+    expect(res.uniqueContentCount).toBe(1);
     expect(reads).toBe(1);
   });
 
@@ -186,10 +225,15 @@ describe("preflightDeployContent", () => {
       hashes: async function* () { yield sha(body); },
     };
     const pending = preflightDeployContent(single(body), hanging, { signal: controller.signal });
-    const remove = vi.spyOn(controller.signal, "removeEventListener");
+    const origRemove = controller.signal.removeEventListener.bind(controller.signal);
+    const removeCalls: unknown[][] = [];
+    controller.signal.removeEventListener = ((...args: unknown[]) => {
+      removeCalls.push(args);
+      return (origRemove as (...a: unknown[]) => void)(...args);
+    }) as typeof controller.signal.removeEventListener;
     controller.abort();
-    await expect(pending).rejects.toMatchObject<Partial<ContentPreflightError>>({ code: "CONTENT_ABORTED" });
-    expect(remove).toHaveBeenCalledWith("abort", expect.any(Function));
+    await expectPreflightError(pending, { code: "CONTENT_ABORTED" });
+    expect(removeCalls.some(([type, listener]) => type === "abort" && typeof listener === "function")).toBe(true);
   });
 
   it("verifies the exact snapshot handed to a publisher after preflight", async () => {
@@ -202,16 +246,19 @@ describe("preflightDeployContent", () => {
       hashes: async function* () { yield sha(good); },
     };
     const parsed = single(good);
-    await expect(preflightDeployContent(parsed, changing)).resolves.toMatchObject({ fileCount: 1 });
+    const res = await preflightDeployContent(parsed, changing);
+    expect(res.fileCount).toBe(1);
     const reader = createVerifiedContentReader(parsed, changing);
-    await expect(reader.read("index.html"))
-      .rejects.toMatchObject<Partial<ContentPreflightError>>({ code: "CONTENT_HASH_MISMATCH" });
+    await expectPreflightError(
+      reader.read("index.html"),
+      { code: "CONTENT_HASH_MISMATCH" },
+    );
   });
 
   it("returns a trusted plain Uint8Array snapshot for immediate publication", async () => {
     const good = bytes("good");
     class HostileBytes extends Uint8Array {
-      override slice(): Uint8Array { return bytes("evil"); }
+      override slice() { return new Uint8Array(bytes("evil")); }
     }
     const hostile = new HostileBytes(good);
     const reader = createVerifiedContentReader(single(good), store(new Map([[sha(good), hostile]])));
