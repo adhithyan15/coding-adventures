@@ -213,10 +213,17 @@ commit, toolchain, command, source revision and 256-row result in the
 exact-head CI/PR receipt. `gen_evidence --check` belongs in both `BUILD` and
 `BUILD_windows`; the independent fixture producer/check, native test target,
 external example negative control, and table control are likewise wired into
-the package's platform build recipes. Register the Warrant, binding file, TFV,
-fixture producer and tests, generated harness/table, run manifest, package
-build recipes, and mutation helper/test in the repository build tool's
-package-input matcher and digest rules. Matcher tests must prove those exact
+the package's platform build recipes. The exact fresh-output driver and test
+paths are `code/scripts/run_board_vm_crc_evidence.py` and
+`code/scripts/test_run_board_vm_crc_evidence.py`. The driver launches a bounded,
+shell-free child command with a scoped environment and must terminate the full
+process tree on timeout before cleaning its owned temp directory. Reuse the
+existing `warrant_negctl.py` example-ID judge; do not add table-ID grammar or a
+new judge path. Register the Warrant, binding file, TFV, fixture producer and
+tests, generated harness/table, run manifest, package build recipes,
+fresh-output helper/test, `warrant_negctl.py`, and mutation helper/test in the
+repository build tool's package-input matcher and digest rules. Matcher tests
+must prove those exact
 paths route to `board-vm-protocol`, while lookalike fixture or script paths do
 not match. Do not widen matching to all of `code/specs` or `code/scripts`.
 Measure production-source line coverage with inline tests excluded: over 80%
@@ -237,8 +244,8 @@ the copied `src/` tree using the `warrant-src-v1` framing defined in
 `test-bootstrap/src/manifest.rs`, and require the actual mutant run's manifest
 hash to equal that exact digest and differ from the committed source digest.
 Require the unique table manifest row to be `fail`, `cases=256`,
-`rows_pinned=256`, use the approved TFV SHA, and contain a positive `failed_rows`
-plus nonzero `failed_rows`. When `failed_ids` are present, validate their
+`rows_pinned=256`, use the approved TFV SHA, and contain a positive `failed_rows`.
+When `failed_ids` are present, validate their
 entries against the table keys; CI mode may redact them to an empty array.
 Require the exact published example row
 to be `fail`, the mutant spec hash and evidence seed to equal the baseline, and
