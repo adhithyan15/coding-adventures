@@ -1,17 +1,25 @@
 """Tests for sky130-pdk."""
 
-from pathlib import Path
+from __future__ import annotations
 
-import pytest
+import re
+import tempfile
+from contextlib import contextmanager
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from sky130_pdk import (
     LAYER_MAP,
     TEACHING_CELLS,
-    Pdk,
     PdkProfile,
     ProcessMetadata,
     load_sky130,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
 
 
 # ---- ProcessMetadata defaults ----
@@ -100,7 +108,7 @@ def test_teaching_pdk_get_cell():
 
 def test_teaching_pdk_get_unknown_cell_raises():
     pdk = load_sky130()
-    with pytest.raises(KeyError, match="not in PDK"):
+    with _raises(KeyError, match="not in PDK"):
         pdk.get_cell("nonexistent_cell")
 
 
@@ -112,7 +120,7 @@ def test_teaching_pdk_get_layer():
 
 def test_teaching_pdk_get_unknown_layer_raises():
     pdk = load_sky130()
-    with pytest.raises(KeyError, match="not in PDK"):
+    with _raises(KeyError, match="not in PDK"):
         pdk.get_layer("xyz.drawing")
 
 
@@ -126,21 +134,24 @@ def test_pdk_cell_names_sorted():
 
 
 def test_full_profile_requires_root():
-    with pytest.raises(ValueError, match="root"):
+    with _raises(ValueError, match="root"):
         load_sky130(profile=PdkProfile.FULL)
 
 
-def test_full_profile_validates_path_exists(tmp_path: Path):
-    nonexistent = tmp_path / "no_such_pdk"
-    with pytest.raises(FileNotFoundError, match="not found"):
-        load_sky130(root=str(nonexistent), profile=PdkProfile.FULL)
+def test_full_profile_validates_path_exists():
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        nonexistent = Path(tmp_dir) / "no_such_pdk"
+        with _raises(FileNotFoundError, match="not found"):
+            load_sky130(root=str(nonexistent), profile=PdkProfile.FULL)
 
 
-def test_full_profile_with_existing_path(tmp_path: Path):
+def test_full_profile_with_existing_path():
     """Validate doesn't actually parse — just confirms the path exists."""
-    pdk = load_sky130(root=str(tmp_path), profile=PdkProfile.FULL)
-    assert pdk.profile == PdkProfile.FULL
-    assert pdk.root == tmp_path
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp_path = Path(tmp_dir)
+        pdk = load_sky130(root=str(tmp_path), profile=PdkProfile.FULL)
+        assert pdk.profile == PdkProfile.FULL
+        assert pdk.root == tmp_path
 
 
 # ---- 4-bit adder cell coverage ----
@@ -158,3 +169,45 @@ def test_4bit_adder_cells_available():
     for name in needed:
         cell = pdk.get_cell(name)
         assert cell.drive_strength >= 1
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException],
+    match: str | None = None,
+) -> Iterator[None]:
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all sky130-pdk tests into a deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("test_") and callable(obj):
+            suite.add(name, _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))
