@@ -7,7 +7,7 @@ import pathlib
 import sys
 from types import SimpleNamespace
 
-import pytest
+import _harness as pytest
 
 # tests/ -> warrant-oracle -> python -> packages -> code
 CODE = pathlib.Path(__file__).resolve().parents[4]

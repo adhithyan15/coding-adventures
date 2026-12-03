@@ -1,3 +1,7 @@
+---
+category: Testing & coverage
+---
+
 # Lesson 95 — ZStd FHD Content_Checksum_Flag is bit 2, not bit 4 (repo-wide mistake in spec + Go + Rust)
 
 **Date:** 2026-08-03
