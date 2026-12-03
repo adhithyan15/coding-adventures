@@ -238,6 +238,7 @@ func TestGameInputFrameV1SelectsRustAndTypeScriptConsumers(t *testing.T) {
 		{Name: "rust/warrant-ir", Language: "rust"},
 		{Name: "rust/board-vm-bluetooth", Language: "rust"},
 		{Name: "typescript/game-input-frame", Language: "typescript"},
+		{Name: "typescript/board-vm-client", Language: "typescript"},
 	}
 	for _, changed := range typescriptGameInputFrameInputs {
 		selected, err := repositoryInputConsumersForChange([]string{changed}, packages, "all")
@@ -245,7 +246,11 @@ func TestGameInputFrameV1SelectsRustAndTypeScriptConsumers(t *testing.T) {
 			t.Fatalf("%s selected %v, err %v; want TypeScript GAME frame", changed, selected, err)
 		}
 		tsSelected, err := repositoryInputConsumersForChange([]string{changed}, packages, "typescript")
-		if err != nil || !reflect.DeepEqual(tsSelected, map[string]bool{"typescript/game-input-frame": true}) {
+		wantTypeScript := map[string]bool{"typescript/game-input-frame": true}
+		if changed == boardVMTypeScriptBaseConfigPath {
+			wantTypeScript["typescript/board-vm-client"] = true
+		}
+		if err != nil || !reflect.DeepEqual(tsSelected, wantTypeScript) {
 			t.Fatalf("typescript-only %s selected %v, err %v", changed, tsSelected, err)
 		}
 	}
