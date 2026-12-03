@@ -168,15 +168,16 @@ jobs:
         run: |
           set -euo pipefail
           # The feed publishes PR titles, which are attacker-controlled text.
-          # Keep only PRs from people with write-ish standing, and scrub
+          # Keep only same-repository PRs (opening a branch here needs push
+          # access; fork PRs are dropped), and scrub
           # control, bidi and zero-width format characters so a title can
           # neither spoof the page nor break the model parser.  Titles are
           # truncated to 200 characters.
           gh pr list --repo "$GITHUB_REPOSITORY" --state open --limit 200 \
-            --json number,title,headRefName,updatedAt,authorAssociation \
+            --json number,title,headRefName,updatedAt,isCrossRepository \
             | jq '{generatedAt: (now | strftime("%Y-%m-%dT%H:%M:%SZ")),
                    prs: [ .[]
-                     | select(.authorAssociation == "OWNER" or .authorAssociation == "MEMBER" or .authorAssociation == "COLLABORATOR")
+                     | select(.isCrossRepository == false)
                      | {number, headRefName, updatedAt,
                         title: (.title
                           | gsub("[\u0000-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]"; "")
