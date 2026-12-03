@@ -66,8 +66,8 @@ def test_driver_uses_fake_clock_and_emits_replayable_standard_report() -> None:
         raise AssertionError("CLI metadata must not probe the host architecture")
 
     with (
-        patch.object(driver.platform, "system", _forbid_os),
-        patch.object(driver.platform, "machine", _forbid_arch),
+        patch("heap_construction_benchmark.driver.platform.system", _forbid_os),
+        patch("heap_construction_benchmark.driver.platform.machine", _forbid_arch),
     ):
         assert driver.run(argv, stdout, stderr, ticking_clock()) == 0
     document = json.loads(stdout.getvalue())
