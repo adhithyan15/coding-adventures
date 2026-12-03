@@ -991,9 +991,8 @@ mod tests {
             &mut response,
         );
 
-        let mut expected_token = 1u32;
         let mut owned_by_fake_hal = None;
-        for cycle in 1..=300usize {
+        for cycle in 1u32..=300 {
             assert_eq!(
                 owned_by_fake_hal, None,
                 "cycle {cycle} starts with leaked HAL ownership"
@@ -1022,7 +1021,7 @@ mod tests {
                     _ => None,
                 })
                 .collect();
-            assert_eq!(opened, vec![expected_token], "cycle {cycle} HAL open trace");
+            assert_eq!(opened, vec![cycle], "cycle {cycle} HAL open trace");
             owned_by_fake_hal = opened.first().copied();
 
             let event_start = board.fake_hal().events().len();
@@ -1048,11 +1047,10 @@ mod tests {
                 .collect();
             assert_eq!(
                 closed,
-                vec![expected_token],
+                vec![cycle],
                 "cycle {cycle} HAL close trace"
             );
-            assert_eq!(owned_by_fake_hal.take(), Some(expected_token));
-            expected_token += 1;
+            assert_eq!(owned_by_fake_hal.take(), Some(cycle));
         }
 
         assert_eq!(owned_by_fake_hal, None);
