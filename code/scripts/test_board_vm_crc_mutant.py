@@ -147,6 +147,77 @@ class MutationHelperTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "symlink"):
                 MUTANT.source_sha256(src)
 
+    def test_copy_mutant_refuses_linked_write_targets_without_touching_sentinels(self) -> None:
+        """Copied Cargo/source links must be rejected before a write can escape."""
+        with tempfile.TemporaryDirectory(prefix="board-vm-copy-links-") as temp_name:
+            base = Path(temp_name)
+            cases = ("Cargo.toml", "src/lib.rs", "src")
+            for case in cases:
+                with self.subTest(case=case):
+                    scenario = base / case.replace("/", "-")
+                    crate = scenario / "crate"
+                    rust_root = scenario / "rust"
+                    mutant = scenario / "scratch" / "board-vm-protocol"
+                    crate_src = crate / "src"
+                    crate_src.mkdir(parents=True)
+                    rust_root.mkdir(parents=True)
+                    for dependency in ("sha256", "zeroize", "test-bootstrap"):
+                        (rust_root / dependency).mkdir()
+                    sentinel_bytes = b"external sentinel must remain unchanged\x00\xff"
+                    (crate / "Cargo.toml").write_text("[package]\nname = 'test'\n", encoding="utf-8")
+                    (crate_src / "lib.rs").write_text(MUTANT.SOURCE_OLD + "\n", encoding="utf-8")
+
+                    try:
+                        if case == "Cargo.toml":
+                            sentinel = scenario / "sentinel"
+                            sentinel.write_bytes(sentinel_bytes)
+                            (crate / "Cargo.toml").unlink()
+                            (crate / "Cargo.toml").symlink_to(sentinel)
+                        elif case == "src/lib.rs":
+                            sentinel = scenario / "sentinel"
+                            sentinel.write_bytes(sentinel_bytes)
+                            (crate_src / "lib.rs").unlink()
+                            (crate_src / "lib.rs").symlink_to(sentinel)
+                        else:
+                            external_src = scenario / "external-src"
+                            external_src.mkdir()
+                            sentinel = external_src / "lib.rs"
+                            sentinel.write_bytes(sentinel_bytes)
+                            (crate_src / "lib.rs").unlink()
+                            crate_src.rmdir()
+                            (crate / "src").symlink_to(external_src, target_is_directory=True)
+                    except OSError as error:
+                        self.skipTest(f"symlink creation unavailable on this host: {error}")
+
+                    with self.assertRaisesRegex(ValueError, "symlink or reparse point"):
+                        MUTANT.copy_mutant_package(crate, mutant, rust_root)
+                    self.assertEqual(sentinel.read_bytes(), sentinel_bytes)
+
+    def test_owned_file_guard_rejects_escape_and_non_file_paths(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="board-vm-owned-paths-") as temp_name:
+            base = Path(temp_name)
+            root = base / "package"
+            root.mkdir()
+            regular = root / "regular"
+            regular.write_bytes(b"parent")
+            directory = root / "directory"
+            directory.mkdir()
+            with self.assertRaisesRegex(ValueError, "escapes"):
+                MUTANT.require_owned_regular_file(root, base / "outside")
+            with self.assertRaisesRegex(ValueError, "cannot be the package root"):
+                MUTANT.require_owned_regular_file(root, root)
+            with self.assertRaisesRegex(ValueError, "parent is not a regular directory"):
+                MUTANT.require_owned_regular_file(root, regular / "child")
+            with self.assertRaisesRegex(ValueError, "target is not a regular file"):
+                MUTANT.require_owned_regular_file(root, directory)
+            root_link = base / "package-link"
+            try:
+                root_link.symlink_to(root, target_is_directory=True)
+            except OSError as error:
+                self.skipTest(f"symlink creation unavailable on this host: {error}")
+            with self.assertRaisesRegex(ValueError, "root is not a regular directory"):
+                MUTANT.require_owned_regular_file(root_link, root_link / "regular")
+
     def test_table_key_reader_rejects_duplicate_and_missing_rows(self) -> None:
         with tempfile.TemporaryDirectory(prefix="board-vm-tfv-keys-") as temp_name:
             table = Path(temp_name) / "table.tfv"

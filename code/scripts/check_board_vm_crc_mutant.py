@@ -15,6 +15,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import sys
 import tempfile
 from pathlib import Path
@@ -57,6 +58,90 @@ def semantic_problems(returncode: int, stdout: str, stderr: str) -> list[str]:
 
 def valid_source_hash(value: object) -> bool:
     return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None
+
+
+
+def _is_link_or_reparse(metadata: os.stat_result) -> bool:
+    if stat.S_ISLNK(metadata.st_mode):
+        return True
+    reparse = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+    attributes = getattr(metadata, "st_file_attributes", 0)
+    return bool(attributes & reparse)
+
+
+def require_owned_regular_file(root: Path, target: Path) -> None:
+    """Refuse links/reparse points in root, target, or any parent component."""
+    root = Path(os.path.abspath(root))
+    target = Path(os.path.abspath(target))
+    try:
+        relative = target.relative_to(root)
+    except ValueError as error:
+        raise ValueError("write target escapes its owned scratch root") from error
+    root_metadata = root.lstat()
+    if _is_link_or_reparse(root_metadata) or not stat.S_ISDIR(root_metadata.st_mode):
+        raise ValueError("owned scratch package root is not a regular directory")
+    current = root
+    parts = relative.parts
+    if not parts:
+        raise ValueError("owned write target cannot be the package root")
+    for index, part in enumerate(parts):
+        current = current / part
+        metadata = current.lstat()
+        if _is_link_or_reparse(metadata):
+            raise ValueError(f"scratch write path contains a symlink or reparse point: {current}")
+        if index < len(parts) - 1:
+            if not stat.S_ISDIR(metadata.st_mode):
+                raise ValueError(f"scratch write parent is not a regular directory: {current}")
+        elif not stat.S_ISREG(metadata.st_mode):
+            raise ValueError(f"scratch write target is not a regular file: {current}")
+
+
+def _replace_owned_file(root: Path, target: Path, content: bytes) -> None:
+    """Atomically replace one validated owned regular file without following it."""
+    require_owned_regular_file(root, target)
+    parent = target.parent
+    temporary: str | None = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="wb", prefix=".board-vm-owned-", dir=parent, delete=False) as stream:
+            temporary = stream.name
+            stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+        # Recheck after the temporary file is written; os.replace replaces the
+        # final directory entry rather than opening/following a final symlink.
+        require_owned_regular_file(root, target)
+        os.replace(temporary, target)
+        temporary = None
+    finally:
+        if temporary is not None:
+            try:
+                os.unlink(temporary)
+            except FileNotFoundError:
+                pass
+
+
+def copy_mutant_package(crate_dir: Path, mutant: Path, rust_root: Path) -> None:
+    """Copy the package and rewrite only validated, owned regular files."""
+    shutil.copytree(crate_dir, mutant, ignore=shutil.ignore_patterns("target", ".git"), symlinks=True)
+    for dependency in ("sha256", "zeroize", "test-bootstrap"):
+        shutil.copytree(
+            rust_root / dependency,
+            mutant.parent / dependency,
+            ignore=shutil.ignore_patterns("target", ".git"),
+            symlinks=True,
+        )
+    source_path = mutant / "src" / "lib.rs"
+    manifest_path = mutant / "Cargo.toml"
+    # Validate both targets and all their parent components before reading or
+    # writing either one. This rejects links preserved by copytree(symlinks=True).
+    require_owned_regular_file(mutant, source_path)
+    require_owned_regular_file(mutant, manifest_path)
+    source = source_path.read_text(encoding="utf-8")
+    manifest = manifest_path.read_text(encoding="utf-8")
+    rewritten_source = mutate_source(source).encode("utf-8")
+    rewritten_manifest = (manifest + "\n[workspace]\n").encode("utf-8")
+    _replace_owned_file(mutant, source_path, rewritten_source)
+    _replace_owned_file(mutant, manifest_path, rewritten_manifest)
 
 
 def source_sha256(src_dir: Path) -> str:
@@ -226,20 +311,9 @@ def run_mutant(crate_dir: Path, *, temp_parent: Path | None = None) -> tuple[boo
         scratch = Path(scratch_name)
         mutant = scratch / "board-vm-protocol"
         try:
-            shutil.copytree(crate_dir, mutant, ignore=shutil.ignore_patterns("target", ".git"), symlinks=True)
-            for dependency in ("sha256", "zeroize", "test-bootstrap"):
-                shutil.copytree(
-                    rust_root / dependency,
-                    scratch / dependency,
-                    ignore=shutil.ignore_patterns("target", ".git"),
-                    symlinks=True,
-                )
-            source_path = mutant / "src" / "lib.rs"
-            source_path.write_text(mutate_source(source_path.read_text(encoding="utf-8")), encoding="utf-8", newline="")
+            copy_mutant_package(crate_dir, mutant, rust_root)
             mutant_source_hash = source_sha256(mutant / "src")
             manifest_path = mutant / "Cargo.toml"
-            with manifest_path.open("a", encoding="utf-8", newline="") as manifest_file:
-                manifest_file.write("\n[workspace]\n")
             output_manifest = scratch / "mutant-test-manifest.json"
             if output_manifest.exists():
                 return False, "mutant manifest output path was not fresh"
