@@ -6,12 +6,13 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { BindingArgumentError, BindingInvalid, REASONS, parseV2Binding, validateV2Binding } from "../../src/v2/binding.ts";
-import { jsonEqual, KNOWN_CATEGORIES, runKit } from "../../src/v2/kit.ts";
+import { jsonEqual, KNOWN_CATEGORIES, runCase, runKit } from "../../src/v2/kit.ts";
 import { readTypeTable } from "../../src/v2/types.ts";
 import { KIT_DIR, expectMatchObject, tamperedKit } from "./support.ts";
 
 type FixtureCase = {
   id: string;
+  requires: string[];
   binding_hex: string;
   corpus: { types: Record<string, unknown>; ops: Record<string, unknown> };
   host: {
@@ -36,9 +37,9 @@ const expectedReasons = [
   "errors-incomplete", "discriminator-shared", "discriminator-bare", "discriminator-unknown", "err-any-multi", "panics-form", "inout-param", "inout-form", "fresh",
 ] as const;
 
-function direct(fixture: FixtureCase, data: Uint8Array = bytes(fixture), corpus = fixture.corpus): Record<string, unknown> {
+function direct(fixture: FixtureCase, data: Uint8Array = bytes(fixture), corpus = fixture.corpus, host = fixture.host): Record<string, unknown> {
   try {
-    return { outcome: "accept", normalized: validateV2Binding(parseV2Binding(data), corpus, fixture.host) };
+    return { outcome: "accept", normalized: validateV2Binding(parseV2Binding(data), corpus, host) };
   } catch (error) {
     if (error instanceof BindingInvalid) return { outcome: "reject", error: error.code, reason: error.reason };
     throw error;
@@ -78,10 +79,19 @@ describe("Warrant v2 binding parser and validator", () => {
     expect(() => validateV2Binding(parsed, fixture.corpus, revokedHost.proxy as never)).toThrow(BindingArgumentError);
     const hostileHost = new Proxy({}, { getPrototypeOf: () => { throw new Error("hostile proxy trap"); } });
     expect(() => validateV2Binding(parsed, fixture.corpus, hostileHost as never)).toThrow(BindingArgumentError);
+    const injected = new BindingArgumentError();
+    injected.message = "caller controlled text";
+    const hostileArgumentHost = new Proxy({}, { getPrototypeOf: () => { throw injected; } });
+    expect(() => validateV2Binding(parsed, fixture.corpus, hostileArgumentHost as never)).toThrow("invalid binding parser or validation argument");
     const sparseHost = structuredClone(fixture.host);
     sparseHost.values.Bool = new Array(2);
     sparseHost.values.Bool[1] = "bool";
     expect(() => validateV2Binding(parsed, fixture.corpus, sparseHost)).toThrow(BindingArgumentError);
+    const hugeSparseHost = structuredClone(fixture.host);
+    hugeSparseHost.values.Bool = new Array(65_537);
+    expect(() => validateV2Binding(parsed, fixture.corpus, hugeSparseHost)).toThrow(BindingArgumentError);
+    const longKeyHost = { ...fixture.host, ["k".repeat(1_048_577)]: true };
+    expect(() => validateV2Binding(parsed, fixture.corpus, longKeyHost as never)).toThrow(BindingArgumentError);
     let getterCalls = 0;
     const accessorHost = Object.create(null) as Record<string, unknown>;
     Object.defineProperty(accessorHost, "values", { value: fixture.host.values, enumerable: true });
@@ -90,6 +100,47 @@ describe("Warrant v2 binding parser and validator", () => {
     Object.defineProperty(accessorHost, "immutable", { value: fixture.host.immutable, enumerable: true });
     expect(() => validateV2Binding(parsed, fixture.corpus, accessorHost as never)).toThrow(BindingArgumentError);
     expect(getterCalls).toBe(0);
+  });
+
+  it("reports malformed kit contexts as harness errors before classifying bad binding bytes", () => {
+    const fixture = byId("v2-binding/accept-ct-compare");
+    expect(runCase("v2-binding", { binding_hex: "ff", corpus: fixture.corpus, host: fixture.host })).toEqual({ outcome: "reject", error: "BindingInvalid", reason: "invalid-utf8" });
+    expect(() => runCase("v2-binding", { binding_hex: "ff", corpus: null, host: fixture.host } as never)).toThrow(BindingArgumentError);
+    expect(() => runCase("v2-binding", { binding_hex: "ff", corpus: fixture.corpus, host: null } as never)).toThrow(BindingArgumentError);
+    const unknownType = { types: {}, ops: { op: { params: [], ret: "Missing" } } };
+    expect(() => runCase("v2-binding", { binding_hex: "ff", corpus: unknownType, host: fixture.host })).toThrow(BindingArgumentError);
+    const unknownParameter = { types: {}, ops: { op: { params: [["value", "Missing"]], ret: "Bool" } } };
+    expect(() => runCase("v2-binding", { binding_hex: "ff", corpus: unknownParameter, host: fixture.host })).toThrow(BindingArgumentError);
+    const unknownError = { types: {}, ops: { op: { params: [], ret: "Result<Bool,MissingError>" } } };
+    expect(() => runCase("v2-binding", { binding_hex: "ff", corpus: unknownError, host: fixture.host })).toThrow(BindingArgumentError);
+
+    const opBinding = [
+      "lane python", "package python/ct-compare", "module ct_compare", "import coding_adventures_ct_compare",
+      "source src/coding_adventures_ct_compare", "seed 1", "depth full", "levels ir.core",
+      "values Bool=bool Bytes=bytes", "op op export=ct_eq args=bytes,bytes ret=bool inout=left:mutable",
+    ].join("\n");
+    const validHex = Buffer.from(opBinding, "utf8").toString("hex");
+    const inoutCorpus = (inout: string[], fresh?: boolean) => ({
+      types: {},
+      ops: { op: { params: [["left", "Bytes"], ["right", "Bytes"]], ret: "Bool", inout, ...(fresh === undefined ? {} : { fresh }) } },
+    });
+    expectMatchObject(runCase("v2-binding", { binding_hex: validHex, corpus: inoutCorpus(["left"]), host: fixture.host }), { outcome: "accept" });
+    for (const malformed of [inoutCorpus(["missing"]), inoutCorpus(["left", "left"]), inoutCorpus(["right", "left"]), inoutCorpus(["left"], true)]) {
+      for (const binding_hex of [validHex, "ff"]) {
+        expect(() => runCase("v2-binding", { binding_hex, corpus: malformed, host: fixture.host })).toThrow(BindingArgumentError);
+      }
+    }
+    // A fresh marker by itself is valid corpus metadata; it is only incompatible
+    // with a nonempty inout parameter list.
+    expect(runCase("v2-binding", { binding_hex: "ff", corpus: inoutCorpus([], true), host: fixture.host })).toEqual({ outcome: "reject", error: "BindingInvalid", reason: "invalid-utf8" });
+  });
+
+  it("reports locally decidable R79 bad values in the line phase before missing directives", () => {
+    const fixture = byId("v2-binding/accept-ct-compare");
+    for (const line of ["lane BAD", "package .hidden", "module 12!", "source ../x", "seed neg", "depth INVALID", "levels ir.core,ir.core"]) {
+      const outcome = runCase("v2-binding", { binding_hex: Buffer.from(line, "utf8").toString("hex"), corpus: fixture.corpus, host: fixture.host });
+      expectMatchObject(outcome, { outcome: "reject", error: "BindingInvalid", reason: "bad-value" });
+    }
   });
 
   it("bounds before allocating and distinguishes oversized input from bad API types", () => {
@@ -161,6 +212,14 @@ describe("Warrant v2 binding parser and validator", () => {
     expect(Object.isFrozen(table.variants.get("Shape")?.[0]?.payload)).toBe(true);
   });
 
+  it("treats an immutable named record by its host type, not by its field representations", () => {
+    const fixture = byId("v2-binding/accept-fresh-immutable-on-a-record-of-an-immutable-host");
+    const host = structuredClone(fixture.host);
+    host.immutable = host.immutable.filter((name) => name !== "int");
+    const actual = direct(fixture, bytes(fixture), fixture.corpus, host);
+    expect(jsonEqual(actual, fixture.expect)).toBe(true);
+  });
+
   it("detects CR/BOM stripping on the committed byte vectors", () => {
     for (const [id, sanitizer] of [
       ["v2-binding/cr-in-a-line-ending", (text: string) => text.replaceAll("\r", "")],
@@ -195,11 +254,17 @@ describe("Warrant v2 binding parser and validator", () => {
 
   it("detects level-gating type directives at the named ir.core record/variant/tuple case", () => {
     const fixture = byId("v2-binding/accept-record-variant-and-tuple");
-    const actual = direct(fixture);
-    expectMatchObject(actual, { outcome: "accept" });
-    const normalized = actual["normalized"] as Record<string, unknown>;
-    const wrong = { ...actual, normalized: { ...normalized, types: {} } };
-    expect(jsonEqual(wrong, fixture.expect)).toBe(false);
+    expect(fixture.requires).toEqual(["ir.core"]);
+    const text = Buffer.from(bytes(fixture)).toString("utf8");
+    const malformed = text.replace("type Point host=Point fields=x,y", "type Point host=Point fields=x");
+    const correct = direct(fixture, new TextEncoder().encode(malformed));
+    expectMatchObject(correct, { outcome: "reject", error: "BindingInvalid", reason: "type-shape" });
+    // Deliberately faulty line-phase checker: it treats type directives as
+    // level-gated, so this required malformed record declaration is skipped
+    // when the case itself only requires ir.core. This control stops at the
+    // line phase; it does not claim to model a complete lane validator.
+    const wrongGatedInput = malformed.split("\n").filter((line) => !(line.startsWith("type ") && !fixture.requires.includes("ir.data"))).join("\n");
+    expect(() => parseV2Binding(new TextEncoder().encode(wrongGatedInput))).not.toThrow();
   });
 
   it("reports a corrupted binding expectation against its committed case ID", () => {

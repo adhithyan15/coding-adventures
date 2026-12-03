@@ -113,6 +113,7 @@ function ownRecord(value: unknown): Record<string, unknown> {
     const proto = Object.getPrototypeOf(value);
     if (proto !== Object.prototype && proto !== null) return argument();
     const keys = Reflect.ownKeys(value);
+    if (keys.length > MAX_CONTEXT_NODES) return argument();
     if (keys.some((key) => typeof key !== "string")) return argument();
     const descriptors = Object.getOwnPropertyDescriptors(value);
     const copy = Object.create(null) as Record<string, unknown>;
@@ -122,10 +123,7 @@ function ownRecord(value: unknown): Record<string, unknown> {
       copy[key] = descriptor.value;
     }
     return copy;
-  } catch (error) {
-    if (error instanceof BindingArgumentError) throw error;
-    return argument();
-  }
+  } catch { return argument(); }
 }
 
 /** Copy only bounded JSON-like data, without invoking caller getters or array methods. */
@@ -149,13 +147,20 @@ function snapshotContext(input: unknown): unknown {
       if (Array.isArray(value)) {
         const proto = Object.getPrototypeOf(value);
         if (proto !== Array.prototype) return argument();
+        const earlyLengthDescriptor = Object.getOwnPropertyDescriptor(value, "length");
+        if (earlyLengthDescriptor === undefined || !Object.hasOwn(earlyLengthDescriptor, "value")) return argument();
+        const length = earlyLengthDescriptor.value;
+        if (!Number.isSafeInteger(length) || length < 0 || length > MAX_CONTEXT_NODES) return argument();
         const keys = Reflect.ownKeys(value);
+        if (keys.length !== length + 1) return argument();
         if (keys.some((key) => typeof key !== "string")) return argument();
+        for (const key of keys as string[]) {
+          budget.text += key.length;
+          if (budget.text > MAX_CONTEXT_TEXT) return argument();
+        }
         const descriptors = Object.getOwnPropertyDescriptors(value) as Record<string, PropertyDescriptor>;
         const lengthDescriptor = descriptors["length"];
         if (lengthDescriptor === undefined || !Object.hasOwn(lengthDescriptor, "value")) return argument();
-        const length = lengthDescriptor.value;
-        if (!Number.isSafeInteger(length) || length < 0 || length > MAX_CONTEXT_NODES || keys.length !== length + 1) return argument();
         const copy: unknown[] = [];
         for (let index = 0; index < length; index += 1) {
           const key = String(index);
@@ -168,9 +173,13 @@ function snapshotContext(input: unknown): unknown {
       const proto = Object.getPrototypeOf(value);
       if (proto !== Object.prototype && proto !== null) return argument();
       const keys = Reflect.ownKeys(value);
-      if (keys.some((key) => typeof key !== "string")) return argument();
-      const descriptors = Object.getOwnPropertyDescriptors(value) as Record<string, PropertyDescriptor>;
       if (keys.length > MAX_CONTEXT_NODES) return argument();
+      if (keys.some((key) => typeof key !== "string")) return argument();
+      for (const key of keys as string[]) {
+        budget.text += key.length;
+        if (budget.text > MAX_CONTEXT_TEXT) return argument();
+      }
+      const descriptors = Object.getOwnPropertyDescriptors(value) as Record<string, PropertyDescriptor>;
       const copy = Object.create(null) as Record<string, unknown>;
       for (const key of keys as string[]) {
         const descriptor = descriptors[key];
@@ -178,10 +187,8 @@ function snapshotContext(input: unknown): unknown {
         copy[key] = visit(descriptor.value, depth + 1);
       }
       return Object.freeze(copy);
-    } catch (error) {
-      if (error instanceof BindingArgumentError) throw error;
-      return argument();
-    } finally {
+    } catch { return argument(); }
+    finally {
       if (typeof value === "object" && value !== null) active.delete(value);
     }
   };
@@ -267,7 +274,18 @@ export function parseV2Binding(input: Uint8Array): ParsedV2Binding {
       if (args.length !== 1) lineSyntax();
       if (directive === "levels" && (args[0] as string).split(",").some((level) => level === "")) lineSyntax();
       if (single.has(directive)) invalid("duplicate-directive");
-      single.set(directive, args[0] as string);
+      const value = args[0] as string;
+      if (directive === "lane" && !LANE.test(value)) invalid("bad-value");
+      if (directive === "package") {
+        const slash = value.indexOf("/");
+        if (slash <= 0 || slash !== value.lastIndexOf("/") || !LANE.test(value.slice(0, slash)) || !PACKAGE.test(value.slice(slash + 1))) invalid("bad-value");
+      }
+      if (directive === "module" && !MODULE.test(value)) invalid("bad-value");
+      if (directive === "source" && (value.startsWith("/") || value.includes("\\") || value.includes(":") || value.split("/").some((part) => part === "" || part === "..") || !value.split("/").every((part) => SOURCE_PART.test(part)))) invalid("bad-value");
+      if (directive === "seed") parseSeed(value);
+      if (directive === "depth" && value !== "full" && value !== "slim") invalid("bad-value");
+      if (directive === "levels" && new Set(value.split(",")).size !== value.split(",").length) invalid("bad-value");
+      single.set(directive, value);
     } else if (directive === "values") {
       const args = argsText === "" ? [] : argsText.split(" ");
       if (args.length === 0 || args.some((item) => !/^[^=]*=.+$/.test(item))) lineSyntax();
@@ -324,7 +342,7 @@ function readHost(raw: V2BindingHost): V2BindingHost {
   };
 }
 
-function corpusViews(raw: V2BindingCorpus): { table: TypeTable; ops: Map<string, OpSig>; rawOps: Record<string, unknown> } {
+function corpusViews(raw: V2BindingCorpus): { table: TypeTable; ops: Map<string, OpSig> } {
   const corpus = ownRecord(raw);
   if (Object.keys(corpus).length !== 2 || !Object.hasOwn(corpus, "types") || !Object.hasOwn(corpus, "ops")) argument();
   const rawTypes = ownRecord(corpus["types"]);
@@ -335,10 +353,49 @@ function corpusViews(raw: V2BindingCorpus): { table: TypeTable; ops: Map<string,
   const ops = new Map<string, OpSig>();
   for (const [name, row] of Object.entries(rawOps)) {
     if (!isName(name)) argument();
-    try { ops.set(name, readOp(name, row)); }
+    try {
+      const op = readOp(name, row);
+      const opMeta = ownRecord(row);
+      const inout = opMeta["inout"];
+      const fresh = opMeta["fresh"];
+      if (inout !== undefined) {
+        if (!Array.isArray(inout)) argument();
+        let previous = -1;
+        for (let index = 0; index < inout.length; index += 1) {
+          const name = inout[index];
+          if (typeof name !== "string") argument();
+          const parameterIndex = op.params.findIndex((param) => param.name === name);
+          if (parameterIndex <= previous) argument();
+          previous = parameterIndex;
+        }
+      }
+      if (fresh !== undefined && typeof fresh !== "boolean") argument();
+      if (fresh === true && Array.isArray(inout) && inout.length > 0) argument();
+      rawOpMetadata.set(op, { inout: (inout as string[] | undefined) ?? [], fresh: fresh === true });
+      ops.set(name, op);
+    }
     catch (error) { if (error instanceof KitError) argument(); throw error; }
   }
-  return { table, ops, rawOps };
+  const checkKnownType = (ty: Ty): void => {
+    if (ty.k === "Name") {
+      if (!table.data.has(ty.name)) argument();
+    } else if (ty.k === "Result") {
+      if (ty.ok !== null) checkKnownType(ty.ok);
+      if (ty.err === null || !table.errors.has(ty.err)) argument();
+    } else if (ty.k === "Tuple") ty.of.forEach(checkKnownType);
+    else if (ty.k === "List" || ty.k === "Option") if (ty.of !== null) checkKnownType(ty.of);
+  };
+  for (const op of ops.values()) {
+    for (const param of op.params) checkKnownType(param.ty);
+    checkKnownType(op.ret);
+  }
+  return { table, ops };
+}
+
+/** Internal kit preflight: malformed corpus/host data is a harness failure before byte outcomes. */
+export function prepareV2BindingContext(rawCorpus: V2BindingCorpus, rawHost: V2BindingHost): void {
+  readHost(snapshotContext(rawHost) as V2BindingHost);
+  corpusViews(snapshotContext(rawCorpus) as V2BindingCorpus);
 }
 function directValueName(ty: Ty): string | undefined {
   switch (ty.k) {
@@ -564,7 +621,7 @@ function validateResultBinding(
   if (freshRaw !== undefined && freshRaw !== "probe" && freshRaw !== "immutable") invalid("fresh");
   if (corpusFresh) {
     const fresh = freshRaw ?? "probe";
-    if (fresh === "immutable" && !isImmutableResult(resultType, retRaw ?? mappingFor(resultType, values, typeBindings), table, host, values, typeBindings)) invalid("fresh");
+    if (fresh === "immutable" && !isImmutableResult(resultType, retRaw ?? mappingFor(resultType, values, typeBindings), host, values, typeBindings)) invalid("fresh");
     normalized["fresh"] = fresh;
   }
   return normalized;
@@ -575,24 +632,19 @@ const rawOpMetadata = new WeakMap<OpSig, { inout: readonly string[]; fresh: bool
 function readRawInout(_name: string, _table: TypeTable, op: OpSig, _line: BindingLine): readonly string[] { return rawOpMetadata.get(op)?.inout ?? []; }
 function readRawFresh(_table: TypeTable, _name: string, op: OpSig): boolean { return rawOpMetadata.get(op)?.fresh ?? false; }
 function isImmutableResult(
-  ty: Ty, override: string | undefined, table: TypeTable, host: V2BindingHost,
-  values: Map<string, string>, typeBindings: Map<string, { host: string }>, seen = new Set<string>(),
+  ty: Ty, override: string | undefined, host: V2BindingHost,
+  values: Map<string, string>, typeBindings: Map<string, { host: string }>,
 ): boolean {
   if (ty.k === "Name") {
-    const hostName = typeBindings.get(ty.name)?.host;
-    if (hostName === undefined || !host.immutable.includes(hostName)) return false;
-    if (seen.has(ty.name)) return true;
-    seen.add(ty.name);
-    const kind = table.data.get(ty.name);
-    const members = kind === "record" ? (table.records.get(ty.name) ?? []).map((x) => x.type) : (table.variants.get(ty.name) ?? []).flatMap((x) => [...x.payload]);
-    return members.every((text) => isImmutableResult(parseType(text, { allowNamedWidth: true }), undefined, table, host, values, typeBindings, seen));
+    const hostName = override ?? typeBindings.get(ty.name)?.host;
+    return hostName !== undefined && host.immutable.includes(hostName);
   }
   if (ty.k === "Tuple" || ty.k === "List" || ty.k === "Option") {
     const key = ty.k;
     const repr = override ?? values.get(key);
     if (repr === undefined || !host.immutable.includes(repr)) return false;
-    if (ty.k === "Tuple") return ty.of.every((x) => isImmutableResult(x, undefined, table, host, values, typeBindings, seen));
-    return ty.of === null || isImmutableResult(ty.of, undefined, table, host, values, typeBindings, seen);
+    if (ty.k === "Tuple") return ty.of.every((x) => isImmutableResult(x, undefined, host, values, typeBindings));
+    return ty.of === null || isImmutableResult(ty.of, undefined, host, values, typeBindings);
   }
   const valueName = directValueName(ty);
   if (valueName === undefined) return false;
@@ -606,7 +658,7 @@ export function validateV2Binding(parsed: ParsedV2Binding, rawCorpus: V2BindingC
   const state = parsedStates.get(parsed as object);
   if (state === undefined) argument();
   const host = readHost(snapshotContext(rawHost) as V2BindingHost);
-  const { table, ops, rawOps } = corpusViews(snapshotContext(rawCorpus) as V2BindingCorpus);
+  const { table, ops } = corpusViews(snapshotContext(rawCorpus) as V2BindingCorpus);
   const required = ["lane", "package", "module", "import", "source", "seed", "depth", "levels"];
   if (required.some((key) => !state.single.has(key))) invalid("missing-directive");
   const lane = state.single.get("lane") as string;
@@ -641,16 +693,6 @@ export function validateV2Binding(parsed: ParsedV2Binding, rawCorpus: V2BindingC
   for (const [name, op] of ops) {
     const line = state.ops.find((row) => row.args[0] === name);
     if (line === undefined) invalid("op-missing");
-    const rawRow = rawOps[name];
-    const meta = ownRecord(rawRow);
-    const inout = meta["inout"];
-    const fresh = meta["fresh"];
-    if (inout !== undefined) {
-      if (!Array.isArray(inout)) argument();
-      for (let index = 0; index < inout.length; index += 1) if (typeof inout[index] !== "string") argument();
-    }
-    if (fresh !== undefined && typeof fresh !== "boolean") argument();
-    rawOpMetadata.set(op, { inout: (inout as string[] | undefined) ?? [], fresh: fresh === true });
     normalizedOps.set(name, validateResultBinding(line, op, table, host, values, typeLines));
   }
   const normalizedValues = sortedObject(values);

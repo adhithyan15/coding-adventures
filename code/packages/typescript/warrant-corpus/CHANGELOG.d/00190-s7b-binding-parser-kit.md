@@ -8,3 +8,6 @@
 - Preserved ordered record-field and variant-constructor metadata in `TypeTable`
   behind runtime read-only maps; regression tests prove the metadata is detached
   from caller mutation.
+- Validated locally decidable R79 directive forms in the line phase, validated
+  kit context and corpus op type references before classifying binding bytes,
+  and applied R83 immutability to named record/variant host representations.

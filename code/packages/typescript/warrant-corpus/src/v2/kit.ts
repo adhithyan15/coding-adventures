@@ -43,7 +43,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { KitError } from "./errors.ts";
 import { CorpusError } from "../errors.ts";
-import { BindingInvalid, parseV2Binding, validateV2Binding, type V2BindingHost } from "./binding.ts";
+import { BindingInvalid, parseV2Binding, prepareV2BindingContext, validateV2Binding, type V2BindingHost } from "./binding.ts";
 import { parseJson, readBytes } from "../jsonio.ts";
 import { buildDomain } from "./domains.ts";
 import { compileFault } from "./faults.ts";
@@ -354,6 +354,7 @@ function runFault(c: Case, runnerLevels: ReadonlySet<string>): Case {
 }
 
 function runBinding(c: Case): Case {
+  prepareV2BindingContext(c["corpus"] as { types: unknown; ops: unknown }, c["host"] as V2BindingHost);
   if (typeof c["binding_hex"] !== "string") throw new Error("a binding kit case has no binding_hex");
   const bytes = fromHex(c["binding_hex"]);
   if (bytes === undefined) throw new Error("a binding kit case has invalid binding_hex");
