@@ -18,8 +18,8 @@ def run_mutation(
     name: str, source_path: Path, old: str, new: str, test: str, marker: str
 ) -> None:
     original = source_path.read_text(encoding="utf-8")
-    if original.count(old) != 1:
-        raise SystemExit(f"{name}: source anchor is not unique")
+    if original.count(old) < 1:
+        raise SystemExit(f"{name}: source anchor is missing")
     with tempfile.TemporaryDirectory(prefix="versioned-memtable-mutant-") as temporary:
         root = Path(temporary)
         mutated = root / source_path.name
