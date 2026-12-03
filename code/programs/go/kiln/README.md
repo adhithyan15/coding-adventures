@@ -559,6 +559,9 @@ when it exits (it is PID 1) the kernel kills everything left behind.
 - **linux/amd64 only.** Elsewhere the command prints why and exits 125.
 - **Needs unprivileged user namespaces.** On hosted Ubuntu runners:
   `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`.
+  Generic Linux CI workers apply this prerequisite when Go packages are
+  selected, before PR, shard or full package execution; the strict sandbox
+  lanes configure it independently. Setup errors remain fatal.
 - The pure parts (configuration, mount plan, BPF program, privilege-drop
   sequence) are tested on every OS. The end-to-end tests are Linux-only and
   skip when namespaces are unavailable.
