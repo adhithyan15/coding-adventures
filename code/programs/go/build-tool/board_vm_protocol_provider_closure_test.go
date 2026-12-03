@@ -2,8 +2,10 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -27,6 +29,16 @@ func TestBoardVMProtocolDeclaresWarrantProviderOnEveryBuildFront(t *testing.T) {
 		}
 		if !strings.Contains(content, "needs-toolchain: python") {
 			t.Errorf("%s lost the Python toolchain requirement", name)
+		}
+		var fixtureCommands [][]string
+		for _, line := range strings.Split(content, "\n") {
+			fields := strings.Fields(line)
+			if commandRunsCRCFixtureTest(fields) {
+				fixtureCommands = append(fixtureCommands, fields)
+			}
+		}
+		if len(fixtureCommands) != 1 || len(fixtureCommands[0]) < 3 || fixtureCommands[0][1] != "-B" {
+			t.Errorf("%s fixture test commands = %v; want one Python -B command", name, fixtureCommands)
 		}
 	}
 
@@ -57,6 +69,92 @@ func TestBoardVMProtocolDeclaresWarrantProviderOnEveryBuildFront(t *testing.T) {
 			t.Errorf("%s provider source change did not select protocol through graph: %v", goos, closure)
 		}
 	}
+}
+
+func TestBoardVMProtocolFixtureBuildTestDoesNotMutateHashedTree(t *testing.T) {
+	root := toolchainFixtureRepoRoot(t)
+	tempRoot := t.TempDir()
+	for _, input := range repositoryFileInputsExcludingTrees(boardVMProtocolEvidencePaths, boardVMProtocolEvidenceTreePaths) {
+		if input == "code/specs/board-vm-protocol.warrant" {
+			copyRepositoryInput(t, root, tempRoot, input)
+			continue
+		}
+		path := filepath.Join(tempRoot, filepath.FromSlash(input))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("direct input\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	copyRepositoryInput(t, root, tempRoot, boardVMCRC16FixtureTree)
+	packageRoot := filepath.Join(tempRoot, "code", "packages", "rust", "board-vm-protocol")
+	if err := os.MkdirAll(packageRoot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(packageRoot, "marker.rs"), []byte("// package\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pkg := discovery.Package{Name: "rust/board-vm-protocol", Language: "rust", Path: packageRoot}
+	fixtureRoot := filepath.Join(tempRoot, filepath.FromSlash(boardVMCRC16FixtureTree))
+	removePythonBytecodeTree(t, fixtureRoot)
+	beforeFiles := repositoryTreeFileNames(t, fixtureRoot)
+	beforeHash, err := hashPackageWithRepositoryInputs(pkg, tempRoot, hasher.HashPackage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	buildName := "BUILD"
+	if runtime.GOOS == "windows" {
+		buildName = "BUILD_windows"
+	}
+	buildContent, err := os.ReadFile(filepath.Join(root, "code", "packages", "rust", "board-vm-protocol", buildName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var command []string
+	for _, line := range strings.Split(string(buildContent), "\n") {
+		fields := strings.Fields(line)
+		if commandRunsCRCFixtureTest(fields) {
+			command = fields
+			break
+		}
+	}
+	if len(command) < 3 || command[1] != "-B" {
+		t.Fatalf("%s fixture test command = %v; want Python -B invocation", buildName, command)
+	}
+	env := make([]string, 0, len(os.Environ()))
+	for _, item := range os.Environ() {
+		key, _, _ := strings.Cut(item, "=")
+		if !strings.EqualFold(key, "PYTHONDONTWRITEBYTECODE") && !strings.EqualFold(key, "PYTHONPYCACHEPREFIX") {
+			env = append(env, item)
+		}
+	}
+	cmd := exec.Command(command[0], command[1:]...)
+	cmd.Dir = packageRoot
+	cmd.Env = env
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("execute %s fixture command %v: %v\n%s", buildName, command, err, output)
+	}
+	afterFiles := repositoryTreeFileNames(t, fixtureRoot)
+	if !reflect.DeepEqual(afterFiles, beforeFiles) {
+		t.Fatalf("fixture test changed the tree inventory: before=%v after=%v", beforeFiles, afterFiles)
+	}
+	afterHash, err := hashPackageWithRepositoryInputs(pkg, tempRoot, hasher.HashPackage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterHash != beforeHash {
+		t.Fatalf("fixture test changed protocol package hash: before=%s after=%s", beforeHash, afterHash)
+	}
+}
+
+func commandRunsCRCFixtureTest(fields []string) bool {
+	for _, field := range fields {
+		if field == "test_generate.py" || strings.HasSuffix(field, "/test_generate.py") || strings.HasSuffix(field, `\test_generate.py`) {
+			return true
+		}
+	}
+	return false
 }
 
 func TestWarrantGrammarProviderTreeHashFlowsThroughProtocolHashDeps(t *testing.T) {
@@ -299,5 +397,51 @@ func copyRepositoryInput(t *testing.T, sourceRoot, destinationRoot, input string
 	}
 	if err := os.WriteFile(destination, data, info.Mode().Perm()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func repositoryTreeFileNames(t *testing.T, root string) []string {
+	t.Helper()
+	var files []string
+	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			return nil
+		}
+		relative, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		files = append(files, filepath.ToSlash(relative))
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("inventory fixture tree: %v", err)
+	}
+	slices.Sort(files)
+	return files
+}
+
+func removePythonBytecodeTree(t *testing.T, root string) {
+	t.Helper()
+	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() && entry.Name() == "__pycache__" {
+			if err := os.RemoveAll(path); err != nil {
+				return err
+			}
+			return filepath.SkipDir
+		}
+		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".pyc") {
+			return os.Remove(path)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("remove stale Python bytecode from temp fixture tree: %v", err)
 	}
 }
