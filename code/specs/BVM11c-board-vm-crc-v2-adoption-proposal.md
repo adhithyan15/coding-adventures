@@ -11,7 +11,7 @@ profile. This is a shared corpus proposal, separate from any native Warrant
 
 [`board-vm-crc.warrant`](board-vm-crc.warrant) is a Warrant document version 1
 that is to be lowered into the v2 corpus profile. These are independent version
-numbers as specified by [VER04r §1.2](VER04r-warrant-corpus-v2.md#12-two-version-numbers-never-to-be-confused).
+numbers as specified by [VER04r §1](VER04r-warrant-corpus-v2.md#1-profile-identity-and-compatibility).
 The public operation has the protocol contract `crc16(data: Bytes) -> U16`:
 CRC-16/CCITT-FALSE, polynomial `0x1021`, initial value `0xffff`, no reflected
 input/output, and no final xor, as specified by [BVM01](BVM01-board-vm-protocol.md).
@@ -69,7 +69,41 @@ code/specs/fixtures/board-vm-crc-warrant-v2 --warrant
 code/specs/board-vm-crc.warrant --profile
 code/specs/fixtures/board-vm-crc-warrant-v2/corpus.profile --expect-generator
 warrant-corpus-gen@0.6.0`. The generator's `--bindings` argument is intentionally
-omitted; this proposal has no lane binding to validate.
+omitted because the neutral proposal has no native `evidence.bindings` fault
+inventory to compare with the profile. Where supplied, `--bindings` checks that
+inventory's declared faults against the profile; it does not validate a future
+language lane's source binding, session, or observed call evidence. Those checks
+are separate lane requirements.
+
+When the fixture is implemented, route its exact inputs through the existing
+build graph. Add a `warrantAdopters` row in
+`code/programs/go/build-tool/repository_inputs.go` for module `board-vm-crc`,
+this `.warrant`, and the fixture directory, with no `bindings` path. Add both
+the Rust generator `--check` and Python `verify-v2` commands (without
+`--bindings`) to `code/packages/rust/warrant-corpus-gen/BUILD` and
+`BUILD_windows`, and to `code/packages/python/warrant-oracle/BUILD` and
+`BUILD_windows`; both oracle commands pin `--expect-generator
+warrant-corpus-gen@0.6.0`. Add the CRC-specific Python model-vs-`binascii`
+checker at
+`code/packages/python/warrant-oracle/tests/test_board_vm_crc_reference.py`,
+run it from both oracle BUILD files, and add that exact checker path to the
+oracle inputs in `repository_inputs.go`.
+
+Extend `warrant_corpus_v2_inputs_test.go` with exact-path cases proving that an
+edit to the spec or each fixture artifact (`corpus.json`, `corpus.profile`,
+`cases.tfv`, README and every chunk) selects both `rust/warrant-corpus-gen` and
+`python/warrant-oracle` (and their respective single-language filters), while
+the CRC checker selects `python/warrant-oracle`. Include neighboring lookalike
+paths that must not select unrelated packages. The adopter row must make every
+file below the fixture directory select both packages by slash-delimited
+prefix. The spec and profile feed generator/checker inputs; generated
+`corpus.json` binds the source as `spec_sha256` and the profile as
+`profile_sha256`, while each suite's `chunks_sha256` and the case/chunk counts
+are verified by generator `--check` and Python `verify-v2`. The generic
+Warrant grammar selector must continue to select the grammar package for the
+new `.warrant` file. These registrations
+ensure a source, profile, corpus, chunk, or checker change cannot leave its
+independent gate stale.
 
 Required corruption controls for a later fixture change:
 
@@ -94,15 +128,17 @@ manifest, negative-control execution, source-mutation result, or CRC export
 run. A local parser/generator/oracle/TypeScript v2 proof of shape is useful
 feasibility information but is not evidence for any implementation.
 
-The v1 Go `warrant-corpus` route is explicitly out of scope: VER04r §13 freezes
-the v1 compiler and records that the Go lane finishes on v1 until the planned
-v1 deletion. This proposal does not mislabel the Go API as a v1 adopter. A Go
-source-bound run requires the separately specified and implemented Go v2 lane
-reader/runner and its source binding. Likewise, TypeScript parser/model support
-does not establish that TypeScript's public CRC export has been bound or run.
+The v1 Go `warrant-corpus` route is explicitly out of scope. VER04r §13 freezes
+the v1 compiler; the Go lane completes its `ct-compare` work on v1, then ports
+to v2 before S13 and v1 deletion. This proposal does not implement that port or
+mislabel the Go API as a v1 adopter. A Go source-bound run requires the
+separately specified and implemented Go v2 lane reader/runner and its source
+binding. Likewise, TypeScript parser/model support does not establish that
+TypeScript's public CRC export has been bound or run.
 
 The next fixture step requires acceptance of this Warrant source and proposal,
-then the pinned v2 generator, the independent Python oracle, and explicit
-chunk/source corruption checks. Each subsequent lane requires its own
+then the pinned v2 generator, the independent Python oracle, explicit
+chunk/source corruption checks, and the build-tool/BUILD registrations above.
+Each subsequent lane requires its own
 accepted adapter and run-derived evidence. No package report, VER15 discharge,
 or VER31 tier follows from the 256-value corpus.
