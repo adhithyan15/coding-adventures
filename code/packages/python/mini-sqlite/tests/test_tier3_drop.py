@@ -10,12 +10,12 @@ Covers:
 
 from __future__ import annotations
 
-import pytest
 from sql_backend import InMemoryBackend
 from sql_backend.index import IndexDef
 from sql_backend.schema import ColumnDef
 
 import mini_sqlite
+from _harness import raises
 from mini_sqlite import HitCountPolicy, QueryEvent
 from mini_sqlite.advisor import IndexAdvisor
 
@@ -124,7 +124,7 @@ class TestHitCountPolicyColdWindow:
         assert policy.should_drop("auto_t_c", "t", "c", 999) is True
 
     def test_cold_window_negative_raises(self):
-        with pytest.raises(ValueError, match="cold_window"):
+        with raises(ValueError, match="cold_window"):
             HitCountPolicy(threshold=3, cold_window=-1)
 
     def test_cold_window_args_unused_in_decision(self):

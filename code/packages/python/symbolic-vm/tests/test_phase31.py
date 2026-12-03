@@ -41,7 +41,7 @@ from __future__ import annotations
 
 import math
 
-import pytest
+from _harness import fixture, importorskip
 from symbolic_ir import (
     IRApply,
     IRFloat,
@@ -426,11 +426,11 @@ class TestPhase31_Macsyma:
     """End-to-end MACSYMA surface syntax tests for Phase 31 rules.
 
     All tests skip gracefully when ``macsyma_runtime`` is not installed
-    (``pytest.importorskip`` returns None and the test is skipped).
+    (``importorskip`` returns None and the test is skipped).
     """
 
     def _make_vm(self) -> VM:
-        pytest.importorskip(
+        importorskip(
             "macsyma_runtime",
             reason="macsyma-runtime not installed; skipping MACSYMA e2e test",
         )
@@ -454,7 +454,7 @@ class TestPhase31_Macsyma:
             result = vm.eval(stmt)
         return result
 
-    @pytest.fixture()
+    @fixture
     def vm(self) -> VM:
         return self._make_vm()
 

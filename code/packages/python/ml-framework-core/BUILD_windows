@@ -1,16 +1,2 @@
-uv venv --quiet --clear
-uv pip install --no-deps -e ../arithmetic --quiet
-uv pip install --no-deps -e ../logic-gates --quiet
-uv pip install --no-deps -e ../clock --quiet
-uv pip install --no-deps -e ../fp-arithmetic --quiet
-uv pip install --no-deps -e ../gpu-core --quiet
-uv pip install --no-deps -e ../parallel-execution-engine --quiet
-uv pip install --no-deps -e ../compute-unit --quiet
-uv pip install --no-deps -e ../cache --quiet
-uv pip install --no-deps -e ../device-simulator --quiet
-uv pip install --no-deps -e ../compute-runtime --quiet
-uv pip install --no-deps -e ../vendor-api-simulators --quiet
-uv pip install --no-deps -e ../blas-library --quiet
-uv pip install --no-deps -e .[dev] --quiet
-uv pip install pytest pytest-cov ruff mypy --quiet
-uv run --no-project python -m pytest tests/ -v --tb=short
+REM # build-tool: deps=python/test-bootstrap,python/logic-gates,python/arithmetic,python/clock,python/fp-arithmetic,python/gpu-core,python/parallel-execution-engine,python/compute-unit,python/cache,python/device-simulator,python/compute-runtime,python/vendor-api-simulators,python/blas-library
+set PYTHONPATH=src;..\test-bootstrap\src;..\logic-gates\src;..\arithmetic\src;..\clock\src;..\fp-arithmetic\src;..\gpu-core\src;..\parallel-execution-engine\src;..\compute-unit\src;..\cache\src;..\device-simulator\src;..\compute-runtime\src;..\vendor-api-simulators\src;..\blas-library\src&& python tests\run_tests.py

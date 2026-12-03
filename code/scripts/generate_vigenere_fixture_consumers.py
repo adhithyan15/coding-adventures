@@ -1445,7 +1445,7 @@ def render_typescript(cases: list[dict[str, Any]], digest: str) -> str:
     q = shared._quote_typescript
     lines = [
         _header("//", digest),
-        'import { describe, it, expect } from "vitest";',
+        'import { describe, it, expect } from "@coding-adventures/test-bootstrap";',
         'import { breakCipher, decrypt, encrypt, findKey, findKeyLength } from "../src/index.js";',
         "",
         "function errorId(error: unknown): string {",

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import random
 
-import pytest
+from _harness import parametrize
 from conftest import assert_valid, cell_counts
 from hardware_vm import HnlSimulator
 from intel4004_gatelevel.stack import HardwareStack
@@ -14,7 +14,7 @@ from nibble4_netlist import build_stack_netlist
 STEPS = 10_000
 
 
-@pytest.mark.parametrize("width", [8, 12])
+@parametrize("width", [8, 12])
 def test_valid_and_counts(width: int) -> None:
     nl = build_stack_netlist(width)
     assert_valid(nl)
@@ -40,7 +40,7 @@ def test_directed_overflow_wraps() -> None:
     assert sim.read("ptr") == 1  # 4 pushes leave ptr=1; 3 pops walk it 1->0->2->1
 
 
-@pytest.mark.parametrize("width", [8, 12])
+@parametrize("width", [8, 12])
 def test_random_sequence_matches_oracle(width: int) -> None:
     rng = random.Random(0x57AC + width)
     mask = (1 << width) - 1
