@@ -1223,19 +1223,22 @@ manifest for these tests, or make their result depend on a preceding BUILD. Test
 that exercise BUILD acceptance must still require its fresh live manifest and
 reject a missing one; a refusal before harness launch is an error, not a skip.
 
-**Bounded Windows PATH refusal diagnostic (VOS-D207).** When the existing runner
-environment validator refuses a Cargo-added Windows `PATH` entry, report only
-the variable name, the first refused entry's ordinal, bounded JSON/ASCII-escaped
-path text with at most the first and last 160 Unicode characters and no more
-than 4 KiB of rendered text, and the existing target-containment, pinned-runtime,
-and reparse/validity classifications. If the path is truncated, include its
-original UTF-8 byte length and SHA-256. Emit this diagnostic only on the existing
+**Bounded Windows runner search-path refusal diagnostic (VOS-D207).** When the
+existing runner environment validator refuses a Cargo-added Windows `PATH` or
+`LD_LIBRARY_PATH` entry, report only the variable name, the first refused
+entry's ordinal, bounded JSON/ASCII-escaped path text with at most the first and
+last 160 Unicode characters and no more than 4 KiB of rendered text, and the
+existing target-containment, pinned-runtime, and reparse/validity
+classifications. If the path is truncated, include its original UTF-8 byte
+length and SHA-256. Emit this diagnostic only on the existing
 outside-target/exact-runtime refusal path; do not probe additional entries or
-create a new validation stage. Preserve the same PATH
-comparison, path predicates, refusal, and no-permit behavior; do not add any
-allowlist entry or print other environment values. A native Windows run is
-required to identify the actual entry, and any later policy decision requires
-separate evidence and review.
+create a new validation stage. Preserve the same environment comparison, path
+predicates, refusal, and no-permit behavior; do not add any allowlist entry or
+print other environment values. Windows run #20528 reports the generic refusal
+for `LD_LIBRARY_PATH`, but its full job log and sole build-plan artifact do not
+retain the rejected entry. A fresh native Windows run is needed to identify it;
+this diagnostic does not authorize a loader-path exception or establish Windows
+acceptance. Any later policy decision requires separate evidence and review.
 
 **Refusal-only process-image query status (VOS-D209).** In the existing bounded
 Job-member refusal diagnostic, report a closed `image_status` separately from
