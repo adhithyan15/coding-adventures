@@ -1,3 +1,7 @@
+---
+category: Testing & coverage
+---
+
 # Lesson 96 — ZStd sequences-section FSE codec had THREE compounding bugs, none catchable by internal round-trip tests; all found via real `zstd` CLI interop (TC-9)
 
 **Date:** 2026-08-03

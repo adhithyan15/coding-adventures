@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # "The course" is a claim a reader holding one volume cannot check
 
 `standalone-book` refuses prose that tells a reader they already learned something which

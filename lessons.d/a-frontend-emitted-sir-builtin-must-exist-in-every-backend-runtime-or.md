@@ -1,3 +1,7 @@
+---
+category: Compiler / VM / language pipeline
+---
+
 # A frontend-emitted SIR builtin must exist in EVERY backend runtime, or `case` panics at runtime
 
 Driving a real Ruby `case`/`when` program through the SIR pipeline to all

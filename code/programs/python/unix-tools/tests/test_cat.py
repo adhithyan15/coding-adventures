@@ -21,7 +21,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import pytest
+from _harness import CaptureFixture
 
 # The spec file lives alongside the main script.
 SPEC_FILE = str(Path(__file__).parent.parent / "cat.json")
@@ -193,7 +193,7 @@ class TestProcessLine:
 class TestCatStream:
     """Test the cat_stream function directly."""
 
-    def test_basic_output(self, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_basic_output(self, capsys: CaptureFixture[str]) -> None:
         sys.path.insert(0, str(Path(__file__).parent.parent))
         from cat_tool import cat_stream
 
@@ -211,7 +211,7 @@ class TestCatStream:
         captured = capsys.readouterr()
         assert captured.out == "hello\nworld\n"
 
-    def test_number_lines(self, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_number_lines(self, capsys: CaptureFixture[str]) -> None:
         sys.path.insert(0, str(Path(__file__).parent.parent))
         from cat_tool import cat_stream
 
@@ -231,7 +231,7 @@ class TestCatStream:
         assert "     2\tworld\n" in captured.out
         assert counter == 2
 
-    def test_number_nonblank_lines(self, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_number_nonblank_lines(self, capsys: CaptureFixture[str]) -> None:
         sys.path.insert(0, str(Path(__file__).parent.parent))
         from cat_tool import cat_stream
 
@@ -252,7 +252,7 @@ class TestCatStream:
         # The blank line should NOT be numbered
         assert counter == 2
 
-    def test_squeeze_blank(self, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_squeeze_blank(self, capsys: CaptureFixture[str]) -> None:
         sys.path.insert(0, str(Path(__file__).parent.parent))
         from cat_tool import cat_stream
 
@@ -271,7 +271,7 @@ class TestCatStream:
         # Three blank lines should be squeezed to one
         assert captured.out == "hello\n\nworld\n"
 
-    def test_line_counter_continuity(self, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_line_counter_continuity(self, capsys: CaptureFixture[str]) -> None:
         """Line counter should continue from where it left off."""
         sys.path.insert(0, str(Path(__file__).parent.parent))
         from cat_tool import cat_stream
