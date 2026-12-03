@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # The agent scratchpad is shared across concurrently running agents, including ones in other worktrees
 
 Mid-task, my `scratchpad/measure.mjs` was overwritten by a different agent working in a

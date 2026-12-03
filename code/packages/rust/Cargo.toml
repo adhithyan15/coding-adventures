@@ -111,6 +111,7 @@ members = [
     "board-vm-eject",
     "board-vm-protocol",
     "board-vm-host",
+    "board-vm-browser",
     "board-vm-language-core",
     "board-vm-client",
     "board-vm-cli",

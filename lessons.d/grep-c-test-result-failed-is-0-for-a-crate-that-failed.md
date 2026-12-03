@@ -1,3 +1,7 @@
+---
+category: Testing & coverage
+---
+
 # `grep -c "test result: FAILED"` is 0 for a crate that FAILED TO COMPILE (CLOC12.173 PR1)
 
 When verifying "do all these crates pass?", a **compile error emits NO `test result:` line at all** —

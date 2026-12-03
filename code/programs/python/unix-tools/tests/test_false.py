@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import pytest
+from _harness import raises
 
 # The spec file lives alongside the main script.
 SPEC_FILE = str(Path(__file__).parent.parent / "false.json")
@@ -136,7 +136,7 @@ class TestExitBehavior:
         old_argv = sys.argv
         try:
             sys.argv = ["false"]
-            with pytest.raises(SystemExit) as exc_info:
+            with raises(SystemExit) as exc_info:
                 main()
             assert exc_info.value.code == 1
         finally:
@@ -150,7 +150,7 @@ class TestExitBehavior:
         old_argv = sys.argv
         try:
             sys.argv = ["false", "--help"]
-            with pytest.raises(SystemExit) as exc_info:
+            with raises(SystemExit) as exc_info:
                 main()
             assert exc_info.value.code == 0
         finally:
@@ -164,7 +164,7 @@ class TestExitBehavior:
         old_argv = sys.argv
         try:
             sys.argv = ["false", "--version"]
-            with pytest.raises(SystemExit) as exc_info:
+            with raises(SystemExit) as exc_info:
                 main()
             assert exc_info.value.code == 0
         finally:

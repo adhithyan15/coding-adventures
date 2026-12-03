@@ -1,3 +1,7 @@
+---
+category: Cross-platform & Windows BUILD_windows
+---
+
 # multi-core — SO_REUSEPORT does NOT load-balance on macOS/BSD (only Linux)
 
 **Date:** 2026-06-14
