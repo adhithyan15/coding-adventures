@@ -69,7 +69,7 @@ func TestBoardVMProtocolCorpusSelectsRustAndTypeScriptConsumers(t *testing.T) {
 	if exported == nil || !reflect.DeepEqual(exported.paths, wantInputs) || len(exported.globs) != 0 || exported.unknown {
 		t.Fatalf("Kiln input export = %#v; want exact fixture and oracle paths", exported)
 	}
-	wantTypeScriptInputs := append(append([]string(nil), wantInputs...), boardVMTypeScriptInputControlsPath, boardVMTypeScriptInputSupervisorPath)
+	wantTypeScriptInputs := append(append([]string(nil), wantInputs...), boardVMTypeScriptBaseConfigPath, boardVMTypeScriptInputControlsPath, boardVMTypeScriptInputSupervisorPath)
 	if got := repositoryInputsForPackage("typescript/board-vm-client"); !reflect.DeepEqual(got, wantTypeScriptInputs) {
 		t.Fatalf("TypeScript fallback hash inputs = %v; want %v", got, wantTypeScriptInputs)
 	}
@@ -84,6 +84,7 @@ func TestBoardVMTypeScriptInputControlsSelectOnlyTypeScriptConsumer(t *testing.T
 		{Name: "rust/board-vm-protocol", Language: "rust"},
 		{Name: "rust/warrant-grammar", Language: "rust"},
 		{Name: "typescript/board-vm-client", Language: "typescript"},
+		{Name: "typescript/game-input-frame", Language: "typescript"},
 		{Name: "go/build-tool", Language: "go"},
 	}
 	for _, testCase := range []struct {
@@ -95,6 +96,14 @@ func TestBoardVMTypeScriptInputControlsSelectOnlyTypeScriptConsumer(t *testing.T
 			input: boardVMTypeScriptInputControlsPath,
 			all:   map[string]bool{"typescript/board-vm-client": true},
 			rust:  map[string]bool{},
+		},
+		{
+			input: boardVMTypeScriptBaseConfigPath,
+			all: map[string]bool{
+				"typescript/board-vm-client":  true,
+				"typescript/game-input-frame": true,
+			},
+			rust: map[string]bool{},
 		},
 		{
 			input: boardVMTypeScriptInputSupervisorPath,
@@ -112,6 +121,9 @@ func TestBoardVMTypeScriptInputControlsSelectOnlyTypeScriptConsumer(t *testing.T
 		}
 		selected, err = repositoryInputConsumersForChange([]string{input}, packages, "typescript")
 		wantTypeScript := map[string]bool{"typescript/board-vm-client": true}
+		if input == boardVMTypeScriptBaseConfigPath {
+			wantTypeScript["typescript/game-input-frame"] = true
+		}
 		if err != nil || !reflect.DeepEqual(selected, wantTypeScript) {
 			t.Errorf("%s (typescript) selected %v, err %v; want %v", input, selected, err, wantTypeScript)
 		}
@@ -121,6 +133,7 @@ func TestBoardVMTypeScriptInputControlsSelectOnlyTypeScriptConsumer(t *testing.T
 		}
 	}
 	for _, lookalike := range []string{
+		boardVMTypeScriptBaseConfigPath + ".bak",
 		boardVMTypeScriptInputControlsPath + ".bak",
 		"code/scripts/nested/board_vm_typescript_input_controls.py",
 		`code\scripts\board_vm_typescript_input_controls.py`,
@@ -135,6 +148,9 @@ func TestBoardVMTypeScriptInputControlsSelectOnlyTypeScriptConsumer(t *testing.T
 	}
 	if _, err := repositoryInputConsumersForChange([]string{boardVMTypeScriptInputControlsPath}, packages[:1], "typescript"); err == nil {
 		t.Fatal("TypeScript input-control change without its declared consumer must fail closed")
+	}
+	if _, err := repositoryInputConsumersForChange([]string{boardVMTypeScriptBaseConfigPath}, packages[:2], "typescript"); err == nil {
+		t.Fatal("shared TypeScript config change without its declared consumers must fail closed")
 	}
 	warrantInputs := repositoryInputsByPackage()["rust/warrant-grammar"]
 	foundSupervisor := false
@@ -256,6 +272,21 @@ func TestBoardVMTypeScriptInputControlChangesOnlyItsConsumerHash(t *testing.T) {
 	}
 	if beforeRust != afterRust {
 		t.Fatal("editing the process-tree supervisor changed the Rust protocol package hash")
+	}
+	baseConfigPath := filepath.Join(root, filepath.FromSlash(boardVMTypeScriptBaseConfigPath))
+	beforeBaseConfigTS, err := hasher.HashPackageWithRepositoryInputs(typescriptPkg, root, inputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(baseConfigPath, []byte("changed TypeScript base config\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	afterBaseConfigTS, err := hasher.HashPackageWithRepositoryInputs(typescriptPkg, root, inputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if beforeBaseConfigTS == afterBaseConfigTS {
+		t.Fatal("editing the shared TypeScript base config did not change the Board VM client package hash")
 	}
 }
 

@@ -125,6 +125,7 @@ var (
 	ctCompareCorpusPaths                 = []string{"code/specs/fixtures/ct-compare-v1/cases.json"}
 	boardVMProtocolVectorsPath           = "code/fixtures/board-vm/protocol/v1/frames.tsv"
 	boardVMProtocolReferencePath         = "code/fixtures/board-vm/protocol/v1/reference.py"
+	boardVMTypeScriptBaseConfigPath      = "code/packages/typescript/tsconfig.base.json"
 	boardVMTypeScriptInputControlsPath   = "code/scripts/board_vm_typescript_input_controls.py"
 	boardVMTypeScriptInputSupervisorPath = "code/scripts/warrant_negctl.py"
 	historicalUnixFixturePath            = "code/specs/fixtures/historical-unix-v1/file-read.json"
@@ -835,9 +836,9 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	},
 	{
 		name: "typescript/board-vm-client", language: "typescript",
-		inputs:  "the isolated source-mutation controller and its process-tree supervisor",
+		inputs:  "the shared TypeScript base config, isolated source-mutation controller, and process-tree supervisor",
 		matches: isBoardVMTypeScriptInputControl,
-		paths:   []string{boardVMTypeScriptInputControlsPath, boardVMTypeScriptInputSupervisorPath},
+		paths:   []string{boardVMTypeScriptBaseConfigPath, boardVMTypeScriptInputControlsPath, boardVMTypeScriptInputSupervisorPath},
 	},
 	// F02's public Python replay reads the canonical Rust-owned corpus and its
 	// independent candidate oracle. Register both exact inputs for selection,
@@ -2884,7 +2885,7 @@ func isBoardVMProtocolCorpusInput(changed string) bool {
 }
 
 func isBoardVMTypeScriptInputControl(changed string) bool {
-	return changed == boardVMTypeScriptInputControlsPath || changed == boardVMTypeScriptInputSupervisorPath
+	return changed == boardVMTypeScriptBaseConfigPath || changed == boardVMTypeScriptInputControlsPath || changed == boardVMTypeScriptInputSupervisorPath
 }
 
 func isRustRiscvDmemReadyInput(changed string) bool {
@@ -3073,6 +3074,7 @@ func repositoryInputsForPackage(packageName string) []string {
 		return []string{
 			boardVMProtocolVectorsPath,
 			boardVMProtocolReferencePath,
+			boardVMTypeScriptBaseConfigPath,
 			boardVMTypeScriptInputControlsPath,
 			boardVMTypeScriptInputSupervisorPath,
 		}

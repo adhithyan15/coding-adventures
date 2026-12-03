@@ -323,7 +323,7 @@ test("revoked proxies and unbranded typed-array proxies become typed input error
   expectCode("InvalidField", () => decodeRawFrame(bytesProxy.proxy));
 });
 
-test("byte snapshots ignore subclass hooks and copy exact prefixes from offset views", () => {
+test("byte snapshots copy exact prefixes from offset views", () => {
   const backing = Uint8Array.of(0xee, 0xa1, 0xb2, 0xc3, 0xd4, 0xff);
   const source = hookedByteView(backing.buffer, 1, 4);
   const empty = copyUint8Array(source.view, 0);
@@ -340,7 +340,9 @@ test("byte snapshots ignore subclass hooks and copy exact prefixes from offset v
   assert.equal(backing[1], 0xa1);
   assert.deepEqual([...backing], [0xee, 0xa1, 0xb2, 0xc3, 0xd4, 0xff]);
   assert.deepEqual(source.hooks, zeroByteInputHooks(), "copy must not consult caller-owned typed-array hooks");
+});
 
+test("public decode snapshots subclass input without caller-owned hooks", () => {
   const raw = encodeRawFrame({ flags: 0, messageType: 0x14, requestId: 3, payload: Uint8Array.of(9, 8) });
   const guarded = new Uint8Array(raw.length + 4);
   guarded.fill(0xee);

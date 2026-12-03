@@ -26,8 +26,8 @@ CASES = (
         "original": "const boundedView = new Uint8Array(backing, byteOffset, copyLength);",
         "replacement": "const boundedView = Uint8Array.prototype.subarray.call(value, 0, copyLength) as Uint8Array;",
         "test_file": "codec.test.mjs",
-        "test_name": "byte snapshots ignore subclass hooks and copy exact prefixes from offset views",
-        "assertion": "copy must not consult caller-owned typed-array hooks",
+        "test_name": "public decode snapshots subclass input without caller-owned hooks",
+        "assertion": "public decode must not consult caller-owned typed-array hooks",
     },
     {
         "name": "injected chunk length property",
@@ -78,6 +78,20 @@ def files_under(root: Path, suffix: str) -> list[Path]:
     return sorted(files, key=lambda path: path.relative_to(root).as_posix())
 
 
+def regular_files_under(root: Path) -> list[Path]:
+    if root.is_symlink() or not root.is_dir():
+        raise RuntimeError(f"expected an owned directory for the evidence closure: {root}")
+    files: list[Path] = []
+    for current, directories, names in os.walk(root, followlinks=False):
+        current_path = Path(current)
+        for name in directories + names:
+            candidate = current_path / name
+            if candidate.is_symlink():
+                raise RuntimeError(f"refusing symlink in evidence closure: {candidate}")
+        files.extend(current_path / name for name in names)
+    return sorted(files, key=lambda path: path.relative_to(root).as_posix())
+
+
 def framed_hash(root: Path, files: list[Path]) -> tuple[str, list[tuple[str, str]]]:
     digest = hashlib.sha256()
     rows: list[tuple[str, str]] = []
@@ -90,6 +104,39 @@ def framed_hash(root: Path, files: list[Path]) -> tuple[str, list[tuple[str, str
         digest.update(content)
         digest.update(b"\0")
     return digest.hexdigest(), rows
+
+
+def tsc_list_files(node: str, tsc: Path, config: Path, package_root: Path) -> list[Path]:
+    argv = [node, str(tsc), "--listFilesOnly", "-p", str(config)]
+    code, stdout, _ = run_bounded("TypeScript input list", argv, package_root)
+    if code != 0:
+        raise RuntimeError("pinned TypeScript compiler could not list the active config input closure")
+    files: list[Path] = []
+    for line in stdout.splitlines():
+        item = Path(line.strip())
+        if not line.strip():
+            continue
+        if not item.is_absolute():
+            item = (package_root / item).resolve(strict=True)
+        if item.is_symlink() or not item.is_file():
+            raise RuntimeError(f"tsc --listFilesOnly returned a non-regular input: {item}")
+        files.append(item.resolve(strict=True))
+    if not files or len(set(files)) != len(files):
+        raise RuntimeError("tsc --listFilesOnly input list was empty or duplicated")
+    return sorted(files)
+
+
+def copy_project_evidence(package_root: Path, destination: Path) -> None:
+    destination.mkdir(parents=True, exist_ok=False)
+    for name in ("src", "tests", "dist"):
+        shutil.copytree(package_root / name, destination / name, symlinks=False)
+    for source, target in (
+        (package_root / "package.json", destination / "package.json"),
+        (package_root / "package-lock.json", destination / "package-lock.json"),
+        (package_root / "tsconfig.json", destination / "tsconfig.json"),
+        (package_root.parent / "tsconfig.base.json", destination.parent / "tsconfig.base.json"),
+    ):
+        shutil.copyfile(source, target)
 
 
 def emit(label: str, argv: list[str], cwd: Path, result: tuple[int, str, str, str | None, bool]) -> None:
@@ -142,6 +189,14 @@ def require_named_semantic_failure(
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("package_root", type=Path)
+    parser.add_argument(
+        "--evidence-dir",
+        type=Path,
+        default=Path(os.environ["BOARD_VM_TS_INPUT_CONTROL_EVIDENCE_DIR"])
+        if os.environ.get("BOARD_VM_TS_INPUT_CONTROL_EVIDENCE_DIR")
+        else None,
+        help="retain each compiled mutant project and pre-run hashes in a fresh external directory",
+    )
     args = parser.parse_args()
     package_root = args.package_root.resolve(strict=True)
     if package_root.name != "board-vm-client" or not (package_root / "package-lock.json").is_file():
@@ -149,6 +204,7 @@ def main() -> int:
     os.chdir(package_root)
     source_root = package_root / "src"
     tests_root = package_root / "tests"
+    base_config = package_root.parent / "tsconfig.base.json"
     node = shutil.which("node")
     if node is None:
         raise RuntimeError("pinned Node executable is missing from PATH")
@@ -159,26 +215,24 @@ def main() -> int:
 
     source_paths = files_under(source_root, ".ts")
     test_paths = [tests_root / name for name in ("codec.test.mjs", "session.test.mjs", "byte_input_helpers.mjs")]
-    # Keep the exact executed JavaScript and compiler launcher in the receipt.
+    # Record the real TypeScript input set emitted by the locked compiler.
     dist_paths = files_under(package_root / "dist", ".js")
     typescript_root = package_root / "node_modules" / "typescript"
-    node_types_root = package_root / "node_modules" / "@types" / "node"
-    toolchain_paths = [
-        *files_under(typescript_root, ".js"),
-        *files_under(typescript_root, ".d.ts"),
-        *files_under(node_types_root, ".d.ts"),
-        typescript_root / "package.json",
-        node_types_root / "package.json",
-    ]
+    tsc = typescript_root / "bin" / "tsc"
+    compiler_inputs = tsc_list_files(node, tsc, package_root / "tsconfig.json", package_root)
+    compiler_js = files_under(typescript_root, ".js")
     support_paths = [
         package_root / "package.json",
         package_root / "package-lock.json",
         package_root / "tsconfig.json",
+        base_config,
         *test_paths,
         *dist_paths,
-        *toolchain_paths,
+        *compiler_inputs,
+        *compiler_js,
+        typescript_root / "package.json",
         Path(node),
-        typescript_root / "bin" / "tsc",
+        tsc,
         Path(__file__).resolve(strict=True),
         Path(__file__).with_name("warrant_negctl.py").resolve(strict=True),
     ]
@@ -187,9 +241,16 @@ def main() -> int:
     for path in support_paths:
         relative, digest = hash_file(path)
         print(f"closure {relative} sha256={digest}")
-    toolchain_digest, toolchain_rows = framed_hash(package_root, toolchain_paths)
-    print(f"compiler_typings_closure_files={len(toolchain_rows)}")
-    print(f"compiler_typings_closure_sha256={toolchain_digest}")
+    compiler_digest, compiler_rows = framed_hash(package_root, [p for p in compiler_inputs if p.is_relative_to(package_root)])
+    print(f"tsc_list_files_inputs={len(compiler_inputs)}")
+    print(f"tsc_list_files_package_inputs={len(compiler_rows)}")
+    print(f"tsc_list_files_package_sha256={compiler_digest}")
+    for path in compiler_inputs:
+        _, digest = hash_file(path)
+        print(f"tsc_input {path} sha256={digest}")
+    compiler_tool_digest, compiler_tool_rows = framed_hash(typescript_root, compiler_js)
+    print(f"typescript_compiler_js_files={len(compiler_tool_rows)}")
+    print(f"typescript_compiler_js_sha256={compiler_tool_digest}")
     source_digest, source_rows = framed_hash(source_root, source_paths)
     print(f"production_source_sha256={source_digest}")
     for relative, digest in source_rows:
@@ -202,60 +263,89 @@ def main() -> int:
             raise RuntimeError(f"{case['name']}: positive control failed")
         require_named_pass(stdout, case["test_name"], case["name"])
 
-    tsc = package_root / "node_modules" / "typescript" / "bin" / "tsc"
-    type_roots = package_root / "node_modules" / "@types"
-    if not tsc.is_file() or not type_roots.is_dir():
-        raise RuntimeError("locked TypeScript compiler or Node typings are missing")
+    if not tsc.is_file() or not base_config.is_file():
+        raise RuntimeError("locked TypeScript compiler or inherited base config is missing")
+
+    evidence_root = args.evidence_dir.resolve() if args.evidence_dir is not None else None
+    if evidence_root is not None:
+        if evidence_root.exists() or evidence_root.is_symlink() or not evidence_root.parent.is_dir() or evidence_root.parent.is_symlink():
+            raise RuntimeError("evidence directory must be fresh and its parent an existing regular directory")
+        evidence_root.mkdir()
+        print(f"retained_evidence_dir={evidence_root}")
 
     for case in CASES:
         with tempfile.TemporaryDirectory(prefix="board-vm-ts-input-mutant-") as temporary:
             scratch = Path(temporary).resolve(strict=True)
-            copied_source = scratch / "src"
-            copied_tests = scratch / "tests"
-            shutil.copytree(source_root, copied_source, symlinks=False)
-            copied_tests.mkdir()
-            for test_path in test_paths:
-                shutil.copyfile(test_path, copied_tests / test_path.name)
+            project = scratch / "code" / "packages" / "typescript" / "board-vm-client"
+            project.parent.mkdir(parents=True)
+            shutil.copytree(source_root, project / "src", symlinks=False)
+            shutil.copytree(tests_root, project / "tests", symlinks=False)
+            shutil.copytree(package_root / "node_modules", project / "node_modules", symlinks=False)
+            shutil.copyfile(package_root / "package.json", project / "package.json")
+            shutil.copyfile(package_root / "package-lock.json", project / "package-lock.json")
+            shutil.copyfile(package_root / "tsconfig.json", project / "tsconfig.json")
+            shutil.copyfile(base_config, project.parent / "tsconfig.base.json")
 
-            source_path = copied_source / case["source"]
+            source_path = project / "src" / case["source"]
             before = source_path.read_text(encoding="utf-8")
             mutant = replace_exactly_once(before, case["original"], case["replacement"], case["name"])
             source_path.write_text(mutant, encoding="utf-8", newline="\n")
             print(f"{case['name']}: baseline_source_sha256={sha256(before.encode('utf-8'))}")
             print(f"{case['name']}: mutant_source_sha256={sha256(mutant.encode('utf-8'))}")
 
-            (scratch / "package.json").write_text('{"type":"module"}\n', encoding="utf-8")
-            config = {
-                "compilerOptions": {
-                    "target": "ES2022",
-                    "module": "Node16",
-                    "moduleResolution": "Node16",
-                    "strict": True,
-                    "esModuleInterop": True,
-                    "skipLibCheck": True,
-                    "forceConsistentCasingInFileNames": True,
-                    "declaration": True,
-                    "declarationMap": True,
-                    "sourceMap": True,
-                    "types": ["node"],
-                    "typeRoots": [str(type_roots)],
-                    "rootDir": "src",
-                    "outDir": "dist",
-                },
-                "include": ["src/**/*.ts"],
-            }
-            config_path = scratch / "tsconfig.json"
-            config_path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+            config_path = project / "tsconfig.json"
             compile_argv = [node, str(tsc), "-p", str(config_path)]
             code, _, _ = run_bounded(f"compile {case['name']}", compile_argv, package_root)
             if code != 0:
                 raise RuntimeError(f"{case['name']}: isolated mutant did not compile")
 
-            mutant_argv = test_argv(node, case["test_name"], copied_tests / case["test_file"])
-            code, stdout, _ = run_bounded(f"mutant {case['name']}", mutant_argv, package_root)
+            run_project = project
+            evidence_case: Path | None = None
+            if evidence_root is not None:
+                case_slug = case["name"].replace(" ", "-")
+                evidence_case = evidence_root / case_slug
+                evidence_case.mkdir()
+                copy_project_evidence(project, evidence_case / "project")
+                evidence_config = evidence_case / "project" / "tsconfig.json"
+                sibling_base = evidence_case / "tsconfig.base.json"
+                copied = evidence_case / "project"
+                evidence_files = regular_files_under(copied)
+                relative_files = [(p.relative_to(copied).as_posix(), sha256(p.read_bytes())) for p in evidence_files]
+                manifest = {
+                    "case": case["name"],
+                    "test_name": case["test_name"],
+                    "expected_semantic_assertion": case["assertion"],
+                    "command": [node, "--test", f"--test-name-pattern={case['test_name']}", str(copied / "tests" / case["test_file"])],
+                    "cwd": str(package_root),
+                    "production_source_sha256": source_digest,
+                    "node_sha256": sha256(Path(node).read_bytes()),
+                    "typescript_compiler_js_sha256": compiler_tool_digest,
+                    "typescript_compiler_js_files": compiler_tool_rows,
+                    "tsc_launcher_sha256": sha256(tsc.read_bytes()),
+                    "compiler_inputs": [
+                        {"path": str(p), "sha256": sha256(p.read_bytes())} for p in compiler_inputs
+                    ],
+                    "mutant_project_files_before_run": relative_files,
+                    "mutant_project_sha256": sha256(json.dumps(relative_files, separators=(",", ":")).encode("utf-8")),
+                    "base_config_sha256": sha256(sibling_base.read_bytes()),
+                    "config": str(evidence_config),
+                    "base_config": str(sibling_base),
+                }
+                (evidence_case / "pre-run-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+                run_project = copied
+
+            mutant_argv = test_argv(node, case["test_name"], run_project / "tests" / case["test_file"])
+            code, stdout, stderr = run_bounded(f"mutant {case['name']}", mutant_argv, package_root)
             if code == 0:
                 raise RuntimeError(f"{case['name']}: source mutant escaped its control")
             require_named_semantic_failure(stdout, case["test_name"], case["assertion"], case["name"])
+            if evidence_case is not None:
+                (evidence_case / "mutant.stdout.txt").write_text(stdout, encoding="utf-8")
+                (evidence_case / "mutant.stderr.txt").write_text(stderr, encoding="utf-8")
+                copied = evidence_case / "project"
+                after_files = [(p.relative_to(copied).as_posix(), sha256(p.read_bytes())) for p in regular_files_under(copied)]
+                if after_files != relative_files:
+                    raise RuntimeError(f"{case['name']}: retained mutant artifacts changed during execution")
             print(f"{case['name']}: EXPECTED_SEMANTIC_FAILURE")
 
     final_paths = files_under(source_root, ".ts")

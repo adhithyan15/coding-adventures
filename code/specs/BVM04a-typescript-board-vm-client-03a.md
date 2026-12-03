@@ -159,7 +159,11 @@ positive suite. This external controller uses the repository process-tree
 supervisor, compiles bounded isolated source mutants, and accepts only the
 intended named TAP assertion as a semantic failure. The controller is a
 build-time input outside the npm package, not runtime authority. Fuzzing is
-deferred.
+deferred. For review qualification, setting
+`BOARD_VM_TS_INPUT_CONTROL_EVIDENCE_DIR` to a fresh external directory retains
+each mutant's emitted JavaScript, source, tests, package and inherited TypeScript
+configs, pre-run hashes, and test output. The receipt hashes the exact pinned
+compiler `--listFilesOnly` closure, including installed declaration inputs.
 
 Coverage is reported for package source only, with tested and total line counts
 and branch coverage where available. The hard floor is greater than 80%; target
@@ -179,8 +183,10 @@ The `required_capabilities` manifest declares the network connect/DNS access
 used by the explicit TCP adapter and test-only read access to the shared fixture.
 The package source analyzer does not scan the repository-level mutant
 controller; its source and process-tree supervisor are exact build-tool inputs
-instead. This is an analyzer scope limit, not a runtime capability claim. No
-exemption or verification-tier claim is made.
+instead. The shared `code/packages/typescript/tsconfig.base.json` is also an
+exact SDK input because the package build and isolated mutants inherit it. This
+is an analyzer scope limit, not a runtime capability claim. No exemption or
+verification-tier claim is made.
 
 ## Later slice (03b)
 
