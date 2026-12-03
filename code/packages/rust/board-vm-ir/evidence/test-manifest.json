@@ -1,0 +1,213 @@
+{
+  "evidence_seed": "1",
+  "module": "board_vm_ir",
+  "schema": "warrant-test-evidence-v1",
+  "source_sha256": "063553af48cab39de4dc5b926b1a5e6c906c3d5586a7d3d356cc6f1d87c127ef",
+  "spec": "code/specs/board-vm-ir.warrant",
+  "spec_sha256": "6a0d0e64ded46afa3a560a056e8cf58b7abf5e8ee6883a2d795de54d1b934b4b",
+  "tests": [
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/board_vm_ir/example/none_halt",
+      "kind": "example",
+      "op": "called_capability",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/board_vm_ir/example/none_nop",
+      "kind": "example",
+      "op": "called_capability",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/board_vm_ir/example/none_push_false",
+      "kind": "example",
+      "op": "called_capability",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/board_vm_ir/example/none_push_true",
+      "kind": "example",
+      "op": "called_capability",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/board_vm_ir/example/none_push_u8",
+      "kind": "example",
+      "op": "called_capability",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/board_vm_ir/example/none_push_u16",
+      "kind": "example",
+      "op": "called_capability",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/board_vm_ir/example/none_push_u32",
+      "kind": "example",
+      "op": "called_capability",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/board_vm_ir/example/none_push_i16",
+      "kind": "example",
+      "op": "called_capability",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/board_vm_ir/example/none_push_bytes",
+      "kind": "example",
+      "op": "called_capability",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/board_vm_ir/example/none_dup",
+      "kind": "example",
+      "op": "called_capability",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/board_vm_ir/example/none_drop",
+      "kind": "example",
+      "op": "called_capability",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/board_vm_ir/example/none_swap",
+      "kind": "example",
+      "op": "called_capability",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/board_vm_ir/example/none_over",
+      "kind": "example",
+      "op": "called_capability",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/board_vm_ir/example/none_jump_s8",
+      "kind": "example",
+      "op": "called_capability",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/board_vm_ir/example/none_jump_if_false",
+      "kind": "example",
+      "op": "called_capability",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/board_vm_ir/example/none_jump_if_true",
+      "kind": "example",
+      "op": "called_capability",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/board_vm_ir/example/none_return_top",
+      "kind": "example",
+      "op": "called_capability",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/board_vm_ir/example/narrow_call",
+      "kind": "example",
+      "op": "called_capability",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/board_vm_ir/example/wide_call",
+      "kind": "example",
+      "op": "called_capability",
+      "verdict": "pass"
+    },
+    {
+      "admitted": 256,
+      "cases": 256,
+      "claim": "u8_widen_roundtrip",
+      "discarded": 0,
+      "id": "warrant/board_vm_ir/lemma/u8_widen_roundtrip",
+      "kind": "lemma",
+      "op": "",
+      "verdict": "pass"
+    },
+    {
+      "cases": 256,
+      "claim": "call_u8",
+      "id": "warrant/board_vm_ir/table/call_u8",
+      "kind": "table",
+      "op": "called_capability",
+      "rows_pinned": 256,
+      "table_sha256": "b002d7963c83a627a99bb3f2678ed4cab97f1fcd955ee98460e72557a034cf6b",
+      "verdict": "pass"
+    },
+    {
+      "cases": 65536,
+      "claim": "call_u16",
+      "id": "warrant/board_vm_ir/table/call_u16",
+      "kind": "table",
+      "op": "called_capability",
+      "rows_pinned": 65536,
+      "table_sha256": "19fcc3a757e2c90430f3aad5406413f5f2e6432b56f6587717d2e464f78be858",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "narrow_call",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/board_vm_ir/negctl/example/called_capability/flip-result-bit",
+      "kind": "negctl",
+      "op": "called_capability",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "call_u8",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/board_vm_ir/negctl/table/called_capability/flip-result-bit",
+      "kind": "negctl",
+      "op": "called_capability",
+      "target": "table",
+      "verdict": "pass"
+    }
+  ],
+  "warrant_version": "v1"
+}
