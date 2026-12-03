@@ -1,3 +1,7 @@
+---
+category: Testing & coverage
+---
+
 # Retry resource-sensitive build-guard coverage failures in isolation before changing unrelated code
 
 The final full coverage run timed out in the unrelated build-guard fixture that
