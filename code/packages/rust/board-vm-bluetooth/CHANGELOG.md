@@ -7,19 +7,22 @@
   peripheral or characteristic are ignored, and admission limits are checked
   before notification bytes are copied. Overflow becomes a terminal link
   error ahead of buffered data.
-- Validate the bounded queue with Linux tests and an Apple-target compile check.
-  Production line coverage is 80.35% on Linux; CoreBluetooth's 30 native lines
-  are not executed there. The no-radio macOS selector test still needs actual
-  macOS CI execution. These bounds apply to the Rust queue, not CoreBluetooth's
+- Validate the package with 57 Linux debug tests, 57 Linux release tests, and
+  Apple-target all-target compile checks for both architectures. Linux
+  production coverage is 659/784 lines (84.06%); the macOS-only callback code
+  is outside that denominator and still needs actual no-radio execution on a
+  Mac CI host. Queue limits apply to the Rust queue, not CoreBluetooth's
   operating-system buffers or physical radio behavior.
 - Require `MacosCoreBluetoothRuntimeBleConnector` to be opened and used on the
   process main thread. Keep callback state alive through a counted `Rc`
   registration, use short checked borrows across run-loop dispatch, and send
-  Objective-C `void` selectors with target-correct ABI signatures. A no-radio
-  test binary exercises the registered selectors and nested link teardown on
-  macOS; Linux and Apple-target cross-checks do not substitute for executing it
-  on macOS. Miri is unavailable on the pinned Rust toolchain in this workspace.
-- On the Linux production build, Tarpaulin 0.37.2 with its LLVM engine reported
-  659/784 executable source lines covered (84.06%) across the Bluetooth package
-  using all targets and no file exclusions. Tarpaulin does not implement branch
-  coverage; macOS-only callback code is not compiled into this Linux denominator.
+  Objective-C `void` selectors with target-correct ABI signatures. Keep a
+  callback-local Objective-C retain while foreign calls can reenter, and
+  revalidate the selected link before updating state after those calls. The
+  no-radio test binary now covers worker-thread selector rejection, actual
+  main-run-loop dispatch during the owner wait, stale identity changes during
+  byte/error getters, refusal-path ownership, and every void dispatch wrapper.
+  It also checks that nested link teardown leaves the delegate alive only until
+  the callback returns. The Mac runtime suite has not yet executed in this
+  environment; Apple-target checks and Linux tests do not substitute for that
+  run. Miri has not been run; provisioning the reviewed nightly is pending.

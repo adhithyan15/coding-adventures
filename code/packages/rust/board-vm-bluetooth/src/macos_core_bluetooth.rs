@@ -7,9 +7,9 @@ use crate::{
     MacosCoreBluetoothBleOpenRequest,
 };
 use objc_bridge::{
-    class_addIvar, class_addMethod, msg, msg_ptr, msg_usize, objc_allocateClassPair, objc_getClass,
-    objc_msgSend, objc_registerClassPair, object_getInstanceVariable, object_setInstanceVariable,
-    retain, sel, CFRelease, CFStringGetCString, ClassPtr, Id, Sel, K_CF_STRING_ENCODING_UTF8, NIL,
+    msg, msg_ptr, msg_usize, objc_allocateClassPair, objc_getClass, objc_msgSend,
+    objc_registerClassPair, object_getInstanceVariable, object_setInstanceVariable, retain, sel,
+    CFRelease, CFStringGetCString, ClassPtr, Id, Sel, K_CF_STRING_ENCODING_UTF8, NIL,
 };
 use std::ffi::{c_void, CStr, CString};
 use std::ptr;
@@ -39,6 +39,21 @@ unsafe extern "C" {
 
 #[link(name = "objc")]
 unsafe extern "C" {
+    // Objective-C BOOL is target-dependent. Keep these declarations local so
+    // a Rust `bool` is never used for the x86_64 signed-byte return ABI.
+    fn class_addIvar(
+        cls: ClassPtr,
+        name: *const std::ffi::c_char,
+        size: usize,
+        alignment: u8,
+        types: *const std::ffi::c_char,
+    ) -> ObjcBool;
+    fn class_addMethod(
+        cls: ClassPtr,
+        name: Sel,
+        imp: *const c_void,
+        types: *const std::ffi::c_char,
+    ) -> ObjcBool;
     fn class_getInstanceVariable(class: ClassPtr, name: *const std::ffi::c_char) -> *mut c_void;
     fn ivar_getOffset(ivar: *mut c_void) -> isize;
     fn ivar_getTypeEncoding(ivar: *mut c_void) -> *const std::ffi::c_char;
@@ -47,8 +62,12 @@ unsafe extern "C" {
     fn method_getImplementation(method: *mut c_void) -> *const c_void;
     fn method_getTypeEncoding(method: *mut c_void) -> *const std::ffi::c_char;
     fn objc_disposeClassPair(class: ClassPtr);
-    fn object_getClass(object: Id) -> ClassPtr;
-    fn object_setClass(object: Id, class: ClassPtr) -> ClassPtr;
+    #[cfg(feature = "macos-no-radio-tests")]
+    fn objc_initWeak(location: *mut Id, value: Id) -> Id;
+    #[cfg(feature = "macos-no-radio-tests")]
+    fn objc_loadWeakRetained(location: *mut Id) -> Id;
+    #[cfg(feature = "macos-no-radio-tests")]
+    fn objc_destroyWeak(location: *mut Id);
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -156,10 +175,13 @@ impl MacosCoreBluetoothBleLink {
                 return Err(error);
             }
         };
-        if state.with_mut(|value| value.manager = manager).is_none() {
+        if let Err(manager) = try_install_manager(&state, manager) {
             unsafe { clear_delegate_state(delegate) };
             cleanup_unregistered_state(&state);
-            unsafe { objc_release(delegate) };
+            unsafe {
+                objc_release(manager);
+                objc_release(delegate);
+            }
             drop(registration);
             return Err(BluetoothOpenError::Backend {
                 message: "CoreBluetooth callback state was already borrowed".to_string(),
@@ -657,6 +679,32 @@ fn cleanup_unregistered_state(state: &Rc<SharedCoreBluetoothState>) {
     }
 }
 
+fn try_install_manager(state: &SharedCoreBluetoothState, manager: Id) -> Result<(), Id> {
+    if state.with_mut(|value| value.manager = manager).is_some() {
+        Ok(())
+    } else {
+        Err(manager)
+    }
+}
+
+fn install_service_if_array_ready(
+    state: &SharedCoreBluetoothState,
+    retained_service: Id,
+    array: Id,
+) -> Option<Id> {
+    if array == NIL {
+        unsafe { objc_release(retained_service) };
+        return None;
+    }
+    match state.with_mut(|value| std::mem::replace(&mut value.service, retained_service)) {
+        Some(old) => Some(old),
+        None => {
+            unsafe { objc_release(retained_service) };
+            None
+        }
+    }
+}
+
 struct Deadline {
     started: Instant,
     timeout: Duration,
@@ -727,13 +775,13 @@ unsafe fn ensure_delegate_class() -> Result<ClassPtr, BluetoothOpenError> {
     }
 
     let ivar_name = c_string("_state");
-    if !class_addIvar(
+    if !objc_bool_to_rust(class_addIvar(
         cls,
         ivar_name.as_ptr(),
         std::mem::size_of::<*const SharedCoreBluetoothState>(),
         std::mem::align_of::<*const SharedCoreBluetoothState>().trailing_zeros() as u8,
         c_string("^v").as_ptr(),
-    ) {
+    )) {
         objc_disposeClassPair(cls);
         return Err(BluetoothOpenError::Backend {
             message: "failed to add CoreBluetooth delegate state ivar".to_string(),
@@ -842,7 +890,12 @@ unsafe fn add_method(
     implementation: *const c_void,
     types: &str,
 ) -> Result<(), BluetoothOpenError> {
-    if class_addMethod(cls, sel(selector), implementation, c_string(types).as_ptr()) {
+    if objc_bool_to_rust(class_addMethod(
+        cls,
+        sel(selector),
+        implementation,
+        c_string(types).as_ptr(),
+    )) {
         Ok(())
     } else {
         Err(BluetoothOpenError::Backend {
@@ -879,6 +932,10 @@ impl CallbackLease {
     unsafe fn still_registered(&self) -> bool {
         registration_matches(self.receiver, &self.state)
     }
+
+    unsafe fn selected(&self, predicate: impl FnOnce(&CoreBluetoothState) -> bool) -> bool {
+        self.still_registered() && self.state.with(predicate).unwrap_or(false)
+    }
 }
 
 impl Drop for CallbackLease {
@@ -887,8 +944,54 @@ impl Drop for CallbackLease {
     }
 }
 
-fn set_callback_error(state: &SharedCoreBluetoothState, message: String) {
-    let _ = state.with_mut(|value| value.set_error(message));
+fn selected_notification_matches(
+    state: &CoreBluetoothState,
+    peripheral: Id,
+    characteristic: Id,
+) -> bool {
+    state.peripheral != NIL
+        && state.notify_characteristic != NIL
+        && state.peripheral == peripheral
+        && state.notify_characteristic == characteristic
+}
+
+fn selected_service_matches(state: &CoreBluetoothState, peripheral: Id) -> bool {
+    state.peripheral != NIL && state.peripheral == peripheral
+}
+
+fn selected_manager_matches(state: &CoreBluetoothState, manager: Id) -> bool {
+    state.manager != NIL && state.manager == manager
+}
+
+fn selected_characteristic_service_matches(
+    state: &CoreBluetoothState,
+    peripheral: Id,
+    service: Id,
+) -> bool {
+    selected_service_matches(state, peripheral) && state.service == service
+}
+
+fn selected_write_matches(state: &CoreBluetoothState, peripheral: Id, characteristic: Id) -> bool {
+    selected_service_matches(state, peripheral)
+        && state.write_characteristic != NIL
+        && state.write_characteristic == characteristic
+}
+
+fn set_callback_error_if(
+    state: &SharedCoreBluetoothState,
+    selected: impl FnOnce(&CoreBluetoothState) -> bool,
+    message: String,
+) -> bool {
+    state
+        .with_mut(|value| {
+            if selected(value) {
+                value.set_error(message);
+                true
+            } else {
+                false
+            }
+        })
+        .unwrap_or(false)
 }
 
 extern "C" fn central_manager_did_update_state(this: Id, _cmd: Sel, central: Id) {
@@ -896,18 +999,26 @@ extern "C" fn central_manager_did_update_state(this: Id, _cmd: Sel, central: Id)
         let Some(lease) = CallbackLease::acquire(this) else {
             return;
         };
+        if !lease.selected(|state| selected_manager_matches(state, central)) {
+            return;
+        }
         let manager_state = send_manager_state(central);
-        if !lease.still_registered() {
+        if !lease.selected(|state| selected_manager_matches(state, central)) {
             return;
         }
         if manager_state == CB_MANAGER_STATE_POWERED_ON {
-            let _ = lease.state.with_mut(|state| state.powered_on = true);
+            let _ = lease.state.with_mut(|state| {
+                if selected_manager_matches(state, central) {
+                    state.powered_on = true;
+                }
+            });
         } else if matches!(manager_state, 2..=4) {
             let device = lease.state.with(|state| state.request.device.clone());
             if let Some(device) = device {
                 if lease.still_registered() {
-                    set_callback_error(
+                    let _ = set_callback_error_if(
                         &lease.state,
+                        |state| selected_manager_matches(state, central),
                         format!(
                             "CoreBluetooth manager is {} for {}",
                             manager_state_name(manager_state),
@@ -933,21 +1044,32 @@ extern "C" fn central_manager_did_discover_peripheral(
             return;
         };
         if !lease
-            .state
-            .with(|state| state.peripheral == NIL)
-            .unwrap_or(false)
+            .selected(|state| selected_manager_matches(state, central) && state.peripheral == NIL)
         {
             return;
         }
         let retained_peripheral = retain(peripheral);
-        if retained_peripheral == NIL || !lease.still_registered() {
+        if retained_peripheral == NIL
+            || !lease.selected(|state| {
+                selected_manager_matches(state, central) && state.peripheral == NIL
+            })
+        {
+            objc_release(retained_peripheral);
+            return;
+        }
+        // This local +1 is independent of the reference transferred into the
+        // state, so reentrant stopScan teardown cannot invalidate the value
+        // used by the remainder of this callback.
+        let callback_peripheral = retain(retained_peripheral);
+        if callback_peripheral == NIL || !lease.still_registered() {
+            objc_release(callback_peripheral);
             objc_release(retained_peripheral);
             return;
         }
         if !lease
             .state
             .with_mut(|state| {
-                if state.peripheral == NIL {
+                if selected_manager_matches(state, central) && state.peripheral == NIL {
                     state.peripheral = retained_peripheral;
                     state.scanning = false;
                     true
@@ -957,20 +1079,23 @@ extern "C" fn central_manager_did_discover_peripheral(
             })
             .unwrap_or(false)
         {
+            objc_release(callback_peripheral);
             objc_release(retained_peripheral);
             return;
         }
         send_void0(central, "stopScan");
-        if !lease.still_registered() {
-            return;
-        }
-        let callback_peripheral = retain(retained_peripheral);
-        if !lease.still_registered() {
+        if !lease.selected(|state| {
+            selected_manager_matches(state, central)
+                && selected_service_matches(state, retained_peripheral)
+        }) {
             objc_release(callback_peripheral);
             return;
         }
         send_void_id(callback_peripheral, "setDelegate:", this);
-        if !lease.still_registered() {
+        if !lease.selected(|state| {
+            selected_manager_matches(state, central)
+                && selected_service_matches(state, retained_peripheral)
+        }) {
             objc_release(callback_peripheral);
             return;
         }
@@ -982,13 +1107,18 @@ extern "C" fn central_manager_did_discover_peripheral(
 extern "C" fn central_manager_did_connect_peripheral(
     this: Id,
     _cmd: Sel,
-    _central: Id,
+    central: Id,
     peripheral: Id,
 ) {
     unsafe {
         let Some(lease) = CallbackLease::acquire(this) else {
             return;
         };
+        if !lease.selected(|state| {
+            selected_manager_matches(state, central) && selected_service_matches(state, peripheral)
+        }) {
+            return;
+        }
         let array = lease
             .state
             .with(|state| state.service_uuid_array)
@@ -997,7 +1127,9 @@ extern "C" fn central_manager_did_connect_peripheral(
         if array == NIL {
             return;
         }
-        if lease.still_registered() {
+        if lease.selected(|state| {
+            selected_manager_matches(state, central) && selected_service_matches(state, peripheral)
+        }) {
             send_void_id(peripheral, "discoverServices:", array);
         }
         objc_release(array);
@@ -1007,20 +1139,29 @@ extern "C" fn central_manager_did_connect_peripheral(
 extern "C" fn central_manager_did_fail_to_connect_peripheral(
     this: Id,
     _cmd: Sel,
-    _central: Id,
-    _peripheral: Id,
+    central: Id,
+    peripheral: Id,
     error: Id,
 ) {
     unsafe {
         let Some(lease) = CallbackLease::acquire(this) else {
             return;
         };
+        if !lease.selected(|state| {
+            selected_manager_matches(state, central) && selected_service_matches(state, peripheral)
+        }) {
+            return;
+        }
         let device = lease.state.with(|state| state.request.device.clone());
         let description = error_description(error);
         if lease.still_registered() {
             if let Some(device) = device {
-                set_callback_error(
+                let _ = set_callback_error_if(
                     &lease.state,
+                    |state| {
+                        selected_manager_matches(state, central)
+                            && selected_service_matches(state, peripheral)
+                    },
                     format!("CoreBluetooth failed to connect to {device}: {description}"),
                 );
             }
@@ -1031,8 +1172,8 @@ extern "C" fn central_manager_did_fail_to_connect_peripheral(
 extern "C" fn central_manager_did_disconnect_peripheral(
     this: Id,
     _cmd: Sel,
-    _central: Id,
-    _peripheral: Id,
+    central: Id,
+    peripheral: Id,
     error: Id,
 ) {
     unsafe {
@@ -1040,12 +1181,22 @@ extern "C" fn central_manager_did_disconnect_peripheral(
             return;
         };
         if error != NIL {
+            if !lease.selected(|state| {
+                selected_manager_matches(state, central)
+                    && selected_service_matches(state, peripheral)
+            }) {
+                return;
+            }
             let device = lease.state.with(|state| state.request.device.clone());
             let description = error_description(error);
             if lease.still_registered() {
                 if let Some(device) = device {
-                    set_callback_error(
+                    let _ = set_callback_error_if(
                         &lease.state,
+                        |state| {
+                            selected_manager_matches(state, central)
+                                && selected_service_matches(state, peripheral)
+                        },
                         format!("CoreBluetooth disconnected from {device}: {description}"),
                     );
                 }
@@ -1060,21 +1211,39 @@ extern "C" fn peripheral_did_discover_services(this: Id, _cmd: Sel, peripheral: 
             return;
         };
         if error != NIL {
+            if !lease
+                .state
+                .with(|state| selected_service_matches(state, peripheral))
+                .unwrap_or(false)
+            {
+                return;
+            }
             let device = lease.state.with(|state| state.request.device.clone());
             let description = error_description(error);
             if lease.still_registered() {
                 if let Some(device) = device {
-                    set_callback_error(&lease.state, format!("CoreBluetooth failed to discover BLE services on {device}: {description}"));
+                    let _ = set_callback_error_if(
+                        &lease.state,
+                        |state| selected_service_matches(state, peripheral),
+                        format!("CoreBluetooth failed to discover BLE services on {device}: {description}"),
+                    );
                 }
             }
             return;
         }
+        if !lease
+            .state
+            .with(|state| selected_service_matches(state, peripheral))
+            .unwrap_or(false)
+        {
+            return;
+        }
         let services_raw = msg!(peripheral, "services");
-        if !lease.still_registered() {
+        if !lease.selected(|state| selected_service_matches(state, peripheral)) {
             return;
         }
         let services = retain(services_raw);
-        if !lease.still_registered() {
+        if !lease.selected(|state| selected_service_matches(state, peripheral)) {
             objc_release(services);
             return;
         }
@@ -1091,16 +1260,21 @@ extern "C" fn peripheral_did_discover_services(this: Id, _cmd: Sel, peripheral: 
         let Some(service) = find_uuid_object(services, &service_uuid) else {
             objc_release(services);
             if lease.still_registered() {
-                set_callback_error(
+                let _ = set_callback_error_if(
                     &lease.state,
+                    |state| selected_service_matches(state, peripheral),
                     format!("CoreBluetooth did not find service {service_uuid} on {device}"),
                 );
             }
             return;
         };
+        if !lease.selected(|state| selected_service_matches(state, peripheral)) {
+            objc_release(services);
+            return;
+        }
         let retained_service = retain(service);
         objc_release(services);
-        if !lease.still_registered() {
+        if !lease.selected(|state| selected_service_matches(state, peripheral)) {
             objc_release(retained_service);
             return;
         }
@@ -1109,33 +1283,40 @@ extern "C" fn peripheral_did_discover_services(this: Id, _cmd: Sel, peripheral: 
             .with(|state| state.characteristic_uuid_array)
             .unwrap_or(NIL);
         let array = retain(array);
-        if !lease.still_registered() {
+        if !lease.selected(|state| selected_service_matches(state, peripheral)) {
             objc_release(retained_service);
             objc_release(array);
             return;
         }
-        let old = lease
-            .state
-            .with_mut(|state| std::mem::replace(&mut state.service, retained_service));
-        let Some(old) = old else {
+        // Keep a separate local +1 for the foreign send. The original +1 is
+        // transferred to `state.service` only after every fallible check.
+        let callback_service = retain(retained_service);
+        if callback_service == NIL
+            || !lease.selected(|state| selected_service_matches(state, peripheral))
+        {
             objc_release(retained_service);
+            objc_release(callback_service);
+            objc_release(array);
+            return;
+        }
+        let Some(old) = install_service_if_array_ready(&lease.state, retained_service, array)
+        else {
+            objc_release(callback_service);
             objc_release(array);
             return;
         };
-        if array == NIL {
-            objc_release(old);
-            objc_release(retained_service);
-            return;
-        }
-        let callback_service = retain(retained_service);
-        if !lease.still_registered() {
+        if !lease.selected(|state| {
+            selected_service_matches(state, peripheral) && state.service == retained_service
+        }) {
             objc_release(old);
             objc_release(callback_service);
             objc_release(array);
             return;
         }
         objc_release(old);
-        if lease.still_registered() {
+        if lease.selected(|state| {
+            selected_service_matches(state, peripheral) && state.service == retained_service
+        }) {
             send_void_discover_characteristics(peripheral, array, callback_service);
         }
         objc_release(callback_service);
@@ -1155,27 +1336,53 @@ extern "C" fn peripheral_did_discover_characteristics(
             return;
         };
         if error != NIL {
+            if !lease
+                .state
+                .with(|state| selected_characteristic_service_matches(state, peripheral, service))
+                .unwrap_or(false)
+            {
+                return;
+            }
             let device = lease.state.with(|state| state.request.device.clone());
             let description = error_description(error);
             if lease.still_registered() {
                 if let Some(device) = device {
-                    set_callback_error(&lease.state, format!("CoreBluetooth failed to discover BLE characteristics on {device}: {description}"));
+                    let _ = set_callback_error_if(
+                        &lease.state,
+                        |state| selected_characteristic_service_matches(state, peripheral, service),
+                        format!("CoreBluetooth failed to discover BLE characteristics on {device}: {description}"),
+                    );
                 }
             }
             return;
         }
+        if !lease
+            .state
+            .with(|state| selected_characteristic_service_matches(state, peripheral, service))
+            .unwrap_or(false)
+        {
+            return;
+        }
 
         let characteristics_raw = msg!(service, "characteristics");
-        if !lease.still_registered() {
+        if !lease
+            .selected(|state| selected_characteristic_service_matches(state, peripheral, service))
+        {
             return;
         }
         let characteristics = retain(characteristics_raw);
-        if characteristics == NIL || !lease.still_registered() {
+        if characteristics == NIL
+            || !lease.selected(|state| {
+                selected_characteristic_service_matches(state, peripheral, service)
+            })
+        {
             objc_release(characteristics);
             return;
         }
         let count = msg_usize!(characteristics, "count");
-        if !lease.still_registered() {
+        if !lease
+            .selected(|state| selected_characteristic_service_matches(state, peripheral, service))
+        {
             objc_release(characteristics);
             return;
         }
@@ -1198,43 +1405,66 @@ extern "C" fn peripheral_did_discover_characteristics(
         let (mut found_write, mut found_notify) = (NIL, NIL);
         for index in 0..count {
             let characteristic = msg!(characteristics, "objectAtIndex:", index);
-            if !lease.still_registered() {
+            if !lease.selected(|state| {
+                selected_characteristic_service_matches(state, peripheral, service)
+            }) {
                 break;
             }
             let uuid = msg!(characteristic, "UUID");
-            if !lease.still_registered() {
+            if !lease.selected(|state| {
+                selected_characteristic_service_matches(state, peripheral, service)
+            }) {
                 break;
             }
             if found_write == NIL && uuid_matches(uuid, &write_uuid) {
+                if !lease.selected(|state| {
+                    selected_characteristic_service_matches(state, peripheral, service)
+                }) {
+                    break;
+                }
                 found_write = retain(characteristic);
             }
-            if !lease.still_registered() {
+            if !lease.selected(|state| {
+                selected_characteristic_service_matches(state, peripheral, service)
+            }) {
                 break;
             }
             if found_notify == NIL && uuid_matches(uuid, &notify_uuid) {
+                if !lease.selected(|state| {
+                    selected_characteristic_service_matches(state, peripheral, service)
+                }) {
+                    break;
+                }
                 found_notify = retain(characteristic);
             }
-            if !lease.still_registered() {
+            if !lease.selected(|state| {
+                selected_characteristic_service_matches(state, peripheral, service)
+            }) {
                 break;
             }
         }
         objc_release(characteristics);
-        if !lease.still_registered() {
+        if !lease
+            .selected(|state| selected_characteristic_service_matches(state, peripheral, service))
+        {
             objc_release(found_write);
             objc_release(found_notify);
             return;
         }
         if found_write == NIL {
-            set_callback_error(
+            objc_release(found_notify);
+            let _ = set_callback_error_if(
                 &lease.state,
+                |state| selected_characteristic_service_matches(state, peripheral, service),
                 format!("CoreBluetooth did not find write characteristic {write_text} on {device}"),
             );
             return;
         }
         if found_notify == NIL {
             objc_release(found_write);
-            set_callback_error(
+            let _ = set_callback_error_if(
                 &lease.state,
+                |state| selected_characteristic_service_matches(state, peripheral, service),
                 format!(
                     "CoreBluetooth did not find notify characteristic {notify_text} on {device}"
                 ),
@@ -1242,19 +1472,26 @@ extern "C" fn peripheral_did_discover_characteristics(
             return;
         }
         let selected_notify = retain(found_notify);
-        if selected_notify == NIL || !lease.still_registered() {
+        if selected_notify == NIL
+            || !lease.selected(|state| {
+                selected_characteristic_service_matches(state, peripheral, service)
+            })
+        {
             objc_release(found_write);
             objc_release(found_notify);
             objc_release(selected_notify);
             return;
         }
         let old = lease.state.with_mut(|state| {
-            (
+            if !selected_characteristic_service_matches(state, peripheral, service) {
+                return None;
+            }
+            Some((
                 std::mem::replace(&mut state.write_characteristic, found_write),
                 std::mem::replace(&mut state.notify_characteristic, found_notify),
-            )
+            ))
         });
-        let Some((old_write, old_notify)) = old else {
+        let Some(Some((old_write, old_notify))) = old else {
             objc_release(found_write);
             objc_release(found_notify);
             objc_release(selected_notify);
@@ -1262,7 +1499,10 @@ extern "C" fn peripheral_did_discover_characteristics(
         };
         objc_release(old_write);
         objc_release(old_notify);
-        if lease.still_registered() {
+        if lease.selected(|state| {
+            selected_characteristic_service_matches(state, peripheral, service)
+                && state.notify_characteristic == found_notify
+        }) {
             send_void_bool_id(
                 peripheral,
                 "setNotifyValue:forCharacteristic:",
@@ -1271,8 +1511,17 @@ extern "C" fn peripheral_did_discover_characteristics(
             );
         }
         objc_release(selected_notify);
-        if lease.still_registered() {
-            let _ = lease.state.with_mut(|state| state.ready = true);
+        if lease.selected(|state| {
+            selected_characteristic_service_matches(state, peripheral, service)
+                && state.notify_characteristic == found_notify
+        }) {
+            let _ = lease.state.with_mut(|state| {
+                if selected_characteristic_service_matches(state, peripheral, service)
+                    && state.notify_characteristic == found_notify
+                {
+                    state.ready = true;
+                }
+            });
         }
     }
 }
@@ -1290,12 +1539,7 @@ extern "C" fn peripheral_did_update_value(
         };
         if !lease
             .state
-            .with(|state| {
-                state.peripheral != NIL
-                    && state.notify_characteristic != NIL
-                    && peripheral == state.peripheral
-                    && characteristic == state.notify_characteristic
-            })
+            .with(|state| selected_notification_matches(state, peripheral, characteristic))
             .unwrap_or(false)
         {
             return;
@@ -1312,34 +1556,43 @@ extern "C" fn peripheral_did_update_value(
             let description = error_description(error);
             if lease.still_registered() {
                 if let Some(device) = device {
-                    set_callback_error(&lease.state, format!("CoreBluetooth failed to read BLE notification from {device}: {description}"));
+                    let _ = set_callback_error_if(
+                        &lease.state,
+                        |state| {
+                            selected_notification_matches(state, peripheral, characteristic)
+                                && state.notifications.terminal_error().is_none()
+                        },
+                        format!("CoreBluetooth failed to read BLE notification from {device}: {description}"),
+                    );
                 }
             }
             return;
         }
         let data = msg!(characteristic, "value");
-        if !lease.still_registered() || data == NIL {
+        if data == NIL
+            || !lease.selected(|state| {
+                selected_notification_matches(state, peripheral, characteristic)
+                    && state.notifications.terminal_error().is_none()
+            })
+        {
             return;
         }
         let data = retain(data);
-        if data == NIL || !lease.still_registered() {
+        if data == NIL
+            || !lease.selected(|state| {
+                selected_notification_matches(state, peripheral, characteristic)
+                    && state.notifications.terminal_error().is_none()
+            })
+        {
             objc_release(data);
             return;
         }
         let len = msg_usize!(data, "length");
-        if !lease.still_registered() {
-            objc_release(data);
-            return;
-        }
-        if !lease
-            .state
-            .with(|state| {
-                state.peripheral == peripheral
-                    && state.notify_characteristic == characteristic
-                    && state.notifications.terminal_error().is_none()
-            })
-            .unwrap_or(false)
-        {
+        if !lease.selected(|state| {
+            state.peripheral == peripheral
+                && state.notify_characteristic == characteristic
+                && state.notifications.terminal_error().is_none()
+        }) {
             objc_release(data);
             return;
         }
@@ -1372,11 +1625,21 @@ extern "C" fn peripheral_did_update_value(
             objc_release(data);
             return;
         }
-        if !lease
+        let copy_allowed = lease
             .state
-            .with(|state| state.notifications.is_reserved(reservation))
-            .unwrap_or(false)
-        {
+            .with(|state| {
+                selected_notification_matches(state, peripheral, characteristic)
+                    && state.notifications.terminal_error().is_none()
+                    && state.notifications.is_reserved(reservation)
+            })
+            .unwrap_or(false);
+        if !copy_allowed {
+            // The pointer remains registered, so the state is still owned.
+            // Cancellation is generation-checked and is harmless if a nested
+            // overflow already invalidated this reservation.
+            let _ = lease
+                .state
+                .with_mut(|state| state.notifications.cancel(reservation));
             objc_release(data);
             return;
         }
@@ -1406,25 +1669,40 @@ extern "C" fn peripheral_did_update_value(
 extern "C" fn peripheral_did_write_value(
     this: Id,
     _cmd: Sel,
-    _peripheral: Id,
-    _characteristic: Id,
+    peripheral: Id,
+    characteristic: Id,
     error: Id,
 ) {
     unsafe {
         let Some(lease) = CallbackLease::acquire(this) else {
             return;
         };
+        if !lease
+            .state
+            .with(|state| selected_write_matches(state, peripheral, characteristic))
+            .unwrap_or(false)
+        {
+            return;
+        }
         if error != NIL {
             let device = lease.state.with(|state| state.request.device.clone());
             let description = error_description(error);
             if lease.still_registered() {
                 if let Some(device) = device {
-                    set_callback_error(&lease.state, format!("CoreBluetooth failed to write BLE characteristic on {device}: {description}"));
+                    let _ = set_callback_error_if(
+                        &lease.state,
+                        |state| selected_write_matches(state, peripheral, characteristic),
+                        format!("CoreBluetooth failed to write BLE characteristic on {device}: {description}"),
+                    );
                 }
             }
         }
         if lease.still_registered() {
-            let _ = lease.state.with_mut(|state| state.pending_write = false);
+            let _ = lease.state.with_mut(|state| {
+                if selected_write_matches(state, peripheral, characteristic) {
+                    state.pending_write = false;
+                }
+            });
         }
     }
 }
@@ -1804,6 +2082,30 @@ pub fn run_no_radio_tests() -> Result<(), String> {
         let dispatch: unsafe extern "C" fn(Id, Sel, Id, Id, Id) =
             std::mem::transmute(objc_msgSend as *const ());
         let selector = sel("peripheral:didUpdateValueForCharacteristic:error:");
+        let worker_target = delegate as usize;
+        let worker_selector = selector as usize;
+        let worker_peripheral = peripheral as usize;
+        let worker_characteristic = characteristic as usize;
+        let worker_error = foreign_error as usize;
+        std::thread::spawn(move || {
+            let dispatch: unsafe extern "C" fn(Id, Sel, Id, Id, Id) =
+                std::mem::transmute(objc_msgSend as *const ());
+            dispatch(
+                worker_target as Id,
+                worker_selector as Sel,
+                worker_peripheral as Id,
+                worker_characteristic as Id,
+                worker_error as Id,
+            );
+        })
+        .join()
+        .map_err(|_| "worker selector probe panicked".to_string())?;
+        if state
+            .with(|value| value.notifications.has_items() || value.error_message.is_some())
+            .unwrap_or(true)
+        {
+            return Err("worker-thread selector accessed callback state".to_string());
+        }
         dispatch(
             delegate,
             selector,
@@ -1848,7 +2150,24 @@ pub fn run_no_radio_tests() -> Result<(), String> {
             return Err("terminal queue error did not take precedence".to_string());
         }
 
+        // This separate case deliberately owns a test +1 so it can call a
+        // selector after Drop has cleared the registered state pointer.
+        let detached_delegate = retain(link.delegate);
         drop(link);
+        dispatch(
+            detached_delegate,
+            selector,
+            peripheral,
+            characteristic,
+            foreign_error,
+        );
+        if state.with(|value| value.notifications.terminal_error())
+            != Some(Some(BluetoothTransportError::FrameTooLarge))
+        {
+            objc_release(detached_delegate);
+            return Err("cleared-pointer selector touched detached callback state".to_string());
+        }
+        objc_release(detached_delegate);
 
         objc_release(peripheral);
         objc_release(wrong_peripheral);
@@ -1856,7 +2175,12 @@ pub fn run_no_radio_tests() -> Result<(), String> {
         objc_release(wrong_characteristic);
         objc_release(notify_uuid);
         objc_release(data);
-        run_nested_drop_selector_test()
+        run_nested_drop_selector_test()?;
+        run_selected_identity_reentry_test()?;
+        run_missing_write_characteristic_test()?;
+        run_partial_refusal_ownership_tests()?;
+        run_wait_pump_selector_test()?;
+        run_void_dispatch_wrapper_tests()
     }
 }
 
@@ -1886,6 +2210,12 @@ thread_local! {
     static NESTED_DROP_LINK: RefCell<Option<MacosCoreBluetoothBleLink>> = const { RefCell::new(None) };
     static NESTED_DROP_STATE: RefCell<Option<Weak<SharedCoreBluetoothState>>> = const { RefCell::new(None) };
     static NESTED_DROP_OWNER_SURVIVED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static NESTED_DROP_DELEGATE_WEAK_SLOT: std::cell::Cell<*mut Id> = const { std::cell::Cell::new(ptr::null_mut()) };
+    static NESTED_DROP_DELEGATE_SURVIVED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static REENTRY_STATE: RefCell<Option<Weak<SharedCoreBluetoothState>>> = const { RefCell::new(None) };
+    static REPLACEMENT_CHARACTERISTIC: std::cell::Cell<Id> = const { std::cell::Cell::new(NIL) };
+    static DISPATCH_PROBE_CALLS: RefCell<Vec<(usize, [usize; 3])>> = const { RefCell::new(Vec::new()) };
+    static SYNTHETIC_CHARACTERISTICS_ARRAY: std::cell::Cell<Id> = const { std::cell::Cell::new(NIL) };
 }
 
 #[cfg(feature = "macos-no-radio-tests")]
@@ -1898,7 +2228,707 @@ extern "C" fn nested_drop_data_bytes(_this: Id, _cmd: Sel) -> *const c_void {
     let alive =
         NESTED_DROP_STATE.with(|slot| slot.borrow().as_ref().and_then(Weak::upgrade).is_some());
     NESTED_DROP_OWNER_SURVIVED.with(|flag| flag.set(alive));
+    NESTED_DROP_DELEGATE_WEAK_SLOT.with(|slot| {
+        let weak = slot.get();
+        if !weak.is_null() {
+            let retained = unsafe { objc_loadWeakRetained(weak) };
+            NESTED_DROP_DELEGATE_SURVIVED.with(|flag| flag.set(retained != NIL));
+            if retained != NIL {
+                unsafe { objc_release(retained) };
+            }
+        }
+    });
     NESTED_DROP_BYTES.as_ptr().cast()
+}
+
+#[cfg(feature = "macos-no-radio-tests")]
+fn replace_notify_characteristic_for_test() {
+    let replacement = REPLACEMENT_CHARACTERISTIC.with(std::cell::Cell::get);
+    if replacement == NIL {
+        return;
+    }
+    let state = REENTRY_STATE.with(|slot| slot.borrow().as_ref().and_then(Weak::upgrade));
+    let Some(state) = state else { return };
+    unsafe {
+        let retained = retain(replacement);
+        if retained == NIL {
+            return;
+        }
+        let old =
+            state.with_mut(|value| std::mem::replace(&mut value.notify_characteristic, retained));
+        if let Some(old) = old {
+            objc_release(old);
+        } else {
+            objc_release(retained);
+        }
+    }
+}
+
+#[cfg(feature = "macos-no-radio-tests")]
+extern "C" fn replacing_data_bytes(_this: Id, _cmd: Sel) -> *const c_void {
+    replace_notify_characteristic_for_test();
+    NESTED_DROP_BYTES.as_ptr().cast()
+}
+
+#[cfg(feature = "macos-no-radio-tests")]
+extern "C" fn replacing_error_description(_this: Id, _cmd: Sel) -> Id {
+    replace_notify_characteristic_for_test();
+    unsafe {
+        let string_class = objc_getClass(c_string("NSString").as_ptr()) as Id;
+        let text = c_string("synthetic error");
+        msg!(string_class, "stringWithUTF8String:", text.as_ptr())
+    }
+}
+
+#[cfg(feature = "macos-no-radio-tests")]
+unsafe fn register_test_method(
+    class: ClassPtr,
+    selector: &str,
+    implementation: *const c_void,
+    encoding: &str,
+) -> Result<(), String> {
+    if objc_bool_to_rust(class_addMethod(
+        class,
+        sel(selector),
+        implementation,
+        c_string(encoding).as_ptr(),
+    )) {
+        Ok(())
+    } else {
+        Err(format!("could not install synthetic selector {selector}"))
+    }
+}
+
+#[cfg(feature = "macos-no-radio-tests")]
+unsafe fn ensure_reentrant_data_class(
+    class_name: &str,
+    method: *const c_void,
+) -> Result<ClassPtr, String> {
+    let name = c_string(class_name);
+    let existing = objc_getClass(name.as_ptr());
+    if !existing.is_null() {
+        return Ok(existing);
+    }
+    let superclass = objc_getClass(c_string("NSData").as_ptr());
+    let class = objc_allocateClassPair(superclass, name.as_ptr(), 0);
+    if class.is_null() {
+        return Err("could not allocate synthetic NSData subclass".to_string());
+    }
+    for (selector, implementation, encoding) in [
+        ("init", synthetic_data_init as *const c_void, "@@:"),
+        ("length", synthetic_data_length as *const c_void, "Q@:"),
+        ("bytes", method, "^v@:"),
+        (
+            "copyWithZone:",
+            synthetic_data_copy as *const c_void,
+            "@@:^v",
+        ),
+    ] {
+        if let Err(error) = register_test_method(class, selector, implementation, encoding) {
+            objc_disposeClassPair(class);
+            return Err(error);
+        }
+    }
+    objc_registerClassPair(class);
+    Ok(class)
+}
+
+#[cfg(feature = "macos-no-radio-tests")]
+extern "C" fn synthetic_data_init(this: Id, _cmd: Sel) -> Id {
+    this
+}
+
+#[cfg(feature = "macos-no-radio-tests")]
+extern "C" fn synthetic_data_length(_this: Id, _cmd: Sel) -> usize {
+    NESTED_DROP_BYTES.len()
+}
+
+#[cfg(feature = "macos-no-radio-tests")]
+extern "C" fn synthetic_data_copy(this: Id, _cmd: Sel, _zone: *mut c_void) -> Id {
+    unsafe { retain(this) }
+}
+
+#[cfg(feature = "macos-no-radio-tests")]
+unsafe fn new_reentrant_data(method: *const c_void) -> Result<Id, String> {
+    let class = ensure_reentrant_data_class("BVMS53SyntheticDataDrop_v2", method)?;
+    let data = msg!(class as Id, "new");
+    if data == NIL {
+        Err("could not instantiate synthetic NSData".to_string())
+    } else {
+        Ok(data)
+    }
+}
+
+#[cfg(feature = "macos-no-radio-tests")]
+unsafe fn new_replacing_data() -> Result<Id, String> {
+    let class = ensure_reentrant_data_class(
+        "BVMS53SyntheticDataReplace_v1",
+        replacing_data_bytes as *const c_void,
+    )?;
+    let data = msg!(class as Id, "new");
+    if data == NIL {
+        Err("could not instantiate replacement NSData".to_string())
+    } else {
+        Ok(data)
+    }
+}
+
+#[cfg(feature = "macos-no-radio-tests")]
+unsafe fn new_replacing_error() -> Result<Id, String> {
+    let name = c_string("BVMS53SyntheticError_v1");
+    let class = objc_getClass(name.as_ptr());
+    let class = if !class.is_null() {
+        class
+    } else {
+        let superclass = objc_getClass(c_string("NSObject").as_ptr());
+        let class = objc_allocateClassPair(superclass, name.as_ptr(), 0);
+        if class.is_null() {
+            return Err("could not allocate replacement NSError class".to_string());
+        }
+        if let Err(error) = register_test_method(
+            class,
+            "localizedDescription",
+            replacing_error_description as *const c_void,
+            "@@:",
+        ) {
+            objc_disposeClassPair(class);
+            return Err(error);
+        }
+        objc_registerClassPair(class);
+        class
+    };
+    let error = msg!(class as Id, "new");
+    if error == NIL {
+        Err("could not instantiate replacement error".to_string())
+    } else {
+        Ok(error)
+    }
+}
+
+#[cfg(feature = "macos-no-radio-tests")]
+fn record_dispatch_probe(kind: usize, args: [usize; 3]) {
+    DISPATCH_PROBE_CALLS.with(|calls| calls.borrow_mut().push((kind, args)));
+}
+
+#[cfg(feature = "macos-no-radio-tests")]
+extern "C" fn probe_stop_scan(_this: Id, _cmd: Sel) {
+    record_dispatch_probe(0, [0; 3]);
+}
+
+#[cfg(feature = "macos-no-radio-tests")]
+extern "C" fn probe_one(_this: Id, _cmd: Sel, first: Id) {
+    record_dispatch_probe(1, [first as usize, 0, 0]);
+}
+
+#[cfg(feature = "macos-no-radio-tests")]
+extern "C" fn probe_two(_this: Id, _cmd: Sel, first: Id, second: Id) {
+    record_dispatch_probe(2, [first as usize, second as usize, 0]);
+}
+
+#[cfg(feature = "macos-no-radio-tests")]
+extern "C" fn probe_notify(_this: Id, _cmd: Sel, flag: ObjcBool, object: Id) {
+    record_dispatch_probe(
+        3,
+        [usize::from(objc_bool_to_rust(flag)), object as usize, 0],
+    );
+}
+
+#[cfg(feature = "macos-no-radio-tests")]
+extern "C" fn probe_write(_this: Id, _cmd: Sel, data: Id, characteristic: Id, kind: isize) {
+    record_dispatch_probe(4, [data as usize, characteristic as usize, kind as usize]);
+}
+
+#[cfg(target_arch = "x86_64")]
+#[cfg(feature = "macos-no-radio-tests")]
+const OBJC_BOOL_ENCODING: &str = "c";
+#[cfg(target_arch = "aarch64")]
+#[cfg(feature = "macos-no-radio-tests")]
+const OBJC_BOOL_ENCODING: &str = "B";
+
+#[cfg(feature = "macos-no-radio-tests")]
+unsafe fn new_void_dispatch_probe() -> Result<Id, String> {
+    let name = c_string("BVMS53VoidDispatchProbe_v1");
+    let class = objc_getClass(name.as_ptr());
+    let class = if !class.is_null() {
+        class
+    } else {
+        let superclass = objc_getClass(c_string("NSObject").as_ptr());
+        let class = objc_allocateClassPair(superclass, name.as_ptr(), 0);
+        if class.is_null() {
+            return Err("could not allocate void dispatch probe".to_string());
+        }
+        let methods = [
+            (
+                "stopScan",
+                probe_stop_scan as *const c_void,
+                "v@:".to_string(),
+            ),
+            (
+                "setDelegate:",
+                probe_one as *const c_void,
+                "v@:@".to_string(),
+            ),
+            (
+                "connectPeripheral:options:",
+                probe_two as *const c_void,
+                "v@:@@".to_string(),
+            ),
+            (
+                "scanForPeripheralsWithServices:options:",
+                probe_two as *const c_void,
+                "v@:@@".to_string(),
+            ),
+            (
+                "discoverServices:",
+                probe_one as *const c_void,
+                "v@:@".to_string(),
+            ),
+            (
+                "discoverCharacteristics:forService:",
+                probe_two as *const c_void,
+                "v@:@@".to_string(),
+            ),
+            (
+                "setNotifyValue:forCharacteristic:",
+                probe_notify as *const c_void,
+                format!("v@:{}@", OBJC_BOOL_ENCODING),
+            ),
+            (
+                "writeValue:forCharacteristic:type:",
+                probe_write as *const c_void,
+                "v@:@@q".to_string(),
+            ),
+        ];
+        for (selector, implementation, encoding) in methods {
+            if let Err(error) = register_test_method(class, selector, implementation, &encoding) {
+                objc_disposeClassPair(class);
+                return Err(error);
+            }
+        }
+        objc_registerClassPair(class);
+        class
+    };
+    let probe = msg!(class as Id, "new");
+    if probe == NIL {
+        Err("could not instantiate void dispatch probe".to_string())
+    } else {
+        Ok(probe)
+    }
+}
+
+#[cfg(feature = "macos-no-radio-tests")]
+fn run_void_dispatch_wrapper_tests() -> Result<(), String> {
+    unsafe {
+        let _pool = AutoreleasePool::new()?;
+        let probe = new_void_dispatch_probe()?;
+        let object_class = objc_getClass(c_string("NSObject").as_ptr()) as Id;
+        let first = msg!(object_class, "new");
+        let second = msg!(object_class, "new");
+        DISPATCH_PROBE_CALLS.with(|calls| calls.borrow_mut().clear());
+        send_void0(probe, "stopScan");
+        send_void_id(probe, "setDelegate:", first);
+        send_void_connect(probe, first);
+        send_void_scan(probe, first);
+        send_void_id(probe, "discoverServices:", first);
+        send_void_discover_characteristics(probe, first, second);
+        send_void_bool_id(probe, "setNotifyValue:forCharacteristic:", true, second);
+        send_void_write_value(probe, first, second);
+        let calls = DISPATCH_PROBE_CALLS.with(|calls| calls.borrow().clone());
+        let expected = vec![
+            (0, [0; 3]),
+            (1, [first as usize, 0, 0]),
+            (2, [first as usize, 0, 0]),
+            (2, [first as usize, 0, 0]),
+            (1, [first as usize, 0, 0]),
+            (2, [first as usize, second as usize, 0]),
+            (3, [1, second as usize, 0]),
+            (4, [first as usize, second as usize, 0]),
+        ];
+        if calls != expected {
+            return Err(format!(
+                "void Objective-C wrapper ABI/arguments differed: {calls:?}"
+            ));
+        }
+        let mut weak_probe = NIL;
+        let _ = objc_initWeak(&mut weak_probe, probe);
+        objc_release(probe);
+        let after_release = objc_loadWeakRetained(&mut weak_probe);
+        if after_release != NIL {
+            objc_release(after_release);
+            objc_destroyWeak(&mut weak_probe);
+            return Err("typed release wrapper did not deallocate synthetic receiver".to_string());
+        }
+        objc_destroyWeak(&mut weak_probe);
+        for object in [first, second] {
+            objc_release(object);
+        }
+        Ok(())
+    }
+}
+
+#[cfg(feature = "macos-no-radio-tests")]
+extern "C" fn synthetic_powered_on_state(_this: Id, _cmd: Sel) -> usize {
+    CB_MANAGER_STATE_POWERED_ON as usize
+}
+
+#[cfg(feature = "macos-no-radio-tests")]
+unsafe fn new_synthetic_central() -> Result<Id, String> {
+    let name = c_string("BVMS53SyntheticCentral_v1");
+    let class = objc_getClass(name.as_ptr());
+    let class = if !class.is_null() {
+        class
+    } else {
+        let superclass = objc_getClass(c_string("NSObject").as_ptr());
+        let class = objc_allocateClassPair(superclass, name.as_ptr(), 0);
+        if class.is_null() {
+            return Err("could not allocate synthetic central class".to_string());
+        }
+        if let Err(error) = register_test_method(
+            class,
+            "state",
+            synthetic_powered_on_state as *const c_void,
+            "Q@:",
+        ) {
+            objc_disposeClassPair(class);
+            return Err(error);
+        }
+        objc_registerClassPair(class);
+        class
+    };
+    let central = msg!(class as Id, "new");
+    if central == NIL {
+        Err("could not instantiate synthetic central".to_string())
+    } else {
+        Ok(central)
+    }
+}
+
+#[cfg(feature = "macos-no-radio-tests")]
+fn run_wait_pump_selector_test() -> Result<(), String> {
+    unsafe {
+        let _pool = AutoreleasePool::new()?;
+        let request = MacosCoreBluetoothBleOpenRequest {
+            device: "run-loop-test-device".to_string(),
+            service_uuid: "6e400001-b5a3-f393-e0a9-e50e24dcca9e".to_string(),
+            write_characteristic_uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e".to_string(),
+            notify_characteristic_uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e".to_string(),
+        };
+        let state = Rc::new(CallbackState::new(
+            CoreBluetoothState::new(request, MacosCoreBluetoothTimeouts::default())
+                .map_err(|error| format!("run-loop test state failed: {error:?}"))?,
+        ));
+        let registration = CallbackRegistration::new(&state);
+        let delegate = create_delegate(registration.as_ptr())
+            .map_err(|error| format!("run-loop test delegate failed: {error:?}"))?;
+        let central = new_synthetic_central()?;
+        let retained_central = retain(central);
+        let _ = state.with_mut(|value| value.manager = retained_central);
+        let mut link = MacosCoreBluetoothBleLink {
+            delegate,
+            state: Rc::clone(&state),
+            registration: Some(registration),
+        };
+        // NSObject schedules this actual registered selector on the current
+        // process-main run loop. The wait method below must pump it to ready.
+        let schedule: unsafe extern "C" fn(Id, Sel, Sel, Id, f64) =
+            std::mem::transmute(objc_msgSend as *const ());
+        schedule(
+            delegate,
+            sel("performSelector:withObject:afterDelay:"),
+            sel("centralManagerDidUpdateState:"),
+            central,
+            0.001,
+        );
+        link.wait_until(500, "synthetic selector did not fire", |value| {
+            value.powered_on
+        })
+        .map_err(|error| format!("actual owner wait/pump failed: {error:?}"))?;
+        if state.take_borrow_conflict() {
+            return Err("owner wait/pump left a callback borrow conflict".to_string());
+        }
+        drop(link);
+        objc_release(central);
+        Ok(())
+    }
+}
+
+#[cfg(feature = "macos-no-radio-tests")]
+unsafe fn make_test_characteristic(uuid: Id, data: Id) -> Result<Id, String> {
+    let characteristic_class = objc_getClass(c_string("CBMutableCharacteristic").as_ptr()) as Id;
+    let characteristic = msg!(
+        msg!(characteristic_class, "alloc"),
+        "initWithType:properties:value:permissions:",
+        uuid,
+        0x02usize,
+        data,
+        0x01usize
+    );
+    if characteristic == NIL {
+        Err("could not create synthetic characteristic".to_string())
+    } else {
+        Ok(characteristic)
+    }
+}
+
+#[cfg(feature = "macos-no-radio-tests")]
+extern "C" fn synthetic_service_characteristics(_this: Id, _cmd: Sel) -> Id {
+    SYNTHETIC_CHARACTERISTICS_ARRAY.with(std::cell::Cell::get)
+}
+
+#[cfg(feature = "macos-no-radio-tests")]
+unsafe fn new_synthetic_service() -> Result<Id, String> {
+    let name = c_string("BVMS53SyntheticService_v1");
+    let class = objc_getClass(name.as_ptr());
+    let class = if !class.is_null() {
+        class
+    } else {
+        let superclass = objc_getClass(c_string("NSObject").as_ptr());
+        let class = objc_allocateClassPair(superclass, name.as_ptr(), 0);
+        if class.is_null() {
+            return Err("could not allocate synthetic service class".to_string());
+        }
+        if let Err(error) = register_test_method(
+            class,
+            "characteristics",
+            synthetic_service_characteristics as *const c_void,
+            "@@:",
+        ) {
+            objc_disposeClassPair(class);
+            return Err(error);
+        }
+        objc_registerClassPair(class);
+        class
+    };
+    let service = msg!(class as Id, "new");
+    if service == NIL {
+        Err("could not instantiate synthetic service".to_string())
+    } else {
+        Ok(service)
+    }
+}
+
+#[cfg(feature = "macos-no-radio-tests")]
+fn run_missing_write_characteristic_test() -> Result<(), String> {
+    unsafe {
+        let _pool = AutoreleasePool::new()?;
+        let request = MacosCoreBluetoothBleOpenRequest {
+            device: "missing-write-test-device".to_string(),
+            service_uuid: "6e400001-b5a3-f393-e0a9-e50e24dcca9e".to_string(),
+            write_characteristic_uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e".to_string(),
+            notify_characteristic_uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e".to_string(),
+        };
+        let state = Rc::new(CallbackState::new(
+            CoreBluetoothState::new(request.clone(), MacosCoreBluetoothTimeouts::default())
+                .map_err(|error| format!("missing-write state failed: {error:?}"))?,
+        ));
+        let registration = CallbackRegistration::new(&state);
+        let object_class = objc_getClass(c_string("NSObject").as_ptr()) as Id;
+        let peripheral = msg!(object_class, "new");
+        let data = ns_data_with_bytes(&[0x33])
+            .map_err(|error| format!("missing-write data setup failed: {error:?}"))?;
+        let uuid = core_bluetooth_uuid(&request.notify_characteristic_uuid)
+            .map_err(|error| format!("missing-write UUID setup failed: {error:?}"))?;
+        let characteristic = make_test_characteristic(uuid, data)?;
+        let mut weak_characteristic = NIL;
+        let _ = objc_initWeak(&mut weak_characteristic, characteristic);
+        let array_class = objc_getClass(c_string("NSArray").as_ptr()) as Id;
+        let array = retain(msg!(array_class, "arrayWithObject:", characteristic));
+        let service = new_synthetic_service()?;
+        SYNTHETIC_CHARACTERISTICS_ARRAY.with(|slot| slot.set(array));
+        let retained_peripheral = retain(peripheral);
+        let retained_service = retain(service);
+        let _ = state.with_mut(|value| {
+            value.peripheral = retained_peripheral;
+            value.service = retained_service;
+        });
+        let delegate = create_delegate(registration.as_ptr())
+            .map_err(|error| format!("missing-write delegate failed: {error:?}"))?;
+        let link = MacosCoreBluetoothBleLink {
+            delegate,
+            state: Rc::clone(&state),
+            registration: Some(registration),
+        };
+        objc_release(characteristic);
+
+        let dispatch: unsafe extern "C" fn(Id, Sel, Id, Id, Id) =
+            std::mem::transmute(objc_msgSend as *const ());
+        dispatch(
+            delegate,
+            sel("peripheral:didDiscoverCharacteristicsForService:error:"),
+            peripheral,
+            service,
+            NIL,
+        );
+        if state
+            .with(|value| {
+                value.write_characteristic != NIL
+                    || value.notify_characteristic != NIL
+                    || value.error_message.is_none()
+            })
+            .unwrap_or(true)
+        {
+            return Err("missing write characteristic was not rejected cleanly".to_string());
+        }
+        drop(link);
+        SYNTHETIC_CHARACTERISTICS_ARRAY.with(|slot| slot.set(NIL));
+        objc_release(array);
+        let leaked = objc_loadWeakRetained(&mut weak_characteristic);
+        if leaked != NIL {
+            objc_release(leaked);
+            objc_destroyWeak(&mut weak_characteristic);
+            return Err("notify characteristic leaked on missing-write refusal".to_string());
+        }
+        objc_destroyWeak(&mut weak_characteristic);
+        for object in [peripheral, service, uuid, data] {
+            objc_release(object);
+        }
+        Ok(())
+    }
+}
+
+#[cfg(feature = "macos-no-radio-tests")]
+fn run_partial_refusal_ownership_tests() -> Result<(), String> {
+    unsafe {
+        let _pool = AutoreleasePool::new()?;
+        let request = MacosCoreBluetoothBleOpenRequest {
+            device: "partial-refusal-test-device".to_string(),
+            service_uuid: "6e400001-b5a3-f393-e0a9-e50e24dcca9e".to_string(),
+            write_characteristic_uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e".to_string(),
+            notify_characteristic_uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e".to_string(),
+        };
+        let state = CallbackState::new(
+            CoreBluetoothState::new(request, MacosCoreBluetoothTimeouts::default())
+                .map_err(|error| format!("partial-refusal state failed: {error:?}"))?,
+        );
+        let object_class = objc_getClass(c_string("NSObject").as_ptr()) as Id;
+
+        let service = msg!(object_class, "new");
+        let mut weak_service = NIL;
+        let _ = objc_initWeak(&mut weak_service, service);
+        if install_service_if_array_ready(&state, service, NIL).is_some() {
+            return Err("service was installed without its required array".to_string());
+        }
+        let released_service = objc_loadWeakRetained(&mut weak_service);
+        if released_service != NIL {
+            objc_release(released_service);
+            objc_destroyWeak(&mut weak_service);
+            return Err("service refusal did not release its local +1".to_string());
+        }
+        objc_destroyWeak(&mut weak_service);
+
+        let manager = msg!(object_class, "new");
+        let mut weak_manager = NIL;
+        let _ = objc_initWeak(&mut weak_manager, manager);
+        let nested_result = state.with_mut(|_| try_install_manager(&state, manager));
+        let Some(Err(manager)) = nested_result else {
+            return Err("manager installation did not reject a borrow conflict".to_string());
+        };
+        objc_release(manager);
+        let released_manager = objc_loadWeakRetained(&mut weak_manager);
+        if released_manager != NIL {
+            objc_release(released_manager);
+            objc_destroyWeak(&mut weak_manager);
+            return Err("manager refusal did not release its local +1".to_string());
+        }
+        objc_destroyWeak(&mut weak_manager);
+        Ok(())
+    }
+}
+
+#[cfg(feature = "macos-no-radio-tests")]
+fn run_selected_identity_reentry_test() -> Result<(), String> {
+    unsafe {
+        let _pool = AutoreleasePool::new()?;
+        let request = MacosCoreBluetoothBleOpenRequest {
+            device: "identity-reentry-test-device".to_string(),
+            service_uuid: "6e400001-b5a3-f393-e0a9-e50e24dcca9e".to_string(),
+            write_characteristic_uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e".to_string(),
+            notify_characteristic_uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e".to_string(),
+        };
+        let state_value =
+            CoreBluetoothState::new(request.clone(), MacosCoreBluetoothTimeouts::default())
+                .map_err(|error| format!("identity test state failed: {error:?}"))?;
+        let state = Rc::new(CallbackState::new(state_value));
+        let weak_state = Rc::downgrade(&state);
+        let registration = CallbackRegistration::new(&state);
+        let object_class = objc_getClass(c_string("NSObject").as_ptr()) as Id;
+        let peripheral = msg!(object_class, "new");
+        let uuid = core_bluetooth_uuid(&request.notify_characteristic_uuid)
+            .map_err(|error| format!("identity UUID setup failed: {error:?}"))?;
+        let data = new_replacing_data()?;
+        let original = make_test_characteristic(uuid, data)?;
+        let bytes_replacement = make_test_characteristic(uuid, data)?;
+        let error_replacement = make_test_characteristic(uuid, data)?;
+        if peripheral == NIL {
+            return Err("could not create identity test peripheral".to_string());
+        }
+        let owned_peripheral = retain(peripheral);
+        let owned_original = retain(original);
+        let _ = state.with_mut(|value| {
+            value.peripheral = owned_peripheral;
+            value.notify_characteristic = owned_original;
+        });
+        let delegate = create_delegate(registration.as_ptr())
+            .map_err(|error| format!("identity test delegate failed: {error:?}"))?;
+        let link = MacosCoreBluetoothBleLink {
+            delegate,
+            state: Rc::clone(&state),
+            registration: Some(registration),
+        };
+        REENTRY_STATE.with(|slot| *slot.borrow_mut() = Some(weak_state));
+        REPLACEMENT_CHARACTERISTIC.with(|slot| slot.set(bytes_replacement));
+
+        let dispatch: unsafe extern "C" fn(Id, Sel, Id, Id, Id) =
+            std::mem::transmute(objc_msgSend as *const ());
+        let selector = sel("peripheral:didUpdateValueForCharacteristic:error:");
+        dispatch(delegate, selector, peripheral, original, NIL);
+        if state
+            .with(|value| value.notifications.has_items())
+            .unwrap_or(true)
+            || !state
+                .with(|value| value.notify_characteristic == bytes_replacement)
+                .unwrap_or(false)
+        {
+            return Err(
+                "bytes reentry copied or committed for a replaced characteristic".to_string(),
+            );
+        }
+
+        let restored = retain(original);
+        let old = state
+            .with_mut(|value| std::mem::replace(&mut value.notify_characteristic, restored))
+            .ok_or_else(|| "identity test could not restore selected characteristic".to_string())?;
+        objc_release(old);
+        REPLACEMENT_CHARACTERISTIC.with(|slot| slot.set(error_replacement));
+        let error = new_replacing_error()?;
+        dispatch(delegate, selector, peripheral, original, error);
+        if state
+            .with(|value| {
+                value.error_message.is_some() || value.notify_characteristic != error_replacement
+            })
+            .unwrap_or(true)
+        {
+            return Err(
+                "localizedDescription reentry poisoned a replaced characteristic".to_string(),
+            );
+        }
+
+        REENTRY_STATE.with(|slot| *slot.borrow_mut() = None);
+        REPLACEMENT_CHARACTERISTIC.with(|slot| slot.set(NIL));
+        drop(link);
+        for object in [
+            peripheral,
+            original,
+            bytes_replacement,
+            error_replacement,
+            uuid,
+            data,
+            error,
+        ] {
+            objc_release(object);
+        }
+        Ok(())
+    }
 }
 
 #[cfg(feature = "macos-no-radio-tests")]
@@ -1927,45 +2957,7 @@ fn run_nested_drop_selector_test() -> Result<(), String> {
         let peripheral = msg!(object_class, "new");
         let notify_uuid = core_bluetooth_uuid(&request.notify_characteristic_uuid)
             .map_err(|error| format!("nested UUID setup failed: {error:?}"))?;
-        let data = ns_data_with_bytes(&NESTED_DROP_BYTES)
-            .map_err(|error| format!("nested NSData setup failed: {error:?}"))?;
-
-        let dynamic_class = object_getClass(data);
-        if dynamic_class.is_null() {
-            return Err("NSData fixture has no dynamic class".to_string());
-        }
-        let reentrant_name = c_string("BVMS53ReentrantData_v1");
-        let reentrant_class = objc_getClass(reentrant_name.as_ptr());
-        let reentrant_class = if reentrant_class.is_null() {
-            let class = objc_allocateClassPair(dynamic_class, reentrant_name.as_ptr(), 0);
-            if class.is_null()
-                || !class_addMethod(
-                    class,
-                    sel("bytes"),
-                    nested_drop_data_bytes as *const c_void,
-                    c_string("^v@:").as_ptr(),
-                )
-            {
-                if !class.is_null() {
-                    objc_disposeClassPair(class);
-                }
-                return Err("could not register reentrant NSData subclass".to_string());
-            }
-            objc_registerClassPair(class);
-            class
-        } else {
-            let method = class_getInstanceMethod(reentrant_class, sel("bytes"));
-            if method.is_null()
-                || method_getImplementation(method) != nested_drop_data_bytes as *const c_void
-                || CStr::from_ptr(method_getTypeEncoding(method)).to_bytes() != b"^v@:"
-            {
-                return Err("incompatible reentrant NSData test class".to_string());
-            }
-            reentrant_class
-        };
-        if object_setClass(data, reentrant_class) != dynamic_class {
-            return Err("could not install reentrant NSData test class".to_string());
-        }
+        let data = new_reentrant_data(nested_drop_data_bytes as *const c_void)?;
 
         let characteristic_class =
             objc_getClass(c_string("CBMutableCharacteristic").as_ptr()) as Id;
@@ -1993,6 +2985,13 @@ fn run_nested_drop_selector_test() -> Result<(), String> {
             state: Rc::clone(&owner),
             registration: Some(registration),
         };
+        // This zeroing weak slot observes the delegate without adding a
+        // strong test-owned reference across the nested Drop.
+        let mut delegate_weak = NIL;
+        if objc_initWeak(&mut delegate_weak, delegate) != delegate {
+            return Err("could not initialize delegate weak observer".to_string());
+        }
+        NESTED_DROP_DELEGATE_WEAK_SLOT.with(|slot| slot.set(&mut delegate_weak));
         NESTED_DROP_STATE.with(|slot| *slot.borrow_mut() = Some(weak.clone()));
         NESTED_DROP_LINK.with(|slot| *slot.borrow_mut() = Some(link));
         drop(owner);
@@ -2012,9 +3011,21 @@ fn run_nested_drop_selector_test() -> Result<(), String> {
         if !NESTED_DROP_OWNER_SURVIVED.with(std::cell::Cell::get) {
             return Err("callback-local Rc did not survive nested link teardown".to_string());
         }
+        if !NESTED_DROP_DELEGATE_SURVIVED.with(std::cell::Cell::get) {
+            return Err(
+                "callback-local Objective-C retain did not survive nested Drop".to_string(),
+            );
+        }
         if weak.upgrade().is_some() {
             return Err("callback-local Rc was not released after selector return".to_string());
         }
+        let after_return = objc_loadWeakRetained(&mut delegate_weak);
+        if after_return != NIL {
+            objc_release(after_return);
+            return Err("delegate remained alive after callback-local release".to_string());
+        }
+        NESTED_DROP_DELEGATE_WEAK_SLOT.with(|slot| slot.set(ptr::null_mut()));
+        objc_destroyWeak(&mut delegate_weak);
         NESTED_DROP_STATE.with(|slot| *slot.borrow_mut() = None);
         objc_release(peripheral);
         objc_release(characteristic);
