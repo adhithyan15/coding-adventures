@@ -176,6 +176,45 @@ rules, with positive routing and lookalike negative controls. The paths include:
 - the IR fresh-output controller/test, mutation controller/test, and the
   existing `code/scripts/warrant_negctl.py` path.
 
+### BVMS-57 — keep protocol-only tests out of the IR build
+
+Both IR build fronts must run the IR-specific fresh-output test and mutant
+acceptance checks, plus the shared `test_warrant_negctl.py` suite. They must
+not run the CRC-only `test_run_board_vm_crc_evidence.py` module. Its real CLI
+test calls the CRC runner with its defaults: it reads
+`code/packages/rust/board-vm-protocol/evidence/test-manifest.json` from `HEAD`
+and runs `cargo test -p board-vm-protocol --test warrant_evidence`. That is a
+protocol test owned by the protocol package, not evidence required by the IR
+adopter. The CRC-only `test_board_vm_crc_mutant.py` module also tests the
+protocol's checker independently; it is already absent from the IR build
+fronts. The IR has its own mutant checker and test.
+
+The IR wrappers may import shared production helpers from
+`run_board_vm_crc_evidence.py` and `check_board_vm_crc_mutant.py`; keep those
+exact helper files in both adopters' selection and hash inputs. Keep
+`warrant_negctl.py` and its shared tests in each adopter that imports or runs
+them. Keep both CRC-only test modules and the protocol manifest in the
+protocol-only input list; exclude the two test modules from the IR input list.
+The IR package has no execution dependency on `rust/board-vm-protocol`, so do
+not add a `deps=rust/board-vm-protocol` edge to either IR front or its Cargo
+manifest. Retain the IR package's real Warrant-generator prerequisite.
+
+The acceptance regressions must pin both frontend command lists and the Go
+direct-input selection and package-hash boundaries. A change to protocol
+`src/` or its evidence manifest must select and change the protocol package's
+own hash, without matching an IR direct input or changing the IR package's
+own hash. Changes to either CRC-only test module must select and change the
+protocol hash, not the IR hash, among these two adopters. Changes to either
+imported shared helper must select and change both adopters' own hashes. Verify
+these relations in an owned temporary repository using the production direct
+input dispatch and hasher; do not mutate workspace protocol sources or
+committed evidence manifests. Do not assert that the full affected-package
+plan excludes IR: packages that depend on both adopters may pull IR in later as
+a prerequisite. Leave the existing global prerequisite and dependent closure
+unchanged. The IR `run_board_vm_ir_evidence.py` acceptance remains in both
+build fronts and must still compare a fresh IR manifest to its own committed
+`HEAD` baseline.
+
 Do not match all of `code/specs`, all of `code/scripts`, or lookalike fixture
 paths to `board-vm-ir`. The generator package and its transitive dependencies
 remain inputs of the evidence build; describe and hash their actual dependency

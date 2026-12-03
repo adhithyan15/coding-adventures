@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Compute signed jump targets with checked index arithmetic relative to the
+  next instruction pointer; preserve exact-end targets and reject underflow,
+  out-of-bounds targets, and targets inside operands.
 - Reject module code and constant-pool lengths that cannot be represented by the
   target `usize`; preserve the existing `LengthOutOfBounds` error and serialized
   parse-error precedence.
@@ -14,3 +17,6 @@
   real export.
 - Run the bounded IR source-mutation acceptance checker from both platform
   BUILD fronts, not just its helper tests.
+- Keep the IR BUILD fronts focused on IR evidence: the protocol-owned CRC
+  fresh-output test is no longer part of the IR recipe or its direct input
+  hash, while imported shared helpers remain hashed by both adopters.
