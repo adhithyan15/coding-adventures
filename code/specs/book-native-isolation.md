@@ -1,0 +1,55 @@
+# Native Books filesystem isolation (#20405)
+
+TeX's `openin_any=p` does not govern every native PDF stream or SVG decoder
+read. The canonical Linux Books driver must put the complete converter and
+latexmk/XeTeX/xdvipdfmx process trees behind an operating-system boundary.
+
+## Inputs and execution
+
+Before native execution, copy only tracked, regular public book inputs, shared
+TeX files and font data into a fresh private staging tree. Reject symlinks,
+special files and paths outside the selected roots. Overlay the generated TeX
+compile inputs there; do not mount the checkout, Git metadata, credentials or
+the caller's home. The existing explicit static-fixture test root may supply
+untracked public inputs, but normal production builds must use Git's inventory.
+
+On Linux require Bubblewrap and working unprivileged namespaces. Every native
+invocation gets a new user, PID and network namespace, read-only installed
+system tools/data and staged shared resources, a writable private book, fresh
+`/tmp`, `/dev` and `/proc`, and a cleared environment. Supply only fixed tool
+paths, private home/cache locations and the existing paranoid TeX policies.
+Keep `latexmk -norc`, the trusted rc and disabled shell escape. Missing tools
+or an unavailable boundary must fail closed without running on the host.
+Non-Linux runs retain their existing behavior and explicitly report that this
+Linux isolation guarantee is unavailable.
+
+Converter arguments must name validated paths inside the private book. All
+native calls have finite timeouts. Killing their namespace must kill remaining
+children. Do not change host namespace policy, AppArmor or sysctls to enable a
+build. An explicit stub-test bypass requires both the existing self-test gate
+and an explicit fixture root; it is forbidden for production books.
+
+## Outputs
+
+Native tools never receive a writable checkout mount. After a successful
+compile, the trusted host driver may export only `book.pdf` and `book.log` to
+the original book directory. Require regular files, a nonempty PDF with its
+header, no symlink destination and no tracked destination. Copy atomically;
+never copy auxiliary files, arbitrary native-selected paths or figure outputs
+back. Keep the manifest's existing source-directory contract and append only
+after a successful compile and export. Remove staging on exit.
+
+## Acceptance
+
+* Real ordinary TeX, shared inputs, fonts and SVG conversion remain functional.
+* A test-owned external sentinel reaches an unrestricted PDF stream control
+  even with paranoid TeX reads; the production driver cannot disclose it.
+  Inspect PDF streams, not merely extracted visible text.
+* Native tests observe unavailable host-private files, cleared credentials,
+  read-only public resources, private writable outputs and no host-loopback
+  network access. Missing Bubblewrap/namespaces fail, never fall back.
+* Unit tests cover staging allowlists, tracked inventory, links, path traversal,
+  command construction, output validation and protected export destinations.
+* Existing Bash guard/compatibility and real TeX policy suites still pass.
+  Compile all 23 books and run the unchanged warning baseline locally before
+  considering this issue ready for publication. CI runs wait for user approval.
