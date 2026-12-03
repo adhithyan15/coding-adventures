@@ -201,7 +201,10 @@ fn manifest_records_hinted_domains() {
         .run_recorded(&Options::default(), &mut tap)
         .expect("run");
     std::panic::set_hook(previous);
-    let out = std::env::temp_dir().join(format!("wxf_lengths_{}.json", std::process::id()));
+    let out = std::env::temp_dir()
+        .canonicalize()
+        .expect("canonical temp directory")
+        .join(format!("wxf_lengths_{}.json", std::process::id()));
     std::env::set_var("WARRANT_EVIDENCE_OUT", &out);
     harness::write_manifest_for(&outcomes);
     std::env::remove_var("WARRANT_EVIDENCE_OUT");
