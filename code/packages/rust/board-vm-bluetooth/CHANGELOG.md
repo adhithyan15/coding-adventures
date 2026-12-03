@@ -26,3 +26,9 @@
   the callback returns. The Mac runtime suite has not yet executed in this
   environment; Apple-target checks and Linux tests do not substitute for that
   run. Miri has not been run; provisioning the reviewed nightly is pending.
+- Make native test observers scope-owned so early exits cannot leave weak-slot
+  registrations or callback TLS pointing to stack state. The wrapper probe
+  records selector identity as well as arguments, teardown checks registration
+  clearing before dispatch, and reentrant byte replacement must release its
+  pending queue credit for the next valid notification. Missing-characteristic
+  errors are latched before releasing retained objects that can reenter.

@@ -1452,16 +1452,15 @@ extern "C" fn peripheral_did_discover_characteristics(
             return;
         }
         if found_write == NIL {
-            objc_release(found_notify);
             let _ = set_callback_error_if(
                 &lease.state,
                 |state| selected_characteristic_service_matches(state, peripheral, service),
                 format!("CoreBluetooth did not find write characteristic {write_text} on {device}"),
             );
+            objc_release(found_notify);
             return;
         }
         if found_notify == NIL {
-            objc_release(found_write);
             let _ = set_callback_error_if(
                 &lease.state,
                 |state| selected_characteristic_service_matches(state, peripheral, service),
@@ -1469,6 +1468,7 @@ extern "C" fn peripheral_did_discover_characteristics(
                     "CoreBluetooth did not find notify characteristic {notify_text} on {device}"
                 ),
             );
+            objc_release(found_write);
             return;
         }
         let selected_notify = retain(found_notify);
@@ -2154,6 +2154,10 @@ pub fn run_no_radio_tests() -> Result<(), String> {
         // selector after Drop has cleared the registered state pointer.
         let detached_delegate = retain(link.delegate);
         drop(link);
+        if !registered_state(detached_delegate).is_null() {
+            objc_release(detached_delegate);
+            return Err("link Drop did not clear the delegate state pointer".to_string());
+        }
         dispatch(
             detached_delegate,
             selector,
@@ -2214,8 +2218,70 @@ thread_local! {
     static NESTED_DROP_DELEGATE_SURVIVED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static REENTRY_STATE: RefCell<Option<Weak<SharedCoreBluetoothState>>> = const { RefCell::new(None) };
     static REPLACEMENT_CHARACTERISTIC: std::cell::Cell<Id> = const { std::cell::Cell::new(NIL) };
-    static DISPATCH_PROBE_CALLS: RefCell<Vec<(usize, [usize; 3])>> = const { RefCell::new(Vec::new()) };
+    static DISPATCH_PROBE_CALLS: RefCell<Vec<(usize, usize, [usize; 3])>> = const { RefCell::new(Vec::new()) };
     static SYNTHETIC_CHARACTERISTICS_ARRAY: std::cell::Cell<Id> = const { std::cell::Cell::new(NIL) };
+}
+
+#[cfg(feature = "macos-no-radio-tests")]
+struct WeakObserver {
+    slot: Box<Id>,
+}
+
+#[cfg(feature = "macos-no-radio-tests")]
+impl WeakObserver {
+    unsafe fn new(value: Id) -> Result<Self, String> {
+        let mut slot = Box::new(NIL);
+        if objc_initWeak(&mut *slot, value) != value {
+            objc_destroyWeak(&mut *slot);
+            return Err("could not initialize Objective-C weak observer".to_string());
+        }
+        Ok(Self { slot })
+    }
+
+    fn location(&mut self) -> *mut Id {
+        &mut *self.slot
+    }
+
+    unsafe fn is_alive(&mut self) -> bool {
+        let retained = objc_loadWeakRetained(self.location());
+        if retained == NIL {
+            false
+        } else {
+            objc_release(retained);
+            true
+        }
+    }
+}
+
+#[cfg(feature = "macos-no-radio-tests")]
+impl Drop for WeakObserver {
+    fn drop(&mut self) {
+        let location = self.location();
+        NESTED_DROP_DELEGATE_WEAK_SLOT.with(|slot| {
+            if slot.get() == location {
+                slot.set(ptr::null_mut());
+            }
+        });
+        unsafe { objc_destroyWeak(location) };
+    }
+}
+
+#[cfg(feature = "macos-no-radio-tests")]
+struct TestTlsReset;
+
+#[cfg(feature = "macos-no-radio-tests")]
+impl Drop for TestTlsReset {
+    fn drop(&mut self) {
+        NESTED_DROP_DELEGATE_WEAK_SLOT.with(|slot| slot.set(ptr::null_mut()));
+        drop(NESTED_DROP_LINK.with(|slot| slot.borrow_mut().take()));
+        NESTED_DROP_STATE.with(|slot| *slot.borrow_mut() = None);
+        NESTED_DROP_OWNER_SURVIVED.with(|flag| flag.set(false));
+        NESTED_DROP_DELEGATE_SURVIVED.with(|flag| flag.set(false));
+        REENTRY_STATE.with(|slot| *slot.borrow_mut() = None);
+        REPLACEMENT_CHARACTERISTIC.with(|slot| slot.set(NIL));
+        DISPATCH_PROBE_CALLS.with(|calls| calls.borrow_mut().clear());
+        SYNTHETIC_CHARACTERISTICS_ARRAY.with(|slot| slot.set(NIL));
+    }
 }
 
 #[cfg(feature = "macos-no-radio-tests")]
@@ -2406,36 +2472,43 @@ unsafe fn new_replacing_error() -> Result<Id, String> {
 }
 
 #[cfg(feature = "macos-no-radio-tests")]
-fn record_dispatch_probe(kind: usize, args: [usize; 3]) {
-    DISPATCH_PROBE_CALLS.with(|calls| calls.borrow_mut().push((kind, args)));
+fn record_dispatch_probe(kind: usize, selector: Sel, args: [usize; 3]) {
+    DISPATCH_PROBE_CALLS.with(|calls| {
+        calls.borrow_mut().push((kind, selector as usize, args));
+    });
 }
 
 #[cfg(feature = "macos-no-radio-tests")]
-extern "C" fn probe_stop_scan(_this: Id, _cmd: Sel) {
-    record_dispatch_probe(0, [0; 3]);
+extern "C" fn probe_stop_scan(_this: Id, cmd: Sel) {
+    record_dispatch_probe(0, cmd, [0; 3]);
 }
 
 #[cfg(feature = "macos-no-radio-tests")]
-extern "C" fn probe_one(_this: Id, _cmd: Sel, first: Id) {
-    record_dispatch_probe(1, [first as usize, 0, 0]);
+extern "C" fn probe_one(_this: Id, cmd: Sel, first: Id) {
+    record_dispatch_probe(1, cmd, [first as usize, 0, 0]);
 }
 
 #[cfg(feature = "macos-no-radio-tests")]
-extern "C" fn probe_two(_this: Id, _cmd: Sel, first: Id, second: Id) {
-    record_dispatch_probe(2, [first as usize, second as usize, 0]);
+extern "C" fn probe_two(_this: Id, cmd: Sel, first: Id, second: Id) {
+    record_dispatch_probe(2, cmd, [first as usize, second as usize, 0]);
 }
 
 #[cfg(feature = "macos-no-radio-tests")]
-extern "C" fn probe_notify(_this: Id, _cmd: Sel, flag: ObjcBool, object: Id) {
+extern "C" fn probe_notify(_this: Id, cmd: Sel, flag: ObjcBool, object: Id) {
     record_dispatch_probe(
         3,
+        cmd,
         [usize::from(objc_bool_to_rust(flag)), object as usize, 0],
     );
 }
 
 #[cfg(feature = "macos-no-radio-tests")]
-extern "C" fn probe_write(_this: Id, _cmd: Sel, data: Id, characteristic: Id, kind: isize) {
-    record_dispatch_probe(4, [data as usize, characteristic as usize, kind as usize]);
+extern "C" fn probe_write(_this: Id, cmd: Sel, data: Id, characteristic: Id, kind: isize) {
+    record_dispatch_probe(
+        4,
+        cmd,
+        [data as usize, characteristic as usize, kind as usize],
+    );
 }
 
 #[cfg(target_arch = "x86_64")]
@@ -2465,6 +2538,11 @@ unsafe fn new_void_dispatch_probe() -> Result<Id, String> {
             ),
             (
                 "setDelegate:",
+                probe_one as *const c_void,
+                "v@:@".to_string(),
+            ),
+            (
+                "cancelPeripheralConnection:",
                 probe_one as *const c_void,
                 "v@:@".to_string(),
             ),
@@ -2519,6 +2597,7 @@ unsafe fn new_void_dispatch_probe() -> Result<Id, String> {
 #[cfg(feature = "macos-no-radio-tests")]
 fn run_void_dispatch_wrapper_tests() -> Result<(), String> {
     unsafe {
+        let _tls_reset = TestTlsReset;
         let _pool = AutoreleasePool::new()?;
         let probe = new_void_dispatch_probe()?;
         let object_class = objc_getClass(c_string("NSObject").as_ptr()) as Id;
@@ -2527,6 +2606,7 @@ fn run_void_dispatch_wrapper_tests() -> Result<(), String> {
         DISPATCH_PROBE_CALLS.with(|calls| calls.borrow_mut().clear());
         send_void0(probe, "stopScan");
         send_void_id(probe, "setDelegate:", first);
+        send_void_id(probe, "cancelPeripheralConnection:", first);
         send_void_connect(probe, first);
         send_void_scan(probe, first);
         send_void_id(probe, "discoverServices:", first);
@@ -2535,30 +2615,50 @@ fn run_void_dispatch_wrapper_tests() -> Result<(), String> {
         send_void_write_value(probe, first, second);
         let calls = DISPATCH_PROBE_CALLS.with(|calls| calls.borrow().clone());
         let expected = vec![
-            (0, [0; 3]),
-            (1, [first as usize, 0, 0]),
-            (2, [first as usize, 0, 0]),
-            (2, [first as usize, 0, 0]),
-            (1, [first as usize, 0, 0]),
-            (2, [first as usize, second as usize, 0]),
-            (3, [1, second as usize, 0]),
-            (4, [first as usize, second as usize, 0]),
+            (0, sel("stopScan") as usize, [0; 3]),
+            (1, sel("setDelegate:") as usize, [first as usize, 0, 0]),
+            (
+                1,
+                sel("cancelPeripheralConnection:") as usize,
+                [first as usize, 0, 0],
+            ),
+            (
+                2,
+                sel("connectPeripheral:options:") as usize,
+                [first as usize, 0, 0],
+            ),
+            (
+                2,
+                sel("scanForPeripheralsWithServices:options:") as usize,
+                [first as usize, 0, 0],
+            ),
+            (1, sel("discoverServices:") as usize, [first as usize, 0, 0]),
+            (
+                2,
+                sel("discoverCharacteristics:forService:") as usize,
+                [first as usize, second as usize, 0],
+            ),
+            (
+                3,
+                sel("setNotifyValue:forCharacteristic:") as usize,
+                [1, second as usize, 0],
+            ),
+            (
+                4,
+                sel("writeValue:forCharacteristic:type:") as usize,
+                [first as usize, second as usize, 0],
+            ),
         ];
         if calls != expected {
             return Err(format!(
                 "void Objective-C wrapper ABI/arguments differed: {calls:?}"
             ));
         }
-        let mut weak_probe = NIL;
-        let _ = objc_initWeak(&mut weak_probe, probe);
+        let mut weak_probe = WeakObserver::new(probe)?;
         objc_release(probe);
-        let after_release = objc_loadWeakRetained(&mut weak_probe);
-        if after_release != NIL {
-            objc_release(after_release);
-            objc_destroyWeak(&mut weak_probe);
+        if weak_probe.is_alive() {
             return Err("typed release wrapper did not deallocate synthetic receiver".to_string());
         }
-        objc_destroyWeak(&mut weak_probe);
         for object in [first, second] {
             objc_release(object);
         }
@@ -2567,8 +2667,8 @@ fn run_void_dispatch_wrapper_tests() -> Result<(), String> {
 }
 
 #[cfg(feature = "macos-no-radio-tests")]
-extern "C" fn synthetic_powered_on_state(_this: Id, _cmd: Sel) -> usize {
-    CB_MANAGER_STATE_POWERED_ON as usize
+extern "C" fn synthetic_powered_on_state(_this: Id, _cmd: Sel) -> isize {
+    CB_MANAGER_STATE_POWERED_ON
 }
 
 #[cfg(feature = "macos-no-radio-tests")]
@@ -2587,7 +2687,7 @@ unsafe fn new_synthetic_central() -> Result<Id, String> {
             class,
             "state",
             synthetic_powered_on_state as *const c_void,
-            "Q@:",
+            "q@:",
         ) {
             objc_disposeClassPair(class);
             return Err(error);
@@ -2606,6 +2706,7 @@ unsafe fn new_synthetic_central() -> Result<Id, String> {
 #[cfg(feature = "macos-no-radio-tests")]
 fn run_wait_pump_selector_test() -> Result<(), String> {
     unsafe {
+        let _tls_reset = TestTlsReset;
         let _pool = AutoreleasePool::new()?;
         let request = MacosCoreBluetoothBleOpenRequest {
             device: "run-loop-test-device".to_string(),
@@ -2710,6 +2811,7 @@ unsafe fn new_synthetic_service() -> Result<Id, String> {
 #[cfg(feature = "macos-no-radio-tests")]
 fn run_missing_write_characteristic_test() -> Result<(), String> {
     unsafe {
+        let _tls_reset = TestTlsReset;
         let _pool = AutoreleasePool::new()?;
         let request = MacosCoreBluetoothBleOpenRequest {
             device: "missing-write-test-device".to_string(),
@@ -2729,10 +2831,17 @@ fn run_missing_write_characteristic_test() -> Result<(), String> {
         let uuid = core_bluetooth_uuid(&request.notify_characteristic_uuid)
             .map_err(|error| format!("missing-write UUID setup failed: {error:?}"))?;
         let characteristic = make_test_characteristic(uuid, data)?;
-        let mut weak_characteristic = NIL;
-        let _ = objc_initWeak(&mut weak_characteristic, characteristic);
         let array_class = objc_getClass(c_string("NSArray").as_ptr()) as Id;
-        let array = retain(msg!(array_class, "arrayWithObject:", characteristic));
+        let array = msg!(
+            msg!(array_class, "alloc"),
+            "initWithObjects:count:",
+            &characteristic as *const Id,
+            1usize
+        );
+        if array == NIL {
+            return Err("could not create owned characteristics array".to_string());
+        }
+        let mut weak_characteristic = WeakObserver::new(characteristic)?;
         let service = new_synthetic_service()?;
         SYNTHETIC_CHARACTERISTICS_ARRAY.with(|slot| slot.set(array));
         let retained_peripheral = retain(peripheral);
@@ -2772,13 +2881,9 @@ fn run_missing_write_characteristic_test() -> Result<(), String> {
         drop(link);
         SYNTHETIC_CHARACTERISTICS_ARRAY.with(|slot| slot.set(NIL));
         objc_release(array);
-        let leaked = objc_loadWeakRetained(&mut weak_characteristic);
-        if leaked != NIL {
-            objc_release(leaked);
-            objc_destroyWeak(&mut weak_characteristic);
+        if weak_characteristic.is_alive() {
             return Err("notify characteristic leaked on missing-write refusal".to_string());
         }
-        objc_destroyWeak(&mut weak_characteristic);
         for object in [peripheral, service, uuid, data] {
             objc_release(object);
         }
@@ -2789,6 +2894,7 @@ fn run_missing_write_characteristic_test() -> Result<(), String> {
 #[cfg(feature = "macos-no-radio-tests")]
 fn run_partial_refusal_ownership_tests() -> Result<(), String> {
     unsafe {
+        let _tls_reset = TestTlsReset;
         let _pool = AutoreleasePool::new()?;
         let request = MacosCoreBluetoothBleOpenRequest {
             device: "partial-refusal-test-device".to_string(),
@@ -2803,34 +2909,24 @@ fn run_partial_refusal_ownership_tests() -> Result<(), String> {
         let object_class = objc_getClass(c_string("NSObject").as_ptr()) as Id;
 
         let service = msg!(object_class, "new");
-        let mut weak_service = NIL;
-        let _ = objc_initWeak(&mut weak_service, service);
+        let mut weak_service = WeakObserver::new(service)?;
         if install_service_if_array_ready(&state, service, NIL).is_some() {
             return Err("service was installed without its required array".to_string());
         }
-        let released_service = objc_loadWeakRetained(&mut weak_service);
-        if released_service != NIL {
-            objc_release(released_service);
-            objc_destroyWeak(&mut weak_service);
+        if weak_service.is_alive() {
             return Err("service refusal did not release its local +1".to_string());
         }
-        objc_destroyWeak(&mut weak_service);
 
         let manager = msg!(object_class, "new");
-        let mut weak_manager = NIL;
-        let _ = objc_initWeak(&mut weak_manager, manager);
+        let mut weak_manager = WeakObserver::new(manager)?;
         let nested_result = state.with_mut(|_| try_install_manager(&state, manager));
         let Some(Err(manager)) = nested_result else {
             return Err("manager installation did not reject a borrow conflict".to_string());
         };
         objc_release(manager);
-        let released_manager = objc_loadWeakRetained(&mut weak_manager);
-        if released_manager != NIL {
-            objc_release(released_manager);
-            objc_destroyWeak(&mut weak_manager);
+        if weak_manager.is_alive() {
             return Err("manager refusal did not release its local +1".to_string());
         }
-        objc_destroyWeak(&mut weak_manager);
         Ok(())
     }
 }
@@ -2838,6 +2934,7 @@ fn run_partial_refusal_ownership_tests() -> Result<(), String> {
 #[cfg(feature = "macos-no-radio-tests")]
 fn run_selected_identity_reentry_test() -> Result<(), String> {
     unsafe {
+        let _tls_reset = TestTlsReset;
         let _pool = AutoreleasePool::new()?;
         let request = MacosCoreBluetoothBleOpenRequest {
             device: "identity-reentry-test-device".to_string(),
@@ -2845,9 +2942,14 @@ fn run_selected_identity_reentry_test() -> Result<(), String> {
             write_characteristic_uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e".to_string(),
             notify_characteristic_uuid: "6e400003-b5a3-f393-e0a9-e50e24dcca9e".to_string(),
         };
-        let state_value =
+        let mut state_value =
             CoreBluetoothState::new(request.clone(), MacosCoreBluetoothTimeouts::default())
                 .map_err(|error| format!("identity test state failed: {error:?}"))?;
+        state_value.notifications = NotificationQueue::new(NotificationQueueLimits {
+            item_bytes: 2,
+            queued_bytes: 2,
+            items: 1,
+        });
         let state = Rc::new(CallbackState::new(state_value));
         let weak_state = Rc::downgrade(&state);
         let registration = CallbackRegistration::new(&state);
@@ -2894,6 +2996,21 @@ fn run_selected_identity_reentry_test() -> Result<(), String> {
             );
         }
 
+        // A one-item queue makes a stranded Pending token observable: if the
+        // stale callback failed to cancel, this valid replacement is rejected.
+        REPLACEMENT_CHARACTERISTIC.with(|slot| slot.set(NIL));
+        dispatch(delegate, selector, peripheral, bytes_replacement, NIL);
+        let delivered = state
+            .with_mut(|value| value.notifications.pop_front())
+            .flatten();
+        if delivered.as_deref() != Some(NESTED_DROP_BYTES.as_slice())
+            || state
+                .with(|value| value.notifications.terminal_error().is_some())
+                .unwrap_or(true)
+        {
+            return Err("stale reservation prevented the next valid notification".to_string());
+        }
+
         let restored = retain(original);
         let old = state
             .with_mut(|value| std::mem::replace(&mut value.notify_characteristic, restored))
@@ -2934,6 +3051,7 @@ fn run_selected_identity_reentry_test() -> Result<(), String> {
 #[cfg(feature = "macos-no-radio-tests")]
 fn run_nested_drop_selector_test() -> Result<(), String> {
     unsafe {
+        let _tls_reset = TestTlsReset;
         let _pool = AutoreleasePool::new()?;
         let request = MacosCoreBluetoothBleOpenRequest {
             device: "nested-drop-test-device".to_string(),
@@ -2987,11 +3105,8 @@ fn run_nested_drop_selector_test() -> Result<(), String> {
         };
         // This zeroing weak slot observes the delegate without adding a
         // strong test-owned reference across the nested Drop.
-        let mut delegate_weak = NIL;
-        if objc_initWeak(&mut delegate_weak, delegate) != delegate {
-            return Err("could not initialize delegate weak observer".to_string());
-        }
-        NESTED_DROP_DELEGATE_WEAK_SLOT.with(|slot| slot.set(&mut delegate_weak));
+        let mut delegate_weak = WeakObserver::new(delegate)?;
+        NESTED_DROP_DELEGATE_WEAK_SLOT.with(|slot| slot.set(delegate_weak.location()));
         NESTED_DROP_STATE.with(|slot| *slot.borrow_mut() = Some(weak.clone()));
         NESTED_DROP_LINK.with(|slot| *slot.borrow_mut() = Some(link));
         drop(owner);
@@ -3019,13 +3134,9 @@ fn run_nested_drop_selector_test() -> Result<(), String> {
         if weak.upgrade().is_some() {
             return Err("callback-local Rc was not released after selector return".to_string());
         }
-        let after_return = objc_loadWeakRetained(&mut delegate_weak);
-        if after_return != NIL {
-            objc_release(after_return);
+        if delegate_weak.is_alive() {
             return Err("delegate remained alive after callback-local release".to_string());
         }
-        NESTED_DROP_DELEGATE_WEAK_SLOT.with(|slot| slot.set(ptr::null_mut()));
-        objc_destroyWeak(&mut delegate_weak);
         NESTED_DROP_STATE.with(|slot| *slot.borrow_mut() = None);
         objc_release(peripheral);
         objc_release(characteristic);
