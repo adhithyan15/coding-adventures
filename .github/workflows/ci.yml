@@ -4801,7 +4801,7 @@ jobs:
           if required not in ("true", "false"):
             raise SystemExit("VOS core Windows required output is missing or malformed")
           if valid != "true":
-            raise SystemExit("VOS core Windows plan selector was malformed; conservative runtime ran but cannot pass")
+            raise SystemExit("VOS core Windows plan selector was malformed; conservative selection cannot pass")
           if not isinstance(packages, list) or any(type(name) is not str or name not in allowed for name in packages):
             raise SystemExit("VOS core Windows selector contains malformed or unknown package IDs")
           if len(packages) != len(set(packages)) or packages != [name for name in allowed if name in packages]:
