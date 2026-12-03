@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`).
+
 ## [0.75.0] — 2026-05-29
 
 **Track K1 — n-variate Hensel bridge in the ``Factor`` handler (PR #5590).**

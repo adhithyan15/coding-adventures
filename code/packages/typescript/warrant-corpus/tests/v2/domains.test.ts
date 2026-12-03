@@ -1,5 +1,5 @@
 /** Domains: descriptor trees, size() and nth() (VER04r section 5.1). */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { KitError } from "../../src/v2/errors.ts";
 import { buildDomain, describeType } from "../../src/v2/domains.ts";
 import { EMPTY_TABLE, type Ty, parseType, readTypeTable } from "../../src/v2/types.ts";
@@ -44,7 +44,7 @@ describe("leaf descriptors", () => {
     expect(toHex(d1.nth(273) as Uint8Array)).toBe("000000");
     expect(toHex(d1.nth(346) as Uint8Array)).toBe("a5".repeat(8));
     const widths = [[0, 1], [1, 256], [2, 16], [3, 64], [4, 16], [5, 19], [32, 100]];
-    for (const [n, size] of widths) expect(build({ d: "bytes_n", n, size }, `Bytes<${n}>`).size, `n=${n}`).toBe(size);
+    for (const [n, size] of widths) expect(build({ d: "bytes_n", n, size }, `Bytes<${n}>`).size).toBe(size);
     const three = build({ d: "bytes_n", n: 3, size: 64 }, "Bytes<3>");
     expect(toHex(three.nth(0) as Uint8Array)).toBe("000000");
     expect(toHex(three.nth(63) as Uint8Array)).toBe("ffffff");

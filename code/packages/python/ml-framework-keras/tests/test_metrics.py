@@ -1,8 +1,8 @@
 """Tests for the metrics module."""
 
-import pytest
 from ml_framework_core import Tensor
 
+from _harness import raises
 from ml_framework_keras.metrics import (
     Accuracy,
     BinaryAccuracy,
@@ -198,28 +198,28 @@ class TestGetMetric:
         assert get_metric(m) is m
 
     def test_unknown_raises(self):
-        with pytest.raises(ValueError, match="Unknown metric"):
+        with raises(ValueError, match="Unknown metric"):
             get_metric("nonexistent")
 
     def test_invalid_type_raises(self):
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             get_metric(42)
 
 
 class TestMetricBase:
     def test_update_state_not_implemented(self):
         m = Metric()
-        with pytest.raises(NotImplementedError):
+        with raises(NotImplementedError):
             m.update_state(Tensor.from_list([1.0]), Tensor.from_list([1.0]))
 
     def test_result_not_implemented(self):
         m = Metric()
-        with pytest.raises(NotImplementedError):
+        with raises(NotImplementedError):
             m.result()
 
     def test_reset_not_implemented(self):
         m = Metric()
-        with pytest.raises(NotImplementedError):
+        with raises(NotImplementedError):
             m.reset_state()
 
     def test_get_config(self):

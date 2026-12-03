@@ -10,7 +10,7 @@
  * must reproduce exactly.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   ecbEncrypt,
   ecbDecrypt,
@@ -24,7 +24,7 @@ import {
   pkcs7Unpad,
   fromHex,
   toHex,
-} from "../src/index";
+} from "../src/index.js";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Shared test data — NIST SP 800-38A, Appendix F
