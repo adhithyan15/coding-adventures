@@ -25,10 +25,16 @@ if REPOSITORY_ROOT is None:
     raise RuntimeError("cannot locate repository root from RESET control script")
 CODE_ROOT = REPOSITORY_ROOT / "code"
 RUST_SOURCE = CODE_ROOT / "packages/rust"
+TOOLS_CANDIDATES = [
+    parent / ".coding-adventures-tools"
+    for parent in REPOSITORY_ROOT.parents
+    if (parent / ".coding-adventures-tools").is_dir()
+]
+TOOLS_ROOT = TOOLS_CANDIDATES[-1] if TOOLS_CANDIDATES else REPOSITORY_ROOT.parent / ".coding-adventures-tools"
 RECEIPT_ROOT = Path(
     os.environ.get(
         "BOARD_VM_CLIENT_RESET_RECEIPT_DIR",
-        str(REPOSITORY_ROOT.parent / ".coding-adventures-tools/receipts/board-vm-client-reset-controls"),
+        str(TOOLS_ROOT / "receipts/board-vm-client-reset-controls"),
     )
 )
 LOCAL_CLOSURE = (
