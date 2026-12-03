@@ -17,3 +17,5 @@ check for ID-shaped strings in benchmark data directories (see
 `benchmark_guard_allowlist.txt`, never an in-file marker). A text-similarity guard is necessary but not
 sufficient: also review for short, high-signal leakage (IDs, gold values,
 per-item descriptions), and give the guard a sabotage test with a planted ID.
+
+A path-less "flag every 24-hex string" rule failed CI on about 80 legitimate files (nonces, Xcode object IDs). Scope ID checks by directory, or by a same-line item word elsewhere, and test the guard on the full tree, not a sparse checkout.

@@ -83,13 +83,23 @@ class ItemIdTests(unittest.TestCase):
     def test_planted_24_hex_id_is_caught(self):
         self.assertTrue(self.flagged(f"prose about {self.OID24} and more."))
 
-    def test_24_hex_is_caught_in_every_file(self):
-        for path in ("code/specs/fixtures/x/cases.json", "code/packages/a/b.py", None):
-            self.assertTrue(g.scan_text(f"item {self.OID24}", {}, path), path)
+    def test_any_24_hex_in_scoped_dir_is_caught(self):
+        for path in ("code/specs/data/adj12-x/a.json", "code/specs/DATA/E2-x/a.md",
+                     "code/specs/data/humanity-run/a.md"):
+            self.assertTrue(g.scan_text(f"value {self.OID24}", {}, path), path)
 
-    def test_24_hex_never_exempt_by_commit_keyword_on_line(self):
-        self.assertTrue(self.flagged(f"answer {self.OID24} see git"))
-        self.assertTrue(self.flagged(f"commit {self.OID24}"))
+    def test_24_hex_outside_data_dirs_needs_item_context(self):
+        other = "code/packages/go/aes/gcm_test.go"
+        self.assertEqual(g.scan_text(f'nonce := "{self.OID24}" // 96-bit IV', {}, other), [])
+        pbx = f"\t\t{self.OID24.upper()} /* Sources */ = {{isa = PBXGroup;}};"
+        self.assertEqual(g.scan_text(pbx, {}, "code/programs/swift/x/x.pbxproj"), [])
+        self.assertTrue(g.scan_text(f"gold answer {self.OID24}", {}, other))
+        self.assertTrue(g.scan_text(f"HLE item_id={self.OID24}", {}, other))
+        self.assertTrue(g.scan_text(f"answer {self.OID24} see git", {}, other))
+        # The item word must be on the SAME line.
+        self.assertEqual(g.scan_text(f"gold\n{self.OID24}\nanswer", {}, other), [])
+        # Word match is a word start: "shape"/"examine" style accidents are limited to prefixes.
+        self.assertEqual(g.scan_text(f"nonce {self.OID24} prefixgold", {}, other), [])
 
     def test_uppercase_and_underscore_forms(self):
         self.assertTrue(self.flagged(f"item {self.OID24.upper()}"))
@@ -132,7 +142,7 @@ class ItemIdTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             (root / "fx").mkdir()
-            (root / "fx" / "a.json").write_text(f'{{"h": "{self.OID24}"}}')
+            (root / "fx" / "a.json").write_text(f'{{"gold": "{self.OID24}"}}')
             self.assertEqual(len(g.scan(root, {})), 1)
             self.assertEqual(g.scan(root, {}, {"fx/a.json"}), [])
             self.assertEqual(len(g.scan(root, {}, {"fx/other.json"})), 1)
@@ -156,7 +166,7 @@ class ItemIdTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             sub = Path(d) / "elsewhere"
             sub.mkdir()
-            (sub / "benchmark_content_guard.py").write_text(f"item {self.OID24}")
+            (sub / "benchmark_content_guard.py").write_text(f"gold {self.OID24}")
             self.assertEqual(len(g.scan(Path(d), {})), 1)
 
     def test_oversize_and_unreadable_files_fail_the_run(self):
@@ -174,7 +184,7 @@ class ItemIdTests(unittest.TestCase):
 
     def test_invalid_utf8_is_decoded_with_replacement(self):
         with tempfile.TemporaryDirectory() as d:
-            (Path(d) / "a.bin.txt").write_bytes(b"\xff\xfe item " + self.OID24.encode())
+            (Path(d) / "a.bin.txt").write_bytes(b"\xff\xfe gold " + self.OID24.encode())
             self.assertEqual(len(g.scan(Path(d), {})), 1)
 
     def test_long_single_line_is_fast(self):
@@ -186,6 +196,16 @@ class ItemIdTests(unittest.TestCase):
         t = time.perf_counter()
         g.scan_text("item " * 40000 + self.OID24, {}, self.BENCH)
         self.assertLess(time.perf_counter() - t, 1.0)
+        t = time.perf_counter()
+        line = " ".join([self.OID24] * 2000) + " exam"
+        self.assertEqual(g.item_id_count(line, False), 2000)
+        self.assertEqual(g.item_id_count(" ".join([self.OID24] * 2000), False), 0)
+        self.assertLess(time.perf_counter() - t, 1.0)
+
+    def test_exam_is_a_word_not_a_prefix(self):
+        other = "code/packages/x/y.py"
+        self.assertEqual(g.scan_text(f"example nonce {self.OID24}", {}, other), [])
+        self.assertTrue(g.scan_text(f"exam {self.OID24}", {}, other))
 
     def test_scan_root_catches_planted_id_in_tree(self):
         with tempfile.TemporaryDirectory() as d:

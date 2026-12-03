@@ -30,8 +30,10 @@ Other rules
 * ITEM_ID_REFS: official item IDs used as item references.  An ID next to a gold
   value or a result row identifies exactly which item a finding is about, so it
   is item-level content: reference items by a one-way hash or a letter.
-  - Any 24-hex string is flagged in EVERY scanned file (fail closed; a git hash
-    is never 24 hex).
+  - Any 24-hex string is flagged inside benchmark data directories; elsewhere
+    only on a line that also has an item word (answer, gold, question, hle,
+    humanity, benchmark, item_id, exam), because nonces and Xcode object IDs
+    are legitimately 24 hex.
   - Inside benchmark data directories (``data/adj<N>*``, ``data/e2-*``,
     ``data/*hle*``, ``*humanity*``, ``*last-exam*``; case-insensitive) any 10-23
     hex token that starts like an ObjectId (``6[2-9a-b]``) and mixes digits and
@@ -107,6 +109,13 @@ _B1 = r"(?![0-9A-Za-z])"
 OID24_RE = re.compile(_B0 + r"[0-9a-f]{24}" + _B1, re.IGNORECASE)
 # 10-23 hex with an ObjectId timestamp prefix (2022-2027), digits AND letters.
 SCOPED_ID_RE = re.compile(_B0 + r"6[2-9ab][0-9a-f]{8,21}" + _B1, re.IGNORECASE)
+# Outside benchmark data directories a 24-hex token is flagged only when the same
+# line talks about benchmark items (crypto nonces, Xcode object IDs and other
+# legitimate 24-hex strings are everywhere in a repository).
+ITEM_WORDS = re.compile(
+    r"(?<![0-9A-Za-z])(?:answer|gold|question|hle|humanity|benchmark|item_?id|exams?(?![0-9A-Za-z]))",
+    re.IGNORECASE,
+)
 COMMIT_CUE = re.compile(r"(?:commit |sha |@|/commit/|merge )$", re.IGNORECASE)
 
 SKIP_SUFFIXES = {
@@ -171,8 +180,28 @@ def _mixed(tok: str) -> bool:
 
 
 def item_id_count(text: str, scoped: bool) -> int:
-    """Count item-ID tokens.  Linear: one regex pass over the whole text."""
-    n = sum(1 for m in OID24_RE.finditer(text) if _mixed(m.group(0)))
+    """Count item-ID tokens.  Linear: one regex pass over the text.
+
+    Scoped (benchmark data directory): every 24-hex ObjectId and every 10-23 hex
+    ObjectId-prefixed run.  Elsewhere: a 24-hex token only on a line that also
+    contains an ITEM_WORDS word.
+    """
+    n = 0
+    line_end = -1  # cache: the item-word verdict for the line holding the last token
+    line_has_word = False
+    for m in OID24_RE.finditer(text):
+        if not _mixed(m.group(0)):
+            continue
+        if scoped:
+            n += 1
+            continue
+        if m.start() > line_end:  # first token of a new line: compute the verdict once
+            start = text.rfind("\n", 0, m.start()) + 1
+            end = text.find("\n", m.end())
+            line_end = len(text) if end < 0 else end
+            line_has_word = bool(ITEM_WORDS.search(text, start, line_end))
+        if line_has_word:
+            n += 1
     if scoped:
         for m in SCOPED_ID_RE.finditer(text):
             tok = m.group(0)
