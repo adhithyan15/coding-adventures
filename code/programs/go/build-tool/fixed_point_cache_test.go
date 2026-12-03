@@ -98,6 +98,7 @@ func ensureBoardVMIRDependencyPackage(t *testing.T, root string) {
 	for _, entry := range []struct{ path, contents string }{
 		{"Cargo.toml", "[package]\nname = \"board-vm-ir\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"},
 		{"BUILD", "# build-tool: deps=rust/warrant-grammar\necho board-vm-ir-cache-probe\n"},
+		{"BUILD_windows", "# build-tool: deps=rust/warrant-grammar\necho board-vm-ir-cache-probe\n"},
 		{"src/lib.rs", "pub fn cache_probe() -> u8 { 1 }\n"},
 	} {
 		path := filepath.Join(packageRoot, filepath.FromSlash(entry.path))
@@ -170,6 +171,47 @@ func ensureBoardVMIRDependencyPackage(t *testing.T, root string) {
 		if err := os.WriteFile(buildPath, []byte("echo synthetic dependency\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestFixedPointSyntheticWindowsFrontKeepsWarrantDependency(t *testing.T) {
+	root, _, _ := writeFixedPointCacheFixture(t)
+	irRoot := filepath.Join(root, "code", "packages", "rust", "board-vm-ir")
+	windowsFront := discovery.GetBuildFileForPlatform(irRoot, "windows")
+	if filepath.Base(windowsFront) != "BUILD_windows" {
+		t.Fatalf("Windows selected build front %q; want BUILD_windows", windowsFront)
+	}
+	content, err := os.ReadFile(windowsFront)
+	if err != nil {
+		t.Fatalf("read selected Windows build front: %v", err)
+	}
+	if strings.Contains(string(content), "synthetic board-vm-ir cache input") {
+		t.Fatalf("Windows selected the unexecutable placeholder instead of a package recipe: %q", content)
+	}
+
+	windowsIR := discovery.Package{
+		Name: "rust/board-vm-ir", Language: "rust", Path: irRoot,
+		BuildCommands: discovery.ReadLines(windowsFront), BuildContent: string(content),
+	}
+	if !reflect.DeepEqual(windowsIR.BuildCommands, []string{"echo board-vm-ir-cache-probe"}) {
+		t.Fatalf("Windows selected commands %q; want the executable cache probe", windowsIR.BuildCommands)
+	}
+	warrantRoot := filepath.Join(root, "code", "packages", "rust", "warrant-grammar")
+	warrantFront := filepath.Join(warrantRoot, "BUILD")
+	warrantContent, err := os.ReadFile(warrantFront)
+	if err != nil {
+		t.Fatalf("read synthetic Warrant provider front: %v", err)
+	}
+	warrant := discovery.Package{
+		Name: "rust/warrant-grammar", Language: "rust", Path: warrantRoot,
+		BuildCommands: discovery.ReadLines(warrantFront), BuildContent: string(warrantContent),
+	}
+	graph, err := resolver.ResolveDependencies([]discovery.Package{warrant, windowsIR})
+	if err != nil {
+		t.Fatalf("resolve Windows synthetic dependency graph: %v", err)
+	}
+	if !graph.HasEdge("rust/warrant-grammar", "rust/board-vm-ir") {
+		t.Fatal("Windows-selected IR front lost its Warrant provider dependency")
 	}
 }
 
