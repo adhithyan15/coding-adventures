@@ -1,8 +1,16 @@
-"""Fail-closed unit checks for the CRC semantic-mutation helper."""
+"""Fail-closed unit and isolated integration tests for the CRC mutant control."""
 from __future__ import annotations
 
 import importlib.util
+import hashlib
+import contextlib
+import io
+import json
+import sys
+import struct
+import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 SCRIPT = Path(__file__).with_name("check_board_vm_crc_mutant.py")
@@ -31,31 +39,172 @@ class MutationHelperTests(unittest.TestCase):
         ]
         complete = "TAP version 14\n1..6\n" + "\n".join(points) + "\n"
         self.assertEqual(MUTANT.semantic_problems(1, complete, ""), [])
-        self.assertTrue(MUTANT.semantic_problems(1, "\n".join(points), ""))  # missing plan
-        self.assertTrue(MUTANT.semantic_problems(1, "1..7\n" + "\n".join(points), ""))  # truncated plan
+        self.assertTrue(MUTANT.semantic_problems(1, "\n".join(points), ""))
+        self.assertTrue(MUTANT.semantic_problems(1, "1..7\n" + "\n".join(points), ""))
         self.assertTrue(MUTANT.semantic_problems(1, "1..1\nBail out!\n", ""))
         self.assertTrue(MUTANT.semantic_problems(101, "", "error: failed to compile"))
-        # A table point in stdout does not let an example failure in stderr pass.
-        self.assertTrue(MUTANT.semantic_problems(1, "1..1\nnot ok 1 - " + MUTANT.EXPECTED_TABLE + "\n", "not ok 5 - " + MUTANT.EXPECTED_EXAMPLE))
+        table_only = "1..1\nnot ok 1 - " + MUTANT.EXPECTED_TABLE + "\n"
+        example_in_stderr = "not ok 5 - " + MUTANT.EXPECTED_EXAMPLE
+        self.assertTrue(MUTANT.semantic_problems(1, table_only, example_in_stderr))
         wrong = complete.replace(MUTANT.EXPECTED_TABLE, MUTANT.EXPECTED_TABLE + "-wrong")
         self.assertTrue(MUTANT.semantic_problems(1, wrong, ""))
 
-    def test_changed_source_hash_is_well_formed_and_required(self) -> None:
-        baseline = "a" * 64
-        mutant = "b" * 64
-        self.assertTrue(MUTANT.distinct_source_hash(mutant, baseline))
-        self.assertFalse(MUTANT.distinct_source_hash(baseline, baseline))
-        self.assertFalse(MUTANT.distinct_source_hash("mutant-sha", baseline))
-        self.assertFalse(MUTANT.distinct_source_hash("g" * 64, baseline))
-        self.assertFalse(MUTANT.distinct_source_hash(None, baseline))
-        self.assertFalse(MUTANT.distinct_source_hash(mutant, "short"))
+    def test_source_framing_matches_pinned_v1_algorithm_and_all_rs_files(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="board-vm-source-hash-") as temp_name:
+            src = Path(temp_name) / "src"
+            (src / "nested").mkdir(parents=True)
+            (src / "z.rs").write_bytes(b"z-source\n")
+            (src / "nested" / "a.rs").write_bytes(b"a-source\n")
+            (src / "ignored.txt").write_bytes(b"not Rust\n")
+            files = [("nested/a.rs", b"a-source\n"), ("z.rs", b"z-source\n")]
+            framed = bytearray(b"warrant-src-v1\0")
+            framed.extend(struct.pack("<Q", len(files)))
+            for name, content in files:
+                path = name.encode("utf-8")
+                framed.extend(struct.pack("<Q", len(path)))
+                framed.extend(path)
+                framed.extend(struct.pack("<Q", len(content)))
+                framed.extend(content)
+            self.assertEqual(MUTANT.source_sha256(src), hashlib.sha256(framed).hexdigest())
 
-    def test_command_uses_argument_vector_and_manifest_path(self) -> None:
-        manifest = Path(r"C:\temp\board-vm\Cargo.toml")
-        self.assertEqual(MUTANT.cargo_argv(manifest), [
-            "cargo", "test", "--offline", "--manifest-path", str(manifest),
-            "--test", "warrant_evidence", "--", "--nocapture",
-        ])
+    def test_manifest_requires_exact_hashes_semantic_rows_and_pinned_cases(self) -> None:
+        baseline = {
+            "schema": "warrant-test-evidence-v1",
+            "warrant_version": "v1",
+            "module": "board_vm_protocol",
+            "spec": MUTANT.SPEC_REL,
+            "spec_sha256": "a" * 64,
+            "source_sha256": "b" * 64,
+            "evidence_seed": "seed-17",
+        }
+        mutant = dict(baseline)
+        mutant["source_sha256"] = "c" * 64
+        mutant["tests"] = [
+            {
+                "id": MUTANT.EXPECTED_TABLE,
+                "kind": "table",
+                "verdict": "fail",
+                "cases": 256,
+                "rows_pinned": 256,
+                "table_sha256": MUTANT.APPROVED_TABLE_SHA256,
+                "failed_rows": 3,
+                "failed_ids": [],  # CI is permitted to redact row IDs.
+            },
+            {
+                "id": MUTANT.EXPECTED_EXAMPLE,
+                "kind": "example",
+                "verdict": "fail",
+                "cases": 1,
+            },
+        ]
+        self.assertEqual(
+            MUTANT.manifest_problems(
+                baseline, mutant, "c" * 64, "a" * 64, {"byte-00", "byte-ff"}
+            ),
+            [],
+        )
+        bad_cases = {**mutant, "tests": [dict(mutant["tests"][0], cases=255), mutant["tests"][1]]}
+        self.assertTrue(MUTANT.manifest_problems(baseline, bad_cases, "c" * 64, "a" * 64, {"byte-00"}))
+        bad_pin = {**mutant, "tests": [dict(mutant["tests"][0], table_sha256="0" * 64), mutant["tests"][1]]}
+        self.assertTrue(MUTANT.manifest_problems(baseline, bad_pin, "c" * 64, "a" * 64, {"byte-00"}))
+        no_failures = {**mutant, "tests": [dict(mutant["tests"][0], failed_rows=0), mutant["tests"][1]]}
+        self.assertTrue(MUTANT.manifest_problems(baseline, no_failures, "c" * 64, "a" * 64, {"byte-00"}))
+        valid_ids = {**mutant, "tests": [dict(mutant["tests"][0], failed_ids=["vectors/crc16_singletons/byte-00"]), mutant["tests"][1]]}
+        self.assertEqual(
+            MUTANT.manifest_problems(
+                baseline, valid_ids, "c" * 64, "a" * 64, {"byte-00", "byte-ff"}
+            ),
+            [],
+        )
+        invalid_ids = {**mutant, "tests": [dict(mutant["tests"][0], failed_ids=["not-a-tfv-key"]), mutant["tests"][1]]}
+        self.assertTrue(MUTANT.manifest_problems(baseline, invalid_ids, "c" * 64, "a" * 64, {"byte-00"}))
+        example_passes = {**mutant, "tests": [mutant["tests"][0], dict(mutant["tests"][1], verdict="pass")]}
+        self.assertTrue(MUTANT.manifest_problems(baseline, example_passes, "c" * 64, "a" * 64, {"byte-00"}))
+        wrong_hash = {**mutant, "source_sha256": "d" * 64}
+        self.assertTrue(MUTANT.manifest_problems(baseline, wrong_hash, "c" * 64, "a" * 64, {"byte-00"}))
+        wrong_spec = {**mutant, "spec_sha256": "e" * 64}
+        self.assertTrue(MUTANT.manifest_problems(baseline, wrong_spec, "c" * 64, "a" * 64, {"byte-00"}))
+        wrong_seed = {**mutant, "evidence_seed": "other"}
+        self.assertTrue(MUTANT.manifest_problems(baseline, wrong_seed, "c" * 64, "a" * 64, {"byte-00"}))
+        duplicate_table = {**mutant, "tests": [mutant["tests"][0], mutant["tests"][0], mutant["tests"][1]]}
+        self.assertTrue(MUTANT.manifest_problems(baseline, duplicate_table, "c" * 64, "a" * 64, {"byte-00"}))
+
+
+    def test_source_tree_rejects_non_directory_and_symlink_components(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="board-vm-source-hash-errors-") as temp_name:
+            root = Path(temp_name)
+            with self.assertRaisesRegex(ValueError, "regular directory"):
+                MUTANT.source_sha256(root / "missing")
+            src = root / "src"
+            src.mkdir()
+            target = root / "target.rs"
+            target.write_text("fn target() {}\n", encoding="utf-8")
+            link = src / "link.rs"
+            try:
+                link.symlink_to(target)
+            except OSError as error:
+                self.skipTest(f"symlink creation unavailable on this host: {error}")
+            with self.assertRaisesRegex(ValueError, "symlink"):
+                MUTANT.source_sha256(src)
+
+    def test_table_key_reader_rejects_duplicate_and_missing_rows(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="board-vm-tfv-keys-") as temp_name:
+            table = Path(temp_name) / "table.tfv"
+            table.write_text("tfv 1\n# test\nrow R2 Ka X00 Kb I1\nrow R2 Ka X01 Kb I2\n", encoding="ascii")
+            with self.assertRaisesRegex(ValueError, "missing or duplicated"):
+                MUTANT._table_keys(table)
+            table.write_text("tfv 1\n# test\nrow R2 Ka X00 Kb I1\n", encoding="ascii")
+            with self.assertRaisesRegex(ValueError, "expected 256 unique"):
+                MUTANT._table_keys(table)
+
+    def test_committed_baseline_and_mutant_preflight_refuse_stale_inputs(self) -> None:
+        crate = Path(__file__).resolve().parents[1] / "packages" / "rust" / "board-vm-protocol"
+        current = json.loads((crate / "evidence" / "test-manifest.json").read_text(encoding="utf-8"))
+        with patch.object(MUTANT, "run_command", return_value=(-1, "", "", "git missing", False)):
+            with self.assertRaisesRegex(RuntimeError, "cannot read committed baseline"):
+                MUTANT._committed_manifest(crate.parents[3])
+        bad_hash = dict(current, source_sha256="short")
+        with patch.object(MUTANT, "_committed_manifest", return_value=bad_hash):
+            ok, detail = MUTANT.run_mutant(crate)
+        self.assertFalse(ok)
+        self.assertIn("64 lowercase hexadecimal", detail)
+        with patch.object(MUTANT, "_committed_manifest", return_value=current), patch.object(
+            MUTANT, "source_sha256", return_value="0" * 64
+        ):
+            ok, detail = MUTANT.run_mutant(crate)
+        self.assertFalse(ok)
+        self.assertIn("differs from committed baseline", detail)
+        stale_spec = dict(current, spec_sha256="0" * 64)
+        with patch.object(MUTANT, "_committed_manifest", return_value=stale_spec), patch.object(
+            MUTANT, "source_sha256", return_value=current["source_sha256"]
+        ):
+            ok, detail = MUTANT.run_mutant(crate)
+        self.assertFalse(ok)
+        self.assertIn("spec_sha256", detail)
+
+    def test_cli_main_requires_check_and_reports_mutation_result(self) -> None:
+        with patch.object(sys, "argv", [str(SCRIPT)]), contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                MUTANT.main()
+        with patch.object(sys, "argv", [str(SCRIPT), "--check"]), patch.object(
+            MUTANT, "run_mutant", return_value=(True, "semantic controls passed")
+        ), contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(MUTANT.main(), 0)
+        self.assertIn("semantic controls passed", output.getvalue())
+        with patch.object(sys, "argv", [str(SCRIPT), "--check"]), patch.object(
+            MUTANT, "run_mutant", return_value=(False, "compile failure rejected")
+        ), contextlib.redirect_stderr(io.StringIO()) as error:
+            self.assertEqual(MUTANT.main(), 1)
+        self.assertIn("compile failure rejected", error.getvalue())
+
+    def test_isolated_real_mutation_passes_and_cleans_owned_temp_root(self) -> None:
+        crate = Path(__file__).resolve().parents[1] / "packages" / "rust" / "board-vm-protocol"
+        with tempfile.TemporaryDirectory(prefix="board-vm-mutant-test-") as parent:
+            ok, detail = MUTANT.run_mutant(crate, temp_parent=Path(parent))
+            self.assertEqual(list(Path(parent).iterdir()), [])
+        self.assertTrue(ok, detail)
+        self.assertIn("independent source framing", detail)
+        self.assertIn("named semantic failures", detail)
 
 
 if __name__ == "__main__":
