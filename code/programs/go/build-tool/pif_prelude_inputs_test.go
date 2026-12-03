@@ -16,6 +16,7 @@ func TestPifPreludeFixtureSelectsGeneratorConsumer(t *testing.T) {
 		{Name: "rust/adl-prelude", Language: "rust"},
 		{Name: "rust/pif-grammar", Language: "rust"},
 		{Name: "rust/warrant-grammar", Language: "rust"},
+		{Name: "unknown/products", Language: "unknown"},
 	}
 	input := "code/specs/data/pif/prelude.pif"
 	if !isPifPreludeInput(input) {

@@ -13,6 +13,7 @@ func TestPifGrammarInputsSelectOnlyTheirConsumer(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "rust/pif-grammar", Language: "rust"},
 		{Name: "rust/warrant-grammar", Language: "rust"},
+		{Name: "unknown/products", Language: "unknown"},
 	}
 	for _, input := range []string{
 		"code/grammars/pif/pif.tokens",
@@ -24,7 +25,7 @@ func TestPifGrammarInputsSelectOnlyTheirConsumer(t *testing.T) {
 			t.Fatalf("missing PIF input: %s", input)
 		}
 		got, err := repositoryInputConsumersForChange([]string{input}, packages, "all")
-		if err != nil || !reflect.DeepEqual(got, map[string]bool{"rust/pif-grammar": true}) {
+		if err != nil || !reflect.DeepEqual(got, withProductsConsumer(input, map[string]bool{"rust/pif-grammar": true})) {
 			t.Fatalf("%s: got %v, err %v", input, got, err)
 		}
 		if _, err := repositoryInputConsumersForChange([]string{input}, packages[1:], "all"); err == nil {

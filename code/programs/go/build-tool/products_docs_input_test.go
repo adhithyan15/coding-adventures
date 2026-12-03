@@ -1,7 +1,11 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
+	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
@@ -65,4 +69,61 @@ func TestProductsDocsPathsAreAccepted(t *testing.T) {
 			t.Errorf("declared path %q is not matched by its predicate", p)
 		}
 	}
+}
+
+// Drift guard: every code/specs/... or code/sites/... path that a product record
+// or prose page names is something the render stage may read, so a change to it
+// must schedule the site. Without this test a new page that quotes a new spec
+// would deploy stale until someone remembered to extend productsDocsPaths.
+//
+// Paths inside the site's own package root are excluded: those select the site
+// as a package, not as a repository-input consumer. Directories (no file
+// extension) are excluded too: records name them as evidence, and the site
+// never reads their contents.
+func TestProductsDataPathsAreRepositoryInputs(t *testing.T) {
+	root := filepath.Join("..", "..", "..", "sites", "products", "data")
+	var files []string
+	for _, pattern := range []string{"*.product", filepath.Join("pages", "*.page")} {
+		matches, err := filepath.Glob(filepath.Join(root, pattern))
+		if err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, matches...)
+	}
+	if len(files) == 0 {
+		t.Fatal("no product or page files found; the test is looking in the wrong place")
+	}
+	ref := regexp.MustCompile(`code/(?:specs|sites)/[A-Za-z0-9._/-]+`)
+	for _, file := range files {
+		body, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range ref.FindAllString(string(body), -1) {
+			path = strings.TrimRight(path, ".-/")
+			if strings.HasPrefix(path, "code/sites/products/") || path == "code/sites/products" {
+				continue
+			}
+			if filepath.Ext(path) == "" {
+				continue
+			}
+			if !isProductsDocsInput(path) {
+				t.Errorf("%s names %q, which is not a products repository input; add it to productsDocsPaths", filepath.Base(file), path)
+			}
+		}
+	}
+}
+
+// withProductsConsumer adds the products site to an expected consumer set when
+// the path is one of its inputs. Several specs and data files are both another
+// package's input and evidence the products site links, so both are selected.
+func withProductsConsumer(path string, want map[string]bool) map[string]bool {
+	out := map[string]bool{}
+	for k, v := range want {
+		out[k] = v
+	}
+	if isProductsDocsInput(path) {
+		out["unknown/products"] = true
+	}
+	return out
 }
