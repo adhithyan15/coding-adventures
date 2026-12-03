@@ -34,10 +34,19 @@ from __future__ import annotations
 
 import io
 import pickle
+import re
 import struct
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from typing import Any, Optional
 
-import pytest
+from coding_adventures_test_bootstrap import (
+    PASS,
+    Ctx,
+    HarnessVerdict,
+    Suite,
+    run_main,
+)
 
 import rpc
 from rpc import (
@@ -56,7 +65,6 @@ from rpc import (
 )
 from rpc.codec import check_codec
 from rpc.framer import check_framer
-
 
 # ===========================================================================
 # Test doubles
@@ -261,7 +269,7 @@ class TestErrors:
         assert "-32700" in r
 
     def test_rpc_decode_error_is_raiseable(self) -> None:
-        with pytest.raises(RpcDecodeError) as exc_info:
+        with _raises(RpcDecodeError) as exc_info:
             raise RpcDecodeError(PARSE_ERROR, "fail")
         assert exc_info.value.code == PARSE_ERROR
 
@@ -296,14 +304,14 @@ class TestMockCodec:
 
     def test_fail_decode_raises(self) -> None:
         codec = MockCodec(fail_decode=True)
-        with pytest.raises(RpcDecodeError):
+        with _raises(RpcDecodeError):
             codec.decode(b"garbage")
 
     def test_fail_decode_recovers(self) -> None:
         """After a single failure, the codec should work normally again."""
         codec = MockCodec(fail_decode=True)
         msg = RpcNotification(method="x")
-        with pytest.raises(RpcDecodeError):
+        with _raises(RpcDecodeError):
             codec.decode(codec.encode(msg))
         # Second call should succeed.
         assert codec.decode(codec.encode(msg)) == msg
@@ -643,14 +651,14 @@ class TestRpcClient:
         read_buf = frames_to_buf(codec.encode(err))
         client: RpcClient = RpcClient(codec, MockFramer(read_buf, io.BytesIO()))
 
-        with pytest.raises(RpcRemoteError) as exc_info:
+        with _raises(RpcRemoteError) as exc_info:
             client.request("unknown")
         assert exc_info.value.error.code == METHOD_NOT_FOUND
 
     def test_request_raises_connection_error_on_eof(self) -> None:
         codec = MockCodec()
         client: RpcClient = RpcClient(codec, MockFramer(io.BytesIO(), io.BytesIO()))
-        with pytest.raises(ConnectionError):
+        with _raises(ConnectionError):
             client.request("anything")
 
     # --- notify() ---
@@ -784,7 +792,7 @@ class TestRpcClient:
         read_buf = frames_to_buf(codec.encode(err))
         client: RpcClient = RpcClient(codec, MockFramer(read_buf, io.BytesIO()))
 
-        with pytest.raises(RpcRemoteError) as exc_info:
+        with _raises(RpcRemoteError) as exc_info:
             client.request("boom")
         exc = exc_info.value
         assert exc.error.code == INTERNAL_ERROR
@@ -970,3 +978,67 @@ class TestPublicApi:
         ]
         for name in expected:
             assert hasattr(rpc, name), f"rpc.{name} is missing from public API"
+
+
+class _ExcInfo[ExcT: BaseException]:
+    """Minimal exception holder mimicking ``pytest.ExceptionInfo``."""
+
+    def __init__(self) -> None:
+        self._value: ExcT | None = None
+
+    @property
+    def value(self) -> ExcT:
+        assert self._value is not None
+        return self._value
+
+
+@contextmanager
+def _raises[ExcT: BaseException](
+    exc_type: type[ExcT],
+    match: str | None = None,
+) -> Iterator[_ExcInfo[ExcT]]:
+    """Assert that the block raises ``exc_type`` (optionally matching regex)."""
+    info: _ExcInfo[ExcT] = _ExcInfo()
+    try:
+        yield info
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        info._value = exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all rpc tests into a deterministic ``Suite``."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("Test") and isinstance(obj, type):
+            for method_name, member in obj.__dict__.items():
+                if method_name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, m: str = method_name) -> None:
+                        getattr(cls(), m)()
+
+                    suite.add(f"{obj.__name__}.{method_name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))
+

@@ -2,7 +2,7 @@
 Tests for the RESP2 encoder functions.
 """
 
-import pytest
+from _harness import raises
 
 from resp_protocol import (
     RespError,
@@ -29,11 +29,11 @@ class TestEncodeSimpleString:
         assert encode_simple_string("") == b"+\r\n"
 
     def test_rejects_carriage_return(self) -> None:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             encode_simple_string("foo\rbar")
 
     def test_rejects_newline(self) -> None:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             encode_simple_string("foo\nbar")
 
     def test_unicode(self) -> None:
@@ -164,11 +164,11 @@ class TestEncode:
         assert encode(-5) == b":-5\r\n"
 
     def test_unknown_type_raises(self) -> None:
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             encode(3.14)
 
     def test_unknown_type_dict_raises(self) -> None:
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             encode({"key": "value"})
 
     def test_str_unicode(self) -> None:

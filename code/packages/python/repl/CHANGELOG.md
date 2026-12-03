@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.1.0] - Unreleased
 
+### Changed
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_repl.py`).
+
 ### Added
 - `Language` abstract base class — pluggable evaluator interface with four
   possible return values: `("ok", str)`, `("ok", None)`, `("error", str)`,

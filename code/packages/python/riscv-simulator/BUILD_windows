@@ -1,8 +1,2 @@
-uv venv --quiet --clear
-uv pip install --no-deps -e ../logic-gates --quiet
-uv pip install --no-deps -e ../arithmetic --quiet
-uv pip install --no-deps -e ../cpu-simulator --quiet
-uv pip install --no-deps -e ../simulator-protocol --quiet
-uv pip install --no-deps -e .[dev] --quiet
-uv pip install pytest pytest-cov ruff mypy --quiet
-uv run --no-project python -m pytest tests/ -v
+REM # build-tool: deps=python/logic-gates,python/arithmetic,python/cpu-simulator,python/simulator-protocol
+set PYTHONPATH=src;..\test-bootstrap\src;..\logic-gates\src;..\arithmetic\src;..\cpu-simulator\src;..\simulator-protocol\src&& python tests\run_tests.py

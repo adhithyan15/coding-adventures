@@ -2,7 +2,7 @@
 Tests for the RESP2 decoder: decode(), decode_all(), and RespDecoder.
 """
 
-import pytest
+from _harness import raises
 
 from resp_protocol import (
     RespDecodeError,
@@ -98,7 +98,7 @@ class TestDecodeInteger:
         assert consumed == 0
 
     def test_invalid_integer(self) -> None:
-        with pytest.raises(RespDecodeError):
+        with raises(RespDecodeError):
             decode(b":abc\r\n")
 
 
@@ -143,17 +143,17 @@ class TestDecodeBulkString:
         assert consumed == 0
 
     def test_invalid_length(self) -> None:
-        with pytest.raises(RespDecodeError):
+        with raises(RespDecodeError):
             decode(b"$abc\r\n")
 
     def test_negative_invalid_length(self) -> None:
-        with pytest.raises(RespDecodeError):
+        with raises(RespDecodeError):
             decode(b"$-5\r\n")
 
     def test_missing_trailing_crlf(self) -> None:
         # Manually craft a corrupt bulk string with wrong trailing bytes
         # to exercise the guard on line 168 of decoder.py
-        with pytest.raises(RespDecodeError):
+        with raises(RespDecodeError):
             decode(b"$3\r\nfooXX")
 
 
@@ -203,11 +203,11 @@ class TestDecodeArray:
         assert consumed == 0
 
     def test_invalid_count(self) -> None:
-        with pytest.raises(RespDecodeError):
+        with raises(RespDecodeError):
             decode(b"*abc\r\n")
 
     def test_negative_invalid_count(self) -> None:
-        with pytest.raises(RespDecodeError):
+        with raises(RespDecodeError):
             decode(b"*-5\r\n")
 
 
@@ -309,7 +309,7 @@ class TestRespDecoder:
 
     def test_get_message_raises_when_empty(self) -> None:
         dec = RespDecoder()
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             dec.get_message()
 
     def test_multiple_messages_in_one_feed(self) -> None:
