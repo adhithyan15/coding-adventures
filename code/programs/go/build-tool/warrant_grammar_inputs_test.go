@@ -15,6 +15,7 @@ import (
 func TestWarrantGrammarInputsSelectOnlyTheirConsumer(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "rust/warrant-grammar", Language: "rust"},
+		{Name: "python/warrant-oracle", Language: "python"},
 		{Name: "rust/ct-compare", Language: "rust"},
 		{Name: "rust/test-bootstrap", Language: "rust"},
 		{Name: "dart/test-bootstrap", Language: "dart"},
@@ -56,17 +57,22 @@ func TestWarrantGrammarInputsSelectOnlyTheirConsumer(t *testing.T) {
 			t.Fatalf("missing Warrant input: %s", input)
 		}
 		want := map[string]bool{"rust/warrant-grammar": true}
-		missingConsumerPackages := packages[1:]
 		if input == "code/scripts/warrant_negctl.py" {
-			// The TS mutant controller shares this exact process-tree supervisor.
+			// The CRC oracle and TS mutant controller share this process supervisor.
+			want["python/warrant-oracle"] = true
 			want["typescript/board-vm-client"] = true
-			missingConsumerPackages = append([]discovery.Package(nil), packages[1:]...)
 		}
 		got, err := repositoryInputConsumersForChange([]string{input}, packages, "all")
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("%s: got %v, err %v", input, got, err)
 		}
-		if _, err := repositoryInputConsumersForChange([]string{input}, missingConsumerPackages, "all"); err == nil {
+		withoutSelectedConsumers := make([]discovery.Package, 0, len(packages)-len(want))
+		for _, pkg := range packages {
+			if !want[pkg.Name] {
+				withoutSelectedConsumers = append(withoutSelectedConsumers, pkg)
+			}
+		}
+		if _, err := repositoryInputConsumersForChange([]string{input}, withoutSelectedConsumers, "all"); err == nil {
 			t.Fatal("missing Warrant consumer must fail closed")
 		}
 		if got, err := repositoryInputConsumersForChange([]string{input}, packages, "go"); err != nil || len(got) != 0 {
@@ -575,12 +581,12 @@ func TestWarrantDocumentGlobAgreesWithPredicate(t *testing.T) {
 	}
 }
 
-// WD-HARN1c: warrant_negctl.py is called by adopter BUILD lines but is not an
-// adopter's own input: editing it must run its tests (warrant-grammar) and no
-// adopter, or the first rule tweak would rebuild lzw, hash-functions, ...
-func TestNegativeControlCheckerSelectsOnlyItsTestHome(t *testing.T) {
+// WD-HARN1c: warrant_negctl.py is the grammar test home and is also used by the
+// CRC oracle for bounded generator controls. It must not rebuild unrelated lanes.
+func TestNegativeControlCheckerSelectsDeclaredConsumers(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "rust/warrant-grammar", Language: "rust"},
+		{Name: "python/warrant-oracle", Language: "python"},
 		{Name: "rust/lzw", Language: "rust"},
 		{Name: "rust/wasm-leb128", Language: "rust"},
 		{Name: "rust/hash-functions", Language: "rust"},
@@ -595,6 +601,7 @@ func TestNegativeControlCheckerSelectsOnlyItsTestHome(t *testing.T) {
 		want := map[string]bool{"rust/warrant-grammar": true}
 		if input == "code/scripts/warrant_negctl.py" {
 			want["typescript/board-vm-client"] = true
+			want["python/warrant-oracle"] = true
 		}
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("%s: got %v, err %v", input, got, err)
