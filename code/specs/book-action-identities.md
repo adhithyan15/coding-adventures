@@ -26,3 +26,11 @@ aliases, comments and shell text. Wire the guard into the existing early Books
 checks and path filters. No live GitHub lookup is required by CI or unit tests;
 online ref/runtime verification belongs to deliberate pin updates. Keep all
 publishing writes gated on the existing trusted main/source/artifact checks.
+
+Scalar bodies are indented relative to their actual mapping key, including a
+key written after a sequence dash (`- name: |`). A subsequent sibling `uses`
+at that key's column must be checked. Cover multiline step names as well as
+shell bodies, ordinary and folded/chomped/explicit-indent scalar headers,
+extra spaces after a dash, and indentless sequences. Preserve literal `uses:`
+text inside the scalar while counting its real sibling action. Reject malformed
+scalar headers rather than guessing where their bodies end.
