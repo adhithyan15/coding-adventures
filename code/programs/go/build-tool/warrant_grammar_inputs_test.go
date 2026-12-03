@@ -34,6 +34,7 @@ func TestWarrantGrammarInputsSelectOnlyTheirConsumer(t *testing.T) {
 		{Name: "fsharp/test-bootstrap", Language: "fsharp"},
 		{Name: "ocaml/test-bootstrap", Language: "ocaml"},
 		{Name: "rust/ca-assurance-report", Language: "rust"},
+		{Name: "typescript/board-vm-client", Language: "typescript"},
 	}
 	for _, input := range []string{
 		"code/grammars/warrant/warrant.tokens",
@@ -54,11 +55,18 @@ func TestWarrantGrammarInputsSelectOnlyTheirConsumer(t *testing.T) {
 		if !isWarrantGrammarInput(input) {
 			t.Fatalf("missing Warrant input: %s", input)
 		}
+		want := map[string]bool{"rust/warrant-grammar": true}
+		missingConsumerPackages := packages[1:]
+		if input == "code/scripts/warrant_negctl.py" {
+			// The TS mutant controller shares this exact process-tree supervisor.
+			want["typescript/board-vm-client"] = true
+			missingConsumerPackages = append([]discovery.Package(nil), packages[1:]...)
+		}
 		got, err := repositoryInputConsumersForChange([]string{input}, packages, "all")
-		if err != nil || !reflect.DeepEqual(got, map[string]bool{"rust/warrant-grammar": true}) {
+		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("%s: got %v, err %v", input, got, err)
 		}
-		if _, err := repositoryInputConsumersForChange([]string{input}, packages[1:], "all"); err == nil {
+		if _, err := repositoryInputConsumersForChange([]string{input}, missingConsumerPackages, "all"); err == nil {
 			t.Fatal("missing Warrant consumer must fail closed")
 		}
 		if got, err := repositoryInputConsumersForChange([]string{input}, packages, "go"); err != nil || len(got) != 0 {
@@ -577,13 +585,18 @@ func TestNegativeControlCheckerSelectsOnlyItsTestHome(t *testing.T) {
 		{Name: "rust/wasm-leb128", Language: "rust"},
 		{Name: "rust/hash-functions", Language: "rust"},
 		{Name: "typescript/test-bootstrap", Language: "typescript"},
+		{Name: "typescript/board-vm-client", Language: "typescript"},
 	}
 	for _, input := range []string{
 		"code/scripts/warrant_negctl.py",
 		"code/scripts/tests/test_warrant_negctl.py",
 	} {
 		got, err := repositoryInputConsumersForChange([]string{input}, packages, "all")
-		if err != nil || !reflect.DeepEqual(got, map[string]bool{"rust/warrant-grammar": true}) {
+		want := map[string]bool{"rust/warrant-grammar": true}
+		if input == "code/scripts/warrant_negctl.py" {
+			want["typescript/board-vm-client"] = true
+		}
+		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("%s: got %v, err %v", input, got, err)
 		}
 	}
