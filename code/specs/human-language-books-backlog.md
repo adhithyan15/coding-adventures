@@ -16,6 +16,10 @@ cannot stand in for required qualified-human evidence.
 
 ## Selection and delivery cycle
 
+Current user constraint (session started 2026-12-02 Pacific): CI is backlogged.
+Prepare and verify work in local worktrees. Do not push, create PRs, trigger
+hosted runs or publish until the user says CI is ready again.
+
 Continue the user's loop: re-read current main/open PRs and the canonical
 machine completion planner; maintain one active owned PR; select a bounded
 highest-priority ready item; commit its spec before code; implement and validate;
@@ -63,11 +67,13 @@ Reconciled against GitHub and main on 2026-12-02 (Pacific):
   The reviewed final head `5e45cdbc11f0ebd9e3313817835afd12da74989f` has a successful
   check rollup (11 success, 25 skipped). The issue checklists still need to be
   reconciled to the delivered scope; do not implement that same repair again.
-- **Next P0:** native-reader isolation #20405. Its BS01 merge prerequisite is
-  now satisfied. The issue records prepared unpublished implementation and
-  local all-book/figure acceptance; inspect and reuse that work before
-  starting another implementation. TeX input policy does not complete the
-  native toolchain's filesystem boundary.
+- **Prepared locally:** native-reader isolation #20405 (`73b6695085`), static
+  SVG recognition (`453ac4c4c5`) and action identities (`ff2d0ba53b`, both
+  #12754). The recorded unpublished `5ae42ed9` could not be recovered from
+  local Git, GitHub or accessible chat metadata; the user does not know its
+  location. These are fresh implementations and do not inherit that old
+  branch's claimed all-book/pixel-comparison evidence. Native controls and
+  corpus SVG checks pass; final-head all-book/hosted acceptance remains pending.
 - **Delivered performance slice:** #20447 merged as
   `63f2c00cd1a98e8533e7f84c1410daa4f0121566`, avoiding unused narration
   rendering and retained corpus ASTs. Its final head also has a successful
@@ -77,3 +83,27 @@ Reconciled against GitHub and main on 2026-12-02 (Pacific):
 These deliveries do not establish broader curriculum attainment, qualified
 language review or book-only learner effectiveness. The remaining security
 queue and exact current planner still govern subsequent selection.
+
+## Current local curriculum/tooling slices
+
+Branch `codex/local-books-curriculum` retains separate spec/implementation
+commits for future focused PRs; none is delivered merely by being listed here.
+
+- #20448 (`928c0787aa`): human review is dispatched only for the exact
+  structurally complete, teaching-eligible mock IDs. The real planner retains
+  all 252 missing human-artifact slots, with seven ready human-review items
+  and 18 blocked human-review portions; these are not participant counts.
+- #20430 (`cc45e0771c`): both font declaration consumers share a bounded
+  forward-only scanner. All 23 font/wrapper inventories retain their baseline;
+  unmeasured referenced font coverage remains visible.
+- #20462 (`a9840f51bc`): both script-pace policy fields are now validated and
+  measured separately from glyph exposure. The one annotated Punjabi witness
+  teaches three signs against the one-sign budget, explicitly as recognition.
+  The 63,268-lesson corpus retains 1,791 unmeasured script/writing segments
+  across all 23 tracks. Missing declarations are not empty-list credit.
+
+Native filesystem checks currently use Linux Bubblewrap, TeX Live and Inkscape.
+This environment lacks the system `bidi.sty` dependency, so affected books and
+the bilingual layout control cannot pass here yet. The remaining corpus build
+is running locally; no all-23/final-head success is claimed. Zero-warning
+baselines, independent review, human evidence and publication checks remain.
