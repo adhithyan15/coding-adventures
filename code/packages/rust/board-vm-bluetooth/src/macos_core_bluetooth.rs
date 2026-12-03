@@ -933,6 +933,18 @@ mod tests {
         assert!(timeouts.poll_ms > 0);
     }
 
+    unsafe fn dispatch_value_update(delegate: Id, peripheral: Id, characteristic: Id, error: Id) {
+        let send: unsafe extern "C" fn(Id, Sel, Id, Id, Id) =
+            std::mem::transmute(objc_msgSend as *const ());
+        send(
+            delegate,
+            sel("peripheral:didUpdateValueForCharacteristic:error:"),
+            peripheral,
+            characteristic,
+            error,
+        );
+    }
+
     #[test]
     fn registered_value_selector_checks_identity_and_uses_bounded_queue() {
         unsafe {
@@ -954,7 +966,21 @@ mod tests {
             let ns_object_class = objc_getClass(c_string("NSObject").as_ptr()) as Id;
             let peripheral = msg!(ns_object_class, "new");
             let wrong_peripheral = msg!(ns_object_class, "new");
-            let foreign_error = msg!(ns_object_class, "new");
+            let ns_string_class = objc_getClass(c_string("NSString").as_ptr()) as Id;
+            let error_domain = CString::new("BVMS50SyntheticError").unwrap();
+            let domain = msg!(
+                ns_string_class,
+                "stringWithUTF8String:",
+                error_domain.as_ptr()
+            );
+            let error_class = objc_getClass(c_string("NSError").as_ptr()) as Id;
+            let foreign_error = msg!(
+                error_class,
+                "errorWithDomain:code:userInfo:",
+                domain,
+                1usize,
+                NIL
+            );
             let notify_uuid =
                 core_bluetooth_uuid(&state.request.notify_characteristic_uuid).unwrap();
             let data = retain(ns_data_with_bytes(&[0x31, 0x32]).unwrap());
@@ -964,7 +990,7 @@ mod tests {
                 msg!(characteristic_class, "alloc"),
                 "initWithType:properties:value:permissions:",
                 notify_uuid,
-                0x10usize,
+                0x02usize,
                 data,
                 1usize
             );
@@ -972,7 +998,7 @@ mod tests {
                 msg!(characteristic_class, "alloc"),
                 "initWithType:properties:value:permissions:",
                 notify_uuid,
-                0x10usize,
+                0x02usize,
                 data,
                 1usize
             );
@@ -984,53 +1010,23 @@ mod tests {
             let delegate = create_delegate(state.as_mut() as *mut CoreBluetoothState).unwrap();
 
             // Dispatch by selector without holding a Rust borrow of `state`.
-            msg!(
-                delegate,
-                "peripheral:didUpdateValueForCharacteristic:error:",
-                peripheral,
-                wrong_characteristic,
-                foreign_error
-            );
-            msg!(
-                delegate,
-                "peripheral:didUpdateValueForCharacteristic:error:",
-                wrong_peripheral,
-                characteristic,
-                foreign_error
-            );
+            dispatch_value_update(delegate, peripheral, wrong_characteristic, foreign_error);
+            dispatch_value_update(delegate, wrong_peripheral, characteristic, foreign_error);
             assert!(!state.notifications.has_items());
             assert!(state.error_message.is_none());
 
-            msg!(
-                delegate,
-                "peripheral:didUpdateValueForCharacteristic:error:",
-                peripheral,
-                characteristic,
-                NIL
-            );
+            dispatch_value_update(delegate, peripheral, characteristic, NIL);
             assert!(state.notifications.has_items());
 
             // The next selected value crosses the aggregate budget. It latches
             // the typed error and clears the previously queued notification.
-            msg!(
-                delegate,
-                "peripheral:didUpdateValueForCharacteristic:error:",
-                peripheral,
-                characteristic,
-                NIL
-            );
+            dispatch_value_update(delegate, peripheral, characteristic, NIL);
             assert_eq!(
                 state.notifications.terminal_error(),
                 Some(BluetoothTransportError::FrameTooLarge)
             );
             assert!(!state.notifications.has_items());
-            msg!(
-                delegate,
-                "peripheral:didUpdateValueForCharacteristic:error:",
-                peripheral,
-                characteristic,
-                foreign_error
-            );
+            dispatch_value_update(delegate, peripheral, characteristic, foreign_error);
             assert!(state.error_message.is_none());
 
             assert!(matches!(

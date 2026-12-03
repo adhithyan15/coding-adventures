@@ -1,11 +1,11 @@
 use crate::BluetoothTransportError;
 use std::collections::VecDeque;
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", test))]
 pub(crate) const MAX_NOTIFICATION_BYTES: usize = 4096;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", test))]
 pub(crate) const MAX_QUEUED_NOTIFICATION_BYTES: usize = 4096;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", test))]
 pub(crate) const MAX_QUEUED_NOTIFICATION_ITEMS: usize = 4096;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -16,7 +16,7 @@ pub(crate) struct NotificationQueueLimits {
 }
 
 impl NotificationQueueLimits {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", test))]
     pub(crate) const PRODUCTION: Self = Self {
         item_bytes: MAX_NOTIFICATION_BYTES,
         queued_bytes: MAX_QUEUED_NOTIFICATION_BYTES,
@@ -230,5 +230,41 @@ mod tests {
         assert_eq!(calls.get(), 1);
         assert_eq!(queue.queued_items(), 0);
         assert_eq!(queue.queued_bytes(), 0);
+    }
+
+    #[test]
+    fn production_limits_preserve_one_frame_and_worst_case_fragmentation() {
+        let mut whole_frame = NotificationQueue::new(NotificationQueueLimits::PRODUCTION);
+        let calls = Cell::new(0);
+        let frame = vec![0x5a; MAX_NOTIFICATION_BYTES];
+        whole_frame
+            .admit_with(frame.len(), counted_copy(&calls, &frame))
+            .unwrap();
+        assert_eq!(calls.get(), 1);
+        assert_eq!(whole_frame.pop_front(), Some(frame));
+
+        let mut one_byte_chunks = NotificationQueue::new(NotificationQueueLimits::PRODUCTION);
+        for index in 0..MAX_QUEUED_NOTIFICATION_ITEMS {
+            let byte = index as u8;
+            one_byte_chunks.admit_with(1, || Some(vec![byte])).unwrap();
+        }
+        assert_eq!(one_byte_chunks.queued_items(), 4096);
+        assert_eq!(one_byte_chunks.queued_bytes(), 4096);
+        for index in 0..MAX_QUEUED_NOTIFICATION_ITEMS {
+            assert_eq!(one_byte_chunks.pop_front(), Some(vec![index as u8]));
+        }
+        assert_eq!(one_byte_chunks.queued_items(), 0);
+
+        let mut empty_flood = NotificationQueue::new(NotificationQueueLimits::PRODUCTION);
+        for _ in 0..MAX_QUEUED_NOTIFICATION_ITEMS {
+            empty_flood
+                .admit_with(0, || panic!("empty notification copied"))
+                .unwrap();
+        }
+        assert_eq!(
+            empty_flood.admit_with(0, || panic!("overflow copied")),
+            Err(BluetoothTransportError::FrameTooLarge)
+        );
+        assert_eq!(empty_flood.queued_items(), 0);
     }
 }
