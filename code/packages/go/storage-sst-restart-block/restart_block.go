@@ -82,14 +82,18 @@ func encodedSize(entries []Entry, restartInterval int) (int, int, error) {
 		}
 		unshared := len(entry.Key) - shared
 		valueLength := len(entry.Value)
-		entrySize := varint32Size(uint32(shared)) + varint32Size(uint32(unshared)) +
-			varint32Size(uint32(valueLength)) + unshared + valueLength
+		entrySize := encodedEntrySize(shared, unshared, valueLength)
 		if entrySize > MaxBlockBytes-size {
 			return 0, 0, ErrBlockTooLarge
 		}
 		size += entrySize
 	}
 	return size, restartCount, nil
+}
+
+func encodedEntrySize(shared, suffixLength, valueLength int) int {
+	return varint32Size(uint32(shared)) + varint32Size(uint32(suffixLength)) +
+		varint32Size(uint32(valueLength)) + suffixLength + valueLength
 }
 
 func commonPrefix(left, right []byte) int {

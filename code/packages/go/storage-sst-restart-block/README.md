@@ -30,5 +30,13 @@ read one block concurrently. The zero `Block` is an empty block. Decoding
 reconstructs only one prior key at a time, rather than retaining all expanded
 keys in memory.
 
+`NewBuilder` admits a restart interval and `Add` appends entries in supplied
+order. The builder retains packed entry bytes and a detached copy of only the
+last key. An append that exceeds the entry or byte bound leaves the prior
+builder unchanged. `Snapshot` emits a detached complete block and can be called
+repeatedly. The zero builder can snapshot the canonical empty block, but `Add`
+requires an interval set by `NewBuilder`. Builders are single-owner and are not
+safe for concurrent mutation.
+
 Run `sh BUILD` for native tests, coverage, race checks, and vet. The Windows
 recipe is `sh BUILD_windows`.

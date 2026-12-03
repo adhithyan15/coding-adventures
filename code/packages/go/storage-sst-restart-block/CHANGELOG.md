@@ -13,3 +13,6 @@
 - Added validated opening and independent sequential cursors for uncompressed
   restart blocks. Opening checks the complete footer and entry stream and owns
   the encoded bytes. Cursor results own their key and value bytes.
+- Added an incremental bounded builder that retains packed entry bytes and the
+  most recent key, preserves its state on refused appends, and snapshots the
+  same wire format as `Encode`.
