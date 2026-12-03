@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # Do not chain a dependency-presence probe to a test command that ignores its result
 
 A diagnostic command printed that a fresh worktree had no `node_modules`, but
