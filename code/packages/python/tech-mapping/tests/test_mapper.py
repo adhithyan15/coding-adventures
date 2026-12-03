@@ -1,15 +1,22 @@
 """Tests for tech-mapping."""
 
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from gate_netlist_format import (
     Direction,
     Instance,
     Level,
     Module,
     Net,
-    NetSlice,
     Netlist,
+    NetSlice,
     Port,
 )
+
 from tech_mapping import DEFAULT_MAP, TechMapper, map_to_stdcell, push_bubbles
 
 
@@ -279,3 +286,34 @@ def test_4bit_adder_mapping_smoke():
     assert sum(1 for t in types if t == "or2_1") == 4
     assert mapped.level == Level.STDCELL
     assert report.unmapped == []
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all tech-mapping tests into one deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("Test") and isinstance(obj, type):
+            for method_name, member in obj.__dict__.items():
+                if method_name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, m: str = method_name) -> None:
+                        getattr(cls(), m)()
+
+                    suite.add(f"{obj.__name__}.{method_name}", _wrap(_call))
+        elif name.startswith("test_") and callable(obj):
+            suite.add(name, _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

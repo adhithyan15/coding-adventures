@@ -11,7 +11,7 @@ search.
 
 from __future__ import annotations
 
-import pytest
+import _harness as pytest
 from conftest import SPECS, adopter_bytes
 
 from coding_adventures_warrant_oracle import ast as A
