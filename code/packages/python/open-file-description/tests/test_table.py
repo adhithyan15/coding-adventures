@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import inspect
 import itertools
-from collections.abc import Callable
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from typing import Any
 
-import pytest
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 import open_file_description.table as table_module
 from open_file_description import OpenFileDescriptionError, OpenFileDescriptionTable
@@ -61,15 +64,6 @@ def test_dup2_replacement_self_and_close_last_reference() -> None:
     assert table.snapshot()["descriptions"] == []
 
 
-@pytest.mark.parametrize(
-    ("operation", "error"),
-    [
-        ({"kind": "table.create", "pid": True}, "E_INVALID_REQUEST"),
-        ({"kind": "table.create", "pid": 1, "extra": 1}, "E_INVALID_REQUEST"),
-        ({"kind": "advance", "pid": 1, "fd": 0, "bytes": 1.5}, "E_INVALID_REQUEST"),
-        ({"kind": "table.clone", "parentPid": 9, "childPid": 9}, "E_TABLE_UNKNOWN"),
-    ],
-)
 def test_invalid_request_and_semantic_failures_are_atomic(
     operation: dict[str, object], error: str
 ) -> None:
@@ -141,19 +135,10 @@ def test_offset_overflow_is_atomic_and_zero_advance_is_recorded() -> None:
     assert table.snapshot() == before
 
 
-@pytest.mark.parametrize(
-    "config",
-    [
-        None,
-        {"maxTables": 0, "maxDescriptorsPerTable": 1, "maxOpenDescriptions": 1},
-        {"maxTables": 1, "maxDescriptorsPerTable": 1.0, "maxOpenDescriptions": 1},
-        {"maxTables": 1, "maxDescriptorsPerTable": 1, "maxOpenDescriptions": 65},
-    ],
-)
 def test_constructor_checks_exact_config_shape_and_range(
     config: dict[str, object] | None,
 ) -> None:
-    with pytest.raises(OpenFileDescriptionError, match="E_INVALID_CONFIG"):
+    with _raises(OpenFileDescriptionError, match="E_INVALID_CONFIG"):
         OpenFileDescriptionTable(config)
 
 
@@ -174,23 +159,12 @@ def test_json_shape_limits_and_unsupported_values_reject_without_mutation() -> N
     assert table.snapshot() == before
 
 
-@pytest.mark.parametrize(
-    "mutate",
-    [
-        lambda state: state.update(version=True),
-        lambda state: state.update(config={"maxTables": 1}),
-        lambda state: state.update(nextDescriptionId=0),
-        lambda state: state.update(tables={}),
-        lambda state: state.update(descriptions=[{"bad": 1}]),
-        lambda state: state.update(history={}),
-    ],
-)
 def test_restore_rejects_malformed_envelopes(
     mutate: Callable[[dict[str, Any]], None],
 ) -> None:
     state = make_table().snapshot()
     mutate(state)
-    with pytest.raises(OpenFileDescriptionError, match="E_INVALID_SNAPSHOT"):
+    with _raises(OpenFileDescriptionError, match="E_INVALID_SNAPSHOT"):
         OpenFileDescriptionTable.restore(state)
 
 
@@ -208,15 +182,6 @@ def test_snapshot_is_detached_and_restore_continues_exactly() -> None:
     assert restored.snapshot() == table.snapshot()
 
 
-@pytest.mark.parametrize(
-    "mutate",
-    [
-        lambda state: state.update(debug=True),
-        lambda state: state.update(nextDescriptionId=2),
-        lambda state: state["tables"].append({"pid": 4, "bindings": []}),
-        lambda state: state["history"].append({"kind": "unknown"}),
-    ],
-)
 def test_restore_rejects_noncanonical_or_impossible_snapshots(
     mutate: Callable[[dict[str, Any]], None],
 ) -> None:
@@ -224,7 +189,7 @@ def test_restore_rejects_noncanonical_or_impossible_snapshots(
     ok(table, {"kind": "table.create", "pid": 4})
     snapshot = table.snapshot()
     mutate(snapshot)
-    with pytest.raises(OpenFileDescriptionError, match="E_INVALID_SNAPSHOT"):
+    with _raises(OpenFileDescriptionError, match="E_INVALID_SNAPSHOT"):
         OpenFileDescriptionTable.restore(snapshot)
 
 
@@ -307,14 +272,121 @@ def test_string_units_count_bmp_astral_and_lone_surrogates() -> None:
     assert table_module._string_units("A\U0001f600" + chr(0xD800)) == 4
 
 
-def test_json_string_unit_limit_rejects_oversized_values_and_keys(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(table_module, "MAX_JSON_STRING_UNITS", 3)
-    assert table_module._fits_json("ABC")
-    assert table_module._fits_json("\U0001f600")
-    assert table_module._fits_json(chr(0xD800))
-    assert not table_module._fits_json("AB\U0001f600")
-    assert not table_module._fits_json("ABCD")
-    assert table_module._fits_json({"A\U0001f600": None})
-    assert not table_module._fits_json({"AB\U0001f600": None})
+def test_json_string_unit_limit_rejects_oversized_values_and_keys() -> None:
+    prev = table_module.MAX_JSON_STRING_UNITS
+    table_module.MAX_JSON_STRING_UNITS = 3
+    try:
+        assert table_module._fits_json("ABC")
+        assert table_module._fits_json("\U0001f600")
+        assert table_module._fits_json(chr(0xD800))
+        assert not table_module._fits_json("AB\U0001f600")
+        assert not table_module._fits_json("ABCD")
+        assert table_module._fits_json({"A\U0001f600": None})
+        assert not table_module._fits_json({"AB\U0001f600": None})
+    finally:
+        table_module.MAX_JSON_STRING_UNITS = prev
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all open-file-description tests into one deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if (
+            name.startswith("test_")
+            and callable(obj)
+            and not inspect.signature(obj).parameters
+        ):
+            suite.add(name, _wrap(obj))
+
+    invalid_cases: list[tuple[dict[str, object], str]] = [
+        ({"kind": "table.create", "pid": True}, "E_INVALID_REQUEST"),
+        ({"kind": "table.create", "pid": 1, "extra": 1}, "E_INVALID_REQUEST"),
+        ({"kind": "advance", "pid": 1, "fd": 0, "bytes": 1.5}, "E_INVALID_REQUEST"),
+        ({"kind": "table.clone", "parentPid": 9, "childPid": 9}, "E_TABLE_UNKNOWN"),
+    ]
+    for idx, (op, err) in enumerate(invalid_cases):
+        suite.add(
+            f"test_invalid_request_and_semantic_failures_are_atomic/{idx}",
+            _wrap(
+                lambda o=op, e=err: (
+                    test_invalid_request_and_semantic_failures_are_atomic(o, e)
+                )
+            ),
+        )
+
+    config_cases: list[dict[str, object] | None] = [
+        None,
+        {"maxTables": 0, "maxDescriptorsPerTable": 1, "maxOpenDescriptions": 1},
+        {"maxTables": 1, "maxDescriptorsPerTable": 1.0, "maxOpenDescriptions": 1},
+        {"maxTables": 1, "maxDescriptorsPerTable": 1, "maxOpenDescriptions": 65},
+    ]
+    for idx, cfg in enumerate(config_cases):
+        suite.add(
+            f"test_constructor_checks_exact_config_shape_and_range/{idx}",
+            _wrap(
+                lambda c=cfg: test_constructor_checks_exact_config_shape_and_range(c)
+            ),
+        )
+
+    malformed_cases: list[Callable[[dict[str, Any]], None]] = [
+        lambda state: state.update(version=True),
+        lambda state: state.update(config={"maxTables": 1}),
+        lambda state: state.update(nextDescriptionId=0),
+        lambda state: state.update(tables={}),
+        lambda state: state.update(descriptions=[{"bad": 1}]),
+        lambda state: state.update(history={}),
+    ]
+    for idx, mut in enumerate(malformed_cases):
+        suite.add(
+            f"test_restore_rejects_malformed_envelopes/{idx}",
+            _wrap(lambda m=mut: test_restore_rejects_malformed_envelopes(m)),
+        )
+
+    noncanon_cases: list[Callable[[dict[str, Any]], None]] = [
+        lambda state: state.update(debug=True),
+        lambda state: state.update(nextDescriptionId=2),
+        lambda state: state["tables"].append({"pid": 4, "bindings": []}),
+        lambda state: state["history"].append({"kind": "unknown"}),
+    ]
+    for idx, mut in enumerate(noncanon_cases):
+        suite.add(
+            f"test_restore_rejects_noncanonical_or_impossible_snapshots/{idx}",
+            _wrap(
+                lambda m=mut: (
+                    test_restore_rejects_noncanonical_or_impossible_snapshots(m)
+                )
+            ),
+        )
+
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

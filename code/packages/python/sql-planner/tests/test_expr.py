@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 
 from sql_planner.expr import (
     AggFunc,
@@ -39,7 +39,7 @@ class TestLiteralEquality:
 
     def test_frozen(self) -> None:
         lit = Literal(value=42)
-        with pytest.raises(Exception):  # noqa: B017 — FrozenInstanceError
+        with raises(Exception):  # noqa: B017 — FrozenInstanceError
             lit.value = 99  # type: ignore[misc]
 
 
@@ -62,11 +62,11 @@ class TestFuncArg:
         assert a.star is False
 
     def test_both_rejected(self) -> None:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             FuncArg(star=True, value=Literal(value=1))
 
     def test_neither_rejected(self) -> None:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             FuncArg()
 
 

@@ -5,7 +5,7 @@
  * descriptor) and runs the stage against a real temp directory.
  */
 
-import { afterEach, beforeEach, describe, it, expect } from "vitest";
+import { afterEach, beforeEach, describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -75,7 +75,7 @@ describe("sourceFs — stage shape", () => {
   });
 
   it("publishes external filesystem state", () => {
-    expect(sourceFs.externalState).toBeTypeOf("function");
+    expect(typeof sourceFs.externalState).toBe("function");
   });
 });
 
@@ -90,11 +90,11 @@ describe("sourceFs — running", () => {
       path: string; bytes: Uint8Array; mimeType: string | null;
       identity: string; revision: string; providerMeta: Record<string, unknown>;
     }>;
-    expect(sources[0]!.path).toMatch(/\.md$/);
+    expect(/\.md$/.test(sources[0]!.path)).toBe(true);
     expect(sources[0]!.mimeType).toBe("text/markdown");
     expect(sources[0]!.bytes).toBeInstanceOf(Uint8Array);
-    expect(sources[0]!.identity).toMatch(/^[0-9a-f]{8}-/);
-    expect(sources[0]!.revision).toMatch(/^blake2b:/);
+    expect(/^[0-9a-f]{8}-/.test(sources[0]!.identity)).toBe(true);
+    expect(/^blake2b:/.test(sources[0]!.revision)).toBe(true);
     expect(typeof sources[0]!.providerMeta.mtimeMs).toBe("number");
     expect(typeof sources[0]!.providerMeta.sizeBytes).toBe("number");
   });
@@ -134,15 +134,29 @@ describe("sourceFs — running", () => {
   });
 
   it("rejects empty glob", async () => {
-    await expect(
-      runAndCollect({ glob: "", root }),
-    ).rejects.toThrow(/non-empty/);
+    let caught: unknown;
+    let threw = false;
+    try {
+      await runAndCollect({ glob: "", root });
+    } catch (err) {
+      threw = true;
+      caught = err;
+    }
+    expect(threw).toBe(true);
+    expect(/non-empty/.test(caught instanceof Error ? caught.message : String(caught))).toBe(true);
   });
 
   it("rejects unsupported glob patterns (delegates to walker)", async () => {
-    await expect(
-      runAndCollect({ glob: "*.md" as never, root }),
-    ).rejects.toThrow(/not supported/);
+    let caught: unknown;
+    let threw = false;
+    try {
+      await runAndCollect({ glob: "*.md" as never, root });
+    } catch (err) {
+      threw = true;
+      caught = err;
+    }
+    expect(threw).toBe(true);
+    expect(/not supported/.test(caught instanceof Error ? caught.message : String(caught))).toBe(true);
   });
 
   it("default root falls back to process.cwd()", async () => {
@@ -170,9 +184,13 @@ describe("sourceFs — running", () => {
     const ctx = { ...makeCtx(), cancellation: cs.token };
     cs.cancel("test");
     const iter = sourceFs.run(undefined as never, { glob: "**/*.md", root }, ctx) as AsyncIterable<unknown>;
-    await expect((async () => {
+    let threw = false;
+    try {
       for await (const _ of iter) { void _; }
-    })()).rejects.toThrow();
+    } catch {
+      threw = true;
+    }
+    expect(threw).toBe(true);
   });
 
   it("publishes a sorted deterministic manifest and runs from the same snapshot", async () => {
@@ -184,7 +202,7 @@ describe("sourceFs — running", () => {
     const manifest = await sourceFs.externalState!(config, ctx);
 
     expect(manifest.version).toBe(1);
-    expect(manifest.revision).toMatch(/^blake2b:[0-9a-f]{64}$/);
+    expect(/^blake2b:[0-9a-f]{64}$/.test(manifest.revision)).toBe(true);
     expect(manifest.entries.map(entry => entry.locator)).toEqual([
       "a/a.md",
       "z.md",

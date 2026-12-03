@@ -1,3 +1,5 @@
+npm ci --prefix ../../../packages/typescript/test-bootstrap --silent
+npm run build --prefix ../../../packages/typescript/test-bootstrap
 cd ../../../packages/typescript/logic-gates && npm ci --quiet
 cd ../../../packages/typescript/transistors && npm ci --quiet
 cd ../../../packages/typescript/pixel-container && npm ci --quiet

@@ -1,15 +1,14 @@
 """Tests for RuntimeInstance and device discovery."""
 
-import pytest
-from device_simulator import NvidiaGPU, AppleANE, AmdGPU, GoogleTPU, IntelGPU
+from device_simulator import AmdGPU, AppleANE, GoogleTPU, IntelGPU, NvidiaGPU
 
 from compute_runtime import (
-    RuntimeInstance,
-    PhysicalDevice,
-    LogicalDevice,
     DeviceType,
-    QueueType,
+    LogicalDevice,
     MemoryType,
+    PhysicalDevice,
+    QueueType,
+    RuntimeInstance,
 )
 
 

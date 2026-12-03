@@ -116,7 +116,7 @@ Property bags use JSON-like scalar values (`string | number | boolean | null`). 
 ## Running Tests
 
 ```bash
-npx vitest run --coverage
+npm test
 ```
 
-Tests require 80%+ line coverage (enforced by vitest configuration).
+Tests require 80%+ line coverage (enforced by `node --test --experimental-test-coverage`).

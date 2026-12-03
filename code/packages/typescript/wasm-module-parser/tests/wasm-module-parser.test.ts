@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { VERSION } from "../src/index.js";
 
 describe("wasm-module-parser", () => {

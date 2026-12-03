@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import type { DerLimits } from "@coding-adventures/der-tlv";
 import { Asn1Cursor, Asn1Decoder, Asn1Element, type Asn1Limits } from "@coding-adventures/der-asn1";
 import {

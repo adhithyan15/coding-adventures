@@ -9,56 +9,73 @@
 
 package com.codingadventures.trig
 
+import com.codingadventures.testbootstrapkt.l0.BootstrapAssertionError
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
 import java.nio.file.Files
 import java.nio.file.Paths
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
-class ConstantsTest {
+private fun loadManifest(): String = String(
+    Files.readAllBytes(Paths.get("../../../specs/fixtures/trig-reference-v1/manifest.json")),
+    Charsets.UTF_8,
+)
 
-    private val manifest: String = String(
-        Files.readAllBytes(Paths.get("../../../specs/fixtures/trig-reference-v1/manifest.json")),
-        Charsets.UTF_8,
-    )
+private fun manifestConstant(manifest: String, name: String): Long {
+    val c = Regex("\"$name\": \"([0-9a-f]{16})\"").find(manifest)
+        ?: throw BootstrapAssertionError("manifest constant $name missing")
+    return java.lang.Long.parseUnsignedLong(c.groupValues[1], 16)
+}
 
-    private fun manifestConstant(name: String): Long {
-        val c = Regex("\"$name\": \"([0-9a-f]{16})\"").find(manifest)
-        assertTrue(c != null, "manifest constant $name")
-        return java.lang.Long.parseUnsignedLong(c.groupValues[1], 16)
-    }
-
-    @Test
-    fun constantsMatchTheManifest() {
-        assertEquals(manifestConstant("PI"), Trig.PI.toRawBits())
-        assertEquals(manifestConstant("TWO_PI"), Trig.TWO_PI.toRawBits())
-        assertEquals(manifestConstant("HALF_PI"), Trig.HALF_PI.toRawBits())
-        assertEquals(manifestConstant("INV_PIO2"), Trig.INV_PIO2.toRawBits())
+internal fun registerConstantsTests(suite: Suite) {
+    suite.add("trig/constants/constants_match_the_manifest") {
+        val manifest = loadManifest()
+        expect(Trig.PI.toRawBits()).toBe(manifestConstant(manifest, "PI"))
+        expect(Trig.TWO_PI.toRawBits()).toBe(manifestConstant(manifest, "TWO_PI"))
+        expect(Trig.HALF_PI.toRawBits()).toBe(manifestConstant(manifest, "HALF_PI"))
+        expect(Trig.INV_PIO2.toRawBits()).toBe(manifestConstant(manifest, "INV_PIO2"))
         for (i in 0 until 5) {
-            assertEquals(manifestConstant("PIO2_${i + 1}"), Trig.PIO2[i].toRawBits(), "PIO2_${i + 1}")
+            val expected = manifestConstant(manifest, "PIO2_${i + 1}")
+            val actual = Trig.PIO2[i].toRawBits()
+            if (actual != expected) {
+                throw BootstrapAssertionError("PIO2_${i + 1}: expected $expected, got $actual")
+            }
         }
-        assertEquals(manifestConstant("MAGIC"), Trig.MAGIC.toRawBits())
-        assertEquals(manifestConstant("LIMIT"), Trig.LIMIT.toRawBits())
-        assertEquals(manifestConstant("TINY"), Trig.TINY.toRawBits())
-        for (n in 1..9) assertEquals(manifestConstant("S$n"), Trig.S[n].toRawBits(), "S$n")
-        for (n in 2..9) assertEquals(manifestConstant("C$n"), Trig.C[n].toRawBits(), "C$n")
-        assertEquals(manifestConstant("RAD_PER_DEG"), Trig.RAD_PER_DEG.toRawBits())
-        assertEquals(manifestConstant("DEG_PER_RAD"), Trig.DEG_PER_RAD.toRawBits())
+        expect(Trig.MAGIC.toRawBits()).toBe(manifestConstant(manifest, "MAGIC"))
+        expect(Trig.LIMIT.toRawBits()).toBe(manifestConstant(manifest, "LIMIT"))
+        expect(Trig.TINY.toRawBits()).toBe(manifestConstant(manifest, "TINY"))
+        for (n in 1..9) {
+            val expected = manifestConstant(manifest, "S$n")
+            val actual = Trig.S[n].toRawBits()
+            if (actual != expected) {
+                throw BootstrapAssertionError("S$n: expected $expected, got $actual")
+            }
+        }
+        for (n in 2..9) {
+            val expected = manifestConstant(manifest, "C$n")
+            val actual = Trig.C[n].toRawBits()
+            if (actual != expected) {
+                throw BootstrapAssertionError("C$n: expected $expected, got $actual")
+            }
+        }
+        expect(Trig.RAD_PER_DEG.toRawBits()).toBe(manifestConstant(manifest, "RAD_PER_DEG"))
+        expect(Trig.DEG_PER_RAD.toRawBits()).toBe(manifestConstant(manifest, "DEG_PER_RAD"))
+        Verdict.PASS
     }
 
     /** Decimal literals the source still writes parse to the pinned bit patterns. */
-    @Test
-    fun decimalLiteralsHaveThePinnedBits() {
-        assertEquals(0x3CD203AF9EE75616L, 1e-15.toRawBits())     // tan pole threshold, sqrt tolerance
-        assertEquals(0x7FE1CCF385EBC8A0L, 1.0e308.toRawBits())   // tan pole sentinel
-        assertEquals(0x3C670EF54646D497L, 1e-17.toRawBits())     // atan series cut-off
-        assertEquals(0x01A56E1FC2F8F359L, 1e-300.toRawBits())    // sqrt subnormal floor
-        assertEquals(0x3E40000000000000L, 7.450580596923828e-9.toRawBits()) // 2^-27
+    suite.add("trig/constants/decimal_literals_have_the_pinned_bits") {
+        expect(1e-15.toRawBits()).toBe(0x3CD203AF9EE75616L) // tan pole threshold, sqrt tolerance
+        expect(1.0e308.toRawBits()).toBe(0x7FE1CCF385EBC8A0L) // tan pole sentinel
+        expect(1e-17.toRawBits()).toBe(0x3C670EF54646D497L) // atan series cut-off
+        expect(1e-300.toRawBits()).toBe(0x01A56E1FC2F8F359L) // sqrt subnormal floor
+        expect(7.450580596923828e-9.toRawBits()).toBe(0x3E40000000000000L) // 2^-27
+        Verdict.PASS
     }
 
-    @Test
-    fun degreeConstantsEqualTheDivisions() {
-        assertEquals(Trig.RAD_PER_DEG, Trig.PI / 180.0)
-        assertEquals(Trig.DEG_PER_RAD, 180.0 / Trig.PI)
+    suite.add("trig/constants/degree_constants_equal_the_divisions") {
+        expect(Trig.RAD_PER_DEG).toBe(Trig.PI / 180.0)
+        expect(Trig.DEG_PER_RAD).toBe(180.0 / Trig.PI)
+        Verdict.PASS
     }
 }

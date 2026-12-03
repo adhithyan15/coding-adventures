@@ -1,5 +1,7 @@
 # ADJ93 — Opus-spider + Haiku-reason: does a better spider fix Haiku? (the CAS division-of-labor test)
 
+> **Item text removed 2026-12** because the source dataset's terms do not permit redistribution; re-fetch by ID from the official release to reproduce. Removed here: raw per-item run files and item/gold text. Aggregates, analysis code and our own findings are kept. See `code/specs/data/BENCHMARK-CONTENT-POLICY.md`. Scripts that need the removed files read them from the directory named by an environment variable (`ADJ99_EXTERNAL_DIR` / `E2_EXTERNAL_DIR`) and exit with a clear message when it is absent.
+
 Hypothesis: in open-book mode, if a *better spider* (Opus doing retrieval + source→IR decomposition)
 lets *Haiku* reason its way to the answer, then the expensive model's job is one-time source
 digestion into the CAS and the cheap model does the repeated reasoning — strengthening the CAS case.
