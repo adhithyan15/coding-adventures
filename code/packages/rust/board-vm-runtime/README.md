@@ -22,6 +22,7 @@ and HAL-refusal domains are described in `../../../specs/BVM03-board-vm-rust-run
 Fuzzing remains deferred.
 
 Branch offsets use checked arithmetic from the instruction pointer after each
-branch. `run_module` and `run_module_slice` validate branch targets before
-execution so the runtime follows the same boundary and end-of-code rules as the
-IR validator.
+branch. `run_module` and `run_module_slice` validate branch targets, including
+instruction boundaries, before execution. Raw `run_code` and `run_code_slice`
+reject executed targets outside the slice, but leave complete instruction
+boundary validation to the module APIs.

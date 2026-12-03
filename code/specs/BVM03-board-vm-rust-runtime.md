@@ -93,6 +93,16 @@ stack: [Value; max_stack_values]
 handles: [HandleSlot; max_handles]
 ```
 
+`run_module` and `run_module_slice` validate the complete instruction stream,
+including branch targets landing on instruction boundaries, before execution.
+`run_code` and `run_code_slice` accept raw byte slices and do not perform that
+full validation scan. When an executed branch computes a target beyond the
+slice, or its arithmetic underflows or overflows, raw-slice execution must
+return `RuntimeErrorKind::InvalidBytecode`. A target equal to the slice length
+remains valid and ends execution. Raw-slice execution does not prevalidate
+untaken branch targets and does not promise to reject a target inside an
+operand; callers that need those checks use the module APIs.
+
 Boards with a heap may opt into dynamic buffers later, but tests must cover the
 fixed-buffer path.
 
@@ -494,12 +504,20 @@ The package-level validation record includes these concrete domains:
   three-byte code-length ULEB, code, one-byte empty constant-length ULEB). The
   old signed intermediate overflows with 16-bit overflow checks; wrapping
   arithmetic rejects after producing a negative target that is clamped to 0.
+  Also verify raw `run_code_slice` rejects the executed target of `[0x30, 0x7f]`
+  in a two-byte slice and the `next_ip = 32,755`, `+127` legal-size model as
+  `InvalidBytecode`. A raw conditional branch with a false condition and
+  out-of-slice target is rejected when taken; the same branch with a true
+  condition is not evaluated and may continue. These raw-slice cases check
+  arithmetic and slice bounds only, not instruction-boundary validation.
   The expected behavior is rejection as out of bounds, not a wrong branch
   acceptance. State explicitly that these tests are a finite arithmetic model
   and source-level regression, not execution on native 16-bit hardware, an
   exhaustive proof for arbitrary `usize` widths, or a claim about a deployed
-  board profile. The runtime and IR validator must agree on valid, end-of-code,
-  and out-of-bounds branch targets.
+  board profile. Module APIs and the IR validator must agree on valid,
+  end-of-code, and out-of-bounds branch targets; the raw runtime must reject
+  executed underflow and out-of-slice targets while leaving full boundary
+  validation to the module APIs.
 - **Stack values and operands:** check empty-stack underflow, stack-capacity
   overflow, and wrong-type operands for each public value kind consumed by an
   instruction. Check byte-buffer offsets and lengths at empty, one-byte,
