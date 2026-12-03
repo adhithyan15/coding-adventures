@@ -8,11 +8,14 @@ import (
 )
 
 // The landing page reads code/sites/data/portfolio-stats.json from outside its
-// package root, so a change to that file alone must schedule the page (and no
-// dependents), and an unrelated sibling file must not.
+// package root, so a change to that file alone must schedule the page. The
+// products site renders the same statistics, so it is scheduled too; nothing
+// else is. A sibling data file the landing page does not read must not
+// schedule it.
 func TestLandingPortfolioStatsSelectsLandingPage(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "unknown/landing-page", Language: "unknown"},
+		{Name: "unknown/products", Language: "unknown"},
 		{Name: "unknown/blog", Language: "unknown"},
 	}
 	got, err := repositoryInputConsumersForChange(
@@ -20,7 +23,7 @@ func TestLandingPortfolioStatsSelectsLandingPage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := map[string]bool{"unknown/landing-page": true}; !reflect.DeepEqual(got, want) {
+	if want := map[string]bool{"unknown/landing-page": true, "unknown/products": true}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
 	got, err = repositoryInputConsumersForChange(
@@ -28,7 +31,9 @@ func TestLandingPortfolioStatsSelectsLandingPage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 0 {
+	// The products site does read ci-time-series.json (stats.ts), so only the
+	// landing page must stay unselected here.
+	if got["unknown/landing-page"] {
 		t.Fatalf("ci-time-series.json must not select the landing page, got %v", got)
 	}
 	for _, p := range landingPortfolioStatsPaths {

@@ -12,6 +12,7 @@ import (
 func TestProductsDocsInputsSelectProductsSite(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "unknown/products", Language: "unknown"},
+		{Name: "unknown/landing-page", Language: "unknown"},
 		{Name: "unknown/blog", Language: "unknown"},
 	}
 	selects := map[string]bool{
