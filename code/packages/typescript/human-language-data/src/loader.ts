@@ -588,6 +588,8 @@ export function loadChapterPolicy(root = defaultCurriculumRoot()): ChapterPolicy
     ["maxLinearisableTableColumns", false],
     ["maxNewGlyphsPerLesson", false],
     ["maxNewScriptSystemsPerLesson", false],
+    ["maxNewLettersPerScriptSegment", false],
+    ["minLessonsBetweenScriptSegments", false],
   ];
   for (const [key, required] of budgets) {
     const value = policy[key];

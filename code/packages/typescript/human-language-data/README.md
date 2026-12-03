@@ -269,6 +269,8 @@ the discovery mechanism; it has no hand-maintained index, manifest, or aggregate
 | `gentle-ramp-retirement.ts` | rejects resurrection of retired generated snapshots | ⛔ (fs) |
 | `report.ts` | deterministic duration, prerequisite, book, schema, and modality gap report | ✅ |
 | `lesson-budgets.ts` | explicit idiom, sense, and culture-claim budget measurement | ✅ |
+| `script-pace.ts` | declared sign instruction, spacing and exact unmeasured segment debt | ✅ |
+| `lesson-order.ts` | shared chapter/sequence/ID order for continuity and both script measurements | ✅ |
 | `loader.ts` | reads the curriculum off disk | ⛔ (fs) |
 
 The raw delivery view and public narration splitter share one bracket walk.

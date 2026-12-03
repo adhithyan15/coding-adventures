@@ -851,6 +851,12 @@ export function renderCurriculumGapReport(report: CurriculumGapReport): string {
             (report.ramp.script.summary.steepestLesson
               ? `; steepest ${report.ramp.script.summary.steepestLesson.lessonId} at ${report.ramp.script.summary.steepestLesson.glyphs}`
               : ""),
+          `script instruction pace: ${report.ramp.scriptPace.summary.unitViolations} unit-budget violations; ` +
+            `${report.ramp.scriptPace.summary.spacingViolations} spacing violations; ` +
+            `${report.ramp.scriptPace.summary.unmeasuredSegments} unmeasured script/writing segments across ` +
+            `${report.ramp.scriptPace.summary.unmeasuredTracks} unmeasured tracks (declared-segment scope; ` +
+            `unit limit ${report.ramp.scriptPace.policy.maxNewLettersPerScriptSegment ?? "unmeasured"}, ` +
+            `spacing ${report.ramp.scriptPace.policy.minLessonsBetweenScriptSegments ?? "unmeasured"})`,
           `cousin layer: ${report.ramp.script.summary.lessonsWithForeignScript} lessons show another script ` +
             `(max ${report.ramp.script.summary.maxForeignGlyphsInALesson} glyphs) — context, never charged to the budget`,
         ]

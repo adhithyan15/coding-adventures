@@ -414,6 +414,7 @@ export {
   type ScriptSystemViolation,
   type TrackScriptRamp,
 } from "./ramp.js";
+export { measureScriptPace, type ScriptPaceReport, type ScriptPaceLesson, type ScriptInstructionStage } from "./script-pace.js";
 export {
   measureContinuity,
   REINFORCEMENT_WINDOWS,
