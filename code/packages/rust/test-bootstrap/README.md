@@ -32,7 +32,7 @@ It is the first step of the [VER26](../../../specs/VER26-ct-compare-pilot.md)
 | `tfv`     | A strict parser for TFV v1, the line format corpora travel in, and TF01 deep equality |
 | `verdict` | The pure core: `deep_equal` and `error_is`, returning `Pass` or `Fail(failure_id, message)` |
 | `prng`    | SplitMix64, FNV-1a 64, an unbiased bounded draw, the run shuffle, per-test sub-seeds |
-| `run`     | `Suite`, seeded shuffled runs, panic isolation, TAP v14 output, `--seed`, `--sabotage` |
+| `run`     | `Suite`, seeded shuffled runs, panic isolation, TAP v14 output, `--seed`, `--sabotage`, optional preterminal finalizer |
 | `pbt`     | Level 2 property-based testing engine (VER05): generators, integrated shrinking, closed PBT vocabulary |
 | `fuzz`    | Level 2 coverage-guided fuzz engine (VER06): mutators, 65,536-bit bitmap, power schedule, crash deduplication |
 | `bench`   | Level 5 microbenchmark harness (VER07): warmup/calibration, robust statistics, deterministic cost counters, budgets |
@@ -47,6 +47,18 @@ Rust files or 8,192 total entries, more than 64 MiB of Rust source in total,
 files above the existing 8 MiB limit, or nesting deeper than 32 directories.
 These limits are applied while collecting files, before the frame is
 allocated, so consumers can hash and inspect one bounded snapshot.
+
+## Evidence manifest paths
+
+`manifest::write` checks every existing parent before creating the missing
+directories one at a time, rejects symlinks and Windows reparse points in the
+parent chain or final entry, and keeps its same-directory atomic rename.
+`manifest::validate_regular_file` applies the same static checks before a
+consumer reads a manifest. `manifest::remove_if_present` removes only a
+regular final file, never creates parents, and treats a missing parent or file
+as success. These checks catch links already present during validation; they
+do not claim to prevent another process from swapping a directory between
+validation and use.
 
 ## Usage
 
@@ -70,6 +82,13 @@ fn main() {
     std::process::exit(run::main(&suite));
 }
 ```
+
+`main_recorded_with_preterminal` is an explicit alternative for a harness that
+must finish bounded cleanup before its last TAP result. Its callback runs once
+before the terminal result; an error leaves the TAP plan incomplete and skips
+the evidence `finish` callback. An opt-in protocol bailout also returns an
+error instead of a partial successful result. The default `main_recorded` path
+has no hook and retains its existing output.
 
 ```text
 $ cargo test --test conformance -- --seed 7

@@ -14,7 +14,7 @@
  *   in action payloads to match what the middleware expects.
  */
 
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "./test-utils.js";
 import { createPersistenceMiddleware } from "../persistence.js";
 import type { AppState } from "../reducer.js";
 import type { Task, Project } from "../types.js";

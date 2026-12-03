@@ -2,7 +2,7 @@
 // Source SHA-256: efd6c3a85a0c1d0676c31bf709d7c3d7eb5f4aef6b31ac2f904ebad6d76ad02c
 // Do not edit by hand.
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { bruteForce, decrypt, encrypt } from "../src/index.js";
 
 describe("generated classical-cipher Scytale fixtures", () => {

@@ -358,18 +358,20 @@ def _render_dart(cases: list[dict[str, Any]], digest: str) -> str:
         case_id = _dart_string(case["id"])
         input_text = _dart_string(case["input"]["text"])
         expected = _dart_string(case["expected"]["text"])
-        one_line = f"      (id: {case_id}, input: {input_text}, expected: {expected}),"
+        one_line = (
+            f"        (id: {case_id}, input: {input_text}, expected: {expected}),"
+        )
         if len(one_line) <= 80:
             rendered_rows.append(one_line)
         else:
             rendered_rows.append(
                 "\n".join(
                     (
-                        "      (",
-                        f"        id: {case_id},",
-                        f"        input: {input_text},",
-                        f"        expected: {expected},",
-                        "      ),",
+                        "        (",
+                        f"          id: {case_id},",
+                        f"          input: {input_text},",
+                        f"          expected: {expected},",
+                        "        ),",
                     )
                 )
             )
@@ -377,24 +379,26 @@ def _render_dart(cases: list[dict[str, Any]], digest: str) -> str:
     return (
         _header("//", digest, cases)
         + """
-import 'package:coding_adventures_atbash_cipher/atbash_cipher.dart';
-import 'package:test/test.dart';
+import 'dart:io';
 
-void main() {
-  test('executes complete normative Atbash objects', () {
-    final cases = <({String id, String input, String expected})>[
+import 'package:coding_adventures_atbash_cipher/atbash_cipher.dart';
+import 'package:coding_adventures_test_bootstrap/test_bootstrap.dart';
+
+Future<void> main(List<String> args) async {
+  final suite = Suite()
+    ..add('classical_ciphers_v1/executes-complete-normative-atbash-objects',
+        (_) {
+      final cases = <({String id, String input, String expected})>[
 """
         + rows
         + """
-    ];
-    for (final fixtureCase in cases) {
-      expect(
-        encrypt(fixtureCase.input),
-        fixtureCase.expected,
-        reason: fixtureCase.id,
-      );
-    }
-  });
+      ];
+      for (final fixtureCase in cases) {
+        expect(encrypt(fixtureCase.input)).toBe(fixtureCase.expected);
+      }
+      return const Pass();
+    });
+  exitCode = await runMain(suite, args);
 }
 """
     )
@@ -815,7 +819,7 @@ def _render_typescript(cases: list[dict[str, Any]], digest: str) -> str:
     return (
         _header("//", digest, cases)
         + """
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { encrypt } from "../src/index.js";
 
 const s = (...codePoints: number[]): string => String.fromCodePoint(...codePoints);
@@ -828,7 +832,7 @@ describe("classical-ciphers-v1 Atbash", () => {
         + """
     ];
     for (const fixtureCase of cases) {
-      expect(encrypt(fixtureCase.input), fixtureCase.id).toBe(fixtureCase.expected);
+      expect(encrypt(fixtureCase.input)).toBe(fixtureCase.expected);
     }
   });
 });

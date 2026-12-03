@@ -1526,6 +1526,7 @@ pub const BLINK_MVP_WITH_PWM_ADC_DAC_I2C_SPI_UART_CAN_RTC_WATCHDOG_STORAGE_NETWO
 pub enum DeviceError {
     Protocol(ProtocolError),
     OutputTooSmall,
+    InvalidRequestEnvelope,
 }
 
 impl From<ProtocolError> for DeviceError {
@@ -1732,6 +1733,9 @@ where
                 );
             }
         };
+        if !is_board_request(request) {
+            return Err(DeviceError::InvalidRequestEnvelope);
+        }
         let result = self.dispatch(request, payload_out, frame_out);
         match result {
             Ok(len) => Ok(len),
@@ -2160,6 +2164,8 @@ pub struct DeviceStreamEndpoint<
     raw_request: [u8; RAW_BYTES],
     raw_response: [u8; RAW_BYTES],
     payload: [u8; PAYLOAD_BYTES],
+    wire_len: usize,
+    discarding_oversize: bool,
 }
 
 impl<S, const WIRE_BYTES: usize, const RAW_BYTES: usize, const PAYLOAD_BYTES: usize>
@@ -2172,6 +2178,8 @@ impl<S, const WIRE_BYTES: usize, const RAW_BYTES: usize, const PAYLOAD_BYTES: us
             raw_request: [0; RAW_BYTES],
             raw_response: [0; RAW_BYTES],
             payload: [0; PAYLOAD_BYTES],
+            wire_len: 0,
+            discarding_oversize: false,
         }
     }
 
@@ -2223,47 +2231,76 @@ where
     where
         H: BoardHal,
     {
-        let Some(first_byte) = self
-            .stream
-            .try_read_byte()
-            .map_err(DeviceStreamError::Stream)?
-        else {
-            return Ok(DeviceStreamPoll::Idle);
-        };
-        let wire_len = self.read_wire_frame_after_first(first_byte)?;
-        let write_len = self.handle_wire_frame(device, wire_len)?;
-        Ok(DeviceStreamPoll::Served(write_len))
+        // Stop after one frame, even when the transport is continuously ready,
+        // so callers can run background VM work between polls. The capacity plus
+        // one bound also covers an incomplete full buffer becoming oversize.
+        let read_budget = self.wire.len().saturating_add(1).max(1);
+        for _ in 0..read_budget {
+            let Some(byte) = self
+                .stream
+                .try_read_byte()
+                .map_err(DeviceStreamError::Stream)?
+            else {
+                return Ok(DeviceStreamPoll::Idle);
+            };
+            let was_discarding = self.discarding_oversize;
+            if let Some(wire_len) = self.ingest_wire_byte(byte)? {
+                let write_len = self.handle_wire_frame(device, wire_len)?;
+                return Ok(DeviceStreamPoll::Served(write_len));
+            }
+            if was_discarding && !self.discarding_oversize {
+                // The delimiter ends the rejected frame. Start a new poll before
+                // considering following bytes, keeping discard recovery bounded.
+                return Ok(DeviceStreamPoll::Idle);
+            }
+        }
+        Ok(DeviceStreamPoll::Idle)
     }
 
     fn read_wire_frame(&mut self) -> Result<usize, DeviceStreamError<S::Error>> {
-        let first_byte = self.stream.read_byte().map_err(DeviceStreamError::Stream)?;
-        self.read_wire_frame_after_first(first_byte)
+        if self.discarding_oversize {
+            self.discard_oversize_blocking()?;
+        }
+        loop {
+            let byte = self.stream.read_byte().map_err(DeviceStreamError::Stream)?;
+            if let Some(wire_len) = self.append_wire_byte(byte)? {
+                return Ok(wire_len);
+            }
+        }
     }
 
-    fn read_wire_frame_after_first(
-        &mut self,
-        first_byte: u8,
-    ) -> Result<usize, DeviceStreamError<S::Error>> {
-        let mut len = 0;
-        self.wire[len] = first_byte;
-        len += 1;
-        if first_byte == 0 {
-            return Ok(len);
-        }
-
-        loop {
-            if len >= self.wire.len() {
-                return Err(DeviceStreamError::IncomingWireFrameTooLarge);
-            }
-
-            let byte = self.stream.read_byte().map_err(DeviceStreamError::Stream)?;
-            self.wire[len] = byte;
-            len += 1;
-
+    fn ingest_wire_byte(&mut self, byte: u8) -> Result<Option<usize>, DeviceStreamError<S::Error>> {
+        if self.discarding_oversize {
             if byte == 0 {
-                return Ok(len);
+                self.discarding_oversize = false;
             }
+            return Ok(None);
         }
+        self.append_wire_byte(byte)
+    }
+
+    fn append_wire_byte(&mut self, byte: u8) -> Result<Option<usize>, DeviceStreamError<S::Error>> {
+        if self.wire_len >= self.wire.len() {
+            self.wire_len = 0;
+            self.discarding_oversize = byte != 0;
+            return Err(DeviceStreamError::IncomingWireFrameTooLarge);
+        }
+        self.wire[self.wire_len] = byte;
+        self.wire_len += 1;
+        if byte == 0 {
+            let wire_len = self.wire_len;
+            self.wire_len = 0;
+            return Ok(Some(wire_len));
+        }
+        Ok(None)
+    }
+
+    fn discard_oversize_blocking(&mut self) -> Result<(), DeviceStreamError<S::Error>> {
+        while self.discarding_oversize {
+            let byte = self.stream.read_byte().map_err(DeviceStreamError::Stream)?;
+            self.ingest_wire_byte(byte)?;
+        }
+        Ok(())
     }
 
     fn handle_wire_frame<
@@ -2297,6 +2334,22 @@ where
         self.stream.flush().map_err(DeviceStreamError::Stream)?;
         Ok(write_len)
     }
+}
+
+fn is_board_request(frame: Frame<'_>) -> bool {
+    if frame.request_id == 0 || frame.flags & (FLAG_IS_RESPONSE | FLAG_IS_ERROR_RESPONSE) != 0 {
+        return false;
+    }
+    !matches!(
+        frame.message_type,
+        MessageType::HELLO_ACK
+            | MessageType::CAPS_REPORT
+            | MessageType::RUN_REPORT
+            | MessageType::STATE_REPORT
+            | MessageType::EVENT
+            | MessageType::LOG
+            | MessageType::ERROR
+    )
 }
 
 fn map_decode_wire_error<E>(error: ProtocolError) -> DeviceStreamError<E> {
@@ -2559,8 +2612,8 @@ mod tests {
     use board_vm_ir::CapabilitySet;
     use board_vm_protocol::{
         decode_caps_report_header, decode_error_payload, decode_frame, decode_hello_ack,
-        decode_run_report_header, decode_wire_frame, encode_wire_frame, RunStatus, Value,
-        BOOT_RUN_AT_BOOT,
+        decode_run_report_header, decode_wire_frame, encode_run_request, encode_wire_frame,
+        RunRequest, RunStatus, Value, BOOT_RUN_AT_BOOT,
     };
     use board_vm_runtime::{GpioMode, HalError, Level};
 
@@ -2749,6 +2802,233 @@ mod tests {
         PROGRAM_RAM_EXEC_DESCRIPTOR,
     ];
 
+    #[test]
+    fn board_request_admission_matches_bounded_exhaustive_oracle() {
+        let mut checked = 0usize;
+        for tag in u8::MIN..=u8::MAX {
+            for flags in u8::MIN..=u8::MAX {
+                for request_id in [0, 1, u16::MAX] {
+                    let board_only = matches!(tag, 0x02 | 0x04 | 0x09 | 0x0F | 0x11 | 0x12 | 0x13);
+                    let expected = request_id != 0
+                        && flags & (FLAG_IS_RESPONSE | FLAG_IS_ERROR_RESPONSE) == 0
+                        && !board_only;
+                    let frame = Frame {
+                        flags,
+                        message_type: MessageType(tag),
+                        request_id,
+                        payload: &[],
+                    };
+                    assert_eq!(
+                        is_board_request(frame),
+                        expected,
+                        "tag={tag:#04x} flags={flags:#04x} id={request_id}"
+                    );
+                    checked += 1;
+                }
+            }
+        }
+        assert_eq!(checked, 256 * 256 * 3);
+    }
+
+    #[test]
+    fn rejected_program_begin_envelopes_do_not_mutate_device_or_outputs() {
+        let mut device = new_device();
+        let mut module = [0u8; board_vm_host::BLINK_MODULE_LEN];
+        let module_len = write_blink_module(BlinkProgram::onboard_led(), &mut module).unwrap();
+        let mut host_payload = [0u8; 128];
+        let mut host_request = [0u8; 192];
+        let mut session = HostSession::new();
+        let begin = session
+            .program_begin_frame(
+                DEFAULT_PROGRAM_ID,
+                &module[..module_len],
+                &mut host_payload,
+                &mut host_request,
+            )
+            .unwrap();
+        let decoded = decode_frame(&host_request[..begin.len]).unwrap();
+
+        // Seed non-default state that PROGRAM_BEGIN would clear or overwrite.
+        device.program[..3].copy_from_slice(&[7, 8, 9]);
+        device.program_len = 3;
+        device.program_id = 0x1234;
+        device.upload = UploadState {
+            program_id: 0x1234,
+            expected_len: 3,
+            expected_crc32: 0xCAFE_BABE,
+            received_len: 2,
+            active: true,
+        };
+        device.background = Some(BackgroundRun {
+            program_id: 0x1234,
+            cursor: RunCursor::new(),
+        });
+        device.bootloader_reboot_requested = true;
+        device.hal_mut().now_ms = 55;
+        device.hal_mut().event_len = 1;
+        device.hal_mut().events[0] = Some(Event::SleepMs(55));
+
+        let before_program = device.program;
+        let before_program_len = device.program_len;
+        let before_program_id = device.program_id;
+        let before_upload = device.upload;
+        let before_background = device.background;
+        let before_reboot = device.bootloader_reboot_requested;
+        let before_hal_now = device.hal().now_ms;
+        let before_hal_events = device.hal().events;
+        let before_hal_event_len = device.hal().event_len;
+        let mut raw = [0u8; 192];
+        let mut payload_out = [0xA5u8; 128];
+        let mut frame_out = [0x5Au8; 192];
+
+        for (flags, request_id) in [(FLAG_IS_RESPONSE, 7), (FLAG_IS_ERROR_RESPONSE, 7), (0, 0)] {
+            let request = Frame {
+                flags,
+                message_type: MessageType::PROGRAM_BEGIN,
+                request_id,
+                payload: decoded.payload,
+            };
+            let raw_len = encode_frame(&request, &mut raw).unwrap();
+            payload_out.fill(0xA5);
+            frame_out.fill(0x5A);
+            assert_eq!(
+                device.handle_raw_frame(&raw[..raw_len], &mut payload_out, &mut frame_out),
+                Err(DeviceError::InvalidRequestEnvelope)
+            );
+            assert!(payload_out.iter().all(|byte| *byte == 0xA5));
+            assert!(frame_out.iter().all(|byte| *byte == 0x5A));
+            assert_eq!(device.program, before_program);
+            assert_eq!(device.program_len, before_program_len);
+            assert_eq!(device.program_id, before_program_id);
+            assert_eq!(device.upload, before_upload);
+            assert_eq!(device.background, before_background);
+            assert_eq!(device.bootloader_reboot_requested, before_reboot);
+            assert_eq!(device.hal().now_ms, before_hal_now);
+            assert_eq!(device.hal().events, before_hal_events);
+            assert_eq!(device.hal().event_len, before_hal_event_len);
+        }
+    }
+
+    #[test]
+    fn rejected_run_envelope_does_not_reset_or_run_vm() {
+        let mut device = new_device();
+        let mut module = [0u8; board_vm_host::BLINK_MODULE_LEN];
+        let module_len = write_blink_module(BlinkProgram::onboard_led(), &mut module).unwrap();
+        device.program[..module_len].copy_from_slice(&module[..module_len]);
+        device.program_len = module_len;
+        device.program_id = 0x1234;
+        let mut run_payload = [0u8; 32];
+        let run_len = encode_run_request(
+            &RunRequest {
+                program_id: 0x1234,
+                flags: RUN_FLAG_RESET_VM_BEFORE_RUN,
+                instruction_budget: 1000,
+                time_budget_ms: 0,
+            },
+            &mut run_payload,
+        )
+        .unwrap();
+        let request = Frame {
+            flags: FLAG_IS_RESPONSE,
+            message_type: MessageType::RUN,
+            request_id: 1,
+            payload: &run_payload[..run_len],
+        };
+        let mut raw = [0u8; 64];
+        let raw_len = encode_frame(&request, &mut raw).unwrap();
+        let before_hal_now = device.hal().now_ms;
+        let before_hal_events = device.hal().events;
+        let before_background = device.background;
+        let mut payload_out = [0xA5u8; 128];
+        let mut frame_out = [0x5Au8; 192];
+        assert_eq!(
+            device.handle_raw_frame(&raw[..raw_len], &mut payload_out, &mut frame_out),
+            Err(DeviceError::InvalidRequestEnvelope)
+        );
+        assert_eq!(device.hal().now_ms, before_hal_now);
+        assert_eq!(device.hal().events, before_hal_events);
+        assert_eq!(device.background, before_background);
+        assert!(payload_out.iter().all(|byte| *byte == 0xA5));
+        assert!(frame_out.iter().all(|byte| *byte == 0x5A));
+    }
+
+    #[test]
+    fn board_only_tags_are_rejected_and_vendor_tags_reach_dispatch() {
+        let mut device = new_device();
+        let mut raw = [0u8; 32];
+        let mut payload_out = [0u8; 128];
+        let mut frame_out = [0u8; 192];
+        for tag in u8::MIN..=u8::MAX {
+            let frame = Frame {
+                flags: FLAG_IS_RESPONSE,
+                message_type: MessageType(tag),
+                request_id: 1,
+                payload: &[],
+            };
+            let raw_len = encode_frame(&frame, &mut raw).unwrap();
+            let decoded = decode_frame(&raw[..raw_len]).unwrap();
+            assert_eq!(decoded.message_type.0, tag);
+            assert_eq!(decoded.flags, FLAG_IS_RESPONSE);
+            payload_out.fill(0xA5);
+            frame_out.fill(0x5A);
+            assert_eq!(
+                device.handle_raw_frame(&raw[..raw_len], &mut payload_out, &mut frame_out),
+                Err(DeviceError::InvalidRequestEnvelope)
+            );
+            assert!(payload_out.iter().all(|byte| *byte == 0xA5));
+            assert!(frame_out.iter().all(|byte| *byte == 0x5A));
+        }
+        for tag in [0x02, 0x04, 0x09, 0x0F, 0x11, 0x12, 0x13] {
+            let frame = Frame {
+                flags: 0,
+                message_type: MessageType(tag),
+                request_id: 1,
+                payload: &[],
+            };
+            let raw_len = encode_frame(&frame, &mut raw).unwrap();
+            assert_eq!(
+                device.handle_raw_frame(&raw[..raw_len], &mut payload_out, &mut frame_out),
+                Err(DeviceError::InvalidRequestEnvelope)
+            );
+        }
+
+        let vendor = Frame {
+            flags: 0,
+            message_type: MessageType(0x80),
+            request_id: u16::MAX,
+            payload: &[],
+        };
+        let raw_len = encode_frame(&vendor, &mut raw).unwrap();
+        let response_len = device
+            .handle_raw_frame(&raw[..raw_len], &mut payload_out, &mut frame_out)
+            .unwrap();
+        let response = decode_frame(&frame_out[..response_len]).unwrap();
+        let error = decode_error_payload(response.payload).unwrap();
+        assert_eq!(error.code, ERROR_UNSUPPORTED_MESSAGE);
+    }
+
+    #[test]
+    fn malformed_crc_precedes_request_admission() {
+        let mut device = new_device();
+        let mut raw = [0u8; 32];
+        let request = Frame {
+            flags: FLAG_IS_RESPONSE,
+            message_type: MessageType::PROGRAM_BEGIN,
+            request_id: 0,
+            payload: &[],
+        };
+        let raw_len = encode_frame(&request, &mut raw).unwrap();
+        raw[raw_len - 1] ^= 0x80;
+        let mut payload_out = [0u8; 128];
+        let mut frame_out = [0u8; 192];
+        let response_len = device
+            .handle_raw_frame(&raw[..raw_len], &mut payload_out, &mut frame_out)
+            .unwrap();
+        let response = decode_frame(&frame_out[..response_len]).unwrap();
+        let error = decode_error_payload(response.payload).unwrap();
+        assert_eq!(error.code, ERROR_BAD_CRC);
+    }
+
     fn new_device() -> Device {
         BoardVmDevice::new(
             DeviceDescriptor::blink_mvp("test-board", 0xB04D_1001),
@@ -2794,11 +3074,13 @@ mod tests {
     enum TestStreamError {
         EndOfInput,
         WriteBufferTooSmall,
+        FlushFailed,
     }
 
     struct ScriptedByteStream<const READ_BYTES: usize, const WRITE_BYTES: usize> {
         read: [u8; READ_BYTES],
         read_len: usize,
+        available_len: usize,
         read_offset: usize,
         written: [u8; WRITE_BYTES],
         written_len: usize,
@@ -2815,6 +3097,7 @@ mod tests {
             Self {
                 read,
                 read_len: bytes.len(),
+                available_len: bytes.len(),
                 read_offset: 0,
                 written: [0; WRITE_BYTES],
                 written_len: 0,
@@ -2842,7 +3125,7 @@ mod tests {
         }
 
         fn try_read_byte(&mut self) -> Result<Option<u8>, Self::Error> {
-            if self.read_offset >= self.read_len {
+            if self.read_offset >= self.available_len {
                 return Ok(None);
             }
             self.read_byte().map(Some)
@@ -3183,18 +3466,24 @@ mod tests {
         let mut malformed_frame = [0u8; 64];
         for request_frame in malformed {
             let request_len = encode_frame(&request_frame, &mut malformed_frame).unwrap();
-            let response_len = handle(
-                &mut device,
+            response.fill(0x5A);
+            let result = device.handle_raw_frame(
                 &malformed_frame[..request_len],
                 &mut device_payload,
                 &mut response,
             );
-            let frame = decode_frame(&response[..response_len]).unwrap();
-            assert_eq!(frame.message_type, MessageType::ERROR);
-            assert_eq!(
-                decode_error_payload(frame.payload).unwrap().code,
-                ERROR_INVALID_FRAME
-            );
+            if request_frame.flags == 0 && request_frame.request_id != 0 {
+                let response_len = result.unwrap();
+                let frame = decode_frame(&response[..response_len]).unwrap();
+                assert_eq!(frame.message_type, MessageType::ERROR);
+                assert_eq!(
+                    decode_error_payload(frame.payload).unwrap().code,
+                    ERROR_INVALID_FRAME
+                );
+            } else {
+                assert_eq!(result, Err(DeviceError::InvalidRequestEnvelope));
+                assert!(response.iter().all(|byte| *byte == 0x5A));
+            }
             assert_eq!(device.hal().gpio_close_count, 0);
             assert!(device.is_background_running());
         }
@@ -3213,6 +3502,494 @@ mod tests {
             MessageType::RUN_REPORT
         );
         assert_eq!(device.hal().gpio_close_count, 1);
+    }
+
+    fn check_all_next_bytes_for_prefix<const WIRE_BYTES: usize>(prefix: &[u8]) -> usize {
+        let mut checked = 0;
+        for byte in u8::MIN..=u8::MAX {
+            let stream = NonblockingProbeStream::<1, 1>::with_read(&[], 0);
+            let mut endpoint = DeviceStreamEndpoint::<_, WIRE_BYTES, 1, 1>::new(stream);
+            for prefix_byte in prefix {
+                assert_eq!(endpoint.ingest_wire_byte(*prefix_byte), Ok(None));
+            }
+            assert_eq!(endpoint.wire_len, prefix.len());
+            assert_eq!(&endpoint.wire[..prefix.len()], prefix);
+
+            // Independent transition oracle: the delimiter is one byte,
+            // capacity includes it, and overflow enters delimiter-discard.
+            let (expected_result, expected_len, expected_discarding) = if prefix.len() == WIRE_BYTES
+            {
+                (
+                    Err(DeviceStreamError::IncomingWireFrameTooLarge),
+                    0,
+                    byte != 0,
+                )
+            } else if byte == 0 {
+                (Ok(Some(prefix.len() + 1)), 0, false)
+            } else {
+                (Ok(None), prefix.len() + 1, false)
+            };
+            assert_eq!(endpoint.ingest_wire_byte(byte), expected_result);
+            assert_eq!(endpoint.wire_len, expected_len);
+            assert_eq!(endpoint.discarding_oversize, expected_discarding);
+            if prefix.len() < WIRE_BYTES && byte != 0 {
+                assert_eq!(endpoint.wire[prefix.len()], byte);
+            }
+            if prefix.len() == WIRE_BYTES && byte != 0 {
+                assert_eq!(endpoint.ingest_wire_byte(0xFF), Ok(None));
+                assert!(endpoint.discarding_oversize);
+                assert_eq!(endpoint.ingest_wire_byte(0), Ok(None));
+                assert!(!endpoint.discarding_oversize);
+            }
+            checked += 1;
+        }
+        checked
+    }
+
+    fn enumerate_retained_prefixes<const WIRE_BYTES: usize>(
+        prefix: &mut [u8; WIRE_BYTES],
+        length: usize,
+    ) -> usize {
+        let mut checked = check_all_next_bytes_for_prefix::<WIRE_BYTES>(&prefix[..length]);
+        if length == WIRE_BYTES {
+            return checked;
+        }
+        for symbol in [1, u8::MAX] {
+            prefix[length] = symbol;
+            checked += enumerate_retained_prefixes::<WIRE_BYTES>(prefix, length + 1);
+        }
+        checked
+    }
+
+    fn check_discard_transitions<const WIRE_BYTES: usize>() -> usize {
+        let mut checked = 0;
+        for byte in u8::MIN..=u8::MAX {
+            let stream = NonblockingProbeStream::<1, 1>::with_read(&[], 0);
+            let mut endpoint = DeviceStreamEndpoint::<_, WIRE_BYTES, 1, 1>::new(stream);
+            // Enter discard by feeding capacity + one nonzero bytes.
+            for index in 0..=WIRE_BYTES {
+                let result = endpoint.ingest_wire_byte(1);
+                if index == WIRE_BYTES {
+                    assert_eq!(result, Err(DeviceStreamError::IncomingWireFrameTooLarge));
+                } else {
+                    assert_eq!(result, Ok(None));
+                }
+            }
+            assert!(endpoint.discarding_oversize);
+            assert_eq!(endpoint.ingest_wire_byte(byte), Ok(None));
+            assert_eq!(endpoint.wire_len, 0);
+            assert_eq!(endpoint.discarding_oversize, byte != 0);
+            checked += 1;
+        }
+        checked
+    }
+
+    fn enumerate_short_ingestion_traces<const WIRE_BYTES: usize>(
+        prefix: &mut [u8; 6],
+        length: usize,
+    ) {
+        let stream = NonblockingProbeStream::<1, 1>::with_read(&[], 0);
+        let mut endpoint = DeviceStreamEndpoint::<_, WIRE_BYTES, 1, 1>::new(stream);
+        let (mut expected_wire, mut expected_len, mut expected_discarding) =
+            ([0u8; WIRE_BYTES], 0usize, false);
+        for byte in &prefix[..length] {
+            let expected = if expected_discarding {
+                if *byte == 0 {
+                    expected_discarding = false;
+                }
+                Ok(None)
+            } else if expected_len == WIRE_BYTES {
+                expected_len = 0;
+                expected_discarding = *byte != 0;
+                Err(DeviceStreamError::IncomingWireFrameTooLarge)
+            } else {
+                expected_wire[expected_len] = *byte;
+                expected_len += 1;
+                if *byte == 0 {
+                    let completed = expected_len;
+                    expected_len = 0;
+                    Ok(Some(completed))
+                } else {
+                    Ok(None)
+                }
+            };
+            assert_eq!(endpoint.ingest_wire_byte(*byte), expected);
+            assert_eq!(endpoint.wire_len, expected_len);
+            assert_eq!(endpoint.discarding_oversize, expected_discarding);
+            if expected_len > 0 {
+                assert_eq!(
+                    &endpoint.wire[..expected_len],
+                    &expected_wire[..expected_len]
+                );
+            }
+        }
+        if length == prefix.len() {
+            return;
+        }
+        for symbol in [0, 1, u8::MAX] {
+            prefix[length] = symbol;
+            enumerate_short_ingestion_traces::<WIRE_BYTES>(prefix, length + 1);
+        }
+    }
+
+    #[test]
+    fn receive_transitions_match_bounded_exhaustive_oracle() {
+        let mut checked = 0;
+        let mut prefix = [];
+        checked += enumerate_retained_prefixes::<0>(&mut prefix, 0);
+        let mut prefix = [0u8; 1];
+        checked += enumerate_retained_prefixes::<1>(&mut prefix, 0);
+        let mut prefix = [0u8; 2];
+        checked += enumerate_retained_prefixes::<2>(&mut prefix, 0);
+        let mut prefix = [0u8; 3];
+        checked += enumerate_retained_prefixes::<3>(&mut prefix, 0);
+        let mut prefix = [0u8; 4];
+        checked += enumerate_retained_prefixes::<4>(&mut prefix, 0);
+        checked += check_discard_transitions::<0>();
+        checked += check_discard_transitions::<1>();
+        checked += check_discard_transitions::<2>();
+        checked += check_discard_transitions::<3>();
+        checked += check_discard_transitions::<4>();
+        assert_eq!(checked, 62 * 256);
+
+        let mut trace = [0u8; 6];
+        enumerate_short_ingestion_traces::<0>(&mut trace, 0);
+        enumerate_short_ingestion_traces::<1>(&mut trace, 0);
+        enumerate_short_ingestion_traces::<2>(&mut trace, 0);
+        enumerate_short_ingestion_traces::<3>(&mut trace, 0);
+        enumerate_short_ingestion_traces::<4>(&mut trace, 0);
+    }
+
+    struct NonblockingProbeStream<const READ_BYTES: usize, const WRITE_BYTES: usize> {
+        read: [u8; READ_BYTES],
+        read_len: usize,
+        read_offset: usize,
+        available_len: usize,
+        fail_next_try: bool,
+        fail_flush: bool,
+        written: [u8; WRITE_BYTES],
+        written_len: usize,
+        flush_count: usize,
+    }
+
+    impl<const READ_BYTES: usize, const WRITE_BYTES: usize>
+        NonblockingProbeStream<READ_BYTES, WRITE_BYTES>
+    {
+        fn with_read(bytes: &[u8], available_len: usize) -> Self {
+            assert!(bytes.len() <= READ_BYTES);
+            let mut read = [0; READ_BYTES];
+            read[..bytes.len()].copy_from_slice(bytes);
+            Self {
+                read,
+                read_len: bytes.len(),
+                read_offset: 0,
+                available_len,
+                fail_next_try: false,
+                fail_flush: false,
+                written: [0; WRITE_BYTES],
+                written_len: 0,
+                flush_count: 0,
+            }
+        }
+
+        fn reveal_all(&mut self) {
+            self.available_len = self.read_len;
+        }
+
+        fn fail_next_try(&mut self) {
+            self.fail_next_try = true;
+        }
+
+        fn fail_flush(&mut self) {
+            self.fail_flush = true;
+        }
+    }
+
+    impl<const READ_BYTES: usize, const WRITE_BYTES: usize> DeviceByteStream
+        for NonblockingProbeStream<READ_BYTES, WRITE_BYTES>
+    {
+        type Error = TestStreamError;
+
+        fn read_byte(&mut self) -> Result<u8, Self::Error> {
+            panic!("serve_available must not call the blocking read API")
+        }
+
+        fn try_read_byte(&mut self) -> Result<Option<u8>, Self::Error> {
+            if self.fail_next_try {
+                self.fail_next_try = false;
+                return Err(TestStreamError::EndOfInput);
+            }
+            if self.read_offset >= self.available_len {
+                return Ok(None);
+            }
+            let byte = self.read[self.read_offset];
+            self.read_offset += 1;
+            Ok(Some(byte))
+        }
+
+        fn write_all(&mut self, bytes: &[u8]) -> Result<(), Self::Error> {
+            let end = self.written_len + bytes.len();
+            if end > WRITE_BYTES {
+                return Err(TestStreamError::WriteBufferTooSmall);
+            }
+            self.written[self.written_len..end].copy_from_slice(bytes);
+            self.written_len = end;
+            Ok(())
+        }
+
+        fn flush(&mut self) -> Result<(), Self::Error> {
+            self.flush_count += 1;
+            if self.fail_flush {
+                return Err(TestStreamError::FlushFailed);
+            }
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn serve_available_retains_partial_frames_at_every_boundary_without_blocking() {
+        let mut session = HostSession::new();
+        let mut host_payload = [0u8; 96];
+        let mut request = [0u8; 128];
+        let mut request_wire = [0u8; 192];
+        let hello = session
+            .hello_frame("stream-host", 0xCAFE_BABE, &mut host_payload, &mut request)
+            .unwrap();
+        let wire_len = encode_wire_frame(&request[..hello.len], &mut request_wire).unwrap();
+
+        for split in 0..wire_len {
+            let mut device = new_device();
+            let stream =
+                NonblockingProbeStream::<192, 192>::with_read(&request_wire[..wire_len], split);
+            let mut endpoint = DeviceStreamEndpoint::<_, 192, 128, 128>::new(stream);
+            assert_eq!(
+                endpoint.serve_available(&mut device),
+                Ok(DeviceStreamPoll::Idle)
+            );
+            endpoint.inner_mut().reveal_all();
+            assert!(matches!(
+                endpoint.serve_available(&mut device),
+                Ok(DeviceStreamPoll::Served(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn serve_available_retains_partial_frame_when_try_read_errors() {
+        let mut session = HostSession::new();
+        let mut host_payload = [0u8; 96];
+        let mut request = [0u8; 128];
+        let mut request_wire = [0u8; 192];
+        let hello = session
+            .hello_frame("stream-host", 0xCAFE_BABE, &mut host_payload, &mut request)
+            .unwrap();
+        let wire_len = encode_wire_frame(&request[..hello.len], &mut request_wire).unwrap();
+        let split = wire_len / 2;
+        let mut device = new_device();
+        let stream =
+            NonblockingProbeStream::<192, 192>::with_read(&request_wire[..wire_len], split);
+        let mut endpoint = DeviceStreamEndpoint::<_, 192, 128, 128>::new(stream);
+        assert_eq!(
+            endpoint.serve_available(&mut device),
+            Ok(DeviceStreamPoll::Idle)
+        );
+        assert_eq!(endpoint.wire_len, split);
+
+        endpoint.inner_mut().reveal_all();
+        endpoint.inner_mut().fail_next_try();
+        assert_eq!(
+            endpoint.serve_available(&mut device),
+            Err(DeviceStreamError::Stream(TestStreamError::EndOfInput))
+        );
+        assert_eq!(endpoint.wire_len, split);
+        assert!(matches!(
+            endpoint.serve_available(&mut device),
+            Ok(DeviceStreamPoll::Served(_))
+        ));
+    }
+
+    #[test]
+    fn serve_available_bounds_work_while_discarding_an_unterminated_oversize_frame() {
+        let mut device = new_device();
+        let bytes = [0xA5; 24];
+        let stream = NonblockingProbeStream::<24, 8>::with_read(&bytes, bytes.len());
+        let mut endpoint = DeviceStreamEndpoint::<_, 4, 8, 8>::new(stream);
+        assert_eq!(
+            endpoint.serve_available(&mut device),
+            Err(DeviceStreamError::IncomingWireFrameTooLarge)
+        );
+        let offset = endpoint.inner().read_offset;
+        assert_eq!(offset, 5);
+        assert_eq!(
+            endpoint.serve_available(&mut device),
+            Ok(DeviceStreamPoll::Idle)
+        );
+        assert_eq!(endpoint.inner().read_offset - offset, 5);
+        assert!(endpoint.discarding_oversize);
+    }
+
+    #[test]
+    fn serve_available_processes_only_one_ready_frame_per_call() {
+        let mut session = HostSession::new();
+        let mut host_payload = [0u8; 96];
+        let mut request = [0u8; 128];
+        let mut request_wire = [0u8; 192];
+        let mut both = [0u8; 384];
+        let first = session
+            .hello_frame("stream-host", 1, &mut host_payload, &mut request)
+            .unwrap();
+        let first_len = encode_wire_frame(&request[..first.len], &mut request_wire).unwrap();
+        both[..first_len].copy_from_slice(&request_wire[..first_len]);
+        let second = session
+            .hello_frame("stream-host", 2, &mut host_payload, &mut request)
+            .unwrap();
+        let second_len = encode_wire_frame(&request[..second.len], &mut request_wire).unwrap();
+        both[first_len..first_len + second_len].copy_from_slice(&request_wire[..second_len]);
+
+        let mut device = new_device();
+        let stream = NonblockingProbeStream::<384, 384>::with_read(
+            &both[..first_len + second_len],
+            first_len + second_len,
+        );
+        let mut endpoint = DeviceStreamEndpoint::<_, 192, 128, 128>::new(stream);
+        assert!(matches!(
+            endpoint.serve_available(&mut device),
+            Ok(DeviceStreamPoll::Served(_))
+        ));
+        assert!(matches!(
+            endpoint.serve_available(&mut device),
+            Ok(DeviceStreamPoll::Served(_))
+        ));
+    }
+
+    #[test]
+    fn oversize_input_is_discarded_through_delimiter_before_next_frame() {
+        let mut session = HostSession::new();
+        let mut host_payload = [0u8; 96];
+        let mut request = [0u8; 128];
+        let mut request_wire = [0u8; 192];
+        let hello = session
+            .hello_frame("stream-host", 0xCAFE_BABE, &mut host_payload, &mut request)
+            .unwrap();
+        let valid_len = encode_wire_frame(&request[..hello.len], &mut request_wire).unwrap();
+        let mut input = [0u8; 384];
+        input[..193].fill(0xA5);
+        input[193] = 0;
+        input[194..194 + valid_len].copy_from_slice(&request_wire[..valid_len]);
+
+        let mut device = new_device();
+        let stream = NonblockingProbeStream::<384, 512>::with_read(
+            &input[..194 + valid_len],
+            194 + valid_len,
+        );
+        let mut endpoint = DeviceStreamEndpoint::<_, 192, 128, 128>::new(stream);
+        assert_eq!(
+            endpoint.serve_available(&mut device),
+            Err(DeviceStreamError::IncomingWireFrameTooLarge)
+        );
+        assert_eq!(
+            endpoint.serve_available(&mut device),
+            Ok(DeviceStreamPoll::Idle)
+        );
+        assert!(matches!(
+            endpoint.serve_available(&mut device),
+            Ok(DeviceStreamPoll::Served(_))
+        ));
+    }
+
+    #[test]
+    fn serve_available_reports_malformed_empty_frame() {
+        let mut device = new_device();
+        let stream = NonblockingProbeStream::<8, 32>::with_read(&[0], 1);
+        let mut endpoint = DeviceStreamEndpoint::<_, 8, 8, 8>::new(stream);
+        assert!(endpoint.serve_available(&mut device).is_err());
+    }
+
+    #[test]
+    fn response_write_failure_does_not_replay_completed_request() {
+        let mut session = HostSession::new();
+        let mut host_payload = [0u8; 96];
+        let mut request = [0u8; 128];
+        let mut request_wire = [0u8; 192];
+        let hello = session
+            .hello_frame("stream-host", 0xCAFE_BABE, &mut host_payload, &mut request)
+            .unwrap();
+        let wire_len = encode_wire_frame(&request[..hello.len], &mut request_wire).unwrap();
+        let mut device = new_device();
+        let stream =
+            NonblockingProbeStream::<192, 1>::with_read(&request_wire[..wire_len], wire_len);
+        let mut endpoint = DeviceStreamEndpoint::<_, 192, 128, 128>::new(stream);
+        assert_eq!(
+            endpoint.serve_available(&mut device),
+            Err(DeviceStreamError::Stream(
+                TestStreamError::WriteBufferTooSmall
+            ))
+        );
+        assert_eq!(endpoint.wire_len, 0);
+        assert_eq!(
+            endpoint.serve_available(&mut device),
+            Ok(DeviceStreamPoll::Idle)
+        );
+    }
+
+    #[test]
+    fn response_flush_failure_does_not_replay_completed_request() {
+        let mut session = HostSession::new();
+        let mut host_payload = [0u8; 96];
+        let mut request = [0u8; 128];
+        let mut request_wire = [0u8; 192];
+        let hello = session
+            .hello_frame("stream-host", 0xCAFE_BABE, &mut host_payload, &mut request)
+            .unwrap();
+        let wire_len = encode_wire_frame(&request[..hello.len], &mut request_wire).unwrap();
+        let mut device = new_device();
+        let mut stream =
+            NonblockingProbeStream::<192, 192>::with_read(&request_wire[..wire_len], wire_len);
+        stream.fail_flush();
+        let mut endpoint = DeviceStreamEndpoint::<_, 192, 128, 128>::new(stream);
+        assert_eq!(
+            endpoint.serve_available(&mut device),
+            Err(DeviceStreamError::Stream(TestStreamError::FlushFailed))
+        );
+        assert_eq!(endpoint.wire_len, 0);
+        assert_eq!(
+            endpoint.serve_available(&mut device),
+            Ok(DeviceStreamPoll::Idle)
+        );
+    }
+
+    #[test]
+    fn stream_endpoint_rejects_zero_capacity_without_indexing() {
+        let mut device = new_device();
+        let stream = ScriptedByteStream::<1, 8>::with_read(&[1]);
+        let mut endpoint = DeviceStreamEndpoint::<_, 0, 8, 8>::new(stream);
+        assert_eq!(
+            endpoint.serve_available(&mut device),
+            Err(DeviceStreamError::IncomingWireFrameTooLarge)
+        );
+    }
+
+    #[test]
+    fn serve_available_preserves_partial_frame_for_serve_one() {
+        let mut device = new_device();
+        let mut session = HostSession::new();
+        let mut host_payload = [0u8; 96];
+        let mut request = [0u8; 128];
+        let mut request_wire = [0u8; 192];
+        let hello = session
+            .hello_frame("stream-host", 0xCAFE_BABE, &mut host_payload, &mut request)
+            .unwrap();
+        let wire_len = encode_wire_frame(&request[..hello.len], &mut request_wire).unwrap();
+        let split = wire_len / 2;
+        let mut stream = ScriptedByteStream::<192, 192>::with_read(&request_wire[..wire_len]);
+        stream.available_len = split;
+        let mut endpoint = DeviceStreamEndpoint::<_, 192, 128, 128>::new(stream);
+        assert_eq!(
+            endpoint.serve_available(&mut device),
+            Ok(DeviceStreamPoll::Idle)
+        );
+        endpoint.inner_mut().available_len = wire_len;
+        assert!(endpoint.serve_one(&mut device).is_ok());
     }
 
     #[test]

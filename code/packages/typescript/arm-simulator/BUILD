@@ -1,6 +1,13 @@
-cd ../transistors && npm ci --quiet
-cd ../logic-gates && npm ci --quiet
-cd ../arithmetic && npm ci --quiet
-cd ../cpu-simulator && npm ci --quiet
-npm ci --quiet
-npx vitest run --coverage
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
+npm ci --prefix ../transistors --silent
+npm run build --prefix ../transistors
+npm ci --prefix ../logic-gates --silent
+npm run build --prefix ../logic-gates
+npm ci --prefix ../arithmetic --silent
+npm run build --prefix ../arithmetic
+npm ci --prefix ../cpu-simulator --silent
+npm run build --prefix ../cpu-simulator
+npm ci --silent
+npm run build
+npm test

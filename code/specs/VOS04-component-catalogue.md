@@ -222,7 +222,8 @@ The **Tiers** column names the contract tiers (VOS01 section 2.4): *safety*
 (what every correct implementation must do), *policy* (a deterministic choice
 among the safe outcomes, named in parentheses), *canonical* (a fixed
 representation, so equal abstract states have one concrete form), and *any*
-(the most-general implementation, which exists for every interface).
+(the most-general implementation, which is the default for every interface;
+VOS-D161 records one narrow thread-profile deferral).
 
 ### 2.2 Execution and time
 
@@ -232,7 +233,7 @@ representation, so equal abstract states have one concrete form), and *any*
 | `edf` (sibling; resolves VOS-D048) | ready set plus a per-thread key; `init insert(t,key) remove dispatch` | safety (same shape), policy (minimum key) | `edf-scan`, `edf-any` | S | L3 | T = 3, 2-bit keys, about 8k | PATH per scan step; R2 |
 | `budget` (VOS10 section 13) | per-thread remaining, cap, refill; `init charge(t,ticks) refill_next(now) set` | safety (remaining at most cap; exhausted iff 0), policy (sporadic rule) | `budget-periodic`, `budget-sporadic`, `budget-none`, `any` | S, F, G | L3 | T = 2, 2-bit, about 8k | R1 |
 | `psched` (major frame) | cursor and ticks over a W-window table; `init(cfg) tick(elapsed) current` | safety (a configured partition), policy (exact cyclic order and durations) | `psched-table`, `psched-single`, `any` | F, V (H and S take `-single`) | L4, L12 | W = 3, about 32k, config quantified | REF INV 2S (padded exit); R1 |
-| `thread` (TCB lifecycle) | T slots {Free, Runnable, Blocked, Running} plus priority and partition tag; `init create exit block unblock run(t)` | safety (at most one Running; legal transitions), canonical | `thread-table`, `any`; later `thread-packed` | all (V reuses it in a vcpu slot) | L5, L6 | T = 4 with tag, about 32k | REF INV FRAME; R1. The first table component; forces VOS-D025 |
+| `thread` (TCB lifecycle) | T slots {Free, Runnable, Blocked, Running} plus priority and partition tag; `init create exit block unblock run(target)` with `target = NoSlot | Slot(U8)` in the T = 2 profile | safety (at most one Running; legal transitions), canonical | `thread-table`; `thread-any` deferred only for the first reduced profile by VOS-D161; later `thread-packed` | all (V reuses it in a vcpu slot) | L5, L6 | Future T = 4 target retained; the old about-32k estimate is unvalidated and superseded for complete domains, so T = 4's complete budget remains open. D161 measured T = 2 max 55,512 raw cases per claim with 8 configurations; this does not select shipped T | REF INV FRAME; candidate R1 unproved; D161 is feasibility only. The first table component; forces VOS-D025 |
 | `ctx` (context store, the data plane) | S frames of R words; `save(slot,frame) load(slot)` | safety (load returns the last save; other slots unchanged), canonical | `ctx-rv32` (31 words), `ctx-rv32h` (V), `any` | all | L8 | S = 2, R = 2, 2-bit words, about 8k; real width by property and fuzz | FRAME dominant, STEP; R1 times a concrete copy |
 | `timer` | now plus an armed id -> deadline map; `arm cancel advance(now) expire_next` | safety (fires only armed and due, once; the next deadline is never late), policy (earliest first) | `timer-scan`, `timer-delta` (AGC Waitlist), `timer-wheel`, `any` | all | L3, L4 | N = 2, W = 3-bit time, 65,536 | R2 scan, R1 wheel |
 | `mutex` (priority ceiling; later) | owner and ceiling per lock; `lock unlock` | safety (mutual exclusion), policy (ceiling protocol) | `mutex-pcp`, `any` | H, F | L5 | 2 locks, 3 threads | R1; the spine moves the thread in `sched` |
@@ -247,7 +248,7 @@ below it is a sibling and not a tier. That argument is now the general rule.
 
 | Interface | M; ops | Tiers | Implementations | Profiles | Rung | X1 | X3 / risk |
 |---|---|---|---|---|---|---|---|
-| `pool` (ids: frames, blocks, ASIDs, slots) | free set of B ids; `init alloc free(id)` | safety (alloc returns a free id; no double alloc), policy (lowest first, deterministic for noninterference), canonical | `pool-bitmap`, `pool-freelist` (representation mode), `any` | G, V; F for buffers | L2, L8 | B = 8, 65,536 | R0 bitmap (the cheapest second interface); freelist R2 |
+| `pool` (ids: frames, blocks, ASIDs, slots) | free set of B ids; `init alloc free(id)` | safety (alloc returns a free id; no double alloc), policy (lowest first, deterministic for noninterference), canonical | `pool-bitmap`, `any`; `pool-freelist` (representation mode, [no row]) | G, V; F for buffers | L2, L8 | B = 8; any-tier free obligations: 64 × 262,144 cases (binder arithmetic; C01a measures) | R0 bitmap (the cheapest second interface); freelist R2, unscheduled |
 | `untyped` (watermark retype) | (watermark, size); `retype(n,size) reset` | safety (disjoint, in bounds) | `untyped-bump`, `any` | G | L12 | 3-bit | R0 |
 | `region` (variable-size) | disjoint intervals; `alloc(size,align) free(base)` | safety, policy (first-fit or buddy) | `region-buddy`, `region-firstfit`, `any` | G only | L8 | 8 granules, at most 2 live | R2 or R3; **not in the pool until redesigned** (rule 12); prefer fixed pools |
 | `prot` (PMP, MPU or static stage-2 plan) | static per-domain regions plus the loaded domain; `init(cfg) load(d)` returns a config image; `check(d,addr,len,access)` | safety (grants are a subset of d's regions, never the kernel or another domain; **image agreement**: the config image `load(d)` returns grants exactly what `check(d,..)` allows), policy (exact) | `prot-pmp-napot`, `prot-pmp-tor`, later `prot-stage2-static`, `prot-none`, `any` | H S F; V via stage-2 | L12 | R = 2, 8 granules, config quantified, 262,144 (65 percent of budget) | REF over a **shared** PMP-match model, 2S; R1. The match model must be the same Warrant text the emulator's PMP claims use (VOS-021), and it is **differentially tested against `riscv-simulator`'s independent PMP** (VOS-D074) |
@@ -436,13 +437,32 @@ H). *Why.* The reduced X1 width wraps where the shipped width does not. A
 at real width. Logged as VOS-D069; it binds `timer`, `budget`, `psched` and
 `sample`.
 
-**Rule 8: static configuration is an `init(cfg)` argument and a binder in X1
-claims.** *Why.* Evidence then covers **every configuration of the reduced
-shape**, not one hand-picked configuration. A partition table with W = 3
-windows is evidenced over all tables, not over the one the flight profile
-happens to use. The mechanism for evidencing one implementation at two
-configurations (a small X1 configuration and the shipped X2 configuration) is
-open: VOS-D068.
+**Rule 8: distinguish shape from static `init(cfg)` input.** The instance's
+shape constants (such as T, the number of thread slots) are fixed by the
+contract instance. Static configuration supplied to `init(cfg)` is a binder in
+X1 claims, so evidence covers **every configuration of that reduced shape**,
+not one hand-picked value. A partition table with W = 3 windows is evidenced
+over all tables, not just the one the flight profile happens to use. For the
+accepted VOS20 reduced thread profile, T = 2 is the shape and `high0`, `tag0`,
+and `tag1` form the eight-value static configuration domain; the lifecycle
+contract also covers every U8 task ID and all 257 `RunTarget` values.
+
+**VOS-D068 decision.** The current `contract.vos` and generator continue to
+produce one exhaustive document for one reduced X1 instance. X2 for an
+implementation is a separate future lane: X1 plus host property/fuzz evidence
+at the actual shipped shape, plus a per-trap monitor for the shipped image, all
+joined to one common source/build and configuration identity. All three are
+required; X1 property/fuzz at a reduced shape is not X2. No shipped shape is
+selected here. The exact identity, fail-closed join, reporting and rerun rules
+are in [VOS01 section 4.1](VOS01-component-contract-model.md#41-one-reduced-x1-instance-and-a-separate-shipped-x2-run-vos-d068).
+This is a future evidence strategy, not existing generic, generator, join,
+shipped-host or monitor support. VOS02 section 10.1 records the current single-
+document checks; VOS-D071 owns instance pins and the profile join, VOS-027 owns
+the monitor, and VOS-035 / VOS22 own the recorded image build. SH17, SH18 and
+SH19 remain required for the present contract and implementation checks.
+
+VOS11’s `pool` illustrates the distinction: B = 8 is its fixed shape, `init()`
+starts with all eight ids free, and no second-width claim is made.
 
 **Rule 9: degenerate implementations** (kind `production`) instead of optional
 slots (decision 1.2). `vos-budget-none`, `vos-psched-single` and `vos-hm-halt`
@@ -550,8 +570,9 @@ judgement.
 6. *Effects.* None. Zeroing a recycled frame is a command the spine returns to
    the HAL.
 7. *Time.* None, so rule 7 does not apply.
-8. *Configuration.* B is `init(cfg)`'s argument and a binder, so the evidence
-   covers every B of the reduced shape.
+8. *Configuration.* B = 8 is the fixed contract shape; `init()` accepts no
+   configuration argument and starts with all eight ids free. This makes no
+   second-width claim.
 9. *Degenerate.* A profile with no dynamic allocation has no `pool` slot at all
    (H and S are static); it does not get `pool-none`, because nothing in its
    spine calls the interface. A degenerate implementation exists only where the
@@ -642,7 +663,7 @@ explanation:
 | 3 | Capability | `ca-capability-analyzer --dir .` | An empty `required_capabilities.json` |
 | 4 | Document | `vos-link check-doc .` | The committed `.warrant` equals the regenerated one |
 | 5 | Harness drift | `gen_evidence --check <crate>` | The generated test harness equals the regenerated one |
-| 6 | X1 exhaustive | the generated suite | Kind `full`; case counts read from the manifest. **None ran = fail**: an empty manifest, or a claim with zero cases, fails |
+| 6 | X1 exhaustive | the generated suite | Kind `full`; case counts read from the manifest. The generated full evidence test uses the command-scoped test-profile override in section 5.6 (VOS-D163); default test assertions and overflow checks stay enabled. **None ran = fail**: an empty manifest, or a claim with zero cases, fails |
 | 7 | Property | 4096 random cases per claim | Catches the width the reduced X1 cannot reach. **None ran = fail**: the case count is read from the output and zero, or fewer than 4096 for any claim, fails |
 | 8 | Fuzz | 5000 iterations; parsers add a VER06 target with a stated **seed corpus** (one valid input per format, one input per `Reject` class, and every one of them truncated at each byte boundary) and **length bounds** (exhaustive up to the X1 string length, fuzz up to the EMU00 section 8.2 image limit) | Crashes and invariant violations on arbitrary bytes. **None ran = fail**: zero iterations, or a parser without its target, fails |
 | 9 | Sabotage | `WARRANT_EVIDENCE_FAULT=...` for **every operation times every tier**, expecting **not ok** | Proves the claims can fail. **None ran = fail**: the number of controls run must equal operations times tiers (less the exceptions the manifest names, VOS-D065), so a skipped pair fails |
@@ -658,11 +679,32 @@ each have a **"none ran = fail"** condition because a suite that is silently
 skipped reports green, and `check-component` (VOS-039) **fails on a missing
 line** as well as on a failing one.
 
+**Evidence test execution profile (VOS-D163).** Only the full positive
+`warrant_evidence` command, every filtered external sabotage command, and the
+`warrant_evidence` command generated inside `warrant/check_evidence.sh` use
+`cargo test --config profile.test.opt-level=3`. Apply the same setting in
+`BUILD` and `BUILD_windows`. It changes only the test profile's optimization
+level for that Cargo invocation: Cargo's default test-profile
+`debug-assertions` and `overflow-checks` remain enabled. The unit, behavior,
+feature behavior, doc, shape, capability, document, harness-drift and coverage
+commands keep their current profiles. Do not use `--release`, edit a package's
+Cargo profile, disable assertions or overflow checking, raise timeouts, or
+weaken evidence inputs. Generator tests pin the profile on each positive,
+filtered-sabotage and tolerance command in both templates, and a bounded Rust
+test run under this override checks that debug assertions and checked overflow
+behavior remain active.
+
 **PR-A, the `-any`** (`VOS-Cnna`): the same file set with kind `any`: the `any`
 block (soundness, and coverage with witnesses, VOS01 section 3.3), **no
 canonical block**, the oracle field, and SH16 keeping the crate out of every
 image (VOS02 section 7). `-any` is what the spine's invariants are closed over
-(rule 11), so it is not optional.
+(rule 11), so it is the default required PR-A. The sole current exception is
+`thread-any` for the first deterministic T = 2 reduced profile in
+[VOS20](VOS20-thread-lifecycle-profile.md): its named static model is not a
+universal thread model, and no universal thread-closure theorem may depend on
+it. This exception does not change PR-A for any other interface and must be
+revisited before a profile needs nondeterministic thread transitions or a
+universal thread theorem.
 
 ### 5.3 SAT, honestly
 
@@ -751,9 +793,12 @@ copying it today produce known-bad output, and each has a row that closes it:
 5. **The lemma check was a per-contract crate** (VOS-D049): every contract would have
    copied `vos-sched-contract-check`. **Closed by VOS-039b-1** (section 5.6, "Contract
    crates"): `vos-link check-contract` is generic and the crate is deleted.
-6. **No mechanism evidences one implementation at two configurations**, a
-   reduced X1 configuration and the shipped X2 configuration, because
-   `contract.vos` pins one configuration (VOS-D068).
+6. **No current mechanism joins one implementation's reduced X1 and shipped
+   X2 runs.** `contract.vos` pins one reduced instance and `gen-doc` makes one
+   document for it. VOS-D068 now records the future three-part X2 strategy and
+   its identity rules in VOS01 section 4.1; the shipped-shape host lane, monitor
+   and fail-closed join remain queued under VOS-027, VOS-D071, VOS-035 and
+   VOS22. No X2 claim is available until those gates exist.
 
 The component kit (VOS-039) is the answer to the whole list: after three real
 implementations exist, the kit extracts what they have in common into a
@@ -846,13 +891,14 @@ exactly one command; the crate name, features and floor are substituted.
  3  cargo run -q -p coding_adventures_ca_capability_analyzer -- --dir .
  4  cargo run -q --manifest-path ../../../programs/rust/vos-link/Cargo.toml -- check-doc .
  5  cargo run -q -p coding_adventures_warrant_grammar --example gen_evidence -- --check C
-6-8  rm -f evidence/test-manifest.json         (BUILD_windows: if exist evidence\test-manifest.json del /f /q evidence\test-manifest.json)
-     WARRANT_EVIDENCE_OUT=evidence/test-manifest.json cargo test -q -p C --features F --test warrant_evidence
+6-8  cargo run -q --manifest-path ../../../programs/rust/vos-link/Cargo.toml -- clear-evidence .
+     WARRANT_EVIDENCE_OUT=evidence/test-manifest.json cargo test --config profile.test.opt-level=3 -q -p C --features F --test warrant_evidence
+       (BUILD_windows: `set WARRANT_EVIDENCE_OUT=evidence/test-manifest.json&& cargo test --config profile.test.opt-level=3 -q -p C --features F --test warrant_evidence`)
        (when `excused-controls` is declared: `sh warrant/check_evidence.sh`; BUILD_windows: `bash ...`)
  9  one line per plan entry:
        WARRANT_EVIDENCE_FAULT=<fault> [WARRANT_EVIDENCE_ATTACK=<op>] WARRANT_EVIDENCE_FILTER=/<tier>/<name> \
-         python3 ../../../scripts/warrant_negctl.py -- cargo test -q -p C --features F --test warrant_evidence
-       (BUILD_windows: `set X=..&& ... python ../../../scripts/warrant_negctl.py -- ...`)
+         python3 ../../../scripts/warrant_negctl.py -- cargo test --config profile.test.opt-level=3 -q -p C --features F --test warrant_evidence
+       (BUILD_windows: `set X=..&& ... python ../../../scripts/warrant_negctl.py -- cargo test --config profile.test.opt-level=3 -q -p C --features F --test warrant_evidence`)
  G  if [ "$(uname)" = "Linux" ]; then cargo tarpaulin -p C --features F --lib --test behaviour --ignore-tests --engine llvm --include-files 'C/src/*' --fail-under <floor> --skip-clean; fi
        (BUILD only: tarpaulin is a Linux gate; `if ...; fi` rather than `&&` so the line exits 0 elsewhere)
  +  cargo run -q --manifest-path ../../../programs/rust/vos-link/Cargo.toml -- check-component .
@@ -866,14 +912,47 @@ completes the BUILD half of VOS-D099 and closes VOS-D088. The header carries
 `# needs-toolchain: python`. Anything after the marker is the author's: it is run,
 and it can satisfy no requirement, because the requirement is the canonical region.
 
+**Exact-target acceptance (VOS-D165).** A generated VOS sabotage line also passes
+`--expect-failure-id <id>` to `warrant_negctl.py` before `--`. `<id>` is the exact
+registered TAP ID produced by the parsed Warrant document and sabotage-plan entry
+(the harness ID, not a guessed Rust module name). The existing
+`WARRANT_EVIDENCE_FILTER=/<tier>/<name>` remains a substring-based case reducer;
+it is not the acceptance target. In this mode the checker parses the TAP point
+description separately from TODO/SKIP directives, requires exactly one point with
+description byte-equal to `<id>`, and requires that point to be `not ok` without
+TODO or SKIP. A failed sibling, including one from another module or a longer
+prefix match, does not satisfy the target. The existing generic mode remains
+available when the option is omitted; generated VOS BUILD lines must include the
+option and `check-component` requires canonical BUILD equality on Unix and Windows.
+The generated positive-ID form is `warrant/<module>/<tier>/<claim-or-example-name>`;
+`<tier>` is `exhaustive` or `example`, and module/name tokens use ASCII letters,
+digits, `_` or `-`. Do not target the harness's internal
+`warrant/<module>/negctl/...` rows: external fault runs may filter those rows out,
+and their failure does not show that the named claim or example detected the fault.
+IDs are 1 to 255 ASCII bytes total, with no whitespace, control bytes, `#`, empty
+token, or additional `/`; the checker rejects malformed or repeated target options
+before the child command starts. A valid but absent or wrong-module target fails the
+control after the command runs. The rest of the existing pass rules (exit status,
+single plan, no bailout and complete in-order point sequence) still apply.
+
 **The sabotage plan** `warrant/sabotage.plan`: one entry per line,
 `<tier>/<name> <fault> [attack=<op>]`, `#` comments. `<tier>` is `exhaustive` (the
 name must be a claim of the document) or `example` (an example of the document);
-`<fault>` must be bound to some operation in `evidence.bindings`; `field-flip` takes
-`attack=<op>` (the record fault that cancels itself if two operations list it,
-VER04j 4.8) and nothing else does (`field-flip-last`, VOS-039c, takes none: nothing reads the register it corrupts, and CC11 below requires it of every state-producing operation of an `-any`); no entry repeats. **Completeness:** every fault of
-every bound operation has an entry, and every operation that lists `field-flip` has
-an `attack=` entry; and **every claim whose text calls a bound operation appears in at
+`<fault>` must be bound to some operation in `evidence.bindings`. The original
+`field-flip` requires `attack=<op>` because it can cancel when two operations
+list it; `field-flip-last` takes no attack because nothing reads the register it
+corrupts, and CC11 below requires it of every state-producing operation of an
+`-any`. D021a's `tuple0-wrong-ctor`, `tuple1-wrong-ctor`, `tuple1-field-zero`,
+`tuple1-field-flip`, `tuple1-bool-field-flip`, `tuple1-field-flip-last`,
+`drop-state-update`, `record-change`, and `tuple1-record-change` also require
+`attack=<op>` so the external run faults exactly one operation. That exact
+operation must list the same fault in `evidence.bindings`, and the named positive
+claim or example must directly call it. The generator walks parsed claim and
+example expressions, without following calls in `model` bodies (VOS-D108).
+`attack=` is rejected for all other faults. No entry repeats. **Completeness:**
+every bound operation/fault pair for `field-flip`
+or a D021a targeted fault has an entry naming that operation, and every other
+bound fault has an entry; and **every claim whose text calls a bound operation appears in at
 least one entry** (found by walking the claim's parsed expression, `vos_manifest::warrant::claim_calls`; calls through a `model` body are not followed, VOS-D108; the
 one exemption is a claim whose operations' faults are all excused, below). An author
 cannot attack one easy claim per fault and leave the rest untried. Counting controls per
@@ -881,7 +960,11 @@ operation and tier is VOS-D105. Whether the named claim really catches the fault
 (the shared checker fails a control that does not). The plan cannot be derived from
 the document and bindings alone, because the claim-to-operation map is inside the
 Warrant expressions; deriving it is VOS-D108. The plan holds names, never command
-text, so it cannot carry a shell fragment.
+text, so it cannot carry a shell fragment. For D021a controls the generated Unix and
+Windows lines set `WARRANT_EVIDENCE_ATTACK` to the selected operation and pass the
+positive claim/example's exact D165 TAP ID to `warrant_negctl.py`; the positive
+IDs are derived from the parsed Warrant module, plan tier, and name, never from
+the internal `negctl` row.
 
 **The tolerance script.** A crate whose only claim over an operation cannot see a fault
 (rr's `init`, VOS-D098) declares `excused-controls = [{ id = "<manifest id>", reason = "VOS-Dnnn" }, ...]` in
@@ -903,7 +986,7 @@ over its cap) is *no verdict*, exit 2.
 | `CC01` | The kind | `vos.toml` is missing, malformed, or names a kind that is not production, reference, any or contract |
 | `CC02` | The file set (section 5.1) | `BUILD`, `BUILD_windows`, `README.md`, `CHANGELOG.md` or `CHANGELOG.d/_meta.md`, `Cargo.toml`, `vos.toml`, `required_capabilities.json`, `warrant/impl.part`, `warrant/sabotage.plan`, `evidence.bindings`, `evidence/test-manifest.json`, `tests/generated/warrant_evidence.rs` or `code/specs/<crate>.warrant` is absent |
 | `CC03` | BUILD and BUILD_windows, lines 1 to 9 and G | the file does not begin with the generated canonical region, byte for byte (the finding names the first differing line, what is expected, what is found) |
-| `CC04` | The inputs of generation | `evidence.bindings` or the document does not parse; the plan is malformed, names an unknown claim, example, fault or operation, repeats, or leaves a bound fault or `field-flip` operation unattacked; the tolerance script differs from the generated one, or exists with nothing declared |
+| `CC04` | The inputs of generation | `evidence.bindings` or the document does not parse; the plan is malformed, names an unknown claim, example, fault or operation, repeats, has an `attack=` not bound to that exact operation/fault pair, selects a claim/example that does not call the attacked operation, or leaves a bound fault or a `field-flip`/D021a targeted operation-fault pair unattacked; the tolerance script differs from the generated one, or exists with nothing declared |
 | `CC05` | The build-tool row (line 11) | `repository_inputs.go` has no `vosImplementationRow("<crate>"),` line inside the `repositoryInputConsumers = []repositoryInputConsumer{` slice, after `//` and `/* */` comments and raw strings are removed (a Go parser is not a dependency of `vos-link`, so this is a narrow, documented scan; a row in a comment, a raw string or another slice does not count) |
 | `CC06` | VOS-D082 | kind `any` and `Cargo.toml` lacks `publish = false` in `[package]` |
 | `CC07` | The coverage declaration (VOS-D070) | `vos.toml` has no `coverage-floor`, or it is below 95. The BUILD line that enforces it is part of the canonical region (`CC03`) |
@@ -911,16 +994,23 @@ over its cap) is *no verdict*, exit 2.
 | `CC09` | `bound` rows against the ceilings (VOS-039b-2b, VOS-D055) | see below |
 | `CC10` | The dependencies and build of a contract crate (VOS-D112), kind `contract` only | `Cargo.toml` has an entry in `[dependencies]`, `[build-dependencies]` or any `[target.*.dependencies]` table, a `build` key or a `build.rs`, a `[lib]` `proc-macro` that is not the literal `false`, a `[lib]` `crate-type` naming `proc-macro`, or a top-level `[patch]`, `[replace]` or `[workspace]` table |
 | `CC11` | Oracle preservation (VOS-039c, VOS-D080), kind `any` only | see below |
+| `CC12` | No model-SAT claim from an implementation crate (VOS-040c, VOS31 section 10) | see below |
+| `CC13` | Arithmetic lint root (VOS-D032), every component kind | `src/lib.rs` lacks a direct crate-root `#![deny(clippy::arithmetic_side_effects)]` or stronger `#![forbid(...)]`, or any Rust source under `src/` has `allow`/`warn`/`expect` for this lint or its `clippy::restriction` group; all source files are read through the hardened loader, while comments, `cfg_attr` and nested-module attributes do not satisfy the root requirement |
 
-**CC08, the manifest, bound to the document and the source.** `evidence/test-manifest.json`
-is read by the repository's `bounded-json`. It must have schema `warrant-test-evidence-v1`;
+**CC08, the manifest, bound to the document and the source.** Before reading
+`evidence/test-manifest.json`, CC08 rejects a symlink or Windows reparse point in
+any parent and requires the final entry to be a regular file. The manifest is
+then read by the repository's `bounded-json`. It must have schema
+`warrant-test-evidence-v1`;
 its `spec_sha256` must equal the SHA-256 of `code/specs/<crate>.warrant` (the digest the
 generated harness embeds) and its `source_sha256` the digest of the crate's `src/` tree
 under the harness's own framing (`test-bootstrap`'s `source_tree_framing`), so a manifest
-of another document, older source or another crate is refused. The generated region also
-removes the manifest before the run (`rm -f`, or `if exist .. del` on cmd: both safe when
-the file is absent, so idempotent), so a suite that exits 0 without rewriting it leaves no
-file and fails `CC02` instead of passing on a stale one;
+of another document, older source or another crate is refused. The generated region runs
+`vos-link clear-evidence .` before the harness. This fixed-target command removes only the
+crate's `evidence/test-manifest.json`, checks its parent chain and final entry for symlinks or
+Windows reparse points, and succeeds when the manifest or its parent is absent. It has no
+output-path option. The harness then writes a fresh manifest, so a suite that exits 0 without
+rewriting it leaves no file and fails `CC02` instead of passing on stale evidence;
 the claim names of its `exhaustive`, `property` and `fuzz` entries must each **equal
 the document's claim set** (the manifest cannot drop a claim or invent one), and its
 `example` entries the document's examples; every `exhaustive` entry has `cases` > 0;
@@ -977,10 +1067,13 @@ compares byte for byte. The table is never parsed.
 files (their correspondence with the `tier` rows is the existing GD03, factored into a shared
 `load_contract`), `warrant/mutants/<lemma>.part` and `warrant/lemmas.table`.
 
-**Evaluation.** A document is assembled in memory: the header, one generated
-`model cfg_<KEY>() -> T = V<t>` per `config KEY V` row of `contract.vos` (T is the smallest of
-U8, U16, U32, U64 that holds V), `contract.part`, then `lemmas.part`. It is parsed and
-type-checked by `warrant-grammar` and each lemma is evaluated by the repository's ground
+**Evaluation.** The admitted `contract.part` is first parsed and type-checked by itself, with no
+generated configuration preamble. This keeps the shared contract models self-contained: a
+configuration helper generated only for `check-contract` cannot become an accidental dependency
+of text that `gen-doc` embeds verbatim. Then the evaluator assembles a document in memory: the
+header, one generated `model cfg_<KEY>() -> T = V<t>` per `config KEY V` row of `contract.vos`
+(T is the smallest of U8, U16, U32, U64 that holds V), `contract.part`, then `lemmas.part`. It is
+parsed and type-checked by `warrant-grammar` and each lemma is evaluated by the repository's ground
 `Evaluator` over every value of its binders (a complete type: `Bool` or `U8`). The odometer is
 the one the retired crate used, returning findings instead of panicking. Workers run on
 `WARRANT_STACK_BYTES` threads, at most 8, and results are collected by index, so the output is
@@ -1022,7 +1115,7 @@ end
 | Code | Check | Fails when |
 |---|---|---|
 | `CK01` | Inputs | the crate directory, `warrant/` or `warrant/mutants/` is a symlink; `vos.toml` kind is not `contract`; a part is not admitted; `contract.vos` does not parse; a required file is missing (tier/part correspondence is the shared GD03) |
-| `CK02` | Type check | `contract.part` + the cfg preamble + `lemmas.part` does not type-check; `lemmas.part` holds anything but claims, or no claim |
+| `CK02` | Type check | `contract.part` does not type-check by itself, or `contract.part` + the cfg preamble + `lemmas.part` does not type-check; `lemmas.part` holds anything but claims, or no claim |
 | `CK03` | Budget and domain | a lemma is not a `forall`; a binder type is not `Bool` or `U8`; the product of the binder domains exceeds **400,000** (VOS04 5.4, VER04h 3); `lemmas.part` holds more than **64** lemmas; no case is admitted by the refinements |
 | `CK04` | The lemma holds | a lemma fails on some case (the first failing binder values are printed), or does not evaluate |
 | `CK05` | Mutant set | the stems of `warrant/mutants/*.part` are not exactly the lemma names |
@@ -1268,6 +1361,141 @@ pointers, references, generics and foreign paths are findings. Negative controls
 with `Poke(usize)` and `Write { addr: u32 }` are rejected; `Pick::Run(u8)` passes. 039b-2 also
 takes the Rust-enum/Warrant-variant correspondence and `bound` rows against ceilings (which needs
 `evidence.bindings` to map `insert_out` and `insert_img` to `insert`).
+
+### 5.7 D197 preflight: one observed native transition
+
+Before D021b migrates the shared transition obligations to the five adopters, its fixture
+preflight MUST demonstrate one actual native trait transition for one admitted generated claim
+instance. This is a bounded generator fixture, not a new component check or a change to CC11.
+It grants no adopter, contract, proof-strength, compiled-platform, or production evidence credit.
+
+The miniature Warrant document MUST use one claim whose outer value-producing expression is one
+irrefutable two-slot tuple match. Its scrutinee contains exactly one direct bound step call; the
+pattern binds `(answer, post)`. The claim MUST check the full step output, the complete returned
+image (every declared field), and one bound abstraction projection of `post`. The claim MUST call
+that projection once, after the output and full-image checks, and compare it with an independently
+fixed expected abstract result from the known fixture input. It MUST NOT compute the pre-state
+projection by a second native call, repeat the transition in separate tuple projections, place
+the transition under a guard that can skip an admitted instance, or infer full-image equality from
+one projected field or a checksum. Use a fixture output enum with at least two distinguishable
+constructors and an image record with exactly (or at minimum) two numeric fields and one Boolean
+field, so the existing `tuple0-wrong-ctor`, `tuple1-field-flip-last`, and
+`tuple1-bool-field-flip` faults are applicable and non-inert. The bound abstraction operation
+MUST have a separately counted native entry; a suitable bound result shape MUST make its
+operation-targeted corruption control applicable. Its numeric result MUST have a nonzero expected
+value and the test MUST target it with existing `field-zero`, making the abstraction control
+applicable and non-inert.
+
+The test subject MUST increment process-wide fixture-local counters at the concrete trait method
+entry, below the generated adapter, and at the separate native abstraction-operation entry.
+The healthy positive run MUST leave `WARRANT_EVIDENCE_FAULT` and
+`WARRANT_EVIDENCE_FILTER` unset and execute the complete unfiltered generated suite. The fixture
+MUST independently enumerate its full expected registration roster: three positive tiers and the
+applicable per-fault negative-control registrations (15 rows for the four specified faults, each
+registered at exhaustive/property/fuzz). The observed TAP plan, points, and writer-produced
+manifest MUST agree with that roster exactly. A fixture-only duplicate-call switch MUST invoke the
+same deterministic transition twice with identical arguments while returning the second result.
+The duplicate run MUST retain the same passing TAP points and exit status as the healthy run, but
+the selected exhaustive-claim ordinal must record two trait entries; the shared one-transition
+acceptance predicate MUST reject it. Thus the TAP relation alone is not treated as a dynamic
+call-count observation.
+
+The checked binding for this fixture MUST set `negctl_fuzz_iterations` to 8, matching the positive
+fuzz iteration count and deterministic seed. The healthy unfiltered run MUST show a nonzero native
+entry count for every registered row, including each internal fuzz negative-control row; zero
+admission or another registered failure with no native entry is not evidence that the registered
+fault was detected. Before accepting the full-run counter roster, require exactly one initialized
+counter pair for every source-derived execution ordinal and verify those four fuzz negative-control
+rows each exercised their declared target operation. This is a fixture-specific safeguard; it does
+not change the generic negative-control classifier or grant credit to a zero-call row.
+
+To associate native entries with a selected point without changing generated bytes or filtering a
+healthy run, the private integration wrapper MAY expose the generated module's completed-row count
+from its existing `STATS` map. The native fixture MUST place each trait and abstraction entry into a
+bounded fixture-local counter bucket indexed by this count immediately before the current test body
+is finalized. Test-bootstrap executes the shuffled rows sequentially, and generated `reg` records
+each row only after its body returns, so the count identifies the current execution ordinal. The
+test MUST parse the complete TAP point order, identify the exact registered exhaustive claim ID,
+and require its bucket to report trait=1 and abstraction=1 for the healthy run. The duplicate run's
+same bucket MUST report trait=2 and abstraction=1. Final `STATS` keys MUST equal the independently
+derived full registration roster; a missing body, panic, extra row, or registration mismatch MUST
+fail rather than shifting attribution. Do not assume that `STATS` map iteration order matches TAP
+order.
+
+Each healthy/duplicate child MUST execute actual `run_main` in an isolated fresh private fixture
+tree with no command-line arguments, a private test marker, one test thread, and both counters reset
+immediately before the run. Set `WARRANT_EVIDENCE_OUT` to a new, initially absent manifest path
+inside that tree; provide a `src/lib.rs` byte-identical to the checked-in fixture subject and pass
+that private `src` directory to `run_main`. Require the writer to create a new regular manifest
+and validate its schema, source/spec pins, complete unique registration roster, and verdicts
+against actual TAP; the exhaustive claim must record exactly one case and one discarded case. A
+writer error can be logged without changing `run_main`'s exit code, so missing output, write-error
+diagnostics, malformed/stale manifest, or any mismatch MUST fail. Never point this path at a
+repository or accepted artifact. Fault controls run in fresh children with real fault plus the
+exact substring filter, an independent fresh output path, and the same bounded capture; filtered/sabotaged manifest refusal is expected, and no manifest may be created. These runs retain the
+production filter guard; no unrelated or inert fault may be used to make the healthy run
+selectable.
+
+The child receives no command-line arguments, uses a private test marker and one test thread,
+resets both counters immediately before `run_main`, and emits counter observations on a separate
+diagnostic stream. Every other test in the integration-test binary MUST return early only when
+that private child marker is set. Child startup, execution, output capture and teardown MUST have
+monotonic deadlines and finite output caps: 30 seconds from before spawn for each fixture child,
+1 MiB per captured stream, and a separate 5-second cleanup deadline after timeout or cap breach for
+kill, reap, drain and reader-thread completion. The exact-ID checker invocation has a separate
+10-second deadline, also begun before spawn, with the same per-stream cap. Reject a result if the
+decision arrives after its deadline even when the process eventually reports success. stdout and
+stderr MUST be drained independently; no unbounded wait, pipe read, or thread join is allowed.
+Timeout or cap breach MUST kill and reap the child within the cleanup deadline. Parse exactly one
+well-formed sentinel containing one transition/abstraction counter pair per observed execution
+ordinal; missing, duplicate, malformed, overflowed, or out-of-roster records fail. Keep raw TAP
+bytes separate from diagnostics.
+Healthy and duplicate TAP transcripts MUST each contain one complete plan whose count equals the
+independently derived full roster, exactly one in-order point for each registered ID, no TODO/SKIP
+directive, no `Bail out!`, and no extra or incomplete points; the selected exhaustive claim point
+must be `ok`. Their counter roster MUST contain one nonempty bucket for each actual execution
+ordinal `0..N`, where `N` is the observed plan size. A filtered one-point fault run MUST contain
+exactly bucket `0`; a missing or additional bucket is malformed even when the selected bucket is
+otherwise correct. The shared one-transition predicate MUST reject a deleted nonselected full-run
+bucket. For each fault, use a fresh child and the same exact claim filter:
+`tuple0-wrong-ctor`, `tuple1-field-flip-last`, `tuple1-bool-field-flip`, and `field-zero` targeted
+at the bound abstraction operation MUST make that exact point fail while the trait entry count
+remains one. Because the claim checks the answer and whole image before abstraction, output/image
+faults MUST not increment the abstraction counter; the abstraction `field-zero` fault MUST
+increment it once. The direct pure-judge exact-ID check MUST accept each raw fault transcript with
+the exact registered positive ID and refuse a wrong ID. These controls and
+counters remain fixture-local; they do not change the Warrant manifest schema or production
+generator behavior.
+
+The exact-ID boundary MUST be tested without launching the checker CLI's replay subprocess. A
+single isolated Python child imports the exact repository `code/scripts/warrant_negctl.py` and
+calls its pure `judge` function with the fault child's actual exit code, raw TAP stdout, raw stderr
+decoded with the checker's UTF-8 replacement rule, and the requested ID. The Python child itself
+MUST exit normally with code 0 and emit one strictly parsed bounded JSON problem list. The right-ID
+result is accepted only when that list is empty. The wrong-ID result is accepted only when the list
+contains exactly the existing requested-ID/found-zero problem, with no other problems; `judge`
+receives the actual nonzero fault-child status. Import, launch, protocol,
+supervision, or other checker failures are not negative-control credit. Bound each checker child
+to 10 seconds from before spawn and the same per-stream capture cap; include final result parsing
+and the parent decision within that deadline. Use the repository's platform interpreter convention
+(`python` on Windows and `python3` elsewhere), with isolated interpreter flags. Do not change the
+production judge or synthesize a TAP result.
+
+Both independent output readers MUST report non-interrupted read errors and cap breaches, rather
+than treating them as EOF. The parent owns the child, polls it against the original execution
+deadline, and on timeout, cap breach, read error, or poll error kills and reaps it under one shared
+bounded cleanup deadline. Both reader handles are moved to one reaper thread which actually joins
+both readers and sends their results as its final action; the judging parent waits for that ACK
+only for the remaining cleanup budget and checks the clock after receipt. A completed result
+requires the child reaped, the ACK received, and both readers to report successful real EOF. If
+cleanup cannot establish those facts within the budget, refuse the fixture run and launch no more
+children; do not claim teardown completion. TAP parsing MUST reject a bare trailing `ok` or
+`not ok` line as an incomplete/extra point.
+
+This preflight observes one narrowly selected generated claim and its concrete Rust fixture. It
+does not prove a production adapter's invocation count, a property over every adopter, the broader
+Warrant evaluator's single-evaluation semantics, or any OS/compiler profile. D021b still requires
+its own adopter source, contract, registration, evidence and final-digest gates.
 
 ---
 

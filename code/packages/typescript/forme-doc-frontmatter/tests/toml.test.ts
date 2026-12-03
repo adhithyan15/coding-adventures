@@ -7,7 +7,7 @@
  * errors are our own `forme-doc-frontmatter:` messages.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { parseToml } from "../src/index.js";
 
 describe("parseToml — scalars", () => {

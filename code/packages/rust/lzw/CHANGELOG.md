@@ -19,6 +19,16 @@ entry is unreleased and the version is bumped at release.)
 
 ### Changed
 
+- **D182 SEC-002a timing diagnostics.** LZ01 now names the actual empirical gate:
+  five 256 KiB zero inputs followed by two 4 MiB zero inputs, best-of-size ratio
+  strictly below 32, and final large output below 16 KiB. The timing test and
+  reference-comparison test serialize within their test binary; failures retain
+  all seven durations, both minima, the ratio, and final output length. Two
+  observed macOS runs exceeded the ratio bound: 62.650291 ms / 3.229772333 s
+  (51.6×), then 54.248458 ms / 2.926105292 s (53.9×). Both remain failures;
+  the cause is undetermined. The gate, inputs, profile, BUILD budget,
+  encoder, and reference corpus are unchanged. This is not an asymptotic or
+  platform-independent performance proof.
 - **WD-HARN1c: negative controls run through the shared checker.** All 22 sabotage lines in
   each of `BUILD`, `BUILD_linux` and `BUILD_windows` now call
   `code/scripts/warrant_negctl.py -- cargo test ...` instead of an `awk` pipe (Unix) or a
@@ -49,11 +59,12 @@ entry is unreleased and the version is bumped at release.)
   input byte (`HashMap<Vec<u8>, u16>`): 8 MiB of zeros took about 35 s in a debug build.
   The dictionary is keyed by `(prefix code, byte)` and each byte costs one lookup. Output
   unchanged (pinned against the old algorithm kept as a test reference).
-- **SEC-002a test, runner-speed independent.** `compress_of_redundant_input_is_linear_time`
+- **SEC-002a test, ratio-based.** `compress_of_redundant_input_is_linear_time`
   asserted `< 10 s` for 8 MiB of zeros; the linear encoder took 12.3 s in a debug build on
   the Windows CI runner. It now times 256 KiB and 4 MiB of zeros (best of 5 and 2) and
   requires the ratio to stay under 32 (linear measures 16, the old prefix-hashing encoder
-  54 to 56), so runner speed cancels out. Verified to fail against the encoder from
+  54 to 56); the ratio reduces dependence on absolute machine speed but does not eliminate
+  host-load or profile effects. Verified to fail against the encoder from
   `783810d4e89`. No library change; the wire format is unchanged.
 - **SEC-002a, wrapping header.** `compress` wrote `data.len() as u32`, so a 4 GiB + 10
   byte input got the header 10 and `decompress` returned ten bytes as a success. The

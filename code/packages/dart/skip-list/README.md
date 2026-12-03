@@ -48,7 +48,7 @@ int est = tuned.currentMax();             // ceil(log(n)/log(1/p)), clamped
 
 ```bash
 dart pub get
-dart test
+dart run test/skip_list_test.dart
 ```
 
 The suite mirrors the reference tests (empty behavior, insert/search/delete,

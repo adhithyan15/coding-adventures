@@ -1,0 +1,26 @@
+cd ..\..\..\packages\typescript\directed-graph && call npm ci --quiet
+cd ..\..\..\packages\typescript\cli-builder && call npm ci --quiet
+cd ..\..\..\packages\typescript\grammar-tools && call npm ci --quiet
+cd ..\..\..\packages\typescript\lexer && call npm ci --quiet
+cd ..\..\..\packages\typescript\state-machine && call npm ci --quiet
+cd ..\..\..\packages\typescript\parser && call npm ci --quiet
+cd ..\..\..\packages\typescript\document-ast && call npm ci --quiet
+cd ..\..\..\packages\typescript\document-ast-to-html && call npm ci --quiet
+cd ..\..\..\packages\typescript\document-ast-sanitizer && call npm ci --quiet && call npm run build --silent
+cd ..\..\..\packages\typescript\gfm-parser && call npm ci --quiet
+cd ..\..\..\packages\typescript\gfm && call npm ci --quiet
+cd ..\..\..\packages\typescript\sql-lexer && call npm ci --quiet
+cd ..\..\..\packages\typescript\sql-parser && call npm ci --quiet
+cd ..\..\..\packages\typescript\sql-execution-engine && call npm ci --quiet
+cd ..\..\..\packages\typescript\storage && call npm ci --quiet
+cd ..\..\..\packages\typescript\indexeddb && call npm ci --quiet
+cd ..\..\..\packages\typescript\store && call npm ci --quiet
+cd ..\..\..\packages\typescript\pixel-container && call npm ci --quiet
+cd ..\..\..\packages\typescript\paint-instructions && call npm ci --quiet
+cd ..\..\..\packages\typescript\paint-vm && call npm ci --quiet
+cd ..\..\..\packages\typescript\paint-vm-canvas && call npm ci --quiet
+cd ..\..\..\packages\typescript\ui-components && call npm ci --quiet
+cd ..\..\..\packages\typescript\test-bootstrap && call npm ci --quiet && call npm run build
+call npm ci --quiet
+call npm run build
+call npm test

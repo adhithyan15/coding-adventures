@@ -1,0 +1,39 @@
+pif 1
+logic 1
+profile native "adl-prelude\u{20}0.1"
+features
+import sha256:f8df112e5288c86e813d3794b65d3d50554304379071471c2ad7e87c406264c2
+nstr 1 0 "u"
+lparam 1 1
+esort 1 1
+nstr 2 0 "Bool"
+econst 2 2 []
+evar 3 0
+evar 4 1
+evar 5 2
+nstr 3 2 "rec"
+econst 6 3 [1]
+evar 7 4
+nstr 4 0 "_"
+elam 8 default 4 2 7
+eapp 9 6 8
+eapp 10 9 3
+eapp 11 10 4
+eapp 12 11 5
+nstr 5 0 "e"
+elam 13 default 5 5 12
+nstr 6 0 "t"
+elam 14 default 6 4 13
+nstr 7 0 "c"
+elam 15 default 7 2 14
+nstr 8 0 "alpha"
+elam 16 default 8 1 15
+evar 17 3
+epi 18 default 5 5 17
+epi 19 default 6 4 18
+epi 20 default 7 2 19
+epi 21 default 8 1 20
+nstr 9 0 "Adl"
+nstr 10 9 "ite"
+def 10 [1] 21 16 @regular 1
+end 33

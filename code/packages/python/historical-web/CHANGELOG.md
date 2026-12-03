@@ -1,5 +1,49 @@
 # Changelog
 
+## Unreleased
+
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`) and invoke `ca-capability-analyzer` directly via `PYTHONPATH`.
+
+## 0.12.0
+
+- Add the bounded HTML 2.0 decimal-reference text decoder with RFC 1866
+  document-position and semicolon rules.
+
+## 0.11.0
+
+- Add an HTTP/1.0 request-head profile composed from the bounded request-line
+  and ordered header-block APIs, ending exactly at the required blank line.
+
+## 0.10.0
+
+- Add the HTTP/1.0 Content-Length scalar parser with outer SP/HT trimming
+  and a documented signed 64-bit teaching limit.
+
+## 0.9.0
+
+- Add the HTTP/1.0 response-head profile composed from the strict status-line
+  and ordered header-block APIs.
+
+## 0.8.0
+
+- Add the HTTP/1.0 header-block profile with ordered, separate raw field lines
+  and a required final empty line.
+
+## 0.7.0
+
+- Add the byte-preserving HTTP/1.0 single header field-line profile from RFC
+  1945, with exact input types and immutable parsed fields.
+
+## 0.6.0
+
+- Add the HTML 2.0 text-only document-shell profile with required TITLE and
+  inferred HTML, HEAD, and BODY containers based on RFC 1866.
+
+## 0.5.0
+
+- Add the separately versioned `html2-lists-1995` text-only UL/OL profile,
+  preserving required list closure and optional LI end tags from RFC 1866.
+
 ## 0.4.0
 
 - Add the strict HTTP/1.0 status-line profile with byte-preserving reason

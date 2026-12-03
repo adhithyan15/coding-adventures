@@ -77,8 +77,8 @@ MA03  qr-encoder    ← QR code generation, uses MA02 for error correction
 ## Running Tests
 
 ```bash
-dart pub get
-dart test
+dart pub get --offline
+dart run test/gf256_test.dart
 ```
 
 ## Spec

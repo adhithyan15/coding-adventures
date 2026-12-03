@@ -604,10 +604,10 @@ where
         cursor: &mut RunCursor,
         instruction_budget: u32,
     ) -> Result<RunReport, RuntimeError> {
-        let slice_start = cursor.instructions_executed;
+        let mut remaining_instructions = instruction_budget;
 
         while cursor.ip < code.len() {
-            if cursor.instructions_executed.saturating_sub(slice_start) >= instruction_budget {
+            if remaining_instructions == 0 {
                 return Ok(self.report(
                     RunStatus::BudgetExceeded,
                     cursor.instructions_executed,
@@ -621,7 +621,8 @@ where
                 kind: RuntimeErrorKind::InvalidBytecode,
             })?;
             cursor.ip = next_ip;
-            cursor.instructions_executed += 1;
+            remaining_instructions -= 1;
+            cursor.instructions_executed = cursor.instructions_executed.saturating_add(1);
 
             match op {
                 Op::Halt => {
@@ -2816,6 +2817,140 @@ mod tests {
         assert_eq!(third.status, RunStatus::BudgetExceeded);
         assert_eq!(third.instructions_executed, 17);
         assert_eq!(&runtime.hal().events[5..], &[Event::Write(13, Level::High)]);
+    }
+
+    #[test]
+    fn run_code_slice_budget_is_independent_of_saturating_cursor_total() {
+        let cursor_totals = [0, 1, u32::MAX - 1, u32::MAX];
+
+        // Exhaust the small budget/length domain at ordinary and saturated
+        // cursor totals. NOP streams keep instruction accounting independent
+        // from stack or HAL behavior.
+        for budget in 0..=5 {
+            for code_len in 0..=6 {
+                for instructions_executed in cursor_totals {
+                    let code = vec![0x01; code_len];
+                    let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
+                    let mut cursor = RunCursor {
+                        ip: 0,
+                        instructions_executed,
+                        return_value: Value::Unit,
+                    };
+
+                    let report = runtime.run_code_slice(&code, &mut cursor, budget).unwrap();
+                    let consumed = budget.min(code_len as u32);
+
+                    assert_eq!(
+                        cursor.ip, consumed as usize,
+                        "budget={budget}, len={code_len}"
+                    );
+                    assert_eq!(
+                        cursor.instructions_executed,
+                        instructions_executed.saturating_add(consumed),
+                        "budget={budget}, len={code_len}, start={instructions_executed}"
+                    );
+                    assert_eq!(
+                        report.instructions_executed, cursor.instructions_executed,
+                        "budget={budget}, len={code_len}, start={instructions_executed}"
+                    );
+                    assert_eq!(
+                        report.status,
+                        if code_len as u32 > budget {
+                            RunStatus::BudgetExceeded
+                        } else {
+                            RunStatus::Halted
+                        },
+                        "budget={budget}, len={code_len}, start={instructions_executed}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn run_code_slice_at_max_total_stops_after_the_requested_slice_work() {
+        let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
+        let mut cursor = RunCursor {
+            ip: 0,
+            instructions_executed: u32::MAX,
+            return_value: Value::Unit,
+        };
+
+        let report = runtime
+            .run_code_slice(&[0x01, 0x01], &mut cursor, 1)
+            .unwrap();
+
+        assert_eq!(report.status, RunStatus::BudgetExceeded);
+        assert_eq!(cursor.ip, 1);
+        assert_eq!(cursor.instructions_executed, u32::MAX);
+    }
+
+    #[test]
+    fn run_code_slice_budget_bounds_loop_and_stack_operations_at_max_total() {
+        let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
+        let mut cursor = RunCursor {
+            ip: 0,
+            instructions_executed: u32::MAX,
+            return_value: Value::Unit,
+        };
+
+        // A relative jump back to byte zero loops forever unless the current
+        // slice budget is accounted independently from the cumulative total.
+        let report = runtime
+            .run_code_slice(&[0x30, 0xfe], &mut cursor, 3)
+            .unwrap();
+        assert_eq!(report.status, RunStatus::BudgetExceeded);
+        assert_eq!(cursor.ip, 0);
+        assert_eq!(cursor.instructions_executed, u32::MAX);
+
+        // Stack and terminal instructions still consume one slot from the
+        // independent slice budget even when the diagnostic total is full.
+        let mut cursor = RunCursor {
+            ip: 0,
+            instructions_executed: u32::MAX,
+            return_value: Value::Unit,
+        };
+        let report = runtime
+            .run_code_slice(&[0x10, 0x11, 0x00], &mut cursor, 3)
+            .unwrap();
+        assert_eq!(report.status, RunStatus::Halted);
+        assert_eq!(cursor.ip, 3);
+        assert_eq!(cursor.instructions_executed, u32::MAX);
+    }
+
+    #[test]
+    fn run_code_slice_budget_preserves_pause_resume_hal_trace_at_max_total() {
+        let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
+        let mut cursor = RunCursor {
+            ip: 0,
+            instructions_executed: u32::MAX - 2,
+            return_value: Value::Unit,
+        };
+
+        let first = runtime.run_code_slice(BLINK_CODE, &mut cursor, 3).unwrap();
+        assert_eq!(first.status, RunStatus::BudgetExceeded);
+        assert_eq!(cursor.instructions_executed, u32::MAX);
+        assert_eq!(
+            runtime.hal().events,
+            vec![Event::Open(13, GpioMode::Output)]
+        );
+
+        let second = runtime.run_code_slice(BLINK_CODE, &mut cursor, 10).unwrap();
+        assert_eq!(second.status, RunStatus::BudgetExceeded);
+        assert_eq!(second.instructions_executed, u32::MAX);
+
+        let mut reference_runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
+        let mut reference_cursor = RunCursor::new();
+        let reference_first = reference_runtime
+            .run_code_slice(BLINK_CODE, &mut reference_cursor, 3)
+            .unwrap();
+        let reference_second = reference_runtime
+            .run_code_slice(BLINK_CODE, &mut reference_cursor, 10)
+            .unwrap();
+        assert_eq!(first.status, reference_first.status);
+        assert_eq!(second.status, reference_second.status);
+        assert_eq!(cursor.ip, reference_cursor.ip);
+        assert_eq!(runtime.hal().events, reference_runtime.hal().events);
     }
 
     #[test]

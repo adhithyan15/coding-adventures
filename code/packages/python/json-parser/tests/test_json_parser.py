@@ -6,12 +6,16 @@ These tests verify that the grammar-driven parser, configured with
 
 from __future__ import annotations
 
-import pytest
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
 
-from json_parser import create_json_parser, parse_json
-from lang_parser import ASTNode, GrammarParser, GrammarParseError
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
+from lang_parser import ASTNode, GrammarParseError, GrammarParser
 from lexer import Token
 
+from json_parser import create_json_parser, parse_json
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -318,30 +322,78 @@ class TestErrors:
 
     def test_missing_colon(self) -> None:
         """Missing colon between key and value should raise an error."""
-        with pytest.raises(GrammarParseError):
+        with _raises(GrammarParseError):
             parse_json('{"key" "value"}')
 
     def test_unclosed_brace(self) -> None:
         """Unclosed brace should raise an error."""
-        with pytest.raises(GrammarParseError):
+        with _raises(GrammarParseError):
             parse_json('{"key": "value"')
 
     def test_unclosed_bracket(self) -> None:
         """Unclosed bracket should raise an error."""
-        with pytest.raises(GrammarParseError):
+        with _raises(GrammarParseError):
             parse_json("[1, 2, 3")
 
     def test_trailing_comma_in_object(self) -> None:
         """Trailing comma in object should raise an error (JSON disallows it)."""
-        with pytest.raises(GrammarParseError):
+        with _raises(GrammarParseError):
             parse_json('{"a": 1,}')
 
     def test_trailing_comma_in_array(self) -> None:
         """Trailing comma in array should raise an error."""
-        with pytest.raises(GrammarParseError):
+        with _raises(GrammarParseError):
             parse_json("[1, 2,]")
 
     def test_empty_input(self) -> None:
         """Empty input should raise an error (no value to parse)."""
-        with pytest.raises(GrammarParseError):
+        with _raises(GrammarParseError):
             parse_json("")
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all JSON parser tests into a deterministic Suite."""
+    suite = Suite()
+    for attr_name, obj in list(globals().items()):
+        if attr_name.startswith("Test") and isinstance(obj, type):
+            for name, member in obj.__dict__.items():
+                if name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, method_name: str = name) -> None:
+                        getattr(cls(), method_name)()
+
+                    suite.add(f"{obj.__name__}.{name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

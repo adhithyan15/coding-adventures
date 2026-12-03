@@ -322,7 +322,8 @@ The firmware main loop is transport-driven:
 loop:
   poll transport for complete frame
   if frame available:
-    decode protocol frame
+    decode protocol frame and validate CRC
+    admit only a nonzero-ID host request before dispatch
     dispatch message
     send response
 
@@ -332,13 +333,44 @@ loop:
 ```
 
 Boards without background execution can run only foreground programs and return
-`UnsupportedCapability` or `BoardBusy` for background requests.
+`UnsupportedCapability` or `BoardBusy` for background requests. The board
+request admission check rejects zero request IDs, response-direction flags, and
+known board-to-host message tags before command dispatch, with no response frame
+and no protocol or VM state changes.
+
+The generic `DeviceStreamEndpoint` owns a fixed-capacity wire buffer and retains
+an incomplete zero-terminated COBS frame between calls. `serve_available()`
+reads only through the transport's `try_read_byte()` method. A transport adapter
+must implement that method as a genuinely nonblocking poll to provide the
+nonblocking guarantee; the trait's compatibility default delegates to
+`read_byte()` and may block. The adapter's `write_all()` and `flush()` must also
+have bounded behavior for the full call to return promptly. With such an
+adapter, `serve_available()` returns `Idle` when no byte is ready or when the
+available bytes end before a frame delimiter, preserving partial bytes for the
+next poll. It dispatches at most one complete frame per call, so a continuously
+ready transport cannot starve the firmware loop. `serve_one()` remains blocking
+and can resume a frame started by `serve_available()`.
+
+The receive buffer is bounded by its compile-time capacity, including the
+terminating zero. A frame that cannot fit returns `IncomingWireFrameTooLarge`
+and is discarded through its next zero delimiter before a later frame can be
+accepted. A zero-capacity wire buffer rejects input without indexing it.
 
 ## Instruction Budget
 
-Every run has an instruction budget. The runtime decrements it after each
-decoded instruction. If the budget reaches zero, foreground execution returns
-`BudgetExceeded`.
+Every run has an instruction budget. Each invocation of a slice starts with an
+independent remaining-budget counter; the counter is decremented after each
+decoded instruction and is never derived from the cumulative cursor total. This
+keeps a caller-seeded or long-lived cursor from changing the amount of work
+allowed in the current slice. A zero budget executes no instructions. When the
+remaining budget reaches zero while code remains, the slice returns
+`BudgetExceeded` and can be resumed with a new slice budget.
+
+`RunCursor.instructions_executed` and the corresponding report field are
+cumulative diagnostic counts. They saturate at `u32::MAX` rather than wrapping
+or panicking; saturation does not replenish or reduce the independent current
+slice budget. Thus every slice executes at most its requested number of decoded
+instructions, including when the cumulative count is already `u32::MAX`.
 
 Stored programs that are intended to run forever must either:
 
@@ -447,6 +479,57 @@ or embedded targets make another shape cleaner.
 - Protocol integration test with in-memory transport.
 - Recovery test: bad stored program can be bypassed during host grace period.
 - Board smoke test: blink onboard LED.
+
+## Deterministic Runtime Validation Scope
+
+The runtime crate's validation suite uses deterministic inputs and independent
+expected results for edge behavior at public VM boundaries. This work does not
+include fuzzing and must not be described as fuzz coverage or as a proof over
+all bytecode programs. The coverage percentage is line coverage for
+`board-vm-runtime/src/` only; it is an implementation coverage measure, not a
+claim that the runtime's input domain is exhaustive.
+
+The package-level validation record includes these concrete domains:
+
+- **Slice fuel and cursors:** the finite matrix of budgets `0..=5`, NOP-stream
+  lengths `0..=6`, and starting cumulative totals `{0, 1, u32::MAX - 1,
+  u32::MAX}`. For each case, an expected result is computed from
+  `min(budget, code_len)`, not by copying the runtime counter algorithm. Check
+  the cursor position, saturated cumulative count, report count, and status.
+  Separate cases exercise zero-budget behavior, backward and forward jumps,
+  exact-budget termination, a loop stopped by one slice's budget, and pause /
+  resume after the diagnostic total saturates.
+- **Instruction decoding:** independently enumerate the declared opcode-byte
+  set and the reserved bytes. For each instruction form with operands, check
+  every strict truncated prefix and the complete encoding; exercise signed
+  jump offsets at the accepted edges and targets before, within, and beyond the
+  code slice. Rejections must return a runtime error without executing a
+  partial instruction.
+- **Stack values and operands:** check empty-stack underflow, stack-capacity
+  overflow, and wrong-type operands for each public value kind consumed by an
+  instruction. Check byte-buffer offsets and lengths at empty, one-byte,
+  maximum, and just-over-maximum boundaries against literal expected bytes or
+  errors.
+- **Handles and HAL refusal:** check successful handle use plus empty, stale,
+  wrong-kind, and full-table cases. A minimal HAL that retains the trait's
+  default refusal behavior must map unsupported capability calls to the
+  documented runtime error without creating a handle or reporting success.
+- **Public dispatch validation:** enumerate the 256 opcode bytes using an
+  independent known-opcode list, test every strict truncated operand prefix,
+  and exercise all 256 GPIO mode-byte values against the four declared modes.
+  The integration cases also check module-slice resume/revalidation, handle
+  generation reuse, default optional-HAL refusal mappings, and a literal
+  expected DNS A-query byte sequence plus malformed hostname boundaries.
+- **Measured result:** with repository-pinned Rust and `cargo-tarpaulin`
+  0.37.2 using the LLVM engine, the scoped package run reports 835/989 lines
+  (84.43%) in `board-vm-runtime/src/lib.rs`. The command selects only
+  `board-vm-runtime`, includes that crate's `src/*`, and runs its library and
+  tests; it is not a workspace aggregate.
+
+Finite subdomains are named with their exact values and expected outcomes in
+the tests. A bounded set of cases is never called “exhaustive” for the full
+bytecode language. When reporting coverage, include the changed package's
+`src/` numerator and denominator and do not use the virtual-workspace aggregate.
 
 ## Future Extensions
 

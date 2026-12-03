@@ -1,3 +1,2 @@
-uv venv .venv --quiet --no-project
-uv pip install --python .venv -e .[dev] --quiet
-uv run --no-project python -m pytest tests/ -v
+# build-tool: deps=python/test-bootstrap
+PYTHONPATH="src:../test-bootstrap/src" python3 tests/test_skip_list.py

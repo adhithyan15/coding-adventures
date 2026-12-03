@@ -5,7 +5,7 @@
  * source code when loaded with the `ruby.tokens` grammar file.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { tokenizeRuby } from "../src/tokenizer.js";
 
 function tokenTypes(source: string): string[] {

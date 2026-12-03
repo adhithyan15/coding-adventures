@@ -6,7 +6,7 @@ cd ../../../packages/typescript/state-machine && npm ci --quiet
 cd ../../../packages/typescript/parser && npm ci --quiet
 cd ../../../packages/typescript/document-ast && npm ci --quiet
 cd ../../../packages/typescript/document-ast-to-html && npm ci --quiet
-cd ../../../packages/typescript/document-ast-sanitizer && npm ci --quiet
+cd ../../../packages/typescript/document-ast-sanitizer && npm ci --quiet && npm run build --silent
 cd ../../../packages/typescript/gfm-parser && npm ci --quiet
 cd ../../../packages/typescript/gfm && npm ci --quiet
 cd ../../../packages/typescript/sql-lexer && npm ci --quiet
@@ -20,5 +20,7 @@ cd ../../../packages/typescript/paint-instructions && npm ci --quiet
 cd ../../../packages/typescript/paint-vm && npm ci --quiet
 cd ../../../packages/typescript/paint-vm-canvas && npm ci --quiet
 cd ../../../packages/typescript/ui-components && npm ci --quiet
+cd ../../../packages/typescript/test-bootstrap && npm ci --quiet && npm run build
 npm ci --quiet
-npx vitest run
+npm run build
+npm test

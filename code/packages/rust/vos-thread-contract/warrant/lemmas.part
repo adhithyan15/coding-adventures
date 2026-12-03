@@ -1,0 +1,183 @@
+  -- Contract-only lemmas. These are model checks, not implementation evidence.
+  -- Every raw state is built from Bool binders; legal-state claims use implications.
+  claim inv_at_most_one_running:
+    forall l0hi: Bool, l0lo: Bool, l1hi: Bool, l1lo: Bool, high0: Bool, tag0: Bool, tag1: Bool. ( inv(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1)) ==
+      not (life_of(l0hi, l0lo) == Running and life_of(l1hi, l1lo) == Running))
+  claim config_rank_mapping:
+    forall high0: Bool. (
+      rank0(high0) == (if high0 then 1u8 else 0u8) and
+      rank1(high0) == (if high0 then 0u8 else 1u8))
+  claim state_encoding_matches_truth_table:
+    forall l0hi: Bool, l0lo: Bool, l1hi: Bool, l1lo: Bool, high0: Bool, tag0: Bool, tag1: Bool. ( thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1) ==
+      Thread(if not l0hi and not l0lo then Free else
+             (if not l0hi and l0lo then Runnable else
+              (if l0hi and not l0lo then Blocked else Running)),
+             if not l1hi and not l1lo then Free else
+             (if not l1hi and l1lo then Runnable else
+              (if l1hi and not l1lo then Blocked else Running)),
+             high0, tag0, tag1))
+  claim config_tag_mapping:
+    forall high0: Bool, tag0: Bool, tag1: Bool. (
+      init_m(Config(high0, tag0, tag1)).high0 == high0 and
+      init_m(Config(high0, tag0, tag1)).tag0 == tag0 and
+      init_m(Config(high0, tag0, tag1)).tag1 == tag1)
+  claim init_is_free_with_config:
+    forall high0: Bool, tag0: Bool, tag1: Bool. (
+      cfg_T() == 2u8 and
+      init_m(Config(high0, tag0, tag1)) == Thread(Free, Free, high0, tag0, tag1) and
+      inv(init_m(Config(high0, tag0, tag1))))
+
+  claim create_total_semantics:
+    forall l0hi: Bool, l0lo: Bool, l1hi: Bool, l1lo: Bool, high0: Bool, tag0: Bool, tag1: Bool, id: U8. ( inv(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1)) =>
+      (abs_create(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), id).0 ==
+        (if id >= 2u8 then OutOfRange else
+         (if id == 0u8 then
+           (if life_of(l0hi, l0lo) == Free then Created(id) else InvalidTransition)
+          else (if life_of(l1hi, l1lo) == Free then Created(id) else InvalidTransition))) and
+       abs_create(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), id).1 ==
+        Thread(if id == 0u8 and life_of(l0hi, l0lo) == Free then Runnable else life_of(l0hi, l0lo),
+               if id == 1u8 and life_of(l1hi, l1lo) == Free then Runnable else life_of(l1hi, l1lo),
+               high0, tag0, tag1)))
+  claim create_direct_frame:
+    forall l0hi: Bool, l0lo: Bool, l1hi: Bool, l1lo: Bool, high0: Bool, tag0: Bool, tag1: Bool, id: U8. ( inv(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1)) =>
+      (if id >= 2u8 then
+         abs_create(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), id).1 ==
+           thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1)
+       else
+         (abs_create(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), id).1.high0 == high0 and
+          abs_create(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), id).1.tag0 == tag0 and
+          abs_create(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), id).1.tag1 == tag1 and
+          (if id == 0u8 then
+             abs_create(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), id).1.life1 == life_of(l1hi, l1lo)
+           else
+             abs_create(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), id).1.life0 == life_of(l0hi, l0lo)))))
+
+  claim exit_total_semantics:
+    forall l0hi: Bool, l0lo: Bool, l1hi: Bool, l1lo: Bool, high0: Bool, tag0: Bool, tag1: Bool, id: U8. ( inv(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1)) =>
+      (abs_exit(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), id).0 ==
+        (if id >= 2u8 then OutOfRange else
+         (if id == 0u8 then (if (life_of(l0hi, l0lo) == Runnable or life_of(l0hi, l0lo) == Blocked or life_of(l0hi, l0lo) == Running) then Changed else InvalidTransition)
+          else (if (life_of(l1hi, l1lo) == Runnable or life_of(l1hi, l1lo) == Blocked or life_of(l1hi, l1lo) == Running) then Changed else InvalidTransition))) and
+       abs_exit(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), id).1 ==
+        Thread(if id == 0u8 and (life_of(l0hi, l0lo) == Runnable or life_of(l0hi, l0lo) == Blocked or life_of(l0hi, l0lo) == Running) then Free else life_of(l0hi, l0lo),
+               if id == 1u8 and (life_of(l1hi, l1lo) == Runnable or life_of(l1hi, l1lo) == Blocked or life_of(l1hi, l1lo) == Running) then Free else life_of(l1hi, l1lo),
+               high0, tag0, tag1)))
+  claim exit_direct_frame:
+    forall l0hi: Bool, l0lo: Bool, l1hi: Bool, l1lo: Bool, high0: Bool, tag0: Bool, tag1: Bool, id: U8. ( inv(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1)) =>
+      (if id >= 2u8 then
+         abs_exit(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), id).1 ==
+           thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1)
+       else
+         (abs_exit(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), id).1.high0 == high0 and
+          abs_exit(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), id).1.tag0 == tag0 and
+          abs_exit(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), id).1.tag1 == tag1 and
+          (if id == 0u8 then
+             abs_exit(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), id).1.life1 == life_of(l1hi, l1lo)
+           else
+             abs_exit(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), id).1.life0 == life_of(l0hi, l0lo)))))
+
+  claim block_total_semantics:
+    forall l0hi: Bool, l0lo: Bool, l1hi: Bool, l1lo: Bool, high0: Bool, tag0: Bool, tag1: Bool, id: U8. ( inv(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1)) =>
+      (abs_block(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), id).0 ==
+        (if id >= 2u8 then OutOfRange else
+         (if id == 0u8 then
+           (if life_of(l0hi, l0lo) == Runnable or life_of(l0hi, l0lo) == Running then Changed else InvalidTransition)
+          else (if life_of(l1hi, l1lo) == Runnable or life_of(l1hi, l1lo) == Running then Changed else InvalidTransition))) and
+       abs_block(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), id).1 ==
+        Thread(if id == 0u8 and (life_of(l0hi, l0lo) == Runnable or life_of(l0hi, l0lo) == Running) then Blocked else life_of(l0hi, l0lo),
+               if id == 1u8 and (life_of(l1hi, l1lo) == Runnable or life_of(l1hi, l1lo) == Running) then Blocked else life_of(l1hi, l1lo),
+               high0, tag0, tag1)))
+  claim block_direct_frame:
+    forall l0hi: Bool, l0lo: Bool, l1hi: Bool, l1lo: Bool, high0: Bool, tag0: Bool, tag1: Bool, id: U8. ( inv(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1)) =>
+      (if id >= 2u8 then
+         abs_block(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), id).1 ==
+           thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1)
+       else
+         (abs_block(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), id).1.high0 == high0 and
+          abs_block(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), id).1.tag0 == tag0 and
+          abs_block(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), id).1.tag1 == tag1 and
+          (if id == 0u8 then
+             abs_block(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), id).1.life1 == life_of(l1hi, l1lo)
+           else
+             abs_block(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), id).1.life0 == life_of(l0hi, l0lo)))))
+
+  claim unblock_total_semantics:
+    forall l0hi: Bool, l0lo: Bool, l1hi: Bool, l1lo: Bool, high0: Bool, tag0: Bool, tag1: Bool, id: U8. ( inv(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1)) =>
+      (abs_unblock(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), id).0 ==
+        (if id >= 2u8 then OutOfRange else
+         (if id == 0u8 then (if life_of(l0hi, l0lo) == Blocked then Changed else InvalidTransition)
+          else (if life_of(l1hi, l1lo) == Blocked then Changed else InvalidTransition))) and
+       abs_unblock(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), id).1 ==
+        Thread(if id == 0u8 and life_of(l0hi, l0lo) == Blocked then Runnable else life_of(l0hi, l0lo),
+               if id == 1u8 and life_of(l1hi, l1lo) == Blocked then Runnable else life_of(l1hi, l1lo),
+               high0, tag0, tag1)))
+  claim unblock_direct_frame:
+    forall l0hi: Bool, l0lo: Bool, l1hi: Bool, l1lo: Bool, high0: Bool, tag0: Bool, tag1: Bool, id: U8. ( inv(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1)) =>
+      (if id >= 2u8 then
+         abs_unblock(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), id).1 ==
+           thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1)
+       else
+         (abs_unblock(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), id).1.high0 == high0 and
+          abs_unblock(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), id).1.tag0 == tag0 and
+          abs_unblock(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), id).1.tag1 == tag1 and
+          (if id == 0u8 then
+             abs_unblock(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), id).1.life1 == life_of(l1hi, l1lo)
+           else
+             abs_unblock(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), id).1.life0 == life_of(l0hi, l0lo)))))
+
+  claim run_no_slot_semantics:
+    forall l0hi: Bool, l0lo: Bool, l1hi: Bool, l1lo: Bool, high0: Bool, tag0: Bool, tag1: Bool. ( inv(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1)) =>
+      (abs_run(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), NoSlot).0 ==
+        (if life_of(l0hi, l0lo) == Running or life_of(l1hi, l1lo) == Running then Changed else Unchanged) and
+       abs_run(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), NoSlot).1 ==
+        Thread(if life_of(l0hi, l0lo) == Running then Runnable else life_of(l0hi, l0lo),
+               if life_of(l1hi, l1lo) == Running then Runnable else life_of(l1hi, l1lo),
+               high0, tag0, tag1)))
+  claim run_no_slot_direct_frame:
+    forall l0hi: Bool, l0lo: Bool, l1hi: Bool, l1lo: Bool, high0: Bool, tag0: Bool, tag1: Bool. ( inv(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1)) =>
+      (abs_run(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), NoSlot).1.high0 == high0 and
+       abs_run(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), NoSlot).1.tag0 == tag0 and
+       abs_run(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), NoSlot).1.tag1 == tag1 and
+       (if life_of(l0hi, l0lo) != Running then
+          abs_run(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), NoSlot).1.life0 == life_of(l0hi, l0lo)
+        else true) and
+       (if life_of(l1hi, l1lo) != Running then
+          abs_run(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), NoSlot).1.life1 == life_of(l1hi, l1lo)
+        else true)))
+
+  claim run_slot_total_semantics:
+    forall l0hi: Bool, l0lo: Bool, l1hi: Bool, l1lo: Bool, high0: Bool, tag0: Bool, tag1: Bool, id: U8. ( inv(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1)) =>
+      (abs_run(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), Slot(id)).0 ==
+        (if id >= 2u8 then OutOfRange else
+         (if id == 0u8 then
+           (if life_of(l0hi, l0lo) == Running then Unchanged
+            else (if life_of(l0hi, l0lo) == Runnable then Changed else InvalidTransition))
+          else (if life_of(l1hi, l1lo) == Running then Unchanged
+                else (if life_of(l1hi, l1lo) == Runnable then Changed else InvalidTransition)))) and
+       abs_run(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), Slot(id)).1 ==
+        Thread(if id == 0u8 and id < 2u8 and life_of(l0hi, l0lo) == Runnable then Running
+               else (if id == 1u8 and id < 2u8 and life_of(l1hi, l1lo) == Runnable and life_of(l0hi, l0lo) == Running then Runnable else life_of(l0hi, l0lo)),
+               if id == 1u8 and id < 2u8 and life_of(l1hi, l1lo) == Runnable then Running
+               else (if id == 0u8 and id < 2u8 and life_of(l0hi, l0lo) == Runnable and life_of(l1hi, l1lo) == Running then Runnable else life_of(l1hi, l1lo)),
+               high0, tag0, tag1)))
+  claim run_slot_direct_frame:
+    forall l0hi: Bool, l0lo: Bool, l1hi: Bool, l1lo: Bool, high0: Bool, tag0: Bool, tag1: Bool, id: U8. ( inv(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1)) =>
+      (abs_run(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), Slot(id)).1.high0 == high0 and
+       abs_run(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), Slot(id)).1.tag0 == tag0 and
+       abs_run(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), Slot(id)).1.tag1 == tag1 and
+       (if id >= 2u8 or (id == 0u8 and (life_of(l0hi, l0lo) == Free or life_of(l0hi, l0lo) == Blocked)) or
+          (id == 1u8 and (life_of(l1hi, l1lo) == Free or life_of(l1hi, l1lo) == Blocked)) or
+          (id == 0u8 and life_of(l0hi, l0lo) == Running) or (id == 1u8 and life_of(l1hi, l1lo) == Running) then
+          abs_run(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), Slot(id)).1 ==
+            thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1)
+        else true)))
+
+  claim closure_all_operations:
+    forall l0hi: Bool, l0lo: Bool, l1hi: Bool, l1lo: Bool, high0: Bool, tag0: Bool, tag1: Bool, id: U8. ( inv(init_m(Config(high0, tag0, tag1))) and
+      (inv(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1)) =>
+       (inv(abs_create(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), id).1) and
+        inv(abs_exit(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), id).1) and
+        inv(abs_block(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), id).1) and
+        inv(abs_unblock(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), id).1) and
+        inv(abs_run(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), NoSlot).1) and
+        inv(abs_run(thread_of(l0hi, l0lo, l1hi, l1lo, high0, tag0, tag1), Slot(id)).1))))

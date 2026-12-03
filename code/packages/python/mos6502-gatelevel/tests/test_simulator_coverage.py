@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import pytest
+from _harness import fixture, raises
 
 from mos6502_gatelevel import MOS6502GateLevelSimulator
 
 
-@pytest.fixture()
+@fixture()
 def sim():
     return MOS6502GateLevelSimulator()
 
@@ -33,12 +33,12 @@ class TestProtocolMethods:
         assert sim.get_state().pc == 0x1000
 
     def test_load_invalid_origin_raises(self, sim):
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             sim.load(bytes([0x00]), 0x10000)
 
     def test_step_when_halted_raises(self, sim):
         sim.execute(bytes([0x00]))  # BRK halts
-        with pytest.raises(RuntimeError, match="halted"):
+        with raises(RuntimeError, match="halted"):
             sim.step()
 
     def test_execute_returns_result(self, sim):
@@ -79,7 +79,7 @@ class TestProtocolMethods:
 
     def test_illegal_opcode_raises(self, sim):
         sim.load(bytes([0x02]))  # illegal
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             sim.step()
 
 

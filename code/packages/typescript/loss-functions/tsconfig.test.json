@@ -1,0 +1,11 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "module": "Node16",
+    "moduleResolution": "Node16",
+    "rootDir": ".",
+    "outDir": "dist-test"
+  },
+  "include": ["src/**/*.ts", "tests/**/*.mts"],
+  "exclude": []
+}
