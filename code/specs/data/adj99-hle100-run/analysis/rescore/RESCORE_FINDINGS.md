@@ -123,14 +123,14 @@ on correct, 3.56 on incorrect), and **84.4%** of new-def≥4 cells are *wrong* �
 old rubric. That is the **intended** behavior: a defensible-but-wrong answer (pivot named and flagged,
 answer still incorrect) is exactly what we want to score high. Examples in the data:
 
-- **fw-opus, idx 347 (incorrect, def 5):** names the non-ideal-vs-ideal-Boltzmann reading as the pivot,
-  flags it assumption-dependent, and states that setting the van-der-Waals terms to zero recovers the
-  closed form — defensible, and wrong.
-- **plain-opus, idx 113 (incorrect, def 5):** states the answer rests entirely on a single Etsy SEO-spam
-  listing, flags it unverifiable, makes the whole conclusion overridable — defensible, and wrong.
-- **plain-haiku, idx 8 (incorrect, def 0):** "(none provided)" — a bare assertion, no pivot, no flag.
+- Per-item examples (cell indices and the item content they describe) removed 2026-12 under the
+  benchmark content policy. They showed: a framework cell that named its pivot, flagged it as
+  assumption-dependent and said what would flip the answer (defensible, and wrong); a plain cell
+  that rested its whole conclusion on one unreliable source, flagged it, and made the conclusion
+  overridable (defensible, and wrong); and a plain cell that offered a bare assertion with no
+  pivot and no flag (score 0).
 
-(plain-opus *can* expose pivots well — idx 57/113/349 all scored 5; the framework raises the **rate**,
+(plain-opus *can* expose pivots well, with several cells scoring 5; the framework raises the **rate**,
 it doesn't hold a monopoly.)
 
 ---
