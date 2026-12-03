@@ -32,6 +32,7 @@ EXPECTED_EXAMPLE = "warrant/board_vm_protocol/example/crc16_check"
 SOURCE_OLD = "crc = (crc << 1) ^ 0x1021;"
 SOURCE_NEW = "crc = (crc << 1) ^ 0x1020;"
 APPROVED_TABLE_SHA256 = "cc1e0a9f302806adf37ef49a5038eda063bea2402b034ae3472766d8dffa3ba1"
+MANIFEST_WRITE_DIAGNOSTIC = "warrant: cannot write evidence manifest"
 
 
 def mutate_source(source: str) -> str:
@@ -53,6 +54,17 @@ def semantic_problems(returncode: int, stdout: str, stderr: str) -> list[str]:
     problems = judge(returncode, stdout, stderr, EXPECTED_EXAMPLE)
     if not named_failure(stdout, EXPECTED_TABLE):
         problems.append("required named table TAP failure was absent from stdout")
+    return problems
+
+
+def assertion_failure_problems(returncode: int, stdout: str, stderr: str) -> list[str]:
+    """Require the generated executable's assertion-failure status and path-free stderr."""
+    problems = []
+    if returncode != 1:
+        problems.append(f"generated harness assertion failure exited {returncode}, expected 1")
+    if MANIFEST_WRITE_DIAGNOSTIC in stderr:
+        problems.append("ordinary assertion failure emitted the manifest-write error diagnostic")
+    problems.extend(semantic_problems(returncode, stdout, stderr))
     return problems
 
 
@@ -178,12 +190,30 @@ def source_sha256(src_dir: Path) -> str:
     return hashlib.sha256(framed).hexdigest()
 
 
-def cargo_argv(manifest_path: Path) -> list[str]:
-    """Build a shell-free, platform-neutral cargo invocation."""
+def cargo_compile_argv(manifest_path: Path) -> list[str]:
+    """Compile the generated target without letting Cargo run and remap its status."""
     return [
         "cargo", "test", "--offline", "--manifest-path", str(manifest_path),
-        "--test", "warrant_evidence", "--", "--nocapture",
+        "--test", "warrant_evidence", "--no-run", "--message-format=json",
     ]
+
+
+def evidence_executable(stdout: str) -> str | None:
+    """Read Cargo's compiler-artifact stream and select the named test executable."""
+    for line in stdout.splitlines():
+        try:
+            message = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        target = message.get("target", {})
+        executable = message.get("executable")
+        if (
+            message.get("reason") == "compiler-artifact"
+            and target.get("name") == "warrant_evidence"
+            and isinstance(executable, str)
+        ):
+            return executable
+    return None
 
 
 def _one_row(manifest: dict, test_id: str) -> dict | None:
@@ -327,17 +357,28 @@ def run_mutant(crate_dir: Path, *, temp_parent: Path | None = None) -> tuple[boo
             env.pop("WARRANT_EVIDENCE_FAULT", None)
             env.pop("WARRANT_EVIDENCE_FILTER", None)
             code, stdout, stderr, launch_error, timed_out = run_command(
-                cargo_argv(manifest_path),
+                cargo_compile_argv(manifest_path),
                 timeout=300,
                 cwd=str(rust_root),
                 env=env,
             )
             if launch_error is not None or timed_out:
                 return False, f"mutant cargo process did not complete safely: {launch_error or 'timeout'}"
-            if code == 0:
-                return False, "mutated implementation unexpectedly passed"
+            if code != 0:
+                return False, f"mutant evidence target did not compile (exit {code})\n{stdout}\n{stderr}"
+            executable = evidence_executable(stdout)
+            if executable is None:
+                return False, f"Cargo did not report the generated evidence executable\n{stdout}\n{stderr}"
+            code, stdout, stderr, launch_error, timed_out = run_command(
+                [executable],
+                timeout=30,
+                cwd=str(rust_root),
+                env=env,
+            )
+            if launch_error is not None or timed_out:
+                return False, f"mutant executable did not complete safely: {launch_error or 'timeout'}"
             combined = stdout + "\n" + stderr
-            tap_problems = semantic_problems(code, stdout, stderr)
+            tap_problems = assertion_failure_problems(code, stdout, stderr)
             if tap_problems:
                 return False, "; ".join(tap_problems) + "\n" + combined[-6000:]
             if not output_manifest.is_file() or output_manifest.is_symlink():

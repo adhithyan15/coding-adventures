@@ -49,6 +49,26 @@ class MutationHelperTests(unittest.TestCase):
         wrong = complete.replace(MUTANT.EXPECTED_TABLE, MUTANT.EXPECTED_TABLE + "-wrong")
         self.assertTrue(MUTANT.semantic_problems(1, wrong, ""))
 
+    def test_generated_assertion_failure_requires_exit_one_without_writer_diagnostic(self) -> None:
+        points = [
+            "not ok 1 - warrant/board_vm_protocol/negctl/table/crc16_ccitt_false/flip-result-bit",
+            "ok 2 - warrant/board_vm_protocol/lemma/crc_model_step_forms_agree",
+            "not ok 3 - warrant/board_vm_protocol/table/crc16_singletons",
+            "not ok 4 - warrant/board_vm_protocol/negctl/example/crc16_ccitt_false/flip-result-bit",
+            "not ok 5 - warrant/board_vm_protocol/example/crc16_check",
+            "ok 6 - warrant/board_vm_protocol/example/crc16_empty",
+        ]
+        complete = "TAP version 14\n1..6\n" + "\n".join(points) + "\n"
+        self.assertEqual(MUTANT.assertion_failure_problems(1, complete, ""), [])
+        self.assertTrue(MUTANT.assertion_failure_problems(101, complete, ""))
+        self.assertTrue(
+            MUTANT.assertion_failure_problems(
+                1,
+                complete,
+                MUTANT.MANIFEST_WRITE_DIAGNOSTIC + "\n",
+            )
+        )
+
     def test_source_framing_matches_pinned_v1_algorithm_and_all_rs_files(self) -> None:
         with tempfile.TemporaryDirectory(prefix="board-vm-source-hash-") as temp_name:
             src = Path(temp_name) / "src"
