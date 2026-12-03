@@ -4,10 +4,11 @@
   "package": "go/storage-leveldb-live-table-point",
   "capabilities": [
     {
-      "name": "fs",
-      "operations": ["read"],
-      "scope": "The caller-supplied filesystem is read only to hold the exact manifest-bound table identity."
+      "category": "fs",
+      "action": "read",
+      "target": "exact caller-selected table basename",
+      "justification": "The package opens and stats one catalog-bound table, verifies its SST contents, and performs bounded reads through the held file."
     }
   ],
-  "justification": "The package reads a caller-selected live table, verifies its checked SST contents, and retains the file until Close."
+  "justification": "The package delegates to checked read-only openers and retains one caller-selected regular table file until Close."
 }
