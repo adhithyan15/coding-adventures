@@ -90,7 +90,7 @@ func writeFixedPointCacheFixture(t *testing.T) (string, discovery.Package, *dire
 
 func copyFixedPointReaderInputs(t *testing.T, repositoryRoot, root string) {
 	t.Helper()
-	inputs := append(append(append(append([]string{}, fixedPointInputPaths...), fixedPointReporterInputs...), fixedPointWarrantIRInputs...), warrantAssurancePaths...)
+	inputs := append(append(append(append(append([]string{}, fixedPointInputPaths...), fixedPointReporterInputs...), fixedPointWarrantIRInputs...), warrantAssurancePaths...), warrantGrammarBoardVMTablePaths...)
 	seen := map[string]bool{}
 	for _, input := range inputs {
 		if seen[input] {

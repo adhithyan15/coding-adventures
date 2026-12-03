@@ -332,6 +332,14 @@ The shipped fixtures are synthetic (`warrant-vectors-synthetic-v1`, README there
 records provenance); adding a NIST/RFC set is an owner decision and the loader is
 the hook.
 
+The repository-wide `tests/v0_compat.rs` regeneration sweep also loads each
+bound document's declared tables before compiling its harness. It compares
+table-bearing harnesses and their checked-in copies byte-for-byte with the
+existing table-aware generator; copies are read through the bounded,
+symlink-refusing fixture reader. This covers the CRC adopter and, when
+integrated, the IR adopter without changing their generated output or the v0
+goldens.
+
 ## Warrant v1: sequence built-ins, checker and evaluator (VER04k WX-D1)
 
 ```text

@@ -19,14 +19,112 @@
 //! v0 documents are pinned by name, so a v0 document cannot silently become v1.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use coding_adventures_sha256::sha256_hex;
 use coding_adventures_warrant_grammar::binding::parse_evidence_bindings;
 use coding_adventures_warrant_grammar::checker::check_warrant;
-use coding_adventures_warrant_grammar::evidence::{compile_rust_evidence_harness, EvidenceOptions};
+use coding_adventures_warrant_grammar::evidence::{
+    compile_rust_evidence_harness_with_tables, load_document_tables, EvidenceOptions, TableSet,
+};
 use coding_adventures_warrant_grammar::layout::{capture_layout, LayoutLimits};
 use coding_adventures_warrant_grammar::parser::{parse_document, ParserLimits, Version};
 use coding_adventures_warrant_grammar::source::{SourceDocument, SourceLimits};
+use coding_adventures_warrant_grammar::vectors::{read_fixture, LoadedTable, MAX_TABLE_FILE_BYTES};
+
+const MAX_COMPAT_READ: u64 = 4 * MAX_TABLE_FILE_BYTES;
+
+fn table_copies_match(
+    package_root: &Path,
+    files: &[(String, &[u8])],
+    max_bytes: u64,
+) -> Result<(), String> {
+    for (relative_path, expected) in files {
+        let actual = read_fixture(package_root, relative_path, max_bytes)?;
+        if actual != *expected {
+            return Err(format!("embedded table copy drift: {relative_path}"));
+        }
+    }
+    Ok(())
+}
+
+fn assert_table_shape(package: &str, tables: &[LoadedTable]) {
+    let expected: &[(&str, usize)] = match package {
+        "board-vm-protocol" => &[("crc16_singletons", 256)],
+        "board-vm-ir" => &[("call_u8", 256), ("call_u16", 65_536)],
+        other => panic!("unexpected table-bearing Warrant package: {other}"),
+    };
+    let actual: Vec<(&str, usize)> = tables
+        .iter()
+        .map(|table| (table.name.as_str(), table.rows.len()))
+        .collect();
+    assert_eq!(actual, expected, "{package}: pinned table inventory");
+}
+
+fn temporary_package_dir(package: &str) -> PathBuf {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    for _ in 0..100 {
+        let path = std::env::temp_dir().join(format!(
+            "warrant-v0-compat-{package}-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        match std::fs::create_dir(&path) {
+            Ok(()) => return path,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => panic!("create temporary package directory: {error}"),
+        }
+    }
+    panic!("could not allocate a unique temporary package directory");
+}
+
+fn check_table_copy_controls(package: &str, files: &[(String, &[u8])]) {
+    for (relative_path, expected) in files {
+        assert!(!expected.is_empty(), "{package}: empty pinned table");
+        let root = temporary_package_dir(package);
+        let copy = root.join(relative_path);
+        std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
+        std::fs::write(&copy, expected).unwrap();
+        assert!(
+            table_copies_match(&root, &[(relative_path.clone(), expected)], MAX_COMPAT_READ)
+                .is_ok()
+        );
+
+        let mut corrupted = expected.to_vec();
+        corrupted[0] ^= 1;
+        std::fs::write(&copy, &corrupted).unwrap();
+        assert!(
+            table_copies_match(&root, &[(relative_path.clone(), expected)], MAX_COMPAT_READ)
+                .is_err()
+        );
+
+        std::fs::remove_file(&copy).unwrap();
+        assert!(
+            table_copies_match(&root, &[(relative_path.clone(), expected)], MAX_COMPAT_READ)
+                .is_err()
+        );
+
+        std::fs::write(&copy, expected).unwrap();
+        let below_size = u64::try_from(expected.len() - 1).unwrap();
+        assert!(
+            table_copies_match(&root, &[(relative_path.clone(), expected)], below_size).is_err()
+        );
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            std::fs::remove_file(&copy).unwrap();
+            symlink(copy.with_extension("missing"), &copy).unwrap();
+            assert!(table_copies_match(
+                &root,
+                &[(relative_path.clone(), expected)],
+                MAX_COMPAT_READ
+            )
+            .is_err());
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
 
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -128,6 +226,7 @@ fn every_bound_package_regenerates_its_checked_in_evidence_byte_for_byte() {
     let root = repo_root();
     let mut checked_packages = 0;
     let mut v1_packages = 0;
+    let mut table_packages = Vec::new();
     let mut dirs: Vec<PathBuf> = std::fs::read_dir(root.join("code/packages/rust"))
         .unwrap()
         .filter_map(|e| e.ok())
@@ -146,7 +245,25 @@ fn every_bound_package_regenerates_its_checked_in_evidence_byte_for_byte() {
         let doc = SourceDocument::admit(&spec, SourceLimits::default()).unwrap();
         let layout = capture_layout(&doc, LayoutLimits::default()).unwrap();
         let file = parse_document(&layout, &doc, ParserLimits::default()).unwrap();
-        let stem = Path::new(&b.spec).file_stem().unwrap().to_string_lossy().into_owned();
+        let tables = load_document_tables(&file, &root.join("code/specs/fixtures"))
+            .unwrap_or_else(|e| panic!("{package}: {e}"));
+        let table_set = TableSet {
+            dir: "tests/generated/tables",
+            tables: &tables,
+        };
+        let table_files = table_set.files();
+        if !tables.is_empty() {
+            assert_table_shape(&package, &tables);
+            table_copies_match(&dir, &table_files, MAX_COMPAT_READ)
+                .unwrap_or_else(|e| panic!("{package}: {e}"));
+            check_table_copy_controls(&package, &table_files);
+            table_packages.push(package.clone());
+        }
+        let stem = Path::new(&b.spec)
+            .file_stem()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
         if V0_DOCUMENTS.contains(&stem.as_str()) {
             assert_eq!(file.version, Version::V0, "{package}'s document is v0");
         }
@@ -166,14 +283,19 @@ fn every_bound_package_regenerates_its_checked_in_evidence_byte_for_byte() {
                 arg_types: b.arg_types.clone(),
                 hosts: b.hosts.clone(),
             };
-            let text = compile_rust_evidence_harness(&file, &checked, &b, &options)
-                .unwrap_or_else(|e| panic!("{package}: {e}"));
+            let text = compile_rust_evidence_harness_with_tables(
+                &file, &checked, &b, &options, &table_set,
+            )
+            .unwrap_or_else(|e| panic!("{package}: {e}"));
             let on_disk = std::fs::read(root.join(&b.output)).unwrap();
             assert!(
                 on_disk == text.as_bytes(),
                 "{package}: the checked-in v1 evidence drifted from the generator"
             );
-            assert!(text.contains("warrant_version"), "{package}: a v1 harness records its version");
+            assert!(
+                text.contains("warrant_version"),
+                "{package}: a v1 harness records its version"
+            );
             v1_packages += 1;
             continue;
         }
@@ -189,8 +311,9 @@ fn every_bound_package_regenerates_its_checked_in_evidence_byte_for_byte() {
             arg_types: b.arg_types.clone(),
             hosts: Default::default(),
         };
-        let text = compile_rust_evidence_harness(&file, &checked, &b, &options)
-            .unwrap_or_else(|e| panic!("{package}: {e}"));
+        let text =
+            compile_rust_evidence_harness_with_tables(&file, &checked, &b, &options, &table_set)
+                .unwrap_or_else(|e| panic!("{package}: {e}"));
         let on_disk = std::fs::read(root.join(&b.output)).unwrap();
         assert!(
             on_disk == text.as_bytes(),
@@ -203,9 +326,13 @@ fn every_bound_package_regenerates_its_checked_in_evidence_byte_for_byte() {
             hosts: b.hosts.clone(),
             ..options
         };
-        let driver_text = compile_rust_evidence_harness(&file, &checked, &b, &with_hosts)
-            .unwrap_or_else(|e| panic!("{package}: {e}"));
-        assert!(driver_text == text, "{package}: passing the host lines changed a v0 harness");
+        let driver_text =
+            compile_rust_evidence_harness_with_tables(&file, &checked, &b, &with_hosts, &table_set)
+                .unwrap_or_else(|e| panic!("{package}: {e}"));
+        assert!(
+            driver_text == text,
+            "{package}: passing the host lines changed a v0 harness"
+        );
         // The v1 machinery must not leak into a v0 harness.
         for needle in [
             "F::U8",
@@ -228,4 +355,8 @@ fn every_bound_package_regenerates_its_checked_in_evidence_byte_for_byte() {
         "ct-compare and gf256 bind specifications"
     );
     assert!(v1_packages >= 1, "wasm-leb128 binds a v1 specification");
+    assert!(
+        table_packages.contains(&"board-vm-protocol".to_string()),
+        "CRC table adopter was not discovered"
+    );
 }

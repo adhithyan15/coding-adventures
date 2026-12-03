@@ -78,6 +78,12 @@ func TestBoardVMProtocolCorpusSelectsOnlyTheRustConsumer(t *testing.T) {
 			// new exact route adds board-vm-protocol without dropping its owner.
 			want = map[string]bool{"rust/board-vm-protocol": true, "rust/warrant-grammar": true}
 		}
+		if input == "code/specs/fixtures/board-vm-crc16-v1/crc16-singletons.tfv" ||
+			input == "code/packages/rust/board-vm-protocol/tests/generated/tables/crc16_singletons.tfv" {
+			// BVMS-43's repository-wide compatibility test now consumes both the
+			// external table and the adopter's embedded table copy.
+			want = map[string]bool{"rust/board-vm-protocol": true, "rust/warrant-grammar": true}
+		}
 		if input == "code/packages/rust/board-vm-protocol/evidence.bindings" {
 			want = map[string]bool{"rust/board-vm-protocol": true, "go/programs/build-tool": true}
 		}

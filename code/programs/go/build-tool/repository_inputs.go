@@ -535,6 +535,17 @@ var (
 		"code/specs/fixtures/ct-compare-warrant-v1/corpus.json",
 		"code/specs/fixtures/ct-compare-warrant-v1/consumers.json",
 		"code/specs/fixtures/ct-compare-warrant-v1/consumers.schema.json",
+		// BVMS-43: v0_compat reads each table fixture and its generated package
+		// copy while checking the table-aware evidence harness.
+		"code/specs/fixtures/board-vm-crc16-v1/crc16-singletons.tfv",
+		"code/packages/rust/board-vm-protocol/tests/generated/tables/crc16_singletons.tfv",
+	}
+	// BVMS-43 direct file inputs for the shared warrant-grammar compatibility
+	// sweep. Keep this list exact; adopter-specific routes may select their own
+	// consumers independently.
+	warrantGrammarBoardVMTablePaths = []string{
+		"code/specs/fixtures/board-vm-crc16-v1/crc16-singletons.tfv",
+		"code/packages/rust/board-vm-protocol/tests/generated/tables/crc16_singletons.tfv",
 	}
 	// warrantConformanceFixture is the shared runner conformance fixture
 	// (VER04i 9.1, WD-100). Every lane's runner package runs all of its cases
@@ -3079,6 +3090,8 @@ func repositoryInputsForPackage(packageName string) []string {
 		return inputs
 	}
 	switch packageName {
+	case "rust/warrant-grammar":
+		return append([]string(nil), warrantGrammarBoardVMTablePaths...)
 	case "rust/board-vm-protocol":
 		return append([]string(nil), boardVMProtocolEvidencePaths...)
 	case "rust/tls-limb-arithmetic":
@@ -3476,6 +3489,8 @@ func isWarrantGrammarInput(changed string) bool {
 		changed == "code/specs/fixtures/ct-compare-warrant-v1/corpus.json" ||
 		changed == "code/specs/fixtures/ct-compare-warrant-v1/consumers.json" ||
 		changed == "code/specs/fixtures/ct-compare-warrant-v1/consumers.schema.json" ||
+		changed == "code/specs/fixtures/board-vm-crc16-v1/crc16-singletons.tfv" ||
+		changed == "code/packages/rust/board-vm-protocol/tests/generated/tables/crc16_singletons.tfv" ||
 		changed == "code/specs/VER04-warrant-language.md" ||
 		changed == "code/specs/VER04a-warrant-source-admission.md" ||
 		changed == "code/specs/VER04p-warrant-floats.md"
