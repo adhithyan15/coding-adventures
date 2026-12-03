@@ -35,6 +35,7 @@ func TestWarrantGrammarInputsSelectOnlyTheirConsumer(t *testing.T) {
 		{Name: "fsharp/test-bootstrap", Language: "fsharp"},
 		{Name: "ocaml/test-bootstrap", Language: "ocaml"},
 		{Name: "rust/ca-assurance-report", Language: "rust"},
+		{Name: "typescript/board-vm-client", Language: "typescript"},
 	}
 	for _, input := range []string{
 		"code/grammars/warrant/warrant.tokens",
@@ -55,22 +56,23 @@ func TestWarrantGrammarInputsSelectOnlyTheirConsumer(t *testing.T) {
 		if !isWarrantGrammarInput(input) {
 			t.Fatalf("missing Warrant input: %s", input)
 		}
-		got, err := repositoryInputConsumersForChange([]string{input}, packages, "all")
 		want := map[string]bool{"rust/warrant-grammar": true}
 		if input == "code/scripts/warrant_negctl.py" {
-			// The CRC Warrant checker also imports the shared process supervisor.
+			// The CRC oracle and TS mutant controller share this process supervisor.
 			want["python/warrant-oracle"] = true
+			want["typescript/board-vm-client"] = true
 		}
+		got, err := repositoryInputConsumersForChange([]string{input}, packages, "all")
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("%s: got %v, err %v", input, got, err)
 		}
-		withoutGrammar := make([]discovery.Package, 0, len(packages)-1)
+		withoutSelectedConsumers := make([]discovery.Package, 0, len(packages)-len(want))
 		for _, pkg := range packages {
-			if pkg.Name != "rust/warrant-grammar" {
-				withoutGrammar = append(withoutGrammar, pkg)
+			if !want[pkg.Name] {
+				withoutSelectedConsumers = append(withoutSelectedConsumers, pkg)
 			}
 		}
-		if _, err := repositoryInputConsumersForChange([]string{input}, withoutGrammar, "all"); err == nil {
+		if _, err := repositoryInputConsumersForChange([]string{input}, withoutSelectedConsumers, "all"); err == nil {
 			t.Fatal("missing Warrant consumer must fail closed")
 		}
 		if got, err := repositoryInputConsumersForChange([]string{input}, packages, "go"); err != nil || len(got) != 0 {
@@ -589,6 +591,7 @@ func TestNegativeControlCheckerSelectsDeclaredConsumers(t *testing.T) {
 		{Name: "rust/wasm-leb128", Language: "rust"},
 		{Name: "rust/hash-functions", Language: "rust"},
 		{Name: "typescript/test-bootstrap", Language: "typescript"},
+		{Name: "typescript/board-vm-client", Language: "typescript"},
 	}
 	for _, input := range []string{
 		"code/scripts/warrant_negctl.py",
@@ -597,6 +600,7 @@ func TestNegativeControlCheckerSelectsDeclaredConsumers(t *testing.T) {
 		got, err := repositoryInputConsumersForChange([]string{input}, packages, "all")
 		want := map[string]bool{"rust/warrant-grammar": true}
 		if input == "code/scripts/warrant_negctl.py" {
+			want["typescript/board-vm-client"] = true
 			want["python/warrant-oracle"] = true
 		}
 		if err != nil || !reflect.DeepEqual(got, want) {
