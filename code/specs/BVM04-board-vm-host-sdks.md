@@ -343,6 +343,14 @@ message
 High-level APIs should fail early where possible. If the board does not report
 PWM, `board.pwm(...)` should fail before sending bytecode.
 
+SDK response decoders must treat collection counts such as `RUN_REPORT`
+`return_count` as untrusted. Before reserving a collection, they must validate
+the count's integer conversion and prove that the remaining payload can encode
+at least that many values. Impossible counts must use the SDK's existing
+malformed-response/error surface; they must not trigger an allocation attempt
+whose size is derived from a small malformed frame. A frame-size limit alone
+does not replace this semantic count check.
+
 ## Concurrency
 
 The protocol does not require pipelining in v1. SDKs should serialize requests
