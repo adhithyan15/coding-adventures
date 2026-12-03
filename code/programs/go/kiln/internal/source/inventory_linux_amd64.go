@@ -149,7 +149,7 @@ func openDirectoryPath(dir string) (int, error) {
 func (i *Inventory) Close() error { return i.root.Close() }
 
 func (i *Inventory) readIgnore() ([]string, error) {
-	fd, err := syscall.Openat(int(i.root.Fd()), IgnoreFile, syscall.O_RDONLY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	pin, err := openNativeLeafPinAt(int(i.root.Fd()), IgnoreFile)
 	if err == syscall.ENOENT {
 		i.ignorePresent = false
 		return nil, nil
@@ -157,15 +157,21 @@ func (i *Inventory) readIgnore() ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", IgnoreFile, err)
 	}
-	f := os.NewFile(uintptr(fd), IgnoreFile)
-	defer f.Close()
-	var st syscall.Stat_t
-	if err := syscall.Fstat(fd, &st); err != nil {
+	defer pin.Close()
+	st, err := nativeRegularPinStat(pin)
+	if err != nil {
 		return nil, err
 	}
-	if st.Mode&syscall.S_IFMT != syscall.S_IFREG {
-		return nil, fmt.Errorf("%s: not a regular file", IgnoreFile)
+	if st.Size < 0 || st.Size > MaxIgnoreBytes {
+		return nil, fmt.Errorf("%s exceeds the %d byte limit", IgnoreFile, MaxIgnoreBytes)
 	}
+	// Optional absence was decided ONLY at the initial lookup above. A later
+	// ENOENT (for example unavailable procfs) is an error, never fallback.
+	f, err := openNativeReadablePin(pin, st)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
 	i.ignorePresent = true
 	i.ignoreEntry = statEntry(IgnoreFile, st)
 	b, err := io.ReadAll(io.LimitReader(f, MaxIgnoreBytes+1))
@@ -173,10 +179,10 @@ func (i *Inventory) readIgnore() ([]string, error) {
 		return nil, err
 	}
 	var after syscall.Stat_t
-	if err := syscall.Fstat(fd, &after); err != nil {
+	if err := syscall.Fstat(int(f.Fd()), &after); err != nil {
 		return nil, err
 	}
-	if st.Dev != after.Dev || st.Ino != after.Ino || st.Size != after.Size || st.Mtim != after.Mtim || st.Ctim != after.Ctim {
+	if !sameNativePinSnapshot(st, after) {
 		return nil, fmt.Errorf("%s changed while being read", IgnoreFile)
 	}
 	if len(b) > MaxIgnoreBytes {
@@ -300,7 +306,7 @@ func sameSnapshot(a, b Entry) bool {
 // verifyIgnore closes the gap where the control file could disappear from
 // enumeration or change after its initial read but before inventory completes.
 func (i *Inventory) verifyIgnore() error {
-	fd, err := syscall.Openat(int(i.root.Fd()), IgnoreFile, syscall.O_RDONLY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	pin, err := openNativeLeafPinAt(int(i.root.Fd()), IgnoreFile)
 	if err == syscall.ENOENT {
 		if i.ignorePresent {
 			return fmt.Errorf("%s disappeared during inventory", IgnoreFile)
@@ -310,9 +316,9 @@ func (i *Inventory) verifyIgnore() error {
 	if err != nil {
 		return fmt.Errorf("reopen %s: %w", IgnoreFile, err)
 	}
-	defer syscall.Close(fd)
-	var st syscall.Stat_t
-	if err := syscall.Fstat(fd, &st); err != nil {
+	defer pin.Close()
+	st, err := nativeRegularPinStat(pin)
+	if err != nil {
 		return err
 	}
 	if st.Mode&syscall.S_IFMT != syscall.S_IFREG || !i.ignorePresent || !sameSnapshot(i.ignoreEntry, statEntry(IgnoreFile, st)) {
@@ -401,6 +407,9 @@ func (i *Inventory) Entry(path string) (Entry, bool) {
 // FreezeRegular opens a path beneath the held root without following any
 // component, verifies the inventory identity, and reads at most max bytes.
 func (i *Inventory) FreezeRegular(path string, expected Entry, max int64) ([]byte, error) {
+	if max < 0 || max == 1<<63-1 {
+		return nil, fmt.Errorf("invalid native read limit")
+	}
 	if err := checkSourcePath(path); err != nil {
 		return nil, err
 	}
@@ -422,22 +431,26 @@ func (i *Inventory) FreezeRegular(path string, expected Entry, max int64) ([]byt
 		syscall.Close(parent)
 		parent = next
 	}
-	fd, err := syscall.Openat(parent, parts[len(parts)-1], syscall.O_RDONLY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	pin, err := openNativeLeafPinAt(parent, parts[len(parts)-1])
 	if err != nil {
 		return nil, fmt.Errorf("open input %s: %w", path, err)
 	}
-	f := os.NewFile(uintptr(fd), path)
-	defer f.Close()
-	var st syscall.Stat_t
-	if err := syscall.Fstat(fd, &st); err != nil {
+	defer pin.Close()
+	st, err := nativeRegularPinStat(pin)
+	if err != nil {
 		return nil, err
 	}
 	if !expected.Mode.IsRegular() || st.Mode&syscall.S_IFMT != syscall.S_IFREG || uint64(st.Dev) != expected.Dev || st.Ino != expected.Ino || st.Size != expected.Size || st.Mtim.Sec != expected.MtimSec || st.Mtim.Nsec != expected.MtimNsec || st.Ctim.Sec != expected.CtimSec || st.Ctim.Nsec != expected.CtimNsec {
 		return nil, fmt.Errorf("input %s changed since inventory or is not regular", path)
 	}
-	if st.Size > max {
+	if st.Size < 0 || st.Size > max {
 		return nil, fmt.Errorf("input %s exceeds %d bytes", path, max)
 	}
+	f, err := openNativeReadablePin(pin, st)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
 	b, err := io.ReadAll(io.LimitReader(f, max+1))
 	if err != nil {
 		return nil, err
@@ -446,10 +459,10 @@ func (i *Inventory) FreezeRegular(path string, expected Entry, max int64) ([]byt
 		return nil, fmt.Errorf("input %s exceeds %d bytes", path, max)
 	}
 	var after syscall.Stat_t
-	if err := syscall.Fstat(fd, &after); err != nil {
+	if err := syscall.Fstat(int(f.Fd()), &after); err != nil {
 		return nil, err
 	}
-	if st.Dev != after.Dev || st.Ino != after.Ino || st.Size != after.Size || st.Mtim.Sec != after.Mtim.Sec || st.Mtim.Nsec != after.Mtim.Nsec || st.Ctim.Sec != after.Ctim.Sec || st.Ctim.Nsec != after.Ctim.Nsec {
+	if !sameNativePinSnapshot(st, after) {
 		return nil, fmt.Errorf("input %s changed while being read", path)
 	}
 	return b, nil

@@ -5,7 +5,6 @@ package source
 import (
 	"fmt"
 	"io"
-	"os"
 	"path"
 	"strings"
 	"syscall"
@@ -14,10 +13,13 @@ import (
 )
 
 // ReadNativeRegular reads one absolute caller-pinned executable through a
-// descriptor-rooted no-follow walk. The leaf is opened nonblocking before its
-// type is inspected, and its identity/metadata must remain stable through the
-// bounded read.
+// descriptor-rooted no-follow walk. Pin and admit the regular leaf before any
+// readable open; acquire that exact inode and retain its first snapshot through
+// the bounded read. An invalid device/FIFO is never driver-opened for reading.
 func ReadNativeRegular(name string, max int64) ([]byte, error) {
+	if max < 0 || max == 1<<63-1 {
+		return nil, fmt.Errorf("invalid native read limit")
+	}
 	if !path.IsAbs(name) || path.Clean(name) != name || !utf8.ValidString(name) {
 		return nil, fmt.Errorf("pin path must be clean, absolute UTF-8")
 	}
@@ -52,22 +54,23 @@ func ReadNativeRegular(name string, max int64) ([]byte, error) {
 		syscall.Close(parent)
 		parent = next
 	}
-	fd, err := syscall.Openat(parent, parts[len(parts)-1], syscall.O_RDONLY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	pin, err := openNativeLeafPinAt(parent, parts[len(parts)-1])
 	if err != nil {
 		return nil, fmt.Errorf("open pin: %w", err)
 	}
-	f := os.NewFile(uintptr(fd), name)
-	defer f.Close()
-	var before syscall.Stat_t
-	if err := syscall.Fstat(fd, &before); err != nil {
+	defer pin.Close()
+	before, err := nativeRegularPinStat(pin)
+	if err != nil {
 		return nil, err
 	}
-	if before.Mode&syscall.S_IFMT != syscall.S_IFREG {
-		return nil, fmt.Errorf("pin is not a regular file")
-	}
-	if before.Size > max {
+	if before.Size < 0 || before.Size > max {
 		return nil, fmt.Errorf("pin exceeds %d bytes", max)
 	}
+	f, err := openNativeReadablePin(pin, before)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
 	b, err := io.ReadAll(io.LimitReader(f, max+1))
 	if err != nil {
 		return nil, err
@@ -76,10 +79,10 @@ func ReadNativeRegular(name string, max int64) ([]byte, error) {
 		return nil, fmt.Errorf("pin exceeds %d bytes", max)
 	}
 	var after syscall.Stat_t
-	if err := syscall.Fstat(fd, &after); err != nil {
+	if err := syscall.Fstat(int(f.Fd()), &after); err != nil {
 		return nil, err
 	}
-	if before.Dev != after.Dev || before.Ino != after.Ino || before.Size != after.Size || before.Mtim != after.Mtim || before.Ctim != after.Ctim {
+	if !sameNativePinSnapshot(before, after) {
 		return nil, fmt.Errorf("pin changed while being read")
 	}
 	return b, nil

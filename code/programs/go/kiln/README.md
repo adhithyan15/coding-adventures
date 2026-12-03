@@ -116,6 +116,16 @@ a compact receipt only after successful testing and cleanup. It is uncached
 and does not copy outputs into the checkout. The accepted execution and
 receipt contract is in [`KILN05`](../../../specs/KILN05-native-bootstrap.md).
 
+Native checkout/control and caller-tool reads first pin each leaf without
+opening its device driver, require a regular inode and expected snapshot, then
+read only that exact held inode. Parent admission requires trusted kernel
+current-process procfs for owned-descriptor reopening; it never follows a caller
+procfs/link path or adds a sandbox-visible host root. Only an initial missing
+`.kilnignore` lookup uses default ignores; later admission failures refuse.
+The native build command checks its actual runtime host before parsing flags or
+accessing inputs. Android/amd64 is refused with the existing `SANDBOX` status,
+while N1 planning remains available. This adds no Android or SDK support.
+
 ```go
 k, err := key.Key(action)   // [32]byte
 fmt.Println(key.Hex(k))     // 64 lowercase hex characters

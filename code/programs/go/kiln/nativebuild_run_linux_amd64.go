@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -19,6 +20,12 @@ import (
 )
 
 const nativeInvocationLimit = 5 * time.Minute
+
+func nativeBuildHostSupported(goos, goarch string) bool { return goos == "linux" && goarch == "amd64" }
+
+// The production value always uses real runtime facts. Like recordPlatformOK,
+// this private test seam is not a flag/environment or user-configurable host.
+var nativeBuildPlatformOK = func() bool { return nativeBuildHostSupported(runtime.GOOS, runtime.GOARCH) }
 
 type nativeBuildFailure struct {
 	Code  string
@@ -162,6 +169,10 @@ func (c *nativeBuildControl) finishFailure(f *nativeBuildFailure) int {
 }
 
 func runNativeBuild(args []string, stdout, stderr io.Writer) int {
+	if !nativeBuildPlatformOK() {
+		fmt.Fprintln(stderr, "kiln: SANDBOX")
+		return 1
+	}
 	flags := flag.NewFlagSet("build", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	check := flags.Bool("check", false, "run a disposable build and test check")
