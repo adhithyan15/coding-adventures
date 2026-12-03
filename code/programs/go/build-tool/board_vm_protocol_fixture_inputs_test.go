@@ -82,6 +82,7 @@ func TestBoardVMProtocolCorpusSelectsRustAndTypeScriptConsumers(t *testing.T) {
 func TestBoardVMTypeScriptInputControlsSelectOnlyTypeScriptConsumer(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "rust/board-vm-protocol", Language: "rust"},
+		{Name: "rust/board-vm-client", Language: "rust"},
 		{Name: "rust/warrant-grammar", Language: "rust"},
 		{Name: "typescript/board-vm-client", Language: "typescript"},
 		{Name: "typescript/game-input-frame", Language: "typescript"},
@@ -114,9 +115,10 @@ func TestBoardVMTypeScriptInputControlsSelectOnlyTypeScriptConsumer(t *testing.T
 			all: map[string]bool{
 				"typescript/board-vm-client": true,
 				"rust/warrant-grammar":       true,
+				"rust/board-vm-client":       true,
 				"python/warrant-oracle":      true,
 			},
-			rust:   map[string]bool{"rust/warrant-grammar": true},
+			rust:   map[string]bool{"rust/warrant-grammar": true, "rust/board-vm-client": true},
 			python: map[string]bool{"python/warrant-oracle": true},
 		},
 	} {
@@ -174,6 +176,120 @@ func TestBoardVMTypeScriptInputControlsSelectOnlyTypeScriptConsumer(t *testing.T
 	}
 	if !foundSupervisor {
 		t.Fatal("shared supervisor source is missing from the Warrant consumer's exported build inputs")
+	}
+}
+
+func TestBoardVMResetControlsSelectAndHashRustClient(t *testing.T) {
+	packages := []discovery.Package{
+		{Name: "rust/board-vm-client", Language: "rust"},
+		{Name: "rust/board-vm-protocol", Language: "rust"},
+		{Name: "rust/warrant-grammar", Language: "rust"},
+		{Name: "python/warrant-oracle", Language: "python"},
+		{Name: "typescript/board-vm-client", Language: "typescript"},
+		{Name: "go/build-tool", Language: "go"},
+	}
+	wantInputs := []string{
+		boardVMClientResetControlsPath,
+		boardVMClientResetControlsTestPath,
+		boardVMTypeScriptInputSupervisorPath,
+	}
+	for _, input := range wantInputs {
+		all, err := repositoryInputConsumersForChange([]string{input}, packages, "all")
+		if err != nil {
+			t.Fatalf("select %s (all): %v", input, err)
+		}
+		if !all["rust/board-vm-client"] {
+			t.Errorf("%s did not select rust/board-vm-client: %v", input, all)
+		}
+		if input != boardVMTypeScriptInputSupervisorPath && len(all) != 1 {
+			t.Errorf("client-only input %s selected unrelated consumers: %v", input, all)
+		}
+		rust, err := repositoryInputConsumersForChange([]string{input}, packages, "rust")
+		if err != nil || !rust["rust/board-vm-client"] {
+			t.Errorf("%s (rust) selected %v, err %v", input, rust, err)
+		}
+		typescript, err := repositoryInputConsumersForChange([]string{input}, packages, "typescript")
+		if input != boardVMTypeScriptInputSupervisorPath && (err != nil || len(typescript) != 0) {
+			t.Errorf("client-only input %s (typescript) selected %v, err %v", input, typescript, err)
+		}
+	}
+	for _, lookalike := range []string{
+		boardVMClientResetControlsPath + ".bak",
+		boardVMClientResetControlsTestPath + "c",
+		"code/scripts/sub/board_vm_client_reset_controls.py",
+	} {
+		if isBoardVMClientResetControlInput(lookalike) {
+			t.Errorf("RESET control input predicate accepted lookalike %q", lookalike)
+		}
+		selected, err := repositoryInputConsumersForChange([]string{lookalike}, packages, "all")
+		if err != nil || len(selected) != 0 {
+			t.Errorf("lookalike %q selected %v, err %v; want none", lookalike, selected, err)
+		}
+	}
+	if _, err := repositoryInputConsumersForChange([]string{boardVMClientResetControlsPath}, packages[1:], "all"); err == nil {
+		t.Fatal("RESET control change without its Rust client consumer must fail closed")
+	}
+	if got := repositoryInputsForPackage("rust/board-vm-client"); !reflect.DeepEqual(got, wantInputs) {
+		t.Fatalf("Rust Board VM client fallback hash inputs = %v; want %v", got, wantInputs)
+	}
+	exported := repositoryInputsByPackage()["rust/board-vm-client"]
+	if exported == nil || !reflect.DeepEqual(exported.paths, wantInputs) || len(exported.globs) != 0 || exported.unknown {
+		t.Fatalf("Rust Board VM client Kiln inputs = %#v; want three exact paths", exported)
+	}
+
+	root := t.TempDir()
+	allHashInputs := append(append([]string(nil), wantInputs...), repositoryInputsForPackage("rust/board-vm-protocol")...)
+	for _, input := range allHashInputs {
+		path := filepath.Join(root, filepath.FromSlash(input))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("initial\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	clientRoot := filepath.Join(root, "code/packages/rust/board-vm-client")
+	otherRoot := filepath.Join(root, "code/packages/rust/board-vm-protocol")
+	for _, dir := range []string{clientRoot, otherRoot} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "marker"), []byte("source\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	client := discovery.Package{Name: "rust/board-vm-client", Language: "rust", Path: clientRoot}
+	other := discovery.Package{Name: "rust/board-vm-protocol", Language: "rust", Path: otherRoot}
+	for _, input := range wantInputs {
+		clientBefore, err := hasher.HashPackageWithRepositoryInputs(client, root, wantInputs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		otherBefore, err := hasher.HashPackageWithRepositoryInputs(other, root, repositoryInputsForPackage(other.Name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(root, filepath.FromSlash(input))
+		if err := os.WriteFile(path, []byte("changed\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		clientAfter, err := hasher.HashPackageWithRepositoryInputs(client, root, wantInputs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		otherAfter, err := hasher.HashPackageWithRepositoryInputs(other, root, repositoryInputsForPackage(other.Name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if clientBefore == clientAfter {
+			t.Errorf("editing declared RESET input %s did not change the Rust client hash", input)
+		}
+		if otherBefore != otherAfter {
+			t.Errorf("editing RESET client input %s changed the unrelated protocol package hash", input)
+		}
+		if err := os.WriteFile(path, []byte("initial\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
