@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Fixed — bounded TCP and RFCOMM response frames
+
+- Added a configurable host-side payload ceiling (4,096 bytes by default) for
+  built-in TCP and stream-backed RFCOMM sessions, clamped to the board's
+  advertised limit after HELLO. These transports now stop at a derived wire
+  bound and use one monotonic response deadline; native BLE and injected
+  transports keep their separate behavior.
+
 ### Fixed — raw module input types
 
 - `Session.raw_module()`, its `module` alias, and `upload_raw_module()` now
@@ -16,6 +24,12 @@
   identical smoke-test definition that Python had shadowed before pytest
   collection, and added a temporary-file regression for stream reuse and
   cleanup.
+
+### Fixed — malformed RUN_REPORT return counts
+
+- The native response decoder now rejects impossible return counts before
+  reserving values and reports the existing `RuntimeError` category with the
+  language-core diagnostic.
 
 ### Fixed — Windows build
 
