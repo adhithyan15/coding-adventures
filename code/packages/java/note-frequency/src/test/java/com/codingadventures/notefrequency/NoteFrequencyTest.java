@@ -1,50 +1,85 @@
 package com.codingadventures.notefrequency;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import static com.codingadventures.testbootstrap.l0.Expect.expect;
+import static com.codingadventures.testbootstrap.l0.Expect.expectThrown;
 
-import org.junit.jupiter.api.Test;
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.FailureIds;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+import com.codingadventures.testbootstrap.l0.Verdict;
 
-class NoteFrequencyTest {
-    @Test
-    void parseNoteExtractsFields() {
+final class NoteFrequencyTest {
+
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        register(suite);
+        System.exit(L0Runner.runMain(suite, args));
+    }
+
+    static void register(Suite suite) {
+        addCheck(suite, "noteFrequency/parseNoteExtractsFields", NoteFrequencyTest::parseNoteExtractsFields);
+        addCheck(suite, "noteFrequency/lowercaseLettersAreNormalized", NoteFrequencyTest::lowercaseLettersAreNormalized);
+        addCheck(suite, "noteFrequency/malformedNotesThrow", NoteFrequencyTest::malformedNotesThrow);
+        addCheck(suite, "noteFrequency/unsupportedSpellingsThrow", NoteFrequencyTest::unsupportedSpellingsThrow);
+        addCheck(suite, "noteFrequency/semitoneOffsetsMatchExamples", NoteFrequencyTest::semitoneOffsetsMatchExamples);
+        addCheck(suite, "noteFrequency/frequenciesMatchExamples", NoteFrequencyTest::frequenciesMatchExamples);
+    }
+
+    private static void addCheck(Suite suite, String id, Runnable body) {
+        suite.add(
+                id,
+                ctx -> {
+                    try {
+                        body.run();
+                        return Verdict.PASS;
+                    } catch (BootstrapAssertionError e) {
+                        return Verdict.fail(
+                                FailureIds.NOT_DEEP_EQUAL,
+                                e.getMessage() == null ? "assertion failed" : e.getMessage());
+                    }
+                });
+    }
+
+    static void parseNoteExtractsFields() {
         Note note = NoteFrequency.parseNote("C#5");
-        assertEquals("C", note.letter());
-        assertEquals("#", note.accidental());
-        assertEquals(5, note.octave());
+        expect(note.letter()).toBe("C");
+        expect(note.accidental()).toBe("#");
+        expect(note.octave()).toBe(5);
     }
 
-    @Test
-    void lowercaseLettersAreNormalized() {
-        assertEquals("G4", NoteFrequency.parseNote("g4").toString());
+    static void lowercaseLettersAreNormalized() {
+        expect(NoteFrequency.parseNote("g4").toString()).toBe("G4");
     }
 
-    @Test
-    void malformedNotesThrow() {
+    static void malformedNotesThrow() {
         for (String value : new String[] {"", "A", "H4", "#4", "4A", "A##4", "Bb"}) {
-            assertThrows(IllegalArgumentException.class, () -> NoteFrequency.parseNote(value));
+            expectThrown(() -> NoteFrequency.parseNote(value))
+                    .toThrow(IllegalArgumentException.class);
         }
     }
 
-    @Test
-    void unsupportedSpellingsThrow() {
-        assertThrows(IllegalArgumentException.class, () -> new Note("E", "#", 4));
+    static void unsupportedSpellingsThrow() {
+        expectThrown(() -> new Note("E", "#", 4)).toThrow(IllegalArgumentException.class);
     }
 
-    @Test
-    void semitoneOffsetsMatchExamples() {
-        assertEquals(0, NoteFrequency.parseNote("A4").semitonesFromA4());
-        assertEquals(12, NoteFrequency.parseNote("A5").semitonesFromA4());
-        assertEquals(-12, NoteFrequency.parseNote("A3").semitonesFromA4());
-        assertEquals(-9, NoteFrequency.parseNote("C4").semitonesFromA4());
+    static void semitoneOffsetsMatchExamples() {
+        expect(NoteFrequency.parseNote("A4").semitonesFromA4()).toBe(0);
+        expect(NoteFrequency.parseNote("A5").semitonesFromA4()).toBe(12);
+        expect(NoteFrequency.parseNote("A3").semitonesFromA4()).toBe(-12);
+        expect(NoteFrequency.parseNote("C4").semitonesFromA4()).toBe(-9);
     }
 
-    @Test
-    void frequenciesMatchExamples() {
-        assertEquals(440.0, NoteFrequency.parseNote("A4").frequency(), 1.0e-12);
-        assertEquals(880.0, NoteFrequency.parseNote("A5").frequency(), 1.0e-12);
-        assertEquals(220.0, NoteFrequency.parseNote("A3").frequency(), 1.0e-12);
-        assertEquals(261.6255653005986, NoteFrequency.noteToFrequency("C4"), 1.0e-12);
-        assertEquals(NoteFrequency.noteToFrequency("C#4"), NoteFrequency.noteToFrequency("Db4"), 1.0e-12);
+    static void frequenciesMatchExamples() {
+        expect(Math.abs(NoteFrequency.parseNote("A4").frequency() - 440.0) <= 1.0e-12).toBeTrue();
+        expect(Math.abs(NoteFrequency.parseNote("A5").frequency() - 880.0) <= 1.0e-12).toBeTrue();
+        expect(Math.abs(NoteFrequency.parseNote("A3").frequency() - 220.0) <= 1.0e-12).toBeTrue();
+        expect(Math.abs(NoteFrequency.noteToFrequency("C4") - 261.6255653005986) <= 1.0e-12)
+                .toBeTrue();
+        expect(
+                Math.abs(
+                        NoteFrequency.noteToFrequency("C#4") - NoteFrequency.noteToFrequency("Db4"))
+                        <= 1.0e-12)
+                .toBeTrue();
     }
 }

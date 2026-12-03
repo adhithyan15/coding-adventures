@@ -1,5 +1,10 @@
 # Changelog — process_manager (Lua)
 
+## Unreleased
+
+### Changed
+- Ported test suite from `busted` to `coding_adventures.test_bootstrap` (`Harness.Suite` / `Expect.expect`, TAP v14).
+
 ## 0.1.0 — 2026-03-31
 
 ### Added
@@ -9,4 +14,4 @@
 - Signal delivery: SIGKILL/SIGSTOP uncatchable, SIGCONT resumes blocked processes
 - SIGCHLD automatically sent to parent when child exits
 - Immutable (functional-style) API throughout
-- 95%+ test coverage via busted test suite
+- 95%+ test coverage via test suite

@@ -1,19 +1,19 @@
 """Tests for CommandBuffer — recording and state transitions."""
 
-import pytest
-from gpu_core import limm, halt
+from _harness import raises
+from gpu_core import halt, limm
 
 from compute_runtime import (
-    RuntimeInstance,
+    AccessFlags,
+    BufferUsage,
     CommandBuffer,
     CommandBufferState,
+    DescriptorBinding,
+    MemoryBarrier,
     MemoryType,
-    BufferUsage,
     PipelineBarrier,
     PipelineStage,
-    MemoryBarrier,
-    AccessFlags,
-    DescriptorBinding,
+    RuntimeInstance,
 )
 
 
@@ -49,12 +49,12 @@ class TestLifecycle:
     def test_begin_from_wrong_state(self) -> None:
         cb = CommandBuffer()
         cb.begin()
-        with pytest.raises(RuntimeError, match="recording"):
+        with raises(RuntimeError, match="recording"):
             cb.begin()
 
     def test_end_from_wrong_state(self) -> None:
         cb = CommandBuffer()
-        with pytest.raises(RuntimeError, match="initial"):
+        with raises(RuntimeError, match="initial"):
             cb.end()
 
     def test_record_without_begin(self) -> None:
@@ -65,7 +65,7 @@ class TestLifecycle:
         pipeline = device.create_compute_pipeline(shader, pl_layout)
 
         cb = CommandBuffer()
-        with pytest.raises(RuntimeError, match="initial"):
+        with raises(RuntimeError, match="initial"):
             cb.cmd_bind_pipeline(pipeline)
 
     def test_unique_ids(self) -> None:
@@ -149,7 +149,7 @@ class TestComputeCommands:
     def test_dispatch_without_pipeline(self) -> None:
         cb = CommandBuffer()
         cb.begin()
-        with pytest.raises(RuntimeError, match="no pipeline"):
+        with raises(RuntimeError, match="no pipeline"):
             cb.cmd_dispatch(1, 1, 1)
 
     def test_push_constants(self) -> None:

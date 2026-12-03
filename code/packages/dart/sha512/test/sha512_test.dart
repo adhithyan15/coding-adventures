@@ -8,13 +8,26 @@ import 'package:coding_adventures_sha512/src/constants.dart';
 import 'package:coding_adventures_sha512/src/messages.dart';
 import 'package:coding_adventures_sha512/src/sha512.dart'
     show setHasherByteCountersForTesting;
-import 'package:test/test.dart';
+import 'package:coding_adventures_test_bootstrap/test_bootstrap.dart';
 
 final RegExp _idPattern = RegExp(r'^[a-z0-9]+(?:-[a-z0-9]+)*$');
 final RegExp _hexLowerPattern = RegExp(r'^[0-9a-f]*$');
 final RegExp _digestHexPattern = RegExp(r'^[0-9a-f]{128}$');
 final RegExp _word64HexPattern = RegExp(r'^[0-9a-f]{16}$');
 final RegExp _chunksCsvPattern = RegExp(r'^[1-9][0-9]*(?:,[1-9][0-9]*)*$');
+
+void _expectThrows<E extends Object>(void Function() fn) {
+  try {
+    fn();
+  } on E {
+    return;
+  }
+  throw BootstrapAssertionError('expected $E to be thrown');
+}
+
+void _fail(String message) {
+  throw BootstrapAssertionError(message);
+}
 
 File _findFixturesFile() {
   Directory current = Directory.current;
@@ -123,16 +136,13 @@ void _parseCorpus(String content) {
         }
       }
 
-      // 1. One-shot byte digest
       final digest = sha512(input);
-      expect(digest.length, equals(64));
-      expect(_formatHex(digest), equals(expectedDigestHex));
+      expect(digest.length).toEqual(64);
+      expect(_formatHex(digest)).toEqual(expectedDigestHex);
 
-      // 2. One-shot hex helper
       final hex = sha512Hex(input);
-      expect(hex, equals(expectedDigestHex));
+      expect(hex).toEqual(expectedDigestHex);
 
-      // 3. Streaming Hasher using chunk_sizes_csv
       final hasher = Sha512Hasher();
       if (chunkCsv.isNotEmpty) {
         final chunkStrs = chunkCsv.split(',');
@@ -146,7 +156,7 @@ void _parseCorpus(String content) {
       } else {
         hasher.update(input);
       }
-      expect(hasher.hexDigest(), equals(expectedDigestHex));
+      expect(hasher.hexDigest()).toEqual(expectedDigestHex);
     } else if (tag == 'L') {
       lCount++;
       final highStr = parts[2];
@@ -161,17 +171,14 @@ void _parseCorpus(String content) {
       final low = BigInt.parse(lowStr, radix: 16);
 
       if (expected == 'ERROR') {
-        expect(
-          () => encodeBitLength(high, low),
-          throwsA(isA<Sha512Exception>()),
-        );
+        _expectThrows<Sha512Exception>(() => encodeBitLength(high, low));
       } else {
         if (!_hexLowerPattern.hasMatch(expected) || expected.length != 32) {
           throw ArgumentError(Sha512Messages.errCorpusMalformed);
         }
         final encoded = encodeBitLength(high, low);
-        expect(encoded.length, equals(16));
-        expect(_formatHex(encoded), equals(expected));
+        expect(encoded.length).toEqual(16);
+        expect(_formatHex(encoded)).toEqual(expected);
       }
     } else {
       throw ArgumentError('${Sha512Messages.errCorpusMalformed}: $line');
@@ -181,27 +188,25 @@ void _parseCorpus(String content) {
   if (rowCount < 1 || rowCount > 64) {
     throw ArgumentError(Sha512Messages.errCorpusMalformed);
   }
-  expect(vCount, equals(9), reason: 'Corpus must have exactly 9 V rows');
-  expect(lCount, equals(6), reason: 'Corpus must have exactly 6 L rows');
+  expect(vCount).toEqual(9);
+  expect(lCount).toEqual(6);
 }
 
-void main() {
-  group('FIPS 180-4 Neutral Conformance Corpus (cases.txt)', () {
-    test('exact 9 V rows and 6 L rows with bounded reader <= 4096 bytes', () {
+Future<void> main(List<String> args) async {
+  final suite = Suite()
+    // ─── FIPS 180-4 Neutral Conformance Corpus (cases.txt) ─────────────────
+    ..add('corpus/exact_9_v_rows_and_6_l_rows_with_bounded_reader', (ctx) {
       final fixtureFile = _findFixturesFile();
       final content = _readBoundedCorpus(fixtureFile, 4096);
       _parseCorpus(content);
-    });
-
-    test('corpus reader fails closed on oversized and empty files', () {
+      return const Pass();
+    })
+    ..add('corpus/reader_fails_closed_on_oversized_and_empty_files', (ctx) {
       final tempDir = Directory.systemTemp.createTempSync('sha512_test_');
       final tempFile = File('${tempDir.path}/oversized.txt');
       tempFile.writeAsBytesSync(Uint8List(4097));
       try {
-        expect(
-          () => _readBoundedCorpus(tempFile, 4096),
-          throwsA(isA<ArgumentError>()),
-        );
+        _expectThrows<ArgumentError>(() => _readBoundedCorpus(tempFile, 4096));
       } finally {
         tempDir.deleteSync(recursive: true);
       }
@@ -210,122 +215,88 @@ void main() {
       final emptyFile = File('${emptyDir.path}/empty.txt');
       emptyFile.writeAsBytesSync(Uint8List(0));
       try {
-        expect(
-          () => _readBoundedCorpus(emptyFile, 4096),
-          throwsA(isA<ArgumentError>()),
-        );
+        _expectThrows<ArgumentError>(() => _readBoundedCorpus(emptyFile, 4096));
       } finally {
         emptyDir.deleteSync(recursive: true);
       }
-    });
-
-    test('corpus reader fails closed on malformed rows', () {
-      // Unknown tag
-      expect(
+      return const Pass();
+    })
+    ..add('corpus/reader_fails_closed_on_malformed_rows', (ctx) {
+      _expectThrows<ArgumentError>(
         () => _parseCorpus('X|unknown|1234|1|digest\n'),
-        throwsA(isA<ArgumentError>()),
       );
-      // Wrong column count
-      expect(() => _parseCorpus('V|id|1234\n'), throwsA(isA<ArgumentError>()));
-      // Uppercase hex in V input
-      expect(
+      _expectThrows<ArgumentError>(() => _parseCorpus('V|id|1234\n'));
+      _expectThrows<ArgumentError>(
         () => _parseCorpus('V|id|AB|1|${'0' * 128}\n'),
-        throwsA(isA<ArgumentError>()),
       );
-      // Uppercase hex in V digest
-      expect(
+      _expectThrows<ArgumentError>(
         () => _parseCorpus('V|id|aa|1|${'A' * 128}\n'),
-        throwsA(isA<ArgumentError>()),
       );
-      // Chunk sizes not summing to input size
-      expect(
+      _expectThrows<ArgumentError>(
         () => _parseCorpus('V|id|aabb|1|${'0' * 128}\n'),
-        throwsA(isA<ArgumentError>()),
       );
-      // Invalid ID characters
-      expect(
+      _expectThrows<ArgumentError>(
         () => _parseCorpus('V|ID_UPPER|aa|1|${'0' * 128}\n'),
-        throwsA(isA<ArgumentError>()),
       );
-      // Uppercase in L row word
-      expect(
+      _expectThrows<ArgumentError>(
         () => _parseCorpus(
           'L|id|000000000000000A|0000000000000000|00000000000000000000000000000000\n',
         ),
-        throwsA(isA<ArgumentError>()),
       );
-      // Short L row word
-      expect(
-        () => _parseCorpus('L|id|0|0|ERROR\n'),
-        throwsA(isA<ArgumentError>()),
-      );
-    });
-  });
-
-  // ─── 6-Class SHA-512 Resilience Showcase ────────────────────────────────────
-
-  group('6-Class SHA-512 Resilience Showcase', () {
-    test('Class 1: Counter wraparound past 61 bits (> 2^61 bytes)', () {
+      _expectThrows<ArgumentError>(() => _parseCorpus('L|id|0|0|ERROR\n'));
+      return const Pass();
+    })
+    // ─── 6-Class SHA-512 Resilience Showcase ───────────────────────────────
+    ..add('resilience/class_1_counter_wraparound_past_61_bits', (ctx) {
       final lowOverflow = BigInt.parse('2000000000000001', radix: 16);
       final encoded = encodeBitLength(BigInt.zero, lowOverflow);
-      expect(_formatHex(encoded), equals('00000000000000010000000000000008'));
+      expect(_formatHex(encoded)).toEqual('00000000000000010000000000000008');
 
       final encodedHigh = encodeBitLength(BigInt.one, BigInt.zero);
       expect(
         _formatHex(encodedHigh),
-        equals('00000000000000080000000000000000'),
-      );
-    });
+      ).toEqual('00000000000000080000000000000000');
+      return const Pass();
+    })
+    ..add('resilience/class_2_fips_overflow_failure_atomicity', (ctx) {
+      final hasher = Sha512Hasher();
+      hasher.update([1, 2, 3]);
+      final hexBefore = hasher.hexDigest();
 
-    test(
-      'Class 2: FIPS overflow failure atomicity in encodeBitLength and Hasher',
-      () {
-        final hasher = Sha512Hasher();
-        hasher.update([1, 2, 3]);
-        final hexBefore = hasher.hexDigest();
-
-        expect(
-          () => encodeBitLength(
-            BigInt.parse('2000000000000000', radix: 16),
-            BigInt.zero,
-          ),
-          throwsA(isA<Sha512Exception>()),
-        );
-
-        // Hasher state must remain intact
-        expect(hasher.hexDigest(), equals(hexBefore));
-        hasher.update([4, 5, 6]);
-        expect(hasher.hexDigest(), isNot(equals(hexBefore)));
-
-        // Exercise Hasher.update counter carry
-        final carryHasher = Sha512Hasher();
-        setHasherByteCountersForTesting(
-          carryHasher,
+      _expectThrows<Sha512Exception>(
+        () => encodeBitLength(
+          BigInt.parse('2000000000000000', radix: 16),
           BigInt.zero,
-          BigInt.parse('FFFFFFFFFFFFFFFE', radix: 16),
-        );
-        carryHasher.update([1, 2, 3]);
-        expect(carryHasher.hexDigest(), isNotEmpty);
+        ),
+      );
 
-        // Exercise Hasher.update 128-bit domain overflow failure atomicity
-        final overflowHasher = Sha512Hasher();
-        overflowHasher.update([9, 8, 7]);
-        setHasherByteCountersForTesting(
-          overflowHasher,
-          BigInt.parse('1FFFFFFFFFFFFFFF', radix: 16),
-          BigInt.parse('FFFFFFFFFFFFFFFF', radix: 16),
-        );
-        final snap = overflowHasher.hexDigest();
+      expect(hasher.hexDigest()).toEqual(hexBefore);
+      hasher.update([4, 5, 6]);
+      expect(hasher.hexDigest()).not.toEqual(hexBefore);
 
-        expect(
-          () => overflowHasher.update([1]),
-          throwsA(isA<Sha512Exception>()),
-        );
-        expect(overflowHasher.hexDigest(), equals(snap));
-      },
-    );
+      final carryHasher = Sha512Hasher();
+      setHasherByteCountersForTesting(
+        carryHasher,
+        BigInt.zero,
+        BigInt.parse('FFFFFFFFFFFFFFFE', radix: 16),
+      );
+      carryHasher.update([1, 2, 3]);
+      expect(carryHasher.hexDigest().isNotEmpty).toBeTruthy();
 
-    test('Class 3: Padding boundary splits (single and double block)', () {
+      final overflowHasher = Sha512Hasher();
+      overflowHasher.update([9, 8, 7]);
+      setHasherByteCountersForTesting(
+        overflowHasher,
+        BigInt.parse('1FFFFFFFFFFFFFFF', radix: 16),
+        BigInt.parse('FFFFFFFFFFFFFFFF', radix: 16),
+      );
+      final snap = overflowHasher.hexDigest();
+
+      _expectThrows<Sha512Exception>(() => overflowHasher.update([1]));
+      expect(overflowHasher.hexDigest()).toEqual(snap);
+      return const Pass();
+    })
+    ..add('resilience/class_3_padding_boundary_splits', (ctx) {
       const boundaries = [111, 112, 127, 128, 129, 239, 240, 255, 256, 257];
       for (final len in boundaries) {
         final data = Uint8List(len);
@@ -334,7 +305,6 @@ void main() {
         }
         final oneShot = sha512Hex(data);
 
-        // Incremental streaming in varying chunks must produce identical digest
         final hasher = Sha512Hasher();
         var offset = 0;
         final step = max(1, len ~/ 3);
@@ -343,130 +313,107 @@ void main() {
           hasher.update(data.sublist(offset, end));
           offset = end;
         }
-        expect(
-          hasher.hexDigest(),
-          equals(oneShot),
-          reason: 'Mismatch at padding boundary $len',
-        );
+        expect(hasher.hexDigest()).toEqual(oneShot);
       }
-    });
-
-    test(
-      'Class 4: Buffer aliasing, post-snapshot continuation, and cloneHasher',
-      () {
+      return const Pass();
+    })
+    ..add(
+      'resilience/class_4_buffer_aliasing_continuation_and_cloneHasher',
+      (ctx) {
         final input = Uint8List.fromList([10, 20, 30, 40]);
         final hasher = Sha512Hasher();
         hasher.update(input);
 
-        // Caller mutates original buffer: hasher must not be affected
         input[0] = 99;
         final snapshot1 = hasher.hexDigest();
 
         hasher.update([50, 60]);
         final snapshot2 = hasher.hexDigest();
-        expect(snapshot1, isNot(equals(snapshot2)));
+        expect(snapshot1).not.toEqual(snapshot2);
 
         final copy = hasher.copy();
-        expect(copy.hexDigest(), equals(snapshot2));
+        expect(copy.hexDigest()).toEqual(snapshot2);
 
         final clone = hasher.cloneHasher();
-        expect(clone.hexDigest(), equals(snapshot2));
+        expect(clone.hexDigest()).toEqual(snapshot2);
 
         copy.update([70]);
-        expect(hasher.hexDigest(), isNot(equals(copy.hexDigest())));
-        expect(hasher.hexDigest(), equals(clone.hexDigest()));
+        expect(hasher.hexDigest()).not.toEqual(copy.hexDigest());
+        expect(hasher.hexDigest()).toEqual(clone.hexDigest());
+        return const Pass();
       },
-    );
+    )
+    ..add(
+      'resilience/class_5_fail_closed_on_invalid_bytes_and_indices',
+      (ctx) {
+        final hasher = Sha512Hasher();
+        hasher.update([1, 2, 3]);
+        final snapBefore = hasher.hexDigest();
 
-    test(
-        'Class 5: Fail-closed on invalid byte integers, negative indices, and wrapping attacks',
-        () {
-      final hasher = Sha512Hasher();
-      hasher.update([1, 2, 3]);
-      final snapBefore = hasher.hexDigest();
+        _expectThrows<Sha512Exception>(() => hasher.update([4, 5, 256]));
+        expect(hasher.hexDigest()).toEqual(snapBefore);
 
-      // Byte > 255 throws without corrupting state
-      expect(() => hasher.update([4, 5, 256]), throwsA(isA<Sha512Exception>()));
-      expect(hasher.hexDigest(), equals(snapBefore));
+        _expectThrows<Sha512Exception>(() => hasher.update([1, 2, -1]));
+        expect(hasher.hexDigest()).toEqual(snapBefore);
 
-      // Negative byte
-      expect(() => hasher.update([1, 2, -1]), throwsA(isA<Sha512Exception>()));
-      expect(hasher.hexDigest(), equals(snapBefore));
-
-      // Negative offset
-      expect(() => hasher.update([1, 2], -1, 1), throwsA(isA<RangeError>()));
-
-      // Offset beyond length
-      expect(() => hasher.update([1, 2], 5, 1), throwsA(isA<RangeError>()));
-
-      // Length exceeding data length
-      expect(() => hasher.update([1, 2], 0, 10), throwsA(isA<RangeError>()));
-
-      // Integer wrapping attack on 64-bit int VM: offset = 1, length = MAX_INT
-      expect(
-        () => hasher.update([1, 2, 3, 4], 1, 0x7FFFFFFFFFFFFFFF),
-        throwsA(isA<RangeError>()),
-      );
-      expect(hasher.hexDigest(), equals(snapBefore));
-    });
-
-    test('Class 6: Payload-blind error diagnostics (Standing Rule #20)', () {
+        _expectThrows<RangeError>(() => hasher.update([1, 2], -1, 1));
+        _expectThrows<RangeError>(() => hasher.update([1, 2], 5, 1));
+        _expectThrows<RangeError>(() => hasher.update([1, 2], 0, 10));
+        _expectThrows<RangeError>(
+          () => hasher.update([1, 2, 3, 4], 1, 0x7FFFFFFFFFFFFFFF),
+        );
+        expect(hasher.hexDigest()).toEqual(snapBefore);
+        return const Pass();
+      },
+    )
+    ..add('resilience/class_6_payload_blind_error_diagnostics', (ctx) {
       try {
         encodeBitLength(
           BigInt.parse('E000000000000000', radix: 16),
           BigInt.zero,
         );
-        fail('Expected Sha512Exception');
+        _fail('Expected Sha512Exception');
       } on Sha512Exception catch (e) {
-        expect(e.code, equals(Sha512ErrorCode.messageTooLong));
-        expect(e.message, equals(Sha512Messages.errMessageTooLong));
-        expect(e.message.contains('E000'), isFalse);
-        expect(e.toString(), equals(Sha512Messages.errMessageTooLong));
+        expect(e.code).toEqual(Sha512ErrorCode.messageTooLong);
+        expect(e.message).toEqual(Sha512Messages.errMessageTooLong);
+        expect(e.message.contains('E000')).toBeFalsy();
+        expect(e.toString()).toEqual(Sha512Messages.errMessageTooLong);
       }
 
       for (final code in Sha512ErrorCode.values) {
-        expect(Sha512Messages.messageFor(code), isNotEmpty);
+        expect(Sha512Messages.messageFor(code).isNotEmpty).toBeTruthy();
       }
       expect(
         Sha512Messages.messageFor(null),
-        equals(Sha512Messages.errUnknown),
-      );
-    });
-  });
+      ).toEqual(Sha512Messages.errUnknown);
+      return const Pass();
+    })
+    // ─── Deterministic PRNG Property Tests and Fuzzing ─────────────────────
+    ..add('property/multi_chunk_streaming_equivalence_vs_one_shot', (ctx) {
+      final rng = Random(0x5EED512);
+      const lengths = [0, 1, 16, 64, 127, 128, 129, 256, 1000, 4096];
 
-  // ─── Deterministic PRNG Property Tests and Fuzzing ──────
-
-  group('Deterministic PRNG Property Tests and Fuzzing', () {
-    test(
-      'Multi-chunk streaming equivalence vs one-shot across diverse lengths',
-      () {
-        final rng = Random(0x5EED512);
-        const lengths = [0, 1, 16, 64, 127, 128, 129, 256, 1000, 4096];
-
-        for (final len in lengths) {
-          final data = Uint8List(len);
-          for (var i = 0; i < len; i++) {
-            data[i] = rng.nextInt(256);
-          }
-          final expected = sha512Hex(data);
-
-          final hasher = Sha512Hasher();
-          var offset = 0;
-          while (offset < len) {
-            final chunkSize = min(len - offset, rng.nextInt(64) + 1);
-            hasher.update(data, offset, chunkSize);
-            offset += chunkSize;
-          }
-          expect(
-            hasher.hexDigest(),
-            equals(expected),
-            reason: 'Mismatch on length $len',
-          );
+      for (final len in lengths) {
+        final data = Uint8List(len);
+        for (var i = 0; i < len; i++) {
+          data[i] = rng.nextInt(256);
         }
-      },
-    );
+        final expected = sha512Hex(data);
 
-    test('10,000-iteration deterministic PRNG chunk-plan fuzz loop', () {
+        final hasher = Sha512Hasher();
+        var offset = 0;
+        while (offset < len) {
+          final chunkSize = min(len - offset, rng.nextInt(64) + 1);
+          hasher.update(data, offset, chunkSize);
+          offset += chunkSize;
+        }
+        expect(hasher.hexDigest()).toEqual(expected);
+      }
+      return const Pass();
+    })
+    ..add('fuzz/10000_iteration_deterministic_prng_chunk_plan_fuzz_loop', (
+      ctx,
+    ) {
       final rng = Random(0xDEADBEEF512);
 
       for (var iter = 0; iter < 10000; iter++) {
@@ -484,55 +431,50 @@ void main() {
           hasher.update(data, offset, chunkSize);
           offset += chunkSize;
         }
-        expect(
-          hasher.hexDigest(),
-          equals(expected),
-          reason: 'Fuzz iteration failed at $iter',
-        );
+        expect(hasher.hexDigest()).toEqual(expected);
       }
-    });
-
-    test('Hasher reset and empty update branches', () {
+      return const Pass();
+    })
+    ..add('property/hasher_reset_and_empty_update_branches', (ctx) {
       final hasher = Sha512Hasher();
       hasher.update([1, 2, 3]);
-      hasher.update([4, 5, 6], 0, 0); // zero-length update
+      hasher.update([4, 5, 6], 0, 0);
       final hexWithData = hasher.hexDigest();
-      expect(hexWithData, equals(sha512Hex([1, 2, 3])));
+      expect(hexWithData).toEqual(sha512Hex([1, 2, 3]));
 
       hasher.reset();
-      expect(hasher.hexDigest(), equals(sha512Hex([])));
-    });
-
-    test('Word64 operators, equality, and hash code coverage', () {
+      expect(hasher.hexDigest()).toEqual(sha512Hex([]));
+      return const Pass();
+    })
+    ..add('property/word64_operators_equality_and_hashCode_coverage', (ctx) {
       const w1 = Word64(0x12345678, 0x9ABCDEF0);
       const w2 = Word64(0x12345678, 0x9ABCDEF0);
       const w3 = Word64(0, 1);
 
-      expect(w1 == w2, isTrue);
-      expect(w1 == w3, isFalse);
-      expect(w1.hashCode, equals(w2.hashCode));
+      expect(w1 == w2).toBeTruthy();
+      expect(w1 == w3).toBeFalsy();
+      expect(w1.hashCode).toEqual(w2.hashCode);
 
-      // Test shr at boundary conditions
-      expect(w1.shr(0), equals(w1));
-      expect(w1.shr(32), equals(const Word64(0, 0x12345678)));
-      expect(w1.shr(40), equals(const Word64(0, 0x00123456)));
+      expect(w1.shr(0) == w1).toBeTruthy();
+      expect(w1.shr(32) == const Word64(0, 0x12345678)).toBeTruthy();
+      expect(w1.shr(40) == const Word64(0, 0x00123456)).toBeTruthy();
 
-      // Test rotr at boundary conditions
-      expect(w1.rotr(0), equals(w1));
-      expect(w1.rotr(32), equals(const Word64(0x9ABCDEF0, 0x12345678)));
-      expect(w1.rotr(40).hi != 0, isTrue);
+      expect(w1.rotr(0) == w1).toBeTruthy();
+      expect(w1.rotr(32) == const Word64(0x9ABCDEF0, 0x12345678)).toBeTruthy();
+      expect(w1.rotr(40).hi != 0).toBeTruthy();
 
-      // Test operators
       final sum = w1 + w3;
-      expect(sum.lo, equals(0x9ABCDEF1));
+      expect(sum.lo).toEqual(0x9ABCDEF1);
       final xorVal = w1 ^ w1;
-      expect(xorVal, equals(Word64.zero));
+      expect(xorVal == Word64.zero).toBeTruthy();
       final andVal = w1 & Word64.zero;
-      expect(andVal, equals(Word64.zero));
+      expect(andVal == Word64.zero).toBeTruthy();
       final orVal = w1 | Word64.zero;
-      expect(orVal, equals(w1));
+      expect(orVal == w1).toBeTruthy();
       final notVal = ~Word64.zero;
-      expect(notVal, equals(const Word64(0xFFFFFFFF, 0xFFFFFFFF)));
+      expect(notVal == const Word64(0xFFFFFFFF, 0xFFFFFFFF)).toBeTruthy();
+      return const Pass();
     });
-  });
+
+  exitCode = await runMain(suite, args);
 }

@@ -951,3 +951,126 @@ pending.
 ## How it fits in the stack
 
 This is a **program** (not a library). It uses the `directed-graph` package from `code/packages/go/directed-graph` for dependency graph operations (topological sort, independent groups, transitive dependents).
+
+## Repository build workflow
+
+This section was moved from the root `README.md` (PF-015) so the root page can
+stay a front door. Commands below run from the repository root unless noted.
+
+
+The primary build tool is the Go program in
+[`code/programs/go/build-tool`](./). It:
+
+1. discovers packages through `BUILD` files;
+2. evaluates Starlark build definitions where used;
+3. reads ecosystem metadata such as Cargo, Go, Python, npm, Gradle, Swift,
+   Ruby, Elixir, Dart, Haskell, and .NET manifests;
+4. constructs the cross-language dependency graph;
+5. maps a Git diff to changed packages and all transitive dependents;
+6. validates declared dependencies and standalone build prerequisites;
+7. schedules independent packages concurrently;
+8. emits reusable and sharded build plans for CI.
+
+`BUILD_windows` files provide legacy/platform-specific Windows commands while
+the repository migrates more rules to OS-aware Starlark definitions.
+`required_capabilities.json` files declare runtime/toolchain requirements for
+packages that need capability-aware execution.
+
+### Toolchains
+
+The root [`mise.toml`](../../../../mise.toml) pins the local toolchain baseline:
+
+- Cabal `3.16.1.0` and GHC `9.14.1`;
+- Dart `latest`;
+- Go `latest`;
+- Gradle `8.14` and Kotlin `2.1.20`;
+- Lua `5.4`;
+- Python `3.12`;
+- Ruby `3.4`;
+- Rust `stable`.
+
+CI installs its own explicit versions and does not depend on mise.
+
+### Build the build tool
+
+On macOS/Linux:
+
+```bash
+cd code/programs/go/build-tool
+go build -o ../../../../build-tool .
+cd ../../../..
+./build-tool -root . -diff-base origin/main -dry-run
+```
+
+On Windows:
+
+```powershell
+cd code\programs\go\build-tool
+go build -o ..\..\..\..\build-tool.exe .
+cd ..\..\..\..
+.\build-tool.exe -root . -diff-base origin/main -dry-run
+```
+
+The diff-based plan compares committed branch history with `origin/main`.
+Commit or otherwise verify the intended diff before treating its affected set
+as authoritative. Use the package's own `BUILD`/test command for fast,
+uncommitted iteration.
+
+Useful repository checks:
+
+```bash
+# Validate and show the affected plan without running it.
+./build-tool -root . -diff-base origin/main -dry-run -validate-build-files
+
+# Show which CI toolchains the branch needs.
+./build-tool -root . -diff-base origin/main -detect-languages
+
+# Inspect cross-language coverage and reject naming collisions.
+python code/scripts/package_parity_report.py --fail-on-collisions
+
+# Classify Python uv fronts that cannot repeat in the same checkout.
+python code/scripts/python_uv_build_front_audit.py --format markdown
+
+# Regenerate the package-to-learning coverage backlog.
+python code/scripts/learning_coverage_report.py --output code/learning/COVERAGE.md
+
+# Test the build tool itself.
+cd code/programs/go/build-tool && go test ./...
+```
+
+The parity report distinguishes established implementation lanes from emerging
+ones. Emerging OCaml packages are visible in JSON, Markdown, and CSV output but
+do not create missing slots until the explicit promotion contract is completed.
+
+
+## CI and quality gates
+
+Moved from the root `README.md` (PF-015); the "How it's built" page will carry a
+summary.
+
+The main CI workflow uses the same build planner:
+
+- pull requests build affected packages across Linux, macOS, and Windows when
+  the selected languages require those runners;
+- pushes to `main` run the same incremental, affected-package plan as pull
+  requests, so merges do not each consume a full build's worth of runners;
+- a forced sharded full build runs every 6 hours on Linux, plus once a day
+  (00:00 UTC) on macOS and Windows too, and on demand via `workflow_dispatch`;
+- Rust packages run per-package Clippy with warnings denied;
+- CodeQL covers JavaScript/TypeScript, Python, Ruby, Go, and Swift, and runs
+  daily and on demand rather than on every pull request;
+- Miri blocks on unsafe-bearing runtime crates, with deeper integration checks
+  running after merge and nightly;
+- dedicated workflows test Rust-to-Node and Rust-to-Python native matrices, and
+  a neural-framework conformance gate that CI reuses for the six native ports;
+- publish, release, and GitHub Pages workflows ship selected artifacts.
+
+The metadata job retains full commit/tree history and a complete source
+checkout. It downloads historical file contents on demand so provenance and
+dependency-baseline checks fit within the existing job budget. See the
+[metadata checkout contract](../../../specs/ci-gate-registry.md#metadata-checkout-and-historical-evidence).
+
+Packages are expected to carry tests, a README, a changelog (often sharded),
+and publishable ecosystem metadata. Libraries target at least 80% coverage, with 95% preferred
+for most package code.
+

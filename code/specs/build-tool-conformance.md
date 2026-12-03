@@ -1199,8 +1199,12 @@ their legacy build-graph identities remain `unknown/blog` and
 `unknown/landing-page`. Their authored inputs are therefore admitted only by
 two TypeScript `package_exact_inputs` rules bound to the canonical roots
 `code/sites/blog` and `code/sites/landing-page`. The blog rule contains exactly
-the three checked Markdown posts, their three persisted-identity JSON
-sidecars, the checked SVG asset, and its sidecar. The landing-page rule contains
+the checked Markdown posts under `data/`, their persisted-identity JSON
+sidecars, the checked SVG asset, and its sidecar. The rule lists every post
+spelling explicitly (it is not a glob); the blog verifier and product test
+derive their expected routes from `data/*.md`, and the corpus test derives the
+expected registered post set from the same directory, so a post added without
+registration fails closed. The landing-page rule contains
 exactly `data/index.landing`, its persisted-identity sidecar, the checked JPEG
 asset and sidecar, and root `landing.css`. The sidecars are inputs because both
 pipelines enable persisted identities; the stylesheet is an input because the

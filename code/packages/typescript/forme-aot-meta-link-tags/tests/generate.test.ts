@@ -2,7 +2,7 @@
  * generate.test.ts — end-to-end generateMetaLinkTags.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { generateMetaLinkTags } from "../src/index.js";
 
 describe("generateMetaLinkTags — empty / shape", () => {
@@ -311,18 +311,15 @@ describe("generateMetaLinkTags — output order", () => {
 
 describe("generateMetaLinkTags — fail-fast (no partial output)", () => {
   it("bad icon URL in mid-array throws — no XML emitted", () => {
-    try {
+    expect(() =>
       generateMetaLinkTags({
         icons: [
           { href: "/ok.png" },
           { href: "javascript:bad" },
           { href: "/also-ok.png" },
         ],
-      });
-      expect.fail("expected throw");
-    } catch (e) {
-      expect((e as Error).message).toMatch(/icons\[1\]\.href must be http\(s\)/);
-    }
+      }),
+    ).toThrow(/icons\[1\]\.href must be http\(s\)/);
   });
   it("bad meta entry throws before canonical is emitted", () => {
     expect(() => generateMetaLinkTags({

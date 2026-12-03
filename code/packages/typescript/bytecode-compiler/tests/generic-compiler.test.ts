@@ -17,7 +17,7 @@
  * 9. **Integration** — a realistic "compile addition" scenario.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   GenericCompiler,
   DefaultCompilerScope,
@@ -31,6 +31,19 @@ import type {
   CompileHandler,
 } from "../src/generic-compiler.js";
 import { OpCode } from "../src/vm-types.js";
+
+function expectThrows(fn: () => unknown, errClass: abstract new (...args: never[]) => Error): void {
+  let caught: unknown;
+  let threw = false;
+  try {
+    fn();
+  } catch (err) {
+    threw = true;
+    caught = err;
+  }
+  expect(threw).toBe(true);
+  expect(caught instanceof errClass).toBe(true);
+}
 
 // =========================================================================
 // Helpers — factory functions for building test ASTs
@@ -191,7 +204,7 @@ describe("Unhandled multi-child raises error", () => {
       tokenNode("B", "b"),
     ]);
 
-    expect(() => compiler.compileNode(node)).toThrow(UnhandledRuleError);
+    expectThrows(() => compiler.compileNode(node), UnhandledRuleError);
   });
 
   it("error message includes the rule name", () => {
@@ -214,8 +227,8 @@ describe("Unhandled multi-child raises error", () => {
      * specific (UnhandledRuleError) errors as needed.
      */
     const error = new UnhandledRuleError("test_rule");
-    expect(error).toBeInstanceOf(CompilerError);
-    expect(error).toBeInstanceOf(Error);
+    expect(error instanceof CompilerError).toBe(true);
+    expect(error instanceof Error).toBe(true);
   });
 });
 
@@ -593,7 +606,7 @@ describe("Scope management", () => {
      */
     const compiler = new GenericCompiler();
 
-    expect(() => compiler.exitScope()).toThrow(CompilerError);
+    expectThrows(() => compiler.exitScope(), CompilerError);
   });
 
   it("exitScope returns the exited scope for inspection", () => {
@@ -824,9 +837,9 @@ describe("Top-level compile", () => {
 
     const code = compiler.compile(astNode("root", []));
 
-    expect(code).toHaveProperty("instructions");
-    expect(code).toHaveProperty("constants");
-    expect(code).toHaveProperty("names");
+    expect("instructions" in code).toBe(true);
+    expect("constants" in code).toBe(true);
+    expect("names" in code).toBe(true);
     expect(code.instructions.length).toBe(3); // LOAD_CONST, STORE_NAME, HALT
     expect(code.constants).toEqual([10]);
     expect(code.names).toEqual(["x"]);

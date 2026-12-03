@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import itertools
 
-import pytest
+import _harness as pytest
 from conftest import TINY
 
 from coding_adventures_warrant_oracle.corpus_v1 import build_program

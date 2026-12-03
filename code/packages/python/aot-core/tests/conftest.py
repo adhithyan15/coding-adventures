@@ -4,10 +4,9 @@ from __future__ import annotations
 
 from typing import Any
 
-import pytest
+from codegen_core import CIRInstr
 from interpreter_ir import IIRFunction, IIRInstr, IIRModule
 from interpreter_ir.function import FunctionTypeStatus
-from codegen_core import CIRInstr
 
 # ---------------------------------------------------------------------------
 # IIR construction helpers
@@ -95,9 +94,9 @@ class MockAOTBackend:
 
 
 # ---------------------------------------------------------------------------
-# Fixtures
+# Helpers
 # ---------------------------------------------------------------------------
 
-@pytest.fixture
+
 def mock_backend() -> MockAOTBackend:
     return MockAOTBackend()
