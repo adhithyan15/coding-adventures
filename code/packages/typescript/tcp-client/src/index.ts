@@ -250,8 +250,10 @@ const DEFAULT_BUFFER_SIZE = 8192;
  */
 function mapSocketError(err: NodeJS.ErrnoException, host?: string): TcpError {
   switch (err.code) {
-    case "ECONNREFUSED":
-      return new ConnectionRefusedError(err.address ?? host ?? "unknown");
+    case "ECONNREFUSED": {
+      const addr = (err as { address?: string }).address;
+      return new ConnectionRefusedError(addr ?? host ?? "unknown");
+    }
     case "ETIMEDOUT":
       return new TimeoutError("connect", 0);
     case "ECONNRESET":

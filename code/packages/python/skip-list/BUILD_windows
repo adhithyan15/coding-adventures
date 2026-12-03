@@ -1,4 +1,2 @@
-uv venv .venv --quiet --no-project
-uv pip install --python .venv --no-deps -e .[dev] --quiet
-uv pip install --python .venv pytest pytest-cov ruff mypy --quiet
-uv run --no-project python -m pytest tests/ -v
+REM # build-tool: deps=python/test-bootstrap
+set PYTHONPATH=src;..\test-bootstrap\src&& python tests\test_skip_list.py

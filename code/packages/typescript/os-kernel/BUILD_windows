@@ -1,3 +1,4 @@
+# build-tool: deps=typescript/test-bootstrap
 npm ci --prefix ../test-bootstrap --silent
 npm run build --prefix ../test-bootstrap
 cd ../transistors && npm ci --silent
@@ -8,4 +9,5 @@ cd ../arithmetic && npm ci --silent
 cd ../cpu-simulator && npm ci --silent
 cd ../riscv-simulator && npm ci --silent
 npm ci --silent
-npx vitest run --coverage
+npm run build
+npm test

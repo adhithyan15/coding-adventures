@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import itertools
 
-import pytest
+import _harness as pytest
 
 from coding_adventures_warrant_oracle import ast as A
 from coding_adventures_warrant_oracle.errors import OracleError

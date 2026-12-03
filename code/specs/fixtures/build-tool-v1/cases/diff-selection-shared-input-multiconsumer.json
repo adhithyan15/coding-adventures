@@ -55,7 +55,7 @@
       ],
       "forced_packages": [],
       "unknown_path_policy": "error",
-      "boundary_sha256": "b6933468473edd92f9d355de9d072a3e3259bc0c5e93016b57de665098eed3aa"
+      "boundary_sha256": "878212144f379f6b1a8ee3b2392cf67d6c011c616da239b76430628bead86de6"
     },
     "changed_paths": [
       "code/packages/rust/Cargo.toml"

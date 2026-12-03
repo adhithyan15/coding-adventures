@@ -47,7 +47,7 @@
 //         Byte 1 (bits[8]): '1' → bit 0 → 0b00000001 = 0x01
 // =============================================================================
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { compress, decompress } from "../src/huffman-compression.js";
 
 // ---------------------------------------------------------------------------
@@ -421,6 +421,7 @@ describe("hostile input", () => {
   // array is slower than the decode it checks.
   it(
     "decodes a large valid input in linear time",
+    { timeout: 60_000 },
     () => {
       const data = new Uint8Array(400_000);
       for (let i = 0; i < data.length; i++) data[i] = i % 7;
@@ -435,6 +436,5 @@ describe("hostile input", () => {
       }
       expect(firstDiff).toBe(-1);
     },
-    60_000,
   );
 });

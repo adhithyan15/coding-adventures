@@ -1,7 +1,8 @@
 """Tests for tf.keras.losses — loss functions."""
 
-import pytest
 from ml_framework_core import Tensor
+
+from _harness import raises
 from ml_framework_tf.keras.losses import (
     BinaryCrossentropy,
     CategoricalCrossentropy,
@@ -112,7 +113,7 @@ class TestSparseCategoricalCrossentropy:
         loss_fn = SparseCategoricalCrossentropy()
         y_true = Tensor.from_list([0.0])
         y_pred = Tensor.from_list([0.5, 0.5])  # 1-D, should be 2-D
-        with pytest.raises(ValueError, match="2-D"):
+        with raises(ValueError, match="2-D"):
             loss_fn(y_true, y_pred)
 
 
@@ -144,7 +145,7 @@ class TestLossGet:
         assert get(original) is original
 
     def test_unknown_string(self):
-        with pytest.raises(ValueError, match="Unknown loss"):
+        with raises(ValueError, match="Unknown loss"):
             get("nonexistent")
 
     def test_all_string_keys(self):

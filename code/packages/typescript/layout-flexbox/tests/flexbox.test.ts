@@ -5,7 +5,7 @@
  * deterministic, reproducible results without needing real fonts.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { layout_flexbox, measure_node } from "../src/index.js";
 import { createEstimatedMeasurer } from "@coding-adventures/layout-text-measure-estimated";
 import {

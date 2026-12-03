@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -15,6 +15,45 @@ import resolveAssetRefsFs, {
 } from "../src/index.js";
 
 const roots: string[] = [];
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function expectMatchObject(actual: unknown, expected: Record<string, unknown>): void {
+  expect(isPlainObject(actual)).toBe(true);
+  const record = actual as Record<string, unknown>;
+  for (const [key, value] of Object.entries(expected)) {
+    if (isPlainObject(value) && isPlainObject(record[key])) {
+      expectMatchObject(record[key], value);
+    } else {
+      expect(record[key]).toEqual(value);
+    }
+  }
+}
+
+async function expectRejects(
+  promise: Promise<unknown>,
+  expected?: string | RegExp,
+): Promise<void> {
+  let caught: unknown;
+  let threw = false;
+  try {
+    await promise;
+  } catch (err) {
+    threw = true;
+    caught = err;
+  }
+  expect(threw).toBe(true);
+  if (expected !== undefined) {
+    const msg = caught instanceof Error ? caught.message : String(caught);
+    if (typeof expected === "string") {
+      expect(msg).toContain(expected);
+    } else {
+      expect(expected.test(msg)).toBe(true);
+    }
+  }
+}
 
 afterEach(async () => {
   await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })));
@@ -79,8 +118,10 @@ describe("asset destination resolution", () => {
 
   it("normalizes relative, root-relative, encoded, query, and Windows-style paths", async () => {
     const root = await tempRoot();
-    expect(resolveAssetSource(root, "posts/hello.md", "../images/a%20b.png?v=1#x"))
-      .toMatchObject({ sourcePath: "images/a b.png", urlSuffix: "?v=1#x" });
+    expectMatchObject(resolveAssetSource(root, "posts/hello.md", "../images/a%20b.png?v=1#x"), {
+      sourcePath: "images/a b.png",
+      urlSuffix: "?v=1#x",
+    });
     expect(resolveAssetSource(root, "posts/hello.md", "/images/logo.svg")?.sourcePath)
       .toBe("images/logo.svg");
     expect(resolveAssetSource(root, "posts\\hello.md", "..\\images\\cat.png")?.sourcePath)
@@ -105,7 +146,7 @@ describe("resolveAssetRefsFs stage", () => {
 
   it("rejects an empty configured root", async () => {
     const output = (resolveAssetRefsFs.run as Function)(nodes(), { root: "" }, context());
-    await expect(collectDirect(output)).rejects.toThrow(/config.root/);
+    await expectRejects(collectDirect(output), /config.root/);
   });
 
   it("discovers nested local images and preserves external URLs", async () => {
@@ -119,7 +160,7 @@ describe("resolveAssetRefsFs stage", () => {
     const [resolved] = await collectDirect(output);
 
     expect(resolved!.assetRefs).toHaveLength(1);
-    expect(resolved!.assetRefs[0]).toMatchObject({
+    expectMatchObject(resolved!.assetRefs[0], {
       nodePath: [0, 0, 0],
       role: "image",
       sourcePath: "images/cat.png",
@@ -197,7 +238,7 @@ describe("resolveAssetRefsFs stage", () => {
       node("one.md", documentWithImages(["images/a.png"])),
       node("two.md", documentWithImages(["images/b.png"])),
     ), { root }, context());
-    await expect(collectDirect(output)).rejects.toThrow(/claimed by both/);
+    await expectRejects(collectDirect(output), /claimed by both/);
   });
 
   it("rejects one source path claimed by two existing identities", async () => {
@@ -213,7 +254,7 @@ describe("resolveAssetRefsFs stage", () => {
       assetRefs: [{ id: secondId, nodePath: [0, 0, 0], role: "image", sourcePath: "images/shared.png" }],
     };
     const output = (resolveAssetRefsFs.run as Function)(nodes(first, second), { root }, context());
-    await expect(collectDirect(output)).rejects.toThrow(/source .* is claimed by both/);
+    await expectRejects(collectDirect(output), /source .* is claimed by both/);
   });
 
   it("fails closed on traversal and honours cancellation", async () => {
@@ -223,14 +264,14 @@ describe("resolveAssetRefsFs stage", () => {
       { root },
       context(),
     );
-    await expect(collectDirect(traversal)).rejects.toThrow(/escapes storage root/);
+    await expectRejects(collectDirect(traversal), /escapes storage root/);
 
     const cancelled = (resolveAssetRefsFs.run as Function)(
       nodes(node("post.md", documentWithImages(["image.png"]))),
       { root },
       context(true),
     );
-    await expect(collectDirect(cancelled)).rejects.toThrow();
+    await expectRejects(collectDirect(cancelled));
   });
 
   it("preserves non-image refs and is idempotent for resolved images", async () => {
