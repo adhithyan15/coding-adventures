@@ -469,7 +469,25 @@ The package-level validation record includes these concrete domains:
   every strict truncated prefix and the complete encoding; exercise signed
   jump offsets at the accepted edges and targets before, within, and beyond the
   code slice. Rejections must return a runtime error without executing a
-  partial instruction.
+  partial instruction. For branch target arithmetic, use public
+  `board_vm_ir::validate` and `Runtime::run_module_slice` regressions over
+  modules with code longer than 32 KiB: accept a backward self-branch whose
+  `next_ip` is 40,000 and offset is -2, and reject a forward branch with
+  `next_ip` 65,520 and offset +127 as out of bounds. The valid module must
+  execute one instruction from that branch and return `BudgetExceeded` with
+  its cursor at 39,998; the invalid module must be rejected by module-slice
+  execution as `ValidationFailed` before execution. Use `NOP` bytes for filler
+  so each specified branch location is an instruction boundary. Keep the
+  encoded instruction offsets and expected targets as literal fixture values.
+- **Finite branch-arithmetic oracle:** independently enumerate every unsigned
+  16-bit `next_ip` value and every `i8` offset, compute the mathematical
+  target with checked unsigned addition/subtraction, and compare the production
+  helper's result. Include a test-only model of 16-bit signed narrowing as a
+  negative control for both wide fixtures. State explicitly that this is a
+  finite arithmetic model and source-level regression, not execution on native
+  16-bit hardware, an exhaustive proof for arbitrary `usize` widths, or a claim
+  about a deployed board profile. The runtime and IR validator must agree on
+  valid, end-of-code, and out-of-bounds branch targets.
 - **Stack values and operands:** check empty-stack underflow, stack-capacity
   overflow, and wrong-type operands for each public value kind consumed by an
   instruction. Check byte-buffer offsets and lengths at empty, one-byte,

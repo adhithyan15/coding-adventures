@@ -331,6 +331,28 @@ Before execution, the runtime validates:
 - Static stack analysis proves no unconditional underflow.
 - Capability ids are either advertised by the board or rejected.
 
+### Signed branch target arithmetic
+
+For `JUMP_S8`, `JUMP_IF_FALSE_S8`, and `JUMP_IF_TRUE_S8`, the signed `i8`
+offset is relative to the instruction pointer immediately after the complete
+instruction (`next_ip`). Compute the mathematical target in the unsigned code
+index domain without first narrowing or converting `next_ip` to a signed
+pointer-width integer:
+
+- For a nonnegative offset, use checked unsigned addition of its magnitude to
+  `next_ip`.
+- For a negative offset, use checked unsigned subtraction of its magnitude
+  from `next_ip`.
+- An arithmetic overflow or underflow, or a target greater than `code_len`, is
+  an out-of-bounds target and must be rejected before execution.
+- A target equal to `code_len` remains valid. Any other target must be the
+  first byte of a decoded instruction.
+
+The validator and runtime must use equivalent checked arithmetic and agree on
+the target for every branch instruction. This rule does not impose a new global
+module-size limit; board-specific buffer limits remain defined by their
+profiles.
+
 Static stack analysis may be conservative. If the validator cannot prove a
 program is safe, it may reject the program even if it would happen to run.
 
@@ -408,6 +430,19 @@ pub fn validate(module: &Module, caps: &CapabilitySet) -> Result<(), ValidateErr
 - Decode every opcode and operand width.
 - Reject truncated immediates.
 - Reject jumps into the middle of an instruction.
+- Exercise public validation and execution at wide code indices: a valid
+  backward branch beyond index 32,767 and an out-of-bounds forward branch near
+  index 65,535 must retain the results defined above. Use a 40,000-byte code
+  slice filled with `NOP` except for `[0x30, 0xfe]` at indices 39,998..39,999;
+  public validation accepts its target 39,998. Use a 65,520-byte code slice
+  filled with `NOP` except for `[0x30, 0x7f]` at indices 65,518..65,519;
+  public validation rejects its target 65,647 as out of bounds. These fixtures
+  keep the exact encoded offsets and expected targets literal.
+- Compare checked target arithmetic against an independent finite oracle for
+  every `next_ip` in `0..=65,535` and every `i8` offset. Include a test-only
+  16-bit narrowing negative control that demonstrates why the old cast-and-add
+  expression disagrees; this finite arithmetic oracle is not a proof about all
+  modules or execution on native 16-bit hardware.
 - Reject unknown opcodes.
 - Reject out-of-bounds and oversized constant-pool byte slices.
 - Validate stack effects for straight-line programs.
