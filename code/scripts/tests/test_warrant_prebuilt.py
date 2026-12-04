@@ -197,6 +197,22 @@ class CargoConfigBoundary(unittest.TestCase):
                 self.assertFalse(
                     d174._is_windows_sysroot_lib_candidate(str(sysroot_lib), None)
                 )
+                alias_candidate = f"{sysroot}{os.sep}.{os.sep}lib"
+                with self.assertRaises(d174.GateError) as alias_refusal:
+                    d174._validate_runner_environment(
+                        baseline,
+                        {
+                            **baseline,
+                            "LD_LIBRARY_PATH": (
+                                baseline["LD_LIBRARY_PATH"]
+                                + os.pathsep
+                                + alias_candidate
+                            ),
+                        },
+                        target,
+                        sysroot=sysroot,
+                    )
+                self.assertNotIn("sysroot_lib_candidate=true", str(alias_refusal.exception))
 
                 original_baseline = dict(baseline)
                 messages = []
@@ -238,13 +254,53 @@ class CargoConfigBoundary(unittest.TestCase):
                 )
                 self.assertEqual(baseline, original_baseline)
 
+                if os.name == "nt":
+                    # Windows itself resolves case aliases, but the diagnostic
+                    # candidate comparison must remain ordinal and fail closed.
+                    case_variant = str(sysroot_lib).swapcase()
+                    with self.assertRaises(d174.GateError) as caught:
+                        d174._validate_runner_environment(
+                            baseline,
+                            {
+                                **baseline,
+                                "LD_LIBRARY_PATH": (
+                                    baseline["LD_LIBRARY_PATH"]
+                                    + os.pathsep
+                                    + case_variant
+                                ),
+                            },
+                            target,
+                            sysroot=sysroot,
+                        )
+                    self.assertIn("sysroot_lib_candidate=false", str(caught.exception))
+
                 real_lib = sysroot / "real-lib"
                 real_lib.mkdir()
                 sysroot_lib.rmdir()
-                sysroot_lib.symlink_to(real_lib, target_is_directory=True)
+                if os.name == "nt":
+                    import _winapi
+
+                    _winapi.CreateJunction(str(real_lib), str(sysroot_lib))
+                else:
+                    sysroot_lib.symlink_to(real_lib, target_is_directory=True)
                 self.assertFalse(
                     d174._is_windows_sysroot_lib_candidate(str(sysroot_lib), sysroot)
                 )
+                with self.assertRaisesRegex(d174.GateError, "link or reparse point"):
+                    d174._validate_runner_environment(
+                        baseline,
+                        {
+                            **baseline,
+                            "LD_LIBRARY_PATH": (
+                                baseline["LD_LIBRARY_PATH"]
+                                + os.pathsep
+                                + str(sysroot_lib)
+                            ),
+                        },
+                        target,
+                        sysroot=sysroot,
+                    )
+
 
     def test_bounded_path_preview_escapes_and_hashes_truncated_values(self):
         short = 'C:\\runner\\"child"\n雪'
