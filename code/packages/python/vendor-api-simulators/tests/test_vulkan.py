@@ -1,7 +1,6 @@
 """Tests for the Vulkan runtime simulator."""
 
-import pytest
-from gpu_core import limm, halt
+from gpu_core import halt, limm
 
 from vendor_api_simulators.vulkan import (
     VkInstance,
