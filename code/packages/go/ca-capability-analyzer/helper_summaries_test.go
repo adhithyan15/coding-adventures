@@ -379,7 +379,7 @@ func hasCoarseNetFinding(findings []DetectedCapability) bool {
 }
 
 func TestHelperOriginFlowKeepsAsyncAndCapturedHandleUsesCoarse(t *testing.T) {
-	for _, source := range []string{
+	for index, source := range []string{
 		`package fixture
 import "net"
 func consume(conn net.Conn) { _ = conn.Close() }
@@ -398,8 +398,11 @@ func use() { conn, _ := net.Dial("tcp", "192.0.2.47:4047"); f := func() { _ = co
 		fset, file, info := typecheckHelperSource(t, source)
 		scope := &sourceScope{name: "production", files: map[string]*ast.File{"fixture.go": file}, fset: fset}
 		detected := classifyNetOperations(scope, map[string]*types.Info{"fixture.go": info})
-		if !hasCoarseNetFinding(detected) {
-			t.Fatalf("async/captured handle use must remain coarse, got %+v for %s", detected, source)
+		if index < 2 && !hasCoarseNetFinding(detected) {
+			t.Fatalf("asynchronous helper edge must remain coarse, got %+v for %s", detected, source)
+		}
+		if index == 2 && hasCoarseNetFinding(detected) {
+			t.Fatalf("closure-only baseline must keep its legacy classification, got %+v", detected)
 		}
 	}
 }
@@ -417,6 +420,49 @@ func unknownCaller(conn net.Conn) { middle(conn) }
 	detected := classifyNetOperations(scope, map[string]*types.Info{"fixture.go": info})
 	if !hasCoarseNetFinding(detected) {
 		t.Fatalf("mixed known/unknown callers must retain a coarse nested finding, got %+v", detected)
+	}
+}
+
+func TestHelperOriginFlowUnknownAlternativesReachEveryNestedUse(t *testing.T) {
+	source := `package fixture
+import "net"
+func deep(conn net.Conn) { _ = conn.Close() }
+func middle(conn net.Conn) { deep(conn) }
+func outer(conn net.Conn) { middle(conn) }
+func use(unknown net.Conn) {
+    known, _ := net.Dial("tcp", "192.0.2.50:4050")
+    outer(known); outer(unknown); middle(known); deep(known)
+}
+`
+	fset, file, info := typecheckHelperSource(t, source)
+	scope := &sourceScope{name: "production", files: map[string]*ast.File{"fixture.go": file}, fset: fset}
+	detected := classifyNetOperations(scope, map[string]*types.Info{"fixture.go": info})
+	want := map[int]bool{3: false, 4: false}
+	for _, finding := range detected {
+		if finding.Capability == "net:*:*" && (finding.Line == 3 || finding.Line == 4) {
+			want[finding.Line] = true
+		}
+	}
+	if !want[3] || !want[4] {
+		t.Fatalf("unknown alternatives must keep deep method and middle-to-deep edge coarse, got %+v", detected)
+	}
+}
+
+func TestHelperOriginFlowMixedReturnedAlternativesStayCoarse(t *testing.T) {
+	source := `package fixture
+import "net"
+func choose(left, right net.Conn, flag bool) net.Conn { if flag { return left }; return right }
+func use(unknown net.Conn) {
+    known, _ := net.Dial("tcp", "192.0.2.51:4051")
+    result := choose(known, unknown, true)
+    _ = result.Close()
+}
+`
+	fset, file, info := typecheckHelperSource(t, source)
+	scope := &sourceScope{name: "production", files: map[string]*ast.File{"fixture.go": file}, fset: fset}
+	detected := classifyNetOperations(scope, map[string]*types.Info{"fixture.go": info})
+	if !hasCoarseNetFinding(detected) {
+		t.Fatalf("partially known returned alternatives must remain coarse, got %+v", detected)
 	}
 }
 

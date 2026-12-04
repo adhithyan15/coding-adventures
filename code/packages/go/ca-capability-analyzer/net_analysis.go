@@ -457,17 +457,6 @@ func classifyNetOperations(scope *sourceScope, infos map[string]*types.Info) []D
 			continue
 		}
 		origins := inferHandleOrigins(file, info)
-		if !helperFlow.budgetExceeded && helperFlow.precisionAllowed {
-			for object, tokens := range helperFlow.objects {
-				if object == nil || len(tokens) == 0 {
-					continue
-				}
-				origin, ok := originForTokenSet(tokens, helperFlow.objectIsUnknown(object))
-				if ok {
-					origins[object] = origin
-				}
-			}
-		}
 		typeSelectors := netTypeSelectors(file)
 		calledSelectors := map[*ast.SelectorExpr]bool{}
 		calledIdentifiers := map[*ast.Ident]bool{}
@@ -510,7 +499,11 @@ func classifyNetOperations(scope *sourceScope, infos map[string]*types.Info) []D
 				}
 				return true
 			}
-			if op, known := classifyNetCall(fn, receiver, call, info, origins, line); known {
+			helperOrigin := originUnknown
+			if selector, ok := call.Fun.(*ast.SelectorExpr); ok {
+				helperOrigin = helperFlow.originForReceiver(name, selector.X, scope.fset)
+			}
+			if op, known := classifyNetCall(fn, receiver, call, info, origins, helperOrigin, line); known {
 				if op.cap != "" {
 					result = append(result, DetectedCapability{File: name, Line: line, Capability: op.cap, Evidence: op.evidence})
 				}
@@ -580,7 +573,10 @@ func classifyNetOperations(scope *sourceScope, infos map[string]*types.Info) []D
 				return true
 			}
 			method := selector.Sel.Name
-			origin := originOfExpr(selector.X, info, origins)
+			origin := helperFlow.originForReceiver(name, selector.X, scope.fset)
+			if origin == originUnknown {
+				origin = originOfExpr(selector.X, info, origins)
+			}
 			if knownNetHandleMethod(method) && origin != originUnknown {
 				return true
 			}
@@ -663,7 +659,7 @@ func resolvedNetFunction(expr ast.Expr, info *types.Info) (*types.Func, types.Ty
 	return nil, nil, false
 }
 
-func classifyNetCall(fn *types.Func, receiver types.Type, call *ast.CallExpr, info *types.Info, origins map[types.Object]handleOrigin, line int) (netOperation, bool) {
+func classifyNetCall(fn *types.Func, receiver types.Type, call *ast.CallExpr, info *types.Info, origins map[types.Object]handleOrigin, helperOrigin handleOrigin, line int) (netOperation, bool) {
 	name := fn.Name()
 	if pureNetFunction(name) || pureNetMethod(name) {
 		return netOperation{}, true
@@ -674,6 +670,12 @@ func classifyNetCall(fn *types.Func, receiver types.Type, call *ast.CallExpr, in
 	sig, _ := fn.Type().(*types.Signature)
 	isMethod := sig != nil && sig.Recv() != nil
 	if isMethod {
+		originForReceiver := func(expression ast.Expr) handleOrigin {
+			if helperOrigin != originUnknown {
+				return helperOrigin
+			}
+			return originOfExpr(expression, info, origins)
+		}
 		switch name {
 		case "Dial", "DialContext":
 			if !isNetNamedType(receiver, "Dialer") {
@@ -691,7 +693,7 @@ func classifyNetCall(fn *types.Func, receiver types.Type, call *ast.CallExpr, in
 			}
 			return dnsOperation(call, info, line, name, true)
 		case "Accept":
-			if originOfExpr(call.Fun.(*ast.SelectorExpr).X, info, origins) == originListen {
+			if originForReceiver(call.Fun.(*ast.SelectorExpr).X) == originListen {
 				return netOperation{}, true
 			}
 			return netOperation{}, false
@@ -701,7 +703,7 @@ func classifyNetCall(fn *types.Func, receiver types.Type, call *ast.CallExpr, in
 			return netOperation{}, false
 		case "Read", "Write", "Close", "Addr", "LocalAddr", "RemoteAddr", "SetDeadline", "SetReadDeadline", "SetWriteDeadline", "ReadFrom":
 			selector, _ := call.Fun.(*ast.SelectorExpr)
-			if selector != nil && originOfExpr(selector.X, info, origins) != originUnknown {
+			if selector != nil && originForReceiver(selector.X) != originUnknown {
 				return netOperation{}, true
 			}
 			return netOperation{}, false

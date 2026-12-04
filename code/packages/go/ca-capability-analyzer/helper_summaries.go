@@ -123,6 +123,27 @@ type directHelperAnalysis struct {
 
 type helperTokenSet map[acquisitionToken]struct{}
 
+type helperOriginSlotFact struct {
+	Object types.Object
+	Token  acquisitionToken
+}
+
+type helperObjectOccurrence struct {
+	file  string
+	ident *ast.Ident
+	info  *types.Info
+}
+
+type helperObjectOccurrences struct {
+	reads          map[types.Object][]helperObjectOccurrence
+	writes         map[types.Object]int
+	count          int
+	tokenCreations int
+	exceeded       bool
+	file           string
+	offset         int
+}
+
 type helperOriginFlow struct {
 	analysis          *directHelperAnalysis
 	files             map[string]*ast.File
@@ -141,6 +162,8 @@ type helperOriginFlow struct {
 	precisionAllowed  bool
 	errors            []string
 	coarseFindings    []DetectedCapability
+	originsByUse      map[helperSourceUse]handleOrigin
+	workFacts         map[helperOriginSlotFact]bool
 }
 
 // analyzeDirectHelperSummaries inventories every typed function-object use in
@@ -217,6 +240,9 @@ func analyzeDirectHelperSummaries(scope string, files map[string]*ast.File, info
 		parentsByFile[name] = parents
 		analysis.parents[name] = parents
 		ast.Inspect(file, func(node ast.Node) bool {
+			if callerInventoryExceeded {
+				return false
+			}
 			ident, ok := node.(*ast.Ident)
 			if !ok {
 				return true
@@ -231,7 +257,6 @@ func analyzeDirectHelperSummaries(scope string, files map[string]*ast.File, info
 			}
 			position := fset.Position(ident.Pos())
 			use := helperSourceUse{file: name, offset: position.Offset}
-			function.allUses = append(function.allUses, use)
 			analysis.counts.CallerUses++
 			analysis.counts.Work++ // caller/object-use inventory classification
 			if analysis.counts.CallerUses > maxHelperCallerUses {
@@ -239,6 +264,7 @@ func analyzeDirectHelperSummaries(scope string, files map[string]*ast.File, info
 				callerInventoryExceeded = true
 				return false
 			}
+			function.allUses = append(function.allUses, use)
 			parent := parents[ident]
 			call, isCallee := parent.(*ast.CallExpr)
 			if !isCallee || call.Fun != ident || hasGenericInstance(info, ident) {
@@ -593,7 +619,7 @@ func (analysis *directHelperAnalysis) refuseRecursiveComponents() {
 
 func (analysis *directHelperAnalysis) computeBudgets(flow *helperOriginFlow) {
 	analysis.counts = helperSummaryCounts{SlotsPerBody: make(map[helperFunctionKey]int)}
-	analysis.budgetError = nil
+	analysis.budgetError = append([]helperSummaryBudgetFailure(nil), analysis.preflightFailures...)
 	reachable := make(map[*directHelperFunction]bool)
 	for _, function := range analysis.functions {
 		for _, parameter := range function.params {
@@ -747,6 +773,9 @@ func crossScopeHelperUses(prod, tests *sourceScope, contexts []netTypedContext) 
 		return nil, nil
 	}
 	var inventory []helperUseInventoryRecord
+	callerCounts := make(map[string]int)
+	callerInventoryExceeded := false
+	contextsComplete := true
 	for _, context := range contexts {
 		if context.name == "external-tests" {
 			// A successfully type-checked external package can only bind its own
@@ -754,6 +783,7 @@ func crossScopeHelperUses(prod, tests *sourceScope, contexts []netTypedContext) 
 			continue
 		}
 		if !context.complete {
+			contextsComplete = false
 			if context.name == "internal-tests" {
 				errors = append(errors, "internal test type context is incomplete; private helper inventory cannot be proven complete")
 			}
@@ -766,6 +796,7 @@ func crossScopeHelperUses(prod, tests *sourceScope, contexts []netTypedContext) 
 		for identity, declaration := range declarations {
 			info := context.infos[identity.file]
 			if info == nil {
+				contextsComplete = false
 				if context.name == "internal-tests" {
 					errors = append(errors, "internal test context is missing admitted production source information")
 				}
@@ -794,7 +825,11 @@ func crossScopeHelperUses(prod, tests *sourceScope, contexts []netTypedContext) 
 				}{identity: identity, declObject: object}
 			}
 		}
-		for name, file := range context.files {
+		for _, name := range sortedFileKeys(context.files) {
+			file := context.files[name]
+			if len(objects) == 0 {
+				break
+			}
 			info := context.infos[name]
 			if info == nil {
 				if context.name == "internal-tests" {
@@ -804,6 +839,9 @@ func crossScopeHelperUses(prod, tests *sourceScope, contexts []netTypedContext) 
 			}
 			parents := helperParentMap(file)
 			ast.Inspect(file, func(node ast.Node) bool {
+				if callerInventoryExceeded {
+					return false
+				}
 				ident, ok := node.(*ast.Ident)
 				if !ok {
 					return true
@@ -815,6 +853,13 @@ func crossScopeHelperUses(prod, tests *sourceScope, contexts []netTypedContext) 
 				}
 				call, isCall := parents[ident].(*ast.CallExpr)
 				direct := isCall && call.Fun == ident && !hasGenericInstance(info, ident)
+				callerCounts[context.name]++
+				if callerCounts[context.name] > maxHelperCallerUses {
+					position := prod.fset.Position(ident.Pos())
+					errors = append(errors, fmt.Sprintf("%s:%d: helper summary budget exceeded: caller inventory count %d exceeds %d", name, position.Line, maxHelperCallerUses+1, maxHelperCallerUses))
+					callerInventoryExceeded = true
+					return false
+				}
 				inventory = append(inventory, helperUseInventoryRecord{
 					Context: context.name, Owner: context.owners[name], File: name,
 					Offset: prod.fset.Position(ident.Pos()).Offset, Declaration: resolved.identity,
@@ -830,7 +875,18 @@ func crossScopeHelperUses(prod, tests *sourceScope, contexts []netTypedContext) 
 				}
 				return true
 			})
+			if callerInventoryExceeded {
+				break
+			}
 		}
+		if callerInventoryExceeded {
+			break
+		}
+	}
+	if callerInventoryExceeded {
+		prod.helperUseInventoryComplete = false
+		tests.helperUseInventoryComplete = false
+		return nil, errors
 	}
 	sort.Slice(inventory, func(i, j int) bool {
 		left, right := inventory[i], inventory[j]
@@ -850,6 +906,8 @@ func crossScopeHelperUses(prod, tests *sourceScope, contexts []netTypedContext) 
 	})
 	prod.helperUseInventory = inventory
 	tests.helperUseInventory = inventory
+	prod.helperUseInventoryComplete = contextsComplete
+	tests.helperUseInventoryComplete = contextsComplete
 	sort.Slice(findings, func(i, j int) bool {
 		if findings[i].File != findings[j].File {
 			return findings[i].File < findings[j].File
@@ -926,11 +984,12 @@ func buildHelperOriginFlow(scope *sourceScope, infos map[string]*types.Info) *he
 		depths:            make(map[types.Object]map[acquisitionToken]int),
 		resultSafe:        make(map[*ast.CallExpr]bool),
 		callsiteByCall:    make(map[*ast.CallExpr]*directHelperCall),
+		originsByUse:      make(map[helperSourceUse]handleOrigin),
+		workFacts:         make(map[helperOriginSlotFact]bool),
 		precisionAllowed:  true,
 	}
 	for _, callSite := range analysis.callSites {
 		flow.callsiteByCall[callSite.call] = callSite
-		flow.resultSafe[callSite.call] = helperCallResultUseSafe(callSite, scope, infos, analysis)
 	}
 	for _, function := range analysis.functions {
 		flow.coarseFindings = append(flow.coarseFindings, function.coarseUses...)
@@ -943,11 +1002,28 @@ func buildHelperOriginFlow(scope *sourceScope, infos map[string]*types.Info) *he
 		return flow
 	}
 	if scope.name == "production" {
+		if scope.helperUseInventory != nil && !scope.helperUseInventoryComplete {
+			flow.precisionAllowed = false
+			flow.errors = append(flow.errors, "production helper-use inventory is incomplete; helper precision is disabled")
+			return flow
+		}
 		for _, context := range scope.typedContexts {
 			if context.name == "internal-tests" && !context.complete {
 				flow.precisionAllowed = false
+				flow.errors = append(flow.errors, "internal test helper-use context is incomplete; helper precision is disabled")
+				return flow
 			}
 		}
+	}
+	occurrences := buildHelperObjectOccurrences(scope, infos)
+	if occurrences.exceeded {
+		flow.transferWork = maxHelperTransferWork + 1
+		flow.budgetExceeded = true
+		flow.errors = append(flow.errors, fmt.Sprintf("%s:%d: helper summary budget exceeded: transfer work count %d exceeds %d", occurrences.file, occurrences.offset, maxHelperTransferWork+1, maxHelperTransferWork))
+		return flow
+	}
+	for _, callSite := range analysis.callSites {
+		flow.resultSafe[callSite.call] = helperCallResultUseSafe(callSite, analysis, occurrences)
 	}
 	// Start from exact recognized acquisitions and one-assignment local copies.
 	assignments := make(map[types.Object][]ast.Expr)
@@ -993,7 +1069,6 @@ func buildHelperOriginFlow(scope *sourceScope, infos map[string]*types.Info) *he
 				}
 				if object != nil && isNetHandleType(object.Type()) {
 					flow.unknownObjects[object] = true
-					flow.coarseFindings = append(flow.coarseFindings, DetectedCapability{File: name, Line: scope.fset.Position(ident.Pos()).Line, Capability: "net:*:*", Evidence: "network handle use in closure or asynchronous boundary remains coarse"})
 				}
 			}
 			switch value := node.(type) {
@@ -1178,7 +1253,9 @@ func buildHelperOriginFlow(scope *sourceScope, infos map[string]*types.Info) *he
 				if valid && len(candidate) > 0 {
 					for tokenValue := range candidate {
 						depth := flow.depthForExpr(expressions[0], info, tokenValue, scope.name, filesByObject[object])
-						flow.setForwardingDepth(object, tokenValue, depth)
+						if flow.setForwardingDepth(object, tokenValue, depth) {
+							changed = true
+						}
 					}
 				}
 			}
@@ -1204,7 +1281,9 @@ func buildHelperOriginFlow(scope *sourceScope, infos map[string]*types.Info) *he
 					}
 					for tokenValue := range tokens {
 						depth := flow.depthForExpr(callSite.call.Args[argumentOrdinal], info, tokenValue, scope.name, callSite.file) + 1
-						flow.setForwardingDepth(parameter.object, tokenValue, depth)
+						if flow.setForwardingDepth(parameter.object, tokenValue, depth) {
+							changed = true
+						}
 					}
 				}
 				if callSite.caller != nil {
@@ -1234,19 +1313,25 @@ func buildHelperOriginFlow(scope *sourceScope, infos map[string]*types.Info) *he
 			}
 		}
 	}
+	for changed := true; changed; {
+		changed = false
+		for _, callSite := range analysis.callSites {
+			for argumentOrdinal, parameterOrdinal := range callSite.argToParams {
+				if argumentOrdinal >= len(callSite.call.Args) || parameterOrdinal >= len(callSite.callee.params) || callSite.callee.params[parameterOrdinal] == nil {
+					continue
+				}
+				parameter := callSite.callee.params[parameterOrdinal]
+				if !flow.unknownParameters[parameter] && flow.expressionMayBeUnknown(callSite.call.Args[argumentOrdinal], callSite.info, scope.name, callSite.file) {
+					flow.unknownParameters[parameter] = true
+					changed = true
+				}
+			}
+		}
+	}
 	flow.objects = make(map[types.Object]helperTokenSet)
 	flow.depths = make(map[types.Object]map[acquisitionToken]int)
 	transferKnownOrigins()
 	for _, callSite := range analysis.callSites {
-		for _, parameterOrdinal := range callSite.argToParams {
-			if parameterOrdinal < 0 || parameterOrdinal >= len(callSite.callee.params) || callSite.callee.params[parameterOrdinal] == nil {
-				continue
-			}
-			parameter := callSite.callee.params[parameterOrdinal]
-			if len(flow.tokensForExpr(callSite.call.Args[parameterOrdinal], callSite.info, scope.name, callSite.file)) == 0 {
-				flow.unknownParameters[parameter] = true
-			}
-		}
 		for argumentOrdinal, parameterOrdinal := range callSite.argToParams {
 			if argumentOrdinal >= len(callSite.call.Args) || parameterOrdinal >= len(callSite.callee.params) || callSite.callee.params[parameterOrdinal] == nil {
 				continue
@@ -1256,40 +1341,54 @@ func buildHelperOriginFlow(scope *sourceScope, infos map[string]*types.Info) *he
 			}
 		}
 	}
-	projectedFactWork := 0
-	for _, callSite := range analysis.callSites {
-		for argumentOrdinal, parameterOrdinal := range callSite.argToParams {
-			if argumentOrdinal >= len(callSite.call.Args) || parameterOrdinal >= len(callSite.callee.params) || callSite.callee.params[parameterOrdinal] == nil || !callSite.callee.params[parameterOrdinal].safe || !flow.resultSafe[callSite.call] {
-				continue
-			}
-			tokens := flow.tokensForExpr(callSite.call.Args[argumentOrdinal], callSite.info, scope.name, callSite.file)
-			uses := len(callSite.callee.params[parameterOrdinal].uses)
-			projectedFactWork += len(tokens) * uses
-			if flow.transferWork+projectedFactWork > maxHelperTransferWork {
-				flow.transferWork = maxHelperTransferWork + 1
-				flow.budgetExceeded = true
-				break
-			}
-		}
-		if flow.budgetExceeded {
-			break
-		}
-	}
 	factSet := make(map[helperOriginFact]struct{})
 	if !flow.budgetExceeded {
 		for _, callSite := range analysis.callSites {
-			if !flow.resultSafe[callSite.call] {
+			if !flow.resultSafe[callSite.call] || callSite.inClosure || callSite.effectBoundary || callSite.callee == nil || !callSite.callee.validUses {
 				continue
 			}
-			arguments := make([]map[acquisitionToken]struct{}, len(callSite.call.Args))
-			for ordinal, argument := range callSite.call.Args {
-				arguments[ordinal] = make(map[acquisitionToken]struct{})
-				for tokenValue := range flow.tokensForExpr(argument, callSite.info, scope.name, callSite.file) {
-					arguments[ordinal][tokenValue] = struct{}{}
+			for argumentOrdinal, parameterOrdinal := range callSite.argToParams {
+				if argumentOrdinal >= len(callSite.call.Args) || parameterOrdinal >= len(callSite.callee.params) {
+					continue
+				}
+				parameter := callSite.callee.params[parameterOrdinal]
+				if parameter == nil || !parameter.safe || flow.unknownParameters[parameter] {
+					continue
+				}
+				tokens := sortedAcquisitionTokens(flow.tokensForExpr(callSite.call.Args[argumentOrdinal], callSite.info, scope.name, callSite.file))
+				for _, origin := range tokens {
+					if origin.scope != scope.name {
+						continue
+					}
+					for _, use := range parameter.uses {
+						resultOrdinal := -1
+						for _, returned := range callSite.callee.returns {
+							if returned.parameterOrdinal == parameterOrdinal && returned.use == use {
+								resultOrdinal = returned.resultOrdinal
+								break
+							}
+						}
+						fact := helperOriginFact{Token: origin, Function: callSite.callee.key, ParameterOrdinal: parameterOrdinal, ResultOrdinal: resultOrdinal, Use: use}
+						if _, exists := factSet[fact]; exists {
+							continue
+						}
+						if flow.transferWork+len(factSet)+1 > maxHelperTransferWork {
+							flow.transferWork = maxHelperTransferWork + 1
+							flow.budgetExceeded = true
+							break
+						}
+						factSet[fact] = struct{}{}
+					}
+					if flow.budgetExceeded {
+						break
+					}
+				}
+				if flow.budgetExceeded {
+					break
 				}
 			}
-			for _, fact := range analysis.mapCallOrigins(callSite.call, callSite.info, arguments) {
-				factSet[fact] = struct{}{}
+			if flow.budgetExceeded {
+				break
 			}
 		}
 	}
@@ -1308,24 +1407,10 @@ func buildHelperOriginFlow(scope *sourceScope, infos map[string]*types.Info) *he
 			}
 		}
 	}
-	createdTokens := make(map[acquisitionToken]struct{})
-	for _, name := range sortedFileKeys(scope.files) {
-		file, info := scope.files[name], infos[name]
-		if file == nil || info == nil || isGeneratedCapabilityFile(name) {
-			continue
-		}
-		ast.Inspect(file, func(node ast.Node) bool {
-			call, ok := node.(*ast.CallExpr)
-			if !ok {
-				return true
-			}
-			if tokenValue, ok := acquisitionTokenForCall(scope.name, name, call, info, scope.fset); ok {
-				createdTokens[tokenValue] = struct{}{}
-			}
-			return true
-		})
+	flow.tokenCreations = occurrences.tokenCreations
+	if !flow.budgetExceeded && flow.precisionAllowed {
+		flow.buildReceiverOrigins(scope)
 	}
-	flow.tokenCreations = len(createdTokens)
 	analysis.computeBudgets(flow)
 	for _, failure := range analysis.budgetError {
 		flow.errors = append(flow.errors, fmt.Sprintf("%s:%d: helper summary budget exceeded: %s count %d exceeds %d", failure.File, failure.Offset, failure.Counter, failure.Count, failure.Limit))
@@ -1334,6 +1419,7 @@ func buildHelperOriginFlow(scope *sourceScope, infos map[string]*types.Info) *he
 	if flow.budgetExceeded || !flow.precisionAllowed {
 		flow.supportedArgs = make(map[*ast.CallExpr]map[int]bool)
 		flow.facts = nil
+		flow.originsByUse = make(map[helperSourceUse]handleOrigin)
 	}
 	return flow
 }
@@ -1381,21 +1467,68 @@ func (flow *helperOriginFlow) tokensForExpr(expression ast.Expr, info *types.Inf
 	}
 	calleeObject, _ := info.Uses[calleeIdent].(*types.Func)
 	callee := flow.analysis.byObject[calleeObject]
-	if callee == nil || !callee.validUses {
+	callSite := flow.callsiteByCall[call]
+	if callee == nil || !callee.validUses || callSite == nil || callSite.inClosure || callSite.effectBoundary || !flow.resultSafe[call] {
 		return nil
 	}
 	resultOrdinal := singleHandleResultOrdinal(callee.object)
 	if resultOrdinal < 0 {
 		return nil
 	}
+	return flow.tokensForHelperResult(call, info, scope, file, resultOrdinal, callee, callSite)
+}
+
+func (flow *helperOriginFlow) expressionMayBeUnknown(expression ast.Expr, info *types.Info, scope, file string) bool {
+	if expression == nil || info == nil {
+		return true
+	}
+	for {
+		paren, ok := expression.(*ast.ParenExpr)
+		if !ok {
+			break
+		}
+		expression = paren.X
+	}
+	if _, acquisition := expression.(*ast.CallExpr); acquisition {
+		if _, ok := acquisitionTokenForCall(scope, file, expression.(*ast.CallExpr), info, flow.analysis.fset); ok {
+			return false
+		}
+	}
+	if ident, ok := expression.(*ast.Ident); ok {
+		object := info.Uses[ident]
+		if object == nil {
+			object = info.Defs[ident]
+		}
+		return flow.objectIsUnknown(object) || len(flow.objects[object]) == 0
+	}
+	if call, ok := expression.(*ast.CallExpr); ok {
+		return len(flow.tokensForExpr(call, info, scope, file)) == 0
+	}
+	return true
+}
+
+func (flow *helperOriginFlow) tokensForHelperResult(call *ast.CallExpr, info *types.Info, scope, file string, resultOrdinal int, callee *directHelperFunction, callSite *directHelperCall) helperTokenSet {
 	result := helperTokenSet{}
+	foundAlternative := false
 	for _, returned := range callee.returns {
 		if returned.resultOrdinal != resultOrdinal || returned.parameterOrdinal >= len(call.Args) {
 			continue
 		}
-		for tokenValue := range flow.tokensForExpr(call.Args[returned.parameterOrdinal], info, scope, file) {
+		parameter := callee.params[returned.parameterOrdinal]
+		if parameter == nil || !parameter.safe || flow.unknownParameters[parameter] {
+			return nil
+		}
+		actual := flow.tokensForExpr(call.Args[returned.parameterOrdinal], info, scope, file)
+		if len(actual) == 0 {
+			return nil
+		}
+		foundAlternative = true
+		for tokenValue := range actual {
 			result[tokenValue] = struct{}{}
 		}
+	}
+	if !foundAlternative {
+		return nil
 	}
 	return result
 }
@@ -1456,7 +1589,7 @@ func acquisitionTokenForCall(scope, file string, call *ast.CallExpr, info *types
 	if signature == nil || signature.Results().Len() == 0 || !isNetHandleType(signature.Results().At(0).Type()) {
 		return acquisitionToken{}, false
 	}
-	op, known := classifyNetCall(function, receiver, call, info, nil, fset.Position(call.Pos()).Line)
+	op, known := classifyNetCall(function, receiver, call, info, nil, originUnknown, fset.Position(call.Pos()).Line)
 	if !known || op.cap == "" || (op.action != "connect" && op.action != "listen") {
 		return acquisitionToken{}, false
 	}
@@ -1517,13 +1650,22 @@ func (flow *helperOriginFlow) mergeTokens(object types.Object, incoming helperTo
 	if object == nil || len(incoming) == 0 || flow.budgetExceeded {
 		return false
 	}
-	work := len(incoming)
+	current := flow.objects[object]
+	work := 0
+	for tokenValue := range incoming {
+		if _, exists := current[tokenValue]; !exists && !flow.workFacts[helperOriginSlotFact{Object: object, Token: tokenValue}] {
+			work++
+		}
+	}
 	if flow.transferWork+work > maxHelperTransferWork {
 		flow.transferWork = maxHelperTransferWork + 1
 		flow.budgetExceeded = true
 		return false
 	}
 	flow.transferWork += work
+	for tokenValue := range incoming {
+		flow.workFacts[helperOriginSlotFact{Object: object, Token: tokenValue}] = true
+	}
 	return mergeHelperTokens(flow.objects, object, incoming)
 }
 
@@ -1546,8 +1688,95 @@ func (flow *helperOriginFlow) markHelperCallSupported(callSite *directHelperCall
 	flow.supportedArgs[callSite.call][argumentOrdinal] = true
 }
 
-func helperCallResultUseSafe(callSite *directHelperCall, scope *sourceScope, infos map[string]*types.Info, analysis *directHelperAnalysis) bool {
-	if callSite == nil || callSite.callee == nil || callSite.call == nil {
+func buildHelperObjectOccurrences(scope *sourceScope, infos map[string]*types.Info) *helperObjectOccurrences {
+	index := &helperObjectOccurrences{reads: make(map[types.Object][]helperObjectOccurrence), writes: make(map[types.Object]int)}
+	for _, fileName := range sortedFileKeys(scope.files) {
+		file, info := scope.files[fileName], infos[fileName]
+		if file == nil || info == nil || isGeneratedCapabilityFile(fileName) {
+			continue
+		}
+		ast.Inspect(file, func(node ast.Node) bool {
+			if index.exceeded {
+				return false
+			}
+			if call, ok := node.(*ast.CallExpr); ok {
+				if _, acquisition := acquisitionTokenForCall(scope.name, fileName, call, info, scope.fset); acquisition {
+					index.tokenCreations++
+					if index.tokenCreations > maxHelperTransferWork {
+						index.exceeded = true
+						index.file = fileName
+						index.offset = scope.fset.Position(call.Pos()).Offset
+						return false
+					}
+				}
+			}
+			if ident, ok := node.(*ast.Ident); ok {
+				if object := info.Uses[ident]; object != nil && isNetHandleType(object.Type()) {
+					if index.count == maxHelperTransferWork {
+						index.exceeded = true
+						index.count++
+						index.file = fileName
+						index.offset = scope.fset.Position(ident.Pos()).Offset
+						return false
+					}
+					index.count++
+					index.reads[object] = append(index.reads[object], helperObjectOccurrence{file: fileName, ident: ident, info: info})
+				}
+			}
+			switch value := node.(type) {
+			case *ast.AssignStmt:
+				for _, lhs := range value.Lhs {
+					if ident, ok := unparenthesizedIdent(lhs); ok {
+						if object := helperObjectAt(info, ident); object != nil && isNetHandleType(object.Type()) {
+							if index.count == maxHelperTransferWork {
+								index.exceeded = true
+								index.count++
+								index.file = fileName
+								index.offset = scope.fset.Position(ident.Pos()).Offset
+								return false
+							}
+							index.count++
+							index.writes[object]++
+						}
+					}
+				}
+			case *ast.ValueSpec:
+				for _, ident := range value.Names {
+					if object := helperObjectAt(info, ident); object != nil && isNetHandleType(object.Type()) {
+						if index.count == maxHelperTransferWork {
+							index.exceeded = true
+							index.count++
+							index.file = fileName
+							index.offset = scope.fset.Position(ident.Pos()).Offset
+							return false
+						}
+						index.count++
+						index.writes[object]++
+					}
+				}
+			case *ast.IncDecStmt:
+				if ident, ok := unparenthesizedIdent(value.X); ok {
+					if object := helperObjectAt(info, ident); object != nil && isNetHandleType(object.Type()) {
+						if index.count == maxHelperTransferWork {
+							index.exceeded = true
+							index.count++
+							index.file = fileName
+							index.offset = scope.fset.Position(ident.Pos()).Offset
+							return false
+						}
+						index.count++
+						index.writes[object]++
+					}
+				}
+			}
+			return true
+		})
+	}
+	return index
+}
+
+func helperCallResultUseSafe(callSite *directHelperCall, analysis *directHelperAnalysis, occurrences *helperObjectOccurrences) bool {
+	if callSite == nil || callSite.callee == nil || callSite.call == nil || callSite.inClosure || callSite.effectBoundary || !callSite.callee.validUses {
 		return false
 	}
 	signature, _ := callSite.callee.object.Type().(*types.Signature)
@@ -1597,86 +1826,39 @@ func helperCallResultUseSafe(callSite *directHelperCall, scope *sourceScope, inf
 		if object == nil {
 			object = info.Uses[ident]
 		}
-		if object == nil || !isNetHandleType(object.Type()) || object.Parent() != nil && object.Parent() == object.Pkg().Scope() {
+		if object == nil || !isNetHandleType(object.Type()) || object.Pkg() != nil && object.Parent() == object.Pkg().Scope() {
 			return false
 		}
-		if callSite.file == "" {
+		if occurrences == nil || occurrences.writes[object] != 1 || len(occurrences.reads[object]) == 0 {
 			return false
 		}
-		// The result local must have one assignment and every read must be a
-		// direct recognized network operation or a same-scope helper argument.
-		writes := 0
-		for fileName, file := range scope.files {
-			fileInfo := infos[fileName]
-			if fileInfo == nil {
-				continue
+		for _, occurrence := range occurrences.reads[object] {
+			parentsForFile := analysis.parents[occurrence.file]
+			if helperUseInsideDeferredOrClosure(occurrence.ident, parentsForFile) {
+				return false
 			}
-			ast.Inspect(file, func(node ast.Node) bool {
-				switch value := node.(type) {
-				case *ast.AssignStmt:
-					for _, lhs := range value.Lhs {
-						if lhsIdent, ok := unparenthesizedIdent(lhs); ok && helperObjectAt(fileInfo, lhsIdent) == object {
-							writes++
-						}
-					}
-				case *ast.ValueSpec:
-					for _, lhsIdent := range value.Names {
-						if helperObjectAt(fileInfo, lhsIdent) == object {
-							writes++
-						}
-					}
-				case *ast.IncDecStmt:
-					if lhsIdent, ok := unparenthesizedIdent(value.X); ok && helperObjectAt(fileInfo, lhsIdent) == object {
-						writes++
-					}
+			parent := parentsForFile[occurrence.ident]
+			switch value := parent.(type) {
+			case *ast.SelectorExpr:
+				call, ok := parentsForFile[value].(*ast.CallExpr)
+				if !ok || call.Fun != value || !knownNetHandleMethod(value.Sel.Name) {
+					return false
 				}
-				return true
-			})
-		}
-		if writes != 1 {
-			return false
-		}
-		for fileName, file := range scope.files {
-			fileInfo := infos[fileName]
-			if fileInfo == nil {
-				continue
-			}
-			parentsForFile := analysis.parents[fileName]
-			readSafe := true
-			ast.Inspect(file, func(node ast.Node) bool {
-				ident, ok := node.(*ast.Ident)
-				if !ok || fileInfo.Uses[ident] != object {
-					return true
+			case *ast.CallExpr:
+				if helperCallArgument(value, occurrence.ident) < 0 {
+					return false
 				}
-				parent := parentsForFile[ident]
-				switch value := parent.(type) {
-				case *ast.SelectorExpr:
-					call, ok := parentsForFile[value].(*ast.CallExpr)
-					if !ok || call.Fun != value || !knownNetHandleMethod(value.Sel.Name) {
-						readSafe = false
-					}
-				case *ast.CallExpr:
-					if helperCallArgument(value, ident) < 0 {
-						readSafe = false
-						return true
-					}
-					calleeIdent, ok := value.Fun.(*ast.Ident)
-					if !ok {
-						readSafe = false
-						return true
-					}
-					calleeObject, _ := fileInfo.Uses[calleeIdent].(*types.Func)
-					callee := analysis.byObject[calleeObject]
-					arg := helperCallArgument(value, ident)
-					if callee == nil || arg < 0 || arg >= len(callee.params) || callee.params[arg] == nil || !callee.params[arg].safe {
-						readSafe = false
-					}
-				default:
-					readSafe = false
+				calleeIdent, ok := value.Fun.(*ast.Ident)
+				if !ok {
+					return false
 				}
-				return true
-			})
-			if !readSafe {
+				calleeObject, _ := occurrence.info.Uses[calleeIdent].(*types.Func)
+				callee := analysis.byObject[calleeObject]
+				arg := helperCallArgument(value, occurrence.ident)
+				if callee == nil || arg < 0 || arg >= len(callee.params) || callee.params[arg] == nil || !callee.params[arg].safe {
+					return false
+				}
+			default:
 				return false
 			}
 		}
@@ -1730,40 +1912,53 @@ func (flow *helperOriginFlow) propagateHelperReturns(callSite *directHelperCall)
 		}
 	}
 	changed := false
-	for _, returned := range callSite.callee.returns {
-		if returned.parameterOrdinal >= len(callSite.call.Args) || returned.resultOrdinal >= len(lhs) || !callSite.callee.params[returned.parameterOrdinal].safe {
+	for resultOrdinal := 0; resultOrdinal < len(lhs); resultOrdinal++ {
+		if resultOrdinal >= callSite.callee.object.Type().(*types.Signature).Results().Len() || !isNetHandleType(callSite.callee.object.Type().(*types.Signature).Results().At(resultOrdinal).Type()) {
 			continue
 		}
-		target, ok := unparenthesizedIdent(lhs[returned.resultOrdinal])
+		tokens := flow.tokensForHelperResult(callSite.call, callSite.info, flow.analysis.scope, callSite.file, resultOrdinal, callSite.callee, callSite)
+		if len(tokens) == 0 {
+			continue
+		}
+		target, ok := unparenthesizedIdent(lhs[resultOrdinal])
 		if !ok {
 			continue
 		}
-		object := callSite.info.Defs[target]
-		if object == nil {
-			object = callSite.info.Uses[target]
-		}
+		object := helperObjectAt(callSite.info, target)
 		if object == nil || !isNetHandleType(object.Type()) || flow.unknownObjects[object] {
 			continue
 		}
-		tokens := flow.tokensForExpr(callSite.call.Args[returned.parameterOrdinal], callSite.info, flow.analysis.scope, callSite.file)
 		if flow.mergeTokens(object, tokens) {
 			changed = true
 		}
 		for tokenValue := range tokens {
-			depth := flow.depthForExpr(callSite.call.Args[returned.parameterOrdinal], callSite.info, tokenValue, flow.analysis.scope, callSite.file) + 2
-			flow.setForwardingDepth(object, tokenValue, depth)
+			depth := 0
+			for _, returned := range callSite.callee.returns {
+				if returned.resultOrdinal != resultOrdinal || returned.parameterOrdinal >= len(callSite.call.Args) {
+					continue
+				}
+				candidate := flow.depthForExpr(callSite.call.Args[returned.parameterOrdinal], callSite.info, tokenValue, flow.analysis.scope, callSite.file) + 2
+				if candidate > depth {
+					depth = candidate
+				}
+			}
+			if flow.setForwardingDepth(object, tokenValue, depth) {
+				changed = true
+			}
 		}
 	}
 	return changed
 }
 
-func (flow *helperOriginFlow) setForwardingDepth(object types.Object, tokenValue acquisitionToken, depth int) {
+func (flow *helperOriginFlow) setForwardingDepth(object types.Object, tokenValue acquisitionToken, depth int) bool {
 	if flow.depths[object] == nil {
 		flow.depths[object] = make(map[acquisitionToken]int)
 	}
 	if depth > flow.depths[object][tokenValue] {
 		flow.depths[object][tokenValue] = depth
+		return true
 	}
+	return false
 }
 
 func (flow *helperOriginFlow) checkForwardingBudgets() {
@@ -1786,6 +1981,52 @@ func (flow *helperOriginFlow) objectIsUnknown(object types.Object) bool {
 		}
 	}
 	return false
+}
+
+func (flow *helperOriginFlow) buildReceiverOrigins(scope *sourceScope) {
+	for _, fileName := range sortedFileKeys(flow.files) {
+		file, info := flow.files[fileName], flow.infos[fileName]
+		if file == nil || info == nil || isGeneratedCapabilityFile(fileName) {
+			continue
+		}
+		parents := flow.analysis.parents[fileName]
+		ast.Inspect(file, func(node ast.Node) bool {
+			ident, ok := node.(*ast.Ident)
+			if !ok {
+				return true
+			}
+			selector, ok := parents[ident].(*ast.SelectorExpr)
+			if !ok || selector.X != ident || !knownNetHandleMethod(selector.Sel.Name) {
+				return true
+			}
+			call, ok := parents[selector].(*ast.CallExpr)
+			if !ok || call.Fun != selector || info.Selections[selector] == nil {
+				return true
+			}
+			object := info.Uses[ident]
+			if object == nil {
+				object = info.Defs[ident]
+			}
+			if object == nil || flow.objectIsUnknown(object) {
+				return true
+			}
+			origin, known := originForTokenSet(flow.objects[object], false)
+			if known {
+				position := scope.fset.Position(ident.Pos())
+				flow.originsByUse[helperSourceUse{file: fileName, offset: position.Offset}] = origin
+			}
+			return true
+		})
+	}
+}
+
+func (flow *helperOriginFlow) originForReceiver(file string, expression ast.Expr, fset *token.FileSet) handleOrigin {
+	ident, ok := expression.(*ast.Ident)
+	if !ok || fset == nil {
+		return originUnknown
+	}
+	position := fset.Position(ident.Pos())
+	return flow.originsByUse[helperSourceUse{file: file, offset: position.Offset}]
 }
 
 func sortedAcquisitionTokens(tokens map[acquisitionToken]struct{}) []acquisitionToken {

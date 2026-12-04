@@ -61,20 +61,21 @@ func (r *ScopedAnalysisResult) Passed() bool {
 }
 
 type sourceScope struct {
-	name               string
-	files              map[string]*ast.File
-	paths              map[string]string
-	snapshots          map[string][]byte
-	manifestData       []byte
-	manifestPresent    bool
-	manifestErr        error
-	fset               *token.FileSet
-	parseErrs          []string
-	module             string
-	analysisErrors     []string
-	typedContexts      []netTypedContext
-	extraDetections    []DetectedCapability
-	helperUseInventory []helperUseInventoryRecord
+	name                       string
+	files                      map[string]*ast.File
+	paths                      map[string]string
+	snapshots                  map[string][]byte
+	manifestData               []byte
+	manifestPresent            bool
+	manifestErr                error
+	fset                       *token.FileSet
+	parseErrs                  []string
+	module                     string
+	analysisErrors             []string
+	typedContexts              []netTypedContext
+	extraDetections            []DetectedCapability
+	helperUseInventory         []helperUseInventoryRecord
+	helperUseInventoryComplete bool
 }
 
 func AnalyzeScopes(dir string) (*ScopedAnalysisResult, error) {
@@ -151,6 +152,7 @@ func analyzeScopes(dir string, bundle *typeExportBundle) (*ScopedAnalysisResult,
 	if bundle != nil && len(testTypeErrors) == 0 {
 		findings, errors := crossScopeHelperUses(prod, tests, typedContexts)
 		tests.extraDetections = append(tests.extraDetections, findings...)
+		prod.analysisErrors = append(prod.analysisErrors, errors...)
 		tests.analysisErrors = append(tests.analysisErrors, errors...)
 	}
 	result.Production = analyzeSourceScope(absDir, identity, "production", prod, bundle, prodInfo, prodTypeErrors, packageHasNetImports)
