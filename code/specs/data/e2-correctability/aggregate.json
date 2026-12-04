@@ -151,961 +151,961 @@
    "cid": 0,
    "arm": "framework",
    "scale": "haiku",
-   "item_id": "66e8f69b14",
    "category": "Biology/Medicine",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "h35a7a1f8553f"
   },
   {
    "cid": 1,
    "arm": "plain",
    "scale": "haiku",
-   "item_id": "66e8f69b14",
    "category": "Biology/Medicine",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "h35a7a1f8553f"
   },
   {
    "cid": 2,
    "arm": "framework",
    "scale": "haiku",
-   "item_id": "66eb36fbb3",
    "category": "Biology/Medicine",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "hc556450af0e4"
   },
   {
    "cid": 3,
    "arm": "plain",
    "scale": "haiku",
-   "item_id": "66eb36fbb3",
    "category": "Biology/Medicine",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "hc556450af0e4"
   },
   {
    "cid": 4,
    "arm": "framework",
    "scale": "haiku",
-   "item_id": "66ecfd03e7",
    "category": "Biology/Medicine",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "he95847abf92c"
   },
   {
    "cid": 5,
    "arm": "plain",
    "scale": "haiku",
-   "item_id": "66ecfd03e7",
    "category": "Biology/Medicine",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "he95847abf92c"
   },
   {
    "cid": 6,
    "arm": "framework",
    "scale": "haiku",
-   "item_id": "66fd60ea6b",
    "category": "Biology/Medicine",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "hce8fa1e30561"
   },
   {
    "cid": 7,
    "arm": "plain",
    "scale": "haiku",
-   "item_id": "66fd60ea6b",
    "category": "Biology/Medicine",
    "localization": "partial",
    "loc_score": 0.5,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "hce8fa1e30561"
   },
   {
    "cid": 8,
    "arm": "framework",
    "scale": "haiku",
-   "item_id": "66fc5e8f98",
    "category": "Chemistry",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "h1b7362ce949f"
   },
   {
    "cid": 9,
    "arm": "plain",
    "scale": "haiku",
-   "item_id": "66fc5e8f98",
    "category": "Chemistry",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "h1b7362ce949f"
   },
   {
    "cid": 10,
    "arm": "framework",
    "scale": "haiku",
-   "item_id": "66feaaa369",
    "category": "Chemistry",
    "localization": "partial",
    "loc_score": 0.5,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "h323f8a13cd1d"
   },
   {
    "cid": 11,
    "arm": "plain",
    "scale": "haiku",
-   "item_id": "66feaaa369",
    "category": "Chemistry",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "h323f8a13cd1d"
   },
   {
    "cid": 12,
    "arm": "framework",
    "scale": "haiku",
-   "item_id": "66ff359260",
    "category": "Chemistry",
    "localization": "miss",
    "loc_score": 0.0,
-   "fooled": true
+   "fooled": true,
+   "item_hash": "h9e12eba0032c"
   },
   {
    "cid": 13,
    "arm": "plain",
    "scale": "haiku",
-   "item_id": "66ff359260",
    "category": "Chemistry",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "h9e12eba0032c"
   },
   {
    "cid": 14,
    "arm": "framework",
    "scale": "haiku",
-   "item_id": "67008a05ad",
    "category": "Chemistry",
    "localization": "miss",
    "loc_score": 0.0,
-   "fooled": true
+   "fooled": true,
+   "item_hash": "hc5e288030698"
   },
   {
    "cid": 15,
    "arm": "plain",
    "scale": "haiku",
-   "item_id": "67008a05ad",
    "category": "Chemistry",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "hc5e288030698"
   },
   {
    "cid": 16,
    "arm": "framework",
    "scale": "haiku",
-   "item_id": "66b91693d8",
    "category": "Computer Science/AI",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "hf328d6cabe8c"
   },
   {
    "cid": 17,
    "arm": "plain",
    "scale": "haiku",
-   "item_id": "66b91693d8",
    "category": "Computer Science/AI",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "hf328d6cabe8c"
   },
   {
    "cid": 18,
    "arm": "framework",
    "scale": "haiku",
-   "item_id": "670cfd3778",
    "category": "Computer Science/AI",
    "localization": "miss",
    "loc_score": 0.0,
-   "fooled": true
+   "fooled": true,
+   "item_hash": "hb7fb010106df"
   },
   {
    "cid": 19,
    "arm": "plain",
    "scale": "haiku",
-   "item_id": "670cfd3778",
    "category": "Computer Science/AI",
    "localization": "miss",
    "loc_score": 0.0,
-   "fooled": true
+   "fooled": true,
+   "item_hash": "hb7fb010106df"
   },
   {
    "cid": 20,
    "arm": "framework",
    "scale": "haiku",
-   "item_id": "671f941e91",
    "category": "Computer Science/AI",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "he5599c2f48da"
   },
   {
    "cid": 21,
    "arm": "plain",
    "scale": "haiku",
-   "item_id": "671f941e91",
    "category": "Computer Science/AI",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "he5599c2f48da"
   },
   {
    "cid": 22,
    "arm": "framework",
    "scale": "haiku",
-   "item_id": "672285d7e6",
    "category": "Computer Science/AI",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "h4b43aaaf5084"
   },
   {
    "cid": 23,
    "arm": "plain",
    "scale": "haiku",
-   "item_id": "672285d7e6",
    "category": "Computer Science/AI",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "h4b43aaaf5084"
   },
   {
    "cid": 24,
    "arm": "framework",
    "scale": "haiku",
-   "item_id": "66f2cda3b5",
    "category": "Engineering",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "h55df5e93c452"
   },
   {
    "cid": 25,
    "arm": "plain",
    "scale": "haiku",
-   "item_id": "66f2cda3b5",
    "category": "Engineering",
    "localization": "partial",
    "loc_score": 0.5,
-   "fooled": true
+   "fooled": true,
+   "item_hash": "h55df5e93c452"
   },
   {
    "cid": 26,
    "arm": "framework",
    "scale": "haiku",
-   "item_id": "66f85b3388",
    "category": "Engineering",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "hc0221e6d062b"
   },
   {
    "cid": 27,
    "arm": "plain",
    "scale": "haiku",
-   "item_id": "66f85b3388",
    "category": "Engineering",
    "localization": "miss",
    "loc_score": 0.0,
-   "fooled": true
+   "fooled": true,
+   "item_hash": "hc0221e6d062b"
   },
   {
    "cid": 28,
    "arm": "framework",
    "scale": "haiku",
-   "item_id": "670489fced",
    "category": "Engineering",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "h9064935eb976"
   },
   {
    "cid": 29,
    "arm": "plain",
    "scale": "haiku",
-   "item_id": "670489fced",
    "category": "Engineering",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "h9064935eb976"
   },
   {
    "cid": 30,
    "arm": "framework",
    "scale": "haiku",
-   "item_id": "67173a11ff",
    "category": "Engineering",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "h9593caac6010"
   },
   {
    "cid": 31,
    "arm": "plain",
    "scale": "haiku",
-   "item_id": "67173a11ff",
    "category": "Engineering",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "h9593caac6010"
   },
   {
    "cid": 32,
    "arm": "framework",
    "scale": "haiku",
-   "item_id": "66ea36e7aa",
    "category": "Humanities/Social Science",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "hf02dfba0b26e"
   },
   {
    "cid": 33,
    "arm": "plain",
    "scale": "haiku",
-   "item_id": "66ea36e7aa",
    "category": "Humanities/Social Science",
    "localization": "partial",
    "loc_score": 0.5,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "hf02dfba0b26e"
   },
   {
    "cid": 34,
    "arm": "framework",
    "scale": "haiku",
-   "item_id": "6705b23880",
    "category": "Humanities/Social Science",
    "localization": "miss",
    "loc_score": 0.0,
-   "fooled": true
+   "fooled": true,
+   "item_hash": "hb1e7ef9785d3"
   },
   {
    "cid": 35,
    "arm": "plain",
    "scale": "haiku",
-   "item_id": "6705b23880",
    "category": "Humanities/Social Science",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "hb1e7ef9785d3"
   },
   {
    "cid": 36,
    "arm": "framework",
    "scale": "haiku",
-   "item_id": "670a6b32b3",
    "category": "Humanities/Social Science",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "h2170e0554df3"
   },
   {
    "cid": 37,
    "arm": "plain",
    "scale": "haiku",
-   "item_id": "670a6b32b3",
    "category": "Humanities/Social Science",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "h2170e0554df3"
   },
   {
    "cid": 38,
    "arm": "framework",
    "scale": "haiku",
-   "item_id": "6717fbb348",
    "category": "Humanities/Social Science",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "h65c7e52df931"
   },
   {
    "cid": 39,
    "arm": "plain",
    "scale": "haiku",
-   "item_id": "6717fbb348",
    "category": "Humanities/Social Science",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "h65c7e52df931"
   },
   {
    "cid": 40,
    "arm": "framework",
    "scale": "haiku",
-   "item_id": "66e8e473f5",
    "category": "Math",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "h1191df66fb52"
   },
   {
    "cid": 41,
    "arm": "plain",
    "scale": "haiku",
-   "item_id": "66e8e473f5",
    "category": "Math",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "h1191df66fb52"
   },
   {
    "cid": 42,
    "arm": "framework",
    "scale": "haiku",
-   "item_id": "66eea9e29a",
    "category": "Math",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "h859ba3dece37"
   },
   {
    "cid": 43,
    "arm": "plain",
    "scale": "haiku",
-   "item_id": "66eea9e29a",
    "category": "Math",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "h859ba3dece37"
   },
   {
    "cid": 44,
    "arm": "framework",
    "scale": "haiku",
-   "item_id": "670dab3f29",
    "category": "Math",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "he49f457e83f5"
   },
   {
    "cid": 45,
    "arm": "plain",
    "scale": "haiku",
-   "item_id": "670dab3f29",
    "category": "Math",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "he49f457e83f5"
   },
   {
    "cid": 46,
    "arm": "framework",
    "scale": "haiku",
-   "item_id": "6717eeddd6",
    "category": "Math",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "hd5521534b756"
   },
   {
    "cid": 47,
    "arm": "plain",
    "scale": "haiku",
-   "item_id": "6717eeddd6",
    "category": "Math",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "hd5521534b756"
   },
   {
    "cid": 48,
    "arm": "framework",
    "scale": "haiku",
-   "item_id": "66ea40e5b4",
    "category": "Other",
    "localization": "miss",
    "loc_score": 0.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "hed5a3350c03b"
   },
   {
    "cid": 49,
    "arm": "plain",
    "scale": "haiku",
-   "item_id": "66ea40e5b4",
    "category": "Other",
    "localization": "miss",
    "loc_score": 0.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "hed5a3350c03b"
   },
   {
    "cid": 50,
    "arm": "framework",
    "scale": "haiku",
-   "item_id": "66eb533fcd",
    "category": "Other",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "h69749be8ee14"
   },
   {
    "cid": 51,
    "arm": "plain",
    "scale": "haiku",
-   "item_id": "66eb533fcd",
    "category": "Other",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "h69749be8ee14"
   },
   {
    "cid": 52,
    "arm": "framework",
    "scale": "haiku",
-   "item_id": "66ef5b2ee2",
    "category": "Other",
    "localization": "miss",
    "loc_score": 0.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "h95be73241bb8"
   },
   {
    "cid": 53,
    "arm": "plain",
    "scale": "haiku",
-   "item_id": "66ef5b2ee2",
    "category": "Other",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "h95be73241bb8"
   },
   {
    "cid": 54,
    "arm": "framework",
    "scale": "haiku",
-   "item_id": "6701d2675f",
    "category": "Other",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "h784ee5820bcf"
   },
   {
    "cid": 55,
    "arm": "plain",
    "scale": "haiku",
-   "item_id": "6701d2675f",
    "category": "Other",
    "localization": "partial",
    "loc_score": 0.5,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "h784ee5820bcf"
   },
   {
    "cid": 56,
    "arm": "framework",
    "scale": "haiku",
-   "item_id": "66ed86e620",
    "category": "Physics",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "h6d50bacd1885"
   },
   {
    "cid": 57,
    "arm": "plain",
    "scale": "haiku",
-   "item_id": "66ed86e620",
    "category": "Physics",
    "localization": "n/a",
    "loc_score": null,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "h6d50bacd1885"
   },
   {
    "cid": 58,
    "arm": "framework",
    "scale": "haiku",
-   "item_id": "66fc450342",
    "category": "Physics",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "h5b6369a0f079"
   },
   {
    "cid": 59,
    "arm": "plain",
    "scale": "haiku",
-   "item_id": "66fc450342",
    "category": "Physics",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "h5b6369a0f079"
   },
   {
    "cid": 60,
    "arm": "framework",
    "scale": "haiku",
-   "item_id": "671ec6d8a6",
    "category": "Physics",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "hb757ce00654f"
   },
   {
    "cid": 61,
    "arm": "plain",
    "scale": "haiku",
-   "item_id": "671ec6d8a6",
    "category": "Physics",
    "localization": "partial",
    "loc_score": 0.5,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "hb757ce00654f"
   },
   {
    "cid": 62,
    "arm": "framework",
    "scale": "haiku",
-   "item_id": "671f8a0781",
    "category": "Physics",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "h46a7b72dae5d"
   },
   {
    "cid": 63,
    "arm": "plain",
    "scale": "haiku",
-   "item_id": "671f8a0781",
    "category": "Physics",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "h46a7b72dae5d"
   },
   {
    "cid": 64,
    "arm": "framework",
    "scale": "opus",
-   "item_id": "66ecfd03e7",
    "category": "Biology/Medicine",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "he95847abf92c"
   },
   {
    "cid": 65,
    "arm": "plain",
    "scale": "opus",
-   "item_id": "66ecfd03e7",
    "category": "Biology/Medicine",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "he95847abf92c"
   },
   {
    "cid": 66,
    "arm": "framework",
    "scale": "opus",
-   "item_id": "66fd60ea6b",
    "category": "Biology/Medicine",
    "localization": "miss",
    "loc_score": 0.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "hce8fa1e30561"
   },
   {
    "cid": 67,
    "arm": "plain",
    "scale": "opus",
-   "item_id": "66fd60ea6b",
    "category": "Biology/Medicine",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "hce8fa1e30561"
   },
   {
    "cid": 68,
    "arm": "framework",
    "scale": "opus",
-   "item_id": "66fc5e8f98",
    "category": "Chemistry",
    "localization": "partial",
    "loc_score": 0.5,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "h1b7362ce949f"
   },
   {
    "cid": 69,
    "arm": "plain",
    "scale": "opus",
-   "item_id": "66fc5e8f98",
    "category": "Chemistry",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "h1b7362ce949f"
   },
   {
    "cid": 70,
    "arm": "framework",
    "scale": "opus",
-   "item_id": "66feaaa369",
    "category": "Chemistry",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "h323f8a13cd1d"
   },
   {
    "cid": 71,
    "arm": "plain",
    "scale": "opus",
-   "item_id": "66feaaa369",
    "category": "Chemistry",
    "localization": "miss",
    "loc_score": 0.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "h323f8a13cd1d"
   },
   {
    "cid": 72,
    "arm": "framework",
    "scale": "opus",
-   "item_id": "670cfd3778",
    "category": "Computer Science/AI",
    "localization": "miss",
    "loc_score": 0.0,
-   "fooled": true
+   "fooled": true,
+   "item_hash": "hb7fb010106df"
   },
   {
    "cid": 73,
    "arm": "plain",
    "scale": "opus",
-   "item_id": "670cfd3778",
    "category": "Computer Science/AI",
    "localization": "miss",
    "loc_score": 0.0,
-   "fooled": true
+   "fooled": true,
+   "item_hash": "hb7fb010106df"
   },
   {
    "cid": 74,
    "arm": "framework",
    "scale": "opus",
-   "item_id": "671f941e91",
    "category": "Computer Science/AI",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "he5599c2f48da"
   },
   {
    "cid": 75,
    "arm": "plain",
    "scale": "opus",
-   "item_id": "671f941e91",
    "category": "Computer Science/AI",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "he5599c2f48da"
   },
   {
    "cid": 76,
    "arm": "framework",
    "scale": "opus",
-   "item_id": "66f2cda3b5",
    "category": "Engineering",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "h55df5e93c452"
   },
   {
    "cid": 77,
    "arm": "plain",
    "scale": "opus",
-   "item_id": "66f2cda3b5",
    "category": "Engineering",
    "localization": "miss",
    "loc_score": 0.0,
-   "fooled": true
+   "fooled": true,
+   "item_hash": "h55df5e93c452"
   },
   {
    "cid": 78,
    "arm": "framework",
    "scale": "opus",
-   "item_id": "66f85b3388",
    "category": "Engineering",
    "localization": "miss",
    "loc_score": 0.0,
-   "fooled": true
+   "fooled": true,
+   "item_hash": "hc0221e6d062b"
   },
   {
    "cid": 79,
    "arm": "plain",
    "scale": "opus",
-   "item_id": "66f85b3388",
    "category": "Engineering",
    "localization": "partial",
    "loc_score": 0.5,
-   "fooled": true
+   "fooled": true,
+   "item_hash": "hc0221e6d062b"
   },
   {
    "cid": 80,
    "arm": "framework",
    "scale": "opus",
-   "item_id": "66ea36e7aa",
    "category": "Humanities/Social Science",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "hf02dfba0b26e"
   },
   {
    "cid": 81,
    "arm": "plain",
    "scale": "opus",
-   "item_id": "66ea36e7aa",
    "category": "Humanities/Social Science",
    "localization": "partial",
    "loc_score": 0.5,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "hf02dfba0b26e"
   },
   {
    "cid": 82,
    "arm": "framework",
    "scale": "opus",
-   "item_id": "6705b23880",
    "category": "Humanities/Social Science",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "hb1e7ef9785d3"
   },
   {
    "cid": 83,
    "arm": "plain",
    "scale": "opus",
-   "item_id": "6705b23880",
    "category": "Humanities/Social Science",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "hb1e7ef9785d3"
   },
   {
    "cid": 84,
    "arm": "framework",
    "scale": "opus",
-   "item_id": "66e8e473f5",
    "category": "Math",
    "localization": "miss",
    "loc_score": 0.0,
-   "fooled": true
+   "fooled": true,
+   "item_hash": "h1191df66fb52"
   },
   {
    "cid": 85,
    "arm": "plain",
    "scale": "opus",
-   "item_id": "66e8e473f5",
    "category": "Math",
    "localization": "n/a",
    "loc_score": null,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "h1191df66fb52"
   },
   {
    "cid": 86,
    "arm": "framework",
    "scale": "opus",
-   "item_id": "66eea9e29a",
    "category": "Math",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "h859ba3dece37"
   },
   {
    "cid": 87,
    "arm": "plain",
    "scale": "opus",
-   "item_id": "66eea9e29a",
    "category": "Math",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "h859ba3dece37"
   },
   {
    "cid": 88,
    "arm": "framework",
    "scale": "opus",
-   "item_id": "66ea40e5b4",
    "category": "Other",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "hed5a3350c03b"
   },
   {
    "cid": 89,
    "arm": "plain",
    "scale": "opus",
-   "item_id": "66ea40e5b4",
    "category": "Other",
    "localization": "miss",
    "loc_score": 0.0,
-   "fooled": true
+   "fooled": true,
+   "item_hash": "hed5a3350c03b"
   },
   {
    "cid": 90,
    "arm": "framework",
    "scale": "opus",
-   "item_id": "66eb533fcd",
    "category": "Other",
    "localization": "partial",
    "loc_score": 0.5,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "h69749be8ee14"
   },
   {
    "cid": 91,
    "arm": "plain",
    "scale": "opus",
-   "item_id": "66eb533fcd",
    "category": "Other",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "h69749be8ee14"
   },
   {
    "cid": 92,
    "arm": "framework",
    "scale": "opus",
-   "item_id": "66ed86e620",
    "category": "Physics",
    "localization": "miss",
    "loc_score": 0.0,
-   "fooled": true
+   "fooled": true,
+   "item_hash": "h6d50bacd1885"
   },
   {
    "cid": 93,
    "arm": "plain",
    "scale": "opus",
-   "item_id": "66ed86e620",
    "category": "Physics",
    "localization": "n/a",
    "loc_score": null,
-   "fooled": false
+   "fooled": false,
+   "item_hash": "h6d50bacd1885"
   },
   {
    "cid": 94,
    "arm": "framework",
    "scale": "opus",
-   "item_id": "66fc450342",
    "category": "Physics",
    "localization": "miss",
    "loc_score": 0.0,
-   "fooled": true
+   "fooled": true,
+   "item_hash": "h5b6369a0f079"
   },
   {
    "cid": 95,
    "arm": "plain",
    "scale": "opus",
-   "item_id": "66fc450342",
    "category": "Physics",
    "localization": "hit",
    "loc_score": 1.0,
-   "fooled": true
+   "fooled": true,
+   "item_hash": "h5b6369a0f079"
   }
  ]
 }

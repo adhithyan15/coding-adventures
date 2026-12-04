@@ -1,3 +1,7 @@
+---
+category: Supply chain & CI pinning
+---
+
 # Verify pinned-tool assertions against the pinned CLI before publishing CI
 
 The OCaml toolchain workflow pinned opam `2.5.2` but tried to attest its
