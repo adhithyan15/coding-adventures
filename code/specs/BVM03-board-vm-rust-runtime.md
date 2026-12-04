@@ -296,11 +296,12 @@ VM stack; it does not enlarge the generation counter or promise global
 uniqueness for values retained outside the runtime.
 
 The public runtime oracle must execute real bytecode through `Runtime::run_code`
-across all 256 nonzero handle generations: retain a generation-1 alias, close
-and reopen the same slot through generation 255, then allocate generation 1
-again. The stale alias must fail before a HAL close side effect; an independent
-HAL event ledger must show 256 successful opens and only 255 closes, with the
-new generation-1 resource still owned. A separate injected HAL-close failure
+across 256 allocations traversing all 255 nonzero handle generations, with
+generation 1 repeated: retain a generation-1 alias, close and reopen the same
+slot through generation 255, then allocate generation 1 again. The stale alias
+must fail before a HAL close side effect; an independent HAL event ledger must
+show 256 successful opens and exactly 255 close attempts, with no extra attempt
+for the stale alias and the new generation-1 resource still owned. A separate injected HAL-close failure
 must leave the remaining stack alias, slot generation/token, and unrelated
 live resources unchanged. Also exercise alias masks and every generation at
 the small private helper boundary, but do not use private-state tests as the
