@@ -47,6 +47,39 @@ void main() {
       expect(ast.endColumn, 17);
     });
 
+    test('type_name matching mirrors the reference', () {
+      Token named(String type, String value, String typeName) =>
+          Token(type: type, value: value, line: 1, column: 1, typeName: typeName);
+
+      // A custom type_name matches its own reference.
+      var parser = GrammarParser(
+        [named('NAME', 'x', 'IDENT'), eof(1, 2)],
+        grammar('value = IDENT ;'),
+      );
+      expect(parser.parse().ruleName, 'value');
+
+      // A bare NAME reference never matches a named token (twig QUOTE).
+      parser = GrammarParser(
+        [named('NAME', 'x', 'IDENT'), eof(1, 2)],
+        grammar('value = NAME ;'),
+      );
+      expect(() => parser.parse(), throwsA(isA<GrammarParseError>()));
+
+      // ... but matches a nameless one.
+      parser = GrammarParser(
+        [tok('NAME', 'x'), eof(1, 2)],
+        grammar('value = NAME ;'),
+      );
+      expect(parser.parse().ruleName, 'value');
+
+      // A non-NAME built-in still matches by type under a custom name.
+      parser = GrammarParser(
+        [named('NUMBER', '42', 'COUNT'), eof(1, 3)],
+        grammar('value = NUMBER ;'),
+      );
+      expect(parser.parse().ruleName, 'value');
+    });
+
     test('skips insignificant newlines', () {
       final parser = GrammarParser([
         tok('NEWLINE', '\n'),

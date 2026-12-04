@@ -7,6 +7,38 @@ typedef GrammarPreParseHook = List<Token> Function(List<Token> tokens);
 typedef GrammarPostParseHook = ASTNode Function(ASTNode ast);
 typedef ASTNodeTransform = ASTNode? Function(ASTNode node, ASTNode? parent);
 
+/// The built-in token type names (mirrors the reference
+/// `string_to_token_type`: anything else falls back to `NAME`).
+const Set<String> _builtinTokenTypes = <String>{
+  TokenType.name,
+  TokenType.number,
+  TokenType.string,
+  TokenType.keyword,
+  TokenType.plus,
+  TokenType.minus,
+  TokenType.star,
+  TokenType.slash,
+  TokenType.equals,
+  TokenType.equalsEquals,
+  TokenType.lparen,
+  TokenType.rparen,
+  TokenType.comma,
+  TokenType.colon,
+  TokenType.semicolon,
+  TokenType.lbrace,
+  TokenType.rbrace,
+  TokenType.lbracket,
+  TokenType.rbracket,
+  TokenType.dot,
+  TokenType.bang,
+  TokenType.newline,
+  TokenType.indent,
+  TokenType.dedent,
+  TokenType.eof,
+};
+
+bool _isBuiltinTokenType(String name) => _builtinTokenTypes.contains(name);
+
 class GrammarParserOptions {
   const GrammarParserOptions(
       {this.trace = false, this.traceWriter, this.maxDepth});
@@ -502,6 +534,23 @@ class GrammarParser {
         _position += 1;
         token = _current();
       }
+    }
+
+    // String-based type_name first (grammar-driven tokens like
+    // "IDENT"): a bare `NAME` reference never matches a named token
+    // (twig QUOTE precedent), while any other reference also accepts
+    // a token whose built-in type matches.
+    final typeName = token.typeName;
+    if (typeName != null) {
+      if (typeName == expectedType ||
+          (expectedType != TokenType.name &&
+              _isBuiltinTokenType(expectedType) &&
+              token.type == expectedType)) {
+        _position += 1;
+        return <Object>[token];
+      }
+      _recordFailure(expectedType);
+      return null;
     }
 
     if (token.type == expectedType) {
