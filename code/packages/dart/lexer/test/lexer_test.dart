@@ -116,8 +116,20 @@ void main() {
 
   group('Token value semantics', () {
     test('equality, hashCode and toString cover every field', () {
-      const a = Token(type: 'NAME', value: 'x', line: 1, column: 2, flags: 3);
-      const b = Token(type: 'NAME', value: 'x', line: 1, column: 2, flags: 3);
+      const a = Token(
+          type: 'NAME',
+          value: 'x',
+          line: 1,
+          column: 2,
+          flags: 3,
+          typeName: 'INT');
+      const b = Token(
+          type: 'NAME',
+          value: 'x',
+          line: 1,
+          column: 2,
+          flags: 3,
+          typeName: 'INT');
       const c = Token(type: 'NAME', value: 'x', line: 1, column: 2);
 
       expect(a, equals(b));
@@ -126,8 +138,49 @@ void main() {
       expect(a == Object(), isFalse);
       expect(
         a.toString(),
-        equals('Token(type: NAME, value: x, line: 1, column: 2, flags: 3)'),
+        equals(
+            'Token(type: NAME, value: x, line: 1, column: 2, flags: 3, typeName: INT)'),
       );
+      expect(
+        c.typeName,
+        isNull,
+        reason: 'typeName defaults to null for existing callers',
+      );
+    });
+  });
+
+  group('Token types for grammar-driven lexers', () {
+    test('TokenType names mirror the reference variants', () {
+      expect(TokenType.name, 'NAME');
+      expect(TokenType.number, 'NUMBER');
+      expect(TokenType.string, 'STRING');
+      expect(TokenType.keyword, 'KEYWORD');
+      expect(TokenType.plus, 'PLUS');
+      expect(TokenType.minus, 'MINUS');
+      expect(TokenType.star, 'STAR');
+      expect(TokenType.slash, 'SLASH');
+      expect(TokenType.equals, 'EQUALS');
+      expect(TokenType.equalsEquals, 'EQUALS_EQUALS');
+      expect(TokenType.lparen, 'LPAREN');
+      expect(TokenType.rparen, 'RPAREN');
+      expect(TokenType.comma, 'COMMA');
+      expect(TokenType.colon, 'COLON');
+      expect(TokenType.semicolon, 'SEMICOLON');
+      expect(TokenType.lbrace, 'LBRACE');
+      expect(TokenType.rbrace, 'RBRACE');
+      expect(TokenType.lbracket, 'LBRACKET');
+      expect(TokenType.rbracket, 'RBRACKET');
+      expect(TokenType.dot, 'DOT');
+      expect(TokenType.bang, 'BANG');
+      expect(TokenType.newline, 'NEWLINE');
+      expect(TokenType.indent, 'INDENT');
+      expect(TokenType.dedent, 'DEDENT');
+      expect(TokenType.eof, 'EOF');
+    });
+
+    test('TOKEN_SYNTHETIC flag value', () {
+      expect(TOKEN_SYNTHETIC, 8);
+      expect(TOKEN_SYNTHETIC & TOKEN_PRECEDED_BY_SPACE, 0);
     });
   });
 }
