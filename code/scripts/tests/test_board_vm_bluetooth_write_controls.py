@@ -340,6 +340,18 @@ class SelectedOfflineMetadataTests(unittest.TestCase):
             gate._verify_copy_pair(
                 {"copy": projections["baseline"]}, {"copy": projections["mutant"]}
             )
+            real_blob_at = gate._git_blob_at
+            def with_unsupported_toolchain(repo_path, commit_id, path, *, optional=False):
+                if path == "rust-toolchain.toml":
+                    return ("100644", "b" * 40, b"[toolchain]\nchannel='stable'\n")
+                return real_blob_at(repo_path, commit_id, path, optional=optional)
+            with (
+                mock.patch.object(gate, "_GIT_PATH", Path(git)),
+                mock.patch.object(gate, "_GIT_SHA256", gate._hash_file(Path(git).resolve())),
+                mock.patch.object(gate, "_git_blob_at", side_effect=with_unsupported_toolchain),
+                self.assertRaisesRegex(RuntimeError, "outside the declared BLE build-input set"),
+            ):
+                gate._git_source_inputs(root, commit, Path(temp) / "unsupported")
             (dependency / "Cargo.toml").write_text(
                 '[package]\nname="board-vm-client"\nversion="0.2.0"\n'
                 '[dependencies]\nserde="1"\n', encoding="utf-8"

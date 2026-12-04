@@ -328,6 +328,18 @@ def _git_source_inputs(
 ) -> tuple[list[Path], list[dict[str, Any]], list[str]]:
     """Materialize complete Cargo/controller inputs from regular pinned Git blobs."""
     package_paths = _git_candidate_package_paths(repo, commit)
+    unsupported_optional = [
+        path for path in (
+            ".cargo/config", "code/packages/rust/.cargo/config",
+            "rust-toolchain", "rust-toolchain.toml",
+        )
+        if _git_blob_at(repo, commit, path, optional=True) is not None
+    ]
+    if unsupported_optional:
+        raise RuntimeError(
+            "pinned commit contains optional Cargo/toolchain inputs outside the "
+            "declared BLE build-input set: " + ", ".join(unsupported_optional)
+        )
     exact_paths = [
         "code/packages/rust/Cargo.toml", "code/packages/rust/Cargo.lock",
         "code/packages/rust/board-vm-bluetooth/BUILD",
@@ -336,9 +348,7 @@ def _git_source_inputs(
         "code/scripts/warrant_negctl.py",
     ]
     for optional in (
-        ".cargo/config.toml", ".cargo/config",
-        "code/packages/rust/.cargo/config.toml", "code/packages/rust/.cargo/config",
-        "rust-toolchain", "rust-toolchain.toml",
+        ".cargo/config.toml", "code/packages/rust/.cargo/config.toml",
     ):
         if _git_blob_at(repo, commit, optional, optional=True) is not None:
             exact_paths.append(optional)
