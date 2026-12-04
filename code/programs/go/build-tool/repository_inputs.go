@@ -311,6 +311,13 @@ var (
 	vosToolFiles = []string{
 		"code/scripts/warrant_negctl.py",
 	}
+	vosNegctlImplementationCrates = map[string]bool{
+		"vos-pool-any":        true,
+		"vos-pool-bitmap":     true,
+		"vos-sched-any":       true,
+		"vos-sched-fp-bitmap": true,
+		"vos-sched-rr":        true,
+	}
 	// vosContractSatPaths are what a contract crate's BUILD runs ONLY when its vos.toml says
 	// `sat = "model"` (VOS-040c, VOS31 10.1 and 10.4): the host model-SAT lane,
 	// `cargo run --release --manifest-path ../../../programs/rust/vos-model-sat/Cargo.toml -- check .`,
@@ -3605,6 +3612,10 @@ func isVosToolInput(changed string) bool {
 			return true
 		}
 	}
+	return false
+}
+
+func isVosToolFileInput(changed string) bool {
 	for _, file := range vosToolFiles {
 		if changed == file {
 			return true
@@ -3622,13 +3633,19 @@ func isVosToolInput(changed string) bool {
 func vosImplementationRow(crate string) repositoryInputConsumer {
 	doc := "code/specs/" + crate + ".warrant"
 	paths := append([]string{doc}, vosToolPaths...)
-	paths = append(paths, vosToolFiles...)
+	inputs := "its generated document " + doc + " and the VOS tools its BUILD runs outside Cargo (vos-link check-doc, vos-shape-check, the evidence generator, and the capability analyzer)"
+	if vosNegctlImplementationCrates[crate] {
+		paths = append(paths, vosToolFiles...)
+		inputs += " plus the shared warrant_negctl.py sabotage helper"
+	}
 	return repositoryInputConsumer{
 		name:     "rust/" + crate,
 		language: "rust",
-		inputs:   "its generated document " + doc + " and the VOS tools its BUILD runs outside Cargo (vos-link check-doc, vos-shape-check, the evidence generator, capability analyzer, and shared warrant_negctl.py sabotage helper)",
-		matches:  func(changed string) bool { return changed == doc || isVosToolInput(changed) },
-		paths:    paths,
+		inputs:   inputs,
+		matches: func(changed string) bool {
+			return changed == doc || isVosToolInput(changed) || (vosNegctlImplementationCrates[crate] && isVosToolFileInput(changed))
+		},
+		paths: paths,
 	}
 }
 
@@ -3756,9 +3773,9 @@ func vosContractRow(crate string) repositoryInputConsumer {
 	return repositoryInputConsumer{
 		name:     "rust/" + crate,
 		language: "rust",
-		inputs:   "the VOS tools its BUILD runs outside Cargo (vos-link check-contract, vos-link check-component, vos-shape-check, capability analyzer, and shared warrant_negctl.py sabotage helper) and the host model-SAT lane (vos-model-sat with bit-blaster, cdcl-sat and drat-check; VOS-040c)",
+		inputs:   "the VOS tools its BUILD runs outside Cargo (vos-link check-contract, vos-link check-component, vos-shape-check, the capability analyzer) and the host model-SAT lane (vos-model-sat with bit-blaster, cdcl-sat and drat-check; VOS-040c)",
 		matches:  isVosContractInput,
-		paths:    append(append(append([]string{}, vosToolPaths...), vosToolFiles...), vosContractSatPaths...),
+		paths:    append(append([]string{}, vosToolPaths...), vosContractSatPaths...),
 	}
 }
 

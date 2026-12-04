@@ -98,6 +98,9 @@ func TestVosToolInputsSelectImplementations(t *testing.T) {
 	if !other.matches("code/specs/vos-sched-any.warrant") || other.matches("code/specs/vos-sched-fp-bitmap.warrant") {
 		t.Error("a row selects its own document only")
 	}
+	if vosImplementationRow("vos-probe-ready").matches("code/scripts/warrant_negctl.py") {
+		t.Error("the probe-ready implementation has no negative-control BUILD line")
+	}
 	// The registered row of the -any crate (VOS-012a): present, selects its own document and the
 	// VOS tools, and nothing of its sibling.
 	var anyRow *repositoryInputConsumer
@@ -138,6 +141,7 @@ func TestVosPoolAnyRowSelectsOnlyItsOwnDocument(t *testing.T) {
 		"code/specs/vos-pool-any.warrant":          true,
 		"code/specs/vos-pool-contract.warrant":     false,
 		"code/specs/vos-sched-any.warrant":         false,
+		"code/scripts/warrant_negctl.py":           true,
 		"code/programs/rust/vos-link/src/check.rs": true,
 		"code/packages/rust/vos-manifest/src/a.rs": true,
 		"code/packages/rust/vos-pool-any/src/a.rs": false,
@@ -165,24 +169,40 @@ func TestVosSharedToolChangeSelectsOnlyDiscoveredConsumers(t *testing.T) {
 		"rust/vos-pool-any",
 		"rust/vos-pool-bitmap",
 		"rust/vos-pool-contract",
+		"rust/vos-sched-any",
+		"rust/vos-sched-contract",
+		"rust/vos-sched-rr",
 		"rust/vos-thread-contract",
 		"rust/vos-sched-fp-bitmap",
+		"rust/vos-probe-ready",
 	} {
 		if !byName[name] {
 			t.Errorf("expected actual package %q to be discovered", name)
 		}
 	}
-	toolChanges := [][]string{
-		{"code/programs/rust/vos-link/src/check.rs"},
-		{"code/scripts/warrant_negctl.py"},
+	toolChanges := []struct {
+		path string
+		want []string
+		no   []string
+	}{
+		{
+			path: "code/programs/rust/vos-link/src/check.rs",
+			want: []string{"rust/vos-pool-any", "rust/vos-pool-bitmap", "rust/vos-pool-contract", "rust/vos-sched-any", "rust/vos-sched-contract", "rust/vos-sched-rr", "rust/vos-thread-contract", "rust/vos-sched-fp-bitmap", "rust/vos-probe-ready"},
+		},
+		{
+			path: "code/scripts/warrant_negctl.py",
+			want: []string{"rust/vos-pool-any", "rust/vos-pool-bitmap", "rust/vos-sched-any", "rust/vos-sched-rr", "rust/vos-sched-fp-bitmap"},
+			no:   []string{"rust/vos-pool-contract", "rust/vos-thread-contract", "rust/vos-sched-contract", "rust/vos-probe-ready"},
+		},
 	}
-	for _, changed := range toolChanges {
+	for _, test := range toolChanges {
+		changed := []string{test.path}
 		for _, goos := range []string{"linux", "darwin", "windows"} {
 			roots, err := changedPackageRootsForPlatform(changed, packages, root, goos)
 			if err != nil {
 				t.Fatalf("%s selection for shared VOS tool input %v: %v", goos, changed, err)
 			}
-			if changed[0] == "code/programs/rust/vos-link/src/check.rs" && !roots["rust/programs/vos-link"] {
+			if test.path == "code/programs/rust/vos-link/src/check.rs" && !roots["rust/programs/vos-link"] {
 				t.Errorf("%s build roots omit the directly changed VOS tool: %v", goos, roots)
 			}
 		}
@@ -190,15 +210,14 @@ func TestVosSharedToolChangeSelectsOnlyDiscoveredConsumers(t *testing.T) {
 		if err != nil {
 			t.Fatalf("repository-input consumers for shared VOS tool input %v: %v", changed, err)
 		}
-		for _, name := range []string{
-			"rust/vos-pool-any",
-			"rust/vos-pool-bitmap",
-			"rust/vos-pool-contract",
-			"rust/vos-thread-contract",
-			"rust/vos-sched-fp-bitmap",
-		} {
+		for _, name := range test.want {
 			if !selected[name] {
 				t.Errorf("build plan for %v omits discovered VOS consumer %q: %v", changed, name, selected)
+			}
+		}
+		for _, name := range test.no {
+			if selected[name] {
+				t.Errorf("build plan for %v unexpectedly selects VOS consumer %q: %v", changed, name, selected)
 			}
 		}
 		for name := range selected {
@@ -216,7 +235,7 @@ func TestVosSharedToolChangeSelectsOnlyDiscoveredConsumers(t *testing.T) {
 			withoutAny = append(withoutAny, pkg)
 		}
 	}
-	if _, err := repositoryInputConsumersForChange(toolChanges[0], withoutAny, "all"); err == nil || !strings.Contains(err.Error(), "rust/vos-pool-any") {
+	if _, err := repositoryInputConsumersForChange([]string{toolChanges[0].path}, withoutAny, "all"); err == nil || !strings.Contains(err.Error(), "rust/vos-pool-any") {
 		t.Fatalf("missing real VOS consumer should remain a hard error, got %v", err)
 	}
 }
