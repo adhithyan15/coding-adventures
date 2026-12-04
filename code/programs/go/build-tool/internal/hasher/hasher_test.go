@@ -1221,6 +1221,40 @@ func TestRepositoryInputKindIsExplicitAndRejectsSubstitution(t *testing.T) {
 	}
 }
 
+func TestBoundedRepositoryFileInputEnforcesRegisteredSizeLimit(t *testing.T) {
+	root := t.TempDir()
+	pkgPath := filepath.Join(root, "code/packages/rust/demo")
+	if err := os.MkdirAll(filepath.Join(pkgPath, "src"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, contents := range map[string]string{
+		"Cargo.toml": "[package]\nname='demo'\n",
+		"BUILD":      "echo test\n",
+		"src/lib.rs": "pub fn f() {}\n",
+	} {
+		path := filepath.Join(pkgPath, filepath.FromSlash(name))
+		if err := os.WriteFile(path, []byte(contents), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pkg := discovery.Package{Name: "rust/demo", Language: "rust", Path: pkgPath}
+	input := "code/packages/rust/optional.toml"
+	path := filepath.Join(root, filepath.FromSlash(input))
+	if err := os.WriteFile(path, []byte("abc"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	limits := map[string]int64{input: 3}
+	if _, err := HashPackageWithRepositoryInputsBounded(pkg, root, []string{input}, limits); err != nil {
+		t.Fatalf("exact-limit regular file rejected: %v", err)
+	}
+	if err := os.WriteFile(path, []byte("abcd"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := HashPackageWithRepositoryInputsBounded(pkg, root, []string{input}, limits); err == nil {
+		t.Fatal("oversized optional repository input was accepted")
+	}
+}
+
 func TestRepositoryTreeRejectsSymlinkedAncestorsForEmptyTree(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("symlink creation may require elevated privileges on Windows")

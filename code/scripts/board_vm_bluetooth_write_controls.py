@@ -255,15 +255,32 @@ def _assert_git_pin() -> None:
         raise RuntimeError("pinned Git executable changed after admission")
 
 
-def _git_blob_at(repo: Path, commit: str, path: str, *, optional: bool = False):
+def _git_tree_entry_at(repo: Path, commit: str, path: str, *, optional: bool = False):
     entries = [row for row in _git_raw(
         repo, ["--literal-pathspecs", "ls-tree", "-z", commit, "--", path]
     ).split(b"\0") if row]
     if not entries and optional:
         return None
     if len(entries) != 1:
-        raise RuntimeError(f"pinned Git commit lacks one exact input blob: {path}")
-    mode, blob = _validate_git_blob_entry(entries[0], path)
+        raise RuntimeError(f"pinned Git commit lacks one exact input entry: {path}")
+    try:
+        header, entry_path = entries[0].split(b"\t", 1)
+        mode, kind, oid = header.decode("ascii").split(" ")
+    except (ValueError, UnicodeDecodeError) as error:
+        raise RuntimeError(f"malformed pinned Git tree entry for {path}") from error
+    if entry_path.decode("utf-8", errors="strict") != path:
+        raise RuntimeError(f"pinned Git pathspec did not resolve exactly: {path}")
+    return mode, kind, oid, entries[0]
+
+
+def _git_blob_at(repo: Path, commit: str, path: str, *, optional: bool = False):
+    entry = _git_tree_entry_at(repo, commit, path, optional=optional)
+    if entry is None:
+        return None
+    mode, kind, blob, raw = entry
+    if kind != "blob":
+        raise RuntimeError(f"pinned Git input is not a regular file blob: {path}")
+    mode, blob = _validate_git_blob_entry(raw, path)
     content = _git_raw(repo, ["cat-file", "blob", blob])
     return mode, blob, content
 
@@ -333,7 +350,7 @@ def _git_source_inputs(
             ".cargo/config", "code/packages/rust/.cargo/config",
             "rust-toolchain", "rust-toolchain.toml",
         )
-        if _git_blob_at(repo, commit, path, optional=True) is not None
+        if _git_tree_entry_at(repo, commit, path, optional=True) is not None
     ]
     if unsupported_optional:
         raise RuntimeError(

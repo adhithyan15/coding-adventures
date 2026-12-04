@@ -135,6 +135,19 @@ var (
 		"code/scripts/tests/test_board_vm_bluetooth_write_controls.py",
 		"code/scripts/warrant_negctl.py",
 	}
+	// These refusal-only leaf paths are appended to the exported selector path
+	// list, but stay out of the rootless required hash list above. Kiln v1
+	// handles them as an absent empty-tree, present file, or directory tree.
+	boardVMBluetoothOptionalRefusalPaths = []string{
+		".cargo/config",
+		"code/packages/rust/.cargo/config",
+		"rust-toolchain",
+		"rust-toolchain.toml",
+	}
+	boardVMBluetoothWriteControlRoutePaths = append(
+		append([]string(nil), boardVMBluetoothWriteControlPaths...),
+		boardVMBluetoothOptionalRefusalPaths...,
+	)
 	boardVMTypeScriptBaseConfigPath      = "code/packages/typescript/tsconfig.base.json"
 	boardVMTypeScriptInputControlsPath   = "code/scripts/board_vm_typescript_input_controls.py"
 	boardVMTypeScriptInputSupervisorPath = "code/scripts/warrant_negctl.py"
@@ -852,7 +865,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		name: "rust/board-vm-bluetooth", language: "rust",
 		inputs:  "the native macOS write-waiter mutation controller and shared bounded process supervisor",
 		matches: isBoardVMBluetoothWriteControlInput,
-		paths:   boardVMBluetoothWriteControlPaths,
+		paths:   boardVMBluetoothWriteControlRoutePaths,
 	},
 	{
 		name: "typescript/board-vm-client", language: "typescript",
@@ -2916,6 +2929,11 @@ func isBoardVMBluetoothWriteControlInput(changed string) bool {
 			return true
 		}
 	}
+	for _, input := range boardVMBluetoothOptionalRefusalPaths {
+		if changed == input || strings.HasPrefix(changed, input+"/") {
+			return true
+		}
+	}
 	return false
 }
 
@@ -2989,6 +3007,8 @@ func isGoRV32IBranchDepthInput(changed string) bool {
 
 // repositoryInputsForPackage returns exact repository-relative files that
 // package tests read and that must participate in the fallback cache key.
+// Absence-sensitive BLE refusal paths are intentionally excluded here because
+// their bytes are added by the root-aware BLE hash dispatcher only when present.
 func repositoryInputsForPackage(packageName string) []string {
 	if packageName == "rust/board-vm-bluetooth" {
 		return append([]string(nil), boardVMBluetoothWriteControlPaths...)

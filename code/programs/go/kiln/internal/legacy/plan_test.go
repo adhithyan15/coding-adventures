@@ -2,16 +2,96 @@ package legacy
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"testing"
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/kiln/internal/source"
 )
+
+func TestBLEOptionalRepoInputsParseAndKeyAbsentFileAndDirectoryStates(t *testing.T) {
+	f := newFixture(t)
+	const packageName = "rust/board-vm-bluetooth"
+	const packagePath = "code/packages/rust/board-vm-bluetooth"
+	f.write(packagePath+"/BUILD", "echo BLE fixture\n")
+	f.write(packagePath+"/src/lib.rs", "pub fn fixture() {}\n")
+	required := []string{
+		".cargo/config.toml", "code/packages/rust/.cargo/config.toml",
+		"code/packages/rust/Cargo.lock", "code/packages/rust/Cargo.toml",
+		"code/packages/rust/board-vm-bluetooth/BUILD",
+		"code/scripts/board_vm_bluetooth_write_controls.py",
+		"code/scripts/tests/test_board_vm_bluetooth_write_controls.py",
+		"code/scripts/warrant_negctl.py",
+	}
+	optional := []string{
+		".cargo/config", "code/packages/rust/.cargo/config",
+		"rust-toolchain", "rust-toolchain.toml",
+	}
+	inputs := append(append([]string(nil), required...), optional...)
+	sort.Strings(inputs)
+	for _, input := range required {
+		if input != packagePath+"/BUILD" {
+			f.write(input, "required BLE graph input\n")
+		}
+	}
+	pkg := mkpkg(packageName, packagePath, "x")
+	pkg.RepoInputs = inputs
+	raw, err := json.Marshal(&Graph{Schema: GraphSchema, Packages: []Package{pkg}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	graph, err := ParseGraph(raw)
+	if err != nil {
+		t.Fatalf("strict v1 graph parser rejected producer-shaped inputs: %v", err)
+	}
+	key := func() string {
+		t.Helper()
+		plan, err := BuildPlan(graph, f.opts("linux"))
+		if err != nil {
+			t.Fatalf("BuildPlan: %v", err)
+		}
+		for _, record := range plan.Packages {
+			if record.Name == packageName {
+				return record.Key
+			}
+		}
+		t.Fatal("BLE package missing from BuildPlan")
+		return ""
+	}
+	for _, input := range optional {
+		absent := key()
+		f.write(input, "")
+		empty := key()
+		if absent == empty {
+			t.Errorf("empty optional repo_input %s did not change the Kiln key", input)
+		}
+		f.write(input, "populated refusal input\n")
+		populated := key()
+		if populated == empty {
+			t.Errorf("changed optional repo_input %s did not change the Kiln key", input)
+		}
+		f.remove(input)
+		if restored := key(); restored != absent {
+			t.Errorf("removing optional repo_input %s did not restore its absent key", input)
+		}
+	}
+	absent := key()
+	child := "rust-toolchain/child"
+	f.write(child, "directory refusal shape\n")
+	if directory := key(); directory == absent {
+		t.Fatal("directory child under optional repo_input did not change the Kiln key")
+	}
+	f.remove(child)
+	if restored := key(); restored != absent {
+		t.Fatal("removing optional directory child did not restore the empty-tree key")
+	}
+}
 
 // faulty wraps a Source and fails selected operations.
 type faulty struct {

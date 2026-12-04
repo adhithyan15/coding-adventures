@@ -269,6 +269,7 @@ class SelectedOfflineMetadataTests(unittest.TestCase):
                 '[package]\nname="board-vm-bluetooth"\nversion="0.1.0"\n'
                 '[dependencies]\nboard-vm-client={path="../board-vm-client"}\n'
             )
+            original_dependency_manifest = '[package]\nname="board-vm-client"\nversion="0.2.0"\n'
             (package / "Cargo.toml").write_text(original_manifest, encoding="utf-8")
             (package / "src/lib.rs").write_text("pub const VALUE: u8 = 3;\n", encoding="utf-8")
             mutant_source = package / "src/macos_core_bluetooth.rs"
@@ -340,15 +341,16 @@ class SelectedOfflineMetadataTests(unittest.TestCase):
             gate._verify_copy_pair(
                 {"copy": projections["baseline"]}, {"copy": projections["mutant"]}
             )
-            real_blob_at = gate._git_blob_at
+            real_entry_at = gate._git_tree_entry_at
             def with_unsupported_toolchain(repo_path, commit_id, path, *, optional=False):
                 if path == "rust-toolchain.toml":
-                    return ("100644", "b" * 40, b"[toolchain]\nchannel='stable'\n")
-                return real_blob_at(repo_path, commit_id, path, optional=optional)
+                    raw = b"100644 blob " + b"b" * 40 + b"\trust-toolchain.toml"
+                    return ("100644", "blob", "b" * 40, raw)
+                return real_entry_at(repo_path, commit_id, path, optional=optional)
             with (
                 mock.patch.object(gate, "_GIT_PATH", Path(git)),
                 mock.patch.object(gate, "_GIT_SHA256", gate._hash_file(Path(git).resolve())),
-                mock.patch.object(gate, "_git_blob_at", side_effect=with_unsupported_toolchain),
+                mock.patch.object(gate, "_git_tree_entry_at", side_effect=with_unsupported_toolchain),
                 self.assertRaisesRegex(RuntimeError, "outside the declared BLE build-input set"),
             ):
                 gate._git_source_inputs(root, commit, Path(temp) / "unsupported")
@@ -364,6 +366,21 @@ class SelectedOfflineMetadataTests(unittest.TestCase):
                   mock.patch.object(gate, "_CARGO_HOME", home)):
                 with self.assertRaisesRegex(RuntimeError, "non-local dependency"):
                     gate._git_candidate_package_paths(root, bad_commit)
+            (package / "Cargo.toml").write_text(original_manifest, encoding="utf-8")
+            (dependency / "Cargo.toml").write_text(original_dependency_manifest, encoding="utf-8")
+            subprocess.run([git, "add", "code/packages/rust/board-vm-client/Cargo.toml"], cwd=root, check=True)
+            subprocess.run([git, "commit", "-qm", "restore local dependency fixture"], cwd=root, check=True)
+            directory_child = root / "rust-toolchain/child"
+            directory_child.parent.mkdir(parents=True)
+            directory_child.write_text("unsupported directory input\n", encoding="utf-8")
+            subprocess.run([git, "add", "rust-toolchain/child"], cwd=root, check=True)
+            subprocess.run([git, "commit", "-qm", "add unsupported toolchain directory"], cwd=root, check=True)
+            directory_commit = subprocess.check_output([git, "rev-parse", "HEAD"], cwd=root, text=True).strip()
+            with (mock.patch.object(gate, "_GIT_PATH", Path(git)),
+                  mock.patch.object(gate, "_GIT_SHA256", gate._hash_file(Path(git).resolve())),
+                  mock.patch.object(gate, "_CARGO_HOME", home)):
+                with self.assertRaisesRegex(RuntimeError, "outside the declared BLE build-input set"):
+                    gate._git_source_inputs(root, directory_commit, Path(temp) / "unsupported-tree")
 
 
 class HermeticEnvironmentTests(unittest.TestCase):

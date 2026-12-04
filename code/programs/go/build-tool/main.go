@@ -1293,6 +1293,9 @@ func hashPackageWithRepositoryInputs(
 	repoRoot string,
 	fallback func(discovery.Package) (string, error),
 ) (string, error) {
+	if pkg.Name == "rust/board-vm-bluetooth" {
+		return hashBoardVMBluetoothWithOptionalRefusals(pkg, repoRoot, hasher.HashPackageWithRepositoryInputsBounded)
+	}
 	switch pkg.Name {
 	case "rust/fixed-point":
 		return hasher.HashPackageWithRepositoryInputs(pkg, repoRoot, fixedPointInputPaths)
