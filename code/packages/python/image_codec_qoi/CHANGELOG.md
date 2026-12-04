@@ -1,5 +1,9 @@
 # Changelog — coding-adventures-image-codec-qoi
 
+## [Unreleased]
+
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_image_codec_qoi.py`).
+
 ## 0.1.0 — 2026-04-05
 
 Initial release.
