@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -247,12 +248,25 @@ func TestAmbientBuildContextConflictFailsInFreshCLIProcess(t *testing.T) {
 		writeFixture(t, root, "client.go", "package fixture\nconst value = 1\n")
 		writeFixture(t, root, "required_capabilities.json", `{"version":1,"package":"go/ambient-context","capabilities":[],"justification":"This package is pure computation."}`)
 		var stdout, stderr bytes.Buffer
-		if code := runWithTypeExports(root, "", false, &stdout, &stderr); code == 0 || !strings.Contains(stderr.String(), "ambient") {
+		code := runWithTypeExports(root, "", false, &stdout, &stderr)
+		if os.Getenv("BVM_EXPECT_AMBIENT_SUCCESS") == "1" {
+			if code != 0 {
+				t.Fatalf("CLI rejected actual host build context: code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+			}
+		} else if code == 0 || !strings.Contains(stderr.String(), "ambient") {
 			t.Fatalf("CLI did not fail closed under conflicting process build context: code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 		}
 		return
 	}
-	for _, override := range []string{"GOOS=windows", "GOAMD64=v2", "GOEXPERIMENT=none"} {
+	differentGOOS := "windows"
+	if runtime.GOOS == "windows" {
+		differentGOOS = "linux"
+	}
+	differentGOARCH := "386"
+	if runtime.GOARCH == "386" {
+		differentGOARCH = "amd64"
+	}
+	for _, override := range []string{"GOOS=" + differentGOOS, "GOARCH=" + differentGOARCH, "GOAMD64=v2", "GOEXPERIMENT=none"} {
 		t.Run(override, func(t *testing.T) {
 			cmd := exec.Command(os.Args[0], "-test.run=^TestAmbientBuildContextConflictFailsInFreshCLIProcess$")
 			cmd.Env = append(filteredTestEnvironment(os.Environ()), "BVM_AMBIENT_CONTEXT_CHILD=1", override)
@@ -262,10 +276,18 @@ func TestAmbientBuildContextConflictFailsInFreshCLIProcess(t *testing.T) {
 			}
 		})
 	}
+	t.Run("actual-host-context", func(t *testing.T) {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestAmbientBuildContextConflictFailsInFreshCLIProcess$")
+		cmd.Env = append(filteredTestEnvironment(os.Environ()), "BVM_AMBIENT_CONTEXT_CHILD=1", "BVM_EXPECT_AMBIENT_SUCCESS=1", "GOOS="+runtime.GOOS, "GOARCH="+runtime.GOARCH)
+		output, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("fresh analyzer process rejected host context: %v\n%s", err, output)
+		}
+	})
 }
 
 func filteredTestEnvironment(environment []string) []string {
-	blocked := map[string]bool{"GOOS": true, "GOARCH": true, "GOAMD64": true, "GOARM64": true, "GOARM": true, "GO386": true, "GOMIPS": true, "GOMIPS64": true, "GOEXPERIMENT": true, "BVM_AMBIENT_CONTEXT_CHILD": true}
+	blocked := map[string]bool{"GOOS": true, "GOARCH": true, "GOAMD64": true, "GOARM64": true, "GOARM": true, "GO386": true, "GOMIPS": true, "GOMIPS64": true, "GOEXPERIMENT": true, "BVM_AMBIENT_CONTEXT_CHILD": true, "BVM_EXPECT_AMBIENT_SUCCESS": true}
 	result := make([]string, 0, len(environment))
 	for _, entry := range environment {
 		key, _, _ := strings.Cut(entry, "=")

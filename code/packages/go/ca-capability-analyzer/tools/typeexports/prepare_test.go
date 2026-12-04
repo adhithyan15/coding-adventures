@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"go/build"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -16,7 +17,7 @@ func TestPrepareWritesFreshClosedBundle(t *testing.T) {
 	root := t.TempDir()
 	writePrepareFixture(t, root, "go.mod", "module example.com/code/packages/go/empty-fixture\n\ngo 1.23\n")
 	writePrepareFixture(t, root, "plain.go", "package fixture\nconst Value = 1\n")
-	parent := t.TempDir()
+	parent := privateTestDir(t)
 	goenv := filepath.Join(t.TempDir(), "ambient-go.env")
 	writePrepareFixture(t, filepath.Dir(goenv), filepath.Base(goenv), "GOOS=windows\nGOARCH=386\nGOFLAGS=-tags=ambient\n")
 	t.Setenv("GOENV", goenv)
@@ -48,7 +49,7 @@ func TestPrepareExportsTransitiveStandardLibraryClosure(t *testing.T) {
 	root := t.TempDir()
 	writePrepareFixture(t, root, "go.mod", "module example.com/code/packages/go/net-fixture\n\ngo 1.23\n")
 	writePrepareFixture(t, root, "client.go", "package fixture\nimport \"net\"\nvar _ net.Conn\n")
-	output := filepath.Join(t.TempDir(), "exports")
+	output := filepath.Join(privateTestDir(t), "exports")
 	if err := Prepare(root, output, pinnedGo(), nil); err != nil {
 		t.Fatalf("prepare standard net closure: %v", err)
 	}
@@ -74,10 +75,10 @@ func TestPrepareRejectsNonstandardImportsAndInvalidContexts(t *testing.T) {
 	root := t.TempDir()
 	writePrepareFixture(t, root, "go.mod", "module example.com/code/packages/go/foreign-fixture\n\ngo 1.23\n")
 	writePrepareFixture(t, root, "client.go", "package fixture\nimport _ \"example.com/foreign/pkg\"\n")
-	if err := Prepare(root, filepath.Join(t.TempDir(), "exports"), pinnedGo(), nil); err == nil || !strings.Contains(err.Error(), "non-standard or noncanonical") {
+	if err := Prepare(root, filepath.Join(privateTestDir(t), "exports"), pinnedGo(), nil); err == nil || !strings.Contains(err.Error(), "non-standard or noncanonical") {
 		t.Fatalf("nonstandard target import accepted: %v", err)
 	}
-	if err := Prepare(root, filepath.Join(t.TempDir(), "exports"), "relative/go", nil); err == nil || !strings.Contains(err.Error(), "absolute") {
+	if err := Prepare(root, filepath.Join(privateTestDir(t), "exports"), "relative/go", nil); err == nil || !strings.Contains(err.Error(), "absolute") {
 		t.Fatalf("relative toolchain path accepted: %v", err)
 	}
 	if _, err := canonicalBuildTags([]string{"", "tag"}); err == nil {
@@ -325,7 +326,20 @@ func TestEnvironmentAndArchitectureHelpers(t *testing.T) {
 }
 
 func TestAmbientSelectorsCannotChangeProducerContext(t *testing.T) {
-	for _, override := range []struct{ key, value string }{{"GOOS", "windows"}, {"GOARCH", "386"}, {"GOAMD64", "v2"}, {"GOEXPERIMENT", "none"}} {
+	t.Setenv("GOOS", runtime.GOOS)
+	t.Setenv("GOARCH", runtime.GOARCH)
+	if err := validateAmbientBuildContext(runtime.GOOS, runtime.GOARCH, defaultArchFeature(runtime.GOARCH)); err != nil {
+		t.Fatalf("actual host context was rejected: %v", err)
+	}
+	differentGOOS := "windows"
+	if runtime.GOOS == "windows" {
+		differentGOOS = "linux"
+	}
+	differentGOARCH := "386"
+	if runtime.GOARCH == "386" {
+		differentGOARCH = "amd64"
+	}
+	for _, override := range []struct{ key, value string }{{"GOOS", differentGOOS}, {"GOARCH", differentGOARCH}, {"GOAMD64", "v2"}, {"GOEXPERIMENT", "none"}} {
 		t.Run(override.key, func(t *testing.T) {
 			t.Setenv(override.key, override.value)
 			if err := validateAmbientBuildContext(runtime.GOOS, runtime.GOARCH, defaultArchFeature(runtime.GOARCH)); err == nil {
@@ -405,4 +419,53 @@ func pinnedGo() string {
 		name += ".exe"
 	}
 	return filepath.Join(runtime.GOROOT(), "bin", name)
+}
+
+func privateTestDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if runtime.GOOS != "windows" {
+		if err := os.Chmod(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	info, err := os.Stat(dir)
+	if err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o700 || runtime.GOOS == "windows" && !windowsPrivateParent(dir) {
+		t.Fatalf("test bundle parent is not private: mode=%v err=%v", info.Mode().Perm(), err)
+	}
+	return dir
+}
+
+func TestPrepareParentUnderUmask022InFreshProcess(t *testing.T) {
+	if os.Getenv("BVM_UMASK022_CHILD") == "1" {
+		if runtime.GOOS == "windows" {
+			t.Skip("Windows parent privacy is enforced with ACLs, not a Unix umask")
+		}
+		restore := setTestUmask022()
+		defer restore()
+		root := t.TempDir()
+		writePrepareFixture(t, root, "go.mod", "module example.com/code/packages/go/umask-fixture\n\ngo 1.23\n")
+		writePrepareFixture(t, root, "plain.go", "package fixture\nconst Value = 1\n")
+		parent := filepath.Join(t.TempDir(), "umask-parent")
+		if err := os.Mkdir(parent, 0o777); err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(parent)
+		if err != nil || info.Mode().Perm() != 0o755 {
+			t.Fatalf("umask 022 directory mode = %v, err=%v; want 0755", info.Mode().Perm(), err)
+		}
+		if err := Prepare(root, filepath.Join(parent, "exports"), pinnedGo(), nil); err == nil || !strings.Contains(err.Error(), "parent directory must be private") {
+			t.Fatalf("non-private default-umask parent was accepted: %v", err)
+		}
+		if err := Prepare(root, filepath.Join(privateTestDir(t), "exports"), pinnedGo(), nil); err != nil {
+			t.Fatalf("explicitly private test parent was refused: %v", err)
+		}
+		return
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestPrepareParentUnderUmask022InFreshProcess$")
+	cmd.Env = append(os.Environ(), "BVM_UMASK022_CHILD=1")
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("fresh umask-022 child failed: %v\n%s", err, output)
+	}
 }
