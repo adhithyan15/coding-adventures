@@ -3370,6 +3370,21 @@ mod tests {
         0x01, 0x00, 0x08, 0x01, 0x11, 0x0a, 0x01, 0x00, 0x00, 0xa0, 0x86, 0x01, 0x00, 0x00, 0x00,
         0x00, 0x00, 0x63, 0xd4,
     ];
+    // Independently fixed protocol bytes: ERROR response flags 0x06, type 0x13,
+    // request ID 0, BAD_CRC payload, NO_PROGRAM_ID, no bytecode offset,
+    // "invalid frame", and CRC-16/CCITT-FALSE 0xd094 (little endian).
+    const BAD_CRC_ZERO_ID_ERROR_RESPONSE_RAW: [u8; 32] = [
+        0x01, 0x06, 0x13, 0x00, 0x00, 0x18, 0x05, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xff, 0x0d, b'i', b'n', b'v', b'a', b'l', b'i', b'd', b' ', b'f', b'r', b'a', b'm', b'e',
+        0x94, 0xd0,
+    ];
+    // Reserved RUN flags are a malformed in-limit payload. Preserve request ID
+    // 0x1104 and return INVALID_FRAME with the same fixed error fields/CRC.
+    const MALFORMED_RUN_ID_PRESERVING_ERROR_RESPONSE_RAW: [u8; 32] = [
+        0x01, 0x06, 0x13, 0x04, 0x11, 0x18, 0x01, 0x00, 0x04, 0x11, 0x01, 0x00, 0xff, 0xff, 0xff,
+        0xff, 0x0d, b'i', b'n', b'v', b'a', b'l', b'i', b'd', b' ', b'f', b'r', b'a', b'm', b'e',
+        0x4a, 0xad,
+    ];
 
     #[test]
     fn opt_in_frame_decode_errors_keep_existing_zero_id_responses() {
@@ -3391,6 +3406,12 @@ mod tests {
             let response_len = device
                 .handle_raw_frame_with_admission(raw, &mut payload, &mut response, &mut admission)
                 .unwrap();
+            if expected_code == ERROR_BAD_CRC {
+                assert_eq!(
+                    &response[..response_len],
+                    &BAD_CRC_ZERO_ID_ERROR_RESPONSE_RAW
+                );
+            }
             let frame = decode_frame(&response[..response_len]).unwrap();
             let error = decode_error_payload(frame.payload).unwrap();
             assert_eq!(frame.request_id, 0);
@@ -3591,6 +3612,10 @@ mod tests {
                 &mut admission,
             )
             .unwrap();
+        assert_eq!(
+            &response[..invalid_flags_response_len],
+            &MALFORMED_RUN_ID_PRESERVING_ERROR_RESPONSE_RAW
+        );
         let invalid_flags_frame = decode_frame(&response[..invalid_flags_response_len]).unwrap();
         assert_eq!(invalid_flags_frame.request_id, 0x1104);
         assert_eq!(invalid_flags_frame.message_type, MessageType::ERROR);
