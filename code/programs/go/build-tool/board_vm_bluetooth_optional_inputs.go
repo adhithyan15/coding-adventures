@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/hasher"
 )
 
 const boardVMBluetoothOptionalInputLimit = 1 << 20
@@ -21,6 +22,7 @@ type boardVMBluetoothOptionalSnapshot struct {
 	mode    os.FileMode
 	size    int64
 	digest  [sha256.Size]byte
+	content []byte
 }
 
 // hashBoardVMBluetoothWithOptionalRefusals is the root-aware cache boundary
@@ -29,7 +31,7 @@ type boardVMBluetoothOptionalSnapshot struct {
 func hashBoardVMBluetoothWithOptionalRefusals(
 	pkg discovery.Package,
 	repoRoot string,
-	hash func(discovery.Package, string, []string, map[string]int64) (string, error),
+	hash func(discovery.Package, string, []string, map[string]int64, map[string][]byte) (string, error),
 ) (string, error) {
 	before, present, err := snapshotBoardVMBluetoothOptionalInputs(repoRoot)
 	if err != nil {
@@ -38,10 +40,12 @@ func hashBoardVMBluetoothWithOptionalRefusals(
 	inputs := append(repositoryInputsForPackage(pkg.Name), present...)
 	sort.Strings(inputs)
 	limits := make(map[string]int64, len(present))
+	contents := make(map[string][]byte, len(present))
 	for _, path := range present {
 		limits[path] = boardVMBluetoothOptionalInputLimit
+		contents[path] = before[path].content
 	}
-	value, err := hash(pkg, repoRoot, inputs, limits)
+	value, err := hash(pkg, repoRoot, inputs, limits, contents)
 	if err != nil {
 		return "", err
 	}
@@ -98,77 +102,72 @@ func snapshotOneBoardVMBluetoothOptionalInput(root, rel string) (boardVMBluetoot
 	if clean == "." || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
 		return boardVMBluetoothOptionalSnapshot{}, fmt.Errorf("optional path escapes repository")
 	}
-	current := root
-	parts := strings.Split(clean, string(filepath.Separator))
-	for index, component := range parts {
-		current = filepath.Join(current, component)
-		info, err := os.Lstat(current)
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				return boardVMBluetoothOptionalSnapshot{}, nil
-			}
-			return boardVMBluetoothOptionalSnapshot{}, err
-		}
-		if info.Mode()&os.ModeSymlink != 0 {
-			return boardVMBluetoothOptionalSnapshot{}, fmt.Errorf("symlink path component is forbidden: %s", current)
-		}
-		last := index == len(parts)-1
-		if !last {
-			if !info.IsDir() {
-				return boardVMBluetoothOptionalSnapshot{}, fmt.Errorf("optional input ancestor is not a directory: %s", current)
-			}
-			continue
-		}
-		if !info.Mode().IsRegular() {
-			return boardVMBluetoothOptionalSnapshot{}, fmt.Errorf("optional input is not a regular file: %s", current)
-		}
-		if info.Size() < 0 || info.Size() > boardVMBluetoothOptionalInputLimit {
-			return boardVMBluetoothOptionalSnapshot{}, fmt.Errorf("optional input exceeds %d bytes", boardVMBluetoothOptionalInputLimit)
-		}
-		file, err := os.Open(current)
-		if err != nil {
-			return boardVMBluetoothOptionalSnapshot{}, err
-		}
-		opened, statErr := file.Stat()
-		if statErr != nil {
-			_ = file.Close()
-			return boardVMBluetoothOptionalSnapshot{}, statErr
-		}
-		if !opened.Mode().IsRegular() || !os.SameFile(info, opened) || !sameOptionalFileVersion(info, opened) {
-			_ = file.Close()
-			return boardVMBluetoothOptionalSnapshot{}, fmt.Errorf("optional input changed before bounded read")
-		}
-		data, readErr := io.ReadAll(io.LimitReader(file, boardVMBluetoothOptionalInputLimit+1))
-		openedAfterRead, descriptorStatErr := file.Stat()
-		closeErr := file.Close()
-		if readErr != nil {
-			return boardVMBluetoothOptionalSnapshot{}, readErr
-		}
-		if closeErr != nil {
-			return boardVMBluetoothOptionalSnapshot{}, closeErr
-		}
-		if descriptorStatErr != nil {
-			return boardVMBluetoothOptionalSnapshot{}, descriptorStatErr
-		}
-		if !os.SameFile(opened, openedAfterRead) || !sameOptionalFileVersion(opened, openedAfterRead) ||
-			int64(len(data)) != openedAfterRead.Size() {
-			return boardVMBluetoothOptionalSnapshot{}, fmt.Errorf("optional input changed during bounded read")
-		}
-		if len(data) > boardVMBluetoothOptionalInputLimit {
-			return boardVMBluetoothOptionalSnapshot{}, fmt.Errorf("optional input exceeds %d bytes", boardVMBluetoothOptionalInputLimit)
-		}
-		after, err := os.Lstat(current)
-		if err != nil {
-			return boardVMBluetoothOptionalSnapshot{}, err
-		}
-		if after.Mode()&os.ModeSymlink != 0 || !os.SameFile(info, after) || !sameOptionalFileVersion(info, after) {
-			return boardVMBluetoothOptionalSnapshot{}, fmt.Errorf("optional input identity changed during bounded read")
-		}
-		return boardVMBluetoothOptionalSnapshot{
-			present: true, info: after, mode: after.Mode(), size: int64(len(data)), digest: sha256.Sum256(data),
-		}, nil
+	current := filepath.Join(root, clean)
+	parent := filepath.Dir(current)
+	if err := hasher.ValidateUnlinkedComponents(root, parent); err != nil {
+		return boardVMBluetoothOptionalSnapshot{}, fmt.Errorf("optional input ancestor is unavailable or linked")
 	}
-	return boardVMBluetoothOptionalSnapshot{}, fmt.Errorf("optional path traversal failed")
+	info, err := os.Lstat(current)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			if ancestorErr := hasher.ValidateUnlinkedComponents(root, parent); ancestorErr != nil {
+				return boardVMBluetoothOptionalSnapshot{}, fmt.Errorf("optional input ancestor is unavailable")
+			}
+			return boardVMBluetoothOptionalSnapshot{}, nil
+		}
+		return boardVMBluetoothOptionalSnapshot{}, err
+	}
+	if err := hasher.ValidateUnlinkedComponents(root, current); err != nil {
+		return boardVMBluetoothOptionalSnapshot{}, fmt.Errorf("optional input path is linked or unavailable")
+	}
+	if !info.Mode().IsRegular() {
+		return boardVMBluetoothOptionalSnapshot{}, fmt.Errorf("optional input is not a regular file: %s", current)
+	}
+	if info.Size() < 0 || info.Size() > boardVMBluetoothOptionalInputLimit {
+		return boardVMBluetoothOptionalSnapshot{}, fmt.Errorf("optional input exceeds %d bytes", boardVMBluetoothOptionalInputLimit)
+	}
+	file, err := os.Open(current)
+	if err != nil {
+		return boardVMBluetoothOptionalSnapshot{}, err
+	}
+	opened, statErr := file.Stat()
+	if statErr != nil {
+		_ = file.Close()
+		return boardVMBluetoothOptionalSnapshot{}, statErr
+	}
+	if !opened.Mode().IsRegular() || !os.SameFile(info, opened) || !sameOptionalFileVersion(info, opened) {
+		_ = file.Close()
+		return boardVMBluetoothOptionalSnapshot{}, fmt.Errorf("optional input changed before bounded read")
+	}
+	data, readErr := io.ReadAll(io.LimitReader(file, boardVMBluetoothOptionalInputLimit+1))
+	openedAfterRead, descriptorStatErr := file.Stat()
+	closeErr := file.Close()
+	if readErr != nil {
+		return boardVMBluetoothOptionalSnapshot{}, readErr
+	}
+	if closeErr != nil {
+		return boardVMBluetoothOptionalSnapshot{}, closeErr
+	}
+	if descriptorStatErr != nil {
+		return boardVMBluetoothOptionalSnapshot{}, descriptorStatErr
+	}
+	if !os.SameFile(opened, openedAfterRead) || !sameOptionalFileVersion(opened, openedAfterRead) ||
+		int64(len(data)) != openedAfterRead.Size() {
+		return boardVMBluetoothOptionalSnapshot{}, fmt.Errorf("optional input changed during bounded read")
+	}
+	if len(data) > boardVMBluetoothOptionalInputLimit {
+		return boardVMBluetoothOptionalSnapshot{}, fmt.Errorf("optional input exceeds %d bytes", boardVMBluetoothOptionalInputLimit)
+	}
+	after, err := os.Lstat(current)
+	if err != nil {
+		return boardVMBluetoothOptionalSnapshot{}, err
+	}
+	if !os.SameFile(info, after) || !sameOptionalFileVersion(info, after) {
+		return boardVMBluetoothOptionalSnapshot{}, fmt.Errorf("optional input identity changed during bounded read")
+	}
+	return boardVMBluetoothOptionalSnapshot{
+		present: true, info: after, mode: after.Mode(), size: int64(len(data)), digest: sha256.Sum256(data), content: data,
+	}, nil
 }
 
 func sameOptionalFileVersion(before, after os.FileInfo) bool {

@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	directedgraph "github.com/adhithyan15/coding-adventures/code/packages/go/directed-graph"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
@@ -44,6 +45,24 @@ type sourceCollectionFixture struct {
 			} `json:"files"`
 		} `json:"result"`
 	} `json:"expected"`
+}
+
+type windowsReparseFileInfo struct{ attributes uint32 }
+
+func (windowsReparseFileInfo) Name() string       { return "reparse" }
+func (windowsReparseFileInfo) Size() int64        { return 0 }
+func (windowsReparseFileInfo) Mode() os.FileMode  { return 0 }
+func (windowsReparseFileInfo) ModTime() time.Time { return time.Time{} }
+func (windowsReparseFileInfo) IsDir() bool        { return false }
+func (f windowsReparseFileInfo) Sys() any         { return struct{ FileAttributes uint32 }{f.attributes} }
+
+func TestWindowsReparsePointAttributeIsRecognized(t *testing.T) {
+	if !hasWindowsReparsePoint(windowsReparseFileInfo{attributes: 0x400}) {
+		t.Fatal("FILE_ATTRIBUTE_REPARSE_POINT was not recognized")
+	}
+	if hasWindowsReparsePoint(windowsReparseFileInfo{attributes: 0x20}) {
+		t.Fatal("ordinary Windows file attribute was treated as a reparse point")
+	}
 }
 
 type hashingCacheFixture struct {
@@ -1252,6 +1271,60 @@ func TestBoundedRepositoryFileInputEnforcesRegisteredSizeLimit(t *testing.T) {
 	}
 	if _, err := HashPackageWithRepositoryInputsBounded(pkg, root, []string{input}, limits); err == nil {
 		t.Fatal("oversized optional repository input was accepted")
+	}
+}
+
+func TestBoundedMemoryRepositoryFileUsesAdmittedBytesAndLimit(t *testing.T) {
+	root := t.TempDir()
+	pkgPath := filepath.Join(root, "code/packages/rust/demo")
+	if err := os.MkdirAll(filepath.Join(pkgPath, "src"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, contents := range map[string]string{
+		"Cargo.toml": "[package]\nname='demo'\n",
+		"BUILD":      "echo test\n",
+		"src/lib.rs": "pub fn f() {}\n",
+	} {
+		if err := os.WriteFile(filepath.Join(pkgPath, filepath.FromSlash(name)), []byte(contents), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	input := "code/packages/rust/optional.toml"
+	path := filepath.Join(root, filepath.FromSlash(input))
+	if err := os.WriteFile(path, []byte("admitted A"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pkg := discovery.Package{Name: "rust/demo", Language: "rust", Path: pkgPath}
+	inputs := []string{input}
+	limits := map[string]int64{input: 16}
+	hashAdmitted := func(content string) (string, error) {
+		return HashPackageWithRepositoryInputsBoundedAndMemoryFiles(
+			pkg, root, inputs, limits, map[string][]byte{input: []byte(content)},
+		)
+	}
+	baseline, err := hashAdmitted("admitted A")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("replacement B"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stillAdmitted, err := hashAdmitted("admitted A")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stillAdmitted != baseline {
+		t.Fatal("memory-framed repository input changed when the live path changed")
+	}
+	replacement, err := hashAdmitted("replacement B")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if replacement == baseline {
+		t.Fatal("different admitted bytes did not change the package hash")
+	}
+	if _, err := hashAdmitted(strings.Repeat("x", 17)); err == nil {
+		t.Fatal("oversized immutable repository input was accepted")
 	}
 }
 

@@ -13,6 +13,7 @@ import (
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/hasher"
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/plan"
 )
 
 func TestBoardVMBluetoothControlInputsSelectAndHashExactConsumers(t *testing.T) {
@@ -72,6 +73,14 @@ func TestBoardVMBluetoothControlInputsSelectAndHashExactConsumers(t *testing.T) 
 	if err := os.MkdirAll(packagePath, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	for relative, contents := range map[string]string{
+		"BUILD":      "echo BLE graph fixture\n",
+		"Cargo.toml": "[package]\nname='board-vm-bluetooth'\nversion='0.1.0'\n",
+	} {
+		if err := os.WriteFile(filepath.Join(packagePath, filepath.FromSlash(relative)), []byte(contents), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	graph, err := buildKilnLegacyGraph([]discovery.Package{{
 		Name: "rust/board-vm-bluetooth", Language: "rust", Path: packagePath,
 	}}, root)
@@ -97,7 +106,15 @@ func TestBoardVMBluetoothControlInputsSelectAndHashExactConsumers(t *testing.T) 
 			exportedBluetooth = pkg.RepoInputs
 		}
 	}
-	wantExport := slices.Clone(boardVMBluetoothWriteControlRoutePaths)
+	wantExport := []string{
+		".cargo/config", ".cargo/config.toml",
+		"code/packages/rust/.cargo/config", "code/packages/rust/.cargo/config.toml",
+		"code/packages/rust/Cargo.lock", "code/packages/rust/Cargo.toml",
+		"code/packages/rust/board-vm-bluetooth/BUILD",
+		"code/scripts/board_vm_bluetooth_write_controls.py",
+		"code/scripts/tests/test_board_vm_bluetooth_write_controls.py",
+		"code/scripts/warrant_negctl.py", "rust-toolchain", "rust-toolchain.toml",
+	}
 	slices.Sort(wantExport)
 	if !reflect.DeepEqual(exportedBluetooth, wantExport) {
 		t.Fatalf("serialized Bluetooth repo_inputs = %v, want %v", exportedBluetooth, wantExport)
@@ -108,6 +125,41 @@ func TestBoardVMBluetoothControlInputsSelectAndHashExactConsumers(t *testing.T) 
 			slices.Sort(want)
 			if !reflect.DeepEqual(pkg.RepoInputs, want) {
 				t.Fatalf("exported Bluetooth repo_inputs = %v, want %v", pkg.RepoInputs, boardVMBluetoothWriteControlRoutePaths)
+			}
+			for _, input := range boardVMBluetoothWriteControlPaths {
+				if strings.HasSuffix(input, "/BUILD") {
+					continue
+				}
+				path := filepath.Join(root, filepath.FromSlash(input))
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte("required graph fixture\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			graphPath := filepath.Join(root, "actual-export.json")
+			if err := os.WriteFile(graphPath, exported, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			goPath, err := exec.LookPath("go")
+			if err != nil {
+				t.Skip("Go executable is unavailable for strict Kiln consumer test")
+			}
+			_, sourceFile, _, ok := runtime.Caller(0)
+			if !ok {
+				t.Fatal("locate build-tool test source")
+			}
+			repositoryRoot := filepath.Clean(filepath.Join(filepath.Dir(sourceFile), "../../../.."))
+			kilnRoot := filepath.Join(repositoryRoot, "code", "programs", "go", "kiln")
+			command := exec.Command(goPath, "run", "./internal/legacy/testdata/verify_export/main.go", graphPath, root)
+			command.Dir = kilnRoot
+			output, err := command.CombinedOutput()
+			if err != nil {
+				t.Fatalf("strict Kiln graph parse/BuildPlan rejected actual exporter bytes: %v\n%s", err, output)
+			}
+			if len(strings.TrimSpace(string(output))) != 64 {
+				t.Fatalf("strict Kiln consumer did not return a package key: %q", output)
 			}
 			return
 		}
@@ -163,7 +215,7 @@ func TestBoardVMBluetoothOptionalPathsSelectCommittedAddsChangesAndDeletes(t *te
 	runGit("commit", "-qm", "add refusal input")
 	assertBLESelected()
 	base = strings.TrimSpace(runGit("rev-parse", "HEAD"))
-	if err := os.WriteFile(leaf, []byte("changed\n"), 0o644); err != nil {
+	if err := os.WriteFile(leaf, []byte("[build]\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	runGit("add", filepath.ToSlash(boardVMBluetoothOptionalRefusalPaths[0]))
@@ -188,6 +240,147 @@ func TestBoardVMBluetoothOptionalPathsSelectCommittedAddsChangesAndDeletes(t *te
 	runGit("rm", "-q", "rust-toolchain/child")
 	runGit("commit", "-qm", "remove refusal directory child")
 	assertBLESelected()
+}
+
+func TestBoardVMBluetoothOptionalChangesReachEmittedAndReloadedPlans(t *testing.T) {
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git executable is unavailable")
+	}
+	root := t.TempDir()
+	packageRoot := filepath.Join(root, "code", "packages", "rust", "board-vm-bluetooth")
+	if err := os.MkdirAll(packageRoot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for relative, contents := range map[string]string{
+		"BUILD":      "echo BLE plan fixture\n",
+		"Cargo.toml": "[package]\nname='board-vm-bluetooth'\nversion='0.1.0'\n",
+		"src/lib.rs": "pub fn plan_fixture() {}\n",
+	} {
+		path := filepath.Join(packageRoot, filepath.FromSlash(relative))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(contents), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, input := range boardVMBluetoothWriteControlPaths {
+		if input == "code/packages/rust/board-vm-bluetooth/BUILD" || input == "code/packages/rust/board-vm-bluetooth/Cargo.toml" {
+			continue
+		}
+		path := filepath.Join(root, filepath.FromSlash(input))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		contents := "# mandatory BLE plan input\n"
+		if input == "code/packages/rust/Cargo.toml" {
+			contents = "[workspace]\nresolver='2'\nmembers=['board-vm-bluetooth']\n"
+		} else if input == "code/packages/rust/Cargo.lock" {
+			contents = "version = 4\n"
+		}
+		if err := os.WriteFile(path, []byte(contents), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runGit := func(args ...string) string {
+		t.Helper()
+		command := exec.Command(git, args...)
+		command.Dir = root
+		output, err := command.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v failed: %v\n%s", args, err, output)
+		}
+		return string(output)
+	}
+	runGit("init", "-q")
+	runGit("config", "user.name", "BLE plan test")
+	runGit("config", "user.email", "ble-plan@example.invalid")
+	runGit("add", ".")
+	runGit("commit", "-qm", "plan baseline")
+	base := strings.TrimSpace(runGit("rev-parse", "HEAD"))
+	commit := func(message string) {
+		t.Helper()
+		runGit("add", "-A")
+		runGit("commit", "-qm", message)
+	}
+	planForCurrentDiff := func(wantSelected bool, label string) {
+		t.Helper()
+		planPath := filepath.Join(root, label+"-plan.json")
+		output := runBuildToolPlanProcess(t,
+			"-root", root, "-language", "rust", "-diff-base", base,
+			"-ci-gates=", "-validate-build-files=false", "-emit-plan", planPath,
+		)
+		builtPlan, err := plan.Read(planPath)
+		if err != nil {
+			t.Fatalf("read emitted plan for %s: %v; output=%s", label, err, output)
+		}
+		selected := slices.Contains(builtPlan.AffectedPackages, "rust/board-vm-bluetooth")
+		if selected != wantSelected {
+			t.Fatalf("emitted plan selection for %s = %v, want %v; affected=%v output=%s", label, selected, wantSelected, builtPlan.AffectedPackages, output)
+		}
+		if wantSelected {
+			args := []string{
+				"-root", root, "-language", "rust", "-plan-file", planPath,
+				"-ci-gates=", "-validate-build-files=false", "-dry-run",
+			}
+			encoded, err := json.Marshal(args)
+			if err != nil {
+				t.Fatal(err)
+			}
+			command := exec.Command(os.Args[0], "-test.run=^TestBuildToolPlanProcessHelper$")
+			command.Env = append(os.Environ(), planProcessArgsEnv+"="+string(encoded))
+			replayBytes, replayErr := command.CombinedOutput()
+			replay := string(replayBytes)
+			if !strings.Contains(replay, "Loaded plan:") || !strings.Contains(replay, "rust/board-vm-bluetooth") {
+				t.Fatalf("reloaded plan omitted BLE affected package for %s: %s", label, replay)
+			}
+			if label == "directory-child" {
+				if replayErr == nil || !strings.Contains(replay, "HASH_PACKAGE_FAILED") {
+					t.Fatalf("reloaded directory refusal should be selected then rejected by hashing: err=%v output=%s", replayErr, replay)
+				}
+			} else if replayErr != nil {
+				t.Fatalf("reloaded plan failed for %s: %v\n%s", label, replayErr, replay)
+			}
+		}
+	}
+
+	leaf := filepath.Join(root, filepath.FromSlash(boardVMBluetoothOptionalRefusalPaths[0]))
+	if err := os.MkdirAll(filepath.Dir(leaf), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(leaf, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	commit("add optional refusal file")
+	planForCurrentDiff(true, "optional-add")
+	base = strings.TrimSpace(runGit("rev-parse", "HEAD"))
+	if err := os.WriteFile(leaf, []byte("[build]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	commit("change optional refusal file")
+	planForCurrentDiff(true, "optional-change")
+	base = strings.TrimSpace(runGit("rev-parse", "HEAD"))
+	near := filepath.Join(root, ".cargo", "config.bak")
+	if err := os.WriteFile(near, []byte("lookalike\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	commit("add lookalike")
+	planForCurrentDiff(false, "near-match")
+	base = strings.TrimSpace(runGit("rev-parse", "HEAD"))
+	runGit("rm", "-q", filepath.ToSlash(boardVMBluetoothOptionalRefusalPaths[0]))
+	commit("delete optional refusal file")
+	planForCurrentDiff(true, "optional-delete")
+	base = strings.TrimSpace(runGit("rev-parse", "HEAD"))
+	directoryChild := filepath.Join(root, "rust-toolchain", "child")
+	if err := os.MkdirAll(filepath.Dir(directoryChild), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(directoryChild, []byte("directory input\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	commit("add directory refusal descendant")
+	planForCurrentDiff(true, "directory-child")
 }
 
 func TestBoardVMBluetoothInputsChangeActualPackageHash(t *testing.T) {
@@ -312,6 +505,23 @@ func TestBoardVMBluetoothOptionalInputTypeAndSymlinkRefusals(t *testing.T) {
 	}
 }
 
+func TestBoardVMBluetoothOptionalPathRequiresItsAncestors(t *testing.T) {
+	root := t.TempDir()
+	if _, err := snapshotOneBoardVMBluetoothOptionalInput(root, ".cargo/config"); err == nil {
+		t.Fatal("missing optional-input ancestor was treated as an absent leaf")
+	}
+	if err := os.Mkdir(filepath.Join(root, ".cargo"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	state, err := snapshotOneBoardVMBluetoothOptionalInput(root, ".cargo/config")
+	if err != nil {
+		t.Fatalf("missing optional leaf with existing ancestors: %v", err)
+	}
+	if state.present {
+		t.Fatal("missing optional leaf was treated as present")
+	}
+}
+
 func TestBoardVMBluetoothOptionalSnapshotRejectsSymlinkedAncestor(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("symlink creation may require elevated privileges on Windows")
@@ -336,8 +546,8 @@ func TestBoardVMBluetoothOptionalMembershipChangeDuringHashRefuses(t *testing.T)
 	packageRoot := filepath.Join(root, "code", "packages", "rust", "board-vm-bluetooth")
 	pkg := discovery.Package{Name: "rust/board-vm-bluetooth", Language: "rust", Path: packageRoot}
 	path := filepath.Join(root, filepath.FromSlash(boardVMBluetoothOptionalRefusalPaths[3]))
-	mutatingHash := func(pkg discovery.Package, repoRoot string, inputs []string, limits map[string]int64) (string, error) {
-		value, err := hasher.HashPackageWithRepositoryInputsBounded(pkg, repoRoot, inputs, limits)
+	mutatingHash := func(pkg discovery.Package, repoRoot string, inputs []string, limits map[string]int64, contents map[string][]byte) (string, error) {
+		value, err := hasher.HashPackageWithRepositoryInputsBoundedAndMemoryFiles(pkg, repoRoot, inputs, limits, contents)
 		if err == nil {
 			err = os.WriteFile(path, []byte("appeared during hash"), 0o644)
 		}
@@ -345,6 +555,55 @@ func TestBoardVMBluetoothOptionalMembershipChangeDuringHashRefuses(t *testing.T)
 	}
 	if _, err := hashBoardVMBluetoothWithOptionalRefusals(pkg, root, mutatingHash); err == nil {
 		t.Fatal("optional input appearing during package hashing was accepted")
+	}
+}
+
+func TestBoardVMBluetoothOptionalHashUsesAdmittedBytesDuringSwapAndRestore(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("atomic same-path replacement behavior is exercised on Unix")
+	}
+	root := t.TempDir()
+	ensureBoardVMBluetoothFixturePackage(t, root)
+	optionalPath := boardVMBluetoothOptionalRefusalPaths[0]
+	path := filepath.Join(root, filepath.FromSlash(optionalPath))
+	if err := os.WriteFile(path, []byte("admitted A\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	packageRoot := filepath.Join(root, "code", "packages", "rust", "board-vm-bluetooth")
+	pkg := discovery.Package{Name: "rust/board-vm-bluetooth", Language: "rust", Path: packageRoot}
+	actualHash := func(pkg discovery.Package, repoRoot string, inputs []string, limits map[string]int64, contents map[string][]byte) (string, error) {
+		return hasher.HashPackageWithRepositoryInputsBoundedAndMemoryFiles(pkg, repoRoot, inputs, limits, contents)
+	}
+	want, err := hashBoardVMBluetoothWithOptionalRefusals(pkg, root, actualHash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mutatingHash := func(pkg discovery.Package, repoRoot string, inputs []string, limits map[string]int64, contents map[string][]byte) (string, error) {
+		admitted := filepath.Join(filepath.Dir(path), "config.admitted")
+		if err := os.Rename(path, admitted); err != nil {
+			return "", err
+		}
+		if err := os.WriteFile(path, []byte("replacement B\n"), 0o644); err != nil {
+			_ = os.Rename(admitted, path)
+			return "", err
+		}
+		value, hashErr := actualHash(pkg, repoRoot, inputs, limits, contents)
+		_ = os.Remove(path)
+		restoreErr := os.Rename(admitted, path)
+		if hashErr != nil {
+			return "", hashErr
+		}
+		if restoreErr != nil {
+			return "", restoreErr
+		}
+		return value, nil
+	}
+	got, err := hashBoardVMBluetoothWithOptionalRefusals(pkg, root, mutatingHash)
+	if err != nil {
+		t.Fatalf("hashing immutable admitted bytes should remain bound to A after restoring A: %v", err)
+	}
+	if got != want {
+		t.Fatalf("hash during A→B→A path swap = %s, want admitted A hash %s", got, want)
 	}
 }
 

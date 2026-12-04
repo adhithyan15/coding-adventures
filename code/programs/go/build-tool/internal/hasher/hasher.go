@@ -392,6 +392,14 @@ func ensureUnlinkedComponents(root, path string) error {
 	return nil
 }
 
+// ValidateUnlinkedComponents checks an existing path and every component from
+// root through path without following links or Windows reparse points. It is
+// exposed so callers that snapshot inputs before hashing can apply the same
+// boundary before their first filesystem read.
+func ValidateUnlinkedComponents(root, path string) error {
+	return ensureUnlinkedComponents(root, path)
+}
+
 func writeFileFrame(hash io.Writer, packageRoot, root, path string) error {
 	relative, err := portableRelativePath(root, path)
 	if err != nil {
@@ -547,7 +555,21 @@ func HashPackageWithRepositoryInputsBounded(
 	repositoryInputs []string,
 	fileByteLimits map[string]int64,
 ) (string, error) {
-	return HashPackageWithRepositoryInputsAndTreesBounded(pkg, repoRoot, repositoryInputs, nil, fileByteLimits)
+	return HashPackageWithRepositoryInputsAndTreesBoundedAndMemoryFiles(pkg, repoRoot, repositoryInputs, nil, fileByteLimits, nil)
+}
+
+// HashPackageWithRepositoryInputsBoundedAndMemoryFiles hashes bounded files
+// from their already admitted immutable bytes. It still frames each file under
+// its repository-relative path; callers must verify path identity/content
+// before and after this operation.
+func HashPackageWithRepositoryInputsBoundedAndMemoryFiles(
+	pkg discovery.Package,
+	repoRoot string,
+	repositoryInputs []string,
+	fileByteLimits map[string]int64,
+	immutableFiles map[string][]byte,
+) (string, error) {
+	return HashPackageWithRepositoryInputsAndTreesBoundedAndMemoryFiles(pkg, repoRoot, repositoryInputs, nil, fileByteLimits, immutableFiles)
 }
 
 // HashPackageWithRepositoryInputsAndTrees adds separately registered file and
@@ -571,6 +593,19 @@ func HashPackageWithRepositoryInputsAndTreesBounded(
 	repositoryFiles []string,
 	repositoryTrees []string,
 	fileByteLimits map[string]int64,
+) (string, error) {
+	return HashPackageWithRepositoryInputsAndTreesBoundedAndMemoryFiles(pkg, repoRoot, repositoryFiles, repositoryTrees, fileByteLimits, nil)
+}
+
+// HashPackageWithRepositoryInputsAndTreesBoundedAndMemoryFiles is the bounded
+// tree-aware form that can frame selected files from caller-admitted bytes.
+func HashPackageWithRepositoryInputsAndTreesBoundedAndMemoryFiles(
+	pkg discovery.Package,
+	repoRoot string,
+	repositoryFiles []string,
+	repositoryTrees []string,
+	fileByteLimits map[string]int64,
+	immutableFiles map[string][]byte,
 ) (string, error) {
 	var (
 		files []string
@@ -596,7 +631,7 @@ func HashPackageWithRepositoryInputsAndTreesBounded(
 			return "", fmt.Errorf("source input is not stable")
 		}
 	}
-	if len(repositoryFiles)+len(repositoryTrees) > 0 {
+	if len(repositoryFiles)+len(repositoryTrees)+len(immutableFiles) > 0 {
 		if repoRoot == "" {
 			return "", fmt.Errorf("repository input root is required")
 		}
@@ -606,19 +641,31 @@ func HashPackageWithRepositoryInputsAndTreesBounded(
 				return "", fmt.Errorf("repository file input %q has an invalid byte limit", input)
 			}
 		}
+		for input := range immutableFiles {
+			if _, bounded := fileByteLimits[input]; !bounded {
+				return "", fmt.Errorf("immutable repository input %q has no byte limit", input)
+			}
+		}
 		for _, input := range repositoryFiles {
 			if err := validateRepositoryInputPath(input, seen); err != nil {
 				return "", err
 			}
 			repositoryPath := filepath.Join(repoRoot, filepath.FromSlash(input))
-			if err := ensureUnlinkedComponents(repoRoot, repositoryPath); err != nil {
-				return "", fmt.Errorf("repository file input is not stable")
-			}
 			var frameErr error
-			if limit, bounded := fileByteLimits[input]; bounded {
-				frameErr = writeFileFrameBounded(hash, packageRoot, repoRoot, repositoryPath, limit)
+			if content, immutable := immutableFiles[input]; immutable {
+				if int64(len(content)) > fileByteLimits[input] {
+					return "", fmt.Errorf("immutable repository input exceeds its byte limit")
+				}
+				frameErr = writeFileFrameBytes(hash, packageRoot, repoRoot, repositoryPath, content)
 			} else {
-				frameErr = writeFileFrame(hash, packageRoot, repoRoot, repositoryPath)
+				if err := ensureUnlinkedComponents(repoRoot, repositoryPath); err != nil {
+					return "", fmt.Errorf("repository file input is not stable")
+				}
+				if limit, bounded := fileByteLimits[input]; bounded {
+					frameErr = writeFileFrameBounded(hash, packageRoot, repoRoot, repositoryPath, limit)
+				} else {
+					frameErr = writeFileFrame(hash, packageRoot, repoRoot, repositoryPath)
+				}
 			}
 			if frameErr != nil {
 				return "", fmt.Errorf("repository file input is not a stable regular file")
@@ -627,6 +674,11 @@ func HashPackageWithRepositoryInputsAndTreesBounded(
 		for input := range fileByteLimits {
 			if _, ok := seen[input]; !ok {
 				return "", fmt.Errorf("bounded repository input %q is not in the declared file list", input)
+			}
+		}
+		for input := range immutableFiles {
+			if _, ok := seen[input]; !ok {
+				return "", fmt.Errorf("immutable repository input %q is not in the declared file list", input)
 			}
 		}
 		for _, input := range repositoryTrees {
@@ -639,6 +691,29 @@ func HashPackageWithRepositoryInputsAndTreesBounded(
 		}
 	}
 	return hex.EncodeToString(hash.Sum(nil)), nil
+}
+
+func writeFileFrameBytes(hash io.Writer, packageRoot, root, path string, content []byte) error {
+	relative, err := portableRelativePath(root, path)
+	if err != nil {
+		return err
+	}
+	repositoryPath := packageRoot + "/" + relative
+	if err := validateRepositoryPath(repositoryPath); err != nil {
+		return err
+	}
+	pathBytes := []byte(repositoryPath)
+	if err := binary.Write(hash, binary.BigEndian, uint64(len(pathBytes))); err != nil {
+		return err
+	}
+	if _, err := hash.Write(pathBytes); err != nil {
+		return err
+	}
+	if err := binary.Write(hash, binary.BigEndian, uint64(len(content))); err != nil {
+		return err
+	}
+	_, err = hash.Write(content)
+	return err
 }
 
 func writeFileFrameBounded(hash io.Writer, packageRoot, root, path string, maxFileBytes int64) error {
