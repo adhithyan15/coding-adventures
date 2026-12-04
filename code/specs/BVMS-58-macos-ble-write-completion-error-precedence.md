@@ -376,6 +376,11 @@ the cache can skip its controller; once selected, the controller stops before
 Cargo with a specific receipt. Do not silently ignore it or treat it as a
 supported Cargo configuration.
 
+Only `os.ErrNotExist` for the optional leaf itself means absent. A missing
+ancestor, unreadable ancestor, or non-directory ancestor is an inspection
+failure and must refuse; mandatory sibling configuration files do not replace
+this explicit check.
+
 The optional-file snapshot is an admission boundary for the bytes actually
 hashed. Bind the bounded frame read to the admitted file identity and digest;
 a second path snapshot alone is insufficient because a path may name different
@@ -387,8 +392,8 @@ including Windows reparse-point attributes, before the first optional-file
 open; checking only `ModeSymlink` is insufficient on Windows.
 
 Test the actual dispatcher and pre-cache routes for absent, empty, populated,
-and removed optional files; committed add/change/delete selection; saved-plan
-affected-set selection and exported Kiln routing; language unions and
+and removed optional files; committed add/change/delete selection; emitted
+and reloaded build-plan affected sets; language unions and
 non-consumer/near-match paths; and symlink, type, read, and concurrent
 membership failures. Include a deterministic swap-and-restore during the
 actual bounded hash dispatch: admit file A, make the bounded frame open/read
@@ -400,6 +405,12 @@ change-selection guarantee to committed old/new Git changes. Git diff does
 not discover untracked files: CI must use a clean committed snapshot, and a
 local build that needs untracked optional inputs must use `--force`. Do not
 claim automatic untracked-file selection.
+
+The graph wire test must use the real build-tool exporter output and pass
+those exact bytes through Kiln's strict `kiln-legacy-graph/1` parser and plan
+builder. Pin the expected route independently as the four exact optional names
+alongside the existing eight mandatory paths; deriving the test expectation
+from the production route slice would let an omitted path pass both sides.
 
 Before metadata or compilation, run the pinned `rustc -vV` once and record its
 reported host. Record exact `cargo` and `rustc` executable paths and versions
