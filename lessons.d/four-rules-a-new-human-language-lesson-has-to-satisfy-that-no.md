@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # Four rules a new human-language lesson has to satisfy that no single gate names
 
 Authoring seven review lessons hit all four in one pass, each from a different

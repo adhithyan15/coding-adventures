@@ -1,3 +1,7 @@
+---
+category: Cross-platform & Windows BUILD_windows
+---
+
 # Resolve repository toolchain executables before chaining validation
 
 On a fresh PowerShell process, the Python package validation command assumed

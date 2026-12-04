@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # A brand-new `concept_tag` fails CI even with perfect content — register it in `concepts/taxonomy.json` first
 
 Adding lessons with a fresh `concept_tag` (e.g. `COURTESY-SORRY`, introducing a new

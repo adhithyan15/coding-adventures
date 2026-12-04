@@ -1,3 +1,7 @@
+---
+category: Testing & coverage
+---
+
 # Windows Ruby oracle stdout needs binary mode for LF byte comparisons
 category: Testing & coverage
 
