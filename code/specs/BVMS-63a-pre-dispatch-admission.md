@@ -1,6 +1,6 @@
 # BVMS-63a: Opt-in pre-dispatch admission for the local TCP board
 
-**Status:** Stage 1 design proposal; implementation is held for independent design review.
+**Status:** Stage 1 API is implemented; endpoint error-path tests and exact-head qualification are in progress. This specification does not claim a server or event observer.
 **Issue:** #20933, stage 1.
 **Base:** `origin/main` at `2ef9b56e107e70552039eb99b3faaebbc9765865`.
 
