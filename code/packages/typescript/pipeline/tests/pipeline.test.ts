@@ -15,7 +15,7 @@
  * 5. **TestStageDataclasses** — Verify the structure of stage interfaces.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 
 import {
   Pipeline,

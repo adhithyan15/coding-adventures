@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "@coding-adventures/test-bootstrap";
 import {
   VERSION,
   PaintVM,
@@ -85,7 +85,7 @@ describe("register()", () => {
   it("throws DuplicateHandlerError on double registration", () => {
     const vm = new PaintVM<TestCtx>(vi.fn());
     vm.register("rect", vi.fn());
-    expect(() => vm.register("rect", vi.fn())).toThrowError(
+    expect(() => vm.register("rect", vi.fn())).toThrow(
       DuplicateHandlerError,
     );
   });
@@ -124,7 +124,7 @@ describe("dispatch()", () => {
   it("throws UnknownInstructionError for unregistered kind", () => {
     const vm = new PaintVM<TestCtx>(vi.fn());
     const instr: PaintInstruction = paintRect(0, 0, 10, 10);
-    expect(() => vm.dispatch(instr, [])).toThrowError(UnknownInstructionError);
+    expect(() => vm.dispatch(instr, [])).toThrow(UnknownInstructionError);
   });
 
   it("UnknownInstructionError carries the kind", () => {
@@ -167,7 +167,7 @@ describe("execute()", () => {
     const log: TestCtx = [];
     const scene = paintScene(100, 50, "#f0f0f0", [paintRect(0, 0, 10, 10)]);
     vm.execute(scene, log);
-    expect(clear).toHaveBeenCalledWith(log, "#f0f0f0", 100, 50);
+    expect(clear.mock.calls).toEqual([[log, "#f0f0f0", 100, 50]]);
     expect(log[0]).toBe("clear:#f0f0f0");
   });
 
@@ -199,7 +199,7 @@ describe("execute()", () => {
     const { vm } = makeVM();
     expect(() =>
       vm.execute(paintScene(100, 100, "#fff", []), null as unknown as TestCtx),
-    ).toThrowError(NullContextError);
+    ).toThrow(NullContextError);
   });
 
   it("recurses into group children via handler", () => {
@@ -244,7 +244,7 @@ describe("execute()", () => {
   it("throws UnknownInstructionError for an unregistered kind in the scene", () => {
     const vm = new PaintVM<TestCtx>(vi.fn());
     const scene = paintScene(100, 100, "#fff", [paintRect(0, 0, 10, 10)]);
-    expect(() => vm.execute(scene, [])).toThrowError(UnknownInstructionError);
+    expect(() => vm.execute(scene, [])).toThrow(UnknownInstructionError);
   });
 });
 
@@ -311,7 +311,7 @@ describe("patch()", () => {
     ]);
     const updateCalled = vi.fn();
     vm.patch(old, next, log, { onUpdate: updateCalled });
-    expect(updateCalled).not.toHaveBeenCalled();
+    expect(updateCalled.mock.calls).toHaveLength(0);
   });
 
   it("calls onInsert for new instructions at positions beyond old length", () => {
@@ -334,7 +334,7 @@ describe("patch()", () => {
     const scene = paintScene(100, 100, "#fff", []);
     expect(() =>
       vm.patch(scene, scene, null as unknown as TestCtx),
-    ).toThrowError(NullContextError);
+    ).toThrow(NullContextError);
   });
 });
 
@@ -347,7 +347,7 @@ describe("export()", () => {
     const vm = new PaintVM<TestCtx>(vi.fn());
     expect(() =>
       vm.export(paintScene(100, 100, "#fff", [])),
-    ).toThrowError(ExportNotSupportedError);
+    ).toThrow(ExportNotSupportedError);
   });
 
   it("calls exportFn and returns PixelContainer", () => {
@@ -363,7 +363,7 @@ describe("export()", () => {
     const scene = paintScene(100, 100, "#fff", []);
     const result = vm.export(scene);
     expect(result).toBe(mockPixels);
-    expect(exportFn).toHaveBeenCalledOnce();
+    expect(exportFn.mock.calls).toHaveLength(1);
   });
 
   it("passes scale option to exportFn", () => {

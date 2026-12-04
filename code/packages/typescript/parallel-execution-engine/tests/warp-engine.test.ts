@@ -2,7 +2,7 @@
  * Tests for WarpEngine -- SIMT parallel execution (NVIDIA/ARM Mali style).
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { limm, fmul, halt, blt, nop } from "@coding-adventures/gpu-core";
 import {
   WarpEngine,
