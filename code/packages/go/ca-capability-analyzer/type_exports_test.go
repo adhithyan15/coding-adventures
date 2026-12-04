@@ -220,7 +220,7 @@ func TestExternal(t *testing.T) { fixture.Public() }
 	writeFixture(t, root, "required_capabilities.json", `{"version":1,"package":"go/export-fixture","capabilities":[{"category":"net","action":"connect","target":"192.0.2.1:80","justification":"Connect to the configured service endpoint."}],"justification":"Connect to the configured service endpoint."}`)
 	writeFixture(t, root, testManifestName, `{"version":1,"package":"go/export-fixture","capabilities":[],"justification":"Tests make no network calls."}`)
 
-	bundle := filepath.Join(t.TempDir(), "exports")
+	bundle := filepath.Join(privateTestDir(t), "exports")
 	if err := typeexports.Prepare(root, bundle, hostGoTool(), nil); err != nil {
 		t.Fatalf("prepare exact fixture exports: %v", err)
 	}
