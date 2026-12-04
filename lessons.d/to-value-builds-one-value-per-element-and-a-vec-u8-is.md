@@ -1,3 +1,7 @@
+---
+category: Rust
+---
+
 # `to_value` builds one Value per element, and a `Vec<u8>` is a lot of elements
 
 `ok_with` in the wasm facade did `serde_json::to_value(value)` before rendering

@@ -1,3 +1,7 @@
+---
+category: Testing & coverage
+---
+
 # Treat all-lane portable coverage as an end-state gate during serial rollout
 
 The aggregate DER ASN.1 coverage test intentionally requires every registered

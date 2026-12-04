@@ -1,7 +1,6 @@
 """Tests for register_file.py — Z80 register file."""
 
-import pytest
-
+from _harness import raises
 from z80_gatelevel.register_file import (
     PAIR_BC,
     PAIR_DE,
@@ -118,9 +117,9 @@ class TestRegisterFile:
 
     def test_mem_pseudo_reg_raises(self):
         rf = RegisterFile()
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             rf.read8(REG_MEM)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             rf.write8(REG_MEM, 0)
 
     def test_pair_bc(self):
@@ -155,7 +154,7 @@ class TestRegisterFile:
 
     def test_read_pair_sp_requires_sp(self):
         rf = RegisterFile()
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             rf.read16_pair(PAIR_SP)  # no sp argument
 
     def test_ix_iy(self):
@@ -177,9 +176,9 @@ class TestRegisterFile:
 
     def test_invalid_pair(self):
         rf = RegisterFile()
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             rf.read16_pair(99)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             rf.write16_pair(99, 0)
 
     def test_exchange_af(self):

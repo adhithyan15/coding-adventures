@@ -1,3 +1,7 @@
+---
+category: Python
+---
+
 # `Path.write_text(...)` without `newline=""` silently adds a byte on Windows and breaks exact-size assertions
 
 `logic-builtins`' `test_file_path_metadata_facade` asserted a Prolog `size_fileo/2`
