@@ -151,6 +151,7 @@ type helperOriginFlow struct {
 	files              map[string]*ast.File
 	infos              map[string]*types.Info
 	typedContexts      map[string]string
+	sourceKeys         map[*token.File]string
 	objects            map[types.Object]helperTokenSet
 	unknownObjects     map[types.Object]bool
 	unknownParameters  map[*directHelperParameter]bool
@@ -549,7 +550,8 @@ func (analysis *directHelperAnalysis) computeParameterValidity() {
 		changed = false
 		for _, function := range analysis.functions {
 			for _, call := range function.calls {
-				for callerOrdinal, calleeOrdinal := range call.argToParams {
+				for _, callerOrdinal := range sortedArgumentOrdinals(call.argToParams) {
+					calleeOrdinal := call.argToParams[callerOrdinal]
 					if callerOrdinal >= len(function.params) || calleeOrdinal >= len(call.callee.params) || function.params[callerOrdinal] == nil || call.callee.params[calleeOrdinal] == nil {
 						continue
 					}
@@ -563,7 +565,8 @@ func (analysis *directHelperAnalysis) computeParameterValidity() {
 	}
 	for _, function := range analysis.functions {
 		for _, call := range function.calls {
-			for argumentOrdinal, calleeOrdinal := range call.argToParams {
+			for _, argumentOrdinal := range sortedArgumentOrdinals(call.argToParams) {
+				calleeOrdinal := call.argToParams[argumentOrdinal]
 				if argumentOrdinal < 0 || calleeOrdinal < 0 || calleeOrdinal >= len(call.callee.params) || call.callee.params[calleeOrdinal] == nil || !call.callee.params[calleeOrdinal].safe {
 					function.params[argumentOrdinal].safe = false
 				}
@@ -998,6 +1001,7 @@ func buildHelperOriginFlow(scope *sourceScope, infos map[string]*types.Info) *he
 		files:             scope.files,
 		infos:             infos,
 		typedContexts:     helperTypedContextsByFile(scope, infos),
+		sourceKeys:        helperPhysicalSourceKeys(scope),
 		objects:           make(map[types.Object]helperTokenSet),
 		unknownObjects:    make(map[types.Object]bool),
 		unknownParameters: make(map[*directHelperParameter]bool),
@@ -1273,8 +1277,13 @@ func buildHelperOriginFlow(scope *sourceScope, infos map[string]*types.Info) *he
 						candidate[tokenValue] = struct{}{}
 					}
 				}
-				if valid && len(candidate) > 0 && flow.mergeTokens(object, candidate) {
-					changed = true
+				if valid && len(candidate) > 0 {
+					if flow.mergeTokens(object, candidate) {
+						changed = true
+					}
+					if flow.budgetExceeded {
+						return
+					}
 				}
 				if valid && len(candidate) > 0 {
 					if call, ok := expressions[0].(*ast.CallExpr); ok && flow.callsiteByCall[call] != nil && flow.resultSafe[call] {
@@ -1292,7 +1301,8 @@ func buildHelperOriginFlow(scope *sourceScope, infos map[string]*types.Info) *he
 				if flow.budgetExceeded {
 					return
 				}
-				for argumentOrdinal, parameterOrdinal := range callSite.argToParams {
+				for _, argumentOrdinal := range sortedArgumentOrdinals(callSite.argToParams) {
+					parameterOrdinal := callSite.argToParams[argumentOrdinal]
 					if parameterOrdinal >= len(callSite.callee.params) || callSite.callee.params[parameterOrdinal] == nil || !callSite.callee.params[parameterOrdinal].safe || argumentOrdinal >= len(callSite.call.Args) {
 						continue
 					}
@@ -1308,6 +1318,9 @@ func buildHelperOriginFlow(scope *sourceScope, infos map[string]*types.Info) *he
 					if flow.mergeTokens(parameter.object, tokens) {
 						changed = true
 					}
+					if flow.budgetExceeded {
+						return
+					}
 					for tokenValue := range tokens {
 						depth := flow.depthForExpr(callSite.call.Args[argumentOrdinal], info, tokenValue, scope.name, callSite.file) + 1
 						if flow.setForwardingDepth(parameter.object, tokenValue, depth) {
@@ -1321,6 +1334,9 @@ func buildHelperOriginFlow(scope *sourceScope, infos map[string]*types.Info) *he
 				if flow.propagateHelperReturns(callSite) {
 					changed = true
 				}
+				if flow.budgetExceeded {
+					return
+				}
 			}
 			if !changed {
 				break
@@ -1328,12 +1344,16 @@ func buildHelperOriginFlow(scope *sourceScope, infos map[string]*types.Info) *he
 		}
 	}
 	transferKnownOrigins()
+	if flow.budgetExceeded {
+		return flow
+	}
 	// Any unrecognized actual makes the formal unknown for the whole scope,
 	// even when another callsite supplies a known acquisition. Recompute from
 	// the source acquisitions with those formals blocked so no transient token
 	// can discharge a nested helper edge.
 	for _, callSite := range analysis.callSites {
-		for argumentOrdinal, parameterOrdinal := range callSite.argToParams {
+		for _, argumentOrdinal := range sortedArgumentOrdinals(callSite.argToParams) {
+			parameterOrdinal := callSite.argToParams[argumentOrdinal]
 			if argumentOrdinal >= len(callSite.call.Args) || parameterOrdinal >= len(callSite.callee.params) || callSite.callee.params[parameterOrdinal] == nil {
 				continue
 			}
@@ -1345,7 +1365,8 @@ func buildHelperOriginFlow(scope *sourceScope, infos map[string]*types.Info) *he
 	for changed := true; changed; {
 		changed = false
 		for _, callSite := range analysis.callSites {
-			for argumentOrdinal, parameterOrdinal := range callSite.argToParams {
+			for _, argumentOrdinal := range sortedArgumentOrdinals(callSite.argToParams) {
+				parameterOrdinal := callSite.argToParams[argumentOrdinal]
 				if argumentOrdinal >= len(callSite.call.Args) || parameterOrdinal >= len(callSite.callee.params) || callSite.callee.params[parameterOrdinal] == nil {
 					continue
 				}
@@ -1361,8 +1382,12 @@ func buildHelperOriginFlow(scope *sourceScope, infos map[string]*types.Info) *he
 	flow.depths = make(map[types.Object]map[acquisitionToken]int)
 	flow.certifiedObjects = make(map[types.Object]bool)
 	transferKnownOrigins()
+	if flow.budgetExceeded {
+		return flow
+	}
 	for _, callSite := range analysis.callSites {
-		for argumentOrdinal, parameterOrdinal := range callSite.argToParams {
+		for _, argumentOrdinal := range sortedArgumentOrdinals(callSite.argToParams) {
+			parameterOrdinal := callSite.argToParams[argumentOrdinal]
 			if argumentOrdinal >= len(callSite.call.Args) || parameterOrdinal >= len(callSite.callee.params) || callSite.callee.params[parameterOrdinal] == nil {
 				continue
 			}
@@ -1400,7 +1425,8 @@ func buildHelperOriginFlow(scope *sourceScope, infos map[string]*types.Info) *he
 			if !flow.resultSafe[callSite.call] || callSite.inClosure || callSite.effectBoundary || callSite.callee == nil || !callSite.callee.validUses {
 				continue
 			}
-			for argumentOrdinal, parameterOrdinal := range callSite.argToParams {
+			for _, argumentOrdinal := range sortedArgumentOrdinals(callSite.argToParams) {
+				parameterOrdinal := callSite.argToParams[argumentOrdinal]
 				if argumentOrdinal >= len(callSite.call.Args) || parameterOrdinal >= len(callSite.callee.params) {
 					continue
 				}
@@ -1494,6 +1520,15 @@ func sortedFileKeys(files map[string]*ast.File) []string {
 	}
 	sort.Strings(keys)
 	return keys
+}
+
+func sortedArgumentOrdinals(arguments map[int]int) []int {
+	ordinals := make([]int, 0, len(arguments))
+	for ordinal := range arguments {
+		ordinals = append(ordinals, ordinal)
+	}
+	sort.Ints(ordinals)
+	return ordinals
 }
 
 func (flow *helperOriginFlow) tokensForExpr(expression ast.Expr, info *types.Info, scope, file string) helperTokenSet {
@@ -1741,11 +1776,16 @@ func (flow *helperOriginFlow) refuseOriginState(object types.Object, tokenValue 
 	flow.budgetExceeded = true
 	flow.precisionAllowed = false
 	position := token.Position{}
+	fileKey := ""
 	if flow.analysis != nil && flow.analysis.fset != nil && object != nil {
-		position = flow.analysis.fset.Position(object.Pos())
+		position = flow.analysis.fset.PositionFor(object.Pos(), false)
+		fileKey = flow.sourceKeys[flow.analysis.fset.File(object.Pos())]
 	}
-	file := path.Clean(strings.ReplaceAll(position.Filename, "\\", "/"))
+	file := path.Clean(strings.ReplaceAll(fileKey, "\\", "/"))
 	if file == "" {
+		file = path.Clean(strings.ReplaceAll(position.Filename, "\\", "/"))
+	}
+	if file == "." {
 		file = tokenValue.file
 	}
 	packagePath := ""
@@ -1818,6 +1858,23 @@ func helperTypedContextsByFile(scope *sourceScope, infos map[string]*types.Info)
 		}
 	}
 	return contexts
+}
+
+func helperPhysicalSourceKeys(scope *sourceScope) map[*token.File]string {
+	keys := make(map[*token.File]string)
+	if scope == nil || scope.fset == nil {
+		return keys
+	}
+	for _, name := range sortedFileKeys(scope.files) {
+		file := scope.files[name]
+		if file == nil {
+			continue
+		}
+		if physical := scope.fset.File(file.Pos()); physical != nil {
+			keys[physical] = name
+		}
+	}
+	return keys
 }
 
 func sortedFileKeysFromInfos(infos map[string]*types.Info) []string {
@@ -2137,6 +2194,9 @@ func (flow *helperOriginFlow) propagateHelperReturns(callSite *directHelperCall)
 		}
 		if flow.mergeTokens(object, tokens) {
 			changed = true
+		}
+		if flow.budgetExceeded {
+			return changed
 		}
 		flow.certifiedObjects[object] = true
 		for tokenValue := range tokens {

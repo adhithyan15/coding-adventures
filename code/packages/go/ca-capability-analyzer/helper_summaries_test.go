@@ -6,6 +6,7 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -80,11 +81,12 @@ func typecheckHelperSource(t *testing.T, source string) (*token.FileSet, *ast.Fi
 func typecheckMixedHelperContexts(t *testing.T, internalSource, externalSource string) (*token.FileSet, map[string]*ast.File, map[string]*types.Info, []netTypedContext) {
 	t.Helper()
 	fset := token.NewFileSet()
-	internalFile, err := parser.ParseFile(fset, "internal_test.go", internalSource, parser.AllErrors|parser.ParseComments)
+	physicalDir := t.TempDir()
+	internalFile, err := parser.ParseFile(fset, filepath.Join(physicalDir, "internal_test.go"), internalSource, parser.AllErrors|parser.ParseComments)
 	if err != nil {
 		t.Fatal(err)
 	}
-	externalFile, err := parser.ParseFile(fset, "external_test.go", externalSource, parser.AllErrors|parser.ParseComments)
+	externalFile, err := parser.ParseFile(fset, filepath.Join(physicalDir, "external_test.go"), externalSource, parser.AllErrors|parser.ParseComments)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -304,6 +306,33 @@ func originStateCapSource(acquisitions, aliases int) string {
 	return source.String()
 }
 
+func originStateTwoFormalSource() string {
+	var source strings.Builder
+	source.Grow(32768*88 + 32767*44 + 320)
+	source.WriteString("package fixture\nimport \"net\"\nfunc consumePair(left, right net.Conn) { _ = left.Close(); _ = right.Close() }\nfunc caller() {\n")
+	for index := 0; index < 32768; index++ {
+		name := fmt.Sprintf("conn%05d", index)
+		target := "203.0.113.3:4012"
+		if index == 0 {
+			target = "192.0.2.1:4011"
+		} else if index == 1 {
+			target = "198.51.100.2:8081"
+		}
+		source.WriteString(fmt.Sprintf("%s, _ := net.Dial(\"tcp\", \"%s\")\n", name, target))
+		if index > 1 {
+			source.WriteString("_ = " + name + ".Close()\n")
+		}
+	}
+	previous := "conn00000"
+	for index := 0; index < 32767; index++ {
+		name := fmt.Sprintf("alias%05d", index)
+		source.WriteString(name + " := conn00000\n_ = " + name + ".Close()\n")
+		previous = name
+	}
+	source.WriteString("consumePair(" + previous + ", conn00001)\n}\n")
+	return source.String()
+}
+
 func TestOriginStateStorageCapThroughClassifier(t *testing.T) {
 	for _, fixture := range []struct {
 		name         string
@@ -376,7 +405,7 @@ func TestOriginStateStorageCapThroughClassifier(t *testing.T) {
 			} else if flow.budgetExceeded || flow.originStateRefused {
 				t.Fatalf("exact storage boundary unexpectedly refused: %v", flow.errors)
 			}
-			detected := classifyNetOperationsWithHelperFlow(scope, infos, flow)
+			detected := classifyNetOperations(scope, infos)
 			if len(scope.analysisErrors) != len(flow.errors) {
 				t.Fatalf("classifier errors = %v, want flow errors %v", scope.analysisErrors, flow.errors)
 			}
@@ -457,7 +486,7 @@ func TestOriginStateBatchRefusalIsOrderedAndPreInsertion(t *testing.T) {
 }
 
 func TestOriginStateDiagnosticNamesCrossingInternalContext(t *testing.T) {
-	internalSource := originStateCapSource(32768, 32768)
+	internalSource := "//line virtual/alternate.go:777\n" + originStateCapSource(32768, 32768)
 	externalSource := "package fixture_test\nfunc externalPlain() {}\n"
 	fset, files, infos, contexts := typecheckMixedHelperContexts(t, internalSource, externalSource)
 	scope := &sourceScope{name: "tests", files: files, fset: fset, typedContexts: contexts}
@@ -470,6 +499,26 @@ func TestOriginStateDiagnosticNamesCrossingInternalContext(t *testing.T) {
 	}
 	if !strings.Contains(flow.errors[0], "scope=tests context=internal-tests") || !strings.Contains(flow.errors[0], "file=internal_test.go") {
 		t.Fatalf("overflow diagnostic names the wrong typed context or file: %v", flow.errors)
+	}
+}
+
+func TestOriginStateTwoFormalCrossingIsSourceOrdered(t *testing.T) {
+	source := originStateTwoFormalSource()
+	fset, file, info := typecheckHelperSource(t, source)
+	scope := &sourceScope{name: "production", files: map[string]*ast.File{"fixture.go": file}, fset: fset}
+	flow := buildHelperOriginFlow(scope, map[string]*types.Info{"fixture.go": info})
+	secondTokenOffset := strings.Index(source, `net.Dial("tcp", "198.51.100.2:8081")`)
+	if 32768+32767+2 != maxHelperOriginStateEntries+1 {
+		t.Fatal("two-formal boundary source arithmetic changed")
+	}
+	if len(flow.workFacts) != maxHelperOriginStateEntries || !flow.originStateRefused || flow.transferWork != 0 {
+		t.Fatalf("two-formal storage refusal entries=%d refused=%t transferWork=%d errors=%v", len(flow.workFacts), flow.originStateRefused, flow.transferWork, flow.errors)
+	}
+	if len(flow.errors) != 1 || !strings.Contains(flow.errors[0], "kind=parameter ordinal=1") || !strings.Contains(flow.errors[0], fmt.Sprintf("file=fixture.go offset=%d kind=connection action=connect target=198.51.100.2:8081 result=0", secondTokenOffset)) {
+		t.Fatalf("two-formal crossing diagnostic = %v; want ordinal 1 and the second acquisition token at offset %d", flow.errors, secondTokenOffset)
+	}
+	if len(flow.objects) != 0 || len(flow.depths) != 0 || len(flow.certifiedObjects) != 0 || len(flow.supportedArgs) != 0 || len(flow.facts) != 0 || len(flow.originsByUse) != 0 {
+		t.Fatalf("two-formal refusal allowed post-refusal A1 writes: objects=%d depths=%d certified=%d supported=%d facts=%d origins=%d", len(flow.objects), len(flow.depths), len(flow.certifiedObjects), len(flow.supportedArgs), len(flow.facts), len(flow.originsByUse))
 	}
 }
 
