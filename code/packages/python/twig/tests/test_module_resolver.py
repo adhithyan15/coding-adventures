@@ -143,8 +143,12 @@ def test_multiple_search_paths_first_hit_wins(tmp_path: Path) -> None:
     _write(b, "io.tw", "(module io (export from-b))\n(define from-b 2)\n")
     result = resolve_modules("io", search_paths=[a, b])
     assert len(result) == 1
-    assert result[0].source_path is not None
-    assert result[0].source_path == first_written.resolve(strict=True)
+    actual_path = result[0].source_path
+    assert actual_path is not None
+    expected_path = first_written.resolve(strict=True)
+    assert actual_path == expected_path, (
+        f"source_path={actual_path!r}, expected={expected_path!r}, search_root={a!r}"
+    )
     assert result[0].program.module is not None
     assert result[0].program.module.exports == ["from-a"]
 
@@ -254,5 +258,10 @@ def test_resolved_module_carries_program_and_path(tmp_path: Path) -> None:
     written = _write(lexical_root, "x.tw", src)
     result = resolve_modules("x", search_paths=[lexical_root])
     assert isinstance(result[0], ResolvedModule)
-    assert result[0].source_path == written.resolve(strict=True)
+    actual_path = result[0].source_path
+    expected_path = written.resolve(strict=True)
+    assert actual_path == expected_path, (
+        f"source_path={actual_path!r}, expected={expected_path!r}, "
+        f"search_root={lexical_root!r}"
+    )
     assert result[0].program.forms[0] is not None  # the (define f 42)
