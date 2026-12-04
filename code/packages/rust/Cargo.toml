@@ -1581,6 +1581,7 @@ members = [
   "pif-grammar",
   "daw-envelope-lfo",
     "indian-percussion",
+    "indian-plucked-drone",
     "indian-wind-bowed-reed",
     "daw-mixer",
     "daw-eq-dynamics",
