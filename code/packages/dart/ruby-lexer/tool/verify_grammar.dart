@@ -58,9 +58,8 @@ void main() {
   for (final g in grammars) {
     strings.addAll(_grammarStrings(g));
   }
-  final expected =
-      jsonDecode(File('tool/grammar_data.json').readAsStringSync())
-          as List<dynamic>;
+  final expected = jsonDecode(File('tool/grammar_data.json').readAsStringSync())
+      as List<dynamic>;
   if (strings.length != expected.length) {
     print('COUNT MISMATCH: dart=${strings.length} rust=${expected.length}');
     exit(1);

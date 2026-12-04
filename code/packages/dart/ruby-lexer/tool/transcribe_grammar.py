@@ -11,6 +11,10 @@ the generated file; the two must be byte-identical).
 
 Raw strings transfer byte-exactly (placeholders + json escaping, which
 is valid Dart in all cases). Fails loudly on any unrecognized shape.
+
+After regenerating, run `dart format lib/src/grammar_data.dart`: the
+emitter's indentation is not `dart format`-clean and the package BUILD
+checks formatting.
 """
 
 import json
