@@ -388,6 +388,11 @@ public final class ProtocolTest {
             return Verdict.PASS;
         });
 
+        suite.add("control/named-production-semantic-mutants", ctx -> {
+            SemanticMutationControl.run();
+            return Verdict.PASS;
+        });
+
         suite.add("limits/slice-primitive-and-frame-boundaries", ctx -> {
             Limits limits = new Limits(4, 2, 3);
             expect(limits.maxPayloadBytes()).toBe(4);
