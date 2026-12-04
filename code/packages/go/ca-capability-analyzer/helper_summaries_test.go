@@ -314,6 +314,158 @@ func use() {
 	}
 }
 
+func TestHelperOriginFlowKeepsPrivateFunctionValueCoarse(t *testing.T) {
+	source := `package fixture
+import "net"
+func consume(conn net.Conn) { _ = conn.Close() }
+var saved = consume
+func acquire() { _, _ = net.Dial("tcp", "192.0.2.41:4041"); _ = saved }
+`
+	fset, file, info := typecheckHelperSource(t, source)
+	scope := &sourceScope{name: "production", files: map[string]*ast.File{"fixture.go": file}, fset: fset}
+	detected := classifyNetOperations(scope, map[string]*types.Info{"fixture.go": info})
+	for _, finding := range detected {
+		if finding.Capability == "net:*:*" && strings.Contains(finding.Evidence, "function value") {
+			return
+		}
+	}
+	t.Fatalf("private helper function value must retain a coarse finding, got %+v", detected)
+}
+
+func TestHelperOriginFlowParameterReassignmentRemainsCoarse(t *testing.T) {
+	source := `package fixture
+import "net"
+func consume(conn net.Conn) { _ = conn.Close() }
+func use(conn net.Conn) { consume(conn); conn, _ = net.Dial("tcp", "192.0.2.42:4042"); _ = conn.Close() }
+`
+	fset, file, info := typecheckHelperSource(t, source)
+	scope := &sourceScope{name: "production", files: map[string]*ast.File{"fixture.go": file}, fset: fset}
+	detected := classifyNetOperations(scope, map[string]*types.Info{"fixture.go": info})
+	if !hasCoarseNetFinding(detected) {
+		t.Fatalf("incoming/reassigned parameter must remain coarse, got %+v", detected)
+	}
+}
+
+func TestHelperOriginFlowDoesNotDischargeUnsupportedHandleResults(t *testing.T) {
+	source := `package fixture
+import "net"
+func forward(conn net.Conn) (net.Conn, error) { return conn, nil }
+func publish() net.Conn {
+    conn, _ := net.Dial("tcp", "192.0.2.43:4043")
+    result, _ := forward(conn)
+    return result
+}
+
+func discard() {
+    conn, _ := net.Dial("tcp", "192.0.2.44:4044")
+    _, _ = forward(conn)
+}
+`
+	fset, file, info := typecheckHelperSource(t, source)
+	scope := &sourceScope{name: "production", files: map[string]*ast.File{"fixture.go": file}, fset: fset}
+	detected := classifyNetOperations(scope, map[string]*types.Info{"fixture.go": info})
+	if !hasCoarseNetFinding(detected) {
+		t.Fatalf("public return and discarded helper result must keep the call edge coarse, got %+v", detected)
+	}
+}
+
+func hasCoarseNetFinding(findings []DetectedCapability) bool {
+	for _, finding := range findings {
+		if finding.Capability == "net:*:*" {
+			return true
+		}
+	}
+	return false
+}
+
+func TestHelperOriginFlowKeepsAsyncAndCapturedHandleUsesCoarse(t *testing.T) {
+	for _, source := range []string{
+		`package fixture
+import "net"
+func consume(conn net.Conn) { _ = conn.Close() }
+func use() { conn, _ := net.Dial("tcp", "192.0.2.45:4045"); go consume(conn) }
+`,
+		`package fixture
+import "net"
+func consume(conn net.Conn) { _ = conn.Close() }
+func use() { conn, _ := net.Dial("tcp", "192.0.2.46:4046"); defer consume(conn) }
+`,
+		`package fixture
+import "net"
+func use() { conn, _ := net.Dial("tcp", "192.0.2.47:4047"); f := func() { _ = conn.Close() }; f() }
+`,
+	} {
+		fset, file, info := typecheckHelperSource(t, source)
+		scope := &sourceScope{name: "production", files: map[string]*ast.File{"fixture.go": file}, fset: fset}
+		detected := classifyNetOperations(scope, map[string]*types.Info{"fixture.go": info})
+		if !hasCoarseNetFinding(detected) {
+			t.Fatalf("async/captured handle use must remain coarse, got %+v for %s", detected, source)
+		}
+	}
+}
+
+func TestHelperOriginFlowMixedKnownAndUnknownCallersRemainCoarse(t *testing.T) {
+	source := `package fixture
+import "net"
+func inner(conn net.Conn) { _ = conn.Close() }
+func middle(conn net.Conn) { inner(conn) }
+func knownCaller() { conn, _ := net.Dial("tcp", "192.0.2.48:4048"); middle(conn) }
+func unknownCaller(conn net.Conn) { middle(conn) }
+`
+	fset, file, info := typecheckHelperSource(t, source)
+	scope := &sourceScope{name: "production", files: map[string]*ast.File{"fixture.go": file}, fset: fset}
+	detected := classifyNetOperations(scope, map[string]*types.Info{"fixture.go": info})
+	if !hasCoarseNetFinding(detected) {
+		t.Fatalf("mixed known/unknown callers must retain a coarse nested finding, got %+v", detected)
+	}
+}
+
+func TestHelperOriginFlowConcreteAndNilActualsDoNotGrant(t *testing.T) {
+	for _, source := range []string{
+		`package fixture
+import "net"
+func consume(conn net.Conn) { _ = conn.Close() }
+type wrapper struct { net.Conn }
+func caller(conn wrapper) { consume(conn) }
+`,
+		`package fixture
+import "net"
+func consume(conn net.Conn) { _ = conn.Close() }
+func caller() { consume(nil) }
+`,
+	} {
+		fset, file, info := typecheckHelperSource(t, source)
+		scope := &sourceScope{name: "production", files: map[string]*ast.File{"fixture.go": file}, fset: fset}
+		detected := classifyNetOperations(scope, map[string]*types.Info{"fixture.go": info})
+		if !hasCoarseNetFinding(detected) {
+			t.Fatalf("concrete/nil actual must not grant helper parameter origin, got %+v for %s", detected, source)
+		}
+	}
+}
+
+func TestHelperOriginFlowAliasChainIsDeterministic(t *testing.T) {
+	source := `package fixture
+import "net"
+func consume(conn net.Conn) { _ = conn.Close() }
+func use() {
+    a, _ := net.Dial("tcp", "192.0.2.49:4049")
+    b := a; c := b; d := c; e := d; f := e; g := f
+    consume(g)
+}
+`
+	fset, file, info := typecheckHelperSource(t, source)
+	want := ""
+	for iteration := 0; iteration < 100; iteration++ {
+		scope := &sourceScope{name: "production", files: map[string]*ast.File{"fixture.go": file}, fset: fset}
+		got := fmt.Sprintf("%+v", classifyNetOperations(scope, map[string]*types.Info{"fixture.go": info}))
+		if iteration == 0 {
+			want = got
+		} else if got != want {
+			t.Fatalf("classifier output changed between identical runs: first=%s run%d=%s", want, iteration, got)
+		}
+	}
+}
+
 func TestCrossScopePrivateHelperValueRemainsTestOwnedAndUngrantable(t *testing.T) {
 	fset := token.NewFileSet()
 	productionSource := `package fixture
@@ -355,8 +507,8 @@ var savedHelper = privateNetworkHelper
 	if len(findings) != 1 || findings[0].File != "session_test.go" || findings[0].Capability != "net:*:*" || !strings.Contains(findings[0].Evidence, "function value") {
 		t.Fatalf("foreign private-helper finding = %+v", findings)
 	}
-	if len(errors) != 1 || !strings.Contains(errors[0], "unmodeled internal-test function-value") {
-		t.Fatalf("function-value refusal errors = %v", errors)
+	if len(errors) != 0 {
+		t.Fatalf("classified test-owned function-value use should not be an analysis error: %v", errors)
 	}
 	if len(tests.helperUseInventory) != 1 {
 		t.Fatalf("cross-context helper inventory = %+v, want one test-owned source use", tests.helperUseInventory)

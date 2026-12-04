@@ -447,6 +447,7 @@ func classifyNetOperations(scope *sourceScope, infos map[string]*types.Info) []D
 	var result []DetectedCapability
 	helperFlow := buildHelperOriginFlow(scope, infos)
 	scope.analysisErrors = append(scope.analysisErrors, helperFlow.errors...)
+	result = append(result, helperFlow.coarseFindings...)
 	for name, file := range scope.files {
 		if isGeneratedCapabilityFile(name) {
 			continue
