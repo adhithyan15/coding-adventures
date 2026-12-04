@@ -61,16 +61,20 @@ func (r *ScopedAnalysisResult) Passed() bool {
 }
 
 type sourceScope struct {
-	name            string
-	files           map[string]*ast.File
-	paths           map[string]string
-	snapshots       map[string][]byte
-	manifestData    []byte
-	manifestPresent bool
-	manifestErr     error
-	fset            *token.FileSet
-	parseErrs       []string
-	module          string
+	name               string
+	files              map[string]*ast.File
+	paths              map[string]string
+	snapshots          map[string][]byte
+	manifestData       []byte
+	manifestPresent    bool
+	manifestErr        error
+	fset               *token.FileSet
+	parseErrs          []string
+	module             string
+	analysisErrors     []string
+	typedContexts      []netTypedContext
+	extraDetections    []DetectedCapability
+	helperUseInventory []helperUseInventoryRecord
 }
 
 func AnalyzeScopes(dir string) (*ScopedAnalysisResult, error) {
@@ -134,13 +138,20 @@ func analyzeScopes(dir string, bundle *typeExportBundle) (*ScopedAnalysisResult,
 	result := &ScopedAnalysisResult{Dir: absDir}
 	var prodInfo, testInfo map[string]*types.Info
 	var prodTypeErrors, testTypeErrors []string
+	var typedContexts []netTypedContext
 	if bundle != nil {
 		if err := validateBundleForPackage(bundle, absDir, identity, module, moduleBytes, prod, tests); err != nil {
 			prodTypeErrors = append(prodTypeErrors, err.Error())
 			testTypeErrors = append(testTypeErrors, err.Error())
 		} else {
-			prodInfo, testInfo, prodTypeErrors, testTypeErrors = typeCheckNetScopes(prod, tests, bundle, module)
+			prodInfo, testInfo, prodTypeErrors, testTypeErrors, typedContexts = typeCheckNetScopes(prod, tests, bundle, module)
 		}
+	}
+	prod.typedContexts, tests.typedContexts = typedContexts, typedContexts
+	if bundle != nil && len(testTypeErrors) == 0 {
+		findings, errors := crossScopeHelperUses(prod, tests, typedContexts)
+		tests.extraDetections = append(tests.extraDetections, findings...)
+		tests.analysisErrors = append(tests.analysisErrors, errors...)
 	}
 	result.Production = analyzeSourceScope(absDir, identity, "production", prod, bundle, prodInfo, prodTypeErrors, packageHasNetImports)
 	result.Tests = analyzeSourceScope(absDir, identity, "tests", tests, bundle, testInfo, testTypeErrors, packageHasNetImports)
@@ -385,6 +396,8 @@ func analyzeSourceScope(dir, identity, scopeName string, scope *sourceScope, bun
 			result.Detected = append(result.Detected, classifyNetOperations(scope, typeInfo)...)
 		}
 	}
+	result.Detected = append(result.Detected, scope.extraDetections...)
+	result.Errors = append(result.Errors, scope.analysisErrors...)
 	result.Detected = dedupeDetections(result.Detected)
 	for _, detection := range result.Detected {
 		if !capabilityAuthorized(manifest, detection.Capability) {

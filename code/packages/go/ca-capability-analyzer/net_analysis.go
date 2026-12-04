@@ -19,15 +19,24 @@ type typedFileSet struct {
 	tests      map[string]*types.Info
 }
 
-func typeCheckNetScopes(prod, tests *sourceScope, bundle *typeExportBundle, module string) (map[string]*types.Info, map[string]*types.Info, []string, []string) {
+type netTypedContext struct {
+	name     string
+	files    map[string]*ast.File
+	infos    map[string]*types.Info
+	owners   map[string]string
+	complete bool
+}
+
+func typeCheckNetScopes(prod, tests *sourceScope, bundle *typeExportBundle, module string) (map[string]*types.Info, map[string]*types.Info, []string, []string, []netTypedContext) {
 	prodInfo := make(map[string]*types.Info)
 	testInfo := make(map[string]*types.Info)
 	var prodErrors, testErrors []string
+	var contexts []netTypedContext
 	baseImporter := bundle.importer(prod.fset)
 	prodFiles := sortedASTFiles(prod.files)
 	if len(prodFiles) == 0 {
 		prodErrors = append(prodErrors, "net type resolution failed: package has no production Go files")
-		return prodInfo, testInfo, prodErrors, testErrors
+		return prodInfo, testInfo, prodErrors, testErrors, contexts
 	}
 	prodName := prodFiles[0].Name.Name
 	prodInfoAll := newTypesInfo()
@@ -37,11 +46,14 @@ func typeCheckNetScopes(prod, tests *sourceScope, bundle *typeExportBundle, modu
 		prodErrors = append(prodErrors, err.Error())
 	}
 	if prodPkg != nil {
+		context := netTypedContext{name: "production", files: make(map[string]*ast.File), infos: make(map[string]*types.Info), owners: make(map[string]string), complete: err == nil && len(prodErrors) == 0}
 		for name, file := range prod.files {
 			if file.Name.Name == prodName {
 				prodInfo[name] = prodInfoAll
+				context.files[name], context.infos[name], context.owners[name] = file, prodInfoAll, "production"
 			}
 		}
+		contexts = append(contexts, context)
 	}
 
 	internalFiles := make([]*ast.File, 0)
@@ -60,11 +72,20 @@ func typeCheckNetScopes(prod, tests *sourceScope, bundle *typeExportBundle, modu
 		if _, checkErr := cfg.Check(module+"#internal-tests", prod.fset, combined, info); checkErr != nil && len(testErrors) == 0 {
 			testErrors = append(testErrors, checkErr.Error())
 		}
-		for name := range tests.files {
-			if tests.files[name].Name.Name == prodName {
+		context := netTypedContext{name: "internal-tests", files: make(map[string]*ast.File), infos: make(map[string]*types.Info), owners: make(map[string]string), complete: len(testErrors) == 0}
+		for name, file := range prod.files {
+			if file.Name.Name == prodName {
+				context.files[name], context.infos[name], context.owners[name] = file, info, "production"
 				testInfo[name] = info
 			}
 		}
+		for name := range tests.files {
+			if tests.files[name].Name.Name == prodName {
+				testInfo[name] = info
+				context.files[name], context.infos[name], context.owners[name] = tests.files[name], info, "tests"
+			}
+		}
+		contexts = append(contexts, context)
 	}
 	if len(externalFiles) > 0 {
 		if prodPkg == nil || module == "" {
@@ -80,19 +101,29 @@ func typeCheckNetScopes(prod, tests *sourceScope, bundle *typeExportBundle, modu
 			if _, checkErr := cfg.Check(module+"_test", prod.fset, externalFiles, info); checkErr != nil && len(testErrors) == 0 {
 				testErrors = append(testErrors, checkErr.Error())
 			}
+			context := netTypedContext{name: "external-tests", files: make(map[string]*ast.File), infos: make(map[string]*types.Info), owners: make(map[string]string), complete: len(testErrors) == 0}
 			for name := range tests.files {
 				if tests.files[name].Name.Name != prodName {
 					testInfo[name] = info
+					context.files[name], context.infos[name], context.owners[name] = tests.files[name], info, "tests"
 				}
 			}
+			contexts = append(contexts, context)
 		}
 	}
 	if len(prodErrors) > 0 && (hasNetImport(tests.files) || len(internalFiles)+len(externalFiles) > 0) {
 		testErrors = append(testErrors, "production type resolution failed; test package cannot be checked")
 	}
+	for index := range contexts {
+		if contexts[index].name == "production" {
+			contexts[index].complete = contexts[index].complete && len(prodErrors) == 0
+		} else {
+			contexts[index].complete = contexts[index].complete && len(testErrors) == 0 && len(prodErrors) == 0
+		}
+	}
 	sort.Strings(prodErrors)
 	sort.Strings(testErrors)
-	return prodInfo, testInfo, prodErrors, testErrors
+	return prodInfo, testInfo, prodErrors, testErrors, contexts
 }
 
 type moduleImporter struct {
@@ -414,6 +445,8 @@ const (
 // unknown methods, unrecognized net APIs, and escaped handles coarse.
 func classifyNetOperations(scope *sourceScope, infos map[string]*types.Info) []DetectedCapability {
 	var result []DetectedCapability
+	helperFlow := buildHelperOriginFlow(scope, infos)
+	scope.analysisErrors = append(scope.analysisErrors, helperFlow.errors...)
 	for name, file := range scope.files {
 		if isGeneratedCapabilityFile(name) {
 			continue
@@ -423,6 +456,17 @@ func classifyNetOperations(scope *sourceScope, infos map[string]*types.Info) []D
 			continue
 		}
 		origins := inferHandleOrigins(file, info)
+		if !helperFlow.budgetExceeded && helperFlow.precisionAllowed {
+			for object, tokens := range helperFlow.objects {
+				if object == nil || len(tokens) == 0 {
+					continue
+				}
+				origin, ok := originForTokenSet(tokens, helperFlow.objectIsUnknown(object))
+				if ok {
+					origins[object] = origin
+				}
+			}
+		}
 		typeSelectors := netTypeSelectors(file)
 		calledSelectors := map[*ast.SelectorExpr]bool{}
 		calledIdentifiers := map[*ast.Ident]bool{}
@@ -557,8 +601,11 @@ func classifyNetOperations(scope *sourceScope, infos map[string]*types.Info) []D
 			if !ok {
 				return true
 			}
-			for _, arg := range call.Args {
+			for argumentOrdinal, arg := range call.Args {
 				if !isNetHandleType(info.TypeOf(arg)) {
+					continue
+				}
+				if !helperFlow.budgetExceeded && helperFlow.precisionAllowed && helperFlow.supportedArgs[call][argumentOrdinal] {
 					continue
 				}
 				if isKnownIOAdapter(call, info, origins) && originOfExpr(arg, info, origins) != originUnknown {
@@ -571,6 +618,30 @@ func classifyNetOperations(scope *sourceScope, infos map[string]*types.Info) []D
 		})
 	}
 	return result
+}
+
+func originForTokenSet(tokens helperTokenSet, unknown bool) (handleOrigin, bool) {
+	if unknown || len(tokens) == 0 {
+		return originUnknown, false
+	}
+	origin := handleOrigin("")
+	for tokenValue := range tokens {
+		candidate := originUnknown
+		switch tokenValue.action {
+		case "connect":
+			candidate = originConnect
+		case "listen":
+			candidate = originListen
+		default:
+			return originUnknown, false
+		}
+		if origin == "" {
+			origin = candidate
+		} else if origin != candidate {
+			return originUnknown, false
+		}
+	}
+	return origin, origin != originUnknown
 }
 
 func resolvedNetFunction(expr ast.Expr, info *types.Info) (*types.Func, types.Type, bool) {
