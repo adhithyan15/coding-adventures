@@ -5,7 +5,6 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import hashlib
-import importlib.util
 import json
 import os
 from pathlib import Path
@@ -14,6 +13,7 @@ import shutil
 import sys
 import subprocess
 import tomllib
+import types
 
 SCRIPT_PATH = Path(__file__).resolve()
 REPOSITORY_ROOT = next(
@@ -78,7 +78,9 @@ CONTROLLED_PATH_COMPONENTS: list[str] = []
 PLATFORM_SETTINGS: dict[str, str] = {}
 run_command = None
 GIT_EXECUTABLE: str | None = None
+GIT_TOOL_METADATA: dict[str, str] = {}
 SUPERVISOR_SHA256 = ""
+SOURCE_COMMIT = ""
 
 
 def sha256(data: bytes) -> str:
@@ -86,59 +88,97 @@ def sha256(data: bytes) -> str:
 
 
 def git_command(args: list[str], timeout: int = 30) -> bytes:
-    global GIT_EXECUTABLE
+    global GIT_EXECUTABLE, GIT_TOOL_METADATA
     if GIT_EXECUTABLE is None:
         located = shutil.which("git")
         if located is None:
             raise RuntimeError("Git is required to bind RESET evidence sources to committed files")
         GIT_EXECUTABLE = str(Path(located).resolve())
+        GIT_TOOL_METADATA = {"path": GIT_EXECUTABLE, "sha256": sha256(Path(GIT_EXECUTABLE).read_bytes())}
+    git_path = Path(GIT_EXECUTABLE)
+    env_path = [str(git_path.parent)]
+    env_path.extend(path for path in ("/usr/bin", "/bin", "/usr/sbin", "/sbin") if Path(path).is_dir())
+    environment = {
+        "PATH": os.pathsep.join(dict.fromkeys(env_path)),
+        "HOME": str(REPOSITORY_ROOT),
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": os.devnull,
+    }
+    if os.name == "nt":
+        system_root = os.environ.get("SystemRoot") or os.environ.get("WINDIR")
+        if not system_root or not Path(system_root).is_absolute() or not Path(system_root).is_dir():
+            raise RuntimeError("Windows Git bootstrap lacks a validated SystemRoot")
+        environment["SystemRoot"] = system_root
+        environment["WINDIR"] = system_root
+        environment["PATH"] += os.pathsep + os.pathsep.join(str(Path(system_root) / name) for name in ("System32",))
     try:
         result = subprocess.run(
-            [GIT_EXECUTABLE, *args], cwd=REPOSITORY_ROOT, capture_output=True, check=True, timeout=timeout
+            [GIT_EXECUTABLE, *args], cwd=REPOSITORY_ROOT, capture_output=True, check=True, timeout=timeout, env=environment
         )
     except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
         raise RuntimeError("required committed-source Git query failed") from error
     return result.stdout
 
 
-def load_verified_supervisor() -> tuple[object, str]:
-    """Import the process supervisor only after matching it to the committed HEAD blob."""
-    relative = "code/scripts/warrant_negctl.py"
-    committed = git_command(["show", f"HEAD:{relative}"])
-    supervisor_path = REPOSITORY_ROOT / relative
-    current = supervisor_path.read_bytes()
+def verified_module_from_source(committed: bytes, current: bytes, source_path: Path) -> tuple[types.ModuleType, str]:
     digest = sha256(committed)
     if sha256(current) != digest:
         raise RuntimeError("RESET control supervisor differs from its committed Git blob")
-    spec = importlib.util.spec_from_file_location("warrant_negctl_verified", supervisor_path)
-    if spec is None or spec.loader is None:
-        raise RuntimeError("could not load verified RESET control supervisor")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = types.ModuleType("warrant_negctl_verified")
+    module.__file__ = str(source_path)
+    exec(compile(committed, str(source_path), "exec"), module.__dict__)
     if not callable(getattr(module, "run_command", None)):
         raise RuntimeError("verified RESET control supervisor does not expose run_command")
+    return module, digest
+
+
+def load_verified_supervisor() -> tuple[object, str]:
+    """Import the process supervisor only after matching it to the committed HEAD blob."""
+    global SOURCE_COMMIT
+    if not SOURCE_COMMIT:
+        SOURCE_COMMIT = git_command(["rev-parse", "HEAD"]).decode("ascii").strip()
+    relative = "code/scripts/warrant_negctl.py"
+    committed = git_command(["show", f"{SOURCE_COMMIT}:{relative}"])
+    supervisor_path = REPOSITORY_ROOT / relative
+    current = supervisor_path.read_bytes()
+    module, digest = verified_module_from_source(committed, current, supervisor_path)
     return module.run_command, digest
 
 
-def verify_committed_file(relative: str) -> str:
-    committed = git_command(["show", f"HEAD:{relative}"])
+def committed_file_bytes(relative: str) -> bytes:
+    if not SOURCE_COMMIT:
+        raise RuntimeError("RESET source commit was not pinned before source verification")
+    committed = git_command(["show", f"{SOURCE_COMMIT}:{relative}"])
     current_path = REPOSITORY_ROOT / relative
-    if sha256(current_path.read_bytes()) != sha256(committed):
+    if current_path.read_bytes() != committed:
         raise RuntimeError(f"selected source file differs from its committed Git blob: {relative}")
-    return sha256(committed)
+    return committed
 
 
-def committed_package_files(package_name: str) -> list[str]:
+def committed_package_files(package_name: str) -> list[dict[str, str]]:
     relative_root = f"code/packages/rust/{package_name}"
-    tree = git_command(["ls-tree", "-rz", "--name-only", "HEAD", "--", relative_root])
-    files = sorted(item.decode("utf-8", errors="strict") for item in tree.split(b"\0") if item)
-    if not files or not any(path == relative_root + "/Cargo.toml" for path in files):
+    if not SOURCE_COMMIT:
+        raise RuntimeError("RESET source commit was not pinned before package enumeration")
+    tree = git_command(["ls-tree", "-rz", SOURCE_COMMIT, "--", relative_root])
+    files: list[dict[str, str]] = []
+    for entry in tree.split(b"\0"):
+        if not entry:
+            continue
+        metadata, separator, path = entry.partition(b"\t")
+        fields = metadata.split()
+        if not separator or len(fields) != 3 or fields[1] != b"blob" or fields[0] not in {b"100644", b"100755"}:
+            raise RuntimeError(f"selected package contains a non-regular Git tree entry: {package_name}")
+        files.append({
+            "path": path.decode("utf-8", errors="strict"),
+            "mode": fields[0].decode("ascii"),
+            "git_blob_oid": fields[2].decode("ascii"),
+        })
+    files.sort(key=lambda item: item["path"])
+    if not files or not any(item["path"] == relative_root + "/Cargo.toml" for item in files):
         raise RuntimeError(f"committed selected package files are missing: {package_name}")
-    status = subprocess.run(
-        [GIT_EXECUTABLE or "git", "diff", "--quiet", "HEAD", "--", relative_root],
-        cwd=REPOSITORY_ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False, timeout=30,
-    )
-    if status.returncode != 0:
+    try:
+        git_command(["diff", "--quiet", SOURCE_COMMIT, "--", relative_root])
+    except RuntimeError:
         raise RuntimeError(f"selected source package differs from its committed HEAD tree: {package_name}")
     return files
 
@@ -146,17 +186,22 @@ def committed_package_files(package_name: str) -> list[str]:
 def copy_committed_package(package_name: str, destination: Path) -> list[dict[str, str]]:
     prefix = f"code/packages/rust/{package_name}/"
     copied: list[dict[str, str]] = []
-    for relative in committed_package_files(package_name):
+    for committed_file in committed_package_files(package_name):
+        relative = committed_file["path"]
         if not relative.startswith(prefix):
             raise RuntimeError("Git returned a selected package path outside its package root")
-        source = REPOSITORY_ROOT / relative
-        if source.is_symlink() or not source.is_file():
-            raise RuntimeError(f"selected Rust package contains an unsupported or missing committed file: {relative}")
         package_relative = Path(relative[len(prefix):])
         target = destination / package_relative
         target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(source, target)
-        copied.append({"path": package_relative.as_posix(), "sha256": sha256(target.read_bytes())})
+        committed_bytes = git_command(["cat-file", "blob", committed_file["git_blob_oid"]])
+        target.write_bytes(committed_bytes)
+        target.chmod(0o755 if committed_file["mode"] == "100755" else 0o644)
+        copied.append({
+            "path": package_relative.as_posix(),
+            "mode": committed_file["mode"],
+            "git_blob_oid": committed_file["git_blob_oid"],
+            "sha256": sha256(committed_bytes),
+        })
     actual = sorted(path.relative_to(destination).as_posix() for path in destination.rglob("*") if path.is_file())
     expected = sorted(item["path"] for item in copied)
     if actual != expected:
@@ -239,15 +284,23 @@ def tool_paths_metadata() -> dict[str, dict[str, str]]:
     rustc_shim = shutil.which("rustc")
     if rustc_shim is None:
         raise RuntimeError("required Rust tool is unavailable: rustc")
+    if not Path(rustc_shim).is_absolute():
+        raise RuntimeError("Rust toolchain shim resolution did not return an absolute path")
     discovery_path = list(dict.fromkeys([
         str(Path(rustc_shim).absolute().parent),
         *[path for path in ("/usr/bin", "/bin", "/usr/sbin", "/sbin") if Path(path).is_dir()],
     ]))
     discovery_environment = {"PATH": os.pathsep.join(discovery_path)}
+    if os.name == "nt":
+        system_root = os.environ.get("SystemRoot") or os.environ.get("WINDIR")
+        if not system_root or not Path(system_root).is_absolute() or not Path(system_root).is_dir():
+            raise RuntimeError("Windows toolchain bootstrap lacks a validated SystemRoot")
+        discovery_environment["SystemRoot"] = system_root
+        discovery_environment["WINDIR"] = system_root
     for key in ("HOME", "USERPROFILE", "RUSTUP_HOME"):
         value = os.environ.get(key)
         if value:
-            if key in {"HOME", "USERPROFILE", "RUSTUP_HOME"} and not Path(value).is_dir():
+            if not Path(value).is_absolute() or not Path(value).is_dir():
                 raise RuntimeError(f"configured Rust tool bootstrap directory is unavailable: {key}")
             discovery_environment[key] = value
     try:
@@ -257,10 +310,19 @@ def tool_paths_metadata() -> dict[str, dict[str, str]]:
         )
     except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
         raise RuntimeError("could not resolve the installed Rust toolchain sysroot") from error
-    sysroot = Path(resolved.stdout.strip()).resolve()
+    raw_sysroot = Path(resolved.stdout.strip())
+    if not raw_sysroot.is_absolute():
+        raise RuntimeError("installed rustc returned a nonabsolute sysroot path")
+    sysroot = raw_sysroot.resolve()
+    tool_bin = sysroot / "bin"
+    suffix = ".exe" if os.name == "nt" else ""
+    cargo = tool_bin / f"cargo{suffix}"
+    rustc = tool_bin / f"rustc{suffix}"
+    if not sysroot.is_absolute() or not cargo.is_file() or not rustc.is_file():
+        raise RuntimeError("installed Rust sysroot does not contain absolute executable Cargo and rustc paths")
     try:
         version = subprocess.run(
-            [rustc_shim, "-vV"], capture_output=True, text=True,
+            [str(rustc), "-vV"], capture_output=True, text=True,
             check=True, cwd=RUST_SOURCE, env=discovery_environment, timeout=30,
         )
     except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
@@ -269,12 +331,6 @@ def tool_paths_metadata() -> dict[str, dict[str, str]]:
     if host_match is None:
         raise RuntimeError("installed rustc -vV output lacks a valid host triple")
     host = host_match.group(1)
-    tool_bin = sysroot / "bin"
-    suffix = ".exe" if os.name == "nt" else ""
-    cargo = tool_bin / f"cargo{suffix}"
-    rustc = tool_bin / f"rustc{suffix}"
-    if not cargo.is_file() or not rustc.is_file():
-        raise RuntimeError("installed Rust sysroot does not contain executable Cargo and rustc")
     if os.name == "nt":
         linker = sysroot / "lib" / "rustlib" / host / "bin" / "rust-lld.exe"
         if not linker.is_file():
@@ -453,17 +509,13 @@ def _dependency_tables(package_doc: dict) -> list[tuple[str, str | None, dict]]:
 
 def selected_manifest_projection() -> tuple[str, list[tuple[str, str]], list[tuple[str, str, str | None]], list[dict], dict[str, list[str]], dict]:
     """Derive the RESET client's bounded local dependency graph from real manifests and Cargo.lock."""
-    workspace_manifest = RUST_SOURCE / "Cargo.toml"
-    verify_committed_file("code/packages/rust/Cargo.toml")
-    verify_committed_file("code/packages/rust/Cargo.lock")
-    verify_committed_file("code/packages/rust/.cargo/config.toml")
-    workspace_doc = tomllib.loads(workspace_manifest.read_text(encoding="utf-8"))
+    workspace_manifest_bytes = committed_file_bytes("code/packages/rust/Cargo.toml")
+    lock_bytes = committed_file_bytes("code/packages/rust/Cargo.lock")
+    cargo_config_bytes = committed_file_bytes("code/packages/rust/.cargo/config.toml")
+    workspace_doc = tomllib.loads(workspace_manifest_bytes.decode("utf-8"))
     resolver = workspace_doc["workspace"].get("resolver")
     if resolver not in {"1", "2", "3"}:
         raise RuntimeError("canonical Rust workspace resolver is missing or unsupported")
-    lock_bytes = (RUST_SOURCE / "Cargo.lock").read_bytes()
-    cargo_config = RUST_SOURCE / ".cargo/config.toml"
-    cargo_config_bytes = cargo_config.read_bytes()
     lock_doc = tomllib.loads(lock_bytes.decode("utf-8"))
     lock_entries: dict[tuple[str, str, str | None], dict] = {}
     for package in lock_doc.get("package", []):
@@ -473,23 +525,26 @@ def selected_manifest_projection() -> tuple[str, list[tuple[str, str]], list[tup
         lock_entries[identity] = package
 
     root_manifest = RUST_SOURCE / "board-vm-client/Cargo.toml"
-    root_doc = tomllib.loads(root_manifest.read_text(encoding="utf-8"))
+    root_bytes = committed_file_bytes("code/packages/rust/board-vm-client/Cargo.toml")
+    root_doc = tomllib.loads(root_bytes.decode("utf-8"))
     if root_doc["package"]["name"] != "board-vm-client":
         raise RuntimeError("selected RESET package manifest has an unexpected package identity")
     pending = [root_manifest]
-    visited: dict[str, tuple[Path, dict]] = {}
+    visited: dict[str, tuple[Path, dict, bytes]] = {}
     edges: list[dict] = []
     while pending:
         manifest = pending.pop()
-        package_doc = tomllib.loads(manifest.read_text(encoding="utf-8"))
+        relative_manifest = manifest.relative_to(REPOSITORY_ROOT).as_posix()
+        manifest_bytes = committed_file_bytes(relative_manifest)
+        package_doc = tomllib.loads(manifest_bytes.decode("utf-8"))
         package_name = package_doc["package"]["name"]
         package_version = package_doc["package"]["version"]
         if package_name in visited:
-            previous_manifest, previous_doc = visited[package_name]
+            previous_manifest, previous_doc, _ = visited[package_name]
             if previous_manifest.resolve() != manifest.resolve() or previous_doc["package"]["version"] != package_version:
                 raise RuntimeError("selected path graph has an ambiguous package identity")
             continue
-        visited[package_name] = (manifest, package_doc)
+        visited[package_name] = (manifest, package_doc, manifest_bytes)
         if package_doc.get("features"):
             raise RuntimeError("bounded RESET gate requires selected crates to declare no Cargo features")
         for kind, target, table in _dependency_tables(package_doc):
@@ -508,7 +563,9 @@ def selected_manifest_projection() -> tuple[str, list[tuple[str, str]], list[tup
                 raise RuntimeError("selected path dependency escaped the canonical Rust package tree") from error
             if not dependency_manifest.is_file():
                 raise RuntimeError("selected path dependency manifest is missing")
-            dependency_doc = tomllib.loads(dependency_manifest.read_text(encoding="utf-8"))
+            dependency_relative = dependency_manifest.relative_to(REPOSITORY_ROOT).as_posix()
+            dependency_bytes = committed_file_bytes(dependency_relative)
+            dependency_doc = tomllib.loads(dependency_bytes.decode("utf-8"))
             dependency_name = dependency_doc["package"]["name"]
             dependency_version = dependency_doc["package"]["version"]
             if spec.get("package", alias) != dependency_name:
@@ -531,7 +588,7 @@ def selected_manifest_projection() -> tuple[str, list[tuple[str, str]], list[tup
             })
             pending.append(dependency_manifest)
 
-    local = sorted((name, doc["package"]["version"]) for name, (_, doc) in visited.items())
+    local = sorted((name, doc["package"]["version"]) for name, (_, doc, _) in visited.items())
     expected_names = sorted(LOCAL_CLOSURE)
     if [name for name, _ in local] != expected_names:
         raise RuntimeError(f"canonical RESET local closure changed: {local}; expected names {expected_names}")
@@ -550,7 +607,7 @@ def selected_manifest_projection() -> tuple[str, list[tuple[str, str]], list[tup
         "root_package": root_doc["package"]["name"],
         "root_version": root_doc["package"]["version"],
         "resolver": resolver,
-        "workspace_manifest_sha256": sha256(workspace_manifest.read_bytes()),
+        "workspace_manifest_sha256": sha256(workspace_manifest_bytes),
         "lockfile_sha256": sha256(lock_bytes),
         "cargo_config_path": "code/packages/rust/.cargo/config.toml",
         "cargo_config_sha256": sha256(cargo_config_bytes),
@@ -558,7 +615,7 @@ def selected_manifest_projection() -> tuple[str, list[tuple[str, str]], list[tup
             {
                 "name": name,
                 "version": version,
-                "manifest_sha256": sha256(visited[name][0].read_bytes()),
+                "manifest_sha256": sha256(visited[name][2]),
                 "features": expected_features[name],
             }
             for name, version in local
@@ -629,16 +686,15 @@ def write_reduced_workspace(root: Path, source_variant: str, canonical_resolver:
             "manifest_membership_sha256": sha256(json.dumps([item["path"] for item in files], sort_keys=True).encode()),
             "source_tree_sha256": tree_digest(destination),
         })
-    canonical_lock = RUST_SOURCE / "Cargo.lock"
-    canonical_lock_bytes = canonical_lock.read_bytes()
+    canonical_lock_bytes = committed_file_bytes("code/packages/rust/Cargo.lock")
     reduced_lock = filtered_lockfile(canonical_lock_bytes, canonical_resolved)
     (rust / "Cargo.lock").write_bytes(reduced_lock)
     config_destination = rust / ".cargo/config.toml"
     config_destination.parent.mkdir(parents=True, exist_ok=True)
-    config_bytes = (RUST_SOURCE / ".cargo/config.toml").read_bytes()
+    config_bytes = committed_file_bytes("code/packages/rust/.cargo/config.toml")
     (config_destination).write_bytes(config_bytes)
     members = [name for name, _ in expected_local]
-    canonical_manifest_bytes = (RUST_SOURCE / "Cargo.toml").read_bytes()
+    canonical_manifest_bytes = committed_file_bytes("code/packages/rust/Cargo.toml")
     workspace_manifest = canonical_manifest_bytes.decode("utf-8")
     member_blocks = list(re.finditer(r"(?ms)^members\s*=\s*\[.*?^\]", workspace_manifest))
     if len(member_blocks) != 1:
@@ -675,7 +731,7 @@ def write_reduced_workspace(root: Path, source_variant: str, canonical_resolver:
         "canonical_workspace_manifest_sha256": sha256(canonical_manifest_bytes),
         "package_source_trees": copied_packages,
         "canonical_cargo_lock_sha256": sha256(canonical_lock_bytes),
-        "canonical_cargo_config_sha256": sha256((RUST_SOURCE / ".cargo/config.toml").read_bytes()),
+        "canonical_cargo_config_sha256": sha256(committed_file_bytes("code/packages/rust/.cargo/config.toml")),
         "copied_cargo_config_sha256": sha256(config_destination.read_bytes()),
         "cargo_config_path": str(config_destination),
         "reduced_locked_graph_sha256": sha256(reduced_lock),
@@ -711,6 +767,14 @@ def validate_variant_source_delta(baseline: dict, variant: dict, mutant: dict) -
     subject_hashes = {item["path"]: item["sha256"] for item in variant_packages["board-vm-client"]["retained_files"]}
     if variant["subject_sha256"] != subject_hashes["src/lib.rs"]:
         raise RuntimeError(f"{variant['source_variant']}: mutated subject hash does not match the retained file manifest")
+    baseline_subject = Path(baseline["rust_root"]) / "board-vm-client/src/lib.rs"
+    variant_subject = Path(variant["rust_root"]) / "board-vm-client/src/lib.rs"
+    baseline_bytes = baseline_subject.read_bytes()
+    if baseline_bytes.count(mutant["anchor"]) != 1:
+        raise RuntimeError(f"{variant['source_variant']}: baseline mutation anchor is not unique")
+    expected_bytes = baseline_bytes.replace(mutant["anchor"], mutant["replacement"], 1)
+    if variant_subject.read_bytes() != expected_bytes:
+        raise RuntimeError(f"{variant['source_variant']}: retained subject does not equal the one admitted source mutation")
 
 
 def isolated_metadata(receipt: Path, variant: dict, expected_local: list[tuple[str, str]], expected_resolved: list[tuple[str, str, str | None]], expected_edges: list[dict], expected_features: dict[str, list[str]]) -> None:
@@ -924,10 +988,11 @@ def execute_binary(receipt: Path, variant: dict, binary: Path, mutant: dict | No
 
 
 def main() -> int:
-    global TOOL_PATHS, run_command, SUPERVISOR_SHA256
+    global TOOL_PATHS, run_command, SUPERVISOR_SHA256, SOURCE_COMMIT
+    SOURCE_COMMIT = git_command(["rev-parse", "HEAD"]).decode("ascii").strip()
     run_command, SUPERVISOR_SHA256 = load_verified_supervisor()
     TOOL_PATHS = tool_paths_metadata()
-    source_revision = git_command(["rev-parse", "HEAD"]).decode("ascii").strip()
+    source_revision = SOURCE_COMMIT
     invocation_cwd = Path.cwd().resolve()
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     receipt = RECEIPT_ROOT / f"{timestamp}-{os.getpid()}"
@@ -937,11 +1002,12 @@ def main() -> int:
     (receipt / "sources").mkdir()
     (receipt / "targets").mkdir()
     receipt_data: dict = {
-        "format": "board-vm-client-reset-controls-v3",
+        "format": "board-vm-client-reset-controls-v4",
         "started_utc": timestamp,
         "controller_sha256": sha256(Path(__file__).read_bytes()),
         "supervisor_sha256": SUPERVISOR_SHA256,
         "source_revision": source_revision,
+        "git_tool": GIT_TOOL_METADATA,
         "tool_paths": TOOL_PATHS,
         "build_context_policy": {
             "cwd": "receipt-owned command-cwd, outside each source workspace",
@@ -969,8 +1035,8 @@ def main() -> int:
                 raise RuntimeError(f"could not record {tool_name} version")
             receipt_data["tool_versions"][tool_name] = version_stdout.strip()
         resolver, expected_local, expected_resolved, expected_edges, expected_features, projection = selected_manifest_projection()
-        shutil.copy2(RUST_SOURCE / "Cargo.lock", receipt / "canonical-Cargo.lock")
-        shutil.copy2(RUST_SOURCE / "Cargo.toml", receipt / "canonical-Cargo.toml")
+        (receipt / "canonical-Cargo.lock").write_bytes(committed_file_bytes("code/packages/rust/Cargo.lock"))
+        (receipt / "canonical-Cargo.toml").write_bytes(committed_file_bytes("code/packages/rust/Cargo.toml"))
         receipt_data["canonical_selected_projection"] = projection
         receipt_data["canonical_selected_projection_sha256"] = sha256(json.dumps(projection, sort_keys=True).encode())
         receipt_data["canonical_resolver"] = resolver
@@ -991,6 +1057,9 @@ def main() -> int:
             target = receipt / "targets" / variant["source_variant"]
             binary, compile_record = compile_binary(receipt, variant, target)
             # Compilation must not rewrite source; the copied lockfile and source hashes are retained.
+            retained_workspace = Path(variant["rust_root"]).parents[1]
+            if tree_digest(retained_workspace) != variant["workspace_tree_sha256"]:
+                raise RuntimeError(f"retained source workspace changed during compilation: {variant['source_variant']}")
             source_hash_after_compile = sha256((Path(variant["rust_root"]) / "board-vm-client/src/lib.rs").read_bytes())
             if source_hash_after_compile != variant["subject_sha256"]:
                 raise RuntimeError(f"source changed during isolated compilation: {variant['source_variant']}")

@@ -40,10 +40,31 @@ class ResetControlSourceTests(unittest.TestCase):
         self.assertIn('"PATH"', controller)
         self.assertIn('"RUSTC"', controller)
         self.assertIn('"--config"', controller)
-        self.assertIn('git_command(["show", f"HEAD:{relative}"])', controller)
+        self.assertIn('"--target"', controller)
+        self.assertIn('message.get("package_id")', controller)
+        self.assertIn('profile.get("test")', controller)
+        self.assertIn('git_command(["show", f"{SOURCE_COMMIT}:{relative}"])', controller)
         self.assertIn('copy_committed_package(package_name, destination)', controller)
         self.assertNotIn("from warrant_negctl import", controller)
         self.assertNotIn('"17 passed"', controller)
+
+    def test_git_queries_ignore_ambient_repository_redirects(self):
+        module_state = MODULE.SOURCE_COMMIT
+        try:
+            MODULE.SOURCE_COMMIT = MODULE.git_command(["rev-parse", "HEAD"]).decode("ascii").strip()
+            overrides = {
+                "GIT_DIR": "/tmp/synthetic-git-dir-sentinel",
+                "GIT_WORK_TREE": "/tmp/synthetic-git-worktree-sentinel",
+                "GIT_OBJECT_DIRECTORY": "/tmp/synthetic-git-objects-sentinel",
+                "GIT_CONFIG_COUNT": "1",
+                "GIT_CONFIG_KEY_0": "alias.rev-parse",
+                "GIT_CONFIG_VALUE_0": "status",
+            }
+            with patch.dict(os.environ, overrides, clear=False):
+                output = MODULE.git_command(["rev-parse", MODULE.SOURCE_COMMIT]).decode("ascii").strip()
+            self.assertEqual(output, MODULE.SOURCE_COMMIT)
+        finally:
+            MODULE.SOURCE_COMMIT = module_state
 
     def test_mutant_gate_checks_named_libtest_outcome_and_typed_assertion(self):
         controller = SCRIPT.read_text(encoding="utf-8")
@@ -167,6 +188,7 @@ class ResetControlSourceTests(unittest.TestCase):
         self.assertEqual(sanitized["qualification_status"], "SUPERSEDED_BY_PRIVACY_REMEDIATION")
 
     def test_selected_projection_is_bounded_to_actual_locked_local_closure(self):
+        MODULE.SOURCE_COMMIT = MODULE.git_command(["rev-parse", "HEAD"]).decode("ascii").strip()
         resolver, local, resolved, edges, features, projection = MODULE.selected_manifest_projection()
         self.assertIn(resolver, {"1", "2", "3"})
         self.assertEqual(local, sorted((name, "0.1.0") for name in MODULE.LOCAL_CLOSURE))
@@ -188,6 +210,15 @@ class ResetControlSourceTests(unittest.TestCase):
             config_copy = Path(variant["cargo_config_path"])
             self.assertEqual(config_copy.read_bytes(), (MODULE.RUST_SOURCE / ".cargo/config.toml").read_bytes())
             self.assertEqual(variant["copied_cargo_config_sha256"], projection["cargo_config_sha256"])
+            for package in variant["package_source_trees"]:
+                committed = {item["path"]: item["sha256"] for item in package["committed_files"]}
+                retained = {item["path"]: item["sha256"] for item in package["retained_files"]}
+                self.assertEqual(retained, committed)
+            mutant = MODULE.MUTANTS[0]
+            mutant_variant = MODULE.write_reduced_workspace(
+                Path(temporary) / mutant["name"], mutant["name"], resolver, resolved, local, edges, features, mutant
+            )
+            MODULE.validate_variant_source_delta(variant, mutant_variant, mutant)
 
     def test_cargo_config_context_rejects_undeclared_ancestor_sources(self):
         with tempfile.TemporaryDirectory(prefix="reset-config-context-") as temporary:
@@ -215,6 +246,12 @@ class ResetControlSourceTests(unittest.TestCase):
         supervisor, digest = MODULE.load_verified_supervisor()
         self.assertTrue(callable(supervisor))
         self.assertEqual(digest, MODULE.sha256((MODULE.CODE_ROOT / "scripts/warrant_negctl.py").read_bytes()))
+        committed = b"def run_command(argv):\n    return 'committed-buffer'\n"
+        module, buffer_digest = MODULE.verified_module_from_source(committed, committed, Path("supervisor.py"))
+        self.assertEqual(module.run_command([]), "committed-buffer")
+        self.assertEqual(buffer_digest, MODULE.sha256(committed))
+        with self.assertRaisesRegex(RuntimeError, "differs from its committed Git blob"):
+            MODULE.verified_module_from_source(committed, committed + b"# changed\n", Path("supervisor.py"))
 
     def test_tool_metadata_resolves_actual_installed_sysroot_executables(self):
         with tempfile.TemporaryDirectory(prefix="reset-tool-shims-") as temporary:
@@ -227,13 +264,15 @@ class ResetControlSourceTests(unittest.TestCase):
             host = "x86_64-pc-windows-msvc" if os.name == "nt" else "x86_64-unknown-linux-gnu"
             linker = sysroot / "lib" / "rustlib" / host / "bin" / ("rust-lld.exe" if os.name == "nt" else "cc") if os.name == "nt" else bindir / "cc"
             linker.parent.mkdir(parents=True, exist_ok=True)
+            host_rustc = root / ("rustc.exe" if os.name == "nt" else "rustc-shim")
+            host_rustc.write_bytes(b"shim")
             for path in (cargo, rustc, linker):
                 path.write_bytes(path.name.encode())
             selected_linker = linker if os.name == "nt" else Path("/usr/bin/cc")
             def fake_rustc(argv, **kwargs):
                 output = str(sysroot) + "\n" if "--print" in argv else f"rustc 1.90.0\nhost: {host}\n"
                 return subprocess.CompletedProcess(argv, 0, stdout=output, stderr="")
-            with patch.object(MODULE.shutil, "which", side_effect=lambda name: "/host/rustc" if name == "rustc" else str(selected_linker)), patch.object(
+            with patch.object(MODULE.shutil, "which", side_effect=lambda name: str(host_rustc) if name == "rustc" else str(selected_linker)), patch.object(
                 MODULE.subprocess, "run", side_effect=fake_rustc
             ):
                 metadata = MODULE.tool_paths_metadata()
