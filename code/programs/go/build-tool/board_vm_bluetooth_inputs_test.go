@@ -522,6 +522,42 @@ func TestBoardVMBluetoothOptionalPathRequiresItsAncestors(t *testing.T) {
 	}
 }
 
+func TestBoardVMBluetoothOptionalRootAndPathShapeRefusals(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		root func(t *testing.T) string
+	}{
+		{name: "missing-root", root: func(t *testing.T) string {
+			t.Helper()
+			return filepath.Join(t.TempDir(), "missing")
+		}},
+		{name: "file-root", root: func(t *testing.T) string {
+			t.Helper()
+			path := filepath.Join(t.TempDir(), "root-file")
+			if err := os.WriteFile(path, []byte("not a directory"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			return path
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := test.root(t)
+			if _, _, err := snapshotBoardVMBluetoothOptionalInputs(root); err == nil {
+				t.Fatal("invalid optional-input root was accepted")
+			}
+		})
+	}
+
+	root := t.TempDir()
+	for _, path := range []string{"", ".", "../outside", ".cargo/../../outside", filepath.Join(root, "absolute")} {
+		t.Run("path-"+strings.ReplaceAll(path, "/", "_"), func(t *testing.T) {
+			if _, err := snapshotOneBoardVMBluetoothOptionalInput(root, path); err == nil {
+				t.Fatalf("invalid optional path %q was accepted", path)
+			}
+		})
+	}
+}
+
 func TestBoardVMBluetoothOptionalSnapshotRejectsSymlinkedAncestor(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("symlink creation may require elevated privileges on Windows")
@@ -555,6 +591,44 @@ func TestBoardVMBluetoothOptionalMembershipChangeDuringHashRefuses(t *testing.T)
 	}
 	if _, err := hashBoardVMBluetoothWithOptionalRefusals(pkg, root, mutatingHash); err == nil {
 		t.Fatal("optional input appearing during package hashing was accepted")
+	}
+}
+
+func TestBoardVMBluetoothOptionalModeChangeDuringHashRefuses(t *testing.T) {
+	root := t.TempDir()
+	ensureBoardVMBluetoothFixturePackage(t, root)
+	packageRoot := filepath.Join(root, "code", "packages", "rust", "board-vm-bluetooth")
+	path := filepath.Join(root, filepath.FromSlash(boardVMBluetoothOptionalRefusalPaths[0]))
+	if err := os.WriteFile(path, []byte("unchanged contents\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pkg := discovery.Package{Name: "rust/board-vm-bluetooth", Language: "rust", Path: packageRoot}
+	mutatingHash := func(pkg discovery.Package, repoRoot string, inputs []string, limits map[string]int64, contents map[string][]byte) (string, error) {
+		value, err := hasher.HashPackageWithRepositoryInputsBoundedAndMemoryFiles(pkg, repoRoot, inputs, limits, contents)
+		if err == nil {
+			before, statErr := os.Lstat(path)
+			if statErr != nil {
+				return "", statErr
+			}
+			err = os.Chmod(path, 0o600)
+			if err != nil {
+				return value, err
+			}
+			after, statErr := os.Lstat(path)
+			if statErr != nil {
+				return "", statErr
+			}
+			if sameOptionalFileVersion(before, after) {
+				t.Fatalf("mode mutation did not change metadata: before=%v after=%v", before.Mode(), after.Mode())
+			}
+		}
+		return value, err
+	}
+	if _, err := hashBoardVMBluetoothWithOptionalRefusals(pkg, root, mutatingHash); err == nil {
+		t.Fatal("optional input permission-mode change during package hashing was accepted")
 	}
 }
 
