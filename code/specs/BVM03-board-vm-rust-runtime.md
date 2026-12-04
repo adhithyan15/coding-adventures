@@ -606,7 +606,7 @@ The package-level validation record includes these concrete domains:
   alias-revocation source change below and is not a current-source result.
 - **Current BVMS-00D qualification:** at source checkpoint
   `51953c15cef25be0947bf0465fe6e389b286557b`, retained LLVM data reports
-  1066/1199 source-mapped executable lines (88.91%) in the production prefix
+  1283/1416 source-mapped executable lines (90.61%) in the production prefix
   of `board-vm-runtime/src/lib.rs` before its `#[cfg(test)]` module. This
   source-bounded denominator differs from the historical tarpaulin denominator;
   the percentages should not be compared as if they were the same measure. The
