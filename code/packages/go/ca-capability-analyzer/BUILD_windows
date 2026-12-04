@@ -1,1 +1,1 @@
-set "BVM_TRUSTED_SETUP_GO=" && set "BVM_RUN_ONCE=" && set "GOTOOLCHAIN=local" && for /f "delims=" %G in ('where go') do @if not defined BVM_RUN_ONCE (set "BVM_RUN_ONCE=1" & "%G" run ./tools/windowsbuild "%G")
+set "BVM_TRUSTED_SETUP_GO=" && set "GOTOOLCHAIN=local" && powershell.exe -NoLogo -NoProfile -NonInteractive -Command "$p = & where.exe go.exe | Select-Object -First 1; if ([string]::IsNullOrWhiteSpace($p) -or -not [IO.Path]::IsPathRooted($p) -or [IO.Path]::GetFileName($p) -ine 'go.exe') { exit 1 }; & $p run ./tools/windowsbuild $p; exit $LASTEXITCODE"

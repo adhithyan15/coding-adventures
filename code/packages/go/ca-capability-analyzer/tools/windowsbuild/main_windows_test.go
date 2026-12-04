@@ -157,6 +157,122 @@ func TestSwapBetweenObservationAndPinIsRejected(t *testing.T) {
 	}
 }
 
+func TestWindowsFrontFailsWithoutCandidateAndUsesOnlyFirstCandidate(t *testing.T) {
+	script := windowsFrontScript(t)
+	systemRoot := os.Getenv("SystemRoot")
+	powershell := filepath.Join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+	if _, err := os.Stat(powershell); err != nil {
+		powershell = filepath.Join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+		if _, err := os.Stat(powershell); err != nil {
+			t.Fatalf("native PowerShell front is unavailable: %v", err)
+		}
+	}
+	systemPath := filepath.Join(systemRoot, "System32")
+	logPath := filepath.Join(t.TempDir(), "front.log")
+	output, err := runPowerShellFront(powershell, script, systemPath, logPath)
+	if err == nil || exitCode(err) != 1 {
+		t.Fatalf("empty Go discovery result = exit %v output=%q; want exit 1 without output", err, output)
+	}
+	if _, err := os.Stat(logPath); !os.IsNotExist(err) {
+		t.Fatalf("empty Go discovery unexpectedly launched a candidate: %v", err)
+	}
+	firstDir, secondDir := filepath.Join(t.TempDir(), "first"), filepath.Join(t.TempDir(), "second")
+	if err := os.Mkdir(firstDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(secondDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	first, second := filepath.Join(firstDir, "go.exe"), filepath.Join(secondDir, "go.exe")
+	buildFrontSentinel(t, first)
+	if err := copyFile(first, second); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(logPath); !os.IsNotExist(err) && err != nil {
+		t.Fatal(err)
+	}
+	output, err = runPowerShellFront(powershell, script, firstDir+string(os.PathListSeparator)+secondDir+string(os.PathListSeparator)+systemPath, logPath)
+	if err == nil || exitCode(err) != 23 {
+		t.Fatalf("first candidate sentinel exit = %v output=%q; want 23", err, output)
+	}
+	log, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatalf("first candidate was not invoked: %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(log)), "\n")
+	if len(lines) != 1 || !strings.HasPrefix(strings.ToLower(lines[0]), strings.ToLower(first+"|run|./tools/windowsbuild|")) || strings.Contains(strings.ToLower(lines[0]), strings.ToLower(second)) {
+		t.Fatalf("front did not invoke only first candidate with explicit binding: %q", log)
+	}
+}
+
+func windowsFrontScript(t *testing.T) string {
+	t.Helper()
+	data, err := os.ReadFile("BUILD_windows")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	marker := `-Command "`
+	start := strings.Index(text, marker)
+	if start < 0 || !strings.HasSuffix(strings.TrimSpace(text), `"`) {
+		t.Fatal("BUILD_windows has no bounded PowerShell command front")
+	}
+	return strings.TrimSuffix(strings.TrimSpace(text[start+len(marker):]), `"`)
+}
+
+func runPowerShellFront(powershell, script, path, logPath string) ([]byte, error) {
+	cmd := exec.Command(powershell, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script)
+	cmd.Env = replaceEnv(os.Environ(), map[string]string{"PATH": path, "BVM_FRONT_LOG": logPath, "GOTOOLCHAIN": "local"})
+	return cmd.CombinedOutput()
+}
+
+func buildFrontSentinel(t *testing.T, output string) {
+	t.Helper()
+	dir := t.TempDir()
+	source := filepath.Join(dir, "main.go")
+	program := `package main
+func main() {
+ f, err := os.OpenFile(os.Getenv("BVM_FRONT_LOG"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+ if err != nil { os.Exit(90) }
+ fmt.Fprintf(f, "%s|%s\\n", os.Args[0], strings.Join(os.Args[1:], "|"))
+ _ = f.Close()
+ os.Exit(23)
+}`
+	if err := os.WriteFile(source, []byte(program), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	goExe := filepath.Join(runtime.GOROOT(), "bin", "go.exe")
+	cmd := exec.Command(goExe, "build", "-o", output, source)
+	cmd.Env = replaceEnv(os.Environ(), map[string]string{"GOROOT": runtime.GOROOT(), "GOTOOLCHAIN": "local", "GOENV": "off", "GO111MODULE": "off"})
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build inert Windows front sentinel: %v (%s)", err, output)
+	}
+}
+
+func copyFile(source, destination string) error {
+	input, err := os.Open(source)
+	if err != nil {
+		return err
+	}
+	defer input.Close()
+	output, err := os.Create(destination)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(output, input); err != nil {
+		output.Close()
+		return err
+	}
+	return output.Close()
+}
+
+func exitCode(err error) int {
+	if exit, ok := err.(*exec.ExitError); ok {
+		return exit.ExitCode()
+	}
+	return -1
+}
+
 func makeGoRootFixture(t *testing.T, root string) string {
 	t.Helper()
 	if err := os.Mkdir(root, 0o700); err != nil {
