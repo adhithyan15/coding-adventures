@@ -1,1 +1,1 @@
-set "BVM_TRUSTED_SETUP_GO=" && set "GOTOOLCHAIN=local" && go run ./tools/windowsbuild
+set "BVM_TRUSTED_SETUP_GO=" && set "BVM_RUN_ONCE=" && set "GOTOOLCHAIN=local" && for /f "delims=" %G in ('where go') do @if not defined BVM_RUN_ONCE (set "BVM_RUN_ONCE=1" & "%G" run ./tools/windowsbuild "%G")
