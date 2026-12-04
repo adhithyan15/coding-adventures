@@ -343,6 +343,20 @@ lock dependency to name another retained local candidate. Reject duplicate,
 missing, or external records. Do not unlock or regenerate a version, omit the
 selected package's local pins, or use a fresh latest lock.
 
+Keep source admission synchronized with the repository build cache. The
+currently modeled Cargo configuration inputs are the root
+`.cargo/config.toml` and Rust workspace `.cargo/config.toml`; both participate
+in the BLE package hash and are copied from their pinned Git blobs when
+present. Legacy `.cargo/config` files and root `rust-toolchain` or
+`rust-toolchain.toml` files are refusal-only inputs until their semantics are
+modeled. Register those exact optional paths for pre-cache change routing and
+include their bytes in the BLE package hash only when the files exist. This
+must make absent-to-present and content changes select the BLE package and
+invalidate its cached result before the controller can be skipped. If a
+refusal-only input is present, the controller stops before Cargo with a
+specific receipt; do not silently ignore it or treat it as a supported Cargo
+configuration.
+
 Before metadata or compilation, run the pinned `rustc -vV` once and record its
 reported host. Record exact `cargo` and `rustc` executable paths and versions
 before isolating Cargo's home; use those already installed toolchain binaries
