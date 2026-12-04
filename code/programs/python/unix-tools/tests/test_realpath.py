@@ -20,12 +20,12 @@ import sys
 from pathlib import Path
 from typing import Any
 
-
 SPEC_FILE = str(Path(__file__).parent.parent / "realpath.json")
 
+# The package module is importable only after adding the program root.
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from realpath_tool import make_relative, resolve_path
+from realpath_tool import make_relative, resolve_path  # noqa: E402  — after path setup
 
 
 def parse_argv(argv: list[str]) -> Any:  # noqa: ANN401
