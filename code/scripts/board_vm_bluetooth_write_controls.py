@@ -388,7 +388,23 @@ def _checked_run(
     argv: list[str], cwd: Path, timeout: float, env: dict[str, str] | None = None,
     *, label: str | None = None,
 ):
-    code, stdout, stderr, launch_error, timed_out = _run(argv, cwd, timeout, env)
+    child_env = env or _child_environment(argv, cwd)
+    cargo_configs = None
+    if Path(argv[0]).name == (_CARGO_PATH.name if _CARGO_PATH else "cargo"):
+        try:
+            cargo_configs = _cargo_config_inventory(cwd, _CARGO_HOME)
+        except Exception as error:
+            refusal = {
+                "argv": argv, "cwd": str(cwd.resolve()), "returncode": None,
+                "timed_out": False, "launch_error": None,
+                "stdout": "", "stderr": "", "label": label or "cargo-config-refusal",
+                "child_environment": child_env,
+                "cargo_config_refusal": f"{type(error).__name__}: {error}",
+                "command_started": False,
+            }
+            _persist_command_receipt(refusal)
+            raise
+    code, stdout, stderr, launch_error, timed_out = _run(argv, cwd, timeout, child_env)
     receipt = {
         "argv": argv,
         "cwd": str(cwd.resolve()),
@@ -397,10 +413,10 @@ def _checked_run(
         "launch_error": launch_error,
         "stdout": stdout,
         "stderr": stderr,
-        "child_environment": env or _child_environment(argv, cwd),
+        "child_environment": child_env,
     }
-    if Path(argv[0]).name == (_CARGO_PATH.name if _CARGO_PATH else "cargo"):
-        receipt["cargo_configs"] = _cargo_config_inventory(cwd, _CARGO_HOME)
+    if cargo_configs is not None:
+        receipt["cargo_configs"] = cargo_configs
     if label is not None:
         receipt["label"] = label
     _persist_command_receipt(receipt)
@@ -1163,12 +1179,13 @@ def _run_copy(
     mutant: bool,
     canonical_graph: dict[str, Any],
     receipt_dir: Path,
+    metadata: dict[str, Any],
+    metadata_command: dict[str, Any],
 ) -> dict[str, Any]:
     source = Path(copy_info["source_root"])
     target_dir = temp_root / f"target-{name}"
     target_dir.mkdir()
 
-    metadata, metadata_run = _cargo_metadata(source, source / RUST_ROOT_REL, canonical_graph["target_triple"])
     graph = _selected_graph(metadata, canonical_graph["target_triple"])
     if graph != canonical_graph:
         raise RuntimeError(f"rewired {name} Cargo graph differs from canonical selected graph")
@@ -1181,7 +1198,10 @@ def _run_copy(
 
     argv = _cargo_command(source, target_dir, source / RUST_ROOT_REL)
     env = _child_environment(argv, source, target_dir=target_dir)
+    locked_projection = (source / RUST_ROOT_REL / "Cargo.lock").read_bytes()
     stdout, cargo_receipt = _checked_run(argv, source, TIMEOUT_SECONDS, env)
+    if (source / RUST_ROOT_REL / "Cargo.lock").read_bytes() != locked_projection:
+        raise RuntimeError(f"Cargo changed the selected lock projection during {name} build")
     root_packages = [package for package in metadata["packages"] if package["name"] == PACKAGE]
     if len(root_packages) != 1:
         raise RuntimeError("copy metadata does not contain exactly one Bluetooth package")
@@ -1218,7 +1238,7 @@ def _run_copy(
         "metadata_sha256": _hash_file(metadata_path),
         "metadata_path": str(durable_metadata.resolve()),
         "source_manifest_path": str(durable_manifest.resolve()),
-        "metadata_command": metadata_run,
+        "metadata_command": metadata_command,
         "build_command": cargo_receipt,
         "artifact_package_id": package_id,
         "artifact_path": str(executable),
@@ -1383,6 +1403,7 @@ def _run_gate(repo: Path, receipt_dir: Path, temp_root: Path) -> dict[str, Any]:
     })
 
     metadata_results = {}
+    metadata_documents = {}
     graph = None
     for name in ("canonical", "baseline", "mutant"):
         source = Path(projection_infos[name]["source_root"])
@@ -1399,6 +1420,7 @@ def _run_gate(repo: Path, receipt_dir: Path, temp_root: Path) -> dict[str, Any]:
             raise RuntimeError(f"Cargo graph differs in {name} projection")
         _write_durable_json(receipt_dir / f"metadata-{name}.json", metadata)
         metadata_results[name] = command_receipt
+        metadata_documents[name] = metadata
     assert graph is not None
     if any("|registry+" in item["identity"] for item in graph["packages"]):
         raise RuntimeError("selected Cargo closure unexpectedly contains registry packages")
@@ -1418,8 +1440,14 @@ def _run_gate(repo: Path, receipt_dir: Path, temp_root: Path) -> dict[str, Any]:
                 "filter_target": target, "rustc_host": host,
                 "metadata_only": True, "qualification": "resolver-only"}
 
-    baseline = _run_copy(repo, temp_root, "baseline", projection_infos["baseline"], False, graph, receipt_dir)
-    mutant = _run_copy(repo, temp_root, "mutant", projection_infos["mutant"], True, graph, receipt_dir)
+    baseline = _run_copy(
+        repo, temp_root, "baseline", projection_infos["baseline"], False, graph, receipt_dir,
+        metadata_documents["baseline"], metadata_results["baseline"],
+    )
+    mutant = _run_copy(
+        repo, temp_root, "mutant", projection_infos["mutant"], True, graph, receipt_dir,
+        metadata_documents["mutant"], metadata_results["mutant"],
+    )
     _verify_copy_pair(
         {"copy": projection_infos["baseline"]}, {"copy": projection_infos["mutant"]}
     )

@@ -26,6 +26,7 @@ from board_vm_bluetooth_write_controls import (
     PASS_MARKER,
     TEST_TARGET,
     _artifact_path,
+    _cargo_command,
     _control_outcome,
     _copy_closure,
     _refresh_copy_manifest,
@@ -100,6 +101,20 @@ class SelectedOfflineMetadataTests(unittest.TestCase):
             self.assertEqual(checked_run.call_args.kwargs["label"], "metadata-canonical")
             self.assertEqual(metadata, {})
             self.assertEqual(receipt["selected_graph_sha256"], gate._sha256(gate._json_bytes(graph)))
+
+    def test_build_uses_same_resolved_host_as_metadata_filter(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            rust_root = root / "code/packages/rust"
+            with (
+                mock.patch.object(gate, "_CARGO_PATH", Path("/pin/bin/cargo")),
+                mock.patch.object(gate, "_RESOLVED_HOST", "aarch64-apple-darwin"),
+            ):
+                argv = _cargo_command(root, root / "target", rust_root)
+            self.assertEqual(argv[0], "/pin/bin/cargo")
+            self.assertEqual(argv[argv.index("--target") + 1], "aarch64-apple-darwin")
+            self.assertIn("--locked", argv)
+            self.assertIn("--offline", argv)
 
     def test_candidate_discovery_recurses_literal_paths_and_rejects_registry_dependency(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
@@ -339,6 +354,30 @@ class HermeticEnvironmentTests(unittest.TestCase):
             with mock.patch.object(gate, "_hash_file", side_effect=PermissionError("denied")):
                 with self.assertRaisesRegex(RuntimeError, "could not read existing Cargo config"):
                     gate._cargo_config_inventory(cwd, home)
+
+    def test_cargo_config_refusal_is_durable_and_precedes_command_launch(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            cwd = root / "work"
+            cwd.mkdir()
+            (root / ".cargo").mkdir()
+            (root / ".cargo/config.toml").write_text("[net]\noffline = true\n", encoding="utf-8")
+            home = root / "cargo-home"
+            home.mkdir()
+            with (
+                mock.patch.object(gate, "_CARGO_PATH", Path("/pin/bin/cargo")),
+                mock.patch.object(gate, "_CARGO_HOME", home),
+                mock.patch.object(gate, "_RUSTC_PATH", Path("/pin/bin/rustc")),
+                mock.patch.object(gate, "_run") as run,
+                mock.patch.object(gate, "_ACTIVE_RECEIPT_DIR", root / "receipts"),
+                mock.patch.object(gate, "_COMMAND_SEQUENCE", 0),
+                self.assertRaisesRegex(RuntimeError, "unapproved ancestor Cargo config"),
+            ):
+                gate._checked_run(["/pin/bin/cargo", "metadata"], cwd, 1)
+            run.assert_not_called()
+            receipt = json.loads((root / "receipts/commands/001-cargo-config-refusal.json").read_text())
+            self.assertFalse(receipt["command_started"])
+            self.assertIn("cargo_config_refusal", receipt)
 
 
 class DeadlineControlTests(unittest.TestCase):
