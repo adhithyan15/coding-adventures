@@ -56,6 +56,7 @@ func DetectCapabilities(fset *token.FileSet, files map[string]*ast.File) []Detec
 
 		detected = append(detected, detectInFile(fset, f, filename)...)
 	}
+	sortDetectedCapabilities(detected)
 
 	return detected
 }
