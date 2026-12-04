@@ -7,6 +7,7 @@ the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ## [Unreleased]
 
+- Keep shared conformance helpers importable without pytest by using standard-library expected-exception assertions.
 - Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`).
 
 ## [0.22.0] - 2026-05-24
