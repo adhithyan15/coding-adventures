@@ -1241,12 +1241,15 @@ and approved child environment as the failing exact-generated tests:
 `warrant_negctl._exact_child_environment(dict(os.environ))`. The probe must not
 add interpreter flags that change startup behavior. The payload writes one canonical decimal
 `os.getpid()` line to stdout, flushes it, and remains alive until the test
-releases a bounded parent-owned handshake. The test must frame exactly one PID
-line within its original monotonic deadline, validate the PID as a unique live
+releases a bounded parent-owned handshake using two unique local named events:
+the child signals readiness after writing the PID, and the parent signals
+release after inspection. The test must frame exactly one PID line within its
+original monotonic deadline, validate the PID as a unique live
 member of the owned Job, compare it with the process ID returned by
 `CreateProcessW`, and capture the existing Job total/active counts plus one
 existing bounded refusal-only PID/member snapshot while the payload is live.
-The handshake must not start another process or rely on fixed-duration sleeps.
+The handshake must not start another process or rely on fixed-duration sleeps;
+the child must close both opened event handles.
 Reserve part of the original deadline for teardown; on every path, release the
 handshake if possible, terminate the owned Job under the remaining original
 deadline, and reap/close process, pipe, and Job handles. The probe fails if PID
