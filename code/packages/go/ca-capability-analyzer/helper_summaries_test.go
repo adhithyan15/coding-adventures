@@ -77,6 +77,34 @@ func typecheckHelperSource(t *testing.T, source string) (*token.FileSet, *ast.Fi
 	return fset, file, info
 }
 
+func typecheckMixedHelperContexts(t *testing.T, internalSource, externalSource string) (*token.FileSet, map[string]*ast.File, map[string]*types.Info, []netTypedContext) {
+	t.Helper()
+	fset := token.NewFileSet()
+	internalFile, err := parser.ParseFile(fset, "internal_test.go", internalSource, parser.AllErrors|parser.ParseComments)
+	if err != nil {
+		t.Fatal(err)
+	}
+	externalFile, err := parser.ParseFile(fset, "external_test.go", externalSource, parser.AllErrors|parser.ParseComments)
+	if err != nil {
+		t.Fatal(err)
+	}
+	internalInfo, externalInfo := newTypesInfo(), newTypesInfo()
+	config := types.Config{Importer: helperTestImporter{packages: map[string]*types.Package{"net": helperTestNetworkPackage()}}, GoVersion: "go1.26"}
+	if _, err := config.Check("example.test/fixture#internal-tests", fset, []*ast.File{internalFile}, internalInfo); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := config.Check("example.test/fixture_test", fset, []*ast.File{externalFile}, externalInfo); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]*ast.File{"internal_test.go": internalFile, "external_test.go": externalFile}
+	infos := map[string]*types.Info{"internal_test.go": internalInfo, "external_test.go": externalInfo}
+	contexts := []netTypedContext{
+		{name: "external-tests", files: map[string]*ast.File{"external_test.go": externalFile}, infos: map[string]*types.Info{"external_test.go": externalInfo}, owners: map[string]string{"external_test.go": "tests"}, complete: true},
+		{name: "internal-tests", files: map[string]*ast.File{"internal_test.go": internalFile}, infos: map[string]*types.Info{"internal_test.go": internalInfo}, owners: map[string]string{"internal_test.go": "tests"}, complete: true},
+	}
+	return fset, files, infos, contexts
+}
+
 func helperCallNamed(file *ast.File, info *types.Info, name string) *ast.CallExpr {
 	var found *ast.CallExpr
 	ast.Inspect(file, func(node ast.Node) bool {
@@ -252,6 +280,196 @@ func closeThroughHelper() {
 	}
 	if len(scope.analysisErrors) != 0 {
 		t.Fatalf("helper origin flow reported errors: %v", scope.analysisErrors)
+	}
+}
+
+func originStateCapSource(acquisitions, aliases int) string {
+	var source strings.Builder
+	source.Grow(acquisitions*88 + aliases*44 + 256)
+	source.WriteString("package fixture\nimport \"net\"\nfunc consume(conn net.Conn) { _ = conn.Close() }\nfunc caller() {\n")
+	for index := 0; index < acquisitions; index++ {
+		name := fmt.Sprintf("conn%05d", index)
+		source.WriteString(fmt.Sprintf("%s, _ := net.Dial(\"tcp\", \"192.0.2.19:4019\")\n", name))
+		if index != 0 {
+			source.WriteString("_ = " + name + ".Close()\n")
+		}
+	}
+	previous := "conn00000"
+	for index := 0; index < aliases; index++ {
+		name := fmt.Sprintf("alias%05d", index)
+		source.WriteString(name + " := conn00000\n_ = " + name + ".Close()\n")
+		previous = name
+	}
+	source.WriteString("consume(" + previous + ")\n}\n")
+	return source.String()
+}
+
+func TestOriginStateStorageCapThroughClassifier(t *testing.T) {
+	for _, fixture := range []struct {
+		name         string
+		aliases      int
+		wantAdmitted int
+		wantRefused  bool
+	}{
+		{name: "exact-boundary", aliases: maxHelperOriginStateEntries - 32768 - 1, wantAdmitted: maxHelperOriginStateEntries},
+		{name: "plus-one", aliases: maxHelperOriginStateEntries - 32768, wantAdmitted: maxHelperOriginStateEntries, wantRefused: true},
+	} {
+		t.Run(fixture.name, func(t *testing.T) {
+			source := originStateCapSource(32768, fixture.aliases)
+			sourcePairCount := 32768 + fixture.aliases + 1 // acquisitions + aliases + consume's admitted formal
+			if sourcePairCount != fixture.wantAdmitted && !(fixture.wantRefused && sourcePairCount == maxHelperOriginStateEntries+1) {
+				t.Fatalf("independent source pair arithmetic = %d for %+v", sourcePairCount, fixture)
+			}
+			fset, file, info := typecheckHelperSource(t, source)
+			scope := &sourceScope{name: "production", files: map[string]*ast.File{"fixture.go": file}, fset: fset}
+			infos := map[string]*types.Info{"fixture.go": info}
+			flow := buildHelperOriginFlow(scope, infos)
+			if len(flow.analysis.functions) != 1 || len(flow.analysis.callSites) != 1 {
+				t.Fatalf("generated source summary graph functions=%d callsites=%d, want one each", len(flow.analysis.functions), len(flow.analysis.callSites))
+			}
+			function := flow.analysis.functions[0]
+			slots := helperTrackedSlots(function)
+			uses := 0
+			bodyNodes := 0
+			ast.Inspect(function.decl.Body, func(node ast.Node) bool {
+				if node != nil {
+					bodyNodes++
+				}
+				if ident, ok := node.(*ast.Ident); ok && slots[function.info.Uses[ident]] {
+					uses++
+				}
+				return true
+			})
+			callerUses := len(function.allUses)
+			if callerUses != 1 || len(slots) != 1 || uses != 1 || flow.tokenCreations != 32768 {
+				t.Fatalf("independent source counter oracle callerUses=%d slots=%d objectUses=%d acquisitions=%d", callerUses, len(slots), uses, flow.tokenCreations)
+			}
+			parameterOrdinal, mapped := flow.analysis.callSites[0].argToParams[0]
+			if len(flow.analysis.callSites[0].call.Args) != 1 || !mapped || parameterOrdinal != 0 {
+				t.Fatalf("generated helper edge no longer has one exact argument-to-formal transfer: %+v", flow.analysis.callSites[0])
+			}
+			expectedWork := bodyNodes + callerUses + len(flow.analysis.callSites) + uses + uses + flow.tokenCreations
+			if expectedWork >= maxHelperTransferWork {
+				t.Fatalf("independent normative transfer-work oracle = %d, exceeds limit", expectedWork)
+			}
+			t.Logf("independent normative counters: bodies=1 caller-inventory=%d callsites=%d tracked-object-uses=%d tracked-slots=1 forwarding-hops=1 transfer-work=%d; origin-state source arithmetic=%d", callerUses, len(flow.analysis.callSites), uses, expectedWork, sourcePairCount)
+			if got := len(flow.workFacts); got != fixture.wantAdmitted {
+				t.Fatalf("admitted origin-state entries = %d, want %d", got, fixture.wantAdmitted)
+			}
+			if !fixture.wantRefused {
+				if flow.analysis.counts.Work != expectedWork || flow.analysis.counts.Bodies != 1 || flow.analysis.counts.CallerUses != callerUses || flow.analysis.counts.Callsites != 1 || flow.analysis.counts.ObjectUses != uses || flow.analysis.counts.MaxHops != 1 || flow.analysis.counts.SlotsPerBody[function.key] != 1 {
+					t.Fatalf("origin-state boundary counters=%+v, expected work=%d and one body/caller/call/use/slot/hop", flow.analysis.counts, expectedWork)
+				}
+			} else {
+				t.Logf("+1 scope oracle: bodies=1 caller-inventory=%d callsites=1 tracked-object-uses=%d tracked-slots=1 forwarding-hops=1 normative-transfer-work=%d; storage admitted=%d attempted=%d", callerUses, uses, expectedWork, len(flow.workFacts), sourcePairCount)
+			}
+			if fixture.wantRefused {
+				if !flow.budgetExceeded || !flow.originStateRefused || flow.transferWork != 0 || len(flow.supportedArgs) != 0 || len(flow.facts) != 0 || len(flow.originsByUse) != 0 {
+					t.Fatalf("+1 storage refusal retained A1 proof state or charged normative work: exceeded=%t refused=%t transferWork=%d supported=%d facts=%d origins=%d", flow.budgetExceeded, flow.originStateRefused, flow.transferWork, len(flow.supportedArgs), len(flow.facts), len(flow.originsByUse))
+				}
+				if len(flow.errors) != 1 || !strings.Contains(flow.errors[0], "origin-state storage count 65537 exceeds 65536") {
+					t.Fatalf("storage refusal diagnostic = %v", flow.errors)
+				}
+				if !strings.Contains(flow.errors[0], "scope=production context=single-context") || !strings.Contains(flow.errors[0], "kind=parameter ordinal=0") {
+					t.Fatalf("storage refusal lacks its canonical scope/context/slot key: %v", flow.errors)
+				}
+			} else if flow.budgetExceeded || flow.originStateRefused {
+				t.Fatalf("exact storage boundary unexpectedly refused: %v", flow.errors)
+			}
+			detected := classifyNetOperationsWithHelperFlow(scope, infos, flow)
+			if len(scope.analysisErrors) != len(flow.errors) {
+				t.Fatalf("classifier errors = %v, want flow errors %v", scope.analysisErrors, flow.errors)
+			}
+			acquisitions := 0
+			coarse := 0
+			for _, finding := range detected {
+				switch string(finding.Capability) {
+				case "net:connect:192.0.2.19:4019":
+					acquisitions++
+				case "net:*:*":
+					coarse++
+				}
+			}
+			if acquisitions != 32768 {
+				t.Fatalf("classified acquisition findings = %d, want 32768", acquisitions)
+			}
+			if fixture.wantRefused {
+				coarseEvidence := make(map[string]int)
+				for _, finding := range detected {
+					if string(finding.Capability) == "net:*:*" {
+						coarseEvidence[finding.Evidence]++
+					}
+				}
+				if coarse != 3 || coarseEvidence["unclassified net operation"] != 1 || coarseEvidence["network handle has unresolved origin or operation"] != 1 || coarseEvidence["network handle escapes to an unclassified call"] != 1 || len(scope.analysisErrors) != 1 {
+					var coarseFindings []DetectedCapability
+					for _, finding := range detected {
+						if string(finding.Capability) == "net:*:*" {
+							coarseFindings = append(coarseFindings, finding)
+						}
+					}
+					t.Fatalf("+1 classifier result coarse=%d findings=%+v errors=%v, want retained coarse helper operation/argument findings and one storage refusal", coarse, coarseFindings, scope.analysisErrors)
+				}
+			} else if coarse != 0 || len(scope.analysisErrors) != 0 {
+				t.Fatalf("boundary classifier result coarse=%d errors=%v, want no coarse findings or errors", coarse, scope.analysisErrors)
+			}
+			if !fixture.wantRefused {
+				testScope := &sourceScope{name: "tests", files: scope.files, fset: fset}
+				testFlow := buildHelperOriginFlow(testScope, infos)
+				if len(testFlow.workFacts) != maxHelperOriginStateEntries || testFlow.originStateRefused || testFlow.analysis.scope != "tests" {
+					t.Fatalf("independent test-scope cap did not reset: entries=%d refused=%t scope=%s", len(testFlow.workFacts), testFlow.originStateRefused, testFlow.analysis.scope)
+				}
+			}
+		})
+	}
+}
+
+func TestOriginStateBatchRefusalIsOrderedAndPreInsertion(t *testing.T) {
+	analysis := &directHelperAnalysis{scope: "production", fset: token.NewFileSet()}
+	slot := types.NewVar(token.NoPos, nil, "local", types.Typ[types.Int])
+	flow := &helperOriginFlow{
+		analysis:         analysis,
+		objects:          make(map[types.Object]helperTokenSet),
+		workFacts:        make(map[helperOriginSlotFact]bool, maxHelperOriginStateEntries),
+		supportedArgs:    make(map[*ast.CallExpr]map[int]bool),
+		originsByUse:     make(map[helperSourceUse]handleOrigin),
+		certifiedObjects: make(map[types.Object]bool),
+		precisionAllowed: true,
+	}
+	for index := 0; index < maxHelperOriginStateEntries-1; index++ {
+		flow.workFacts[helperOriginSlotFact{Object: slot, Token: acquisitionToken{scope: "production", file: "fixture.go", offset: index, kind: "connection", action: "connect", target: "192.0.2.1:80", resultOrdinal: 0}}] = true
+	}
+	otherSlot := types.NewVar(token.NoPos, nil, "other", types.Typ[types.Int])
+	first := acquisitionToken{scope: "production", file: "fixture.go", offset: 70001, kind: "connection", action: "connect", target: "192.0.2.7:80", resultOrdinal: 0}
+	second := acquisitionToken{scope: "production", file: "fixture.go", offset: 70002, kind: "connection", action: "connect", target: "192.0.2.8:80", resultOrdinal: 0}
+	flow.supportedArgs[&ast.CallExpr{}] = map[int]bool{0: true}
+	if flow.mergeTokens(otherSlot, helperTokenSet{second: {}, first: {}}) {
+		t.Fatal("over-limit batch unexpectedly admitted token state")
+	}
+	if len(flow.workFacts) != maxHelperOriginStateEntries-1 {
+		t.Fatalf("batch refusal partially admitted state: %d entries", len(flow.workFacts))
+	}
+	if !flow.budgetExceeded || !flow.originStateRefused || flow.transferWork != 0 || flow.precisionAllowed || len(flow.objects) != 0 || len(flow.supportedArgs) != 0 {
+		t.Fatalf("batch refusal retained precision or charged normative work: exceeded=%t refused=%t transferWork=%d allowed=%t objects=%d supported=%d", flow.budgetExceeded, flow.originStateRefused, flow.transferWork, flow.precisionAllowed, len(flow.objects), len(flow.supportedArgs))
+	}
+	if len(flow.errors) != 1 || !strings.Contains(flow.errors[0], "count 65537 exceeds 65536") || !strings.Contains(flow.errors[0], "target=192.0.2.8:80") {
+		t.Fatalf("batch refusal diagnostic did not name canonical first crossing token: %v", flow.errors)
+	}
+}
+
+func TestOriginStateDiagnosticNamesCrossingInternalContext(t *testing.T) {
+	internalSource := originStateCapSource(32768, 32768)
+	externalSource := "package fixture_test\nfunc externalPlain() {}\n"
+	fset, files, infos, contexts := typecheckMixedHelperContexts(t, internalSource, externalSource)
+	scope := &sourceScope{name: "tests", files: files, fset: fset, typedContexts: contexts}
+	flow := buildHelperOriginFlow(scope, infos)
+	if len(flow.workFacts) != maxHelperOriginStateEntries || !flow.originStateRefused || len(flow.errors) != 1 {
+		t.Fatalf("mixed-context storage cap outcome entries=%d refused=%t errors=%v", len(flow.workFacts), flow.originStateRefused, flow.errors)
+	}
+	if flow.typedContexts["internal_test.go"] != "internal-tests" || flow.typedContexts["external_test.go"] != "external-tests" {
+		t.Fatalf("typed context mapping by admitted file = %v", flow.typedContexts)
+	}
+	if !strings.Contains(flow.errors[0], "scope=tests context=internal-tests") || !strings.Contains(flow.errors[0], "file=internal_test.go") {
+		t.Fatalf("overflow diagnostic names the wrong typed context or file: %v", flow.errors)
 	}
 }
 

@@ -444,8 +444,11 @@ const (
 // separate dials, listeners, and explicit name lookups. It intentionally keeps
 // unknown methods, unrecognized net APIs, and escaped handles coarse.
 func classifyNetOperations(scope *sourceScope, infos map[string]*types.Info) []DetectedCapability {
+	return classifyNetOperationsWithHelperFlow(scope, infos, buildHelperOriginFlow(scope, infos))
+}
+
+func classifyNetOperationsWithHelperFlow(scope *sourceScope, infos map[string]*types.Info, helperFlow *helperOriginFlow) []DetectedCapability {
 	var result []DetectedCapability
-	helperFlow := buildHelperOriginFlow(scope, infos)
 	scope.analysisErrors = append(scope.analysisErrors, helperFlow.errors...)
 	result = append(result, helperFlow.coarseFindings...)
 	for name, file := range scope.files {
