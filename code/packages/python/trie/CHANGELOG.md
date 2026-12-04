@@ -4,6 +4,7 @@
 
 ### Changed
 
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_trie.py`).
 - Made both BUILD fronts repeatable by clearing the named environment and
   pinning Python 3.13.
 - Added explicit named-interpreter Ruff, format, strict MyPy, and pytest gates.

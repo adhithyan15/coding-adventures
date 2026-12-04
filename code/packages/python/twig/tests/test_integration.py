@@ -7,16 +7,10 @@ anything in the chain breaks, these tests fail loudly.
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 
 from twig import NIL, TwigVM
 from twig.errors import TwigCompileError, TwigRuntimeError
-
-
-@pytest.fixture
-def vm() -> TwigVM:
-    return TwigVM()
-
 
 # ---------------------------------------------------------------------------
 # Atoms
@@ -84,7 +78,7 @@ def test_division(vm: TwigVM) -> None:
 
 
 def test_division_by_zero_raises(vm: TwigVM) -> None:
-    with pytest.raises(TwigRuntimeError):
+    with raises(TwigRuntimeError):
         vm.run("(/ 1 0)")
 
 
@@ -344,15 +338,15 @@ def test_clean_program_releases_temporary_cons_cells(vm: TwigVM) -> None:
 
 
 def test_unbound_name_compile_error(vm: TwigVM) -> None:
-    with pytest.raises(TwigCompileError):
+    with raises(TwigCompileError):
         vm.run("(no-such-name 1 2)")
 
 
 def test_car_on_non_pair_runtime_error(vm: TwigVM) -> None:
-    with pytest.raises(TwigRuntimeError):
+    with raises(TwigRuntimeError):
         vm.run("(car 42)")
 
 
 def test_division_by_zero_runtime_error(vm: TwigVM) -> None:
-    with pytest.raises(TwigRuntimeError):
+    with raises(TwigRuntimeError):
         vm.run("(/ 5 0)")

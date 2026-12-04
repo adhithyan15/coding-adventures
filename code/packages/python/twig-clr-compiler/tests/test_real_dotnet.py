@@ -7,14 +7,11 @@ with JVM01's factorial test on real ``java``.
 
 from __future__ import annotations
 
-import pytest
+from _harness import skip_unless
 
 from twig_clr_compiler import dotnet_available, run_source
 
-requires_dotnet = pytest.mark.skipif(
-    not dotnet_available(),
-    reason="dotnet not on PATH",
-)
+requires_dotnet = skip_unless(dotnet_available())
 
 
 # ── Arithmetic ─────────────────────────────────────────────────────────────
@@ -52,9 +49,7 @@ def test_let_binding() -> None:
 
 @requires_dotnet
 def test_nested_arithmetic() -> None:
-    result = run_source(
-        "(+ (* 6 7) (* 2 3))", assembly_name="ClrNested"
-    )
+    result = run_source("(+ (* 6 7) (* 2 3))", assembly_name="ClrNested")
     assert result.returncode == 48, result.stderr
 
 
@@ -145,8 +140,7 @@ def test_recursion_factorial() -> None:
         assembly_name="ClrFact",
     )
     assert result.returncode == 120, (
-        f"factorial mismatch — exit {result.returncode}, "
-        f"stderr={result.stderr!r}"
+        f"factorial mismatch — exit {result.returncode}, stderr={result.stderr!r}"
     )
 
 
@@ -271,7 +265,8 @@ def test_let_bound_closure_called_twice() -> None:
 def test_heap_car_of_singleton_returns_int() -> None:
     """``(car (cons 42 nil)) → 42`` — non-recursive heap exit code."""
     result = run_source(
-        "(car (cons 42 nil))", assembly_name="ClrCarOne",
+        "(car (cons 42 nil))",
+        assembly_name="ClrCarOne",
     )
     assert result.returncode == 42, result.stderr
 
