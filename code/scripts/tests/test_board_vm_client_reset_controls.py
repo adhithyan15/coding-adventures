@@ -238,9 +238,11 @@ class ResetControlSourceTests(unittest.TestCase):
         dependency_end = record.index("\n]", dependency_start)
         dependency_lines = record[dependency_start:dependency_end].splitlines()
         self.assertGreater(len(dependency_lines), 1)
+        reordered_lines = sorted(dependency_lines, reverse=True)
+        self.assertNotEqual(reordered_lines, dependency_lines)
         reordered_record = (
             record[:dependency_start]
-            + "\n".join(sorted(dependency_lines))
+            + "\n".join(reordered_lines)
             + record[dependency_end:]
         )
         reordered = (

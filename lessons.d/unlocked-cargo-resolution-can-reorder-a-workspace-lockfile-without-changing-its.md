@@ -26,3 +26,9 @@ the pinned Cargo ordering, then check locked and unlocked resolution on the
 isolated full workspace and verify the lock bytes both remain stable. Do not
 infer a lock-writer race from package overlap alone; retain the pre/post lock
 bytes and diff when diagnosing one.
+
+Keep the regression useful after the lock is normalized: construct a different
+permutation of the current dependency list, assert it is different, and confirm
+the parsed dependency graph is the same before asking the real byte guard to
+reject it. A negative control that hardcodes only the pre-fix list becomes a
+no-op after the fix and can pass without exercising the guard.
