@@ -133,14 +133,20 @@ def test_multiple_search_paths_first_hit_wins(tmp_path: Path) -> None:
     """Search paths are consulted in order; earlier paths shadow later
     ones — same semantics as Python's ``sys.path``.
     """
-    a = tmp_path / "a"
-    b = tmp_path / "b"
-    _write(a, "io.tw", "(module io (export from-a))\n(define from-a 1)\n")
+    detour = tmp_path / "detour"
+    detour.mkdir()
+    a = detour / ".." / "a"
+    b = detour / ".." / "b"
+    first_written = _write(
+        a, "io.tw", "(module io (export from-a))\n(define from-a 1)\n"
+    )
     _write(b, "io.tw", "(module io (export from-b))\n(define from-b 2)\n")
     result = resolve_modules("io", search_paths=[a, b])
     assert len(result) == 1
     assert result[0].source_path is not None
-    assert result[0].source_path.is_relative_to(a)
+    assert result[0].source_path == first_written.resolve(strict=True)
+    assert result[0].program.module is not None
+    assert result[0].program.module.exports == ["from-a"]
 
 
 def test_re_imported_module_appears_once(tmp_path: Path) -> None:
@@ -242,8 +248,11 @@ def test_resolved_module_carries_program_and_path(tmp_path: Path) -> None:
     source path so downstream phases (4c+) can attribute errors
     to specific files."""
     src = "(module x (export f))\n(define f 42)\n"
-    written = _write(tmp_path, "x.tw", src)
-    result = resolve_modules("x", search_paths=[tmp_path])
+    detour = tmp_path / "detour"
+    detour.mkdir()
+    lexical_root = detour / ".."
+    written = _write(lexical_root, "x.tw", src)
+    result = resolve_modules("x", search_paths=[lexical_root])
     assert isinstance(result[0], ResolvedModule)
-    assert result[0].source_path == written
+    assert result[0].source_path == written.resolve(strict=True)
     assert result[0].program.forms[0] is not None  # the (define f 42)
