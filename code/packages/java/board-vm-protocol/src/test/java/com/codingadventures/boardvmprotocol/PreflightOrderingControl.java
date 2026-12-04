@@ -26,6 +26,7 @@ import javax.tools.ToolProvider;
 /** Paired source-copy control proving aggregate budgets precede UTF-8 materialization. */
 final class PreflightOrderingControl {
     private static final String PACKAGE_PATH = "com/codingadventures/boardvmprotocol/";
+    private static final String SUBJECT_SOURCE_PATH = PACKAGE_PATH + "PayloadCodec.java";
     private static final String OBSERVER_CLASS = "CopyObserver";
     private static final String RUNNER_CLASS = "PreflightControlRunner";
     private static final String BASELINE_RESULT = "hello=ok/8/1,limit_exceeded/0;"
@@ -178,12 +179,17 @@ final class PreflightOrderingControl {
         Map<String, String> actualRunnerHashes = actualRunnerHashes();
         String observerDiff = "ByteWriter.java: insert CopyObserver.record(size) immediately before UTF-8 ByteBuffer materialization";
         String mutation = "PayloadCodec.requirePayloadBudget body replaced with no-op; all other projected sources identical";
-        String mutationDiffHash = hash((baselineSources.get("PayloadCodec.java") + "\n---MUTANT---\n"
-                + mutantSources.get("PayloadCodec.java")).getBytes(StandardCharsets.UTF_8));
+        String subjectBefore = baselineSources.get(SUBJECT_SOURCE_PATH);
+        String subjectAfter = mutantSources.get(SUBJECT_SOURCE_PATH);
+        if (subjectBefore == null || subjectAfter == null || subjectBefore.equals(subjectAfter)) {
+            throw new AssertionError("paired source control did not produce its one intended subject delta");
+        }
+        String mutationDiffHash = hash((SUBJECT_SOURCE_PATH + "\nBASELINE=" + subjectBefore
+                + "\nMUTANT=" + subjectAfter + "\n").getBytes(StandardCharsets.UTF_8));
 
         String preexecution = manifest("PREEXECUTION", originalSources, baselineSources, mutantSources,
                 baselineClassHashes, mutantClassHashes, testHashes, actualRunnerHashes,
-                observerDiff, mutation, mutationDiffHash, compiler);
+                observerDiff, mutation, subjectBefore, subjectAfter, mutationDiffHash, compiler);
         Files.writeString(runRoot.resolve("preexecution.txt"), preexecution, StandardCharsets.UTF_8);
         Files.writeString(runRoot.resolve("baseline-compile.txt"), baselineCompile, StandardCharsets.UTF_8);
         Files.writeString(runRoot.resolve("mutant-compile.txt"), mutantCompile, StandardCharsets.UTF_8);
@@ -287,7 +293,8 @@ final class PreflightOrderingControl {
             Map<String, String> baselineSources, Map<String, String> mutantSources,
             Map<String, String> baselineClasses, Map<String, String> mutantClasses,
             Map<String, String> testHashes, Map<String, String> actualRunnerHashes,
-            String observerDiff, String mutation, String mutationDiffHash, JavaCompiler compiler) {
+            String observerDiff, String mutation, String subjectBefore, String subjectAfter,
+            String mutationDiffHash, JavaCompiler compiler) {
         StringBuilder text = new StringBuilder(label).append('\n');
         text.append("java_version=").append(System.getProperty("java.version")).append('\n');
         text.append("java_home=").append(System.getProperty("java.home")).append('\n');
@@ -298,6 +305,8 @@ final class PreflightOrderingControl {
         text.append("control_runner_source_sha256=").append(hash(RUNNER_SOURCE.getBytes(StandardCharsets.UTF_8)))
                 .append('\n');
         text.append("subject_mutation=").append(mutation).append('\n');
+        text.append("subject_before_sha256=").append(subjectBefore).append('\n');
+        text.append("subject_after_sha256=").append(subjectAfter).append('\n');
         text.append("subject_mutation_diff_sha256=").append(mutationDiffHash).append('\n');
         appendHashes(text, "original_source", originalSources);
         appendHashes(text, "baseline_instrumented_source", baselineSources);
