@@ -45,13 +45,24 @@ conversion must never silently sign-extend a wire `u8`, `u16`, or `u32`.
 Every decode entry point accepts an explicit byte array and offset/length (or a
 bounded immutable slice) and validates null, offset, remaining length, and the
 configured input budget before reading. It must not allocate from an untrusted
-length/count until it has checked the value against both the applicable
-protocol limit and available input. Collection counts are also bounded by the
-minimum one-byte encoding per element. Arithmetic for `offset + length`, frame
+length/count until it has checked the value against the applicable protocol
+limit. Aggregate collection decoders also prove that the minimum encoding for
+each element fits in the remaining input. Header-only count parsing is exempt
+from that aggregate check because it does not allocate or consume elements.
+Arithmetic for `offset + length`, frame
 sizes, COBS expansion, and encoded allocation sizes is checked before addition
 or allocation. The maximum v1 payload representable by the BVM01
 `max_frame_payload: u16` field is 65,535 bytes; a configured client limit may be
-lower, never higher. The codec checks this limit before payload allocation.
+lower, never higher. For a configured maximum payload `P`, all size arithmetic
+is checked before any copy or allocation. The worst-case raw size bound is
+`N = P + 12` bytes, allowing a five-byte u32 ULEB spelling in malformed input.
+The maximum wire bound is `N + floor(N / 254) + 2`, including worst-case COBS
+overhead and the delimiter. Reject raw and wire inputs above their respective
+bounds before copying, decoding COBS, or allocating output. `Limits` can tighten
+these values but cannot relax the absolute payload ceiling. Frame construction and encoding take the active `Limits` (or an equivalent
+immutable configured bound) and check it before copying or allocating; no public
+constructor may first clone bytes that exceed its configured limit. String encoders validate UTF-16 and encoded UTF-8 byte length
+before allocating the final wire array.
 
 The immutable public `Frame` and payload values own their bytes. Byte-array
 constructor inputs are copied, and byte-array accessors return copies. Nested
@@ -61,11 +72,14 @@ constructed value or later encoding. Encoders return a fresh array. No API
 retains caller-owned mutable arrays.
 
 String decoding uses a UTF-8 decoder configured to report malformed and
-unmappable input. Replacement characters are not accepted as repair. Strings
-are encoded as UTF-8 bytes with BVM01 ULEB byte length and no trailing NUL
-terminator. A NUL inside a string is not rejected unless a specific BVM01 field
-rule says otherwise. Error descriptions do not embed the rejected payload or
-raw byte contents.
+unmappable input. A literal encoded U+FFFD is valid; malformed input that would
+otherwise be replaced by U+FFFD is rejected. String encoding validates Java
+UTF-16 input with a UTF-8 `CharsetEncoder` configured to report isolated high
+or low surrogates before output allocation; a valid supplementary character
+is encoded as its normal four-byte UTF-8 sequence. Strings use BVM01 ULEB byte
+length and have no trailing NUL terminator. U+0000 inside a string remains
+valid unless a specific BVM01 field rule says otherwise. Error descriptions do
+not embed the rejected payload or raw byte contents.
 
 ## 3. Codec contract
 
@@ -89,12 +103,19 @@ raw_frame = version:u8 || flags:u8 || message_type:u8 || request_id:u16_le
 crc16_le = CRC-16/CCITT-FALSE(raw_frame)
 ```
 
-The codec validates exact payload consumption and rejects trailing bytes at a
-payload decoder boundary. It rejects malformed COBS blocks, zero bytes within
-the encoded block, missing delimiters, truncated/overflowing ULEB, payload
-length mismatch, bad CRC, reserved flag bits, invalid UTF-8, invalid boolean
-values, unsupported payload enum/tag values, and values outside their declared
-wire ranges using the stable BVM09 categories where applicable.
+The codec verifies CRC before validating raw-frame version and flags. A frame
+version other than `0x01` is rejected as `unsupported_version:<u8>` (for
+example, `unsupported_version:2`); reserved flag bits are rejected after CRC
+validation. Frame message-type bytes remain opaque. A structural `HELLO_ACK`
+payload preserves every selected-version byte because negotiation belongs to a
+later client layer. These cases are tested separately. Complete payload decoders validate exact payload consumption and reject trailing
+bytes. Header-only decoders instead return their consumed offset and leave any
+aggregate body to the caller. The codec also rejects malformed COBS blocks,
+zero bytes within the encoded
+block, missing delimiters, truncated/overflowing ULEB, payload length mismatch,
+bad CRC, invalid UTF-8, invalid booleans, unsupported payload enum/tag values,
+and values outside declared wire ranges using BVM09 categories where
+applicable.
 
 ULEB128 is bounded to the widths required by the field being decoded. A
 non-minimal but bounded encoding that BVM09 records as accepted remains
@@ -103,22 +124,36 @@ corpus. The Java codec must not invent a canonicality rejection that differs
 from the existing corpus. CRC is CRC-16/CCITT-FALSE (poly `0x1021`, initial
 `0xffff`, MSB first, no reflection, no final xor), serialized little-endian.
 COBS is checked for all-zero, zero-containing, truncated, and boundary blocks
-specified by BVM09. The final zero delimiter is not covered by CRC.
+specified by BVM09. Add exact independent-reference cases using byte `0x01`
+repeated 253, 254, 255, and 508 times; the 254-byte terminal run emits `0xff`
+without an additional empty block, matching the committed reference
+implementation. Store exact expected encoded bytes as test literals from an
+independent reference, not from production output.
+The final zero delimiter is not covered by CRC.
 
 The first package slice implements the BVM09 Slice 1 boundaries: frame, raw
 frame, CRC, ULEB payload length, COBS, HELLO, HELLO_ACK, capability descriptor
 and CAPS_REPORT header, PROGRAM_BEGIN/CHUNK/END, RUN request/report header,
 STORE_PROGRAM, ERROR, PING/PONG, and all nine `Value` variants. It preserves
-opaque frame message tags and structural version values. It does not implement
-higher-level HELLO negotiation or session behavior. BVM01's explicit
-negotiation rule that a host accepts only an offered and implemented version
-belongs to the later Java client layer.
+opaque message tags and structural `HELLO_ACK.selected_version` values, while
+rejecting unsupported frame protocol versions. It does not implement
+higher-level HELLO negotiation or session behavior. BVM01's rule that a host
+accepts only an offered and implemented version belongs to the later Java
+client layer.
 
-For `RunReport.return_count`, prove the count fits a Java index, does not exceed
-the remaining number of encoded bytes, and is within `Limits` before reserving
-or growing a collection. Failures map to the typed malformed-response category;
-no count alone may drive an unbounded allocation. For all other collection
-counts, use equivalent minimum-encoded-size and configured-limit checks.
+The `CAPS_REPORT` and `RUN_REPORT` header decoders only parse their fixed
+fields and ULEB count. They do not reserve a collection, compare the count to
+remaining bytes, or consume array elements. They return the count and exact
+consumed offset so a caller can validate/decode the aggregate separately. A
+nonzero count in a minimal header is valid at this layer even when no body bytes
+remain; aggregate decoding then reports the missing element. Tiny input
+witnesses prove this boundary without permitting count-driven allocation. When
+an aggregate decoder is added, it must prove the count fits a Java index, is no
+larger than the remaining bytes (each element consumes at least one tag byte),
+and is within `Limits` before reserving or growing a collection. Failures map to
+the typed malformed-response category. No count alone may drive an unbounded
+allocation. For all other collection counts, use equivalent minimum-encoded-size
+and configured-limit checks.
 
 ## 4. Typed errors
 
@@ -140,41 +175,57 @@ category and relevant detail, not just that an arbitrary exception was thrown.
 
 The Java consumer reads the live `frames.tsv` from the repository path and
 executes every accepted and rejected row at the named public operation. Add
-exact repository-input registrations for `BVM12`, BVM01, BVM09, `frames.tsv`,
-`reference.py`, and the Java consumer, using the existing Go build-tool routing
-mechanism. A focused build-tool test must prove that each routed fixture/spec
-edit selects `java/board-vm-protocol` and a nearby lookalike does not. This is
-source-selection and stale-test prevention; it is not codec conformance evidence
-by itself. For
-accepted rows it compares decoded fields to the TSV semantic tuple and
-independently encodes those fields back to the exact input bytes. For rows with
-canonical non-minimal ULEB spelling it compares the canonical bytes named by
-the corpus. For rejected rows it requires the exact stable error category and,
+exact repository-input registrations for BVM12, BVM01, BVM09, `frames.tsv`,
+`reference.py`, and the Java consumer using the existing Go build-tool routing
+mechanism. A focused build-tool test proves that each routed fixture/spec edit
+selects `java/board-vm-protocol` and a nearby lookalike does not. Also prove a
+real edit to a Java production source changes its actual package hash while a
+nearby non-input file does not. These are stale-test prevention checks, not
+codec conformance evidence. For accepted rows, compare decoded fields to the TSV
+semantic tuple and independently encode those fields back to the exact input
+bytes. For rows with canonical non-minimal ULEB spelling, compare the canonical
+bytes named by the corpus. For rejected rows it requires the exact stable error category and,
 where specified, its value suffix. It also runs the fixture's Python
 `reference.py --check` as a separate oracle check; the Java build must not
 rewrite fixture files.
 
-The corpus-driven run is bounded by the finite checked-in row set. In addition,
+At this specification snapshot, `frames.tsv` contains 150 unique data rows: 149
+codec rows and one numeric CRC oracle row across 17 operation labels. There are
+34 successful rows (33 codec rows plus the numeric CRC row) and 116 rejection
+rows. Tests derive totals from the live fixture and reject duplicate IDs. The
+numeric CRC row is compared to its expected number; it is not treated as a codec
+re-encoding case. The corpus run is bounded by its finite row set. In addition,
 Java tests enumerate all 256 octet values through the public CRC export against
-an independent CRC-16/CCITT-FALSE reference, and all 256 structural
-`HELLO_ACK.selected_version` byte values to confirm that the payload decoder
-preserves `u8` values without pretending to negotiate them. The implementation
-must exhaust every strict prefix required by BVM09 for the valid HELLO/PING
-wire and raw frames, and the finite BVM09 ULEB, COBS, length, malformed-payload,
+an independent
+CRC-16/CCITT-FALSE reference, and all 256 structural
+`HELLO_ACK.selected_version` byte values to confirm preservation without
+pretending to negotiate them. Header corpus rows require zero unconsumed bytes,
+while separate direct tests prove nonzero counts return a header extent without
+checking or allocating the missing array body. The implementation must exhaust
+every strict prefix required by BVM09 for the valid HELLO/PING wire and raw
+frames, and the finite BVM09 ULEB, COBS, length, malformed-payload,
 boolean, enum, and trailing-byte cases. This is bounded conformance evidence,
 not arbitrary-input testing or fuzzing.
 
 Named source-bound controls must run the real production export and fail at the
 relevant semantic assertion, not at compilation, launch, or a generic test
-failure. At minimum, isolated one-change production mutants cover: a changed
+failure. Before each control executes, retain hashes for its exact source
+archive/delta, test sources, compiled class files, executable/tool inputs, and
+arguments/context. Compile each control in a unique isolated build directory;
+never reuse a baseline build output for a mutant. At minimum, isolated
+one-change production mutants cover: a changed
 CRC polynomial/initialization or output bit; bypassed CRC verification; a
 COBS boundary/zero validation bypass; accepting malformed UTF-8; removing an
 exact payload-consumption check; and mutable-array aliasing in frame
 construction or access. Each control records its exact mutation, source/tool
 identity, command, stdout, stderr, and exit status before it is interpreted.
-A mutation is rejected only when the named corpus/test assertion catches the
-intended behavior change. Controls do not execute a fake codec or compare only
-the oracle against itself.
+A size-guard mutant that removes or moves copying/COBS allocation before the
+cap must fail a named small-limit control. Exercise configured bounds at
+`limit` and `limit + 1` for public input and output paths; the latter must be
+refused before copy/allocation, as shown by a test-only allocation observer or
+an equivalent deterministic control. A mutation is rejected only when the named
+corpus/test assertion catches the intended behavior change. Controls do not execute a fake codec or
+compare only the oracle against itself.
 
 The CRC Warrant v2 fixture at
 `code/specs/fixtures/board-vm-crc-warrant-v2/` is a separate neutral corpus
