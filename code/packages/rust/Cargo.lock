@@ -4737,6 +4737,9 @@ dependencies = [
 [[package]]
 name = "coding_adventures_ca_capability_analyzer"
 version = "0.3.2"
+dependencies = [
+ "capability-cage",
+]
 
 [[package]]
 name = "coding_adventures_canonical_cbor"
@@ -8476,6 +8479,10 @@ dependencies = [
 
 [[package]]
 name = "indian-percussion"
+version = "0.1.0"
+
+[[package]]
+name = "indian-plucked-drone"
 version = "0.1.0"
 
 [[package]]
@@ -14652,6 +14659,10 @@ dependencies = [
  "quote",
  "syn 3.0.10",
 ]
+
+[[package]]
+name = "synth-fm-wavetable"
+version = "0.1.0"
 
 [[package]]
 name = "synth-physical-granular"

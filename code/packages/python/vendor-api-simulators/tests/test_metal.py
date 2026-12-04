@@ -1,7 +1,7 @@
 """Tests for the Metal runtime simulator."""
 
-import pytest
-from gpu_core import limm, halt
+from _harness import raises
+from gpu_core import halt, limm
 
 from vendor_api_simulators.metal import (
     MTLDevice,
@@ -253,7 +253,7 @@ class TestMTLComputeCommandEncoder:
         queue = device.make_command_queue()
         cb = queue.make_command_buffer()
         encoder = cb.make_compute_command_encoder()
-        with pytest.raises(RuntimeError, match="No compute pipeline"):
+        with raises(RuntimeError, match="No compute pipeline"):
             encoder.dispatch_threadgroups(
                 MTLSize(1, 1, 1), threads_per_threadgroup=MTLSize(32, 1, 1)
             )
