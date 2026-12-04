@@ -125,6 +125,7 @@ var (
 	ctCompareCorpusPaths                 = []string{"code/specs/fixtures/ct-compare-v1/cases.json"}
 	boardVMProtocolVectorsPath           = "code/fixtures/board-vm/protocol/v1/frames.tsv"
 	boardVMProtocolReferencePath         = "code/fixtures/board-vm/protocol/v1/reference.py"
+	boardVMResponseExchangesPath         = "code/fixtures/board-vm/protocol/v1/response-exchanges.tsv"
 	boardVMTypeScriptBaseConfigPath      = "code/packages/typescript/tsconfig.base.json"
 	boardVMTypeScriptInputControlsPath   = "code/scripts/board_vm_typescript_input_controls.py"
 	boardVMTypeScriptInputSupervisorPath = "code/scripts/warrant_negctl.py"
@@ -843,6 +844,18 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		inputs:  "the language-neutral BVM01 v1 vectors and independent Python reference",
 		matches: isBoardVMProtocolCorpusInput,
 		paths:   []string{boardVMProtocolVectorsPath, boardVMProtocolReferencePath},
+	},
+	{
+		name: "rust/board-vm-client", language: "rust",
+		inputs:  "the shared high-level response exchange cases",
+		matches: isBoardVMResponseExchangeInput,
+		paths:   []string{boardVMResponseExchangesPath},
+	},
+	{
+		name: "typescript/board-vm-client", language: "typescript",
+		inputs:  "the shared high-level response exchange cases",
+		matches: isBoardVMResponseExchangeInput,
+		paths:   []string{boardVMResponseExchangesPath},
 	},
 	{
 		name: "typescript/board-vm-client", language: "typescript",
@@ -2894,6 +2907,10 @@ func isBoardVMProtocolCorpusInput(changed string) bool {
 	return changed == boardVMProtocolVectorsPath || changed == boardVMProtocolReferencePath
 }
 
+func isBoardVMResponseExchangeInput(changed string) bool {
+	return changed == boardVMResponseExchangesPath
+}
+
 func isBoardVMTypeScriptInputControl(changed string) bool {
 	return changed == boardVMTypeScriptBaseConfigPath || changed == boardVMTypeScriptInputControlsPath || changed == boardVMTypeScriptInputSupervisorPath
 }
@@ -3080,10 +3097,13 @@ func repositoryInputsForPackage(packageName string) []string {
 	switch packageName {
 	case "rust/board-vm-protocol":
 		return []string{boardVMProtocolVectorsPath, boardVMProtocolReferencePath}
+	case "rust/board-vm-client":
+		return []string{boardVMResponseExchangesPath}
 	case "typescript/board-vm-client":
 		return []string{
 			boardVMProtocolVectorsPath,
 			boardVMProtocolReferencePath,
+			boardVMResponseExchangesPath,
 			boardVMTypeScriptBaseConfigPath,
 			boardVMTypeScriptInputControlsPath,
 			boardVMTypeScriptInputSupervisorPath,

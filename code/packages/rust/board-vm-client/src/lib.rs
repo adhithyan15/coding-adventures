@@ -4,6 +4,7 @@ use board_vm_protocol::{
     decode_program_begin, decode_program_chunk, decode_program_end, decode_run_report_header,
     ErrorPayload, HelloAck, MessageType, ProgramBegin, ProgramChunk, ProgramEnd, ProtocolError,
     RunReportHeader, RunStatus, Value, FLAG_IS_ERROR_RESPONSE, FLAG_IS_RESPONSE,
+    FLAG_RESPONSE_REQUIRED,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,6 +34,15 @@ pub enum ClientError {
     RequestIdMismatch {
         expected: u16,
         actual: u16,
+    },
+    /// A response carried the correct response marker plus an unsupported
+    /// request-side flag. `ClientError` is exhaustive today, so adding this
+    /// variant is a source-compatibility change for exhaustive downstream
+    /// matches; callers should generally match the relevant variants with a
+    /// wildcard when they need forward compatibility.
+    ResponseFlagsMismatch {
+        expected: u8,
+        actual: u8,
     },
     ResponseNotMarked,
     ResponseLengthOutOfBounds {
@@ -498,6 +508,16 @@ where
             return Err(ClientError::RequestIdMismatch {
                 expected: request_id,
                 actual: frame.request_id,
+            });
+        }
+        if frame.flags & FLAG_IS_RESPONSE != 0 && frame.flags & FLAG_RESPONSE_REQUIRED != 0 {
+            return Err(ClientError::ResponseFlagsMismatch {
+                expected: if frame.flags & FLAG_IS_ERROR_RESPONSE != 0 {
+                    FLAG_IS_RESPONSE | FLAG_IS_ERROR_RESPONSE
+                } else {
+                    FLAG_IS_RESPONSE
+                },
+                actual: frame.flags,
             });
         }
         if frame.flags & FLAG_IS_RESPONSE == 0 {
@@ -1113,14 +1133,14 @@ mod tests {
     fn exhaustively_checks_all_response_flag_bytes_and_correlation_relations() {
         use board_vm_protocol::{
             crc16_ccitt_false, ALLOWED_V1_FLAGS, FLAG_IS_ERROR_RESPONSE, FLAG_IS_RESPONSE,
+            FLAG_RESPONSE_REQUIRED,
         };
 
-        // This public-path oracle is derived from the protocol contract rather
-        // than the implementation's sequence of checks. Reserved bits reject
-        // during frame decode. For admitted flags, the outer ID and response
-        // marker are required; error marker/type/inner ID must agree; normal
-        // replies must have the expected type. Bit 0 remains allowed on
-        // responses because v1 does not prohibit it.
+        // This exhaustive matrix calls the shared production envelope
+        // validator directly (it is not 4,096 end-to-end client calls). Its
+        // dispositions come from the protocol contract, not the implementation
+        // sequence: reserved bits reject in frame decode; admitted replies
+        // require correlation and exact response forms.
         let message_types = [
             MessageType::PONG,
             MessageType::ERROR,
@@ -1159,6 +1179,17 @@ mod tests {
                             Err(ClientError::RequestIdMismatch {
                                 expected: 7,
                                 actual: 8,
+                            })
+                        } else if flags & FLAG_IS_RESPONSE != 0
+                            && flags & FLAG_RESPONSE_REQUIRED != 0
+                        {
+                            Err(ClientError::ResponseFlagsMismatch {
+                                expected: if flags & FLAG_IS_ERROR_RESPONSE != 0 {
+                                    FLAG_IS_RESPONSE | FLAG_IS_ERROR_RESPONSE
+                                } else {
+                                    FLAG_IS_RESPONSE
+                                },
+                                actual: flags,
                             })
                         } else if flags & FLAG_IS_RESPONSE == 0 {
                             Err(ClientError::ResponseNotMarked)
@@ -1204,6 +1235,118 @@ mod tests {
             }
         }
         assert_eq!(cases, 256 * 4 * 2 * 2);
+    }
+
+    #[test]
+    fn shared_response_exchange_vectors_reach_public_ping() {
+        struct VectorTransport {
+            flags: u8,
+            message_type: u8,
+            outer_matches: bool,
+            inner_matches: bool,
+            error_payload: bool,
+        }
+
+        impl RawFrameTransport for VectorTransport {
+            fn exchange_raw_frame(
+                &mut self,
+                request: &[u8],
+                response_out: &mut [u8],
+            ) -> Result<usize, TransportError> {
+                let request = decode_frame(request).map_err(|_| TransportError::Io)?;
+                let outer_id = if self.outer_matches {
+                    request.request_id
+                } else {
+                    request.request_id.wrapping_add(1)
+                };
+                let payload = if self.error_payload {
+                    encoded_board_error(if self.inner_matches {
+                        request.request_id
+                    } else {
+                        request.request_id.wrapping_add(1)
+                    })
+                } else {
+                    Vec::new()
+                };
+                board_vm_protocol::encode_frame(
+                    &board_vm_protocol::Frame {
+                        flags: self.flags,
+                        message_type: MessageType(self.message_type),
+                        request_id: outer_id,
+                        payload: &payload,
+                    },
+                    response_out,
+                )
+                .map_err(|_| TransportError::Io)
+            }
+        }
+
+        let mut cases = 0;
+        for line in
+            include_str!("../../../../fixtures/board-vm/protocol/v1/response-exchanges.tsv").lines()
+        {
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let fields: Vec<_> = line.split('\t').collect();
+            assert_eq!(fields.len(), 8, "fixture row: {line}");
+            let transport = VectorTransport {
+                flags: fields[1].parse().unwrap(),
+                message_type: fields[2].parse().unwrap(),
+                outer_matches: fields[3] == "match",
+                inner_matches: fields[4] == "match",
+                error_payload: fields[5] == "error",
+            };
+            let mut client: BoardVmClient<_, 64, 64, 64> = BoardVmClient::new(transport);
+            let actual = client.ping();
+            match fields[6] {
+                "ok" => assert_eq!(actual, Ok(()), "{}", fields[0]),
+                "flags-mismatch" => assert_eq!(
+                    actual,
+                    Err(ClientError::ResponseFlagsMismatch {
+                        expected: if fields[1] == "7" { 6 } else { 2 },
+                        actual: fields[1].parse().unwrap(),
+                    }),
+                    "{}",
+                    fields[0]
+                ),
+                "response-not-marked" => {
+                    assert_eq!(actual, Err(ClientError::ResponseNotMarked), "{}", fields[0])
+                }
+                "board-error" => assert!(
+                    matches!(actual, Err(ClientError::Board(BoardError { code: 9, .. }))),
+                    "{}",
+                    fields[0]
+                ),
+                "error-id-mismatch" => assert!(
+                    matches!(
+                        actual,
+                        Err(ClientError::ErrorPayloadRequestIdMismatch { .. })
+                    ),
+                    "{}",
+                    fields[0]
+                ),
+                "error-wrong-type" => assert!(
+                    matches!(actual, Err(ClientError::ErrorResponseWrongType { .. })),
+                    "{}",
+                    fields[0]
+                ),
+                "error-not-marked" => assert_eq!(
+                    actual,
+                    Err(ClientError::ErrorResponseNotMarked),
+                    "{}",
+                    fields[0]
+                ),
+                "outer-id-mismatch" => assert!(
+                    matches!(actual, Err(ClientError::RequestIdMismatch { .. })),
+                    "{}",
+                    fields[0]
+                ),
+                expected => panic!("unknown expected outcome {expected:?} in {}", fields[0]),
+            }
+            cases += 1;
+        }
+        assert!(cases > 0, "shared response vectors must not be empty");
     }
 
     #[test]

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Require exact high-level response flags (`0x02` for successful replies) and
+  consume the shared response-exchange vectors through public session calls.
+  Valid `ERROR` replies remain typed exchange failures because this slice does
+  not decode remote error payloads.
+
 ## 0.1.0
 
 - Add native TypeScript BVM01 frame codecs, typed HELLO/PING payloads, and a

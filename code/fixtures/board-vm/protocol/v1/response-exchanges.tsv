@@ -1,0 +1,11 @@
+# name	flags	type	outer_id	inner_id	payload	expected	ts_expected
+normal_exact	2	21	match	match	none	ok	ok
+normal_response_required	3	21	match	match	none	flags-mismatch	flags
+normal_unmarked	0	21	match	match	none	response-not-marked	flags
+error_exact	6	19	match	match	error	board-error	flags
+error_response_required	7	19	match	match	error	flags-mismatch	flags
+error_wrong_inner_id	6	19	match	wrong	error	error-id-mismatch	flags
+error_wrong_type	6	21	match	match	error	error-wrong-type	flags
+error_unmarked	2	19	match	match	error	error-not-marked	type
+outer_id_mismatch	2	21	wrong	match	none	outer-id-mismatch	id
+error_marker_without_response	4	19	match	match	error	response-not-marked	flags

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import test from "node:test";
 import { hookedByteView, zeroByteInputHooks } from "./byte_input_helpers.mjs";
@@ -284,6 +285,8 @@ test("request response identity requires the matching ID, type, and response-onl
     { label: "ID", change: (request) => ({ requestId: request.requestId + 1 }) },
     { label: "type", change: () => ({ messageType: MESSAGE_HELLO }) },
     { label: "direction", change: () => ({ flags: 0 }) },
+    { label: "response-required success", change: () => ({ flags: FLAG_IS_RESPONSE | 1 }) },
+    { label: "response-required error", change: () => ({ flags: FLAG_IS_RESPONSE | 1 | 4, messageType: 0x13 }) },
   ];
   for (const { label, change } of variants) {
     await t.test(label, async () => {
@@ -292,6 +295,51 @@ test("request response identity requires the matching ID, type, and response-onl
       await expectCode("UnexpectedResponse", session.ping(4));
       assert.equal(transport.closed, true);
     });
+  }
+});
+
+test("shared response exchange vectors reach public session ping", async () => {
+  const fixture = new URL("../../../../fixtures/board-vm/protocol/v1/response-exchanges.tsv", import.meta.url);
+  const rows = readFileSync(fixture, "utf8").split(/\r?\n/).filter((line) => line && !line.startsWith("#"));
+  assert.ok(rows.length > 0, "shared response vectors must not be empty");
+  for (const line of rows) {
+    const [name, flagsText, typeText, outerRelation, innerRelation, payloadKind, expected, tsExpected] = line.split("\t");
+    assert.ok(name && flagsText && typeText && outerRelation && innerRelation && payloadKind && expected && tsExpected, `malformed fixture row: ${line}`);
+    const transport = fake((request) => {
+      if (request.messageType === MESSAGE_HELLO) return [defaultReply(request)];
+      const flags = Number(flagsText);
+      const type = Number(typeText);
+      const requestId = outerRelation === "match" ? request.requestId : (request.requestId === 0xffff ? 1 : request.requestId + 1);
+      let payload = new Uint8Array();
+      if (payloadKind === "error") {
+        const innerId = innerRelation === "match" ? request.requestId : (request.requestId === 0xffff ? 1 : request.requestId + 1);
+        const text = new TextEncoder().encode("test error");
+        payload = Uint8Array.of(9, 0, innerId & 0xff, innerId >>> 8, 1, 0, 0xff, 0xff, 0xff, 0xff, text.length, ...text);
+      } else if (type === MESSAGE_PONG) {
+        payload = encodePong({ nonce: decodePing(request.payload).nonce });
+      }
+      return [encodeFrame({ flags, messageType: type, requestId, payload })];
+    });
+    const session = await BoardVmSession.connect(transport, options);
+    if (expected === "ok") {
+      assert.deepEqual(await session.ping(0x12345678), { nonce: 0x12345678 }, name);
+      await session.close();
+    } else {
+      const diagnostic = {
+        flags: "response flags",
+        id: "response ID",
+        type: "response type",
+      }[tsExpected];
+      assert.ok(diagnostic, `unknown TypeScript fixture disposition: ${tsExpected}`);
+      await assert.rejects(
+        () => session.ping(0x12345678),
+        (error) => error instanceof BoardVmError
+          && error.code === "UnexpectedResponse"
+          && error.message.includes(diagnostic),
+        name,
+      );
+      assert.equal(transport.closed, true, name);
+    }
   }
 });
 

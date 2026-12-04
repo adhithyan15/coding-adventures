@@ -168,8 +168,14 @@ export class BoardVmSession {
         }, this.negotiatedMaxPayload);
         await this.transport.write(wire);
         const response = await this.readFrame();
-        if (response.requestId !== requestId || response.messageType !== expectedType || response.flags !== FLAG_IS_RESPONSE) {
-          throw new BoardVmError("UnexpectedResponse", "response ID, type, or direction does not match the request");
+        if (response.requestId !== requestId) {
+          throw new BoardVmError("UnexpectedResponse", "response ID does not match the request");
+        }
+        if (response.flags !== FLAG_IS_RESPONSE) {
+          throw new BoardVmError("UnexpectedResponse", "response flags do not match the success response form");
+        }
+        if (response.messageType !== expectedType) {
+          throw new BoardVmError("UnexpectedResponse", "response type does not match the request");
         }
         return validateResponse(response);
       })();

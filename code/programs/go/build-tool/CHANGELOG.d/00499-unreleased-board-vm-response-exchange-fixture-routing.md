@@ -1,0 +1,1 @@
+Route the shared BVM01 response-exchange session vectors to the Rust and TypeScript Board VM clients for change selection, package fallback hashes, and repository-input export. The Go SDK remains a local validation surface and is not registered as a corpus adopter.

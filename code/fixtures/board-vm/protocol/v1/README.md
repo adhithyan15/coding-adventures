@@ -9,3 +9,12 @@ for the stable TSV schema, exact error categories, scope, and follow-up slices.
 framed bytes with Python's standard library. Run `python3 reference.py --check`
 to verify the committed vectors. The script does not import or execute any
 Board VM implementation.
+
+`response-exchanges.tsv` is a separate high-level session corpus. It pins the
+expected response flag forms and correlation relations without changing the
+structural frame vectors: generic codecs continue accepting every defined v1
+flag combination, while client sessions admit successful replies only at
+`0x02` and ERROR replies only at `0x06`. Rust and TypeScript client tests consume
+these rows through their public ping APIs. Rust decodes a valid correlated
+ERROR into `BoardError`; this TypeScript slice reports its existing typed
+`UnexpectedResponse` and closes because it has no remote ERROR payload API.

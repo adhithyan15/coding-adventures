@@ -69,13 +69,64 @@ func TestBoardVMProtocolCorpusSelectsRustAndTypeScriptConsumers(t *testing.T) {
 	if exported == nil || !reflect.DeepEqual(exported.paths, wantInputs) || len(exported.globs) != 0 || exported.unknown {
 		t.Fatalf("Kiln input export = %#v; want exact fixture and oracle paths", exported)
 	}
-	wantTypeScriptInputs := append(append([]string(nil), wantInputs...), boardVMTypeScriptBaseConfigPath, boardVMTypeScriptInputControlsPath, boardVMTypeScriptInputSupervisorPath)
+	wantTypeScriptInputs := append(append([]string(nil), wantInputs...), boardVMResponseExchangesPath, boardVMTypeScriptBaseConfigPath, boardVMTypeScriptInputControlsPath, boardVMTypeScriptInputSupervisorPath)
 	if got := repositoryInputsForPackage("typescript/board-vm-client"); !reflect.DeepEqual(got, wantTypeScriptInputs) {
 		t.Fatalf("TypeScript fallback hash inputs = %v; want %v", got, wantTypeScriptInputs)
 	}
 	exported = repositoryInputsByPackage()["typescript/board-vm-client"]
 	if exported == nil || !reflect.DeepEqual(exported.paths, wantTypeScriptInputs) || len(exported.globs) != 0 || exported.unknown {
 		t.Fatalf("TypeScript Kiln input export = %#v; want exact fixture, oracle, controller, and supervisor paths", exported)
+	}
+}
+
+func TestBoardVMResponseExchangeFixtureSelectsHighLevelClients(t *testing.T) {
+	packages := []discovery.Package{
+		{Name: "rust/board-vm-protocol", Language: "rust"},
+		{Name: "rust/board-vm-client", Language: "rust"},
+		{Name: "typescript/board-vm-client", Language: "typescript"},
+		{Name: "go/board-vm-client", Language: "go"},
+	}
+	want := map[string]bool{
+		"rust/board-vm-client":       true,
+		"typescript/board-vm-client": true,
+	}
+	for language, expected := range map[string]map[string]bool{
+		"all":        want,
+		"rust":       {"rust/board-vm-client": true},
+		"typescript": {"typescript/board-vm-client": true},
+		"go":         {},
+	} {
+		selected, err := repositoryInputConsumersForChange([]string{boardVMResponseExchangesPath}, packages, language)
+		if err != nil || !reflect.DeepEqual(selected, expected) {
+			t.Errorf("%s selected %v, err %v; want %v", language, selected, err, expected)
+		}
+	}
+	for _, lookalike := range []string{
+		boardVMResponseExchangesPath + ".bak",
+		"code/fixtures/board-vm/protocol/v10/response-exchanges.tsv",
+		"code/fixtures/board-vm/protocol/v1/nested/response-exchanges.tsv",
+		`code\fixtures\board-vm\protocol\v1\response-exchanges.tsv`,
+	} {
+		if isBoardVMResponseExchangeInput(lookalike) {
+			t.Errorf("response-exchange predicate accepted lookalike %q", lookalike)
+		}
+		selected, err := repositoryInputConsumersForChange([]string{lookalike}, packages, "all")
+		if err != nil || len(selected) != 0 {
+			t.Errorf("lookalike %q selected %v, err %v; want none", lookalike, selected, err)
+		}
+	}
+	if _, err := repositoryInputConsumersForChange([]string{boardVMResponseExchangesPath}, packages[2:], "all"); err == nil {
+		t.Fatal("fixture-only change without Rust consumer must fail closed")
+	}
+	if _, err := repositoryInputConsumersForChange([]string{boardVMResponseExchangesPath}, packages[:2], "typescript"); err == nil {
+		t.Fatal("TypeScript-filtered fixture change without TypeScript consumer must fail closed")
+	}
+	if got := repositoryInputsForPackage("rust/board-vm-client"); !reflect.DeepEqual(got, []string{boardVMResponseExchangesPath}) {
+		t.Fatalf("Rust client fallback inputs = %v", got)
+	}
+	exported := repositoryInputsByPackage()["rust/board-vm-client"]
+	if exported == nil || !reflect.DeepEqual(exported.paths, []string{boardVMResponseExchangesPath}) || len(exported.globs) != 0 || exported.unknown {
+		t.Fatalf("Rust client exported inputs = %#v", exported)
 	}
 }
 
@@ -345,6 +396,65 @@ func TestBoardVMProtocolCorpusInputsChangeBothConsumerHashes(t *testing.T) {
 			if err := os.WriteFile(path, []byte("initial\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
+		}
+	}
+}
+
+func TestBoardVMResponseExchangeFixtureChangesBothClientHashesOnly(t *testing.T) {
+	root := t.TempDir()
+	inputs := append([]string(nil), repositoryInputsForPackage("rust/board-vm-client")...)
+	inputs = append(inputs, repositoryInputsForPackage("typescript/board-vm-client")...)
+	inputs = append(inputs, repositoryInputsForPackage("rust/board-vm-protocol")...)
+	for _, input := range inputs {
+		path := filepath.Join(root, filepath.FromSlash(input))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("initial\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	consumers := []struct {
+		name, language string
+	}{
+		{"rust/board-vm-client", "rust"},
+		{"typescript/board-vm-client", "typescript"},
+		{"rust/board-vm-protocol", "rust"},
+	}
+	packages := make([]discovery.Package, 0, len(consumers))
+	for _, consumer := range consumers {
+		packageRoot := filepath.Join(root, filepath.FromSlash("code/packages/"+consumer.name))
+		if err := os.MkdirAll(packageRoot, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(packageRoot, "marker"), []byte("// package\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		packages = append(packages, discovery.Package{Name: consumer.name, Language: consumer.language, Path: packageRoot})
+	}
+	before := make(map[string]string, len(packages))
+	for _, pkg := range packages {
+		hash, err := hasher.HashPackageWithRepositoryInputs(pkg, root, repositoryInputsForPackage(pkg.Name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		before[pkg.Name] = hash
+	}
+	fixture := filepath.Join(root, filepath.FromSlash(boardVMResponseExchangesPath))
+	if err := os.WriteFile(fixture, []byte("changed response exchange row\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, pkg := range packages {
+		after, err := hasher.HashPackageWithRepositoryInputs(pkg, root, repositoryInputsForPackage(pkg.Name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if pkg.Name == "rust/board-vm-client" || pkg.Name == "typescript/board-vm-client" {
+			if before[pkg.Name] == after {
+				t.Errorf("editing %s did not change %s package hash", boardVMResponseExchangesPath, pkg.Name)
+			}
+		} else if before[pkg.Name] != after {
+			t.Errorf("editing %s unexpectedly changed nonconsumer %s package hash", boardVMResponseExchangesPath, pkg.Name)
 		}
 	}
 }
