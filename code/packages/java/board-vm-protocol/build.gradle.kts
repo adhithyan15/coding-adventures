@@ -1,0 +1,90 @@
+import org.gradle.testing.jacoco.plugins.JacocoTaskExtension
+import org.gradle.testing.jacoco.tasks.JacocoCoverageVerification
+import org.gradle.testing.jacoco.tasks.JacocoReport
+import org.gradle.api.tasks.JavaExec
+
+layout.buildDirectory = file("gradle-build")
+
+plugins {
+    java
+    `java-library`
+    jacoco
+}
+
+group = "com.codingadventures"
+version = "0.1.0"
+
+repositories {
+    mavenCentral()
+}
+
+tasks.withType<JavaCompile> {
+    sourceCompatibility = "21"
+    targetCompatibility = "21"
+    options.release.set(21)
+    options.encoding = "UTF-8"
+}
+
+dependencies {
+    testImplementation("com.codingadventures:test-bootstrap:0.5.0")
+}
+
+jacoco {
+    toolVersion = "0.8.14"
+}
+
+val runTests = tasks.register<JavaExec>("runTests") {
+    group = "verification"
+    description = "Run the Board VM protocol L0 suite."
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.codingadventures.boardvmprotocol.ProtocolTest")
+    outputs.upToDateWhen { false }
+}
+
+jacoco.applyTo(runTests.get())
+runTests.configure {
+    extensions.configure<JacocoTaskExtension> {
+        destinationFile = layout.buildDirectory.file("jacoco/runTests.exec").get().asFile
+    }
+}
+
+val jacocoRunTestsReport = tasks.register<JacocoReport>("jacocoRunTestsReport") {
+    group = "verification"
+    dependsOn(runTests)
+    executionData(runTests)
+    sourceSets(sourceSets["main"])
+    classDirectories.setFrom(sourceSets["main"].output)
+    reports {
+        xml.required.set(true)
+        html.required.set(true)
+    }
+}
+
+val jacocoRunTestsCoverageVerification = tasks.register<JacocoCoverageVerification>(
+    "jacocoRunTestsCoverageVerification"
+) {
+    group = "verification"
+    dependsOn(jacocoRunTestsReport)
+    executionData(runTests)
+    sourceDirectories.setFrom(sourceSets["main"].allSource.srcDirs)
+    classDirectories.setFrom(sourceSets["main"].output)
+    violationRules {
+        rule {
+            limit {
+                counter = "LINE"
+                value = "COVEREDRATIO"
+                minimum = "0.95".toBigDecimal()
+            }
+        }
+    }
+}
+
+tasks.named("check") {
+    dependsOn(jacocoRunTestsCoverageVerification)
+}
+
+tasks.test {
+    enabled = false
+    dependsOn(runTests)
+}

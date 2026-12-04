@@ -16,10 +16,12 @@ func TestBoardVMProtocolCorpusSelectsRustAndTypeScriptConsumers(t *testing.T) {
 		{Name: "rust/board-vm-ir", Language: "rust"},
 		{Name: "go/build-tool", Language: "go"},
 		{Name: "typescript/board-vm-client", Language: "typescript"},
+		{Name: "java/board-vm-protocol", Language: "java"},
 	}
 	want := map[string]bool{
 		"rust/board-vm-protocol":     true,
 		"typescript/board-vm-client": true,
+		"java/board-vm-protocol":     true,
 	}
 	for _, input := range []string{boardVMProtocolVectorsPath, boardVMProtocolReferencePath} {
 		selected, err := repositoryInputConsumersForChange([]string{input}, packages, "all")

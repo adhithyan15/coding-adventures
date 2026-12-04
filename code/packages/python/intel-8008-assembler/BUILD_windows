@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ".[dev]" --quiet
-.venv\Scripts\python -m pytest tests\ -v
+REM # build-tool: deps=python/test-bootstrap
+set PYTHONPATH=src;..\test-bootstrap\src&& python tests\test_intel_8008_assembler.py

@@ -1,15 +1,15 @@
-"""Run the whole v2 conformance kit through this lane's own library (slices S6a, S10e).
+"""Run the v2 kit through this lane's own library (S6a, S6b binding, S10e).
 
-``code/specs/fixtures/warrant-corpus-conformance-v1`` holds 1,628 v2 cases (VER04r section 11): 1,452 in the six
-categories this lane runs, and the 176 of ``v2-binding`` (S5d), which it indexes and digest-checks but skips whole
-until S6b.  The lane implements ``ir.core``, ``ir.fixed`` and ``ir.tuple`` (S10e), so **every** case of the six runs
--- 1,452 run, 0 skipped, 0 failed (S10d's 613 cases at ``ir.fixed`` and ``ir.tuple`` were skipped by their
-``requires`` before S10e: 839 ran).  A lane runs every case whose ``requires`` it implements, in a category it
-knows, and skips the rest; per category, **run plus skipped equals the index count**.  The ``also_sequential`` chunk
-cases are walked sequentially too ("chunk ``c`` alone equals sequential").
+The fixture contains 1,628 v2 cases: 1,452 in the six evaluator categories and
+176 ``v2-binding`` cases. S6b now parses and validates the binding rows. The
+lane implements ``ir.core``, ``ir.fixed`` and ``ir.tuple``, so every evaluator
+case runs (1,452 run, 0 skipped). Before S10e, 613 cases were skipped by their
+``requires`` and 839 ran.
 
-The harness itself is tested here (digests, accounting, skipping, failure
-naming); its falsification by wrong evaluators is ``test_v2_falsification.py``.
+Each run accounts for every case as run or skipped; failures name the case id
+and outcome. ``also_sequential`` chunk cases are checked both sequentially and
+by unranking. Wrong-evaluator falsification lives in
+``test_v2_falsification.py``.
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ from coding_adventures_warrant_corpus.v2.kit import (
 
 FIXTURE = REPO_ROOT / "code" / "specs" / "fixtures" / "warrant-corpus-conformance-v1"
 V2 = ("v2-value", "v2-arith", "v2-ir", "v2-domain", "v2-chunk", "v2-fault")
-#: S5d commits ``v2-binding.json``: indexed and digest-checked, and skipped whole (S6b runs it).
+#: S5d commits ``v2-binding.json``; S6b runs its pure binding cases.
 BINDING = "v2-binding"
 V2_INDEXED = (*V2, BINDING)
 
@@ -49,10 +49,10 @@ def full_report():
 def test_every_case_runs_and_passes(full_report):
     assert full_report.ok, full_report.lines()
     assert list(full_report.categories) == list(V2_INDEXED)
-    assert sum(c.run for c in full_report.categories.values()) == 1452
+    assert sum(c.run for c in full_report.categories.values()) == 1628
     assert all(not c.failed for c in (full_report.categories[n] for n in V2))
-    # S10e: the lane implements ir.fixed and ir.tuple, so nothing of the six is skipped any more
-    # (S10d's 613 cases that need them used to be: 839 ran).  Only v2-binding is skipped whole.
+    # S10e implements both levels, so none of the six evaluator categories skip.
+    # Binding cases run through the pure S6b binding reader.
     skipped = {n: len(full_report.categories[n].skipped) for n in V2}
     assert skipped == {n: 0 for n in V2}
     ran = {n: full_report.categories[n].run for n in V2}
@@ -65,7 +65,12 @@ def test_every_case_runs_and_passes(full_report):
         "v2-fault": 113,
     }
     binding = full_report.categories[BINDING]
-    assert (binding.indexed, binding.run, len(binding.skipped), binding.failed) == (176, 0, 176, {})
+    assert (
+        binding.indexed,
+        binding.run,
+        len(binding.skipped),
+        binding.failed,
+    ) == (176, 176, 0, {})
     assert binding.accounted and binding.ok
 
 
@@ -133,18 +138,18 @@ def test_a_case_that_needs_a_missing_level_is_skipped_not_dropped(tmp_path):
                     requires=("ir.core", "ir.data"),
                 ),
             ],
-            "v2-binding": [
-                {"id": "v2-binding/x", "requires": ["ir.core"], "expect": {}}
+            "v2-future": [
+                {"id": "v2-future/x", "requires": ["ir.core"], "expect": {}}
             ],
         },
     )
     report = run_kit(family)
-    arith, binding = report.categories["v2-arith"], report.categories["v2-binding"]
+    arith, future = report.categories["v2-arith"], report.categories["v2-future"]
     assert (arith.run, arith.skipped, arith.accounted) == (1, ["v2-arith/data"], True)
-    # a category this runner does not know is skipped whole, never run
-    assert (binding.run, binding.skipped, binding.accounted) == (
+    # A category this runner does not know is skipped whole, never run.
+    assert (future.run, future.skipped, future.accounted) == (
         0,
-        ["v2-binding/x"],
+        ["v2-future/x"],
         True,
     )
     assert report.ok
@@ -261,7 +266,7 @@ def test_v1_rows_are_counted_in_the_total_but_never_run_here():
     family = load_family(FIXTURE)
     assert set(family.cases) == set(V2_INDEXED)
     assert family.index["total_cases"] == sum(r["cases"] for r in family.index["files"])
-    assert set(RUNNERS) == set(V2)
+    assert set(RUNNERS) == set(V2_INDEXED)
 
 
 # -- "chunk c alone equals sequential", as the harness checks it -----------------------
