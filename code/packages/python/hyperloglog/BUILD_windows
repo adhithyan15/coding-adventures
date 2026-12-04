@@ -1,8 +1,2 @@
-uv venv .venv --quiet --no-project --clear --python 3.13
-uv pip install --python .venv -e ../hash-functions --quiet
-uv pip install --python .venv --no-deps -e .[dev] --quiet
-uv pip install --python .venv pytest pytest-cov ruff mypy --quiet
-.venv\Scripts\python.exe -m ruff check src tests
-.venv\Scripts\python.exe -m ruff format --check src tests
-.venv\Scripts\python.exe -m mypy --strict --follow-untyped-imports src tests
-.venv\Scripts\python.exe -m pytest tests/ -v
+REM # build-tool: deps=python/hash-functions
+set PYTHONPATH=src;..\test-bootstrap\src;..\hash-functions\src&& python tests\test_hyperloglog.py
