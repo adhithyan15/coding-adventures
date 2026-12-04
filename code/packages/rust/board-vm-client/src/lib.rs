@@ -3,7 +3,7 @@ use board_vm_protocol::{
     decode_caps_report_header, decode_error_payload, decode_frame, decode_hello_ack,
     decode_program_begin, decode_program_chunk, decode_program_end, decode_run_report_header,
     ErrorPayload, HelloAck, MessageType, ProgramBegin, ProgramChunk, ProgramEnd, ProtocolError,
-    RunReportHeader, RunStatus, Value, FLAG_IS_ERROR_RESPONSE, FLAG_IS_RESPONSE,
+    RunReportHeader, RunStatus, Value, FLAG_IS_ERROR_RESPONSE, FLAG_IS_RESPONSE, PROTOCOL_VERSION,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,6 +46,11 @@ pub enum ClientError {
     ErrorPayloadRequestIdMismatch {
         expected: u16,
         actual: u16,
+    },
+    /// The HELLO_ACK echoed a host nonce different from the outstanding HELLO.
+    HelloNonceMismatch {
+        expected: u32,
+        actual: u32,
     },
     RunReturnCountNotRepresentable {
         declared: u32,
@@ -296,7 +301,19 @@ where
         )?;
         let payload =
             self.exchange_checked(written.request_id, written.len, MessageType::HELLO_ACK)?;
-        Ok(decode_hello_ack(payload)?.into())
+        let hello_ack = decode_hello_ack(payload)?;
+        if hello_ack.selected_version != PROTOCOL_VERSION {
+            return Err(ClientError::Protocol(ProtocolError::UnsupportedVersion(
+                hello_ack.selected_version,
+            )));
+        }
+        if hello_ack.host_nonce != host_nonce {
+            return Err(ClientError::HelloNonceMismatch {
+                expected: host_nonce,
+                actual: hello_ack.host_nonce,
+            });
+        }
+        Ok(hello_ack.into())
     }
 
     pub fn query_caps(&mut self) -> Result<BoardDescriptorInfo, ClientError> {
@@ -749,6 +766,101 @@ mod tests {
         }
     }
 
+    struct HelloAckTransport {
+        selected_version: u8,
+        ack_nonce: u32,
+        requests: Vec<MessageType>,
+        request_offers: Vec<(u8, u8)>,
+        request_nonces: Vec<u32>,
+    }
+
+    impl HelloAckTransport {
+        fn new(selected_version: u8, ack_nonce: u32) -> Self {
+            Self {
+                selected_version,
+                ack_nonce,
+                requests: Vec::new(),
+                request_offers: Vec::new(),
+                request_nonces: Vec::new(),
+            }
+        }
+    }
+
+    struct MalformedHelloAckTransport {
+        requests: Vec<MessageType>,
+    }
+
+    // BVM09 HELLO_ACK_TRUNCATED: independently specified payload bytes whose
+    // expected decoder result is input_too_short.
+    const TRUNCATED_HELLO_ACK_FIXTURE: &[u8] = &[
+        0x01, 0x0a, 0x6c, 0x75, 0x6e, 0x61, 0x2d, 0x62, 0x6f, 0x61, 0x72, 0x64, 0x0b, 0x62, 0x76,
+        0x6d, 0x2d, 0x72, 0x75, 0x6e, 0x74, 0x69, 0x6d, 0x65, 0xcd, 0xab, 0x34, 0x12, 0x04, 0x03,
+        0x02, 0x01, 0x00,
+    ];
+
+    impl RawFrameTransport for MalformedHelloAckTransport {
+        fn exchange_raw_frame(
+            &mut self,
+            request: &[u8],
+            response_out: &mut [u8],
+        ) -> Result<usize, TransportError> {
+            let request = decode_frame(request).map_err(|_| TransportError::Io)?;
+            self.requests.push(request.message_type);
+            board_vm_protocol::encode_frame(
+                &board_vm_protocol::Frame {
+                    flags: FLAG_IS_RESPONSE,
+                    message_type: MessageType::HELLO_ACK,
+                    request_id: request.request_id,
+                    payload: TRUNCATED_HELLO_ACK_FIXTURE,
+                },
+                response_out,
+            )
+            .map_err(|_| TransportError::Io)
+        }
+    }
+
+    impl RawFrameTransport for HelloAckTransport {
+        fn exchange_raw_frame(
+            &mut self,
+            request: &[u8],
+            response_out: &mut [u8],
+        ) -> Result<usize, TransportError> {
+            let request = decode_frame(request).map_err(|_| TransportError::Io)?;
+            self.requests.push(request.message_type);
+            if request.message_type == MessageType::HELLO {
+                let hello = board_vm_protocol::decode_hello(request.payload)
+                    .map_err(|_| TransportError::Io)?;
+                self.request_offers
+                    .push((hello.min_version, hello.max_version));
+                self.request_nonces.push(hello.host_nonce);
+            }
+
+            let mut payload = [0; 128];
+            let payload_len = board_vm_protocol::encode_hello_ack(
+                &HelloAck {
+                    selected_version: self.selected_version,
+                    board_name: "test-board",
+                    runtime_name: "test-runtime",
+                    host_nonce: self.ack_nonce,
+                    board_nonce: 0xAABB_CCDD,
+                    max_frame_payload: 256,
+                },
+                &mut payload,
+            )
+            .map_err(|_| TransportError::Io)?;
+            board_vm_protocol::encode_frame(
+                &board_vm_protocol::Frame {
+                    flags: FLAG_IS_RESPONSE,
+                    message_type: MessageType::HELLO_ACK,
+                    request_id: request.request_id,
+                    payload: &payload[..payload_len],
+                },
+                response_out,
+            )
+            .map_err(|_| TransportError::Io)
+        }
+    }
+
     #[test]
     fn handshakes_and_reads_descriptor_over_loopback() {
         let transport = LoopbackTransport::new();
@@ -771,6 +883,123 @@ mod tests {
             .capabilities
             .iter()
             .any(|capability| capability.id == CAP_PROGRAM_RAM_EXEC));
+    }
+
+    #[test]
+    fn structural_hello_ack_decoder_accepts_every_selected_version_byte() {
+        let mut payload = [0; 128];
+        for selected_version in u8::MIN..=u8::MAX {
+            let len = board_vm_protocol::encode_hello_ack(
+                &HelloAck {
+                    selected_version,
+                    board_name: "board",
+                    runtime_name: "runtime",
+                    host_nonce: 0x1234_5678,
+                    board_nonce: 0xAABB_CCDD,
+                    max_frame_payload: 512,
+                },
+                &mut payload,
+            )
+            .unwrap();
+            assert_eq!(
+                decode_hello_ack(&payload[..len]).unwrap().selected_version,
+                selected_version
+            );
+        }
+    }
+
+    #[test]
+    fn public_hello_accepts_only_the_implemented_version_for_all_bytes() {
+        // Independent expected set from BVM01/BVM04: this v1 client offers
+        // exactly version 1, regardless of the production comparison constant.
+        const ACCEPTED_VERSION: u8 = 1;
+        const HOST_NONCE: u32 = 0x1234_5678;
+        let mut cases = 0;
+        for selected_version in u8::MIN..=u8::MAX {
+            let transport = HelloAckTransport::new(selected_version, HOST_NONCE);
+            let mut client: BoardVmClient<_, 256, 512, 512> = BoardVmClient::new(transport);
+            let actual = client.hello(HOST_NONCE);
+            if selected_version == ACCEPTED_VERSION {
+                assert_eq!(actual.unwrap().selected_version, ACCEPTED_VERSION);
+            } else {
+                assert_eq!(
+                    actual,
+                    Err(ClientError::Protocol(ProtocolError::UnsupportedVersion(
+                        selected_version,
+                    ))),
+                    "selected_version={selected_version}"
+                );
+            }
+            assert_eq!(client.transport().requests, [MessageType::HELLO]);
+            assert_eq!(client.transport().request_offers, [(1, 1)]);
+            assert_eq!(client.transport().request_nonces, [HOST_NONCE]);
+            cases += 1;
+        }
+        assert_eq!(cases, 256);
+    }
+
+    #[test]
+    fn public_hello_checks_nonce_boundary_values() {
+        const ACCEPTED_VERSION: u8 = 1;
+        for nonce in [0, 1, u32::MAX] {
+            let transport = HelloAckTransport::new(ACCEPTED_VERSION, nonce);
+            let mut client: BoardVmClient<_, 256, 512, 512> = BoardVmClient::new(transport);
+            assert_eq!(client.hello(nonce).unwrap().host_nonce, nonce);
+            assert_eq!(client.transport().request_offers, [(1, 1)]);
+            assert_eq!(client.transport().request_nonces, [nonce]);
+        }
+
+        for (expected, actual) in [(0, 1), (1, 0), (u32::MAX, u32::MAX ^ 1)] {
+            let transport = HelloAckTransport::new(ACCEPTED_VERSION, actual);
+            let mut client: BoardVmClient<_, 256, 512, 512> = BoardVmClient::new(transport);
+            assert_eq!(
+                client.hello(expected),
+                Err(ClientError::HelloNonceMismatch { expected, actual }),
+                "expected={expected:#010x}, actual={actual:#010x}"
+            );
+            assert_eq!(client.transport().requests, [MessageType::HELLO]);
+            assert_eq!(client.transport().request_offers, [(1, 1)]);
+            assert_eq!(client.transport().request_nonces, [expected]);
+        }
+    }
+
+    #[test]
+    fn public_hello_rejects_every_single_bit_nonce_mismatch() {
+        const ACCEPTED_VERSION: u8 = 1;
+        const HOST_NONCE: u32 = 0x5AA5_1020;
+        let mut mismatch_cases = 0;
+        for bit in 0..u32::BITS {
+            let actual = HOST_NONCE ^ (1 << bit);
+            let transport = HelloAckTransport::new(ACCEPTED_VERSION, actual);
+            let mut client: BoardVmClient<_, 256, 512, 512> = BoardVmClient::new(transport);
+            assert_eq!(
+                client.hello(HOST_NONCE),
+                Err(ClientError::HelloNonceMismatch {
+                    expected: HOST_NONCE,
+                    actual,
+                }),
+                "single-bit mismatch at bit {bit}"
+            );
+            assert_eq!(client.transport().requests, [MessageType::HELLO]);
+            assert_eq!(client.transport().request_offers, [(1, 1)]);
+            assert_eq!(client.transport().request_nonces, [HOST_NONCE]);
+            mismatch_cases += 1;
+        }
+        assert_eq!(mismatch_cases, u32::BITS);
+    }
+
+    #[test]
+    fn public_hello_propagates_a_malformed_ack_without_follow_up_requests() {
+        let transport = MalformedHelloAckTransport {
+            requests: Vec::new(),
+        };
+        let mut client: BoardVmClient<_, 256, 512, 512> = BoardVmClient::new(transport);
+
+        assert_eq!(
+            client.hello(0x1234_5678),
+            Err(ClientError::Protocol(ProtocolError::InputTooShort))
+        );
+        assert_eq!(client.transport().requests, [MessageType::HELLO]);
     }
 
     #[test]
