@@ -112,6 +112,8 @@ pub trait BoardHal {
     fn gpio_open(&mut self, pin: u16, mode: GpioMode) -> Result<u32, HalError>;
     fn gpio_write(&mut self, token: u32, level: Level) -> Result<(), HalError>;
     fn gpio_read(&mut self, token: u32) -> Result<Level, HalError>;
+    /// Close an owned GPIO resource. `Ok(())` releases the token; `Err(_)`
+    /// leaves the resource owned and retryable by the caller.
     fn gpio_close(&mut self, token: u32) -> Result<(), HalError>;
 
     fn sleep_ms(&mut self, duration_ms: u16) -> Result<(), HalError>;
@@ -255,6 +257,8 @@ pub trait BoardHal {
         Err(HalError::UnsupportedMode)
     }
 
+    /// Close an owned TCP resource. `Ok(())` releases the token; `Err(_)`
+    /// leaves the resource owned and retryable by the caller.
     fn network_tcp_close(&mut self, _token: u32) -> Result<(), HalError> {
         Err(HalError::UnsupportedMode)
     }
@@ -288,6 +292,8 @@ pub trait BoardHal {
         Err(HalError::UnsupportedMode)
     }
 
+    /// Close an owned UDP resource. `Ok(())` releases the token; `Err(_)`
+    /// leaves the resource owned and retryable by the caller.
     fn network_udp_close(&mut self, _token: u32) -> Result<(), HalError> {
         Err(HalError::UnsupportedMode)
     }
@@ -444,6 +450,9 @@ where
     stack: [Value; MAX_STACK],
     stack_len: usize,
     handles: [HandleSlot; MAX_HANDLES],
+    cleanup_pending: bool,
+    cleanup_generation_bumped: bool,
+    pending_dns_udp: Option<u32>,
 }
 
 impl<H, const MAX_STACK: usize, const MAX_HANDLES: usize> Runtime<H, MAX_STACK, MAX_HANDLES>
@@ -456,6 +465,9 @@ where
             stack: [Value::Unit; MAX_STACK],
             stack_len: 0,
             handles: [HandleSlot::default(); MAX_HANDLES],
+            cleanup_pending: false,
+            cleanup_generation_bumped: false,
+            pending_dns_udp: None,
         }
     }
 
@@ -467,16 +479,63 @@ where
         &mut self.hal
     }
 
-    pub fn reset_vm(&mut self) {
+    /// Reset interpreter state and release every owned closable HAL resource.
+    /// If any close fails, the first error is returned, failed tokens remain
+    /// available for a later retry, and execution stays quarantined until a
+    /// subsequent reset succeeds.
+    pub fn reset_vm(&mut self) -> Result<(), RuntimeError> {
         self.stack_len = 0;
-        for slot in &mut self.handles {
-            if slot.open {
-                slot.generation = slot.generation.wrapping_add(1).max(1);
+        self.mark_cleanup_pending();
+        let mut first_error = None;
+        if let Some(token) = self.pending_dns_udp {
+            match self.hal.network_udp_close(token) {
+                Ok(()) => self.pending_dns_udp = None,
+                Err(error) => {
+                    first_error.get_or_insert(RuntimeError {
+                        ip: 0,
+                        kind: hal_error_kind(error),
+                    });
+                }
             }
-            *slot = HandleSlot {
-                generation: slot.generation,
-                ..HandleSlot::default()
+        }
+        for slot in self.handles.iter_mut().take(u8::MAX as usize) {
+            if !slot.open {
+                continue;
+            }
+            let close_result = match slot.kind {
+                HandleKind::Gpio => self.hal.gpio_close(slot.token),
+                HandleKind::NetworkTcp => self.hal.network_tcp_close(slot.token),
+                HandleKind::NetworkUdp => self.hal.network_udp_close(slot.token),
+                // Bus opens expose borrowed bus identifiers and currently
+                // have no matching close operation in BoardHal.
+                HandleKind::Empty
+                | HandleKind::I2c
+                | HandleKind::Spi
+                | HandleKind::Uart
+                | HandleKind::Can => Ok(()),
             };
+            match close_result {
+                Ok(()) => {
+                    *slot = HandleSlot {
+                        generation: slot.generation,
+                        ..HandleSlot::default()
+                    };
+                }
+                Err(error) => {
+                    first_error.get_or_insert(RuntimeError {
+                        ip: 0,
+                        kind: hal_error_kind(error),
+                    });
+                }
+            }
+        }
+        if let Some(error) = first_error {
+            self.cleanup_pending = true;
+            Err(error)
+        } else {
+            self.cleanup_pending = false;
+            self.cleanup_generation_bumped = false;
+            Ok(())
         }
     }
 
@@ -485,6 +544,7 @@ where
         module: &Module<'_>,
         instruction_budget: u32,
     ) -> Result<RunReport, RuntimeError> {
+        self.ensure_cleanup_complete()?;
         validate(module, self.hal.capabilities(), MAX_STACK as u8).map_err(|_| RuntimeError {
             ip: 0,
             kind: RuntimeErrorKind::ValidationFailed,
@@ -503,6 +563,7 @@ where
         code: &[u8],
         instruction_budget: u32,
     ) -> Result<RunReport, RuntimeError> {
+        self.ensure_cleanup_complete()?;
         let mut cursor = RunCursor::new();
         self.run_code_slice(code, &mut cursor, instruction_budget)
     }
@@ -513,6 +574,7 @@ where
         cursor: &mut RunCursor,
         instruction_budget: u32,
     ) -> Result<RunReport, RuntimeError> {
+        self.ensure_cleanup_complete()?;
         validate(module, self.hal.capabilities(), MAX_STACK as u8).map_err(|_| RuntimeError {
             ip: 0,
             kind: RuntimeErrorKind::ValidationFailed,
@@ -531,6 +593,7 @@ where
         cursor: &mut RunCursor,
         instruction_budget: u32,
     ) -> Result<RunReport, RuntimeError> {
+        self.ensure_cleanup_complete()?;
         self.run_code_slice_with_const_pool(code, &[], cursor, instruction_budget)
     }
 
@@ -613,16 +676,16 @@ where
                     self.push(value, instruction_ip)?;
                 }
                 Op::JumpS8(offset) => {
-                    cursor.ip = jump_target(cursor.ip, offset, instruction_ip)?;
+                    cursor.ip = jump_target(cursor.ip, offset, code.len(), instruction_ip)?;
                 }
                 Op::JumpIfFalseS8(offset) => {
                     if !self.pop_bool(instruction_ip)? {
-                        cursor.ip = jump_target(cursor.ip, offset, instruction_ip)?;
+                        cursor.ip = jump_target(cursor.ip, offset, code.len(), instruction_ip)?;
                     }
                 }
                 Op::JumpIfTrueS8(offset) => {
                     if self.pop_bool(instruction_ip)? {
-                        cursor.ip = jump_target(cursor.ip, offset, instruction_ip)?;
+                        cursor.ip = jump_target(cursor.ip, offset, code.len(), instruction_ip)?;
                     }
                 }
                 Op::CallU8(capability_id) => self.call(capability_id as u16, instruction_ip)?,
@@ -665,11 +728,12 @@ where
             CAP_GPIO_OPEN => {
                 let mode = self.pop_gpio_mode(ip)?;
                 let pin = self.pop_u16(ip)?;
+                let slot = self.free_handle_slot(ip)?;
                 let token = self.hal.gpio_open(pin, mode).map_err(|err| RuntimeError {
                     ip,
                     kind: hal_error_kind(err),
                 })?;
-                let handle = self.alloc_handle(HandleKind::Gpio, token, ip)?;
+                let handle = self.alloc_handle(slot, HandleKind::Gpio, token);
                 self.push(Value::Handle(handle), ip)
             }
             CAP_GPIO_WRITE => {
@@ -744,11 +808,12 @@ where
             }
             CAP_I2C_OPEN => {
                 let bus = self.pop_u16(ip)?;
+                let slot = self.free_handle_slot(ip)?;
                 let token = self.hal.i2c_open(bus).map_err(|err| RuntimeError {
                     ip,
                     kind: hal_error_kind(err),
                 })?;
-                let handle = self.alloc_handle(HandleKind::I2c, token, ip)?;
+                let handle = self.alloc_handle(slot, HandleKind::I2c, token);
                 self.push(Value::Handle(handle), ip)
             }
             CAP_I2C_WRITE_U8 => {
@@ -831,11 +896,12 @@ where
             }
             CAP_SPI_OPEN => {
                 let bus = self.pop_u16(ip)?;
+                let slot = self.free_handle_slot(ip)?;
                 let token = self.hal.spi_open(bus).map_err(|err| RuntimeError {
                     ip,
                     kind: hal_error_kind(err),
                 })?;
-                let handle = self.alloc_handle(HandleKind::Spi, token, ip)?;
+                let handle = self.alloc_handle(slot, HandleKind::Spi, token);
                 self.push(Value::Handle(handle), ip)
             }
             CAP_SPI_TRANSFER => {
@@ -861,11 +927,12 @@ where
             }
             CAP_UART_OPEN => {
                 let bus = self.pop_u16(ip)?;
+                let slot = self.free_handle_slot(ip)?;
                 let token = self.hal.uart_open(bus).map_err(|err| RuntimeError {
                     ip,
                     kind: hal_error_kind(err),
                 })?;
-                let handle = self.alloc_handle(HandleKind::Uart, token, ip)?;
+                let handle = self.alloc_handle(slot, HandleKind::Uart, token);
                 self.push(Value::Handle(handle), ip)
             }
             CAP_UART_WRITE => {
@@ -890,11 +957,12 @@ where
             }
             CAP_CAN_OPEN => {
                 let bus = self.pop_u16(ip)?;
+                let slot = self.free_handle_slot(ip)?;
                 let token = self.hal.can_open(bus).map_err(|err| RuntimeError {
                     ip,
                     kind: hal_error_kind(err),
                 })?;
-                let handle = self.alloc_handle(HandleKind::Can, token, ip)?;
+                let handle = self.alloc_handle(slot, HandleKind::Can, token);
                 self.push(Value::Handle(handle), ip)
             }
             CAP_CAN_WRITE => {
@@ -984,6 +1052,7 @@ where
                 let remote_port = self.pop_u16(ip)?;
                 let remote_ipv4 = self.pop_u32(ip)?;
                 let interface = self.pop_u16(ip)?;
+                let slot = self.free_handle_slot(ip)?;
                 let token = self
                     .hal
                     .network_tcp_open(interface, remote_ipv4, remote_port)
@@ -991,7 +1060,7 @@ where
                         ip,
                         kind: hal_error_kind(err),
                     })?;
-                let handle = self.alloc_handle(HandleKind::NetworkTcp, token, ip)?;
+                let handle = self.alloc_handle(slot, HandleKind::NetworkTcp, token);
                 self.push(Value::Handle(handle), ip)
             }
             CAP_NETWORK_TCP_WRITE => {
@@ -1056,6 +1125,7 @@ where
                 let remote_port = self.pop_u16(ip)?;
                 let remote_ipv4 = self.pop_u32(ip)?;
                 let interface = self.pop_u16(ip)?;
+                let slot = self.free_handle_slot(ip)?;
                 let token = self
                     .hal
                     .network_udp_open(interface, remote_ipv4, remote_port)
@@ -1063,7 +1133,7 @@ where
                         ip,
                         kind: hal_error_kind(err),
                     })?;
-                let handle = self.alloc_handle(HandleKind::NetworkUdp, token, ip)?;
+                let handle = self.alloc_handle(slot, HandleKind::NetworkUdp, token);
                 self.push(Value::Handle(handle), ip)
             }
             CAP_NETWORK_UDP_WRITE => {
@@ -1403,28 +1473,42 @@ where
         }
     }
 
-    fn alloc_handle(
-        &mut self,
-        kind: HandleKind,
-        token: u32,
-        ip: usize,
-    ) -> Result<Handle, RuntimeError> {
-        for (index, slot) in self.handles.iter_mut().enumerate() {
-            if !slot.open {
-                slot.generation = slot.generation.wrapping_add(1).max(1);
-                slot.kind = kind;
-                slot.token = token;
-                slot.open = true;
-                return Ok(Handle {
-                    index: index as u8,
-                    generation: slot.generation,
-                });
-            }
+    fn ensure_cleanup_complete(&self) -> Result<(), RuntimeError> {
+        if self.cleanup_pending {
+            Err(RuntimeError {
+                ip: 0,
+                kind: RuntimeErrorKind::BoardFault,
+            })
+        } else {
+            Ok(())
         }
-        Err(RuntimeError {
-            ip,
-            kind: RuntimeErrorKind::ResourceBusy,
-        })
+    }
+
+    fn free_handle_slot(&self, ip: usize) -> Result<u8, RuntimeError> {
+        self.handles
+            .iter()
+            .take(u8::MAX as usize)
+            .position(|slot| !slot.open)
+            .map(|index| index as u8)
+            .ok_or(RuntimeError {
+                ip,
+                kind: RuntimeErrorKind::ResourceBusy,
+            })
+    }
+
+    fn alloc_handle(&mut self, index: u8, kind: HandleKind, token: u32) -> Handle {
+        // `free_handle_slot` returns only an in-range, currently vacant index.
+        // The VM holds `&mut self` throughout the HAL open and this insertion,
+        // so no second allocation can consume the selected slot.
+        let slot = &mut self.handles[index as usize];
+        slot.generation = slot.generation.wrapping_add(1).max(1);
+        slot.kind = kind;
+        slot.token = token;
+        slot.open = true;
+        Handle {
+            index,
+            generation: slot.generation,
+        }
     }
 
     fn handle_token(
@@ -1470,7 +1554,23 @@ where
     }
 
     fn open_handle_count(&self) -> u8 {
-        self.handles.iter().filter(|slot| slot.open).count() as u8
+        self.handles
+            .iter()
+            .take(u8::MAX as usize)
+            .filter(|slot| slot.open)
+            .count() as u8
+    }
+
+    fn mark_cleanup_pending(&mut self) {
+        if !self.cleanup_generation_bumped {
+            for slot in self.handles.iter_mut().take(u8::MAX as usize) {
+                if slot.open {
+                    slot.generation = slot.generation.wrapping_add(1).max(1);
+                }
+            }
+            self.cleanup_generation_bumped = true;
+        }
+        self.cleanup_pending = true;
     }
 
     fn network_dns_exchange_udp(
@@ -1491,6 +1591,14 @@ where
 
         let query = encode_dns_a_query(transaction_id, hostname)
             .map_err(|kind| RuntimeError { ip, kind })?;
+        self.ensure_cleanup_complete()?;
+        if self.pending_dns_udp.is_some() {
+            self.mark_cleanup_pending();
+            return Err(RuntimeError {
+                ip,
+                kind: RuntimeErrorKind::BoardFault,
+            });
+        }
         let token = self
             .hal
             .network_udp_open(interface, resolver_ipv4, 53)
@@ -1498,34 +1606,36 @@ where
                 ip,
                 kind: hal_error_kind(err),
             })?;
+        self.pending_dns_udp = Some(token);
 
-        if let Err(err) = self.hal.network_udp_write_bytes(token, query.as_slice()) {
-            let _ = self.hal.network_udp_close(token);
-            return Err(RuntimeError {
-                ip,
-                kind: hal_error_kind(err),
-            });
-        }
-
-        let response = match self.hal.network_udp_read_bytes(token, response_len) {
-            Ok(response) => response,
-            Err(err) => {
-                let _ = self.hal.network_udp_close(token);
-                return Err(RuntimeError {
+        let operation_result = match self.hal.network_udp_write_bytes(token, query.as_slice()) {
+            Ok(()) => self
+                .hal
+                .network_udp_read_bytes(token, response_len)
+                .map_err(|err| RuntimeError {
                     ip,
                     kind: hal_error_kind(err),
-                });
-            }
-        };
-
-        self.hal
-            .network_udp_close(token)
-            .map_err(|err| RuntimeError {
+                }),
+            Err(err) => Err(RuntimeError {
                 ip,
                 kind: hal_error_kind(err),
-            })?;
-
-        Ok(response)
+            }),
+        };
+        match self.hal.network_udp_close(token) {
+            Ok(()) => self.pending_dns_udp = None,
+            Err(close_error) => {
+                self.mark_cleanup_pending();
+                let close_error = RuntimeError {
+                    ip,
+                    kind: hal_error_kind(close_error),
+                };
+                // Preserve the earlier operation fault when both the network
+                // operation and close fail; the token remains in custody and
+                // quarantine prevents any retry until reset closes it.
+                return Err(operation_result.err().unwrap_or(close_error));
+            }
+        }
+        operation_result
     }
 
     // DNS-over-UDP exchange parameters (interface, resolver address, transaction
@@ -1562,6 +1672,9 @@ where
             ) {
                 Ok(response) => return Ok(response),
                 Err(err) => {
+                    if self.cleanup_pending {
+                        return Err(err);
+                    }
                     attempt += 1;
                     if attempt >= attempts || !is_retryable_dns_udp_exchange_error(err.kind) {
                         return Err(err);
@@ -1606,6 +1719,9 @@ where
         ) {
             Ok(response) => Ok(response),
             Err(err) => {
+                if self.cleanup_pending {
+                    return Err(err);
+                }
                 if !is_retryable_dns_udp_exchange_error(err.kind) {
                     return Err(err);
                 }
@@ -1788,15 +1904,27 @@ fn require_dns_range(
     Ok(end)
 }
 
-fn jump_target(next_ip: usize, offset: i8, instruction_ip: usize) -> Result<usize, RuntimeError> {
-    let target = next_ip as isize + offset as isize;
-    if target < 0 {
+fn jump_target(
+    next_ip: usize,
+    offset: i8,
+    code_len: usize,
+    instruction_ip: usize,
+) -> Result<usize, RuntimeError> {
+    let target = checked_branch_target(next_ip, offset).ok_or(RuntimeError {
+        ip: instruction_ip,
+        kind: RuntimeErrorKind::InvalidBytecode,
+    })?;
+    if target > code_len {
         return Err(RuntimeError {
             ip: instruction_ip,
             kind: RuntimeErrorKind::InvalidBytecode,
         });
     }
-    Ok(target as usize)
+    Ok(target)
+}
+
+fn checked_branch_target(next_ip: usize, offset: i8) -> Option<usize> {
+    next_ip.checked_add_signed(offset as isize)
 }
 
 fn hal_error_kind(error: HalError) -> RuntimeErrorKind {
@@ -1833,6 +1961,7 @@ mod tests {
     enum Event {
         Open(u16, GpioMode),
         Write(u32, Level),
+        GpioClose(u32),
         Sleep(u16),
         PwmWrite(u16, u16),
         AdcRead(u16),
@@ -1879,12 +2008,21 @@ mod tests {
         LedMatrixFrame([u32; 3]),
     }
 
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum CloseKind {
+        Gpio,
+        Tcp,
+        Udp,
+    }
+
     struct FakeHal {
         events: Vec<Event>,
         now_ms: u32,
         rtc_epoch_seconds: u32,
         last_udp_transaction_id: u16,
+        udp_write_failures_remaining: u8,
         udp_read_failures_remaining: u8,
+        close_failures: Vec<(CloseKind, u32, HalError)>,
     }
 
     impl FakeHal {
@@ -1894,7 +2032,24 @@ mod tests {
                 now_ms: 0,
                 rtc_epoch_seconds: 1_700_000_000,
                 last_udp_transaction_id: 0x1234,
+                udp_write_failures_remaining: 0,
                 udp_read_failures_remaining: 0,
+                close_failures: Vec::new(),
+            }
+        }
+
+        fn close_result(&mut self, kind: CloseKind, token: u32) -> Result<(), HalError> {
+            if let Some(index) =
+                self.close_failures
+                    .iter()
+                    .position(|(failed_kind, failed_token, _)| {
+                        *failed_kind == kind && *failed_token == token
+                    })
+            {
+                let (_, _, error) = self.close_failures.remove(index);
+                Err(error)
+            } else {
+                Ok(())
             }
         }
     }
@@ -1933,8 +2088,9 @@ mod tests {
             Ok(Level::Low)
         }
 
-        fn gpio_close(&mut self, _token: u32) -> Result<(), HalError> {
-            Ok(())
+        fn gpio_close(&mut self, token: u32) -> Result<(), HalError> {
+            self.events.push(Event::GpioClose(token));
+            self.close_result(CloseKind::Gpio, token)
         }
 
         fn sleep_ms(&mut self, duration_ms: u16) -> Result<(), HalError> {
@@ -2153,7 +2309,7 @@ mod tests {
 
         fn network_tcp_close(&mut self, token: u32) -> Result<(), HalError> {
             self.events.push(Event::NetworkTcpClose(token));
-            Ok(())
+            self.close_result(CloseKind::Tcp, token)
         }
 
         fn network_udp_open(
@@ -2182,6 +2338,10 @@ mod tests {
                 token,
                 ByteBuffer::from_slice(bytes).map_err(|_| HalError::UnsupportedMode)?,
             ));
+            if self.udp_write_failures_remaining > 0 {
+                self.udp_write_failures_remaining -= 1;
+                return Err(HalError::ResourceBusy);
+            }
             if bytes.len() >= 2 {
                 self.last_udp_transaction_id = u16::from_be_bytes([bytes[0], bytes[1]]);
             }
@@ -2216,7 +2376,7 @@ mod tests {
 
         fn network_udp_close(&mut self, token: u32) -> Result<(), HalError> {
             self.events.push(Event::NetworkUdpClose(token));
-            Ok(())
+            self.close_result(CloseKind::Udp, token)
         }
 
         fn network_wifi_associate(
@@ -2301,6 +2461,344 @@ mod tests {
     }
 
     #[test]
+    fn reset_cleanup_matches_bounded_mixed_slot_oracle_and_retries_only_failures() {
+        // Each of three slots takes one of five states. For every mixed table,
+        // enumerate every close-failure subset and compare the observed close
+        // trace, retained ownership, first error, quarantine, and retry trace.
+        for encoded_kinds in 0..125usize {
+            let mut kinds = [HandleKind::Empty; 3];
+            let mut value = encoded_kinds;
+            for kind in &mut kinds {
+                *kind = match value % 5 {
+                    0 => HandleKind::Empty,
+                    1 => HandleKind::Gpio,
+                    2 => HandleKind::NetworkTcp,
+                    3 => HandleKind::NetworkUdp,
+                    _ => HandleKind::I2c,
+                };
+                value /= 5;
+            }
+
+            for fail_mask in 0..8usize {
+                let mut runtime: Runtime<FakeHal, 4, 3> = Runtime::new(FakeHal::new());
+                let mut handles = [None; 3];
+                let mut expected_first_closes = Vec::new();
+                let mut expected_retries = Vec::new();
+                let mut failed_count = 0u8;
+                let mut first_error_kind = None;
+
+                for (index, kind) in kinds.iter().copied().enumerate() {
+                    if kind == HandleKind::Empty {
+                        continue;
+                    }
+                    let token = 100 + index as u32;
+                    let handle = runtime.alloc_handle(index as u8, kind, token);
+                    handles[index] = Some(handle);
+                    let close_kind = match kind {
+                        HandleKind::Gpio => Some(CloseKind::Gpio),
+                        HandleKind::NetworkTcp => Some(CloseKind::Tcp),
+                        HandleKind::NetworkUdp => Some(CloseKind::Udp),
+                        HandleKind::I2c => None,
+                        HandleKind::Empty
+                        | HandleKind::Spi
+                        | HandleKind::Uart
+                        | HandleKind::Can => unreachable!(),
+                    };
+                    if let Some(close_kind) = close_kind {
+                        expected_first_closes.push(close_event(close_kind, token));
+                        if fail_mask & (1 << index) != 0 {
+                            let error = match index {
+                                0 => HalError::InvalidPin,
+                                1 => HalError::ResourceBusy,
+                                _ => HalError::BoardFault,
+                            };
+                            runtime
+                                .hal_mut()
+                                .close_failures
+                                .push((close_kind, token, error));
+                            first_error_kind.get_or_insert(hal_error_kind(error));
+                            expected_retries.push(close_event(close_kind, token));
+                            failed_count += 1;
+                        }
+                    }
+                }
+
+                let first_result = runtime.reset_vm();
+                assert_eq!(
+                    first_result,
+                    if failed_count == 0 {
+                        Ok(())
+                    } else {
+                        Err(RuntimeError {
+                            ip: 0,
+                            kind: first_error_kind.unwrap(),
+                        })
+                    },
+                    "kinds={kinds:?}, fail_mask={fail_mask}"
+                );
+                assert_eq!(runtime.hal().events, expected_first_closes);
+                assert_eq!(runtime.open_handle_count(), failed_count);
+
+                for (index, handle) in handles.into_iter().enumerate() {
+                    if let Some(handle) = handle {
+                        assert_eq!(
+                            runtime.handle_token(handle, kinds[index], 0),
+                            Err(RuntimeError {
+                                ip: 0,
+                                kind: RuntimeErrorKind::HandleNotFound,
+                            }),
+                            "stale handle remained usable: kinds={kinds:?}, fail_mask={fail_mask}, index={index}"
+                        );
+                    }
+                }
+
+                if failed_count > 0 {
+                    assert_eq!(
+                        runtime.run_code(&[0x00], 1),
+                        Err(RuntimeError {
+                            ip: 0,
+                            kind: RuntimeErrorKind::BoardFault,
+                        })
+                    );
+                    assert_eq!(runtime.reset_vm(), Ok(()));
+                    assert_eq!(
+                        &runtime.hal().events[expected_first_closes.len()..],
+                        &expected_retries
+                    );
+                    assert_eq!(runtime.open_handle_count(), 0);
+                }
+
+                let before_empty_reset = runtime.hal().events.len();
+                assert_eq!(runtime.reset_vm(), Ok(()));
+                assert_eq!(runtime.hal().events.len(), before_empty_reset);
+                assert_eq!(runtime.run_code(&[0x00], 1).unwrap().open_handles, 0);
+            }
+        }
+    }
+
+    #[test]
+    fn reset_generation_advances_once_across_persistent_close_failures() {
+        let mut runtime: Runtime<FakeHal, 2, 1> = Runtime::new(FakeHal::new());
+        let handle = runtime.alloc_handle(0, HandleKind::Gpio, 13);
+        let mut quarantined_generation = None;
+        for _ in 0..300 {
+            runtime
+                .hal_mut()
+                .close_failures
+                .push((CloseKind::Gpio, 13, HalError::BoardFault));
+            assert_eq!(
+                runtime.reset_vm(),
+                Err(RuntimeError {
+                    ip: 0,
+                    kind: RuntimeErrorKind::BoardFault,
+                })
+            );
+            let generation = runtime.handles[0].generation;
+            if let Some(expected) = quarantined_generation {
+                assert_eq!(generation, expected);
+            } else {
+                quarantined_generation = Some(generation);
+                assert_ne!(generation, handle.generation);
+            }
+            assert_eq!(
+                runtime.handle_token(handle, HandleKind::Gpio, 0),
+                Err(RuntimeError {
+                    ip: 0,
+                    kind: RuntimeErrorKind::HandleNotFound,
+                })
+            );
+        }
+
+        assert_eq!(runtime.reset_vm(), Ok(()));
+        assert_eq!(runtime.open_handle_count(), 0);
+    }
+
+    #[test]
+    fn dns_transient_close_failure_stops_retries_and_reset_releases_custody() {
+        let mut runtime: Runtime<FakeHal, 4, 1> = Runtime::new(FakeHal::new());
+        runtime
+            .hal_mut()
+            .close_failures
+            .push((CloseKind::Udp, 0x6_2003, HalError::BoardFault));
+
+        assert_eq!(
+            runtime.network_dns_exchange_udp_retry(
+                0,
+                0x0808_0808,
+                0x1234,
+                b"example.com",
+                32,
+                3,
+                5,
+                7
+            ),
+            Err(RuntimeError {
+                ip: 7,
+                kind: RuntimeErrorKind::BoardFault,
+            })
+        );
+        assert_eq!(runtime.pending_dns_udp, Some(0x6_2003));
+        assert!(runtime.cleanup_pending);
+        assert_eq!(
+            runtime
+                .hal()
+                .events
+                .iter()
+                .filter(|event| matches!(event, Event::NetworkUdpOpen(..)))
+                .count(),
+            1,
+            "a close failure must stop retry before opening another transient socket"
+        );
+        assert_eq!(
+            runtime
+                .hal()
+                .events
+                .iter()
+                .filter(|event| matches!(event, Event::NetworkUdpClose(0x6_2003)))
+                .count(),
+            1
+        );
+        assert_eq!(runtime.reset_vm(), Ok(()));
+        assert_eq!(runtime.pending_dns_udp, None);
+        assert!(!runtime.cleanup_pending);
+        assert_eq!(
+            runtime
+                .hal()
+                .events
+                .iter()
+                .filter(|event| matches!(event, Event::NetworkUdpClose(0x6_2003)))
+                .count(),
+            2,
+            "reset retries the retained DNS socket exactly once"
+        );
+
+        assert!(runtime
+            .network_dns_exchange_udp(0, 0x0808_0808, 0x1234, b"example.com", 32, 7)
+            .is_ok());
+    }
+
+    #[test]
+    fn dns_operation_error_wins_over_simultaneous_close_error_without_losing_token() {
+        for fail_write in [true, false] {
+            let mut runtime: Runtime<FakeHal, 4, 1> = Runtime::new(FakeHal::new());
+            let handle = runtime.alloc_handle(0, HandleKind::Gpio, 13);
+            if fail_write {
+                runtime.hal_mut().udp_write_failures_remaining = 1;
+            } else {
+                runtime.hal_mut().udp_read_failures_remaining = 1;
+            }
+            runtime
+                .hal_mut()
+                .close_failures
+                .push((CloseKind::Udp, 0x6_2003, HalError::BoardFault));
+
+            assert_eq!(
+                runtime.network_dns_exchange_udp_retry(
+                    0,
+                    0x0808_0808,
+                    0x1234,
+                    b"example.com",
+                    32,
+                    3,
+                    5,
+                    9,
+                ),
+                Err(RuntimeError {
+                    ip: 9,
+                    kind: RuntimeErrorKind::ResourceBusy,
+                })
+            );
+            assert_eq!(runtime.pending_dns_udp, Some(0x6_2003));
+            assert!(runtime.cleanup_pending);
+            assert_eq!(
+                runtime.handle_token(handle, HandleKind::Gpio, 0),
+                Err(RuntimeError {
+                    ip: 0,
+                    kind: RuntimeErrorKind::HandleNotFound,
+                })
+            );
+            assert_eq!(
+                runtime
+                    .hal()
+                    .events
+                    .iter()
+                    .filter(|event| matches!(event, Event::NetworkUdpOpen(..)))
+                    .count(),
+                1,
+                "operation and close faults must not trigger a retry"
+            );
+            assert_eq!(runtime.reset_vm(), Ok(()));
+            assert_eq!(runtime.pending_dns_udp, None);
+            assert_eq!(runtime.open_handle_count(), 0);
+        }
+    }
+
+    fn close_event(kind: CloseKind, token: u32) -> Event {
+        match kind {
+            CloseKind::Gpio => Event::GpioClose(token),
+            CloseKind::Tcp => Event::NetworkTcpClose(token),
+            CloseKind::Udp => Event::NetworkUdpClose(token),
+        }
+    }
+
+    #[test]
+    fn handle_capacity_is_limited_to_representable_count_and_indices() {
+        fn assert_capacity<const MAX_HANDLES: usize>(expected: usize) {
+            let mut runtime: Runtime<FakeHal, 1, MAX_HANDLES> = Runtime::new(FakeHal::new());
+            for index in 0..expected {
+                let slot = runtime.free_handle_slot(0).unwrap();
+                assert_eq!(slot as usize, index);
+                runtime.alloc_handle(slot, HandleKind::I2c, index as u32);
+            }
+            assert_eq!(runtime.open_handle_count() as usize, expected);
+            assert_eq!(
+                runtime.free_handle_slot(0),
+                Err(RuntimeError {
+                    ip: 0,
+                    kind: RuntimeErrorKind::ResourceBusy,
+                })
+            );
+        }
+
+        assert_capacity::<0>(0);
+        assert_capacity::<1>(1);
+        assert_capacity::<255>(255);
+        assert_capacity::<256>(255);
+        assert_capacity::<257>(255);
+    }
+
+    #[test]
+    fn full_handle_table_rejects_open_before_acquiring_another_hal_token() {
+        let code = [
+            0x12,
+            0x0d,
+            0x12,
+            0x01,
+            0x40,
+            CAP_GPIO_OPEN as u8,
+            0x12,
+            0x0e,
+            0x12,
+            0x01,
+            0x40,
+            CAP_GPIO_OPEN as u8,
+        ];
+        let mut runtime: Runtime<FakeHal, 4, 1> = Runtime::new(FakeHal::new());
+        assert_eq!(
+            runtime.run_code(&code, 8),
+            Err(RuntimeError {
+                ip: 10,
+                kind: RuntimeErrorKind::ResourceBusy,
+            })
+        );
+        assert_eq!(
+            runtime.hal().events,
+            vec![Event::Open(13, GpioMode::Output)]
+        );
+        assert_eq!(runtime.open_handle_count(), 1);
+    }
+
+    #[test]
     fn run_code_slice_resumes_from_cursor() {
         let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
         let mut cursor = RunCursor::new();
@@ -2331,6 +2829,197 @@ mod tests {
         assert_eq!(third.status, RunStatus::BudgetExceeded);
         assert_eq!(third.instructions_executed, 17);
         assert_eq!(&runtime.hal().events[5..], &[Event::Write(13, Level::High)]);
+    }
+
+    #[test]
+    fn run_module_slice_executes_wide_backward_branch_consistently() {
+        let mut code = vec![0x01; 40_000];
+        code[39_998..40_000].copy_from_slice(&[0x30, 0xfe]);
+        let module = Module {
+            flags: 0,
+            max_stack: 1,
+            code: &code,
+            const_pool: &[],
+        };
+        let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
+        let mut cursor = RunCursor {
+            ip: 39_998,
+            ..RunCursor::new()
+        };
+
+        let report = runtime.run_module_slice(&module, &mut cursor, 1).unwrap();
+        assert_eq!(report.status, RunStatus::BudgetExceeded);
+        assert_eq!(cursor.ip, 39_998);
+        assert_eq!(report.instructions_executed, 1);
+    }
+
+    #[test]
+    fn run_module_slice_rejects_wide_out_of_bounds_branch_before_execution() {
+        let mut code = vec![0x01; 65_520];
+        code[65_518..65_520].copy_from_slice(&[0x30, 0x7f]);
+        let module = Module {
+            flags: 0,
+            max_stack: 1,
+            code: &code,
+            const_pool: &[],
+        };
+        let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
+        let mut cursor = RunCursor {
+            ip: 65_518,
+            ..RunCursor::new()
+        };
+
+        assert_eq!(
+            runtime.run_module_slice(&module, &mut cursor, 1),
+            Err(RuntimeError {
+                ip: 0,
+                kind: RuntimeErrorKind::ValidationFailed,
+            })
+        );
+        assert_eq!(cursor.ip, 65_518);
+        assert_eq!(runtime.hal().events, vec![]);
+
+        let mut legal_16_bit_module_code = vec![0x01; 32_755];
+        legal_16_bit_module_code[32_753..32_755].copy_from_slice(&[0x30, 0x7f]);
+        let legal_16_bit_module = Module {
+            flags: 0,
+            max_stack: 1,
+            code: &legal_16_bit_module_code,
+            const_pool: &[],
+        };
+        let mut narrow_cursor = RunCursor {
+            ip: 32_753,
+            ..RunCursor::new()
+        };
+        assert_eq!(
+            runtime.run_module_slice(&legal_16_bit_module, &mut narrow_cursor, 1),
+            Err(RuntimeError {
+                ip: 0,
+                kind: RuntimeErrorKind::ValidationFailed,
+            })
+        );
+        assert_eq!(narrow_cursor.ip, 32_753);
+        assert_eq!(runtime.hal().events, vec![]);
+    }
+
+    #[test]
+    fn run_code_slice_rejects_branch_target_underflow() {
+        let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
+        let mut cursor = RunCursor::new();
+
+        assert_eq!(
+            runtime.run_code_slice(&[0x30, 0x80], &mut cursor, 1),
+            Err(RuntimeError {
+                ip: 0,
+                kind: RuntimeErrorKind::InvalidBytecode,
+            })
+        );
+        assert_eq!(cursor.ip, 2);
+    }
+
+    #[test]
+    fn run_code_slice_rejects_positive_targets_beyond_slice() {
+        let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
+        let mut cursor = RunCursor::new();
+
+        assert_eq!(
+            runtime.run_code_slice(&[0x30, 0x7f], &mut cursor, 1),
+            Err(RuntimeError {
+                ip: 0,
+                kind: RuntimeErrorKind::InvalidBytecode,
+            })
+        );
+        assert_eq!(cursor.ip, 2);
+
+        let mut legal_16_bit_code = vec![0x01; 32_755];
+        legal_16_bit_code[32_753..32_755].copy_from_slice(&[0x30, 0x7f]);
+        let mut narrow_cursor = RunCursor {
+            ip: 32_753,
+            ..RunCursor::new()
+        };
+        assert_eq!(
+            runtime.run_code_slice(&legal_16_bit_code, &mut narrow_cursor, 1),
+            Err(RuntimeError {
+                ip: 32_753,
+                kind: RuntimeErrorKind::InvalidBytecode,
+            })
+        );
+        assert_eq!(narrow_cursor.ip, 32_755);
+    }
+
+    #[test]
+    fn raw_conditional_jump_checks_out_of_slice_target_only_when_taken() {
+        let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
+        let mut taken_cursor = RunCursor::new();
+        assert_eq!(
+            runtime.run_code_slice(&[0x10, 0x31, 0x7f], &mut taken_cursor, 2),
+            Err(RuntimeError {
+                ip: 1,
+                kind: RuntimeErrorKind::InvalidBytecode,
+            })
+        );
+        assert_eq!(taken_cursor.ip, 3);
+
+        let mut untaken_cursor = RunCursor::new();
+        let report = runtime
+            .run_code_slice(&[0x11, 0x31, 0x7f], &mut untaken_cursor, 2)
+            .unwrap();
+        assert_eq!(report.status, RunStatus::Halted);
+        assert_eq!(untaken_cursor.ip, 3);
+    }
+
+    #[test]
+    fn run_code_slice_accepts_branch_to_exact_end_of_code() {
+        let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
+        let mut cursor = RunCursor::new();
+
+        let report = runtime
+            .run_code_slice(&[0x30, 0x00], &mut cursor, 1)
+            .unwrap();
+        assert_eq!(report.status, RunStatus::Halted);
+        assert_eq!(cursor.ip, 2);
+    }
+
+    #[test]
+    fn run_module_slice_accepts_branch_to_exact_end_of_code() {
+        let module = Module {
+            flags: 0,
+            max_stack: 1,
+            code: &[0x30, 0x00],
+            const_pool: &[],
+        };
+        let mut runtime: Runtime<FakeHal, 8, 4> = Runtime::new(FakeHal::new());
+        let mut cursor = RunCursor::new();
+
+        let report = runtime.run_module_slice(&module, &mut cursor, 1).unwrap();
+        assert_eq!(report.status, RunStatus::Halted);
+        assert_eq!(cursor.ip, 2);
+        assert_eq!(report.instructions_executed, 1);
+    }
+
+    #[test]
+    fn runtime_branch_arithmetic_matches_independent_u16_i8_oracle() {
+        for next_ip in 0_u32..=u16::MAX as u32 {
+            for offset in i8::MIN..=i8::MAX {
+                let mathematical = next_ip as i32 + i32::from(offset);
+                let expected = if mathematical >= 0 {
+                    usize::try_from(mathematical).ok()
+                } else {
+                    None
+                };
+                assert_eq!(
+                    checked_branch_target(next_ip as usize, offset),
+                    expected,
+                    "next_ip={next_ip}, offset={offset}"
+                );
+            }
+        }
+
+        let old_narrowing =
+            |next_ip: u16, offset: i8| (next_ip as i16).wrapping_add(i16::from(offset));
+        assert_eq!(old_narrowing(40_000, -2), -25_538);
+        assert_eq!(old_narrowing(65_520, 127), 111);
+        assert_eq!(old_narrowing(32_755, 127), -32_654);
     }
 
     #[test]

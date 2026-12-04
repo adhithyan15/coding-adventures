@@ -22,32 +22,34 @@ while Haiku always reasons: `plain-Haiku` (floor); `Haiku→Haiku`; **`Opus→Ha
 Per-cell grade matrix (the binary count hides the real signal — quality differences):
 | item | plain-H | H→H | O→H | O→O |
 |---|---|---|---|---|
-| PIE | inc | inc (*wrong root*) | **partial** | partial |
-| BAR | 1/2 | correct | correct | correct |
-| ferrite | inc | inc | inc | inc |
-| Spin bordism | inc | inc | inc | inc |
-| Al(OH)₃ | inc (1.2e-7) | inc (1.2e-7, *drops K_f*) | inc (5.8e-3, *uses K_f*) | inc (5.8e-3) |
+| J | inc | inc (*wrong source*) | **partial** | partial |
+| I | 1/2 | correct | correct | correct |
+| H | inc | inc | inc | inc |
+| G | inc | inc | inc | inc |
+| E | inc | inc (*drops an input*) | inc (*uses it*) | inc |
+
+(Items lettered; item text and model answers removed 2026-12 under the benchmark content policy.)
 
 ## Three findings
 
 **1. CAS division-of-labor SUPPORTED: `Opus→Haiku` ≈ `Opus→Opus` on every cell.** Given the same
 Opus-built IR, the cheap reasoner (Haiku) landed *identically* to the frontier reasoner (Opus) —
-PIE both partial, BAR both correct, Al(OH)₃ both `5.8e-3`, bordism/ferrite both wrong. **The reasoner
+J both partial, I both correct, E both wrong in the same way, G/H both wrong. **The reasoner
 can be cheap with no loss; the value lives in the IR.** This is the core CAS thesis: digest sources
 into IR once with the big model, reason cheaply many times with the small one.
 
 **2. A better spider lifts Haiku's reasoning QUALITY, but not binary accuracy on this hard set.**
 Where the spider mattered, `Opus→Haiku` beat `Haiku→Haiku` in quality:
-- **PIE:** Haiku-spider used the *wrong PIE root* (→ `scheweth`); Opus-spider's IR carried the right
-  sound-change chain → Haiku-reason produced a structured derivation graded **partial** (inc → part).
-- **Al(OH)₃:** Haiku-spider's IR let Haiku *drop K_f* again (→ `1.2e-7`); Opus-spider's IR forced K_f
-  in → Haiku got `5.8e-3` (right model, wrong final value).
+- **Item J:** Haiku-spider used the *wrong source form*; Opus-spider's IR carried the right
+  chain, so Haiku-reason produced a structured derivation graded **partial** (inc → part).
+- **Item E:** Haiku-spider's IR let Haiku *drop a given input* again; Opus-spider's IR forced it
+  in, so Haiku got the right model but a wrong final value.
 
 Neither converted to *correct*, so binary accuracy tied at 2/10. The only item all framework arms
-nail is **BAR**, which *either* spider retrieves — so Opus-spider adds nothing there.
+nail is **item I**, which *either* spider retrieves — so Opus-spider adds nothing there.
 
 **3. BOUNDARY — the spider/reasoner SPLIT underperformed the integrated framework on derivation.**
-ADJ90's *integrated* open-book framework got **Spin bordism 2/2**; here the clean spider→IR→reasoner
+ADJ90's *integrated* open-book framework got **item G 2/2**; here the clean spider→IR→reasoner
 handoff got **0/2 — including `Opus→Opus`**. Hypothesis: derivation-bound problems need retrieval and
 reasoning to *interleave* (fetch a fact, reason, fetch more); a one-shot handoff loses that iterative
 refinement. (Caveat: bordism is high-variance at N=2, so this is suggestive, not proven.)
@@ -56,17 +58,17 @@ refinement. (Caveat: bordism is high-variance at N=2, so this is suggestive, not
 - **The CAS case is real for retrieval-bound problems:** Haiku reasoning over an Opus-built IR matches
   Opus itself (finding 1) — validating "big model populates the CAS, small model reasons cheaply."
 - **A better spider helps** (finding 2), but lifts *quality* more than *binary accuracy* on genuinely
-  hard items, and adds nothing where the cheap spider already retrieves the fact (BAR).
+  hard items, and adds nothing where the cheap spider already retrieves the fact (item I).
 - **It's bounded** (finding 3): the clean split is weaker than an integrated retrieval↔reasoning loop
   for *derive*-bound problems. The CAS pays off where the work is fetch-and-read-off, not derive.
 
 ## Honest caveats
 - **N=2 on a 5-item adversarial set (Opus failures)** — low absolute accuracy (≤2/10) caps the
-  binary-accuracy signal; the *qualitative* differences (partial vs incorrect, `5.8e-3` vs `1.2e-7`)
+  binary-accuracy signal; the *qualitative* differences (partial vs incorrect)
   are the real evidence and are robust within this run.
 - The reasoner was instructed to use only the provided IR (soft constraint); the spider used live web
   search (open-book).
-- Bordism's split-vs-integrated regression is the most interesting datum but also the noisiest item.
+- Item G's split-vs-integrated regression is the most interesting datum but also the noisiest item.
 
 ## Next
 - Re-run on **retrieval-bound items** (where the CAS division of labor is expected to shine) at larger

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 
-import pytest
+import _harness as pytest
 from conftest import SPECS, V1_CORPUS, adopter_bytes, write_lf
 
 from coding_adventures_warrant_oracle.cli import build_parser, run

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   BERKELEY_SPICE_GRAMMAR_NAME,
   BERKELEY_SPICE_GRAMMAR_VERSION,
@@ -93,8 +93,8 @@ describe("compatibility corpus", () => {
       "tran-rc-step",
       "tf-resistive-divider",
     ]);
-    expect(new Set(corpus.map((deck) => deck.analysis))).toEqual(
-      new Set(["op", "dc", "ac", "tran", "tf"]),
+    expect([...new Set(corpus.map((deck) => deck.analysis))].sort()).toEqual(
+      ["op", "dc", "ac", "tran", "tf"].sort(),
     );
     expect(corpus.every((deck) => deck.netlist.toLowerCase().includes(".end"))).toBe(true);
     expect(corpus.every((deck) => deck.knownIncompatibilities.length > 0)).toBe(true);
@@ -142,8 +142,8 @@ describe("compatibility corpus", () => {
     const fields = new Set(report.issues.map((issue) => issue.field));
 
     expect(report.passed).toBe(false);
-    expect(fields).toEqual(
-      new Set([
+    expect([...fields].sort()).toEqual(
+      [
         "id",
         "analysis",
         "netlist",
@@ -154,7 +154,7 @@ describe("compatibility corpus", () => {
         "goldenValues[0].tolerance",
         "knownIncompatibilities",
         "analysisCoverage",
-      ]),
+      ].sort(),
     );
   });
 
@@ -646,11 +646,9 @@ V1 in 0 DC 1
       [".ic", "mid", 2.5, 3],
     ]);
     expect(summary.nodesets).toHaveLength(1);
-    expect(summary.nodesets[0]).toMatchObject({
-      directive: ".nodeset",
-      node: "bias",
-      lineNumber: 4,
-    });
+    expect(summary.nodesets[0].directive).toBe(".nodeset");
+    expect(summary.nodesets[0].node).toBe("bias");
+    expect(summary.nodesets[0].lineNumber).toBe(4);
     expect(summary.nodesets[0].value).toBeCloseTo(0.7);
     expect(summary.diagnostics).toStrictEqual([]);
   });

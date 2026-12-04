@@ -1,3 +1,7 @@
+---
+category: Testing & coverage
+---
+
 # If you cannot execute the proof locally, move the proof to where it runs — do not infer it
 
 The `book.pdf` symlink guard could not be exercised on the authoring box: native symlinks

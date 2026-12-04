@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-import pytest
+import _harness as pytest
 
 from coding_adventures_warrant_oracle import lower as LW
 from coding_adventures_warrant_oracle.errors import OracleError
