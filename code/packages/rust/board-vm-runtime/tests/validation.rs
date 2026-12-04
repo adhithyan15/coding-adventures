@@ -1,6 +1,6 @@
 use board_vm_ir::{
     CapabilitySet, Module, CAP_ADC_READ, CAP_CAN_OPEN, CAP_CAN_READ, CAP_CAN_WRITE,
-    CAP_DAC_WRITE_U12, CAP_GPIO_OPEN, CAP_I2C_OPEN, CAP_I2C_READ, CAP_I2C_READ_U8,
+    CAP_DAC_WRITE_U12, CAP_GPIO_CLOSE, CAP_GPIO_OPEN, CAP_I2C_OPEN, CAP_I2C_READ, CAP_I2C_READ_U8,
     CAP_I2C_TRANSFER, CAP_I2C_WRITE, CAP_I2C_WRITE_U8, CAP_LED_MATRIX_FRAME, CAP_NETWORK_DNS_QUERY,
     CAP_NETWORK_DNS_RESOLVE, CAP_NETWORK_DNS_SET_SERVER, CAP_NETWORK_TCP_AVAILABLE,
     CAP_NETWORK_TCP_CLOSE, CAP_NETWORK_TCP_CONNECTED, CAP_NETWORK_TCP_OPEN, CAP_NETWORK_TCP_READ,
@@ -173,6 +173,178 @@ fn assert_kind(
     kind: RuntimeErrorKind,
 ) {
     assert_eq!(result.unwrap_err().kind, kind);
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum GpioLedgerEntry {
+    Open { pin: u16, token: u32 },
+    Close { token: u32, released: bool },
+}
+
+#[derive(Default)]
+struct GpioLedgerHal {
+    next_token: u32,
+    close_failures_remaining: usize,
+    live_tokens: Vec<u32>,
+    events: Vec<GpioLedgerEntry>,
+}
+
+impl BoardHal for GpioLedgerHal {
+    fn capabilities(&self) -> CapabilitySet {
+        CapabilitySet::blink_mvp()
+    }
+
+    fn gpio_open(&mut self, pin: u16, _mode: GpioMode) -> Result<u32, HalError> {
+        self.next_token += 1;
+        let token = self.next_token;
+        self.live_tokens.push(token);
+        self.events.push(GpioLedgerEntry::Open { pin, token });
+        Ok(token)
+    }
+
+    fn gpio_write(&mut self, _token: u32, _level: Level) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn gpio_read(&mut self, _token: u32) -> Result<Level, HalError> {
+        Ok(Level::Low)
+    }
+
+    fn gpio_close(&mut self, token: u32) -> Result<(), HalError> {
+        if self.close_failures_remaining > 0 {
+            self.close_failures_remaining -= 1;
+            self.events.push(GpioLedgerEntry::Close {
+                token,
+                released: false,
+            });
+            return Err(HalError::ResourceBusy);
+        }
+
+        let Some(position) = self.live_tokens.iter().position(|live| *live == token) else {
+            return Err(HalError::BoardFault);
+        };
+        self.live_tokens.remove(position);
+        self.events.push(GpioLedgerEntry::Close {
+            token,
+            released: true,
+        });
+        Ok(())
+    }
+
+    fn sleep_ms(&mut self, _duration_ms: u16) -> Result<(), HalError> {
+        Ok(())
+    }
+
+    fn now_ms(&self) -> u32 {
+        0
+    }
+}
+
+fn append_gpio_open(code: &mut Vec<u8>, pin: u8) {
+    code.extend_from_slice(&[0x12, pin, 0x12, 1, 0x40, CAP_GPIO_OPEN as u8]);
+}
+
+#[test]
+fn public_run_code_revokes_stale_alias_before_hal_close_after_generation_wrap() {
+    let mut code = Vec::new();
+    append_gpio_open(&mut code, 13); // first allocation receives generation 1
+    code.extend_from_slice(&[0x12, 77, 0x23, 0x40, CAP_GPIO_CLOSE as u8]);
+
+    // Reuse this one handle slot through generations 2..=255. The original
+    // generation-1 alias remains below each short-lived handle.
+    for _ in 0..254 {
+        append_gpio_open(&mut code, 13);
+        code.extend_from_slice(&[0x40, CAP_GPIO_CLOSE as u8]);
+    }
+    append_gpio_open(&mut code, 13); // wraps to generation 1
+    code.extend_from_slice(&[
+        0x22,
+        0x21,
+        0x22,
+        0x40,
+        CAP_GPIO_CLOSE as u8,
+        0x00, // unreachable unless the stale alias closes the new resource
+    ]);
+
+    let mut runtime: Runtime<GpioLedgerHal, 4, 1> = Runtime::new(GpioLedgerHal::default());
+    let error = runtime.run_code(&code, 4_000).unwrap_err();
+    assert_eq!(error.kind, RuntimeErrorKind::HandleNotFound);
+
+    let ledger = runtime.hal();
+    assert_eq!(
+        ledger
+            .events
+            .iter()
+            .filter(|event| matches!(event, GpioLedgerEntry::Open { pin: 13, .. }))
+            .count(),
+        256,
+        "the actual public bytecode path must allocate every nonzero generation"
+    );
+    let close_attempts: Vec<u32> = ledger
+        .events
+        .iter()
+        .filter_map(|event| match event {
+            GpioLedgerEntry::Close { token, .. } => Some(*token),
+            GpioLedgerEntry::Open { .. } => None,
+        })
+        .collect();
+    assert_eq!(
+        close_attempts,
+        (1..=255).collect::<Vec<_>>(),
+        "the stale alias must be rejected before an extra HAL close attempt"
+    );
+    assert_eq!(ledger.live_tokens, vec![256]);
+    assert_eq!(
+        ledger.events.last(),
+        Some(&GpioLedgerEntry::Open {
+            pin: 13,
+            token: 256
+        }),
+        "the wrapped generation-1 resource remains live"
+    );
+}
+
+#[test]
+fn public_run_code_preserves_alias_and_unrelated_handle_after_failed_hal_close() {
+    let mut runtime: Runtime<GpioLedgerHal, 8, 2> = Runtime::new(GpioLedgerHal {
+        close_failures_remaining: 1,
+        ..GpioLedgerHal::default()
+    });
+    let mut setup = Vec::new();
+    append_gpio_open(&mut setup, 13);
+    setup.push(0x20); // retain an alias of the first GPIO handle
+    append_gpio_open(&mut setup, 14);
+    setup.extend_from_slice(&[0x22, 0x40, CAP_GPIO_CLOSE as u8]);
+
+    let error = runtime.run_code(&setup, 32).unwrap_err();
+    assert_eq!(error.kind, RuntimeErrorKind::ResourceBusy);
+    assert_eq!(runtime.hal().live_tokens, vec![1, 2]);
+
+    // The failed close left both the remaining alias and unrelated handle
+    // usable. Close each through the public bytecode path after retry.
+    let retry = [0x22, 0x40, CAP_GPIO_CLOSE as u8, 0x40, CAP_GPIO_CLOSE as u8];
+    let report = runtime.run_code(&retry, 16).unwrap();
+    assert_eq!(report.status, RunStatus::Halted);
+    assert!(runtime.hal().live_tokens.is_empty());
+    assert_eq!(
+        runtime.hal().events,
+        vec![
+            GpioLedgerEntry::Open { pin: 13, token: 1 },
+            GpioLedgerEntry::Open { pin: 14, token: 2 },
+            GpioLedgerEntry::Close {
+                token: 1,
+                released: false
+            },
+            GpioLedgerEntry::Close {
+                token: 1,
+                released: true
+            },
+            GpioLedgerEntry::Close {
+                token: 2,
+                released: true
+            },
+        ]
+    );
 }
 
 fn run_module_code<H: BoardHal, const STACK: usize, const HANDLES: usize>(
