@@ -301,3 +301,139 @@ def test_context_text_budget_plus_one_refuses_in_a_dictionary_key(binding_cases)
     host["values"]["x" * (remaining + 1)] = []
     with pytest.raises(BindingArgumentError):
         validate_v2_binding(raw, case["corpus"], host)
+
+
+def test_public_context_shape_and_scalar_guards(binding_cases):
+    case = next(
+        case for case in binding_cases if case["id"] == "v2-binding/accept-ct-compare"
+    )
+    raw = bytes.fromhex(case["binding_hex"])
+
+    overrange = copy.deepcopy(case["corpus"])
+    overrange["unused"] = 2**53
+    bad_value_type = copy.deepcopy(case["host"])
+    bad_value_type["exports"] = ("ct_eq",)
+    bad_key = copy.deepcopy(case["host"])
+    bad_key["values"][1] = []
+    bad_host_keys = copy.deepcopy(case["host"])
+    del bad_host_keys["immutable"]
+    unknown_value = copy.deepcopy(case["host"])
+    unknown_value["values"]["made_up"] = ["object"]
+
+    malformed_contexts = (
+        (None, case["host"]),
+        (overrange, case["host"]),
+        (case["corpus"], bad_value_type),
+        (case["corpus"], bad_key),
+        (case["corpus"], bad_host_keys),
+        (case["corpus"], unknown_value),
+        ([], case["host"]),
+        ({**case["corpus"], "types": []}, case["host"]),
+        (
+            {**case["corpus"], "types": {"Broken": {"kind": "record", "fields": []}}},
+            case["host"],
+        ),
+    )
+    for corpus, host in malformed_contexts:
+        with pytest.raises(BindingArgumentError):
+            validate_v2_binding(raw, corpus, host)
+
+
+def test_public_context_node_limit_refuses_oversized_immediate_list(binding_cases):
+    case = next(
+        case for case in binding_cases if case["id"] == "v2-binding/accept-ct-compare"
+    )
+    corpus = copy.deepcopy(case["corpus"])
+    corpus["unused"] = [None] * 65_537
+    with pytest.raises(BindingArgumentError):
+        validate_v2_binding(bytes.fromhex(case["binding_hex"]), corpus, case["host"])
+
+
+def test_public_corpus_shape_guards(binding_cases):
+    case = next(
+        case for case in binding_cases if case["id"] == "v2-binding/accept-ct-compare"
+    )
+    raw = bytes.fromhex(case["binding_hex"])
+
+    def changed(mutator):
+        corpus = copy.deepcopy(case["corpus"])
+        mutator(corpus)
+        return corpus
+
+    malformed = (
+        changed(lambda corpus: corpus.update(extra=True)),
+        changed(lambda corpus: corpus["ops"].update({"bad-name!": {}})),
+        changed(lambda corpus: corpus["ops"]["eq"].update(extra=True)),
+        changed(lambda corpus: corpus["ops"]["eq"].update(width_params=[1])),
+        changed(lambda corpus: corpus["ops"]["eq"].update(width_params=["N", "N"])),
+        changed(lambda corpus: corpus["ops"]["eq"].update(params="not-a-list")),
+        changed(lambda corpus: corpus["ops"]["eq"].update(params=[["a"]])),
+        changed(lambda corpus: corpus["ops"]["eq"].update(params=[["bad-name!", "Bytes"]])),
+        changed(lambda corpus: corpus["ops"]["eq"].update(params=[["a", "Unknown"]])),
+        changed(lambda corpus: corpus["ops"]["eq"].update(params=[["a", "Bytes"], ["a", "Bytes"]])),
+        changed(lambda corpus: corpus["ops"]["eq"].update(ret=True)),
+        changed(lambda corpus: corpus["ops"]["eq"].update(inout=[1])),
+        changed(lambda corpus: corpus["ops"]["eq"].update(inout=["b", "a"])),
+    )
+    for corpus in malformed:
+        with pytest.raises(BindingArgumentError):
+            validate_v2_binding(raw, corpus, case["host"])
+
+
+def test_public_type_collection_mapping_and_immutability(binding_cases):
+    case = next(
+        case for case in binding_cases if case["id"] == "v2-binding/accept-ct-compare"
+    )
+    corpus = copy.deepcopy(case["corpus"])
+    host = copy.deepcopy(case["host"])
+    corpus["types"]["Point"] = {
+        "kind": "record",
+        "fields": [["x", "Bytes"]],
+    }
+    corpus["ops"]["point"] = {
+        "params": [["value", "Point"]],
+        "ret": "Point",
+        "requires": ["ir.core"],
+    }
+    corpus["ops"]["points"] = {
+        "params": [["values", "List<Point>"]],
+        "ret": "Option<Point>",
+        "requires": ["ir.core"],
+        "fresh": True,
+    }
+    host["exports"].extend(["point", "points"])
+    host["values"]["List"] = ["list"]
+    host["values"]["Option"] = ["optional"]
+    host["immutable"].extend(["Point", "list", "optional"])
+    raw = (
+        bytes.fromhex(case["binding_hex"]).replace(
+            b"values Bool=bool Bytes=bytes Nat=int U64=int\n",
+            b"values Bool=bool Bytes=bytes List=list Nat=int Option=optional U64=int\n",
+            1,
+        )
+        + b"type Point host=Point fields=x\n"
+        + b"op point export=point args=Point ret=Point\n"
+        + b"op points export=points args=list ret=optional fresh=immutable\n"
+    )
+    normalized = validate_v2_binding(raw, corpus, host)
+    assert normalized["types"] == {"Point": {"host": "Point", "fields": ["x"]}}
+    assert normalized["ops"]["point"] == {
+        "export": "point",
+        "args": ["Point"],
+        "ret": "Point",
+    }
+    assert normalized["ops"]["points"]["fresh"] == "immutable"
+
+
+def test_public_inout_mapping_requires_every_declared_parameter(binding_cases):
+    case = next(
+        case for case in binding_cases if case["id"] == "v2-binding/accept-ct-compare"
+    )
+    corpus = copy.deepcopy(case["corpus"])
+    corpus["ops"]["eq"]["inout"] = ["a", "b"]
+    raw = bytes.fromhex(case["binding_hex"]).replace(
+        b"op eq export=ct_eq\n", b"op eq export=ct_eq inout=a:mutable\n", 1
+    )
+    with pytest.raises(BindingInvalid) as raised:
+        validate_v2_binding(raw, corpus, case["host"])
+    assert raised.value.reason == "inout-param"
