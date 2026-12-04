@@ -32,6 +32,7 @@ import hashlib
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -861,6 +862,89 @@ class GateFailure(Exception):
     pass
 
 
+WINDOWS_X64_MSVC_HOST = "x86_64-pc-windows-msvc"
+RUSTC_INFO_TIMEOUT_SECONDS = 10
+MAX_RUSTC_INFO_CHARS = 4096
+
+
+def _rustc_linker_args(rustc: str, *, windows: bool | None = None) -> list[str]:
+    """Select the bundled linker for direct rustc calls on x64 MSVC Windows.
+
+    Cargo's target linker configuration does not apply to this generator's direct
+    rustc invocation. Query the already-selected compiler itself, in the caller's
+    cwd and environment, and fail closed instead of falling back to PATH's
+    potentially unrelated ``link.exe``.
+    """
+    if windows is None:
+        windows = os.name == "nt"
+    if not windows:
+        return []
+
+    try:
+        result = subprocess.run(
+            [rustc, "--print", "host-tuple", "--print", "sysroot"],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=RUSTC_INFO_TIMEOUT_SECONDS,
+        )
+    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+        raise GateFailure(
+            f"could not query selected rustc host and sysroot: {exc}"
+        ) from exc
+
+    stdout = result.stdout[:MAX_RUSTC_INFO_CHARS]
+    stderr = result.stderr[:MAX_RUSTC_INFO_CHARS]
+    if len(result.stdout) > MAX_RUSTC_INFO_CHARS:
+        raise GateFailure("selected rustc host/sysroot query output exceeded its bound")
+    if result.returncode != 0:
+        detail = stderr.strip() or "no diagnostic"
+        raise GateFailure(f"selected rustc host/sysroot query failed: {detail}")
+    lines = stdout.splitlines()
+    if len(lines) != 2 or not all(line and line == line.strip() for line in lines):
+        raise GateFailure("selected rustc returned malformed host/sysroot query output")
+    host, sysroot_text = lines
+    if host != WINDOWS_X64_MSVC_HOST:
+        return []
+
+    try:
+        sysroot = Path(sysroot_text)
+        if not sysroot.is_absolute():
+            raise GateFailure("selected rustc returned a non-absolute sysroot")
+        resolved_sysroot = sysroot.resolve(strict=True)
+        if not resolved_sysroot.is_dir():
+            raise GateFailure("selected rustc sysroot is not a directory")
+        candidate = (
+            resolved_sysroot
+            / "lib"
+            / "rustlib"
+            / host
+            / "bin"
+            / "rust-lld.exe"
+        )
+        info = candidate.lstat()
+        if not stat.S_ISREG(info.st_mode):
+            raise GateFailure("selected rustc bundled linker is not an ordinary file")
+        attributes = getattr(info, "st_file_attributes", 0)
+        reparse = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+        if attributes & reparse:
+            raise GateFailure("selected rustc bundled linker is a reparse point")
+        linker = candidate.resolve(strict=True)
+        try:
+            linker.relative_to(resolved_sysroot)
+        except ValueError as exc:
+            raise GateFailure(
+                "selected rustc bundled linker resolves outside its sysroot"
+            ) from exc
+        if not linker.is_file():
+            raise GateFailure("selected rustc bundled linker is not a regular file")
+    except GateFailure:
+        raise
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise GateFailure(f"selected rustc bundled linker is unavailable: {exc}") from exc
+    return ["-C", f"linker={linker}"]
+
+
 def gate_accuracy(groups):
     worst = measure_accuracy(groups)
     for op, w in worst.items():
@@ -961,6 +1045,7 @@ def cross_check_hosts(groups):
             raise GateFailure(
                 "cross-check needs gcc and rustc (use --no-external to skip)"
             )
+        rustc_linker_args = _rustc_linker_args(rustc)
         xdir = HERE / "trig_reference_xcheck"
         subprocess.run(
             [
@@ -974,7 +1059,15 @@ def cross_check_hosts(groups):
             check=True,
         )
         subprocess.run(
-            [rustc, "-O", "-o", str(work / "xr"), str(xdir / "xcheck.rs")], check=True
+            [
+                rustc,
+                "-O",
+                *rustc_linker_args,
+                "-o",
+                str(work / "xr"),
+                str(xdir / "xcheck.rs"),
+            ],
+            check=True,
         )
         rows = [r for rs in groups.values() for r in rs]
         text = "".join(f"{r.op} {r.x}\n" for r in rows)
