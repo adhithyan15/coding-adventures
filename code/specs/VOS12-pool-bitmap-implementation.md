@@ -77,11 +77,11 @@ example.
 Every ghost item and crate-root ghost re-export follows SH17's `vos_ghost_`
 prefix. Each state forwarding wrapper exhaustively destructures the concrete
 state, makes one UFCS call and reconstructs the image. `ghost` is disabled for
-the shipped face and enabled only for evidence. The current SH17 checker has a
-known `cfg_n`/`cfg_b` gap (VOS-D156). C01i must not add an implementation-side
-exception or change the getter to evade the contract pin. The SH17 configuration
-export rule and its controls must be available before the final shape gate and
-publication.
+the shipped face and enabled only for evidence. SH17 validates the reserved
+`vos_ghost_cfg_` configuration getter shape and its crate-root export (VOS-D156,
+merged in PR #20415). This crate's getter returns the pinned `CfgB` record through
+the associated constant and is covered by the final shape gate; no implementation
+exception is needed.
 
 The Warrant implementation block has the shared fixed vocabulary required by
 VOS02: `Impl`, `AbsW`, `CfgB`, `init`, `alloc_out`, `alloc_img`, `free_out`,
