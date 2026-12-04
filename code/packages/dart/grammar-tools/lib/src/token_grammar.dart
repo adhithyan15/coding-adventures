@@ -1206,13 +1206,14 @@ TokenDefinition _parseDefinition(
     }
     final normalized = _normalizeRegexForDart(body, name, lineNumber);
     final remainder = patternPart.substring(slashIndex + 1).trim();
-    final alias = _parseAliasRemainder(remainder, name, lineNumber);
+    final (alias, guard) = _parseSuffix(remainder, name, lineNumber);
     return TokenDefinition(
       name: name,
       pattern: normalized,
       isRegex: true,
       lineNumber: lineNumber,
       alias: alias,
+      guard: guard,
     );
   }
 
@@ -1232,13 +1233,14 @@ TokenDefinition _parseDefinition(
       );
     }
     final remainder = patternPart.substring(quoteIndex + 1).trim();
-    final alias = _parseAliasRemainder(remainder, name, lineNumber);
+    final (alias, guard) = _parseSuffix(remainder, name, lineNumber);
     return TokenDefinition(
       name: name,
       pattern: body,
       isRegex: false,
       lineNumber: lineNumber,
       alias: alias,
+      guard: guard,
     );
   }
 
@@ -1248,20 +1250,104 @@ TokenDefinition _parseDefinition(
   );
 }
 
-String? _parseAliasRemainder(String remainder, String name, int lineNumber) {
-  if (remainder.isEmpty) {
-    return null;
+/// Rust `char::is_whitespace` set (the Unicode White_Space property),
+/// for guard-word detection. (Dart's `trim` also strips U+FEFF, so the
+/// set is spelled out.)
+const Set<int> _guardWs = <int>{
+  0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x20, 0x85, 0xA0, 0x1680,
+  0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006,
+  0x2007, 0x2008, 0x2009, 0x200A, 0x2028, 0x2029, 0x202F,
+  0x205F, 0x3000,
+};
+
+bool _isGuardWs(int unit) => _guardWs.contains(unit);
+
+int _guardWsIndex(String text, [int start = 0]) {
+  for (var i = start; i < text.length; i++) {
+    if (_isGuardWs(text.codeUnitAt(i))) return i;
   }
-  if (!remainder.startsWith('->')) {
+  return -1;
+}
+
+/// Parse what follows a pattern: an optional `-> ALIAS`, then an
+/// optional LANG84 E1 guard (`@line_start` or `@input_start`).
+///
+/// A guard is an `@` that starts a whitespace-separated word, before
+/// any `#`. An `@` word that is not a known guard is an error:
+/// silently ignoring a guard would make the definition match where
+/// the author said it must not.
+(String?, TokenGuard) _parseSuffix(
+    String remainder, String name, int lineNumber) {
+  var commentStart = remainder.indexOf('#');
+  if (commentStart < 0) commentStart = remainder.length;
+  final head = remainder.substring(0, commentStart);
+  var at = -1;
+  for (var i = 0; i < head.length; i++) {
+    if (head.codeUnitAt(i) == 0x40 &&
+        (i == 0 || _isGuardWs(head.codeUnitAt(i - 1)))) {
+      at = i;
+      break;
+    }
+  }
+  if (at < 0) {
+    return (_parseAlias(remainder, name, lineNumber), TokenGuard.none);
+  }
+  final guardText = head.substring(at).trim();
+  var wordEnd = _guardWsIndex(guardText);
+  if (wordEnd < 0) wordEnd = guardText.length;
+  final word = guardText.substring(0, wordEnd);
+  final rest = guardText.substring(wordEnd);
+  if (rest.trim().isNotEmpty) {
     throw TokenGrammarError(
-      "Unexpected text after pattern for token '$name': '$remainder'",
+      "Unexpected text after the guard '$word': '${rest.trim()}'",
       lineNumber,
     );
   }
-  final alias = remainder.substring(2).trim();
+  final TokenGuard guard;
+  if (word == '@line_start') {
+    guard = TokenGuard.lineStart;
+  } else if (word == '@input_start') {
+    guard = TokenGuard.inputStart;
+  } else if (word.startsWith('@column')) {
+    throw TokenGrammarError(
+      "The '$word' guard is specified (LANG84 E1) but not implemented yet",
+      lineNumber,
+    );
+  } else {
+    throw TokenGrammarError(
+      "Unknown definition guard '$word' (expected @line_start or @input_start)",
+      lineNumber,
+    );
+  }
+  return (_parseAlias(head.substring(0, at), name, lineNumber), guard);
+}
+
+/// Parse an optional `-> ALIAS` suffix.
+String? _parseAlias(String afterPattern, String name, int lineNumber) {
+  if (afterPattern.trim().isEmpty) {
+    return null;
+  }
+  if (!afterPattern.trimLeft().startsWith('->')) {
+    throw TokenGrammarError(
+      "Unexpected text after pattern for token '$name': '${afterPattern.trim()}'",
+      lineNumber,
+    );
+  }
+  final alias = afterPattern.trimLeft().substring(2).trim();
   if (alias.isEmpty) {
     throw TokenGrammarError(
       "Missing alias after '->' for token '$name'",
+      lineNumber,
+    );
+  }
+  // `-> ALIAS@line_start` (no space before the guard) used to make the
+  // alias `ALIAS@line_start` and drop the guard, so the token matched
+  // everywhere (security review L3). An alias names a token type and
+  // never contains `@`, so refuse it rather than guess.
+  if (alias.contains('@')) {
+    throw TokenGrammarError(
+      "Alias '$alias' contains '@'; separate a guard from the alias with a space "
+      "(e.g. '-> NAME @line_start')",
       lineNumber,
     );
   }

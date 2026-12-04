@@ -654,5 +654,41 @@ transitions:
       expect(guarded.hashCode, equals(guarded2.hashCode));
       expect(guarded, isNot(equals(plain)));
     });
+
+    test('parses line_start and input_start suffixes', () {
+      final grammar = parseTokenGrammar('''
+A = /a/ @line_start
+B = /b/ @input_start
+C = /c/ -> ALIAS @line_start
+D = "d"
+''');
+      final byName = {
+        for (final d in grammar.definitions) d.name: d,
+      };
+      expect(byName['A']!.guard, TokenGuard.lineStart);
+      expect(byName['B']!.guard, TokenGuard.inputStart);
+      expect(byName['C']!.guard, TokenGuard.lineStart);
+      expect(byName['C']!.alias, 'ALIAS');
+      expect(byName['D']!.guard, TokenGuard.none);
+    });
+
+    test('rejects unknown guards and text after the guard', () {
+      expect(
+          () => parseTokenGrammar('A = /a/ @column_0'),
+          throwsA(isA<TokenGrammarError>().having((e) => e.message,
+              'message', contains('not implemented yet'))));
+      expect(
+          () => parseTokenGrammar('A = /a/ @everywhere'),
+          throwsA(isA<TokenGrammarError>().having((e) => e.message,
+              'message', contains('Unknown definition guard'))));
+      expect(
+          () => parseTokenGrammar('A = /a/ @line_start extra'),
+          throwsA(isA<TokenGrammarError>().having((e) => e.message,
+              'message', contains('Unexpected text after the guard'))));
+      expect(
+          () => parseTokenGrammar('A = /a/ -> ALIAS@line_start'),
+          throwsA(isA<TokenGrammarError>().having((e) => e.message,
+              'message', contains("contains '@'"))));
+    });
   });
 }
