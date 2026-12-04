@@ -226,3 +226,104 @@ func TestHelperTransferWorkBudgetBoundary(t *testing.T) {
 		}
 	}
 }
+
+func helperResultOccurrenceSource(reads int) string {
+	var source strings.Builder
+	source.Grow(160 + reads*18)
+	source.WriteString("//line logical-only.go:900\npackage fixture\nimport \"net\"\nfunc identity(conn net.Conn) net.Conn { return conn }\nfunc caller() { conn, _ := net.Dial(\"tcp\", \"192.0.2.77:4077\"); out := identity(conn); ")
+	for index := 0; index < reads; index++ {
+		source.WriteString("_ = out.Close();")
+	}
+	source.WriteString("}\n")
+	return source.String()
+}
+
+func TestHelperResultOccurrenceStorageBoundaryAndPlusOne(t *testing.T) {
+	for _, reads := range []int{maxHelperResultOccurrences - 1, maxHelperResultOccurrences} {
+		name := "boundary"
+		if reads == maxHelperResultOccurrences {
+			name = "plus-one"
+		}
+		t.Run(name, func(t *testing.T) {
+			source := helperResultOccurrenceSource(reads)
+			fset, file, info := typecheckHelperSource(t, source)
+			files := map[string]*ast.File{"fixture.go": file}
+			infos := map[string]*types.Info{"fixture.go": info}
+			scopeName := "production"
+			contextName := "single-context"
+			if name == "plus-one" {
+				contextName = "internal-tests"
+			}
+			scope := &sourceScope{name: scopeName, files: files, fset: fset}
+			if contextName != "single-context" {
+				scope.typedContexts = []netTypedContext{{name: contextName, files: files, infos: infos, complete: true}}
+			}
+			analysis := analyzeDirectHelperSummaries(scopeName, files, infos, fset)
+			index := buildHelperObjectOccurrences(scope, infos, analysis)
+			wantEntries := 1 + reads // one result-local write plus one exact Uses identifier per Close receiver
+			if name == "boundary" {
+				if index.count != wantEntries || index.resultOccurrenceError != nil {
+					t.Fatalf("result occurrence index count=%d refusal=%+v, want exactly %d admitted entries", index.count, index.resultOccurrenceError, wantEntries)
+				}
+			} else if index.count != maxHelperResultOccurrences || index.resultOccurrenceError == nil || index.tokenCreationsExceeded {
+				t.Fatalf("+1 result occurrence index count=%d refusal=%+v token-overflow=%v; want separate scratch refusal at attempted %d", index.count, index.resultOccurrenceError, index.tokenCreationsExceeded, maxHelperResultOccurrences+1)
+			}
+
+			flow := buildHelperOriginFlow(scope, infos)
+			if len(flow.analysis.preflightFailures) != 0 {
+				t.Fatalf("fixture unexpectedly crossed a normative helper counter: %+v", flow.analysis.preflightFailures)
+			}
+			counts := flow.analysis.counts
+			if flow.tokenCreations != 1 {
+				t.Fatalf("scratch fixture token creations=%d, want one recognized Dial result", flow.tokenCreations)
+			}
+			if counts.Bodies > maxHelperSummaryBodies || counts.CallerUses > maxHelperCallerUses || counts.Callsites > maxHelperDirectCallsites || counts.ObjectUses > maxHelperTrackedObjectUses || counts.MaxHops > maxHelperForwardingHops {
+				t.Fatalf("scratch fixture crossed a normative cardinality counter: %+v", counts)
+			}
+			for key, slots := range counts.SlotsPerBody {
+				if slots > maxHelperTrackedSlotsPerBody {
+					t.Fatalf("scratch fixture crossed tracked slots for %+v: %d", key, slots)
+				}
+			}
+			if flow.analysis.counts.Work >= maxHelperTransferWork {
+				t.Fatalf("fixture's normative transfer work=%d must remain below %d", flow.analysis.counts.Work, maxHelperTransferWork)
+			}
+			totalSlots := 0
+			for _, slots := range counts.SlotsPerBody {
+				totalSlots += slots
+			}
+			attemptedOccurrences := index.count
+			if index.resultOccurrenceError != nil {
+				attemptedOccurrences++
+			}
+			t.Logf("sourceBytes=%d resultOccurrencesRetained=%d resultOccurrencesAttempted=%d tokenCreations=%d normative={bodies:%d callerUses:%d callsites:%d objectUses:%d slots:%d maxHops:%d work:%d}", len(source), index.count, attemptedOccurrences, flow.tokenCreations, counts.Bodies, counts.CallerUses, counts.Callsites, counts.ObjectUses, totalSlots, counts.MaxHops, counts.Work)
+			if name == "boundary" {
+				if !flow.precisionAllowed || !flow.resultSafe[analysis.callSites[0].call] || len(flow.errors) != 0 {
+					t.Fatalf("boundary helper result did not remain precise: allowed=%v resultSafe=%v errors=%v", flow.precisionAllowed, flow.resultSafe, flow.errors)
+				}
+			} else {
+				if flow.precisionAllowed || len(flow.errors) != 1 || !strings.Contains(flow.errors[0], "result-occurrence index storage count 65537 exceeds 65536") || !strings.Contains(flow.errors[0], "scope=production context=internal-tests") || !strings.Contains(flow.errors[0], "fixture.go:") || strings.Contains(flow.errors[0], "logical-only.go") {
+					t.Fatalf("+1 scratch refusal must be distinct and deterministic: allowed=%v errors=%v", flow.precisionAllowed, flow.errors)
+				}
+				if flow.budgetExceeded || flow.transferWork >= maxHelperTransferWork {
+					t.Fatalf("scratch refusal must not masquerade as normative work exhaustion: exceeded=%v work=%d", flow.budgetExceeded, flow.transferWork)
+				}
+				if len(flow.supportedArgs) != 0 || len(flow.resultSafe) != 0 || len(flow.originsByUse) != 0 || len(flow.facts) != 0 {
+					t.Fatalf("scratch refusal must publish no partial A1 proofs: args=%v results=%v uses=%v facts=%v", flow.supportedArgs, flow.resultSafe, flow.originsByUse, flow.facts)
+				}
+			}
+
+			detected := classifyNetOperations(scope, infos)
+			if !hasDetection(detected, "net:connect:192.0.2.77:4077") {
+				t.Fatalf("recognized acquisition must remain visible: %+v", detected)
+			}
+			if name == "boundary" {
+				if hasCoarseNetFinding(detected) || len(scope.analysisErrors) != 0 {
+					t.Fatalf("exact boundary should discharge the result use: detections=%+v errors=%v", detected, scope.analysisErrors)
+				}
+			} else if !hasCoarseNetFinding(detected) || !containsSubstring(scope.analysisErrors, "result-occurrence index storage count 65537 exceeds 65536") {
+				t.Fatalf("+1 must retain coarse use and named scratch refusal: detections=%+v errors=%v", detected, scope.analysisErrors)
+			}
+		})
+	}
+}

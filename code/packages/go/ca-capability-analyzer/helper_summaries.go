@@ -19,6 +19,7 @@ const (
 	maxHelperForwardingHops      = 8
 	maxHelperTransferWork        = 65536
 	maxHelperOriginStateEntries  = 65536
+	maxHelperResultOccurrences   = 65536
 )
 
 type helperFunctionKey struct {
@@ -131,19 +132,22 @@ type helperOriginSlotFact struct {
 }
 
 type helperObjectOccurrence struct {
-	file  string
-	ident *ast.Ident
-	info  *types.Info
+	file    string
+	context string
+	role    string
+	ident   *ast.Ident
+	info    *types.Info
 }
 
 type helperObjectOccurrences struct {
-	reads          map[types.Object][]helperObjectOccurrence
-	writes         map[types.Object]int
-	count          int
-	tokenCreations int
-	exceeded       bool
-	file           string
-	offset         int
+	reads                  map[types.Object][]helperObjectOccurrence
+	writes                 map[types.Object]int
+	count                  int
+	tokenCreations         int
+	tokenCreationsExceeded bool
+	tokenCreationFile      string
+	tokenCreationPos       token.Pos
+	resultOccurrenceError  *helperObjectOccurrence
 }
 
 type helperOriginFlow struct {
@@ -1051,15 +1055,23 @@ func buildHelperOriginFlow(scope *sourceScope, infos map[string]*types.Info) *he
 		return flow
 	}
 	occurrences := buildHelperObjectOccurrences(scope, infos, analysis)
-	if occurrences.exceeded {
+	flow.tokenCreations = occurrences.tokenCreations
+	if occurrences.tokenCreationsExceeded {
 		flow.transferWork = maxHelperTransferWork + 1
 		flow.budgetExceeded = true
-		flow.errors = append(flow.errors, fmt.Sprintf("%s:%d: helper summary budget exceeded: transfer work count %d exceeds %d", occurrences.file, occurrences.offset, maxHelperTransferWork+1, maxHelperTransferWork))
+		flow.errors = append(flow.errors, fmt.Sprintf("%s:%d: helper summary budget exceeded: transfer work count %d exceeds %d", occurrences.tokenCreationFile, scope.fset.Position(occurrences.tokenCreationPos).Line, maxHelperTransferWork+1, maxHelperTransferWork))
 		return flow
 	}
-	flow.tokenCreations = occurrences.tokenCreations
+	if occurrence := occurrences.resultOccurrenceError; occurrence != nil {
+		flow.precisionAllowed = false
+		flow.errors = append(flow.errors, formatResultOccurrenceRefusal(scope, analysis, occurrence, occurrences.count+1))
+	}
 	for _, callSite := range analysis.callSites {
-		flow.resultSafe[callSite.call] = helperCallResultUseSafe(callSite, analysis, occurrences)
+		if occurrences.resultOccurrenceError != nil {
+			flow.resultSafe[callSite.call] = false
+		} else {
+			flow.resultSafe[callSite.call] = helperCallResultUseSafe(callSite, analysis, occurrences)
+		}
 	}
 	// Start from exact recognized acquisitions and one-assignment local copies.
 	assignments := make(map[types.Object][]ast.Expr)
@@ -1515,6 +1527,10 @@ func buildHelperOriginFlow(scope *sourceScope, infos map[string]*types.Info) *he
 		flow.supportedArgs = make(map[*ast.CallExpr]map[int]bool)
 		flow.facts = nil
 		flow.originsByUse = make(map[helperSourceUse]handleOrigin)
+		flow.resultSafe = make(map[*ast.CallExpr]bool)
+		flow.objects = make(map[types.Object]helperTokenSet)
+		flow.depths = make(map[types.Object]map[acquisitionToken]int)
+		flow.certifiedObjects = make(map[types.Object]bool)
 	}
 	return flow
 }
@@ -1914,37 +1930,58 @@ func (flow *helperOriginFlow) markHelperCallSupported(callSite *directHelperCall
 func buildHelperObjectOccurrences(scope *sourceScope, infos map[string]*types.Info, analysis *directHelperAnalysis) *helperObjectOccurrences {
 	index := &helperObjectOccurrences{reads: make(map[types.Object][]helperObjectOccurrence), writes: make(map[types.Object]int)}
 	resultTargets := helperResultTargetObjects(analysis)
-	for _, fileName := range sortedFileKeys(scope.files) {
+	contextByFile := helperTypedContextsByFile(scope, infos)
+	physicalKeys := helperPhysicalSourceKeys(scope)
+	files := sortedFileKeys(scope.files)
+	sort.Slice(files, func(i, j int) bool {
+		left := path.Clean(strings.ReplaceAll(files[i], "\\", "/"))
+		right := path.Clean(strings.ReplaceAll(files[j], "\\", "/"))
+		return left < right
+	})
+	admit := func(object types.Object, ident *ast.Ident, info *types.Info, fileName, role string) bool {
+		physical := scope.fset.File(ident.Pos())
+		owner := physicalKeys[physical]
+		if owner == "" {
+			owner = fileName
+		}
+		contextName := contextByFile[fileName]
+		if contextName == "" {
+			contextName = "single-context"
+		}
+		occurrence := helperObjectOccurrence{file: path.Clean(strings.ReplaceAll(owner, "\\", "/")), context: contextName, role: role, ident: ident, info: info}
+		if index.count == maxHelperResultOccurrences {
+			index.resultOccurrenceError = &occurrence
+			return false
+		}
+		index.count++
+		if role == "read" {
+			index.reads[object] = append(index.reads[object], occurrence)
+		} else {
+			index.writes[object]++
+		}
+		return true
+	}
+	for _, fileName := range files {
+		if index.tokenCreationsExceeded || index.resultOccurrenceError != nil {
+			break
+		}
 		file, info := scope.files[fileName], infos[fileName]
 		if file == nil || info == nil || isGeneratedCapabilityFile(fileName) {
 			continue
 		}
 		ast.Inspect(file, func(node ast.Node) bool {
-			if index.exceeded {
+			if index.tokenCreationsExceeded || index.resultOccurrenceError != nil {
 				return false
 			}
 			if call, ok := node.(*ast.CallExpr); ok {
 				if _, acquisition := acquisitionTokenForCall(scope.name, fileName, call, info, scope.fset); acquisition {
 					index.tokenCreations++
 					if index.tokenCreations > maxHelperTransferWork {
-						index.exceeded = true
-						index.file = fileName
-						index.offset = scope.fset.Position(call.Pos()).Offset
+						index.tokenCreationsExceeded = true
+						index.tokenCreationFile = fileName
+						index.tokenCreationPos = call.Pos()
 						return false
 					}
-				}
-			}
-			if ident, ok := node.(*ast.Ident); ok {
-				if object := info.Uses[ident]; object != nil && resultTargets[object] {
-					if index.count == maxHelperTransferWork {
-						index.exceeded = true
-						index.count++
-						index.file = fileName
-						index.offset = scope.fset.Position(ident.Pos()).Offset
-						return false
-					}
-					index.count++
-					index.reads[object] = append(index.reads[object], helperObjectOccurrence{file: fileName, ident: ident, info: info})
 				}
 			}
 			switch value := node.(type) {
@@ -1952,44 +1989,33 @@ func buildHelperObjectOccurrences(scope *sourceScope, infos map[string]*types.In
 				for _, lhs := range value.Lhs {
 					if ident, ok := unparenthesizedIdent(lhs); ok {
 						if object := helperObjectAt(info, ident); object != nil && resultTargets[object] {
-							if index.count == maxHelperTransferWork {
-								index.exceeded = true
-								index.count++
-								index.file = fileName
-								index.offset = scope.fset.Position(ident.Pos()).Offset
+							if !admit(object, ident, info, fileName, "write") {
 								return false
 							}
-							index.count++
-							index.writes[object]++
 						}
 					}
 				}
 			case *ast.ValueSpec:
 				for _, ident := range value.Names {
 					if object := helperObjectAt(info, ident); object != nil && resultTargets[object] {
-						if index.count == maxHelperTransferWork {
-							index.exceeded = true
-							index.count++
-							index.file = fileName
-							index.offset = scope.fset.Position(ident.Pos()).Offset
+						if !admit(object, ident, info, fileName, "write") {
 							return false
 						}
-						index.count++
-						index.writes[object]++
 					}
 				}
 			case *ast.IncDecStmt:
 				if ident, ok := unparenthesizedIdent(value.X); ok {
 					if object := helperObjectAt(info, ident); object != nil && resultTargets[object] {
-						if index.count == maxHelperTransferWork {
-							index.exceeded = true
-							index.count++
-							index.file = fileName
-							index.offset = scope.fset.Position(ident.Pos()).Offset
+						if !admit(object, ident, info, fileName, "write") {
 							return false
 						}
-						index.count++
-						index.writes[object]++
+					}
+				}
+			}
+			if ident, ok := node.(*ast.Ident); ok {
+				if object := info.Uses[ident]; object != nil && resultTargets[object] {
+					if !admit(object, ident, info, fileName, "read") {
+						return false
 					}
 				}
 			}
@@ -1997,6 +2023,37 @@ func buildHelperObjectOccurrences(scope *sourceScope, infos map[string]*types.In
 		})
 	}
 	return index
+}
+
+func formatResultOccurrenceRefusal(scope *sourceScope, analysis *directHelperAnalysis, occurrence *helperObjectOccurrence, attempted int) string {
+	if scope == nil || scope.fset == nil || occurrence == nil || occurrence.ident == nil {
+		return fmt.Sprintf("result-occurrence index storage count %d exceeds %d scope=unknown", attempted, maxHelperResultOccurrences)
+	}
+	position := scope.fset.PositionFor(occurrence.ident.Pos(), false)
+	packagePath, objectFile, objectOffset, objectKind, ordinal, objectName := "", "", 0, "local", -1, "<unknown>"
+	physicalKeys := helperPhysicalSourceKeys(scope)
+	if occurrence.info != nil {
+		object := occurrence.info.Uses[occurrence.ident]
+		if object == nil {
+			object = occurrence.info.Defs[occurrence.ident]
+		}
+		if object != nil {
+			objectName = object.Name()
+			if object.Pkg() != nil {
+				packagePath = object.Pkg().Path()
+			}
+			declaration := scope.fset.PositionFor(object.Pos(), false)
+			objectOffset = declaration.Offset
+			if objectFileRef := scope.fset.File(object.Pos()); objectFileRef != nil {
+				objectFile = physicalKeys[objectFileRef]
+			}
+			objectKind, ordinal = helperOriginSlotRole(object, analysis)
+		}
+	}
+	if objectFile == "" {
+		objectFile = occurrence.file
+	}
+	return fmt.Sprintf("%s:%d: result-occurrence index storage count %d exceeds %d scope=%s context=%s occurrence={file=%s offset=%d object={package=%s file=%s offset=%d kind=%s ordinal=%d name=%s} role=%s}", occurrence.file, position.Line, attempted, maxHelperResultOccurrences, scope.name, occurrence.context, occurrence.file, position.Offset, packagePath, objectFile, objectOffset, objectKind, ordinal, objectName, occurrence.role)
 }
 
 func helperResultTargetObjects(analysis *directHelperAnalysis) map[types.Object]bool {
