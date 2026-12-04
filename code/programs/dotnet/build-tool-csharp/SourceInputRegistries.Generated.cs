@@ -1155,7 +1155,6 @@ internal static class SourceInputRegistryProjection
           "code/packages/python/synth-subtractive",
           "code/packages/python/test-bootstrap",
           "code/packages/python/tree-set-native",
-          "code/packages/python/vendor-api-simulators",
           "code/packages/python/virtual-machine",
           "code/packages/python/wasm-simulator"
         ],
