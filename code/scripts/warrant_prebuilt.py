@@ -129,6 +129,30 @@ def _check_windows_drive_anchor(path: pathlib.Path) -> None:
         raise GateError("Windows path drive anchor is a link or reparse point")
 
 
+def _windows_drive_type(anchor: str) -> int | None:
+    """Return GetDriveTypeW's result, or None when the query is unavailable."""
+    try:
+        get_drive_type = ctypes.windll.kernel32.GetDriveTypeW
+        get_drive_type.argtypes = [ctypes.c_wchar_p]
+        get_drive_type.restype = ctypes.c_uint
+        return int(get_drive_type(anchor))
+    except (AttributeError, OSError, TypeError, ValueError, ctypes.ArgumentError):
+        # D216's optional admission must fail closed if the native query is
+        # absent, errors, or cannot be framed as a drive type.
+        return None
+
+
+def _check_windows_fixed_drive_anchor(path: pathlib.Path) -> None:
+    """Require both a safe anchor and DRIVE_FIXED for the D216 sysroot pin."""
+    _check_windows_drive_anchor(path)
+    try:
+        drive_type = _windows_drive_type(path.anchor)
+    except (AttributeError, OSError, TypeError, ValueError, ctypes.ArgumentError) as exc:
+        raise GateError("cannot verify the Windows sysroot library drive type") from exc
+    if drive_type != 3:  # DRIVE_FIXED
+        raise GateError("Windows sysroot library path requires a fixed drive")
+
+
 def _is_target_tree_path(resolved: pathlib.PurePath, target: pathlib.PurePath) -> bool:
     """Return false for another drive/share instead of raising during containment."""
     return resolved.is_relative_to(target)
@@ -788,12 +812,20 @@ def _parse_windows_rustc_paths(
     if os.name != "nt":
         raise GateError("Windows rustc path identity checks require native Windows")
 
-    def checked_directory(spelling: str, label: str) -> pathlib.Path:
+    def checked_directory(
+        spelling: str,
+        label: str,
+        *,
+        require_fixed_drive: bool = False,
+    ) -> pathlib.Path:
         path = pathlib.Path(spelling)
         if str(path) != spelling:
             raise GateError(f"rustc {label} spelling would be normalized")
         try:
-            _check_windows_drive_anchor(path)
+            if require_fixed_drive:
+                _check_windows_fixed_drive_anchor(path)
+            else:
+                _check_windows_drive_anchor(path)
             # Refuse junctions/reparse points before resolving any component.
             _check_path(path, expect="dir")
             before = path.resolve(strict=True)
@@ -823,7 +855,11 @@ def _parse_windows_rustc_paths(
         lib_text.encode("utf-8", "strict")
     ) <= MAX_PATH_BYTES:
         try:
-            sysroot_libdir = checked_directory(lib_text, "sysroot library directory")
+            sysroot_libdir = checked_directory(
+                lib_text,
+                "sysroot library directory",
+                require_fixed_drive=True,
+            )
         except (OSError, GateError):
             # This optional pin is independent of the target runtime path.
             # Missing or unsafe directories grant no loader-path allowance.
@@ -2440,8 +2476,7 @@ def _validate_runner_environment(
             raise GateError("pinned Windows sysroot library directory exceeds the path limit")
         pin = pathlib.Path(pin_text)
         try:
-            if os.name == "nt":
-                _check_windows_drive_anchor(pin)
+            _check_windows_fixed_drive_anchor(pin)
             _check_path(pin, expect="dir")
             resolved_pin = pin.resolve(strict=True)
         except (OSError, ValueError, GateError) as exc:
