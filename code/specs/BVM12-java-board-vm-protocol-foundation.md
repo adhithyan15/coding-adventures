@@ -29,8 +29,9 @@ Use the package name `java/board-vm-protocol` and Java namespace
 immutable frame/value types, bounded byte readers and writers, CRC/COBS/ULEB
 primitives, BVM01 payload codecs covered by BVM09 Slice 1, and typed protocol
 errors. It has no transport, process, filesystem, environment, or network
-capability requirement. Frame structural decoding preserves opaque message tags
-and version bytes as BVM01 specifies; negotiation, command direction, request
+capability requirement. Frame decoding validates the v1 version byte after CRC
+verification and preserves opaque message tags. Structural `HELLO_ACK` decoding
+preserves its selected-version byte; negotiation, command direction, request
 admission, retries, and board state are outside this package.
 
 ## 2. Byte and ownership rules
@@ -44,18 +45,23 @@ conversion must never silently sign-extend a wire `u8`, `u16`, or `u32`.
 
 Every decode entry point accepts an explicit byte array and offset/length (or a
 bounded immutable slice) and validates null, offset, remaining length, and the
-configured input budget before reading. It must not allocate from an untrusted
-length/count until it has checked the value against the applicable protocol
-limit. Aggregate collection decoders also prove that the minimum encoding for
-each element fits in the remaining input. Header-only count parsing is exempt
-from that aggregate check because it does not allocate or consume elements.
+configured input budget before reading. Every consuming length-delimited byte
+or string field checks the declared length against both its configured limit
+and the actual remaining input before copying, decoding, or allocating. A
+truncated declared-length field with no body bytes is a required small witness.
+No allocation may be driven by an untrusted length/count until it has been
+checked against the applicable protocol limit and available input. Aggregate
+collection decoders also prove that the minimum encoding for each element fits
+in the remaining input. Header-only count parsing is the only exception: it
+consumes no elements, allocates no collection, and returns its consumed offset.
 Arithmetic for `offset + length`, frame
 sizes, COBS expansion, and encoded allocation sizes is checked before addition
 or allocation. The maximum v1 payload representable by the BVM01
 `max_frame_payload: u16` field is 65,535 bytes; a configured client limit may be
 lower, never higher. For a configured maximum payload `P`, all size arithmetic
 is checked before any copy or allocation. The worst-case raw size bound is
-`N = P + 12` bytes, allowing a five-byte u32 ULEB spelling in malformed input.
+`N = P + 12` bytes, allowing a bounded five-byte u32 ULEB spelling, which may be
+non-minimal but is not inherently malformed.
 The maximum wire bound is `N + floor(N / 254) + 2`, including worst-case COBS
 overhead and the delimiter. Reject raw and wire inputs above their respective
 bounds before copying, decoding COBS, or allocating output. `Limits` can tighten
@@ -105,8 +111,10 @@ crc16_le = CRC-16/CCITT-FALSE(raw_frame)
 
 The codec verifies CRC before validating raw-frame version and flags. A frame
 version other than `0x01` is rejected as `unsupported_version:<u8>` (for
-example, `unsupported_version:2`); reserved flag bits are rejected after CRC
-validation. Frame message-type bytes remain opaque. A structural `HELLO_ACK`
+example, `unsupported_version:2`); reserved flag bits are also rejected only
+after CRC validation. Tests cover an unsupported-version frame with valid CRC
+and the same frame with bad CRC, requiring `unsupported_version:2` and
+`bad_crc` respectively. Frame message-type bytes remain opaque. A structural `HELLO_ACK`
 payload preserves every selected-version byte because negotiation belongs to a
 later client layer. These cases are tested separately. Complete payload decoders validate exact payload consumption and reject trailing
 bytes. Header-only decoders instead return their consumed offset and leave any
@@ -118,10 +126,11 @@ and values outside declared wire ranges using BVM09 categories where
 applicable.
 
 ULEB128 is bounded to the widths required by the field being decoded. A
-non-minimal but bounded encoding that BVM09 records as accepted remains
-accepted; its canonical re-encoding is the minimal form recorded by that
-corpus. The Java codec must not invent a canonicality rejection that differs
-from the existing corpus. CRC is CRC-16/CCITT-FALSE (poly `0x1021`, initial
+non-minimal bounded encoding is accepted when its decoded value fits the
+field and `Limits`; five-byte u32 spellings are not inherently malformed. The
+Java codec must preserve each compatibility spelling recorded by BVM09 and must
+not invent a canonicality rejection that differs from the existing corpus. Its
+canonical re-encoding is the minimal form recorded by the corpus. CRC is CRC-16/CCITT-FALSE (poly `0x1021`, initial
 `0xffff`, MSB first, no reflection, no final xor), serialized little-endian.
 COBS is checked for all-zero, zero-containing, truncated, and boundary blocks
 specified by BVM09. Add exact independent-reference cases using byte `0x01`
@@ -136,7 +145,7 @@ frame, CRC, ULEB payload length, COBS, HELLO, HELLO_ACK, capability descriptor
 and CAPS_REPORT header, PROGRAM_BEGIN/CHUNK/END, RUN request/report header,
 STORE_PROGRAM, ERROR, PING/PONG, and all nine `Value` variants. It preserves
 opaque message tags and structural `HELLO_ACK.selected_version` values, while
-rejecting unsupported frame protocol versions. It does not implement
+rejecting unsupported frame protocol versions after CRC validation. It does not implement
 higher-level HELLO negotiation or session behavior. BVM01's rule that a host
 accepts only an offered and implemented version belongs to the later Java
 client layer.
@@ -177,15 +186,16 @@ The Java consumer reads the live `frames.tsv` from the repository path and
 executes every accepted and rejected row at the named public operation. Add
 exact repository-input registrations for BVM12, BVM01, BVM09, `frames.tsv`,
 `reference.py`, and the Java consumer using the existing Go build-tool routing
-mechanism. A focused build-tool test proves that each routed fixture/spec edit
-selects `java/board-vm-protocol` and a nearby lookalike does not. Also prove a
-real edit to a Java production source changes its actual package hash while a
-nearby non-input file does not. These are stale-test prevention checks, not
-codec conformance evidence. For accepted rows, compare decoded fields to the TSV
+mechanism. A focused build-tool test changes each registered external input
+(BVM12, BVM01, BVM09, `frames.tsv`, and `reference.py`) independently and proves
+that each edit both selects `java/board-vm-protocol` and changes its actual
+package hash. A nearby lookalike must do neither. Also prove a real edit to a
+Java production source changes its actual package hash. These are stale-test
+prevention checks, not codec conformance evidence. For accepted rows, compare decoded fields to the TSV
 semantic tuple and independently encode those fields back to the exact input
 bytes. For rows with canonical non-minimal ULEB spelling, compare the canonical
-bytes named by the corpus. For rejected rows it requires the exact stable error category and,
-where specified, its value suffix. It also runs the fixture's Python
+bytes named by the corpus. For rejected rows, require the exact stable error category and, where specified,
+its value suffix. It also runs the fixture's Python
 `reference.py --check` as a separate oracle check; the Java build must not
 rewrite fixture files.
 
@@ -194,17 +204,19 @@ codec rows and one numeric CRC oracle row across 17 operation labels. There are
 34 successful rows (33 codec rows plus the numeric CRC row) and 116 rejection
 rows. Tests derive totals from the live fixture and reject duplicate IDs. The
 numeric CRC row is compared to its expected number; it is not treated as a codec
-re-encoding case. The corpus run is bounded by its finite row set. In addition,
-Java tests enumerate all 256 octet values through the public CRC export against
-an independent
-CRC-16/CCITT-FALSE reference, and all 256 structural
+re-encoding case. The corpus run is bounded by its finite row set. In addition, Java tests
+enumerate all 256 octet values through the public CRC export against an
+independent CRC-16/CCITT-FALSE reference, and all 256 structural
 `HELLO_ACK.selected_version` byte values to confirm preservation without
 pretending to negotiate them. Header corpus rows require zero unconsumed bytes,
 while separate direct tests prove nonzero counts return a header extent without
-checking or allocating the missing array body. The implementation must exhaust
-every strict prefix required by BVM09 for the valid HELLO/PING wire and raw
-frames, and the finite BVM09 ULEB, COBS, length, malformed-payload,
-boolean, enum, and trailing-byte cases. This is bounded conformance evidence,
+checking or allocating the missing array body. Also test declared byte/string
+lengths with no body bytes, malformed and valid UTF-16 (isolated surrogate,
+U+FFFD, U+0000, supplementary scalar), configured `limit` and `limit + 1`, and
+maximum five-byte u32 ULEB input. The implementation must exhaust every strict
+prefix required by BVM09 for the valid HELLO/PING wire and raw frames, plus the
+finite BVM09 ULEB, COBS, length, malformed-payload, boolean, enum, and
+trailing-byte cases. This is bounded conformance evidence,
 not arbitrary-input testing or fuzzing.
 
 Named source-bound controls must run the real production export and fail at the
@@ -251,10 +263,14 @@ actual Java toolchain/bootstrap and cannot be inferred from this audit. Do not
 install dependencies or toolchains as part of this specification stage.
 
 Use the current JaCoCo version already pinned by `java/test-bootstrap`
-(0.8.14) if available through the normal Java build, and report actual
-production-library line and branch coverage from the executed report. Set a
-95% production-library line-coverage target for this bounded codec slice, with
-an explicit threshold and source denominator. Cover branches where meaningful
+(0.8.14) if available through the normal Java build. The actual test entrypoint
+is the package `JavaExec` task `runTests` that invokes the TAP L0 suite; Gradle
+`test` is intentionally disabled and must not be used as the coverage source.
+Attach JaCoCo to `runTests`, retain its execution data, bind it to the exact
+matching compiled test classes and the entire production class set, and report
+the full production-library line and branch coverage. Set a 95% production-library
+line-coverage target for this bounded codec slice, with an explicit threshold
+and full production source denominator. Cover branches where meaningful
 for finite input boundaries; list residual host, I/O, and toolchain-dependent
 gaps. Do not inflate coverage with tests that only mirror private branches,
 claim 95% branch coverage, or count tests of the test harness as codec coverage.
