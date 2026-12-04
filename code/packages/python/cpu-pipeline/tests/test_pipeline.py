@@ -23,8 +23,18 @@ Test encoding:
 from __future__ import annotations
 
 import math
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
 
-import pytest
+from coding_adventures_test_bootstrap import (
+    PASS,
+    Ctx,
+    HarnessVerdict,
+    Suite,
+    run_main,
+)
 
 from cpu_pipeline import (
     HazardAction,
@@ -45,6 +55,23 @@ from cpu_pipeline import (
 # =========================================================================
 # Test helpers -- simple instruction memory and callbacks
 # =========================================================================
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    """Assert that the enclosed block raises ``exc_type`` (matching ``match``)."""
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and re.search(match, str(exc)) is None:
+            raise AssertionError(
+                f"exception {str(exc)!r} did not match {match!r}"
+            ) from exc
+        return
+    raise AssertionError(f"expected {exc_type} to be raised")
 
 # Test opcode constants.
 OP_NOP = 0x00
@@ -272,7 +299,7 @@ class TestPipelineConfig:
             stages=[PipelineStage("IF", "Fetch", StageCategory.FETCH)],
             execution_width=1,
         )
-        with pytest.raises(ValueError, match="at least 2 stages"):
+        with _raises(ValueError, match="at least 2 stages"):
             cfg.validate()
 
     def test_zero_execution_width(self) -> None:
@@ -284,7 +311,7 @@ class TestPipelineConfig:
             ],
             execution_width=0,
         )
-        with pytest.raises(ValueError, match="execution width"):
+        with _raises(ValueError, match="execution width"):
             cfg.validate()
 
     def test_duplicate_stage_names(self) -> None:
@@ -296,7 +323,7 @@ class TestPipelineConfig:
             ],
             execution_width=1,
         )
-        with pytest.raises(ValueError, match="duplicate stage name"):
+        with _raises(ValueError, match="duplicate stage name"):
             cfg.validate()
 
     def test_no_fetch_stage(self) -> None:
@@ -308,7 +335,7 @@ class TestPipelineConfig:
             ],
             execution_width=1,
         )
-        with pytest.raises(ValueError, match="fetch stage"):
+        with _raises(ValueError, match="fetch stage"):
             cfg.validate()
 
     def test_no_writeback_stage(self) -> None:
@@ -320,7 +347,7 @@ class TestPipelineConfig:
             ],
             execution_width=1,
         )
-        with pytest.raises(ValueError, match="writeback stage"):
+        with _raises(ValueError, match="writeback stage"):
             cfg.validate()
 
     def test_valid_2_stage(self) -> None:
@@ -357,7 +384,7 @@ class TestPipelineBasic:
             stages=[PipelineStage("IF", "Fetch", StageCategory.FETCH)],
             execution_width=1,
         )
-        with pytest.raises(ValueError):
+        with _raises(ValueError):
             Pipeline(
                 cfg,
                 lambda pc: 0,
@@ -1070,3 +1097,55 @@ class TestPipelineMisc:
         stats = p.run(10)
         assert stats.total_cycles == 10
         assert not p.halted
+
+
+def _wrap_test(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a zero-argument test method to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Register every CPU pipeline test in deterministic order."""
+    suite = Suite()
+    test_classes: tuple[type[Any], ...] = (
+        TestToken,
+        TestPipelineConfig,
+        TestPipelineBasic,
+        TestHalt,
+        TestStall,
+        TestFlush,
+        TestForwarding,
+        TestStatistics,
+        TestSnapshotAndTrace,
+        TestConfigPresets,
+        TestBranchPrediction,
+        TestSetPC,
+        TestEnumStrings,
+        TestPipelineMisc,
+    )
+    for test_cls in test_classes:
+        for name in sorted(dir(test_cls)):
+            if not name.startswith("test_"):
+                continue
+            method_obj = getattr(test_cls, name)
+            if callable(method_obj):
+
+                def _call(
+                    cls: type[Any] = test_cls, method_name: str = name
+                ) -> None:
+                    getattr(cls(), method_name)()
+
+                suite.add(f"{test_cls.__name__}/{name}", _wrap_test(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

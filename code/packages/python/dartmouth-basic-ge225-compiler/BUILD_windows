@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../grammar-tools -e ../graph -e ../directed-graph -e ../state-machine -e ../lexer -e ../parser -e ../dartmouth-basic-lexer -e ../dartmouth-basic-parser -e ../compiler-ir -e ../dartmouth-basic-ir-compiler -e ../simulator-protocol -e ../ge225-simulator -e ../ir-to-ge225-compiler -e .[dev] --quiet
-.venv\Scripts\python -m pytest tests/ -v
+REM # build-tool: deps=python/test-bootstrap,python/graph,python/directed-graph,python/grammar-tools,python/state-machine,python/lexer,python/dartmouth-basic-lexer,python/parser,python/dartmouth-basic-parser,python/compiler-ir,python/dartmouth-basic-ir-compiler,python/simulator-protocol,python/ge225-simulator,python/ir-to-ge225-compiler
+set PYTHONPATH=src;..\test-bootstrap\src;..\graph\src;..\directed-graph\src;..\grammar-tools\src;..\state-machine\src;..\lexer\src;..\dartmouth-basic-lexer\src;..\parser\src;..\dartmouth-basic-parser\src;..\compiler-ir\src;..\dartmouth-basic-ir-compiler\src;..\simulator-protocol\src;..\ge225-simulator\src;..\ir-to-ge225-compiler\src&& python tests\test_dartmouth_basic_ge225_compiler.py

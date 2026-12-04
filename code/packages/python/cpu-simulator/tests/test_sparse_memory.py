@@ -1,9 +1,11 @@
 """Tests for SparseMemory -- port of the Go test suite (24 tests)."""
 
-import pytest
+from __future__ import annotations
+
+from _harness import raises, register_class_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 
 from cpu_simulator.sparse_memory import MemoryRegion, SparseMemory
-
 
 # === Test helpers ===
 
@@ -172,28 +174,28 @@ class TestDump:
 class TestUnmappedAddresses:
     def test_read_byte_unmapped_raises(self) -> None:
         mem = make_test_sparse_memory()
-        with pytest.raises(RuntimeError, match="unmapped"):
+        with raises(RuntimeError, match="unmapped"):
             mem.read_byte(0x80000000)
 
     def test_write_byte_unmapped_raises(self) -> None:
         mem = make_test_sparse_memory()
-        with pytest.raises(RuntimeError, match="unmapped"):
+        with raises(RuntimeError, match="unmapped"):
             mem.write_byte(0x80000000, 0xFF)
 
     def test_read_word_unmapped_raises(self) -> None:
         mem = make_test_sparse_memory()
-        with pytest.raises(RuntimeError, match="unmapped"):
+        with raises(RuntimeError, match="unmapped"):
             mem.read_word(0x80000000)
 
     def test_write_word_unmapped_raises(self) -> None:
         mem = make_test_sparse_memory()
-        with pytest.raises(RuntimeError, match="unmapped"):
+        with raises(RuntimeError, match="unmapped"):
             mem.write_word(0x80000000, 0xDEAD)
 
     def test_read_word_crosses_boundary_raises(self) -> None:
         mem = make_test_sparse_memory()
         # RAM ends at 0x1000. A 4-byte read at 0x0FFE goes out of bounds.
-        with pytest.raises(RuntimeError, match="unmapped"):
+        with raises(RuntimeError, match="unmapped"):
             mem.read_word(0x0FFE)
 
 
@@ -262,17 +264,17 @@ class TestLoadProgram:
 class TestFindRegionEdgeCases:
     def test_load_bytes_unmapped_raises(self) -> None:
         mem = make_test_sparse_memory()
-        with pytest.raises(RuntimeError, match="unmapped"):
+        with raises(RuntimeError, match="unmapped"):
             mem.load_bytes(0x80000000, bytes([0x01, 0x02]))
 
     def test_dump_unmapped_raises(self) -> None:
         mem = make_test_sparse_memory()
-        with pytest.raises(RuntimeError, match="unmapped"):
+        with raises(RuntimeError, match="unmapped"):
             mem.dump(0x80000000, 4)
 
     def test_empty_regions(self) -> None:
         mem = SparseMemory([])
-        with pytest.raises(RuntimeError, match="unmapped"):
+        with raises(RuntimeError, match="unmapped"):
             mem.read_byte(0x0000)
 
     def test_region_count(self) -> None:
@@ -282,3 +284,29 @@ class TestFindRegionEdgeCases:
             MemoryRegion(base=0x2000, size=16, name="C"),
         ])
         assert mem.region_count() == 3
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all sparse memory tests on ``suite``."""
+    register_class_tests(
+        suite,
+        "sparse_memory",
+        (
+            TestNewSparseMemory,
+            TestReadWriteByte,
+            TestReadWriteWord,
+            TestLoadBytes,
+            TestDump,
+            TestUnmappedAddresses,
+            TestMultipleRegions,
+            TestHighAddressRegion,
+            TestLoadProgram,
+            TestFindRegionEdgeCases,
+        ),
+    )
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))
