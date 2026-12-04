@@ -192,6 +192,7 @@ func TestBoardVMResetControlsSelectAndHashRustClient(t *testing.T) {
 		boardVMClientResetControlsPath,
 		boardVMClientResetControlsTestPath,
 		boardVMTypeScriptInputSupervisorPath,
+		boardVMClientRustCargoConfigPath,
 	}
 	for _, input := range wantInputs {
 		all, err := repositoryInputConsumersForChange([]string{input}, packages, "all")
@@ -216,6 +217,7 @@ func TestBoardVMResetControlsSelectAndHashRustClient(t *testing.T) {
 	for _, lookalike := range []string{
 		boardVMClientResetControlsPath + ".bak",
 		boardVMClientResetControlsTestPath + "c",
+		boardVMClientRustCargoConfigPath + ".bak",
 		"code/scripts/sub/board_vm_client_reset_controls.py",
 	} {
 		if isBoardVMClientResetControlInput(lookalike) {
@@ -234,7 +236,7 @@ func TestBoardVMResetControlsSelectAndHashRustClient(t *testing.T) {
 	}
 	exported := repositoryInputsByPackage()["rust/board-vm-client"]
 	if exported == nil || !reflect.DeepEqual(exported.paths, wantInputs) || len(exported.globs) != 0 || exported.unknown {
-		t.Fatalf("Rust Board VM client Kiln inputs = %#v; want three exact paths", exported)
+		t.Fatalf("Rust Board VM client Kiln inputs = %#v; want four exact paths", exported)
 	}
 
 	root := t.TempDir()

@@ -130,6 +130,7 @@ var (
 	boardVMTypeScriptInputSupervisorPath = "code/scripts/warrant_negctl.py"
 	boardVMClientResetControlsPath       = "code/scripts/board_vm_client_reset_controls.py"
 	boardVMClientResetControlsTestPath   = "code/scripts/tests/test_board_vm_client_reset_controls.py"
+	boardVMClientRustCargoConfigPath     = "code/packages/rust/.cargo/config.toml"
 	historicalUnixFixturePath            = "code/specs/fixtures/historical-unix-v1/file-read.json"
 	historicalUnixReplayPath             = "code/specs/fixtures/historical-unix-v1/replay_cli.py"
 	historicalUnixElixirBuildPath        = "code/specs/fixtures/historical-unix-v1/build_elixir.py"
@@ -854,9 +855,9 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	},
 	{
 		name: "rust/board-vm-client", language: "rust",
-		inputs:  "the isolated RESET client source-control runner, its selector tests, and shared process-tree supervisor",
+		inputs:  "the isolated RESET client source-control runner, its selector tests, shared process-tree supervisor, and canonical Rust Cargo config",
 		matches: isBoardVMClientResetControlInput,
-		paths:   []string{boardVMClientResetControlsPath, boardVMClientResetControlsTestPath, boardVMTypeScriptInputSupervisorPath},
+		paths:   []string{boardVMClientResetControlsPath, boardVMClientResetControlsTestPath, boardVMTypeScriptInputSupervisorPath, boardVMClientRustCargoConfigPath},
 	},
 	// F02's public Python replay reads the canonical Rust-owned corpus and its
 	// independent candidate oracle. Register both exact inputs for selection,
@@ -2907,7 +2908,7 @@ func isBoardVMTypeScriptInputControl(changed string) bool {
 }
 
 func isBoardVMClientResetControlInput(changed string) bool {
-	return changed == boardVMClientResetControlsPath || changed == boardVMClientResetControlsTestPath || changed == boardVMTypeScriptInputSupervisorPath
+	return changed == boardVMClientResetControlsPath || changed == boardVMClientResetControlsTestPath || changed == boardVMTypeScriptInputSupervisorPath || changed == boardVMClientRustCargoConfigPath
 }
 
 func isRustRiscvDmemReadyInput(changed string) bool {

@@ -5,16 +5,15 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
 import re
 import shutil
 import sys
+import subprocess
 import tomllib
-
-from warrant_negctl import run_command
-
 
 SCRIPT_PATH = Path(__file__).resolve()
 REPOSITORY_ROOT = next(
@@ -31,7 +30,6 @@ TOOLS_CANDIDATES = [
     if (parent / ".coding-adventures-tools").is_dir()
 ]
 TOOLS_ROOT = TOOLS_CANDIDATES[-1] if TOOLS_CANDIDATES else REPOSITORY_ROOT.parent / ".coding-adventures-tools"
-RUSTUP_HOME_PATH = TOOLS_ROOT / "rust/rustup"
 RECEIPT_ROOT = Path(
     os.environ.get(
         "BOARD_VM_CLIENT_RESET_RECEIPT_DIR",
@@ -75,10 +73,95 @@ MUTANTS = (
     },
 )
 TOOL_PATHS: dict[str, dict[str, str]] = {}
+TOOLCHAIN_SYSROOT = Path()
+CONTROLLED_PATH_COMPONENTS: list[str] = []
+PLATFORM_SETTINGS: dict[str, str] = {}
+run_command = None
+GIT_EXECUTABLE: str | None = None
+SUPERVISOR_SHA256 = ""
 
 
 def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def git_command(args: list[str], timeout: int = 30) -> bytes:
+    global GIT_EXECUTABLE
+    if GIT_EXECUTABLE is None:
+        located = shutil.which("git")
+        if located is None:
+            raise RuntimeError("Git is required to bind RESET evidence sources to committed files")
+        GIT_EXECUTABLE = str(Path(located).resolve())
+    try:
+        result = subprocess.run(
+            [GIT_EXECUTABLE, *args], cwd=REPOSITORY_ROOT, capture_output=True, check=True, timeout=timeout
+        )
+    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+        raise RuntimeError("required committed-source Git query failed") from error
+    return result.stdout
+
+
+def load_verified_supervisor() -> tuple[object, str]:
+    """Import the process supervisor only after matching it to the committed HEAD blob."""
+    relative = "code/scripts/warrant_negctl.py"
+    committed = git_command(["show", f"HEAD:{relative}"])
+    supervisor_path = REPOSITORY_ROOT / relative
+    current = supervisor_path.read_bytes()
+    digest = sha256(committed)
+    if sha256(current) != digest:
+        raise RuntimeError("RESET control supervisor differs from its committed Git blob")
+    spec = importlib.util.spec_from_file_location("warrant_negctl_verified", supervisor_path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError("could not load verified RESET control supervisor")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    if not callable(getattr(module, "run_command", None)):
+        raise RuntimeError("verified RESET control supervisor does not expose run_command")
+    return module.run_command, digest
+
+
+def verify_committed_file(relative: str) -> str:
+    committed = git_command(["show", f"HEAD:{relative}"])
+    current_path = REPOSITORY_ROOT / relative
+    if sha256(current_path.read_bytes()) != sha256(committed):
+        raise RuntimeError(f"selected source file differs from its committed Git blob: {relative}")
+    return sha256(committed)
+
+
+def committed_package_files(package_name: str) -> list[str]:
+    relative_root = f"code/packages/rust/{package_name}"
+    tree = git_command(["ls-tree", "-rz", "--name-only", "HEAD", "--", relative_root])
+    files = sorted(item.decode("utf-8", errors="strict") for item in tree.split(b"\0") if item)
+    if not files or not any(path == relative_root + "/Cargo.toml" for path in files):
+        raise RuntimeError(f"committed selected package files are missing: {package_name}")
+    status = subprocess.run(
+        [GIT_EXECUTABLE or "git", "diff", "--quiet", "HEAD", "--", relative_root],
+        cwd=REPOSITORY_ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False, timeout=30,
+    )
+    if status.returncode != 0:
+        raise RuntimeError(f"selected source package differs from its committed HEAD tree: {package_name}")
+    return files
+
+
+def copy_committed_package(package_name: str, destination: Path) -> list[dict[str, str]]:
+    prefix = f"code/packages/rust/{package_name}/"
+    copied: list[dict[str, str]] = []
+    for relative in committed_package_files(package_name):
+        if not relative.startswith(prefix):
+            raise RuntimeError("Git returned a selected package path outside its package root")
+        source = REPOSITORY_ROOT / relative
+        if source.is_symlink() or not source.is_file():
+            raise RuntimeError(f"selected Rust package contains an unsupported or missing committed file: {relative}")
+        package_relative = Path(relative[len(prefix):])
+        target = destination / package_relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target)
+        copied.append({"path": package_relative.as_posix(), "sha256": sha256(target.read_bytes())})
+    actual = sorted(path.relative_to(destination).as_posix() for path in destination.rglob("*") if path.is_file())
+    expected = sorted(item["path"] for item in copied)
+    if actual != expected:
+        raise RuntimeError(f"copied package membership differs from committed Git files: {package_name}")
+    return copied
 
 
 def tree_digest(root: Path) -> str:
@@ -93,21 +176,28 @@ def tree_digest(root: Path) -> str:
     return digest.hexdigest()
 
 
-def effective_environment(receipt: Path, environment: dict[str, str] | None = None) -> dict[str, str]:
-    """Return validated, non-secret, receipt-relative Cargo settings for replay."""
-    env = os.environ if environment is None else environment
-    result: dict[str, str] = {}
-    offline = env.get("CARGO_NET_OFFLINE")
-    if offline is not None:
-        if offline != "true":
-            raise RuntimeError("RESET control commands require CARGO_NET_OFFLINE=true")
-        result["CARGO_NET_OFFLINE"] = "true"
-    rustup_home = env.get("RUSTUP_HOME")
-    if rustup_home is not None:
-        if Path(rustup_home).resolve() != RUSTUP_HOME_PATH.resolve():
-            raise RuntimeError("RESET control RUSTUP_HOME must use the pinned toolchain directory")
-        result["RUSTUP_HOME"] = str(RUSTUP_HOME_PATH)
-    for key in ("CARGO_HOME", "CARGO_TARGET_DIR"):
+def effective_environment(receipt: Path, environment: dict[str, str] | None = None) -> dict[str, object]:
+    """Record only validated settings from the explicit controlled child environment."""
+    env = {} if environment is None else environment
+    expected = {"PATH", "RUSTC", "CARGO_NET_OFFLINE", "CARGO_HOME", "HOME", "TMPDIR"}
+    expected |= {"CARGO_TARGET_DIR"} if "CARGO_TARGET_DIR" in env else set()
+    expected |= {"TEMP", "TMP", "USERPROFILE", "WINDIR"} if os.name == "nt" else set()
+    expected |= set(PLATFORM_SETTINGS)
+    if set(env) != expected:
+        raise RuntimeError("RESET child environment differs from the explicit allowlist")
+    if env["CARGO_NET_OFFLINE"] != "true":
+        raise RuntimeError("RESET control commands require CARGO_NET_OFFLINE=true")
+    if env["RUSTC"] != TOOL_PATHS["rustc"]["path"]:
+        raise RuntimeError("RESET child RUSTC differs from the resolved installed toolchain")
+    if env["PATH"].split(os.pathsep) != CONTROLLED_PATH_COMPONENTS:
+        raise RuntimeError("RESET child PATH differs from the constructed tool/linker path")
+    result: dict[str, object] = {
+        "CARGO_NET_OFFLINE": "true",
+        "RUSTC": env["RUSTC"],
+        "PATH_components": CONTROLLED_PATH_COMPONENTS,
+        "platform_settings": sorted(PLATFORM_SETTINGS),
+    }
+    for key in ("CARGO_HOME", "CARGO_TARGET_DIR", "HOME", "TMPDIR"):
         target = env.get(key)
         if target is None:
             continue
@@ -117,6 +207,18 @@ def effective_environment(receipt: Path, environment: dict[str, str] | None = No
         except ValueError as error:
             raise RuntimeError(f"RESET control {key} must be under the retained receipt") from error
         result[key] = relative.as_posix()
+    if os.name == "nt":
+        for key in ("TEMP", "TMP", "USERPROFILE"):
+            target_path = Path(env[key]).resolve()
+            try:
+                result[key] = target_path.relative_to(receipt.resolve()).as_posix()
+            except ValueError as error:
+                raise RuntimeError(f"RESET control {key} must be under the retained receipt") from error
+    for key in PLATFORM_SETTINGS:
+        value = env[key]
+        # Platform path lists are intentionally not retained verbatim. Their
+        # names and path counts document use without serializing SDK values.
+        result.setdefault("platform_path_counts", {})[key] = len(value.split(os.pathsep)) if value else 0
     return result
 
 
@@ -133,20 +235,98 @@ def sanitize_legacy_command_record(record: dict, receipt: Path) -> dict:
 
 
 def tool_paths_metadata() -> dict[str, dict[str, str]]:
-    result = {}
-    for name in ("cargo", "rustc"):
-        located = shutil.which(name)
-        if located is None:
-            raise RuntimeError(f"required Rust tool is unavailable: {name}")
-        # Preserve the cargo/rustc shim basename: both are rustup symlinks and
-        # rustup dispatches according to argv[0].  read_bytes follows it for
-        # the executable digest while the recorded path remains runnable.
-        path = Path(located)
+    global TOOLCHAIN_SYSROOT, CONTROLLED_PATH_COMPONENTS, PLATFORM_SETTINGS
+    rustc_shim = shutil.which("rustc")
+    if rustc_shim is None:
+        raise RuntimeError("required Rust tool is unavailable: rustc")
+    discovery_path = list(dict.fromkeys([
+        str(Path(rustc_shim).absolute().parent),
+        *[path for path in ("/usr/bin", "/bin", "/usr/sbin", "/sbin") if Path(path).is_dir()],
+    ]))
+    discovery_environment = {"PATH": os.pathsep.join(discovery_path)}
+    for key in ("HOME", "USERPROFILE", "RUSTUP_HOME"):
+        value = os.environ.get(key)
+        if value:
+            if key in {"HOME", "USERPROFILE", "RUSTUP_HOME"} and not Path(value).is_dir():
+                raise RuntimeError(f"configured Rust tool bootstrap directory is unavailable: {key}")
+            discovery_environment[key] = value
+    try:
+        resolved = subprocess.run(
+            [rustc_shim, "--print", "sysroot"], capture_output=True, text=True,
+            check=True, cwd=RUST_SOURCE, env=discovery_environment, timeout=30,
+        )
+    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+        raise RuntimeError("could not resolve the installed Rust toolchain sysroot") from error
+    sysroot = Path(resolved.stdout.strip()).resolve()
+    try:
+        version = subprocess.run(
+            [rustc_shim, "-vV"], capture_output=True, text=True,
+            check=True, cwd=RUST_SOURCE, env=discovery_environment, timeout=30,
+        )
+    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+        raise RuntimeError("could not identify the installed Rust toolchain host") from error
+    host_match = re.search(r"(?m)^host: ([A-Za-z0-9_+.-]+)$", version.stdout)
+    if host_match is None:
+        raise RuntimeError("installed rustc -vV output lacks a valid host triple")
+    host = host_match.group(1)
+    tool_bin = sysroot / "bin"
+    suffix = ".exe" if os.name == "nt" else ""
+    cargo = tool_bin / f"cargo{suffix}"
+    rustc = tool_bin / f"rustc{suffix}"
+    if not cargo.is_file() or not rustc.is_file():
+        raise RuntimeError("installed Rust sysroot does not contain executable Cargo and rustc")
+    if os.name == "nt":
+        linker = sysroot / "lib" / "rustlib" / host / "bin" / "rust-lld.exe"
+        if not linker.is_file():
+            linker = tool_bin / "rust-lld.exe"
+        if not linker.is_file():
+            raise RuntimeError("installed Rust sysroot lacks its host-specific rust-lld executable")
+        linker_kind = "rust-lld"
+    else:
+        linker_name = "cc"
+        found_linker = shutil.which(linker_name)
+        if found_linker is None:
+            raise RuntimeError("the host C linker required by rustc is unavailable")
+        linker = Path(found_linker).resolve()
+        linker_kind = linker_name
+
+    components = [str(tool_bin.resolve()), str(linker.parent.resolve())]
+    platform_settings: dict[str, str] = {}
+    if os.name == "nt":
+        system_root = os.environ.get("SystemRoot") or os.environ.get("WINDIR")
+        if not system_root or not Path(system_root).is_absolute() or not Path(system_root).is_dir():
+            raise RuntimeError("Windows command environment lacks a validated SystemRoot")
+        system_paths = [Path(system_root), Path(system_root) / "System32"]
+        components.extend(str(path.resolve()) for path in system_paths if path.is_dir())
+        for key in ("LIB", "INCLUDE", "LIBPATH"):
+            value = os.environ.get(key)
+            if value:
+                parts = value.split(os.pathsep)
+                if not all(part and Path(part).is_absolute() and Path(part).is_dir() for part in parts):
+                    raise RuntimeError(f"Windows {key} contains a non-directory path")
+                platform_settings[key] = value
+        platform_settings["SystemRoot"] = str(Path(system_root).resolve())
+    else:
+        components.extend(path for path in ("/usr/bin", "/bin", "/usr/sbin", "/sbin") if Path(path).is_dir())
+        if sys.platform == "darwin":
+            for key in ("SDKROOT", "DEVELOPER_DIR"):
+                value = os.environ.get(key)
+                if value:
+                    if not Path(value).is_absolute() or not Path(value).is_dir():
+                        raise RuntimeError(f"macOS {key} is not a directory")
+                    platform_settings[key] = value
+    CONTROLLED_PATH_COMPONENTS = list(dict.fromkeys(components))
+    TOOLCHAIN_SYSROOT = sysroot
+    PLATFORM_SETTINGS = platform_settings
+    result: dict[str, dict[str, str]] = {}
+    for name, path in (("cargo", cargo), ("rustc", rustc), ("linker", linker)):
         result[name] = {"path": str(path), "sha256": sha256(path.read_bytes())}
+    result["sysroot"] = {"path": str(sysroot), "host": host}
+    result["linker"]["kind"] = linker_kind
     return result
 
 
-def save_result(receipt: Path, name: str, argv: list[str], result: tuple[int, str, str, str | None, bool]) -> dict:
+def save_result(receipt: Path, name: str, argv: list[str], result: tuple[int, str, str, str | None, bool], child_environment: dict[str, str]) -> dict:
     status, stdout, stderr, launch_error, timed_out = result
     command_dir = receipt / "commands" / name
     command_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -158,8 +338,8 @@ def save_result(receipt: Path, name: str, argv: list[str], result: tuple[int, st
     record = {
         "argv": argv,
         "cwd": str(Path.cwd().resolve()),
-        "effective_environment": effective_environment(receipt),
-        "environment_capture": "strict allowlist: CARGO_NET_OFFLINE, pinned RUSTUP_HOME, and receipt-relative CARGO_HOME/CARGO_TARGET_DIR only",
+        "effective_environment": effective_environment(receipt, child_environment),
+        "environment_capture": "strict controlled child environment; ambient PATH/RUSTFLAGS/wrappers/loaders omitted; Cargo paths are receipt-relative",
         "tool_paths": TOOL_PATHS,
         "status": status,
         "timed_out": timed_out,
@@ -171,35 +351,59 @@ def save_result(receipt: Path, name: str, argv: list[str], result: tuple[int, st
     return record
 
 
+def controlled_child_environment(receipt: Path, target_dir: str | None = None) -> tuple[Path, dict[str, str]]:
+    command_cwd = receipt / "command-cwd"
+    cargo_home = receipt / "cargo-home"
+    home = receipt / "home"
+    temp_dir = receipt / "tmp"
+    for directory in (command_cwd, cargo_home, home, temp_dir):
+        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        directory.chmod(0o700)
+    child_environment = {
+        "PATH": os.pathsep.join(CONTROLLED_PATH_COMPONENTS),
+        "RUSTC": TOOL_PATHS["rustc"]["path"],
+        "CARGO_NET_OFFLINE": "true",
+        "CARGO_HOME": str(cargo_home),
+        "HOME": str(home),
+        "TMPDIR": str(temp_dir),
+    }
+    if os.name == "nt":
+        child_environment["TEMP"] = str(temp_dir)
+        child_environment["TMP"] = str(temp_dir)
+        child_environment["USERPROFILE"] = str(home)
+        if "SystemRoot" not in PLATFORM_SETTINGS:
+            raise RuntimeError("Windows command environment lacks a validated SystemRoot")
+        child_environment["WINDIR"] = PLATFORM_SETTINGS["SystemRoot"]
+    if target_dir is not None:
+        child_environment["CARGO_TARGET_DIR"] = target_dir
+    child_environment.update(PLATFORM_SETTINGS)
+    effective_environment(receipt, child_environment)
+    return command_cwd, child_environment
+
+
 def execute(receipt: Path, name: str, argv: list[str], env_updates: dict[str, str] | None = None, timeout: int = 240) -> tuple[dict, str, str]:
-    allowed_updates = {"CARGO_NET_OFFLINE", "CARGO_TARGET_DIR"}
+    if not callable(run_command):
+        raise RuntimeError("verified RESET process supervisor has not been loaded")
     updates = env_updates or {}
-    if set(updates) - allowed_updates:
+    if set(updates) - {"CARGO_NET_OFFLINE", "CARGO_TARGET_DIR"}:
         raise RuntimeError("RESET control command requested an unapproved environment setting")
-    keys = allowed_updates | {"CARGO_HOME", "RUSTUP_HOME"}
-    previous = {key: os.environ.get(key) for key in keys}
+    if updates.get("CARGO_NET_OFFLINE", "true") != "true":
+        raise RuntimeError("RESET control commands require CARGO_NET_OFFLINE=true")
+    target = updates.get("CARGO_TARGET_DIR")
+    command_cwd, child_environment = controlled_child_environment(receipt, target)
+    previous_environment = os.environ.copy()
+    previous_cwd = Path.cwd()
     try:
-        for key in keys:
-            os.environ.pop(key, None)
-        os.environ["CARGO_NET_OFFLINE"] = "true"
-        cargo_home = receipt / "cargo-home"
-        cargo_home.mkdir(mode=0o700, parents=True, exist_ok=True)
-        cargo_home.chmod(0o700)
-        os.environ["CARGO_HOME"] = str(cargo_home)
-        if not RUSTUP_HOME_PATH.is_dir():
-            raise RuntimeError("pinned Rust toolchain directory is unavailable")
-        os.environ["RUSTUP_HOME"] = str(RUSTUP_HOME_PATH)
-        for key, value in updates.items():
-            os.environ[key] = value
+        os.chdir(command_cwd)
+        os.environ.clear()
+        os.environ.update(child_environment)
         result = run_command(argv, timeout=timeout)
-        record = save_result(receipt, name, argv, result)
+        record = save_result(receipt, name, argv, result, child_environment)
         return record, result[1], result[2]
     finally:
-        for key, value in previous.items():
-            if value is None:
-                os.environ.pop(key, None)
-            else:
-                os.environ[key] = value
+        os.chdir(previous_cwd)
+        os.environ.clear()
+        os.environ.update(previous_environment)
 
 
 def package_closure(metadata: dict) -> tuple[list[tuple[str, str]], list[tuple[str, str, str | None]]]:
@@ -250,11 +454,16 @@ def _dependency_tables(package_doc: dict) -> list[tuple[str, str | None, dict]]:
 def selected_manifest_projection() -> tuple[str, list[tuple[str, str]], list[tuple[str, str, str | None]], list[dict], dict[str, list[str]], dict]:
     """Derive the RESET client's bounded local dependency graph from real manifests and Cargo.lock."""
     workspace_manifest = RUST_SOURCE / "Cargo.toml"
+    verify_committed_file("code/packages/rust/Cargo.toml")
+    verify_committed_file("code/packages/rust/Cargo.lock")
+    verify_committed_file("code/packages/rust/.cargo/config.toml")
     workspace_doc = tomllib.loads(workspace_manifest.read_text(encoding="utf-8"))
     resolver = workspace_doc["workspace"].get("resolver")
     if resolver not in {"1", "2", "3"}:
         raise RuntimeError("canonical Rust workspace resolver is missing or unsupported")
     lock_bytes = (RUST_SOURCE / "Cargo.lock").read_bytes()
+    cargo_config = RUST_SOURCE / ".cargo/config.toml"
+    cargo_config_bytes = cargo_config.read_bytes()
     lock_doc = tomllib.loads(lock_bytes.decode("utf-8"))
     lock_entries: dict[tuple[str, str, str | None], dict] = {}
     for package in lock_doc.get("package", []):
@@ -343,6 +552,8 @@ def selected_manifest_projection() -> tuple[str, list[tuple[str, str]], list[tup
         "resolver": resolver,
         "workspace_manifest_sha256": sha256(workspace_manifest.read_bytes()),
         "lockfile_sha256": sha256(lock_bytes),
+        "cargo_config_path": "code/packages/rust/.cargo/config.toml",
+        "cargo_config_sha256": sha256(cargo_config_bytes),
         "packages": [
             {
                 "name": name,
@@ -355,6 +566,29 @@ def selected_manifest_projection() -> tuple[str, list[tuple[str, str]], list[tup
         "edges": sorted(edges, key=lambda edge: (edge["from"], edge["to"], edge["kind"], edge["target"] or "")),
     }
     return resolver, local, resolved, projection["edges"], expected_features, projection
+
+
+def validate_cargo_config_context(cwd: Path, manifest_dir: Path, approved_config: Path, cargo_home: Path, home: Path) -> list[str]:
+    """Reject any Cargo config source except the explicitly hashed workspace file."""
+    approved = approved_config.resolve()
+    discovered: set[Path] = set()
+    for start in (cwd.resolve(), manifest_dir.resolve()):
+        for directory in (start, *start.parents):
+            for relative in (Path(".cargo/config"), Path(".cargo/config.toml")):
+                candidate = directory / relative
+                if candidate.is_file():
+                    resolved = candidate.resolve()
+                    if resolved != approved:
+                        raise RuntimeError("unapproved Cargo ancestor configuration is present")
+                    discovered.add(resolved)
+    for directory in (cargo_home.resolve(), home.resolve() / ".cargo"):
+        for name in ("config", "config.toml"):
+            candidate = directory / name
+            if candidate.exists():
+                raise RuntimeError("unapproved Cargo home configuration is present")
+    if discovered != {approved}:
+        raise RuntimeError("approved Cargo config is not discoverable from the selected workspace")
+    return [str(path) for path in sorted(discovered)]
 
 
 def filtered_lockfile(lock_bytes: bytes, resolved_graph: list[tuple[str, str, str | None]]) -> bytes:
@@ -386,14 +620,23 @@ def write_reduced_workspace(root: Path, source_variant: str, canonical_resolver:
     rust.mkdir(parents=True)
     copied_packages = []
     for package_name, version in expected_local:
-        source = RUST_SOURCE / package_name
         destination = rust / package_name
-        shutil.copytree(source, destination)
-        copied_packages.append({"name": package_name, "version": version, "source_tree_sha256": tree_digest(destination)})
+        files = copy_committed_package(package_name, destination)
+        copied_packages.append({
+            "name": package_name,
+            "version": version,
+            "committed_files": files,
+            "manifest_membership_sha256": sha256(json.dumps([item["path"] for item in files], sort_keys=True).encode()),
+            "source_tree_sha256": tree_digest(destination),
+        })
     canonical_lock = RUST_SOURCE / "Cargo.lock"
     canonical_lock_bytes = canonical_lock.read_bytes()
     reduced_lock = filtered_lockfile(canonical_lock_bytes, canonical_resolved)
     (rust / "Cargo.lock").write_bytes(reduced_lock)
+    config_destination = rust / ".cargo/config.toml"
+    config_destination.parent.mkdir(parents=True, exist_ok=True)
+    config_bytes = (RUST_SOURCE / ".cargo/config.toml").read_bytes()
+    (config_destination).write_bytes(config_bytes)
     members = [name for name, _ in expected_local]
     canonical_manifest_bytes = (RUST_SOURCE / "Cargo.toml").read_bytes()
     workspace_manifest = canonical_manifest_bytes.decode("utf-8")
@@ -415,6 +658,12 @@ def write_reduced_workspace(root: Path, source_variant: str, canonical_resolver:
         if count != 1:
             raise RuntimeError(f"{source_variant}: mutation anchor count {count}, expected 1")
         subject.write_bytes(source.replace(mutant["anchor"], mutant["replacement"], 1))
+    for package in copied_packages:
+        package_root = rust / package["name"]
+        package["retained_files"] = [
+            {"path": item["path"], "sha256": sha256((package_root / item["path"]).read_bytes())}
+            for item in package["committed_files"]
+        ]
     return {
         "source_variant": source_variant,
         "rust_root": str(rust),
@@ -426,6 +675,9 @@ def write_reduced_workspace(root: Path, source_variant: str, canonical_resolver:
         "canonical_workspace_manifest_sha256": sha256(canonical_manifest_bytes),
         "package_source_trees": copied_packages,
         "canonical_cargo_lock_sha256": sha256(canonical_lock_bytes),
+        "canonical_cargo_config_sha256": sha256((RUST_SOURCE / ".cargo/config.toml").read_bytes()),
+        "copied_cargo_config_sha256": sha256(config_destination.read_bytes()),
+        "cargo_config_path": str(config_destination),
         "reduced_locked_graph_sha256": sha256(reduced_lock),
         "workspace_manifest_sha256": sha256((rust / "Cargo.toml").read_bytes()),
         "workspace_tree_sha256": tree_digest(root / "code"),
@@ -433,9 +685,44 @@ def write_reduced_workspace(root: Path, source_variant: str, canonical_resolver:
     }
 
 
+def validate_variant_source_delta(baseline: dict, variant: dict, mutant: dict) -> None:
+    if variant["source_variant"] != mutant["name"]:
+        raise RuntimeError("mutant label does not match its retained source variant")
+    baseline_packages = {item["name"]: item for item in baseline["package_source_trees"]}
+    variant_packages = {item["name"]: item for item in variant["package_source_trees"]}
+    if set(baseline_packages) != set(variant_packages):
+        raise RuntimeError(f"{variant['source_variant']}: selected source package membership changed")
+    changed_paths = []
+    for package_name, baseline_package in baseline_packages.items():
+        variant_package = variant_packages[package_name]
+        expected_membership = [item["path"] for item in baseline_package["committed_files"]]
+        if expected_membership != [item["path"] for item in variant_package["committed_files"]]:
+            raise RuntimeError(f"{variant['source_variant']}: committed file membership changed for {package_name}")
+        baseline_hashes = {item["path"]: item["sha256"] for item in baseline_package["retained_files"]}
+        variant_hashes = {item["path"]: item["sha256"] for item in variant_package["retained_files"]}
+        if set(baseline_hashes) != set(variant_hashes):
+            raise RuntimeError(f"{variant['source_variant']}: retained source file membership changed for {package_name}")
+        for path, digest in baseline_hashes.items():
+            if variant_hashes[path] != digest:
+                changed_paths.append((package_name, path))
+    expected_change = ("board-vm-client", "src/lib.rs")
+    if changed_paths != [expected_change]:
+        raise RuntimeError(f"{variant['source_variant']}: changed source files {changed_paths}; expected only {expected_change}")
+    subject_hashes = {item["path"]: item["sha256"] for item in variant_packages["board-vm-client"]["retained_files"]}
+    if variant["subject_sha256"] != subject_hashes["src/lib.rs"]:
+        raise RuntimeError(f"{variant['source_variant']}: mutated subject hash does not match the retained file manifest")
+
+
 def isolated_metadata(receipt: Path, variant: dict, expected_local: list[tuple[str, str]], expected_resolved: list[tuple[str, str, str | None]], expected_edges: list[dict], expected_features: dict[str, list[str]]) -> None:
     manifest = Path(variant["rust_root"]) / "Cargo.toml"
-    argv = [TOOL_PATHS["cargo"]["path"], "metadata", "--locked", "--offline", "--manifest-path", str(manifest), "--format-version", "1"]
+    config = Path(variant["cargo_config_path"])
+    if sha256(config.read_bytes()) != variant["canonical_cargo_config_sha256"]:
+        raise RuntimeError("copied Cargo config differs from the canonical selected config")
+    config_scan = validate_cargo_config_context(
+        receipt / "command-cwd", manifest.parent, config, receipt / "cargo-home", receipt / "home"
+    )
+    host = TOOL_PATHS["sysroot"]["host"]
+    argv = [TOOL_PATHS["cargo"]["path"], "--config", str(config), "metadata", "--locked", "--offline", "--filter-platform", host, "--manifest-path", str(manifest), "--format-version", "1"]
     record, stdout, stderr = execute(receipt, variant["source_variant"] + "-metadata", argv, {"CARGO_NET_OFFLINE": "true"})
     if record["status"] != 0:
         raise RuntimeError(f"isolated locked metadata failed for {variant['source_variant']}: {stderr[-4000:]}")
@@ -447,6 +734,31 @@ def isolated_metadata(receipt: Path, variant: dict, expected_local: list[tuple[s
             f"local={actual_local}, graph={actual_resolved}; expected {expected_local}, {expected_resolved}"
         )
     package_by_id = {package["id"]: package for package in metadata["packages"]}
+    subject_packages = [
+        package for package in metadata["packages"]
+        if package["name"] == "board-vm-client" and package["version"] == "0.1.0" and package.get("source") is None
+    ]
+    if len(subject_packages) != 1:
+        raise RuntimeError("isolated metadata lacks one selected board-vm-client package ID")
+    variant["subject_package_id"] = subject_packages[0]["id"]
+    expected_source = str((Path(variant["rust_root"]) / "board-vm-client/src/lib.rs").resolve())
+    subject_targets = [target for target in subject_packages[0].get("targets", []) if target.get("name") == "board_vm_client"]
+    if len(subject_targets) != 1:
+        raise RuntimeError("isolated metadata lacks one board-vm-client library target")
+    subject_target = subject_targets[0]
+    variant["subject_test_target"] = {
+        "src_path": subject_target.get("src_path"),
+        "kind": subject_target.get("kind"),
+        "crate_types": subject_target.get("crate_types"),
+        "test": subject_target.get("test"),
+    }
+    if (
+        subject_target.get("src_path") != expected_source
+        or subject_target.get("kind") != ["lib"]
+        or subject_target.get("crate_types") != ["lib"]
+        or not subject_target.get("test")
+    ):
+        raise RuntimeError("isolated metadata target differs from the selected test library source")
     node_by_id = {node["id"]: node for node in metadata["resolve"]["nodes"]}
     actual_edges = []
     resolved_edges = []
@@ -493,6 +805,7 @@ def isolated_metadata(receipt: Path, variant: dict, expected_local: list[tuple[s
     variant["isolated_resolved_edges"] = resolved_edges
     variant["isolated_metadata_features"] = actual_features
     variant["locked_metadata_sha256"] = record["stdout_sha256"]
+    variant["cargo_config_discovery"] = config_scan
 
 
 def rust_test_outcomes(output: str) -> dict[str, str]:
@@ -510,8 +823,14 @@ def compile_binary(receipt: Path, variant: dict, target: Path) -> tuple[Path, di
         raise RuntimeError(f"target was not initially empty: {target}")
     target.mkdir(parents=True, exist_ok=True)
     manifest = Path(variant["rust_root"]) / "Cargo.toml"
+    config = Path(variant["cargo_config_path"])
+    if sha256(config.read_bytes()) != variant["canonical_cargo_config_sha256"]:
+        raise RuntimeError("copied Cargo config changed after metadata verification")
+    variant["cargo_config_discovery_before_compile"] = validate_cargo_config_context(
+        receipt / "command-cwd", manifest.parent, config, receipt / "cargo-home", receipt / "home"
+    )
     argv = [
-        TOOL_PATHS["cargo"]["path"], "test", "--locked", "--offline", "--manifest-path", str(manifest),
+        TOOL_PATHS["cargo"]["path"], "--config", variant["cargo_config_path"], "test", "--locked", "--offline", "--target", TOOL_PATHS["sysroot"]["host"], "--manifest-path", str(manifest),
         "--target-dir", str(target), "-p", "board-vm-client", "--lib", "--no-run", "--message-format=json",
     ]
     record, stdout, stderr = execute(
@@ -528,13 +847,27 @@ def compile_binary(receipt: Path, variant: dict, target: Path) -> tuple[Path, di
             message = json.loads(line)
         except json.JSONDecodeError:
             continue
-        if message.get("reason") == "compiler-artifact":
+        if message.get("reason") == "compiler-artifact" and message.get("package_id") == variant["subject_package_id"]:
             target_data = message.get("target", {})
-            if target_data.get("name") == "board_vm_client" and target_data.get("test") and message.get("executable"):
+            profile = message.get("profile", {})
+            if target_data.get("name") == "board_vm_client":
+                if (
+                    target_data.get("src_path") != variant["subject_test_target"]["src_path"]
+                    or target_data.get("kind") != variant["subject_test_target"]["kind"]
+                    or target_data.get("crate_types") != variant["subject_test_target"]["crate_types"]
+                    or target_data.get("test") != variant["subject_test_target"]["test"]
+                    or not profile.get("test")
+                    or not message.get("executable")
+                ):
+                    raise RuntimeError("Cargo artifact did not match the selected test library target")
                 artifact_paths.append(Path(message["executable"]))
     if len(artifact_paths) != 1 or not artifact_paths[0].is_file():
         raise RuntimeError(f"expected one Rust test executable, found {artifact_paths}")
     binary = artifact_paths[0]
+    try:
+        binary.resolve().relative_to((target / TOOL_PATHS["sysroot"]["host"]).resolve())
+    except ValueError as error:
+        raise RuntimeError("Cargo test executable escaped its initially empty host target directory") from error
     variant["source_sha256_preexec"] = sha256((Path(variant["rust_root"]) / "board-vm-client/src/lib.rs").read_bytes())
     variant["binary_path"] = str(binary)
     variant["binary_sha256_preexec"] = sha256(binary.read_bytes())
@@ -591,8 +924,10 @@ def execute_binary(receipt: Path, variant: dict, binary: Path, mutant: dict | No
 
 
 def main() -> int:
-    global TOOL_PATHS
+    global TOOL_PATHS, run_command, SUPERVISOR_SHA256
+    run_command, SUPERVISOR_SHA256 = load_verified_supervisor()
     TOOL_PATHS = tool_paths_metadata()
+    source_revision = git_command(["rev-parse", "HEAD"]).decode("ascii").strip()
     invocation_cwd = Path.cwd().resolve()
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     receipt = RECEIPT_ROOT / f"{timestamp}-{os.getpid()}"
@@ -602,11 +937,19 @@ def main() -> int:
     (receipt / "sources").mkdir()
     (receipt / "targets").mkdir()
     receipt_data: dict = {
-        "format": "board-vm-client-reset-controls-v2",
+        "format": "board-vm-client-reset-controls-v3",
         "started_utc": timestamp,
         "controller_sha256": sha256(Path(__file__).read_bytes()),
-        "supervisor_sha256": sha256((CODE_ROOT / "scripts/warrant_negctl.py").read_bytes()),
+        "supervisor_sha256": SUPERVISOR_SHA256,
+        "source_revision": source_revision,
         "tool_paths": TOOL_PATHS,
+        "build_context_policy": {
+            "cwd": "receipt-owned command-cwd, outside each source workspace",
+            "cargo_config": "canonical code/packages/rust/.cargo/config.toml copied, SHA256-bound, and passed with --config",
+            "environment": "explicit allowlist only; excludes inherited flags, wrappers, loader injection, secrets, and PATH",
+            "path_components": CONTROLLED_PATH_COMPONENTS,
+            "platform_settings": sorted(PLATFORM_SETTINGS),
+        },
         "invocation_cwd": str(invocation_cwd),
         "receipt_directory": str(receipt),
         "qualification": False,
@@ -637,6 +980,9 @@ def main() -> int:
         variants.append((write_reduced_workspace(receipt / "sources/baseline", "baseline", resolver, expected_resolved, expected_local, expected_edges, expected_features, None), None))
         for mutant in MUTANTS:
             variants.append((write_reduced_workspace(receipt / f"sources/{mutant['name']}", mutant["name"], resolver, expected_resolved, expected_local, expected_edges, expected_features, mutant), mutant))
+        baseline_source = variants[0][0]
+        for variant, mutant in variants[1:]:
+            validate_variant_source_delta(baseline_source, variant, mutant)
         overall = True
         for variant, mutant in variants:
             receipt_data["variants"].append(variant)

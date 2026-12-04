@@ -1,7 +1,9 @@
 import importlib.util
 import json
+import os
 from pathlib import Path
 import sys
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -27,12 +29,20 @@ class ResetControlSourceTests(unittest.TestCase):
         controller = SCRIPT.read_text(encoding="utf-8")
         self.assertIn('"--locked"', controller)
         self.assertIn('"--manifest-path"', controller)
+        self.assertIn('"--config"', controller)
         self.assertIn('"--target-dir"', controller)
         self.assertIn('RECEIPT_ROOT / f"{timestamp}-{os.getpid()}"', controller)
         self.assertIn('"stdout.bin"', controller)
         self.assertIn('"stderr.bin"', controller)
         self.assertNotIn("TemporaryDirectory", controller)
-        self.assertNotIn("os.chdir", controller)
+        self.assertIn('os.chdir(command_cwd)', controller)
+        self.assertIn('os.environ.clear()', controller)
+        self.assertIn('"PATH"', controller)
+        self.assertIn('"RUSTC"', controller)
+        self.assertIn('"--config"', controller)
+        self.assertIn('git_command(["show", f"HEAD:{relative}"])', controller)
+        self.assertIn('copy_committed_package(package_name, destination)', controller)
+        self.assertNotIn("from warrant_negctl import", controller)
         self.assertNotIn('"17 passed"', controller)
 
     def test_mutant_gate_checks_named_libtest_outcome_and_typed_assertion(self):
@@ -44,42 +54,24 @@ class ResetControlSourceTests(unittest.TestCase):
 
     def test_environment_receipt_is_a_strict_allowlist(self):
         receipt = MODULE.RECEIPT_ROOT / "environment-sentinel-test"
-        synthetic = {
-            "CARGO_NET_OFFLINE": "true",
-            "RUSTUP_HOME": str(MODULE.RUSTUP_HOME_PATH),
-            "CARGO_HOME": str(receipt / "cargo-home"),
-            "CARGO_TARGET_DIR": str(receipt / "targets" / "baseline"),
-            "DEMO_API_KEY": "synthetic-api-key-sentinel",
-            "DATABASE_URL": "postgres://synthetic-db-sentinel",
-            "HTTPS_PROXY": "http://synthetic-proxy-sentinel",
-            "HTTP_PROXY": "http://synthetic-http-proxy-sentinel",
-            "RUSTFLAGS": "synthetic-rustflags-sentinel",
-            "PATH": "/synthetic/path/sentinel",
-        }
-        encoded = json.dumps(MODULE.effective_environment(receipt, synthetic), sort_keys=True)
-        self.assertEqual(
-            json.loads(encoded),
-            {
-                "CARGO_NET_OFFLINE": "true",
-                "RUSTUP_HOME": str(MODULE.RUSTUP_HOME_PATH),
-                "CARGO_HOME": "cargo-home",
-                "CARGO_TARGET_DIR": "targets/baseline",
-            },
-        )
-        for sentinel in synthetic:
-            if sentinel not in {"CARGO_NET_OFFLINE", "RUSTUP_HOME", "CARGO_HOME", "CARGO_TARGET_DIR"}:
-                self.assertNotIn(sentinel, encoded)
-        for sentinel in synthetic.values():
-            if sentinel not in {"true", str(MODULE.RUSTUP_HOME_PATH), str(receipt / "cargo-home"), str(receipt / "targets" / "baseline")}:
-                self.assertNotIn(sentinel, encoded)
-        with self.assertRaisesRegex(RuntimeError, "CARGO_NET_OFFLINE=true"):
-            MODULE.effective_environment(receipt, {"CARGO_NET_OFFLINE": "false"})
-        with self.assertRaisesRegex(RuntimeError, "under the retained receipt"):
-            MODULE.effective_environment(receipt, {"CARGO_TARGET_DIR": "/tmp/external-target"})
-        with self.assertRaisesRegex(RuntimeError, "under the retained receipt"):
-            MODULE.effective_environment(receipt, {"CARGO_HOME": "/tmp/external-cargo-home"})
-        with self.assertRaisesRegex(RuntimeError, "pinned toolchain"):
-            MODULE.effective_environment(receipt, {"RUSTUP_HOME": "/tmp/synthetic-rustup-home"})
+        MODULE.TOOL_PATHS = {"rustc": {"path": "/tool/rustc", "sha256": "digest"}}
+        MODULE.CONTROLLED_PATH_COMPONENTS = ["/tool/bin", "/usr/bin"]
+        MODULE.PLATFORM_SETTINGS = {}
+        if os.name == "nt":
+            system_root = os.environ.get("SystemRoot") or os.environ.get("WINDIR")
+            MODULE.PLATFORM_SETTINGS = {"SystemRoot": system_root}
+        receipt.mkdir(parents=True, exist_ok=True)
+        _, controlled = MODULE.controlled_child_environment(receipt, str(receipt / "targets" / "baseline"))
+        encoded = json.dumps(MODULE.effective_environment(receipt, controlled), sort_keys=True)
+        safe = json.loads(encoded)
+        self.assertEqual(safe["CARGO_NET_OFFLINE"], "true")
+        self.assertEqual(safe["PATH_components"], ["/tool/bin", "/usr/bin"])
+        self.assertEqual(safe["CARGO_HOME"], "cargo-home")
+        self.assertEqual(safe["CARGO_TARGET_DIR"], "targets/baseline")
+        for sentinel in ("DEMO_API_KEY", "DATABASE_URL", "HTTPS_PROXY", "HTTP_PROXY", "RUSTFLAGS"):
+            self.assertNotIn(sentinel, encoded)
+        with self.assertRaisesRegex(RuntimeError, "explicit allowlist"):
+            MODULE.effective_environment(receipt, {**controlled, "DEMO_API_KEY": "synthetic-api-key-sentinel"})
 
     def test_saved_command_record_omits_synthetic_ambient_sentinels(self):
         sentinels = {
@@ -91,34 +83,68 @@ class ResetControlSourceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="reset-command-record-") as temporary:
             receipt = Path(temporary)
             overlay = dict(sentinels)
-            overlay.update({
-                "CARGO_NET_OFFLINE": "true",
-                "RUSTUP_HOME": str(MODULE.RUSTUP_HOME_PATH),
-                "CARGO_HOME": str(receipt / "cargo-home"),
-                "CARGO_TARGET_DIR": str(receipt / "targets" / "case"),
-            })
-            with patch.dict(MODULE.os.environ, overlay, clear=False):
-                MODULE.TOOL_PATHS = {"cargo": {"path": "/tool/cargo", "sha256": "tool-digest"}}
-                record = MODULE.save_result(receipt, "sentinel", ["tool"], (0, "", "", None, False))
+            MODULE.TOOL_PATHS = {
+                "cargo": {"path": "/tool/cargo", "sha256": "tool-digest"},
+                "rustc": {"path": "/tool/rustc", "sha256": "rustc-digest"},
+            }
+            MODULE.CONTROLLED_PATH_COMPONENTS = ["/tool/bin", "/usr/bin"]
+            MODULE.PLATFORM_SETTINGS = {}
+            if os.name == "nt":
+                system_root = os.environ.get("SystemRoot") or os.environ.get("WINDIR")
+                MODULE.PLATFORM_SETTINGS = {"SystemRoot": system_root}
+            _, child_environment = MODULE.controlled_child_environment(receipt, str(receipt / "targets" / "case"))
+            record = MODULE.save_result(receipt, "sentinel", ["tool"], (0, "", "", None, False), child_environment)
             persisted = json.dumps(record, sort_keys=True)
             for key, value in sentinels.items():
-                self.assertNotIn(key, persisted)
                 self.assertNotIn(value, persisted)
+                self.assertNotIn(key, record["effective_environment"])
             command_doc = json.loads((receipt / "commands/sentinel/command.json").read_text())
-            self.assertEqual(
-                command_doc["effective_environment"],
-                {
-                    "CARGO_NET_OFFLINE": "true",
-                    "RUSTUP_HOME": str(MODULE.RUSTUP_HOME_PATH),
-                    "CARGO_HOME": "cargo-home",
-                    "CARGO_TARGET_DIR": "targets/case",
-                },
-            )
+            self.assertEqual(command_doc["effective_environment"], MODULE.effective_environment(receipt, child_environment))
+            self.assertEqual(command_doc["effective_environment"]["CARGO_HOME"], "cargo-home")
+            self.assertEqual(command_doc["effective_environment"]["CARGO_TARGET_DIR"], "targets/case")
+
+    def test_child_process_does_not_inherit_ambient_wrappers_or_flags(self):
+        module_state = (MODULE.TOOL_PATHS, MODULE.CONTROLLED_PATH_COMPONENTS, MODULE.PLATFORM_SETTINGS, MODULE.run_command)
+        tool_paths = MODULE.tool_paths_metadata()
+        MODULE.run_command, _ = MODULE.load_verified_supervisor()
+        sentinels = {
+            "DEMO_API_KEY": "synthetic-api-key-sentinel",
+            "DATABASE_URL": "postgres://synthetic-db-sentinel",
+            "HTTPS_PROXY": "http://synthetic-proxy-sentinel",
+            "RUSTFLAGS": "synthetic-rustflags-sentinel",
+            "CARGO_ENCODED_RUSTFLAGS": "synthetic-encoded-rustflags-sentinel",
+            "RUSTC_WRAPPER": "synthetic-rustc-wrapper-sentinel",
+            "RUSTC_WORKSPACE_WRAPPER": "synthetic-workspace-wrapper-sentinel",
+            "LD_PRELOAD": "synthetic-loader-sentinel",
+        }
+        names = sorted(sentinels)
+        child = (
+            "import json,os; forbidden=" + repr(names) + "; "
+            "print(json.dumps({'all_absent':all(name not in os.environ for name in forbidden),"
+            "'clean_cwd':os.path.basename(os.getcwd())=='command-cwd'}))"
+        )
+        try:
+            MODULE.TOOL_PATHS = tool_paths
+            with tempfile.TemporaryDirectory(prefix="reset-child-env-") as temporary:
+                receipt = Path(temporary)
+                with patch.dict(os.environ, sentinels, clear=False):
+                    record, stdout, stderr = MODULE.execute(
+                        receipt, "ambient-sentinel-probe", [sys.executable, "-c", child], timeout=20
+                    )
+                result = json.loads(stdout)
+                self.assertEqual(record["status"], 0, stderr)
+                self.assertTrue(result["all_absent"])
+                self.assertTrue(result["clean_cwd"])
+                serialized = json.dumps(record, sort_keys=True)
+                for value in sentinels.values():
+                    self.assertNotIn(value, serialized)
+                self.assertEqual(record["cwd"], str(receipt / "command-cwd"))
+        finally:
+            MODULE.TOOL_PATHS, MODULE.CONTROLLED_PATH_COMPONENTS, MODULE.PLATFORM_SETTINGS, MODULE.run_command = module_state
 
     def test_legacy_records_drop_ambient_environment_and_secret_digests(self):
         synthetic = {
             "CARGO_NET_OFFLINE": "true",
-            "RUSTUP_HOME": str(MODULE.RUSTUP_HOME_PATH),
             "DEMO_API_KEY": "synthetic-api-key-sentinel",
             "DATABASE_URL": "postgres://synthetic-db-sentinel",
             "HTTPS_PROXY": "http://synthetic-proxy-sentinel",
@@ -153,24 +179,69 @@ class ResetControlSourceTests(unittest.TestCase):
         self.assertTrue(all(edge["features"] == [] and edge["optional"] is False for edge in edges))
         self.assertTrue(all("manifest_sha256" in package for package in projection["packages"]))
         self.assertIn("lockfile_sha256", projection)
+        self.assertIn("cargo_config_sha256", projection)
+        self.assertEqual(projection["cargo_config_sha256"], MODULE.sha256((MODULE.RUST_SOURCE / ".cargo/config.toml").read_bytes()))
+        with tempfile.TemporaryDirectory(prefix="reset-cargo-config-projection-") as temporary:
+            variant = MODULE.write_reduced_workspace(
+                Path(temporary) / "baseline", "baseline", resolver, resolved, local, edges, features, None
+            )
+            config_copy = Path(variant["cargo_config_path"])
+            self.assertEqual(config_copy.read_bytes(), (MODULE.RUST_SOURCE / ".cargo/config.toml").read_bytes())
+            self.assertEqual(variant["copied_cargo_config_sha256"], projection["cargo_config_sha256"])
 
-    def test_tool_metadata_preserves_rustup_dispatch_symlink(self):
+    def test_cargo_config_context_rejects_undeclared_ancestor_sources(self):
+        with tempfile.TemporaryDirectory(prefix="reset-config-context-") as temporary:
+            root = Path(temporary)
+            receipt = root / "receipts" / "case"
+            cwd = receipt / "command-cwd"
+            home = receipt / "home"
+            cargo_home = receipt / "cargo-home"
+            workspace = receipt / "sources" / "baseline" / "code" / "packages" / "rust"
+            approved = workspace / ".cargo" / "config.toml"
+            cwd.mkdir(parents=True)
+            home.mkdir()
+            cargo_home.mkdir()
+            approved.parent.mkdir(parents=True)
+            approved.write_text("[target.x86_64-pc-windows-msvc]\nlinker = 'rust-lld'\n")
+            result = MODULE.validate_cargo_config_context(cwd, workspace, approved, cargo_home, home)
+            self.assertEqual(result, [str(approved.resolve())])
+            ancestor_config = root / ".cargo" / "config.toml"
+            ancestor_config.parent.mkdir()
+            ancestor_config.write_text("[alias]\nsentinel = 'locate-project'\n")
+            with self.assertRaisesRegex(RuntimeError, "unapproved Cargo ancestor configuration"):
+                MODULE.validate_cargo_config_context(cwd, workspace, approved, cargo_home, home)
+
+    def test_verified_supervisor_matches_committed_git_blob(self):
+        supervisor, digest = MODULE.load_verified_supervisor()
+        self.assertTrue(callable(supervisor))
+        self.assertEqual(digest, MODULE.sha256((MODULE.CODE_ROOT / "scripts/warrant_negctl.py").read_bytes()))
+
+    def test_tool_metadata_resolves_actual_installed_sysroot_executables(self):
         with tempfile.TemporaryDirectory(prefix="reset-tool-shims-") as temporary:
             root = Path(temporary)
-            executable = root / "rustup"
-            executable.write_bytes(b"synthetic-rustup-binary")
-            cargo = root / "cargo"
-            rustc = root / "rustc"
-            cargo.symlink_to(executable)
-            rustc.symlink_to(executable)
-            paths = {"cargo": str(cargo), "rustc": str(rustc)}
-            with patch.object(MODULE.shutil, "which", side_effect=lambda name: paths[name]):
+            sysroot = root / "sysroot"
+            bindir = sysroot / "bin"
+            bindir.mkdir(parents=True)
+            cargo = bindir / ("cargo.exe" if os.name == "nt" else "cargo")
+            rustc = bindir / ("rustc.exe" if os.name == "nt" else "rustc")
+            host = "x86_64-pc-windows-msvc" if os.name == "nt" else "x86_64-unknown-linux-gnu"
+            linker = sysroot / "lib" / "rustlib" / host / "bin" / ("rust-lld.exe" if os.name == "nt" else "cc") if os.name == "nt" else bindir / "cc"
+            linker.parent.mkdir(parents=True, exist_ok=True)
+            for path in (cargo, rustc, linker):
+                path.write_bytes(path.name.encode())
+            selected_linker = linker if os.name == "nt" else Path("/usr/bin/cc")
+            def fake_rustc(argv, **kwargs):
+                output = str(sysroot) + "\n" if "--print" in argv else f"rustc 1.90.0\nhost: {host}\n"
+                return subprocess.CompletedProcess(argv, 0, stdout=output, stderr="")
+            with patch.object(MODULE.shutil, "which", side_effect=lambda name: "/host/rustc" if name == "rustc" else str(selected_linker)), patch.object(
+                MODULE.subprocess, "run", side_effect=fake_rustc
+            ):
                 metadata = MODULE.tool_paths_metadata()
             self.assertEqual(metadata["cargo"]["path"], str(cargo))
             self.assertEqual(metadata["rustc"]["path"], str(rustc))
-            expected_digest = MODULE.sha256(b"synthetic-rustup-binary")
-            self.assertEqual(metadata["cargo"]["sha256"], expected_digest)
-            self.assertEqual(metadata["rustc"]["sha256"], expected_digest)
+            self.assertEqual(metadata["linker"]["path"], str(selected_linker.resolve()))
+            self.assertEqual(metadata["sysroot"]["path"], str(sysroot.resolve()))
+            self.assertEqual(metadata["sysroot"]["host"], host)
 
 
 if __name__ == "__main__":
