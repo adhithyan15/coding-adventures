@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Canonicalize the temporary parent used by the fresh CRC evidence controller
+  so the path-guarded manifest writer works with macOS system temp paths. Keep
+  the fresh-file, regular-file, and exact-HEAD-byte checks unchanged.
 - Add an independently generated, language-neutral BVM01 protocol corpus for
   CRC, frame/COBS/ULEB, every scalar and variable-length payload API, tagged
   values with independent typed-field expectations, exact truncation errors,

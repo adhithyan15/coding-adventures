@@ -3,14 +3,13 @@ from __future__ import annotations
 
 import base64
 import contextlib
-import io
-import os
 import importlib.util
+import io
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
 from pathlib import Path
+from unittest.mock import patch
 
 SCRIPT = Path(__file__).with_name("run_board_vm_crc_evidence.py")
 SPEC = importlib.util.spec_from_file_location("crc_evidence_gate", SCRIPT)
@@ -38,6 +37,78 @@ class FreshManifestTests(unittest.TestCase):
             self.assertEqual(list(Path(parent).iterdir()), [])
         self.assertTrue(ok, detail)
         self.assertIn("byte-for-byte", detail)
+
+    def test_symlinked_temp_parent_is_canonicalized_before_child_write(self) -> None:
+        expected = b'{"schema":"canonical-temp"}\n'
+        encoded = base64.b64encode(expected).decode("ascii")
+        code = (
+            "import base64,os,pathlib,sys; "
+            "p=pathlib.Path(os.environ['WARRANT_EVIDENCE_OUT']); "
+            "sys.exit(9) if p.parent.resolve(strict=True) != p.parent else None; "
+            "p.write_bytes(base64.b64decode(" + repr(encoded) + "))"
+        )
+        with tempfile.TemporaryDirectory(prefix="board-vm-temp-parent-") as parent:
+            real_parent = Path(parent)
+            linked_parent = real_parent / "linked-temp"
+            try:
+                linked_parent.symlink_to(real_parent, target_is_directory=True)
+            except (NotImplementedError, OSError) as error:
+                self.skipTest(f"directory symlinks unavailable on this host: {error}")
+            ok, detail = GATE.fresh_manifest_run(
+                expected,
+                self.child(code),
+                Path.cwd(),
+                temp_parent=linked_parent,
+            )
+            self.assertEqual(list(real_parent.iterdir()), [linked_parent])
+        self.assertTrue(ok, detail)
+        self.assertIn("byte-for-byte", detail)
+
+    def test_default_system_temp_parent_is_canonicalized_before_child_write(self) -> None:
+        expected = b'{"schema":"canonical-system-temp"}\n'
+        encoded = base64.b64encode(expected).decode("ascii")
+        code = (
+            "import base64,os,pathlib,sys; "
+            "p=pathlib.Path(os.environ['WARRANT_EVIDENCE_OUT']); "
+            "sys.exit(9) if p.parent.resolve(strict=True) != p.parent else None; "
+            "p.write_bytes(base64.b64decode(" + repr(encoded) + "))"
+        )
+        with tempfile.TemporaryDirectory(prefix="board-vm-system-temp-") as parent:
+            real_parent = Path(parent)
+            linked_parent = real_parent / "system-temp-link"
+            try:
+                linked_parent.symlink_to(real_parent, target_is_directory=True)
+            except (NotImplementedError, OSError) as error:
+                self.skipTest(f"directory symlinks unavailable on this host: {error}")
+            with patch.object(GATE.tempfile, "gettempdir", return_value=str(linked_parent)):
+                ok, detail = GATE.fresh_manifest_run(expected, self.child(code), Path.cwd())
+            self.assertEqual(list(real_parent.iterdir()), [linked_parent])
+        self.assertTrue(ok, detail)
+        self.assertIn("byte-for-byte", detail)
+
+    def test_invalid_temp_parent_fails_without_launching_child(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="board-vm-invalid-temp-") as parent:
+            root = Path(parent)
+            not_a_directory = root / "file"
+            not_a_directory.write_text("parent must be a directory")
+            cases = (
+                (root / "missing", "cannot create, read, or clean fresh evidence output"),
+                (not_a_directory, "temporary parent is not an existing directory"),
+            )
+            for candidate, diagnostic in cases:
+                runner = unittest.mock.Mock()
+                with self.subTest(candidate=candidate):
+                    ok, detail = GATE.fresh_manifest_run(
+                        b"baseline",
+                        ["must-not-run"],
+                        Path.cwd(),
+                        temp_parent=candidate,
+                        runner=runner,
+                    )
+                self.assertFalse(ok)
+                self.assertIn(diagnostic, detail)
+                runner.assert_not_called()
+            self.assertEqual(list(root.iterdir()), [not_a_directory])
 
     def test_missing_output_fails_and_temp_directory_is_cleaned(self) -> None:
         with tempfile.TemporaryDirectory(prefix="board-vm-evidence-test-") as parent:

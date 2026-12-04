@@ -31,6 +31,10 @@ fronts. The `CallU16`-to-`u8` truncation
 mutant fails exactly 65,280 table inputs above 255, while a `Halt => Some(0)`
 mutant is caught by the named `none_halt` example.
 
+The shared fresh-manifest controller resolves its temporary parent before
+invoking the Rust writer, whose path guard rejects symlinked ancestors. This
+keeps the committed-manifest comparison usable with macOS system temp paths.
+
 The `u8_widen_roundtrip` lemma is a Warrant-model property; it does not call the
 Rust implementation. The bounded examples and complete call-operand tables do
 not establish behavior for every possible `Op` value, bytecode module, or VM

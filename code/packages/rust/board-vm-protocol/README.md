@@ -42,3 +42,7 @@ other language lanes remain open. The build derives the harness and fixture,
 runs the actual source-bound test and its negative controls, and exercises a
 source mutation in an isolated temporary copy. This slice does not create a
 package assurance report or verification/release tier.
+
+The fresh-manifest controller resolves its temporary parent before invoking
+the Rust writer. This preserves the writer's symlink checks while supporting
+system temp paths whose macOS spelling contains `/var/folders` aliases.
