@@ -641,6 +641,7 @@ func TestBoardVMBluetoothRootReplacementAfterHashRefuses(t *testing.T) {
 	ensureBoardVMBluetoothFixturePackage(t, root)
 	packageRoot := filepath.Join(root, "code", "packages", "rust", "board-vm-bluetooth")
 	pkg := discovery.Package{Name: "rust/board-vm-bluetooth", Language: "rust", Path: packageRoot}
+	swapCompleted := false
 	mutatingHash := func(pkg discovery.Package, repoRoot string, inputs []string, limits map[string]int64, contents map[string][]byte) (string, error) {
 		value, err := hasher.HashPackageWithRepositoryInputsBoundedAndMemoryFiles(pkg, repoRoot, inputs, limits, contents)
 		if err != nil {
@@ -654,9 +655,14 @@ func TestBoardVMBluetoothRootReplacementAfterHashRefuses(t *testing.T) {
 			_ = os.Rename(moved, root)
 			return "", err
 		}
+		swapCompleted = true
 		return value, nil
 	}
-	if _, err := hashBoardVMBluetoothWithOptionalRefusals(pkg, root, mutatingHash); err == nil {
+	_, err := hashBoardVMBluetoothWithOptionalRefusals(pkg, root, mutatingHash)
+	if !swapCompleted {
+		t.Fatalf("root replacement setup did not complete: %v", err)
+	}
+	if err == nil || !strings.Contains(err.Error(), "symlink ancestor") {
 		t.Fatal("repository root replacement after hashing was accepted")
 	}
 }
