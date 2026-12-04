@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/globmatch"
 )
 
@@ -114,6 +115,97 @@ func TestVosToolInputsSelectImplementations(t *testing.T) {
 		if got := anyRow.matches(path); got != want {
 			t.Errorf("rust/vos-sched-any matches(%q) = %v, want %v", path, got, want)
 		}
+	}
+}
+
+// VOS-C01a: pool-any has its own generated document row and selects the VOS tools.
+func TestVosPoolAnyRowSelectsOnlyItsOwnDocument(t *testing.T) {
+	var row *repositoryInputConsumer
+	for i := range repositoryInputConsumers {
+		if repositoryInputConsumers[i].name == "rust/vos-pool-any" {
+			row = &repositoryInputConsumers[i]
+		}
+	}
+	if row == nil || row.language != "rust" || len(row.paths) == 0 {
+		t.Fatalf("no usable repository input row for rust/vos-pool-any: %+v", row)
+	}
+	for path, want := range map[string]bool{
+		"code/specs/vos-pool-any.warrant":          true,
+		"code/specs/vos-pool-contract.warrant":     false,
+		"code/specs/vos-sched-any.warrant":         false,
+		"code/programs/rust/vos-link/src/check.rs": true,
+		"code/packages/rust/vos-manifest/src/a.rs": true,
+		"code/packages/rust/vos-pool-any/src/a.rs": false,
+	} {
+		if got := row.matches(path); got != want {
+			t.Errorf("rust/vos-pool-any matches(%q) = %v, want %v", path, got, want)
+		}
+	}
+}
+
+// D176: registry consumers must correspond to real discovered packages. The Any candidate
+// carried a pool-bitmap row before that sibling package was present in its discovered tree; the
+// stale row matched shared VOS tool inputs and made CI fail closed before emitting a build plan.
+func TestVosSharedToolChangeSelectsOnlyDiscoveredConsumers(t *testing.T) {
+	root := toolchainFixtureRepoRoot(t)
+	packages, err := discovery.DiscoverPackagesAllPlatforms(filepath.Join(root, "code"))
+	if err != nil {
+		t.Fatalf("discover packages: %v", err)
+	}
+	byName := make(map[string]bool, len(packages))
+	for _, pkg := range packages {
+		byName[pkg.Name] = true
+	}
+	for _, name := range []string{
+		"rust/vos-pool-any",
+		"rust/vos-pool-contract",
+		"rust/vos-thread-contract",
+		"rust/vos-sched-fp-bitmap",
+	} {
+		if !byName[name] {
+			t.Errorf("expected actual package %q to be discovered", name)
+		}
+	}
+	changed := []string{"code/programs/rust/vos-link/src/check.rs"}
+	for _, goos := range []string{"linux", "darwin", "windows"} {
+		roots, err := changedPackageRootsForPlatform(changed, packages, root, goos)
+		if err != nil {
+			t.Fatalf("%s selection for shared VOS tool input: %v", goos, err)
+		}
+		if !roots["rust/programs/vos-link"] {
+			t.Errorf("%s build roots omit the directly changed VOS tool: %v", goos, roots)
+		}
+	}
+	selected, err := repositoryInputConsumersForChange(changed, packages, "all")
+	if err != nil {
+		t.Fatalf("repository-input consumers for shared VOS tool input: %v", err)
+	}
+	for _, name := range []string{
+		"rust/vos-pool-any",
+		"rust/vos-pool-contract",
+		"rust/vos-thread-contract",
+		"rust/vos-sched-fp-bitmap",
+	} {
+		if !selected[name] {
+			t.Errorf("build plan omits discovered VOS consumer %q: %v", name, selected)
+		}
+	}
+	for name := range selected {
+		if !byName[name] {
+			t.Errorf("build plan selected consumer %q absent from actual discovery", name)
+		}
+	}
+
+	// Keep the fail-closed invariant: an actual registered consumer omitted from discovery
+	// still prevents a misleading partial plan.
+	withoutAny := make([]discovery.Package, 0, len(packages)-1)
+	for _, pkg := range packages {
+		if pkg.Name != "rust/vos-pool-any" {
+			withoutAny = append(withoutAny, pkg)
+		}
+	}
+	if _, err := repositoryInputConsumersForChange(changed, withoutAny, "all"); err == nil || !strings.Contains(err.Error(), "rust/vos-pool-any") {
+		t.Fatalf("missing real VOS consumer should remain a hard error, got %v", err)
 	}
 }
 

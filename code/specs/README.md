@@ -51,9 +51,14 @@ Specs are numbered **top-down** — from the user-facing language down to silico
 | BVM02 | Board VM Bytecode IR | Portable bytecode and capability calls |
 | BVM03 | Board VM Rust Runtime | `no_std` firmware runtime and board HAL contract |
 | BVM04 | Board VM Host SDKs | Language-agnostic SDK and REPL contract |
+| BVM04a | TypeScript Board VM Client 03a | Native BVM01 codec, HELLO/PING session, explicit Node TCP transport |
+| BVM04b | TypeScript Board VM Client 03b | Deferred upload/run and language-native hardware facade scope |
 | BVM05 | Board VM Blink MVP | First end-to-end Arduino-style blink scenario |
 | BVM06 | Board VM Target Matrix | Explicit board/ISA/backend support plan |
+| BVM09 | Board VM Protocol Conformance Corpus | Shared deterministic BVM01 protocol vectors and consumer contract |
 | BVM10 | Review-Only Board VM Verification Profiles | Per-package threat and evidence maps with explicit finite domains, assumptions, and open gaps |
+| [BVM11g](BVM11g-typescript-s7b-subject-adapter-proposal.md) | TypeScript S7b subject-call adapter proposal | Spec-only bounded next step toward generic TypeScript v2 subject invocation; no source loading, session, manifest, or adopter credit |
+| [PF-047b](PF47b-board-vm-browser-wasm-demo.md) | Board VM browser WASM demo | Spec-only contract for a static browser worker over the real in-process LoopbackBoard/FakeHal; no backend, API, radio, MCU, or AOT |
 
 ## Verified-shipping pilot
 

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 
 import { createCssParser, parseCSS, parseCss } from "../src/index.js";
 import { GrammarParseError, GrammarParser, isASTNode } from "@coding-adventures/parser";
@@ -26,10 +26,23 @@ function findTokens(node: ASTNode, tokenType?: string): Token[] {
   return tokens;
 }
 
+function expectThrows<E extends Error>(fn: () => unknown, ErrorCtor: new (...args: never[]) => E): void {
+  let caught: unknown;
+  let threw = false;
+  try {
+    fn();
+  } catch (err) {
+    threw = true;
+    caught = err;
+  }
+  expect(threw).toBe(true);
+  expect(caught instanceof ErrorCtor).toBe(true);
+}
+
 describe("CSS parser", () => {
   it("creates a configured grammar parser", () => {
     const parser = createCssParser("h1 { color: red; }");
-    expect(parser).toBeInstanceOf(GrammarParser);
+    expect(parser instanceof GrammarParser).toBe(true);
     expect(parser.parse().ruleName).toBe("stylesheet");
   });
 
@@ -85,6 +98,6 @@ describe("CSS parser", () => {
   });
 
   it("raises grammar parse errors for invalid CSS", () => {
-    expect(() => parseCss("h1 { color: red;")).toThrow(GrammarParseError);
+    expectThrows(() => parseCss("h1 { color: red;"), GrammarParseError);
   });
 });

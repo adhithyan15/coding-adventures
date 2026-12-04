@@ -49,8 +49,9 @@ Production code is deterministic pure computation with no filesystem, network,
 process, environment, clock, entropy, console, FFI, or native authority. Run:
 
 ```text
-dart pub get
+dart pub get --offline
 dart format --output=none --set-exit-if-changed lib test
 dart analyze --fatal-infos
-dart run coverage:test_with_coverage --branch-coverage --function-coverage --fail-under=90
+dart run test/trie_test.dart
+dart run coverage:test_with_coverage --test=test/trie_test.dart --branch-coverage --function-coverage --fail-under=90
 ```

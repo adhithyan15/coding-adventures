@@ -99,7 +99,11 @@ func (c *NibCompiler) CompileSource(source string, options *Options) (PackageRes
 		return PackageResult{}, PackageError{Stage: "type-check", Message: strings.Join(lines, "\n")}
 	}
 
-	rawIR := nibircompiler.CompileNib(typeResult.TypedAST, opts.BuildConfig).Program
+	irResult, irErr := nibircompiler.CompileNibChecked(typeResult.TypedAST, opts.BuildConfig)
+	if irErr != nil {
+		return PackageResult{}, PackageError{Stage: "ir-compile", Message: irErr.Error(), Cause: irErr}
+	}
+	rawIR := irResult.Program
 
 	optimizer := iroptimizer.NoOp()
 	if opts.OptimizeIR {

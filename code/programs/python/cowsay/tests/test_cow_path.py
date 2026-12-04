@@ -18,7 +18,7 @@ import os
 import sys
 from pathlib import Path
 
-import pytest
+from _harness import fixture, mark_skipif, parametrize
 
 # The program is a script directory, not an installed package, so make its
 # modules importable. cow_path uses only the standard library on purpose.
@@ -33,7 +33,7 @@ def _write_cow(path: Path, body: str) -> None:
     path.write_text(f"$the_cow = <<EOC;\n{body}\nEOC\n")
 
 
-@pytest.fixture()
+@fixture()
 def cow_tree(tmp_path: Path) -> tuple[Path, Path]:
     cows = tmp_path / "cows"
     _write_cow(cows / "default.cow", "DEFAULT")
@@ -48,14 +48,14 @@ def _drawn(cow_name: str, cows: Path) -> str:
     return Path(resolve_cow_path(cow_name, str(cows))).read_text()
 
 
-@pytest.mark.parametrize(
+@parametrize(
     "name", ["default", "tux", "bud-frogs", "three_eyes", "v2", "dragon.and.cow"]
 )
 def test_bare_names_are_safe(name: str) -> None:
     assert is_safe_cow_name(name)
 
 
-@pytest.mark.parametrize(
+@parametrize(
     "name",
     [
         "",
@@ -87,7 +87,7 @@ def test_unknown_cow_falls_back_to_default(cow_tree: tuple[Path, Path]) -> None:
     assert "DEFAULT" in _drawn("does-not-exist", cows)
 
 
-@pytest.mark.parametrize(
+@parametrize(
     "hostile", ["../secret", "..\\secret", "./../secret", "tux/../../secret"]
 )
 def test_relative_traversal_falls_back(
@@ -104,13 +104,13 @@ def test_absolute_path_falls_back(cow_tree: tuple[Path, Path]) -> None:
     assert "DEFAULT" in _drawn(str(base / "secret"), cows)
 
 
-@pytest.mark.parametrize("nested", ["nested/inner", "nested\\inner"])
+@parametrize("nested", ["nested/inner", "nested\\inner"])
 def test_nested_names_are_refused(cow_tree: tuple[Path, Path], nested: str) -> None:
     _, cows = cow_tree
     assert "DEFAULT" in _drawn(nested, cows)
 
 
-@pytest.mark.parametrize(
+@parametrize(
     "hostile", ["..%2Fsecret", "%2e%2e%2fsecret", "%2E%2E%5Csecret", "tux\0../secret"]
 )
 def test_encoded_and_nul_names_fall_back(
@@ -120,7 +120,7 @@ def test_encoded_and_nul_names_fall_back(
     assert "DEFAULT" in _drawn(hostile, cows)
 
 
-@pytest.mark.skipif(
+@mark_skipif(
     not hasattr(os, "symlink") or sys.platform == "win32",
     reason="creating symlinks needs elevated privileges on Windows",
 )

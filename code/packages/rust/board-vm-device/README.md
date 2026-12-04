@@ -5,7 +5,10 @@ Generic board-side protocol device core for Board VM firmware.
 The crate turns validated raw protocol frames into runtime operations over a
 caller-provided `BoardHal`. It owns the in-RAM uploaded program, upload CRC
 checks, capability reporting, run/stop responses, and structured board error
-frames.
+frames. Before dispatching a decoded frame, the board requires a nonzero
+request ID, host-request direction flags, and a host-to-board or bidirectional
+message type. Rejected envelopes return a local error without generating an
+error response or mutating device state.
 
 Board targets such as Uno R4 supply the concrete HAL and descriptor. They can
 either feed decoded raw frames into `BoardVmDevice` directly or wrap a UART, USB
@@ -26,3 +29,8 @@ Background `RUN` requests are scheduled into a resumable VM cursor and execute a
 bounded instruction slice before returning `RUN_REPORT`. Firmware can call
 `poll_background()` between transport events to continue the active program
 without making the protocol server disappear behind a long-running bytecode loop.
+
+`STOP`, `RESET_VM`, program replacement, reboot, and reset-before-run propagate
+runtime cleanup failures as error responses. A failed reset does not report
+`STOPPED`, start another run, or request reboot; background work is cleared and
+the runtime can retry the retained HAL resources on a later reset.

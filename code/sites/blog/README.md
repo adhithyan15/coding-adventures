@@ -123,6 +123,15 @@ characters from a bounded, no-follow read of its startup log so hosted-runner
 failures remain diagnosable without retaining raw browser traces. The required
 CI gate waits for this lane.
 
+`npm run quality:products` runs the same harness (same sample count, budgets
+policy, loopback server and Content-Security-Policy) against the Forme products
+site instead: the catalog and the Kiln page, mounted at
+`/coding-adventures/products/` from `../products/dist/products`. Build that
+site first (`cd ../products && npm run build:clean`). Its targets live in
+`products-quality-targets.ts`, its summary goes to
+`dist/.forme-products-web-quality.json`, and it is not part of the release
+attestation. It runs in `.github/workflows/deploy-products.yml`.
+
 FM-B072 composes that browser contract with the 1,000-page benchmark, API-v2
 map, landing-page build, and desktop authoring product on Linux, macOS, and
 Windows. Each host publishes only a bounded digest attestation; the final CI

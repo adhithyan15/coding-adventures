@@ -1,10 +1,13 @@
 # VOS00 -- The Verified OS Program
 
-**Status:** Draft umbrella spec; nothing implemented. No crate, no `.warrant`
-file and no emulator device exists for this program yet. Child specs (VOS01
-and onward, EMU00 and onward, listed in section 13) are written one at a time,
-each before its code. See [the delivery backlog](VOS-BACKLOG.md) for the
-queue.
+**Status:** Draft umbrella spec; the operating system itself is not built.
+Nothing boots an image yet. What exists on main is component-level groundwork:
+nine `vos-*` crates under `code/packages/rust/` (`vos-manifest`,
+`vos-shape-check`, the scheduler contract and its `vos-sched-*`
+implementations, and the pool and thread contracts), checked by the VOS01-VOS03
+component contract and shape tooling. Child specs (VOS01 and onward, EMU00 and
+onward, listed in section 13) are written one at a time, each before its code.
+See [the delivery backlog](VOS-BACKLOG.md) for per-item status and the queue.
 
 **Layer:** Repository-wide program. It sits beside the VER ladder, not on it,
 and supplies the owned kernel that the ladder is missing (section 2.1).

@@ -7,8 +7,6 @@ import sys
 import tempfile
 from pathlib import Path
 
-import pytest
-
 # Allow importing main.py from the parent directory.
 sys.path.insert(0, str(Path(__file__).parent.parent))
 

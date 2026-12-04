@@ -4,14 +4,11 @@ from __future__ import annotations
 
 import json
 
-import pytest
-
-from interpreter_ir import IIRFunction, IIRInstr
+from conftest import make_function, make_load_mem
+from interpreter_ir import IIRInstr
 
 from vm_type_suggestions import suggest
 from vm_type_suggestions.types import Confidence, SuggestionReport
-
-from tests.conftest import make_function, make_load_mem
 
 
 class TestSuggestEmpty:

@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { parseManifest, canonicalManifestToml } from "../src/index.js";
 
 const MIN_MANIFEST = `

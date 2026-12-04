@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
+import _harness as pytest
 
 from coding_adventures_warrant_oracle.errors import OracleError
 from coding_adventures_warrant_oracle.parser import parse_source

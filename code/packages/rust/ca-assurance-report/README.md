@@ -14,6 +14,7 @@ Assurance report generator and weakness registry evaluator for the verified ship
 - **Rung Assessment:** Honors non-live rungs (e.g. E2 simulated host) by reporting them as `"not-live"`, never `"pass"`.
 - **Tamper-Evident Verification:** Standalone `--check` command validates report integrity fail-closed.
 - **Evidence-derived claims (VER04h):** every number, label, certificate digest and context flag is read from `evidence/*-manifest.json` written by the runs that produced it; `--check` cross-checks the report against them and fails closed on unknown ids, count/label drift, bad certificate hashes, uncovered Warrant claims and stale manifests.
+- **Model lemma rows (VER04m E18/V9):** source-classified, no-operation model claims are reconciled by exact id, kind, claim, and empty operation in the report. Their cases and verdict remain visible as diagnostics, but they do not enter subject suite coverage, strength, or citations; by-value closure and initialization remain separate gates.
 - **VER13 assumption catalogue (0.2.0):** every assumption a report states is an id of
   [`code/assumptions/catalogue-v1.json`](../../../assumptions/catalogue-v1.json). The report pins the
   catalogue, `evidence-kinds.json` and `non-claims.json` by SHA-256 in its `catalogue` object, and `--check`

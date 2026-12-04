@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # A helper that decides ownership by pattern will discard your own work when you rename it
 
 Re-sharding a merged document renames shards it did not author (previous entry), so I wrote

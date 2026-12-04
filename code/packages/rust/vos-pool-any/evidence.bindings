@@ -1,0 +1,24 @@
+# Warrant bindings for the evidence-only full-choice pool implementation.
+package vos_pool_any
+revision 0.1.0
+spec code/specs/vos-pool-any.warrant
+output code/packages/rust/vos-pool-any/tests/generated/warrant_evidence.rs
+seed 0x564f_5331_335f_5041
+property_cases 4096
+fuzz_iterations 5000
+negctl_fuzz_iterations 1000
+exhaustive_budget 400000
+
+struct Impl path=vos_pool_any::ghost::Image fields=mask:u8,lastchoice:u8
+struct AbsW path=vos_pool_any::ghost::AbsW fields=w:u8
+struct CfgB path=vos_pool_any::ghost::CfgB fields=v:u8
+enum Alloc path=vos_pool_contract::Alloc ctors=Empty,Id(0:u8)
+enum Free path=vos_pool_contract::Free ctors=Freed,Unchanged,OutOfRange
+
+op init export=vos_ghost_init ret=Impl faults=field-zero,field-flip
+op alloc_out export=vos_ghost_alloc_out args=Impl ret=Alloc faults=wrong-ctor
+op alloc_img export=vos_ghost_alloc_img args=Impl ret=Impl faults=field-zero,field-flip-last
+op free_out export=vos_ghost_free_out args=Impl,u8 ret=Free faults=wrong-ctor
+op free_img export=vos_ghost_free_img args=Impl,u8 ret=Impl faults=field-zero,field-flip-last
+op alpha_w export=vos_ghost_alpha_w args=Impl ret=AbsW faults=field-zero,field-flip
+op cfg_b export=vos_ghost_cfg_b ret=CfgB faults=field-zero

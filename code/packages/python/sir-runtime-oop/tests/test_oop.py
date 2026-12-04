@@ -2,17 +2,19 @@
 
 from __future__ import annotations
 
-import pytest
+import re
+from contextlib import contextmanager
+from typing import TYPE_CHECKING
+
 from coding_adventures_sir_runtime_core import Closure
 from coding_adventures_sir_runtime_exceptions import SirError
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 import coding_adventures_sir_runtime_oop as oop
 from coding_adventures_sir_runtime_oop import Val
 
-
-@pytest.fixture(autouse=True)
-def _reset() -> None:
-    oop.reset_oop()
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
 
 
 # ── class registry + ancestry ─────────────────────────────────────────────────
@@ -134,7 +136,7 @@ def test_class_returns_class_name_and_unknown_methods_raise_no_method_error() ->
     assert oop.call_method(3, "class") == "Integer"
     # A genuinely unknown method now raises a typed NoMethodError (T1), not the
     # old nil floor — so a Ruby ``rescue NoMethodError`` catches it.
-    with pytest.raises(SirError) as excinfo:
+    with _raises(SirError) as excinfo:
         oop.call_method(3, "no_such_method")
     assert excinfo.value.sir_class == "NoMethodError"
     assert excinfo.value.args[0] == "undefined method 'no_such_method' for Integer"
@@ -194,7 +196,7 @@ def test_array_fetch_out_of_bounds_with_default_returns_default() -> None:
 def test_array_fetch_out_of_bounds_raises_index_error() -> None:
     # Ruby ``Array#fetch`` out of bounds with no default raises IndexError (T1) —
     # unlike ``arr[i]``, which returns nil.
-    with pytest.raises(SirError) as excinfo:
+    with _raises(SirError) as excinfo:
         oop.call_method([10, 20], "fetch", 100)
     assert excinfo.value.sir_class == "IndexError"
     assert excinfo.value.args[0] == "index 100 outside of array bounds: -2...2"
@@ -435,7 +437,7 @@ def test_known_block_method_without_block_still_returns_nil() -> None:
 def test_out_of_catalog_method_raises_no_method_error() -> None:
     # An out-of-catalog String method (scan needs a regex engine — later PR) is a
     # genuinely unknown method → typed NoMethodError (T1).
-    with pytest.raises(SirError) as excinfo:
+    with _raises(SirError) as excinfo:
         oop.call_method("hi", "scan")
     assert excinfo.value.sir_class == "NoMethodError"
     assert excinfo.value.args[0] == "undefined method 'scan' for String"
@@ -564,7 +566,7 @@ def test_hash_fetch_dig_to_a() -> None:
 def test_hash_fetch_missing_key_raises_key_error() -> None:
     # Ruby ``Hash#fetch`` on a missing key with no default raises KeyError (T1) —
     # unlike ``hash[k]``, which returns nil.
-    with pytest.raises(SirError) as excinfo:
+    with _raises(SirError) as excinfo:
         oop.call_method({"a": 1}, "fetch", "z")
     assert excinfo.value.sir_class == "KeyError"
     assert excinfo.value.args[0] == 'key not found: "z"'
@@ -747,7 +749,7 @@ def test_hash_respond_to_and_no_method_error_floor() -> None:
     # `transform_keys!` (the in-place bang variant) is still out of catalog.
     assert oop.call_method({"a": 1}, "respond_to?", "transform_keys!") is False
     # An out-of-catalog Hash method is genuinely unknown → NoMethodError (T1).
-    with pytest.raises(SirError) as excinfo:
+    with _raises(SirError) as excinfo:
         oop.call_method({"a": 1}, "transform_keys!")
     assert excinfo.value.sir_class == "NoMethodError"
     assert excinfo.value.args[0] == "undefined method 'transform_keys!' for Hash"
@@ -868,7 +870,7 @@ def test_string_respond_to_and_no_method_error_floor() -> None:
     assert oop.call_method("x", "respond_to?", "each_char") is True
     assert oop.call_method("x", "respond_to?", "scan") is False
     # An out-of-catalog String method is genuinely unknown → NoMethodError (T1).
-    with pytest.raises(SirError) as excinfo:
+    with _raises(SirError) as excinfo:
         oop.call_method("x", "scan")
     assert excinfo.value.sir_class == "NoMethodError"
     # Universal Object methods still resolve on a String receiver.
@@ -959,11 +961,11 @@ def test_numeric_divmod_fdiv() -> None:
 
     assert _math.isnan(oop.call_method(0, "fdiv", 0))
     # divmod by zero raises a typed ZeroDivisionError.
-    with pytest.raises(SirError):
+    with _raises(SirError):
         oop.call_method(1, "divmod", 0)
     # A non-numeric divisor degrades rather than raising an untyped error:
     # divmod → typed ZeroDivisionError, fdiv → Infinity (0 divisor).
-    with pytest.raises(SirError):
+    with _raises(SirError):
         oop.call_method(1, "divmod", "x")
     assert oop.call_method(1, "fdiv", "x") == float("inf")
     # A bignum receiver/arg must saturate to ±inf, not raise an untyped
@@ -1013,7 +1015,7 @@ def test_numeric_respond_to_and_floor() -> None:
     assert oop.call_method(5, "respond_to?", "times") is True
     assert oop.call_method(5, "respond_to?", "bit_length") is False
     # An out-of-catalog numeric method is genuinely unknown → NoMethodError (T1).
-    with pytest.raises(SirError) as excinfo:
+    with _raises(SirError) as excinfo:
         oop.call_method(5, "bit_length")
     assert excinfo.value.sir_class == "NoMethodError"
     assert excinfo.value.args[0] == "undefined method 'bit_length' for Integer"
@@ -1051,7 +1053,7 @@ def test_nil_true_false_to_s_inspect() -> None:
     # bool resolves only Object methods, never the numeric catalog — so a
     # numeric method on a boolean is unknown → NoMethodError (T1).
     assert oop.call_method(True, "respond_to?", "even?") is False
-    with pytest.raises(SirError) as excinfo:
+    with _raises(SirError) as excinfo:
         oop.call_method(True, "even?")
     assert excinfo.value.sir_class == "NoMethodError"
     assert excinfo.value.args[0] == "undefined method 'even?' for TrueClass"
@@ -1139,7 +1141,7 @@ def test_sym_to_proc_out_of_catalog_method_raises_no_method_error() -> None:
     # it raises NoMethodError (T1) just like a direct ``x.no_such_method`` —
     # matching Ruby, where ``[42].map(&:no_such_method)`` raises NoMethodError.
     proc = oop.sym_to_proc(intern("no_such_method"))
-    with pytest.raises(SirError) as excinfo:
+    with _raises(SirError) as excinfo:
         apply(proc, [42])
     assert excinfo.value.sir_class == "NoMethodError"
 
@@ -1273,7 +1275,7 @@ def test_kernel_respond_to_is_honest() -> None:
     # A non-bool receiver does not respond to the boolean operators.
     assert oop.call_method(5, "respond_to?", "^") is False
     # An out-of-catalog name is both NoMethodError (T1) and respond_to? == False.
-    with pytest.raises(SirError) as excinfo:
+    with _raises(SirError) as excinfo:
         oop.call_method(True, "nonexistent_method")
     assert excinfo.value.sir_class == "NoMethodError"
     assert oop.call_method(True, "respond_to?", "nonexistent_method") is False
@@ -1471,7 +1473,7 @@ def test_unknown_method_is_rescued_as_no_method_error() -> None:
 
 def test_nil_unknown_method_is_no_method_error() -> None:
     # ``nil.foo`` raises NoMethodError in Ruby (not the old silent nil).
-    with pytest.raises(SirError) as excinfo:
+    with _raises(SirError) as excinfo:
         oop.call_method(None, "foo")
     assert excinfo.value.sir_class == "NoMethodError"
     assert excinfo.value.args[0] == "undefined method 'foo' for NilClass"
@@ -1582,7 +1584,7 @@ def test_extend_does_not_add_instance_method() -> None:
     oop.def_method("Counting", "count", Closure(lambda: 7))
     oop.extend_module("Widget", "Counting")
     w = oop.call_new("Widget")
-    with pytest.raises(SirError) as excinfo:
+    with _raises(SirError) as excinfo:
         oop.call_method(w, "count")
     assert excinfo.value.sir_class == "NoMethodError"
 
@@ -1593,7 +1595,7 @@ def test_include_unknown_method_still_raises_no_method_error() -> None:
     oop.def_method("Greetable", "greet", Closure(lambda: "hi"))
     oop.include_module("Robot", "Greetable")
     robot = oop.call_new("Robot")
-    with pytest.raises(SirError) as excinfo:
+    with _raises(SirError) as excinfo:
         oop.call_method(robot, "nope")
     assert excinfo.value.sir_class == "NoMethodError"
 
@@ -1753,16 +1755,16 @@ def test_array_index_assignment_stores_and_pads_with_nil() -> None:
     assert z == [5, 8]
     oop.call_method(z, "[]=", 4, 1)
     assert z == [5, 8, None, None, 1]
-    with pytest.raises(SirError, match="too small for array"):
+    with _raises(SirError, match="too small for array"):
         oop.call_method(z, "[]=", -9, 0)
-    with pytest.raises(SirError, match="too big"):
+    with _raises(SirError, match="too big"):
         oop.call_method(z, "[]=", 1 << 40, 0)
 
 
 def test_array_index_must_be_an_integer() -> None:
-    with pytest.raises(SirError, match="into Integer"):
+    with _raises(SirError, match="into Integer"):
         oop.call_method([1], "[]", "0")
-    with pytest.raises(SirError, match="into Integer"):
+    with _raises(SirError, match="into Integer"):
         oop.call_method([1], "[]", True)
 
 
@@ -1770,3 +1772,54 @@ def test_hash_index_reads_a_value_or_nil() -> None:
     h: dict[Val, Val] = {"a": 1}
     assert oop.call_method(h, "[]", "a") == 1
     assert oop.call_method(h, "[]", "b") is None
+
+
+class _ExcInfo[ExcT: BaseException]:
+    """Lightweight holder mimicking ``pytest.ExceptionInfo``."""
+
+    value: ExcT
+
+
+@contextmanager
+def _raises[ExcT: BaseException](
+    exc_type: type[ExcT],
+    match: str | None = None,
+) -> Iterator[_ExcInfo[ExcT]]:
+    info: _ExcInfo[ExcT] = _ExcInfo()
+    try:
+        yield info
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        info.value = exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain test function to a ``Suite`` callback with OOP reset."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        oop.reset_oop()
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all sir-runtime-oop tests into a deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("test_") and callable(obj):
+            suite.add(name, _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

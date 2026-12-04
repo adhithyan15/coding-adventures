@@ -56,11 +56,10 @@ class TestRenameTo:
             db.execute("CREATE TABLE t(a INT)")
             db.execute("ALTER TABLE t RENAME TO u")
         # Both should error on the old name; we just verify ours errors.
-        import pytest
-
+        from _harness import raises
         from mini_sqlite.errors import OperationalError
 
-        with pytest.raises(OperationalError):
+        with raises(OperationalError):
             mc.execute("SELECT * FROM t")
 
     def test_indexes_follow_rename(self) -> None:
@@ -150,11 +149,10 @@ class TestDropColumn:
             db.execute("CREATE TABLE t(a INT, b TEXT)")
             db.execute("ALTER TABLE t DROP COLUMN b")
         # Both engines should error on the dropped column.
-        import pytest
-
+        from _harness import raises
         from mini_sqlite.errors import OperationalError
 
-        with pytest.raises(OperationalError):
+        with raises(OperationalError):
             mc.execute("SELECT b FROM t")
 
 
@@ -165,44 +163,40 @@ class TestDropColumn:
 
 class TestErrors:
     def test_drop_unknown_column(self) -> None:
-        import pytest
-
+        from _harness import raises
         from mini_sqlite.errors import OperationalError
 
         mc = mini_sqlite.connect(":memory:")
         mc.execute("CREATE TABLE t(a INT, b TEXT)")
-        with pytest.raises(OperationalError):
+        with raises(OperationalError):
             mc.execute("ALTER TABLE t DROP COLUMN ghost")
 
     def test_drop_only_column(self) -> None:
         # SQLite doesn't allow dropping the only column.
-        import pytest
-
+        from _harness import raises
         from mini_sqlite.errors import IntegrityError
 
         mc = mini_sqlite.connect(":memory:")
         mc.execute("CREATE TABLE t(a INT)")
-        with pytest.raises(IntegrityError):
+        with raises(IntegrityError):
             mc.execute("ALTER TABLE t DROP COLUMN a")
 
     def test_drop_pk_column(self) -> None:
         # SQLite doesn't allow dropping a PRIMARY KEY column.
-        import pytest
-
+        from _harness import raises
         from mini_sqlite.errors import IntegrityError
 
         mc = mini_sqlite.connect(":memory:")
         mc.execute("CREATE TABLE t(id INTEGER PRIMARY KEY, val TEXT)")
-        with pytest.raises(IntegrityError):
+        with raises(IntegrityError):
             mc.execute("ALTER TABLE t DROP COLUMN id")
 
     def test_rename_unknown_table(self) -> None:
-        import pytest
-
+        from _harness import raises
         from mini_sqlite.errors import OperationalError
 
         mc = mini_sqlite.connect(":memory:")
-        with pytest.raises(OperationalError):
+        with raises(OperationalError):
             mc.execute("ALTER TABLE ghost RENAME TO whatever")
 
 

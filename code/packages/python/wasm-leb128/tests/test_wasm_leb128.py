@@ -16,7 +16,12 @@ These tests cover all 11 required cases:
 
 from __future__ import annotations
 
-import pytest
+import re
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
+from typing import Any
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from wasm_leb128 import (
     LEB128Error,
@@ -26,6 +31,40 @@ from wasm_leb128 import (
     encode_signed,
     encode_unsigned,
 )
+
+
+class _ExcInfo:
+    def __init__(self) -> None:
+        self.value: BaseException | None = None
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[_ExcInfo]:
+    info = _ExcInfo()
+    try:
+        yield info
+    except exc_type as exc:
+        info.value = exc
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _parametrize(
+    argnames: str | Sequence[str],
+    argvalues: Sequence[Any],
+) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+    def _decorator(fn: Callable[..., Any]) -> Callable[..., Any]:
+        fn._parametrize = (argnames, list(argvalues))  # type: ignore[attr-defined]
+        return fn
+
+    return _decorator
 
 
 # ---------------------------------------------------------------------------
@@ -338,14 +377,14 @@ class TestRoundTrip:
         -1000,
     ]
 
-    @pytest.mark.parametrize("value", UNSIGNED_VALUES)
+    @_parametrize("value", UNSIGNED_VALUES)
     def test_unsigned_round_trip(self, value: int) -> None:
         encoded = encode_unsigned(value)
         decoded, consumed = decode_unsigned(encoded)
         assert decoded == value, f"Round-trip failed for {value}: encoded={list(encoded)}"
         assert consumed == len(encoded)
 
-    @pytest.mark.parametrize("value", SIGNED_VALUES)
+    @_parametrize("value", SIGNED_VALUES)
     def test_signed_round_trip(self, value: int) -> None:
         encoded = encode_signed(value)
         decoded, consumed = decode_signed(encoded)
@@ -371,7 +410,7 @@ class TestUnterminated:
     """
 
     def test_unterminated_two_bytes(self) -> None:
-        with pytest.raises(LEB128Error) as exc_info:
+        with _raises(LEB128Error) as exc_info:
             decode_unsigned(bytes([0x80, 0x80]))
         err = exc_info.value
         assert err.offset == 0
@@ -379,23 +418,23 @@ class TestUnterminated:
 
     def test_unterminated_one_byte(self) -> None:
         # A single byte with continuation bit set but nothing following.
-        with pytest.raises(LEB128Error) as exc_info:
+        with _raises(LEB128Error) as exc_info:
             decode_unsigned(bytes([0x80]))
         assert exc_info.value.offset == 0
 
     def test_unterminated_empty(self) -> None:
         # Empty input at offset 0 → error immediately.
-        with pytest.raises(LEB128Error):
+        with _raises(LEB128Error):
             decode_unsigned(bytes([]))
 
     def test_unterminated_signed_two_bytes(self) -> None:
-        with pytest.raises(LEB128Error) as exc_info:
+        with _raises(LEB128Error) as exc_info:
             decode_signed(bytes([0x80, 0x80]))
         assert exc_info.value.offset == 0
 
     def test_unterminated_at_nonzero_offset(self) -> None:
         # Extra good byte at offset 0, then unterminated at offset 1.
-        with pytest.raises(LEB128Error) as exc_info:
+        with _raises(LEB128Error) as exc_info:
             decode_unsigned(bytes([0x01, 0x80, 0x80]), offset=1)
         # The error offset should be where decoding started (offset=1).
         assert exc_info.value.offset == 1
@@ -404,7 +443,7 @@ class TestUnterminated:
         """LEB128Error must have both message and offset attributes."""
         try:
             decode_unsigned(bytes([0x80, 0x80]))
-            pytest.fail("Expected LEB128Error was not raised")
+            raise AssertionError("Expected LEB128Error was not raised")
         except LEB128Error as e:
             assert isinstance(e.message, str)
             assert isinstance(e.offset, int)
@@ -412,7 +451,7 @@ class TestUnterminated:
 
     def test_leb128_error_is_exception(self) -> None:
         """LEB128Error must be catchable as a plain Exception."""
-        with pytest.raises(Exception):  # noqa: B017
+        with _raises(Exception):  # noqa: B017
             decode_unsigned(bytes([0x80, 0x80]))
 
 
@@ -456,7 +495,7 @@ class TestNonZeroOffset:
 
     def test_offset_past_end_raises(self) -> None:
         data = bytes([0x03])
-        with pytest.raises(LEB128Error):
+        with _raises(LEB128Error):
             decode_unsigned(data, offset=5)
 
     def test_multi_byte_at_offset(self) -> None:
@@ -484,7 +523,7 @@ class TestSignedNegativeValues:
         -128  → [0x80, 0x7F]
     """
 
-    @pytest.mark.parametrize(
+    @_parametrize(
         ("value", "expected"),
         [
             (-1, [0x7F]),
@@ -498,7 +537,7 @@ class TestSignedNegativeValues:
     def test_encode_specific_negatives(self, value: int, expected: list[int]) -> None:
         assert list(encode_signed(value)) == expected
 
-    @pytest.mark.parametrize(
+    @_parametrize(
         ("encoded", "expected_value"),
         [
             ([0x7F], -1),
@@ -525,10 +564,10 @@ class TestSignedNegativeValues:
 
     def test_encode_unsigned_rejects_negative(self) -> None:
         """encode_unsigned must reject negative values with ValueError."""
-        with pytest.raises(ValueError, match="non-negative"):
+        with _raises(ValueError, match="non-negative"):
             encode_unsigned(-1)
 
-    @pytest.mark.parametrize("value", [-1, -2, -64, -128, -2147483648])
+    @_parametrize("value", [-1, -2, -64, -128, -2147483648])
     def test_signed_round_trip_negatives(self, value: int) -> None:
         encoded = encode_signed(value)
         decoded, consumed = decode_signed(encoded)
@@ -599,3 +638,57 @@ class TestEdgeCases:
         value, consumed = decode_unsigned(bytes([0x03, 0xFF, 0xFF]))
         assert value == 3
         assert consumed == 1  # only 1 byte consumed
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all wasm-leb128 tests into a deterministic ``Suite``."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("Test") and isinstance(obj, type):
+            for method_name, member in obj.__dict__.items():
+                if not (method_name.startswith("test_") and callable(member)):
+                    continue
+                param = getattr(member, "_parametrize", None)
+                if param is None:
+
+                    def _call(cls: type[Any] = obj, m: str = method_name) -> None:
+                        getattr(cls(), m)()
+
+                    suite.add(f"{obj.__name__}.{method_name}", _wrap(_call))
+                else:
+                    argnames, cases = param
+                    multi = isinstance(argnames, (tuple, list)) or (
+                        isinstance(argnames, str) and "," in argnames
+                    )
+                    for idx, case in enumerate(cases):
+                        args = tuple(case) if multi else (case,)
+
+                        def _call_p(
+                            cls: type[Any] = obj,
+                            m: str = method_name,
+                            a: tuple[Any, ...] = args,
+                        ) -> None:
+                            getattr(cls(), m)(*a)
+
+                        suite.add(
+                            f"{obj.__name__}.{method_name}-{idx}",
+                            _wrap(_call_p),
+                        )
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

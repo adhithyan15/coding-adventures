@@ -4,8 +4,7 @@ Covers: reset, load, step, execute, get_state,
         set_input_port, get_output_port, halted behaviour.
 """
 
-import pytest
-
+from _harness import raises
 from z80_simulator import Z80Simulator, Z80State
 
 # ── Construction ──────────────────────────────────────────────────────────────
@@ -106,7 +105,7 @@ class TestLoad:
 
     def test_load_invalid_origin(self):
         sim = Z80Simulator()
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             sim.load(bytes([0x76]), origin=0x10000)
 
     def test_load_clears_halted(self):
@@ -131,7 +130,7 @@ class TestStep:
     def test_step_raises_when_halted(self):
         sim = Z80Simulator()
         sim.execute(bytes([0x76]))
-        with pytest.raises(RuntimeError):
+        with raises(RuntimeError):
             sim.step()
 
     def test_step_returns_step_trace(self):
@@ -194,7 +193,7 @@ class TestGetState:
     def test_state_is_frozen(self):
         sim = Z80Simulator()
         s = sim.get_state()
-        with pytest.raises(Exception):   # frozen dataclass raises FrozenInstanceError
+        with raises(Exception):   # frozen dataclass raises FrozenInstanceError
             s.a = 99  # type: ignore[misc]
 
     def test_state_memory_is_tuple(self):
@@ -219,17 +218,17 @@ class TestIOPorts:
 
     def test_port_out_of_range_raises(self):
         sim = Z80Simulator()
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             sim.set_input_port(256, 0)
 
     def test_port_value_out_of_range_raises(self):
         sim = Z80Simulator()
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             sim.set_input_port(0, 256)
 
     def test_get_output_port_out_of_range(self):
         sim = Z80Simulator()
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             sim.get_output_port(256)
 
 

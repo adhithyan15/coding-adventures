@@ -1,5 +1,7 @@
 # ADJ91 — byte provenance on the adversarial reader itself (grounded adversarial read)
 
+> **Item text removed 2026-12** because the source dataset's terms do not permit redistribution; re-fetch by ID from the official release to reproduce. Removed here: raw per-item run files and item/gold text. Aggregates, analysis code and our own findings are kept. See `code/specs/data/BENCHMARK-CONTENT-POLICY.md`. Scripts that need the removed files read them from the directory named by an environment variable (`ADJ99_EXTERNAL_DIR` / `E2_EXTERNAL_DIR`) and exit with a clear message when it is absent.
+
 The recursion the framework had left open: the support-auditor was held to a *lower* standard than
 the solver. It could assert "fact X is unsupported because Y" with **Y ungrounded** — which is how
 it destabilized earlier (the ADJ89/Haiku auditor hallucinated "the system is underdetermined / six
@@ -7,7 +9,7 @@ unknowns"). Fix = the same invariant applied to the critic: **every objection mu
 `grounding_quote` from the PROBLEM or the FACTS, and a deterministic provenance filter discards any
 objection whose quote isn't actually present in the bytes.** Same standard for the critic as for
 the solver. Two arms (convergence-gated, ungrounded auditor = ADJ90 baseline, vs grounded auditor),
-Al(OH)₃, N=3 each, on **both** Opus and Haiku. All-model; no hints; answer never shown to solver.
+item E, N=3 each, on **both** Opus and Haiku. All-model; no hints; answer never shown to solver.
 
 ## Result
 | model | ungrounded auditor | grounded auditor | objections filtered as ungrounded |
@@ -19,9 +21,9 @@ Al(OH)₃, N=3 each, on **both** Opus and Haiku. All-model; no hints; answer nev
 model did the grounded auditor emit an ungrounded objection to catch. Two readings, both supported:
 
 - **Opus — no-op (2/3 = 2/3).** The disease wasn't present to begin with: Opus's auditor already
-  cites real quotes, and ADJ90's convergence control had already neutralized the destabilizer (K_w
+  cites real quotes, and ADJ90's convergence control had already neutralized the destabilizer (a standard constant
   as an explicit assumption). Grounding is correct but redundant here. The residual 1/3 failure
-  (sample 3) is a **recall miss** — the auditor never *raised* the `[OH⁻]=10⁻⁷` objection — which
+  (sample 3) is a **recall miss** — the auditor never *raised* the key objection — which
   grounding does not address (grounding governs the *quality* of raised objections, not whether
   they're raised).
 
@@ -50,7 +52,7 @@ objections were the failure mode, and is a no-op on the stronger one (Opus), whe
   need a setup that *produces* ungrounded objections (a weak auditor with no grounding requirement,
   or a problem where the critic is more tempted to over-reach).
 - **The dominant residual failure is now a recall MISS (false negative)** — the auditor failing to
-  raise a real objection (`[OH⁻]=10⁻⁷` on the sample-3 regressions). Grounding addresses false
+  raise a real objection (on the sample-3 regressions). Grounding addresses false
   *positives* (ungrounded objections), not false *negatives*. That's the next, orthogonal lever.
 
 ## Next

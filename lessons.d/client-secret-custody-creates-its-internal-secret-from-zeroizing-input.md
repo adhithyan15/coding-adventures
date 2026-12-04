@@ -1,3 +1,7 @@
+---
+category: Cryptography & security review
+---
+
 # Client-secret custody creates its internal secret from zeroizing input
 
 `ClientSecretCustody::create` accepts `Zeroizing<String>`, not an already

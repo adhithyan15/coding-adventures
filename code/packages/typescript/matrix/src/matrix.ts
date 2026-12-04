@@ -55,9 +55,9 @@ export interface MatrixBackend {
 // add a Node-side sibling (`./backends/cpu-rust-napi.ts`) and a
 // package.json `exports` conditional that routes the right one per
 // environment.
-export { CpuMatrixBackend } from "./backends/cpu-pure-ts";
+export { CpuMatrixBackend } from "./backends/cpu-pure-ts.js";
 
-import { CpuMatrixBackend as CpuMatrixBackendImpl } from "./backends/cpu-pure-ts";
+import { CpuMatrixBackend as CpuMatrixBackendImpl } from "./backends/cpu-pure-ts.js";
 
 const CPU_MATRIX_BACKEND = new CpuMatrixBackendImpl();
 let activeMatrixBackend: MatrixBackend = CPU_MATRIX_BACKEND;

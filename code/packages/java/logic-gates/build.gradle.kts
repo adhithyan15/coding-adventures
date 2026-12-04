@@ -17,24 +17,38 @@ tasks.withType<JavaCompile> {
     sourceCompatibility = "21"
     targetCompatibility = "21"
     options.release.set(21)
+    options.encoding = "UTF-8"
 }
 
 dependencies {
-    testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testImplementation("com.codingadventures:test-bootstrap:0.5.0")
 }
 
 jacoco {
     toolVersion = "0.8.12"
 }
 
+val runTests = tasks.register<JavaExec>("runTests") {
+    group = "verification"
+    description = "Runs the test-bootstrap L0 suite."
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.codingadventures.logicgates.LogicGatesTest")
+    outputs.upToDateWhen { false }
+    finalizedBy(tasks.jacocoTestReport)
+}
+
+jacoco.applyTo(runTests.get())
+
 tasks.test {
-    useJUnitPlatform()
+    enabled = false
+    dependsOn(runTests)
     finalizedBy(tasks.jacocoTestReport)
 }
 
 tasks.jacocoTestReport {
-    dependsOn(tasks.test)
+    dependsOn(runTests)
+    executionData.setFrom(runTests.get().extensions.getByType<JacocoTaskExtension>().destinationFile)
     reports {
         xml.required = true
         html.required = true
@@ -47,6 +61,7 @@ tasks.jacocoTestReport {
 // BUILD command (`gradle test`) fails if coverage drops.
 tasks.jacocoTestCoverageVerification {
     dependsOn(tasks.jacocoTestReport)
+    executionData.setFrom(runTests.get().extensions.getByType<JacocoTaskExtension>().destinationFile)
     violationRules {
         rule {
             limit {
