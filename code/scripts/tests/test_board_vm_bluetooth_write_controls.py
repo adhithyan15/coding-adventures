@@ -361,11 +361,13 @@ class SelectedOfflineMetadataTests(unittest.TestCase):
             subprocess.run([git, "add", "code/packages/rust/board-vm-client/Cargo.toml"], cwd=root, check=True)
             subprocess.run([git, "commit", "-qm", "external dependency fixture"], cwd=root, check=True)
             bad_commit = subprocess.check_output([git, "rev-parse", "HEAD"], cwd=root, text=True).strip()
-            with (mock.patch.object(gate, "_GIT_PATH", Path(git)),
-                  mock.patch.object(gate, "_GIT_SHA256", gate._hash_file(Path(git).resolve())),
-                  mock.patch.object(gate, "_CARGO_HOME", home)):
-                with self.assertRaisesRegex(RuntimeError, "non-local dependency"):
-                    gate._git_candidate_package_paths(root, bad_commit)
+            with (
+                mock.patch.object(gate, "_GIT_PATH", Path(git)),
+                mock.patch.object(gate, "_GIT_SHA256", gate._hash_file(Path(git).resolve())),
+                mock.patch.object(gate, "_CARGO_HOME", home),
+                self.assertRaisesRegex(RuntimeError, "non-local dependency"),
+            ):
+                gate._git_candidate_package_paths(root, bad_commit)
             (package / "Cargo.toml").write_text(original_manifest, encoding="utf-8")
             (dependency / "Cargo.toml").write_text(original_dependency_manifest, encoding="utf-8")
             subprocess.run([git, "add", "code/packages/rust/board-vm-client/Cargo.toml"], cwd=root, check=True)
@@ -376,11 +378,13 @@ class SelectedOfflineMetadataTests(unittest.TestCase):
             subprocess.run([git, "add", "rust-toolchain/child"], cwd=root, check=True)
             subprocess.run([git, "commit", "-qm", "add unsupported toolchain directory"], cwd=root, check=True)
             directory_commit = subprocess.check_output([git, "rev-parse", "HEAD"], cwd=root, text=True).strip()
-            with (mock.patch.object(gate, "_GIT_PATH", Path(git)),
-                  mock.patch.object(gate, "_GIT_SHA256", gate._hash_file(Path(git).resolve())),
-                  mock.patch.object(gate, "_CARGO_HOME", home)):
-                with self.assertRaisesRegex(RuntimeError, "outside the declared BLE build-input set"):
-                    gate._git_source_inputs(root, directory_commit, Path(temp) / "unsupported-tree")
+            with (
+                mock.patch.object(gate, "_GIT_PATH", Path(git)),
+                mock.patch.object(gate, "_GIT_SHA256", gate._hash_file(Path(git).resolve())),
+                mock.patch.object(gate, "_CARGO_HOME", home),
+                self.assertRaisesRegex(RuntimeError, "outside the declared BLE build-input set"),
+            ):
+                gate._git_source_inputs(root, directory_commit, Path(temp) / "unsupported-tree")
 
 
 class HermeticEnvironmentTests(unittest.TestCase):
@@ -545,19 +549,23 @@ class HermeticEnvironmentTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "not an exact admitted input"):
                     gate._cargo_config_inventory(cwd, home)
             local.unlink()
-            with self.assertRaisesRegex(RuntimeError, "cwd config presence/hash drift"):
-                with mock.patch.object(gate, "_APPROVED_CARGO_CONFIGS", {str(cwd): {".cargo/config.toml": digest}}):
-                    gate._cargo_config_inventory(cwd, home)
+            with (
+                self.assertRaisesRegex(RuntimeError, "cwd config presence/hash drift"),
+                mock.patch.object(gate, "_APPROVED_CARGO_CONFIGS", {str(cwd): {".cargo/config.toml": digest}}),
+            ):
+                gate._cargo_config_inventory(cwd, home)
             home_config = home / "config.toml"
             home_config.write_text("[term]\ncolor = \"never\"\n", encoding="utf-8")
             with self.assertRaisesRegex(RuntimeError, "private Cargo home must contain no config"):
                 gate._cargo_config_inventory(cwd, home)
             home_config.unlink()
             local.write_text("[net]\noffline = true\n", encoding="utf-8")
-            with mock.patch.object(gate, "_hash_file", side_effect=PermissionError("denied")):
-                with self.assertRaisesRegex(RuntimeError, "could not read existing Cargo config"):
-                    with mock.patch.object(gate, "_APPROVED_CARGO_CONFIGS", {str(cwd): {".cargo/config.toml": digest}}):
-                        gate._cargo_config_inventory(cwd, home)
+            with (
+                mock.patch.object(gate, "_hash_file", side_effect=PermissionError("denied")),
+                self.assertRaisesRegex(RuntimeError, "could not read existing Cargo config"),
+                mock.patch.object(gate, "_APPROVED_CARGO_CONFIGS", {str(cwd): {".cargo/config.toml": digest}}),
+            ):
+                gate._cargo_config_inventory(cwd, home)
 
     def test_cargo_config_refusal_is_durable_and_precedes_command_launch(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
@@ -839,21 +847,29 @@ class DeadlineControlTests(unittest.TestCase):
                 path, reported_id = _artifact_path(json.dumps(event), target, package_id, expected_target)
             self.assertEqual(path, executable.resolve())
             self.assertEqual(reported_id, package_id)
-            with self.assertRaises(RuntimeError):
-                with mock.patch.object(gate, "_RESOLVED_HOST", "aarch64-apple-darwin"):
-                    _artifact_path(json.dumps(event) + "\n" + json.dumps(event), target, package_id, expected_target)
+            with (
+                self.assertRaises(RuntimeError),
+                mock.patch.object(gate, "_RESOLVED_HOST", "aarch64-apple-darwin"),
+            ):
+                _artifact_path(json.dumps(event) + "\n" + json.dumps(event), target, package_id, expected_target)
             outside = dict(event, executable=str(Path(temp) / "outside"))
-            with self.assertRaises(RuntimeError):
-                with mock.patch.object(gate, "_RESOLVED_HOST", "aarch64-apple-darwin"):
-                    _artifact_path(json.dumps(outside), target, package_id, expected_target)
+            with (
+                self.assertRaises(RuntimeError),
+                mock.patch.object(gate, "_RESOLVED_HOST", "aarch64-apple-darwin"),
+            ):
+                _artifact_path(json.dumps(outside), target, package_id, expected_target)
             wrong_package = dict(event, package_id="path+file:///copy#0.2.0")
-            with self.assertRaises(RuntimeError):
-                with mock.patch.object(gate, "_RESOLVED_HOST", "aarch64-apple-darwin"):
-                    _artifact_path(json.dumps(wrong_package), target, package_id, expected_target)
+            with (
+                self.assertRaises(RuntimeError),
+                mock.patch.object(gate, "_RESOLVED_HOST", "aarch64-apple-darwin"),
+            ):
+                _artifact_path(json.dumps(wrong_package), target, package_id, expected_target)
             wrong_feature = dict(event, features=[])
-            with self.assertRaises(RuntimeError):
-                with mock.patch.object(gate, "_RESOLVED_HOST", "aarch64-apple-darwin"):
-                    _artifact_path(json.dumps(wrong_feature), target, package_id, expected_target)
+            with (
+                self.assertRaises(RuntimeError),
+                mock.patch.object(gate, "_RESOLVED_HOST", "aarch64-apple-darwin"),
+            ):
+                _artifact_path(json.dumps(wrong_feature), target, package_id, expected_target)
 
 
 if __name__ == "__main__":

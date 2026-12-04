@@ -111,7 +111,7 @@ def _select_executables(repo: Path) -> dict[str, dict[str, str]]:
         try:
             result = subprocess.run(
                 [str(rustup), *args], cwd=_RUSTUP_HOME, env=rustup_env,
-                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                stdin=subprocess.DEVNULL, capture_output=True,
                 timeout=20, check=False,
             )
         except (OSError, subprocess.TimeoutExpired) as error:
@@ -174,8 +174,8 @@ def _admit_supervisor(repo: Path, commit: str) -> dict[str, str]:
         try:
             completed = subprocess.run(
                 [str(_GIT_PATH), *args], cwd=repo, env=env,
-                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE, timeout=20, check=False,
+                stdin=subprocess.DEVNULL, capture_output=True,
+                timeout=20, check=False,
             )
         except (OSError, subprocess.TimeoutExpired) as error:
             raise RuntimeError(f"pinned Git admission command failed: {error}") from error
@@ -198,16 +198,17 @@ def _admit_supervisor(repo: Path, commit: str) -> dict[str, str]:
     # record the content digest so receipts remain useful outside this repo.
     expected_object = subprocess.run(
         [str(_GIT_PATH), "hash-object", "--stdin"], cwd=repo, env=env,
-        input=source, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        input=source, capture_output=True,
         timeout=20, check=False,
     )
     if expected_object.returncode != 0 or expected_object.stdout.decode().strip() != blob:
         raise RuntimeError("supervisor bytes do not match the pinned Git object ID")
     namespace: dict[str, Any] = {"__name__": "warrant_negctl_admitted", "__file__": relative}
-    exec(compile(source, relative, "exec"), namespace)
+    # The source bytes are verified against the pinned Git blob before execution.
+    exec(compile(source, relative, "exec"), namespace)  # noqa: S102
     run_command = namespace.get("run_command")
     if not callable(run_command):
-        raise RuntimeError("admitted supervisor does not export run_command")
+        raise RuntimeError("admitted supervisor does not export run_command")  # noqa: TRY004
     _SUPERVISOR_RUN_COMMAND = run_command
     return {"commit": commit, "path": relative, "mode": mode, "blob": blob,
             "sha256": _sha256(source), "bytes": str(len(source))}
@@ -236,7 +237,7 @@ def _git_raw(repo: Path, args: list[str], input_bytes: bytes | None = None) -> b
         completed = subprocess.run(
             [str(_GIT_PATH), *args], cwd=repo, env=_git_environment(repo),
             input=input_bytes, stdin=subprocess.DEVNULL if input_bytes is None else None,
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30, check=False,
+            capture_output=True, timeout=30, check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as error:
         raise RuntimeError(f"pinned Git object command failed: {error}") from error
@@ -303,7 +304,7 @@ def _git_candidate_package_paths(repo: Path, commit: str) -> list[str]:
         document = tomllib.loads(manifest_bytes.decode("utf-8"))
         package = document.get("package")
         if not isinstance(package, dict) or not isinstance(package.get("name"), str) or not isinstance(package.get("version"), str):
-            raise RuntimeError(f"pinned local Cargo manifest lacks identity: {manifest_path}")
+            raise RuntimeError(f"pinned local Cargo manifest lacks identity: {manifest_path}")  # noqa: TRY004
         identity = (package["name"], package["version"])
         prior_path = identities.get(identity)
         if prior_path is not None and prior_path != package_path:
@@ -729,7 +730,7 @@ def _prepare_apple_toolchain() -> dict[str, str]:
     minimal_env = {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C"}
     selected = subprocess.run(
         ["/usr/bin/xcode-select", "-p"], env=minimal_env,
-        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        stdin=subprocess.DEVNULL, capture_output=True,
         timeout=20, check=False,
     )
     if selected.returncode != 0:
@@ -745,7 +746,7 @@ def _prepare_apple_toolchain() -> dict[str, str]:
     tool_env = minimal_env | {"PATH": controlled_path, "DEVELOPER_DIR": str(developer)}
     resolved_sdk = subprocess.run(
         [str(xcrun), "--sdk", "macosx", "--show-sdk-path"], env=tool_env,
-        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        stdin=subprocess.DEVNULL, capture_output=True,
         timeout=20, check=False,
     )
     if resolved_sdk.returncode != 0:
@@ -758,7 +759,7 @@ def _prepare_apple_toolchain() -> dict[str, str]:
         raise RuntimeError(f"selected Apple SDK root is not a directory: {sdk}")
     clang_result = subprocess.run(
         [str(xcrun), "--sdk", "macosx", "--find", "clang"], env=tool_env,
-        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        stdin=subprocess.DEVNULL, capture_output=True,
         timeout=20, check=False,
     )
     if clang_result.returncode != 0:
@@ -1409,7 +1410,7 @@ def _refresh_copy_manifest(copy_info: dict[str, Any]) -> None:
 
 
 def _run_gate(repo: Path, receipt_dir: Path, temp_root: Path) -> dict[str, Any]:
-    global _CARGO_HOME, _RESOLVED_HOST, _FILTER_TARGET, _APPROVED_CARGO_CONFIGS
+    global _CARGO_HOME, _RESOLVED_HOST, _FILTER_TARGET
     rust_root = repo / RUST_ROOT_REL
     _CARGO_HOME = receipt_dir / "cargo-home"
     _CARGO_HOME.mkdir(parents=True, exist_ok=False)
@@ -1419,7 +1420,7 @@ def _run_gate(repo: Path, receipt_dir: Path, temp_root: Path) -> dict[str, Any]:
     # Pin the candidate before admitting the supervisor's source bytes.
     head_run = subprocess.run(
         [str(_GIT_PATH), "rev-parse", "HEAD"], cwd=repo, env=_git_environment(repo),
-        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        stdin=subprocess.DEVNULL, capture_output=True,
         timeout=20, check=False,
     )
     if head_run.returncode != 0:
