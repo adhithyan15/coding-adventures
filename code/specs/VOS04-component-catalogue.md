@@ -1289,8 +1289,8 @@ and its components still pass the no-reparse identity checks; missing or unsafe
 facts report `false`. The entry is refused in either case, and this boolean does
 not grant a permit or change the PATH-only D214 allowance. The 1 MiB continued-
 entry resolver fixture is also rooted at its own synthetic Git marker and
-asserts the exact existing line/byte-cap refusal while retaining the same
-five-package full-resolution call and one-second bound.
+asserts the exact subject manifest and existing line/byte-cap refusal while
+retaining the same five-package full-resolution call and one-second bound.
 
 **Refusal-only process-image query status (VOS-D209).** In the existing bounded
 Job-member refusal diagnostic, report a closed `image_status` separately from

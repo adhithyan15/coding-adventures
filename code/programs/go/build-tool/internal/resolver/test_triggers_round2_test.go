@@ -282,11 +282,14 @@ func TestSecurityRound2LongContinuedEntriesAreRefusedQuickly(t *testing.T) {
 		body.WriteString("\"a\",\n")
 	}
 	body.WriteString("] }\n")
+	fixtureStarted := time.Now()
 	packages := devDepWorldWith(t, body.String(), gitMarker)
+	fixtureElapsed := time.Since(fixtureStarted)
 	start := time.Now()
 	_, _, err := ResolveWithTestTriggers(packages)
 	elapsed := time.Since(start)
-	wantLongEntryCapRefusal(t, err)
+	t.Logf("1 MiB fixture setup=%v; full resolution=%v", fixtureElapsed, elapsed)
+	wantLongEntryCapRefusal(t, err, filepath.Join(packages[len(packages)-1].Path, "Cargo.toml"))
 	if elapsed > time.Second {
 		t.Fatalf("full resolution of the 1 MiB continued entry took %v", elapsed)
 	}
@@ -298,15 +301,19 @@ func TestSecurityRound2LongContinuedEntriesAreRefusedQuickly(t *testing.T) {
 		lines.WriteString("\"a\",\n")
 	}
 	lines.WriteString("] }\n")
-	_, _, err = ResolveWithTestTriggers(devDepWorldWith(t, lines.String(), gitMarker))
-	wantLongEntryCapRefusal(t, err)
+	packages = devDepWorldWith(t, lines.String(), gitMarker)
+	_, _, err = ResolveWithTestTriggers(packages)
+	wantLongEntryCapRefusal(t, err, filepath.Join(packages[len(packages)-1].Path, "Cargo.toml"))
 }
 
-func wantLongEntryCapRefusal(t *testing.T, err error) {
+func wantLongEntryCapRefusal(t *testing.T, err error, wantManifestPath string) {
 	t.Helper()
 	var manifestErr *CargoManifestError
 	if !errors.As(err, &manifestErr) {
 		t.Fatalf("want *CargoManifestError for the continued-entry cap, got %v", err)
+	}
+	if manifestErr.Path != wantManifestPath {
+		t.Fatalf("cap refusal names %q, want subject manifest %q", manifestErr.Path, wantManifestPath)
 	}
 	wantReason := fmt.Sprintf(
 		"line 6: one dependency entry spans more than %d lines or %d bytes",
