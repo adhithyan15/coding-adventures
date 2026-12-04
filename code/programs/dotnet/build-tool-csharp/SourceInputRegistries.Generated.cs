@@ -1120,7 +1120,6 @@ internal static class SourceInputRegistryProjection
           "code/packages/python/ca-capability-analyzer",
           "code/packages/python/clock",
           "code/packages/python/clr-simulator",
-          "code/packages/python/cpu-simulator",
           "code/packages/python/daw-envelope-lfo",
           "code/packages/python/daw-eq-dynamics",
           "code/packages/python/daw-mixer",
@@ -1160,7 +1159,6 @@ internal static class SourceInputRegistryProjection
           "code/packages/python/synth-subtractive",
           "code/packages/python/test-bootstrap",
           "code/packages/python/tree-set-native",
-          "code/packages/python/vendor-api-simulators",
           "code/packages/python/virtual-machine",
           "code/packages/python/wasm-simulator"
         ],

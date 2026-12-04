@@ -313,6 +313,17 @@ func warmThreads() {
 // RunInit is `kiln sandbox-init ...`: PID 1 of the new namespaces.  It prepares
 // the sandbox and execs the step.  It returns only on failure.
 func RunInit(args []string, stderr io.Writer) int {
+	return runInitCommand(args, stderr, false)
+}
+
+// RunNativeInit is the private native route. Its only behavioral addition is
+// the explicit gate parsed by ParseNativeInitArgs; the legacy route keeps the
+// gate absent and follows its prior setup sequence.
+func RunNativeInit(args []string, stderr io.Writer) int {
+	return runInitCommand(args, stderr, true)
+}
+
+func runInitCommand(args []string, stderr io.Writer, native bool) int {
 	// Every setup step is made on this thread, the thread-group leader, before
 	// any other goroutine starts: the final exec must come from the leader.
 	runtime.LockOSThread()
@@ -321,7 +332,13 @@ func RunInit(args []string, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "kiln sandbox-init: %v\n", err)
 		return ExitFailure
 	}
-	ia, err := ParseInitArgs(args)
+	var ia *InitArgs
+	var err error
+	if native {
+		ia, err = ParseNativeInitArgs(args)
+	} else {
+		ia, err = ParseInitArgs(args)
+	}
 	if err != nil {
 		return fail(err)
 	}
@@ -338,6 +355,11 @@ func RunInit(args []string, stderr io.Writer) int {
 	// no parent to signal this process.  The liveness pipe says so.
 	if err := checkRootAlive(); err != nil {
 		return fail(err)
+	}
+	if native {
+		if err := waitNativeInitGate(ia.NativeGateFD, ia.NativeReadyFD); err != nil {
+			return fail(err)
+		}
 	}
 	// A crashing step must never invoke the host's core_pattern handler.  A
 	// limit of 0 would not stop a piped handler (a pipe ignores the limit);

@@ -40,6 +40,40 @@ func makeNativePackage(t *testing.T, build string) string {
 
 func sourceForTest(root string) source.Source { return source.NewFolder(root) }
 
+func TestNativeNestedBoundaryMatchesExactAncestors(t *testing.T) {
+	boundaries := map[string]bool{"nested": true, "other/deep": true}
+	for _, tc := range []struct {
+		name string
+		want bool
+	}{
+		{"nested", true},
+		{"nested/file.txt", true},
+		{"nested/deep/file.txt", true},
+		{"nested//file.txt", true},
+		{"nested/../outside.txt", true}, // preserve prefix semantics, never clean paths here
+		{"nested-neighbor/file.txt", false},
+		{"other/deep", true},
+		{"other/deep/file.txt", true},
+		{"other/deeper/file.txt", false},
+		{"other", false},
+		{"input.txt", false},
+		{"", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := nativeNestedPackageContains(tc.name, boundaries); got != tc.want {
+				t.Fatalf("nested boundary for %q = %v, want %v", tc.name, got, tc.want)
+			}
+		})
+	}
+	if nativeNestedPackageContains("nested/file.txt", nil) {
+		t.Fatal("nil boundary map excluded a file")
+	}
+	// The old scan used map keys, not values. Retain that membership contract.
+	if !nativeNestedPackageContains("nested/file.txt", map[string]bool{"nested": false}) {
+		t.Fatal("boundary membership depended on its map value")
+	}
+}
+
 func TestNativePlanParsesStructuralActions(t *testing.T) {
 	build := `# hello
 kiln 1
