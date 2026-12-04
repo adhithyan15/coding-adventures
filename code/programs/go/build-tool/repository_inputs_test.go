@@ -235,6 +235,7 @@ func TestGameInputFrameV1SelectsRustAndTypeScriptConsumers(t *testing.T) {
 		{Name: "rust/fixed-point", Language: "rust"},
 		{Name: "rust/ca-assurance-report", Language: "rust"},
 		{Name: "rust/warrant-ir", Language: "rust"},
+		{Name: "python/warrant-oracle", Language: "python"},
 		{Name: "typescript/game-input-frame", Language: "typescript"},
 		{Name: "typescript/board-vm-client", Language: "typescript"},
 	}
