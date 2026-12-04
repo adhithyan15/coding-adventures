@@ -8,6 +8,17 @@ import (
 	"testing"
 )
 
+func TestCompareOriginKeysPrioritizesAcquisitionTuple(t *testing.T) {
+	left := []findingOriginKey{{present: true, scope: "production", file: "a.go", offset: 10, kind: "connection", action: "connect", target: "z:9", resultOrdinal: 0, helperScope: "z-scope", parameterOrdinal: 4}}
+	right := []findingOriginKey{{present: true, scope: "production", file: "a.go", offset: 10, kind: "connection", action: "listen", target: "a:1", resultOrdinal: 0, helperScope: "a-scope", parameterOrdinal: 0}}
+	if got := compareOriginKeys(left, right); got >= 0 {
+		t.Fatalf("acquisition action must order before ancillary helper identity: %d", got)
+	}
+	if got := compareOriginKeys(nil, left); got >= 0 {
+		t.Fatalf("empty origin tuple must sort before present tuple: %d", got)
+	}
+}
+
 func TestAnalyzeSourceScopeOrdersDistinctSameLineEventsAcrossCodes(t *testing.T) {
 	source := "package fixture\nimport (\"os\"; \"unsafe\")\nfunc f(){ _, _ = os.ReadFile(\"a\"), os.ReadFile(\"b\"); _ = unsafe.Pointer(nil) }\n"
 	fset := token.NewFileSet()

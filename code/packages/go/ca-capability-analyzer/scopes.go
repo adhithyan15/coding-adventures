@@ -666,7 +666,7 @@ func dedupeDetections(items []DetectedCapability) []DetectedCapability {
 	seen := make(map[string]bool, len(items))
 	out := make([]DetectedCapability, 0, len(items))
 	for _, item := range items {
-		key := fmt.Sprintf("%d\x00%s\x00%d\x00%s\x00%s\x00%#v", item.scopeOrder, normalizedFindingPath(item.File), item.sourceOffset, item.Capability, item.Evidence, item.orderToken)
+		key := fmt.Sprintf("%d\x00%s\x00%d\x00%s\x00%s\x00%#v\x00%d", item.scopeOrder, normalizedFindingPath(item.File), item.sourceOffset, item.Capability, item.Evidence, item.orderToken, item.orderOrdinal)
 		if !seen[key] {
 			seen[key] = true
 			out = append(out, item)
@@ -693,7 +693,10 @@ func sortDetectedCapabilities(items []DetectedCapability) {
 		if a.Evidence != b.Evidence {
 			return a.Evidence < b.Evidence
 		}
-		return compareOriginKeys(a.orderToken, b.orderToken) < 0
+		if comparison := compareOriginKeys(a.orderToken, b.orderToken); comparison != 0 {
+			return comparison < 0
+		}
+		return a.orderOrdinal < b.orderOrdinal
 	})
 }
 

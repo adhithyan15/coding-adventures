@@ -72,6 +72,26 @@ type findingOriginKey struct {
 	role                                   string
 }
 
+func compareString(left, right string) int {
+	if left < right {
+		return -1
+	}
+	if left > right {
+		return 1
+	}
+	return 0
+}
+
+func compareInt(left, right int) int {
+	if left < right {
+		return -1
+	}
+	if left > right {
+		return 1
+	}
+	return 0
+}
+
 func compareOriginKeys(a, b []findingOriginKey) int {
 	if len(a) == 0 && len(b) != 0 {
 		return -1
@@ -87,116 +107,54 @@ func compareOriginKeys(a, b []findingOriginKey) int {
 			}
 			return 1
 		}
-		if x.scope != y.scope {
-			if x.scope < y.scope {
-				return -1
+		// Compare the complete immutable acquisition token first.
+		for _, pair := range [][2]string{{x.scope, y.scope}, {x.file, y.file}} {
+			if c := compareString(pair[0], pair[1]); c != 0 {
+				return c
 			}
-			return 1
 		}
-		if x.file != y.file {
-			if x.file < y.file {
-				return -1
-			}
-			return 1
+		if c := compareInt(x.offset, y.offset); c != 0 {
+			return c
 		}
-		if x.offset != y.offset {
-			if x.offset < y.offset {
-				return -1
+		for _, pair := range [][2]string{{x.kind, y.kind}, {x.action, y.action}, {x.target, y.target}} {
+			if c := compareString(pair[0], pair[1]); c != 0 {
+				return c
 			}
-			return 1
 		}
-		if x.helperScope != y.helperScope {
-			if x.helperScope < y.helperScope {
-				return -1
-			}
-			return 1
+		if c := compareInt(x.resultOrdinal, y.resultOrdinal); c != 0 {
+			return c
 		}
-		if x.helperPackage != y.helperPackage {
-			if x.helperPackage < y.helperPackage {
-				return -1
-			}
-			return 1
+		// Then the A1 role/ordinal tuple.
+		if c := compareString(x.role, y.role); c != 0 {
+			return c
 		}
-		if x.helperFile != y.helperFile {
-			if x.helperFile < y.helperFile {
-				return -1
-			}
-			return 1
+		if c := compareInt(x.parameterOrdinal, y.parameterOrdinal); c != 0 {
+			return c
 		}
-		if x.helperOffset != y.helperOffset {
-			if x.helperOffset < y.helperOffset {
-				return -1
-			}
-			return 1
+		if c := compareInt(x.helperResultOrdinal, y.helperResultOrdinal); c != 0 {
+			return c
 		}
-		if x.useFile != y.useFile {
-			if x.useFile < y.useFile {
-				return -1
-			}
-			return 1
+		if c := compareInt(x.useOrdinal, y.useOrdinal); c != 0 {
+			return c
 		}
-		if x.useOffset != y.useOffset {
-			if x.useOffset < y.useOffset {
-				return -1
+		// Helper identity and exact use position are deterministic ancillary
+		// tie-breakers after the spec's acquisition and role/ordinal tuple.
+		for _, pair := range [][2]string{{x.helperScope, y.helperScope}, {x.helperPackage, y.helperPackage}, {x.helperFile, y.helperFile}} {
+			if c := compareString(pair[0], pair[1]); c != 0 {
+				return c
 			}
-			return 1
 		}
-		if x.kind != y.kind {
-			if x.kind < y.kind {
-				return -1
-			}
-			return 1
+		if c := compareInt(x.helperOffset, y.helperOffset); c != 0 {
+			return c
 		}
-		if x.action != y.action {
-			if x.action < y.action {
-				return -1
-			}
-			return 1
+		if c := compareString(x.useFile, y.useFile); c != 0 {
+			return c
 		}
-		if x.target != y.target {
-			if x.target < y.target {
-				return -1
-			}
-			return 1
-		}
-		if x.resultOrdinal != y.resultOrdinal {
-			if x.resultOrdinal < y.resultOrdinal {
-				return -1
-			}
-			return 1
-		}
-		if x.parameterOrdinal != y.parameterOrdinal {
-			if x.parameterOrdinal < y.parameterOrdinal {
-				return -1
-			}
-			return 1
-		}
-		if x.helperResultOrdinal != y.helperResultOrdinal {
-			if x.helperResultOrdinal < y.helperResultOrdinal {
-				return -1
-			}
-			return 1
-		}
-		if x.useOrdinal != y.useOrdinal {
-			if x.useOrdinal < y.useOrdinal {
-				return -1
-			}
-			return 1
-		}
-		if x.role != y.role {
-			if x.role < y.role {
-				return -1
-			}
-			return 1
+		if c := compareInt(x.useOffset, y.useOffset); c != 0 {
+			return c
 		}
 	}
-	if len(a) < len(b) {
-		return -1
-	}
-	if len(a) > len(b) {
-		return 1
-	}
-	return 0
+	return compareInt(len(a), len(b))
 }
 
 func orderViolations(items []Violation) {
@@ -211,8 +169,14 @@ func orderViolations(items []Violation) {
 		if a.sourceOffset != b.sourceOffset {
 			return a.sourceOffset < b.sourceOffset
 		}
-		if a.semanticOrder != b.semanticOrder {
-			return a.semanticOrder < b.semanticOrder
+		if a.Code != b.Code {
+			return a.Code < b.Code
+		}
+		if a.semanticPrimary != b.semanticPrimary {
+			return a.semanticPrimary < b.semanticPrimary
+		}
+		if a.semanticSecondary != b.semanticSecondary {
+			return a.semanticSecondary < b.semanticSecondary
 		}
 		if comparison := compareOriginKeys(a.tokenOrder, b.tokenOrder); comparison != 0 {
 			return comparison < 0
@@ -300,13 +264,14 @@ type Violation struct {
 
 	// Message is the full human-readable line, e.g.:
 	//   "lexer.go:42: [CAP001] undeclared capability: fs:read:* (os.ReadFile call)"
-	Message       string
-	scopeOrder    int
-	fileOrder     string
-	sourceOffset  int
-	semanticOrder string
-	tokenOrder    []findingOriginKey
-	ordinalOrder  int
+	Message           string
+	scopeOrder        int
+	fileOrder         string
+	sourceOffset      int
+	semanticPrimary   string
+	semanticSecondary string
+	tokenOrder        []findingOriginKey
+	ordinalOrder      int
 }
 
 // Format returns the violation as a printable string. Identical to Message
@@ -363,13 +328,14 @@ func (r *AnalysisResult) Passed() bool {
 // The fix instruction is embedded so developers can act immediately.
 func newViolationCAP001(d DetectedCapability) Violation {
 	return Violation{
-		Code:          "CAP001",
-		scopeOrder:    d.scopeOrder,
-		fileOrder:     normalizedFindingPath(d.File),
-		sourceOffset:  d.sourceOffset,
-		semanticOrder: "CAP001/" + string(d.Capability) + "/" + d.Evidence,
-		tokenOrder:    d.orderToken,
-		ordinalOrder:  d.orderOrdinal,
+		Code:              "CAP001",
+		scopeOrder:        d.scopeOrder,
+		fileOrder:         normalizedFindingPath(d.File),
+		sourceOffset:      d.sourceOffset,
+		semanticPrimary:   string(d.Capability),
+		semanticSecondary: d.Evidence,
+		tokenOrder:        d.orderToken,
+		ordinalOrder:      d.orderOrdinal,
 		Message: fmt.Sprintf(
 			"%s:%d: [CAP001] undeclared capability: %s (%s) — add to required_capabilities.json and regenerate gen_capabilities.go",
 			d.File, d.Line, d.Capability, d.Evidence,
@@ -394,11 +360,12 @@ func newViolationCAP002Hint(b BannedConstruct, hint string) Violation {
 		message += " — " + hint
 	}
 	return Violation{
-		Code:          "CAP002",
-		Message:       message,
-		scopeOrder:    b.scopeOrder,
-		fileOrder:     normalizedFindingPath(b.File),
-		sourceOffset:  b.sourceOffset,
-		semanticOrder: "CAP002/" + b.Construct + "/" + b.Kind,
+		Code:              "CAP002",
+		Message:           message,
+		scopeOrder:        b.scopeOrder,
+		fileOrder:         normalizedFindingPath(b.File),
+		sourceOffset:      b.sourceOffset,
+		semanticPrimary:   b.Kind,
+		semanticSecondary: b.Construct,
 	}
 }
