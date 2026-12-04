@@ -99,6 +99,18 @@ The package provides a small stateless codec surface equivalent to:
   boundary
 - payload encode/decode for the BVM09 Slice 1 operations
 
+Each payload decoder also has a checked `(byte[], offset, length, Limits)`
+overload; the whole-array convenience overload delegates to it. Slice
+validation rejects null arrays, negative coordinates, and overflowing or
+out-of-range extents before reading or copying. Header-only `bytesConsumed` is
+relative to the supplied slice start and excludes prefix or suffix bytes.
+
+Payload encoders validate their value object and `Limits` before dereferencing
+fields. Numeric fields are range-checked against their declared wire width
+before enum validation, so negative or too-large values produce the Java typed
+range error rather than an unsigned-wrapped enum token. Variable-length output
+must fit the configured payload limit before copying input fields.
+
 Names may follow repository Java style, but the public contract and behavior
 must remain equivalent. The frame wire form is exactly BVM01:
 
@@ -124,6 +136,12 @@ block, missing delimiters, truncated/overflowing ULEB, payload length mismatch,
 bad CRC, invalid UTF-8, invalid booleans, unsupported payload enum/tag values,
 and values outside declared wire ranges using BVM09 categories where
 applicable.
+
+`CapabilityDescriptor.flags` is a structural u16 in this slice. The codec
+preserves all 16 bits during decode and encode, including reserved-bit
+patterns, without assigning meaning to them or declaring them valid for a
+higher-level client. This matches the existing structural Rust codec; semantic
+validation remains with the layer that interprets capability descriptors.
 
 ULEB128 is bounded to the widths required by the field being decoded. A
 non-minimal bounded encoding is accepted when its decoded value fits the
@@ -174,6 +192,8 @@ offset when meaningful. The closed error set covers the BVM09 names:
 `trailing_bytes`, `unsupported_value:<u8>`, and `invalid_bool:<u8>`. Additional
 Java-only argument, limit, and range errors may be distinct typed categories;
 they must not replace a more specific BVM09 category for a corpus row.
+Public encoders reject null value objects and out-of-range numeric fields with
+these typed errors before field-specific enum validation or allocation.
 
 The exception has an explicit `serialVersionUID` and stores only simple
 serializable diagnostic fields (for example enum, offset, and numeric detail).
