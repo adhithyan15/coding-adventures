@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -158,18 +159,15 @@ func TestSwapBetweenObservationAndPinIsRejected(t *testing.T) {
 }
 
 func TestWindowsFrontFailsWithoutCandidateAndUsesOnlyFirstCandidate(t *testing.T) {
-	script := windowsFrontScript(t)
 	systemRoot := os.Getenv("SystemRoot")
-	powershell := filepath.Join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
-	if _, err := os.Stat(powershell); err != nil {
-		powershell = filepath.Join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
-		if _, err := os.Stat(powershell); err != nil {
-			t.Fatalf("native PowerShell front is unavailable: %v", err)
-		}
+	cmdExe := filepath.Join(systemRoot, "System32", "cmd.exe")
+	if _, err := os.Stat(cmdExe); err != nil {
+		t.Fatalf("native cmd front is unavailable: %v", err)
 	}
 	systemPath := filepath.Join(systemRoot, "System32")
 	logPath := filepath.Join(t.TempDir(), "front.log")
-	output, err := runPowerShellFront(powershell, script, systemPath, logPath)
+	front := windowsBuildFront(t)
+	output, err := runWindowsFront(cmdExe, front, systemPath, logPath)
 	if err == nil || exitCode(err) != 1 {
 		t.Fatalf("empty Go discovery result = exit %v output=%q; want exit 1 without output", err, output)
 	}
@@ -191,7 +189,7 @@ func TestWindowsFrontFailsWithoutCandidateAndUsesOnlyFirstCandidate(t *testing.T
 	if err := os.Remove(logPath); !os.IsNotExist(err) && err != nil {
 		t.Fatal(err)
 	}
-	output, err = runPowerShellFront(powershell, script, firstDir+string(os.PathListSeparator)+secondDir+string(os.PathListSeparator)+systemPath, logPath)
+	output, err = runWindowsFront(cmdExe, front, firstDir+string(os.PathListSeparator)+secondDir+string(os.PathListSeparator)+systemPath, logPath)
 	if err == nil || exitCode(err) != 23 {
 		t.Fatalf("first candidate sentinel exit = %v output=%q; want 23", err, output)
 	}
@@ -200,28 +198,45 @@ func TestWindowsFrontFailsWithoutCandidateAndUsesOnlyFirstCandidate(t *testing.T
 		t.Fatalf("first candidate was not invoked: %v", err)
 	}
 	lines := strings.Split(strings.TrimSpace(string(log)), "\n")
-	if len(lines) != 1 || !strings.HasPrefix(strings.ToLower(lines[0]), strings.ToLower(first+"|run|./tools/windowsbuild|")) || strings.Contains(strings.ToLower(lines[0]), strings.ToLower(second)) {
+	expected := first + "|run|./tools/windowsbuild|" + first
+	if len(lines) != 1 || !strings.EqualFold(lines[0], expected) || strings.Contains(strings.ToLower(lines[0]), strings.ToLower(second)) {
 		t.Fatalf("front did not invoke only first candidate with explicit binding: %q", log)
+	}
+	brokenDir := filepath.Join(t.TempDir(), "broken")
+	if err := os.Mkdir(brokenDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(brokenDir, "go.exe"), []byte("not a PE executable"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(logPath); err != nil {
+		t.Fatal(err)
+	}
+	output, err = runWindowsFront(cmdExe, front, brokenDir+string(os.PathListSeparator)+secondDir+string(os.PathListSeparator)+systemPath, logPath)
+	if err == nil || exitCode(err) == 23 {
+		t.Fatalf("non-executable first candidate exit = %v output=%q; want nonzero without trying the second", err, output)
+	}
+	if _, err := os.Stat(logPath); !os.IsNotExist(err) {
+		t.Fatalf("front invoked a later candidate after first launch failure: %v", err)
 	}
 }
 
-func windowsFrontScript(t *testing.T) string {
+func windowsBuildFront(t *testing.T) string {
 	t.Helper()
-	data, err := os.ReadFile("BUILD_windows")
+	data, err := os.ReadFile(filepath.Join("..", "..", "BUILD_windows"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	text := string(data)
-	marker := `-Command "`
-	start := strings.Index(text, marker)
-	if start < 0 || !strings.HasSuffix(strings.TrimSpace(text), `"`) {
-		t.Fatal("BUILD_windows has no bounded PowerShell command front")
+	front := strings.TrimSpace(string(data))
+	if strings.Contains(front, "\n") || !strings.Contains(front, `-Command "`) {
+		t.Fatal("BUILD_windows must contain one bounded Windows command front")
 	}
-	return strings.TrimSuffix(strings.TrimSpace(text[start+len(marker):]), `"`)
+	return front
 }
 
-func runPowerShellFront(powershell, script, path, logPath string) ([]byte, error) {
-	cmd := exec.Command(powershell, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script)
+func runWindowsFront(cmdExe, front, path, logPath string) ([]byte, error) {
+	cmd := exec.Command(cmdExe)
+	cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: "/D /C " + front}
 	cmd.Env = replaceEnv(os.Environ(), map[string]string{"PATH": path, "BVM_FRONT_LOG": logPath, "GOTOOLCHAIN": "local"})
 	return cmd.CombinedOutput()
 }
@@ -235,7 +250,7 @@ import ("fmt"; "os"; "strings")
 func main() {
  f, err := os.OpenFile(os.Getenv("BVM_FRONT_LOG"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
  if err != nil { os.Exit(90) }
- fmt.Fprintf(f, "%s|%s\\n", os.Args[0], strings.Join(os.Args[1:], "|"))
+	fmt.Fprintf(f, "%s|%s\n", os.Args[0], strings.Join(os.Args[1:], "|"))
  _ = f.Close()
  os.Exit(23)
 }`
