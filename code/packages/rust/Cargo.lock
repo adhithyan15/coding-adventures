@@ -14658,6 +14658,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "synth-fm-wavetable"
+version = "0.1.0"
+
+[[package]]
 name = "synth-physical-granular"
 version = "0.1.0"
 
