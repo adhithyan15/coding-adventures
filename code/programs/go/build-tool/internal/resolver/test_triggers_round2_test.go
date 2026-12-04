@@ -4,6 +4,7 @@ package resolver
 // reader. Every test here failed against the round-1 reader (9bbf7fe0eee).
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -281,15 +282,13 @@ func TestSecurityRound2LongContinuedEntriesAreRefusedQuickly(t *testing.T) {
 		body.WriteString("\"a\",\n")
 	}
 	body.WriteString("] }\n")
-	fixtureStarted := time.Now()
-	packages := devDepWorld(t, body.String())
-	fixtureElapsed := time.Since(fixtureStarted)
+	packages := devDepWorldWith(t, body.String(), gitMarker)
 	start := time.Now()
-	wantRefusedPackages(t, packages)
+	_, _, err := ResolveWithTestTriggers(packages)
 	elapsed := time.Since(start)
-	t.Logf("1 MiB fixture setup=%v; parser/resolver=%v", fixtureElapsed, elapsed)
+	wantLongEntryCapRefusal(t, err)
 	if elapsed > time.Second {
-		t.Fatalf("a 1 MiB continued entry took %v", elapsed)
+		t.Fatalf("full resolution of the 1 MiB continued entry took %v", elapsed)
 	}
 
 	// Over the line cap but well under the byte cap.
@@ -299,7 +298,24 @@ func TestSecurityRound2LongContinuedEntriesAreRefusedQuickly(t *testing.T) {
 		lines.WriteString("\"a\",\n")
 	}
 	lines.WriteString("] }\n")
-	wantRefused(t, lines.String())
+	_, _, err = ResolveWithTestTriggers(devDepWorldWith(t, lines.String(), gitMarker))
+	wantLongEntryCapRefusal(t, err)
+}
+
+func wantLongEntryCapRefusal(t *testing.T, err error) {
+	t.Helper()
+	var manifestErr *CargoManifestError
+	if !errors.As(err, &manifestErr) {
+		t.Fatalf("want *CargoManifestError for the continued-entry cap, got %v", err)
+	}
+	wantReason := fmt.Sprintf(
+		"line 6: one dependency entry spans more than %d lines or %d bytes",
+		maxCargoEntryLines,
+		maxCargoEntryBytes,
+	)
+	if manifestErr.Reason != wantReason {
+		t.Fatalf("continued-entry refusal reason = %q, want %q", manifestErr.Reason, wantReason)
+	}
 }
 
 // A -language run resolves path entries against every discovered package:
