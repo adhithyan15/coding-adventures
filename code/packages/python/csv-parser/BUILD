@@ -1,4 +1,1 @@
-uv venv --quiet --clear
-uv pip install -e . --quiet
-uv pip install pytest pytest-cov ruff --quiet
-.venv/bin/python -m pytest tests/ -v
+PYTHONPATH="src:../test-bootstrap/src" python3 tests/test_csv_parser.py

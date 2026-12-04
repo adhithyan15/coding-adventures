@@ -1,7 +1,5 @@
-uv venv .venv --quiet --no-project --clear
-uv pip install --python .venv -e . pytest --quiet
-.venv\Scripts\python -m pytest tests/ -v
-.venv\Scripts\python ..\..\..\scripts\generate_trig_reference_fixture.py --check --no-external
-.venv\Scripts\python -m unittest discover -s ..\..\..\scripts\tests -p test_trig_reference_fixture.py
-.venv\Scripts\python ..\..\..\scripts\generate_trig_reference_dart_fixtures.py --check
-.venv\Scripts\python -m unittest discover -s ..\..\..\scripts\tests -p test_trig_reference_dart_fixtures.py
+set PYTHONPATH=src;..\test-bootstrap\src&& python tests\run_tests.py
+set PYTHONPATH=src&& python ..\..\..\scripts\generate_trig_reference_fixture.py --check --no-external
+set PYTHONPATH=src&& python -m unittest discover -s ..\..\..\scripts\tests -p test_trig_reference_fixture.py
+set PYTHONPATH=src&& python ..\..\..\scripts\generate_trig_reference_dart_fixtures.py --check
+set PYTHONPATH=src&& python -m unittest discover -s ..\..\..\scripts\tests -p test_trig_reference_dart_fixtures.py
