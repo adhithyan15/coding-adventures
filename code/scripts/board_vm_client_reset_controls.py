@@ -31,6 +31,7 @@ TOOLS_CANDIDATES = [
     if (parent / ".coding-adventures-tools").is_dir()
 ]
 TOOLS_ROOT = TOOLS_CANDIDATES[-1] if TOOLS_CANDIDATES else REPOSITORY_ROOT.parent / ".coding-adventures-tools"
+RUSTUP_HOME_PATH = TOOLS_ROOT / "rust/rustup"
 RECEIPT_ROOT = Path(
     os.environ.get(
         "BOARD_VM_CLIENT_RESET_RECEIPT_DIR",
@@ -101,6 +102,11 @@ def effective_environment(receipt: Path, environment: dict[str, str] | None = No
         if offline != "true":
             raise RuntimeError("RESET control commands require CARGO_NET_OFFLINE=true")
         result["CARGO_NET_OFFLINE"] = "true"
+    rustup_home = env.get("RUSTUP_HOME")
+    if rustup_home is not None:
+        if Path(rustup_home).resolve() != RUSTUP_HOME_PATH.resolve():
+            raise RuntimeError("RESET control RUSTUP_HOME must use the pinned toolchain directory")
+        result["RUSTUP_HOME"] = str(RUSTUP_HOME_PATH)
     for key in ("CARGO_HOME", "CARGO_TARGET_DIR"):
         target = env.get(key)
         if target is None:
@@ -119,10 +125,7 @@ def sanitize_legacy_command_record(record: dict, receipt: Path) -> dict:
     sanitized = dict(record)
     old_environment = sanitized.pop("environment", {})
     sanitized.pop("environment_sha256", None)
-    try:
-        safe_settings = effective_environment(receipt, old_environment)
-    except RuntimeError:
-        safe_settings = {"CARGO_NET_OFFLINE": "true"} if old_environment.get("CARGO_NET_OFFLINE") == "true" else {}
+    safe_settings = {"CARGO_NET_OFFLINE": "true"} if old_environment.get("CARGO_NET_OFFLINE") == "true" else {}
     sanitized["effective_environment"] = safe_settings
     sanitized["qualification_status"] = "SUPERSEDED_BY_PRIVACY_REMEDIATION"
     sanitized.pop("environment_capture", None)
@@ -156,7 +159,7 @@ def save_result(receipt: Path, name: str, argv: list[str], result: tuple[int, st
         "argv": argv,
         "cwd": str(Path.cwd().resolve()),
         "effective_environment": effective_environment(receipt),
-        "environment_capture": "strict allowlist: CARGO_NET_OFFLINE and receipt-relative CARGO_HOME/CARGO_TARGET_DIR only",
+        "environment_capture": "strict allowlist: CARGO_NET_OFFLINE, pinned RUSTUP_HOME, and receipt-relative CARGO_HOME/CARGO_TARGET_DIR only",
         "tool_paths": TOOL_PATHS,
         "status": status,
         "timed_out": timed_out,
@@ -173,7 +176,7 @@ def execute(receipt: Path, name: str, argv: list[str], env_updates: dict[str, st
     updates = env_updates or {}
     if set(updates) - allowed_updates:
         raise RuntimeError("RESET control command requested an unapproved environment setting")
-    keys = allowed_updates | {"CARGO_HOME"}
+    keys = allowed_updates | {"CARGO_HOME", "RUSTUP_HOME"}
     previous = {key: os.environ.get(key) for key in keys}
     try:
         for key in keys:
@@ -183,6 +186,9 @@ def execute(receipt: Path, name: str, argv: list[str], env_updates: dict[str, st
         cargo_home.mkdir(mode=0o700, parents=True, exist_ok=True)
         cargo_home.chmod(0o700)
         os.environ["CARGO_HOME"] = str(cargo_home)
+        if not RUSTUP_HOME_PATH.is_dir():
+            raise RuntimeError("pinned Rust toolchain directory is unavailable")
+        os.environ["RUSTUP_HOME"] = str(RUSTUP_HOME_PATH)
         for key, value in updates.items():
             os.environ[key] = value
         result = run_command(argv, timeout=timeout)

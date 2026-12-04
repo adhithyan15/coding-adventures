@@ -46,6 +46,7 @@ class ResetControlSourceTests(unittest.TestCase):
         receipt = MODULE.RECEIPT_ROOT / "environment-sentinel-test"
         synthetic = {
             "CARGO_NET_OFFLINE": "true",
+            "RUSTUP_HOME": str(MODULE.RUSTUP_HOME_PATH),
             "CARGO_HOME": str(receipt / "cargo-home"),
             "CARGO_TARGET_DIR": str(receipt / "targets" / "baseline"),
             "DEMO_API_KEY": "synthetic-api-key-sentinel",
@@ -58,13 +59,18 @@ class ResetControlSourceTests(unittest.TestCase):
         encoded = json.dumps(MODULE.effective_environment(receipt, synthetic), sort_keys=True)
         self.assertEqual(
             json.loads(encoded),
-            {"CARGO_NET_OFFLINE": "true", "CARGO_HOME": "cargo-home", "CARGO_TARGET_DIR": "targets/baseline"},
+            {
+                "CARGO_NET_OFFLINE": "true",
+                "RUSTUP_HOME": str(MODULE.RUSTUP_HOME_PATH),
+                "CARGO_HOME": "cargo-home",
+                "CARGO_TARGET_DIR": "targets/baseline",
+            },
         )
         for sentinel in synthetic:
-            if sentinel not in {"CARGO_NET_OFFLINE", "CARGO_HOME", "CARGO_TARGET_DIR"}:
+            if sentinel not in {"CARGO_NET_OFFLINE", "RUSTUP_HOME", "CARGO_HOME", "CARGO_TARGET_DIR"}:
                 self.assertNotIn(sentinel, encoded)
         for sentinel in synthetic.values():
-            if sentinel not in {"true", str(receipt / "cargo-home"), str(receipt / "targets" / "baseline")}:
+            if sentinel not in {"true", str(MODULE.RUSTUP_HOME_PATH), str(receipt / "cargo-home"), str(receipt / "targets" / "baseline")}:
                 self.assertNotIn(sentinel, encoded)
         with self.assertRaisesRegex(RuntimeError, "CARGO_NET_OFFLINE=true"):
             MODULE.effective_environment(receipt, {"CARGO_NET_OFFLINE": "false"})
@@ -72,6 +78,8 @@ class ResetControlSourceTests(unittest.TestCase):
             MODULE.effective_environment(receipt, {"CARGO_TARGET_DIR": "/tmp/external-target"})
         with self.assertRaisesRegex(RuntimeError, "under the retained receipt"):
             MODULE.effective_environment(receipt, {"CARGO_HOME": "/tmp/external-cargo-home"})
+        with self.assertRaisesRegex(RuntimeError, "pinned toolchain"):
+            MODULE.effective_environment(receipt, {"RUSTUP_HOME": "/tmp/synthetic-rustup-home"})
 
     def test_saved_command_record_omits_synthetic_ambient_sentinels(self):
         sentinels = {
@@ -85,6 +93,7 @@ class ResetControlSourceTests(unittest.TestCase):
             overlay = dict(sentinels)
             overlay.update({
                 "CARGO_NET_OFFLINE": "true",
+                "RUSTUP_HOME": str(MODULE.RUSTUP_HOME_PATH),
                 "CARGO_HOME": str(receipt / "cargo-home"),
                 "CARGO_TARGET_DIR": str(receipt / "targets" / "case"),
             })
@@ -98,12 +107,18 @@ class ResetControlSourceTests(unittest.TestCase):
             command_doc = json.loads((receipt / "commands/sentinel/command.json").read_text())
             self.assertEqual(
                 command_doc["effective_environment"],
-                {"CARGO_NET_OFFLINE": "true", "CARGO_HOME": "cargo-home", "CARGO_TARGET_DIR": "targets/case"},
+                {
+                    "CARGO_NET_OFFLINE": "true",
+                    "RUSTUP_HOME": str(MODULE.RUSTUP_HOME_PATH),
+                    "CARGO_HOME": "cargo-home",
+                    "CARGO_TARGET_DIR": "targets/case",
+                },
             )
 
     def test_legacy_records_drop_ambient_environment_and_secret_digests(self):
         synthetic = {
             "CARGO_NET_OFFLINE": "true",
+            "RUSTUP_HOME": str(MODULE.RUSTUP_HOME_PATH),
             "DEMO_API_KEY": "synthetic-api-key-sentinel",
             "DATABASE_URL": "postgres://synthetic-db-sentinel",
             "HTTPS_PROXY": "http://synthetic-proxy-sentinel",
@@ -121,6 +136,7 @@ class ResetControlSourceTests(unittest.TestCase):
         self.assertNotIn("DEMO_API_KEY", serialized)
         self.assertNotIn("DATABASE_URL", serialized)
         self.assertNotIn("HTTPS_PROXY", serialized)
+        self.assertNotIn("RUSTUP_HOME", serialized)
         self.assertEqual(sanitized["effective_environment"], {"CARGO_NET_OFFLINE": "true"})
         self.assertEqual(sanitized["qualification_status"], "SUPERSEDED_BY_PRIVACY_REMEDIATION")
 
