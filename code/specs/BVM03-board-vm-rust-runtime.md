@@ -279,14 +279,45 @@ pub struct Handle {
 }
 ```
 
-Generation counters prevent stale handles from accidentally controlling a newly
-opened resource in the same slot.
+Generation counters reject stale handles after slot reuse, but an eight-bit
+generation is not globally unique across unbounded reuses. Handle values are
+copyable on the VM operand stack, so a successful typed close must revoke every
+remaining active-stack alias of that exact `(index, generation)` before the
+slot can be reused. Revocation replaces each matching stack value with the
+reserved invalid generation `0`; newly allocated handles always begin at a
+nonzero generation. The close operation's own popped value is already absent
+from the active stack. Unrelated values and handles must remain unchanged.
 
-Because the generation field is eight bits, that protection does not establish
-identity across an unbounded number of slot reuses. `RESET_VM` clears the VM
-stack and advances generations once for the cleanup attempt, but residual stack
-aliases across repeated explicit close/reopen cycles require a separate
-lifecycle guarantee.
+A failed typed HAL close leaves the handle slot and all remaining aliases
+unchanged, preserving the runtime's ownership and retry behavior. Alias
+revocation is bounded by the configured operand-stack capacity and happens only
+after the HAL close succeeds. This protects copies retained inside the active
+VM stack; it does not enlarge the generation counter or promise global
+uniqueness for values retained outside the runtime.
+
+The public runtime oracle must execute real bytecode through `Runtime::run_code`
+across 256 allocations traversing all 255 nonzero handle generations, with
+generation 1 repeated: retain a generation-1 alias, close and reopen the same
+slot through generation 255, then allocate generation 1 again. The stale alias
+must return `HandleNotFound` before a HAL close side effect; an independent HAL
+event ledger must record each close attempt before any lookup/failure, show 256
+successful opens and exactly 255 close attempts, and leave the new
+generation-1 resource live. A follow-up public close through that surviving
+handle must release token 256 exactly once. A separate injected HAL-close
+failure must leave the remaining stack alias and unrelated live resource
+usable for a later public retry. The private finite alias-mask oracle also
+checks a same-index/different-generation handle, a different-index handle,
+scalars, and an exact alias outside `stack_len`; only exact aliases within the
+active stack prefix are tombstoned. Do not use private-state tests as the only
+runtime evidence. These finite tests do not establish behavior after arbitrary
+external copies or eliminate the documented 8-bit wrap limit.
+
+Because the generation field is eight bits, numeric handle values do not have
+global identity across unbounded slot reuse, especially for copies retained
+outside the active runtime. The close rule above revokes active VM-stack aliases
+on each successful typed close; it does not make generation values globally
+unique. `RESET_VM` clears the VM stack and advances generations once for the
+cleanup attempt.
 
 When a program ends:
 
@@ -568,14 +599,22 @@ The package-level validation record includes these concrete domains:
   The integration cases also check module-slice resume/revalidation, handle
   generation reuse, default optional-HAL refusal mappings, and a literal
   expected DNS A-query byte sequence plus malformed hostname boundaries.
-- **Measured result:** with repository-pinned Rust and `cargo-tarpaulin`
-  0.37.2 using the LLVM engine, the scoped run reports 263/280 lines in
-  `board-vm-ir/src/lib.rs` and 839/993 lines in
-  `board-vm-runtime/src/lib.rs` (1102/1273 combined, 86.57%). It selects only
-  `board-vm-ir` and `board-vm-runtime`, filters coverage to their `src/*` files,
-  and runs the library and runtime validation tests. Inline test functions and
-  other workspace packages are excluded from this production-source measure.
-  This is a scoped package result, not a workspace aggregate.
+- **Historical measured result:** the pre-BVMS-00D run with repository-pinned
+  Rust and `cargo-tarpaulin` 0.37.2 using the LLVM engine reported 263/280
+  lines in `board-vm-ir/src/lib.rs` and 839/993 lines in
+  `board-vm-runtime/src/lib.rs` (1102/1273 combined, 86.57%). This predates the
+  alias-revocation source change below and is not a current-source result.
+- **Current BVMS-00D qualification:** at source checkpoint
+  `51953c15cef25be0947bf0465fe6e389b286557b`, retained LLVM data reports
+  1283/1416 source-mapped executable lines (90.61%) in the production prefix
+  of `board-vm-runtime/src/lib.rs` before its `#[cfg(test)]` module. This
+  source-bounded denominator differs from the historical tarpaulin denominator;
+  the percentages should not be compared as if they were the same measure. The
+  95% whole-library target remains unmet. Within the changed `close_handle`
+  helper, the invalid/closed/wrong-generation refusal return at lines 1545–1548
+  is the missed path; successful close and active-stack alias tombstoning are
+  covered. The exact profile, source hashes, filter, and missed-line list are
+  retained in the BVMS-00D qualification receipt.
 
 Finite subdomains are named with their exact values and expected outcomes in
 the tests. A bounded set of cases is never called “exhaustive” for the full
