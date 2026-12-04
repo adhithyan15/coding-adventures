@@ -131,6 +131,7 @@ func copyTypeScriptGameInputFrameInputs(t *testing.T, root string) {
 	for _, input := range typescriptGameInputFrameInputs {
 		original, err := os.ReadFile(filepath.Join(repositoryRoot, filepath.FromSlash(input)))
 		if err != nil {
+			logMissingRootCargoConfig(t, repositoryRoot, input, err)
 			t.Fatalf("read checked external input %s: %v", input, err)
 		}
 		destination := filepath.Join(root, filepath.FromSlash(input))
@@ -144,6 +145,7 @@ func copyTypeScriptGameInputFrameInputs(t *testing.T, root string) {
 	for _, input := range repositoryInputsForPackage("typescript/board-vm-client") {
 		original, err := os.ReadFile(filepath.Join(repositoryRoot, filepath.FromSlash(input)))
 		if err != nil {
+			logMissingRootCargoConfig(t, repositoryRoot, input, err)
 			t.Fatalf("read checked Board VM client input %s: %v", input, err)
 		}
 		destination := filepath.Join(root, filepath.FromSlash(input))

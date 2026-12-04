@@ -4283,6 +4283,30 @@ jobs:
           sparse-checkout-cone-mode: false
           filter: blob:none
 
+      - name: Diagnose tracked root Cargo config after checkout (Windows)
+        if: runner.os == 'Windows' && needs.detect.outputs.full_build != 'true' && (needs.detect.outputs.needs_swift == 'true' || needs.detect.outputs.needs_elixir == 'true' || needs.detect.outputs.needs_dotnet == 'true' || needs.detect.outputs.needs_ocaml == 'true' || needs.detect.outputs.run_build_windows_os_suites == 'true' || needs.detect.outputs.run_build_windows_recipes == 'true')
+        shell: pwsh
+        run: |
+          $relativePath = '.cargo/config.toml'
+          $directoryExists = Test-Path -LiteralPath '.cargo' -PathType Container
+          $fileExists = Test-Path -LiteralPath $relativePath -PathType Leaf
+          $headBlob = [string]((& git rev-parse --verify "HEAD:$relativePath" 2>$null | Out-String).Trim())
+          $headIdentityValid = $headBlob -match '^(?:[0-9a-f]{40}|[0-9a-f]{64})$'
+          if (-not $headIdentityValid) { $headBlob = 'unavailable' }
+          $indexLine = [string]((& git ls-files -t -- $relativePath 2>$null | Select-Object -First 1))
+          $indexTag = if ($indexLine -match '^([HSMRCK?!])\s+\.cargo/config\.toml$') { $Matches[1] } elseif ($indexLine) { 'malformed' } else { 'missing' }
+          $worktreeBlob = 'missing'
+          $worktreeIdentityValid = $false
+          if ($fileExists) {
+            $worktreeBlob = [string]((& git hash-object --path=$relativePath -- $relativePath 2>$null | Out-String).Trim())
+            $worktreeIdentityValid = $worktreeBlob -match '^(?:[0-9a-f]{40}|[0-9a-f]{64})$'
+            if (-not $worktreeIdentityValid) { $worktreeBlob = 'unavailable' }
+          }
+          Write-Host "checkout identity phase=after-checkout directory=$directoryExists file=$fileExists head_blob=$headBlob index_tag=$indexTag normalized_worktree_blob=$worktreeBlob"
+          if (-not $directoryExists -or -not $fileExists -or -not $headIdentityValid -or -not $worktreeIdentityValid -or $headBlob -cne $worktreeBlob -or $indexTag -cne 'H') {
+            throw 'Tracked root Cargo config identity changed after checkout.'
+          }
+
       # ── Language toolchains (conditional) ───────────────────────
       #
       # Go is always installed — the build tool is written in Go.
@@ -5524,6 +5548,30 @@ jobs:
         with:
           packages: 'platform-tools'
 
+      - name: Diagnose tracked root Cargo config after setup (Windows)
+        if: runner.os == 'Windows' && needs.detect.outputs.full_build != 'true' && (needs.detect.outputs.needs_swift == 'true' || needs.detect.outputs.needs_elixir == 'true' || needs.detect.outputs.needs_dotnet == 'true' || needs.detect.outputs.needs_ocaml == 'true' || needs.detect.outputs.run_build_windows_os_suites == 'true' || needs.detect.outputs.run_build_windows_recipes == 'true')
+        shell: pwsh
+        run: |
+          $relativePath = '.cargo/config.toml'
+          $directoryExists = Test-Path -LiteralPath '.cargo' -PathType Container
+          $fileExists = Test-Path -LiteralPath $relativePath -PathType Leaf
+          $headBlob = [string]((& git rev-parse --verify "HEAD:$relativePath" 2>$null | Out-String).Trim())
+          $headIdentityValid = $headBlob -match '^(?:[0-9a-f]{40}|[0-9a-f]{64})$'
+          if (-not $headIdentityValid) { $headBlob = 'unavailable' }
+          $indexLine = [string]((& git ls-files -t -- $relativePath 2>$null | Select-Object -First 1))
+          $indexTag = if ($indexLine -match '^([HSMRCK?!])\s+\.cargo/config\.toml$') { $Matches[1] } elseif ($indexLine) { 'malformed' } else { 'missing' }
+          $worktreeBlob = 'missing'
+          $worktreeIdentityValid = $false
+          if ($fileExists) {
+            $worktreeBlob = [string]((& git hash-object --path=$relativePath -- $relativePath 2>$null | Out-String).Trim())
+            $worktreeIdentityValid = $worktreeBlob -match '^(?:[0-9a-f]{40}|[0-9a-f]{64})$'
+            if (-not $worktreeIdentityValid) { $worktreeBlob = 'unavailable' }
+          }
+          Write-Host "checkout identity phase=after-platform-setup directory=$directoryExists file=$fileExists head_blob=$headBlob index_tag=$indexTag normalized_worktree_blob=$worktreeBlob"
+          if (-not $directoryExists -or -not $fileExists -or -not $headIdentityValid -or -not $worktreeIdentityValid -or $headBlob -cne $worktreeBlob -or $indexTag -cne 'H') {
+            throw 'Tracked root Cargo config identity changed after platform setup.'
+          }
+
       - name: Build and test affected Swift packages on Windows
         if: runner.os == 'Windows' && needs.detect.outputs.needs_swift == 'true'
         shell: pwsh
@@ -6671,6 +6719,30 @@ jobs:
       # package that legitimately takes ~19 minutes there). 300 still ends
       # well inside the 360-minute job limit, with room for the ~25 minutes
       # of Windows setup before this step, so a real hang still fails.
+      - name: Diagnose tracked root Cargo config before Go tests (Windows)
+        if: runner.os == 'Windows' && needs.detect.outputs.full_build != 'true' && (needs.detect.outputs.needs_swift == 'true' || needs.detect.outputs.needs_elixir == 'true' || needs.detect.outputs.needs_dotnet == 'true' || needs.detect.outputs.needs_ocaml == 'true' || needs.detect.outputs.run_build_windows_os_suites == 'true' || needs.detect.outputs.run_build_windows_recipes == 'true')
+        shell: pwsh
+        run: |
+          $relativePath = '.cargo/config.toml'
+          $directoryExists = Test-Path -LiteralPath '.cargo' -PathType Container
+          $fileExists = Test-Path -LiteralPath $relativePath -PathType Leaf
+          $headBlob = [string]((& git rev-parse --verify "HEAD:$relativePath" 2>$null | Out-String).Trim())
+          $headIdentityValid = $headBlob -match '^(?:[0-9a-f]{40}|[0-9a-f]{64})$'
+          if (-not $headIdentityValid) { $headBlob = 'unavailable' }
+          $indexLine = [string]((& git ls-files -t -- $relativePath 2>$null | Select-Object -First 1))
+          $indexTag = if ($indexLine -match '^([HSMRCK?!])\s+\.cargo/config\.toml$') { $Matches[1] } elseif ($indexLine) { 'malformed' } else { 'missing' }
+          $worktreeBlob = 'missing'
+          $worktreeIdentityValid = $false
+          if ($fileExists) {
+            $worktreeBlob = [string]((& git hash-object --path=$relativePath -- $relativePath 2>$null | Out-String).Trim())
+            $worktreeIdentityValid = $worktreeBlob -match '^(?:[0-9a-f]{40}|[0-9a-f]{64})$'
+            if (-not $worktreeIdentityValid) { $worktreeBlob = 'unavailable' }
+          }
+          Write-Host "checkout identity phase=before-general-build directory=$directoryExists file=$fileExists head_blob=$headBlob index_tag=$indexTag normalized_worktree_blob=$worktreeBlob"
+          if (-not $directoryExists -or -not $fileExists -or -not $headIdentityValid -or -not $worktreeIdentityValid -or $headBlob -cne $worktreeBlob -or $indexTag -cne 'H') {
+            throw 'Tracked root Cargo config identity changed before the general build.'
+          }
+
       - name: Build and test affected packages
         if: needs.detect.outputs.full_build != 'true' && (runner.os != 'Windows' || needs.detect.outputs.needs_swift == 'true' || needs.detect.outputs.needs_elixir == 'true' || needs.detect.outputs.needs_dotnet == 'true' || needs.detect.outputs.needs_ocaml == 'true' || needs.detect.outputs.run_build_windows_os_suites == 'true' || needs.detect.outputs.run_build_windows_recipes == 'true')
         timeout-minutes: 300

@@ -284,16 +284,24 @@ class OcamlGenericCiWorkflowTests(unittest.TestCase):
                 toolchain.validate_generic_ci_workflow_text(self.manifest, workflow)
 
     def test_rejects_platform_or_serialization_regressions(self) -> None:
+        build_guard = (
+            "      - name: Build and test affected packages\n"
+            "        if: needs.detect.outputs.full_build != 'true' && "
+            "(runner.os != 'Windows' || needs.detect.outputs.needs_swift == 'true' || "
+            "needs.detect.outputs.needs_elixir == 'true' || needs.detect.outputs.needs_dotnet == 'true' || "
+            "needs.detect.outputs.needs_ocaml == 'true'"
+        )
+        self.assertEqual(self.workflow.count(build_guard), 1)
+        build_without_ocaml = build_guard.removesuffix(
+            " || needs.detect.outputs.needs_ocaml == 'true'"
+        )
         cases = (
             self.mutate(
                 '"rust", "wasm", "swift", "c", "cpp", "csharp", "fsharp", "dotnet", "ocaml"',
                 '"rust", "wasm", "swift", "c", "cpp", "csharp", "fsharp", "dotnet"',
             ),
             self.mutate('              or flag("NEEDS_OCAML")\n', ""),
-            self.mutate(
-                " || needs.detect.outputs.needs_ocaml == 'true'",
-                "",
-            ),
+            self.workflow.replace(build_guard, build_without_ocaml, 1),
             # A worker override on either build brings back the whole-shard
             # serialization that timed out main (#17631).
             self.mutate(
