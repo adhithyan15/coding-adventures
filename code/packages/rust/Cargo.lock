@@ -4737,6 +4737,9 @@ dependencies = [
 [[package]]
 name = "coding_adventures_ca_capability_analyzer"
 version = "0.3.2"
+dependencies = [
+ "capability-cage",
+]
 
 [[package]]
 name = "coding_adventures_canonical_cbor"

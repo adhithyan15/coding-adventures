@@ -6,8 +6,7 @@ correctly, proving that our simulators are functionally equivalent
 wrappers over the same Layer 5 compute runtime.
 """
 
-import pytest
-from gpu_core import limm, halt
+from gpu_core import halt, limm
 
 from vendor_api_simulators.cuda import (
     CUDARuntime, CUDAKernel, CUDAMemcpyKind, dim3,
@@ -38,7 +37,6 @@ from vendor_api_simulators.opengl import (
 )
 
 
-@pytest.fixture
 def kernel_code():
     """A simple kernel: load 42.0 into register 0, halt."""
     return [limm(0, 42.0), halt()]
