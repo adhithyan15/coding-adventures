@@ -1255,7 +1255,8 @@ handshake if possible, terminate the owned Job under the remaining original
 deadline, and reap/close process, pipe, and Job handles. The probe fails if PID
 framing, live membership, or cleanup cannot be verified. Report only the
 bounded relation `equal` or `unequal` and necessary bounded PIDs, counts, and
-member statuses; do not expose paths, argv, environment, or exception details.
+member statuses, and emit the relation only after verified cleanup; do not
+expose paths, argv, environment, or exception details.
 This result determines only whether this exact direct interpreter invocation
 on this runner used interpreter indirection. It does not identify any historical
 extra Job member, prove production quiescence, or alter D174 production
