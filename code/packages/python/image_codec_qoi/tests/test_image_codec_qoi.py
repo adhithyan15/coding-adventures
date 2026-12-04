@@ -1,7 +1,30 @@
 """Tests for coding-adventures-image-codec-qoi."""
-import pytest
+from __future__ import annotations
+
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from image_codec_qoi import QoiCodec, decode_qoi, encode_qoi
 from pixel_container import create_pixel_container, fill_pixels, pixel_at, set_pixel
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    """Assert that the block raises ``exc_type`` (optionally matching regex)."""
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
 
 
 # ============================================================================
@@ -85,19 +108,19 @@ def test_index_op_reuses_hash_entry():
 
 
 def test_decode_too_short():
-    with pytest.raises(ValueError, match="too short"):
+    with _raises(ValueError, match="too short"):
         decode_qoi(b"\x00" * 10)
 
 
 def test_decode_bad_magic():
-    with pytest.raises(ValueError, match="magic"):
+    with _raises(ValueError, match="magic"):
         decode_qoi(b"XXXX" + b"\x00" * 18)
 
 
 def test_decode_zero_dimensions():
     import struct
     data = bytearray(b"qoif" + struct.pack(">II", 0, 0) + bytes([4, 0]) + bytes(8))
-    with pytest.raises(ValueError, match="dimensions"):
+    with _raises(ValueError, match="dimensions"):
         decode_qoi(bytes(data))
 
 
@@ -105,7 +128,7 @@ def test_decode_truncated():
     import struct
     # Header claims 10x10 but payload is nearly empty
     hdr = b"qoif" + struct.pack(">II", 10, 10) + bytes([4, 0])
-    with pytest.raises(ValueError):
+    with _raises(ValueError):
         decode_qoi(hdr + bytes(8))  # just end marker, no pixel data
 
 
@@ -205,3 +228,29 @@ def test_codec_encode_decode():
     fill_pixels(c, 1, 2, 3, 4)
     c2 = codec.decode(codec.encode(c))
     assert pixel_at(c2, 0, 0) == (1, 2, 3, 4)
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all image_codec_qoi tests into a deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("test_") and callable(obj):
+            suite.add(name, _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

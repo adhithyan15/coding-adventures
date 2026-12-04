@@ -2973,6 +2973,9 @@ func repositoryInputsForPackage(packageName string) []string {
 		// runs, so changes must invalidate the oracle package's fallback hash.
 		return []string{warrantOracleCargoConfig}
 	}
+	if packageName == "java/board-vm-protocol" {
+		return append([]string(nil), javaBoardVMProtocolInputPaths...)
+	}
 	if packageName == "go/programs/microbenchmark-experiments" {
 		return microbenchmarkExperimentPlanPaths
 	}

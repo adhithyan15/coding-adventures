@@ -5,6 +5,22 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## Unreleased
+
+### Changed
+
+- Migrated test runner from Vitest (`vitest`, `@vitest/coverage-v8`) to
+  `@coding-adventures/test-bootstrap` and Node's native test runner
+  (`node --test --experimental-transform-types` with
+  `--experimental-test-coverage --test-coverage-lines=90`).
+- Added `BUILD_windows` aligned with `BUILD`.
+
+### Fixed
+
+- Type `layoutConfig` in `encodeAndLayout()` as `Partial<Barcode2DLayoutConfig>`
+  so `tsc` succeeds cleanly against `Barcode2DLayoutConfig` (`showAnnotations`,
+  `moduleShape` filled by `layout()`).
+
 ## [0.1.0] — 2026-04-24
 
 ### Added

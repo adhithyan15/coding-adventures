@@ -24,20 +24,22 @@ a typed MosaicIR. Each test focuses on one semantic concern:
 
 from __future__ import annotations
 
-import pytest
+from collections.abc import Callable
+from typing import Any
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from mosaic_analyzer import (
+    PRIMITIVE_NODES,
     AnalysisError,
     MosaicComponent,
-    MosaicIR,
     MosaicImport,
+    MosaicIR,
     MosaicNode,
     MosaicProperty,
     MosaicSlot,
-    PRIMITIVE_NODES,
     analyze,
 )
-
 
 # ---------------------------------------------------------------------------
 # Helper
@@ -468,3 +470,33 @@ class TestAnalysisError:
 
     def test_analysis_error_is_exception(self) -> None:
         assert issubclass(AnalysisError, Exception)
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all mosaic-analyzer tests into one deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("Test") and isinstance(obj, type):
+            for method_name, member in obj.__dict__.items():
+                if method_name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, m: str = method_name) -> None:
+                        getattr(cls(), m)()
+
+                    suite.add(f"{obj.__name__}.{method_name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

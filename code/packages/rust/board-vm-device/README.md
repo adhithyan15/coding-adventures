@@ -10,6 +10,15 @@ request ID, host-request direction flags, and a host-to-board or bidirectional
 message type. Rejected envelopes return a local error without generating an
 error response or mutating device state.
 
+Callers that need an additional pre-dispatch policy can use
+`handle_raw_frame_with_admission()` and
+`DeviceStreamEndpoint::serve_available_with_admission()`. The opt-in path
+checks the validated frame before command payload parsing, then passes a single
+decoded `RunRequest` to both the policy and dispatch. A typed policy refusal is
+returned without a protocol response; the caller decides how to handle it.
+Existing `handle_raw_frame()`, `serve_one()`, and `serve_available()` retain
+their current behavior and have no new request or fuel limits.
+
 Board targets such as Uno R4 supply the concrete HAL and descriptor. They can
 either feed decoded raw frames into `BoardVmDevice` directly or wrap a UART, USB
 CDC, BLE, TCP tunnel, or simulator byte stream with `DeviceStreamEndpoint`. The

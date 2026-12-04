@@ -572,7 +572,7 @@ export function encodeAndLayout(
   config?: Partial<Barcode2DLayoutConfig>,
 ): PaintScene {
   const grid = encode(data, options);
-  const layoutConfig: Barcode2DLayoutConfig = {
+  const layoutConfig: Partial<Barcode2DLayoutConfig> = {
     moduleSizePx: 10,
     quietZoneModules: 2,
     foreground: "#000000",
