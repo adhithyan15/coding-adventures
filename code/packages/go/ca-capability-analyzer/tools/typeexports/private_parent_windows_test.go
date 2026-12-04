@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"unsafe"
 )
 
 func TestWindowsPrivateParentReadsInheritedACL(t *testing.T) {
@@ -36,17 +35,34 @@ func TestAceContainsSIDUsesCompleteBoundedSIDLength(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			var sidStorage [1028]byte
-			sidStorage[1] = test.subAuthorityN
-			if got := aceContainsSID(test.aceSize, unsafe.Pointer(&sidStorage[0])); got != test.want {
+			reads := 0
+			got := aceContainsSID(test.aceSize, func() uint8 {
+				reads++
+				return test.subAuthorityN
+			})
+			if got != test.want {
 				t.Fatalf("aceContainsSID(%d, count=%d) = %t, want %t", test.aceSize, test.subAuthorityN, got, test.want)
+			}
+			wantReads := 1
+			if test.aceSize < 16 {
+				wantReads = 0
+			}
+			if reads != wantReads {
+				t.Fatalf("aceContainsSID(%d, count=%d) read count %d times, want %d", test.aceSize, test.subAuthorityN, reads, wantReads)
 			}
 		})
 	}
 }
 
 func TestAceContainsSIDRejectsShortACEBeforeReadingSID(t *testing.T) {
-	if aceContainsSID(15, nil) {
+	reads := 0
+	if aceContainsSID(15, func() uint8 {
+		reads++
+		return 0
+	}) {
 		t.Fatal("15-byte ACE unexpectedly accepted with no readable SID")
+	}
+	if reads != 0 {
+		t.Fatalf("15-byte ACE read SID count %d times, want zero", reads)
 	}
 }
