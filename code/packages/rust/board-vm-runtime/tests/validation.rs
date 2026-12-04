@@ -314,8 +314,8 @@ fn cursor_zero_budget_and_relative_jumps_have_exact_statuses() {
     let mut runtime = Runtime::<_, 8, 2>::new(RefusingHal);
     let underflowing_jump = runtime.run_code(&[0x30, 0xFD], 1);
     assert_kind(underflowing_jump, RuntimeErrorKind::InvalidBytecode);
-    let beyond_end = runtime.run_code(&[0x30, 0x7F], 1).unwrap();
-    assert_eq!(beyond_end.status, RunStatus::Halted);
+    let beyond_end = runtime.run_code(&[0x30, 0x7F], 1);
+    assert_kind(beyond_end, RuntimeErrorKind::InvalidBytecode);
 }
 
 #[test]

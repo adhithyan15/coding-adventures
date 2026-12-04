@@ -1052,6 +1052,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "board-vm-browser"
+version = "0.1.0"
+dependencies = [
+ "board-vm-ir",
+ "board-vm-client",
+ "board-vm-host",
+ "board-vm-loopback",
+ "board-vm-protocol",
+ "board-vm-runtime",
+]
+
+[[package]]
 name = "board-vm-cli"
 version = "0.1.0"
 dependencies = [
@@ -6177,6 +6189,10 @@ dependencies = [
 
 [[package]]
 name = "daw-envelope-lfo"
+version = "0.1.0"
+
+[[package]]
+name = "daw-eq-dynamics"
 version = "0.1.0"
 
 [[package]]
