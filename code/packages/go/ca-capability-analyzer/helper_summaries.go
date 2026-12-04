@@ -165,6 +165,7 @@ type helperOriginFlow struct {
 	originsByUse      map[helperSourceUse]handleOrigin
 	workFacts         map[helperOriginSlotFact]bool
 	certifiedObjects  map[types.Object]bool
+	budgetFailure     *helperSummaryBudgetFailure
 }
 
 // analyzeDirectHelperSummaries inventories every typed function-object use in
@@ -675,7 +676,7 @@ func (analysis *directHelperAnalysis) computeBudgets(flow *helperOriginFlow) {
 		}
 	}
 	analysis.counts.Callsites = len(analysis.callSites)
-	analysis.counts.Work += analysis.counts.CallerUses + analysis.counts.Callsites + analysis.counts.ObjectUses + len(flow.facts) + flow.tokenCreations + flow.transferWork
+	analysis.counts.Work += analysis.counts.CallerUses + analysis.counts.Callsites + analysis.counts.ObjectUses + len(flow.facts) + flow.tokenCreations
 	analysis.counts.MaxHops = 0
 	for _, byToken := range flow.depths {
 		for _, depth := range byToken {
@@ -1041,6 +1042,7 @@ func buildHelperOriginFlow(scope *sourceScope, infos map[string]*types.Info) *he
 		flow.errors = append(flow.errors, fmt.Sprintf("%s:%d: helper summary budget exceeded: transfer work count %d exceeds %d", occurrences.file, occurrences.offset, maxHelperTransferWork+1, maxHelperTransferWork))
 		return flow
 	}
+	flow.tokenCreations = occurrences.tokenCreations
 	for _, callSite := range analysis.callSites {
 		flow.resultSafe[callSite.call] = helperCallResultUseSafe(callSite, analysis, occurrences)
 	}
@@ -1371,6 +1373,22 @@ func buildHelperOriginFlow(scope *sourceScope, infos map[string]*types.Info) *he
 			}
 		}
 	}
+	analysis.computeBudgets(flow)
+	if len(analysis.budgetError) != 0 {
+		flow.budgetExceeded = true
+		for _, failure := range analysis.budgetError {
+			flow.errors = append(flow.errors, fmt.Sprintf("%s:%d: helper summary budget exceeded: %s count %d exceeds %d", failure.File, failure.Offset, failure.Counter, failure.Count, failure.Limit))
+		}
+		return flow
+	}
+	if flow.budgetExceeded {
+		if flow.budgetFailure != nil {
+			failure := flow.budgetFailure
+			flow.errors = append(flow.errors, fmt.Sprintf("%s:%d: helper summary budget exceeded: %s count %d exceeds %d", failure.File, failure.Offset, failure.Counter, failure.Count, failure.Limit))
+		}
+		return flow
+	}
+	baseWork := analysis.counts.Work
 	factSet := make(map[helperOriginFact]struct{})
 	if !flow.budgetExceeded {
 		for _, callSite := range analysis.callSites {
@@ -1402,9 +1420,10 @@ func buildHelperOriginFlow(scope *sourceScope, infos map[string]*types.Info) *he
 						if _, exists := factSet[fact]; exists {
 							continue
 						}
-						if flow.transferWork+len(factSet)+1 > maxHelperTransferWork {
+						if baseWork+len(factSet)+1 > maxHelperTransferWork {
 							flow.transferWork = maxHelperTransferWork + 1
 							flow.budgetExceeded = true
+							flow.budgetFailure = &helperSummaryBudgetFailure{Counter: "transfer work", Scope: scope.name, File: callSite.file, Offset: callSite.offset, Count: maxHelperTransferWork + 1, Limit: maxHelperTransferWork}
 							break
 						}
 						factSet[fact] = struct{}{}
@@ -1437,14 +1456,23 @@ func buildHelperOriginFlow(scope *sourceScope, infos map[string]*types.Info) *he
 			}
 		}
 	}
-	flow.tokenCreations = occurrences.tokenCreations
 	if !flow.budgetExceeded && flow.precisionAllowed {
 		flow.buildReceiverOrigins(scope)
 	}
-	analysis.computeBudgets(flow)
-	for _, failure := range analysis.budgetError {
-		flow.errors = append(flow.errors, fmt.Sprintf("%s:%d: helper summary budget exceeded: %s count %d exceeds %d", failure.File, failure.Offset, failure.Counter, failure.Count, failure.Limit))
-		flow.budgetExceeded = true
+	if flow.budgetExceeded {
+		flow.facts = nil
+		flow.originsByUse = make(map[helperSourceUse]handleOrigin)
+		flow.supportedArgs = make(map[*ast.CallExpr]map[int]bool)
+		if flow.budgetFailure != nil {
+			failure := flow.budgetFailure
+			flow.errors = append(flow.errors, fmt.Sprintf("%s:%d: helper summary budget exceeded: %s count %d exceeds %d", failure.File, failure.Offset, failure.Counter, failure.Count, failure.Limit))
+		}
+	} else {
+		analysis.computeBudgets(flow)
+		for _, failure := range analysis.budgetError {
+			flow.errors = append(flow.errors, fmt.Sprintf("%s:%d: helper summary budget exceeded: %s count %d exceeds %d", failure.File, failure.Offset, failure.Counter, failure.Count, failure.Limit))
+			flow.budgetExceeded = true
+		}
 	}
 	if flow.budgetExceeded || !flow.precisionAllowed {
 		flow.supportedArgs = make(map[*ast.CallExpr]map[int]bool)
@@ -1690,6 +1718,12 @@ func (flow *helperOriginFlow) mergeTokens(object types.Object, incoming helperTo
 	if flow.transferWork+work > maxHelperTransferWork {
 		flow.transferWork = maxHelperTransferWork + 1
 		flow.budgetExceeded = true
+		tokens := sortedAcquisitionTokens(incoming)
+		failure := &helperSummaryBudgetFailure{Counter: "transfer work", Scope: flow.analysis.scope, Count: maxHelperTransferWork + 1, Limit: maxHelperTransferWork}
+		if len(tokens) != 0 {
+			failure.File, failure.Offset = tokens[0].file, tokens[0].offset
+		}
+		flow.budgetFailure = failure
 		return false
 	}
 	flow.transferWork += work
