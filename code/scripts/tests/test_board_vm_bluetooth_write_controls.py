@@ -127,6 +127,23 @@ class CargoCachePrimeTests(unittest.TestCase):
             self.assertIn("stdout_sha256", warm_receipt)
             self.assertIn("stdout_sha256", offline_receipt)
 
+    def test_copy_metadata_queries_keep_generic_receipts(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            repo, rust_root = self._repo_with_lock(Path(temp))
+            checked_run = mock.Mock(side_effect=[self._cargo_result(), self._cargo_result()])
+            with mock.patch.object(gate, "_checked_run", checked_run):
+                gate._cargo_metadata(
+                    repo, rust_root, "aarch64-apple-darwin", locked=False, offline=False
+                )
+                gate._cargo_metadata(
+                    repo, rust_root, "aarch64-apple-darwin", locked=True, offline=True
+                )
+            self.assertEqual(len(checked_run.call_args_list), 2)
+            self.assertNotIn("label", checked_run.call_args_list[0].kwargs)
+            self.assertNotIn("label", checked_run.call_args_list[1].kwargs)
+            self.assertNotIn("--offline", checked_run.call_args_list[0].args[0])
+            self.assertIn("--offline", checked_run.call_args_list[1].args[0])
+
     def test_prime_or_offline_probe_failure_stops_before_source_copy(self) -> None:
         cases = (
             ("warm", [RuntimeError("warm failed")], 1, 0),
@@ -159,7 +176,7 @@ class CargoCachePrimeTests(unittest.TestCase):
 
     def test_graph_change_between_prime_and_offline_probe_fails_before_copy(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
-            repo, _rust_root = self._repo_with_lock(Path(temp))
+            repo, rust_root = self._repo_with_lock(Path(temp))
             checked_run = mock.Mock(side_effect=[self._cargo_result(), self._cargo_result()])
             trace = mock.Mock()
             hash_file = mock.Mock(return_value="a" * 64)
@@ -181,7 +198,12 @@ class CargoCachePrimeTests(unittest.TestCase):
             self.assertEqual(checked_run.call_count, 2)
             calls = trace.mock_calls
             first_metadata = next(index for index, call in enumerate(calls) if call[0] == "cargo_metadata")
-            self.assertTrue(all(call[0] == "hash_file" for call in calls[:first_metadata]))
+            hashes_before = calls[:first_metadata]
+            self.assertTrue(hashes_before)
+            self.assertTrue(all(call[0] == "hash_file" for call in hashes_before))
+            hashed_paths = {call.args[0] for call in hashes_before}
+            self.assertIn(rust_root / "Cargo.toml", hashed_paths)
+            self.assertIn(rust_root / "Cargo.lock", hashed_paths)
             copy_closure.assert_not_called()
             run_copy.assert_not_called()
 

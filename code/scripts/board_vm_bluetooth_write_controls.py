@@ -201,7 +201,8 @@ def _candidate_status(repo: Path) -> tuple[str, str]:
 
 
 def _cargo_metadata(
-    repo: Path, rust_root: Path, target: str, *, locked: bool = True, offline: bool = True
+    repo: Path, rust_root: Path, target: str, *, locked: bool = True,
+    offline: bool = True, receipt_label: str | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     argv = [
         "cargo", "metadata", "--format-version", "1",
@@ -211,8 +212,12 @@ def _cargo_metadata(
         "--filter-platform", target,
         "--features", f"{PACKAGE}/{FEATURE}",
     ]
-    label = "metadata-offline" if offline else "metadata-warm"
-    stdout, receipt = _checked_run(argv, repo, TIMEOUT_SECONDS, label=label)
+    if receipt_label is None:
+        stdout, receipt = _checked_run(argv, repo, TIMEOUT_SECONDS)
+    else:
+        stdout, receipt = _checked_run(
+            argv, repo, TIMEOUT_SECONDS, label=receipt_label
+        )
     try:
         value = json.loads(stdout)
         receipt = {
@@ -233,7 +238,7 @@ def _verified_cargo_metadata(
 ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any]]:
     """Warm the selected host resolver cache, then prove the same graph offline."""
     warm_metadata, warm_receipt = _cargo_metadata(
-        repo, rust_root, target, locked=True, offline=False
+        repo, rust_root, target, locked=True, offline=False, receipt_label="metadata-warm"
     )
     warm_graph = _selected_graph(warm_metadata, target, lock_bytes=lock_bytes)
     warm_receipt = warm_receipt | {
@@ -242,7 +247,7 @@ def _verified_cargo_metadata(
     del warm_metadata
 
     metadata, offline_receipt = _cargo_metadata(
-        repo, rust_root, target, locked=True, offline=True
+        repo, rust_root, target, locked=True, offline=True, receipt_label="metadata-offline"
     )
     graph = _selected_graph(metadata, target, lock_bytes=lock_bytes)
     if warm_graph != graph:

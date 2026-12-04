@@ -29,9 +29,11 @@
   and lock bytes, performs one locked online host cache prime for the selected
   target/feature, then requires the same locked query to resolve an identical
   graph offline before any source copy or control runs. Either failure stops
-  the gate without a fallback fetch. Go package inputs include the controller's
-  Cargo workspace, lock, configuration, BUILD selector, Python checks, and
-  shared process supervisor.
+  the gate without a fallback fetch. Target-filtered workspace metadata can
+  warm crates outside BLE's reachable closure; the controller adds no separate
+  broad fetch. Go package inputs include the controller's Cargo workspace,
+  lock, configuration, BUILD selector, Python checks, and shared process
+  supervisor.
 - Bound queued CoreBluetooth notifications to 4,096 bytes per item, 4,096
   queued bytes, and 4,096 items per link. Notifications from an unselected
   peripheral or characteristic are ignored, and admission limits are checked
