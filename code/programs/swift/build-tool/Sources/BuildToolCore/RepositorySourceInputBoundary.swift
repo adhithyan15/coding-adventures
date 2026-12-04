@@ -109,7 +109,7 @@ enum RepositorySourceInputBoundaryProjection {
     private static let embeddedJSON = #"""
         {
           "schema_version": 1,
-          "language_source_input_registry_sha256": "63c460690782885e03c2d1c8cb4dd1b9b74e5d72bf6a8497bc2217a5dca8cac7",
+          "language_source_input_registry_sha256": "6b61f49f20ac3abe849aec6a8d24af11a30564f2865b0fb0946775e1f355fe0a",
           "boundaries": [
             {
               "id": "dart-hash-map-v1-corpus-input",
@@ -196,7 +196,6 @@ enum RepositorySourceInputBoundaryProjection {
                   "code/packages/python/blas-library",
                   "code/packages/python/bytecode-compiler",
                   "code/packages/python/ca-capability-analyzer",
-                  "code/packages/python/cache",
                   "code/packages/python/clock",
                   "code/packages/python/clr-simulator",
                   "code/packages/python/cpu-simulator",
@@ -215,6 +214,10 @@ enum RepositorySourceInputBoundaryProjection {
                   "code/packages/python/dsp-wavelets",
                   "code/packages/python/gpu-core",
                   "code/packages/python/grammar-tools",
+                  "code/packages/python/indian-music-theory",
+                  "code/packages/python/indian-percussion",
+                  "code/packages/python/indian-plucked-drone",
+                  "code/packages/python/indian-wind-bowed-reed",
                   "code/packages/python/intel4004-simulator",
                   "code/packages/python/intel8008-gatelevel",
                   "code/packages/python/intel8008-simulator",
@@ -229,6 +232,9 @@ enum RepositorySourceInputBoundaryProjection {
                   "code/packages/python/rom-bios",
                   "code/packages/python/simulator-protocol",
                   "code/packages/python/state-machine",
+                  "code/packages/python/synth-fm-wavetable",
+                  "code/packages/python/synth-physical-granular",
+                  "code/packages/python/synth-subtractive",
                   "code/packages/python/test-bootstrap",
                   "code/packages/python/tree-set-native",
                   "code/packages/python/vendor-api-simulators",
@@ -1110,16 +1116,11 @@ enum RepositorySourceInputBoundaryProjection {
               "input_origin": "starlark",
               "applies_to": {
                 "exact_roots": [
-                  "code/packages/typescript/sir-runtime-array",
                   "code/packages/typescript/sir-runtime-core",
                   "code/packages/typescript/sir-runtime-exceptions",
                   "code/packages/typescript/sir-runtime-oop",
-                  "code/packages/typescript/sir-runtime-pairs",
-                  "code/packages/typescript/sir-runtime-range",
-                  "code/packages/typescript/sir-runtime-regex",
                   "code/packages/typescript/sir-runtime-shell",
-                  "code/packages/typescript/sir-runtime-symbolic",
-                  "code/packages/typescript/symbolic-ir"
+                  "code/packages/typescript/sir-runtime-symbolic"
                 ],
                 "descendant_roots": [],
                 "excluded_roots": []
@@ -1213,6 +1214,7 @@ enum RepositorySourceInputBoundaryProjection {
                   "code/packages/typescript/blas-library",
                   "code/packages/typescript/block-ram",
                   "code/packages/typescript/bloom-filter",
+                  "code/packages/typescript/board-vm-client",
                   "code/packages/typescript/bootloader",
                   "code/packages/typescript/brainfuck",
                   "code/packages/typescript/brainfuck-ir-compiler",

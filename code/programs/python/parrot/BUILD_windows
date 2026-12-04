@@ -1,5 +1,2 @@
-uv venv --quiet --clear
-uv pip install --no-deps -e ../../../packages/python/repl --quiet
-uv pip install --no-deps -e .[dev] --quiet
-uv pip install pytest pytest-cov ruff --quiet
-uv run --no-project python -m pytest tests/ -v
+REM # build-tool: deps=python/test-bootstrap,python/repl
+set PYTHONPATH=src;..\..\..\packages\python\test-bootstrap\src;..\..\..\packages\python\repl\src&& python tests\run_tests.py
