@@ -52,9 +52,10 @@ type aceHeader struct {
 // aceContainsSID reports whether the complete SID encoding fits after an ACE's
 // 8-byte header and access mask. A SID has an 8-byte fixed prefix and four
 // bytes per subauthority. Check the ACE length before reading the SID field so
-// a truncated ACE cannot make SID.String read beyond that ACE.
+// a truncated ACE cannot make SID.String read beyond that ACE. The pointer is
+// read only when aceSize is large enough to contain the fixed SID prefix.
 func aceContainsSID(aceSize uint16, sid unsafe.Pointer) bool {
-	if aceSize < 16 || sid == nil {
+	if aceSize < 16 {
 		return false
 	}
 	subAuthorityCount := *(*uint8)(unsafe.Add(sid, 1))
@@ -81,7 +82,9 @@ func windowsPrivateParent(path string) bool {
 	if result != 0 || descriptor == nil {
 		return false
 	}
-	defer syscall.LocalFree(syscall.Handle(uintptr(descriptor)))
+	defer func(pointer unsafe.Pointer) {
+		syscall.LocalFree(syscall.Handle(uintptr(pointer)))
+	}(descriptor)
 	if owner == nil {
 		return false
 	}
