@@ -1,5 +1,8 @@
 #![no_std]
 
+#[cfg(test)]
+extern crate std;
+
 use board_vm_ir::{
     parse_module, validate, CAP_ADC_READ, CAP_CAN_OPEN, CAP_CAN_READ, CAP_CAN_WRITE,
     CAP_DAC_WRITE_U12, CAP_GPIO_CLOSE, CAP_GPIO_OPEN, CAP_GPIO_READ, CAP_GPIO_WRITE, CAP_I2C_OPEN,
@@ -16,6 +19,8 @@ use board_vm_ir::{
     CAP_TIME_SLEEP_MS, CAP_UART_OPEN, CAP_UART_READ, CAP_UART_WRITE, CAP_WATCHDOG_CONFIGURE,
     CAP_WATCHDOG_KICK,
 };
+use core::convert::Infallible;
+
 use board_vm_protocol::{
     decode_frame, decode_hello, decode_program_begin, decode_program_chunk, decode_program_end,
     decode_run_request, decode_store_program, decode_wire_frame, encode_caps_report,
@@ -23,7 +28,7 @@ use board_vm_protocol::{
     encode_program_chunk, encode_program_end, encode_run_report_header, encode_value,
     encode_wire_frame, CapabilityDescriptor, CapsReportHeader, ErrorPayload, Frame, HelloAck,
     MessageType, ProgramBegin, ProgramChunk, ProgramEnd, ProtocolError, RunReportHeader,
-    RunStatus as ProtocolRunStatus, Value as ProtocolValue, CAP_FLAG_BYTECODE_CALLABLE,
+    RunRequest, RunStatus as ProtocolRunStatus, Value as ProtocolValue, CAP_FLAG_BYTECODE_CALLABLE,
     CAP_FLAG_PROTOCOL_FEATURE, CAP_PROGRAM_RAM_EXEC, CAP_PROGRAM_STORE, FLAG_IS_ERROR_RESPONSE,
     FLAG_IS_RESPONSE, NO_BYTECODE_OFFSET, NO_PROGRAM_ID, RUN_FLAG_BACKGROUND_RUN,
     RUN_FLAG_RESET_VM_BEFORE_RUN,
@@ -1529,6 +1534,56 @@ pub enum DeviceError {
     InvalidRequestEnvelope,
 }
 
+/// Policy hooks for callers that need a refusal point before device dispatch.
+///
+/// The payload check runs on the validated frame before message-specific
+/// decoding. For a valid RUN request, `admit_run` receives the single decoded
+/// value that dispatch will later consume.
+pub trait DeviceRequestAdmission {
+    type Refusal;
+
+    fn admit_payload(&mut self, frame: Frame<'_>) -> Result<(), Self::Refusal>;
+
+    fn admit_run(&mut self, _frame: Frame<'_>, _run: RunRequest) -> Result<(), Self::Refusal> {
+        Ok(())
+    }
+}
+
+/// Error returned by the opt-in request path, kept separate from `DeviceError`
+/// so existing device and stream error enums retain their variants.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeviceAdmissionError<E> {
+    Device(DeviceError),
+    Refused(E),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PreparedRequest<'a> {
+    Frame(Frame<'a>),
+    Run {
+        frame: Frame<'a>,
+        request: RunRequest,
+    },
+}
+
+impl<'a> PreparedRequest<'a> {
+    fn frame(self) -> Frame<'a> {
+        match self {
+            Self::Frame(frame) | Self::Run { frame, .. } => frame,
+        }
+    }
+}
+
+struct AllowAllAdmission;
+
+impl DeviceRequestAdmission for AllowAllAdmission {
+    type Refusal = Infallible;
+
+    fn admit_payload(&mut self, _frame: Frame<'_>) -> Result<(), Self::Refusal> {
+        Ok(())
+    }
+}
+
 impl From<ProtocolError> for DeviceError {
     fn from(value: ProtocolError) -> Self {
         match value {
@@ -1721,35 +1776,110 @@ where
         payload_out: &mut [u8],
         frame_out: &mut [u8],
     ) -> Result<usize, DeviceError> {
+        match self.handle_raw_frame_with_admission(
+            raw_frame,
+            payload_out,
+            frame_out,
+            &mut AllowAllAdmission,
+        ) {
+            Ok(len) => Ok(len),
+            Err(DeviceAdmissionError::Device(error)) => Err(error),
+            Err(DeviceAdmissionError::Refused(never)) => match never {},
+        }
+    }
+
+    /// Handle a frame with a caller-supplied, opt-in admission policy.
+    ///
+    /// The policy sees the single CRC/version/length-validated `Frame` before
+    /// payload decoding, and a valid RUN value before dispatch. Returning a
+    /// refusal never writes a protocol response or mutates device state.
+    pub fn handle_raw_frame_with_admission<A: DeviceRequestAdmission>(
+        &mut self,
+        raw_frame: &[u8],
+        payload_out: &mut [u8],
+        frame_out: &mut [u8],
+        admission: &mut A,
+    ) -> Result<usize, DeviceAdmissionError<A::Refusal>> {
         let request = match decode_frame(raw_frame) {
             Ok(request) => request,
             Err(error) => {
-                return self.write_error_response(
-                    0,
-                    NO_PROGRAM_ID,
-                    BoardFault::Protocol(error),
-                    payload_out,
-                    frame_out,
-                );
+                return self
+                    .write_error_response(
+                        0,
+                        NO_PROGRAM_ID,
+                        BoardFault::Protocol(error),
+                        payload_out,
+                        frame_out,
+                    )
+                    .map_err(DeviceAdmissionError::Device);
             }
         };
         if !is_board_request(request) {
-            return Err(DeviceError::InvalidRequestEnvelope);
+            return Err(DeviceAdmissionError::Device(
+                DeviceError::InvalidRequestEnvelope,
+            ));
         }
-        let result = self.dispatch(request, payload_out, frame_out);
+        admission
+            .admit_payload(request)
+            .map_err(DeviceAdmissionError::Refused)?;
+
+        let prepared = if request.message_type == MessageType::RUN {
+            let run = match decode_run_request(request.payload) {
+                Ok(run) => run,
+                Err(error) => {
+                    return self
+                        .write_error_response(
+                            request.request_id,
+                            self.program_id,
+                            BoardFault::Protocol(error),
+                            payload_out,
+                            frame_out,
+                        )
+                        .map_err(DeviceAdmissionError::Device);
+                }
+            };
+            admission
+                .admit_run(request, run)
+                .map_err(DeviceAdmissionError::Refused)?;
+            PreparedRequest::Run {
+                frame: request,
+                request: run,
+            }
+        } else {
+            PreparedRequest::Frame(request)
+        };
+
+        let request = prepared.frame();
+        let result = self.dispatch(prepared, payload_out, frame_out);
         match result {
             Ok(len) => Ok(len),
-            Err(error) => self.write_error_response(
-                request.request_id,
-                self.program_id,
-                error,
-                payload_out,
-                frame_out,
-            ),
+            Err(error) => self
+                .write_error_response(
+                    request.request_id,
+                    self.program_id,
+                    error,
+                    payload_out,
+                    frame_out,
+                )
+                .map_err(DeviceAdmissionError::Device),
         }
     }
 
     fn dispatch(
+        &mut self,
+        request: PreparedRequest<'_>,
+        payload_out: &mut [u8],
+        frame_out: &mut [u8],
+    ) -> Result<usize, BoardFault> {
+        match request {
+            PreparedRequest::Run { frame, request } => {
+                self.handle_run(frame, request, payload_out, frame_out)
+            }
+            PreparedRequest::Frame(frame) => self.dispatch_non_run(frame, payload_out, frame_out),
+        }
+    }
+
+    fn dispatch_non_run(
         &mut self,
         request: Frame<'_>,
         payload_out: &mut [u8],
@@ -1768,7 +1898,7 @@ where
             MessageType::STORE_PROGRAM => {
                 self.handle_store_program(request, payload_out, frame_out)
             }
-            MessageType::RUN => self.handle_run(request, payload_out, frame_out),
+            MessageType::RUN => unreachable!("RUN requests use the prepared request variant"),
             MessageType::STOP => self.handle_stop(request, payload_out, frame_out),
             MessageType::RESET_VM => self.handle_reset_vm(request, frame_out),
             MessageType::PING => self.handle_ping(request, frame_out),
@@ -1943,10 +2073,10 @@ where
     fn handle_run(
         &mut self,
         request: Frame<'_>,
+        run: RunRequest,
         payload_out: &mut [u8],
         frame_out: &mut [u8],
     ) -> Result<usize, BoardFault> {
-        let run = decode_run_request(request.payload)?;
         if run.program_id != self.program_id || self.program_len == 0 {
             return Err(BoardFault::InvalidProgram);
         }
@@ -2147,6 +2277,13 @@ pub enum DeviceStreamError<E> {
     Device(DeviceError),
 }
 
+/// Error returned only by the opt-in stream admission method.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeviceStreamAdmissionError<E, A> {
+    Stream(DeviceStreamError<E>),
+    Refused(A),
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeviceStreamPoll {
     Idle,
@@ -2231,6 +2368,50 @@ where
     where
         H: BoardHal,
     {
+        let Some(wire_len) = self.read_available_wire_frame()? else {
+            return Ok(DeviceStreamPoll::Idle);
+        };
+        let write_len = self.handle_wire_frame(device, wire_len)?;
+        Ok(DeviceStreamPoll::Served(write_len))
+    }
+
+    /// Serve at most one available frame using an opt-in pre-dispatch policy.
+    /// A policy refusal is returned without writing or flushing a response.
+    pub fn serve_available_with_admission<
+        'a,
+        H,
+        A: DeviceRequestAdmission,
+        const MAX_PROGRAM_BYTES: usize,
+        const MAX_STACK: usize,
+        const MAX_HANDLES: usize,
+    >(
+        &mut self,
+        device: &mut BoardVmDevice<'a, H, MAX_PROGRAM_BYTES, MAX_STACK, MAX_HANDLES>,
+        admission: &mut A,
+    ) -> Result<DeviceStreamPoll, DeviceStreamAdmissionError<S::Error, A::Refusal>>
+    where
+        H: BoardHal,
+    {
+        let wire_len = self
+            .read_available_wire_frame()
+            .map_err(DeviceStreamAdmissionError::Stream)?;
+        let Some(wire_len) = wire_len else {
+            return Ok(DeviceStreamPoll::Idle);
+        };
+        let write_len = self
+            .handle_wire_frame_with_admission(device, wire_len, admission)
+            .map_err(|error| match error {
+                DeviceStreamAdmissionError::Stream(error) => {
+                    DeviceStreamAdmissionError::Stream(error)
+                }
+                DeviceStreamAdmissionError::Refused(refusal) => {
+                    DeviceStreamAdmissionError::Refused(refusal)
+                }
+            })?;
+        Ok(DeviceStreamPoll::Served(write_len))
+    }
+
+    fn read_available_wire_frame(&mut self) -> Result<Option<usize>, DeviceStreamError<S::Error>> {
         // Stop after one frame, even when the transport is continuously ready,
         // so callers can run background VM work between polls. The capacity plus
         // one bound also covers an incomplete full buffer becoming oversize.
@@ -2241,20 +2422,19 @@ where
                 .try_read_byte()
                 .map_err(DeviceStreamError::Stream)?
             else {
-                return Ok(DeviceStreamPoll::Idle);
+                return Ok(None);
             };
             let was_discarding = self.discarding_oversize;
             if let Some(wire_len) = self.ingest_wire_byte(byte)? {
-                let write_len = self.handle_wire_frame(device, wire_len)?;
-                return Ok(DeviceStreamPoll::Served(write_len));
+                return Ok(Some(wire_len));
             }
             if was_discarding && !self.discarding_oversize {
                 // The delimiter ends the rejected frame. Start a new poll before
                 // considering following bytes, keeping discard recovery bounded.
-                return Ok(DeviceStreamPoll::Idle);
+                return Ok(None);
             }
         }
-        Ok(DeviceStreamPoll::Idle)
+        Ok(None)
     }
 
     fn read_wire_frame(&mut self) -> Result<usize, DeviceStreamError<S::Error>> {
@@ -2332,6 +2512,52 @@ where
             .write_all(&self.wire[..write_len])
             .map_err(DeviceStreamError::Stream)?;
         self.stream.flush().map_err(DeviceStreamError::Stream)?;
+        Ok(write_len)
+    }
+
+    fn handle_wire_frame_with_admission<
+        'a,
+        H,
+        A: DeviceRequestAdmission,
+        const MAX_PROGRAM_BYTES: usize,
+        const MAX_STACK: usize,
+        const MAX_HANDLES: usize,
+    >(
+        &mut self,
+        device: &mut BoardVmDevice<'a, H, MAX_PROGRAM_BYTES, MAX_STACK, MAX_HANDLES>,
+        wire_len: usize,
+        admission: &mut A,
+    ) -> Result<usize, DeviceStreamAdmissionError<S::Error, A::Refusal>>
+    where
+        H: BoardHal,
+    {
+        let request_len = decode_wire_frame(&self.wire[..wire_len], &mut self.raw_request)
+            .map_err(|error| DeviceStreamAdmissionError::Stream(map_decode_wire_error(error)))?;
+        let response_len = device
+            .handle_raw_frame_with_admission(
+                &self.raw_request[..request_len],
+                &mut self.payload,
+                &mut self.raw_response,
+                admission,
+            )
+            .map_err(|error| match error {
+                DeviceAdmissionError::Device(error) => {
+                    DeviceStreamAdmissionError::Stream(map_device_stream_error(error))
+                }
+                DeviceAdmissionError::Refused(refusal) => {
+                    DeviceStreamAdmissionError::Refused(refusal)
+                }
+            })?;
+        let write_len = encode_wire_frame(&self.raw_response[..response_len], &mut self.wire)
+            .map_err(|error| DeviceStreamAdmissionError::Stream(map_encode_wire_error(error)))?;
+        self.stream
+            .write_all(&self.wire[..write_len])
+            .map_err(|error| {
+                DeviceStreamAdmissionError::Stream(DeviceStreamError::Stream(error))
+            })?;
+        self.stream.flush().map_err(|error| {
+            DeviceStreamAdmissionError::Stream(DeviceStreamError::Stream(error))
+        })?;
         Ok(write_len)
     }
 }
@@ -2616,6 +2842,7 @@ mod tests {
         RunRequest, RunStatus, Value, BOOT_RUN_AT_BOOT,
     };
     use board_vm_runtime::{GpioMode, HalError, Level};
+    use std::vec::Vec;
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     enum Event {
@@ -3042,6 +3269,447 @@ mod tests {
         )
     }
 
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum TestAdmissionRefusal {
+        RequestPayloadTooLarge,
+        ForegroundFuelExceeded,
+    }
+
+    struct BoundedAdmission {
+        payload_limit: usize,
+        foreground_fuel_limit: u32,
+        payload_checks: usize,
+        run_checks: usize,
+        last_run: Option<RunRequest>,
+    }
+
+    impl BoundedAdmission {
+        fn tcp_server() -> Self {
+            Self {
+                payload_limit: 256,
+                foreground_fuel_limit: 100_000,
+                payload_checks: 0,
+                run_checks: 0,
+                last_run: None,
+            }
+        }
+    }
+
+    impl DeviceRequestAdmission for BoundedAdmission {
+        type Refusal = TestAdmissionRefusal;
+
+        fn admit_payload(&mut self, frame: Frame<'_>) -> Result<(), Self::Refusal> {
+            self.payload_checks += 1;
+            if frame.payload.len() > self.payload_limit {
+                Err(TestAdmissionRefusal::RequestPayloadTooLarge)
+            } else {
+                Ok(())
+            }
+        }
+
+        fn admit_run(&mut self, _frame: Frame<'_>, run: RunRequest) -> Result<(), Self::Refusal> {
+            self.run_checks += 1;
+            self.last_run = Some(run);
+            if run.flags & RUN_FLAG_BACKGROUND_RUN == 0
+                && run.instruction_budget > self.foreground_fuel_limit
+            {
+                Err(TestAdmissionRefusal::ForegroundFuelExceeded)
+            } else {
+                Ok(())
+            }
+        }
+    }
+
+    fn literal_repeated_payload_frame(
+        message_type: u8,
+        request_id: u16,
+        payload_len: usize,
+        payload_byte: u8,
+        crc: u16,
+    ) -> Vec<u8> {
+        let mut raw = Vec::with_capacity(9 + payload_len);
+        raw.extend_from_slice(&[
+            1,
+            0,
+            message_type,
+            request_id as u8,
+            (request_id >> 8) as u8,
+        ]);
+        if payload_len < 0x80 {
+            raw.push(payload_len as u8);
+        } else {
+            raw.push((payload_len as u8 & 0x7f) | 0x80);
+            raw.push((payload_len >> 7) as u8);
+        }
+        raw.extend(core::iter::repeat_n(payload_byte, payload_len));
+        raw.extend_from_slice(&crc.to_le_bytes());
+        raw
+    }
+
+    const RUN_100_000_RAW: [u8; 19] = [
+        0x01, 0x00, 0x08, 0x01, 0x11, 0x0b, 0x01, 0x00, 0x00, 0xa0, 0x86, 0x01, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x16, 0xd7,
+    ];
+    const RUN_100_001_RESET_RAW: [u8; 19] = [
+        0x01, 0x00, 0x08, 0x02, 0x11, 0x0b, 0x01, 0x00, 0x01, 0xa1, 0x86, 0x01, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x45, 0xf6,
+    ];
+    const RUN_100_001_BACKGROUND_RAW: [u8; 19] = [
+        0x01, 0x00, 0x08, 0x03, 0x11, 0x0b, 0x01, 0x00, 0x04, 0xa1, 0x86, 0x01, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0xe8, 0xfa,
+    ];
+    const RUN_100_001_RESERVED_FLAGS_RAW: [u8; 19] = [
+        0x01, 0x00, 0x08, 0x04, 0x11, 0x0b, 0x01, 0x00, 0x08, 0xa1, 0x86, 0x01, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0xfe, 0x3f,
+    ];
+    const RUN_100_000_UNSUPPORTED_VERSION_RAW: [u8; 19] = [
+        0x02, 0x00, 0x08, 0x01, 0x11, 0x0b, 0x01, 0x00, 0x00, 0xa0, 0x86, 0x01, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x30, 0xe6,
+    ];
+    const RUN_100_000_LENGTH_MISMATCH_RAW: [u8; 19] = [
+        0x01, 0x00, 0x08, 0x01, 0x11, 0x0a, 0x01, 0x00, 0x00, 0xa0, 0x86, 0x01, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x63, 0xd4,
+    ];
+
+    #[test]
+    fn opt_in_frame_decode_errors_keep_existing_zero_id_responses() {
+        let mut device = new_device();
+        let mut payload = [0u8; 256];
+        let mut response = [0u8; 320];
+        let mut admission = BoundedAdmission::tcp_server();
+        let mut bad_crc = RUN_100_000_RAW;
+        bad_crc[17] ^= 0x80;
+
+        for (raw, expected_code) in [
+            (&bad_crc[..], ERROR_BAD_CRC),
+            (
+                &RUN_100_000_UNSUPPORTED_VERSION_RAW[..],
+                ERROR_INVALID_FRAME,
+            ),
+            (&RUN_100_000_LENGTH_MISMATCH_RAW[..], ERROR_INVALID_FRAME),
+        ] {
+            let response_len = device
+                .handle_raw_frame_with_admission(raw, &mut payload, &mut response, &mut admission)
+                .unwrap();
+            let frame = decode_frame(&response[..response_len]).unwrap();
+            let error = decode_error_payload(frame.payload).unwrap();
+            assert_eq!(frame.request_id, 0);
+            assert_eq!(error.request_id, 0);
+            assert_eq!(error.code, expected_code);
+        }
+        assert_eq!(admission.payload_checks, 0);
+        assert_eq!(admission.run_checks, 0);
+    }
+
+    #[test]
+    fn opt_in_endpoint_preserves_cobs_error_classification() {
+        let mut device = new_device();
+        let stream = ScriptedByteStream::<8, 128>::with_read(&[2, 0]);
+        let mut endpoint: DeviceStreamEndpoint<_, 1024, 512, 256> =
+            DeviceStreamEndpoint::new(stream);
+        let mut admission = BoundedAdmission::tcp_server();
+        assert!(matches!(
+            endpoint.serve_available_with_admission(&mut device, &mut admission),
+            Err(DeviceStreamAdmissionError::Stream(
+                DeviceStreamError::Protocol(ProtocolError::InvalidCobs)
+            ))
+        ));
+        assert_eq!(admission.payload_checks, 0);
+        assert!(endpoint.inner().written().is_empty());
+        assert_eq!(endpoint.inner().write_attempts, 0);
+        assert_eq!(endpoint.inner().flush_count, 0);
+    }
+
+    #[test]
+    fn opt_in_payload_admission_uses_decoded_length_and_preserves_order() {
+        let mut device = new_device();
+        let mut admission = BoundedAdmission::tcp_server();
+        let raw_256 = literal_repeated_payload_frame(0x03, 0x0102, 256, 0xa5, 0x1bc4);
+        assert_eq!(decode_frame(&raw_256).unwrap().payload, [0xa5; 256]);
+        let mut payload = [0u8; 256];
+        let mut response = [0u8; 320];
+        let response_len = device
+            .handle_raw_frame_with_admission(&raw_256, &mut payload, &mut response, &mut admission)
+            .unwrap();
+        let frame = decode_frame(&response[..response_len]).unwrap();
+        assert_eq!(frame.request_id, 0x0102);
+        assert_eq!(frame.message_type, MessageType::ERROR);
+        assert_eq!(
+            decode_error_payload(frame.payload).unwrap().code,
+            ERROR_INVALID_FRAME
+        );
+        assert_eq!(admission.payload_checks, 1);
+        assert_eq!(admission.run_checks, 0);
+
+        let raw_257 = literal_repeated_payload_frame(0x03, 0x0103, 257, 0xa5, 0xb0dd);
+        assert_eq!(decode_frame(&raw_257).unwrap().payload, [0xa5; 257]);
+        let before_loaded = device.loaded_program_id();
+        let before_events = device.hal().events().to_vec();
+        response.fill(0x5a);
+        assert_eq!(
+            device.handle_raw_frame_with_admission(
+                &raw_257,
+                &mut payload,
+                &mut response,
+                &mut admission,
+            ),
+            Err(DeviceAdmissionError::Refused(
+                TestAdmissionRefusal::RequestPayloadTooLarge
+            ))
+        );
+        assert!(response.iter().all(|byte| *byte == 0x5a));
+        assert_eq!(device.loaded_program_id(), before_loaded);
+        assert_eq!(device.hal().events(), before_events);
+
+        // The board-request envelope check precedes the size policy.
+        let bad_envelope = literal_repeated_payload_frame(0x03, 0, 257, 0xa5, 0x94bc);
+        assert_eq!(
+            device.handle_raw_frame_with_admission(
+                &bad_envelope,
+                &mut payload,
+                &mut response,
+                &mut admission,
+            ),
+            Err(DeviceAdmissionError::Device(
+                DeviceError::InvalidRequestEnvelope
+            ))
+        );
+        assert_eq!(admission.payload_checks, 2);
+
+        // A CRC-valid, envelope-valid but malformed 257-byte RUN is refused
+        // for size before the command decoder sees it.
+        let malformed_run = literal_repeated_payload_frame(0x08, 0x0104, 257, 0, 0x3961);
+        assert_eq!(decode_frame(&malformed_run).unwrap().payload, [0; 257]);
+        assert_eq!(
+            device.handle_raw_frame_with_admission(
+                &malformed_run,
+                &mut payload,
+                &mut response,
+                &mut admission,
+            ),
+            Err(DeviceAdmissionError::Refused(
+                TestAdmissionRefusal::RequestPayloadTooLarge
+            ))
+        );
+        assert_eq!(admission.run_checks, 0);
+    }
+
+    #[test]
+    fn opt_in_foreground_run_admits_exact_fuel_limit() {
+        let mut device = new_device();
+        let mut session = HostSession::new();
+        let mut host_payload = [0u8; 128];
+        let mut request = [0u8; 192];
+        let mut payload = [0u8; 256];
+        let mut response = [0u8; 320];
+        upload_blink_program(
+            &mut device,
+            &mut session,
+            &mut host_payload,
+            &mut request,
+            &mut payload,
+            &mut response,
+        );
+
+        let mut admission = BoundedAdmission::tcp_server();
+        let response_len = device
+            .handle_raw_frame_with_admission(
+                &RUN_100_000_RAW,
+                &mut payload,
+                &mut response,
+                &mut admission,
+            )
+            .unwrap();
+        let frame = decode_frame(&response[..response_len]).unwrap();
+        assert_eq!(frame.request_id, 0x1101);
+        assert_eq!(frame.message_type, MessageType::RUN_REPORT);
+        assert_eq!(
+            admission.last_run,
+            Some(RunRequest {
+                program_id: DEFAULT_PROGRAM_ID,
+                flags: 0,
+                instruction_budget: 100_000,
+                time_budget_ms: 0,
+            })
+        );
+        assert_eq!(admission.run_checks, 1);
+    }
+
+    #[test]
+    fn opt_in_background_run_keeps_exact_request_and_uses_existing_slice() {
+        let mut device = new_device();
+        let mut session = HostSession::new();
+        let mut host_payload = [0u8; 128];
+        let mut request = [0u8; 192];
+        let mut payload = [0u8; 256];
+        let mut response = [0u8; 320];
+        upload_blink_program(
+            &mut device,
+            &mut session,
+            &mut host_payload,
+            &mut request,
+            &mut payload,
+            &mut response,
+        );
+
+        let mut admission = BoundedAdmission::tcp_server();
+        let response_len = device
+            .handle_raw_frame_with_admission(
+                &RUN_100_001_BACKGROUND_RAW,
+                &mut payload,
+                &mut response,
+                &mut admission,
+            )
+            .unwrap();
+        let frame = decode_frame(&response[..response_len]).unwrap();
+        let (report, decoder) = decode_run_report_header(frame.payload).unwrap();
+        decoder.finish().unwrap();
+        assert_eq!(frame.request_id, 0x1103);
+        assert_eq!(report.status, RunStatus::Running);
+        assert_eq!(
+            report.instructions_executed,
+            DEFAULT_BACKGROUND_INSTRUCTION_SLICE
+        );
+        assert_eq!(
+            admission.last_run,
+            Some(RunRequest {
+                program_id: DEFAULT_PROGRAM_ID,
+                flags: RUN_FLAG_BACKGROUND_RUN,
+                instruction_budget: 100_001,
+                time_budget_ms: 0,
+            })
+        );
+        assert!(device.is_background_running());
+
+        let checks_before = admission.run_checks;
+        let events_before = device.hal().events().to_vec();
+        let invalid_flags_response_len = device
+            .handle_raw_frame_with_admission(
+                &RUN_100_001_RESERVED_FLAGS_RAW,
+                &mut payload,
+                &mut response,
+                &mut admission,
+            )
+            .unwrap();
+        let invalid_flags_frame = decode_frame(&response[..invalid_flags_response_len]).unwrap();
+        assert_eq!(invalid_flags_frame.request_id, 0x1104);
+        assert_eq!(invalid_flags_frame.message_type, MessageType::ERROR);
+        assert_eq!(
+            decode_error_payload(invalid_flags_frame.payload)
+                .unwrap()
+                .code,
+            ERROR_INVALID_FRAME
+        );
+        assert_eq!(admission.run_checks, checks_before);
+        assert_eq!(device.hal().events(), events_before);
+        assert!(device.is_background_running());
+    }
+
+    #[test]
+    fn opt_in_endpoint_refusal_does_not_write_or_mutate_background_state() {
+        let mut device = new_device();
+        let mut session = HostSession::new();
+        let mut host_payload = [0u8; 128];
+        let mut request = [0u8; 192];
+        let mut payload = [0u8; 256];
+        let mut response = [0u8; 320];
+        upload_blink_program(
+            &mut device,
+            &mut session,
+            &mut host_payload,
+            &mut request,
+            &mut payload,
+            &mut response,
+        );
+        let start_background = session
+            .run_background_frame(DEFAULT_PROGRAM_ID, 100, &mut host_payload, &mut request)
+            .unwrap();
+        let start_response_len = handle(
+            &mut device,
+            &request[..start_background.len],
+            &mut payload,
+            &mut response,
+        );
+        let (start_report, decoder) = decode_run_report_header(
+            decode_frame(&response[..start_response_len])
+                .unwrap()
+                .payload,
+        )
+        .unwrap();
+        decoder.finish().unwrap();
+        assert_eq!(start_report.open_handles, 1);
+        assert_eq!(
+            start_report.instructions_executed,
+            DEFAULT_BACKGROUND_INSTRUCTION_SLICE
+        );
+
+        let mut wire = [0u8; 64];
+        let wire_len = encode_wire_frame(&RUN_100_001_RESET_RAW, &mut wire).unwrap();
+        let stream = ScriptedByteStream::<1024, 512>::with_read(&wire[..wire_len]);
+        let mut endpoint: DeviceStreamEndpoint<_, 1024, 512, 256> =
+            DeviceStreamEndpoint::new(stream);
+        let mut admission = BoundedAdmission::tcp_server();
+        let events_before = device.hal().events().to_vec();
+        let closes_before = device.hal().gpio_close_count;
+        assert!(matches!(
+            endpoint.serve_available_with_admission(&mut device, &mut admission),
+            Err(DeviceStreamAdmissionError::Refused(
+                TestAdmissionRefusal::ForegroundFuelExceeded
+            ))
+        ));
+        assert!(endpoint.inner().written().is_empty());
+        assert_eq!(endpoint.inner().write_attempts, 0);
+        assert_eq!(endpoint.inner().flush_count, 0);
+        assert_eq!(device.loaded_program_id(), Some(DEFAULT_PROGRAM_ID));
+        assert!(device.is_background_running());
+        assert_eq!(device.hal().gpio_close_count, closes_before);
+        assert_eq!(device.hal().events(), events_before);
+
+        let continued = device.poll_background(100).unwrap().unwrap();
+        assert!(continued.instructions_executed > start_report.instructions_executed);
+        assert!(device.is_background_running());
+    }
+
+    #[test]
+    fn opt_in_endpoint_writes_for_256_payload_and_refuses_257_without_write() {
+        for (payload_len, crc) in [(256, 0x1bc4), (257, 0xb0dd)] {
+            let request_id = if payload_len == 256 { 0x0102 } else { 0x0103 };
+            let raw = literal_repeated_payload_frame(0x03, request_id, payload_len, 0xa5, crc);
+            let mut wire = [0u8; 1024];
+            let wire_len = encode_wire_frame(&raw, &mut wire).unwrap();
+            let stream = ScriptedByteStream::<1024, 512>::with_read(&wire[..wire_len]);
+            let mut endpoint: DeviceStreamEndpoint<_, 1024, 512, 256> =
+                DeviceStreamEndpoint::new(stream);
+            let mut device = new_device();
+            let mut admission = BoundedAdmission::tcp_server();
+            let outcome = endpoint.serve_available_with_admission(&mut device, &mut admission);
+            if payload_len == 256 {
+                assert!(matches!(outcome, Ok(DeviceStreamPoll::Served(_))));
+                assert_eq!(endpoint.inner().write_attempts, 1);
+                assert_eq!(endpoint.inner().flush_count, 1);
+                let mut raw_response = [0u8; 512];
+                let response_len =
+                    decode_wire_frame(endpoint.inner().written(), &mut raw_response).unwrap();
+                assert_eq!(
+                    decode_frame(&raw_response[..response_len])
+                        .unwrap()
+                        .message_type,
+                    MessageType::ERROR
+                );
+            } else {
+                assert!(matches!(
+                    outcome,
+                    Err(DeviceStreamAdmissionError::Refused(
+                        TestAdmissionRefusal::RequestPayloadTooLarge
+                    ))
+                ));
+                assert!(endpoint.inner().written().is_empty());
+                assert_eq!(endpoint.inner().write_attempts, 0);
+                assert_eq!(endpoint.inner().flush_count, 0);
+            }
+        }
+    }
+
     fn new_store_device() -> Device {
         BoardVmDevice::new(
             DeviceDescriptor {
@@ -3090,6 +3758,7 @@ mod tests {
         read_offset: usize,
         written: [u8; WRITE_BYTES],
         written_len: usize,
+        write_attempts: usize,
         flush_count: usize,
     }
 
@@ -3107,6 +3776,7 @@ mod tests {
                 read_offset: 0,
                 written: [0; WRITE_BYTES],
                 written_len: 0,
+                write_attempts: 0,
                 flush_count: 0,
             }
         }
@@ -3138,6 +3808,7 @@ mod tests {
         }
 
         fn write_all(&mut self, bytes: &[u8]) -> Result<(), Self::Error> {
+            self.write_attempts += 1;
             let end = self
                 .written_len
                 .checked_add(bytes.len())
