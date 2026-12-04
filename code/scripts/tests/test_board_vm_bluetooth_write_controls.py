@@ -323,6 +323,23 @@ class HermeticEnvironmentTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "unapproved ancestor Cargo config"):
                 gate._cargo_config_inventory(cwd, None)
 
+    def test_cargo_config_inventory_records_cwd_and_home_and_surfaces_read_errors(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            cwd = root / "work"
+            home = root / "cargo-home"
+            (cwd / ".cargo").mkdir(parents=True)
+            home.mkdir()
+            local = cwd / ".cargo/config.toml"
+            home_config = home / "config.toml"
+            local.write_text("[net]\noffline = true\n", encoding="utf-8")
+            home_config.write_text("[term]\ncolor = \"never\"\n", encoding="utf-8")
+            rows = gate._cargo_config_inventory(cwd, home)
+            self.assertEqual({row["path"] for row in rows}, {str(local), str(home_config)})
+            with mock.patch.object(gate, "_hash_file", side_effect=PermissionError("denied")):
+                with self.assertRaisesRegex(RuntimeError, "could not read existing Cargo config"):
+                    gate._cargo_config_inventory(cwd, home)
+
 
 class DeadlineControlTests(unittest.TestCase):
     def test_mutant_failure_keeps_distinct_baseline_receipt(self) -> None:

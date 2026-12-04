@@ -16,6 +16,7 @@ import os
 import platform
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -44,9 +45,12 @@ _CARGO_PATH: Path | None = None
 _RUSTC_PATH: Path | None = None
 _CARGO_HOME: Path | None = None
 _RUSTUP_HOME: Path | None = None
+_RUST_TOOLCHAIN = ""
 _RESOLVED_HOST = ""
 _FILTER_TARGET = ""
 _METADATA_ONLY = False
+_APPLE_ENV: dict[str, str] = {}
+_APPLE_LINKER: str | None = None
 _MUTANT_OLD = """            if deadline.expired() {
                 self.state.write_flight.abandon_or_discard(flight);
                 return Err(BluetoothTransportError::Link);
@@ -76,9 +80,9 @@ def _git_environment(repo: Path) -> dict[str, str]:
 
 def _select_executables(repo: Path) -> dict[str, dict[str, str]]:
     """Resolve and pin installed tools before constructing child environments."""
-    global _GIT_PATH, _CARGO_PATH, _RUSTC_PATH, _RUSTUP_HOME
-    choices = {}
-    for name in ("git", "cargo", "rustc"):
+    global _GIT_PATH, _CARGO_PATH, _RUSTC_PATH, _RUSTUP_HOME, _RUST_TOOLCHAIN
+    choices: dict[str, dict[str, str]] = {}
+    for name in ("git", "rustup"):
         located = shutil.which(name)
         if not located:
             raise RuntimeError(f"required installed executable is unavailable: {name}")
@@ -91,13 +95,50 @@ def _select_executables(repo: Path) -> dict[str, dict[str, str]]:
             "sha256": _hash_file(resolved),
         }
     _GIT_PATH = Path(choices["git"]["path"])
-    _CARGO_PATH = Path(choices["cargo"]["path"])
-    _RUSTC_PATH = Path(choices["rustc"]["path"])
     rustup_home = os.environ.get("RUSTUP_HOME")
     if not rustup_home or not Path(rustup_home).is_dir():
         raise RuntimeError("the installed pinned Rust toolchain requires a validated RUSTUP_HOME")
     _RUSTUP_HOME = Path(rustup_home).resolve()
     choices["rustup_home"] = {"path": str(_RUSTUP_HOME)}
+    rustup = Path(choices["rustup"]["path"])
+    rustup_env = {
+        "PATH": os.pathsep.join([str(rustup.parent), "/usr/bin", "/bin", "/usr/sbin", "/sbin"]),
+        "RUSTUP_HOME": str(_RUSTUP_HOME), "LC_ALL": "C", "LANG": "C",
+    }
+
+    def rustup_query(args: list[str]) -> str:
+        try:
+            result = subprocess.run(
+                [str(rustup), *args], cwd=_RUSTUP_HOME, env=rustup_env,
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                timeout=20, check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise RuntimeError(f"pinned rustup query failed: {error}") from error
+        if result.returncode != 0:
+            raise RuntimeError(f"pinned rustup query failed: {result.stderr.decode(errors='replace')}")
+        return result.stdout.decode("utf-8", errors="strict").strip()
+
+    active_toolchain = rustup_query(["show", "active-toolchain"]).split(" ", 1)[0]
+    if not active_toolchain or any(char not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-" for char in active_toolchain):
+        raise RuntimeError("rustup reported an invalid active toolchain name")
+    toolchain_root = (_RUSTUP_HOME / "toolchains" / active_toolchain).resolve(strict=True)
+    if not toolchain_root.is_dir():
+        raise RuntimeError("the selected Rust toolchain directory is unavailable")
+    _RUST_TOOLCHAIN = active_toolchain
+    toolchain_bin = toolchain_root / "bin"
+    for name in ("cargo", "rustc"):
+        path = Path(rustup_query(["which", name, "--toolchain", active_toolchain])).resolve(strict=True)
+        try:
+            path.relative_to(toolchain_bin.resolve())
+        except ValueError as error:
+            raise RuntimeError(f"rustup selected {name} outside the pinned toolchain directory") from error
+        if not path.is_file():
+            raise RuntimeError(f"pinned {name} is not a regular file: {path}")
+        choices[name] = {"path": str(path), "resolved_path": str(path), "sha256": _hash_file(path)}
+    _CARGO_PATH = Path(choices["cargo"]["path"])
+    _RUSTC_PATH = Path(choices["rustc"]["path"])
+    choices["rust_toolchain"] = {"name": _RUST_TOOLCHAIN, "root": str(toolchain_root)}
     return choices
 
 
@@ -445,16 +486,72 @@ def _child_environment(argv: list[str], cwd: Path, *, target_dir: Path | None = 
     if target_dir is not None:
         env["CARGO_TARGET_DIR"] = str(target_dir.resolve())
     if sys.platform == "darwin":
-        # Xcode tools are selected explicitly; ambient linker and loader flags
-        # are intentionally not copied into Cargo's environment.
-        developer_dir = os.environ.get("DEVELOPER_DIR")
-        sdkroot = os.environ.get("SDKROOT")
-        if developer_dir:
-            env["DEVELOPER_DIR"] = developer_dir
-            env["PATH"] = str(Path(developer_dir) / "usr/bin") + os.pathsep + env["PATH"]
-        if sdkroot:
-            env["SDKROOT"] = sdkroot
+        env.update(_APPLE_ENV)
+        if _APPLE_ENV.get("PATH"):
+            env["PATH"] = _APPLE_ENV["PATH"] + os.pathsep + env["PATH"]
+        if _RESOLVED_HOST:
+            linker_key = "CARGO_TARGET_" + _RESOLVED_HOST.upper().replace("-", "_") + "_LINKER"
+            if _APPLE_LINKER:
+                env[linker_key] = _APPLE_LINKER
     return env
+
+
+def _prepare_apple_toolchain() -> dict[str, str]:
+    """Validate or derive the active Xcode/CLT developer directory and SDK."""
+    global _APPLE_ENV, _APPLE_LINKER
+    if sys.platform != "darwin":
+        _APPLE_ENV = {}
+        _APPLE_LINKER = None
+        return {}
+    minimal_env = {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C"}
+    requested_developer = os.environ.get("DEVELOPER_DIR")
+    if requested_developer:
+        developer = Path(requested_developer).resolve(strict=True)
+    else:
+        selected = subprocess.run(
+            ["/usr/bin/xcode-select", "-p"], env=minimal_env,
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            timeout=20, check=False,
+        )
+        if selected.returncode != 0:
+            raise RuntimeError("xcode-select could not identify the installed Apple developer directory")
+        developer = Path(selected.stdout.decode().strip()).resolve(strict=True)
+    xcrun = developer / "usr/bin/xcrun"
+    if not developer.is_dir() or not xcrun.is_file():
+        raise RuntimeError(f"validated Apple developer directory lacks xcrun: {developer}")
+    controlled_path = os.pathsep.join([str(developer / "usr/bin"), "/usr/bin", "/bin", "/usr/sbin", "/sbin"])
+    tool_env = minimal_env | {"PATH": controlled_path, "DEVELOPER_DIR": str(developer)}
+    requested_sdk = os.environ.get("SDKROOT")
+    if requested_sdk:
+        sdk = Path(requested_sdk).resolve(strict=True)
+    else:
+        resolved_sdk = subprocess.run(
+            [str(xcrun), "--sdk", "macosx", "--show-sdk-path"], env=tool_env,
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            timeout=20, check=False,
+        )
+        if resolved_sdk.returncode != 0:
+            raise RuntimeError("xcrun could not locate the installed macOS SDK")
+        sdk = Path(resolved_sdk.stdout.decode().strip()).resolve(strict=True)
+    if not sdk.is_dir():
+        raise RuntimeError(f"selected Apple SDK root is not a directory: {sdk}")
+    clang_result = subprocess.run(
+        [str(xcrun), "--find", "clang"], env=tool_env,
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        timeout=20, check=False,
+    )
+    if clang_result.returncode != 0:
+        raise RuntimeError("xcrun could not locate the selected Apple clang linker")
+    clang = Path(clang_result.stdout.decode().strip()).resolve(strict=True)
+    if not clang.is_file():
+        raise RuntimeError(f"selected Apple clang linker is not a file: {clang}")
+    _APPLE_ENV = {
+        "DEVELOPER_DIR": str(developer), "SDKROOT": str(sdk),
+        "PATH": controlled_path, "CC": str(clang),
+    }
+    _APPLE_LINKER = str(clang)
+    return {"developer_dir": str(developer), "sdkroot": str(sdk),
+            "xcrun": str(xcrun), "clang": str(clang), "clang_sha256": _hash_file(clang)}
 
 
 def _host_triple(repo: Path) -> tuple[str, dict[str, Any]]:
@@ -523,23 +620,41 @@ def _cargo_config_inventory(cwd: Path, cargo_home: Path | None) -> list[dict[str
     """Hash every Cargo config Cargo could discover from the actual cwd/home."""
     cwd = cwd.resolve()
     rows = []
+
+    def add_config(path: Path, *, ancestor: bool) -> None:
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            return
+        except OSError as error:
+            raise RuntimeError(f"could not inspect existing Cargo config {path}: {error}") from error
+        if not stat.S_ISREG(info.st_mode):
+            raise RuntimeError(f"Cargo config is not a regular file: {path}")
+        if ancestor:
+            raise RuntimeError(f"unapproved ancestor Cargo config would affect this phase: {path}")
+        try:
+            digest = _hash_file(path)
+        except OSError as error:
+            raise RuntimeError(f"could not read existing Cargo config {path}: {error}") from error
+        rows.append({"path": str(path), "sha256": digest})
+
     for parent in (cwd, *cwd.parents):
+        cargo_dir = parent / ".cargo"
+        try:
+            cargo_dir_info = cargo_dir.lstat()
+        except FileNotFoundError:
+            cargo_dir_info = None
+        except OSError as error:
+            raise RuntimeError(f"could not inspect Cargo config directory {cargo_dir}: {error}") from error
+        if cargo_dir_info is not None and not stat.S_ISDIR(cargo_dir_info.st_mode):
+            raise RuntimeError(f"Cargo config directory is not a real directory: {cargo_dir}")
         for name in ("config.toml", "config"):
             path = parent / ".cargo" / name
-            if not path.exists():
-                continue
-            if path.is_symlink() or not path.is_file():
-                raise RuntimeError(f"Cargo config is not a regular file: {path}")
-            if parent != cwd:
-                raise RuntimeError(f"unapproved ancestor Cargo config would affect this phase: {path}")
-            rows.append({"path": str(path), "sha256": _hash_file(path)})
+            add_config(path, ancestor=parent != cwd)
     if cargo_home is not None:
         for name in ("config.toml", "config"):
             path = cargo_home / name
-            if path.exists():
-                if path.is_symlink() or not path.is_file():
-                    raise RuntimeError(f"Cargo home config is not a regular file: {path}")
-                rows.append({"path": str(path), "sha256": _hash_file(path)})
+            add_config(path, ancestor=False)
     return sorted(rows, key=lambda row: row["path"])
 
 
@@ -1165,7 +1280,8 @@ def _run_gate(repo: Path, receipt_dir: Path, temp_root: Path) -> dict[str, Any]:
     else:
         raise RuntimeError(f"native gate requires a supported Apple host triple, got {host}")
     _FILTER_TARGET = target
-    cargo_version, cargo_version_receipt = _checked_run([str(_CARGO_PATH), "--version"], repo, 20)
+    apple_toolchain = _prepare_apple_toolchain()
+    cargo_version, cargo_version_receipt = _checked_run([str(_CARGO_PATH), "--version"], temp_root, 20)
     git_version, git_version_receipt = _checked_run([str(_GIT_PATH), "--version"], repo, 20)
 
     checkout_status_before, checkout_status_hash_before = _candidate_status(repo)
@@ -1189,6 +1305,7 @@ def _run_gate(repo: Path, receipt_dir: Path, temp_root: Path) -> dict[str, Any]:
         "supervisor": supervisor,
         "git_source_inputs": source_rows,
         "host": target,
+        "apple_toolchain": apple_toolchain,
         "cargo_version": cargo_version.strip(),
         "cargo_version_command": cargo_version_receipt,
         "git_version": git_version.strip(),
@@ -1320,6 +1437,7 @@ def _run_gate(repo: Path, receipt_dir: Path, temp_root: Path) -> dict[str, Any]:
         "host": {"platform": platform.platform(), "target": target,
                  "rustc": rustc_receipt, "cargo_version": cargo_version.strip(),
                  "cargo_version_command": cargo_version_receipt},
+        "apple_toolchain": apple_toolchain,
         "metadata_commands": metadata_results,
         "selected_graph": graph,
         "canonical_workspace_sha256": _sha256(workspace_bytes),
