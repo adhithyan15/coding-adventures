@@ -46,11 +46,12 @@ func TestJavaBoardVMProtocolInputsSelectAndHashJavaPackage(t *testing.T) {
 		t.Fatal(err)
 	}
 	pkg := discovery.Package{Name: packageName, Language: "java", Path: packageRoot}
-	selectedPackage := []discovery.Package{pkg}
+	selectedPackages := []discovery.Package{pkg}
 	for _, input := range inputs {
-		selected, err := repositoryInputConsumersForChange([]string{input}, selectedPackage, "all")
-		if err != nil || !reflect.DeepEqual(selected, map[string]bool{packageName: true}) {
-			t.Fatalf("%s selected %v, err %v; want Java package", input, selected, err)
+		selected, err := repositoryInputConsumersForChange([]string{input}, selectedPackages, "java")
+		wantSelected := map[string]bool{packageName: true}
+		if err != nil || !reflect.DeepEqual(selected, wantSelected) {
+			t.Fatalf("%s selected %v, err %v; want %v", input, selected, err, wantSelected)
 		}
 		before, err := hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
 		if err != nil {
@@ -78,7 +79,7 @@ func TestJavaBoardVMProtocolInputsSelectAndHashJavaPackage(t *testing.T) {
 		inputs[4] + ".bak",
 		"code/fixtures/board-vm/protocol/v10/frames.tsv",
 	} {
-		selected, err := repositoryInputConsumersForChange([]string{lookalike}, selectedPackage, "all")
+		selected, err := repositoryInputConsumersForChange([]string{lookalike}, selectedPackages, "all")
 		if err != nil || len(selected) != 0 {
 			t.Errorf("lookalike %q selected %v, err %v; want none", lookalike, selected, err)
 		}

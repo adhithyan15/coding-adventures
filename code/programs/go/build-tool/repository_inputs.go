@@ -122,10 +122,10 @@ var (
 		"code/scripts/ct_compare_conformance.py",
 		"code/scripts/tfv.py",
 	}
-	ctCompareCorpusPaths                 = []string{"code/specs/fixtures/ct-compare-v1/cases.json"}
-	boardVMProtocolVectorsPath           = "code/fixtures/board-vm/protocol/v1/frames.tsv"
-	boardVMProtocolReferencePath         = "code/fixtures/board-vm/protocol/v1/reference.py"
-	javaBoardVMProtocolInputPaths        = []string{
+	ctCompareCorpusPaths          = []string{"code/specs/fixtures/ct-compare-v1/cases.json"}
+	boardVMProtocolVectorsPath    = "code/fixtures/board-vm/protocol/v1/frames.tsv"
+	boardVMProtocolReferencePath  = "code/fixtures/board-vm/protocol/v1/reference.py"
+	javaBoardVMProtocolInputPaths = []string{
 		"code/specs/BVM12-java-board-vm-protocol-foundation.md",
 		"code/specs/BVM01-board-vm-protocol.md",
 		"code/specs/BVM09-board-vm-protocol-conformance-corpus.md",
@@ -846,11 +846,11 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		paths:   []string{boardVMProtocolVectorsPath, boardVMProtocolReferencePath},
 	},
 	{
-		name:    "java/board-vm-protocol",
+		name:     "java/board-vm-protocol",
 		language: "java",
-		inputs:  "the Java BVM01 codec contract, shared v1 corpus, and independent Python reference",
-		matches: isJavaBoardVMProtocolInput,
-		paths:   javaBoardVMProtocolInputPaths,
+		inputs:   "the Java BVM01 codec contract, shared v1 corpus, and independent Python reference",
+		matches:  isJavaBoardVMProtocolInput,
+		paths:    javaBoardVMProtocolInputPaths,
 	},
 	{
 		name: "typescript/board-vm-client", language: "typescript",
@@ -2988,6 +2988,9 @@ func isGoRV32IBranchDepthInput(changed string) bool {
 // repositoryInputsForPackage returns exact repository-relative files that
 // package tests read and that must participate in the fallback cache key.
 func repositoryInputsForPackage(packageName string) []string {
+	if packageName == "java/board-vm-protocol" {
+		return append([]string(nil), javaBoardVMProtocolInputPaths...)
+	}
 	if packageName == "go/programs/microbenchmark-experiments" {
 		return microbenchmarkExperimentPlanPaths
 	}
