@@ -8481,6 +8481,10 @@ name = "indian-percussion"
 version = "0.1.0"
 
 [[package]]
+name = "indian-plucked-drone"
+version = "0.1.0"
+
+[[package]]
 name = "indian-wind-bowed-reed"
 version = "0.1.0"
 
@@ -14654,6 +14658,10 @@ dependencies = [
  "quote",
  "syn 3.0.10",
 ]
+
+[[package]]
+name = "synth-fm-wavetable"
+version = "0.1.0"
 
 [[package]]
 name = "synth-physical-granular"
