@@ -1,12 +1,12 @@
 # BVM11l: Go capability analysis direct helper summaries
 
-**Status: proposal for a spec-first analyzer increment. This document does not change the frozen analyzer in PR #20918 and does not qualify a Go SDK.**
+**Status: A1 is implemented in the reviewed local draft successor; the frozen analyzer in PR #20918 remains unchanged. Publication is blocked pending PR #20918's merge to `main` and required CI gates, including native Windows execution. This specification does not qualify the Go SDK or imply a scanner PASS.**
 
 ## 1. Purpose and boundary
 
 BVM11j §4.4 deliberately leaves a caller-provided parameter or returned handle coarse. A bounded precision step is useful for direct, private helper calls, but a helper name or reachable-call graph alone cannot prove that all uses of a handle are understood. Go SDK #20888 has direct helper flows and also exported-owner, adapter, and callback flows that require separate treatment.
 
-This proposal defines **A1**, a narrow part of the A increment in #20922. It derives source-backed summaries only for eligible same-scope direct calls, then discharges only the exact use obligations that the summary proves. It does not broaden a capability manifest, infer authority from a function name, or create an SDK adoption PASS.
+This specification defines **A1**, a narrow part of the A increment in #20922. It derives source-backed summaries only for eligible same-scope direct calls, then discharges only the exact use obligations that the summary proves. It does not broaden a capability manifest, infer authority from a function name, or create an SDK adoption PASS.
 
 A1 summaries apply only to package-level functions that are unexported, non-generic, non-variadic, source-present, and type-correct in the active scope. The call must be a direct `*ast.Ident` call whose `go/types` `Uses` entry resolves to that exact source function object. Selector calls, function values, indirect calls, method expressions, implicit generic instantiations, variadic functions, and bodies outside the admitted typed source are not summarized.
 
@@ -78,7 +78,7 @@ Every counter uses a deterministic key and a unit weight:
 | Forwarding hops | One per cross-function transfer of one origin token: actual argument to callee formal is one hop; callee result position to caller result/assignment is one hop. A helper call that accepts and returns the same handle therefore costs two hops along that token path. Count the maximum path depth for each token, not the number of alternative branches. |
 | Transfer work | One unit per AST node visited inside an entered summary body; one per caller-inventory identifier classified; one per direct callsite classified; one per tracked-object-use entry classified; one per `(origin token, AST-use obligation)` transfer fact processed; and one per origin-token creation at a recognized acquisition result. If one AST node meets multiple categories, each category contributes its stated unit. |
 
-The proposed independent hard limits are:
+The independent hard limits are:
 
 | Resource, per scope (except per-body slots) | Limit | Exhaustion behavior |
 |---|---:|---|
