@@ -1,4 +1,4 @@
-# Fixed: bounded font-declaration scanning (#20430)
+### Fixed: bounded font-declaration scanning (#20430)
 
 The loader and glyph wrapper reader now share one forward-only static fontspec
 scanner. It handles comments, escaped symbols and grouped options, and refuses

@@ -1,4 +1,4 @@
-# Fixed: native descriptors and streaming artifact export
+### Fixed: native descriptors and streaming artifact export
 
 The noninteractive native launcher now supplies `/dev/null` as standard input;
 filesystem isolation and a cleared environment alone did not disconnect a

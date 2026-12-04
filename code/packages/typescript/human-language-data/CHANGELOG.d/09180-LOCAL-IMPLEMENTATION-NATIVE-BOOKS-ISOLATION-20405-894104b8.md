@@ -1,4 +1,4 @@
-# Local implementation: native Books isolation (#20405)
+### Local implementation: native Books isolation (#20405)
 
 The canonical Linux compile driver stages tracked public book inputs and runs
 SVG conversion and latexmk/XeTeX/xdvipdfmx in Bubblewrap namespaces with a private

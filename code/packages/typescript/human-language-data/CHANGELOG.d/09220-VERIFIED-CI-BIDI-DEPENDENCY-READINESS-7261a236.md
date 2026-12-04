@@ -1,4 +1,4 @@
-# Verified: CI bidi dependency readiness
+### Verified: CI bidi dependency readiness
 
 The Books workflow already installs `texlive-lang-arabic` in its bounded APT
 transaction. Its preflight now requires installed base/Arabic/XeTeX packages,

@@ -1,4 +1,4 @@
-# Pinned: Books action identities (#12754)
+### Pinned: Books action identities (#12754)
 
 All 15 external action invocations now use nine exact recorded identities.
 First-party checkout/setup/cache/artifact tags were resolved through GitHub's

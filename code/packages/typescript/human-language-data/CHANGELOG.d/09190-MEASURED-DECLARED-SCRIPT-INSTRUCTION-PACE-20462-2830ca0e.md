@@ -1,4 +1,4 @@
-# Measured: declared script instruction pace (#20462)
+### Measured: declared script instruction pace (#20462)
 
 The policy loader now validates the previously unread one-unit/two-intervening-
 lesson knobs. The canonical ramp/gap report measures explicit unit and stage

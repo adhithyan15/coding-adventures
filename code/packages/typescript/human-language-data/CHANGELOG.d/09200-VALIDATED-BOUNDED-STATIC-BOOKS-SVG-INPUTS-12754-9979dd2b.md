@@ -1,4 +1,4 @@
-# Validated: bounded static Books SVG inputs (#12754)
+### Validated: bounded static Books SVG inputs (#12754)
 
 Every canonical converter dispatch now recognizes the measured static drawing
 grammar before invoking rsvg, Inkscape or ImageMagick. The validator rejects

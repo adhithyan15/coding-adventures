@@ -1,4 +1,4 @@
-# Fixed: action guard scalar boundaries
+### Fixed: action guard scalar boundaries
 
 A multiline step name could hide its sibling `uses` entry from the offline
 action checker. Scalar indentation now starts at the mapping key after any

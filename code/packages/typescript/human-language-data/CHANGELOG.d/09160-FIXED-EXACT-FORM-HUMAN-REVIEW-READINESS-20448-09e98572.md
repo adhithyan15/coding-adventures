@@ -1,4 +1,4 @@
-# Fixed: exact-form human-review readiness (#20448)
+### Fixed: exact-form human-review readiness (#20448)
 
 The completion planner joins each missing human-evidence mock ID to its actual
 structural and teaching-prerequisite status. It exposes exact mock IDs, separates
