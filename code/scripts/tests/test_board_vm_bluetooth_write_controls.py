@@ -271,6 +271,10 @@ class SelectedOfflineMetadataTests(unittest.TestCase):
             )
             (package / "Cargo.toml").write_text(original_manifest, encoding="utf-8")
             (package / "src/lib.rs").write_text("pub const VALUE: u8 = 3;\n", encoding="utf-8")
+            mutant_source = package / "src/macos_core_bluetooth.rs"
+            mutant_source.write_text(
+                "fn deadline_expired() {\n" + _MUTANT_OLD + "\n}\n", encoding="utf-8"
+            )
             (package / "BUILD").write_text("python3 controller.py\n", encoding="utf-8")
             (dependency / "Cargo.toml").write_text(
                 '[package]\nname="board-vm-client"\nversion="0.2.0"\n', encoding="utf-8"
@@ -279,7 +283,12 @@ class SelectedOfflineMetadataTests(unittest.TestCase):
             (rust_root / "Cargo.toml").write_text(
                 '[workspace]\nresolver="2"\nmembers=["board-vm-bluetooth"]\n', encoding="utf-8"
             )
-            (rust_root / "Cargo.lock").write_text("version = 4\n", encoding="utf-8")
+            (rust_root / "Cargo.lock").write_text(
+                'version = 4\n\n[[package]]\nname = "board-vm-bluetooth"\n'
+                'version = "0.1.0"\ndependencies = ["board-vm-client 0.2.0"]\n\n'
+                '[[package]]\nname = "board-vm-client"\nversion = "0.2.0"\n',
+                encoding="utf-8",
+            )
             for relative in (
                 "code/scripts/board_vm_bluetooth_write_controls.py",
                 "code/scripts/tests/test_board_vm_bluetooth_write_controls.py",
@@ -316,6 +325,21 @@ class SelectedOfflineMetadataTests(unittest.TestCase):
                              "pub const VALUE: u8 = 3;\n")
             self.assertTrue(any(row["path"].endswith("src/lib.rs") for row in rows))
             gate._verify_materialized_source_membership(destination, rows, directories)
+            lock_bytes = (destination / "code/packages/rust/Cargo.lock").read_bytes()
+            projections = {}
+            for name, mutant in (("canonical", False), ("baseline", False), ("mutant", True)):
+                info = gate._copy_closure(
+                    destination, Path(temp) / name, roots,
+                    destination / "code/packages/rust", lock_bytes, mutant,
+                    rows, directories,
+                )
+                gate._verify_projection_source_membership(
+                    rows, directories, info["source_manifest"], info, mutant=mutant
+                )
+                projections[name] = info
+            gate._verify_copy_pair(
+                {"copy": projections["baseline"]}, {"copy": projections["mutant"]}
+            )
             (dependency / "Cargo.toml").write_text(
                 '[package]\nname="board-vm-client"\nversion="0.2.0"\n'
                 '[dependencies]\nserde="1"\n', encoding="utf-8"
@@ -354,14 +378,22 @@ class HermeticEnvironmentTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             owned = root / ".tools/receipts/controller/run-one"
-            status = "?? .tools/receipts/controller/run-one/log.txt\0?? other-run-one/log.txt\0"
+            status = (
+                "?? .tools/receipts/controller/run-one/log.txt\0"
+                "?? .tools/receipts/controller-two/run-one/log.txt\0"
+                " M .tools/receipts/controller/tracked.txt\0"
+            )
             with (
                 mock.patch.object(gate, "_GIT_PATH", Path("/pin/bin/git")),
                 mock.patch.object(gate, "_assert_git_pin"),
                 mock.patch.object(gate, "_checked_run", return_value=(status, {})),
             ):
                 value, _digest = gate._candidate_status(root, owned)
-            self.assertEqual(value, "?? other-run-one/log.txt\n")
+            self.assertEqual(
+                value,
+                "?? .tools/receipts/controller-two/run-one/log.txt\n"
+                " M .tools/receipts/controller/tracked.txt\n",
+            )
 
     def test_apple_toolchain_uses_trusted_system_xcrun_and_rejects_redirect(self) -> None:
         with tempfile.TemporaryDirectory() as temp:

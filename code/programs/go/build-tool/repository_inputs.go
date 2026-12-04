@@ -126,7 +126,9 @@ var (
 	boardVMProtocolVectorsPath        = "code/fixtures/board-vm/protocol/v1/frames.tsv"
 	boardVMProtocolReferencePath      = "code/fixtures/board-vm/protocol/v1/reference.py"
 	boardVMBluetoothWriteControlPaths = []string{
+		".cargo/config",
 		".cargo/config.toml",
+		"code/packages/rust/.cargo/config",
 		"code/packages/rust/.cargo/config.toml",
 		"code/packages/rust/Cargo.lock",
 		"code/packages/rust/Cargo.toml",
@@ -134,6 +136,8 @@ var (
 		"code/scripts/board_vm_bluetooth_write_controls.py",
 		"code/scripts/tests/test_board_vm_bluetooth_write_controls.py",
 		"code/scripts/warrant_negctl.py",
+		"rust-toolchain",
+		"rust-toolchain.toml",
 	}
 	boardVMTypeScriptBaseConfigPath      = "code/packages/typescript/tsconfig.base.json"
 	boardVMTypeScriptInputControlsPath   = "code/scripts/board_vm_typescript_input_controls.py"

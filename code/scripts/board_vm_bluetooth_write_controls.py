@@ -770,7 +770,7 @@ def _candidate_status(repo: Path, owned_receipt_dir: Path) -> tuple[str, str]:
         [str(_GIT_PATH), "status", "--porcelain", "-z", "--untracked-files=all"], repo, 30
     )
     try:
-        receipt_relative = owned_receipt_dir.resolve().relative_to(repo.resolve()).as_posix()
+        receipt_relative = owned_receipt_dir.parent.resolve().relative_to(repo.resolve()).as_posix()
     except ValueError as error:
         raise RuntimeError("owned receipt directory escaped the candidate repository") from error
     rows = []
@@ -782,7 +782,7 @@ def _candidate_status(repo: Path, owned_receipt_dir: Path) -> tuple[str, str]:
         status, path = record[:2], record[3:]
         if status.strip() in {"R", "C"}:
             raise RuntimeError("candidate status contains a rename/copy requiring explicit review")
-        if path == receipt_relative or path.startswith(receipt_relative + "/"):
+        if status == "??" and (path == receipt_relative or path.startswith(receipt_relative + "/")):
             continue
         rows.append(f"{status} {path}")
     status = "\n".join(rows) + ("\n" if rows else "")
@@ -1113,6 +1113,8 @@ def _copy_closure(
     if copied.exists():
         raise RuntimeError("source projection destination already exists")
     shutil.copytree(source_root, copied, symlinks=False)
+    if source_rows is not None:
+        _verify_materialized_source_membership(copied, source_rows, source_directories)
     copied_rust_root = copied / RUST_ROOT_REL
     manifests: dict[str, str] = {}
     for package_root in package_roots:
@@ -1151,8 +1153,6 @@ def _copy_closure(
     else:
         mutant_receipt["after_sha256"] = mutant_receipt["before_sha256"]
 
-    if source_rows is not None:
-        _verify_materialized_source_membership(copied, source_rows, source_directories)
     return {
         "source_root": str(copied.resolve()),
         "workspace_manifest_text": workspace_manifest.decode("utf-8"),
