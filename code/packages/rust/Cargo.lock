@@ -8479,6 +8479,10 @@ name = "indian-percussion"
 version = "0.1.0"
 
 [[package]]
+name = "indian-plucked-drone"
+version = "0.1.0"
+
+[[package]]
 name = "indian-wind-bowed-reed"
 version = "0.1.0"
 
