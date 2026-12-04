@@ -778,9 +778,13 @@ type helperUseInventoryRecord struct {
 // context-specific Func objects and all acquisition tokens remain separate.
 func crossScopeHelperUses(prod, tests *sourceScope, contexts []netTypedContext) ([]DetectedCapability, []string) {
 	prod.helperUseInventoryReady, tests.helperUseInventoryReady = true, true
-	prod.helperUseInventoryComplete, tests.helperUseInventoryComplete = true, true
+	prod.helperUseInventoryComplete, tests.helperUseInventoryComplete = !tests.helperTestSourceIncomplete, !tests.helperTestSourceIncomplete
 	var findings []DetectedCapability
 	var errors []string
+	contextsComplete := !tests.helperTestSourceIncomplete
+	if tests.helperTestSourceIncomplete {
+		errors = append(errors, "internal test source inventory is incomplete; private helper precision is disabled")
+	}
 	declarations := make(map[helperDeclarationIdentity]*ast.FuncDecl)
 	for name, file := range prod.files {
 		for _, declaration := range file.Decls {
@@ -793,12 +797,12 @@ func crossScopeHelperUses(prod, tests *sourceScope, contexts []netTypedContext) 
 		}
 	}
 	if len(declarations) == 0 {
-		return nil, nil
+		sort.Strings(errors)
+		return nil, errors
 	}
 	var inventory []helperUseInventoryRecord
 	callerCounts := make(map[string]int)
 	callerInventoryExceeded := false
-	contextsComplete := true
 	for _, context := range contexts {
 		if context.name == "external-tests" {
 			// A successfully type-checked external package can only bind its own
@@ -810,7 +814,9 @@ func crossScopeHelperUses(prod, tests *sourceScope, contexts []netTypedContext) 
 			if context.name == "internal-tests" {
 				errors = append(errors, "internal test type context is incomplete; private helper inventory cannot be proven complete")
 			}
-			continue
+			if context.name != "internal-tests" {
+				continue
+			}
 		}
 		objects := make(map[*types.Func]struct {
 			identity   helperDeclarationIdentity

@@ -77,6 +77,7 @@ type sourceScope struct {
 	helperUseInventory         []helperUseInventoryRecord
 	helperUseInventoryReady    bool
 	helperUseInventoryComplete bool
+	helperTestSourceIncomplete bool
 }
 
 func AnalyzeScopes(dir string) (*ScopedAnalysisResult, error) {
@@ -150,7 +151,7 @@ func analyzeScopes(dir string, bundle *typeExportBundle) (*ScopedAnalysisResult,
 		}
 	}
 	prod.typedContexts, tests.typedContexts = typedContexts, typedContexts
-	if bundle != nil && len(testTypeErrors) == 0 {
+	if bundle != nil && len(typedContexts) != 0 {
 		findings, errors := crossScopeHelperUses(prod, tests, typedContexts)
 		tests.extraDetections = append(tests.extraDetections, findings...)
 		prod.analysisErrors = append(prod.analysisErrors, errors...)
@@ -253,7 +254,7 @@ func readSourceScopes(dir, module string, context build.Context) (*sourceScope, 
 			if strings.HasSuffix(name, "_test.go") {
 				owner = tests
 			}
-			owner.parseErrs = append(owner.parseErrs, fmt.Sprintf("%s: source is not a regular file", name))
+			recordSourceParseError(owner, name, fmt.Sprintf("%s: source is not a regular file", name))
 			continue
 		}
 		if info.Size() < 0 || info.Size() > maxTypeExportFileBytes {
@@ -261,7 +262,7 @@ func readSourceScopes(dir, module string, context build.Context) (*sourceScope, 
 			if strings.HasSuffix(name, "_test.go") {
 				owner = tests
 			}
-			owner.parseErrs = append(owner.parseErrs, fmt.Sprintf("%s: source exceeds byte limit", name))
+			recordSourceParseError(owner, name, fmt.Sprintf("%s: source exceeds byte limit", name))
 			continue
 		}
 		remaining := maxTypeExportTotalBytes - sourceBytes
@@ -278,7 +279,7 @@ func readSourceScopes(dir, module string, context build.Context) (*sourceScope, 
 			if strings.HasSuffix(name, "_test.go") {
 				owner = tests
 			}
-			owner.parseErrs = append(owner.parseErrs, fmt.Sprintf("%s: %v", name, err))
+			recordSourceParseError(owner, name, fmt.Sprintf("%s: %v", name, err))
 			continue
 		}
 		if int64(len(source)) > remaining {
@@ -300,7 +301,7 @@ func readSourceScopes(dir, module string, context build.Context) (*sourceScope, 
 			if strings.HasSuffix(name, "_test.go") {
 				owner = tests
 			}
-			owner.parseErrs = append(owner.parseErrs, fmt.Sprintf("%s: build context: %v", name, err))
+			recordSourceParseError(owner, name, fmt.Sprintf("%s: build context: %v", name, err))
 			continue
 		}
 		if !matched {
@@ -316,7 +317,7 @@ func readSourceScopes(dir, module string, context build.Context) (*sourceScope, 
 		}
 		f, err := parser.ParseFile(owner.fset, path, source, parser.ParseComments|parser.AllErrors)
 		if err != nil {
-			owner.parseErrs = append(owner.parseErrs, fmt.Sprintf("%s: parse error: %v", name, err))
+			recordSourceParseError(owner, name, fmt.Sprintf("%s: parse error: %v", name, err))
 			continue
 		}
 		owner.files[name] = f
@@ -335,17 +336,24 @@ func readSourceScopes(dir, module string, context build.Context) (*sourceScope, 
 	}
 	for filename, file := range tests.files {
 		if productionName == "" {
-			tests.parseErrs = append(tests.parseErrs, fmt.Sprintf("%s: test package name cannot be checked without production Go source", filename))
+			recordSourceParseError(tests, filename, fmt.Sprintf("%s: test package name cannot be checked without production Go source", filename))
 			continue
 		}
 		if file.Name.Name != productionName && file.Name.Name != productionName+"_test" {
-			tests.parseErrs = append(tests.parseErrs, fmt.Sprintf("%s: test package name %q must be %q or %q", filename, file.Name.Name, productionName, productionName+"_test"))
+			recordSourceParseError(tests, filename, fmt.Sprintf("%s: test package name %q must be %q or %q", filename, file.Name.Name, productionName, productionName+"_test"))
 		}
 	}
 	validatePackageSelfImports(module, productionName, production, tests)
 	sort.Strings(production.parseErrs)
 	sort.Strings(tests.parseErrs)
 	return production, tests, nil
+}
+
+func recordSourceParseError(scope *sourceScope, name, message string) {
+	scope.parseErrs = append(scope.parseErrs, message)
+	if scope.name == "tests" && strings.HasSuffix(name, "_test.go") {
+		scope.helperTestSourceIncomplete = true
+	}
 }
 
 func validatePackageSelfImports(module, productionName string, production, tests *sourceScope) {
@@ -359,7 +367,7 @@ func validatePackageSelfImports(module, productionName string, production, tests
 				if scope == tests && strings.HasSuffix(filename, "_test.go") && file.Name.Name == productionName+"_test" {
 					continue
 				}
-				scope.parseErrs = append(scope.parseErrs, fmt.Sprintf("%s: target package self-import is only permitted from a conventional external test package", filename))
+				recordSourceParseError(scope, filename, fmt.Sprintf("%s: target package self-import is only permitted from a conventional external test package", filename))
 			}
 		}
 	}

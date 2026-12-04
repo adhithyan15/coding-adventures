@@ -36,6 +36,7 @@ func dial(ctx context.Context, host, port string) error {
     if err != nil { return err }
     return conn.Close()
 }
+
 func dialLegacy() {
     conn, err := network.Dial("udp4", "198.51.100.7:443")
     if err == nil { _ = conn.Close() }
@@ -186,6 +187,103 @@ func NewDialer() net.Dialer { return net.Dialer{} }
 	}
 	if stale.Production.Passed() || !containsSubstring(stale.Production.Errors, "package source digest is stale") {
 		t.Fatalf("stale source bundle was not rejected: %+v", stale.Production)
+	}
+}
+
+func TestIncompleteInternalTestIntakeDisablesProductionHelperPrecision(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the local toolchain fixture uses the host go executable path")
+	}
+	root := t.TempDir()
+	writeExportFixture(t, root)
+	writeFixture(t, root, "client.go", `package fixture
+import "net"
+func consume(conn net.Conn) { _ = conn.Close() }
+func dialAndUse() {
+    conn, err := net.Dial("tcp", "192.0.2.1:80")
+    if err == nil { consume(conn) }
+}
+func Public() {}
+`)
+	writeFixture(t, root, "client_test.go", `package fixture
+import "testing"
+func TestInternal(t *testing.T) { Public() }
+`)
+	writeFixture(t, root, "external_test.go", fmt.Sprintf(`package fixture_test
+import (
+    "testing"
+    fixture %q
+)
+func TestExternal(t *testing.T) { fixture.Public() }
+`, exportTestModule))
+	writeFixture(t, root, "required_capabilities.json", `{"version":1,"package":"go/export-fixture","capabilities":[{"category":"net","action":"connect","target":"192.0.2.1:80","justification":"Connect to the configured service endpoint."}],"justification":"Connect to the configured service endpoint."}`)
+	writeFixture(t, root, testManifestName, `{"version":1,"package":"go/export-fixture","capabilities":[],"justification":"Tests make no network calls."}`)
+
+	bundle := filepath.Join(t.TempDir(), "exports")
+	if err := typeexports.Prepare(root, bundle, hostGoTool(), nil); err != nil {
+		t.Fatalf("prepare exact fixture exports: %v", err)
+	}
+	baseline, err := AnalyzeScopesWithTypeExports(root, bundle)
+	if err != nil {
+		t.Fatalf("baseline analysis: %v", err)
+	}
+	if !baseline.Production.Passed() || !baseline.Tests.Passed() {
+		t.Fatalf("valid internal/external test contexts should pass before mutation: production=%+v tests=%+v", baseline.Production, baseline.Tests)
+	}
+	if !hasDetection(baseline.Production.Detected, "net:connect:192.0.2.1:80") || hasDetection(baseline.Production.Detected, "net:*:*") {
+		t.Fatalf("proven helper should be precise before mutation: %+v", baseline.Production.Detected)
+	}
+	var baselineOut, baselineErr strings.Builder
+	if code := runWithTypeExports(root, bundle, true, &baselineOut, &baselineErr); code != 0 {
+		t.Fatalf("real analyzer CLI baseline should pass: exit=%d stdout=%q stderr=%q", code, baselineOut.String(), baselineErr.String())
+	}
+
+	writeFixture(t, root, "bad_test.go", "package fixture\nimport \"testing\"\nfunc TestBroken(t *testing.T) { consume(\n")
+	result, err := AnalyzeScopesWithTypeExports(root, bundle)
+	if err != nil {
+		t.Fatalf("malformed test should produce scoped diagnostics: %v", err)
+	}
+	const incomplete = "internal test source inventory is incomplete; private helper precision is disabled"
+	if !containsSubstring(result.Production.Errors, incomplete) {
+		t.Fatalf("production scope must explain disabled helper precision: %+v", result.Production.Errors)
+	}
+	if !hasDetection(result.Production.Detected, "net:connect:192.0.2.1:80") || !hasDetection(result.Production.Detected, "net:*:*") {
+		t.Fatalf("production acquisition and unresolved helper edge must both remain visible: %+v", result.Production.Detected)
+	}
+	var retainedHelperEdge bool
+	for _, detection := range result.Production.Detected {
+		if detection.File == "client.go" && detection.Line == 6 && detection.Capability == "net:*:*" && strings.Contains(detection.Evidence, "escapes to an unclassified call") {
+			retainedHelperEdge = true
+		}
+	}
+	if !retainedHelperEdge {
+		t.Fatalf("the exact production helper call must remain coarse: %+v", result.Production.Detected)
+	}
+	if !containsSubstring(result.Tests.ParseErrors, "bad_test.go: parse error:") {
+		t.Fatalf("malformed test intake error must remain visible: %+v", result.Tests.ParseErrors)
+	}
+	if containsSubstring(result.Production.Errors, "package source digest is stale") {
+		t.Fatalf("new malformed test must not masquerade as a stale export bundle: %+v", result.Production.Errors)
+	}
+	var cliOut, cliErr strings.Builder
+	if code := runWithTypeExports(root, bundle, true, &cliOut, &cliErr); code == 0 {
+		t.Fatalf("real analyzer CLI must refuse incomplete intake: stdout=%q stderr=%q", cliOut.String(), cliErr.String())
+	}
+	cliCombined := cliOut.String() + cliErr.String()
+	if !strings.Contains(cliCombined, incomplete) || !strings.Contains(cliCombined, "net:connect:192.0.2.1:80") || !strings.Contains(cliCombined, "net:*:*") {
+		t.Fatalf("CLI must retain the scoped refusal and both production facts: stdout=%q stderr=%q", cliOut.String(), cliErr.String())
+	}
+
+	if err := os.Remove(filepath.Join(root, "bad_test.go")); err != nil {
+		t.Fatal(err)
+	}
+	writeFixture(t, root, "excluded_test.go", "//go:build a1_no_match_tag\n\npackage fixture\nfunc TestExcluded( {\n")
+	excluded, err := AnalyzeScopesWithTypeExports(root, bundle)
+	if err != nil {
+		t.Fatalf("build-excluded malformed test should remain analyzable: %v", err)
+	}
+	if !excluded.Production.Passed() || !excluded.Tests.Passed() || containsSubstring(excluded.Production.Errors, incomplete) {
+		t.Fatalf("successfully excluded test file must not invalidate complete intake: production=%+v tests=%+v", excluded.Production, excluded.Tests)
 	}
 }
 
