@@ -748,12 +748,13 @@ class CargoConfigBoundary(unittest.TestCase):
             target_lib.mkdir(parents=True)
             sysroot_bin.mkdir()
             raw = f"{sysroot}\n{target_lib}\n".encode()
-            parsed_root, parsed_target, parsed_bin = d174._parse_windows_rustc_paths(
+            parsed_root, parsed_target, parsed_bin, parsed_lib = d174._parse_windows_rustc_paths(
                 raw, host
             )
             self.assertEqual(parsed_root, sysroot)
             self.assertEqual(parsed_target, target_lib)
             self.assertEqual(parsed_bin, sysroot_bin)
+            self.assertEqual(parsed_lib, sysroot / "lib")
             with (
                 mock.patch.object(d174, "_no_link_component", return_value=False),
                 self.assertRaisesRegex(d174.GateError, "drive anchor is a link or reparse"),
@@ -777,22 +778,24 @@ class CargoConfigBoundary(unittest.TestCase):
                 )
 
             sysroot_bin.rmdir()
-            parsed_root, parsed_target, parsed_bin = d174._parse_windows_rustc_paths(
+            parsed_root, parsed_target, parsed_bin, parsed_lib = d174._parse_windows_rustc_paths(
                 raw, host
             )
             self.assertEqual(parsed_root, sysroot)
             self.assertEqual(parsed_target, target_lib)
             self.assertIsNone(parsed_bin)
+            self.assertEqual(parsed_lib, sysroot / "lib")
 
             real_bin = sysroot / "real-bin"
             real_bin.mkdir()
             import _winapi
 
             _winapi.CreateJunction(str(real_bin), str(sysroot_bin))
-            _parsed_root, _parsed_target, parsed_bin = d174._parse_windows_rustc_paths(
+            _parsed_root, _parsed_target, parsed_bin, parsed_lib = d174._parse_windows_rustc_paths(
                 raw, host
             )
             self.assertIsNone(parsed_bin)
+            self.assertEqual(parsed_lib, sysroot / "lib")
 
             alias_root = root / "toolchain-alias"
             _winapi.CreateJunction(str(sysroot), str(alias_root))
@@ -836,10 +839,13 @@ class CargoConfigBoundary(unittest.TestCase):
             rustc.write_text("tool placeholder\n")
             cargo.write_text("tool placeholder\n")
             sysroot = root / "toolchain"
+            sysroot_lib = sysroot / "lib"
             runtime_libdir = sysroot / "lib" / "rustlib" / "x86_64-pc-windows-msvc" / "lib"
             sysroot_bin = sysroot / "bin"
             runtime_libdir.mkdir(parents=True)
             sysroot_bin.mkdir()
+            # The runtime libdir creates the sysroot/lib parent used for the
+            # optional D216 pin.
             outputs = [
                 b"rustc 1.100.0\nhost: x86_64-pc-windows-msvc\nrelease: 1.100.0\n",
                 b"cargo 1.100.0\n",
@@ -857,7 +863,7 @@ class CargoConfigBoundary(unittest.TestCase):
                 mock.patch.object(
                     d174,
                     "_parse_windows_rustc_paths",
-                    return_value=(sysroot, runtime_libdir, sysroot_bin),
+                    return_value=(sysroot, runtime_libdir, sysroot_bin, sysroot_lib),
                 ) as parse_paths,
             ):
                 facts = d174._host_facts(
@@ -883,6 +889,173 @@ class CargoConfigBoundary(unittest.TestCase):
             self.assertEqual(facts["sysroot"], str(sysroot))
             self.assertEqual(facts["runtime_libdir"], str(runtime_libdir))
             self.assertEqual(facts["sysroot_bindir"], str(sysroot_bin))
+            self.assertEqual(facts["sysroot_libdir"], str(sysroot_lib))
+
+    def test_windows_sysroot_lib_pin_is_exact_and_closed(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary).resolve(strict=True)
+            target = root / "target"
+            target.mkdir()
+            sysroot = root / "toolchain"
+            pin = sysroot / "lib"
+            pin.mkdir(parents=True)
+            runtime = sysroot / "lib64" / "rustlib" / "x86_64-pc-windows-msvc" / "lib"
+            runtime.mkdir(parents=True)
+            baseline = {"PATH": "/inherited", "LD_LIBRARY_PATH": ""}
+            host = "x86_64-pc-windows-msvc"
+
+            with mock.patch.object(d174.sys, "platform", "win32"):
+                d174._validate_runner_environment(
+                    baseline,
+                    {"PATH": "/inherited", "LD_LIBRARY_PATH": str(pin)},
+                    target,
+                    runtime_libdir=runtime,
+                    sysroot_libdir=pin,
+                    sysroot=sysroot,
+                    host=host,
+                )
+                with self.assertRaisesRegex(d174.GateError, "repeated the pinned sysroot library"):
+                    d174._validate_runner_environment(
+                        baseline,
+                        {"PATH": "/inherited", "LD_LIBRARY_PATH": os.pathsep.join((str(pin), str(pin)))},
+                        target,
+                        runtime_libdir=runtime,
+                        sysroot_libdir=pin,
+                        sysroot=sysroot,
+                        host=host,
+                    )
+
+                # An inherited exact pin is preserved; Cargo cannot append a
+                # second copy consumed after the unchanged baseline sequence.
+                inherited_pin = {"PATH": "/inherited", "LD_LIBRARY_PATH": str(pin)}
+                d174._validate_runner_environment(
+                    inherited_pin,
+                    inherited_pin,
+                    target,
+                    runtime_libdir=runtime,
+                    sysroot_libdir=pin,
+                    sysroot=sysroot,
+                    host=host,
+                )
+                with self.assertRaisesRegex(d174.GateError, "repeated the pinned sysroot library"):
+                    d174._validate_runner_environment(
+                        inherited_pin,
+                        {"PATH": "/inherited", "LD_LIBRARY_PATH": os.pathsep.join((str(pin), str(pin)))},
+                        target,
+                        runtime_libdir=runtime,
+                        sysroot_libdir=pin,
+                        sysroot=sysroot,
+                        host=host,
+                    )
+
+                for bad_host, key, entry in (
+                    ("aarch64-pc-windows-msvc", "LD_LIBRARY_PATH", str(pin)),
+                    (host, "ld_library_path", str(pin)),
+                    (host, "LD_LIBRARY_PATH", str(pin.parent / "sibling")),
+                    (host, "LD_LIBRARY_PATH", str(pin / "child")),
+                ):
+                    with self.subTest(host=bad_host, key=key, entry=entry), self.assertRaises(d174.GateError):
+                        d174._validate_runner_environment(
+                            baseline,
+                            {"PATH": "/inherited", key: entry},
+                            target,
+                            runtime_libdir=runtime,
+                            sysroot_libdir=pin,
+                            sysroot=sysroot,
+                            host=bad_host,
+                        )
+
+                alias = root / "toolchain-lib-alias"
+                alias.symlink_to(pin, target_is_directory=True)
+                with self.assertRaises(d174.GateError):
+                    d174._validate_runner_environment(
+                        baseline,
+                        {"PATH": "/inherited", "LD_LIBRARY_PATH": str(alias)},
+                        target,
+                        runtime_libdir=runtime,
+                        sysroot_libdir=alias,
+                        sysroot=sysroot,
+                        host=host,
+                    )
+
+                for environment in (
+                    {"PATH": "/inherited", "LD_LIBRARY_PATH": "", "ld_library_path": ""},
+                    {"PATH": "/inherited", "LD_LIBRARY_PATH": "", "Ld_Library_Path": ""},
+                ):
+                    with self.subTest(environment=environment), self.assertRaisesRegex(
+                        d174.GateError, "casefold-colliding LD_LIBRARY_PATH"
+                    ):
+                        d174._validate_runner_environment(
+                            baseline,
+                            environment,
+                            target,
+                            sysroot_libdir=pin,
+                            sysroot=sysroot,
+                            host=host,
+                        )
+                with self.assertRaisesRegex(
+                    d174.GateError, "approved Windows environment has casefold-colliding"
+                ):
+                    d174._validate_runner_environment(
+                        {
+                            "PATH": "/inherited",
+                            "LD_LIBRARY_PATH": "",
+                            "ld_library_path": "",
+                        },
+                        baseline,
+                        target,
+                        runtime_libdir=runtime,
+                        sysroot_libdir=pin,
+                        sysroot=sysroot,
+                        host=host,
+                    )
+
+                # The exact new pin is also checked when the runner receipt
+                # is replayed, with the same environment and native facts.
+                executable = root / "warrant_evidence.exe"
+                executable.write_bytes(b"fixture")
+                ready = {
+                    "argv": [],
+                    "cwd": str(root),
+                    "environment": {"PATH": "/inherited", "LD_LIBRARY_PATH": str(pin)},
+                    "executable": str(executable.absolute()),
+                    "nonce": "a" * 64,
+                    "runner_started_monotonic": 1.0,
+                    "executable_size": 7,
+                    "executable_sha256": d174.hashlib.sha256(b"fixture").hexdigest(),
+                }
+                d174._validate_ready(
+                    ready,
+                    nonce="a" * 64,
+                    package=root,
+                    executable=executable,
+                    env_snapshot=baseline,
+                    target_dir=target,
+                    runtime_libdir=runtime,
+                    sysroot_libdir=pin,
+                    sysroot_bindir=None,
+                    sysroot=sysroot,
+                    host=host,
+                    artifact_size=7,
+                    artifact_sha256=d174.hashlib.sha256(b"fixture").hexdigest(),
+                )
+                ready["environment"]["LD_LIBRARY_PATH"] = str(pin.parent / "outside")
+                with self.assertRaises(d174.GateError):
+                    d174._validate_ready(
+                        ready,
+                        nonce="a" * 64,
+                        package=root,
+                        executable=executable,
+                        env_snapshot=baseline,
+                        target_dir=target,
+                        runtime_libdir=runtime,
+                        sysroot_libdir=pin,
+                        sysroot_bindir=None,
+                        sysroot=sysroot,
+                        host=host,
+                        artifact_size=7,
+                        artifact_sha256=d174.hashlib.sha256(b"fixture").hexdigest(),
+                    )
 
     def test_windows_path_admits_one_exact_sysroot_bin_and_keeps_other_paths_closed(self):
         with tempfile.TemporaryDirectory() as temporary:

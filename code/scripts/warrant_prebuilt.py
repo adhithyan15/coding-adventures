@@ -610,9 +610,12 @@ def _host_facts(
             ],
             "rustc sysroot and target-libdir query",
         )
-        sysroot, runtime_libdir, sysroot_bindir = _parse_windows_rustc_paths(
-            paths_stdout, host
-        )
+        (
+            sysroot,
+            runtime_libdir,
+            sysroot_bindir,
+            sysroot_libdir,
+        ) = _parse_windows_rustc_paths(paths_stdout, host)
     else:
         runtime_stdout, _runtime_stderr = query(
             [rustc_path, "--print", "target-libdir", "--target", host],
@@ -779,8 +782,8 @@ def _parse_windows_rustc_lines(raw: bytes, host: str) -> tuple[str, str]:
 def _parse_windows_rustc_paths(
     raw: bytes,
     host: str,
-) -> tuple[pathlib.Path, pathlib.Path, pathlib.Path | None]:
-    """Validate queried Windows rustc paths and derive the optional exact bin pin."""
+) -> tuple[pathlib.Path, pathlib.Path, pathlib.Path | None, pathlib.Path | None]:
+    """Validate queried paths and derive optional exact sysroot bin/lib pins."""
     sysroot_text, target_libdir_text = _parse_windows_rustc_lines(raw, host)
     if os.name != "nt":
         raise GateError("Windows rustc path identity checks require native Windows")
@@ -813,7 +816,19 @@ def _parse_windows_rustc_paths(
             # The runtime target-libdir pin is independent. An absent or unsafe
             # bin directory gives Cargo no additional PATH allowance.
             sysroot_bindir = None
-    return sysroot, runtime_libdir, sysroot_bindir
+
+    sysroot_libdir: pathlib.Path | None = None
+    lib_text = ntpath.join(sysroot_text, "lib")
+    if host == "x86_64-pc-windows-msvc" and len(
+        lib_text.encode("utf-8", "strict")
+    ) <= MAX_PATH_BYTES:
+        try:
+            sysroot_libdir = checked_directory(lib_text, "sysroot library directory")
+        except (OSError, GateError):
+            # This optional pin is independent of the target runtime path.
+            # Missing or unsafe directories grant no loader-path allowance.
+            sysroot_libdir = None
+    return sysroot, runtime_libdir, sysroot_bindir, sysroot_libdir
 
 
 def _json_depth(raw: bytes) -> int:
@@ -2336,6 +2351,7 @@ def _validate_ready(
     sysroot_libdir: pathlib.Path | None,
     sysroot_bindir: pathlib.Path | None,
     sysroot: pathlib.Path | None,
+    host: str | None,
     artifact_size: int,
     artifact_sha256: str,
 ) -> None:
@@ -2369,6 +2385,7 @@ def _validate_ready(
         sysroot_libdir,
         sysroot_bindir,
         sysroot,
+        host,
     )
     runner_started = value.get("runner_started_monotonic")
     if (
@@ -2388,8 +2405,18 @@ def _validate_runner_environment(
     sysroot_libdir: pathlib.Path | None = None,
     sysroot_bindir: pathlib.Path | None = None,
     sysroot: pathlib.Path | None = None,
+    host: str | None = None,
 ) -> None:
     """Allow target-local and exact pinned-toolchain loader additions from Cargo."""
+    if sys.platform == "win32":
+        for label, values in (("approved", expected), ("observed", actual)):
+            ld_keys = [key for key in values if key.casefold() == "ld_library_path"]
+            if len(ld_keys) > 1:
+                raise GateError(
+                    f"{label} Windows environment has casefold-colliding "
+                    "LD_LIBRARY_PATH keys"
+                )
+
     def normalized_map(values: Mapping[str, str]) -> dict[str, tuple[str, str]]:
         return {key.casefold(): (key, value) for key, value in values.items()}
 
@@ -2401,6 +2428,27 @@ def _validate_runner_environment(
         target = target_dir.resolve(strict=True)
     except OSError as exc:
         raise GateError(f"cannot resolve the Cargo target tree for loader validation: {exc}") from exc
+
+    windows_sysroot_lib_pin: pathlib.Path | None = None
+    if (
+        sys.platform == "win32"
+        and host == "x86_64-pc-windows-msvc"
+        and sysroot_libdir is not None
+    ):
+        pin_text = str(sysroot_libdir)
+        if len(pin_text.encode("utf-8", "strict")) > MAX_PATH_BYTES:
+            raise GateError("pinned Windows sysroot library directory exceeds the path limit")
+        pin = pathlib.Path(pin_text)
+        try:
+            if os.name == "nt":
+                _check_windows_drive_anchor(pin)
+            _check_path(pin, expect="dir")
+            resolved_pin = pin.resolve(strict=True)
+        except (OSError, ValueError, GateError) as exc:
+            raise GateError(f"pinned Windows sysroot library directory is unsafe: {exc}") from exc
+        if str(resolved_pin) != pin_text:
+            raise GateError("pinned Windows sysroot library directory is not canonical")
+        windows_sysroot_lib_pin = pin
 
     for normalized in variable_names:
         expected_item = baseline.get(normalized)
@@ -2433,6 +2481,13 @@ def _validate_runner_environment(
             raise GateError("Cargo changed an approved runner search path")
         accepted_sysroot_entries = 0
         accepted_sysroot_bin_entries = 0
+        accepted_windows_sysroot_lib_entries = 0
+        baseline_has_windows_sysroot_lib = (
+            normalized == "ld_library_path"
+            and expected_item is not None
+            and windows_sysroot_lib_pin is not None
+            and any(part == str(windows_sysroot_lib_pin) for part in original_parts)
+        )
         for entry_ordinal, item in enumerate(unmatched, 1):
             candidate = pathlib.Path(item)
             try:
@@ -2495,6 +2550,25 @@ def _validate_runner_environment(
                         accepted_sysroot_bin_entries += 1
                         if accepted_sysroot_bin_entries > 1:
                             raise GateError("Cargo repeated the pinned sysroot bin PATH entry")
+                if (
+                    not sysroot_match
+                    and sys.platform == "win32"
+                    and normalized == "ld_library_path"
+                    and actual_item is not None
+                    and actual_item[0] == "LD_LIBRARY_PATH"
+                    and host == "x86_64-pc-windows-msvc"
+                    and windows_sysroot_lib_pin is not None
+                    and item == str(windows_sysroot_lib_pin)
+                ):
+                    if str(resolved) != str(windows_sysroot_lib_pin):
+                        raise GateError("Cargo sysroot library path changed canonical spelling")
+                    accepted_windows_sysroot_lib_entries += 1
+                    if (
+                        accepted_windows_sysroot_lib_entries > 1
+                        or baseline_has_windows_sysroot_lib
+                    ):
+                        raise GateError("Cargo repeated the pinned sysroot library LD entry")
+                    sysroot_match = True
                 if not sysroot_match:
                     if (
                         sys.platform == "win32"
@@ -3824,6 +3898,7 @@ def _supervise_locked(
                 else None
             ),
             sysroot=(pathlib.Path(facts["sysroot"]) if "sysroot" in facts else None),
+            host=facts["host"],
             artifact_size=metadata["artifact"]["size"],
             artifact_sha256=metadata["artifact"]["sha256"],
         )
