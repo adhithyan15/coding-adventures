@@ -19,6 +19,46 @@ sys.path.insert(0, str(SCRIPTS))
 import warrant_process_windows as wp
 
 
+def _d215_payload_live_member(report: str, payload_pid: int) -> str:
+    """Return a fully checked live member record from the bounded D174 snapshot."""
+    if "diagnostic_handle_close=failed" in report:
+        raise ValueError("diagnostic handle did not close")
+    if "truncated=true" in report or "omitted(deadline)" in report:
+        raise ValueError("member snapshot is incomplete")
+    prefix = "Job member snapshot=["
+    if not report.startswith("root_pid=") or prefix not in report or not report.endswith("]"):
+        raise ValueError("member snapshot framing is invalid")
+    records_text = report.split(prefix, 1)[1][:-1]
+    records = []
+    for record in records_text.split(" ; "):
+        match = re.fullmatch(r"pid=([0-9]+) member=([^ ]+)(?: (.*))?", record)
+        if match is not None:
+            records.append(match.groups())
+    payload_records = [row for row in records if int(row[0]) == payload_pid]
+    if len(payload_records) != 1:
+        raise ValueError("payload PID is absent or duplicated in the member snapshot")
+    _pid, member, detail = payload_records[0]
+    if member != "yes" or detail is None or "state=running" not in detail:
+        raise ValueError("payload PID is not confirmed live in the owned Job")
+    return f"pid={payload_pid} member={member} {detail}"
+
+
+class D215SnapshotParsing(unittest.TestCase):
+    def test_first_member_is_framed_and_diagnostic_handle_failure_refuses(self):
+        good = (
+            "root_pid=401; truncated=false; Job member snapshot=["
+            "pid=402 member=yes image=python.exe image_status=ok state=running"
+            " ; pid=403 member=no image=unavailable state=unavailable]"
+        )
+        self.assertEqual(
+            _d215_payload_live_member(good, 402),
+            "pid=402 member=yes image=python.exe image_status=ok state=running",
+        )
+        failed_close = good[:-1] + " ; pid=404 diagnostic_handle_close=failed]"
+        with self.assertRaisesRegex(ValueError, "diagnostic handle did not close"):
+            _d215_payload_live_member(failed_close, 402)
+
+
 class Kernel:
     """Model only the Win32 calls used by the launcher, retaining handle identity."""
 
@@ -435,39 +475,14 @@ finally:
             self.assertLess(
                 time.monotonic(), probe_deadline, "D215 probe deadline expired"
             )
-            snapshot = re.search(r"Job member snapshot=\[(.*)\]\Z", member_report)
-            self.assertIsNotNone(
-                snapshot,
-                f"D215 member snapshot was not completely framed: {total_active}; {member_report}",
-            )
-            entries = []
-            for record in snapshot.group(1).split(" ; "):
-                match = re.fullmatch(r"pid=([0-9]+) member=([^ ]+) (.+)", record)
-                if match is not None:
-                    entries.append(match.groups())
-            payload_entries = [
-                entry for entry in entries if int(entry[0]) == payload_pid
-            ]
-            self.assertEqual(
-                len(payload_entries),
-                1,
-                f"D215 payload PID was not a unique Job member: payload_pid={payload_pid}; "
-                f"create_pid={child.pid}; {total_active}; {member_report}",
-            )
-            self.assertEqual(
-                payload_entries[0][1],
-                "yes",
-                f"D215 payload PID membership is unverified: payload_pid={payload_pid}; "
-                f"create_pid={child.pid}; {total_active}; {member_report}",
-            )
-            payload_detail = payload_entries[0][2]
-            self.assertIn("state=running", payload_detail)
-            self.assertIn("truncated=false", member_report)
+            try:
+                _d215_payload_live_member(member_report, payload_pid)
+            except ValueError as error:
+                self.fail(
+                    f"D215 {error}: payload_pid={payload_pid}; "
+                    f"create_pid={child.pid}; {total_active}; {member_report}"
+                )
             relation = "equal" if payload_pid == child.pid else "unequal"
-            print(
-                f"D215 relation={relation} payload_pid={payload_pid} "
-                f"create_pid={child.pid} {total_active}; {member_report}"
-            )
         finally:
             # The teardown reserve is part of the same absolute test deadline.
             if kernel.SetEvent(release_event) == 0:
@@ -510,12 +525,18 @@ finally:
             for handle in (release_event, ready_event):
                 if not kernel.CloseHandle(handle):
                     cleanup_ok = False
+            if time.monotonic() >= deadline:
+                cleanup_ok = False
             if not cleanup_ok:
                 self.fail(
                     "D215 cleanup could not be verified within its original deadline; "
                     f"relation={relation}; payload_pid={payload_pid}; "
                     f"total_active={total_active}; {member_report}"
                 )
+        print(
+            f"D215 relation={relation} payload_pid={payload_pid} "
+            f"create_pid={child.pid} {total_active}; {member_report}"
+        )
 
     def test_signalled_process_handle_release_preserves_streams_and_exit_code(self):
         from adj_stdlib_provenance import _WindowsKillJob
