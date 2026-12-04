@@ -9,9 +9,9 @@ boundary/OOB correctness.
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 
-from pixel_container import PixelContainer, create_pixel_container, pixel_at, set_pixel
-
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from image_geometric_transforms import (
     Interpolation,
     OutOfBounds,
@@ -28,6 +28,7 @@ from image_geometric_transforms import (
     rotate_180,
     scale,
 )
+from pixel_container import PixelContainer, create_pixel_container, pixel_at, set_pixel
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -490,3 +491,29 @@ def test_rotate_full_circle_is_identity() -> None:
     src = make_solid(8, 8, 150, 100, 200, 255)
     out = rotate(src, 2 * math.pi, bounds=RotateBounds.CROP)
     assert images_close(out, src, tol=3)
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all image_geometric_transforms tests into a deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("test_") and callable(obj):
+            suite.add(name, _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

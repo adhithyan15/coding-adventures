@@ -100,6 +100,32 @@ Rules, overlays, interpolation, fetch, shell blocks, and action keys are not
 part of this bootstrap profile. See
 [`KILN05`](../../../specs/KILN05-native-bootstrap.md) for its exact limits.
 
+`kiln build --check` runs one admitted target on Linux/amd64. Pin every
+declared tool by lowercase SHA-256 and absolute executable path:
+
+```
+./kiln build --check --root /path/to/repository --package code/packages/go/example \
+  --tool "compiler=${COMPILER_SHA256}@${COMPILER_PATH}"
+```
+
+Set `COMPILER_SHA256` to the tool's lowercase SHA-256 and `COMPILER_PATH` to
+its absolute executable path; repeat `--tool` for every declared tool.
+The command stages the static runner and tools privately, executes build and
+the required nonempty test phase in separate disposable workspaces, and emits
+a compact receipt only after successful testing and cleanup. It is uncached
+and does not copy outputs into the checkout. The accepted execution and
+receipt contract is in [`KILN05`](../../../specs/KILN05-native-bootstrap.md).
+
+Native checkout/control and caller-tool reads first pin each leaf without
+opening its device driver, require a regular inode and expected snapshot, then
+read only that exact held inode. Parent admission requires trusted kernel
+current-process procfs for owned-descriptor reopening; it never follows a caller
+procfs/link path or adds a sandbox-visible host root. Only an initial missing
+`.kilnignore` lookup uses default ignores; later admission failures refuse.
+The native build command checks its actual runtime host before parsing flags or
+accessing inputs. Android/amd64 is refused with the existing `SANDBOX` status,
+while N1 planning remains available. This adds no Android or SDK support.
+
 ```go
 k, err := key.Key(action)   // [32]byte
 fmt.Println(key.Hex(k))     // 64 lowercase hex characters
@@ -543,6 +569,9 @@ when it exits (it is PID 1) the kernel kills everything left behind.
 - **linux/amd64 only.** Elsewhere the command prints why and exits 125.
 - **Needs unprivileged user namespaces.** On hosted Ubuntu runners:
   `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`.
+  Generic Linux CI workers apply this prerequisite when Go packages are
+  selected, before PR, shard or full package execution; the strict sandbox
+  lanes configure it independently. Setup errors remain fatal.
 - The pure parts (configuration, mount plan, BPF program, privilege-drop
   sequence) are tested on every OS. The end-to-end tests are Linux-only and
   skip when namespaces are unavailable.
