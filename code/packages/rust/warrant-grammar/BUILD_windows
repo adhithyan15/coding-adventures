@@ -2,6 +2,7 @@
 # WD-HARN1c: runs the shared negative-control checker's tests on Windows, where the old findstr
 # bail-out branch had never executed.
 cargo test -p coding_adventures_warrant_grammar
+cargo test --locked -p coding_adventures_warrant_grammar --example emit_bool_model
 cargo clippy -p coding_adventures_warrant_grammar --all-targets -- -D warnings
 cargo run -q -p coding_adventures_warrant_grammar --example regenerate -- --check
 python ../../../scripts/warrant_negctl.py -- cargo test -q -p coding_adventures_warrant_grammar --test self_corpus -- --sabotage always-pass

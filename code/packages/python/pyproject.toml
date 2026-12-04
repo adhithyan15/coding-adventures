@@ -77,6 +77,13 @@ members = [
     "daw-timeline",
     "daw-eq-dynamics",
     "daw-time-fx",
+    "synth-subtractive",
+    "synth-fm-wavetable",
+    "synth-physical-granular",
+    "indian-music-theory",
+    "indian-plucked-drone",
+    "indian-wind-bowed-reed",
+    "indian-percussion",
 ]
 
 [tool.uv.sources]
@@ -152,6 +159,13 @@ coding-adventures-midi-core = { workspace = true }
 coding-adventures-daw-timeline = { workspace = true }
 coding-adventures-daw-eq-dynamics = { workspace = true }
 coding-adventures-daw-time-fx = { workspace = true }
+coding-adventures-synth-subtractive = { workspace = true }
+coding-adventures-synth-fm-wavetable = { workspace = true }
+coding-adventures-synth-physical-granular = { workspace = true }
+coding-adventures-indian-music-theory = { workspace = true }
+coding-adventures-indian-plucked-drone = { workspace = true }
+coding-adventures-indian-wind-bowed-reed = { workspace = true }
+coding-adventures-indian-percussion = { workspace = true }
 
 [dependency-groups]
 dev = [

@@ -1,3 +1,7 @@
+---
+category: CI & GitHub Actions
+---
+
 # Lesson 92 — CI runners are ~25× slower for LZSS/compute-heavy tests; always set an explicit timeout
 
 **Date:** 2026-04-26
