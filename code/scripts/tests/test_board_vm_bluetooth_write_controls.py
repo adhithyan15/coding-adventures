@@ -230,6 +230,46 @@ class SelectedOfflineMetadataTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "extra=.*extra.txt"):
                 gate._verify_materialized_source_membership(root, rows)
 
+    def test_projection_allows_only_exact_expected_mutant_source_delta(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            rust_root = Path(temp) / "code/packages/rust"
+            package = rust_root / PACKAGE
+            rows = [
+                {"path": MUTANT_REL.as_posix(), "mode": "100644", "sha256": "before"},
+                {"path": f"code/packages/rust/{PACKAGE}/src/other.rs", "mode": "100644", "sha256": "other"},
+            ]
+            before = [{"path": row["path"], "mode": row["mode"], "sha256": row["sha256"]} for row in rows]
+            after = [dict(row) for row in before]
+            after[0]["sha256"] = "approved-after"
+            gate._verify_projection_source_membership(
+                rows, after, [package], rust_root,
+                mutant_before_sha256="before", mutant_after_sha256="approved-after",
+            )
+            with self.assertRaisesRegex(RuntimeError, "hash did not change"):
+                gate._verify_projection_source_membership(
+                    rows, before, [package], rust_root,
+                    mutant_before_sha256="before", mutant_after_sha256="before",
+                )
+            unexpected_same_file = [dict(row) for row in after]
+            unexpected_same_file[0]["sha256"] = "unapproved-after"
+            with self.assertRaisesRegex(RuntimeError, "membership mismatch"):
+                gate._verify_projection_source_membership(
+                    rows, unexpected_same_file, [package], rust_root,
+                    mutant_before_sha256="before", mutant_after_sha256="approved-after",
+                )
+            changed_other_file = [dict(row) for row in after]
+            changed_other_file[1]["sha256"] = "unapproved-other"
+            with self.assertRaisesRegex(RuntimeError, "membership mismatch"):
+                gate._verify_projection_source_membership(
+                    rows, changed_other_file, [package], rust_root,
+                    mutant_before_sha256="before", mutant_after_sha256="approved-after",
+                )
+            with self.assertRaisesRegex(RuntimeError, "membership mismatch"):
+                gate._verify_projection_source_membership(
+                    rows, before, [package], rust_root,
+                    mutant_before_sha256="before", mutant_after_sha256="approved-after",
+                )
+
     def test_git_materialization_uses_complete_pinned_commit_blobs(self) -> None:
         import shutil
         import subprocess

@@ -325,6 +325,46 @@ def _verify_materialized_source_membership(root: Path, rows: list[dict[str, Any]
             raise RuntimeError(f"pinned source mode/bytes/hash mismatch before Cargo: {path}")
 
 
+def _verify_projection_source_membership(
+    source_rows: list[dict[str, Any]], manifest: list[dict[str, str]],
+    package_roots: list[Path], rust_root: Path, *,
+    mutant_before_sha256: str | None = None, mutant_after_sha256: str | None = None,
+) -> None:
+    prefixes = [
+        f"code/packages/rust/{root.relative_to(rust_root).as_posix()}/"
+        for root in package_roots
+    ]
+    expected = {
+        row["path"]: (row["mode"], row["sha256"])
+        for row in source_rows if any(row["path"].startswith(prefix) for prefix in prefixes)
+    }
+    actual = {
+        row["path"]: (row["mode"], row["sha256"])
+        for row in manifest if any(row["path"].startswith(prefix) for prefix in prefixes)
+    }
+    if mutant_after_sha256 is not None:
+        mutant_path = MUTANT_REL.as_posix()
+        original = expected.get(mutant_path)
+        if original is None:
+            raise RuntimeError("waiter mutant path is absent from the pinned source membership")
+        if original[1] != mutant_before_sha256:
+            raise RuntimeError("mutant source before-hash differs from the pinned canonical blob")
+        if mutant_after_sha256 == mutant_before_sha256:
+            raise RuntimeError("mutant source hash did not change from its pinned canonical bytes")
+        expected[mutant_path] = (original[0], mutant_after_sha256)
+    if actual != expected:
+        missing = sorted(set(expected) - set(actual))
+        extra = sorted(set(actual) - set(expected))
+        changed = {
+            path: {"expected": expected[path], "actual": actual[path]}
+            for path in expected.keys() & actual.keys() if expected[path] != actual[path]
+        }
+        raise RuntimeError(
+            "source projection membership mismatch before Cargo; "
+            f"missing={missing}, extra={extra}, changed={changed}"
+        )
+
+
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -1346,23 +1386,14 @@ def _run_gate(repo: Path, receipt_dir: Path, temp_root: Path) -> dict[str, Any]:
         copy_info = _copy_closure(
             admitted_source_root, temp_root / name, package_roots, rust_root, lock_bytes, mutant
         )
-        expected_source = {
-            row["path"]: (row["mode"], row["sha256"])
-            for row in source_rows
-            if any(row["path"].startswith(f"code/packages/rust/{root.relative_to(rust_root).as_posix()}/")
-                   for root in package_roots)
-        }
-        copied_source = {
-            row["path"]: (row["mode"], row["sha256"])
-            for row in copy_info["source_manifest"]
-            if any(row["path"].startswith(
-                f"code/packages/rust/{root.relative_to(rust_root).as_posix()}/"
-            ) for root in package_roots)
-        }
-        if copied_source != expected_source:
-            missing = sorted(set(expected_source) - set(copied_source))
-            extra = sorted(set(copied_source) - set(expected_source))
-            raise RuntimeError(f"source projection membership mismatch; missing={missing}, extra={extra}")
+        if copy_info["mutant"]["changed"] is not mutant:
+            raise RuntimeError(f"{name} projection has an unexpected mutant-source rewrite state")
+        mutant_after = copy_info["mutant"]["after_sha256"] if mutant else None
+        _verify_projection_source_membership(
+            source_rows, copy_info["source_manifest"], package_roots, rust_root,
+            mutant_before_sha256=copy_info["mutant"]["before_sha256"] if mutant else None,
+            mutant_after_sha256=mutant_after,
+        )
         projection_infos[name] = copy_info
         source = Path(copy_info["source_root"])
         shutil.copytree(source, receipt_dir / "source-projections" / name)
