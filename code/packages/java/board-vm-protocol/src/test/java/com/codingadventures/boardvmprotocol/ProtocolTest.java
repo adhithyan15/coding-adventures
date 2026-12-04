@@ -349,6 +349,65 @@ public final class ProtocolTest {
             expectCategory(() -> new Payloads.ProgramChunk(1, 0, null, limits), "invalid_argument");
             return Verdict.PASS;
         });
+
+        suite.add("limits/slice-primitive-and-frame-boundaries", ctx -> {
+            Limits limits = new Limits(4, 2, 3);
+            expect(limits.maxPayloadBytes()).toBe(4);
+            expect(limits.maxStringBytes()).toBe(2);
+            expect(limits.maxCollectionElements()).toBe(3);
+            expectCategory(() -> new ByteReader(new byte[0], 0, 0, null), "invalid_argument");
+            expectCategory(() -> new ByteReader(new byte[5], 0, 5, limits), "limit_exceeded");
+            expectCategory(() -> new ByteReader(new byte[1], 0, 1, limits).readBytes(-1), "limit_exceeded");
+            expectCategory(() -> new ByteReader(new byte[]{5}, 0, 1, limits).readByteArray(), "limit_exceeded");
+            expectCategory(() -> new ByteReader(new byte[]{5}, 0, 1, limits).readString(), "limit_exceeded");
+            expectCategory(() -> new Payloads.ProgramChunk(1, 0, new byte[0], null), "invalid_argument");
+            expectCategory(() -> new Payloads.BytesValue(new byte[0], null), "invalid_argument");
+            expectCategory(() -> Cobs.encode(new byte[0], 0, 0, null), "invalid_argument");
+            expectCategory(() -> Cobs.decode(new byte[15], 0, 15, new Limits(0, 0, 0)), "limit_exceeded");
+            expectCategory(() -> Crc16.compute((byte[]) null), "invalid_argument");
+            expectCategory(() -> FrameCodec.encodeRawFrame(null, limits), "invalid_argument");
+            expectCategory(() -> FrameCodec.encodeRawFrame(new Frame(1, 0, 128, 1, new byte[4],
+                    Limits.defaults()), new Limits(3, 2, 3)), "limit_exceeded");
+            expectCategory(() -> FrameCodec.decodeFrame(new byte[]{0}, 0, 1, limits), "invalid_cobs");
+            expectCategory(() -> FrameCodec.decodeFrame(new byte[]{0}, 0, 1, null), "invalid_argument");
+            expectCategory(() -> FrameCodec.decodeRawFrame(new byte[0], 0, 0, null), "invalid_argument");
+            expectCategory(() -> FrameCodec.decodeRawFrame(new byte[0], 0, 0, limits), "input_too_short");
+
+            byte[] tooLargePayload = hex("01 00 80 01 00 05 00 00");
+            int crc = Crc16.compute(tooLargePayload, 0, tooLargePayload.length - 2);
+            tooLargePayload[tooLargePayload.length - 2] = (byte) crc;
+            tooLargePayload[tooLargePayload.length - 1] = (byte) (crc >>> 8);
+            expectCategory(() -> FrameCodec.decodeRawFrame(tooLargePayload, 0, tooLargePayload.length, limits),
+                    "limit_exceeded");
+
+            ProtocolException diagnostic = new ProtocolException(ProtocolException.Code.BAD_CRC, 12, 0x1234);
+            expect(diagnostic.code()).toBe(ProtocolException.Code.BAD_CRC);
+            expect(diagnostic.offset()).toBe(12);
+            expect(diagnostic.detail()).toBe(0x1234L);
+            return Verdict.PASS;
+        });
+
+        suite.add("limits/writer-range-and-variable-size-guards", ctx -> {
+            ByteWriter writer = new ByteWriter(Limits.defaults());
+            expect(writer.size()).toBe(0);
+            expectCategory(() -> new ByteWriter(Limits.defaults()).writeU8(256), "out_of_range");
+            expectCategory(() -> new ByteWriter(Limits.defaults()).writeU16(65536), "out_of_range");
+            expectCategory(() -> new ByteWriter(Limits.defaults()).writeU32(-1), "out_of_range");
+            expectCategory(() -> new ByteWriter(Limits.defaults()).writeI16(32768), "out_of_range");
+            expectCategory(() -> new ByteWriter(Limits.defaults()).writeBytes(null), "invalid_argument");
+            expectCategory(() -> new ByteWriter(Limits.defaults()).writeByteArray(null), "invalid_argument");
+            expectCategory(() -> new ByteWriter(new Limits(2, 2, 0)).writeByteArray(new byte[3]),
+                    "limit_exceeded");
+            expectCategory(() -> new ByteWriter(Limits.defaults()).writeString(null), "invalid_argument");
+            ByteWriter sizedWriter = new ByteWriter(Limits.defaults());
+            sizedWriter.writeByteArray(new byte[128]);
+            byte[] sized = sizedWriter.toByteArray();
+            expect(sized.length).toBe(130);
+            expectCategory(() -> PayloadCodec.encodeHello(new Payloads.Hello(1, 1, "x", 0),
+                    new Limits(4, 4, 4)), "limit_exceeded");
+            expectCategory(() -> Uleb128.decodeU32(hex("FF FF FF FF 8F"), 0, 5), "uleb_overflow");
+            return Verdict.PASS;
+        });
     }
 
     private static int referenceCrc16(byte[] bytes) {
