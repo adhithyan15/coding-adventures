@@ -619,6 +619,8 @@ func TestD174HelpersSelectOnlyTheirRealConsumers(t *testing.T) {
 		{Name: "rust/vos-sched-fp-bitmap", Language: "rust"},
 		{Name: "rust/vos-sched-any", Language: "rust"},
 		{Name: "rust/vos-sched-rr", Language: "rust"},
+		{Name: "typescript/board-vm-client", Language: "typescript"},
+		{Name: "python/warrant-oracle", Language: "python"},
 	}
 	for _, input := range vosD174Paths {
 		if !isVosD174Input(input) || !isWarrantGrammarInput(input) {
@@ -626,8 +628,29 @@ func TestD174HelpersSelectOnlyTheirRealConsumers(t *testing.T) {
 		}
 		got, err := repositoryInputConsumersForChange([]string{input}, packages, "all")
 		want := map[string]bool{"rust/warrant-grammar": true, "rust/vos-sched-fp-bitmap": true}
+		if input == "code/scripts/warrant_negctl.py" {
+			want["typescript/board-vm-client"] = true
+			want["python/warrant-oracle"] = true
+		}
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("%s: got %v, err %v; want %v", input, got, err, want)
+		}
+		if input == "code/scripts/warrant_negctl.py" {
+			selected, err := repositoryInputConsumersForChange([]string{input}, packages, "rust")
+			wantRust := map[string]bool{"rust/warrant-grammar": true, "rust/vos-sched-fp-bitmap": true}
+			if err != nil || !reflect.DeepEqual(selected, wantRust) {
+				t.Fatalf("%s (rust): got %v, err %v; want %v", input, selected, err, wantRust)
+			}
+			selected, err = repositoryInputConsumersForChange([]string{input}, packages, "typescript")
+			wantTypeScript := map[string]bool{"typescript/board-vm-client": true}
+			if err != nil || !reflect.DeepEqual(selected, wantTypeScript) {
+				t.Fatalf("%s (typescript): got %v, err %v; want %v", input, selected, err, wantTypeScript)
+			}
+			selected, err = repositoryInputConsumersForChange([]string{input}, packages, "python")
+			wantPython := map[string]bool{"python/warrant-oracle": true}
+			if err != nil || !reflect.DeepEqual(selected, wantPython) {
+				t.Fatalf("%s (python): got %v, err %v; want %v", input, selected, err, wantPython)
+			}
 		}
 	}
 	for _, input := range []string{

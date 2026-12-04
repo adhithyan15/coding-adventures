@@ -87,6 +87,7 @@ func TestBoardVMTypeScriptInputControlsSelectOnlyTypeScriptConsumer(t *testing.T
 		{Name: "typescript/game-input-frame", Language: "typescript"},
 		{Name: "python/warrant-oracle", Language: "python"},
 		{Name: "go/build-tool", Language: "go"},
+		{Name: "rust/vos-sched-fp-bitmap", Language: "rust"},
 	}
 	for _, testCase := range []struct {
 		input  string
@@ -115,8 +116,12 @@ func TestBoardVMTypeScriptInputControlsSelectOnlyTypeScriptConsumer(t *testing.T
 				"typescript/board-vm-client": true,
 				"rust/warrant-grammar":       true,
 				"python/warrant-oracle":      true,
+				"rust/vos-sched-fp-bitmap":   true,
 			},
-			rust:   map[string]bool{"rust/warrant-grammar": true},
+			rust: map[string]bool{
+				"rust/warrant-grammar":     true,
+				"rust/vos-sched-fp-bitmap": true,
+			},
 			python: map[string]bool{"python/warrant-oracle": true},
 		},
 	} {
