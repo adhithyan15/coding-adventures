@@ -23,6 +23,19 @@ mod runner;
 use harness::Fault;
 use runner::{number, object_with_string, objects_in_array, operation, run_suite};
 
+fn with_panic_hook<R>(hook: fn(&std::panic::PanicHookInfo<'_>), body: impl FnOnce() -> R) -> R {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(hook));
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(body));
+    std::panic::set_hook(previous);
+    match result {
+        Ok(value) => value,
+        Err(payload) => std::panic::resume_unwind(payload),
+    }
+}
+
+fn production_panic_hook(_: &std::panic::PanicHookInfo<'_>) {}
+
 fn assert_recoverable_panic_row(entry: &str) {
     let observation = operation(entry, "explode");
     let attempted = number(observation, "calls_attempted");
@@ -55,15 +68,17 @@ fn assert_recoverable_panic_row(entry: &str) {
 
 #[test]
 fn tuple_heap_post_and_unreachable_observations_are_concrete() {
-    let run = run_suite(
-        "b1_tuple",
-        include_str!("fixtures/b1_tuple.warrant"),
-        include_str!("fixtures/b1_tuple.bindings"),
-        include_bytes!("support/b1_tuple_subject.rs"),
-        harness::set_fixture_source_digest,
-        || harness::build_suite(Fault::None),
-        harness::write_manifest_for,
-    );
+    let run = with_panic_hook(production_panic_hook, || {
+        run_suite(
+            "b1_tuple",
+            include_str!("fixtures/b1_tuple.warrant"),
+            include_str!("fixtures/b1_tuple.bindings"),
+            include_bytes!("support/b1_tuple_subject.rs"),
+            harness::set_fixture_source_digest,
+            || harness::build_suite(Fault::None),
+            harness::write_manifest_for,
+        )
+    });
     assert!(
         !run.manifest.is_empty(),
         "real writer output at {}",
