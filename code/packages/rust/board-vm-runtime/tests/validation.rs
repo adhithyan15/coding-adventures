@@ -211,12 +211,13 @@ impl BoardHal for GpioLedgerHal {
     }
 
     fn gpio_close(&mut self, token: u32) -> Result<(), HalError> {
+        let event_index = self.events.len();
+        self.events.push(GpioLedgerEntry::Close {
+            token,
+            released: false,
+        });
         if self.close_failures_remaining > 0 {
             self.close_failures_remaining -= 1;
-            self.events.push(GpioLedgerEntry::Close {
-                token,
-                released: false,
-            });
             return Err(HalError::ResourceBusy);
         }
 
@@ -224,10 +225,10 @@ impl BoardHal for GpioLedgerHal {
             return Err(HalError::BoardFault);
         };
         self.live_tokens.remove(position);
-        self.events.push(GpioLedgerEntry::Close {
+        self.events[event_index] = GpioLedgerEntry::Close {
             token,
             released: true,
-        });
+        };
         Ok(())
     }
 
@@ -270,17 +271,47 @@ fn public_run_code_revokes_stale_alias_before_hal_close_after_generation_wrap() 
     let error = runtime.run_code(&code, 4_000).unwrap_err();
     assert_eq!(error.kind, RuntimeErrorKind::HandleNotFound);
 
-    let ledger = runtime.hal();
-    assert_eq!(
-        ledger
+    {
+        let ledger = runtime.hal();
+        assert_eq!(
+            ledger
+                .events
+                .iter()
+                .filter(|event| matches!(event, GpioLedgerEntry::Open { pin: 13, .. }))
+                .count(),
+            256,
+            "the actual public bytecode path must allocate 256 times over all nonzero generations"
+        );
+        let close_attempts: Vec<u32> = ledger
             .events
             .iter()
-            .filter(|event| matches!(event, GpioLedgerEntry::Open { pin: 13, .. }))
-            .count(),
-        256,
-        "the actual public bytecode path must allocate every nonzero generation"
-    );
-    let close_attempts: Vec<u32> = ledger
+            .filter_map(|event| match event {
+                GpioLedgerEntry::Close { token, .. } => Some(*token),
+                GpioLedgerEntry::Open { .. } => None,
+            })
+            .collect();
+        assert_eq!(
+            close_attempts,
+            (1..=255).collect::<Vec<_>>(),
+            "the stale alias must be rejected before an extra HAL close attempt"
+        );
+        assert_eq!(ledger.live_tokens, vec![256]);
+        assert_eq!(
+            ledger.events.last(),
+            Some(&GpioLedgerEntry::Open {
+                pin: 13,
+                token: 256
+            }),
+            "the wrapped generation-1 resource remains live"
+        );
+    }
+
+    runtime
+        .run_code(&[0x40, CAP_GPIO_CLOSE as u8], 16)
+        .expect("the new generation-1 handle remains usable after stale refusal");
+    assert!(runtime.hal().live_tokens.is_empty());
+    let close_attempts: Vec<u32> = runtime
+        .hal()
         .events
         .iter()
         .filter_map(|event| match event {
@@ -288,19 +319,13 @@ fn public_run_code_revokes_stale_alias_before_hal_close_after_generation_wrap() 
             GpioLedgerEntry::Open { .. } => None,
         })
         .collect();
+    assert_eq!(close_attempts, (1..=256).collect::<Vec<_>>());
     assert_eq!(
-        close_attempts,
-        (1..=255).collect::<Vec<_>>(),
-        "the stale alias must be rejected before an extra HAL close attempt"
-    );
-    assert_eq!(ledger.live_tokens, vec![256]);
-    assert_eq!(
-        ledger.events.last(),
-        Some(&GpioLedgerEntry::Open {
-            pin: 13,
-            token: 256
-        }),
-        "the wrapped generation-1 resource remains live"
+        runtime.hal().events.last(),
+        Some(&GpioLedgerEntry::Close {
+            token: 256,
+            released: true
+        })
     );
 }
 
