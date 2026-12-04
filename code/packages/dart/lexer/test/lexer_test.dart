@@ -147,6 +147,17 @@ void main() {
         reason: 'typeName defaults to null for existing callers',
       );
     });
+
+    test('effectiveTypeName prefers typeName over type', () {
+      const named =
+          Token(type: 'NAME', value: 'x', line: 1, column: 1, typeName: 'FID');
+      const plain = Token(type: 'NAME', value: 'x', line: 1, column: 1);
+      expect(named.effectiveTypeName, equals('FID'));
+      expect(plain.effectiveTypeName, equals('NAME'));
+      const eq =
+          Token(type: TokenType.equalsEquals, value: '==', line: 1, column: 1);
+      expect(eq.effectiveTypeName, equals('EQUALS_EQUALS'));
+    });
   });
 
   group('Token types for grammar-driven lexers', () {

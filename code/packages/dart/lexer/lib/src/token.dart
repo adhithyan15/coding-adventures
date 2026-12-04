@@ -20,6 +20,12 @@ class Token {
   /// (e.g. `INT`, `FLOAT`, `ARROW`), the lexer stores the string name here.
   final String? typeName;
 
+  /// The token's effective type name: [typeName] when the grammar set
+  /// one, else the [TokenType] name itself. Mirrors the reference
+  /// `Token::effective_type_name` exactly (every variant maps to its
+  /// own upper-snake name, which is what [type] already carries).
+  String get effectiveTypeName => typeName ?? type;
+
   @override
   bool operator ==(Object other) {
     return other is Token &&
