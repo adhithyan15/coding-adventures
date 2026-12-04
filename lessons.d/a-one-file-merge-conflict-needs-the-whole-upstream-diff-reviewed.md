@@ -2,7 +2,7 @@
 category: Repo policy / workflow reminders
 ---
 
-# A one-file merge conflict still requires reviewing that whole file against both parents
+# A one-file merge conflict needs the whole upstream diff reviewed
 
 When a merge reports one conflicted file, resolving the conflict markers by
 choosing one stage can discard the other branch's nonconflicting edits in that
