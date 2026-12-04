@@ -622,6 +622,9 @@ var (
 	warrantGoRunnerPackage   = "code/packages/go/warrant-corpus"
 	warrantGoLaneCorpusPaths = append(append([]string{}, warrantGoLaneInputs...), warrantConformanceFixture)
 	warrantGoLanePilotPaths  = append(append([]string{}, warrantGoLaneInputs...), warrantGoRunnerPackage)
+	// warrantOracleCargoConfig is the Cargo configuration explicitly passed by
+	// the CRC model checker when it regenerates from a temporary mirror.
+	warrantOracleCargoConfig = "code/packages/rust/.cargo/config.toml"
 	// warrantOraclePaths are the files the independent Warrant oracle
 	// (python/warrant-oracle, VER04r section 10) reads: every adopter
 	// specification it parses and the one v1 corpus it gates against. The
@@ -640,6 +643,7 @@ var (
 		"code/specs/indian-music-theory.warrant",
 		"code/specs/board-vm-crc.warrant",
 		"code/packages/python/warrant-oracle/tests/test_board_vm_crc_reference.py",
+		warrantOracleCargoConfig,
 		"code/scripts/warrant_negctl.py",
 		"code/specs/fixtures/ct-compare-warrant-v1/corpus.json",
 		// CV2-S3d: the BUILD also runs verify-v2 on each adopter's committed v2 fixture, with
@@ -3144,6 +3148,11 @@ func isGoRV32IBranchDepthInput(changed string) bool {
 // repositoryInputsForPackage returns exact repository-relative files that
 // package tests read and that must participate in the fallback cache key.
 func repositoryInputsForPackage(packageName string) []string {
+	if packageName == "python/warrant-oracle" {
+		// Its bounded CRC checker runs Cargo from a temporary mirror, so it must
+		// pass this repository linker configuration explicitly with --config.
+		return []string{warrantOracleCargoConfig}
+	}
 	if packageName == "go/programs/microbenchmark-experiments" {
 		return microbenchmarkExperimentPlanPaths
 	}
