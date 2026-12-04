@@ -17,7 +17,7 @@ func TestRunPreparesBundleAndReportsStatus(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "plain.go"), []byte("package fixture\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	parent := t.TempDir()
+	parent := privateTestDir(t)
 	goTool := filepath.Join(runtime.GOROOT(), "bin", "go")
 	if runtime.GOOS == "windows" {
 		goTool += ".exe"
@@ -33,6 +33,17 @@ func TestRunPreparesBundleAndReportsStatus(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(parent, "exports", "manifest.json")); err != nil {
 		t.Fatalf("bundle manifest was not written: %v", err)
 	}
+}
+
+func privateTestDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if runtime.GOOS != "windows" {
+		if err := os.Chmod(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
 }
 
 func TestRunSeparatesArgumentAndPreparationErrors(t *testing.T) {

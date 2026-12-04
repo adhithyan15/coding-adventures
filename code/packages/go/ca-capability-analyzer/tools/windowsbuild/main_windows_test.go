@@ -3,70 +3,124 @@
 package main
 
 import (
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
 func TestPhysicalSetupToolchainResolvesAndMatchesSelectedRoot(t *testing.T) {
-	root, tool, err := verifiedToolchain()
+	root, tool, binding, err := verifiedToolchain(os.Getenv(selectedToolEnv))
 	if err != nil {
 		t.Fatalf("trusted setup toolchain was refused: %v", err)
 	}
-	if !filepath.IsAbs(root) || !filepath.IsAbs(tool) || !selectedExecutableMatchesRoot(runtime.GOROOT(), filepath.Join(runtime.GOROOT(), "bin", "go.exe")) {
+	if !filepath.IsAbs(root) || !filepath.IsAbs(tool) || !filepath.IsAbs(binding) {
 		t.Fatalf("verified toolchain paths are not absolute setup-root paths")
+	}
+	physicalID, physicalDigest, err := fileIdentityAndDigest(tool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := validateSelectedExecutable(runtime.GOROOT(), binding, binding, physicalID, physicalDigest); err != nil {
+		t.Fatalf("retained setup executable binding did not survive physical GOROOT conversion: %v", err)
 	}
 	if selectedExecutableMatchesRoot(runtime.GOROOT(), filepath.Join(t.TempDir(), "go.exe")) {
 		t.Fatal("foreign selected executable path matched the setup root")
 	}
 }
 
-func TestNestedBinJunctionIsRejected(t *testing.T) {
-	target := filepath.Join(t.TempDir(), "target")
-	if err := os.Mkdir(target, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(filepath.Join(target, "bin"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(target, "bin", "go.exe"), []byte("same version placeholder"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+func TestNestedBinJunctionToRealGoIsRejected(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "root")
 	if err := os.Mkdir(root, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	junction := filepath.Join(root, "bin")
-	command := exec.Command("cmd.exe", "/d", "/c", "mklink /J \""+junction+"\" \""+filepath.Join(target, "bin")+"\"")
+	target := filepath.Join(runtime.GOROOT(), "bin")
+	command := exec.Command("cmd.exe", "/d", "/c", "mklink /J \""+junction+"\" \""+target+"\"")
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("create native test junction: %v (%s)", err, output)
 	}
-	if _, _, _, err := validatePhysicalTool(root); err == nil {
-		t.Fatal("nested bin junction was accepted")
+	_, _, _, err := validatePhysicalTool(root)
+	if err == nil || err.Error() != "go-tool/bin-reparse" {
+		t.Fatalf("real same-version Go bin junction refusal = %v; want go-tool/bin-reparse", err)
 	}
 }
 
 func TestSameBytesDoNotEstablishExecutableIdentity(t *testing.T) {
-	contents := []byte("same bytes, different file identities")
-	first := filepath.Join(t.TempDir(), "go-one.exe")
-	second := filepath.Join(t.TempDir(), "go-two.exe")
-	if err := os.WriteFile(first, contents, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(second, contents, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	firstID, firstDigest, err := fileIdentityAndDigest(first)
+	original := filepath.Join(runtime.GOROOT(), "bin", "go.exe")
+	copyPath := filepath.Join(t.TempDir(), "go.exe")
+	source, err := os.Open(original)
 	if err != nil {
 		t.Fatal(err)
 	}
-	secondID, secondDigest, err := fileIdentityAndDigest(second)
+	destination, err := os.Create(copyPath)
+	if err != nil {
+		source.Close()
+		t.Fatal(err)
+	}
+	if _, err := io.Copy(destination, source); err != nil {
+		t.Fatal(err)
+	}
+	if err := destination.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := source.Close(); err != nil {
+		t.Fatal(err)
+	}
+	originalID, originalDigest, err := fileIdentityAndDigest(original)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if firstDigest != secondDigest || firstID == secondID {
-		t.Fatal("same bytes incorrectly established file-object identity")
+	copyID, copyDigest, err := fileIdentityAndDigest(copyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if originalDigest != copyDigest || originalID == copyID {
+		t.Fatal("same-version copied Go executable did not preserve bytes with a distinct file identity")
+	}
+	if err := validateSelectedExecutable(runtime.GOROOT(), copyPath, copyPath, originalID, originalDigest); err == nil || err.Error() != "go-tool/identity" {
+		t.Fatalf("same-bytes foreign Go executable refusal = %v; want go-tool/identity", err)
+	}
+}
+
+func TestToolChangesAfterObservationAreRejected(t *testing.T) {
+	copyPath := filepath.Join(t.TempDir(), "go.exe")
+	source, err := os.Open(filepath.Join(runtime.GOROOT(), "bin", "go.exe"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	destination, err := os.Create(copyPath)
+	if err != nil {
+		source.Close()
+		t.Fatal(err)
+	}
+	if _, err := io.Copy(destination, source); err != nil {
+		t.Fatal(err)
+	}
+	if err := destination.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := source.Close(); err != nil {
+		t.Fatal(err)
+	}
+	id, digest, err := fileIdentityAndDigest(copyPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := os.OpenFile(copyPath, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := file.WriteAt([]byte("X"), 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateSelectedExecutable(runtime.GOROOT(), copyPath, copyPath, id, digest); err == nil || !strings.EqualFold(err.Error(), "go-tool/identity") {
+		t.Fatalf("changed executable refusal = %v; want go-tool/identity", err)
 	}
 }

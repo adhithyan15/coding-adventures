@@ -35,14 +35,16 @@ func main() {
 	}
 }
 
+const selectedToolEnv = "BVM_TRUSTED_SETUP_GO"
+
 func run() error {
-	root, goExe, err := verifiedToolchain()
+	root, goExe, binding, err := verifiedToolchain("")
 	if err != nil {
 		return err
 	}
 	// All package commands use the verified physical installation. GOTOOLCHAIN
 	// is local so the Go command cannot replace this executable with a download.
-	env := replaceEnv(os.Environ(), map[string]string{"GOROOT": root, "GOTOOLCHAIN": "local"})
+	env := replaceEnv(os.Environ(), map[string]string{"GOROOT": root, "GOTOOLCHAIN": "local", selectedToolEnv: binding})
 	for _, args := range [][]string{{"build", "./..."}, {"vet", "./..."}, {"test", "-v", "-cover", "-count=1", "./..."}, {"test", "-race", "-count=1", "./..."}} {
 		cmd := exec.Command(goExe, args...)
 		cmd.Env = env
@@ -54,70 +56,90 @@ func run() error {
 	return nil
 }
 
-func verifiedToolchain() (string, string, error) {
+func verifiedToolchain(binding string) (string, string, string, error) {
 	logicalRoot := runtime.GOROOT()
-	physicalRoot, err := physicalGOROOT(logicalRoot)
+	physicalRoot, rootID, err := physicalGOROOT(logicalRoot)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	physicalGo, physicalGoID, physicalDigest, err := validatePhysicalTool(physicalRoot)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	selected, err := exec.LookPath("go")
 	if err != nil {
-		return "", "", stageError("go-tool", "selected-executable")
+		return "", "", "", stageError("go-tool", "selected-executable")
 	}
 	selectedAbs, err := filepath.Abs(selected)
-	if err != nil || !selectedExecutableMatchesRoot(logicalRoot, selectedAbs) {
-		return "", "", stageError("go-tool", "selected-path")
+	if err != nil {
+		return "", "", "", stageError("go-tool", "selected-executable")
 	}
-	selectedID, selectedDigest, err := fileIdentityAndDigest(selectedAbs)
-	if err != nil || selectedID != physicalGoID || selectedDigest != physicalDigest {
-		return "", "", stageError("go-tool", "identity")
+	if binding == "" {
+		if !selectedExecutableMatchesRoot(logicalRoot, selectedAbs) {
+			return "", "", "", stageError("go-tool", "selected-path")
+		}
+		binding = selectedAbs
+	} else if !strings.EqualFold(filepath.Clean(selectedAbs), filepath.Clean(binding)) {
+		return "", "", "", stageError("go-tool", "selected-binding")
+	}
+	if err := validateSelectedExecutable(logicalRoot, selectedAbs, binding, physicalGoID, physicalDigest); err != nil {
+		return "", "", "", err
 	}
 	version := exec.Command(physicalGo, "version")
 	version.Env = replaceEnv(os.Environ(), map[string]string{"GOROOT": physicalRoot, "GOTOOLCHAIN": "local", "GOENV": "off"})
 	var output bytes.Buffer
 	version.Stdout, version.Stderr = &output, io.Discard
 	if err := version.Run(); err != nil || strings.TrimSpace(output.String()) != "go version "+expectedGoVersion+" windows/amd64" || runtime.Version() != expectedGoVersion {
-		return "", "", stageError("go-tool", "version")
+		return "", "", "", stageError("go-tool", "version")
 	}
-	idAfter, digestAfter, err := fileIdentityAndDigest(physicalGo)
-	if err != nil || idAfter != physicalGoID || digestAfter != physicalDigest {
-		return "", "", stageError("go-tool", "changed")
+	rootAfter, rootIDAfter, err := physicalGOROOT(logicalRoot)
+	if err != nil || !strings.EqualFold(rootAfter, physicalRoot) || rootIDAfter != rootID {
+		return "", "", "", stageError("go-tool", "changed")
 	}
-	return physicalRoot, physicalGo, nil
+	goAfter, idAfter, digestAfter, err := validatePhysicalTool(rootAfter)
+	if err != nil || !strings.EqualFold(goAfter, physicalGo) || idAfter != physicalGoID || digestAfter != physicalDigest {
+		return "", "", "", stageError("go-tool", "changed")
+	}
+	selectedIDAfter, selectedDigestAfter, err := fileIdentityAndDigest(binding)
+	if err != nil || selectedIDAfter != physicalGoID || selectedDigestAfter != physicalDigest {
+		return "", "", "", stageError("go-tool", "changed")
+	}
+	selectedAfter, err := exec.LookPath("go")
+	selectedAfterAbs, absErr := filepath.Abs(selectedAfter)
+	if err != nil || absErr != nil || !strings.EqualFold(filepath.Clean(selectedAfterAbs), filepath.Clean(binding)) {
+		return "", "", "", stageError("go-tool", "changed")
+	}
+	return physicalRoot, physicalGo, binding, nil
 }
 
-func physicalGOROOT(logicalRoot string) (string, error) {
-	rootHandle, err := openPath(logicalRoot, true)
+func physicalGOROOT(logicalRoot string) (string, fileIdentity, error) {
+	rootHandle, err := openPath(logicalRoot, true, false)
 	if err != nil {
-		return "", stageError("go-tool", "root-open")
+		return "", fileIdentity{}, stageError("go-tool", "root-open")
 	}
 	defer syscall.CloseHandle(rootHandle)
 	rootID, err := identity(rootHandle)
 	if err != nil {
-		return "", stageError("go-tool", "root-identity")
+		return "", fileIdentity{}, stageError("go-tool", "root-identity")
 	}
 	physicalRoot, err := finalPath(rootHandle)
 	if err != nil || !filepath.IsAbs(physicalRoot) || !isDOSRooted(physicalRoot) {
-		return "", stageError("go-tool", "root-path")
+		return "", fileIdentity{}, stageError("go-tool", "root-path")
 	}
 	physicalRoot = filepath.Clean(physicalRoot)
-	physicalHandle, err := openPath(physicalRoot, true)
+	physicalHandle, err := openPath(physicalRoot, true, false)
 	if err != nil {
-		return "", stageError("go-tool", "root-reopen")
+		return "", fileIdentity{}, stageError("go-tool", "root-reopen")
 	}
 	defer syscall.CloseHandle(physicalHandle)
 	physicalID, err := identity(physicalHandle)
 	if err != nil || physicalID != rootID {
-		return "", stageError("go-tool", "root-identity")
+		return "", fileIdentity{}, stageError("go-tool", "root-identity")
 	}
 	if err := rejectReparseChain(physicalRoot); err != nil {
-		return "", stageError("go-tool", "root-reparse")
+		return "", fileIdentity{}, stageError("go-tool", "root-reparse")
 	}
-	return physicalRoot, nil
+	return physicalRoot, rootID, nil
 }
 
 func validatePhysicalTool(physicalRoot string) (string, fileIdentity, [32]byte, error) {
@@ -139,7 +161,23 @@ func selectedExecutableMatchesRoot(logicalRoot, selected string) bool {
 	return strings.EqualFold(filepath.Clean(selected), filepath.Clean(filepath.Join(logicalRoot, "bin", "go.exe")))
 }
 
-func openPath(path string, directory bool) (syscall.Handle, error) {
+func validateSelectedExecutable(logicalRoot, selected, binding string, expectedID fileIdentity, expectedDigest [32]byte) error {
+	if binding == "" {
+		binding = selected
+		if !selectedExecutableMatchesRoot(logicalRoot, selected) {
+			return stageError("go-tool", "selected-path")
+		}
+	} else if !strings.EqualFold(filepath.Clean(selected), filepath.Clean(binding)) {
+		return stageError("go-tool", "selected-binding")
+	}
+	id, digest, err := fileIdentityAndDigest(binding)
+	if err != nil || id != expectedID || digest != expectedDigest {
+		return stageError("go-tool", "identity")
+	}
+	return nil
+}
+
+func openPath(path string, directory, noFollow bool) (syscall.Handle, error) {
 	name, err := syscall.UTF16PtrFromString(path)
 	if err != nil {
 		return syscall.InvalidHandle, err
@@ -148,15 +186,19 @@ func openPath(path string, directory bool) (syscall.Handle, error) {
 	if directory {
 		flags = syscall.FILE_FLAG_BACKUP_SEMANTICS
 	}
-	return syscall.CreateFile(name, 0x0080, syscall.FILE_SHARE_READ|syscall.FILE_SHARE_WRITE|syscall.FILE_SHARE_DELETE, nil, syscall.OPEN_EXISTING, flags, 0)
+	if noFollow {
+		flags |= 0x00200000 // FILE_FLAG_OPEN_REPARSE_POINT
+	}
+	access := uint32(0x0080)
+	if !directory {
+		access |= 0x80000000 // GENERIC_READ
+	}
+	return syscall.CreateFile(name, access, syscall.FILE_SHARE_READ|syscall.FILE_SHARE_WRITE|syscall.FILE_SHARE_DELETE, nil, syscall.OPEN_EXISTING, flags, 0)
 }
 
 func identity(handle syscall.Handle) (fileIdentity, error) {
-	var info syscall.ByHandleFileInformation
-	if err := syscall.GetFileInformationByHandle(handle, &info); err != nil {
-		return fileIdentity{}, err
-	}
-	return fileIdentity{volume: info.VolumeSerialNumber, index: uint64(info.FileIndexHigh)<<32 | uint64(info.FileIndexLow)}, nil
+	id, _, err := identityAndAttributes(handle)
+	return id, err
 }
 
 func finalPath(handle syscall.Handle) (string, error) {
@@ -206,32 +248,40 @@ func isReparse(info os.FileInfo) bool {
 
 func fileIdentityAndDigest(path string) (fileIdentity, [32]byte, error) {
 	var zero [32]byte
-	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() || isReparse(info) {
-		return fileIdentity{}, zero, fmt.Errorf("not a regular executable")
-	}
-	h, err := openPath(path, false)
+	h, err := openPath(path, false, true)
 	if err != nil {
 		return fileIdentity{}, zero, err
 	}
-	defer syscall.CloseHandle(h)
-	id, err := identity(h)
-	if err != nil {
-		return fileIdentity{}, zero, err
-	}
-	f, err := os.Open(path)
-	if err != nil {
-		return fileIdentity{}, zero, err
+	f := os.NewFile(uintptr(h), path)
+	if f == nil {
+		syscall.CloseHandle(h)
+		return fileIdentity{}, zero, fmt.Errorf("cannot wrap executable handle")
 	}
 	defer f.Close()
+	id, attrs, err := identityAndAttributes(h)
+	if err != nil || attrs&syscall.FILE_ATTRIBUTE_REPARSE_POINT != 0 || attrs&syscall.FILE_ATTRIBUTE_DIRECTORY != 0 {
+		return fileIdentity{}, zero, fmt.Errorf("executable handle is not a regular non-reparse file")
+	}
 	digest := sha256.New()
 	n, err := io.Copy(digest, io.LimitReader(f, (128<<20)+1))
 	if err != nil || n > 128<<20 {
 		return fileIdentity{}, zero, fmt.Errorf("executable exceeds bounded digest size")
 	}
+	idAfter, attrsAfter, err := identityAndAttributes(h)
+	if err != nil || idAfter != id || attrsAfter&syscall.FILE_ATTRIBUTE_REPARSE_POINT != 0 || attrsAfter&syscall.FILE_ATTRIBUTE_DIRECTORY != 0 {
+		return fileIdentity{}, zero, fmt.Errorf("executable handle changed while hashing")
+	}
 	var sum [32]byte
 	copy(sum[:], digest.Sum(nil))
 	return id, sum, nil
+}
+
+func identityAndAttributes(handle syscall.Handle) (fileIdentity, uint32, error) {
+	var info syscall.ByHandleFileInformation
+	if err := syscall.GetFileInformationByHandle(handle, &info); err != nil {
+		return fileIdentity{}, 0, err
+	}
+	return fileIdentity{volume: info.VolumeSerialNumber, index: uint64(info.FileIndexHigh)<<32 | uint64(info.FileIndexLow)}, info.FileAttributes, nil
 }
 
 func replaceEnv(environment []string, values map[string]string) []string {

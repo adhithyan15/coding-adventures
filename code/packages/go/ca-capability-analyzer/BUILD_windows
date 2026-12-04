@@ -1,1 +1,1 @@
-set GOTOOLCHAIN=local && go run ./tools/windowsbuild
+set "BVM_TRUSTED_SETUP_GO=" && set "GOTOOLCHAIN=local" && go run ./tools/windowsbuild
