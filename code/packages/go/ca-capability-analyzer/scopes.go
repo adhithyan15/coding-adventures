@@ -75,6 +75,7 @@ type sourceScope struct {
 	typedContexts              []netTypedContext
 	extraDetections            []DetectedCapability
 	helperUseInventory         []helperUseInventoryRecord
+	helperUseInventoryReady    bool
 	helperUseInventoryComplete bool
 }
 

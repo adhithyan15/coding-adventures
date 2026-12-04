@@ -164,6 +164,7 @@ type helperOriginFlow struct {
 	coarseFindings    []DetectedCapability
 	originsByUse      map[helperSourceUse]handleOrigin
 	workFacts         map[helperOriginSlotFact]bool
+	certifiedObjects  map[types.Object]bool
 }
 
 // analyzeDirectHelperSummaries inventories every typed function-object use in
@@ -462,6 +463,15 @@ func (analysis *directHelperAnalysis) summarizeFunction(function *directHelperFu
 	// A handle result that is not a direct return of a tracked input parameter
 	// is outside A1, including an Accept result or a helper's own acquisition.
 	for _, statement := range returnStatements(function.decl.Body) {
+		if len(statement.Results) == 0 {
+			for ordinal := 0; ordinal < signature.Results().Len(); ordinal++ {
+				if isNetHandleType(signature.Results().At(ordinal).Type()) {
+					function.invalidateHandleParameters()
+					break
+				}
+			}
+			continue
+		}
 		for ordinal, expression := range statement.Results {
 			if ordinal >= signature.Results().Len() || !isNetHandleType(signature.Results().At(ordinal).Type()) {
 				continue
@@ -508,6 +518,9 @@ func helperReturnOrdinal(statement *ast.ReturnStmt, ident *ast.Ident) int {
 func returnStatements(body *ast.BlockStmt) []*ast.ReturnStmt {
 	var statements []*ast.ReturnStmt
 	ast.Inspect(body, func(node ast.Node) bool {
+		if _, nestedFunction := node.(*ast.FuncLit); nestedFunction {
+			return false
+		}
 		if statement, ok := node.(*ast.ReturnStmt); ok {
 			statements = append(statements, statement)
 		}
@@ -756,6 +769,8 @@ type helperUseInventoryRecord struct {
 // declaration identity links the production declaration across checks; the
 // context-specific Func objects and all acquisition tokens remain separate.
 func crossScopeHelperUses(prod, tests *sourceScope, contexts []netTypedContext) ([]DetectedCapability, []string) {
+	prod.helperUseInventoryReady, tests.helperUseInventoryReady = true, true
+	prod.helperUseInventoryComplete, tests.helperUseInventoryComplete = true, true
 	var findings []DetectedCapability
 	var errors []string
 	declarations := make(map[helperDeclarationIdentity]*ast.FuncDecl)
@@ -986,6 +1001,7 @@ func buildHelperOriginFlow(scope *sourceScope, infos map[string]*types.Info) *he
 		callsiteByCall:    make(map[*ast.CallExpr]*directHelperCall),
 		originsByUse:      make(map[helperSourceUse]handleOrigin),
 		workFacts:         make(map[helperOriginSlotFact]bool),
+		certifiedObjects:  make(map[types.Object]bool),
 		precisionAllowed:  true,
 	}
 	for _, callSite := range analysis.callSites {
@@ -1002,7 +1018,7 @@ func buildHelperOriginFlow(scope *sourceScope, infos map[string]*types.Info) *he
 		return flow
 	}
 	if scope.name == "production" {
-		if scope.helperUseInventory != nil && !scope.helperUseInventoryComplete {
+		if scope.helperUseInventoryReady && !scope.helperUseInventoryComplete {
 			flow.precisionAllowed = false
 			flow.errors = append(flow.errors, "production helper-use inventory is incomplete; helper precision is disabled")
 			return flow
@@ -1014,6 +1030,9 @@ func buildHelperOriginFlow(scope *sourceScope, infos map[string]*types.Info) *he
 				return flow
 			}
 		}
+	}
+	if len(analysis.functions) == 0 || len(analysis.callSites) == 0 {
+		return flow
 	}
 	occurrences := buildHelperObjectOccurrences(scope, infos)
 	if occurrences.exceeded {
@@ -1251,6 +1270,9 @@ func buildHelperOriginFlow(scope *sourceScope, infos map[string]*types.Info) *he
 					changed = true
 				}
 				if valid && len(candidate) > 0 {
+					if call, ok := expressions[0].(*ast.CallExpr); ok && flow.callsiteByCall[call] != nil && flow.resultSafe[call] {
+						flow.certifiedObjects[object] = true
+					}
 					for tokenValue := range candidate {
 						depth := flow.depthForExpr(expressions[0], info, tokenValue, scope.name, filesByObject[object])
 						if flow.setForwardingDepth(object, tokenValue, depth) {
@@ -1330,6 +1352,7 @@ func buildHelperOriginFlow(scope *sourceScope, infos map[string]*types.Info) *he
 	}
 	flow.objects = make(map[types.Object]helperTokenSet)
 	flow.depths = make(map[types.Object]map[acquisitionToken]int)
+	flow.certifiedObjects = make(map[types.Object]bool)
 	transferKnownOrigins()
 	for _, callSite := range analysis.callSites {
 		for argumentOrdinal, parameterOrdinal := range callSite.argToParams {
@@ -1338,6 +1361,13 @@ func buildHelperOriginFlow(scope *sourceScope, infos map[string]*types.Info) *he
 			}
 			for tokenValue := range flow.tokensForExpr(callSite.call.Args[argumentOrdinal], callSite.info, scope.name, callSite.file) {
 				flow.markHelperCallSupported(callSite, argumentOrdinal, tokenValue)
+			}
+		}
+	}
+	for _, function := range analysis.functions {
+		for _, parameter := range function.params {
+			if parameter != nil && parameter.safe && !flow.unknownParameters[parameter] && len(flow.objects[parameter.object]) != 0 {
+				flow.certifiedObjects[parameter.object] = true
 			}
 		}
 	}
@@ -1931,6 +1961,7 @@ func (flow *helperOriginFlow) propagateHelperReturns(callSite *directHelperCall)
 		if flow.mergeTokens(object, tokens) {
 			changed = true
 		}
+		flow.certifiedObjects[object] = true
 		for tokenValue := range tokens {
 			depth := 0
 			for _, returned := range callSite.callee.returns {
@@ -2007,7 +2038,7 @@ func (flow *helperOriginFlow) buildReceiverOrigins(scope *sourceScope) {
 			if object == nil {
 				object = info.Defs[ident]
 			}
-			if object == nil || flow.objectIsUnknown(object) {
+			if object == nil || flow.objectIsUnknown(object) || !flow.certifiedObjects[object] {
 				return true
 			}
 			origin, known := originForTokenSet(flow.objects[object], false)

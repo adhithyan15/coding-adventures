@@ -466,6 +466,25 @@ func use(unknown net.Conn) {
 	}
 }
 
+func TestHelperOriginFlowRejectsBareNamedHandleReturnAlternative(t *testing.T) {
+	source := `package fixture
+import "net"
+var global net.Conn
+func choose(conn net.Conn, flag bool) (result net.Conn) { if flag { return conn }; result = global; return }
+func use() {
+    known, _ := net.Dial("tcp", "192.0.2.53:4053")
+    result := choose(known, false)
+    _ = result.Close()
+}
+`
+	fset, file, info := typecheckHelperSource(t, source)
+	scope := &sourceScope{name: "production", files: map[string]*ast.File{"fixture.go": file}, fset: fset}
+	detected := classifyNetOperations(scope, map[string]*types.Info{"fixture.go": info})
+	if !hasCoarseNetFinding(detected) {
+		t.Fatalf("bare named-result alternative must remain coarse, got %+v", detected)
+	}
+}
+
 func TestHelperOriginFlowConcreteAndNilActualsDoNotGrant(t *testing.T) {
 	for _, source := range []string{
 		`package fixture
@@ -509,6 +528,20 @@ func use() {
 		} else if got != want {
 			t.Fatalf("classifier output changed between identical runs: first=%s run%d=%s", want, iteration, got)
 		}
+	}
+}
+
+func TestHelperOriginFlowRejectsFailedCrossScopeInventoryEvenWhenEmpty(t *testing.T) {
+	source := `package fixture
+import "net"
+func consume(conn net.Conn) { _ = conn.Close() }
+func use() { conn, _ := net.Dial("tcp", "192.0.2.52:4052"); consume(conn) }
+`
+	fset, file, info := typecheckHelperSource(t, source)
+	scope := &sourceScope{name: "production", files: map[string]*ast.File{"fixture.go": file}, fset: fset, helperUseInventoryReady: true, helperUseInventoryComplete: false}
+	flow := buildHelperOriginFlow(scope, map[string]*types.Info{"fixture.go": info})
+	if flow.precisionAllowed || len(flow.supportedArgs) != 0 || len(flow.originsByUse) != 0 {
+		t.Fatalf("incomplete empty cross-scope inventory granted helper precision: %+v", flow)
 	}
 }
 
