@@ -342,11 +342,49 @@ public final class ProtocolTest {
                     .toBe(chunk);
             expectCategory(() -> PayloadCodec.encodeProgramChunk(
                     new Payloads.ProgramChunk(1, 0, new byte[]{1, 2}, limits), limits), "limit_exceeded");
+            byte[] longChunkBytes = repeated((byte) 0xA5, 128);
+            Limits exactBoundary = new Limits(136, 136, 8);
+            Payloads.ProgramChunk longChunk = new Payloads.ProgramChunk(0x1234, 0x89AB_CDEFL,
+                    longChunkBytes, exactBoundary);
+            byte[] expectedWire = concat(hex("34 12 EF CD AB 89 80 01"), longChunkBytes);
+            byte[] actualWire = PayloadCodec.encodeProgramChunk(longChunk, exactBoundary);
+            expect(Arrays.equals(actualWire, expectedWire)).toBeTrue();
+            expect(PayloadCodec.decodeProgramChunk(actualWire, exactBoundary)).toBe(longChunk);
+            Limits oneBelowEncodedBoundary = new Limits(135, 135, 8);
+            expectCategory(() -> PayloadCodec.encodeProgramChunk(new Payloads.ProgramChunk(0x1234,
+                    0x89AB_CDEFL, longChunkBytes, oneBelowEncodedBoundary), oneBelowEncodedBoundary),
+                    "limit_exceeded");
             Limits aggregateLimit = new Limits(4, 4, 8);
             expectCategory(() -> PayloadCodec.encodeValue(new Payloads.BytesValue(
                     new byte[]{1, 2, 3}, aggregateLimit), aggregateLimit), "limit_exceeded");
             expectCategory(() -> new Payloads.BytesValue(null, limits), "invalid_argument");
             expectCategory(() -> new Payloads.ProgramChunk(1, 0, null, limits), "invalid_argument");
+            return Verdict.PASS;
+        });
+
+        suite.add("limits/aggregate-public-output-budget-is-exact", ctx -> {
+            Limits helloExact = new Limits(8, 1, 0);
+            Payloads.Hello hello = new Payloads.Hello(1, 1, "x", 0);
+            expect(PayloadCodec.encodeHello(hello, helloExact).length).toBe(8);
+            expectCategory(() -> PayloadCodec.encodeHello(hello, new Limits(7, 1, 0)), "limit_exceeded");
+
+            Limits ackExact = new Limits(15, 1, 0);
+            Payloads.HelloAck ack = new Payloads.HelloAck(1, "a", "b", 0, 0, 0);
+            expect(PayloadCodec.encodeHelloAck(ack, ackExact).length).toBe(15);
+            expectCategory(() -> PayloadCodec.encodeHelloAck(ack, new Limits(14, 1, 0)), "limit_exceeded");
+
+            Limits capsExact = new Limits(12, 1, 0);
+            Payloads.CapsReportHeader caps = new Payloads.CapsReportHeader("a", "b", 0,
+                    0, 0, false, 0, 0);
+            expect(PayloadCodec.encodeCapsReportHeader(caps, capsExact).length).toBe(12);
+            expectCategory(() -> PayloadCodec.encodeCapsReportHeader(caps, new Limits(11, 1, 0)),
+                    "limit_exceeded");
+
+            return Verdict.PASS;
+        });
+
+        suite.add("control/source-copy-aggregate-preflight-ordering", ctx -> {
+            PreflightOrderingControl.run();
             return Verdict.PASS;
         });
 
@@ -429,6 +467,7 @@ public final class ProtocolTest {
         result[result.length - 1] = 0x66;
         return result;
     }
+
 
     private static void checkCobsRun(int length, byte[] expected) {
         byte[] input = repeated((byte) 1, length);

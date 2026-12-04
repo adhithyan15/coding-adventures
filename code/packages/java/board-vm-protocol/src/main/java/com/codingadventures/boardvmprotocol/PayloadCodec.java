@@ -10,8 +10,9 @@ public final class PayloadCodec {
         ByteWriter out = writer(value, limits);
         validateU8(value.minVersion(), -1);
         validateU8(value.maxVersion(), -1);
-        validateString(value.hostName(), limits);
+        int hostNameBytes = encodedStringBytes(value.hostName(), limits);
         validateU32(value.hostNonce(), -1);
+        requirePayloadBudget(2L + encodedStringSize(hostNameBytes) + 4, limits);
         out.writeU8(value.minVersion());
         out.writeU8(value.maxVersion());
         out.writeString(value.hostName());
@@ -33,11 +34,13 @@ public final class PayloadCodec {
     public static byte[] encodeHelloAck(Payloads.HelloAck value, Limits limits) {
         ByteWriter out = writer(value, limits);
         validateU8(value.selectedVersion(), -1);
-        validateString(value.boardName(), limits);
-        validateString(value.runtimeName(), limits);
+        int boardNameBytes = encodedStringBytes(value.boardName(), limits);
+        int runtimeNameBytes = encodedStringBytes(value.runtimeName(), limits);
         validateU32(value.hostNonce(), -1);
         validateU32(value.boardNonce(), -1);
         validateU16(value.maxFramePayload(), -1);
+        requirePayloadBudget(1L + encodedStringSize(boardNameBytes) + encodedStringSize(runtimeNameBytes)
+                + 4 + 4 + 2, limits);
         out.writeU8(value.selectedVersion());
         out.writeString(value.boardName());
         out.writeString(value.runtimeName());
@@ -64,7 +67,8 @@ public final class PayloadCodec {
         validateU16(value.id(), -1);
         validateU8(value.version(), -1);
         validateCapabilityFlags(value.flags(), -1);
-        validateString(value.name(), limits);
+        int nameBytes = encodedStringBytes(value.name(), limits);
+        requirePayloadBudget(2L + 1 + 2 + encodedStringSize(nameBytes), limits);
         out.writeU16(value.id());
         out.writeU8(value.version());
         out.writeU16(value.flags());
@@ -91,12 +95,14 @@ public final class PayloadCodec {
 
     public static byte[] encodeCapsReportHeader(Payloads.CapsReportHeader value, Limits limits) {
         ByteWriter out = writer(value, limits);
-        validateString(value.boardId(), limits);
-        validateString(value.runtimeId(), limits);
+        int boardIdBytes = encodedStringBytes(value.boardId(), limits);
+        int runtimeIdBytes = encodedStringBytes(value.runtimeId(), limits);
         validateU32(value.maxProgramBytes(), -1);
         validateU8(value.maxStackValues(), -1);
         validateU8(value.maxHandles(), -1);
         validateU32(value.capabilityCount(), -1);
+        requirePayloadBudget(encodedStringSize(boardIdBytes) + encodedStringSize(runtimeIdBytes)
+                + 4 + 1 + 1 + 1 + ulebSize(value.capabilityCount()), limits);
         out.writeString(value.boardId());
         out.writeString(value.runtimeId());
         out.writeU32(value.maxProgramBytes());
@@ -161,9 +167,7 @@ public final class PayloadCodec {
         validateU16(value.programId(), -1);
         validateU32(value.offset(), -1);
         long encodedSize = 2L + 4 + ulebSize(value.byteCount()) + value.byteCount();
-        if (encodedSize > limits.maxPayloadBytes()) {
-            throw new ProtocolException(ProtocolException.Code.LIMIT_EXCEEDED, -1, encodedSize);
-        }
+        requirePayloadBudget(encodedSize, limits);
         byte[] chunkBytes = value.copyBytesWithin(limits);
         ByteWriter out = writer(value, limits);
         out.writeU16(value.programId());
@@ -307,7 +311,8 @@ public final class PayloadCodec {
         validateU16(value.requestId(), -1);
         validateU16(value.programId(), -1);
         validateU32(value.bytecodeOffset(), -1);
-        validateString(value.message(), limits);
+        int messageBytes = encodedStringBytes(value.message(), limits);
+        requirePayloadBudget(2L + 2 + 2 + 4 + encodedStringSize(messageBytes), limits);
         out.writeU16(value.code());
         out.writeU16(value.requestId());
         out.writeU16(value.programId());
@@ -379,10 +384,6 @@ public final class PayloadCodec {
             out.writeU8(6);
             out.writeU16(item.value());
         } else if (value instanceof Payloads.BytesValue item) {
-            long encodedSize = 1L + ulebSize(item.byteCount()) + item.byteCount();
-            if (encodedSize > limits.maxPayloadBytes()) {
-                throw new ProtocolException(ProtocolException.Code.LIMIT_EXCEEDED, -1, encodedSize);
-            }
             byte[] valueBytes = item.copyValueWithin(limits);
             out.writeU8(7);
             out.writeByteArray(valueBytes);
@@ -449,6 +450,28 @@ public final class PayloadCodec {
         return size;
     }
 
+    private static int ulebSize(long value) {
+        int size = 1;
+        while ((value >>>= 7) != 0) {
+            size++;
+        }
+        return size;
+    }
+
+    private static int encodedStringBytes(String value, Limits limits) {
+        return ByteWriter.utf8Length(value, limits);
+    }
+
+    private static long encodedStringSize(int byteLength) {
+        return (long) ulebSize(byteLength) + byteLength;
+    }
+
+    private static void requirePayloadBudget(long encodedSize, Limits limits) {
+        if (encodedSize > limits.maxPayloadBytes()) {
+            throw new ProtocolException(ProtocolException.Code.LIMIT_EXCEEDED, -1, encodedSize);
+        }
+    }
+
     private static int wholeArrayLength(byte[] bytes) {
         if (bytes == null) {
             throw new ProtocolException(ProtocolException.Code.INVALID_ARGUMENT, -1, 0);
@@ -490,10 +513,6 @@ public final class PayloadCodec {
         }
     }
 
-    private static void validateString(String value, Limits limits) {
-        ByteWriter.utf8Length(value, limits);
-    }
-
     private static void validateValue(Payloads.Value value, Limits limits) {
         if (value instanceof Payloads.U8Value item) {
             validateU8(item.value(), -1);
@@ -505,11 +524,10 @@ public final class PayloadCodec {
             validateU16(item.value(), -1);
         } else if (value instanceof Payloads.BytesValue item) {
             long encodedSize = 1L + ulebSize(item.byteCount()) + item.byteCount();
-            if (encodedSize > limits.maxPayloadBytes()) {
-                throw new ProtocolException(ProtocolException.Code.LIMIT_EXCEEDED, -1, encodedSize);
-            }
+            requirePayloadBudget(encodedSize, limits);
         } else if (value instanceof Payloads.StringValue item) {
-            validateString(item.value(), limits);
+            int stringBytes = encodedStringBytes(item.value(), limits);
+            requirePayloadBudget(1L + encodedStringSize(stringBytes), limits);
         }
     }
 
