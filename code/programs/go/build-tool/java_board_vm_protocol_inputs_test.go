@@ -73,12 +73,35 @@ func TestJavaBoardVMProtocolInputsSelectAndHashJavaPackage(t *testing.T) {
 	}
 	for _, lookalike := range []string{
 		inputs[0] + ".bak",
-		"code/specs/BVM12-java-board-vm-protocol-foundation.md/child",
+		inputs[2] + ".bak",
+		inputs[3] + ".bak",
+		inputs[4] + ".bak",
 		"code/fixtures/board-vm/protocol/v10/frames.tsv",
 	} {
 		selected, err := repositoryInputConsumersForChange([]string{lookalike}, selectedPackage, "all")
 		if err != nil || len(selected) != 0 {
 			t.Errorf("lookalike %q selected %v, err %v; want none", lookalike, selected, err)
+		}
+		path := filepath.Join(root, filepath.FromSlash(lookalike))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("near miss\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		before, err := hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("changed near miss\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		after, err := hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if before != after {
+			t.Errorf("editing non-input lookalike %s changed Java package hash", lookalike)
 		}
 	}
 	before, err := hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)

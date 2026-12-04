@@ -157,6 +157,218 @@ public final class ProtocolTest {
             expectCategory(() -> new ByteReader(invalid, 0, invalid.length, limits).readString(), "invalid_utf8");
             return Verdict.PASS;
         });
+
+        suite.add("oracle/all-crc-octets-and-hello-ack-version-bytes", ctx -> {
+            for (int octet = 0; octet <= 0xFF; octet++) {
+                byte[] one = new byte[]{(byte) octet};
+                expect(Crc16.compute(one)).toBe(referenceCrc16(one));
+
+                Payloads.HelloAck ack = new Payloads.HelloAck(octet, "b", "r",
+                        0xFFFF_FFFFL, 0x1234_5678L, 128);
+                byte[] encoded = PayloadCodec.encodeHelloAck(ack, Limits.defaults());
+                expect(PayloadCodec.decodeHelloAck(encoded, Limits.defaults())).toBe(ack);
+            }
+            return Verdict.PASS;
+        });
+
+        suite.add("slices/checked-payload-extents-and-relative-header-consumption", ctx -> {
+            Limits limits = Limits.defaults();
+            Payloads.Hello hello = new Payloads.Hello(1, 1, "slice", 0xFFFF_FFFFL);
+            byte[] helloBytes = PayloadCodec.encodeHello(hello, limits);
+            byte[] surrounded = new byte[helloBytes.length + 4];
+            surrounded[0] = 0x55;
+            surrounded[surrounded.length - 1] = 0x66;
+            System.arraycopy(helloBytes, 0, surrounded, 2, helloBytes.length);
+            expect(PayloadCodec.decodeHello(surrounded, 2, helloBytes.length, limits)).toBe(hello);
+
+            Payloads.CapsReportHeader caps = new Payloads.CapsReportHeader("board", "runtime",
+                    65535, 8, 4, true, 1, 0);
+            byte[] header = PayloadCodec.encodeCapsReportHeader(caps, limits);
+            byte[] withBody = new byte[header.length + 2];
+            System.arraycopy(header, 0, withBody, 1, header.length);
+            withBody[1 + header.length] = 0x7F;
+            Payloads.CapsReportHeader parsed = PayloadCodec.decodeCapsReportHeader(withBody, 1,
+                    header.length + 1, limits);
+            expect(parsed.bytesConsumed()).toBe(header.length);
+            expect(parsed.capabilityCount()).toBe(1L);
+
+            byte[] value = PayloadCodec.encodeValue(new Payloads.U32Value(0xFEDC_BA98L), limits);
+            byte[] valueSlice = new byte[value.length + 2];
+            System.arraycopy(value, 0, valueSlice, 1, value.length);
+            expect(PayloadCodec.decodeValue(valueSlice, 1, value.length, limits))
+                    .toBe(new Payloads.U32Value(0xFEDC_BA98L));
+
+            expectCategory(() -> PayloadCodec.decodeProgramEnd(surrounded, -1, 2, limits),
+                    "invalid_argument");
+            expectCategory(() -> PayloadCodec.decodeProgramEnd(surrounded, 2, Integer.MAX_VALUE, limits),
+                    "invalid_argument");
+            expectCategory(() -> PayloadCodec.decodeProgramEnd(surrounded, Integer.MAX_VALUE, 4, limits),
+                    "invalid_argument");
+            expectCategory(() -> PayloadCodec.decodeValue(null, limits), "invalid_argument");
+            return Verdict.PASS;
+        });
+
+        suite.add("slices/every-payload-decoder-accepts-a-surrounded-slice", ctx -> {
+            Limits limits = Limits.defaults();
+            Payloads.HelloAck helloAck = new Payloads.HelloAck(255, "board", "runtime", 7, 9, 128);
+            byte[] helloAckBytes = PayloadCodec.encodeHelloAck(helloAck, limits);
+            expect(PayloadCodec.decodeHelloAck(slice(helloAckBytes), 1, helloAckBytes.length, limits))
+                    .toBe(helloAck);
+
+            for (int flags : new int[]{0x8008, 0x800B}) {
+                Payloads.CapabilityDescriptor expected = new Payloads.CapabilityDescriptor(7, 1, flags, "store");
+                byte[] encoded = PayloadCodec.encodeCapability(expected, limits);
+                expect(PayloadCodec.decodeCapability(slice(encoded), 1, encoded.length, limits)).toBe(expected);
+            }
+            Payloads.CapsReportHeader caps = new Payloads.CapsReportHeader("b", "r", 1024, 16,
+                    8, true, 2, 0);
+            byte[] capsBytes = PayloadCodec.encodeCapsReportHeader(caps, limits);
+            expect(PayloadCodec.decodeCapsReportHeader(slice(capsBytes), 1, capsBytes.length, limits)
+                    .capabilityCount()).toBe(2L);
+
+            Payloads.ProgramBegin begin = new Payloads.ProgramBegin(2, 1, 65535, 0xDEAD_BEEFL);
+            byte[] beginBytes = PayloadCodec.encodeProgramBegin(begin, limits);
+            expect(PayloadCodec.decodeProgramBegin(slice(beginBytes), 1, beginBytes.length, limits)).toBe(begin);
+            Payloads.ProgramChunk chunk = new Payloads.ProgramChunk(2, 0xFFFF_FFFFL,
+                    new byte[]{1, 0, 2}, limits);
+            byte[] chunkBytes = PayloadCodec.encodeProgramChunk(chunk, limits);
+            expect(PayloadCodec.decodeProgramChunk(slice(chunkBytes), 1, chunkBytes.length, limits)).toBe(chunk);
+            Payloads.ProgramEnd end = new Payloads.ProgramEnd(2);
+            byte[] endBytes = PayloadCodec.encodeProgramEnd(end, limits);
+            expect(PayloadCodec.decodeProgramEnd(slice(endBytes), 1, endBytes.length, limits)).toBe(end);
+
+            Payloads.RunRequest request = new Payloads.RunRequest(2, 3, 10, 20);
+            byte[] requestBytes = PayloadCodec.encodeRunRequest(request, limits);
+            expect(PayloadCodec.decodeRunRequest(slice(requestBytes), 1, requestBytes.length, limits)).toBe(request);
+            Payloads.RunReportHeader report = new Payloads.RunReportHeader(2, 4, 5, 6, 7, 8, 1, 0);
+            byte[] reportBytes = PayloadCodec.encodeRunReportHeader(report, limits);
+            Payloads.RunReportHeader decodedReport = PayloadCodec.decodeRunReportHeader(
+                    slice(reportBytes), 1, reportBytes.length, limits);
+            expect(decodedReport.programId()).toBe(report.programId());
+            expect(decodedReport.bytesConsumed()).toBe(reportBytes.length);
+
+            Payloads.StoreProgram store = new Payloads.StoreProgram(2, 3, 2);
+            byte[] storeBytes = PayloadCodec.encodeStoreProgram(store, limits);
+            expect(PayloadCodec.decodeStoreProgram(slice(storeBytes), 1, storeBytes.length, limits)).toBe(store);
+            Payloads.ErrorPayload error = new Payloads.ErrorPayload(1, 2, 3, 4, "e");
+            byte[] errorBytes = PayloadCodec.encodeError(error, limits);
+            expect(PayloadCodec.decodeError(slice(errorBytes), 1, errorBytes.length, limits)).toBe(error);
+            Payloads.Nonce ping = new Payloads.Nonce(0xFFFF_FFFFL);
+            byte[] pingBytes = PayloadCodec.encodePing(ping, limits);
+            expect(PayloadCodec.decodePing(slice(pingBytes), 1, pingBytes.length, limits)).toBe(ping);
+            expect(PayloadCodec.decodePong(slice(pingBytes), 1, pingBytes.length, limits)).toBe(ping);
+            byte[] valueBytes = PayloadCodec.encodeValue(new Payloads.StringValue("slice"), limits);
+            expect(PayloadCodec.decodeValue(slice(valueBytes), 1, valueBytes.length, limits))
+                    .toBe(new Payloads.StringValue("slice"));
+            return Verdict.PASS;
+        });
+
+        suite.add("arguments/public-typed-errors-before-encoding", ctx -> {
+            Limits limits = Limits.defaults();
+            expectCategory(() -> new Limits(-1, 0, 0), "out_of_range");
+            expectCategory(() -> new Limits(1, 2, 0), "out_of_range");
+            expectCategory(() -> new Limits(65536, 0, 0), "out_of_range");
+            expectCategory(() -> new Limits(0, 0, -1), "out_of_range");
+            Limits empty = new Limits(0, 0, 0);
+            expect(empty.maxCollectionElements()).toBe(0);
+            expect(empty.maxRawFrameBytes()).toBe(12);
+            expect(empty.maxWireFrameBytes()).toBe(14);
+            expectCategory(() -> Uleb128.decodeU32(null, 0, 0), "invalid_argument");
+            expectCategory(() -> Uleb128.decodeU32(new byte[]{1}, -1, 1), "invalid_argument");
+            expectCategory(() -> Uleb128.decodeU32(new byte[]{1}, 0, 2), "invalid_argument");
+            expectCategory(() -> Uleb128.encodeU32(-1), "out_of_range");
+            expectCategory(() -> new ByteWriter(null), "invalid_argument");
+            expectCategory(() -> Cobs.decode(new byte[0], 0, 0, null), "invalid_argument");
+            expectCategory(() -> Cobs.decode(new byte[0], 0, 0, limits), "invalid_cobs");
+            expectCategory(() -> Cobs.decode(hex("02 00"), 0, 2, limits), "invalid_cobs");
+            expectCategory(() -> Cobs.decode(concat(new byte[]{0x0E}, repeated((byte) 1, 13)),
+                    0, 14, empty), "limit_exceeded");
+            expectCategory(() -> Cobs.decode(repeated((byte) 1, 14), 0, 14, empty),
+                    "limit_exceeded");
+            expectCategory(() -> new Frame(1, 0, 1, 0, null, limits), "invalid_argument");
+            expectCategory(() -> new Frame(1, 0, 1, 0, new byte[0], null), "invalid_argument");
+            expectCategory(() -> new Frame(256, 0, 1, 0, new byte[0], limits), "out_of_range");
+            expectCategory(() -> new Frame(1, 0, 1, 65536, new byte[0], limits), "out_of_range");
+            expectCategory(() -> PayloadCodec.encodeCapability(null, limits), "invalid_argument");
+            expectCategory(() -> PayloadCodec.encodeProgramBegin(null, limits), "invalid_argument");
+            expectCategory(() -> PayloadCodec.encodeRunRequest(null, limits), "invalid_argument");
+            expectCategory(() -> PayloadCodec.encodeRunReportHeader(null, limits), "invalid_argument");
+            expectCategory(() -> PayloadCodec.encodeStoreProgram(null, limits), "invalid_argument");
+            expectCategory(() -> PayloadCodec.encodeCapability(new Payloads.CapabilityDescriptor(1, 1,
+                    0x1_0000, "x"), limits), "out_of_range");
+            expectCategory(() -> PayloadCodec.encodeProgramBegin(new Payloads.ProgramBegin(1, -1, 0, 0), limits),
+                    "out_of_range");
+            expectCategory(() -> PayloadCodec.encodeRunRequest(new Payloads.RunRequest(1, 256, 0, 0), limits),
+                    "out_of_range");
+            expectCategory(() -> PayloadCodec.encodeRunReportHeader(new Payloads.RunReportHeader(1, -1,
+                    0, 0, 0, 0, 0, 0), limits), "out_of_range");
+            expectCategory(() -> PayloadCodec.encodeStoreProgram(new Payloads.StoreProgram(1, 0, -1), limits),
+                    "out_of_range");
+            expectCategory(() -> PayloadCodec.encodeValue(new Payloads.U8Value(-1), limits), "out_of_range");
+            expectCategory(() -> PayloadCodec.encodeValue(new Payloads.U16Value(65536), limits), "out_of_range");
+            expectCategory(() -> PayloadCodec.encodeValue(new Payloads.U32Value(0x1_0000_0000L), limits),
+                    "out_of_range");
+            expectCategory(() -> PayloadCodec.encodeValue(new Payloads.StringValue("\uD800"), limits),
+                    "invalid_utf8");
+            expectCategory(() -> PayloadCodec.encodeValue(new Payloads.StringValue("abc"),
+                    new Limits(8, 2, 0)), "limit_exceeded");
+            byte[] invalidSurrogate = hex("08 03 ED A0 80");
+            expectCategory(() -> PayloadCodec.decodeValue(invalidSurrogate, limits), "invalid_utf8");
+            byte[] truncatedUtf8 = hex("08 02 E2 82");
+            expectCategory(() -> PayloadCodec.decodeValue(truncatedUtf8, limits), "invalid_utf8");
+            Payloads.StringValue replacement = new Payloads.StringValue("\uFFFD\u0000\uD83D\uDE00");
+            expect(PayloadCodec.decodeValue(PayloadCodec.encodeValue(replacement, limits), limits))
+                    .toBe(replacement);
+            return Verdict.PASS;
+        });
+
+        suite.add("ownership-and-aggregate-budget/immutable-variable-values", ctx -> {
+            Limits limits = new Limits(8, 8, 8);
+            byte[] source = new byte[]{1, 2, 3};
+            Payloads.BytesValue value = new Payloads.BytesValue(source, limits);
+            source[0] = 9;
+            byte[] exposed = value.value();
+            exposed[1] = 9;
+            expect(Arrays.equals(value.value(), new byte[]{1, 2, 3})).toBeTrue();
+            byte[] chunkSource = new byte[]{7};
+            Payloads.ProgramChunk chunk = new Payloads.ProgramChunk(1, 0, chunkSource, limits);
+            chunkSource[0] = 9;
+            byte[] chunkExposed = chunk.bytes();
+            chunkExposed[0] = 8;
+            expect(Arrays.equals(chunk.bytes(), new byte[]{7})).toBeTrue();
+            byte[] returned = PayloadCodec.encodeProgramChunk(chunk, limits);
+            returned[0] = 0;
+            expect(PayloadCodec.decodeProgramChunk(PayloadCodec.encodeProgramChunk(chunk, limits), limits))
+                    .toBe(chunk);
+            expectCategory(() -> PayloadCodec.encodeProgramChunk(
+                    new Payloads.ProgramChunk(1, 0, new byte[]{1, 2}, limits), limits), "limit_exceeded");
+            Limits aggregateLimit = new Limits(4, 4, 8);
+            expectCategory(() -> PayloadCodec.encodeValue(new Payloads.BytesValue(
+                    new byte[]{1, 2, 3}, aggregateLimit), aggregateLimit), "limit_exceeded");
+            expectCategory(() -> new Payloads.BytesValue(null, limits), "invalid_argument");
+            expectCategory(() -> new Payloads.ProgramChunk(1, 0, null, limits), "invalid_argument");
+            return Verdict.PASS;
+        });
+    }
+
+    private static int referenceCrc16(byte[] bytes) {
+        int crc = 0xFFFF;
+        for (byte value : bytes) {
+            crc ^= Byte.toUnsignedInt(value) << 8;
+            for (int bit = 0; bit < 8; bit++) {
+                crc = (crc & 0x8000) == 0 ? crc << 1 : (crc << 1) ^ 0x1021;
+                crc &= 0xFFFF;
+            }
+        }
+        return crc;
+    }
+
+    private static byte[] slice(byte[] payload) {
+        byte[] result = new byte[payload.length + 2];
+        result[0] = 0x55;
+        System.arraycopy(payload, 0, result, 1, payload.length);
+        result[result.length - 1] = 0x66;
+        return result;
     }
 
     private static void checkCobsRun(int length, byte[] expected) {
