@@ -145,18 +145,20 @@ class TestResolvePath:
 
 class TestMakeRelative:
     def test_relative_to(self, tmp_path: Path) -> None:
+        canonical_root = tmp_path.resolve(strict=True)
         result = make_relative(
-            str(tmp_path / "a" / "b" / "c"),
-            relative_to=str(tmp_path / "a"),
+            str(canonical_root / "a" / "b" / "c"),
+            relative_to=str(canonical_root / "a"),
             relative_base=None,
         )
         assert result == os.path.join("b", "c")
 
     def test_relative_base_under(self, tmp_path: Path) -> None:
-        base = str(tmp_path)
-        resolved = str(tmp_path / "sub" / "file.txt")
+        canonical_root = tmp_path.resolve(strict=True)
+        base = str(canonical_root)
+        resolved = str(canonical_root / "sub" / "file.txt")
         result = make_relative(resolved, relative_to=None, relative_base=base)
-        assert not os.path.isabs(result)
+        assert result == os.path.join("sub", "file.txt")
 
     def test_relative_base_outside(self, tmp_path: Path) -> None:
         base = str(tmp_path / "subdir")
