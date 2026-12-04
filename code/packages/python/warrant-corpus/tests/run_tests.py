@@ -43,6 +43,7 @@ import test_manifest  # noqa: E402
 import test_runner  # noqa: E402
 import test_session  # noqa: E402
 import test_tfv  # noqa: E402
+import test_v2_binding  # noqa: E402
 import test_v2_chunks  # noqa: E402
 import test_v2_conformance  # noqa: E402
 import test_v2_corpora  # noqa: E402
@@ -76,6 +77,7 @@ _MODULES = (
     test_session,
     test_tfv,
     test_v2_chunks,
+    test_v2_binding,
     test_v2_conformance,
     test_v2_corpora,
     test_v2_domains,

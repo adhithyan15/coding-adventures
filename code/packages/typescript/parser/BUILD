@@ -1,9 +1,11 @@
+# build-tool: deps=typescript/test-bootstrap
 npm ci --prefix ../test-bootstrap --silent
 npm run build --prefix ../test-bootstrap
-(cd ../directed-graph && npm ci --quiet)
-(cd ../cli-builder && npm ci --quiet)
-(cd ../grammar-tools && npm ci --quiet)
-(cd ../lexer && npm ci --quiet)
-(cd ../state-machine && npm ci --quiet)
-npm ci --quiet
-npx vitest run --coverage
+npm ci --prefix ../directed-graph --silent
+npm ci --prefix ../cli-builder --silent
+npm ci --prefix ../grammar-tools --silent
+npm ci --prefix ../lexer --silent
+npm ci --prefix ../state-machine --silent
+npm ci --silent
+npm run build
+npm test
