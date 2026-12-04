@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- On x64 MSVC Windows, the direct Rust reference cross-check now selects the
+  bundled `rust-lld.exe` from the already-selected `rustc` toolchain. This avoids
+  accidentally invoking an unrelated `link.exe` from `PATH`; other hosts and
+  the C cross-check are unchanged.
+
 ## [0.3.0] - 2026-11-16
 
 Converges this port on the TRIG-REF-1 reference algorithm of
