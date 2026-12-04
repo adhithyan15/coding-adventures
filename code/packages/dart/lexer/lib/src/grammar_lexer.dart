@@ -15,11 +15,76 @@ import 'tokenizer.dart';
 /// attempt costs only the length of what it matches. Patterns therefore see
 /// the real preceding text (lookbehind and `\b` now behave as written) and
 /// must not rely on `^` to mean "start of this token".
+/// Whether [unit] is ASCII punctuation.
+bool _isAsciiPunct(int unit) =>
+    (unit >= 0x21 && unit <= 0x2F) ||
+    (unit >= 0x3A && unit <= 0x40) ||
+    (unit >= 0x5B && unit <= 0x60) ||
+    (unit >= 0x7B && unit <= 0x7E);
+
+/// Rewrite Rust-accepted identity escapes that Dart's [RegExp]
+/// (unicode mode) rejects (`\;`, `\"`, …) to a spelling Dart
+/// accepts. Rust's regex dialect lets a backslash escape any ASCII
+/// punctuation; Dart only accepts its syntax marks there and throws
+/// `FormatException: Invalid escape` otherwise. A rejected `-`
+/// becomes `\x2D`, identical in every position with zero risk of
+/// forming a range (the `parseTokenGrammar` precedent); every other
+/// rejected mark drops to the bare mark (none is special in or out
+/// of a class). Escape pairs are consumed atomically so an escaped
+/// backslash before a mark (as in `\\"`, meaning literal backslash
+/// then quote) is preserved, and meaningful escapes (`\d`, `\x41`,
+/// `\p{N}`, `\\`, …) pass through untouched. Semantics-preserving:
+/// every rewritten pair means the same mark in both dialects.
+String _normalizePattern(String pattern) {
+  // Code units Dart accepts after a backslash in unicode mode.
+  const accepted = <int>{
+    0x5E, 0x24, 0x5C, 0x2F, 0x2E, 0x2A, 0x2B, 0x3F, 0x28, 0x29, 0x5B,
+    0x5D, 0x7B, 0x7D, 0x7C, //
+  };
+  final out = StringBuffer();
+  var i = 0;
+  while (i < pattern.length) {
+    final unit = pattern.codeUnitAt(i);
+    if (unit == 0x5C && i + 1 < pattern.length) {
+      final next = pattern.codeUnitAt(i + 1);
+      if (next == 0x2D) {
+        out.write(r'\x2D');
+      } else if (_isAsciiPunct(next) && !accepted.contains(next)) {
+        out.writeCharCode(next);
+      } else {
+        out.writeCharCode(unit);
+        out.writeCharCode(next);
+      }
+      i += 2;
+    } else {
+      out.writeCharCode(unit);
+      i += 1;
+    }
+  }
+  return out.toString();
+}
+
+/// Whether a definition guarded by [guard] may be tried at [position]
+/// (a UTF-16 code-unit offset): `inputStart` holds at offset 0 only;
+/// `lineStart` holds at offset 0 or right after `\n`. Mirrors the
+/// reference `PositionFacts::allows` exactly.
+bool _allowsGuard(TokenGuard guard, String source, int position) {
+  switch (guard) {
+    case TokenGuard.none:
+      return true;
+    case TokenGuard.inputStart:
+      return position == 0;
+    case TokenGuard.lineStart:
+      return position == 0 ||
+          source.codeUnitAt(position - 1) == lineFeedCodePoint;
+  }
+}
+
 class _CompiledPattern {
   _CompiledPattern({required this.definition, required this.caseSensitive})
       : regex = definition.isRegex
             ? RegExp(
-                '(?:${definition.pattern})',
+                '(?:${_normalizePattern(definition.pattern)})',
                 caseSensitive: caseSensitive,
                 unicode: true,
                 dotAll: true,
@@ -119,6 +184,10 @@ List<Token> grammarTokenize(String source, TokenGrammar grammar) {
     while (true) {
       var matched = false;
       for (final pattern in compiledSkips) {
+        if (!_allowsGuard(
+            pattern.definition.guard, source, position)) {
+          continue;
+        }
         final text = pattern.match(source, position);
         if (text == null) {
           continue;
@@ -152,6 +221,10 @@ List<Token> grammarTokenize(String source, TokenGrammar grammar) {
     TokenDefinition? matchedDefinition;
     String? matchedText;
     for (final pattern in compiledDefinitions) {
+      if (!_allowsGuard(
+          pattern.definition.guard, source, position)) {
+        continue;
+      }
       final text = pattern.match(source, position);
       if (text == null) {
         continue;
@@ -260,6 +333,10 @@ List<Token> _tokenizeIndentation(
 
       var commentOnly = false;
       for (final pattern in compiledSkips) {
+        if (!_allowsGuard(
+            pattern.definition.guard, source, position)) {
+          continue;
+        }
         final text = pattern.match(source, position);
         if (text != null) {
           final nextPos = position + text.length;
@@ -330,6 +407,10 @@ List<Token> _tokenizeIndentation(
 
     var skipped = false;
     for (final pattern in compiledSkips) {
+      if (!_allowsGuard(
+          pattern.definition.guard, source, position)) {
+        continue;
+      }
       final text = pattern.match(source, position);
       if (text == null) continue;
       advanceText(text);
@@ -341,6 +422,10 @@ List<Token> _tokenizeIndentation(
     TokenDefinition? matchedDefinition;
     String? matchedText;
     for (final pattern in compiledDefinitions) {
+      if (!_allowsGuard(
+          pattern.definition.guard, source, position)) {
+        continue;
+      }
       final text = pattern.match(source, position);
       if (text == null) continue;
       matchedDefinition = pattern.definition;
@@ -1109,6 +1194,10 @@ final class GrammarLexer {
   /// Tries each skip pattern in order; consumes the first match.
   bool _trySkip() {
     for (final pattern in _skipPatterns) {
+      if (!_allowsGuard(
+          pattern.definition.guard, _source, _position)) {
+        continue;
+      }
       final text = pattern.match(_source, _position);
       if (text == null) continue;
       if (_lineTerminator.hasMatch(text)) {
@@ -1158,6 +1247,10 @@ final class GrammarLexer {
   /// First-match-wins over [patterns] at the cursor.
   (TokenDefinition, String)? _firstMatch(List<_CompiledPattern> patterns) {
     for (final pattern in patterns) {
+      if (!_allowsGuard(
+          pattern.definition.guard, _source, _position)) {
+        continue;
+      }
       final text = pattern.match(_source, _position);
       if (text == null) continue;
       return (pattern.definition, text);

@@ -28,6 +28,53 @@ skip:
       ]);
     });
 
+    test('definition guards hold at line and input start only', () {
+      final grammar = parseTokenGrammar('''
+LINED = /x/ @line_start
+ROOTED = /y/ @input_start
+PLAIN = /x|y/
+''');
+      // At input start both guards hold; first-match wins.
+      expect(grammarTokenize('x', grammar).first.type, equals('LINED'));
+      // After a newline only the line guard holds.
+      expect(grammarTokenize('y\nx', grammar).map((t) => t.type).toList(),
+          equals(['ROOTED', 'NEWLINE', 'LINED', 'EOF']));
+      // Mid-line neither holds; the plain rule matches instead.
+      expect(grammarTokenize('yx', grammar).map((t) => t.type).toList(),
+          equals(['ROOTED', 'PLAIN', 'EOF']));
+    });
+
+    test('accepts Rust identity escapes Dart rejects', () {
+      // Rust's regex dialect lets a backslash escape any ASCII
+      // punctuation (`\;`, `\"`, …); Dart's RegExp (unicode mode)
+      // only accepts its syntax marks there. The engine drops the
+      // backslash. An escaped backslash before a mark is preserved
+      // (escape pairs are consumed atomically), as are meaningful
+      // escapes (`\d`) and Dart-valid identity escapes (`\/`).
+      final grammar = parseTokenGrammar(r'''
+SEMI = /a\;b/
+QUOTED = /a\"b/
+SLASHED = /a\/b/
+DIGIT = /a\db/
+''');
+      expect(
+          grammarTokenize('a;b', grammar).first.value, equals('a;b'));
+      expect(grammarTokenize('a"b', grammar).first.value, equals('a"b'));
+      expect(
+          grammarTokenize('a/b', grammar).first.value, equals('a/b'));
+      expect(
+          grammarTokenize('a1b', grammar).first.value, equals('a1b'));
+      final backslashed = TokenGrammar(definitions: const [
+        TokenDefinition(
+            name: 'BACKSLASHED',
+            pattern: r'a\\/b',
+            isRegex: true,
+            lineNumber: 1),
+      ]);
+      expect(grammarTokenize(r'a\/b', backslashed).first.value,
+          equals(r'a\/b'));
+    });
+
     test('respects aliases and string unescaping by default', () {
       final grammar = parseTokenGrammar(
         'STRING_DQ = /"([^"\\\\]|\\\\.)*"/ -> STRING',
