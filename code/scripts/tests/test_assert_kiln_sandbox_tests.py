@@ -475,6 +475,56 @@ class CrossCheckOfChildTraces(unittest.TestCase):
 
 
 class CiWiring(unittest.TestCase):
+    def generic_go_prerequisite(self) -> tuple[str, str]:
+        """Resolve the common setup used by PR, shard and full build workers."""
+        body = CI.split("\n  build:\n", 1)[1].split("\n  neural-framework-conformance:\n", 1)[0]
+        marker = "      - name: Prepare Linux Go sandbox prerequisites\n"
+        self.assertEqual(body.count(marker), 1, "generic Go builds need their own namespace setup")
+        step = body.split(marker, 1)[1].split("\n      - name:", 1)[0]
+        return body, step
+
+    def test_generic_go_workers_prepare_namespaces_before_package_execution(self) -> None:
+        body, step = self.generic_go_prerequisite()
+        self.assertIn("        if: runner.os == 'Linux' && needs.detect.outputs.needs_go == 'true'\n", step)
+        self.assertIn("        shell: bash\n", step)
+        self.assertIn("set -euo pipefail", step)
+        self.assertNotIn("continue-on-error", step)
+        self.assertNotIn("|| true", step)
+        marker = "- name: Prepare Linux Go sandbox prerequisites"
+        self.assertLess(body.index("- name: Set up Go"), body.index(marker))
+        # The shared matrix covers ordinary PRs, adaptive workers and full builds;
+        # setup precedes even compiling the build tool, hence every package test.
+        self.assertIn("include: ${{ fromJSON(needs.detect.outputs.build_matrix) }}", body)
+        self.assertLess(body.index(marker), body.index("# ── Build the build tool"))
+
+    def test_generic_go_namespace_setup_propagates_host_setup_failure(self) -> None:
+        _, step = self.generic_go_prerequisite()
+        script = "\n".join(line[10:] for line in step.split("        run: |\n", 1)[1].splitlines())
+        knob = "/proc/sys/kernel/apparmor_restrict_unprivileged_userns"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fake_knob, log = root / "knob", root / "sudo-argv"
+            sudo = root / "sudo"
+            sudo.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$KILN_TEST_SYSCTL_LOG"\nexit "$KILN_TEST_SYSCTL_EXIT"\n')
+            sudo.chmod(0o700)
+            for present, status, expected in ((True, 0, 0), (True, 23, 23), (False, 23, 0)):
+                with self.subTest(knob_present=present, setup_status=status):
+                    if present:
+                        fake_knob.write_text("1\n")
+                    else:
+                        fake_knob.unlink()
+                    log.unlink(missing_ok=True)
+                    result = subprocess.run(
+                        ["bash", "-c", script.replace(knob, str(fake_knob))],
+                        env={"PATH": f"{root}:/usr/bin:/bin", "KILN_TEST_SYSCTL_LOG": str(log), "KILN_TEST_SYSCTL_EXIT": str(status)},
+                        capture_output=True, text=True, check=False,
+                    )
+                    self.assertEqual(result.returncode, expected, result.stderr)
+                    if present:
+                        self.assertEqual(log.read_text().splitlines(), ["sysctl", "-w", "kernel.apparmor_restrict_unprivileged_userns=0"])
+                    else:
+                        self.assertFalse(log.exists(), "no AppArmor knob means no host update")
+
     def caller(self, workflow: str = CI) -> str:
         return workflow.split("\n  kiln-sandbox:\n", 1)[1].split("\n  d18f-message-conformance:\n", 1)[0]
 
