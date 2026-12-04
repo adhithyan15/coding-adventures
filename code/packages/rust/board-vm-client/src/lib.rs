@@ -1282,6 +1282,7 @@ mod tests {
         }
 
         let mut cases = 0;
+        let mut case_names = Vec::new();
         for line in
             include_str!("../../../../fixtures/board-vm/protocol/v1/response-exchanges.tsv").lines()
         {
@@ -1290,6 +1291,7 @@ mod tests {
             }
             let fields: Vec<_> = line.split('\t').collect();
             assert_eq!(fields.len(), 8, "fixture row: {line}");
+            case_names.push(fields[0]);
             let transport = VectorTransport {
                 flags: fields[1].parse().unwrap(),
                 message_type: fields[2].parse().unwrap(),
@@ -1346,7 +1348,28 @@ mod tests {
             }
             cases += 1;
         }
-        assert!(cases > 0, "shared response vectors must not be empty");
+        let expected_case_names = [
+            "normal_exact",
+            "normal_response_required",
+            "normal_unmarked",
+            "error_exact",
+            "error_response_required",
+            "error_wrong_inner_id",
+            "error_wrong_type",
+            "error_unmarked",
+            "outer_id_mismatch",
+            "error_marker_without_response",
+        ];
+        assert_eq!(cases, expected_case_names.len());
+        assert_eq!(
+            case_names
+                .iter()
+                .collect::<std::collections::HashSet<_>>()
+                .len(),
+            case_names.len(),
+            "shared response vector IDs must be unique"
+        );
+        assert_eq!(case_names, expected_case_names);
     }
 
     #[test]

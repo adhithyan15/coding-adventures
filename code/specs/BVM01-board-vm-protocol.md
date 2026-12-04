@@ -167,9 +167,9 @@ infer direction, response kind, message type, or request correlation from the
 flags. In particular, values `0x00..=0x07` remain structurally decodable; the
 high-level session applies the rules above.
 
-This rule tightens the current Rust host client, which permits
+Before this tightening, the Rust host client permitted
 `FLAG_RESPONSE_REQUIRED` on response flags `0x03` and `0x07`. TypeScript and Go
-session clients already reject those combinations. Current board responders
+session clients already rejected those combinations. Current board responders
 emit success flags `0x02` and error flags `0x06`. A third-party emitter using
 `0x03` or `0x07` will no longer interoperate with a conforming host session.
 

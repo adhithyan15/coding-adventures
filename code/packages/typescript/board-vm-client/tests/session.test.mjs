@@ -301,7 +301,20 @@ test("request response identity requires the matching ID, type, and response-onl
 test("shared response exchange vectors reach public session ping", async () => {
   const fixture = new URL("../../../../fixtures/board-vm/protocol/v1/response-exchanges.tsv", import.meta.url);
   const rows = readFileSync(fixture, "utf8").split(/\r?\n/).filter((line) => line && !line.startsWith("#"));
-  assert.ok(rows.length > 0, "shared response vectors must not be empty");
+  const names = rows.map((line) => line.split("\t")[0]);
+  assert.deepEqual(names, [
+    "normal_exact",
+    "normal_response_required",
+    "normal_unmarked",
+    "error_exact",
+    "error_response_required",
+    "error_wrong_inner_id",
+    "error_wrong_type",
+    "error_unmarked",
+    "outer_id_mismatch",
+    "error_marker_without_response",
+  ]);
+  assert.equal(new Set(names).size, names.length, "shared response vector IDs must be unique");
   for (const line of rows) {
     const [name, flagsText, typeText, outerRelation, innerRelation, payloadKind, expected, tsExpected] = line.split("\t");
     assert.ok(name && flagsText && typeText && outerRelation && innerRelation && payloadKind && expected && tsExpected, `malformed fixture row: ${line}`);
