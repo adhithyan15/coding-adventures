@@ -25,15 +25,21 @@
   claim. The gate matches Cargo artifact IDs against the same copy's metadata,
   binds reachable registry identities to lockfile checksums, and durably saves
   source, command, and binary-hash receipts before its temporary copies are
-  removed. The canonical Cargo metadata probe snapshots the workspace manifest
-  and lock bytes, performs one locked online host cache prime for the selected
-  target/feature, then requires the same locked query to resolve an identical
-  graph offline before any source copy or control runs. Either failure stops
-  the gate without a fallback fetch. Target-filtered workspace metadata can
-  warm crates outside BLE's reachable closure; the controller adds no separate
-  broad fetch. Go package inputs include the controller's Cargo workspace,
-  lock, configuration, BUILD selector, Python checks, and shared process
-  supervisor.
+  removed. Cargo metadata now runs only against source-bound workspace
+  projections with a selected local lock projection, `--locked`, and
+  `--offline`; Cargo's resolved graph remains authoritative for target
+  conditions and active features. The canonical, unchanged baseline, and one
+  deterministic waiter-transition mutant must resolve the same selected graph
+  from a private empty Cargo home. This is resolver-only evidence on Linux;
+  actual baseline and mutant execution on macOS is still required. The
+  controller admits supervisor, manifest, lock, config, and package inputs
+  from pinned Git blobs; checks exact file and directory membership; and
+  audits exact Cargo configuration before every Cargo launch. It pins
+  installed Rust and Git executables by path and hash, host/target, and the
+  installed Apple SDK/linker context, then records
+  the isolated build environment and retained executable hashes. Go package
+  inputs include the controller's Cargo workspace, lock, configuration, BUILD
+  selector, Python checks, and shared process supervisor.
 - Bound queued CoreBluetooth notifications to 4,096 bytes per item, 4,096
   queued bytes, and 4,096 items per link. Notifications from an unselected
   peripheral or characteristic are ignored, and admission limits are checked

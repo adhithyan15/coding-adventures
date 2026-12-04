@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import importlib
+import io
 import json
 import os
 import sys
@@ -116,30 +117,6 @@ class SelectedOfflineMetadataTests(unittest.TestCase):
             self.assertIn("--locked", argv)
             self.assertIn("--offline", argv)
 
-    def test_candidate_discovery_recurses_literal_paths_and_rejects_registry_dependency(self) -> None:
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp) / "code/packages/rust"
-            package = root / PACKAGE
-            dependency = root / "board-vm-client"
-            package.mkdir(parents=True)
-            dependency.mkdir()
-            (package / "Cargo.toml").write_text(
-                '[package]\nname="board-vm-bluetooth"\nversion="0.1.0"\n'
-                '[dependencies]\nboard-vm-client={path="../board-vm-client"}\n',
-                encoding="utf-8",
-            )
-            (dependency / "Cargo.toml").write_text(
-                '[package]\nname="board-vm-client"\nversion="0.2.0"\n',
-                encoding="utf-8",
-            )
-            self.assertEqual(gate._candidate_local_paths(root), [package, dependency])
-            (dependency / "Cargo.toml").write_text(
-                '[package]\nname="board-vm-client"\nversion="0.2.0"\n'
-                '[dependencies]\nserde="1"\n', encoding="utf-8",
-            )
-            with self.assertRaisesRegex(RuntimeError, "non-local dependency"):
-                gate._candidate_local_paths(root)
-
     def test_members_and_lock_projection_retain_only_declared_local_identity(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -209,6 +186,7 @@ class SelectedOfflineMetadataTests(unittest.TestCase):
             commit = subprocess.check_output([git, "rev-parse", "HEAD"], cwd=repo, text=True).strip()
             with (
                 mock.patch.object(gate, "_GIT_PATH", Path(git)),
+                mock.patch.object(gate, "_GIT_SHA256", gate._hash_file(Path(git).resolve())),
                 mock.patch.object(gate, "_CARGO_HOME", home),
             ):
                 receipt = gate._admit_supervisor(repo, commit)
@@ -231,46 +209,49 @@ class SelectedOfflineMetadataTests(unittest.TestCase):
                 gate._verify_materialized_source_membership(root, rows)
 
     def test_projection_allows_only_exact_expected_mutant_source_delta(self) -> None:
-        with tempfile.TemporaryDirectory() as temp:
-            rust_root = Path(temp) / "code/packages/rust"
-            package = rust_root / PACKAGE
-            rows = [
-                {"path": MUTANT_REL.as_posix(), "mode": "100644", "sha256": "before"},
-                {"path": f"code/packages/rust/{PACKAGE}/src/other.rs", "mode": "100644", "sha256": "other"},
-            ]
-            before = [{"path": row["path"], "mode": row["mode"], "sha256": row["sha256"]} for row in rows]
-            after = [dict(row) for row in before]
-            after[0]["sha256"] = "approved-after"
-            gate._verify_projection_source_membership(
-                rows, after, [package], rust_root,
-                mutant_before_sha256="before", mutant_after_sha256="approved-after",
-            )
-            with self.assertRaisesRegex(RuntimeError, "hash did not change"):
-                gate._verify_projection_source_membership(
-                    rows, before, [package], rust_root,
-                    mutant_before_sha256="before", mutant_after_sha256="before",
-                )
-            unexpected_same_file = [dict(row) for row in after]
-            unexpected_same_file[0]["sha256"] = "unapproved-after"
-            with self.assertRaisesRegex(RuntimeError, "membership mismatch"):
-                gate._verify_projection_source_membership(
-                    rows, unexpected_same_file, [package], rust_root,
-                    mutant_before_sha256="before", mutant_after_sha256="approved-after",
-                )
-            changed_other_file = [dict(row) for row in after]
-            changed_other_file[1]["sha256"] = "unapproved-other"
-            with self.assertRaisesRegex(RuntimeError, "membership mismatch"):
-                gate._verify_projection_source_membership(
-                    rows, changed_other_file, [package], rust_root,
-                    mutant_before_sha256="before", mutant_after_sha256="approved-after",
-                )
-            with self.assertRaisesRegex(RuntimeError, "membership mismatch"):
-                gate._verify_projection_source_membership(
-                    rows, before, [package], rust_root,
-                    mutant_before_sha256="before", mutant_after_sha256="approved-after",
-                )
+        rows = [
+            {"path": "code/packages/rust/Cargo.toml", "mode": "100644", "sha256": "workspace"},
+            {"path": "code/packages/rust/Cargo.lock", "mode": "100644", "sha256": "lock"},
+            {"path": MUTANT_REL.as_posix(), "mode": "100644", "sha256": "before"},
+            {"path": f"code/packages/rust/{PACKAGE}/src/other.rs", "mode": "100644", "sha256": "other"},
+        ]
+        copy_info = {
+            "workspace_manifest_sha256": "workspace-rewrite",
+            "projected_lock_sha256": "lock-projection",
+            "source_directories": [],
+            "mutant": {"changed": True, "before_sha256": "before", "after_sha256": "approved-after"},
+        }
+        after = [
+            {"path": row["path"], "mode": row["mode"], "sha256": row["sha256"]}
+            for row in rows
+        ]
+        after[0]["sha256"] = "workspace-rewrite"
+        after[1]["sha256"] = "lock-projection"
+        after[2]["sha256"] = "approved-after"
+        gate._verify_projection_source_membership(rows, [], after, copy_info, mutant=True)
 
-    def test_git_materialization_uses_complete_pinned_commit_blobs(self) -> None:
+        baseline_info = dict(copy_info, mutant={"changed": False, "before_sha256": "before", "after_sha256": "before"})
+        baseline = [dict(row) for row in after]
+        baseline[2]["sha256"] = "before"
+        gate._verify_projection_source_membership(rows, [], baseline, baseline_info, mutant=False)
+
+        missing_mutant = [dict(row) for row in after]
+        missing_mutant[2]["sha256"] = "before"
+        with self.assertRaisesRegex(RuntimeError, "membership mismatch"):
+            gate._verify_projection_source_membership(rows, [], missing_mutant, copy_info, mutant=True)
+        unexpected_same_file = [dict(row) for row in after]
+        unexpected_same_file[2]["sha256"] = "unapproved-after"
+        with self.assertRaisesRegex(RuntimeError, "membership mismatch"):
+            gate._verify_projection_source_membership(rows, [], unexpected_same_file, copy_info, mutant=True)
+        changed_other_file = [dict(row) for row in after]
+        changed_other_file[3]["sha256"] = "unapproved-other"
+        with self.assertRaisesRegex(RuntimeError, "membership mismatch"):
+            gate._verify_projection_source_membership(rows, [], changed_other_file, copy_info, mutant=True)
+        with self.assertRaisesRegex(RuntimeError, "did not change"):
+            no_change = dict(copy_info, mutant={"changed": True, "before_sha256": "before", "after_sha256": "before"})
+            gate._verify_projection_source_membership(rows, [], after, no_change, mutant=True)
+
+    def test_git_materialization_discovers_pinned_manifests_and_ignores_worktree_changes(self) -> None:
         import shutil
         import subprocess
 
@@ -281,17 +262,24 @@ class SelectedOfflineMetadataTests(unittest.TestCase):
             root.mkdir()
             rust_root = root / "code/packages/rust"
             package = rust_root / PACKAGE
+            dependency = rust_root / "board-vm-client"
             (package / "src").mkdir(parents=True)
-            (package / "Cargo.toml").write_text(
-                '[package]\nname="board-vm-bluetooth"\nversion="0.1.0"\n', encoding="utf-8"
+            (dependency / "src").mkdir(parents=True)
+            original_manifest = (
+                '[package]\nname="board-vm-bluetooth"\nversion="0.1.0"\n'
+                '[dependencies]\nboard-vm-client={path="../board-vm-client"}\n'
             )
+            (package / "Cargo.toml").write_text(original_manifest, encoding="utf-8")
             (package / "src/lib.rs").write_text("pub const VALUE: u8 = 3;\n", encoding="utf-8")
-            rust_root.mkdir(exist_ok=True)
+            (package / "BUILD").write_text("python3 controller.py\n", encoding="utf-8")
+            (dependency / "Cargo.toml").write_text(
+                '[package]\nname="board-vm-client"\nversion="0.2.0"\n', encoding="utf-8"
+            )
+            (dependency / "src/lib.rs").write_text("pub const CLIENT: u8 = 4;\n", encoding="utf-8")
             (rust_root / "Cargo.toml").write_text(
                 '[workspace]\nresolver="2"\nmembers=["board-vm-bluetooth"]\n', encoding="utf-8"
             )
             (rust_root / "Cargo.lock").write_text("version = 4\n", encoding="utf-8")
-            (package / "BUILD").write_text("python3 controller.py\n", encoding="utf-8")
             for relative in (
                 "code/scripts/board_vm_bluetooth_write_controls.py",
                 "code/scripts/tests/test_board_vm_bluetooth_write_controls.py",
@@ -306,22 +294,123 @@ class SelectedOfflineMetadataTests(unittest.TestCase):
             subprocess.run([git, "add", "."], cwd=root, check=True)
             subprocess.run([git, "commit", "-qm", "source inventory fixture"], cwd=root, check=True)
             commit = subprocess.check_output([git, "rev-parse", "HEAD"], cwd=root, text=True).strip()
-            original = (package / "src/lib.rs").read_text(encoding="utf-8")
-            (package / "src/lib.rs").write_text("changed worktree contents\n", encoding="utf-8")
+            (package / "Cargo.toml").write_text(
+                '[package]\nname="board-vm-bluetooth"\nversion="0.1.0"\n', encoding="utf-8"
+            )
             home = Path(temp) / "cargo-home"
             home.mkdir()
             destination = Path(temp) / "materialized"
             with (
                 mock.patch.object(gate, "_GIT_PATH", Path(git)),
+                mock.patch.object(gate, "_GIT_SHA256", gate._hash_file(Path(git).resolve())),
                 mock.patch.object(gate, "_CARGO_HOME", home),
             ):
-                roots, rows = gate._git_source_inputs(root, commit, [package], destination)
-            self.assertEqual((roots[0] / "src/lib.rs").read_text(encoding="utf-8"), original)
+                roots, rows, directories = gate._git_source_inputs(root, commit, destination)
+                self.assertEqual(gate._git_candidate_package_paths(root, commit), [
+                    "board-vm-bluetooth", "board-vm-client",
+                ])
+            self.assertEqual({path.name for path in roots}, {"board-vm-bluetooth", "board-vm-client"})
+            pinned_manifest = destination / "code/packages/rust/board-vm-bluetooth/Cargo.toml"
+            self.assertEqual(pinned_manifest.read_text(encoding="utf-8"), original_manifest)
+            self.assertEqual((roots[0].parent / "board-vm-bluetooth/src/lib.rs").read_text(encoding="utf-8"),
+                             "pub const VALUE: u8 = 3;\n")
             self.assertTrue(any(row["path"].endswith("src/lib.rs") for row in rows))
-            gate._verify_materialized_source_membership(destination, rows)
+            gate._verify_materialized_source_membership(destination, rows, directories)
+            (dependency / "Cargo.toml").write_text(
+                '[package]\nname="board-vm-client"\nversion="0.2.0"\n'
+                '[dependencies]\nserde="1"\n', encoding="utf-8"
+            )
+            subprocess.run([git, "add", "code/packages/rust/board-vm-client/Cargo.toml"], cwd=root, check=True)
+            subprocess.run([git, "commit", "-qm", "external dependency fixture"], cwd=root, check=True)
+            bad_commit = subprocess.check_output([git, "rev-parse", "HEAD"], cwd=root, text=True).strip()
+            with (mock.patch.object(gate, "_GIT_PATH", Path(git)),
+                  mock.patch.object(gate, "_GIT_SHA256", gate._hash_file(Path(git).resolve())),
+                  mock.patch.object(gate, "_CARGO_HOME", home)):
+                with self.assertRaisesRegex(RuntimeError, "non-local dependency"):
+                    gate._git_candidate_package_paths(root, bad_commit)
 
 
 class HermeticEnvironmentTests(unittest.TestCase):
+    def test_default_rustup_home_is_validated(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp)
+            (home / ".rustup").mkdir()
+            self.assertEqual(gate._resolve_rustup_home(None, home), (home / ".rustup").resolve())
+            with self.assertRaisesRegex(RuntimeError, "Rustup home is missing"):
+                gate._resolve_rustup_home(None, home / "missing")
+
+    def test_symlinked_repository_or_receipt_ancestor_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            real = root / "real"
+            real.mkdir()
+            alias = root / "alias"
+            alias.symlink_to(real, target_is_directory=True)
+            with self.assertRaisesRegex(RuntimeError, "symlink path ancestor"):
+                gate._reject_symlink_ancestors(alias / ".tools/receipts/run")
+            gate._reject_symlink_ancestors(real / ".tools/receipts/run")
+
+    def test_owned_receipt_path_filter_does_not_drop_similar_unowned_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            owned = root / ".tools/receipts/controller/run-one"
+            status = "?? .tools/receipts/controller/run-one/log.txt\0?? other-run-one/log.txt\0"
+            with (
+                mock.patch.object(gate, "_GIT_PATH", Path("/pin/bin/git")),
+                mock.patch.object(gate, "_assert_git_pin"),
+                mock.patch.object(gate, "_checked_run", return_value=(status, {})),
+            ):
+                value, _digest = gate._candidate_status(root, owned)
+            self.assertEqual(value, "?? other-run-one/log.txt\n")
+
+    def test_apple_toolchain_uses_trusted_system_xcrun_and_rejects_redirect(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            developer = root / "Developer"
+            sdk = root / "SDK"
+            clang = developer / "Toolchains/clang"
+            developer.mkdir()
+            sdk.mkdir()
+            clang.parent.mkdir(parents=True)
+            clang.write_bytes(b"trusted test clang")
+            results = [
+                mock.Mock(returncode=0, stdout=(str(developer) + "\n").encode(), stderr=b""),
+                mock.Mock(returncode=0, stdout=(str(sdk) + "\n").encode(), stderr=b""),
+                mock.Mock(returncode=0, stdout=(str(clang) + "\n").encode(), stderr=b""),
+            ]
+            real_is_file = Path.is_file
+            def is_file(path: Path) -> bool:
+                return str(path) == "/usr/bin/xcrun" or real_is_file(path)
+            with (
+                mock.patch.object(gate.sys, "platform", "darwin"),
+                mock.patch.dict(os.environ, {}, clear=True),
+                mock.patch.object(Path, "is_file", is_file),
+                mock.patch.object(gate.subprocess, "run", side_effect=results) as run,
+            ):
+                receipt = gate._prepare_apple_toolchain()
+            self.assertEqual(receipt["xcrun"], "/usr/bin/xcrun")
+            self.assertEqual(run.call_args_list[1].args[0], ["/usr/bin/xcrun", "--sdk", "macosx", "--show-sdk-path"])
+            self.assertIn("--sdk", run.call_args_list[2].args[0])
+            self.assertEqual(gate._APPLE_ENV["SDKROOT"], str(sdk.resolve()))
+
+    def test_metadata_only_main_prints_resolver_identity_not_native_target(self) -> None:
+        output = io.StringIO()
+        result = {
+            "receipt": "/receipts/latest.json", "graph_packages": 7,
+            "filter_target": "aarch64-apple-darwin", "rustc_host": "x86_64-unknown-linux-gnu",
+        }
+        with (
+            mock.patch.object(sys, "argv", ["controller.py", "--metadata-only"]),
+            mock.patch.object(sys, "platform", "linux"),
+            mock.patch.object(gate, "run_gate", return_value=result),
+            mock.patch("sys.stdout", output),
+        ):
+            self.assertEqual(gate.main(), 0)
+        self.assertIn("BVMS58_SELECTED_METADATA=PASS", output.getvalue())
+        self.assertIn("host=x86_64-unknown-linux-gnu", output.getvalue())
+        self.assertIn("filter_target=aarch64-apple-darwin", output.getvalue())
+        self.assertNotIn("BVMS58_NATIVE_WAITER_CONTROL=PASS", output.getvalue())
+
     def test_child_environment_drops_ambient_flags_and_pins_ci_profile(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -378,7 +467,7 @@ class HermeticEnvironmentTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "unapproved ancestor Cargo config"):
                 gate._cargo_config_inventory(cwd, None)
 
-    def test_cargo_config_inventory_records_cwd_and_home_and_surfaces_read_errors(self) -> None:
+    def test_cargo_config_inventory_requires_exact_cwd_config_and_rejects_home_config(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             cwd = root / "work"
@@ -386,14 +475,28 @@ class HermeticEnvironmentTests(unittest.TestCase):
             (cwd / ".cargo").mkdir(parents=True)
             home.mkdir()
             local = cwd / ".cargo/config.toml"
-            home_config = home / "config.toml"
             local.write_text("[net]\noffline = true\n", encoding="utf-8")
+            digest = gate._hash_file(local)
+            with mock.patch.object(gate, "_APPROVED_CARGO_CONFIGS", {str(cwd): {".cargo/config.toml": digest}}):
+                rows = gate._cargo_config_inventory(cwd, home)
+                self.assertEqual({row["path"] for row in rows}, {str(local)})
+                local.write_text("[net]\noffline = false\n", encoding="utf-8")
+                with self.assertRaisesRegex(RuntimeError, "not an exact admitted input"):
+                    gate._cargo_config_inventory(cwd, home)
+            local.unlink()
+            with self.assertRaisesRegex(RuntimeError, "cwd config presence/hash drift"):
+                with mock.patch.object(gate, "_APPROVED_CARGO_CONFIGS", {str(cwd): {".cargo/config.toml": digest}}):
+                    gate._cargo_config_inventory(cwd, home)
+            home_config = home / "config.toml"
             home_config.write_text("[term]\ncolor = \"never\"\n", encoding="utf-8")
-            rows = gate._cargo_config_inventory(cwd, home)
-            self.assertEqual({row["path"] for row in rows}, {str(local), str(home_config)})
+            with self.assertRaisesRegex(RuntimeError, "private Cargo home must contain no config"):
+                gate._cargo_config_inventory(cwd, home)
+            home_config.unlink()
+            local.write_text("[net]\noffline = true\n", encoding="utf-8")
             with mock.patch.object(gate, "_hash_file", side_effect=PermissionError("denied")):
                 with self.assertRaisesRegex(RuntimeError, "could not read existing Cargo config"):
-                    gate._cargo_config_inventory(cwd, home)
+                    with mock.patch.object(gate, "_APPROVED_CARGO_CONFIGS", {str(cwd): {".cargo/config.toml": digest}}):
+                        gate._cargo_config_inventory(cwd, home)
 
     def test_cargo_config_refusal_is_durable_and_precedes_command_launch(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
@@ -419,6 +522,34 @@ class HermeticEnvironmentTests(unittest.TestCase):
             self.assertFalse(receipt["command_started"])
             self.assertIn("cargo_config_refusal", receipt)
 
+    def test_unapproved_cwd_or_home_config_refuses_before_any_cargo_launch(self) -> None:
+        for location in ("cwd", "home"):
+            with self.subTest(location=location), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                cwd = root / "source"
+                cwd.mkdir()
+                home = root / "cargo-home"
+                home.mkdir()
+                if location == "cwd":
+                    (cwd / ".cargo").mkdir()
+                    config = cwd / ".cargo/config.toml"
+                else:
+                    config = home / "config.toml"
+                config.write_text("[net]\noffline = true\n", encoding="utf-8")
+                with (
+                    mock.patch.object(gate, "_CARGO_PATH", Path("/pin/bin/cargo")),
+                    mock.patch.object(gate, "_CARGO_HOME", home),
+                    mock.patch.object(gate, "_ACTIVE_RECEIPT_DIR", root / "receipts"),
+                    mock.patch.object(gate, "_COMMAND_SEQUENCE", 0),
+                    mock.patch.object(gate, "_run") as run,
+                    self.assertRaises(RuntimeError),
+                ):
+                    gate._checked_run(["/pin/bin/cargo", "metadata"], cwd, 1)
+                run.assert_not_called()
+                refusal = json.loads((root / "receipts/commands/001-cargo-config-refusal.json").read_text())
+                self.assertFalse(refusal["command_started"])
+                self.assertIn("cargo_config_refusal", refusal)
+
 
 class DeadlineControlTests(unittest.TestCase):
     def test_mutant_failure_keeps_distinct_baseline_receipt(self) -> None:
@@ -438,9 +569,9 @@ class DeadlineControlTests(unittest.TestCase):
                 mock.patch.object(gate, "_ACTIVE_RECEIPT_DIR", root),
                 mock.patch.object(gate, "_run", side_effect=outcomes),
             ):
-                baseline = gate._run_control(executable, source, "baseline", False)
+                baseline = gate._run_control(executable, source, "baseline", False, {})
                 with self.assertRaises(RuntimeError):
-                    gate._run_control(executable, mutant_source, "mutant", True)
+                    gate._run_control(executable, mutant_source, "mutant", True, {})
             baseline_receipt = json.loads((root / "control-baseline.json").read_text())
             mutant_receipt = json.loads((root / "control-mutant.json").read_text())
             self.assertEqual(baseline["run_label"], "baseline")
@@ -592,7 +723,10 @@ class DeadlineControlTests(unittest.TestCase):
             'source = "registry+https://github.com/rust-lang/crates.io-index"\n'
             f'checksum = "{checksum_a}"\n'
         ).encode()
-        graph = _selected_graph(metadata, "aarch64-apple-darwin", lock_bytes=lock_a)
+        candidates = {"board-vm-bluetooth", "board-vm-client", "not-in-closure"}
+        graph = _selected_graph(
+            metadata, "aarch64-apple-darwin", lock_bytes=lock_a, candidate_paths=candidates
+        )
         identities = {row["identity"] for row in graph["packages"]}
         self.assertEqual(len(identities), 4)
         self.assertIn("board-vm-client|0.1.0|path:board-vm-client|", identities)
@@ -602,17 +736,22 @@ class DeadlineControlTests(unittest.TestCase):
             f"serde|1.0.0|registry+https://github.com/rust-lang/crates.io-index|{checksum_a}",
             identities,
         )
+        with self.assertRaisesRegex(RuntimeError, "outside the admitted candidate closure"):
+            _selected_graph(
+                metadata, "aarch64-apple-darwin", lock_bytes=lock_a,
+                candidate_paths={"board-vm-bluetooth"},
+            )
         self.assertNotIn("transitive-test-only|0.1.0|path:transitive-test-only|", identities)
         self.assertEqual(graph["selected_test"]["name"], TEST_TARGET)
         checksum_b = "b" * 64
         lock_b = lock_a.replace(checksum_a.encode(), checksum_b.encode())
-        changed_graph = _selected_graph(metadata, "aarch64-apple-darwin", lock_bytes=lock_b)
+        changed_graph = _selected_graph(metadata, "aarch64-apple-darwin", lock_bytes=lock_b, candidate_paths=candidates)
         self.assertNotEqual(graph, changed_graph)
         with self.assertRaises(RuntimeError):
-            _selected_graph(metadata, "aarch64-apple-darwin", lock_bytes=b"version = 4\n")
+            _selected_graph(metadata, "aarch64-apple-darwin", lock_bytes=b"version = 4\n", candidate_paths=candidates)
         lock_without_checksum = lock_a.replace(f'checksum = "{checksum_a}"\n'.encode(), b"")
         with self.assertRaisesRegex(RuntimeError, "lacks a SHA-256 checksum"):
-            _selected_graph(metadata, "aarch64-apple-darwin", lock_bytes=lock_without_checksum)
+            _selected_graph(metadata, "aarch64-apple-darwin", lock_bytes=lock_without_checksum, candidate_paths=candidates)
 
     def test_artifact_must_be_unique_and_inside_owned_target(self) -> None:
         with tempfile.TemporaryDirectory() as temp:

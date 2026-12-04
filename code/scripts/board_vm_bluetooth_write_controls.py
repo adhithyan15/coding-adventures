@@ -41,6 +41,7 @@ _ACTIVE_RECEIPT_DIR: Path | None = None
 _COMMAND_SEQUENCE = 0
 _SUPERVISOR_RUN_COMMAND = None
 _GIT_PATH: Path | None = None
+_GIT_SHA256: str | None = None
 _CARGO_PATH: Path | None = None
 _RUSTC_PATH: Path | None = None
 _CARGO_HOME: Path | None = None
@@ -51,6 +52,8 @@ _FILTER_TARGET = ""
 _METADATA_ONLY = False
 _APPLE_ENV: dict[str, str] = {}
 _APPLE_LINKER: str | None = None
+_APPROVED_CARGO_CONFIGS: dict[str, dict[str, str]] = {}
+_PINNED_RUST_TOOLCHAIN_VERSION = "1.100.0"
 _MUTANT_OLD = """            if deadline.expired() {
                 self.state.write_flight.abandon_or_discard(flight);
                 return Err(BluetoothTransportError::Link);
@@ -80,7 +83,7 @@ def _git_environment(repo: Path) -> dict[str, str]:
 
 def _select_executables(repo: Path) -> dict[str, dict[str, str]]:
     """Resolve and pin installed tools before constructing child environments."""
-    global _GIT_PATH, _CARGO_PATH, _RUSTC_PATH, _RUSTUP_HOME, _RUST_TOOLCHAIN
+    global _GIT_PATH, _GIT_SHA256, _CARGO_PATH, _RUSTC_PATH, _RUSTUP_HOME, _RUST_TOOLCHAIN
     choices: dict[str, dict[str, str]] = {}
     for name in ("git", "rustup"):
         located = shutil.which(name)
@@ -94,11 +97,9 @@ def _select_executables(repo: Path) -> dict[str, dict[str, str]]:
             "path": str(path), "resolved_path": str(resolved),
             "sha256": _hash_file(resolved),
         }
-    _GIT_PATH = Path(choices["git"]["path"])
-    rustup_home = os.environ.get("RUSTUP_HOME")
-    if not rustup_home or not Path(rustup_home).is_dir():
-        raise RuntimeError("the installed pinned Rust toolchain requires a validated RUSTUP_HOME")
-    _RUSTUP_HOME = Path(rustup_home).resolve()
+    _GIT_PATH = Path(choices["git"]["resolved_path"])
+    _GIT_SHA256 = choices["git"]["sha256"]
+    _RUSTUP_HOME = _resolve_rustup_home(os.environ.get("RUSTUP_HOME"))
     choices["rustup_home"] = {"path": str(_RUSTUP_HOME)}
     rustup = Path(choices["rustup"]["path"])
     rustup_env = {
@@ -122,6 +123,13 @@ def _select_executables(repo: Path) -> dict[str, dict[str, str]]:
     active_toolchain = rustup_query(["show", "active-toolchain"]).split(" ", 1)[0]
     if not active_toolchain or any(char not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-" for char in active_toolchain):
         raise RuntimeError("rustup reported an invalid active toolchain name")
+    if active_toolchain != _PINNED_RUST_TOOLCHAIN_VERSION and not active_toolchain.startswith(
+        _PINNED_RUST_TOOLCHAIN_VERSION + "-"
+    ):
+        raise RuntimeError(
+            f"active Rust toolchain {active_toolchain} does not match approved pin "
+            f"{_PINNED_RUST_TOOLCHAIN_VERSION}"
+        )
     toolchain_root = (_RUSTUP_HOME / "toolchains" / active_toolchain).resolve(strict=True)
     if not toolchain_root.is_dir():
         raise RuntimeError("the selected Rust toolchain directory is unavailable")
@@ -142,11 +150,23 @@ def _select_executables(repo: Path) -> dict[str, dict[str, str]]:
     return choices
 
 
+def _resolve_rustup_home(explicit: str | None, default_home: Path | None = None) -> Path:
+    candidate = Path(explicit).expanduser() if explicit else (default_home or Path.home()) / ".rustup"
+    try:
+        resolved = candidate.resolve(strict=True)
+    except OSError as error:
+        raise RuntimeError(f"Rustup home is missing or unreadable: {candidate}") from error
+    if not resolved.is_dir():
+        raise RuntimeError(f"Rustup home is not a directory: {resolved}")
+    return resolved
+
+
 def _admit_supervisor(repo: Path, commit: str) -> dict[str, str]:
     """Verify and execute bounded-supervisor bytes from the pinned Git object."""
     global _SUPERVISOR_RUN_COMMAND
     if _GIT_PATH is None:
         raise RuntimeError("Git executable was not pinned before supervisor admission")
+    _assert_git_pin()
     relative = "code/scripts/warrant_negctl.py"
     env = _git_environment(repo)
 
@@ -207,14 +227,107 @@ def _validate_git_blob_entry(entry: bytes, expected_path: str) -> tuple[str, str
     return mode, blob
 
 
-def _git_source_inputs(
-    repo: Path, commit: str, package_roots: list[Path], destination: Path,
-) -> tuple[list[Path], list[dict[str, Any]]]:
-    """Materialize complete Cargo/controller inputs from regular pinned Git blobs."""
+def _git_raw(repo: Path, args: list[str], input_bytes: bytes | None = None) -> bytes:
+    """Run a finite, sanitized Git object query using the pinned executable."""
     if _GIT_PATH is None:
-        raise RuntimeError("Git executable was not pinned before source materialization")
-    rust_root = repo / RUST_ROOT_REL
-    package_paths = [path.relative_to(rust_root).as_posix() for path in package_roots]
+        raise RuntimeError("Git executable was not pinned before Git object access")
+    _assert_git_pin()
+    try:
+        completed = subprocess.run(
+            [str(_GIT_PATH), *args], cwd=repo, env=_git_environment(repo),
+            input=input_bytes, stdin=subprocess.DEVNULL if input_bytes is None else None,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise RuntimeError(f"pinned Git object command failed: {error}") from error
+    if completed.returncode != 0:
+        raise RuntimeError(
+            f"pinned Git object command failed ({completed.returncode}): "
+            f"{completed.stderr.decode('utf-8', errors='replace')}"
+        )
+    return completed.stdout
+
+
+def _assert_git_pin() -> None:
+    if _GIT_PATH is None or _GIT_SHA256 is None:
+        raise RuntimeError("Git executable has no admitted path and digest")
+    if _hash_file(_GIT_PATH) != _GIT_SHA256:
+        raise RuntimeError("pinned Git executable changed after admission")
+
+
+def _git_blob_at(repo: Path, commit: str, path: str, *, optional: bool = False):
+    entries = [row for row in _git_raw(
+        repo, ["--literal-pathspecs", "ls-tree", "-z", commit, "--", path]
+    ).split(b"\0") if row]
+    if not entries and optional:
+        return None
+    if len(entries) != 1:
+        raise RuntimeError(f"pinned Git commit lacks one exact input blob: {path}")
+    mode, blob = _validate_git_blob_entry(entries[0], path)
+    content = _git_raw(repo, ["cat-file", "blob", blob])
+    return mode, blob, content
+
+
+def _git_candidate_package_paths(repo: Path, commit: str) -> list[str]:
+    """Discover the complete local path closure from pinned manifest blobs."""
+    rust_prefix = "code/packages/rust"
+    root = f"{PACKAGE}"
+    pending = [root]
+    candidates: set[str] = set()
+    identities: dict[tuple[str, str], str] = {}
+    while pending:
+        package_path = pending.pop()
+        if package_path in candidates:
+            continue
+        manifest_path = f"{rust_prefix}/{package_path}/Cargo.toml"
+        item = _git_blob_at(repo, commit, manifest_path)
+        assert item is not None
+        _mode, _blob, manifest_bytes = item
+        document = tomllib.loads(manifest_bytes.decode("utf-8"))
+        package = document.get("package")
+        if not isinstance(package, dict) or not isinstance(package.get("name"), str) or not isinstance(package.get("version"), str):
+            raise RuntimeError(f"pinned local Cargo manifest lacks identity: {manifest_path}")
+        identity = (package["name"], package["version"])
+        prior_path = identities.get(identity)
+        if prior_path is not None and prior_path != package_path:
+            raise RuntimeError(f"ambiguous local Cargo package identity {identity}: {prior_path}, {package_path}")
+        identities[identity] = package_path
+        candidates.add(package_path)
+        declarations = []
+        for section in ("dependencies", "dev-dependencies", "build-dependencies"):
+            declarations.extend(document.get(section, {}).items())
+        for target in document.get("target", {}).values():
+            if not isinstance(target, dict):
+                continue
+            for section in ("dependencies", "dev-dependencies", "build-dependencies"):
+                declarations.extend(target.get(section, {}).items())
+        for alias, declaration in declarations:
+            if not isinstance(declaration, dict) or declaration.get("workspace") is True:
+                raise RuntimeError(f"unmodelled non-local dependency or workspace inheritance in {manifest_path}: {alias}")
+            dependency_path = declaration.get("path")
+            if not isinstance(dependency_path, str) or dependency_path.startswith("/"):
+                raise RuntimeError(f"selected closure has non-local dependency {alias} in {manifest_path}")
+            joined = Path(package_path, dependency_path).as_posix()
+            normalized = os.path.normpath(joined).replace("\\", "/")
+            if normalized in {".", ".."} or normalized.startswith("../"):
+                raise RuntimeError(f"local dependency path escapes Rust workspace: {alias} -> {dependency_path}")
+            dependency_manifest = f"{rust_prefix}/{normalized}/Cargo.toml"
+            dep_item = _git_blob_at(repo, commit, dependency_manifest)
+            assert dep_item is not None
+            dep_document = tomllib.loads(dep_item[2].decode("utf-8"))
+            dep_package = dep_document.get("package")
+            expected_name = declaration.get("package", alias)
+            if not isinstance(dep_package, dict) or dep_package.get("name") != expected_name:
+                raise RuntimeError(f"pinned local path identity mismatch for {alias}: expected {expected_name}")
+            pending.append(normalized)
+    return sorted(candidates)
+
+
+def _git_source_inputs(
+    repo: Path, commit: str, destination: Path,
+) -> tuple[list[Path], list[dict[str, Any]], list[str]]:
+    """Materialize complete Cargo/controller inputs from regular pinned Git blobs."""
+    package_paths = _git_candidate_package_paths(repo, commit)
     exact_paths = [
         "code/packages/rust/Cargo.toml", "code/packages/rust/Cargo.lock",
         "code/packages/rust/board-vm-bluetooth/BUILD",
@@ -222,41 +335,25 @@ def _git_source_inputs(
         "code/scripts/tests/test_board_vm_bluetooth_write_controls.py",
         "code/scripts/warrant_negctl.py",
     ]
-    for optional in (".cargo/config.toml", "code/packages/rust/.cargo/config.toml",
-                     "rust-toolchain", "rust-toolchain.toml"):
-        if (repo / optional).is_file():
+    for optional in (
+        ".cargo/config.toml", ".cargo/config",
+        "code/packages/rust/.cargo/config.toml", "code/packages/rust/.cargo/config",
+        "rust-toolchain", "rust-toolchain.toml",
+    ):
+        if _git_blob_at(repo, commit, optional, optional=True) is not None:
             exact_paths.append(optional)
     pathspecs = [*(f"code/packages/rust/{path}" for path in package_paths), *exact_paths]
-    env = _git_environment(repo)
-
-    def git_bytes(args: list[str], input_bytes: bytes | None = None) -> bytes:
-        try:
-            completed = subprocess.run(
-                [str(_GIT_PATH), *args], cwd=repo, env=env,
-                input=input_bytes, stdin=subprocess.DEVNULL if input_bytes is None else None,
-                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30, check=False,
-            )
-        except (OSError, subprocess.TimeoutExpired) as error:
-            raise RuntimeError(f"pinned Git source command failed: {error}") from error
-        if completed.returncode != 0:
-            raise RuntimeError(
-                f"pinned Git source command failed ({completed.returncode}): "
-                f"{completed.stderr.decode('utf-8', errors='replace')}"
-            )
-        return completed.stdout
-
-    raw_tree = git_bytes(["ls-tree", "-r", "-z", "--full-tree", commit, "--", *pathspecs])
+    raw_tree = _git_raw(repo, ["--literal-pathspecs", "ls-tree", "-r", "-z", "--full-tree", commit, "--", *pathspecs])
     entries = [entry for entry in raw_tree.split(b"\0") if entry]
     by_path: dict[str, tuple[str, str]] = {}
     for entry in entries:
-        header, path_bytes = entry.split(b"\t", 1)
+        _header, path_bytes = entry.split(b"\t", 1)
         path = path_bytes.decode("utf-8", errors="strict")
         mode, blob = _validate_git_blob_entry(entry, path)
         if path in by_path:
             raise RuntimeError(f"duplicate pinned Git source path: {path}")
         by_path[path] = (mode, blob)
-    required = set(exact_paths)
-    missing_exact = required - set(by_path)
+    missing_exact = set(exact_paths) - set(by_path)
     if missing_exact:
         raise RuntimeError(f"pinned commit is missing required tracked inputs: {sorted(missing_exact)}")
     for relative in package_paths:
@@ -264,10 +361,12 @@ def _git_source_inputs(
         if not any(path.startswith(prefix) for path in by_path):
             raise RuntimeError(f"pinned source tree is empty or missing: {prefix}")
     blob_ids = [blob for _mode, blob in by_path.values()]
-    batch = git_bytes(["cat-file", "--batch"], ("\n".join(blob_ids) + "\n").encode("ascii"))
-    blobs: dict[str, bytes] = {}
+    batch = _git_raw(repo, ["cat-file", "--batch"], ("\n".join(blob_ids) + "\n").encode("ascii"))
+    rows = []
     offset = 0
-    for path, (_mode, expected_oid) in by_path.items():
+    destination.mkdir(parents=True, exist_ok=False)
+    directories: set[str] = set()
+    for path, (mode, expected_oid) in by_path.items():
         header_end = batch.find(b"\n", offset)
         if header_end < 0:
             raise RuntimeError("truncated Git cat-file batch header")
@@ -279,34 +378,36 @@ def _git_source_inputs(
         content = batch[start:start + size]
         if len(content) != size or batch[start + size:start + size + 1] != b"\n":
             raise RuntimeError(f"truncated Git blob contents for {path}")
-        blobs[path] = content
-        offset = start + size + 1
-
-    if destination.exists():
-        raise RuntimeError("source materialization destination already exists")
-    destination.mkdir(parents=True)
-    rows = []
-    for path, (mode, blob) in by_path.items():
-        content = blobs[path]
         target = destination / path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(content)
         target.chmod(0o755 if mode == "100755" else 0o644)
-        rows.append({"path": path, "mode": mode, "git_blob": blob,
+        rows.append({"path": path, "mode": mode, "git_blob": expected_oid,
                      "bytes": len(content), "sha256": _sha256(content)})
-    if len(rows) != len(by_path):
-        raise RuntimeError("materialized Git input membership differs from the pinned tree")
+        parent = Path(path).parent
+        while parent != Path("."):
+            directories.add(parent.as_posix())
+            parent = parent.parent
+        offset = start + size + 1
+    rows.sort(key=lambda row: row["path"])
+    directory_rows = sorted(directories)
+    _verify_materialized_source_membership(destination, rows, directory_rows)
     projected_roots = [destination / RUST_ROOT_REL / path for path in package_paths]
-    return projected_roots, sorted(rows, key=lambda row: row["path"])
+    return projected_roots, rows, directory_rows
 
-
-def _verify_materialized_source_membership(root: Path, rows: list[dict[str, Any]]) -> None:
+def _verify_materialized_source_membership(
+    root: Path, rows: list[dict[str, Any]], directories: list[str] | None = None,
+) -> None:
     """Fail before Cargo if a pinned tracked file is absent, changed, or extra."""
     expected = {row["path"]: row for row in rows}
     actual = {}
+    actual_directories = set()
     for path in root.rglob("*"):
         if path.is_symlink():
             raise RuntimeError(f"symlink appeared in admitted source materialization: {path}")
+        if path.is_dir():
+            actual_directories.add(path.relative_to(root).as_posix())
+            continue
         if not path.is_file():
             continue
         relative = path.relative_to(root).as_posix()
@@ -319,6 +420,18 @@ def _verify_materialized_source_membership(root: Path, rows: list[dict[str, Any]
             f"missing={sorted(expected.keys() - actual.keys())}, "
             f"extra={sorted(actual.keys() - expected.keys())}"
         )
+    expected_directories = set(directories) if directories is not None else {
+        parent.as_posix()
+        for row in rows
+        for parent in Path(row["path"]).parents
+        if parent != Path(".")
+    }
+    if actual_directories != expected_directories:
+        raise RuntimeError(
+            "pinned source directory membership mismatch before Cargo; "
+            f"missing={sorted(expected_directories - actual_directories)}, "
+            f"extra={sorted(actual_directories - expected_directories)}"
+        )
     for path, row in expected.items():
         observed = actual[path]
         if any(observed[key] != row[key] for key in ("mode", "bytes", "sha256")):
@@ -326,32 +439,32 @@ def _verify_materialized_source_membership(root: Path, rows: list[dict[str, Any]
 
 
 def _verify_projection_source_membership(
-    source_rows: list[dict[str, Any]], manifest: list[dict[str, str]],
-    package_roots: list[Path], rust_root: Path, *,
-    mutant_before_sha256: str | None = None, mutant_after_sha256: str | None = None,
+    source_rows: list[dict[str, Any]], source_directories: list[str],
+    manifest: list[dict[str, str]], copy_info: dict[str, Any], *, mutant: bool,
 ) -> None:
-    prefixes = [
-        f"code/packages/rust/{root.relative_to(rust_root).as_posix()}/"
-        for root in package_roots
-    ]
-    expected = {
-        row["path"]: (row["mode"], row["sha256"])
-        for row in source_rows if any(row["path"].startswith(prefix) for prefix in prefixes)
-    }
-    actual = {
-        row["path"]: (row["mode"], row["sha256"])
-        for row in manifest if any(row["path"].startswith(prefix) for prefix in prefixes)
-    }
-    if mutant_after_sha256 is not None:
+    """Require an exact source-tree mirror plus the two rewrites and optional mutant."""
+    expected = {row["path"]: (row["mode"], row["sha256"]) for row in source_rows}
+    actual = {row["path"]: (row["mode"], row["sha256"]) for row in manifest}
+    for path, expected_hash in (
+        ("code/packages/rust/Cargo.toml", copy_info["workspace_manifest_sha256"]),
+        ("code/packages/rust/Cargo.lock", copy_info["projected_lock_sha256"]),
+    ):
+        if path not in expected:
+            raise RuntimeError(f"approved workspace/lock rewrite input is absent: {path}")
+        expected[path] = (expected[path][0], expected_hash)
+    if mutant:
         mutant_path = MUTANT_REL.as_posix()
         original = expected.get(mutant_path)
         if original is None:
             raise RuntimeError("waiter mutant path is absent from the pinned source membership")
-        if original[1] != mutant_before_sha256:
+        mutant_info = copy_info["mutant"]
+        if original[1] != mutant_info["before_sha256"]:
             raise RuntimeError("mutant source before-hash differs from the pinned canonical blob")
-        if mutant_after_sha256 == mutant_before_sha256:
+        if mutant_info["changed"] is not True or mutant_info["after_sha256"] == original[1]:
             raise RuntimeError("mutant source hash did not change from its pinned canonical bytes")
-        expected[mutant_path] = (original[0], mutant_after_sha256)
+        expected[mutant_path] = (original[0], mutant_info["after_sha256"])
+    elif copy_info["mutant"]["changed"] is not False:
+        raise RuntimeError("canonical or baseline projection changed the waiter source")
     if actual != expected:
         missing = sorted(set(expected) - set(actual))
         extra = sorted(set(actual) - set(expected))
@@ -363,7 +476,18 @@ def _verify_projection_source_membership(
             "source projection membership mismatch before Cargo; "
             f"missing={missing}, extra={extra}, changed={changed}"
         )
-
+    if copy_info["source_directories"] != source_directories:
+        raise RuntimeError("source projection directory membership differs from the pinned Git tree")
+    observed_directories = (
+        _tree_directories(Path(copy_info["source_root"]))
+        if "source_root" in copy_info else source_directories
+    )
+    if observed_directories != source_directories:
+        raise RuntimeError(
+            "source projection directory membership mismatch before Cargo; "
+            f"missing={sorted(set(source_directories) - set(observed_directories))}, "
+            f"extra={sorted(set(observed_directories) - set(source_directories))}"
+        )
 
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
@@ -475,6 +599,22 @@ def _write_durable_json(path: Path, value: Any) -> None:
     os.replace(temporary, path)
 
 
+def _reject_symlink_ancestors(path: Path) -> None:
+    """Refuse redirected repository and receipt paths before creating files."""
+    absolute = path.absolute()
+    for component in reversed((absolute, *absolute.parents)):
+        try:
+            info = component.lstat()
+        except FileNotFoundError:
+            continue
+        except OSError as error:
+            raise RuntimeError(f"could not inspect path ancestor {component}: {error}") from error
+        if stat.S_ISLNK(info.st_mode):
+            raise RuntimeError(f"symlink path ancestor is not allowed: {component}")
+    if path.exists() and not path.is_dir():
+        raise RuntimeError(f"owned directory path is not a directory: {path}")
+
+
 def _persist_command_receipt(receipt: dict[str, Any]) -> None:
     global _COMMAND_SEQUENCE
     if _ACTIVE_RECEIPT_DIR is None:
@@ -560,45 +700,47 @@ def _prepare_apple_toolchain() -> dict[str, str]:
         _APPLE_LINKER = None
         return {}
     minimal_env = {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C"}
+    selected = subprocess.run(
+        ["/usr/bin/xcode-select", "-p"], env=minimal_env,
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        timeout=20, check=False,
+    )
+    if selected.returncode != 0:
+        raise RuntimeError("xcode-select could not identify the installed Apple developer directory")
+    developer = Path(selected.stdout.decode().strip()).resolve(strict=True)
     requested_developer = os.environ.get("DEVELOPER_DIR")
-    if requested_developer:
-        developer = Path(requested_developer).resolve(strict=True)
-    else:
-        selected = subprocess.run(
-            ["/usr/bin/xcode-select", "-p"], env=minimal_env,
-            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            timeout=20, check=False,
-        )
-        if selected.returncode != 0:
-            raise RuntimeError("xcode-select could not identify the installed Apple developer directory")
-        developer = Path(selected.stdout.decode().strip()).resolve(strict=True)
-    xcrun = developer / "usr/bin/xcrun"
-    if not developer.is_dir() or not xcrun.is_file():
-        raise RuntimeError(f"validated Apple developer directory lacks xcrun: {developer}")
+    if requested_developer and Path(requested_developer).resolve(strict=True) != developer:
+        raise RuntimeError("DEVELOPER_DIR differs from the installed xcode-select developer directory")
+    if not developer.is_dir() or not Path("/usr/bin/xcrun").is_file():
+        raise RuntimeError(f"installed Apple developer directory or trusted system xcrun is unavailable: {developer}")
+    xcrun = Path("/usr/bin/xcrun")
     controlled_path = os.pathsep.join([str(developer / "usr/bin"), "/usr/bin", "/bin", "/usr/sbin", "/sbin"])
     tool_env = minimal_env | {"PATH": controlled_path, "DEVELOPER_DIR": str(developer)}
+    resolved_sdk = subprocess.run(
+        [str(xcrun), "--sdk", "macosx", "--show-sdk-path"], env=tool_env,
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        timeout=20, check=False,
+    )
+    if resolved_sdk.returncode != 0:
+        raise RuntimeError("trusted xcrun could not locate the installed macOS SDK")
+    sdk = Path(resolved_sdk.stdout.decode().strip()).resolve(strict=True)
     requested_sdk = os.environ.get("SDKROOT")
-    if requested_sdk:
-        sdk = Path(requested_sdk).resolve(strict=True)
-    else:
-        resolved_sdk = subprocess.run(
-            [str(xcrun), "--sdk", "macosx", "--show-sdk-path"], env=tool_env,
-            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            timeout=20, check=False,
-        )
-        if resolved_sdk.returncode != 0:
-            raise RuntimeError("xcrun could not locate the installed macOS SDK")
-        sdk = Path(resolved_sdk.stdout.decode().strip()).resolve(strict=True)
+    if requested_sdk and Path(requested_sdk).resolve(strict=True) != sdk:
+        raise RuntimeError("SDKROOT differs from the installed macOS SDK selected by xcrun")
     if not sdk.is_dir():
         raise RuntimeError(f"selected Apple SDK root is not a directory: {sdk}")
     clang_result = subprocess.run(
-        [str(xcrun), "--find", "clang"], env=tool_env,
+        [str(xcrun), "--sdk", "macosx", "--find", "clang"], env=tool_env,
         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         timeout=20, check=False,
     )
     if clang_result.returncode != 0:
         raise RuntimeError("xcrun could not locate the selected Apple clang linker")
     clang = Path(clang_result.stdout.decode().strip()).resolve(strict=True)
+    try:
+        clang.relative_to(developer)
+    except ValueError as error:
+        raise RuntimeError(f"selected clang escaped the installed developer directory: {clang}") from error
     if not clang.is_file():
         raise RuntimeError(f"selected Apple clang linker is not a file: {clang}")
     _APPLE_ENV = {
@@ -620,15 +762,29 @@ def _host_triple(repo: Path) -> tuple[str, dict[str, Any]]:
     raise RuntimeError("rustc -vV did not report a host triple")
 
 
-def _candidate_status(repo: Path) -> tuple[str, str]:
+def _candidate_status(repo: Path, owned_receipt_dir: Path) -> tuple[str, str]:
+    if _GIT_PATH is None:
+        raise RuntimeError("Git executable was not pinned before candidate status check")
+    _assert_git_pin()
     stdout, _receipt = _checked_run(
-        ["git", "status", "--porcelain", "--untracked-files=all"], repo, 30
+        [str(_GIT_PATH), "status", "--porcelain", "-z", "--untracked-files=all"], repo, 30
     )
-    rows = [
-        line for line in stdout.splitlines()
-        if not line.endswith(".tools/receipts/board-vm-bluetooth-write-controls")
-        and ".tools/receipts/board-vm-bluetooth-write-controls/" not in line
-    ]
+    try:
+        receipt_relative = owned_receipt_dir.resolve().relative_to(repo.resolve()).as_posix()
+    except ValueError as error:
+        raise RuntimeError("owned receipt directory escaped the candidate repository") from error
+    rows = []
+    for record in stdout.split("\0"):
+        if not record:
+            continue
+        if len(record) < 4 or record[2] != " ":
+            raise RuntimeError("Git emitted malformed NUL-delimited porcelain status")
+        status, path = record[:2], record[3:]
+        if status.strip() in {"R", "C"}:
+            raise RuntimeError("candidate status contains a rename/copy requiring explicit review")
+        if path == receipt_relative or path.startswith(receipt_relative + "/"):
+            continue
+        rows.append(f"{status} {path}")
     status = "\n".join(rows) + ("\n" if rows else "")
     return status, _sha256(status.encode())
 
@@ -675,6 +831,7 @@ def _cargo_metadata_argv(
 def _cargo_config_inventory(cwd: Path, cargo_home: Path | None) -> list[dict[str, str]]:
     """Hash every Cargo config Cargo could discover from the actual cwd/home."""
     cwd = cwd.resolve()
+    expected_here = _APPROVED_CARGO_CONFIGS.get(str(cwd), {})
     rows = []
 
     def add_config(path: Path, *, ancestor: bool) -> None:
@@ -692,6 +849,11 @@ def _cargo_config_inventory(cwd: Path, cargo_home: Path | None) -> list[dict[str
             digest = _hash_file(path)
         except OSError as error:
             raise RuntimeError(f"could not read existing Cargo config {path}: {error}") from error
+        if cargo_home is not None and path.parent == cargo_home:
+            raise RuntimeError(f"private Cargo home must contain no config files: {path}")
+        relative_name = path.relative_to(cwd).as_posix()
+        if expected_here.get(relative_name) != digest:
+            raise RuntimeError(f"Cargo config is not an exact admitted input for this cwd: {path}")
         rows.append({"path": str(path), "sha256": digest})
 
     for parent in (cwd, *cwd.parents):
@@ -707,6 +869,14 @@ def _cargo_config_inventory(cwd: Path, cargo_home: Path | None) -> list[dict[str
         for name in ("config.toml", "config"):
             path = parent / ".cargo" / name
             add_config(path, ancestor=parent != cwd)
+    observed_here = {
+        row["path"].removeprefix(str(cwd) + os.sep): row["sha256"]
+        for row in rows if row["path"].startswith(str(cwd) + os.sep)
+    }
+    if observed_here != expected_here:
+        raise RuntimeError(
+            f"Cargo cwd config presence/hash drift: expected={expected_here}, observed={observed_here}"
+        )
     if cargo_home is not None:
         for name in ("config.toml", "config"):
             path = cargo_home / name
@@ -716,19 +886,20 @@ def _cargo_config_inventory(cwd: Path, cargo_home: Path | None) -> list[dict[str
 
 def _verified_cargo_metadata(
     repo: Path, rust_root: Path, target: str, lock_bytes: bytes,
-    *, receipt_label: str = "metadata-canonical",
+    *, receipt_label: str = "metadata-canonical", candidate_paths: set[str] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Ask Cargo to resolve one owned selected-workspace projection offline."""
     metadata, receipt = _cargo_metadata(
         repo, rust_root, target, locked=True, offline=True, receipt_label=receipt_label
     )
-    graph = _selected_graph(metadata, target, lock_bytes=lock_bytes)
+    graph = _selected_graph(metadata, target, lock_bytes=lock_bytes, candidate_paths=candidate_paths)
     receipt["selected_graph_sha256"] = _sha256(_json_bytes(graph))
     return metadata, receipt
 
 
 def _selected_graph(
-    metadata: dict[str, Any], target: str, *, lock_bytes: bytes | None = None
+    metadata: dict[str, Any], target: str, *, lock_bytes: bytes | None = None,
+    candidate_paths: set[str] | None = None,
 ) -> dict[str, Any]:
     """Return the selected test's resolved closure and normalized package graph."""
     packages = {package["id"]: package for package in metadata["packages"]}
@@ -782,8 +953,14 @@ def _selected_graph(
             package_root = Path(package["manifest_path"]).resolve().parent
             try:
                 workspace_path = package_root.relative_to(workspace_root).as_posix()
-            except ValueError:
-                workspace_path = package_root.name
+            except ValueError as error:
+                raise RuntimeError(
+                    f"local package ID escapes the admitted selected workspace: {package_root}"
+                ) from error
+            if candidate_paths is not None and workspace_path not in candidate_paths:
+                raise RuntimeError(
+                    f"Cargo selected local package outside the admitted candidate closure: {workspace_path}"
+                )
             normalized_source = f"path:{workspace_path}"
         else:
             normalized_source = source
@@ -815,8 +992,8 @@ def _selected_graph(
             source = Path(item["src_path"]).resolve()
             try:
                 source_name = source.relative_to(package_root).as_posix()
-            except ValueError:
-                source_name = source.name
+            except ValueError as error:
+                raise RuntimeError(f"Cargo target source escapes its package root: {source}") from error
             targets.append({
                 key: item.get(key)
                 for key in ("name", "kind", "crate_types", "required-features", "test", "doctest", "doc", "edition")
@@ -857,91 +1034,8 @@ def _selected_graph(
     }
 
 
-def _local_package_paths(metadata: dict[str, Any], graph: dict[str, Any], rust_root: Path) -> list[Path]:
-    local_paths = {
-        item["workspace_path"] for item in graph["packages"] if item["workspace_path"] is not None
-    }
-    paths = []
-    for package in metadata["packages"]:
-        if package.get("source") is not None:
-            continue
-        manifest = Path(package["manifest_path"]).resolve()
-        package_root = manifest.parent
-        try:
-            package_root.relative_to(rust_root.resolve())
-        except ValueError as error:
-            raise RuntimeError(f"local Cargo package escapes Rust workspace: {package_root}") from error
-        if package_root.relative_to(rust_root.resolve()).as_posix() in local_paths:
-            paths.append(package_root)
-    return sorted(set(paths))
-
-
-def _manifest_support_paths(package_roots: list[Path], rust_root: Path) -> list[Path]:
-    """Copy inactive path-dependency manifests Cargo must parse while loading members."""
-    seen = {path.resolve() for path in package_roots}
-    pending = list(package_roots)
-    while pending:
-        package_root = pending.pop()
-        manifest_path = package_root / "Cargo.toml"
-        document = tomllib.loads(manifest_path.read_text(encoding="utf-8"))
-        for section in ("dependencies", "dev-dependencies", "build-dependencies"):
-            _collect_manifest_paths(document.get(section, {}), package_root, rust_root, seen, pending)
-        for target in document.get("target", {}).values():
-            if not isinstance(target, dict):
-                continue
-            for section in ("dependencies", "dev-dependencies", "build-dependencies"):
-                _collect_manifest_paths(target.get(section, {}), package_root, rust_root, seen, pending)
-    return sorted(seen)
-
-
-def _candidate_local_paths(rust_root: Path) -> list[Path]:
-    """Discover every literal local dependency Cargo may need to parse."""
-    root = (rust_root / PACKAGE).resolve()
-    if not root.is_dir():
-        raise RuntimeError(f"selected package is absent: {root}")
-    candidates: set[Path] = set()
-    pending = [root]
-    while pending:
-        package_root = pending.pop()
-        manifest = package_root / "Cargo.toml"
-        document = tomllib.loads(manifest.read_text(encoding="utf-8"))
-        package = document.get("package")
-        if not isinstance(package, dict) or not isinstance(package.get("name"), str):
-            raise RuntimeError(f"local dependency has no explicit package identity: {manifest}")
-        dependencies: list[tuple[str, Any]] = []
-        for section in ("dependencies", "dev-dependencies", "build-dependencies"):
-            dependencies.extend(document.get(section, {}).items())
-        for target in document.get("target", {}).values():
-            if not isinstance(target, dict):
-                continue
-            for section in ("dependencies", "dev-dependencies", "build-dependencies"):
-                dependencies.extend(target.get(section, {}).items())
-        for alias, declaration in dependencies:
-            if not isinstance(declaration, dict) or declaration.get("workspace") is True:
-                raise RuntimeError(f"unmodelled non-local dependency or workspace inheritance in {manifest}: {alias}")
-            dependency_path = declaration.get("path")
-            if not isinstance(dependency_path, str):
-                raise RuntimeError(f"selected closure has non-local dependency {alias} in {manifest}")
-            resolved = (package_root / dependency_path).resolve()
-            try:
-                resolved.relative_to(rust_root.resolve())
-            except ValueError as error:
-                raise RuntimeError(f"local path dependency escapes Rust workspace: {resolved}") from error
-            dep_manifest = resolved / "Cargo.toml"
-            if not dep_manifest.is_file() or dep_manifest.is_symlink():
-                raise RuntimeError(f"path dependency is missing or symlinked: {dep_manifest}")
-            dep_package = tomllib.loads(dep_manifest.read_text(encoding="utf-8")).get("package", {})
-            expected_name = declaration.get("package", alias)
-            if dep_package.get("name") != expected_name:
-                raise RuntimeError(
-                    f"path dependency identity mismatch for {alias}: expected {expected_name}, "
-                    f"found {dep_package.get('name')}"
-                )
-            if resolved not in candidates and resolved not in pending:
-                candidates.add(resolved)
-                pending.append(resolved)
-    candidates.add(root)
-    return sorted(candidates)
+def _tree_directories(root: Path) -> list[str]:
+    return sorted(path.relative_to(root).as_posix() for path in root.rglob("*") if path.is_dir())
 
 
 def _project_workspace_manifest(canonical: bytes, members: list[Path], rust_root: Path) -> bytes:
@@ -954,7 +1048,6 @@ def _project_workspace_manifest(canonical: bytes, members: list[Path], rust_root
         f"    {json.dumps(member)},\n" for member in relative_members
     ) + "]"
     projected = text[:matches[0].start()] + replacement + text[matches[0].end():]
-    # TOML parsing confirms the exact member rewrite remains valid.
     original_toml = tomllib.loads(text)
     projected_toml = tomllib.loads(projected)
     if {k: v for k, v in original_toml["workspace"].items() if k != "members"} != {
@@ -965,21 +1058,18 @@ def _project_workspace_manifest(canonical: bytes, members: list[Path], rust_root
 
 
 def _project_local_lock(lock_bytes: bytes, members: list[Path]) -> tuple[bytes, list[dict[str, str]]]:
-    """Retain exact canonical lock records for the discovered local packages."""
     text = lock_bytes.decode("utf-8")
-    split_positions = [match.start() for match in re.finditer(r"(?m)^\[\[package\]\]\s*$", text)]
-    if not split_positions:
+    starts = [match.start() for match in re.finditer(r"(?m)^\[\[package\]\]\s*$", text)]
+    if not starts:
         raise RuntimeError("canonical Cargo.lock contains no package records")
-    header = text[:split_positions[0]]
-    chunks = [text[start:(split_positions[index + 1] if index + 1 < len(split_positions) else len(text))]
-              for index, start in enumerate(split_positions)]
+    header = text[:starts[0]]
+    chunks = [text[start:(starts[index + 1] if index + 1 < len(starts) else len(text))]
+              for index, start in enumerate(starts)]
     wanted = {}
     for path in members:
         package = tomllib.loads((path / "Cargo.toml").read_text(encoding="utf-8"))["package"]
         wanted[(package["name"], package["version"])] = path.name
-    retained = []
-    receipt = []
-    found = set()
+    retained, receipt, found = [], [], set()
     for chunk in chunks:
         record = tomllib.loads(chunk)
         package_rows = record.get("package", [])
@@ -1001,29 +1091,9 @@ def _project_local_lock(lock_bytes: bytes, members: list[Path]) -> tuple[bytes, 
     if found != set(wanted):
         raise RuntimeError(f"canonical lock is missing local records: {sorted(set(wanted) - found)}")
     projected = header + "".join(retained)
-    parsed = tomllib.loads(projected)
-    if len(parsed.get("package", [])) != len(wanted):
+    if len(tomllib.loads(projected).get("package", [])) != len(wanted):
         raise RuntimeError("projected lock contains unexpected records")
     return projected.encode("utf-8"), receipt
-
-
-def _collect_manifest_paths(
-    dependencies: dict[str, Any], package_root: Path, rust_root: Path,
-    seen: set[Path], pending: list[Path],
-) -> None:
-    for dependency in dependencies.values():
-        if not isinstance(dependency, dict) or "path" not in dependency:
-            continue
-        path = (package_root / dependency["path"]).resolve()
-        try:
-            path.relative_to(rust_root.resolve())
-        except ValueError as error:
-            raise RuntimeError(f"local path dependency escapes Rust workspace: {path}") from error
-        if not (path / "Cargo.toml").is_file():
-            raise RuntimeError(f"path dependency has no Cargo.toml: {path}")
-        if path not in seen:
-            seen.add(path)
-            pending.append(path)
 
 
 def _copy_closure(
@@ -1033,61 +1103,56 @@ def _copy_closure(
     rust_root: Path,
     lock_bytes: bytes,
     mutant: bool,
+    source_rows: list[dict[str, Any]] | None = None,
+    source_directories: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Copy only resolved local package trees and create a minimal workspace."""
+    """Mirror all admitted Git inputs, then apply only the declared projections."""
+    if source_rows is not None:
+        _verify_materialized_source_membership(source_root, source_rows, source_directories)
     copied = destination / "source"
+    if copied.exists():
+        raise RuntimeError("source projection destination already exists")
+    shutil.copytree(source_root, copied, symlinks=False)
     copied_rust_root = copied / RUST_ROOT_REL
-    copied_rust_root.mkdir(parents=True)
     manifests: dict[str, str] = {}
     for package_root in package_roots:
         relative = package_root.relative_to(rust_root)
         target = copied_rust_root / relative
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copytree(package_root, target, symlinks=False, ignore=shutil.ignore_patterns("target", ".git"))
+        if not target.is_dir() or target.is_symlink():
+            raise RuntimeError(f"admitted source package was not mirrored: {target}")
+        manifest = tomllib.loads((package_root / "Cargo.toml").read_text(encoding="utf-8"))
+        if manifest.get("package", {}).get("workspace"):
+            raise RuntimeError(f"closure package inherits workspace settings: {package_root / 'Cargo.toml'}")
         manifests[relative.as_posix()] = _hash_tree(target)
-
-    for package_root in package_roots:
-        manifest = package_root / "Cargo.toml"
-        text = manifest.read_text(encoding="utf-8")
-        if "workspace = true" in text:
-            raise RuntimeError(f"closure package inherits workspace settings; refusing lossy mini-workspace: {manifest}")
 
     if PACKAGE not in {path.name for path in package_roots}:
         raise RuntimeError("selected package root is missing from copied Cargo closure")
     canonical_workspace = (rust_root / "Cargo.toml").read_bytes()
+    canonical_lock = (rust_root / "Cargo.lock").read_bytes()
+    if canonical_lock != lock_bytes:
+        raise RuntimeError("canonical lock input differs from the pinned source blob")
     workspace_manifest = _project_workspace_manifest(canonical_workspace, package_roots, rust_root)
     projected_lock, retained_lock_records = _project_local_lock(lock_bytes, package_roots)
     (copied_rust_root / "Cargo.toml").write_bytes(workspace_manifest)
     (copied_rust_root / "Cargo.lock").write_bytes(projected_lock)
 
-    repo_root = source_root
-    config_paths = [Path(".cargo/config.toml"), RUST_ROOT_REL / ".cargo/config.toml"]
-    copied_configs = {}
-    for relative in config_paths:
-        source = repo_root / relative
-        if source.is_file():
-            target = copied / relative
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source, target)
-            copied_configs[relative.as_posix()] = _hash_file(source)
-    for name in ("rust-toolchain", "rust-toolchain.toml"):
-        source = repo_root / name
-        if source.is_file():
-            shutil.copy2(source, copied / name)
-            copied_configs[name] = _hash_file(source)
-
     mutant_path = copied / MUTANT_REL
-    original = mutant_path.read_text(encoding="utf-8")
-    mutant_receipt = {"path": MUTANT_REL.as_posix(), "before_sha256": _sha256(original.encode()), "changed": False}
+    original = mutant_path.read_bytes()
+    mutant_receipt = {
+        "path": MUTANT_REL.as_posix(), "before_sha256": _sha256(original), "changed": False,
+    }
     if mutant:
-        if original.count(_MUTANT_OLD) != 1:
+        old_bytes, new_bytes = _MUTANT_OLD.encode(), _MUTANT_NEW.encode()
+        if original.count(old_bytes) != 1:
             raise RuntimeError("waiter-exit mutant anchor must match exactly once")
-        changed = original.replace(_MUTANT_OLD, _MUTANT_NEW, 1)
-        mutant_path.write_text(changed, encoding="utf-8")
-        mutant_receipt.update({"after_sha256": _sha256(changed.encode()), "changed": True})
+        changed = original.replace(old_bytes, new_bytes, 1)
+        mutant_path.write_bytes(changed)
+        mutant_receipt.update({"after_sha256": _sha256(changed), "changed": True})
     else:
         mutant_receipt["after_sha256"] = mutant_receipt["before_sha256"]
 
+    if source_rows is not None:
+        _verify_materialized_source_membership(copied, source_rows, source_directories)
     return {
         "source_root": str(copied.resolve()),
         "workspace_manifest_text": workspace_manifest.decode("utf-8"),
@@ -1097,11 +1162,10 @@ def _copy_closure(
         "retained_lock_records": retained_lock_records,
         "workspace_manifest_original_sha256": _sha256(canonical_workspace),
         "package_tree_sha256": manifests,
-        "config_sha256": copied_configs,
         "source_manifest": _tree_manifest(copied),
+        "source_directories": source_directories if source_directories is not None else _tree_directories(copied),
         "mutant": mutant_receipt,
     }
-
 
 def _cargo_command(copy_source: Path, target_dir: Path, rust_root: Path) -> list[str]:
     return [
@@ -1165,7 +1229,9 @@ def _control_outcome(code: int, stdout: str, launch_error: str | None, timed_out
     return code == 0 and marker_lines == [PASS_MARKER]
 
 
-def _run_control(executable: Path, cwd: Path, run_label: str, mutant: bool) -> dict[str, Any]:
+def _run_control(
+    executable: Path, cwd: Path, run_label: str, mutant: bool, child_env: dict[str, str],
+) -> dict[str, Any]:
     if run_label not in {"baseline", "mutant"}:
         raise ValueError(f"unexpected control run label: {run_label}")
     receipt_path = (
@@ -1178,13 +1244,14 @@ def _run_control(executable: Path, cwd: Path, run_label: str, mutant: bool) -> d
         "cwd": str(cwd.resolve()),
         "run_label": run_label,
         "executable_sha256_before_execution": executable_hash,
+        "child_environment": child_env,
         "mutant": mutant,
         "status": "running",
     }
     if receipt_path is not None:
         _write_durable_json(receipt_path, receipt)
     code, stdout, stderr, launch_error, timed_out = _run(
-        [str(executable), "--deadline-exit-control"], cwd, RUN_SECONDS
+        [str(executable), "--deadline-exit-control"], cwd, RUN_SECONDS, child_env
     )
     receipt.update({
         "returncode": code,
@@ -1226,7 +1293,10 @@ def _run_copy(
     target_dir = temp_root / f"target-{name}"
     target_dir.mkdir()
 
-    graph = _selected_graph(metadata, canonical_graph["target_triple"])
+    graph = _selected_graph(
+        metadata, canonical_graph["target_triple"],
+        candidate_paths=set(copy_info["package_tree_sha256"]),
+    )
     if graph != canonical_graph:
         raise RuntimeError(f"rewired {name} Cargo graph differs from canonical selected graph")
     metadata_path = temp_root / f"metadata-{name}.json"
@@ -1270,7 +1340,10 @@ def _run_copy(
                 "retained_sha256": _hash_file(retained_executable),
             },
         )
-    control = _run_control(executable, source, name, mutant)
+        if _hash_file(retained_executable) != binary_hash:
+            raise RuntimeError(f"retained executable differs from selected Cargo artifact: {name}")
+    run_env = _child_environment([str(executable)], source)
+    control = _run_control(executable, source, name, mutant, run_env)
     return {
         "name": name,
         "copy": copy_info,
@@ -1309,7 +1382,7 @@ def _refresh_copy_manifest(copy_info: dict[str, Any]) -> None:
 
 
 def _run_gate(repo: Path, receipt_dir: Path, temp_root: Path) -> dict[str, Any]:
-    global _CARGO_HOME, _RESOLVED_HOST, _FILTER_TARGET
+    global _CARGO_HOME, _RESOLVED_HOST, _FILTER_TARGET, _APPROVED_CARGO_CONFIGS
     rust_root = repo / RUST_ROOT_REL
     _CARGO_HOME = receipt_dir / "cargo-home"
     _CARGO_HOME.mkdir(parents=True, exist_ok=False)
@@ -1343,20 +1416,27 @@ def _run_gate(repo: Path, receipt_dir: Path, temp_root: Path) -> dict[str, Any]:
     apple_toolchain = _prepare_apple_toolchain()
     cargo_version, cargo_version_receipt = _checked_run([str(_CARGO_PATH), "--version"], temp_root, 20)
     git_version, git_version_receipt = _checked_run([str(_GIT_PATH), "--version"], repo, 20)
+    rustc_release = next(
+        (line.partition(": ")[2] for line in rustc_receipt["stdout"].splitlines()
+         if line.startswith("release: ")),
+        None,
+    )
+    if rustc_release != _PINNED_RUST_TOOLCHAIN_VERSION:
+        raise RuntimeError(f"resolved rustc release {rustc_release} differs from the pinned toolchain")
+    if not re.match(rf"^cargo {re.escape(_PINNED_RUST_TOOLCHAIN_VERSION)}(?:\s|$)", cargo_version):
+        raise RuntimeError(f"resolved Cargo version differs from the pinned toolchain: {cargo_version.strip()}")
 
-    checkout_status_before, checkout_status_hash_before = _candidate_status(repo)
+    checkout_status_before, checkout_status_hash_before = _candidate_status(repo, receipt_dir)
     if checkout_status_before:
         raise RuntimeError("candidate checkout has uncommitted or untracked inputs; refusing pinned source execution")
-    package_roots = _candidate_local_paths(rust_root)
     admitted_source_root = temp_root / "git-input-source"
-    package_roots, source_rows = _git_source_inputs(
-        repo, candidate_commit, package_roots, admitted_source_root
+    package_roots, source_rows, source_directories = _git_source_inputs(
+        repo, candidate_commit, admitted_source_root
     )
     shutil.copytree(admitted_source_root, receipt_dir / "git-input-source")
     rust_root = admitted_source_root / RUST_ROOT_REL
     lock_bytes = (rust_root / "Cargo.lock").read_bytes()
     workspace_bytes = (rust_root / "Cargo.toml").read_bytes()
-    _verify_materialized_source_membership(admitted_source_root, source_rows)
     projected_lock, lock_records = _project_local_lock(lock_bytes, package_roots)
     workspace_projection = _project_workspace_manifest(workspace_bytes, package_roots, rust_root)
     _write_durable_json(receipt_dir / "input-manifest-prebuild.json", {
@@ -1364,7 +1444,9 @@ def _run_gate(repo: Path, receipt_dir: Path, temp_root: Path) -> dict[str, Any]:
         "tool_inputs": tool_inputs,
         "supervisor": supervisor,
         "git_source_inputs": source_rows,
+        "git_source_directories": source_directories,
         "host": target,
+        "pinned_rust_toolchain_version": _PINNED_RUST_TOOLCHAIN_VERSION,
         "apple_toolchain": apple_toolchain,
         "cargo_version": cargo_version.strip(),
         "cargo_version_command": cargo_version_receipt,
@@ -1384,20 +1466,31 @@ def _run_gate(repo: Path, receipt_dir: Path, temp_root: Path) -> dict[str, Any]:
     projection_infos = {}
     for name, mutant in (("canonical", False), ("baseline", False), ("mutant", True)):
         copy_info = _copy_closure(
-            admitted_source_root, temp_root / name, package_roots, rust_root, lock_bytes, mutant
+            admitted_source_root, temp_root / name, package_roots, rust_root, lock_bytes, mutant,
+            source_rows, source_directories,
         )
         if copy_info["mutant"]["changed"] is not mutant:
             raise RuntimeError(f"{name} projection has an unexpected mutant-source rewrite state")
-        mutant_after = copy_info["mutant"]["after_sha256"] if mutant else None
         _verify_projection_source_membership(
-            source_rows, copy_info["source_manifest"], package_roots, rust_root,
-            mutant_before_sha256=copy_info["mutant"]["before_sha256"] if mutant else None,
-            mutant_after_sha256=mutant_after,
+            source_rows, source_directories, copy_info["source_manifest"], copy_info,
+            mutant=mutant,
         )
         projection_infos[name] = copy_info
         source = Path(copy_info["source_root"])
-        shutil.copytree(source, receipt_dir / "source-projections" / name)
+        retained_source = receipt_dir / "source-projections" / name
+        shutil.copytree(source, retained_source)
+        if _tree_manifest(retained_source) != _tree_manifest(source):
+            raise RuntimeError(f"retained source projection differs from admitted source: {name}")
+        expected_configs = {}
+        for row in source_rows:
+            if row["path"] in {".cargo/config.toml", ".cargo/config"}:
+                expected_configs[row["path"]] = row["sha256"]
+        _APPROVED_CARGO_CONFIGS[str(source.resolve())] = expected_configs
         _write_durable_json(receipt_dir / f"source-manifest-{name}-prebuild.json", copy_info["source_manifest"])
+
+    _verify_copy_pair(
+        {"copy": projection_infos["baseline"]}, {"copy": projection_infos["mutant"]}
+    )
 
     command_plan = {"metadata": [], "build": []}
     for name in ("canonical", "baseline", "mutant"):
@@ -1406,9 +1499,9 @@ def _run_gate(repo: Path, receipt_dir: Path, temp_root: Path) -> dict[str, Any]:
         command_plan["metadata"].append({
             "label": f"metadata-{name}", "argv": metadata_argv,
             "cwd": str(source.resolve()),
-            "retained_source_root": str((receipt_dir / "source-projections" / name / "source").resolve()),
+            "retained_source_root": str((receipt_dir / "source-projections" / name).resolve()),
             "environment": _child_environment(metadata_argv, source),
-            "cargo_configs": _cargo_config_inventory(source, _CARGO_HOME),
+            "cargo_config_policy": "exact admitted cwd config and private-home absence checked immediately before launch",
         })
         if name != "canonical":
             target_dir = temp_root / f"target-{name}"
@@ -1416,9 +1509,9 @@ def _run_gate(repo: Path, receipt_dir: Path, temp_root: Path) -> dict[str, Any]:
             command_plan["build"].append({
                 "label": f"build-{name}", "argv": build_argv,
                 "cwd": str(source.resolve()),
-                "retained_source_root": str((receipt_dir / "source-projections" / name / "source").resolve()),
+                "retained_source_root": str((receipt_dir / "source-projections" / name).resolve()),
                 "environment": _child_environment(build_argv, source, target_dir=target_dir),
-                "cargo_configs": _cargo_config_inventory(source, _CARGO_HOME),
+                "cargo_config_policy": "exact admitted cwd config and private-home absence checked immediately before launch",
             })
     _write_durable_json(receipt_dir / "phase-inputs-before-cargo.json", {
         "candidate_commit": candidate_commit,
@@ -1443,6 +1536,7 @@ def _run_gate(repo: Path, receipt_dir: Path, temp_root: Path) -> dict[str, Any]:
             source, projection_root, target,
             (projection_root / "Cargo.lock").read_bytes(),
             receipt_label=f"metadata-{name}",
+            candidate_paths=set(projection_infos[name]["package_tree_sha256"]),
         )
         current_graph = _selected_graph(metadata, target, lock_bytes=(projection_root / "Cargo.lock").read_bytes())
         if graph is None:
@@ -1467,7 +1561,36 @@ def _run_gate(repo: Path, receipt_dir: Path, temp_root: Path) -> dict[str, Any]:
     (receipt_dir / "canonical-Cargo.lock.raw").write_bytes(lock_bytes)
     (receipt_dir / "projected-Cargo.lock.raw").write_bytes(projected_lock)
     if _METADATA_ONLY:
-        return {"receipt": str(receipt_dir), "graph_packages": len(graph["packages"]),
+        home_entries = sorted(path.name for path in _CARGO_HOME.iterdir())
+        if ( _CARGO_HOME / "registry").exists() or ( _CARGO_HOME / "git").exists():
+            raise RuntimeError("metadata-only Cargo home contains registry or Git cache state")
+        summary_path = receipt_dir / "latest.json"
+        _write_durable_json(summary_path, {
+            "schema": "BVMS58-selected-metadata-v1",
+            "status": "RESOLVER_ONLY",
+            "candidate_commit": candidate_commit,
+            "host": host,
+            "filter_target": target,
+            "qualification": "Linux foreign-target metadata only; no compilation or native execution",
+            "tool_inputs": tool_inputs,
+            "supervisor": supervisor,
+            "cargo_version": cargo_version.strip(),
+            "git_version": git_version.strip(),
+            "apple_toolchain": apple_toolchain,
+            "cargo_home_entries": home_entries,
+            "cargo_home_has_registry": False,
+            "metadata_commands": metadata_results,
+            "metadata_sha256": {
+                name: _hash_file(receipt_dir / f"metadata-{name}.json")
+                for name in ("canonical", "baseline", "mutant")
+            },
+            "selected_graph": graph,
+            "git_source_inputs": source_rows,
+            "git_source_directories": source_directories,
+            "canonical_lock_sha256": _sha256(lock_bytes),
+            "projected_lock_sha256": _sha256(projected_lock),
+        })
+        return {"receipt": str(summary_path), "graph_packages": len(graph["packages"]),
                 "filter_target": target, "rustc_host": host,
                 "metadata_only": True, "qualification": "resolver-only"}
 
@@ -1479,10 +1602,7 @@ def _run_gate(repo: Path, receipt_dir: Path, temp_root: Path) -> dict[str, Any]:
         repo, temp_root, "mutant", projection_infos["mutant"], True, graph, receipt_dir,
         metadata_documents["mutant"], metadata_results["mutant"],
     )
-    _verify_copy_pair(
-        {"copy": projection_infos["baseline"]}, {"copy": projection_infos["mutant"]}
-    )
-    status_after, status_hash_after = _candidate_status(repo)
+    status_after, status_hash_after = _candidate_status(repo, receipt_dir)
     if status_after != checkout_status_before:
         raise RuntimeError("candidate checkout status changed during isolated control")
     receipt = {
@@ -1515,9 +1635,13 @@ def run_gate(repo: Path, *, metadata_only: bool = False) -> dict[str, Any]:
     """Run one durable attempt; keep command evidence even if a stage fails."""
     global _ACTIVE_RECEIPT_DIR, _COMMAND_SEQUENCE, _METADATA_ONLY
     _METADATA_ONLY = metadata_only
+    _reject_symlink_ancestors(repo)
+    repo = repo.absolute()
     attempt = uuid.uuid4().hex
     receipt_dir = repo / ".tools/receipts/board-vm-bluetooth-write-controls" / f"run-{attempt}"
+    _reject_symlink_ancestors(receipt_dir)
     receipt_dir.mkdir(parents=True, exist_ok=False)
+    _reject_symlink_ancestors(receipt_dir)
     _ACTIVE_RECEIPT_DIR = receipt_dir
     _COMMAND_SEQUENCE = 0
     initial = {
@@ -1558,17 +1682,23 @@ def main() -> int:
     if sys.platform != "darwin" and not args.metadata_only:
         print("BVMS58_NATIVE_WAITER_CONTROL=SKIP reason=requires_macos_host")
         return 0
-    repo = Path(__file__).resolve().parents[2]
+    repo = Path(__file__).absolute().parents[2]
     try:
         result = run_gate(repo, metadata_only=args.metadata_only)
     except (RuntimeError, ValueError, TypeError, KeyError, OSError, shutil.Error) as error:
         print(f"BVMS58_NATIVE_WAITER_CONTROL=FAIL {error}", file=sys.stderr)
         return 1
-    marker = "BVMS58_SELECTED_METADATA=PASS" if args.metadata_only else "BVMS58_NATIVE_WAITER_CONTROL=PASS"
-    print(
-        marker + " "
-        f"target={result['target']} packages={result['graph_packages']} receipt={result['receipt']}"
-    )
+    if args.metadata_only:
+        print(
+            "BVMS58_SELECTED_METADATA=PASS "
+            f"host={result['rustc_host']} filter_target={result['filter_target']} "
+            f"packages={result['graph_packages']} receipt={result['receipt']}"
+        )
+    else:
+        print(
+            "BVMS58_NATIVE_WAITER_CONTROL=PASS "
+            f"target={result['target']} packages={result['graph_packages']} receipt={result['receipt']}"
+        )
     return 0
 
 
