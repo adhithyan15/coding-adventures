@@ -279,8 +279,33 @@ pub struct Handle {
 }
 ```
 
-Generation counters prevent stale handles from accidentally controlling a newly
-opened resource in the same slot.
+Generation counters reject stale handles after slot reuse, but an eight-bit
+generation is not globally unique across unbounded reuses. Handle values are
+copyable on the VM operand stack, so a successful typed close must revoke every
+remaining active-stack alias of that exact `(index, generation)` before the
+slot can be reused. Revocation replaces each matching stack value with the
+reserved invalid generation `0`; newly allocated handles always begin at a
+nonzero generation. The close operation's own popped value is already absent
+from the active stack. Unrelated values and handles must remain unchanged.
+
+A failed typed HAL close leaves the handle slot and all remaining aliases
+unchanged, preserving the runtime's ownership and retry behavior. Alias
+revocation is bounded by the configured operand-stack capacity and happens only
+after the HAL close succeeds. This protects copies retained inside the active
+VM stack; it does not enlarge the generation counter or promise global
+uniqueness for values retained outside the runtime.
+
+The public runtime oracle must execute real bytecode through `Runtime::run_code`
+across all 256 nonzero handle generations: retain a generation-1 alias, close
+and reopen the same slot through generation 255, then allocate generation 1
+again. The stale alias must fail before a HAL close side effect; an independent
+HAL event ledger must show 256 successful opens and only 255 closes, with the
+new generation-1 resource still owned. A separate injected HAL-close failure
+must leave the remaining stack alias, slot generation/token, and unrelated
+live resources unchanged. Also exercise alias masks and every generation at
+the small private helper boundary, but do not use private-state tests as the
+only runtime evidence. These finite tests do not establish behavior after
+arbitrary external copies or eliminate the documented 8-bit wrap limit.
 
 Because the generation field is eight bits, that protection does not establish
 identity across an unbounded number of slot reuses. `RESET_VM` clears the VM
