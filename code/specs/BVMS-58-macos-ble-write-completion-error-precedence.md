@@ -239,13 +239,16 @@ unlocked copy-lock normalization.
 
 #### Hermetic command and source custody
 
-Before importing the controller or its tests, construct the bounded-supervisor
-environment from an explicit allowlist of non-secret values. The supervisor
-samples `BUFFER` during module import, so the parent gate must establish and
-record the same approved `BUFFER` value before import; do not rely on an
-ambient value or mutate it after import. Construct separate role-specific
-child environments for Git, toolchain identification, Cargo metadata/build,
-and native executable runs. Record only the approved keys and values for each
+Before loading the bounded supervisor, admit its exact source bytes from the
+pinned candidate commit: verify the Git blob ID, regular-file mode, and
+expected SHA-256, then execute that same in-memory byte array (or an immutable
+copy). Missing or stale admission must fail before loading the supervisor;
+never import it through `PATH` or reread a mutable checkout path after
+admission. A focused control must mutate or redirect the source pathname after
+admission and prove that the admitted bytes are still the ones executed.
+Construct separate role-specific child environments at the actual subprocess
+launch points for Git, toolchain identification, Cargo metadata/build, and
+native executable runs. Record only the approved keys and values for each
 child, never a dump of the ambient environment. Strip ambient `RUST*`,
 `CARGO_BUILD*`, Cargo wrapper/config overrides, compiler/linker flags, loader
 variables, Git redirect/config variables, and profile overrides. Explicitly
@@ -275,8 +278,8 @@ paths. Materialize only the exact regular tracked blobs in the declared
 closure, preserving and recording their modes, sizes, paths, object IDs, and
 SHA-256 hashes; reject symlinks, submodules, redirects, and untracked build
 inputs. Verify the candidate checkout status and declared inputs before and
-after materialization. The verified pre-import supervisor buffer and this
-source manifest are durable inputs to each phase. The only permitted
+after materialization. The admitted supervisor bytes and this source manifest
+are durable inputs to each phase. The only permitted
 projection edits are the single enumerated workspace-members rewrite and
 selected canonical lock-record projection; the only later source edit is the
 one explicit mutant.
@@ -289,8 +292,9 @@ roots. Preserve source projections, canonical and projected lock/manifests,
 executables, raw stdout/stderr, and process receipts after temporary
 execution cleanup; no retained receipt may point only to deleted temporary
 paths. Test environment stripping and key conflicts, Cargo config ancestry,
-Git environment/redirect poisoning, CI profile pinning, pre-import BUFFER
-parity, and rejection of external or redirected receipt roots.
+Git environment/redirect poisoning, CI profile pinning, supervisor source
+admission and post-admission pathname mutation, and rejection of external or
+redirected receipt roots.
 
 The control uses three independently constructed, owned source projections: a
 canonical selected-workspace snapshot, an unmodified baseline copy, and one
