@@ -599,14 +599,22 @@ The package-level validation record includes these concrete domains:
   The integration cases also check module-slice resume/revalidation, handle
   generation reuse, default optional-HAL refusal mappings, and a literal
   expected DNS A-query byte sequence plus malformed hostname boundaries.
-- **Measured result:** with repository-pinned Rust and `cargo-tarpaulin`
-  0.37.2 using the LLVM engine, the scoped run reports 263/280 lines in
-  `board-vm-ir/src/lib.rs` and 839/993 lines in
-  `board-vm-runtime/src/lib.rs` (1102/1273 combined, 86.57%). It selects only
-  `board-vm-ir` and `board-vm-runtime`, filters coverage to their `src/*` files,
-  and runs the library and runtime validation tests. Inline test functions and
-  other workspace packages are excluded from this production-source measure.
-  This is a scoped package result, not a workspace aggregate.
+- **Historical measured result:** the pre-BVMS-00D run with repository-pinned
+  Rust and `cargo-tarpaulin` 0.37.2 using the LLVM engine reported 263/280
+  lines in `board-vm-ir/src/lib.rs` and 839/993 lines in
+  `board-vm-runtime/src/lib.rs` (1102/1273 combined, 86.57%). This predates the
+  alias-revocation source change below and is not a current-source result.
+- **Current BVMS-00D qualification:** at source checkpoint
+  `51953c15cef25be0947bf0465fe6e389b286557b`, retained LLVM data reports
+  1066/1199 source-mapped executable lines (88.91%) in the production prefix
+  of `board-vm-runtime/src/lib.rs` before its `#[cfg(test)]` module. This
+  source-bounded denominator differs from the historical tarpaulin denominator;
+  the percentages should not be compared as if they were the same measure. The
+  95% whole-library target remains unmet. Within the changed `close_handle`
+  helper, the invalid/closed/wrong-generation refusal return at lines 1545–1548
+  is the missed path; successful close and active-stack alias tombstoning are
+  covered. The exact profile, source hashes, filter, and missed-line list are
+  retained in the BVMS-00D qualification receipt.
 
 Finite subdomains are named with their exact values and expected outcomes in
 the tests. A bounded set of cases is never called “exhaustive” for the full
