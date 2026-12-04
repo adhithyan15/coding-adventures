@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -629,6 +630,50 @@ func TestBoardVMBluetoothOptionalModeChangeDuringHashRefuses(t *testing.T) {
 	}
 	if _, err := hashBoardVMBluetoothWithOptionalRefusals(pkg, root, mutatingHash); err == nil {
 		t.Fatal("optional input permission-mode change during package hashing was accepted")
+	}
+}
+
+func TestBoardVMBluetoothRootReplacementAfterHashRefuses(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("directory symlink replacement is exercised on Unix")
+	}
+	root := t.TempDir()
+	ensureBoardVMBluetoothFixturePackage(t, root)
+	packageRoot := filepath.Join(root, "code", "packages", "rust", "board-vm-bluetooth")
+	pkg := discovery.Package{Name: "rust/board-vm-bluetooth", Language: "rust", Path: packageRoot}
+	mutatingHash := func(pkg discovery.Package, repoRoot string, inputs []string, limits map[string]int64, contents map[string][]byte) (string, error) {
+		value, err := hasher.HashPackageWithRepositoryInputsBoundedAndMemoryFiles(pkg, repoRoot, inputs, limits, contents)
+		if err != nil {
+			return value, err
+		}
+		moved := root + ".moved"
+		if err := os.Rename(root, moved); err != nil {
+			return "", err
+		}
+		if err := os.Symlink(moved, root); err != nil {
+			_ = os.Rename(moved, root)
+			return "", err
+		}
+		return value, nil
+	}
+	if _, err := hashBoardVMBluetoothWithOptionalRefusals(pkg, root, mutatingHash); err == nil {
+		t.Fatal("repository root replacement after hashing was accepted")
+	}
+}
+
+func TestBoardVMBluetoothHashErrorIsPropagated(t *testing.T) {
+	root := t.TempDir()
+	ensureBoardVMBluetoothFixturePackage(t, root)
+	pkg := discovery.Package{
+		Name: "rust/board-vm-bluetooth", Language: "rust",
+		Path: filepath.Join(root, "code", "packages", "rust", "board-vm-bluetooth"),
+	}
+	wantErr := errors.New("fixture hash failure")
+	hashFailure := func(discovery.Package, string, []string, map[string]int64, map[string][]byte) (string, error) {
+		return "", wantErr
+	}
+	if _, err := hashBoardVMBluetoothWithOptionalRefusals(pkg, root, hashFailure); !errors.Is(err, wantErr) {
+		t.Fatalf("hash error = %v, want propagated %v", err, wantErr)
 	}
 }
 
