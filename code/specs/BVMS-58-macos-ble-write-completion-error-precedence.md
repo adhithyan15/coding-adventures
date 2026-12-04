@@ -343,19 +343,39 @@ lock dependency to name another retained local candidate. Reject duplicate,
 missing, or external records. Do not unlock or regenerate a version, omit the
 selected package's local pins, or use a fresh latest lock.
 
-Keep source admission synchronized with the repository build cache. The
-currently modeled Cargo configuration inputs are the root
-`.cargo/config.toml` and Rust workspace `.cargo/config.toml`; both participate
-in the BLE package hash and are copied from their pinned Git blobs when
-present. Legacy `.cargo/config` files and root `rust-toolchain` or
-`rust-toolchain.toml` files are refusal-only inputs until their semantics are
-modeled. Register those exact optional paths for pre-cache change routing and
-include their bytes in the BLE package hash only when the files exist. This
-must make absent-to-present and content changes select the BLE package and
-invalidate its cached result before the controller can be skipped. If a
-refusal-only input is present, the controller stops before Cargo with a
-specific receipt; do not silently ignore it or treat it as a supported Cargo
-configuration.
+Keep source admission synchronized with the repository build cache. Preserve
+the current eight mandatory regular-file BLE package inputs, including the
+root `.cargo/config.toml` and Rust workspace `.cargo/config.toml`. Legacy
+`.cargo/config` files and root `rust-toolchain` or `rust-toolchain.toml` files
+are refusal-only inputs until their semantics are modeled. Register those
+four exact optional paths for add, modify, and delete change routing in the
+live build, saved plans, and exported Kiln input routes, without adding them to
+the rootless required-input list returned for a package name.
+
+In the real root-aware package hash dispatcher (`hashPackageWithRepositoryInputs`
+in `main.go`), append only currently present optional refusal inputs for the
+BLE package. A path is optional only when its leaf is genuinely absent. Bound
+the read, require regular files and unlinked path components, and fail on
+symlinks, directories, stat/read errors, or other inspection failures. Hash
+the path and bytes through the existing stable file framing, then resnapshot
+all optional paths and fail if membership, mode, or file identity changed
+during the operation. Thus absence hashes as the existing mandatory context,
+an empty present file gets a distinct framed hash, changed bytes change the
+hash, and deletion restores the exact absent context. A refusal-only input
+present in a pinned commit must select and invalidate the BLE package before
+the cache can skip its controller; once selected, the controller stops before
+Cargo with a specific receipt. Do not silently ignore it or treat it as a
+supported Cargo configuration.
+
+Test the actual dispatcher and pre-cache routes for absent, empty, populated,
+and removed optional files; committed add/change/delete selection; saved-plan
+and exported Kiln routing; language unions and non-consumer/near-match paths;
+and symlink, type, read, and concurrent membership failures. Test that a
+fresh refusal-only input reaches an explicit pre-Cargo failure. Limit the
+change-selection guarantee to committed old/new Git changes. Git diff does
+not discover untracked files: CI must use a clean committed snapshot, and a
+local build that needs untracked optional inputs must use `--force`. Do not
+claim automatic untracked-file selection.
 
 Before metadata or compilation, run the pinned `rustc -vV` once and record its
 reported host. Record exact `cargo` and `rustc` executable paths and versions
