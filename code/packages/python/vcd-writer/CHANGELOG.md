@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Migrated test runner from `pytest` / `pytest-cov` to `coding_adventures_test_bootstrap` TAP v14 runner.
+
 ## [0.1.0] — Unreleased
 
 Initial implementation of the VCD waveform writer per IEEE 1364-2005 §18.
