@@ -4,11 +4,13 @@ import ctypes as ct
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
+import uuid
 from pathlib import Path
 from unittest import mock
 
@@ -292,6 +294,229 @@ class CreationContract(unittest.TestCase):
 
 @unittest.skipUnless(sys.platform == "win32", "requires native Windows Job support")
 class NativeWindows(unittest.TestCase):
+    def test_direct_interpreter_pid_relation_is_reported_with_live_job_member(self):
+        """Classify direct Python PID identity under the existing Job launcher."""
+        import msvcrt
+
+        import warrant_negctl as negctl
+        import warrant_prebuilt as d174
+        from adj_stdlib_provenance import _WindowsKillJob
+
+        started = time.monotonic()
+        deadline = started + 12.0
+        probe_deadline = deadline - 4.0
+        kernel = ct.WinDLL("kernel32", use_last_error=True)
+        kernel.CreateEventW.argtypes = [ct.c_void_p, wp._BOOL, wp._BOOL, ct.c_wchar_p]
+        kernel.CreateEventW.restype = wp._HANDLE
+        kernel.OpenEventW.argtypes = [wp._DWORD, wp._BOOL, ct.c_wchar_p]
+        kernel.OpenEventW.restype = wp._HANDLE
+        kernel.SetEvent.argtypes = [wp._HANDLE]
+        kernel.SetEvent.restype = wp._BOOL
+        kernel.WaitForSingleObject.argtypes = [wp._HANDLE, wp._DWORD]
+        kernel.WaitForSingleObject.restype = wp._DWORD
+        kernel.CloseHandle.argtypes = [wp._HANDLE]
+        kernel.CloseHandle.restype = wp._BOOL
+        kernel.PeekNamedPipe.argtypes = [
+            wp._HANDLE,
+            ct.c_void_p,
+            wp._DWORD,
+            ct.c_void_p,
+            ct.POINTER(wp._DWORD),
+            ct.c_void_p,
+        ]
+        kernel.PeekNamedPipe.restype = wp._BOOL
+
+        suffix = uuid.uuid4().hex
+        ready_name = rf"Local\vos-d215-ready-{suffix}"
+        release_name = rf"Local\vos-d215-release-{suffix}"
+        ready_event = kernel.CreateEventW(None, True, False, ready_name)
+        self.assertTrue(ready_event, "D215 ready event creation failed")
+        release_event = kernel.CreateEventW(None, True, False, release_name)
+        if not release_event:
+            kernel.CloseHandle(ready_event)
+            self.fail("D215 release event creation failed")
+
+        job = None
+        child = None
+        cleanup_ok = True
+        relation = "unavailable"
+        payload_pid = None
+        total_active = "unavailable"
+        member_report = "Job members=unavailable"
+        try:
+            job = _WindowsKillJob()
+            child_env = negctl._exact_child_environment(dict(os.environ))
+            script = """import ctypes, os, sys
+k = ctypes.WinDLL('kernel32', use_last_error=True)
+k.OpenEventW.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_wchar_p]
+k.OpenEventW.restype = ctypes.c_void_p
+k.SetEvent.argtypes = [ctypes.c_void_p]
+k.SetEvent.restype = ctypes.c_int
+k.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+k.WaitForSingleObject.restype = ctypes.c_uint32
+k.CloseHandle.argtypes = [ctypes.c_void_p]
+k.CloseHandle.restype = ctypes.c_int
+ready = None
+release = None
+try:
+    ready = k.OpenEventW(0x0002, False, sys.argv[1])
+    release = k.OpenEventW(0x00100000, False, sys.argv[2])
+    if not ready or not release:
+        raise SystemExit(71)
+    os.write(1, str(os.getpid()).encode('ascii') + b'\\n')
+    if not k.SetEvent(ready):
+        raise SystemExit(72)
+    if k.WaitForSingleObject(release, 10000) != 0:
+        raise SystemExit(73)
+finally:
+    if release:
+        k.CloseHandle(release)
+    if ready:
+        k.CloseHandle(ready)
+            """
+            child = wp.spawn_in_job(
+                job._handle,
+                [
+                    sys.executable,
+                    "-c",
+                    script,
+                    ready_name,
+                    release_name,
+                ],
+                cwd=Path.cwd(),
+                env=child_env,
+            )
+            remaining_ms = max(
+                0, int((probe_deadline - time.monotonic()) * 1000)
+            )
+            ready_result = kernel.WaitForSingleObject(ready_event, remaining_ms)
+            self.assertEqual(
+                ready_result,
+                0,
+                "D215 child did not complete its bounded PID handshake",
+            )
+
+            available = wp._DWORD()
+            self.assertTrue(
+                kernel.PeekNamedPipe(
+                    msvcrt.get_osfhandle(child.stdout.fileno()),
+                    None,
+                    0,
+                    None,
+                    ct.byref(available),
+                    None,
+                ),
+                "D215 stdout pipe query failed",
+            )
+            self.assertGreater(available.value, 0, "D215 PID line was not readable")
+            self.assertLessEqual(available.value, 64, "D215 PID frame exceeded 64 bytes")
+            frame = os.read(child.stdout.fileno(), available.value)
+            self.assertIsNotNone(
+                re.fullmatch(rb"[1-9][0-9]{0,9}\n", frame),
+                "D215 PID frame was not one canonical decimal line",
+            )
+            self.assertEqual(
+                frame.count(b"\n"), 1, "D215 expected exactly one PID frame"
+            )
+            self.assertTrue(frame.endswith(b"\n"), "D215 PID frame was incomplete")
+            payload_pid = int(frame[:-1])
+            self.assertLessEqual(payload_pid, 0xFFFFFFFF, "D215 PID exceeds DWORD")
+            self.assertIsNotNone(child.pid, "D215 CreateProcessW PID is unavailable")
+
+            total, active = d174._job_process_counts(job)
+            total_active = f"total={total} active={active}"
+            self.assertGreaterEqual(active, 1, f"D215 live Job has no active member: {total_active}")
+            self.assertGreaterEqual(total, active, f"D215 Job counts are inconsistent: {total_active}")
+            member_report = d174._job_process_diagnostic(
+                job,
+                root_pid=child.pid,
+                deadline=probe_deadline,
+            )
+            self.assertLess(
+                time.monotonic(), probe_deadline, "D215 probe deadline expired"
+            )
+            snapshot = re.search(r"Job member snapshot=\[(.*)\]\Z", member_report)
+            self.assertIsNotNone(
+                snapshot,
+                f"D215 member snapshot was not completely framed: {total_active}; {member_report}",
+            )
+            entries = []
+            for record in snapshot.group(1).split(" ; "):
+                match = re.fullmatch(r"pid=([0-9]+) member=([^ ]+) (.+)", record)
+                if match is not None:
+                    entries.append(match.groups())
+            payload_entries = [
+                entry for entry in entries if int(entry[0]) == payload_pid
+            ]
+            self.assertEqual(
+                len(payload_entries),
+                1,
+                f"D215 payload PID was not a unique Job member: payload_pid={payload_pid}; "
+                f"create_pid={child.pid}; {total_active}; {member_report}",
+            )
+            self.assertEqual(
+                payload_entries[0][1],
+                "yes",
+                f"D215 payload PID membership is unverified: payload_pid={payload_pid}; "
+                f"create_pid={child.pid}; {total_active}; {member_report}",
+            )
+            payload_detail = payload_entries[0][2]
+            self.assertIn("state=running", payload_detail)
+            self.assertIn("truncated=false", member_report)
+            relation = "equal" if payload_pid == child.pid else "unequal"
+            print(
+                f"D215 relation={relation} payload_pid={payload_pid} "
+                f"create_pid={child.pid} {total_active}; {member_report}"
+            )
+        finally:
+            # The teardown reserve is part of the same absolute test deadline.
+            if kernel.SetEvent(release_event) == 0:
+                cleanup_ok = False
+            if job is not None:
+                try:
+                    job.terminate()
+                except OSError:
+                    cleanup_ok = False
+            if child is not None:
+                try:
+                    child.wait(timeout=max(0.0, deadline - time.monotonic()))
+                    if child.returncode is None:
+                        cleanup_ok = False
+                    else:
+                        child.release_signalled_process_handle()
+                except (OSError, subprocess.TimeoutExpired, ValueError):
+                    cleanup_ok = False
+                try:
+                    child.close()
+                except OSError:
+                    cleanup_ok = False
+            if job is not None:
+                while cleanup_ok and time.monotonic() < deadline:
+                    try:
+                        _total, active = d174._job_process_counts(job)
+                    except OSError:
+                        cleanup_ok = False
+                        break
+                    if active == 0:
+                        break
+                    time.sleep(min(0.01, max(0.0, deadline - time.monotonic())))
+                else:
+                    if job is not None and time.monotonic() >= deadline:
+                        cleanup_ok = False
+                try:
+                    job.close()
+                except OSError:
+                    cleanup_ok = False
+            for handle in (release_event, ready_event):
+                if not kernel.CloseHandle(handle):
+                    cleanup_ok = False
+            if not cleanup_ok:
+                self.fail(
+                    "D215 cleanup could not be verified within its original deadline; "
+                    f"relation={relation}; payload_pid={payload_pid}; "
+                    f"total_active={total_active}; {member_report}"
+                )
+
     def test_signalled_process_handle_release_preserves_streams_and_exit_code(self):
         from adj_stdlib_provenance import _WindowsKillJob
 
