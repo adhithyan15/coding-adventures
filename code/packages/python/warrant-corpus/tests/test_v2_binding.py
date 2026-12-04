@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import tracemalloc
 
 import _harness as pytest
 from helpers import REPO_ROOT
@@ -15,6 +16,7 @@ from coding_adventures_warrant_corpus.v2 import (
 from coding_adventures_warrant_corpus.v2.binding import (
     MAX_BINDING_BYTES,
     MAX_CONTEXT_DEPTH,
+    MAX_CONTEXT_TEXT,
     REASONS,
 )
 from coding_adventures_warrant_corpus.v2.errors import KitError
@@ -238,3 +240,64 @@ def test_direct_context_rejects_lone_surrogates_even_in_unused_host_data(
     bad_key_host["values"]["\ud800"] = []
     with pytest.raises(BindingArgumentError):
         validate_v2_binding(raw, case["corpus"], bad_key_host)
+
+
+def _context_text_units(value):
+    if type(value) is str:
+        return sum(2 if ord(char) > 0xFFFF else 1 for char in value)
+    if type(value) is list:
+        return sum(_context_text_units(item) for item in value)
+    if type(value) is dict:
+        return sum(
+            _context_text_units(key) + _context_text_units(item)
+            for key, item in value.items()
+        )
+    return 0
+
+
+def test_context_text_budget_exact_limit_with_mixed_utf16_units(binding_cases):
+    case = next(
+        case for case in binding_cases if case["id"] == "v2-binding/accept-ct-compare"
+    )
+    host = copy.deepcopy(case["host"])
+    remaining = MAX_CONTEXT_TEXT - _context_text_units(host)
+    mixed = "A😀B"
+    mixed_units = _context_text_units(mixed)
+    host["exports"].append("x" * (remaining - mixed_units) + mixed)
+    assert _context_text_units(host) == MAX_CONTEXT_TEXT
+    normalized = validate_v2_binding(
+        bytes.fromhex(case["binding_hex"]), case["corpus"], host
+    )
+    assert normalized == case["expect"]["normalized"]
+
+
+def test_context_text_budget_plus_one_refuses_before_copying_a_large_value(
+    binding_cases,
+):
+    case = next(
+        case for case in binding_cases if case["id"] == "v2-binding/accept-ct-compare"
+    )
+    raw = bytes.fromhex(case["binding_hex"])
+    host = copy.deepcopy(case["host"])
+    remaining = MAX_CONTEXT_TEXT - _context_text_units(host)
+    host["exports"].append("x" * (remaining + 1))
+    tracemalloc.start()
+    try:
+        with pytest.raises(BindingArgumentError):
+            validate_v2_binding(raw, case["corpus"], host)
+        _current, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert peak < 128 * 1024
+
+
+def test_context_text_budget_plus_one_refuses_in_a_dictionary_key(binding_cases):
+    case = next(
+        case for case in binding_cases if case["id"] == "v2-binding/accept-ct-compare"
+    )
+    raw = bytes.fromhex(case["binding_hex"])
+    host = copy.deepcopy(case["host"])
+    remaining = MAX_CONTEXT_TEXT - _context_text_units(host)
+    host["values"]["x" * (remaining + 1)] = []
+    with pytest.raises(BindingArgumentError):
+        validate_v2_binding(raw, case["corpus"], host)

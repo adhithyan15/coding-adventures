@@ -97,6 +97,26 @@ def _argument() -> None:
     raise BindingArgumentError()
 
 
+def _text_units(value: str, remaining: int) -> int:
+    """Count UTF-16 code units with a bounded scan and strict scalar validation.
+
+    Python's ``len`` is a cheap lower bound: if even its code-point count is
+    over budget, refuse without encoding or walking the string. Otherwise count
+    one or two units per scalar and stop at the first unit beyond the allowance.
+    """
+    if len(value) > remaining:
+        _argument()
+    units = 0
+    for character in value:
+        scalar = ord(character)
+        if 0xD800 <= scalar <= 0xDFFF:
+            _argument()
+        units += 2 if scalar > 0xFFFF else 1
+        if units > remaining:
+            _argument()
+    return units
+
+
 def _snapshot(value: object) -> object:
     """Copy bounded JSON data without accepting cycles, subclasses, or aliases to state.
 
@@ -116,14 +136,9 @@ def _snapshot(value: object) -> object:
         if item is None or type(item) is bool:
             return item
         if type(item) is str:
-            try:
-                item.encode("utf-8", errors="strict")
-                text_units = len(item.encode("utf-16-le")) // 2
-            except UnicodeEncodeError:
-                _argument()
-            budget["text"] += text_units
-            if budget["text"] > MAX_CONTEXT_TEXT:
-                _argument()
+            budget["text"] += _text_units(
+                item, MAX_CONTEXT_TEXT - budget["text"]
+            )
             return item
         if type(item) is int:
             if item < -(2**53 - 1) or item > 2**53 - 1:
@@ -146,14 +161,9 @@ def _snapshot(value: object) -> object:
             for key, child in item.items():
                 if type(key) is not str:
                     _argument()
-                try:
-                    key.encode("utf-8", errors="strict")
-                    key_units = len(key.encode("utf-16-le")) // 2
-                except UnicodeEncodeError:
-                    _argument()
-                budget["text"] += key_units
-                if budget["text"] > MAX_CONTEXT_TEXT:
-                    _argument()
+                budget["text"] += _text_units(
+                    key, MAX_CONTEXT_TEXT - budget["text"]
+                )
                 copied[key] = visit(child, depth + 1)
             return copied
         finally:
