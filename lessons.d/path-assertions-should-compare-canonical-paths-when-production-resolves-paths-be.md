@@ -13,5 +13,3 @@ Make the fixture deliberately spell the same directory through an existing
 `detour/..` path, then compare the resolver result with the written file's
 `resolve(strict=True)` value. Keep a separate assertion for which module won
 search order; canonicalizing the path alone does not test that behavior.
-
-TODO: what went wrong, what the fix was, and what to do differently. Replace this line.
