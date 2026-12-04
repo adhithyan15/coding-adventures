@@ -231,6 +231,7 @@ func buildFrontSentinel(t *testing.T, output string) {
 	dir := t.TempDir()
 	source := filepath.Join(dir, "main.go")
 	program := `package main
+import ("fmt"; "os"; "strings")
 func main() {
  f, err := os.OpenFile(os.Getenv("BVM_FRONT_LOG"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
  if err != nil { os.Exit(90) }
