@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   bjt,
   Circuit,
@@ -264,7 +264,7 @@ describe("tf", () => {
   it("rejects missing output nodes", () => {
     const circuit = new Circuit();
 
-    expect(() => tf(circuit, "missing", "Vin")).toThrowError(
+    expect(() => tf(circuit, "missing", "Vin")).toThrow(
       "output node was not found",
     );
   });
@@ -273,7 +273,7 @@ describe("tf", () => {
     const circuit = new Circuit();
     circuit.add(resistor("Rin", "in", "0", 1_000.0));
 
-    expect(() => tf(circuit, "in", "Rin")).toThrowError(
+    expect(() => tf(circuit, "in", "Rin")).toThrow(
       "input element must be an independent voltage or current source",
     );
   });
@@ -283,7 +283,7 @@ describe("tf", () => {
     circuit.add(vccs("Gm", "0", "out", "in", "0", 1.0e-3));
     circuit.add(resistor("Rload", "out", "0", 1_000.0));
 
-    expect(() => tf(circuit, "out", "Gm")).toThrowError(
+    expect(() => tf(circuit, "out", "Gm")).toThrow(
       "input element must be an independent voltage or current source",
     );
   });
@@ -294,7 +294,7 @@ describe("tf", () => {
     circuit.add(cccs("F1", "0", "out", "Vsense", 1.0));
     circuit.add(resistor("Rload", "out", "0", 1_000.0));
 
-    expect(() => tf(circuit, "out", "F1")).toThrowError(
+    expect(() => tf(circuit, "out", "F1")).toThrow(
       "input element must be an independent voltage or current source",
     );
   });
@@ -305,7 +305,7 @@ describe("tf", () => {
     circuit.add(ccvs("H1", "out", "0", "Vsense", 1_000.0));
     circuit.add(resistor("Rload", "out", "0", 1_000.0));
 
-    expect(() => tf(circuit, "out", "H1")).toThrowError(
+    expect(() => tf(circuit, "out", "H1")).toThrow(
       "input element must be an independent voltage or current source",
     );
   });

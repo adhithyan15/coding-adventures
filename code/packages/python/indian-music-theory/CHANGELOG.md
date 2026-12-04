@@ -1,0 +1,15 @@
+# Changelog
+
+All notable changes to `coding-adventures-indian-music-theory` will be documented in this file.
+
+## [0.1.0] - 2026-11-29
+
+### Added
+- Pure Python parity port of `IND01` (`indian-music-theory`).
+- `shruti`: exact-rational 22-Shruti tuning table, iterative Euclidean `gcd_u64`/`gcd_u128`, `RationalRatio` with checked arithmetic and `[1/1, 2/1)` octave folding, and bounded `Sa` frequency transposition.
+- `scl`: iterative, regex-free Scala (`.scl`) scale parser (`MAX_SCL_BYTES = 65_536`, `MAX_SCL_DEGREES = 128`) and `export_22_shruti_scl`.
+- `raga`: 10 Hindustani *Thaats*, algorithmic 72 Carnatic *Melakartas* across 12 *Chakras*, and 17 canonical Hindustani & Carnatic *Ragas*.
+- `tala`: 12 canonical *Talas*, *Laya*/*Layakari* multipliers, deterministic *Sam*-landing `tihai_solve`, and bounded `find_tihai_candidates`.
+- `ornament`: continuous *Meend*, *Gamaka*, *Andolan*, and *Kan-Swar* curve generators with `FTZ` (`1.0e-30`) canonicalization.
+- `mpe`: 14-bit MPE pitch-bend scaling (`mpe_pitch_bend_14bit`, `mpe_pitch_bend_14bit_f64`), `configure_lower_zone`, `export_ornament_note`, and bounded `encode_midi_messages`.
+- `indian-music-theory.warrant`, `required_capabilities.json` (`[]`), unit tests, hostile-input tests, and SplitMix64 PBT suite.

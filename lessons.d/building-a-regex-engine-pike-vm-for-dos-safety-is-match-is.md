@@ -1,3 +1,7 @@
+---
+category: Rust
+---
+
 # Building a regex engine: Pike VM for DoS-safety; is_match is far easier than match-extent
 
 Context: Phase D of the Engram zero-dep program replaces the third-party `regex`

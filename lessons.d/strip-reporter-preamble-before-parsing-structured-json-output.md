@@ -1,3 +1,7 @@
+---
+category: Testing & coverage
+---
+
 # Strip reporter preamble before parsing structured JSON output
 
 The package-parity reporter's JSON mode may emit human-readable warnings before

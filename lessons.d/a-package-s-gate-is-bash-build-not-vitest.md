@@ -1,3 +1,7 @@
+---
+category: BUILD files & dependency management
+---
+
 # A package's gate is `bash BUILD`, not `vitest`
 
 Splitting a German book chapter added 27 lessons that all keep the `GE-C09-`
