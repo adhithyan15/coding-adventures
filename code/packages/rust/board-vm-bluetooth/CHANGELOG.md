@@ -25,8 +25,13 @@
   claim. The gate matches Cargo artifact IDs against the same copy's metadata,
   binds reachable registry identities to lockfile checksums, and durably saves
   source, command, and binary-hash receipts before its temporary copies are
-  removed. Go package inputs include the controller's Cargo workspace, lock,
-  configuration, BUILD selector, Python checks, and shared process supervisor.
+  removed. The canonical Cargo metadata probe snapshots the workspace manifest
+  and lock bytes, performs one locked online host cache prime for the selected
+  target/feature, then requires the same locked query to resolve an identical
+  graph offline before any source copy or control runs. Either failure stops
+  the gate without a fallback fetch. Go package inputs include the controller's
+  Cargo workspace, lock, configuration, BUILD selector, Python checks, and
+  shared process supervisor.
 - Bound queued CoreBluetooth notifications to 4,096 bytes per item, 4,096
   queued bytes, and 4,096 items per link. Notifications from an unselected
   peripheral or characteristic are ignored, and admission limits are checked

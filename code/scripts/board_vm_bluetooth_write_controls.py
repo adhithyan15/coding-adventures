@@ -104,7 +104,10 @@ def _run(argv: list[str], cwd: Path, timeout: float, env: dict[str, str] | None 
                 os.environ[key] = value
 
 
-def _checked_run(argv: list[str], cwd: Path, timeout: float, env: dict[str, str] | None = None):
+def _checked_run(
+    argv: list[str], cwd: Path, timeout: float, env: dict[str, str] | None = None,
+    *, label: str | None = None,
+):
     code, stdout, stderr, launch_error, timed_out = _run(argv, cwd, timeout, env)
     receipt = {
         "argv": argv,
@@ -115,6 +118,8 @@ def _checked_run(argv: list[str], cwd: Path, timeout: float, env: dict[str, str]
         "stdout": stdout,
         "stderr": stderr,
     }
+    if label is not None:
+        receipt["label"] = label
     _persist_command_receipt(receipt)
     if launch_error or timed_out or code != 0:
         raise RuntimeError(f"command failed: {json.dumps(receipt, sort_keys=True)}")
@@ -136,7 +141,7 @@ def _persist_command_receipt(receipt: dict[str, Any]) -> None:
     if _ACTIVE_RECEIPT_DIR is None:
         return
     _COMMAND_SEQUENCE += 1
-    name = Path(receipt["argv"][0]).name or "command"
+    name = receipt.get("label") or Path(receipt["argv"][0]).name or "command"
     _write_durable_json(
         _ACTIVE_RECEIPT_DIR / "commands" / f"{_COMMAND_SEQUENCE:03d}-{name}.json",
         receipt,
@@ -206,7 +211,8 @@ def _cargo_metadata(
         "--filter-platform", target,
         "--features", f"{PACKAGE}/{FEATURE}",
     ]
-    stdout, receipt = _checked_run(argv, repo, TIMEOUT_SECONDS)
+    label = "metadata-offline" if offline else "metadata-warm"
+    stdout, receipt = _checked_run(argv, repo, TIMEOUT_SECONDS, label=label)
     try:
         value = json.loads(stdout)
         receipt = {
@@ -220,6 +226,29 @@ def _cargo_metadata(
         return value, receipt
     except json.JSONDecodeError as error:
         raise RuntimeError(f"Cargo metadata emitted invalid JSON: {error}") from error
+
+
+def _verified_cargo_metadata(
+    repo: Path, rust_root: Path, target: str, lock_bytes: bytes
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any]]:
+    """Warm the selected host resolver cache, then prove the same graph offline."""
+    warm_metadata, warm_receipt = _cargo_metadata(
+        repo, rust_root, target, locked=True, offline=False
+    )
+    warm_graph = _selected_graph(warm_metadata, target, lock_bytes=lock_bytes)
+    warm_receipt = warm_receipt | {
+        "selected_graph_sha256": _sha256(_json_bytes(warm_graph)),
+    }
+    del warm_metadata
+
+    metadata, offline_receipt = _cargo_metadata(
+        repo, rust_root, target, locked=True, offline=True
+    )
+    graph = _selected_graph(metadata, target, lock_bytes=lock_bytes)
+    if warm_graph != graph:
+        raise RuntimeError("offline Cargo metadata graph differs from the locked host cache prime")
+    del warm_graph
+    return metadata, graph, warm_receipt, offline_receipt
 
 
 def _selected_graph(
@@ -687,17 +716,11 @@ def _run_gate(repo: Path, receipt_dir: Path, temp_root: Path) -> dict[str, Any]:
     target, rustc_receipt = _host_triple(repo)
     if not target.endswith("-apple-darwin"):
         raise RuntimeError(f"native gate requires an Apple macOS host triple, got {target}")
-    metadata, metadata_receipt = _cargo_metadata(repo, rust_root, target)
-    graph = _selected_graph(metadata, target)
-    package_roots = _local_package_paths(metadata, graph, rust_root)
-    if not any(path.name == PACKAGE for path in package_roots):
-        raise RuntimeError("selected BLE package is absent from local source closure")
-    copied_package_roots = _manifest_support_paths(package_roots, rust_root)
+
+    # Pin the canonical resolver inputs and declared checkout-hash set before
+    # Cargo warms its host registry cache. The selected source closure is
+    # inventoried after offline graph selection, then checked during copying.
     lock_bytes = (rust_root / "Cargo.lock").read_bytes()
-    closure_sources = {str(path): _hash_tree(path) for path in package_roots}
-    manifest_support_sources = {
-        str(path): _hash_tree(path) for path in copied_package_roots if path not in package_roots
-    }
     workspace_manifest_hash = _hash_file(rust_root / "Cargo.toml")
     source_file = repo / MUTANT_REL
     source_hash_before = _hash_file(source_file)
@@ -720,6 +743,28 @@ def _run_gate(repo: Path, receipt_dir: Path, temp_root: Path) -> dict[str, Any]:
         ) if path.is_file()
     )
     checkout_hashes_before = {path.relative_to(repo).as_posix(): _hash_file(path) for path in checkout_inputs}
+
+    metadata, graph, warm_metadata_receipt, metadata_receipt = _verified_cargo_metadata(
+        repo, rust_root, target, lock_bytes
+    )
+    _write_durable_json(receipt_dir / "metadata-warm-command.json", warm_metadata_receipt)
+    _write_durable_json(receipt_dir / "metadata-offline-command.json", metadata_receipt)
+    _write_durable_json(
+        receipt_dir / "metadata-query-summary.json",
+        {
+            "warm_command": warm_metadata_receipt,
+            "offline_command": metadata_receipt,
+            "selected_graph_sha256": _sha256(_json_bytes(graph)),
+        },
+    )
+    package_roots = _local_package_paths(metadata, graph, rust_root)
+    if not any(path.name == PACKAGE for path in package_roots):
+        raise RuntimeError("selected BLE package is absent from local source closure")
+    copied_package_roots = _manifest_support_paths(package_roots, rust_root)
+    closure_sources = {str(path): _hash_tree(path) for path in package_roots}
+    manifest_support_sources = {
+        str(path): _hash_tree(path) for path in copied_package_roots if path not in package_roots
+    }
     _write_durable_json(
         receipt_dir / "canonical-source-inputs-before.json",
         {
@@ -814,6 +859,7 @@ def _run_gate(repo: Path, receipt_dir: Path, temp_root: Path) -> dict[str, Any]:
             "rustc": rustc_receipt, "cargo_version": cargo_version.strip(),
             "cargo_version_command": cargo_version_receipt,
         },
+        "cargo_metadata_warm_command": warm_metadata_receipt,
         "cargo_metadata_command": metadata_receipt,
         "lock_normalization_command": lock_normalization,
         "dependency_fetch_command": fetch_receipt,

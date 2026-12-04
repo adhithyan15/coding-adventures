@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -32,7 +33,7 @@ from board_vm_bluetooth_write_controls import (
 )
 
 
-class DeadlineControlTests(unittest.TestCase):
+class CommandReceiptTests(unittest.TestCase):
     def test_failed_command_is_durably_recorded_before_error(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             receipt_root = Path(temp)
@@ -48,6 +49,144 @@ class DeadlineControlTests(unittest.TestCase):
             self.assertEqual(receipt["stdout"], "raw stdout")
             self.assertEqual(receipt["stderr"], "raw stderr")
 
+    def test_failed_named_metadata_command_keeps_its_phase_label(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            receipt_root = Path(temp)
+            with (
+                mock.patch.object(gate, "_ACTIVE_RECEIPT_DIR", receipt_root),
+                mock.patch.object(gate, "_COMMAND_SEQUENCE", 0),
+                mock.patch.object(gate, "_run", return_value=(101, "", "offline cache miss", None, False)),
+                self.assertRaises(RuntimeError),
+            ):
+                gate._checked_run(
+                    ["cargo", "metadata", "--offline"],
+                    Path(temp),
+                    gate.TIMEOUT_SECONDS,
+                    label="metadata-offline",
+                )
+            receipt = json.loads(
+                (receipt_root / "commands/001-metadata-offline.json").read_text()
+            )
+            self.assertEqual(receipt["label"], "metadata-offline")
+            self.assertEqual(receipt["returncode"], 101)
+
+
+class CargoCachePrimeTests(unittest.TestCase):
+    def _repo_with_lock(self, root: Path) -> tuple[Path, Path]:
+        rust_root = root / "code/packages/rust"
+        rust_root.mkdir(parents=True)
+        (rust_root / "Cargo.lock").write_bytes(b"version = 4\n")
+        (rust_root / "Cargo.toml").write_text("[workspace]\n", encoding="utf-8")
+        return root, rust_root
+
+    @staticmethod
+    def _cargo_result(stdout: str = "{}") -> tuple[str, dict[str, Any]]:
+        return stdout, {"stdout": stdout, "stderr": "", "returncode": 0}
+
+    def test_prime_then_offline_recheck_use_the_same_locked_host_query(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            repo, rust_root = self._repo_with_lock(Path(temp))
+            checked_run = mock.Mock(side_effect=[self._cargo_result(), self._cargo_result()])
+            graph = {"target_triple": "aarch64-apple-darwin", "packages": []}
+            with (
+                mock.patch.object(gate, "_checked_run", checked_run),
+                mock.patch.object(gate, "_selected_graph", return_value=graph) as selected_graph,
+            ):
+                offline, actual_graph, warm_receipt, offline_receipt = (
+                    gate._verified_cargo_metadata(
+                        repo, rust_root, "aarch64-apple-darwin", b"pinned lock bytes"
+                    )
+                )
+
+            base = [
+                "cargo", "metadata", "--format-version", "1",
+                "--manifest-path", str(rust_root / "Cargo.toml"), "--locked",
+            ]
+            suffix = [
+                "--filter-platform", "aarch64-apple-darwin",
+                "--features", f"{PACKAGE}/{gate.FEATURE}",
+            ]
+            self.assertEqual(
+                checked_run.call_args_list,
+                [
+                    mock.call(
+                        base + suffix, repo, gate.TIMEOUT_SECONDS, label="metadata-warm"
+                    ),
+                    mock.call(
+                        base + ["--offline"] + suffix,
+                        repo,
+                        gate.TIMEOUT_SECONDS,
+                        label="metadata-offline",
+                    ),
+                ],
+            )
+            self.assertEqual(selected_graph.call_count, 2)
+            self.assertEqual(offline, {})
+            self.assertEqual(actual_graph, graph)
+            self.assertEqual(warm_receipt["selected_graph_sha256"], gate._sha256(gate._json_bytes(graph)))
+            self.assertIn("stdout_sha256", warm_receipt)
+            self.assertIn("stdout_sha256", offline_receipt)
+
+    def test_prime_or_offline_probe_failure_stops_before_source_copy(self) -> None:
+        cases = (
+            ("warm", [RuntimeError("warm failed")], 1, 0),
+            (
+                "offline",
+                [self._cargo_result(), RuntimeError("offline failed")],
+                2,
+                1,
+            ),
+        )
+        for name, outcomes, expected_commands, expected_graphs in cases:
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as temp:
+                repo, _rust_root = self._repo_with_lock(Path(temp))
+                checked_run = mock.Mock(side_effect=outcomes)
+                with (
+                    mock.patch.object(gate, "_host_triple", return_value=("aarch64-apple-darwin", {})),
+                    mock.patch.object(gate, "_hash_file", return_value="a" * 64),
+                    mock.patch.object(gate, "_candidate_status", return_value=("", "b" * 64)),
+                    mock.patch.object(gate, "_checked_run", checked_run),
+                    mock.patch.object(gate, "_selected_graph", return_value={}) as selected_graph,
+                    mock.patch.object(gate, "_copy_closure") as copy_closure,
+                    mock.patch.object(gate, "_run_copy") as run_copy,
+                    self.assertRaisesRegex(RuntimeError, f"{name} failed"),
+                ):
+                    gate._run_gate(repo, Path(temp) / "receipts", Path(temp) / "scratch")
+                self.assertEqual(checked_run.call_count, expected_commands)
+                self.assertEqual(selected_graph.call_count, expected_graphs)
+                copy_closure.assert_not_called()
+                run_copy.assert_not_called()
+
+    def test_graph_change_between_prime_and_offline_probe_fails_before_copy(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            repo, _rust_root = self._repo_with_lock(Path(temp))
+            checked_run = mock.Mock(side_effect=[self._cargo_result(), self._cargo_result()])
+            trace = mock.Mock()
+            hash_file = mock.Mock(return_value="a" * 64)
+            trace.attach_mock(hash_file, "hash_file")
+            trace.attach_mock(checked_run, "cargo_metadata")
+            with (
+                mock.patch.object(gate, "_host_triple", return_value=("aarch64-apple-darwin", {})),
+                mock.patch.object(gate, "_hash_file", hash_file),
+                mock.patch.object(gate, "_candidate_status", return_value=("", "b" * 64)),
+                mock.patch.object(gate, "_checked_run", checked_run),
+                mock.patch.object(
+                    gate, "_selected_graph", side_effect=[{"packages": ["warm"]}, {"packages": ["offline"]}]
+                ),
+                mock.patch.object(gate, "_copy_closure") as copy_closure,
+                mock.patch.object(gate, "_run_copy") as run_copy,
+                self.assertRaisesRegex(RuntimeError, "graph differs from the locked host cache prime"),
+            ):
+                gate._run_gate(repo, Path(temp) / "receipts", Path(temp) / "scratch")
+            self.assertEqual(checked_run.call_count, 2)
+            calls = trace.mock_calls
+            first_metadata = next(index for index, call in enumerate(calls) if call[0] == "cargo_metadata")
+            self.assertTrue(all(call[0] == "hash_file" for call in calls[:first_metadata]))
+            copy_closure.assert_not_called()
+            run_copy.assert_not_called()
+
+
+class DeadlineControlTests(unittest.TestCase):
     def test_mutant_failure_keeps_distinct_baseline_receipt(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

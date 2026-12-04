@@ -261,6 +261,20 @@ from the canonical tree with both rewired source copies. Any package, feature,
 target, or edge drift is a hard failure. Linux-resolved metadata and a Linux
 build cannot qualify the macOS graph or runtime control.
 
+On the Apple host, snapshot the canonical workspace manifest and lockfile bytes
+before invoking Cargo metadata. First make one bounded, locked, online metadata
+query for the exact host target and selected feature above. This query only
+primes Cargo's host registry cache; it is not a workspace fetch. Then run the
+same locked query with `--offline` and require the normalized selected graph to
+equal the online result using the original lockfile bytes. Persist separate
+warm-query and offline-query receipts. A prime failure, offline failure, or
+graph mismatch stops the gate before source copies or native controls; it must
+not retry, broaden the fetch, or replace the offline proof. After both queries,
+the controller verifies that the snapshotted workspace manifest, lockfile,
+declared checkout inputs, and checkout status remained unchanged. After the
+offline graph selects the closure, the controller hashes those source trees
+and verifies the copies against the recorded hashes.
+
 For each copy, invoke only the selected package and test target, equivalent to
 `cargo test --manifest-path <copy>/code/packages/rust/Cargo.toml -p
 board-vm-bluetooth --features macos-no-radio-tests --test macos_no_radio
