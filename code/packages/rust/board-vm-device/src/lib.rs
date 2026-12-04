@@ -3385,6 +3385,10 @@ mod tests {
         0xff, 0x0d, b'i', b'n', b'v', b'a', b'l', b'i', b'd', b' ', b'f', b'r', b'a', b'm', b'e',
         0x4a, 0xad,
     ];
+    const OPT_IN_EMPTY_PING_RAW: [u8; 8] = [0x01, 0x00, 0x14, 0x01, 0x22, 0x00, 0x52, 0xcd];
+    const OPT_IN_CAPS_QUERY_RAW: [u8; 8] = [0x01, 0x00, 0x03, 0x03, 0x22, 0x00, 0xb8, 0xe9];
+    const OPT_IN_MALFORMED_PING_RAW: [u8; 9] =
+        [0x01, 0x00, 0x14, 0x04, 0x22, 0x01, 0x01, 0xb4, 0xc5];
 
     #[test]
     fn opt_in_frame_decode_errors_keep_existing_zero_id_responses() {
@@ -3439,6 +3443,129 @@ mod tests {
         assert!(endpoint.inner().written().is_empty());
         assert_eq!(endpoint.inner().write_attempts, 0);
         assert_eq!(endpoint.inner().flush_count, 0);
+    }
+
+    #[test]
+    fn opt_in_endpoint_idle_and_read_error_do_not_call_admission_or_write() {
+        let mut device = new_device();
+        let mut admission = BoundedAdmission::tcp_server();
+        let stream = NonblockingProbeStream::<16, 16>::with_read(&[], 0);
+        let mut endpoint = DeviceStreamEndpoint::<_, 16, 64, 64>::new(stream);
+        assert_eq!(
+            endpoint.serve_available_with_admission(&mut device, &mut admission),
+            Ok(DeviceStreamPoll::Idle)
+        );
+        assert_eq!(admission.payload_checks, 0);
+        assert_eq!(admission.run_checks, 0);
+        assert_eq!(endpoint.inner().written_len, 0);
+        assert_eq!(endpoint.inner().flush_count, 0);
+
+        let mut device = new_device();
+        let mut admission = BoundedAdmission::tcp_server();
+        let stream = NonblockingProbeStream::<16, 16>::with_read(&[], 0);
+        let mut endpoint = DeviceStreamEndpoint::<_, 16, 64, 64>::new(stream);
+        endpoint.inner_mut().fail_next_try();
+        assert_eq!(
+            endpoint.serve_available_with_admission(&mut device, &mut admission),
+            Err(DeviceStreamAdmissionError::Stream(
+                DeviceStreamError::Stream(TestStreamError::EndOfInput)
+            ))
+        );
+        assert_eq!(admission.payload_checks, 0);
+        assert_eq!(admission.run_checks, 0);
+        assert_eq!(endpoint.inner().written_len, 0);
+        assert_eq!(endpoint.inner().flush_count, 0);
+    }
+
+    #[test]
+    fn opt_in_endpoint_maps_device_raw_response_capacity_failure() {
+        let mut wire = [0u8; 16];
+        let wire_len = encode_wire_frame(&OPT_IN_CAPS_QUERY_RAW, &mut wire).unwrap();
+        let stream = NonblockingProbeStream::<16, 16>::with_read(&wire[..wire_len], wire_len);
+        let mut endpoint = DeviceStreamEndpoint::<_, 16, 8, 256>::new(stream);
+        let mut device = new_device();
+        let mut admission = BoundedAdmission::tcp_server();
+
+        assert_eq!(
+            endpoint.serve_available_with_admission(&mut device, &mut admission),
+            Err(DeviceStreamAdmissionError::Stream(
+                DeviceStreamError::RawFrameTooLarge
+            ))
+        );
+        assert_eq!(admission.payload_checks, 1);
+        assert_eq!(admission.run_checks, 0);
+        assert_eq!(endpoint.inner().written_len, 0);
+        assert_eq!(endpoint.inner().flush_count, 0);
+        assert_eq!(device.loaded_program_id(), None);
+        assert!(!device.is_background_running());
+        assert!(device.hal().events().is_empty());
+    }
+
+    #[test]
+    fn opt_in_endpoint_maps_encoded_response_capacity_failure() {
+        let mut wire = [0u8; 16];
+        let wire_len = encode_wire_frame(&OPT_IN_MALFORMED_PING_RAW, &mut wire).unwrap();
+        let stream = NonblockingProbeStream::<16, 16>::with_read(&wire[..wire_len], wire_len);
+        let mut endpoint = DeviceStreamEndpoint::<_, 16, 64, 64>::new(stream);
+        let mut device = new_device();
+        let mut admission = BoundedAdmission::tcp_server();
+
+        assert_eq!(
+            endpoint.serve_available_with_admission(&mut device, &mut admission),
+            Err(DeviceStreamAdmissionError::Stream(
+                DeviceStreamError::ResponseWireFrameTooLarge
+            ))
+        );
+        assert_eq!(admission.payload_checks, 1);
+        assert_eq!(admission.run_checks, 0);
+        assert_eq!(endpoint.inner().written_len, 0);
+        assert_eq!(endpoint.inner().flush_count, 0);
+        assert_eq!(device.loaded_program_id(), None);
+        assert!(!device.is_background_running());
+        assert!(device.hal().events().is_empty());
+    }
+
+    #[test]
+    fn opt_in_endpoint_propagates_write_and_flush_errors() {
+        let mut wire = [0u8; 32];
+        let wire_len = encode_wire_frame(&OPT_IN_EMPTY_PING_RAW, &mut wire).unwrap();
+        let mut device = new_device();
+        let mut admission = BoundedAdmission::tcp_server();
+        let stream = NonblockingProbeStream::<32, 0>::with_read(&wire[..wire_len], wire_len);
+        let mut endpoint = DeviceStreamEndpoint::<_, 32, 64, 64>::new(stream);
+
+        assert_eq!(
+            endpoint.serve_available_with_admission(&mut device, &mut admission),
+            Err(DeviceStreamAdmissionError::Stream(
+                DeviceStreamError::Stream(TestStreamError::WriteBufferTooSmall)
+            ))
+        );
+        assert_eq!(admission.payload_checks, 1);
+        assert_eq!(admission.run_checks, 0);
+        assert_eq!(endpoint.inner().written_len, 0);
+        assert_eq!(endpoint.inner().flush_count, 0);
+
+        let mut device = new_device();
+        let mut admission = BoundedAdmission::tcp_server();
+        let mut stream = NonblockingProbeStream::<32, 64>::with_read(&wire[..wire_len], wire_len);
+        stream.fail_flush();
+        let mut endpoint = DeviceStreamEndpoint::<_, 32, 64, 64>::new(stream);
+        assert_eq!(
+            endpoint.serve_available_with_admission(&mut device, &mut admission),
+            Err(DeviceStreamAdmissionError::Stream(
+                DeviceStreamError::Stream(TestStreamError::FlushFailed)
+            ))
+        );
+        assert_eq!(admission.payload_checks, 1);
+        assert_eq!(admission.run_checks, 0);
+        assert!(endpoint.inner().written_len > 0);
+        assert_eq!(endpoint.inner().flush_count, 1);
+        assert_eq!(
+            endpoint.serve_available_with_admission(&mut device, &mut admission),
+            Ok(DeviceStreamPoll::Idle)
+        );
+        assert_eq!(admission.payload_checks, 1);
+        assert_eq!(endpoint.inner().flush_count, 1);
     }
 
     #[test]
