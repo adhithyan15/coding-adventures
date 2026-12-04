@@ -7,8 +7,6 @@ Verify that ``IBM704Simulator`` structurally satisfies
 
 from __future__ import annotations
 
-from simulator_protocol import ExecutionResult, Simulator, StepTrace
-
 from ibm704_simulator import (
     OP_HTR,
     OP_NOP,
@@ -17,6 +15,7 @@ from ibm704_simulator import (
     encode_type_b,
     pack_program,
 )
+from simulator_protocol import ExecutionResult, Simulator, StepTrace
 
 
 def test_simulator_satisfies_protocol_at_runtime() -> None:
