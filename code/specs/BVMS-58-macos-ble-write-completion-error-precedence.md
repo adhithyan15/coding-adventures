@@ -376,10 +376,25 @@ the cache can skip its controller; once selected, the controller stops before
 Cargo with a specific receipt. Do not silently ignore it or treat it as a
 supported Cargo configuration.
 
+The optional-file snapshot is an admission boundary for the bytes actually
+hashed. Bind the bounded frame read to the admitted file identity and digest;
+a second path snapshot alone is insufficient because a path may name different
+bytes while the frame is read and then be restored before the second snapshot.
+The frame must fail closed if the opened descriptor differs from the admitted
+identity, if its bytes differ from the admitted digest, or if the path changes
+while reading. Use the repository's existing no-follow component checks,
+including Windows reparse-point attributes, before the first optional-file
+open; checking only `ModeSymlink` is insufficient on Windows.
+
 Test the actual dispatcher and pre-cache routes for absent, empty, populated,
 and removed optional files; committed add/change/delete selection; saved-plan
-and exported Kiln routing; language unions and non-consumer/near-match paths;
-and symlink, type, read, and concurrent membership failures. Test that a
+affected-set selection and exported Kiln routing; language unions and
+non-consumer/near-match paths; and symlink, type, read, and concurrent
+membership failures. Include a deterministic swap-and-restore during the
+actual bounded hash dispatch: admit file A, make the bounded frame open/read
+file B at the same path, restore A before the post-read path snapshot, and
+require refusal rather than returning a key for B. Test the Windows reparse
+component path through the same pre-open admission boundary. Test that a
 fresh refusal-only input reaches an explicit pre-Cargo failure. Limit the
 change-selection guarantee to committed old/new Git changes. Git diff does
 not discover untracked files: CI must use a clean committed snapshot, and a
