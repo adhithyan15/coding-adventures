@@ -237,6 +237,61 @@ hashes, checkout-status snapshots, source manifests, and per-command receipts;
 the metadata phases below replace the online full-workspace warm query and
 unlocked copy-lock normalization.
 
+#### Hermetic command and source custody
+
+Before importing the controller or its tests, construct the bounded-supervisor
+environment from an explicit allowlist of non-secret values. The supervisor
+samples `BUFFER` during module import, so the parent gate must establish and
+record the same approved `BUFFER` value before import; do not rely on an
+ambient value or mutate it after import. Construct separate role-specific
+child environments for Git, toolchain identification, Cargo metadata/build,
+and native executable runs. Record only the approved keys and values for each
+child, never a dump of the ambient environment. Strip ambient `RUST*`,
+`CARGO_BUILD*`, Cargo wrapper/config overrides, compiler/linker flags, loader
+variables, Git redirect/config variables, and profile overrides. Explicitly
+set the pinned `RUSTC`, private `CARGO_HOME`, `CARGO_NET_OFFLINE=true`, owned
+working directory, target directory, and fixed Cargo profile used by CI
+(including the line-tables-only debug profile). Do not let `CARGO_PROFILE_*`
+or default target selection silently alter compilation.
+
+Pin the installed Cargo and rustc executable paths, versions, and SHA-256
+hashes, then derive the host by invoking that exact rustc in the same clean
+toolchain environment used for Cargo. Pin and hash the Git executable and
+record its version. On Apple hosts, use a controlled PATH containing the
+selected Xcode command-line tools, validate and record the required
+`DEVELOPER_DIR` and `SDKROOT` values, and make Cargo use the approved linker
+toolchain. Every phase must inspect the actual ancestor Cargo configuration
+files and Cargo-home configuration that Cargo could load. Copy and hash only
+the applicable approved config inputs, or pass an explicit pinned config when
+owned working-directory discovery would otherwise differ; reject unreviewed
+config sources and config drift between metadata, build, and execution.
+`--offline` and an empty Cargo home establish Cargo resolver behavior only;
+they do not prove the process made no operating-system network syscall.
+
+Pin one candidate Git commit before reading source. Invoke the pinned Git
+binary with a sanitized Git environment and obtain source bytes, modes, and
+membership from that commit's Git objects, not from mutable working-tree
+paths. Materialize only the exact regular tracked blobs in the declared
+closure, preserving and recording their modes, sizes, paths, object IDs, and
+SHA-256 hashes; reject symlinks, submodules, redirects, and untracked build
+inputs. Verify the candidate checkout status and declared inputs before and
+after materialization. The verified pre-import supervisor buffer and this
+source manifest are durable inputs to each phase. The only permitted
+projection edits are the single enumerated workspace-members rewrite and
+selected canonical lock-record projection; the only later source edit is the
+one explicit mutant.
+
+Write a durable input manifest before any metadata or build command. It must
+identify the exact candidate commit, source blob membership/modes/hashes,
+manifest and lock hashes, Cargo configs, pinned executables and toolchain
+context, role-specific environment, command argv/cwd, and owned receipt/target
+roots. Preserve source projections, canonical and projected lock/manifests,
+executables, raw stdout/stderr, and process receipts after temporary
+execution cleanup; no retained receipt may point only to deleted temporary
+paths. Test environment stripping and key conflicts, Cargo config ancestry,
+Git environment/redirect poisoning, CI profile pinning, pre-import BUFFER
+parity, and rejection of external or redirected receipt roots.
+
 The control uses three independently constructed, owned source projections: a
 canonical selected-workspace snapshot, an unmodified baseline copy, and one
 mutant copy. Baseline and mutant builds use separate `CARGO_TARGET_DIR`s.
