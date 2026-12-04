@@ -90,10 +90,11 @@ func detectInFile(fset *token.FileSet, f *ast.File, filename string) []DetectedC
 				continue
 			}
 			detected = append(detected, DetectedCapability{
-				File:       filename,
-				Line:       importLine,
-				Capability: rule.Capability,
-				Evidence:   rule.Evidence,
+				File:         filename,
+				Line:         importLine,
+				sourceOffset: importOffset(fset, f, rule.ImportPath),
+				Capability:   rule.Capability,
+				Evidence:     rule.Evidence,
 			})
 		}
 	}
@@ -145,10 +146,11 @@ func detectInFile(fset *token.FileSet, f *ast.File, filename string) []DetectedC
 			}
 
 			detected = append(detected, DetectedCapability{
-				File:       filename,
-				Line:       callLine,
-				Capability: rule.Capability,
-				Evidence:   rule.Evidence,
+				File:         filename,
+				Line:         callLine,
+				sourceOffset: physicalSourceOffset(fset, call.Pos()),
+				Capability:   rule.Capability,
+				Evidence:     rule.Evidence,
 			})
 		}
 		return true
@@ -193,10 +195,11 @@ func detectGoStatements(
 			return true
 		}
 		detected = append(detected, DetectedCapability{
-			File:       filename,
-			Line:       line,
-			Capability: "thread:spawn:*",
-			Evidence:   "go statement",
+			File:         filename,
+			Line:         line,
+			sourceOffset: physicalSourceOffset(fset, stmt.Pos()),
+			Capability:   "thread:spawn:*",
+			Evidence:     "go statement",
 		})
 		return true
 	})
@@ -245,28 +248,31 @@ func detectSpecialCalls(
 						case "Stdout":
 							if outer.Sel.Name == "Write" || outer.Sel.Name == "WriteString" {
 								detected = append(detected, DetectedCapability{
-									File:       filename,
-									Line:       callLine,
-									Capability: "stdout:write:*",
-									Evidence:   "os.Stdout." + outer.Sel.Name + " call",
+									File:         filename,
+									Line:         callLine,
+									sourceOffset: physicalSourceOffset(fset, call.Pos()),
+									Capability:   "stdout:write:*",
+									Evidence:     "os.Stdout." + outer.Sel.Name + " call",
 								})
 							}
 						case "Stderr":
 							if outer.Sel.Name == "Write" || outer.Sel.Name == "WriteString" {
 								detected = append(detected, DetectedCapability{
-									File:       filename,
-									Line:       callLine,
-									Capability: "stdout:write:*",
-									Evidence:   "os.Stderr." + outer.Sel.Name + " call",
+									File:         filename,
+									Line:         callLine,
+									sourceOffset: physicalSourceOffset(fset, call.Pos()),
+									Capability:   "stdout:write:*",
+									Evidence:     "os.Stderr." + outer.Sel.Name + " call",
 								})
 							}
 						case "Stdin":
 							if outer.Sel.Name == "Read" {
 								detected = append(detected, DetectedCapability{
-									File:       filename,
-									Line:       callLine,
-									Capability: "stdin:read:*",
-									Evidence:   "os.Stdin.Read call",
+									File:         filename,
+									Line:         callLine,
+									sourceOffset: physicalSourceOffset(fset, call.Pos()),
+									Capability:   "stdin:read:*",
+									Evidence:     "os.Stdin.Read call",
 								})
 							}
 						}
@@ -286,10 +292,11 @@ func detectSpecialCalls(
 							if argIdent, ok := argSel.X.(*ast.Ident); ok && argIdent.Name == osLocal {
 								if argSel.Sel.Name == "Stdout" || argSel.Sel.Name == "Stderr" {
 									detected = append(detected, DetectedCapability{
-										File:       filename,
-										Line:       callLine,
-										Capability: "stdout:write:*",
-										Evidence:   "fmt.Fprintf(" + osLocal + "." + argSel.Sel.Name + ", ...) call",
+										File:         filename,
+										Line:         callLine,
+										sourceOffset: physicalSourceOffset(fset, call.Pos()),
+										Capability:   "stdout:write:*",
+										Evidence:     "fmt.Fprintf(" + osLocal + "." + argSel.Sel.Name + ", ...) call",
 									})
 								}
 							}
@@ -325,11 +332,14 @@ func flattenScopedResult(scopes *ScopedAnalysisResult) *AnalysisResult {
 	result := &AnalysisResult{Dir: scopes.Dir}
 	result.Detected = append(result.Detected, scopes.Production.Detected...)
 	result.Detected = append(result.Detected, scopes.Tests.Detected...)
+	sortDetectedCapabilities(result.Detected)
 	result.Banned = append(result.Banned, scopes.Production.Banned...)
 	result.Banned = append(result.Banned, scopes.Tests.Banned...)
+	sortBannedConstructs(result.Banned)
 	result.Declared = append(result.Declared, scopes.Production.Declared...)
 	result.Violations = append(result.Violations, scopes.Production.Violations...)
 	result.Violations = append(result.Violations, scopes.Tests.Violations...)
+	orderViolations(result.Violations)
 	result.ParseErrors = append(result.ParseErrors, scopes.Production.ParseErrors...)
 	result.ParseErrors = append(result.ParseErrors, scopes.Tests.ParseErrors...)
 	result.Errors = append(result.Errors, scopes.Production.Errors...)
@@ -559,6 +569,15 @@ func importLine(fset *token.FileSet, f *ast.File, importPath string) int {
 	for _, spec := range f.Imports {
 		if strings.Trim(spec.Path.Value, `"`) == importPath {
 			return fset.Position(spec.Pos()).Line
+		}
+	}
+	return 0
+}
+
+func importOffset(fset *token.FileSet, f *ast.File, importPath string) int {
+	for _, spec := range f.Imports {
+		if strings.Trim(spec.Path.Value, `"`) == importPath {
+			return physicalSourceOffset(fset, spec.Pos())
 		}
 	}
 	return 0

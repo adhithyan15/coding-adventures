@@ -35,7 +35,145 @@
 //	# Exits 0 if clean, 1 if violations, 2 if tool error.
 package main
 
-import "fmt"
+import (
+	"fmt"
+	"go/token"
+	"path/filepath"
+	"sort"
+	"strings"
+)
+
+func normalizedFindingPath(file string) string {
+	return strings.ReplaceAll(filepath.ToSlash(filepath.Clean(file)), "\\", "/")
+}
+
+func physicalSourceOffset(fset *token.FileSet, pos token.Pos) int {
+	if fset == nil || !pos.IsValid() {
+		return 0
+	}
+	file := fset.File(pos)
+	if file == nil {
+		return 0
+	}
+	return file.Offset(pos)
+}
+
+type findingOriginKey struct {
+	present                         bool
+	scope, file                     string
+	offset                          int
+	kind, action, target            string
+	resultOrdinal, parameterOrdinal int
+	role                            string
+}
+
+func compareOriginKeys(a, b []findingOriginKey) int {
+	if len(a) == 0 && len(b) != 0 {
+		return -1
+	}
+	if len(b) == 0 && len(a) != 0 {
+		return 1
+	}
+	for i := 0; i < len(a) && i < len(b); i++ {
+		x, y := a[i], b[i]
+		if x.present != y.present {
+			if !x.present {
+				return -1
+			}
+			return 1
+		}
+		if x.scope != y.scope {
+			if x.scope < y.scope {
+				return -1
+			}
+			return 1
+		}
+		if x.file != y.file {
+			if x.file < y.file {
+				return -1
+			}
+			return 1
+		}
+		if x.offset != y.offset {
+			if x.offset < y.offset {
+				return -1
+			}
+			return 1
+		}
+		if x.kind != y.kind {
+			if x.kind < y.kind {
+				return -1
+			}
+			return 1
+		}
+		if x.action != y.action {
+			if x.action < y.action {
+				return -1
+			}
+			return 1
+		}
+		if x.target != y.target {
+			if x.target < y.target {
+				return -1
+			}
+			return 1
+		}
+		if x.resultOrdinal != y.resultOrdinal {
+			if x.resultOrdinal < y.resultOrdinal {
+				return -1
+			}
+			return 1
+		}
+		if x.parameterOrdinal != y.parameterOrdinal {
+			if x.parameterOrdinal < y.parameterOrdinal {
+				return -1
+			}
+			return 1
+		}
+		if x.role != y.role {
+			if x.role < y.role {
+				return -1
+			}
+			return 1
+		}
+	}
+	if len(a) < len(b) {
+		return -1
+	}
+	if len(a) > len(b) {
+		return 1
+	}
+	return 0
+}
+
+func orderViolations(items []Violation) {
+	sort.SliceStable(items, func(i, j int) bool {
+		a, b := items[i], items[j]
+		if a.scopeOrder != b.scopeOrder {
+			return a.scopeOrder < b.scopeOrder
+		}
+		if a.fileOrder != b.fileOrder {
+			return a.fileOrder < b.fileOrder
+		}
+		if a.sourceOffset != b.sourceOffset {
+			return a.sourceOffset < b.sourceOffset
+		}
+		if a.semanticOrder != b.semanticOrder {
+			return a.semanticOrder < b.semanticOrder
+		}
+		if comparison := compareOriginKeys(a.tokenOrder, b.tokenOrder); comparison != 0 {
+			return comparison < 0
+		}
+		return a.ordinalOrder < b.ordinalOrder
+	})
+}
+
+func setDetectionScope(items []DetectedCapability, name string) {
+	order := scopeOrder(name)
+	for i := range items {
+		items[i].scopeOrder = order
+	}
+}
 
 // CapabilityString is the canonical string form of a detected capability,
 // e.g., "fs:read:*" or "net:*:*". The format matches entries in
@@ -64,6 +202,12 @@ type DetectedCapability struct {
 	// Evidence is a human-readable description of what was found,
 	// e.g., "os.ReadFile call". Included in violation messages.
 	Evidence string
+
+	// sourceOffset is the physical byte offset of the syntax event. It is
+	// deliberately private: ordering must not change the public report schema.
+	sourceOffset int
+	scopeOrder   int
+	orderToken   []findingOriginKey
 }
 
 // BannedConstruct records a detected restricted code pattern. The Go analyzer
@@ -83,7 +227,9 @@ type BannedConstruct struct {
 
 	// Kind identifies the banned construct, e.g., "unsafe.Pointer",
 	// `import "C"`, "reflect.Value.Call", "go:linkname".
-	Kind string
+	Kind         string
+	sourceOffset int
+	scopeOrder   int
 }
 
 // Violation is a single reportable issue. The CLI iterates violations and
@@ -100,7 +246,13 @@ type Violation struct {
 
 	// Message is the full human-readable line, e.g.:
 	//   "lexer.go:42: [CAP001] undeclared capability: fs:read:* (os.ReadFile call)"
-	Message string
+	Message       string
+	scopeOrder    int
+	fileOrder     string
+	sourceOffset  int
+	semanticOrder string
+	tokenOrder    []findingOriginKey
+	ordinalOrder  int
 }
 
 // Format returns the violation as a printable string. Identical to Message
@@ -157,7 +309,12 @@ func (r *AnalysisResult) Passed() bool {
 // The fix instruction is embedded so developers can act immediately.
 func newViolationCAP001(d DetectedCapability) Violation {
 	return Violation{
-		Code: "CAP001",
+		Code:          "CAP001",
+		scopeOrder:    d.scopeOrder,
+		fileOrder:     normalizedFindingPath(d.File),
+		sourceOffset:  d.sourceOffset,
+		semanticOrder: "CAP001/" + string(d.Capability) + "/" + d.Evidence,
+		tokenOrder:    d.orderToken,
 		Message: fmt.Sprintf(
 			"%s:%d: [CAP001] undeclared capability: %s (%s) — add to required_capabilities.json and regenerate gen_capabilities.go",
 			d.File, d.Line, d.Capability, d.Evidence,
@@ -182,7 +339,11 @@ func newViolationCAP002Hint(b BannedConstruct, hint string) Violation {
 		message += " — " + hint
 	}
 	return Violation{
-		Code:    "CAP002",
-		Message: message,
+		Code:          "CAP002",
+		Message:       message,
+		scopeOrder:    b.scopeOrder,
+		fileOrder:     normalizedFindingPath(b.File),
+		sourceOffset:  b.sourceOffset,
+		semanticOrder: "CAP002/" + b.Construct + "/" + b.Kind,
 	}
 }

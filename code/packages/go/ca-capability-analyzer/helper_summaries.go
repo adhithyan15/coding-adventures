@@ -280,7 +280,7 @@ func analyzeDirectHelperSummaries(scope string, files map[string]*ast.File, info
 			call, isCallee := parent.(*ast.CallExpr)
 			if !isCallee || call.Fun != ident || hasGenericInstance(info, ident) {
 				function.validUses = false
-				function.coarseUses = append(function.coarseUses, DetectedCapability{File: name, Line: fset.Position(ident.Pos()).Line, Capability: "net:*:*", Evidence: "private network helper function value remains coarse"})
+				function.coarseUses = append(function.coarseUses, DetectedCapability{File: name, Line: fset.Position(ident.Pos()).Line, Capability: "net:*:*", Evidence: "private network helper function value remains coarse", sourceOffset: physicalSourceOffset(fset, ident.Pos())})
 				return true
 			}
 			callPosition := fset.Position(call.Pos())
@@ -904,7 +904,7 @@ func crossScopeHelperUses(prod, tests *sourceScope, contexts []netTypedContext) 
 					if !direct {
 						evidence = "production-private helper function value from internal tests remains coarse"
 					}
-					findings = append(findings, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: evidence})
+					findings = append(findings, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: evidence, sourceOffset: physicalSourceOffset(tests.fset, ident.Pos())})
 				}
 				return true
 			})

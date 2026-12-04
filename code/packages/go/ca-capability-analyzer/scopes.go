@@ -398,7 +398,11 @@ func analyzeSourceScope(dir, identity, scopeName string, scope *sourceScope, bun
 		if isGeneratedCapabilityFile(file) {
 			continue
 		}
-		result.Banned = append(result.Banned, DetectBanned(scope.fset, parsed, file)...)
+		banned := DetectBanned(scope.fset, parsed, file)
+		for i := range banned {
+			banned[i].scopeOrder = scopeOrder(scopeName)
+		}
+		result.Banned = append(result.Banned, banned...)
 	}
 	if packageHasNetImports {
 		if bundle == nil {
@@ -408,8 +412,10 @@ func analyzeSourceScope(dir, identity, scopeName string, scope *sourceScope, bun
 		}
 	}
 	result.Detected = append(result.Detected, scope.extraDetections...)
+	setDetectionScope(result.Detected, scopeName)
 	result.Errors = append(result.Errors, scope.analysisErrors...)
 	result.Detected = dedupeDetections(result.Detected)
+	sortDetectedCapabilities(result.Detected)
 	for _, detection := range result.Detected {
 		if !capabilityAuthorized(manifest, detection.Capability) {
 			result.Violations = append(result.Violations, newViolationCAP001(detection))
@@ -417,6 +423,7 @@ func analyzeSourceScope(dir, identity, scopeName string, scope *sourceScope, bun
 	}
 	remainingBanned := make([]BannedConstruct, 0, len(result.Banned))
 	for _, banned := range result.Banned {
+		banned.scopeOrder = scopeOrder(scopeName)
 		allowed, hint := allowBannedConstruct(manifest, banned)
 		if !allowed {
 			remainingBanned = append(remainingBanned, banned)
@@ -424,7 +431,25 @@ func analyzeSourceScope(dir, identity, scopeName string, scope *sourceScope, bun
 		}
 	}
 	result.Banned = remainingBanned
+	sortBannedConstructs(result.Banned)
+	for i := range result.Violations {
+		result.Violations[i].scopeOrder = scopeOrder(scopeName)
+	}
+	orderViolations(result.Violations)
 	return result
+}
+
+func scopeOrder(name string) int {
+	switch name {
+	case "production":
+		return 0
+	case "tests", "internal-tests":
+		return 1
+	case "external-tests":
+		return 2
+	default:
+		return 3
+	}
 }
 
 func loadStrictScopeManifest(dir, name, identity string, optional bool) (*ManifestData, error) {
@@ -641,11 +666,52 @@ func dedupeDetections(items []DetectedCapability) []DetectedCapability {
 	seen := make(map[string]bool, len(items))
 	out := make([]DetectedCapability, 0, len(items))
 	for _, item := range items {
-		key := fmt.Sprintf("%s\x00%d\x00%s\x00%s", item.File, item.Line, item.Capability, item.Evidence)
+		key := fmt.Sprintf("%d\x00%s\x00%d\x00%s\x00%s\x00%#v", item.scopeOrder, normalizedFindingPath(item.File), item.sourceOffset, item.Capability, item.Evidence, item.orderToken)
 		if !seen[key] {
 			seen[key] = true
 			out = append(out, item)
 		}
 	}
 	return out
+}
+
+func sortDetectedCapabilities(items []DetectedCapability) {
+	sort.SliceStable(items, func(i, j int) bool {
+		a, b := items[i], items[j]
+		if a.scopeOrder != b.scopeOrder {
+			return a.scopeOrder < b.scopeOrder
+		}
+		if normalizedFindingPath(a.File) != normalizedFindingPath(b.File) {
+			return normalizedFindingPath(a.File) < normalizedFindingPath(b.File)
+		}
+		if a.sourceOffset != b.sourceOffset {
+			return a.sourceOffset < b.sourceOffset
+		}
+		if a.Capability != b.Capability {
+			return a.Capability < b.Capability
+		}
+		if a.Evidence != b.Evidence {
+			return a.Evidence < b.Evidence
+		}
+		return compareOriginKeys(a.orderToken, b.orderToken) < 0
+	})
+}
+
+func sortBannedConstructs(items []BannedConstruct) {
+	sort.SliceStable(items, func(i, j int) bool {
+		a, b := items[i], items[j]
+		if a.scopeOrder != b.scopeOrder {
+			return a.scopeOrder < b.scopeOrder
+		}
+		if normalizedFindingPath(a.File) != normalizedFindingPath(b.File) {
+			return normalizedFindingPath(a.File) < normalizedFindingPath(b.File)
+		}
+		if a.sourceOffset != b.sourceOffset {
+			return a.sourceOffset < b.sourceOffset
+		}
+		if a.Construct != b.Construct {
+			return a.Construct < b.Construct
+		}
+		return a.Kind < b.Kind
+	})
 }

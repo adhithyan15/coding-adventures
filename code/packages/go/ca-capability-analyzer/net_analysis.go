@@ -253,7 +253,14 @@ func coarseNetFinding(fset *token.FileSet, files map[string]*ast.File) []Detecte
 					break
 				}
 			}
-			out = append(out, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "unresolved net operation requires offline type exports"})
+			var offset int
+			for _, spec := range file.Imports {
+				if unquoteImportPath(spec.Path.Value) == "net" {
+					offset = physicalSourceOffset(fset, spec.Pos())
+					break
+				}
+			}
+			out = append(out, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "unresolved net operation requires offline type exports", sourceOffset: offset})
 		}
 	}
 	return out
@@ -427,6 +434,7 @@ func mayHaveNetEffect(name string) bool {
 
 type netOperation struct {
 	action   string
+	target   string
 	line     int
 	cap      CapabilityString
 	evidence string
@@ -476,14 +484,14 @@ func classifyNetOperations(scope *sourceScope, infos map[string]*types.Info) []D
 			if fn == nil {
 				if selector, ok := call.Fun.(*ast.SelectorExpr); ok && mayHaveNetEffect(selector.Sel.Name) {
 					line := scope.fset.Position(call.Pos()).Line
-					result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "unresolved network method call"})
+					result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "unresolved network method call", sourceOffset: physicalSourceOffset(scope.fset, call.Pos())})
 				}
 				return true
 			}
 			if methodExpr {
 				if fn.Pkg() != nil && fn.Pkg().Path() == "net" && !pureNetFunction(fn.Name()) && !pureNetMethod(fn.Name()) && (netOperationMethodName(fn.Name()) || knownNetHandleMethod(fn.Name())) {
 					line := scope.fset.Position(call.Pos()).Line
-					result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "net method expression has an explicit receiver and remains coarse"})
+					result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "net method expression has an explicit receiver and remains coarse", sourceOffset: physicalSourceOffset(scope.fset, call.Pos())})
 				}
 				return true
 			}
@@ -495,7 +503,8 @@ func classifyNetOperations(scope *sourceScope, infos map[string]*types.Info) []D
 			line := scope.fset.Position(call.Pos()).Line
 			if fn.Pkg() == nil || fn.Pkg().Path() != "net" {
 				if selector, ok := call.Fun.(*ast.SelectorExpr); ok && netOperationMethodName(selector.Sel.Name) {
-					result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "network-like method receiver is not statically classified"})
+					keys := findingOriginKeys(helperFlow, scope.fset, scope.name, name, call, selector.X, info, "*", "*", "receiver")
+					result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "network-like method receiver is not statically classified", sourceOffset: physicalSourceOffset(scope.fset, call.Pos()), orderToken: keys})
 				}
 				return true
 			}
@@ -505,10 +514,16 @@ func classifyNetOperations(scope *sourceScope, infos map[string]*types.Info) []D
 			}
 			if op, known := classifyNetCall(fn, receiver, call, info, origins, helperOrigin, line); known {
 				if op.cap != "" {
-					result = append(result, DetectedCapability{File: name, Line: line, Capability: op.cap, Evidence: op.evidence})
+					keys := acquisitionFindingOrderKey(helperFlow, scope.fset, scope.name, name, call, info, op)
+					result = append(result, DetectedCapability{File: name, Line: line, Capability: op.cap, Evidence: op.evidence, sourceOffset: physicalSourceOffset(scope.fset, call.Pos()), orderToken: keys})
 				}
 			} else {
-				result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "unclassified net operation"})
+				var receiverExpr ast.Expr
+				if selector, ok := call.Fun.(*ast.SelectorExpr); ok {
+					receiverExpr = selector.X
+				}
+				keys := findingOriginKeys(helperFlow, scope.fset, scope.name, name, call, receiverExpr, info, "*", "*", "receiver")
+				result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "unclassified net operation", sourceOffset: physicalSourceOffset(scope.fset, call.Pos()), orderToken: keys})
 			}
 			return true
 		})
@@ -539,7 +554,7 @@ func classifyNetOperations(scope *sourceScope, infos map[string]*types.Info) []D
 				return true
 			}
 			line := scope.fset.Position(sel.Pos()).Line
-			result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "net operation used as a function value"})
+			result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "net operation used as a function value", sourceOffset: physicalSourceOffset(scope.fset, sel.Pos())})
 			return true
 		})
 		// Dot-imported net functions have no SelectorExpr. A function value
@@ -554,7 +569,7 @@ func classifyNetOperations(scope *sourceScope, infos map[string]*types.Info) []D
 				return true
 			}
 			line := scope.fset.Position(ident.Pos()).Line
-			result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "net operation used as a function value"})
+			result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "net operation used as a function value", sourceOffset: physicalSourceOffset(scope.fset, ident.Pos())})
 			return true
 		})
 		// Unresolved I/O on typed network handles remains coarse. Acquired
@@ -586,7 +601,8 @@ func classifyNetOperations(scope *sourceScope, infos map[string]*types.Info) []D
 			}
 			if knownNetHandleMethod(method) {
 				line := scope.fset.Position(call.Pos()).Line
-				result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "network handle has unresolved origin or operation"})
+				keys := findingOriginKeys(helperFlow, scope.fset, scope.name, name, call, selector.X, info, method, "*", "receiver")
+				result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "network handle has unresolved origin or operation", sourceOffset: physicalSourceOffset(scope.fset, call.Pos()), orderToken: keys})
 			}
 			return true
 		})
@@ -609,12 +625,45 @@ func classifyNetOperations(scope *sourceScope, infos map[string]*types.Info) []D
 					continue
 				}
 				line := scope.fset.Position(arg.Pos()).Line
-				result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "network handle escapes to an unclassified call"})
+				result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "network handle escapes to an unclassified call", sourceOffset: physicalSourceOffset(scope.fset, call.Pos())})
 			}
 			return true
 		})
 	}
 	return result
+}
+
+func acquisitionFindingOrderKey(flow *helperOriginFlow, fset *token.FileSet, scope, file string, call *ast.CallExpr, info *types.Info, op netOperation) []findingOriginKey {
+	if token, ok := acquisitionTokenForCall(scope, file, call, info, fset); ok {
+		return []findingOriginKey{{present: true, scope: token.scope, file: normalizedFindingPath(token.file), offset: token.offset, kind: token.kind, action: token.action, target: token.target, resultOrdinal: token.resultOrdinal, parameterOrdinal: -1, role: "acquisition"}}
+	}
+	return []findingOriginKey{{present: true, scope: scope, file: normalizedFindingPath(file), offset: physicalSourceOffset(fset, call.Pos()), kind: "net-operation", action: op.action, target: op.target, resultOrdinal: -1, parameterOrdinal: -1, role: "operation"}}
+}
+
+func findingOriginKeys(flow *helperOriginFlow, fset *token.FileSet, scope, file string, call *ast.CallExpr, receiver ast.Expr, info *types.Info, action, target, role string) []findingOriginKey {
+	if flow != nil && receiver != nil && isNetHandleType(info.TypeOf(receiver)) {
+		tokens := sortedAcquisitionTokens(flow.tokensForExpr(receiver, info, scope, file))
+		if len(tokens) != 0 {
+			keys := make([]findingOriginKey, 0, len(tokens))
+			useOffset := physicalSourceOffset(fset, receiver.Pos())
+			for _, token := range tokens {
+				key := findingOriginKey{present: true, scope: token.scope, file: normalizedFindingPath(token.file), offset: token.offset, kind: token.kind, action: token.action, target: token.target, resultOrdinal: token.resultOrdinal, parameterOrdinal: -1, role: role}
+				for _, fact := range flow.facts {
+					if fact.Token == token && fact.Use.file == file && fact.Use.offset == useOffset {
+						key.parameterOrdinal = fact.ParameterOrdinal
+						key.resultOrdinal = fact.ResultOrdinal
+						break
+					}
+				}
+				keys = append(keys, key)
+			}
+			return keys
+		}
+	}
+	if call == nil {
+		return nil
+	}
+	return []findingOriginKey{{present: true, scope: scope, file: normalizedFindingPath(file), offset: physicalSourceOffset(fset, call.Pos()), kind: "net-operation", action: action, target: target, resultOrdinal: -1, parameterOrdinal: -1, role: role}}
 }
 
 func originForTokenSet(tokens helperTokenSet, unknown bool) (handleOrigin, bool) {
@@ -754,7 +803,7 @@ func networkOperation(action string, call *ast.CallExpr, info *types.Info, line 
 	}
 	target := host + ":" + port
 	capability := CapabilityString("net:" + action + ":" + target)
-	return netOperation{action: action, line: line, cap: capability, evidence: "net." + name + " " + action + " call"}, true
+	return netOperation{action: action, target: target, line: line, cap: capability, evidence: "net." + name + " " + action + " call"}, true
 }
 
 func staticAddressParts(expr ast.Expr, info *types.Info) (string, string, bool) {
@@ -809,7 +858,7 @@ func dnsOperation(call *ast.CallExpr, info *types.Info, line int, name string, m
 	if !ok {
 		host = "*"
 	}
-	return netOperation{action: "dns", line: line, cap: CapabilityString("net:dns:" + host), evidence: "net." + name + " DNS lookup"}, true
+	return netOperation{action: "dns", target: host, line: line, cap: CapabilityString("net:dns:" + host), evidence: "net." + name + " DNS lookup"}, true
 }
 
 func stringConstant(expr ast.Expr, info *types.Info) (string, bool) {
