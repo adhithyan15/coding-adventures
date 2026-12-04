@@ -4,11 +4,12 @@ category: BUILD files & dependency management
 
 # A downstream BUILD that runs a dependency's tests must provide its test helper paths
 
-The neural-network BUILD runs the multi-directed-graph test suite as a separate
-command. After that suite adopted `python/test-bootstrap`, the graph package's
-own BUILD supplied the helper source directory, but the neural-network command
-still ran from the graph directory without it. CI therefore failed while
-collecting the graph tests, even though the graph package's own build passed.
+The neural-network and neural-graph-vm BUILD files each run the
+multi-directed-graph test suite as a separate command. After that suite adopted
+`python/test-bootstrap`, the graph package's own BUILD supplied the helper
+source directory, but these downstream commands still ran from the graph
+directory without it. CI therefore failed while collecting graph tests, even
+though the graph package's own build passed.
 
 Each caller that reruns another package's tests must provide the test suite's
 direct helper paths in that command's environment and declare a local BUILD
