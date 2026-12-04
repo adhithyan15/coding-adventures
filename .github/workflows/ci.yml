@@ -4290,16 +4290,30 @@ jobs:
           $relativePath = '.cargo/config.toml'
           $directoryExists = Test-Path -LiteralPath '.cargo' -PathType Container
           $fileExists = Test-Path -LiteralPath $relativePath -PathType Leaf
-          $headBlob = [string]((& git rev-parse --verify "HEAD:$relativePath" 2>$null | Out-String).Trim())
-          $headIdentityValid = $headBlob -match '^(?:[0-9a-f]{40}|[0-9a-f]{64})$'
+          $headOutput = @(& git rev-parse --verify "HEAD:$relativePath" 2>$null)
+          $headExitCode = $LASTEXITCODE
+          $headBlob = [string]($headOutput -join "`n").Trim()
+          $headIdentityValid = $headExitCode -eq 0 -and $headBlob -match '^(?:[0-9a-f]{40}|[0-9a-f]{64})$'
           if (-not $headIdentityValid) { $headBlob = 'unavailable' }
-          $indexLine = [string]((& git ls-files -t -- $relativePath 2>$null | Select-Object -First 1))
-          $indexTag = if ($indexLine -match '^([HSMRCK?!])\s+\.cargo/config\.toml$') { $Matches[1] } elseif ($indexLine) { 'malformed' } else { 'missing' }
+          $indexOutput = @(& git ls-files -t -- $relativePath 2>$null)
+          $indexExitCode = $LASTEXITCODE
+          $indexTag = 'unavailable'
+          if ($indexExitCode -eq 0) {
+            if ($indexOutput.Count -eq 0) {
+              $indexTag = 'missing'
+            } elseif ($indexOutput.Count -eq 1 -and ([string]$indexOutput[0]) -match '^([HSMRCK?!])\s+\.cargo/config\.toml$') {
+              $indexTag = $Matches[1]
+            } else {
+              $indexTag = 'malformed'
+            }
+          }
           $worktreeBlob = 'missing'
           $worktreeIdentityValid = $false
           if ($fileExists) {
-            $worktreeBlob = [string]((& git hash-object --path=$relativePath -- $relativePath 2>$null | Out-String).Trim())
-            $worktreeIdentityValid = $worktreeBlob -match '^(?:[0-9a-f]{40}|[0-9a-f]{64})$'
+            $worktreeOutput = @(& git hash-object --path=$relativePath -- $relativePath 2>$null)
+            $worktreeExitCode = $LASTEXITCODE
+            $worktreeBlob = [string]($worktreeOutput -join "`n").Trim()
+            $worktreeIdentityValid = $worktreeExitCode -eq 0 -and $worktreeBlob -match '^(?:[0-9a-f]{40}|[0-9a-f]{64})$'
             if (-not $worktreeIdentityValid) { $worktreeBlob = 'unavailable' }
           }
           Write-Host "checkout identity phase=after-checkout directory=$directoryExists file=$fileExists head_blob=$headBlob index_tag=$indexTag normalized_worktree_blob=$worktreeBlob"
@@ -5555,16 +5569,30 @@ jobs:
           $relativePath = '.cargo/config.toml'
           $directoryExists = Test-Path -LiteralPath '.cargo' -PathType Container
           $fileExists = Test-Path -LiteralPath $relativePath -PathType Leaf
-          $headBlob = [string]((& git rev-parse --verify "HEAD:$relativePath" 2>$null | Out-String).Trim())
-          $headIdentityValid = $headBlob -match '^(?:[0-9a-f]{40}|[0-9a-f]{64})$'
+          $headOutput = @(& git rev-parse --verify "HEAD:$relativePath" 2>$null)
+          $headExitCode = $LASTEXITCODE
+          $headBlob = [string]($headOutput -join "`n").Trim()
+          $headIdentityValid = $headExitCode -eq 0 -and $headBlob -match '^(?:[0-9a-f]{40}|[0-9a-f]{64})$'
           if (-not $headIdentityValid) { $headBlob = 'unavailable' }
-          $indexLine = [string]((& git ls-files -t -- $relativePath 2>$null | Select-Object -First 1))
-          $indexTag = if ($indexLine -match '^([HSMRCK?!])\s+\.cargo/config\.toml$') { $Matches[1] } elseif ($indexLine) { 'malformed' } else { 'missing' }
+          $indexOutput = @(& git ls-files -t -- $relativePath 2>$null)
+          $indexExitCode = $LASTEXITCODE
+          $indexTag = 'unavailable'
+          if ($indexExitCode -eq 0) {
+            if ($indexOutput.Count -eq 0) {
+              $indexTag = 'missing'
+            } elseif ($indexOutput.Count -eq 1 -and ([string]$indexOutput[0]) -match '^([HSMRCK?!])\s+\.cargo/config\.toml$') {
+              $indexTag = $Matches[1]
+            } else {
+              $indexTag = 'malformed'
+            }
+          }
           $worktreeBlob = 'missing'
           $worktreeIdentityValid = $false
           if ($fileExists) {
-            $worktreeBlob = [string]((& git hash-object --path=$relativePath -- $relativePath 2>$null | Out-String).Trim())
-            $worktreeIdentityValid = $worktreeBlob -match '^(?:[0-9a-f]{40}|[0-9a-f]{64})$'
+            $worktreeOutput = @(& git hash-object --path=$relativePath -- $relativePath 2>$null)
+            $worktreeExitCode = $LASTEXITCODE
+            $worktreeBlob = [string]($worktreeOutput -join "`n").Trim()
+            $worktreeIdentityValid = $worktreeExitCode -eq 0 -and $worktreeBlob -match '^(?:[0-9a-f]{40}|[0-9a-f]{64})$'
             if (-not $worktreeIdentityValid) { $worktreeBlob = 'unavailable' }
           }
           Write-Host "checkout identity phase=after-platform-setup directory=$directoryExists file=$fileExists head_blob=$headBlob index_tag=$indexTag normalized_worktree_blob=$worktreeBlob"
@@ -6726,16 +6754,30 @@ jobs:
           $relativePath = '.cargo/config.toml'
           $directoryExists = Test-Path -LiteralPath '.cargo' -PathType Container
           $fileExists = Test-Path -LiteralPath $relativePath -PathType Leaf
-          $headBlob = [string]((& git rev-parse --verify "HEAD:$relativePath" 2>$null | Out-String).Trim())
-          $headIdentityValid = $headBlob -match '^(?:[0-9a-f]{40}|[0-9a-f]{64})$'
+          $headOutput = @(& git rev-parse --verify "HEAD:$relativePath" 2>$null)
+          $headExitCode = $LASTEXITCODE
+          $headBlob = [string]($headOutput -join "`n").Trim()
+          $headIdentityValid = $headExitCode -eq 0 -and $headBlob -match '^(?:[0-9a-f]{40}|[0-9a-f]{64})$'
           if (-not $headIdentityValid) { $headBlob = 'unavailable' }
-          $indexLine = [string]((& git ls-files -t -- $relativePath 2>$null | Select-Object -First 1))
-          $indexTag = if ($indexLine -match '^([HSMRCK?!])\s+\.cargo/config\.toml$') { $Matches[1] } elseif ($indexLine) { 'malformed' } else { 'missing' }
+          $indexOutput = @(& git ls-files -t -- $relativePath 2>$null)
+          $indexExitCode = $LASTEXITCODE
+          $indexTag = 'unavailable'
+          if ($indexExitCode -eq 0) {
+            if ($indexOutput.Count -eq 0) {
+              $indexTag = 'missing'
+            } elseif ($indexOutput.Count -eq 1 -and ([string]$indexOutput[0]) -match '^([HSMRCK?!])\s+\.cargo/config\.toml$') {
+              $indexTag = $Matches[1]
+            } else {
+              $indexTag = 'malformed'
+            }
+          }
           $worktreeBlob = 'missing'
           $worktreeIdentityValid = $false
           if ($fileExists) {
-            $worktreeBlob = [string]((& git hash-object --path=$relativePath -- $relativePath 2>$null | Out-String).Trim())
-            $worktreeIdentityValid = $worktreeBlob -match '^(?:[0-9a-f]{40}|[0-9a-f]{64})$'
+            $worktreeOutput = @(& git hash-object --path=$relativePath -- $relativePath 2>$null)
+            $worktreeExitCode = $LASTEXITCODE
+            $worktreeBlob = [string]($worktreeOutput -join "`n").Trim()
+            $worktreeIdentityValid = $worktreeExitCode -eq 0 -and $worktreeBlob -match '^(?:[0-9a-f]{40}|[0-9a-f]{64})$'
             if (-not $worktreeIdentityValid) { $worktreeBlob = 'unavailable' }
           }
           Write-Host "checkout identity phase=before-general-build directory=$directoryExists file=$fileExists head_blob=$headBlob index_tag=$indexTag normalized_worktree_blob=$worktreeBlob"
