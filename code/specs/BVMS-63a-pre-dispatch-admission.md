@@ -1,6 +1,6 @@
 # BVMS-63a: Opt-in pre-dispatch admission for the local TCP board
 
-**Status:** Stage 1 API is implemented; endpoint error-path tests and exact-head qualification are in progress. This specification does not claim a server or event observer.
+**Status:** Stage 1 API and opt-in endpoint checks pass locally at f7b42cda. Whole-production-prefix LLVM line coverage is 872/940 (92.77%), below the 95% target; final review is pending. This specification does not claim a server or event observer.
 **Issue:** #20933, stage 1.
 **Base:** `origin/main` at `2ef9b56e107e70552039eb99b3faaebbc9765865`.
 
