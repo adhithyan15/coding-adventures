@@ -198,10 +198,12 @@ class CargoConfigBoundary(unittest.TestCase):
                     d174._is_windows_sysroot_lib_candidate(str(sysroot_lib), None)
                 )
 
+                original_baseline = dict(baseline)
                 messages = []
-                for candidate, expected_hint in (
-                    (str(sysroot_lib), "true"),
-                    (str(outside), "false"),
+                for candidate, expected_hint, candidate_sysroot in (
+                    (str(sysroot_lib), "true", sysroot),
+                    (str(outside), "false", sysroot),
+                    (str(outside), "false", None),
                 ):
                     actual = {
                         **baseline,
@@ -214,7 +216,7 @@ class CargoConfigBoundary(unittest.TestCase):
                             baseline,
                             actual,
                             target,
-                            sysroot=sysroot,
+                            sysroot=candidate_sysroot,
                         )
                     message = str(caught.exception)
                     messages.append(message)
@@ -232,8 +234,9 @@ class CargoConfigBoundary(unittest.TestCase):
                         self.assertNotIn(secret, message)
                 self.assertEqual(
                     [message.split(": path=", 1)[0] for message in messages],
-                    ["refused Windows LD_LIBRARY_PATH entry 1"] * 2,
+                    ["refused Windows LD_LIBRARY_PATH entry 1"] * 3,
                 )
+                self.assertEqual(baseline, original_baseline)
 
                 real_lib = sysroot / "real-lib"
                 real_lib.mkdir()
