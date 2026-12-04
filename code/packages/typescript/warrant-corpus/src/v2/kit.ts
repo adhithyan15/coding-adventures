@@ -91,7 +91,11 @@ export interface KitReport {
   readonly failed: number;
   /** The sum of the categories' `unrunnable`. */
   readonly unrunnable: number;
+  /** Exact parsed cases whose dispatch completed and matched the committed outcome. */
+  readonly executed: readonly { readonly category: string; readonly row: Readonly<Record<string, unknown>> }[];
 }
+
+export interface KitFixtureSnapshot { readonly indexBytes: Uint8Array; readonly files: ReadonlyMap<string, Uint8Array> }
 
 /** Options of {@link runKit}. */
 export interface KitOptions {
@@ -101,6 +105,8 @@ export interface KitOptions {
   readonly sequential?: boolean;
   /** Run only these categories (the others are counted as skipped); default all. */
   readonly only?: readonly string[];
+  /** One bounded immutable read of the index and category files by the conformance runner. */
+  readonly fixtureSnapshot?: KitFixtureSnapshot;
 }
 
 // ---------------------------------------------------------------------------
@@ -109,6 +115,17 @@ export interface KitOptions {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function freezeJson(value: unknown): void {
+  const stack: unknown[] = [value];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (typeof current !== "object" || current === null || Object.isFrozen(current)) continue;
+    Object.freeze(current);
+    if (Array.isArray(current)) stack.push(...current);
+    else stack.push(...Object.values(current as Record<string, unknown>));
+  }
 }
 
 /** Deep equality of two parsed JSON values (objects by key set, arrays by position). */
@@ -388,18 +405,23 @@ function requiresOf(c: Case): string[] {
 export function runKit(dir: string, options: KitOptions = {}): KitReport {
   const levels = new Set(options.levels ?? IMPLEMENTED_LEVELS);
   const sequential = options.sequential ?? true;
-  const index = parseJson(readBytes(join(dir, "index.json"), 1 << 20)) as { files: Case[]; total_cases: number };
+  const indexBytes = options.fixtureSnapshot?.indexBytes ?? readBytes(join(dir, "index.json"), 1 << 20);
+  const index = parseJson(indexBytes) as { files: Case[]; total_cases: number };
   const reports: CategoryReport[] = [];
+  const executed: { category: string; row: Readonly<Record<string, unknown>> }[] = [];
   let total = 0;
   for (const row of index.files) {
     total += row["cases"] as number;
-    const category = String(row["category"]);
-    const path = join(dir, String(row["path"]));
-    if (!existsSync(path)) throw new Error(`${category}: file missing`);
-    const bytes = readBytes(path, 64 * 1024 * 1024);
+    if (typeof row["category"] !== "string" || !/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(row["category"] as string) || row["path"] !== `${row["category"]}.json`) throw new Error(`conformance category path is not a safe canonical basename: ${String(row["category"])} / ${String(row["path"])}`);
+    const category = row["category"] as string;
+    const path = join(dir, row["path"] as string);
+    if (options.fixtureSnapshot === undefined && !existsSync(path)) throw new Error(`${category}: file missing`);
+    const bytes = options.fixtureSnapshot?.files.get(category) ?? readBytes(path, 64 * 1024 * 1024);
+    if (options.fixtureSnapshot !== undefined && !options.fixtureSnapshot.files.has(category)) throw new Error(`${category}: file missing from immutable fixture snapshot`);
     if (createHash("sha256").update(bytes).digest("hex") !== row["sha256"]) throw new Error(`${category}: sha256 moved`);
     if (!category.startsWith("v2-")) continue;
     const document = parseJson(bytes) as { cases: Case[] };
+    freezeJson(document);
     if (document.cases.length !== row["cases"]) throw new Error(`${category}: case count moved`);
     const known = (KNOWN_CATEGORIES as readonly string[]).includes(category) && (options.only === undefined || options.only.includes(category));
     const report: { run: number; skipped: number; passed: number; failed: Failure[]; unrunnable: number } = { run: 0, skipped: 0, passed: 0, failed: [], unrunnable: 0 };
@@ -422,6 +444,7 @@ export function runKit(dir: string, options: KitOptions = {}): KitReport {
       }
       if (jsonEqual(actual, c["expect"])) report.passed += 1;
       else report.failed.push({ id, note: `outcome differs (${describe(actual)})` });
+      if (jsonEqual(actual, c["expect"])) executed.push({ category, row: c });
     }
     reports.push({ category, indexed: row["cases"] as number, ...report });
   }
@@ -433,6 +456,7 @@ export function runKit(dir: string, options: KitOptions = {}): KitReport {
     skipped: reports.reduce((sum, r) => sum + r.skipped, 0),
     failed: reports.reduce((sum, r) => sum + r.failed.length, 0),
     unrunnable: reports.reduce((sum, r) => sum + r.unrunnable, 0),
+    executed,
   };
 }
 
