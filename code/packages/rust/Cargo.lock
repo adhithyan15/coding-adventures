@@ -1055,9 +1055,9 @@ dependencies = [
 name = "board-vm-browser"
 version = "0.1.0"
 dependencies = [
- "board-vm-ir",
  "board-vm-client",
  "board-vm-host",
+ "board-vm-ir",
  "board-vm-loopback",
  "board-vm-protocol",
  "board-vm-runtime",

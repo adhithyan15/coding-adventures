@@ -219,6 +219,78 @@ class ResetControlSourceTests(unittest.TestCase):
             )
             MODULE.validate_variant_source_delta(variant, mutant_variant, mutant)
 
+    def test_committed_lock_guard_rejects_semantically_equivalent_dependency_reorder(self):
+        relative = "code/packages/rust/Cargo.lock"
+        source_commit = MODULE.git_command(["rev-parse", "HEAD"]).decode("ascii").strip()
+        committed = MODULE.git_command(["show", f"{source_commit}:{relative}"])
+        git = MODULE.GIT_EXECUTABLE
+        self.assertIsNotNone(git)
+        text = committed.decode("utf-8")
+        browser_header = 'name = "board-vm-browser"\nversion = "0.1.0"\n'
+        self.assertEqual(text.count(browser_header), 1)
+        record_start = text.rfind("[[package]]", 0, text.index(browser_header))
+        record_end = text.find("[[package]]", record_start + len("[[package]]"))
+        if record_end == -1:
+            record_end = len(text)
+        record = text[record_start:record_end]
+        dependency_prefix = "dependencies = [\n"
+        dependency_start = record.index(dependency_prefix) + len(dependency_prefix)
+        dependency_end = record.index("\n]", dependency_start)
+        dependency_lines = record[dependency_start:dependency_end].splitlines()
+        self.assertGreater(len(dependency_lines), 1)
+        reordered_record = (
+            record[:dependency_start]
+            + "\n".join(sorted(dependency_lines))
+            + record[dependency_end:]
+        )
+        reordered = (
+            text[:record_start] + reordered_record + text[record_end:]
+        ).encode("utf-8")
+        self.assertNotEqual(reordered, committed)
+        before_doc = MODULE.tomllib.loads(text)
+        after_doc = MODULE.tomllib.loads(reordered.decode("utf-8"))
+        for package in before_doc["package"]:
+            package["dependencies"] = sorted(package.get("dependencies", []))
+        for package in after_doc["package"]:
+            package["dependencies"] = sorted(package.get("dependencies", []))
+        self.assertEqual(after_doc, before_doc)
+
+        with tempfile.TemporaryDirectory(prefix="reset-lock-byte-drift-") as temporary:
+            root = Path(temporary)
+            current = root / relative
+            current.parent.mkdir(parents=True)
+            current.write_bytes(committed)
+            git_env = {
+                "PATH": os.environ.get("PATH", ""),
+                "HOME": str(root),
+                "GIT_CONFIG_NOSYSTEM": "1",
+                "GIT_CONFIG_GLOBAL": os.devnull,
+                "GIT_AUTHOR_NAME": "RESET control test",
+                "GIT_AUTHOR_EMAIL": "reset-control-test@example.invalid",
+                "GIT_COMMITTER_NAME": "RESET control test",
+                "GIT_COMMITTER_EMAIL": "reset-control-test@example.invalid",
+            }
+            subprocess.run([git, "init", "--quiet"], cwd=root, check=True, env=git_env)
+            subprocess.run([git, "add", relative], cwd=root, check=True, env=git_env)
+            subprocess.run(
+                [git, "commit", "--quiet", "-m", "pin lock bytes"],
+                cwd=root,
+                check=True,
+                env=git_env,
+            )
+            isolated_commit = subprocess.check_output(
+                [git, "rev-parse", "HEAD"], cwd=root, text=True, env=git_env
+            ).strip()
+            with patch.object(MODULE, "REPOSITORY_ROOT", root), patch.object(
+                MODULE, "SOURCE_COMMIT", isolated_commit
+            ), patch.object(MODULE, "GIT_EXECUTABLE", git):
+                self.assertEqual(MODULE.committed_file_bytes(relative), committed)
+                current.write_bytes(reordered)
+                with self.assertRaisesRegex(
+                    RuntimeError, "selected source file differs from its committed Git blob"
+                ):
+                    MODULE.committed_file_bytes(relative)
+
     def test_cargo_config_context_rejects_undeclared_ancestor_sources(self):
         with tempfile.TemporaryDirectory(prefix="reset-config-context-") as temporary:
             root = Path(temporary)
