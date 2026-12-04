@@ -47,3 +47,27 @@ The first extraction PR changes `ci.yml` and the gate registry, so existing
 global workflow-change behavior still selects every gate once. The narrower
 selection applies after that version lands, when a later change touches only
 `.github/workflows/kiln-sandbox.yml`.
+
+## Generic Linux Go build prerequisites
+
+The ordinary `build` matrix also runs Kiln's actual native build/check fixture
+through its package BUILD. Before any selected Go package tests, its ephemeral
+Linux runner must have the same unprivileged-user-namespace prerequisite as the
+dedicated sandbox lanes. Immediately after Go setup, a step guarded by both
+`runner.os == 'Linux'` and `needs.detect.outputs.needs_go == 'true'` sets
+`kernel.apparmor_restrict_unprivileged_userns=0` when that kernel knob exists.
+A failed update fails the step; it must not be suppressed. A kernel without
+that AppArmor knob needs no corresponding update.
+
+The Go selection condition also covers dependency-triggered Kiln builds and
+forced full builds; it must not depend only on an edit to Kiln's own paths.
+The common matrix setup precedes ordinary PR, PR-shard and scheduled/full
+package execution. The independently conditioned Forme setup remains intact.
+
+This is hosted-runner preparation, with a host-wide effect for the remainder
+of that selected ephemeral Linux job. It does not change sandbox policy,
+spawn/refusal classification, positive terminal acknowledgement, residue
+preservation, cleanup, test assertions or required gates. Both dedicated
+Ubuntu sandbox lanes retain strict non-skipped native fixture validation.
+Workflow checks must reject a missing prerequisite, a weakened platform/Go
+condition, suppressed setup errors, or placement after package execution.
