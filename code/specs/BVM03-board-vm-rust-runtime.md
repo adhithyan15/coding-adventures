@@ -307,11 +307,12 @@ the small private helper boundary, but do not use private-state tests as the
 only runtime evidence. These finite tests do not establish behavior after
 arbitrary external copies or eliminate the documented 8-bit wrap limit.
 
-Because the generation field is eight bits, that protection does not establish
-identity across an unbounded number of slot reuses. `RESET_VM` clears the VM
-stack and advances generations once for the cleanup attempt, but residual stack
-aliases across repeated explicit close/reopen cycles require a separate
-lifecycle guarantee.
+Because the generation field is eight bits, numeric handle values do not have
+global identity across unbounded slot reuse, especially for copies retained
+outside the active runtime. The close rule above revokes active VM-stack aliases
+on each successful typed close; it does not make generation values globally
+unique. `RESET_VM` clears the VM stack and advances generations once for the
+cleanup attempt.
 
 When a program ends:
 
