@@ -456,9 +456,7 @@ class DirectRustcWindowsLinker(unittest.TestCase):
             gen.subprocess,
             "run",
             return_value=mock.Mock(
-                stdout="aarch64-pc-windows-msvc\nC:\\toolchain\\sysroot\n",
-                stderr="",
-                returncode=0,
+                stdout=b"aarch64-pc-windows-msvc\nC:\\toolchain\\sysroot\n",
             ),
         ) as run:
             self.assertEqual(gen._rustc_linker_args("rustc", windows=True), [])
@@ -466,10 +464,14 @@ class DirectRustcWindowsLinker(unittest.TestCase):
             run.call_args.args[0],
             ["rustc", "--print", "host-tuple", "--print", "sysroot"],
         )
+        self.assertIs(run.call_args.kwargs["stdout"], gen.subprocess.PIPE)
+        self.assertIs(run.call_args.kwargs["stderr"], gen.subprocess.DEVNULL)
+        self.assertNotIn("text", run.call_args.kwargs)
 
     def test_x64_msvc_uses_only_the_selected_toolchains_linker(self):
         with tempfile.TemporaryDirectory() as tmp:
-            sysroot = Path(tmp)
+            sysroot = Path(tmp) / "sysroot-é"
+            sysroot.mkdir()
             linker = (
                 sysroot
                 / "lib"
@@ -480,32 +482,32 @@ class DirectRustcWindowsLinker(unittest.TestCase):
             )
             linker.parent.mkdir(parents=True)
             linker.write_bytes(b"test linker placeholder")
-            output = f"{gen.WINDOWS_X64_MSVC_HOST}\n{sysroot}\n"
+            output = f"{gen.WINDOWS_X64_MSVC_HOST}\n{sysroot}\n".encode()
             with mock.patch.object(
                 gen.subprocess,
                 "run",
-                return_value=mock.Mock(stdout=output, stderr="", returncode=0),
+                return_value=mock.Mock(stdout=output),
             ) as run:
                 args = gen._rustc_linker_args("selected-rustc", windows=True)
             self.assertEqual(args, ["-C", f"linker={linker.resolve()}"])
             self.assertEqual(
                 run.call_args.kwargs["timeout"], gen.RUSTC_INFO_TIMEOUT_SECONDS
             )
-            self.assertFalse(run.call_args.kwargs["check"])
+            self.assertTrue(run.call_args.kwargs["check"])
 
     def test_malformed_query_fails_closed(self):
         for output in (
-            "",
-            "x86_64-pc-windows-msvc\n",
-            "x86_64-pc-windows-msvc\nrelative-sysroot\n",
-            "x86_64-pc-windows-msvc\n/tmp/root\nextra\n",
+            b"",
+            b"x86_64-pc-windows-msvc\n",
+            b"x86_64-pc-windows-msvc\nrelative-sysroot\n",
+            b"x86_64-pc-windows-msvc\n/tmp/root\nextra\n",
         ):
             with (
                 self.subTest(output=output),
                 mock.patch.object(
                     gen.subprocess,
                     "run",
-                    return_value=mock.Mock(stdout=output, stderr="", returncode=0),
+                    return_value=mock.Mock(stdout=output),
                 ),
                 self.assertRaises(gen.GateFailure),
             ):
@@ -516,9 +518,7 @@ class DirectRustcWindowsLinker(unittest.TestCase):
                 gen.subprocess,
                 "run",
                 return_value=mock.Mock(
-                    stdout="x" * (gen.MAX_RUSTC_INFO_CHARS + 1),
-                    stderr="",
-                    returncode=0,
+                    stdout=b"x" * (gen.MAX_RUSTC_INFO_BYTES + 1),
                 ),
             ),
             self.assertRaisesRegex(gen.GateFailure, "exceeded its bound"),
@@ -529,11 +529,19 @@ class DirectRustcWindowsLinker(unittest.TestCase):
             mock.patch.object(
                 gen.subprocess,
                 "run",
-                return_value=mock.Mock(
-                    stdout="", stderr="unsupported print request", returncode=1
-                ),
+                side_effect=gen.subprocess.CalledProcessError(1, "rustc"),
             ),
-            self.assertRaisesRegex(gen.GateFailure, "unsupported print request"),
+            self.assertRaisesRegex(gen.GateFailure, "could not query"),
+        ):
+            gen._rustc_linker_args("rustc", windows=True)
+
+        with (
+            mock.patch.object(
+                gen.subprocess,
+                "run",
+                return_value=mock.Mock(stdout=b"\xff\xfe"),
+            ),
+            self.assertRaisesRegex(gen.GateFailure, "non-UTF-8"),
         ):
             gen._rustc_linker_args("rustc", windows=True)
 
@@ -554,7 +562,7 @@ class DirectRustcWindowsLinker(unittest.TestCase):
             with mock.patch.object(
                 gen.subprocess,
                 "run",
-                return_value=mock.Mock(stdout=output, stderr="", returncode=0),
+                return_value=mock.Mock(stdout=output.encode("utf-8")),
             ):
                 with self.assertRaisesRegex(gen.GateFailure, "unavailable"):
                     gen._rustc_linker_args("rustc", windows=True)

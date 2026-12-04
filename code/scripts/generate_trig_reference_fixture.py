@@ -864,7 +864,7 @@ class GateFailure(Exception):
 
 WINDOWS_X64_MSVC_HOST = "x86_64-pc-windows-msvc"
 RUSTC_INFO_TIMEOUT_SECONDS = 10
-MAX_RUSTC_INFO_CHARS = 4096
+MAX_RUSTC_INFO_BYTES = 4096
 
 
 def _rustc_linker_args(rustc: str, *, windows: bool | None = None) -> list[str]:
@@ -883,26 +883,22 @@ def _rustc_linker_args(rustc: str, *, windows: bool | None = None) -> list[str]:
     try:
         result = subprocess.run(
             [rustc, "--print", "host-tuple", "--print", "sysroot"],
-            check=False,
-            capture_output=True,
-            text=True,
+            check=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
             timeout=RUSTC_INFO_TIMEOUT_SECONDS,
         )
-    except (OSError, subprocess.TimeoutExpired) as exc:
+    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
         raise GateFailure(
             f"could not query selected rustc host and sysroot: {exc}"
         ) from exc
 
-    stdout = result.stdout[:MAX_RUSTC_INFO_CHARS]
-    stderr = result.stderr[:MAX_RUSTC_INFO_CHARS]
-    if (
-        len(result.stdout) > MAX_RUSTC_INFO_CHARS
-        or len(result.stderr) > MAX_RUSTC_INFO_CHARS
-    ):
+    if len(result.stdout) > MAX_RUSTC_INFO_BYTES:
         raise GateFailure("selected rustc host/sysroot query output exceeded its bound")
-    if result.returncode != 0:
-        detail = stderr.strip() or "no diagnostic"
-        raise GateFailure(f"selected rustc host/sysroot query failed: {detail}")
+    try:
+        stdout = result.stdout.decode("utf-8", errors="strict")
+    except UnicodeDecodeError as exc:
+        raise GateFailure("selected rustc returned non-UTF-8 host/sysroot output") from exc
     lines = stdout.splitlines()
     if len(lines) != 2 or not all(line and line == line.strip() for line in lines):
         raise GateFailure("selected rustc returned malformed host/sysroot query output")
