@@ -199,3 +199,42 @@ def test_context_uses_exact_boolean_integer_and_depth_types(binding_cases):
     too_deep["unused"] = nested
     with pytest.raises(BindingArgumentError):
         validate_v2_binding(raw, too_deep, case["host"])
+
+
+def test_line_phase_argument_forms_precede_model_missing_directive(binding_cases):
+    case = next(
+        case for case in binding_cases if case["id"] == "v2-binding/accept-ct-compare"
+    )
+    raw = bytes.fromhex(case["binding_hex"])
+    missing_levels = raw.replace(b"levels ir.core\n", b"", 1)
+    invalid_depth = missing_levels.replace(b"depth slim\n", b"depth bogus\n", 1)
+    with pytest.raises(BindingInvalid) as raised:
+        validate_v2_binding(invalid_depth, case["corpus"], case["host"])
+    assert raised.value.reason == "bad-value"
+
+    malformed_values = raw.replace(
+        b"values Bool=bool Bytes=bytes Nat=int U64=int\n",
+        b"values Bytes\n",
+        1,
+    ).replace(b"depth slim\n", b"", 1)
+    with pytest.raises(BindingInvalid) as raised:
+        validate_v2_binding(malformed_values, case["corpus"], case["host"])
+    assert raised.value.reason == "syntax"
+
+
+def test_direct_context_rejects_lone_surrogates_even_in_unused_host_data(
+    binding_cases,
+):
+    case = next(
+        case for case in binding_cases if case["id"] == "v2-binding/accept-ct-compare"
+    )
+    host = copy.deepcopy(case["host"])
+    host["exports"].append("\ud800")
+    raw = bytes.fromhex(case["binding_hex"])
+    with pytest.raises(BindingArgumentError):
+        validate_v2_binding(raw, case["corpus"], host)
+
+    bad_key_host = copy.deepcopy(case["host"])
+    bad_key_host["values"]["\ud800"] = []
+    with pytest.raises(BindingArgumentError):
+        validate_v2_binding(raw, case["corpus"], bad_key_host)

@@ -116,7 +116,12 @@ def _snapshot(value: object) -> object:
         if item is None or type(item) is bool:
             return item
         if type(item) is str:
-            budget["text"] += len(item)
+            try:
+                item.encode("utf-8", errors="strict")
+                text_units = len(item.encode("utf-16-le")) // 2
+            except UnicodeEncodeError:
+                _argument()
+            budget["text"] += text_units
             if budget["text"] > MAX_CONTEXT_TEXT:
                 _argument()
             return item
@@ -141,7 +146,12 @@ def _snapshot(value: object) -> object:
             for key, child in item.items():
                 if type(key) is not str:
                     _argument()
-                budget["text"] += len(key)
+                try:
+                    key.encode("utf-8", errors="strict")
+                    key_units = len(key.encode("utf-16-le")) // 2
+                except UnicodeEncodeError:
+                    _argument()
+                budget["text"] += key_units
                 if budget["text"] > MAX_CONTEXT_TEXT:
                     _argument()
                 copied[key] = visit(child, depth + 1)
@@ -293,6 +303,46 @@ def _tokens(line: str, directive: str) -> list[str] | tuple[list[str], dict[str,
     return parts[1:]
 
 
+def _validate_single_line_form(directive: str, argument: str) -> None:
+    """Check R79 argument syntax during the line phase, before missing fields."""
+    if directive == "lane" and LANE.fullmatch(argument) is None:
+        _invalid("bad-value")
+    if directive == "package":
+        lane_part, separator, package_part = argument.partition("/")
+        if (
+            not separator
+            or LANE.fullmatch(lane_part) is None
+            or PACKAGE.fullmatch(package_part) is None
+        ):
+            _invalid("bad-value")
+    if directive == "module" and NAME.fullmatch(argument) is None:
+        _invalid("bad-value")
+    if directive == "source" and (
+        argument.startswith("/")
+        or "\\" in argument
+        or ":" in argument
+        or any(part in {"", ".."} for part in argument.split("/"))
+    ):
+        _invalid("bad-value")
+    if directive == "seed":
+        _parse_seed(argument)
+    if directive == "depth" and argument not in {"full", "slim"}:
+        _invalid("bad-value")
+    if directive == "levels":
+        levels = _comma(argument, "syntax")
+        if len(set(levels)) != len(levels):
+            _invalid("bad-value")
+
+
+def _validate_values_line_form(args: list[str]) -> None:
+    if not args:
+        _invalid("syntax")
+    for token in args:
+        name, separator, representation = token.partition("=")
+        if not separator or not name or not representation:
+            _invalid("syntax")
+
+
 def _parse_lines(
     text: str,
 ) -> tuple[dict[str, str], list[list[str]], list[tuple[str, dict[str, str]]]]:
@@ -315,11 +365,11 @@ def _parse_lines(
                 _invalid("syntax")
             if first in singles:
                 _invalid("duplicate-directive")
+            _validate_single_line_form(first, args[0])
             singles[first] = args[0]
         elif first == "values":
             args = _tokens(line, first)
-            if len(args) < 1:
-                _invalid("syntax")
+            _validate_values_line_form(args)
             if values:
                 _invalid("duplicate-directive")
             values.append(args)
