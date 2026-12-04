@@ -352,6 +352,15 @@ four exact optional paths for add, modify, and delete change routing in the
 live build, saved plans, and exported Kiln input routes, without adding them to
 the rootless required-input list returned for a package name.
 
+Export the four names beside the eight required files in the existing
+`kiln-legacy-graph/1` `repo_inputs` field; do not add a field or change the
+schema. The v1 planner treats a listed path as a file when present, as a tree
+when the path is a directory, and as the stable empty-tree digest when it is
+absent. The build-tool's rootless `repositoryInputsForPackage(name)` remains
+the eight mandatory files; the actual root-aware package hash adds present
+optional files only. Change routing must also match tracked descendants below
+each refusal path so a directory replacement is selected before cache reuse.
+
 In the real root-aware package hash dispatcher (`hashPackageWithRepositoryInputs`
 in `main.go`), append only currently present optional refusal inputs for the
 BLE package. A path is optional only when its leaf is genuinely absent. Bound
