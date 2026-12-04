@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from io import StringIO
 
-import pytest
 
 from build_tool.executor import BuildResult
 from build_tool.reporter import _format_duration, format_report, print_report

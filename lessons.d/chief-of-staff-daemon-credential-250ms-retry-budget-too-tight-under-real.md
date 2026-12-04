@@ -1,3 +1,7 @@
+---
+category: Testing & coverage
+---
+
 # `chief-of-staff-daemon-credential`: 250ms retry budget too tight under real CI contention (ubuntu-latest, non-root)
 
 `concurrent_creators_converge_without_overwrite` spawns 8 threads that all race

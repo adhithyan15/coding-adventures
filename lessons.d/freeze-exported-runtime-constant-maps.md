@@ -1,3 +1,7 @@
+---
+category: TypeScript / JavaScript
+---
+
 # Freeze exported runtime constant maps
 
 TypeScript's `as const` is compile-time only; it does not stop JavaScript callers
