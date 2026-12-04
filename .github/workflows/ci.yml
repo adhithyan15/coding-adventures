@@ -4320,6 +4320,18 @@ jobs:
           # 60s+ on macOS and Windows.
           cache-dependency-path: ${{ needs.detect.outputs.needs_go == 'true' && 'code/**/go.sum' || 'code/programs/go/build-tool/go.sum' }}
 
+      # Kiln's actual native fixture also runs through ordinary Go BUILD tests.
+      # Match the dedicated sandbox lane's host prerequisite, including when a
+      # Go dependency selects Kiln without an edit to Kiln's own source paths.
+      - name: Prepare Linux Go sandbox prerequisites
+        if: runner.os == 'Linux' && needs.detect.outputs.needs_go == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+
       - name: Set up Python
         if: needs.detect.outputs.needs_python == 'true' || runner.os == 'Windows' || runner.os == 'macOS'
         uses: actions/setup-python@v7
