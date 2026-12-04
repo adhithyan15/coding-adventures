@@ -114,7 +114,8 @@ class CargoConfigBoundary(unittest.TestCase):
                     message,
                     f"refused Windows LD_LIBRARY_PATH entry 1: path={rendered}; "
                     f"under_target=False; equals_runtime_dir=False; "
-                    f"reparse_or_invalid=false; original_utf8_bytes={byte_count}; "
+                    f"reparse_or_invalid=false; sysroot_lib_candidate=false; "
+                    f"original_utf8_bytes={byte_count}; "
                     f"original_sha256={digest}",
                 )
                 self.assertLessEqual(len(rendered.encode("ascii")), 4096)
@@ -157,6 +158,89 @@ class CargoConfigBoundary(unittest.TestCase):
                     str(non_windows.exception),
                     "Cargo added a runner search path outside the target tree and "
                     "pinned toolchain (ld_library_path)",
+                )
+
+    def test_windows_sysroot_lib_candidate_is_refusal_only_context(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary).resolve(strict=True)
+            target = root / "target"
+            target.mkdir()
+            sysroot = root / "toolchain"
+            sysroot.mkdir()
+            sysroot_lib = sysroot / "lib"
+            sysroot_lib.mkdir()
+            outside = root / "outside"
+            outside.mkdir()
+            baseline = {
+                "PATH": "INHERITED_PATH_SECRET",
+                "LD_LIBRARY_PATH": "INHERITED_LD_SECRET",
+                "OTHER_SECRET": "UNRELATED_SECRET",
+            }
+
+            with mock.patch.object(d174.sys, "platform", "win32"):
+                self.assertTrue(
+                    d174._is_windows_sysroot_lib_candidate(str(sysroot_lib), sysroot)
+                )
+                self.assertFalse(
+                    d174._is_windows_sysroot_lib_candidate(str(outside), sysroot)
+                )
+                self.assertFalse(
+                    d174._is_windows_sysroot_lib_candidate(
+                        f"{sysroot}{os.sep}.{os.sep}lib", sysroot
+                    )
+                )
+                self.assertFalse(
+                    d174._is_windows_sysroot_lib_candidate(
+                        str(sysroot_lib).swapcase(), sysroot
+                    )
+                )
+                self.assertFalse(
+                    d174._is_windows_sysroot_lib_candidate(str(sysroot_lib), None)
+                )
+
+                messages = []
+                for candidate, expected_hint in (
+                    (str(sysroot_lib), "true"),
+                    (str(outside), "false"),
+                ):
+                    actual = {
+                        **baseline,
+                        "LD_LIBRARY_PATH": (
+                            baseline["LD_LIBRARY_PATH"] + os.pathsep + candidate
+                        ),
+                    }
+                    with self.assertRaises(d174.GateError) as caught:
+                        d174._validate_runner_environment(
+                            baseline,
+                            actual,
+                            target,
+                            sysroot=sysroot,
+                        )
+                    message = str(caught.exception)
+                    messages.append(message)
+                    self.assertIn(
+                        "refused Windows LD_LIBRARY_PATH entry 1:", message
+                    )
+                    self.assertIn(
+                        f"sysroot_lib_candidate={expected_hint}", message
+                    )
+                    for secret in (
+                        "INHERITED_PATH_SECRET",
+                        "INHERITED_LD_SECRET",
+                        "UNRELATED_SECRET",
+                    ):
+                        self.assertNotIn(secret, message)
+                self.assertEqual(
+                    [message.split(": path=", 1)[0] for message in messages],
+                    ["refused Windows LD_LIBRARY_PATH entry 1"] * 2,
+                )
+
+                real_lib = sysroot / "real-lib"
+                real_lib.mkdir()
+                sysroot_lib.rmdir()
+                sysroot_lib.symlink_to(real_lib, target_is_directory=True)
+                self.assertFalse(
+                    d174._is_windows_sysroot_lib_candidate(str(sysroot_lib), sysroot)
                 )
 
     def test_bounded_path_preview_escapes_and_hashes_truncated_values(self):

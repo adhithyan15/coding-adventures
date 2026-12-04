@@ -6,7 +6,9 @@ All notable changes to this package are documented here.
 
 - Existing Windows `LD_LIBRARY_PATH` refusals now report the first rejected
   entry through the same bounded, refusal-only diagnostic as `PATH`. The
-  runner still refuses the path; this does not add a loader allowance.
+  runner still refuses the path; this does not add a loader allowance. A
+  bounded `sysroot_lib_candidate` boolean identifies only an exact safe
+  `<sysroot>\lib` spelling on that refusal and grants no permission.
 - The `ghost`-feature BUILD uses one positive Cargo harness artifact and a
   newly written manifest for its 17 direct negative controls. The Linux pilot
   passed; fresh native Windows CI remains pending. Refusal diagnostics now

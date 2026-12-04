@@ -2335,6 +2335,7 @@ def _validate_ready(
     runtime_libdir: pathlib.Path,
     sysroot_libdir: pathlib.Path | None,
     sysroot_bindir: pathlib.Path | None,
+    sysroot: pathlib.Path | None,
     artifact_size: int,
     artifact_sha256: str,
 ) -> None:
@@ -2367,6 +2368,7 @@ def _validate_ready(
         runtime_libdir,
         sysroot_libdir,
         sysroot_bindir,
+        sysroot,
     )
     runner_started = value.get("runner_started_monotonic")
     if (
@@ -2385,6 +2387,7 @@ def _validate_runner_environment(
     runtime_libdir: pathlib.Path | None = None,
     sysroot_libdir: pathlib.Path | None = None,
     sysroot_bindir: pathlib.Path | None = None,
+    sysroot: pathlib.Path | None = None,
 ) -> None:
     """Allow target-local and exact pinned-toolchain loader additions from Cargo."""
     def normalized_map(values: Mapping[str, str]) -> dict[str, tuple[str, str]]:
@@ -2498,6 +2501,18 @@ def _validate_runner_environment(
                         and normalized in {"path", "ld_library_path"}
                         and actual_item is not None
                     ):
+                        diagnostic = ""
+                        if (
+                            normalized == "ld_library_path"
+                            and actual_item[0] == "LD_LIBRARY_PATH"
+                        ):
+                            sysroot_lib_candidate = _is_windows_sysroot_lib_candidate(
+                                item, sysroot
+                            )
+                            diagnostic = (
+                                "; sysroot_lib_candidate="
+                                + str(sysroot_lib_candidate).lower()
+                            )
                         rendered_path, original_bytes, original_sha256 = (
                             _bounded_path_preview(item)
                         )
@@ -2511,7 +2526,7 @@ def _validate_runner_environment(
                             f"refused Windows {actual_item[0]} entry {entry_ordinal}: "
                             f"path={rendered_path}; under_target={target_match}; "
                             f"equals_runtime_dir={runtime_match}; "
-                            f"reparse_or_invalid=false{truncation}"
+                            f"reparse_or_invalid=false{diagnostic}{truncation}"
                         )
                     raise GateError(
                         f"Cargo added a runner search path outside the target tree and "
@@ -2519,6 +2534,30 @@ def _validate_runner_environment(
                     )
             except (OSError, ValueError) as exc:
                 raise GateError(f"invalid Cargo-added runner search path: {exc}") from exc
+
+
+def _is_windows_sysroot_lib_candidate(
+    item: str,
+    sysroot: pathlib.Path | None,
+) -> bool:
+    """Diagnose an exact safe sysroot/lib spelling without admitting it."""
+    if sys.platform != "win32" or sysroot is None:
+        return False
+    expected = sysroot / "lib"
+    expected_text = str(expected)
+    if item != expected_text:
+        return False
+    candidate = pathlib.Path(item)
+    try:
+        # The reported sysroot was already checked as a canonical native
+        # Windows path. Recheck the candidate's full component chain here so
+        # a reparse point or identity change can only suppress the hint.
+        _check_windows_drive_anchor(candidate)
+        _check_path(candidate, expect="dir")
+        resolved = candidate.resolve(strict=True)
+    except (OSError, ValueError, GateError):
+        return False
+    return str(resolved) == expected_text
 
 
 def _bounded_path_preview(path: str) -> tuple[str, int | None, str | None]:
@@ -3784,6 +3823,7 @@ def _supervise_locked(
                 if "sysroot_bindir" in facts
                 else None
             ),
+            sysroot=(pathlib.Path(facts["sysroot"]) if "sysroot" in facts else None),
             artifact_size=metadata["artifact"]["size"],
             artifact_sha256=metadata["artifact"]["sha256"],
         )
