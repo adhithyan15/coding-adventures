@@ -1,12 +1,89 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/hasher"
 )
+
+func TestBoardVMCRCReferenceWindowsFrontAndCargoConfigHash(t *testing.T) {
+	repoRoot, err := filepath.Abs(filepath.Join("..", "..", "..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	oracleDir := filepath.Join(repoRoot, "code", "packages", "python", "warrant-oracle")
+	front := discovery.GetBuildFileForPlatform(oracleDir, "windows")
+	if filepath.Base(front) != "BUILD_windows" {
+		t.Fatalf("Windows selected %q, want the package's BUILD_windows", front)
+	}
+	lines := discovery.ReadLines(front)
+	const expected = `set PYTHONPATH=src&& python tests\test_board_vm_crc_reference.py`
+	count := 0
+	for _, line := range lines {
+		if line == expected {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("active Windows oracle front has CRC checker line %d times, want once: %q", count, expected)
+	}
+
+	changed := warrantOracleCargoConfig
+	packages := []discovery.Package{{Name: "python/warrant-oracle", Language: "python"}}
+	consumers, err := repositoryInputConsumersForChange([]string{changed}, packages, "python")
+	if err != nil || !reflect.DeepEqual(consumers, map[string]bool{"python/warrant-oracle": true}) {
+		t.Fatalf("Cargo config change selected %v (err %v), want only python/warrant-oracle", consumers, err)
+	}
+	inputs := repositoryInputsForPackage("python/warrant-oracle")
+	if !reflect.DeepEqual(inputs, []string{warrantOracleCargoConfig}) {
+		t.Fatalf("oracle package hash inputs = %v, want the exact Cargo config", inputs)
+	}
+
+	root := t.TempDir()
+	packageRoot := filepath.Join(root, "code", "packages", "python", "warrant-oracle")
+	checker := filepath.Join(packageRoot, "tests", "test_board_vm_crc_reference.py")
+	config := filepath.Join(root, filepath.FromSlash(warrantOracleCargoConfig))
+	for _, path := range []string{checker, config} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(checker, []byte("# first checker source\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(config, []byte("[target]\nlinker = \"rust-lld\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pkg := discovery.Package{Name: "python/warrant-oracle", Language: "python", Path: packageRoot}
+	hash := func() string {
+		t.Helper()
+		digest, hashErr := hasher.HashPackageWithRepositoryInputs(pkg, root, repositoryInputsForPackage(pkg.Name))
+		if hashErr != nil {
+			t.Fatalf("hash oracle package: %v", hashErr)
+		}
+		return digest
+	}
+	before := hash()
+	if err := os.WriteFile(config, []byte("[target]\nlinker = \"different-linker\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	afterConfig := hash()
+	if before == afterConfig {
+		t.Fatal("editing the consumed Cargo config did not change the oracle package hash")
+	}
+	if err := os.WriteFile(checker, []byte("# second checker source\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	afterChecker := hash()
+	if afterConfig == afterChecker {
+		t.Fatal("editing the CRC checker source did not change the oracle package hash")
+	}
+}
 
 // CV2-S3d: the committed ct-compare warrant-corpus-v2 fixture is checked by two
 // packages whose own directories do not contain it. rust/warrant-corpus-gen's

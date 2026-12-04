@@ -591,11 +591,13 @@ var (
 	warrantGoRunnerPackage   = "code/packages/go/warrant-corpus"
 	warrantGoLaneCorpusPaths = append(append([]string{}, warrantGoLaneInputs...), warrantConformanceFixture)
 	warrantGoLanePilotPaths  = append(append([]string{}, warrantGoLaneInputs...), warrantGoRunnerPackage)
-	// warrantOraclePaths are the files the independent Warrant oracle
-	// (python/warrant-oracle, VER04r section 10) reads: every adopter
-	// specification it parses and the one v1 corpus it gates against. The
-	// oracle re-derives everything from the source, so a change to any of
-	// these files must re-run it (that is the gate of VER04r 10.4).
+	// The CRC checker copies this canonical workspace config into its temp
+	// mirror because Cargo discovers config from the child process cwd.
+	warrantOracleCargoConfig = "code/packages/rust/.cargo/config.toml"
+	// warrantOraclePaths are the repository files consumed by the independent
+	// Warrant oracle (python/warrant-oracle, VER04r section 10): adopter specs,
+	// the v1 corpus it gates, and the CRC checker's copied Rust Cargo config.
+	// A change to any of these files must re-run the oracle (VER04r 10.4).
 	warrantOraclePaths = append([]string{
 		"code/specs/ct-compare.warrant",
 		"code/specs/daw-timeline.warrant",
@@ -609,6 +611,7 @@ var (
 		"code/specs/indian-music-theory.warrant",
 		"code/specs/board-vm-crc.warrant",
 		"code/packages/python/warrant-oracle/tests/test_board_vm_crc_reference.py",
+		warrantOracleCargoConfig,
 		"code/scripts/warrant_negctl.py",
 		"code/specs/fixtures/ct-compare-warrant-v1/corpus.json",
 		// CV2-S3d: the BUILD also runs verify-v2 on each adopter's committed v2 fixture, with
@@ -2978,6 +2981,11 @@ func isGoRV32IBranchDepthInput(changed string) bool {
 // repositoryInputsForPackage returns exact repository-relative files that
 // package tests read and that must participate in the fallback cache key.
 func repositoryInputsForPackage(packageName string) []string {
+	if packageName == "python/warrant-oracle" {
+		// This config is copied into the detached CRC corpus mirror before Cargo
+		// runs, so changes must invalidate the oracle package's fallback hash.
+		return []string{warrantOracleCargoConfig}
+	}
 	if packageName == "go/programs/microbenchmark-experiments" {
 		return microbenchmarkExperimentPlanPaths
 	}

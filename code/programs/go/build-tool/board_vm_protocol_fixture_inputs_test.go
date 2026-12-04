@@ -218,18 +218,31 @@ func TestBoardVMResetControlsSelectAndHashRustClient(t *testing.T) {
 				"rust/ca-assurance-report",
 				"rust/warrant-ir",
 				"typescript/game-input-frame",
+				"python/warrant-oracle",
 			} {
 				if !all[name] {
 					t.Errorf("shared Rust Cargo config did not select %s: %v", name, all)
 				}
 			}
-			if len(all) != 6 {
-				t.Errorf("shared Rust Cargo config selected %d consumers, want six: %v", len(all), all)
+			if len(all) != 7 {
+				t.Errorf("shared Rust Cargo config selected %d consumers, want seven: %v", len(all), all)
 			}
 		}
 		rust, err := repositoryInputConsumersForChange([]string{input}, packages, "rust")
 		if err != nil || !rust["rust/board-vm-client"] {
 			t.Errorf("%s (rust) selected %v, err %v", input, rust, err)
+		}
+		if input == boardVMClientRustCargoConfigPath {
+			wantRust := map[string]bool{
+				"rust/board-vm-client":     true,
+				"rust/fixed-point":         true,
+				"rust/game-clock":          true,
+				"rust/ca-assurance-report": true,
+				"rust/warrant-ir":          true,
+			}
+			if err != nil || !reflect.DeepEqual(rust, wantRust) {
+				t.Errorf("shared Rust Cargo config (rust) selected %v, err %v; want %v", rust, err, wantRust)
+			}
 		}
 		typescript, err := repositoryInputConsumersForChange([]string{input}, packages, "typescript")
 		if input != boardVMTypeScriptInputSupervisorPath && input != boardVMClientRustCargoConfigPath && (err != nil || len(typescript) != 0) {
@@ -237,6 +250,10 @@ func TestBoardVMResetControlsSelectAndHashRustClient(t *testing.T) {
 		}
 		if input == boardVMClientRustCargoConfigPath && (err != nil || len(typescript) != 1 || !typescript["typescript/game-input-frame"]) {
 			t.Errorf("shared Rust Cargo config (typescript) selected %v, err %v; want TypeScript game-input-frame", typescript, err)
+		}
+		python, err := repositoryInputConsumersForChange([]string{input}, packages, "python")
+		if input == boardVMClientRustCargoConfigPath && (err != nil || !reflect.DeepEqual(python, map[string]bool{"python/warrant-oracle": true})) {
+			t.Errorf("shared Rust Cargo config (python) selected %v, err %v; want only python/warrant-oracle", python, err)
 		}
 	}
 	for _, lookalike := range []string{
