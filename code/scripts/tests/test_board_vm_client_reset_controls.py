@@ -289,7 +289,10 @@ class ResetControlSourceTests(unittest.TestCase):
                 self.assertEqual(MODULE.committed_file_bytes(relative), committed)
                 current.write_bytes(reordered)
                 with self.assertRaisesRegex(
-                    RuntimeError, "selected source file differs from its committed Git blob"
+                    RuntimeError,
+                    MODULE.re.escape(
+                        f"selected source file differs from its committed Git blob: {relative}"
+                    ),
                 ):
                     MODULE.committed_file_bytes(relative)
 
