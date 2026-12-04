@@ -1,3 +1,7 @@
+---
+category: Testing & coverage
+---
+
 # Count what you inspected, or the loop that inspects nothing reports success
 
 Also from the same review, in — of all places — the step added to *prove* the hardening

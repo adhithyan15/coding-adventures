@@ -70,7 +70,11 @@ describe("live product scheduling", () => {
     } finally {
       await rm(reports, { recursive: true, force: true });
     }
-  }, 30_000);
+  // Two full Forme builds (clean, then warm) plus a clean. Their cost grows
+  // with the number of posts in data/, and the Windows CI runners are the
+  // slowest host: with 21 posts a run there passed 30 s. The limit is a hang
+  // guard, not a performance gate (release-benchmark.ts owns performance).
+  }, 180_000);
 });
 
 async function build(reportPath: string): Promise<BuildReport> {

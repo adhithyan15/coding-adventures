@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../symbolic-ir -e ../cas-factor -e .[dev] --quiet
-.venv\Scripts\python -m pytest tests/ -v --tb=short
+REM # build-tool: deps=python/symbolic-ir,python/cas-factor
+set PYTHONPATH=src;..\test-bootstrap\src;..\symbolic-ir\src;..\cas-factor\src&& python tests\test_algebraic.py

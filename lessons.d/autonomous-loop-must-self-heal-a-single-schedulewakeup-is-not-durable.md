@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # Autonomous loop must self-heal: a single ScheduleWakeup is not durable
 
 The SIR-completion loop used `ScheduleWakeup(180s)` to babysit each PR. When the
