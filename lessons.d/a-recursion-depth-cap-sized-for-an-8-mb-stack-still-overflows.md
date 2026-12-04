@@ -1,3 +1,7 @@
+---
+category: Cross-platform & Windows BUILD_windows
+---
+
 # A recursion depth cap sized for an 8 MB stack still overflows Windows' 1 MB stack
 
 The C backend guards cyclic-structure display (`_sir_fmt`) and equality
