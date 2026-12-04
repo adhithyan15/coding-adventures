@@ -800,22 +800,30 @@ is recorded not-live (7.6). For all other ops these keys are absent. In the
 live case, `postcondition_rows` is the number of ensure rows in the corpus op.
 `monitored_calls` is the sum, over the lane's executed live suite rows, of
 that op's calls on the pure trace of selected cases whose arguments are
-subject-independent and satisfy `admit`; the checker recomputes it from the
-corpus IR and each row's selected chunks, and
-the wrapper's measured count must match. It is not copied from the corpus's
-whole-corpus full/slim forecast when the lane defers suites or selects
-different chunks. If every relevant corpus suite is live and has the same
-selection as the corpus forecast, it equals that forecast.
+subject-independent, satisfy `admit`, and are dispatchable under the verified
+per-call host reachability rule of 7.2. The checker recomputes this from the
+corpus IR, the selected chunks, and the binding's value limits; the wrapper's
+measured count must match. Do not subtract a suite's aggregate
+`unreachable_calls` across operations: exclude only the otherwise-monitored
+invocations that 7.2 says this op did not dispatch. It is not copied from the
+corpus's whole-corpus full/slim forecast when the lane defers suites or
+selects different chunks. It equals that forecast only when every relevant
+corpus suite is live, selections match the forecast, and no otherwise-eligible
+monitored invocation of this op is omitted by 7.2 host reachability.
 `monitored_dynamic` is the number of calls to that op on the executed trace
-whose arguments depend on a subject result and satisfy `admit`, measured by
-the runner as 7.6 specifies; it is informational and is not compared with
-a corpus prediction.
+whose arguments depend on a subject result, satisfy `admit`, and are actually
+dispatched after the 7.2 reachability check, measured by the runner as 7.6
+specifies; it is informational and is not compared with a corpus prediction.
 It includes only calls from the same selected live-suite execution set and
 for ops whose complete `/post` monitoring is live. For example, if two full
 corpus suites each contribute four such calls but a lane executes one and
 defers the other, its manifest value is four, not the corpus forecast of
 eight; if the executed suite selects chunks contributing two calls, its
-value is two. If one of an op's ensure rows needs an unavailable level, its
+value is two. In a selected suite with two otherwise-monitored independent
+calls to an ensures op, if one call is omitted under 7.2 host reachability,
+`chunk.calls` is two, the suite row has `calls: 1` and
+`unreachable_calls: 1`, and `monitored_calls` is one rather than the corpus
+forecast of two. If one of an op's ensure rows needs an unavailable level, its
 `/post` suite is not-live and none of the three monitor keys is emitted; the
 lane never reports partial ensure-row monitoring.
 An op row
