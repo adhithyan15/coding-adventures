@@ -158,6 +158,13 @@ def run_controls() -> None:
             "-p", "coding_adventures_warrant_corpus_gen", "--bin", "warrant-corpus-gen", "--",
             "--warrant", cli_paths[0], "--profile", cli_paths[1], "--out", cli_paths[2],
         ]
+        # Cargo discovers config from its working directory, not from an
+        # absolute --manifest-path. This invocation runs from the detached
+        # corpus mirror, so carry over the repository's checked-in linker policy.
+        cargo_config = mirror / ".cargo"
+        cargo_config.mkdir()
+        shutil.copyfile(ROOT / ".cargo" / "config.toml", cargo_config / "config.toml")
+
         # `run_command` owns the process group/tree and captures output to temp files. Its
         # wrapper has no cwd parameter, so this constant Python shim changes cwd and
         # launches cargo with an argument vector, without involving a shell.
