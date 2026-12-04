@@ -10,4 +10,4 @@ Both lookups returned `null`, so the recorded pair hash described no source.
 Use and assert the exact relative key before hashing the before/after source
 digests.
 
-TODO: what went wrong, what the fix was, and what to do differently. Replace this line.
+Before trusting a provenance digest, compare the lookup key with the keys in the actual source map and fail closed if either subject entry is missing. A hash of placeholder values can look stable while binding no source at all.
