@@ -883,19 +883,22 @@ def _rustc_linker_args(rustc: str, *, windows: bool | None = None) -> list[str]:
     try:
         result = subprocess.run(
             [rustc, "--print", "host-tuple", "--print", "sysroot"],
-            check=True,
+            check=False,
             capture_output=True,
             text=True,
             timeout=RUSTC_INFO_TIMEOUT_SECONDS,
         )
-    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+    except (OSError, subprocess.TimeoutExpired) as exc:
         raise GateFailure(
             f"could not query selected rustc host and sysroot: {exc}"
         ) from exc
 
     stdout = result.stdout[:MAX_RUSTC_INFO_CHARS]
     stderr = result.stderr[:MAX_RUSTC_INFO_CHARS]
-    if len(result.stdout) > MAX_RUSTC_INFO_CHARS:
+    if (
+        len(result.stdout) > MAX_RUSTC_INFO_CHARS
+        or len(result.stderr) > MAX_RUSTC_INFO_CHARS
+    ):
         raise GateFailure("selected rustc host/sysroot query output exceeded its bound")
     if result.returncode != 0:
         detail = stderr.strip() or "no diagnostic"

@@ -491,7 +491,7 @@ class DirectRustcWindowsLinker(unittest.TestCase):
             self.assertEqual(
                 run.call_args.kwargs["timeout"], gen.RUSTC_INFO_TIMEOUT_SECONDS
             )
-            self.assertTrue(run.call_args.kwargs["check"])
+            self.assertFalse(run.call_args.kwargs["check"])
 
     def test_malformed_query_fails_closed(self):
         for output in (
@@ -522,6 +522,18 @@ class DirectRustcWindowsLinker(unittest.TestCase):
                 ),
             ),
             self.assertRaisesRegex(gen.GateFailure, "exceeded its bound"),
+        ):
+            gen._rustc_linker_args("rustc", windows=True)
+
+        with (
+            mock.patch.object(
+                gen.subprocess,
+                "run",
+                return_value=mock.Mock(
+                    stdout="", stderr="unsupported print request", returncode=1
+                ),
+            ),
+            self.assertRaisesRegex(gen.GateFailure, "unsupported print request"),
         ):
             gen._rustc_linker_args("rustc", windows=True)
 
