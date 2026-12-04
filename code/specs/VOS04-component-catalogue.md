@@ -1233,6 +1233,29 @@ truncation, or deadline exhaustion remains a refusal and must not interrupt the
 existing cleanup path. This is a raceable diagnostic snapshot, not a complete
 process-tree proof or an explanation of the historical extra member.
 
+**Test-only Windows interpreter PID discriminator (VOS-D215).** Add a native
+Windows test-only control that invokes `sys.executable` directly through the
+existing `spawn_in_job` API. The payload writes one canonical decimal
+`os.getpid()` line to stdout, flushes it, and remains alive until the test
+releases a bounded parent-owned handshake. The test must frame exactly one PID
+line within its original monotonic deadline, validate the PID as a unique live
+member of the owned Job, compare it with the process ID returned by
+`CreateProcessW`, and capture the existing Job total/active counts plus one
+existing bounded refusal-only PID/member snapshot while the payload is live.
+The handshake must not start another process or rely on fixed-duration sleeps.
+Reserve part of the original deadline for teardown; on every path, release the
+handshake if possible, terminate the owned Job under the remaining original
+deadline, and reap/close process, pipe, and Job handles. The probe fails if PID
+framing, live membership, or cleanup cannot be verified. Report only the
+bounded relation `equal` or `unequal` and necessary bounded PIDs, counts, and
+member statuses; do not expose paths, argv, environment, or exception details.
+This result determines only whether this exact direct interpreter invocation
+on this runner used interpreter indirection. It does not identify any historical
+extra Job member, prove production quiescence, or alter D174 production
+classification, cleanup, timeout, fail-closed behavior, or acceptance.
+Non-Windows execution remains an explicit platform skip and is not evidence of
+native Windows behavior.
+
 The exact-generated `warrant_negctl.py` report must print
 `exit status: unavailable` when `launch_error` cannot establish whether the
 child started or whether its exit code is reliable. Do not infer `not started`
