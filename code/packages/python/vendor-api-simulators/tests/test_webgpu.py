@@ -1,7 +1,7 @@
 """Tests for the WebGPU runtime simulator."""
 
-import pytest
-from gpu_core import limm, halt
+from _harness import raises
+from gpu_core import halt, limm
 
 from vendor_api_simulators.webgpu import (
     GPU,
@@ -176,7 +176,7 @@ class TestGPUDevice:
                 compute=GPUProgrammableStage(module=shader),
             )
         )
-        with pytest.raises(IndexError):
+        with raises(IndexError):
             pipeline.get_bind_group_layout(99)
 
     def test_create_bind_group(self):
@@ -273,7 +273,7 @@ class TestGPUBuffer:
         """get_mapped_range() without map_async raises."""
         device = self._make_device()
         buf = device.create_buffer(GPUBufferDescriptor(size=16))
-        with pytest.raises(RuntimeError, match="not mapped"):
+        with raises(RuntimeError, match="not mapped"):
             buf.get_mapped_range()
 
     def test_unmap(self):
@@ -287,7 +287,7 @@ class TestGPUBuffer:
         """unmap() without mapping raises."""
         device = self._make_device()
         buf = device.create_buffer(GPUBufferDescriptor(size=16))
-        with pytest.raises(RuntimeError, match="not mapped"):
+        with raises(RuntimeError, match="not mapped"):
             buf.unmap()
 
     def test_destroy_buffer(self):
@@ -302,7 +302,7 @@ class TestGPUBuffer:
         device = self._make_device()
         buf = device.create_buffer(GPUBufferDescriptor(size=16))
         buf.destroy()
-        with pytest.raises(RuntimeError, match="destroyed"):
+        with raises(RuntimeError, match="destroyed"):
             buf.map_async(GPUMapMode.READ)
 
 
@@ -406,7 +406,7 @@ class TestGPUComputePassEncoder:
         device = self._make_device()
         encoder = device.create_command_encoder()
         pass_enc = encoder.begin_compute_pass()
-        with pytest.raises(RuntimeError, match="No pipeline"):
+        with raises(RuntimeError, match="No pipeline"):
             pass_enc.dispatch_workgroups(1)
 
     def test_dispatch_workgroups(self, simple_instructions):
