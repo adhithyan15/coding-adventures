@@ -1082,7 +1082,7 @@ baseline has matched byte-for-byte and in order, allow at most one unmatched
 entry whose spelling exactly matches the recorded `<sysroot>\bin` pin and
 whose canonical identity is revalidated. Do not allow prefixes, siblings,
 case/short-name aliases, additional toolchain directories, or a generic copy
-of any Cargo-added environment path. This new exception applies only to
+of any Cargo-added environment path. This D214 exception applies only to
 `PATH`; it grants no additional `LD_LIBRARY_PATH`, `DYLD_*`, or other
 environment permission. Keep existing target-tree and exact runtime
 target-libdir allowances unchanged. Record the sysroot and optional bin pin
@@ -1090,9 +1090,11 @@ through the existing approved facts, pins, and summary fields. Do not add a
 query, retry, rights, environment discard, timeout, or acceptance condition.
 This pins the selected compiler's reported directories; it does not establish
 compiler authenticity or loader-race freedom. Cargo-added Windows
-`LD_LIBRARY_PATH` entries outside the existing exact pins, including the
-temporary external entry in run `47057361610` job `144153794270`, remain
-refused and receive the existing bounded refusal diagnostic.
+`LD_LIBRARY_PATH` entries outside the exact pins permitted by D214 alone,
+including the temporary external entry in run `47057361610` job `144153794270`,
+remain refused and receive the existing bounded refusal diagnostic. VOS-D216
+below defines one separate exact MSVC sysroot-lib pin; it does not admit that
+external entry or any other loader path.
 
 For an explicitly requested local review, `VOS_D174_KEEP_DIAGNOSTICS=1` retains
 an output-only diagnostic bundle in a second unique private directory under the
@@ -1309,19 +1311,61 @@ predicates, refusal, and no-permit behavior; do not add any allowlist entry or
 print other environment values. PR #20528's Windows job 144047003447 in run
 47044531421 at head `b53fd4e5` reports the generic refusal for `LD_LIBRARY_PATH`,
 but its full job log and sole build-plan artifact do not retain the rejected
-entry. A fresh native Windows run is needed to identify it; this diagnostic
-does not authorize a loader-path exception or establish Windows acceptance. Any
-later policy decision requires separate evidence and review.
+entry. A fresh native Windows run is needed to identify it; this diagnostic by
+itself does not authorize a loader-path exception or establish Windows
+acceptance. Any later policy decision requires separate evidence and review.
 
 The refusal-only follow-up adds `sysroot_lib_candidate=true|false` only for an
 uppercase Windows `LD_LIBRARY_PATH` refusal. `true` means the rejected literal
 entry exactly matches the already-validated canonical `<sysroot>\lib` path
 and its components still pass the no-reparse identity checks; missing or unsafe
-facts report `false`. The entry is refused in either case, and this boolean does
-not grant a permit or change the PATH-only D214 allowance. The 1 MiB continued-
-entry resolver fixture is also rooted at its own synthetic Git marker and
-asserts the exact subject manifest and existing line/byte-cap refusal while
-retaining the same five-package full-resolution call and one-second bound.
+facts report `false`. Under the pre-D216 policy the entry was refused in either
+case; this boolean does not grant a permit by itself. The 1 MiB continued-entry resolver fixture is
+also rooted at its own synthetic Git marker and asserts the exact subject
+manifest and existing line/byte-cap refusal while retaining the same
+five-package full-resolution call and one-second bound.
+
+**Exact Windows Rustup sysroot library environment pin (VOS-D216).** Windows
+run `47256091801`, job `144894542044`, refused an `LD_LIBRARY_PATH` entry with
+`sysroot_lib_candidate=true`. That boolean is refusal-only context; it neither
+proves the active Cargo/Rustc producer nor authorizes admission. For only the
+observed Rustc host `x86_64-pc-windows-msvc`, derive the candidate
+`<sysroot>\lib` from the existing single bounded combined effective-Rustc
+`--print sysroot` and `--print target-libdir --target <host>` query. Do not add
+a probe or derive the path from the environment. Other hosts retain prior
+behavior. Candidate derivation requires the direct-child spelling
+`<reported sysroot>\lib`, an ordinary absolute fixed-drive path within
+`MAX_PATH_BYTES`, an existing directory, valid canonical components (no NUL,
+forward slash, dot or parent component, trailing dot/space, invalid/device/
+wildcard character, UNC, device, or other-volume path), no-reparse checks on
+every component including the drive anchor, and strict resolution equal to the
+exact derived text. An unsafe, missing, or noncanonical candidate grants no
+allowance. Revalidate the current spelling, directory type, and no-reparse
+component chain during ready validation; this does not establish stable
+filesystem-object identity across that interval.
+
+Before casefold-normalizing expected or actual environment maps, reject
+case-insensitive duplicate `LD_LIBRARY_PATH` keys in either map. Preserve
+inherited loader entries byte-for-byte and in their original order. Admit at
+most one additional entry only when the actual variable name is literal
+uppercase `LD_LIBRARY_PATH`, the host is exactly `x86_64-pc-windows-msvc`, and
+the entry matches the validated candidate text byte-for-byte and still passes
+the canonical/no-reparse checks. An exact pin already present in the inherited
+baseline may remain unchanged, but any added copy must be refused. If no exact
+pin is inherited, one exact candidate may be added; duplicates refuse. A wrong
+host or variable, case/key collision, path alias/case/slash/8.3/junction,
+missing or changed-to-reparse/non-directory candidate, parent/sibling/prefix,
+UNC/other-drive path, duplicate, or any other addition outside the existing
+independent allowances remains refused. Existing target-tree, exact-runtime,
+and sysroot-bin `PATH` allowances are independent and unchanged.
+
+Exercise the same positive exact-pin and negative environment controls in
+`_validate_runner_environment` and through `_validate_ready`. Preserve the
+existing exact ready/result environment equality. Keep the probe count and
+query bounds, output cap, retry and rights policy, source/fixture pins, permit
+logic, artifact/evidence rules, deadlines, and cleanup unchanged. Do not admit
+the observed temporary external path or claim Windows acceptance without a
+fresh native Windows run and independent review.
 
 **Refusal-only process-image query status (VOS-D209).** In the existing bounded
 Job-member refusal diagnostic, report a closed `image_status` separately from
