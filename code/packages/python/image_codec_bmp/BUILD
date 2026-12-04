@@ -1,4 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../pixel_container --quiet
-uv pip install -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/test-bootstrap,python/pixel_container
+PYTHONPATH="src:../test-bootstrap/src:../pixel_container/src" python3 tests/test_image_codec_bmp.py
