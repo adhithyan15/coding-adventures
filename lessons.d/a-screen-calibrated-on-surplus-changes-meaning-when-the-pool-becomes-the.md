@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # A screen calibrated on surplus changes meaning when the pool becomes the requirement
 
 The Spanish confusability rule — *a same-length pair differing in one position is a drop
