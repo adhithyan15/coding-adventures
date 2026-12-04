@@ -626,4 +626,33 @@ transitions:
       expect(regex.hasMatch('erX'), isFalse);
     });
   });
+
+  group('TokenGuard', () {
+    test('values mirror the reference variants', () {
+      expect(TokenGuard.values,
+          [TokenGuard.none, TokenGuard.lineStart, TokenGuard.inputStart]);
+    });
+
+    test('TokenDefinition carries a guard defaulting to none', () {
+      const plain = TokenDefinition(
+          name: 'N', pattern: 'x', isRegex: false, lineNumber: 1);
+      const guarded = TokenDefinition(
+          name: 'N',
+          pattern: 'x',
+          isRegex: false,
+          lineNumber: 1,
+          guard: TokenGuard.lineStart);
+      const guarded2 = TokenDefinition(
+          name: 'N',
+          pattern: 'x',
+          isRegex: false,
+          lineNumber: 1,
+          guard: TokenGuard.lineStart);
+
+      expect(plain.guard, TokenGuard.none);
+      expect(guarded, equals(guarded2));
+      expect(guarded.hashCode, equals(guarded2.hashCode));
+      expect(guarded, isNot(equals(plain)));
+    });
+  });
 }

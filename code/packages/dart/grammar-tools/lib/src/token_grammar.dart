@@ -12,6 +12,18 @@ class TokenGrammarError implements Exception {
   String toString() => 'Line $lineNumber: $message';
 }
 
+/// Where in the source a [TokenDefinition] may match.
+enum TokenGuard {
+  /// Always eligible.
+  none,
+
+  /// Offset 0, or the previous character is `\n`.
+  lineStart,
+
+  /// Offset 0 only.
+  inputStart,
+}
+
 class TokenDefinition {
   const TokenDefinition({
     required this.name,
@@ -19,6 +31,7 @@ class TokenDefinition {
     required this.isRegex,
     required this.lineNumber,
     this.alias,
+    this.guard = TokenGuard.none,
   });
 
   final String name;
@@ -26,6 +39,7 @@ class TokenDefinition {
   final bool isRegex;
   final int lineNumber;
   final String? alias;
+  final TokenGuard guard;
 
   @override
   bool operator ==(Object other) {
@@ -34,11 +48,13 @@ class TokenDefinition {
         other.pattern == pattern &&
         other.isRegex == isRegex &&
         other.lineNumber == lineNumber &&
-        other.alias == alias;
+        other.alias == alias &&
+        other.guard == guard;
   }
 
   @override
-  int get hashCode => Object.hash(name, pattern, isRegex, lineNumber, alias);
+  int get hashCode =>
+      Object.hash(name, pattern, isRegex, lineNumber, alias, guard);
 }
 
 class PatternGroup {
