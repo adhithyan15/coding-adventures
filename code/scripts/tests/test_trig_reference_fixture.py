@@ -27,8 +27,10 @@ import os
 import random
 import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / "code" / "scripts"))
@@ -441,6 +443,142 @@ class Reproduction(unittest.TestCase):
         unseen = {k for k, v in report["mutation"].items() if v is None}
         self.assertEqual(unseen, set(gen.MASKED_MUTATION))
         self.assertTrue(all(v is not None for v in report["guard"].values()))
+
+
+class DirectRustcWindowsLinker(unittest.TestCase):
+    def test_non_windows_does_not_query_rustc(self):
+        with mock.patch.object(gen.subprocess, "run") as run:
+            self.assertEqual(gen._rustc_linker_args("rustc", windows=False), [])
+        run.assert_not_called()
+
+    def test_non_msvc_host_keeps_rustc_default(self):
+        with mock.patch.object(
+            gen.subprocess,
+            "run",
+            return_value=mock.Mock(
+                stdout=b"aarch64-pc-windows-msvc\nC:\\toolchain\\sysroot\n",
+            ),
+        ) as run:
+            self.assertEqual(gen._rustc_linker_args("rustc", windows=True), [])
+        self.assertEqual(
+            run.call_args.args[0],
+            ["rustc", "--print", "host-tuple", "--print", "sysroot"],
+        )
+        self.assertIs(run.call_args.kwargs["stdout"], gen.subprocess.PIPE)
+        self.assertIs(run.call_args.kwargs["stderr"], gen.subprocess.DEVNULL)
+        self.assertNotIn("text", run.call_args.kwargs)
+
+    def test_x64_msvc_uses_only_the_selected_toolchains_linker(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sysroot = Path(tmp) / "sysroot-é"
+            sysroot.mkdir()
+            linker = (
+                sysroot
+                / "lib"
+                / "rustlib"
+                / gen.WINDOWS_X64_MSVC_HOST
+                / "bin"
+                / "rust-lld.exe"
+            )
+            linker.parent.mkdir(parents=True)
+            linker.write_bytes(b"test linker placeholder")
+            output = f"{gen.WINDOWS_X64_MSVC_HOST}\n{sysroot}\n".encode()
+            with mock.patch.object(
+                gen.subprocess,
+                "run",
+                return_value=mock.Mock(stdout=output),
+            ) as run:
+                args = gen._rustc_linker_args("selected-rustc", windows=True)
+            self.assertEqual(args, ["-C", f"linker={linker.resolve()}"])
+            self.assertEqual(
+                run.call_args.kwargs["timeout"], gen.RUSTC_INFO_TIMEOUT_SECONDS
+            )
+            self.assertTrue(run.call_args.kwargs["check"])
+
+    def test_malformed_query_fails_closed(self):
+        for output in (
+            b"",
+            b"x86_64-pc-windows-msvc\n",
+            b"x86_64-pc-windows-msvc\nrelative-sysroot\n",
+            b"x86_64-pc-windows-msvc\n/tmp/root\nextra\n",
+        ):
+            with (
+                self.subTest(output=output),
+                mock.patch.object(
+                    gen.subprocess,
+                    "run",
+                    return_value=mock.Mock(stdout=output),
+                ),
+                self.assertRaises(gen.GateFailure),
+            ):
+                gen._rustc_linker_args("rustc", windows=True)
+
+        with (
+            mock.patch.object(
+                gen.subprocess,
+                "run",
+                return_value=mock.Mock(
+                    stdout=b"x" * (gen.MAX_RUSTC_INFO_BYTES + 1),
+                ),
+            ),
+            self.assertRaisesRegex(gen.GateFailure, "exceeded its bound"),
+        ):
+            gen._rustc_linker_args("rustc", windows=True)
+
+        with (
+            mock.patch.object(
+                gen.subprocess,
+                "run",
+                side_effect=gen.subprocess.CalledProcessError(1, "rustc"),
+            ),
+            self.assertRaisesRegex(gen.GateFailure, "could not query"),
+        ):
+            gen._rustc_linker_args("rustc", windows=True)
+
+        with (
+            mock.patch.object(
+                gen.subprocess,
+                "run",
+                return_value=mock.Mock(stdout=b"\xff\xfe"),
+            ),
+            self.assertRaisesRegex(gen.GateFailure, "non-UTF-8"),
+        ):
+            gen._rustc_linker_args("rustc", windows=True)
+
+        with (
+            mock.patch.object(
+                gen.subprocess,
+                "run",
+                side_effect=gen.subprocess.TimeoutExpired("rustc", 10),
+            ),
+            self.assertRaisesRegex(gen.GateFailure, "could not query"),
+        ):
+            gen._rustc_linker_args("rustc", windows=True)
+
+    def test_missing_or_untrusted_bundled_linker_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sysroot = Path(tmp)
+            output = f"{gen.WINDOWS_X64_MSVC_HOST}\n{sysroot}\n"
+            with mock.patch.object(
+                gen.subprocess,
+                "run",
+                return_value=mock.Mock(stdout=output.encode("utf-8")),
+            ):
+                with self.assertRaisesRegex(gen.GateFailure, "unavailable"):
+                    gen._rustc_linker_args("rustc", windows=True)
+
+                linker = (
+                    sysroot
+                    / "lib"
+                    / "rustlib"
+                    / gen.WINDOWS_X64_MSVC_HOST
+                    / "bin"
+                    / "rust-lld.exe"
+                )
+                linker.parent.mkdir(parents=True)
+                linker.mkdir()
+                with self.assertRaisesRegex(gen.GateFailure, "ordinary file"):
+                    gen._rustc_linker_args("rustc", windows=True)
 
 
 if __name__ == "__main__":

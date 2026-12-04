@@ -38,16 +38,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
+from _harness import skip_unless
 from twig import resolve_modules
 
 from twig_jvm_compiler import java_available, run_modules
 from twig_jvm_compiler.compiler import MultiModuleExecutionResult
 
-requires_java = pytest.mark.skipif(
-    not java_available(),
-    reason="'java' binary not found on PATH",
-)
+requires_java = skip_unless(java_available())
 
 
 # ---------------------------------------------------------------------------
@@ -87,8 +84,7 @@ class TestStdlibIoJvm:
         _write_module(
             tmp_path,
             "user/hello.tw",
-            "(module user/hello (import stdlib/io))\n"
-            "(stdlib/io/println 42)\n",
+            "(module user/hello (import stdlib/io))\n(stdlib/io/println 42)\n",
         )
         result = _run("user/hello", tmp_path)
         assert result.exit_code == 0, (
@@ -109,8 +105,7 @@ class TestStdlibIoJvm:
         _write_module(
             tmp_path,
             "user/hello.tw",
-            "(module user/hello (import stdlib/io))\n"
-            "(stdlib/io/println (+ 17 25))\n",
+            "(module user/hello (import stdlib/io))\n(stdlib/io/println (+ 17 25))\n",
         )
         result = _run("user/hello", tmp_path)
         assert result.exit_code == 0, result.stderr
@@ -144,8 +139,7 @@ class TestStdlibIoJvm:
         _write_module(
             tmp_path,
             "user/pint.tw",
-            "(module user/pint (import stdlib/io))\n"
-            "(stdlib/io/print-int 99)\n",
+            "(module user/pint (import stdlib/io))\n(stdlib/io/print-int 99)\n",
         )
         result = _run("user/pint", tmp_path)
         assert result.exit_code == 0, result.stderr
@@ -157,8 +151,7 @@ class TestStdlibIoJvm:
         _write_module(
             tmp_path,
             "user/pzero.tw",
-            "(module user/pzero (import stdlib/io))\n"
-            "(stdlib/io/print-int 0)\n",
+            "(module user/pzero (import stdlib/io))\n(stdlib/io/print-int 0)\n",
         )
         result = _run("user/pzero", tmp_path)
         assert result.exit_code == 0, result.stderr
@@ -170,8 +163,7 @@ class TestStdlibIoJvm:
         _write_module(
             tmp_path,
             "user/pdig.tw",
-            "(module user/pdig (import stdlib/io))\n"
-            "(stdlib/io/println 7)\n",
+            "(module user/pdig (import stdlib/io))\n(stdlib/io/println 7)\n",
         )
         result = _run("user/pdig", tmp_path)
         assert result.exit_code == 0, result.stderr
@@ -183,8 +175,7 @@ class TestStdlibIoJvm:
         _write_module(
             tmp_path,
             "user/plarge.tw",
-            "(module user/plarge (import stdlib/io))\n"
-            "(stdlib/io/println 1000)\n",
+            "(module user/plarge (import stdlib/io))\n(stdlib/io/println 1000)\n",
         )
         result = _run("user/plarge", tmp_path)
         assert result.exit_code == 0, result.stderr
@@ -196,8 +187,7 @@ class TestStdlibIoJvm:
         _write_module(
             tmp_path,
             "user/pnl.tw",
-            "(module user/pnl (import stdlib/io))\n"
-            "(stdlib/io/newline)\n",
+            "(module user/pnl (import stdlib/io))\n(stdlib/io/newline)\n",
         )
         result = _run("user/pnl", tmp_path)
         assert result.exit_code == 0, result.stderr
@@ -209,8 +199,7 @@ class TestStdlibIoJvm:
         _write_module(
             tmp_path,
             "user/pbtrue.tw",
-            "(module user/pbtrue (import stdlib/io))\n"
-            "(stdlib/io/print-bool 1)\n",
+            "(module user/pbtrue (import stdlib/io))\n(stdlib/io/print-bool 1)\n",
         )
         result = _run("user/pbtrue", tmp_path)
         assert result.exit_code == 0, result.stderr
@@ -222,8 +211,7 @@ class TestStdlibIoJvm:
         _write_module(
             tmp_path,
             "user/pbfalse.tw",
-            "(module user/pbfalse (import stdlib/io))\n"
-            "(stdlib/io/print-bool 0)\n",
+            "(module user/pbfalse (import stdlib/io))\n(stdlib/io/print-bool 0)\n",
         )
         result = _run("user/pbfalse", tmp_path)
         assert result.exit_code == 0, result.stderr
@@ -276,8 +264,7 @@ class TestStdlibIoModuleOrder:
         _write_module(
             tmp_path,
             "user/check.tw",
-            "(module user/check (import stdlib/io))\n"
-            "(stdlib/io/println 1)\n",
+            "(module user/check (import stdlib/io))\n(stdlib/io/println 1)\n",
         )
         modules = resolve_modules("user/check", search_paths=[tmp_path])
         names = [m.name for m in modules]
