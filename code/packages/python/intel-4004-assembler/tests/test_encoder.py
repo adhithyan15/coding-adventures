@@ -9,13 +9,14 @@ Each test class covers a group of related instructions.  Tests verify:
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 
 from intel_4004_assembler.encoder import (
     AssemblerError,
     encode_instruction,
     instruction_size,
 )
+
 
 # Convenience alias — most tests use empty symbol table and PC=0.
 def enc(mnemonic: str, *operands: str, symbols: dict | None = None, pc: int = 0) -> bytes:
@@ -137,11 +138,11 @@ class TestLdm:
         assert enc("LDM", "0xF") == bytes([0xDF])
 
     def test_ldm_out_of_range_high(self) -> None:
-        with pytest.raises(AssemblerError, match="out of range"):
+        with raises(AssemblerError, match="out of range"):
             enc("LDM", "16")
 
     def test_ldm_out_of_range_negative(self) -> None:
-        with pytest.raises(AssemblerError):
+        with raises(AssemblerError):
             enc("LDM", "-1")
 
 
@@ -158,7 +159,7 @@ class TestBbl:
         assert enc("BBL", "15") == bytes([0xCF])
 
     def test_bbl_out_of_range(self) -> None:
-        with pytest.raises(AssemblerError, match="out of range"):
+        with raises(AssemblerError, match="out of range"):
             enc("BBL", "16")
 
 
@@ -196,11 +197,11 @@ class TestRegisterInstructions:
         assert enc("XCH", "R0") == bytes([0xB0])
 
     def test_invalid_register(self) -> None:
-        with pytest.raises(AssemblerError, match="Invalid register"):
+        with raises(AssemblerError, match="Invalid register"):
             enc("INC", "R16")
 
     def test_invalid_register_name(self) -> None:
-        with pytest.raises(AssemblerError, match="Invalid register"):
+        with raises(AssemblerError, match="Invalid register"):
             enc("LD", "X5")
 
 
@@ -236,7 +237,7 @@ class TestSrcFinJin:
         assert enc("JIN", "P3") == bytes([0x37])
 
     def test_invalid_pair(self) -> None:
-        with pytest.raises(AssemblerError, match="Invalid register pair"):
+        with raises(AssemblerError, match="Invalid register pair"):
             enc("SRC", "P8")
 
 
@@ -254,7 +255,7 @@ class TestFim:
         assert enc("FIM", "P7", "255") == bytes([0x2E, 0xFF])
 
     def test_fim_out_of_range(self) -> None:
-        with pytest.raises(AssemblerError, match="out of range"):
+        with raises(AssemblerError, match="out of range"):
             enc("FIM", "P0", "256")
 
 
@@ -286,11 +287,11 @@ class TestJcn:
         assert result == bytes([0x14, 0x20])
 
     def test_jcn_cond_out_of_range(self) -> None:
-        with pytest.raises(AssemblerError, match="out of range"):
+        with raises(AssemblerError, match="out of range"):
             enc("JCN", "16", "0x00")
 
     def test_jcn_addr_out_of_range(self) -> None:
-        with pytest.raises(AssemblerError, match="out of range"):
+        with raises(AssemblerError, match="out of range"):
             enc("JCN", "0", "0x1000")
 
 
@@ -323,11 +324,11 @@ class TestJun:
         assert result == bytes([0x40, 0x42])
 
     def test_jun_undefined_label(self) -> None:
-        with pytest.raises(AssemblerError, match="Undefined label"):
+        with raises(AssemblerError, match="Undefined label"):
             encode_instruction("JUN", ("missing",), {}, pc=0)
 
     def test_jun_out_of_range(self) -> None:
-        with pytest.raises(AssemblerError, match="out of range"):
+        with raises(AssemblerError, match="out of range"):
             enc("JUN", "0x1000")
 
 
@@ -359,7 +360,7 @@ class TestIsz:
         assert enc("ISZ", "R15", "255") == bytes([0x7F, 0xFF])
 
     def test_isz_addr_out_of_range(self) -> None:
-        with pytest.raises(AssemblerError, match="out of range"):
+        with raises(AssemblerError, match="out of range"):
             enc("ISZ", "R0", "256")
 
 
@@ -379,7 +380,7 @@ class TestAddImm:
         assert enc("ADD_IMM", "R5", "R5", "15") == bytes([0xDF, 0x85])
 
     def test_add_imm_out_of_range(self) -> None:
-        with pytest.raises(AssemblerError, match="out of range"):
+        with raises(AssemblerError, match="out of range"):
             enc("ADD_IMM", "R2", "R2", "16")
 
 
@@ -397,11 +398,11 @@ class TestUnknownMnemonic:
     """Unknown mnemonics raise AssemblerError."""
 
     def test_unknown_mnemonic(self) -> None:
-        with pytest.raises(AssemblerError, match="Unknown mnemonic"):
+        with raises(AssemblerError, match="Unknown mnemonic"):
             enc("FOOBAR")
 
     def test_unknown_mnemonic_size(self) -> None:
-        with pytest.raises(AssemblerError, match="Unknown mnemonic"):
+        with raises(AssemblerError, match="Unknown mnemonic"):
             instruction_size("FOOBAR", ())
 
 
@@ -489,5 +490,5 @@ class TestLabelResolution:
         assert result == bytes([0x41, 0x23])
 
     def test_undefined_label_raises(self) -> None:
-        with pytest.raises(AssemblerError, match="Undefined label"):
+        with raises(AssemblerError, match="Undefined label"):
             encode_instruction("JUN", ("ghost",), {}, pc=0)

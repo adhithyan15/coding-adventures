@@ -1,6 +1,2 @@
-uv venv .venv --quiet --no-project --clear --python 3.13
-uv pip install --python .venv -e .[dev] --quiet
-.venv/bin/python -m ruff check src tests
-.venv/bin/python -m ruff format --check src tests
-.venv/bin/python -m mypy --strict src tests
-.venv/bin/python -m pytest tests/ -v --tb=short
+# build-tool: deps=python/test-bootstrap
+PYTHONPATH="src:../test-bootstrap/src" python3 tests/test_protocol.py

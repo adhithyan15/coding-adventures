@@ -1,5 +1,8 @@
 # Kiln Replacement Backlog
 
+> Historical snapshot: active Kiln work is tracked in [GitHub Issues #20784](https://github.com/adhithyan15/coding-adventures/issues/20784).
+> Priorities, discoveries, status and PR links belong in individual issues. Do not update the historical rows below.
+
 This is the working queue for replacing the repository's language-specific
 build infrastructure with native Kiln. Kiln's destination is the complete
 replacement of `BUILD`, `BUILD_windows`, the hard-coded language selectors and
