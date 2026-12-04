@@ -1,0 +1,11 @@
+[package]
+name = "indian-plucked-drone"
+version = "0.1.0"
+edition = "2021"
+description = "IND02: Pure physical/waveguide models for Indian classical plucked and drone instruments (Tanpura, Sitar, Sarod, Veena, Santoor)"
+license = "MIT"
+readme = "README.md"
+
+[dependencies]
+
+[dev-dependencies]
