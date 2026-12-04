@@ -183,9 +183,14 @@ func TestBoardVMResetControlsSelectAndHashRustClient(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "rust/board-vm-client", Language: "rust"},
 		{Name: "rust/board-vm-protocol", Language: "rust"},
+		{Name: "rust/fixed-point", Language: "rust"},
+		{Name: "rust/game-clock", Language: "rust"},
+		{Name: "rust/ca-assurance-report", Language: "rust"},
+		{Name: "rust/warrant-ir", Language: "rust"},
 		{Name: "rust/warrant-grammar", Language: "rust"},
 		{Name: "python/warrant-oracle", Language: "python"},
 		{Name: "typescript/board-vm-client", Language: "typescript"},
+		{Name: "typescript/game-input-frame", Language: "typescript"},
 		{Name: "go/build-tool", Language: "go"},
 	}
 	wantInputs := []string{
@@ -202,16 +207,36 @@ func TestBoardVMResetControlsSelectAndHashRustClient(t *testing.T) {
 		if !all["rust/board-vm-client"] {
 			t.Errorf("%s did not select rust/board-vm-client: %v", input, all)
 		}
-		if input != boardVMTypeScriptInputSupervisorPath && len(all) != 1 {
+		if input != boardVMTypeScriptInputSupervisorPath && input != boardVMClientRustCargoConfigPath && len(all) != 1 {
 			t.Errorf("client-only input %s selected unrelated consumers: %v", input, all)
+		}
+		if input == boardVMClientRustCargoConfigPath {
+			for _, name := range []string{
+				"rust/board-vm-client",
+				"rust/fixed-point",
+				"rust/game-clock",
+				"rust/ca-assurance-report",
+				"rust/warrant-ir",
+				"typescript/game-input-frame",
+			} {
+				if !all[name] {
+					t.Errorf("shared Rust Cargo config did not select %s: %v", name, all)
+				}
+			}
+			if len(all) != 6 {
+				t.Errorf("shared Rust Cargo config selected %d consumers, want six: %v", len(all), all)
+			}
 		}
 		rust, err := repositoryInputConsumersForChange([]string{input}, packages, "rust")
 		if err != nil || !rust["rust/board-vm-client"] {
 			t.Errorf("%s (rust) selected %v, err %v", input, rust, err)
 		}
 		typescript, err := repositoryInputConsumersForChange([]string{input}, packages, "typescript")
-		if input != boardVMTypeScriptInputSupervisorPath && (err != nil || len(typescript) != 0) {
+		if input != boardVMTypeScriptInputSupervisorPath && input != boardVMClientRustCargoConfigPath && (err != nil || len(typescript) != 0) {
 			t.Errorf("client-only input %s (typescript) selected %v, err %v", input, typescript, err)
+		}
+		if input == boardVMClientRustCargoConfigPath && (err != nil || len(typescript) != 1 || !typescript["typescript/game-input-frame"]) {
+			t.Errorf("shared Rust Cargo config (typescript) selected %v, err %v; want TypeScript game-input-frame", typescript, err)
 		}
 	}
 	for _, lookalike := range []string{
