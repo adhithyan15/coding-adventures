@@ -1,2 +1,6 @@
+# build-tool: deps=typescript/test-bootstrap
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
 npm ci --quiet
-npx vitest run --coverage
+npm run build
+npm test

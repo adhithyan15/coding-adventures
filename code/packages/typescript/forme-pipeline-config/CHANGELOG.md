@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Migrated test suite from Vitest to `@coding-adventures/test-bootstrap` and native Node `--test --experimental-transform-types --experimental-test-coverage`.
+
 - Harden declarative TOML evaluation against adversarial multiline strings,
   invalid Unicode scalars and date/time ranges, table-declaration conflicts,
   and control-character diagnostic injection while preserving explicit input

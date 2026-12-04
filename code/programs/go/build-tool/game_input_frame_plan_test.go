@@ -107,6 +107,9 @@ func TestTypeScriptLanguageFilteredPlanKeepsRustProvidersAndToolchain(t *testing
 			t.Fatalf("input %s did not select TS consumer and its Rust toolchain: affected=%v languages=%v output=%s",
 				input, bp.AffectedPackages, bp.LanguagesNeeded, emitOutput)
 		}
+		if input == boardVMTypeScriptBaseConfigPath && !containsString(bp.AffectedPackages, "typescript/board-vm-client") {
+			t.Fatalf("shared TypeScript base config change did not select Board VM SDK: affected=%v output=%s", bp.AffectedPackages, emitOutput)
+		}
 		for _, provider := range []string{gameInputFrameCacheBridge, gameInputFrameCacheParser, gameInputFrameCacheWIR, gameInputFrameCacheSolver} {
 			if !containsPlanPackage(bp.Packages, provider) {
 				t.Fatalf("input %s emitted plan lost provider %s", input, provider)

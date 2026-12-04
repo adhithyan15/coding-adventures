@@ -6,7 +6,7 @@
  * of what GPU programs look like at the core level.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { FP16, BF16 } from "@coding-adventures/fp-arithmetic";
 import { GPUCore } from "../src/core.js";
 import {

@@ -15,6 +15,8 @@ Six test classes, each covering one feature cluster:
 
 from __future__ import annotations
 
+from _harness import register_class_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 from symbolic_ir import (
     ADD,
     COS,
@@ -749,3 +751,24 @@ class TestDeMoivre:
         """demoivre always returns an IRNode."""
         assert isinstance(demoivre(x), IRNode)
         assert isinstance(demoivre(IRInteger(0)), IRNode)
+
+
+_TEST_CLASSES: tuple[type[object], ...] = (
+    TestAssumptionContext,
+    TestRadcan,
+    TestLogcontract,
+    TestLogexpand,
+    TestExponentialize,
+    TestDeMoivre,
+)
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all Phase 21 tests into ``suite``."""
+    register_class_tests(suite, "phase21", _TEST_CLASSES)
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

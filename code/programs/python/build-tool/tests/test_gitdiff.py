@@ -25,7 +25,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
+from _harness import raises
 
 from build_tool.discovery import Package
 from build_tool.gitdiff import map_files_to_packages
@@ -200,7 +200,7 @@ class TestStarlarkFiltering:
         )
         changed = ["code/packages/python/foo/a.py"]
 
-        with pytest.raises(GlobPatternError):
+        with raises(GlobPatternError):
             map_files_to_packages(changed, {pkg.name: pkg.path}, tmp_path, [pkg])
 
 

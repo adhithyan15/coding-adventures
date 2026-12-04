@@ -1,5 +1,8 @@
 # warrant-grammar
 
+See the [Boolean source showcase](examples/source-showcase/) for one checked
+Warrant definition emitted and executed in six languages.
+
 Canonical Warrant v0/v1 grammar data for [VER04 P006a](../../../specs/VER04-warrant-language.md#11-grammar-artifacts-and-syntax-corpus-staging-p006).
 The existing grammar-tools compiler turns the repository's `.tokens` and
 `.grammar` files into native Rust structures committed in `src/`.
@@ -293,6 +296,16 @@ The faults `ignore-limit`, `off-by-one-limit`, `limit-after-alloc` and
 `tests/fixtures/wxh.warrant` (a toy run-length decompressor) with a vulnerable, a
 wasteful and a capped subject is the pilot (`wxh_evidence`, `wxh_vulnerable`,
 `wxh_wasteful`, `wxh_caps*`); no `lz*` API is touched.
+
+WX-H generated runners opt into healthy-worker retirement before the terminal
+TAP result and manifest. On Windows the idle worker uses a stop latch and
+50 ms receive waits; the supervisor verifies actual OS-thread termination and
+joins within a separate five-second cleanup cap. A cleanup failure withholds
+the final TAP point and manifest. Calls already abandoned for timeout or an
+allocation-cap trip are never joined. This is a Windows-only shutdown guarantee;
+the other platforms retain their existing exit behavior. Existing adopter
+harnesses need regeneration after the final Warrant source freeze to receive
+the updated runner.
 
 ## Warrant v1: pinned external tables (VER04j WX-E)
 

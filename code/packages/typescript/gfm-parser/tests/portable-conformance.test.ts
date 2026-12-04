@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { TextDecoder } from "node:util";
 import type { DocumentNode } from "@coding-adventures/document-ast";
 import { toHtml } from "@coding-adventures/document-ast-to-html";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { parse } from "../src/index.js";
 
 interface PortableCase {

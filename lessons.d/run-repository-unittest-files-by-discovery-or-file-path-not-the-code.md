@@ -1,3 +1,7 @@
+---
+category: Python
+---
+
 # Run repository unittest files by discovery or file path, not the code module prefix
 
 Invoking `unittest` with a dotted name beginning in `code.scripts` collided

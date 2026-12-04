@@ -2,7 +2,7 @@
  * Tests for BackendRegistry -- backend discovery and selection.
  */
 
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach } from "@coding-adventures/test-bootstrap";
 import { BackendRegistry, type BackendFactory } from "../src/registry.js";
 import { CpuBlas } from "../src/backends/cpu.js";
 

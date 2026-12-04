@@ -38,6 +38,18 @@ const reportFiles = new Map(site.files.map(file => [file.path, file]));
 if (reportFiles.size !== 2 || manifestAsset.path !== assetPath) {
   throw new Error("Landing report routes, asset path, or file count differ");
 }
+// First-paint byte budget. The page ships as one uncompressed HTML file, and the
+// Forme release gate scores it with a simulated network: past roughly 43.8 KB the
+// first paint costs one more TCP round trip and the Lighthouse performance score
+// falls from 0.98 to 0.97 locally (0.94 on slow CI runners, below the 0.95 gate).
+// Fail the build here, with the reason, instead of in a flaky release job later.
+const HTML_BYTE_BUDGET = 43_000;
+if (htmlBytes.length > HTML_BYTE_BUDGET) {
+  throw new Error(
+    `Landing index.html is ${htmlBytes.length} bytes, over the ${HTML_BYTE_BUDGET}-byte first-paint budget; ` +
+      "trim markup or CSS (see the comment above HTML_BYTE_BUDGET in verify.ts)",
+  );
+}
 const html = htmlBytes.toString("utf8");
 // Content changes should update the authored model, not a second copy of its
 // statistics here. Still require every published statistic in the real output.

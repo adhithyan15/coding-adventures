@@ -13,7 +13,7 @@ storage, no maintenance.  These tests pin:
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 
 from sql_backend.errors import ConstraintViolation
 from sql_backend.in_memory import InMemoryBackend
@@ -301,7 +301,7 @@ class TestReadOnly:
 
     def test_cannot_create_table_named_sqlite_master(self) -> None:
         b = InMemoryBackend()
-        with pytest.raises(ConstraintViolation) as exc:
+        with raises(ConstraintViolation) as exc:
             b.create_table(
                 "sqlite_master",
                 [ColumnDef(name="x", type_name="TEXT")],
@@ -311,7 +311,7 @@ class TestReadOnly:
 
     def test_cannot_create_table_named_sqlite_schema(self) -> None:
         b = InMemoryBackend()
-        with pytest.raises(ConstraintViolation):
+        with raises(ConstraintViolation):
             b.create_table(
                 "sqlite_schema",
                 [ColumnDef(name="x", type_name="TEXT")],
@@ -323,17 +323,17 @@ class TestReadOnly:
         # ``sqlite_master`` isn't in ``_tables`` — the explicit guard
         # surfaces a clear error.
         b = InMemoryBackend()
-        with pytest.raises(ConstraintViolation):
+        with raises(ConstraintViolation):
             b.drop_table("sqlite_master", if_exists=True)
 
     def test_cannot_drop_sqlite_master_no_if_exists(self) -> None:
         b = InMemoryBackend()
-        with pytest.raises(ConstraintViolation):
+        with raises(ConstraintViolation):
             b.drop_table("sqlite_master", if_exists=False)
 
     def test_cannot_insert_into_sqlite_master(self) -> None:
         b = InMemoryBackend()
-        with pytest.raises(ConstraintViolation):
+        with raises(ConstraintViolation):
             b.insert("sqlite_master", {
                 "type": "table",
                 "name": "fake",

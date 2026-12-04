@@ -21,7 +21,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import pytest
+from _harness import CaptureFixture
 
 SPEC_FILE = str(Path(__file__).parent.parent / "xargs.json")
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -196,7 +196,7 @@ class TestRunCommand:
         )
         assert code == 0
 
-    def test_verbose_output(self, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_verbose_output(self, capsys: CaptureFixture[str]) -> None:
         """Verbose mode prints command to stderr."""
         run_command(["echo", "hello"], [], verbose=True)
         captured = capsys.readouterr()

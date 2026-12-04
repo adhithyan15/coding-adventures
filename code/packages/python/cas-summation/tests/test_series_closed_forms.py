@@ -28,7 +28,8 @@ from __future__ import annotations
 import math
 from fractions import Fraction
 
-import pytest
+from _harness import assert_approx, parametrize_cases, register_class_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 from symbolic_ir import (
     ADD,
     COS,
@@ -339,8 +340,7 @@ class TestBernoulli:
 
 
 class TestZetaFamily:
-    @pytest.mark.parametrize(
-        "m, expected_value",
+    @parametrize_cases(
         [
             (1, math.pi**2 / 6),
             (2, math.pi**4 / 90),
@@ -348,13 +348,13 @@ class TestZetaFamily:
             (4, math.pi**8 / 9450),
             (5, math.pi**10 / 93555),
             (6, 691 * math.pi**12 / 638512875),
-        ],
+        ]
     )
     def test_zeta_2m(self, m: int, expected_value: float):
         f = _inv_k_pow(2 * m)
         result = try_closed_form_series(f, _k, IRInteger(1), _INF)
         assert result is not None
-        assert _numeric(result) == pytest.approx(expected_value, rel=1e-12)
+        assert_approx(_numeric(result), expected_value, rel=1e-12)
 
     def test_odd_zeta_falls_through(self):
         """``Σ 1/k³`` is not closed-form — should return None."""
@@ -386,21 +386,20 @@ class TestEtaFamily:
         assert isinstance(result, IRApply)
         assert result.head == LOG
         assert result.args[0] == IRInteger(2)
-        assert _numeric(result) == pytest.approx(math.log(2), rel=1e-12)
+        assert_approx(_numeric(result), math.log(2), rel=1e-12)
 
-    @pytest.mark.parametrize(
-        "m, expected_value",
+    @parametrize_cases(
         [
             (1, math.pi**2 / 12),
             (2, 7 * math.pi**4 / 720),
             (3, 31 * math.pi**6 / 30240),
-        ],
+        ]
     )
     def test_eta_2m(self, m: int, expected_value: float):
         f = _alt_inv_k_pow(2 * m)
         result = try_closed_form_series(f, _k, IRInteger(1), _INF)
         assert result is not None
-        assert _numeric(result) == pytest.approx(expected_value, rel=1e-12)
+        assert_approx(_numeric(result), expected_value, rel=1e-12)
 
 
 # ---------------------------------------------------------------------------
@@ -503,7 +502,7 @@ class TestDispatcherIntegration:
         f = _inv_k_pow(6)
         vm = _StubVM()
         result = evaluate_sum(f, _k, IRInteger(1), _INF, vm)
-        assert _numeric(result) == pytest.approx(math.pi**6 / 945, rel=1e-12)
+        assert_approx(_numeric(result), math.pi**6 / 945, rel=1e-12)
 
     def test_evaluate_sum_eta_1(self):
         """``evaluate_sum((-1)^(k-1)/k, k, 1, %inf)`` → ``log(2)``."""
@@ -528,9 +527,7 @@ class TestDispatcherIntegration:
         vm = _StubVM()
         result = evaluate_sum(f, _k, IRInteger(1), IRInteger(100), vm)
         # The numeric handler returns a Rational; ζ(2) ≈ 1.6449.
-        assert _numeric(result) == pytest.approx(
-            sum(1 / k**2 for k in range(1, 101)), rel=1e-9
-        )
+        assert_approx(_numeric(result), sum(1 / k**2 for k in range(1, 101)), rel=1e-9)
 
     def test_gosper_regression_finite_k_times_2k(self):
         """Track H1 regression: ``Σ_{k=1}^N k·2^k`` still routes through
@@ -550,3 +547,24 @@ class TestDispatcherIntegration:
         vm = _StubVM()
         result = evaluate_sum(f, _k, IRInteger(1), _INF, vm)
         assert isinstance(result, IRApply) and result.head == SUM
+
+
+_TEST_CLASSES: tuple[type[object], ...] = (
+    TestBernoulli,
+    TestZetaFamily,
+    TestEtaFamily,
+    TestFactorialSeries,
+    TestFallthrough,
+    TestDispatcherIntegration,
+)
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all series closed-form tests into ``suite``."""
+    register_class_tests(suite, "series_closed_forms", _TEST_CLASSES)
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))
