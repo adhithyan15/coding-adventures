@@ -4,11 +4,9 @@ Provides common GPU instructions (saxpy-style) and helper data that
 all six simulator test suites can use.
 """
 
-import pytest
-from gpu_core import limm, halt
+from gpu_core import halt, limm
 
 
-@pytest.fixture
 def simple_instructions():
     """A minimal GPU program: load a constant and halt.
 
@@ -18,7 +16,6 @@ def simple_instructions():
     return [limm(0, 42.0), halt()]
 
 
-@pytest.fixture
 def nop_instructions():
     """A no-op GPU program: just halt immediately.
 
