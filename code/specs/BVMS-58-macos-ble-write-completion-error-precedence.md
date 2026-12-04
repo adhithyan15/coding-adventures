@@ -227,60 +227,149 @@ invoke a checked-in controller that runs this control on a macOS host and
 emits a machine-readable receipt. A non-macOS invocation must report an
 explicit skip; it is not evidence that the native control passed.
 
-The control uses two fresh, separate, owned source copies and two separate
-`CARGO_TARGET_DIR`s: an unmodified baseline copy and one mutant copy. Neither
-run may alter the candidate checkout. The mutant changes only the real
-`write_characteristic` waiter-exit transition that records
+The retained CI failure for this gate was a full-workspace offline metadata
+query that stopped before JSON because `adler2 v2.0.1` was absent from the
+registry cache ([issue #20924](https://github.com/adhithyan15/coding-adventures/issues/20924)).
+That is not evidence of a BLE source or selected-graph failure.
+This gate must resolve the selected graph without priming or fetching unrelated
+workspace registry packages. Keep the previous bounded supervisor, source
+hashes, checkout-status snapshots, source manifests, and per-command receipts;
+the metadata phases below replace the online full-workspace warm query and
+unlocked copy-lock normalization.
+
+The control uses three independently constructed, owned source projections: a
+canonical selected-workspace snapshot, an unmodified baseline copy, and one
+mutant copy. Baseline and mutant builds use separate `CARGO_TARGET_DIR`s.
+Neither copy may alter the candidate checkout. The mutant changes only the
+real `write_characteristic` waiter-exit transition that records
 `Waiting(id) -> Abandoned(id)` (or its equivalent ledger call); replacement
 must match exactly once. The controller records the original and mutant file
-hashes and verifies that this is the only source-code difference. The source
-copies preserve package manifests, lockfile, toolchain files, build scripts,
-and test harness bytes. Prefer a complete canonical-layout copy that uses the
-original configuration unchanged. If standalone copies require sandbox
-rewrites, enumerate every allowed path/workspace rewrite; apply the identical
-rewrites to both copies, preserve and hash the originals, and fail on any
-unlisted change. If a standalone lockfile must be seeded or normalized, retain
-the original lockfile and prove resolved closure equivalence below; do not
-silently replace or omit registry pins.
-Record hashes for every copied build/configuration input; after applying only
-the enumerated sandbox rewrites, require baseline and mutant copies to match
-byte-for-byte outside the single mutated Rust source file.
+hashes and verifies that this is the only source-code difference. Package
+manifests, package source, test harnesses, applicable Cargo configuration,
+toolchain inputs, and source files remain byte-identical between all three
+projections except for that one mutant source file. Preserve the canonical
+full manifest and lock bytes even when an isolated workspace needs the single
+enumerated workspace-members rewrite and selected lock projection below.
 
-Before either build, derive the selected test's dependency closure from Cargo
-metadata for the actual macOS host target and the
-`macos-no-radio-tests` feature. Start from the selected
-`board-vm-bluetooth` integration-test target `macos_no_radio`, include its
-test/dev dependencies, and recursively include the normal, build, proc-macro,
-and target-specific dependencies Cargo resolves for that target. Do not use a
-hand-maintained package count as the closure. Record each package identity,
-version, source and registry checksum, active features, target names/kinds,
-dependency edges and target conditions, plus the selected target triple,
-Cargo/Rust versions, lockfile hash, and applicable Cargo configuration. The
-controller must compare the normalized selected graph and target inventory
-from the canonical tree with both rewired source copies. Any package, feature,
-target, or edge drift is a hard failure. Linux-resolved metadata and a Linux
-build cannot qualify the macOS graph or runtime control.
+#### Source-derived workspace and locked metadata
 
-On the Apple host, snapshot the canonical workspace manifest and lockfile bytes
-before invoking Cargo metadata. First make one bounded, locked, online metadata
-query for the exact host target and selected feature above. This query only
-primes Cargo's host registry cache. Because Cargo resolves target-filtered
-workspace metadata, it may cache crates outside the BLE package's reachable
-closure; the controller adds no separate broad `cargo fetch`. Then run the same
-locked query with `--offline` and require the normalized selected graph to equal
-the online result using the original lockfile bytes. Persist separate
-warm-query and offline-query receipts. A prime failure, offline failure, or
-graph mismatch stops the gate before source copies or native controls; it must
-not retry, broaden the fetch, or replace the offline proof. After both queries,
-the controller verifies that the snapshotted workspace manifest, lockfile,
-declared checkout inputs, and checkout status remained unchanged. After the
-offline graph selects the closure, the controller hashes those source trees
-and verifies the copies against the recorded hashes.
+Start from the selected `board-vm-bluetooth` package and its registered
+`macos_no_radio` integration-test target. Discover candidate local packages
+from literal `path` dependencies in the selected package and recursively in
+those packages. Inspect normal, dev, build, proc-macro, optional, and every
+target-specific dependency declaration, including the root package's test
+dependencies. Keep target conditions and dependency kinds in the projection
+audit. Resolve each path beneath the canonical Rust package root; require the
+target manifest's package identity and any declared package rename to match;
+reject path escapes, ambiguous names/versions, symlinks, missing inputs,
+workspace-inherited dependencies, and any dependency declaration that is not
+an explicit local path. Candidate discovery determines which source and
+manifest files Cargo needs to load. It is not the resolved feature graph, and a
+candidate package count must never be used as the selected dependency count.
+If a selected candidate introduces an external or workspace-inherited
+dependency, fail closed and revise this spec before extending the projector.
+
+For each projection, copy every tracked file in the discovered candidate
+package directories and every applicable repository/workspace Cargo config and
+toolchain input. Record every source and destination path, size, and SHA-256;
+reject symlinks and untracked build inputs. Preserve the exact canonical Rust
+workspace manifest and replace only its `workspace.members` list with the
+discovered candidate package paths. Preserve resolver, excludes, and every
+other workspace byte, and record the original-to-projected manifest diff.
+Preserve the complete canonical `Cargo.lock` bytes and hash. Create the
+projected lock only by retaining the exact canonical lock records for the
+discovered local package identities; preserve the original lock header and
+record every retained identity and dependency string. Require each retained
+lock dependency to name another retained local candidate. Reject duplicate,
+missing, or external records. Do not unlock or regenerate a version, omit the
+selected package's local pins, or use a fresh latest lock.
+
+Before metadata or compilation, run the pinned `rustc -vV` once and record its
+reported host. Record exact `cargo` and `rustc` executable paths and versions
+before isolating Cargo's home; use those already installed toolchain binaries
+with the pinned `RUSTUP_HOME` as needed. Do not install or update a toolchain.
+Preserve existing native Apple architecture support by accepting only
+`aarch64-apple-darwin` or `x86_64-apple-darwin`; refuse other
+hosts and never cross-target a binary that will be executed as native. Use the
+same resolved host string for canonical, baseline, and mutant metadata
+`--filter-platform` and every `cargo test --target <resolved-host>` command.
+Keep a separate `CARGO_TARGET_DIR` for baseline and mutant and require each
+reported executable to resolve beneath that run's
+`CARGO_TARGET_DIR/<resolved-host>/...` before execution. The blocking native
+acceptance job must be explicitly macOS arm64 and report
+`aarch64-apple-darwin`; an Intel-host run can exercise the same controller but
+does not qualify the required arm64 acceptance. This preserves Intel host
+support without treating Intel evidence as arm64 evidence.
+
+Run Cargo's actual resolver separately on the canonical, baseline, and mutant
+projections with the pinned toolchain, a newly created empty `CARGO_HOME`,
+offline mode, and the exact resolved host. Invoke only
+`cargo metadata --format-version 1 --manifest-path
+<projection>/code/packages/rust/Cargo.toml --locked --offline
+--filter-platform <resolved-host> --features
+board-vm-bluetooth/macos-no-radio-tests`, with `CARGO_NET_OFFLINE=true`. The
+projection keeps the canonical resolver and selected local lock records; Cargo
+itself supplies activated features, platform-conditioned edges, targets, and
+the resolved package graph. Normalize only the graph reachable from the
+selected integration-test package, applying the existing rule that root test
+dev dependencies are included but a dependency's unrelated transitive dev
+edges are not. Do not hand-build feature activation or infer selected edges
+from the candidate path inventory. Use one owned, initially empty Cargo home
+for all metadata and build commands in the attempt; keep
+`CARGO_NET_OFFLINE=true` and do not substitute an existing shared registry
+cache between phases.
+
+Retain the exact command argv/cwd/environment, pinned Cargo/Rust versions,
+actual host, all three complete metadata JSON documents and hashes, full
+canonical and projected lock bytes/hashes before and after the commands,
+workspace rewrite and lock-retention audits, input/source manifests, and
+bounded process receipts. Use distinct explicit receipt labels for canonical,
+baseline, and mutant metadata phases; retain the existing exact-command,
+failure-before-copy, and command-label tests, updating their expected stage
+names. Require the normalized Cargo graph and target inventory from the
+canonical projection to equal both copies, including package identities,
+versions, sources/checksums, active features, target names/kinds, edges and
+target conditions. The cold-empty-home receipt must show that the selected
+closure has no registry sources and does not include `adler2`. A stale lock,
+metadata failure, registry/index access attempt, network requirement, target
+drift, or graph mismatch is a hard failure before any copy build. Do not run an
+online warm query, `cargo fetch`, unlocked metadata normalization, cache retry,
+or unrelated-workspace fetch. Verify after resolution that the canonical full
+manifest, full lock, declared source inputs, and candidate checkout status/hash
+remain unchanged.
+
+Controller tests must cover target/dev/build/optional local path discovery,
+package renames, target-condition retention, and fail-closed handling for path
+escape, symlink, missing/ambiguous packages, workspace inheritance, and
+registry dependency declarations. Lock projection tests must reject missing
+identities, outside edges, and any edit beyond selecting exact canonical
+records. Metadata graph tests must include root test-dev edges, omit unrelated
+transitive dev edges, and reject feature, target, source, checksum, package, or
+edge drift. The exact Cargo command tests must assert one resolved host is used
+for all three `--filter-platform` queries, both explicit `cargo test --target`
+builds, and artifact containment beneath `<target-dir>/<host>`. A cold-empty
+Cargo home metadata acceptance must use the exact candidate lock and prove no
+registry sources, no `adler2`, no network/cache-prime command, and an unchanged
+full and projected lock. Mocked tests are supporting controller evidence; the
+real Cargo metadata receipts remain required.
+
+The retained Linux feasibility probe was built from the earlier `ce12` source
+snapshot and filtered for `aarch64-apple-darwin`; it is resolution evidence
+only. Comparing the nine candidate package trees and Rust workspace manifest,
+lock, and configs at `ce12` and current `6fcc` found only a
+`board-vm-bluetooth/CHANGELOG.md` difference in those package trees. The probe
+therefore supports selected-workspace feasibility for the unchanged manifests
+and Rust sources, but its source-copy hashes do not identify the exact 6fcc
+tree and it does not qualify the current head. The controller must retain a
+fresh successful metadata receipt from the exact candidate head before either
+no-run build. Linux-resolved metadata and a Linux build cannot qualify the
+Apple host graph or runtime control.
 
 For each copy, invoke only the selected package and test target, equivalent to
 `cargo test --manifest-path <copy>/code/packages/rust/Cargo.toml -p
 board-vm-bluetooth --features macos-no-radio-tests --test macos_no_radio
---no-run --message-format=json`; do not build or test the whole workspace.
+--target <resolved-host> --no-run --message-format=json --locked --offline`;
+do not build or test the whole workspace.
 Retain the bounded supervisor receipt and identify the `macos_no_radio`
 executable from Cargo's artifact JSON by package ID, target name, target kind,
 and executable path. Require exactly one matching executable, then record its
