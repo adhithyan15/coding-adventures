@@ -9,8 +9,11 @@
   matrix covering all 256 flag bytes, core and opaque message types, and
   outer/inner request-id relations. The matrix exercises the shared production
   response-envelope validator directly; it is not 4,096 public end-to-end
-  sessions.
-- High-level session responses now require flags exactly `0x02` for success and
-  `0x06` for ERROR, with matching outer and inner request ids. Adding the
-  `ResponseFlagsMismatch` public enum variant affects exhaustive downstream
-  matches; generic codecs remain structural and unchanged.
+  sessions. High-level session responses now require flags exactly `0x02` for
+  success and `0x06` for ERROR, with matching outer and inner request ids.
+  Generic codecs remain structural and unchanged.
+- Validate high-level HELLO_ACK selections against the offered v1 version and
+  require the returned host nonce to match the outstanding HELLO request.
+- Added the public `ClientError::HelloNonceMismatch` and
+  `ClientError::ResponseFlagsMismatch` variants. These affect exhaustive
+  downstream matches on `ClientError`.
