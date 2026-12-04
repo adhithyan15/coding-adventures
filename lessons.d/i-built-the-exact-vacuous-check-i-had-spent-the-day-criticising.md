@@ -1,3 +1,7 @@
+---
+category: Testing & coverage
+---
+
 # I built the exact vacuous check I had spent the day criticising
 
 Publishing the SwiftUI app needed proof that the engine was linked into the

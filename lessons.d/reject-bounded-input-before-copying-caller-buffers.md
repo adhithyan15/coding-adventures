@@ -1,3 +1,7 @@
+---
+category: Security boundaries
+---
+
 # Reject bounded input before copying caller buffers
 
 The first Kotlin implementation copied the entire caller buffer before the

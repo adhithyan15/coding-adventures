@@ -21,7 +21,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import pytest
+from _harness import raises
 
 SPEC_FILE = str(Path(__file__).parent.parent / "cut.json")
 
@@ -214,5 +214,5 @@ class TestEdgeCases:
         assert cut_line("", fields_list="1") == ""
 
     def test_missing_mode_raises(self) -> None:
-        with pytest.raises(ValueError, match="must be provided"):
+        with raises(ValueError, match="must be provided"):
             cut_line("hello")

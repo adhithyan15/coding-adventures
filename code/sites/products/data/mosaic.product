@@ -1,0 +1,102 @@
+{
+  "slug": "mosaic",
+  "name": "Mosaic",
+  "line": "Interfaces & Apps",
+  "status": "Ready",
+  "evidence": [
+    {
+      "badge": "Cross-backend",
+      "path": "code/packages/rust/mosaic-compile",
+      "note": "mosaic-compile lists nine backends and compiled the same card component to all nine with exit status 0 (4 to 6 files each); each backend also writes mosaic-degradations.json listing what it could not lower"
+    }
+  ],
+  "pitch": "Write a UI once as a small component language and compile it to React, Electron, SwiftUI, Qt, Web Components, HTML, XAML, Flutter and Compose.",
+  "why": "Shipping the same app on nine platforms usually means nine codebases. Mosaic (UI00, #498, 2026-04-04) compiles one component description, a typed interface, a layout and a style, into readable source for each host, and keeps the logic in a shared Rust core. It is also part of the answer to an Electron dependency problem: one Electron release has already been retired for a Mosaic native app (Journal, #18368), after Electron's own extract-zip dependency forced a security bump across five Electron apps (#11876).",
+  "how": [
+    "A component is three small files: an interface (.mil), a layout (.mll) and a style (.msl). mosaic-compile runs lexer, parser, analyzer and a VM, then one emitter per backend.",
+    "Backends do not pretend to be equal. Each one reports what it cannot express in mosaic-degradations.json, so a gap is visible rather than silently lossy, and the UI33-S2 review (#4666) chose native UI per platform over pixel-identical output.",
+    "Apps pair a pure Rust core with a thin adapter, exposed through a C ABI for native hosts and WASM for the web. The shipped apps Trestle and Engram, and the Venture browser's chrome, are all written this way.",
+    "A component catalog with a live HTML preview and a coverage page per backend is deployed. After #20592 deploys, the catalog also gains a nine-host gallery (gallery.html) showing one component's source in every backend."
+  ],
+  "demo": {
+    "kind": "app",
+    "href": "/coding-adventures/mosaic/",
+    "label": "Browse the live component catalog"
+  },
+  "commands": [
+    {
+      "cmd": "cd code/packages/rust && cargo build -p mosaic-compile && cd ../../.. && code/packages/rust/target/debug/mosaic-compile backends",
+      "expected": "Lists the nine backends, one per line: react, electron, swiftui, qt, webcomponent, html, xaml, flutter, compose. The debug build took 24 s from a warm dependency cache."
+    },
+    {
+      "cmd": "code/packages/rust/target/debug/mosaic-compile pkg code/packages/mosaic/mosaic-pkg-card --backend swiftui --output /tmp/card-swiftui",
+      "expected": "Exit status 0. Writes swiftui/Card.swift, index.swift, Card.lattice and mosaic-degradations.json. I ran all nine backends this way; each exited 0 and wrote 4 to 6 files."
+    }
+  ],
+  "limitations": [
+    "Pre-1.0. The compiler is Ready; only the HTML-family backends render in a hosted preview, so SwiftUI, Qt, Compose, XAML and Flutter output is checked by CI builds and goldens, not shown live.",
+    "Degradations are documented, not zero: some backends cannot lower every construct, and the per-backend list says which.",
+    "Startup-failure recovery is still in progress on Compose, Qt, WinUI and Flutter.",
+    "The nine-host source gallery in PR #20592 is not deployed yet. Windows has no Win32 emitter: XAML is the Windows backend."
+  ],
+  "timeline": [
+    {
+      "pr": 498,
+      "date": "2026-04-04",
+      "note": "UI00 specification for the Mosaic component language."
+    },
+    {
+      "pr": 510,
+      "date": "2026-04-05",
+      "note": "Full compiler pipeline in all 9 languages (54 packages)."
+    },
+    {
+      "pr": 2693,
+      "date": "2026-05-11",
+      "note": "Web Component and pure-HTML backends, plus the mosaic-compile CLI."
+    },
+    {
+      "pr": 2731,
+      "date": "2026-05-11",
+      "note": "React JSX backend."
+    },
+    {
+      "pr": 4666,
+      "date": "2026-05-31",
+      "note": "UI33-S2 review of the single-IR thesis under scrutiny."
+    },
+    {
+      "pr": 13926,
+      "date": "2026-09-02",
+      "note": "CI gate: the emitted web bundle must be relocatable."
+    },
+    {
+      "pr": 14019,
+      "date": "2026-09-02",
+      "note": "Build Mosaic leaf-to-root and pause TaskApp behind the component program."
+    }
+  ],
+  "paths": [
+    "code/packages/rust/mosaic-compile",
+    "code/packages/rust/mosaic-emit-swiftui",
+    "code/packages/rust/mosaic-emit-compose",
+    "code/packages/rust/mosaic-emit-qt",
+    "code/packages/rust/mosaic-emit-xaml",
+    "code/packages/rust/mosaic-emit-flutter",
+    "code/packages/rust/mosaic-emit-react",
+    "code/packages/rust/mosaic-emit-html",
+    "code/packages/rust/mosaic-emit-webcomponent",
+    "code/packages/mosaic/mosaic-pkg-card",
+    "code/programs/go/mosaic-docs",
+    "code/specs/UI00-mosaic.md",
+    "code/specs/mosaic-component-program-v1.md",
+    ".github/workflows/deploy-mosaic-docs.yml"
+  ],
+  "builtFrom": [],
+  "usedBy": [
+    "trestle",
+    "engram",
+    "venture"
+  ],
+  "posts": []
+}

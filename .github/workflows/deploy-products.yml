@@ -1,0 +1,280 @@
+# ================================================================
+# Deploy Coding Adventures Products to GitHub Pages
+# ================================================================
+#
+# Builds the products site (code/sites/products) and deploys dist/products/
+# to the gh-pages branch under products/, preserving every sibling
+# directory (blog/, lattice/, ...). Pull requests build and dry-run only;
+# pushes to main deploy. The deploy job joins the shared
+# gh-pages-deployment concurrency group so it never races another site.
+#
+# Live URLs:
+#   https://adhithyan15.github.io/coding-adventures/products/
+#   https://adhithyan15.github.io/coding-adventures/products/<slug>/
+
+name: Deploy Coding Adventures Products
+
+on:
+  pull_request:
+    paths:
+      - "code/sites/products/**"
+      - "code/packages/typescript/forme-types/**"
+      - "code/packages/typescript/forme-cli/**"
+      - "code/packages/typescript/forme-deploy-runner-core/**"
+      - "code/packages/typescript/forme-deploy-runner-fs-adapter/**"
+      - "code/packages/typescript/forme-deploy-runner-github-pages-adapter/**"
+      - "code/packages/typescript/forme-errors/**"
+      - "code/packages/typescript/forme-capability/**"
+      - "code/packages/typescript/forme-stage/**"
+      - "code/packages/typescript/forme-identity/**"
+      - "code/packages/typescript/forme-pipeline-config/**"
+      - "code/packages/typescript/forme-cache/**"
+      - "code/packages/typescript/forme-orchestrator/**"
+      - "code/packages/typescript/forme-source-fs/**"
+      - "code/packages/typescript/forme-parse-markdown/**"
+      - "code/packages/typescript/forme-resolve-asset-refs-fs/**"
+      - "code/packages/typescript/forme-router/**"
+      - "code/packages/typescript/forme-collect-chronological/**"
+      - "code/packages/typescript/forme-render-static/**"
+      - "code/packages/typescript/forme-load-assets-fs/**"
+      - "code/packages/typescript/forme-index-renderer/**"
+      - "code/packages/typescript/forme-feeds/**"
+      - "code/packages/typescript/forme-aot-sitemap-emitter/**"
+      - "code/packages/typescript/forme-aot-meta-link-tags/**"
+      - "code/packages/typescript/forme-aot-rss-discovery-link/**"
+      - "code/packages/typescript/forme-emit-fs/**"
+      - "code/packages/typescript/forme-emit-site-fs/**"
+      - "code/packages/typescript/document-ast/**"
+      - "code/packages/typescript/directed-graph/**"
+      - "code/packages/typescript/state-machine/**"
+      - "code/packages/typescript/blake2b/**"
+      - "code/sites/blog/*quality*.ts"
+      - "code/sites/blog/package.json"
+      - ".github/workflows/deploy-products.yml"
+  push:
+    branches: [main]
+    paths:
+      - "code/sites/products/**"
+      - "code/packages/typescript/forme-types/**"
+      - "code/packages/typescript/forme-cli/**"
+      - "code/packages/typescript/forme-deploy-runner-core/**"
+      - "code/packages/typescript/forme-deploy-runner-fs-adapter/**"
+      - "code/packages/typescript/forme-deploy-runner-github-pages-adapter/**"
+      - "code/packages/typescript/forme-errors/**"
+      - "code/packages/typescript/forme-capability/**"
+      - "code/packages/typescript/forme-stage/**"
+      - "code/packages/typescript/forme-identity/**"
+      - "code/packages/typescript/forme-pipeline-config/**"
+      - "code/packages/typescript/forme-cache/**"
+      - "code/packages/typescript/forme-orchestrator/**"
+      - "code/packages/typescript/forme-source-fs/**"
+      - "code/packages/typescript/forme-parse-markdown/**"
+      - "code/packages/typescript/forme-resolve-asset-refs-fs/**"
+      - "code/packages/typescript/forme-router/**"
+      - "code/packages/typescript/forme-collect-chronological/**"
+      - "code/packages/typescript/forme-render-static/**"
+      - "code/packages/typescript/forme-load-assets-fs/**"
+      - "code/packages/typescript/forme-index-renderer/**"
+      - "code/packages/typescript/forme-feeds/**"
+      - "code/packages/typescript/forme-aot-sitemap-emitter/**"
+      - "code/packages/typescript/forme-aot-meta-link-tags/**"
+      - "code/packages/typescript/forme-aot-rss-discovery-link/**"
+      - "code/packages/typescript/forme-emit-fs/**"
+      - "code/packages/typescript/forme-emit-site-fs/**"
+      - "code/packages/typescript/document-ast/**"
+      - "code/packages/typescript/directed-graph/**"
+      - "code/packages/typescript/state-machine/**"
+      - "code/packages/typescript/blake2b/**"
+      - "code/sites/blog/*quality*.ts"
+      - "code/sites/blog/package.json"
+      - ".github/workflows/deploy-products.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('forme-products-pr-{0}', github.event.pull_request.number) || format('forme-products-{0}', github.ref) }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22.23.5"
+          cache: npm
+          cache-dependency-path: code/sites/products/package-lock.json
+
+      - name: Test clean-checkout products build
+        run: |
+          cd code/sites/products
+          npm run build:clean
+          npm test
+
+      - name: Verify expected output exists
+        run: |
+          test -d code/sites/products/dist/products
+          ls code/sites/products/dist/products
+          test -s code/sites/products/dist/products/index.html
+          test -s code/sites/products/dist/products/build-report.json
+          for slug in build-tool kiln lattice; do
+            test -s "code/sites/products/dist/products/${slug}/index.html"
+          done
+          ! grep -R "forme-asset:" code/sites/products/dist/products
+          ! grep -R "<script" code/sites/products/dist/products
+
+      - name: Install reviewed Chrome for Testing
+        id: chrome
+        uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0
+        with:
+          chrome-version: 154.0.8037.92
+          install-dependencies: true
+
+      - name: Install the reviewed Chrome SUID sandbox
+        env:
+          CHROME_PATH: ${{ steps.chrome.outputs.chrome-path }}
+          FORME_CHROME_SANDBOX_SHA256: 24beb85e4149c65db5bf40fa307721143d0883ab8952e60dde1158606f644dee
+        run: |
+          sandbox_source="$(dirname "$CHROME_PATH")/chrome_sandbox"
+          sandbox_target=/usr/local/sbin/forme-chrome-sandbox
+          test -f "$sandbox_source"
+          test ! -L "$sandbox_source"
+          test "$(stat -c '%F %h' "$sandbox_source")" = "regular file 1"
+          test "$(sha256sum "$sandbox_source" | cut -d ' ' -f 1)" = \
+            "$FORME_CHROME_SANDBOX_SHA256"
+          sudo install -o root -g root -m 0755 "$sandbox_source" "$sandbox_target"
+          sudo chmod 4755 "$sandbox_target"
+          test "$(stat -c '%F %h %U:%G %a' "$sandbox_target")" = \
+            "regular file 1 root:root 4755"
+          test "$(sha256sum "$sandbox_target" | cut -d ' ' -f 1)" = \
+            "$FORME_CHROME_SANDBOX_SHA256"
+
+      - name: Bootstrap the web-quality harness (blog package)
+        working-directory: code/sites/blog
+        run: npm run bootstrap
+
+      # PF00 5.4 gate 1: the blog's FM-B070 harness (median of five Lighthouse
+      # samples, accessibility 1.00, performance >= 0.95, byte ceilings, no-JS
+      # fallback, strict CSP) pointed at the built catalog and a product page.
+      - name: Enforce products browser and static-fallback budgets
+        working-directory: code/sites/blog
+        env:
+          CHROME_PATH: ${{ steps.chrome.outputs.chrome-path }}
+          CHROME_DEVEL_SANDBOX: /usr/local/sbin/forme-chrome-sandbox
+          FORME_EXPECTED_CHROME_VERSION: 154.0.8037.92
+        run: npm run quality:products
+
+      - name: Prove write-free target plan
+        working-directory: code/sites/products
+        env:
+          # The dry run only reads repository metadata, but authenticating its
+          # GitHub API requests avoids the shared unauthenticated rate limit.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          npm run --silent deploy:dry-run > "$RUNNER_TEMP/products-deploy-plan.json"
+          # PF-011: the plan may only touch products/ (no updates or deletes
+          # of any preserved sibling route).
+          npm run --silent deploy:check-plan -- "$RUNNER_TEMP/products-deploy-plan.json"
+
+      - name: Prove filesystem rollback contract
+        working-directory: code/packages/typescript/forme-deploy-runner-fs-adapter
+        run: npm test
+
+      - name: Checksum exact deploy input
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        working-directory: code/sites/products/.forme/deploy-input
+        run: find . -type f ! -name CHECKSUMS.sha256 -print0 | sort -z | xargs -0 sha256sum > CHECKSUMS.sha256
+
+      - name: Upload exact deploy input
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: forme-products-deploy-input
+          path: code/sites/products/.forme/deploy-input
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    # Bounds the Pages live-check wait below (about 30 min) plus the publish.
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    concurrency:
+      group: gh-pages-deployment
+      cancel-in-progress: false
+      queue: max
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22.23.5"
+
+      - name: Bootstrap reviewed local dependency graph
+        working-directory: code/sites/products
+        run: npm run bootstrap
+
+      - name: Download exact deploy input
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: forme-products-deploy-input
+          path: code/sites/products/.forme/deploy-input
+
+      - name: Verify deploy input checksum
+        working-directory: code/sites/products/.forme/deploy-input
+        run: sha256sum -c CHECKSUMS.sha256
+
+      - name: Publish through Forme
+        working-directory: code/sites/products
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npm run deploy
+
+      - name: Assert bounded live availability
+        run: |
+          # GitHub Pages rebuilds gh-pages in its own Actions job, which can sit in the
+          # queue for many minutes when runners are busy, and the site answers 404
+          # until it runs (2026-12-03: the products deploy failed after the 60 s
+          # window). --retry-all-errors makes curl retry that 404; 90 tries x 20 s
+          # bound the wait at about 30 minutes. The content checks below still
+          # fail closed on a wrong page.
+          curl --fail --location --retry 90 --retry-delay 20 --retry-all-errors --max-time 20 https://adhithyan15.github.io/coding-adventures/products/ -o /tmp/forme-products.html
+          grep -q '<title>Products · Coding Adventures</title>' /tmp/forme-products.html
+
+      # PF-011: every route that existed before the products site must still
+      # answer after this deploy.  The URL list is the fixed, reviewed
+      # preserved-routes.txt, never anything from the event payload.
+      - name: Assert preserved routes still answer
+        working-directory: code/sites/products
+        run: |
+          set -euo pipefail
+          npx --no-install tsx route-preservation.ts urls > "$RUNNER_TEMP/preserved-urls.txt"
+          test -s "$RUNNER_TEMP/preserved-urls.txt"
+          failed=0
+          while IFS= read -r url; do
+            if curl -sfI --location --retry 6 --retry-delay 10 --retry-all-errors --max-time 20 "$url" > /dev/null; then
+              echo "ok   $url"
+            else
+              echo "FAIL $url"
+              failed=1
+            fi
+          done < "$RUNNER_TEMP/preserved-urls.txt"
+          exit "$failed"

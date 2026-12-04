@@ -1,3 +1,7 @@
+---
+category: CI & GitHub Actions
+---
+
 # "The workflow rebuilds it" was true of a different check
 
 I left the rebuilt `pkg/engram_engine.wasm` out of a fix, reasoning that the
