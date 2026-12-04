@@ -252,6 +252,7 @@ func TestHelperResultOccurrenceStorageBoundaryAndPlusOne(t *testing.T) {
 			scopeName := "production"
 			contextName := "single-context"
 			if name == "plus-one" {
+				scopeName = "tests"
 				contextName = "internal-tests"
 			}
 			scope := &sourceScope{name: scopeName, files: files, fset: fset}
@@ -296,13 +297,13 @@ func TestHelperResultOccurrenceStorageBoundaryAndPlusOne(t *testing.T) {
 			if index.resultOccurrenceError != nil {
 				attemptedOccurrences++
 			}
-			t.Logf("sourceBytes=%d resultOccurrencesRetained=%d resultOccurrencesAttempted=%d tokenCreations=%d normative={bodies:%d callerUses:%d callsites:%d objectUses:%d slots:%d maxHops:%d work:%d}", len(source), index.count, attemptedOccurrences, flow.tokenCreations, counts.Bodies, counts.CallerUses, counts.Callsites, counts.ObjectUses, totalSlots, counts.MaxHops, counts.Work)
+			t.Logf("sourceBytes=%d resultOccurrencesRetained=%d resultOccurrencesAttempted=%d processedPrefixTokenCreations=%d normative={bodies:%d callerUses:%d callsites:%d objectUses:%d slots:%d maxHops:%d work:%d}", len(source), index.count, attemptedOccurrences, flow.tokenCreations, counts.Bodies, counts.CallerUses, counts.Callsites, counts.ObjectUses, totalSlots, counts.MaxHops, counts.Work)
 			if name == "boundary" {
 				if !flow.precisionAllowed || !flow.resultSafe[analysis.callSites[0].call] || len(flow.errors) != 0 {
 					t.Fatalf("boundary helper result did not remain precise: allowed=%v resultSafe=%v errors=%v", flow.precisionAllowed, flow.resultSafe, flow.errors)
 				}
 			} else {
-				if flow.precisionAllowed || len(flow.errors) != 1 || !strings.Contains(flow.errors[0], "result-occurrence index storage count 65537 exceeds 65536") || !strings.Contains(flow.errors[0], "scope=production context=internal-tests") || !strings.Contains(flow.errors[0], "fixture.go:") || strings.Contains(flow.errors[0], "logical-only.go") {
+				if flow.precisionAllowed || len(flow.errors) != 1 || !strings.Contains(flow.errors[0], "result-occurrence index storage count 65537 exceeds 65536") || !strings.Contains(flow.errors[0], "scope=tests context=internal-tests") || !strings.Contains(flow.errors[0], "fixture.go:") || strings.Contains(flow.errors[0], "logical-only.go") {
 					t.Fatalf("+1 scratch refusal must be distinct and deterministic: allowed=%v errors=%v", flow.precisionAllowed, flow.errors)
 				}
 				if flow.budgetExceeded || flow.transferWork >= maxHelperTransferWork {
@@ -325,5 +326,42 @@ func TestHelperResultOccurrenceStorageBoundaryAndPlusOne(t *testing.T) {
 				t.Fatalf("+1 must retain coarse use and named scratch refusal: detections=%+v errors=%v", detected, scope.analysisErrors)
 			}
 		})
+	}
+}
+
+func helperResultOccurrenceAndHopOverflowSource(reads int) string {
+	var source strings.Builder
+	source.Grow(512 + reads*18)
+	source.WriteString("//line logical-only.go:900\npackage fixture\nimport \"net\"\n")
+	for index := 0; index <= maxHelperForwardingHops; index++ {
+		if index == maxHelperForwardingHops {
+			source.WriteString(fmt.Sprintf("func hop%02d(conn net.Conn) { _ = conn.Close() }\n", index))
+		} else {
+			source.WriteString(fmt.Sprintf("func hop%02d(conn net.Conn) { hop%02d(conn) }\n", index, index+1))
+		}
+	}
+	source.WriteString("func identity(conn net.Conn) net.Conn { return conn }\nfunc caller() { conn, _ := net.Dial(\"tcp\", \"192.0.2.78:4078\"); hop00(conn); out := identity(conn); ")
+	for index := 0; index < reads; index++ {
+		source.WriteString("_ = out.Close();")
+	}
+	source.WriteString("}\n")
+	return source.String()
+}
+
+func TestResultOccurrenceRefusalCleanupSurvivesLaterHopBudgetReturn(t *testing.T) {
+	source := helperResultOccurrenceAndHopOverflowSource(maxHelperResultOccurrences)
+	fset, file, info := typecheckHelperSource(t, source)
+	files := map[string]*ast.File{"fixture.go": file}
+	infos := map[string]*types.Info{"fixture.go": info}
+	scope := &sourceScope{name: "production", files: files, fset: fset}
+	flow := buildHelperOriginFlow(scope, infos)
+	if !flow.budgetExceeded || flow.precisionAllowed || len(flow.errors) != 2 {
+		t.Fatalf("simultaneous scratch/hop refusal = exceeded %v precision %v errors %v", flow.budgetExceeded, flow.precisionAllowed, flow.errors)
+	}
+	if !containsSubstring(flow.errors, "result-occurrence index storage count 65537 exceeds 65536") || !containsSubstring(flow.errors, "forwarding hops count 9 exceeds 8") {
+		t.Fatalf("both distinct refusal diagnostics must survive the later budget return: %v", flow.errors)
+	}
+	if len(flow.supportedArgs) != 0 || len(flow.resultSafe) != 0 || len(flow.originsByUse) != 0 || len(flow.facts) != 0 || len(flow.objects) != 0 || len(flow.depths) != 0 || len(flow.certifiedObjects) != 0 {
+		t.Fatalf("deferred scratch refusal cleanup leaked proof state: args=%v results=%v uses=%v facts=%v origins=%v depths=%v certified=%v", flow.supportedArgs, flow.resultSafe, flow.originsByUse, flow.facts, flow.objects, flow.depths, flow.certifiedObjects)
 	}
 }

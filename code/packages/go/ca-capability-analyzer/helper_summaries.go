@@ -1024,6 +1024,20 @@ func buildHelperOriginFlow(scope *sourceScope, infos map[string]*types.Info) *he
 		certifiedObjects:  make(map[types.Object]bool),
 		precisionAllowed:  true,
 	}
+	scratchRefused := false
+	defer func() {
+		if !scratchRefused {
+			return
+		}
+		flow.precisionAllowed = false
+		flow.supportedArgs = make(map[*ast.CallExpr]map[int]bool)
+		flow.facts = nil
+		flow.originsByUse = make(map[helperSourceUse]handleOrigin)
+		flow.resultSafe = make(map[*ast.CallExpr]bool)
+		flow.objects = make(map[types.Object]helperTokenSet)
+		flow.depths = make(map[types.Object]map[acquisitionToken]int)
+		flow.certifiedObjects = make(map[types.Object]bool)
+	}()
 	for _, callSite := range analysis.callSites {
 		flow.callsiteByCall[callSite.call] = callSite
 	}
@@ -1063,6 +1077,7 @@ func buildHelperOriginFlow(scope *sourceScope, infos map[string]*types.Info) *he
 		return flow
 	}
 	if occurrence := occurrences.resultOccurrenceError; occurrence != nil {
+		scratchRefused = true
 		flow.precisionAllowed = false
 		flow.errors = append(flow.errors, formatResultOccurrenceRefusal(scope, analysis, occurrence, occurrences.count+1))
 	}
