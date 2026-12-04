@@ -1,12 +1,17 @@
 """Tests for the HTTP/1 head parser."""
 
-from http_core import BodyKind, HttpVersion
+from __future__ import annotations
+
+from collections.abc import Callable
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from http1 import (
-    __version__,
     Http1ParseError,
+    __version__,
     parse_request_head,
     parse_response_head,
 )
+from http_core import BodyKind, HttpVersion
 
 
 def test_version_exists() -> None:
@@ -70,3 +75,29 @@ def test_invalid_content_length_raises() -> None:
         assert "invalid Content-Length" in str(error)
     else:
         raise AssertionError("expected Http1ParseError")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all http1 tests into a deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("test_") and callable(obj):
+            suite.add(name, _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))
