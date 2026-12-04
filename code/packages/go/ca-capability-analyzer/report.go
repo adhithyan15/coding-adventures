@@ -59,12 +59,17 @@ func physicalSourceOffset(fset *token.FileSet, pos token.Pos) int {
 }
 
 type findingOriginKey struct {
-	present                         bool
-	scope, file                     string
-	offset                          int
-	kind, action, target            string
-	resultOrdinal, parameterOrdinal int
-	role                            string
+	present                                bool
+	scope, file                            string
+	offset                                 int
+	helperScope, helperPackage, helperFile string
+	helperOffset                           int
+	useFile                                string
+	useOffset                              int
+	kind, action, target                   string
+	resultOrdinal, parameterOrdinal        int
+	helperResultOrdinal, useOrdinal        int
+	role                                   string
 }
 
 func compareOriginKeys(a, b []findingOriginKey) int {
@@ -100,6 +105,42 @@ func compareOriginKeys(a, b []findingOriginKey) int {
 			}
 			return 1
 		}
+		if x.helperScope != y.helperScope {
+			if x.helperScope < y.helperScope {
+				return -1
+			}
+			return 1
+		}
+		if x.helperPackage != y.helperPackage {
+			if x.helperPackage < y.helperPackage {
+				return -1
+			}
+			return 1
+		}
+		if x.helperFile != y.helperFile {
+			if x.helperFile < y.helperFile {
+				return -1
+			}
+			return 1
+		}
+		if x.helperOffset != y.helperOffset {
+			if x.helperOffset < y.helperOffset {
+				return -1
+			}
+			return 1
+		}
+		if x.useFile != y.useFile {
+			if x.useFile < y.useFile {
+				return -1
+			}
+			return 1
+		}
+		if x.useOffset != y.useOffset {
+			if x.useOffset < y.useOffset {
+				return -1
+			}
+			return 1
+		}
 		if x.kind != y.kind {
 			if x.kind < y.kind {
 				return -1
@@ -126,6 +167,18 @@ func compareOriginKeys(a, b []findingOriginKey) int {
 		}
 		if x.parameterOrdinal != y.parameterOrdinal {
 			if x.parameterOrdinal < y.parameterOrdinal {
+				return -1
+			}
+			return 1
+		}
+		if x.helperResultOrdinal != y.helperResultOrdinal {
+			if x.helperResultOrdinal < y.helperResultOrdinal {
+				return -1
+			}
+			return 1
+		}
+		if x.useOrdinal != y.useOrdinal {
+			if x.useOrdinal < y.useOrdinal {
 				return -1
 			}
 			return 1
@@ -208,6 +261,7 @@ type DetectedCapability struct {
 	sourceOffset int
 	scopeOrder   int
 	orderToken   []findingOriginKey
+	orderOrdinal int
 }
 
 // BannedConstruct records a detected restricted code pattern. The Go analyzer
@@ -315,6 +369,7 @@ func newViolationCAP001(d DetectedCapability) Violation {
 		sourceOffset:  d.sourceOffset,
 		semanticOrder: "CAP001/" + string(d.Capability) + "/" + d.Evidence,
 		tokenOrder:    d.orderToken,
+		ordinalOrder:  d.orderOrdinal,
 		Message: fmt.Sprintf(
 			"%s:%d: [CAP001] undeclared capability: %s (%s) — add to required_capabilities.json and regenerate gen_capabilities.go",
 			d.File, d.Line, d.Capability, d.Evidence,

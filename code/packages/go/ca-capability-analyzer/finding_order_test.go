@@ -47,7 +47,7 @@ func TestRunPrintsCanonicalPathAndViolationOrder(t *testing.T) {
 	ensureTestModule(t, dir, "go/test-pkg")
 	writeManifestInDir(t, dir, `{"version":1,"package":"go/test-pkg","capabilities":[],"justification":"ordering fixture"}`)
 	// Create in reverse path order to make directory/map iteration observable.
-	zSource := "package fixture\nimport (\"os\"; \"unsafe\")\n//line display.go:900\nfunc z(){ _, _ = os.ReadFile(\"a\"), os.ReadFile(\"b\"); _ = unsafe.Pointer(nil) }\n"
+	zSource := "package fixture\nimport (\"os\"; \"unsafe\")\n//line display.go:900\nfunc z(){ _, _ = os.ReadFile(\"a\"), os.ReadFile(\"b\"); _ = unsafe.Pointer(nil); _, _ = os.ReadFile(\"c\"), os.ReadFile(\"d\") }\n"
 	aSource := "package fixture\nimport \"os\"\nfunc a(){ _, _ = os.ReadFile(\"c\"), os.ReadFile(\"d\") }\n"
 	testSource := "package fixture\nimport \"os\"\nfunc testUse(){ _, _ = os.ReadFile(\"e\"), os.ReadFile(\"f\") }\n"
 	writeGoFile(t, dir, "z.go", zSource)
@@ -65,6 +65,8 @@ func TestRunPrintsCanonicalPathAndViolationOrder(t *testing.T) {
 		{"a.go", 3, strings.Index(aSource, "os.ReadFile(\"d\")")},
 		{"z.go", 900, strings.Index(zSource, "os.ReadFile(\"a\")")},
 		{"z.go", 900, strings.Index(zSource, "os.ReadFile(\"b\")")},
+		{"z.go", 900, strings.Index(zSource, "os.ReadFile(\"c\")")},
+		{"z.go", 900, strings.Index(zSource, "os.ReadFile(\"d\")")},
 	}
 	if len(api.Production.Detected) != len(wantProduction) {
 		t.Fatalf("API production detections = %+v", api.Production.Detected)
@@ -95,8 +97,8 @@ func TestRunPrintsCanonicalPathAndViolationOrder(t *testing.T) {
 	if verboseFirst.String() != verboseSecond.String() {
 		t.Fatalf("public verbose output changed across identical runs:\nfirst:\n%s\nsecond:\n%s", verboseFirst.String(), verboseSecond.String())
 	}
-	if got := strings.Count(verboseFirst.String(), "z.go:900: fs:read:* (os.ReadFile call)"); got != 2 {
-		t.Fatalf("same-line detection multiplicity = %d, want 2; output=%q", got, verboseFirst.String())
+	if got := strings.Count(verboseFirst.String(), "z.go:900: fs:read:* (os.ReadFile call)"); got != 4 {
+		t.Fatalf("same-line detection multiplicity = %d, want 4; output=%q", got, verboseFirst.String())
 	}
 	want := []string{
 		"production: a.go:3: [CAP001] undeclared capability: fs:read:* (os.ReadFile call) — add to required_capabilities.json and regenerate gen_capabilities.go",
@@ -104,6 +106,8 @@ func TestRunPrintsCanonicalPathAndViolationOrder(t *testing.T) {
 		"production: z.go:900: [CAP001] undeclared capability: fs:read:* (os.ReadFile call) — add to required_capabilities.json and regenerate gen_capabilities.go",
 		"production: z.go:900: [CAP001] undeclared capability: fs:read:* (os.ReadFile call) — add to required_capabilities.json and regenerate gen_capabilities.go",
 		"production: z.go:900: [CAP002] banned construct: unsafe.Pointer conversion",
+		"production: z.go:900: [CAP001] undeclared capability: fs:read:* (os.ReadFile call) — add to required_capabilities.json and regenerate gen_capabilities.go",
+		"production: z.go:900: [CAP001] undeclared capability: fs:read:* (os.ReadFile call) — add to required_capabilities.json and regenerate gen_capabilities.go",
 		"tests: m_test.go:3: [CAP001] undeclared capability: fs:read:* (os.ReadFile call) — add to required_capabilities.json and regenerate gen_capabilities.go",
 		"tests: m_test.go:3: [CAP001] undeclared capability: fs:read:* (os.ReadFile call) — add to required_capabilities.json and regenerate gen_capabilities.go",
 	}

@@ -440,6 +440,12 @@ type netOperation struct {
 	evidence string
 }
 
+type originUseTokenKey struct {
+	token  acquisitionToken
+	file   string
+	offset int
+}
+
 type handleOrigin string
 
 const (
@@ -454,6 +460,33 @@ const (
 func classifyNetOperations(scope *sourceScope, infos map[string]*types.Info) []DetectedCapability {
 	var result []DetectedCapability
 	helperFlow := buildHelperOriginFlow(scope, infos)
+	factsByUseToken := make(map[originUseTokenKey][]helperOriginFact, len(helperFlow.facts))
+	for _, fact := range helperFlow.facts {
+		key := originUseTokenKey{token: fact.Token, file: fact.Use.file, offset: fact.Use.offset}
+		factsByUseToken[key] = append(factsByUseToken[key], fact)
+	}
+	for key := range factsByUseToken {
+		facts := factsByUseToken[key]
+		sort.Slice(facts, func(i, j int) bool {
+			if facts[i].Function.scope != facts[j].Function.scope {
+				return facts[i].Function.scope < facts[j].Function.scope
+			}
+			if facts[i].Function.packagePath != facts[j].Function.packagePath {
+				return facts[i].Function.packagePath < facts[j].Function.packagePath
+			}
+			if facts[i].Function.file != facts[j].Function.file {
+				return facts[i].Function.file < facts[j].Function.file
+			}
+			if facts[i].Function.offset != facts[j].Function.offset {
+				return facts[i].Function.offset < facts[j].Function.offset
+			}
+			if facts[i].ParameterOrdinal != facts[j].ParameterOrdinal {
+				return facts[i].ParameterOrdinal < facts[j].ParameterOrdinal
+			}
+			return facts[i].ResultOrdinal < facts[j].ResultOrdinal
+		})
+		factsByUseToken[key] = facts
+	}
 	scope.analysisErrors = append(scope.analysisErrors, helperFlow.errors...)
 	result = append(result, helperFlow.coarseFindings...)
 	for name, file := range scope.files {
@@ -503,7 +536,7 @@ func classifyNetOperations(scope *sourceScope, infos map[string]*types.Info) []D
 			line := scope.fset.Position(call.Pos()).Line
 			if fn.Pkg() == nil || fn.Pkg().Path() != "net" {
 				if selector, ok := call.Fun.(*ast.SelectorExpr); ok && netOperationMethodName(selector.Sel.Name) {
-					keys := findingOriginKeys(helperFlow, scope.fset, scope.name, name, call, selector.X, info, "*", "*", "receiver")
+					keys := findingOriginKeys(helperFlow, factsByUseToken, scope.fset, scope.name, name, selector.X, info, "receiver", -1)
 					result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "network-like method receiver is not statically classified", sourceOffset: physicalSourceOffset(scope.fset, call.Pos()), orderToken: keys})
 				}
 				return true
@@ -514,7 +547,7 @@ func classifyNetOperations(scope *sourceScope, infos map[string]*types.Info) []D
 			}
 			if op, known := classifyNetCall(fn, receiver, call, info, origins, helperOrigin, line); known {
 				if op.cap != "" {
-					keys := acquisitionFindingOrderKey(helperFlow, scope.fset, scope.name, name, call, info, op)
+					keys := acquisitionFindingOrderKey(scope.fset, scope.name, name, call, info)
 					result = append(result, DetectedCapability{File: name, Line: line, Capability: op.cap, Evidence: op.evidence, sourceOffset: physicalSourceOffset(scope.fset, call.Pos()), orderToken: keys})
 				}
 			} else {
@@ -522,7 +555,7 @@ func classifyNetOperations(scope *sourceScope, infos map[string]*types.Info) []D
 				if selector, ok := call.Fun.(*ast.SelectorExpr); ok {
 					receiverExpr = selector.X
 				}
-				keys := findingOriginKeys(helperFlow, scope.fset, scope.name, name, call, receiverExpr, info, "*", "*", "receiver")
+				keys := findingOriginKeys(helperFlow, factsByUseToken, scope.fset, scope.name, name, receiverExpr, info, "receiver", -1)
 				result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "unclassified net operation", sourceOffset: physicalSourceOffset(scope.fset, call.Pos()), orderToken: keys})
 			}
 			return true
@@ -601,7 +634,7 @@ func classifyNetOperations(scope *sourceScope, infos map[string]*types.Info) []D
 			}
 			if knownNetHandleMethod(method) {
 				line := scope.fset.Position(call.Pos()).Line
-				keys := findingOriginKeys(helperFlow, scope.fset, scope.name, name, call, selector.X, info, method, "*", "receiver")
+				keys := findingOriginKeys(helperFlow, factsByUseToken, scope.fset, scope.name, name, selector.X, info, "receiver", -1)
 				result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "network handle has unresolved origin or operation", sourceOffset: physicalSourceOffset(scope.fset, call.Pos()), orderToken: keys})
 			}
 			return true
@@ -625,7 +658,8 @@ func classifyNetOperations(scope *sourceScope, infos map[string]*types.Info) []D
 					continue
 				}
 				line := scope.fset.Position(arg.Pos()).Line
-				result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "network handle escapes to an unclassified call", sourceOffset: physicalSourceOffset(scope.fset, call.Pos())})
+				keys := findingOriginKeys(helperFlow, factsByUseToken, scope.fset, scope.name, name, arg, info, "argument", argumentOrdinal)
+				result = append(result, DetectedCapability{File: name, Line: line, Capability: "net:*:*", Evidence: "network handle escapes to an unclassified call", sourceOffset: physicalSourceOffset(scope.fset, arg.Pos()), orderToken: keys, orderOrdinal: argumentOrdinal})
 			}
 			return true
 		})
@@ -633,37 +667,37 @@ func classifyNetOperations(scope *sourceScope, infos map[string]*types.Info) []D
 	return result
 }
 
-func acquisitionFindingOrderKey(flow *helperOriginFlow, fset *token.FileSet, scope, file string, call *ast.CallExpr, info *types.Info, op netOperation) []findingOriginKey {
+func acquisitionFindingOrderKey(fset *token.FileSet, scope, file string, call *ast.CallExpr, info *types.Info) []findingOriginKey {
 	if token, ok := acquisitionTokenForCall(scope, file, call, info, fset); ok {
 		return []findingOriginKey{{present: true, scope: token.scope, file: normalizedFindingPath(token.file), offset: token.offset, kind: token.kind, action: token.action, target: token.target, resultOrdinal: token.resultOrdinal, parameterOrdinal: -1, role: "acquisition"}}
 	}
-	return []findingOriginKey{{present: true, scope: scope, file: normalizedFindingPath(file), offset: physicalSourceOffset(fset, call.Pos()), kind: "net-operation", action: op.action, target: op.target, resultOrdinal: -1, parameterOrdinal: -1, role: "operation"}}
+	return nil
 }
 
-func findingOriginKeys(flow *helperOriginFlow, fset *token.FileSet, scope, file string, call *ast.CallExpr, receiver ast.Expr, info *types.Info, action, target, role string) []findingOriginKey {
+func findingOriginKeys(flow *helperOriginFlow, facts map[originUseTokenKey][]helperOriginFact, fset *token.FileSet, scope, file string, receiver ast.Expr, info *types.Info, role string, useOrdinal int) []findingOriginKey {
 	if flow != nil && receiver != nil && isNetHandleType(info.TypeOf(receiver)) {
 		tokens := sortedAcquisitionTokens(flow.tokensForExpr(receiver, info, scope, file))
 		if len(tokens) != 0 {
 			keys := make([]findingOriginKey, 0, len(tokens))
 			useOffset := physicalSourceOffset(fset, receiver.Pos())
 			for _, token := range tokens {
-				key := findingOriginKey{present: true, scope: token.scope, file: normalizedFindingPath(token.file), offset: token.offset, kind: token.kind, action: token.action, target: token.target, resultOrdinal: token.resultOrdinal, parameterOrdinal: -1, role: role}
-				for _, fact := range flow.facts {
-					if fact.Token == token && fact.Use.file == file && fact.Use.offset == useOffset {
-						key.parameterOrdinal = fact.ParameterOrdinal
-						key.resultOrdinal = fact.ResultOrdinal
-						break
-					}
+				base := findingOriginKey{present: true, scope: token.scope, file: normalizedFindingPath(token.file), offset: token.offset, kind: token.kind, action: token.action, target: token.target, resultOrdinal: token.resultOrdinal, parameterOrdinal: -1, helperResultOrdinal: -1, useOrdinal: useOrdinal, role: role, useFile: normalizedFindingPath(file), useOffset: useOffset}
+				matchingFacts := facts[originUseTokenKey{token: token, file: file, offset: useOffset}]
+				if len(matchingFacts) == 0 {
+					keys = append(keys, base)
+					continue
 				}
-				keys = append(keys, key)
+				for _, fact := range matchingFacts {
+					key := base
+					key.helperScope, key.helperPackage, key.helperFile, key.helperOffset = fact.Function.scope, fact.Function.packagePath, normalizedFindingPath(fact.Function.file), fact.Function.offset
+					key.parameterOrdinal, key.helperResultOrdinal = fact.ParameterOrdinal, fact.ResultOrdinal
+					keys = append(keys, key)
+				}
 			}
 			return keys
 		}
 	}
-	if call == nil {
-		return nil
-	}
-	return []findingOriginKey{{present: true, scope: scope, file: normalizedFindingPath(file), offset: physicalSourceOffset(fset, call.Pos()), kind: "net-operation", action: action, target: target, resultOrdinal: -1, parameterOrdinal: -1, role: role}}
+	return nil
 }
 
 func originForTokenSet(tokens helperTokenSet, unknown bool) (handleOrigin, bool) {

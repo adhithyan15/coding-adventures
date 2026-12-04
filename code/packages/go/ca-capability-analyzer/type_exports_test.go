@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -726,7 +727,8 @@ var extractedInterfaces = Interfaces
 var extractedDialTCP = DialTCP
 type Holder struct { Conn Conn }
 var packageConn Conn
-func retain(any) {}
+func retain(...any) {}
+func doubleEscape(a, b Conn) { retain(a, b) }
 func directDial() { _, _ = Dial("tcp", "example.test:443") }
 func unknownIO(conn Conn) { _, _ = io.Copy(io.Discard, conn) }
 func escapedField(holder Holder) { retain((holder.Conn)) }
@@ -865,6 +867,28 @@ func resolverMethodExpression(r *Resolver) {
 	}
 	if !interfaceValueCoarse {
 		t.Fatalf("dot-imported Interfaces value must have a coarse finding at line %d: %+v", interfaceValueLine, result.Production.Detected)
+	}
+	doubleEscapeLine := 0
+	for line, text := range strings.Split(source, "\n") {
+		if strings.HasPrefix(text, "func doubleEscape(") {
+			doubleEscapeLine = line + 1
+		}
+	}
+	var doubleEscapeFindings []DetectedCapability
+	for _, finding := range result.Production.Detected {
+		if finding.Line == doubleEscapeLine && finding.Evidence == "network handle escapes to an unclassified call" {
+			doubleEscapeFindings = append(doubleEscapeFindings, finding)
+		}
+	}
+	if len(doubleEscapeFindings) != 2 || doubleEscapeFindings[0].sourceOffset >= doubleEscapeFindings[1].sourceOffset || doubleEscapeFindings[0].orderOrdinal != 0 || doubleEscapeFindings[1].orderOrdinal != 1 {
+		t.Fatalf("two argument uses must remain distinct and ordered: %+v", doubleEscapeFindings)
+	}
+	var cliOut, cliErr strings.Builder
+	if code := runWithTypeExports(root, bundle, true, &cliOut, &cliErr); code != 1 {
+		t.Fatalf("typed CLI exit = %d, want 1; stderr=%q", code, cliErr.String())
+	}
+	if got := strings.Count(cliOut.String(), "client.go:"+strconv.Itoa(doubleEscapeLine)+": net:*:* (network handle escapes to an unclassified call)"); got != 2 {
+		t.Fatalf("typed CLI lost same-call argument findings: count=%d output=%q", got, cliOut.String())
 	}
 	if hasDetection(result.Production.Detected, "net:dns:ip") {
 		t.Fatalf("method-expression receiver shifted the resolver host argument: %+v", result.Production.Detected)
