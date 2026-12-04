@@ -1235,7 +1235,11 @@ process-tree proof or an explanation of the historical extra member.
 
 **Test-only Windows interpreter PID discriminator (VOS-D215).** Add a native
 Windows test-only control that invokes `sys.executable` directly through the
-existing `spawn_in_job` API. The payload writes one canonical decimal
+existing `spawn_in_job` API with the same command prelude, working directory,
+and approved child environment as the failing exact-generated tests:
+`[sys.executable, "-c", ...]`, `Path.cwd()`, and
+`warrant_negctl._exact_child_environment(dict(os.environ))`. The probe must not
+add interpreter flags that change startup behavior. The payload writes one canonical decimal
 `os.getpid()` line to stdout, flushes it, and remains alive until the test
 releases a bounded parent-owned handshake. The test must frame exactly one PID
 line within its original monotonic deadline, validate the PID as a unique live
