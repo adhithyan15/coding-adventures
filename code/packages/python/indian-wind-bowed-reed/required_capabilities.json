@@ -1,0 +1,7 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "python/indian-wind-bowed-reed",
+  "capabilities": [],
+  "justification": "Pure computation. The package synthesizes physical, formant, and waveguide audio samples for Bansuri, Shehnai, Harmonium, and Sarangi using in-memory float buffers and deterministic SplitMix64 state without filesystem, network, process, environment, or unsafe FFI access."
+}
