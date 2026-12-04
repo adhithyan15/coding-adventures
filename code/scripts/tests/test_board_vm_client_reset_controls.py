@@ -1,13 +1,12 @@
 import importlib.util
 import json
 import os
-from pathlib import Path
-import sys
 import subprocess
+import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
-
 
 SCRIPT = Path(__file__).resolve().parents[1] / "board_vm_client_reset_controls.py"
 sys.path.insert(0, str(SCRIPT.parent))
@@ -103,7 +102,6 @@ class ResetControlSourceTests(unittest.TestCase):
         }
         with tempfile.TemporaryDirectory(prefix="reset-command-record-") as temporary:
             receipt = Path(temporary)
-            overlay = dict(sentinels)
             MODULE.TOOL_PATHS = {
                 "cargo": {"path": "/tool/cargo", "sha256": "tool-digest"},
                 "rustc": {"path": "/tool/rustc", "sha256": "rustc-digest"},
@@ -113,16 +111,17 @@ class ResetControlSourceTests(unittest.TestCase):
             if os.name == "nt":
                 system_root = os.environ.get("SystemRoot") or os.environ.get("WINDIR")
                 MODULE.PLATFORM_SETTINGS = {"SystemRoot": system_root}
-            _, child_environment = MODULE.controlled_child_environment(receipt, str(receipt / "targets" / "case"))
-            record = MODULE.save_result(receipt, "sentinel", ["tool"], (0, "", "", None, False), child_environment)
-            persisted = json.dumps(record, sort_keys=True)
-            for key, value in sentinels.items():
-                self.assertNotIn(value, persisted)
-                self.assertNotIn(key, record["effective_environment"])
-            command_doc = json.loads((receipt / "commands/sentinel/command.json").read_text())
-            self.assertEqual(command_doc["effective_environment"], MODULE.effective_environment(receipt, child_environment))
-            self.assertEqual(command_doc["effective_environment"]["CARGO_HOME"], "cargo-home")
-            self.assertEqual(command_doc["effective_environment"]["CARGO_TARGET_DIR"], "targets/case")
+            with patch.dict(os.environ, sentinels, clear=False):
+                _, child_environment = MODULE.controlled_child_environment(receipt, str(receipt / "targets" / "case"))
+                record = MODULE.save_result(receipt, "sentinel", ["tool"], (0, "", "", None, False), child_environment)
+                persisted = json.dumps(record, sort_keys=True)
+                for key, value in sentinels.items():
+                    self.assertNotIn(value, persisted)
+                    self.assertNotIn(key, record["effective_environment"])
+                command_doc = json.loads((receipt / "commands/sentinel/command.json").read_text())
+                self.assertEqual(command_doc["effective_environment"], MODULE.effective_environment(receipt, child_environment))
+                self.assertEqual(command_doc["effective_environment"]["CARGO_HOME"], "cargo-home")
+                self.assertEqual(command_doc["effective_environment"]["CARGO_TARGET_DIR"], "targets/case")
 
     def test_child_process_does_not_inherit_ambient_wrappers_or_flags(self):
         module_state = (MODULE.TOOL_PATHS, MODULE.CONTROLLED_PATH_COMPONENTS, MODULE.PLATFORM_SETTINGS, MODULE.run_command)

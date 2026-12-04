@@ -1,19 +1,18 @@
-#!/usr/bin/env python3
 """Retain independently built source-bound RESET client negative controls."""
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import shutil
-import sys
 import subprocess
+import sys
 import tomllib
 import types
+from datetime import UTC, datetime
+from pathlib import Path
 
 SCRIPT_PATH = Path(__file__).resolve()
 REPOSITORY_ROOT = next(
@@ -126,9 +125,10 @@ def verified_module_from_source(committed: bytes, current: bytes, source_path: P
         raise RuntimeError("RESET control supervisor differs from its committed Git blob")
     module = types.ModuleType("warrant_negctl_verified")
     module.__file__ = str(source_path)
-    exec(compile(committed, str(source_path), "exec"), module.__dict__)
+    # This is deliberately limited to Git-blob bytes already SHA-verified above.
+    exec(compile(committed, str(source_path), "exec"), module.__dict__)  # noqa: S102
     if not callable(getattr(module, "run_command", None)):
-        raise RuntimeError("verified RESET control supervisor does not expose run_command")
+        raise TypeError("verified RESET control supervisor does not expose run_command")
     return module, digest
 
 
@@ -439,7 +439,7 @@ def controlled_child_environment(receipt: Path, target_dir: str | None = None) -
 
 def execute(receipt: Path, name: str, argv: list[str], env_updates: dict[str, str] | None = None, timeout: int = 240) -> tuple[dict, str, str]:
     if not callable(run_command):
-        raise RuntimeError("verified RESET process supervisor has not been loaded")
+        raise TypeError("verified RESET process supervisor has not been loaded")
     updates = env_updates or {}
     if set(updates) - {"CARGO_NET_OFFLINE", "CARGO_TARGET_DIR"}:
         raise RuntimeError("RESET control command requested an unapproved environment setting")
@@ -550,7 +550,7 @@ def selected_manifest_projection() -> tuple[str, list[tuple[str, str]], list[tup
         for kind, target, table in _dependency_tables(package_doc):
             alias, spec = next(iter(table.items()))
             if isinstance(spec, str):
-                raise RuntimeError("bounded RESET gate encountered an external or workspace-inherited dependency")
+                raise TypeError("bounded RESET gate requires path dependency specifications to be tables")
             if spec.get("workspace"):
                 raise RuntimeError("bounded RESET gate does not admit workspace-inherited dependency declarations")
             relative_path = spec.get("path")
@@ -568,6 +568,8 @@ def selected_manifest_projection() -> tuple[str, list[tuple[str, str]], list[tup
             dependency_doc = tomllib.loads(dependency_bytes.decode("utf-8"))
             dependency_name = dependency_doc["package"]["name"]
             dependency_version = dependency_doc["package"]["version"]
+            if not isinstance(dependency_version, str) or not dependency_version:
+                raise TypeError("path dependency package version must be a nonempty string")
             if spec.get("package", alias) != dependency_name:
                 raise RuntimeError("path dependency package rename disagrees with its target manifest")
             features = sorted(spec.get("features", []))
@@ -994,7 +996,7 @@ def main() -> int:
     TOOL_PATHS = tool_paths_metadata()
     source_revision = SOURCE_COMMIT
     invocation_cwd = Path.cwd().resolve()
-    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     receipt = RECEIPT_ROOT / f"{timestamp}-{os.getpid()}"
     receipt.mkdir(mode=0o700, parents=True, exist_ok=False)
     receipt.chmod(0o700)
@@ -1025,7 +1027,7 @@ def main() -> int:
     try:
         receipt_data["tool_versions"] = {}
         for tool_name, tool_args in (("cargo", ["--version"]), ("rustc", ["-Vv"])):
-            version_record, version_stdout, version_stderr = execute(
+            version_record, version_stdout, _version_stderr = execute(
                 receipt,
                 tool_name + "-version",
                 [TOOL_PATHS[tool_name]["path"], *tool_args],
@@ -1055,7 +1057,7 @@ def main() -> int:
             (receipt / "receipt.json").write_text(json.dumps(receipt_data, indent=2, sort_keys=True) + "\n")
             isolated_metadata(receipt, variant, expected_local, expected_resolved, expected_edges, expected_features)
             target = receipt / "targets" / variant["source_variant"]
-            binary, compile_record = compile_binary(receipt, variant, target)
+            binary, _compile_record = compile_binary(receipt, variant, target)
             # Compilation must not rewrite source; the copied lockfile and source hashes are retained.
             retained_workspace = Path(variant["rust_root"]).parents[1]
             if tree_digest(retained_workspace) != variant["workspace_tree_sha256"]:
@@ -1068,7 +1070,7 @@ def main() -> int:
             overall = overall and passed
             (receipt / "receipt.json").write_text(json.dumps(receipt_data, indent=2, sort_keys=True) + "\n")
         receipt_data["qualification"] = overall
-        receipt_data["finished_utc"] = datetime.now(timezone.utc).isoformat()
+        receipt_data["finished_utc"] = datetime.now(UTC).isoformat()
         (receipt / "receipt.json").write_text(json.dumps(receipt_data, indent=2, sort_keys=True) + "\n")
         print(f"receipt: {receipt}")
         print(f"qualification: {'PASS' if overall else 'FAIL'}")
@@ -1080,9 +1082,10 @@ def main() -> int:
                 f"qualified={variant.get('qualified', False)}"
             )
         return 0 if overall else 1
-    except Exception as error:
+    # Any operational failure must leave a durable failure receipt for review.
+    except Exception as error:  # noqa: BLE001
         receipt_data["error"] = repr(error)
-        receipt_data["finished_utc"] = datetime.now(timezone.utc).isoformat()
+        receipt_data["finished_utc"] = datetime.now(UTC).isoformat()
         (receipt / "receipt.json").write_text(json.dumps(receipt_data, indent=2, sort_keys=True) + "\n")
         print(f"receipt: {receipt}", file=sys.stderr)
         print(f"reset controls failed: {error}", file=sys.stderr)
