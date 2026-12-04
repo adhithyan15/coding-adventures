@@ -49,6 +49,19 @@ type aceHeader struct {
 	Size  uint16
 }
 
+// aceContainsSID reports whether the complete SID encoding fits after an ACE's
+// 8-byte header and access mask. A SID has an 8-byte fixed prefix and four
+// bytes per subauthority. Check the ACE length before reading the SID field so
+// a truncated ACE cannot make SID.String read beyond that ACE.
+func aceContainsSID(aceSize uint16, sid unsafe.Pointer) bool {
+	if aceSize < 16 || sid == nil {
+		return false
+	}
+	subAuthorityCount := *(*uint8)(unsafe.Add(sid, 1))
+	sidBytes := uint64(8) + 4*uint64(subAuthorityCount)
+	return sidBytes <= uint64(aceSize)-8
+}
+
 // windowsPrivateParent accepts only a DACL whose allow ACEs are limited to the
 // directory owner, LocalSystem, or builtin administrators. The newly-created
 // bundle inherits this ACL. Unknown/object/callback ACE forms fail closed.
@@ -57,7 +70,7 @@ func windowsPrivateParent(path string) bool {
 	if err != nil {
 		return false
 	}
-	var owner, group, dacl, sacl, descriptor uintptr
+	var owner, group, dacl, sacl, descriptor unsafe.Pointer
 	result, _, _ := getNamedSecurityInfoW.Call(
 		uintptr(unsafe.Pointer(name)), seFileObject,
 		ownerSecurityInformation|daclSecurityInformation,
@@ -65,32 +78,35 @@ func windowsPrivateParent(path string) bool {
 		uintptr(unsafe.Pointer(&dacl)), uintptr(unsafe.Pointer(&sacl)),
 		uintptr(unsafe.Pointer(&descriptor)),
 	)
-	if result != 0 || descriptor == 0 || owner == 0 {
+	if result != 0 || descriptor == nil {
 		return false
 	}
-	defer syscall.LocalFree(syscall.Handle(descriptor))
+	defer syscall.LocalFree(syscall.Handle(uintptr(descriptor)))
+	if owner == nil {
+		return false
+	}
 	var present, defaulted uint32
-	result, _, _ = getSecurityDescriptorDACL.Call(descriptor, uintptr(unsafe.Pointer(&present)), uintptr(unsafe.Pointer(&dacl)), uintptr(unsafe.Pointer(&defaulted)))
-	if result == 0 || present == 0 || dacl == 0 {
+	result, _, _ = getSecurityDescriptorDACL.Call(uintptr(descriptor), uintptr(unsafe.Pointer(&present)), uintptr(unsafe.Pointer(&dacl)), uintptr(unsafe.Pointer(&defaulted)))
+	if result == 0 || present == 0 || dacl == nil {
 		return false
 	}
 	var info aclSizeInformation
-	result, _, _ = getACLInformation.Call(dacl, uintptr(unsafe.Pointer(&info)), unsafe.Sizeof(info), aclInfoClassSize)
+	result, _, _ = getACLInformation.Call(uintptr(dacl), uintptr(unsafe.Pointer(&info)), unsafe.Sizeof(info), aclInfoClassSize)
 	if result == 0 || info.AceCount > 4096 {
 		return false
 	}
-	ownerSID := (*syscall.SID)(unsafe.Pointer(owner))
+	ownerSID := (*syscall.SID)(owner)
 	ownerString, err := ownerSID.String()
 	if err != nil {
 		return false
 	}
 	for index := uint32(0); index < info.AceCount; index++ {
-		var address uintptr
-		result, _, _ = getACE.Call(dacl, uintptr(index), uintptr(unsafe.Pointer(&address)))
-		if result == 0 || address == 0 {
+		var address unsafe.Pointer
+		result, _, _ = getACE.Call(uintptr(dacl), uintptr(index), uintptr(unsafe.Pointer(&address)))
+		if result == 0 || address == nil {
 			return false
 		}
-		header := (*aceHeader)(unsafe.Pointer(address))
+		header := (*aceHeader)(address)
 		if header.Size < 8 {
 			return false
 		}
@@ -98,12 +114,19 @@ func windowsPrivateParent(path string) bool {
 		case accessDeniedACEType, systemAuditACEType, systemAlarmACEType, systemMandatoryLabelACEType, systemResourceAttributeACE, systemScopedPolicyACEType, systemProcessTrustACEType, systemAccessFilterACEType:
 			continue
 		case accessAllowedACEType:
+			if header.Size < 16 {
+				return false
+			}
 		case accessAllowedObjectACEType, accessDeniedObjectACEType, accessAllowedCallbackType, accessDeniedCallbackType, accessAllowedCallbackObject, accessDeniedCallbackObject:
 			return false
 		default:
 			return false
 		}
-		sid := (*syscall.SID)(unsafe.Pointer(address + 8))
+		sidAddress := unsafe.Add(address, 8)
+		if !aceContainsSID(header.Size, sidAddress) {
+			return false
+		}
+		sid := (*syscall.SID)(sidAddress)
 		sidString, err := sid.String()
 		if err != nil {
 			return false

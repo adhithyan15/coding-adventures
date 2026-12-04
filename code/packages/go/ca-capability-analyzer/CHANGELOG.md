@@ -34,6 +34,11 @@
 
 ### Fixed
 
+- Windows private-parent DACL inspection now keeps API output addresses as
+  `unsafe.Pointer`, bounds each allow ACE's complete SID before parsing it, and
+  releases the security descriptor on every post-success return path. The
+  Windows cross-target gate runs vet and compiles the Windows tests; native
+  Windows execution remains a separate qualification.
 - Analyzer and export preparation now share one bounded in-memory `go.mod`
   parser. Malformed, duplicate, quoted incorrectly, or misplaced module and Go
   version directives fail closed; valid quoted directives and trailing line
