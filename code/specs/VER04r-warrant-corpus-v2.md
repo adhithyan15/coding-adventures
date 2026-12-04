@@ -743,14 +743,14 @@ The v1 manifest of VER04i section 8, as a new closed key set, plus:
 | suite row | `depth` | `"full"` or `"slim"` for this suite (a suite with `m <= 16` is `full` in any run) |
 | suite row | `chunks_run`, `chunks_total`, `cases_run` | what actually executed |
 | suite row | `chunks` | for each executed chunk, its recomputed `inputs_sha256`/`expected_sha256` (the sidecar-free place the checker compares) |
-| suite row | `oracle` | `reference` or `relational` |
+| suite row | `oracle` | `reference` or `relational` (`corpus.oracle.kind: predicate` maps to `relational`) |
 | suite row | `domain_label` | `full`, `bounded-set` or `sample` (VER04i section 8 sidecar, moved into the row: LP-012) |
 | suite row | `unreachable_by_type`, `unreachable_calls` | cases a host type could not hold, and the subject calls not made for them (section 7.2) |
 | suite row | `wraps` | informational (section 3.3) |
 | top level | `conformance_sha256` | digest of **the conformance cases the lane ran**, defined below the table [D61]; never the digest of `index.json` (section 11; amended by section 16.17, the earlier text said "digest of the conformance fixture's `index.json` the runner passed") |
 | top level | `conformance_run` | an object: category name to the count of that category's cases the lane ran, with a key only for a category that has at least one; defined below the table [D61] (section 16.17 R66) |
 | op row | `inout_form` | the host form used per `inout` parameter, so a `returned` binding shows as such |
-| `ensures` ops | `monitored_calls`, `postcondition_rows`, `monitored_dynamic` | the first two reproduced from the corpus for the depth run; the third informational (section 7.6) |
+| `ensures` ops | `monitored_calls`, `postcondition_rows`, `monitored_dynamic` | present only when the synthesized `/post` suite is live; `monitored_calls` is recomputed for executed live suites, `postcondition_rows` is the corpus row count, and `monitored_dynamic` is observed (section 7.6 and below) |
 | control row | `applicable` | `true`, `not-applicable` with the host form (section 8.2), or `not-live` with `level`, the level the corpus control row's `requires` names and the lane lacks (sections 4.1, 8.2); a `not-live` control has an empty `caught_by` (section 8.3) |
 
 #### Closed base-profile row contract (normative clarification, #20944)
@@ -764,7 +764,8 @@ top-level keys inherited from VER04i section 8 are `schema`, `lane`,
 `ops`. `schema` is `warrant-lane-evidence-v2`; `faulted` is `false` for a
 manifest that may be written. The nested `runner` keys remain exactly
 `name`, `lane`, and `src_sha256`; the nested `toolchain` keys remain exactly
-`name` and `version`. Only the Python lane has the inherited conditional
+`name` and `version`. `toolchain.version` is a diagnostic string and is not
+compared for equality across lanes (VER04i §8). Only the Python lane has the inherited conditional
 `pycache_isolated` key, whose value is `true`. No other inherited or v2 base
 key is optional. Every object in this base profile rejects both missing and
 unknown keys, except for the explicitly conditional members below.
@@ -783,8 +784,7 @@ The inherited example row is unchanged and has exactly `id`, `layer`, `kind`,
 its exact id and op, `kind: "example"`, `cases: 1`, and `verdict: "pass"`.
 Controls retain the inherited singular `op`. The v2 exhaustive suite row uses
 `ops`, an array, because one suite may call more than one operation. Its
-members are the distinct operation names from that corpus suite's `ops`, in
-corpus order. This does not change `cases.tfv`: `cases_sha256` remains the
+members are the exact ordered operation list from that corpus suite's `ops`. This does not change `cases.tfv`: `cases_sha256` remains the
 SHA-256 of its exact raw bytes, and that file remains examples-only.
 
 The top-level `ops` member is an array with exactly one row for every live
@@ -793,13 +793,31 @@ row has `op`, and has `inout_form` exactly when that corpus operation has one
 or more `inout` parameters; its value is an array of `[parameter, form]` pairs
 in op-signature parameter order, copied from the validated binding and using
 the closed form names of VER04k and section 7.6. For an op with `ensures`, the row also has
-`monitored_calls`, `postcondition_rows`, and `monitored_dynamic`. For all
-other ops these three keys are absent. The first two are non-negative JSON
-integers: `monitored_calls` is the corpus's subject-independent call count
-for the manifest's depth, and `postcondition_rows` is the number of `ensures`
-rows on that corpus op. `monitored_dynamic` is the number of monitored calls
-whose arguments depend on a subject result, measured by the runner as 7.6
-specifies; it is informational and is not compared with a corpus prediction.
+`monitored_calls`, `postcondition_rows`, and `monitored_dynamic` exactly
+when that op's synthesized `/post` suite is live; if any ensure row requires
+a missing or reserved level, all three keys are absent and the `/post` suite
+is recorded not-live (7.6). For all other ops these keys are absent. In the
+live case, `postcondition_rows` is the number of ensure rows in the corpus op.
+`monitored_calls` is the sum, over the lane's executed live suite rows, of
+that op's calls on the pure trace of selected cases whose arguments are
+subject-independent and satisfy `admit`; the checker recomputes it from the
+corpus IR and each row's selected chunks, and
+the wrapper's measured count must match. It is not copied from the corpus's
+whole-corpus full/slim forecast when the lane defers suites or selects
+different chunks. If every relevant corpus suite is live and has the same
+selection as the corpus forecast, it equals that forecast.
+`monitored_dynamic` is the number of calls to that op on the executed trace
+whose arguments depend on a subject result and satisfy `admit`, measured by
+the runner as 7.6 specifies; it is informational and is not compared with
+a corpus prediction.
+It includes only calls from the same selected live-suite execution set and
+for ops whose complete `/post` monitoring is live. For example, if two full
+corpus suites each contribute four such calls but a lane executes one and
+defers the other, its manifest value is four, not the corpus forecast of
+eight; if the executed suite selects chunks contributing two calls, its
+value is two. If one of an op's ensure rows needs an unavailable level, its
+`/post` suite is not-live and none of the three monitor keys is emitted; the
+lane never reports partial ensure-row monitoring.
 An op row
 whose required levels are unavailable has no row. Its deferred state is
 represented by each suite/control that reaches it, as required by D64; the
@@ -817,8 +835,8 @@ corpus identity, and `ops` is the exact ordered corpus list. `product`,
 `cases`, `discarded`, `domain_label`, `binders`, `demoted`, and `wraps` are
 copied from the corpus suite row; a lane must not synthesize display text for
 the domain. `binders` is the corpus array of `[name, descriptor]` pairs and
-`demoted` is the exact corpus path list, including its order. `oracle` is
-`reference` or `relational`, copied from the corpus oracle kind. `depth` is
+`demoted` is the exact corpus path list, including its order. `oracle` is `reference` when corpus `oracle.kind` is `reference`, and
+`relational` when corpus `oracle.kind` is `predicate`. `depth` is
 `full` or `slim`. Counts (`product`, `cases`, `discarded`, `calls`,
 `chunks_run`, `chunks_total`, `cases_run`, `unreachable_by_type`,
 `unreachable_calls`, and `wraps`) are non-negative JSON integers. Digest
@@ -855,12 +873,17 @@ The following equations and selection rules are mandatory:
    corresponding chunk commitment. `unreachable_by_type` and
    `unreachable_calls` are recomputed under 7.2; a manifest cannot choose
    them. All these comparisons are exact.
-2. For `full`, every corpus chunk is selected, `chunks_run == chunks_total`,
-   `cases_run == cases`, and `calls + unreachable_calls == expected_calls`.
-   For `slim`, the selected indices are exactly the corpus's slim selection
-   under 5.6 (including any control witnesses required by 8.3), and the
-   selected counts and digests are checked against that selection. The
-   selected-index list is never supplied by the manifest as authority.
+2. The suite row is `full` iff its selected index set is the complete set
+   `0..chunks_total-1`; it is `slim` iff that set is a proper subset. For
+   `full`, `chunks_run == chunks_total`, `cases_run == cases`, and
+   `calls + unreachable_calls == expected_calls`. For `slim`, the selected
+   indices are exactly the corpus's `slim_chunks` from 5.6 (including any
+   control witnesses required by 8.3), and that set must be a proper subset.
+   If the canonical slim set contains every chunk (including every suite with
+   at most 16 chunks), the row is `full`, even in a run requested at slim
+   depth. A checker rejects a `slim` row whose indices are all chunks and a
+   `full` row whose indices are not all chunks. The selected-index list is
+   never supplied by the manifest as authority.
 3. The selected `inputs_sha256` and conditional `expected_sha256` are the
    stream digests over those selected chunks. Full-depth digests equal the
    corresponding corpus suite digests; slim-depth digests equal the corpus
@@ -899,8 +922,8 @@ array of full suite IDs in the order they appear in the corpus
 `{"state":"not-live","level":L}`. Object variants have exactly the
 shown keys. The lane determines state in this order: (1) if the control's
 validated transitive reach requires a level the lane lacks, it is
-`not-live`; (2) otherwise, if the designated parameter's binding form is
-outside the corpus control's `applies_to_forms`, it is `not-applicable`; (3)
+`not-live`; (2) otherwise, if the corpus control has `applies_to_forms` and the designated
+parameter's binding form is not in that list, it is `not-applicable`; (3)
 otherwise, if the control id is in `accepted_blind_faults`, it is
 `accepted-blind`; (4) otherwise it is applicable and must be tested.
 
@@ -910,8 +933,11 @@ the actual binding form of the fault's designated parameter and `caught_by`
 is empty. For `accepted-blind`, `applicable` is `true` and `caught_by` is
 empty. For `pass`, `applicable` is `true` and `caught_by` is a non-empty,
 duplicate-free subset of the corpus control's `required_claims`. The checker
-also requires `caught_by` to contain only live suite IDs whose claim and op
-match the control and whose required levels are available. No other failure
+also requires each `caught_by` value to be an exact full suite ID in the
+control's `required_claims`, and the referenced live suite's `ops` array
+must contain the control's `op`; the suite claim is not compared with a
+control claim field, because the control has no such field. The referenced
+suite's required levels must be available. No other failure
 may catch a control. A row cannot use `pass` with an empty witness,
 `accepted-blind` unless the corpus lists the control and its
 `required_claims` is empty, or `not-applicable`/`not-live` when the earlier
@@ -1981,9 +2007,8 @@ semantics. It preserves the inherited v1 identity and `cases.tfv` raw-byte
 hash, and identifies the separate VER04n/VER04o extension contracts. This is
 a specification clarification only: it changes no corpus, conformance
 fixture, lane source, manifest, or execution result. It does not assert that a
-writer or checker has implemented the clarified contract. The proposal
-received design review for #20944; the exact amended text still requires
-review before #20940 implementation.
+writer or checker has implemented the clarified contract. The proposal received design review for #20944; this amended text is a
+successor draft and requires exact-text review before #20940 implementation.
 
 ## Appendix A. `ir.core` tags
 
