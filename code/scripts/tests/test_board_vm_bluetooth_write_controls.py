@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -71,141 +72,256 @@ class CommandReceiptTests(unittest.TestCase):
             self.assertEqual(receipt["returncode"], 101)
 
 
-class CargoCachePrimeTests(unittest.TestCase):
-    def _repo_with_lock(self, root: Path) -> tuple[Path, Path]:
-        rust_root = root / "code/packages/rust"
-        rust_root.mkdir(parents=True)
-        (rust_root / "Cargo.lock").write_bytes(b"version = 4\n")
-        (rust_root / "Cargo.toml").write_text("[workspace]\n", encoding="utf-8")
-        return root, rust_root
-
+class SelectedOfflineMetadataTests(unittest.TestCase):
     @staticmethod
     def _cargo_result(stdout: str = "{}") -> tuple[str, dict[str, Any]]:
         return stdout, {"stdout": stdout, "stderr": "", "returncode": 0}
 
-    def test_prime_then_offline_recheck_use_the_same_locked_host_query(self) -> None:
+    def test_one_cold_locked_offline_query_uses_selected_host_and_label(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
-            repo, rust_root = self._repo_with_lock(Path(temp))
-            checked_run = mock.Mock(side_effect=[self._cargo_result(), self._cargo_result()])
+            repo = Path(temp)
+            rust_root = repo / "code/packages/rust"
+            rust_root.mkdir(parents=True)
+            checked_run = mock.Mock(return_value=self._cargo_result())
             graph = {"target_triple": "aarch64-apple-darwin", "packages": []}
             with (
                 mock.patch.object(gate, "_checked_run", checked_run),
-                mock.patch.object(gate, "_selected_graph", return_value=graph) as selected_graph,
+                mock.patch.object(gate, "_selected_graph", return_value=graph),
+                mock.patch.object(gate, "_CARGO_PATH", Path("/pinned/cargo")),
             ):
-                offline, actual_graph, warm_receipt, offline_receipt = (
-                    gate._verified_cargo_metadata(
-                        repo, rust_root, "aarch64-apple-darwin", b"pinned lock bytes"
-                    )
+                metadata, receipt = gate._verified_cargo_metadata(
+                    repo, rust_root, "aarch64-apple-darwin", b"locked bytes"
                 )
+            argv = checked_run.call_args.args[0]
+            self.assertEqual(argv[0], "/pinned/cargo")
+            self.assertIn("--locked", argv)
+            self.assertIn("--offline", argv)
+            self.assertEqual(argv[argv.index("--filter-platform") + 1], "aarch64-apple-darwin")
+            self.assertEqual(checked_run.call_args.kwargs["label"], "metadata-canonical")
+            self.assertEqual(metadata, {})
+            self.assertEqual(receipt["selected_graph_sha256"], gate._sha256(gate._json_bytes(graph)))
 
-            base = [
-                "cargo", "metadata", "--format-version", "1",
-                "--manifest-path", str(rust_root / "Cargo.toml"), "--locked",
-            ]
-            suffix = [
-                "--filter-platform", "aarch64-apple-darwin",
-                "--features", f"{PACKAGE}/{gate.FEATURE}",
-            ]
-            self.assertEqual(
-                checked_run.call_args_list,
-                [
-                    mock.call(
-                        base + suffix, repo, gate.TIMEOUT_SECONDS, label="metadata-warm"
-                    ),
-                    mock.call(
-                        base + ["--offline"] + suffix,
-                        repo,
-                        gate.TIMEOUT_SECONDS,
-                        label="metadata-offline",
-                    ),
-                ],
+    def test_candidate_discovery_recurses_literal_paths_and_rejects_registry_dependency(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "code/packages/rust"
+            package = root / PACKAGE
+            dependency = root / "board-vm-client"
+            package.mkdir(parents=True)
+            dependency.mkdir()
+            (package / "Cargo.toml").write_text(
+                '[package]\nname="board-vm-bluetooth"\nversion="0.1.0"\n'
+                '[dependencies]\nboard-vm-client={path="../board-vm-client"}\n',
+                encoding="utf-8",
             )
-            self.assertEqual(selected_graph.call_count, 2)
-            self.assertEqual(offline, {})
-            self.assertEqual(actual_graph, graph)
-            self.assertEqual(warm_receipt["selected_graph_sha256"], gate._sha256(gate._json_bytes(graph)))
-            self.assertIn("stdout_sha256", warm_receipt)
-            self.assertIn("stdout_sha256", offline_receipt)
+            (dependency / "Cargo.toml").write_text(
+                '[package]\nname="board-vm-client"\nversion="0.2.0"\n',
+                encoding="utf-8",
+            )
+            self.assertEqual(gate._candidate_local_paths(root), [package, dependency])
+            (dependency / "Cargo.toml").write_text(
+                '[package]\nname="board-vm-client"\nversion="0.2.0"\n'
+                '[dependencies]\nserde="1"\n', encoding="utf-8",
+            )
+            with self.assertRaisesRegex(RuntimeError, "non-local dependency"):
+                gate._candidate_local_paths(root)
 
-    def test_copy_metadata_queries_keep_generic_receipts(self) -> None:
+    def test_members_and_lock_projection_retain_only_declared_local_identity(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
-            repo, rust_root = self._repo_with_lock(Path(temp))
-            checked_run = mock.Mock(side_effect=[self._cargo_result(), self._cargo_result()])
-            with mock.patch.object(gate, "_checked_run", checked_run):
-                gate._cargo_metadata(
-                    repo, rust_root, "aarch64-apple-darwin", locked=False, offline=False
-                )
-                gate._cargo_metadata(
-                    repo, rust_root, "aarch64-apple-darwin", locked=True, offline=True
-                )
-            self.assertEqual(len(checked_run.call_args_list), 2)
-            self.assertNotIn("label", checked_run.call_args_list[0].kwargs)
-            self.assertNotIn("label", checked_run.call_args_list[1].kwargs)
-            self.assertNotIn("--offline", checked_run.call_args_list[0].args[0])
-            self.assertIn("--offline", checked_run.call_args_list[1].args[0])
+            root = Path(temp)
+            rust_root = root / "rust"
+            rust_root.mkdir()
+            package = rust_root / PACKAGE
+            package.mkdir()
+            (package / "Cargo.toml").write_text(
+                '[package]\nname="board-vm-bluetooth"\nversion="0.1.0"\n',
+                encoding="utf-8",
+            )
+            manifest = b'[workspace]\nresolver = "2"\nexclude = ["os-kernel"]\nmembers = ["old"]\n'
+            projected = gate._project_workspace_manifest(manifest, [package], rust_root)
+            self.assertIn(b'exclude = ["os-kernel"]', projected)
+            self.assertIn(b'"board-vm-bluetooth"', projected)
+            lock = (
+                b'version = 4\n\n[[package]]\nname = "unrelated"\nversion = "9"\n\n'
+                b'[[package]]\nname = "board-vm-bluetooth"\nversion = "0.1.0"\n'
+            )
+            selected, rows = gate._project_local_lock(lock, [package])
+            self.assertNotIn(b'unrelated', selected)
+            self.assertIn(b'board-vm-bluetooth', selected)
+            self.assertEqual(rows[0]["workspace_path"], PACKAGE)
 
-    def test_prime_or_offline_probe_failure_stops_before_source_copy(self) -> None:
-        cases = (
-            ("warm", [RuntimeError("warm failed")], 1, 0),
-            (
-                "offline",
-                [self._cargo_result(), RuntimeError("offline failed")],
-                2,
-                1,
-            ),
-        )
-        for name, outcomes, expected_commands, expected_graphs in cases:
-            with self.subTest(name=name), tempfile.TemporaryDirectory() as temp:
-                repo, _rust_root = self._repo_with_lock(Path(temp))
-                checked_run = mock.Mock(side_effect=outcomes)
-                with (
-                    mock.patch.object(gate, "_host_triple", return_value=("aarch64-apple-darwin", {})),
-                    mock.patch.object(gate, "_hash_file", return_value="a" * 64),
-                    mock.patch.object(gate, "_candidate_status", return_value=("", "b" * 64)),
-                    mock.patch.object(gate, "_checked_run", checked_run),
-                    mock.patch.object(gate, "_selected_graph", return_value={}) as selected_graph,
-                    mock.patch.object(gate, "_copy_closure") as copy_closure,
-                    mock.patch.object(gate, "_run_copy") as run_copy,
-                    self.assertRaisesRegex(RuntimeError, f"{name} failed"),
-                ):
-                    gate._run_gate(repo, Path(temp) / "receipts", Path(temp) / "scratch")
-                self.assertEqual(checked_run.call_count, expected_commands)
-                self.assertEqual(selected_graph.call_count, expected_graphs)
-                copy_closure.assert_not_called()
-                run_copy.assert_not_called()
+    def test_git_source_admission_accepts_regular_modes_and_rejects_links_or_submodules(self) -> None:
+        blob = "a" * 40
+        for mode in ("100644", "100755"):
+            with self.subTest(mode=mode):
+                self.assertEqual(
+                    gate._validate_git_blob_entry(
+                        f"{mode} blob {blob}\tcode/scripts/warrant_negctl.py".encode(),
+                        "code/scripts/warrant_negctl.py",
+                    ),
+                    (mode, blob),
+                )
+        for mode, kind in (("120000", "blob"), ("160000", "commit"), ("100640", "blob")):
+            with self.subTest(mode=mode), self.assertRaisesRegex(RuntimeError, "not a regular Git blob"):
+                gate._validate_git_blob_entry(
+                    f"{mode} {kind} {blob}\tcode/scripts/warrant_negctl.py".encode(),
+                    "code/scripts/warrant_negctl.py",
+                )
 
-    def test_graph_change_between_prime_and_offline_probe_fails_before_copy(self) -> None:
+    def test_supervisor_executes_admitted_git_bytes_after_path_changes(self) -> None:
+        import shutil
+        import subprocess
+
+        git = shutil.which("git")
+        self.assertIsNotNone(git)
         with tempfile.TemporaryDirectory() as temp:
-            repo, rust_root = self._repo_with_lock(Path(temp))
-            checked_run = mock.Mock(side_effect=[self._cargo_result(), self._cargo_result()])
-            trace = mock.Mock()
-            hash_file = mock.Mock(return_value="a" * 64)
-            trace.attach_mock(hash_file, "hash_file")
-            trace.attach_mock(checked_run, "cargo_metadata")
+            repo = Path(temp) / "repo"
+            repo.mkdir()
+            home = Path(temp) / "cargo-home"
+            home.mkdir()
+            source_path = repo / "code/scripts/warrant_negctl.py"
+            source_path.parent.mkdir(parents=True)
+            source_path.write_text(
+                'SENTINEL = "admitted bytes"\n'
+                'def run_command(argv, timeout=None): return 0, "", "", None, False\n',
+                encoding="utf-8",
+            )
+            source_path.chmod(0o755)
+            subprocess.run([git, "init", "-q"], cwd=repo, check=True)
+            subprocess.run([git, "config", "user.email", "test@example.invalid"], cwd=repo, check=True)
+            subprocess.run([git, "config", "user.name", "Test"], cwd=repo, check=True)
+            subprocess.run([git, "add", "code/scripts/warrant_negctl.py"], cwd=repo, check=True)
+            subprocess.run([git, "commit", "-qm", "admit test supervisor"], cwd=repo, check=True)
+            commit = subprocess.check_output([git, "rev-parse", "HEAD"], cwd=repo, text=True).strip()
             with (
-                mock.patch.object(gate, "_host_triple", return_value=("aarch64-apple-darwin", {})),
-                mock.patch.object(gate, "_hash_file", hash_file),
-                mock.patch.object(gate, "_candidate_status", return_value=("", "b" * 64)),
-                mock.patch.object(gate, "_checked_run", checked_run),
-                mock.patch.object(
-                    gate, "_selected_graph", side_effect=[{"packages": ["warm"]}, {"packages": ["offline"]}]
-                ),
-                mock.patch.object(gate, "_copy_closure") as copy_closure,
-                mock.patch.object(gate, "_run_copy") as run_copy,
-                self.assertRaisesRegex(RuntimeError, "graph differs from the locked host cache prime"),
+                mock.patch.object(gate, "_GIT_PATH", Path(git)),
+                mock.patch.object(gate, "_CARGO_HOME", home),
             ):
-                gate._run_gate(repo, Path(temp) / "receipts", Path(temp) / "scratch")
-            self.assertEqual(checked_run.call_count, 2)
-            calls = trace.mock_calls
-            first_metadata = next(index for index, call in enumerate(calls) if call[0] == "cargo_metadata")
-            hashes_before = calls[:first_metadata]
-            self.assertTrue(hashes_before)
-            self.assertTrue(all(call[0] == "hash_file" for call in hashes_before))
-            hashed_paths = {call.args[0] for call in hashes_before}
-            self.assertIn(rust_root / "Cargo.toml", hashed_paths)
-            self.assertIn(rust_root / "Cargo.lock", hashed_paths)
-            copy_closure.assert_not_called()
-            run_copy.assert_not_called()
+                receipt = gate._admit_supervisor(repo, commit)
+                source_path.write_text('SENTINEL = "changed path"\n', encoding="utf-8")
+                self.assertEqual(gate._SUPERVISOR_RUN_COMMAND.__globals__["SENTINEL"], "admitted bytes")
+            self.assertEqual(receipt["mode"], "100755")
+            self.assertEqual(receipt["commit"], commit)
+
+    def test_materialized_source_rejects_missing_or_extra_tracked_members(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            rows = [{"path": "tracked.txt", "mode": "100644", "bytes": 4,
+                     "sha256": gate._sha256(b"data"), "git_blob": "blob"}]
+            with self.assertRaisesRegex(RuntimeError, "missing=.*tracked.txt"):
+                gate._verify_materialized_source_membership(root, rows)
+            (root / "tracked.txt").write_bytes(b"data")
+            gate._verify_materialized_source_membership(root, rows)
+            (root / "extra.txt").write_text("extra", encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "extra=.*extra.txt"):
+                gate._verify_materialized_source_membership(root, rows)
+
+    def test_git_materialization_uses_complete_pinned_commit_blobs(self) -> None:
+        import shutil
+        import subprocess
+
+        git = shutil.which("git")
+        self.assertIsNotNone(git)
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "repo"
+            root.mkdir()
+            rust_root = root / "code/packages/rust"
+            package = rust_root / PACKAGE
+            (package / "src").mkdir(parents=True)
+            (package / "Cargo.toml").write_text(
+                '[package]\nname="board-vm-bluetooth"\nversion="0.1.0"\n', encoding="utf-8"
+            )
+            (package / "src/lib.rs").write_text("pub const VALUE: u8 = 3;\n", encoding="utf-8")
+            rust_root.mkdir(exist_ok=True)
+            (rust_root / "Cargo.toml").write_text(
+                '[workspace]\nresolver="2"\nmembers=["board-vm-bluetooth"]\n', encoding="utf-8"
+            )
+            (rust_root / "Cargo.lock").write_text("version = 4\n", encoding="utf-8")
+            (package / "BUILD").write_text("python3 controller.py\n", encoding="utf-8")
+            for relative in (
+                "code/scripts/board_vm_bluetooth_write_controls.py",
+                "code/scripts/tests/test_board_vm_bluetooth_write_controls.py",
+                "code/scripts/warrant_negctl.py",
+            ):
+                file = root / relative
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_text("tracked gate input\n", encoding="utf-8")
+            subprocess.run([git, "init", "-q"], cwd=root, check=True)
+            subprocess.run([git, "config", "user.email", "test@example.invalid"], cwd=root, check=True)
+            subprocess.run([git, "config", "user.name", "Test"], cwd=root, check=True)
+            subprocess.run([git, "add", "."], cwd=root, check=True)
+            subprocess.run([git, "commit", "-qm", "source inventory fixture"], cwd=root, check=True)
+            commit = subprocess.check_output([git, "rev-parse", "HEAD"], cwd=root, text=True).strip()
+            original = (package / "src/lib.rs").read_text(encoding="utf-8")
+            (package / "src/lib.rs").write_text("changed worktree contents\n", encoding="utf-8")
+            home = Path(temp) / "cargo-home"
+            home.mkdir()
+            destination = Path(temp) / "materialized"
+            with (
+                mock.patch.object(gate, "_GIT_PATH", Path(git)),
+                mock.patch.object(gate, "_CARGO_HOME", home),
+            ):
+                roots, rows = gate._git_source_inputs(root, commit, [package], destination)
+            self.assertEqual((roots[0] / "src/lib.rs").read_text(encoding="utf-8"), original)
+            self.assertTrue(any(row["path"].endswith("src/lib.rs") for row in rows))
+            gate._verify_materialized_source_membership(destination, rows)
+
+
+class HermeticEnvironmentTests(unittest.TestCase):
+    def test_child_environment_drops_ambient_flags_and_pins_ci_profile(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            with (
+                mock.patch.dict(os.environ, {
+                    "RUSTFLAGS": "--cfg hostile", "CARGO_BUILD_TARGET": "foreign",
+                    "CARGO_PROFILE_DEV_DEBUG": "full", "LD_PRELOAD": "/tmp/evil.so",
+                    "GIT_CONFIG_COUNT": "1", "DEVELOPER_DIR": "/xcode",
+                    "SDKROOT": "/sdk",
+                }, clear=True),
+                mock.patch.object(gate, "_CARGO_PATH", Path("/pin/bin/cargo")),
+                mock.patch.object(gate, "_RUSTC_PATH", Path("/pin/bin/rustc")),
+                mock.patch.object(gate, "_GIT_PATH", Path("/pin/bin/git")),
+                mock.patch.object(gate, "_CARGO_HOME", root / "cargo-home"),
+                mock.patch.object(gate, "_RUSTUP_HOME", root / "rustup-home"),
+            ):
+                env = gate._child_environment(
+                    ["/pin/bin/cargo", "test"], root,
+                    target_dir=root / "target",
+                )
+            self.assertEqual(env["RUSTC"], "/pin/bin/rustc")
+            self.assertEqual(env["RUSTUP_HOME"], str(root / "rustup-home"))
+            self.assertEqual(env["CARGO_PROFILE_DEV_DEBUG"], "line-tables-only")
+            self.assertEqual(env["CARGO_NET_OFFLINE"], "true")
+            self.assertNotIn("RUSTFLAGS", env)
+            self.assertNotIn("CARGO_BUILD_TARGET", env)
+            self.assertNotIn("LD_PRELOAD", env)
+            self.assertNotIn("GIT_CONFIG_COUNT", env)
+
+    def test_git_context_drops_ambient_redirects_and_config_overrides(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            with (
+                mock.patch.dict(os.environ, {
+                    "GIT_DIR": "/attacker/repo", "GIT_WORK_TREE": "/attacker/tree",
+                    "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "url.bad.insteadOf",
+                    "GIT_CONFIG_VALUE_0": "https://bad/",
+                }, clear=True),
+                mock.patch.object(gate, "_GIT_PATH", Path("/pin/bin/git")),
+                mock.patch.object(gate, "_CARGO_HOME", Path(temp)),
+            ):
+                env = gate._git_environment(Path(temp))
+            self.assertNotIn("GIT_DIR", env)
+            self.assertNotIn("GIT_WORK_TREE", env)
+            self.assertNotIn("GIT_CONFIG_COUNT", env)
+            self.assertEqual(env["GIT_CONFIG_NOSYSTEM"], "1")
+
+    def test_cargo_config_inventory_rejects_unreviewed_ancestor_config(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            cwd = root / "work"
+            cwd.mkdir()
+            (root / ".cargo").mkdir()
+            (root / ".cargo/config.toml").write_text("[net] offline = true\n", encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "unapproved ancestor Cargo config"):
+                gate._cargo_config_inventory(cwd, None)
 
 
 class DeadlineControlTests(unittest.TestCase):
@@ -284,12 +400,21 @@ class DeadlineControlTests(unittest.TestCase):
                 '[package]\nname = "board-vm-bluetooth"\nversion = "0.1.0"\n',
                 encoding="utf-8",
             )
+            (rust_root / "Cargo.toml").write_text(
+                '[workspace]\nresolver = "2"\nmembers = ["board-vm-bluetooth"]\n',
+                encoding="utf-8",
+            )
+            lock = (
+                b'version = 4\n\n[[package]]\nname = "board-vm-bluetooth"\n'
+                b'version = "0.1.0"\n'
+            )
+            (rust_root / "Cargo.lock").write_bytes(lock)
             source_file.write_text("before\n" + _MUTANT_OLD + "\nafter\n", encoding="utf-8")
             baseline = _copy_closure(
-                root, Path(temp) / "baseline", [package_root], rust_root, b"lock\n", False
+                root, Path(temp) / "baseline", [package_root], rust_root, lock, False
             )
             mutant = _copy_closure(
-                root, Path(temp) / "mutant", [package_root], rust_root, b"lock\n", True
+                root, Path(temp) / "mutant", [package_root], rust_root, lock, True
             )
             _refresh_copy_manifest(baseline)
             _refresh_copy_manifest(mutant)
@@ -396,7 +521,7 @@ class DeadlineControlTests(unittest.TestCase):
     def test_artifact_must_be_unique_and_inside_owned_target(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             target = Path(temp) / "target"
-            executable = target / "debug/deps/macos_no_radio-test"
+            executable = target / "aarch64-apple-darwin/debug/deps/macos_no_radio-test"
             executable.parent.mkdir(parents=True)
             executable.write_bytes(b"native executable stand-in")
             package_id = "path+file:///tmp/owned-copy/board-vm-bluetooth#0.1.0"
@@ -414,20 +539,25 @@ class DeadlineControlTests(unittest.TestCase):
                 "features": ["macos-no-radio-tests"],
                 "executable": str(executable),
             }
-            path, reported_id = _artifact_path(json.dumps(event), target, package_id, expected_target)
+            with mock.patch.object(gate, "_RESOLVED_HOST", "aarch64-apple-darwin"):
+                path, reported_id = _artifact_path(json.dumps(event), target, package_id, expected_target)
             self.assertEqual(path, executable.resolve())
             self.assertEqual(reported_id, package_id)
             with self.assertRaises(RuntimeError):
-                _artifact_path(json.dumps(event) + "\n" + json.dumps(event), target, package_id, expected_target)
+                with mock.patch.object(gate, "_RESOLVED_HOST", "aarch64-apple-darwin"):
+                    _artifact_path(json.dumps(event) + "\n" + json.dumps(event), target, package_id, expected_target)
             outside = dict(event, executable=str(Path(temp) / "outside"))
             with self.assertRaises(RuntimeError):
-                _artifact_path(json.dumps(outside), target, package_id, expected_target)
+                with mock.patch.object(gate, "_RESOLVED_HOST", "aarch64-apple-darwin"):
+                    _artifact_path(json.dumps(outside), target, package_id, expected_target)
             wrong_package = dict(event, package_id="path+file:///copy#0.2.0")
             with self.assertRaises(RuntimeError):
-                _artifact_path(json.dumps(wrong_package), target, package_id, expected_target)
+                with mock.patch.object(gate, "_RESOLVED_HOST", "aarch64-apple-darwin"):
+                    _artifact_path(json.dumps(wrong_package), target, package_id, expected_target)
             wrong_feature = dict(event, features=[])
             with self.assertRaises(RuntimeError):
-                _artifact_path(json.dumps(wrong_feature), target, package_id, expected_target)
+                with mock.patch.object(gate, "_RESOLVED_HOST", "aarch64-apple-darwin"):
+                    _artifact_path(json.dumps(wrong_feature), target, package_id, expected_target)
 
 
 if __name__ == "__main__":
