@@ -299,14 +299,18 @@ The public runtime oracle must execute real bytecode through `Runtime::run_code`
 across 256 allocations traversing all 255 nonzero handle generations, with
 generation 1 repeated: retain a generation-1 alias, close and reopen the same
 slot through generation 255, then allocate generation 1 again. The stale alias
-must fail before a HAL close side effect; an independent HAL event ledger must
-show 256 successful opens and exactly 255 close attempts, with no extra attempt
-for the stale alias and the new generation-1 resource still owned. A separate injected HAL-close failure
-must leave the remaining stack alias, slot generation/token, and unrelated
-live resources unchanged. Also exercise alias masks and every generation at
-the small private helper boundary, but do not use private-state tests as the
-only runtime evidence. These finite tests do not establish behavior after
-arbitrary external copies or eliminate the documented 8-bit wrap limit.
+must return `HandleNotFound` before a HAL close side effect; an independent HAL
+event ledger must record each close attempt before any lookup/failure, show 256
+successful opens and exactly 255 close attempts, and leave the new
+generation-1 resource live. A follow-up public close through that surviving
+handle must release token 256 exactly once. A separate injected HAL-close
+failure must leave the remaining stack alias and unrelated live resource
+usable for a later public retry. The private finite alias-mask oracle also
+checks a same-index/different-generation handle, a different-index handle,
+scalars, and an exact alias outside `stack_len`; only exact aliases within the
+active stack prefix are tombstoned. Do not use private-state tests as the only
+runtime evidence. These finite tests do not establish behavior after arbitrary
+external copies or eliminate the documented 8-bit wrap limit.
 
 Because the generation field is eight bits, numeric handle values do not have
 global identity across unbounded slot reuse, especially for copies retained
