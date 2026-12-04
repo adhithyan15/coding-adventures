@@ -164,10 +164,19 @@ func TestWindowsFrontFailsWithoutCandidateAndUsesOnlyFirstCandidate(t *testing.T
 	if _, err := os.Stat(cmdExe); err != nil {
 		t.Fatalf("native cmd front is unavailable: %v", err)
 	}
+	powershell := filepath.Join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+	if _, err := os.Stat(powershell); err != nil {
+		t.Fatalf("native PowerShell front is unavailable: %v", err)
+	}
+	where := filepath.Join(systemRoot, "System32", "where.exe")
+	if _, err := os.Stat(where); err != nil {
+		t.Fatalf("native where.exe selector is unavailable: %v", err)
+	}
 	systemPath := filepath.Join(systemRoot, "System32")
+	frontPath := systemPath + string(os.PathListSeparator) + filepath.Dir(powershell)
 	logPath := filepath.Join(t.TempDir(), "front.log")
 	front := windowsBuildFront(t)
-	output, err := runWindowsFront(cmdExe, front, systemPath, logPath)
+	output, err := runWindowsFront(cmdExe, front, frontPath, logPath)
 	if err == nil || exitCode(err) != 1 {
 		t.Fatalf("empty Go discovery result = exit %v output=%q; want exit 1 without output", err, output)
 	}
@@ -189,7 +198,7 @@ func TestWindowsFrontFailsWithoutCandidateAndUsesOnlyFirstCandidate(t *testing.T
 	if err := os.Remove(logPath); !os.IsNotExist(err) && err != nil {
 		t.Fatal(err)
 	}
-	output, err = runWindowsFront(cmdExe, front, firstDir+string(os.PathListSeparator)+secondDir+string(os.PathListSeparator)+systemPath, logPath)
+	output, err = runWindowsFront(cmdExe, front, firstDir+string(os.PathListSeparator)+secondDir+string(os.PathListSeparator)+frontPath, logPath)
 	if err == nil || exitCode(err) != 23 {
 		t.Fatalf("first candidate sentinel exit = %v output=%q; want 23", err, output)
 	}
@@ -212,9 +221,9 @@ func TestWindowsFrontFailsWithoutCandidateAndUsesOnlyFirstCandidate(t *testing.T
 	if err := os.Remove(logPath); err != nil {
 		t.Fatal(err)
 	}
-	output, err = runWindowsFront(cmdExe, front, brokenDir+string(os.PathListSeparator)+secondDir+string(os.PathListSeparator)+systemPath, logPath)
-	if err == nil || exitCode(err) == 23 {
-		t.Fatalf("non-executable first candidate exit = %v output=%q; want nonzero without trying the second", err, output)
+	output, err = runWindowsFront(cmdExe, front, brokenDir+string(os.PathListSeparator)+secondDir+string(os.PathListSeparator)+frontPath, logPath)
+	if err == nil || exitCode(err) != 1 {
+		t.Fatalf("non-executable first candidate exit = %v output=%q; want exact fail-closed exit 1", err, output)
 	}
 	if _, err := os.Stat(logPath); !os.IsNotExist(err) {
 		t.Fatalf("front invoked a later candidate after first launch failure: %v", err)
