@@ -21,7 +21,6 @@ from __future__ import annotations
 
 from typing import Any
 
-import pytest
 from interpreter_ir import IIRFunction, IIRInstr, IIRModule
 
 from vm_core import DebugHooks, VMCore
