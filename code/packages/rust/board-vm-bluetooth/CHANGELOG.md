@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Include a bounded, escaped Git status preview when the native waiter control
+  refuses a dirty checkout.
+
 - Give each with-response write one completion result owned by its waiting
   caller. A failed completion returns a link error before readiness can report
   success, and a timed-out write blocks a later native send until its late

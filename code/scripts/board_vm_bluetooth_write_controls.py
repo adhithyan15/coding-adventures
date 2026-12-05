@@ -1459,7 +1459,14 @@ def _run_gate(repo: Path, receipt_dir: Path, temp_root: Path) -> dict[str, Any]:
 
     checkout_status_before, checkout_status_hash_before = _candidate_status(repo, receipt_dir)
     if checkout_status_before:
-        raise RuntimeError("candidate checkout has uncommitted or untracked inputs; refusing pinned source execution")
+        # Escape control characters and CI command delimiters in filenames.
+        preview = ascii(checkout_status_before[:1024]).translate(
+            str.maketrans({"#": r"\x23", ":": r"\x3a", "%": r"\x25"})
+        )
+        raise RuntimeError(
+            "candidate checkout has uncommitted or untracked inputs; refusing pinned source execution. "
+            f"Git status preview (up to 1024 of {len(checkout_status_before)} characters): {preview}"
+        )
     admitted_source_root = temp_root / "git-input-source"
     package_roots, source_rows, source_directories = _git_source_inputs(
         repo, candidate_commit, admitted_source_root
