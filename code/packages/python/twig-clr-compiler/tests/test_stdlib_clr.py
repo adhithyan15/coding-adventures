@@ -28,16 +28,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
+from _harness import skip_unless
 from twig import resolve_modules
 
 from twig_clr_compiler import dotnet_available
 from twig_clr_compiler.compiler import MultiModuleClrExecutionResult, run_modules
 
-requires_dotnet = pytest.mark.skipif(
-    not dotnet_available(),
-    reason="'dotnet' binary not found on PATH",
-)
+requires_dotnet = skip_unless(dotnet_available())
 
 
 # ---------------------------------------------------------------------------
@@ -76,25 +73,21 @@ class TestStdlibIoClr:
         _write_module(
             tmp_path,
             "user/hello.tw",
-            "(module user/hello (import stdlib/io))\n"
-            "(stdlib/io/println 42)\n",
+            "(module user/hello (import stdlib/io))\n(stdlib/io/println 42)\n",
         )
         result = _run("user/hello", tmp_path)
         assert result.returncode == 0, (
             f"returncode {result.returncode}\n"
             f"stdout={result.stdout!r}\nstderr={result.stderr!r}"
         )
-        assert result.stdout == b"42\n", (
-            f"expected b'42\\n', got {result.stdout!r}"
-        )
+        assert result.stdout == b"42\n", f"expected b'42\\n', got {result.stdout!r}"
 
     def test_println_sum_17_25(self, tmp_path: Path) -> None:
         """``(stdlib/io/println (+ 17 25))`` writes "42\\n" — acceptance criterion."""
         _write_module(
             tmp_path,
             "user/hello.tw",
-            "(module user/hello (import stdlib/io))\n"
-            "(stdlib/io/println (+ 17 25))\n",
+            "(module user/hello (import stdlib/io))\n(stdlib/io/println (+ 17 25))\n",
         )
         result = _run("user/hello", tmp_path)
         assert result.returncode == 0, result.stderr
@@ -118,8 +111,7 @@ class TestStdlibIoClr:
         _write_module(
             tmp_path,
             "user/pint.tw",
-            "(module user/pint (import stdlib/io))\n"
-            "(stdlib/io/print-int 99)\n",
+            "(module user/pint (import stdlib/io))\n(stdlib/io/print-int 99)\n",
         )
         result = _run("user/pint", tmp_path)
         assert result.returncode == 0, result.stderr
@@ -130,8 +122,7 @@ class TestStdlibIoClr:
         _write_module(
             tmp_path,
             "user/pzero.tw",
-            "(module user/pzero (import stdlib/io))\n"
-            "(stdlib/io/print-int 0)\n",
+            "(module user/pzero (import stdlib/io))\n(stdlib/io/print-int 0)\n",
         )
         result = _run("user/pzero", tmp_path)
         assert result.returncode == 0, result.stderr
@@ -142,8 +133,7 @@ class TestStdlibIoClr:
         _write_module(
             tmp_path,
             "user/pdig.tw",
-            "(module user/pdig (import stdlib/io))\n"
-            "(stdlib/io/println 7)\n",
+            "(module user/pdig (import stdlib/io))\n(stdlib/io/println 7)\n",
         )
         result = _run("user/pdig", tmp_path)
         assert result.returncode == 0, result.stderr
@@ -154,8 +144,7 @@ class TestStdlibIoClr:
         _write_module(
             tmp_path,
             "user/plarge.tw",
-            "(module user/plarge (import stdlib/io))\n"
-            "(stdlib/io/println 1000)\n",
+            "(module user/plarge (import stdlib/io))\n(stdlib/io/println 1000)\n",
         )
         result = _run("user/plarge", tmp_path)
         assert result.returncode == 0, result.stderr
@@ -166,8 +155,7 @@ class TestStdlibIoClr:
         _write_module(
             tmp_path,
             "user/pnl.tw",
-            "(module user/pnl (import stdlib/io))\n"
-            "(stdlib/io/newline)\n",
+            "(module user/pnl (import stdlib/io))\n(stdlib/io/newline)\n",
         )
         result = _run("user/pnl", tmp_path)
         assert result.returncode == 0, result.stderr
@@ -178,8 +166,7 @@ class TestStdlibIoClr:
         _write_module(
             tmp_path,
             "user/pbtrue.tw",
-            "(module user/pbtrue (import stdlib/io))\n"
-            "(stdlib/io/print-bool 1)\n",
+            "(module user/pbtrue (import stdlib/io))\n(stdlib/io/print-bool 1)\n",
         )
         result = _run("user/pbtrue", tmp_path)
         assert result.returncode == 0, result.stderr
@@ -190,8 +177,7 @@ class TestStdlibIoClr:
         _write_module(
             tmp_path,
             "user/pbfalse.tw",
-            "(module user/pbfalse (import stdlib/io))\n"
-            "(stdlib/io/print-bool 0)\n",
+            "(module user/pbfalse (import stdlib/io))\n(stdlib/io/print-bool 0)\n",
         )
         result = _run("user/pbfalse", tmp_path)
         assert result.returncode == 0, result.stderr
@@ -227,8 +213,7 @@ class TestStdlibIoClr:
         _write_module(
             tmp_path,
             "user/hello.tw",
-            "(module user/hello (import stdlib/io))\n"
-            "(stdlib/io/println 1)\n",
+            "(module user/hello (import stdlib/io))\n(stdlib/io/println 1)\n",
         )
         result = _run("user/hello", tmp_path)
         assert isinstance(result, MultiModuleClrExecutionResult)
@@ -246,8 +231,7 @@ class TestStdlibIoModuleOrderClr:
         _write_module(
             tmp_path,
             "user/check.tw",
-            "(module user/check (import stdlib/io))\n"
-            "(stdlib/io/println 1)\n",
+            "(module user/check (import stdlib/io))\n(stdlib/io/println 1)\n",
         )
         modules = resolve_modules("user/check", search_paths=[tmp_path])
         names = [m.name for m in modules]
