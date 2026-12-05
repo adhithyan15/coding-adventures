@@ -1,0 +1,22 @@
+name: coding_adventures_interpreter_ir
+version: 0.1.0
+description: 'InterpreterIR bytecode model: instructions, functions, modules, and serialisation.'
+repository: https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/dart/interpreter-ir
+publish_to: none
+
+environment:
+  sdk: ^3.0.0
+
+dependencies:
+  # Mirrors the reference's dependency. Promote this lane first:
+  # lang-refined-types.
+  coding_adventures_lang_refined_types:
+    path: ../lang-refined-types
+
+dev_dependencies:
+  test: ^1.24.0
+  coverage: ^1.6.0
+  coding_adventures_pbt:
+    path: ../pbt
+  coding_adventures_fuzz:
+    path: ../fuzz
