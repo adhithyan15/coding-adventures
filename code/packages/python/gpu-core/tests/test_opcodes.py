@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from _harness import raises
+
 from gpu_core.opcodes import (
     Instruction,
     Opcode,
@@ -43,7 +45,7 @@ class TestInstruction:
     def test_frozen(self) -> None:
         """Instructions are immutable."""
         inst = Instruction(Opcode.FADD, rd=0, rs1=1, rs2=2)
-        with __import__("pytest").raises(AttributeError):
+        with raises(AttributeError):
             inst.rd = 5  # type: ignore[misc]
 
     def test_defaults(self) -> None:

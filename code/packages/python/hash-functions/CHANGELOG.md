@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Changed
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`).
+
 ### Fixed
 - Align the documented FNV-1a and MurmurHash3 vectors with the tested
   algorithms and corrected DT17 contract, including the exact 64-bit `abc`

@@ -20,7 +20,7 @@ import random
 from dataclasses import FrozenInstanceError, replace
 from pathlib import Path
 
-import pytest
+from _harness import raises
 
 from hamurabi import (
     GameAlreadyEnded,
@@ -74,14 +74,14 @@ def test_all_eight_error_arms() -> None:
 
     # Arm 1: GameAlreadyEnded
     ended_state = replace(state, status=Won(rating=Rating.CHARLEMAGNE))
-    with pytest.raises(GameAlreadyEnded):
+    with raises(GameAlreadyEnded):
         validate_order(ended_state, normal_order)
-    with pytest.raises(GameAlreadyEnded):
+    with raises(GameAlreadyEnded):
         step_year(ended_state, normal_order)
 
     # Arm 2: InvalidOrderBounds (corrupted land price or arithmetic overflow on trade)
     bad_state = replace(state, land_price=10)  # valid range is 17..=26
-    with pytest.raises(InvalidOrderBounds):
+    with raises(InvalidOrderBounds):
         validate_order(bad_state, normal_order)
 
     # Also test overflow in bushels_after_trade:
@@ -89,27 +89,27 @@ def test_all_eight_error_arms() -> None:
     overflow_sell = TurnOrder(
         acres_delta=-1_000_000_000, bushels_to_feed=0, acres_to_plant=0
     )
-    with pytest.raises(InvalidOrderBounds):
+    with raises(InvalidOrderBounds):
         validate_order(rich_state, overflow_sell)
 
     # Arm 3: InsufficientBushelsForLand (trying to buy more than bushels allow)
     buy_too_much = TurnOrder(acres_delta=200, bushels_to_feed=0, acres_to_plant=0)
-    with pytest.raises(InsufficientBushelsForLand):
+    with raises(InsufficientBushelsForLand):
         validate_order(state, buy_too_much)
 
     # Arm 4: InsufficientAcresToSell (selling more acres than owned)
     sell_too_much = TurnOrder(acres_delta=-1001, bushels_to_feed=0, acres_to_plant=0)
-    with pytest.raises(InsufficientAcresToSell):
+    with raises(InsufficientAcresToSell):
         validate_order(state, sell_too_much)
 
     # Arm 5: InsufficientBushelsToFeed (feeding more bushels than available)
     feed_too_much = TurnOrder(acres_delta=0, bushels_to_feed=2801, acres_to_plant=0)
-    with pytest.raises(InsufficientBushelsToFeed):
+    with raises(InsufficientBushelsToFeed):
         validate_order(state, feed_too_much)
 
     # Arm 6: InsufficientAcresToPlant (planting more acres than owned)
     plant_too_much = TurnOrder(acres_delta=0, bushels_to_feed=1000, acres_to_plant=1001)
-    with pytest.raises(InsufficientAcresToPlant):
+    with raises(InsufficientAcresToPlant):
         validate_order(state, plant_too_much)
 
     # Arm 7: InsufficientPopulationToPlant (1 person tends 10 acres)
@@ -117,7 +117,7 @@ def test_all_eight_error_arms() -> None:
     plant_too_much_pop = TurnOrder(
         acres_delta=0, bushels_to_feed=1000, acres_to_plant=501
     )
-    with pytest.raises(InsufficientPopulationToPlant):
+    with raises(InsufficientPopulationToPlant):
         validate_order(small_pop_state, plant_too_much_pop)
 
     # Arm 8: InsufficientGrainForSeed (1 bushel seeds 2 acres)
@@ -125,7 +125,7 @@ def test_all_eight_error_arms() -> None:
     seed_starved = TurnOrder(
         acres_delta=0, bushels_to_feed=2500, acres_to_plant=800
     )
-    with pytest.raises(InsufficientGrainForSeed):
+    with raises(InsufficientGrainForSeed):
         validate_order(state, seed_starved)
 
 
@@ -137,21 +137,21 @@ def test_cwe_190_overflow_guard() -> None:
     huge_buy = TurnOrder(
         acres_delta=2147483647, bushels_to_feed=0, acres_to_plant=0
     )
-    with pytest.raises(InsufficientBushelsForLand):
+    with raises(InsufficientBushelsForLand):
         validate_order(state, huge_buy)
 
     # Negative minimum i32
     min_sell = TurnOrder(
         acres_delta=-2147483648, bushels_to_feed=0, acres_to_plant=0
     )
-    with pytest.raises(InsufficientAcresToSell):
+    with raises(InsufficientAcresToSell):
         validate_order(state, min_sell)
 
     # Huge acres_to_plant
     huge_plant = TurnOrder(
         acres_delta=0, bushels_to_feed=0, acres_to_plant=0xFFFFFFFF
     )
-    with pytest.raises(InsufficientAcresToPlant):
+    with raises(InsufficientAcresToPlant):
         validate_order(state, huge_plant)
 
     # Harvest overflow guard: 900M acres * 5 = 4.5B > 2^32-1
@@ -164,21 +164,21 @@ def test_cwe_190_overflow_guard() -> None:
     overflow_harvest_order = TurnOrder(
         acres_delta=0, bushels_to_feed=0, acres_to_plant=900_000_000
     )
-    with pytest.raises(InvalidOrderBounds):
+    with raises(InvalidOrderBounds):
         validate_order(rich_state, overflow_harvest_order)
-    with pytest.raises(InvalidOrderBounds):
+    with raises(InvalidOrderBounds):
         step_year(rich_state, overflow_harvest_order)
 
     # Acres overflow after buy
     max_acres_state = replace(state, acres=0xFFFFFFFF, bushels=0xFFFFFFFF)
     buy_one_overflow = TurnOrder(acres_delta=1, bushels_to_feed=0, acres_to_plant=0)
-    with pytest.raises(InvalidOrderBounds):
+    with raises(InvalidOrderBounds):
         validate_order(max_acres_state, buy_one_overflow)
 
     # Max labor capacity overflow
     huge_pop_state = replace(state, population=500_000_000)
     order = TurnOrder(acres_delta=0, bushels_to_feed=0, acres_to_plant=100)
-    with pytest.raises(InvalidOrderBounds):
+    with raises(InvalidOrderBounds):
         validate_order(huge_pop_state, order)
 
     # Saturating addition for starved_total and percent_starved_sum
@@ -195,47 +195,47 @@ def test_cwe_843_type_confusion_hardening() -> None:
     """Verifies strict type enforcement (rejecting bool, float, str, None)."""
     # TurnOrder type confusion
     for invalid in [True, False, 1.5, "100", None, complex(1, 2)]:
-        with pytest.raises(InvalidOrderBounds):
+        with raises(InvalidOrderBounds):
             TurnOrder(acres_delta=invalid, bushels_to_feed=2000, acres_to_plant=100)  # type: ignore[arg-type]
-        with pytest.raises(InvalidOrderBounds):
+        with raises(InvalidOrderBounds):
             TurnOrder(acres_delta=0, bushels_to_feed=invalid, acres_to_plant=100)  # type: ignore[arg-type]
-        with pytest.raises(InvalidOrderBounds):
+        with raises(InvalidOrderBounds):
             TurnOrder(acres_delta=0, bushels_to_feed=2000, acres_to_plant=invalid)  # type: ignore[arg-type]
 
     # TurnOrder integer range checks
-    with pytest.raises(InvalidOrderBounds):
+    with raises(InvalidOrderBounds):
         TurnOrder(acres_delta=2147483648, bushels_to_feed=0, acres_to_plant=0)
-    with pytest.raises(InvalidOrderBounds):
+    with raises(InvalidOrderBounds):
         TurnOrder(acres_delta=-2147483649, bushels_to_feed=0, acres_to_plant=0)
-    with pytest.raises(InvalidOrderBounds):
+    with raises(InvalidOrderBounds):
         TurnOrder(acres_delta=0, bushels_to_feed=0x1_0000_0000, acres_to_plant=0)
-    with pytest.raises(InvalidOrderBounds):
+    with raises(InvalidOrderBounds):
         TurnOrder(acres_delta=0, bushels_to_feed=0, acres_to_plant=0x1_0000_0000)
 
     # new_game seed type confusion & bounds
     for invalid_seed in [True, False, 1.5, "42", None, -1, 0x1_0000_0000_0000_0000]:
-        with pytest.raises(InvalidOrderBounds):
+        with raises(InvalidOrderBounds):
             new_game(invalid_seed)  # type: ignore[arg-type]
 
     # HamurabiState field type confusion
     state = new_game(1)
-    with pytest.raises(InvalidOrderBounds):
+    with raises(InvalidOrderBounds):
         replace(state, year=True)  # bool rejected for int
-    with pytest.raises(InvalidOrderBounds):
+    with raises(InvalidOrderBounds):
         replace(state, population=100.5)  # float rejected
-    with pytest.raises(InvalidOrderBounds):
+    with raises(InvalidOrderBounds):
         replace(state, plague_struck=1)  # int rejected for bool
-    with pytest.raises(InvalidOrderBounds):
+    with raises(InvalidOrderBounds):
         replace(state, rng_state=0x1_0000_0000_0000_0000)  # u64 overflow
-    with pytest.raises(InvalidOrderBounds):
+    with raises(InvalidOrderBounds):
         replace(state, rng_inc=0x1_0000_0000_0000_0000)  # u64 overflow
-    with pytest.raises(InvalidOrderBounds):
+    with raises(InvalidOrderBounds):
         replace(state, status=123)  # type: ignore[arg-type]
 
     # validate_order parameter type checks
-    with pytest.raises(InvalidOrderBounds):
+    with raises(InvalidOrderBounds):
         validate_order("invalid_state", TurnOrder(0, 0, 0))  # type: ignore[arg-type]
-    with pytest.raises(InvalidOrderBounds):
+    with raises(InvalidOrderBounds):
         validate_order(state, "invalid_order")  # type: ignore[arg-type]
 
 
@@ -246,9 +246,9 @@ def test_cwe_400_even_rng_inc_refusal() -> None:
 
     for even_inc in [0, 2, 4, 108]:
         bad_inc_state = replace(state, rng_inc=even_inc)
-        with pytest.raises(InvalidOrderBounds):
+        with raises(InvalidOrderBounds):
             validate_order(bad_inc_state, order)
-        with pytest.raises(InvalidOrderBounds):
+        with raises(InvalidOrderBounds):
             step_year(bad_inc_state, order)
 
 
@@ -260,19 +260,19 @@ def test_adversarial_state_inv_bounds() -> None:
     # Invalid years (valid: 1..=10 for active play)
     for bad_year in [0, 11, 255]:
         bad_state = replace(state, year=bad_year)
-        with pytest.raises(InvalidOrderBounds):
+        with raises(InvalidOrderBounds):
             validate_order(bad_state, order)
 
     # Invalid land prices (valid: 17..=26)
     for bad_price in [0, 16, 27, 100]:
         bad_state = replace(state, land_price=bad_price)
-        with pytest.raises(InvalidOrderBounds):
+        with raises(InvalidOrderBounds):
             validate_order(bad_state, order)
 
     # Invalid harvest per acre (valid: 1..=5)
     for bad_harvest in [0, 6, 99]:
         bad_state = replace(state, harvest_per_acre=bad_harvest)
-        with pytest.raises(InvalidOrderBounds):
+        with raises(InvalidOrderBounds):
             validate_order(bad_state, order)
 
 
@@ -291,10 +291,10 @@ def test_immutability_and_ver04m_freshness() -> None:
     state = new_game(10)
     order = TurnOrder(acres_delta=0, bushels_to_feed=2000, acres_to_plant=800)
 
-    with pytest.raises(FrozenInstanceError):
+    with raises(FrozenInstanceError):
         state.year = 2  # type: ignore[misc]
 
-    with pytest.raises(FrozenInstanceError):
+    with raises(FrozenInstanceError):
         order.acres_delta = 10  # type: ignore[misc]
 
     next_state = step_year(state, order)
@@ -463,9 +463,9 @@ def test_status_and_error_representations() -> None:
     assert parse_status("Won(Charlemagne)") == Won(Rating.CHARLEMAGNE)
     str_status_state = replace(new_game(1), status="Won(Charlemagne)")
     assert str_status_state.status == Won(Rating.CHARLEMAGNE)
-    with pytest.raises(InvalidOrderBounds):
+    with raises(InvalidOrderBounds):
         parse_status(123)  # type: ignore[arg-type]
-    with pytest.raises(InvalidOrderBounds):
+    with raises(InvalidOrderBounds):
         parse_status("InvalidUnknownStatus")
 
     # HamurabiError
@@ -553,5 +553,5 @@ def test_property_based_invariants() -> None:
             assert next_state.starved_total >= state.starved_total
             assert next_state.percent_starved_sum >= state.percent_starved_sum
         else:
-            with pytest.raises(HamurabiError):
+            with raises(HamurabiError):
                 step_year(state, order)

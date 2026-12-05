@@ -26,7 +26,6 @@ Passing all 652 examples means the parser is 100% GFM 0.31.2 compliant.
 import json
 import os
 
-import pytest
 from coding_adventures_document_ast_to_html import to_html
 
 from coding_adventures_gfm_parser import parse
@@ -51,11 +50,6 @@ def _run_example(example: dict) -> tuple[str, str]:
     return actual_html, expected_html
 
 
-@pytest.mark.parametrize(
-    "example",
-    _SPEC_EXAMPLES,
-    ids=[f"example_{e['example']}_{e['section'].replace(' ', '_')}" for e in _SPEC_EXAMPLES],
-)
 def test_commonmark_spec_example(example: dict) -> None:
     """Run a single GFM spec example.
 
