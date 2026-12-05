@@ -1133,7 +1133,6 @@ internal static class SourceInputRegistryProjection
           "code/packages/python/dsp-filters",
           "code/packages/python/dsp-stft",
           "code/packages/python/dsp-wavelets",
-          "code/packages/python/fp-arithmetic",
           "code/packages/python/gpu-core",
           "code/packages/python/grammar-tools",
           "code/packages/python/indian-music-theory",
