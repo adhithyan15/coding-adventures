@@ -7,7 +7,7 @@ import sys
 from fractions import Fraction
 from pathlib import Path
 
-import pytest
+from _harness import MonkeyPatch, parametrize, raises
 from pcm_audio import PCMBuffer, PCMFormat
 
 from virtual_dac import (
@@ -19,7 +19,7 @@ from virtual_dac import (
 
 
 class TestCwe20TypeAndNumericValidation:
-    @pytest.mark.parametrize(
+    @parametrize(
         "bad_val",
         [
             True,
@@ -33,14 +33,14 @@ class TestCwe20TypeAndNumericValidation:
         ],
     )
     def test_rejects_bool_non_finite_and_non_real(self, bad_val: object) -> None:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             pcm16_to_voltage(bad_val)  # type: ignore[arg-type]
 
         dac = ZeroOrderHoldDACSignal(PCMBuffer((0,), PCMFormat(sample_rate_hz=10.0)))
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             dac.value_at(bad_val)  # type: ignore[arg-type]
 
-    @pytest.mark.parametrize(
+    @parametrize(
         "huge_real",
         [10**400, -(10**400), Fraction(10**400, 3), Fraction(-(10**400), 3)],
         ids=["int-pos", "int-neg", "frac-pos", "frac-neg"],
@@ -49,7 +49,7 @@ class TestCwe20TypeAndNumericValidation:
         self, huge_real: object
     ) -> None:
         dac = ZeroOrderHoldDACSignal(PCMBuffer((0,), PCMFormat(sample_rate_hz=10.0)))
-        with pytest.raises(ValueError, match="overflows float range"):
+        with raises(ValueError, match="overflows float range"):
             dac.value_at(huge_real)  # type: ignore[arg-type]
 
     def test_extreme_start_time_overflow_returns_zero_without_overflow_error(
@@ -73,40 +73,40 @@ class TestCwe20TypeAndNumericValidation:
 
 
 class TestCwe190IntegerBoundsAndSafeRepr:
-    @pytest.mark.parametrize(
+    @parametrize(
         "huge_int",
         [10**5000, -(10**5000)],
         ids=["pos-10e5000", "neg-10e5000"],
     )
     def test_huge_int_fails_in_o1_via_safe_repr(self, huge_int: int) -> None:
-        with pytest.raises(ValueError, match="<out-of-range int>") as exc_info:
+        with raises(ValueError, match="<out-of-range int>") as exc_info:
             pcm16_to_voltage(huge_int)
         assert len(str(exc_info.value)) < 160
 
     def test_safe_repr_formats_long_and_short_strings(self) -> None:
         dac = ZeroOrderHoldDACSignal(PCMBuffer((0,), PCMFormat(sample_rate_hz=10.0)))
-        with pytest.raises(ValueError, match="<str len=5000>") as exc1:
+        with raises(ValueError, match="<str len=5000>") as exc1:
             dac.value_at("x" * 5000)  # type: ignore[arg-type]
         assert len(str(exc1.value)) < 160
 
-        with pytest.raises(ValueError, match="'abc'"):
+        with raises(ValueError, match="'abc'"):
             dac.value_at("abc")  # type: ignore[arg-type]
 
 
 class TestCwe400ResourceExhaustionBounds:
     def test_rejects_oversized_sample_count_and_rate(
-        self, monkeypatch: pytest.MonkeyPatch
+        self, monkeypatch: MonkeyPatch
     ) -> None:
         import virtual_dac.virtual_dac as dac_mod
 
         pcm = PCMBuffer((0, 1, 2), PCMFormat(sample_rate_hz=100.0))
         monkeypatch.setattr(dac_mod, "MAX_SAMPLES", 2)
-        with pytest.raises(ValueError, match="MAX_SAMPLES"):
+        with raises(ValueError, match="MAX_SAMPLES"):
             ZeroOrderHoldDACSignal(pcm)
 
         monkeypatch.setattr(dac_mod, "MAX_SAMPLES", MAX_SAMPLES)
         monkeypatch.setattr(dac_mod, "MAX_SAMPLE_RATE_HZ", 50.0)
-        with pytest.raises(ValueError, match="MAX_SAMPLE_RATE_HZ"):
+        with raises(ValueError, match="MAX_SAMPLE_RATE_HZ"):
             ZeroOrderHoldDACSignal(pcm)
         assert MAX_SAMPLE_RATE_HZ == 192_000.0
 

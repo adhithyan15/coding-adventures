@@ -561,6 +561,70 @@ func TestKilnReusableWorkflowSelectsOnlyKilnSandbox(t *testing.T) {
 	}
 }
 
+func TestNativeGoBuildToolResolverGateSelectsItsInputsAndNotSiblingGoPackages(t *testing.T) {
+	reg := loadRealRegistry(t)
+	const gateID = "go-build-tool-native-resolver"
+	cases := []struct {
+		name string
+		path string
+		want bool
+	}{
+		{name: "resolver implementation", path: "code/programs/go/build-tool/internal/resolver/resolver.go", want: true},
+		{name: "resolver regression tests", path: "code/programs/go/build-tool/internal/resolver/test_triggers_round2_test.go", want: true},
+		{name: "Go module declaration", path: "code/programs/go/build-tool/go.mod", want: true},
+		{name: "Go dependency lock", path: "code/programs/go/build-tool/go.sum", want: true},
+		{name: "resolver's external fixture", path: "code/specs/fixtures/build-tool-v1/cases/resolution-go-field-aware.json", want: true},
+		{name: "resolver source deletion", path: "code/programs/go/build-tool/internal/resolver/removed.go", want: true},
+		{name: "resolver rename destination", path: "code/programs/go/build-tool/internal/resolver/renamed.go", want: true},
+		{name: "CI selector and workflow", path: ".github/workflows/ci.yml", want: true},
+		{name: "gate registry", path: "code/specs/data/ci-gates.json", want: true},
+		{name: "gate contract", path: "code/specs/ci-gate-registry.md", want: true},
+		{name: "selector/rollup regression", path: "code/scripts/tests/test_go_build_tool_native_resolver_ci.py", want: true},
+		{name: "unrelated Go library", path: "code/packages/go/lexer/go.mod", want: false},
+		{name: "unrelated Go program", path: "code/programs/go/kiln/main.go", want: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := Evaluate(reg, map[string]bool{}, []string{tc.path}, false)
+			if err != nil {
+				t.Fatalf("Evaluate(%q): %v", tc.path, err)
+			}
+			if got[gateID] != tc.want {
+				t.Fatalf("gate %q for %q = %t, want %t", gateID, tc.path, got[gateID], tc.want)
+			}
+		})
+	}
+
+	packageChange := mustEvaluate(
+		t,
+		reg,
+		map[string]bool{"go/programs/build-tool": true},
+		[]string{"README.md"},
+		false,
+	)
+	if !packageChange[gateID] {
+		t.Fatal("native resolver gate did not select its owning package")
+	}
+
+	gate := reg.Gates[gateID]
+	for _, pattern := range gate.Paths {
+		if pattern == "code/programs/go/**" {
+			t.Fatal("native resolver gate must not expand to every Go package")
+		}
+	}
+}
+
+func TestNativeGoBuildToolResolverGateRunsWhenChangedFilesAreUnavailable(t *testing.T) {
+	reg := loadRealRegistry(t)
+	got, err := Evaluate(reg, map[string]bool{}, nil, false)
+	if err != nil {
+		t.Fatalf("Evaluate with unavailable changed-file discovery: %v", err)
+	}
+	if !got["go-build-tool-native-resolver"] {
+		t.Fatalf("unavailable changed-file list silently skipped native resolver: %#v", got)
+	}
+}
+
 func TestExactPathMatchFires(t *testing.T) {
 	got := mustEvaluate(t, testRegistry(), map[string]bool{}, []string{"code/scripts/beta.py"}, false)
 	if !got["beta-job"] {
