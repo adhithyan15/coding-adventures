@@ -4,10 +4,13 @@ package storageleveldbretaineddirectory
 
 import (
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
 )
 
@@ -164,5 +167,248 @@ func TestCoreNilAndClosedCalls(t *testing.T) {
 	}
 	if err := root.Close(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestOpenRegularModesAreNoncreatingAndPositioned(t *testing.T) {
+	base := t.TempDir()
+	path := filepath.Join(base, "MANIFEST-000001")
+	if err := os.WriteFile(path, []byte("original"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := root.Close(); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	readOnly, err := directory.OpenRegular("MANIFEST-000001", ReadOnly)
+	if err != nil {
+		t.Fatal(err)
+	}
+	contents := make([]byte, len("original"))
+	if n, err := readOnly.ReadAt(contents, 0); err != nil || n != len(contents) || string(contents) != "original" {
+		t.Fatalf("read-only read=(%d,%q,%v)", n, contents, err)
+	}
+	if n, err := readOnly.WriteAt([]byte("x"), 0); err == nil || n != 0 {
+		t.Fatalf("read-only WriteAt=(%d,%v), want failure", n, err)
+	}
+	if err := readOnly.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	readWrite, err := directory.OpenRegular("MANIFEST-000001", ReadWrite)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unchanged, err := os.ReadFile(path)
+	if err != nil || string(unchanged) != "original" {
+		t.Fatalf("open modified file before positioned write=(%q,%v)", unchanged, err)
+	}
+	if n, err := readWrite.WriteAt([]byte("X"), 2); err != nil || n != 1 {
+		t.Fatalf("read-write positioned write=(%d,%v)", n, err)
+	}
+	if err := readWrite.Close(); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before.Size() != after.Size() || before.Mode().Perm() != after.Mode().Perm() {
+		t.Fatalf("open changed file metadata: before=%#v after=%#v", before, after)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || string(got) != "orXginal" {
+		t.Fatalf("positioned result=(%q,%v)", got, err)
+	}
+	if _, err := os.Stat(filepath.Join(base, "missing")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("OpenRegular created missing entry: %v", err)
+	}
+	if err := directory.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestOpenRegularRejectsFinalSymlinkFIFOAndDirectory(t *testing.T) {
+	base := t.TempDir()
+	target := filepath.Join(base, "target")
+	if err := os.WriteFile(target, []byte("unchanged"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(base, "link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(base, "directory"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(filepath.Join(base, "fifo"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = root.Close()
+	for name, want := range map[string]error{
+		"link":      syscall.ELOOP,
+		"fifo":      ErrNotRegular,
+		"directory": ErrNotRegular,
+	} {
+		file, err := directory.OpenRegular(name, ReadOnly)
+		if file != nil || !errors.Is(err, want) {
+			t.Fatalf("OpenRegular(%q)=(%v,%v), want %v", name, file, err, want)
+		}
+	}
+	if got, err := os.ReadFile(target); err != nil || string(got) != "unchanged" {
+		t.Fatalf("symlink target changed=(%q,%v)", got, err)
+	}
+	if err := directory.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestOpenRegularValidatesModeAndNameBeforeFilesystemAccess(t *testing.T) {
+	if file, err := (*Directory)(nil).OpenRegular("bad/name", OpenMode(255)); file != nil || err != ErrInvalidOpenMode {
+		t.Fatalf("nil invalid OpenRegular=(%v,%v)", file, err)
+	}
+	if file, err := (*Directory)(nil).OpenRegular("bad/name", ReadOnly); file != nil || err != ErrInvalidBasename {
+		t.Fatalf("nil invalid name OpenRegular=(%v,%v)", file, err)
+	}
+	for _, name := range []string{"", ".", "..", "nested/path", `back\slash`, "nul\x00name"} {
+		if file, err := (*Directory)(nil).OpenRegular(name, ReadOnly); file != nil || err != ErrInvalidBasename {
+			t.Fatalf("OpenRegular(%q)=(%v,%v), want invalid basename", name, file, err)
+		}
+	}
+	base := t.TempDir()
+	root, err := os.OpenRoot(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = root.Close()
+	if file, err := directory.OpenRegular("missing", OpenMode(9)); file != nil || err != ErrInvalidOpenMode {
+		t.Fatalf("invalid mode reached filesystem=(%v,%v)", file, err)
+	}
+	if file, err := directory.OpenRegular("missing", ReadOnly); file != nil || !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("missing OpenRegular=(%v,%v)", file, err)
+	}
+	if err := directory.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestOpenRegularSurvivesBorrowerCloseAndDirectoryRename(t *testing.T) {
+	parent := t.TempDir()
+	original := filepath.Join(parent, "original")
+	moved := filepath.Join(parent, "moved")
+	if err := os.Mkdir(original, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(original, "MANIFEST-000001"), []byte("held identity"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := root.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(original, moved); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(original, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	file, err := directory.OpenRegular("MANIFEST-000001", ReadOnly)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := io.ReadAll(file)
+	if err != nil || string(got) != "held identity" {
+		t.Fatalf("opened moved identity=(%q,%v)", got, err)
+	}
+	if err := directory.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := file.Stat(); err != nil {
+		t.Fatalf("caller-owned file closed with directory: %v", err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestOpenRegularRacesCloseWithoutLeakingHandles(t *testing.T) {
+	base := t.TempDir()
+	if err := os.WriteFile(filepath.Join(base, "manifest"), []byte("contents"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = root.Close()
+	start := make(chan struct{})
+	errs := make(chan error, 65)
+	var workers sync.WaitGroup
+	for range 64 {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			<-start
+			file, err := directory.OpenRegular("manifest", ReadOnly)
+			if err != nil {
+				if !errors.Is(err, fs.ErrClosed) {
+					errs <- err
+				}
+				return
+			}
+			if file == nil {
+				errs <- errors.New("successful OpenRegular returned nil file")
+				return
+			}
+			if err := file.Close(); err != nil {
+				errs <- err
+			}
+		}()
+	}
+	closeDone := make(chan error, 1)
+	go func() { <-start; closeDone <- directory.Close() }()
+	close(start)
+	workers.Wait()
+	closeErr := <-closeDone
+	close(errs)
+	for err := range errs {
+		t.Error(err)
+	}
+	if closeErr != nil {
+		t.Fatal(closeErr)
 	}
 }

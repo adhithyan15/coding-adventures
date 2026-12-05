@@ -21,5 +21,14 @@ func (directory *Directory) CreateExclusive(name string, perm fs.FileMode) (*os.
 	}
 	return nil, ErrUnsupported
 }
+func (directory *Directory) OpenRegular(name string, mode OpenMode) (*os.File, error) {
+	if mode != ReadOnly && mode != ReadWrite {
+		return nil, ErrInvalidOpenMode
+	}
+	if !validBasename(name) {
+		return nil, ErrInvalidBasename
+	}
+	return nil, ErrUnsupported
+}
 func (*Directory) Sync() error  { return ErrUnsupported }
 func (*Directory) Close() error { return nil }

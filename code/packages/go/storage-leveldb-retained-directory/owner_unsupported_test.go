@@ -23,6 +23,9 @@ func TestUnsupportedCallsFailClosed(t *testing.T) {
 	if file, err := (*Directory)(nil).CreateExclusive("x", 0o600); file != nil || !errors.Is(err, ErrUnsupported) {
 		t.Fatalf("CreateExclusive=(%v,%v)", file, err)
 	}
+	if file, err := (*Directory)(nil).OpenRegular("x", ReadWrite); file != nil || !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("OpenRegular=(%v,%v)", file, err)
+	}
 	if err := (*Directory)(nil).Sync(); !errors.Is(err, ErrUnsupported) {
 		t.Fatalf("Sync=%v", err)
 	}

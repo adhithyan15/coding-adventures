@@ -5,6 +5,7 @@ package storageleveldbretaineddirectory
 import (
 	"io/fs"
 	"os"
+	"syscall"
 )
 
 // Open clones the borrowed root and retains a descriptor for that same
@@ -46,6 +47,47 @@ func (directory *Directory) CreateExclusive(name string, perm fs.FileMode) (*os.
 		return nil, err
 	}
 	return file, nil
+}
+
+// OpenRegular opens an existing regular single-basename entry without
+// following a final symlink. It uses the retained directory descriptor and
+// serializes the open with Close. The returned descriptor belongs to the
+// caller and remains open after Directory.Close.
+func (directory *Directory) OpenRegular(name string, mode OpenMode) (*os.File, error) {
+	if mode != ReadOnly && mode != ReadWrite {
+		return nil, ErrInvalidOpenMode
+	}
+	if !validBasename(name) {
+		return nil, ErrInvalidBasename
+	}
+	if directory == nil {
+		return nil, fs.ErrClosed
+	}
+	directory.mu.Lock()
+	defer directory.mu.Unlock()
+	if directory.closed || directory.root == nil || directory.dir == nil {
+		return nil, fs.ErrClosed
+	}
+	flags := syscall.O_CLOEXEC | syscall.O_NOFOLLOW | syscall.O_NONBLOCK
+	if mode == ReadOnly {
+		flags |= syscall.O_RDONLY
+	} else {
+		flags |= syscall.O_RDWR
+	}
+	fd, err := syscall.Openat(int(directory.dir.Fd()), name, flags, 0)
+	if err != nil {
+		return nil, err
+	}
+	var info syscall.Stat_t
+	if err := syscall.Fstat(fd, &info); err != nil {
+		_ = syscall.Close(fd)
+		return nil, err
+	}
+	if info.Mode&syscall.S_IFMT != syscall.S_IFREG {
+		_ = syscall.Close(fd)
+		return nil, ErrNotRegular
+	}
+	return os.NewFile(uintptr(fd), name), nil
 }
 
 // Sync records namespace changes in the retained directory identity.

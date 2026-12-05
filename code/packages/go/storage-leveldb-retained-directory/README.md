@@ -13,3 +13,10 @@ root. `CreateExclusive` never replaces an existing entry. Returned file handles
 belong to the caller. Calls are serialized with `Close`; the owner attempts both
 held-handle closes and retains the first close error. Do not copy a `Directory`
 after opening it. Unsupported platforms fail closed.
+
+`OpenRegular` opens an existing regular file through the retained directory
+descriptor. `ReadOnly` permits reads; `ReadWrite` permits positional writes.
+Both modes reject final symlinks and special files, and neither creates,
+truncates, nor appends. The returned descriptor belongs to the caller and stays
+open if the `Directory` closes. The owner uses nonblocking opens so a FIFO is
+rejected without waiting for a peer.

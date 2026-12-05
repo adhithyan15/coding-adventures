@@ -11,6 +11,18 @@
     },
     {
       "category": "fs",
+      "action": "read",
+      "target": "one caller-selected existing regular basename opened without following a final symlink",
+      "justification": "OpenRegular provides a read-only descriptor through the retained directory identity."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "one caller-selected existing regular basename opened read-write without create, truncate, or append",
+      "justification": "OpenRegular permits caller-directed positioned writes on an already existing regular file."
+    },
+    {
+      "category": "fs",
       "action": "create",
       "target": "one caller-selected single basename under the retained directory",
       "justification": "CreateExclusive atomically creates one file without replacing an existing entry."
@@ -22,5 +34,5 @@
       "justification": "The caller writes and syncs the returned file; Sync persists namespace changes through the retained directory descriptor."
     }
   ],
-  "justification": "The owner provides bounded, caller-scoped exclusive file creation and directory sync without deleting or replacing existing entries."
+  "justification": "The owner provides caller-scoped safe opens of existing regular files, exclusive creation, and directory sync without following final symlinks or replacing existing entries."
 }
