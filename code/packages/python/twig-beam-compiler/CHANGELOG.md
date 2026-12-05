@@ -1,5 +1,11 @@
 # Changelog — twig-beam-compiler
 
+## Unreleased
+
+### Changed
+
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`).
+
 ## 0.9.0 — 2026-05-12 — TW04 Phase 4f host-call bridge (SYSCALL for host/* calls)
 
 Fixes the BEAM multi-module + `host/write-byte` gap that caused `xfail`

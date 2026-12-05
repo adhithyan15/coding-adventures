@@ -7,7 +7,7 @@ documented token shape and discards comments / whitespace.
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 
 from twig.lexer import tokenize_twig
 
@@ -28,15 +28,17 @@ def _types(source: str) -> list[str]:
 
 
 def _values(source: str) -> list:
-    return [t.value for t in tokenize_twig(source) if str(t.type) != "EOF"
-            and getattr(t.type, "name", "") != "EOF"]
+    return [
+        t.value
+        for t in tokenize_twig(source)
+        if str(t.type) != "EOF" and getattr(t.type, "name", "") != "EOF"
+    ]
 
 
 def test_empty_source_produces_only_eof() -> None:
     toks = tokenize_twig("")
     assert all(
-        getattr(t.type, "name", "") == "EOF" or str(t.type) == "EOF"
-        for t in toks
+        getattr(t.type, "name", "") == "EOF" or str(t.type) == "EOF" for t in toks
     )
 
 
@@ -80,8 +82,9 @@ def test_keyword_promotion() -> None:
 
 def test_keyword_value_preserved() -> None:
     toks = tokenize_twig("define")
-    kw = [t for t in toks if str(t.type) != "EOF"
-          and getattr(t.type, "name", "") != "EOF"][0]
+    kw = [
+        t for t in toks if str(t.type) != "EOF" and getattr(t.type, "name", "") != "EOF"
+    ][0]
     assert kw.value == "define"
 
 
@@ -104,5 +107,5 @@ def test_whitespace_is_skipped() -> None:
 
 def test_unknown_character_raises() -> None:
     # ``@`` is not in any token grammar rule — the lexer should fail.
-    with pytest.raises(Exception):  # noqa: B017 — wrapped error from generic lexer
+    with raises(Exception):  # noqa: B017 — wrapped error from generic lexer
         tokenize_twig("(foo @ bar)")
