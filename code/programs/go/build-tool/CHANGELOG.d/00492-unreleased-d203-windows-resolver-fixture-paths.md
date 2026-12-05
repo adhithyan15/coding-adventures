@@ -1,0 +1,3 @@
+# D203: Key Windows resolver snapshot fixtures by the opened physical path
+
+The native Windows D190 run exposed fixture tests whose injected-reader keys used the raw `t.TempDir()` spelling, while the guarded resolver reader used the canonical physical parent path. The fixture could miss mutation or retarget callbacks without noticing. D203 specifies canonicalizing only the trusted top-level test temp root before building ordinary fixture packages and expected read keys, with explicit exactly-once callback assertions and a positive selected-read control. Intentional aliases, missing roots, logical diagnostics, and production path guards stay unchanged. This is a test-fixture correction; the resolver's one-second limit and input caps do not change.

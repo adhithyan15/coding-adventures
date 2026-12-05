@@ -308,6 +308,17 @@ def _committed_manifest(repo_root: Path, manifest_rel: str = MANIFEST_REL) -> di
     return value
 
 
+def canonical_owned_scratch_root(temp_name: str | Path) -> Path:
+    """Resolve aliases on a unique temporary directory created by this helper."""
+    root = Path(temp_name)
+    if root.is_symlink() or not root.is_dir():
+        raise ValueError("temporary scratch root is not a regular directory")
+    try:
+        return root.resolve(strict=True)
+    except OSError as error:
+        raise ValueError(f"temporary scratch root cannot be resolved: {error}") from error
+
+
 def run_mutant(crate_dir: Path, *, temp_parent: Path | None = None) -> tuple[bool, str]:
     repo_root = crate_dir.parents[3]
     rust_root = repo_root / "code" / "packages" / "rust"
@@ -342,9 +353,9 @@ def run_mutant(crate_dir: Path, *, temp_parent: Path | None = None) -> tuple[boo
         return False, f"cannot validate committed evidence inputs: {error}"
 
     with tempfile.TemporaryDirectory(prefix="board-vm-crc-mutant-", dir=temp_parent) as scratch_name:
-        scratch = Path(scratch_name)
-        mutant = scratch / "board-vm-protocol"
         try:
+            scratch = canonical_owned_scratch_root(scratch_name)
+            mutant = scratch / "board-vm-protocol"
             copy_mutant_package(crate_dir, mutant, rust_root)
             mutant_source_hash = source_sha256(mutant / "src")
             manifest_path = mutant / "Cargo.toml"

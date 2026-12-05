@@ -72,9 +72,24 @@ class IRMutantTests(unittest.TestCase):
                 mutated = dict(receipt, **{field: value})
                 self.assertTrue(GATE.call_u16_table_problems(mutated))
     def test_both_real_mutants_are_detected(self):
-        with patch.object(sys, "argv", [str(SCRIPT), "--check"]):
-            with contextlib.redirect_stdout(io.StringIO()) as output:
-                self.assertEqual(GATE.main(), 0)
+        with tempfile.TemporaryDirectory(prefix="board-vm-ir-temp-alias-") as temporary:
+            base = Path(temporary).resolve(strict=True)
+            real_parent = base / "real"
+            real_parent.mkdir()
+            alias = base / "alias"
+            try:
+                alias.symlink_to(real_parent, target_is_directory=True)
+            except OSError:
+                alias = None
+            tempdir_patch = (
+                patch.object(GATE.tempfile, "tempdir", str(alias))
+                if alias is not None
+                else contextlib.nullcontext()
+            )
+            with tempdir_patch:
+                with patch.object(sys, "argv", [str(SCRIPT), "--check"]):
+                    with contextlib.redirect_stdout(io.StringIO()) as output:
+                        self.assertEqual(GATE.main(), 0)
         self.assertIn("call_u16", output.getvalue())
         self.assertIn("none_halt", output.getvalue())
     def test_cli_requires_the_bounded_check_flag(self):

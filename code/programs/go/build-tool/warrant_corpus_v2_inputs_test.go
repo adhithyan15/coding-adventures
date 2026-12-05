@@ -96,6 +96,11 @@ func TestWarrantCorpusV2FixtureSelectsGeneratorAndOracle(t *testing.T) {
 		{Name: "rust/warrant-corpus-gen", Language: "rust"},
 		{Name: "python/warrant-oracle", Language: "python"},
 		{Name: "rust/warrant-grammar", Language: "rust"},
+		{Name: "rust/vos-pool-any", Language: "rust"},
+		{Name: "rust/vos-pool-bitmap", Language: "rust"},
+		{Name: "rust/vos-sched-any", Language: "rust"},
+		{Name: "rust/vos-sched-fp-bitmap", Language: "rust"},
+		{Name: "rust/vos-sched-rr", Language: "rust"},
 		{Name: "rust/board-vm-protocol", Language: "rust"},
 		{Name: "rust/board-vm-ir", Language: "rust"},
 		{Name: "typescript/board-vm-client", Language: "typescript"},
@@ -377,6 +382,11 @@ func TestWarrantCorpusV2FixtureSelectsGeneratorAndOracle(t *testing.T) {
 		"rust/board-vm-protocol":     true,
 		"rust/board-vm-ir":           true,
 		"typescript/board-vm-client": true,
+		"rust/vos-pool-any":          true,
+		"rust/vos-pool-bitmap":       true,
+		"rust/vos-sched-any":         true,
+		"rust/vos-sched-fp-bitmap":   true,
+		"rust/vos-sched-rr":          true,
 	}
 	if err != nil || !reflect.DeepEqual(got, wantCRCConsumers) {
 		t.Fatalf("%s selected %v (err %v), want %v", crcSupervisor, got, err, wantCRCConsumers)
@@ -384,7 +394,17 @@ func TestWarrantCorpusV2FixtureSelectsGeneratorAndOracle(t *testing.T) {
 	if got, _ := repositoryInputConsumersForChange([]string{crcSupervisor}, packages, "python"); !reflect.DeepEqual(got, map[string]bool{"python/warrant-oracle": true}) {
 		t.Fatalf("%s: python-only run selected %v", crcSupervisor, got)
 	}
-	if got, _ := repositoryInputConsumersForChange([]string{crcSupervisor}, packages, "rust"); !reflect.DeepEqual(got, map[string]bool{"rust/warrant-grammar": true, "rust/board-vm-protocol": true, "rust/board-vm-ir": true}) {
+	wantRustSupervisor := map[string]bool{
+		"rust/warrant-grammar":     true,
+		"rust/board-vm-protocol":   true,
+		"rust/board-vm-ir":         true,
+		"rust/vos-pool-any":        true,
+		"rust/vos-pool-bitmap":     true,
+		"rust/vos-sched-any":       true,
+		"rust/vos-sched-fp-bitmap": true,
+		"rust/vos-sched-rr":        true,
+	}
+	if got, _ := repositoryInputConsumersForChange([]string{crcSupervisor}, packages, "rust"); !reflect.DeepEqual(got, wantRustSupervisor) {
 		t.Fatalf("%s: rust-only run selected %v", crcSupervisor, got)
 	}
 	if got, _ := repositoryInputConsumersForChange([]string{crcSupervisor}, packages, "typescript"); !reflect.DeepEqual(got, map[string]bool{"typescript/board-vm-client": true}) {
