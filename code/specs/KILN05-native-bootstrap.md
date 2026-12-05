@@ -121,9 +121,11 @@ identifier matching `[A-Za-z_][A-Za-z0-9_-]*`; N1 `//...` names are refused
 for execution. Pins form a bijection with declared tools: missing, duplicate,
 extra, or malformed pins fail before execution. The hash is lowercase
 64-digit SHA-256. Open the absolute pin path from a held filesystem-root
-handle, walking components without following links and using nonblocking open
-at the leaf before any file-type check; then `fstat` the handle and require a
-regular file. Copy through that verified handle into private staging and hash
+handle, walking components without following links. Pin the leaf with
+`O_PATH|O_NOFOLLOW|O_CLOEXEC`, then `fstat` that held inode and require a regular
+file before any readable open. Acquire a readable handle only to that exact
+held regular inode as specified below. Copy through that verified handle into
+private staging and hash
 the staged bytes. The staged filename is the logical tool name.
 The action's only `PATH` directory contains these immutable staged files, so
 the sandbox's `PathLookup` resolves the logical `argv[0]` while preserving the
@@ -142,7 +144,11 @@ bytes. Tool and runner staging is private and uncached.
 
 The initial execution profile is Linux/amd64 only. Planning remains available
 on other hosts, but `kiln build --check` must explicitly refuse there before
-resolving or running tools. Caller-pinned tools and the Kiln executable used
+argument parsing, input admission, or resolving/running tools, using the existing
+`SANDBOX` diagnostic and exit status 1 with no stdout. The guard uses the actual
+runtime GOOS/GOARCH and admits only the exact `linux`/`amd64` pair. Android is
+not admitted merely because Go's Android target satisfies a `linux` build tag.
+Planning remains platform-independent. Caller-pinned tools and the Kiln executable used
 by the native supervisor are single-file static Linux/amd64 executables with
 no dynamic interpreter or shared-library dependency. Before sandbox execution,
 Kiln obtains a trusted handle to the executable image that is actually
@@ -166,12 +172,48 @@ Kiln does not invoke or interpret a shell; a caller-pinned program may itself
 implement one, but remains confined by the same sandbox. Each planned argv
 vector is passed directly.
 
+For N2, both the runner and each caller tool must be a little-endian ELF64
+`ET_EXEC` for `EM_X86_64`, with the System V or Linux ABI. Use the ELF header
+and its ordinary, bounded program-header table to validate the staged bytes.
+Reject `PT_INTERP`, `PT_DYNAMIC`, extended program-header numbering and
+malformed load ranges. The entry address must fall within the file-backed bytes
+of an executable `PT_LOAD`. Static PIE (`ET_DYN`) is outside this fixture
+profile. Optional section headers are irrelevant to admission.
+
+### Device-safe parent admission
+
+For checkout/control reads and mutable caller-tool paths, O_NONBLOCK on a
+readable open is insufficient type admission: opening a device can invoke its
+driver before fstat. First pin the leaf with O_PATH/no-follow/atomic CLOEXEC,
+check regular type, existing expected identity/snapshot and byte limits, then
+keep that pin live while obtaining the exact readable inode. The parent may use
+the decimal owned pin descriptor beneath a held trusted kernel current-process
+`/proc/self/fd` directory. Verify procfs filesystem type; host control of current-
+process procfs is a separate explicit platform prerequisite, not implied solely
+by that type check. Follow only this internally constructed descriptor magic
+link, never a caller-provided procfs/link path. Open the readable handle with
+O_RDONLY/nonblocking/atomic CLOEXEC and revalidate against the FIRST pin snapshot.
+No path-based fallback or new sandbox-visible host root is allowed. Close every
+owned partial handle on error. The verified readable handle retains the inode
+once acquisition completes; preserve the existing bounded-read and after-read
+snapshot checks. The trusted `/proc/self/exe` runner-handle exception is unchanged.
+
+Apply this to `.kilnignore` as well as BUILD and selected inputs. Only ENOENT
+from the initial control-file leaf lookup means `.kilnignore` is absent. After
+that leaf is pinned, stat/procfs/readable-reopen failures refuse admission; they
+must not become default-ignore fallback. Control-file revalidation needs only
+an O_PATH pin and metadata comparison, not a readable open. Retain all existing
+N1 ignore, regular-file listing, nested-boundary and selector semantics. These
+changes do not alter private phase workspaces, native lifecycle or legacy traced
+execution. An accessible special inode in the supplied filesystem is required
+for the device-open hazard; a Git commit alone cannot supply such an inode.
+
 ### Frozen inputs and phase workspaces
 
 Kiln takes one consistent package inventory and reads the package `BUILD`
-once beneath a held package-root handle. Open it with no-follow and
-nonblocking flags before any file-type check, then `fstat` the opened handle,
-require a regular file, and compare its identity with the `BUILD` entry in
+once beneath a held package-root handle. Pin it with O_PATH/no-follow/atomic
+CLOEXEC, `fstat` the pin and require a regular file before a readable open.
+Compare that first snapshot with the `BUILD` entry in
 that same inventory, whether or not `BUILD` is selected as an input. Freeze
 those exact bytes and use that byte slice for the N1 parser/planner. Resolve
 all N1 input patterns from that same inventory; do not plan from one BUILD or
@@ -186,16 +228,38 @@ FIFO at a nested `BUILD` path must not hide regular files or change the N1
 nested-package boundary result. `Source.Folder.Files` currently omits special
 files, and the ordinary source opener checks a leaf with `Lstat` before
 opening it, leaving a type-change race. Open each resolved input beneath the
-held package root by walking components without following links, and use a
-nonblocking leaf open before `fstat`; require a regular file and compare its
-identity/type with the matching N1 inventory entry before reading. A regular
+held package root by walking components without following links. Pin the leaf
+with O_PATH/no-follow/atomic CLOEXEC, require a regular file and compare its first
+identity/type/metadata with the matching N1 inventory entry before acquiring a
+readable handle to that exact held inode. A regular
 file replaced by a FIFO or link between inventory and open is refused without
 blocking. If `BUILD` is a declared input, reuse its frozen copy; never reopen
 it for execution. A resolved file that disappears or changes identity while
 read is an error. Traversal, links in any component, non-regular files,
 FIFOs, handle-identity changes, and invalid UTF-8/control path bytes fail
-closed. Limits are 4,096 distinct input files, 16 MiB per file, and 256 MiB
-total frozen input bytes.
+closed. Native execution inventory also has metadata admission limits,
+independent of selected-input limits: at most 1,048,576 encountered entries,
+128 MiB cumulative full-relative-path bytes, and 128 components per relative
+path. Enumerate directory names in batches of at most 128. Charge each raw
+encountered entry and its prospective full relative path before joining or
+storing the path, applying ignore filters, or descending into it. Exceeding
+any metadata limit refuses the native input admission without returning a
+partial inventory or entering a tool. Existing `.git` and ignored-directory
+pruning semantics remain unchanged; entries encountered before pruning count
+toward the limits. Admitted inventories preserve N1 file listing, ordering,
+matching, and boundary behavior. The 128 MiB path budget bounds the total
+relative-path metadata retained or considered during one inventory; it does
+not change the 4,096 distinct selected input file, 16 MiB per file, or 256 MiB
+total frozen input byte limits.
+
+Before those selected-file limits apply, nested-package exclusion must also
+have bounded work: test each regular or special candidate and its
+slash-delimited ancestors against the nested BUILD-directory map. The number
+of boundary lookups depends only on that candidate's path depth, independently
+of the number of sibling nested packages. Do not scan all nested boundaries
+per candidate. Preserve N1's exact equality/component-prefix exclusions,
+near-prefix distinction, sorting, ignore and unmatched-selector behavior; this
+lookup must not introduce path normalization or a new source policy.
 
 Build and test use distinct, fresh workspaces outside the checkout. Each
 workspace contains only the target package's inputs for that phase, copied as
@@ -298,7 +362,12 @@ acknowledgement is not proof of quiescence. Cleanup is allowed only after
 confirmed quiescence. A cleanup error is a run
 failure with no receipt. If quiescence is unknown, do not recursively delete
 owned state; preserve it and report a generated run identifier for locating it
-under the configured private base. Any handled signal or phase/output/cleanup
+under the configured private base. Before the initial run-directory handle and
+identity are established, any open, ownership-check, or identity failure also
+preserves the candidate name without unlinking it; diagnostics use the fixed
+`CLEANUP` code and generated run identifier. Pin and identify the trusted runs
+parent before `mkdir` so a parent-handle failure cannot create an untracked
+candidate. Any handled signal or phase/output/cleanup
 failure stops later steps. Child stdout/stderr are drained and discarded, so
 tool output is never copied into diagnostics. Stderr uses exactly one UTF-8
 line, `kiln: CODE [phase=PHASE step=N] [run=ID]\n`, omitting inapplicable
@@ -323,15 +392,31 @@ and ends with one LF. It contains no host path, environment, or resolution
 state. Receipt size is at most 256 KiB; a conservative worst-case encoding is
 computed from bounded fields before execution and refused if it could exceed
 the limit. Internal errors go to stderr, identify phase/step where applicable,
-contain no raw host path or tool output, and produce no receipt bytes. The
-receipt is a run report, not a cache key or proof of reproducibility.
+contain no raw host path or tool output, and produce no receipt bytes before
+publication. The receipt is a run report, not a cache key or proof of
+reproducibility.
 
 Exit status is 0 for success, 2 for CLI syntax/usage errors, 1 for plan or
 admission refusal, step failure, timeout, or cleanup failure, 130 for handled
 SIGINT, and 143 for handled SIGTERM. A handled signal status takes precedence
 over the child status; if the parent itself is killed before handling it,
-there is no promised status or cleanup. All nonzero statuses produce no
-receipt.
+there is no promised status or cleanup. All prepublication failures produce
+no receipt bytes.
+
+Encode and hold the complete receipt privately. After successful test and
+cleanup, serialize the final publication decision with handled cancellation
+and deadline. A cancellation or deadline accepted before that decision emits
+no receipt bytes and retains its specified status. Committing publication
+authorizes one write of the buffered line. Later cancellation does not relabel
+successful delivery. Success requires the writer to accept every byte without
+error. The native publisher handles `SIGPIPE` only around this write so a
+closed stdout pipe becomes a failed write without entering cancellation
+handling. On a short or failed write, do not retry or publish another receipt;
+report `kiln: INTERNAL` followed by LF on stderr and exit 1 if reporting remains
+possible. A transport failure or process loss during publication can expose
+any prefix, including the full line; Kiln cannot retract it or guarantee
+delivery. All prepublication failures keep stdout empty. Callers must require
+exit 0 and a complete valid receipt line.
 
 The N2 acceptance slice is one private, uncached invocation of
 `kiln build --check` on Linux/amd64, with one native target and serial build

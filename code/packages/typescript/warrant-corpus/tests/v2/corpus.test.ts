@@ -252,33 +252,40 @@ describe("loading a hostile corpus directory", () => {
     expect(() => loadV2Corpus(folded)).toThrow(/ignoring case/);
   });
 
-  it("treats a row whose requires disagrees with what it reaches as a corpus error (R69 e), and the opposite as not-live", () => {
-    const dir = copy();
-    const document = corpusOf(dir) as { suites: Record<string, unknown>[] };
-    // eq_u64_agrees really is ir.core: declaring it ir.fixed makes it not-live, never a corpus error.
-    const row = document.suites.find((s) => s["claim"] === "eq_u64_agrees") as Record<string, unknown>;
-    row["requires"] = ["ir.core", "ir.fixed"];
-    write(dir, document);
-    const corpus = loadV2Corpus(dir, ["ir.core"]);
-    expectMatchObject(corpus.suites.find((s) => s.id === row["id"]), { state: "not-live", level: "ir.fixed" });
-    // The full lane implements ir.fixed, so the same row is live there; a row that declares ir.data is not-live.
-    expectMatchObject(loadV2Corpus(dir).suites.find((s) => s.id === row["id"]), { state: "live" });
-    row["requires"] = ["ir.core", "ir.data"];
-    // `levels` is the union of every requires (section 1.4): the control of ignore-high-bit keeps ir.fixed in it.
-    (document as unknown as { levels: string[] }).levels = ["ir.core", "ir.data", "ir.fixed"];
-    write(dir, document);
-    expectMatchObject(loadV2Corpus(dir).suites.find((s) => s.id === row["id"]), { state: "not-live", level: "ir.data" });
+  it("classifies actual fixed reach and rejects extra or missing R9 declarations", () => {
+    const fixed = copy();
+    const fixedDocument = corpusOf(fixed) as { suites: Record<string, unknown>[] };
+    const fixedRow = fixedDocument.suites.find((s) => s["claim"] === "eq_u64_agrees") as Record<string, unknown>;
+    const originalBody = JSON.stringify(fixedRow["body"]);
+    const originalOracle = JSON.stringify(fixedRow["oracle"]);
+    // This independently well-typed Bool admission uses a real ir.fixed operation.
+    fixedRow["admit"] = ["eq", ["bit_not", ["lit", { type: "U8", value: "1" }]], ["lit", { type: "U8", value: "254" }]];
+    fixedRow["requires"] = ["ir.core", "ir.fixed"];
+    fixedRow["ir_cost"] = 20;
+    write(fixed, fixedDocument);
+    expectMatchObject(loadV2Corpus(fixed, ["ir.core"]).suites.find((s) => s.id === fixedRow["id"]), { state: "not-live", level: "ir.fixed" });
+    expectMatchObject(loadV2Corpus(fixed, ["ir.core", "ir.fixed"]).suites.find((s) => s.id === fixedRow["id"]), { state: "live" });
+    expect(JSON.stringify(fixedRow["body"])).toBe(originalBody);
+    expect(JSON.stringify(fixedRow["oracle"])).toBe(originalOracle);
 
-    // A row that says ir.core but reaches ir.fixed (at a lane without it) or ir.data is wrong: the generator said the lane could run it.
-    const wrong = copy();
-    const other = corpusOf(wrong) as { suites: Record<string, unknown>[] };
-    const victim = other.suites.find((s) => s["claim"] === "eq_agrees") as Record<string, unknown>;
-    victim["body"] = ["eq", ["bit_not", ["lit", { type: "U8", value: "1" }]], ["lit", { type: "U8", value: "254" }]];
-    write(wrong, other);
-    expect(() => loadV2Corpus(wrong, ["ir.core"])).toThrow(/disagrees/);
-    victim["body"] = ["eq", ["some", ["lit", { type: "U8", value: "1" }]], ["some", ["lit", { type: "U8", value: "254" }]]];
-    write(wrong, other);
-    expect(() => loadV2Corpus(wrong)).toThrow(/disagrees/);
+    const missing = copy();
+    const missingDocument = corpusOf(missing) as { suites: Record<string, unknown>[] };
+    const missingRow = missingDocument.suites.find((s) => s["claim"] === "eq_u64_agrees") as Record<string, unknown>;
+    missingRow["admit"] = fixedRow["admit"];
+    missingRow["requires"] = ["ir.core"];
+    missingRow["ir_cost"] = 20;
+    write(missing, missingDocument);
+    expect(() => loadV2Corpus(missing, ["ir.core"])).toThrow(/exact R9 full expression reach/);
+    expect(() => loadV2Corpus(missing, ["ir.core", "ir.fixed"])).toThrow(/exact R9 full expression reach/);
+
+    const extra = copy();
+    const extraDocument = corpusOf(extra) as { suites: Record<string, unknown>[] };
+    const extraRow = extraDocument.suites.find((s) => s["claim"] === "eq_u64_agrees") as Record<string, unknown>;
+    // The unchanged eq_u64 suite reaches ir.core only; a supported extra level is still not declaration authority.
+    extraRow["requires"] = ["ir.core", "ir.fixed"];
+    write(extra, extraDocument);
+    expect(() => loadV2Corpus(extra, ["ir.core"])).toThrow(/exact R9 full expression reach/);
+    expect(() => loadV2Corpus(extra, ["ir.core", "ir.fixed"])).toThrow(/exact R9 full expression reach/);
   });
 
   it("refuses a chunk file that is consistent but is not what the suite's expressions enumerate", () => {

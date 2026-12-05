@@ -416,6 +416,10 @@ export interface ChapterPolicy {
    * lineariser's own measured default.
    */
   maxLinearisableTableColumns?: number;
+  /** Explicit sign instruction, distinct from glyph exposure; missing means unmeasured. */
+  maxNewLettersPerScriptSegment?: number;
+  /** Count intervening lessons, excluding the two introduction segments. */
+  minLessonsBetweenScriptSegments?: number;
   /**
    * HL10 section 2.2: the per-strand ceilings.
    *
