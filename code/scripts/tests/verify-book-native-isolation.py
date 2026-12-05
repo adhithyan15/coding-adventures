@@ -15,7 +15,9 @@ import tempfile
 import time
 import unittest
 import zlib
+from contextlib import nullcontext
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[3]
 DRIVER = ROOT / "code/scripts/check-book-compile.sh"
@@ -249,20 +251,110 @@ else: raise AssertionError('shared resource was writable')
             (shared / "public.tex").read_text(), "ordinary public resource"
         )
 
-    def test_timeout_terminates_native_children(self):
+    def timeout_fixture(self):
+        """Only a host release after timeout may let the child write its marker."""
         stage = self.stage()
-        child = "import time,pathlib; time.sleep(1.5); pathlib.Path('escaped-child').write_text('bad')"
+        book = stage / "work/sample/book"
+        child = """import time,pathlib
+pathlib.Path('child-ready').write_text('ready')
+while not pathlib.Path('release-child').exists(): time.sleep(0.01)
+pathlib.Path('escaped-child').write_text('bad')
+"""
         parent = (
-            "import subprocess,time; subprocess.Popen(['/usr/bin/python3','-c',"
+            "import subprocess; subprocess.Popen(['/usr/bin/python3','-c',"
             + repr(child)
-            + "]); time.sleep(30)"
+            + "]).wait()"
         )
-        with self.assertRaises(subprocess.TimeoutExpired):
-            native.run_native(
-                stage, "sample", ["/usr/bin/python3", "-c", parent], timeout=0.5
+        return stage, book, ["/usr/bin/python3", "-c", parent]
+
+    def wait_for_child_ready(self, process, book):
+        deadline = time.monotonic() + 10
+        while not (book / "child-ready").exists():
+            self.assertIsNone(process.poll(), "native fixture exited before readiness")
+            self.assertLess(
+                time.monotonic(), deadline, "native fixture never became ready"
             )
-        time.sleep(1.5)
-        self.assertFalse((stage / "work/sample/book/escaped-child").exists())
+            time.sleep(0.01)
+
+    @staticmethod
+    def reap_fixture(process):
+        if process.poll() is None:
+            process.kill()
+        process.wait(timeout=10)
+
+    def assert_timeout_children_terminated(self, host_wait_delay=0, omit_cleanup=False):
+        stage, book, command = self.timeout_fixture()
+        real_popen = subprocess.Popen
+        test = self
+
+        class ReadyProcess(real_popen):
+            def wait(self, timeout=None):
+                # Arm this fixture's short deadline only after a real descendant
+                # starts. Model a descheduled host too: the child must stay
+                # unable to write until the host observes timeout cleanup.
+                if timeout is not None and not getattr(self, "deadline_armed", False):
+                    self.deadline_armed = True
+                    test.wait_for_child_ready(self, book)
+                    time.sleep(host_wait_delay)
+                return super().wait(timeout=timeout)
+
+        def leak_child(argv, **kwargs):
+            # A fault control, never a production path: prove that this probe
+            # rejects a descendant left alive after TimeoutExpired is reported.
+            timeout = kwargs.pop("timeout")
+            kwargs.pop("check")
+            process = real_popen(argv, **kwargs)
+            self.addCleanup(self.reap_fixture, process)
+            self.wait_for_child_ready(process, book)
+            raise subprocess.TimeoutExpired(argv, timeout)
+
+        with (
+            patch.object(native.subprocess, "Popen", ReadyProcess),
+            patch.object(native.subprocess, "run", side_effect=leak_child)
+            if omit_cleanup
+            else nullcontext(),
+            self.assertRaises(subprocess.TimeoutExpired),
+        ):
+            native.run_native(stage, "sample", command, timeout=0.5)
+
+        self.assertTrue((book / "child-ready").exists())
+        self.assertFalse(
+            (book / "escaped-child").exists(), "fixture wrote before release"
+        )
+        (book / "release-child").write_text("release only after timeout cleanup")
+        deadline = time.monotonic() + 1.5
+        while time.monotonic() < deadline and not (book / "escaped-child").exists():
+            time.sleep(0.01)
+        self.assertFalse(
+            (book / "escaped-child").exists(),
+            "native descendant survived timeout cleanup",
+        )
+
+    def test_timeout_release_control_allows_live_child_output(self):
+        stage, book, command = self.timeout_fixture()
+        process = subprocess.Popen(
+            native.sandbox_command(stage, "sample", command),
+            env={"PATH": native.SYSTEM_PATH, "LC_ALL": "C.UTF-8"},
+            stdin=subprocess.DEVNULL,
+        )
+        self.addCleanup(self.reap_fixture, process)
+        self.wait_for_child_ready(process, book)
+        self.assertFalse((book / "escaped-child").exists())
+        (book / "release-child").write_text("positive live-child release")
+        self.assertEqual(process.wait(timeout=10), 0)
+        self.assertEqual((book / "escaped-child").read_text(), "bad")
+
+    def test_timeout_terminates_native_children(self):
+        self.assert_timeout_children_terminated()
+
+    def test_timeout_terminates_children_after_delayed_host_wait(self):
+        self.assert_timeout_children_terminated(host_wait_delay=2)
+
+    def test_timeout_probe_detects_omitted_cleanup(self):
+        with self.assertRaisesRegex(
+            AssertionError, "native descendant survived timeout cleanup"
+        ):
+            self.assert_timeout_children_terminated(omit_cleanup=True)
 
     def test_native_svg_conversion_preserves_geometry(self):
         figure = self.book / "figures/ordinary.svg"

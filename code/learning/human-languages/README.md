@@ -323,6 +323,10 @@ Install `bubblewrap` alongside the TeX toolchain, then run
 `python3 code/scripts/tests/verify-book-native-isolation.py` to exercise the
 invisible PDF-stream disclosure control, native file/environment/network
 refusals, ordinary compilation, SVG geometry and child termination on timeout.
+The timeout probe waits for a real descendant to start and releases its output
+only after timeout handling returns. Live-child and omitted-cleanup controls
+verify that the probe detects survival even when the host waiter is delayed;
+production timeout budgets and sandbox flags are unchanged.
 These checks require actual native tools; the separate unit suite is
 `python3 code/scripts/tests/test_book_native_sandbox.py`. See the
 [native isolation contract](../../specs/book-native-isolation.md). The
