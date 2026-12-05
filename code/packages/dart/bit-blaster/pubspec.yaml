@@ -1,0 +1,27 @@
+name: coding_adventures_bit_blaster
+version: 0.1.0
+description: 'And-inverter graphs, Tseitin encoding, and bit-vector circuits over CDCL SAT.'
+repository: https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/dart/bit-blaster
+publish_to: none
+
+environment:
+  sdk: ^3.0.0
+
+dependencies:
+  # Runtime SAT backend, mirroring the reference. Promote
+  # dart/cdcl-sat before this lane.
+  coding_adventures_cdcl_sat:
+    path: ../cdcl-sat
+
+dev_dependencies:
+  test: ^1.24.0
+  coverage: ^1.6.0
+  coding_adventures_pbt:
+    path: ../pbt
+  coding_adventures_fuzz:
+    path: ../fuzz
+  # The trusted kernel certifies the miter proofs in tests.
+  # Dev-only, mirroring the reference. Promote dart/drat-check
+  # before this lane.
+  coding_adventures_drat_check:
+    path: ../drat-check
