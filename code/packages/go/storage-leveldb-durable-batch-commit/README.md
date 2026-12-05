@@ -8,12 +8,17 @@ memtable or writer. The returned `PreparedBatch` is opaque and copyable; its
 `Span` is immutable. Caller keys and values need only remain stable through
 the synchronous preparation call.
 
-`Publish` checks the memtable and prepared value before physical effects. It
-appends at the caller's exclusive offset through the qualified durable append
-primitive. Only after all writes and Sync succeed does it install the matching
-detached mutations. Write or Sync failure returns the exact lower receipt and
-error, leaving memory unchanged. A successful return means the bytes are
-durable and the plan is installed.
+`Append` checks the prepared value and appends at the caller's exclusive offset
+through the qualified durable append primitive. Only acknowledged Sync success
+returns an opaque `SyncedBatch` authorization. An error, including a lost Sync
+acknowledgement after the device applied it, returns a zero authorization.
+`Install` checks the table before the token, and publishes only an acknowledged
+plan. Tokens are copyable and may be reused with independent owners.
+
+`Publish` remains the synchronous convenience path. It checks the table before
+physical effects, then composes `Append` and `Install`. Write or Sync failure
+returns the exact lower receipt and error, leaving memory unchanged. A
+successful return means the bytes are durable and the plan is installed.
 
 The caller owns file identity, offset serialization, memtable read/write
 serialization, and recovery after uncertain append errors. An uncertain end

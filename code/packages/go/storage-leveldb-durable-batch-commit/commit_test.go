@@ -27,6 +27,7 @@ type observingWriter struct {
 	events        []string
 	writeErr      error
 	syncErr       error
+	syncAfter     bool
 	priorSequence uint64
 	priorValue    []byte
 	hasPrior      bool
@@ -52,9 +53,24 @@ func (writer *observingWriter) WriteAt(payload []byte, offset int64) (int, error
 func (writer *observingWriter) Sync() error {
 	writer.events = append(writer.events, "sync")
 	writer.assertNotVisible()
-	if writer.syncErr != nil {
+	if writer.syncErr != nil && !writer.syncAfter {
 		return writer.syncErr
 	}
+	writer.durable = append([]byte(nil), writer.working...)
+	return writer.syncErr
+}
+
+type delayedSyncWriter struct {
+	*observingWriter
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (writer *delayedSyncWriter) Sync() error {
+	writer.events = append(writer.events, "sync")
+	writer.assertNotVisible()
+	close(writer.entered)
+	<-writer.release
 	writer.durable = append([]byte(nil), writer.working...)
 	return nil
 }
@@ -185,6 +201,137 @@ func TestPublishRefusesNilTableAndZeroPlanBeforeWriter(t *testing.T) {
 	}
 	if table.Len() != 0 {
 		t.Fatalf("nil writer published memory: %d", table.Len())
+	}
+}
+
+func TestAppendRefusesZeroPreparedValueBeforeWriter(t *testing.T) {
+	writer := &observingWriter{}
+	receipt, token, err := Append(writer, 0, PreparedBatch{})
+	if receipt.Stage != storageleveldblogdurableappend.StageNoEffects || err != ErrUnpreparedBatch {
+		t.Fatalf("zero prepared append=(%+v,%v)", receipt, err)
+	}
+	if err := Install(storagelsmversionedmemtable.New(), token); err != ErrUnacknowledgedBatch {
+		t.Fatalf("zero prepared append returned installable token: %v", err)
+	}
+	if len(writer.events) != 0 {
+		t.Fatalf("unprepared append had physical effects: %v", writer.events)
+	}
+}
+
+func TestAppendReturnsInstallTokenOnlyAfterSyncThenInstallIsShort(t *testing.T) {
+	table := storagelsmversionedmemtable.New()
+	if err := table.Put([]byte("k"), []byte("old"), 1); err != nil {
+		t.Fatal(err)
+	}
+	prepared, err := Prepare(2, []storageleveldbwritebatch.Operation{{Kind: storageleveldbwritebatch.Put, Key: []byte("k"), Value: []byte("new")}}, testLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	baseWriter := &observingWriter{table: table, key: []byte("k"), priorSequence: 1, priorValue: []byte("old"), hasPrior: true}
+	writer := &delayedSyncWriter{observingWriter: baseWriter, entered: make(chan struct{}), release: make(chan struct{})}
+	type outcome struct {
+		receipt storageleveldblogdurableappend.Receipt
+		token   SyncedBatch
+		err     error
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		receipt, token, err := Append(writer, 0, prepared)
+		done <- outcome{receipt: receipt, token: token, err: err}
+	}()
+	<-writer.entered
+	old, err := table.Get([]byte("k"), storagesequenceMax)
+	if err != nil || old.Kind != storagelsmversionedmemtable.ReadValue || old.Sequence != 1 || !bytes.Equal(old.Value, []byte("old")) {
+		t.Fatalf("reader during blocked sync observed=%+v err=%v", old, err)
+	}
+	select {
+	case <-done:
+		t.Fatal("Append returned before its Sync acknowledgement")
+	default:
+	}
+	close(writer.release)
+	result := <-done
+	if result.err != nil || result.receipt.Stage != storageleveldblogdurableappend.StageDurable {
+		t.Fatalf("Append=(%+v,%v)", result.receipt, result.err)
+	}
+	stillOld, err := table.Get([]byte("k"), storagesequenceMax)
+	if err != nil || stillOld.Sequence != 1 || !bytes.Equal(stillOld.Value, []byte("old")) {
+		t.Fatalf("Append published before Install: %+v %v", stillOld, err)
+	}
+	if err := Install(table, result.token); err != nil {
+		t.Fatal(err)
+	}
+	newValue, err := table.Get([]byte("k"), storagesequenceMax)
+	if err != nil || newValue.Sequence != 2 || !bytes.Equal(newValue.Value, []byte("new")) {
+		t.Fatalf("Install result=%+v err=%v", newValue, err)
+	}
+	secondTable := storagelsmversionedmemtable.New()
+	if err := Install(secondTable, result.token); err != nil {
+		t.Fatal(err)
+	}
+	secondValue, err := secondTable.Get([]byte("k"), storagesequenceMax)
+	if err != nil || secondValue.Sequence != 2 || !bytes.Equal(secondValue.Value, []byte("new")) {
+		t.Fatalf("reused token result=%+v err=%v", secondValue, err)
+	}
+	recovered, err := storageleveldbwalfilerecovery.Recover(bytes.NewReader(writer.durable), int64(len(writer.durable)), testLimits())
+	if err != nil || recovered.LastSequence != 2 || recovered.Run.Len() != 1 {
+		t.Fatalf("cold recovery=(%+v,%v)", recovered, err)
+	}
+}
+
+func TestAppendFailureReturnsNoInstallTokenEvenAfterSyncEffect(t *testing.T) {
+	prepared, err := Prepare(7, []storageleveldbwritebatch.Operation{{Kind: storageleveldbwritebatch.Put, Key: []byte("k"), Value: []byte("v")}}, testLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	table := storagelsmversionedmemtable.New()
+	for name, writer := range map[string]*observingWriter{
+		"write refusal":                          {table: table, key: []byte("k"), writeErr: errInjected},
+		"sync lost acknowledgement after effect": {table: table, key: []byte("k"), syncErr: errInjected, syncAfter: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			receipt, token, err := Append(writer, 0, prepared)
+			if err != errInjected {
+				t.Fatalf("Append error identity=%v", err)
+			}
+			if installErr := Install(table, token); installErr != ErrUnacknowledgedBatch {
+				t.Fatalf("failed append yielded installable token: %v", installErr)
+			}
+			if table.Len() != 0 {
+				t.Fatalf("failed append changed memory: %d", table.Len())
+			}
+			if name == "write refusal" && receipt.Stage != storageleveldblogdurableappend.StageWriteAttempted {
+				t.Fatalf("write receipt=%+v", receipt)
+			}
+			if name != "write refusal" && (receipt.Stage != storageleveldblogdurableappend.StageSyncUncertain || len(writer.durable) == 0) {
+				t.Fatalf("sync receipt=%+v durable=%d", receipt, len(writer.durable))
+			}
+		})
+	}
+}
+
+func TestInstallNilPrecedesZeroTokenAndEmptyAcknowledgementIsReusable(t *testing.T) {
+	var nilTable *storagelsmversionedmemtable.Memtable
+	if err := Install(nilTable, SyncedBatch{}); err != storagelsmversionedmemtable.ErrNilMemtable {
+		t.Fatalf("nil table precedence=%v", err)
+	}
+	if err := Install(storagelsmversionedmemtable.New(), SyncedBatch{}); err != ErrUnacknowledgedBatch {
+		t.Fatalf("zero token install=%v", err)
+	}
+	prepared, err := Prepare(3, nil, testLimits())
+	if err != nil || prepared.Span().Present || prepared.wire == nil {
+		t.Fatalf("empty preparation=(%+v,%v)", prepared.Span(), err)
+	}
+	writer := &observingWriter{}
+	receipt, token, err := Append(writer, 0, prepared)
+	if err != nil || receipt.Stage != storageleveldblogdurableappend.StageDurable {
+		t.Fatalf("empty append=(%+v,%v)", receipt, err)
+	}
+	for i := 0; i < 2; i++ {
+		table := storagelsmversionedmemtable.New()
+		if err := Install(table, token); err != nil || table.Len() != 0 {
+			t.Fatalf("empty token install %d=(%v,len=%d)", i, err, table.Len())
+		}
 	}
 }
 

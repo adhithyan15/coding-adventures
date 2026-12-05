@@ -14,7 +14,10 @@ import (
 	storagelsmversionedmemtable "github.com/adhithyan15/coding-adventures/code/packages/go/storage-lsm-versioned-memtable"
 )
 
-var ErrUnpreparedBatch = errors.New("LevelDB durable batch commit: invalid prepared value")
+var (
+	ErrUnpreparedBatch     = errors.New("LevelDB durable batch commit: invalid prepared value")
+	ErrUnacknowledgedBatch = errors.New("LevelDB durable batch commit: token has no acknowledged append")
+)
 
 // PreparedBatch binds one owned canonical WriteBatch to the detached
 // sequence-qualified memtable plan derived by decoding those exact bytes. Its
@@ -23,6 +26,14 @@ var ErrUnpreparedBatch = errors.New("LevelDB durable batch commit: invalid prepa
 type PreparedBatch struct {
 	wire  []byte
 	apply storageleveldbwalbatchapply.PreparedApply
+}
+
+// SyncedBatch is the opaque authorization to install a PreparedBatch after its
+// WAL append returned a successful Sync acknowledgement. The private bit also
+// distinguishes an acknowledged empty batch from the zero value.
+type SyncedBatch struct {
+	apply        storageleveldbwalbatchapply.PreparedApply
+	acknowledged bool
 }
 
 // Span returns the immutable sequence interval admitted during preparation.
@@ -49,23 +60,46 @@ func Prepare(firstSequence uint64, operations []storageleveldbwritebatch.Operati
 	return PreparedBatch{wire: wire, apply: apply}, nil
 }
 
-// Publish durably appends the prepared bytes at offset, then installs their
-// matching prepared mutations into the serialized memtable owner. It refuses
-// a nil table or zero PreparedBatch before any physical write. The returned
-// append receipt is exact even on error; all lower errors are returned
-// unchanged. A successful return means the batch is both durable and applied.
+// Append durably appends the prepared bytes at offset. Only acknowledged Sync
+// success returns a nonzero SyncedBatch token. Receipt and lower errors retain
+// their exact values; every error returns the zero token.
+func Append(writer storageleveldblogdurableappend.SyncWriter, offset int64, prepared PreparedBatch) (storageleveldblogdurableappend.Receipt, SyncedBatch, error) {
+	if prepared.wire == nil {
+		return storageleveldblogdurableappend.Receipt{Stage: storageleveldblogdurableappend.StageNoEffects}, SyncedBatch{}, ErrUnpreparedBatch
+	}
+	receipt, err := storageleveldblogdurableappend.Append(writer, offset, prepared.wire)
+	if err != nil {
+		return receipt, SyncedBatch{}, err
+	}
+	return receipt, SyncedBatch{apply: prepared.apply, acknowledged: true}, nil
+}
+
+// Install makes one acknowledged batch visible in the serialized memtable
+// owner. It performs no I/O. The token is reusable with independent owners.
+// Nil table admission precedes rejection of a zero token.
+func Install(table *storagelsmversionedmemtable.Memtable, synced SyncedBatch) error {
+	if table == nil {
+		return storagelsmversionedmemtable.ErrNilMemtable
+	}
+	if !synced.acknowledged {
+		return ErrUnacknowledgedBatch
+	}
+	_, err := storageleveldbwalbatchapply.InstallPrepared(table, synced.apply)
+	return err
+}
+
+// Publish is the synchronous convenience path: it checks the table before
+// any I/O, then composes Append and Install without repeating mutation
+// admission. The exact durable append receipt and lower error are returned.
 func Publish(writer storageleveldblogdurableappend.SyncWriter, offset int64, table *storagelsmversionedmemtable.Memtable, prepared PreparedBatch) (storageleveldblogdurableappend.Receipt, error) {
 	if table == nil {
 		return storageleveldblogdurableappend.Receipt{Stage: storageleveldblogdurableappend.StageNoEffects}, storagelsmversionedmemtable.ErrNilMemtable
 	}
-	if prepared.wire == nil {
-		return storageleveldblogdurableappend.Receipt{Stage: storageleveldblogdurableappend.StageNoEffects}, ErrUnpreparedBatch
-	}
-	receipt, err := storageleveldblogdurableappend.Append(writer, offset, prepared.wire)
+	receipt, synced, err := Append(writer, offset, prepared)
 	if err != nil {
 		return receipt, err
 	}
-	if _, err := storageleveldbwalbatchapply.InstallPrepared(table, prepared.apply); err != nil {
+	if err := Install(table, synced); err != nil {
 		return receipt, err
 	}
 	return receipt, nil

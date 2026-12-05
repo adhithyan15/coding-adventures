@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise durable batch publication's ordering and admission controls."""
+"""Exercise acknowledged-batch token and publication ordering controls."""
 
 from __future__ import annotations
 
@@ -24,9 +24,7 @@ def mutation(name: str, old: str, new: str, test: str, marker: str) -> None:
         mutated = root / "commit.go"
         overlay = root / "overlay.json"
         mutated.write_text(source.replace(old, new, 1), encoding="utf-8")
-        overlay.write_text(
-            json.dumps({"Replace": {str(SOURCE): str(mutated)}}), encoding="utf-8"
-        )
+        overlay.write_text(json.dumps({"Replace": {str(SOURCE): str(mutated)}}), encoding="utf-8")
         result = subprocess.run(
             [GO, "test", f"-overlay={overlay}", "-count=1", "-run", f"^{test}$", "."],
             cwd=PACKAGE,
@@ -43,30 +41,30 @@ def mutation(name: str, old: str, new: str, test: str, marker: str) -> None:
 
 
 mutation(
-    "install-after-not-before-durable-append",
-    "receipt, err := storageleveldblogdurableappend.Append(writer, offset, prepared.wire)",
-    "_, _ = storageleveldbwalbatchapply.InstallPrepared(table, prepared.apply)\n\treceipt, err := storageleveldblogdurableappend.Append(writer, offset, prepared.wire)",
+    "append-failure-returns-no-acknowledged-token",
+    "if err != nil {\n\t\treturn receipt, SyncedBatch{}, err\n\t}",
+    "if err != nil {\n\t\treturn receipt, SyncedBatch{apply: prepared.apply, acknowledged: true}, err\n\t}",
+    "TestAppendFailureReturnsNoInstallTokenEvenAfterSyncEffect",
+    "failed append yielded installable token",
+)
+mutation(
+    "publish-installs-acknowledged-plan",
+    "if err := Install(table, synced); err != nil {\n\t\treturn receipt, err\n\t}",
+    "if false {\n\t\treturn receipt, ErrUnacknowledgedBatch\n\t}\n\t_ = synced",
     "TestPrepareOwnsCanonicalWireAndApplyPlanUntilDurablePublication",
-    "prepared revision changed before append Sync",
+    "published value=",
 )
 mutation(
-    "append-failure-stops-before-install",
-    "if err != nil {\n\t\treturn receipt, err\n\t}",
-    "if false {\n\t\treturn receipt, err\n\t}",
-    "TestPublishWriteFailurePreservesExactErrorAndDoesNotApply",
-    "failure=(",
+    "zero-prepared-refused-before-append",
+    "if prepared.wire == nil {\n\t\treturn storageleveldblogdurableappend.Receipt{Stage: storageleveldblogdurableappend.StageNoEffects}, SyncedBatch{}, ErrUnpreparedBatch\n\t}",
+    "if false {\n\t\treturn storageleveldblogdurableappend.Receipt{Stage: storageleveldblogdurableappend.StageNoEffects}, SyncedBatch{}, ErrUnpreparedBatch\n\t}",
+    "TestAppendRefusesZeroPreparedValueBeforeWriter",
+    "zero prepared append=",
 )
 mutation(
-    "sync-ack-required-before-install",
-    "if err != nil {\n\t\treturn receipt, err\n\t}",
-    "if err != nil && receipt.Stage != storageleveldblogdurableappend.StageSyncUncertain {\n\t\treturn receipt, err\n\t}",
-    "TestPublishSyncFailurePreservesExactErrorAndDoesNotApply",
-    "failure=(",
-)
-mutation(
-    "zero-prepared-value-refused-before-append",
-    "if prepared.wire == nil {\n\t\treturn storageleveldblogdurableappend.Receipt{Stage: storageleveldblogdurableappend.StageNoEffects}, ErrUnpreparedBatch\n\t}",
-    "if false {\n\t\treturn storageleveldblogdurableappend.Receipt{Stage: storageleveldblogdurableappend.StageNoEffects}, ErrUnpreparedBatch\n\t}",
-    "TestPublishRefusesNilTableAndZeroPlanBeforeWriter",
-    "zero plan=",
+    "zero-synced-token-refused-before-install",
+    "if !synced.acknowledged {",
+    "if false {",
+    "TestInstallNilPrecedesZeroTokenAndEmptyAcknowledgementIsReusable",
+    "zero token install=",
 )
