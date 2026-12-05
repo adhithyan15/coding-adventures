@@ -2,7 +2,7 @@
 category: Cross-platform & Windows BUILD_windows
 ---
 
-# Windows permission tests must observe the native read-only transition
+# A Windows permission test must observe the native read-only transition
 
 Go's os.Chmod permission bits do not map to distinct Unix modes on Windows:
 a change from 0644 to 0600 may leave the reported FileInfo.Mode unchanged.
