@@ -209,7 +209,26 @@ func TestWindowsFrontFailsWithoutCandidateAndUsesOnlyFirstCandidate(t *testing.T
 	lines := strings.Split(strings.TrimSpace(string(log)), "\n")
 	expected := first + "|run|./tools/windowsbuild|" + first
 	if len(lines) != 1 || !strings.EqualFold(lines[0], expected) || strings.Contains(strings.ToLower(lines[0]), strings.ToLower(second)) {
-		t.Fatalf("front did not invoke only first candidate with explicit binding: %q", log)
+		observed := ""
+		if len(lines) > 0 {
+			observed = lines[0]
+		}
+		fields := strings.Split(observed, "|")
+		observedExecutable, observedBinding := "", ""
+		if len(fields) > 0 {
+			observedExecutable = fields[0]
+		}
+		if len(fields) > 3 {
+			observedBinding = fields[3]
+		}
+		firstCandidateMatches := strings.EqualFold(observedExecutable, first)
+		bindingMatches := strings.EqualFold(observedBinding, first)
+		firstCandidateCleanMatches := strings.EqualFold(filepath.Clean(observedExecutable), filepath.Clean(first))
+		bindingCleanMatches := strings.EqualFold(filepath.Clean(observedBinding), filepath.Clean(first))
+		containsSecond := strings.Contains(strings.ToLower(observed), strings.ToLower(second))
+		t.Fatalf("front did not invoke only first candidate with explicit binding: log=%q logBytes=% x lines=%q lineCount=%d expected=%q expectedBytes=% x observed=%q observedBytes=% x fieldCount=%d fields=%q first=%q second=%q firstCandidateMatches=%t bindingMatches=%t firstCandidateCleanMatches=%t bindingCleanMatches=%t containsSecond=%t",
+			log, []byte(log), lines, len(lines), expected, []byte(expected), observed, []byte(observed), len(fields), fields, first, second,
+			firstCandidateMatches, bindingMatches, firstCandidateCleanMatches, bindingCleanMatches, containsSecond)
 	}
 	brokenDir := filepath.Join(t.TempDir(), "broken")
 	if err := os.Mkdir(brokenDir, 0o700); err != nil {

@@ -21,6 +21,10 @@
   assumption; no claim is made about that file's contents.
 - The analyzer package BUILD fronts compile, vet, cover, and run race tests for
   the analyzer and its export-preparation helper.
+- The Windows build-front regression test now prints the expected and observed
+  candidate paths, argument fields, byte strings, and comparison results when
+  its existing binding or candidate-order assertion fails. Its checks remain
+  unchanged.
 
 - D21's nondeterminism categories (VER00 §6.3). Manifests accept the
   25-pair taxonomy (`rand:read`, `thread:spawn`, `thread:message`,
