@@ -111,7 +111,7 @@ defmodule PrngPinsTest do
     {w0, r1} = Prng.next_u64(rng)
     {w1, r2} = Prng.next_u64(r1)
     {v, after_rng} = Prng.bounded_big(rng, span)
-    assert v == rem((w0 <<< 64) ||| w1, span)
+    assert v == rem(w0 <<< 64 ||| w1, span)
     assert after_rng == r2
 
     huge = 1 <<< 200

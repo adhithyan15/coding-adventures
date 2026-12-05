@@ -18,7 +18,8 @@ HELLO_ACK, capability and report headers, upload/run/store/error payloads,
 PING/PONG, and all tagged `Value` forms. `reference.py` independently calculates
 CRC-16/CCITT-FALSE, ULEB128, COBS, and payload bytes using only Python's standard
 library; the package `BUILD` checks that reference before running the Rust
-consumer tests. New language SDKs should read the same fixture rather than
+consumer tests. COBS decoding rejects literal zero bytes inside a code/data span; the terminal
+wire delimiter is the only literal zero byte in encoded wire bytes. New language SDKs should read the same fixture rather than
 derive expected bytes from this crate.
 
 The slice tests every truncation point of valid HELLO/PING wire and raw frames,

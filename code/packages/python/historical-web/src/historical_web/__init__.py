@@ -1,5 +1,6 @@
 """Versioned HTTP wire and HTML parsing profiles for the early Web."""
 
+from .html2_decimal_references_1995 import decode_html2_decimal_references_1995
 from .html2_document_shell_1995 import parse_html2_document_shell_1995
 from .html2_lists_1995 import parse_html2_lists_1995
 from .html2_paragraphs_1995 import parse_html2_paragraphs_1995
@@ -33,6 +34,7 @@ __all__ = [
     "Http10StatusLine",
     "Node",
     "decode_http09_response",
+    "decode_html2_decimal_references_1995",
     "encode_http09_request",
     "encode_http10_request_line",
     "encode_http10_status_line",

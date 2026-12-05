@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { compileToIir, executeOnLangVm, TranslationError } from "../src/index.js";
+
+const TranslationErrorCtor = TranslationError as unknown as new (...args: unknown[]) => Error;
 
 describe("Brainfuck LANG VM integration", () => {
   it("compiles to LANG VM IR", () => {
@@ -16,7 +18,7 @@ describe("Brainfuck LANG VM integration", () => {
     expect(result.vm.loopIterations("main", "loop_0_start")).toBe(2);
   });
   it("reports unmatched brackets", () => {
-    expect(() => compileToIir("[")).toThrow(TranslationError);
-    expect(() => compileToIir("]")).toThrow(TranslationError);
+    expect(() => compileToIir("[")).toThrow(TranslationErrorCtor);
+    expect(() => compileToIir("]")).toThrow(TranslationErrorCtor);
   });
 });

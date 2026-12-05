@@ -62,7 +62,7 @@ running the BUILD script:
 
 ```bash
 cd code/packages/typescript/conduit
-./BUILD   # builds Rust cdylib, copies .node, npm ci, tsc, vitest
+./BUILD   # builds Rust cdylib, copies .node, npm ci, tsc, node --test
 ```
 
 ## API
@@ -188,8 +188,8 @@ Rust deps (monorepo):
 ## Tests
 
 ```bash
-npx vitest run               # all tests
-npx vitest run --reporter=verbose
+npm test                     # all tests with coverage
+npm run test:coverage
 ```
 
 94+ unit tests across five files:

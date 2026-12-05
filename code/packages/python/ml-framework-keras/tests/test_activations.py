@@ -1,8 +1,8 @@
 """Tests for the activations module."""
 
-import pytest
 from ml_framework_core import Tensor
 
+from _harness import raises
 from ml_framework_keras.activations import (
     gelu,
     get_activation,
@@ -158,9 +158,9 @@ class TestGetActivation:
         assert fn is my_fn
 
     def test_unknown_string_raises(self):
-        with pytest.raises(ValueError, match="Unknown activation"):
+        with raises(ValueError, match="Unknown activation"):
             get_activation("unknown")
 
     def test_invalid_type_raises(self):
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             get_activation(42)

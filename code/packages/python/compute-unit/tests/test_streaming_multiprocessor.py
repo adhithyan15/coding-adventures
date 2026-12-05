@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
+from _harness import approx, raises
 from clock import Clock
 from gpu_core import fadd, fmul, halt, limm, load
 
@@ -314,7 +314,7 @@ class TestStreamingMultiprocessor:
             program=self._simple_program(),
             thread_count=8,
         ))
-        assert sm.occupancy == pytest.approx(0.25)
+        assert sm.occupancy == approx(0.25)
 
     def test_static_occupancy_register_limited(self) -> None:
         clock = Clock()
@@ -333,7 +333,7 @@ class TestStreamingMultiprocessor:
             threads_per_block=256,
         )
         # 32/48 = 0.667
-        assert occ == pytest.approx(32 / 48, abs=0.01)
+        assert occ == approx(32 / 48, abs=0.01)
 
     def test_static_occupancy_smem_limited(self) -> None:
         clock = Clock()
@@ -352,7 +352,7 @@ class TestStreamingMultiprocessor:
             shared_mem_per_block=49152,
             threads_per_block=256,
         )
-        assert occ == pytest.approx(16 / 48, abs=0.01)
+        assert occ == approx(16 / 48, abs=0.01)
 
     def test_static_occupancy_hw_limited(self) -> None:
         clock = Clock()
@@ -365,7 +365,7 @@ class TestStreamingMultiprocessor:
             shared_mem_per_block=0,
             threads_per_block=32,
         )
-        assert occ == pytest.approx(1.0)
+        assert occ == approx(1.0)
 
     def test_resource_error_warp_slots(self) -> None:
         clock = Clock()
@@ -380,7 +380,7 @@ class TestStreamingMultiprocessor:
         ))
 
         # Second dispatch should fail
-        with pytest.raises(ResourceError, match="warp slots"):
+        with raises(ResourceError, match="warp slots"):
             sm.dispatch(WorkItem(
                 work_id=1,
                 program=self._simple_program(),
@@ -396,7 +396,7 @@ class TestStreamingMultiprocessor:
         )
         sm = StreamingMultiprocessor(config, clock)
 
-        with pytest.raises(ResourceError, match="registers"):
+        with raises(ResourceError, match="registers"):
             sm.dispatch(WorkItem(
                 work_id=0,
                 program=self._simple_program(),
@@ -409,7 +409,7 @@ class TestStreamingMultiprocessor:
         config = SMConfig(max_warps=100, shared_memory_size=1024)
         sm = StreamingMultiprocessor(config, clock)
 
-        with pytest.raises(ResourceError, match="shared memory"):
+        with raises(ResourceError, match="shared memory"):
             sm.dispatch(WorkItem(
                 work_id=0,
                 program=self._simple_program(),

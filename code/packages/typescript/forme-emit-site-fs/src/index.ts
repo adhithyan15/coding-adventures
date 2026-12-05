@@ -537,9 +537,20 @@ function islandModuleTags(
 const MAX_PAGE_ISLANDS = 256;
 const MAX_PAGE_ASSETS = 65_536;
 const MAX_SITE_PAGES = 65_536;
+// Per-page cap: one rendered page (route + HTML) may not exceed 16 MiB. Real
+// pages are tens of KiB; this only stops a single runaway page.
 const MAX_PAGE_CONTENT_BYTES = 16 * 1024 * 1024;
-const MAX_SITE_CONTENT_BYTES = 32 * 1024 * 1024;
-const MAX_SITE_USAGE_ENTRIES = 65_536;
+// Whole-site cap: every page snapshot is held in memory until the asset-dependent
+// rewrite runs, so this is an in-memory safety bound against runaway or hostile
+// input, not a product limit. 256 MiB is sized for a site of several thousand
+// pages (the products site is ~2,150 pages at ~30 MiB) with roughly 8x headroom
+// for growth, while staying finite. The budget check below subtracts instead of
+// adding so the comparison cannot overflow.
+const MAX_SITE_CONTENT_BYTES = 256 * 1024 * 1024;
+// Aggregate asset/island/module/contributor uses across the site (2^20). Scaled
+// with the content cap: a few thousand pages with dozens of uses each is far
+// below this, while a hostile page set still cannot retain unbounded metadata.
+const MAX_SITE_USAGE_ENTRIES = 1_048_576;
 const MAX_PACKAGE_NAME_LENGTH = 214;
 const PACKAGE_NAME = /^(?:@[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*|[a-z0-9][a-z0-9._-]*)$/;
 const EXPORT_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;

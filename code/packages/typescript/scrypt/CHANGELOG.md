@@ -3,6 +3,15 @@
 All notable changes to this package will be documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## Unreleased
+
+### Changed
+
+- Migrated test runner from Vitest (`vitest`, `@vitest/coverage-v8`) to
+  `@coding-adventures/test-bootstrap` and Node's native test runner
+  (`node --test --experimental-transform-types` with
+  `--experimental-test-coverage --test-coverage-lines=80`).
+
 ## [0.1.0] — 2026-04-11
 
 ### Added

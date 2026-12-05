@@ -94,5 +94,5 @@ npm install @coding-adventures/hazard-detection
 
 ```bash
 npm install
-npx vitest run --coverage
+npm test
 ```

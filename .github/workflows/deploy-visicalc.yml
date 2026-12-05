@@ -1,0 +1,204 @@
+# ================================================================
+# Deploy the VisiCalc HTML demo to GitHub Pages
+# ================================================================
+#
+# Publishes the single-page VisiCalc demo (index.html, plus infinite.html) to
+# the gh-pages branch under visicalc/, preserving sibling apps:
+#   https://adhithyan15.github.io/coding-adventures/visicalc/
+#
+# The pages are static, but they load the Rust spreadsheet engine compiled to
+# WebAssembly through a GENERATED, git-ignored bundle (vendor/
+# spreadsheet-engine-wasm.js, BUILD-001). This workflow builds that bundle with
+# the repo's own scripts, runs the engine's Node smoke tests against the fresh
+# .wasm, and checks the page relocates, before anything is published.
+#
+# Pull requests only build and check; they never get a write token. The deploy
+# job is the only one with contents: write and it runs only for pushes to main /
+# manual dispatch. (This is separate from release-visicalc.yml, which packages
+# the Mosaic VisiCalc app as a downloadable release.)
+
+name: Deploy VisiCalc HTML Demo
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "code/programs/typescript/visicalc-html/**"
+      - "code/packages/rust/bounded-json/**"
+      - "code/packages/rust/cfb/**"
+      - "code/packages/rust/cfb-writer/**"
+      - "code/packages/rust/csv-parser/**"
+      - "code/packages/rust/datetime-core/**"
+      - "code/packages/rust/deflate/**"
+      - "code/packages/rust/directed-graph/**"
+      - "code/packages/rust/financial-core/**"
+      - "code/packages/rust/grammar-tools/**"
+      - "code/packages/rust/graph/**"
+      - "code/packages/rust/json-lexer/**"
+      - "code/packages/rust/json-parser/**"
+      - "code/packages/rust/json-serializer/**"
+      - "code/packages/rust/json-value/**"
+      - "code/packages/rust/lexer/**"
+      - "code/packages/rust/lookup-core/**"
+      - "code/packages/rust/lzss/**"
+      - "code/packages/rust/math-core/**"
+      - "code/packages/rust/number-format-core/**"
+      - "code/packages/rust/numeric-tower/**"
+      - "code/packages/rust/opc/**"
+      - "code/packages/rust/opc-writer/**"
+      - "code/packages/rust/parser/**"
+      - "code/packages/rust/r-vector/**"
+      - "code/packages/rust/spreadsheet-core/**"
+      - "code/packages/rust/spreadsheet-core-wasm/**"
+      - "code/packages/rust/spreadsheet-io/**"
+      - "code/packages/rust/spreadsheet-wasm/**"
+      - "code/packages/rust/spreadsheetml/**"
+      - "code/packages/rust/state-machine/**"
+      - "code/packages/rust/statistics-core/**"
+      - "code/packages/rust/text-core/**"
+      - "code/packages/rust/wall-clock/**"
+      - "code/packages/rust/xls/**"
+      - "code/packages/rust/xls-writer/**"
+      - "code/packages/rust/xlsx-eval/**"
+      - "code/packages/rust/xlsx-writer/**"
+      - "code/packages/rust/xml-lexer/**"
+      - "code/packages/rust/xml-parser/**"
+      - "code/packages/rust/zip/**"
+      - "code/packages/rust/Cargo.toml"
+      - "code/packages/rust/Cargo.lock"
+      - ".github/workflows/deploy-visicalc.yml"
+  pull_request:
+    paths:
+      - "code/programs/typescript/visicalc-html/**"
+      - "code/packages/rust/bounded-json/**"
+      - "code/packages/rust/cfb/**"
+      - "code/packages/rust/cfb-writer/**"
+      - "code/packages/rust/csv-parser/**"
+      - "code/packages/rust/datetime-core/**"
+      - "code/packages/rust/deflate/**"
+      - "code/packages/rust/directed-graph/**"
+      - "code/packages/rust/financial-core/**"
+      - "code/packages/rust/grammar-tools/**"
+      - "code/packages/rust/graph/**"
+      - "code/packages/rust/json-lexer/**"
+      - "code/packages/rust/json-parser/**"
+      - "code/packages/rust/json-serializer/**"
+      - "code/packages/rust/json-value/**"
+      - "code/packages/rust/lexer/**"
+      - "code/packages/rust/lookup-core/**"
+      - "code/packages/rust/lzss/**"
+      - "code/packages/rust/math-core/**"
+      - "code/packages/rust/number-format-core/**"
+      - "code/packages/rust/numeric-tower/**"
+      - "code/packages/rust/opc/**"
+      - "code/packages/rust/opc-writer/**"
+      - "code/packages/rust/parser/**"
+      - "code/packages/rust/r-vector/**"
+      - "code/packages/rust/spreadsheet-core/**"
+      - "code/packages/rust/spreadsheet-core-wasm/**"
+      - "code/packages/rust/spreadsheet-io/**"
+      - "code/packages/rust/spreadsheet-wasm/**"
+      - "code/packages/rust/spreadsheetml/**"
+      - "code/packages/rust/state-machine/**"
+      - "code/packages/rust/statistics-core/**"
+      - "code/packages/rust/text-core/**"
+      - "code/packages/rust/wall-clock/**"
+      - "code/packages/rust/xls/**"
+      - "code/packages/rust/xls-writer/**"
+      - "code/packages/rust/xlsx-eval/**"
+      - "code/packages/rust/xlsx-writer/**"
+      - "code/packages/rust/xml-lexer/**"
+      - "code/packages/rust/xml-parser/**"
+      - "code/packages/rust/zip/**"
+      - "code/packages/rust/Cargo.toml"
+      - "code/packages/rust/Cargo.lock"
+      - ".github/workflows/deploy-visicalc.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        with:
+          toolchain: "1.100.0"
+          targets: wasm32-unknown-unknown
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22.23.5"
+
+      # Builds spreadsheet_engine.wasm (build-wasm.sh) and wraps it, base64
+      # encoded, into vendor/spreadsheet-engine-wasm.js so the pages work from
+      # any static host. Invoked through bash so a missing executable bit
+      # cannot break the deploy (see deploy-task-app.yml).
+      - name: Build the WebAssembly engine bundle
+        run: bash code/programs/typescript/visicalc-html/scripts/bundle-wasm-engine.sh
+
+      - name: Smoke-test the engine and the infinite-sheet page
+        run: |
+          set -euo pipefail
+          node code/packages/rust/spreadsheet-wasm/js/smoke.mjs
+          node code/programs/typescript/visicalc-html/scripts/verify-infinite.mjs
+
+      - name: Stage the site
+        run: |
+          set -euo pipefail
+          rm -rf site
+          mkdir site
+          cp code/programs/typescript/visicalc-html/index.html code/programs/typescript/visicalc-html/infinite.html site/
+          cp -R code/programs/typescript/visicalc-html/vendor site/vendor
+          # Stops Pages' Jekyll pass from dropping files that begin with an underscore.
+          touch site/.nojekyll
+
+      # Serves site/ from a nested subdirectory and fetches everything
+      # index.html references, plus the page that infinite.html loads.
+      - name: Check the site is relocatable
+        run: python3 code/scripts/verify_relocatable_bundle.py site --also infinite.html --also vendor/spreadsheet-engine-wasm.js
+
+      - name: Upload site
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: visicalc-site
+          path: site
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 3
+
+  deploy:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    # Shared with every other gh-pages deploy so pushes to the branch serialize.
+    concurrency:
+      group: gh-pages-deployment
+      cancel-in-progress: false
+      queue: max
+    steps:
+      - name: Download site
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: visicalc-site
+          path: site
+
+      - name: Deploy to GitHub Pages (visicalc/ subdirectory)
+        uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453 # v4.1.0
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: site
+          destination_dir: visicalc
+          keep_files: true

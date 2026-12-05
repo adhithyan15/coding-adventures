@@ -1,8 +1,30 @@
-import math
+from __future__ import annotations
 
-import pytest
+import math
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from matrix import Matrix
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    """Assert that the block raises ``exc_type`` (optionally matching regex)."""
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
 
 # ======================================================================
 # Existing base tests
@@ -22,17 +44,16 @@ def test_construction_copies_nested_input():
     assert matrix.data == [[1.0, 2.0], [3.0, 4.0]]
 
 
-@pytest.mark.parametrize(
-    "invalid",
-    [
-        [[1, 2], [3]],
-        [[1, 2], "not a row"],
-        [[1, 2], [3, "not numeric"]],
-        "not matrix data",
-    ],
-)
-def test_construction_rejects_invalid_inputs(invalid):
-    with pytest.raises((TypeError, ValueError)):
+_INVALID_CONSTRUCTIONS = [
+    [[1, 2], [3]],
+    [[1, 2], "not a row"],
+    [[1, 2], [3, "not numeric"]],
+    "not matrix data",
+]
+
+
+def _check_construction_rejects_invalid_input(invalid: object) -> None:
+    with _raises((TypeError, ValueError)):
         Matrix(invalid)
 
 
@@ -53,10 +74,10 @@ def test_add_subtract():
     assert (A + 2.0).data == [[3.0, 4.0], [5.0, 6.0]]
     assert (A - 1.0).data == [[0.0, 1.0], [2.0, 3.0]]
 
-    with pytest.raises(ValueError):
+    with _raises(ValueError):
         A + Matrix([[1.0]])
 
-    with pytest.raises(ValueError):
+    with _raises(ValueError):
         A - Matrix([[1.0]])
 
 
@@ -80,7 +101,7 @@ def test_dot():
     D = Matrix([[4.0], [5.0], [6.0]])
     assert C.dot(D).data == [[32.0]]
 
-    with pytest.raises(ValueError):
+    with _raises(ValueError):
         A.dot(D)
 
 
@@ -99,11 +120,11 @@ def test_get():
 
 def test_get_out_of_bounds():
     M = Matrix([[1.0, 2.0], [3.0, 4.0]])
-    with pytest.raises(IndexError):
+    with _raises(IndexError):
         M.get(2, 0)
-    with pytest.raises(IndexError):
+    with _raises(IndexError):
         M.get(0, 2)
-    with pytest.raises(IndexError):
+    with _raises(IndexError):
         M.get(-1, 0)
 
 
@@ -118,9 +139,9 @@ def test_set():
 
 def test_set_out_of_bounds():
     M = Matrix([[1.0, 2.0], [3.0, 4.0]])
-    with pytest.raises(IndexError):
+    with _raises(IndexError):
         M.set(2, 0, 5.0)
-    with pytest.raises(IndexError):
+    with _raises(IndexError):
         M.set(-1, 0, 5.0)
 
 
@@ -156,7 +177,7 @@ def test_mean():
 
 
 def test_mean_empty():
-    with pytest.raises(ValueError):
+    with _raises(ValueError):
         Matrix([]).mean()
 
 
@@ -193,9 +214,11 @@ def test_argmax_first_occurrence():
     assert M.argmax() == (0, 0)
 
 
-@pytest.mark.parametrize("method", ["min", "max", "argmin", "argmax"])
-def test_empty_reductions_raise(method):
-    with pytest.raises(ValueError):
+_EMPTY_REDUCTION_METHODS = ["min", "max", "argmin", "argmax"]
+
+
+def _check_empty_reduction_raises(method: str) -> None:
+    with _raises(ValueError):
         getattr(Matrix([]), method)()
 
 
@@ -252,9 +275,9 @@ def test_reshape():
 
 def test_reshape_invalid():
     M = Matrix([[1.0, 2.0], [3.0, 4.0]])
-    with pytest.raises(ValueError):
+    with _raises(ValueError):
         M.reshape(3, 3)
-    with pytest.raises(ValueError):
+    with _raises(ValueError):
         M.reshape(-2, -2)
 
 
@@ -272,7 +295,7 @@ def test_row():
 
 def test_row_out_of_bounds():
     M = Matrix([[1.0, 2.0], [3.0, 4.0]])
-    with pytest.raises(IndexError):
+    with _raises(IndexError):
         M.row(2)
 
 
@@ -284,7 +307,7 @@ def test_col():
 
 def test_col_out_of_bounds():
     M = Matrix([[1.0, 2.0], [3.0, 4.0]])
-    with pytest.raises(IndexError):
+    with _raises(IndexError):
         M.col(2)
 
 
@@ -303,9 +326,9 @@ def test_slice_single_column():
 
 def test_slice_out_of_bounds():
     M = Matrix([[1.0, 2.0], [3.0, 4.0]])
-    with pytest.raises(IndexError):
+    with _raises(IndexError):
         M.slice(0, 3, 0, 1)
-    with pytest.raises(ValueError):
+    with _raises(ValueError):
         M.slice(1, 1, 0, 1)
 
 
@@ -402,3 +425,39 @@ def test_parity_flatten_reshape():
 def test_parity_close_sqrt_pow():
     M = Matrix([[1.0, 2.0], [3.0, 4.0]])
     assert M.close(M.sqrt().pow(2.0), 1e-9)
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all matrix tests into a deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("test_") and callable(obj):
+            suite.add(name, _wrap(obj))
+    for idx, invalid in enumerate(_INVALID_CONSTRUCTIONS):
+        suite.add(
+            f"test_construction_rejects_invalid_inputs/case-{idx}",
+            _wrap(lambda v=invalid: _check_construction_rejects_invalid_input(v)),
+        )
+    for method in _EMPTY_REDUCTION_METHODS:
+        suite.add(
+            f"test_empty_reductions_raise/{method}",
+            _wrap(lambda m=method: _check_empty_reduction_raises(m)),
+        )
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

@@ -1,3 +1,7 @@
+---
+category: Workspace & package metadata
+---
+
 # Lesson 101 — `dart/deflate`'s wire format is not RFC 1951; `dart/zip` (and every sibling `zip` port) must not depend on the language's `deflate` package
 
 **Date:** 2026-08-05

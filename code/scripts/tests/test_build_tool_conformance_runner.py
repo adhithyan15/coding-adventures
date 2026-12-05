@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -654,13 +655,13 @@ class CorpusTests(unittest.TestCase):
             {
                 "boundary_count": 46,
                 "input_count": 61,
-                "scope_count": 546,
-                "authorization_count": 567,
+                "scope_count": 540,
+                "authorization_count": 561,
             },
         )
         self.assertEqual(
             runner.repository_source_input_boundary_digest(boundary),
-            "48a83920de70dd095dee776d450cca72c11a930c9390706d671fd3580c8dc041",
+            "0de92c2156982463cfc3d2e301f46b3cd3bef9df40df2c1ea7c45dbec63b5043",
         )
         by_id = {entry["id"]: entry for entry in boundary["boundaries"]}
         dart_hash_map = by_id["dart-hash-map-v1-corpus-input"]
@@ -1513,17 +1514,18 @@ class CorpusTests(unittest.TestCase):
                 )
 
         expected_site_inputs = {
-            "code/sites/blog": [
-                "data/.2026-05-08-capability-typed-stages.md.id.json",
-                "data/.2026-05-12-why-forme.md.id.json",
-                "data/.2026-05-15-hello-forme.md.id.json",
-                "data/2026-05-08-capability-typed-stages.md",
-                "data/2026-05-12-why-forme.md",
-                "data/2026-05-15-hello-forme.md",
-                "data/assets/.forme-pipeline.svg.id.json",
-                "data/assets/.pipeline-steps.js.id.json",
-                "data/assets/forme-pipeline.svg",
-            ],
+            "code/sites/blog": sorted(
+                [
+                    f"data/{name}"
+                    for name in os.listdir(SCRIPTS_DIR.parents[1] / "code/sites/blog/data")
+                    if re.fullmatch(r"\.?\d{4}-\d{2}-\d{2}-.+\.md(\.id\.json)?", name)
+                ]
+                + [
+                    "data/assets/.forme-pipeline.svg.id.json",
+                    "data/assets/.pipeline-steps.js.id.json",
+                    "data/assets/forme-pipeline.svg",
+                ]
+            ),
             "code/sites/landing-page": [
                 "data/.index.landing.id.json",
                 "data/assets/.og.jpg.id.json",
@@ -1531,6 +1533,29 @@ class CorpusTests(unittest.TestCase):
                 "data/index.landing",
                 "landing.css",
             ],
+            # The products site is data-driven: every tracked `data/*.product`
+            # file and its identity sidecar, every prose page under
+            # `data/pages/` (/factory/, /factory/lessons/, /factory/playbook/,
+            # /about/), the wayback collection (`data/wayback.collection`,
+            # /products/wayback/), and the stylesheet.
+            "code/sites/products": sorted(
+                ["products.css", "data/wayback.collection"]
+                + [
+                    path
+                    for name in os.listdir(
+                        runner.REPO_ROOT / "code/sites/products/data"
+                    )
+                    if name.endswith(".product")
+                    for path in (f"data/{name}", f"data/.{name}.id.json")
+                ]
+                + [
+                    f"data/pages/{name}"
+                    for name in os.listdir(
+                        runner.REPO_ROOT / "code/sites/products/data/pages"
+                    )
+                    if name.endswith(".page")
+                ]
+            ),
         }
         typescript = next(
             entry

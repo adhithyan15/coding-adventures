@@ -1,5 +1,11 @@
 # Changelog — beam-bytecode-encoder
 
+## [Unreleased]
+
+### Changed
+
+- Migrate test suite off `pytest` / `pytest-cov` onto zero-dependency `coding-adventures-test-bootstrap` (TAP v14 `# tf-lane: python`, `--seed` support).
+
 ## 0.2.0 — 2026-04-29 — BEAM02 Phase 2b (FunT scaffolding)
 
 ### Added — ``FunT`` chunk encoding

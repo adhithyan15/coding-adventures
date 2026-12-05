@@ -69,5 +69,6 @@ accelerator paths.
 
 ```bash
 npm install
-npx vitest run --coverage
+npm run build
+npm test
 ```

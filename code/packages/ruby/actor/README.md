@@ -123,4 +123,4 @@ restored.payload == png_bytes  # => true
 ## Dependencies
 
 - **Runtime:** None (stdlib only)
-- **Development:** minitest, simplecov, standard, rake
+- **Development:** `coding_adventures_test_bootstrap` (`ruby -Ilib -I../test_bootstrap/lib test/run_tests.rb`)

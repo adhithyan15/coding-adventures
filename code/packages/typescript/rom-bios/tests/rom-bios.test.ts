@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { ROM, defaultROMConfig, hardwareInfoToBytes, hardwareInfoFromBytes, defaultHardwareInfo, HARDWARE_INFO_SIZE } from "../src/index.js";
 
 describe("ROM", () => {

@@ -30,22 +30,26 @@ from __future__ import annotations
 import dataclasses
 import struct
 
-import pytest
+from coding_adventures_test_bootstrap import (
+    PASS,
+    Ctx,
+    HarnessVerdict,
+    Suite,
+    expect,
+    run_main,
+)
+from simulator_protocol import ExecutionResult, StepTrace
 
 from arm1_simulator import (
     ARM1,
     COND_AL,
-    COND_NE,
     MASK_32,
     MODE_SVC,
-    OP_SUB,
     encode_alu_reg,
     encode_halt,
     encode_mov_imm,
 )
 from arm1_simulator.state import ARM1State
-from simulator_protocol import ExecutionResult, StepTrace
-
 
 # ---------------------------------------------------------------------------
 # Helper
@@ -160,15 +164,21 @@ class TestGetStateIsFrozen:
         """Assigning to any field must raise FrozenInstanceError."""
         cpu = ARM1(256)
         state = cpu.get_state()
-        with pytest.raises(dataclasses.FrozenInstanceError):
+
+        def _mutate_pc() -> None:
             state.pc = 99  # type: ignore[misc]
+
+        expect(_mutate_pc).to_raise(dataclasses.FrozenInstanceError)
 
     def test_registers_tuple_is_immutable(self) -> None:
         """The registers field is a tuple, so item assignment is forbidden."""
         cpu = ARM1(256)
         state = cpu.get_state()
-        with pytest.raises(TypeError):
+
+        def _mutate_reg() -> None:
             state.registers[0] = 42  # type: ignore[index]
+
+        expect(_mutate_reg).to_raise(TypeError)
 
     def test_banked_fiq_is_tuple(self) -> None:
         """banked_fiq is a tuple (not a list)."""
@@ -340,3 +350,36 @@ class TestExecuteRegistersAccessible:
         code_b = assemble(encode_halt())
         result = cpu.execute(code_b)
         assert result.final_state.registers[0] == 0
+
+
+_TEST_CLASSES: tuple[type[object], ...] = (
+    TestGetStateReturnsARM1State,
+    TestGetStateIsFrozen,
+    TestExecuteReturnsExecutionResult,
+    TestExecuteSimpleHaltProgram,
+    TestExecuteMaxStepsExceeded,
+    TestExecuteRegistersAccessible,
+)
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all simulator-protocol conformance tests into ``suite``."""
+    for cls in _TEST_CLASSES:
+        prefix = cls.__name__
+        for name in sorted(dir(cls)):
+            if not name.startswith("test_"):
+                continue
+
+            def _run(
+                _ctx: Ctx, _cls: type[object] = cls, _name: str = name
+            ) -> HarnessVerdict:
+                getattr(_cls(), _name)()
+                return PASS
+
+            suite.add(f"{prefix}/{name}", _run)
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

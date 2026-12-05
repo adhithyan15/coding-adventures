@@ -1,9 +1,11 @@
 """Tests for the HIR -> Verilog writer."""
 
+from collections.abc import Callable
+from inspect import signature
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
-import pytest
-
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from hdl_ir import (
     HIR,
     BinaryOp,
@@ -24,6 +26,7 @@ from hdl_ir import (
     TyVector,
     UnaryOp,
 )
+
 from real_fpga_export import (
     ToolchainOptions,
     ToolchainResult,
@@ -31,7 +34,6 @@ from real_fpga_export import (
     write_verilog,
     write_verilog_str,
 )
-
 
 # ---- Helpers ----
 
@@ -332,3 +334,33 @@ def test_to_ice40_creates_output_dir(tmp_path: Path):
                      opts=ToolchainOptions(yosys="this-tool-does-not-exist-xyz"))
     assert out.exists()
     assert result.verilog_path.exists()
+
+
+def _wrap(fn: Callable[..., None]) -> Callable[[Ctx], HarnessVerdict]:
+    needs_tmp = "tmp_path" in signature(fn).parameters
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            if needs_tmp:
+                with TemporaryDirectory() as tmpdir:
+                    fn(Path(tmpdir))
+            else:
+                fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all real-fpga-export tests into a deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("test_") and callable(obj):
+            suite.add(name, _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

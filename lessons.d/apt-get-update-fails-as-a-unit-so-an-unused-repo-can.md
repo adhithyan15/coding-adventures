@@ -1,3 +1,7 @@
+---
+category: CI & GitHub Actions
+---
+
 # `apt-get update` fails as a unit, so an unused repo can fail a required job
 
 A docs-only pull request — four Markdown files, no source, no CI change —

@@ -22,4 +22,6 @@ cd ../forme-plugin-runner-ts && npm ci --silent
 cd ../forme-plugin-host && npm ci --silent
 cd ../forme-identity && npm ci --silent
 cd ../forme-cache && npm ci --silent
-npm ci --silent && npx vitest run --coverage
+npm ci --silent
+npm run build
+npm test

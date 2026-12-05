@@ -1,3 +1,7 @@
+---
+category: Security boundaries
+---
+
 # Check an exact owner set before opening any owner bytes
 
 Sharding the sound-tag registry by language removed the cross-language edit

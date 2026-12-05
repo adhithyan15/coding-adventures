@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import pytest
-
 from interpreter_ir import IIRInstr
 
 from jit_profiling_insights.classify import (

@@ -1,3 +1,7 @@
+---
+category: Security boundaries
+---
+
 # Hide Kotlin internal JVM members from published Java APIs
 
 Kotlin `internal` is module visibility for Kotlin callers, not JVM bytecode

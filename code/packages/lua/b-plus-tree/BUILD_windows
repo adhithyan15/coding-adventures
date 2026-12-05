@@ -1,1 +1,2 @@
-where lua >NUL 2>&1 && (cd tests && set LUA_PATH=../src/?.lua;../src/?/init.lua;; && busted . --verbose --pattern=test_) || echo Lua/busted not available on this runner — skipping
+# build-tool: deps=lua/test_bootstrap
+cd tests && set "LUA_PATH=..\src\?.lua;..\src\?\init.lua;..\..\test_bootstrap\src\?.lua;..\..\test_bootstrap\src\?\init.lua;;" && lua test_b_plus_tree.lua

@@ -25,7 +25,7 @@ classifiers = [
 Documentation = "https://github.com/adhithyan15/coding-adventures/tree/main/code/specs/tape-out.md"
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "pytest-cov>=5.0", "ruff>=0.4", "mypy>=1.10"]
+dev = ["ruff>=0.4", "mypy>=1.10"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/tape_out"]
@@ -40,10 +40,6 @@ ignore = ["E501"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["ANN", "E501"]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-addopts = "--cov=tape_out --cov-report=term-missing --cov-fail-under=85"
 
 [tool.coverage.run]
 source = ["src/tape_out"]

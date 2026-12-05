@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- Migrate test suite from `vitest` to `@coding-adventures/test-bootstrap` and `node --test` with native `--experimental-test-coverage`.
+
 ### Added — v1.7.0: safetensors read/write — FIRST HF INTEROP (Phase A.7) 🎉
 
 PR #7 of 7 in **Phase A** — the finale.  Reads and writes the

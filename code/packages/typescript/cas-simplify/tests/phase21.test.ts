@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   ADD,
   COS,
@@ -33,7 +33,14 @@ import {
   logcontract,
   logexpand,
   radcan,
-} from "../src/index";
+} from "../src/index.js";
+
+function expectHead(node: IRNode | undefined, expectedHead: IRNode): void {
+  expect(node?.kind).toBe("apply");
+  if (node?.kind === "apply") {
+    expect(node.head).toEqual(expectedHead);
+  }
+}
 
 const x = sym("x");
 const y = sym("y");
@@ -176,24 +183,24 @@ describe("exponentialize", () => {
     const sinX = exponentialize(app(SIN, [x]));
     expect(sinX.kind).toBe("apply");
     expect(sinX.kind === "apply" ? sinX.head : undefined).toEqual(DIV);
-    expect(sinX.kind === "apply" ? sinX.args[0] : undefined).toMatchObject({ head: SUB });
+    expectHead(sinX.kind === "apply" ? sinX.args[0] : undefined, SUB);
     expect(sinX.kind === "apply" ? sinX.args[1] : undefined).toEqual(app(MUL, [int(2), IMAGINARY_UNIT]));
 
     const cosX = exponentialize(app(COS, [x]));
-    expect(cosX.kind === "apply" ? cosX.args[0] : undefined).toMatchObject({ head: ADD });
+    expectHead(cosX.kind === "apply" ? cosX.args[0] : undefined, ADD);
     expect(cosX.kind === "apply" ? cosX.args[1] : undefined).toEqual(int(2));
 
     const tanX = exponentialize(app(TAN, [x]));
-    expect(tanX.kind === "apply" ? tanX.args[1] : undefined).toMatchObject({ head: ADD });
+    expectHead(tanX.kind === "apply" ? tanX.args[1] : undefined, ADD);
   });
 
   it("rewrites hyperbolic functions to exponential form", () => {
     const sinhX = exponentialize(app(SINH, [x]));
     const coshX = exponentialize(app(COSH, [x]));
     const tanhX = exponentialize(app(TANH, [x]));
-    expect(sinhX.kind === "apply" ? sinhX.args[0] : undefined).toMatchObject({ head: SUB });
-    expect(coshX.kind === "apply" ? coshX.args[0] : undefined).toMatchObject({ head: ADD });
-    expect(tanhX.kind === "apply" ? tanhX.args[1] : undefined).toMatchObject({ head: ADD });
+    expectHead(sinhX.kind === "apply" ? sinhX.args[0] : undefined, SUB);
+    expectHead(coshX.kind === "apply" ? coshX.args[0] : undefined, ADD);
+    expectHead(tanhX.kind === "apply" ? tanhX.args[1] : undefined, ADD);
   });
 });
 

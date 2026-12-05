@@ -22,13 +22,11 @@ pub enum ProofLayerError {
     TooManyImports { count: usize, maximum: usize },
 }
 
-/// Generate the proof-only preparation theorems against exact ordered base bytes.
-///
-/// The caller supplies every preceding file, first to last. This function only
-/// writes their digests into the new proof-side file; it does not sign or
-/// allow-list the result. The bounded, non-empty input checks prevent a missing
-/// or oversized caller prefix from becoming a panic or an invalid PIF file.
-pub fn generate_proof_helpers(base_prefix: &[&[u8]]) -> Result<String, ProofLayerError> {
+/// Build a proof-side writer only after checking prefix shape in legacy precedence order.
+pub(super) fn proof_writer(
+    base_prefix: &[&[u8]],
+    profile: &str,
+) -> Result<Writer, ProofLayerError> {
     if base_prefix.is_empty() {
         return Err(ProofLayerError::MissingBasePrefix);
     }
@@ -44,14 +42,24 @@ pub fn generate_proof_helpers(base_prefix: &[&[u8]]) -> Result<String, ProofLaye
         }
     }
 
-    let mut writer =
-        Writer::new("native", "adl-proof-helpers 0.1").expect("valid proof-side producer profile");
+    let mut writer = Writer::new("native", profile).expect("valid proof-side producer profile");
     for file in base_prefix {
         let digest = sha256_hex(file);
         writer
             .import(&digest)
             .expect("SHA-256 always has the canonical lowercase PIF spelling");
     }
+    Ok(writer)
+}
+
+/// Generate the proof-only preparation theorems against exact ordered base bytes.
+///
+/// The caller supplies every preceding file, first to last. This function only
+/// writes their digests into the new proof-side file; it does not sign or
+/// allow-list the result. The bounded, non-empty input checks prevent a missing
+/// or oversized caller prefix from becoming a panic or an invalid PIF file.
+pub fn generate_proof_helpers(base_prefix: &[&[u8]]) -> Result<String, ProofLayerError> {
+    let writer = proof_writer(base_prefix, "adl-proof-helpers 0.1")?;
     let mut g = Generator { writer };
     false_ne_true(&mut g);
     succ_congr(&mut g);
@@ -209,7 +217,7 @@ fn nat_beq_self(g: &mut Generator) {
         .expect("Nat.rec proves self-comparison from the successor equation");
 }
 
-fn equality(g: &mut Generator, ty: Expr, left: Expr, right: Expr) -> Expr {
+pub(super) fn equality(g: &mut Generator, ty: Expr, left: Expr, right: Expr) -> Expr {
     let level = g.writer.level_succ(Level::ZERO);
     let eq = g.constant("Eq", &[level]);
     g.app(eq, &[ty, left, right])

@@ -1,18 +1,88 @@
 package com.codingadventures.bst;
 
-import org.junit.jupiter.api.Test;
+import static com.codingadventures.testbootstrap.l0.Expect.expect;
+import static com.codingadventures.testbootstrap.l0.Expect.expectThrown;
 
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.FailureIds;
+import com.codingadventures.testbootstrap.l0.Suite;
+import com.codingadventures.testbootstrap.l0.Verdict;
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.*;
+public final class BinarySearchTreeTest {
 
-class BinarySearchTreeTest {
+    private BinarySearchTreeTest() {}
+
+    public static void register(Suite suite) {
+        add(suite, "bst/emptyTreeHasSizeZeroAndHeightMinusOne", BinarySearchTreeTest::emptyTreeHasSizeZeroAndHeightMinusOne);
+        add(suite, "bst/singleInsertProducesRootWithSizeOneAndHeightZero", BinarySearchTreeTest::singleInsertProducesRootWithSizeOneAndHeightZero);
+        add(suite, "bst/fromSortedListBuildsBalancedTree", BinarySearchTreeTest::fromSortedListBuildsBalancedTree);
+        add(suite, "bst/fromSortedListEmptyProducesEmptyTree", BinarySearchTreeTest::fromSortedListEmptyProducesEmptyTree);
+
+        add(suite, "bst/insertedElementsAreSortedByInorder", BinarySearchTreeTest::insertedElementsAreSortedByInorder);
+        add(suite, "bst/insertDuplicateIsNoOp", BinarySearchTreeTest::insertDuplicateIsNoOp);
+        add(suite, "bst/insertNullThrows", BinarySearchTreeTest::insertNullThrows);
+
+        add(suite, "bst/searchFindsExistingValues", BinarySearchTreeTest::searchFindsExistingValues);
+        add(suite, "bst/searchReturnsNullForMissingValues", BinarySearchTreeTest::searchReturnsNullForMissingValues);
+        add(suite, "bst/containsReturnsTrueForPresentValues", BinarySearchTreeTest::containsReturnsTrueForPresentValues);
+        add(suite, "bst/containsReturnsFalseForAbsentValues", BinarySearchTreeTest::containsReturnsFalseForAbsentValues);
+
+        add(suite, "bst/deleteLeafRemovesElement", BinarySearchTreeTest::deleteLeafRemovesElement);
+        add(suite, "bst/deleteNodeWithOneChild", BinarySearchTreeTest::deleteNodeWithOneChild);
+        add(suite, "bst/deleteNodeWithTwoChildrenUsesSuccessor", BinarySearchTreeTest::deleteNodeWithTwoChildrenUsesSuccessor);
+        add(suite, "bst/deleteAbsentValueIsNoOp", BinarySearchTreeTest::deleteAbsentValueIsNoOp);
+        add(suite, "bst/deleteNullThrows", BinarySearchTreeTest::deleteNullThrows);
+        add(suite, "bst/deleteAllElementsLeavesEmptyTree", BinarySearchTreeTest::deleteAllElementsLeavesEmptyTree);
+
+        add(suite, "bst/minValueReturnsSmallestElement", BinarySearchTreeTest::minValueReturnsSmallestElement);
+        add(suite, "bst/maxValueReturnsLargestElement", BinarySearchTreeTest::maxValueReturnsLargestElement);
+        add(suite, "bst/minValueOnEmptyTreeReturnsEmpty", BinarySearchTreeTest::minValueOnEmptyTreeReturnsEmpty);
+        add(suite, "bst/maxValueOnEmptyTreeReturnsEmpty", BinarySearchTreeTest::maxValueOnEmptyTreeReturnsEmpty);
+
+        add(suite, "bst/predecessorReturnsPreviousValue", BinarySearchTreeTest::predecessorReturnsPreviousValue);
+        add(suite, "bst/predecessorOfMinReturnsEmpty", BinarySearchTreeTest::predecessorOfMinReturnsEmpty);
+        add(suite, "bst/successorReturnsNextValue", BinarySearchTreeTest::successorReturnsNextValue);
+        add(suite, "bst/successorOfMaxReturnsEmpty", BinarySearchTreeTest::successorOfMaxReturnsEmpty);
+        add(suite, "bst/predecessorAndSuccessorForAbsentValue", BinarySearchTreeTest::predecessorAndSuccessorForAbsentValue);
+
+        add(suite, "bst/kthSmallestReturnsCorrectRankElement", BinarySearchTreeTest::kthSmallestReturnsCorrectRankElement);
+        add(suite, "bst/kthSmallestOutOfRangeReturnsEmpty", BinarySearchTreeTest::kthSmallestOutOfRangeReturnsEmpty);
+        add(suite, "bst/kthSmallestOnEmptyTreeReturnsEmpty", BinarySearchTreeTest::kthSmallestOnEmptyTreeReturnsEmpty);
+
+        add(suite, "bst/rankReturnsCountOfElementsLessThanValue", BinarySearchTreeTest::rankReturnsCountOfElementsLessThanValue);
+        add(suite, "bst/rankForAbsentValues", BinarySearchTreeTest::rankForAbsentValues);
+
+        add(suite, "bst/isValidReturnsTrueForCorrectlyBuiltTree", BinarySearchTreeTest::isValidReturnsTrueForCorrectlyBuiltTree);
+        add(suite, "bst/isValidReturnsTrueForEmptyTree", BinarySearchTreeTest::isValidReturnsTrueForEmptyTree);
+        add(suite, "bst/isValidDetectsViolationOfBstProperty", BinarySearchTreeTest::isValidDetectsViolationOfBstProperty);
+        add(suite, "bst/isValidDetectsSizeInvariantViolation", BinarySearchTreeTest::isValidDetectsSizeInvariantViolation);
+
+        add(suite, "bst/heightOfSingleNodeIsZero", BinarySearchTreeTest::heightOfSingleNodeIsZero);
+        add(suite, "bst/heightOfBalancedTreeIsLog2n", BinarySearchTreeTest::heightOfBalancedTreeIsLog2n);
+        add(suite, "bst/toStringShowsRootAndSize", BinarySearchTreeTest::toStringShowsRootAndSize);
+
+        add(suite, "bst/insertAndDeleteThousandElementsLeavesValidTree", BinarySearchTreeTest::insertAndDeleteThousandElementsLeavesValidTree);
+        add(suite, "bst/randomInsertOrderPreservesOrderStatistics", BinarySearchTreeTest::randomInsertOrderPreservesOrderStatistics);
+        add(suite, "bst/worksWithStringKeys", BinarySearchTreeTest::worksWithStringKeys);
+    }
+
+    private static void add(Suite suite, String id, Runnable body) {
+        suite.add(id, ctx -> {
+            try {
+                body.run();
+                return Verdict.PASS;
+            } catch (BootstrapAssertionError e) {
+                return Verdict.fail(FailureIds.NOT_DEEP_EQUAL, e.getMessage());
+            }
+        });
+    }
 
     // -------------------------------------------------------------------------
     // Helpers
     // -------------------------------------------------------------------------
 
-    private BinarySearchTree<Integer> populated() {
+    private static BinarySearchTree<Integer> populated() {
         BinarySearchTree<Integer> t = new BinarySearchTree<>();
         for (int v : new int[]{5, 1, 8, 3, 7}) t.insert(v);
         return t;
@@ -22,379 +92,334 @@ class BinarySearchTreeTest {
     // Construction
     // -------------------------------------------------------------------------
 
-    @Test
-    void emptyTreeHasSizeZeroAndHeightMinusOne() {
+    static void emptyTreeHasSizeZeroAndHeightMinusOne() {
         BinarySearchTree<Integer> t = new BinarySearchTree<>();
-        assertEquals(0, t.size());
-        assertEquals(-1, t.height());
-        assertTrue(t.isEmpty());
+        expect(t.size()).toBe(0);
+        expect(t.height()).toBe(-1);
+        expect(t.isEmpty()).toBeTrue();
     }
 
-    @Test
-    void singleInsertProducesRootWithSizeOneAndHeightZero() {
+    static void singleInsertProducesRootWithSizeOneAndHeightZero() {
         BinarySearchTree<Integer> t = new BinarySearchTree<>();
         t.insert(42);
-        assertEquals(1, t.size());
-        assertEquals(0, t.height());
-        assertFalse(t.isEmpty());
+        expect(t.size()).toBe(1);
+        expect(t.height()).toBe(0);
+        expect(t.isEmpty()).toBeFalse();
     }
 
-    @Test
-    void fromSortedListBuildsBalancedTree() {
+    static void fromSortedListBuildsBalancedTree() {
         BinarySearchTree<Integer> t = BinarySearchTree.fromSortedList(List.of(1, 2, 3, 4, 5, 6, 7));
-        assertEquals(List.of(1, 2, 3, 4, 5, 6, 7), t.toSortedList());
-        assertEquals(2, t.height());   // balanced: height = floor(log2(7)) = 2
-        assertEquals(7, t.size());
-        assertTrue(t.isValid());
+        expect(t.toSortedList()).toBe(List.of(1, 2, 3, 4, 5, 6, 7));
+        expect(t.height()).toBe(2);
+        expect(t.size()).toBe(7);
+        expect(t.isValid()).toBeTrue();
     }
 
-    @Test
-    void fromSortedListEmptyProducesEmptyTree() {
+    static void fromSortedListEmptyProducesEmptyTree() {
         BinarySearchTree<Integer> t = BinarySearchTree.fromSortedList(List.<Integer>of());
-        assertEquals(0, t.size());
-        assertTrue(t.isEmpty());
+        expect(t.size()).toBe(0);
+        expect(t.isEmpty()).toBeTrue();
     }
 
     // -------------------------------------------------------------------------
     // Insert
     // -------------------------------------------------------------------------
 
-    @Test
-    void insertedElementsAreSortedByInorder() {
+    static void insertedElementsAreSortedByInorder() {
         BinarySearchTree<Integer> t = populated();
-        assertEquals(List.of(1, 3, 5, 7, 8), t.toSortedList());
-        assertEquals(5, t.size());
+        expect(t.toSortedList()).toBe(List.of(1, 3, 5, 7, 8));
+        expect(t.size()).toBe(5);
     }
 
-    @Test
-    void insertDuplicateIsNoOp() {
+    static void insertDuplicateIsNoOp() {
         BinarySearchTree<Integer> t = populated();
         t.insert(5);
-        assertEquals(5, t.size());
-        assertEquals(List.of(1, 3, 5, 7, 8), t.toSortedList());
+        expect(t.size()).toBe(5);
+        expect(t.toSortedList()).toBe(List.of(1, 3, 5, 7, 8));
     }
 
-    @Test
-    void insertNullThrows() {
+    static void insertNullThrows() {
         BinarySearchTree<Integer> t = new BinarySearchTree<>();
-        assertThrows(IllegalArgumentException.class, () -> t.insert(null));
+        expectThrown(() -> t.insert(null)).toThrow(IllegalArgumentException.class);
     }
 
     // -------------------------------------------------------------------------
     // Search / contains
     // -------------------------------------------------------------------------
 
-    @Test
-    void searchFindsExistingValues() {
+    static void searchFindsExistingValues() {
         BinarySearchTree<Integer> t = populated();
-        assertNotNull(t.search(7));
-        assertEquals(7, t.search(7).value);
+        expect(t.search(7)).toBeNotNull();
+        expect(t.search(7).value).toBe(7);
     }
 
-    @Test
-    void searchReturnsNullForMissingValues() {
+    static void searchReturnsNullForMissingValues() {
         BinarySearchTree<Integer> t = populated();
-        assertNull(t.search(42));
+        expect(t.search(42)).toBeNull();
     }
 
-    @Test
-    void containsReturnsTrueForPresentValues() {
+    static void containsReturnsTrueForPresentValues() {
         BinarySearchTree<Integer> t = populated();
-        assertTrue(t.contains(1));
-        assertTrue(t.contains(5));
-        assertTrue(t.contains(8));
+        expect(t.contains(1)).toBeTrue();
+        expect(t.contains(5)).toBeTrue();
+        expect(t.contains(8)).toBeTrue();
     }
 
-    @Test
-    void containsReturnsFalseForAbsentValues() {
+    static void containsReturnsFalseForAbsentValues() {
         BinarySearchTree<Integer> t = populated();
-        assertFalse(t.contains(0));
-        assertFalse(t.contains(6));
-        assertFalse(t.contains(100));
+        expect(t.contains(0)).toBeFalse();
+        expect(t.contains(6)).toBeFalse();
+        expect(t.contains(100)).toBeFalse();
     }
 
     // -------------------------------------------------------------------------
     // Delete
     // -------------------------------------------------------------------------
 
-    @Test
-    void deleteLeafRemovesElement() {
+    static void deleteLeafRemovesElement() {
         BinarySearchTree<Integer> t = populated();
         t.delete(1);
-        assertFalse(t.contains(1));
-        assertEquals(4, t.size());
-        assertTrue(t.isValid());
-        assertEquals(List.of(3, 5, 7, 8), t.toSortedList());
+        expect(t.contains(1)).toBeFalse();
+        expect(t.size()).toBe(4);
+        expect(t.isValid()).toBeTrue();
+        expect(t.toSortedList()).toBe(List.of(3, 5, 7, 8));
     }
 
-    @Test
-    void deleteNodeWithOneChild() {
+    static void deleteNodeWithOneChild() {
         BinarySearchTree<Integer> t = new BinarySearchTree<>();
         for (int v : new int[]{5, 3, 1}) t.insert(v);
-        t.delete(3);   // 3 has only left child 1
-        assertFalse(t.contains(3));
-        assertTrue(t.contains(1));
-        assertTrue(t.isValid());
+        t.delete(3);
+        expect(t.contains(3)).toBeFalse();
+        expect(t.contains(1)).toBeTrue();
+        expect(t.isValid()).toBeTrue();
     }
 
-    @Test
-    void deleteNodeWithTwoChildrenUsesSuccessor() {
-        BinarySearchTree<Integer> t = populated();  // root is 5
+    static void deleteNodeWithTwoChildrenUsesSuccessor() {
+        BinarySearchTree<Integer> t = populated();
         t.delete(5);
-        assertFalse(t.contains(5));
-        assertEquals(4, t.size());
-        assertTrue(t.isValid());
-        assertEquals(List.of(1, 3, 7, 8), t.toSortedList());
+        expect(t.contains(5)).toBeFalse();
+        expect(t.size()).toBe(4);
+        expect(t.isValid()).toBeTrue();
+        expect(t.toSortedList()).toBe(List.of(1, 3, 7, 8));
     }
 
-    @Test
-    void deleteAbsentValueIsNoOp() {
+    static void deleteAbsentValueIsNoOp() {
         BinarySearchTree<Integer> t = populated();
         t.delete(99);
-        assertEquals(5, t.size());
-        assertTrue(t.isValid());
+        expect(t.size()).toBe(5);
+        expect(t.isValid()).toBeTrue();
     }
 
-    @Test
-    void deleteNullThrows() {
+    static void deleteNullThrows() {
         BinarySearchTree<Integer> t = new BinarySearchTree<>();
-        assertThrows(IllegalArgumentException.class, () -> t.delete(null));
+        expectThrown(() -> t.delete(null)).toThrow(IllegalArgumentException.class);
     }
 
-    @Test
-    void deleteAllElementsLeavesEmptyTree() {
+    static void deleteAllElementsLeavesEmptyTree() {
         BinarySearchTree<Integer> t = populated();
         for (int v : new int[]{1, 3, 5, 7, 8}) t.delete(v);
-        assertEquals(0, t.size());
-        assertTrue(t.isEmpty());
-        assertNull(t.search(5));
+        expect(t.size()).toBe(0);
+        expect(t.isEmpty()).toBeTrue();
+        expect(t.search(5)).toBeNull();
     }
 
     // -------------------------------------------------------------------------
     // Min / Max
     // -------------------------------------------------------------------------
 
-    @Test
-    void minValueReturnsSmallestElement() {
-        assertEquals(1, populated().minValue().orElseThrow());
+    static void minValueReturnsSmallestElement() {
+        expect(populated().minValue().orElseThrow()).toBe(1);
     }
 
-    @Test
-    void maxValueReturnsLargestElement() {
-        assertEquals(8, populated().maxValue().orElseThrow());
+    static void maxValueReturnsLargestElement() {
+        expect(populated().maxValue().orElseThrow()).toBe(8);
     }
 
-    @Test
-    void minValueOnEmptyTreeReturnsEmpty() {
-        assertTrue(new BinarySearchTree<Integer>().minValue().isEmpty());
+    static void minValueOnEmptyTreeReturnsEmpty() {
+        expect(new BinarySearchTree<Integer>().minValue().isEmpty()).toBeTrue();
     }
 
-    @Test
-    void maxValueOnEmptyTreeReturnsEmpty() {
-        assertTrue(new BinarySearchTree<Integer>().maxValue().isEmpty());
+    static void maxValueOnEmptyTreeReturnsEmpty() {
+        expect(new BinarySearchTree<Integer>().maxValue().isEmpty()).toBeTrue();
     }
 
     // -------------------------------------------------------------------------
     // Predecessor / Successor
     // -------------------------------------------------------------------------
 
-    @Test
-    void predecessorReturnsPreviousValue() {
+    static void predecessorReturnsPreviousValue() {
         BinarySearchTree<Integer> t = populated();
-        assertEquals(3, t.predecessor(5).orElseThrow());
-        assertEquals(7, t.predecessor(8).orElseThrow());
-        assertEquals(1, t.predecessor(3).orElseThrow());
+        expect(t.predecessor(5).orElseThrow()).toBe(3);
+        expect(t.predecessor(8).orElseThrow()).toBe(7);
+        expect(t.predecessor(3).orElseThrow()).toBe(1);
     }
 
-    @Test
-    void predecessorOfMinReturnsEmpty() {
-        assertTrue(populated().predecessor(1).isEmpty());
+    static void predecessorOfMinReturnsEmpty() {
+        expect(populated().predecessor(1).isEmpty()).toBeTrue();
     }
 
-    @Test
-    void successorReturnsNextValue() {
+    static void successorReturnsNextValue() {
         BinarySearchTree<Integer> t = populated();
-        assertEquals(7, t.successor(5).orElseThrow());
-        assertEquals(3, t.successor(1).orElseThrow());
+        expect(t.successor(5).orElseThrow()).toBe(7);
+        expect(t.successor(1).orElseThrow()).toBe(3);
     }
 
-    @Test
-    void successorOfMaxReturnsEmpty() {
-        assertTrue(populated().successor(8).isEmpty());
+    static void successorOfMaxReturnsEmpty() {
+        expect(populated().successor(8).isEmpty()).toBeTrue();
     }
 
-    @Test
-    void predecessorAndSuccessorForAbsentValue() {
-        BinarySearchTree<Integer> t = populated();   // [1, 3, 5, 7, 8]
-        // 4 is not in tree; predecessor(4) = 3, successor(4) = 5
-        assertEquals(3, t.predecessor(4).orElseThrow());
-        assertEquals(5, t.successor(4).orElseThrow());
+    static void predecessorAndSuccessorForAbsentValue() {
+        BinarySearchTree<Integer> t = populated();
+        expect(t.predecessor(4).orElseThrow()).toBe(3);
+        expect(t.successor(4).orElseThrow()).toBe(5);
     }
 
     // -------------------------------------------------------------------------
     // Order statistics: kthSmallest
     // -------------------------------------------------------------------------
 
-    @Test
-    void kthSmallestReturnsCorrectRankElement() {
-        BinarySearchTree<Integer> t = populated();   // sorted: [1, 3, 5, 7, 8]
-        assertEquals(1, t.kthSmallest(1).orElseThrow());
-        assertEquals(3, t.kthSmallest(2).orElseThrow());
-        assertEquals(5, t.kthSmallest(3).orElseThrow());
-        assertEquals(7, t.kthSmallest(4).orElseThrow());
-        assertEquals(8, t.kthSmallest(5).orElseThrow());
-    }
-
-    @Test
-    void kthSmallestOutOfRangeReturnsEmpty() {
+    static void kthSmallestReturnsCorrectRankElement() {
         BinarySearchTree<Integer> t = populated();
-        assertTrue(t.kthSmallest(0).isEmpty());
-        assertTrue(t.kthSmallest(6).isEmpty());
-        assertTrue(t.kthSmallest(-1).isEmpty());
+        expect(t.kthSmallest(1).orElseThrow()).toBe(1);
+        expect(t.kthSmallest(2).orElseThrow()).toBe(3);
+        expect(t.kthSmallest(3).orElseThrow()).toBe(5);
+        expect(t.kthSmallest(4).orElseThrow()).toBe(7);
+        expect(t.kthSmallest(5).orElseThrow()).toBe(8);
     }
 
-    @Test
-    void kthSmallestOnEmptyTreeReturnsEmpty() {
-        assertTrue(new BinarySearchTree<Integer>().kthSmallest(1).isEmpty());
+    static void kthSmallestOutOfRangeReturnsEmpty() {
+        BinarySearchTree<Integer> t = populated();
+        expect(t.kthSmallest(0).isEmpty()).toBeTrue();
+        expect(t.kthSmallest(6).isEmpty()).toBeTrue();
+        expect(t.kthSmallest(-1).isEmpty()).toBeTrue();
+    }
+
+    static void kthSmallestOnEmptyTreeReturnsEmpty() {
+        expect(new BinarySearchTree<Integer>().kthSmallest(1).isEmpty()).toBeTrue();
     }
 
     // -------------------------------------------------------------------------
     // Order statistics: rank
     // -------------------------------------------------------------------------
 
-    @Test
-    void rankReturnsCountOfElementsLessThanValue() {
-        BinarySearchTree<Integer> t = populated();   // [1, 3, 5, 7, 8]
-        assertEquals(0, t.rank(1));   // nothing less than 1
-        assertEquals(1, t.rank(3));   // 1 < 3
-        assertEquals(2, t.rank(5));   // 1, 3 < 5
-        assertEquals(3, t.rank(7));   // 1, 3, 5 < 7
-        assertEquals(4, t.rank(8));   // 1, 3, 5, 7 < 8
+    static void rankReturnsCountOfElementsLessThanValue() {
+        BinarySearchTree<Integer> t = populated();
+        expect(t.rank(1)).toBe(0);
+        expect(t.rank(3)).toBe(1);
+        expect(t.rank(5)).toBe(2);
+        expect(t.rank(7)).toBe(3);
+        expect(t.rank(8)).toBe(4);
     }
 
-    @Test
-    void rankForAbsentValues() {
-        BinarySearchTree<Integer> t = populated();   // [1, 3, 5, 7, 8]
-        assertEquals(2, t.rank(4));   // 1, 3 < 4
-        assertEquals(0, t.rank(0));
-        assertEquals(5, t.rank(9));
+    static void rankForAbsentValues() {
+        BinarySearchTree<Integer> t = populated();
+        expect(t.rank(4)).toBe(2);
+        expect(t.rank(0)).toBe(0);
+        expect(t.rank(9)).toBe(5);
     }
 
     // -------------------------------------------------------------------------
     // Validation
     // -------------------------------------------------------------------------
 
-    @Test
-    void isValidReturnsTrueForCorrectlyBuiltTree() {
-        assertTrue(populated().isValid());
+    static void isValidReturnsTrueForCorrectlyBuiltTree() {
+        expect(populated().isValid()).toBeTrue();
     }
 
-    @Test
-    void isValidReturnsTrueForEmptyTree() {
-        assertTrue(new BinarySearchTree<Integer>().isValid());
+    static void isValidReturnsTrueForEmptyTree() {
+        expect(new BinarySearchTree<Integer>().isValid()).toBeTrue();
     }
 
-    @Test
-    void isValidDetectsViolationOfBstProperty() {
-        // Manually build an invalid tree: root=5 with left child=6 (violates BST)
+    static void isValidDetectsViolationOfBstProperty() {
         BinarySearchTree<Integer> bad = new BinarySearchTree<>();
         bad.root = new BinarySearchTree.Node<>(5);
         bad.root.left = new BinarySearchTree.Node<>(6);
         bad.root.left.size = 1;
         bad.root.size = 2;
-        assertFalse(bad.isValid());
+        expect(bad.isValid()).toBeFalse();
     }
 
-    @Test
-    void isValidDetectsSizeInvariantViolation() {
+    static void isValidDetectsSizeInvariantViolation() {
         BinarySearchTree<Integer> bad = new BinarySearchTree<>();
         bad.root = new BinarySearchTree.Node<>(5);
         bad.root.left = new BinarySearchTree.Node<>(3);
         bad.root.left.size = 1;
-        bad.root.size = 99;   // wrong size
-        assertFalse(bad.isValid());
+        bad.root.size = 99;
+        expect(bad.isValid()).toBeFalse();
     }
 
     // -------------------------------------------------------------------------
     // Height
     // -------------------------------------------------------------------------
 
-    @Test
-    void heightOfSingleNodeIsZero() {
+    static void heightOfSingleNodeIsZero() {
         BinarySearchTree<Integer> t = new BinarySearchTree<>();
         t.insert(1);
-        assertEquals(0, t.height());
+        expect(t.height()).toBe(0);
     }
 
-    @Test
-    void heightOfBalancedTreeIsLog2n() {
-        // 7 elements → balanced height = 2
+    static void heightOfBalancedTreeIsLog2n() {
         BinarySearchTree<Integer> t = BinarySearchTree.fromSortedList(List.of(1, 2, 3, 4, 5, 6, 7));
-        assertEquals(2, t.height());
+        expect(t.height()).toBe(2);
     }
 
     // -------------------------------------------------------------------------
     // toString
     // -------------------------------------------------------------------------
 
-    @Test
-    void toStringShowsRootAndSize() {
+    static void toStringShowsRootAndSize() {
         BinarySearchTree<Integer> empty = new BinarySearchTree<>();
-        assertEquals("BinarySearchTree(root=null, size=0)", empty.toString());
+        expect(empty.toString()).toBe("BinarySearchTree(root=null, size=0)");
 
         BinarySearchTree<Integer> t = new BinarySearchTree<>();
         t.insert(5);
-        assertEquals("BinarySearchTree(root=5, size=1)", t.toString());
+        expect(t.toString()).toBe("BinarySearchTree(root=5, size=1)");
     }
 
     // -------------------------------------------------------------------------
     // Stress test
     // -------------------------------------------------------------------------
 
-    @Test
-    void insertAndDeleteThousandElementsLeavesValidTree() {
+    static void insertAndDeleteThousandElementsLeavesValidTree() {
         BinarySearchTree<Integer> t = new BinarySearchTree<>();
         for (int i = 1; i <= 1000; i++) t.insert(i);
-        assertEquals(1000, t.size());
+        expect(t.size()).toBe(1000);
 
-        for (int i = 1; i <= 1000; i += 2) t.delete(i);  // delete odd numbers
-        assertEquals(500, t.size());
-        assertTrue(t.isValid());
+        for (int i = 1; i <= 1000; i += 2) t.delete(i);
+        expect(t.size()).toBe(500);
+        expect(t.isValid()).toBeTrue();
 
         List<Integer> sorted = t.toSortedList();
-        assertEquals(500, sorted.size());
+        expect(sorted.size()).toBe(500);
         for (int i = 0; i < sorted.size(); i++) {
-            assertEquals(2 * (i + 1), sorted.get(i));  // only evens remain
+            expect(sorted.get(i)).toBe(2 * (i + 1));
         }
     }
 
-    @Test
-    void randomInsertOrderPreservesOrderStatistics() {
-        // Insert [7, 2, 9, 1, 4, 8, 3] — not sorted
+    static void randomInsertOrderPreservesOrderStatistics() {
         BinarySearchTree<Integer> t = new BinarySearchTree<>();
         for (int v : new int[]{7, 2, 9, 1, 4, 8, 3}) t.insert(v);
 
-        assertTrue(t.isValid());
-        assertEquals(List.of(1, 2, 3, 4, 7, 8, 9), t.toSortedList());
-        assertEquals(1, t.kthSmallest(1).orElseThrow());
-        assertEquals(9, t.kthSmallest(7).orElseThrow());
-        assertEquals(3, t.rank(4));   // 1, 2, 3 < 4
+        expect(t.isValid()).toBeTrue();
+        expect(t.toSortedList()).toBe(List.of(1, 2, 3, 4, 7, 8, 9));
+        expect(t.kthSmallest(1).orElseThrow()).toBe(1);
+        expect(t.kthSmallest(7).orElseThrow()).toBe(9);
+        expect(t.rank(4)).toBe(3);
     }
 
     // -------------------------------------------------------------------------
-    // String keys (ensures generic Comparable works)
+    // String keys
     // -------------------------------------------------------------------------
 
-    @Test
-    void worksWithStringKeys() {
+    static void worksWithStringKeys() {
         BinarySearchTree<String> t = new BinarySearchTree<>();
         t.insert("banana");
         t.insert("apple");
         t.insert("cherry");
 
-        assertEquals(List.of("apple", "banana", "cherry"), t.toSortedList());
-        assertTrue(t.contains("apple"));
-        assertEquals("apple", t.minValue().orElseThrow());
-        assertEquals("cherry", t.maxValue().orElseThrow());
+        expect(t.toSortedList()).toBe(List.of("apple", "banana", "cherry"));
+        expect(t.contains("apple")).toBeTrue();
+        expect(t.minValue().orElseThrow()).toBe("apple");
+        expect(t.maxValue().orElseThrow()).toBe("cherry");
     }
 }

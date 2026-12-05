@@ -12,7 +12,7 @@
  *   - Error handling: invalid key/block lengths, bad ciphertext
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   expandKey,
   desEncryptBlock,
@@ -200,7 +200,7 @@ describe("desEcbEncrypt", () => {
   });
 
   it("output is a Uint8Array", () => {
-    expect(desEcbEncrypt(new Uint8Array(4), KEY)).toBeInstanceOf(Uint8Array);
+    expect(desEcbEncrypt(new Uint8Array(4), KEY) instanceof Uint8Array).toBe(true);
   });
 });
 

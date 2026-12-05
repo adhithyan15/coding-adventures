@@ -1,2 +1,2 @@
-uv pip install --system -e ../../../packages/python/irc-proto -e ../../../packages/python/irc-framing -e ../../../packages/python/irc-server -e ../../../packages/python/irc-net-selectors -e .[dev] --quiet
-python -m pytest tests/ -v
+# build-tool: deps=python/test-bootstrap,python/irc-proto,python/irc-framing,python/irc-server,python/irc-net-selectors
+PYTHONPATH="src:../../../packages/python/test-bootstrap/src:../../../packages/python/irc-proto/src:../../../packages/python/irc-framing/src:../../../packages/python/irc-server/src:../../../packages/python/irc-net-selectors/src" python3 tests/run_tests.py

@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # A duplicate screen run AFTER authoring reports the tranche to itself
 
 The Spanish A1 qualities tranche screened its candidates against the corpus with a wide index —

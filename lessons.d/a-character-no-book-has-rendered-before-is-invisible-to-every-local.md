@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # A character no book has rendered before is invisible to every local gate (human-language books)
 
 The round-two Hindi tranche passed tsc, 723 data-package tests, 725 app tests and all

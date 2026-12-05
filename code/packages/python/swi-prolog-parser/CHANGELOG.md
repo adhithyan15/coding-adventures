@@ -13,6 +13,8 @@
 
 ## Unreleased
 
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`).
+
 - Parse natural SWI CLP(FD) infix syntax such as `X in 1..4`,
   `[X,Y] ins 1..4`, and `Z #= X + Y`.
 - Expose `parse_swi_term(...)` for single-term parsing with named variable

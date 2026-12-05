@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { closeSync, fstatSync, openSync, readSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { closeSync, existsSync, fstatSync, openSync, readSync } from "node:fs";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   Barcode1DError,
   computeLayoutV1,
@@ -14,8 +14,26 @@ import {
   type PaintBarcode1DV1Options,
 } from "../src/index.js";
 
+const Barcode1DErrorCtor = Barcode1DError as unknown as new (...args: unknown[]) => Error;
+
+function expectErrorId(fn: () => unknown, expectedErrorId: string): void {
+  let caught: unknown;
+  let threw = false;
+  try {
+    fn();
+  } catch (err) {
+    threw = true;
+    caught = err;
+  }
+  expect(threw).toBe(true);
+  expect((caught as { errorId?: unknown }).errorId).toBe(expectedErrorId);
+}
+
 type JsonObject = Record<string, any>;
-const casesUrl = new URL("../../../../specs/fixtures/barcode-layout-1d-v1/cases.json", import.meta.url);
+const candidateCasesUrl = new URL("../../../../specs/fixtures/barcode-layout-1d-v1/cases.json", import.meta.url);
+const casesUrl = existsSync(candidateCasesUrl)
+  ? candidateCasesUrl
+  : new URL("../../../../../specs/fixtures/barcode-layout-1d-v1/cases.json", import.meta.url);
 const expectedCorpusSha = "be95aa0381041ef3bd729b36bb4292f7a20692e139b53adca97af4e157cb7388";
 const MAX_FIXTURE_BYTES = 131_072;
 const MAX_FIXTURE_DEPTH = 8;
@@ -420,7 +438,7 @@ describe("barcode-layout-1d-v1 portable corpus", () => {
           execute(testCase);
           throw new Error("expected portable-v1 failure");
         } catch (error) {
-          expect(error).toBeInstanceOf(Barcode1DError);
+          expect(error).toBeInstanceOf(Barcode1DErrorCtor);
           expect((error as Barcode1DError).errorId).toBe(testCase.expected.error);
         }
       } else {
@@ -431,11 +449,13 @@ describe("barcode-layout-1d-v1 portable corpus", () => {
 
   it("rejects both text forms before native dispatch", () => {
     const invalidRuns: Barcode1DRun[] = [{ color: "bar", modules: 0, sourceLabel: "A", sourceIndex: 0, role: "data" }];
-    expect(() => projectSceneV1(invalidRuns, { renderConfig: { includeHumanReadableText: true } })).toThrowError(
-      expect.objectContaining({ errorId: "human-readable-text-unsupported" }),
+    expectErrorId(
+      () => projectSceneV1(invalidRuns, { renderConfig: { includeHumanReadableText: true } }),
+      "human-readable-text-unsupported",
     );
-    expect(() => projectSceneV1(invalidRuns, { humanReadableText: "A" })).toThrowError(
-      expect.objectContaining({ errorId: "human-readable-text-unsupported" }),
+    expectErrorId(
+      () => projectSceneV1(invalidRuns, { humanReadableText: "A" }),
+      "human-readable-text-unsupported",
     );
   });
 
@@ -450,43 +470,41 @@ describe("barcode-layout-1d-v1 portable corpus", () => {
 
   it("rejects runtime enum escapes at every v1 ingress", () => {
     const invalidColor = [{ color: "ink", modules: 1, sourceLabel: "A", sourceIndex: 0, role: "data" }] as unknown as Barcode1DRun[];
-    expect(() => computeLayoutV1(invalidColor, { quietZoneModules: 1 })).toThrowError(
-      expect.objectContaining({ errorId: "invalid-source-attribution" }),
-    );
+    expectErrorId(() => computeLayoutV1(invalidColor, { quietZoneModules: 1 }), "invalid-source-attribution");
 
     const invalidRole = [{ color: "bar", modules: 1, sourceLabel: "A", sourceIndex: 0, role: "payload" }] as unknown as Barcode1DRun[];
-    expect(() => computeLayoutV1(invalidRole, { quietZoneModules: 1 })).toThrowError(
-      expect.objectContaining({ errorId: "invalid-source-attribution" }),
+    expectErrorId(() => computeLayoutV1(invalidRole, { quietZoneModules: 1 }), "invalid-source-attribution");
+    expectErrorId(
+      () => expandBinaryV1("1", { sourceLabel: "A", sourceIndex: 0, role: "payload" as Barcode1DRunRole }),
+      "invalid-source-attribution",
     );
-    expect(() => expandBinaryV1("1", { sourceLabel: "A", sourceIndex: 0, role: "payload" as Barcode1DRunRole })).toThrowError(
-      expect.objectContaining({ errorId: "invalid-source-attribution" }),
+    expectErrorId(
+      () => expandWidthV1("N", { sourceLabel: "A", sourceIndex: 0, role: "payload" as Barcode1DRunRole }),
+      "invalid-source-attribution",
     );
-    expect(() => expandWidthV1("N", { sourceLabel: "A", sourceIndex: 0, role: "payload" as Barcode1DRunRole })).toThrowError(
-      expect.objectContaining({ errorId: "invalid-source-attribution" }),
+    expectErrorId(
+      () => expandWidthV1("N", {
+        sourceLabel: "A",
+        sourceIndex: 0,
+        role: "data",
+        startingColor: "ink" as Barcode1DRunColor,
+      }),
+      "invalid-marker-configuration",
     );
-    expect(() => expandWidthV1("N", {
-      sourceLabel: "A",
-      sourceIndex: 0,
-      role: "data",
-      startingColor: "ink" as Barcode1DRunColor,
-    })).toThrowError(expect.objectContaining({ errorId: "invalid-marker-configuration" }));
 
     const validRuns: Barcode1DRun[] = [{ color: "bar", modules: 1, sourceLabel: "A", sourceIndex: 0, role: "data" }];
     const invalidSymbols = [{ label: "A", modules: 1, sourceIndex: 0, role: "inter-character-gap" }] as unknown as Barcode1DSymbolDescriptor[];
-    expect(() => computeLayoutV1(validRuns, { quietZoneModules: 1, symbols: invalidSymbols })).toThrowError(
-      expect.objectContaining({ errorId: "invalid-source-attribution" }),
+    expectErrorId(
+      () => computeLayoutV1(validRuns, { quietZoneModules: 1, symbols: invalidSymbols }),
+      "invalid-source-attribution",
     );
   });
 
   it("maps malformed UTF-16 patterns to the operation-specific token error", () => {
     const malformed = String.fromCharCode(0xd800);
     const options = { sourceLabel: "A", sourceIndex: 0, role: "data" as const };
-    expect(() => expandBinaryV1(malformed, options)).toThrowError(
-      expect.objectContaining({ errorId: "invalid-binary-token" }),
-    );
-    expect(() => expandWidthV1(malformed, options)).toThrowError(
-      expect.objectContaining({ errorId: "invalid-width-token" }),
-    );
+    expectErrorId(() => expandBinaryV1(malformed, options), "invalid-binary-token");
+    expectErrorId(() => expandWidthV1(malformed, options), "invalid-width-token");
   });
 });
 
@@ -499,32 +517,22 @@ describe("bounded target corpus loader", () => {
 
   it("enforces the byte ceiling before digest or parsing", () => {
     const oversized = new Uint8Array(MAX_FIXTURE_BYTES + 1);
-    expect(() => loadCorpus(oversized, "not-a-digest")).toThrowError(
-      expect.objectContaining({ errorId: "fixture-size-limit" }),
-    );
+    expectErrorId(() => loadCorpus(oversized, "not-a-digest"), "fixture-size-limit");
   });
 
   it("verifies the raw SHA before decoding or parsing", () => {
-    expect(() => loadCorpus(encode("{"), "not-the-raw-sha")).toThrowError(
-      expect.objectContaining({ errorId: "fixture-sha256-mismatch" }),
-    );
+    expectErrorId(() => loadCorpus(encode("{"), "not-the-raw-sha"), "fixture-sha256-mismatch");
   });
 
   it("rejects duplicate object names before JSON.parse can erase them", () => {
     const duplicate = '{"a":1,"a":2}';
-    expect(() => loadWithOwnDigest(duplicate)).toThrowError(
-      expect.objectContaining({ errorId: "fixture-duplicate-key" }),
-    );
+    expectErrorId(() => loadWithOwnDigest(duplicate), "fixture-duplicate-key");
   });
 
   it("rejects excessive depth, malformed scalars, and invalid structural types", () => {
     const deep = `${"[".repeat(MAX_FIXTURE_DEPTH + 1)}${"]".repeat(MAX_FIXTURE_DEPTH + 1)}`;
-    expect(() => loadWithOwnDigest(deep)).toThrowError(
-      expect.objectContaining({ errorId: "fixture-depth-limit" }),
-    );
-    expect(() => loadWithOwnDigest('"\\ud800"')).toThrowError(
-      expect.objectContaining({ errorId: "fixture-invalid-scalar" }),
-    );
+    expectErrorId(() => loadWithOwnDigest(deep), "fixture-depth-limit");
+    expectErrorId(() => loadWithOwnDigest('"\\ud800"'), "fixture-invalid-scalar");
     const invalidType = JSON.stringify({
       schema_version: 1,
       profile: "barcode-layout-1d-v1",
@@ -532,20 +540,12 @@ describe("bounded target corpus loader", () => {
       error_ids: [],
       cases: {},
     });
-    expect(() => loadWithOwnDigest(invalidType)).toThrowError(
-      expect.objectContaining({ errorId: "fixture-invalid-type" }),
-    );
+    expectErrorId(() => loadWithOwnDigest(invalidType), "fixture-invalid-type");
   });
 
   it("rejects invalid repeat shapes before materialization", () => {
-    expect(() => materializePattern({ repeat: { token: "1", count: -1 } })).toThrowError(
-      expect.objectContaining({ errorId: "fixture-invalid-type" }),
-    );
-    expect(() => materializeRuns({ repeatRuns: { count: 40_980 } })).toThrowError(
-      expect.objectContaining({ errorId: "too-many-runs" }),
-    );
-    expect(() => symbols({ repeatSymbols: { count: 40_980 } })).toThrowError(
-      expect.objectContaining({ errorId: "too-many-symbols" }),
-    );
+    expectErrorId(() => materializePattern({ repeat: { token: "1", count: -1 } }), "fixture-invalid-type");
+    expectErrorId(() => materializeRuns({ repeatRuns: { count: 40_980 } }), "too-many-runs");
+    expectErrorId(() => symbols({ repeatSymbols: { count: 40_980 } }), "too-many-symbols");
   });
 });

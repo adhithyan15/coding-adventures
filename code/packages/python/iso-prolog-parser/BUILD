@@ -1,4 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../symbol-core -e ../logic-core -e ../logic-engine -e ../grammar-tools -e ../graph -e ../directed-graph -e ../state-machine -e ../lexer -e ../parser -e ../prolog-core -e ../prolog-operator-parser -e ../prolog-lexer -e ../prolog-parser -e ../iso-prolog-lexer -e ".[dev]" --quiet
-.venv/bin/python -c "import pathlib, platform; [p.unlink() for p in pathlib.Path('.venv/lib').glob('python*/site-packages/coverage/tracer*.so')] if platform.system() == 'Darwin' else None"
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/symbol-core,python/logic-core,python/logic-engine,python/grammar-tools,python/graph,python/directed-graph,python/state-machine,python/lexer,python/parser,python/prolog-core,python/prolog-operator-parser,python/prolog-lexer,python/prolog-parser,python/iso-prolog-lexer
+PYTHONPATH="src:../test-bootstrap/src:../symbol-core/src:../logic-core/src:../logic-engine/src:../grammar-tools/src:../graph/src:../directed-graph/src:../state-machine/src:../lexer/src:../parser/src:../prolog-core/src:../prolog-operator-parser/src:../prolog-lexer/src:../prolog-parser/src:../iso-prolog-lexer/src" python3 tests/test_iso_prolog_parser.py

@@ -2,6 +2,7 @@
 
 ## Unreleased - 2026-08-26
 
+- Port unit and generated fixture tests off JUnit 5 onto internal `java/test-bootstrap` (`Suite`, `L0Runner`, `Expect`, TAP v14) while preserving JaCoCo coverage verification.
 - Add a generated native consumer for all 18 language-neutral Scytale fixture cases.
 - Align grid cells and key bounds with CR02 Unicode scalar values.
 - Define ragged-ciphertext decryption and remove only trailing U+0020 padding.

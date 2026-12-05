@@ -31,6 +31,6 @@ void main() {
 ## Building and Testing
 
 ```bash
-dart pub get
-dart test
+dart pub get --offline
+dart run test/graph_test.dart
 ```

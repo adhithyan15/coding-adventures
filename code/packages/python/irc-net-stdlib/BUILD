@@ -1,3 +1,2 @@
-uv venv --quiet --no-project --clear
-uv pip install -e ../irc-framing -e ../irc-proto -e ../irc-server -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/test-bootstrap,python/irc-framing,python/irc-proto,python/irc-server
+PYTHONPATH="src:../test-bootstrap/src:../irc-framing/src:../irc-proto/src:../irc-server/src" python3 tests/test_irc_net_stdlib.py

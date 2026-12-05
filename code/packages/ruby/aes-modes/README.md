@@ -46,7 +46,7 @@ pt = CodingAdventures::AesModes.gcm_decrypt(ct, key, nonce, "metadata", tag)
 ## Testing
 
 ```bash
-bundle exec rake test
+ruby -Ilib -I../test_bootstrap/lib -I../aes/lib test/test_aes_modes.rb
 ```
 
 Tests use NIST SP 800-38A vectors (ECB, CBC, CTR) and NIST GCM specification vectors.

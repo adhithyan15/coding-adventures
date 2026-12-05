@@ -1,5 +1,2 @@
-uv venv --quiet --clear
-uv pip install --no-deps -e ../compiler-ir --quiet
-uv pip install --no-deps -e .[dev] --quiet
-uv pip install pytest pytest-cov ruff mypy --quiet
-uv run --no-project python -m pytest tests/ -v
+REM # build-tool: deps=python/compiler-ir
+set PYTHONPATH=src;..\test-bootstrap\src;..\compiler-ir\src&& python tests\test_compiler_source_map.py

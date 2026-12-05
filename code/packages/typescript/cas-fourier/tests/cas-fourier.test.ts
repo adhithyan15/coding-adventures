@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   ADD,
   COS,
@@ -26,7 +26,7 @@ import {
   fourierTransform,
   ifourierHandler,
   ifourierTransform,
-} from "../src/index";
+} from "../src/index.js";
 
 const t = sym("t");
 const omega = sym("omega");

@@ -1,4 +1,3 @@
-uv venv --quiet --clear
-uv pip install pytest ruff --quiet
-uv run --no-project python -m pytest tests/ -v
-uv run --no-project ruff check .
+# build-tool: deps=python/test-bootstrap
+uv run --no-project --with ruff ruff check .
+PYTHONPATH=".:../../../packages/python/test-bootstrap/src" python3 tests/run_tests.py

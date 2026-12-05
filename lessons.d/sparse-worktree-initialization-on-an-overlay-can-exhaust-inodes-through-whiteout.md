@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # Sparse worktree initialization on an overlay can exhaust inodes through whiteouts
 
 - category: Repo policy / workflow reminders

@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
+import { expectThrows } from "./helpers.ts";
 import { CorpusError } from "../src/errors.ts";
 import { Compiler, MAX_DEPTH, MAX_IR_COST, type SubjectCall } from "../src/ir.ts";
 import { parseType, type OpSig } from "../src/values.ts";
@@ -21,7 +22,7 @@ const refuses = (node: unknown, scope: string[] = [], subject: SubjectCall | nul
   try {
     new Compiler(MODELS, subject, OPS).compile(node, scope);
   } catch (error) {
-    expect(error).toBeInstanceOf(CorpusError);
+    expect(error instanceof CorpusError).toBe(true);
     if (code) expect((error as CorpusError).code).toBe(code);
     return;
   }
@@ -67,8 +68,8 @@ describe("literals, variables and structure", () => {
     expect(() => e(["lt", ["var", "a"], ["var", "b"]], 1n, Uint8Array.of(1))).toThrow(/ordering/);
     expect(() => e(["len", ["var", "a"]], 1n, 1n)).toThrow(/byte string/);
     expect(() => e(["not", ["var", "a"]], 1n, 1n)).toThrow(/boolean/);
-    expect(() => e(["if", ["var", "a"], ["lit", 1], ["lit", 2]], 1n, 1n)).toThrow(CorpusError);
-    expect(() => e(["and", ["var", "a"], ["var", "b"]], 1n, true)).toThrow(CorpusError);
+    expectThrows(() => e(["if", ["var", "a"], ["lit", 1], ["lit", 2]], 1n, 1n), CorpusError);
+    expectThrows(() => e(["and", ["var", "a"], ["var", "b"]], 1n, true), CorpusError);
   });
 });
 
@@ -133,7 +134,7 @@ describe("models and the subject hook", () => {
 
   it("refuses a malformed model table", () => {
     const run = (models: Record<string, unknown>): void => {
-      expect(() => new Compiler(models, null, OPS).compile(["model_call", "m", []], [])).toThrow(CorpusError);
+      expectThrows(() => new Compiler(models, null, OPS).compile(["model_call", "m", []], []), CorpusError);
     };
     run({ m: [] });
     run({ m: null });
@@ -172,12 +173,12 @@ describe("work bounds", () => {
     for (let level = 1; level <= 20_000; level += 1) {
       models[`m${level}`] = { params: [], body: ["model_call", `m${level - 1}`, []] };
     }
-    expect(() => new Compiler(models, null, OPS).compile(["model_call", "m20000", []], [])).toThrow(CorpusError);
+    expectThrows(() => new Compiler(models, null, OPS).compile(["model_call", "m20000", []], []), CorpusError);
   });
 
   it("does not treat inherited names as nodes or models", () => {
     refuses(["constructor"]);
     refuses(["toString", ["lit", 1], ["lit", 2]]);
-    expect(() => new Compiler(MODELS, null, OPS).compile(["model_call", "toString", []], [])).toThrow(CorpusError);
+    expectThrows(() => new Compiler(MODELS, null, OPS).compile(["model_call", "toString", []], []), CorpusError);
   });
 });

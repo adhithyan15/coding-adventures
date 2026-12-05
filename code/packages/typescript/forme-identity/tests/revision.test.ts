@@ -2,7 +2,7 @@
  * forme-identity — RevisionId tests
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   REVISION_ALGORITHM,
   REVISION_DIGEST_BYTES,
@@ -22,7 +22,7 @@ describe("computeRevisionId", () => {
     const id = computeRevisionId({});
     const hex = id.slice(REVISION_ALGORITHM.length + 1);
     expect(hex.length).toBe(REVISION_DIGEST_BYTES * 2);
-    expect(hex).toMatch(/^[0-9a-f]+$/);
+    expect(/^[0-9a-f]+$/.test(hex)).toBe(true);
   });
 
   it("equal inputs produce equal ids regardless of object key order", () => {
@@ -48,7 +48,7 @@ describe("computeRevisionId", () => {
     // serialiser or the BLAKE2b configuration.  If this test ever
     // legitimately needs to be updated, that's a kernel-API-version bump.
     const id = computeRevisionId({});
-    expect(id).toMatch(/^blake2b:[0-9a-f]{64}$/);
+    expect(/^blake2b:[0-9a-f]{64}$/.test(id)).toBe(true);
     // Same input must produce the same hash today and forever.
     expect(computeRevisionId({})).toBe(id);
   });

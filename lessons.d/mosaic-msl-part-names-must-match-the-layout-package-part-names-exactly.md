@@ -1,3 +1,7 @@
+---
+category: Mosaic compiler pipeline
+---
+
 # Mosaic .msl part names must match the layout/package part names exactly (silent style drop)
 
 A stylesheet (`.msl`) styles named `part`s; the emitter matches each `part X {...}`

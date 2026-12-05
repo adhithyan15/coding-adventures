@@ -2,7 +2,7 @@
  * index-renderer.test.ts — end-to-end renderIndexPage behaviour.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { renderIndexPage, type IndexItem } from "../src/index.js";
 
 const ITEMS: IndexItem[] = [
@@ -182,9 +182,9 @@ describe("renderIndexPage — URL validation", () => {
     ];
     try {
       renderIndexPage(mixed);
-      expect.fail("expected throw");
+      throw new Error("expected throw");
     } catch (e) {
-      expect((e as Error).message).toMatch(/javascript:/);
+      expect(/javascript:/.test((e as Error).message)).toBe(true);
     }
   });
 });

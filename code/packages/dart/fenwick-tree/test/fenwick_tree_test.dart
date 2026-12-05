@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:coding_adventures_fenwick_tree/coding_adventures_fenwick_tree.dart';
-import 'package:test/test.dart';
+import 'package:coding_adventures_test_bootstrap/test_bootstrap.dart';
 
 // The reference uses only direct indexing and flat loops, with no Fenwick cells,
 // bit operations, cached prefixes or calls back into the implementation.
@@ -36,25 +36,36 @@ Iterable<List<int>> arrays(int length, List<int> alphabet) sync* {
 }
 
 int audit(FenwickTree tree, List<int> values) {
-  expect(tree.size, values.length);
+  expect(tree.size).toBe(values.length);
   var queries = 0;
   for (var index = 0; index <= values.length; index++) {
-    expect(tree.prefixSum(index), flatSum(values, 0, index));
+    expect(tree.prefixSum(index)).toBe(flatSum(values, 0, index));
     queries++;
   }
   for (var left = 1; left <= values.length; left++) {
-    expect(tree.pointQuery(left), values[left - 1]);
+    expect(tree.pointQuery(left)).toBe(values[left - 1]);
     queries++;
     for (var right = left; right <= values.length; right++) {
-      expect(tree.rangeSum(left, right), flatSum(values, left - 1, right));
+      expect(tree.rangeSum(left, right)).toBe(flatSum(values, left - 1, right));
       queries++;
     }
   }
   return queries;
 }
 
-Matcher errorCode(String code) => throwsA(
-    isA<FenwickException>().having((error) => error.code, 'code', code));
+void expectErrorCode(void Function() fn, String code, {String? reason}) {
+  try {
+    fn();
+  } on FenwickException catch (error) {
+    expect(error.code).toBe(code);
+    return;
+  }
+  throw BootstrapAssertionError(
+    reason == null
+        ? 'expected FenwickException($code), none thrown'
+        : '$reason: expected FenwickException($code), none thrown',
+  );
+}
 
 Object? invoke(FenwickTree tree, Map<String, dynamic> op) {
   switch (op['op']) {
@@ -74,175 +85,208 @@ Object? invoke(FenwickTree tree, Map<String, dynamic> op) {
   }
 }
 
-void main() {
-  test(
-      'shared DT06 fixtures compare implementation results and unchanged state',
-      () {
-    final file = File(Platform.environment['FENWICK_FIXTURE'] ??
-        '../../../specs/fixtures/fenwick-tree-v1/cases.json');
-    final document =
-        jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
-    expect(document['version'], 1);
-    final cases = document['cases'] as List<dynamic>;
-    expect(cases.length, 19);
-    for (final raw in cases) {
-      final fixture = raw as Map<String, dynamic>;
-      final values = (fixture['values'] as List<dynamic>).cast<int>();
-      FenwickTree construct() => fixture.containsKey('size')
-          ? FenwickTree(fixture['size'] as int)
-          : FenwickTree.fromList(values);
-      if (fixture.containsKey('constructor_error')) {
-        expect(construct, errorCode(fixture['constructor_error'] as String),
-            reason: fixture['name'] as String);
-        continue;
-      }
-      final tree = construct();
-      var current = List<int>.of(values);
-      audit(tree, current);
-      for (final rawOp in fixture['ops'] as List<dynamic>) {
-        final op = rawOp as Map<String, dynamic>;
-        if (op.containsKey('error')) {
-          expect(() => invoke(tree, op), errorCode(op['error'] as String),
-              reason: fixture['name'] as String);
-          expect(op['after'] ?? current, current);
-        } else {
-          expect(invoke(tree, op), op['result'],
-              reason: fixture['name'] as String);
-          if (op['op'] == 'update') {
-            current = (op['result'] as List<dynamic>).cast<int>();
-          }
+Future<void> main(List<String> args) async {
+  final suite = Suite()
+    ..add('dt06/shared_fixtures_and_unchanged_state', (ctx) {
+      final file = File(
+        Platform.environment['FENWICK_FIXTURE'] ??
+            '../../../specs/fixtures/fenwick-tree-v1/cases.json',
+      );
+      final document =
+          jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+      expect(document['version']).toBe(1);
+      final cases = document['cases'] as List<dynamic>;
+      expect(cases.length).toBe(19);
+      for (final raw in cases) {
+        final fixture = raw as Map<String, dynamic>;
+        final name = fixture['name'] as String;
+        final values = (fixture['values'] as List<dynamic>).cast<int>();
+        FenwickTree construct() => fixture.containsKey('size')
+            ? FenwickTree(fixture['size'] as int)
+            : FenwickTree.fromList(values);
+        if (fixture.containsKey('constructor_error')) {
+          expectErrorCode(
+            construct,
+            fixture['constructor_error'] as String,
+            reason: name,
+          );
+          continue;
         }
+        final tree = construct();
+        var current = List<int>.of(values);
         audit(tree, current);
-      }
-    }
-  });
-
-  test('bounded signed arrays and every one-step update use flat oracle', () {
-    var sourceArrays = 0;
-    var updates = 0;
-    var states = 0;
-    var queries = 0;
-    for (var length = 0; length <= 6; length++) {
-      for (final values in arrays(length, [-1, 0, 1])) {
-        sourceArrays++;
-        queries += audit(FenwickTree.fromList(values), values);
-        states++;
-        for (var index = 1; index <= length; index++) {
-          for (final delta in [-1, 0, 1]) {
-            final tree = FenwickTree.fromList(values);
-            final expected = List<int>.of(values);
-            expected[index - 1] += delta;
-            tree.update(index, delta);
-            queries += audit(tree, expected);
-            states++;
-            updates++;
-          }
-        }
-      }
-    }
-    expect(
-        [sourceArrays, updates, states, queries], [1093, 18045, 19138, 596092]);
-  });
-
-  test('bounded nonnegative arrays use independent linear kth oracle', () {
-    var sourceArrays = 0;
-    var targets = 0;
-    for (var length = 0; length <= 6; length++) {
-      for (final values in arrays(length, [0, 1, 2])) {
-        sourceArrays++;
-        final tree = FenwickTree.fromList(values);
-        final total = flatSum(values, 0, values.length);
-        for (var target = 1; target <= total + 1; target++) {
-          final expected = flatKth(values, target);
-          if (expected == null) {
-            expect(() => tree.findKth(target),
-                errorCode(length == 0 ? 'empty' : 'exceeds_total'));
+        for (final rawOp in fixture['ops'] as List<dynamic>) {
+          final op = rawOp as Map<String, dynamic>;
+          if (op.containsKey('error')) {
+            expectErrorCode(
+              () => invoke(tree, op),
+              op['error'] as String,
+              reason: name,
+            );
+            expect(op['after'] ?? current).toEqual(current);
           } else {
-            expect(tree.findKth(target), expected);
+            expect(invoke(tree, op)).toEqual(op['result']);
+            if (op['op'] == 'update') {
+              current = (op['result'] as List<dynamic>).cast<int>();
+            }
           }
-          targets++;
+          audit(tree, current);
         }
       }
-    }
-    expect([sourceArrays, targets], [1093, 7108]);
-  });
-
-  test('focused lengths 7 8 9 and cumulative updates cross powers of two', () {
-    for (final length in [7, 8, 9]) {
-      final values = List<int>.filled(length, 0);
-      final tree = FenwickTree(length);
-      audit(tree, values);
-      for (var index = 1; index <= length; index++) {
-        for (final delta in [index, -index - 1, 2]) {
-          tree.update(index, delta);
-          values[index - 1] += delta;
-          audit(tree, values);
+      return const Pass();
+    })
+    ..add('oracle/bounded_signed_arrays_and_one_step_updates', (ctx) {
+      var sourceArrays = 0;
+      var updates = 0;
+      var states = 0;
+      var queries = 0;
+      for (var length = 0; length <= 6; length++) {
+        for (final values in arrays(length, [-1, 0, 1])) {
+          sourceArrays++;
+          queries += audit(FenwickTree.fromList(values), values);
+          states++;
+          for (var index = 1; index <= length; index++) {
+            for (final delta in [-1, 0, 1]) {
+              final tree = FenwickTree.fromList(values);
+              final expected = List<int>.of(values);
+              expected[index - 1] += delta;
+              tree.update(index, delta);
+              queries += audit(tree, expected);
+              states++;
+              updates++;
+            }
+          }
         }
       }
-      final total = flatSum(values, 0, length);
-      for (var target = 1; target <= total; target++) {
-        expect(tree.findKth(target), flatKth(values, target));
+      expect([
+        sourceArrays,
+        updates,
+        states,
+        queries,
+      ]).toEqual([1093, 18045, 19138, 596092]);
+      return const Pass();
+    })
+    ..add('oracle/bounded_nonnegative_arrays_kth', (ctx) {
+      var sourceArrays = 0;
+      var targets = 0;
+      for (var length = 0; length <= 6; length++) {
+        for (final values in arrays(length, [0, 1, 2])) {
+          sourceArrays++;
+          final tree = FenwickTree.fromList(values);
+          final total = flatSum(values, 0, values.length);
+          for (var target = 1; target <= total + 1; target++) {
+            final expected = flatKth(values, target);
+            if (expected == null) {
+              expectErrorCode(
+                () => tree.findKth(target),
+                length == 0 ? 'empty' : 'exceeds_total',
+              );
+            } else {
+              expect(tree.findKth(target)).toBe(expected);
+            }
+            targets++;
+          }
+        }
       }
-    }
-  });
+      expect([sourceArrays, targets]).toEqual([1093, 7108]);
+      return const Pass();
+    })
+    ..add('oracle/focused_lengths_and_power_of_two_crossings', (ctx) {
+      for (final length in [7, 8, 9]) {
+        final values = List<int>.filled(length, 0);
+        final tree = FenwickTree(length);
+        audit(tree, values);
+        for (var index = 1; index <= length; index++) {
+          for (final delta in [index, -index - 1, 2]) {
+            tree.update(index, delta);
+            values[index - 1] += delta;
+            audit(tree, values);
+          }
+        }
+        final total = flatSum(values, 0, length);
+        for (var target = 1; target <= total; target++) {
+          expect(tree.findKth(target)).toBe(flatKth(values, target));
+        }
+      }
+      return const Pass();
+    })
+    ..add('bounds/precedence_portable_endpoints_and_atomicity', (ctx) {
+      const limit = FenwickTree.maxMagnitude;
+      expect(const FenwickException('x').toString())
+          .toBe('FenwickException(x)');
+      for (final value in [limit + 1, -limit - 1, -9223372036854775808]) {
+        expectErrorCode(
+          () => FenwickTree.fromList([value]),
+          'out_of_domain',
+        );
+      }
+      expectErrorCode(
+        () => FenwickTree.fromList([limit, -limit]),
+        'out_of_domain',
+      );
+      expectErrorCode(() => FenwickTree(-1), 'negative_size');
+      final tree = FenwickTree.fromList([limit - 1, 0, -1]);
+      final original = [limit - 1, 0, -1];
+      for (final index in [-1, 0, 4]) {
+        expectErrorCode(
+          () => tree.update(index, limit + 1),
+          'index_out_of_range',
+        );
+        expectErrorCode(
+          () => tree.pointQuery(index),
+          'index_out_of_range',
+        );
+        audit(tree, original);
+      }
+      expectErrorCode(() => tree.prefixSum(-1), 'index_out_of_range');
+      expectErrorCode(() => tree.prefixSum(4), 'index_out_of_range');
+      expectErrorCode(() => tree.rangeSum(0, -1), 'invalid_range');
+      expectErrorCode(() => tree.rangeSum(0, 1), 'index_out_of_range');
+      expectErrorCode(() => tree.rangeSum(1, 4), 'index_out_of_range');
+      for (final delta in [
+        1,
+        -1,
+        limit + 1,
+        -limit - 1,
+        -9223372036854775808
+      ]) {
+        expectErrorCode(() => tree.update(2, delta), 'out_of_domain');
+        audit(tree, original);
+      }
+      tree.update(1, -limit);
+      audit(tree, [-1, 0, -1]);
+      tree.update(1, 1);
+      tree.update(3, limit);
+      audit(tree, [0, 0, limit - 1]);
+      expect(tree.findKth(limit - 1)).toBe(3);
+      final negative = FenwickTree.fromList([-limit]);
+      negative.update(1, limit);
+      audit(negative, [0]);
+      final positive = FenwickTree.fromList([limit]);
+      expectErrorCode(() => positive.update(1, 1), 'out_of_domain');
+      audit(positive, [limit]);
+      expect(positive.findKth(limit)).toBe(1);
+      return const Pass();
+    })
+    ..add('kth/negative_frequency_restoration_and_input_ownership', (ctx) {
+      final values = [2, 0, 1];
+      final tree = FenwickTree.fromList(values);
+      values[0] = 999;
+      audit(tree, [2, 0, 1]);
+      tree.update(2, -1);
+      expectErrorCode(() => tree.findKth(1), 'negative_frequency');
+      expectErrorCode(() => tree.findKth(0), 'nonpositive_target');
+      expectErrorCode(() => tree.findKth(3), 'exceeds_total');
+      tree.update(2, 1);
+      expect(tree.findKth(3)).toBe(3);
+      expectErrorCode(() => tree.update(0, -1), 'index_out_of_range');
+      expect(tree.findKth(3)).toBe(3);
+      final empty = FenwickTree(0);
+      expectErrorCode(() => empty.findKth(0), 'empty');
+      expectErrorCode(() => empty.update(1, 0), 'index_out_of_range');
+      expectErrorCode(() => empty.rangeSum(1, 1), 'index_out_of_range');
+      return const Pass();
+    });
 
-  test('bounds precedence portable endpoints and rejection atomicity', () {
-    const limit = FenwickTree.maxMagnitude;
-    expect(const FenwickException('x').toString(), 'FenwickException(x)');
-    for (final value in [limit + 1, -limit - 1, -9223372036854775808]) {
-      expect(() => FenwickTree.fromList([value]), errorCode('out_of_domain'));
-    }
-    expect(() => FenwickTree.fromList([limit, -limit]),
-        errorCode('out_of_domain'));
-    expect(() => FenwickTree(-1), errorCode('negative_size'));
-    final tree = FenwickTree.fromList([limit - 1, 0, -1]);
-    final original = [limit - 1, 0, -1];
-    for (final index in [-1, 0, 4]) {
-      expect(
-          () => tree.update(index, limit + 1), errorCode('index_out_of_range'));
-      expect(() => tree.pointQuery(index), errorCode('index_out_of_range'));
-      audit(tree, original);
-    }
-    expect(() => tree.prefixSum(-1), errorCode('index_out_of_range'));
-    expect(() => tree.prefixSum(4), errorCode('index_out_of_range'));
-    expect(() => tree.rangeSum(0, -1), errorCode('invalid_range'));
-    expect(() => tree.rangeSum(0, 1), errorCode('index_out_of_range'));
-    expect(() => tree.rangeSum(1, 4), errorCode('index_out_of_range'));
-    for (final delta in [1, -1, limit + 1, -limit - 1, -9223372036854775808]) {
-      expect(() => tree.update(2, delta), errorCode('out_of_domain'));
-      audit(tree, original);
-    }
-    tree.update(1, -limit);
-    audit(tree, [-1, 0, -1]);
-    tree.update(1, 1);
-    tree.update(3, limit);
-    audit(tree, [0, 0, limit - 1]);
-    expect(tree.findKth(limit - 1), 3);
-    final negative = FenwickTree.fromList([-limit]);
-    negative.update(1, limit);
-    audit(negative, [0]);
-    final positive = FenwickTree.fromList([limit]);
-    expect(() => positive.update(1, 1), errorCode('out_of_domain'));
-    audit(positive, [limit]);
-    expect(positive.findKth(limit), 1);
-  });
-
-  test('negative frequency tracking restores kth and owns caller input', () {
-    final values = [2, 0, 1];
-    final tree = FenwickTree.fromList(values);
-    values[0] = 999;
-    audit(tree, [2, 0, 1]);
-    tree.update(2, -1);
-    expect(() => tree.findKth(1), errorCode('negative_frequency'));
-    expect(() => tree.findKth(0), errorCode('nonpositive_target'));
-    expect(() => tree.findKth(3), errorCode('exceeds_total'));
-    tree.update(2, 1);
-    expect(tree.findKth(3), 3);
-    expect(() => tree.update(0, -1), errorCode('index_out_of_range'));
-    expect(tree.findKth(3), 3);
-    final empty = FenwickTree(0);
-    expect(() => empty.findKth(0), errorCode('empty'));
-    expect(() => empty.update(1, 0), errorCode('index_out_of_range'));
-    expect(() => empty.rangeSum(1, 1), errorCode('index_out_of_range'));
-  });
+  exitCode = await runMain(suite, args);
 }

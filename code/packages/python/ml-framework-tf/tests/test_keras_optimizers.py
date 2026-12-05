@@ -1,6 +1,7 @@
 """Tests for tf.keras.optimizers — SGD, Adam, RMSprop, AdamW."""
 
 from ml_framework_core import Parameter, Tensor
+
 from ml_framework_tf.keras.optimizers import SGD, Adam, AdamW, Optimizer, RMSprop
 
 
@@ -114,7 +115,7 @@ class TestOptimizerBase:
         opt = Optimizer(learning_rate=0.01)
         w = Parameter(Tensor.from_list([1.0]))
         grad = Tensor.from_list([0.1])
-        import pytest
+        from _harness import raises
 
-        with pytest.raises(NotImplementedError):
+        with raises(NotImplementedError):
             opt.apply_gradients([(grad, w)])

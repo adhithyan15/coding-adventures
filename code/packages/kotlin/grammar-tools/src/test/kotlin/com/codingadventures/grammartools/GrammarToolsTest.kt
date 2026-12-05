@@ -1,263 +1,338 @@
 package com.codingadventures.grammartools
 
-import kotlin.test.*
+import com.codingadventures.testbootstrapkt.l0.BootstrapAssertionError
+import com.codingadventures.testbootstrapkt.l0.FailureIds
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
+import com.codingadventures.testbootstrapkt.l0.expectThrown
+import kotlin.system.exitProcess
+
+fun main(args: Array<String>) {
+    val suite = Suite()
+    val t = GrammarToolsTest()
+
+    add(suite, "tokenGrammar/emptyInput", t::emptyInput)
+    add(suite, "tokenGrammar/simpleRegex", t::simpleRegex)
+    add(suite, "tokenGrammar/simpleLiteral", t::simpleLiteral)
+    add(suite, "tokenGrammar/aliasDefinition", t::aliasDefinition)
+    add(suite, "tokenGrammar/keywordsSection", t::keywordsSection)
+    add(suite, "tokenGrammar/reservedKeywords", t::reservedKeywords)
+    add(suite, "tokenGrammar/skipSection", t::skipSection)
+    add(suite, "tokenGrammar/errorsSection", t::errorsSection)
+    add(suite, "tokenGrammar/modeDirective", t::modeDirective)
+    add(suite, "tokenGrammar/escapesDirective", t::escapesDirective)
+    add(suite, "tokenGrammar/caseSensitiveDirective", t::caseSensitiveDirective)
+    add(suite, "tokenGrammar/magicCommentVersion", t::magicCommentVersion)
+    add(suite, "tokenGrammar/patternGroup", t::patternGroup)
+    add(suite, "tokenGrammar/contextKeywords", t::contextKeywords)
+    add(suite, "tokenGrammar/tokenNames", t::tokenNames)
+    add(suite, "tokenGrammar/effectiveTokenNames", t::effectiveTokenNames)
+    add(suite, "tokenGrammar/unclosedRegex", t::unclosedRegex)
+    add(suite, "tokenGrammar/duplicateGroup", t::duplicateGroup)
+    add(suite, "tokenGrammar/reservedGroupName", t::reservedGroupName)
+
+    add(suite, "tokenValidation/validGrammar", t::validGrammar)
+    add(suite, "tokenValidation/duplicateNameWarning", t::duplicateNameWarning)
+    add(suite, "tokenValidation/invalidRegexWarning", t::invalidRegexWarning)
+    add(suite, "tokenValidation/nonUpperCaseWarning", t::nonUpperCaseWarning)
+    add(suite, "tokenValidation/unknownMode", t::unknownMode)
+
+    add(suite, "parserGrammar/simpleRule", t::simpleRule)
+    add(suite, "parserGrammar/alternation", t::alternation)
+    add(suite, "parserGrammar/sequence", t::sequence)
+    add(suite, "parserGrammar/repetition", t::repetition)
+    add(suite, "parserGrammar/oneOrMore", t::oneOrMore)
+    add(suite, "parserGrammar/optional", t::optional)
+    add(suite, "parserGrammar/literal", t::literal)
+    add(suite, "parserGrammar/positiveLookahead", t::positiveLookahead)
+    add(suite, "parserGrammar/negativeLookahead", t::negativeLookahead)
+    add(suite, "parserGrammar/separatedRepetition", t::separatedRepetition)
+    add(suite, "parserGrammar/ruleReferences", t::ruleReferences)
+    add(suite, "parserGrammar/tokenReferences", t::tokenReferences)
+    add(suite, "parserGrammar/magicVersion", t::magicVersion)
+
+    add(suite, "parserValidation/validParserGrammar", t::validParserGrammar)
+    add(suite, "parserValidation/undefinedRuleRef", t::undefinedRuleRef)
+    add(suite, "parserValidation/undefinedTokenRef", t::undefinedTokenRef)
+    add(suite, "parserValidation/syntheticTokensValid", t::syntheticTokensValid)
+    add(suite, "parserValidation/unreachableRule", t::unreachableRule)
+
+    add(suite, "crossValidation/consistentGrammars", t::consistentGrammars)
+    add(suite, "crossValidation/missingToken", t::missingToken)
+    add(suite, "crossValidation/unusedToken", t::unusedToken)
+
+    exitProcess(L0Runner.runMain(suite, args))
+}
+
+private fun add(suite: Suite, id: String, body: () -> Unit) {
+    suite.add(id) {
+        try {
+            body()
+            Verdict.Pass
+        } catch (e: BootstrapAssertionError) {
+            Verdict.Fail(FailureIds.NOT_DEEP_EQUAL, e.message)
+        }
+    }
+}
 
 class GrammarToolsTest {
 
     // === Token Grammar Parsing ===
 
-    @Test fun emptyInput() {
+    fun emptyInput() {
         val g = parseTokenGrammar("")
-        assertTrue(g.definitions.isEmpty())
+        expect(g.definitions.isEmpty()).toBeTrue()
     }
 
-    @Test fun simpleRegex() {
+    fun simpleRegex() {
         val g = parseTokenGrammar("NUMBER = /[0-9]+/\n")
-        assertEquals(1, g.definitions.size)
-        assertEquals("NUMBER", g.definitions[0].name)
-        assertEquals("[0-9]+", g.definitions[0].pattern)
-        assertTrue(g.definitions[0].isRegex)
+        expect(g.definitions.size).toBe(1)
+        expect(g.definitions[0].name).toBe("NUMBER")
+        expect(g.definitions[0].pattern).toBe("[0-9]+")
+        expect(g.definitions[0].isRegex).toBeTrue()
     }
 
-    @Test fun simpleLiteral() {
+    fun simpleLiteral() {
         val g = parseTokenGrammar("PLUS = \"+\"\n")
-        assertEquals("+", g.definitions[0].pattern)
-        assertFalse(g.definitions[0].isRegex)
+        expect(g.definitions[0].pattern).toBe("+")
+        expect(g.definitions[0].isRegex).toBeFalse()
     }
 
-    @Test fun aliasDefinition() {
+    fun aliasDefinition() {
         val g = parseTokenGrammar("STRING_DQ = /\"[^\"]*\"/ -> STRING\n")
-        assertEquals("STRING", g.definitions[0].alias)
+        expect(g.definitions[0].alias).toBe("STRING")
     }
 
-    @Test fun keywordsSection() {
+    fun keywordsSection() {
         val g = parseTokenGrammar("NAME = /[a-z]+/\nkeywords:\n  if\n  else\n")
-        assertEquals(listOf("if", "else"), g.keywords)
+        expect(g.keywords).toBe(listOf("if", "else"))
     }
 
-    @Test fun reservedKeywords() {
+    fun reservedKeywords() {
         val g = parseTokenGrammar("NAME = /[a-z]+/\nreserved:\n  class\n")
-        assertEquals(listOf("class"), g.reservedKeywords)
+        expect(g.reservedKeywords).toBe(listOf("class"))
     }
 
-    @Test fun skipSection() {
+    fun skipSection() {
         val g = parseTokenGrammar("NAME = /[a-z]+/\nskip:\n  WS = /[ \\t]+/\n")
-        assertEquals(1, g.skipDefinitions.size)
+        expect(g.skipDefinitions.size).toBe(1)
     }
 
-    @Test fun errorsSection() {
+    fun errorsSection() {
         val g = parseTokenGrammar("NAME = /[a-z]+/\nerrors:\n  BAD = /[^\\n]*/\n")
-        assertEquals(1, g.errorDefinitions.size)
+        expect(g.errorDefinitions.size).toBe(1)
     }
 
-    @Test fun modeDirective() {
+    fun modeDirective() {
         val g = parseTokenGrammar("mode: indentation\nNAME = /[a-z]+/\n")
-        assertEquals("indentation", g.mode)
+        expect(g.mode).toBe("indentation")
     }
 
-    @Test fun escapesDirective() {
+    fun escapesDirective() {
         val g = parseTokenGrammar("escapes: none\nSTRING = /\"[^\"]*\"/\n")
-        assertEquals("none", g.escapeMode)
+        expect(g.escapeMode).toBe("none")
     }
 
-    @Test fun caseSensitiveDirective() {
+    fun caseSensitiveDirective() {
         val g = parseTokenGrammar("case_sensitive: false\nNAME = /[a-z]+/\n")
-        assertFalse(g.caseSensitive)
+        expect(g.caseSensitive).toBeFalse()
     }
 
-    @Test fun magicCommentVersion() {
+    fun magicCommentVersion() {
         val g = parseTokenGrammar("# @version 2\nNUMBER = /[0-9]+/\n")
-        assertEquals(2, g.version)
+        expect(g.version).toBe(2)
     }
 
-    @Test fun patternGroup() {
+    fun patternGroup() {
         val g = parseTokenGrammar("OPEN = \"<\"\ngroup tag:\n  ATTR = /[a-z]+/\n")
-        assertTrue("tag" in g.groups)
-        assertEquals(1, g.groups["tag"]!!.definitions.size)
+        expect("tag" in g.groups).toBeTrue()
+        expect(g.groups["tag"]!!.definitions.size).toBe(1)
     }
 
-    @Test fun contextKeywords() {
+    fun contextKeywords() {
         val g = parseTokenGrammar("NAME = /[a-z]+/\ncontext_keywords:\n  async\n")
-        assertEquals(listOf("async"), g.contextKeywords)
+        expect(g.contextKeywords).toBe(listOf("async"))
     }
 
-    @Test fun tokenNames() {
+    fun tokenNames() {
         val g = parseTokenGrammar("NUM = /[0-9]+/\nSTR_DQ = /\".*\"/ -> STR\n")
         val names = g.tokenNames()
-        assertTrue("NUM" in names)
-        assertTrue("STR_DQ" in names)
-        assertTrue("STR" in names)
+        expect("NUM" in names).toBeTrue()
+        expect("STR_DQ" in names).toBeTrue()
+        expect("STR" in names).toBeTrue()
     }
 
-    @Test fun effectiveTokenNames() {
+    fun effectiveTokenNames() {
         val g = parseTokenGrammar("NUM = /[0-9]+/\nSTR_DQ = /\".*\"/ -> STR\n")
         val names = g.effectiveTokenNames()
-        assertTrue("NUM" in names)
-        assertFalse("STR_DQ" in names)
-        assertTrue("STR" in names)
+        expect("NUM" in names).toBeTrue()
+        expect("STR_DQ" in names).toBeFalse()
+        expect("STR" in names).toBeTrue()
     }
 
-    @Test fun unclosedRegex() {
-        assertFailsWith<TokenGrammarError> { parseTokenGrammar("BAD = /unclosed\n") }
+    fun unclosedRegex() {
+        expectThrown { parseTokenGrammar("BAD = /unclosed\n") }.toThrow<TokenGrammarError>()
     }
 
-    @Test fun duplicateGroup() {
-        assertFailsWith<TokenGrammarError> { parseTokenGrammar("group a:\n  X = \"x\"\ngroup a:\n  Y = \"y\"\n") }
+    fun duplicateGroup() {
+        expectThrown { parseTokenGrammar("group a:\n  X = \"x\"\ngroup a:\n  Y = \"y\"\n") }.toThrow<TokenGrammarError>()
     }
 
-    @Test fun reservedGroupName() {
-        assertFailsWith<TokenGrammarError> { parseTokenGrammar("group default:\n  X = \"x\"\n") }
+    fun reservedGroupName() {
+        expectThrown { parseTokenGrammar("group default:\n  X = \"x\"\n") }.toThrow<TokenGrammarError>()
     }
 
     // === Token Grammar Validation ===
 
-    @Test fun validGrammar() {
+    fun validGrammar() {
         val g = parseTokenGrammar("NUMBER = /[0-9]+/\n")
-        assertTrue(validateTokenGrammar(g).isEmpty())
+        expect(validateTokenGrammar(g).isEmpty()).toBeTrue()
     }
 
-    @Test fun duplicateNameWarning() {
+    fun duplicateNameWarning() {
         val g = TokenGrammar(definitions = mutableListOf(
             TokenDefinition("NUM", "[0-9]+", true, 1),
             TokenDefinition("NUM", "[0-9]+", true, 2)
         ))
-        assertTrue(validateTokenGrammar(g).any { "Duplicate" in it })
+        expect(validateTokenGrammar(g).any { "Duplicate" in it }).toBeTrue()
     }
 
-    @Test fun invalidRegexWarning() {
+    fun invalidRegexWarning() {
         val g = TokenGrammar(definitions = mutableListOf(
             TokenDefinition("BAD", "[unclosed", true, 1)
         ))
-        assertTrue(validateTokenGrammar(g).any { "Invalid regex" in it })
+        expect(validateTokenGrammar(g).any { "Invalid regex" in it }).toBeTrue()
     }
 
-    @Test fun nonUpperCaseWarning() {
+    fun nonUpperCaseWarning() {
         val g = TokenGrammar(definitions = mutableListOf(
             TokenDefinition("number", "[0-9]+", true, 1)
         ))
-        assertTrue(validateTokenGrammar(g).any { "UPPER_CASE" in it })
+        expect(validateTokenGrammar(g).any { "UPPER_CASE" in it }).toBeTrue()
     }
 
-    @Test fun unknownMode() {
+    fun unknownMode() {
         val g = TokenGrammar(mode = "bad")
-        assertTrue(validateTokenGrammar(g).any { "Unknown lexer mode" in it })
+        expect(validateTokenGrammar(g).any { "Unknown lexer mode" in it }).toBeTrue()
     }
 
     // === Parser Grammar Parsing ===
 
-    @Test fun simpleRule() {
+    fun simpleRule() {
         val g = parseParserGrammar("program = NUMBER ;")
-        assertEquals(1, g.rules.size)
-        assertEquals("program", g.rules[0].name)
+        expect(g.rules.size).toBe(1)
+        expect(g.rules[0].name).toBe("program")
     }
 
-    @Test fun alternation() {
+    fun alternation() {
         val g = parseParserGrammar("expr = NUMBER | NAME ;")
-        assertIs<Alternation>(g.rules[0].body)
+        expect(g.rules[0].body).toBeInstanceOf<Alternation>()
     }
 
-    @Test fun sequence() {
+    fun sequence() {
         val g = parseParserGrammar("a = NAME EQUALS NUMBER ;")
-        assertIs<Sequence>(g.rules[0].body)
+        expect(g.rules[0].body).toBeInstanceOf<Sequence>()
     }
 
-    @Test fun repetition() {
+    fun repetition() {
         val g = parseParserGrammar("list = { item } ;")
-        assertIs<Repetition>(g.rules[0].body)
+        expect(g.rules[0].body).toBeInstanceOf<Repetition>()
     }
 
-    @Test fun oneOrMore() {
+    fun oneOrMore() {
         val g = parseParserGrammar("list = { item }+ ;")
-        assertIs<OneOrMoreRepetition>(g.rules[0].body)
+        expect(g.rules[0].body).toBeInstanceOf<OneOrMoreRepetition>()
     }
 
-    @Test fun optional() {
+    fun optional() {
         val g = parseParserGrammar("call = NAME [ args ] ;")
-        assertIs<Sequence>(g.rules[0].body)
+        expect(g.rules[0].body).toBeInstanceOf<Sequence>()
     }
 
-    @Test fun literal() {
+    fun literal() {
         val g = parseParserGrammar("op = \"+\" ;")
-        assertIs<Literal>(g.rules[0].body)
-        assertEquals("+", (g.rules[0].body as Literal).value)
+        expect(g.rules[0].body).toBeInstanceOf<Literal>()
+        expect((g.rules[0].body as Literal).value).toBe("+")
     }
 
-    @Test fun positiveLookahead() {
+    fun positiveLookahead() {
         val g = parseParserGrammar("c = &NUMBER item ;")
-        assertIs<Sequence>(g.rules[0].body)
+        expect(g.rules[0].body).toBeInstanceOf<Sequence>()
     }
 
-    @Test fun negativeLookahead() {
+    fun negativeLookahead() {
         val g = parseParserGrammar("c = !NUMBER item ;")
-        assertIs<Sequence>(g.rules[0].body)
+        expect(g.rules[0].body).toBeInstanceOf<Sequence>()
     }
 
-    @Test fun separatedRepetition() {
+    fun separatedRepetition() {
         val g = parseParserGrammar("args = { expr // COMMA } ;")
-        assertIs<SeparatedRepetition>(g.rules[0].body)
+        expect(g.rules[0].body).toBeInstanceOf<SeparatedRepetition>()
     }
 
-    @Test fun ruleReferences() {
+    fun ruleReferences() {
         val g = parseParserGrammar("p = { stmt } ;\nstmt = expr ;")
-        assertTrue("stmt" in g.ruleReferences())
-        assertTrue("expr" in g.ruleReferences())
+        expect("stmt" in g.ruleReferences()).toBeTrue()
+        expect("expr" in g.ruleReferences()).toBeTrue()
     }
 
-    @Test fun tokenReferences() {
+    fun tokenReferences() {
         val g = parseParserGrammar("a = NAME EQUALS NUMBER ;")
-        assertTrue("NAME" in g.tokenReferences())
-        assertTrue("EQUALS" in g.tokenReferences())
+        expect("NAME" in g.tokenReferences()).toBeTrue()
+        expect("EQUALS" in g.tokenReferences()).toBeTrue()
     }
 
-    @Test fun magicVersion() {
+    fun magicVersion() {
         val g = parseParserGrammar("# @version 3\nexpr = NUMBER ;")
-        assertEquals(3, g.version)
+        expect(g.version).toBe(3)
     }
 
     // === Parser Grammar Validation ===
 
-    @Test fun validParserGrammar() {
+    fun validParserGrammar() {
         val g = parseParserGrammar("p = { s } ;\ns = NUMBER ;")
-        assertTrue(validateParserGrammar(g).isEmpty())
+        expect(validateParserGrammar(g).isEmpty()).toBeTrue()
     }
 
-    @Test fun undefinedRuleRef() {
+    fun undefinedRuleRef() {
         val g = parseParserGrammar("p = undef ;")
-        assertTrue(validateParserGrammar(g).any { "Undefined rule" in it })
+        expect(validateParserGrammar(g).any { "Undefined rule" in it }).toBeTrue()
     }
 
-    @Test fun undefinedTokenRef() {
+    fun undefinedTokenRef() {
         val g = parseParserGrammar("p = MISSING ;")
-        assertTrue(validateParserGrammar(g, setOf("NUMBER")).any { "Undefined token" in it })
+        expect(validateParserGrammar(g, setOf("NUMBER")).any { "Undefined token" in it }).toBeTrue()
     }
 
-    @Test fun syntheticTokensValid() {
+    fun syntheticTokensValid() {
         val g = parseParserGrammar("p = NEWLINE EOF ;")
-        assertFalse(validateParserGrammar(g, emptySet()).any { "Undefined token" in it })
+        expect(validateParserGrammar(g, emptySet()).any { "Undefined token" in it }).toBeFalse()
     }
 
-    @Test fun unreachableRule() {
+    fun unreachableRule() {
         val g = parseParserGrammar("start = NUMBER ;\nunused = NAME ;")
-        assertTrue(validateParserGrammar(g).any { "unreachable" in it })
+        expect(validateParserGrammar(g).any { "unreachable" in it }).toBeTrue()
     }
 
     // === Cross Validation ===
 
-    @Test fun consistentGrammars() {
+    fun consistentGrammars() {
         val tg = parseTokenGrammar("NUMBER = /[0-9]+/\nNAME = /[a-z]+/\n")
         val pg = parseParserGrammar("expr = NUMBER | NAME ;")
-        assertTrue(crossValidate(tg, pg).isEmpty())
+        expect(crossValidate(tg, pg).isEmpty()).toBeTrue()
     }
 
-    @Test fun missingToken() {
+    fun missingToken() {
         val tg = parseTokenGrammar("NUMBER = /[0-9]+/\n")
         val pg = parseParserGrammar("expr = NUMBER | MISSING ;")
-        assertTrue(crossValidate(tg, pg).any { "Error:" in it && "MISSING" in it })
+        expect(crossValidate(tg, pg).any { "Error:" in it && "MISSING" in it }).toBeTrue()
     }
 
-    @Test fun unusedToken() {
+    fun unusedToken() {
         val tg = parseTokenGrammar("NUMBER = /[0-9]+/\nUNUSED = \"~\"\n")
         val pg = parseParserGrammar("expr = NUMBER ;")
-        assertTrue(crossValidate(tg, pg).any { "Warning:" in it && "UNUSED" in it })
+        expect(crossValidate(tg, pg).any { "Warning:" in it && "UNUSED" in it }).toBeTrue()
     }
 }

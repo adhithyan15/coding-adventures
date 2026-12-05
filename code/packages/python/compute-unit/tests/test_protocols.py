@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 from parallel_execution_engine import EngineTrace, ExecutionModel
 
 from compute_unit import SMConfig
@@ -117,7 +117,7 @@ class TestWorkItem:
 
     def test_frozen(self) -> None:
         wi = WorkItem(work_id=0)
-        with pytest.raises(AttributeError):
+        with raises(AttributeError):
             wi.work_id = 1  # type: ignore[misc]
 
     def test_dataflow_work_item(self) -> None:
@@ -209,7 +209,7 @@ class TestComputeUnitTrace:
 
     def test_frozen(self) -> None:
         trace = self._make_trace()
-        with pytest.raises(AttributeError):
+        with raises(AttributeError):
             trace.cycle = 99  # type: ignore[misc]
 
 
@@ -244,17 +244,17 @@ class TestSharedMemory:
 
     def test_read_out_of_range(self) -> None:
         smem = SharedMemory(size=64)
-        with pytest.raises(IndexError):
+        with raises(IndexError):
             smem.read(64, thread_id=0)
 
     def test_write_out_of_range(self) -> None:
         smem = SharedMemory(size=64)
-        with pytest.raises(IndexError):
+        with raises(IndexError):
             smem.write(64, 1.0, thread_id=0)
 
     def test_negative_address(self) -> None:
         smem = SharedMemory(size=64)
-        with pytest.raises(IndexError):
+        with raises(IndexError):
             smem.read(-1, thread_id=0)
 
     def test_bank_conflict_detection_no_conflicts(self) -> None:

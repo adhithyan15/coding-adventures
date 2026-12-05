@@ -1,7 +1,6 @@
 """Tests for CMOS logic gates built from transistors."""
 
-import pytest
-
+from _harness import raises
 from transistors.cmos_gates import (
     CMOSAnd,
     CMOSInverter,
@@ -67,9 +66,9 @@ class TestCMOSInverter:
     def test_rejects_invalid_input(self) -> None:
         """evaluate_digital should reject non-binary inputs."""
         inv = CMOSInverter()
-        with pytest.raises((ValueError, TypeError)):
+        with raises((ValueError, TypeError)):
             inv.evaluate_digital(2)
-        with pytest.raises((ValueError, TypeError)):
+        with raises((ValueError, TypeError)):
             inv.evaluate_digital(True)
 
     def test_transistor_count(self) -> None:
@@ -105,7 +104,7 @@ class TestCMOSNand:
 
     def test_rejects_invalid_input(self) -> None:
         nand = CMOSNand()
-        with pytest.raises((ValueError, TypeError)):
+        with raises((ValueError, TypeError)):
             nand.evaluate_digital(2, 0)
 
 
@@ -121,7 +120,7 @@ class TestCMOSNor:
 
     def test_rejects_invalid_input(self) -> None:
         nor = CMOSNor()
-        with pytest.raises((ValueError, TypeError)):
+        with raises((ValueError, TypeError)):
             nor.evaluate_digital(0, 2)
 
 
@@ -137,7 +136,7 @@ class TestCMOSAnd:
 
     def test_rejects_invalid_input(self) -> None:
         and_gate = CMOSAnd()
-        with pytest.raises((ValueError, TypeError)):
+        with raises((ValueError, TypeError)):
             and_gate.evaluate_digital(True, 0)
 
 
@@ -153,7 +152,7 @@ class TestCMOSOr:
 
     def test_rejects_invalid_input(self) -> None:
         or_gate = CMOSOr()
-        with pytest.raises((ValueError, TypeError)):
+        with raises((ValueError, TypeError)):
             or_gate.evaluate_digital(-1, 0)
 
 
@@ -176,5 +175,5 @@ class TestCMOSXor:
 
     def test_rejects_invalid_input(self) -> None:
         xor_gate = CMOSXor()
-        with pytest.raises((ValueError, TypeError)):
+        with raises((ValueError, TypeError)):
             xor_gate.evaluate_digital(0, 2)

@@ -1,0 +1,101 @@
+{
+  "slug": "chief-of-staff",
+  "name": "Chief of Staff",
+  "line": "Systems & Data",
+  "status": "Prototype",
+  "evidence": [
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/chief-of-staff-daemon",
+      "note": "60 tests including a daemon smoke test; the CLI has 43 (cli 22, core 21), read-write-separation 13, the weather end-to-end 13"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/read-write-separation",
+      "note": "the classifier that rejects a manifest that both ingests untrusted input and takes external action"
+    },
+    {
+      "badge": "Cross-language",
+      "path": "code/packages/go/chief-of-staff-channel-crypto",
+      "note": "channel cryptography conformance in 6 languages (Rust, Go, Python, Ruby, TypeScript, Elixir)"
+    }
+  ],
+  "pitch": "A personal-agent daemon built on the assumption that the agent is compromised.",
+  "why": "The common design is one gateway that holds every API key, reads every message and runs all the agent logic, so one compromise is total access. Chief of Staff splits those roles into isolated actors that each hold the least they need. The core is ready: it works end to end and is tested. As a product it is a prototype, because it has one reference pipeline and no attack evaluation yet.",
+  "how": [
+    "The orchestrator verifies signatures and supervises agents, and holds no keys and sees no data. Each agent talks to the world only through its own broker, and channel keys live only in brokers (#17429).",
+    "A rule, enforced before any code runs: no agent may both ingest untrusted input and produce external actuation. A manifest that does both is rejected.",
+    "Agent manifests are signed and include the tools an agent may call. The vault leases secrets and pins them to a destination you name; stdin-only secret input keeps them out of argv.",
+    "OS sandboxes are applied at spawn: seccomp and Landlock on Linux, a pinned Seatbelt shim on macOS, AppContainer on Windows. The sandbox spec separates real boundaries (the OS sandbox and the broker) from checks and ergonomics, which only detect or refuse.",
+    "Written in Rust with unsafe code forbidden. The error paths of the CLI are payload-blind: a rejected argument is never echoed back."
+  ],
+  "demo": {
+    "kind": "none",
+    "href": "",
+    "label": ""
+  },
+  "commands": [
+    {
+      "cmd": "cd code/packages/rust && cargo test --offline -p chief-of-staff-cli -p chief-of-staff-cli-core -p chief-of-staff-daemon -p read-write-separation -p weather-agent-e2e",
+      "expected": "All pass on the commit this page was written against: chief-of-staff-cli 22, chief-of-staff-cli-core 21, chief-of-staff-daemon 58 unit plus 2 smoke, read-write-separation 13, weather-agent-e2e 6 unit plus 7 end-to-end (1 ignored). About 70 seconds after a warm build on macOS. This runs the host-side logic, not the sandboxes on real agent code."
+    }
+  ],
+  "limitations": [
+    "No prompt-injection evaluation. There is no committed experiment showing that a planted instruction in fetched content cannot reach an external action; a fixture suite for that is the next planned item. The read-and-write separation rule is a design property, not a measured result.",
+    "No performance or throughput numbers.",
+    "One reference pipeline (weather and umbrella). That is the only agent flow tested end to end, and live tool turns with a real model were not run for this page.",
+    "The Linux, macOS and Windows sandbox appliers are merged but were not exercised on real agent code for this page, and none has had an independent audit.",
+    "Earlier threat tables overstated what static analysis blocks. The sandbox spec corrected them, so the first layers detect and refuse to sign, rather than prevent.",
+    "It is not a consumer assistant, and the smart-home replacement it hints at is explicitly not done."
+  ],
+  "timeline": [
+    {
+      "pr": 127,
+      "date": "2026-03-22",
+      "note": "D18 specification: a personal AI agent system built from isolated actors."
+    },
+    {
+      "pr": 17171,
+      "date": "2026-10-08",
+      "note": "The per-agent broker, its protocol and the daemon's callback server."
+    },
+    {
+      "pr": 17119,
+      "date": "2026-10-08",
+      "note": "Seccomp and Landlock applier for compiled agents."
+    },
+    {
+      "pr": 17429,
+      "date": "2026-10-13",
+      "note": "The flip: channel keys live only in brokers."
+    },
+    {
+      "pr": 17404,
+      "date": "2026-10-13",
+      "note": "The macOS applier through a pinned Seatbelt shim."
+    },
+    {
+      "pr": 17449,
+      "date": "2026-10-14",
+      "note": "The Windows AppContainer applier."
+    }
+  ],
+  "paths": [
+    "code/specs/D18-chief-of-staff.md",
+    "code/specs/D18S-chief-of-staff-agent-sandbox.md",
+    "code/specs/read-write-separation.md",
+    "code/packages/rust/chief-of-staff-cli",
+    "code/packages/rust/chief-of-staff-daemon",
+    "code/packages/rust/chief-of-staff-agent-broker",
+    "code/packages/rust/chief-of-staff-host",
+    "code/packages/rust/chief-of-staff-linux-sandbox",
+    "code/packages/rust/chief-of-staff-macos-sandbox",
+    "code/packages/rust/chief-of-staff-windows-sandbox",
+    "code/packages/rust/read-write-separation",
+    "code/packages/rust/weather-agent-e2e",
+    "code/packages/go/chief-of-staff-channel-crypto"
+  ],
+  "builtFrom": [],
+  "usedBy": [],
+  "posts": []
+}

@@ -38,7 +38,11 @@ Note on integer literal typing:
 
 from __future__ import annotations
 
-import pytest
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from nib_type_checker import NibType, ScopeChain, Symbol, check
 from nib_type_checker.types import (
@@ -668,7 +672,7 @@ def test_scope_chain_push_pop() -> None:
 def test_scope_chain_pop_global_raises() -> None:
     """Popping the global scope is a programming error."""
     sc = ScopeChain()
-    with pytest.raises(RuntimeError):
+    with _raises(RuntimeError):
         sc.pop()
 
 
@@ -714,3 +718,47 @@ def test_symbol_flags() -> None:
     s_fn = Symbol("f", NibType.U4, is_fn=True, fn_params=[("a", NibType.U4)])
     assert s_fn.is_fn
     assert s_fn.fn_params == [("a", NibType.U4)]
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+) -> Iterator[None]:
+    try:
+        yield
+    except exc_type:
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all nib-type-checker tests into one deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("Test") and isinstance(obj, type):
+            for method_name, member in obj.__dict__.items():
+                if method_name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, m: str = method_name) -> None:
+                        getattr(cls(), m)()
+
+                    suite.add(f"{obj.__name__}.{method_name}", _wrap(_call))
+        elif name.startswith("test_") and callable(obj):
+            suite.add(name, _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))
+

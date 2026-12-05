@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Migrate test suite from Vitest to `@coding-adventures/test-bootstrap` and
+  native `node --test` with `--experimental-transform-types` and
+  `--experimental-test-coverage`.
+
 - Add the small read-only `KindRegistry` and `RegisteredKind` contracts used by
   the plugin host and orchestrator to share immutable extension-kind ancestry.
 - Reconcile the kernel documentation with the shipped FM04/FM05 split: the

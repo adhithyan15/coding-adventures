@@ -12,7 +12,8 @@
  *               handler returning ResponseError, handler throwing, round-trip
  */
 
-import { describe, it, expect, vi } from "vitest";
+import assert from "node:assert/strict";
+import { describe, it, expect, vi } from "@coding-adventures/test-bootstrap";
 import { PassThrough } from "node:stream";
 import {
   ErrorCodes,
@@ -167,26 +168,28 @@ describe("parseMessage", () => {
   });
 
   it("throws InvalidRequest for non-object", () => {
-    expect(() => parseMessage("hello")).toThrow(JsonRpcError);
-    expect(() => parseMessage(42)).toThrow(JsonRpcError);
-    expect(() => parseMessage(null)).toThrow(JsonRpcError);
-    expect(() => parseMessage([1, 2])).toThrow(JsonRpcError);
+    assert.throws(() => parseMessage("hello"), JsonRpcError);
+    assert.throws(() => parseMessage(42), JsonRpcError);
+    assert.throws(() => parseMessage(null), JsonRpcError);
+    assert.throws(() => parseMessage([1, 2]), JsonRpcError);
   });
 
   it("throws InvalidRequest for unrecognised shape", () => {
-    expect(() => parseMessage({ jsonrpc: "2.0" })).toThrow(JsonRpcError);
+    assert.throws(() => parseMessage({ jsonrpc: "2.0" }), JsonRpcError);
   });
 
   it("throws InvalidRequest when id is not string or number for Request", () => {
-    expect(() =>
-      parseMessage({ jsonrpc: "2.0", id: [], method: "ping" }),
-    ).toThrow(JsonRpcError);
+    assert.throws(
+      () => parseMessage({ jsonrpc: "2.0", id: [], method: "ping" }),
+      JsonRpcError,
+    );
   });
 
   it("throws InvalidRequest when error object is malformed", () => {
-    expect(() =>
-      parseMessage({ jsonrpc: "2.0", id: 1, error: "not an object" }),
-    ).toThrow(JsonRpcError);
+    assert.throws(
+      () => parseMessage({ jsonrpc: "2.0", id: 1, error: "not an object" }),
+      JsonRpcError,
+    );
   });
 });
 
@@ -287,18 +290,20 @@ describe("MessageReader", () => {
     const bad = Buffer.from("Content-Length: 5\r\n\r\n{bad}", "utf8");
     const stream = makeReadable([bad]);
     const reader = new MessageReader(stream);
-    await expect(reader.readMessage()).rejects.toMatchObject({
-      code: ErrorCodes.ParseError,
-    });
+    await assert.rejects(
+      reader.readMessage(),
+      (err: unknown) => err instanceof JsonRpcError && err.code === ErrorCodes.ParseError,
+    );
   });
 
   it("throws InvalidRequest on valid JSON that is not a message", async () => {
     const json = JSON.stringify([1, 2, 3]); // JSON array — not a message
     const stream = makeReadable([frame(json)]);
     const reader = new MessageReader(stream);
-    await expect(reader.readMessage()).rejects.toMatchObject({
-      code: ErrorCodes.InvalidRequest,
-    });
+    await assert.rejects(
+      reader.readMessage(),
+      (err: unknown) => err instanceof JsonRpcError && err.code === ErrorCodes.InvalidRequest,
+    );
   });
 
   it("reads a Notification message", async () => {
@@ -415,12 +420,12 @@ describe("Server", () => {
     const input = makeReadable([frame(notifJson)]);
     const { stream: output, output: getOutput } = makeWritable();
 
-    const handlerSpy = vi.fn();
+    const handlerSpy = vi.fn((_params?: unknown): void => undefined);
     const server = new Server(input, output);
     server.onNotification("notify", handlerSpy);
     await server.serve();
 
-    expect(handlerSpy).toHaveBeenCalledWith({ x: 1 });
+    expect(handlerSpy.mock.calls).toEqual([[{ x: 1 }]]);
     expect(getOutput()).toBe(""); // No response written
   });
 

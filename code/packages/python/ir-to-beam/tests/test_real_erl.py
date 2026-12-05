@@ -24,10 +24,10 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import tempfile
 import textwrap
 from pathlib import Path
 
-import pytest
 from beam_bytecode_encoder import encode_beam
 from compiler_ir import (
     IDGenerator,
@@ -44,9 +44,6 @@ from ir_to_beam import BEAMBackendConfig, lower_ir_to_beam
 
 def _has_erl() -> bool:
     return shutil.which("erl") is not None
-
-
-requires_erl = pytest.mark.skipif(not _has_erl(), reason="erl not on PATH")
 
 
 def _label(name: str) -> IrLabel:
@@ -87,13 +84,14 @@ def _drop_and_run(
     )
 
 
-@requires_erl
-def test_identity_returns_42(tmp_path: Path) -> None:
+def test_identity_returns_42() -> None:
     """``identity()`` returns the constant 42.
 
     TW03 Phase 1 convention: the result lands in ``r1``
     (``_REG_HALT_RESULT``) before ``RET``.
     """
+    if not _has_erl():
+        return
     gen = IDGenerator()
     program = IrProgram(entry_label="identity")
     program.add_instruction(IrInstruction(IrOp.LABEL, [_label("identity")], id=-1))
@@ -102,9 +100,10 @@ def test_identity_returns_42(tmp_path: Path) -> None:
     )
     program.add_instruction(IrInstruction(IrOp.RET, [], id=gen.next()))
 
-    result = _drop_and_run(
-        tmp_path, module="answer42", entry="identity", program=program
-    )
+    with tempfile.TemporaryDirectory() as tmp:
+        result = _drop_and_run(
+            Path(tmp), module="answer42", entry="identity", program=program
+        )
     assert result.returncode == 0, (
         f"erl rejected the module:\n  stdout: {result.stdout!r}\n"
         f"  stderr: {result.stderr!r}"
@@ -112,9 +111,10 @@ def test_identity_returns_42(tmp_path: Path) -> None:
     assert result.stdout.strip() == "42"
 
 
-@requires_erl
-def test_add_returns_42(tmp_path: Path) -> None:
+def test_add_returns_42() -> None:
     """``add()`` returns ``17 + 25 = 42`` via gc_bif2."""
+    if not _has_erl():
+        return
     gen = IDGenerator()
     program = IrProgram(entry_label="add")
     program.add_instruction(IrInstruction(IrOp.LABEL, [_label("add")], id=-1))
@@ -129,9 +129,10 @@ def test_add_returns_42(tmp_path: Path) -> None:
     )
     program.add_instruction(IrInstruction(IrOp.RET, [], id=gen.next()))
 
-    result = _drop_and_run(
-        tmp_path, module="adder42", entry="add", program=program
-    )
+    with tempfile.TemporaryDirectory() as tmp:
+        result = _drop_and_run(
+            Path(tmp), module="adder42", entry="add", program=program
+        )
     assert result.returncode == 0, (
         f"erl rejected the module:\n  stdout: {result.stdout!r}\n"
         f"  stderr: {result.stderr!r}"
@@ -139,9 +140,10 @@ def test_add_returns_42(tmp_path: Path) -> None:
     assert result.stdout.strip() == "42"
 
 
-@requires_erl
-def test_multiplication_returns_42(tmp_path: Path) -> None:
+def test_multiplication_returns_42() -> None:
     """``mul()`` returns ``6 * 7 = 42``."""
+    if not _has_erl():
+        return
     gen = IDGenerator()
     program = IrProgram(entry_label="mul")
     program.add_instruction(IrInstruction(IrOp.LABEL, [_label("mul")], id=-1))
@@ -156,15 +158,15 @@ def test_multiplication_returns_42(tmp_path: Path) -> None:
     )
     program.add_instruction(IrInstruction(IrOp.RET, [], id=gen.next()))
 
-    result = _drop_and_run(
-        tmp_path, module="muller42", entry="mul", program=program
-    )
+    with tempfile.TemporaryDirectory() as tmp:
+        result = _drop_and_run(
+            Path(tmp), module="muller42", entry="mul", program=program
+        )
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "42"
 
 
-@requires_erl
-def test_recursive_factorial_returns_120(tmp_path: Path) -> None:
+def test_recursive_factorial_returns_120() -> None:
     """The headline TW03 Phase 1 BEAM test: ``fact(5) → 120`` on real ``erl``.
 
     Hand-built IR mirroring what twig-beam-compiler will eventually
@@ -174,6 +176,8 @@ def test_recursive_factorial_returns_120(tmp_path: Path) -> None:
     - BRANCH_Z + JUMP for the if/else of the base case
     - CMP_EQ + arithmetic across recursive call boundary
     """
+    if not _has_erl():
+        return
     gen = IDGenerator()
     program = IrProgram(entry_label="main")
 
@@ -240,19 +244,21 @@ def test_recursive_factorial_returns_120(tmp_path: Path) -> None:
         arity_overrides={"fact": 1, "main": 0},
     )
     beam = encode_beam(lower_ir_to_beam(program, config))
-    (tmp_path / "rec_fact.beam").write_bytes(beam)
     eval_expr = textwrap.dedent("""
         {module, _} = code:load_file(rec_fact),
         Result = rec_fact:main(),
         io:format("~p~n", [Result]),
         init:stop().
     """).strip()
-    result = subprocess.run(
-        ["erl", "-noshell", "-pa", str(tmp_path), "-eval", eval_expr],
-        capture_output=True,
-        text=True,
-        timeout=15,
-    )
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_path = Path(tmp)
+        (tmp_path / "rec_fact.beam").write_bytes(beam)
+        result = subprocess.run(
+            ["erl", "-noshell", "-pa", str(tmp_path), "-eval", eval_expr],
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "120", (
         f"factorial result mismatch — stdout={result.stdout!r}, "
@@ -260,8 +266,7 @@ def test_recursive_factorial_returns_120(tmp_path: Path) -> None:
     )
 
 
-@requires_erl
-def test_closure_make_adder_returns_42(tmp_path: Path) -> None:
+def test_closure_make_adder_returns_42() -> None:
     """The headline BEAM02 Phase 2 test: ``((make-adder 7) 35) → 42``.
 
     Hand-built IR mirroring what twig-beam-compiler will emit for
@@ -272,6 +277,8 @@ def test_closure_make_adder_returns_42(tmp_path: Path) -> None:
     - ``APPLY_CLOSURE`` lowering → ``erlang:'++'/2`` + ``erlang:apply/3``
     - Captures-first register layout in the lifted lambda body
     """
+    if not _has_erl():
+        return
     gen = IDGenerator()
     program = IrProgram(entry_label="main")
 
@@ -335,19 +342,21 @@ def test_closure_make_adder_returns_42(tmp_path: Path) -> None:
         closure_free_var_counts={"_lambda_0": 1},
     )
     beam = encode_beam(lower_ir_to_beam(program, config))
-    (tmp_path / "closure_adder.beam").write_bytes(beam)
     eval_expr = textwrap.dedent("""
         {module, _} = code:load_file(closure_adder),
         Result = closure_adder:main(),
         io:format("~p~n", [Result]),
         init:stop().
     """).strip()
-    result = subprocess.run(
-        ["erl", "-noshell", "-pa", str(tmp_path), "-eval", eval_expr],
-        capture_output=True,
-        text=True,
-        timeout=15,
-    )
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_path = Path(tmp)
+        (tmp_path / "closure_adder.beam").write_bytes(beam)
+        result = subprocess.run(
+            ["erl", "-noshell", "-pa", str(tmp_path), "-eval", eval_expr],
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
     assert result.returncode == 0, (
         f"erl rejected the closure module:\n  stdout: {result.stdout!r}\n"
         f"  stderr: {result.stderr!r}"
@@ -358,8 +367,7 @@ def test_closure_make_adder_returns_42(tmp_path: Path) -> None:
     )
 
 
-@requires_erl
-def test_heap_list_of_ints_length_returns_3(tmp_path: Path) -> None:
+def test_heap_list_of_ints_length_returns_3() -> None:
     """End-to-end: build the list ``[1, 2, 3]`` via ``MAKE_CONS`` /
     ``LOAD_NIL``, walk it with ``CDR`` + ``IS_NULL``, and return
     the length.  Real ``erl`` must load the module and call
@@ -372,6 +380,8 @@ def test_heap_list_of_ints_length_returns_3(tmp_path: Path) -> None:
       * CDR        → BEAM ``get_tl``
       * BRANCH_NZ on the IS_NULL int result
     """
+    if not _has_erl():
+        return
     gen = IDGenerator()
     program = IrProgram(entry_label="length")
     program.add_instruction(IrInstruction(IrOp.LABEL, [_label("length")], id=-1))
@@ -433,9 +443,10 @@ def test_heap_list_of_ints_length_returns_3(tmp_path: Path) -> None:
     program.add_instruction(IrInstruction(IrOp.LABEL, [_label("end")], id=-1))
     program.add_instruction(IrInstruction(IrOp.RET, [], id=gen.next()))
 
-    result = _drop_and_run(
-        tmp_path, module="heap_length", entry="length", program=program,
-    )
+    with tempfile.TemporaryDirectory() as tmp:
+        result = _drop_and_run(
+            Path(tmp), module="heap_length", entry="length", program=program,
+        )
     assert result.returncode == 0, (
         f"erl rejected the heap module:\n  stdout: {result.stdout!r}\n"
         f"  stderr: {result.stderr!r}"
@@ -446,14 +457,15 @@ def test_heap_list_of_ints_length_returns_3(tmp_path: Path) -> None:
     )
 
 
-@requires_erl
-def test_heap_make_symbol_returns_atom(tmp_path: Path) -> None:
+def test_heap_make_symbol_returns_atom() -> None:
     """``MAKE_SYMBOL`` lowers to a ``move {atom, idx}, ...`` so the
     return value should be the atom ``foo`` when read back.
 
     Real ``erl`` prints atoms unquoted (when they're a valid
     Erlang identifier), so the test asserts the printed value is
     exactly ``foo``."""
+    if not _has_erl():
+        return
     gen = IDGenerator()
     program = IrProgram(entry_label="make_foo")
     program.add_instruction(
@@ -466,9 +478,10 @@ def test_heap_make_symbol_returns_atom(tmp_path: Path) -> None:
     )
     program.add_instruction(IrInstruction(IrOp.RET, [], id=gen.next()))
 
-    result = _drop_and_run(
-        tmp_path, module="heap_sym", entry="make_foo", program=program,
-    )
+    with tempfile.TemporaryDirectory() as tmp:
+        result = _drop_and_run(
+            Path(tmp), module="heap_sym", entry="make_foo", program=program,
+        )
     assert result.returncode == 0, (
         f"erl rejected the symbol module:\n  stdout: {result.stdout!r}\n"
         f"  stderr: {result.stderr!r}"

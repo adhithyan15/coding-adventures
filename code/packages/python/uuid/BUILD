@@ -1,5 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../md5 --quiet
-uv pip install -e ../sha1 --quiet
-uv pip install -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/md5,python/sha1
+PYTHONPATH="src:../test-bootstrap/src:../md5/src:../sha1/src" python3 tests/test_uuid.py

@@ -19,8 +19,6 @@ from line number to "was this line executed" is unambiguous.
 
 from __future__ import annotations
 
-import pytest
-
 from tetrad_runtime import CoveredLine, LineCoverageReport, TetradRuntime
 from tetrad_runtime.coverage import build_report
 

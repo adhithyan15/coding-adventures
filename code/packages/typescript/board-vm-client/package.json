@@ -1,0 +1,25 @@
+{
+  "name": "@coding-adventures/board-vm-client",
+  "version": "0.1.0",
+  "description": "Native TypeScript Board VM protocol and session client",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test tests/*.test.mjs",
+    "test:coverage": "npm run build && node --experimental-test-coverage --test --test-coverage-include='dist/*.js' --test-coverage-lines=80 tests/*.test.mjs"
+  },
+  "license": "MIT",
+  "dependencies": {},
+  "devDependencies": {
+    "@types/node": "^22.19.3",
+    "typescript": "^5.9.3"
+  }
+}

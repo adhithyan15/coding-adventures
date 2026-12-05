@@ -13,8 +13,6 @@ UTF-16 conversion is tricky because:
 
 from __future__ import annotations
 
-import pytest
-
 from ls00 import convert_utf16_offset_to_byte_offset
 
 

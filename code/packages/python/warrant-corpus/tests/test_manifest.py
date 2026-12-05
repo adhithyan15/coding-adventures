@@ -8,7 +8,7 @@ import json
 import os
 import sys
 
-import pytest
+import _harness as pytest
 from helpers import CORPUS_DIR, REGISTRY_PATH, REPO_ROOT
 
 from coding_adventures_warrant_corpus import (
@@ -63,9 +63,14 @@ def test_source_digest_selects_python_sources_only(tmp_path) -> None:
 
 def test_source_tree_refuses_what_it_cannot_account_for(tmp_path, monkeypatch) -> None:
     (tmp_path / "a.py").write_bytes(b"")
-    os.symlink(tmp_path / "a.py", tmp_path / "link.py")
-    with pytest.raises(CorpusError, match="symlink"):
-        read_source_tree(tmp_path)
+    try:
+        os.symlink(tmp_path / "a.py", tmp_path / "link.py")
+    except OSError:
+        if os.name != "nt":
+            raise
+    else:
+        with pytest.raises(CorpusError, match="symlink"):
+            read_source_tree(tmp_path)
     with pytest.raises(CorpusError):
         source_digest(tmp_path / "missing")
 

@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # A learner-visible dictionary link must resolve the exact indexed spelling
 
 A source can index a Punjabi headword with a Unicode compatibility letter even

@@ -1,5 +1,16 @@
-import pytest
+from __future__ import annotations
+
+from collections.abc import Callable
+
 from beam_opcode_metadata import OTP_28_PROFILE
+from coding_adventures_test_bootstrap import (
+    PASS,
+    Ctx,
+    HarnessVerdict,
+    Suite,
+    expect,
+    run_main,
+)
 
 from beam_bytes_decoder import decode_beam_module, parse_beam_container
 from beam_bytes_decoder.decoder import _decode_compact_u
@@ -8,6 +19,17 @@ TAG_U = 0
 TAG_I = 1
 TAG_A = 2
 TAG_X = 3
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _body(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _body
 
 
 def _encode_small(tag: int, value: int) -> bytes:
@@ -114,11 +136,29 @@ def test_decode_compact_u_variants() -> None:
 
 
 def test_invalid_beam_header_raises() -> None:
-    with pytest.raises(ValueError, match="FOR1"):
-        parse_beam_container(b"nope")
+    expect(lambda: parse_beam_container(b"nope")).to_raise(ValueError, "FOR1")
 
 
 def test_missing_required_chunk_raises() -> None:
     empty_beam = b"FOR1" + (4).to_bytes(4, "big") + b"BEAM"
-    with pytest.raises(ValueError, match="AtU8"):
-        decode_beam_module(empty_beam, OTP_28_PROFILE)
+    expect(lambda: decode_beam_module(empty_beam, OTP_28_PROFILE)).to_raise(
+        ValueError, "AtU8"
+    )
+
+
+def build_suite() -> Suite:
+    """Register all beam-bytes-decoder tests on a deterministic TAP v14 Suite."""
+    suite = Suite()
+    for fn in (
+        test_parse_beam_container,
+        test_decode_beam_module,
+        test_decode_compact_u_variants,
+        test_invalid_beam_header_raises,
+        test_missing_required_chunk_raises,
+    ):
+        suite.add(f"beam-bytes-decoder/{fn.__name__}", _wrap(fn))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

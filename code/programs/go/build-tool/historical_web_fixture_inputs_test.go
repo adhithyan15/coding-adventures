@@ -58,6 +58,21 @@ func TestHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) {
 	if selected, err := repositoryInputConsumersForChange([]string{historicalWebVectorsPath}, packages, "rust"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"rust/historical-web": true, "rust/historical-web-twig": true}) {
 		t.Fatalf("Rust-only vector selection = %v, err %v", selected, err)
 	}
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTML2DecimalReferencesPath}, packages, "all"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"python/historical-web": true}) {
+		t.Fatalf("HTML 2.0 decimal-reference selection = %v, err %v; want Python only", selected, err)
+	}
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTML2DecimalReferencesPath}, packages, "python"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"python/historical-web": true}) {
+		t.Fatalf("Python-only HTML 2.0 decimal-reference selection = %v, err %v", selected, err)
+	}
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTML2DecimalReferencesPath}, packages, "go"); err != nil || len(selected) != 0 {
+		t.Fatalf("Go HTML 2.0 decimal-reference selection = %v, err %v; want none", selected, err)
+	}
+	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTML2DecimalReferencesPath}, packages, "rust"); err != nil || len(selected) != 0 {
+		t.Fatalf("Rust HTML 2.0 decimal-reference selection = %v, err %v; want none", selected, err)
+	}
+	if _, err := repositoryInputConsumersForChange([]string{historicalWebHTML2DecimalReferencesPath}, packages[1:], "all"); err == nil {
+		t.Fatal("missing Python HTML 2.0 decimal-reference consumer must fail closed")
+	}
 	if selected, err := repositoryInputConsumersForChange([]string{historicalWebHTML2ParagraphsPath}, packages, "all"); err != nil || !reflect.DeepEqual(selected, map[string]bool{"python/historical-web": true, "go/historical-web": true, "rust/historical-web": true}) {
 		t.Fatalf("HTML 2.0 paragraphs selection = %v, err %v; want Python, Go, and Rust", selected, err)
 	}
@@ -237,6 +252,11 @@ func TestHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) {
 		"code/specs/fixtures/historical-web-html2-lists-v2/vectors.json",
 		"code/specs/fixtures/historical-web-html2-lists-v1/vectors.json/extra",
 		`code\specs\fixtures\historical-web-html2-lists-v1\vectors.json`,
+		historicalWebHTML2DecimalReferencesPath + ".bak",
+		"code/specs/fixtures/historical-web-html2-decimal-references-v1/README.md",
+		"code/specs/fixtures/historical-web-html2-decimal-references-v2/vectors.json",
+		"code/specs/fixtures/historical-web-html2-decimal-references-v1/vectors.json/extra",
+		`code\specs\fixtures\historical-web-html2-decimal-references-v1\vectors.json`,
 		"code/specs/fixtures/historical-web-http10-status-line-v1/README.md",
 		"code/specs/fixtures/historical-web-http10-status-line-v2/vectors.json",
 		"code/specs/fixtures/historical-web-http10-status-line-v1/vectors.json/extra",
@@ -267,8 +287,8 @@ func TestHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) {
 		}
 	}
 
-	wantInputs := []string{historicalWebVectorsPath, historicalWebHTML2ParagraphsPath, historicalWebHTTP10RequestLinePath, historicalWebHTTP10StatusLinePath, historicalWebHTML2ListsPath, historicalWebHTML2DocumentShellPath, historicalWebHTTP10HeaderFieldLinePath, historicalWebHTTP10HeaderBlockPath, historicalWebHTTP10ResponseHeadPath, historicalWebHTTP10ContentLengthPath, historicalWebHTTP10RequestHeadPath}
-	wantKilnInputs := []string{historicalWebHTML2DocumentShellPath, historicalWebHTML2ListsPath, historicalWebHTML2ParagraphsPath, historicalWebHTTP10ContentLengthPath, historicalWebHTTP10HeaderBlockPath, historicalWebHTTP10HeaderFieldLinePath, historicalWebHTTP10RequestHeadPath, historicalWebHTTP10RequestLinePath, historicalWebHTTP10ResponseHeadPath, historicalWebHTTP10StatusLinePath, historicalWebVectorsPath}
+	wantInputs := []string{historicalWebVectorsPath, historicalWebHTML2ParagraphsPath, historicalWebHTTP10RequestLinePath, historicalWebHTTP10StatusLinePath, historicalWebHTML2ListsPath, historicalWebHTML2DocumentShellPath, historicalWebHTML2DecimalReferencesPath, historicalWebHTTP10HeaderFieldLinePath, historicalWebHTTP10HeaderBlockPath, historicalWebHTTP10ResponseHeadPath, historicalWebHTTP10ContentLengthPath, historicalWebHTTP10RequestHeadPath}
+	wantKilnInputs := []string{historicalWebHTML2DecimalReferencesPath, historicalWebHTML2DocumentShellPath, historicalWebHTML2ListsPath, historicalWebHTML2ParagraphsPath, historicalWebHTTP10ContentLengthPath, historicalWebHTTP10HeaderBlockPath, historicalWebHTTP10HeaderFieldLinePath, historicalWebHTTP10RequestHeadPath, historicalWebHTTP10RequestLinePath, historicalWebHTTP10ResponseHeadPath, historicalWebHTTP10StatusLinePath, historicalWebVectorsPath}
 	if got := repositoryInputsForPackage("python/historical-web"); !reflect.DeepEqual(got, wantInputs) {
 		t.Fatalf("fallback hash inputs = %v; want %v", got, wantInputs)
 	}
@@ -361,6 +381,13 @@ func TestHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(requestHeadVector, []byte("initial HTTP/1.0 request head\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	decimalReferencesVector := filepath.Join(root, filepath.FromSlash(historicalWebHTML2DecimalReferencesPath))
+	if err := os.MkdirAll(filepath.Dir(decimalReferencesVector), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(decimalReferencesVector, []byte("initial HTML 2.0 decimal references\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	pkg := discovery.Package{Name: "python/historical-web", Language: "python", Path: packageRoot}
@@ -475,6 +502,20 @@ func TestHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) {
 	}
 	if before == after {
 		t.Fatal("editing HTTP/1.0 request-head vectors.json did not change the package hash")
+	}
+	before, err = hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(decimalReferencesVector, []byte("changed HTML 2.0 decimal references\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	after, err = hasher.HashPackageWithRepositoryInputs(pkg, root, inputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before == after {
+		t.Fatal("editing HWEB-42 decimal-reference vectors.json did not change the Python package hash")
 	}
 
 	rustPackageRoot := filepath.Join(root, "code", "packages", "rust", "historical-web")

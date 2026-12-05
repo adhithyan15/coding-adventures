@@ -1,3 +1,7 @@
+---
+category: Python
+---
+
 # `assert old in s` is not enough for a scripted replace — assert it is UNIQUE (human-language-data)
 
 A Python patch script filled placeholder pins with real numbers. It guarded every

@@ -235,7 +235,9 @@ func TestGameInputFrameV1SelectsRustAndTypeScriptConsumers(t *testing.T) {
 		{Name: "rust/fixed-point", Language: "rust"},
 		{Name: "rust/ca-assurance-report", Language: "rust"},
 		{Name: "rust/warrant-ir", Language: "rust"},
+		{Name: "python/warrant-oracle", Language: "python"},
 		{Name: "typescript/game-input-frame", Language: "typescript"},
+		{Name: "typescript/board-vm-client", Language: "typescript"},
 	}
 	for _, changed := range typescriptGameInputFrameInputs {
 		selected, err := repositoryInputConsumersForChange([]string{changed}, packages, "all")
@@ -243,7 +245,11 @@ func TestGameInputFrameV1SelectsRustAndTypeScriptConsumers(t *testing.T) {
 			t.Fatalf("%s selected %v, err %v; want TypeScript GAME frame", changed, selected, err)
 		}
 		tsSelected, err := repositoryInputConsumersForChange([]string{changed}, packages, "typescript")
-		if err != nil || !reflect.DeepEqual(tsSelected, map[string]bool{"typescript/game-input-frame": true}) {
+		wantTypeScript := map[string]bool{"typescript/game-input-frame": true}
+		if changed == boardVMTypeScriptBaseConfigPath {
+			wantTypeScript["typescript/board-vm-client"] = true
+		}
+		if err != nil || !reflect.DeepEqual(tsSelected, wantTypeScript) {
 			t.Fatalf("typescript-only %s selected %v, err %v", changed, tsSelected, err)
 		}
 	}
@@ -650,8 +656,23 @@ func TestIsTestBootstrapInput(t *testing.T) {
 
 func TestTestBootstrapCorpusSelectsTheHarness(t *testing.T) {
 	packages := []discovery.Package{
+		{Name: "go/test-bootstrap", Language: "go"},
 		{Name: "rust/test-bootstrap", Language: "rust"},
 		{Name: "dart/test-bootstrap", Language: "dart"},
+		{Name: "java/test-bootstrap", Language: "java"},
+		{Name: "swift/test-bootstrap", Language: "swift"},
+		{Name: "elixir/test_bootstrap", Language: "elixir"},
+		{Name: "haskell/test-bootstrap", Language: "haskell"},
+		{Name: "perl/test-bootstrap", Language: "perl"},
+		{Name: "ruby/test_bootstrap", Language: "ruby"},
+		{Name: "python/test-bootstrap", Language: "python"},
+		{Name: "lua/test_bootstrap", Language: "lua"},
+		{Name: "kotlin/test-bootstrap", Language: "kotlin"},
+		{Name: "csharp/test-bootstrap", Language: "csharp"},
+		{Name: "c/test-bootstrap", Language: "c"},
+		{Name: "cpp/test-bootstrap", Language: "cpp"},
+		{Name: "fsharp/test-bootstrap", Language: "fsharp"},
+		{Name: "ocaml/test-bootstrap", Language: "ocaml"},
 		{Name: "rust/ct-compare", Language: "rust"},
 	}
 	corpus := []string{"code/specs/fixtures/test-bootstrap-v1/cases.tfv"}
@@ -659,11 +680,95 @@ func TestTestBootstrapCorpusSelectsTheHarness(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := map[string]bool{"rust/test-bootstrap": true, "dart/test-bootstrap": true}; !reflect.DeepEqual(got, want) {
+	if want := map[string]bool{"go/test-bootstrap": true, "rust/test-bootstrap": true, "dart/test-bootstrap": true, "java/test-bootstrap": true, "swift/test-bootstrap": true, "elixir/test_bootstrap": true, "haskell/test-bootstrap": true, "perl/test-bootstrap": true, "ruby/test_bootstrap": true, "python/test-bootstrap": true, "lua/test_bootstrap": true, "kotlin/test-bootstrap": true, "csharp/test-bootstrap": true, "c/test-bootstrap": true, "cpp/test-bootstrap": true, "fsharp/test-bootstrap": true, "ocaml/test-bootstrap": true}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
-	if _, err := repositoryInputConsumersForChange(corpus, packages[1:], "all"); err == nil {
+	gotJava, err := repositoryInputConsumersForChange(corpus, packages, "java")
+	if err != nil || !reflect.DeepEqual(gotJava, map[string]bool{"java/test-bootstrap": true}) {
+		t.Fatalf("java filter: got %v, err %v", gotJava, err)
+	}
+	gotElixir, err := repositoryInputConsumersForChange(corpus, packages, "elixir")
+	if err != nil || !reflect.DeepEqual(gotElixir, map[string]bool{"elixir/test_bootstrap": true}) {
+		t.Fatalf("elixir filter: got %v, err %v", gotElixir, err)
+	}
+	gotSwift, err := repositoryInputConsumersForChange(corpus, packages, "swift")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wantSwift := map[string]bool{"swift/test-bootstrap": true}; !reflect.DeepEqual(gotSwift, wantSwift) {
+		t.Fatalf("swift filter: got %v, want %v", gotSwift, wantSwift)
+	}
+	gotHaskell, err := repositoryInputConsumersForChange(corpus, packages, "haskell")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wantHaskell := map[string]bool{"haskell/test-bootstrap": true}; !reflect.DeepEqual(gotHaskell, wantHaskell) {
+		t.Fatalf("haskell filter: got %v, want %v", gotHaskell, wantHaskell)
+	}
+	gotGo, err := repositoryInputConsumersForChange(corpus, packages, "go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wantGo := map[string]bool{"go/test-bootstrap": true}; !reflect.DeepEqual(gotGo, wantGo) {
+		t.Fatalf("go filter: got %v, want %v", gotGo, wantGo)
+	}
+	if _, err := repositoryInputConsumersForChange(corpus, packages[1:], "go"); err == nil {
+		t.Fatal("a corpus change with go/test-bootstrap missing must fail closed")
+	}
+	gotPython, err := repositoryInputConsumersForChange(corpus, packages, "python")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wantPython := map[string]bool{"python/test-bootstrap": true}; !reflect.DeepEqual(gotPython, wantPython) {
+		t.Fatalf("python filter: got %v, want %v", gotPython, wantPython)
+	}
+	gotOcaml, err := repositoryInputConsumersForChange(corpus, packages, "ocaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wantOcaml := map[string]bool{"ocaml/test-bootstrap": true}; !reflect.DeepEqual(gotOcaml, wantOcaml) {
+		t.Fatalf("ocaml filter: got %v, want %v", gotOcaml, wantOcaml)
+	}
+	gotKotlin, err := repositoryInputConsumersForChange(corpus, packages, "kotlin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wantKotlin := map[string]bool{"kotlin/test-bootstrap": true}; !reflect.DeepEqual(gotKotlin, wantKotlin) {
+		t.Fatalf("kotlin filter: got %v, want %v", gotKotlin, wantKotlin)
+	}
+	gotFsharp, err := repositoryInputConsumersForChange(corpus, packages, "fsharp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wantFsharp := map[string]bool{"fsharp/test-bootstrap": true}; !reflect.DeepEqual(gotFsharp, wantFsharp) {
+		t.Fatalf("fsharp filter: got %v, want %v", gotFsharp, wantFsharp)
+	}
+	if _, err := repositoryInputConsumersForChange(corpus, packages[17:], "all"); err == nil {
 		t.Fatal("a corpus change with the harness missing must fail closed")
+	}
+	if _, err := repositoryInputConsumersForChange(corpus, packages[:1], "all"); err == nil {
+		t.Fatal("a corpus change with csharp/test-bootstrap missing must fail closed")
+	}
+	var withoutFsharp []discovery.Package
+	for _, pkg := range packages {
+		if pkg.Name != "fsharp/test-bootstrap" {
+			withoutFsharp = append(withoutFsharp, pkg)
+		}
+	}
+	if _, err := repositoryInputConsumersForChange(corpus, withoutFsharp, "fsharp"); err == nil {
+		t.Fatal("a corpus change with fsharp/test-bootstrap missing must fail closed")
+	}
+	if got, err := repositoryInputConsumersForChange(corpus, packages, "lua"); err != nil || !reflect.DeepEqual(got, map[string]bool{"lua/test_bootstrap": true}) {
+		t.Fatalf("lua-only filter got %v, err %v", got, err)
+	}
+	var withoutLua []discovery.Package
+	for _, pkg := range packages {
+		if pkg.Name != "lua/test_bootstrap" {
+			withoutLua = append(withoutLua, pkg)
+		}
+	}
+	if _, err := repositoryInputConsumersForChange(corpus, withoutLua, "lua"); err == nil {
+		t.Fatal("a corpus change with lua/test_bootstrap missing must fail closed")
 	}
 }
 
@@ -4519,5 +4624,98 @@ func TestPythonVirtualIOFixtureRoutesExactInputsAndBuildOnlyMachineEdge(t *testi
 	after, err := hasher.HashPackageWithRepositoryInputs(pkg, hashRoot, inputs)
 	if err != nil || before != after {
 		t.Errorf("HOS03 profile changed Python VIO hash: before %s after %s err %v", before, after, err)
+	}
+}
+
+func TestPythonOpenFileDescriptionFixtureRoutesExactInputs(t *testing.T) {
+	const packageName = "python/open-file-description"
+	inputs := []string{openFileDescriptionFixturePath, openFileDescriptionPythonReplayPath}
+	if got := repositoryInputsForPackage(packageName); !reflect.DeepEqual(got, inputs) {
+		t.Fatalf("Python OFD repository inputs = %v, want %v", got, inputs)
+	}
+	exported := repositoryInputsByPackage()[packageName]
+	if exported == nil || !reflect.DeepEqual(exported.paths, inputs) || len(exported.globs) != 0 || exported.unknown {
+		t.Fatalf("Python OFD Kiln inputs = %#v, want exact files %v", exported, inputs)
+	}
+	packages := []discovery.Package{
+		{Name: packageName, Language: "python"},
+		{Name: "python/virtual-io-profiles", Language: "python"},
+		{Name: "go/os-architecture-simulator", Language: "go"},
+	}
+	for _, changed := range inputs {
+		for language, want := range map[string]map[string]bool{
+			"all":    {packageName: true},
+			"python": {packageName: true},
+			"go":     {},
+		} {
+			got, err := repositoryInputConsumersForChange([]string{changed}, packages, language)
+			if err != nil || len(got) != len(want) || (len(want) != 0 && !reflect.DeepEqual(got, want)) {
+				t.Errorf("%s under %s selected %v, err %v; want %v", changed, language, got, err, want)
+			}
+		}
+	}
+	for _, unrelated := range []string{
+		"code/specs/fixtures/open-file-description-v1",
+		"code/specs/fixtures/open-file-description-v1/README.md",
+		"code/specs/fixtures/open-file-description-v1/schema.json",
+		openFileDescriptionFixturePath + ".bak",
+		openFileDescriptionPythonReplayPath + ".bak",
+	} {
+		if isPythonOpenFileDescriptionFixtureInput(unrelated) {
+			t.Errorf("Python OFD selector accepted lookalike %q", unrelated)
+		}
+		if got, err := repositoryInputConsumersForChange([]string{unrelated}, packages, "all"); err != nil || len(got) != 0 {
+			t.Errorf("lookalike %q selected %v, err %v; want none", unrelated, got, err)
+		}
+	}
+	if got, err := repositoryInputConsumersForChange([]string{openFileDescriptionFixturePath, "docs/renamed-descriptors.json"}, packages, "all"); err != nil || !reflect.DeepEqual(got, map[string]bool{packageName: true}) {
+		t.Errorf("fixture rename-away selected %v, err %v; want only %s", got, err, packageName)
+	}
+	if got, err := repositoryInputConsumersForChange([]string{"docs/renamed-descriptors.json"}, packages, "all"); err != nil || len(got) != 0 {
+		t.Errorf("renamed path selected %v, err %v; want none", got, err)
+	}
+	if got := repositoryInputsForPackage("python/virtual-io-profiles"); !reflect.DeepEqual(got, []string{virtualIOFixturePath, virtualIOPythonReplayPath}) {
+		t.Errorf("existing Python VIO inputs changed: %v", got)
+	}
+	if got := repositoryInputsForPackage("go/os-architecture-simulator"); !reflect.DeepEqual(got, []string{
+		osArchitectureProfilesPath, osArchitectureGoConformancePath, virtualIOFixturePath, virtualIOGoReplayPath,
+	}) {
+		t.Errorf("existing Go OS architecture/VIO inputs changed: %v", got)
+	}
+	physical, err := discovery.DiscoverPackages(filepath.Join("..", "..", "..", "..", "code", "packages", "python"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var consumer *discovery.Package
+	for i := range physical {
+		if physical[i].Name == packageName {
+			consumer = &physical[i]
+			break
+		}
+	}
+	if consumer == nil {
+		t.Fatalf("physical package %s was not discovered", packageName)
+	}
+	for _, platform := range []string{"linux", "windows"} {
+		front := discovery.GetBuildFileForPlatform(consumer.Path, platform)
+		content, err := os.ReadFile(front)
+		if err != nil {
+			t.Fatalf("read %s build front: %v", platform, err)
+		}
+		if !strings.Contains(strings.ReplaceAll(string(content), "\\", "/"), "test-adapters/python/replay.py") {
+			t.Errorf("%s BUILD does not run the external HOS04b adapter", platform)
+		}
+	}
+	root, err := filepath.Abs(filepath.Join("..", "..", "..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(openFileDescriptionFixturePath)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(fixture)
+	if got, want := hex.EncodeToString(sum[:]), "1e8492d9d3ed374d4d29b70b03f30ee40bc02d618f0381e098fd336d015126cb"; got != want {
+		t.Errorf("HOS04b descriptor fixture SHA-256 = %s, want %s", got, want)
 	}
 }

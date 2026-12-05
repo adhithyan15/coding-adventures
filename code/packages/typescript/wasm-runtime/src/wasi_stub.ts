@@ -228,18 +228,17 @@ export class SystemRandom implements WasiRandom {
   fillBytes(buf: Uint8Array): void {
     if (
       typeof process !== "undefined" &&
-      process.versions?.node !== undefined
+      process.versions?.node !== undefined &&
+      typeof process.getBuiltinModule === "function"
     ) {
-      // Node.js: use the built-in crypto module's synchronous fill.
-      // We use dynamic import to avoid a hard dependency at module load time —
-      // this lets the same module load in browsers without a bundler shim.
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const { randomFillSync } = require("crypto") as {
+      // Node.js: load node:crypto synchronously without CommonJS `require` or
+      // a top-level import so the module still loads in browsers without a shim.
+      const nodeCrypto = process.getBuiltinModule("node:crypto") as {
         randomFillSync: (buf: Uint8Array) => void;
       };
-      randomFillSync(buf);
+      nodeCrypto.randomFillSync(buf);
     } else {
-      // Browser: use the standard Web Crypto API.
+      // Browser (or runtimes without getBuiltinModule): use the standard Web Crypto API.
       globalThis.crypto.getRandomValues(buf);
     }
   }

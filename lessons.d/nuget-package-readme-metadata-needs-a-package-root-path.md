@@ -1,3 +1,7 @@
+---
+category: C#
+---
+
 # NuGet package readme metadata needs a package-root path
 
 ### The symptom

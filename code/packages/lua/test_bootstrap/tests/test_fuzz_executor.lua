@@ -620,7 +620,7 @@ describe("rewriting the engine through require (round 2)", function()
         keep[i] = coroutine.create(function() coroutine.yield() end)
         coroutine.resume(keep[i])
       end
-    end, "x", { instruction_budget = 100000000 })
+    end, "x", { instruction_budget = 100000000, mem_budget = 64 << 20 })
     assert.are.equal("crash", out.kind)
     assert.are.equal(Executor.TOO_MANY, out.crash_kind)
     assert.is_false(out.escaped)

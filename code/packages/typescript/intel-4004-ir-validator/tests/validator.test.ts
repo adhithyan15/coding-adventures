@@ -1,5 +1,5 @@
 import { IrOp, IrProgram, imm, lbl, reg } from "@coding-adventures/compiler-ir";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 
 import { IrValidator } from "../src/index.js";
 

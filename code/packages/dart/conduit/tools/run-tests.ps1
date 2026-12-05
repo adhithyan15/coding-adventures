@@ -121,14 +121,24 @@ try {
         exit $rc
     }
 
-    Write-Host '==> Running dart test'
-    $testArgs = @('test', '--reporter=expanded', 'test/conduit_test.dart')
-    $rc = Invoke-Native { & dart @testArgs }
+    Write-Host '==> Running dart analyze'
+    $analyzeArgs = @('analyze', '--fatal-infos')
+    $rc = Invoke-Native { & dart @analyzeArgs }
     if ($rc -ne 0) {
-        Write-Host "==> dart test FAILED with exit code $(Format-ExitCode $rc)"
+        Write-Host "==> dart analyze FAILED with exit code $(Format-ExitCode $rc)"
         exit $rc
     }
-    Write-Host '==> dart test passed'
+
+    foreach ($testFile in @('test/conduit_test.dart', 'test/standalone_test.dart')) {
+        Write-Host "==> Running $testFile"
+        $testArgs = @('run', $testFile)
+        $rc = Invoke-Native { & dart @testArgs }
+        if ($rc -ne 0) {
+            Write-Host "==> $testFile FAILED with exit code $(Format-ExitCode $rc)"
+            exit $rc
+        }
+    }
+    Write-Host '==> Dart tests passed'
     exit 0
 }
 catch {

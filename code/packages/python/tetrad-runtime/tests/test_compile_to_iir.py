@@ -8,10 +8,9 @@ diagnosable separately from regressions in vm-core.
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 from interpreter_ir import IIRFunction, IIRModule
 from interpreter_ir.function import FunctionTypeStatus
-
 from tetrad_runtime import code_object_to_iir, compile_to_iir
 
 # ---------------------------------------------------------------------------
@@ -155,7 +154,6 @@ def test_call_marshals_args_through_named_register_slots() -> None:
 def test_translate_existing_code_object() -> None:
     """``code_object_to_iir`` should accept a pre-built CodeObject too."""
     from tetrad_compiler import compile_program
-
     from tetrad_runtime.iir_translator import ENTRY_FN_NAME
     code = compile_program("fn main() -> u8 { return 42; }")
     module = code_object_to_iir(code, module_name="explicit-name")
@@ -171,7 +169,7 @@ def test_unknown_opcode_raises() -> None:
         params=[],
         instructions=[Instruction(0xCD, [])],
     )
-    with pytest.raises(ValueError, match=r"no IIR translation"):
+    with raises(ValueError, match=r"no IIR translation"):
         code_object_to_iir(bad_code)
 
 

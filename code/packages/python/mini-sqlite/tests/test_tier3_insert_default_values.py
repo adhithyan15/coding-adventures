@@ -83,13 +83,12 @@ class TestNotNullWithoutDefault:
     """A NOT NULL column without a DEFAULT must still violate."""
 
     def test_not_null_violation(self) -> None:
-        import pytest
-
+        from _harness import raises
         from mini_sqlite import errors as mini_errors
 
         mini = mini_sqlite.connect(":memory:")
         mini.execute(
             "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT NOT NULL)"
         )
-        with pytest.raises(mini_errors.IntegrityError):
+        with raises(mini_errors.IntegrityError):
             mini.execute("INSERT INTO t DEFAULT VALUES")

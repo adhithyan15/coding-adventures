@@ -13,7 +13,33 @@
  *   - missing-date warning is emitted
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
+
+function expectMatchObject(actual: unknown, expected: Record<string, unknown>): void {
+  expect(typeof actual === "object" && actual !== null).toBe(true);
+  const record = actual as Record<string, unknown>;
+  for (const [key, value] of Object.entries(expected)) {
+    if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+      expectMatchObject(record[key], value as Record<string, unknown>);
+    } else {
+      expect(record[key]).toEqual(value);
+    }
+  }
+}
+
+async function expectRejectsIncludes(promise: Promise<unknown>, substring: string): Promise<void> {
+  let caught: unknown;
+  let rejected = false;
+  try {
+    await promise;
+  } catch (err) {
+    rejected = true;
+    caught = err;
+  }
+  expect(rejected).toBe(true);
+  const msg = caught instanceof Error ? caught.message : String(caught);
+  expect(msg.includes(substring)).toBe(true);
+}
 import { Kinds, streamOf, type ContentNode } from "@coding-adventures/forme-types";
 import {
   createCancellationTokenSource,
@@ -116,7 +142,7 @@ describe("collectChronological — stage shape", () => {
   });
 
   it("has a configSchema with all 3 optional fields", () => {
-    expect(collectChronological.configSchema).toMatchObject({
+    expectMatchObject(collectChronological.configSchema, {
       type: "object",
       properties: {
         name:          { type: "string" },
@@ -205,7 +231,7 @@ describe("collectChronological — edge cases", () => {
       ctx,
     );
     expect(warnings.length).toBe(2);
-    expect(warnings[0]).toMatch(/missing date/i);
+    expect(/missing date/i.test(warnings[0]!)).toBe(true);
   });
 
   it("explicit slug frontmatter changes overlay metadata, not the canonical route", async () => {
@@ -236,7 +262,8 @@ describe("collectChronological — edge cases", () => {
       date: "2026-01-01",
       route: null,
     });
-    await expect(runCollect([node])).rejects.toThrow(
+    await expectRejectsIncludes(
+      runCollect([node]),
       `forme-collect-chronological: ContentNode ${node.identity} (posts/unrouted.md) has no route; add forme-router upstream`,
     );
   });

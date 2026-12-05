@@ -7,9 +7,9 @@ instruction encodings (which are covered by test_encoder.py).
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 
-from intel_4004_assembler import assemble, Intel4004Assembler, AssemblerError
+from intel_4004_assembler import AssemblerError, Intel4004Assembler, assemble
 
 
 class TestSimplePrograms:
@@ -221,24 +221,24 @@ class TestErrorCases:
     """Assembly must raise AssemblerError for bad input."""
 
     def test_undefined_label(self) -> None:
-        with pytest.raises(AssemblerError, match="Undefined label"):
+        with raises(AssemblerError, match="Undefined label"):
             assemble("    JUN ghost_label")
 
     def test_unknown_mnemonic(self) -> None:
-        with pytest.raises(AssemblerError, match="Unknown mnemonic"):
+        with raises(AssemblerError, match="Unknown mnemonic"):
             assemble("    FOOBAR")
 
     def test_ldm_out_of_range(self) -> None:
-        with pytest.raises(AssemblerError, match="out of range"):
+        with raises(AssemblerError, match="out of range"):
             assemble("    LDM 16")
 
     def test_jcn_bad_condition(self) -> None:
-        with pytest.raises(AssemblerError, match="out of range"):
+        with raises(AssemblerError, match="out of range"):
             assemble("    JCN 16, 0x00")
 
     def test_org_address_too_large(self) -> None:
         """ORG with address > 0xFFF (12-bit limit) raises AssemblerError."""
-        with pytest.raises(AssemblerError, match="exceeds Intel 4004"):
+        with raises(AssemblerError, match="exceeds Intel 4004"):
             assemble("    ORG 0x1000\n    NOP")
 
     def test_org_address_at_limit(self) -> None:
@@ -263,7 +263,7 @@ class TestReusableInstance:
         asm = Intel4004Assembler()
         asm.assemble("loop:\n    JUN loop")
         # Second program does NOT define 'loop' — should raise.
-        with pytest.raises(AssemblerError, match="Undefined label"):
+        with raises(AssemblerError, match="Undefined label"):
             asm.assemble("    JUN loop")
 
 

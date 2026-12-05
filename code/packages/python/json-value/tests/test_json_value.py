@@ -20,7 +20,19 @@ as integration tests for the full JSON pipeline.
 
 from __future__ import annotations
 
-import pytest
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
+
+# We import parse_json to create real ASTs for from_ast tests.
+from json_parser import parse_json
+
+# We import ASTNode and Token to construct synthetic ASTs for error-path tests.
+from lang_parser import ASTNode
+from lexer import Token
 
 from json_value import (
     JsonArray,
@@ -37,13 +49,6 @@ from json_value import (
     parse_native,
     to_native,
 )
-
-# We import parse_json to create real ASTs for from_ast tests.
-from json_parser import parse_json
-# We import ASTNode and Token to construct synthetic ASTs for error-path tests.
-from lang_parser import ASTNode
-from lexer import Token
-
 
 # ===========================================================================
 # Section 1: from_ast() tests (spec tests 1-20)
@@ -105,7 +110,7 @@ class TestFromAst:
         ast = parse_json("3.14")
         result = from_ast(ast)
         assert isinstance(result, JsonNumber)
-        assert result.value == pytest.approx(3.14)
+        assert result.value == _approx(3.14)
         assert isinstance(result.value, float)
 
     # -- Test 7: Exponent --
@@ -114,7 +119,7 @@ class TestFromAst:
         ast = parse_json("1e10")
         result = from_ast(ast)
         assert isinstance(result, JsonNumber)
-        assert result.value == pytest.approx(1e10)
+        assert result.value == _approx(1e10)
         assert isinstance(result.value, float)
 
     # -- Test 8: True --
@@ -288,7 +293,7 @@ class TestToNative:
     def test_number_float(self) -> None:
         """JsonNumber(3.14) --> 3.14."""
         result = to_native(JsonNumber(3.14))
-        assert result == pytest.approx(3.14)
+        assert result == _approx(3.14)
         assert isinstance(result, float)
 
     # -- Test 26: JsonBool to bool --
@@ -329,7 +334,7 @@ class TestToNative:
 
     def test_to_native_unknown_type_raises(self) -> None:
         """Passing a non-JsonValue raises JsonValueError."""
-        with pytest.raises(JsonValueError, match="Cannot convert"):
+        with _raises(JsonValueError, match="Cannot convert"):
             to_native("not a JsonValue")  # type: ignore[arg-type]
 
 
@@ -375,7 +380,7 @@ class TestFromNative:
         """3.14 --> JsonNumber(3.14)."""
         result = from_native(3.14)
         assert isinstance(result, JsonNumber)
-        assert result.value == pytest.approx(3.14)
+        assert result.value == _approx(3.14)
         assert isinstance(result.value, float)
 
     # -- Test 34: bool to JsonBool --
@@ -416,13 +421,13 @@ class TestFromNative:
     # -- Test 37: Non-string key error --
     def test_non_string_key_raises(self) -> None:
         """{1: "val"} --> raise JsonValueError."""
-        with pytest.raises(JsonValueError, match="keys must be strings"):
+        with _raises(JsonValueError, match="keys must be strings"):
             from_native({1: "val"})  # type: ignore[dict-item]
 
     # -- Test 38: Non-JSON type error --
     def test_non_json_type_raises(self) -> None:
         """A set is not JSON-compatible --> raise JsonValueError."""
-        with pytest.raises(JsonValueError, match="Cannot convert"):
+        with _raises(JsonValueError, match="Cannot convert"):
             from_native({1, 2, 3})  # type: ignore[arg-type]
 
     def test_bool_not_converted_to_int(self) -> None:
@@ -437,7 +442,7 @@ class TestFromNative:
 
     def test_function_raises(self) -> None:
         """A function is not JSON-compatible."""
-        with pytest.raises(JsonValueError, match="Cannot convert"):
+        with _raises(JsonValueError, match="Cannot convert"):
             from_native(lambda x: x)  # type: ignore[arg-type]
 
 
@@ -465,13 +470,13 @@ class TestParseConvenience:
     # -- Test 41: parse invalid JSON --
     def test_parse_invalid_json(self) -> None:
         """parse('not json') raises JsonValueError."""
-        with pytest.raises(JsonValueError):
+        with _raises(JsonValueError):
             parse("not json")
 
     # -- Test 42: parse_native invalid JSON --
     def test_parse_native_invalid_json(self) -> None:
         """parse_native('{') raises JsonValueError."""
-        with pytest.raises(JsonValueError):
+        with _raises(JsonValueError):
             parse_native("{")
 
     def test_parse_string(self) -> None:
@@ -587,7 +592,7 @@ class TestEdgeCases:
 
     def test_from_ast_with_unexpected_type(self) -> None:
         """Passing a non-ASTNode/non-Token raises JsonValueError."""
-        with pytest.raises(JsonValueError, match="Expected ASTNode or Token"):
+        with _raises(JsonValueError, match="Expected ASTNode or Token"):
             from_ast("not a node")  # type: ignore[arg-type]
 
     def test_json_value_base_class(self) -> None:
@@ -632,14 +637,14 @@ class TestEdgeCases:
         """parse('-0.5') --> JsonNumber(-0.5)."""
         result = parse("-0.5")
         assert isinstance(result, JsonNumber)
-        assert result.value == pytest.approx(-0.5)
+        assert result.value == _approx(-0.5)
         assert isinstance(result.value, float)
 
     def test_parse_scientific_notation(self) -> None:
         """parse('2.5E-3') --> JsonNumber(0.0025)."""
         result = parse("2.5E-3")
         assert isinstance(result, JsonNumber)
-        assert result.value == pytest.approx(0.0025)
+        assert result.value == _approx(0.0025)
 
     def test_large_nested_structure(self) -> None:
         """parse a deeply nested JSON structure."""
@@ -701,32 +706,32 @@ class TestSyntheticAstErrors:
     def test_unexpected_token_type(self) -> None:
         """Passing a structural token (LBRACE) to from_ast raises error."""
         token = Token("LBRACE", "{", 1, 1)
-        with pytest.raises(JsonValueError, match="Unexpected token type"):
+        with _raises(JsonValueError, match="Unexpected token type"):
             from_ast(token)
 
     def test_unknown_ast_rule(self) -> None:
         """An ASTNode with an unknown rule_name raises error."""
         node = ASTNode("unknown_rule", [])
-        with pytest.raises(JsonValueError, match="Unknown AST rule"):
+        with _raises(JsonValueError, match="Unknown AST rule"):
             from_ast(node)
 
     def test_value_node_no_meaningful_child(self) -> None:
         """A value node with only structural tokens raises error."""
         node = ASTNode("value", [Token("COMMA", ",", 1, 1)])
-        with pytest.raises(JsonValueError, match="no meaningful child"):
+        with _raises(JsonValueError, match="no meaningful child"):
             from_ast(node)
 
     def test_pair_node_no_key(self) -> None:
         """A pair node missing the STRING key raises error."""
         value_node = ASTNode("value", [Token("NUMBER", "1", 1, 1)])
         pair = ASTNode("pair", [Token("COLON", ":", 1, 1), value_node])
-        with pytest.raises(JsonValueError, match="no STRING key"):
+        with _raises(JsonValueError, match="no STRING key"):
             from_ast(ASTNode("object", [pair]))
 
     def test_pair_node_no_value(self) -> None:
         """A pair node missing the value raises error."""
         pair = ASTNode("pair", [Token("STRING", "key", 1, 1)])
-        with pytest.raises(JsonValueError, match="no value"):
+        with _raises(JsonValueError, match="no value"):
             from_ast(ASTNode("object", [pair]))
 
     def test_from_ast_pair_directly(self) -> None:
@@ -763,3 +768,72 @@ class TestSyntheticAstErrors:
         assert from_ast(Token("TRUE", "true", 1, 1)) == JsonBool(True)
         assert from_ast(Token("FALSE", "false", 1, 1)) == JsonBool(False)
         assert isinstance(from_ast(Token("NULL", "null", 1, 1)), JsonNull)
+
+
+class _Approx:
+    """Minimal float tolerance matcher replacing ``pytest.approx``."""
+
+    def __init__(
+        self, expected: float, rel: float = 1e-6, abs_tol: float = 1e-12
+    ) -> None:
+        self._expected = expected
+        self._rel = rel
+        self._abs = abs_tol
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, (int, float)) or isinstance(other, bool):
+            return False
+        tol = max(self._rel * abs(self._expected), self._abs)
+        return abs(float(other) - self._expected) <= tol
+
+
+def _approx(expected: float, rel: float = 1e-6, abs_tol: float = 1e-12) -> _Approx:
+    return _Approx(expected, rel=rel, abs_tol=abs_tol)
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all JSON value tests into a deterministic Suite."""
+    suite = Suite()
+    for attr_name, obj in list(globals().items()):
+        if attr_name.startswith("Test") and isinstance(obj, type):
+            for name, member in obj.__dict__.items():
+                if name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, method_name: str = name) -> None:
+                        getattr(cls(), method_name)()
+
+                    suite.add(f"{obj.__name__}.{name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

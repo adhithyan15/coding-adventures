@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { createExcelLexer, tokenizeExcelFormula } from "../src/tokenizer.js";
 
 function tokenTypes(source: string): string[] {
@@ -60,9 +60,11 @@ describe("Excel formula lexer", () => {
     [" SUM ( A1 : B2 ) ", ["SPACE", "FUNCTION_NAME", "SPACE", "LPAREN", "SPACE", "CELL", "SPACE", "COLON", "SPACE", "CELL", "SPACE", "RPAREN", "SPACE", "EOF"]],
   ];
 
-  it.each(tokenTypeCases)("tokenizes %s", (source, expectedTypes) => {
-    expect(tokenTypes(source)).toEqual(expectedTypes);
-  });
+  for (const [source, expectedTypes] of tokenTypeCases) {
+    it(`tokenizes ${source}`, () => {
+      expect(tokenTypes(source)).toEqual(expectedTypes);
+    });
+  }
 
   const tokenValueCases: Array<[string, string[]]> = [
     ["'Sales Data'!A1", ["'Sales Data'!", "A1", ""]],
@@ -75,9 +77,11 @@ describe("Excel formula lexer", () => {
     ["{1,2;3,4}", ["{", "1", ",", "2", ";", "3", ",", "4", "}", ""]],
   ];
 
-  it.each(tokenValueCases)("captures expected values for %s", (source, expectedValues) => {
-    expect(tokenValues(source)).toEqual(expectedValues);
-  });
+  for (const [source, expectedValues] of tokenValueCases) {
+    it(`captures expected values for ${source}`, () => {
+      expect(tokenValues(source)).toEqual(expectedValues);
+    });
+  }
 
   it("creates a GrammarLexer for advanced Excel handling", () => {
     const lexer = createExcelLexer("SUM(A1:A3)");

@@ -1,10 +1,12 @@
 """Tests for ASIC placement."""
 
-import pytest
+from __future__ import annotations
 
 from asic_floorplan import CellInstanceEstimate, IoSpec, compute_floorplan
-from asic_placement import CellSize, PlacementOptions, place
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, expect, run_main
 from lef_def import Direction
+
+from asic_placement import CellSize, PlacementOptions, place
 
 
 def make_simple_fp(n_cells: int = 8):
@@ -44,20 +46,24 @@ def test_placement_returns_valid_def():
 
 def test_no_rows_raises():
     from dataclasses import replace
+
     fp = make_simple_fp()
     bad_fp = replace(fp, rows=())
-    with pytest.raises(ValueError, match="no rows"):
-        place(fp=bad_fp, cell_sizes=make_simple_sizes())
+    expect(lambda: place(fp=bad_fp, cell_sizes=make_simple_sizes())).to_raise(
+        ValueError, "no rows"
+    )
 
 
 def test_cell_too_wide_raises():
     fp = make_simple_fp(2)
     big_sizes = {"nand2_1": CellSize("nand2_1", width=1000.0, height=1.0)}
-    with pytest.raises(ValueError, match="doesn't fit"):
-        place(
-            fp=fp, cell_sizes=big_sizes,
+    expect(
+        lambda: place(
+            fp=fp,
+            cell_sizes=big_sizes,
             options=PlacementOptions(iterations=0, legalize=False),
         )
+    ).to_raise(ValueError, "doesn't fit")
 
 
 # ---- HPWL minimization ----
@@ -194,3 +200,36 @@ def test_4bit_adder_placement():
     )
     assert report.cells_placed == 16
     assert report.final_hpwl > 0
+
+
+_TESTS = (
+    test_all_cells_placed,
+    test_placement_returns_valid_def,
+    test_no_rows_raises,
+    test_cell_too_wide_raises,
+    test_sa_reduces_hpwl,
+    test_sa_converges_with_seed,
+    test_zero_iterations_no_swaps,
+    test_legalization_packs_cells_left_to_right,
+    test_legalize_disabled_keeps_sa_positions,
+    test_single_node_net_ignored,
+    test_net_with_unknown_cell_skipped,
+    test_4bit_adder_placement,
+)
+
+
+def build_suite() -> Suite:
+    """Build the TAP v14 test suite for asic-placement."""
+    suite = Suite()
+    for fn in _TESTS:
+
+        def _run(_ctx: Ctx, _fn=fn) -> HarnessVerdict:
+            _fn()
+            return PASS
+
+        suite.add(fn.__name__, _run)
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

@@ -6,7 +6,7 @@ import json
 from copy import deepcopy
 from pathlib import Path
 
-import pytest
+from _harness import raises
 
 from build_tool.toolchain_detection import (
     CANONICAL_TOOLCHAINS,
@@ -82,7 +82,7 @@ def test_enforces_exact_utf8_byte_ceiling():
         evaluate_snapshot("linux", False, [exact_unicode], None, [])["outcome"] == "ok"
     )
 
-    with pytest.raises(ValueError, match="per-file resource ceiling"):
+    with raises(ValueError, match="per-file resource ceiling"):
         evaluate_snapshot(
             "linux",
             False,
@@ -90,7 +90,7 @@ def test_enforces_exact_utf8_byte_ceiling():
             None,
             [],
         )
-    with pytest.raises(ValueError, match="per-file resource ceiling"):
+    with raises(ValueError, match="per-file resource ceiling"):
         evaluate_snapshot(
             "linux",
             False,
@@ -104,7 +104,7 @@ def test_enforces_exact_logical_line_ceiling():
     exact = _package(build_files={"BUILD": "\n" * 4_095})
     assert evaluate_snapshot("linux", False, [exact], None, [])["outcome"] == "ok"
 
-    with pytest.raises(ValueError, match="per-file resource ceiling"):
+    with raises(ValueError, match="per-file resource ceiling"):
         evaluate_snapshot(
             "linux",
             False,
@@ -124,12 +124,12 @@ def test_enforces_exact_aggregate_byte_ceiling_across_every_front():
     )
 
     oversized_files = {f"BUILD_{index}": "x" * 65_536 for index in range(17)}
-    with pytest.raises(ValueError, match="aggregate resource ceiling"):
+    with raises(ValueError, match="aggregate resource ceiling"):
         evaluate_snapshot(
             "linux", False, [_package(build_files=oversized_files)], None, []
         )
 
-    with pytest.raises(ValueError, match="per-file resource ceiling"):
+    with raises(ValueError, match="per-file resource ceiling"):
         evaluate_snapshot(
             "linux",
             False,

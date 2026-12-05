@@ -36,6 +36,10 @@ from __future__ import annotations
 import socket
 import threading
 import time
+from collections.abc import Callable
+from typing import Any
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from irc_net_stdlib import (
     ConnId,
@@ -158,7 +162,7 @@ def _start_loop(
     """Start the event loop in a daemon background thread and return the thread.
 
     Using a daemon thread means the thread will not prevent the test process
-    from exiting if a test hangs (pytest can still report and exit).
+    from exiting if a test hangs (the test runner can still report and exit).
     """
     t = threading.Thread(target=loop.run, args=(listener, handler), daemon=True)
     t.start()
@@ -784,3 +788,35 @@ class TestVersion:
     def test_version_is_string(self) -> None:
         """__version__ must be a str, not bytes or None."""
         assert isinstance(__version__, str)
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all irc-net-stdlib tests into a deterministic ``Suite``."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("Test") and isinstance(obj, type):
+            for method_name, member in obj.__dict__.items():
+                if method_name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, m: str = method_name) -> None:
+                        getattr(cls(), m)()
+
+                    suite.add(f"{obj.__name__}.{method_name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

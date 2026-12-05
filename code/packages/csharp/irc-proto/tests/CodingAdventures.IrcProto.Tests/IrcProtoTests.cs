@@ -1,9 +1,42 @@
 using System.Text;
+using CodingAdventures.TestBootstrap.L0;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
 
 namespace CodingAdventures.IrcProto.Tests;
 
-public sealed class IrcProtoTests
+public static class IrcProtoTests
 {
+    public static int Main(string[] args)
+    {
+        Suite suite = new();
+        suite.Add("VersionIsStable", _ => { VersionIsStable(); return Verdict.Pass; });
+
+        suite.Add("ParseHappyPaths/nick_alice", _ => { ParseHappyPaths("NICK alice", null, "NICK", ["alice"]); return Verdict.Pass; });
+        suite.Add("ParseHappyPaths/join_general", _ => { ParseHappyPaths("join #general", null, "JOIN", ["#general"]); return Verdict.Pass; });
+        suite.Add("ParseHappyPaths/welcome_001", _ => { ParseHappyPaths(":irc.local 001 alice :Welcome!", "irc.local", "001", ["alice", "Welcome!"]); return Verdict.Pass; });
+        suite.Add("ParseHappyPaths/privmsg_prefix", _ => { ParseHappyPaths(":alice!alice@host PRIVMSG #general :hello world", "alice!alice@host", "PRIVMSG", ["#general", "hello world"]); return Verdict.Pass; });
+        suite.Add("ParseHappyPaths/ping", _ => { ParseHappyPaths("PING", null, "PING", []); return Verdict.Pass; });
+
+        suite.Add("ParsePreservesTrailingSpacesAndEmptyTrailing", _ => { ParsePreservesTrailingSpacesAndEmptyTrailing(); return Verdict.Pass; });
+        suite.Add("ParseCapsParametersAtFifteen", _ => { ParseCapsParametersAtFifteen(); return Verdict.Pass; });
+
+        suite.Add("ParseRejectsMalformedLines/empty", _ => { ParseRejectsMalformedLines(""); return Verdict.Pass; });
+        suite.Add("ParseRejectsMalformedLines/single_space", _ => { ParseRejectsMalformedLines(" "); return Verdict.Pass; });
+        suite.Add("ParseRejectsMalformedLines/spaces", _ => { ParseRejectsMalformedLines("   "); return Verdict.Pass; });
+        suite.Add("ParseRejectsMalformedLines/prefix_only", _ => { ParseRejectsMalformedLines(":irc.local"); return Verdict.Pass; });
+        suite.Add("ParseRejectsMalformedLines/prefix_space", _ => { ParseRejectsMalformedLines(":irc.local "); return Verdict.Pass; });
+
+        suite.Add("SerializeWritesCrlfAndTrailingParams", _ => { SerializeWritesCrlfAndTrailingParams(); return Verdict.Pass; });
+        suite.Add("SerializeHandlesPrefixesParamsAndEmptyLastParam", _ => { SerializeHandlesPrefixesParamsAndEmptyLastParam(); return Verdict.Pass; });
+        suite.Add("SerializeUsesUtf8", _ => { SerializeUsesUtf8(); return Verdict.Pass; });
+
+        suite.Add("RoundTripsCanonicalMessages/nick_alice", _ => { RoundTripsCanonicalMessages("NICK alice", null, "NICK", ["alice"]); return Verdict.Pass; });
+        suite.Add("RoundTripsCanonicalMessages/privmsg_general", _ => { RoundTripsCanonicalMessages("PRIVMSG #general :Hello everyone!", null, "PRIVMSG", ["#general", "Hello everyone!"]); return Verdict.Pass; });
+        suite.Add("RoundTripsCanonicalMessages/nick_in_use_433", _ => { RoundTripsCanonicalMessages(":srv 433 * nick :Nick in use", "srv", "433", ["*", "nick", "Nick in use"]); return Verdict.Pass; });
+
+        return RunMain.Run(suite, args);
+    }
+
     private static Message RoundTrip(string line)
     {
         var first = IrcProto.Parse(line);
@@ -11,96 +44,73 @@ public sealed class IrcProtoTests
         return IrcProto.Parse(Encoding.UTF8.GetString(wire).TrimEnd('\r', '\n'));
     }
 
-    [Fact]
-    public void VersionIsStable()
+    private static void VersionIsStable()
     {
-        Assert.Equal("0.1.0", IrcProto.Version);
+        Expect(IrcProto.Version).ToBe("0.1.0");
     }
 
-    [Theory]
-    [InlineData("NICK alice", null, "NICK", new[] { "alice" })]
-    [InlineData("join #general", null, "JOIN", new[] { "#general" })]
-    [InlineData(":irc.local 001 alice :Welcome!", "irc.local", "001", new[] { "alice", "Welcome!" })]
-    [InlineData(":alice!alice@host PRIVMSG #general :hello world", "alice!alice@host", "PRIVMSG", new[] { "#general", "hello world" })]
-    [InlineData("PING", null, "PING", new string[] { })]
-    public void ParseHappyPaths(string line, string? prefix, string command, string[] parameters)
+    private static void ParseHappyPaths(string line, string? prefix, string command, string[] parameters)
     {
         var message = IrcProto.Parse(line);
 
-        Assert.Equal(prefix, message.Prefix);
-        Assert.Equal(command, message.Command);
-        Assert.Equal(parameters, message.Params);
+        Expect(message.Prefix).ToBe(prefix);
+        Expect(message.Command).ToBe(command);
+        Expect(message.Params).ToEqual(parameters);
     }
 
-    [Fact]
-    public void ParsePreservesTrailingSpacesAndEmptyTrailing()
+    private static void ParsePreservesTrailingSpacesAndEmptyTrailing()
     {
-        Assert.Equal(["#c", "hello   world"], IrcProto.Parse("PRIVMSG #c :hello   world").Params);
-        Assert.Equal(["#c", ""], IrcProto.Parse("PRIVMSG #c :").Params);
+        Expect(IrcProto.Parse("PRIVMSG #c :hello   world").Params).ToEqual(new[] { "#c", "hello   world" });
+        Expect(IrcProto.Parse("PRIVMSG #c :").Params).ToEqual(new[] { "#c", "" });
     }
 
-    [Fact]
-    public void ParseCapsParametersAtFifteen()
+    private static void ParseCapsParametersAtFifteen()
     {
         var parameters = string.Join(" ", Enumerable.Range(0, 16));
 
         var message = IrcProto.Parse($"CMD {parameters}");
 
-        Assert.Equal(15, message.Params.Count);
-        Assert.Equal("14", message.Params.Last());
+        Expect(message.Params.Count).ToBe(15);
+        Expect(message.Params.Last()).ToBe("14");
     }
 
-    [Theory]
-    [InlineData("")]
-    [InlineData(" ")]
-    [InlineData("   ")]
-    [InlineData(":irc.local")]
-    [InlineData(":irc.local ")]
-    public void ParseRejectsMalformedLines(string line)
+    private static void ParseRejectsMalformedLines(string line)
     {
-        Assert.Throws<ParseError>(() => IrcProto.Parse(line));
+        Expect(() => IrcProto.Parse(line)).ToThrow<ParseError>();
     }
 
-    [Fact]
-    public void SerializeWritesCrlfAndTrailingParams()
+    private static void SerializeWritesCrlfAndTrailingParams()
     {
         var message = new Message(null, "PRIVMSG", ["#chan", "hello world"]);
 
         var wire = IrcProto.Serialize(message);
+        var text = Encoding.UTF8.GetString(wire);
 
-        Assert.Equal("PRIVMSG #chan :hello world\r\n", Encoding.UTF8.GetString(wire));
-        Assert.EndsWith("\r\n", Encoding.UTF8.GetString(wire));
+        Expect(text).ToBe("PRIVMSG #chan :hello world\r\n");
+        Expect(text.EndsWith("\r\n", StringComparison.Ordinal)).ToBeTrue();
     }
 
-    [Fact]
-    public void SerializeHandlesPrefixesParamsAndEmptyLastParam()
+    private static void SerializeHandlesPrefixesParamsAndEmptyLastParam()
     {
-        Assert.Equal(
-            ":irc.local 001 alice Welcome!\r\n",
-            Encoding.UTF8.GetString(IrcProto.Serialize(new Message("irc.local", "001", ["alice", "Welcome!"]))));
-        Assert.Equal(
-            "PRIVMSG #c \r\n",
-            Encoding.UTF8.GetString(IrcProto.Serialize(new Message(null, "PRIVMSG", ["#c", ""]))));
+        Expect(Encoding.UTF8.GetString(IrcProto.Serialize(new Message("irc.local", "001", ["alice", "Welcome!"]))))
+            .ToBe(":irc.local 001 alice Welcome!\r\n");
+        Expect(Encoding.UTF8.GetString(IrcProto.Serialize(new Message(null, "PRIVMSG", ["#c", ""]))))
+            .ToBe("PRIVMSG #c \r\n");
     }
 
-    [Fact]
-    public void SerializeUsesUtf8()
+    private static void SerializeUsesUtf8()
     {
         var wire = IrcProto.Serialize(new Message(null, "PRIVMSG", ["#ch", "H\u00e9llo"]));
 
-        Assert.Contains((byte)0xC3, wire);
+        Expect(wire).ToContain((byte)0xC3);
     }
 
-    [Theory]
-    [InlineData("NICK alice", null, "NICK", new[] { "alice" })]
-    [InlineData("PRIVMSG #general :Hello everyone!", null, "PRIVMSG", new[] { "#general", "Hello everyone!" })]
-    [InlineData(":srv 433 * nick :Nick in use", "srv", "433", new[] { "*", "nick", "Nick in use" })]
-    public void RoundTripsCanonicalMessages(string line, string? prefix, string command, string[] parameters)
+    private static void RoundTripsCanonicalMessages(string line, string? prefix, string command, string[] parameters)
     {
         var message = RoundTrip(line);
 
-        Assert.Equal(prefix, message.Prefix);
-        Assert.Equal(command, message.Command);
-        Assert.Equal(parameters, message.Params);
+        Expect(message.Prefix).ToBe(prefix);
+        Expect(message.Command).ToBe(command);
+        Expect(message.Params).ToEqual(parameters);
     }
 }

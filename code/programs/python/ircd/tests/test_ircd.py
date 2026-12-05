@@ -31,7 +31,7 @@ import time
 from typing import TYPE_CHECKING
 from unittest.mock import MagicMock, patch
 
-import pytest
+from _harness import raises
 
 from ircd import Config, DriverHandler, parse_args
 
@@ -378,17 +378,17 @@ class TestConfig:
 
     def test_invalid_port_too_high(self) -> None:
         """A port > 65535 raises SystemExit (argparse error)."""
-        with pytest.raises(SystemExit):
+        with raises(SystemExit):
             parse_args(["--port", "99999"])
 
     def test_invalid_port_negative(self) -> None:
         """A negative port raises SystemExit (argparse error)."""
-        with pytest.raises(SystemExit):
+        with raises(SystemExit):
             parse_args(["--port", "-1"])
 
     def test_invalid_port_non_numeric(self) -> None:
         """A non-numeric port raises SystemExit (argparse error)."""
-        with pytest.raises(SystemExit):
+        with raises(SystemExit):
             parse_args(["--port", "abc"])
 
     def test_config_dataclass_fields(self) -> None:

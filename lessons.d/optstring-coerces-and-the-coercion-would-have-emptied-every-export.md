@@ -1,3 +1,7 @@
+---
+category: Mosaic compiler pipeline
+---
+
 # `optString` coerces, and the coercion would have emptied every export
 
 Teaching six host adapters to accept base64 as well as the legacy numeric

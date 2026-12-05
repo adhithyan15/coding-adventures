@@ -2,6 +2,11 @@
 
 All notable changes to `CodingAdventures.SqlPlanner.CSharp` will be documented here.
 
+## [Unreleased]
+
+### Changed
+- Port the test suite off xUnit and coverlet onto `CodingAdventures.TestBootstrap` (`L0` TAP v14 runner).
+
 ## [0.1.0] - 2026-06-30
 
 ### Added

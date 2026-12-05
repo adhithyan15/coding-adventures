@@ -1,0 +1,114 @@
+# PF01 — Product Data Format (`.product`)
+
+- **Status:** Draft, implemented by `code/scripts/portfolio_claims_lint.py`.
+- **Parent:** PF00 (portfolio refresh), sections 2.1, 2.2 and 5.4 (gate 3, claims lint), backlog row PF-002.
+- **Purpose:** one machine-checked record per product. The products site renders its pages from these files, so a page cannot say more than the record, and the record cannot say more than the repository can show.
+
+## 1. File
+
+A `.product` file is UTF-8 JSON. The file name is `<slug>.product`; the `slug` field must equal the file stem. The top level is an object with exactly the fields below. Unknown fields are an error, so the schema cannot grow silently.
+
+```json
+{
+  "slug": "warrant",
+  "name": "Warrant",
+  "line": "Trust & Security",
+  "status": "Prototype",
+  "evidence": [
+    { "badge": "Cross-language", "path": "code/specs/VER-BACKLOG.d/portable-warrant.md",
+      "note": "{{stat:counts.packages}} packages, one shared corpus" }
+  ],
+  "pitch": "One sentence a visitor can repeat.",
+  "why": "The problem it solves.",
+  "how": ["First idea.", "Second idea."],
+  "demo": { "kind": "none", "href": "", "label": "" },
+  "commands": [{ "cmd": "cargo test -p warrant", "expected": "test result: ok" }],
+  "limitations": ["Not wired into every lane yet."],
+  "timeline": [{ "pr": 19354, "date": "2026-11-12", "note": "Python lane enumerates the corpus" }],
+  "paths": ["code/packages/rust/warrant"],
+  "builtFrom": ["grammar-engine"],
+  "usedBy": [],
+  "posts": []
+}
+```
+
+## 2. Fields
+
+| Field | Type | Rule |
+|---|---|---|
+| `slug` | string | Lowercase words joined by single dashes; equals the file stem. |
+| `name` | string | Non-empty. |
+| `line` | string | One of the seven lines (section 3). The Factory is not a line. |
+| `status` | string | One of the five statuses (section 3). |
+| `evidence` | list | Objects with exactly `badge`, `path`, `note`. Any number, possibly none. |
+| `pitch`, `why` | string | Non-empty. |
+| `how` | list of string | Non-empty strings. |
+| `demo` | object | Exactly `kind`, `href`, `label`. `kind` is `app`, `page`, `video` or `none`; `href` and `label` are required unless `kind` is `none`. |
+| `commands` | list | Objects with exactly `cmd` (non-empty) and `expected` (string). |
+| `limitations` | list of string | Required non-empty below `Live` (section 4). |
+| `timeline` | list | Objects with exactly `pr` (positive integer), `date` (`YYYY-MM-DD`), `note`. |
+| `paths` | list of string | Non-empty. Files or directories in the repository. |
+| `builtFrom`, `usedBy` | list of slug | The lego-brick links; each entry is a product slug. |
+| `posts` | list of string | Blog post identifiers. |
+
+Every path (`paths[]` and `evidence[].path`) is repository-relative with forward slashes: no leading `/`, no drive letter, no backslash, no `..`. It must exist in `git ls-files` (the index, which is complete even in a sparse checkout); a directory exists when it contains a tracked file.
+
+## 3. Closed vocabularies
+
+These mirror PF00 section 2.1 and 2.2. Changing a set is a spec change: edit PF00, this file and the constants at the top of the lint in one PR.
+
+- **Status:** `Live`, `Ready`, `Prototype`, `Research`, `Spec`.
+- **Badge:** `Tested`, `Conformance`, `Cross-language`, `Cross-backend`, `Property/Fuzz`, `Kernel-checked`, `Mirror`, `Planned`.
+- **Line:** `Developer Infrastructure`, `Trust & Security`, `Languages & Compilers`, `Interfaces & Apps`, `Systems & Data`, `Machines`, `Learn`.
+
+## 4. Lint rules
+
+`portfolio_claims_lint.py` reports each finding as `file: [rule] message` and exits 1 if there is any (2 on a usage error such as git being unavailable).
+
+| Rule | Refuses |
+|---|---|
+| PC-00 | A file that cannot be read or is not valid JSON. |
+| PC-01 | A missing or unknown top-level field, or a non-object top level. |
+| PC-02 | A wrongly typed or malformed field, or a slug that differs from the file stem. |
+| PC-03 | A `line` outside the seven lines. |
+| PC-04 | A `status` outside the five statuses. |
+| PC-05 | An evidence `badge` outside the eight badges. |
+| PC-06 | A status other than `Live` with no `limitations` entry. |
+| PC-07 | `Kernel-checked` evidence whose path does not end in `.pif`. |
+| PC-08 | A `{{stat:key}}` token whose dotted key is not a scalar in `code/sites/data/portfolio-stats.json`. |
+| PC-09 | An absolute, traversing or backslash path. |
+| PC-10 | A path absent from the repository at HEAD. |
+| PC-11 | A `{{stat:key}}` token when `portfolio-stats.json` is missing or invalid. The file is read only when some product has a token, so token-free products never depend on it. |
+
+Not yet enforced (PF00 section 5.4 lists them; each needs data that does not exist yet): `Kernel-checked` requiring the claim chain to be on `main` (PC-07 checks only the extension), `Live` requiring a preserved or deployed URL, and README or landing-page numbers equalling the stats file.
+
+## 5. Stats tokens
+
+Any string in a product file may contain `{{stat:counts.packages}}`. The key is a dotted path into `portfolio-stats.json` (PF-003) and must end at a number or string. The site build substitutes the value; the lint only checks the key exists, so a renamed statistic breaks the build instead of printing a stale number.
+
+## 6. Optional `docs` (PF-021)
+
+A product that has a documentation site lists its pages in `docs`. This is the
+only optional field.
+
+Each entry has:
+
+- `slug`: lowercase words joined by dashes. It must be unique within the list
+  and must not be `index`.
+- `title`: a non-empty string.
+- `source`: one of
+  - a tracked `.md` path;
+  - a non-empty list of parts `{path, heading?, sections?}`;
+  - `{ "generated": "<generator id>" }`.
+- `description` (optional).
+- `sections` (optional): headings to select from the source.
+
+The lint refuses all of the following:
+
+- a malformed entry or a duplicate slug;
+- a non-`.md` source, or a source that is not tracked;
+- `..` in a path.
+
+The page text always comes from repository files, so agents keep it current by
+editing those files.
+

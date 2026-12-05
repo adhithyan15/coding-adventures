@@ -4,16 +4,14 @@
 #     cd ext/conduit_native && cargo build --release && cd ../..
 #     <copy the built library to conduit/conduit_native.so>
 #     luarocks install luasocket 2>/dev/null || true
-#     cd tests && busted . --verbose --pattern=test_
+#     luac -p conduit/*.lua tests/*.lua
+#     cd tests && <run test_halt, test_request, test_handler_context, test_application, test_server>
 #
 # WHY THIS IS A SCRIPT
 # --------------------
 # tests/test_server.lua is the end-to-end suite: it drives a real server with luasocket's
-# HTTP client.  When luasocket is missing it does NOT fail, it calls
-#     pending("luasocket is not installed -- skipping E2E server tests")
-# so the old Windows recipe (`luarocks install luasocket 2>NUL || echo skipped`) could
-# go green without ever running the server tests.  This script makes luasocket a hard
-# requirement: it installs it, then loads it, and fails otherwise.
+# HTTP client. This script makes luasocket a hard requirement on Windows: it installs it,
+# then loads it, and fails otherwise.
 #
 # luasocket is a C module, so luarocks compiles it with MSVC.  The first Windows run
 # of lua/tcp_client showed the trap: the bare name `link` resolved to Git for Windows'
@@ -63,7 +61,7 @@ try {
     if ($link.Source -notmatch 'Microsoft Visual Studio|MSVC|Windows Kits') {
         throw "link resolved to $($link.Source), which is not MSVC's linker."
     }
-    foreach ($tool in 'cl', 'cargo', 'lua', 'luarocks', 'busted') {
+    foreach ($tool in 'cl', 'cargo', 'lua', 'luac', 'luarocks') {
         if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) { throw "$tool was not found on PATH." }
     }
 
@@ -85,12 +83,24 @@ try {
     $rc = Invoke-Native { & lua -e "require('socket'); require('socket.http'); require('ltn12'); print('luasocket loads: the end-to-end suite will run')" }
     if ($rc -ne 0) { Write-Host "==> luasocket installed but cannot be loaded (exit code $rc): the E2E tests would be skipped"; exit 1 }
 
-    # ---- 4. Same busted command as the Unix BUILD -------------------------------
+    # ---- 4. Syntax check and run test_bootstrap suites ---------------------------
+    $luaFiles = @(Get-ChildItem -Path (Join-Path $packageDir 'conduit'), (Join-Path $packageDir 'tests') -Filter '*.lua' | ForEach-Object { $_.FullName })
+    Write-Host '==> luac -p'
+    $rc = Invoke-Native { & luac -p @luaFiles }
+    if ($rc -ne 0) { Write-Host "==> luac -p FAILED with exit code $rc"; exit $rc }
+
     Set-Location -LiteralPath (Join-Path $packageDir 'tests')
-    Write-Host '==> busted'
-    $rc = Invoke-Native { & busted . --verbose --pattern=test_ }
-    if ($rc -ne 0) { Write-Host "==> busted FAILED with exit code $rc"; exit $rc }
-    Write-Host '==> busted passed'
+    $lrPath = (& luarocks path --lr-path 2>$null)
+    $lrCpath = (& luarocks path --lr-cpath 2>$null)
+    $env:LUA_PATH = "..\?.lua;..\?\init.lua;..\..\test_bootstrap\src\?.lua;..\..\test_bootstrap\src\?\init.lua;$lrPath;;"
+    $env:LUA_CPATH = "..\?.dll;..\?.so;$lrCpath;;"
+
+    foreach ($testFile in 'test_halt.lua', 'test_request.lua', 'test_handler_context.lua', 'test_application.lua', 'test_server.lua') {
+        Write-Host "==> lua $testFile"
+        $rc = Invoke-Native { & lua $testFile }
+        if ($rc -ne 0) { Write-Host "==> $testFile FAILED with exit code $rc"; exit $rc }
+    }
+    Write-Host '==> all conduit tests passed'
     exit 0
 }
 catch {

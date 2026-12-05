@@ -11,5 +11,10 @@
   public exports with separate candidate-output mutation controls.
 - Replay the independent F04e multiply receipts through the public `mul`
   method and check reached product/reducer mutation witnesses.
-- Run the F04b and F04e oracles from Unix and Windows BUILD wrappers and scope
+- Add public square via `mul(a,a)` and typed nonzero inverse using the fixed
+  `p-2` exponent recurrence, with F04h boundary and candidate controls.
+- Replay the complete F04h 4,096-sample receipts in optimized Unix and Windows
+  BUILD steps after the independent oracle; keep fast boundary replay for
+  scoped Linux Tarpaulin coverage.
+- Register all field corpora/oracles as exact Go build-tool inputs and scope
   Linux Tarpaulin coverage to this package's source.

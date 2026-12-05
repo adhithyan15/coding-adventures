@@ -1,16 +1,16 @@
 {
   "name": "@coding-adventures/grammar-tools",
   "version": "0.2.1",
-  "description": "Define and validate .tokens and .grammar file formats — grammar-driven lexer and parser generation",
+  "description": "Define and validate .tokens and .grammar file formats \u2014 grammar-driven lexer and parser generation",
   "type": "module",
   "main": "src/index.ts",
   "bin": {
     "grammar-tools": "program/index.ts"
   },
   "scripts": {
-    "build": "tsc",
-    "test": "vitest run",
-    "test:coverage": "vitest run --coverage"
+    "build": "node node_modules/typescript/bin/tsc",
+    "test": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-exclude=src/index.ts --test-coverage-exclude=program/** --test-coverage-lines=80 tests/*.test.ts",
+    "test:coverage": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-exclude=src/index.ts --test-coverage-exclude=program/** --test-coverage-lines=80 tests/*.test.ts"
   },
   "keywords": [
     "grammar",
@@ -26,9 +26,8 @@
     "@coding-adventures/cli-builder": "file:../cli-builder"
   },
   "devDependencies": {
+    "@coding-adventures/test-bootstrap": "file:../test-bootstrap",
     "@types/node": "^22.0.0",
-    "typescript": "^5.0.0",
-    "vitest": "^4.1.11",
-    "@vitest/coverage-v8": "^4.1.11"
+    "typescript": "^5.0.0"
   }
 }

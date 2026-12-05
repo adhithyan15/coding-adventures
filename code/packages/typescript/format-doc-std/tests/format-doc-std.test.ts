@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { layoutDoc, text } from "@coding-adventures/format-doc";
 import {
   VERSION,

@@ -1,3 +1,7 @@
+---
+category: CI & GitHub Actions
+---
+
 # Auto-merge can immediately merge a stacked PR into an unprotected feature base
 
 `gh pr merge --auto` does not mean “wait for the parent PR.” It asks GitHub to

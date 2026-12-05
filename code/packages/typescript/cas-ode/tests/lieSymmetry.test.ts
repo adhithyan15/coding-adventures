@@ -4,7 +4,7 @@
 // Most assertions exercise the public dispatcher via `solveOde` so we hit
 // the production path a caller would touch.
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   ADD,
   D,
@@ -25,7 +25,7 @@ import {
   sym,
   type IRNode,
 } from "@coding-adventures/symbolic-ir";
-import { ODE2, ode2, solveOde } from "../src/index";
+import { ODE2, ode2, solveOde } from "../src/index.js";
 
 const x = sym("x");
 const y = sym("y");

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Migrate test runner from `vitest`/`@vitest/coverage-v8` to `@coding-adventures/test-bootstrap` and `node --test --experimental-test-coverage`.
 - Renders `fenced_block` using the existing preformatted monospace code layout, including empty payloads. Language metadata has no layout or execution authority.
 
 ## 0.1.0 — Initial release

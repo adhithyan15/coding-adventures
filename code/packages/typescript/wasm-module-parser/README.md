@@ -125,8 +125,11 @@ All integers in the payload are ULEB128-encoded (variable-length).
 ## Development
 
 ```bash
-npm install
-npx vitest run --coverage
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
+npm ci
+npm run build
+npm test
 ```
 
 ## Layer in the Stack

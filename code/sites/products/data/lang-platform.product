@@ -1,0 +1,106 @@
+{
+  "slug": "lang-platform",
+  "name": "Language Platform",
+  "line": "Languages & Compilers",
+  "status": "Ready",
+  "evidence": [
+    {
+      "badge": "Cross-backend",
+      "path": "code/packages/rust/lang-aot/tests/lang_matrix.rs",
+      "note": "589 test functions listed; each program row declares the backends it is proven on, and about 1,077 rows span 15 frontends (Algol60 is 558 of them)"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/lang-runtime-core",
+      "note": "with dynval-runtime, 262 tests pass; the runtime substrate whose unsafe code Miri checks"
+    },
+    {
+      "badge": "Tested",
+      "path": ".github/workflows/lang-runtime-safety.yml",
+      "note": "Miri on lang-runtime-core and dynval-runtime for pull requests that touch them, plus a cargo-geiger unsafe report"
+    }
+  ],
+  "pitch": "One shared interpreter IR, lowered to native code, LLVM, WASM, the JVM, the CLR, a VM and a JIT, with a test matrix that has to agree on every program.",
+  "why": "The claim worth proving is that one narrow IR produces the same observable behaviour on very different targets, for many source languages. Each matrix row declares the backends it is proven on, and a cell counts only when it actually runs and its output is asserted. A missing external tool is a skip; a real error is a failure.",
+  "how": [
+    "Frontends compile to IIR, the shared narrow waist. Lowerings then target native AOT, LLVM, WASM, JVM, CLR, a VM and a JIT, with BEAM on selected rows.",
+    "The matrix is an executed Rust test table, lang_matrix.rs. matrix_every_proven_cell_agrees runs every declared cell, and a guard test keeps the coverage document's counts in sync with the source.",
+    "Frontends in the table include Twig, Nib, Brainfuck, Dartmouth BASIC, ALGOL 60, COBOL-60, FLOW-MATIC, Oct, Python, JavaScript, Perl and Ruby. McCarthy Lisp and Macsyma have their own conformance suites.",
+    "Lead with the language spread, not the row total: Algol60 accounts for 558 of about 1,077 rows, Python 138, Twig 86, BASIC 60 and COBOL-60 59 (recorded from the 2026-11-30 audit).",
+    "The runtime substrate crates, lang-runtime-core and dynval-runtime, are run under Miri by a workflow that triggers on pull requests touching them, and a cargo-geiger report prints their unsafe counts (it reports; it does not fail the build)."
+  ],
+  "demo": {
+    "kind": "none",
+    "href": "",
+    "label": ""
+  },
+  "commands": [
+    {
+      "cmd": "cd code/packages/rust && cargo test --offline -p lang-aot --test lang_matrix -- --list",
+      "expected": "Ends with 589 tests, 0 benchmarks."
+    },
+    {
+      "cmd": "cd code/packages/rust && cargo test --offline -p lang-aot --test lang_matrix twig_",
+      "expected": "test result: ok. 9 passed; 0 failed; 580 filtered out."
+    },
+    {
+      "cmd": "cd code/packages/rust && cargo test --offline -p lang-runtime-core -p dynval-runtime",
+      "expected": "Every test binary reports ok; 262 tests passed in total."
+    }
+  ],
+  "limitations": [
+    "The full unfiltered matrix is not in normal CI. The ALGOL 60 rows are excluded because of a recorded native-array failure (VM-025), while the non-ALGOL subset runs in normal builds (#14317).",
+    "The cited full run, recorded in LANG-FULL-IMPLEMENTATION.md and #14317, is 163 non-ALGOL programs and 1,161 backend cells with 0 skips, on Windows. It was not reproduced for this page; only the Twig subset and the list count were run.",
+    "A wired frontend or a green baseline program is not a full language proof, as the matrix document itself warns.",
+    "The header of LANG-PLATFORM-MATRIX.md is stale: it says ten languages as of 2026-09-05, while 15 frontends now appear in the table.",
+    "Backends that need an external tool (clang, java, dotnet and ilasm, erl, a macOS linker) skip when it is absent, so a CI host without them reports skips, not failures.",
+    "There are no compiler performance benchmarks."
+  ],
+  "timeline": [
+    {
+      "pr": 1028,
+      "date": "2026-04-21",
+      "note": "LANG00 to LANG05: the generic language pipeline specification series."
+    },
+    {
+      "pr": 3673,
+      "date": "2026-05-20",
+      "note": "lang-aot: a multi-language AOT driver for Twig, Nib and Brainfuck."
+    },
+    {
+      "pr": 5403,
+      "date": "2026-06-11",
+      "note": "Spec for every language on every non-BEAM backend."
+    },
+    {
+      "pr": 14317,
+      "date": "2026-09-05",
+      "note": "The non-ALGOL matrix runs in normal CI: 163 programs, 1,161 cells, 0 skips on Windows."
+    },
+    {
+      "pr": 20445,
+      "date": "2026-11-30",
+      "note": "Reduced lang-aot test work with guarded batching and JVM helper reuse."
+    }
+  ],
+  "paths": [
+    "code/specs/LANG00-generic-language-pipeline.md",
+    "code/specs/LANG01-interpreter-ir.md",
+    "code/specs/LANG-PLATFORM-MATRIX.md",
+    "code/specs/LANG-VM-FEATURE-COVERAGE.md",
+    "code/specs/LANG-FULL-IMPLEMENTATION.md",
+    "code/packages/rust/lang-aot/src/lib.rs",
+    "code/packages/rust/lang-aot/tests/lang_matrix.rs",
+    "code/packages/rust/lang-aot/BUILD",
+    "code/packages/rust/lang-runtime-core",
+    "code/packages/rust/dynval-runtime",
+    ".github/workflows/lang-runtime-safety.yml"
+  ],
+  "builtFrom": [
+    "grammar-engine"
+  ],
+  "usedBy": [
+    "twig"
+  ],
+  "posts": []
+}

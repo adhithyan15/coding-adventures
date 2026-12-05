@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 from compiler_ir import (
     IrDataDecl,
     IrImmediate,
@@ -326,7 +326,7 @@ def test_default_token_provider_is_deterministic() -> None:
     assert provider.method_token("_start") == 0x06000001
     assert provider.method_token("callee") == 0x06000002
     assert provider.helper_token(CILHelper.MEM_LOAD_BYTE) == 0x0A000001
-    with pytest.raises(CILBackendError, match="Unknown CIL method"):
+    with raises(CILBackendError, match="Unknown CIL method"):
         provider.method_token("missing")
 
 
@@ -345,25 +345,25 @@ def test_pipeline_accepts_replacement_region_stage() -> None:
 
 
 def test_validation_rejects_bad_program_shapes() -> None:
-    with pytest.raises(CILBackendError, match="Entry label not found"):
+    with raises(CILBackendError, match="Entry label not found"):
         lower_ir_to_cil_bytecode(IrProgram(entry_label="missing"))
 
-    with pytest.raises(CILBackendError, match="Missing callable labels"):
+    with raises(CILBackendError, match="Missing callable labels"):
         lower_ir_to_cil_bytecode(_program(
             IrInstruction(IrOp.CALL, [IrLabel("missing")]),
         ))
 
-    with pytest.raises(CILBackendError, match="Duplicate IR label"):
+    with raises(CILBackendError, match="Duplicate IR label"):
         lower_ir_to_cil_bytecode(_program(
             IrInstruction(IrOp.LABEL, [IrLabel("_start")]),
         ))
 
-    with pytest.raises(CILBackendError, match="does not exist"):
+    with raises(CILBackendError, match="does not exist"):
         lower_ir_to_cil_bytecode(_program(
             IrInstruction(IrOp.JUMP, [IrLabel("missing")]),
         ))
 
-    with pytest.raises(CILBackendError, match="escapes callable"):
+    with raises(CILBackendError, match="escapes callable"):
         lower_ir_to_cil_bytecode(_program(
             IrInstruction(IrOp.CALL, [IrLabel("callee")]),
             IrInstruction(IrOp.BRANCH_Z, [IrRegister(0), IrLabel("callee")]),
@@ -371,7 +371,7 @@ def test_validation_rejects_bad_program_shapes() -> None:
             IrInstruction(IrOp.RET),
         ))
 
-    with pytest.raises(CILBackendError, match="Unknown data label"):
+    with raises(CILBackendError, match="Unknown data label"):
         lower_ir_to_cil_bytecode(_program(
             IrInstruction(IrOp.LOAD_ADDR, [IrRegister(0), IrLabel("missing")]),
             IrInstruction(IrOp.RET),
@@ -379,72 +379,72 @@ def test_validation_rejects_bad_program_shapes() -> None:
 
 
 def test_validation_rejects_bad_operands_and_limits() -> None:
-    with pytest.raises(CILBackendError, match="must be an IrRegister"):
+    with raises(CILBackendError, match="must be an IrRegister"):
         lower_ir_to_cil_bytecode(_program(
             IrInstruction(IrOp.LOAD_IMM, [IrImmediate(0), IrImmediate(1)]),
         ))
 
-    with pytest.raises(CILBackendError, match="must be an IrImmediate"):
+    with raises(CILBackendError, match="must be an IrImmediate"):
         lower_ir_to_cil_bytecode(_program(
             IrInstruction(IrOp.LOAD_IMM, [IrRegister(0), IrRegister(1)]),
         ))
 
-    with pytest.raises(CILBackendError, match="must be an IrLabel"):
+    with raises(CILBackendError, match="must be an IrLabel"):
         lower_ir_to_cil_bytecode(_program(
             IrInstruction(IrOp.JUMP, [IrRegister(0)]),
         ))
 
-    with pytest.raises(CILBackendError, match="must not be empty"):
+    with raises(CILBackendError, match="must not be empty"):
         lower_ir_to_cil_bytecode(_program(
             IrInstruction(IrOp.JUMP, [IrLabel("")]),
         ))
 
-    with pytest.raises(CILBackendError, match="non-negative"):
+    with raises(CILBackendError, match="non-negative"):
         lower_ir_to_cil_bytecode(_program(
             IrInstruction(IrOp.LOAD_IMM, [IrRegister(-1), IrImmediate(1)]),
         ))
 
-    with pytest.raises(CILBackendError, match="outside CLR local slot range"):
+    with raises(CILBackendError, match="outside CLR local slot range"):
         lower_ir_to_cil_bytecode(_program(
             IrInstruction(IrOp.LOAD_IMM, [IrRegister(65536), IrImmediate(1)]),
         ))
 
-    with pytest.raises(CILBackendError, match="int32 range"):
+    with raises(CILBackendError, match="int32 range"):
         lower_ir_to_cil_bytecode(_program(
             IrInstruction(IrOp.LOAD_IMM, [IrRegister(0), IrImmediate(2**31)]),
         ))
 
     program = _program(IrInstruction(IrOp.RET))
     program.add_data(IrDataDecl("too_big", 2, 0))
-    with pytest.raises(CILBackendError, match="Total static data exceeds"):
+    with raises(CILBackendError, match="Total static data exceeds"):
         lower_ir_to_cil_bytecode(program, CILBackendConfig(max_static_data_bytes=1))
 
     program = _program(IrInstruction(IrOp.RET))
     program.add_data(IrDataDecl("negative", -1, 0))
-    with pytest.raises(CILBackendError, match="Negative data size"):
+    with raises(CILBackendError, match="Negative data size"):
         lower_ir_to_cil_bytecode(program)
 
     program = _program(IrInstruction(IrOp.RET))
     program.add_data(IrDataDecl("same", 1, 0))
     program.add_data(IrDataDecl("same", 1, 0))
-    with pytest.raises(CILBackendError, match="Duplicate data label"):
+    with raises(CILBackendError, match="Duplicate data label"):
         lower_ir_to_cil_bytecode(program)
 
     program = _program(IrInstruction(IrOp.RET))
     program.add_data(IrDataDecl("bad_init", 1, 256))
-    with pytest.raises(CILBackendError, match="outside uint8"):
+    with raises(CILBackendError, match="outside uint8"):
         lower_ir_to_cil_bytecode(program)
 
 
 def test_config_and_artifact_validation_paths() -> None:
-    with pytest.raises(CILBackendError, match="syscall_arg_reg"):
+    with raises(CILBackendError, match="syscall_arg_reg"):
         lower_ir_to_cil_bytecode(_program(), CILBackendConfig(syscall_arg_reg=-1))
-    with pytest.raises(CILBackendError, match="max_static_data_bytes"):
+    with raises(CILBackendError, match="max_static_data_bytes"):
         lower_ir_to_cil_bytecode(
             _program(),
             CILBackendConfig(max_static_data_bytes=-1),
         )
-    with pytest.raises(CILBackendError, match="method_max_stack"):
+    with raises(CILBackendError, match="method_max_stack"):
         lower_ir_to_cil_bytecode(_program(), CILBackendConfig(method_max_stack=0))
 
     artifact = CILProgramArtifact(
@@ -455,7 +455,7 @@ def test_config_and_artifact_validation_paths() -> None:
         helper_specs=(),
         token_provider=SequentialCILTokenProvider(()),
     )
-    with pytest.raises(CILBackendError, match="Entry method not found"):
+    with raises(CILBackendError, match="Entry method not found"):
         _ = artifact.entry_method
 
 
@@ -836,7 +836,7 @@ class TestValidateForClr:
             IrInstruction(IrOp.SYSCALL, [IrImmediate(57), IrRegister(4)]),
             IrInstruction(IrOp.HALT, []),
         )
-        with pytest.raises(CILBackendError, match=r"57|pre-flight"):
+        with raises(CILBackendError, match=r"57|pre-flight"):
             lower_ir_to_cil_bytecode(program)
 
     def test_lower_raises_with_multiple_errors(self) -> None:
@@ -846,7 +846,7 @@ class TestValidateForClr:
             IrInstruction(IrOp.SYSCALL, [IrImmediate(23), IrRegister(4)]),  # bad
             IrInstruction(IrOp.HALT, []),
         )
-        with pytest.raises(CILBackendError, match=r"2 errors"):
+        with raises(CILBackendError, match=r"2 errors"):
             lower_ir_to_cil_bytecode(program)
 
 
@@ -1095,7 +1095,7 @@ class TestClosureLoweringStructure:
         program = IrProgram(entry_label="Main")
         program.add_instruction(IrInstruction(IrOp.LABEL, [IrLabel("Main")]))
         program.add_instruction(IrInstruction(IrOp.RET, []))
-        with pytest.raises(CILBackendError, match=r"don't exist"):
+        with raises(CILBackendError, match=r"don't exist"):
             lower_ir_to_cil_bytecode(
                 program,
                 CILBackendConfig(closure_free_var_counts={"_ghost": 1}),
@@ -1120,7 +1120,7 @@ class TestClosureLoweringStructure:
             )
         )
         program.add_instruction(IrInstruction(IrOp.RET, []))
-        with pytest.raises(CILBackendError, match=r"num_captured=2"):
+        with raises(CILBackendError, match=r"num_captured=2"):
             lower_ir_to_cil_bytecode(
                 program,
                 CILBackendConfig(closure_free_var_counts={"_lambda_0": 2}),
@@ -1456,14 +1456,14 @@ class TestHeapOpLowering:
         program = self._heap_program([
             IrInstruction(IrOp.MAKE_CONS, [IrRegister(2)]),  # missing 2 ops
         ])
-        with pytest.raises(CILBackendError, match="MAKE_CONS expects"):
+        with raises(CILBackendError, match="MAKE_CONS expects"):
             lower_ir_to_cil_bytecode(program)
 
     def test_load_nil_arity_validation(self) -> None:
         program = self._heap_program([
             IrInstruction(IrOp.LOAD_NIL, [IrRegister(2), IrRegister(3)]),
         ])
-        with pytest.raises(CILBackendError, match="LOAD_NIL expects"):
+        with raises(CILBackendError, match="LOAD_NIL expects"):
             lower_ir_to_cil_bytecode(program)
 
     def test_validate_for_clr_accepts_heap_opcodes(self) -> None:
@@ -1488,7 +1488,7 @@ class TestHeapTokenLayout:
         provider = SequentialCILTokenProvider(
             ("Main",),
         )
-        with pytest.raises(CILBackendError, match="cons_ctor"):
+        with raises(CILBackendError, match="cons_ctor"):
             provider.heap_cons_ctor_token()
 
     def test_heap_tokens_layout_no_closures(self) -> None:

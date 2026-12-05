@@ -10,7 +10,7 @@
  * stemmer is a documented English-only algorithm.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { porterStem } from "../src/index.js";
 
 describe("porterStem — short words pass unchanged", () => {

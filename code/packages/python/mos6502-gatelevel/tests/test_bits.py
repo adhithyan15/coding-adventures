@@ -2,17 +2,14 @@
 
 from __future__ import annotations
 
-import pytest
-
 from mos6502_gatelevel.bits import (
-    add_16bit,
     add_8bit,
+    add_16bit,
     bits_to_int,
     compute_zero,
     int_to_bits,
     invert_8bit,
 )
-
 
 # ── int_to_bits ───────────────────────────────────────────────────────────────
 

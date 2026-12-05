@@ -1,5 +1,7 @@
 # Unix History Simulator (browser)
 
+Live: <https://adhithyan15.github.io/coding-adventures/unix-history/>
+
 An original browser workbench for a First Edition Unix-inspired file read, two
 synthetic OS policies, and a bounded RV32I machine on synthetic boards. See
 [HOS00](../../../specs/HOS00-historical-os-simulator.md) and
@@ -39,3 +41,12 @@ Unix simulator lives in the [TypeScript library](../../../packages/typescript/un
 the reusable OS and machine components live in the
 [architecture library](../../../packages/typescript/os-architecture-simulator).
 Run `npm test` to test the browser controls in a DOM environment.
+
+## Deployment
+
+`.github/workflows/deploy-unix-history.yml` builds, tests and publishes the app
+to GitHub Pages under `unix-history/` on every push to `main` that touches the
+app, its package chain or the `code/specs/fixtures` it inlines. Pull requests
+build and test only. `vite.config.ts` sets `base: "./"` so every asset URL is
+relative, and CI runs `code/scripts/verify_relocatable_bundle.py` on the built `dist/`, which
+fails on root-absolute or missing asset URLs.

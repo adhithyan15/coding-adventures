@@ -16,6 +16,7 @@ coding_adventures_sha256 = { path = "../sha256" }
 lexer = { path = "../lexer" }
 parser = { path = "../parser" }
 coding_adventures_ct_compare = { path = "../ct-compare" }
+serde_json = "1"
 
 [[test]]
 name = "self_corpus"

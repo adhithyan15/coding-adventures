@@ -9,7 +9,7 @@ Tests cover:
 
 from __future__ import annotations
 
-import pytest
+from _bootstrap_helpers import raises
 
 from cache.cache_line import CacheLine
 from cache.cache_set import CacheConfig, CacheSet
@@ -31,27 +31,27 @@ class TestCacheConfigValidation:
 
     def test_invalid_total_size(self) -> None:
         """Total size must be positive."""
-        with pytest.raises(ValueError, match="total_size must be positive"):
+        with raises(ValueError, match="total_size must be positive"):
             CacheConfig(name="bad", total_size=0)
 
     def test_invalid_line_size_not_power_of_2(self) -> None:
         """Line size must be a power of 2."""
-        with pytest.raises(ValueError, match="line_size must be a positive power of 2"):
+        with raises(ValueError, match="line_size must be a positive power of 2"):
             CacheConfig(name="bad", total_size=256, line_size=48)
 
     def test_invalid_associativity(self) -> None:
         """Associativity must be positive."""
-        with pytest.raises(ValueError, match="associativity must be positive"):
+        with raises(ValueError, match="associativity must be positive"):
             CacheConfig(name="bad", total_size=256, associativity=0)
 
     def test_invalid_size_alignment(self) -> None:
         """total_size must be divisible by line_size * associativity."""
-        with pytest.raises(ValueError, match="must be divisible"):
+        with raises(ValueError, match="must be divisible"):
             CacheConfig(name="bad", total_size=100, line_size=64, associativity=4)
 
     def test_invalid_write_policy(self) -> None:
         """Write policy must be 'write-back' or 'write-through'."""
-        with pytest.raises(ValueError, match="write_policy must be"):
+        with raises(ValueError, match="write_policy must be"):
             CacheConfig(
                 name="bad", total_size=256, line_size=64,
                 associativity=1, write_policy="write-around",
@@ -59,7 +59,7 @@ class TestCacheConfigValidation:
 
     def test_negative_latency(self) -> None:
         """Access latency must be non-negative."""
-        with pytest.raises(ValueError, match="access_latency must be non-negative"):
+        with raises(ValueError, match="access_latency must be non-negative"):
             CacheConfig(
                 name="bad", total_size=256, line_size=64,
                 associativity=1, access_latency=-1,
@@ -76,7 +76,7 @@ class TestCacheConfigValidation:
     def test_config_is_frozen(self) -> None:
         """CacheConfig is a frozen dataclass — immutable after creation."""
         config = CacheConfig(name="L1D", total_size=256, line_size=64, associativity=1)
-        with pytest.raises(AttributeError):
+        with raises(AttributeError):
             config.total_size = 512  # type: ignore[misc]
 
 

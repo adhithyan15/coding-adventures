@@ -7,7 +7,7 @@
       "category": "fs",
       "action": "read",
       "target": "*",
-      "justification": "The fixture-regeneration CLI reads the explicit preceding PIF file, or both preceding files in Nat mode; the library itself is pure computation."
+      "justification": "The fixture-regeneration CLI reads explicit preceding PIF files, including the six-file B6 prefix for --order; the library itself is pure computation."
     },
     {
       "category": "stdout",
@@ -16,5 +16,5 @@
       "justification": "The fixture-regeneration CLI prints canonical PIF text to standard output."
     }
   ],
-  "justification": "The generator library is pure; its optional CLI reads the explicit prior PIF file or files and prints the generated layer for fixture regeneration."
+  "justification": "The generator library is pure; its optional CLI reads the explicit prior PIF file or files (including the six B6 inputs for --order) and prints the generated layer for fixture regeneration."
 }

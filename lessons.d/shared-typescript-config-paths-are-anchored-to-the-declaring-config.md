@@ -1,3 +1,7 @@
+---
+category: TypeScript / JavaScript
+---
+
 # Shared TypeScript config paths are anchored to the declaring config
 
 An extending `tsconfig.json` does not rebase an inherited relative `rootDir` or

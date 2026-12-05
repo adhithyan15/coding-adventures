@@ -2,7 +2,7 @@
  * selector-mapper.test.ts — Selector → LaTeX macro name.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { sel } from "@coding-adventures/forme-style-ir";
 import { selectorToLatex } from "../src/index.js";
 
@@ -114,9 +114,8 @@ describe("selectorToLatex — identifier sanitisation", () => {
 });
 
 describe("selectorToLatex — composition selectors warn-skip", () => {
-  it.each(["nth", "child-of", "descendant-of", "adjacent", "and", "or", "not"] as const)(
-    "%s returns warning",
-    (kind) => {
+  for (const kind of ["nth", "child-of", "descendant-of", "adjacent", "and", "or", "not"] as const) {
+    it(`${kind} returns warning`, () => {
       // Construct a minimal selector for each composition kind.
       const inner = sel.type("p");
       let s;
@@ -131,7 +130,7 @@ describe("selectorToLatex — composition selectors warn-skip", () => {
       }
       const emit = selectorToLatex(s);
       expect(emit.ok).toBe(false);
-      if (!emit.ok) expect(emit.warning).toMatch(/composition|structural/);
-    },
-  );
+      if (!emit.ok) expect(/composition|structural/.test(emit.warning)).toBe(true);
+    });
+  }
 });

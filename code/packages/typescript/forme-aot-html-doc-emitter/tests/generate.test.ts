@@ -2,7 +2,7 @@
  * generate.test.ts — end-to-end generateHtmlDocument.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { generateHtmlDocument } from "../src/index.js";
 
 describe("generateHtmlDocument — shape", () => {

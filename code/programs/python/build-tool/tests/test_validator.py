@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from typing import cast
 
-import pytest
+from _harness import parametrize, raises
 
 from build_tool.discovery import Package
 from build_tool.validator import (
@@ -242,7 +242,7 @@ luarocks make --local --deps-mode=none coding-adventures-safe-pkg-0.1.0-1.rocksp
     assert validate_build_contracts(tmp_path, packages) is None
 
 
-@pytest.mark.parametrize("case_name", ORPHAN_CRATE_CASES)
+@parametrize("case_name", ORPHAN_CRATE_CASES)
 def test_validate_orphan_crates_consumes_shared_cases(case_name):
     case = json.loads((CONFORMANCE_CASES / case_name).read_text(encoding="utf-8"))
     snapshot = cast(
@@ -262,7 +262,7 @@ def test_validate_orphan_crates_consumes_shared_cases(case_name):
     )
 
 
-@pytest.mark.parametrize(
+@parametrize(
     "unsafe_path",
     (
         "",
@@ -448,7 +448,7 @@ def test_validate_orphan_crates_uses_ascii_json_unicode_detail_ordering():
     ]
 
 
-@pytest.mark.parametrize("case_name", TRACKED_ARTIFACT_CASES)
+@parametrize("case_name", TRACKED_ARTIFACT_CASES)
 def test_validate_tracked_artifacts_consumes_shared_cases(case_name):
     case = json.loads((CONFORMANCE_CASES / case_name).read_text(encoding="utf-8"))
     unicode_version = case["input"]["options"]["tracked_artifact_snapshot"][
@@ -470,11 +470,11 @@ def test_validate_tracked_artifacts_consumes_shared_cases(case_name):
 
 def test_validate_tracked_artifacts_rejects_unicode_version_drift():
     assert TRACKED_ARTIFACT_UNICODE_VERSION == "17.0.0"
-    with pytest.raises(ValueError, match="Unicode version must be 17.0.0"):
+    with raises(ValueError, match="Unicode version must be 17.0.0"):
         validate_tracked_artifact_snapshot([], unicode_version="15.1.0")
 
 
-@pytest.mark.parametrize(
+@parametrize(
     ("path", "problem"),
     (
         ("", "EMPTY"),

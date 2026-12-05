@@ -1,3 +1,7 @@
+---
+category: Security boundaries
+---
+
 # Local Unix-socket agent (vault-pm VLT-PM48): three non-obvious hazards
 
 Building a permission-checked local-agent IPC transport (Unix domain socket

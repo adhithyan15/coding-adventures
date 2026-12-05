@@ -4,6 +4,10 @@ All notable changes to this package are documented here. The format is based
 on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). This project
 uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_nib_type_checker.py`).
+
 ## [0.1.1] — 2026-08-17
 
 ### Investigated

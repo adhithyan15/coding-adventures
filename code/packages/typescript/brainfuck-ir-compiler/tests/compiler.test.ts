@@ -15,7 +15,7 @@
  *  11. Error cases
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { parseBrainfuck } from "@coding-adventures/brainfuck";
 import { IrOp, IrProgram, printIr, parseIr } from "@coding-adventures/compiler-ir";
 import type { IrRegister, IrImmediate } from "@coding-adventures/compiler-ir";

@@ -17,9 +17,8 @@ TestForeignKeyErrors
 
 from __future__ import annotations
 
-import pytest
-
 import mini_sqlite
+from _harness import raises
 from mini_sqlite.errors import IntegrityError, OperationalError
 
 # ---------------------------------------------------------------------------
@@ -195,14 +194,14 @@ class TestForeignKeyErrors:
         """INSERT child with non-existent parent raises IntegrityError."""
         conn = _conn()
         _setup(conn)
-        with pytest.raises(IntegrityError):
+        with raises(IntegrityError):
             conn.execute("INSERT INTO orders VALUES (10, 999)")
 
     def test_insert_child_missing_parent_no_customers_at_all(self) -> None:
         """INSERT child when parent table is empty raises IntegrityError."""
         conn = _conn()
         _setup(conn)
-        with pytest.raises(IntegrityError):
+        with raises(IntegrityError):
             conn.execute("INSERT INTO orders VALUES (1, 1)")
 
     def test_update_child_to_missing_parent(self) -> None:
@@ -211,7 +210,7 @@ class TestForeignKeyErrors:
         _setup(conn)
         conn.execute("INSERT INTO customers VALUES (1, 'Alice')")
         conn.execute("INSERT INTO orders VALUES (10, 1)")
-        with pytest.raises(IntegrityError):
+        with raises(IntegrityError):
             conn.execute("UPDATE orders SET customer_id = 999 WHERE id = 10")
         row = conn.execute("SELECT customer_id FROM orders WHERE id = 10").fetchone()
         assert row == (1,)
@@ -222,7 +221,7 @@ class TestForeignKeyErrors:
         _setup(conn)
         conn.execute("INSERT INTO customers VALUES (1, 'Alice')")
         conn.execute("INSERT INTO orders VALUES (10, 1)")
-        with pytest.raises(IntegrityError):
+        with raises(IntegrityError):
             conn.execute("DELETE FROM customers WHERE id = 1")
         row = conn.execute("SELECT id FROM customers WHERE id = 1").fetchone()
         assert row == (1,)
@@ -231,7 +230,7 @@ class TestForeignKeyErrors:
         """IntegrityError message mentions FOREIGN KEY."""
         conn = _conn()
         _setup(conn)
-        with pytest.raises(IntegrityError, match="FOREIGN KEY"):
+        with raises(IntegrityError, match="FOREIGN KEY"):
             conn.execute("INSERT INTO orders VALUES (10, 42)")
 
     def test_second_fk_column_enforced(self) -> None:
@@ -251,14 +250,14 @@ class TestForeignKeyErrors:
         # Valid: both parents exist
         conn.execute("INSERT INTO c VALUES (1, 1, 2)")
         # Invalid: b_id=99 missing
-        with pytest.raises(IntegrityError):
+        with raises(IntegrityError):
             conn.execute("INSERT INTO c VALUES (2, 1, 99)")
         # Invalid: a_id=99 missing
-        with pytest.raises(IntegrityError):
+        with raises(IntegrityError):
             conn.execute("INSERT INTO c VALUES (3, 99, 2)")
 
     def test_table_not_found_still_raises_operational_error(self) -> None:
         """Unrelated operational errors are unaffected by FK support."""
         conn = _conn()
-        with pytest.raises(OperationalError):
+        with raises(OperationalError):
             conn.execute("INSERT INTO no_such_table VALUES (1, 2)")

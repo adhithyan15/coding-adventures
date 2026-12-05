@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
+import { expectThrows } from "./helpers.ts";
 import { CorpusError } from "../src/errors.ts";
 import {
   StreamHasher,
@@ -35,7 +36,7 @@ describe("parseType", () => {
 
   it("refuses anything else", () => {
     for (const bad of ["", "I32", "Bytes<4097>", "Bytes<>", "List<U8>", "Result<Bool>", "Result<Bool,e>", "Result<Bool,A,B>x"]) {
-      expect(() => parseType(bad)).toThrow(CorpusError);
+      expectThrows(() => parseType(bad), CorpusError);
     }
     expect(parseType("Bytes<4096>").width).toBe(4096);
   });
@@ -82,7 +83,7 @@ describe("decodeJson", () => {
 
   it("refuses malformed values", () => {
     const refuse = (raw: unknown, type: string): void => {
-      expect(() => decodeJson(raw, parseType(type), ERRORS)).toThrow(CorpusError);
+      expectThrows(() => decodeJson(raw, parseType(type), ERRORS), CorpusError);
     };
     refuse(1, "Bool");
     refuse("true", "Bool");
@@ -117,14 +118,12 @@ describe("decodeTfv", () => {
       "ok",
       Uint8Array.of(2),
     ]);
-    expect(
-      decodeTfv(["map", [[text("err"), text("CT_SELECT_LENGTH_MISMATCH")]]], RESULT, ERRORS),
-    ).toEqual(["err", "CT_SELECT_LENGTH_MISMATCH"]);
+    expect(decodeTfv(["map", [[text("err"), text("CT_SELECT_LENGTH_MISMATCH")]]], RESULT, ERRORS)).toEqual(["err", "CT_SELECT_LENGTH_MISMATCH"]);
   });
 
   it("refuses mismatches", () => {
     const refuse = (raw: TfvValue, type: string): void => {
-      expect(() => decodeTfv(raw, parseType(type), ERRORS)).toThrow(CorpusError);
+      expectThrows(() => decodeTfv(raw, parseType(type), ERRORS), CorpusError);
     };
     refuse(["int", 1n], "Bool");
     refuse(["bool", true], "Bytes");

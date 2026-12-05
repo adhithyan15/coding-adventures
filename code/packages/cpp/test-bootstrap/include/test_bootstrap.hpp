@@ -1098,4 +1098,13 @@ inline std::uint64_t fnv1a64(std::string_view data) { return pbt_fnv1a64(data.da
 
 }  // namespace ca::pbt
 
+// TF01k Level 0 bootstrap harness & Level 1 assertions (`ca::tf` / `tf`).
+#include "tf_assert.hpp"
+#include "tf_corpus.hpp"
+#include "tf_harness.hpp"
+#include "tf_prng.hpp"
+#include "tf_tfv.hpp"
+#include "tf_types.hpp"
+#include "tf_verdict.hpp"
+
 #endif  // CA_PBT_TEST_BOOTSTRAP_HPP

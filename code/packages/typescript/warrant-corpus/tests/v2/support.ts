@@ -8,8 +8,9 @@ import { createHash } from "node:crypto";
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll } from "vitest";
-import { REPO_ROOT } from "../helpers.ts";
+import { afterAll } from "@coding-adventures/test-bootstrap";
+import { REPO_ROOT, expectMatch, expectMatchObject, expectThrows, expectUnreachable } from "../helpers.ts";
+export { expectMatch, expectMatchObject, expectThrows, expectUnreachable };
 
 export const KIT_DIR = join(REPO_ROOT, "code", "specs", "fixtures", "warrant-corpus-conformance-v1");
 export const CORPORA = ["ct-compare", "x25519", "lzw", "wasm-leb128"].map((name) => ({
@@ -19,15 +20,10 @@ export const CORPORA = ["ct-compare", "x25519", "lzw", "wasm-leb128"].map((name)
 
 type Json = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-const scratch: string[] = [];
-afterAll(() => {
-  for (const path of scratch.splice(0)) rmSync(path, { recursive: true, force: true });
-});
-
-/** A fresh temp directory removed when the test file finishes. */
+/** A fresh temp directory removed when the test that created it finishes. */
 export function tempDir(prefix = "warrant-v2-"): string {
   const path = mkdtempSync(join(tmpdir(), prefix));
-  scratch.push(path);
+  afterAll(() => rmSync(path, { recursive: true, force: true }));
   return path;
 }
 

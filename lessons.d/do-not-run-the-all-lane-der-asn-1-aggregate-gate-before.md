@@ -1,3 +1,7 @@
+---
+category: Testing & coverage
+---
+
 # Do not run the all-lane DER ASN.1 aggregate gate before every scaffold is complete
 
 The DER ASN.1 aggregate coverage test intentionally requires complete source,

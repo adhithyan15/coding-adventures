@@ -16,7 +16,7 @@ import subprocess
 import sys
 from collections import Counter
 
-import pytest
+import _harness as pytest
 
 from coding_adventures_warrant_oracle.cli import run
 from coding_adventures_warrant_oracle.corpus_v2 import canonical

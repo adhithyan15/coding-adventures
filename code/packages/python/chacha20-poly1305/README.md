@@ -70,8 +70,7 @@ a professionally audited cryptographic library for production secrets.
 ## Building
 
 ```bash
-uv venv && uv pip install -e ".[dev]"
-uv run python -m pytest tests/ -v
+PYTHONPATH="src:../test-bootstrap/src" python3 tests/run_tests.py
 ```
 
 ## Portable Conformance

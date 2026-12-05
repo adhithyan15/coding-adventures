@@ -173,8 +173,8 @@ Same as DirectedGraph plus label-aware operations:
 ## Development
 
 ```bash
-# Run tests (requires busted)
-cd tests && busted . --verbose --pattern=test_
+# Run tests
+cd tests && LUA_PATH="../src/?.lua;../src/?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;;" lua test_directed_graph.lua
 
 # Or use the build system
 bash BUILD

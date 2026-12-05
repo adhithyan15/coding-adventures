@@ -60,7 +60,7 @@
  * at index 7 jumps back to index 2.
  */
 
-import type { Instruction, CodeObject } from "@coding-adventures/virtual-machine";
+import type { Instruction, CodeObject, OpCodeValue } from "@coding-adventures/virtual-machine";
 
 import { CHAR_TO_OP, Op } from "./opcodes.js";
 
@@ -147,7 +147,7 @@ export function translate(source: string): CodeObject {
       // Emit LOOP_START with a placeholder operand (will be patched
       // when we find the matching ``]``).
       const index = instructions.length;
-      instructions.push({ opcode: Op.LOOP_START, operand: 0 });
+      instructions.push({ opcode: Op.LOOP_START as OpCodeValue, operand: 0 });
       bracketStack.push(index);
     } else if (op === Op.LOOP_END) {
       if (bracketStack.length === 0) {
@@ -166,20 +166,20 @@ export function translate(source: string): CodeObject {
       // This is the "skip the loop" target: if the cell is zero when
       // we reach [, we jump to the instruction *after* the matching ].
       instructions[startIndex] = {
-        opcode: Op.LOOP_START,
+        opcode: Op.LOOP_START as OpCodeValue,
         operand: endIndex + 1,
       };
 
       // Emit LOOP_END that jumps back to LOOP_START.
       // This is the "loop again" target: if the cell is nonzero when
       // we reach ], we jump back to [ to re-test the condition.
-      instructions.push({ opcode: Op.LOOP_END, operand: startIndex });
+      instructions.push({ opcode: Op.LOOP_END as OpCodeValue, operand: startIndex });
     } else {
       // Simple command -- no operand needed.
       // These instructions (RIGHT, LEFT, INC, DEC, OUTPUT, INPUT) don't
       // need an operand because their behavior is fully determined by
       // the opcode alone.
-      instructions.push({ opcode: op });
+      instructions.push({ opcode: op as OpCodeValue });
     }
   }
 

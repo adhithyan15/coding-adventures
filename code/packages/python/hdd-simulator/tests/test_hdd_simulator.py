@@ -1,10 +1,15 @@
 """Conformance, boundary, and independent bounded model checks."""
 
+from __future__ import annotations
+
 import json
 import random
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from functools import partial
 from pathlib import Path
 
-import pytest
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from hdd_simulator import (
     ClockOverflowError,
@@ -22,6 +27,18 @@ FIXTURE = (
     / "database-media-v1"
     / "hdd-simulator.json"
 )
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+) -> Iterator[None]:
+    """Assert that the block raises ``exc_type``."""
+    try:
+        yield
+    except exc_type:
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
 
 
 def _timing_dict(timing: object) -> dict[str, int]:
@@ -59,7 +76,7 @@ def test_shared_json_vectors() -> None:
                     "InvalidLbaError": InvalidLbaError,
                     "InvalidSectorDataError": InvalidSectorDataError,
                 }[operation["error"]]
-                with pytest.raises(error_type):
+                with _raises(error_type):
                     if operation["op"] == "read":
                         simulator.read_sector(operation["lba"])
                     else:
@@ -86,7 +103,7 @@ def test_shared_json_vectors() -> None:
         simulator._tick = probe["start_tick"]
         simulator._head_track = probe["head_track"]
         if "error" in probe:
-            with pytest.raises(ClockOverflowError):
+            with _raises(ClockOverflowError):
                 simulator._timing_for(probe["target_track"], probe["target_sector"])
         else:
             timing = simulator._timing_for(
@@ -106,27 +123,26 @@ def test_geometry_initialization_and_snapshots_are_owned() -> None:
     simulator.write_sector(0, b"abcdefgh")
     assert state.sectors[0] == bytes(8)
     assert simulator.get_state().sectors[0] == b"abcdefgh"
-    with pytest.raises((AttributeError, TypeError)):
+    with _raises((AttributeError, TypeError)):
         state.tick = 9  # type: ignore[misc]
 
 
-@pytest.mark.parametrize("lba", [-1, 32, 100, 1.0, "0", None, True, False])
-def test_invalid_lba_is_atomic(lba: object) -> None:
+_INVALID_LBAS: list[object] = [-1, 32, 100, 1.0, "0", None, True, False]
+_INVALID_PAYLOADS: list[object] = [b"", b"1234567", b"123456789", "abcdefgh", 42, None]
+
+
+def check_invalid_lba_is_atomic(lba: object) -> None:
     simulator = HddSimulator()
     before = simulator.get_state()
-    with pytest.raises(InvalidLbaError):
+    with _raises(InvalidLbaError):
         simulator.read_sector(lba)  # type: ignore[arg-type]
     assert simulator.get_state() == before
 
 
-@pytest.mark.parametrize(
-    "data",
-    [b"", b"1234567", b"123456789", "abcdefgh", 42, None],
-)
-def test_invalid_write_payload_is_atomic(data: object) -> None:
+def check_invalid_write_payload_is_atomic(data: object) -> None:
     simulator = HddSimulator()
     before = simulator.get_state()
-    with pytest.raises(InvalidSectorDataError):
+    with _raises(InvalidSectorDataError):
         simulator.write_sector(0, data)  # type: ignore[arg-type]
     assert simulator.get_state() == before
 
@@ -238,13 +254,13 @@ def test_malformed_fuzz_cases_and_deterministic_replay() -> None:
     for lba in malformed_lbas:
         for simulator in (first, second):
             before = simulator.get_state()
-            with pytest.raises(InvalidLbaError):
+            with _raises(InvalidLbaError):
                 simulator.read_sector(lba)  # type: ignore[arg-type]
             assert simulator.get_state() == before
     for data in malformed_data:
         for simulator in (first, second):
             before = simulator.get_state()
-            with pytest.raises(InvalidSectorDataError):
+            with _raises(InvalidSectorDataError):
                 simulator.write_sector(0, data)  # type: ignore[arg-type]
             assert simulator.get_state() == before
 
@@ -255,11 +271,11 @@ def test_released_oversize_and_subclass_inputs_are_atomic() -> None:
 
     released = memoryview(b"12345678")
     released.release()
-    with pytest.raises(InvalidSectorDataError):
+    with _raises(InvalidSectorDataError):
         simulator.write_sector(0, released)
 
     oversized = memoryview(bytes(16))
-    with pytest.raises(InvalidSectorDataError):
+    with _raises(InvalidSectorDataError):
         simulator.write_sector(0, oversized)
 
     class HostileBytes(bytes):
@@ -268,7 +284,7 @@ def test_released_oversize_and_subclass_inputs_are_atomic() -> None:
             return b"12345678"
 
     hostile = HostileBytes(b"12345678")
-    with pytest.raises(InvalidSectorDataError):
+    with _raises(InvalidSectorDataError):
         simulator.write_sector(0, hostile)
     assert simulator.get_state() == before
 
@@ -287,13 +303,13 @@ def test_clock_overflow_rejects_operation_atomically() -> None:
     simulator = HddSimulator()
     simulator._tick = _MAX_SAFE_TICK
     before = simulator.get_state()
-    with pytest.raises(ClockOverflowError):
+    with _raises(ClockOverflowError):
         simulator.read_sector(0)
     assert simulator.get_state() == before
-    with pytest.raises(InvalidSectorDataError):
+    with _raises(InvalidSectorDataError):
         simulator.write_sector(0, b"short")
     assert simulator.get_state() == before
-    with pytest.raises(ClockOverflowError):
+    with _raises(ClockOverflowError):
         simulator.write_sector(0, b"12345678")
     assert simulator.get_state() == before
 
@@ -304,6 +320,42 @@ def test_int_subclass_lba_is_rejected_atomically() -> None:
 
     simulator = HddSimulator()
     before = simulator.get_state()
-    with pytest.raises(InvalidLbaError):
+    with _raises(InvalidLbaError):
         simulator.read_sector(ExtendedLba(0))
     assert simulator.get_state() == before
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all HDD simulator tests into a deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("test_") and callable(obj):
+            suite.add(name, _wrap(obj))
+    for idx, lba in enumerate(_INVALID_LBAS):
+        suite.add(
+            f"test_invalid_lba_is_atomic/{idx}",
+            _wrap(partial(check_invalid_lba_is_atomic, lba)),
+        )
+    for idx, payload in enumerate(_INVALID_PAYLOADS):
+        suite.add(
+            f"test_invalid_write_payload_is_atomic/{idx}",
+            _wrap(partial(check_invalid_write_payload_is_atomic, payload)),
+        )
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

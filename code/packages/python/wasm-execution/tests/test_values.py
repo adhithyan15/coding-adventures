@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import math
 
-import pytest
+import _harness as pytest
 from wasm_types import ValueType
 
 from wasm_execution.host_interface import TrapError

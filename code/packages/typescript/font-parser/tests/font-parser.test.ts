@@ -7,10 +7,11 @@
  *    without depending on a specific font's optional tables)
  */
 
-import { readFileSync } from "node:fs";
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, beforeEach } from "@coding-adventures/test-bootstrap";
 
 import {
   load,
@@ -35,7 +36,10 @@ import {
  */
 function loadInterRegular(): Uint8Array {
   const thisDir = dirname(fileURLToPath(import.meta.url));
-  const fontPath = join(thisDir, "../../../../fixtures/fonts/Inter-Regular.ttf");
+  const relPath = "fixtures/fonts/Inter-Regular.ttf";
+  const fontPath = existsSync(join(thisDir, "../../../../", relPath))
+    ? join(thisDir, "../../../../", relPath)
+    : join(thisDir, "../../../../../", relPath);
   return new Uint8Array(readFileSync(fontPath));
 }
 
@@ -212,11 +216,11 @@ function buildSyntheticFont(pairs: Array<[left: number, right: number, value: nu
 
 describe("load()", () => {
   it("throws BufferTooShort for an empty buffer", () => {
-    expect(() => load(new Uint8Array(0))).toThrowError(FontError);
+    assert.throws(() => load(new Uint8Array(0)), FontError);
     try {
       load(new Uint8Array(0));
     } catch (e) {
-      expect(e).toBeInstanceOf(FontError);
+      expect(e instanceof FontError).toBe(true);
       expect((e as FontError).kind).toBe("BufferTooShort");
     }
   });
@@ -226,9 +230,9 @@ describe("load()", () => {
     new DataView(buf.buffer).setUint32(0, 0xdeadbeef, false);
     try {
       load(buf);
-      expect.fail("should have thrown");
+      assert.fail("should have thrown");
     } catch (e) {
-      expect(e).toBeInstanceOf(FontError);
+      expect(e instanceof FontError).toBe(true);
       expect((e as FontError).kind).toBe("InvalidMagic");
     }
   });
@@ -414,6 +418,3 @@ describe("kerning()", () => {
     expect(kerning(font, 0, 0)).toBe(0);
   });
 });
-
-// Need beforeEach import
-import { beforeEach } from "vitest";

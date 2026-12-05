@@ -1,35 +1,69 @@
 package com.codingadventures.hyperloglog;
 
-import org.junit.jupiter.api.Test;
+import static com.codingadventures.testbootstrap.l0.Expect.expect;
+import static com.codingadventures.testbootstrap.l0.Expect.expectThrown;
 
-import static org.junit.jupiter.api.Assertions.*;
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.Expect;
+import com.codingadventures.testbootstrap.l0.FailureIds;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+import com.codingadventures.testbootstrap.l0.Verdict;
 
-class HyperLogLogTest {
-    @Test
-    void startsEmpty() {
-        HyperLogLog hll = new HyperLogLog();
-        assertEquals(0, hll.count());
-        assertEquals(0, hll.len());
+public final class HyperLogLogTest {
+
+    private HyperLogLogTest() {}
+
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        test(suite, "startsEmpty", HyperLogLogTest::startsEmpty);
+        test(suite, "ignoresDuplicatesAndGrowsForUniqueValues", HyperLogLogTest::ignoresDuplicatesAndGrowsForUniqueValues);
+        test(suite, "mergesSketchesWithSamePrecision", HyperLogLogTest::mergesSketchesWithSamePrecision);
+        test(suite, "rejectsPrecisionMismatches", HyperLogLogTest::rejectsPrecisionMismatches);
+        test(suite, "exposesHelperMath", HyperLogLogTest::exposesHelperMath);
+        test(suite, "supportsConstructionCloningAndRepresentation", HyperLogLogTest::supportsConstructionCloningAndRepresentation);
+        System.exit(L0Runner.runMain(suite, args));
     }
 
-    @Test
-    void ignoresDuplicatesAndGrowsForUniqueValues() {
+    private static void test(Suite suite, String id, Expect.ThrowingRunnable body) {
+        suite.add(
+                id,
+                ctx -> {
+                    try {
+                        body.run();
+                        return Verdict.PASS;
+                    } catch (BootstrapAssertionError e) {
+                        return Verdict.fail(FailureIds.NOT_DEEP_EQUAL, e.getMessage());
+                    } catch (RuntimeException | Error e) {
+                        throw e;
+                    } catch (Throwable t) {
+                        throw new AssertionError(t);
+                    }
+                });
+    }
+
+    private static void startsEmpty() {
+        HyperLogLog hll = new HyperLogLog();
+        expect(hll.count()).toBe(0);
+        expect(hll.len()).toBe(0);
+    }
+
+    private static void ignoresDuplicatesAndGrowsForUniqueValues() {
         HyperLogLog hll = new HyperLogLog();
         for (int index = 0; index < 1_000; index++) {
             hll.add("same");
         }
-        assertTrue(hll.count() < 10);
+        expect(hll.count()).toBeLessThan(10L);
 
         HyperLogLog spread = new HyperLogLog();
         for (int index = 0; index < 1_000; index++) {
             spread.add("item-" + index);
         }
-        assertTrue(spread.count() >= 800);
-        assertTrue(spread.count() <= 1_200);
+        expect(spread.count()).toBeGreaterThanOrEqual(800L);
+        expect(spread.count()).toBeLessThanOrEqual(1_200L);
     }
 
-    @Test
-    void mergesSketchesWithSamePrecision() {
+    private static void mergesSketchesWithSamePrecision() {
         HyperLogLog left = new HyperLogLog(10);
         HyperLogLog right = new HyperLogLog(10);
         for (int index = 0; index < 200; index++) {
@@ -38,29 +72,26 @@ class HyperLogLogTest {
         }
 
         HyperLogLog merged = left.merge(right);
-        assertTrue(merged.count() >= left.count());
-        assertTrue(merged.count() >= right.count());
+        expect(merged.count()).toBeGreaterThanOrEqual(left.count());
+        expect(merged.count()).toBeGreaterThanOrEqual(right.count());
     }
 
-    @Test
-    void rejectsPrecisionMismatches() {
+    private static void rejectsPrecisionMismatches() {
         HyperLogLog left = new HyperLogLog(10);
         HyperLogLog right = new HyperLogLog(14);
-        assertNull(left.tryMerge(right));
-        assertThrows(HyperLogLogError.class, () -> left.merge(right));
+        expect(left.tryMerge(right)).toBeNull();
+        expectThrown(() -> left.merge(right)).toThrow(HyperLogLogError.class);
     }
 
-    @Test
-    void exposesHelperMath() {
-        assertEquals(12_288, HyperLogLog.memoryBytes(14));
-        assertEquals(14, HyperLogLog.optimalPrecision(0.01));
-        assertTrue(HyperLogLog.errorRateForPrecision(14) > 0.008);
+    private static void exposesHelperMath() {
+        expect(HyperLogLog.memoryBytes(14)).toBe(12_288);
+        expect(HyperLogLog.optimalPrecision(0.01)).toBe(14);
+        expect(HyperLogLog.errorRateForPrecision(14)).toBeGreaterThan(0.008);
     }
 
-    @Test
-    void supportsConstructionCloningAndRepresentation() {
-        assertThrows(HyperLogLogError.class, () -> new HyperLogLog(2));
-        assertNull(HyperLogLog.tryWithPrecision(99));
+    private static void supportsConstructionCloningAndRepresentation() {
+        expectThrown(() -> new HyperLogLog(2)).toThrow(HyperLogLogError.class);
+        expect(HyperLogLog.tryWithPrecision(99)).toBeNull();
 
         HyperLogLog first = HyperLogLog.withPrecision(8);
         first.addBytes(new byte[]{1, 2, 3});
@@ -68,10 +99,10 @@ class HyperLogLogTest {
 
         HyperLogLog clone = first.copy();
 
-        assertEquals(first, clone);
-        assertEquals(first.hashCode(), clone.hashCode());
-        assertEquals(8, first.precision());
-        assertEquals(256, first.numRegisters());
-        assertTrue(first.toString().contains("precision=8"));
+        expect(first).toBe(clone);
+        expect(first.hashCode()).toBe(clone.hashCode());
+        expect(first.precision()).toBe(8);
+        expect(first.numRegisters()).toBe(256);
+        expect(first.toString()).toContain("precision=8");
     }
 }

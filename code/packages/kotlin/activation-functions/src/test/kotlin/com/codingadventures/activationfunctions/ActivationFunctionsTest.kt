@@ -1,156 +1,264 @@
 package com.codingadventures.activationfunctions
 
-import org.junit.jupiter.api.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
+import kotlin.math.abs
+import kotlin.system.exitProcess
 
-class ActivationFunctionsTest {
+private const val EPS = 1e-10
 
-    private val eps = 1e-10
+private fun expectClose(actual: Double, expected: Double, eps: Double = EPS) {
+    expect(abs(actual - expected)).toBeLessThanOrEqual(eps)
+}
+
+fun buildSuite(): Suite {
+    val suite = Suite()
 
     // ========================================================================
     // Linear Tests
     // ========================================================================
 
-    @Test fun `linear negative`() = assertEquals(-3.0, ActivationFunctions.linear(-3.0), eps)
-    @Test fun `linear zero`() = assertEquals(0.0, ActivationFunctions.linear(0.0), eps)
-    @Test fun `linear positive`() = assertEquals(5.0, ActivationFunctions.linear(5.0), eps)
-    @Test fun `linear deriv everywhere`() {
-        assertEquals(1.0, ActivationFunctions.linearDerivative(-3.0), eps)
-        assertEquals(1.0, ActivationFunctions.linearDerivative(0.0), eps)
-        assertEquals(1.0, ActivationFunctions.linearDerivative(5.0), eps)
+    suite.add("linear/negative") {
+        expectClose(ActivationFunctions.linear(-3.0), -3.0)
+        Verdict.Pass
+    }
+    suite.add("linear/zero") {
+        expectClose(ActivationFunctions.linear(0.0), 0.0)
+        Verdict.Pass
+    }
+    suite.add("linear/positive") {
+        expectClose(ActivationFunctions.linear(5.0), 5.0)
+        Verdict.Pass
+    }
+    suite.add("linear/deriv-everywhere") {
+        expectClose(ActivationFunctions.linearDerivative(-3.0), 1.0)
+        expectClose(ActivationFunctions.linearDerivative(0.0), 1.0)
+        expectClose(ActivationFunctions.linearDerivative(5.0), 1.0)
+        Verdict.Pass
     }
 
     // ========================================================================
     // Sigmoid Tests
     // ========================================================================
 
-    @Test fun `sigmoid at zero`() = assertEquals(0.5, ActivationFunctions.sigmoid(0.0), eps)
-    @Test fun `sigmoid positive`() = assertEquals(0.7310585786300049, ActivationFunctions.sigmoid(1.0), eps)
-    @Test fun `sigmoid negative`() = assertEquals(0.2689414213699951, ActivationFunctions.sigmoid(-1.0), eps)
-    @Test fun `sigmoid large positive`() = assertEquals(0.9999546021312976, ActivationFunctions.sigmoid(10.0), 1e-8)
-    @Test fun `sigmoid overflow negative`() = assertEquals(0.0, ActivationFunctions.sigmoid(-710.0))
-    @Test fun `sigmoid overflow positive`() = assertEquals(1.0, ActivationFunctions.sigmoid(710.0))
-
-    @Test
-    fun `sigmoid symmetry`() {
+    suite.add("sigmoid/at-zero") {
+        expectClose(ActivationFunctions.sigmoid(0.0), 0.5)
+        Verdict.Pass
+    }
+    suite.add("sigmoid/positive") {
+        expectClose(ActivationFunctions.sigmoid(1.0), 0.7310585786300049)
+        Verdict.Pass
+    }
+    suite.add("sigmoid/negative") {
+        expectClose(ActivationFunctions.sigmoid(-1.0), 0.2689414213699951)
+        Verdict.Pass
+    }
+    suite.add("sigmoid/large-positive") {
+        expectClose(ActivationFunctions.sigmoid(10.0), 0.9999546021312976, 1e-8)
+        Verdict.Pass
+    }
+    suite.add("sigmoid/overflow-negative") {
+        expect(ActivationFunctions.sigmoid(-710.0)).toBe(0.0)
+        Verdict.Pass
+    }
+    suite.add("sigmoid/overflow-positive") {
+        expect(ActivationFunctions.sigmoid(710.0)).toBe(1.0)
+        Verdict.Pass
+    }
+    suite.add("sigmoid/symmetry") {
         for (x in doubleArrayOf(0.5, 1.0, 2.0, 5.0, 10.0)) {
-            assertEquals(
+            expectClose(
                 ActivationFunctions.sigmoid(-x),
                 1.0 - ActivationFunctions.sigmoid(x),
-                eps, "Symmetry failed at x=$x")
+            )
         }
+        Verdict.Pass
     }
-
-    @Test
-    fun `sigmoid range`() {
+    suite.add("sigmoid/range") {
         for (x in doubleArrayOf(-100.0, -10.0, -1.0, 0.0, 1.0, 10.0, 100.0)) {
             val s = ActivationFunctions.sigmoid(x)
-            assertTrue(s in 0.0..1.0, "Out of range at x=$x")
+            expect(s >= 0.0 && s <= 1.0).toBeTrue()
         }
+        Verdict.Pass
     }
 
     // ========================================================================
     // Sigmoid Derivative Tests
     // ========================================================================
 
-    @Test fun `sigmoid deriv at zero`() = assertEquals(0.25, ActivationFunctions.sigmoidDerivative(0.0), eps)
-    @Test fun `sigmoid deriv at one`() = assertEquals(0.19661193324148185, ActivationFunctions.sigmoidDerivative(1.0), eps)
-    @Test fun `sigmoid deriv saturated`() = assertEquals(0.0000453978, ActivationFunctions.sigmoidDerivative(10.0), 1e-8)
-
-    @Test
-    fun `sigmoid deriv non-negative`() {
+    suite.add("sigmoid-deriv/at-zero") {
+        expectClose(ActivationFunctions.sigmoidDerivative(0.0), 0.25)
+        Verdict.Pass
+    }
+    suite.add("sigmoid-deriv/at-one") {
+        expectClose(ActivationFunctions.sigmoidDerivative(1.0), 0.19661193324148185)
+        Verdict.Pass
+    }
+    suite.add("sigmoid-deriv/saturated") {
+        expectClose(ActivationFunctions.sigmoidDerivative(10.0), 0.0000453978, 1e-8)
+        Verdict.Pass
+    }
+    suite.add("sigmoid-deriv/non-negative") {
         for (x in doubleArrayOf(-10.0, -1.0, 0.0, 1.0, 10.0)) {
-            assertTrue(ActivationFunctions.sigmoidDerivative(x) >= 0.0)
+            expect(ActivationFunctions.sigmoidDerivative(x)).toBeGreaterThanOrEqual(0.0)
         }
+        Verdict.Pass
     }
 
     // ========================================================================
     // ReLU Tests
     // ========================================================================
 
-    @Test fun `relu positive`() = assertEquals(5.0, ActivationFunctions.relu(5.0))
-    @Test fun `relu negative`() = assertEquals(0.0, ActivationFunctions.relu(-3.0))
-    @Test fun `relu zero`() = assertEquals(0.0, ActivationFunctions.relu(0.0))
-
-    @Test
-    fun `relu idempotence`() {
+    suite.add("relu/positive") {
+        expect(ActivationFunctions.relu(5.0)).toBe(5.0)
+        Verdict.Pass
+    }
+    suite.add("relu/negative") {
+        expect(ActivationFunctions.relu(-3.0)).toBe(0.0)
+        Verdict.Pass
+    }
+    suite.add("relu/zero") {
+        expect(ActivationFunctions.relu(0.0)).toBe(0.0)
+        Verdict.Pass
+    }
+    suite.add("relu/idempotence") {
         for (x in doubleArrayOf(-5.0, -1.0, 0.0, 1.0, 5.0)) {
             val r = ActivationFunctions.relu(x)
-            assertEquals(r, ActivationFunctions.relu(r), eps)
+            expectClose(ActivationFunctions.relu(r), r)
         }
+        Verdict.Pass
     }
 
     // ========================================================================
     // ReLU Derivative Tests
     // ========================================================================
 
-    @Test fun `relu deriv positive`() = assertEquals(1.0, ActivationFunctions.reluDerivative(5.0))
-    @Test fun `relu deriv negative`() = assertEquals(0.0, ActivationFunctions.reluDerivative(-3.0))
-    @Test fun `relu deriv zero`() = assertEquals(0.0, ActivationFunctions.reluDerivative(0.0))
+    suite.add("relu-deriv/positive") {
+        expect(ActivationFunctions.reluDerivative(5.0)).toBe(1.0)
+        Verdict.Pass
+    }
+    suite.add("relu-deriv/negative") {
+        expect(ActivationFunctions.reluDerivative(-3.0)).toBe(0.0)
+        Verdict.Pass
+    }
+    suite.add("relu-deriv/zero") {
+        expect(ActivationFunctions.reluDerivative(0.0)).toBe(0.0)
+        Verdict.Pass
+    }
 
     // ========================================================================
     // Leaky ReLU Tests
     // ========================================================================
 
-    @Test fun `leaky relu positive`() = assertEquals(5.0, ActivationFunctions.leakyRelu(5.0), eps)
-    @Test fun `leaky relu negative`() = assertEquals(-0.03, ActivationFunctions.leakyRelu(-3.0), eps)
-    @Test fun `leaky relu zero`() = assertEquals(0.0, ActivationFunctions.leakyRelu(0.0), eps)
-    @Test fun `leaky relu deriv positive`() = assertEquals(1.0, ActivationFunctions.leakyReluDerivative(5.0), eps)
-    @Test fun `leaky relu deriv negative`() = assertEquals(0.01, ActivationFunctions.leakyReluDerivative(-3.0), eps)
-    @Test fun `leaky relu deriv zero`() = assertEquals(0.01, ActivationFunctions.leakyReluDerivative(0.0), eps)
+    suite.add("leaky-relu/positive") {
+        expectClose(ActivationFunctions.leakyRelu(5.0), 5.0)
+        Verdict.Pass
+    }
+    suite.add("leaky-relu/negative") {
+        expectClose(ActivationFunctions.leakyRelu(-3.0), -0.03)
+        Verdict.Pass
+    }
+    suite.add("leaky-relu/zero") {
+        expectClose(ActivationFunctions.leakyRelu(0.0), 0.0)
+        Verdict.Pass
+    }
+    suite.add("leaky-relu/deriv-positive") {
+        expectClose(ActivationFunctions.leakyReluDerivative(5.0), 1.0)
+        Verdict.Pass
+    }
+    suite.add("leaky-relu/deriv-negative") {
+        expectClose(ActivationFunctions.leakyReluDerivative(-3.0), 0.01)
+        Verdict.Pass
+    }
+    suite.add("leaky-relu/deriv-zero") {
+        expectClose(ActivationFunctions.leakyReluDerivative(0.0), 0.01)
+        Verdict.Pass
+    }
 
     // ========================================================================
     // Tanh Tests
     // ========================================================================
 
-    @Test fun `tanh at zero`() = assertEquals(0.0, ActivationFunctions.tanh(0.0), eps)
-    @Test fun `tanh positive`() = assertEquals(0.7615941559557649, ActivationFunctions.tanh(1.0), eps)
-    @Test fun `tanh negative`() = assertEquals(-0.7615941559557649, ActivationFunctions.tanh(-1.0), eps)
-
-    @Test
-    fun `tanh odd symmetry`() {
+    suite.add("tanh/at-zero") {
+        expectClose(ActivationFunctions.tanh(0.0), 0.0)
+        Verdict.Pass
+    }
+    suite.add("tanh/positive") {
+        expectClose(ActivationFunctions.tanh(1.0), 0.7615941559557649)
+        Verdict.Pass
+    }
+    suite.add("tanh/negative") {
+        expectClose(ActivationFunctions.tanh(-1.0), -0.7615941559557649)
+        Verdict.Pass
+    }
+    suite.add("tanh/odd-symmetry") {
         for (x in doubleArrayOf(0.5, 1.0, 2.0, 5.0)) {
-            assertEquals(
+            expectClose(
                 ActivationFunctions.tanh(-x),
                 -ActivationFunctions.tanh(x),
-                eps, "Odd symmetry failed at x=$x")
+            )
         }
+        Verdict.Pass
     }
-
-    @Test
-    fun `tanh range`() {
+    suite.add("tanh/range") {
         for (x in doubleArrayOf(-100.0, -10.0, -1.0, 0.0, 1.0, 10.0, 100.0)) {
             val t = ActivationFunctions.tanh(x)
-            assertTrue(t in -1.0..1.0, "Out of range at x=$x")
+            expect(t >= -1.0 && t <= 1.0).toBeTrue()
         }
+        Verdict.Pass
     }
 
     // ========================================================================
     // Tanh Derivative Tests
     // ========================================================================
 
-    @Test fun `tanh deriv at zero`() = assertEquals(1.0, ActivationFunctions.tanhDerivative(0.0), eps)
-    @Test fun `tanh deriv at one`() = assertEquals(0.4199743416140261, ActivationFunctions.tanhDerivative(1.0), eps)
+    suite.add("tanh-deriv/at-zero") {
+        expectClose(ActivationFunctions.tanhDerivative(0.0), 1.0)
+        Verdict.Pass
+    }
+    suite.add("tanh-deriv/at-one") {
+        expectClose(ActivationFunctions.tanhDerivative(1.0), 0.4199743416140261)
+        Verdict.Pass
+    }
+    suite.add("tanh-deriv/non-negative") {
+        for (x in doubleArrayOf(-10.0, -1.0, 0.0, 1.0, 10.0)) {
+            expect(ActivationFunctions.tanhDerivative(x)).toBeGreaterThanOrEqual(0.0)
+        }
+        Verdict.Pass
+    }
 
     // ========================================================================
     // Softplus Tests
     // ========================================================================
 
-    @Test fun `softplus at zero`() = assertEquals(0.6931471805599453, ActivationFunctions.softplus(0.0), eps)
-    @Test fun `softplus positive`() = assertEquals(1.3132616875182228, ActivationFunctions.softplus(1.0), eps)
-    @Test fun `softplus negative`() = assertEquals(0.31326168751822286, ActivationFunctions.softplus(-1.0), eps)
-    @Test fun `softplus large positive stable`() = assertTrue(ActivationFunctions.softplus(1000.0) > 999.0)
-    @Test fun `softplus derivative equals sigmoid`() {
-        assertEquals(0.5, ActivationFunctions.softplusDerivative(0.0), eps)
-        assertEquals(ActivationFunctions.sigmoid(1.0), ActivationFunctions.softplusDerivative(1.0), eps)
-        assertEquals(ActivationFunctions.sigmoid(-1.0), ActivationFunctions.softplusDerivative(-1.0), eps)
+    suite.add("softplus/at-zero") {
+        expectClose(ActivationFunctions.softplus(0.0), 0.6931471805599453)
+        Verdict.Pass
+    }
+    suite.add("softplus/positive") {
+        expectClose(ActivationFunctions.softplus(1.0), 1.3132616875182228)
+        Verdict.Pass
+    }
+    suite.add("softplus/negative") {
+        expectClose(ActivationFunctions.softplus(-1.0), 0.31326168751822286)
+        Verdict.Pass
+    }
+    suite.add("softplus/large-positive-stable") {
+        expect(ActivationFunctions.softplus(1000.0)).toBeGreaterThan(999.0)
+        Verdict.Pass
+    }
+    suite.add("softplus/derivative-equals-sigmoid") {
+        expectClose(ActivationFunctions.softplusDerivative(0.0), 0.5)
+        expectClose(ActivationFunctions.softplusDerivative(1.0), ActivationFunctions.sigmoid(1.0))
+        expectClose(ActivationFunctions.softplusDerivative(-1.0), ActivationFunctions.sigmoid(-1.0))
+        Verdict.Pass
     }
 
-    @Test
-    fun `tanh deriv non-negative`() {
-        for (x in doubleArrayOf(-10.0, -1.0, 0.0, 1.0, 10.0)) {
-            assertTrue(ActivationFunctions.tanhDerivative(x) >= 0.0)
-        }
-    }
+    return suite
+}
+
+fun main(args: Array<String>) {
+    exitProcess(L0Runner.runMain(buildSuite(), args))
 }

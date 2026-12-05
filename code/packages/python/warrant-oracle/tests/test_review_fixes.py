@@ -6,7 +6,7 @@ import copy
 import json
 import os
 
-import pytest
+import _harness as pytest
 from conftest import SPECS, V1_CORPUS, adopter_bytes, write_lf
 
 from coding_adventures_warrant_oracle import ast as A
@@ -222,8 +222,13 @@ def test_out_may_not_overwrite_an_input_or_land_in_the_spec_tree(tmp_path):
     assert run(["emit-v2", "--spec", str(spec), "--out", str(SPECS / "oops.json")]) == 2
     assert not (SPECS / "oops.json").exists()
     link = tmp_path / "link.json"
-    link.symlink_to(tmp_path / "target.json")
-    assert run(["emit-v2", "--spec", str(spec), "--out", str(link)]) == 2
+    try:
+        link.symlink_to(tmp_path / "target.json")
+    except OSError:
+        if os.name != "nt":
+            raise
+    else:
+        assert run(["emit-v2", "--spec", str(spec), "--out", str(link)]) == 2
     assert (
         run(["verify-v1", "--spec", str(spec), "--corpus", str(V1_CORPUS), "--emit-v2", str(spec)])
         == 2

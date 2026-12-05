@@ -2,7 +2,7 @@
  * normalise.test.ts — text → tokens pipeline tests.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { normaliseToTokens } from "../src/index.js";
 
 describe("normaliseToTokens — basic", () => {

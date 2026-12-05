@@ -44,11 +44,15 @@ import { createHash } from "node:crypto";
 import { lstatSync, readdirSync, realpathSync } from "node:fs";
 import { join, sep } from "node:path";
 import { KitError, type KitCode } from "./errors.ts";
-import { parseJson, readBytes } from "../jsonio.ts";
-import { MAX_CHUNK_FILE_BYTES, asCorpusError, checkClaimDevice, enumerateChunks, loadSuite, readChunkFile, readCorpusPart, type CorpusPart, type Suite } from "./chunks.ts";
+import { BindingArgumentError, type V2BindingCorpus } from "./binding.ts";
+import { parseJson, readConfinedBytes } from "../jsonio.ts";
+import { MAX_CHUNK_FILE_BYTES, asCorpusError, checkClaimDevice, enumerateChunks, framedDigest, loadSuite, readChunkFile, readCorpusPart, type CorpusPart, type Suite } from "./chunks.ts";
+import { firstMissingCodePoint } from "./levels.ts";
 import { type CompiledFault, compileFault } from "./faults.ts";
 import { DEFINED_LEVELS, IMPLEMENTED_LEVELS } from "./levels.ts";
-import { readOp } from "./ir.ts";
+import { readOp, type OpSig, type Param } from "./ir.ts";
+import type { V2Subject } from "./subject.ts";
+import { parseType, typeLevels } from "./types.ts";
 
 /** `corpus.json` is size-capped before parse (section 14). */
 export const MAX_CORPUS_JSON_BYTES = 16 * 1024 * 1024;
@@ -95,6 +99,75 @@ export interface V2Corpus {
   /** The number of not-live suites plus the number of not-live controls (section 4.1). */
   readonly notLive: number;
 }
+export interface V2CorpusSnapshot { readonly raw: Record<string, unknown>; readonly bytes: Uint8Array }
+const corpusSnapshots = new WeakMap<object, V2CorpusSnapshot>();
+/** Internal source-session bridge to the one checked corpus parse and byte snapshot. */
+export function corpusSourceSnapshot(corpus: V2Corpus): V2CorpusSnapshot {
+  const snapshot = corpusSnapshots.get(corpus as object);
+  if (snapshot === undefined) throw new BindingArgumentError();
+  return snapshot;
+}
+
+interface BindingSnapshot extends V2BindingCorpus { readonly module: string }
+const bindingSnapshots = new WeakMap<object, BindingSnapshot>();
+const MAX_BINDING_SNAPSHOT_NODES = 65_536;
+const MAX_BINDING_SNAPSHOT_TEXT = 1_048_576;
+const MAX_BINDING_SNAPSHOT_DEPTH = 64;
+
+/** Freeze the private JSON tree in place; it is never returned through V2Corpus. */
+function freezeBindingTree(types: unknown, ops: unknown): void {
+  const stack: { value: unknown; depth: number }[] = [
+    { value: types, depth: 0 },
+    { value: ops, depth: 0 },
+  ];
+  let nodes = 0;
+  let text = 0;
+  while (stack.length > 0) {
+    const item = stack.pop() as { value: unknown; depth: number };
+    nodes += 1;
+    if (nodes > MAX_BINDING_SNAPSHOT_NODES || item.depth > MAX_BINDING_SNAPSHOT_DEPTH) {
+      corrupt("binding metadata exceeds the private snapshot bounds");
+    }
+    const value = item.value;
+    if (typeof value === "string") {
+      text += value.length;
+      if (text > MAX_BINDING_SNAPSHOT_TEXT) corrupt("binding metadata exceeds the private snapshot bounds");
+      continue;
+    }
+    if (value === null || typeof value === "boolean" || typeof value === "number") continue;
+    if (typeof value !== "object") corrupt("binding metadata is not JSON data");
+    if (Array.isArray(value)) {
+      if (value.length > MAX_BINDING_SNAPSHOT_NODES || stack.length + value.length > MAX_BINDING_SNAPSHOT_NODES) {
+        corrupt("binding metadata exceeds the private snapshot bounds");
+      }
+      Object.freeze(value);
+      for (let index = value.length - 1; index >= 0; index -= 1) {
+        stack.push({ value: value[index], depth: item.depth + 1 });
+      }
+      continue;
+    }
+    const keys = Object.keys(value);
+    if (keys.length > MAX_BINDING_SNAPSHOT_NODES || stack.length + keys.length > MAX_BINDING_SNAPSHOT_NODES) {
+      corrupt("binding metadata exceeds the private snapshot bounds");
+    }
+    for (const key of keys) {
+      text += key.length;
+      if (text > MAX_BINDING_SNAPSHOT_TEXT) corrupt("binding metadata exceeds the private snapshot bounds");
+    }
+    Object.freeze(value);
+    for (let index = keys.length - 1; index >= 0; index -= 1) {
+      stack.push({ value: (value as Record<string, unknown>)[keys[index] as string], depth: item.depth + 1 });
+    }
+  }
+}
+
+/** Internal bridge for the subject adapter; deliberately omitted from the public barrel. */
+export function bindingSnapshotForSubject(corpus: V2Corpus): BindingSnapshot {
+  if (typeof corpus !== "object" || corpus === null) throw new BindingArgumentError();
+  const snapshot = bindingSnapshots.get(corpus as object);
+  if (snapshot === undefined) throw new BindingArgumentError();
+  return snapshot;
+}
 
 /** What one suite's run found. */
 export interface SuiteRun {
@@ -102,6 +175,15 @@ export interface SuiteRun {
   readonly chunks: number;
   readonly cases: number;
   readonly calls: number;
+}
+
+/** A suite run whose subject calls were made through the source-bound adapter. */
+export interface ObservedSuiteRun extends SuiteRun {
+  readonly observedCalls: number;
+  readonly chunkRows: readonly { readonly index: number; readonly cases: number; readonly calls: number; readonly inputsSha256: string; readonly expectedSha256?: string }[];
+  readonly inputsSha256: string;
+  readonly expectedSha256?: string;
+  readonly selectedIndices: readonly number[];
 }
 
 function corrupt(why: string): never {
@@ -157,11 +239,66 @@ function pathBelow(dir: string, parts: readonly string[], missing: KitCode): str
 function regularFile(dir: string, parts: readonly string[], limit: number, missing: KitCode = "corpus"): Uint8Array {
   const path = pathBelow(dir, parts, missing);
   if (!lstatSync(path).isFile()) corrupt("an opened file is a regular file");
-  return readBytes(path, limit);
+  return readConfinedBytes(path, dir, limit);
 }
 
 function sha256(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex");
+}
+
+function suiteReach(program: CorpusPart["program"], row: Record<string, unknown>): Set<string> {
+  const reaches = new Set<string>();
+  const binders = row["binders"] as [string, { type: string }][];
+  const vars: Param[] = binders.map(([name, spec]) => ({ name, ty: parseType(spec.type, { code: "corpus" }) }));
+  for (const variable of vars) {
+    const levels = new Set<string>();
+    typeLevels(variable.ty, levels);
+    for (const level of levels) if (level !== "ir.core") reaches.add(level);
+  }
+  const resultType = parseType(row["result_type"] as string, { code: "corpus" });
+  const resultLevels = new Set<string>();
+  typeLevels(resultType, resultLevels);
+  for (const level of resultLevels) if (level !== "ir.core") reaches.add(level);
+  const oracle = row["oracle"] as Record<string, unknown>;
+  const trees = [row["admit"], row["body"]];
+  if (oracle["kind"] === "reference") trees.push(oracle["expected"], oracle["subject"]);
+  for (const tree of trees) for (const level of program.expressionRequirements(tree, vars)) reaches.add(level);
+  return reaches;
+}
+
+function controlReach(program: CorpusPart["program"], fault: Record<string, unknown>, op: OpSig): Set<string> {
+  const reaches = new Set<string>();
+  const variables = fault["kind"] === "pre"
+    ? op.params
+    : [...op.params, { name: "result", ty: op.ret }];
+  const expressions = fault["kind"] === "pre"
+    ? (fault["rewrites"] as Record<string, unknown>[]).map((rewrite) => rewrite["expr"])
+    : [fault["expr"]];
+  // Every fault phase is scoped by the target's complete signature. The
+  // return type contributes reach even to a pre rewrite that cannot name it.
+  for (const expression of expressions) {
+    for (const level of program.expressionRequirements(expression, variables, [...op.params.map((param) => param.ty), op.ret])) reaches.add(level);
+  }
+  return reaches;
+}
+
+function requirementsMatch(actual: ReadonlySet<string>, declared: unknown): boolean {
+  return Array.isArray(declared) && declared.every((level) => typeof level === "string") &&
+    JSON.stringify([...actual].sort()) === JSON.stringify(declared);
+}
+
+function faultRequirementsMatch(actual: ReadonlySet<string>, faultRequires: unknown, controlRequires: unknown): boolean {
+  if (!Array.isArray(faultRequires) || !Array.isArray(controlRequires) ||
+      faultRequires.some((level) => typeof level !== "string") || controlRequires.some((level) => typeof level !== "string")) return false;
+  const features = new Set([...actual].filter((level) => level !== "ir.core"));
+  const faultFeatures = new Set((faultRequires as string[]).filter((level) => level !== "ir.core"));
+  const controlFeatures = new Set((controlRequires as string[]).filter((level) => level !== "ir.core"));
+  // The generic reader can independently check non-core feature reach and
+  // fault/control agreement. Exact core attribution belongs to the §8.2
+  // instantiated-template check, which this reader does not currently run.
+  return JSON.stringify([...features].sort()) === JSON.stringify([...faultFeatures].sort()) &&
+    JSON.stringify([...features].sort()) === JSON.stringify([...controlFeatures].sort()) &&
+    faultRequires.includes("ir.core") === controlRequires.includes("ir.core");
 }
 
 /**
@@ -187,6 +324,13 @@ export function loadV2Corpus(dir: string, levels: readonly string[] = IMPLEMENTE
   if (typeof raw["module"] !== "string") corrupt("module is text");
   if (Object.hasOwn(raw, "omitted_examples")) checkOmittedExamples(raw["omitted_examples"]);
   if (raw["profile_sha256"] !== sha256(regularFile(dir, ["corpus.profile"], 64 * 1024))) corrupt("profile_sha256 is stale");
+
+  // Retain this parse-owned metadata before `readCorpusPart` turns ops into
+  // `OpSig`s and drops fields such as `ensures`. No clone is needed because
+  // the strict JSON parse tree has no external aliases; freezing it in place
+  // avoids a second copy of attacker-sized nested metadata.
+  freezeBindingTree(raw["types"], raw["ops"]);
+  const bindingSnapshot = Object.freeze({ module: raw["module"] as string, types: raw["types"], ops: raw["ops"] });
 
   const part = readCorpusPart(
     {
@@ -218,17 +362,30 @@ export function loadV2Corpus(dir: string, levels: readonly string[] = IMPLEMENTE
       derived.add(name.toLowerCase());
     }
     const declared = (row as Record<string, unknown>)["requires"];
-    const declaredMissing = Array.isArray(declared) ? [...declared].filter((level): level is string => typeof level === "string" && !laneLevels.has(level)).sort()[0] : undefined;
+    const declaredMissing = Array.isArray(declared) ? firstMissingCodePoint(declared.filter((level): level is string => typeof level === "string"), laneLevels) : undefined;
     for (const level of Array.isArray(declared) ? declared : []) if (typeof level === "string") unionOfRequires.add(level);
     try {
       const suite = loadSuite(part, row);
-      // R69 (e): a row whose `requires` is inside the lane's levels but whose reach is not is a corpus error; the opposite is not-live.
-      suites.push(declaredMissing === undefined ? { id, state: "live", suite } : { id, state: "not-live", level: declaredMissing });
+      const actualReach = suiteReach(part.program, row as Record<string, unknown>);
+      if (!requirementsMatch(actualReach, declared)) corrupt("a suite's requires is not its exact R9 full expression reach");
+      const reachedMissing = firstMissingCodePoint(actualReach, laneLevels);
+      if (reachedMissing !== undefined) {
+        if (declaredMissing !== reachedMissing) corrupt("a suite's declared requirements disagree with its full expression reach");
+        // Some expression-level reaches are only known after loadSuite's structural checks.
+        // Never retain a partially prepared suite when the complete reach is not live.
+        suites.push({ id, state: "not-live", level: reachedMissing });
+      } else {
+        if (declaredMissing !== undefined) corrupt("a suite's declared requirements include an unreached missing level");
+        suites.push({ id, state: "live", suite });
+      }
     } catch (error) {
       if (error instanceof KitError && error.code === "slim-chunks") corrupt("a suite's slim_chunks is malformed");
       if (!(error instanceof KitError) || error.code !== "level-missing") throw error;
-      if (declaredMissing === undefined) corrupt("a suite's requires disagrees with what it reaches");
-      suites.push({ id, state: "not-live", level: declaredMissing });
+      const actualReach = suiteReach(part.program, row as Record<string, unknown>);
+      if (!requirementsMatch(actualReach, declared)) corrupt("a suite's requires is not its exact R9 full expression reach");
+      const missing = firstMissingCodePoint(actualReach, laneLevels);
+      if (declaredMissing === undefined || missing === undefined || declaredMissing !== missing) corrupt("a suite's requires disagrees with its full expression reach");
+      suites.push({ id, state: "not-live", level: missing });
     }
   }
 
@@ -268,7 +425,24 @@ export function loadV2Corpus(dir: string, levels: readonly string[] = IMPLEMENTE
   for (const control of controlsRaw as unknown[]) {
     const found = compiled.get((control as Record<string, string>)["id"] as string);
     if (found === undefined) corrupt("a control has no fault row");
-    controls.push(found);
+    const id = (control as Record<string, string>)["id"] as string;
+    const fault = (faultsRaw as Record<string, unknown>[]).find((row) => `warrant/${raw["module"]}/negctl/exhaustive/${String(row["op"])}/${String(row["fault"])}` === id);
+    const op = part.program.ops.get(found.op);
+    if (fault === undefined || op === undefined) corrupt("a control and its fault have a validated operation");
+    const controlRequires = (control as Record<string, unknown>)["requires"];
+    const faultRequires = fault["requires"];
+    if (!Array.isArray(controlRequires) || controlRequires.some((level) => typeof level !== "string") ||
+        !Array.isArray(faultRequires) || faultRequires.some((level) => typeof level !== "string")) corrupt("control and fault requires are string lists");
+    const completeReach = controlReach(part.program, fault, op);
+    if (!faultRequirementsMatch(completeReach, faultRequires, controlRequires)) corrupt("control and fault feature requires disagree with the independently checked R9 reach");
+    const statusReach = new Set([...completeReach].filter((level) => level !== "ir.core"));
+    if ((faultRequires as string[]).includes("ir.core")) statusReach.add("ir.core");
+    const missing = firstMissingCodePoint(statusReach, laneLevels);
+    if (missing !== undefined) controls.push({ ...found, state: "not-live", level: missing, compiled: undefined });
+    else {
+      if (found.state === "not-live") corrupt("a control's compiled fault agrees with its complete validated reach");
+      controls.push(found);
+    }
   }
 
   // Section 1.4: `levels` is the union of every `requires`, no more and no less.
@@ -287,7 +461,10 @@ export function loadV2Corpus(dir: string, levels: readonly string[] = IMPLEMENTE
   }
 
   const notLive = suites.filter((s) => s.state === "not-live").length + controls.filter((c) => c.state === "not-live").length;
-  return { dir, module: raw["module"] as string, levels: laneLevels, part, suites, controls, notLive };
+  const loaded: V2Corpus = { dir, module: raw["module"] as string, levels: laneLevels, part, suites, controls, notLive };
+  bindingSnapshots.set(loaded, bindingSnapshot);
+  corpusSnapshots.set(loaded, { raw, bytes: bytes.slice() });
+  return loaded;
 }
 
 /** The closed vocabulary of an omitted example's `reason` (section 1.4, [D34]). */
@@ -350,6 +527,77 @@ export function runSuite(corpus: V2Corpus, record: SuiteRecord, depth: Depth = "
     for (const index of wanted) check(enumerateChunks(suite, index, index).results[0] as ReturnType<typeof enumerateChunks>["results"][number], index);
   }
   return { id: suite.id, chunks: wanted.length, cases, calls };
+}
+
+/**
+ * Execute a live suite against the actual subject while keeping the corpus
+ * model as the independent result oracle. The existing chunk input/expected
+ * digests are checked alongside a digest of the values returned by the subject.
+ */
+export function runObservedSuite(corpus: V2Corpus, record: SuiteRecord, subject: V2Subject, depth: Depth = "full"): ObservedSuiteRun {
+  const suite = record.suite;
+  if (suite === undefined) throw new KitError("corpus", "a not-live suite is not run");
+  checkWork(corpus, depth, record);
+  const file = regularFile(corpus.dir, ["chunks", chunkFileName(suite.claim)], MAX_CHUNK_FILE_BYTES, "chunk-file");
+  const rows = readChunkFile(file, suite);
+  const wanted = depth === "full" ? rows.map((row) => row.index) : suite.slimChunks.slice();
+  if (wanted.length === 0) throw new KitError("corpus", "a run has no chunk to execute");
+  const program = suite.program;
+  const previousSubject = program.state.subject;
+  const previousCalls = program.state.calls;
+  let observedCalls = 0;
+  const calledOps = suite.subject?.ops ?? suite.body.ops;
+  const callsBefore = new Map(calledOps.map((op) => [op, subject.callsTo(op)]));
+  try {
+    program.state.subject = (op, args) => subject.call(op, args);
+    const observe = (env: readonly import("./values.ts").Value[]) => {
+      program.state.calls = 0;
+      const value = (suite.subject ?? suite.body).run([...env]);
+      const calls = program.state.calls;
+      const adapterCalls = calledOps.reduce((sum, op) => sum + subject.callsTo(op) - (callsBefore.get(op) as number), 0);
+      for (const op of calledOps) callsBefore.set(op, subject.callsTo(op));
+      if (adapterCalls !== calls) throw new Error("subject adapter call counters differ from the evaluator dispatch counter");
+      observedCalls += calls;
+      return { value, calls };
+    };
+    const walks = depth === "full"
+      ? [enumerateChunks(suite, 0, suite.chunks - 1, { whole: suite.stream === "warrant-stream-v1", observe })]
+      : wanted.map((chunk) => enumerateChunks(suite, chunk, chunk, { observe }));
+    const walkedResults = walks.flatMap((walk) => walk.results);
+    const whole = walks[0]?.whole;
+    if (depth === "slim" && (wanted.length !== suite.slimChunks.length || wanted.some((index, at) => index !== suite.slimChunks[at]))) {
+      throw new KitError("slim-chunks", "the slim chunk set is not canonical");
+    }
+    let cases = 0;
+    let calls = 0;
+    const chunkRows: { index: number; cases: number; calls: number; inputsSha256: string; expectedSha256?: string }[] = [];
+    for (let at = 0; at < walkedResults.length; at += 1) {
+      const actual = walkedResults[at] as ReturnType<typeof enumerateChunks>["results"][number];
+      const row = rows[actual.index];
+      if (row === undefined || row.cases !== actual.cases || row.calls !== actual.calls || row.inputs !== actual.inputs || row.expected !== actual.expected) {
+        throw new KitError("chunk-file", "a chunk differs from its line of the chunk file");
+      }
+      if (actual.observedCalls !== row.calls || (suite.reference && actual.observed !== row.expected)) {
+        throw new KitError("chunk-file", "observed subject stream or call count differs from the chunk file");
+      }
+      cases += actual.cases;
+      calls += actual.observedCalls ?? 0;
+      chunkRows.push({ index: actual.index, cases: actual.cases, calls: row.calls, inputsSha256: actual.inputs, ...(suite.reference ? { expectedSha256: actual.expected } : {}) });
+    }
+    if (whole !== undefined && (whole.inputs !== suite.v1InputsSha256 || whole.expected !== suite.v1ExpectedSha256)) {
+      throw new KitError("chunk-file", "the unchunked v1 stream digest is not reproduced");
+    }
+    const inputsSha256 = framedDigest(chunkRows.map((row) => row.inputsSha256));
+    const expectedSha256 = suite.reference ? framedDigest(chunkRows.map((row) => row.expectedSha256 as string)) : undefined;
+    const isFull = wanted.length === suite.chunks;
+    const expectedInputs = isFull ? suite.inputsSha256 : suite.slimInputsSha256;
+    const expectedOutput = isFull ? suite.expectedSha256 : suite.slimExpectedSha256;
+    if (inputsSha256 !== expectedInputs || (suite.reference && expectedSha256 !== expectedOutput)) throw new KitError("chunk-file", "selected chunk aggregate differs from the committed suite digest");
+    return { id: suite.id, chunks: wanted.length, cases, calls, observedCalls, chunkRows, inputsSha256, ...(expectedSha256 === undefined ? {} : { expectedSha256 }), selectedIndices: wanted };
+  } finally {
+    program.state.subject = previousSubject;
+    program.state.calls = previousCalls;
+  }
 }
 
 /** Re-export so a caller holding only this module can name an op row reader (used by tests). */

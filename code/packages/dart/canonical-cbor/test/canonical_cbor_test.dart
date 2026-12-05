@@ -2,10 +2,30 @@
 // All rights reserved. Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:coding_adventures_canonical_cbor/canonical_cbor.dart';
-import 'package:test/test.dart';
+import 'package:coding_adventures_test_bootstrap/test_bootstrap.dart';
+
+void _expectThrows<E extends Object>(void Function() fn) {
+  try {
+    fn();
+  } on E {
+    return;
+  }
+  throw BootstrapAssertionError('expected $E to be thrown');
+}
+
+void _expectCborError(void Function() fn, CborErrorId expectedId) {
+  try {
+    fn();
+  } on CborError catch (e) {
+    expect(e.id).toBe(expectedId);
+    return;
+  }
+  throw BootstrapAssertionError('expected CborError($expectedId) to be thrown');
+}
 
 Uint8List hexToBytes(String hex) {
   if (hex.isEmpty) return Uint8List(0);
@@ -74,238 +94,232 @@ class DeterministicPrng {
   }
 }
 
-void main() {
-  group('Value Model, Constructors, and Defensive Slicing', () {
-    test('Unsigned constructor and accessor', () {
+Future<void> main(List<String> args) async {
+  final suite = Suite()
+    ..add('value_model/unsigned_constructor_and_accessor', (ctx) {
       final u = CborUnsigned(BigInt.from(42));
-      expect(u.kind, equals(CborKind.unsigned));
-      expect(u.value, equals(BigInt.from(42)));
-      expect(u.toString(), equals('CborUnsigned(42)'));
+      expect(u.kind).toBe(CborKind.unsigned);
+      expect(u.value).toBe(BigInt.from(42));
+      expect(u.toString()).toBe('CborUnsigned(42)');
 
       final u2 = CborUnsigned.fromInt(100);
-      expect(u2.value, equals(BigInt.from(100)));
+      expect(u2.value).toBe(BigInt.from(100));
 
-      expect(() => CborUnsigned.fromInt(-1), throwsA(isA<CborError>()));
-      expect(() => CborUnsigned(BigInt.from(-5)), throwsA(isA<CborError>()));
-      expect(() => CborUnsigned(maxUint64 + BigInt.one),
-          throwsA(isA<CborError>()));
-    });
-
-    test('Negative constructor and accessor', () {
+      _expectThrows<CborError>(() => CborUnsigned.fromInt(-1));
+      _expectThrows<CborError>(() => CborUnsigned(BigInt.from(-5)));
+      _expectThrows<CborError>(() => CborUnsigned(maxUint64 + BigInt.one));
+      return const Pass();
+    })
+    ..add('value_model/negative_constructor_and_accessor', (ctx) {
       final n = CborNegative(BigInt.from(41)); // -42
-      expect(n.kind, equals(CborKind.negative));
-      expect(n.value, equals(BigInt.from(41)));
-      expect(n.toString(), equals('CborNegative(41)'));
+      expect(n.kind).toBe(CborKind.negative);
+      expect(n.value).toBe(BigInt.from(41));
+      expect(n.toString()).toBe('CborNegative(41)');
 
       final n2 = CborNegative.fromInt(0); // -1
-      expect(n2.value, equals(BigInt.zero));
+      expect(n2.value).toBe(BigInt.zero);
 
-      expect(() => CborNegative.fromInt(-1), throwsA(isA<CborError>()));
-      expect(() => CborNegative(BigInt.from(-10)), throwsA(isA<CborError>()));
-      expect(() => CborNegative(maxUint64 + BigInt.one),
-          throwsA(isA<CborError>()));
-    });
-
-    test('Bytes defensive copying', () {
+      _expectThrows<CborError>(() => CborNegative.fromInt(-1));
+      _expectThrows<CborError>(() => CborNegative(BigInt.from(-10)));
+      _expectThrows<CborError>(() => CborNegative(maxUint64 + BigInt.one));
+      return const Pass();
+    })
+    ..add('value_model/bytes_defensive_copying', (ctx) {
       final source = Uint8List.fromList([1, 2, 3, 4]);
       final b = CborBytes(source);
-      expect(b.kind, equals(CborKind.bytes));
-      expect(b.length, equals(4));
+      expect(b.kind).toBe(CborKind.bytes);
+      expect(b.length).toBe(4);
 
       // Mutate source - internal bytes must remain untouched:
       source[0] = 99;
-      expect(b.bytes[0], equals(1));
+      expect(b.bytes[0]).toBe(1);
 
       // Mutate returned bytes - internal bytes must remain untouched:
       final retrieved = b.bytes;
       retrieved[0] = 88;
-      expect(b.bytes[0], equals(1));
-    });
-
-    test('Text constructor and scalar validation', () {
+      expect(b.bytes[0]).toBe(1);
+      return const Pass();
+    })
+    ..add('value_model/text_constructor_and_scalar_validation', (ctx) {
       final t = CborText('hello world');
-      expect(t.kind, equals(CborKind.text));
-      expect(t.text, equals('hello world'));
-      expect(t.toString(), equals('CborText("hello world")'));
+      expect(t.kind).toBe(CborKind.text);
+      expect(t.text).toBe('hello world');
+      expect(t.toString()).toBe('CborText("hello world")');
 
       // Valid paired surrogate (emoji 😀):
       final emoji = CborText('😀');
-      expect(emoji.text, equals('😀'));
+      expect(emoji.text).toBe('😀');
 
       // Lone high surrogate must throw invalidUtf8:
-      expect(() => CborText(String.fromCharCode(0xD800)),
-          throwsA(isA<CborError>()));
+      _expectThrows<CborError>(() => CborText(String.fromCharCode(0xD800)));
       // Lone low surrogate must throw invalidUtf8:
-      expect(() => CborText(String.fromCharCode(0xDC00)),
-          throwsA(isA<CborError>()));
+      _expectThrows<CborError>(() => CborText(String.fromCharCode(0xDC00)));
       // High surrogate followed by non-surrogate:
-      expect(() => CborText('\uD800 '), throwsA(isA<CborError>()));
-    });
-
-    test('Array constructor and unmodifiable list', () {
+      _expectThrows<CborError>(() => CborText('\uD800 '));
+      return const Pass();
+    })
+    ..add('value_model/array_constructor_and_unmodifiable_list', (ctx) {
       final items = [CborUnsigned.fromInt(1), const CborBool(true)];
       final arr = CborArray(items);
-      expect(arr.kind, equals(CborKind.array));
-      expect(arr.length, equals(2));
-      expect(arr.items.length, equals(2));
+      expect(arr.kind).toBe(CborKind.array);
+      expect(arr.length).toBe(2);
+      expect(arr.items.length).toBe(2);
 
       // External mutation of original list has no effect:
       items.add(const CborNull());
-      expect(arr.length, equals(2));
+      expect(arr.length).toBe(2);
 
       // Attempting to modify returned items throws:
-      expect(() => arr.items.add(const CborNull()),
-          throwsA(isA<UnsupportedError>()));
-    });
-
-    test('Map and MapEntry constructors', () {
+      _expectThrows<UnsupportedError>(() => arr.items.add(const CborNull()));
+      return const Pass();
+    })
+    ..add('value_model/map_and_map_entry_constructors', (ctx) {
       final entry1 = CborMapEntry(CborText('a'), CborUnsigned.fromInt(1));
       final entry2 = CborMapEntry(CborText('b'), CborUnsigned.fromInt(2));
       final mapVal = CborMap([entry1, entry2]);
-      expect(mapVal.kind, equals(CborKind.map));
-      expect(mapVal.length, equals(2));
+      expect(mapVal.kind).toBe(CborKind.map);
+      expect(mapVal.length).toBe(2);
 
       expect(
-          entry1, equals(CborMapEntry(CborText('a'), CborUnsigned.fromInt(1))));
-      expect(
-          entry1.hashCode,
-          equals(
-              CborMapEntry(CborText('a'), CborUnsigned.fromInt(1)).hashCode));
-      expect(entry1.toString(), contains('CborMapEntry'));
-    });
-
-    test('Tag constructor', () {
+        entry1 == CborMapEntry(CborText('a'), CborUnsigned.fromInt(1)),
+      ).toBeTruthy();
+      expect(entry1.hashCode).toBe(
+        CborMapEntry(CborText('a'), CborUnsigned.fromInt(1)).hashCode,
+      );
+      expect(entry1.toString()).toContain('CborMapEntry');
+      return const Pass();
+    })
+    ..add('value_model/tag_constructor', (ctx) {
       final tagVal = CborTag(BigInt.zero, const CborNull());
-      expect(tagVal.kind, equals(CborKind.tag));
-      expect(tagVal.tag, equals(BigInt.zero));
-      expect(tagVal.value, equals(const CborNull()));
+      expect(tagVal.kind).toBe(CborKind.tag);
+      expect(tagVal.tag).toBe(BigInt.zero);
+      expect(tagVal.value == const CborNull()).toBeTruthy();
 
       final tag2 = CborTag.fromInt(24, CborUnsigned.fromInt(10));
-      expect(tag2.tag, equals(BigInt.from(24)));
+      expect(tag2.tag).toBe(BigInt.from(24));
 
-      expect(() => CborTag.fromInt(-1, const CborNull()),
-          throwsA(isA<CborError>()));
-      expect(() => CborTag(maxUint64 + BigInt.one, const CborNull()),
-          throwsA(isA<CborError>()));
-    });
-
-    test('Bool and Null constructors', () {
+      _expectThrows<CborError>(() => CborTag.fromInt(-1, const CborNull()));
+      _expectThrows<CborError>(
+        () => CborTag(maxUint64 + BigInt.one, const CborNull()),
+      );
+      return const Pass();
+    })
+    ..add('value_model/bool_and_null_constructors', (ctx) {
       const bTrue = CborBool(true);
       const bFalse = CborBool(false);
       const nullVal = CborNull();
 
-      expect(bTrue.kind, equals(CborKind.boolean));
-      expect(bTrue.value, isTrue);
-      expect(bFalse.value, isFalse);
-      expect(nullVal.kind, equals(CborKind.nullValue));
+      expect(bTrue.kind).toBe(CborKind.boolean);
+      expect(bTrue.value).toBeTruthy();
+      expect(bFalse.value).toBeFalsy();
+      expect(nullVal.kind).toBe(CborKind.nullValue);
 
-      expect(bTrue, equals(const CborBool(true)));
-      expect(bTrue, isNot(equals(bFalse)));
-      expect(bTrue.hashCode, equals(const CborBool(true).hashCode));
-      expect(bTrue.toString(), equals('CborBool(true)'));
-      expect(bFalse.toString(), equals('CborBool(false)'));
-      expect(nullVal, equals(const CborNull()));
-      expect(nullVal.hashCode, equals(0));
-      expect(nullVal.toString(), equals('CborNull()'));
-    });
-
-    test('All toString() and hashCode branches on CborValue implementations',
-        () {
+      expect(bTrue == const CborBool(true)).toBeTruthy();
+      expect(bTrue == bFalse).toBeFalsy();
+      expect(bTrue.hashCode).toBe(const CborBool(true).hashCode);
+      expect(bTrue.toString()).toBe('CborBool(true)');
+      expect(bFalse.toString()).toBe('CborBool(false)');
+      expect(nullVal == const CborNull()).toBeTruthy();
+      expect(nullVal.hashCode).toBe(0);
+      expect(nullVal.toString()).toBe('CborNull()');
+      return const Pass();
+    })
+    ..add('value_model/all_to_string_and_hash_code_branches', (ctx) {
       final neg = CborNegative.fromInt(10);
-      expect(neg.toString(), equals('CborNegative(10)'));
-      expect(neg.hashCode, isNotNull);
+      expect(neg.toString()).toBe('CborNegative(10)');
+      expect(neg.hashCode).not.toBeNull();
 
       final bytes = CborBytes([1, 2, 3]);
-      expect(bytes.toString(), contains('CborBytes'));
+      expect(bytes.toString()).toContain('CborBytes');
 
       final arr = CborArray([neg]);
-      expect(arr.toString(), contains('CborArray'));
+      expect(arr.toString()).toContain('CborArray');
 
       final map = CborMap([CborMapEntry(CborText('k'), neg)]);
-      expect(map.toString(), contains('CborMap'));
+      expect(map.toString()).toContain('CborMap');
 
       final tag = CborTag.fromInt(42, neg);
-      expect(tag.toString(), contains('CborTag'));
-      expect(tag.hashCode, isNotNull);
+      expect(tag.toString()).toContain('CborTag');
+      expect(tag.hashCode).not.toBeNull();
 
       const span1 = Span(0, 10);
       const span2 = Span(1, 10);
       const span3 = Span(0, 9);
-      expect(span1 == span2, isFalse);
-      expect(span1 == span3, isFalse);
-      expect(span1 == 'not a span', isFalse);
+      expect(span1 == span2).toBeFalsy();
+      expect(span1 == span3).toBeFalsy();
+      expect(span1 == ('not a span' as Object)).toBeFalsy();
 
       const resNonMap = DecodeMapSpansResult.nonMap();
-      expect(resNonMap.hashCode, isNotNull);
+      expect(resNonMap.hashCode).not.toBeNull();
       final resMap = DecodeMapSpansResult.map([
         SpannedMapEntry(
           key: CborText('a'),
           value: neg,
           valueSpan: span1,
-        )
+        ),
       ]);
-      expect(resMap.hashCode, isNotNull);
-      expect(resMap == resNonMap, isFalse);
-      expect(resMap == 'string', isFalse);
+      expect(resMap.hashCode).not.toBeNull();
+      expect(resMap == resNonMap).toBeFalsy();
+      expect(resMap == ('string' as Object)).toBeFalsy();
 
       final resMapDiff = DecodeMapSpansResult.map([
         SpannedMapEntry(
           key: CborText('b'),
           value: neg,
           valueSpan: span1,
-        )
+        ),
       ]);
-      expect(resMap == resMapDiff, isFalse);
-      expect(resMap.hashCode != resMapDiff.hashCode, isTrue);
-    });
-
-    test('Structural equality and hash codes across types', () {
+      expect(resMap == resMapDiff).toBeFalsy();
+      expect(resMap.hashCode != resMapDiff.hashCode).toBeTruthy();
+      return const Pass();
+    })
+    ..add('value_model/structural_equality_and_hash_codes_across_types', (
+      ctx,
+    ) {
       final u1 = CborUnsigned.fromInt(42);
       final u2 = CborUnsigned.fromInt(42);
       final u3 = CborUnsigned.fromInt(43);
-      expect(u1, equals(u2));
-      expect(u1.hashCode, equals(u2.hashCode));
-      expect(u1, isNot(equals(u3)));
-      expect(u1, isNot(equals(CborNegative.fromInt(42))));
+      expect(u1 == u2).toBeTruthy();
+      expect(u1.hashCode).toBe(u2.hashCode);
+      expect(u1 == u3).toBeFalsy();
+      expect(u1 == CborNegative.fromInt(42)).toBeFalsy();
 
       final bytes1 = CborBytes([1, 2, 3]);
       final bytes2 = CborBytes([1, 2, 3]);
       final bytes3 = CborBytes([1, 2, 4]);
-      expect(bytes1, equals(bytes2));
-      expect(bytes1.hashCode, equals(bytes2.hashCode));
-      expect(bytes1, isNot(equals(bytes3)));
+      expect(bytes1 == bytes2).toBeTruthy();
+      expect(bytes1.hashCode).toBe(bytes2.hashCode);
+      expect(bytes1 == bytes3).toBeFalsy();
 
       final arr1 = CborArray([u1, bytes1]);
       final arr2 = CborArray([u2, bytes2]);
-      expect(arr1, equals(arr2));
-      expect(arr1.hashCode, equals(arr2.hashCode));
+      expect(arr1 == arr2).toBeTruthy();
+      expect(arr1.hashCode).toBe(arr2.hashCode);
 
       final map1 = CborMap([CborMapEntry(u1, bytes1)]);
       final map2 = CborMap([CborMapEntry(u2, bytes2)]);
-      expect(map1, equals(map2));
-      expect(map1.hashCode, equals(map2.hashCode));
-    });
-  });
-
-  group('Error Diagnostics & Clean Code', () {
-    test('All 14 error IDs produce stable payload-blind diagnostics', () {
+      expect(map1 == map2).toBeTruthy();
+      expect(map1.hashCode).toBe(map2.hashCode);
+      return const Pass();
+    })
+    ..add('diagnostics/all_14_error_ids_payload_blind', (ctx) {
       for (final id in CborErrorId.values) {
         final err = CborError(id);
-        expect(err.id, equals(id));
-        expect(err.toString(), startsWith('canonical-cbor: '));
-        expect(err, equals(CborError(id)));
-        expect(err.hashCode, equals(id.hashCode));
+        expect(err.id).toBe(id);
+        expect(err.toString().startsWith('canonical-cbor: ')).toBeTruthy();
+        expect(err == CborError(id)).toBeTruthy();
+        expect(err.hashCode).toBe(id.hashCode);
       }
-    });
-
-    test('Span and SpannedMapEntry methods and redaction', () {
+      return const Pass();
+    })
+    ..add('diagnostics/span_and_spanned_map_entry_redaction', (ctx) {
       const span = Span(5, 15);
-      expect(span.start, equals(5));
-      expect(span.end, equals(15));
-      expect(span.length, equals(10));
-      expect(span.toString(), equals('[5, 15)'));
-      expect(span, equals(const Span(5, 15)));
-      expect(span.hashCode, equals(const Span(5, 15).hashCode));
+      expect(span.start).toBe(5);
+      expect(span.end).toBe(15);
+      expect(span.length).toBe(10);
+      expect(span.toString()).toBe('[5, 15)');
+      expect(span == const Span(5, 15)).toBeTruthy();
+      expect(span.hashCode).toBe(const Span(5, 15).hashCode);
 
       final entry = SpannedMapEntry(
         key: CborText('SECRET_KEY'),
@@ -313,25 +327,28 @@ void main() {
         valueSpan: span,
       );
       final formatted = entry.toString();
-      expect(formatted, contains('<redacted>'));
-      expect(formatted, isNot(contains('SECRET_KEY')));
-      expect(formatted, isNot(contains('SECRET_PASSWORD')));
+      expect(formatted).toContain('<redacted>');
+      expect(formatted).not.toContain('SECRET_KEY');
+      expect(formatted).not.toContain('SECRET_PASSWORD');
       expect(
-          entry,
-          equals(SpannedMapEntry(
-            key: CborText('SECRET_KEY'),
-            value: CborText('SECRET_PASSWORD'),
-            valueSpan: span,
-          )));
-      expect(entry.hashCode, isNotNull);
-    });
-
-    test('DecodeMapSpansResult equality and formatting', () {
+        entry ==
+            SpannedMapEntry(
+              key: CborText('SECRET_KEY'),
+              value: CborText('SECRET_PASSWORD'),
+              valueSpan: span,
+            ),
+      ).toBeTruthy();
+      expect(entry.hashCode).not.toBeNull();
+      return const Pass();
+    })
+    ..add('diagnostics/decode_map_spans_result_equality_and_formatting', (
+      ctx,
+    ) {
       const resNonMap1 = DecodeMapSpansResult.nonMap();
       const resNonMap2 = DecodeMapSpansResult.nonMap();
-      expect(resNonMap1, equals(resNonMap2));
-      expect(resNonMap1.isMap, isFalse);
-      expect(resNonMap1.entries, isNull);
+      expect(resNonMap1 == resNonMap2).toBeTruthy();
+      expect(resNonMap1.isMap).toBeFalsy();
+      expect(resNonMap1.entries).toBeNull();
 
       final resMap1 = DecodeMapSpansResult.map([
         SpannedMapEntry(
@@ -347,33 +364,31 @@ void main() {
           valueSpan: const Span(1, 2),
         ),
       ]);
-      expect(resMap1, equals(resMap2));
-      expect(resMap1.isMap, isTrue);
-      expect(resMap1.entries!.length, equals(1));
-    });
-  });
-
-  group('Convenience Wrappers & Atomic Rollback', () {
-    test('encode and encodeInto convenience wrappers', () {
+      expect(resMap1 == resMap2).toBeTruthy();
+      expect(resMap1.isMap).toBeTruthy();
+      expect(resMap1.entries!.length).toBe(1);
+      return const Pass();
+    })
+    ..add('wrappers/encode_and_encode_into', (ctx) {
       final val = CborUnsigned.fromInt(42);
       final bytes = encode(val);
-      expect(bytes, equals(Uint8List.fromList([0x18, 0x2A])));
+      expect(bytes).toEqual(Uint8List.fromList([0x18, 0x2A]));
 
       final dst = <int>[0xAA, 0xBB];
       encodeInto(val, dst);
-      expect(dst, equals([0xAA, 0xBB, 0x18, 0x2A]));
-    });
-
-    test('encodeIntoChecked atomic rollback on failure', () {
+      expect(dst).toEqual([0xAA, 0xBB, 0x18, 0x2A]);
+      return const Pass();
+    })
+    ..add('wrappers/encode_into_checked_rollback_depth', (ctx) {
       final dst = <int>[0x01, 0x02, 0x03];
       final badVal = buildNestedArray(129); // Exceeds maxNestingDepth
 
-      expect(() => encodeIntoChecked(badVal, dst), throwsA(isA<CborError>()));
+      _expectThrows<CborError>(() => encodeIntoChecked(badVal, dst));
       // Destination buffer must remain 100% untouched:
-      expect(dst, equals([0x01, 0x02, 0x03]));
-    });
-
-    test('encodeIntoChecked atomic rollback on mid-map duplicate keys', () {
+      expect(dst).toEqual([0x01, 0x02, 0x03]);
+      return const Pass();
+    })
+    ..add('wrappers/encode_into_checked_rollback_duplicate_keys', (ctx) {
       final dst = <int>[0x01, 0x02, 0x03];
       final dupMap = CborMap([
         CborMapEntry(CborText('alpha'), CborUnsigned.fromInt(1)),
@@ -381,15 +396,14 @@ void main() {
         CborMapEntry(CborText('alpha'), CborUnsigned.fromInt(3)),
       ]);
 
-      expect(
-          () => encodeIntoChecked(dupMap, dst),
-          throwsA(predicate(
-              (e) => e is CborError && e.id == CborErrorId.duplicateMapKey)));
-      expect(dst, equals([0x01, 0x02, 0x03]));
-    });
-
-    test('encodeIntoChecked atomic rollback on mid-map size limit overflow',
-        () {
+      _expectCborError(
+        () => encodeIntoChecked(dupMap, dst),
+        CborErrorId.duplicateMapKey,
+      );
+      expect(dst).toEqual([0x01, 0x02, 0x03]);
+      return const Pass();
+    })
+    ..add('wrappers/encode_into_checked_rollback_size_overflow', (ctx) {
       final dst = <int>[0x01, 0x02, 0x03];
       final bigChild = CborBytes(Uint8List(maxEncodedBytes - 10));
       final overflowMap = CborMap([
@@ -397,18 +411,14 @@ void main() {
         CborMapEntry(CborUnsigned.fromInt(2), CborBytes(Uint8List(20))),
       ]);
 
-      expect(
-          () => encodeIntoChecked(overflowMap, dst),
-          throwsA(predicate(
-              (e) => e is CborError && e.id == CborErrorId.encodeTooLarge)));
-      expect(dst, equals([0x01, 0x02, 0x03]));
-    });
-  });
-
-  group('Integer and Argument Boundary Transitions', () {
-    test(
-        'Unsigned transitions: 23/24, 255/256, 65535/65536, 2^32-1/2^32, 2^64-1',
-        () {
+      _expectCborError(
+        () => encodeIntoChecked(overflowMap, dst),
+        CborErrorId.encodeTooLarge,
+      );
+      expect(dst).toEqual([0x01, 0x02, 0x03]);
+      return const Pass();
+    })
+    ..add('boundaries/unsigned_transitions', (ctx) {
       final transitions = [
         (BigInt.zero, '00'),
         (BigInt.from(23), '17'),
@@ -425,13 +435,13 @@ void main() {
       for (final (num, hex) in transitions) {
         final val = CborUnsigned(num);
         final enc = encodeChecked(val);
-        expect(bytesToHex(enc), equals(hex));
+        expect(bytesToHex(enc)).toBe(hex);
         final dec = decode(enc) as CborUnsigned;
-        expect(dec.value, equals(num));
+        expect(dec.value).toBe(num);
       }
-    });
-
-    test('Negative transitions: -1/-24, -25/-256, -257/-65536', () {
+      return const Pass();
+    })
+    ..add('boundaries/negative_transitions', (ctx) {
       final transitions = [
         (BigInt.zero, '20'), // -1
         (BigInt.from(23), '37'), // -24
@@ -445,82 +455,77 @@ void main() {
       for (final (num, hex) in transitions) {
         final val = CborNegative(num);
         final enc = encodeChecked(val);
-        expect(bytesToHex(enc), equals(hex));
+        expect(bytesToHex(enc)).toBe(hex);
         final dec = decode(enc) as CborNegative;
-        expect(dec.value, equals(num));
+        expect(dec.value).toBe(num);
       }
-    });
-  });
-
-  group('Nesting Depth and Size Transitions', () {
-    test('Depth: 127 and 128 accepted, 129 rejected', () {
+      return const Pass();
+    })
+    ..add('limits/depth_127_128_129', (ctx) {
       // Depth 127:
       final d127 = buildNestedArray(127);
-      expect(encodeChecked(d127).length, equals(128));
-      expect(decode(encodeChecked(d127)), equals(d127));
+      expect(encodeChecked(d127).length).toBe(128);
+      expect(decode(encodeChecked(d127)) == d127).toBeTruthy();
 
       // Depth 128 (maximum allowed):
       final d128 = buildNestedArray(128);
-      expect(encodeChecked(d128).length, equals(129));
-      expect(decode(encodeChecked(d128)), equals(d128));
+      expect(encodeChecked(d128).length).toBe(129);
+      expect(decode(encodeChecked(d128)) == d128).toBeTruthy();
 
       // Depth 129 (rejected):
       final d129 = buildNestedArray(129);
-      expect(
-          () => encodeChecked(d129),
-          throwsA(predicate(
-              (e) => e is CborError && e.id == CborErrorId.encodeTooDeep)));
-      expect(
-          () => decode(buildNestedArrayWire(129)),
-          throwsA(
-              predicate((e) => e is CborError && e.id == CborErrorId.tooDeep)));
-    });
-
-    test('Size limit transitions: 1048575, 1048576, 1048577 bytes', () {
+      _expectCborError(() => encodeChecked(d129), CborErrorId.encodeTooDeep);
+      _expectCborError(
+        () => decode(buildNestedArrayWire(129)),
+        CborErrorId.tooDeep,
+      );
+      return const Pass();
+    })
+    ..add('limits/size_1048575_1048576_1048577', (ctx) {
       // 1,048,575 bytes total (5-byte header + 1,048,570 payload):
       final b1048570 = CborBytes(Uint8List(1048570));
       final enc1 = encodeChecked(b1048570);
-      expect(enc1.length, equals(1048575));
+      expect(enc1.length).toBe(1048575);
 
       // Exactly 1,048,576 bytes total (5-byte header + 1,048,571 payload):
       final b1048571 = CborBytes(Uint8List(1048571));
       final enc2 = encodeChecked(b1048571);
-      expect(enc2.length, equals(1048576));
+      expect(enc2.length).toBe(1048576);
 
       // 1,048,577 bytes total (5-byte header + 1,048,572 payload) -> encodeTooLarge:
       final b1048572 = CborBytes(Uint8List(1048572));
-      expect(
-          () => encodeChecked(b1048572),
-          throwsA(predicate(
-              (e) => e is CborError && e.id == CborErrorId.encodeTooLarge)));
-    });
-  });
-
-  group('DecodeMapSpans & Pass-Through Invariant', () {
-    test('Valid map with diverse entries reports accurate byte spans', () {
+      _expectCborError(
+        () => encodeChecked(b1048572),
+        CborErrorId.encodeTooLarge,
+      );
+      return const Pass();
+    })
+    ..add('spans/valid_map_accurate_byte_spans', (ctx) {
       final mapVal = CborMap([
         CborMapEntry(CborText('alpha'), CborUnsigned.fromInt(100)),
         CborMapEntry(CborText('beta'), CborBytes([10, 20, 30])),
-        CborMapEntry(CborText('gamma'),
-            CborArray([const CborBool(true), const CborNull()])),
+        CborMapEntry(
+          CborText('gamma'),
+          CborArray([const CborBool(true), const CborNull()]),
+        ),
       ]);
 
       final wire = encodeChecked(mapVal);
       final res = decodeMapSpans(wire);
-      expect(res.isMap, isTrue);
+      expect(res.isMap).toBeTruthy();
       final entries = res.entries!;
-      expect(entries.length, equals(3));
+      expect(entries.length).toBe(3);
 
       // Check invariant: wire.sublist(start, end) == encodeChecked(entry.value)
       for (final entry in entries) {
         final spanBytes =
             wire.sublist(entry.valueSpan.start, entry.valueSpan.end);
         final expected = encodeChecked(entry.value);
-        expect(spanBytes, equals(expected));
+        expect(spanBytes).toEqual(expected);
       }
-    });
-
-    test('Valid non-map document returns isMap == false without error', () {
+      return const Pass();
+    })
+    ..add('spans/valid_non_map_returns_is_map_false', (ctx) {
       final nonMapValues = [
         CborUnsigned.fromInt(1),
         CborText('not a map'),
@@ -531,82 +536,82 @@ void main() {
       for (final val in nonMapValues) {
         final wire = encodeChecked(val);
         final res = decodeMapSpans(wire);
-        expect(res.isMap, isFalse);
-        expect(res.entries, isNull);
+        expect(res.isMap).toBeFalsy();
+        expect(res.entries).toBeNull();
       }
-    });
-
-    test('Errors in decodeMapSpans throw corresponding CborError', () {
+      return const Pass();
+    })
+    ..add('spans/errors_in_decode_map_spans', (ctx) {
       // Empty input:
-      expect(
-          () => decodeMapSpans(Uint8List(0)),
-          throwsA(predicate(
-              (e) => e is CborError && e.id == CborErrorId.unexpectedEof)));
+      _expectCborError(
+        () => decodeMapSpans(Uint8List(0)),
+        CborErrorId.unexpectedEof,
+      );
 
       // Trailing bytes after map:
       final mapWire = encodeChecked(CborMap([]));
       final trailing = Uint8List.fromList([...mapWire, 0x00]);
-      expect(
-          () => decodeMapSpans(trailing),
-          throwsA(predicate(
-              (e) => e is CborError && e.id == CborErrorId.trailingBytes)));
+      _expectCborError(
+        () => decodeMapSpans(trailing),
+        CborErrorId.trailingBytes,
+      );
 
       // Out of order map keys: {"b": 1, "a": 2}
       final outOfOrder = hexToBytes('a2616201616102');
-      expect(
-          () => decodeMapSpans(outOfOrder),
-          throwsA(predicate((e) =>
-              e is CborError && e.id == CborErrorId.nonCanonicalMapOrder)));
+      _expectCborError(
+        () => decodeMapSpans(outOfOrder),
+        CborErrorId.nonCanonicalMapOrder,
+      );
 
       // Indefinite map header: 0xBF
-      expect(
-          () => decodeMapSpans(Uint8List.fromList([0xBF, 0xFF])),
-          throwsA(predicate(
-              (e) => e is CborError && e.id == CborErrorId.indefinite)));
+      _expectCborError(
+        () => decodeMapSpans(Uint8List.fromList([0xBF, 0xFF])),
+        CborErrorId.indefinite,
+      );
 
       // Non-minimal map count: 0xB800
-      expect(
-          () => decodeMapSpans(Uint8List.fromList([0xB8, 0x00])),
-          throwsA(predicate(
-              (e) => e is CborError && e.id == CborErrorId.nonMinimalInteger)));
+      _expectCborError(
+        () => decodeMapSpans(Uint8List.fromList([0xB8, 0x00])),
+        CborErrorId.nonMinimalInteger,
+      );
 
       // Reserved additional-info code on map header: 0xBC (info 28)
-      expect(
-          () => decodeMapSpans(Uint8List.fromList([0xBC])),
-          throwsA(predicate(
-              (e) => e is CborError && e.id == CborErrorId.reserved)));
-    });
-
-    test(
-        'Defensive immutability: DecodeMapSpansResult, CborMap, and CborArray expose unmodifiable lists',
-        () {
+      _expectCborError(
+        () => decodeMapSpans(Uint8List.fromList([0xBC])),
+        CborErrorId.reserved,
+      );
+      return const Pass();
+    })
+    ..add('spans/defensive_immutability', (ctx) {
       final map = CborMap([
         CborMapEntry(CborText('key'), CborUnsigned.fromInt(42)),
       ]);
-      expect(
-          () => map.entries
-              .add(CborMapEntry(CborText('k2'), CborUnsigned.fromInt(1))),
-          throwsUnsupportedError);
-      expect(() => map.entries.clear(), throwsUnsupportedError);
+      _expectThrows<UnsupportedError>(
+        () => map.entries
+            .add(CborMapEntry(CborText('k2'), CborUnsigned.fromInt(1))),
+      );
+      _expectThrows<UnsupportedError>(() => map.entries.clear());
 
       final arr = CborArray([CborUnsigned.fromInt(1)]);
-      expect(
-          () => arr.items.add(CborUnsigned.fromInt(2)), throwsUnsupportedError);
-      expect(() => arr.items.clear(), throwsUnsupportedError);
+      _expectThrows<UnsupportedError>(
+        () => arr.items.add(CborUnsigned.fromInt(2)),
+      );
+      _expectThrows<UnsupportedError>(() => arr.items.clear());
 
       final encoded = encodeChecked(map);
       final spans = decodeMapSpans(encoded);
-      expect(spans.isMap, isTrue);
-      expect(() => spans.entries!.add(spans.entries!.first),
-          throwsUnsupportedError);
-      expect(() => spans.entries!.clear(), throwsUnsupportedError);
-    });
-
-    test('CBR01 pass-through rationale: map > 1 MiB decodes spans', () {
+      expect(spans.isMap).toBeTruthy();
+      _expectThrows<UnsupportedError>(
+        () => spans.entries!.add(spans.entries!.first),
+      );
+      _expectThrows<UnsupportedError>(() => spans.entries!.clear());
+      return const Pass();
+    })
+    ..add('spans/pass_through_map_gt_1mib', (ctx) {
       // Child value: 1,048,570 payload bytes (5-byte header -> 1,048,575 bytes <= maxEncodedBytes)
       final child = CborBytes(Uint8List(1048570));
       final childEncoded = encodeChecked(child);
-      expect(childEncoded.length, equals(1048575));
+      expect(childEncoded.length).toBe(1048575);
 
       // Construct outer map wire:
       // 0xA1 (map of 1) + 0x00 (key 0) + childEncoded (1,048,575 bytes) = 1,048,577 bytes!
@@ -617,31 +622,28 @@ void main() {
 
       // 1. decodeMapSpans must succeed on the >1 MiB wire:
       final res = decodeMapSpans(outerWire);
-      expect(res.isMap, isTrue);
-      expect(res.entries!.length, equals(1));
+      expect(res.isMap).toBeTruthy();
+      expect(res.entries!.length).toBe(1);
 
       final entry = res.entries![0];
-      expect(entry.valueSpan.start, equals(2));
-      expect(entry.valueSpan.end, equals(1048577));
+      expect(entry.valueSpan.start).toBe(2);
+      expect(entry.valueSpan.end).toBe(1048577);
 
       // 2. EncodeChecked on outer map must fail with encodeTooLarge:
       final outerMap = CborMap([CborMapEntry(entry.key, entry.value)]);
-      expect(
-          () => encodeChecked(outerMap),
-          throwsA(predicate(
-              (e) => e is CborError && e.id == CborErrorId.encodeTooLarge)));
+      _expectCborError(
+        () => encodeChecked(outerMap),
+        CborErrorId.encodeTooLarge,
+      );
 
       // 3. But EncodeChecked on the child value succeeds, and b[s] == encodeChecked(v):
       final childReEncoded = encodeChecked(entry.value);
       final spanBytes =
           outerWire.sublist(entry.valueSpan.start, entry.valueSpan.end);
-      expect(spanBytes, equals(childReEncoded));
-    });
-  });
-
-  group('Non-Minimal Header Widening Rejection Across Major Types', () {
-    test('Non-minimal headers across major types 0..6 are strictly rejected',
-        () {
+      expect(spanBytes).toEqual(childReEncoded);
+      return const Pass();
+    })
+    ..add('nonminimal/widening_rejection_across_major_types', (ctx) {
       final widenedHeaders = [
         // Major 0 (unsigned 0 widened to 1/2/4/8 bytes):
         hexToBytes('1800'),
@@ -681,16 +683,11 @@ void main() {
       ];
 
       for (final wire in widenedHeaders) {
-        expect(
-            () => decode(wire),
-            throwsA(predicate((e) =>
-                e is CborError && e.id == CborErrorId.nonMinimalInteger)));
+        _expectCborError(() => decode(wire), CborErrorId.nonMinimalInteger);
       }
-    });
-  });
-
-  group('CVE Resilience Showcase', () {
-    test('CVE-1: Integer overflow and 64-bit wraparound in length math', () {
+      return const Pass();
+    })
+    ..add('cve/cve_1_integer_overflow', (ctx) {
       final overflowVectors = [
         hexToBytes('5bffffffffffffffff'), // Major 2 length 2^64-1
         hexToBytes('7bffffffffffffffff'), // Major 3 length 2^64-1
@@ -700,14 +697,11 @@ void main() {
       ];
 
       for (final vec in overflowVectors) {
-        expect(
-            () => decode(vec),
-            throwsA(predicate(
-                (e) => e is CborError && e.id == CborErrorId.lengthTooLarge)));
+        _expectCborError(() => decode(vec), CborErrorId.lengthTooLarge);
       }
-    });
-
-    test('CVE-2: Out-Of-Memory (OOM) declared length bounds checking', () {
+      return const Pass();
+    })
+    ..add('cve/cve_2_oom_declared_length', (ctx) {
       final oomVectors = [
         hexToBytes('9a3b9aca00'), // 1 billion element array in 5 bytes
         hexToBytes('ba3b9aca00'), // 1 billion entry map in 5 bytes
@@ -716,62 +710,52 @@ void main() {
       ];
 
       for (final vec in oomVectors) {
-        expect(
-            () => decode(vec),
-            throwsA(predicate(
-                (e) => e is CborError && e.id == CborErrorId.lengthTooLarge)));
+        _expectCborError(() => decode(vec), CborErrorId.lengthTooLarge);
       }
-    });
-
-    test('CVE-3: Stack-overflow via deep nesting', () {
+      return const Pass();
+    })
+    ..add('cve/cve_3_stack_overflow_deep_nesting', (ctx) {
       final attackWire = buildNestedArrayWire(129);
-      expect(
-          () => decode(attackWire),
-          throwsA(
-              predicate((e) => e is CborError && e.id == CborErrorId.tooDeep)));
+      _expectCborError(() => decode(attackWire), CborErrorId.tooDeep);
 
       final attackVal = buildNestedArray(129);
-      expect(
-          () => encodeChecked(attackVal),
-          throwsA(predicate(
-              (e) => e is CborError && e.id == CborErrorId.encodeTooDeep)));
-    });
-
-    test(
-        'CVE-4: Signature bypass via non-minimal integers and duplicate/out-of-order keys',
-        () {
+      _expectCborError(
+        () => encodeChecked(attackVal),
+        CborErrorId.encodeTooDeep,
+      );
+      return const Pass();
+    })
+    ..add('cve/cve_4_signature_bypass_nonminimal_and_duplicate_keys', (ctx) {
       // Non-minimal integer:
-      expect(
-          () => decode(hexToBytes('1800')),
-          throwsA(predicate(
-              (e) => e is CborError && e.id == CborErrorId.nonMinimalInteger)));
+      _expectCborError(
+        () => decode(hexToBytes('1800')),
+        CborErrorId.nonMinimalInteger,
+      );
 
       // Out of order map keys {"b": 1, "a": 2}:
-      expect(
-          () => decode(hexToBytes('a2616201616102')),
-          throwsA(predicate((e) =>
-              e is CborError && e.id == CborErrorId.nonCanonicalMapOrder)));
+      _expectCborError(
+        () => decode(hexToBytes('a2616201616102')),
+        CborErrorId.nonCanonicalMapOrder,
+      );
 
       // Duplicate map keys {"a": 1, "a": 2}:
-      expect(
-          () => decode(hexToBytes('a2616101616102')),
-          throwsA(predicate((e) =>
-              e is CborError && e.id == CborErrorId.nonCanonicalMapOrder)));
+      _expectCborError(
+        () => decode(hexToBytes('a2616101616102')),
+        CborErrorId.nonCanonicalMapOrder,
+      );
 
       // Duplicate map keys rejected on encode:
       final dupMap = CborMap([
         CborMapEntry(CborText('role'), CborText('guest')),
         CborMapEntry(CborText('role'), CborText('admin')),
       ]);
-      expect(
-          () => encodeChecked(dupMap),
-          throwsA(predicate(
-              (e) => e is CborError && e.id == CborErrorId.duplicateMapKey)));
-    });
-
-    test(
-        'CVE-5: UTF-8 smuggling and Dart lone-surrogate U+FFFD collision defense',
-        () {
+      _expectCborError(
+        () => encodeChecked(dupMap),
+        CborErrorId.duplicateMapKey,
+      );
+      return const Pass();
+    })
+    ..add('cve/cve_5_utf8_smuggling_and_lone_surrogates', (ctx) {
       // Decode rejections:
       final smugglingVectors = [
         hexToBytes('62c080'), // Overlong 2-byte NUL
@@ -783,10 +767,7 @@ void main() {
       ];
 
       for (final wire in smugglingVectors) {
-        expect(
-            () => decode(wire),
-            throwsA(predicate(
-                (e) => e is CborError && e.id == CborErrorId.invalidUtf8)));
+        _expectCborError(() => decode(wire), CborErrorId.invalidUtf8);
       }
 
       // Encode rejections: ensure lone surrogates throw invalidUtf8 with atomic rollback
@@ -798,39 +779,35 @@ void main() {
       ];
 
       for (final str in invalidStrings) {
-        expect(
-            () => CborText(str),
-            throwsA(predicate(
-                (e) => e is CborError && e.id == CborErrorId.invalidUtf8)));
+        _expectCborError(() => CborText(str), CborErrorId.invalidUtf8);
       }
-    });
-
-    test('CVE-6: Trailing-byte smuggling and stream confusion', () {
+      return const Pass();
+    })
+    ..add('cve/cve_6_trailing_byte_smuggling', (ctx) {
       final validItem = hexToBytes('01'); // unsigned 1
       final smuggled =
           Uint8List.fromList([...validItem, 0xDE, 0xAD, 0xBE, 0xEF]);
-      expect(
-          () => decode(smuggled),
-          throwsA(predicate(
-              (e) => e is CborError && e.id == CborErrorId.trailingBytes)));
-    });
-
-    test(
-        'CVE-7: Secret and payload leakage in error diagnostics and toString()',
-        () {
+      _expectCborError(() => decode(smuggled), CborErrorId.trailingBytes);
+      return const Pass();
+    })
+    ..add('cve/cve_7_secret_and_payload_leakage', (ctx) {
       const confidentialToken = 'SUPER_SECRET_AUTHENTICATION_KEY_12345';
       final badMap = CborMap([
         CborMapEntry(CborText(confidentialToken), CborUnsigned.fromInt(1)),
         CborMapEntry(CborText(confidentialToken), CborUnsigned.fromInt(2)),
       ]);
 
+      var threw = false;
       try {
         encodeChecked(badMap);
-        fail('expected encodeChecked to throw');
       } on CborError catch (e) {
+        threw = true;
         final msg = e.toString();
-        expect(msg, isNot(contains(confidentialToken)));
-        expect(msg, startsWith('canonical-cbor: '));
+        expect(msg).not.toContain(confidentialToken);
+        expect(msg.startsWith('canonical-cbor: ')).toBeTruthy();
+      }
+      if (!threw) {
+        throw BootstrapAssertionError('expected encodeChecked to throw');
       }
 
       // SpannedMapEntry toString() redaction:
@@ -840,16 +817,12 @@ void main() {
         valueSpan: const Span(2, 10),
       );
       final str = entry.toString();
-      expect(str, contains('<redacted>'));
-      expect(str, isNot(contains(confidentialToken)));
-      expect(str, isNot(contains('CONFIDENTIAL_PASSWORD_67890')));
-    });
-  });
-
-  group('Property & Model Equivalence Tests', () {
-    test(
-        'Map permutation invariance: key order does not affect canonical wire bytes',
-        () {
+      expect(str).toContain('<redacted>');
+      expect(str).not.toContain(confidentialToken);
+      expect(str).not.toContain('CONFIDENTIAL_PASSWORD_67890');
+      return const Pass();
+    })
+    ..add('property/map_permutation_invariance', (ctx) {
       final prng = DeterministicPrng(12345);
       final entries = <CborMapEntry>[
         CborMapEntry(CborText('delta'), CborUnsigned.fromInt(4)),
@@ -873,11 +846,11 @@ void main() {
         }
 
         final shuffledEncoding = encodeChecked(CborMap(shuffled));
-        expect(shuffledEncoding, equals(canonicalEncoding));
+        expect(shuffledEncoding).toEqual(canonicalEncoding);
       }
-    });
-
-    test('Round-trip bijection across random structured values', () {
+      return const Pass();
+    })
+    ..add('property/round_trip_bijection_random_structured_values', (ctx) {
       final prng = DeterministicPrng(54321);
 
       for (var i = 0; i < 500; i++) {
@@ -886,42 +859,37 @@ void main() {
         switch (randType) {
           case 0:
             val = CborUnsigned(prng.nextBigInt64());
-            break;
           case 1:
             val = CborNegative(prng.nextBigInt64());
-            break;
           case 2:
             val = CborBytes(prng.nextBytes(prng.nextInt(32)));
-            break;
           case 3:
             val = CborText('text_${prng.nextUint32()}');
-            break;
           case 4:
             val = CborArray([
               CborUnsigned.fromInt(prng.nextInt(100)),
               CborBool(prng.nextInt(2) == 1),
               const CborNull(),
             ]);
-            break;
           case 5:
-            val = CborTag(BigInt.from(prng.nextInt(100)),
-                CborUnsigned.fromInt(prng.nextInt(1000)));
-            break;
+            val = CborTag(
+              BigInt.from(prng.nextInt(100)),
+              CborUnsigned.fromInt(prng.nextInt(1000)),
+            );
           default:
             val = CborBool(prng.nextInt(2) == 0);
-            break;
         }
 
         final encoded = encodeChecked(val);
-        expect(encoded.length, lessThanOrEqualTo(maxEncodedBytes));
+        expect(encoded.length).toBeLessThanOrEqual(maxEncodedBytes);
         final decoded = decode(encoded);
-        expect(decoded, equals(val));
+        expect(decoded == val).toBeTruthy();
         final reEncoded = encodeChecked(decoded);
-        expect(reEncoded, equals(encoded));
+        expect(reEncoded).toEqual(encoded);
       }
-    });
-
-    test('Adversarial byte mutation fuzz loop (10,000 iterations)', () {
+      return const Pass();
+    })
+    ..add('property/adversarial_byte_mutation_fuzz_loop', (ctx) {
       final prng = DeterministicPrng(99999);
 
       for (var iter = 0; iter < 10000; iter++) {
@@ -932,22 +900,24 @@ void main() {
           final val = decode(bytes);
           // If decode succeeded:
           if (bytes.length > maxEncodedBytes) {
-            expect(
-                () => encodeChecked(val),
-                throwsA(predicate((e) =>
-                    e is CborError && e.id == CborErrorId.encodeTooLarge)));
+            _expectCborError(
+              () => encodeChecked(val),
+              CborErrorId.encodeTooLarge,
+            );
           } else {
             final reEncoded = encodeChecked(val);
-            expect(reEncoded, equals(bytes));
+            expect(reEncoded).toEqual(bytes);
             final val2 = decode(reEncoded);
-            expect(val2, equals(val));
+            expect(val2 == val).toBeTruthy();
           }
         } on CborError catch (e) {
           // Expected rejection: verify stable prefix and closed error id
-          expect(e.toString(), startsWith('canonical-cbor: '));
-          expect(CborErrorId.values, contains(e.id));
+          expect(e.toString().startsWith('canonical-cbor: ')).toBeTruthy();
+          expect(CborErrorId.values.contains(e.id)).toBeTruthy();
         }
       }
+      return const Pass();
     });
-  });
+
+  exitCode = await runMain(suite, args);
 }

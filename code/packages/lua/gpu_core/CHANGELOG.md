@@ -1,5 +1,9 @@
 # Changelog — gpu_core (Lua)
 
+## [Unreleased]
+
+- Migrated test suite (`tests/test_gpu_core.lua`, `BUILD`, `BUILD_windows`) off `busted` onto `coding_adventures.test_bootstrap` (`Harness.Suite`, `Expect.expect`, `Harness.run_main` with TAP v14 output).
+
 ## 0.1.0 — 2026-03-31
 
 Initial release.

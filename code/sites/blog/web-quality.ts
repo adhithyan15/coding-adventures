@@ -338,7 +338,10 @@ export function resolveStaticRequest(
       throw new Error("quality server mount prefixes must be absolute directories");
     }
     if (!requestPath.startsWith(mount.routePrefix)) continue;
-    const suffix = requestPath.slice(mount.routePrefix.length) || "index.html";
+    // A directory route (`/prefix/` or `/prefix/page/`) serves its index.html,
+    // as GitHub Pages does; the products site publishes `<slug>/index.html`.
+    const rest = requestPath.slice(mount.routePrefix.length);
+    const suffix = rest === "" || rest.endsWith("/") ? `${rest}index.html` : rest;
     const candidate = resolve(mount.root, suffix);
     requireContainedPath(resolve(mount.root), candidate, "quality server request escaped its contained mount");
     return candidate;

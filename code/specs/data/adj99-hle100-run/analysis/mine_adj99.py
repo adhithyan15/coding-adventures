@@ -1,8 +1,25 @@
+import os
 import json, glob
 from collections import defaultdict
+
+def _external_dir(var="ADJ99_EXTERNAL_DIR"):
+    """Directory holding the ADJ99 per-batch run files.
+
+    Item text removed 2026-12 because the source dataset's terms do not permit redistribution; re-fetch by ID from the official release to reproduce.
+    Fails loudly (never silently) when the directory is not supplied.
+    """
+    path = os.environ.get(var)
+    if not path or not os.path.isdir(path):
+        raise SystemExit(
+            f"{var} must point to a local directory with the removed benchmark-derived "
+            f"files (the ADJ99 per-batch run files). Item text removed 2026-12 because the source dataset's terms do not permit redistribution; re-fetch by ID from the official release to reproduce."
+        )
+    return path
+
+
 FORMAL={'Math','Physics','Engineering','Computer Science/AI','Chemistry'}
 items=[]
-for f in sorted(glob.glob('code/specs/data/adj99-hle100-run/batches/batch_*.json')):
+for f in sorted(glob.glob(os.path.join(_external_dir(), 'batches', 'batch_*.json'))):
     if 'partial' in f: continue
     for it in json.load(open(f))['result']['items']:
         items.append(it)

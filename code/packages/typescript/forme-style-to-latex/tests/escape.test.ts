@@ -5,7 +5,7 @@
  * identifier sanitisation.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { escapeLatexText, latexIdent } from "../src/escape.js";
 
 describe("escapeLatexText — all ten LaTeX specials", () => {

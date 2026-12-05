@@ -1,5 +1,11 @@
 # Changelog — @coding-adventures/data-matrix
 
+## [Unreleased]
+
+### Changed
+- Migrated test runner from `vitest` / `@vitest/coverage-v8` to `@coding-adventures/test-bootstrap` and `node --test` with `--experimental-test-coverage`.
+- Added conditional `"exports"` (`development`/`module`/`types`/`import`) while preserving `"main": "src/index.ts"`, `BUILD_windows`, and `tests/resolve-ts.mjs`.
+
 ## [0.1.0] — 2026-04-24
 
 ### Added

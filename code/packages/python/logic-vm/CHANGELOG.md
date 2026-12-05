@@ -8,6 +8,7 @@ All notable changes to this package will be documented in this file.
 
 - query execution from an existing `logic-engine.State` for initialized and
   stateful VM query flows
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_logic_vm.py`).
 
 ## [0.2.0] - 2026-04-21
 

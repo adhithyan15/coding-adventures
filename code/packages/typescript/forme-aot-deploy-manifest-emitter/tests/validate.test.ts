@@ -2,7 +2,7 @@
  * validate.test.ts — output-path + string validators.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { validateOutputPath, validateString } from "../src/index.js";
 
 describe("validateOutputPath — accept", () => {

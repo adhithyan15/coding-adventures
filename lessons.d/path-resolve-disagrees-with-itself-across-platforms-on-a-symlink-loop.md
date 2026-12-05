@@ -1,3 +1,7 @@
+---
+category: Python
+---
+
 # `Path.resolve()` disagrees with itself across platforms on a symlink loop
 
 CI caught a test that passed locally for the wrong reason. Given `a -> b` and

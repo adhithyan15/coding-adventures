@@ -70,7 +70,7 @@ defmodule CodingAdventures.TestBootstrap.Pbt.Corpus do
 
   defp property("list_sum_le_20"), do: fn l -> Enum.sum(l) <= 20 end
   defp property("bytes_len_lt_5"), do: fn b -> byte_size(b) < 5 end
-  defp property("bytes_no_zero_byte"), do: fn b -> not (0 in :binary.bin_to_list(b)) end
+  defp property("bytes_no_zero_byte"), do: fn b -> 0 not in :binary.bin_to_list(b) end
 
   # The closed field set of each op (besides id and op).
   defp shapes do
@@ -111,9 +111,9 @@ defmodule CodingAdventures.TestBootstrap.Pbt.Corpus do
     missing_ids = FailureIds.all() -- Map.keys(acc.registered)
 
     extra =
-      (if missing_ops == [], do: [], else: ["pbt-v1: operations never exercised: #{inspect(missing_ops)}"]) ++
-        (if missing_ids == [], do: [], else: ["pbt-v1: registered failure ids missing: #{inspect(missing_ids)}"]) ++
-        (if acc.rejected_id, do: [], else: ["pbt-v1: failure_id_valid needs an unregistered-id rejection"])
+      if(missing_ops == [], do: [], else: ["pbt-v1: operations never exercised: #{inspect(missing_ops)}"]) ++
+        if(missing_ids == [], do: [], else: ["pbt-v1: registered failure ids missing: #{inspect(missing_ids)}"]) ++
+        if acc.rejected_id, do: [], else: ["pbt-v1: failure_id_valid needs an unregistered-id rejection"]
 
     all = Enum.reverse(acc.problems) ++ extra
     %{evaluated: acc.evaluated, problems: Enum.map(all, &Clip.clip(&1, Values.max_problem_len()))}
@@ -216,7 +216,13 @@ defmodule CodingAdventures.TestBootstrap.Pbt.Corpus do
         %{base | problems: check_filter_exhausted(cid, v)}
 
       "failure_id_valid" ->
-        input = case v["input"], do: ({:text, s} -> s; _ -> nil)
+        input =
+          case v["input"],
+            do: (
+              {:text, s} -> s
+              _ -> nil
+            )
+
         got = input != nil and FailureIds.valid?(input)
 
         problems =
@@ -227,7 +233,13 @@ defmodule CodingAdventures.TestBootstrap.Pbt.Corpus do
         %{base | problems: problems, candidate: input || "", registered: got}
 
       "corpus_reject" ->
-        text = case v["text"], do: ({:text, s} -> s; _ -> case_error("text must be a string"))
+        text =
+          case v["text"],
+            do: (
+              {:text, s} -> s
+              _ -> case_error("text must be a string")
+            )
+
         problems = if Tfv.valid?(text), do: ["#{cid}: corpus_reject text was accepted by the strict parser"], else: []
         %{base | problems: problems}
     end
@@ -368,7 +380,10 @@ defmodule CodingAdventures.TestBootstrap.Pbt.Corpus do
 
     []
     |> add_if(v["verdict"] != {:text, "fail"} or verdict.passed, "#{cid}: an unsatisfiable filter must be a fail verdict")
-    |> add_if(not Values.same?(wrap(verdict.failure_id), v["failure_id"]), "#{cid}: failure id #{inspect(verdict.failure_id)}, corpus #{Values.show(v["failure_id"])}")
+    |> add_if(
+      not Values.same?(wrap(verdict.failure_id), v["failure_id"]),
+      "#{cid}: failure id #{inspect(verdict.failure_id)}, corpus #{Values.show(v["failure_id"])}"
+    )
     |> add_if(n != max_retries, "#{cid}: filter sampled #{n} times, expected #{max_retries}")
     |> Enum.reverse()
   end

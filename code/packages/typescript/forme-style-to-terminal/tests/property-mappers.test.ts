@@ -2,7 +2,7 @@
  * property-mappers.test.ts — every kernel property kind.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { PROPERTY_KINDS, type StyleProperty, type TokenSet } from "@coding-adventures/forme-style-ir";
 import { propertyToTerminal } from "../src/index.js";
 
@@ -137,31 +137,33 @@ describe("propertyToTerminal — typography", () => {
 });
 
 describe("propertyToTerminal — layout / decoration / page-break (all warn)", () => {
-  it.each(["space-before", "space-after", "indent", "padding", "max-width", "min-height",
+  for (const k of ["space-before", "space-after", "indent", "padding", "max-width", "min-height",
            "align", "vertical-align", "border", "border-radius", "shadow", "opacity",
-           "column-break", "page-break", "widow-orphan"] as const)("%s warns", (k) => {
-    let p: StyleProperty;
-    switch (k) {
-      case "space-before": case "space-after": case "indent": case "max-width": case "min-height":
-      case "border-radius":
-        p = { kind: k, value: { unit: "pt", value: 1 } } as StyleProperty; break;
-      case "padding":
-        p = { kind: k, value: { top: { unit: "pt", value: 0 }, right: { unit: "pt", value: 0 }, bottom: { unit: "pt", value: 0 }, left: { unit: "pt", value: 0 } } } as StyleProperty; break;
-      case "align":
-        p = { kind: k, value: "start" } as StyleProperty; break;
-      case "vertical-align":
-        p = { kind: k, value: "baseline" } as StyleProperty; break;
-      case "border":
-        p = { kind: k, value: { width: { unit: "pt", value: 1 }, style: "solid", color: { kind: "named", name: "black" } } } as StyleProperty; break;
-      case "shadow":
-        p = { kind: k, value: { offsetX: { unit: "pt", value: 0 }, offsetY: { unit: "pt", value: 0 }, blur: { unit: "pt", value: 0 }, spread: { unit: "pt", value: 0 }, color: { kind: "named", name: "black" } } } as StyleProperty; break;
-      case "opacity": case "widow-orphan":
-        p = { kind: k, value: 1 } as StyleProperty; break;
-      case "column-break": case "page-break":
-        p = { kind: k, value: "before" } as StyleProperty; break;
-    }
-    expect(propertyToTerminal(p, tokens).ok).toBe(false);
-  });
+           "column-break", "page-break", "widow-orphan"] as const) {
+    it(`${k} warns`, () => {
+      let p: StyleProperty;
+      switch (k) {
+        case "space-before": case "space-after": case "indent": case "max-width": case "min-height":
+        case "border-radius":
+          p = { kind: k, value: { unit: "pt", value: 1 } } as StyleProperty; break;
+        case "padding":
+          p = { kind: k, value: { top: { unit: "pt", value: 0 }, right: { unit: "pt", value: 0 }, bottom: { unit: "pt", value: 0 }, left: { unit: "pt", value: 0 } } } as StyleProperty; break;
+        case "align":
+          p = { kind: k, value: "start" } as StyleProperty; break;
+        case "vertical-align":
+          p = { kind: k, value: "baseline" } as StyleProperty; break;
+        case "border":
+          p = { kind: k, value: { width: { unit: "pt", value: 1 }, style: "solid", color: { kind: "named", name: "black" } } } as StyleProperty; break;
+        case "shadow":
+          p = { kind: k, value: { offsetX: { unit: "pt", value: 0 }, offsetY: { unit: "pt", value: 0 }, blur: { unit: "pt", value: 0 }, spread: { unit: "pt", value: 0 }, color: { kind: "named", name: "black" } } } as StyleProperty; break;
+        case "opacity": case "widow-orphan":
+          p = { kind: k, value: 1 } as StyleProperty; break;
+        case "column-break": case "page-break":
+          p = { kind: k, value: "before" } as StyleProperty; break;
+      }
+      expect(propertyToTerminal(p, tokens).ok).toBe(false);
+    });
+  }
 });
 
 describe("propertyToTerminal — visibility", () => {

@@ -1,24 +1,69 @@
+using System.Text;
+using CodingAdventures.TestBootstrap.L0;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
+
 namespace CodingAdventures.SkipList.Tests;
 
-public sealed class SkipListTests
+public static class SkipListTests
 {
-    [Fact]
-    public void InsertsSearchesAndDeletesInSortedOrder()
+    public static int Main(string[] args)
+    {
+        try
+        {
+            Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        }
+        catch (IOException)
+        {
+        }
+
+        Suite suite = new();
+        Register(suite, "inserts-searches-and-deletes-in-sorted-order", InsertsSearchesAndDeletesInSortedOrder);
+        Register(suite, "computes-rank-and-by-rank-consistently", ComputesRankAndByRankConsistently);
+        Register(suite, "returns-bounded-ranges", ReturnsBoundedRanges);
+        Register(suite, "supports-custom-comparators-for-composite-keys", SupportsCustomComparatorsForCompositeKeys);
+        Register(suite, "exposes-helpers-and-boundary-behaviors", ExposesHelpersAndBoundaryBehaviors);
+        return RunMain.Run(suite, args);
+    }
+
+    private static void Register(Suite suite, string id, Action body) =>
+        suite.Add(id, _ =>
+        {
+            try
+            {
+                body();
+                return Verdict.Pass;
+            }
+            catch (AssertionFailedException ex)
+            {
+                return Verdict.Fail(ex.FailureId, ex.Message);
+            }
+        });
+
+    private static void ExpectEntries(IReadOnlyList<KeyValuePair<int, string>> actual, params (int Key, string Value)[] expected)
+    {
+        Expect(actual).ToHaveLength(expected.Length);
+        for (int i = 0; i < expected.Length; i++)
+        {
+            Expect(actual[i].Key).ToBe(expected[i].Key);
+            Expect(actual[i].Value).ToBe(expected[i].Value);
+        }
+    }
+
+    private static void InsertsSearchesAndDeletesInSortedOrder()
     {
         var list = new SkipList<int, string>();
         list.Insert(20, "b");
         list.Insert(10, "a");
         list.Insert(30, "c");
 
-        Assert.Equal([10, 20, 30], list.ToList());
-        Assert.Equal("b", list.Search(20));
-        Assert.True(list.Delete(20));
-        Assert.Null(list.Search(20));
-        Assert.Equal([10, 30], list.ToList());
+        Expect(list.ToList()).ToEqual(new[] { 10, 20, 30 });
+        Expect(list.Search(20)).ToBe("b");
+        Expect(list.Delete(20)).ToBeTrue();
+        Expect(list.Search(20)).ToBeNull();
+        Expect(list.ToList()).ToEqual(new[] { 10, 30 });
     }
 
-    [Fact]
-    public void ComputesRankAndByRankConsistently()
+    private static void ComputesRankAndByRankConsistently()
     {
         var list = new SkipList<int, string>();
         foreach (var key in new[] { 50, 10, 30, 20 })
@@ -26,17 +71,16 @@ public sealed class SkipListTests
             list.Insert(key, key.ToString());
         }
 
-        Assert.Equal(0, list.Rank(10));
-        Assert.Equal(1, list.Rank(20));
-        Assert.Equal(30, list.ByRank(2));
+        Expect(list.Rank(10)).ToBe(0);
+        Expect(list.Rank(20)).ToBe(1);
+        Expect(list.ByRank(2)).ToBe(30);
 
         var stringList = new SkipList<string, int>();
         stringList.Insert("alpha", 1);
-        Assert.Null(stringList.ByRank(10));
+        Expect(stringList.ByRank(10)).ToBeNull();
     }
 
-    [Fact]
-    public void ReturnsBoundedRanges()
+    private static void ReturnsBoundedRanges()
     {
         var list = new SkipList<int, string>();
         foreach (var key in new[] { 10, 20, 30, 40, 50 })
@@ -44,24 +88,19 @@ public sealed class SkipListTests
             list.Insert(key, key.ToString());
         }
 
-        Assert.Equal(
-        [
-            new KeyValuePair<int, string>(20, "20"),
-            new KeyValuePair<int, string>(30, "30"),
-            new KeyValuePair<int, string>(40, "40")
-        ],
-        list.Range(15, 45, inclusive: true));
+        ExpectEntries(
+            list.Range(15, 45, inclusive: true),
+            (20, "20"),
+            (30, "30"),
+            (40, "40"));
 
-        Assert.Equal(
-        [
-            new KeyValuePair<int, string>(20, "20"),
-            new KeyValuePair<int, string>(30, "30")
-        ],
-        list.Range(10, 40, inclusive: false));
+        ExpectEntries(
+            list.Range(10, 40, inclusive: false),
+            (20, "20"),
+            (30, "30"));
     }
 
-    [Fact]
-    public void SupportsCustomComparatorsForCompositeKeys()
+    private static void SupportsCustomComparatorsForCompositeKeys()
     {
         Comparator<(int Score, string Member)> comparator = (left, right) =>
         {
@@ -74,46 +113,47 @@ public sealed class SkipListTests
         list.Insert((10, "a"), "a");
         list.Insert((5, "z"), "z");
 
-        Assert.Equal([(5, "z"), (10, "a"), (10, "b")], list.ToList());
+        var items = list.ToList();
+        Expect(items).ToHaveLength(3);
+        Expect(items[0]).ToBe((5, "z"));
+        Expect(items[1]).ToBe((10, "a"));
+        Expect(items[2]).ToBe((10, "b"));
     }
 
-    [Fact]
-    public void ExposesHelpersAndBoundaryBehaviors()
+    private static void ExposesHelpersAndBoundaryBehaviors()
     {
         var list = SkipList<int, string>.WithParams(maxLevel: -1, probability: 2);
         var emptyStrings = new SkipList<string, int>();
-        Assert.True(list.IsEmpty());
-        Assert.Equal(1, list.MaxLevel());
-        Assert.Equal(0.5, list.Probability());
-        Assert.Equal(1, list.CurrentMax());
-        Assert.Null(emptyStrings.Min());
-        Assert.Null(emptyStrings.Max());
-        Assert.Empty(list.RangeQuery(10, 1, inclusive: true));
+        Expect(list.IsEmpty()).ToBeTrue();
+        Expect(list.MaxLevel()).ToBe(1);
+        Expect(list.Probability()).ToBe(0.5);
+        Expect(list.CurrentMax()).ToBe(1);
+        Expect(emptyStrings.Min()).ToBeNull();
+        Expect(emptyStrings.Max()).ToBeNull();
+        Expect(list.RangeQuery(10, 1, inclusive: true)).ToHaveLength(0);
 
         list.Insert(1, "one");
         list.Insert(2, "two");
         list.Insert(2, "two-updated");
         list.Insert(3, "three");
 
-        Assert.True(list.Contains(2));
-        Assert.True(list.ContainsKey(3));
-        Assert.False(list.Contains(99));
-        Assert.Equal("two-updated", list.Search(2));
-        Assert.Equal(3, list.Len());
-        Assert.Equal(3, list.Size());
-        Assert.Equal(1, list.Min());
-        Assert.Equal(3, list.Max());
-        Assert.Equal(1, list.ByRank(0));
-        Assert.Null(list.Rank(99));
-        Assert.True(list.CurrentMax() >= 1);
-        Assert.Equal(
-            [
-                new KeyValuePair<int, string>(1, "one"),
-                new KeyValuePair<int, string>(2, "two-updated"),
-                new KeyValuePair<int, string>(3, "three")
-            ],
-            list.Entries());
-        Assert.True(list.Delete(3));
-        Assert.False(list.Delete(3));
+        Expect(list.Contains(2)).ToBeTrue();
+        Expect(list.ContainsKey(3)).ToBeTrue();
+        Expect(list.Contains(99)).ToBeFalse();
+        Expect(list.Search(2)).ToBe("two-updated");
+        Expect(list.Len()).ToBe(3);
+        Expect(list.Size()).ToBe(3);
+        Expect(list.Min()).ToBe(1);
+        Expect(list.Max()).ToBe(3);
+        Expect(list.ByRank(0)).ToBe(1);
+        Expect(list.Rank(99)).ToBeNull();
+        Expect(list.CurrentMax()).ToBeGreaterThanOrEqual(1);
+        ExpectEntries(
+            list.Entries(),
+            (1, "one"),
+            (2, "two-updated"),
+            (3, "three"));
+        Expect(list.Delete(3)).ToBeTrue();
+        Expect(list.Delete(3)).ToBeFalse();
     }
 }

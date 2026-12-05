@@ -1,0 +1,188 @@
+-- IND01 / VER04h / VER15 -- Indian classical music theory: 22-Shruti exact rationals,
+-- 72-Melakarta swara assignment, deterministic Tihai solver, and MPE 14-bit pitch bend.
+--
+-- Warrant v1 specification for rust/indian-music-theory, bound to the real public
+-- crate exports via evidence.bindings (VER04h). Every operand is public (zero
+-- cryptographic secrets, discharging CWE-208), all algorithms are iterative
+-- (CWE-674), regex-free (CWE-1333), and bounded (CWE-400).
+
+warrant indian_music_theory v1
+  error MusicTheoryError = INVALID_INPUT | OVERFLOW | MALFORMED_SCALE | CAPACITY_EXCEEDED
+
+  record RationalRatio(num: U64, den: U64)
+  record MelakartaSwaras(r: U8, g: U8, m: U8, d: U8, n: U8)
+  record TihaiPlan(total_span: U64, cycles_spanned: U64, start_beat: U64)
+  record PitchBend14(value: U16)
+
+  -- ---- 22-Shruti canonical ratio oracle model (IND01 section 3) ------------
+  model shruti_num_a(i: U8) -> U64 = if i == 0u8 then 1u64 else (if i == 1u8 then 256u64 else (if i == 2u8 then 16u64 else (if i == 3u8 then 10u64 else (if i == 4u8 then 9u64 else (if i == 5u8 then 32u64 else (if i == 6u8 then 6u64 else 5u64))))))
+  model shruti_num_b(i: U8) -> U64 = if i == 8u8 then 81u64 else (if i == 9u8 then 4u64 else (if i == 10u8 then 27u64 else (if i == 11u8 then 45u64 else (if i == 12u8 then 729u64 else (if i == 13u8 then 3u64 else 128u64)))))
+  model shruti_num_c(i: U8) -> U64 = if i == 15u8 then 8u64 else (if i == 16u8 then 5u64 else (if i == 17u8 then 27u64 else (if i == 18u8 then 16u64 else (if i == 19u8 then 9u64 else (if i == 20u8 then 15u64 else 243u64)))))
+  model shruti_num(i: U8) -> U64 = if i < 8u8 then shruti_num_a(i) else (if i < 15u8 then shruti_num_b(i) else shruti_num_c(i))
+
+  model shruti_den_a(i: U8) -> U64 = if i == 0u8 then 1u64 else (if i == 1u8 then 243u64 else (if i == 2u8 then 15u64 else (if i == 3u8 then 9u64 else (if i == 4u8 then 8u64 else (if i == 5u8 then 27u64 else (if i == 6u8 then 5u64 else 4u64))))))
+  model shruti_den_b(i: U8) -> U64 = if i == 8u8 then 64u64 else (if i == 9u8 then 3u64 else (if i == 10u8 then 20u64 else (if i == 11u8 then 32u64 else (if i == 12u8 then 512u64 else (if i == 13u8 then 2u64 else 81u64)))))
+  model shruti_den_c(i: U8) -> U64 = if i == 15u8 then 5u64 else (if i == 16u8 then 3u64 else (if i == 17u8 then 16u64 else (if i == 18u8 then 9u64 else (if i == 19u8 then 5u64 else (if i == 20u8 then 8u64 else 128u64)))))
+  model shruti_den(i: U8) -> U64 = if i < 8u8 then shruti_den_a(i) else (if i < 15u8 then shruti_den_b(i) else shruti_den_c(i))
+
+  model shruti_ratio_model(i: U8) -> Result<RationalRatio, MusicTheoryError> = if i >= 22u8 then Err(MusicTheoryError.INVALID_INPUT) else Ok(RationalRatio(shruti_num(i), shruti_den(i)))
+
+  -- ---- 72-Melakarta swara assignment oracle model (IND01 section 5) --------
+  model mela_p(z: U8) -> U8 = unwrap_or(div(unwrap_or(rem(z, 36u8), 0u8), 6u8), 0u8)
+  model mela_u(z: U8) -> U8 = unwrap_or(rem(z, 6u8), 0u8)
+  model mela_r(p: U8) -> U8 = if p < 3u8 then 1u8 else (if p < 5u8 then 2u8 else 3u8)
+  model mela_g(p: U8) -> U8 = if p == 0u8 then 1u8 else (if p == 1u8 or p == 3u8 then 2u8 else 3u8)
+  model mela_d(u: U8) -> U8 = if u < 3u8 then 1u8 else (if u < 5u8 then 2u8 else 3u8)
+  model mela_n(u: U8) -> U8 = if u == 0u8 then 1u8 else (if u == 1u8 or u == 3u8 then 2u8 else 3u8)
+  model melakarta_swaras_model(number: U8) -> Result<MelakartaSwaras, MusicTheoryError> = if number == 0u8 or number > 72u8 then Err(MusicTheoryError.INVALID_INPUT) else Ok(MelakartaSwaras(mela_r(mela_p(number - 1u8)), mela_g(mela_p(number - 1u8)), if number <= 36u8 then 1u8 else 2u8, mela_d(mela_u(number - 1u8)), mela_n(mela_u(number - 1u8))))
+
+  -- ---- Deterministic Tihai solver oracle model (IND01 section 6) -----------
+  model tihai_valid_inputs(t: U64, p: U64, g: U64) -> Bool = t >= 1u64 and t <= 1000000u64 and p >= 1u64 and p <= 1000000u64 and g <= 1000000u64
+  model tihai_span(p: U64, g: U64) -> U64 = 3u64 * p + 2u64 * g
+  model tihai_cycles(t: U64, s: U64) -> U64 = unwrap_or(div(s + t - 1u64, t), 1u64)
+  model tihai_start(t: U64, s: U64, c: U64) -> U64 = unwrap_or(rem(c * t - s, t), 0u64)
+  model tihai_solve_model(t: U64, p: U64, g: U64) -> Result<TihaiPlan, MusicTheoryError> = if not tihai_valid_inputs(t, p, g) then Err(MusicTheoryError.INVALID_INPUT) else Ok(TihaiPlan(tihai_span(p, g), tihai_cycles(t, tihai_span(p, g)), tihai_start(t, tihai_span(p, g), tihai_cycles(t, tihai_span(p, g)))))
+
+  -- ---- MPE 14-bit Pitch Bend calibration oracle model (IND01 section 7) ----
+  model mpe_max_cents(bend_range: U8) -> I64 = widen<I64>(bend_range) * 100i64
+  model mpe_raw_bend(cents: I64, max_c: I64) -> I64 = 8192i64 + unwrap_or(div_trunc(cents * 8192i64, max_c), 0i64)
+  model mpe_clamp_bend(v: I64) -> U16 = wrap<U16>(if v < 0i64 then 0i64 else (if v > 16383i64 then 16383i64 else v))
+  model mpe_pitch_bend_model(cents: I64, bend_range: U8) -> Result<PitchBend14, MusicTheoryError> = if bend_range == 0u8 or bend_range > 96u8 then Err(MusicTheoryError.INVALID_INPUT) else (if cents < -mpe_max_cents(bend_range) or cents > mpe_max_cents(bend_range) then Err(MusicTheoryError.INVALID_INPUT) else Ok(PitchBend14(mpe_clamp_bend(mpe_raw_bend(cents, mpe_max_cents(bend_range))))))
+
+  op shruti_ratio(index: U8) -> Result<RationalRatio, MusicTheoryError>
+  op melakarta_swaras(number: U8) -> Result<MelakartaSwaras, MusicTheoryError>
+  op tihai_solve(total_beats: U64, phrase_beats: U64, gap_beats: U64) -> Result<TihaiPlan, MusicTheoryError>
+  op mpe_pitch_bend_14bit(cents: I64, bend_range_semitones: U8) -> Result<PitchBend14, MusicTheoryError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels shruti_ratio:
+    index public
+  labels melakarta_swaras:
+    number public
+  labels tihai_solve:
+    total_beats public
+    phrase_beats public
+    gap_beats public
+  labels mpe_pitch_bend_14bit:
+    cents public
+    bend_range_semitones public
+
+  input shruti_ratio.index:
+    hostile
+    rejects index >= 22u8 with MusicTheoryError.INVALID_INPUT
+    ensures no_panic, terminates
+
+  input melakarta_swaras.number:
+    hostile
+    rejects number == 0u8 or number > 72u8 with MusicTheoryError.INVALID_INPUT
+    ensures no_panic, terminates
+
+  input tihai_solve.total_beats:
+    hostile
+    rejects total_beats == 0u64 or total_beats > 1000000u64 with MusicTheoryError.INVALID_INPUT
+    ensures no_panic, terminates
+  input tihai_solve.phrase_beats:
+    hostile
+    rejects phrase_beats == 0u64 or phrase_beats > 1000000u64 with MusicTheoryError.INVALID_INPUT
+    ensures no_panic, terminates
+  input tihai_solve.gap_beats:
+    hostile
+    rejects gap_beats > 1000000u64 with MusicTheoryError.INVALID_INPUT
+    ensures no_panic, terminates
+
+  input mpe_pitch_bend_14bit.cents:
+    hostile
+    ensures no_panic, terminates
+  input mpe_pitch_bend_14bit.bend_range_semitones:
+    hostile
+    rejects bend_range_semitones == 0u8 or bend_range_semitones > 96u8 with MusicTheoryError.INVALID_INPUT
+    ensures no_panic, terminates
+
+  bound shruti_ratio:
+    steps <= 64
+    depth <= 4
+  bound melakarta_swaras:
+    steps <= 64
+    depth <= 4
+  bound tihai_solve:
+    steps <= 64
+    depth <= 4
+  bound mpe_pitch_bend_14bit:
+    steps <= 64
+    depth <= 4
+
+  -- ---- Known examples ------------------------------------------------------
+  example shruti_0_sa:
+    shruti_ratio(0u8) == Ok(RationalRatio(1u64, 1u64))
+  example shruti_7_antara_ga:
+    shruti_ratio(7u8) == Ok(RationalRatio(5u64, 4u64))
+  example shruti_13_pa:
+    shruti_ratio(13u8) == Ok(RationalRatio(3u64, 2u64))
+  example shruti_21_n2:
+    shruti_ratio(21u8) == Ok(RationalRatio(243u64, 128u64))
+  example shruti_22_rejected:
+    shruti_ratio(22u8) == Err(MusicTheoryError.INVALID_INPUT)
+
+  example melakarta_1_kanakangi:
+    melakarta_swaras(1u8) == Ok(MelakartaSwaras(1u8, 1u8, 1u8, 1u8, 1u8))
+  example melakarta_15_mayamalavagowla:
+    melakarta_swaras(15u8) == Ok(MelakartaSwaras(1u8, 3u8, 1u8, 1u8, 3u8))
+  example melakarta_29_shankarabharanam:
+    melakarta_swaras(29u8) == Ok(MelakartaSwaras(2u8, 3u8, 1u8, 2u8, 3u8))
+  example melakarta_65_mechakalyani:
+    melakarta_swaras(65u8) == Ok(MelakartaSwaras(2u8, 3u8, 2u8, 2u8, 3u8))
+  example melakarta_72_rasikapriya:
+    melakarta_swaras(72u8) == Ok(MelakartaSwaras(3u8, 3u8, 2u8, 3u8, 3u8))
+  example melakarta_0_rejected:
+    melakarta_swaras(0u8) == Err(MusicTheoryError.INVALID_INPUT)
+  example melakarta_73_rejected:
+    melakarta_swaras(73u8) == Err(MusicTheoryError.INVALID_INPUT)
+
+  example tihai_teental_5_1:
+    tihai_solve(16u64, 5u64, 1u64) == Ok(TihaiPlan(17u64, 2u64, 15u64))
+  example tihai_teental_exact_cycle:
+    tihai_solve(16u64, 4u64, 2u64) == Ok(TihaiPlan(16u64, 1u64, 0u64))
+  example tihai_zero_beats_rejected:
+    tihai_solve(0u64, 4u64, 0u64) == Err(MusicTheoryError.INVALID_INPUT)
+  example tihai_zero_phrase_rejected:
+    tihai_solve(16u64, 0u64, 1u64) == Err(MusicTheoryError.INVALID_INPUT)
+
+  example mpe_center_zero:
+    mpe_pitch_bend_14bit(0i64, 48u8) == Ok(PitchBend14(8192u16))
+  example mpe_max_48_st:
+    mpe_pitch_bend_14bit(4800i64, 48u8) == Ok(PitchBend14(16383u16))
+  example mpe_min_48_st:
+    mpe_pitch_bend_14bit(-4800i64, 48u8) == Ok(PitchBend14(0u16))
+  example mpe_zero_range_rejected:
+    mpe_pitch_bend_14bit(0i64, 0u8) == Err(MusicTheoryError.INVALID_INPUT)
+  example mpe_out_of_range_rejected:
+    mpe_pitch_bend_14bit(4801i64, 48u8) == Err(MusicTheoryError.INVALID_INPUT)
+
+  -- ---- Claims --------------------------------------------------------------
+  claim shruti_ratio_all_u8_matches_model:
+    forall i: U8. shruti_ratio(i) == shruti_ratio_model(i)
+  claim shruti_ratio_valid_in_octave:
+    forall i: U8 | i < 22u8. match shruti_ratio(i) with Ok(r) -> r.den >= 1u64 and r.num >= r.den and r.num < 2u64 * r.den | Err(_) -> false
+
+  claim melakarta_swaras_all_u8_matches_model:
+    forall n: U8. melakarta_swaras(n) == melakarta_swaras_model(n)
+  claim melakarta_swaras_valid_ordering:
+    forall n: U8 | n >= 1u8 and n <= 72u8. match melakarta_swaras(n) with Ok(s) -> s.r >= 1u8 and s.r <= s.g and s.g <= 3u8 and (s.m == 1u8 or s.m == 2u8) and s.d >= 1u8 and s.d <= s.n and s.n <= 3u8 | Err(_) -> false
+
+  claim tihai_solve_bedam_matches_model:
+    forall t: U64, p: U64. tihai_solve(t, p, 0u64) == tihai_solve_model(t, p, 0u64)
+  claim tihai_solve_teental_matches_model:
+    forall p: U64, g: U64. tihai_solve(16u64, p, g) == tihai_solve_model(16u64, p, g)
+  claim tihai_solve_lands_on_sam:
+    forall t: U64, p: U64 | t >= 1u64 and t <= 1000000u64 and p >= 1u64 and p <= 1000000u64. match tihai_solve(t, p, 1u64) with Ok(plan) -> unwrap_or(rem(plan.start_beat + plan.total_span, t), 1u64) == 0u64 and plan.cycles_spanned >= 1u64 | Err(_) -> false
+  claim tihai_solve_rejects_oversized_gap:
+    forall g: U64 | g > 1000000u64. tihai_solve(16u64, 4u64, g) == Err(MusicTheoryError.INVALID_INPUT)
+
+  claim mpe_pitch_bend_matches_model:
+    forall cents: I64, bend_range: U8. mpe_pitch_bend_14bit(cents, bend_range) == mpe_pitch_bend_model(cents, bend_range)
+  claim mpe_pitch_bend_bounded_when_ok:
+    forall cents: I64, bend_range: U8. match mpe_pitch_bend_14bit(cents, bend_range) with Ok(pb) -> pb.value <= 16383u16 | Err(_) -> true

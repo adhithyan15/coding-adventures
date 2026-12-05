@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { BodyKind, HttpVersion } from "@coding-adventures/http-core";
 import {
   Http1ParseError,
