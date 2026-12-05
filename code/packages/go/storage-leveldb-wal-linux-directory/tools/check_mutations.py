@@ -40,6 +40,24 @@ MUTATIONS = [
         "test": "TestRemoveWALPreservesLowerMissingError",
         "witness": "RemoveWAL missing error=",
     },
+    {
+        "name": "cold-removal-accepts-zero-alias",
+        "source": "adapter_linux.go",
+        "package": ".",
+        "old": "_, valid := parseObservedWAL(name)\n\treturn valid",
+        "new": "file, valid := parseObservedWAL(name)\n\treturn valid && file.Number != 0",
+        "test": "TestRemoveObservedWALAcceptsZeroAndAliasesAcrossRename",
+        "witness": 'RemoveObservedWAL("000000000000000000000.log"):',
+    },
+    {
+        "name": "cold-removal-refuses-wrong-kind",
+        "source": "adapter_linux.go",
+        "package": ".",
+        "old": "if err != nil || file.Kind != storageleveldbfilename.Log {",
+        "new": "if err != nil {",
+        "test": "TestRemoveObservedWALRejectsNonregularZeroAndWrongNames",
+        "witness": 'RemoveObservedWAL("000004.sst")=',
+    },
 ]
 
 for mutation in MUTATIONS:

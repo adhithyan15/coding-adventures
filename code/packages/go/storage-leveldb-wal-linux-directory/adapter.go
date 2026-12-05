@@ -15,14 +15,15 @@ var (
 	ErrNilRoot = errors.New("LevelDB WAL Linux directory: nil root")
 	// ErrUnsupported reports that no adapter is provided on this platform.
 	ErrUnsupported = errors.New("LevelDB WAL Linux directory: platform unsupported")
-	// ErrInvalidName reports a name not accepted by the operation: positive WAL
-	// aliases are valid for removal, while creation requires the canonical spelling.
+	// ErrInvalidName reports a name not accepted by the requested create or
+	// removal operation. Cold removal accepts parsed WAL names including zero;
+	// legacy RemoveWAL and CreateExclusive remain positive-number operations.
 	ErrInvalidName = errors.New("LevelDB WAL Linux directory: invalid WAL basename")
 )
 
 // Adapter owns a retained-directory owner with independent root and directory
 // handles. Do not copy an Adapter after first use. The caller must hold the
-// database's exclusive lease and serialize preparation against Close.
+// database's exclusive lease and serialize adapter operations against Close.
 type Adapter struct {
 	mu        sync.Mutex
 	directory *storageleveldbretaineddirectory.Directory
@@ -32,3 +33,4 @@ type Adapter struct {
 
 var _ storageleveldbwalprepare.Directory = (*Adapter)(nil)
 var _ interface{ RemoveWAL(string) error } = (*Adapter)(nil)
+var _ interface{ RemoveObservedWAL(string) error } = (*Adapter)(nil)

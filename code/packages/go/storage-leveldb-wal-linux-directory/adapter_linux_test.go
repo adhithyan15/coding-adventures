@@ -398,6 +398,138 @@ func TestRemoveWALPreservesObservedAliasAndRetainedIdentity(t *testing.T) {
 	}
 }
 
+func TestRemoveObservedWALAcceptsZeroAndAliasesAcrossRename(t *testing.T) {
+	parent := t.TempDir()
+	original := filepath.Join(parent, "original")
+	moved := filepath.Join(parent, "moved")
+	if err := os.Mkdir(original, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	zeroAlias := "000000000000000000000.log"
+	positiveAlias := "000000000000000000003.log"
+	for _, name := range []string{zeroAlias, positiveAlias} {
+		if err := os.WriteFile(filepath.Join(original, name), []byte(name), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	root, err := os.OpenRoot(original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	adapter, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := root.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(original, moved); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(original, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{zeroAlias, positiveAlias} {
+		if err := os.WriteFile(filepath.Join(original, name), []byte("decoy"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := adapter.RemoveObservedWAL(name); err != nil {
+			t.Fatalf("RemoveObservedWAL(%q): %v", name, err)
+		}
+	}
+	if err := adapter.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{zeroAlias, positiveAlias} {
+		if _, err := os.Lstat(filepath.Join(moved, name)); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("retained identity kept %q: %v", name, err)
+		}
+		if got, err := os.ReadFile(filepath.Join(original, name)); err != nil || string(got) != "decoy" {
+			t.Fatalf("replacement decoy %q=(%q,%v)", name, got, err)
+		}
+	}
+	if err := adapter.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRemoveObservedWALRejectsNonregularZeroAndWrongNames(t *testing.T) {
+	directory := t.TempDir()
+	target := filepath.Join(directory, "target")
+	if err := os.WriteFile(target, []byte("untouched"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(directory, "0.log")); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(filepath.Join(directory, "000000.log"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(directory, "0000000.log"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	adapter, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"0.log", "000000.log", "0000000.log"} {
+		if err := adapter.RemoveObservedWAL(name); !errors.Is(err, storageleveldbretaineddirectory.ErrNotRegular) {
+			t.Errorf("RemoveObservedWAL(%q)=%v, want ErrNotRegular", name, err)
+		}
+		if _, err := os.Lstat(filepath.Join(directory, name)); err != nil {
+			t.Errorf("refused %q changed: %v", name, err)
+		}
+	}
+	for _, name := range []string{"000004.sst", "18446744073709551616.log", "../0.log", "/0.log", "CURRENT"} {
+		if err := adapter.RemoveObservedWAL(name); err != ErrInvalidName {
+			t.Errorf("RemoveObservedWAL(%q)=%v, want ErrInvalidName", name, err)
+		}
+	}
+	if got, err := os.ReadFile(target); err != nil || string(got) != "untouched" {
+		t.Fatalf("symlink target=(%q,%v)", got, err)
+	}
+	if err := adapter.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := root.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRemoveObservedWALValidationAndMissingName(t *testing.T) {
+	var nilAdapter *Adapter
+	if err := nilAdapter.RemoveObservedWAL("CURRENT"); err != ErrInvalidName {
+		t.Fatalf("invalid nil name=%v", err)
+	}
+	if err := nilAdapter.RemoveObservedWAL("0.log"); !errors.Is(err, fs.ErrClosed) {
+		t.Fatalf("valid zero nil adapter=%v", err)
+	}
+	root, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	adapter, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := adapter.RemoveObservedWAL("0.log"); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("missing exact zero=%v", err)
+	}
+	if err := adapter.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := adapter.RemoveObservedWAL("0.log"); !errors.Is(err, fs.ErrClosed) {
+		t.Fatalf("closed valid zero=%v", err)
+	}
+	if err := root.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestRemoveWALRejectsWrongKindsZeroOverflowAndPaths(t *testing.T) {
 	directory := t.TempDir()
 	for _, name := range []string{

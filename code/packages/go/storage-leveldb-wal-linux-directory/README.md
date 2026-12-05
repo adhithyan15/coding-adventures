@@ -17,7 +17,13 @@ name unchanged to the retained directory's regular-file unlink, and returns
 lower missing or effect errors unchanged. It does not sync; the caller must
 perform one directory barrier after the complete removal pass.
 
+`RemoveObservedWAL` is the distinct cold-cleanup callback. It accepts any exact
+parsed `.log` basename, including zero-number names and noncanonical aliases,
+and applies the same retained-identity and regular-file checks. The original
+positive-only `RemoveWAL` behavior is unchanged.
+
 The caller must hold the database's exclusive lease for the adapter lifetime
-and serialize preparation or removal against `Close`. Non-Linux builds fail
-closed with `ErrUnsupported`. Creation remains canonical and removal is limited
-to exact observed positive `.log` basenames.
+and serialize operations against `Close`. Non-Linux builds fail closed with
+`ErrUnsupported`. Creation remains canonical; `RemoveWAL` accepts positive
+WAL numbers and `RemoveObservedWAL` accepts exact parsed WAL names including
+zero.

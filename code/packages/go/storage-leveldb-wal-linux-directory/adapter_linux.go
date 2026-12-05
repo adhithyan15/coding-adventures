@@ -56,6 +56,22 @@ func (adapter *Adapter) RemoveWAL(name string) error {
 	if !positiveWAL(name) {
 		return ErrInvalidName
 	}
+	return adapter.removeObservedWAL(name)
+}
+
+// RemoveObservedWAL removes one exact observed .log basename, including a
+// parsed zero-number WAL, through the retained directory identity. It accepts
+// noncanonical aliases and preserves their spelling. It returns lower unlink
+// errors unchanged and does not sync; the caller performs the directory
+// barrier after the complete pass.
+func (adapter *Adapter) RemoveObservedWAL(name string) error {
+	if !observedWAL(name) {
+		return ErrInvalidName
+	}
+	return adapter.removeObservedWAL(name)
+}
+
+func (adapter *Adapter) removeObservedWAL(name string) error {
 	if adapter == nil {
 		return fs.ErrClosed
 	}
@@ -107,21 +123,26 @@ func (adapter *Adapter) checkOpen() error {
 }
 
 func positiveWAL(name string) bool {
-	_, valid := parsePositiveWAL(name)
+	file, valid := parseObservedWAL(name)
+	return valid && file.Number != 0
+}
+
+func observedWAL(name string) bool {
+	_, valid := parseObservedWAL(name)
 	return valid
 }
 
-func parsePositiveWAL(name string) (storageleveldbfilename.File, bool) {
+func parseObservedWAL(name string) (storageleveldbfilename.File, bool) {
 	file, err := storageleveldbfilename.Parse(name)
-	if err != nil || file.Kind != storageleveldbfilename.Log || file.Number == 0 {
+	if err != nil || file.Kind != storageleveldbfilename.Log {
 		return storageleveldbfilename.File{}, false
 	}
 	return file, true
 }
 
 func canonicalWAL(name string) bool {
-	file, valid := parsePositiveWAL(name)
-	if !valid {
+	file, valid := parseObservedWAL(name)
+	if !valid || file.Number == 0 {
 		return false
 	}
 	canonical, err := storageleveldbfilename.Format(file)

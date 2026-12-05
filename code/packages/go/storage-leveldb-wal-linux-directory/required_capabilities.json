@@ -12,14 +12,14 @@
     {
       "category": "fs",
       "action": "read",
-      "target": "one exact observed positive WAL basename under the caller-held database directory",
-      "justification": "RemoveWAL checks the existing final entry through the retained directory before removal."
+      "target": "one exact observed parsed WAL basename under the caller-held database directory",
+      "justification": "RemoveWAL or RemoveObservedWAL checks the existing final entry through the retained directory before removal."
     },
     {
       "category": "fs",
       "action": "delete",
-      "target": "one exact observed positive WAL basename under the caller-held database directory",
-      "justification": "RemoveWAL delegates only a parsed positive WAL basename to the generic regular-file unlink operation."
+      "target": "one exact observed parsed WAL basename, including zero-number cold-cleanup names, under the caller-held database directory",
+      "justification": "RemoveWAL delegates positive names and RemoveObservedWAL delegates parsed observed WAL names to the generic regular-file unlink operation."
     },
     {
       "category": "fs",
@@ -34,5 +34,5 @@
       "justification": "The returned file can be synced by the preparation callback and the adapter syncs the held directory after creation."
     }
   ],
-  "justification": "The Linux adapter scopes creation to canonical WAL names, removal to exact observed positive WAL names, and directory sync to the same held database directory identity."
+  "justification": "The Linux adapter scopes creation to canonical positive WAL names, removal to exact observed parsed WAL names through distinct positive-only and cold-cleanup methods, and directory sync to the same held database directory identity."
 }

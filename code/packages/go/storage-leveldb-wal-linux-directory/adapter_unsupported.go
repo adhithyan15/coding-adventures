@@ -19,6 +19,7 @@ func Open(root *os.Root) (*Adapter, error) {
 func (*Adapter) CreateExclusive(string) (storageleveldbwalprepare.File, error) {
 	return nil, ErrUnsupported
 }
-func (*Adapter) RemoveWAL(string) error { return ErrUnsupported }
-func (*Adapter) Sync() error            { return ErrUnsupported }
-func (*Adapter) Close() error           { return nil }
+func (*Adapter) RemoveWAL(string) error         { return ErrUnsupported }
+func (*Adapter) RemoveObservedWAL(string) error { return ErrUnsupported }
+func (*Adapter) Sync() error                    { return ErrUnsupported }
+func (*Adapter) Close() error                   { return nil }
