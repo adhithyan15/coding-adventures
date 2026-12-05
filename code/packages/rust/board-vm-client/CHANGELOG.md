@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- Normalize the `board-vm-browser` entry in the tracked Rust workspace lockfile
+  to Cargo 1.100's dependency ordering. This preserves the dependency graph
+  while keeping the RESET source-bound check stable during unlocked workspace
+  resolution; the check remains byte-strict and now has a semantic-reorder
+  negative control.
+- Add `BoardVmClient::reset_vm`, which reuses `HostSession::reset_vm_frame`
+  and the checked response exchange. The method accepts only an empty,
+  response-marked `RESET_VM` with the matching request ID; correlated board
+  cleanup errors remain `ClientError::Board`, and nonempty successful payloads
+  return the existing `ProtocolError::PayloadLengthMismatch` refusal.
+- Include the canonical response-exchange TSV in every isolated RESET
+  baseline and mutant workspace, and retain its Git blob and SHA-256 in the
+  variant evidence; the client unit target now compiles from each reduced copy.
+- Test the operation against an independent raw-frame oracle, typed envelope
+  refusals and same-client retries, plus the real `BoardVmDevice` and runtime
+  cleanup path with a synthetic HAL that fails one close before retrying.
 - Bound RUN return-value reservation by the encoded report and validate
   transport response lengths, response markers, ERROR message types, and inner
   request ids.
