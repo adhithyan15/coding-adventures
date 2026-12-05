@@ -215,3 +215,229 @@ func FuzzReserveIsMonotonic(f *testing.F) {
 		}
 	})
 }
+
+func TestTicketReleaseRequiresLatestConfirmedNoEffect(t *testing.T) {
+	base, err := NewLive(11, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	number, after, ticket, err := base.ReserveTicket()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if number != 11 || ticket.Number() != number || after.Next() != 12 {
+		t.Fatalf("ReserveTicket() = (%d, %d, %d)", number, after.Next(), ticket.Number())
+	}
+	rolledBack, err := after.Release(ticket, EffectsConfirmedAbsent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rolledBack.Next() != 11 || after.Next() != 12 || after.latest != ticket.identity {
+		t.Fatalf("release changed receiver or failed to restore candidate: rolled=%d receiver=%d", rolledBack.Next(), after.Next())
+	}
+}
+
+func TestTicketRejectsUncertainAndCompletedOutcomesTerminally(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		effects Effects
+	}{
+		{name: "uncertain", effects: EffectsUncertain},
+		{name: "completed", effects: EffectsOccurred},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			cursor, _ := NewLive(20, nil)
+			_, after, ticket, err := cursor.ReserveTicket()
+			if err != nil {
+				t.Fatal(err)
+			}
+			unchanged, err := after.Release(ticket, test.effects)
+			if !errors.Is(err, ErrReleaseNotConfirmed) || unchanged != after {
+				t.Fatalf("terminal Release() = (%#v, %v)", unchanged, err)
+			}
+			unchanged, err = after.Release(ticket, EffectsConfirmedAbsent)
+			if !errors.Is(err, ErrTicketConsumed) || unchanged != after {
+				t.Fatalf("second Release() = (%#v, %v), want consumed unchanged", unchanged, err)
+			}
+		})
+	}
+}
+
+func TestTicketRejectsABAAndSiblingBranches(t *testing.T) {
+	base, _ := NewLive(30, nil)
+	_, branchA, ticketA, err := base.ReserveTicket()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, branchB, ticketB, err := base.ReserveTicket()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ticketA.identity == ticketB.identity {
+		t.Fatal("sibling reservations share identity")
+	}
+	unchanged, err := branchB.Release(ticketA, EffectsConfirmedAbsent)
+	if !errors.Is(err, ErrNotLatestTicket) || unchanged != branchB {
+		t.Fatalf("sibling Release() = (%#v, %v)", unchanged, err)
+	}
+
+	released, err := branchA.Release(ticketA, EffectsConfirmedAbsent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, second, ticketSecond, err := released.ReserveTicket()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ticketSecond.Number() != ticketA.Number() || ticketSecond.identity == ticketA.identity {
+		t.Fatal("same-number reallocation did not receive a fresh identity")
+	}
+	unchanged, err = second.Release(ticketA, EffectsConfirmedAbsent)
+	if !errors.Is(err, ErrNotLatestTicket) || unchanged != second {
+		t.Fatalf("ABA Release() = (%#v, %v)", unchanged, err)
+	}
+	if _, err := second.Release(ticketSecond, EffectsConfirmedAbsent); err != nil {
+		t.Fatalf("current ticket was affected by stale release: %v", err)
+	}
+}
+
+func TestTicketCopiesShareOneDisposition(t *testing.T) {
+	base, _ := NewLive(40, nil)
+	_, after, ticket, err := base.ReserveTicket()
+	if err != nil {
+		t.Fatal(err)
+	}
+	copiedCursor := after
+	copiedTicket := ticket
+	released, err := after.Release(ticket, EffectsConfirmedAbsent)
+	if err != nil || released.Next() != 40 {
+		t.Fatalf("first release = (%d, %v)", released.Next(), err)
+	}
+	unchanged, err := copiedCursor.Release(copiedTicket, EffectsConfirmedAbsent)
+	if !errors.Is(err, ErrTicketConsumed) || unchanged != copiedCursor {
+		t.Fatalf("copied release = (%#v, %v)", unchanged, err)
+	}
+}
+
+func TestInvalidEffectsLeaveTicketAvailable(t *testing.T) {
+	base, _ := NewLive(50, nil)
+	_, after, ticket, err := base.ReserveTicket()
+	if err != nil {
+		t.Fatal(err)
+	}
+	unchanged, err := after.Release(ticket, Effects(255))
+	if !errors.Is(err, ErrInvalidEffects) || unchanged != after {
+		t.Fatalf("invalid outcome Release() = (%#v, %v)", unchanged, err)
+	}
+	if _, err := after.Release(ticket, EffectsConfirmedAbsent); err != nil {
+		t.Fatalf("invalid outcome consumed ticket: %v", err)
+	}
+}
+
+func TestTicketedLatestOnlyReuseMatchesVersionSet(t *testing.T) {
+	base, _ := NewLive(2, nil)
+	olderNumber, afterOlder, older, err := base.ReserveTicket()
+	if err != nil {
+		t.Fatal(err)
+	}
+	latestNumber, afterLatest, latest, err := afterOlder.ReserveTicket()
+	if err != nil {
+		t.Fatal(err)
+	}
+	unchanged, err := afterLatest.Release(older, EffectsConfirmedAbsent)
+	if !errors.Is(err, ErrNotLatestTicket) || unchanged != afterLatest {
+		t.Fatalf("older reuse = (%#v, %v)", unchanged, err)
+	}
+	released, err := afterLatest.Release(latest, EffectsConfirmedAbsent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reused, afterReuse, replacement, err := released.ReserveTicket()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if olderNumber != 2 || latestNumber != 3 || reused != latestNumber || replacement.Number() != latestNumber || afterReuse.Next() != latestNumber+1 {
+		t.Fatalf("allocations older=%d latest=%d reused=%d successor=%d", olderNumber, latestNumber, reused, afterReuse.Next())
+	}
+}
+
+func TestTicketCopiedAliasesRaceToOneDisposition(t *testing.T) {
+	base, _ := NewLive(60, nil)
+	_, after, ticket, err := base.ReserveTicket()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const contenders = 16
+	start := make(chan struct{})
+	results := make(chan error, contenders)
+	for i := 0; i < contenders; i++ {
+		go func(cursor Cursor, copyOfTicket Ticket) {
+			<-start
+			_, releaseErr := cursor.Release(copyOfTicket, EffectsConfirmedAbsent)
+			results <- releaseErr
+		}(after, ticket)
+	}
+	close(start)
+	var successes, consumed int
+	for i := 0; i < contenders; i++ {
+		switch err := <-results; {
+		case err == nil:
+			successes++
+		case errors.Is(err, ErrTicketConsumed):
+			consumed++
+		default:
+			t.Fatalf("Release() error = %v", err)
+		}
+	}
+	if successes != 1 || consumed != contenders-1 {
+		t.Fatalf("release outcomes success=%d consumed=%d", successes, consumed)
+	}
+}
+
+func FuzzTicketEffectHistories(f *testing.F) {
+	f.Add(uint64(3), uint8(EffectsConfirmedAbsent))
+	f.Add(uint64(12), uint8(EffectsUncertain))
+	f.Add(uint64(99), uint8(EffectsOccurred))
+	f.Add(uint64(math.MaxUint64-1), uint8(255))
+	f.Fuzz(func(t *testing.T, start uint64, rawEffects uint8) {
+		if start == 0 || start == math.MaxUint64 {
+			return
+		}
+		base, err := NewLive(start, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		number, after, ticket, err := base.ReserveTicket()
+		if err != nil {
+			if errors.Is(err, ErrExhausted) {
+				return
+			}
+			t.Fatal(err)
+		}
+		if number != start || ticket.Number() != start || after.Next() != start+1 {
+			t.Fatalf("ReserveTicket() = (%d, %d, %d), start %d", number, after.Next(), ticket.Number(), start)
+		}
+
+		effects := Effects(rawEffects % 4)
+		unchanged, err := after.Release(ticket, effects)
+		if effects > EffectsOccurred {
+			if !errors.Is(err, ErrInvalidEffects) || unchanged != after {
+				t.Fatalf("invalid outcome Release() = (%d, %v)", unchanged.Next(), err)
+			}
+			return
+		}
+		if effects == EffectsConfirmedAbsent {
+			if err != nil || unchanged.Next() != start {
+				t.Fatalf("confirmed release = (%d, %v)", unchanged.Next(), err)
+			}
+			return
+		}
+		if !errors.Is(err, ErrReleaseNotConfirmed) || unchanged != after {
+			t.Fatalf("nonrelease outcome = (%d, %v)", unchanged.Next(), err)
+		}
+		unchanged, err = after.Release(ticket, EffectsConfirmedAbsent)
+		if !errors.Is(err, ErrTicketConsumed) || unchanged != after {
+			t.Fatalf("terminal ticket retry = (%d, %v)", unchanged.Next(), err)
+		}
+	})
+}

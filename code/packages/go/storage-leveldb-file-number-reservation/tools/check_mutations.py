@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile and run three targeted behavioral mutations for cursor invariants."""
+"""Compile and run targeted cursor and ticket behavioral mutations."""
 from __future__ import annotations
 
 import subprocess
@@ -49,10 +49,31 @@ def main() -> None:
     )
     run_mutation(
         "hand-out-unrepresentable-successor",
-        "if cursor.next == math.MaxUint64 {",
-        "if false && cursor.next == math.MaxUint64 {",
+        "if cursor.next == math.MaxUint64 {\n\t\treturn 0, cursor, ErrExhausted\n\t}",
+        "if false && cursor.next == math.MaxUint64 {\n\t\treturn 0, cursor, ErrExhausted\n\t}",
         "TestCursorBoundaries/maximum_live_cursor_is_exhausted",
         "next:0x0",
+    )
+    run_mutation(
+        "accept-sibling-and-aba-identities",
+        "ticket.identity != cursor.latest",
+        "false",
+        "TestTicketRejectsABAAndSiblingBranches",
+        "sibling Release()",
+    )
+    run_mutation(
+        "leave-uncertain-ticket-releasable",
+        "if !ticket.identity.consumed.CompareAndSwap(false, true) {",
+        "if effects == EffectsConfirmedAbsent && !ticket.identity.consumed.CompareAndSwap(false, true) {",
+        "TestTicketRejectsUncertainAndCompletedOutcomesTerminally/uncertain",
+        "second Release()",
+    )
+    run_mutation(
+        "allow-duplicate-ticket-disposition",
+        "if !ticket.identity.consumed.CompareAndSwap(false, true) {",
+        "if false {",
+        "TestTicketCopiesShareOneDisposition",
+        "copied release",
     )
 
 
