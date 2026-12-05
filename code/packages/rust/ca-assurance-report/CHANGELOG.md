@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Lane loader toolchain-version controls.** The version-ignored digest and loader tests now mutate `toolchain.version` through the strict JSON value model, derive the replacement from the checked-in value, and assert the actual field changed while other manifest values remain intact. The name-change digest rejection control remains active.
+
 - **D005a model-lemma report counts.** Serialize `cases`, `discarded`, and `admitted` with exact integer tokens and require each present, nonnegative field to be at most 2^53 when decoding. Model-lemma rows remain diagnostics and do not increase report strength.
 
 - **VER04m E8a D167 zero-argument initializer observations.** The source-derived role reader accepts the exact checked form `M(init()) == true` for a direct zero-argument initializer, pins the example/expression identity, and requires a literal `init_no_argument: true` marker with configuration fields absent. It records attempted/completed/admitted counts independently of the parent verdict; only a passing selected example with `A=C=admitted=1` derives `init: evidenced`. A normal false-model result remains `not-stated`; a panic records one attempt and no usable/admitted completion. The existing one-argument ground-configuration identity remains unchanged. These observations do not attest a compiled setting or a universal configuration claim.
