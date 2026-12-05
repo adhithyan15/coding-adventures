@@ -10,7 +10,7 @@ These tests verify that the GenericVM correctly:
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 
 from virtual_machine import (
     CallFrame,
@@ -263,12 +263,12 @@ class TestStackOperations:
 
     def test_pop_empty_raises(self):
         vm = GenericVM()
-        with pytest.raises(StackUnderflowError):
+        with raises(StackUnderflowError):
             vm.pop()
 
     def test_peek_empty_raises(self):
         vm = GenericVM()
-        with pytest.raises(StackUnderflowError):
+        with raises(StackUnderflowError):
             vm.peek()
 
 
@@ -291,7 +291,7 @@ class TestCallStack:
 
     def test_pop_empty_call_stack_raises(self):
         vm = GenericVM()
-        with pytest.raises(VMError):
+        with raises(VMError):
             vm.pop_frame()
 
     def test_max_recursion_depth(self):
@@ -300,7 +300,7 @@ class TestCallStack:
         frame = CallFrame(return_address=0, saved_variables={}, saved_locals=[])
         vm.push_frame(frame)
         vm.push_frame(frame)
-        with pytest.raises(MaxRecursionError):
+        with raises(MaxRecursionError):
             vm.push_frame(frame)
 
     def test_max_recursion_depth_zero(self):
@@ -308,7 +308,7 @@ class TestCallStack:
         vm = GenericVM()
         vm.set_max_recursion_depth(0)
         frame = CallFrame(return_address=0, saved_variables={}, saved_locals=[])
-        with pytest.raises(MaxRecursionError):
+        with raises(MaxRecursionError):
             vm.push_frame(frame)
 
 
@@ -328,7 +328,7 @@ class TestErrors:
                 Instruction(0x99),  # Unknown opcode
             ],
         )
-        with pytest.raises(InvalidOpcodeError, match="0x99"):
+        with raises(InvalidOpcodeError, match="0x99"):
             vm.execute(code)
 
 
