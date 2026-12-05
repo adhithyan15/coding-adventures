@@ -166,7 +166,7 @@ class GrammarParser {
         final furthestToken = _furthestToken(token);
         throw GrammarParseError(
           'Expected ${_furthestExpected.join(' or ')}, got '
-          '${_quoted(furthestToken.value)}',
+          '${debugQuote(furthestToken.value)}',
           furthestToken,
         );
       }
@@ -183,12 +183,12 @@ class GrammarParser {
         final furthestToken = _furthestToken(token);
         throw GrammarParseError(
           'Expected ${_furthestExpected.join(' or ')}, got '
-          '${_quoted(furthestToken.value)}',
+          '${debugQuote(furthestToken.value)}',
           furthestToken,
         );
       }
       throw GrammarParseError(
-        'Unexpected token: ${_quoted(token.value)}',
+        'Unexpected token: ${debugQuote(token.value)}',
         token,
       );
     }
@@ -459,7 +459,14 @@ class GrammarParser {
           token = _current();
         }
       }
-      if (token.value == element.value) {
+      // A `Literal` element matches an operator/keyword lexeme by its
+      // literal spelling — but never a String token, whose value is
+      // arbitrary user-supplied string-literal content rather than a
+      // lexeme. Without this guard a string whose content happens to
+      // equal an operator spelling (e.g. `foo(1, "*")`) would be
+      // silently swallowed as that operator. Pure narrowing: no
+      // grammar's `Literal` ever intends to match string content.
+      if (token.type != TokenType.string && token.value == element.value) {
         _position += 1;
         return <Object>[token];
       }

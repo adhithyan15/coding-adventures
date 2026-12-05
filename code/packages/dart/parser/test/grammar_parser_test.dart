@@ -48,8 +48,8 @@ void main() {
     });
 
     test('type_name matching mirrors the reference', () {
-      Token named(String type, String value, String typeName) =>
-          Token(type: type, value: value, line: 1, column: 1, typeName: typeName);
+      Token named(String type, String value, String typeName) => Token(
+          type: type, value: value, line: 1, column: 1, typeName: typeName);
 
       // A custom type_name matches its own reference.
       var parser = GrammarParser(
@@ -76,6 +76,24 @@ void main() {
       parser = GrammarParser(
         [named('NUMBER', '42', 'COUNT'), eof(1, 3)],
         grammar('value = NUMBER ;'),
+      );
+      expect(parser.parse().ruleName, 'value');
+    });
+
+    test('literal never matches string content', () {
+      // A `Literal("*")` element must not swallow a STRING token
+      // whose content happens to spell `*` (ruby `foo(1, "*")`
+      // precedent) — but still matches the operator lexeme.
+      Token str(String value) =>
+          Token(type: 'STRING', value: value, line: 1, column: 1);
+      var parser = GrammarParser(
+        [tok('NAME', 'x'), str('*'), eof(1, 3)],
+        grammar('value = NAME "*" ;'),
+      );
+      expect(() => parser.parse(), throwsA(isA<GrammarParseError>()));
+      parser = GrammarParser(
+        [tok('NAME', 'x'), tok('STAR', '*'), eof(1, 3)],
+        grammar('value = NAME "*" ;'),
       );
       expect(parser.parse().ruleName, 'value');
     });
