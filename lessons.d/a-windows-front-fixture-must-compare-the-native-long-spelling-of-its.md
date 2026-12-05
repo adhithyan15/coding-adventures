@@ -12,6 +12,8 @@ first candidate.
 
 For an owned temporary directory, query `GetLongPathNameW` and derive every
 compared child path (candidate, binding, log and broken-first control) from that
-one result. Verify the result names the same existing directory and that the
-fixture path contains no reparse component. Keep production path comparisons
-and alias policy unchanged; this is a test-fixture spelling correction.
+one result. Require an ordinary drive-letter DOS path; a nonempty volume name
+alone also admits UNC and device paths. Verify the result names the same
+existing directory and that the fixture path contains no reparse component.
+Keep production path comparisons and alias policy unchanged; this is a
+test-fixture spelling correction.
