@@ -172,20 +172,21 @@ class SelectedOfflineMetadataTests(unittest.TestCase):
             home.mkdir()
             source_path = repo / "code/scripts/warrant_negctl.py"
             source_path.parent.mkdir(parents=True)
-            source_path.write_text(
-                'SENTINEL = "admitted bytes"\n'
-                'def run_command(argv, timeout=None): return 0, "", "", None, False\n',
-                encoding="utf-8",
+            admitted_source = (
+                b'SENTINEL = "admitted bytes"\n'
+                b'def run_command(argv, timeout=None): return 0, "", "", None, False\n'
             )
+            source_path.write_bytes(admitted_source)
             source_path.chmod(0o755)
             subprocess.run([git, "init", "-q"], cwd=repo, check=True)
+            subprocess.run([git, "config", "core.autocrlf", "false"], cwd=repo, check=True)
             subprocess.run([git, "config", "user.email", "test@example.invalid"], cwd=repo, check=True)
             subprocess.run([git, "config", "user.name", "Test"], cwd=repo, check=True)
             subprocess.run([git, "add", "code/scripts/warrant_negctl.py"], cwd=repo, check=True)
             # Set the admitted Git mode explicitly: Windows may not preserve
             # executable bits from chmod when core.filemode is disabled.
             subprocess.run(
-                [git, "update-index", "--chmod=+x", "code/scripts/warrant_negctl.py"],
+                [git, "update-index", "--chmod=+x", "--", "code/scripts/warrant_negctl.py"],
                 cwd=repo, check=True,
             )
             subprocess.run([git, "commit", "-qm", "admit test supervisor"], cwd=repo, check=True)
@@ -196,9 +197,11 @@ class SelectedOfflineMetadataTests(unittest.TestCase):
                 mock.patch.object(gate, "_CARGO_HOME", home),
             ):
                 receipt = gate._admit_supervisor(repo, commit)
-                source_path.write_text('SENTINEL = "changed path"\n', encoding="utf-8")
+                source_path.write_bytes(b'SENTINEL = "changed path"\n')
                 self.assertEqual(gate._SUPERVISOR_RUN_COMMAND.__globals__["SENTINEL"], "admitted bytes")
             self.assertEqual(receipt["mode"], "100755")
+            self.assertEqual(receipt["sha256"], gate._sha256(admitted_source))
+            self.assertEqual(receipt["bytes"], str(len(admitted_source)))
             self.assertEqual(receipt["commit"], commit)
 
     def test_materialized_source_rejects_missing_or_extra_tracked_members(self) -> None:
@@ -501,6 +504,8 @@ class HermeticEnvironmentTests(unittest.TestCase):
     def test_child_environment_drops_ambient_flags_and_pins_ci_profile(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()
+            pinned_cargo = root / "pin" / "bin" / "cargo"
+            pinned_rustc = root / "pin" / "bin" / "rustc"
             with (
                 mock.patch.dict(os.environ, {
                     "RUSTFLAGS": "--cfg hostile", "CARGO_BUILD_TARGET": "foreign",
@@ -508,17 +513,17 @@ class HermeticEnvironmentTests(unittest.TestCase):
                     "GIT_CONFIG_COUNT": "1", "DEVELOPER_DIR": "/xcode",
                     "SDKROOT": "/sdk",
                 }, clear=True),
-                mock.patch.object(gate, "_CARGO_PATH", Path("/pin/bin/cargo")),
-                mock.patch.object(gate, "_RUSTC_PATH", Path("/pin/bin/rustc")),
+                mock.patch.object(gate, "_CARGO_PATH", pinned_cargo),
+                mock.patch.object(gate, "_RUSTC_PATH", pinned_rustc),
                 mock.patch.object(gate, "_GIT_PATH", Path("/pin/bin/git")),
                 mock.patch.object(gate, "_CARGO_HOME", root / "cargo-home"),
                 mock.patch.object(gate, "_RUSTUP_HOME", root / "rustup-home"),
             ):
                 env = gate._child_environment(
-                    [str(Path("/pin/bin/cargo")), "test"], root,
+                    [os.fspath(pinned_cargo), "test"], root,
                     target_dir=root / "target",
                 )
-            self.assertEqual(env["RUSTC"], str(Path("/pin/bin/rustc")))
+            self.assertEqual(env["RUSTC"], os.fspath(pinned_rustc.absolute()))
             self.assertEqual(env["RUSTUP_HOME"], str(root / "rustup-home"))
             self.assertEqual(env["CARGO_PROFILE_DEV_DEBUG"], "line-tables-only")
             self.assertEqual(env["CARGO_NET_OFFLINE"], "true")
@@ -727,7 +732,7 @@ class DeadlineControlTests(unittest.TestCase):
                 b'version = "0.1.0"\n'
             )
             (rust_root / "Cargo.lock").write_bytes(lock)
-            source_file.write_text("before\n" + _MUTANT_OLD + "\nafter\n", encoding="utf-8")
+            source_file.write_bytes(("before\n" + _MUTANT_OLD + "\nafter\n").encode("utf-8"))
             baseline = _copy_closure(
                 root, Path(temp).resolve() / "baseline", [package_root], rust_root, lock, False
             )

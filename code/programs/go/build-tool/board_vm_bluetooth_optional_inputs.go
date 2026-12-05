@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 
@@ -33,7 +34,7 @@ func hashBoardVMBluetoothWithOptionalRefusals(
 	repoRoot string,
 	hash func(discovery.Package, string, []string, map[string]int64, map[string][]byte) (string, error),
 ) (string, error) {
-	before, present, err := snapshotBoardVMBluetoothOptionalInputs(repoRoot)
+	before, present, beforeRoot, err := snapshotBoardVMBluetoothOptionalInputs(repoRoot)
 	if err != nil {
 		return "", err
 	}
@@ -49,9 +50,12 @@ func hashBoardVMBluetoothWithOptionalRefusals(
 	if err != nil {
 		return "", err
 	}
-	after, _, err := snapshotBoardVMBluetoothOptionalInputs(repoRoot)
+	after, _, afterRoot, err := snapshotBoardVMBluetoothOptionalInputs(repoRoot)
 	if err != nil {
 		return "", err
+	}
+	if !os.SameFile(beforeRoot, afterRoot) {
+		return "", fmt.Errorf("repository root identity changed during package hashing")
 	}
 	if !sameBoardVMBluetoothOptionalSnapshot(before, after) {
 		return "", fmt.Errorf("BLE optional refusal input membership or identity changed during package hashing")
@@ -59,24 +63,14 @@ func hashBoardVMBluetoothWithOptionalRefusals(
 	return value, nil
 }
 
-func snapshotBoardVMBluetoothOptionalInputs(repoRoot string) (map[string]boardVMBluetoothOptionalSnapshot, []string, error) {
+func snapshotBoardVMBluetoothOptionalInputs(repoRoot string) (map[string]boardVMBluetoothOptionalSnapshot, []string, os.FileInfo, error) {
 	absoluteRoot, err := filepath.Abs(repoRoot)
 	if err != nil {
-		return nil, nil, fmt.Errorf("resolve BLE optional-input root: %w", err)
+		return nil, nil, nil, fmt.Errorf("resolve BLE optional-input root: %w", err)
 	}
-	resolvedRoot, err := filepath.EvalSymlinks(absoluteRoot)
+	rootInfo, err := inspectBoardVMBluetoothRepositoryRoot(absoluteRoot)
 	if err != nil {
-		return nil, nil, fmt.Errorf("inspect BLE optional-input root: %w", err)
-	}
-	if filepath.Clean(resolvedRoot) != filepath.Clean(absoluteRoot) {
-		return nil, nil, fmt.Errorf("BLE optional-input root has a symlink ancestor: %s", absoluteRoot)
-	}
-	rootInfo, err := os.Lstat(absoluteRoot)
-	if err != nil {
-		return nil, nil, fmt.Errorf("inspect BLE optional-input root: %w", err)
-	}
-	if !rootInfo.IsDir() || rootInfo.Mode()&os.ModeSymlink != 0 {
-		return nil, nil, fmt.Errorf("BLE optional-input root is not an unlinked directory: %s", absoluteRoot)
+		return nil, nil, nil, fmt.Errorf("inspect BLE optional-input root: %w", err)
 	}
 
 	snapshots := make(map[string]boardVMBluetoothOptionalSnapshot, len(boardVMBluetoothOptionalRefusalPaths))
@@ -84,14 +78,82 @@ func snapshotBoardVMBluetoothOptionalInputs(repoRoot string) (map[string]boardVM
 	for _, rel := range boardVMBluetoothOptionalRefusalPaths {
 		state, err := snapshotOneBoardVMBluetoothOptionalInput(absoluteRoot, rel)
 		if err != nil {
-			return nil, nil, fmt.Errorf("inspect BLE optional input %s: %w", rel, err)
+			return nil, nil, nil, fmt.Errorf("inspect BLE optional input %s: %w", rel, err)
 		}
 		snapshots[rel] = state
 		if state.present {
 			present = append(present, rel)
 		}
 	}
-	return snapshots, present, nil
+	verifiedRootInfo, err := inspectBoardVMBluetoothRepositoryRoot(absoluteRoot)
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("reinspect BLE optional-input root: %w", err)
+	}
+	if !os.SameFile(rootInfo, verifiedRootInfo) {
+		return nil, nil, nil, fmt.Errorf("repository root identity changed during optional input snapshot")
+	}
+	return snapshots, present, verifiedRootInfo, nil
+}
+
+// inspectBoardVMBluetoothRepositoryRoot validates components from the real
+// filesystem anchor, then compares the lstat entry with an eager handle Stat.
+// EvalSymlinks is deliberately not an identity check: Windows can canonicalize
+// a valid DOS short name to a different long-name spelling.
+func inspectBoardVMBluetoothRepositoryRoot(absoluteRoot string) (os.FileInfo, error) {
+	if !filepath.IsAbs(absoluteRoot) {
+		return nil, fmt.Errorf("BLE optional-input root is not absolute")
+	}
+	anchor, err := boardVMBluetoothFilesystemAnchor(absoluteRoot)
+	if err != nil {
+		return nil, err
+	}
+	if err := hasher.ValidateUnlinkedComponents(anchor, absoluteRoot); err != nil {
+		return nil, fmt.Errorf("BLE optional-input root has a symlink ancestor or reparse component: %w", err)
+	}
+	pathInfo, err := os.Lstat(absoluteRoot)
+	if err != nil {
+		return nil, fmt.Errorf("BLE optional-input root is unavailable: %w", err)
+	}
+	if !pathInfo.IsDir() || pathInfo.Mode()&os.ModeSymlink != 0 {
+		return nil, fmt.Errorf("BLE optional-input root is not an unlinked directory")
+	}
+	rootHandle, err := os.Open(absoluteRoot)
+	if err != nil {
+		return nil, fmt.Errorf("open BLE optional-input root: %w", err)
+	}
+	handleInfo, statErr := rootHandle.Stat()
+	closeErr := rootHandle.Close()
+	if statErr != nil {
+		return nil, fmt.Errorf("stat opened BLE optional-input root: %w", statErr)
+	}
+	if closeErr != nil {
+		return nil, fmt.Errorf("close opened BLE optional-input root: %w", closeErr)
+	}
+	if !handleInfo.IsDir() || !os.SameFile(pathInfo, handleInfo) {
+		return nil, fmt.Errorf("BLE optional-input root identity changed while opening")
+	}
+	if err := hasher.ValidateUnlinkedComponents(anchor, absoluteRoot); err != nil {
+		return nil, fmt.Errorf("BLE optional-input root has a symlink ancestor or reparse component: %w", err)
+	}
+	latestInfo, err := os.Lstat(absoluteRoot)
+	if err != nil {
+		return nil, fmt.Errorf("BLE optional-input root became unavailable: %w", err)
+	}
+	if !latestInfo.IsDir() || latestInfo.Mode()&os.ModeSymlink != 0 || !os.SameFile(handleInfo, latestInfo) {
+		return nil, fmt.Errorf("BLE optional-input root identity changed while opening")
+	}
+	return handleInfo, nil
+}
+
+func boardVMBluetoothFilesystemAnchor(absolutePath string) (string, error) {
+	volume := filepath.VolumeName(absolutePath)
+	if volume == "" {
+		if runtime.GOOS == "windows" {
+			return "", fmt.Errorf("BLE optional-input root has no absolute Windows volume or share")
+		}
+		return string(os.PathSeparator), nil
+	}
+	return filepath.Clean(volume + string(os.PathSeparator)), nil
 }
 
 func snapshotOneBoardVMBluetoothOptionalInput(root, rel string) (boardVMBluetoothOptionalSnapshot, error) {

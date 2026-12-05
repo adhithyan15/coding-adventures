@@ -555,7 +555,7 @@ func TestBoardVMBluetoothOptionalRootAndPathShapeRefusals(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			root := test.root(t)
-			if _, _, err := snapshotBoardVMBluetoothOptionalInputs(root); err == nil {
+			if _, _, _, err := snapshotBoardVMBluetoothOptionalInputs(root); err == nil {
 				t.Fatal("invalid optional-input root was accepted")
 			}
 		})
@@ -580,12 +580,98 @@ func TestBoardVMBluetoothOptionalSnapshotRejectsSymlinkedAncestor(t *testing.T) 
 	if err := os.Mkdir(actual, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	ensureBoardVMBluetoothFixturePackage(t, actual)
+	if _, present, _, err := snapshotBoardVMBluetoothOptionalInputs(actual); err != nil {
+		t.Fatalf("canonical real root should admit an optional-input snapshot: %v", err)
+	} else if len(present) != 0 {
+		t.Fatalf("fixture has unexpected optional refusal inputs: %v", present)
+	}
 	linked := filepath.Join(root, "linked")
 	if err := os.Symlink(actual, linked); err != nil {
 		t.Skipf("symlink creation unavailable: %v", err)
 	}
-	if _, _, err := snapshotBoardVMBluetoothOptionalInputs(linked); err == nil {
+	if _, _, _, err := snapshotBoardVMBluetoothOptionalInputs(linked); err == nil {
 		t.Fatal("symlinked optional-input root was accepted")
+	} else if !strings.Contains(err.Error(), "BLE optional-input root has a symlink ancestor or reparse component") {
+		t.Fatalf("linked root refusal = %v; want root-component refusal", err)
+	}
+}
+
+func TestBoardVMBluetoothOrdinaryRootReplacementWithAbsentOptionalInputsRefuses(t *testing.T) {
+	parent := canonicalBluetoothTempDir(t)
+	root := filepath.Join(parent, "repo")
+	replacement := filepath.Join(parent, "replacement")
+	ensureBoardVMBluetoothFixturePackage(t, root)
+	ensureBoardVMBluetoothFixturePackage(t, replacement)
+	for _, optionalPath := range boardVMBluetoothOptionalRefusalPaths {
+		for _, candidate := range []string{root, replacement} {
+			path := filepath.Join(candidate, filepath.FromSlash(optionalPath))
+			if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("fixture unexpectedly has optional input %s under %s: %v", optionalPath, candidate, err)
+			}
+		}
+	}
+	packageRoot := filepath.Join(root, "code", "packages", "rust", "board-vm-bluetooth")
+	pkg := discovery.Package{Name: "rust/board-vm-bluetooth", Language: "rust", Path: packageRoot}
+	statDirectory := func(path string) (os.FileInfo, error) {
+		handle, err := os.Open(path)
+		if err != nil {
+			return nil, err
+		}
+		info, statErr := handle.Stat()
+		closeErr := handle.Close()
+		if statErr != nil {
+			return nil, statErr
+		}
+		if closeErr != nil {
+			return nil, closeErr
+		}
+		return info, nil
+	}
+	originalInfo, err := statDirectory(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replacementInfo, err := statDirectory(replacement)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if os.SameFile(originalInfo, replacementInfo) {
+		t.Fatal("root replacement fixture does not use a distinct directory identity")
+	}
+	swapCompleted := false
+	mutatingHash := func(pkg discovery.Package, repoRoot string, inputs []string, limits map[string]int64, contents map[string][]byte) (string, error) {
+		value, hashErr := hasher.HashPackageWithRepositoryInputsBoundedAndMemoryFiles(pkg, repoRoot, inputs, limits, contents)
+		if hashErr != nil {
+			return value, hashErr
+		}
+		retired := root + ".retired"
+		if err := os.Rename(root, retired); err != nil {
+			return "", err
+		}
+		if err := os.Rename(replacement, root); err != nil {
+			_ = os.Rename(retired, root)
+			return "", err
+		}
+		swapCompleted = true
+		return value, nil
+	}
+	_, err = hashBoardVMBluetoothWithOptionalRefusals(pkg, root, mutatingHash)
+	if !swapCompleted {
+		t.Fatalf("ordinary root replacement did not complete: %v", err)
+	}
+	if err == nil || !strings.Contains(err.Error(), "repository root identity changed") {
+		t.Fatalf("same-content ordinary root replacement was not refused by identity: %v", err)
+	}
+	newInfo, err := statDirectory(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if os.SameFile(originalInfo, newInfo) {
+		t.Fatal("replacement root unexpectedly retained the original filesystem identity")
+	}
+	if !os.SameFile(replacementInfo, newInfo) {
+		t.Fatal("root path does not identify the pre-observed replacement directory")
 	}
 }
 
@@ -618,7 +704,13 @@ func TestBoardVMBluetoothOptionalModeChangeDuringHashRefuses(t *testing.T) {
 	if err := os.Chmod(path, 0o644); err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() {
+		if err := os.Chmod(path, 0o644); err != nil {
+			t.Errorf("restore fixture writability before temp cleanup: %v", err)
+		}
+	})
 	pkg := discovery.Package{Name: "rust/board-vm-bluetooth", Language: "rust", Path: packageRoot}
+	mutationObserved := false
 	mutatingHash := func(pkg discovery.Package, repoRoot string, inputs []string, limits map[string]int64, contents map[string][]byte) (string, error) {
 		value, err := hasher.HashPackageWithRepositoryInputsBoundedAndMemoryFiles(pkg, repoRoot, inputs, limits, contents)
 		if err == nil {
@@ -626,7 +718,7 @@ func TestBoardVMBluetoothOptionalModeChangeDuringHashRefuses(t *testing.T) {
 			if statErr != nil {
 				return "", statErr
 			}
-			err = os.Chmod(path, 0o600)
+			err = os.Chmod(path, 0o444)
 			if err != nil {
 				return value, err
 			}
@@ -634,14 +726,21 @@ func TestBoardVMBluetoothOptionalModeChangeDuringHashRefuses(t *testing.T) {
 			if statErr != nil {
 				return "", statErr
 			}
-			if sameOptionalFileVersion(before, after) {
-				t.Fatalf("mode mutation did not change metadata: before=%v after=%v", before.Mode(), after.Mode())
+			if before.Mode().Perm() == after.Mode().Perm() ||
+				before.Mode()&0o222 == 0 || after.Mode()&0o222 != 0 ||
+				sameOptionalFileVersion(before, after) {
+				t.Fatalf("read-only mutation did not change observed metadata: before=%v after=%v", before.Mode(), after.Mode())
 			}
+			mutationObserved = true
 		}
 		return value, err
 	}
-	if _, err := hashBoardVMBluetoothWithOptionalRefusals(pkg, root, mutatingHash); err == nil {
-		t.Fatal("optional input permission-mode change during package hashing was accepted")
+	_, err := hashBoardVMBluetoothWithOptionalRefusals(pkg, root, mutatingHash)
+	if !mutationObserved {
+		t.Fatalf("read-only fixture mutation did not occur before hash refusal: %v", err)
+	}
+	if err == nil || !strings.Contains(err.Error(), "membership or identity changed during package hashing") {
+		t.Fatalf("observable read-only metadata change was not refused after hashing: %v", err)
 	}
 }
 

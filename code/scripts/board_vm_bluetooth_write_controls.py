@@ -897,10 +897,13 @@ def _cargo_config_inventory(cwd: Path, cargo_home: Path | None) -> list[dict[str
         for name in ("config.toml", "config"):
             path = parent / ".cargo" / name
             add_config(path, ancestor=parent != cwd)
-    observed_here = {
-        row["path"].removeprefix(str(cwd) + os.sep): row["sha256"]
-        for row in rows if row["path"].startswith(str(cwd) + os.sep)
-    }
+    observed_here: dict[str, str] = {}
+    for row in rows:
+        try:
+            relative_name = Path(row["path"]).relative_to(cwd).as_posix()
+        except ValueError:
+            continue
+        observed_here[relative_name] = row["sha256"]
     if observed_here != expected_here:
         raise RuntimeError(
             f"Cargo cwd config presence/hash drift: expected={expected_here}, observed={observed_here}"

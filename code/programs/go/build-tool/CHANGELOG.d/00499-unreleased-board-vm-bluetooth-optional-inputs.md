@@ -5,3 +5,8 @@
   distinct and restored cache behavior as appropriate.
 - Canonicalize test-owned scratch roots before passing them to the strict
   repository-input boundary, preserving the real symlink refusal controls.
+- Compare Windows repository-root spellings by validated components and
+  opened directory identity, so a real 8.3 alias can hash while a junction is
+  refused. The Windows mode-change fixture now observes a read-only transition
+  and restores writability for cleanup; Cargo config inventory keys are built
+  from cwd-relative POSIX paths on every host.

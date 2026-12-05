@@ -214,7 +214,7 @@ func TestBoardVMBluetoothUniqueScriptRegistrationOmissionIsDetected(t *testing.T
 	original := append([]string(nil), boardVMBluetoothWriteControlPaths...)
 	defer func() { boardVMBluetoothWriteControlPaths = original }()
 
-	root := t.TempDir()
+	root := canonicalBluetoothTempDir(t)
 	packageRoot := filepath.Join(root, "code/packages/rust/board-vm-bluetooth")
 	if err := os.MkdirAll(packageRoot, 0o755); err != nil {
 		t.Fatal(err)

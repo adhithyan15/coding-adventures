@@ -219,6 +219,22 @@ and Linux tests are supporting evidence, not a substitute for running the
 registered Objective-C methods in the native no-radio harness. Do not claim
 physical BLE behavior or a deadline bound from these tests.
 
+#### Portable fixture path and metadata checks
+
+The Go build-tool fixtures may compare two Windows spellings of one ordinary
+repository root when os.SameFile confirms they name the same directory.
+Validate every component from the filesystem anchor and keep junction,
+symlink, and reparse-point refusals. Capture the root's opened-handle identity
+before the optional-input snapshot, verify it again after snapshot and hashing,
+and refuse if it changed.
+
+A permission-mode mutation fixture must verify that the selected native
+read-only transition is observable in os.FileInfo before claiming that the
+hash boundary caught it. Restore writability before temporary-directory
+cleanup. Cargo configuration inventories compare exact cwd-relative POSIX
+names and digests, preserve missing-file detection, and continue rejecting
+unapproved ancestor and private-home configs.
+
 ### Persistent macOS waiter mutation gate
 
 The public-waiter timeout control and its unique source mutant are required
