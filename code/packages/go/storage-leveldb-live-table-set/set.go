@@ -1,5 +1,7 @@
-// Package storageleveldblivetableset owns an ordered set of verified live
-// LevelDB tables and exposes the manifest-version point callback.
+// Package storageleveldblivetableset owns verified live LevelDB tables and
+// exposes the manifest-version point callback. Prepare/Install/Abort separate
+// file verification from in-memory publication when an owner needs to hold a
+// wider publication lock.
 package storageleveldblivetableset
 
 import (
@@ -17,6 +19,9 @@ var (
 	ErrInvalidBindingOrder  = errors.New("LevelDB live table set: bindings must have positive strictly increasing numbers")
 	ErrUnknownFileNumber    = errors.New("LevelDB live table set: unknown file number")
 	ErrDuplicateFileNumber  = errors.New("LevelDB live table set: duplicate file number")
+	ErrInvalidCandidate     = errors.New("LevelDB live table set: invalid prepared candidate")
+	ErrCandidateOwner       = errors.New("LevelDB live table set: candidate belongs to another set")
+	ErrCandidateConsumed    = errors.New("LevelDB live table set: candidate is no longer pending")
 	ErrDeclaredSizeMismatch = errors.New("LevelDB live table set: lookup extent differs from admitted extent")
 )
 
@@ -84,46 +89,15 @@ func Open(directory fs.FS, bindings []storageleveldbtablecatalog.Table) (Set, er
 // during admission, the newly opened candidate is closed exactly once and
 // the primary refusal is returned.
 func (set Set) Add(directory fs.FS, binding storageleveldbtablecatalog.Table) error {
-	if set.state == nil {
-		return fs.ErrClosed
-	}
-	state := set.state
-	state.mu.RLock()
-	if state.closed {
-		state.mu.RUnlock()
-		return fs.ErrClosed
-	}
-	if binding.Number == 0 {
-		state.mu.RUnlock()
-		return ErrInvalidBindingOrder
-	}
-	if _, exists := state.byNumber[binding.Number]; exists {
-		state.mu.RUnlock()
-		return ErrDuplicateFileNumber
-	}
-	state.mu.RUnlock()
-
-	table, err := storageleveldblivepoint.Open(directory, binding)
+	candidate, err := set.Prepare(directory, binding)
 	if err != nil {
 		return err
 	}
-
-	state.mu.Lock()
-	if state.closed {
-		state.mu.Unlock()
-		_ = table.Close()
-		return fs.ErrClosed
+	err = set.Install(candidate)
+	if err != nil {
+		_ = candidate.Abort()
 	}
-	if _, exists := state.byNumber[binding.Number]; exists {
-		state.mu.Unlock()
-		_ = table.Close()
-		return ErrDuplicateFileNumber
-	}
-	index := len(state.ordered)
-	state.ordered = append(state.ordered, heldTable{binding: binding, table: table})
-	state.byNumber[binding.Number] = index
-	state.mu.Unlock()
-	return nil
+	return err
 }
 
 // Lookup implements the manifest-version table callback. Unknown numbers and
