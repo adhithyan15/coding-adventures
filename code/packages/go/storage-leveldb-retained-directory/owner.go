@@ -1,5 +1,5 @@
 // Package storageleveldbretaineddirectory retains one Linux directory identity
-// for caller-scoped existing regular-file opens, exclusive basename creation,
+// for caller-scoped regular-file opens, exclusive basename creation, regular-file unlink,
 // and directory sync.
 package storageleveldbretaineddirectory
 

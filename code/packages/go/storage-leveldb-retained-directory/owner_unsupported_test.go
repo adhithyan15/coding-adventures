@@ -26,6 +26,12 @@ func TestUnsupportedCallsFailClosed(t *testing.T) {
 	if file, err := (*Directory)(nil).OpenRegular("x", ReadWrite); file != nil || !errors.Is(err, ErrUnsupported) {
 		t.Fatalf("OpenRegular=(%v,%v)", file, err)
 	}
+	if err := (*Directory)(nil).UnlinkRegular("x"); !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("UnlinkRegular=(%v)", err)
+	}
+	if err := (*Directory)(nil).UnlinkRegular("bad/name"); err != ErrInvalidBasename {
+		t.Fatalf("invalid UnlinkRegular=(%v), want invalid basename", err)
+	}
 	if err := (*Directory)(nil).Sync(); !errors.Is(err, ErrUnsupported) {
 		t.Fatalf("Sync=%v", err)
 	}

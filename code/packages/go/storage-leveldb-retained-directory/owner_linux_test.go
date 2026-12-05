@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 )
@@ -410,5 +411,210 @@ func TestOpenRegularRacesCloseWithoutLeakingHandles(t *testing.T) {
 	}
 	if closeErr != nil {
 		t.Fatal(closeErr)
+	}
+}
+
+func TestUnlinkRegularUsesRetainedIdentityAndExactObservedName(t *testing.T) {
+	parent := t.TempDir()
+	original := filepath.Join(parent, "original")
+	moved := filepath.Join(parent, "moved")
+	if err := os.Mkdir(original, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, contents := range map[string]string{
+		"000003.log": "canonical alias",
+		"3.log":      "observed alias",
+	} {
+		if err := os.WriteFile(filepath.Join(original, name), []byte(contents), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	root, err := os.OpenRoot(original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := root.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(original, moved); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(original, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(original, "3.log"), []byte("decoy"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := directory.UnlinkRegular("3.log"); err != nil {
+		t.Fatal(err)
+	}
+	if err := directory.Sync(); err != nil {
+		t.Fatalf("explicit retained Sync: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(moved, "3.log")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("observed spelling survived retained unlink: %v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(moved, "000003.log")); err != nil || string(got) != "canonical alias" {
+		t.Fatalf("different alias changed=(%q,%v)", got, err)
+	}
+	if got, err := os.ReadFile(filepath.Join(original, "3.log")); err != nil || string(got) != "decoy" {
+		t.Fatalf("decoy path changed=(%q,%v)", got, err)
+	}
+	if err := directory.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestUnlinkRegularRejectsSymlinkFIFOAndDirectory(t *testing.T) {
+	base := t.TempDir()
+	target := filepath.Join(base, "target")
+	if err := os.WriteFile(target, []byte("unchanged"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(base, "link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(base, "missing-target"), filepath.Join(base, "dangling")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(base, "directory"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(filepath.Join(base, "fifo"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = root.Close()
+	for _, name := range []string{"link", "dangling", "fifo", "directory"} {
+		if err := directory.UnlinkRegular(name); err != ErrNotRegular {
+			t.Fatalf("UnlinkRegular(%q)=%v, want ErrNotRegular", name, err)
+		}
+		if _, err := os.Lstat(filepath.Join(base, name)); err != nil {
+			t.Fatalf("refused entry %q was changed: %v", name, err)
+		}
+	}
+	if got, err := os.ReadFile(target); err != nil || string(got) != "unchanged" {
+		t.Fatalf("symlink target changed=(%q,%v)", got, err)
+	}
+	if err := directory.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestUnlinkRegularReturnsRawMissingAndDuplicateErrors(t *testing.T) {
+	root, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = root.Close()
+	for range 2 {
+		err := directory.UnlinkRegular("absent.wal")
+		if !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("missing unlink error=%v, want not-exist", err)
+		}
+		var pathErr *os.PathError
+		if !errors.As(err, &pathErr) || pathErr.Op != "statat" {
+			t.Fatalf("missing unlink error=%T %v, want raw retained-root Lstat error", err, err)
+		}
+	}
+	if err := directory.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestUnlinkRegularValidatesNameBeforeNilOrClosedState(t *testing.T) {
+	for _, name := range []string{"", ".", "..", "../escape", "a/b", `a\\b`, "bad\x00name"} {
+		if err := (*Directory)(nil).UnlinkRegular(name); err != ErrInvalidBasename {
+			t.Fatalf("nil UnlinkRegular(%q)=%v, want invalid basename", name, err)
+		}
+	}
+	if err := (*Directory)(nil).UnlinkRegular("valid.name"); !errors.Is(err, fs.ErrClosed) {
+		t.Fatalf("nil UnlinkRegular=%v, want closed", err)
+	}
+	root, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := directory.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := directory.UnlinkRegular("valid.name"); !errors.Is(err, fs.ErrClosed) {
+		t.Fatalf("closed UnlinkRegular=%v, want closed", err)
+	}
+	if err := root.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestUnlinkRegularRacesClose(t *testing.T) {
+	base := t.TempDir()
+	if err := os.WriteFile(filepath.Join(base, "entry"), []byte("contents"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = root.Close()
+	start := make(chan struct{})
+	errs := make(chan error, 65)
+	var workers sync.WaitGroup
+	var removed atomic.Int32
+	for range 64 {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			<-start
+			err := directory.UnlinkRegular("entry")
+			if err == nil {
+				removed.Add(1)
+			}
+			if err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, fs.ErrClosed) {
+				errs <- err
+			}
+		}()
+	}
+	closeDone := make(chan error, 1)
+	go func() { <-start; closeDone <- directory.Close() }()
+	close(start)
+	workers.Wait()
+	closeErr := <-closeDone
+	close(errs)
+	for err := range errs {
+		t.Error(err)
+	}
+	if closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	_, statErr := os.Lstat(filepath.Join(base, "entry"))
+	if removed.Load() == 1 && !errors.Is(statErr, fs.ErrNotExist) {
+		t.Fatalf("successful concurrent unlink left entry: %v", statErr)
+	}
+	if removed.Load() == 0 && statErr != nil {
+		t.Fatalf("entry disappeared without an unlink result: %v", statErr)
 	}
 }

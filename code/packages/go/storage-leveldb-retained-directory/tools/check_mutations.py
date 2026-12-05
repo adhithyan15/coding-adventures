@@ -1,37 +1,61 @@
 #!/usr/bin/env python3
-"""Check that existing-file opens keep final symlinks refused."""
-
+"""Keep no-follow opens and retained regular-basename unlink observable."""
 from __future__ import annotations
 
+import json
+import os
 import subprocess
+import sys
+import tempfile
 from pathlib import Path
 
 PACKAGE = Path(__file__).resolve().parents[1]
 SOURCE = PACKAGE / "owner_linux.go"
+GO = os.environ.get("GO", "go")
 
+MUTATIONS = [
+    {
+        "name": "open-refuses-final-symlink",
+        "old": "flags := syscall.O_CLOEXEC | syscall.O_NOFOLLOW | syscall.O_NONBLOCK",
+        "new": "flags := syscall.O_CLOEXEC | syscall.O_NONBLOCK",
+        "test": "TestOpenRegularRejectsFinalSymlinkFIFOAndDirectory",
+        "witness": 'OpenRegular("link")=',
+    },
+    {
+        "name": "unlink-refuses-final-symlink",
+        "old": "info, err := directory.root.Lstat(name)",
+        "new": "info, err := directory.root.Stat(name)",
+        "test": "TestUnlinkRegularRejectsSymlinkFIFOAndDirectory",
+        "witness": 'UnlinkRegular("link")=',
+    },
+    {
+        "name": "unlink-through-retained-directory",
+        "old": "return syscall.Unlinkat(int(directory.dir.Fd()), name)",
+        "new": "return syscall.Unlink(name)",
+        "test": "TestUnlinkRegularUsesRetainedIdentityAndExactObservedName",
+        "witness": "no such file or directory",
+    },
+]
 
-def main() -> None:
-    original = SOURCE.read_text(encoding="utf-8")
-    before = "flags := syscall.O_CLOEXEC | syscall.O_NOFOLLOW | syscall.O_NONBLOCK"
-    after = "flags := syscall.O_CLOEXEC | syscall.O_NONBLOCK"
-    if original.count(before) != 1:
-        raise SystemExit("reject-final-symlink: mutation anchor is not unique")
-    try:
-        SOURCE.write_text(original.replace(before, after, 1), encoding="utf-8")
+for mutation in MUTATIONS:
+    source_text = SOURCE.read_text(encoding="utf-8")
+    if source_text.count(mutation["old"]) != 1:
+        raise SystemExit(f"{mutation['name']}: source anchor count changed")
+    with tempfile.TemporaryDirectory(prefix="retained-directory-unlink-mutant-") as temporary:
+        root = Path(temporary)
+        mutated = root / "owner_linux.go"
+        overlay = root / "overlay.json"
+        mutated.write_text(source_text.replace(mutation["old"], mutation["new"], 1), encoding="utf-8")
+        overlay.write_text(json.dumps({"Replace": {str(SOURCE): str(mutated)}}), encoding="utf-8")
         result = subprocess.run(
-            ["go", "test", "-count=1", "-run", "^TestOpenRegularRejectsFinalSymlinkFIFOAndDirectory$", "./..."],
+            [GO, "test", f"-overlay={overlay}", "-count=1", "-run", f"^{mutation['test']}$", "./..."],
             cwd=PACKAGE,
             text=True,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             check=False,
         )
-        if result.returncode == 0 or 'OpenRegular("link")=' not in result.stdout:
-            raise SystemExit(f"reject-final-symlink: focused witness did not kill mutant:\n{result.stdout}")
-        print("PASS reject-final-symlink: symlink refusal witness killed mutant")
-    finally:
-        SOURCE.write_text(original, encoding="utf-8")
-
-
-if __name__ == "__main__":
-    main()
+        if result.returncode == 0 or mutation["witness"] not in result.stdout or "build failed" in result.stdout:
+            print(result.stdout, file=sys.stderr)
+            raise SystemExit(f"{mutation['name']}: expected behavioral witness did not kill mutant")
+    print(f"PASS {mutation['name']}")

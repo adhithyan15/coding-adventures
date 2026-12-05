@@ -90,6 +90,34 @@ func (directory *Directory) OpenRegular(name string, mode OpenMode) (*os.File, e
 	return os.NewFile(uintptr(fd), name), nil
 }
 
+// UnlinkRegular removes one existing regular single-basename entry from the
+// retained directory identity. It classifies the final entry with Lstat, then
+// unlinks through the retained directory descriptor without following a final
+// symlink. The caller must hold the cooperating-owner lease; this method does
+// not atomically bind the Lstat result to the unlink against noncooperating
+// namespace replacement. It does not sync the directory.
+func (directory *Directory) UnlinkRegular(name string) error {
+	if !validBasename(name) {
+		return ErrInvalidBasename
+	}
+	if directory == nil {
+		return fs.ErrClosed
+	}
+	directory.mu.Lock()
+	defer directory.mu.Unlock()
+	if directory.closed || directory.root == nil || directory.dir == nil {
+		return fs.ErrClosed
+	}
+	info, err := directory.root.Lstat(name)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return ErrNotRegular
+	}
+	return syscall.Unlinkat(int(directory.dir.Fd()), name)
+}
+
 // Sync records namespace changes in the retained directory identity.
 func (directory *Directory) Sync() error {
 	if directory == nil {

@@ -17,6 +17,18 @@
     },
     {
       "category": "fs",
+      "action": "read",
+      "target": "one caller-selected final basename under the retained directory",
+      "justification": "UnlinkRegular classifies the final entry with Lstat before allowing a regular-file unlink."
+    },
+    {
+      "category": "fs",
+      "action": "delete",
+      "target": "one caller-selected existing regular basename under the retained directory",
+      "justification": "UnlinkRegular removes a single admitted regular entry through the retained directory descriptor."
+    },
+    {
+      "category": "fs",
       "action": "write",
       "target": "one caller-selected existing regular basename opened read-write without create, truncate, or append",
       "justification": "OpenRegular permits caller-directed positioned writes on an already existing regular file."
@@ -34,5 +46,5 @@
       "justification": "The caller writes and syncs the returned file; Sync persists namespace changes through the retained directory descriptor."
     }
   ],
-  "justification": "The owner provides caller-scoped safe opens of existing regular files, exclusive creation, and directory sync without following final symlinks or replacing existing entries."
+  "justification": "The owner provides caller-scoped safe opens of existing regular files, exclusive creation, regular-basename unlink and directory sync without following final symlinks or replacing entries."
 }
