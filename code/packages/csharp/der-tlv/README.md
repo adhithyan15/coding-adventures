@@ -6,4 +6,4 @@ transactional sibling cursors, explicit resource limits, and the portable
 17-error taxonomy.
 
 Run `BUILD` or `BUILD_windows` to execute all 54 language-neutral fixture cases
-with the 95% production line-coverage gate.
+via `CodingAdventures.TestBootstrap`.

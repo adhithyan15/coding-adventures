@@ -4,159 +4,163 @@
 
 package com.codingadventures.trie
 
-import org.junit.jupiter.api.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
+import kotlin.system.exitProcess
 
-class TrieTest {
+fun main(args: Array<String>) {
+    val suite = Suite()
+    registerTrieTests(suite)
+    exitProcess(L0Runner.runMain(suite, args))
+}
 
+internal fun registerTrieTests(suite: Suite) {
     // =========================================================================
     // 1. insert / get
     // =========================================================================
 
-    @Test
-    fun insertAndGet() {
+    suite.add("trie/insert_and_get") {
         val t = Trie<Int>()
         t.insert("apple", 1)
-        assertEquals(1, t["apple"])
+        expect(t["apple"]).toBe(1)
+        Verdict.PASS
     }
 
-    @Test
-    fun getAbsentKey() {
+    suite.add("trie/get_absent_key") {
         val t = Trie<Int>()
         t.insert("apple", 1)
-        assertNull(t["app"])
-        assertNull(t["apples"])
-        assertNull(t["banana"])
+        expect(t["app"]).toBeNull()
+        expect(t["apples"]).toBeNull()
+        expect(t["banana"]).toBeNull()
+        Verdict.PASS
     }
 
-    @Test
-    fun insertOverwritesValue() {
+    suite.add("trie/insert_overwrites_value") {
         val t = Trie<Int>()
         t.insert("apple", 1)
         t.insert("apple", 42)
-        assertEquals(42, t["apple"])
-        assertEquals(1, t.size)  // size unchanged on overwrite
+        expect(t["apple"]).toBe(42)
+        expect(t.size).toBe(1) // size unchanged on overwrite
+        Verdict.PASS
     }
 
-    @Test
-    fun insertEmptyKey() {
+    suite.add("trie/insert_empty_key") {
         val t = Trie<String>()
         t.insert("", "empty")
-        assertEquals("empty", t[""])
-        assertEquals(1, t.size)
+        expect(t[""]).toBe("empty")
+        expect(t.size).toBe(1)
+        Verdict.PASS
     }
 
-    @Test
-    fun insertNullValue() {
+    suite.add("trie/insert_null_value") {
         // null values are permitted; contains() is the authoritative test for presence
         val t = Trie<Int>()
         t.insert("key", null)
-        assertTrue(t.contains("key"))
-        assertNull(t["key"])
+        expect(t.contains("key")).toBeTrue()
+        expect(t["key"]).toBeNull()
+        Verdict.PASS
     }
 
     // =========================================================================
     // 2. contains
     // =========================================================================
 
-    @Test
-    fun containsPresent() {
+    suite.add("trie/contains_present") {
         val t = Trie<Int>()
         t.insert("app", 1)
         t.insert("apple", 2)
-        assertTrue(t.contains("app"))
-        assertTrue(t.contains("apple"))
+        expect(t.contains("app")).toBeTrue()
+        expect(t.contains("apple")).toBeTrue()
+        Verdict.PASS
     }
 
-    @Test
-    fun containsAbsent() {
+    suite.add("trie/contains_absent") {
         val t = Trie<Int>()
         t.insert("apple", 1)
-        assertFalse(t.contains("app"))    // prefix, not inserted as key
-        assertFalse(t.contains("apples"))
-        assertFalse(t.contains("banana"))
+        expect(t.contains("app")).toBeFalse() // prefix, not inserted as key
+        expect(t.contains("apples")).toBeFalse()
+        expect(t.contains("banana")).toBeFalse()
+        Verdict.PASS
     }
 
     // =========================================================================
     // 3. startsWith
     // =========================================================================
 
-    @Test
-    fun startsWithTrue() {
+    suite.add("trie/starts_with_true") {
         val t = Trie<Int>()
         t.insert("apple", 1)
         t.insert("apply", 2)
-        assertTrue(t.startsWith("app"))
-        assertTrue(t.startsWith("appl"))
-        assertTrue(t.startsWith("apple"))
-        assertTrue(t.startsWith(""))
+        expect(t.startsWith("app")).toBeTrue()
+        expect(t.startsWith("appl")).toBeTrue()
+        expect(t.startsWith("apple")).toBeTrue()
+        expect(t.startsWith("")).toBeTrue()
+        Verdict.PASS
     }
 
-    @Test
-    fun startsWithFalse() {
+    suite.add("trie/starts_with_false") {
         val t = Trie<Int>()
         t.insert("apple", 1)
-        assertFalse(t.startsWith("b"))
-        assertFalse(t.startsWith("applez"))
-        assertFalse(t.startsWith("z"))
+        expect(t.startsWith("b")).toBeFalse()
+        expect(t.startsWith("applez")).toBeFalse()
+        expect(t.startsWith("z")).toBeFalse()
+        Verdict.PASS
     }
 
     // =========================================================================
     // 4. delete
     // =========================================================================
 
-    @Test
-    fun deleteExistingKey() {
+    suite.add("trie/delete_existing_key") {
         val t = Trie<Int>()
         t.insert("apple", 1)
         t.insert("app", 2)
-        assertTrue(t.delete("apple"))
-        assertFalse(t.contains("apple"))
-        assertTrue(t.contains("app"))   // sibling survives
-        assertEquals(1, t.size)
+        expect(t.delete("apple")).toBeTrue()
+        expect(t.contains("apple")).toBeFalse()
+        expect(t.contains("app")).toBeTrue() // sibling survives
+        expect(t.size).toBe(1)
+        Verdict.PASS
     }
 
-    @Test
-    fun deleteAbsentKeyReturnsFalse() {
+    suite.add("trie/delete_absent_key_returns_false") {
         val t = Trie<Int>()
         t.insert("apple", 1)
-        assertFalse(t.delete("app"))    // prefix but not a complete key
-        assertFalse(t.delete("banana"))
-        assertEquals(1, t.size)
+        expect(t.delete("app")).toBeFalse() // prefix but not a complete key
+        expect(t.delete("banana")).toBeFalse()
+        expect(t.size).toBe(1)
+        Verdict.PASS
     }
 
-    @Test
-    fun deleteThenInsertSameKey() {
+    suite.add("trie/delete_then_insert_same_key") {
         val t = Trie<Int>()
         t.insert("apple", 1)
         t.delete("apple")
         t.insert("apple", 99)
-        assertEquals(99, t["apple"])
-        assertEquals(1, t.size)
+        expect(t["apple"]).toBe(99)
+        expect(t.size).toBe(1)
+        Verdict.PASS
     }
 
-    @Test
-    fun deleteDoesNotRemoveSharedPrefix() {
+    suite.add("trie/delete_does_not_remove_shared_prefix") {
         val t = Trie<Int>()
         t.insert("apple", 1)
         t.insert("apply", 2)
         t.insert("app", 3)
         t.delete("apple")
-        assertTrue(t.contains("apply"))
-        assertTrue(t.contains("app"))
-        assertFalse(t.contains("apple"))
-        assertEquals(2, t.size)
+        expect(t.contains("apply")).toBeTrue()
+        expect(t.contains("app")).toBeTrue()
+        expect(t.contains("apple")).toBeFalse()
+        expect(t.size).toBe(2)
+        Verdict.PASS
     }
 
     // =========================================================================
     // 5. keysWithPrefix
     // =========================================================================
 
-    @Test
-    fun keysWithPrefixBasic() {
+    suite.add("trie/keys_with_prefix_basic") {
         val t = Trie<Int>()
         t.insert("app", 1)
         t.insert("apple", 2)
@@ -164,125 +168,126 @@ class TrieTest {
         t.insert("apt", 4)
         t.insert("banana", 5)
         val results = t.keysWithPrefix("app")
-        assertEquals(3, results.size)
-        assertTrue("app" in results)
-        assertTrue("apple" in results)
-        assertTrue("apply" in results)
-        assertFalse("apt" in results)
-        assertFalse("banana" in results)
+        expect(results.size).toBe(3)
+        expect("app" in results).toBeTrue()
+        expect("apple" in results).toBeTrue()
+        expect("apply" in results).toBeTrue()
+        expect("apt" in results).toBeFalse()
+        expect("banana" in results).toBeFalse()
+        Verdict.PASS
     }
 
-    @Test
-    fun keysWithPrefixEmpty() {
+    suite.add("trie/keys_with_prefix_empty") {
         val t = Trie<Int>()
         t.insert("app", 1)
         t.insert("banana", 2)
         val all = t.keysWithPrefix("")
-        assertEquals(2, all.size)
-        assertTrue("app" in all)
-        assertTrue("banana" in all)
+        expect(all.size).toBe(2)
+        expect("app" in all).toBeTrue()
+        expect("banana" in all).toBeTrue()
+        Verdict.PASS
     }
 
-    @Test
-    fun keysWithPrefixNoMatch() {
+    suite.add("trie/keys_with_prefix_no_match") {
         val t = Trie<Int>()
         t.insert("apple", 1)
-        assertTrue(t.keysWithPrefix("z").isEmpty())
+        expect(t.keysWithPrefix("z").isEmpty()).toBeTrue()
+        Verdict.PASS
     }
 
-    @Test
-    fun keysWithPrefixExactMatch() {
+    suite.add("trie/keys_with_prefix_exact_match") {
         val t = Trie<Int>()
         t.insert("apple", 1)
-        assertEquals(listOf("apple"), t.keysWithPrefix("apple"))
+        expect(t.keysWithPrefix("apple")).toEqual(listOf("apple"))
+        Verdict.PASS
     }
 
     // =========================================================================
     // 6. keys()
     // =========================================================================
 
-    @Test
-    fun keysAll() {
+    suite.add("trie/keys_all") {
         val t = Trie<Int>()
         t.insert("cat", 1)
         t.insert("car", 2)
         t.insert("dog", 3)
         val all = t.keys()
-        assertEquals(3, all.size)
-        assertTrue("cat" in all)
-        assertTrue("car" in all)
-        assertTrue("dog" in all)
+        expect(all.size).toBe(3)
+        expect("cat" in all).toBeTrue()
+        expect("car" in all).toBeTrue()
+        expect("dog" in all).toBeTrue()
+        Verdict.PASS
     }
 
     // =========================================================================
     // 7. size / isEmpty
     // =========================================================================
 
-    @Test
-    fun sizeEmpty() {
+    suite.add("trie/size_empty") {
         val t = Trie<Int>()
-        assertEquals(0, t.size)
-        assertTrue(t.isEmpty)
+        expect(t.size).toBe(0)
+        expect(t.isEmpty).toBeTrue()
+        Verdict.PASS
     }
 
-    @Test
-    fun sizeAfterInserts() {
+    suite.add("trie/size_after_inserts") {
         val t = Trie<Int>()
         t.insert("a", 1)
         t.insert("ab", 2)
         t.insert("abc", 3)
-        assertEquals(3, t.size)
-        assertFalse(t.isEmpty)
+        expect(t.size).toBe(3)
+        expect(t.isEmpty).toBeFalse()
+        Verdict.PASS
     }
 
-    @Test
-    fun sizeAfterDeleteAll() {
+    suite.add("trie/size_after_delete_all") {
         val t = Trie<Int>()
         t.insert("a", 1)
         t.insert("b", 2)
         t.delete("a")
         t.delete("b")
-        assertEquals(0, t.size)
-        assertTrue(t.isEmpty)
+        expect(t.size).toBe(0)
+        expect(t.isEmpty).toBeTrue()
+        Verdict.PASS
     }
 
     // =========================================================================
     // 8. Unicode / special characters
     // =========================================================================
 
-    @Test
-    fun unicodeKeys() {
+    suite.add("trie/unicode_keys") {
         val t = Trie<Int>()
         t.insert("café", 1)
         t.insert("cafés", 2)
-        assertTrue(t.contains("café"))
-        assertTrue(t.startsWith("caf"))
-        assertEquals(2, t.size)
+        expect(t.contains("café")).toBeTrue()
+        expect(t.startsWith("caf")).toBeTrue()
+        expect(t.size).toBe(2)
+        Verdict.PASS
     }
 
-    @Test
-    fun singleCharKeys() {
+    suite.add("trie/single_char_keys") {
         val t = Trie<Int>()
         for (c in 'a'..'z') {
             t.insert(c.toString(), c.code)
         }
-        assertEquals(26, t.size)
+        expect(t.size).toBe(26)
         for (c in 'a'..'z') {
-            assertEquals(c.code, t[c.toString()])
+            expect(t[c.toString()]).toBe(c.code)
         }
+        Verdict.PASS
     }
 
     // =========================================================================
     // 9. Large dataset smoke test
     // =========================================================================
 
-    @Test
-    fun largeDataset() {
+    suite.add("trie/large_dataset") {
         val t = Trie<Int>()
         val n = 1000
         for (i in 0 until n) t.insert("key$i", i)
-        assertEquals(n, t.size)
-        for (i in 0 until n) assertEquals(i, t["key$i"])
-        assertEquals(n, t.keysWithPrefix("key").size)
+        expect(t.size).toBe(n)
+        for (i in 0 until n) expect(t["key$i"]).toBe(i)
+        expect(t.keysWithPrefix("key").size).toBe(n)
+        Verdict.PASS
     }
 }

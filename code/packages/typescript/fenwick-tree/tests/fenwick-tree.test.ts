@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import assert from "node:assert/strict";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   EmptyTreeError,
   FenwickError,
@@ -21,8 +22,8 @@ describe("construction", () => {
   });
 
   it("rejects invalid sizes", () => {
-    expect(() => new FenwickTree(-1)).toThrow(FenwickError);
-    expect(() => new FenwickTree(2.5)).toThrow(FenwickError);
+    assert.throws(() => new FenwickTree(-1), FenwickError);
+    assert.throws(() => new FenwickTree(2.5), FenwickError);
   });
 
   it("builds from list in O(n) and preserves prefix sums", () => {
@@ -55,10 +56,10 @@ describe("prefix and range queries", () => {
 
   it("validates query bounds", () => {
     const tree = FenwickTree.fromList([1, 2, 3]);
-    expect(() => tree.prefixSum(-1)).toThrow(IndexOutOfRangeError);
-    expect(() => tree.prefixSum(4)).toThrow(IndexOutOfRangeError);
-    expect(() => tree.rangeSum(3, 1)).toThrow(FenwickError);
-    expect(() => tree.rangeSum(0, 2)).toThrow(IndexOutOfRangeError);
+    assert.throws(() => tree.prefixSum(-1), IndexOutOfRangeError);
+    assert.throws(() => tree.prefixSum(4), IndexOutOfRangeError);
+    assert.throws(() => tree.rangeSum(3, 1), FenwickError);
+    assert.throws(() => tree.rangeSum(0, 2), IndexOutOfRangeError);
   });
 });
 
@@ -75,8 +76,8 @@ describe("updates", () => {
 
   it("validates update bounds", () => {
     const tree = FenwickTree.fromList([1, 2, 3]);
-    expect(() => tree.update(0, 1)).toThrow(IndexOutOfRangeError);
-    expect(() => tree.update(4, 1)).toThrow(IndexOutOfRangeError);
+    assert.throws(() => tree.update(0, 1), IndexOutOfRangeError);
+    assert.throws(() => tree.update(4, 1), IndexOutOfRangeError);
   });
 
   it("handles propagation from index 1 across powers of two", () => {
@@ -101,10 +102,10 @@ describe("findKth", () => {
 
   it("validates invalid k values", () => {
     const tree = FenwickTree.fromList([1, 2, 3]);
-    expect(() => tree.findKth(0)).toThrow(FenwickError);
-    expect(() => tree.findKth(-2)).toThrow(FenwickError);
-    expect(() => tree.findKth(100)).toThrow(FenwickError);
-    expect(() => new FenwickTree(0).findKth(1)).toThrow(EmptyTreeError);
+    assert.throws(() => tree.findKth(0), FenwickError);
+    assert.throws(() => tree.findKth(-2), FenwickError);
+    assert.throws(() => tree.findKth(100), FenwickError);
+    assert.throws(() => new FenwickTree(0).findKth(1), EmptyTreeError);
   });
 });
 

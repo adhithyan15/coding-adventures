@@ -49,7 +49,7 @@
  *  19. **EOF token** — always present as the last token
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { tokenizeDartmouthBasic, createDartmouthBasicLexer } from "../src/tokenizer.js";
 import type { Token } from "@coding-adventures/lexer";
 
@@ -1191,7 +1191,7 @@ describe("error recovery — unrecognised characters throw LexerError", () => {
      */
     try {
       tokenizeDartmouthBasic("10 LET @ = 1\n");
-      expect.fail("should have thrown");
+      throw new Error("should have thrown");
     } catch (e: unknown) {
       expect((e as Error).message).toContain("@");
     }

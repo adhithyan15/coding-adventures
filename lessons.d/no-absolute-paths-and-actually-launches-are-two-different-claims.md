@@ -1,3 +1,7 @@
+---
+category: Testing & coverage
+---
+
 # "No absolute paths" and "actually launches" are two different claims
 
 Publishing the Qt app needed proof the bundle would work on someone else's

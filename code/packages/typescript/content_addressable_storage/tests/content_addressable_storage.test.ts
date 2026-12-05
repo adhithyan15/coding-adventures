@@ -18,7 +18,7 @@
  * idempotent (re-runnable without manual cleanup).
  */
 
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach } from "@coding-adventures/test-bootstrap";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as os from "node:os";
@@ -37,6 +37,25 @@ import {
 } from "../src/index.js";
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
+
+type AnyCtor<T = unknown> = abstract new (...args: never[]) => T;
+
+function expectInstanceOf<T>(value: unknown, ctor: AnyCtor<T>): void {
+  expect(value instanceof ctor).toBe(true);
+}
+
+function expectThrowsType(fn: () => void, ctor: AnyCtor<Error>): void {
+  let caught: unknown;
+  let threw = false;
+  try {
+    fn();
+  } catch (err) {
+    threw = true;
+    caught = err;
+  }
+  expect(threw).toBe(true);
+  expect(caught instanceof ctor).toBe(true);
+}
 
 /**
  * Create a fresh temporary directory for a test.
@@ -148,8 +167,8 @@ describe("CasError subclasses", () => {
 
   it("CasNotFoundError instanceof chain", () => {
     const err = new CasNotFoundError(key);
-    expect(err).toBeInstanceOf(CasNotFoundError);
-    expect(err).toBeInstanceOf(Error);
+    expectInstanceOf(err, CasNotFoundError);
+    expectInstanceOf(err, Error);
     expect(err.name).toBe("CasNotFoundError");
     expect(err.message).toContain("a9993e");
     expect(err.key.equals(key)).toBe(true);
@@ -157,8 +176,8 @@ describe("CasError subclasses", () => {
 
   it("CasCorruptedError instanceof chain", () => {
     const err = new CasCorruptedError(key);
-    expect(err).toBeInstanceOf(CasCorruptedError);
-    expect(err).toBeInstanceOf(Error);
+    expectInstanceOf(err, CasCorruptedError);
+    expectInstanceOf(err, Error);
     expect(err.name).toBe("CasCorruptedError");
     expect(err.message).toContain("a9993e");
     expect(err.key.equals(key)).toBe(true);
@@ -166,8 +185,8 @@ describe("CasError subclasses", () => {
 
   it("CasAmbiguousPrefixError instanceof chain", () => {
     const err = new CasAmbiguousPrefixError("a3f4");
-    expect(err).toBeInstanceOf(CasAmbiguousPrefixError);
-    expect(err).toBeInstanceOf(Error);
+    expectInstanceOf(err, CasAmbiguousPrefixError);
+    expectInstanceOf(err, Error);
     expect(err.name).toBe("CasAmbiguousPrefixError");
     expect(err.message).toContain("a3f4");
     expect(err.prefix).toBe("a3f4");
@@ -175,16 +194,16 @@ describe("CasError subclasses", () => {
 
   it("CasPrefixNotFoundError instanceof chain", () => {
     const err = new CasPrefixNotFoundError("a3f4");
-    expect(err).toBeInstanceOf(CasPrefixNotFoundError);
-    expect(err).toBeInstanceOf(Error);
+    expectInstanceOf(err, CasPrefixNotFoundError);
+    expectInstanceOf(err, Error);
     expect(err.name).toBe("CasPrefixNotFoundError");
     expect(err.prefix).toBe("a3f4");
   });
 
   it("CasInvalidPrefixError instanceof chain", () => {
     const err = new CasInvalidPrefixError("");
-    expect(err).toBeInstanceOf(CasInvalidPrefixError);
-    expect(err).toBeInstanceOf(Error);
+    expectInstanceOf(err, CasInvalidPrefixError);
+    expectInstanceOf(err, Error);
     expect(err.name).toBe("CasInvalidPrefixError");
     expect(err.prefix).toBe("");
   });
@@ -294,7 +313,7 @@ describe("ContentAddressableStore + MemStore (interface compile-time test)", () 
 
   it("get throws CasNotFoundError for unknown key", () => {
     const unknown = hexToKey("0000000000000000000000000000000000000000");
-    expect(() => cas.get(unknown)).toThrow(CasNotFoundError);
+    expectThrowsType(() => cas.get(unknown), CasNotFoundError);
   });
 
   it("inner() returns the underlying MemStore", () => {
@@ -322,8 +341,10 @@ describe("ContentAddressableStore + MemStore (interface compile-time test)", () 
     // Put something to give the store a non-empty state.
     cas.put(Buffer.from("something"));
     // Request a prefix that definitely doesn't match.
-    expect(() => cas.findByPrefix("0000000000000000000000000000000000000000"))
-      .toThrow(CasPrefixNotFoundError);
+    expectThrowsType(
+      () => cas.findByPrefix("0000000000000000000000000000000000000000"),
+      CasPrefixNotFoundError,
+    );
   });
 
   it("findByPrefix throws CasAmbiguousPrefixError when two objects share a prefix", () => {
@@ -336,15 +357,15 @@ describe("ContentAddressableStore + MemStore (interface compile-time test)", () 
     store.put(key1, Buffer.from("data1"));
     store.put(key2, Buffer.from("data2"));
 
-    expect(() => cas.findByPrefix("001122")).toThrow(CasAmbiguousPrefixError);
+    expectThrowsType(() => cas.findByPrefix("001122"), CasAmbiguousPrefixError);
   });
 
   it("findByPrefix throws CasInvalidPrefixError for empty string", () => {
-    expect(() => cas.findByPrefix("")).toThrow(CasInvalidPrefixError);
+    expectThrowsType(() => cas.findByPrefix(""), CasInvalidPrefixError);
   });
 
   it("findByPrefix throws CasInvalidPrefixError for non-hex chars", () => {
-    expect(() => cas.findByPrefix("a3g4")).toThrow(CasInvalidPrefixError);
+    expectThrowsType(() => cas.findByPrefix("a3g4"), CasInvalidPrefixError);
   });
 
   it("findByPrefix odd-length prefix works (nibble padding)", () => {
@@ -428,7 +449,7 @@ describe("LocalDiskStore", () => {
 
   it("get throws CasNotFoundError for a key that was never stored", () => {
     const key = hexToKey("0000000000000000000000000000000000000000");
-    expect(() => store.get(key)).toThrow(CasNotFoundError);
+    expectThrowsType(() => store.get(key), CasNotFoundError);
   });
 
   // ── exists ───────────────────────────────────────────────────────────────────
@@ -701,7 +722,7 @@ describe("ContentAddressableStore + LocalDiskStore", () => {
 
   it("get throws CasNotFoundError for an unknown key", () => {
     const unknown = hexToKey("0000000000000000000000000000000000000000");
-    expect(() => cas.get(unknown)).toThrow(CasNotFoundError);
+    expectThrowsType(() => cas.get(unknown), CasNotFoundError);
   });
 
   // ── Corrupted file detection ───────────────────────────────────────────────
@@ -715,13 +736,13 @@ describe("ContentAddressableStore + LocalDiskStore", () => {
     fs.writeFileSync(filePath, Buffer.from("tampered!"));
 
     // Now get() should detect the hash mismatch and throw CasCorruptedError.
-    expect(() => cas.get(key)).toThrow(CasCorruptedError);
+    expectThrowsType(() => cas.get(key), CasCorruptedError);
 
     // Verify the error carries the correct key.
     try {
       cas.get(key);
     } catch (err) {
-      expect(err).toBeInstanceOf(CasCorruptedError);
+      expectInstanceOf(err, CasCorruptedError);
       if (err instanceof CasCorruptedError) {
         expect(err.key.equals(key)).toBe(true);
       }
@@ -762,8 +783,10 @@ describe("ContentAddressableStore + LocalDiskStore", () => {
 
   it("findByPrefix throws CasPrefixNotFoundError for no match", () => {
     cas.put(Buffer.from("something"));
-    expect(() => cas.findByPrefix("0000000000000000000000000000000000000000"))
-      .toThrow(CasPrefixNotFoundError);
+    expectThrowsType(
+      () => cas.findByPrefix("0000000000000000000000000000000000000000"),
+      CasPrefixNotFoundError,
+    );
   });
 
   it("findByPrefix throws CasAmbiguousPrefixError when two objects share a prefix", () => {
@@ -777,13 +800,13 @@ describe("ContentAddressableStore + LocalDiskStore", () => {
     diskStore.put(key1, Buffer.from("data1"));
     diskStore.put(key2, Buffer.from("data2"));
 
-    expect(() => cas.findByPrefix("0011")).toThrow(CasAmbiguousPrefixError);
+    expectThrowsType(() => cas.findByPrefix("0011"), CasAmbiguousPrefixError);
 
     // Verify the error carries the prefix string.
     try {
       cas.findByPrefix("0011");
     } catch (err) {
-      expect(err).toBeInstanceOf(CasAmbiguousPrefixError);
+      expectInstanceOf(err, CasAmbiguousPrefixError);
       if (err instanceof CasAmbiguousPrefixError) {
         expect(err.prefix).toBe("0011");
       }
@@ -791,11 +814,11 @@ describe("ContentAddressableStore + LocalDiskStore", () => {
   });
 
   it("findByPrefix throws CasInvalidPrefixError for empty string", () => {
-    expect(() => cas.findByPrefix("")).toThrow(CasInvalidPrefixError);
+    expectThrowsType(() => cas.findByPrefix(""), CasInvalidPrefixError);
   });
 
   it("findByPrefix throws CasInvalidPrefixError for non-hex characters", () => {
-    expect(() => cas.findByPrefix("a3g4")).toThrow(CasInvalidPrefixError);
+    expectThrowsType(() => cas.findByPrefix("a3g4"), CasInvalidPrefixError);
 
     try {
       cas.findByPrefix("a3g4");
@@ -807,14 +830,14 @@ describe("ContentAddressableStore + LocalDiskStore", () => {
   });
 
   it("findByPrefix throws CasInvalidPrefixError for string with spaces", () => {
-    expect(() => cas.findByPrefix("a3 f4")).toThrow(CasInvalidPrefixError);
+    expectThrowsType(() => cas.findByPrefix("a3 f4"), CasInvalidPrefixError);
   });
 
   // ── inner() ───────────────────────────────────────────────────────────────
 
   it("inner() returns the LocalDiskStore with the correct root", () => {
     const inner = cas.inner();
-    expect(inner).toBeInstanceOf(LocalDiskStore);
+    expectInstanceOf(inner, LocalDiskStore);
     expect(inner.root).toBe(tmpDir);
   });
 

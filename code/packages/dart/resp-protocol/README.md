@@ -45,7 +45,7 @@ while (decoder.hasMessage()) { handle(decoder.getMessage()); }
 
 ```bash
 dart pub get
-dart test
+dart run test/resp_protocol_test.dart
 ```
 
 The suite mirrors the sibling battery (exact wire bytes, command arrays,

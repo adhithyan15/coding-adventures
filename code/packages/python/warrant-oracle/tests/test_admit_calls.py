@@ -9,7 +9,7 @@ in the generator's ``tests/admit_calls.rs``; both must say the same thing.
 
 from __future__ import annotations
 
-import pytest
+import _harness as pytest
 
 from coding_adventures_warrant_oracle.corpus_v2 import derive
 from coding_adventures_warrant_oracle.errors import OracleError

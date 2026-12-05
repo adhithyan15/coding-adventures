@@ -1,0 +1,255 @@
+pif 1
+logic 1
+profile native "adl-order\u{20}0.1"
+features
+import sha256:f8df112e5288c86e813d3794b65d3d50554304379071471c2ad7e87c406264c2
+import sha256:e8188bf0336ab191f1f6cdbe670aa471be55630760fd13d6625a928613b295dd
+import sha256:f7cdf84c6aade7723e66d017d7ed32efb7fd0481619b02d8a030aad8f8be8520
+import sha256:683109a417d22ad78d2eb41244db44441d62128cff8c633df2cc304a68748fac
+import sha256:2c49e1c1387167ade71a6ec9a6cc86db38e42124f7ffb0d46da6ef2be52b36ee
+import sha256:0b7f6af17d5289c4b7aacd1c129168268f89d67f60e81e7364efb997ed0c5ab0
+nstr 1 0 "Nat"
+econst 1 1 []
+nstr 2 0 "Bool"
+econst 2 2 []
+nstr 3 2 "true"
+econst 3 3 []
+nstr 4 2 "false"
+econst 4 4 []
+lsucc 1 0
+nstr 5 1 "rec"
+econst 5 5 [1]
+nstr 6 0 "right"
+epi 6 default 6 1 2
+nstr 7 0 "left_index"
+elam 7 default 7 1 6
+elam 8 default 6 1 3
+nstr 8 0 "right_index"
+elam 9 default 8 1 2
+evar 10 1
+evar 11 2
+eapp 12 11 10
+nstr 9 0 "right_ih"
+elam 13 default 9 2 12
+nstr 10 0 "right_predecessor"
+elam 14 default 10 1 13
+eapp 15 5 9
+eapp 16 15 4
+eapp 17 16 14
+nstr 11 0 "left_ih"
+elam 18 default 11 6 17
+nstr 12 0 "left_predecessor"
+elam 19 default 12 1 18
+eapp 20 5 7
+eapp 21 20 8
+eapp 22 21 19
+nstr 13 0 "left"
+epi 23 default 13 1 6
+nstr 14 0 "Adl"
+nstr 15 14 "Nat"
+nstr 16 15 "ble"
+def 16 [] 23 22 @regular 1
+nstr 17 1 "zero"
+econst 24 17 []
+nstr 18 1 "succ"
+econst 25 18 []
+econst 26 16 []
+nstr 19 0 "Eq"
+nstr 20 19 "refl"
+econst 27 20 [1]
+evar 28 0
+eapp 29 26 24
+eapp 30 29 28
+econst 31 19 [1]
+eapp 32 31 2
+eapp 33 32 30
+eapp 34 33 3
+epi 35 default 6 1 34
+eapp 36 27 2
+eapp 37 36 3
+elam 38 default 6 1 37
+nstr 21 15 "ble_zero"
+theorem 21 [] 35 38
+eapp 39 25 28
+eapp 40 26 39
+eapp 41 40 24
+eapp 42 32 41
+eapp 43 42 4
+epi 44 default 13 1 43
+eapp 45 36 4
+elam 46 default 13 1 45
+nstr 22 15 "ble_succ_zero"
+theorem 22 [] 44 46
+eapp 47 25 10
+eapp 48 26 47
+eapp 49 48 39
+eapp 50 26 10
+eapp 51 50 28
+eapp 52 32 49
+eapp 53 52 51
+epi 54 default 6 1 53
+epi 55 default 13 1 54
+eapp 56 36 51
+elam 57 default 6 1 56
+elam 58 default 13 1 57
+nstr 23 15 "ble_succ_succ"
+theorem 23 [] 55 58
+eapp 59 48 28
+elam 60 default 6 1 59
+elam 61 default 13 1 60
+nstr 24 15 "blt"
+def 24 [] 23 61 @regular 1
+econst 62 24 []
+eapp 63 62 10
+eapp 64 63 28
+eapp 65 32 64
+eapp 66 65 59
+epi 67 default 6 1 66
+epi 68 default 13 1 67
+eapp 69 36 59
+elam 70 default 6 1 69
+elam 71 default 13 1 70
+nstr 25 15 "blt_eq_ble_succ"
+theorem 25 [] 68 71
+eapp 72 62 28
+eapp 73 72 24
+eapp 74 32 73
+eapp 75 74 4
+epi 76 default 13 1 75
+nstr 26 15 "blt_zero"
+theorem 26 [] 76 46
+eapp 77 63 39
+eapp 78 32 77
+eapp 79 78 51
+epi 80 default 6 1 79
+epi 81 default 13 1 80
+nstr 27 15 "blt_succ"
+theorem 27 [] 81 58
+nstr 28 0 "Int"
+econst 82 28 []
+nstr 29 28 "rec"
+econst 83 29 [1]
+nstr 30 0 "right_integer"
+elam 84 default 30 82 2
+nstr 31 0 "right_positive"
+elam 85 default 31 1 51
+nstr 32 0 "right_negative"
+elam 86 default 32 1 4
+eapp 87 83 84
+eapp 88 87 85
+eapp 89 88 86
+nstr 33 0 "left_positive"
+elam 90 default 33 1 89
+elam 91 default 31 1 3
+eapp 92 26 28
+eapp 93 92 10
+elam 94 default 32 1 93
+eapp 95 87 91
+eapp 96 95 94
+nstr 34 0 "left_negative"
+elam 97 default 34 1 96
+epi 98 default 6 82 2
+nstr 35 0 "left_integer"
+elam 99 default 35 82 98
+eapp 100 83 99
+eapp 101 100 90
+eapp 102 101 97
+epi 103 default 13 82 98
+nstr 36 14 "Int"
+nstr 37 36 "le"
+def 37 [] 103 102 @regular 1
+nstr 38 28 "ofNat"
+econst 104 38 []
+nstr 39 28 "negSucc"
+econst 105 39 []
+econst 106 37 []
+eapp 107 104 10
+eapp 108 104 28
+eapp 109 106 107
+eapp 110 109 108
+eapp 111 32 110
+eapp 112 111 51
+epi 113 default 6 1 112
+epi 114 default 13 1 113
+nstr 40 36 "le_ofNat_ofNat"
+theorem 40 [] 114 58
+eapp 115 105 28
+eapp 116 109 115
+eapp 117 32 116
+eapp 118 117 4
+epi 119 default 6 1 118
+epi 120 default 13 1 119
+elam 121 default 6 1 45
+elam 122 default 13 1 121
+nstr 41 36 "le_ofNat_negSucc"
+theorem 41 [] 120 122
+eapp 123 105 10
+eapp 124 106 123
+eapp 125 124 108
+eapp 126 32 125
+eapp 127 126 3
+epi 128 default 6 1 127
+epi 129 default 13 1 128
+elam 130 default 13 1 38
+nstr 42 36 "le_negSucc_ofNat"
+theorem 42 [] 129 130
+eapp 131 124 115
+eapp 132 32 131
+eapp 133 132 93
+epi 134 default 6 1 133
+epi 135 default 13 1 134
+eapp 136 36 93
+elam 137 default 6 1 136
+elam 138 default 13 1 137
+nstr 43 36 "le_negSucc_negSucc"
+theorem 43 [] 135 138
+elam 139 default 31 1 64
+eapp 140 87 139
+eapp 141 140 86
+elam 142 default 33 1 141
+eapp 143 72 10
+elam 144 default 32 1 143
+eapp 145 95 144
+elam 146 default 34 1 145
+eapp 147 100 142
+eapp 148 147 146
+nstr 44 36 "lt"
+def 44 [] 103 148 @regular 1
+econst 149 44 []
+eapp 150 149 107
+eapp 151 150 108
+eapp 152 32 151
+eapp 153 152 64
+epi 154 default 6 1 153
+epi 155 default 13 1 154
+eapp 156 36 64
+elam 157 default 6 1 156
+elam 158 default 13 1 157
+nstr 45 36 "lt_ofNat_ofNat"
+theorem 45 [] 155 158
+eapp 159 150 115
+eapp 160 32 159
+eapp 161 160 4
+epi 162 default 6 1 161
+epi 163 default 13 1 162
+nstr 46 36 "lt_ofNat_negSucc"
+theorem 46 [] 163 122
+eapp 164 149 123
+eapp 165 164 108
+eapp 166 32 165
+eapp 167 166 3
+epi 168 default 6 1 167
+epi 169 default 13 1 168
+nstr 47 36 "lt_negSucc_ofNat"
+theorem 47 [] 169 130
+eapp 170 164 115
+eapp 171 32 170
+eapp 172 171 143
+epi 173 default 6 1 172
+epi 174 default 13 1 173
+eapp 175 36 143
+elam 176 default 6 1 175
+elam 177 default 13 1 176
+nstr 48 36 "lt_negSucc_negSucc"
+theorem 48 [] 174 177
+end 244

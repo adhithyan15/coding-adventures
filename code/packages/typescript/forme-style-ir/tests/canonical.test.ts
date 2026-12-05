@@ -3,7 +3,7 @@
  * `canonicalStyleDocument`.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   canonicalStyleDocument, emptyStyleDocument, styleRuleId, sel,
   type StyleDocument,

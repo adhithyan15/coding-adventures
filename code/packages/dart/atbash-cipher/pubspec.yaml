@@ -11,5 +11,6 @@ environment:
 dependencies: {}
 
 dev_dependencies:
+  coding_adventures_test_bootstrap:
+    path: ../test-bootstrap
   coverage: ^1.15.0
-  test: ^1.25.0

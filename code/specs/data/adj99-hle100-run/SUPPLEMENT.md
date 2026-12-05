@@ -39,8 +39,7 @@ the loop, make corrections propagate, kill cascades), not in service of chasing 
 **1. Error budget ≈ 45% reasoning / 55% retrieval.** Of fw-haiku failures: 43 reasoning-only, 52
 CAS-extraction, 5 none. Both prongs of the architecture (better retrieval/translation; program
 execution) have a roughly equal-sized target. The reasoning share is likely *under*counted — some
-"CAS-extraction" flags are the model's own bad arithmetic written *into* a fact (e.g. resistivity
-`s=0.5→1.5`), i.e. a compute error in fact's clothing.
+"CAS-extraction" flags are the model's own bad arithmetic written *into* a fact (a changed constant), i.e. a compute error in fact's clothing.
 
 **2. Provenance-completeness is ~uncorrelated with correctness.** fw-haiku: prov-complete = 2 correct /
 47 wrong; prov-incomplete = 5 / 45. fw-opus: 96/98 prov-complete, still 72% wrong. A fully-cited chain

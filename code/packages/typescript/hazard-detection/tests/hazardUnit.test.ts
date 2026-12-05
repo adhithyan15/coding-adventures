@@ -6,7 +6,7 @@
  * FLUSH > STALL > FORWARD > NONE.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { HazardUnit, pickHighestPriority } from "../src/hazardUnit.js";
 import { HazardAction, HazardResult, PipelineSlot } from "../src/types.js";
 

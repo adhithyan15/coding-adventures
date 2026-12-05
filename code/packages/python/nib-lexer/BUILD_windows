@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../graph -e ../directed-graph -e ../grammar-tools -e ../lexer -e ../state-machine -e .[dev] --quiet
-.venv\Scripts\python -m pytest tests/ -v
+REM # build-tool: deps=python/directed-graph,python/grammar-tools,python/graph,python/lexer,python/state-machine
+set PYTHONPATH=src;..\test-bootstrap\src;..\graph\src;..\directed-graph\src;..\grammar-tools\src;..\lexer\src;..\state-machine\src&& python tests\test_nib_lexer.py

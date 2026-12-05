@@ -1,17 +1,69 @@
 package com.codingadventures.clibuilder;
 
-import org.junit.jupiter.api.Test;
+import static com.codingadventures.testbootstrap.l0.Expect.expect;
 
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.Expect;
+import com.codingadventures.testbootstrap.l0.FailureIds;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+import com.codingadventures.testbootstrap.l0.Verdict;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.*;
+public final class CliBuilderTest {
 
-class CliBuilderTest {
-    @Test
-    void validatesMinimalSpec() throws IOException {
+    private CliBuilderTest() {}
+
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        test(suite, "validatesMinimalSpec", CliBuilderTest::validatesMinimalSpec);
+        test(suite, "parsesCountFlagsAndExplicitFlags", CliBuilderTest::parsesCountFlagsAndExplicitFlags);
+        test(suite, "supportsDefaultWhenPresentForEnumFlags", CliBuilderTest::supportsDefaultWhenPresentForEnumFlags);
+        test(suite, "resolvesVariadicArgumentsWithLastWins", CliBuilderTest::resolvesVariadicArgumentsWithLastWins);
+        test(suite, "returnsHelpAndVersionResults", CliBuilderTest::returnsHelpAndVersionResults);
+        test(suite, "inheritsParentCommandFlagsForNestedCommands", CliBuilderTest::inheritsParentCommandFlagsForNestedCommands);
+        test(suite, "reportsConflictingFlags", CliBuilderTest::reportsConflictingFlags);
+        System.exit(L0Runner.runMain(suite, args));
+    }
+
+    private static void test(Suite suite, String id, Expect.ThrowingRunnable body) {
+        suite.add(
+                id,
+                ctx -> {
+                    try {
+                        body.run();
+                        return Verdict.PASS;
+                    } catch (BootstrapAssertionError e) {
+                        return Verdict.fail(FailureIds.NOT_DEEP_EQUAL, e.getMessage());
+                    } catch (RuntimeException | Error e) {
+                        throw e;
+                    } catch (Throwable t) {
+                        throw new AssertionError(t);
+                    }
+                });
+    }
+
+    private static <T extends Throwable> T expectThrows(Class<T> type, Expect.ThrowingRunnable action) {
+        Throwable caught = null;
+        try {
+            action.run();
+        } catch (Throwable t) {
+            caught = t;
+        }
+        if (caught == null) {
+            throw new BootstrapAssertionError("expected " + type.getName() + ", nothing thrown");
+        }
+        if (!type.isInstance(caught)) {
+            throw new BootstrapAssertionError(
+                    "expected " + type.getName() + ", got " + caught.getClass().getName());
+        }
+        return type.cast(caught);
+    }
+
+    static void validatesMinimalSpec() throws IOException {
         var path = writeSpec("""
                 {
                   "cli_builder_spec_version": "1.0",
@@ -34,12 +86,11 @@ class CliBuilderTest {
                 """);
 
         var result = CliBuilder.validateSpec(path);
-        assertTrue(result.valid());
-        assertEquals(List.of(), result.errors());
+        expect(result.valid()).toBeTrue();
+        expect(result.errors()).toBe(List.of());
     }
 
-    @Test
-    void parsesCountFlagsAndExplicitFlags() throws IOException {
+    static void parsesCountFlagsAndExplicitFlags() throws IOException {
         ParseOutcome outcome = parse("""
                 {
                   "cli_builder_spec_version": "1.0",
@@ -67,15 +118,14 @@ class CliBuilderTest {
                 }
                 """, "myapp", "-vqv");
 
-        assertInstanceOf(ParseResult.class, outcome);
+        expect(outcome).toBeInstanceOf(ParseResult.class);
         ParseResult result = (ParseResult) outcome;
-        assertEquals(2L, result.flags().get("verbose"));
-        assertEquals(Boolean.TRUE, result.flags().get("quiet"));
-        assertEquals(List.of("verbose", "quiet", "verbose"), result.explicitFlags());
+        expect(result.flags().get("verbose")).toBe(2L);
+        expect(result.flags().get("quiet")).toBe(Boolean.TRUE);
+        expect(result.explicitFlags()).toBe(List.of("verbose", "quiet", "verbose"));
     }
 
-    @Test
-    void supportsDefaultWhenPresentForEnumFlags() throws IOException {
+    static void supportsDefaultWhenPresentForEnumFlags() throws IOException {
         ParseOutcome outcome = parse("""
                 {
                   "cli_builder_spec_version": "1.0",
@@ -105,13 +155,13 @@ class CliBuilderTest {
                 }
                 """, "myapp", "--color", "file.txt");
 
-        ParseResult result = assertInstanceOf(ParseResult.class, outcome);
-        assertEquals("always", result.flags().get("color"));
-        assertEquals("file.txt", result.arguments().get("file"));
+        expect(outcome).toBeInstanceOf(ParseResult.class);
+        ParseResult result = (ParseResult) outcome;
+        expect(result.flags().get("color")).toBe("always");
+        expect(result.arguments().get("file")).toBe("file.txt");
     }
 
-    @Test
-    void resolvesVariadicArgumentsWithLastWins() throws IOException {
+    static void resolvesVariadicArgumentsWithLastWins() throws IOException {
         ParseOutcome outcome = parse("""
                 {
                   "cli_builder_spec_version": "1.0",
@@ -140,13 +190,13 @@ class CliBuilderTest {
                 }
                 """, "cp", "a.txt", "b.txt", "/dest");
 
-        ParseResult result = assertInstanceOf(ParseResult.class, outcome);
-        assertEquals(List.of("a.txt", "b.txt"), result.arguments().get("source"));
-        assertEquals("/dest", result.arguments().get("dest"));
+        expect(outcome).toBeInstanceOf(ParseResult.class);
+        ParseResult result = (ParseResult) outcome;
+        expect(result.arguments().get("source")).toBe(List.of("a.txt", "b.txt"));
+        expect(result.arguments().get("dest")).toBe("/dest");
     }
 
-    @Test
-    void returnsHelpAndVersionResults() throws IOException {
+    static void returnsHelpAndVersionResults() throws IOException {
         String spec = """
                 {
                   "cli_builder_spec_version": "1.0",
@@ -169,14 +219,15 @@ class CliBuilderTest {
         ParseOutcome help = parse(spec, "tool", "--help");
         ParseOutcome version = parse(spec, "tool", "--version");
 
-        HelpResult helpResult = assertInstanceOf(HelpResult.class, help);
-        assertTrue(helpResult.text().contains("USAGE"));
-        VersionResult versionResult = assertInstanceOf(VersionResult.class, version);
-        assertEquals("2.0.0", versionResult.version());
+        expect(help).toBeInstanceOf(HelpResult.class);
+        HelpResult helpResult = (HelpResult) help;
+        expect(helpResult.text()).toContain("USAGE");
+        expect(version).toBeInstanceOf(VersionResult.class);
+        VersionResult versionResult = (VersionResult) version;
+        expect(versionResult.version()).toBe("2.0.0");
     }
 
-    @Test
-    void inheritsParentCommandFlagsForNestedCommands() throws IOException {
+    static void inheritsParentCommandFlagsForNestedCommands() throws IOException {
         ParseOutcome outcome = parse("""
                 {
                   "cli_builder_spec_version": "1.0",
@@ -220,15 +271,15 @@ class CliBuilderTest {
                 }
                 """, "git", "remote", "add", "--dry-run", "origin");
 
-        ParseResult result = assertInstanceOf(ParseResult.class, outcome);
-        assertEquals(Boolean.TRUE, result.flags().get("dry-run"));
-        assertEquals("origin", result.arguments().get("name"));
-        assertEquals(List.of("git", "remote", "add"), result.commandPath());
+        expect(outcome).toBeInstanceOf(ParseResult.class);
+        ParseResult result = (ParseResult) outcome;
+        expect(result.flags().get("dry-run")).toBe(Boolean.TRUE);
+        expect(result.arguments().get("name")).toBe("origin");
+        expect(result.commandPath()).toBe(List.of("git", "remote", "add"));
     }
 
-    @Test
-    void reportsConflictingFlags() throws IOException {
-        ParseErrors error = assertThrows(ParseErrors.class, () -> parse("""
+    static void reportsConflictingFlags() throws IOException {
+        ParseErrors error = expectThrows(ParseErrors.class, () -> parse("""
                 {
                   "cli_builder_spec_version": "1.0",
                   "name": "echo",
@@ -256,8 +307,8 @@ class CliBuilderTest {
                 }
                 """, "echo", "-e", "-E"));
 
-        assertEquals(1, error.errors().size());
-        assertEquals("conflicting_flags", error.errors().getFirst().errorType());
+        expect(error.errors().size()).toBe(1);
+        expect(error.errors().getFirst().errorType()).toBe("conflicting_flags");
     }
 
     private static ParseOutcome parse(String specJson, String... argv) throws IOException {

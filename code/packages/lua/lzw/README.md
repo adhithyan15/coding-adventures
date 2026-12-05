@@ -77,10 +77,10 @@ lzw.VERSION           -- "0.1.0"
 ## Running Tests
 
 ```bash
-cd tests && LUA_PATH="../src/?.lua;../src/?/init.lua;;" busted . --verbose --pattern=test_
+cd tests && LUA_PATH="../src/?.lua;../src/?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;;" lua test_lzw.lua
+cd tests && LUA_PATH="../src/?.lua;../src/?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;;" lua test_hostile_headers.lua
 ```
 
 ## Requirements
 
 - Lua >= 5.4 (uses native `|`, `&`, `<<`, `>>` bit operators)
-- [Busted](https://lunarmodules.github.io/busted/) for running tests

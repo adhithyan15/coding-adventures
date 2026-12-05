@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+from functools import partial
 from pathlib import Path
 
-import pytest
+from _harness import raises, wrap_test
+from coding_adventures_test_bootstrap import Suite
 
 from itf import InvalidItfInputError, encode_itf, normalize_itf
 
@@ -47,15 +49,15 @@ def _sha256(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
-@pytest.mark.parametrize("case", CASES, ids=lambda case: str(case["id"]))
-def test_itf_v1_cases(case: dict[str, object]) -> None:
+def _check_itf_v1_case(case: dict[str, object]) -> None:
     data = _input(case)
     expected = case["expected"]
     assert isinstance(expected, dict)
 
     if "error" in expected:
-        with pytest.raises(InvalidItfInputError) as captured:
+        with raises(InvalidItfInputError) as captured:
             normalize_itf(data)
+        assert isinstance(captured.value, InvalidItfInputError)
         assert captured.value.error_id == expected["error"]
         return
 
@@ -73,3 +75,13 @@ def test_itf_v1_cases(case: dict[str, object]) -> None:
         assert len(runs) == expected["run_count"]
         compact_runs = json.dumps(runs, separators=(",", ":"))
         assert _sha256(compact_runs) == expected["run_lengths_sha256"]
+
+
+def register_parametrized(suite: Suite) -> None:
+    """Register all parametrized ITF conformance cases into ``suite``."""
+    for case in CASES:
+        case_id = str(case["id"])
+        suite.add(
+            f"{__name__}/test_itf_v1_cases.{case_id}",
+            wrap_test(partial(_check_itf_v1_case, case)),
+        )

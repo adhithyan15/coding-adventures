@@ -22,7 +22,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import pytest
+from _harness import CaptureFixture
 
 SPEC_FILE = str(Path(__file__).parent.parent / "chmod.json")
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -210,7 +210,7 @@ class TestChmodFile:
         assert result is False
 
     def test_verbose_output(
-        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+        self, tmp_path: Path, capsys: CaptureFixture[str]
     ) -> None:
         """Verbose mode prints the mode change."""
         f = tmp_path / "test.txt"
@@ -222,7 +222,7 @@ class TestChmodFile:
         assert "mode of" in captured.out
 
     def test_changes_only_reports_actual_change(
-        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+        self, tmp_path: Path, capsys: CaptureFixture[str]
     ) -> None:
         """Changes mode only reports when the mode actually changes."""
         f = tmp_path / "test.txt"
@@ -234,7 +234,7 @@ class TestChmodFile:
         assert "mode of" in captured.out
 
     def test_changes_silent_when_no_change(
-        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+        self, tmp_path: Path, capsys: CaptureFixture[str]
     ) -> None:
         """Changes mode is silent when the mode doesn't change."""
         f = tmp_path / "test.txt"
@@ -246,7 +246,7 @@ class TestChmodFile:
         assert captured.out == ""
 
     def test_silent_suppresses_errors(
-        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+        self, tmp_path: Path, capsys: CaptureFixture[str]
     ) -> None:
         """Silent mode suppresses error messages."""
         result = chmod_file(

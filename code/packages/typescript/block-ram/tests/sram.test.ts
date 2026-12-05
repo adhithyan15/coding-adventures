@@ -2,9 +2,12 @@
  * Tests for SRAM cells and arrays.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { SRAMCell, SRAMArray } from "../src/index.js";
 import type { Bit } from "@coding-adventures/logic-gates";
+
+const RangeErrorCtor = RangeError as unknown as new (...args: unknown[]) => Error;
+const TypeErrorCtor = TypeError as unknown as new (...args: unknown[]) => Error;
 
 // === SRAMCell ===
 
@@ -55,13 +58,13 @@ describe("SRAMCell", () => {
 
   it("rejects invalid wordLine", () => {
     const cell = new SRAMCell();
-    expect(() => cell.read(2 as Bit)).toThrow(RangeError);
-    expect(() => cell.write(2 as Bit, 0)).toThrow(RangeError);
+    expect(() => cell.read(2 as Bit)).toThrow(RangeErrorCtor);
+    expect(() => cell.write(2 as Bit, 0)).toThrow(RangeErrorCtor);
   });
 
   it("rejects invalid bitLine", () => {
     const cell = new SRAMCell();
-    expect(() => cell.write(1, 2 as Bit)).toThrow(RangeError);
+    expect(() => cell.write(1, 2 as Bit)).toThrow(RangeErrorCtor);
   });
 });
 
@@ -103,42 +106,42 @@ describe("SRAMArray", () => {
   });
 
   it("rejects rows < 1", () => {
-    expect(() => new SRAMArray(0, 4)).toThrow(RangeError);
+    expect(() => new SRAMArray(0, 4)).toThrow(RangeErrorCtor);
   });
 
   it("rejects cols < 1", () => {
-    expect(() => new SRAMArray(4, 0)).toThrow(RangeError);
+    expect(() => new SRAMArray(4, 0)).toThrow(RangeErrorCtor);
   });
 
   it("rejects out-of-range row on read", () => {
     const arr = new SRAMArray(4, 4);
-    expect(() => arr.read(-1)).toThrow(RangeError);
-    expect(() => arr.read(4)).toThrow(RangeError);
+    expect(() => arr.read(-1)).toThrow(RangeErrorCtor);
+    expect(() => arr.read(4)).toThrow(RangeErrorCtor);
   });
 
   it("rejects out-of-range row on write", () => {
     const arr = new SRAMArray(4, 4);
-    expect(() => arr.write(4, [0, 0, 0, 0])).toThrow(RangeError);
+    expect(() => arr.write(4, [0, 0, 0, 0])).toThrow(RangeErrorCtor);
   });
 
   it("rejects wrong data length on write", () => {
     const arr = new SRAMArray(4, 4);
-    expect(() => arr.write(0, [0, 0, 0])).toThrow(RangeError);
-    expect(() => arr.write(0, [0, 0, 0, 0, 0])).toThrow(RangeError);
+    expect(() => arr.write(0, [0, 0, 0])).toThrow(RangeErrorCtor);
+    expect(() => arr.write(0, [0, 0, 0, 0, 0])).toThrow(RangeErrorCtor);
   });
 
   it("rejects non-array data on write", () => {
     const arr = new SRAMArray(4, 4);
-    expect(() => arr.write(0, "1010" as any)).toThrow(TypeError);
+    expect(() => arr.write(0, "1010" as any)).toThrow(TypeErrorCtor);
   });
 
   it("rejects invalid bit values in data", () => {
     const arr = new SRAMArray(4, 4);
-    expect(() => arr.write(0, [0, 0, 2 as Bit, 0])).toThrow(RangeError);
+    expect(() => arr.write(0, [0, 0, 2 as Bit, 0])).toThrow(RangeErrorCtor);
   });
 
   it("rejects non-integer row", () => {
     const arr = new SRAMArray(4, 4);
-    expect(() => arr.read(1.5)).toThrow(TypeError);
+    expect(() => arr.read(1.5)).toThrow(TypeErrorCtor);
   });
 });

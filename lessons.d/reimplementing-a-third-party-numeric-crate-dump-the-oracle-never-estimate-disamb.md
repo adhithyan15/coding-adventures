@@ -1,3 +1,7 @@
+---
+category: Rust
+---
+
 # Reimplementing a third-party numeric crate: dump the oracle, never estimate; disambiguate the `-p` spec
 
 Context: Phase B of the Engram zero-dep program replaced the third-party `fsrs`

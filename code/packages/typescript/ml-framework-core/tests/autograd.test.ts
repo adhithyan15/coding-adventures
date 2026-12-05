@@ -17,7 +17,8 @@
  *  - onesLike / zerosLike factories
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
+import assert from "node:assert/strict";
 import { Tensor, Function, Identity } from "../src/index.js";
 
 describe("Function.apply — wiring", () => {
@@ -86,7 +87,7 @@ describe("Tensor#backward — sanity", () => {
     const x = new Tensor([1, 2]);
     x.requiresGrad = true;
     const y = Identity.apply(x);
-    expect(() => y.backward(Tensor.ones(3))).toThrow(RangeError);
+    assert.throws(() => y.backward(Tensor.ones(3)), RangeError);
   });
 
   it("returns undefined (void)", () => {

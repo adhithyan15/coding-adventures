@@ -1,3 +1,7 @@
+---
+category: Cross-platform & Windows BUILD_windows
+---
+
 # Prefer PowerShell filtering over nested jq quoting in PowerShell commands
 
 A parity-loop pre-push check embedded a jq expression containing spaces and

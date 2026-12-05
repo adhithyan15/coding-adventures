@@ -1,3 +1,7 @@
+using System.Text;
+using CodingAdventures.TestBootstrap.L0;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
+
 namespace CodingAdventures.TypeCheckerProtocol.Tests;
 
 public sealed record SimpleNode(string Kind, string Value = "");
@@ -38,82 +42,114 @@ public sealed class RuleDrivenTypeChecker : GenericTypeChecker<SimpleNode>
     protected override (int Line, int Column) Locate(object subject) => (7, 9);
 }
 
-public sealed class TypeCheckerProtocolTests
+/// <summary>
+/// Standalone Level 0 TAP v14 test runner for <see cref="CodingAdventures.TypeCheckerProtocol"/>.
+/// Exercises diagnostics, check results, hook dispatch, and kind normalization
+/// without external test framework dependencies.
+/// </summary>
+public static class TypeCheckerProtocolTests
 {
-    [Fact]
-    public void DiagnosticsAreImmutableComparableAndHashable()
+    public static int Main(string[] args)
     {
-        var diagnostic = new TypeErrorDiagnostic("Type mismatch", 3, 7);
+        try
+        {
+            Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        }
+        catch (IOException)
+        {
+            // RunMain reports unusable standard output cleanly.
+        }
 
-        Assert.Equal(new TypeErrorDiagnostic("Type mismatch", 3, 7), diagnostic);
-        Assert.NotEqual(new TypeErrorDiagnostic("Type mismatch", 4, 7), diagnostic);
-        Assert.Contains(diagnostic, new HashSet<TypeErrorDiagnostic> { diagnostic });
-        Assert.Contains("Type mismatch", diagnostic.ToString());
+        return RunMain.Run(BuildSuite(), args);
     }
 
-    [Fact]
-    public void TypeCheckResultReportsOkState()
+    public static Suite BuildSuite()
     {
-        var ok = new TypeCheckResult<TypedNode>(new TypedNode("literal"));
-        var bad = new TypeCheckResult<TypedNode>(
-            new TypedNode("bad", ResolvedType: "error"),
-            [new TypeErrorDiagnostic("bad", 1, 1)]);
+        Suite suite = new();
 
-        Assert.True(ok.Ok);
-        Assert.Empty(ok.Errors);
-        Assert.False(bad.Ok);
-        Assert.Equal("error", bad.TypedAst.ResolvedType);
-    }
+        suite.Add("type-checker-protocol/diagnostics-immutable-comparable-hashable", _ =>
+        {
+            var diagnostic = new TypeErrorDiagnostic("Type mismatch", 3, 7);
 
-    [Fact]
-    public void InterfaceAcceptsDifferentCheckers()
-    {
-        ITypeChecker<SimpleNode, TypedNode> good = new GoodTypeChecker();
-        ITypeChecker<SimpleNode, TypedNode> bad = new BadTypeChecker();
+            Expect(diagnostic).ToBe(new TypeErrorDiagnostic("Type mismatch", 3, 7));
+            Expect(diagnostic).Not.ToBe(new TypeErrorDiagnostic("Type mismatch", 4, 7));
+            Expect(new HashSet<TypeErrorDiagnostic> { diagnostic }.Contains(diagnostic)).ToBeTrue();
+            Expect(diagnostic.ToString()).ToContain("Type mismatch");
+            return Verdict.Pass;
+        });
 
-        Assert.True(good.Check(new SimpleNode("literal")).Ok);
-        var result = bad.Check(new SimpleNode("??"));
-        Assert.False(result.Ok);
-        Assert.Contains("??", result.Errors[0].Message);
-    }
+        suite.Add("type-checker-protocol/result-reports-ok-state", _ =>
+        {
+            var ok = new TypeCheckResult<TypedNode>(new TypedNode("literal"));
+            var bad = new TypeCheckResult<TypedNode>(
+                new TypedNode("bad", ResolvedType: "error"),
+                [new TypeErrorDiagnostic("bad", 1, 1)]);
 
-    [Fact]
-    public void GenericCheckerDispatchesRegisteredHooks()
-    {
-        var checker = new RuleDrivenTypeChecker();
+            Expect(ok.Ok).ToBeTrue();
+            Expect(ok.Errors).ToHaveLength(0);
+            Expect(bad.Ok).ToBeFalse();
+            Expect(bad.TypedAst.ResolvedType).ToBe("error");
+            return Verdict.Pass;
+        });
 
-        var result = checker.Check(new SimpleNode("literal", "before"));
+        suite.Add("type-checker-protocol/interface-accepts-different-checkers", _ =>
+        {
+            ITypeChecker<SimpleNode, TypedNode> good = new GoodTypeChecker();
+            ITypeChecker<SimpleNode, TypedNode> bad = new BadTypeChecker();
 
-        Assert.True(result.Ok);
-        Assert.Equal("literal", result.TypedAst.Kind);
-    }
+            Expect(good.Check(new SimpleNode("literal")).Ok).ToBeTrue();
+            var result = bad.Check(new SimpleNode("??"));
+            Expect(result.Ok).ToBeFalse();
+            Expect(result.Errors[0].Message).ToContain("??");
+            return Verdict.Pass;
+        });
 
-    [Fact]
-    public void GenericCheckerRecordsErrorsWithLocation()
-    {
-        var result = new RuleDrivenTypeChecker().Check(new SimpleNode("broken"));
+        suite.Add("type-checker-protocol/generic-checker-dispatches-hooks", _ =>
+        {
+            var checker = new RuleDrivenTypeChecker();
 
-        Assert.False(result.Ok);
-        Assert.Equal(new TypeErrorDiagnostic("bad node: broken", 7, 9), result.Errors[0]);
-    }
+            var result = checker.Check(new SimpleNode("literal", "before"));
 
-    [Fact]
-    public void DispatchFallsThroughToDefault()
-    {
-        var checker = new RuleDrivenTypeChecker();
+            Expect(result.Ok).ToBeTrue();
+            Expect(result.TypedAst.Kind).ToBe("literal");
+            return Verdict.Pass;
+        });
 
-        var result = checker.Check(new SimpleNode("unknown", "unchanged"));
+        suite.Add("type-checker-protocol/generic-checker-records-errors-with-location", _ =>
+        {
+            var result = new RuleDrivenTypeChecker().Check(new SimpleNode("broken"));
 
-        Assert.True(result.Ok);
-        Assert.Equal("unchanged", result.TypedAst.Value);
-    }
+            Expect(result.Ok).ToBeFalse();
+            Expect(result.Errors[0]).ToBe(new TypeErrorDiagnostic("bad node: broken", 7, 9));
+            return Verdict.Pass;
+        });
 
-    [Theory]
-    [InlineData("expr:add", "expr_add")]
-    [InlineData("  fn decl ", "fn_decl")]
-    [InlineData(null, "")]
-    public void NormalizeKindCollapsesPunctuation(string? input, string expected)
-    {
-        Assert.Equal(expected, GenericTypeChecker<SimpleNode>.NormalizeKind(input));
+        suite.Add("type-checker-protocol/dispatch-falls-through-to-default", _ =>
+        {
+            var checker = new RuleDrivenTypeChecker();
+
+            var result = checker.Check(new SimpleNode("unknown", "unchanged"));
+
+            Expect(result.Ok).ToBeTrue();
+            Expect(result.TypedAst.Value).ToBe("unchanged");
+            return Verdict.Pass;
+        });
+
+        (string Name, string? Input, string Expected)[] normalizeCases =
+        [
+            ("expr-add", "expr:add", "expr_add"),
+            ("fn-decl", "  fn decl ", "fn_decl"),
+            ("null", null, ""),
+        ];
+        foreach (var (name, input, expected) in normalizeCases)
+        {
+            suite.Add($"type-checker-protocol/normalize-kind/{name}", _ =>
+            {
+                Expect(GenericTypeChecker<SimpleNode>.NormalizeKind(input)).ToBe(expected);
+                return Verdict.Pass;
+            });
+        }
+
+        return suite;
     }
 }

@@ -1,3 +1,7 @@
+---
+category: Mosaic compiler pipeline
+---
+
 # An emitter that falls through to a sample value binds host data to a constant
 
 `list<list<text>>` — the shape every table slot uses — hit `_ => fallback` in

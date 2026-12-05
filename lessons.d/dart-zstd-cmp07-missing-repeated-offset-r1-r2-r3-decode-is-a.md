@@ -1,3 +1,7 @@
+---
+category: Testing & coverage
+---
+
 # `dart/zstd` (CMP07): missing Repeated-Offset (R1/R2/R3) decode is a repo-wide `zstd`-port gap, not a Dart-specific bug
 
 **Date:** 2026-08-05

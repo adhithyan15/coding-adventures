@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "socket"
+require "rbconfig"
 require "test_helper"
 
 module CodingAdventures
@@ -90,7 +91,7 @@ module CodingAdventures
         ], uno_r4_wifi["network_interfaces"]
         assert_equal ["serial", "wifi", "bluetooth_le"], uno_r4_wifi["connection_options"].map { |item| item["transport"] }
         assert_equal ["wifi"], uno_r4_wifi["connection_options"].select { |item| item["ota_update"] }.map { |item| item["transport"] }
-        assert_equal({ "rows" => 8, "columns" => 12 }, uno_r4_wifi["led_matrix"])
+        assert_equal({"rows" => 8, "columns" => 12}, uno_r4_wifi["led_matrix"])
         assert_equal [
           {"bus" => 0, "name" => "Wire", "sda_pin" => 18, "scl_pin" => 19, "qwiic" => false, "notes" => "Header I2C bus on A4/SDA and A5/SCL"},
           {"bus" => 1, "name" => "Wire1", "sda_pin" => 27, "scl_pin" => 26, "qwiic" => true, "notes" => "UNO R4 WiFi Qwiic I2C bus"}
@@ -120,7 +121,7 @@ module CodingAdventures
         refute a0["supports_pwm"]
         assert_equal "esp32", esp32["family"]
         assert_equal "board-vm-esp32", esp32["runtime_id"]
-        assert_equal({ "kind" => "gpio", "pin" => 2 }, esp32["onboard_led"])
+        assert_equal({"kind" => "gpio", "pin" => 2}, esp32["onboard_led"])
         assert_nil esp32["led_matrix"]
         assert_includes esp32["capabilities"], "gpio.open"
         assert_includes esp32["capabilities"], "transport.bluetooth_classic"
@@ -130,7 +131,7 @@ module CodingAdventures
         assert_equal [], pico["network_interfaces"]
         assert_equal ["serial"], pico["connection_options"].map { |item| item["transport"] }
         refute_includes pico["capabilities"], "transport.wifi"
-        assert_equal({ "kind" => "wireless_chip_gpio", "pin" => 0 }, pico_w["onboard_led"])
+        assert_equal({"kind" => "wireless_chip_gpio", "pin" => 0}, pico_w["onboard_led"])
         assert_includes pico_w["capabilities"], "transport.wifi"
         assert_includes pico_w["capabilities"], "ota.wifi"
       end
@@ -2798,6 +2799,67 @@ module CodingAdventures
         frames = BoardVM::Native::Session.new.blink_upload_run_frames(7, 12, 13, 250, 250, 4)
         assert_equal 4, frames.length
         assert frames.all? { |frame| frame.is_a?(String) && frame.bytesize.positive? }
+      end
+
+      def test_native_extension_is_loaded_from_the_package_build_directory
+        extension_name = "board_vm_native.#{RbConfig::CONFIG.fetch("DLEXT")}"
+        loaded_path = $LOADED_FEATURES.find { |feature| File.basename(feature) == extension_name }
+        expected_path = File.realpath(File.expand_path("../lib/#{extension_name}", __dir__))
+
+        refute_nil loaded_path
+        assert_equal expected_path, File.realpath(loaded_path)
+      end
+
+      def test_native_session_decodes_independent_valid_small_run_report_vectors
+        session = BoardVM::Native::Session.new
+        zero_wire = ["050102090b030e0701020101010202010101010103fee100"].pack("H*")
+        one_unit_wire = ["050102090b030f0701020101010202010101010201031a8800"].pack("H*")
+
+        zero = session.decode_response(zero_wire)
+        assert_equal "run_report", zero.fetch("kind")
+        assert_equal 0, zero.fetch("payload").fetch("return_count")
+        assert_equal [], zero.fetch("payload").fetch("returns")
+
+        one_unit = session.decode_response(one_unit_wire)
+        assert_equal "run_report", one_unit.fetch("kind")
+        assert_equal 1, one_unit.fetch("payload").fetch("return_count")
+        assert_equal [{"kind" => "unit", "value" => nil}], one_unit.fetch("payload").fetch("returns")
+      end
+
+      def test_native_session_rejects_two_declared_returns_with_one_tag
+        session = BoardVM::Native::Session.new
+        count_two_one_unit = ["050102090b030f07010201010102020101010102020349dd00"].pack("H*")
+
+        error = assert_raises(RuntimeError) { session.decode_response(count_two_one_unit) }
+        assert_includes error.message, "RunReturnCountExceedsPayload"
+      end
+
+      def test_native_session_rejects_eight_declared_returns_with_no_values
+        session = BoardVM::Native::Session.new
+        count_eight_no_values = ["050102090b030e0701020101010202010101010408f66000"].pack("H*")
+
+        error = assert_raises(RuntimeError) { session.decode_response(count_eight_no_values) }
+        assert_includes error.message, "RunReturnCountExceedsPayload"
+      end
+
+      def test_native_session_still_decodes_values_after_admitting_the_count
+        session = BoardVM::Native::Session.new
+        truncated_bool = ["050102090b030f0701020101010202010101010501013b9800"].pack("H*")
+
+        error = assert_raises(RuntimeError) { session.decode_response(truncated_bool) }
+        assert_includes error.message, "Protocol(InputTooShort)"
+        refute_includes error.message, "RunReturnCountExceedsPayload"
+      end
+
+      def test_native_session_checks_frame_crc_before_run_report_count
+        session = BoardVM::Native::Session.new
+        bad_crc = ["050102090b030e0701020101010202010101010408f66000"].pack("H*")
+        crc_byte = bad_crc.bytesize - 2
+        bad_crc.setbyte(crc_byte, bad_crc.getbyte(crc_byte) ^ 0x01)
+
+        error = assert_raises(RuntimeError) { session.decode_response(bad_crc) }
+        assert_includes error.message, "Protocol(BadCrc)"
+        refute_includes error.message, "RunReturnCountExceedsPayload"
       end
 
       def test_eject_blink_writes_a_board_agnostic_artifact

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { TreeSet, fromValues } from "../src/index.js";
 
 describe("TreeSet", () => {
@@ -57,6 +57,46 @@ describe("TreeSet", () => {
     byLength.add("apple");
 
     expect(byLength.toSortedArray()).toEqual(["fig", "apple", "banana"]);
+  });
+
+  it("supports deletion, extrema, iteration, stringification, and edge cases", () => {
+    const empty = new TreeSet<number>();
+    expect(empty.isEmpty()).toBe(true);
+    expect(empty.min()).toBeUndefined();
+    expect(empty.max()).toBeUndefined();
+    expect(empty.first()).toBeUndefined();
+    expect(empty.last()).toBeUndefined();
+    expect(empty.delete(42)).toBe(false);
+    expect(empty.predecessor(10)).toBeUndefined();
+    expect(empty.successor(10)).toBeUndefined();
+    expect(empty.byRank(-1)).toBeUndefined();
+    expect(empty.kthSmallest(0)).toBeUndefined();
+
+    const set = fromValues([4, 2, 6, 8]);
+    expect(set.isEmpty()).toBe(false);
+    expect(set.min()).toBe(2);
+    expect(set.max()).toBe(8);
+    expect(set.first()).toBe(2);
+    expect(set.last()).toBe(8);
+    expect([...set]).toEqual([2, 4, 6, 8]);
+    expect(set.toString()).toBe("TreeSet([2,4,6,8])");
+
+    expect(set.delete(4)).toBe(true);
+    expect(set.discard(6)).toBe(true);
+    expect(set.discard(99)).toBe(false);
+    expect(set.toSortedArray()).toEqual([2, 8]);
+    expect(set.range(10, 2)).toEqual([]);
+
+    const a = fromValues([1, 2, 5]);
+    const b = fromValues([2, 3, 4]);
+    expect(a.union(b).toSortedArray()).toEqual([1, 2, 3, 4, 5]);
+    expect(b.difference(a).toSortedArray()).toEqual([3, 4]);
+    expect(a.symmetricDifference(fromValues([1])).toSortedArray()).toEqual([2, 5]);
+    expect(fromValues([1]).symmetricDifference(a).toSortedArray()).toEqual([2, 5]);
+    expect(a.isSubset(b)).toBe(false);
+    expect(a.isDisjoint(b)).toBe(false);
+    expect(a.equals(fromValues([1, 2]))).toBe(false);
+    expect(a.equals(fromValues([1, 2, 9]))).toBe(false);
   });
 });
 

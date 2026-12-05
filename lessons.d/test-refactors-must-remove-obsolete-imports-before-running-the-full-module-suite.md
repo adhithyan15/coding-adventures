@@ -1,3 +1,7 @@
+---
+category: Testing & coverage
+---
+
 # Test refactors must remove obsolete imports before running the full module suite
 
 category: Go

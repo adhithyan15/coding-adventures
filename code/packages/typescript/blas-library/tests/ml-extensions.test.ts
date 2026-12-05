@@ -5,7 +5,7 @@
  * MlBlasBackend). The GPU backends only implement the core BlasBackend interface.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { Vector, Matrix } from "../src/types.js";
 import { CpuBlas } from "../src/backends/cpu.js";
 

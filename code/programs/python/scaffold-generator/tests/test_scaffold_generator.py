@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import tempfile
 from pathlib import Path
 
-import pytest
-
 # Import the module directly (not as a package)
-import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
+from _harness import MonkeyPatch, raises  # noqa: E402
 from scaffold_generator import (  # noqa: E402
     to_snake_case,
     to_camel_case,
@@ -195,7 +194,7 @@ class TestDependencyResolution:
             f.write("python -m pip install -e ../y -e .[dev] --quiet\n")
         with open(os.path.join(tmp, "y", "BUILD"), "w") as f:
             f.write("python -m pip install -e ../x -e .[dev] --quiet\n")
-        with pytest.raises(ValueError, match="circular"):
+        with raises(ValueError, match="circular"):
             topological_sort(["x", "y"], "python", tmp)
 
 
@@ -213,7 +212,7 @@ class TestRepoRootDetection:
     """
 
     def test_find_repo_root_accepts_a_git_directory(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, tmp_path: Path, monkeypatch: MonkeyPatch
     ) -> None:
         (tmp_path / ".git").mkdir()
         nested = tmp_path / "code" / "packages"
@@ -224,7 +223,7 @@ class TestRepoRootDetection:
         assert os.path.realpath(find_repo_root()) == os.path.realpath(tmp_path)
 
     def test_find_repo_root_accepts_a_git_file(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, tmp_path: Path, monkeypatch: MonkeyPatch
     ) -> None:
         (tmp_path / ".git").write_text(
             "gitdir: /tmp/example-worktree\n", encoding="utf-8"

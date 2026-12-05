@@ -1,3 +1,7 @@
+---
+category: TypeScript / JavaScript
+---
+
 # Splitting a chunk to satisfy a "largest chunk" gate is gaming the metric
 
 The first fix for the bundle failure gave the oversized `curriculum-plans` group

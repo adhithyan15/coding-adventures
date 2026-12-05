@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import pytest
+from _harness import CaptureFixture
 
 # The spec file lives alongside the main script.
 SPEC_FILE = str(Path(__file__).parent.parent / "rev.json")
@@ -170,7 +170,7 @@ class TestReverseLine:
 class TestReadAndReverse:
     """Test the read_and_reverse function with actual files."""
 
-    def test_reverse_file(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_reverse_file(self, tmp_path: Path, capsys: CaptureFixture[str]) -> None:
         sys.path.insert(0, str(Path(__file__).parent.parent))
         from rev_tool import read_and_reverse
 
@@ -181,7 +181,7 @@ class TestReadAndReverse:
         captured = capsys.readouterr()
         assert captured.out == "olleh\ndlrow\n"
 
-    def test_reverse_empty_file(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_reverse_empty_file(self, tmp_path: Path, capsys: CaptureFixture[str]) -> None:
         sys.path.insert(0, str(Path(__file__).parent.parent))
         from rev_tool import read_and_reverse
 

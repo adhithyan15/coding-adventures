@@ -1,5 +1,5 @@
-import { describe, it, expect } from "vitest";
-import { ControlFlow, EventLoop, EventSource, VERSION } from "../src/index";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
+import { ControlFlow, EventLoop, EventSource, VERSION } from "../src/index.js";
 
 // ════════════════════════════════════════════════════════════════════════════
 // Helpers — mock sources

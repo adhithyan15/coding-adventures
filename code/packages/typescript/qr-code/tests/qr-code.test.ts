@@ -13,7 +13,7 @@
  * at the integration level via the test corpus.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   encode,
   encodeAndLayout,
@@ -288,7 +288,7 @@ describe("renderSvg", () => {
   it("returns a string starting with <svg", () => {
     const svg = renderSvg("HELLO WORLD", "M");
     expect(typeof svg).toBe("string");
-    expect(svg.trimStart()).toMatch(/^<svg/);
+    expect(/^<svg/.test(svg.trimStart())).toBe(true);
   });
 
   it("contains a closing </svg> tag", () => {

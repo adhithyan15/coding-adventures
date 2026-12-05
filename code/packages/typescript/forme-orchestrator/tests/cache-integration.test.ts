@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "./test-helpers.js";
 import { makeEntry, memoryCache, type CacheBackend } from "@coding-adventures/forme-cache";
 import { KERNEL_API_VERSION, Kinds, streamOf } from "@coding-adventures/forme-types";
 import { defineStage, silentLogger } from "@coding-adventures/forme-stage";

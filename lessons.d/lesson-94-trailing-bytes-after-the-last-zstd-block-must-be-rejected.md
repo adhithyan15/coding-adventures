@@ -1,3 +1,7 @@
+---
+category: Lua
+---
+
 # Lesson 94 — Trailing bytes after the last ZStd block must be rejected, not silently ignored
 
 **Date:** 2026-04-26

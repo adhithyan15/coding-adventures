@@ -1,3 +1,7 @@
+---
+category: C#
+---
+
 # A read-only collection must not leak its backing array through interfaces
 
 ### The trap

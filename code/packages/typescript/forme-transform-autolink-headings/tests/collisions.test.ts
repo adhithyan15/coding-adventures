@@ -2,7 +2,7 @@
  * collisions.test.ts — deterministic resolution of repeated slugs.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { resolveCollisions } from "../src/index.js";
 
 describe("resolveCollisions — basic numbering", () => {

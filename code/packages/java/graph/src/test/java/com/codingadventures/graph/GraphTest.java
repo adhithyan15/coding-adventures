@@ -1,89 +1,118 @@
 package com.codingadventures.graph;
 
-import org.junit.jupiter.api.Test;
+import static com.codingadventures.testbootstrap.l0.Expect.expect;
+import static com.codingadventures.testbootstrap.l0.Expect.expectThrown;
 
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.Expect;
+import com.codingadventures.testbootstrap.l0.FailureIds;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+import com.codingadventures.testbootstrap.l0.Verdict;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import static org.junit.jupiter.api.Assertions.*;
+public final class GraphTest {
 
-class GraphTest {
+    private GraphTest() {}
 
-    @Test
-    void undirectedEdgesAreSymmetric() {
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        test(suite, "undirectedEdgesAreSymmetric", GraphTest::undirectedEdgesAreSymmetric);
+        test(suite, "traversalsUseSharedHelpers", GraphTest::traversalsUseSharedHelpers);
+        test(suite, "connectedComponentsSplitDisconnectedSubgraphs", GraphTest::connectedComponentsSplitDisconnectedSubgraphs);
+        test(suite, "removingMissingNodeThrows", GraphTest::removingMissingNodeThrows);
+        test(suite, "propertyBagsTrackGraphNodeAndEdgeMetadata", GraphTest::propertyBagsTrackGraphNodeAndEdgeMetadata);
+        System.exit(L0Runner.runMain(suite, args));
+    }
+
+    private static void test(Suite suite, String id, Expect.ThrowingRunnable body) {
+        suite.add(
+                id,
+                ctx -> {
+                    try {
+                        body.run();
+                        return Verdict.PASS;
+                    } catch (BootstrapAssertionError e) {
+                        return Verdict.fail(FailureIds.NOT_DEEP_EQUAL, e.getMessage());
+                    } catch (RuntimeException | Error e) {
+                        throw e;
+                    } catch (Throwable t) {
+                        throw new AssertionError(t);
+                    }
+                });
+    }
+
+    private static void undirectedEdgesAreSymmetric() {
         Graph graph = new Graph();
         graph.addEdge("A", "B", 2.5);
 
-        assertTrue(graph.hasEdge("A", "B"));
-        assertTrue(graph.hasEdge("B", "A"));
-        assertEquals(2.5, graph.edgeWeight("A", "B"));
-        assertEquals(2.5, graph.edgeWeight("B", "A"));
+        expect(graph.hasEdge("A", "B")).toBeTrue();
+        expect(graph.hasEdge("B", "A")).toBeTrue();
+        expect(graph.edgeWeight("A", "B")).toBe(2.5);
+        expect(graph.edgeWeight("B", "A")).toBe(2.5);
     }
 
-    @Test
-    void traversalsUseSharedHelpers() {
+    private static void traversalsUseSharedHelpers() {
         Graph graph = new Graph();
         graph.addEdge("A", "B");
         graph.addEdge("B", "C");
         graph.addEdge("A", "D");
 
-        assertEquals(List.of("A", "B", "D", "C"), graph.breadthFirst("A"));
-        assertEquals(List.of("A", "B", "C", "D"), graph.depthFirst("A"));
+        expect(graph.breadthFirst("A")).toEqual(List.of("A", "B", "D", "C"));
+        expect(graph.depthFirst("A")).toEqual(List.of("A", "B", "C", "D"));
     }
 
-    @Test
-    void connectedComponentsSplitDisconnectedSubgraphs() {
+    private static void connectedComponentsSplitDisconnectedSubgraphs() {
         Graph graph = new Graph();
         graph.addEdge("A", "B");
         graph.addEdge("C", "D");
         graph.addNode("E");
 
         List<Set<String>> components = graph.connectedComponents();
-        assertEquals(3, components.size());
-        assertEquals(Set.of("A", "B"), components.get(0));
-        assertEquals(Set.of("C", "D"), components.get(1));
-        assertEquals(Set.of("E"), components.get(2));
-        assertFalse(graph.isConnected());
+        expect(components.size()).toBe(3);
+        expect(components.get(0)).toBe(Set.of("A", "B"));
+        expect(components.get(1)).toBe(Set.of("C", "D"));
+        expect(components.get(2)).toBe(Set.of("E"));
+        expect(graph.isConnected()).toBeFalse();
     }
 
-    @Test
-    void removingMissingNodeThrows() {
+    private static void removingMissingNodeThrows() {
         Graph graph = new Graph();
-        assertThrows(NodeNotFoundError.class, () -> graph.removeNode("missing"));
+        expectThrown(() -> graph.removeNode("missing")).toThrow(NodeNotFoundError.class);
     }
 
-    @Test
-    void propertyBagsTrackGraphNodeAndEdgeMetadata() {
+    private static void propertyBagsTrackGraphNodeAndEdgeMetadata() {
         Graph graph = new Graph();
 
         graph.setGraphProperty("name", "city-map");
         graph.setGraphProperty("version", 1);
-        assertEquals("city-map", graph.graphProperties().get("name"));
-        assertEquals(1, graph.graphProperties().get("version"));
+        expect(graph.graphProperties().get("name")).toBe("city-map");
+        expect(graph.graphProperties().get("version")).toBe(1);
         graph.removeGraphProperty("version");
-        assertFalse(graph.graphProperties().containsKey("version"));
+        expect(graph.graphProperties().containsKey("version")).toBeFalse();
 
         graph.addNode("A", Map.of("kind", "input"));
         graph.addNode("A", Map.of("trainable", false));
         graph.setNodeProperty("A", "slot", 0);
-        assertEquals("input", graph.nodeProperties("A").get("kind"));
-        assertEquals(false, graph.nodeProperties("A").get("trainable"));
-        assertEquals(0, graph.nodeProperties("A").get("slot"));
+        expect(graph.nodeProperties("A").get("kind")).toBe("input");
+        expect(graph.nodeProperties("A").get("trainable")).toBe(false);
+        expect(graph.nodeProperties("A").get("slot")).toBe(0);
         graph.removeNodeProperty("A", "slot");
-        assertFalse(graph.nodeProperties("A").containsKey("slot"));
+        expect(graph.nodeProperties("A").containsKey("slot")).toBeFalse();
 
         graph.addEdge("A", "B", 2.5, Map.of("role", "distance"));
-        assertEquals("distance", graph.edgeProperties("B", "A").get("role"));
-        assertEquals(2.5, graph.edgeProperties("B", "A").get("weight"));
+        expect(graph.edgeProperties("B", "A").get("role")).toBe("distance");
+        expect(graph.edgeProperties("B", "A").get("weight")).toBe(2.5);
         graph.setEdgeProperty("B", "A", "weight", 7.0);
-        assertEquals(7.0, graph.edgeWeight("A", "B"));
+        expect(graph.edgeWeight("A", "B")).toBe(7.0);
         graph.setEdgeProperty("A", "B", "trainable", true);
         graph.removeEdgeProperty("A", "B", "role");
-        assertEquals(true, graph.edgeProperties("A", "B").get("trainable"));
-        assertFalse(graph.edgeProperties("A", "B").containsKey("role"));
+        expect(graph.edgeProperties("A", "B").get("trainable")).toBe(true);
+        expect(graph.edgeProperties("A", "B").containsKey("role")).toBeFalse();
 
         graph.removeEdge("A", "B");
-        assertThrows(EdgeNotFoundError.class, () -> graph.edgeProperties("A", "B"));
+        expectThrown(() -> graph.edgeProperties("A", "B")).toThrow(EdgeNotFoundError.class);
     }
 }

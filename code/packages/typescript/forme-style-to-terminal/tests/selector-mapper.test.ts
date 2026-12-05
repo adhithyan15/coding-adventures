@@ -2,7 +2,7 @@
  * selector-mapper.test.ts — selectorDescription (informational comments).
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { sel } from "@coding-adventures/forme-style-ir";
 import { selectorDescription } from "../src/index.js";
 

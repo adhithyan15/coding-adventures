@@ -2,7 +2,7 @@
  * token-resolver.test.ts — TokenRef walker + prototype-pollution guards.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import type { TokenSet } from "@coding-adventures/forme-style-ir";
 import {
   resolveRef, resolveColor, resolveLength, resolveShadow,

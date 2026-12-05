@@ -6,10 +6,19 @@ import hashlib
 import json
 import math
 import os
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, cast
 
-import pytest
+from coding_adventures_test_bootstrap import (
+    PASS,
+    Ctx,
+    HarnessVerdict,
+    Suite,
+    expect,
+    run_main,
+)
 from jsonschema import Draft202012Validator  # type: ignore[import-untyped]
 from paint_instructions import PaintRectInstruction, PaintScene
 
@@ -319,14 +328,38 @@ def _execute(case: dict[str, Any]) -> object:
     raise AssertionError(operation)
 
 
-@pytest.mark.parametrize("case", _DOCUMENT["cases"], ids=lambda case: case["id"])
-def test_language_neutral_corpus(case: dict[str, Any]) -> None:
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _body(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _body
+
+
+@contextmanager
+def _patch_attr(target: object, name: str, replacement: object) -> Iterator[None]:
+    original = getattr(target, name)
+    setattr(target, name, replacement)
+    try:
+        yield
+    finally:
+        setattr(target, name, original)
+
+
+def _check_language_neutral_case(case: dict[str, Any]) -> None:
     expected = case["expected"]
     if "error" in expected:
-        with pytest.raises(Barcode1DError) as caught:
+        try:
             _execute(case)
-        assert caught.value.error_id == expected["error"]
-        return
+        except Barcode1DError as caught:
+            assert caught.error_id == expected["error"]
+            return
+        raise AssertionError(
+            f"expected Barcode1DError({expected['error']!r}) for case {case['id']}"
+        )
     actual = _execute(case)
     if "runs" in expected:
         runs = cast(list[Barcode1DRun], actual)
@@ -364,63 +397,65 @@ def test_corpus_operation_counts() -> None:
     }
 
 
-@pytest.mark.parametrize(
-    "encoded",
-    [
-        b'{"duplicate":1,"duplicate":2}',
-        b"[" * 9 + b"0" + b"]" * 9,
-        b"\xff",
-        _RAW.replace(b'"layout-v1-binary-basic"', b'"\\ud800"', 1),
-        b"[]",
-        b"{}",
-    ],
-    ids=["duplicate", "depth", "utf8", "scalar", "root-type", "schema"],
+_HOSTILE_DOCUMENTS: tuple[tuple[str, bytes], ...] = (
+    ("duplicate", b'{"duplicate":1,"duplicate":2}'),
+    ("depth", b"[" * 9 + b"0" + b"]" * 9),
+    ("utf8", b"\xff"),
+    ("scalar", _RAW.replace(b'"layout-v1-binary-basic"', b'"\\ud800"', 1)),
+    ("root-type", b"[]"),
+    ("schema", b"{}"),
 )
-def test_bounded_loader_rejects_hostile_documents(encoded: bytes) -> None:
-    with pytest.raises(FixtureLoadError):
-        _load_document(_SCHEMA_RAW, encoded)
+
+
+def _check_hostile_document(encoded: bytes) -> None:
+    expect(lambda: _load_document(_SCHEMA_RAW, encoded)).to_raise(FixtureLoadError)
 
 
 def test_repeat_forms_are_bounded_before_materialization() -> None:
-    with pytest.raises(FixtureLoadError):
-        _pattern({"repeat": {"token": "1", "count": 65_570}})
-    with pytest.raises(FixtureLoadError):
-        _runs({"repeatRuns": {"count": 40_981}})
-    with pytest.raises(FixtureLoadError):
-        _symbols({"repeatSymbols": {"count": 40_981}})
+    expect(lambda: _pattern({"repeat": {"token": "1", "count": 65_570}})).to_raise(
+        FixtureLoadError
+    )
+    expect(lambda: _runs({"repeatRuns": {"count": 40_981}})).to_raise(
+        FixtureLoadError
+    )
+    expect(lambda: _symbols({"repeatSymbols": {"count": 40_981}})).to_raise(
+        FixtureLoadError
+    )
 
 
 def _native_probe(*_args: object, **_kwargs: object) -> None:
     raise AssertionError("native paint resolver reached")
 
 
-def test_text_value_fails_before_native_resolution(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(implementation, "paint_rect", _native_probe)
-    monkeypatch.setattr(implementation, "paint_scene", _native_probe)
-    with pytest.raises(Barcode1DError, match="human-readable-text-unsupported"):
-        project_barcode_1d_scene_v1(
-            [Barcode1DRun("bar", 0, "A", 0)],
-            0,
-            Barcode1DV1Options(human_readable_text="123"),
-        )
+def test_text_value_fails_before_native_resolution() -> None:
+    with (
+        _patch_attr(implementation, "paint_rect", _native_probe),
+        _patch_attr(implementation, "paint_scene", _native_probe),
+    ):
+        expect(
+            lambda: project_barcode_1d_scene_v1(
+                [Barcode1DRun("bar", 0, "A", 0)],
+                0,
+                Barcode1DV1Options(human_readable_text="123"),
+            )
+        ).to_raise(Barcode1DError, "human-readable-text-unsupported")
 
 
-def test_text_enabled_fails_before_native_resolution(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(implementation, "paint_rect", _native_probe)
-    monkeypatch.setattr(implementation, "paint_scene", _native_probe)
+def test_text_enabled_fails_before_native_resolution() -> None:
     config = Barcode1DV1RenderConfig(
         module_width=0, include_human_readable_text=True
     )
-    with pytest.raises(Barcode1DError, match="human-readable-text-unsupported"):
-        project_barcode_1d_scene_v1(
-            [Barcode1DRun("bar", 0, "A", 0)],
-            0,
-            Barcode1DV1Options(render_config=config),
-        )
+    with (
+        _patch_attr(implementation, "paint_rect", _native_probe),
+        _patch_attr(implementation, "paint_scene", _native_probe),
+    ):
+        expect(
+            lambda: project_barcode_1d_scene_v1(
+                [Barcode1DRun("bar", 0, "A", 0)],
+                0,
+                Barcode1DV1Options(render_config=config),
+            )
+        ).to_raise(Barcode1DError, "human-readable-text-unsupported")
 
 
 def test_outputs_are_fresh_and_do_not_alias_inputs() -> None:
@@ -436,3 +471,34 @@ def test_outputs_are_fresh_and_do_not_alias_inputs() -> None:
     )
     assert second.metadata["caller"] == "value"
     assert second.instructions[0].metadata["sourceLabel"] == "A"
+
+
+def register_tests(suite: Suite, prefix: str = "conformance") -> None:
+    """Register all 56 corpus cases and loader/authority tests on ``suite``."""
+    for case in _DOCUMENT["cases"]:
+        case_id = str(case["id"])
+        suite.add(
+            f"{prefix}/corpus/{case_id}",
+            _wrap(lambda c=case: _check_language_neutral_case(c)),
+        )
+
+    for doc_id, encoded in _HOSTILE_DOCUMENTS:
+        suite.add(
+            f"{prefix}/hostile_document/{doc_id}",
+            _wrap(lambda raw=encoded: _check_hostile_document(raw)),
+        )
+
+    for fn in (
+        test_corpus_operation_counts,
+        test_repeat_forms_are_bounded_before_materialization,
+        test_text_value_fails_before_native_resolution,
+        test_text_enabled_fails_before_native_resolution,
+        test_outputs_are_fresh_and_do_not_alias_inputs,
+    ):
+        suite.add(f"{prefix}/{fn.__name__}", _wrap(fn))
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

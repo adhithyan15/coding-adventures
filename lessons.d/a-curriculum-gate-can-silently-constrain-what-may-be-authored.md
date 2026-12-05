@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # A curriculum gate can silently constrain what may be authored
 
 Chasing "600 headwords at or below A1", ten fully-verified verb candidates were dropped —

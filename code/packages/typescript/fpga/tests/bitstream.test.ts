@@ -2,7 +2,7 @@
  * Tests for Bitstream.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { Bitstream } from "../src/index.js";
 
 describe("Bitstream", () => {

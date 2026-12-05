@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 
-import pytest
+from _harness import approx
 
 from jit_core.cache import JITCache, JITCacheEntry
 from jit_core.cir import CIRInstr
@@ -49,13 +49,13 @@ class TestJITCacheEntry:
         e = _entry()
         e.exec_count = 10
         e.deopt_count = 2
-        assert e.deopt_rate == pytest.approx(0.2)
+        assert e.deopt_rate == approx(0.2)
 
     def test_deopt_rate_one_hundred_percent(self):
         e = _entry()
         e.exec_count = 5
         e.deopt_count = 5
-        assert e.deopt_rate == pytest.approx(1.0)
+        assert e.deopt_rate == approx(1.0)
 
     def test_as_stats_keys(self):
         e = _entry(fn_name="add", binary=b"x" * 8, param_count=2, compilation_time_ns=500)
@@ -68,7 +68,7 @@ class TestJITCacheEntry:
         assert stats["binary_size"] == 8
         assert stats["exec_count"] == 3
         assert stats["deopt_count"] == 1
-        assert stats["deopt_rate"] == pytest.approx(1 / 3)
+        assert stats["deopt_rate"] == approx(1 / 3)
         assert stats["compilation_time_ns"] == 500
 
     def test_as_stats_ir_size(self):

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
+from _bootstrap_helpers import raises
 from symbolic_ir import IRInteger, IRSymbol
 
 from cas_matrix import (
@@ -76,7 +76,7 @@ def test_add_matrices_shape() -> None:
 def test_add_shape_mismatch() -> None:
     A = matrix([Is(1, 2)])
     B = matrix([Is(1)])
-    with pytest.raises(MatrixError):
+    with raises(MatrixError):
         add_matrices(A, B)
 
 
@@ -109,7 +109,7 @@ def test_dot_shape_check() -> None:
 def test_dot_mismatch_raises() -> None:
     A = matrix([Is(1, 2)])  # 1x2
     B = matrix([Is(3, 4)])  # 1x2 — incompatible
-    with pytest.raises(MatrixError):
+    with raises(MatrixError):
         dot(A, B)
 
 
@@ -133,7 +133,7 @@ def test_trace_square() -> None:
 
 def test_trace_non_square_raises() -> None:
     M = matrix([Is(1, 2, 3)])
-    with pytest.raises(MatrixError):
+    with raises(MatrixError):
         trace(M)
 
 

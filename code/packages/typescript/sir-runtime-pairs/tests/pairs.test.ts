@@ -1,9 +1,22 @@
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach } from "@coding-adventures/test-bootstrap";
 import { Pair, cons, car, cdr, isPair, setDisplay, type Val } from "../src/index.js";
 
 // The default element renderer, so tests that swap it via setDisplay can put
 // it back and leave the module in its pristine state for the next test.
 const defaultDisplay = (v: Val): string => String(v);
+
+function expectThrowsInstance<T extends Error>(
+  fn: () => unknown,
+  ctor: abstract new (...args: never[]) => T,
+): void {
+  let caught: unknown;
+  try {
+    fn();
+  } catch (err) {
+    caught = err;
+  }
+  expect(caught instanceof ctor).toBe(true);
+}
 
 afterEach(() => {
   setDisplay(defaultDisplay);
@@ -29,12 +42,12 @@ describe("cons / car / cdr", () => {
   });
 
   it("car throws a TypeError on a non-pair", () => {
-    expect(() => car(42)).toThrow(TypeError);
+    expectThrowsInstance(() => car(42), TypeError);
     expect(() => car(42)).toThrow("car on non-pair");
   });
 
   it("cdr throws a TypeError on a non-pair", () => {
-    expect(() => cdr(null)).toThrow(TypeError);
+    expectThrowsInstance(() => cdr(null), TypeError);
     expect(() => cdr(null)).toThrow("cdr on non-pair");
   });
 });

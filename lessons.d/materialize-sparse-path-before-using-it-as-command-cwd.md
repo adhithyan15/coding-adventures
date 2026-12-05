@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # Materialize sparse path before using it as command cwd
 
 A command cannot start in a directory omitted by sparse checkout, even when

@@ -39,9 +39,8 @@ from __future__ import annotations
 
 import sqlite3
 
-import pytest
-
 import mini_sqlite
+from _harness import raises
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -111,7 +110,7 @@ class TestPlainUpdateUnchanged:
         mc, rc = _setup(
             "CREATE TABLE t (id INT UNIQUE); INSERT INTO t VALUES (1); INSERT INTO t VALUES (2)"
         )
-        with pytest.raises(mini_sqlite.IntegrityError):
+        with raises(mini_sqlite.IntegrityError):
             mc.execute("UPDATE t SET id = 1 WHERE id = 2")
 
 
@@ -274,7 +273,7 @@ class TestUpdateOrAbort:
         mc, _ = _setup(
             "CREATE TABLE t (id INT UNIQUE); INSERT INTO t VALUES (1); INSERT INTO t VALUES (2)"
         )
-        with pytest.raises(mini_sqlite.IntegrityError):
+        with raises(mini_sqlite.IntegrityError):
             mc.execute("UPDATE OR ABORT t SET id = 1 WHERE id = 2")
 
     def test_abort_succeeds_when_no_violation(self) -> None:
@@ -297,7 +296,7 @@ class TestUpdateOrFail:
         mc, _ = _setup(
             "CREATE TABLE t (id INT UNIQUE); INSERT INTO t VALUES (1); INSERT INTO t VALUES (2)"
         )
-        with pytest.raises(mini_sqlite.IntegrityError):
+        with raises(mini_sqlite.IntegrityError):
             mc.execute("UPDATE OR FAIL t SET id = 1 WHERE id = 2")
 
     def test_fail_succeeds_when_no_violation(self) -> None:
@@ -320,7 +319,7 @@ class TestUpdateOrRollback:
         mc, _ = _setup(
             "CREATE TABLE t (id INT UNIQUE); INSERT INTO t VALUES (1); INSERT INTO t VALUES (2)"
         )
-        with pytest.raises(mini_sqlite.IntegrityError):
+        with raises(mini_sqlite.IntegrityError):
             mc.execute("UPDATE OR ROLLBACK t SET id = 1 WHERE id = 2")
 
     def test_rollback_succeeds_when_no_violation(self) -> None:

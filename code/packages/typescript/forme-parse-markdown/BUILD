@@ -11,4 +11,6 @@ cd ../document-ast-to-html && npm ci --silent
 cd ../directed-graph && npm ci --silent
 cd ../state-machine && npm ci --silent
 cd ../gfm-parser && npm ci --silent
-npm ci --silent && npm run build && npx vitest run --coverage
+npm ci --silent
+npm run build
+npm test

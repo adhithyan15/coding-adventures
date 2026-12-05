@@ -1,3 +1,7 @@
+---
+category: Testing & coverage
+---
+
 # A blanket `--testTimeout` override during local verification hides timeout failures
 
 **Context:** `human-language-data`, PR #10043 (second core-verb tranche, +24 lessons).

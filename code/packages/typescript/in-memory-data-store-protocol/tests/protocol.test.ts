@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { array, bulkString, simpleString } from "@coding-adventures/resp-protocol";
 import {
   commandFromResp,

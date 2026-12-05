@@ -1,3 +1,7 @@
+---
+category: TypeScript / JavaScript
+---
+
 # Copy mutable byte views at typed validation boundaries
 
 The lower-level TypeScript DER framing package intentionally exposes zero-copy

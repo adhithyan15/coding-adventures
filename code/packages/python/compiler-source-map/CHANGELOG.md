@@ -1,5 +1,9 @@
 # Changelog — compiler-source-map (Python)
 
+## [Unreleased]
+
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_compiler_source_map.py`).
+
 ## [0.1.0] — 2026-04-12
 
 ### Added

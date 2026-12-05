@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # Run repository scripts from repository-root workdirs
 
 Running `code/scripts/lessons.py` from a package working directory prepended the

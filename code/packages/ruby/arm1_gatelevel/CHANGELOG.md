@@ -2,6 +2,12 @@
 
 All notable changes to this package will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+
+- Port test suite from `minitest` / `rake` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`test/test_arm1_gatelevel.rb`) and add `BUILD_windows`.
+
 ## [0.1.0] - 2026-03-23
 
 ### Added

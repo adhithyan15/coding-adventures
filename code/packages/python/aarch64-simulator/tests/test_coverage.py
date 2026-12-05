@@ -1,5 +1,8 @@
 """Edge-case and coverage tests for the AArch64 simulator."""
 
+from coding_adventures_test_bootstrap import Suite, expect, run_main
+from conftest import register_module_tests
+
 from aarch64_simulator import (
     COND_NE,
     HALT,
@@ -281,9 +284,7 @@ def test_decode_bitmask_undefined_raises():
       combined = (~63 & 0x3F) | (0 << 6) = 0 | 0 = 0
       len_ = 0.bit_length() - 1 = 0 - 1 = -1 ≤ 0 → UNDEFINED
     """
-    import pytest
-    with pytest.raises(ValueError):
-        _decode_bitmask(0, 0, 63)
+    expect(lambda: _decode_bitmask(0, 0, 63)).to_raise(ValueError)
 
 
 # ── Bit-manipulation helper tests ─────────────────────────────────────────────
@@ -608,3 +609,14 @@ def test_load_oversized_program_truncated():
     s = sim.get_state()
     assert s.memory[0] == 0xAB
     assert s.memory[MEM_SIZE - 1] == 0xAB
+
+
+def register_tests(suite: Suite, prefix: str = "coverage") -> None:
+    """Register all coverage tests on ``suite``."""
+    register_module_tests(suite, prefix, globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

@@ -1,112 +1,176 @@
 using System.Buffers.Binary;
 using System.Text;
 using CodingAdventures.Lzss;
+using CodingAdventures.TestBootstrap.L0;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
 
 namespace CodingAdventures.Lzss.Tests;
 
-public sealed class LzssTests
+public static class LzssTests
 {
     private static byte[] EncodeText(string value) => Encoding.UTF8.GetBytes(value);
 
-    [Fact]
-    public void EmptyInput_ProducesNoTokens()
+    private static void ExpectSequenceEqual<T>(IReadOnlyList<T> actual, IReadOnlyList<T> expected)
     {
-        Assert.Empty(Lzss.Encode([]));
-    }
-
-    [Fact]
-    public void SingleByte_ProducesLiteral()
-    {
-        Assert.Equal([new LzssLiteral((byte)'A')], Lzss.Encode(EncodeText("A")));
-    }
-
-    [Fact]
-    public void Aabcbbabc_MatchesSpecVectorTail()
-    {
-        var tokens = Lzss.Encode(EncodeText("AABCBBABC"));
-        Assert.Equal(7, tokens.Count);
-        Assert.Equal(new LzssMatch(5, 3), tokens[^1]);
-    }
-
-    [Fact]
-    public void Ababab_UsesMatchToken()
-    {
-        Assert.Equal(
-            [new LzssLiteral((byte)'A'), new LzssLiteral((byte)'B'), new LzssMatch(2, 4)],
-            Lzss.Encode(EncodeText("ABABAB")));
-    }
-
-    [Fact]
-    public void AllSameBytes_UseSelfReferentialMatch()
-    {
-        Assert.Equal(
-            [new LzssLiteral((byte)'A'), new LzssMatch(1, 6)],
-            Lzss.Encode(EncodeText("AAAAAAA")));
-    }
-
-    [Fact]
-    public void Decode_HandlesOverlappingMatches()
-    {
-        var output = Lzss.Decode([new LzssLiteral((byte)'A'), new LzssMatch(1, 6)], 7);
-        Assert.Equal(EncodeText("AAAAAAA"), output);
-    }
-
-    [Theory]
-    [InlineData("")]
-    [InlineData("A")]
-    [InlineData("ABCDE")]
-    [InlineData("AAAAAAA")]
-    [InlineData("ABABAB")]
-    [InlineData("AABCBBABC")]
-    [InlineData("hello world")]
-    public void CompressAndDecompress_RoundTripAsciiInputs(string value)
-    {
-        var data = EncodeText(value);
-        Assert.Equal(data, Lzss.Decompress(Lzss.Compress(data)));
-    }
-
-    [Fact]
-    public void BinaryAndRepeatedData_RoundTrip()
-    {
-        var data = new byte[300];
-        for (var index = 0; index < data.Length; index++)
+        Expect(actual.Count).ToBe(expected.Count);
+        for (var i = 0; i < expected.Count; i++)
         {
-            data[index] = (byte)(index % 3);
+            Expect(actual[i]).ToBe(expected[i]);
+        }
+    }
+
+    private static TException ExpectThrows<TException>(Action action)
+        where TException : Exception
+    {
+        try
+        {
+            action();
+        }
+        catch (TException ex)
+        {
+            return ex;
+        }
+        catch (Exception ex)
+        {
+            throw new AssertionFailedException(
+                $"expected exception {typeof(TException).Name}, got {ex.GetType().Name}",
+                ex.GetType(),
+                typeof(TException),
+                L0FailureIds.WrongError);
         }
 
-        Assert.Equal(data, Lzss.Decompress(Lzss.Compress(data)));
+        throw new AssertionFailedException(
+            $"expected exception {typeof(TException).Name}, none thrown",
+            null,
+            typeof(TException),
+            L0FailureIds.NoError);
     }
 
-    [Fact]
-    public void SerialiseAndDeserialise_AreSymmetric()
+    public static void Register(Suite suite)
     {
-        var tokens = new List<LzssToken>
+        suite.Add("LzssTests/EmptyInput_ProducesNoTokens", _ =>
         {
-            new LzssLiteral((byte)'A'),
-            new LzssLiteral((byte)'B'),
-            new LzssMatch(2, 4)
-        };
+            Expect(Lzss.Encode([])).ToHaveLength(0);
+            return Verdict.Pass;
+        });
 
-        var bytes = Lzss.SerialiseTokens(tokens, 6);
-        var (recovered, originalLength) = Lzss.DeserialiseTokens(bytes);
+        suite.Add("LzssTests/SingleByte_ProducesLiteral", _ =>
+        {
+            ExpectSequenceEqual(Lzss.Encode(EncodeText("A")), [new LzssLiteral((byte)'A')]);
+            return Verdict.Pass;
+        });
 
-        Assert.Equal(6, originalLength);
-        Assert.Equal(tokens, recovered);
+        suite.Add("LzssTests/Aabcbbabc_MatchesSpecVectorTail", _ =>
+        {
+            var tokens = Lzss.Encode(EncodeText("AABCBBABC"));
+            Expect(tokens.Count).ToBe(7);
+            Expect(tokens[^1]).ToBe(new LzssMatch(5, 3));
+            return Verdict.Pass;
+        });
+
+        suite.Add("LzssTests/Ababab_UsesMatchToken", _ =>
+        {
+            ExpectSequenceEqual(
+                Lzss.Encode(EncodeText("ABABAB")),
+                [new LzssLiteral((byte)'A'), new LzssLiteral((byte)'B'), new LzssMatch(2, 4)]);
+            return Verdict.Pass;
+        });
+
+        suite.Add("LzssTests/AllSameBytes_UseSelfReferentialMatch", _ =>
+        {
+            ExpectSequenceEqual(
+                Lzss.Encode(EncodeText("AAAAAAA")),
+                [new LzssLiteral((byte)'A'), new LzssMatch(1, 6)]);
+            return Verdict.Pass;
+        });
+
+        suite.Add("LzssTests/Decode_HandlesOverlappingMatches", _ =>
+        {
+            var output = Lzss.Decode([new LzssLiteral((byte)'A'), new LzssMatch(1, 6)], 7);
+            Expect(output).ToEqual(EncodeText("AAAAAAA"));
+            return Verdict.Pass;
+        });
+
+        (string Id, string Value)[] roundTripCases =
+        [
+            ("empty", string.Empty),
+            ("A", "A"),
+            ("ABCDE", "ABCDE"),
+            ("AAAAAAA", "AAAAAAA"),
+            ("ABABAB", "ABABAB"),
+            ("AABCBBABC", "AABCBBABC"),
+            ("hello-world", "hello world")
+        ];
+        foreach (var (id, value) in roundTripCases)
+        {
+            suite.Add($"LzssTests/CompressAndDecompress_RoundTripAsciiInputs/{id}", _ =>
+            {
+                var data = EncodeText(value);
+                Expect(Lzss.Decompress(Lzss.Compress(data))).ToEqual(data);
+                return Verdict.Pass;
+            });
+        }
+
+        suite.Add("LzssTests/BinaryAndRepeatedData_RoundTrip", _ =>
+        {
+            var data = new byte[300];
+            for (var index = 0; index < data.Length; index++)
+            {
+                data[index] = (byte)(index % 3);
+            }
+
+            Expect(Lzss.Decompress(Lzss.Compress(data))).ToEqual(data);
+            return Verdict.Pass;
+        });
+
+        suite.Add("LzssTests/SerialiseAndDeserialise_AreSymmetric", _ =>
+        {
+            var tokens = new List<LzssToken>
+            {
+                new LzssLiteral((byte)'A'),
+                new LzssLiteral((byte)'B'),
+                new LzssMatch(2, 4)
+            };
+
+            var bytes = Lzss.SerialiseTokens(tokens, 6);
+            var (recovered, originalLength) = Lzss.DeserialiseTokens(bytes);
+
+            Expect(originalLength).ToBe(6);
+            ExpectSequenceEqual(recovered, tokens);
+            return Verdict.Pass;
+        });
+
+        suite.Add("LzssTests/Deserialise_CapsCraftedLargeBlockCount", _ =>
+        {
+            var bad = new byte[16];
+            BinaryPrimitives.WriteUInt32BigEndian(bad.AsSpan(4, 4), 0x40000000);
+            var output = Lzss.Decompress(bad);
+            Expect(output).ToNotBeNull();
+            return Verdict.Pass;
+        });
+
+        suite.Add("LzssTests/Decode_RejectsOffsetsBeforeOutputBuffer", _ =>
+        {
+            var error = ExpectThrows<InvalidOperationException>(() => Lzss.Decode([new LzssMatch(4, 1)]));
+            Expect(error.Message).ToContain("before the output buffer");
+            return Verdict.Pass;
+        });
     }
 
-    [Fact]
-    public void Deserialise_CapsCraftedLargeBlockCount()
+    public static int Main(string[] args)
     {
-        var bad = new byte[16];
-        BinaryPrimitives.WriteUInt32BigEndian(bad.AsSpan(4, 4), 0x40000000);
-        var output = Lzss.Decompress(bad);
-        Assert.NotNull(output);
-    }
+        try
+        {
+            Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        }
+        catch (IOException)
+        {
+            // RunMain checks stdout usability cleanly below.
+        }
 
-    [Fact]
-    public void Decode_RejectsOffsetsBeforeOutputBuffer()
-    {
-        var error = Assert.Throws<InvalidOperationException>(() => Lzss.Decode([new LzssMatch(4, 1)]));
-        Assert.Contains("before the output buffer", error.Message);
+        var suite = new Suite();
+        Register(suite);
+        HostileHeadersTests.Register(suite);
+        return RunMain.Run(suite, args);
     }
 }

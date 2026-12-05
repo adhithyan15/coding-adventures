@@ -49,5 +49,5 @@ print(tuple_heap:pop()[2]) -- "a"
 
 ```bash
 luarocks make --local --deps-mode=none coding-adventures-heap-0.1.0-1.rockspec
-cd tests && LUA_PATH="../src/?.lua;../src/?/init.lua;;" busted . --verbose --pattern=test_
+cd tests && LUA_PATH="../src/?.lua;../src/?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;;" lua test_heap.lua
 ```

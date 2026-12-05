@@ -316,7 +316,7 @@ describe("inline parser — links", () => {
     const nodes = parseInline("See link:https://example.com[Example Site].");
     const link = nodes.find(n => n.type === "link") as LinkNode;
     expect(link).toBeDefined();
-    expect(link.url).toBe("https://example.com");
+    expect(link.destination).toBe("https://example.com");
     expect(link.children[0]).toMatchObject({ type: "text", value: "Example Site" });
   });
 
@@ -324,21 +324,21 @@ describe("inline parser — links", () => {
     const nodes = parseInline("Visit https://example.com today.");
     const al = nodes.find(n => n.type === "autolink") as AutolinkNode;
     expect(al).toBeDefined();
-    expect(al.url).toBe("https://example.com");
+    expect(al.destination).toBe("https://example.com");
   });
 
   it("parses https:// URL with [text] as link", () => {
     const nodes = parseInline("Visit https://example.com[click here] now.");
     const link = nodes.find(n => n.type === "link") as LinkNode;
     expect(link).toBeDefined();
-    expect(link.url).toBe("https://example.com");
+    expect(link.destination).toBe("https://example.com");
   });
 
   it("parses cross-reference <<anchor,text>>", () => {
     const nodes = parseInline("See <<introduction,Introduction>>.");
     const link = nodes.find(n => n.type === "link") as LinkNode;
     expect(link).toBeDefined();
-    expect(link.url).toBe("#introduction");
+    expect(link.destination).toBe("#introduction");
     expect(link.children[0]).toMatchObject({ type: "text", value: "Introduction" });
   });
 
@@ -346,7 +346,7 @@ describe("inline parser — links", () => {
     const nodes = parseInline("See <<intro>>.");
     const link = nodes.find(n => n.type === "link") as LinkNode;
     expect(link).toBeDefined();
-    expect(link.url).toBe("#intro");
+    expect(link.destination).toBe("#intro");
   });
 });
 
@@ -355,7 +355,7 @@ describe("inline parser — images", () => {
     const nodes = parseInline("Here: image:photo.png[A photo].");
     const img = nodes.find(n => n.type === "image") as ImageNode;
     expect(img).toBeDefined();
-    expect(img.url).toBe("photo.png");
+    expect(img.destination).toBe("photo.png");
     expect(img.alt).toBe("A photo");
   });
 });

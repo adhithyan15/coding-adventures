@@ -1,8 +1,21 @@
 """Tests for ALGOL 60 to compiler-IR lowering."""
 
-import pytest
+from __future__ import annotations
+
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
+
 from algol_parser import parse_algol
 from algol_type_checker import FRAME_WORD_SIZE, FrameSlot, check_algol
+from coding_adventures_test_bootstrap import (
+    PASS,
+    Ctx,
+    HarnessVerdict,
+    Suite,
+    run_main,
+)
 from compiler_ir import IrImmediate, IrOp, IrRegister
 from lang_parser import ASTNode
 
@@ -12,6 +25,22 @@ from algol_ir_compiler.compiler import (
     _MAX_TOTAL_OUTPUT_BYTES,
     _VALUE_PARAM_BASE_REG,
 )
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException], *, match: str | None = None
+) -> Iterator[None]:
+    """Assert that the enclosed block raises ``exc_type`` (matching ``match``)."""
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and re.search(match, str(exc)) is None:
+            raise AssertionError(
+                f"exception {str(exc)!r} did not match {match!r}"
+            ) from exc
+        return
+    raise AssertionError(f"expected {exc_type.__name__} to be raised")
 
 
 class TestVersion:
@@ -1018,7 +1047,7 @@ class TestAlgolIrCompiler:
                 )
         )
 
-        with pytest.raises(CompileError, match="frame bytes plus 40 runtime bytes"):
+        with _raises(CompileError, match="frame bytes plus 40 runtime bytes"):
             compile_algol(typed)
 
     def test_compiles_integer_array_descriptor_and_element_accesses(self) -> None:
@@ -1695,7 +1724,7 @@ class TestAlgolIrCompiler:
         assert "a@block0" in result.variable_slots
 
     def test_rejects_later_array_accesses_in_array_bounds(self) -> None:
-        with pytest.raises(CompileError, match="before its descriptor is allocated"):
+        with _raises(CompileError, match="before its descriptor is allocated"):
             compile_algol(
                 parse_algol(
                     "begin integer result; integer array a[b[1]:b[1]]; "
@@ -1706,7 +1735,7 @@ class TestAlgolIrCompiler:
     def test_rejects_later_array_accesses_through_array_bound_procedures(
         self,
     ) -> None:
-        with pytest.raises(CompileError, match="cannot call procedure 'lower'"):
+        with _raises(CompileError, match="cannot call procedure 'lower'"):
             compile_algol(
                 parse_algol(
                     "begin integer result; integer array a[lower():lower()]; "
@@ -1718,7 +1747,7 @@ class TestAlgolIrCompiler:
     def test_rejects_later_array_accesses_through_bound_formal_procedures(
         self,
     ) -> None:
-        with pytest.raises(CompileError, match="cannot call procedure 'wrapper'"):
+        with _raises(CompileError, match="cannot call procedure 'wrapper'"):
             compile_algol(
                 parse_algol(
                     "begin integer result; "
@@ -2059,17 +2088,17 @@ class TestAlgolIrCompiler:
         assert call_labels[0] == call_labels[1]
 
     def test_raises_for_type_error_input(self) -> None:
-        with pytest.raises(CompileError):
+        with _raises(CompileError):
             compile_algol(parse_algol("begin integer result; result := false end"))
 
     def test_raises_for_missing_block(self) -> None:
-        with pytest.raises(CompileError, match="must contain a block"):
+        with _raises(CompileError, match="must contain a block"):
             compile_algol(ASTNode("program", []))
 
     def test_raises_when_generated_conditional_label_limit_is_exceeded(
         self,
     ) -> None:
-        with pytest.raises(CompileError, match="conditional/generated label sets"):
+        with _raises(CompileError, match="conditional/generated label sets"):
             compile_algol(
                 parse_algol(
                     "begin integer result; "
@@ -2080,7 +2109,7 @@ class TestAlgolIrCompiler:
             )
 
     def test_raises_when_generated_loop_label_limit_is_exceeded(self) -> None:
-        with pytest.raises(CompileError, match="loop label sets"):
+        with _raises(CompileError, match="loop label sets"):
             compile_algol(
                 parse_algol(
                     "begin integer result, i; "
@@ -2091,7 +2120,7 @@ class TestAlgolIrCompiler:
             )
 
     def test_raises_when_generated_switch_dispatch_limit_is_exceeded(self) -> None:
-        with pytest.raises(CompileError, match="switch dispatch states"):
+        with _raises(CompileError, match="switch dispatch states"):
             compile_algol(
                 parse_algol(
                     "begin integer result, i; "
@@ -2104,14 +2133,14 @@ class TestAlgolIrCompiler:
             )
 
     def test_raises_when_generated_output_label_limit_is_exceeded(self) -> None:
-        with pytest.raises(CompileError, match="output helper label sets"):
+        with _raises(CompileError, match="output helper label sets"):
             compile_algol(
                 parse_algol("begin print(1) end"),
                 limits=IrCompilerLimits(max_output_label_sets=0),
             )
 
     def test_raises_when_generated_eval_thunk_limit_is_exceeded(self) -> None:
-        with pytest.raises(CompileError, match="by-name eval thunks"):
+        with _raises(CompileError, match="by-name eval thunks"):
             compile_algol(
                 parse_algol(
                     "begin integer result; "
@@ -2517,3 +2546,34 @@ class TestAlgolIrCompiler:
         assert IrOp.F64_MUL in opcodes
         assert IrOp.F64_ADD in opcodes
         assert any(label.startswith("algol_label_output_real_") for label in labels)
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test method to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Register every ALGOL IR compiler test in TAP order."""
+    suite = Suite()
+    for test_cls in (TestVersion, TestAlgolIrCompiler):
+        for name, member in test_cls.__dict__.items():
+            if name.startswith("test_") and callable(member):
+
+                def _call(cls: type[Any] = test_cls, method_name: str = name) -> None:
+                    getattr(cls(), method_name)()
+
+                suite.add(f"{test_cls.__name__}.{name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

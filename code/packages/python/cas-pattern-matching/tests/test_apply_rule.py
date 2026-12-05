@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-import pytest
+from _harness import assert_raises, register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 from symbolic_ir import ADD, MUL, POW, IRApply, IRInteger, IRSymbol
 
 from cas_pattern_matching import Blank, Pattern, Rule, apply_rule
@@ -39,5 +40,17 @@ def test_rule_substitutes_captured_pattern_in_rhs() -> None:
 
 
 def test_apply_rule_rejects_non_rule() -> None:
-    with pytest.raises(ValueError):
-        apply_rule(IRApply(ADD, (IRInteger(1),)), IRInteger(1))
+    assert_raises(
+        ValueError, lambda: apply_rule(IRApply(ADD, (IRInteger(1),)), IRInteger(1))
+    )
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all apply_rule tests into ``suite``."""
+    register_module_tests(suite, "apply_rule", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

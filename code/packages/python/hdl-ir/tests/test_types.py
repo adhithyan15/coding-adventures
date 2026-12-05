@@ -1,6 +1,6 @@
 """Tests for the HIR type system."""
 
-import pytest
+from _harness import raises
 
 from hdl_ir.types import (
     TyArray,
@@ -18,7 +18,6 @@ from hdl_ir.types import (
     ty_from_dict,
     width,
 )
-
 
 # ---- Construction & validation ----
 
@@ -71,7 +70,7 @@ def test_vector_msb_first_explicit_false():
 
 
 def test_vector_zero_width_rejected():
-    with pytest.raises(ValueError, match="vector width"):
+    with raises(ValueError, match="vector width"):
         TyVector(TyLogic(), 0)
 
 
@@ -87,7 +86,7 @@ def test_integer_default_range():
 
 
 def test_integer_invalid_range():
-    with pytest.raises(ValueError, match="low.*high"):
+    with raises(ValueError, match="low.*high"):
         TyInteger(low=10, high=5)
 
 
@@ -97,12 +96,12 @@ def test_enum_round_trip():
 
 
 def test_enum_empty_rejected():
-    with pytest.raises(ValueError, match=">= 1 member"):
+    with raises(ValueError, match=">= 1 member"):
         TyEnum("empty", ())
 
 
 def test_enum_duplicate_rejected():
-    with pytest.raises(ValueError, match="duplicate"):
+    with raises(ValueError, match="duplicate"):
         TyEnum("dup", ("a", "a"))
 
 
@@ -112,7 +111,7 @@ def test_record_round_trip():
 
 
 def test_record_duplicate_field_rejected():
-    with pytest.raises(ValueError, match="duplicate field"):
+    with raises(ValueError, match="duplicate field"):
         TyRecord("bad", (("x", TyLogic()), ("x", TyBit())))
 
 
@@ -122,7 +121,7 @@ def test_array_round_trip():
 
 
 def test_array_invalid_range():
-    with pytest.raises(ValueError, match="bounds"):
+    with raises(ValueError, match="bounds"):
         TyArray(TyLogic(), 10, 5)
 
 
@@ -187,15 +186,15 @@ def test_width_array():
 
 
 def test_width_unsynthesizable_real_raises():
-    with pytest.raises(ValueError, match="not defined"):
+    with raises(ValueError, match="not defined"):
         width(TyReal())
 
 
 def test_width_unsynthesizable_time_raises():
-    with pytest.raises(ValueError):
+    with raises(ValueError):
         width(TyTime())
 
 
 def test_ty_from_dict_unknown():
-    with pytest.raises(ValueError, match="unknown type kind"):
+    with raises(ValueError, match="unknown type kind"):
         ty_from_dict({"kind": "no_such_kind"})

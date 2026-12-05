@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import re
 
-import pytest
+import _harness as pytest
 
 from coding_adventures_warrant_oracle import conformance as C
 from coding_adventures_warrant_oracle import levels as L

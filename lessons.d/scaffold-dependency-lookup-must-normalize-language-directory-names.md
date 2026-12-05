@@ -1,3 +1,7 @@
+---
+category: TypeScript / JavaScript
+---
+
 # Scaffold dependency lookup must normalize language directory names
 
 The TypeScript scaffold generator normalized Ruby and Elixir package directories to

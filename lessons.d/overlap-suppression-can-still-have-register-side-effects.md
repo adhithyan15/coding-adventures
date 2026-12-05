@@ -1,3 +1,7 @@
+---
+category: Compiler / VM / language pipeline
+---
+
 # Overlap suppression can still have register side effects
 
 An instruction manual saying that an operation is suppressed does not imply

@@ -66,5 +66,5 @@ const disks = registry.listByType(DeviceType.BLOCK);
 
 ```bash
 npm install
-npx vitest run --coverage
+npm test
 ```

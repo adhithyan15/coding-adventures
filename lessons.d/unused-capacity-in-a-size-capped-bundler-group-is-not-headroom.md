@@ -1,3 +1,7 @@
+---
+category: TypeScript / JavaScript
+---
+
 # Unused capacity in a size-capped bundler group is not headroom
 
 Follow-up to "A grouping parameter is not a budget", and a correction to the reasoning

@@ -22,7 +22,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-import pytest
+from _harness import CaptureFixture
 
 SPEC_FILE = str(Path(__file__).parent.parent / "mv.json")
 
@@ -226,7 +226,7 @@ class TestOverwriteModes:
 
 
 class TestVerbose:
-    def test_verbose_output(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_verbose_output(self, tmp_path: Path, capsys: CaptureFixture[str]) -> None:
         """With verbose=True, mv prints the rename operation."""
         src = tmp_path / "source.txt"
         dst = tmp_path / "dest.txt"

@@ -25,7 +25,7 @@
  * CommonMark compliance.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -216,13 +216,17 @@ describe("parse — block structure", () => {
     expect(h.type).toBe("heading");
     if (h.type === "heading") {
       expect(h.level).toBe(1);
-      expect(h.children[0]).toMatchObject({ type: "text", value: "Hello" });
+      expect(h.children[0]).toEqual({ type: "text", value: "Hello" });
     }
   });
 
   it("ATX heading level 6", () => {
     const doc = parse("###### Six\n");
-    expect(doc.children[0]).toMatchObject({ type: "heading", level: 6 });
+    const h = doc.children[0]!;
+    expect(h.type).toBe("heading");
+    if (h.type === "heading") {
+      expect(h.level).toBe(6);
+    }
   });
 
   it("paragraph", () => {
@@ -478,7 +482,7 @@ describe("GFM extensions", () => {
     const para = doc.children[0];
     expect(para?.type).toBe("paragraph");
     if (para?.type === "paragraph") {
-      expect(para.children[0]).toMatchObject({ type: "strikethrough" });
+      expect(para.children[0]?.type).toBe("strikethrough");
     }
   });
 
@@ -491,8 +495,10 @@ describe("GFM extensions", () => {
     const list = doc.children[0];
     expect(list?.type).toBe("list");
     if (list?.type === "list") {
-      expect(list.children[0]).toMatchObject({ type: "task_item", checked: true });
-      expect(list.children[1]).toMatchObject({ type: "task_item", checked: false });
+      expect(list.children[0]?.type).toBe("task_item");
+      if (list.children[0]?.type === "task_item") expect(list.children[0].checked).toBe(true);
+      expect(list.children[1]?.type).toBe("task_item");
+      if (list.children[1]?.type === "task_item") expect(list.children[1].checked).toBe(false);
     }
   });
 
@@ -508,8 +514,10 @@ describe("GFM extensions", () => {
     expect(table?.type).toBe("table");
     if (table?.type === "table") {
       expect(table.align).toEqual(["left", "right"]);
-      expect(table.children[0]).toMatchObject({ type: "table_row", isHeader: true });
-      expect(table.children[1]).toMatchObject({ type: "table_row", isHeader: false });
+      expect(table.children[0]?.type).toBe("table_row");
+      expect(table.children[0]?.isHeader).toBe(true);
+      expect(table.children[1]?.type).toBe("table_row");
+      expect(table.children[1]?.isHeader).toBe(false);
     }
   });
 

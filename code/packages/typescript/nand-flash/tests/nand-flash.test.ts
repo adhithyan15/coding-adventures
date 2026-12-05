@@ -1,5 +1,6 @@
+import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   AddressError,
   EraseLimitError,
@@ -72,6 +73,16 @@ function hex(bytes: Uint8Array): string {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+function expectError(action: () => unknown, expected: Error): void {
+  assert.throws(
+    action,
+    (error: unknown) =>
+      error instanceof expected.constructor &&
+      (error as Error).name === expected.name &&
+      (error as Error).message === expected.message,
+  );
+}
+
 describe("NANDFlash", () => {
   it("matches the shared language-neutral transcript including failures and state", () => {
     expect(fixture.format).toBe("coding-adventures-nand-flash-v1");
@@ -83,7 +94,7 @@ describe("NANDFlash", () => {
           runOperation(device, operation);
           throw new Error("expected vector command to fail");
         } catch (error) {
-          expect(error).toBeInstanceOf(NANDFlashError);
+          expect(error instanceof NANDFlashError).toBe(true);
           expect((error as Error).name).toBe(operation.error!.type);
           expect((error as Error).message).toBe(operation.error!.message);
         }
@@ -113,55 +124,75 @@ describe("NANDFlash", () => {
     });
   });
 
-  it.each([
+  const invalidGeometries = [
     [0, 1, 1, null], [1, 0, 1, null], [1, 1, 0, null], [true, 1, 1, null],
     [1, 1, 1.5, null], [1025, 1, 1, null], [1, 257, 1, null],
     [1, 1, 65537, null], [1024, 256, 65536, null], [1, 1, 1, -1],
     [1, 1, 1, true], [1, 1, 1, Number.MAX_SAFE_INTEGER + 1],
-  ] as const)("rejects invalid geometry %#", (blocks, pages, size, maxCycles) => {
-    expect(() => new NANDFlash({
-      blockCount: blocks as number, pagesPerBlock: pages as number,
-      pageSizeBytes: size as number, maxEraseCycles: maxCycles as number | null,
-    })).toThrowError(new GeometryError("geometry values are outside supported bounds"));
-  });
+  ] as const;
+  for (const [index, [blocks, pages, size, maxCycles]] of invalidGeometries.entries()) {
+    it(`rejects invalid geometry ${index}`, () => {
+      expectError(
+        () =>
+          new NANDFlash({
+            blockCount: blocks as number,
+            pagesPerBlock: pages as number,
+            pageSizeBytes: size as number,
+            maxEraseCycles: maxCycles as number | null,
+          }),
+        new GeometryError("geometry values are outside supported bounds"),
+      );
+    });
+  }
 
-  it.each([-1, 1, true, "0", null, 0.5])("rejects invalid block %p without changes", (block) => {
-    const device = new NANDFlash({ blockCount: 1, pagesPerBlock: 1, pageSizeBytes: 1 });
-    const before = device.snapshot();
-    expect(() => device.eraseBlock(block as number)).toThrowError(
-      new AddressError("block index out of range"),
-    );
-    expect(device.snapshot()).toEqual(before);
-  });
+  for (const block of [-1, 1, true, "0", null, 0.5]) {
+    it(`rejects invalid block ${JSON.stringify(block)} without changes`, () => {
+      const device = new NANDFlash({ blockCount: 1, pagesPerBlock: 1, pageSizeBytes: 1 });
+      const before = device.snapshot();
+      expectError(
+        () => device.eraseBlock(block as number),
+        new AddressError("block index out of range"),
+      );
+      expect(device.snapshot()).toEqual(before);
+    });
+  }
 
-  it.each([-1, 1, true, "0", null, 0.5])("rejects invalid page %p without changes", (page) => {
-    const device = new NANDFlash({ blockCount: 1, pagesPerBlock: 1, pageSizeBytes: 1 });
-    const before = device.snapshot();
-    expect(() => device.read(0, page as number)).toThrowError(
-      new AddressError("page index out of range"),
-    );
-    expect(device.snapshot()).toEqual(before);
-  });
+  for (const page of [-1, 1, true, "0", null, 0.5]) {
+    it(`rejects invalid page ${JSON.stringify(page)} without changes`, () => {
+      const device = new NANDFlash({ blockCount: 1, pagesPerBlock: 1, pageSizeBytes: 1 });
+      const before = device.snapshot();
+      expectError(
+        () => device.read(0, page as number),
+        new AddressError("page index out of range"),
+      );
+      expect(device.snapshot()).toEqual(before);
+    });
+  }
 
   it("validates addresses before exact Uint8Array payload shape and marker", () => {
     const device = new NANDFlash({ blockCount: 1, pagesPerBlock: 1, pageSizeBytes: 1 });
     const before = device.snapshot();
-    expect(() => device.program(2, 2, "x" as unknown as Uint8Array)).toThrowError(
+    expectError(
+      () => device.program(2, 2, "x" as unknown as Uint8Array),
       new AddressError("block index out of range"),
     );
-    expect(() => device.program(0, 2, "x" as unknown as Uint8Array)).toThrowError(
+    expectError(
+      () => device.program(0, 2, "x" as unknown as Uint8Array),
       new AddressError("page index out of range"),
     );
-    expect(() => device.program(0, 0, [1] as unknown as Uint8Array)).toThrowError(
+    expectError(
+      () => device.program(0, 0, [1] as unknown as Uint8Array),
       new PayloadError("page data must be bytes"),
     );
-    expect(() => device.program(0, 0, new Uint8Array(0))).toThrowError(
+    expectError(
+      () => device.program(0, 0, new Uint8Array(0)),
       new PayloadError("page data must match page_size_bytes"),
     );
     expect(device.snapshot()).toEqual(before);
     device.program(0, 0, new Uint8Array([0xff]));
     const programmed = device.snapshot();
-    expect(() => device.program(0, 0, new Uint8Array(0))).toThrowError(
+    expectError(
+      () => device.program(0, 0, new Uint8Array(0)),
       new PayloadError("page data must match page_size_bytes"),
     );
     expect(device.snapshot()).toEqual(programmed);
@@ -171,7 +202,8 @@ describe("NANDFlash", () => {
     class SpecialBytes extends Uint8Array {}
     const device = new NANDFlash({ blockCount: 1, pagesPerBlock: 1, pageSizeBytes: 1 });
     const before = device.snapshot();
-    expect(() => device.program(0, 0, new SpecialBytes([1]))).toThrowError(
+    expectError(
+      () => device.program(0, 0, new SpecialBytes([1])),
       new PayloadError("page data must be bytes"),
     );
     expect(device.snapshot()).toEqual(before);
@@ -192,35 +224,41 @@ describe("NANDFlash", () => {
     expect(device.read(0, 0)).toEqual(new Uint8Array([0x7f]));
 
     const other = new NANDFlash({ blockCount: 1, pagesPerBlock: 1, pageSizeBytes: 1 });
-    expect(() => other.program(0, 0, new Proxy(new Uint8Array([1]), {}))).toThrowError(
+    expectError(
+      () => other.program(0, 0, new Proxy(new Uint8Array([1]), {})),
       new PayloadError("page data must be bytes"),
     );
     const forgedKind = new Uint16Array([1]);
     Object.setPrototypeOf(forgedKind, Uint8Array.prototype);
-    expect(() => other.program(0, 0, forgedKind as unknown as Uint8Array)).toThrowError(
+    expectError(
+      () => other.program(0, 0, forgedKind as unknown as Uint8Array),
       new PayloadError("page data must be bytes"),
     );
     const forgedDataView = new DataView(new ArrayBuffer(1));
     Object.setPrototypeOf(forgedDataView, Uint8Array.prototype);
-    expect(() => other.program(0, 0, forgedDataView as unknown as Uint8Array)).toThrowError(
+    expectError(
+      () => other.program(0, 0, forgedDataView as unknown as Uint8Array),
       new PayloadError("page data must be bytes"),
     );
     if (typeof SharedArrayBuffer !== "undefined") {
       const shared = new Uint8Array(new SharedArrayBuffer(1));
-      expect(() => other.program(0, 0, shared)).toThrowError(
+      expectError(
+        () => other.program(0, 0, shared),
         new PayloadError("page data must be bytes"),
       );
       const spoofedSharedBuffer = new SharedArrayBuffer(1);
       Object.setPrototypeOf(spoofedSharedBuffer, ArrayBuffer.prototype);
       const spoofedShared = new Uint8Array(spoofedSharedBuffer);
       expect(spoofedShared.buffer instanceof ArrayBuffer).toBe(true);
-      expect(() => other.program(0, 0, spoofedShared)).toThrowError(
+      expectError(
+        () => other.program(0, 0, spoofedShared),
         new PayloadError("page data must be bytes"),
       );
     }
     const detached = new Uint8Array([1]);
     structuredClone(detached.buffer, { transfer: [detached.buffer] });
-    expect(() => other.program(0, 0, detached)).toThrowError(
+    expectError(
+      () => other.program(0, 0, detached),
       new PayloadError("page data must match page_size_bytes"),
     );
     expect(other.snapshot()).toEqual(before);
@@ -238,7 +276,8 @@ describe("NANDFlash", () => {
     const device = new NANDFlash({ blockCount: 1, pagesPerBlock: 1, pageSizeBytes: 2 });
     device.program(0, 0, new Uint8Array([255, 255]));
     const before = device.snapshot();
-    expect(() => device.program(0, 0, new Uint8Array([0, 0]))).toThrowError(
+    expectError(
+      () => device.program(0, 0, new Uint8Array([0, 0])),
       new ProgramError("page has already been programmed since erase"),
     );
     expect(device.snapshot()).toEqual(before);
@@ -249,15 +288,27 @@ describe("NANDFlash", () => {
     device.eraseBlock(0);
     device.eraseBlock(1);
     const before = device.snapshot();
-    expect(() => device.eraseBlock(0)).toThrowError(new EraseLimitError("block erase limit reached"));
+    expectError(
+      () => device.eraseBlock(0),
+      new EraseLimitError("block erase limit reached"),
+    );
     expect(device.snapshot()).toEqual(before);
     const zero = new NANDFlash({ blockCount: 1, pagesPerBlock: 1, pageSizeBytes: 1, maxEraseCycles: 0 });
-    expect(() => zero.eraseBlock(0)).toThrowError(new EraseLimitError("block erase limit reached"));
+    expectError(
+      () => zero.eraseBlock(0),
+      new EraseLimitError("block erase limit reached"),
+    );
     expect(zero.snapshot().erase_counts).toEqual([0]);
-    expect(() => new NANDFlash({
-      blockCount: 1, pagesPerBlock: 1, pageSizeBytes: 1,
-      maxEraseCycles: Number.MAX_SAFE_INTEGER + 1,
-    })).toThrowError(new GeometryError("geometry values are outside supported bounds"));
+    expectError(
+      () =>
+        new NANDFlash({
+          blockCount: 1,
+          pagesPerBlock: 1,
+          pageSizeBytes: 1,
+          maxEraseCycles: Number.MAX_SAFE_INTEGER + 1,
+        }),
+      new GeometryError("geometry values are outside supported bounds"),
+    );
   });
 
   it("checks all length-three traces against an independent integer oracle", () => {
@@ -274,7 +325,7 @@ describe("NANDFlash", () => {
         } else if (action === "write_ff" || action === "write_00") {
           const value = action === "write_ff" ? 255 : 0;
           if (written) {
-            expect(() => device.program(0, 0, new Uint8Array([value]))).toThrow(ProgramError);
+            assert.throws(() => device.program(0, 0, new Uint8Array([value])), ProgramError);
             expect(device.snapshot()).toEqual(before);
           } else {
             device.program(0, 0, new Uint8Array([value]));
@@ -282,7 +333,7 @@ describe("NANDFlash", () => {
             written = true;
           }
         } else if (erases === 1) {
-          expect(() => device.eraseBlock(0)).toThrow(EraseLimitError);
+          assert.throws(() => device.eraseBlock(0), EraseLimitError);
           expect(device.snapshot()).toEqual(before);
         } else {
           device.eraseBlock(0);
@@ -316,7 +367,7 @@ describe("NANDFlash", () => {
         const payload = Array.from({ length: 4 }, () => Math.floor(random() * 256));
         if (programmed[block][page]) {
           const before = device.snapshot();
-          expect(() => device.program(block, page, new Uint8Array(payload))).toThrow(ProgramError);
+          assert.throws(() => device.program(block, page, new Uint8Array(payload)), ProgramError);
           expect(device.snapshot()).toEqual(before);
         } else {
           device.program(block, page, new Uint8Array(payload));
@@ -325,7 +376,7 @@ describe("NANDFlash", () => {
         }
       } else if (eraseCounts[block] === 3) {
         const before = device.snapshot();
-        expect(() => device.eraseBlock(block)).toThrow(EraseLimitError);
+        assert.throws(() => device.eraseBlock(block), EraseLimitError);
         expect(device.snapshot()).toEqual(before);
       } else {
         device.eraseBlock(block);
@@ -351,15 +402,15 @@ describe("NANDFlash", () => {
       const before = device.snapshot();
       const value = badAddresses[Math.floor(random() * badAddresses.length)];
       if (index % 2 === 0) {
-        expect(() => device.read(value as number, 0)).toThrow(AddressError);
+        assert.throws(() => device.read(value as number, 0), AddressError);
       } else {
-        expect(() => device.read(0, value as number)).toThrow(AddressError);
+        assert.throws(() => device.read(0, value as number), AddressError);
       }
       expect(device.snapshot()).toEqual(before);
       const block = Math.floor(random() * 2);
       const page = Math.floor(random() * 2);
       const payload = badPayloads[Math.floor(random() * badPayloads.length)];
-      expect(() => device.program(block, page, payload as Uint8Array)).toThrow(PayloadError);
+      assert.throws(() => device.program(block, page, payload as Uint8Array), PayloadError);
       expect(device.snapshot()).toEqual(before);
     }
   });

@@ -1,7 +1,7 @@
 /**
  * Tests for fp-multiplier.ts -- floating-point multiplication.
  */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { FP32, type FloatBits } from "../src/formats.js";
 import { fpMul } from "../src/fp-multiplier.js";
 import { floatToBits, bitsToFloat, bitsMsbToInt, isInf, isNaN as fpIsNaN, isZero } from "../src/ieee754.js";

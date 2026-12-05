@@ -7,7 +7,7 @@ round-trip the result through ``beam-bytes-decoder``.
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 from beam_bytecode_encoder import BEAMTag, encode_beam
 from beam_bytes_decoder import decode_beam_module
 from compiler_ir import (
@@ -158,7 +158,7 @@ class TestEncoderRoundTrip:
 
 class TestErrors:
     def test_missing_module_name_rejected(self) -> None:
-        with pytest.raises(BEAMBackendError, match="module_name"):
+        with raises(BEAMBackendError, match="module_name"):
             lower_ir_to_beam(
                 _build_identity_program(), BEAMBackendConfig(module_name="")
             )
@@ -166,7 +166,7 @@ class TestErrors:
     def test_program_without_label_rejected(self) -> None:
         program = IrProgram(entry_label="x")
         program.add_instruction(IrInstruction(IrOp.RET, []))
-        with pytest.raises(BEAMBackendError, match="must begin with at least one LABEL"):
+        with raises(BEAMBackendError, match="must begin with at least one LABEL"):
             lower_ir_to_beam(program, BEAMBackendConfig(module_name="m"))
 
     def test_unsupported_opcode_rejected_with_clear_message(self) -> None:
@@ -182,7 +182,7 @@ class TestErrors:
                 id=gen.next(),
             )
         )
-        with pytest.raises(BEAMBackendError, match="unsupported IR op SYSCALL_CHECKED"):
+        with raises(BEAMBackendError, match="unsupported IR op SYSCALL_CHECKED"):
             lower_ir_to_beam(program, BEAMBackendConfig(module_name="boom"))
 
     def test_load_imm_negative_rejected(self) -> None:
@@ -195,7 +195,7 @@ class TestErrors:
             IrInstruction(IrOp.LOAD_IMM, [_reg(0), _imm(-1)], id=gen.next())
         )
         program.add_instruction(IrInstruction(IrOp.RET, [], id=gen.next()))
-        with pytest.raises(BEAMBackendError, match="negative integer"):
+        with raises(BEAMBackendError, match="negative integer"):
             lower_ir_to_beam(program, BEAMBackendConfig(module_name="neg"))
 
 
@@ -499,7 +499,7 @@ class TestClosureLowering:
             )
         )
         program.add_instruction(IrInstruction(IrOp.RET, [], id=gen.next()))
-        with pytest.raises(BEAMBackendError, match="no closure region"):
+        with raises(BEAMBackendError, match="no closure region"):
             lower_ir_to_beam(
                 program,
                 BEAMBackendConfig(
@@ -527,7 +527,7 @@ class TestClosureLowering:
             )
         )
         program.add_instruction(IrInstruction(IrOp.RET, [], id=gen.next()))
-        with pytest.raises(BEAMBackendError, match="capture operands"):
+        with raises(BEAMBackendError, match="capture operands"):
             lower_ir_to_beam(
                 program,
                 BEAMBackendConfig(
@@ -542,7 +542,7 @@ class TestClosureLowering:
         program = IrProgram(entry_label="main")
         program.add_instruction(IrInstruction(IrOp.LABEL, [_label("main")], id=-1))
         program.add_instruction(IrInstruction(IrOp.RET, [], id=gen.next()))
-        with pytest.raises(BEAMBackendError, match="no\\s+callable region"):
+        with raises(BEAMBackendError, match="no\\s+callable region"):
             lower_ir_to_beam(
                 program,
                 BEAMBackendConfig(
@@ -704,7 +704,7 @@ class TestHeapOpLowering:
         program = self._make_main_only_program([
             IrInstruction(IrOp.MAKE_CONS, [_reg(1)], id=-1),
         ])
-        with pytest.raises(BEAMBackendError, match="MAKE_CONS expects"):
+        with raises(BEAMBackendError, match="MAKE_CONS expects"):
             lower_ir_to_beam(
                 program, BEAMBackendConfig(
                     module_name="m", arity_overrides={"main": 0},
@@ -715,7 +715,7 @@ class TestHeapOpLowering:
         program = self._make_main_only_program([
             IrInstruction(IrOp.LOAD_NIL, [_reg(1), _reg(2)], id=-1),
         ])
-        with pytest.raises(BEAMBackendError, match="LOAD_NIL expects"):
+        with raises(BEAMBackendError, match="LOAD_NIL expects"):
             lower_ir_to_beam(
                 program, BEAMBackendConfig(
                     module_name="m", arity_overrides={"main": 0},
@@ -836,7 +836,7 @@ class TestSyscallLowering:
     def test_syscall_unknown_number_raises(self) -> None:
         """An unknown syscall number raises ``BEAMBackendError``."""
         program = self._make_syscall_program(99)
-        with pytest.raises(BEAMBackendError, match="SYSCALL 99 is not supported"):
+        with raises(BEAMBackendError, match="SYSCALL 99 is not supported"):
             lower_ir_to_beam(
                 program,
                 BEAMBackendConfig(module_name="m", arity_overrides={"main": 0}),
@@ -851,7 +851,7 @@ class TestSyscallLowering:
             IrInstruction(IrOp.SYSCALL, [_imm(1)], id=gen.next())  # missing arg_reg
         )
         program.add_instruction(IrInstruction(IrOp.RET, [], id=gen.next()))
-        with pytest.raises(BEAMBackendError, match="SYSCALL expects 2 operands"):
+        with raises(BEAMBackendError, match="SYSCALL expects 2 operands"):
             lower_ir_to_beam(
                 program,
                 BEAMBackendConfig(module_name="m", arity_overrides={"main": 0}),

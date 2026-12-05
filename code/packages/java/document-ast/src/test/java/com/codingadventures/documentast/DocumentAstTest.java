@@ -1,178 +1,240 @@
 package com.codingadventures.documentast;
 
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.Nested;
+import static com.codingadventures.testbootstrap.l0.Expect.expect;
 
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.Expect;
+import com.codingadventures.testbootstrap.l0.FailureIds;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+import com.codingadventures.testbootstrap.l0.Verdict;
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.*;
+public final class DocumentAstTest {
 
-class DocumentAstTest {
+    private DocumentAstTest() {}
 
-    @Nested
-    class NodeTypeTests {
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        test(suite, "NodeTypeTests/documentNodeType", NodeTypeTests::documentNodeType);
+        test(suite, "NodeTypeTests/headingNodeType", NodeTypeTests::headingNodeType);
+        test(suite, "NodeTypeTests/paragraphNodeType", NodeTypeTests::paragraphNodeType);
+        test(suite, "NodeTypeTests/codeBlockNodeType", NodeTypeTests::codeBlockNodeType);
+        test(suite, "NodeTypeTests/blockquoteNodeType", NodeTypeTests::blockquoteNodeType);
+        test(suite, "NodeTypeTests/listNodeType", NodeTypeTests::listNodeType);
+        test(suite, "NodeTypeTests/listItemNodeType", NodeTypeTests::listItemNodeType);
+        test(suite, "NodeTypeTests/taskItemNodeType", NodeTypeTests::taskItemNodeType);
+        test(suite, "NodeTypeTests/thematicBreakNodeType", NodeTypeTests::thematicBreakNodeType);
+        test(suite, "NodeTypeTests/rawBlockNodeType", NodeTypeTests::rawBlockNodeType);
+        test(suite, "NodeTypeTests/tableNodeType", NodeTypeTests::tableNodeType);
+        test(suite, "NodeTypeTests/tableRowNodeType", NodeTypeTests::tableRowNodeType);
+        test(suite, "NodeTypeTests/tableCellNodeType", NodeTypeTests::tableCellNodeType);
+        test(suite, "NodeTypeTests/textNodeType", NodeTypeTests::textNodeType);
+        test(suite, "NodeTypeTests/emphasisNodeType", NodeTypeTests::emphasisNodeType);
+        test(suite, "NodeTypeTests/strongNodeType", NodeTypeTests::strongNodeType);
+        test(suite, "NodeTypeTests/strikethroughNodeType", NodeTypeTests::strikethroughNodeType);
+        test(suite, "NodeTypeTests/codeSpanNodeType", NodeTypeTests::codeSpanNodeType);
+        test(suite, "NodeTypeTests/linkNodeType", NodeTypeTests::linkNodeType);
+        test(suite, "NodeTypeTests/imageNodeType", NodeTypeTests::imageNodeType);
+        test(suite, "NodeTypeTests/autolinkNodeType", NodeTypeTests::autolinkNodeType);
+        test(suite, "NodeTypeTests/autolinkEmail", NodeTypeTests::autolinkEmail);
+        test(suite, "NodeTypeTests/rawInlineNodeType", NodeTypeTests::rawInlineNodeType);
+        test(suite, "NodeTypeTests/hardBreakNodeType", NodeTypeTests::hardBreakNodeType);
+        test(suite, "NodeTypeTests/softBreakNodeType", NodeTypeTests::softBreakNodeType);
 
-        @Test void documentNodeType() {
+        test(suite, "DocumentStructureTests/simpleDocument", DocumentStructureTests::simpleDocument);
+        test(suite, "DocumentStructureTests/nestedBlockquote", DocumentStructureTests::nestedBlockquote);
+        test(suite, "DocumentStructureTests/orderedList", DocumentStructureTests::orderedList);
+        test(suite, "DocumentStructureTests/tightUnorderedList", DocumentStructureTests::tightUnorderedList);
+        test(suite, "DocumentStructureTests/richInlineContent", DocumentStructureTests::richInlineContent);
+        test(suite, "DocumentStructureTests/tableStructure", DocumentStructureTests::tableStructure);
+        test(suite, "DocumentStructureTests/patternMatchingOnNodes", DocumentStructureTests::patternMatchingOnNodes);
+        test(suite, "DocumentStructureTests/patternMatchingOnBlockNode", DocumentStructureTests::patternMatchingOnBlockNode);
+
+        System.exit(L0Runner.runMain(suite, args));
+    }
+
+    private static void test(Suite suite, String id, Expect.ThrowingRunnable body) {
+        suite.add(
+                id,
+                ctx -> {
+                    try {
+                        body.run();
+                        return Verdict.PASS;
+                    } catch (BootstrapAssertionError e) {
+                        return Verdict.fail(FailureIds.NOT_DEEP_EQUAL, e.getMessage());
+                    } catch (RuntimeException | Error e) {
+                        throw e;
+                    } catch (Throwable t) {
+                        throw new AssertionError(t);
+                    }
+                });
+    }
+
+    static final class NodeTypeTests {
+        private NodeTypeTests() {}
+
+        static void documentNodeType() {
             var node = new BlockNode.DocumentNode(List.of());
-            assertEquals("document", node.nodeType());
+            expect(node.nodeType()).toBe("document");
         }
 
-        @Test void headingNodeType() {
+        static void headingNodeType() {
             var node = new BlockNode.HeadingNode(1, List.of(new InlineNode.TextNode("Title")));
-            assertEquals("heading", node.nodeType());
-            assertEquals(1, node.level());
+            expect(node.nodeType()).toBe("heading");
+            expect(node.level()).toBe(1);
         }
 
-        @Test void paragraphNodeType() {
+        static void paragraphNodeType() {
             var node = new BlockNode.ParagraphNode(List.of(new InlineNode.TextNode("Hello")));
-            assertEquals("paragraph", node.nodeType());
+            expect(node.nodeType()).toBe("paragraph");
         }
 
-        @Test void codeBlockNodeType() {
+        static void codeBlockNodeType() {
             var node = new BlockNode.CodeBlockNode("java", "int x = 1;\n");
-            assertEquals("code_block", node.nodeType());
-            assertEquals("java", node.language());
+            expect(node.nodeType()).toBe("code_block");
+            expect(node.language()).toBe("java");
         }
 
-        @Test void blockquoteNodeType() {
+        static void blockquoteNodeType() {
             var node = new BlockNode.BlockquoteNode(List.of());
-            assertEquals("blockquote", node.nodeType());
+            expect(node.nodeType()).toBe("blockquote");
         }
 
-        @Test void listNodeType() {
+        static void listNodeType() {
             var node = new BlockNode.ListNode(true, 1, false, List.of());
-            assertEquals("list", node.nodeType());
-            assertTrue(node.ordered());
+            expect(node.nodeType()).toBe("list");
+            expect(node.ordered()).toBeTrue();
         }
 
-        @Test void listItemNodeType() {
+        static void listItemNodeType() {
             var node = new BlockNode.ListItemNode(List.of());
-            assertEquals("list_item", node.nodeType());
+            expect(node.nodeType()).toBe("list_item");
         }
 
-        @Test void taskItemNodeType() {
+        static void taskItemNodeType() {
             var node = new BlockNode.TaskItemNode(true, List.of());
-            assertEquals("task_item", node.nodeType());
-            assertTrue(node.checked());
+            expect(node.nodeType()).toBe("task_item");
+            expect(node.checked()).toBeTrue();
         }
 
-        @Test void thematicBreakNodeType() {
+        static void thematicBreakNodeType() {
             var node = new BlockNode.ThematicBreakNode();
-            assertEquals("thematic_break", node.nodeType());
+            expect(node.nodeType()).toBe("thematic_break");
         }
 
-        @Test void rawBlockNodeType() {
+        static void rawBlockNodeType() {
             var node = new BlockNode.RawBlockNode("html", "<div>raw</div>");
-            assertEquals("raw_block", node.nodeType());
-            assertEquals("html", node.format());
+            expect(node.nodeType()).toBe("raw_block");
+            expect(node.format()).toBe("html");
         }
 
-        @Test void tableNodeType() {
+        static void tableNodeType() {
             var node = new BlockNode.TableNode(List.of(), List.of());
-            assertEquals("table", node.nodeType());
+            expect(node.nodeType()).toBe("table");
         }
 
-        @Test void tableRowNodeType() {
+        static void tableRowNodeType() {
             var node = new BlockNode.TableRowNode(true, List.of());
-            assertEquals("table_row", node.nodeType());
-            assertTrue(node.isHeader());
+            expect(node.nodeType()).toBe("table_row");
+            expect(node.isHeader()).toBeTrue();
         }
 
-        @Test void tableCellNodeType() {
+        static void tableCellNodeType() {
             var node = new BlockNode.TableCellNode(List.of());
-            assertEquals("table_cell", node.nodeType());
+            expect(node.nodeType()).toBe("table_cell");
         }
 
-        @Test void textNodeType() {
+        static void textNodeType() {
             var node = new InlineNode.TextNode("hello");
-            assertEquals("text", node.nodeType());
-            assertEquals("hello", node.value());
+            expect(node.nodeType()).toBe("text");
+            expect(node.value()).toBe("hello");
         }
 
-        @Test void emphasisNodeType() {
+        static void emphasisNodeType() {
             var node = new InlineNode.EmphasisNode(List.of(new InlineNode.TextNode("em")));
-            assertEquals("emphasis", node.nodeType());
+            expect(node.nodeType()).toBe("emphasis");
         }
 
-        @Test void strongNodeType() {
+        static void strongNodeType() {
             var node = new InlineNode.StrongNode(List.of(new InlineNode.TextNode("bold")));
-            assertEquals("strong", node.nodeType());
+            expect(node.nodeType()).toBe("strong");
         }
 
-        @Test void strikethroughNodeType() {
+        static void strikethroughNodeType() {
             var node = new InlineNode.StrikethroughNode(List.of(new InlineNode.TextNode("del")));
-            assertEquals("strikethrough", node.nodeType());
+            expect(node.nodeType()).toBe("strikethrough");
         }
 
-        @Test void codeSpanNodeType() {
+        static void codeSpanNodeType() {
             var node = new InlineNode.CodeSpanNode("x = 1");
-            assertEquals("code_span", node.nodeType());
+            expect(node.nodeType()).toBe("code_span");
         }
 
-        @Test void linkNodeType() {
+        static void linkNodeType() {
             var node = new InlineNode.LinkNode("https://example.com", "Example",
                     List.of(new InlineNode.TextNode("click")));
-            assertEquals("link", node.nodeType());
-            assertEquals("https://example.com", node.destination());
+            expect(node.nodeType()).toBe("link");
+            expect(node.destination()).toBe("https://example.com");
         }
 
-        @Test void imageNodeType() {
+        static void imageNodeType() {
             var node = new InlineNode.ImageNode("cat.png", null, "a cat");
-            assertEquals("image", node.nodeType());
-            assertEquals("a cat", node.alt());
+            expect(node.nodeType()).toBe("image");
+            expect(node.alt()).toBe("a cat");
         }
 
-        @Test void autolinkNodeType() {
+        static void autolinkNodeType() {
             var node = new InlineNode.AutolinkNode("https://example.com", false);
-            assertEquals("autolink", node.nodeType());
-            assertFalse(node.isEmail());
+            expect(node.nodeType()).toBe("autolink");
+            expect(node.isEmail()).toBeFalse();
         }
 
-        @Test void autolinkEmail() {
+        static void autolinkEmail() {
             var node = new InlineNode.AutolinkNode("user@example.com", true);
-            assertTrue(node.isEmail());
+            expect(node.isEmail()).toBeTrue();
         }
 
-        @Test void rawInlineNodeType() {
+        static void rawInlineNodeType() {
             var node = new InlineNode.RawInlineNode("html", "<em>raw</em>");
-            assertEquals("raw_inline", node.nodeType());
+            expect(node.nodeType()).toBe("raw_inline");
         }
 
-        @Test void hardBreakNodeType() {
+        static void hardBreakNodeType() {
             var node = new InlineNode.HardBreakNode();
-            assertEquals("hard_break", node.nodeType());
+            expect(node.nodeType()).toBe("hard_break");
         }
 
-        @Test void softBreakNodeType() {
+        static void softBreakNodeType() {
             var node = new InlineNode.SoftBreakNode();
-            assertEquals("soft_break", node.nodeType());
+            expect(node.nodeType()).toBe("soft_break");
         }
     }
 
-    @Nested
-    class DocumentStructureTests {
+    static final class DocumentStructureTests {
+        private DocumentStructureTests() {}
 
-        @Test void simpleDocument() {
+        static void simpleDocument() {
             var doc = new BlockNode.DocumentNode(List.of(
                     new BlockNode.HeadingNode(1, List.of(new InlineNode.TextNode("Hello"))),
                     new BlockNode.ParagraphNode(List.of(new InlineNode.TextNode("World")))
             ));
-            assertEquals(2, doc.children().size());
-            assertInstanceOf(BlockNode.HeadingNode.class, doc.children().get(0));
-            assertInstanceOf(BlockNode.ParagraphNode.class, doc.children().get(1));
+            expect(doc.children().size()).toBe(2);
+            expect(doc.children().get(0)).toBeInstanceOf(BlockNode.HeadingNode.class);
+            expect(doc.children().get(1)).toBeInstanceOf(BlockNode.ParagraphNode.class);
         }
 
-        @Test void nestedBlockquote() {
+        static void nestedBlockquote() {
             var quote = new BlockNode.BlockquoteNode(List.of(
                     new BlockNode.ParagraphNode(List.of(new InlineNode.TextNode("quoted"))),
                     new BlockNode.BlockquoteNode(List.of(
                             new BlockNode.ParagraphNode(List.of(new InlineNode.TextNode("nested")))
                     ))
             ));
-            assertEquals(2, quote.children().size());
+            expect(quote.children().size()).toBe(2);
         }
 
-        @Test void orderedList() {
+        static void orderedList() {
             var list = new BlockNode.ListNode(true, 3, false, List.of(
                     new BlockNode.ListItemNode(List.of(
                             new BlockNode.ParagraphNode(List.of(new InlineNode.TextNode("item 3")))
@@ -181,21 +243,21 @@ class DocumentAstTest {
                             new BlockNode.ParagraphNode(List.of(new InlineNode.TextNode("item 4")))
                     ))
             ));
-            assertTrue(list.ordered());
-            assertEquals(3, list.start());
+            expect(list.ordered()).toBeTrue();
+            expect(list.start()).toBe(3);
         }
 
-        @Test void tightUnorderedList() {
+        static void tightUnorderedList() {
             var list = new BlockNode.ListNode(false, 0, true, List.of(
                     new BlockNode.ListItemNode(List.of(
                             new BlockNode.ParagraphNode(List.of(new InlineNode.TextNode("a")))
                     ))
             ));
-            assertFalse(list.ordered());
-            assertTrue(list.tight());
+            expect(list.ordered()).toBeFalse();
+            expect(list.tight()).toBeTrue();
         }
 
-        @Test void richInlineContent() {
+        static void richInlineContent() {
             var para = new BlockNode.ParagraphNode(List.of(
                     new InlineNode.TextNode("Hello "),
                     new InlineNode.StrongNode(List.of(
@@ -204,10 +266,10 @@ class DocumentAstTest {
                     )),
                     new InlineNode.TextNode(".")
             ));
-            assertEquals(3, para.children().size());
+            expect(para.children().size()).toBe(3);
         }
 
-        @Test void tableStructure() {
+        static void tableStructure() {
             var table = new BlockNode.TableNode(
                     List.of(TableAlignment.LEFT, TableAlignment.RIGHT),
                     List.of(
@@ -221,29 +283,29 @@ class DocumentAstTest {
                             ))
                     )
             );
-            assertEquals(2, table.align().size());
-            assertEquals(2, table.rows().size());
-            assertTrue(table.rows().get(0).isHeader());
-            assertFalse(table.rows().get(1).isHeader());
+            expect(table.align().size()).toBe(2);
+            expect(table.rows().size()).toBe(2);
+            expect(table.rows().get(0).isHeader()).toBeTrue();
+            expect(table.rows().get(1).isHeader()).toBeFalse();
         }
 
-        @Test void patternMatchingOnNodes() {
+        static void patternMatchingOnNodes() {
             Node node = new InlineNode.TextNode("hello");
             String result = switch (node) {
                 case BlockNode b -> "block: " + b.nodeType();
                 case InlineNode.TextNode t -> "text: " + t.value();
                 case InlineNode i -> "inline: " + i.nodeType();
             };
-            assertEquals("text: hello", result);
+            expect(result).toBe("text: hello");
         }
 
-        @Test void patternMatchingOnBlockNode() {
+        static void patternMatchingOnBlockNode() {
             BlockNode node = new BlockNode.HeadingNode(2, List.of(new InlineNode.TextNode("Title")));
             String result = switch (node) {
                 case BlockNode.HeadingNode h -> "h" + h.level();
                 default -> "other";
             };
-            assertEquals("h2", result);
+            expect(result).toBe("h2");
         }
     }
 }

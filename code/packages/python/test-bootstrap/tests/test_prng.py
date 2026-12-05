@@ -2,7 +2,13 @@
 
 import pytest
 
-from coding_adventures_test_bootstrap.prng import SplitMix64, fnv1a64, shuffle
+from coding_adventures_test_bootstrap.prng import (
+    SplitMix64,
+    fnv1a64,
+    shuffle,
+    shuffled,
+    sub_seed,
+)
 
 
 def test_splitmix64_reference_seed_zero() -> None:
@@ -136,3 +142,20 @@ def test_bounded_rejection_threshold_is_the_unsigned_one() -> None:
         assert rng.bounded(n) == expected
         assert rng.state == reference.state  # same number of words consumed
     assert rejected_somewhere > 50  # the window is real, not vacuous
+
+
+def test_shuffled_sorts_by_utf8_bytes_before_shuffle() -> None:
+    assert shuffled(0, ["b", "a", "c"]) == shuffled(0, ["c", "b", "a"])
+    assert shuffled(0, []) == []
+    assert shuffled(0, ["only"]) == ["only"]
+    with pytest.raises(TypeError):
+        shuffled(0, [123])  # type: ignore[list-item]
+
+
+def test_sub_seed_is_isolated_and_type_checked() -> None:
+    assert sub_seed(0, "a") != sub_seed(0, "b")
+    assert sub_seed(0, "a") == sub_seed(0, "a")
+    with pytest.raises(TypeError):
+        sub_seed("0", "a")  # type: ignore[arg-type]
+    with pytest.raises(TypeError):
+        sub_seed(0, 123)  # type: ignore[arg-type]

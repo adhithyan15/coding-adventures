@@ -2,7 +2,7 @@
  * value-mappers.test.ts — Color / Length / FontStack → LaTeX.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   colorToLatex, lengthToLatex, fontStackToLatex, fontStackFallbacksComment,
 } from "../src/index.js";

@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Migrated test suites (`test/hostile_headers_test.dart`, `test/lz78_test.dart`) off external `package:test` onto `coding_adventures_test_bootstrap` (`Suite`, `runMain`, `expect`).
+- Updated `BUILD` and `README.md`, and added `BUILD_windows`, to run `dart pub get --offline`, `dart format --output=none --set-exit-if-changed test`, `dart analyze --fatal-infos`, and `dart run` on both test files.
+
 ### Security
 
 - No code change: header token count must match the data length exactly and tokens are validated. Not run locally.

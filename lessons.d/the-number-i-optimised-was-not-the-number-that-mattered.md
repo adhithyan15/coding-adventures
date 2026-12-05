@@ -1,3 +1,7 @@
+---
+category: Testing & coverage
+---
+
 # The number I optimised was not the number that mattered
 
 I measured base64 media encoding at 1.34x peak and raised the wasm media

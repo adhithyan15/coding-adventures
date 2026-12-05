@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
+from _bootstrap_helpers import raises
 from symbolic_ir import IRInteger, IRRational
 
 from cas_matrix import (
@@ -104,7 +104,7 @@ class TestRank:
     def test_rank_symbolic_raises(self):
         from symbolic_ir import IRSymbol
         M = matrix([[IRSymbol("a"), _i(1)], [_i(0), _i(1)]])
-        with pytest.raises(MatrixError):
+        with raises(MatrixError):
             rank(M)
 
 
@@ -178,7 +178,7 @@ class TestRowReduce:
     def test_symbolic_raises(self):
         from symbolic_ir import IRSymbol
         M = matrix([[IRSymbol("a"), _i(1)], [_i(0), _i(1)]])
-        with pytest.raises(MatrixError):
+        with raises(MatrixError):
             row_reduce(M)
 
     def test_consistency_with_rank(self):

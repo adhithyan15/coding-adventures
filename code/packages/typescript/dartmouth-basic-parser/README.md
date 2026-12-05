@@ -103,5 +103,5 @@ ASTNode("program", [
 
 ```
 npm ci
-npx vitest run --coverage
+npm test
 ```

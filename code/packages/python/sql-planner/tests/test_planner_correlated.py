@@ -20,7 +20,7 @@ Codegen later compiles each :class:`CorrelatedRef` to a
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 
 from sql_planner import (
     BinaryExpr,
@@ -338,7 +338,7 @@ class TestCorrelatedErrors:
                 query=inner_stmt,
             ),
         )
-        with pytest.raises(UnknownColumn):
+        with raises(UnknownColumn):
             plan(outer_stmt, schema)
 
     def test_bare_col_not_in_any_scope_raises(self) -> None:
@@ -362,5 +362,5 @@ class TestCorrelatedErrors:
                 query=inner_stmt,
             ),
         )
-        with pytest.raises(UnknownColumn):
+        with raises(UnknownColumn):
             plan(outer_stmt, schema)

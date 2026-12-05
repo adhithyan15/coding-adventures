@@ -45,5 +45,5 @@ var decoded = CanonicalCbor.Decode(wire);
 ## Validation
 
 Run `sh BUILD` or `BUILD_windows`. The front door executes all 55 shared
-language-neutral cases, the .NET-specific adversarial tests, and a 95% line
-coverage gate scoped to the production assembly.
+language-neutral cases and the .NET-specific adversarial tests via
+`CodingAdventures.TestBootstrap`.

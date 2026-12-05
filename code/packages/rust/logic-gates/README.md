@@ -48,6 +48,12 @@ assert_eq!(q, 1);
 
 ## Verification
 
+> Wording: this lane is *tested* (exhaustive enumeration of the compiled Rust
+> function), and its assurance report verdict is `report-only`; `BUILD` runs the
+> report check with `--allow-unverified` because the report still cites
+> `unverified::` static attestations. The other 17 language lanes are tested
+> mirrors, not independently verified ports.
+
 The stateless operations (22 of them) are specified by
 [`code/specs/logic-gates.warrant`](../../../specs/logic-gates.warrant), a Warrant
 v1 document, with the prose contract in

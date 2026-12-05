@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { FunctionTypeStatus, IirFunction, IirInstr, IirModule, Types } from "@coding-adventures/interpreter-ir";
 import {
   BranchStats,
@@ -93,7 +93,8 @@ describe("vm-core", () => {
     expect(reg.call("noop", [])).toBeNull();
     expect(reg.call("assert_eq", [1, 1])).toBeNull();
     expect(() => reg.call("assert_eq", [1, 2])).toThrow(VMError);
-    expect(reg.names()).toEqual(expect.arrayContaining(["noop", "assert_eq"]));
+    expect(reg.names()).toContain("noop");
+    expect(reg.names()).toContain("assert_eq");
     expect(reg.entries().some(([name]) => name === "noop")).toBe(true);
 
     // Empty registry (registerDefaults=false) exposes the missing-builtin path.

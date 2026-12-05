@@ -2,10 +2,24 @@
  * page-emitter.test.ts — per-page artefact emission semantics.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import * as path from "node:path";
 import type { CssArtifact } from "@coding-adventures/forme-aot-css-slicer";
 import { emitPages, type EmitIO } from "../src/index.js";
+
+async function expectRejects(promise: Promise<unknown>, pattern: RegExp): Promise<void> {
+  let caught: unknown;
+  let rejected = false;
+  try {
+    await promise;
+  } catch (err) {
+    rejected = true;
+    caught = err;
+  }
+  expect(rejected).toBe(true);
+  const msg = caught instanceof Error ? caught.message : String(caught);
+  expect(pattern.test(msg)).toBe(true);
+}
 
 // ─── In-memory IO scaffolding ────────────────────────────────────────────
 
@@ -81,7 +95,7 @@ describe("emitPages — basic CSS write", () => {
 });
 
 describe("emitPages — route → file path mapping", () => {
-  it.each([
+  const routeCases: Array<[string, string, string]> = [
     ["/",                  "/dist/index.html",          "/dist/index.css"],
     ["/about",             "/dist/about.html",          "/dist/about.css"],
     ["/about.html",        "/dist/about.html",          "/dist/about.css"],
@@ -89,12 +103,15 @@ describe("emitPages — route → file path mapping", () => {
     ["/blog/post.html",    "/dist/blog/post.html",      "/dist/blog/post.css"],
     ["/blog/post",         "/dist/blog/post.html",      "/dist/blog/post.css"],
     ["/_next/static/x",    "/dist/_next/static/x.html", "/dist/_next/static/x.css"],
-  ])("pageId %j → html %j + css %j", async (pageId, htmlPath, cssPath) => {
-    const io = memIO();
-    await emitPages("/dist", mapOf(art(pageId, ".x{}")), { writeHtml: true }, io);
-    expect(io.files.has(path.normalize(cssPath))).toBe(true);
-    expect(io.files.has(path.normalize(htmlPath))).toBe(true);
-  });
+  ];
+  for (const [pageId, htmlPath, cssPath] of routeCases) {
+    it(`pageId ${JSON.stringify(pageId)} → html ${JSON.stringify(htmlPath)} + css ${JSON.stringify(cssPath)}`, async () => {
+      const io = memIO();
+      await emitPages("/dist", mapOf(art(pageId, ".x{}")), { writeHtml: true }, io);
+      expect(io.files.has(path.normalize(cssPath))).toBe(true);
+      expect(io.files.has(path.normalize(htmlPath))).toBe(true);
+    });
+  }
 });
 
 describe("emitPages — HTML wrapper", () => {
@@ -132,7 +149,7 @@ describe("emitPages — HTML wrapper", () => {
     const html = io.files.get(path.normalize("/d/index.html"))!;
     // Just verify it's syntactically reasonable — no body content
     // between the body tags.
-    expect(html).toMatch(/<body>\s*\n*\s*<\/body>/);
+    expect(/<body>\s*\n*\s*<\/body>/.test(html)).toBe(true);
   });
 
   it("totalBytes includes HTML wrapper bytes when writeHtml is true", async () => {
@@ -149,47 +166,47 @@ describe("emitPages — HTML wrapper", () => {
 describe("emitPages — pageId validation (path traversal defence)", () => {
   it("rejects empty pageId", async () => {
     const io = memIO();
-    await expect(emitPages("/d", mapOf(art("", "x")), {}, io)).rejects.toThrow(/non-empty/);
+    await expectRejects(emitPages("/d", mapOf(art("", "x")), {}, io), /non-empty/);
   });
 
   it("rejects pageId with `..` segment", async () => {
     const io = memIO();
-    await expect(emitPages("/d", mapOf(art("/../../etc/passwd", "x")), {}, io)).rejects.toThrow(/\.\./);
+    await expectRejects(emitPages("/d", mapOf(art("/../../etc/passwd", "x")), {}, io), /\.\./);
   });
 
   it("rejects pageId with `.` segment", async () => {
     const io = memIO();
-    await expect(emitPages("/d", mapOf(art("/./hidden", "x")), {}, io)).rejects.toThrow(/segment/);
+    await expectRejects(emitPages("/d", mapOf(art("/./hidden", "x")), {}, io), /segment/);
   });
 
   it("rejects pageId with embedded NUL", async () => {
     const io = memIO();
-    await expect(emitPages("/d", mapOf(art("/x\x00y", "x")), {}, io)).rejects.toThrow(/forbidden/);
+    await expectRejects(emitPages("/d", mapOf(art("/x\x00y", "x")), {}, io), /forbidden/);
   });
 
   it("rejects pageId with embedded control character", async () => {
     const io = memIO();
-    await expect(emitPages("/d", mapOf(art("/x\x1by", "x")), {}, io)).rejects.toThrow(/forbidden/);
+    await expectRejects(emitPages("/d", mapOf(art("/x\x1by", "x")), {}, io), /forbidden/);
   });
 
   it("rejects pageId with backslash (Windows ambiguity)", async () => {
     const io = memIO();
-    await expect(emitPages("/d", mapOf(art("/foo\\bar", "x")), {}, io)).rejects.toThrow(/forbidden/);
+    await expectRejects(emitPages("/d", mapOf(art("/foo\\bar", "x")), {}, io), /forbidden/);
   });
 
   it("rejects Windows-style absolute path (drive letter)", async () => {
     const io = memIO();
-    await expect(emitPages("/d", mapOf(art("C:/Windows/x", "x")), {}, io)).rejects.toThrow(/Windows absolute/);
+    await expectRejects(emitPages("/d", mapOf(art("C:/Windows/x", "x")), {}, io), /Windows absolute/);
   });
 
   it("rejects double-leading-slash absolute path", async () => {
     const io = memIO();
-    await expect(emitPages("/d", mapOf(art("//etc/passwd", "x")), {}, io)).rejects.toThrow(/absolute path/);
+    await expectRejects(emitPages("/d", mapOf(art("//etc/passwd", "x")), {}, io), /absolute path/);
   });
 
   it("rejects leading backslash absolute path", async () => {
     const io = memIO();
-    await expect(emitPages("/d", mapOf(art("\\Windows\\x", "x")), {}, io)).rejects.toThrow(/absolute path/);
+    await expectRejects(emitPages("/d", mapOf(art("\\Windows\\x", "x")), {}, io), /absolute path/);
   });
 });
 

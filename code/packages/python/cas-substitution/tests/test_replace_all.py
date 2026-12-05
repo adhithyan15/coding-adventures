@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from _harness import register_module_tests
 from cas_pattern_matching import Blank, Pattern, Rule
+from coding_adventures_test_bootstrap import Suite, run_main
 from symbolic_ir import ADD, MUL, POW, IRApply, IRInteger, IRSymbol
 
 from cas_substitution import replace_all, replace_all_many
@@ -70,3 +72,14 @@ def test_replace_all_does_not_recurse_into_replacement() -> None:
     out = replace_all(IRSymbol("z"), grow)
     # If we'd recursed, we'd loop forever; instead we get a single rewrite.
     assert out == IRApply(ADD, (IRSymbol("z"), IRInteger(0)))
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all replace_all tests into ``suite``."""
+    register_module_tests(suite, "replace_all", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

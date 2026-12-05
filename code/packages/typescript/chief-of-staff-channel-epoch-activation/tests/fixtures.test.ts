@@ -1,5 +1,5 @@
-import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { existsSync, readFileSync } from "node:fs";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   ChannelMasterKey,
   OriginatorSigningKey,
@@ -45,8 +45,16 @@ interface Manifest {
   secret_erasure_capability: string;
 }
 
+const primaryManifestUrl = new URL(
+  "../../../../fixtures/chief-of-staff-channel-epoch-activation/v1/manifest.json",
+  import.meta.url,
+);
+const compiledManifestUrl = new URL(
+  "../../../../../fixtures/chief-of-staff-channel-epoch-activation/v1/manifest.json",
+  import.meta.url,
+);
 const manifest = JSON.parse(readFileSync(
-  new URL("../../../../fixtures/chief-of-staff-channel-epoch-activation/v1/manifest.json", import.meta.url),
+  existsSync(primaryManifestUrl) ? primaryManifestUrl : compiledManifestUrl,
   "utf8",
 )) as Manifest;
 const channelId = fromHex("018f47a09b6c7def923456789abcdef0");
@@ -144,13 +152,13 @@ describe("D18T canonical shared fixtures", () => {
 
   it("rejects malformed state and non-canonical plan records", () => {
     const state = fromBase64(manifest.state_migrations[0]!.d18s_v2_b64);
-    expect(() => epochStateDeserialize(state.slice(0, -1), channelId)).toThrowError("corrupt_record");
+    expect(() => epochStateDeserialize(state.slice(0, -1), channelId)).toThrow("corrupt_record");
     const badVersion = state.slice(); badVersion[4] = 3;
-    expect(() => epochStateDeserialize(badVersion, channelId)).toThrowError("corrupt_record");
+    expect(() => epochStateDeserialize(badVersion, channelId)).toThrow("corrupt_record");
 
     const plan = fromBase64(manifest.activation_case.plan_b64);
     const trailing = new Uint8Array(plan.length + 1); trailing.set(plan);
-    expect(() => activationPlanDeserialize(trailing)).toThrowError("corrupt_record");
+    expect(() => activationPlanDeserialize(trailing)).toThrow("corrupt_record");
     const wrongOrder = new Uint8Array(41 + 128);
     wrongOrder.set(plan.slice(0, 41));
     new DataView(wrongOrder.buffer).setUint32(37, 2);
@@ -158,7 +166,7 @@ describe("D18T canonical shared fixtures", () => {
     wrongOrder.set(new Uint8Array(32).fill(4), 73);
     wrongOrder.set(new Uint8Array(32).fill(1), 105);
     wrongOrder.set(new Uint8Array(32).fill(3), 137);
-    expect(() => activationPlanDeserialize(wrongOrder)).toThrowError("corrupt_record");
+    expect(() => activationPlanDeserialize(wrongOrder)).toThrow("corrupt_record");
   });
 });
 

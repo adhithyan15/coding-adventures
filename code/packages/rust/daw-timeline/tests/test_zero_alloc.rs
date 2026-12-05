@@ -1,57 +1,24 @@
 //! Zero-heap-allocation guarantee test for real-time scheduling paths (`DAW04`).
 //!
-//! Installs a `#[global_allocator]` counting wrapper around `std::alloc::System`
-//! and proves that `Timeline::schedule_block` and `Timeline::advance_block`
-//! perform strictly zero heap allocations or reallocations across MIDI notes,
-//! audio clip slices, automation breakpoints, Indian Tala markers, tempo ramps,
-//! and multi-wrap transport loops.
+//! Uses the shared per-thread `#[global_allocator]` counter to prove that the
+//! calling thread running `Timeline::schedule_block` and
+//! `Timeline::advance_block` performs strictly zero heap allocations or
+//! reallocations across MIDI notes, audio clip slices, automation breakpoints,
+//! Indian Tala markers, tempo ramps, and multi-wrap transport loops.
 
+use coding_adventures_test_bootstrap::counting_alloc;
 use daw_timeline::{
     AudioClip, AutomationClip, AutomationPoint, ClipSourceKind, MidiClip, NoteEvent,
     PlacementPolicy, ScheduledEvent, ScheduledEventKind, TalaGrid, TalaPreset, TempoCurve,
     TempoMap, TempoPoint, Timeline, TrackKind, TransportState,
 };
-use std::alloc::{GlobalAlloc, Layout, System};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::hint::black_box;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
 
-struct CountingAlloc;
-
-static TRACKING: AtomicBool = AtomicBool::new(false);
-static ALLOC_COUNT: AtomicUsize = AtomicUsize::new(0);
-static ALLOC_BYTES: AtomicUsize = AtomicUsize::new(0);
-
-#[global_allocator]
-static GLOBAL: CountingAlloc = CountingAlloc;
-
-unsafe impl GlobalAlloc for CountingAlloc {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        if TRACKING.load(Ordering::Relaxed) {
-            ALLOC_COUNT.fetch_add(1, Ordering::Relaxed);
-            ALLOC_BYTES.fetch_add(layout.size(), Ordering::Relaxed);
-        }
-        unsafe { System.alloc(layout) }
-    }
-
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        unsafe { System.dealloc(ptr, layout) }
-    }
-
-    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        if TRACKING.load(Ordering::Relaxed) {
-            ALLOC_COUNT.fetch_add(1, Ordering::Relaxed);
-            ALLOC_BYTES.fetch_add(layout.size(), Ordering::Relaxed);
-        }
-        unsafe { System.alloc_zeroed(layout) }
-    }
-
-    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        if TRACKING.load(Ordering::Relaxed) {
-            ALLOC_COUNT.fetch_add(1, Ordering::Relaxed);
-            ALLOC_BYTES.fetch_add(new_size, Ordering::Relaxed);
-        }
-        unsafe { System.realloc(ptr, layout, new_size) }
-    }
-}
+coding_adventures_test_bootstrap::install_counting_allocator!();
 
 fn dummy_event() -> ScheduledEvent {
     ScheduledEvent {
@@ -64,6 +31,68 @@ fn dummy_event() -> ScheduledEvent {
             note: 0,
         },
     }
+}
+
+#[test]
+fn counting_allocator_detects_same_thread_allocation() {
+    let (probe, stats) = counting_alloc::measure(|| black_box(Box::new(0xB1_u64)));
+    let stats = stats.expect("the counting allocator must be installed");
+    assert!(
+        stats.allocations > 0,
+        "same-thread Box allocation was missed"
+    );
+    assert!(
+        stats.bytes_allocated > 0,
+        "same-thread Box allocation reported no bytes"
+    );
+    drop(probe);
+}
+
+#[test]
+fn foreign_thread_allocation_does_not_pollute_measured_thread() {
+    let start = Arc::new(AtomicBool::new(false));
+    let worker_start = Arc::clone(&start);
+    let worker = thread::spawn(move || {
+        while !worker_start.load(Ordering::Acquire) {
+            thread::yield_now();
+        }
+        counting_alloc::measure(|| black_box(Box::new(0xD2_u64))).1
+    });
+
+    let (completed, stats) = counting_alloc::measure(|| {
+        start.store(true, Ordering::Release);
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !worker.is_finished() && Instant::now() < deadline {
+            thread::yield_now();
+        }
+        worker.is_finished()
+    });
+
+    if !completed {
+        drop(worker);
+        panic!("foreign allocation worker did not finish in 30 seconds");
+    }
+    let worker_stats = worker
+        .join()
+        .expect("foreign allocation worker panicked")
+        .expect("the counting allocator must be installed on the worker");
+    assert!(
+        worker_stats.allocations > 0,
+        "worker Box allocation was missed"
+    );
+    assert!(
+        worker_stats.bytes_allocated > 0,
+        "worker Box allocation reported no bytes"
+    );
+    let stats = stats.expect("the counting allocator must be installed");
+    assert_eq!(
+        stats.allocations, 0,
+        "foreign-thread allocation leaked into this tally"
+    );
+    assert_eq!(
+        stats.bytes_allocated, 0,
+        "foreign-thread bytes leaked into this tally"
+    );
 }
 
 #[test]
@@ -102,7 +131,9 @@ fn realtime_schedule_block_and_advance_block_perform_zero_heap_allocations() {
     let n1 = NoteEvent::new(0, 240, 0, 60, 100, 0.0, 0.5, 0.5).unwrap();
     let n2 = NoteEvent::new(480, 480, 0, 64, 110, 0.0, 0.5, 0.5).unwrap();
     let m_src = tl
-        .register_source(ClipSourceKind::Midi(MidiClip::new(960, vec![n1, n2]).unwrap()))
+        .register_source(ClipSourceKind::Midi(
+            MidiClip::new(960, vec![n1, n2]).unwrap(),
+        ))
         .unwrap();
     let m_clip = tl.place_clip(t_midi, m_src, 0, 960, 0, 1.0).unwrap();
     tl.set_clip_loop(t_midi, m_clip, true, 0, 480).unwrap();
@@ -127,24 +158,20 @@ fn realtime_schedule_block_and_advance_block_perform_zero_heap_allocations() {
 
     let mut out = [dummy_event(); 128];
 
-    ALLOC_COUNT.store(0, Ordering::SeqCst);
-    ALLOC_BYTES.store(0, Ordering::SeqCst);
-    TRACKING.store(true, Ordering::SeqCst);
-
-    // Multi-wrap block: 60,000 frames (> 2.5 loops at 120..150 BPM).
-    let n_sched = tl.schedule_block(60_000, &mut out).unwrap();
-    // advance_block delegates to schedule_block with zero allocations as well.
-    let n_adv = tl.advance_block(1_024, &mut out).unwrap();
-
-    TRACKING.store(false, Ordering::SeqCst);
-
-    let count = ALLOC_COUNT.load(Ordering::SeqCst);
-    let bytes = ALLOC_BYTES.load(Ordering::SeqCst);
+    let ((n_sched, n_adv), stats) = counting_alloc::measure(|| {
+        // Multi-wrap block: 60,000 frames (> 2.5 loops at 120..150 BPM).
+        let n_sched = tl.schedule_block(60_000, &mut out).unwrap();
+        // advance_block delegates to schedule_block with zero allocations as well.
+        let n_adv = tl.advance_block(1_024, &mut out).unwrap();
+        (n_sched, n_adv)
+    });
+    let stats = stats.expect("the counting allocator must be installed");
     assert!(n_sched > 0, "expected scheduled events");
     let _ = n_adv;
     assert_eq!(
-        count, 0,
-        "schedule_block/advance_block performed {count} heap allocations ({bytes} bytes)"
+        stats.allocations, 0,
+        "schedule_block/advance_block performed {} heap allocations ({} bytes)",
+        stats.allocations, stats.bytes_allocated
     );
-    assert_eq!(bytes, 0);
+    assert_eq!(stats.bytes_allocated, 0);
 }

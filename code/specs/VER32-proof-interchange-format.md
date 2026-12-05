@@ -1409,6 +1409,11 @@ configuration with **defaults** and hard ceilings. K-M0 (Lean's `Init`) needs
 larger values and raises them in a named, reviewed configuration, never by
 disabling a check.
 
+The 200-call budget bounds simultaneously live recursive checker calls. A
+checker may iteratively schedule repeated unary constructor application checks
+within its existing structural depth, step, and node budgets; every ordinary
+application premise and resource check still applies.
+
 | Limit | Default | Notes |
 |---|---|---|
 | File size | 64 MiB | Checked against the declared length and while reading |

@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   Circuit,
+  type Mosfet,
   SinWaveform,
   SpiceError,
   analyzeCustomModelSource,
@@ -113,6 +114,16 @@ function expectClose(actual: number | undefined, expected: number): void {
   expect(actual!).toBeCloseTo(expected, 9);
 }
 
+function expectThrowsSpiceError(fn: () => unknown): void {
+  let caught: unknown;
+  try {
+    fn();
+  } catch (err) {
+    caught = err;
+  }
+  expect(caught instanceof SpiceError).toBe(true);
+}
+
 describe("dcOp", () => {
   it("normalizes model-card type aliases", () => {
     expect(normalizeModelCardType("diode")).toBe("D");
@@ -149,9 +160,11 @@ describe("dcOp", () => {
       accepted_names: "IS|JS",
       alias_count: "2",
     });
-    expect(formatModelCardSupportedParameterCoverageCsv()).toMatch(
-      /^kind,canonical_parameter,accepted_names,alias_count\nD,IS,IS\|JS,2\n/,
-    );
+    expect(
+      /^kind,canonical_parameter,accepted_names,alias_count\nD,IS,IS\|JS,2\n/.test(
+        formatModelCardSupportedParameterCoverageCsv(),
+      ),
+    ).toBe(true);
     expect(JSON.parse(formatModelCardSupportedParameterCoverageJson())).toStrictEqual(records);
   });
 
@@ -194,9 +207,11 @@ describe("dcOp", () => {
       max_alias_count: "3",
       aliased_parameters: "IS|VT|CJO|VJ|M",
     });
-    expect(formatModelCardSupportedParameterCoverageSummaryCsv()).toMatch(
-      /^kind,canonical_parameter_count,accepted_name_count,aliased_parameter_count,max_alias_count,aliased_parameters\nD,15,21,5,3,IS\|VT\|CJO\|VJ\|M\n/,
-    );
+    expect(
+      /^kind,canonical_parameter_count,accepted_name_count,aliased_parameter_count,max_alias_count,aliased_parameters\nD,15,21,5,3,IS\|VT\|CJO\|VJ\|M\n/.test(
+        formatModelCardSupportedParameterCoverageSummaryCsv(),
+      ),
+    ).toBe(true);
     expect(JSON.parse(formatModelCardSupportedParameterCoverageSummaryJson())).toStrictEqual(records);
   });
 
@@ -262,9 +277,11 @@ describe("dcOp", () => {
       field: "canonical_parameter_count",
       message: "expected NMOS to expose 33 canonical supported parameters, found 32",
     });
-    expect(formatModelCardSupportedParameterCoverageGateIssueCsv(report)).toMatch(
-      /^kind,field,message\nNMOS,canonical_parameter_count,"expected NMOS to expose 33 canonical supported parameters, found 32"\n/,
-    );
+    expect(
+      /^kind,field,message\nNMOS,canonical_parameter_count,"expected NMOS to expose 33 canonical supported parameters, found 32"\n/.test(
+        formatModelCardSupportedParameterCoverageGateIssueCsv(report),
+      ),
+    ).toBe(true);
     expect(JSON.parse(formatModelCardSupportedParameterCoverageGateIssueJson(report))).toStrictEqual(
       records,
     );
@@ -1110,14 +1127,15 @@ describe("dcOp", () => {
     const defaultLength = normalizeModelCard("Mdefault", "pmos", { LD: 50.0e-9 });
     expect(defaultLength.parameters.LD).toBe(50.0e-9);
 
-    for (const parameters of [
+    const invalidCases: Array<Readonly<Record<string, number>>> = [
       { L: 1.0e-6, LD: Number.NEGATIVE_INFINITY },
       { L: 1.0e-6, LD: -0.1e-6 },
       { L: 1.0e-6, LD: 0.5e-6 },
       { L: 1.0e-6, LD: Number.POSITIVE_INFINITY },
       { L: 1.0e-6, LD: Number.NaN },
       { LD: 65.0e-9 },
-    ]) {
+    ];
+    for (const parameters of invalidCases) {
       expect(() => normalizeModelCard("Minvalid", "nmos", parameters)).toThrow(
         "MOSFET LD must be finite and non-negative with L - 2*LD > 0",
       );
@@ -1672,7 +1690,7 @@ describe("dcOp", () => {
       Number.POSITIVE_INFINITY,
       Number.NaN,
     ]) {
-      expect(() => normalizeModelCard("Mbad", "nmos", { LEVEL: invalidLevel })).toThrowError(
+      expect(() => normalizeModelCard("Mbad", "nmos", { LEVEL: invalidLevel })).toThrow(
         "only MOS LEVEL=1",
       );
     }
@@ -2554,7 +2572,7 @@ describe("dcOp", () => {
       ...jfet("Jbad", "d", "g", "0"),
       dopingTailParameter: Number.NaN,
     });
-    expect(() => dcOp(invalidDopingTail)).toThrowError(
+    expect(() => dcOp(invalidDopingTail)).toThrow(
       "doping-tail parameter must be finite",
     );
 
@@ -2563,7 +2581,7 @@ describe("dcOp", () => {
       ...jfet("Jbad", "d", "g", "0"),
       gateSaturationCurrentTemperatureExponent: Number.NaN,
     });
-    expect(() => dcOp(invalidSaturationExponent)).toThrowError(
+    expect(() => dcOp(invalidSaturationExponent)).toThrow(
       "gate saturation-current temperature exponent must be finite",
     );
 
@@ -2572,7 +2590,7 @@ describe("dcOp", () => {
       ...jfet("Jbad", "d", "g", "0"),
       bandgapVoltage: 0.0,
     });
-    expect(() => dcOp(invalidBandgap)).toThrowError(
+    expect(() => dcOp(invalidBandgap)).toThrow(
       "bandgap voltage must be finite and positive",
     );
 
@@ -2581,7 +2599,7 @@ describe("dcOp", () => {
       ...jfet("Jbad", "d", "g", "0"),
       thresholdVoltageTemperatureCoefficient: Number.NaN,
     });
-    expect(() => dcOp(circuit)).toThrowError(
+    expect(() => dcOp(circuit)).toThrow(
       "threshold-voltage temperature coefficient must be finite",
     );
 
@@ -2590,7 +2608,7 @@ describe("dcOp", () => {
       ...jfet("Jbad", "d", "g", "0"),
       alternativeThresholdVoltageTemperatureCoefficient: Number.NaN,
     });
-    expect(() => dcOp(invalidAlternativeCoefficient)).toThrowError(
+    expect(() => dcOp(invalidAlternativeCoefficient)).toThrow(
       "alternative threshold-voltage temperature coefficient must be finite",
     );
 
@@ -2599,7 +2617,7 @@ describe("dcOp", () => {
       ...jfet("Jbad", "d", "g", "0"),
       nominalTemperatureKelvin: 0.0,
     });
-    expect(() => dcOp(invalidNominal)).toThrowError(
+    expect(() => dcOp(invalidNominal)).toThrow(
       "nominal temperature must be finite and positive",
     );
 
@@ -2608,7 +2626,7 @@ describe("dcOp", () => {
       ...jfet("Jbad", "d", "g", "0"),
       mobilityTemperatureExponent: Number.NaN,
     });
-    expect(() => dcOp(invalidExponent)).toThrowError(
+    expect(() => dcOp(invalidExponent)).toThrow(
       "mobility temperature exponent must be finite",
     );
 
@@ -2617,7 +2635,7 @@ describe("dcOp", () => {
       ...jfet("Jbad", "d", "g", "0"),
       mobilityTemperatureCoefficient: Number.NaN,
     });
-    expect(() => dcOp(invalidCoefficient)).toThrowError(
+    expect(() => dcOp(invalidCoefficient)).toThrow(
       "mobility temperature coefficient must be finite",
     );
   });
@@ -2646,13 +2664,13 @@ describe("dcOp", () => {
   it("rejects invalid BJT nominal temperatures", () => {
     const circuit = new Circuit();
     circuit.add({ ...bjt("Qbad", "c", "b", "0"), nominalTemperatureKelvin: 0.0 });
-    expect(() => dcOp(circuit)).toThrowError("nominal temperature must be finite and positive");
+    expect(() => dcOp(circuit)).toThrow("nominal temperature must be finite and positive");
   });
 
   it("rejects invalid diode flicker noise exponents", () => {
     const circuit = new Circuit();
     circuit.add({ ...diode("Dbad", "a", "0"), flickerNoiseExponent: -1.0 });
-    expect(() => dcOp(circuit)).toThrowError(
+    expect(() => dcOp(circuit)).toThrow(
       "flicker-noise exponent must be finite and non-negative",
     );
   });
@@ -2660,7 +2678,7 @@ describe("dcOp", () => {
   it("rejects invalid BJT flicker noise coefficients", () => {
     const circuit = new Circuit();
     circuit.add({ ...bjt("Qbad", "c", "b", "0"), flickerNoiseCoefficient: -1.0 });
-    expect(() => dcOp(circuit)).toThrowError(
+    expect(() => dcOp(circuit)).toThrow(
       "flicker noise coefficient must be finite and non-negative",
     );
   });
@@ -2668,7 +2686,7 @@ describe("dcOp", () => {
   it("rejects invalid BJT flicker noise exponents", () => {
     const circuit = new Circuit();
     circuit.add({ ...bjt("Qbad", "c", "b", "0"), flickerNoiseExponent: -1.0 });
-    expect(() => dcOp(circuit)).toThrowError(
+    expect(() => dcOp(circuit)).toThrow(
       "flicker noise exponent must be finite and non-negative",
     );
   });
@@ -2676,7 +2694,7 @@ describe("dcOp", () => {
   it("rejects invalid BJT forward excess phase", () => {
     const circuit = new Circuit();
     circuit.add({ ...bjt("Qbad", "c", "b", "0"), forwardExcessPhaseDegrees: -1.0 });
-    expect(() => dcOp(circuit)).toThrowError(
+    expect(() => dcOp(circuit)).toThrow(
       "forward excess phase must be finite and non-negative",
     );
   });
@@ -2687,7 +2705,7 @@ describe("dcOp", () => {
       ...bjt("Qbad", "c", "b", "0"),
       forwardTransitTimeBiasCoefficient: -1.0,
     });
-    expect(() => dcOp(circuit)).toThrowError(
+    expect(() => dcOp(circuit)).toThrow(
       "forward transit-time bias coefficient must be finite and non-negative",
     );
   });
@@ -2698,7 +2716,7 @@ describe("dcOp", () => {
       ...bjt("Qbad", "c", "b", "0"),
       forwardTransitTimeCurrent: -1.0,
     });
-    expect(() => dcOp(circuit)).toThrowError(
+    expect(() => dcOp(circuit)).toThrow(
       "forward transit-time current must be finite and non-negative",
     );
   });
@@ -2709,7 +2727,7 @@ describe("dcOp", () => {
       ...bjt("Qbad", "c", "b", "0"),
       forwardTransitTimeVoltage: -1.0,
     });
-    expect(() => dcOp(circuit)).toThrowError(
+    expect(() => dcOp(circuit)).toThrow(
       "forward transit-time voltage must be finite and non-negative",
     );
   });
@@ -2720,7 +2738,7 @@ describe("dcOp", () => {
       ...bjt("Qbad", "c", "b", "0"),
       emitterResistance: -1.0,
     });
-    expect(() => dcOp(circuit)).toThrowError(
+    expect(() => dcOp(circuit)).toThrow(
       "emitter resistance must be finite and non-negative",
     );
   });
@@ -2731,7 +2749,7 @@ describe("dcOp", () => {
       ...bjt("Qbad", "c", "b", "0"),
       collectorResistance: -1.0,
     });
-    expect(() => dcOp(circuit)).toThrowError(
+    expect(() => dcOp(circuit)).toThrow(
       "collector resistance must be finite and non-negative",
     );
   });
@@ -2764,7 +2782,7 @@ describe("dcOp", () => {
       ...bjt("Qbad", "c", "b", "0"),
       forwardBetaTemperatureExponent: Number.NaN,
     });
-    expect(() => dcOp(circuit)).toThrowError(
+    expect(() => dcOp(circuit)).toThrow(
       "beta temperature exponent must be finite",
     );
   });
@@ -2809,7 +2827,7 @@ describe("dcOp", () => {
   it("rejects an invalid BJT energy gap", () => {
     const circuit = new Circuit();
     circuit.add(bjt("Qbad", "c", "b", "0", "NPN", 1e-14, 100, 0.02585, 0, 0, 0, 0, 3, 0));
-    expect(() => dcOp(circuit)).toThrowError("energy gap must be finite and positive");
+    expect(() => dcOp(circuit)).toThrow("energy gap must be finite and positive");
   });
 
   it("uses BJT forward Early voltage to modulate collector current", () => {
@@ -2819,7 +2837,7 @@ describe("dcOp", () => {
       circuit.add(voltageSource("Vbase", "base", "0", 0.65));
       circuit.add(resistor("Rload", "vcc", "out", 1_000.0));
       circuit.add(bjt("Q1", "out", "base", "0", "NPN", 1e-14, 100, 0.02585, 0, 0, 0, 0, 3, 1.11, forwardEarlyVoltage));
-      return dcOp(circuit).voltage("out");
+      return dcOp(circuit).voltage("out")!;
     };
 
     expect(collectorVoltage(20.0)).toBeLessThan(collectorVoltage(0.0));
@@ -2828,7 +2846,7 @@ describe("dcOp", () => {
   it("rejects an invalid BJT forward Early voltage", () => {
     const circuit = new Circuit();
     circuit.add(bjt("Qbad", "c", "b", "0", "NPN", 1e-14, 100, 0.02585, 0, 0, 0, 0, 3, 1.11, -1.0));
-    expect(() => dcOp(circuit)).toThrowError("forward Early voltage must be finite and non-negative");
+    expect(() => dcOp(circuit)).toThrow("forward Early voltage must be finite and non-negative");
   });
 
   it("uses BJT reverse Early voltage to modulate collector current", () => {
@@ -2838,7 +2856,7 @@ describe("dcOp", () => {
       circuit.add(voltageSource("Vbase", "base", "0", 0.65));
       circuit.add(resistor("Rload", "vcc", "out", 1_000.0));
       circuit.add({ ...bjt("Q1", "out", "base", "0"), reverseEarlyVoltage });
-      return dcOp(circuit).voltage("out");
+      return dcOp(circuit).voltage("out")!;
     };
 
     expect(collectorVoltage(20.0)).toBeGreaterThan(collectorVoltage(0.0));
@@ -2847,7 +2865,7 @@ describe("dcOp", () => {
   it("rejects an invalid BJT reverse Early voltage", () => {
     const circuit = new Circuit();
     circuit.add({ ...bjt("Qbad", "c", "b", "0"), reverseEarlyVoltage: -1.0 });
-    expect(() => dcOp(circuit)).toThrowError("reverse Early voltage must be finite and non-negative");
+    expect(() => dcOp(circuit)).toThrow("reverse Early voltage must be finite and non-negative");
   });
 
   it("uses BJT forward beta roll-off to reduce high-current transport", () => {
@@ -2857,7 +2875,7 @@ describe("dcOp", () => {
       circuit.add(voltageSource("Vbase", "base", "0", 0.65));
       circuit.add(resistor("Rload", "vcc", "out", 1_000.0));
       circuit.add({ ...bjt("Q1", "out", "base", "0"), forwardBetaRolloffCurrent });
-      return dcOp(circuit).voltage("out");
+      return dcOp(circuit).voltage("out")!;
     };
 
     expect(collectorVoltage(1.0e-4)).toBeGreaterThan(collectorVoltage(0.0));
@@ -2878,7 +2896,7 @@ describe("dcOp", () => {
   it("rejects invalid BJT reverse beta", () => {
     const circuit = new Circuit();
     circuit.add({ ...bjt("Qbad", "c", "b", "0"), reverseBeta: 0.0 });
-    expect(() => dcOp(circuit)).toThrowError(
+    expect(() => dcOp(circuit)).toThrow(
       "reverse beta must be positive",
     );
   });
@@ -2902,7 +2920,7 @@ describe("dcOp", () => {
   it("rejects an invalid BJT reverse beta roll-off current", () => {
     const circuit = new Circuit();
     circuit.add({ ...bjt("Qbad", "c", "b", "0"), reverseBetaRolloffCurrent: -1.0 });
-    expect(() => dcOp(circuit)).toThrowError(
+    expect(() => dcOp(circuit)).toThrow(
       "reverse beta roll-off current must be finite and non-negative",
     );
   });
@@ -2910,7 +2928,7 @@ describe("dcOp", () => {
   it("rejects an invalid BJT forward beta roll-off current", () => {
     const circuit = new Circuit();
     circuit.add({ ...bjt("Qbad", "c", "b", "0"), forwardBetaRolloffCurrent: -1.0 });
-    expect(() => dcOp(circuit)).toThrowError(
+    expect(() => dcOp(circuit)).toThrow(
       "forward beta roll-off current must be finite and non-negative",
     );
   });
@@ -2933,11 +2951,11 @@ describe("dcOp", () => {
   it("rejects invalid BJT base-emitter leakage parameters", () => {
     const badCurrent = new Circuit();
     badCurrent.add({ ...bjt("Qbad", "c", "b", "0"), baseEmitterLeakageSaturationCurrent: -1.0 });
-    expect(() => dcOp(badCurrent)).toThrowError("base-emitter leakage saturation current");
+    expect(() => dcOp(badCurrent)).toThrow("base-emitter leakage saturation current");
 
     const badCoefficient = new Circuit();
     badCoefficient.add({ ...bjt("Qbad", "c", "b", "0"), baseEmitterLeakageEmissionCoefficient: 0.0 });
-    expect(() => dcOp(badCoefficient)).toThrowError("base-emitter leakage emission coefficient");
+    expect(() => dcOp(badCoefficient)).toThrow("base-emitter leakage emission coefficient");
   });
 
   it("uses BJT base-collector leakage to increase base current", () => {
@@ -2958,11 +2976,11 @@ describe("dcOp", () => {
   it("rejects invalid BJT base-collector leakage parameters", () => {
     const badCurrent = new Circuit();
     badCurrent.add({ ...bjt("Qbad", "c", "b", "0"), baseCollectorLeakageSaturationCurrent: -1.0 });
-    expect(() => dcOp(badCurrent)).toThrowError("base-collector leakage saturation current");
+    expect(() => dcOp(badCurrent)).toThrow("base-collector leakage saturation current");
 
     const badCoefficient = new Circuit();
     badCoefficient.add({ ...bjt("Qbad", "c", "b", "0"), baseCollectorLeakageEmissionCoefficient: 0.0 });
-    expect(() => dcOp(badCoefficient)).toThrowError("base-collector leakage emission coefficient");
+    expect(() => dcOp(badCoefficient)).toThrow("base-collector leakage emission coefficient");
   });
 
   it("uses BJT forward emission coefficient to reduce collector current", () => {
@@ -2972,7 +2990,7 @@ describe("dcOp", () => {
       circuit.add(voltageSource("Vbase", "base", "0", 0.65));
       circuit.add(resistor("Rload", "vcc", "out", 1_000.0));
       circuit.add(bjt("Q1", "out", "base", "0", "NPN", 1e-14, 100, 0.02585, 0, 0, 0, 0, 3, 1.11, 0.0, forwardEmissionCoefficient));
-      return dcOp(circuit).voltage("out");
+      return dcOp(circuit).voltage("out")!;
     };
 
     expect(collectorVoltage(2.0)).toBeGreaterThan(collectorVoltage(1.0));
@@ -2981,40 +2999,40 @@ describe("dcOp", () => {
   it("rejects an invalid BJT forward emission coefficient", () => {
     const circuit = new Circuit();
     circuit.add(bjt("Qbad", "c", "b", "0", "NPN", 1e-14, 100, 0.02585, 0, 0, 0, 0, 3, 1.11, 0.0, 0.0));
-    expect(() => dcOp(circuit)).toThrowError("forward emission coefficient must be finite and positive");
+    expect(() => dcOp(circuit)).toThrow("forward emission coefficient must be finite and positive");
   });
 
   it("rejects an invalid BJT reverse emission coefficient", () => {
     const circuit = new Circuit();
     circuit.add(bjt("Qbad", "c", "b", "0", "NPN", 1e-14, 100, 0.02585, 0, 0, 0, 0, 3, 1.11, 0.0, 1.0, 0.0));
-    expect(() => dcOp(circuit)).toThrowError("reverse emission coefficient must be finite and positive");
+    expect(() => dcOp(circuit)).toThrow("reverse emission coefficient must be finite and positive");
   });
 
   it("rejects invalid BJT base-emitter depletion parameters", () => {
     const invalidPotential = new Circuit();
     invalidPotential.add(bjt("Qbad", "c", "b", "0", "NPN", 1e-14, 100, 0.02585, 0, 0, 0, 0, 3, 1.11, 0.0, 1.0, 1.0, 0.0));
-    expect(() => dcOp(invalidPotential)).toThrowError("base-emitter junction potential must be finite and positive");
+    expect(() => dcOp(invalidPotential)).toThrow("base-emitter junction potential must be finite and positive");
 
     const invalidGrading = new Circuit();
     invalidGrading.add(bjt("Qbad", "c", "b", "0", "NPN", 1e-14, 100, 0.02585, 0, 0, 0, 0, 3, 1.11, 0.0, 1.0, 1.0, 0.75, 1.0));
-    expect(() => dcOp(invalidGrading)).toThrowError("base-emitter grading coefficient must be finite and in [0, 1)");
+    expect(() => dcOp(invalidGrading)).toThrow("base-emitter grading coefficient must be finite and in [0, 1)");
   });
 
   it("rejects invalid BJT base-collector depletion parameters", () => {
     const invalidPotential = new Circuit();
     invalidPotential.add(bjt("Qbad", "c", "b", "0", "NPN", 1e-14, 100, 0.02585, 0, 0, 0, 0, 3, 1.11, 0.0, 1.0, 1.0, 0.75, 0.33, 0.0));
-    expect(() => dcOp(invalidPotential)).toThrowError("base-collector junction potential must be finite and positive");
+    expect(() => dcOp(invalidPotential)).toThrow("base-collector junction potential must be finite and positive");
 
     const invalidGrading = new Circuit();
     invalidGrading.add(bjt("Qbad", "c", "b", "0", "NPN", 1e-14, 100, 0.02585, 0, 0, 0, 0, 3, 1.11, 0.0, 1.0, 1.0, 0.75, 0.33, 0.75, 1.0));
-    expect(() => dcOp(invalidGrading)).toThrowError("base-collector grading coefficient must be finite and in [0, 1)");
+    expect(() => dcOp(invalidGrading)).toThrow("base-collector grading coefficient must be finite and in [0, 1)");
   });
 
   it("rejects invalid BJT forward-bias depletion coefficients", () => {
     for (const coefficient of [-0.1, 1.0, Number.NaN]) {
       const circuit = new Circuit();
       circuit.add(bjt("Qbad", "c", "b", "0", "NPN", 1e-14, 100, 0.02585, 0, 0, 0, 0, 3, 1.11, 0.0, 1.0, 1.0, 0.75, 0.33, 0.75, 0.33, coefficient));
-      expect(() => dcOp(circuit)).toThrowError("forward-bias depletion coefficient must be finite and in [0, 1)");
+      expect(() => dcOp(circuit)).toThrow("forward-bias depletion coefficient must be finite and in [0, 1)");
     }
   });
 
@@ -3369,7 +3387,7 @@ describe("dcOp", () => {
     circuit.add(resistor("Rload", "vdd", "out", 1_000.0));
     circuit.add(mosfet("Mbad", "out", "gate", "0", "0", "NMOS", { KP: 0.0 }));
 
-    expect(() => dcOp(circuit)).toThrowError("MOSFET KP must be positive");
+    expect(() => dcOp(circuit)).toThrow("MOSFET KP must be positive");
   });
 
   it("rejects invalid MOSFET forward-bias depletion coefficients", () => {
@@ -3378,7 +3396,7 @@ describe("dcOp", () => {
       circuit.add(mosfet("Mbad", "drain", "gate", "0", "0", "NMOS", {
         FC: coefficient,
       }));
-      expect(() => dcOp(circuit)).toThrowError(
+      expect(() => dcOp(circuit)).toThrow(
         Number.isFinite(coefficient)
           ? "MOSFET FC must be in [0, 1)"
           : "MOSFET FC must be finite",
@@ -3393,7 +3411,7 @@ describe("dcOp", () => {
         L: 1.0e-6,
         LD: lateralDiffusionLength,
       }));
-      expect(() => dcOp(circuit)).toThrowError(
+      expect(() => dcOp(circuit)).toThrow(
         Number.isFinite(lateralDiffusionLength)
           ? "MOSFET LD must be non-negative with L - 2*LD > 0"
           : "MOSFET LD must be finite",
@@ -3422,7 +3440,7 @@ describe("dcOp", () => {
       circuit.add(mosfet("Mbad", "drain", "gate", "0", "0", "NMOS", {
         TOX: oxideThickness,
       }));
-      expect(() => dcOp(circuit)).toThrowError(
+      expect(() => dcOp(circuit)).toThrow(
         Number.isFinite(oxideThickness)
           ? "MOSFET TOX must be positive"
           : "MOSFET TOX must be finite",
@@ -3436,7 +3454,7 @@ describe("dcOp", () => {
       circuit.add(mosfet("Mbad", "drain", "gate", "0", "0", "NMOS", {
         U0: surfaceMobility,
       }));
-      expect(() => dcOp(circuit)).toThrowError(
+      expect(() => dcOp(circuit)).toThrow(
         Number.isFinite(surfaceMobility)
           ? "MOSFET U0 must be non-negative"
           : "MOSFET U0 must be finite",
@@ -3450,7 +3468,7 @@ describe("dcOp", () => {
       circuit.add(mosfet("Mbad", "drain", "gate", "0", "0", "NMOS", {
         RD: drainResistance,
       }));
-      expect(() => dcOp(circuit)).toThrowError(
+      expect(() => dcOp(circuit)).toThrow(
         Number.isFinite(drainResistance)
           ? "MOSFET RD must be non-negative"
           : "MOSFET RD must be finite",
@@ -3464,7 +3482,7 @@ describe("dcOp", () => {
       circuit.add(mosfet("Mbad", "drain", "gate", "0", "0", "NMOS", {
         RS: sourceResistance,
       }));
-      expect(() => dcOp(circuit)).toThrowError(
+      expect(() => dcOp(circuit)).toThrow(
         Number.isFinite(sourceResistance)
           ? "MOSFET RS must be non-negative"
           : "MOSFET RS must be finite",
@@ -3478,7 +3496,7 @@ describe("dcOp", () => {
       circuit.add(mosfet("Mbad", "drain", "gate", "0", "0", "NMOS", {
         RSH: sheetResistance,
       }));
-      expect(() => dcOp(circuit)).toThrowError(
+      expect(() => dcOp(circuit)).toThrow(
         Number.isFinite(sheetResistance)
           ? "MOSFET RSH must be non-negative"
           : "MOSFET RSH must be finite",
@@ -3492,7 +3510,7 @@ describe("dcOp", () => {
       circuit.add(mosfet("Mbad", "drain", "gate", "0", "0", "NMOS", {
         NRD: drainSquares,
       }));
-      expect(() => dcOp(circuit)).toThrowError(
+      expect(() => dcOp(circuit)).toThrow(
         Number.isFinite(drainSquares)
           ? "MOSFET NRD must be non-negative"
           : "MOSFET NRD must be finite",
@@ -3506,7 +3524,7 @@ describe("dcOp", () => {
       circuit.add(mosfet("Mbad", "drain", "gate", "0", "0", "NMOS", {
         NRS: sourceSquares,
       }));
-      expect(() => dcOp(circuit)).toThrowError(
+      expect(() => dcOp(circuit)).toThrow(
         Number.isFinite(sourceSquares)
           ? "MOSFET NRS must be non-negative"
           : "MOSFET NRS must be finite",
@@ -3520,7 +3538,7 @@ describe("dcOp", () => {
       circuit.add(mosfet("Mbad", "drain", "gate", "0", "0", "NMOS", {
         AD: drainArea,
       }));
-      expect(() => dcOp(circuit)).toThrowError(
+      expect(() => dcOp(circuit)).toThrow(
         Number.isFinite(drainArea)
           ? "MOSFET AD must be non-negative"
           : "MOSFET AD must be finite",
@@ -3534,7 +3552,7 @@ describe("dcOp", () => {
       circuit.add(mosfet("Mbad", "drain", "gate", "0", "0", "NMOS", {
         AS: sourceArea,
       }));
-      expect(() => dcOp(circuit)).toThrowError(
+      expect(() => dcOp(circuit)).toThrow(
         Number.isFinite(sourceArea)
           ? "MOSFET AS must be non-negative"
           : "MOSFET AS must be finite",
@@ -3548,7 +3566,7 @@ describe("dcOp", () => {
       circuit.add(mosfet("Mbad", "drain", "gate", "0", "0", "NMOS", {
         PD: drainPerimeter,
       }));
-      expect(() => dcOp(circuit)).toThrowError(
+      expect(() => dcOp(circuit)).toThrow(
         Number.isFinite(drainPerimeter)
           ? "MOSFET PD must be non-negative"
           : "MOSFET PD must be finite",
@@ -3562,7 +3580,7 @@ describe("dcOp", () => {
       circuit.add(mosfet("Mbad", "drain", "gate", "0", "0", "NMOS", {
         PS: sourcePerimeter,
       }));
-      expect(() => dcOp(circuit)).toThrowError(
+      expect(() => dcOp(circuit)).toThrow(
         Number.isFinite(sourcePerimeter)
           ? "MOSFET PS must be non-negative"
           : "MOSFET PS must be finite",
@@ -3576,7 +3594,7 @@ describe("dcOp", () => {
       circuit.add(mosfet("Mbad", "drain", "gate", "0", "0", "NMOS", {
         CJ: bottomJunctionCapacitance,
       }));
-      expect(() => dcOp(circuit)).toThrowError(
+      expect(() => dcOp(circuit)).toThrow(
         Number.isFinite(bottomJunctionCapacitance)
           ? "MOSFET CJ must be non-negative"
           : "MOSFET CJ must be finite",
@@ -3590,7 +3608,7 @@ describe("dcOp", () => {
       circuit.add(mosfet("Mbad", "drain", "gate", "0", "0", "NMOS", {
         CJSW: sidewallCapacitance,
       }));
-      expect(() => dcOp(circuit)).toThrowError(
+      expect(() => dcOp(circuit)).toThrow(
         Number.isFinite(sidewallCapacitance)
           ? "MOSFET CJSW must be non-negative"
           : "MOSFET CJSW must be finite",
@@ -3618,7 +3636,7 @@ describe("dcOp", () => {
       circuit.add(mosfet("Mbad", "drain", "gate", "0", "0", "NMOS", {
         MJSW: gradingCoefficient,
       }));
-      expect(() => dcOp(circuit)).toThrowError(
+      expect(() => dcOp(circuit)).toThrow(
         Number.isFinite(gradingCoefficient)
           ? "MOSFET MJSW must be non-negative"
           : "MOSFET MJSW must be finite",
@@ -3633,7 +3651,7 @@ describe("dcOp", () => {
     circuit.add(resistor("Rc", "vcc", "collector", 100.0));
     circuit.add(bjt("Qbad", "collector", "base", "0", "NPN", 1.0e-14, 0.0, 0.02585));
 
-    expect(() => dcOp(circuit)).toThrowError("forward beta must be finite and positive");
+    expect(() => dcOp(circuit)).toThrow("forward beta must be finite and positive");
   });
 
   it("rejects missing CCCS control sources", () => {
@@ -3641,7 +3659,7 @@ describe("dcOp", () => {
     circuit.add(cccs("Fbad", "0", "out", "Vmissing", 2.0));
     circuit.add(resistor("Rload", "out", "0", 1_000.0));
 
-    expect(() => dcOp(circuit)).toThrowError("control source was not indexed");
+    expect(() => dcOp(circuit)).toThrow("control source was not indexed");
   });
 
   it("rejects non-finite VCCS transconductance", () => {
@@ -3650,7 +3668,7 @@ describe("dcOp", () => {
     circuit.add(vccs("Gbad", "0", "out", "ctrl", "0", Number.NaN));
     circuit.add(resistor("Rload", "out", "0", 1_000.0));
 
-    expect(() => dcOp(circuit)).toThrowError("transconductance must be finite");
+    expect(() => dcOp(circuit)).toThrow("transconductance must be finite");
   });
 
   it("rejects non-finite VCVS gain", () => {
@@ -3659,7 +3677,7 @@ describe("dcOp", () => {
     circuit.add(vcvs("Ebad", "out", "0", "ctrl", "0", Number.NaN));
     circuit.add(resistor("Rload", "out", "0", 1_000.0));
 
-    expect(() => dcOp(circuit)).toThrowError("gain must be finite");
+    expect(() => dcOp(circuit)).toThrow("gain must be finite");
   });
 
   it("rejects non-finite CCCS gain", () => {
@@ -3668,7 +3686,7 @@ describe("dcOp", () => {
     circuit.add(cccs("Fbad", "0", "out", "Vsense", Number.NaN));
     circuit.add(resistor("Rload", "out", "0", 1_000.0));
 
-    expect(() => dcOp(circuit)).toThrowError("gain must be finite");
+    expect(() => dcOp(circuit)).toThrow("gain must be finite");
   });
 
   it("rejects non-finite CCVS transresistance", () => {
@@ -3677,7 +3695,7 @@ describe("dcOp", () => {
     circuit.add(ccvs("Hbad", "out", "0", "Vsense", Number.NaN));
     circuit.add(resistor("Rload", "out", "0", 1_000.0));
 
-    expect(() => dcOp(circuit)).toThrowError("transresistance must be finite");
+    expect(() => dcOp(circuit)).toThrow("transresistance must be finite");
   });
 
   it("uses static source value when a waveform is present", () => {
@@ -3780,7 +3798,7 @@ describe("dcOp", () => {
   it("rejects sweep steps that do not reach the stop value", () => {
     const circuit = new Circuit();
 
-    expect(() => dcSweep(circuit, "V1", 0.0, 1.0, -0.1)).toThrowError(
+    expect(() => dcSweep(circuit, "V1", 0.0, 1.0, -0.1)).toThrow(
       "sweep step direction",
     );
   });
@@ -3788,13 +3806,13 @@ describe("dcOp", () => {
   it("rejects invalid DC operating point options", () => {
     const circuit = new Circuit();
 
-    expect(() => dcOp(circuit, { maxIterations: 0 })).toThrowError(
+    expect(() => dcOp(circuit, { maxIterations: 0 })).toThrow(
       "maxIterations must be a positive integer",
     );
-    expect(() => dcOp(circuit, { tolerance: 0.0 })).toThrowError(
+    expect(() => dcOp(circuit, { tolerance: 0.0 })).toThrow(
       "tolerance must be finite and positive",
     );
-    expect(() => dcOp(circuit, { newtonStepLimit: 0.0 })).toThrowError(
+    expect(() => dcOp(circuit, { newtonStepLimit: 0.0 })).toThrow(
       "newtonStepLimit must be finite and positive",
     );
   });
@@ -3802,7 +3820,7 @@ describe("dcOp", () => {
   it("rejects missing sweep sources", () => {
     const circuit = new Circuit();
 
-    expect(() => dcSweep(circuit, "Vmissing", 0.0, 1.0, 1.0)).toThrowError(
+    expect(() => dcSweep(circuit, "Vmissing", 0.0, 1.0, 1.0)).toThrow(
       "sweep source must be an independent voltage or current source",
     );
   });
@@ -3811,15 +3829,15 @@ describe("dcOp", () => {
     const circuit = new Circuit();
     circuit.add(resistor("R1", "a", "b", 1_000.0));
 
-    expect(() => dcOp(circuit)).toThrowError(SpiceError);
-    expect(() => dcOp(circuit)).toThrowError("circuit matrix is singular");
+    expectThrowsSpiceError(() => dcOp(circuit));
+    expect(() => dcOp(circuit)).toThrow("circuit matrix is singular");
   });
 
   it("rejects non-positive resistance", () => {
     const circuit = new Circuit();
     circuit.add(resistor("Rbad", "n1", "0", 0.0));
 
-    expect(() => dcOp(circuit)).toThrowError("invalid element Rbad");
+    expect(() => dcOp(circuit)).toThrow("invalid element Rbad");
   });
 
   it("rejects duplicate voltage source names", () => {
@@ -3827,7 +3845,7 @@ describe("dcOp", () => {
     circuit.add(voltageSource("V1", "n1", "0", 1.0));
     circuit.add(voltageSource("V1", "n2", "0", 2.0));
 
-    expect(() => dcOp(circuit)).toThrowError("duplicate voltage source name");
+    expect(() => dcOp(circuit)).toThrow("duplicate voltage source name");
   });
 });
 

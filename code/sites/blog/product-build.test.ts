@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -65,12 +65,16 @@ describe("live product scheduling", () => {
       expect(Object.keys(clean.outputs)).toEqual(["articles", "surface", "terminal"]);
       expect(JSON.stringify(warm.outputs)).toBe(JSON.stringify(clean.outputs));
       await expectInteractivityOutput(clean);
-      expectTerminalOutput(clean);
+      await expectTerminalOutput(clean);
       await expectFilesMatchReport(warm, ["articles", "surface"]);
     } finally {
       await rm(reports, { recursive: true, force: true });
     }
-  }, 30_000);
+  // Two full Forme builds (clean, then warm) plus a clean. Their cost grows
+  // with the number of posts in data/, and the Windows CI runners are the
+  // slowest host: with 21 posts a run there passed 30 s. The limit is a hang
+  // guard, not a performance gate (release-benchmark.ts owns performance).
+  }, 180_000);
 });
 
 async function build(reportPath: string): Promise<BuildReport> {
@@ -111,18 +115,22 @@ async function expectInteractivityOutput(report: BuildReport): Promise<void> {
     ]);
 }
 
-function expectTerminalOutput(report: BuildReport): void {
+async function expectTerminalOutput(report: BuildReport): Promise<void> {
   const terminal = report.outputs.terminal;
   expect(terminal).toBeDefined();
-  expect(terminal?.manifest.routes).toHaveLength(3);
-  expect(terminal?.files.map(file => file.path)).toEqual([
-    "terminal/blog/2026-05-08-capability-typed-stages.html.ansi",
-    "terminal/blog/2026-05-08-capability-typed-stages.html.degradations.json",
-    "terminal/blog/2026-05-12-why-forme.html.ansi",
-    "terminal/blog/2026-05-12-why-forme.html.degradations.json",
-    "terminal/blog/2026-05-15-hello-forme.html.ansi",
-    "terminal/blog/2026-05-15-hello-forme.html.degradations.json",
-  ]);
+  // Expected routes derive from the authored posts so new posts never edit this gate.
+  const slugs = (await readdir(resolve(here, "data")))
+    .filter(name => /^\d{4}-\d{2}-\d{2}-.+\.md$/.test(name))
+    .map(name => name.slice(0, -".md".length))
+    .sort();
+  expect(slugs.length).toBeGreaterThan(0);
+  expect(terminal?.manifest.routes).toHaveLength(slugs.length);
+  expect(terminal?.files.map(file => file.path)).toEqual(
+    slugs.flatMap(slug => [
+      `terminal/blog/${slug}.html.ansi`,
+      `terminal/blog/${slug}.html.degradations.json`,
+    ]),
+  );
   expect(terminal?.files.every(file => file.sha256 !== null)).toBe(true);
 }
 

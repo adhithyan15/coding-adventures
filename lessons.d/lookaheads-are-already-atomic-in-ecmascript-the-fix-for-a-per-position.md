@@ -1,3 +1,7 @@
+---
+category: TypeScript / JavaScript
+---
+
 # Lookaheads are already atomic in ECMAScript — the fix for a per-position scan is a BOUND, not an atomic group
 
 `/!\[[^\]]*\]\(/` on a body full of `![` with no `]` took 49 seconds for 400 KB. The

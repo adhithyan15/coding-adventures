@@ -1,5 +1,12 @@
 # Changelog — @coding-adventures/document-html-sanitizer
 
+## [Unreleased]
+
+### Changed
+
+- Migrated test runner from Vitest (`vitest`, `@vitest/coverage-v8`) to `@coding-adventures/test-bootstrap` + native Node test runner (`node --experimental-test-coverage --test-coverage-lines=80 --test`) via `tsconfig.test.json` (`dist-test/`).
+- Added `tsconfig.test.json`, `BUILD_windows`, `.gitignore`, updated `BUILD`, and updated `package-lock.json` to build `@coding-adventures/test-bootstrap` first.
+
 ## 0.1.0 — 2026-03-24
 
 Initial release.

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 
 from sql_planner import (
     AggFunc,
@@ -111,7 +111,7 @@ class TestAggregateInWhereRejected:
             items=(SelectItem(expr=Column(None, "region")),),
             where=BinaryExpr(op=BinaryOp.GT, left=agg, right=Literal(value=0)),
         )
-        with pytest.raises(InvalidAggregate):
+        with raises(InvalidAggregate):
             plan(ast, schema())
 
 

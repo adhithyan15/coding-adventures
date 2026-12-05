@@ -2,6 +2,9 @@
 
 ## [0.1.0] — Unreleased
 
+### Changed
+- Migrated test runner from `pytest` / `pytest-cov` to `coding_adventures_test_bootstrap` TAP v14 runner.
+
 ### Added
 - `write_verilog(hir, path)`: emit a Verilog `.v` file from an HIR document.
 - `write_verilog_str(hir)`: same but returns the source as a string.

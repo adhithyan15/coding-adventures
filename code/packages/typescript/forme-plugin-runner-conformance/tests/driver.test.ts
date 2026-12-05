@@ -1,5 +1,5 @@
 import { Buffer } from "node:buffer";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   ConformanceFrameDecoder,
   RunnerConformanceError,
@@ -10,6 +10,25 @@ import {
   encodeWireValue,
   type RunnerCommand,
 } from "../src/index.js";
+
+async function expectRejects(
+  promise: Promise<unknown>,
+  expected?: RegExp | (new (...args: never[]) => Error),
+): Promise<unknown> {
+  let caught: unknown;
+  try {
+    await promise;
+  } catch (err) {
+    caught = err;
+  }
+  expect(caught instanceof Error).toBe(true);
+  if (expected instanceof RegExp) {
+    expect(expected.test((caught as Error).message)).toBe(true);
+  } else if (typeof expected === "function") {
+    expect(caught instanceof expected).toBe(true);
+  }
+  return caught;
+}
 
 function command(
   source: string,
@@ -92,7 +111,7 @@ describe("conformance wire codec", () => {
     ]);
   });
 
-  it.each([
+  const invalidFrameCases: Array<[string, ConformanceFrameDecoder, Buffer]> = [
     ["header bound", new ConformanceFrameDecoder(128, 4), Buffer.from("Content-Length: 1")],
     ["header terminator bound", new ConformanceFrameDecoder(128, 4), Buffer.from("12345\r\n\r\n")],
     ["missing length", new ConformanceFrameDecoder(128, 64), Buffer.from("X: 1\r\n\r\n")],
@@ -101,9 +120,18 @@ describe("conformance wire codec", () => {
     ["frame bound", new ConformanceFrameDecoder(1, 64), Buffer.from("Content-Length: 2\r\n\r\n")],
     ["invalid json", new ConformanceFrameDecoder(128, 64), Buffer.from("Content-Length: 1\r\n\r\n{")],
     ["non-object json", new ConformanceFrameDecoder(128, 64), Buffer.from("Content-Length: 4\r\n\r\nnull")],
-  ])("rejects %s", (_label, decoder, bytes) => {
-    expect(() => decoder.push(bytes)).toThrow(RunnerConformanceError);
-  });
+  ];
+  for (const [label, decoder, bytes] of invalidFrameCases) {
+    it(`rejects ${label}`, () => {
+      let caught: unknown;
+      try {
+        decoder.push(bytes);
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught instanceof RunnerConformanceError).toBe(true);
+    });
+  }
 });
 
 describe("runner session fail-closed behavior", () => {
@@ -112,10 +140,12 @@ describe("runner session fail-closed behavior", () => {
       { jsonrpc: "2.0", method: "log", params: { message: "ok" } },
       { jsonrpc: "2.0", id: 1, result: { ok: true } },
     ], "diagnostic"), "ignored");
-    await expect(session.request("test", {})).resolves.toEqual({ ok: true });
+    expect(await session.request("test", {})).toEqual({ ok: true });
     expect(session.notifications).toEqual([{ jsonrpc: "2.0", method: "log", params: { message: "ok" } }]);
     await session.terminate();
-    await expect(session.waitForExit()).resolves.toMatchObject({ signal: "SIGTERM", stderr: "diagnostic" });
+    const exitInfo = await session.waitForExit();
+    expect(exitInfo.signal).toBe("SIGTERM");
+    expect(exitInfo.stderr).toBe("diagnostic");
     expect(() => session.beginRequest("late", {})).toThrow(/closed/);
     expect(() => session.writeRaw(new Uint8Array())).toThrow(/closed/);
     await session.terminate();
@@ -125,13 +155,15 @@ describe("runner session fail-closed behavior", () => {
     const session = new RunnerSession(writerCommand([
       { jsonrpc: "2.0", id: 1, error: { code: -32001, message: "denied", data: { capability: "x" } } },
     ]), "ignored");
-    await expect(session.request("test", {})).rejects.toEqual(expect.objectContaining<RunnerRemoteError>({
-      name: "RunnerRemoteError", rpcCode: -32001, message: "denied", data: { capability: "x" },
-    }));
+    const err = await expectRejects(session.request("test", {}), RunnerRemoteError) as RunnerRemoteError;
+    expect(err.name).toBe("RunnerRemoteError");
+    expect(err.rpcCode).toBe(-32001);
+    expect(err.message).toBe("denied");
+    expect(err.data).toEqual({ capability: "x" });
     await session.terminate();
   });
 
-  it.each([
+  const malformedMessageCases: Array<[string, Record<string, unknown>]> = [
     ["jsonrpc", { jsonrpc: "1.0", id: 1, result: null }],
     ["response id", { jsonrpc: "2.0", id: -1, result: null }],
     ["unknown id", { jsonrpc: "2.0", id: 2, result: null }],
@@ -140,27 +172,31 @@ describe("runner session fail-closed behavior", () => {
     ["malformed error", { jsonrpc: "2.0", id: 1, error: { code: "bad", message: 1 } }],
     ["request id", { jsonrpc: "2.0", id: 1, method: "ctx.test", params: {} }],
     ["request params", { jsonrpc: "2.0", id: -1, method: "ctx.test", params: [] }],
-  ])("rejects malformed %s messages", async (_label, message) => {
-    const session = new RunnerSession(writerCommand([message]), "ignored");
-    await expect(session.request("test", {})).rejects.toBeInstanceOf(RunnerConformanceError);
-    await session.terminate();
-  });
+  ];
+  for (const [label, message] of malformedMessageCases) {
+    it(`rejects malformed ${label} messages`, async () => {
+      const session = new RunnerSession(writerCommand([message]), "ignored");
+      await expectRejects(session.request("test", {}), RunnerConformanceError);
+      await session.terminate();
+    });
+  }
 
   it("times out a silent runner and validates timeout configuration", async () => {
     expect(() => new RunnerSession(command("setTimeout(()=>{},5000)", 0), "ignored")).toThrow(/timeout/);
     expect(() => new RunnerSession(command("setTimeout(()=>{},5000)", 60_001), "ignored")).toThrow(/timeout/);
     const session = new RunnerSession(command("setTimeout(()=>{},5000)", 20), "ignored");
-    await expect(session.request("silent", {})).rejects.toThrow(/timed out/);
+    await expectRejects(session.request("silent", {}), /timed out/);
     await session.terminate();
   });
 
   it("retires a timed-out runner and escalates when SIGTERM can be ignored", async () => {
     const session = new RunnerSession(command('process.on("SIGTERM",()=>{});setTimeout(()=>{},5000)', 200), "ignored");
-    await expect(session.request("silent", {})).rejects.toThrow(/timed out/);
+    await expectRejects(session.request("silent", {}), /timed out/);
     // Windows terminates child processes immediately for SIGTERM, so the
     // handler cannot keep this fixture alive long enough to exercise SIGKILL.
     const expectedSignal = process.platform === "win32" ? "SIGTERM" : "SIGKILL";
-    await expect(session.waitForExit()).resolves.toMatchObject({ signal: expectedSignal });
+    const exitInfo = await session.waitForExit();
+    expect(exitInfo.signal).toBe(expectedSignal);
   });
 
   it("kills runners that exceed aggregate stdout and queued-work bounds", async () => {
@@ -168,15 +204,16 @@ describe("runner session fail-closed behavior", () => {
       'process.stdin.once("data",async()=>{const payload=Buffer.from(JSON.stringify({jsonrpc:"2.0",method:"log",params:{padding:"x".repeat(3900)}}));const frame=Buffer.concat([Buffer.from(`Content-Length: ${payload.length}\\r\\n\\r\\n`),payload]);for(let i=0;i<70;i++){process.stdout.write(frame);await new Promise(resolve=>setTimeout(resolve,1));}});setTimeout(()=>{},5000)',
       1_000,
     ), "ignored");
-    await expect(stdoutFlood.request("test", {})).rejects.toThrow(/stdout exceeds/);
-    await expect(stdoutFlood.waitForExit()).resolves.toMatchObject({ signal: expect.any(String) });
+    await expectRejects(stdoutFlood.request("test", {}), /stdout exceeds/);
+    const stdoutExit = await stdoutFlood.waitForExit();
+    expect(typeof stdoutExit.signal).toBe("string");
 
     const requests = Array.from({ length: 65 }, (_, index) => ({
       jsonrpc: "2.0", id: -(index + 1), method: "ctx.block", params: {},
     }));
     const queuedFlood = new RunnerSession(writerCommand(requests, "", 1_000), "ignored");
     queuedFlood.onRequest(async () => new Promise<never>(() => undefined));
-    await expect(queuedFlood.request("test", {})).rejects.toThrow(/queued work exceeds/);
+    await expectRejects(queuedFlood.request("test", {}), /queued work exceeds/);
     await queuedFlood.terminate();
   });
 
@@ -188,7 +225,7 @@ describe("runner session fail-closed behavior", () => {
     // Windows timer granularity can make 257 deliberate yields exceed one
     // second even though the runner is healthy and continuously producing.
     const session = new RunnerSession(command(source, 10_000, frames), "ignored");
-    await expect(session.request("test", {})).rejects.toThrow(/notification count exceeds/);
+    await expectRejects(session.request("test", {}), /notification count exceeds/);
     await session.terminate();
   });
 
@@ -197,6 +234,6 @@ describe("runner session fail-closed behavior", () => {
       ...command(""),
       executable: "/definitely/missing/forme-runner",
     }, "ignored");
-    await expect(session.request("test", {})).rejects.toThrow(/could not be started/);
+    await expectRejects(session.request("test", {}), /could not be started/);
   });
 });

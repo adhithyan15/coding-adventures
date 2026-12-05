@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # Validate lesson title and file slug together
 
 Every `lessons.d` filename must equal the validator's slug of its level-one

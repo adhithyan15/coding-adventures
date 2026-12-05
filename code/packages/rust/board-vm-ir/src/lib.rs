@@ -1,5 +1,7 @@
 #![no_std]
 
+use core::convert::TryFrom;
+
 pub const MODULE_MAGIC: [u8; 4] = *b"BVM1";
 pub const MODULE_VERSION: u8 = 1;
 pub const MAX_BYTE_BUFFER_LEN: usize = 32;
@@ -434,7 +436,7 @@ pub fn parse_module(bytes: &[u8]) -> Result<Module<'_>, ModuleError> {
     }
 
     let mut offset = 8;
-    let code_len = read_uleb128(bytes, &mut offset)? as usize;
+    let code_len = checked_module_length::<usize>(read_uleb128(bytes, &mut offset)?)?;
     let code_end = offset
         .checked_add(code_len)
         .ok_or(ModuleError::LengthOutOfBounds)?;
@@ -444,7 +446,7 @@ pub fn parse_module(bytes: &[u8]) -> Result<Module<'_>, ModuleError> {
     let code = &bytes[offset..code_end];
     offset = code_end;
 
-    let const_len = read_uleb128(bytes, &mut offset)? as usize;
+    let const_len = checked_module_length::<usize>(read_uleb128(bytes, &mut offset)?)?;
     let const_end = offset
         .checked_add(const_len)
         .ok_or(ModuleError::LengthOutOfBounds)?;
@@ -462,6 +464,15 @@ pub fn parse_module(bytes: &[u8]) -> Result<Module<'_>, ModuleError> {
         code,
         const_pool,
     })
+}
+
+/// Converts a decoded module length to the target's index type without
+/// truncating values on targets whose `usize` is narrower than `u32`.
+fn checked_module_length<T>(value: u32) -> Result<T, ModuleError>
+where
+    T: TryFrom<u32>,
+{
+    T::try_from(value).map_err(|_| ModuleError::LengthOutOfBounds)
 }
 
 pub fn validate(
@@ -573,8 +584,7 @@ fn push_unique_capability(
     count: usize,
     capability_id: u16,
 ) -> Result<usize, RequiredCapabilitiesError> {
-    if out[..count].contains(&capability_id)
-    {
+    if out[..count].contains(&capability_id) {
         return Ok(count);
     }
     let Some(slot) = out.get_mut(count) else {
@@ -589,15 +599,19 @@ fn validate_jump_target(code: &[u8], op: Op, next_ip: usize) -> Result<(), Valid
         Op::JumpS8(offset) | Op::JumpIfFalseS8(offset) | Op::JumpIfTrueS8(offset) => offset,
         _ => return Ok(()),
     };
-    let target = next_ip as isize + offset as isize;
-    if target < 0 || target as usize > code.len() {
-        return Err(ValidateError::JumpTargetOutOfBounds(target.max(0) as usize));
+    let target =
+        checked_branch_target(next_ip, offset).ok_or(ValidateError::JumpTargetOutOfBounds(0))?;
+    if target > code.len() {
+        return Err(ValidateError::JumpTargetOutOfBounds(target));
     }
-    let target = target as usize;
     if target != code.len() && !is_instruction_boundary(code, target) {
         return Err(ValidateError::JumpTargetNotBoundary(target));
     }
     Ok(())
+}
+
+fn checked_branch_target(next_ip: usize, offset: i8) -> Option<usize> {
+    next_ip.checked_add_signed(offset as isize)
 }
 
 fn is_instruction_boundary(code: &[u8], target: usize) -> bool {
@@ -731,6 +745,9 @@ fn read_uleb128(bytes: &[u8], offset: &mut usize) -> Result<u32, ModuleError> {
     loop {
         let byte = *bytes.get(*offset).ok_or(ModuleError::TruncatedUleb)?;
         *offset += 1;
+        if shift == 28 && byte & 0xF0 != 0 {
+            return Err(ModuleError::TruncatedUleb);
+        }
         result |= ((byte & 0x7f) as u32) << shift;
         if byte & 0x80 == 0 {
             return Ok(result);
@@ -744,7 +761,10 @@ fn read_uleb128(bytes: &[u8], offset: &mut usize) -> Result<u32, ModuleError> {
 
 #[cfg(test)]
 mod tests {
+    extern crate std;
+
     use super::*;
+    use std::vec;
 
     const BLINK_CODE: &[u8] = &[
         0x12, 0x0d, 0x12, 0x01, 0x40, 0x01, 0x20, 0x11, 0x40, 0x02, 0x13, 0xfa, 0x00, 0x40, 0x10,
@@ -783,6 +803,221 @@ mod tests {
         assert_eq!(module.max_stack, 4);
         assert_eq!(module.code, BLINK_CODE);
         assert!(module.const_pool.is_empty());
+    }
+
+    #[test]
+    fn checked_module_length_exhausts_u16_values_and_high_word_aliases() {
+        for value in 0..=u16::MAX as u32 {
+            assert_eq!(checked_module_length::<u16>(value), Ok(value as u16));
+        }
+
+        for high_word in [1u32, u16::MAX as u32] {
+            for low_word in 0..=u16::MAX as u32 {
+                let value = (high_word << 16) | low_word;
+                assert_eq!(
+                    checked_module_length::<u16>(value),
+                    Err(ModuleError::LengthOutOfBounds),
+                    "must reject u32 length {value:#010x} rather than alias its low half"
+                );
+            }
+        }
+
+        assert_eq!(
+            checked_module_length::<u16>(u32::MAX),
+            Err(ModuleError::LengthOutOfBounds)
+        );
+    }
+
+    #[test]
+    fn checked_module_length_preserves_full_native_usize_range() {
+        if usize::BITS > u16::BITS {
+            assert_eq!(
+                checked_module_length::<usize>(u16::MAX as u32 + 1).map(|value| value as u32),
+                Ok(65_536u32)
+            );
+        }
+        if usize::BITS >= u32::BITS {
+            assert_eq!(
+                checked_module_length::<usize>(u32::MAX).map(|value| value as u32),
+                Ok(u32::MAX)
+            );
+        }
+    }
+
+    #[test]
+    fn uleb_fifth_byte_matches_u64_oracle_and_public_length_paths() {
+        let mut encoded = [0x80, 0x80, 0x80, 0x80, 0];
+        let mut code_length_module = [0; 13];
+        code_length_module[..4].copy_from_slice(&MODULE_MAGIC);
+        code_length_module[4] = MODULE_VERSION;
+        code_length_module[6] = 1;
+        code_length_module[8..12].fill(0x80);
+
+        let mut const_length_module = [0; 14];
+        const_length_module[..4].copy_from_slice(&MODULE_MAGIC);
+        const_length_module[4] = MODULE_VERSION;
+        const_length_module[6] = 1;
+        const_length_module[9..13].fill(0x80);
+
+        for fifth_byte in 0..=u8::MAX {
+            encoded[4] = fifth_byte;
+            let wide_value = u64::from(fifth_byte & 0x7F) << 28;
+            let terminates = fifth_byte & 0x80 == 0;
+            let representable = terminates && wide_value <= u64::from(u32::MAX);
+            let expected = if representable {
+                Ok(wide_value as u32)
+            } else {
+                Err(ModuleError::TruncatedUleb)
+            };
+            let mut offset = 0;
+            assert_eq!(
+                read_uleb128(&encoded, &mut offset),
+                expected,
+                "fifth byte {fifth_byte:#04x}"
+            );
+
+            code_length_module[12] = fifth_byte;
+            let expected_code_result = if !representable || wide_value == 0 {
+                Err(ModuleError::TruncatedUleb)
+            } else {
+                Err(ModuleError::LengthOutOfBounds)
+            };
+            assert_eq!(
+                parse_module(&code_length_module),
+                expected_code_result,
+                "code_len fifth byte {fifth_byte:#04x}"
+            );
+
+            const_length_module[13] = fifth_byte;
+            let expected_const_result = if !representable {
+                Err(ModuleError::TruncatedUleb)
+            } else if wide_value == 0 {
+                Ok((0, 0))
+            } else {
+                Err(ModuleError::LengthOutOfBounds)
+            };
+            assert_eq!(
+                parse_module(&const_length_module)
+                    .map(|module| (module.code.len(), module.const_pool.len())),
+                expected_const_result,
+                "const_len fifth byte {fifth_byte:#04x}"
+            );
+        }
+    }
+
+    #[test]
+    fn uleb_fifth_byte_accepts_u32_maximum_and_rejects_next_value() {
+        let mut offset = 0;
+        assert_eq!(
+            read_uleb128(&[0xFF, 0xFF, 0xFF, 0xFF, 0x0F], &mut offset),
+            Ok(u32::MAX)
+        );
+
+        let mut invalid_offset = 0;
+        assert_eq!(
+            read_uleb128(&[0xFF, 0xFF, 0xFF, 0xFF, 0x10], &mut invalid_offset),
+            Err(ModuleError::TruncatedUleb)
+        );
+
+        let mut code_length_module = [0; 13];
+        code_length_module[..4].copy_from_slice(&MODULE_MAGIC);
+        code_length_module[4] = MODULE_VERSION;
+        code_length_module[6] = 1;
+        code_length_module[8..12].fill(0xFF);
+        code_length_module[12] = 0x0F;
+        assert_eq!(
+            parse_module(&code_length_module),
+            Err(ModuleError::LengthOutOfBounds)
+        );
+
+        let mut const_length_module = [0; 14];
+        const_length_module[..4].copy_from_slice(&MODULE_MAGIC);
+        const_length_module[4] = MODULE_VERSION;
+        const_length_module[6] = 1;
+        const_length_module[9..13].fill(0xFF);
+        const_length_module[13] = 0x0F;
+        assert_eq!(
+            parse_module(&const_length_module),
+            Err(ModuleError::LengthOutOfBounds)
+        );
+    }
+
+    #[test]
+    fn module_length_failures_keep_serialized_error_precedence() {
+        let code_length_without_const_length = [
+            MODULE_MAGIC[0],
+            MODULE_MAGIC[1],
+            MODULE_MAGIC[2],
+            MODULE_MAGIC[3],
+            MODULE_VERSION,
+            0,
+            1,
+            0,
+            0xFF,
+            0xFF,
+            0xFF,
+            0xFF,
+            0x0F,
+        ];
+        assert_eq!(
+            parse_module(&code_length_without_const_length),
+            Err(ModuleError::LengthOutOfBounds)
+        );
+
+        let const_length_out_of_bounds = [
+            MODULE_MAGIC[0],
+            MODULE_MAGIC[1],
+            MODULE_MAGIC[2],
+            MODULE_MAGIC[3],
+            MODULE_VERSION,
+            0,
+            1,
+            0,
+            0,
+            0xFF,
+            0xFF,
+            0xFF,
+            0xFF,
+            0x0F,
+        ];
+        assert_eq!(
+            parse_module(&const_length_out_of_bounds),
+            Err(ModuleError::LengthOutOfBounds)
+        );
+
+        let truncated_code_length = [
+            MODULE_MAGIC[0],
+            MODULE_MAGIC[1],
+            MODULE_MAGIC[2],
+            MODULE_MAGIC[3],
+            MODULE_VERSION,
+            0,
+            1,
+            0,
+            0x80,
+        ];
+        assert_eq!(
+            parse_module(&truncated_code_length),
+            Err(ModuleError::TruncatedUleb)
+        );
+
+        let trailing_after_empty_module = [
+            MODULE_MAGIC[0],
+            MODULE_MAGIC[1],
+            MODULE_MAGIC[2],
+            MODULE_MAGIC[3],
+            MODULE_VERSION,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0xAA,
+        ];
+        assert_eq!(
+            parse_module(&trailing_after_empty_module),
+            Err(ModuleError::TrailingBytes)
+        );
     }
 
     #[test]
@@ -2633,6 +2868,101 @@ mod tests {
             validate(&module, CapabilitySet::blink_mvp(), 8),
             Err(ValidateError::JumpTargetNotBoundary(1))
         );
+    }
+
+    #[test]
+    fn accepts_branch_target_at_exact_end_of_code() {
+        let module = Module {
+            flags: 0,
+            max_stack: 1,
+            code: &[0x30, 0x00],
+            const_pool: &[],
+        };
+        assert_eq!(validate(&module, CapabilitySet::blink_mvp(), 1), Ok(()));
+    }
+
+    #[test]
+    fn rejects_branch_target_underflow() {
+        let module = Module {
+            flags: 0,
+            max_stack: 1,
+            code: &[0x30, 0x80],
+            const_pool: &[],
+        };
+        assert_eq!(
+            validate(&module, CapabilitySet::blink_mvp(), 1),
+            Err(ValidateError::JumpTargetOutOfBounds(0))
+        );
+    }
+
+    #[test]
+    fn validates_wide_branch_targets_with_public_api() {
+        let mut valid_code = vec![0x01; 40_000];
+        valid_code[39_998..40_000].copy_from_slice(&[0x30, 0xfe]);
+        let valid_module = Module {
+            flags: 0,
+            max_stack: 1,
+            code: &valid_code,
+            const_pool: &[],
+        };
+        assert_eq!(
+            validate(&valid_module, CapabilitySet::blink_mvp(), 1),
+            Ok(())
+        );
+
+        let mut oob_code = vec![0x01; 65_520];
+        oob_code[65_518..65_520].copy_from_slice(&[0x30, 0x7f]);
+        let oob_module = Module {
+            flags: 0,
+            max_stack: 1,
+            code: &oob_code,
+            const_pool: &[],
+        };
+        assert_eq!(
+            validate(&oob_module, CapabilitySet::blink_mvp(), 1),
+            Err(ValidateError::JumpTargetOutOfBounds(65_647))
+        );
+
+        let mut legal_16_bit_module_code = vec![0x01; 32_755];
+        legal_16_bit_module_code[32_753..32_755].copy_from_slice(&[0x30, 0x7f]);
+        let legal_16_bit_module = Module {
+            flags: 0,
+            max_stack: 1,
+            code: &legal_16_bit_module_code,
+            const_pool: &[],
+        };
+        assert_eq!(
+            validate(&legal_16_bit_module, CapabilitySet::blink_mvp(), 1),
+            Err(ValidateError::JumpTargetOutOfBounds(32_882))
+        );
+    }
+
+    #[test]
+    fn checked_branch_target_matches_independent_u16_i8_oracle() {
+        for next_ip in 0_u32..=u16::MAX as u32 {
+            for offset in i8::MIN..=i8::MAX {
+                let mathematical = next_ip as i32 + i32::from(offset);
+                let expected = if mathematical >= 0 {
+                    usize::try_from(mathematical).ok()
+                } else {
+                    None
+                };
+                assert_eq!(
+                    checked_branch_target(next_ip as usize, offset),
+                    expected,
+                    "next_ip={next_ip}, offset={offset}"
+                );
+            }
+        }
+
+        let old_narrowing =
+            |next_ip: u16, offset: i8| (next_ip as i16).wrapping_add(i16::from(offset));
+        assert_eq!(40_000_i32 - 2, 39_998);
+        assert_eq!(old_narrowing(40_000, -2), -25_538);
+        assert_eq!(65_520_i32 + 127, 65_647);
+        assert_eq!(old_narrowing(65_520, 127), 111);
+        assert_eq!(32_755_i32 + 127, 32_882);
+        assert_eq!(old_narrowing(32_755, 127), -32_654);
     }
 
     #[test]

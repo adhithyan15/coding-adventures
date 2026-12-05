@@ -1,5 +1,10 @@
-cd ../heap && npm ci --quiet && npm run build --silent
-cd ../huffman-tree && npm ci --quiet && npm run build --silent
+# build-tool: deps=typescript/test-bootstrap
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
+npm ci --prefix ../heap --quiet
+npm run build --prefix ../heap
+npm ci --prefix ../huffman-tree --quiet
+npm run build --prefix ../huffman-tree
 npm ci --quiet
-npm run build --silent
-npx vitest run --coverage
+npm run build
+npm test

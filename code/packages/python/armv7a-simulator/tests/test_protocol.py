@@ -1,5 +1,7 @@
 """Tests for SIM00 protocol compliance — ARMv7-A simulator."""
 
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
+
 from armv7a_simulator import CPSR_T, MEM_SIZE, SP, ARMv7ASimulator, ARMv7AState
 
 
@@ -113,3 +115,37 @@ def test_iop_stubs_do_not_crash():
     assert sim.get_output_port(0) == 0
     sim.interrupt(0)
     sim.nmi()
+
+
+_PROTOCOL_TESTS = (
+    test_reset_zeroes_registers,
+    test_reset_sets_sp,
+    test_reset_sets_thumb_bit,
+    test_reset_clears_flags,
+    test_reset_zeroes_memory,
+    test_load_copies_program,
+    test_get_state_returns_frozen_snapshot,
+    test_execute_returns_state,
+    test_step_returns_step_trace,
+    test_step_on_halt_sets_halted,
+    test_step_after_halt_does_not_advance_pc,
+    test_execute_stops_at_max_steps,
+    test_iop_stubs_do_not_crash,
+)
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all SIM00 protocol tests into ``suite``."""
+    for fn in _PROTOCOL_TESTS:
+
+        def _run(_ctx: Ctx, _fn=fn) -> HarnessVerdict:
+            _fn()
+            return PASS
+
+        suite.add(f"protocol/{fn.__name__}", _run)
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

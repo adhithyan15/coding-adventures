@@ -12,7 +12,7 @@
  *   8. Multi-region symbols — alignment borders for 32×32+
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   encode,
   encodeAndLayout,
@@ -21,6 +21,29 @@ import {
   InputTooLongError,
   _internal,
 } from "../src/index.js";
+
+function expectThrows<E extends Error>(fn: () => unknown, ErrorCtor: new (...args: never[]) => E): void {
+  let caught: unknown;
+  let threw = false;
+  try {
+    fn();
+  } catch (err) {
+    threw = true;
+    caught = err;
+  }
+  expect(threw).toBe(true);
+  expect(caught instanceof ErrorCtor).toBe(true);
+}
+
+function expectWithMessage<T>(actual: T, message: string) {
+  return {
+    toBe(expected: T): void {
+      if (!Object.is(actual, expected)) {
+        throw new Error(`${message}: expected ${String(expected)}, got ${String(actual)}`);
+      }
+    },
+  };
+}
 
 const {
   GF_EXP,
@@ -329,27 +352,27 @@ describe("symbol border structure", () => {
 
     // L-finder: left column (col 0) — all dark
     for (let r = 0; r < rows; r++) {
-      expect(modules[r]![0], `left col[${r}] should be dark`).toBe(true);
+      expectWithMessage(modules[r]![0], `left col[${r}] should be dark`).toBe(true);
     }
 
     // L-finder: bottom row (row rows-1) — all dark
     // This includes the bottom-right corner which is dark even though timing would say light.
     for (let c = 0; c < cols; c++) {
-      expect(modules[rows - 1]![c], `bottom row[${c}] should be dark`).toBe(true);
+      expectWithMessage(modules[rows - 1]![c], `bottom row[${c}] should be dark`).toBe(true);
     }
 
     // Timing: top row (row 0) — alternating dark/light starting dark.
     // Skip the rightmost column (col=cols-1) because the right-column timing overrides it to dark.
     for (let c = 0; c < cols - 1; c++) {
       const expected = c % 2 === 0;
-      expect(modules[0]![c], `top row[${c}] expected ${expected}`).toBe(expected);
+      expectWithMessage(modules[0]![c], `top row[${c}] expected ${expected}`).toBe(expected);
     }
 
     // Timing: right column (col cols-1) — alternating dark/light starting dark.
     // Skip the bottom row (row=rows-1) because the L-finder overrides it to dark.
     for (let r = 0; r < rows - 1; r++) {
       const expected = r % 2 === 0;
-      expect(modules[r]![cols - 1], `right col[${r}] expected ${expected}`).toBe(expected);
+      expectWithMessage(modules[r]![cols - 1], `right col[${r}] expected ${expected}`).toBe(expected);
     }
 
     // Corner (0,0) must be dark (both L-bar and timing start here — they agree)
@@ -451,7 +474,7 @@ describe("encode() integration", () => {
   it("InputTooLongError on exceeding max capacity", () => {
     // Generate a string of 1600 unique chars (way over 1558 max)
     const huge = "A".repeat(1600);
-    expect(() => encode(huge)).toThrow(InputTooLongError);
+    expectThrows(() => encode(huge), InputTooLongError);
   });
 
   it("symbols grow as input grows", () => {
@@ -547,34 +570,34 @@ describe("multi-region symbols", () => {
 
     // Horizontal AB row0: all dark, for interior cols (skip outer borders and vertical AB cols)
     for (let c = 1; c < 15; c++) {
-      expect(modules[abRow0]![c], `H-AB row0 col ${c}`).toBe(true);
+      expectWithMessage(modules[abRow0]![c], `H-AB row0 col ${c}`).toBe(true);
     }
     for (let c = 17; c < 31; c++) {
-      expect(modules[abRow0]![c], `H-AB row0 col ${c}`).toBe(true);
+      expectWithMessage(modules[abRow0]![c], `H-AB row0 col ${c}`).toBe(true);
     }
 
     // Horizontal AB row1: alternating, for cols that are not also vertical AB cols
     for (let c = 1; c < 15; c++) {
-      expect(modules[abRow1]![c], `H-AB row1 col ${c}`).toBe(c % 2 === 0);
+      expectWithMessage(modules[abRow1]![c], `H-AB row1 col ${c}`).toBe(c % 2 === 0);
     }
     for (let c = 17; c < 31; c++) {
-      expect(modules[abRow1]![c], `H-AB row1 col ${c}`).toBe(c % 2 === 0);
+      expectWithMessage(modules[abRow1]![c], `H-AB row1 col ${c}`).toBe(c % 2 === 0);
     }
 
     // Vertical AB col0: all dark, for interior rows (skip outer borders and horizontal AB rows)
     for (let r = 1; r < 15; r++) {
-      expect(modules[r]![abCol0], `V-AB col0 row ${r}`).toBe(true);
+      expectWithMessage(modules[r]![abCol0], `V-AB col0 row ${r}`).toBe(true);
     }
     for (let r = 17; r < 31; r++) {
-      expect(modules[r]![abCol0], `V-AB col0 row ${r}`).toBe(true);
+      expectWithMessage(modules[r]![abCol0], `V-AB col0 row ${r}`).toBe(true);
     }
 
     // Vertical AB col1: alternating, for rows not in horizontal AB
     for (let r = 1; r < 15; r++) {
-      expect(modules[r]![abCol1], `V-AB col1 row ${r}`).toBe(r % 2 === 0);
+      expectWithMessage(modules[r]![abCol1], `V-AB col1 row ${r}`).toBe(r % 2 === 0);
     }
     for (let r = 17; r < 31; r++) {
-      expect(modules[r]![abCol1], `V-AB col1 row ${r}`).toBe(r % 2 === 0);
+      expectWithMessage(modules[r]![abCol1], `V-AB col1 row ${r}`).toBe(r % 2 === 0);
     }
   });
 });
@@ -600,7 +623,7 @@ describe("symbol selection", () => {
   });
 
   it("throws InputTooLongError for count > 1558", () => {
-    expect(() => selectSymbol(1559, "square")).toThrow(InputTooLongError);
+    expectThrows(() => selectSymbol(1559, "square"), InputTooLongError);
   });
 });
 

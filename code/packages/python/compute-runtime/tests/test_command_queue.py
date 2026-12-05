@@ -1,18 +1,18 @@
 """Tests for CommandQueue — submission and execution."""
 
-import pytest
-from gpu_core import limm, halt
+from _harness import raises
+from gpu_core import halt, limm
 
 from compute_runtime import (
-    RuntimeInstance,
+    BufferUsage,
     CommandBuffer,
     CommandBufferState,
+    DescriptorBinding,
     MemoryType,
-    BufferUsage,
-    RuntimeEventType,
     PipelineBarrier,
     PipelineStage,
-    DescriptorBinding,
+    RuntimeEventType,
+    RuntimeInstance,
 )
 
 
@@ -58,7 +58,7 @@ class TestSubmit:
         cb = device.create_command_buffer()
         cb.begin()  # Still RECORDING, not RECORDED
 
-        with pytest.raises(RuntimeError, match="recording"):
+        with raises(RuntimeError, match="recording"):
             queue.submit([cb])
 
     def test_fence_signaled_after_submit(self) -> None:
@@ -185,7 +185,7 @@ class TestSemaphores:
         cb.cmd_dispatch(1, 1, 1)
         cb.end()
 
-        with pytest.raises(RuntimeError, match="not signaled"):
+        with raises(RuntimeError, match="not signaled"):
             queue.submit([cb], wait_semaphores=[sem])
 
 

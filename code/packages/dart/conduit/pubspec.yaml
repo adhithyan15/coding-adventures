@@ -12,5 +12,6 @@ dependencies:
   ffi: ^2.1.0
 
 dev_dependencies:
-  test: ^1.25.0
+  coding_adventures_test_bootstrap:
+    path: ../test-bootstrap
   coverage: ^1.9.0

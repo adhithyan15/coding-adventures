@@ -6,7 +6,7 @@ export const meta = {
 
 const M = 'haiku'
 const N = 3
-const Q = 'It is known that the K_sp of Al(OH)_3 is 5.3 * 10^(-27) and complex formation constant K_f of Al(OH)_4^(-) is 1.1 * 10^31.\n\nDetermine the solubility of Al(OH)3 in pure water, giving your answer in mol L^-1.'
+const Q = process.env.HLE_ITEM_Q ?? (() => { throw new Error('HLE_ITEM_Q is not set. Item text removed 2026-12 because the source dataset\'s terms do not permit redistribution; re-fetch by ID from the official release to reproduce.') })() // item text removed; supply externally
 const GOLD = '1.776 * 10^-3'
 
 const IR_SCHEMA = { type: 'object', required: ['facts'], properties: { facts: { type: 'array', items: { type: 'string', description: 'one atomic fact/inference/equation' } } } }

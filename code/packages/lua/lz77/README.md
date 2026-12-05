@@ -58,7 +58,8 @@ local result   = lz77.decode_to_string(tokens2)
 ## Development
 
 ```bash
-cd tests && LUA_PATH="../src/?.lua;../src/?/init.lua;;" busted . --verbose --pattern=test_
+cd tests && LUA_PATH="../src/?.lua;../src/?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;;" lua test_lz77.lua
+cd tests && LUA_PATH="../src/?.lua;../src/?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;;" lua test_hostile_headers.lua
 ```
 
-30 successes / 0 failures.
+30 unit tests + 6 hostile-header regression tests.

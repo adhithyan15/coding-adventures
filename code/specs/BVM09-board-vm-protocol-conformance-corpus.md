@@ -136,7 +136,9 @@ The fixture must include:
   and `bad_crc` where a truncated prefix no longer carries its original CRC.
 - Unsupported protocol version, reserved flags, truncated and overflowing
   ULEB, declared/actual payload-length mismatch, CRC mismatch, zero COBS code,
-  truncated COBS block, and invalid UTF-8 in a HELLO name.
+  zero inside COBS block data, truncated COBS block, and invalid UTF-8 in a
+  HELLO name. The embedded-zero frame is constructed from raw bytes with a
+  valid CRC, so its `invalid_cobs` expectation specifically tests COBS grammar.
 - At least one payload decode truncation in HELLO and one invalid PING payload
   length, each tested at the payload decoder boundary.
 - Semantic decode and independent encode checks for HELLO_ACK, a capability descriptor and CAPS_REPORT header,
@@ -146,9 +148,10 @@ The fixture must include:
   fields, truncated ULEB or byte arrays, invalid UTF-8 and trailing bytes;
   invalid enum, boolean, run flags, and boot policy values.
 
-The corpus records existing BVM01/Rust behavior. It does not add canonicality
-rules that BVM01 does not require (such as rejecting accepted non-minimal ULEB
-spellings) and does not invent message-tag rejection in the raw frame codec.
+The corpus records BVM01 behavior, including rejection of zero bytes inside
+COBS code/data spans. It does not add canonicality rules that BVM01 does not
+require (such as rejecting accepted non-minimal ULEB spellings) and does not
+invent message-tag rejection in the raw frame codec.
 `BVM01` specifies ULEB128 encoding but does not explicitly say whether a decoder
 must reject non-minimal representations; this vector pins observed compatibility
 behavior until that normative question is resolved.

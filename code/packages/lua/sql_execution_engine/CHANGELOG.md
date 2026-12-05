@@ -1,5 +1,9 @@
 # Changelog — sql_execution_engine (Lua)
 
+## Unreleased
+
+- Ported test suite from `busted` to `coding_adventures.test_bootstrap` (`Harness.Suite` / `Expect.expect`, TAP v14).
+
 ## 0.1.0 — 2026-03-31
 
 Initial release.

@@ -241,4 +241,28 @@ class SplitMix64Test {
     assertEquals(BigInteger.ONE.shiftLeft(64).subtract(BigInteger.ONE), SplitMix64.unsigned(-1L));
     assertEquals(BigInteger.valueOf(5), SplitMix64.unsigned(5));
   }
+
+  @Test
+  void shuffleOrderSortsByUtf8BytesAndIsDeterministic() {
+    assertEquals(java.util.List.of(), SplitMix64.shuffleOrder(0L, java.util.List.of()));
+    assertEquals(java.util.List.of("only"), SplitMix64.shuffleOrder(0L, java.util.List.of("only")));
+    // Input registration order does not change output.
+    java.util.List<String> a = java.util.List.of("zeta", "alpha", "mu", "beta");
+    java.util.List<String> b = java.util.List.of("beta", "mu", "zeta", "alpha");
+    assertEquals(SplitMix64.shuffleOrder(7L, a), SplitMix64.shuffleOrder(7L, b));
+    // Supplementary U+10000 (UTF-8: f0 90 80 80) sorts BEFORE BMP U+E000 (UTF-8: ee 80 80) in UTF-16,
+    // but AFTER it in UTF-8 byte order! Verify UTF-8 byte order is used before shuffling.
+    String bmpPrivate = "\uE000";
+    String supplementary = "\uD800\uDC00";
+    // For seed=0 on 2 items: SplitMix64(0).bounded(2) decides whether swapped.
+    // Compare against explicit UTF-8 sorted input.
+    java.util.List<String> utf8Sorted = java.util.List.of(bmpPrivate, supplementary);
+    assertEquals(
+        SplitMix64.shuffleOrder(0L, utf8Sorted),
+        SplitMix64.shuffleOrder(0L, java.util.List.of(supplementary, bmpPrivate)));
+    // And verify UTF-16 String.compareTo would have ordered supplementary < bmpPrivate:
+    assertTrue(supplementary.compareTo(bmpPrivate) < 0);
+    // And with seed=0, bounded(2) == 1 (no swap, item 1 swaps with item 1), so UTF-8 order is preserved:
+    assertEquals(utf8Sorted, SplitMix64.shuffleOrder(0L, java.util.List.of(supplementary, bmpPrivate)));
+  }
 }

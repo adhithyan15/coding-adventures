@@ -1,3 +1,7 @@
+---
+category: Swift
+---
+
 # Swift IRC binding — POSIX `close`/`send` shadow inside a socket class
 
 **Date:** 2026-06-14

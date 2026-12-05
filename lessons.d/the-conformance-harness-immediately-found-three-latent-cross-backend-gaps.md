@@ -1,3 +1,7 @@
+---
+category: Compiler / VM / language pipeline
+---
+
 # The conformance harness immediately found three latent cross-backend gaps
 
 Expanding the `sir-conformance` corpus (6 → 11 Ruby programs) surfaced three

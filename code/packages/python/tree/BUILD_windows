@@ -1,5 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../graph -e ../directed-graph --quiet
-uv pip install --no-deps -e .[dev] --quiet
-uv pip install pytest pytest-cov ruff mypy --quiet
-uv run --no-project python -m pytest tests/ -v
+REM # build-tool: deps=python/test-bootstrap,python/graph,python/directed-graph
+set PYTHONPATH=src;..\test-bootstrap\src;..\graph\src;..\directed-graph\src&& python tests\test_tree.py

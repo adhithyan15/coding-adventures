@@ -4,6 +4,10 @@ All notable changes to `coding-adventures-lzss` are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`).
+
 ### Security
 
 - No code change: block_count was already capped against the payload size and the output buffer is not preallocated.

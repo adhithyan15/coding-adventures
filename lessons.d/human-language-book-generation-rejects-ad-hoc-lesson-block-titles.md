@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # Human-language book generation rejects ad-hoc lesson block titles
 
 The lesson parser accepts arbitrary `##` headings, so focused curriculum,

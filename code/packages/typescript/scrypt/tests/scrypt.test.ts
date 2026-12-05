@@ -20,7 +20,7 @@
  * 6. Error cases — invalid parameters throw descriptive errors.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { scrypt, scryptHex } from "../src/index.js";
 
 // Helper: UTF-8 encode a string to Uint8Array.
@@ -59,7 +59,7 @@ describe("RFC 7914 scrypt test vectors", () => {
     expect(Array.from(result)).toEqual(Array.from(expected));
   });
 
-  it("vector 2 — password=password, salt=NaCl, N=1024, r=8, p=16, dkLen=64", () => {
+  it("vector 2 — password=password, salt=NaCl, N=1024, r=8, p=16, dkLen=64", { timeout: 30000 }, () => {
     // RFC 7914 §12, vector 2:
     //   password = "password"
     //   salt     = "NaCl"
@@ -80,7 +80,7 @@ describe("RFC 7914 scrypt test vectors", () => {
     );
     const result = scrypt(enc("password"), enc("NaCl"), 1024, 8, 16, 64);
     expect(Array.from(result)).toEqual(Array.from(expected));
-  }, 30000); // 30 second timeout for the heavy vector
+  });
 });
 
 // ─── scryptHex ────────────────────────────────────────────────────────────────

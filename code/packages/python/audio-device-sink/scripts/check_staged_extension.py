@@ -20,7 +20,7 @@ by the next run. Instead each run builds a throwaway package directory:
             __init__.py                copied from src/
             audio_device_sink.pyd|.so  copied from target/release/
 
-and runs ruff and pytest with ``PYTHONPATH`` pointing at it.
+and runs ruff and the TAP v14 test suite with ``PYTHONPATH`` pointing at it.
 
 Why a script rather than BUILD lines
 ====================================
@@ -34,9 +34,9 @@ so it could not run under cmd at all. Doing the whole stage-check-clean cycle
 inside one Python process sidesteps cmd.exe's rules entirely, and is the same
 shape ``window-native`` uses.
 
-Usage: ``python scripts/check_staged_extension.py`` from the package root
-(the build tool's working directory). The exit status is ruff's if ruff
-fails, otherwise pytest's.
+Usage: ``python scripts/check_staged_extension.py [test-runner args]`` from the
+package root (the build tool's working directory). The exit status is ruff's
+if ruff fails, otherwise the test runner's.
 """
 
 from __future__ import annotations
@@ -92,16 +92,21 @@ def main() -> int:
         if not stage(build_dir):
             print("no compiled extension artifact was found", file=sys.stderr)
             return 1
+        python_root = PACKAGE_ROOT.parent
+        extra_paths = [
+            str(build_dir),
+            str(python_root / "pcm-audio" / "src"),
+            str(python_root / "oscillator" / "src"),
+            str(python_root / "trig" / "src"),
+            str(python_root / "test-bootstrap" / "src"),
+        ]
         existing_pp = os.environ.get("PYTHONPATH")
-        pythonpath = (
-            f"{build_dir}{os.pathsep}{existing_pp}"
-            if existing_pp
-            else str(build_dir)
-        )
-        env = dict(os.environ, PYTHONPATH=pythonpath)
+        if existing_pp:
+            extra_paths.append(existing_pp)
+        env = dict(os.environ, PYTHONPATH=os.pathsep.join(extra_paths))
         for command in (
             [sys.executable, "-m", "ruff", "check", "src", "tests", "scripts"],
-            [sys.executable, "-m", "pytest", "tests", "-v"],
+            [sys.executable, "tests/run_tests.py", *sys.argv[1:]],
         ):
             status = subprocess.run(
                 command, cwd=PACKAGE_ROOT, env=env, check=False

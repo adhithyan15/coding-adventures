@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # CODEX_HOME can be unset in desktop shell subprocesses
 category: Repo policy / workflow reminders
 

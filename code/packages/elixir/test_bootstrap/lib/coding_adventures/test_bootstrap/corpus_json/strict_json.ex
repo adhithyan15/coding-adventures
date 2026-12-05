@@ -212,7 +212,7 @@ defmodule CodingAdventures.TestBootstrap.CorpusJson.StrictJson do
 
   defp string(rest, acc, total) do
     plain = plain_len(rest, 0)
-    <<chunk::binary-size(plain), r::binary>> = rest
+    <<chunk::binary-size(^plain), r::binary>> = rest
     acc = if plain > 0, do: [chunk | acc], else: acc
 
     case r do
@@ -279,5 +279,4 @@ defmodule CodingAdventures.TestBootstrap.CorpusJson.StrictJson do
   defp hex4(r, total), do: fail_at("invalid \\u escape", total, r)
 
   defp hex?(c), do: c in ?0..?9 or c in ?a..?f or c in ?A..?F
-
 end

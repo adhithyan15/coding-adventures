@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { WasiStub, WasmRuntime } from "@coding-adventures/wasm-runtime";
 
 import {
@@ -12,6 +12,9 @@ import {
   packSource,
   writeWasmFile,
 } from "../src/index.js";
+
+const ErrorCtor = Error as unknown as new (...args: unknown[]) => Error;
+const PackageErrorCtor = PackageError as unknown as new (...args: unknown[]) => Error;
 
 class ByteReader {
   private readonly bytes: Uint8Array;
@@ -110,7 +113,7 @@ describe("brainfuck-wasm-compiler", () => {
     expect(err.stage).toBe("stage-name");
     expect(err.message).toBe("test message");
     expect(err.cause).toBe(cause);
-    expect(err).toBeInstanceOf(Error);
+    expect(err).toBeInstanceOf(ErrorCtor);
   });
 
   it("PackageError works without a cause", () => {
@@ -122,11 +125,11 @@ describe("brainfuck-wasm-compiler", () => {
   it("writeWasmFile wraps filesystem errors in PackageError", () => {
     // Parent directory does not exist → writeFileSync throws ENOENT
     const badPath = join(tmpdir(), "bf-nonexistent-xyz9999abc", "out.wasm");
-    expect(() => writeWasmFile("+.", badPath)).toThrow(PackageError);
+    expect(() => writeWasmFile("+.", badPath)).toThrow(PackageErrorCtor);
     try {
       writeWasmFile("+.", badPath);
     } catch (err) {
-      expect(err).toBeInstanceOf(PackageError);
+      expect(err).toBeInstanceOf(PackageErrorCtor);
       expect((err as PackageError).stage).toBe("write");
     }
   });

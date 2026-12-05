@@ -1,0 +1,287 @@
+-- DAW04 / VER04h / VER04r -- Timeline timing, bar/beat/Tala transport,
+-- deterministic quantize/swing, and non-destructive clip split bounds.
+--
+-- Warrant v1 specification for rust/daw-timeline, bound to the real public
+-- crate exports via evidence.bindings and verified against both the generated
+-- Rust evidence harness and the independent Warrant v2 corpus oracle.
+
+warrant daw_timeline v1
+  error TimelineError = INVALID_PARAMETER | ARITHMETIC_OVERFLOW | LIMIT_EXCEEDED | OVERLAP | NOT_FOUND | BUFFER_TOO_SMALL
+
+  record SampleCount(samples: U64)
+  record BarBeatTick(bar: U64, beat: U64, tick: U64)
+  record TalaStep(avartan: U64, matra: U8, tick_in_matra: U64)
+
+  -- ---- domain validators --------------------------------------------------
+  model valid_ppqn(ppqn: U16) -> Bool = ppqn >= 1u16 and ppqn <= 32767u16
+  model valid_bpm_x100(bpm_x100: U32) -> Bool = bpm_x100 >= 2000u32 and bpm_x100 <= 40000u32
+  model valid_sample_rate(sr: U32) -> Bool = sr >= 8000u32 and sr <= 384000u32
+  model valid_den(den: U8) -> Bool = den == 1u8 or den == 2u8 or den == 4u8 or den == 8u8 or den == 16u8 or den == 32u8
+  model valid_sig(num: U8, den: U8) -> Bool = num >= 1u8 and num <= 64u8 and valid_den(den)
+  model valid_tala(matra_ticks: U64, matras: U8) -> Bool = matra_ticks >= 1u64 and matras >= 1u8 and matras <= 128u8
+  model u64_max_int() -> Int = to_nat(18446744073709551615u64)
+
+  -- ---- ticks -> sample count oracle (exact Int intermediate) --------------
+  model ticks_to_samples_exact(delta_ticks: U64, ppqn: U16, bpm_x100: U32, sr: U32) -> Int = unwrap_or(div(to_nat(delta_ticks) * 6000 * to_nat(sr), to_nat(ppqn) * to_nat(bpm_x100)), 0)
+  model ticks_to_samples_model(delta_ticks: U64, ppqn: U16, bpm_x100: U32, sr: U32) -> Result<SampleCount, TimelineError> = if not valid_ppqn(ppqn) or not valid_bpm_x100(bpm_x100) or not valid_sample_rate(sr) then Err(TimelineError.INVALID_PARAMETER) else (if ticks_to_samples_exact(delta_ticks, ppqn, bpm_x100, sr) > u64_max_int() then Err(TimelineError.ARITHMETIC_OVERFLOW) else Ok(SampleCount(wrap<U64>(ticks_to_samples_exact(delta_ticks, ppqn, bpm_x100, sr)))))
+
+  -- ---- bar / beat / tick oracle -------------------------------------------
+  model bbt_tpb(ppqn: U16, den: U8) -> Int = unwrap_or(div(to_nat(ppqn) * 4, to_nat(den)), 0)
+  model bbt_tpbar(ppqn: U16, num: U8, den: U8) -> Int = bbt_tpb(ppqn, den) * to_nat(num)
+  model bbt_rem_bar(tick: U64, ppqn: U16, num: U8, den: U8) -> Int = unwrap_or(rem(to_nat(tick), bbt_tpbar(ppqn, num, den)), 0)
+  model bbt_bar(tick: U64, ppqn: U16, num: U8, den: U8) -> Int = 1 + unwrap_or(div(to_nat(tick), bbt_tpbar(ppqn, num, den)), 0)
+  model bar_beat_tick_model(tick: U64, ppqn: U16, num: U8, den: U8) -> Result<BarBeatTick, TimelineError> = if not valid_ppqn(ppqn) or not valid_sig(num, den) then Err(TimelineError.INVALID_PARAMETER) else (if bbt_tpb(ppqn, den) == 0 then Err(TimelineError.INVALID_PARAMETER) else (if bbt_bar(tick, ppqn, num, den) > u64_max_int() then Err(TimelineError.ARITHMETIC_OVERFLOW) else Ok(BarBeatTick(wrap<U64>(bbt_bar(tick, ppqn, num, den)), wrap<U64>(1 + unwrap_or(div(bbt_rem_bar(tick, ppqn, num, den), bbt_tpb(ppqn, den)), 0)), wrap<U64>(unwrap_or(rem(bbt_rem_bar(tick, ppqn, num, den), bbt_tpb(ppqn, den)), 0))))))
+
+  -- ---- Indian Tala cycle oracle -------------------------------------------
+  model tala_cycle(matra_ticks: U64, matras: U8) -> Int = to_nat(matra_ticks) * to_nat(matras)
+  model tala_rem_cycle(tick: U64, matra_ticks: U64, matras: U8) -> Int = unwrap_or(rem(to_nat(tick), tala_cycle(matra_ticks, matras)), 0)
+  model tala_avartan(tick: U64, matra_ticks: U64, matras: U8) -> Int = 1 + unwrap_or(div(to_nat(tick), tala_cycle(matra_ticks, matras)), 0)
+  model tala_step_model(tick: U64, matra_ticks: U64, matras: U8) -> Result<TalaStep, TimelineError> = if not valid_tala(matra_ticks, matras) then Err(TimelineError.INVALID_PARAMETER) else (if tala_avartan(tick, matra_ticks, matras) > u64_max_int() then Err(TimelineError.ARITHMETIC_OVERFLOW) else Ok(TalaStep(wrap<U64>(tala_avartan(tick, matra_ticks, matras)), wrap<U8>(1 + unwrap_or(div(tala_rem_cycle(tick, matra_ticks, matras), to_nat(matra_ticks)), 0)), wrap<U64>(unwrap_or(rem(tala_rem_cycle(tick, matra_ticks, matras), to_nat(matra_ticks)), 0)))))
+
+  -- ---- Quantize + MPC-style swing oracle ----------------------------------
+  model abs_diff(a: Int, b: Int) -> Int = if a >= b then a - b else b - a
+  model q_delay(g: Int, swing_milli: U16) -> Int = unwrap_or(div(g * to_nat(swing_milli) + 500, 1000), 0)
+  model q_pos(idx: Int, g: Int, swing_milli: U16) -> Int = idx * g + (if unwrap_or(rem(idx, 2), 0) == 1 then q_delay(g, swing_milli) else 0)
+  model q_base(t: Int, g: Int) -> Int = unwrap_or(div(t, g), 0)
+  model q_c0(t: Int, g: Int) -> Int = if q_base(t, g) > 0 then q_base(t, g) - 1 else 0
+  model q_d0(t: Int, g: Int, swing_milli: U16) -> Int = abs_diff(t, q_pos(q_c0(t, g), g, swing_milli))
+  model q_d1(t: Int, g: Int, swing_milli: U16) -> Int = abs_diff(t, q_pos(q_base(t, g), g, swing_milli))
+  model q_d2(t: Int, g: Int, swing_milli: U16) -> Int = abs_diff(t, q_pos(q_base(t, g) + 1, g, swing_milli))
+  model q_best01_idx(t: Int, g: Int, swing_milli: U16) -> Int = if q_d1(t, g, swing_milli) <= q_d0(t, g, swing_milli) then q_base(t, g) else q_c0(t, g)
+  model q_best01_dist(t: Int, g: Int, swing_milli: U16) -> Int = if q_d1(t, g, swing_milli) <= q_d0(t, g, swing_milli) then q_d1(t, g, swing_milli) else q_d0(t, g, swing_milli)
+  model q_best_idx(t: Int, g: Int, swing_milli: U16) -> Int = if q_d2(t, g, swing_milli) <= q_best01_dist(t, g, swing_milli) then q_base(t, g) + 1 else q_best01_idx(t, g, swing_milli)
+  model q_target(t: Int, g: Int, swing_milli: U16) -> Int = q_pos(q_best_idx(t, g, swing_milli), g, swing_milli)
+  model q_interpolated(t: Int, target: Int, strength_milli: U16) -> Int = if target >= t then t + unwrap_or(div((target - t) * to_nat(strength_milli) + 500, 1000), 0) else t - unwrap_or(div((t - target) * to_nat(strength_milli) + 500, 1000), 0)
+  model quantize_swung_model(tick: U64, grid_ticks: U64, strength_milli: U16, swing_milli: U16) -> Result<(U64, U64), TimelineError> = if grid_ticks == 0u64 or grid_ticks > 1000000000u64 or strength_milli > 1000u16 or swing_milli > 750u16 then Err(TimelineError.INVALID_PARAMETER) else (if q_interpolated(to_nat(tick), q_target(to_nat(tick), to_nat(grid_ticks), swing_milli), strength_milli) > u64_max_int() or q_best_idx(to_nat(tick), to_nat(grid_ticks), swing_milli) > u64_max_int() then Err(TimelineError.ARITHMETIC_OVERFLOW) else Ok((wrap<U64>(q_interpolated(to_nat(tick), q_target(to_nat(tick), to_nat(grid_ticks), swing_milli), strength_milli)), wrap<U64>(q_best_idx(to_nat(tick), to_nat(grid_ticks), swing_milli)))))
+
+  -- ---- Non-destructive clip split bounds oracle ---------------------------
+  model split_end_int(clip_start: U64, clip_duration: U64) -> Int = to_nat(clip_start) + to_nat(clip_duration)
+  model split_left_dur(clip_start: U64, split_tick: U64) -> Int = to_nat(split_tick) - to_nat(clip_start)
+  model split_right_off(clip_start: U64, source_offset: U64, split_tick: U64) -> Int = to_nat(source_offset) + split_left_dur(clip_start, split_tick)
+  model split_clip_bounds_model(clip_start: U64, clip_duration: U64, source_offset: U64, split_tick: U64) -> Result<(U64, U64), TimelineError> = if clip_duration == 0u64 then Err(TimelineError.INVALID_PARAMETER) else (if split_end_int(clip_start, clip_duration) > u64_max_int() then Err(TimelineError.ARITHMETIC_OVERFLOW) else (if split_tick <= clip_start or to_nat(split_tick) >= split_end_int(clip_start, clip_duration) then Err(TimelineError.INVALID_PARAMETER) else (if split_right_off(clip_start, source_offset, split_tick) > u64_max_int() then Err(TimelineError.ARITHMETIC_OVERFLOW) else Ok((wrap<U64>(split_left_dur(clip_start, split_tick)), wrap<U64>(split_right_off(clip_start, source_offset, split_tick)))))))
+
+  -- ---- Operations ---------------------------------------------------------
+  op ticks_to_sample_count(delta_ticks: U64, ppqn: U16, tempo_bpm_x100: U32, sample_rate_hz: U32) -> Result<SampleCount, TimelineError>
+  op tick_to_bar_beat_tick(tick: U64, ppqn: U16, numerator: U8, denominator: U8) -> Result<BarBeatTick, TimelineError>
+  op tala_position_at_tick(tick: U64, matra_ticks: U64, tala_matras: U8) -> Result<TalaStep, TimelineError>
+  op quantize_tick_swung_checked(tick: U64, grid_ticks: U64, strength_milli: U16, swing_milli: U16) -> Result<(U64, U64), TimelineError>
+  op split_clip_bounds(clip_start: U64, clip_duration: U64, source_offset: U64, split_tick: U64) -> Result<(U64, U64), TimelineError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels ticks_to_sample_count:
+    delta_ticks public
+    ppqn public
+    tempo_bpm_x100 public
+    sample_rate_hz public
+  labels tick_to_bar_beat_tick:
+    tick public
+    ppqn public
+    numerator public
+    denominator public
+  labels tala_position_at_tick:
+    tick public
+    matra_ticks public
+    tala_matras public
+  labels quantize_tick_swung_checked:
+    tick public
+    grid_ticks public
+    strength_milli public
+    swing_milli public
+  labels split_clip_bounds:
+    clip_start public
+    clip_duration public
+    source_offset public
+    split_tick public
+
+  input ticks_to_sample_count.delta_ticks:
+    hostile
+    ensures no_panic, terminates
+  input ticks_to_sample_count.ppqn:
+    hostile
+    rejects ppqn == 0u16 with TimelineError.INVALID_PARAMETER
+    rejects ppqn > 32767u16 with TimelineError.INVALID_PARAMETER
+    ensures no_panic, terminates
+  input ticks_to_sample_count.tempo_bpm_x100:
+    hostile
+    rejects tempo_bpm_x100 < 2000u32 with TimelineError.INVALID_PARAMETER
+    rejects tempo_bpm_x100 > 40000u32 with TimelineError.INVALID_PARAMETER
+    ensures no_panic, terminates
+  input ticks_to_sample_count.sample_rate_hz:
+    hostile
+    rejects sample_rate_hz < 8000u32 with TimelineError.INVALID_PARAMETER
+    rejects sample_rate_hz > 384000u32 with TimelineError.INVALID_PARAMETER
+    ensures no_panic, terminates
+
+  input tick_to_bar_beat_tick.tick:
+    hostile
+    ensures no_panic, terminates
+  input tick_to_bar_beat_tick.ppqn:
+    hostile
+    rejects ppqn == 0u16 with TimelineError.INVALID_PARAMETER
+    rejects ppqn > 32767u16 with TimelineError.INVALID_PARAMETER
+    ensures no_panic, terminates
+  input tick_to_bar_beat_tick.numerator:
+    hostile
+    rejects numerator == 0u8 with TimelineError.INVALID_PARAMETER
+    rejects numerator > 64u8 with TimelineError.INVALID_PARAMETER
+    ensures no_panic, terminates
+  input tick_to_bar_beat_tick.denominator:
+    hostile
+    rejects denominator != 1u8 and denominator != 2u8 and denominator != 4u8 and denominator != 8u8 and denominator != 16u8 and denominator != 32u8 with TimelineError.INVALID_PARAMETER
+    ensures no_panic, terminates
+
+  input tala_position_at_tick.tick:
+    hostile
+    ensures no_panic, terminates
+  input tala_position_at_tick.matra_ticks:
+    hostile
+    rejects matra_ticks == 0u64 with TimelineError.INVALID_PARAMETER
+    ensures no_panic, terminates
+  input tala_position_at_tick.tala_matras:
+    hostile
+    rejects tala_matras == 0u8 with TimelineError.INVALID_PARAMETER
+    rejects tala_matras > 128u8 with TimelineError.INVALID_PARAMETER
+    ensures no_panic, terminates
+
+  input quantize_tick_swung_checked.tick:
+    hostile
+    ensures no_panic, terminates
+  input quantize_tick_swung_checked.grid_ticks:
+    hostile
+    rejects grid_ticks == 0u64 with TimelineError.INVALID_PARAMETER
+    rejects grid_ticks > 1000000000u64 with TimelineError.INVALID_PARAMETER
+    ensures no_panic, terminates
+  input quantize_tick_swung_checked.strength_milli:
+    hostile
+    rejects strength_milli > 1000u16 with TimelineError.INVALID_PARAMETER
+    ensures no_panic, terminates
+  input quantize_tick_swung_checked.swing_milli:
+    hostile
+    rejects swing_milli > 750u16 with TimelineError.INVALID_PARAMETER
+    ensures no_panic, terminates
+
+  input split_clip_bounds.clip_start:
+    hostile
+    ensures no_panic, terminates
+  input split_clip_bounds.clip_duration:
+    hostile
+    rejects clip_duration == 0u64 with TimelineError.INVALID_PARAMETER
+    ensures no_panic, terminates
+  input split_clip_bounds.source_offset:
+    hostile
+    ensures no_panic, terminates
+  input split_clip_bounds.split_tick:
+    hostile
+    ensures no_panic, terminates
+
+  bound ticks_to_sample_count:
+    steps <= 64
+    depth <= 4
+  bound tick_to_bar_beat_tick:
+    steps <= 64
+    depth <= 4
+  bound tala_position_at_tick:
+    steps <= 64
+    depth <= 4
+  bound quantize_tick_swung_checked:
+    steps <= 64
+    depth <= 4
+  bound split_clip_bounds:
+    steps <= 64
+    depth <= 4
+
+  -- ---- known examples ---------------------------------------------------
+  example ticks_to_samples_quarter_120bpm_48k:
+    ticks_to_sample_count(480u64, 480u16, 12000u32, 48000u32) == Ok(SampleCount(24000u64))
+  example ticks_to_samples_zero_ppqn_rejected:
+    ticks_to_sample_count(480u64, 0u16, 12000u32, 48000u32) == Err(TimelineError.INVALID_PARAMETER)
+  example ticks_to_samples_low_bpm_rejected:
+    ticks_to_sample_count(480u64, 480u16, 1999u32, 48000u32) == Err(TimelineError.INVALID_PARAMETER)
+  example ticks_to_samples_high_bpm_rejected:
+    ticks_to_sample_count(480u64, 480u16, 40001u32, 48000u32) == Err(TimelineError.INVALID_PARAMETER)
+  example ticks_to_samples_low_sr_rejected:
+    ticks_to_sample_count(480u64, 480u16, 12000u32, 7999u32) == Err(TimelineError.INVALID_PARAMETER)
+  example ticks_to_samples_overflow_rejected:
+    ticks_to_sample_count(18446744073709551615u64, 1u16, 2000u32, 384000u32) == Err(TimelineError.ARITHMETIC_OVERFLOW)
+
+  example bar_beat_tick_origin_4_4:
+    tick_to_bar_beat_tick(0u64, 480u16, 4u8, 4u8) == Ok(BarBeatTick(1u64, 1u64, 0u64))
+  example bar_beat_tick_bar2_beat3:
+    tick_to_bar_beat_tick(2880u64, 480u16, 4u8, 4u8) == Ok(BarBeatTick(2u64, 3u64, 0u64))
+  example bar_beat_tick_7_8_bar2:
+    tick_to_bar_beat_tick(1680u64, 480u16, 7u8, 8u8) == Ok(BarBeatTick(2u64, 1u64, 0u64))
+  example bar_beat_tick_bad_den_rejected:
+    tick_to_bar_beat_tick(0u64, 480u16, 4u8, 3u8) == Err(TimelineError.INVALID_PARAMETER)
+  example bar_beat_tick_zero_tpb_rejected:
+    tick_to_bar_beat_tick(0u64, 1u16, 4u8, 8u8) == Err(TimelineError.INVALID_PARAMETER)
+  example bar_beat_tick_u64_max_bar_overflow_rejected:
+    tick_to_bar_beat_tick(18446744073709551615u64, 8u16, 1u8, 32u8) == Err(TimelineError.ARITHMETIC_OVERFLOW)
+
+  example tala_teental_sam:
+    tala_position_at_tick(0u64, 480u64, 16u8) == Ok(TalaStep(1u64, 1u8, 0u64))
+  example tala_teental_khali_matra9:
+    tala_position_at_tick(3840u64, 480u64, 16u8) == Ok(TalaStep(1u64, 9u8, 0u64))
+  example tala_jhaptaal_avartan2:
+    tala_position_at_tick(4800u64, 480u64, 10u8) == Ok(TalaStep(2u64, 1u8, 0u64))
+  example tala_zero_matra_ticks_rejected:
+    tala_position_at_tick(0u64, 0u64, 16u8) == Err(TimelineError.INVALID_PARAMETER)
+  example tala_u64_max_avartan_overflow_rejected:
+    tala_position_at_tick(18446744073709551615u64, 1u64, 1u8) == Err(TimelineError.ARITHMETIC_OVERFLOW)
+
+  example quantize_straight_full_strength:
+    quantize_tick_swung_checked(130u64, 120u64, 1000u16, 0u16) == Ok((120u64, 1u64))
+  example quantize_swing_500_odd_step:
+    quantize_tick_swung_checked(170u64, 120u64, 1000u16, 500u16) == Ok((180u64, 1u64))
+  example quantize_half_strength:
+    quantize_tick_swung_checked(140u64, 120u64, 500u16, 0u16) == Ok((130u64, 1u64))
+  example quantize_bad_swing_rejected:
+    quantize_tick_swung_checked(120u64, 120u64, 1000u16, 751u16) == Err(TimelineError.INVALID_PARAMETER)
+  example quantize_u64_max_grid_idx_overflow_rejected:
+    quantize_tick_swung_checked(18446744073709551615u64, 1u64, 0u16, 750u16) == Err(TimelineError.ARITHMETIC_OVERFLOW)
+
+  example split_clip_valid:
+    split_clip_bounds(480u64, 960u64, 120u64, 720u64) == Ok((240u64, 360u64))
+  example split_clip_at_start_rejected:
+    split_clip_bounds(480u64, 960u64, 0u64, 480u64) == Err(TimelineError.INVALID_PARAMETER)
+  example split_clip_at_end_rejected:
+    split_clip_bounds(480u64, 960u64, 0u64, 1440u64) == Err(TimelineError.INVALID_PARAMETER)
+  example split_clip_zero_duration_rejected:
+    split_clip_bounds(480u64, 0u64, 0u64, 500u64) == Err(TimelineError.INVALID_PARAMETER)
+
+  -- ---- claims -------------------------------------------------------------
+  claim ticks_to_samples_matches_model:
+    forall ticks: U64, ppqn: U16. ticks_to_sample_count(ticks, ppqn, 12000u32, 48000u32) == ticks_to_samples_model(ticks, ppqn, 12000u32, 48000u32)
+  claim ticks_to_samples_bpm_sweep_matches_model:
+    forall bpm_x100: U32. ticks_to_sample_count(960u64, 480u16, bpm_x100, 48000u32) == ticks_to_samples_model(960u64, 480u16, bpm_x100, 48000u32)
+  claim ticks_to_samples_rejects_bad_ppqn:
+    forall ppqn: U16 | ppqn == 0u16 or ppqn > 32767u16. ticks_to_sample_count(480u64, ppqn, 12000u32, 48000u32) == Err(TimelineError.INVALID_PARAMETER)
+  claim ticks_to_samples_rejects_bad_sr:
+    forall sr: U32 | sr < 8000u32 or sr > 384000u32. ticks_to_sample_count(480u64, 480u16, 12000u32, sr) == Err(TimelineError.INVALID_PARAMETER)
+
+  claim bar_beat_tick_all_sigs_match_model:
+    forall num: U8, den: U8. tick_to_bar_beat_tick(3840u64, 480u16, num, den) == bar_beat_tick_model(3840u64, 480u16, num, den)
+  claim bar_beat_tick_ticks_match_model:
+    forall t: U64, num: U8. tick_to_bar_beat_tick(t, 480u16, num, 4u8) == bar_beat_tick_model(t, 480u16, num, 4u8)
+  claim bar_beat_tick_rejects_bad_ppqn:
+    forall ppqn: U16 | ppqn == 0u16 or ppqn > 32767u16. tick_to_bar_beat_tick(0u64, ppqn, 4u8, 4u8) == Err(TimelineError.INVALID_PARAMETER)
+
+  claim tala_step_all_matras_match_model:
+    forall t: U64, matras: U8. tala_position_at_tick(t, 480u64, matras) == tala_step_model(t, 480u64, matras)
+  claim tala_step_rejects_zero_matra_ticks:
+    forall matras: U8. tala_position_at_tick(480u64, 0u64, matras) == Err(TimelineError.INVALID_PARAMETER)
+
+  claim quantize_swung_matches_model:
+    forall t: U64, swing: U16. quantize_tick_swung_checked(t, 120u64, 1000u16, swing) == quantize_swung_model(t, 120u64, 1000u16, swing)
+  claim quantize_strength_sweep_matches_model:
+    forall t: U64, strength: U16. quantize_tick_swung_checked(t, 120u64, strength, 333u16) == quantize_swung_model(t, 120u64, strength, 333u16)
+  claim quantize_rejects_zero_grid:
+    forall t: U64. quantize_tick_swung_checked(t, 0u64, 1000u16, 0u16) == Err(TimelineError.INVALID_PARAMETER)
+
+  claim split_clip_matches_model:
+    forall dur: U8, split: U8. split_clip_bounds(100u64, widen<U64>(dur), 50u64, 100u64 + widen<U64>(split)) == split_clip_bounds_model(100u64, widen<U64>(dur), 50u64, 100u64 + widen<U64>(split))
+  claim split_clip_rejects_zero_duration:
+    forall start: U8, split: U8. split_clip_bounds(widen<U64>(start), 0u64, 0u64, widen<U64>(split)) == Err(TimelineError.INVALID_PARAMETER)

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { RadixTree } from "../src/index.js";
 
 function treeWith(keys: string[]): RadixTree<number> {

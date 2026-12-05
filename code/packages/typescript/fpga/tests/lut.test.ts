@@ -2,7 +2,7 @@
  * Tests for LUT (Look-Up Table).
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { LUT } from "../src/index.js";
 import type { Bit } from "@coding-adventures/logic-gates";
 

@@ -18,8 +18,16 @@ implementations evolve together.  Coverage targets:
 from __future__ import annotations
 
 import dataclasses
+from collections.abc import Callable
 
-import pytest
+from coding_adventures_test_bootstrap import (
+    PASS,
+    Ctx,
+    HarnessVerdict,
+    Suite,
+    expect,
+    run_main,
+)
 
 from aztec_code import (
     VERSION,
@@ -37,10 +45,20 @@ from aztec_code import (
     layout_grid,
 )
 
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _body(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _body
 
 
 def dark(grid: ModuleGrid, row: int, col: int) -> bool:
@@ -80,8 +98,7 @@ class TestErrorClasses:
         assert str(e) == "too long"
 
     def test_huge_input_raises_input_too_long(self):
-        with pytest.raises(InputTooLongError):
-            encode("x" * 2000)
+        expect(lambda: encode("x" * 2000)).to_raise(InputTooLongError)
 
 
 # ---------------------------------------------------------------------------
@@ -137,49 +154,48 @@ class TestFullSymbolSizes:
 
 
 class TestBullseyeCompact:
-    @pytest.fixture(scope="class")
-    def grid(self) -> ModuleGrid:
-        return encode("A")
+    def __init__(self) -> None:
+        self.grid: ModuleGrid = encode("A")
 
-    def test_center_is_dark(self, grid):
-        assert dark(grid, 7, 7) is True
+    def test_center_is_dark(self):
+        assert dark(self.grid, 7, 7) is True
 
-    def test_d1_ring_is_dark(self, grid):
+    def test_d1_ring_is_dark(self):
         for dr in range(-1, 2):
             for dc in range(-1, 2):
                 if dr == 0 and dc == 0:
                     continue
-                assert dark(grid, 7 + dr, 7 + dc) is True
+                assert dark(self.grid, 7 + dr, 7 + dc) is True
 
-    def test_d2_ring_is_light(self, grid):
+    def test_d2_ring_is_light(self):
         # Corners of the d=2 perimeter.
-        assert dark(grid, 7 - 2, 7 - 2) is False
-        assert dark(grid, 7 - 2, 7 + 2) is False
-        assert dark(grid, 7 + 2, 7 - 2) is False
-        assert dark(grid, 7 + 2, 7 + 2) is False
+        assert dark(self.grid, 7 - 2, 7 - 2) is False
+        assert dark(self.grid, 7 - 2, 7 + 2) is False
+        assert dark(self.grid, 7 + 2, 7 - 2) is False
+        assert dark(self.grid, 7 + 2, 7 + 2) is False
         # Midpoints of each side of the d=2 ring.
-        assert dark(grid, 7 - 2, 7) is False
-        assert dark(grid, 7 + 2, 7) is False
-        assert dark(grid, 7, 7 - 2) is False
-        assert dark(grid, 7, 7 + 2) is False
+        assert dark(self.grid, 7 - 2, 7) is False
+        assert dark(self.grid, 7 + 2, 7) is False
+        assert dark(self.grid, 7, 7 - 2) is False
+        assert dark(self.grid, 7, 7 + 2) is False
 
-    def test_d3_ring_is_dark_at_axis(self, grid):
-        assert dark(grid, 7 - 3, 7) is True
-        assert dark(grid, 7 + 3, 7) is True
-        assert dark(grid, 7, 7 - 3) is True
-        assert dark(grid, 7, 7 + 3) is True
+    def test_d3_ring_is_dark_at_axis(self):
+        assert dark(self.grid, 7 - 3, 7) is True
+        assert dark(self.grid, 7 + 3, 7) is True
+        assert dark(self.grid, 7, 7 - 3) is True
+        assert dark(self.grid, 7, 7 + 3) is True
 
-    def test_d4_ring_is_light_at_axis(self, grid):
-        assert dark(grid, 7 - 4, 7) is False
-        assert dark(grid, 7 + 4, 7) is False
-        assert dark(grid, 7, 7 - 4) is False
-        assert dark(grid, 7, 7 + 4) is False
+    def test_d4_ring_is_light_at_axis(self):
+        assert dark(self.grid, 7 - 4, 7) is False
+        assert dark(self.grid, 7 + 4, 7) is False
+        assert dark(self.grid, 7, 7 - 4) is False
+        assert dark(self.grid, 7, 7 + 4) is False
 
-    def test_d5_ring_is_dark_at_axis(self, grid):
-        assert dark(grid, 7 - 5, 7) is True
-        assert dark(grid, 7 + 5, 7) is True
-        assert dark(grid, 7, 7 - 5) is True
-        assert dark(grid, 7, 7 + 5) is True
+    def test_d5_ring_is_dark_at_axis(self):
+        assert dark(self.grid, 7 - 5, 7) is True
+        assert dark(self.grid, 7 + 5, 7) is True
+        assert dark(self.grid, 7, 7 - 5) is True
+        assert dark(self.grid, 7, 7 + 5) is True
 
 
 # ---------------------------------------------------------------------------
@@ -188,30 +204,29 @@ class TestBullseyeCompact:
 
 
 class TestBullseyeFull:
-    @pytest.fixture(scope="class")
-    def grid(self) -> ModuleGrid:
-        return encode("x" * 100)
+    def __init__(self) -> None:
+        self.grid: ModuleGrid = encode("x" * 100)
 
-    def test_center_is_dark(self, grid):
-        cx = grid.cols // 2
-        cy = grid.rows // 2
-        assert dark(grid, cy, cx) is True
+    def test_center_is_dark(self):
+        cx = self.grid.cols // 2
+        cy = self.grid.rows // 2
+        assert dark(self.grid, cy, cx) is True
 
-    def test_d2_ring_is_light_full(self, grid):
-        cx = grid.cols // 2
-        cy = grid.rows // 2
-        assert dark(grid, cy - 2, cx) is False
-        assert dark(grid, cy + 2, cx) is False
-        assert dark(grid, cy, cx - 2) is False
-        assert dark(grid, cy, cx + 2) is False
+    def test_d2_ring_is_light_full(self):
+        cx = self.grid.cols // 2
+        cy = self.grid.rows // 2
+        assert dark(self.grid, cy - 2, cx) is False
+        assert dark(self.grid, cy + 2, cx) is False
+        assert dark(self.grid, cy, cx - 2) is False
+        assert dark(self.grid, cy, cx + 2) is False
 
-    def test_d7_ring_is_dark_full(self, grid):
-        cx = grid.cols // 2
-        cy = grid.rows // 2
-        assert dark(grid, cy - 7, cx) is True
-        assert dark(grid, cy + 7, cx) is True
-        assert dark(grid, cy, cx - 7) is True
-        assert dark(grid, cy, cx + 7) is True
+    def test_d7_ring_is_dark_full(self):
+        cx = self.grid.cols // 2
+        cy = self.grid.rows // 2
+        assert dark(self.grid, cy - 7, cx) is True
+        assert dark(self.grid, cy + 7, cx) is True
+        assert dark(self.grid, cy, cx - 7) is True
+        assert dark(self.grid, cy, cx + 7) is True
 
 
 # ---------------------------------------------------------------------------
@@ -220,31 +235,31 @@ class TestBullseyeFull:
 
 
 class TestOrientationMarksCompact:
-    @pytest.fixture(scope="class")
-    def grid(self) -> ModuleGrid:
-        return encode("A")  # 15x15, cx=cy=7, bullseye r=5, mode ring r=6
+    def __init__(self) -> None:
+        self.grid: ModuleGrid = encode(
+            "A"
+        )  # 15x15, cx=cy=7, bullseye r=5, mode ring r=6
 
-    def test_corners_are_dark(self, grid):
+    def test_corners_are_dark(self):
         cx, cy, r = 7, 7, 6
-        assert dark(grid, cy - r, cx - r) is True
-        assert dark(grid, cy - r, cx + r) is True
-        assert dark(grid, cy + r, cx + r) is True
-        assert dark(grid, cy + r, cx - r) is True
+        assert dark(self.grid, cy - r, cx - r) is True
+        assert dark(self.grid, cy - r, cx + r) is True
+        assert dark(self.grid, cy + r, cx + r) is True
+        assert dark(self.grid, cy + r, cx - r) is True
 
 
 class TestOrientationMarksFull:
-    @pytest.fixture(scope="class")
-    def grid(self) -> ModuleGrid:
-        return encode("x" * 100)
+    def __init__(self) -> None:
+        self.grid: ModuleGrid = encode("x" * 100)
 
-    def test_corners_are_dark(self, grid):
-        cx = grid.cols // 2
-        cy = grid.rows // 2
+    def test_corners_are_dark(self):
+        cx = self.grid.cols // 2
+        cy = self.grid.rows // 2
         r = 8  # bullseye_radius(full=7) + 1
-        assert dark(grid, cy - r, cx - r) is True
-        assert dark(grid, cy - r, cx + r) is True
-        assert dark(grid, cy + r, cx + r) is True
-        assert dark(grid, cy + r, cx - r) is True
+        assert dark(self.grid, cy - r, cx - r) is True
+        assert dark(self.grid, cy - r, cx + r) is True
+        assert dark(self.grid, cy + r, cx + r) is True
+        assert dark(self.grid, cy + r, cx - r) is True
 
 
 # ---------------------------------------------------------------------------
@@ -461,19 +476,18 @@ class TestCrossLanguageCorpus:
 
 
 class TestReferenceGridFull:
-    @pytest.fixture(scope="class")
-    def grid(self) -> ModuleGrid:
-        return encode("x" * 100)
+    def __init__(self) -> None:
+        self.grid: ModuleGrid = encode("x" * 100)
 
-    def test_full_symbol_dimensions_reasonable(self, grid):
+    def test_full_symbol_dimensions_reasonable(self):
         # Reference grid only matters for full symbols; verifying that we
         # get a full symbol exercises the reference-grid drawing branch.
-        assert grid.rows >= 19
+        assert self.grid.rows >= 19
 
-    def test_center_is_dark_in_full(self, grid):
-        cx = grid.cols // 2
-        cy = grid.rows // 2
-        assert dark(grid, cy, cx) is True
+    def test_center_is_dark_in_full(self):
+        cx = self.grid.cols // 2
+        cy = self.grid.rows // 2
+        assert dark(self.grid, cy, cx) is True
 
 
 # ---------------------------------------------------------------------------
@@ -518,8 +532,9 @@ class TestAdditionalCoverage:
     def test_options_is_frozen_dataclass(self):
         opts = AztecOptions()
         # Frozen dataclass raises FrozenInstanceError on attribute assignment.
-        with pytest.raises(dataclasses.FrozenInstanceError):
-            opts.min_ecc_percent = 50  # type: ignore[misc]
+        expect(lambda: setattr(opts, "min_ecc_percent", 50)).to_raise(
+            dataclasses.FrozenInstanceError
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -561,5 +576,41 @@ class TestInternalSmoke:
     def test_encode_grid_immutable(self):
         # ModuleGrid is frozen — can't reassign fields.
         g = encode("A")
-        with pytest.raises(Exception):
-            g.rows = 99  # type: ignore[misc]
+        expect(lambda: setattr(g, "rows", 99)).to_raise(Exception)
+
+
+def build_suite() -> Suite:
+    """Register all Aztec Code tests on a deterministic TAP v14 Suite."""
+    suite = Suite()
+    for cls in (
+        TestVersion,
+        TestErrorClasses,
+        TestCompactSymbolSizes,
+        TestFullSymbolSizes,
+        TestBullseyeCompact,
+        TestBullseyeFull,
+        TestOrientationMarksCompact,
+        TestOrientationMarksFull,
+        TestGridStructure,
+        TestBytesInput,
+        TestMinEccPercent,
+        TestDeterminism,
+        TestEncodeAndLayout,
+        TestLayoutGrid,
+        TestExplain,
+        TestCrossLanguageCorpus,
+        TestReferenceGridFull,
+        TestAdditionalCoverage,
+        TestSymbolSelectionEdgeCases,
+        TestInternalSmoke,
+    ):
+        instance = cls()
+        prefix = cls.__name__
+        for attr in dir(instance):
+            if attr.startswith("test_"):
+                suite.add(f"{prefix}/{attr}", _wrap(getattr(instance, attr)))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

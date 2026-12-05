@@ -4,6 +4,12 @@ All notable changes to this package will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- Migrated the test suite from external `busted` to the zero-dependency
+  `lua/test_bootstrap` (`coding_adventures.test_bootstrap`) TAP v14 runner and
+  `expect` assertions, and updated `BUILD` / `BUILD_windows` accordingly.
+
 ### Fixed
 
 - SEC-010: `decrypt` negated the raw shift. Lua 5.3+ integers wrap, so `-math.mininteger == math.mininteger` and the undo shifted the wrong way, returning wrong plaintext. `decrypt` now reduces `shift % 26` before negating. `encrypt` was already safe (it reduces first; Lua `%` is floored).

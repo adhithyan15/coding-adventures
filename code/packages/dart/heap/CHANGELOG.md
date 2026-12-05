@@ -1,5 +1,12 @@
 # Changelog — coding_adventures_heap
 
+## [Unreleased]
+
+### Changed
+
+- Migrated `test/heap_test.dart` off external `package:test` onto `coding_adventures_test_bootstrap` (`Suite`, `runMain`, `expect`).
+- Updated `BUILD` and `README.md`, and added `BUILD_windows` and `.gitignore`.
+
 ## 0.1.0 — 2026-07-11
 
 ### Added

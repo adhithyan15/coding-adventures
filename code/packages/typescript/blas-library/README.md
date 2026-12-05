@@ -72,6 +72,6 @@ createBlas("auto") --> BackendRegistry --> [cuda, metal, vulkan, opencl, webgpu,
 ## Running Tests
 
 ```bash
-npx vitest run              # Run all tests
-npx vitest run --coverage   # Run with coverage report
+npm test                    # Run all tests with coverage
+npm run test:coverage       # Run with coverage report
 ```

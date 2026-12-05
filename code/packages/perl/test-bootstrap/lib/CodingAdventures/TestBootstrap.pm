@@ -33,6 +33,10 @@ use CodingAdventures::TestBootstrap::StrictJson ();
 use CodingAdventures::TestBootstrap::Values     ();
 use CodingAdventures::TestBootstrap::Tfv        ();
 use CodingAdventures::TestBootstrap::Corpus     ();
+use CodingAdventures::TestBootstrap::Verdict    ();
+use CodingAdventures::TestBootstrap::Harness    ();
+use CodingAdventures::TestBootstrap::Expect     ();
+use CodingAdventures::TestBootstrap::SelfCorpus ();
 use CodingAdventures::TestBootstrap::Fuzz       ();
 
 # `check` is the one-call entry point: Runner::check.
@@ -42,7 +46,7 @@ sub check { shift if defined $_[0] && !ref $_[0] && $_[0] eq __PACKAGE__; return
 # so a property cannot `local`ise or reassign one.
 CodingAdventures::TestBootstrap::Safe::seal(
     map { "CodingAdventures::TestBootstrap::$_" }
-      qw(Int Limits FailureIds Hooks Prng Prng::Rng Safe Budget Budget::Guard Gen Gens Shrink Runner Runner::Options Canon StrictJson Values Tfv Corpus)
+      qw(Int Limits FailureIds Hooks Prng Prng::Rng Safe Budget Budget::Guard Gen Gens Shrink Runner Runner::Options Canon StrictJson Values Tfv Tfv::Null Tfv::Bool Tfv::Int Tfv::F64 Tfv::Bytes Tfv::Text Tfv::List Tfv::Map Tfv::Record Tfv::Error Corpus Verdict Harness Harness::Options Harness::Ctx Harness::Outcome Harness::Summary Harness::Suite Harness::UsageError Expect Expect::Expectation Expect::AssertionError SelfCorpus)
 );
 
 1;

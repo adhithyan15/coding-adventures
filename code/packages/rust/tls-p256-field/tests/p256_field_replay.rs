@@ -2,7 +2,7 @@
 
 use coding_adventures_sha256::Sha256Hasher;
 use serde_json::Value;
-use tls_p256_field::{P256DecodeError, P256FieldElement};
+use tls_p256_field::{P256DecodeError, P256FieldElement, P256InverseError};
 
 const CASES: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -12,6 +12,27 @@ const P_HEX: &str = "ffffffff00000001000000000000000000000000fffffffffffffffffff
 
 fn fixture() -> Value {
     serde_json::from_str(CASES).expect("F04b corpus is valid JSON")
+}
+
+#[test]
+fn square_and_inverse_are_available_through_the_public_api() {
+    let mut two_bytes = [0; 32];
+    two_bytes[31] = 2;
+    let two = P256FieldElement::from_bytes(&two_bytes).unwrap();
+    assert_eq!(two.square(), two.mul(&two));
+
+    let inverse = two.inverse().unwrap();
+    let mut one_bytes = [0; 32];
+    one_bytes[31] = 1;
+    let one = P256FieldElement::from_bytes(&one_bytes).unwrap();
+    assert_eq!(two.mul(&inverse), one);
+
+    let zero = P256FieldElement::from_bytes(&[0; 32]).unwrap();
+    assert_eq!(zero.inverse(), Err(P256InverseError::ZeroFieldElement));
+    assert_eq!(
+        P256InverseError::ZeroFieldElement.to_string(),
+        "zero_field_element"
+    );
 }
 
 fn hex_nibble(byte: u8) -> u8 {

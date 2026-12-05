@@ -1,3 +1,7 @@
+---
+category: Compiler / VM / language pipeline
+---
+
 # NullBackend stubs FullyTyped functions to no-ops — breaks programs that call them
 
 `jit_smoke.rs` used `jit_core::NullBackend`, whose `compile()` returns

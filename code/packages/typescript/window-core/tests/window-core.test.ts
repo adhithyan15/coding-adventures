@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   defaultModifiersState,
   LogicalSize,
@@ -11,7 +11,7 @@ import {
   WindowBuilder,
   WindowHandle,
   WindowId,
-} from "../src/index";
+} from "../src/index.js";
 
 class MockWindow implements WindowHandle {
   constructor(

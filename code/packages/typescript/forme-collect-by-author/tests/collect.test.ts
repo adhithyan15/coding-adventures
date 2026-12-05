@@ -2,7 +2,7 @@
  * collect.test.ts — collectByAuthor end-to-end behaviour.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { collectByAuthor } from "../src/index.js";
 
 interface Post {

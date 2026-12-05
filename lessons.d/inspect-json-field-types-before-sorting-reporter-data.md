@@ -1,3 +1,7 @@
+---
+category: Testing & coverage
+---
+
 # Inspect JSON field types before sorting reporter data
 
 A diagnostic tried to sort the package-parity report's `coverage` value as if

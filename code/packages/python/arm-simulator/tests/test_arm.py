@@ -9,7 +9,14 @@ Test organization:
 
 from __future__ import annotations
 
-import pytest
+from coding_adventures_test_bootstrap import (
+    PASS,
+    Ctx,
+    HarnessVerdict,
+    Suite,
+    expect,
+    run_main,
+)
 
 from arm_simulator.simulator import (
     ARMDecoder,
@@ -211,8 +218,11 @@ class TestSimulatorProtocol:
 
         sim = ARMSimulator()
         state = sim.get_state()
-        with pytest.raises(dataclasses.FrozenInstanceError):
+
+        def _mutate_pc() -> None:
             state.pc = 99  # type: ignore[misc]
+
+        expect(_mutate_pc).to_raise(dataclasses.FrozenInstanceError)
 
     def test_get_state_initial_values(self) -> None:
         """A fresh simulator's state snapshot must have all-zero registers and PC=0."""
@@ -226,7 +236,7 @@ class TestSimulatorProtocol:
         assert len(state.memory) == 65536
 
     def test_get_state_reflects_current_registers(self) -> None:
-        """After running a program, get_state() must reflect the final register values."""
+        """After running a program, get_state() reflects the final registers."""
         sim = ARMSimulator()
         program = assemble([
             encode_mov_imm(0, 42),   # R0 = 42
@@ -238,7 +248,7 @@ class TestSimulatorProtocol:
         assert state.halted is True
 
     def test_get_state_memory_is_immutable_snapshot(self) -> None:
-        """Mutating the simulator's memory after get_state() must not affect the snapshot."""
+        """Mutating memory after get_state() must not affect the snapshot."""
         sim = ARMSimulator()
         state_before = sim.get_state()
         # Write directly to the CPU memory (simulating a mid-run mutation)
@@ -366,3 +376,34 @@ class TestSimulatorProtocol:
         while not sim.cpu.halted:
             sim.cpu.step()
         assert sim.cpu.registers.read(0) == 5
+
+
+_TEST_CLASSES: tuple[type[object], ...] = (
+    TestEncoding,
+    TestDecoder,
+    TestARMSimulator,
+    TestSimulatorProtocol,
+)
+
+
+def build_suite() -> Suite:
+    """Build the TAP v14 test suite for arm-simulator."""
+    suite = Suite()
+    for cls in _TEST_CLASSES:
+        prefix = cls.__name__
+        for name in sorted(dir(cls)):
+            if not name.startswith("test_"):
+                continue
+
+            def _run(
+                _ctx: Ctx, _cls: type[object] = cls, _name: str = name
+            ) -> HarnessVerdict:
+                getattr(_cls(), _name)()
+                return PASS
+
+            suite.add(f"{prefix}/{name}", _run)
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

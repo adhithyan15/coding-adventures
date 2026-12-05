@@ -1,3 +1,7 @@
+---
+category: Testing & coverage
+---
+
 # Focused coverage reruns need threshold overrides when the package enforces aggregate coverage
 
 A focused `vitest --coverage` rerun proved the previously timed-out build-guard

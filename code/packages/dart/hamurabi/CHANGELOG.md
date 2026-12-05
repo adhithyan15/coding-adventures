@@ -5,6 +5,14 @@ All notable changes to the `coding_adventures_hamurabi` package will be document
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- Migrated `test/conformance_test.dart` and `test/hamurabi_test.dart` off external `package:test` onto `coding_adventures_test_bootstrap` (`Suite`, `runMain`, `expect`).
+- Updated `BUILD`, `BUILD_windows`, and `README.md` to run `dart pub get --offline`, `dart analyze --fatal-infos`, and `dart run test/<file>_test.dart`.
+- Removed tracked `pubspec.lock` and ignored `pubspec.lock` and `coverage/` in `.gitignore`.
+
 ## 0.1.0 — 2026-11-15
 
 ### Added

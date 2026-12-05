@@ -1,3 +1,5 @@
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
 cd ../transistors && npm ci --silent
 cd ../bootloader && npm ci --silent
 cd ../display && npm ci --silent

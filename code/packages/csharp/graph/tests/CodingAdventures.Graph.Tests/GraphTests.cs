@@ -1,7 +1,33 @@
+using CodingAdventures.TestBootstrap.L0;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
+
 namespace CodingAdventures.Graph.Tests;
 
-public sealed class GraphTests
+public static class GraphTests
 {
+    public static int Main(string[] args)
+    {
+        Suite suite = new();
+        Register(suite);
+        return RunMain.Run(suite, args);
+    }
+
+    private static void Check(Suite suite, string id, Action body)
+    {
+        suite.Add(id, _ =>
+        {
+            try
+            {
+                body();
+                return Verdict.Pass;
+            }
+            catch (AssertionFailedException ex)
+            {
+                return Verdict.Fail(ex.FailureId, ex.Message);
+            }
+        });
+    }
+
     private static GraphRepr[] Representations() =>
         [GraphRepr.AdjacencyList, GraphRepr.AdjacencyMatrix];
 
@@ -33,246 +59,237 @@ public sealed class GraphTests
         return graph;
     }
 
-    [Fact]
-    public void ConstructionAndBasicNodeOperationsWork()
+    public static void Register(Suite suite)
     {
-        foreach (var repr in Representations())
+        Check(suite, "graph/construction-and-basic-node-operations-work", () =>
         {
-            var graph = new Graph<string>(repr);
-            Assert.Equal(repr, graph.Representation);
-            Assert.Equal(0, graph.Size);
+            foreach (var repr in Representations())
+            {
+                var graph = new Graph<string>(repr);
+                Expect(graph.Representation).ToBe(repr);
+                Expect(graph.Size).ToBe(0);
 
-            graph.AddNode("A");
-            graph.AddNode("B");
-            graph.AddNode("A");
+                graph.AddNode("A");
+                graph.AddNode("B");
+                graph.AddNode("A");
 
-            Assert.True(graph.HasNode("A"));
-            Assert.True(new HashSet<string>(graph.Nodes()).SetEquals(["A", "B"]));
-            Assert.Equal(2, graph.Size);
+                Expect(graph.HasNode("A")).ToBeTrue();
+                Expect(new HashSet<string>(graph.Nodes()).SetEquals(["A", "B"])).ToBeTrue();
+                Expect(graph.Size).ToBe(2);
 
-            graph.RemoveNode("A");
-            Assert.False(graph.HasNode("A"));
-            Assert.True(graph.HasNode("B"));
-        }
-    }
+                graph.RemoveNode("A");
+                Expect(graph.HasNode("A")).ToBeFalse();
+                Expect(graph.HasNode("B")).ToBeTrue();
+            }
+        });
 
-    [Fact]
-    public void MissingNodesAndEdgesThrowHelpfulErrors()
-    {
-        foreach (var repr in Representations())
+        Check(suite, "graph/missing-nodes-and-edges-throw-helpful-errors", () =>
         {
-            var graph = new Graph<string>(repr);
-            graph.AddNode("A");
-            graph.AddNode("B");
+            foreach (var repr in Representations())
+            {
+                var graph = new Graph<string>(repr);
+                graph.AddNode("A");
+                graph.AddNode("B");
 
-            Assert.Throws<KeyNotFoundException>(() => graph.RemoveNode("missing"));
-            Assert.Throws<KeyNotFoundException>(() => graph.RemoveEdge("A", "B"));
-            Assert.Throws<KeyNotFoundException>(() => graph.EdgeWeight("A", "B"));
-            Assert.Throws<KeyNotFoundException>(() => graph.Neighbors("missing"));
-        }
-    }
+                Expect(() => graph.RemoveNode("missing")).ToThrow<KeyNotFoundException>();
+                Expect(() => graph.RemoveEdge("A", "B")).ToThrow<KeyNotFoundException>();
+                Expect(() => graph.EdgeWeight("A", "B")).ToThrow<KeyNotFoundException>();
+                Expect(() => graph.Neighbors("missing")).ToThrow<KeyNotFoundException>();
+            }
+        });
 
-    [Fact]
-    public void EdgeOperationsRemainUndirectedAndSupportSelfLoops()
-    {
-        foreach (var repr in Representations())
+        Check(suite, "graph/edge-operations-remain-undirected-and-support-self-loops", () =>
         {
-            var graph = new Graph<string>(repr);
-            graph.AddEdge("A", "B", 2.5);
-            graph.AddEdge("A", "A", 0.0);
+            foreach (var repr in Representations())
+            {
+                var graph = new Graph<string>(repr);
+                graph.AddEdge("A", "B", 2.5);
+                graph.AddEdge("A", "A", 0.0);
 
-            Assert.True(graph.HasEdge("A", "B"));
-            Assert.True(graph.HasEdge("B", "A"));
-            Assert.True(graph.HasEdge("A", "A"));
-            Assert.Equal(2.5, graph.EdgeWeight("B", "A"));
-            Assert.Equal(0.0, graph.EdgeWeight("A", "A"));
+                Expect(graph.HasEdge("A", "B")).ToBeTrue();
+                Expect(graph.HasEdge("B", "A")).ToBeTrue();
+                Expect(graph.HasEdge("A", "A")).ToBeTrue();
+                Expect(graph.EdgeWeight("B", "A")).ToBe(2.5);
+                Expect(graph.EdgeWeight("A", "A")).ToBe(0.0);
 
-            var neighbors = graph.Neighbors("A");
-            Assert.Contains("A", neighbors);
-            Assert.Contains("B", neighbors);
+                var neighbors = graph.Neighbors("A");
+                Expect(neighbors).ToContain("A");
+                Expect(neighbors).ToContain("B");
 
-            graph.RemoveEdge("A", "B");
-            Assert.False(graph.HasEdge("A", "B"));
-            Assert.True(graph.HasNode("A"));
-            Assert.True(graph.HasNode("B"));
-        }
-    }
+                graph.RemoveEdge("A", "B");
+                Expect(graph.HasEdge("A", "B")).ToBeFalse();
+                Expect(graph.HasNode("A")).ToBeTrue();
+                Expect(graph.HasNode("B")).ToBeTrue();
+            }
+        });
 
-    [Fact]
-    public void NeighborhoodQueriesAndEdgesAreDeterministic()
-    {
-        foreach (var repr in Representations())
+        Check(suite, "graph/neighborhood-queries-and-edges-are-deterministic", () =>
         {
-            var graph = MakeGraph(repr);
-            Assert.Equal(3, graph.Degree("Amsterdam"));
-            Assert.Equal(["Berlin", "Brussels", "London"], graph.Neighbors("Amsterdam"));
+            foreach (var repr in Representations())
+            {
+                var graph = MakeGraph(repr);
+                Expect(graph.Degree("Amsterdam")).ToBe(3);
+                Expect(graph.Neighbors("Amsterdam")).ToEqual(new[] { "Berlin", "Brussels", "London" });
 
-            var weighted = graph.NeighborsWeighted("Amsterdam");
-            Assert.Equal(520, weighted["London"]);
-            Assert.Equal(180, weighted["Brussels"]);
+                var weighted = graph.NeighborsWeighted("Amsterdam");
+                Expect(weighted["London"]).ToBe(520.0);
+                Expect(weighted["Brussels"]).ToBe(180.0);
 
-            var edges = graph.Edges();
-            Assert.Equal(5, edges.Count);
-            Assert.Contains(new WeightedEdge<string>("Amsterdam", "Brussels", 180), edges);
-            Assert.Contains(new WeightedEdge<string>("London", "Paris", 300), edges);
-        }
-    }
+                var edges = graph.Edges();
+                Expect(edges).ToHaveLength(5);
+                Expect(edges.Contains(new WeightedEdge<string>("Amsterdam", "Brussels", 180))).ToBeTrue();
+                Expect(edges.Contains(new WeightedEdge<string>("London", "Paris", 300))).ToBeTrue();
+            }
+        });
 
-    [Fact]
-    public void TraversalsVisitReachableNodesInStableOrder()
-    {
-        foreach (var repr in Representations())
+        Check(suite, "graph/traversals-visit-reachable-nodes-in-stable-order", () =>
         {
-            Assert.Equal(["A", "B", "C"], GraphAlgorithms.Bfs(MakePath(repr), "A"));
-            Assert.Equal(["A", "B", "C"], GraphAlgorithms.Dfs(MakePath(repr), "A"));
+            foreach (var repr in Representations())
+            {
+                Expect(GraphAlgorithms.Bfs(MakePath(repr), "A")).ToEqual(new[] { "A", "B", "C" });
+                Expect(GraphAlgorithms.Dfs(MakePath(repr), "A")).ToEqual(new[] { "A", "B", "C" });
 
-            var graph = new Graph<string>(repr);
-            graph.AddEdge("A", "B");
-            graph.AddNode("C");
+                var graph = new Graph<string>(repr);
+                graph.AddEdge("A", "B");
+                graph.AddNode("C");
 
-            Assert.Equal(["A", "B"], GraphAlgorithms.Bfs(graph, "A"));
-            Assert.Equal(["A", "B"], GraphAlgorithms.Dfs(graph, "A"));
-            Assert.Throws<KeyNotFoundException>(() => GraphAlgorithms.Bfs(graph, "missing"));
-        }
-    }
+                Expect(GraphAlgorithms.Bfs(graph, "A")).ToEqual(new[] { "A", "B" });
+                Expect(GraphAlgorithms.Dfs(graph, "A")).ToEqual(new[] { "A", "B" });
+                Expect(() => GraphAlgorithms.Bfs(graph, "missing")).ToThrow<KeyNotFoundException>();
+            }
+        });
 
-    [Fact]
-    public void ConnectivityAndComponentsMatchExpectations()
-    {
-        foreach (var repr in Representations())
+        Check(suite, "graph/connectivity-and-components-match-expectations", () =>
         {
-            Assert.True(GraphAlgorithms.IsConnected(MakeGraph(repr)));
+            foreach (var repr in Representations())
+            {
+                Expect(GraphAlgorithms.IsConnected(MakeGraph(repr))).ToBeTrue();
 
-            var graph = new Graph<string>(repr);
-            graph.AddEdge("A", "B");
-            graph.AddEdge("B", "C");
-            graph.AddEdge("D", "E");
-            graph.AddNode("F");
+                var graph = new Graph<string>(repr);
+                graph.AddEdge("A", "B");
+                graph.AddEdge("B", "C");
+                graph.AddEdge("D", "E");
+                graph.AddNode("F");
 
-            Assert.False(GraphAlgorithms.IsConnected(graph));
+                Expect(GraphAlgorithms.IsConnected(graph)).ToBeFalse();
 
-            var components = GraphAlgorithms.ConnectedComponents(graph);
-            Assert.Equal(3, components.Count);
-            Assert.Contains(components, component => component.SetEquals(["A", "B", "C"]));
-            Assert.Contains(components, component => component.SetEquals(["D", "E"]));
-            Assert.Contains(components, component => component.SetEquals(["F"]));
-        }
-    }
+                var components = GraphAlgorithms.ConnectedComponents(graph);
+                Expect(components).ToHaveLength(3);
+                Expect(components.Any(component => component.SetEquals(["A", "B", "C"]))).ToBeTrue();
+                Expect(components.Any(component => component.SetEquals(["D", "E"]))).ToBeTrue();
+                Expect(components.Any(component => component.SetEquals(["F"]))).ToBeTrue();
+            }
+        });
 
-    [Fact]
-    public void CycleDetectionMatchesTriangleAndPathCases()
-    {
-        foreach (var repr in Representations())
+        Check(suite, "graph/cycle-detection-matches-triangle-and-path-cases", () =>
         {
-            Assert.True(GraphAlgorithms.HasCycle(MakeTriangle(repr)));
-            Assert.False(GraphAlgorithms.HasCycle(MakePath(repr)));
-        }
-    }
+            foreach (var repr in Representations())
+            {
+                Expect(GraphAlgorithms.HasCycle(MakeTriangle(repr))).ToBeTrue();
+                Expect(GraphAlgorithms.HasCycle(MakePath(repr))).ToBeFalse();
+            }
+        });
 
-    [Fact]
-    public void ShortestPathChoosesTheCorrectStrategy()
-    {
-        foreach (var repr in Representations())
+        Check(suite, "graph/shortest-path-chooses-the-correct-strategy", () =>
         {
-            Assert.Equal(["A", "B", "C"], GraphAlgorithms.ShortestPath(MakePath(repr), "A", "C"));
+            foreach (var repr in Representations())
+            {
+                Expect(GraphAlgorithms.ShortestPath(MakePath(repr), "A", "C")).ToEqual(new[] { "A", "B", "C" });
 
-            var weighted = new Graph<string>(repr);
-            weighted.AddEdge("A", "B", 1);
-            weighted.AddEdge("B", "D", 10);
-            weighted.AddEdge("A", "C", 3);
-            weighted.AddEdge("C", "D", 3);
+                var weighted = new Graph<string>(repr);
+                weighted.AddEdge("A", "B", 1);
+                weighted.AddEdge("B", "D", 10);
+                weighted.AddEdge("A", "C", 3);
+                weighted.AddEdge("C", "D", 3);
 
-            Assert.Equal(["A", "C", "D"], GraphAlgorithms.ShortestPath(weighted, "A", "D"));
-            Assert.Equal(["London", "Amsterdam", "Berlin"], GraphAlgorithms.ShortestPath(MakeGraph(repr), "London", "Berlin"));
+                Expect(GraphAlgorithms.ShortestPath(weighted, "A", "D")).ToEqual(new[] { "A", "C", "D" });
+                Expect(GraphAlgorithms.ShortestPath(MakeGraph(repr), "London", "Berlin")).ToEqual(new[] { "London", "Amsterdam", "Berlin" });
 
-            var disconnected = new Graph<string>(repr);
-            disconnected.AddNode("A");
-            disconnected.AddNode("B");
-            Assert.Empty(GraphAlgorithms.ShortestPath(disconnected, "A", "B"));
-            Assert.Empty(GraphAlgorithms.ShortestPath(disconnected, "A", "missing"));
-        }
-    }
+                var disconnected = new Graph<string>(repr);
+                disconnected.AddNode("A");
+                disconnected.AddNode("B");
+                Expect(GraphAlgorithms.ShortestPath(disconnected, "A", "B")).ToHaveLength(0);
+                Expect(GraphAlgorithms.ShortestPath(disconnected, "A", "missing")).ToHaveLength(0);
+            }
+        });
 
-    [Fact]
-    public void MinimumSpanningTreeReturnsTheCheapestConnectingEdges()
-    {
-        foreach (var repr in Representations())
+        Check(suite, "graph/minimum-spanning-tree-returns-the-cheapest-connecting-edges", () =>
         {
-            var mst = GraphAlgorithms.MinimumSpanningTree(MakeGraph(repr));
-            Assert.Equal(4, mst.Count);
-            Assert.Equal(1655, mst.Sum(static edge => edge.Weight));
+            foreach (var repr in Representations())
+            {
+                var mst = GraphAlgorithms.MinimumSpanningTree(MakeGraph(repr));
+                Expect(mst).ToHaveLength(4);
+                Expect(mst.Sum(static edge => edge.Weight)).ToBe(1655.0);
 
-            var triangle = GraphAlgorithms.MinimumSpanningTree(MakeTriangle(repr));
-            Assert.Equal(2, triangle.Count);
-            Assert.Equal(2, triangle.Sum(static edge => edge.Weight));
+                var triangle = GraphAlgorithms.MinimumSpanningTree(MakeTriangle(repr));
+                Expect(triangle).ToHaveLength(2);
+                Expect(triangle.Sum(static edge => edge.Weight)).ToBe(2.0);
 
-            var disconnected = new Graph<string>(repr);
-            disconnected.AddEdge("A", "B");
-            disconnected.AddNode("C");
-            Assert.Throws<InvalidOperationException>(() => GraphAlgorithms.MinimumSpanningTree(disconnected));
-        }
-    }
+                var disconnected = new Graph<string>(repr);
+                disconnected.AddEdge("A", "B");
+                disconnected.AddNode("C");
+                Expect(() => GraphAlgorithms.MinimumSpanningTree(disconnected)).ToThrow<InvalidOperationException>();
+            }
+        });
 
-    [Fact]
-    public void PropertyBagsTrackGraphNodeAndEdgeMetadata()
-    {
-        foreach (var repr in Representations())
+        Check(suite, "graph/property-bags-track-graph-node-and-edge-metadata", () =>
         {
-            var graph = new Graph<string>(repr);
+            foreach (var repr in Representations())
+            {
+                var graph = new Graph<string>(repr);
 
-            graph.SetGraphProperty("name", "city-map");
-            graph.SetGraphProperty("version", 1);
-            Assert.Equal("city-map", graph.GraphProperties()["name"]);
-            Assert.Equal(1, graph.GraphProperties()["version"]);
-            graph.RemoveGraphProperty("version");
-            Assert.False(graph.GraphProperties().ContainsKey("version"));
+                graph.SetGraphProperty("name", "city-map");
+                graph.SetGraphProperty("version", 1);
+                Expect(graph.GraphProperties()["name"]).ToBe((object?)"city-map");
+                Expect(graph.GraphProperties()["version"]).ToBe((object?)1);
+                graph.RemoveGraphProperty("version");
+                Expect(graph.GraphProperties().ContainsKey("version")).ToBeFalse();
 
-            graph.AddNode("A", new Dictionary<string, object?> { ["kind"] = "input" });
-            graph.AddNode("A", new Dictionary<string, object?> { ["trainable"] = false });
-            graph.SetNodeProperty("A", "slot", 0);
-            var nodeProperties = graph.NodeProperties("A");
-            Assert.Equal("input", nodeProperties["kind"]);
-            Assert.Equal(false, nodeProperties["trainable"]);
-            Assert.Equal(0, nodeProperties["slot"]);
-            graph.RemoveNodeProperty("A", "slot");
-            Assert.False(graph.NodeProperties("A").ContainsKey("slot"));
+                graph.AddNode("A", new Dictionary<string, object?> { ["kind"] = "input" });
+                graph.AddNode("A", new Dictionary<string, object?> { ["trainable"] = false });
+                graph.SetNodeProperty("A", "slot", 0);
+                var nodeProperties = graph.NodeProperties("A");
+                Expect(nodeProperties["kind"]).ToBe((object?)"input");
+                Expect(nodeProperties["trainable"]).ToBe((object?)false);
+                Expect(nodeProperties["slot"]).ToBe((object?)0);
+                graph.RemoveNodeProperty("A", "slot");
+                Expect(graph.NodeProperties("A").ContainsKey("slot")).ToBeFalse();
 
-            graph.AddEdge("A", "B", 2.5, new Dictionary<string, object?> { ["role"] = "distance" });
-            Assert.Equal("distance", graph.EdgeProperties("B", "A")["role"]);
-            Assert.Equal(2.5, graph.EdgeProperties("B", "A")["weight"]);
-            graph.SetEdgeProperty("B", "A", "weight", 7.0);
-            Assert.Equal(7.0, graph.EdgeWeight("A", "B"));
-            graph.SetEdgeProperty("A", "B", "trainable", true);
-            graph.RemoveEdgeProperty("A", "B", "role");
-            Assert.Equal(true, graph.EdgeProperties("A", "B")["trainable"]);
-            Assert.False(graph.EdgeProperties("A", "B").ContainsKey("role"));
+                graph.AddEdge("A", "B", 2.5, new Dictionary<string, object?> { ["role"] = "distance" });
+                Expect(graph.EdgeProperties("B", "A")["role"]).ToBe((object?)"distance");
+                Expect(graph.EdgeProperties("B", "A")["weight"]).ToBe((object?)2.5);
+                graph.SetEdgeProperty("B", "A", "weight", 7.0);
+                Expect(graph.EdgeWeight("A", "B")).ToBe(7.0);
+                graph.SetEdgeProperty("A", "B", "trainable", true);
+                graph.RemoveEdgeProperty("A", "B", "role");
+                Expect(graph.EdgeProperties("A", "B")["trainable"]).ToBe((object?)true);
+                Expect(graph.EdgeProperties("A", "B").ContainsKey("role")).ToBeFalse();
 
-            graph.RemoveEdge("A", "B");
-            Assert.Throws<KeyNotFoundException>(() => graph.EdgeProperties("A", "B"));
-        }
-    }
+                graph.RemoveEdge("A", "B");
+                Expect(() => graph.EdgeProperties("A", "B")).ToThrow<KeyNotFoundException>();
+            }
+        });
 
-    [Fact]
-    public void NumericNodesAreSupported()
-    {
-        foreach (var repr in Representations())
+        Check(suite, "graph/numeric-nodes-are-supported", () =>
         {
-            var graph = new Graph<int>(repr);
-            graph.AddEdge(1, 2);
-            graph.AddEdge(2, 3);
+            foreach (var repr in Representations())
+            {
+                var graph = new Graph<int>(repr);
+                graph.AddEdge(1, 2);
+                graph.AddEdge(2, 3);
 
-            Assert.Equal([1, 2, 3], GraphAlgorithms.ShortestPath(graph, 1, 3));
-            Assert.True(GraphAlgorithms.IsConnected(graph));
-        }
-    }
+                Expect(GraphAlgorithms.ShortestPath(graph, 1, 3)).ToEqual(new[] { 1, 2, 3 });
+                Expect(GraphAlgorithms.IsConnected(graph)).ToBeTrue();
+            }
+        });
 
-    [Fact]
-    public void GraphStringRepresentationIncludesState()
-    {
-        var graph = MakeGraph(GraphRepr.AdjacencyList);
-        var text = graph.ToString();
-        Assert.Contains("Graph(nodes=5", text);
-        Assert.Contains("edges=5", text);
-        Assert.Contains("AdjacencyList", text);
+        Check(suite, "graph/graph-string-representation-includes-state", () =>
+        {
+            var graph = MakeGraph(GraphRepr.AdjacencyList);
+            var text = graph.ToString();
+            Expect(text).ToContain("Graph(nodes=5");
+            Expect(text).ToContain("edges=5");
+            Expect(text).ToContain("AdjacencyList");
+        });
     }
 }

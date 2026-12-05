@@ -12,7 +12,7 @@ import itertools
 import json
 import pathlib
 
-import pytest
+import _harness as pytest
 from conftest import write_lf
 
 from coding_adventures_warrant_oracle import ast as A

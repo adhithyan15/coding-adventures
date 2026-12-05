@@ -1,31 +1,56 @@
 package com.codingadventures.hyperloglog
 
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
+import com.codingadventures.testbootstrapkt.l0.BootstrapAssertionError
+import com.codingadventures.testbootstrapkt.l0.FailureIds
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
+import com.codingadventures.testbootstrapkt.l0.expectThrown
+import kotlin.system.exitProcess
+
+fun main(args: Array<String>) {
+    val suite = Suite()
+    val t = HyperLogLogTest()
+
+    add(suite, "hll/startsEmpty", t::startsEmpty)
+    add(suite, "hll/ignoresDuplicatesAndGrowsForUniqueValues", t::ignoresDuplicatesAndGrowsForUniqueValues)
+    add(suite, "hll/mergesSketchesWithSamePrecision", t::mergesSketchesWithSamePrecision)
+    add(suite, "hll/rejectsPrecisionMismatches", t::rejectsPrecisionMismatches)
+    add(suite, "hll/exposesHelperMath", t::exposesHelperMath)
+    add(suite, "hll/supportsConstructionCloningAndRepresentation", t::supportsConstructionCloningAndRepresentation)
+
+    exitProcess(L0Runner.runMain(suite, args))
+}
+
+private fun add(suite: Suite, id: String, body: () -> Unit) {
+    suite.add(id) {
+        try {
+            body()
+            Verdict.Pass
+        } catch (e: BootstrapAssertionError) {
+            Verdict.Fail(FailureIds.NOT_DEEP_EQUAL, e.message)
+        }
+    }
+}
 
 class HyperLogLogTest {
-    @Test
     fun startsEmpty() {
         val hll = HyperLogLog()
-        assertEquals(0, hll.count())
-        assertEquals(0, hll.len())
+        expect(hll.count()).toBe(0)
+        expect(hll.len()).toBe(0)
     }
 
-    @Test
     fun ignoresDuplicatesAndGrowsForUniqueValues() {
         val hll = HyperLogLog()
         repeat(1_000) { hll.add("same") }
-        assertTrue(hll.count() < 10)
+        expect(hll.count() < 10).toBeTrue()
 
         val spread = HyperLogLog()
         repeat(1_000) { index -> spread.add("item-$index") }
-        assertTrue(spread.count() in 800..1_200)
+        expect(spread.count() in 800..1_200).toBeTrue()
     }
 
-    @Test
     fun mergesSketchesWithSamePrecision() {
         val left = HyperLogLog(10)
         val right = HyperLogLog(10)
@@ -35,29 +60,26 @@ class HyperLogLogTest {
         }
 
         val merged = left.merge(right)
-        assertTrue(merged.count() >= left.count())
-        assertTrue(merged.count() >= right.count())
+        expect(merged.count() >= left.count()).toBeTrue()
+        expect(merged.count() >= right.count()).toBeTrue()
     }
 
-    @Test
     fun rejectsPrecisionMismatches() {
         val left = HyperLogLog(10)
         val right = HyperLogLog(14)
-        assertNull(left.tryMerge(right))
-        assertFailsWith<HyperLogLogError> { left.merge(right) }
+        expect(left.tryMerge(right)).toBeNull()
+        expectThrown { left.merge(right) }.toThrow<HyperLogLogError>()
     }
 
-    @Test
     fun exposesHelperMath() {
-        assertEquals(12_288, HyperLogLog.memoryBytes(14))
-        assertEquals(14, HyperLogLog.optimalPrecision(0.01))
-        assertTrue(HyperLogLog.errorRateForPrecision(14) > 0.008)
+        expect(HyperLogLog.memoryBytes(14)).toBe(12_288)
+        expect(HyperLogLog.optimalPrecision(0.01)).toBe(14)
+        expect(HyperLogLog.errorRateForPrecision(14) > 0.008).toBeTrue()
     }
 
-    @Test
     fun supportsConstructionCloningAndRepresentation() {
-        assertFailsWith<HyperLogLogError> { HyperLogLog(2) }
-        assertNull(HyperLogLog.tryWithPrecision(99))
+        expectThrown { HyperLogLog(2) }.toThrow<HyperLogLogError>()
+        expect(HyperLogLog.tryWithPrecision(99)).toBeNull()
 
         val first = HyperLogLog.withPrecision(8)
         first.addBytes(byteArrayOf(1, 2, 3))
@@ -65,10 +87,10 @@ class HyperLogLogTest {
 
         val clone = first.copy()
 
-        assertEquals(first, clone)
-        assertEquals(first.hashCode(), clone.hashCode())
-        assertEquals(8, first.precision())
-        assertEquals(256, first.numRegisters())
-        assertTrue(first.toString().contains("precision=8"))
+        expect(clone).toBe(first)
+        expect(clone.hashCode()).toBe(first.hashCode())
+        expect(first.precision()).toBe(8)
+        expect(first.numRegisters()).toBe(256)
+        expect(first.toString().contains("precision=8")).toBeTrue()
     }
 }

@@ -29,5 +29,5 @@ graphs can layer on top later.
 ## Running tests
 
 ```bash
-npx vitest run --coverage
+npm test
 ```

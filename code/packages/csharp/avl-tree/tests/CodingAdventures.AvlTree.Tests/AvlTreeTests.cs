@@ -1,135 +1,165 @@
+using System.Text;
+using CodingAdventures.TestBootstrap.L0;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
+
 namespace CodingAdventures.AvlTree.Tests;
 
-public sealed class AvlTreeTests
+/// <summary>
+/// Standalone Level 0 TAP v14 test runner for <see cref="AvlTree{T}"/>.
+/// Verifies single/double rotations, order statistics, immutable deletion,
+/// validation failure detection, and reference-type ordering.
+/// </summary>
+public static class AvlTreeTests
 {
-    [Fact]
-    public void RotationsRebalanceTheTree()
+    public static int Main(string[] args)
     {
-        var tree = AvlTree<int>.FromValues([10, 20, 30]);
+        try
+        {
+            Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        }
+        catch (IOException)
+        {
+            // RunMain reports unusable standard output cleanly.
+        }
 
-        Assert.Equal([10, 20, 30], tree.ToSortedArray());
-        Assert.Equal(20, tree.Root?.Value);
-        Assert.True(tree.IsValidBst());
-        Assert.True(tree.IsValidAvl());
-        Assert.Equal(1, tree.Height());
-        Assert.Equal(3, tree.Size());
-        Assert.Equal(0, tree.BalanceFactor(tree.Root));
-        Assert.Equal(3, tree.Count);
-
-        tree = AvlTree<int>.FromValues([30, 20, 10]);
-        Assert.Equal(20, tree.Root?.Value);
-        Assert.True(tree.IsValidAvl());
+        return RunMain.Run(BuildSuite(), args);
     }
 
-    [Fact]
-    public void SearchAndOrderStatisticsWork()
+    public static Suite BuildSuite()
     {
-        var tree = AvlTree<int>.FromValues([40, 20, 60, 10, 30, 50, 70]);
+        Suite suite = new();
 
-        Assert.Equal(20, tree.Search(20)?.Value);
-        Assert.True(tree.Contains(50));
-        Assert.Equal(10, tree.MinValue());
-        Assert.Equal(70, tree.MaxValue());
-        Assert.Equal(30, tree.Predecessor(40));
-        Assert.Equal(50, tree.Successor(40));
-        Assert.Equal(40, tree.KthSmallest(4));
-        Assert.Equal(3, tree.Rank(35));
-        Assert.Equal([10, 20, 30, 40, 50, 60, 70], tree.ToList());
+        suite.Add("avl-tree/rotations-rebalance", _ =>
+        {
+            AvlTree<int> tree = AvlTree<int>.FromValues([10, 20, 30]);
 
-        var deleted = tree.Delete(20);
+            Expect(tree.ToSortedArray()).ToEqual(new[] { 10, 20, 30 });
+            Expect(tree.Root?.Value).ToBe(20);
+            Expect(tree.IsValidBst()).ToBeTrue();
+            Expect(tree.IsValidAvl()).ToBeTrue();
+            Expect(tree.Height()).ToBe(1);
+            Expect(tree.Size()).ToBe(3);
+            Expect(tree.BalanceFactor(tree.Root)).ToBe(0);
+            Expect(tree.Count).ToBe(3);
 
-        Assert.False(deleted.Contains(20));
-        Assert.True(deleted.IsValidAvl());
-        Assert.True(tree.Contains(20));
-    }
+            tree = AvlTree<int>.FromValues([30, 20, 10]);
+            Expect(tree.Root?.Value).ToBe(20);
+            Expect(tree.IsValidAvl()).ToBeTrue();
+            return Verdict.Pass;
+        });
 
-    [Fact]
-    public void EdgeCasesAndDuplicatesReturnDefaults()
-    {
-        var tree = AvlTree<int>.Empty();
+        suite.Add("avl-tree/search-and-order-statistics", _ =>
+        {
+            AvlTree<int> tree = AvlTree<int>.FromValues([40, 20, 60, 10, 30, 50, 70]);
 
-        Assert.Null(tree.Search(1));
-        Assert.Equal(0, tree.MinValue());
-        Assert.Equal(0, tree.MaxValue());
-        Assert.Equal(0, tree.Predecessor(1));
-        Assert.Equal(0, tree.Successor(1));
-        Assert.Equal(0, tree.KthSmallest(0));
-        Assert.Equal(0, tree.Rank(1));
-        Assert.Equal(0, tree.BalanceFactor(null));
-        Assert.Equal(-1, tree.Height());
-        Assert.Equal(0, tree.Size());
-        Assert.Equal("AvlTree(root=null, size=0, height=-1)", tree.ToString());
+            Expect(tree.Search(20)?.Value).ToBe(20);
+            Expect(tree.Contains(50)).ToBeTrue();
+            Expect(tree.MinValue()).ToBe(10);
+            Expect(tree.MaxValue()).ToBe(70);
+            Expect(tree.Predecessor(40)).ToBe(30);
+            Expect(tree.Successor(40)).ToBe(50);
+            Expect(tree.KthSmallest(4)).ToBe(40);
+            Expect(tree.Rank(35)).ToBe(3);
+            Expect(tree.ToList()).ToEqual(new[] { 10, 20, 30, 40, 50, 60, 70 });
 
-        tree = AvlTree<int>.FromValues([30, 20, 40, 10, 25, 35, 50]);
-        var duplicate = tree.Insert(25);
-        Assert.Equal(tree.ToSortedArray(), duplicate.ToSortedArray());
-        Assert.Equal(tree.ToSortedArray(), tree.Delete(999).ToSortedArray());
+            AvlTree<int> deleted = tree.Delete(20);
 
-        var single = new AvlTree<int>(new AvlNode<int>(5));
-        Assert.Equal(5, single.Root?.Value);
-        Assert.Equal(0, single.Height());
-        Assert.Equal([2], AvlTree<int>.FromValues([1, 2]).Delete(1).ToSortedArray());
-        Assert.Equal([1], AvlTree<int>.FromValues([2, 1]).Delete(2).ToSortedArray());
-    }
+            Expect(deleted.Contains(20)).ToBeFalse();
+            Expect(deleted.IsValidAvl()).ToBeTrue();
+            Expect(tree.Contains(20)).ToBeTrue();
+            return Verdict.Pass;
+        });
 
-    [Fact]
-    public void DoubleRotationsAndValidationFailuresAreCovered()
-    {
-        var leftRight = AvlTree<int>.FromValues([30, 10, 20]);
-        var rightLeft = AvlTree<int>.FromValues([10, 30, 20]);
+        suite.Add("avl-tree/edge-cases-and-duplicates", _ =>
+        {
+            AvlTree<int> tree = AvlTree<int>.Empty();
 
-        Assert.Equal(20, leftRight.Root?.Value);
-        Assert.Equal(20, rightLeft.Root?.Value);
-        Assert.True(leftRight.IsValidAvl());
-        Assert.True(rightLeft.IsValidAvl());
+            Expect(tree.Search(1)).ToBeNull();
+            Expect(tree.MinValue()).ToBe(0);
+            Expect(tree.MaxValue()).ToBe(0);
+            Expect(tree.Predecessor(1)).ToBe(0);
+            Expect(tree.Successor(1)).ToBe(0);
+            Expect(tree.KthSmallest(0)).ToBe(0);
+            Expect(tree.Rank(1)).ToBe(0);
+            Expect(tree.BalanceFactor(null)).ToBe(0);
+            Expect(tree.Height()).ToBe(-1);
+            Expect(tree.Size()).ToBe(0);
+            Expect(tree.ToString()).ToBe("AvlTree(root=null, size=0, height=-1)");
 
-        var badOrder = new AvlTree<int>(new AvlNode<int>(5, left: new AvlNode<int>(6), height: 1, size: 2));
-        var badRightOrder = new AvlTree<int>(new AvlNode<int>(5, right: new AvlNode<int>(4), height: 1, size: 2));
-        var badHeight = new AvlTree<int>(new AvlNode<int>(5, left: new AvlNode<int>(3), height: 99, size: 2));
+            tree = AvlTree<int>.FromValues([30, 20, 40, 10, 25, 35, 50]);
+            AvlTree<int> duplicate = tree.Insert(25);
+            Expect(duplicate.ToSortedArray()).ToEqual(tree.ToSortedArray());
+            Expect(tree.Delete(999).ToSortedArray()).ToEqual(tree.ToSortedArray());
 
-        Assert.False(badOrder.IsValidBst());
-        Assert.False(badOrder.IsValidAvl());
-        Assert.False(badRightOrder.IsValidBst());
-        Assert.False(badRightOrder.IsValidAvl());
-        Assert.False(badHeight.IsValidAvl());
-    }
+            AvlTree<int> single = new(new AvlNode<int>(5));
+            Expect(single.Root?.Value).ToBe(5);
+            Expect(single.Height()).ToBe(0);
+            Expect(AvlTree<int>.FromValues([1, 2]).Delete(1).ToSortedArray()).ToEqual(new[] { 2 });
+            Expect(AvlTree<int>.FromValues([2, 1]).Delete(2).ToSortedArray()).ToEqual(new[] { 1 });
+            return Verdict.Pass;
+        });
 
-    [Fact]
-    public void DeleteWithNestedSuccessorAndStaticHelpersWork()
-    {
-        var tree = AvlTree<int>.FromValues([5, 3, 8, 7, 9, 6]);
+        suite.Add("avl-tree/double-rotations-and-validation-failures", _ =>
+        {
+            AvlTree<int> leftRight = AvlTree<int>.FromValues([30, 10, 20]);
+            AvlTree<int> rightLeft = AvlTree<int>.FromValues([10, 30, 20]);
 
-        var deleted = tree.Delete(5);
-        Assert.Equal([3, 6, 7, 8, 9], deleted.ToSortedArray());
-        Assert.True(deleted.IsValidAvl());
-        Assert.Equal(3, tree.KthSmallest(1));
-        Assert.Equal(9, tree.KthSmallest(6));
-        Assert.Equal(1, tree.Rank(5));
+            Expect(leftRight.Root?.Value).ToBe(20);
+            Expect(rightLeft.Root?.Value).ToBe(20);
+            Expect(leftRight.IsValidAvl()).ToBeTrue();
+            Expect(rightLeft.IsValidAvl()).ToBeTrue();
 
-        AvlNode<int>? root = null;
-        root = AvlTree<int>.InsertNode(root, 2);
-        root = AvlTree<int>.InsertNode(root, 1);
-        root = AvlTree<int>.InsertNode(root, 3);
+            AvlTree<int> badOrder = new(new AvlNode<int>(5, left: new AvlNode<int>(6), height: 1, size: 2));
+            AvlTree<int> badRightOrder = new(new AvlNode<int>(5, right: new AvlNode<int>(4), height: 1, size: 2));
+            AvlTree<int> badHeight = new(new AvlNode<int>(5, left: new AvlNode<int>(3), height: 99, size: 2));
 
-        Assert.Equal(2, AvlTree<int>.SearchNode(root, 2)?.Value);
-        Assert.Equal(1, AvlTree<int>.MinValue(root));
-        Assert.Equal(3, AvlTree<int>.MaxValue(root));
-        Assert.Equal(2, AvlTree<int>.KthSmallest(root, 2));
-        Assert.Equal(1, AvlTree<int>.Rank(root, 2));
-        Assert.Equal(0, AvlTree<int>.BalanceFactorNode(root));
-        Assert.True(AvlTree<int>.IsValidBst(root));
-        Assert.True(AvlTree<int>.IsValidAvl(root));
-        Assert.Null(AvlTree<int>.DeleteNode(null, 1));
-    }
+            Expect(badOrder.IsValidBst()).ToBeFalse();
+            Expect(badOrder.IsValidAvl()).ToBeFalse();
+            Expect(badRightOrder.IsValidBst()).ToBeFalse();
+            Expect(badRightOrder.IsValidAvl()).ToBeFalse();
+            Expect(badHeight.IsValidAvl()).ToBeFalse();
+            return Verdict.Pass;
+        });
 
-    [Fact]
-    public void ReferenceComparableValuesRetainSortedOrder()
-    {
-        var tree = AvlTree<string>.FromValues(["delta", "alpha", "gamma"]);
+        suite.Add("avl-tree/delete-nested-successor-and-static-helpers", _ =>
+        {
+            AvlTree<int> tree = AvlTree<int>.FromValues([5, 3, 8, 7, 9, 6]);
 
-        Assert.Equal(["alpha", "delta", "gamma"], tree.ToSortedArray());
-        Assert.Equal("AvlTree(root=delta, size=3, height=1)", tree.ToString());
-        Assert.Equal("gamma", tree.Successor("delta"));
-        Assert.Null(tree.Predecessor("alpha"));
+            AvlTree<int> deleted = tree.Delete(5);
+            Expect(deleted.ToSortedArray()).ToEqual(new[] { 3, 6, 7, 8, 9 });
+            Expect(deleted.IsValidAvl()).ToBeTrue();
+            Expect(tree.KthSmallest(1)).ToBe(3);
+            Expect(tree.KthSmallest(6)).ToBe(9);
+            Expect(tree.Rank(5)).ToBe(1);
+
+            AvlNode<int>? root = null;
+            root = AvlTree<int>.InsertNode(root, 2);
+            root = AvlTree<int>.InsertNode(root, 1);
+            root = AvlTree<int>.InsertNode(root, 3);
+
+            Expect(AvlTree<int>.SearchNode(root, 2)?.Value).ToBe(2);
+            Expect(AvlTree<int>.MinValue(root)).ToBe(1);
+            Expect(AvlTree<int>.MaxValue(root)).ToBe(3);
+            Expect(AvlTree<int>.KthSmallest(root, 2)).ToBe(2);
+            Expect(AvlTree<int>.Rank(root, 2)).ToBe(1);
+            Expect(AvlTree<int>.BalanceFactorNode(root)).ToBe(0);
+            Expect(AvlTree<int>.IsValidBst(root)).ToBeTrue();
+            Expect(AvlTree<int>.IsValidAvl(root)).ToBeTrue();
+            Expect(AvlTree<int>.DeleteNode(null, 1)).ToBeNull();
+            return Verdict.Pass;
+        });
+
+        suite.Add("avl-tree/reference-comparable-values", _ =>
+        {
+            AvlTree<string> tree = AvlTree<string>.FromValues(["delta", "alpha", "gamma"]);
+
+            Expect(tree.ToSortedArray()).ToEqual(new[] { "alpha", "delta", "gamma" });
+            Expect(tree.ToString()).ToBe("AvlTree(root=delta, size=3, height=1)");
+            Expect(tree.Successor("delta")).ToBe("gamma");
+            Expect(tree.Predecessor("alpha")).ToBeNull();
+            return Verdict.Pass;
+        });
+
+        return suite;
     }
 }

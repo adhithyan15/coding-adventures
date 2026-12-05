@@ -2,8 +2,22 @@
  * forme-cache — memory backend tests
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { makeEntry, memoryCache } from "../src/index.js";
+
+async function expectRejects(promise: Promise<unknown>, pattern: RegExp): Promise<void> {
+  let caught: unknown;
+  let rejected = false;
+  try {
+    await promise;
+  } catch (err) {
+    rejected = true;
+    caught = err;
+  }
+  expect(rejected).toBe(true);
+  const msg = caught instanceof Error ? caught.message : String(caught);
+  expect(pattern.test(msg)).toBe(true);
+}
 
 describe("memoryCache — get/put", () => {
   it("returns null on miss", async () => {
@@ -52,7 +66,7 @@ describe("memoryCache — invalidate", () => {
 
   it("is a no-op for absent keys", async () => {
     const c = memoryCache();
-    await expect(c.invalidate("never-set")).resolves.toBeUndefined();
+    expect(await c.invalidate("never-set")).toBeUndefined();
   });
 });
 
@@ -102,16 +116,16 @@ describe("memoryCache — dispose", () => {
     const c = memoryCache();
     await c.put("k", makeEntry(new Uint8Array([1])));
     await c.dispose();
-    await expect(c.get("k")).rejects.toThrow(/disposed/);
-    await expect(c.put("k", makeEntry(new Uint8Array([2])))).rejects.toThrow(/disposed/);
-    await expect(c.invalidate("k")).rejects.toThrow(/disposed/);
-    await expect(c.invalidatePrefix?.("k")).rejects.toThrow(/disposed/);
-    await expect(c.gc(0)).rejects.toThrow(/disposed/);
+    await expectRejects(c.get("k"), /disposed/);
+    await expectRejects(c.put("k", makeEntry(new Uint8Array([2]))), /disposed/);
+    await expectRejects(c.invalidate("k"), /disposed/);
+    await expectRejects(c.invalidatePrefix!("k"), /disposed/);
+    await expectRejects(c.gc(0), /disposed/);
   });
 
   it("dispose is itself idempotent", async () => {
     const c = memoryCache();
     await c.dispose();
-    await expect(c.dispose()).resolves.toBeUndefined();
+    expect(await c.dispose()).toBeUndefined();
   });
 });

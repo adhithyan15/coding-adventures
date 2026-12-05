@@ -1,3 +1,7 @@
+---
+category: Compiler / VM / language pipeline
+---
+
 # Two OOP backend bugs the per-backend tests missed because the tests sidestepped the exercised path
 
 The `sir-conformance` matrix (real Ruby source → every backend) caught two latent

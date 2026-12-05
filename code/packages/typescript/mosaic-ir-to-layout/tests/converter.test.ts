@@ -5,7 +5,7 @@
  * to test the converter logic in isolation.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   mosaic_ir_to_layout,
   mosaic_default_theme,

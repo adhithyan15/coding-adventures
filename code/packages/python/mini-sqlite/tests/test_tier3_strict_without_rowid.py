@@ -152,7 +152,7 @@ def test_strict_with_default_values():
 # ---------------------------------------------------------------------------
 
 
-import pytest  # noqa: E402  — late import, only needed for the enforcement tests
+from _harness import raises  # noqa: E402
 
 
 def _both_reject(create_sql: str, insert_sql: str) -> None:
@@ -169,9 +169,9 @@ def _both_reject(create_sql: str, insert_sql: str) -> None:
     ref = sqlite3.connect(":memory:")
     for c in (mini, ref):
         c.execute(create_sql)
-    with pytest.raises(sqlite3.Error):
+    with raises(sqlite3.Error):
         ref.execute(insert_sql)
-    with pytest.raises(mini_errors.Error):
+    with raises(mini_errors.Error):
         mini.execute(insert_sql)
 
 
@@ -226,9 +226,9 @@ class TestStrictEnforcement:
         mini = mini_sqlite.connect(":memory:")
         ref = sqlite3.connect(":memory:")
         # Real sqlite3 rejects:
-        with pytest.raises(sqlite3.Error):
+        with raises(sqlite3.Error):
             ref.execute("CREATE TABLE t (x VARCHAR) STRICT")
-        with pytest.raises(mini_errors.Error) as exc:
+        with raises(mini_errors.Error) as exc:
             mini.execute("CREATE TABLE t (x VARCHAR) STRICT")
         assert "VARCHAR" in str(exc.value)
 
@@ -253,7 +253,7 @@ class TestStrictEnforcement:
     def test_null_rejected_when_not_null(self):
         mini = mini_sqlite.connect(":memory:")
         mini.execute("CREATE TABLE t (x INTEGER NOT NULL) STRICT")
-        with pytest.raises(mini_errors.IntegrityError):
+        with raises(mini_errors.IntegrityError):
             mini.execute("INSERT INTO t VALUES (NULL)")
 
     def test_update_to_wrong_type_rejected(self):
@@ -262,9 +262,9 @@ class TestStrictEnforcement:
         for c in (mini, ref):
             c.execute("CREATE TABLE t (x INTEGER) STRICT")
             c.execute("INSERT INTO t VALUES (1)")
-        with pytest.raises(sqlite3.Error):
+        with raises(sqlite3.Error):
             ref.execute("UPDATE t SET x = 'one'")
-        with pytest.raises(mini_errors.Error):
+        with raises(mini_errors.Error):
             mini.execute("UPDATE t SET x = 'one'")
 
     def test_non_strict_table_remains_lenient(self):

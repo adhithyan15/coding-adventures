@@ -1,5 +1,10 @@
 # BVM04 - Board VM Host SDKs
 
+The first TypeScript host-client implementation is split into reviewable
+protocol/session slice [BVM04a](BVM04a-typescript-board-vm-client-03a.md) and
+deferred program/facade slice [BVM04b](BVM04b-typescript-board-vm-client-03b.md).
+03a does not provide upload, execution, or a complete hardware SDK.
+
 ## Overview
 
 Board VM is useful only if it feels natural from many programming languages.
@@ -121,6 +126,41 @@ stored slot 0 boot=run
 The REPL is not the protocol. It is a friendly host client that uses the same
 messages and bytecode as every SDK.
 
+## Simulated Board Endpoint (`sim://`)
+
+A person with no hardware must be able to run the whole REPL loop. The
+`sim://` endpoint scheme selects an in-process board instead of a serial port,
+socket, or radio:
+
+```
+$ board-vm sim                          # same as: board-vm repl --endpoint sim://
+board-vm> caps
+board-vm> blink
+[sim] D13 open Output
+[sim] D13 HIGH
+[sim] sleep 250 ms
+[sim] D13 LOW
+board-vm> stop
+```
+
+Contract:
+
+- The simulated board is the loopback board (`board-vm-loopback`): it speaks
+  the real wire protocol and runs uploaded bytecode on the real runtime with a
+  recording fake HAL. The simulator adds no protocol behaviour of its own.
+- It is attached behind the same `RawFrameTransport` trait as serial, TCP, and
+  Bluetooth, so `repl`, `smoke`, and `bootloader-reboot` accept `sim://`
+  unchanged. `smoke` reports `transport=simulator`.
+- After each exchange the host prints every new HAL event as `[sim] D<pin>
+  <HIGH|LOW|open|read|close>` or `[sim] sleep <ms> ms`, capped per exchange so
+  a runaway program cannot flood the terminal.
+- `sim://` cannot be combined with `--port`, and `board-vm sim` takes no
+  `--port`/`--endpoint`.
+- `eject blink --out <path>` never needs a board, so it works unchanged beside
+  the simulator.
+- A mistyped REPL line prints `error: ...` and re-prompts; it does not end the
+  session, because for the simulator that would discard the board's state.
+
 ## Board Discovery
 
 SDKs should support explicit and assisted connection.
@@ -142,6 +182,41 @@ discover()
 
 Discovery must be conservative. It should not spam arbitrary serial devices
 with long messages. A single short `HELLO` with timeout is acceptable.
+
+## High-Level `HELLO_ACK` Validation
+
+Successful structural decoding of a `HELLO_ACK` is not sufficient to establish
+a host session. The high-level Rust client validates the decoded values
+against the outstanding `HELLO` before returning `HelloAckInfo`:
+
+- `selected_version` must be inside the outstanding offer and supported by the
+  client. The current Rust client offers and implements only version `1`, so
+  it accepts `1` and rejects every other `u8` value.
+- `host_nonce` must exactly echo the nonce from that same outstanding request.
+  The nonce is a correlation value, not authentication or replay protection.
+- Unsupported selected versions and nonce mismatches return typed client
+  errors. Use `ProtocolError::UnsupportedVersion(selected_version)` through
+  the existing `ClientError::Protocol` wrapper for the unsupported version;
+  use a narrowly typed client error carrying expected and received nonce values
+  for a nonce mismatch. Do not report a nonce mismatch as a transport error,
+  frame request-id mismatch, or message-type mismatch.
+- A failed validation returns an error from that handshake operation. This
+  contract does not promise that the client closes, resets, or invalidates the
+  transport or a wider session; the current API does not implement such
+  lifecycle behavior.
+
+The protocol decoder remains structural: direct `decode_hello_ack` calls may
+decode all 256 `selected_version` values. The high-level API is the semantic
+boundary that enforces the outstanding offer and implementation support.
+
+CLI operations must stop at a failed initial handshake. `smoke` must not query
+capabilities, upload, run, ping, or stop after a bad acknowledgment. `repl`
+must return the handshake error without displaying the prompt or consuming
+scripted REPL commands. `bootloader-reboot` must not issue
+`BOOTLOADER_REBOOT`. Test these flows with an actual public CLI routine and a
+transport that records request types; a bad acknowledgment must produce only
+the one `HELLO` exchange. The REPL may have printed its connection label before
+attempting `HELLO`, but it must not enter its command loop on failure.
 
 ## Golden Vectors
 
@@ -166,6 +241,24 @@ Every SDK must prove:
 1. JSON model -> bytes equals `.hex`.
 2. bytes -> JSON model equals `.json`.
 3. High-level blink builder -> `blink.hex`.
+
+The Rust client handshake tests additionally drive the high-level public
+`BoardVmClient::hello` API over a real `RawFrameTransport` response for all 256
+selected-version bytes, with an independently specified acceptance table.
+Check matching nonce boundaries (`0`, `1`, and `u32::MAX`) and the three
+boundary mismatches separately from a named test for all 32 single-bit
+mismatches of a fixed nontrivial nonce. The nonce-guard mutant must be run
+against that single-bit test and fail on one of its 32 cases.
+Include one public-API source mutant per validation guard: a version-check
+bypass must fail the exhaustive version matrix, and a nonce-check bypass must
+fail the single-bit mismatch matrix. Keep each mutant isolated from the real
+checkout and require the named public assertion to fail.
+
+CLI acceptance tests use bad HELLO acknowledgments through the public smoke,
+REPL, and bootloader-reboot routines. They assert that no request following
+HELLO is written (including capability query and `BOOTLOADER_REBOOT`) and that
+the handshake error is returned. These tests prove operation ordering only;
+they do not claim transport invalidation after an error.
 
 This is the mechanism that keeps Ruby, Python, JS, Java, Lua, and Rust honest.
 
@@ -254,6 +347,14 @@ message
 
 High-level APIs should fail early where possible. If the board does not report
 PWM, `board.pwm(...)` should fail before sending bytecode.
+
+SDK response decoders must treat collection counts such as `RUN_REPORT`
+`return_count` as untrusted. Before reserving a collection, they must validate
+the count's integer conversion and prove that the remaining payload can encode
+at least that many values. Impossible counts must use the SDK's existing
+malformed-response/error surface; they must not trigger an allocation attempt
+whose size is derived from a small malformed frame. A frame-size limit alone
+does not replace this semantic count check.
 
 ## Concurrency
 

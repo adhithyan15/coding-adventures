@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import copy
 
-import pytest
+import _harness as pytest
 from test_v2_chunks import MODELS, OPS, bare
 from test_v2_ir import BUMP, case, u8, var
 from test_v2_lane_checks import ERR, fault_case, fault_row
