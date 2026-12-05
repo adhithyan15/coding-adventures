@@ -5,7 +5,7 @@
  * category, run plus skipped equals the index count; `also_sequential` chunk
  * cases are also walked from chunk 0, and chunk `c` alone equals the walk.
  */
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { KNOWN_CATEGORIES, jsonEqual, runKit } from "../../src/v2/kit.ts";
@@ -124,7 +124,14 @@ describe("the harness", () => {
     expect(() => runKit(edit((d) => { row(d)["sha256"] = "0".repeat(64); }), { sequential: false })).toThrow(/sha256 moved/);
     expect(() => runKit(edit((d) => { row(d)["cases"] = 1; d.total_cases = 1; }), { sequential: false })).toThrow();
     expect(() => runKit(edit((d) => { d.total_cases += 1; }), { sequential: false })).toThrow(/total_cases/);
-    expect(() => runKit(edit((d) => { row(d)["path"] = "nope.json"; }), { sequential: false })).toThrow(/file missing/);
+    const unsafePath = edit((d) => { row(d)["path"] = "nope.json"; });
+    expect(() => runKit(unsafePath, { sequential: false })).toThrow(/not a safe canonical basename/);
+
+    const missingFile = tamperedKit("v2-arith", () => undefined);
+    const missingIndex = JSON.parse(readFileSync(join(missingFile, "index.json"), "utf8")) as Document;
+    expect(row(missingIndex)["path"]).toBe("v2-arith.json");
+    rmSync(join(missingFile, "v2-arith.json"));
+    expect(() => runKit(missingFile, { sequential: false })).toThrow(/v2-arith: file missing/);
   });
 
   it("reports a chunk file that is consistent but is not what the enumeration gives as values, never as chunk-file (section 11 v2-chunk (b), (c))", () => {
