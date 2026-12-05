@@ -4,6 +4,7 @@
 
 ### Changed
 
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_huffman_tree.py`).
 - Pin the canonical and Windows BUILD environments to Python 3.13 so the
   standalone recipe can install the Python >=3.12 heap prerequisite.
 

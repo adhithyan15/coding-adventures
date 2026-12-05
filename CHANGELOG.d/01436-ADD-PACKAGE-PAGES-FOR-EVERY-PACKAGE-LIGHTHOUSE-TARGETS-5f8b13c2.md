@@ -1,0 +1,7 @@
+### Render a page for every package (2,073 pages for 6,044 directories), with Lighthouse targets
+
+- **All packages:** the package pages now cover every `code/packages/<lane>/<dir>`; `packages-scope.ts` is `null`. Directory names are keyed by lower case with other characters turned into `-`, so `avl_tree` (Ruby) and `avl-tree` (Rust) share a page and `Code128` and `code128` cannot collide on a case-insensitive disk. The issue text said 2,320 names; that counts spelling variants as separate names.
+- **Measured against the emitter's 32 MiB cap:** the first render was 33.8 MB and `forme-emit-site-fs` refused it. Lanes with identical results share one floor-check row and one use-from-source row, boilerplate and the repeated column legend are gone, and the generated pages omit Open Graph tags: median 12.3 KB, p90 15.8 KB, largest 36.8 KB, site HTML 28.7 MB. Headroom is a few hundred pages.
+- **Privacy:** `portfolio_packages.py` replaces e-mail addresses and home-directory prefixes in copied README text (99 replacements, counted in the data) so the site's claims lint passes; a README that quotes `forme-asset:` has its colon written as a character reference.
+- **Lighthouse:** the index and three package pages (`ct-compare` with an assurance report, wide `cli-builder` and small `logic-gates` without) are targets in `quality:products`, performance 0.97 and accessibility 1.0.
+- **Lesson:** `lessons.d/a-forme-site-that-emits-two-thousand-pages-hits-the-emitter-s.md`.
