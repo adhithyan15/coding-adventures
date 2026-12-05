@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Regenerate the test harness from the current Warrant evidence generator so its
+  Windows observer-worker retirement path matches the generator. This changes no
+  Warrant inputs, accepted evidence manifests, or native implementation code;
+  no acceptance evidence was replayed.
+
 ## 0.1.0
 
 - Add the evidence-only full-byte any-tier implementation of `vos-pool-contract`.
