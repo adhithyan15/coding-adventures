@@ -4,6 +4,10 @@ All notable changes to this package are documented here.
 
 ## [0.1.0] - Unreleased
 
+### Added (VOS-D189)
+
+- `warrant::OpFact::exact_natural_pair` adds a checked, alias-resolved signature fact for the exact `(Out, Impl)` successor shape. The existing broad `Impl`-mentioning successor fields remain unchanged; wrong-slot, nested, wrapped, extra-state, reordered-state, and `inout` signatures remain outside the new classification.
+
 ### Added (VOS-D021a)
 
 - `warrant::example_calls(text, ops)` walks parsed example expressions and returns their direct bound-operation calls, allowing targeted sabotage plans to bind an example to the exact operation it exercises.
