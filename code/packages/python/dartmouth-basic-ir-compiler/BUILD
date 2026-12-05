@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../grammar-tools -e ../graph -e ../directed-graph -e ../state-machine -e ../lexer -e ../parser -e ../dartmouth-basic-lexer -e ../dartmouth-basic-parser -e ../compiler-ir -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/graph,python/directed-graph,python/grammar-tools,python/state-machine,python/lexer,python/dartmouth-basic-lexer,python/parser,python/dartmouth-basic-parser,python/compiler-ir
+PYTHONPATH="src:../test-bootstrap/src:../graph/src:../directed-graph/src:../grammar-tools/src:../state-machine/src:../lexer/src:../dartmouth-basic-lexer/src:../parser/src:../dartmouth-basic-parser/src:../compiler-ir/src" python3 tests/test_dartmouth_basic_ir_compiler.py

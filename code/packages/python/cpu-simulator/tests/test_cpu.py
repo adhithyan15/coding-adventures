@@ -10,13 +10,15 @@ instruction set with just 3 instructions:
 Each instruction is 4 bytes (padded with zeros for alignment).
 """
 
-import pytest
+from __future__ import annotations
+
+from _harness import raises, register_class_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 
 from cpu_simulator.cpu import CPU
 from cpu_simulator.memory import Memory
 from cpu_simulator.pipeline import DecodeResult, ExecuteResult
 from cpu_simulator.registers import RegisterFile
-
 
 # --- Mock ISA ---
 
@@ -150,7 +152,7 @@ class TestCPUStep:
         cpu = _make_cpu()
         cpu.load_program(_make_instruction(0x00))
         cpu.step()  # Execute HALT
-        with pytest.raises(RuntimeError, match="halted"):
+        with raises(RuntimeError, match="halted"):
             cpu.step()
 
 
@@ -229,3 +231,18 @@ class TestCPUState:
         assert state.pc == 4
         assert state.registers["R0"] == 5
         assert state.cycle == 1
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all CPU step/run/trace/state tests on ``suite``."""
+    register_class_tests(
+        suite,
+        "cpu",
+        (TestCPUStep, TestCPURun, TestPipelineTrace, TestCPUState),
+    )
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

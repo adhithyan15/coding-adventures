@@ -6,8 +6,6 @@ Each test validates a specific input pattern.
 
 from __future__ import annotations
 
-import pytest
-
 from intel_4004_assembler.lexer import ParsedLine, lex_line, lex_program
 
 

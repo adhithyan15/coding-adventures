@@ -1,5 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../http-core --quiet
-uv pip install --no-deps -e .[dev] --quiet
-uv pip install pytest pytest-cov ruff mypy --quiet
-uv run --no-project python -m pytest tests/ -v
+REM # build-tool: deps=python/test-bootstrap,python/http-core
+set PYTHONPATH=src;..\test-bootstrap\src;..\http-core\src&& python tests\test_http1.py
