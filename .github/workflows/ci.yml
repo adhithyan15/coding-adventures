@@ -5453,6 +5453,58 @@ jobs:
             Write-Host 'Skipping Warrant negctl tests; rust/warrant-grammar is not affected.'
           }
 
+      # Print the bounded native D215 relation even when warrant-grammar builds
+      # successfully (the build tool captures successful package output).
+      - name: Report native Windows Warrant PID relation
+        if: runner.os == 'Windows'
+        timeout-minutes: 2
+        shell: pwsh
+        run: |
+          $plan = Get-Content build-plan.json -Raw | ConvertFrom-Json
+          $fullBuild = '${{ needs.detect.outputs.full_build }}' -eq 'true'
+          $shardIndex = [int]'${{ matrix.shard_index }}'
+          $selected = @($plan.affected_packages) -contains 'rust/warrant-grammar'
+          $diagnosticShard = @(-1, 0) -contains $shardIndex
+          $runProbe = $diagnosticShard -and ($fullBuild -or $selected)
+          if (-not $runProbe) {
+            Write-Host 'Skipping D215 native PID probe; rust/warrant-grammar is not selected on this shard.'
+            exit 0
+          }
+
+          Set-Location code/packages/rust/warrant-grammar
+          $markerCount = 0
+          $markerLine = $null
+          $markerPattern = '^D215 relation=(equal|unequal) payload_pid=[1-9][0-9]{0,9} create_pid=[1-9][0-9]{0,9} .{1,4000}$'
+          $pythonArgs = @(
+            '-E', '-s', '-S', '-m', 'unittest', 'discover',
+            '-s', '../../../scripts/tests',
+            '-p', 'test_warrant_process_windows.py',
+            '-k', 'test_direct_interpreter_pid_relation_is_reported_with_live_job_member',
+            '-v'
+          )
+          & python @pythonArgs |
+            ForEach-Object {
+              $line = [string]$_
+              Write-Output $line
+              if ($line.StartsWith('D215 relation=', [StringComparison]::Ordinal)) {
+                $markerCount++
+                if ($markerCount -eq 1 -and $line.Length -le 4096) {
+                  $markerLine = $line
+                }
+              }
+            }
+          $pythonExitCode = $LASTEXITCODE
+          if ($pythonExitCode -ne 0) {
+            throw "D215 native process suite exited with code $pythonExitCode"
+          }
+          if ($markerCount -ne 1 -or $null -eq $markerLine) {
+            throw "D215 native process suite must emit exactly one bounded relation marker; observed $markerCount"
+          }
+          if ($markerLine -notmatch $markerPattern) {
+            throw 'D215 relation marker did not match its bounded canonical format'
+          }
+          Write-Host 'Verified one bounded D215 native PID relation marker.'
+
       # ── Build the build tool ──────────────────────────────────
       - name: Compile build tool
         shell: bash
