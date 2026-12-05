@@ -30,7 +30,7 @@ Helper convention for observing restart/handler invocation side effects:
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 from interpreter_ir import IIRFunction, IIRInstr, IIRModule
 from interpreter_ir.function import FunctionTypeStatus
 
@@ -128,7 +128,7 @@ class TestPushPopRestart:
             _i("ret", None, ["z"]),
         )
         vm = VMCore()
-        with pytest.raises(RestartChainError, match="pop_restart"):
+        with raises(RestartChainError, match="pop_restart"):
             vm.execute(_mod("main", fn))
 
     def test_push_restart_non_string_fn_raises(self) -> None:
@@ -143,7 +143,7 @@ class TestPushPopRestart:
             _i("ret", None, ["z"]),
         )
         vm = VMCore()
-        with pytest.raises(RestartChainError, match="restart_fn must be a str"):
+        with raises(RestartChainError, match="restart_fn must be a str"):
             vm.execute(_mod("main", fn))
 
     def test_push_pop_balanced(self) -> None:
@@ -364,7 +364,7 @@ class TestInvokeRestart:
             _i("ret", None, ["z"]),
         )
         vm = VMCore()
-        with pytest.raises(RestartChainError, match="None"):
+        with raises(RestartChainError, match="None"):
             vm.execute(_mod("main", main_fn))
 
     def test_invoke_restart_invalid_handle_type_raises(self) -> None:
@@ -377,7 +377,7 @@ class TestInvokeRestart:
             _i("ret", None, ["z"]),
         )
         vm = VMCore()
-        with pytest.raises(RestartChainError, match="RestartNode"):
+        with raises(RestartChainError, match="RestartNode"):
             vm.execute(_mod("main", main_fn))
 
     def test_invoke_restart_non_string_fn_raises(self) -> None:
@@ -394,7 +394,7 @@ class TestInvokeRestart:
             _i("const", "z", [0]),
             _i("ret", None, ["z"]),
         )
-        with pytest.raises(RestartChainError, match="restart_fn must be a str"):
+        with raises(RestartChainError, match="restart_fn must be a str"):
             vm.execute(_mod("main", invoke_fn))
 
     def test_invoke_restart_unknown_function_raises(self) -> None:
@@ -409,7 +409,7 @@ class TestInvokeRestart:
             _i("ret", None, ["z"]),
         )
         vm = VMCore()
-        with pytest.raises(RestartChainError, match="does_not_exist"):
+        with raises(RestartChainError, match="does_not_exist"):
             vm.execute(_mod("main", main_fn))
 
     def test_invoke_restart_frame_overflow_raises(self) -> None:
@@ -428,7 +428,7 @@ class TestInvokeRestart:
             _i("ret", None, ["z"]),
         )
         vm = VMCore(max_frames=1)  # 1 frame = root only; no room for restart frame
-        with pytest.raises(FrameOverflowError):
+        with raises(FrameOverflowError):
             vm.execute(_mod("main", main_fn, restart_fn))
 
 
@@ -490,7 +490,7 @@ class TestEstablishExitAndExitTo:
             _i("ret", None, ["z"]),
         )
         vm = VMCore()
-        with pytest.raises(UnboundExitTagError) as exc_info:
+        with raises(UnboundExitTagError) as exc_info:
             vm.execute(_mod("main", fn))
         assert exc_info.value.tag == "no-such-tag"
 
@@ -624,7 +624,7 @@ class TestEstablishExitAndExitTo:
             _i("ret", None, ["z"]),
         )
         vm = VMCore()
-        with pytest.raises(KeyError, match="no_such_label"):
+        with raises(KeyError, match="no_such_label"):
             vm.execute(_mod("main", fn))
 
     def test_exit_point_cleaned_up_on_normal_ret(self) -> None:

@@ -269,6 +269,8 @@ the discovery mechanism; it has no hand-maintained index, manifest, or aggregate
 | `gentle-ramp-retirement.ts` | rejects resurrection of retired generated snapshots | ⛔ (fs) |
 | `report.ts` | deterministic duration, prerequisite, book, schema, and modality gap report | ✅ |
 | `lesson-budgets.ts` | explicit idiom, sense, and culture-claim budget measurement | ✅ |
+| `script-pace.ts` | declared sign instruction, spacing and exact unmeasured segment debt | ✅ |
+| `lesson-order.ts` | shared chapter/sequence/ID order for continuity and both script measurements | ✅ |
 | `loader.ts` | reads the curriculum off disk | ⛔ (fs) |
 
 The raw delivery view and public narration splitter share one bracket walk.
@@ -401,6 +403,15 @@ remain legal through distinct ordered path segments.
 
 ## Completion-plan assessment readiness
 
+Human-review dispatch joins missing evidence IDs to the exact structurally
+complete mock forms and their teaching prerequisites. Each item exposes
+`mockIds`; mixed readiness produces separate ready and blocked portions.
+Completed earlier forms remain reviewable while later rungs are unfinished.
+Unknown per-form or human-status coverage stays blocked and cannot count a
+track done. This is eligibility for review, not evidence that review or a
+learner study occurred. See [the readiness contract](../../../specs/book-human-validation-readiness.md).
+
+
 The direct `npm run plan` command awaits bounded canonical lesson and
 curriculum-membership reads. Its synchronous `runCompletionPlan` library API
 remains available; both paths use the same planner and output contract.
@@ -438,3 +449,12 @@ by piece" source) is authored incrementally, one script at a time, starting with
 Telugu/Kannada/Malayalam/Gurmukhi. This package reads whatever is present and
 degrades gracefully (coverage checks become warnings, then errors once a script
 file declares itself complete).
+
+## Static book font declarations
+
+The font loader and glyph wrapper reader share a forward-only scanner for
+static fontspec family declarations. Malformed or unsupported declarations
+refuse measurement with an offset diagnostic. Unknown referenced font coverage
+is reported as `unmeasuredFontUses` and `unmeasuredFonts`; it cannot print the
+healthy “every character renders” result. This remains a glyph measurement,
+not a native compiler sandbox. See [the scanning contract](../../../specs/book-font-declaration-scanning.md).
