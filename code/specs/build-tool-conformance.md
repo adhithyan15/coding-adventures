@@ -1912,6 +1912,13 @@ workspace/replace redirection, and non-HTTPS/non-SSH Git sources fail atomically
 with an empty result and one stable bounded error. Diagnostics and successful
 results MUST NOT echo raw Git URLs, registry names, versions, or refs.
 
+The Go resolver's continued-entry refusal regression runs the complete
+`ResolveWithTestTriggers` path and checks the exact subject manifest and stable
+cap diagnostic for both the byte ceiling and the logical-line ceiling. Its
+one-second hang guard measures resolution only; fixture construction is timed
+and reported separately. This remains a strict test limit, not a performance
+benchmark or a timeout waiver.
+
 The Rust Cargo-trigger crate-closure adopter is a second authority-free step
 over already captured snapshots. Its input contains at most 4,096 packages,
 16,384 crate records, 16,384 total trigger/link path references, and 4,096

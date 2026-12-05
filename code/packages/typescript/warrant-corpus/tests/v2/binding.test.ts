@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "@coding-adventures/test-bootstrap";
-import { BindingArgumentError, BindingInvalid, REASONS, parseV2Binding, validateV2Binding } from "../../src/v2/binding.ts";
+import { BindingArgumentError, BindingInvalid, REASONS, parseV2Binding, readV2BindingHost, validateV2Binding } from "../../src/v2/binding.ts";
 import { jsonEqual, KNOWN_CATEGORIES, runCase, runKit } from "../../src/v2/kit.ts";
 import { readTypeTable } from "../../src/v2/types.ts";
 import { KIT_DIR, expectMatchObject, tamperedKit } from "./support.ts";
@@ -100,6 +100,19 @@ describe("Warrant v2 binding parser and validator", () => {
     Object.defineProperty(accessorHost, "immutable", { value: fixture.host.immutable, enumerable: true });
     expect(() => validateV2Binding(parsed, fixture.corpus, accessorHost as never)).toThrow(BindingArgumentError);
     expect(getterCalls).toBe(0);
+  });
+
+  it("turns an unknown host value into the same closed immutable projection used by validation", () => {
+    const fixture = byId("v2-binding/accept-ct-compare");
+    const untrusted = JSON.parse(JSON.stringify(fixture.host)) as Record<string, unknown>;
+    const host = readV2BindingHost(untrusted);
+    expect(host).toEqual(fixture.host);
+    expect(Object.isFrozen(host)).toBe(true);
+    expect(Object.isFrozen(host.values)).toBe(true);
+    expect(Object.isFrozen(host.values["Bool"])).toBe(true);
+    ((untrusted["values"] as Record<string, string[]>)["Bool"] as string[]).push("changed-after-normalization");
+    expect(host.values["Bool"]).not.toContain("changed-after-normalization");
+    expect(() => readV2BindingHost({ ...fixture.host, unexpected: true })).toThrow(BindingArgumentError);
   });
 
   it("reports malformed kit contexts as harness errors before classifying bad binding bytes", () => {

@@ -17,7 +17,12 @@ This test suite covers every aspect of URL parsing:
 
 from __future__ import annotations
 
-import pytest
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from inspect import signature
+from typing import Any
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from url_parser import (
     InvalidPercentEncoding,
@@ -166,17 +171,17 @@ class TestErrors:
 
     def test_missing_scheme(self) -> None:
         """A URL with no scheme at all should fail."""
-        with pytest.raises(MissingScheme):
+        with _raises(MissingScheme):
             Url.parse("example.com/path")
 
     def test_invalid_scheme_starts_with_digit(self) -> None:
         """Schemes must start with a letter, not a digit."""
-        with pytest.raises(InvalidScheme):
+        with _raises(InvalidScheme):
             Url.parse("1http://example.com")
 
     def test_invalid_port_too_large(self) -> None:
         """Port 99999 exceeds the 16-bit range (max 65535)."""
-        with pytest.raises(InvalidPort):
+        with _raises(InvalidPort):
             Url.parse("http://example.com:99999")
 
 
@@ -215,12 +220,12 @@ class TestPercentEncoding:
 
     def test_decode_malformed_truncated(self) -> None:
         """A '%' with only one hex digit after it is malformed."""
-        with pytest.raises(InvalidPercentEncoding):
+        with _raises(InvalidPercentEncoding):
             percent_decode("%2")
 
     def test_decode_malformed_bad_hex(self) -> None:
         """'%GG' is not valid hex."""
-        with pytest.raises(InvalidPercentEncoding):
+        with _raises(InvalidPercentEncoding):
             percent_decode("%GG")
 
 
@@ -234,7 +239,6 @@ class TestRelativeResolution:
 
     BASE = "http://example.com/a/b/c"
 
-    @pytest.fixture()
     def base(self) -> Url:
         return Url.parse(self.BASE)
 
@@ -417,3 +421,56 @@ class TestEdgeCases:
         url = Url.parse("http://example.com#section")
         assert url.path == "/"
         assert url.fragment == "section"
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+) -> Iterator[None]:
+    """Assert that the block raises ``exc_type``."""
+    try:
+        yield
+    except exc_type:
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all url_parser tests into a deterministic Suite."""
+    suite = Suite()
+    for attr_name, obj in list(globals().items()):
+        if attr_name.startswith("Test") and isinstance(obj, type):
+            for name, member in obj.__dict__.items():
+                if name.startswith("test_") and callable(member):
+                    needs_base = "base" in signature(member).parameters
+
+                    def _call(
+                        cls: type[Any] = obj,
+                        method_name: str = name,
+                        use_base: bool = needs_base,
+                    ) -> None:
+                        inst = cls()
+                        if use_base:
+                            getattr(inst, method_name)(inst.base())
+                        else:
+                            getattr(inst, method_name)()
+
+                    suite.add(f"{obj.__name__}.{name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

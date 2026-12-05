@@ -1,12 +1,89 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/hasher"
 )
+
+func TestBoardVMCRCReferenceWindowsFrontAndCargoConfigHash(t *testing.T) {
+	repoRoot, err := filepath.Abs(filepath.Join("..", "..", "..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	oracleDir := filepath.Join(repoRoot, "code", "packages", "python", "warrant-oracle")
+	front := discovery.GetBuildFileForPlatform(oracleDir, "windows")
+	if filepath.Base(front) != "BUILD_windows" {
+		t.Fatalf("Windows selected %q, want the package's BUILD_windows", front)
+	}
+	lines := discovery.ReadLines(front)
+	const expected = `set PYTHONPATH=src&& python tests\test_board_vm_crc_reference.py`
+	count := 0
+	for _, line := range lines {
+		if line == expected {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("active Windows oracle front has CRC checker line %d times, want once: %q", count, expected)
+	}
+
+	changed := warrantOracleCargoConfig
+	packages := []discovery.Package{{Name: "python/warrant-oracle", Language: "python"}}
+	consumers, err := repositoryInputConsumersForChange([]string{changed}, packages, "python")
+	if err != nil || !reflect.DeepEqual(consumers, map[string]bool{"python/warrant-oracle": true}) {
+		t.Fatalf("Cargo config change selected %v (err %v), want only python/warrant-oracle", consumers, err)
+	}
+	inputs := repositoryInputsForPackage("python/warrant-oracle")
+	if !reflect.DeepEqual(inputs, []string{warrantOracleCargoConfig}) {
+		t.Fatalf("oracle package hash inputs = %v, want the exact Cargo config", inputs)
+	}
+
+	root := t.TempDir()
+	packageRoot := filepath.Join(root, "code", "packages", "python", "warrant-oracle")
+	checker := filepath.Join(packageRoot, "tests", "test_board_vm_crc_reference.py")
+	config := filepath.Join(root, filepath.FromSlash(warrantOracleCargoConfig))
+	for _, path := range []string{checker, config} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(checker, []byte("# first checker source\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(config, []byte("[target]\nlinker = \"rust-lld\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pkg := discovery.Package{Name: "python/warrant-oracle", Language: "python", Path: packageRoot}
+	hash := func() string {
+		t.Helper()
+		digest, hashErr := hasher.HashPackageWithRepositoryInputs(pkg, root, repositoryInputsForPackage(pkg.Name))
+		if hashErr != nil {
+			t.Fatalf("hash oracle package: %v", hashErr)
+		}
+		return digest
+	}
+	before := hash()
+	if err := os.WriteFile(config, []byte("[target]\nlinker = \"different-linker\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	afterConfig := hash()
+	if before == afterConfig {
+		t.Fatal("editing the consumed Cargo config did not change the oracle package hash")
+	}
+	if err := os.WriteFile(checker, []byte("# second checker source\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	afterChecker := hash()
+	if afterConfig == afterChecker {
+		t.Fatal("editing the CRC checker source did not change the oracle package hash")
+	}
+}
 
 // CV2-S3d: the committed ct-compare warrant-corpus-v2 fixture is checked by two
 // packages whose own directories do not contain it. rust/warrant-corpus-gen's
@@ -19,6 +96,9 @@ func TestWarrantCorpusV2FixtureSelectsGeneratorAndOracle(t *testing.T) {
 		{Name: "rust/warrant-corpus-gen", Language: "rust"},
 		{Name: "python/warrant-oracle", Language: "python"},
 		{Name: "rust/warrant-grammar", Language: "rust"},
+		{Name: "rust/board-vm-protocol", Language: "rust"},
+		{Name: "rust/board-vm-ir", Language: "rust"},
+		{Name: "typescript/board-vm-client", Language: "typescript"},
 		{Name: "rust/ca-assurance-report", Language: "rust"},
 		{Name: "rust/ct-compare", Language: "rust"},
 		{Name: "python/warrant-corpus", Language: "python"},
@@ -224,11 +304,10 @@ func TestWarrantCorpusV2FixtureSelectsGeneratorAndOracle(t *testing.T) {
 			}
 		}
 	}
-	if len(warrantAdopters) != 7 || !seen["ct-compare"] || !seen["x25519"] || !seen["lzw"] || !seen["wasm-leb128"] || !seen["indian-music-theory"] || !seen["daw-timeline"] || !seen["logic-gates-basic"] {
-		t.Errorf("warrantAdopters = %v, want exactly ct-compare, x25519, lzw, wasm-leb128, indian-music-theory, daw-timeline and logic-gates-basic", warrantAdopters)
+	if len(warrantAdopters) != 8 || !seen["ct-compare"] || !seen["x25519"] || !seen["lzw"] || !seen["wasm-leb128"] || !seen["indian-music-theory"] || !seen["daw-timeline"] || !seen["logic-gates-basic"] || !seen["board-vm-crc"] {
+		t.Errorf("warrantAdopters = %v, want the seven existing adopters and board-vm-crc", warrantAdopters)
 	}
-	// The one adopter without bindings (LGE-S1c) must not put an empty path in any input list, and
-	// its spec and fixture files select the generator and the oracle.
+	// Adopters without native bindings inventories must not put an empty path in an input list.
 	for _, list := range [][]string{warrantAdopterBindings(), warrantAdopterInputs(), warrantAdopterFixtures()} {
 		for _, path := range list {
 			if path == "" {
@@ -248,6 +327,76 @@ func TestWarrantCorpusV2FixtureSelectsGeneratorAndOracle(t *testing.T) {
 	for _, changed := range []string{"", "code/specs/logic-gates-basic.warrant.draft", "code/specs/fixtures/logic-gates-basic-warrant-v20/corpus.json"} {
 		if isWarrantCorpusGenInput(changed) || isWarrantOracleInput(changed) {
 			t.Errorf("%q must select neither the generator nor the oracle", changed)
+		}
+	}
+	// BVM11c: exact neutral CRC paths select the two v2 corpus consumers. Its independent
+	// model-vs-binascii checker is an oracle input only, since the generator does not read it.
+	crcFixtureFiles := []string{
+		"code/specs/fixtures/board-vm-crc-warrant-v2/corpus.json",
+		"code/specs/fixtures/board-vm-crc-warrant-v2/corpus.profile",
+		"code/specs/fixtures/board-vm-crc-warrant-v2/cases.tfv",
+		"code/specs/fixtures/board-vm-crc-warrant-v2/README.md",
+		"code/specs/fixtures/board-vm-crc-warrant-v2/chunks/crc16_singleton.txt",
+	}
+	for _, changed := range crcFixtureFiles {
+		got, err := repositoryInputConsumersForChange([]string{changed}, packages, "all")
+		if err != nil || !reflect.DeepEqual(got, both) {
+			t.Fatalf("%s selected %v (err %v), want exactly generator and oracle", changed, got, err)
+		}
+		if got, _ := repositoryInputConsumersForChange([]string{changed}, packages, "rust"); !reflect.DeepEqual(got, map[string]bool{"rust/warrant-corpus-gen": true}) {
+			t.Fatalf("%s: rust-only run selected %v", changed, got)
+		}
+		if got, _ := repositoryInputConsumersForChange([]string{changed}, packages, "python"); !reflect.DeepEqual(got, map[string]bool{"python/warrant-oracle": true}) {
+			t.Fatalf("%s: python-only run selected %v", changed, got)
+		}
+	}
+	crcSpec := "code/specs/board-vm-crc.warrant"
+	if !isWarrantCorpusGenInput(crcSpec) || !isWarrantOracleInput(crcSpec) || !isWarrantGrammarInput(crcSpec) {
+		t.Fatalf("%s did not select the generator, oracle, and grammar consumers", crcSpec)
+	}
+	got, err = repositoryInputConsumersForChange([]string{crcSpec}, packages, "all")
+	if err != nil || !got["rust/warrant-corpus-gen"] || !got["python/warrant-oracle"] || !got["rust/warrant-grammar"] {
+		t.Fatalf("%s selected %v (err %v), want all three Warrant consumers", crcSpec, got, err)
+	}
+	crcChecker := "code/packages/python/warrant-oracle/tests/test_board_vm_crc_reference.py"
+	if isWarrantCorpusGenInput(crcChecker) || !isWarrantOracleInput(crcChecker) {
+		t.Fatalf("CRC checker path selected wrong corpus consumers")
+	}
+	got, err = repositoryInputConsumersForChange([]string{crcChecker}, packages, "all")
+	if err != nil || !reflect.DeepEqual(got, map[string]bool{"python/warrant-oracle": true}) {
+		t.Fatalf("%s selected %v (err %v), want only python/warrant-oracle", crcChecker, got, err)
+	}
+	crcSupervisor := "code/scripts/warrant_negctl.py"
+	if isWarrantCorpusGenInput(crcSupervisor) || !isWarrantOracleInput(crcSupervisor) {
+		t.Fatalf("shared process supervisor path selected wrong CRC consumers")
+	}
+	got, err = repositoryInputConsumersForChange([]string{crcSupervisor}, packages, "all")
+	wantCRCConsumers := map[string]bool{
+		"python/warrant-oracle":      true,
+		"rust/warrant-grammar":       true,
+		"rust/board-vm-protocol":     true,
+		"rust/board-vm-ir":           true,
+		"typescript/board-vm-client": true,
+	}
+	if err != nil || !reflect.DeepEqual(got, wantCRCConsumers) {
+		t.Fatalf("%s selected %v (err %v), want %v", crcSupervisor, got, err, wantCRCConsumers)
+	}
+	if got, _ := repositoryInputConsumersForChange([]string{crcSupervisor}, packages, "python"); !reflect.DeepEqual(got, map[string]bool{"python/warrant-oracle": true}) {
+		t.Fatalf("%s: python-only run selected %v", crcSupervisor, got)
+	}
+	if got, _ := repositoryInputConsumersForChange([]string{crcSupervisor}, packages, "rust"); !reflect.DeepEqual(got, map[string]bool{"rust/warrant-grammar": true, "rust/board-vm-protocol": true, "rust/board-vm-ir": true}) {
+		t.Fatalf("%s: rust-only run selected %v", crcSupervisor, got)
+	}
+	if got, _ := repositoryInputConsumersForChange([]string{crcSupervisor}, packages, "typescript"); !reflect.DeepEqual(got, map[string]bool{"typescript/board-vm-client": true}) {
+		t.Fatalf("%s: TypeScript-only run selected %v", crcSupervisor, got)
+	}
+	for _, changed := range []string{
+		"code/specs/board-vm-crc.warrant.draft",
+		"code/packages/python/warrant-oracle/tests/test_board_vm_crc_reference.py.bak",
+		"code/specs/fixtures/board-vm-crc-warrant-v20/corpus.json",
+	} {
+		if isWarrantCorpusGenInput(changed) || isWarrantOracleInput(changed) {
+			t.Errorf("lookalike path %q must not select the CRC corpus consumers", changed)
 		}
 	}
 	// The spec selects both too (among the other Warrant consumers of the document).

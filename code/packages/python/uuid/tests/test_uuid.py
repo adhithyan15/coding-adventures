@@ -8,8 +8,11 @@ from __future__ import annotations
 
 import re
 import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
 
-import pytest
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from coding_adventures_uuid import (
     MAX,
@@ -49,17 +52,17 @@ class TestUUIDConstruction:
         assert u.int == i
 
     def test_bad_bytes_length(self) -> None:
-        with pytest.raises(UUIDError):
+        with _raises(UUIDError):
             UUID(b"\x00" * 15)
 
     def test_bad_int_range(self) -> None:
-        with pytest.raises(UUIDError):
+        with _raises(UUIDError):
             UUID(-1)
-        with pytest.raises(UUIDError):
+        with _raises(UUIDError):
             UUID(1 << 128)
 
     def test_bad_type(self) -> None:
-        with pytest.raises(UUIDError):
+        with _raises(UUIDError):
             UUID(3.14)  # type: ignore
 
 
@@ -153,11 +156,11 @@ class TestParsing:
         assert str(u) == "550e8400-e29b-41d4-a716-446655440000"
 
     def test_invalid_raises(self) -> None:
-        with pytest.raises(UUIDError):
+        with _raises(UUIDError):
             parse("not-a-uuid")
 
     def test_too_short_raises(self) -> None:
-        with pytest.raises(UUIDError):
+        with _raises(UUIDError):
             parse("550e8400-e29b-41d4-a716")
 
     def test_nil_parses(self) -> None:
@@ -464,3 +467,47 @@ class TestNilMax:
 
     def test_max_bytes_all_ff(self) -> None:
         assert MAX.bytes == b"\xff" * 16
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+) -> Iterator[None]:
+    """Assert that the block raises ``exc_type``."""
+    try:
+        yield
+    except exc_type:
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all coding_adventures_uuid tests into a deterministic Suite."""
+    suite = Suite()
+    for attr_name, obj in list(globals().items()):
+        if attr_name.startswith("Test") and isinstance(obj, type):
+            for name, member in obj.__dict__.items():
+                if name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, method_name: str = name) -> None:
+                        getattr(cls(), method_name)()
+
+                    suite.add(f"{obj.__name__}.{name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

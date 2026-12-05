@@ -12,8 +12,8 @@ import argparse
 import os
 import sys
 import tempfile
-from pathlib import Path
 from collections.abc import Sequence
+from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from warrant_negctl import run_command
@@ -37,9 +37,19 @@ def fresh_manifest_run(
 ) -> tuple[bool, str]:
     """Run with an absent unique output and accept only exact newly written bytes."""
     try:
+        # Some CI system-temp spellings contain symlinked ancestors (notably
+        # macOS /var/folders). The Rust manifest writer correctly refuses such
+        # parents, so give it the canonical spelling of the selected temp root.
+        # The temporary child remains unique and exclusively owned as before.
+        selected_temp_parent = (
+            Path(tempfile.gettempdir()) if temp_parent is None else temp_parent
+        )
+        canonical_temp_parent = selected_temp_parent.resolve(strict=True)
+        if not canonical_temp_parent.is_dir():
+            return False, "temporary parent is not an existing directory"
         with tempfile.TemporaryDirectory(
             prefix=prefix,
-            dir=temp_parent,
+            dir=canonical_temp_parent,
         ) as temp_name:
             output = Path(temp_name) / "test-manifest.json"
             if output.exists():
@@ -66,7 +76,7 @@ def fresh_manifest_run(
             if actual != baseline:
                 return False, "fresh run manifest bytes differ from the committed HEAD baseline"
             return True, "fresh run manifest matches the committed HEAD baseline byte-for-byte"
-    except OSError as error:
+    except (OSError, RuntimeError) as error:
         return False, f"cannot create, read, or clean fresh evidence output: {error}"
 
 

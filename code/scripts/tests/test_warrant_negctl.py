@@ -621,60 +621,50 @@ class Hang(unittest.TestCase):
 
 class RunCommandContext(unittest.TestCase):
     def test_optional_cwd_and_child_env_are_scoped(self):
-        with tempfile.TemporaryDirectory(prefix="negctl-context-") as tmp:
+        with tempfile.TemporaryDirectory(prefix="negctl-context-") as tmp, tempfile.TemporaryDirectory(
+            prefix="negctl-other-cwd-"
+        ) as other:
             env = os.environ.copy()
-            env["WARRANT_NEGCTL_CONTEXT_TEST"] = "child-only"
+            key = "WARRANT_NEGCTL_CONTEXT_TEST"
+            parent_value = os.environ.get(key)
+            env[key] = "child-only"
             code, stdout, stderr, launch, timed_out = negctl.run_command(
                 child("import os; print(os.getcwd()); print(os.environ['WARRANT_NEGCTL_CONTEXT_TEST'])"),
                 5,
                 cwd=tmp,
                 env=env,
             )
-        self.assertIsNone(launch)
-        self.assertFalse(timed_out, stderr)
-        self.assertEqual(code, 0, stderr)
-        self.assertEqual(stdout.splitlines(), [tmp, "child-only"])
-        self.assertNotIn("WARRANT_NEGCTL_CONTEXT_TEST", os.environ)
+            self.assertIsNone(launch)
+            self.assertFalse(timed_out, stderr)
+            self.assertEqual(code, 0, stderr)
+            child_cwd, child_value = stdout.splitlines()
+            self.assertTrue(os.path.samefile(child_cwd, tmp))
+            self.assertFalse(os.path.samefile(child_cwd, other))
+            self.assertEqual(child_value, "child-only")
+            self.assertEqual(os.environ.get(key), parent_value)
 
-    def test_short_timeout_kills_grandchild_before_temp_cleanup(self):
-        with tempfile.TemporaryDirectory(prefix="negctl-grandchild-") as tmp:
-            marker = pathlib.Path(tmp) / "escaped-child.txt"
-            grandchild = (
-                "import pathlib,time; time.sleep(.5); pathlib.Path("
-                + repr(str(marker))
-                + ").write_text('alive')"
+    def test_cwd_symlink_alias_preserves_directory_identity(self):
+        with tempfile.TemporaryDirectory(prefix="negctl-cwd-alias-") as tmp, tempfile.TemporaryDirectory(
+            prefix="negctl-cwd-distinct-"
+        ) as other:
+            target = pathlib.Path(tmp) / "target"
+            target.mkdir()
+            alias = pathlib.Path(tmp) / "alias"
+            try:
+                alias.symlink_to(target, target_is_directory=True)
+            except (NotImplementedError, OSError) as error:
+                self.skipTest(f"directory symlinks unavailable: {error}")
+
+            code, stdout, stderr, launch, timed_out = negctl.run_command(
+                child("import os; print(os.getcwd())"), 5, cwd=alias
             )
-            parent = (
-                "import subprocess,sys,time; subprocess.Popen([sys.executable,'-c',"
-                + repr(grandchild)
-                + "]); time.sleep(600)"
-            )
-            code, _, stderr, launch, timed_out = negctl.run_command(
-                child(parent), 0.2, cwd=tmp, env=os.environ.copy()
-            )
+
             self.assertIsNone(launch, stderr)
-            self.assertTrue(timed_out)
-            self.assertNotEqual(code, 0)
-            time.sleep(0.7)
-            self.assertFalse(marker.exists(), "grandchild survived process-tree timeout cleanup")
-
-
-class RunCommandContext(unittest.TestCase):
-    def test_optional_cwd_and_child_env_are_scoped(self):
-        with tempfile.TemporaryDirectory(prefix="negctl-context-") as tmp:
-            env = os.environ.copy()
-            env["WARRANT_NEGCTL_CONTEXT_TEST"] = "child-only"
-            code, stdout, stderr, launch, timed_out = negctl.run_command(
-                child("import os; print(os.getcwd()); print(os.environ['WARRANT_NEGCTL_CONTEXT_TEST'])"),
-                5,
-                cwd=tmp,
-                env=env,
-            )
-        self.assertIsNone(launch)
-        self.assertFalse(timed_out, stderr)
-        self.assertEqual(code, 0, stderr)
-        self.assertEqual(stdout.splitlines(), [tmp, "child-only"])
-        self.assertNotIn("WARRANT_NEGCTL_CONTEXT_TEST", os.environ)
+            self.assertFalse(timed_out, stderr)
+            self.assertEqual(code, 0, stderr)
+            child_cwd = stdout.strip()
+            self.assertTrue(os.path.samefile(child_cwd, target))
+            self.assertFalse(os.path.samefile(child_cwd, other))
 
     def test_short_timeout_kills_grandchild_before_temp_cleanup(self):
         with tempfile.TemporaryDirectory(prefix="negctl-grandchild-") as tmp:
@@ -716,6 +706,39 @@ class WorkflowIntegration(unittest.TestCase):
         self.assertIn("rust/warrant-grammar", step)
         self.assertIn("python -m unittest discover -s code/scripts/tests", step)
         self.assertIn("test_warrant_negctl.py", step)
+
+    def test_affected_package_step_only_gets_extended_timeout_on_windows(self):
+        repo = pathlib.Path(__file__).resolve().parents[3]
+        workflow = (repo / ".github" / "workflows" / "ci.yml").read_text(
+            encoding="utf-8"
+        )
+        start = workflow.index("- name: Build and test affected packages")
+        end = workflow.find("\n      - name:", start + 1)
+        step = workflow[start : end if end >= 0 else None]
+        self.assertIn("matrix.os == 'windows-2025' && 360 || 300", step)
+        self.assertIn("timeout-minutes:", step)
+        self.assertIn("needs.detect.outputs.run_build_windows_recipes == 'true'", step)
+
+    def test_affected_package_build_prunes_leaf_outputs_without_full_build(self):
+        repo = pathlib.Path(__file__).resolve().parents[3]
+        workflow = (repo / ".github" / "workflows" / "ci.yml").read_text(
+            encoding="utf-8"
+        )
+        start = workflow.index("- name: Build and test affected packages")
+        end = workflow.find("\n      - name:", start + 1)
+        step = workflow[start : end if end >= 0 else None]
+        self.assertIn("if: needs.detect.outputs.full_build != 'true'", step)
+        self.assertIn("PLAN_FLAG", step)
+        self.assertIn("-validate-build-files", step)
+        self.assertIn("-clippy", step)
+        self.assertIn("-prune-leaf-targets", step)
+        self.assertIn("-language all", step)
+        self.assertNotIn("-force", step)
+        # The exact same package-local leaf pruning remains enabled on full builds.
+        full_start = workflow.index("- name: Full build on main merge")
+        full_end = workflow.find("\n      - name:", full_start + 1)
+        full_step = workflow[full_start : full_end if full_end >= 0 else None]
+        self.assertIn("-prune-leaf-targets", full_step)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,111 @@
+{
+  "slug": "grammar-engine",
+  "name": "Grammar Engine",
+  "line": "Languages & Compilers",
+  "status": "Ready",
+  "evidence": [
+    {
+      "badge": "Mirror",
+      "path": "code/grammars",
+      "note": "306 .grammar and 309 .tokens files in 63 directories, consumed by lexer packages in 18 language lanes; rigour varies by lane"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/programs/go/grammar-tools",
+      "note": "the validate and compile CLI; the Go program's tests pass"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/twig-lexer",
+      "note": "a lexer driven by code/grammars/twig; counted in the 379 tests run for the Twig page"
+    }
+  ],
+  "pitch": "Write a language's tokens and grammar once, in two small text files, and get a lexer and parser in every lane.",
+  "why": "Every language lane used to need its own hand-written lexer and parser. Declarative .tokens and .grammar files are the one source: they are compiled into checked-in, readable code rather than interpreted at runtime, and the engine was pushed against real languages until it grew the features they demanded. It is the base layer under Lattice, Twig and the Warrant and PIF languages.",
+  "how": [
+    "A .tokens file declares the lexer and a .grammar file declares the parser rules. grammar-tools validates each file and cross-checks the pair, then compiles them to source (compile-tokens and compile-grammar, #348) so no package reads a grammar file at runtime.",
+    "The generic lexer and parser can also run directly from the files. Real languages forced real features: lexer pattern groups and callback hooks (#112), a Haskell layout lexer (#770), line-start guards and refusal transitions (#18158), and declarative lexer modes (#20072).",
+    "Per LANG84, hand-written lexers are not allowed. Each tagged release of a language gets its own versioned .tokens and .grammar pair.",
+    "The grammar-tools CLI exists as programs in 7 languages: Go, Lua, Perl, Python, Ruby, Rust and TypeScript."
+  ],
+  "demo": {
+    "kind": "none",
+    "href": "",
+    "label": ""
+  },
+  "commands": [
+    {
+      "cmd": "cd code/programs/go/grammar-tools && go run . validate ../../../grammars/twig/twig.tokens ../../../grammars/twig/twig.grammar",
+      "expected": "Validating twig.tokens ... OK (10 tokens, 2 skip); Validating twig.grammar ... OK (31 rules); Cross-validating ... OK; All checks passed."
+    },
+    {
+      "cmd": "cd code/programs/go/grammar-tools && go test ./...",
+      "expected": "ok for the grammar-tools program."
+    }
+  ],
+  "limitations": [
+    "Write once is true of the declaration. Lane parity is expensive: the parser is LL-style recursive descent with guards, and context-sensitive languages (Ruby, JavaScript semicolon insertion and regex, COBOL columns, Perl) need hooks that are written per lane.",
+    "Lexer packages are uneven across lanes (for example 52 in Rust and 2 each in C and C++, counted from BUILD files).",
+    "There is no grammar playground and no write-a-language-in-two-files tutorial yet. That is why this page is Ready, not Live: nothing is deployed that anyone can run.",
+    "The grammar tools are not published to a package registry."
+  ],
+  "timeline": [
+    {
+      "pr": 112,
+      "date": "2026-03-22",
+      "note": "Lexer pattern groups and callback hooks for context-sensitive lexing."
+    },
+    {
+      "pr": 345,
+      "date": "2026-03-26",
+      "note": "grammar-tools becomes a program built with cli-builder."
+    },
+    {
+      "pr": 348,
+      "date": "2026-03-27",
+      "note": "compile-tokens and compile-grammar commands in all 7 language programs."
+    },
+    {
+      "pr": 356,
+      "date": "2026-03-27",
+      "note": "Generated _grammar files for every package."
+    },
+    {
+      "pr": 770,
+      "date": "2026-04-16",
+      "note": "A Haskell layout lexer prototype."
+    },
+    {
+      "pr": 18158,
+      "date": "2026-10-26",
+      "note": "LANG84: line-start guards and refusal transitions."
+    },
+    {
+      "pr": 20072,
+      "date": "2026-11-25",
+      "note": "Declarative lexer mode transitions in the Dart lexer."
+    }
+  ],
+  "paths": [
+    "code/grammars",
+    "code/grammars/twig",
+    "code/grammars/lattice",
+    "code/grammars/warrant",
+    "code/grammars/pif",
+    "code/specs/LANG84-grammar-driven-versioned-frontends.md",
+    "code/specs/LANG63-grammar-driven-twig-parser.md",
+    "code/programs/go/grammar-tools",
+    "code/packages/go/grammar-tools",
+    "code/packages/rust/twig-lexer"
+  ],
+  "builtFrom": [],
+  "usedBy": [
+    "lattice",
+    "kiln",
+    "twig",
+    "warrant",
+    "proof-kernel",
+    "lang-platform"
+  ],
+  "posts": []
+}

@@ -1,6 +1,13 @@
 """Tests for MOSFET models."""
 
-import pytest
+from __future__ import annotations
+
+import math
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from mosfet_models import (
     MOSFET,
@@ -9,6 +16,41 @@ from mosfet_models import (
     MosfetType,
     evaluate_level1,
 )
+
+
+class _Approx:
+    def __init__(self, expected: float, rel: float = 1e-6, abs_tol: float = 1e-12) -> None:
+        self.expected = expected
+        self.rel = rel
+        self.abs_tol = abs_tol
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, (int, float)):
+            return False
+        return math.isclose(float(other), self.expected, rel_tol=self.rel, abs_tol=self.abs_tol)
+
+    def __repr__(self) -> str:
+        return f"_Approx({self.expected!r}, rel={self.rel!r}, abs_tol={self.abs_tol!r})"
+
+
+def _approx(expected: float, rel: float = 1e-6, abs_tol: float = 1e-12) -> _Approx:
+    return _Approx(expected, rel=rel, abs_tol=abs_tol)
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
 
 
 def make_default_nmos() -> MOSFET:
@@ -137,18 +179,18 @@ def test_lateral_diffusion_uses_effective_channel_length():
     nominal = evaluate_level1(base, V_GS=1.8, V_DS=1.8)
     shortened = evaluate_level1(diffused, V_GS=1.8, V_DS=1.8)
 
-    assert shortened.Id / nominal.Id == pytest.approx(1.25)
-    assert shortened.Cgb / nominal.Cgb == pytest.approx(0.8)
+    assert shortened.Id / nominal.Id == _approx(1.25)
+    assert shortened.Cgb / nominal.Cgb == _approx(0.8)
     assert shortened.Cgs < nominal.Cgs
 
 
-@pytest.mark.parametrize("ld", [-1e-9, float("inf"), 0.5e-6])
-def test_lateral_diffusion_validates_effective_channel_length(ld):
-    with pytest.raises(
-        ValueError,
-        match=r"MOSFET LD must be finite and non-negative with L - 2\*LD > 0",
-    ):
-        evaluate_level1(Level1Params(L=1e-6, LD=ld), V_GS=1.8, V_DS=1.8)
+def test_lateral_diffusion_validates_effective_channel_length():
+    for ld in (-1e-9, float("inf"), 0.5e-6):
+        with _raises(
+            ValueError,
+            match=r"MOSFET LD must be finite and non-negative with L - 2\*LD > 0",
+        ):
+            evaluate_level1(Level1Params(L=1e-6, LD=ld), V_GS=1.8, V_DS=1.8)
 
 
 def test_oxide_thickness_scales_intrinsic_gate_capacitance():
@@ -159,30 +201,30 @@ def test_oxide_thickness_scales_intrinsic_gate_capacitance():
             V_DS=1.8,
         ).Cgs
 
-    assert capacitance(50e-9) / capacitance(100e-9) == pytest.approx(2.0)
+    assert capacitance(50e-9) / capacitance(100e-9) == _approx(2.0)
 
 
-@pytest.mark.parametrize("tox", [float("nan"), 0.0, -1e-9])
-def test_oxide_thickness_validates_positive_finite_value(tox):
-    with pytest.raises(ValueError, match="MOSFET TOX must be finite and positive"):
-        evaluate_level1(Level1Params(TOX=tox), V_GS=1.8, V_DS=1.8)
+def test_oxide_thickness_validates_positive_finite_value():
+    for tox in (float("nan"), 0.0, -1e-9):
+        with _raises(ValueError, match="MOSFET TOX must be finite and positive"):
+            evaluate_level1(Level1Params(TOX=tox), V_GS=1.8, V_DS=1.8)
 
 
-@pytest.mark.parametrize("surface_mobility", [float("nan"), -1.0])
-def test_surface_mobility_validates_non_negative_finite_value(surface_mobility):
-    with pytest.raises(
-        ValueError,
-        match="MOSFET U0 must be finite and non-negative",
-    ):
-        evaluate_level1(
-            Level1Params(U0=surface_mobility),
-            V_GS=1.8,
-            V_DS=1.8,
-        )
+def test_surface_mobility_validates_non_negative_finite_value():
+    for surface_mobility in (float("nan"), -1.0):
+        with _raises(
+            ValueError,
+            match="MOSFET U0 must be finite and non-negative",
+        ):
+            evaluate_level1(
+                Level1Params(U0=surface_mobility),
+                V_GS=1.8,
+                V_DS=1.8,
+            )
 
 
 def test_drain_resistance_rejects_negative_value():
-    with pytest.raises(
+    with _raises(
         ValueError,
         match="MOSFET RD must be finite and non-negative",
     ):
@@ -190,7 +232,7 @@ def test_drain_resistance_rejects_negative_value():
 
 
 def test_source_resistance_rejects_negative_value():
-    with pytest.raises(
+    with _raises(
         ValueError,
         match="MOSFET RS must be finite and non-negative",
     ):
@@ -198,7 +240,7 @@ def test_source_resistance_rejects_negative_value():
 
 
 def test_sheet_resistance_rejects_negative_value():
-    with pytest.raises(
+    with _raises(
         ValueError,
         match="MOSFET RSH must be finite and non-negative",
     ):
@@ -206,7 +248,7 @@ def test_sheet_resistance_rejects_negative_value():
 
 
 def test_drain_squares_rejects_negative_value():
-    with pytest.raises(
+    with _raises(
         ValueError,
         match="MOSFET NRD must be finite and non-negative",
     ):
@@ -214,7 +256,7 @@ def test_drain_squares_rejects_negative_value():
 
 
 def test_source_squares_rejects_negative_value():
-    with pytest.raises(
+    with _raises(
         ValueError,
         match="MOSFET NRS must be finite and non-negative",
     ):
@@ -227,7 +269,7 @@ def test_drain_area_scales_bottom_junction_capacitance():
         V_GS=1.8,
         V_DS=0.0,
     )
-    assert result.Cbd == pytest.approx(7.0e-12)
+    assert result.Cbd == _approx(7.0e-12)
 
 
 def test_drain_perimeter_scales_sidewall_junction_capacitance():
@@ -236,7 +278,7 @@ def test_drain_perimeter_scales_sidewall_junction_capacitance():
         V_GS=1.8,
         V_DS=0.0,
     )
-    assert result.Cbd == pytest.approx(7.0e-12)
+    assert result.Cbd == _approx(7.0e-12)
 
 
 def test_source_area_scales_bottom_junction_capacitance():
@@ -245,7 +287,7 @@ def test_source_area_scales_bottom_junction_capacitance():
         V_GS=1.8,
         V_DS=0.0,
     )
-    assert result.Cbs == pytest.approx(7.0e-12)
+    assert result.Cbs == _approx(7.0e-12)
 
 
 def test_source_perimeter_scales_sidewall_junction_capacitance():
@@ -254,7 +296,7 @@ def test_source_perimeter_scales_sidewall_junction_capacitance():
         V_GS=1.8,
         V_DS=0.0,
     )
-    assert result.Cbs == pytest.approx(7.0e-12)
+    assert result.Cbs == _approx(7.0e-12)
 
 
 def test_sidewall_grading_coefficient_shapes_reverse_bias_capacitance():
@@ -263,12 +305,11 @@ def test_sidewall_grading_coefficient_shapes_reverse_bias_capacitance():
         V_GS=0.0,
         V_DS=1.0,
     )
-    assert result.Cbd == pytest.approx(4.0e-12 / (2.0 ** 0.5))
+    assert result.Cbd == _approx(4.0e-12 / (2.0 ** 0.5))
 
 
-@pytest.mark.parametrize(
-    ("params", "message"),
-    [
+def test_drain_geometry_rejects_negative_values():
+    cases = [
         (Level1Params(AD=-1.0), "MOSFET AD must be finite and non-negative"),
         (Level1Params(AS=-1.0), "MOSFET AS must be finite and non-negative"),
         (Level1Params(PD=-1.0), "MOSFET PD must be finite and non-negative"),
@@ -276,11 +317,10 @@ def test_sidewall_grading_coefficient_shapes_reverse_bias_capacitance():
         (Level1Params(CJ=-1.0), "MOSFET CJ must be finite and non-negative"),
         (Level1Params(CJSW=-1.0), "MOSFET CJSW must be finite and non-negative"),
         (Level1Params(MJSW=-1.0), "MOSFET MJSW must be finite and non-negative"),
-    ],
-)
-def test_drain_geometry_rejects_negative_values(params, message):
-    with pytest.raises(ValueError, match=message):
-        evaluate_level1(params, V_GS=1.8, V_DS=1.8)
+    ]
+    for params, message in cases:
+        with _raises(ValueError, match=message):
+            evaluate_level1(params, V_GS=1.8, V_DS=1.8)
 
 
 def test_overlap_and_bulk_capacitances_are_reported():
@@ -313,8 +353,8 @@ def test_bulk_junction_capacitance_uses_pb_mj_for_reverse_bias():
     )
     r = evaluate_level1(p, V_GS=0.0, V_DS=2.0, V_BS=-1.0)
 
-    assert r.Cbs == pytest.approx(4e-12 / (2.0 ** 0.5))
-    assert r.Cbd == pytest.approx(8e-12 / (4.0 ** 0.5))
+    assert r.Cbs == _approx(4e-12 / (2.0 ** 0.5))
+    assert r.Cbd == _approx(8e-12 / (4.0 ** 0.5))
 
 def test_bulk_junction_capacitance_uses_continuous_forward_bias_transition():
     early = Level1Params(
@@ -334,19 +374,19 @@ def test_bulk_junction_capacitance_uses_continuous_forward_bias_transition():
         early, V_GS=0.0, V_DS=0.0, V_BS=0.7
     )
 
-    assert below.Cbs == pytest.approx(above.Cbs, rel=1e-8)
+    assert below.Cbs == _approx(above.Cbs, rel=1e-8)
     assert later.Cbs > transitioned.Cbs
 
 
-@pytest.mark.parametrize("fc", [float("nan"), -0.1, 1.0])
-def test_bulk_junction_capacitance_rejects_invalid_forward_bias_coefficient(fc):
-    with pytest.raises(ValueError, match=r"MOSFET FC must be finite and in \[0, 1\)"):
-        evaluate_level1(
-            Level1Params(CBS=1e-12, FC=fc),
-            V_GS=0.0,
-            V_DS=0.0,
-            V_BS=0.0,
-        )
+def test_bulk_junction_capacitance_rejects_invalid_forward_bias_coefficient():
+    for fc in (float("nan"), -0.1, 1.0):
+        with _raises(ValueError, match=r"MOSFET FC must be finite and in \[0, 1\)"):
+            evaluate_level1(
+                Level1Params(CBS=1e-12, FC=fc),
+                V_GS=0.0,
+                V_DS=0.0,
+                V_BS=0.0,
+            )
 
 
 # ---- MOSFET wrapper ----
@@ -406,5 +446,29 @@ def test_default_params_match_spec():
 
 
 def test_rejects_negative_bulk_junction_saturation_current_density():
-    with pytest.raises(ValueError, match="MOSFET JS must be finite and non-negative"):
+    with _raises(ValueError, match="MOSFET JS must be finite and non-negative"):
         evaluate_level1(Level1Params(JS=-1.0), V_GS=1.0, V_DS=1.0)
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all mosfet-models tests into one deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("test_") and callable(obj):
+            suite.add(name, _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

@@ -153,6 +153,10 @@ manifest or output directory. Preserve the existing manifest schema and record
 only fields it supports: source/spec digests, seed, suite outcomes, rows/cases,
 table digest/verdict, and `caught_by`. The exact-head receipt, not new manifest
 fields, records commit, pinned toolchain, commands, and observed domain counts.
+Resolve the selected system temporary parent before creating the owned output
+directory: `test-bootstrap` rejects symlinked or reparse-point parent
+components, and macOS temporary paths may use a `/var/folders` alias. Preserve
+that path guard in the writer instead of passing it a non-canonical temp path.
 
 The eventual package BUILD and BUILD_windows must run fixture regeneration
 checks, Warrant generation `--check`, the generated test, the external example
