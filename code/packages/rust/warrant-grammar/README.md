@@ -457,6 +457,11 @@ cargo test -p coding_adventures_warrant_grammar --test d197_single_transition_ev
 cargo test -p coding_adventures_warrant_grammar --test d197_single_transition_regen
 ```
 
+When a generated harness is asked to write `WARRANT_EVIDENCE_OUT`, a manifest I/O
+failure is reported as process exit status 1 after the complete TAP output has been
+flushed. The runner prints a fixed diagnostic without echoing the output path; a
+successful TAP run therefore cannot hide a stale or unwritten manifest.
+
 From the Rust workspace:
 
 ```sh

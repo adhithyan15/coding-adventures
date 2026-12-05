@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Generated Warrant harnesses now fail with status 1 when a requested manifest cannot be written, after the complete TAP report is flushed.
 - Use the shared CRC evidence controller's canonical temporary parent for the
   fresh IR manifest run, preserving Rust writer symlink checks and the exact
   committed-manifest comparison on macOS.
