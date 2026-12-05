@@ -1,13 +1,13 @@
 {
   "name": "@coding-adventures/pbkdf2",
   "version": "0.1.0",
-  "description": "PBKDF2 (Password-Based Key Derivation Function 2) — RFC 8018 — implemented from scratch",
+  "description": "PBKDF2 (Password-Based Key Derivation Function 2) \u2014 RFC 8018 \u2014 implemented from scratch",
   "type": "module",
   "main": "src/index.ts",
   "scripts": {
-    "build": "tsc",
-    "test": "vitest run",
-    "test:coverage": "vitest run --coverage"
+    "build": "node node_modules/typescript/bin/tsc",
+    "test": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-lines=80 tests/*.test.ts",
+    "test:coverage": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-lines=80 tests/*.test.ts"
   },
   "author": "Adhithya Rajasekaran",
   "license": "MIT",
@@ -18,8 +18,8 @@
     "@coding-adventures/sha512": "file:../sha512"
   },
   "devDependencies": {
-    "typescript": "^5.0.0",
-    "vitest": "^4.1.11",
-    "@vitest/coverage-v8": "^4.1.11"
+    "@coding-adventures/test-bootstrap": "file:../test-bootstrap",
+    "@types/node": "^22.20.1",
+    "typescript": "^5.0.0"
   }
 }

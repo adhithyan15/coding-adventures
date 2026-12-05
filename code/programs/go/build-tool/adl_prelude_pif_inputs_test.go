@@ -24,6 +24,7 @@ func TestAdlPreludePifInputsSelectRequiredConsumers(t *testing.T) {
 		{Name: "rust/adl-prelude", Language: "rust"},
 		{Name: "rust/pif-prelude", Language: "rust"},
 		{Name: "rust/warrant-grammar", Language: "rust"},
+		{Name: "unknown/products", Language: "unknown"},
 	}
 	for _, input := range adlPreludePifPaths {
 		if !isAdlPreludePifInput(input) {
@@ -33,7 +34,9 @@ func TestAdlPreludePifInputsSelectRequiredConsumers(t *testing.T) {
 		if err != nil || !got["rust/adl-prelude"] {
 			t.Fatalf("%s: got %v, err %v; want ADL consumer", input, got, err)
 		}
-		if input != "code/specs/data/pif/prelude.pif" && !reflect.DeepEqual(got, map[string]bool{"rust/adl-prelude": true}) {
+		// The products site also lists these data files as evidence (see
+		// products_docs_input.go), so it is selected alongside the ADL consumer.
+		if input != "code/specs/data/pif/prelude.pif" && !reflect.DeepEqual(got, withProductsConsumer(input, map[string]bool{"rust/adl-prelude": true})) {
 			t.Fatalf("%s: got %v; want only ADL consumer", input, got)
 		}
 		if _, err := repositoryInputConsumersForChange([]string{input}, packages[2:], "all"); err == nil {
