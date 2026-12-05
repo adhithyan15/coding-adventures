@@ -22,6 +22,12 @@ Each slice enforces its own remaining-instruction counter. The cumulative
 `instructions_executed` diagnostic saturates at `u32::MAX`, so a seeded or
 long-lived cursor cannot change the work allowed by a slice.
 
+Successful typed handle closes revoke all exact copies left on the active VM
+stack before the slot can be reused. A failed HAL close leaves those aliases
+and the owned slot available for retry. Handle generations remain eight-bit;
+the runtime does not promise globally unique numeric values for copies retained
+outside the active stack.
+
 The `tests/validation.rs` integration suite checks public runtime error paths
 and finite input boundaries independently of the decoder/runtime implementation.
 The scoped LLVM coverage run exercised 839 of 993 lines in `src/lib.rs`; this
