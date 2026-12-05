@@ -43,8 +43,8 @@ mutation(
     "same-sequence-value-over-deletion",
     "if candidate == storagelsmversionedmemtable.ReadValue && selected == storagelsmversionedmemtable.ReadDeleted {\n\t\treturn true\n\t}",
     "if false {\n\t\treturn true\n\t}",
-    "^TestLookupFoldsRunsBySequenceKindAndLog/same-sequence$",
-	"want kind=1 seq=5 log=12",
+    "^TestChooseValueDeletionSequenceAndLogTies/value-over-deletion$",
+	"Choose=",
 )
 mutation(
     "strictly-increasing-positive-log-order",
