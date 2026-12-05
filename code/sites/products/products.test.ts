@@ -1,16 +1,14 @@
 import { readFile, readdir } from "node:fs/promises";
 import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
 import { buildReport, describeOutput, reportJson } from "./build-report.ts";
-import { existsAtHead, gitExecutable, lintProduct, loadWordlist } from "./claims.ts";
+import { existsAtHead, lintProduct, loadWordlist } from "./claims.ts";
 import { LINES, lineId, parseProductModel, type ProductModel } from "./model.ts";
 import { renderCatalog, renderProductPage } from "./render-products.ts";
+import { fileURLToPath } from "node:url";
 
 const dataDir = new URL("./data/", import.meta.url);
-// fileURLToPath, not URL.pathname: on Windows .pathname is "/D:/a/..." and
-// resolve() then prefixes the drive again ("D:\\D:\\a\\...").
 const repoRoot = resolve(fileURLToPath(new URL(".", import.meta.url)), "../../..");
 const files = (await readdir(dataDir)).filter(name => name.endsWith(".product")).sort();
 const raws = await Promise.all(files.map(async name => JSON.parse(await readFile(new URL(name, dataDir), "utf8"))));
@@ -157,7 +155,7 @@ describe("published build report", () => {
 });
 
 describe("build-tool source-input registry", () => {
-  it("lists every data file, its identity sidecar and the stylesheet", async () => {
+  it("lists every data file, its identity sidecar, every prose page, the wayback collection and the stylesheet", async () => {
     const registryPath = resolve(repoRoot, "code/specs/fixtures/build-tool-v1/language-source-input-registry.json");
     const registry = JSON.parse(await readFile(registryPath, "utf8")) as {
       languages: { package_exact_inputs?: { package_root: string; paths: string[] }[] }[];
@@ -166,36 +164,22 @@ describe("build-tool source-input registry", () => {
       .flatMap(language => language.package_exact_inputs ?? [])
       .find(candidate => candidate.package_root === "code/sites/products");
     const listed = new Set(entry?.paths ?? []);
-    const expected = ["products.css", ...files.flatMap(name => [`data/${name}`, `data/.${name}.id.json`])];
+    // Prose pages are read by the render stage directly, so they have no identity sidecar.
+    const pageFiles = (await readdir(new URL("pages/", dataDir))).filter(name => name.endsWith(".page")).sort();
+    const expected = [
+      "products.css",
+      // The wayback collection is read by the render stage too: one file, no sidecar.
+      "data/wayback.collection",
+      ...files.flatMap(name => [`data/${name}`, `data/.${name}.id.json`]),
+      ...pageFiles.map(name => `data/pages/${name}`),
+    ];
     const missing = expected.filter(path => !listed.has(path));
     expect(
       missing,
-      "Adding a product page requires adding its two data files to the typescript-products-site-authored-inputs " +
+      "Adding a product page requires adding its two data files (a prose page, one file) to the typescript-products-site-authored-inputs " +
         "entry in code/specs/fixtures/build-tool-v1/language-source-input-registry.json, mirroring it into the " +
         "build-tool projections, and running: python3 code/scripts/build_tool_conformance.py sync-boundary",
     ).toEqual([]);
     expect([...listed].sort()).toEqual([...expected].sort());
-  });
-});
-
-describe("gitExecutable", () => {
-  it("uses git from PATH everywhere except Windows", () => {
-    expect(gitExecutable("linux", {}, () => false)).toBe("git");
-    expect(gitExecutable("darwin", {}, () => true)).toBe("git");
-  });
-
-  it("on Windows prefers a git.exe found on PATH", () => {
-    const env = { Path: "C:\\tools;C:\\Program Files\\Git\\cmd\\", ProgramFiles: "C:\\Program Files" };
-    const found = gitExecutable("win32", env, p => p === "C:\\Program Files\\Git\\cmd\\git.exe");
-    expect(found).toBe("C:\\Program Files\\Git\\cmd\\git.exe");
-  });
-
-  it("on Windows falls back to Git's install directory when PATH lacks it", () => {
-    const env = { PATH: "C:\\Windows\\system32", ProgramFiles: "D:\\Apps" };
-    expect(gitExecutable("win32", env, p => p === "D:\\Apps\\Git\\bin\\git.exe")).toBe("D:\\Apps\\Git\\bin\\git.exe");
-  });
-
-  it("on Windows returns plain git (so the spawn fails loudly) when Git is nowhere", () => {
-    expect(gitExecutable("win32", { PATH: "C:\\Windows" }, () => false)).toBe("git");
   });
 });

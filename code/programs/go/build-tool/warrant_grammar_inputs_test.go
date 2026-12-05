@@ -35,6 +35,7 @@ func TestWarrantGrammarInputsSelectOnlyTheirConsumer(t *testing.T) {
 		{Name: "fsharp/test-bootstrap", Language: "fsharp"},
 		{Name: "ocaml/test-bootstrap", Language: "ocaml"},
 		{Name: "rust/ca-assurance-report", Language: "rust"},
+		{Name: "unknown/products", Language: "unknown"},
 		{Name: "typescript/board-vm-client", Language: "typescript"},
 	}
 	for _, input := range []string{
@@ -63,7 +64,7 @@ func TestWarrantGrammarInputsSelectOnlyTheirConsumer(t *testing.T) {
 			want["typescript/board-vm-client"] = true
 		}
 		got, err := repositoryInputConsumersForChange([]string{input}, packages, "all")
-		if err != nil || !reflect.DeepEqual(got, want) {
+		if err != nil || !reflect.DeepEqual(got, withProductsConsumer(input, want)) {
 			t.Fatalf("%s: got %v, err %v", input, got, err)
 		}
 		withoutSelectedConsumers := make([]discovery.Package, 0, len(packages)-len(want))
