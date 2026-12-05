@@ -1,0 +1,26 @@
+name: coding_adventures_brainfuck
+version: 0.1.0
+description: 'Brainfuck on the GenericVM: translator, tape VM, and grammar-driven front-end.'
+repository: https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/dart/brainfuck
+publish_to: none
+
+environment:
+  sdk: ^3.0.0
+
+dependencies:
+  coding_adventures_grammar_tools:
+    path: ../grammar-tools
+  coding_adventures_lexer:
+    path: ../lexer
+  coding_adventures_parser:
+    path: ../parser
+  coding_adventures_virtual_machine:
+    path: ../virtual-machine
+
+dev_dependencies:
+  test: ^1.24.0
+  coverage: ^1.6.0
+  coding_adventures_pbt:
+    path: ../pbt
+  coding_adventures_fuzz:
+    path: ../fuzz
