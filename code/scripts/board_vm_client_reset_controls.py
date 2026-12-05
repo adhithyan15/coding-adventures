@@ -35,6 +35,8 @@ RECEIPT_ROOT = Path(
         str(TOOLS_ROOT / "receipts/board-vm-client-reset-controls"),
     )
 )
+RESPONSE_EXCHANGE_FIXTURE = "code/fixtures/board-vm/protocol/v1/response-exchanges.tsv"
+EXTERNAL_COMPILE_INPUTS = (RESPONSE_EXCHANGE_FIXTURE,)
 LOCAL_CLOSURE = (
     "board-vm-client",
     "board-vm-device",
@@ -688,6 +690,19 @@ def write_reduced_workspace(root: Path, source_variant: str, canonical_resolver:
             "manifest_membership_sha256": sha256(json.dumps([item["path"] for item in files], sort_keys=True).encode()),
             "source_tree_sha256": tree_digest(destination),
         })
+    retained_external_inputs = []
+    for relative in EXTERNAL_COMPILE_INPUTS:
+        content = committed_file_bytes(relative)
+        destination = root / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(content)
+        git_blob = hashlib.sha1(b"blob " + str(len(content)).encode("ascii") + b"\0" + content).hexdigest()
+        retained_external_inputs.append({
+            "path": relative,
+            "git_blob_oid": git_blob,
+            "sha256": sha256(content),
+            "bytes": len(content),
+        })
     canonical_lock_bytes = committed_file_bytes("code/packages/rust/Cargo.lock")
     reduced_lock = filtered_lockfile(canonical_lock_bytes, canonical_resolved)
     (rust / "Cargo.lock").write_bytes(reduced_lock)
@@ -732,6 +747,7 @@ def write_reduced_workspace(root: Path, source_variant: str, canonical_resolver:
         "canonical_package_features": expected_features,
         "canonical_workspace_manifest_sha256": sha256(canonical_manifest_bytes),
         "package_source_trees": copied_packages,
+        "retained_external_inputs": retained_external_inputs,
         "canonical_cargo_lock_sha256": sha256(canonical_lock_bytes),
         "canonical_cargo_config_sha256": sha256(committed_file_bytes("code/packages/rust/.cargo/config.toml")),
         "copied_cargo_config_sha256": sha256(config_destination.read_bytes()),
@@ -746,6 +762,8 @@ def write_reduced_workspace(root: Path, source_variant: str, canonical_resolver:
 def validate_variant_source_delta(baseline: dict, variant: dict, mutant: dict) -> None:
     if variant["source_variant"] != mutant["name"]:
         raise RuntimeError("mutant label does not match its retained source variant")
+    if baseline.get("retained_external_inputs") != variant.get("retained_external_inputs"):
+        raise RuntimeError(f"{variant['source_variant']}: external compile input retention changed")
     baseline_packages = {item["name"]: item for item in baseline["package_source_trees"]}
     variant_packages = {item["name"]: item for item in variant["package_source_trees"]}
     if set(baseline_packages) != set(variant_packages):

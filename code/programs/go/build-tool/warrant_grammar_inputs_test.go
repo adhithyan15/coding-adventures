@@ -16,6 +16,11 @@ func TestWarrantGrammarInputsSelectOnlyTheirConsumer(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "rust/board-vm-client", Language: "rust"},
 		{Name: "rust/warrant-grammar", Language: "rust"},
+		{Name: "rust/vos-pool-any", Language: "rust"},
+		{Name: "rust/vos-pool-bitmap", Language: "rust"},
+		{Name: "rust/vos-sched-any", Language: "rust"},
+		{Name: "rust/vos-sched-fp-bitmap", Language: "rust"},
+		{Name: "rust/vos-sched-rr", Language: "rust"},
 		{Name: "python/warrant-oracle", Language: "python"},
 		{Name: "rust/ct-compare", Language: "rust"},
 		{Name: "rust/test-bootstrap", Language: "rust"},
@@ -60,31 +65,38 @@ func TestWarrantGrammarInputsSelectOnlyTheirConsumer(t *testing.T) {
 		}
 		want := map[string]bool{"rust/warrant-grammar": true}
 		if input == "code/scripts/warrant_negctl.py" {
-			// The CRC oracle and TS mutant controller share this process supervisor.
+			// Warrant consumers, the TS mutant controller, and VOS implementations with
+			// BUILD sabotage suites share this process supervisor.
 			want["rust/board-vm-client"] = true
 			want["python/warrant-oracle"] = true
 			want["typescript/board-vm-client"] = true
+			want["rust/vos-pool-any"] = true
+			want["rust/vos-pool-bitmap"] = true
+			want["rust/vos-sched-any"] = true
+			want["rust/vos-sched-fp-bitmap"] = true
+			want["rust/vos-sched-rr"] = true
 		}
 		got, err := repositoryInputConsumersForChange([]string{input}, packages, "all")
 		wantConsumers := want
 		if input == "code/specs/VER04-warrant-language.md" {
-			wantConsumers = map[string]bool{}
-			for name := range want {
-				wantConsumers[name] = true
+			// VER04 is also a products render input; keep that expected consumer
+			// independent from the shared supervisor consumer set above.
+			wantConsumers = map[string]bool{
+				"rust/warrant-grammar": true,
+				"unknown/products":     true,
 			}
-			wantConsumers["unknown/products"] = true
 		}
 		if err != nil || !reflect.DeepEqual(got, wantConsumers) {
 			t.Fatalf("%s: got %v, err %v", input, got, err)
 		}
-		withoutSelectedConsumers := make([]discovery.Package, 0, len(packages)-len(want))
+		withoutWarrantReader := make([]discovery.Package, 0, len(packages)-1)
 		for _, pkg := range packages {
-			if !want[pkg.Name] {
-				withoutSelectedConsumers = append(withoutSelectedConsumers, pkg)
+			if pkg.Name != "rust/warrant-grammar" {
+				withoutWarrantReader = append(withoutWarrantReader, pkg)
 			}
 		}
-		if _, err := repositoryInputConsumersForChange([]string{input}, withoutSelectedConsumers, "all"); err == nil {
-			t.Fatal("missing Warrant consumer must fail closed")
+		if _, err := repositoryInputConsumersForChange([]string{input}, withoutWarrantReader, "all"); err == nil || !strings.Contains(err.Error(), `repository input consumer "rust/warrant-grammar"`) {
+			t.Fatalf("missing Warrant reader must fail closed even with every other peer present; got %v", err)
 		}
 		if got, err := repositoryInputConsumersForChange([]string{input}, packages, "go"); err != nil || len(got) != 0 {
 			t.Fatalf("language filtering: %v, %v", got, err)
@@ -599,6 +611,11 @@ func TestNegativeControlCheckerSelectsDeclaredConsumers(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "rust/board-vm-client", Language: "rust"},
 		{Name: "rust/warrant-grammar", Language: "rust"},
+		{Name: "rust/vos-pool-any", Language: "rust"},
+		{Name: "rust/vos-pool-bitmap", Language: "rust"},
+		{Name: "rust/vos-sched-any", Language: "rust"},
+		{Name: "rust/vos-sched-fp-bitmap", Language: "rust"},
+		{Name: "rust/vos-sched-rr", Language: "rust"},
 		{Name: "python/warrant-oracle", Language: "python"},
 		{Name: "rust/lzw", Language: "rust"},
 		{Name: "rust/wasm-leb128", Language: "rust"},
@@ -616,6 +633,11 @@ func TestNegativeControlCheckerSelectsDeclaredConsumers(t *testing.T) {
 			want["rust/board-vm-client"] = true
 			want["typescript/board-vm-client"] = true
 			want["python/warrant-oracle"] = true
+			want["rust/vos-pool-any"] = true
+			want["rust/vos-pool-bitmap"] = true
+			want["rust/vos-sched-any"] = true
+			want["rust/vos-sched-fp-bitmap"] = true
+			want["rust/vos-sched-rr"] = true
 		}
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("%s: got %v, err %v", input, got, err)

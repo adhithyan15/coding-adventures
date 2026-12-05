@@ -44,6 +44,8 @@ class ResetControlSourceTests(unittest.TestCase):
         self.assertIn('profile.get("test")', controller)
         self.assertIn('git_command(["show", f"{SOURCE_COMMIT}:{relative}"])', controller)
         self.assertIn('copy_committed_package(package_name, destination)', controller)
+        self.assertIn('code/fixtures/board-vm/protocol/v1/response-exchanges.tsv', controller)
+        self.assertIn('"retained_external_inputs": retained_external_inputs', controller)
         self.assertNotIn("from warrant_negctl import", controller)
         self.assertNotIn('"17 passed"', controller)
 
@@ -206,6 +208,18 @@ class ResetControlSourceTests(unittest.TestCase):
             variant = MODULE.write_reduced_workspace(
                 Path(temporary) / "baseline", "baseline", resolver, resolved, local, edges, features, None
             )
+            expected_fixture = MODULE.committed_file_bytes(MODULE.RESPONSE_EXCHANGE_FIXTURE)
+            fixture_copy = Path(variant["rust_root"]).parents[2] / MODULE.RESPONSE_EXCHANGE_FIXTURE
+            self.assertEqual(fixture_copy.read_bytes(), expected_fixture)
+            expected_external = [{
+                "path": MODULE.RESPONSE_EXCHANGE_FIXTURE,
+                "git_blob_oid": MODULE.hashlib.sha1(
+                    b"blob " + str(len(expected_fixture)).encode("ascii") + b"\0" + expected_fixture
+                ).hexdigest(),
+                "sha256": MODULE.sha256(expected_fixture),
+                "bytes": len(expected_fixture),
+            }]
+            self.assertEqual(variant["retained_external_inputs"], expected_external)
             config_copy = Path(variant["cargo_config_path"])
             self.assertEqual(config_copy.read_bytes(), (MODULE.RUST_SOURCE / ".cargo/config.toml").read_bytes())
             self.assertEqual(variant["copied_cargo_config_sha256"], projection["cargo_config_sha256"])
@@ -218,6 +232,9 @@ class ResetControlSourceTests(unittest.TestCase):
                 Path(temporary) / mutant["name"], mutant["name"], resolver, resolved, local, edges, features, mutant
             )
             MODULE.validate_variant_source_delta(variant, mutant_variant, mutant)
+            mutant_fixture_copy = Path(mutant_variant["rust_root"]).parents[2] / MODULE.RESPONSE_EXCHANGE_FIXTURE
+            self.assertEqual(mutant_fixture_copy.read_bytes(), expected_fixture)
+            self.assertEqual(mutant_variant["retained_external_inputs"], expected_external)
 
     def test_committed_lock_guard_rejects_semantically_equivalent_dependency_reorder(self):
         relative = "code/packages/rust/Cargo.lock"
