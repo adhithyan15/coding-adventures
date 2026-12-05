@@ -854,6 +854,14 @@ const (
 
 var repositoryInputConsumers = []repositoryInputConsumer{
 	{
+		name:     "unknown/products",
+		language: "unknown",
+		inputs:   "the docs sources, statistics, manifests and CLI spec files its render stage reads",
+		matches:  isProductsDocsInput,
+		paths:    productsDocsPaths,
+		globs:    productsDocsGlobs,
+	},
+	{
 		name:     "go/programs/microbenchmark-experiments",
 		language: "go",
 		inputs:   "the predeclared traversal and growth experiment plans",
