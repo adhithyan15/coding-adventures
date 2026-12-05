@@ -777,6 +777,133 @@ func TestCreateLockedRootPublishesThenReopensWritableDatabase(t *testing.T) {
 	}
 }
 
+func TestRetryLockedRootOwnsSessionAfterBorrowedRootClose(t *testing.T) {
+	requireLinuxLockProfile(t)
+	path := t.TempDir()
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, receipt, err := RetryLockedRoot(root, testLimits())
+	if err != nil || db.state == nil {
+		t.Fatalf("RetryLockedRoot=(%v,%+v,%v)", db.state, receipt, err)
+	}
+	if !receipt.Bootstrap.ReadyForOpen || !receipt.Bootstrap.CurrentPublished {
+		t.Fatalf("bootstrap receipt=%+v", receipt.Bootstrap)
+	}
+	if err := root.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Write([]storageleveldbwritebatch.Operation{{Kind: storageleveldbwritebatch.Put, Key: []byte("retained-key"), Value: []byte("retained-value")}}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := db.Get([]byte("retained-key"))
+	if err != nil || string(got.Point.Value) != "retained-value" || got.Point.Sequence != 1 {
+		t.Fatalf("Get=%+v err=%v", got, err)
+	}
+	contender, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease, err := storageleveldbdirectorylock.Acquire(contender)
+	if err == nil {
+		_ = lease.Close()
+		t.Fatal("RetryLockedRoot DB did not adopt returned assessment session")
+	}
+	if !errors.Is(err, storageleveldbdirectorylock.ErrBusy) {
+		t.Fatalf("contender error=%v, want ErrBusy", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	lease, err = storageleveldbdirectorylock.Acquire(contender)
+	if err != nil {
+		t.Fatalf("DB.Close did not release retained session: %v", err)
+	}
+	if err := lease.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := contender.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRetryLockedRootContentionPrecedesBootstrapEffects(t *testing.T) {
+	requireLinuxLockProfile(t)
+	path := t.TempDir()
+	ownerRoot, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, err := storageleveldbdirectorylock.Acquire(ownerRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	contenderRoot, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, receipt, err := RetryLockedRoot(contenderRoot, testLimits())
+	if db.state != nil || receipt.Bootstrap.Projection != 0 || receipt.Bootstrap.CompletedActions != 0 || !errors.Is(err, storageleveldbdirectorylock.ErrBusy) {
+		t.Fatalf("contended retry=(%v,%+v,%v)", db.state, receipt, err)
+	}
+	for _, name := range []string{"CURRENT", "MANIFEST-000001", "000002.log", "000001.dbtmp"} {
+		if _, err := os.Lstat(filepath.Join(path, name)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("contention created %s: %v", name, err)
+		}
+	}
+	if err := contenderRoot.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := owner.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := ownerRoot.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRetryLockedRootWALRefusalKeepsBootstrapReceiptAndReleasesSession(t *testing.T) {
+	requireLinuxLockProfile(t)
+	path := t.TempDir()
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	limits := testLimits()
+	limits.WAL.MaxOperations = -1
+	db, receipt, err := RetryLockedRoot(root, limits)
+	if db.state != nil || err != storageleveldbwritebatch.ErrInvalidOperationLimit {
+		t.Fatalf("invalid WAL retry=(%v,%+v,%v)", db.state, receipt, err)
+	}
+	if !receipt.Bootstrap.ReadyForOpen || !receipt.Bootstrap.CurrentPublished {
+		t.Fatalf("completed bootstrap receipt was lost: %+v", receipt)
+	}
+	lease, err := storageleveldbdirectorylock.Acquire(root)
+	if err != nil {
+		t.Fatalf("post-recovery refusal leaked retained session: %v", err)
+	}
+	if err := lease.Close(); err != nil {
+		t.Fatal(err)
+	}
+	recovered, _, err := OpenLockedRoot(root, testLimits())
+	if err != nil {
+		t.Fatalf("normal open after scoped refusal: %v", err)
+	}
+	if err := recovered.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := root.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRetryLockedRootNilRootUsesDirectoryLockSentinel(t *testing.T) {
+	if _, _, err := RetryLockedRoot(nil, testLimits()); err != storageleveldbdirectorylock.ErrNilRoot {
+		t.Fatalf("nil root error=%v", err)
+	}
+}
+
 func TestCreateLockedRootRefusesExistingNameAndReleasesLease(t *testing.T) {
 	requireLinuxLockProfile(t)
 	path := t.TempDir()

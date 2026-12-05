@@ -19,6 +19,13 @@ owners that honor LOCK, creation also requires the directory to contain no
 entries other than LOCK; it refuses orphan WALs, old tables, and unrelated
 names before creating bootstrap files.
 
+`RetryLockedRoot` resumes an admitted initial bootstrap projection under the
+same LOCK lease, then opens the writable DB and transfers that retained
+assessment session into DB ownership. Its `RetryReceipt` keeps both the
+bootstrap action report and any later WAL recovery receipt, including a WAL
+limit refusal after successful publication. `DB.Close` closes the WAL and
+tables before releasing either kind of retained lock owner.
+
 The caller must provide exclusive ownership of the existing database directory
 for the lifetime of the DB, including coordination with any same-process or
 external engine. For the locked profile, keep the conventional `LOCK` entry

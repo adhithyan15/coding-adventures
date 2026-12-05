@@ -34,8 +34,8 @@ mutations = [
     },
     {
         "name": "close-releases-lease-after-wal-error",
-        "old": "if err := state.directoryLease.Close(); state.closeErr == nil {\n\t\t\tstate.closeErr = err\n\t\t}",
-        "new": "if false { state.closeErr = nil }",
+        "old": "if state.directoryLease != nil {",
+        "new": "if false {",
         "test": "^TestCloseReleasesDirectoryLeaseAfterWALCloseError$",
         "witness": "lease retained after WAL close refusal:",
     },

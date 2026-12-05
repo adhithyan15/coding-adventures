@@ -5,6 +5,7 @@ package storageleveldbreadwrite
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"sync"
@@ -12,6 +13,7 @@ import (
 	storageleveldbbootstraplinuxdirectory "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-linux-directory"
 	storageleveldbbootstrapplan "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-plan"
 	storageleveldbbootstrappublish "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-publish"
+	storageleveldbbootstrapretryexecute "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-retry-execute"
 	storageleveldbdirectorylock "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-directory-lock"
 	storageleveldbdirectoryrecovery "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-directory-recovery"
 	storageleveldblivetableset "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-live-table-set"
@@ -48,7 +50,7 @@ type state struct {
 	closed         bool
 	closeOnce      sync.Once
 	closeErr       error
-	directoryLease storageleveldbdirectorylock.Lease
+	directoryLease io.Closer
 	tables         storageleveldblivetableset.Set
 	wal            storageleveldbwritablewalrecovery.Recovered
 	older          storageleveldbdirectoryrecovery.Recovered
@@ -133,6 +135,13 @@ func OpenLockedRoot(root *os.Root, limits storageleveldbdirectoryrecovery.Limits
 // Recovery is zero when creation fails before OpenRoot succeeds.
 type CreateReceipt struct {
 	Bootstrap storageleveldbbootstrappublish.Receipt
+	Recovery  storageleveldbwaltailrestore.Receipt
+}
+
+// RetryReceipt keeps the bootstrap action report and any subsequent writable
+// WAL recovery receipt, including when the later open refuses.
+type RetryReceipt struct {
+	Bootstrap storageleveldbbootstrapretryexecute.Receipt
 	Recovery  storageleveldbwaltailrestore.Receipt
 }
 
@@ -259,8 +268,10 @@ func (db DB) Close() error {
 		if err := state.tables.Close(); state.closeErr == nil {
 			state.closeErr = err
 		}
-		if err := state.directoryLease.Close(); state.closeErr == nil {
-			state.closeErr = err
+		if state.directoryLease != nil {
+			if err := state.directoryLease.Close(); state.closeErr == nil {
+				state.closeErr = err
+			}
 		}
 	})
 	return state.closeErr

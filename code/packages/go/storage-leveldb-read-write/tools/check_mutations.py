@@ -56,10 +56,28 @@ mutations = [
         "test": "^TestCreateLockedRootRefusesExistingNameAndReleasesLease$",
         "witness": "failed create leaked LOCK",
     },
+    {
+        "name": "retry-releases-lock-before-return",
+        "file": "read_write_retry_linux.go",
+        "old": "db.state.directoryLease = session\n\tif closeErr := owned.Close(); closeErr != nil {",
+        "new": "db.state.directoryLease = session\n\t_ = session.Close()\n\tif closeErr := owned.Close(); closeErr != nil {",
+        "count": 1,
+        "test": "^TestRetryLockedRootOwnsSessionAfterBorrowedRootClose$",
+        "witness": "RetryLockedRoot DB did not adopt returned assessment session",
+    },
+    {
+        "name": "retry-session-adopted-by-db-owner",
+        "file": "read_write_retry_linux.go",
+        "old": "db.state.directoryLease = session\n\tif closeErr := owned.Close(); closeErr != nil {",
+        "new": "db.state.directoryLease = nil\n\tif closeErr := owned.Close(); closeErr != nil {",
+        "count": 1,
+        "test": "^TestRetryLockedRootOwnsSessionAfterBorrowedRootClose$",
+        "witness": "DB.Close did not release retained session:",
+    },
 ]
 
 for mutation in mutations:
-    source = package / mutation["file"]
+    source = package / mutation.get("file", "read_write.go")
     text = source.read_text()
     if text.count(mutation["old"]) != mutation["count"]:
         raise SystemExit(f"{mutation['name']}: source anchor count changed")

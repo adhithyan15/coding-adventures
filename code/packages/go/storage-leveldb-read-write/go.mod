@@ -3,6 +3,8 @@ module github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb
 go 1.26
 
 require (
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-linux-retry v0.0.0-00010101000000-000000000000
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-retry-execute v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-directory-recovery v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-held-version-recovery v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-live-table-set v0.0.0
@@ -22,6 +24,12 @@ require (
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-sst-restart-block v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-sst-table-footer v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-sst-table-index v0.0.0
+)
+
+require (
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-assess v0.0.0 // indirect
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-linux-assess v0.0.0 // indirect
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-retry-plan v0.0.0 // indirect
 )
 
 require (
@@ -242,3 +250,13 @@ replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveld
 replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-linux-directory => ../storage-leveldb-bootstrap-linux-directory
 
 replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-plan => ../storage-leveldb-bootstrap-plan
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-linux-retry => ../storage-leveldb-bootstrap-linux-retry
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-linux-assess => ../storage-leveldb-bootstrap-linux-assess
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-retry-execute => ../storage-leveldb-bootstrap-retry-execute
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-assess => ../storage-leveldb-bootstrap-assess
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-retry-plan => ../storage-leveldb-bootstrap-retry-plan
