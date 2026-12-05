@@ -55,3 +55,24 @@ mutation(
     "TestDecodePreservesFullSequenceAndOrderedDetachedOperations",
     "result aliases input",
 )
+mutation(
+    "encoder-count-limit-precedes-operation-kind",
+    "if count > uint64(maxOperations) || count > uint64(^uint32(0)) {",
+    "if false || count > uint64(^uint32(0)) {",
+    "TestEncodeAdmissionAndFieldRefusalOrder",
+    "count_limit_before_kind",
+)
+mutation(
+    "encoder-rejects-nonempty-delete-value",
+    "if operation.Kind == Delete && len(operation.Value) != 0 {",
+    "if false {",
+    "TestEncodeAdmissionAndFieldRefusalOrder",
+    "delete_nonempty_value",
+)
+mutation(
+    "encoder-preflights-before-result-allocation",
+    "totalBytes := headerBytes",
+    "totalBytes := headerBytes\n\tbatch.Operations[0].Value = make([]byte, 1<<20)",
+    "TestEncodeLateRefusalDoesNotAllocatePartialWire",
+    "late preflight refusal allocated",
+)
