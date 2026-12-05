@@ -8,7 +8,8 @@ publishing a new minimal database under the kernel LOCK lease. The package
 does not rotate logs, compact tables, or replace existing names.
 
 `Get`, `Write`, and `LastSequence` share lifecycle admission; `Close` waits for
-them and closes the active WAL, tables, then optional directory lease. Copies
+those calls and any registered flush before closing WALs, tables, the selected
+MANIFEST descriptor and retained directory resources, then the optional lease. Copies
 share ownership. `OpenRoot` binds discovery and the writable opener to one
 borrowed `os.Root` without acquiring a kernel lock. `OpenLockedRoot` opts into
 the kernel-backed `LOCK` lease before discovery and retains it until `Close`.
@@ -30,7 +31,7 @@ The caller must provide exclusive ownership of the existing database directory
 for the lifetime of the DB, including coordination with any same-process or
 external engine. For the locked profile, keep the conventional `LOCK` entry
 stable while the lease is held: the kernel lock belongs to its opened file
-identity. Comparator and limits are fixed; there is no compaction or rotation.
+identity. Comparator and open limits are fixed; compaction remains separate.
 
 ## WAL rotation
 
@@ -43,7 +44,27 @@ A successful call creates and syncs the next canonical WAL, restores a writer
 on that same descriptor, and only then installs it as active. The old writer
 remains as one immutable read layer so existing values and tombstones stay
 visible. This slice does not publish an SST or a manifest edit, so another
-rotation is refused until a later compaction step drains that immutable layer.
+rotation is refused until a later flush drains that immutable layer.
 The file-number cursor is seeded from the manifest counter and every numeric
 basename in the one admitted directory listing; exhausted numbering does not
 prevent ordinary Open or Write calls, but rotation reports the refusal.
+
+## WAL flush
+
+`Flush` is available only to locked-root owners and requires one pending WAL
+from `RotateWAL`. `FlushLimits` bounds the assembled table. The owner freezes
+the pending WAL together with every older recovered WAL, including empty
+physical log identities, then builds the table while active WAL reads and writes
+continue. A nonempty flush publishes a new canonical `.ldb` with exclusive
+creation, exact positioned writes, file sync, close, and directory sync. It
+then verifies and holds that exact table file before appending the VersionEdit
+to the selected MANIFEST. The held table is installed into point reads only
+after MANIFEST sync is acknowledged. Empty sealed input commits the WAL and
+sequence metadata without creating an SST. The receipt separates assembly
+counts, table publication progress, MANIFEST append progress, and in-memory
+installation; it does not return table bytes.
+
+An uncertain MANIFEST write or sync keeps the old in-memory view and pending
+WAL, marks further flushes as requiring reopen, and leaves the completed SST in
+place. Cold recovery decides whether the new edit was durable. Unlocked `Open`
+and `OpenRoot` owners return `ErrFlushUnavailable`.

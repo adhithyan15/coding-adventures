@@ -15,3 +15,7 @@
 
 - Add locked-owner WAL rotation that durably prepares and attaches a successor
   before switching the active writer, preserving one pending old WAL for reads.
+
+- Add locked `DB.Flush` to merge the pending and recovered WAL runs into a
+  bounded SST, append its checked MANIFEST edit, and install the held table
+  only after durable acknowledgement.

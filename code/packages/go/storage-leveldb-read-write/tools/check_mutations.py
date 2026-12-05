@@ -59,8 +59,8 @@ mutations = [
     {
         "name": "retry-releases-lock-before-return",
         "file": "read_write_retry_linux.go",
-        "old": "db.state.directoryLease = session\n\tdb.state.rotationDir = rotationDir\n\tdb.state.rotationErr = rotationErr\n\tif closeErr := owned.Close(); closeErr != nil {",
-        "new": "db.state.directoryLease = session\n\tdb.state.rotationDir = rotationDir\n\tdb.state.rotationErr = rotationErr\n\t_ = session.Close()\n\tif closeErr := owned.Close(); closeErr != nil {",
+        "old": "if closeErr := owned.Close(); closeErr != nil {",
+        "new": "_ = session.Close()\n\tif closeErr := owned.Close(); closeErr != nil {",
         "count": 1,
         "test": "^TestRetryLockedRootOwnsSessionAfterBorrowedRootClose$",
         "witness": "RetryLockedRoot DB did not adopt returned assessment session",
@@ -68,12 +68,13 @@ mutations = [
     {
         "name": "retry-session-adopted-by-db-owner",
         "file": "read_write_retry_linux.go",
-        "old": "db.state.directoryLease = session\n\tdb.state.rotationDir = rotationDir\n\tdb.state.rotationErr = rotationErr\n\tif closeErr := owned.Close(); closeErr != nil {",
-        "new": "db.state.directoryLease = nil\n\tdb.state.rotationDir = rotationDir\n\tdb.state.rotationErr = rotationErr\n\tif closeErr := owned.Close(); closeErr != nil {",
+        "old": "db.state.directoryLease = session",
+        "new": "db.state.directoryLease = nil",
         "count": 1,
         "test": "^TestRetryLockedRootOwnsSessionAfterBorrowedRootClose$",
         "witness": "DB.Close did not release retained session:",
     },
+
 ]
 
 mutations.extend([

@@ -18,15 +18,15 @@
     {
       "category": "fs",
       "action": "write",
-      "target": "caller-provided existing selected LevelDB WAL file, newly created bootstrap files, and one canonical successor WAL under the retained locked directory",
-      "justification": "OpenRoot repairs and appends to the selected newest WAL; CreateLockedRoot writes new bootstrap files, while RetryLockedRoot writes exact canonical suffixes and syncs files and directory metadata. RotateWAL exclusively creates and syncs a new canonical WAL file and syncs its containing directory before installing its writer."
+      "target": "caller-provided existing selected LevelDB WAL and MANIFEST files, new bootstrap files, and canonical successor WAL and level-zero table files under the retained locked directory",
+      "justification": "OpenRoot repairs and appends to the selected newest WAL; CreateLockedRoot writes new bootstrap files, while RetryLockedRoot writes exact canonical suffixes and syncs files and directory metadata. RotateWAL exclusively creates and syncs a new canonical WAL file and syncs its containing directory before installing its writer. Flush appends the checked VersionEdit to the selected MANIFEST and writes/syncs one exclusively created canonical level-zero table plus its directory entry."
     },
     {
       "category": "fs",
       "action": "create",
-      "target": "conventional LOCK entry, initial MANIFEST-000001, 000002.log, 000001.dbtmp, CURRENT names, and one canonical successor WAL basename under the retained locked directory",
-      "justification": "OpenLockedRoot and RetryLockedRoot may create LOCK; CreateLockedRoot exclusively creates the initial manifest, WAL, and staging file, while RetryLockedRoot creates only canonical missing entries and publishes CURRENT only when absent. RotateWAL exclusively creates only the next canonical numbered WAL through the retained locked directory adapter."
+      "target": "conventional LOCK entry, initial MANIFEST-000001, 000002.log, 000001.dbtmp, CURRENT names, and one canonical successor WAL or level-zero .ldb basename under the retained locked directory",
+      "justification": "OpenLockedRoot and RetryLockedRoot may create LOCK; CreateLockedRoot exclusively creates the initial manifest, WAL, and staging file, while RetryLockedRoot creates only canonical missing entries and publishes CURRENT only when absent. RotateWAL exclusively creates only the next canonical numbered WAL through the retained locked directory adapter. Flush exclusively creates a canonical numbered level-zero .ldb file and never overwrites an existing destination."
     }
   ],
-  "justification": "The package lists and reads the caller-provided directory, writes the selected newest WAL and new bootstrap or successor WAL files, and creates only conventional LOCK, initial bootstrap names, and one canonical successor WAL without overwriting existing destinations or adopting unrelated existing files."
+  "justification": "The package lists and reads the caller-provided directory, repairs or appends to selected WAL and MANIFEST files, writes new bootstrap, successor WAL, and level-zero table files, and creates only conventional LOCK and canonical database names without overwriting existing destinations or adopting unrelated existing files."
 }
