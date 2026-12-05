@@ -27,6 +27,14 @@ on:
       # which meant a pull request editing the script that compiles every book
       # never ran it — the books gate went green on the strength of nothing.
       - "code/scripts/check-book-compile.sh"
+      - "code/scripts/book_native_sandbox.py"
+      - "code/scripts/book_svg_policy.py"
+      - "code/scripts/check_books_action_pins.py"
+      - "code/scripts/config/books-action-pins.json"
+      - "code/scripts/tests/test_books_action_pins.py"
+      - "code/scripts/tests/test_book_svg_policy.py"
+      - "code/scripts/tests/test_book_native_sandbox.py"
+      - "code/scripts/tests/verify-book-native-isolation.py"
       - "code/scripts/check_book_tree_hygiene.py"
       - "code/scripts/latexmk-safe.rc"
       - "code/scripts/tests/test_build_human_language_book_catalog.py"
@@ -71,7 +79,7 @@ jobs:
       # credentials that persist-credentials: false removes. If this job ever
       # starts reading file contents, drop the filter and sparse-checkout.
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -286,6 +294,14 @@ jobs:
             code/scripts/check_human_language_book_publication.py \
             code/scripts/scan_latex_log_warnings.py \
             code/scripts/check-book-compile.sh \
+            code/scripts/book_native_sandbox.py \
+            code/scripts/book_svg_policy.py \
+            code/scripts/check_books_action_pins.py \
+            code/scripts/config/books-action-pins.json \
+            code/scripts/tests/test_books_action_pins.py \
+            code/scripts/tests/test_book_svg_policy.py \
+            code/scripts/tests/test_book_native_sandbox.py \
+            code/scripts/tests/verify-book-native-isolation.py \
             code/scripts/check_book_tree_hygiene.py \
             code/scripts/latexmk-safe.rc \
             code/scripts/tests/test_build_human_language_book_catalog.py \
@@ -329,11 +345,11 @@ jobs:
         os: [ubuntu-latest, macos-latest]
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.13.17'
       - name: Test with the system Bash
@@ -352,11 +368,11 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.13.17'
       - name: Test Windows junction and handle-relative shard safety
@@ -386,7 +402,7 @@ jobs:
       contents: read
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           # Do not leave a usable credential in `.git/config` for the steps
           # below to find. Nothing in this job talks to the API or pushes.
@@ -423,8 +439,14 @@ jobs:
           python3 code/scripts/check_book_tree_hygiene.py \
             --book-root code/learning/human-languages
 
+      - name: Verify reviewed Books action identities
+        run: |
+          set -euo pipefail
+          python3 code/scripts/tests/test_books_action_pins.py
+          python3 code/scripts/check_books_action_pins.py
+
       - name: Set up Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "22.23.5"
 
@@ -600,7 +622,7 @@ jobs:
         id: tex-debs
         timeout-minutes: 5
         continue-on-error: true
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/tex-debs
           key: ${{ steps.tex-debs-key.outputs.key }}
@@ -631,9 +653,11 @@ jobs:
           APT_INSTALL_TIMEOUT: "270"
         run: |
           setup_started_at=$(date +%s)
+          # Keep bidi.sty in the same distro-managed TeX installation. A newer
+          # CTAN bidi can require array/LaTeX macros absent from this TeX base.
           APT_DEB_CACHE="$HOME/.cache/tex-debs" \
             bash code/scripts/ci/apt-install.sh --no-install-recommends \
-            fontconfig latexmk lmodern poppler-utils texlive-fonts-recommended \
+            bubblewrap fontconfig latexmk lmodern poppler-utils texlive-fonts-recommended \
             librsvg2-bin texlive-lang-arabic texlive-xetex
 
           # An image that deletes archives after install leaves nothing to keep,
@@ -655,17 +679,26 @@ jobs:
         if: >-
           steps.tex-debs.outputs.cache-hit != 'true' &&
           steps.tex-install.outputs.cacheable == 'true'
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/tex-debs
           key: ${{ steps.tex-debs-key.outputs.key }}
 
-      - name: Verify focused TeX toolchain
+      - name: Verify focused TeX toolchain and bidi package
         run: |
           set -euo pipefail
 
-          for executable in xelatex latexmk kpsewhich fc-match rsvg-convert pdftotext; do
+          for executable in bwrap xelatex latexmk kpsewhich fc-match rsvg-convert pdftotext; do
             command -v "$executable"
+          done
+
+          for package in texlive-latex-base texlive-lang-arabic texlive-xetex; do
+            package_status=$(dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null) || package_status=missing
+            if [ "$package_status" != installed ]; then
+              echo "::error::Required TeX package $package is not installed ($package_status)."
+              exit 1
+            fi
+            dpkg-query -W -f='${binary:Package} ${Version}\n' "$package"
           done
 
           for tex_asset in \
@@ -674,8 +707,17 @@ jobs:
             hyperref.sty titlesec.sty polyglossia.sty bidi.sty pzdr.tfm; do
             asset_path=$(kpsewhich "$tex_asset")
             test -n "$asset_path"
+            test -f "$asset_path"
+            test -r "$asset_path"
             echo "$tex_asset -> $asset_path"
           done
+
+          bidi_path=$(kpsewhich bidi.sty)
+          bidi_owner=$(dpkg-query -S "$bidi_path" 2>/dev/null) || bidi_owner=unmanaged
+          case "$bidi_owner" in
+            texlive-lang-arabic:*) ;;
+            *) echo "::error::bidi.sty must resolve to the installed texlive-lang-arabic package: $bidi_path"; exit 1 ;;
+          esac
 
           latin_modern_path=$(fc-match -f '%{file}\n' 'Latin Modern Roman' | head -n 1)
           test -f "$latin_modern_path"
@@ -711,8 +753,15 @@ jobs:
 
       # A readable sentinel must reach the permissive control PDF and be refused
       # by the real driver. An exit status alone cannot prove openin policy.
-      - name: Verify native TeX read policy and layout
+      - name: Verify native TeX read policy and bidi layout
         run: python3 code/scripts/tests/verify-book-tex-read-policy.py
+
+      - name: Verify native Books filesystem isolation
+        run: |
+          set -euo pipefail
+          python3 code/scripts/tests/test_book_native_sandbox.py
+          python3 code/scripts/tests/test_book_svg_policy.py
+          python3 code/scripts/tests/verify-book-native-isolation.py
 
       # Re-run the book-tree hygiene lint immediately before the compile, as well
       # as at the top of the job.
@@ -915,7 +964,7 @@ jobs:
           test -n "$(find dist/human-languages/books -maxdepth 1 -name '*.pdf' -print -quit)"
 
       - name: Upload complete publication bundle
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: human-language-books
           path: dist/human-languages/books
@@ -945,13 +994,13 @@ jobs:
       name: ${{ steps.check.outputs.name }}
     steps:
       - name: Checkout read-only preflight code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
           sparse-checkout: code/scripts
 
       - name: Download the publication bundle
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: human-language-books
           path: dist/human-languages/books
@@ -990,7 +1039,7 @@ jobs:
       queue: max
     steps:
       - name: Download the publication bundle
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: human-language-books
           path: dist/human-languages/books
