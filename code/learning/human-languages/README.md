@@ -302,11 +302,59 @@ Live, latexmk and `pdftotext` to observe permissive sentinel disclosure versus
 the driver's refusal of absolute, parent and dotfile reads. The same native
 suite checks contents numbers and bilingual table layout after bidi's deferred
 package adaptations, including wrapped contents titles, with the warning
-baseline unchanged. This is a TeX Live
-policy, not a MiKTeX or filesystem-sandbox guarantee. The
+baseline unchanged. Ubuntu CI installs `texlive-lang-arabic` with the other
+TeX packages, verifies installed status and records package versions, then
+requires `bidi.sty` to resolve to that package. Use a compatible distribution
+package locally too: a newer upstream bidi can require macros missing from
+an older LaTeX base. The real bilingual fixture checks compatibility beyond
+the file lookup. These filename settings are TeX Live policies. On Linux,
+the driver additionally requires Bubblewrap and working user namespaces: SVG
+conversion and the complete native PDF process tree run with no checkout/home
+mount, no host network, a cleared environment, read-only public resources and
+a private writable book copy. Native tools receive empty standard input,
+including when the caller redirects a private file into the driver. Only
+validated generated `book.pdf` and `book.log` are streamed back in bounded
+chunks for the existing manifest consumers, without retaining whole native
+artifacts in host memory. Missing isolation
+fails closed; the driver never retries native tools on the host. Non-Linux
+runs explicitly report that this Linux boundary is unavailable.
+
+Install `bubblewrap` alongside the TeX toolchain, then run
+`python3 code/scripts/tests/verify-book-native-isolation.py` to exercise the
+invisible PDF-stream disclosure control, native file/environment/network
+refusals, ordinary compilation, SVG geometry and child termination on timeout.
+The timeout probe waits for a real descendant to start and releases its output
+only after timeout handling returns. Live-child and omitted-cleanup controls
+verify that the probe detects survival even when the host waiter is delayed;
+the production execution budgets remain 120 seconds per figure and 900 per
+compile. Bubblewrap keeps its trusted PID-1 reaper. A separate isolated Python
+supervisor owns each invocation, handles caller cancellation, and kills/reaps
+remaining children before reporting success. This prevents native code from
+bypassing lifetime control by clearing its own parent-death signal and avoids
+adopted zombies on minimal hosts. Missing or incomplete supervisor results fail
+closed; the importing caller's subreaper state stays unchanged.
+These checks require actual native tools; the separate unit suite is
+`python3 code/scripts/tests/test_book_native_sandbox.py`. See the
+[native isolation contract](../../specs/book-native-isolation.md). The
+[static SVG contract](../../specs/book-static-svg-inputs.md) separately limits
+every renderer to UTF-8 local drawing primitives, numeric paths/transforms,
+literal colors and plain text. The shared driver rejects external resources,
+foreign XML, entities, styles and scripts before conversion. Python 3 is
+required for this check on every platform. To validate the current figures
+and the actual converter dispatch, run
+`python3 code/scripts/tests/test_book_svg_policy.py`. The
 [Books completion queue](../../specs/human-language-books-backlog.md) and
 [security queue](../../specs/human-language-books-security-backlog.md) record
 the remaining acceptance and dependencies.
+
+The Books workflow's 15 external action invocations use nine recorded immutable
+identities. Run `python3 code/scripts/check_books_action_pins.py` and
+`python3 code/scripts/tests/test_books_action_pins.py` offline before changing
+them. Deliberate updates must resolve the intended tag, peel annotated tags,
+review the runtime metadata, and update the workflow's SHA/version comment and
+`code/scripts/config/books-action-pins.json` provenance together. The guard
+rejects unsupported YAML action syntax rather than claiming to parse arbitrary
+YAML. See the [action identity contract](../../specs/book-action-identities.md).
 
 The data package recognizes a book from its authored `frontmatter.tex`,
 `backmatter.tex`, and `book/chapters/ch*.tex`, then exposes the projected
