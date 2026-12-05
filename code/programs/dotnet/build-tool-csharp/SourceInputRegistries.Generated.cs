@@ -1115,7 +1115,6 @@ internal static class SourceInputRegistryProjection
       "applies_to": {
         "exact_roots": [
           "code/packages/python/assembler",
-          "code/packages/python/blas-library",
           "code/packages/python/bytecode-compiler",
           "code/packages/python/ca-capability-analyzer",
           "code/packages/python/clock",
