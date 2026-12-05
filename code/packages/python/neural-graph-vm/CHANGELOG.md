@@ -8,4 +8,4 @@
 
 ### Fixed
 
-- Declare test-bootstrap as a direct build dependency and include its source path when rerunning the multi-directed-graph and neural-network suites.
+- Declare test-bootstrap as a direct build dependency and invoke the migrated TAP suites for multi-directed-graph and neural-network with their required source paths.

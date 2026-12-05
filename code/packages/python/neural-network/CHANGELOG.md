@@ -8,4 +8,4 @@
 
 ### Fixed
 
-- Declare test-bootstrap as a direct build dependency and include its source path when rerunning the multi-directed-graph suite.
+- Declare test-bootstrap as a direct build dependency and invoke the migrated multi-directed-graph TAP suite with its required source path.
