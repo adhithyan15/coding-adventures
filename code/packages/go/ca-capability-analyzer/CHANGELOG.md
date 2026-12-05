@@ -25,6 +25,10 @@
   candidate paths, argument fields, byte strings, and comparison results when
   its existing binding or candidate-order assertion fails. Its checks remain
   unchanged.
+- The Windows build-front test now derives its candidate, binding, log, and
+  broken-first paths from the native long spelling of one owned temp directory.
+  This preserves exact path comparisons when `t.TempDir()` returned an 8.3
+  alias and the Windows PATH resolver reports the long spelling.
 
 - D21's nondeterminism categories (VER00 §6.3). Manifests accept the
   25-pair taxonomy (`rand:read`, `thread:spawn`, `thread:message`,

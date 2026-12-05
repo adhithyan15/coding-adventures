@@ -174,7 +174,8 @@ func TestWindowsFrontFailsWithoutCandidateAndUsesOnlyFirstCandidate(t *testing.T
 	}
 	systemPath := filepath.Join(systemRoot, "System32")
 	frontPath := systemPath + string(os.PathListSeparator) + filepath.Dir(powershell)
-	logPath := filepath.Join(t.TempDir(), "front.log")
+	tempRoot := windowsLongTempPath(t, t.TempDir())
+	logPath := filepath.Join(tempRoot, "front.log")
 	front := windowsBuildFront(t)
 	output, err := runWindowsFront(cmdExe, front, frontPath, logPath)
 	if err == nil || exitCode(err) != 1 {
@@ -183,7 +184,7 @@ func TestWindowsFrontFailsWithoutCandidateAndUsesOnlyFirstCandidate(t *testing.T
 	if _, err := os.Stat(logPath); !os.IsNotExist(err) {
 		t.Fatalf("empty Go discovery unexpectedly launched a candidate: %v", err)
 	}
-	firstDir, secondDir := filepath.Join(t.TempDir(), "first"), filepath.Join(t.TempDir(), "second")
+	firstDir, secondDir := filepath.Join(tempRoot, "first"), filepath.Join(tempRoot, "second")
 	if err := os.Mkdir(firstDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -230,7 +231,7 @@ func TestWindowsFrontFailsWithoutCandidateAndUsesOnlyFirstCandidate(t *testing.T
 			log, []byte(log), lines, len(lines), expected, []byte(expected), observed, []byte(observed), len(fields), fields, first, second,
 			firstCandidateMatches, bindingMatches, firstCandidateCleanMatches, bindingCleanMatches, containsSecond)
 	}
-	brokenDir := filepath.Join(t.TempDir(), "broken")
+	brokenDir := filepath.Join(tempRoot, "broken")
 	if err := os.Mkdir(brokenDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -247,6 +248,45 @@ func TestWindowsFrontFailsWithoutCandidateAndUsesOnlyFirstCandidate(t *testing.T
 	if _, err := os.Stat(logPath); !os.IsNotExist(err) {
 		t.Fatalf("front invoked a later candidate after first launch failure: %v", err)
 	}
+}
+
+// windowsLongTempPath uses the filesystem's long spelling for an owned temp
+// directory. The Windows front resolves a PATH candidate to this spelling, so
+// the test's expected argv0 and explicit binding must use the same spelling.
+func windowsLongTempPath(t *testing.T, path string) string {
+	t.Helper()
+	abs, err := filepath.Abs(path)
+	if err != nil || !filepath.IsAbs(abs) || filepath.VolumeName(abs) == "" {
+		t.Fatalf("temporary fixture root is not an absolute DOS path: %q (%v)", abs, err)
+	}
+	if err := rejectReparseChain(abs); err != nil {
+		t.Fatalf("temporary fixture root has a reparse component: %q (%v)", abs, err)
+	}
+	original, err := os.Stat(abs)
+	if err != nil || !original.IsDir() {
+		t.Fatalf("temporary fixture root is not an existing directory: %q (%v)", abs, err)
+	}
+	input, err := syscall.UTF16PtrFromString(abs)
+	if err != nil {
+		t.Fatalf("encode temporary fixture root: %v", err)
+	}
+	buffer := make([]uint16, 32768)
+	n, err := syscall.GetLongPathName(input, &buffer[0], uint32(len(buffer)))
+	if err != nil || n == 0 || n >= uint32(len(buffer)) {
+		t.Fatalf("query temporary fixture long path: length=%d error=%v", n, err)
+	}
+	longPath := syscall.UTF16ToString(buffer[:n])
+	if !filepath.IsAbs(longPath) || filepath.VolumeName(longPath) == "" || strings.HasPrefix(longPath, `\\?\`) {
+		t.Fatalf("filesystem returned a non-ordinary DOS long path: %q", longPath)
+	}
+	longInfo, err := os.Stat(longPath)
+	if err != nil || !longInfo.IsDir() || !os.SameFile(original, longInfo) {
+		t.Fatalf("long path does not name the original temp directory: original=%q long=%q error=%v", abs, longPath, err)
+	}
+	if err := rejectReparseChain(longPath); err != nil {
+		t.Fatalf("temporary fixture long path has a reparse component: %q (%v)", longPath, err)
+	}
+	return longPath
 }
 
 func windowsBuildFront(t *testing.T) string {
