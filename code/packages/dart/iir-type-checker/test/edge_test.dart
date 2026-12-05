@@ -40,6 +40,14 @@ void main() {
       expect(const Partial(0.124).toString(), equals('Partial(12%)'));
     });
 
+    test('fromFraction NaN yields Partial NaN like the reference', () {
+      // Caught by the typing-spectrum differential: float ops never
+      // throw in Rust, but `.floor()` does on NaN in Dart.
+      final t = TypingTier.fromFraction(double.nan);
+      expect(t, isA<Partial>());
+      expect((t as Partial).fraction.isNaN, isTrue);
+    });
+
     test('partial display formats specials, huge, and negatives', () {
       expect(Partial(double.nan).toString(), equals('Partial(NaN%)'));
       expect(Partial(double.infinity).toString(), equals('Partial(inf%)'));

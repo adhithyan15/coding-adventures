@@ -33,6 +33,12 @@ sealed class TypingTier {
     if (fraction >= 1.0) {
       return const FullyTyped();
     }
+    // NaN fails both comparisons above; the reference then rounds it
+    // to Partial(NaN) (float ops never throw), so do the same —
+    // `.floor()` would throw on NaN.
+    if (fraction.isNaN) {
+      return const Partial(double.nan);
+    }
     final rounded = ((fraction * 100.0) + 0.5).floor() / 100.0;
     return Partial(rounded);
   }
