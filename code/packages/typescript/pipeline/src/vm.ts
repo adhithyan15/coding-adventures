@@ -266,7 +266,7 @@ export class VirtualMachine {
       }
 
       default: {
-        const opName = OpCodeName[instr.opcode] ?? `0x${instr.opcode.toString(16)}`;
+        const opName = OpCodeName[instr.opcode] ?? `0x${Number(instr.opcode).toString(16)}`;
         throw new Error(`Unknown opcode: ${opName}`);
       }
     }

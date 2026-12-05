@@ -1,13 +1,13 @@
 {
   "name": "@coding-adventures/pdf417",
   "version": "0.1.0",
-  "description": "PDF417 stacked linear barcode encoder — ISO/IEC 15438:2015 compliant, produces scannable PDF417 symbols",
+  "description": "PDF417 stacked linear barcode encoder \u2014 ISO/IEC 15438:2015 compliant, produces scannable PDF417 symbols",
   "type": "module",
   "main": "src/index.ts",
   "scripts": {
-    "build": "tsc",
-    "test": "vitest run",
-    "test:coverage": "vitest run --coverage"
+    "build": "node node_modules/typescript/bin/tsc",
+    "test": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-lines=90 tests/*.test.ts",
+    "test:coverage": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-lines=90 tests/*.test.ts"
   },
   "author": "Adhithya Rajasekaran",
   "license": "MIT",
@@ -15,8 +15,7 @@
     "@coding-adventures/barcode-2d": "file:../barcode-2d"
   },
   "devDependencies": {
-    "typescript": "^5.0.0",
-    "vitest": "^4.1.11",
-    "@vitest/coverage-v8": "^4.1.11"
+    "@coding-adventures/test-bootstrap": "file:../test-bootstrap",
+    "typescript": "^5.0.0"
   }
 }

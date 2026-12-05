@@ -13,8 +13,8 @@ wrappers of this package -- and reports, per category::
 
 The accounting rule of section 11: **per category, run plus skipped equals the
 index row's** ``cases``, so a case is never lost and a kit that grows by a level
-does not break a runner that lacks it.  A category this runner does not know
-(``v2-binding`` before slice S6b) is digest-checked and skipped whole.
+does not break a runner that lacks it.  This runner knows ``v2-binding`` through
+the S6b pure binding reader; other unknown ``v2-`` categories are skipped whole.
 
 A lane runs a case **if and only if** its ``requires`` is a subset of the levels
 the runner implements.  Each case's ``expect`` is the *kit's* outcome object; the
@@ -42,6 +42,7 @@ from pathlib import Path
 from ..errors import CorpusError
 from ..jsonio import parse_json, read_bytes
 from . import chunks as chunk_lib
+from .binding import BindingInvalid, validate_v2_binding
 from .chunks import schema_index
 from .domains import descriptor_for
 from .errors import IrOverflow, KitError, Refusal
@@ -297,6 +298,25 @@ def outcome_chunk(case: dict, sem: Semantics) -> dict:
         return {"error": refusal.code}
 
 
+def outcome_binding(case: dict, _sem: Semantics) -> dict:
+    """``v2-binding``: validate inert binding bytes against their corpus and host."""
+    text = case.get("binding_hex")
+    if (
+        type(text) is not str
+        or len(text) % 2
+        or any(ch not in "0123456789abcdef" for ch in text)
+    ):
+        raise KitError("v2-binding binding_hex is not lowercase byte hex")
+    raw = bytes.fromhex(text)
+    try:
+        return {
+            "outcome": "accept",
+            "normalized": validate_v2_binding(raw, case["corpus"], case["host"]),
+        }
+    except BindingInvalid as error:
+        return {"outcome": "reject", "error": "BindingInvalid", "reason": error.reason}
+
+
 def outcome_fault(case: dict, sem: Semantics) -> dict:
     """``v2-fault``: the pre, post or replace wrapper over one call."""
     try:
@@ -320,6 +340,7 @@ RUNNERS: dict[str, Callable[[dict, Semantics], dict]] = {
     "v2-domain": outcome_domain,
     "v2-chunk": outcome_chunk,
     "v2-fault": outcome_fault,
+    "v2-binding": outcome_binding,
 }
 
 
