@@ -34,6 +34,7 @@ require (
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-current-read v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-current-recovery v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-data-file-open v0.0.0 // indirect
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-directory-lock v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-durable-batch-commit v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-file-name v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-file-range v0.0.0 // indirect
@@ -229,3 +230,5 @@ replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-sst-ta
 replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-sst-table-footer => ../storage-sst-table-footer
 
 replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-sst-table-index => ../storage-sst-table-index
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-directory-lock => ../storage-leveldb-directory-lock

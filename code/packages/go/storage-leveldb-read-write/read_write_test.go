@@ -7,17 +7,20 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"testing"
 	"testing/fstest"
 	"time"
 
+	storageleveldbdirectorylock "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-directory-lock"
 	storageleveldbdirectoryrecovery "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-directory-recovery"
 	storageleveldbheldversionrecovery "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-held-version-recovery"
 	storageleveldblogfragment "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-log-fragment"
 	storageleveldbtablepoint "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-table-point"
 	storageleveldbversionedit "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-version-edit"
 	storageleveldbwalfilerecovery "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-file-recovery"
+	storageleveldbwaltailrestore "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-tail-restore"
 	storageleveldbwritebatch "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-write-batch"
 	storagesstblockhandle "github.com/adhithyan15/coding-adventures/code/packages/go/storage-sst-block-handle"
 	storagesstblocktrailer "github.com/adhithyan15/coding-adventures/code/packages/go/storage-sst-block-trailer"
@@ -30,6 +33,7 @@ type memoryFile struct {
 	mu          sync.Mutex
 	data        []byte
 	closed      int
+	closeErr    error
 	syncGate    chan struct{}
 	syncEntered chan struct{}
 	syncErr     error
@@ -37,7 +41,12 @@ type memoryFile struct {
 
 func (f *memoryFile) Read([]byte) (int, error)   { return 0, io.EOF }
 func (f *memoryFile) Stat() (fs.FileInfo, error) { return memInfo{size: int64(len(f.data))}, nil }
-func (f *memoryFile) Close() error               { f.mu.Lock(); f.closed++; f.mu.Unlock(); return nil }
+func (f *memoryFile) Close() error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.closed++
+	return f.closeErr
+}
 func (f *memoryFile) ReadAt(p []byte, off int64) (int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -125,9 +134,20 @@ func (tableInfo) ModTime() time.Time { return time.Time{} }
 func (tableInfo) IsDir() bool        { return false }
 func (tableInfo) Sys() any           { return nil }
 
-type trackedTableFile struct{ memoryFile }
+type trackedTableFile struct {
+	memoryFile
+	closeEntered chan struct{}
+	closeRelease chan struct{}
+}
 
 func (f *trackedTableFile) Stat() (fs.FileInfo, error) { return tableInfo{}, nil }
+func (f *trackedTableFile) Close() error {
+	if f.closeEntered != nil {
+		close(f.closeEntered)
+		<-f.closeRelease
+	}
+	return f.memoryFile.Close()
+}
 
 type syncAfterDurableFile struct {
 	*os.File
@@ -182,6 +202,24 @@ func testInternalKey(user string) []byte {
 	key := append([]byte(user), make([]byte, 8)...)
 	binary.LittleEndian.PutUint64(key[len(user):], 1)
 	return key
+}
+
+func writeRootFixture(t *testing.T) string {
+	t.Helper()
+	path := t.TempDir()
+	for name, file := range fixture(t) {
+		if err := os.WriteFile(filepath.Join(path, name), file.Data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return path
+}
+
+func requireLinuxLockProfile(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS != "linux" {
+		t.Skip("directory lock profile is Linux only")
+	}
 }
 func testLimits() storageleveldbdirectoryrecovery.Limits {
 	return storageleveldbdirectoryrecovery.Limits{Manifest: storageleveldbheldversionrecovery.Limits{MaxRecordBytes: 4096, MaxEntries: 64, MaxFieldBytes: 1024}, WAL: storageleveldbwalfilerecovery.Limits{MaxRecordBytes: 4096, MaxOperations: 64, MaxFieldBytes: 1024}}
@@ -440,4 +478,241 @@ func TestSyncErrorAfterPhysicalSyncIsRecoveredOnColdOpen(t *testing.T) {
 	if err := root.Close(); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestOpenLockedRootOwnsLeaseAcrossRootCloseAndReopen(t *testing.T) {
+	requireLinuxLockProfile(t)
+	path := writeRootFixture(t)
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, receipt, err := OpenLockedRoot(root, testLimits())
+	if err != nil || receipt.Stage == 0 {
+		t.Fatalf("OpenLockedRoot=(%+v,%v)", receipt, err)
+	}
+	copyOwner := db
+	if _, err := db.Write([]storageleveldbwritebatch.Operation{{Kind: storageleveldbwritebatch.Put, Key: []byte("owner"), Value: []byte("held")}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := root.Close(); err != nil {
+		t.Fatal(err)
+	}
+	contenderRoot, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := storageleveldbdirectorylock.Acquire(contenderRoot); !errors.Is(err, storageleveldbdirectorylock.ErrBusy) {
+		t.Fatalf("lease after root close: %v", err)
+	}
+	if err := copyOwner.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	lease, err := storageleveldbdirectorylock.Acquire(contenderRoot)
+	if err != nil {
+		t.Fatalf("lease not released after DB close: %v", err)
+	}
+	if err := lease.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := contenderRoot.Close(); err != nil {
+		t.Fatal(err)
+	}
+	root, err = os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reopened, _, err := OpenLockedRoot(root, testLimits())
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	got, err := reopened.Get([]byte("owner"))
+	if err != nil || string(got.Point.Value) != "held" || got.Point.Sequence != 1 {
+		t.Fatalf("reopened get=%+v err=%v", got, err)
+	}
+	if err := reopened.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := root.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLockContentionPrecedesMalformedCurrent(t *testing.T) {
+	requireLinuxLockProfile(t)
+	path := writeRootFixture(t)
+	if err := os.WriteFile(filepath.Join(path, "CURRENT"), []byte("MISSING\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	externalRoot, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	external, err := storageleveldbdirectorylock.Acquire(externalRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	contenderRoot, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, receipt, err := OpenLockedRoot(contenderRoot, testLimits())
+	if db.state != nil || receipt != (storageleveldbwaltailrestore.Receipt{}) {
+		t.Fatalf("contended open published DB/receipt: state=%v receipt=%+v", db.state, receipt)
+	}
+	if !errors.Is(err, storageleveldbdirectorylock.ErrBusy) {
+		t.Fatalf("contended malformed open error=%v", err)
+	}
+	_ = contenderRoot.Close()
+	if closeErr := external.Close(); closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	_ = externalRoot.Close()
+}
+
+func TestFailedLockedOpenReleasesLease(t *testing.T) {
+	requireLinuxLockProfile(t)
+	path := writeRootFixture(t)
+	if err := os.WriteFile(filepath.Join(path, "CURRENT"), []byte("MISSING\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, lowerErr := OpenRoot(root, testLimits())
+	if lowerErr == nil {
+		t.Fatal("malformed CURRENT accepted by ordinary OpenRoot")
+	}
+	if db, _, err := OpenLockedRoot(root, testLimits()); err == nil || db.state != nil {
+		t.Fatalf("malformed locked open=(%v,%v)", db.state, err)
+	} else if err != lowerErr {
+		t.Fatalf("failed OpenLockedRoot error=%v, want exact lower error %v", err, lowerErr)
+	}
+	lease, err := storageleveldbdirectorylock.Acquire(root)
+	if err != nil {
+		t.Fatalf("failed OpenLockedRoot leaked lock: %v", err)
+	}
+	if err := lease.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := root.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLegacyOpenRootDoesNotAcquireKernelLease(t *testing.T) {
+	requireLinuxLockProfile(t)
+	path := writeRootFixture(t)
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, _, err := OpenRoot(root, testLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherRoot, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease, err := storageleveldbdirectorylock.Acquire(otherRoot)
+	if err != nil {
+		t.Fatalf("legacy OpenRoot unexpectedly acquired LOCK: %v", err)
+	}
+	if err := lease.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	_ = root.Close()
+	_ = otherRoot.Close()
+}
+
+func TestCloseReleasesDirectoryLeaseAfterTableCloseError(t *testing.T) {
+	requireLinuxLockProfile(t)
+	path := t.TempDir()
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease, err := storageleveldbdirectorylock.Acquire(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	failure := errors.New("table close failed")
+	table := &trackedTableFile{memoryFile: memoryFile{data: fixtureWithTable(t, true)["000004.ldb"].Data, closeErr: failure}, closeEntered: make(chan struct{}), closeRelease: make(chan struct{})}
+	dir := &trackedDirectory{MapFS: fixtureWithTable(t, true), table: table}
+	db, _, err := Open(dir, func(string) (fs.File, error) { return &memoryFile{}, nil }, testLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.state.directoryLease = lease
+	closeDone := make(chan error, 1)
+	go func() { closeDone <- db.Close() }()
+	select {
+	case <-table.closeEntered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("table Close not reached")
+	}
+	contender, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := storageleveldbdirectorylock.Acquire(contender); !errors.Is(err, storageleveldbdirectorylock.ErrBusy) {
+		t.Fatalf("lease released before table close completed: %v", err)
+	}
+	close(table.closeRelease)
+	if err := <-closeDone; err != failure {
+		t.Fatalf("Close error=%v, want first table close error", err)
+	}
+	newLease, err := storageleveldbdirectorylock.Acquire(contender)
+	if err != nil {
+		t.Fatalf("lock not released after table close refusal: %v", err)
+	}
+	if err := newLease.Close(); err != nil {
+		t.Fatal(err)
+	}
+	_ = contender.Close()
+	_ = root.Close()
+}
+
+func TestCloseReleasesDirectoryLeaseAfterWALCloseError(t *testing.T) {
+	requireLinuxLockProfile(t)
+	path := t.TempDir()
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease, err := storageleveldbdirectorylock.Acquire(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	failure := errors.New("WAL close failed")
+	active := &memoryFile{closeErr: failure}
+	db, _, err := Open(fixture(t), func(string) (fs.File, error) { return active, nil }, testLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.state.directoryLease = lease
+	if err := db.Close(); err != failure {
+		t.Fatalf("Close error=%v, want original WAL close error", err)
+	}
+	contender, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newLease, err := storageleveldbdirectorylock.Acquire(contender)
+	if err != nil {
+		t.Fatalf("lease retained after WAL close refusal: %v", err)
+	}
+	if err := newLease.Close(); err != nil {
+		t.Fatal(err)
+	}
+	_ = contender.Close()
+	_ = root.Close()
 }

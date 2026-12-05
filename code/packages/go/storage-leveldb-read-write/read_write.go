@@ -8,6 +8,7 @@ import (
 	"os"
 	"sync"
 
+	storageleveldbdirectorylock "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-directory-lock"
 	storageleveldbdirectoryrecovery "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-directory-recovery"
 	storageleveldblivetableset "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-live-table-set"
 	storageleveldblogdurableappend "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-log-durable-append"
@@ -23,14 +24,15 @@ import (
 var ErrNilDirectory = errors.New("LevelDB read-write: nil directory")
 
 type state struct {
-	mu        sync.RWMutex
-	closed    bool
-	closeOnce sync.Once
-	closeErr  error
-	tables    storageleveldblivetableset.Set
-	wal       storageleveldbwritablewalrecovery.Recovered
-	older     storageleveldbdirectoryrecovery.Recovered
-	cutoff    uint64
+	mu             sync.RWMutex
+	closed         bool
+	closeOnce      sync.Once
+	closeErr       error
+	directoryLease storageleveldbdirectorylock.Lease
+	tables         storageleveldblivetableset.Set
+	wal            storageleveldbwritablewalrecovery.Recovered
+	older          storageleveldbdirectoryrecovery.Recovered
+	cutoff         uint64
 }
 
 // DB is one opened existing directory owner. Copies share lifecycle and close
@@ -87,6 +89,23 @@ func OpenRoot(root *os.Root, limits storageleveldbdirectoryrecovery.Limits) (DB,
 	}
 	directory := rootDirectory{root: root}
 	return Open(directory, func(name string) (fs.File, error) { return root.OpenFile(name, os.O_RDWR, 0) }, limits)
+}
+
+// OpenLockedRoot opts into a kernel-backed directory LOCK lease before
+// discovery or data-file access. The lease is retained by DB until Close. Linux is
+// supported; other platforms return the lock package's ErrUnsupported.
+func OpenLockedRoot(root *os.Root, limits storageleveldbdirectoryrecovery.Limits) (DB, storageleveldbwaltailrestore.Receipt, error) {
+	lease, err := storageleveldbdirectorylock.Acquire(root)
+	if err != nil {
+		return DB{}, storageleveldbwaltailrestore.Receipt{}, err
+	}
+	db, receipt, err := OpenRoot(root, limits)
+	if err != nil {
+		_ = lease.Close()
+		return DB{}, receipt, err
+	}
+	db.state.directoryLease = lease
+	return db, receipt, nil
 }
 
 // Get returns the newest visible value or tombstone for user.
@@ -148,6 +167,9 @@ func (db DB) Close() error {
 		state.mu.Unlock()
 		state.closeErr = state.wal.Close()
 		if err := state.tables.Close(); state.closeErr == nil {
+			state.closeErr = err
+		}
+		if err := state.directoryLease.Close(); state.closeErr == nil {
 			state.closeErr = err
 		}
 	})
