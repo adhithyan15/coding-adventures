@@ -15,6 +15,12 @@ import (
 func TestWarrantGrammarInputsSelectOnlyTheirConsumer(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "rust/warrant-grammar", Language: "rust"},
+		{Name: "rust/board-vm-bluetooth", Language: "rust"},
+		{Name: "rust/vos-pool-any", Language: "rust"},
+		{Name: "rust/vos-pool-bitmap", Language: "rust"},
+		{Name: "rust/vos-sched-any", Language: "rust"},
+		{Name: "rust/vos-sched-fp-bitmap", Language: "rust"},
+		{Name: "rust/vos-sched-rr", Language: "rust"},
 		{Name: "python/warrant-oracle", Language: "python"},
 		{Name: "rust/ct-compare", Language: "rust"},
 		{Name: "rust/test-bootstrap", Language: "rust"},
@@ -35,7 +41,6 @@ func TestWarrantGrammarInputsSelectOnlyTheirConsumer(t *testing.T) {
 		{Name: "fsharp/test-bootstrap", Language: "fsharp"},
 		{Name: "ocaml/test-bootstrap", Language: "ocaml"},
 		{Name: "rust/ca-assurance-report", Language: "rust"},
-		{Name: "rust/board-vm-bluetooth", Language: "rust"},
 		{Name: "unknown/products", Language: "unknown"},
 		{Name: "typescript/board-vm-client", Language: "typescript"},
 	}
@@ -60,23 +65,38 @@ func TestWarrantGrammarInputsSelectOnlyTheirConsumer(t *testing.T) {
 		}
 		want := map[string]bool{"rust/warrant-grammar": true}
 		if input == "code/scripts/warrant_negctl.py" {
-			// CRC, BLE, and TypeScript mutation gates share this process supervisor.
-			want["python/warrant-oracle"] = true
-			want["rust/board-vm-bluetooth"] = true
-			want["typescript/board-vm-client"] = true
+			// Pin every direct peer independently: adding a production consumer must
+			// update this fixture instead of silently shrinking its expected set.
+			want = map[string]bool{
+				"rust/warrant-grammar":       true,
+				"rust/board-vm-bluetooth":    true,
+				"python/warrant-oracle":      true,
+				"typescript/board-vm-client": true,
+				"rust/vos-pool-any":          true,
+				"rust/vos-pool-bitmap":       true,
+				"rust/vos-sched-any":         true,
+				"rust/vos-sched-fp-bitmap":   true,
+				"rust/vos-sched-rr":          true,
+			}
+		} else if input == "code/specs/VER04-warrant-language.md" {
+			// The products site links this spec, so pin that separate consumer too.
+			want["unknown/products"] = true
 		}
 		got, err := repositoryInputConsumersForChange([]string{input}, packages, "all")
-		if err != nil || !reflect.DeepEqual(got, withProductsConsumer(input, want)) {
+		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("%s: got %v, err %v", input, got, err)
 		}
-		withoutSelectedConsumers := make([]discovery.Package, 0, len(packages)-len(want))
-		for _, pkg := range packages {
-			if !want[pkg.Name] {
-				withoutSelectedConsumers = append(withoutSelectedConsumers, pkg)
+		for missing := range want {
+			withoutConsumer := make([]discovery.Package, 0, len(packages)-1)
+			for _, pkg := range packages {
+				if pkg.Name != missing {
+					withoutConsumer = append(withoutConsumer, pkg)
+				}
 			}
-		}
-		if _, err := repositoryInputConsumersForChange([]string{input}, withoutSelectedConsumers, "all"); err == nil {
-			t.Fatal("missing Warrant consumer must fail closed")
+			_, err := repositoryInputConsumersForChange([]string{input}, withoutConsumer, "all")
+			if err == nil || !strings.Contains(err.Error(), `"`+missing+`"`) {
+				t.Fatalf("%s: missing %s diagnostic = %v", input, missing, err)
+			}
 		}
 		if got, err := repositoryInputConsumersForChange([]string{input}, packages, "go"); err != nil || len(got) != 0 {
 			t.Fatalf("language filtering: %v, %v", got, err)
@@ -111,7 +131,6 @@ func TestWarrantLaneArtifactsSelectGrammarAndAssuranceConsumers(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "rust/warrant-grammar", Language: "rust"},
 		{Name: "rust/ca-assurance-report", Language: "rust"},
-		{Name: "rust/board-vm-bluetooth", Language: "rust"},
 		{Name: "rust/ct-compare", Language: "rust"},
 		{Name: "rust/test-bootstrap", Language: "rust"},
 		{Name: "dart/test-bootstrap", Language: "dart"},
@@ -585,14 +604,18 @@ func TestWarrantDocumentGlobAgreesWithPredicate(t *testing.T) {
 	}
 }
 
-// The shared process supervisor is used by the grammar, assurance report, CRC
-// oracle, and native BLE waiter controller; changes select each declared user.
+// WD-HARN1c: warrant_negctl.py is the grammar test home and is also used by the
+// CRC oracle for bounded generator controls. It must not rebuild unrelated lanes.
 func TestNegativeControlCheckerSelectsDeclaredConsumers(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "rust/warrant-grammar", Language: "rust"},
-		{Name: "python/warrant-oracle", Language: "python"},
-		{Name: "rust/ca-assurance-report", Language: "rust"},
 		{Name: "rust/board-vm-bluetooth", Language: "rust"},
+		{Name: "rust/vos-pool-any", Language: "rust"},
+		{Name: "rust/vos-pool-bitmap", Language: "rust"},
+		{Name: "rust/vos-sched-any", Language: "rust"},
+		{Name: "rust/vos-sched-fp-bitmap", Language: "rust"},
+		{Name: "rust/vos-sched-rr", Language: "rust"},
+		{Name: "python/warrant-oracle", Language: "python"},
 		{Name: "rust/lzw", Language: "rust"},
 		{Name: "rust/wasm-leb128", Language: "rust"},
 		{Name: "rust/hash-functions", Language: "rust"},
@@ -606,9 +629,17 @@ func TestNegativeControlCheckerSelectsDeclaredConsumers(t *testing.T) {
 		got, err := repositoryInputConsumersForChange([]string{input}, packages, "all")
 		want := map[string]bool{"rust/warrant-grammar": true}
 		if input == "code/scripts/warrant_negctl.py" {
-			want["typescript/board-vm-client"] = true
-			want["python/warrant-oracle"] = true
-			want["rust/board-vm-bluetooth"] = true
+			want = map[string]bool{
+				"rust/warrant-grammar":       true,
+				"rust/board-vm-bluetooth":    true,
+				"python/warrant-oracle":      true,
+				"typescript/board-vm-client": true,
+				"rust/vos-pool-any":          true,
+				"rust/vos-pool-bitmap":       true,
+				"rust/vos-sched-any":         true,
+				"rust/vos-sched-fp-bitmap":   true,
+				"rust/vos-sched-rr":          true,
+			}
 		}
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("%s: got %v, err %v", input, got, err)

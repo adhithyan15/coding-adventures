@@ -7,6 +7,7 @@ import importlib
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -27,6 +28,7 @@ from board_vm_bluetooth_write_controls import (
     PASS_MARKER,
     TEST_TARGET,
     _artifact_path,
+    _repository_root_from_script_path,
     _cargo_command,
     _control_outcome,
     _copy_closure,
@@ -34,6 +36,39 @@ from board_vm_bluetooth_write_controls import (
     _selected_graph,
     _verify_copy_pair,
 )
+
+
+class ScriptEntryRootTests(unittest.TestCase):
+    def test_nested_build_spelling_finds_pinned_supervisor_blob(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            repo = Path(temp).resolve()
+            package = repo / "code/packages/rust/board-vm-bluetooth"
+            package.mkdir(parents=True)
+            script = repo / "code/scripts/board_vm_bluetooth_write_controls.py"
+            script.parent.mkdir(parents=True, exist_ok=True)
+            script.write_text("# test entry\n", encoding="utf-8")
+            supervisor = repo / "code/scripts/warrant_negctl.py"
+            supervisor.write_text("# pinned supervisor\n", encoding="utf-8")
+            git = subprocess.check_output(["which", "git"], text=True).strip()
+            subprocess.run([git, "init", "-q"], cwd=repo, check=True)
+            subprocess.run([git, "config", "user.email", "test@example.invalid"], cwd=repo, check=True)
+            subprocess.run([git, "config", "user.name", "Test"], cwd=repo, check=True)
+            subprocess.run([git, "add", "code/scripts"], cwd=repo, check=True)
+            subprocess.run([git, "commit", "-qm", "pin supervisor fixture"], cwd=repo, check=True)
+            commit = subprocess.check_output([git, "rev-parse", "HEAD"], cwd=repo, text=True).strip()
+            git_path = Path(git).resolve()
+            with (
+                mock.patch.object(gate, "_GIT_PATH", git_path),
+                mock.patch.object(gate, "_GIT_SHA256", gate._hash_file(git_path)),
+            ):
+                entry_root = _repository_root_from_script_path(
+                    package / "../../../scripts/board_vm_bluetooth_write_controls.py"
+                )
+                self.assertEqual(entry_root, repo)
+                self.assertEqual(
+                    gate._git_tree_entry_at(entry_root, commit, "code/scripts/warrant_negctl.py")[1],
+                    "blob",
+                )
 
 
 class CommandReceiptTests(unittest.TestCase):

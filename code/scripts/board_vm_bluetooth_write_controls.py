@@ -1701,6 +1701,20 @@ def run_gate(repo: Path, *, metadata_only: bool = False) -> dict[str, Any]:
         _ACTIVE_RECEIPT_DIR = None
 
 
+def _repository_root_from_script_path(script_path: str | Path) -> Path:
+    """Resolve the tracked entry script's lexical root without following aliases."""
+    invoked = Path(script_path)
+    script = Path(os.path.abspath(os.fspath(invoked)))
+    try:
+        invoked_physical = invoked.resolve(strict=True)
+        script_physical = script.resolve(strict=True)
+    except OSError as error:
+        raise RuntimeError(f"control script path is unavailable: {script}") from error
+    if invoked_physical != script_physical or script_physical != script:
+        raise RuntimeError("control script path traverses a symlink")
+    return script.parents[2]
+
+
 def main() -> int:
     import argparse
 
@@ -1713,7 +1727,11 @@ def main() -> int:
     if sys.platform != "darwin" and not args.metadata_only:
         print("BVMS58_NATIVE_WAITER_CONTROL=SKIP reason=requires_macos_host")
         return 0
-    repo = Path(__file__).absolute().parents[2]
+    try:
+        repo = _repository_root_from_script_path(__file__)
+    except RuntimeError as error:
+        print(f"BVMS58_NATIVE_WAITER_CONTROL=FAIL {error}", file=sys.stderr)
+        return 1
     try:
         result = run_gate(repo, metadata_only=args.metadata_only)
     except (RuntimeError, ValueError, TypeError, KeyError, OSError, shutil.Error) as error:

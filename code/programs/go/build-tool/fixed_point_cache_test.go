@@ -23,7 +23,7 @@ import (
 
 func writeFixedPointCacheFixture(t *testing.T) (string, discovery.Package, *directedgraph.Graph) {
 	t.Helper()
-	root := t.TempDir()
+	root := canonicalBluetoothTempDir(t)
 	repositoryRoot := toolchainFixtureRepoRoot(t)
 	copyFixedPointReaderInputs(t, repositoryRoot, root)
 	ensureBoardVMBluetoothFixturePackage(t, root)
