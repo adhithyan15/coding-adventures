@@ -919,6 +919,35 @@ environment limitation are recorded in
 [`KILN-S21-go-test-cache-boundary.md`](../../../specs/KILN-S21-go-test-cache-boundary.md);
 they are not a cross-platform performance claim.
 
+D199 adds a focused required native macOS and Windows run of
+`go test -timeout=15m -count=1 ./internal/resolver -v` for changes to this Go
+build-tool package and its CI selector. It keeps the resolver test's existing
+one-second assertion and input limits unchanged. The ordinary Linux `BUILD`
+continues to run the complete Go test suite; this targeted native job is not a
+full cross-platform build of every Go package. Its selector also covers the
+external `resolution-go-field-aware.json` fixture consumed by resolver tests.
+Selector tests pin the package and path inputs, keep unrelated Go packages out,
+and run the required roll-up against selected and unselected job outcomes.
+
+D203 corrects the resolver snapshot tests after a native Windows run exposed a
+spelling mismatch between the temporary fixture root and the guarded reader's
+physical path. Snapshot fixtures now canonicalize only the trusted `t.TempDir`
+root; deliberate aliases and package diagnostic paths remain as constructed.
+The mutation and alias-retarget callbacks are asserted before resolver results
+are inspected, and the filtered-run fixture also proves one selected read.
+Focused and full resolver tests plus `go vet ./internal/resolver` pass locally,
+including with `TMPDIR` set to a symlink. The new native run for this head is
+still pending; the previous Windows run's one-second test itself passed.
+
+D204 fixes three OCaml bootstrap mutation cases that had used a global last
+textual match after D199 added a later Go job with duplicate checkout literals.
+The tests now select the owning job and step, retain attacks against both the
+generic `build` and `ocaml-capability-gate` jobs, and prove the later Go job is
+unchanged while all three build mutations still fail validation. The complete
+OCaml toolchain-lock suite passes 60/60 locally; D199 selector, registry,
+roll-up, and Go gate tests also pass. Current-head native macOS/Windows CI is
+pending.
+
 ## How it fits in the stack
 
 This is a **program** (not a library). It uses the `directed-graph` package from `code/packages/go/directed-graph` for dependency graph operations (topological sort, independent groups, transitive dependents).

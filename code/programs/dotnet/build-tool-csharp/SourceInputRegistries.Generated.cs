@@ -1158,8 +1158,7 @@ internal static class SourceInputRegistryProjection
           "code/packages/python/synth-physical-granular",
           "code/packages/python/synth-subtractive",
           "code/packages/python/test-bootstrap",
-          "code/packages/python/tree-set-native",
-          "code/packages/python/virtual-machine"
+          "code/packages/python/tree-set-native"
         ],
         "descendant_roots": [],
         "excluded_roots": []
