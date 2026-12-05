@@ -73,6 +73,11 @@ func TestVosToolInputsSelectImplementations(t *testing.T) {
 		"code/packages/rust/ca-capability-analyzer/a.rs": true,
 		"code/packages/rust/lexer/src/a.rs":              true,
 		"code/grammars/vos_document/vos_document.tokens": true,
+		// Shared BUILD helper is a file input, not a directory; editing it must select the
+		// sabotage suites, while similarly named neighbours remain outside the matcher.
+		"code/scripts/warrant_negctl.py":       true,
+		"code/scripts/warrant_negctl.py.bak":   false,
+		"code/scripts/warrant_negctl.py/child": false,
 		// The implementation's own generated document, and only its own.
 		"code/specs/vos-sched-fp-bitmap.warrant":       true,
 		"code/specs/vos-sched-any.warrant":             false,
@@ -92,6 +97,9 @@ func TestVosToolInputsSelectImplementations(t *testing.T) {
 	other := vosImplementationRow("vos-sched-any")
 	if !other.matches("code/specs/vos-sched-any.warrant") || other.matches("code/specs/vos-sched-fp-bitmap.warrant") {
 		t.Error("a row selects its own document only")
+	}
+	if vosImplementationRow("vos-probe-ready").matches("code/scripts/warrant_negctl.py") {
+		t.Error("the probe-ready implementation has no negative-control BUILD line")
 	}
 	// The registered row of the -any crate (VOS-012a): present, selects its own document and the
 	// VOS tools, and nothing of its sibling.
@@ -133,6 +141,7 @@ func TestVosPoolAnyRowSelectsOnlyItsOwnDocument(t *testing.T) {
 		"code/specs/vos-pool-any.warrant":          true,
 		"code/specs/vos-pool-contract.warrant":     false,
 		"code/specs/vos-sched-any.warrant":         false,
+		"code/scripts/warrant_negctl.py":           true,
 		"code/programs/rust/vos-link/src/check.rs": true,
 		"code/packages/rust/vos-manifest/src/a.rs": true,
 		"code/packages/rust/vos-pool-any/src/a.rs": false,
@@ -158,41 +167,63 @@ func TestVosSharedToolChangeSelectsOnlyDiscoveredConsumers(t *testing.T) {
 	}
 	for _, name := range []string{
 		"rust/vos-pool-any",
+		"rust/vos-pool-bitmap",
 		"rust/vos-pool-contract",
+		"rust/vos-sched-any",
+		"rust/vos-sched-contract",
+		"rust/vos-sched-rr",
 		"rust/vos-thread-contract",
 		"rust/vos-sched-fp-bitmap",
+		"rust/vos-probe-ready",
 	} {
 		if !byName[name] {
 			t.Errorf("expected actual package %q to be discovered", name)
 		}
 	}
-	changed := []string{"code/programs/rust/vos-link/src/check.rs"}
-	for _, goos := range []string{"linux", "darwin", "windows"} {
-		roots, err := changedPackageRootsForPlatform(changed, packages, root, goos)
+	toolChanges := []struct {
+		path string
+		want []string
+		no   []string
+	}{
+		{
+			path: "code/programs/rust/vos-link/src/check.rs",
+			want: []string{"rust/vos-pool-any", "rust/vos-pool-bitmap", "rust/vos-pool-contract", "rust/vos-sched-any", "rust/vos-sched-contract", "rust/vos-sched-rr", "rust/vos-thread-contract", "rust/vos-sched-fp-bitmap", "rust/vos-probe-ready"},
+		},
+		{
+			path: "code/scripts/warrant_negctl.py",
+			want: []string{"rust/vos-pool-any", "rust/vos-pool-bitmap", "rust/vos-sched-any", "rust/vos-sched-rr", "rust/vos-sched-fp-bitmap"},
+			no:   []string{"rust/vos-pool-contract", "rust/vos-thread-contract", "rust/vos-sched-contract", "rust/vos-probe-ready"},
+		},
+	}
+	for _, test := range toolChanges {
+		changed := []string{test.path}
+		for _, goos := range []string{"linux", "darwin", "windows"} {
+			roots, err := changedPackageRootsForPlatform(changed, packages, root, goos)
+			if err != nil {
+				t.Fatalf("%s selection for shared VOS tool input %v: %v", goos, changed, err)
+			}
+			if test.path == "code/programs/rust/vos-link/src/check.rs" && !roots["rust/programs/vos-link"] {
+				t.Errorf("%s build roots omit the directly changed VOS tool: %v", goos, roots)
+			}
+		}
+		selected, err := repositoryInputConsumersForChange(changed, packages, "all")
 		if err != nil {
-			t.Fatalf("%s selection for shared VOS tool input: %v", goos, err)
+			t.Fatalf("repository-input consumers for shared VOS tool input %v: %v", changed, err)
 		}
-		if !roots["rust/programs/vos-link"] {
-			t.Errorf("%s build roots omit the directly changed VOS tool: %v", goos, roots)
+		for _, name := range test.want {
+			if !selected[name] {
+				t.Errorf("build plan for %v omits discovered VOS consumer %q: %v", changed, name, selected)
+			}
 		}
-	}
-	selected, err := repositoryInputConsumersForChange(changed, packages, "all")
-	if err != nil {
-		t.Fatalf("repository-input consumers for shared VOS tool input: %v", err)
-	}
-	for _, name := range []string{
-		"rust/vos-pool-any",
-		"rust/vos-pool-contract",
-		"rust/vos-thread-contract",
-		"rust/vos-sched-fp-bitmap",
-	} {
-		if !selected[name] {
-			t.Errorf("build plan omits discovered VOS consumer %q: %v", name, selected)
+		for _, name := range test.no {
+			if selected[name] {
+				t.Errorf("build plan for %v unexpectedly selects VOS consumer %q: %v", changed, name, selected)
+			}
 		}
-	}
-	for name := range selected {
-		if !byName[name] {
-			t.Errorf("build plan selected consumer %q absent from actual discovery", name)
+		for name := range selected {
+			if !byName[name] {
+				t.Errorf("build plan selected consumer %q absent from actual discovery", name)
+			}
 		}
 	}
 
@@ -204,7 +235,7 @@ func TestVosSharedToolChangeSelectsOnlyDiscoveredConsumers(t *testing.T) {
 			withoutAny = append(withoutAny, pkg)
 		}
 	}
-	if _, err := repositoryInputConsumersForChange(changed, withoutAny, "all"); err == nil || !strings.Contains(err.Error(), "rust/vos-pool-any") {
+	if _, err := repositoryInputConsumersForChange([]string{toolChanges[0].path}, withoutAny, "all"); err == nil || !strings.Contains(err.Error(), "rust/vos-pool-any") {
 		t.Fatalf("missing real VOS consumer should remain a hard error, got %v", err)
 	}
 }
@@ -283,10 +314,15 @@ func TestVosCapacityProbeAndFixtureRows(t *testing.T) {
 }
 
 // Every directory a VOS tool path names exists, so a rename cannot silently orphan the row.
-func TestVosToolPathsExist(t *testing.T) {
+func TestVosToolInputsExist(t *testing.T) {
 	for _, p := range vosToolPaths {
 		if _, err := os.Stat(filepath.Join("..", "..", "..", "..", p)); err != nil {
 			t.Errorf("vosToolPaths: %s: %v", p, err)
+		}
+	}
+	for _, p := range vosToolFiles {
+		if _, err := os.Stat(filepath.Join("..", "..", "..", "..", p)); err != nil {
+			t.Errorf("vosToolFiles: %s: %v", p, err)
 		}
 	}
 }

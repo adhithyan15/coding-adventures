@@ -1,0 +1,85 @@
+  -- The canonical bitmap represents free membership directly: bit i is set iff id i is free.
+  record Impl(free_mask: U8)
+  record AbsW(w: U8)
+  record CfgB(v: U8)
+  model dec(x: AbsW) -> Pool = (
+    Pool(not (bit_and(x.w, 1u8) == 0u8), not (bit_and(x.w, 2u8) == 0u8),
+         not (bit_and(x.w, 4u8) == 0u8), not (bit_and(x.w, 8u8) == 0u8),
+         not (bit_and(x.w, 16u8) == 0u8), not (bit_and(x.w, 32u8) == 0u8),
+         not (bit_and(x.w, 64u8) == 0u8), not (bit_and(x.w, 128u8) == 0u8)))
+
+  op init() -> Impl
+  op alloc_out(s: Impl) -> Alloc
+  op alloc_img(s: Impl) -> Impl
+  op free_out(s: Impl, id: U8) -> Free
+  op free_img(s: Impl, id: U8) -> Impl
+  op alpha_w(s: Impl) -> AbsW
+  op cfg_b() -> CfgB
+
+  model b2m(b: Bool, k: Nat) -> U8 = if b then shl(1u8, k) else 0u8
+  model build(m: Pool) -> Impl = (
+    Impl(bit_or(bit_or(bit_or(bit_or(bit_or(bit_or(bit_or(
+      b2m(m.p0, 0), b2m(m.p1, 1)), b2m(m.p2, 2)), b2m(m.p3, 3)),
+      b2m(m.p4, 4)), b2m(m.p5, 5)), b2m(m.p6, 6)), b2m(m.p7, 7))))
+  model inv_impl(s: Impl) -> Bool = true
+
+  example b_is_eight:
+    cfg_b() == CfgB(8u8)
+  -- A worked step on the all-free state. Both result and nonzero successor make
+  -- the record fault visible.
+  example alloc_from_full_picks_zero_and_clears_it:
+    alloc_out(init()) == Id(0u8) and alpha_w(alloc_img(init())) == AbsW(254u8)
+
+  labels alloc_out:
+    s public
+  labels alloc_img:
+    s public
+  labels free_out:
+    s public
+    id public
+  labels free_img:
+    s public
+    id public
+  labels alpha_w:
+    s public
+
+  input alloc_out.s:
+    hostile
+    ensures no_panic, terminates
+  input alloc_img.s:
+    hostile
+    ensures no_panic, terminates
+  input free_out.s:
+    hostile
+    ensures no_panic, terminates
+  input free_out.id:
+    hostile
+    ensures no_panic, terminates
+  input free_img.s:
+    hostile
+    ensures no_panic, terminates
+  input free_img.id:
+    hostile
+    ensures no_panic, terminates
+  input alpha_w.s:
+    hostile
+    ensures no_panic, terminates
+
+  bound init:
+    steps <= 80
+    heap <= 0
+  bound alloc_out:
+    steps <= 160
+    heap <= 0
+  bound alloc_img:
+    steps <= 160
+    heap <= 0
+  bound free_out:
+    steps <= 160
+    heap <= 0
+  bound free_img:
+    steps <= 160
+    heap <= 0
+  bound alpha_w:
+    steps <= 160
+    heap <= 0
