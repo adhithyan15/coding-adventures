@@ -2,7 +2,7 @@
  * validate.test.ts — route / baseUrl / string validators.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   validateBaseUrl,
   validateRoute,
@@ -91,12 +91,7 @@ describe("validateRoute — reject", () => {
   });
   it("long route truncated in error", () => {
     const long = "/" + "a".repeat(200) + "\\evil";
-    try {
-      validateRoute(long, "f");
-      expect.fail("expected throw");
-    } catch (e) {
-      expect((e as Error).message).toContain("…");
-    }
+    expect(() => validateRoute(long, "f")).toThrow("…");
   });
 });
 

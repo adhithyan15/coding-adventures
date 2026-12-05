@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # A duplicate screen must decompose multiword headwords, and a confusability screen must not
 
 Screening a candidate word against the corpus has two independent failure modes, and the

@@ -45,6 +45,6 @@ void main() {
 ## Running the tests
 
 ```
-dart pub get
-dart test
+dart pub get --offline
+dart run test/activation_functions_test.dart
 ```

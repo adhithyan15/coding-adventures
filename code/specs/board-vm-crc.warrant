@@ -1,0 +1,16 @@
+warrant board_vm_crc v1
+  model crc_bit(s: U16) -> U16 = if s >= 32768u16 then bit_xor(shl(s, 1), 4129u16) else shl(s, 1)
+  model crc_four_bits(s: U16) -> U16 = crc_bit(crc_bit(crc_bit(crc_bit(s))))
+  model crc16_reference(a: Bytes<1>) -> U16 = crc_four_bits(crc_four_bits(bit_xor(65535u16, shl(widen<U16>(from_be<U8>(a)), 8))))
+
+  op crc16(data: Bytes) -> U16
+
+  labels crc16:
+    data.contents public
+    data.length public
+
+  example singleton_zero:
+    crc16(b"00") == 57840u16
+
+  claim crc16_singleton:
+    forall a: Bytes<1>. crc16(a) == crc16_reference(a)

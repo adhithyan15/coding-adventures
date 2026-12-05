@@ -1,15 +1,16 @@
 package com.codingadventures.lzss;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+import static com.codingadventures.testbootstrap.l0.Expect.expect;
 
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.Suite;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.Random;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
-import org.junit.jupiter.api.Test;
 
 /**
  * Security regression tests: hostile headers must not drive work or memory.
@@ -20,9 +21,38 @@ import org.junit.jupiter.api.Test;
  * minutes; these tests run each case under a preemptive timeout.  They also
  * round-trip every input of length &lt;= 2 and a seeded random sample.
  */
-class HostileHeadersTest {
+final class HostileHeadersTest {
 
     private static final Duration LIMIT = Duration.ofSeconds(20);
+
+    static void register(Suite suite) {
+        LZSSTest.addCheck(suite, "hostileHeaders/maxHeaderOnly", HostileHeadersTest::maxHeaderOnly);
+        LZSSTest.addCheck(suite, "hostileHeaders/maxLengthOneLiteral", HostileHeadersTest::maxLengthOneLiteral);
+        LZSSTest.addCheck(
+                suite,
+                "hostileHeaders/blockCountLargerThanRemainingBytes",
+                HostileHeadersTest::blockCountLargerThanRemainingBytes);
+        LZSSTest.addCheck(
+                suite,
+                "hostileHeaders/lengthInconsistentWithTokens",
+                HostileHeadersTest::lengthInconsistentWithTokens);
+        LZSSTest.addCheck(
+                suite,
+                "hostileHeaders/invalidMatchOffsetsAreRejectedNotCrashed",
+                HostileHeadersTest::invalidMatchOffsetsAreRejectedNotCrashed);
+        LZSSTest.addCheck(
+                suite,
+                "hostileHeaders/longOverlappingMatchesDecodeInLinearTime",
+                HostileHeadersTest::longOverlappingMatchesDecodeInLinearTime);
+        LZSSTest.addCheck(
+                suite,
+                "hostileHeaders/roundTripEveryInputUpToLength2",
+                HostileHeadersTest::roundTripEveryInputUpToLength2);
+        LZSSTest.addCheck(
+                suite,
+                "hostileHeaders/roundTripSeededRandomInputs",
+                HostileHeadersTest::roundTripSeededRandomInputs);
+    }
 
     private static byte[] bytes(int... v) {
         byte[] b = new byte[v.length];
@@ -48,61 +78,80 @@ class HostileHeadersTest {
 
     /** Run {@code body} with a timeout; malformed input may throw IllegalArgumentException. */
     private static byte[] quick(Supplier<byte[]> body) {
-        return assertTimeoutPreemptively(LIMIT, () -> {
-            try {
-                return body.get();
-            } catch (IllegalArgumentException e) {
-                return null; // rejected cleanly
+        AtomicReference<byte[]> result = new AtomicReference<>();
+        AtomicReference<Throwable> error = new AtomicReference<>();
+        Thread worker =
+                new Thread(
+                        () -> {
+                            try {
+                                result.set(body.get());
+                            } catch (IllegalArgumentException e) {
+                                result.set(null); // rejected cleanly
+                            } catch (Throwable t) {
+                                error.set(t);
+                            }
+                        });
+        worker.setDaemon(true);
+        worker.start();
+        try {
+            worker.join(LIMIT.toMillis());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new BootstrapAssertionError("interrupted waiting for bounded execution");
+        }
+        if (worker.isAlive()) {
+            worker.interrupt();
+            throw new BootstrapAssertionError("execution exceeded timeout of " + LIMIT);
+        }
+        if (error.get() != null) {
+            if (error.get() instanceof BootstrapAssertionError bae) {
+                throw bae;
             }
-        });
+            if (error.get() instanceof RuntimeException re) {
+                throw re;
+            }
+            throw new RuntimeException(error.get());
+        }
+        return result.get();
     }
 
     private static byte[] hdr(long len, long blocks) {
         return cat(u32(len), u32(blocks));
     }
 
-    @Test
-    void maxHeaderOnly() {
+    static void maxHeaderOnly() {
         byte[] d = new byte[8];
-        java.util.Arrays.fill(d, (byte) 0xFF);
-        assertEquals(0, quick(() -> LZSS.decompress(d)).length);
+        Arrays.fill(d, (byte) 0xFF);
+        expect(quick(() -> LZSS.decompress(d)).length).toBe(0);
     }
 
-    @Test
-    void maxLengthOneLiteral() {
-        assertArrayEquals(str("x"), quick(() -> LZSS.decompress(cat(hdr(0x7FFFFFFFL, 1), bytes(0, 120)))));
-        assertArrayEquals(str("x"), quick(() -> LZSS.decompress(cat(hdr(0xFFFFFFFFL, 1), bytes(0, 120)))));
+    static void maxLengthOneLiteral() {
+        expect(quick(() -> LZSS.decompress(cat(hdr(0x7FFFFFFFL, 1), bytes(0, 120))))).toEqual(str("x"));
+        expect(quick(() -> LZSS.decompress(cat(hdr(0xFFFFFFFFL, 1), bytes(0, 120))))).toEqual(str("x"));
     }
 
-    @Test
-    void blockCountLargerThanRemainingBytes() {
-        assertArrayEquals(str("hi"),
-            quick(() -> LZSS.decompress(cat(hdr(2, 0xFFFFFFFFL), bytes(0, 104, 105)))));
+    static void blockCountLargerThanRemainingBytes() {
+        expect(quick(() -> LZSS.decompress(cat(hdr(2, 0xFFFFFFFFL), bytes(0, 104, 105)))))
+                .toEqual(str("hi"));
     }
 
-    @Test
-    void lengthInconsistentWithTokens() {
-        assertArrayEquals(str("h"), LZSS.decompress(cat(hdr(1, 1), bytes(0, 104, 105))));
+    static void lengthInconsistentWithTokens() {
+        expect(LZSS.decompress(cat(hdr(1, 1), bytes(0, 104, 105)))).toEqual(str("h"));
     }
 
-    @Test
-    void invalidMatchOffsetsAreRejectedNotCrashed() {
-        org.junit.jupiter.api.Assertions.assertNull(
-            quick(() -> LZSS.decompress(cat(hdr(100, 1), bytes(1, 0, 0, 5)))));
-        org.junit.jupiter.api.Assertions.assertNull(
-            quick(() -> LZSS.decompress(cat(hdr(100, 1), bytes(1, 255, 255, 255)))));
+    static void invalidMatchOffsetsAreRejectedNotCrashed() {
+        expect(quick(() -> LZSS.decompress(cat(hdr(100, 1), bytes(1, 0, 0, 5))))).toBeNull();
+        expect(quick(() -> LZSS.decompress(cat(hdr(100, 1), bytes(1, 255, 255, 255))))).toBeNull();
     }
 
-    @Test
-    void longOverlappingMatchesDecodeInLinearTime() {
+    static void longOverlappingMatchesDecodeInLinearTime() {
         byte[] d = new byte[2_000_000];
-        java.util.Arrays.fill(d, (byte) 'A');
+        Arrays.fill(d, (byte) 'A');
         byte[] c = LZSS.compress(d);
-        assertArrayEquals(d, quick(() -> LZSS.decompress(c)));
+        expect(quick(() -> LZSS.decompress(c))).toEqual(d);
     }
 
-    @Test
-    void roundTripEveryInputUpToLength2() {
+    static void roundTripEveryInputUpToLength2() {
         byte[][] inputs = new byte[1 + 256 + 65536][];
         int k = 0;
         inputs[k++] = new byte[0];
@@ -111,18 +160,17 @@ class HostileHeadersTest {
             for (int b = 0; b < 256; b++) inputs[k++] = bytes(a, b);
         }
         for (byte[] d : inputs) {
-            assertArrayEquals(d, LZSS.decompress(LZSS.compress(d)));
+            expect(LZSS.decompress(LZSS.compress(d))).toEqual(d);
         }
     }
 
-    @Test
-    void roundTripSeededRandomInputs() {
+    static void roundTripSeededRandomInputs() {
         Random rng = new Random(0x5EED);
         int[] alphabets = {2, 4, 16, 256};
         for (int i = 0; i < 300; i++) {
             byte[] d = new byte[3 + rng.nextInt(597)];
             for (int j = 0; j < d.length; j++) d[j] = (byte) rng.nextInt(alphabets[i % 4]);
-            assertArrayEquals(d, LZSS.decompress(LZSS.compress(d)));
+            expect(LZSS.decompress(LZSS.compress(d))).toEqual(d);
         }
     }
 }

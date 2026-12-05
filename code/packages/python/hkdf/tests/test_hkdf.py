@@ -2,9 +2,31 @@
 
 from __future__ import annotations
 
-import pytest
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from coding_adventures_hkdf import hkdf, hkdf_expand, hkdf_extract
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    """Assert that the block raises ``exc_type`` (optionally matching regex)."""
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
 
 
 # =============================================================================
@@ -164,29 +186,29 @@ class TestEdgeCases:
     def test_expand_exceeds_max_length(self) -> None:
         """Output length > 255 * HashLen must raise ValueError."""
         prk = b"\x01" * 32
-        with pytest.raises(ValueError, match="exceeds maximum"):
+        with _raises(ValueError, match="exceeds maximum"):
             hkdf_expand(prk, b"", 255 * 32 + 1, hash="sha256")
 
     def test_expand_zero_length(self) -> None:
         """Zero output length must raise ValueError."""
         prk = b"\x01" * 32
-        with pytest.raises(ValueError, match="must be positive"):
+        with _raises(ValueError, match="must be positive"):
             hkdf_expand(prk, b"", 0, hash="sha256")
 
     def test_expand_negative_length(self) -> None:
         """Negative output length must raise ValueError."""
         prk = b"\x01" * 32
-        with pytest.raises(ValueError, match="must be positive"):
+        with _raises(ValueError, match="must be positive"):
             hkdf_expand(prk, b"", -1, hash="sha256")
 
     def test_unsupported_hash(self) -> None:
         """Unsupported hash algorithm must raise ValueError."""
-        with pytest.raises(ValueError, match="Unsupported hash"):
+        with _raises(ValueError, match="Unsupported hash"):
             hkdf_extract(b"salt", b"ikm", hash="md5")
 
     def test_unsupported_hash_expand(self) -> None:
         """Unsupported hash in expand must raise ValueError."""
-        with pytest.raises(ValueError, match="Unsupported hash"):
+        with _raises(ValueError, match="Unsupported hash"):
             hkdf_expand(b"\x01" * 32, b"", 32, hash="sha384")
 
     def test_sha512_basic(self) -> None:
@@ -213,7 +235,7 @@ class TestEdgeCases:
     def test_sha512_exceeds_max(self) -> None:
         """SHA-512: 255 * 64 + 1 must raise ValueError."""
         prk = b"\x01" * 64
-        with pytest.raises(ValueError, match="exceeds maximum"):
+        with _raises(ValueError, match="exceeds maximum"):
             hkdf_expand(prk, b"", 255 * 64 + 1, hash="sha512")
 
     def test_different_info_produces_different_okm(self) -> None:
@@ -258,3 +280,35 @@ class TestEdgeCases:
             "077709362c2e32df0ddc3f0dc47bba63"
             "90b6c73bb50f9c3122ec844ad7c2b3e5"
         )
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test method to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all HKDF tests into a deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("Test") and isinstance(obj, type):
+            for method_name, member in obj.__dict__.items():
+                if method_name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, m: str = method_name) -> None:
+                        getattr(cls(), m)()
+
+                    suite.add(f"{obj.__name__}.{method_name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

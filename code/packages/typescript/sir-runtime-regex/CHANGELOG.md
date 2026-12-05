@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Migrated test runner from Vitest (`vitest`, `@vitest/coverage-v8`) to `@coding-adventures/test-bootstrap` + native Node test runner (`node --experimental-test-coverage --test-coverage-lines=80 --test`) via `tsconfig.test.json` (`dist-test/`).
+- Converted Starlark `BUILD` to shell `BUILD`, updated `BUILD_windows` and `package-lock.json` to build `@coding-adventures/test-bootstrap` first, and added `.gitignore`.
+
 ## 0.1.0 — initial release
 
 First release of the SIR regex runtime for TypeScript/JavaScript, per

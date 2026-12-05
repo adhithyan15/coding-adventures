@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
+from _bootstrap_helpers import raises
 from symbolic_ir import IRApply, IRInteger, IRSymbol
 
 from cas_matrix import (
@@ -26,12 +26,12 @@ def test_matrix_2x2() -> None:
 
 
 def test_matrix_rejects_jagged() -> None:
-    with pytest.raises(MatrixError):
+    with raises(MatrixError):
         matrix([[IRInteger(1), IRInteger(2)], [IRInteger(3)]])
 
 
 def test_matrix_rejects_empty() -> None:
-    with pytest.raises(MatrixError):
+    with raises(MatrixError):
         matrix([])
 
 
@@ -60,5 +60,5 @@ def test_get_entry_one_based() -> None:
 
 def test_get_entry_out_of_range() -> None:
     M = matrix([[IRInteger(1)]])
-    with pytest.raises(MatrixError):
+    with raises(MatrixError):
         get_entry(M, 2, 1)

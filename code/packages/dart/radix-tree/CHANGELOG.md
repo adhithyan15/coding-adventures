@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Migrated unit tests off `package:test` onto `coding_adventures_test_bootstrap` (`Suite`, `runMain`, `expect`, TAP v14).
+
 ## 0.1.0 - 2026-11-21
 
 ### Added

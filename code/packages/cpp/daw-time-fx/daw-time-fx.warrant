@@ -1,0 +1,243 @@
+-- DAW06 -- Studio Time & Modulation FX (TapeDelay, Chorus, ThroughZeroFlanger, Phaser, FdnReverb).
+--
+-- Warrant specification for rust/daw-time-fx (VER04c / DAW06).
+-- Compatible with both test-bootstrap parseWarrant(...) and warrant-grammar.
+-- Covers bounded resource limits (CWE-400), finite/Nyquist/feedback validation
+-- (CWE-20), zero-division / overflow prevention (CWE-190 / CWE-369),
+-- iterative execution (CWE-674), and safe narrowing (CWE-681).
+
+warrant daw_time_fx
+  error TimeFxError = NON_FINITE | OUT_OF_RANGE | ZERO_DIVISION | ZERO_DIMENSION | LIMIT_EXCEEDED | CHECKED_OVERFLOW | SHAPE_MISMATCH
+
+  model valid_rate(rate_hz: Int) -> Bool = rate_hz >= 1 and rate_hz <= 384000
+  model valid_channels(channels: Int) -> Bool = channels >= 1 and channels <= 16
+  model valid_delay_ms(delay_ms: Int) -> Bool = delay_ms >= 0 and delay_ms <= 10000
+  model valid_feedback_milli(fb_milli: Int) -> Bool = fb_milli >= 0 - 995 and fb_milli <= 995
+  model valid_voices(voices: Int) -> Bool = voices >= 1 and voices <= 8
+  model valid_stages(stages: Int) -> Bool = stages >= 1 and stages <= 16
+  model valid_mix_milli(mix_milli: Int) -> Bool = mix_milli >= 0 and mix_milli <= 1000
+  model valid_rt60_ms(rt60_ms: Int) -> Bool = rt60_ms >= 50 and rt60_ms <= 30000
+  model valid_frames(frames: Int) -> Bool = frames >= 0 and frames <= 65536
+  model clamp_feedback_model(fb_milli: Int) -> Int = if fb_milli > 995 then 995 else (if fb_milli < 0 - 995 then 0 - 995 else fb_milli)
+
+  op validate_sample_rate(rate_hz: Int) -> Result<Int, TimeFxError>
+  op validate_channels(channels: Int) -> Result<Int, TimeFxError>
+  op validate_delay_ms(delay_ms: Int) -> Result<Int, TimeFxError>
+  op validate_feedback_milli(fb_milli: Int) -> Result<Int, TimeFxError>
+  op validate_voices(voices: Int) -> Result<Int, TimeFxError>
+  op validate_stages(stages: Int) -> Result<Int, TimeFxError>
+  op validate_phaser_freq_hz(freq_hz: Int, rate_hz: Int) -> Result<Int, TimeFxError>
+  op validate_mix_milli(mix_milli: Int) -> Result<Int, TimeFxError>
+  op validate_rt60_ms(rt60_ms: Int) -> Result<Int, TimeFxError>
+  op validate_block_frames(frames: Int) -> Result<Int, TimeFxError>
+  op clamp_feedback_milli(fb_milli: Int) -> Int
+  op flush_subnormal_abs(abs_scaled: Nat, threshold: Nat) -> Nat
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_sample_rate:
+    rate_hz public
+  labels validate_channels:
+    channels public
+  labels validate_delay_ms:
+    delay_ms public
+  labels validate_feedback_milli:
+    fb_milli public
+  labels validate_voices:
+    voices public
+  labels validate_stages:
+    stages public
+  labels validate_phaser_freq_hz:
+    freq_hz public
+    rate_hz public
+  labels validate_mix_milli:
+    mix_milli public
+  labels validate_rt60_ms:
+    rt60_ms public
+  labels validate_block_frames:
+    frames public
+  labels clamp_feedback_milli:
+    fb_milli public
+  labels flush_subnormal_abs:
+    abs_scaled public
+    threshold public
+
+  input validate_sample_rate.rate_hz:
+    hostile
+    rejects rate_hz == 0 with TimeFxError.ZERO_DIVISION
+    ensures no_panic, terminates
+
+  input validate_channels.channels:
+    hostile
+    rejects channels > 16 with TimeFxError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_delay_ms.delay_ms:
+    hostile
+    rejects delay_ms < 0 or delay_ms > 10000 with TimeFxError.OUT_OF_RANGE
+    ensures no_panic, terminates
+
+  input validate_feedback_milli.fb_milli:
+    hostile
+    rejects fb_milli > 995 or fb_milli < 0 - 995 with TimeFxError.OUT_OF_RANGE
+    ensures no_panic, terminates
+
+  input validate_voices.voices:
+    hostile
+    rejects voices > 8 with TimeFxError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_stages.stages:
+    hostile
+    rejects stages > 16 with TimeFxError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_phaser_freq_hz.freq_hz:
+    hostile
+    ensures no_panic, terminates
+  input validate_phaser_freq_hz.rate_hz:
+    hostile
+    rejects rate_hz == 0 with TimeFxError.ZERO_DIVISION
+    ensures no_panic, terminates
+
+  input validate_mix_milli.mix_milli:
+    hostile
+    rejects mix_milli < 0 or mix_milli > 1000 with TimeFxError.OUT_OF_RANGE
+    ensures no_panic, terminates
+
+  input validate_rt60_ms.rt60_ms:
+    hostile
+    rejects rt60_ms == 0 with TimeFxError.ZERO_DIVISION
+    ensures no_panic, terminates
+
+  input validate_block_frames.frames:
+    hostile
+    rejects frames > 65536 with TimeFxError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input clamp_feedback_milli.fb_milli:
+    hostile
+    ensures no_panic, terminates
+
+  input flush_subnormal_abs.abs_scaled:
+    hostile
+    ensures no_panic, terminates
+  input flush_subnormal_abs.threshold:
+    hostile
+    ensures no_panic, terminates
+
+  bound validate_sample_rate:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_channels:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_delay_ms:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_feedback_milli:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_voices:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_stages:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_phaser_freq_hz:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_mix_milli:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_rt60_ms:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_block_frames:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound clamp_feedback_milli:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound flush_subnormal_abs:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+
+  example rate_48000_ok:
+    validate_sample_rate(48000) == Ok(48000)
+  example rate_zero_rejected:
+    validate_sample_rate(0) == Err(TimeFxError.ZERO_DIVISION)
+  example rate_over_max_rejected:
+    validate_sample_rate(384001) == Err(TimeFxError.OUT_OF_RANGE)
+  example channels_2_ok:
+    validate_channels(2) == Ok(2)
+  example channels_zero_rejected:
+    validate_channels(0) == Err(TimeFxError.ZERO_DIMENSION)
+  example channels_17_rejected:
+    validate_channels(17) == Err(TimeFxError.LIMIT_EXCEEDED)
+  example delay_10s_ok:
+    validate_delay_ms(10000) == Ok(10000)
+  example delay_over_10s_rejected:
+    validate_delay_ms(10001) == Err(TimeFxError.OUT_OF_RANGE)
+  example feedback_pos_995_ok:
+    validate_feedback_milli(995) == Ok(995)
+  example feedback_neg_995_ok:
+    validate_feedback_milli(0 - 995) == Ok(0 - 995)
+  example feedback_over_995_rejected:
+    validate_feedback_milli(996) == Err(TimeFxError.OUT_OF_RANGE)
+  example voices_8_ok:
+    validate_voices(8) == Ok(8)
+  example voices_0_rejected:
+    validate_voices(0) == Err(TimeFxError.ZERO_DIMENSION)
+  example voices_9_rejected:
+    validate_voices(9) == Err(TimeFxError.LIMIT_EXCEEDED)
+  example stages_16_ok:
+    validate_stages(16) == Ok(16)
+  example stages_0_rejected:
+    validate_stages(0) == Err(TimeFxError.ZERO_DIMENSION)
+  example stages_17_rejected:
+    validate_stages(17) == Err(TimeFxError.LIMIT_EXCEEDED)
+  example phaser_freq_1000_at_48k_ok:
+    validate_phaser_freq_hz(1000, 48000) == Ok(1000)
+  example phaser_freq_nyquist_rejected:
+    validate_phaser_freq_hz(24000, 48000) == Err(TimeFxError.OUT_OF_RANGE)
+  example mix_500_ok:
+    validate_mix_milli(500) == Ok(500)
+  example mix_over_1000_rejected:
+    validate_mix_milli(1001) == Err(TimeFxError.OUT_OF_RANGE)
+  example rt60_zero_rejected:
+    validate_rt60_ms(0) == Err(TimeFxError.ZERO_DIVISION)
+  example rt60_2000_ok:
+    validate_rt60_ms(2000) == Ok(2000)
+  example rt60_over_max_rejected:
+    validate_rt60_ms(30001) == Err(TimeFxError.OUT_OF_RANGE)
+  example frames_65536_ok:
+    validate_block_frames(65536) == Ok(65536)
+  example frames_65537_rejected:
+    validate_block_frames(65537) == Err(TimeFxError.LIMIT_EXCEEDED)
+  example clamp_pos_overflow:
+    clamp_feedback_milli(1500) == 995
+  example clamp_neg_overflow:
+    clamp_feedback_milli(0 - 1500) == 0 - 995
+  example ftz_flushes_below_threshold:
+    flush_subnormal_abs(5, 10) == 0
+
+  claim feedback_always_bounded:
+    forall g: Int. clamp_feedback_milli(g) == clamp_feedback_model(g)
+  claim ftz_zero_stays_zero:
+    forall t: Nat. flush_subnormal_abs(0, t) == 0

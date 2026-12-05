@@ -2,7 +2,7 @@
  * translate.test.ts — end-to-end `translateToLatex` behaviour.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   styleRuleId, sel, canonicalStyleDocument,
   type StyleDocument, type StyleRule,
@@ -284,6 +284,6 @@ describe("translateToLatex — output safety (LaTeX injection)", () => {
     const { output } = translateToLatex(doc, { activeContexts: [] });
     expect(output).toContain("badnull");
     // eslint-disable-next-line no-control-regex
-    expect(output).not.toMatch(/\x00/);
+    expect(/\x00/.test(output)).toBe(false);
   });
 });

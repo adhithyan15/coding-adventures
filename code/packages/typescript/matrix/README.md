@@ -72,10 +72,12 @@ setMatrixBackend(customBackend);  // host-installed backend for CAS/image caller
 ## Running Tests
 
 ```bash
-npx jest --verbose
+npm run build
+npm test
 ```
 
 ## Package Structure
 
 - `src/matrix.ts` -- Matrix class, backend contract, and pure-JS CPU backend
-- `tests/matrix.test.ts` -- Jest test suite (47 tests)
+- `tests/matrix.test.mts` -- `@coding-adventures/test-bootstrap` / `node --test` suite (49 tests)
+- `tests/parity.test.mts` -- Optional pure-TS vs napi parity suite (runs when native addon is built)

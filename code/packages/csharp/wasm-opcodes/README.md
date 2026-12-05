@@ -4,7 +4,4 @@ Pure C# WebAssembly 1.0 opcode metadata table.
 
 ## Verification
 
-`BUILD` and `BUILD_windows` build the test project graph with Coverlet's
-MSBuild instrumentation, then run the seven native tests from the isolated
-artifacts. Coverage is restricted to `CodingAdventures.WasmOpcodes`, and the
-fronts fail if production line coverage falls below 95%.
+`BUILD` and `BUILD_windows` run the seven standalone `csharp/test-bootstrap` Level 0 TAP v14 tests via `dotnet run --project tests/CodingAdventures.WasmOpcodes.Tests/CodingAdventures.WasmOpcodes.Tests.csproj --disable-build-servers`.

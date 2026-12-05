@@ -24,8 +24,8 @@ from ibm704_simulator import (
     IBM704Simulator,
     encode_type_a,
     encode_type_b,
-    fp_to_float,
     float_to_fp,
+    fp_to_float,
     make_word,
     pack_program,
 )

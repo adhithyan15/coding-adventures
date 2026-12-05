@@ -14,14 +14,11 @@ the existing ``test_oct_8bit_e2e.py`` uses for Oct-on-JVM tests.
 
 from __future__ import annotations
 
-import pytest
+from _harness import skip_unless
 
 from twig_jvm_compiler import java_available, run_source
 
-requires_java = pytest.mark.skipif(
-    not java_available(),
-    reason="'java' binary not found on PATH",
-)
+requires_java = skip_unless(java_available())
 
 
 @requires_java
@@ -169,9 +166,7 @@ def test_closure_make_adder() -> None:
         f"  stdout: {result.stdout!r}\n"
         f"  stderr: {result.stderr!r}"
     )
-    assert result.stdout == b"*", (
-        f"expected b'*' (= 42), got {result.stdout!r}"
-    )
+    assert result.stdout == b"*", f"expected b'*' (= 42), got {result.stdout!r}"
 
 
 @requires_java
@@ -221,9 +216,7 @@ def test_heap_list_of_ints_length() -> None:
         f"  stderr: {result.stderr!r}"
     )
     # 3 → byte 0x03.
-    assert result.stdout == b"\x03", (
-        f"expected b'\\x03' (= 3), got {result.stdout!r}"
-    )
+    assert result.stdout == b"\x03", f"expected b'\\x03' (= 3), got {result.stdout!r}"
 
 
 @requires_java
@@ -344,6 +337,7 @@ def test_heap_car_of_nested_cons_succeeds() -> None:
 
 
 # ── Multi-arity closures ─────────────────────────────────────────────────
+
 
 @requires_java
 def test_two_arg_lambda() -> None:

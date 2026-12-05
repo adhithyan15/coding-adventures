@@ -35,9 +35,12 @@ The Nib grammar differs from ALGOL 60 in several important ways:
 
 from __future__ import annotations
 
-import pytest
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
 
-from lang_parser import ASTNode, GrammarParser, GrammarParseError
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
+from lang_parser import ASTNode, GrammarParseError, GrammarParser
 from lexer import Token
 from nib_parser import create_nib_parser, parse_nib
 
@@ -523,22 +526,22 @@ class TestErrors:
 
     def test_parse_error_missing_semicolon(self) -> None:
         """A let statement without a trailing semicolon should raise."""
-        with pytest.raises(Exception):
+        with _raises(Exception):
             parse("fn main() { let x: u4 = 5 }")
 
     def test_parse_error_missing_brace(self) -> None:
         """A function body without a closing brace should raise."""
-        with pytest.raises(Exception):
+        with _raises(Exception):
             parse("fn main() { let x: u4 = 5;")
 
     def test_parse_error_fn_without_body(self) -> None:
         """A function declaration without a body should raise."""
-        with pytest.raises(Exception):
+        with _raises(Exception):
             parse("fn main()")
 
     def test_parse_error_bare_statement(self) -> None:
         """A statement outside any function should raise."""
-        with pytest.raises(Exception):
+        with _raises(Exception):
             parse("let x: u4 = 5;")
 
 
@@ -615,6 +618,7 @@ class TestCompletePrograms:
         ast = parse_nib(src)
         assert ast.rule_name == "program"
 
+
     def test_parse_function_call_chain(self) -> None:
         """Two functions, one calling the other, plus main."""
         src = """
@@ -640,3 +644,47 @@ class TestCompletePrograms:
         """
         ast = parse_nib(src)
         assert ast.rule_name == "program"
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+) -> Iterator[None]:
+    try:
+        yield
+    except exc_type:
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all nib-parser tests into one deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("Test") and isinstance(obj, type):
+            for method_name, member in obj.__dict__.items():
+                if method_name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, m: str = method_name) -> None:
+                        getattr(cls(), m)()
+
+                    suite.add(f"{obj.__name__}.{method_name}", _wrap(_call))
+        elif name.startswith("test_") and callable(obj):
+            suite.add(name, _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))
+

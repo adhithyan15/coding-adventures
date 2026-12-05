@@ -1,1 +1,9 @@
-cd ../transistors && npm ci --silent && cd ../logic-gates && npm ci --silent && cd ../arithmetic && npm ci --silent && cd ../intel4004-gatelevel && npm ci --silent && npx vitest run
+# build-tool: deps=typescript/test-bootstrap
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
+npm ci --prefix ../transistors --silent
+npm ci --prefix ../logic-gates --silent
+npm ci --prefix ../arithmetic --silent
+npm ci --silent
+npm run build
+npm test

@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../graph -e ../directed-graph -e ../state-machine -e ../grammar-tools -e ../lexer -e ../parser -e ../css-lexer -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/test-bootstrap,python/graph,python/directed-graph,python/grammar-tools,python/state-machine,python/lexer,python/css-lexer,python/parser
+PYTHONPATH="src:../test-bootstrap/src:../graph/src:../directed-graph/src:../grammar-tools/src:../state-machine/src:../lexer/src:../css-lexer/src:../parser/src" python3 tests/test_css_parser.py

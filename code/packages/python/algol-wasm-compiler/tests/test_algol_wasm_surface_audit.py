@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import partial
 from textwrap import dedent
 
-import pytest
+from _bootstrap_helpers import wrap_test
+from coding_adventures_test_bootstrap import Suite
 from wasm_runtime import WasiConfig, WasiHost, WasmRuntime
 
 from algol_wasm_compiler import compile_source
@@ -319,11 +321,19 @@ _SURFACE_CASES = (
 )
 
 
-@pytest.mark.parametrize("case", _SURFACE_CASES, ids=lambda case: case.name)
-def test_algol_wasm_surface_cases_execute_end_to_end(case: SurfaceCase) -> None:
+def _run_surface_case(case: SurfaceCase) -> None:
     compiled = compile_source(dedent(case.source).strip())
     captured: list[str] = []
     runtime = WasmRuntime(host=WasiHost(config=WasiConfig(stdout=captured.append)))
 
     assert runtime.load_and_run(compiled.binary, "_start", []) == case.result
     assert "".join(captured) == case.stdout
+
+
+def register(suite: Suite) -> None:
+    """Register every ALGOL surface-audit case into ``suite``."""
+    for case in _SURFACE_CASES:
+        suite.add(
+            f"test_algol_wasm_surface_audit/{case.name}",
+            wrap_test(partial(_run_surface_case, case)),
+        )

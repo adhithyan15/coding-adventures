@@ -54,7 +54,9 @@ local next_state, err = hamurabi.step_year(state, order)
 ## Running Tests
 
 ```bash
-cd tests && busted . --verbose --pattern=test_
+cd tests
+LUA_PATH="./?.lua;../src/?.lua;../src/?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;;" lua test_hamurabi.lua
+LUA_PATH="./?.lua;../src/?.lua;../src/?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;;" lua test_conformance.lua
 ```
 
-Requires `busted` installed via LuaRocks.
+Uses `coding_adventures.test_bootstrap` (`lua/test_bootstrap`) with zero external dependencies.

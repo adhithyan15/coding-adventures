@@ -25,9 +25,9 @@ import {
   sym,
   type IRNode,
 } from "@coding-adventures/symbolic-ir";
-import { trySeriesLimit } from "./seriesLimit";
+import { trySeriesLimit } from "./seriesLimit.js";
 
-export { trySeriesLimit } from "./seriesLimit";
+export { trySeriesLimit } from "./seriesLimit.js";
 
 export const LIMIT = "Limit";
 export const TAYLOR = "Taylor";

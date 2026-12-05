@@ -1,0 +1,158 @@
+# ================================================================
+# Deploy the MACSYMA Browser REPL to GitHub Pages
+# ================================================================
+#
+# Builds the Vite + React app and, on main, publishes it to the gh-pages
+# branch under macsyma/, preserving sibling apps (lattice/, nib-web/, ...):
+#   https://adhithyan15.github.io/coding-adventures/macsyma/
+#
+# Pull requests only build, test and check the artifact; they never get a
+# write token. The deploy job is the only one with contents: write and it
+# runs only for pushes to main / manual dispatch.
+#
+# vite.config.ts uses base "./", so every asset URL is relative and the build
+# is relocatable; code/scripts/verify_relocatable_bundle.py proves it on the BUILT
+# output before anything is published.
+
+name: Deploy MACSYMA Browser REPL
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "code/programs/typescript/macsyma-browser-repl/**"
+      - "code/packages/typescript/cas-factor/**"
+      - "code/packages/typescript/cas-list-operations/**"
+      - "code/packages/typescript/cas-pattern-matching/**"
+      - "code/packages/typescript/cas-pretty-printer/**"
+      - "code/packages/typescript/cas-simplify/**"
+      - "code/packages/typescript/cas-solve/**"
+      - "code/packages/typescript/cas-substitution/**"
+      - "code/packages/typescript/cas-trig/**"
+      - "code/packages/typescript/cli-builder/**"
+      - "code/packages/typescript/directed-graph/**"
+      - "code/packages/typescript/grammar-tools/**"
+      - "code/packages/typescript/lexer/**"
+      - "code/packages/typescript/macsyma-compiler/**"
+      - "code/packages/typescript/macsyma-lexer/**"
+      - "code/packages/typescript/macsyma-parser/**"
+      - "code/packages/typescript/macsyma-runtime/**"
+      - "code/packages/typescript/parser/**"
+      - "code/packages/typescript/state-machine/**"
+      - "code/packages/typescript/symbolic-ir/**"
+      - "code/packages/typescript/symbolic-vm/**"
+      - "code/packages/typescript/test-bootstrap/**"
+      - ".github/workflows/deploy-macsyma.yml"
+  pull_request:
+    paths:
+      - "code/programs/typescript/macsyma-browser-repl/**"
+      - "code/packages/typescript/cas-factor/**"
+      - "code/packages/typescript/cas-list-operations/**"
+      - "code/packages/typescript/cas-pattern-matching/**"
+      - "code/packages/typescript/cas-pretty-printer/**"
+      - "code/packages/typescript/cas-simplify/**"
+      - "code/packages/typescript/cas-solve/**"
+      - "code/packages/typescript/cas-substitution/**"
+      - "code/packages/typescript/cas-trig/**"
+      - "code/packages/typescript/cli-builder/**"
+      - "code/packages/typescript/directed-graph/**"
+      - "code/packages/typescript/grammar-tools/**"
+      - "code/packages/typescript/lexer/**"
+      - "code/packages/typescript/macsyma-compiler/**"
+      - "code/packages/typescript/macsyma-lexer/**"
+      - "code/packages/typescript/macsyma-parser/**"
+      - "code/packages/typescript/macsyma-runtime/**"
+      - "code/packages/typescript/parser/**"
+      - "code/packages/typescript/state-machine/**"
+      - "code/packages/typescript/symbolic-ir/**"
+      - "code/packages/typescript/symbolic-vm/**"
+      - "code/packages/typescript/test-bootstrap/**"
+      - ".github/workflows/deploy-macsyma.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22.23.5"
+
+      # Leaf-to-root, mirroring the app's BUILD file: Vite follows each
+      # package's `main: src/index.ts` back into the repo, so every package in
+      # the file: chain needs its own node_modules on a fresh runner.
+      - name: Install dependencies (package chain)
+        working-directory: code/packages/typescript
+        run: |
+          set -euo pipefail
+          for pkg in directed-graph cli-builder grammar-tools state-machine lexer parser \
+                     symbolic-ir symbolic-vm macsyma-lexer macsyma-parser macsyma-compiler \
+                     cas-list-operations cas-pattern-matching cas-pretty-printer; do
+            (cd "$pkg" && npm ci --quiet)
+          done
+          (cd test-bootstrap && npm ci --quiet && npm run build)
+          for pkg in cas-factor cas-simplify cas-solve cas-substitution cas-trig macsyma-runtime; do
+            (cd "$pkg" && npm ci --quiet)
+          done
+
+      - name: Install dependencies (app)
+        working-directory: code/programs/typescript/macsyma-browser-repl
+        run: npm ci --quiet
+
+      - name: Test
+        working-directory: code/programs/typescript/macsyma-browser-repl
+        run: npm test
+
+      - name: Build
+        working-directory: code/programs/typescript/macsyma-browser-repl
+        run: npm run build
+
+      # Serves dist/ from a nested subdirectory and fetches everything
+      # index.html references; fails on root-absolute asset URLs (#13832).
+      - name: Check the build is relocatable
+        run: python3 code/scripts/verify_relocatable_bundle.py code/programs/typescript/macsyma-browser-repl/dist
+
+      - name: Upload site
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: macsyma-site
+          path: code/programs/typescript/macsyma-browser-repl/dist
+          if-no-files-found: error
+          retention-days: 3
+
+  deploy:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    # Shared with every other gh-pages deploy so pushes to the branch serialize.
+    concurrency:
+      group: gh-pages-deployment
+      cancel-in-progress: false
+      queue: max
+    steps:
+      - name: Download site
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: macsyma-site
+          path: site
+
+      - name: Deploy to GitHub Pages (macsyma/ subdirectory)
+        uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453 # v4.1.0
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: site
+          destination_dir: macsyma
+          keep_files: true

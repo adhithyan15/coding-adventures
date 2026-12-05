@@ -1,3 +1,7 @@
+---
+category: Testing & coverage
+---
+
 # A regression test for a scan can pass against the bug when the scanned function short-circuits
 
 Fixing an occurrences x spans quadratic, I wrote the timing test as

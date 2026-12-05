@@ -1,3 +1,2 @@
-uv venv --clear
-uv pip install -e ../sql-backend -e ../sql-planner -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/sql-backend,python/sql-planner
+PYTHONPATH="src:../test-bootstrap/src:../sql-backend/src:../sql-planner/src" python3 tests/run_tests.py

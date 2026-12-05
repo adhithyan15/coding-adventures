@@ -2,7 +2,7 @@
  * validate.test.ts — URL, rel/as/crossorigin allowlists, escape helpers.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   escapeHtmlAttr,
   stripAsciiControl,
@@ -73,14 +73,16 @@ describe("validateUrl — reject", () => {
   });
   it("long URL truncated in error message", () => {
     const longUrl = "bad://" + "a".repeat(500);
+    let caught: unknown;
     try {
       validateUrl(longUrl, "f");
-      expect.fail("expected throw");
     } catch (e) {
-      const msg = (e as Error).message;
-      expect(msg).toContain("…");
-      expect(msg.length).toBeLessThan(longUrl.length + 100);
+      caught = e;
     }
+    expect(caught instanceof Error).toBe(true);
+    const msg = (caught as Error).message;
+    expect(msg).toContain("…");
+    expect(msg.length).toBeLessThan(longUrl.length + 100);
   });
   it("error includes the field path", () => {
     expect(() => validateUrl("javascript:x", "icons[3].href")).toThrow(/icons\[3\]\.href/);

@@ -16,7 +16,7 @@
  *   8. Integration tests (end-to-end programs)
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { Intel4004Simulator } from "../src/simulator.js";
 import type { Intel4004State } from "../src/state.js";
 import type { Simulator } from "@coding-adventures/simulator-protocol";

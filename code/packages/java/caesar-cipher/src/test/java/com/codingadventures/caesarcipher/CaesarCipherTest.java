@@ -4,103 +4,151 @@
 
 package com.codingadventures.caesarcipher;
 
-import org.junit.jupiter.api.Test;
-import java.util.List;
-import static org.junit.jupiter.api.Assertions.*;
+import static com.codingadventures.testbootstrap.l0.Expect.expect;
 
-class CaesarCipherTest {
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.Expect;
+import com.codingadventures.testbootstrap.l0.FailureIds;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+import com.codingadventures.testbootstrap.l0.Verdict;
+import java.util.List;
+
+public final class CaesarCipherTest {
+
+    private CaesarCipherTest() {}
+
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        test(suite, "encryptShift0IsIdentity", CaesarCipherTest::encryptShift0IsIdentity);
+        test(suite, "encryptShift1", CaesarCipherTest::encryptShift1);
+        test(suite, "encryptShift3Classic", CaesarCipherTest::encryptShift3Classic);
+        test(suite, "encryptShift13Rot13", CaesarCipherTest::encryptShift13Rot13);
+        test(suite, "encryptShift25", CaesarCipherTest::encryptShift25);
+        test(suite, "encryptPreservesCase", CaesarCipherTest::encryptPreservesCase);
+        test(suite, "encryptNonAlphaPassesThrough", CaesarCipherTest::encryptNonAlphaPassesThrough);
+        test(suite, "encryptEmptyString", CaesarCipherTest::encryptEmptyString);
+        test(suite, "encryptShift26IsIdentity", CaesarCipherTest::encryptShift26IsIdentity);
+        test(suite, "encryptNegativeShift", CaesarCipherTest::encryptNegativeShift);
+        test(suite, "encryptLargePositiveShift", CaesarCipherTest::encryptLargePositiveShift);
+        test(suite, "decryptShift3", CaesarCipherTest::decryptShift3);
+        test(suite, "decryptRoundtrip", CaesarCipherTest::decryptRoundtrip);
+        test(suite, "rot13BasicTest", CaesarCipherTest::rot13BasicTest);
+        test(suite, "rot13SelfInverse", CaesarCipherTest::rot13SelfInverse);
+        test(suite, "rot13NonAlphaUnchanged", CaesarCipherTest::rot13NonAlphaUnchanged);
+        test(suite, "bruteForceReturns25Results", CaesarCipherTest::bruteForceReturns25Results);
+        test(suite, "bruteForceShiftsAre1Through25", CaesarCipherTest::bruteForceShiftsAre1Through25);
+        test(suite, "bruteForceContainsCorrectDecryption", CaesarCipherTest::bruteForceContainsCorrectDecryption);
+        test(suite, "bruteForceEmptyString", CaesarCipherTest::bruteForceEmptyString);
+        test(suite, "frequencyAnalysisEmptyString", CaesarCipherTest::frequencyAnalysisEmptyString);
+        test(suite, "frequencyAnalysisLongEnglishText", CaesarCipherTest::frequencyAnalysisLongEnglishText);
+        test(suite, "frequencyAnalysisShift3", CaesarCipherTest::frequencyAnalysisShift3);
+        test(suite, "englishFrequenciesLength", CaesarCipherTest::englishFrequenciesLength);
+        test(suite, "englishFrequenciesSumToOne", CaesarCipherTest::englishFrequenciesSumToOne);
+        test(suite, "eIsTheMostCommonLetter", CaesarCipherTest::eIsTheMostCommonLetter);
+        test(suite, "decryptIntMinValueIsCorrect", CaesarCipherTest::decryptIntMinValueIsCorrect);
+        test(suite, "decryptInvertsEncryptAtIntExtremes", CaesarCipherTest::decryptInvertsEncryptAtIntExtremes);
+        System.exit(L0Runner.runMain(suite, args));
+    }
+
+    private static void test(Suite suite, String id, Expect.ThrowingRunnable body) {
+        suite.add(
+                id,
+                ctx -> {
+                    try {
+                        body.run();
+                        return Verdict.PASS;
+                    } catch (BootstrapAssertionError e) {
+                        return Verdict.fail(FailureIds.NOT_DEEP_EQUAL, e.getMessage());
+                    } catch (RuntimeException | Error e) {
+                        throw e;
+                    } catch (Throwable t) {
+                        throw new AssertionError(t);
+                    }
+                });
+    }
 
     // =========================================================================
     // 1. encrypt — basic correctness
     // =========================================================================
 
-    @Test
-    void encryptShift0IsIdentity() {
-        assertEquals("Hello", CaesarCipher.encrypt("Hello", 0));
-        assertEquals("ABCXYZ", CaesarCipher.encrypt("ABCXYZ", 0));
+    static void encryptShift0IsIdentity() {
+        expect(CaesarCipher.encrypt("Hello", 0)).toBe("Hello");
+        expect(CaesarCipher.encrypt("ABCXYZ", 0)).toBe("ABCXYZ");
     }
 
-    @Test
-    void encryptShift1() {
-        assertEquals("B", CaesarCipher.encrypt("A", 1));
-        assertEquals("A", CaesarCipher.encrypt("Z", 1));  // wraps
+    static void encryptShift1() {
+        expect(CaesarCipher.encrypt("A", 1)).toBe("B");
+        expect(CaesarCipher.encrypt("Z", 1)).toBe("A");  // wraps
     }
 
-    @Test
-    void encryptShift3Classic() {
-        assertEquals("KHOOR", CaesarCipher.encrypt("HELLO", 3));
-        assertEquals("Khoor, Zruog!", CaesarCipher.encrypt("Hello, World!", 3));
+    static void encryptShift3Classic() {
+        expect(CaesarCipher.encrypt("HELLO", 3)).toBe("KHOOR");
+        expect(CaesarCipher.encrypt("Hello, World!", 3)).toBe("Khoor, Zruog!");
     }
 
-    @Test
-    void encryptShift13Rot13() {
-        assertEquals("URYYB", CaesarCipher.encrypt("HELLO", 13));
+    static void encryptShift13Rot13() {
+        expect(CaesarCipher.encrypt("HELLO", 13)).toBe("URYYB");
     }
 
-    @Test
-    void encryptShift25() {
+    static void encryptShift25() {
         // Shift 25 = shift -1 (back one)
-        assertEquals("Z", CaesarCipher.encrypt("A", 25));
-        assertEquals("ABCDE", CaesarCipher.encrypt("BCDEF", 25));
+        expect(CaesarCipher.encrypt("A", 25)).toBe("Z");
+        expect(CaesarCipher.encrypt("BCDEF", 25)).toBe("ABCDE");
     }
 
-    @Test
-    void encryptPreservesCase() {
-        assertEquals("Khoor", CaesarCipher.encrypt("Hello", 3));
-        assertEquals("KHOOR", CaesarCipher.encrypt("HELLO", 3));
-        assertEquals("khoor", CaesarCipher.encrypt("hello", 3));
+    static void encryptPreservesCase() {
+        expect(CaesarCipher.encrypt("Hello", 3)).toBe("Khoor");
+        expect(CaesarCipher.encrypt("HELLO", 3)).toBe("KHOOR");
+        expect(CaesarCipher.encrypt("hello", 3)).toBe("khoor");
     }
 
-    @Test
-    void encryptNonAlphaPassesThrough() {
-        assertEquals("Khoor, Zruog!", CaesarCipher.encrypt("Hello, World!", 3));
-        assertEquals("123 !@#", CaesarCipher.encrypt("123 !@#", 7));
+    static void encryptNonAlphaPassesThrough() {
+        expect(CaesarCipher.encrypt("Hello, World!", 3)).toBe("Khoor, Zruog!");
+        expect(CaesarCipher.encrypt("123 !@#", 7)).toBe("123 !@#");
     }
 
-    @Test
-    void encryptEmptyString() {
-        assertEquals("", CaesarCipher.encrypt("", 5));
+    static void encryptEmptyString() {
+        expect(CaesarCipher.encrypt("", 5)).toBe("");
     }
 
     // =========================================================================
     // 2. shift arithmetic — mod 26 and negatives
     // =========================================================================
 
-    @Test
-    void encryptShift26IsIdentity() {
-        assertEquals("HELLO", CaesarCipher.encrypt("HELLO", 26));
-        assertEquals("HELLO", CaesarCipher.encrypt("HELLO", 52));
+    static void encryptShift26IsIdentity() {
+        expect(CaesarCipher.encrypt("HELLO", 26)).toBe("HELLO");
+        expect(CaesarCipher.encrypt("HELLO", 52)).toBe("HELLO");
     }
 
-    @Test
-    void encryptNegativeShift() {
-        assertEquals("HELLO", CaesarCipher.encrypt("KHOOR", -3));
+    static void encryptNegativeShift() {
+        expect(CaesarCipher.encrypt("KHOOR", -3)).toBe("HELLO");
     }
 
-    @Test
-    void encryptLargePositiveShift() {
+    static void encryptLargePositiveShift() {
         // Shift 29 = shift 3 (29 mod 26)
-        assertEquals(CaesarCipher.encrypt("HELLO", 3), CaesarCipher.encrypt("HELLO", 29));
+        expect(CaesarCipher.encrypt("HELLO", 29)).toBe(CaesarCipher.encrypt("HELLO", 3));
     }
 
     // =========================================================================
     // 3. decrypt
     // =========================================================================
 
-    @Test
-    void decryptShift3() {
-        assertEquals("HELLO", CaesarCipher.decrypt("KHOOR", 3));
-        assertEquals("Hello, World!", CaesarCipher.decrypt("Khoor, Zruog!", 3));
+    static void decryptShift3() {
+        expect(CaesarCipher.decrypt("KHOOR", 3)).toBe("HELLO");
+        expect(CaesarCipher.decrypt("Khoor, Zruog!", 3)).toBe("Hello, World!");
     }
 
-    @Test
-    void decryptRoundtrip() {
+    static void decryptRoundtrip() {
         String[] texts = { "Hello, World!", "ATTACK AT DAWN", "The quick brown fox.", "" };
         int[] shifts = { 1, 3, 13, 25 };
         for (String text : texts) {
             for (int shift : shifts) {
-                assertEquals(text, CaesarCipher.decrypt(CaesarCipher.encrypt(text, shift), shift),
-                    "Roundtrip failed for text='" + text + "', shift=" + shift);
+                String roundtrip = CaesarCipher.decrypt(CaesarCipher.encrypt(text, shift), shift);
+                if (!text.equals(roundtrip)) {
+                    throw new BootstrapAssertionError(
+                        "Roundtrip failed for text='" + text + "', shift=" + shift + ", got='" + roundtrip + "'");
+                }
             }
         }
     }
@@ -109,58 +157,53 @@ class CaesarCipherTest {
     // 4. ROT13
     // =========================================================================
 
-    @Test
-    void rot13BasicTest() {
-        assertEquals("URYYB", CaesarCipher.rot13("HELLO"));
-        assertEquals("HELLO", CaesarCipher.rot13("URYYB"));
+    static void rot13BasicTest() {
+        expect(CaesarCipher.rot13("HELLO")).toBe("URYYB");
+        expect(CaesarCipher.rot13("URYYB")).toBe("HELLO");
     }
 
-    @Test
-    void rot13SelfInverse() {
+    static void rot13SelfInverse() {
         String[] tests = { "Hello, World!", "Why did the chicken cross the road?", "ABCxyz" };
         for (String text : tests) {
-            assertEquals(text, CaesarCipher.rot13(CaesarCipher.rot13(text)),
-                "ROT13 self-inverse failed for: " + text);
+            String roundtrip = CaesarCipher.rot13(CaesarCipher.rot13(text));
+            if (!text.equals(roundtrip)) {
+                throw new BootstrapAssertionError("ROT13 self-inverse failed for: " + text);
+            }
         }
     }
 
-    @Test
-    void rot13NonAlphaUnchanged() {
-        assertEquals("Uryyb, Jbeyq!", CaesarCipher.rot13("Hello, World!"));
+    static void rot13NonAlphaUnchanged() {
+        expect(CaesarCipher.rot13("Hello, World!")).toBe("Uryyb, Jbeyq!");
     }
 
     // =========================================================================
     // 5. bruteForce
     // =========================================================================
 
-    @Test
-    void bruteForceReturns25Results() {
+    static void bruteForceReturns25Results() {
         List<CaesarCipher.BruteForceResult> results = CaesarCipher.bruteForce("KHOOR");
-        assertEquals(25, results.size());
+        expect(results.size()).toBe(25);
     }
 
-    @Test
-    void bruteForceShiftsAre1Through25() {
+    static void bruteForceShiftsAre1Through25() {
         List<CaesarCipher.BruteForceResult> results = CaesarCipher.bruteForce("KHOOR");
         for (int i = 0; i < 25; i++) {
-            assertEquals(i + 1, results.get(i).shift);
+            expect(results.get(i).shift).toBe(i + 1);
         }
     }
 
-    @Test
-    void bruteForceContainsCorrectDecryption() {
+    static void bruteForceContainsCorrectDecryption() {
         // "KHOOR" encrypted with shift 3 → plaintext is "HELLO" at shift 3
         List<CaesarCipher.BruteForceResult> results = CaesarCipher.bruteForce("KHOOR");
         boolean found = results.stream().anyMatch(r -> r.shift == 3 && r.text.equals("HELLO"));
-        assertTrue(found, "brute force should include shift=3, text=HELLO");
+        expect(found).toBeTrue();
     }
 
-    @Test
-    void bruteForceEmptyString() {
+    static void bruteForceEmptyString() {
         List<CaesarCipher.BruteForceResult> results = CaesarCipher.bruteForce("");
-        assertEquals(25, results.size());
+        expect(results.size()).toBe(25);
         for (CaesarCipher.BruteForceResult r : results) {
-            assertEquals("", r.text);
+            expect(r.text).toBe("");
         }
     }
 
@@ -168,57 +211,53 @@ class CaesarCipherTest {
     // 6. frequencyAnalysis
     // =========================================================================
 
-    @Test
-    void frequencyAnalysisEmptyString() {
+    static void frequencyAnalysisEmptyString() {
         CaesarCipher.FrequencyResult result = CaesarCipher.frequencyAnalysis("");
-        assertEquals(0, result.shift);
-        assertEquals("", result.text);
+        expect(result.shift).toBe(0);
+        expect(result.text).toBe("");
     }
 
-    @Test
-    void frequencyAnalysisLongEnglishText() {
+    static void frequencyAnalysisLongEnglishText() {
         // Encrypt a long English text with shift=13, then recover it
         String plaintext = "The quick brown fox jumps over the lazy dog. " +
             "Pack my box with five dozen liquor jugs. " +
             "How vexingly quick daft zebras jump.";
         String ciphertext = CaesarCipher.encrypt(plaintext, 13);
         CaesarCipher.FrequencyResult result = CaesarCipher.frequencyAnalysis(ciphertext);
-        assertEquals(13, result.shift, "Frequency analysis should recover shift=13");
-        assertEquals(plaintext, result.text);
+        expect(result.shift).toBe(13);
+        expect(result.text).toBe(plaintext);
     }
 
-    @Test
-    void frequencyAnalysisShift3() {
+    static void frequencyAnalysisShift3() {
         String plaintext = "In the beginning God created the heavens and the earth. " +
             "The earth was without form and void and darkness was over the face of the deep.";
         String ciphertext = CaesarCipher.encrypt(plaintext, 3);
         CaesarCipher.FrequencyResult result = CaesarCipher.frequencyAnalysis(ciphertext);
-        assertEquals(3, result.shift, "Frequency analysis should recover shift=3");
+        expect(result.shift).toBe(3);
     }
 
     // =========================================================================
     // 7. ENGLISH_FREQUENCIES constant
     // =========================================================================
 
-    @Test
-    void englishFrequenciesLength() {
-        assertEquals(26, CaesarCipher.ENGLISH_FREQUENCIES.length);
+    static void englishFrequenciesLength() {
+        expect(CaesarCipher.ENGLISH_FREQUENCIES.length).toBe(26);
     }
 
-    @Test
-    void englishFrequenciesSumToOne() {
+    static void englishFrequenciesSumToOne() {
         double sum = 0.0;
         for (double f : CaesarCipher.ENGLISH_FREQUENCIES) sum += f;
-        assertEquals(1.0, sum, 0.001, "Frequencies should sum to ~1.0");
+        if (Math.abs(sum - 1.0) > 0.001) {
+            throw new BootstrapAssertionError("Frequencies should sum to ~1.0, got " + sum);
+        }
     }
 
-    @Test
-    void eIsTheMostCommonLetter() {
+    static void eIsTheMostCommonLetter() {
         // E (index 4) should have the highest frequency
         double eFreq = CaesarCipher.ENGLISH_FREQUENCIES[4];  // 'E'
         for (int i = 0; i < 26; i++) {
-            if (i != 4) {
-                assertTrue(eFreq >= CaesarCipher.ENGLISH_FREQUENCIES[i],
+            if (i != 4 && eFreq < CaesarCipher.ENGLISH_FREQUENCIES[i]) {
+                throw new BootstrapAssertionError(
                     "E should be most frequent; index " + i + " had higher freq");
             }
         }
@@ -232,19 +271,19 @@ class CaesarCipherTest {
     //
     // By hand: 2^31 mod 26 = 24, so MIN_VALUE is congruent to +2; undoing it
     // shifts by -2, and "ABC" becomes "YZA".
-    @Test
-    void decryptIntMinValueIsCorrect() {
-        assertEquals("YZA", CaesarCipher.decrypt("ABC", Integer.MIN_VALUE));
-        assertEquals("yza", CaesarCipher.decrypt("abc", Integer.MIN_VALUE));
+    static void decryptIntMinValueIsCorrect() {
+        expect(CaesarCipher.decrypt("ABC", Integer.MIN_VALUE)).toBe("YZA");
+        expect(CaesarCipher.decrypt("abc", Integer.MIN_VALUE)).toBe("yza");
     }
 
-    @Test
-    void decryptInvertsEncryptAtIntExtremes() {
+    static void decryptInvertsEncryptAtIntExtremes() {
         String text = "Hello, World! xyz XYZ";
         int[] shifts = {Integer.MIN_VALUE, Integer.MIN_VALUE + 1, -1, 0, 25, 26, Integer.MAX_VALUE};
         for (int shift : shifts) {
-            assertEquals(text, CaesarCipher.decrypt(CaesarCipher.encrypt(text, shift), shift),
-                "round trip failed for shift " + shift);
+            String roundtrip = CaesarCipher.decrypt(CaesarCipher.encrypt(text, shift), shift);
+            if (!text.equals(roundtrip)) {
+                throw new BootstrapAssertionError("round trip failed for shift " + shift);
+            }
         }
     }
 }

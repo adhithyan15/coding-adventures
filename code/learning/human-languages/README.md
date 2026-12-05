@@ -293,6 +293,21 @@ need `rsvg-convert` (or Inkscape, or ImageMagick's `magick`) on PATH, because
 chapters reference figures as `.pdf` and only the `.svg` is committed; without a
 converter those tracks are **skipped with a message**, not failed.
 
+CI uses `check-book-compile.sh --strict`, where a skipped or unverified track
+fails the gate. On TeX Live, the shared driver disables shell escape and pins
+both read and write file policies to paranoid mode. The dedicated latexmk rc
+selects the fixed generated `book.tex` through the approved input search path.
+Run `python3 code/scripts/tests/verify-book-tex-read-policy.py` with real TeX
+Live, latexmk and `pdftotext` to observe permissive sentinel disclosure versus
+the driver's refusal of absolute, parent and dotfile reads. The same native
+suite checks contents numbers and bilingual table layout after bidi's deferred
+package adaptations, including wrapped contents titles, with the warning
+baseline unchanged. This is a TeX Live
+policy, not a MiKTeX or filesystem-sandbox guarantee. The
+[Books completion queue](../../specs/human-language-books-backlog.md) and
+[security queue](../../specs/human-language-books-security-backlog.md) record
+the remaining acceptance and dependencies.
+
 The data package recognizes a book from its authored `frontmatter.tex`,
 `backmatter.tex`, and `book/chapters/ch*.tex`, then exposes the projected
 `<track>/book/book.tex` identity without requiring that generated root to exist

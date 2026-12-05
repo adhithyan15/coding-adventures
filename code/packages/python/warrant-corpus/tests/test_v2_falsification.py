@@ -12,7 +12,7 @@ The control is the standard semantics, which must report none.
 
 from __future__ import annotations
 
-import pytest
+import _harness as pytest
 from helpers import REPO_ROOT
 from v2_mutants import MUTANTS
 

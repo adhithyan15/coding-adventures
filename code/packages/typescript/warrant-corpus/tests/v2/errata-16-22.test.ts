@@ -4,7 +4,7 @@
  */
 import { cpSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { loadV2Corpus } from "../../src/v2/corpus.ts";
 import { KitError } from "../../src/v2/errors.ts";
 import { Program } from "../../src/v2/ir.ts";
@@ -85,7 +85,7 @@ const ACCEPTED: Record<string, Json> = {
 describe("R108, R117, R118: a bad table is refused whole with the code of its context", () => {
   for (const [name, table] of Object.entries(DEFECTS)) {
     it(`${name}`, () => {
-      for (const context of CONTEXTS) expect(code(() => readTypeTable(clone(table), context)), context).toBe(context);
+      for (const context of CONTEXTS) expect(code(() => readTypeTable(clone(table), context))).toBe(context);
     });
   }
 
@@ -118,7 +118,7 @@ describe("R108, R117, R118: a bad table is refused whole with the code of its co
   it("keeps the type readers' refusal of an error type as a value type (R117 (c))", () => {
     const table = readTypeTable({ E });
     for (const text of ["E", "Option<E>", "List<E>", "(U8,E)", "Result<E,E>"]) {
-      expect(code(() => checkNames(parseType(text), table, "ill-typed")), text).toBe("ill-typed");
+      expect(code(() => checkNames(parseType(text), table, "ill-typed"))).toBe("ill-typed");
     }
     expect(() => checkNames(parseType("Result<U8,E>"), table, "ill-typed")).not.toThrow();
     expect(code(() => decodeJson("0", parseType("E") as Ty, table))).not.toBe("none");
@@ -145,7 +145,7 @@ describe("the kit contexts of R108", () => {
   it("v2-ir: `ill-typed`, ahead of an unknown tag, a model-order error and a level that is missing", () => {
     for (const table of Object.values(DEFECTS)) {
       const c = { ...clone(kitCase("v2-ir/lit-bool-true")), types: clone(table), ir: ["bogus"] };
-      expect(runCase("v2-ir", c), JSON.stringify(table)).toEqual({ error: "ill-typed" });
+      expect(runCase("v2-ir", c)).toEqual({ error: "ill-typed" });
     }
     const order = { ...clone(kitCase("v2-ir/lit-bool-true")), types: clone(bad), ir: ["lit", true], model_order: ["ghost"] };
     expect(runCase("v2-ir", order)).toEqual({ error: "ill-typed" });
@@ -165,7 +165,7 @@ describe("the kit contexts of R108", () => {
     const c = clone(kitCase("v2-chunk/big-first-chunk"));
     expect(runCase("v2-chunk", c).error).toBeUndefined();
     for (const [name, table] of Object.entries(DEFECTS)) {
-      expect(runCase("v2-chunk", { ...clone(c), corpus: { ...clone(c.corpus), types: clone(table) } }), name).toEqual({ error: "corpus" });
+      expect(runCase("v2-chunk", { ...clone(c), corpus: { ...clone(c.corpus), types: clone(table) } })).toEqual({ error: "corpus" });
     }
   });
 });
@@ -181,7 +181,7 @@ describe("[D74], R110: v2-fault has `ill-typed`, in the order table, level-missi
   it("a bad table of any defect is `ill-typed`, on a row that is otherwise accepted (and not `corpus`)", () => {
     expect(runCase("v2-fault", base())).toEqual({ result: false });
     for (const [name, table] of Object.entries(DEFECTS)) {
-      expect(runCase("v2-fault", { ...base(), types: clone(table) }), name).toEqual({ error: "ill-typed" });
+      expect(runCase("v2-fault", { ...base(), types: clone(table) })).toEqual({ error: "ill-typed" });
     }
   });
 
@@ -319,10 +319,10 @@ describe("the op row of a v2-fault case is name-checked like v2-ir's (R117 (b), 
 
   it("an error type, or an undeclared name, in a parameter or the result is `ill-typed`, not `level-missing`", () => {
     for (const bad of ["E", "Option<E>", "Ghost", "List<Ghost>", "(U8,Ghost)"]) {
-      expect(runCase("v2-fault", withOp([bad], "Bool")), `param ${bad}`).toEqual({ error: "ill-typed" });
+      expect(runCase("v2-fault", withOp([bad], "Bool"))).toEqual({ error: "ill-typed" });
     }
     for (const bad of ["E", "Result<E,E>", "Ghost", "Option<E>"]) {
-      expect(runCase("v2-fault", withOp(["U8"], bad)), `result ${bad}`).toEqual({ error: "ill-typed" });
+      expect(runCase("v2-fault", withOp(["U8"], bad))).toEqual({ error: "ill-typed" });
     }
   });
 
@@ -347,7 +347,7 @@ describe("R117 through Program: a bare error type is no model or op parameter", 
   it("a model parameter of a bare error type is `ill-typed`, bare or wrapped", () => {
     for (const ty of ["E", "Option<E>", "List<E>", "(U8,E)"]) {
       const models = { m: { params: [["a", ty]], body: ["lit", true] } };
-      expect(code(() => make({ models, modelOrder: ["m"] })), ty).toBe("ill-typed");
+      expect(code(() => make({ models, modelOrder: ["m"] }))).toBe("ill-typed");
     }
     const ok = { m: { params: [["a", "Result<U8,E>"]], body: ["lit", true] } };
     expect(() => make({ models: ok, modelOrder: ["m"] })).not.toThrow();
@@ -384,7 +384,7 @@ describe("the corpus reader (corpus.ts) applies the table check and [D75]", () =
         if (error instanceof KitError) refused = error.code;
         else throw error;
       }
-      expect(refused, name).toBe("corpus");
+      expect(refused).toBe("corpus");
     }
   });
 

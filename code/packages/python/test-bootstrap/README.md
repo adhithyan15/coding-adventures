@@ -1,14 +1,40 @@
 # coding-adventures-test-bootstrap
 
-Zero-dependency Python test foundation providing deterministic PRNG (`SplitMix64`), property-based testing with shrinking, coverage-guided fuzz harness, and structured TFV/evidence summaries compatible with VER00/VER13 verified shipping policies.
+Zero-dependency Python test foundation providing the TF01 Level 0 bootstrap harness (`TF01c`), deterministic PRNG (`SplitMix64`), property-based testing with shrinking, coverage-guided fuzz harness, and structured TFV/evidence summaries compatible with VER00/VER13 verified shipping policies.
 
 ## Features
 
-- **SplitMix64 PRNG**: Exact 64-bit deterministic pseudorandom generator, matching reference vectors (`seed 0 -> 0xe220a8397b1dcdaf`), unbiased rejection sampling in `bounded(n)`, and FNV-1a 64-bit hashing.
+- **TF01 Level 0 Bootstrap Harness** (`TF01` / `TF01c`):
+  - **Strict TFV v1 Parser & Value AST** (`parse_tfv_file`, `TfvValue`, `encode_tfv_file`): exact IEEE-754 float bit patterns (`-0.0 != +0.0`, canonical NaN), arbitrary-precision integers up to 1,000 digits, depth guard (`<= 64`), and arbitrary `TfvValue` map keys, while keeping legacy `parse_tfv` / `TFVRecord` 100% backward compatible.
+  - **Pure Verdict Core** (`deep_equal`, `error_is`, `HarnessVerdict`, `REGISTERED_FAILURE_IDS`): closed 15-id failure vocabulary validated at the TAP serialization boundary.
+  - **Deterministic TAP v14 Runner** (`Suite`, `Ctx`, `run_main`, `parse_args`): UTF-8 byte-sorted test IDs shuffled with `SplitMix64(run_seed)`, isolated per-test `sub_seed`, YAML-escaped failure diagnostics, exception containment (`panic`), upfront `1..N` plan flush, and `--sabotage always-pass` failure detection.
+  - **Self-Corpus Conformance**: replays all 85 cases of `code/specs/fixtures/test-bootstrap-v1/cases.tfv` (`tests/self_corpus_runner.py` and `tests/test_self_corpus.py`), verified externally by `code/scripts/warrant_negctl.py`.
+  - **Level 1 Assertions** (`expect`, `assert_deep_equal`, `assert_error_is`): ergonomic matchers built on `values_equal`.
+- **SplitMix64 PRNG**: Exact 64-bit deterministic pseudorandom generator, matching reference vectors (`seed 0 -> 0xe220a8397b1dcdaf`), unbiased rejection sampling in `bounded(n)`, `shuffled(seed, ids)`, `sub_seed(run_seed, id)`, and FNV-1a 64-bit hashing.
 - **Property-Based Testing** (VER05 / VER05c): a `Gen` generator algebra (`gen_int`, `gen_bytes`, `gen_list`, `gen_tuple`, `frequency`, `map`, `filter`, `flat_map`, ...) with *integrated* shrinking, so a shrunk `gen_int(5, 10)` value never leaves `[5, 10]`; conforming shrinkers returning `(minimal, steps)`; an honest runner (`check_property`) and the convenience runner `for_all`. Conforms to the shared `pbt-v1` corpus (see below).
 - **Fuzz Engine** (VER06d): coverage-guided and conforming to the shared `fuzz-v1` corpus: mutator algebra, 8,192-byte coverage bitmap, power schedule, crash dedup by `sig_hash`, minimisation, private TAP reporting, and real coverage for Python code through `sys.monitoring` (with a `sys.settrace` fallback). `fuzz_function(fn, corpus, options)` for plain functions, `fuzz_target` for caller-reported edges, `fuzz_bytes`/`fuzz_text` as thin shells.
 - **Structured Test Evidence & TFV**: In-memory TFV (TF01 §2 format) parser and serializer, along with deterministic JSON/TFV assurance report emission (VER00/VER13).
 - **CWE-400 Hardening**: Strict upper bounds on input sizes (`MAX_INPUT_BYTES`), case counts (`MAX_CASES`), shrink iterations (`MAX_SHRINK_STEPS`), and fuzz iterations (`MAX_ITERATIONS`), with strict input validation on all entrypoints.
+
+## L0 Bootstrap Harness (`TF01c`)
+
+```python
+from coding_adventures_test_bootstrap import Suite, TfvInt, parse_args, run_main
+
+suite = Suite()
+suite.add("math/add", lambda ctx: ctx.deep_equal(TfvInt(2 + 2), TfvInt(4)))
+# Run with `--seed <u64>` or `--sabotage always-pass`
+# exit_code = run_main(suite)
+```
+
+Replay the committed `test-bootstrap-v1` corpus directly and check sabotage mode:
+
+```sh
+python tests/self_corpus_runner.py
+python ../../../scripts/warrant_negctl.py -- python tests/self_corpus_runner.py --sabotage always-pass
+```
+
+Spec: `code/specs/TF01c-python-test-bootstrap.md`. Independent oracle: `python code/scripts/bootstrap_harness_conformance.py`.
 
 ## Property testing
 

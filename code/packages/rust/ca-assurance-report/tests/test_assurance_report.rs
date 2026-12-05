@@ -17,7 +17,8 @@ use coding_adventures_ca_assurance_report::Evidence;
 use coding_adventures_ca_assurance_report::evidence::MAX_COUNT;
 use coding_adventures_ca_assurance_report::registry::WeaknessRegistry;
 use coding_adventures_ca_assurance_report::report::{
-    AssuranceReport, ExhaustiveEvidence, FuzzEvidence, ProofEvidence,
+    AssuranceReport, ExhaustiveEvidence, FuzzEvidence, ModelLemmaEvidence, OperationObservation,
+    ProofEvidence,
 };
 
 /// The real, checked-in evidence of `rust/ct-compare` (VER04h): the report is
@@ -947,4 +948,160 @@ fn lane_count_serialization_keeps_over_limit_and_u64_max_tokens_exact() {
         error.to_string().contains("cases_by_label.above-limit"),
         "MAX_COUNT + 1 must not round down into an accepted count: {error}"
     );
+}
+
+#[test]
+fn typed_report_counts_preserve_oversized_u64_for_rejection() {
+    let registry = WeaknessRegistry::embedded();
+    let mut report =
+        generate_ct_compare_report("a1a722f32c5", &registry, &real_evidence()).unwrap();
+    report.model_lemmas = vec![ModelLemmaEvidence {
+        id: "lemma_large_count".into(),
+        name: "large_count".into(),
+        cases: MAX_COUNT + 1,
+        discarded: 0,
+        admitted: 0,
+        verdict: "pass".into(),
+    }];
+    let serialized = report.to_json_string();
+    assert!(serialized.contains("\"cases\": 9007199254740993"));
+
+    let error = AssuranceReport::from_json_str(&serialized).unwrap_err();
+    assert!(
+        error.to_string().contains("model_lemmas.cases"),
+        "MAX_COUNT + 1 must remain visible to the strict reader: {error}"
+    );
+
+    report.model_lemmas.clear();
+    report.operation_observations = Some(vec![OperationObservation {
+        test_id: "test_large_count".into(),
+        op: "observed_operation".into(),
+        calls_attempted: MAX_COUNT + 1,
+        calls_completed: 0,
+        host_unreachable: 0,
+        worker_entered: None,
+        heap_measurements: None,
+        max_peak: None,
+        heap_bound_checks: None,
+        heap_bound_violations: None,
+        post_outside_refinement: None,
+        post_refinement_unavailable: None,
+        post_rows: None,
+        output_checks: None,
+        output_passed: None,
+        output_violations: None,
+        output_unevaluable: None,
+        monitor_failures: vec![],
+    }]);
+
+    let serialized = report.to_json_string();
+    assert!(serialized.contains("\"calls_attempted\": 9007199254740993"));
+
+    let error = AssuranceReport::from_json_str(&serialized).unwrap_err();
+    assert!(
+        error.to_string().contains("operation observation.calls_attempted"),
+        "MAX_COUNT + 1 must remain visible to the strict reader: {error}"
+    );
+}
+
+fn rewrite_model_lemma_count(wire: &str, field: &str, replacement: Option<&str>) -> String {
+    let id = "\"id\": \"warrant/ct_compare/lemma/count_probe\"";
+    let id_at = wire.find(id).expect("model lemma row exists");
+    let row_start = wire[..id_at].rfind("    {").expect("model lemma row start");
+    let row_end = id_at + wire[id_at..].find("\n    }").expect("model lemma row end") + 6;
+    let field_prefix = format!("      \"{field}\": ");
+    let field_start = wire[row_start..row_end]
+        .find(&field_prefix)
+        .expect("count field exists")
+        + row_start;
+    let field_end = wire[field_start..row_end]
+        .find('\n')
+        .expect("count line end")
+        + field_start;
+    let mut changed = wire.to_string();
+    match replacement {
+        Some(value) => {
+            changed.replace_range(field_start..field_end, &format!("{field_prefix}{value},"));
+        }
+        None => changed.replace_range(field_start..field_end + 1, ""),
+    }
+    changed
+}
+
+#[test]
+fn model_lemma_counts_are_exact_required_and_capped() {
+    const MAX_PLUS_ONE: u64 = MAX_COUNT + 1;
+    let make_report = || {
+        let mut report = generate_ct_compare_report(
+            "a1a722f32c5",
+            &WeaknessRegistry::embedded(),
+            &real_evidence(),
+        )
+        .unwrap();
+        report.model_lemmas = vec![ModelLemmaEvidence {
+            id: "warrant/ct_compare/lemma/count_probe".into(),
+            name: "count_probe".into(),
+            cases: 1,
+            discarded: 1,
+            admitted: 1,
+            verdict: "pass".into(),
+        }];
+        report
+    };
+
+    for field in ["cases", "discarded", "admitted"] {
+        let mut report = make_report();
+        let lemma = &mut report.model_lemmas[0];
+        match field {
+            "cases" => lemma.cases = MAX_COUNT,
+            "discarded" => lemma.discarded = MAX_COUNT,
+            "admitted" => lemma.admitted = MAX_COUNT,
+            _ => unreachable!(),
+        }
+        let max_wire = report.to_json_string();
+        assert!(
+            max_wire.contains(&format!("\"{field}\": {MAX_COUNT}")),
+            "{field}"
+        );
+        let parsed = AssuranceReport::from_json_str(&max_wire).expect("MAX is accepted exactly");
+        let value = match field {
+            "cases" => parsed.model_lemmas[0].cases,
+            "discarded" => parsed.model_lemmas[0].discarded,
+            "admitted" => parsed.model_lemmas[0].admitted,
+            _ => unreachable!(),
+        };
+        assert_eq!(value, MAX_COUNT, "{field}");
+
+        let mut report = make_report();
+        let lemma = &mut report.model_lemmas[0];
+        match field {
+            "cases" => lemma.cases = MAX_PLUS_ONE,
+            "discarded" => lemma.discarded = MAX_PLUS_ONE,
+            "admitted" => lemma.admitted = MAX_PLUS_ONE,
+            _ => unreachable!(),
+        }
+        let over_wire = report.to_json_string();
+        assert!(
+            over_wire.contains(&format!("\"{field}\": {MAX_PLUS_ONE}")),
+            "{field}"
+        );
+        assert!(
+            AssuranceReport::from_json_str(&over_wire).is_err(),
+            "{field} MAX+1"
+        );
+
+        let baseline = make_report().to_json_string();
+        for invalid in ["1.5", "-1", "-1e-999999"] {
+            let hostile = rewrite_model_lemma_count(&baseline, field, Some(invalid));
+            assert!(
+                AssuranceReport::from_json_str(&hostile).is_err(),
+                "{field}={invalid}"
+            );
+        }
+        let missing = rewrite_model_lemma_count(&baseline, field, None);
+        assert!(
+            AssuranceReport::from_json_str(&missing).is_err(),
+            "{field} is required"
+        );
+    }
 }

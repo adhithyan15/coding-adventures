@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "coding-adventures-tech-mapping"
-version = "0.1.0"
+version = "0.1.1"
 description = "Technology mapping: generic HNL -> standard-cell HNL with bubble-pushing."
 requires-python = ">=3.12"
 license = "MIT"
@@ -28,7 +28,7 @@ classifiers = [
 Documentation = "https://github.com/adhithyan15/coding-adventures/tree/main/code/specs/tech-mapping.md"
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "pytest-cov>=5.0", "ruff>=0.4", "mypy>=1.10"]
+dev = ["ruff>=0.4", "mypy>=1.10"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/tech_mapping"]
@@ -43,10 +43,6 @@ ignore = ["E501"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["ANN", "E501"]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-addopts = "--cov=tech_mapping --cov-report=term-missing --cov-fail-under=85"
 
 [tool.coverage.run]
 source = ["src/tech_mapping"]

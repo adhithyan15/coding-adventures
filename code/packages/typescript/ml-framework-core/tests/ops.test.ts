@@ -19,7 +19,8 @@
  * identical), so no separate parity test needed.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
+import assert from "node:assert/strict";
 import {
   Tensor,
   AddOp,
@@ -110,14 +111,11 @@ describe("ForwardSmall — every op pure-TS path", () => {
     expect(out.toArray()).toEqual([19, 22, 43, 50]);
   });
   it("MatMul rejects rank < 2 on either input", () => {
-    expect(() => MatMulOp.apply(new Tensor([1, 2, 3]), new Tensor([[1, 2], [3, 4]])))
-      .toThrow(RangeError);
-    expect(() => MatMulOp.apply(new Tensor([[1, 2], [3, 4]]), new Tensor([1, 2])))
-      .toThrow(RangeError);
+    assert.throws(() => MatMulOp.apply(new Tensor([1, 2, 3]), new Tensor([[1, 2], [3, 4]])), RangeError);
+    assert.throws(() => MatMulOp.apply(new Tensor([[1, 2], [3, 4]]), new Tensor([1, 2])), RangeError);
   });
   it("MatMul rejects inner-dim mismatch", () => {
-    expect(() => MatMulOp.apply(Tensor.zeros(2, 3), Tensor.zeros(4, 5)))
-      .toThrow(RangeError);
+    assert.throws(() => MatMulOp.apply(Tensor.zeros(2, 3), Tensor.zeros(4, 5)), RangeError);
   });
 
   // Activations
@@ -184,7 +182,7 @@ describe("ForwardSmall — every op pure-TS path", () => {
 });
 
 describe("AutogradWiring — every op gets the right gradFn", () => {
-  function expectGradFnClass(out: Tensor, klass: Function): void {
+  function expectGradFnClass(out: Tensor, klass: new (...args: unknown[]) => unknown): void {
     expect(out.requiresGrad).toBe(true);
     expect(out.gradFn).toBeInstanceOf(klass);
   }
@@ -291,7 +289,7 @@ describe("TensorMethods — sugar that dispatches to the Op classes", () => {
   });
 
   it("unsupported operand throws TypeError", () => {
-    expect(() => new Tensor([1]).add("oops" as never)).toThrow(TypeError);
+    assert.throws(() => new Tensor([1]).add("oops" as never), TypeError);
   });
 });
 

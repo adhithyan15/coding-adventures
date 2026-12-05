@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`).
+
 ### Security
 
 - Hardening (CWE-789): _deserialise_tokens clamps the untrusted token count to what the data holds; decode stops once the declared original_length is reached (a hostile chain of tokens previously expanded quadratically before truncation).

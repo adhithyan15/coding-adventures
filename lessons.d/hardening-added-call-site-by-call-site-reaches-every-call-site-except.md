@@ -1,3 +1,7 @@
+---
+category: Security boundaries
+---
+
 # Hardening added call-site-by-call-site reaches every call site except the one that matters — and the "belt and braces" flag can be the only one working
 
 `latexmk` reads `latexmkrc` / `.latexmkrc` from its **working directory** and hands

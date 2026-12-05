@@ -7,7 +7,7 @@ rules documented in ``compiler.py``.
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 from macsyma_parser import parse_macsyma
 from symbolic_ir import (
     ADD,
@@ -331,5 +331,5 @@ def test_non_program_root_raises() -> None:
     # Build a parsed tree and try to compile an inner node.
     ast = _parse("x;")
     inner = ast.children[0]  # statement
-    with pytest.raises(CompileError):
+    with raises(CompileError):
         compile_macsyma(inner)  # type: ignore[arg-type]

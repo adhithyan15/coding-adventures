@@ -1,3 +1,7 @@
+---
+category: CI & GitHub Actions
+---
+
 # A guard that encodes a guess about the environment fails in the environment
 
 The apt wrapper above asserted, before installing, that an Ubuntu archive was

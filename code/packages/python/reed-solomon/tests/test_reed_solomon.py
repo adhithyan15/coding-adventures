@@ -13,7 +13,12 @@ Covers:
 - Input validation (bad n_check, oversized, too-short received)
 """
 
-import pytest
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from gf256 import power
 
 from reed_solomon import (
@@ -92,12 +97,12 @@ class TestBuildGenerator:
         assert acc != 0  # almost certainly; would indicate a coincidental root
 
     def test_raises_on_zero_n_check(self):
-        with pytest.raises(InvalidInputError):
+        with _raises(InvalidInputError):
             build_generator(0)
 
     def test_raises_on_odd_n_check(self):
         for odd in (1, 3, 5, 7):
-            with pytest.raises(InvalidInputError):
+            with _raises(InvalidInputError):
                 build_generator(odd)
 
 
@@ -153,16 +158,16 @@ class TestEncode:
         assert len(cw) == 7
 
     def test_raises_odd_n_check(self):
-        with pytest.raises(InvalidInputError):
+        with _raises(InvalidInputError):
             encode(b"hello", 3)
 
     def test_raises_zero_n_check(self):
-        with pytest.raises(InvalidInputError):
+        with _raises(InvalidInputError):
             encode(b"hello", 0)
 
     def test_raises_total_length_exceeds_255(self):
         msg = bytes(248)   # 248 + 8 = 256 > 255
-        with pytest.raises(InvalidInputError):
+        with _raises(InvalidInputError):
             encode(msg, 8)
 
     def test_max_valid_length(self):
@@ -323,7 +328,7 @@ class TestCapacityLimits:
         cw[0] ^= 0xAA
         cw[3] ^= 0xBB
         cw[7] ^= 0xCC
-        with pytest.raises(TooManyErrorsError):
+        with _raises(TooManyErrorsError):
             decode(bytes(cw), 4)
 
     def test_exactly_t_errors_succeeds(self):
@@ -340,7 +345,7 @@ class TestCapacityLimits:
         cw = bytearray(encode(msg, 8))
         for i in range(5):
             cw[i] ^= (i + 1) * 17
-        with pytest.raises(TooManyErrorsError):
+        with _raises(TooManyErrorsError):
             decode(bytes(cw), 8)
 
     def test_zero_errors_no_exception(self):
@@ -402,15 +407,15 @@ class TestErrorLocator:
 
 class TestDecodeValidation:
     def test_raises_odd_n_check(self):
-        with pytest.raises(InvalidInputError):
+        with _raises(InvalidInputError):
             decode(bytes(10), 3)
 
     def test_raises_zero_n_check(self):
-        with pytest.raises(InvalidInputError):
+        with _raises(InvalidInputError):
             decode(bytes(10), 0)
 
     def test_raises_received_too_short(self):
-        with pytest.raises(InvalidInputError):
+        with _raises(InvalidInputError):
             decode(bytes(3), 4)   # 3 < 4
 
     def test_received_exactly_n_check_length(self):
@@ -486,3 +491,52 @@ class TestVectors:
 
         recovered = decode(bytes(cw), n_check)
         assert recovered == msg
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    """Assert that the block raises ``exc_type`` (optionally matching ``match``)."""
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all Reed-Solomon tests into a deterministic Suite."""
+    suite = Suite()
+    for attr_name, obj in list(globals().items()):
+        if attr_name.startswith("Test") and isinstance(obj, type):
+            for name, member in obj.__dict__.items():
+                if name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, method_name: str = name) -> None:
+                        getattr(cls(), method_name)()
+
+                    suite.add(f"{obj.__name__}.{name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

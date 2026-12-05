@@ -6,7 +6,7 @@
  * on loops, and the aliasing problem with small tables.
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { OneBitPredictor } from "../src/one-bit.js";
 
 // ─── Basics ─────────────────────────────────────────────────────────────────

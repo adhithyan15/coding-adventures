@@ -1,8 +1,8 @@
 """Tests for the losses module."""
 
-import pytest
 from ml_framework_core import Tensor
 
+from _harness import raises
 from ml_framework_keras.losses import (
     BinaryCrossentropy,
     CategoricalCrossentropy,
@@ -169,18 +169,18 @@ class TestGetLoss:
         assert result is loss
 
     def test_unknown_string_raises(self):
-        with pytest.raises(ValueError, match="Unknown loss"):
+        with raises(ValueError, match="Unknown loss"):
             get_loss("nonexistent")
 
     def test_invalid_type_raises(self):
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             get_loss(42)
 
 
 class TestLossBase:
     def test_call_not_implemented(self):
         loss = Loss()
-        with pytest.raises(NotImplementedError):
+        with raises(NotImplementedError):
             loss(Tensor.from_list([1.0]), Tensor.from_list([1.0]))
 
     def test_get_config(self):

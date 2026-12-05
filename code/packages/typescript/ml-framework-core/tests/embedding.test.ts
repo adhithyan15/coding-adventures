@@ -17,7 +17,8 @@
  * data.  The test below catches that class of bug directly.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
+import assert from "node:assert/strict";
 import { Tensor, EmbeddingOp } from "../src/index.js";
 
 describe("EmbeddingOp — forward shapes", () => {
@@ -140,23 +141,25 @@ describe("EmbeddingOp — backward", () => {
 
 describe("EmbeddingOp — validation", () => {
   it("rejects non-2-D weight", () => {
-    expect(() =>
-      EmbeddingOp.apply(new Tensor([1, 2, 3]), new Tensor([0])),
-    ).toThrow(RangeError);
-    expect(() =>
-      EmbeddingOp.apply(Tensor.zeros(2, 3, 4), new Tensor([0])),
-    ).toThrow(RangeError);
+    assert.throws(
+      () => EmbeddingOp.apply(new Tensor([1, 2, 3]), new Tensor([0])),
+      RangeError,
+    );
+    assert.throws(
+      () => EmbeddingOp.apply(Tensor.zeros(2, 3, 4), new Tensor([0])),
+      RangeError,
+    );
   });
 
   it("rejects negative index", () => {
     const weight = Tensor.zeros(5, 3);
-    expect(() => EmbeddingOp.apply(weight, new Tensor([0, -1]))).toThrow(RangeError);
+    assert.throws(() => EmbeddingOp.apply(weight, new Tensor([0, -1])), RangeError);
   });
 
   it("rejects index >= vocab_size", () => {
     const weight = Tensor.zeros(5, 3);
-    expect(() => EmbeddingOp.apply(weight, new Tensor([5]))).toThrow(RangeError);
-    expect(() => EmbeddingOp.apply(weight, new Tensor([100]))).toThrow(RangeError);
+    assert.throws(() => EmbeddingOp.apply(weight, new Tensor([5])), RangeError);
+    assert.throws(() => EmbeddingOp.apply(weight, new Tensor([100])), RangeError);
   });
 
   it("accepts boundary indices 0 and vocab_size - 1", () => {

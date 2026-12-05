@@ -1,3 +1,7 @@
+---
+category: Ruby
+---
+
 # Ruby assignments are sequential (`let*`), not parallel (`let`) — `x = a` was broken
 
 Investigating the conformance "array index" gap (`x = a[1]` fails SIR

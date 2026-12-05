@@ -4,214 +4,248 @@
 -- basic parsing, quoted fields, escaped quotes, all line-ending conventions,
 -- custom delimiters, empty fields, edge cases.
 
-package.path = "../src/?.lua;" .. "../src/?/init.lua;" .. package.path
+package.path = "../src/?.lua;../src/?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;" .. package.path
+
 local m = require("coding_adventures.csv_parser")
+local tb = require("coding_adventures.test_bootstrap")
+local Harness = tb.Harness
+local Verdict = tb.Verdict
+local expect = tb.Expect.expect
 
-describe("csv_parser", function()
+local suite = Harness.Suite.new()
 
-    -- -----------------------------------------------------------------------
-    -- Meta / version
-    -- -----------------------------------------------------------------------
+-- ---------------------------------------------------------------------------
+-- Meta / version
+-- ---------------------------------------------------------------------------
 
-    it("has VERSION", function()
-        assert.is_not_nil(m.VERSION)
-        assert.equals("0.1.0", m.VERSION)
-    end)
-
-    it("exposes a parse function", function()
-        assert.is_function(m.parse)
-    end)
-
-    -- -----------------------------------------------------------------------
-    -- Empty / trivial inputs
-    -- -----------------------------------------------------------------------
-
-    it("returns empty table for empty string", function()
-        local rows = m.parse("")
-        assert.equals(0, #rows)
-    end)
-
-    it("parses a single field with no newline", function()
-        local rows = m.parse("hello")
-        assert.equals(1, #rows)
-        assert.equals(1, #rows[1])
-        assert.equals("hello", rows[1][1])
-    end)
-
-    it("parses a single row with no trailing newline", function()
-        local rows = m.parse("a,b,c")
-        assert.equals(1, #rows)
-        assert.same({"a", "b", "c"}, rows[1])
-    end)
-
-    -- -----------------------------------------------------------------------
-    -- Basic multi-row parsing
-    -- -----------------------------------------------------------------------
-
-    it("parses two rows separated by LF", function()
-        local rows = m.parse("a,b,c\n1,2,3")
-        assert.equals(2, #rows)
-        assert.same({"a", "b", "c"}, rows[1])
-        assert.same({"1", "2", "3"}, rows[2])
-    end)
-
-    it("parses two rows separated by CRLF", function()
-        local rows = m.parse("a,b,c\r\n1,2,3")
-        assert.equals(2, #rows)
-        assert.same({"a", "b", "c"}, rows[1])
-        assert.same({"1", "2", "3"}, rows[2])
-    end)
-
-    it("parses two rows separated by bare CR", function()
-        local rows = m.parse("a,b,c\r1,2,3")
-        assert.equals(2, #rows)
-        assert.same({"a", "b", "c"}, rows[1])
-        assert.same({"1", "2", "3"}, rows[2])
-    end)
-
-    it("trailing LF does not produce extra empty row", function()
-        local rows = m.parse("a,b\n1,2\n")
-        assert.equals(2, #rows)
-        assert.same({"a", "b"}, rows[1])
-        assert.same({"1", "2"}, rows[2])
-    end)
-
-    it("trailing CRLF does not produce extra empty row", function()
-        local rows = m.parse("a,b\r\n1,2\r\n")
-        assert.equals(2, #rows)
-    end)
-
-    -- -----------------------------------------------------------------------
-    -- Empty fields
-    -- -----------------------------------------------------------------------
-
-    it("handles leading empty field", function()
-        local rows = m.parse(",b,c")
-        assert.equals(1, #rows)
-        assert.same({"", "b", "c"}, rows[1])
-    end)
-
-    it("handles trailing empty field (no trailing newline)", function()
-        local rows = m.parse("a,b,")
-        assert.equals(1, #rows)
-        assert.same({"a", "b", ""}, rows[1])
-    end)
-
-    it("handles consecutive empty fields", function()
-        local rows = m.parse("a,,c")
-        assert.equals(1, #rows)
-        assert.same({"a", "", "c"}, rows[1])
-    end)
-
-    it("handles a row of all empty fields", function()
-        local rows = m.parse(",,")
-        assert.equals(1, #rows)
-        assert.same({"", "", ""}, rows[1])
-    end)
-
-    -- -----------------------------------------------------------------------
-    -- Quoted fields
-    -- -----------------------------------------------------------------------
-
-    it("parses a quoted field", function()
-        local rows = m.parse('"hello"')
-        assert.equals(1, #rows)
-        assert.equals("hello", rows[1][1])
-    end)
-
-    it("quoted field with embedded comma is a single field", function()
-        local rows = m.parse('"a,b",c')
-        assert.equals(1, #rows)
-        assert.same({"a,b", "c"}, rows[1])
-    end)
-
-    it("quoted field with embedded newline spans within one field", function()
-        local rows = m.parse('"line1\nline2",end')
-        assert.equals(1, #rows)
-        assert.equals("line1\nline2", rows[1][1])
-        assert.equals("end", rows[1][2])
-    end)
-
-    it("escaped quote inside quoted field", function()
-        -- RFC 4180: a literal " is represented as "" inside a quoted field
-        local rows = m.parse('"say ""hi"""')
-        assert.equals(1, #rows)
-        assert.equals('say "hi"', rows[1][1])
-    end)
-
-    it("empty quoted field", function()
-        local rows = m.parse('""')
-        assert.equals(1, #rows)
-        assert.equals("", rows[1][1])
-    end)
-
-    it("quoted field followed by delimiter then unquoted", function()
-        local rows = m.parse('"foo",bar')
-        assert.equals(1, #rows)
-        assert.same({"foo", "bar"}, rows[1])
-    end)
-
-    it("multiple quoted fields in one row", function()
-        local rows = m.parse('"a","b","c"')
-        assert.equals(1, #rows)
-        assert.same({"a", "b", "c"}, rows[1])
-    end)
-
-    -- -----------------------------------------------------------------------
-    -- Custom delimiter
-    -- -----------------------------------------------------------------------
-
-    it("parses with semicolon delimiter", function()
-        local rows = m.parse("a;b;c\n1;2;3", {delimiter = ";"})
-        assert.equals(2, #rows)
-        assert.same({"a", "b", "c"}, rows[1])
-        assert.same({"1", "2", "3"}, rows[2])
-    end)
-
-    it("parses with tab delimiter", function()
-        local rows = m.parse("a\tb\tc", {delimiter = "\t"})
-        assert.equals(1, #rows)
-        assert.same({"a", "b", "c"}, rows[1])
-    end)
-
-    it("commas are literal when delimiter is semicolon", function()
-        local rows = m.parse("a,b;c", {delimiter = ";"})
-        assert.equals(1, #rows)
-        assert.same({"a,b", "c"}, rows[1])
-    end)
-
-    -- -----------------------------------------------------------------------
-    -- Multi-row realistic data
-    -- -----------------------------------------------------------------------
-
-    it("parses a realistic CSV with header and data rows", function()
-        local csv = "name,age,city\nAlice,30,\"New York\"\nBob,25,London"
-        local rows = m.parse(csv)
-        assert.equals(3, #rows)
-        assert.same({"name", "age", "city"}, rows[1])
-        assert.same({"Alice", "30", "New York"}, rows[2])
-        assert.same({"Bob", "25", "London"}, rows[3])
-    end)
-
-    it("handles numeric fields as strings", function()
-        local rows = m.parse("1,2.5,-3,1e10")
-        assert.same({"1", "2.5", "-3", "1e10"}, rows[1])
-    end)
-
-    -- -----------------------------------------------------------------------
-    -- Error cases
-    -- -----------------------------------------------------------------------
-
-    it("errors on invalid (multi-char) delimiter", function()
-        assert.has_error(function()
-            m.parse("a,b", {delimiter = ",,"})
-        end)
-    end)
-
-    it("errors on non-string delimiter", function()
-        assert.has_error(function()
-            m.parse("a,b", {delimiter = 44})
-        end)
-    end)
-
+suite:add("meta/has_version", function()
+    expect(m.VERSION).to_be_defined()
+    expect(m.VERSION).to_be("0.1.0")
+    return Verdict.pass()
 end)
+
+suite:add("meta/exposes_parse_function", function()
+    expect(type(m.parse)).to_be("function")
+    return Verdict.pass()
+end)
+
+-- ---------------------------------------------------------------------------
+-- Empty / trivial inputs
+-- ---------------------------------------------------------------------------
+
+suite:add("empty/empty_string", function()
+    local rows = m.parse("")
+    expect(#rows).to_be(0)
+    return Verdict.pass()
+end)
+
+suite:add("empty/single_field_no_newline", function()
+    local rows = m.parse("hello")
+    expect(#rows).to_be(1)
+    expect(#rows[1]).to_be(1)
+    expect(rows[1][1]).to_be("hello")
+    return Verdict.pass()
+end)
+
+suite:add("empty/single_row_no_trailing_newline", function()
+    local rows = m.parse("a,b,c")
+    expect(#rows).to_be(1)
+    expect(rows[1]).to_equal({"a", "b", "c"})
+    return Verdict.pass()
+end)
+
+-- ---------------------------------------------------------------------------
+-- Basic multi-row parsing
+-- ---------------------------------------------------------------------------
+
+suite:add("multi_row/lf_separator", function()
+    local rows = m.parse("a,b,c\n1,2,3")
+    expect(#rows).to_be(2)
+    expect(rows[1]).to_equal({"a", "b", "c"})
+    expect(rows[2]).to_equal({"1", "2", "3"})
+    return Verdict.pass()
+end)
+
+suite:add("multi_row/crlf_separator", function()
+    local rows = m.parse("a,b,c\r\n1,2,3")
+    expect(#rows).to_be(2)
+    expect(rows[1]).to_equal({"a", "b", "c"})
+    expect(rows[2]).to_equal({"1", "2", "3"})
+    return Verdict.pass()
+end)
+
+suite:add("multi_row/cr_separator", function()
+    local rows = m.parse("a,b,c\r1,2,3")
+    expect(#rows).to_be(2)
+    expect(rows[1]).to_equal({"a", "b", "c"})
+    expect(rows[2]).to_equal({"1", "2", "3"})
+    return Verdict.pass()
+end)
+
+suite:add("multi_row/trailing_lf", function()
+    local rows = m.parse("a,b\n1,2\n")
+    expect(#rows).to_be(2)
+    expect(rows[1]).to_equal({"a", "b"})
+    expect(rows[2]).to_equal({"1", "2"})
+    return Verdict.pass()
+end)
+
+suite:add("multi_row/trailing_crlf", function()
+    local rows = m.parse("a,b\r\n1,2\r\n")
+    expect(#rows).to_be(2)
+    return Verdict.pass()
+end)
+
+-- ---------------------------------------------------------------------------
+-- Empty fields
+-- ---------------------------------------------------------------------------
+
+suite:add("empty_fields/leading", function()
+    local rows = m.parse(",b,c")
+    expect(#rows).to_be(1)
+    expect(rows[1]).to_equal({"", "b", "c"})
+    return Verdict.pass()
+end)
+
+suite:add("empty_fields/trailing", function()
+    local rows = m.parse("a,b,")
+    expect(#rows).to_be(1)
+    expect(rows[1]).to_equal({"a", "b", ""})
+    return Verdict.pass()
+end)
+
+suite:add("empty_fields/consecutive", function()
+    local rows = m.parse("a,,c")
+    expect(#rows).to_be(1)
+    expect(rows[1]).to_equal({"a", "", "c"})
+    return Verdict.pass()
+end)
+
+suite:add("empty_fields/all_empty", function()
+    local rows = m.parse(",,")
+    expect(#rows).to_be(1)
+    expect(rows[1]).to_equal({"", "", ""})
+    return Verdict.pass()
+end)
+
+-- ---------------------------------------------------------------------------
+-- Quoted fields
+-- ---------------------------------------------------------------------------
+
+suite:add("quoted/single_field", function()
+    local rows = m.parse('"hello"')
+    expect(#rows).to_be(1)
+    expect(rows[1][1]).to_be("hello")
+    return Verdict.pass()
+end)
+
+suite:add("quoted/embedded_comma", function()
+    local rows = m.parse('"a,b",c')
+    expect(#rows).to_be(1)
+    expect(rows[1]).to_equal({"a,b", "c"})
+    return Verdict.pass()
+end)
+
+suite:add("quoted/embedded_newline", function()
+    local rows = m.parse('"line1\nline2",end')
+    expect(#rows).to_be(1)
+    expect(rows[1][1]).to_be("line1\nline2")
+    expect(rows[1][2]).to_be("end")
+    return Verdict.pass()
+end)
+
+suite:add("quoted/escaped_quote", function()
+    -- RFC 4180: a literal " is represented as "" inside a quoted field
+    local rows = m.parse('"say ""hi"""')
+    expect(#rows).to_be(1)
+    expect(rows[1][1]).to_be('say "hi"')
+    return Verdict.pass()
+end)
+
+suite:add("quoted/empty_quoted_field", function()
+    local rows = m.parse('""')
+    expect(#rows).to_be(1)
+    expect(rows[1][1]).to_be("")
+    return Verdict.pass()
+end)
+
+suite:add("quoted/quoted_then_unquoted", function()
+    local rows = m.parse('"foo",bar')
+    expect(#rows).to_be(1)
+    expect(rows[1]).to_equal({"foo", "bar"})
+    return Verdict.pass()
+end)
+
+suite:add("quoted/multiple_quoted_fields", function()
+    local rows = m.parse('"a","b","c"')
+    expect(#rows).to_be(1)
+    expect(rows[1]).to_equal({"a", "b", "c"})
+    return Verdict.pass()
+end)
+
+-- ---------------------------------------------------------------------------
+-- Custom delimiter
+-- ---------------------------------------------------------------------------
+
+suite:add("delimiter/semicolon", function()
+    local rows = m.parse("a;b;c\n1;2;3", {delimiter = ";"})
+    expect(#rows).to_be(2)
+    expect(rows[1]).to_equal({"a", "b", "c"})
+    expect(rows[2]).to_equal({"1", "2", "3"})
+    return Verdict.pass()
+end)
+
+suite:add("delimiter/tab", function()
+    local rows = m.parse("a\tb\tc", {delimiter = "\t"})
+    expect(#rows).to_be(1)
+    expect(rows[1]).to_equal({"a", "b", "c"})
+    return Verdict.pass()
+end)
+
+suite:add("delimiter/comma_literal_with_semicolon", function()
+    local rows = m.parse("a,b;c", {delimiter = ";"})
+    expect(#rows).to_be(1)
+    expect(rows[1]).to_equal({"a,b", "c"})
+    return Verdict.pass()
+end)
+
+-- ---------------------------------------------------------------------------
+-- Multi-row realistic data
+-- ---------------------------------------------------------------------------
+
+suite:add("realistic/header_and_data_rows", function()
+    local csv = "name,age,city\nAlice,30,\"New York\"\nBob,25,London"
+    local rows = m.parse(csv)
+    expect(#rows).to_be(3)
+    expect(rows[1]).to_equal({"name", "age", "city"})
+    expect(rows[2]).to_equal({"Alice", "30", "New York"})
+    expect(rows[3]).to_equal({"Bob", "25", "London"})
+    return Verdict.pass()
+end)
+
+suite:add("realistic/numeric_fields_as_strings", function()
+    local rows = m.parse("1,2.5,-3,1e10")
+    expect(rows[1]).to_equal({"1", "2.5", "-3", "1e10"})
+    return Verdict.pass()
+end)
+
+-- ---------------------------------------------------------------------------
+-- Error cases
+-- ---------------------------------------------------------------------------
+
+suite:add("errors/multi_char_delimiter", function()
+    expect(function()
+        m.parse("a,b", {delimiter = ",,"})
+    end).to_throw()
+    return Verdict.pass()
+end)
+
+suite:add("errors/non_string_delimiter", function()
+    expect(function()
+        m.parse("a,b", {delimiter = 44})
+    end).to_throw()
+    return Verdict.pass()
+end)
+
+local code = Harness.run_main(suite)
+os.exit(code, true)

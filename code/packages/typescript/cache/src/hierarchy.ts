@@ -37,7 +37,7 @@
  *   and data) to avoid wasting space.
  */
 
-import { Cache, CacheAccess } from "./cache.js";
+import { Cache, type CacheAccess } from "./cache.js";
 
 // ── Hierarchy Access Record ─────────────────────────────────────────────
 

@@ -17,9 +17,8 @@ TestCheckConstraintErrors
 
 from __future__ import annotations
 
-import pytest
-
 import mini_sqlite
+from _harness import raises
 from mini_sqlite.errors import IntegrityError, OperationalError
 
 # ---------------------------------------------------------------------------
@@ -184,14 +183,14 @@ class TestCheckConstraintErrors:
         """INSERT with score = -1 violates CHECK (score > 0)."""
         conn = _conn()
         conn.execute("CREATE TABLE t (id INTEGER, score INTEGER CHECK (score > 0))")
-        with pytest.raises(IntegrityError):
+        with raises(IntegrityError):
             conn.execute("INSERT INTO t VALUES (1, -1)")
 
     def test_insert_zero_violates_check(self) -> None:
         """INSERT with score = 0 violates CHECK (score > 0): 0 is not > 0."""
         conn = _conn()
         conn.execute("CREATE TABLE t (id INTEGER, score INTEGER CHECK (score > 0))")
-        with pytest.raises(IntegrityError):
+        with raises(IntegrityError):
             conn.execute("INSERT INTO t VALUES (1, 0)")
 
     def test_update_violates_check(self) -> None:
@@ -199,7 +198,7 @@ class TestCheckConstraintErrors:
         conn = _conn()
         conn.execute("CREATE TABLE t (id INTEGER, score INTEGER CHECK (score > 0))")
         conn.execute("INSERT INTO t VALUES (1, 10)")
-        with pytest.raises(IntegrityError):
+        with raises(IntegrityError):
             conn.execute("UPDATE t SET score = -5 WHERE id = 1")
         # Row should be unchanged after the failed update.
         row = conn.execute("SELECT score FROM t WHERE id = 1").fetchone()
@@ -213,35 +212,35 @@ class TestCheckConstraintErrors:
         )
         conn.execute("INSERT INTO t VALUES (1, 1, 99)")
         # Valid a, invalid b
-        with pytest.raises(IntegrityError):
+        with raises(IntegrityError):
             conn.execute("INSERT INTO t VALUES (2, 1, 100)")
         # Invalid a, valid b
-        with pytest.raises(IntegrityError):
+        with raises(IntegrityError):
             conn.execute("INSERT INTO t VALUES (3, 0, 50)")
 
     def test_violation_message_mentions_column(self) -> None:
         """IntegrityError message identifies which column's CHECK failed."""
         conn = _conn()
         conn.execute("CREATE TABLE t (id INTEGER, score INTEGER CHECK (score > 0))")
-        with pytest.raises(IntegrityError, match="score"):
+        with raises(IntegrityError, match="score"):
             conn.execute("INSERT INTO t VALUES (1, -1)")
 
     def test_compound_check_lower_bound_violated(self) -> None:
         """CHECK (x >= 0 AND x <= 100): negative value violates lower bound."""
         conn = _conn()
         conn.execute("CREATE TABLE t (id INTEGER, x INTEGER CHECK (x >= 0 AND x <= 100))")
-        with pytest.raises(IntegrityError):
+        with raises(IntegrityError):
             conn.execute("INSERT INTO t VALUES (1, -1)")
 
     def test_compound_check_upper_bound_violated(self) -> None:
         """CHECK (x >= 0 AND x <= 100): 101 violates upper bound."""
         conn = _conn()
         conn.execute("CREATE TABLE t (id INTEGER, x INTEGER CHECK (x >= 0 AND x <= 100))")
-        with pytest.raises(IntegrityError):
+        with raises(IntegrityError):
             conn.execute("INSERT INTO t VALUES (1, 101)")
 
     def test_table_not_found_still_raises_operational_error(self) -> None:
         """Unrelated operational errors are unaffected by CHECK support."""
         conn = _conn()
-        with pytest.raises(OperationalError):
+        with raises(OperationalError):
             conn.execute("INSERT INTO no_such_table VALUES (1, 2)")

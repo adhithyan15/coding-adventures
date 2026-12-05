@@ -230,7 +230,8 @@ fi
 # ---------------------------------------------------------------------------
 BOOKS3="$TMP/books3"
 TEMP3="$TMP/compile-temp"
-mkdir -p "$BOOKS3/realtrack/book" "$TEMP3"
+mkdir -p "$BOOKS3/realtrack/book" "$BOOKS3/_shared" "$TEMP3"
+printf 'Shared fixture input.\n' > "$BOOKS3/_shared/static-shared.tex"
 
 MATERIALIZER3="$TMP/static-materializer.mjs"
 cat > "$MATERIALIZER3" <<'JS'
@@ -246,6 +247,7 @@ writeFileSync(join(book, "book.tex"), `\\documentclass{article}
 \\input{chapter-modalities}
 \\begin{document}
 Hello from an isolated generated root.
+\\input{static-shared.tex}
 \\input{chapters/appendix-glossary}
 \\input{chapters/appendix-answer-key}
 \\input{chapters/appendix-index}
@@ -288,6 +290,37 @@ if [ -z "$(/usr/bin/find "$TEMP3" -mindepth 1 -print -quit 2>/dev/null)" ]; then
 else
   bad "the isolated compile-input root is cleaned after the run" \
       "temporary residue: $(/usr/bin/find "$TEMP3" -mindepth 1 -print 2>/dev/null)"
+fi
+
+# Shared TEXINPUTS is another read surface, outside each track's book sweep.
+# Keep links harmless and test-owned; refusal must happen in the local driver,
+# without relying on CI's separate whole-tree lint.
+mkdir -p "$BOOKS3/_shared/nested" "$TMP/outside-shared"
+printf 'TEST-OWNED-SHARED-SENTINEL\n' > "$TMP/outside-shared/sentinel.tex"
+if ln -s "$TMP/outside-shared/sentinel.tex" "$BOOKS3/_shared/nested/link.tex" 2>/dev/null; then
+  out4="$(CHECK_BOOK_COMPILE_MATERIALIZER="$MATERIALIZER3" \
+    "$SCRIPT" --strict --book-root="$BOOKS3" --manifest="$TMP/m4.txt" 2>&1)"
+  status4=$?
+  if [ "$status4" -ne 0 ] && [ ! -s "$TMP/m4.txt" ] && \
+      printf '%s' "$out4" | grep -q 'shared.*symlink'; then
+    ok "nested shared-file symlinks are refused before compilation"
+  else
+    bad "nested shared-file symlinks are refused before compilation" "exit=$status4 output: $out4"
+  fi
+  # Rename the real directory aside, preserving it and the test-owned link.
+  mv "$BOOKS3/_shared" "$BOOKS3/saved-shared"
+  ln -s "$TMP/outside-shared" "$BOOKS3/_shared"
+  out5="$(CHECK_BOOK_COMPILE_MATERIALIZER="$MATERIALIZER3" \
+    "$SCRIPT" --strict --book-root="$BOOKS3" --manifest="$TMP/m5.txt" 2>&1)"
+  status5=$?
+  if [ "$status5" -ne 0 ] && [ ! -s "$TMP/m5.txt" ] && \
+      printf '%s' "$out5" | grep -q 'shared.*symlink'; then
+    ok "a symlinked shared search directory is refused before compilation"
+  else
+    bad "a symlinked shared search directory is refused before compilation" "exit=$status5 output: $out5"
+  fi
+else
+  echo "SKIP shared-link fixtures: symlink creation unavailable (Linux CI exercises these guards)."
 fi
 
 # ---------------------------------------------------------------------------

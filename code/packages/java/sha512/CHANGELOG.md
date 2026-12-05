@@ -2,6 +2,11 @@
 
 All notable changes to this package will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+- Migrated unit and corpus conformance tests off JUnit 5 onto internal `java/test-bootstrap` (`Suite`, `L0Runner`, `Expect`, TAP v14 output), preserving JaCoCo 95% line-coverage verification via `runTests` and shared lock in `BUILD`.
+
 ## [0.1.0] - 2026-11-15
 
 ### Added

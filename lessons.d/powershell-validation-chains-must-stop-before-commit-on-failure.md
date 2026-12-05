@@ -1,3 +1,7 @@
+---
+category: Cross-platform & Windows BUILD_windows
+---
+
 # PowerShell validation chains must stop before commit on failure
 
 A semicolon-separated validation-and-commit command ran from the repository root,

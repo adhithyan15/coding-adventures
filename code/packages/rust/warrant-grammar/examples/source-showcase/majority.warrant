@@ -1,0 +1,3 @@
+-- A decision is true when at least two of three independent votes are true.
+warrant majority v1 profile algorithm
+  model majority_of_three(first_vote: Bool, second_vote: Bool, third_vote: Bool) -> Bool = (first_vote and (second_vote or third_vote)) or (second_vote and third_vote)

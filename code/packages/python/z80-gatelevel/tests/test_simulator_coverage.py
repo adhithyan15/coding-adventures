@@ -20,8 +20,7 @@ test_equivalence.py. Specifically:
 - 16-bit INC/DEC register pairs
 """
 
-import pytest
-
+from _harness import raises
 from z80_gatelevel import Z80GateLevelSimulator
 
 
@@ -1093,11 +1092,11 @@ class TestIOInstructions:
     def test_io_port_error(self):
         """set_input_port and get_output_port raise on bad port."""
         sim = make_sim()
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             sim.set_input_port(256, 0)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             sim.set_input_port(0, 256)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             sim.get_output_port(-1)
 
 
@@ -1234,7 +1233,7 @@ class TestSimulatorErrors:
         """step() on a halted CPU raises RuntimeError."""
         sim = make_sim()
         sim.execute(bytes([0x76]))  # HALT immediately
-        with pytest.raises(RuntimeError, match="halted"):
+        with raises(RuntimeError, match="halted"):
             sim.step()
 
     def test_max_steps_guard(self):

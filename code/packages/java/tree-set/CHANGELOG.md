@@ -3,6 +3,11 @@
 All notable changes to this package are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Unreleased]
+
+### Changed
+- Port unit tests off JUnit 5 onto internal `java/test-bootstrap` (`Suite`, `L0Runner`, `Expect`, TAP v14) and remove `mavenCentral()` for offline builds.
+
 ## [0.1.0] — 2026-04-25
 
 ### Added

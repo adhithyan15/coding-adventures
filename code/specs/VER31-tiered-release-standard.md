@@ -814,14 +814,22 @@ reconstructor's rules.
 
 ## 13. Amendments proposed 2026-11-25 (PIF-020, ADL-006b): pending owner signature
 
-**Status: proposed, pending owner signature.** This section is dated text for the owner
-to read and sign. Until the owner signs it, sections 1 to 12 are the rule, the gate
-(`release_gate.py`) behaves as it does today, and the rows that would implement it
-(PIF-020's gate half, ADL-006c1 to c3) stay unstarted. It follows VER31's own rule for
-changing a trust root (section 3.4): an amendment to this specification, reviewed in
-the same pull request as any bucket-file change, and signed by the owner. **No bucket
-moves here.** Every id the amendments name is either already bucketed or a new id with
-a proposed bucket (13.7); none changes bucket.
+**Status: §13.1 only is proposed for scoped owner adoption; no adoption is recorded here.**
+The remaining §13.2–13.7 text is historical proposed scope and is not adopted by this change.
+This amendment becomes effective only if the owner approves the pull request carrying this
+exact §13.1-only change and that change is merged through the governed process in §13.8.
+Until then, sections 1–12 remain the rule, `release_gate.py` behaves as it does today, and
+the production PIF-020 gate remains **UNSTARTED**. Once effective, §13.1 may be implemented;
+runtime refusals block a candidate but do not undo adoption or reset implementation status.
+This follows VER31 §3.4's trust-root process. No bucket move, signature, signer, date, approval,
+or adoption result is prefilled by this proposal.
+
+This proposed amendment would adopt only the PIFv1 sign-off contract and its §9.1 signer-authority
+mechanism. It does not adopt certificate/rung/model-theorem behavior, assumption registration,
+bucket changes, or any other §13.2–13.7 proposal. PIF-020 alone does not authorize signing G-M1;
+all other G-M1 prerequisites remain independently required. See the supporting
+[VER31c owner-adoption handoff](VER31c-pif020-owner-adoption-handoff.md), which is explanatory
+and not a substitute for owner approval or this normative text.
 
 **Sources, one per change.** Each sub-section names the text it takes over:
 
@@ -838,23 +846,39 @@ a proposed bucket (13.7); none changes bucket.
 ### 13.1 The sign-off file and the goal-signing aggregate (PIF-020)
 
 Section 3.2 defines a statement sign-off for a Warrant file: JSON, one `warrant_sha256`,
-the `spec.*` ids. A proof-interchange claim needs a different record, because what a
-person signs is a set of **goals** over a **base environment**, not one file's bytes. VER32
-3.9 pins that record's bytes (`pif-signoff 1`); this section says what the gate does with it.
+the `spec.*` ids. A proof-interchange claim needs a different record, because the owner signs
+a set of **goals** bound to an ordered **base environment** in the exact bytes of a complete
+control file. VER32 §3.9 fixes those bytes (`pif-signoff 1`); this proposal would adopt that existing
+format and specifies the PIF-020 signature and judge requirements. It adds no wire format.
 
-**The file.** `pif-signoff 1`, exactly as VER32 3.9 spells it (ASCII, single spaces, LF
-after every line including the last, no blank lines or comments):
+**The file.** `pif-signoff 1` uses the VER32 §3.9 byte contract: ASCII, single spaces, LF
+after every line including the last, no blank lines or comments. The following diagram is
+metasyntax, not a literal wire sample: parenthesized annotations and column padding explain
+field order; actual records contain no annotations and exactly one separator space.
 
 ```
 pif-signoff 1
 base prelude sha256:<64 hex>
 base adl     sha256:<64 hex>          (zero or more, in chain order)
+base library sha256:<64 hex>          (zero or more, eligible library files only)
 base model   sha256:<64 hex>          (at most one)
 base axioms  sha256:<64 hex>          (at most one, last; classical claims only)
 base-environment <64 hex>
 goal <claim id> <64 hex>              (one or more; ids unique)
 goals-sha256 <64 hex>
+rules sha256:<64 hex>
+profile adl|plain
 ```
+
+The complete ordered base follows VER32 §3.9/E8: `prelude`, zero or more `adl` layers, zero or
+more eligible `library` files, at most one `model`, and optional final `axioms`. A sign-off base
+contains neither `proof` nor `claim`. The rules and profile lines are each required exactly once
+whenever goals are present; since a complete sign-off has at least one goal, both are present.
+This diagram illustrates one serialization, not a new independent-control field order; the
+existing parser's accepted field orderings remain unchanged. Base rows still follow E8, PIF
+imports keep their specified order, and the aggregate still sorts its lines bytewise. Goal IDs
+are unique. `rules` pins the `pif-rules 2` executor input and `profile` selects its declared
+profile, subject to the independent judge checks below.
 
 The file is **complete or refused**. It lists the signed base in order with each file's role
 (the roles are not part of the environment fold, VER32 8.3, so these lines are what fix
@@ -887,44 +911,77 @@ demo.claim.two de9e44d4ee43c0ecdb0559858f104ac9248651f9c862ce9955d4616478b22454 
 (VER11a 7.4), which bound the printed goal without the base.
 
 **What the signature covers.** The detached signature is made over the **exact bytes of the
-whole sign-off file**, so it covers the base chain with roles, the base environment digest,
-every goal line and the aggregate. It binds the **base** environment, **taken from the
-sign-off, not from the proof file** (VER32 E1, E6): the claim file and any proof-side files
-(VER32 E7) are the proof, they are not allow-listed and not signed, and a regenerated proof
-neither invalidates the signature nor needs one. The aggregate carries the base environment
-digest on every line so that a goal can never be moved to a different base without
-changing the signed bytes. In `pif-signoff 1` all claims in one file share one base chain,
-so the **sign-off records each claim's base chain** by having that single chain on its `base`
-lines; a package whose claims need two chains uses two sign-off files.
+complete sign-off file**, so it covers the ordered role-qualified base entries, base environment
+digest, every goal row, aggregate, rules digest, and profile. The trusted-main signer policy
+authorizes the principal; that policy file is not the signed PIF payload. The signature binds
+the **base** environment, taken from the sign-off and recomputed from the ordered base files,
+not from the proof file (VER32 E1, E6). Claim and proof-side files (VER32 E7) are not signed. A
+different valid proof for the same signed base and goals can be rerun under the same genuine
+sign-off signature; it does not need a new signature. The judge must compute a fresh full
+environment fold and Claim digest and must not reuse a stale report. The aggregate carries the
+base environment digest on every goal line, preventing a goal from being moved to another base
+without changing the signed bytes. Claims in one sign-off share one base chain; claims requiring
+distinct bases use distinct sign-off files.
 
 **Where it lives and how the gate verifies it.** Like section 3.2's records, under
 `code/specs/signoffs/` (already a trust root, section 9.6), as
 `<stem>.pif-signoff` with the detached signature `<stem>.pif-signoff.sig`. The signature
 namespace is `coding-adventures-statement`, the one the signers file already allows
-(section 9.1), so no signers-chain revision is needed; the magic line `pif-signoff 1` and
-the JSON of section 3.2 cannot be mistaken for each other. Because the format has no signer
-field (VER32 3.9 fixes it as complete), the gate runs `ssh-keygen -Y find-principals` and
-then `-Y verify -n coding-adventures-statement` against the signers file read from `main`
-(section 9.1), and the release notes print the principal that verified. The gate accepts
-the sign-off for a claim only if all of these hold:
+(section 9.1), so no new PIF ACL or signer field is introduced. The magic line `pif-signoff 1`
+and the JSON of section 3.2 cannot be mistaken for each other. Because the format has no signer
+field (VER32 §3.9 fixes it as complete), the judge reads the verified signer-history/policy
+snapshot from trusted `main`, independently of the candidate snapshot. It runs exactly
+`ssh-keygen -Y find-principals -s <same-signature> -f <same-trusted-snapshot>` and requires
+exactly one original, nonempty literal principal; no trimming, normalization, aliases, caching,
+or first-success selection is permitted. It then runs
+`ssh-keygen -Y verify -f <same-trusted-snapshot> -I <principal> -n coding-adventures-statement
+-s <same-signature>` with the **raw complete sign-off bytes** on stdin. It requires the current
+§9.1-authorized FIDO2 security-key type, an active non-revoked principal, and security-key UP
+(`0x01`) and UV (`0x04`) flags. An empty signer policy is a fail-closed refusal, not a reason to reject
+implementation work. The release notes print the sole principal that verified. The judge accepts
+the sign-off for a candidate only if all of these hold:
 
-- `pif-check` (re-run by the judge, section 7, never taken from the report) computes the
-  same `base-environment` digest from the base files it resolved, the same goal digest for
-  every claim the claim file proves, and the same aggregate; the report prints
-  `goals_sha256_verified: true` only then;
-- every `base` file is on the allow-list under the role the sign-off gives it (VER32 E4);
+- the judge resolves the signed base and candidate suffix from retained immutable bytes and
+  checks every role-qualified base entry against current `pif-allow 1` policy (VER32 E4). It
+  performs a kernel-backed `pif-check` rerun over those resolved bytes, independently of the
+  producer report, and requires the complete ordered `(role,digest)` base sequence to equal the
+  signed `base` rows exactly. That rerun recomputes the base fold and requires equality with the
+  signed `base-environment`; neither equality is inferred from the producer report;
+- it checks the selected profile against the adopted policy, verifies the signed rules digest
+  names the exact complete `pif-rules 2` file, and executes that independently reviewed
+  profile/rules implementation with pinned lemma provenance. A header, hash, or diagnostic
+  structural report alone is not execution;
+- independently derived required goals, goals proved by the Claim, and signed goal rows agree
+  in both directions by goal ID. Each goal's binding CTE and digest match, and the computed
+  sorted aggregate matches the signed aggregate;
+- the judge recomputes `base_environment_sha256` over the ordered signed base,
+  `environment_sha256` over base plus unsigned proof/Claim suffix, and Claim `file_sha256`
+  separately. It retains/rechecks the exact control, proof, and Claim bytes. A new valid proof
+  under the same base and goals may pass a fresh rerun with the same signature; an old report
+  bound to different full-fold or Claim bytes is refused;
 - the signature verifies; and
-- the claim's goals are all `goal` lines of the file (a claim file proving a goal that is
-  not signed is refused, VER32 G6).
+- the Claim proves no goal absent from the sign-off (VER32 G6).
 
-**What a valid sign-off closes.** It closes (b) ids only, and only those the claim lists:
-`spec.goal.faithful`; `pif.prelude.faithful` when a `base prelude` line is present;
-`adl.prelude.faithful` when `base adl` lines are present; `adl.wir-abi.faithful` when the
-encoding file is a `base` line; and the package's `<pkg>.model.faithful` (for the logic
-gates, `gates.model.faithful`) when a `base model` line is present. It never closes a (c)
-id. A stale, unsigned, mis-bound or mis-signed record leaves every one of them open, as
-section 3.2 says of a statement sign-off, and the release notes name it as a recorded human
-judgement, never a proof.
+The producer's `goals_sha256_verified` or `signoff-checked` structural status alone never
+authenticates a signature; the judge's exact-byte signature verification above is required.
+
+**What a valid sign-off closes.** Under effective governance, it may close only an applicable,
+already-registered bucket-(b) id that the Claim explicitly lists, and only when the accepted
+claim and signed base/goal records meet that id's existing closure conditions. The documented
+role mapping adds these conditions; role presence alone cannot close an unlisted id:
+
+- `spec.goal.faithful`, for a signed accepted goal;
+- `pif.prelude.faithful`, when a `base prelude` line is present;
+- `adl.prelude.faithful`, when `base adl` lines are present;
+- `adl.wir-abi.faithful`, when the encoding file is a `base` line; and
+- the package's `<pkg>.model.faithful` (for logic gates, `gates.model.faithful`), when a
+  `base model` line is present.
+
+Each listed id closes only if it is already registered as bucket (b) and its other conditions
+hold; this list itself does not register or rebucket it. No sign-off closes a bucket-(c) id. This
+proposed §13.1 amendment registers no ids, changes no bucket, and causes no rebucketing; proposed
+§13.7 data remains proposed. An unsigned, stale, mis-bound, or mis-signed candidate is refused.
+The release notes name the result as a recorded human judgement, never a proof.
 
 ### 13.2 The certificate kind `pif:sha256:` (PIF-020, owner question Q5)
 
@@ -1106,11 +1163,14 @@ PIF-016c and the per-lane rows, not G-M1's, and are not registered here.
 
 ### 13.8 What the owner signs, and what is open
 
-Signing is two separate acts on two different files, and neither is done by this change.
+This proposed scoped amendment concerns only adoption of §13.1. It becomes effective only when
+the owner approves the pull request carrying the exact §13.1-only text and the governed merge
+completes. No approval, actor, date, signature, or adoption result is recorded in this proposal.
+The other sections below remain proposed and are not included in this adoption.
 
-1. **This section** (13.1 to 13.7), by approving the pull request that carries it, as for
-   any VER31 amendment.
-2. **The bucket file, revision 2**, once the catalogue has the 13 entries: the exact bytes of
+The bucket file is a separate action and is neither changed nor required to adopt §13.1:
+
+1. **The bucket file, revision 2**, only if later adopted and once the catalogue has the 13 entries: the exact bytes of
    `code/assumptions/buckets-v1.json` after the proposal is applied (revision 2, `decided`
    naming the owner), signed with `ssh-keygen -Y sign -n coding-adventures-buckets`, as
    `buckets-v1.json.sig` (section 3, section 9.6). The signature covers every id's bucket and
@@ -1120,14 +1180,16 @@ Signing is two separate acts on two different files, and neither is done by this
 
 Open items this section does not close:
 
+- Sections 13.2–13.7 remain proposed, including certificate/rung/model-theorem behavior and
+  assumption registration. This scoped adoption does not make those provisions effective.
 - The catalogue's family list (`spec src wir cc mc uarch gate phys tcb os gov att`) does not
   contain `kernel`, `pif`, `gates`, `warrant` or `adl`, so the 13 entries cannot be added
   until the checker (`assumption_catalogue.py`), its Rust twin
   (`ca-assurance-report/src/catalogue.rs`) and the JSON schema agree on them. That is a small
   data and code change owned by PIF-016a, listed in the backlog, and **not made here**.
 - The location of the list of withdrawn kernel versions (13.2).
-- Whether `pif-signoff 1` should carry a signer and a date (13.1 finds the principal by
-  `find-principals`; VER32 3.9 fixes the format as complete).
+- `pif-signoff 1` retains neither signer nor date field. Any future proposal to add them must
+  specify a new sign-off version; VER32 §3.9 fixes v1 as complete.
 - The gate code for 13.1 to 13.5 (PIF-020's gate half, ADL-006c1 to c3).
 
 ### Follow-up 2026-11-25 (G-M1 registration; VER31's review-record equivalent)
@@ -1138,9 +1200,16 @@ Open items this section does not close:
 | W2 | **ADL-006b written** as proposed text: the section 6.2 cap lifted per claim by computation, the A-rung computation with "A2 is never rendered as proved", and `solver-attested` **cited** from CVM-170b | VER33 finding 12, 1.5, 9.2, 13; VER34 6.6, 6.7 | 13.4 to 13.6 |
 | W3 | **Registration** of the 13 ids G-M1 opens, as proposed data, no bucket moved | VER32 9.2, 11; VER33 9.1 | 13.7 |
 | W4 | **Resolved: cite, do not include** the CVM-170b text, as the ADL-006b row says; the one overlap (`pif:sha256:` accepted) has a single owner (13.2) | backlog ADL-006b, CVM-170b | 13.6 |
-| W5 | **Not applied**: the rung table of section 4, section 3.5, the bucket file and the gate; all wait for the owner's signature | VER31 3.4, 9.6 | none |
+| W5 | **Not applied at the time of this 2026-11-25 follow-up**: the rung table of section 4, section 3.5, the bucket file and the gate; the then-proposed combined work awaited owner action | VER31 3.4, 9.6 | none |
 
-**Questions for the owner.** (1) Approve 13.1 to 13.6. (2) Approve reusing the namespace
+**Historical broader-scope questions for the owner (not the current §13.1-only adoption).**
+The following batch was written for the original combined proposal and is retained as history.
+Its request to approve §§13.1–13.6 does not expand this amendment: the proposed PR would adopt
+§13.1 only, while §§13.2–13.7 remain proposed. The namespace question below has a proposed answer in
+§13.1 (retain the existing namespace) but remains pending owner approval. Other questions apply
+only if later provisions or registrations are separately considered.
+
+(1) Approve 13.1 to 13.6. (2) Approve reusing the namespace
 `coding-adventures-statement` for `pif-signoff 1` (the alternative is a new namespace and a
 signers-chain revision). (3) Confirm `kernel.logic.consistent` is registered as (c), open, with
 VER11a Q5 left for a separate decision. (4) Confirm `gates.model.faithful`, not

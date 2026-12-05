@@ -1,5 +1,38 @@
 # Changelog
 
+## Unreleased
+
+- Compile `if` / `else`, `for lo..hi` (end bound evaluated once, 0/1 loop test,
+  empty and reversed ranges run zero times), `&` and `&&` (IR `AND`). `return`
+  now emits `RET`, so an early return from inside an `if` or `for` leaves the
+  function. Blocks are scoped: their variables' registers are reused. A literal
+  `for` bound that does not fit the loop type is an error. `while`, `|`, `^`,
+  `||`, `!`, `~`, `+?`, `*` and shifts remain `CompileError`s.
+
+- Compile comparisons (`== != < <= > >=`), `-`, chained `+` / `+%` / `-` and
+  parenthesised sub-expressions. Every operand that is still needed now owns a
+  register (`2 +% 3` no longer computes `3 + 3`); temporaries live above the
+  variables and are released per statement; running out of registers (v12) is a
+  `CompileError`. `<=` / `>=` are `!(a > b)` / `!(a < b)`. A nested expression
+  containing a literal is no longer mistaken for that literal. `true` / `false`
+  are literals. Unknown assignment targets are an error. `if`, `for`, `&`,
+  `&&`, `||`, `!`, `~`, `+?`, `*`, `|`, `^` and shifts remain `CompileError`s.
+
+- `+%` now wraps at the width of its operand type: `u4` masks with 15, `u8` and
+  `bcd` with 255. It was masked with 15 for every type, so `200 +% 100` was 12
+  instead of 44. The compiler tracks variable, parameter and return types itself
+  (the checker's `TypedAst::types` is keyed by node address and breaks when the
+  AST is cloned); two bare literals take the type of the surrounding `let`,
+  assignment or `return`.
+- The right-hand operand of `+` is evaluated in R12, not the non-existent R34.
+
+- Fail closed: `if`, `for`, `&`, comparisons, `-`, `+?`, `!`/`~`, `*`/shifts,
+  chained `+`, and unresolvable names used to be silently dropped (the program
+  compiled to IR that did something else). They are now a `CompileError`.
+  Added `try_compile_nib` returning `Result`; `compile_nib` panics with the same
+  message instead of dropping. Implementing these constructs is deliberately
+  not part of this change.
+
 - Initial Rust port of the Nib IR compiler.
 - Added function labels, parameter register setup, returns, function calls, and
   wrapping-add masking so the Rust Nib-to-Wasm orchestrator can execute useful

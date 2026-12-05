@@ -5,7 +5,8 @@
  * All tests are pure TypeScript — no native code needed.
  */
 
-import { describe, it, expect } from "vitest";
+import assert from "node:assert/strict";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { Request } from "../src/request.js";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -174,7 +175,7 @@ describe("Request#json()", () => {
 
   it("throws SyntaxError on invalid JSON", () => {
     const req = new Request(getEnv({ "conduit.body": "not json" }));
-    expect(() => req.json()).toThrow(SyntaxError);
+    assert.throws(() => req.json(), SyntaxError);
   });
 
   it("caches the parsed result (same reference)", () => {

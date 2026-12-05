@@ -1,3 +1,7 @@
+---
+category: Rust
+---
+
 # Adding a match arm to a deeply-recursive fn can overflow the stack (macOS CI only)
 
 Symptom: `build (macos-latest)` failed while `windows`/`ubuntu` passed —

@@ -2,7 +2,7 @@
  * Tests for the GPUCore -- the main processing element simulator.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { FP16, FP32 } from "@coding-adventures/fp-arithmetic";
 import { GPUCore } from "../src/core.js";
 import { GenericISA } from "../src/generic-isa.js";

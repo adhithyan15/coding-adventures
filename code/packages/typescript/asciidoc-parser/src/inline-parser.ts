@@ -285,7 +285,7 @@ export function parseInline(text: string): InlineNode[] {
         buf = "";
         const link: LinkNode = {
           type: "link",
-          url: args.url,
+          destination: args.url,
           title: null,
           children: args.label.length > 0 ? parseInline(args.label) : [{ type: "text", value: args.url } as TextNode],
         };
@@ -303,7 +303,7 @@ export function parseInline(text: string): InlineNode[] {
         buf = "";
         const img: ImageNode = {
           type: "image",
-          url: args.url,
+          destination: args.url,
           title: null,
           alt: args.label,
         };
@@ -325,7 +325,7 @@ export function parseInline(text: string): InlineNode[] {
         buf = "";
         const link: LinkNode = {
           type: "link",
-          url: `#${anchor}`,
+          destination: `#${anchor}`,
           title: null,
           children: [{ type: "text", value: label } as TextNode],
         };
@@ -357,7 +357,7 @@ export function parseInline(text: string): InlineNode[] {
           buf = "";
           const link: LinkNode = {
             type: "link",
-            url,
+            destination: url,
             title: null,
             children: label.length > 0
               ? parseInline(label)
@@ -372,7 +372,7 @@ export function parseInline(text: string): InlineNode[] {
       // Bare URL → AutolinkNode
       flushText(buf, nodes);
       buf = "";
-      const autolink: AutolinkNode = { type: "autolink", url, isEmail: false };
+      const autolink: AutolinkNode = { type: "autolink", destination: url, isEmail: false };
       nodes.push(autolink);
       i = urlEnd;
       continue;

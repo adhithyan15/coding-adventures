@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Migrated unit tests off `package:test` onto `coding_adventures_test_bootstrap` (`Suite`, `runMain`, `expect`, TAP v14), and updated `BUILD` and `BUILD_windows`.
+
 ## 0.1.0
 
 - Initial pure Dart implementation of SHA-512 (FIPS 180-4) and `HF04-sha512` contract.

@@ -29,7 +29,7 @@ For each solution list we verify:
 
 from __future__ import annotations
 
-import pytest
+from _harness import approx, importorskip
 from symbolic_ir import (
     GREATER,
     GREATER_EQUAL,
@@ -164,7 +164,7 @@ class TestPhase27_Linear:
         sols = _list_args(result)
         assert len(sols) == 1
         assert _head_name(sols[0]) == "Greater"
-        assert _boundary_value(sols[0]) == pytest.approx(1.0)
+        assert _boundary_value(sols[0]) == approx(1.0)
 
     def test_x_minus_1_greater_equal(self) -> None:
         """x - 1 >= 0  →  [GreaterEqual(x, 1)]."""
@@ -206,7 +206,7 @@ class TestPhase27_Linear:
         assert len(sols) == 1
         b = _boundary_value(sols[0])
         assert b is not None
-        assert b == pytest.approx(-1.5)  # -3/2
+        assert b == approx(-1.5)  # -3/2
 
     def test_boundary_exact_integer(self) -> None:
         """x - 5 < 0: boundary is the exact integer 5."""
@@ -241,8 +241,8 @@ class TestPhase27_QuadTwoRoots:
         assert len(sols) == 2
         assert _head_name(sols[0]) == "Less"   # x < -1
         assert _head_name(sols[1]) == "Greater"  # x > 1
-        assert _boundary_value(sols[0]) == pytest.approx(-1.0)
-        assert _boundary_value(sols[1]) == pytest.approx(1.0)
+        assert _boundary_value(sols[0]) == approx(-1.0)
+        assert _boundary_value(sols[1]) == approx(1.0)
 
     def test_x2_minus_1_greater_equal(self) -> None:
         """x² - 1 >= 0  →  [LessEqual(x, -1), GreaterEqual(x, 1)]."""
@@ -265,8 +265,8 @@ class TestPhase27_QuadTwoRoots:
         lo, hi = inner.args
         assert _head_name(lo) == "Greater"
         assert _head_name(hi) == "Less"
-        assert _boundary_value(lo) == pytest.approx(-1.0)
-        assert _boundary_value(hi) == pytest.approx(1.0)
+        assert _boundary_value(lo) == approx(-1.0)
+        assert _boundary_value(hi) == approx(1.0)
 
     def test_x2_minus_1_less_equal(self) -> None:
         """x² - 1 <= 0  →  [And(GreaterEqual(x,-1), LessEqual(x,1))]."""
@@ -298,8 +298,8 @@ class TestPhase27_QuadTwoRoots:
         lo, hi = inner.args
         assert _head_name(lo) == "GreaterEqual"
         assert _head_name(hi) == "LessEqual"
-        assert _boundary_value(lo) == pytest.approx(1.0)
-        assert _boundary_value(hi) == pytest.approx(2.0)
+        assert _boundary_value(lo) == approx(1.0)
+        assert _boundary_value(hi) == approx(2.0)
 
     def test_boundary_points_numeric(self) -> None:
         """x² - 1 > 0: verify that x=-2 satisfies and x=0 does not."""
@@ -308,7 +308,7 @@ class TestPhase27_QuadTwoRoots:
         # sols[0] is Less(x, -1): x=-2 satisfies, x=0 does not
         cond0 = sols[0]
         b0 = _boundary_value(cond0)
-        assert b0 == pytest.approx(-1.0)
+        assert b0 == approx(-1.0)
         # p(-2) = 4 - 1 = 3 > 0  ✓
         assert (-2.0) ** 2 - 1 > 0
         # p(0) = -1 < 0  (not in solution)
@@ -339,8 +339,8 @@ class TestPhase27_QuadDoubleRoot:
         assert _head_name(sols[0]) == "Less"
         assert _head_name(sols[1]) == "Greater"
         # Both boundary values are 1.
-        assert _boundary_value(sols[0]) == pytest.approx(1.0)
-        assert _boundary_value(sols[1]) == pytest.approx(1.0)
+        assert _boundary_value(sols[0]) == approx(1.0)
+        assert _boundary_value(sols[1]) == approx(1.0)
 
     def test_nonstrict_all_reals(self) -> None:
         """(x-1)² >= 0  →  all reals (trivially satisfied)."""
@@ -469,7 +469,7 @@ class TestPhase27_Normalisation:
         sols = _list_args(result)
         assert len(sols) == 1
         assert _head_name(sols[0]) == "Greater"
-        assert _boundary_value(sols[0]) == pytest.approx(3.0)
+        assert _boundary_value(sols[0]) == approx(3.0)
 
     def test_x_less_than_negative_2(self) -> None:
         """x < -2 → [Less(x, -2)]."""
@@ -478,7 +478,7 @@ class TestPhase27_Normalisation:
         sols = _list_args(result)
         assert len(sols) == 1
         assert _head_name(sols[0]) == "Less"
-        assert _boundary_value(sols[0]) == pytest.approx(-2.0)
+        assert _boundary_value(sols[0]) == approx(-2.0)
 
     def test_lhs_rhs_both_nonzero(self) -> None:
         """x² > 1 means x²-1 > 0 → [Less(x,-1), Greater(x,1)]."""
@@ -580,7 +580,7 @@ class TestPhase27_Macsyma:
     """End-to-end via MACSYMA parser → compiler → symbolic VM."""
 
     def _run(self, src: str) -> IRNode:
-        pytest.importorskip(
+        importorskip(
             "macsyma_runtime",
             reason="macsyma-runtime not installed; skipping MACSYMA e2e test",
         )
@@ -612,7 +612,7 @@ class TestPhase27_Macsyma:
         sols = _list_args(result)
         assert len(sols) == 1
         assert _head_name(sols[0]) == "LessEqual"
-        assert _boundary_value(sols[0]) == pytest.approx(-2.0)
+        assert _boundary_value(sols[0]) == approx(-2.0)
 
     def test_macsyma_quad_two_outer(self) -> None:
         """solve(x^2 - 1 > 0, x) → List(Less(x,-1), Greater(x,1))."""
@@ -643,8 +643,8 @@ class TestPhase27_Macsyma:
         lo, hi = inner.args
         assert _head_name(lo) == "GreaterEqual"
         assert _head_name(hi) == "LessEqual"
-        assert _boundary_value(lo) == pytest.approx(1.0)
-        assert _boundary_value(hi) == pytest.approx(2.0)
+        assert _boundary_value(lo) == approx(1.0)
+        assert _boundary_value(hi) == approx(2.0)
 
     def test_macsyma_all_reals(self) -> None:
         """solve(x^2 + 1 > 0, x) → all reals."""

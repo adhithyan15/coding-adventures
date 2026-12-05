@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test } from "@coding-adventures/test-bootstrap";
 import {
   Backend,
   ColumnAlreadyExists,
@@ -81,7 +81,7 @@ describe("schema metadata", () => {
 
     const schema = backendAsSchemaProvider(users());
     expect(schema.columns("users")).toEqual(["id", "name", "age", "email"]);
-    expect(() => schema.columns("missing")).toThrow(TableNotFound);
+    expectThrowsInstance(() => schema.columns("missing"), TableNotFound);
   });
 });
 
@@ -91,7 +91,7 @@ describe("InMemoryBackend", () => {
     expect(backend.tables()).toEqual(["users"]);
     expect(backend.columns("USERS")[1].name).toBe("name");
     expect(collect(backend.scan("users")).map((row) => row.id)).toEqual([1, 2, 3]);
-    expect(() => backend.columns("missing")).toThrow(TableNotFound);
+    expectThrowsInstance(() => backend.columns("missing"), TableNotFound);
   });
 
   test("constructs fixtures directly with fromTables", () => {
@@ -117,36 +117,42 @@ describe("InMemoryBackend", () => {
 
     backend.insert("items", { id: 1 });
     expect(collect(backend.scan("items"))[0].status).toBe("active");
-    expect(() => backend.insert("items", { id: 2, ghost: "x" })).toThrow(ColumnNotFound);
-    expect(() => backend.insert("items", { id: Number.NaN as never })).toThrow(TypeError);
+    expectThrowsInstance(() => backend.insert("items", { id: 2, ghost: "x" }), ColumnNotFound);
+    expectThrowsInstance(() => backend.insert("items", { id: Number.NaN as never }), TypeError);
   });
 
   test("enforces primary key, not null, and unique constraints", () => {
     const backend = users();
-    expect(() =>
-      backend.insert("users", {
-        id: 1,
-        name: "Dup",
-        age: 9,
-        email: "dup@example.com",
-      })
-    ).toThrow(ConstraintViolation);
-    expect(() =>
-      backend.insert("users", {
-        id: 4,
-        name: null,
-        age: 9,
-        email: "dup@example.com",
-      })
-    ).toThrow(ConstraintViolation);
-    expect(() =>
-      backend.insert("users", {
-        id: 4,
-        name: "Dup",
-        age: 9,
-        email: "alice@example.com",
-      })
-    ).toThrow(ConstraintViolation);
+    expectThrowsInstance(
+      () =>
+        backend.insert("users", {
+          id: 1,
+          name: "Dup",
+          age: 9,
+          email: "dup@example.com",
+        }),
+      ConstraintViolation
+    );
+    expectThrowsInstance(
+      () =>
+        backend.insert("users", {
+          id: 4,
+          name: null,
+          age: 9,
+          email: "dup@example.com",
+        }),
+      ConstraintViolation
+    );
+    expectThrowsInstance(
+      () =>
+        backend.insert("users", {
+          id: 4,
+          name: "Dup",
+          age: 9,
+          email: "alice@example.com",
+        }),
+      ConstraintViolation
+    );
   });
 
   test("allows multiple nulls in unique columns", () => {
@@ -171,40 +177,44 @@ describe("InMemoryBackend", () => {
 
     backend.update("users", cursor, { NAME: "ALICE" });
     expect(backend.openCursor("users").next()?.name).toBe("ALICE");
-    expect(() => backend.update("users", cursor, { missing: "x" })).toThrow(ColumnNotFound);
+    expectThrowsInstance(() => backend.update("users", cursor, { missing: "x" }), ColumnNotFound);
 
     backend.delete("users", cursor);
     expect(backend.openCursor("users").next()?.id).toBe(2);
-    expect(() => backend.update("users", cursor, { name: "x" })).toThrow(Unsupported);
-    expect(() => backend.delete("users", new ListCursor([]))).toThrow(Unsupported);
+    expectThrowsInstance(() => backend.update("users", cursor, { name: "x" }), Unsupported);
+    expectThrowsInstance(() => backend.delete("users", new ListCursor([])), Unsupported);
   });
 
   test("creates, drops, and alters tables", () => {
     const backend = new InMemoryBackend();
     backend.createTable("t", [new ColumnDef("id", "INTEGER")], false);
     backend.createTable("T", [], true);
-    expect(() => backend.createTable("t", [], false)).toThrow(TableAlreadyExists);
-    expect(() =>
-      backend.createTable(
-        "dupe",
-        [new ColumnDef("id", "INTEGER"), new ColumnDef("ID", "INTEGER")],
-        false
-      )
-    ).toThrow(ColumnAlreadyExists);
+    expectThrowsInstance(() => backend.createTable("t", [], false), TableAlreadyExists);
+    expectThrowsInstance(
+      () =>
+        backend.createTable(
+          "dupe",
+          [new ColumnDef("id", "INTEGER"), new ColumnDef("ID", "INTEGER")],
+          false
+        ),
+      ColumnAlreadyExists
+    );
 
     backend.insert("t", { id: 1 });
     backend.addColumn("t", ColumnDef.withDefault("status", "TEXT", "new"));
     expect(collect(backend.scan("t"))[0].status).toBe("new");
-    expect(() => backend.addColumn("t", new ColumnDef("status", "TEXT"))).toThrow(
+    expectThrowsInstance(
+      () => backend.addColumn("t", new ColumnDef("status", "TEXT")),
       ColumnAlreadyExists
     );
-    expect(() => backend.addColumn("t", new ColumnDef("required", "TEXT", { notNull: true }))).toThrow(
+    expectThrowsInstance(
+      () => backend.addColumn("t", new ColumnDef("required", "TEXT", { notNull: true })),
       ConstraintViolation
     );
 
     backend.dropTable("t", false);
     backend.dropTable("t", true);
-    expect(() => backend.dropTable("t", false)).toThrow(TableNotFound);
+    expectThrowsInstance(() => backend.dropTable("t", false), TableNotFound);
   });
 
   test("commits, rolls back, and rejects stale transaction handles", () => {
@@ -221,9 +231,9 @@ describe("InMemoryBackend", () => {
 
     const active = backend.beginTransaction();
     expect(backend.currentTransaction()).toEqual(active);
-    expect(() => backend.beginTransaction()).toThrow(Unsupported);
+    expectThrowsInstance(() => backend.beginTransaction(), Unsupported);
     backend.commit(active);
-    expect(() => backend.commit(active)).toThrow(Unsupported);
+    expectThrowsInstance(() => backend.commit(active), Unsupported);
   });
 
   test("supports savepoints inside an active transaction", () => {
@@ -234,7 +244,7 @@ describe("InMemoryBackend", () => {
     backend.rollbackToSavepoint("s1");
     expect(collect(backend.scan("users")).some((row) => row.id === 4)).toBe(false);
     backend.releaseSavepoint("s1");
-    expect(() => backend.releaseSavepoint("s1")).toThrow(Unsupported);
+    expectThrowsInstance(() => backend.releaseSavepoint("s1"), Unsupported);
     backend.commit(handle);
   });
 
@@ -258,23 +268,26 @@ describe("InMemoryBackend", () => {
 
     backend.dropIndex("idx_age");
     expect(backend.listIndexes()).toEqual([]);
-    expect(() => backend.dropIndex("idx_age")).toThrow(IndexNotFound);
+    expectThrowsInstance(() => backend.dropIndex("idx_age"), IndexNotFound);
     backend.dropIndex("idx_age", { ifExists: true });
   });
 
   test("validates index inputs", () => {
     const backend = users();
     backend.createIndex(new IndexDef("idx_email", "users", { columns: ["email"], unique: true }));
-    expect(() =>
-      backend.createIndex(new IndexDef("IDX_EMAIL", "users", { columns: ["email"] }))
-    ).toThrow(IndexAlreadyExists);
-    expect(() =>
-      backend.createIndex(new IndexDef("idx_missing", "missing", { columns: ["id"] }))
-    ).toThrow(TableNotFound);
-    expect(() =>
-      backend.createIndex(new IndexDef("idx_bad", "users", { columns: ["missing"] }))
-    ).toThrow(ColumnNotFound);
-    expect(() => Array.from(backend.scanIndex("missing", null, null))).toThrow(IndexNotFound);
+    expectThrowsInstance(
+      () => backend.createIndex(new IndexDef("IDX_EMAIL", "users", { columns: ["email"] })),
+      IndexAlreadyExists
+    );
+    expectThrowsInstance(
+      () => backend.createIndex(new IndexDef("idx_missing", "missing", { columns: ["id"] })),
+      TableNotFound
+    );
+    expectThrowsInstance(
+      () => backend.createIndex(new IndexDef("idx_bad", "users", { columns: ["missing"] })),
+      ColumnNotFound
+    );
+    expectThrowsInstance(() => Array.from(backend.scanIndex("missing", null, null)), IndexNotFound);
   });
 
   test("stores triggers and version fields", () => {
@@ -282,16 +295,16 @@ describe("InMemoryBackend", () => {
     const initialSchemaVersion = backend.getSchemaVersion();
     backend.setUserVersion(7);
     expect(backend.getUserVersion()).toBe(7);
-    expect(() => backend.setUserVersion(-1)).toThrow(RangeError);
+    expectThrowsInstance(() => backend.setUserVersion(-1), RangeError);
     expect(initialSchemaVersion).toBeGreaterThan(0);
 
     const trigger = new TriggerDef("tr_users_ai", "users", "AFTER", "INSERT", "SELECT 1");
     backend.createTrigger(trigger);
     expect(backend.listTriggers("USERS")).toEqual([trigger]);
-    expect(() => backend.createTrigger(trigger)).toThrow(TriggerAlreadyExists);
+    expectThrowsInstance(() => backend.createTrigger(trigger), TriggerAlreadyExists);
     backend.dropTrigger("TR_USERS_AI");
     expect(backend.listTriggers("users")).toEqual([]);
-    expect(() => backend.dropTrigger("tr_users_ai")).toThrow(TriggerNotFound);
+    expectThrowsInstance(() => backend.dropTrigger("tr_users_ai"), TriggerNotFound);
     backend.dropTrigger("tr_users_ai", { ifExists: true });
   });
 
@@ -309,15 +322,29 @@ describe("Backend base defaults", () => {
   test("reports unsupported optional operations", () => {
     const backend = new ReadOnlyBackend();
     expect(backend.currentTransaction()).toBeNull();
-    expect(() => backend.createSavepoint("s")).toThrow(Unsupported);
-    expect(() => backend.createTrigger(new TriggerDef("t", "x", "AFTER", "INSERT", ""))).toThrow(
+    expectThrowsInstance(() => backend.createSavepoint("s"), Unsupported);
+    expectThrowsInstance(
+      () => backend.createTrigger(new TriggerDef("t", "x", "AFTER", "INSERT", "")),
       Unsupported
     );
     expect(backend.listTriggers("x")).toEqual([]);
     expect(backend.getUserVersion()).toBe(0);
-    expect(() => backend.setUserVersion(1)).toThrow(Unsupported);
+    expectThrowsInstance(() => backend.setUserVersion(1), Unsupported);
   });
 });
+
+function expectThrowsInstance<T extends Error>(
+  fn: () => unknown,
+  ctor: abstract new (...args: never[]) => T
+): void {
+  let caught: unknown;
+  try {
+    fn();
+  } catch (err) {
+    caught = err;
+  }
+  expect(caught instanceof ctor).toBe(true);
+}
 
 function users(): InMemoryBackend {
   const backend = new InMemoryBackend();

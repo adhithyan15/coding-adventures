@@ -1,6 +1,8 @@
+using System.Text;
 using System.Text.Json;
-
 using CodingAdventures.CanonicalCbor.CSharp;
+using CodingAdventures.TestBootstrap.L0;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
 
 namespace CodingAdventures.CanonicalCbor.CSharp.Tests;
 
@@ -9,20 +11,45 @@ namespace CodingAdventures.CanonicalCbor.CSharp.Tests;
 /// rebuilds generated values instead of copying another implementation's
 /// output, so the shared JSON remains the only byte oracle.
 /// </summary>
-public sealed class PortableConformanceTests
+public static class PortableConformanceTests
 {
-    [Fact]
-    public void ExactPortableBytesMatchSharedOracle()
+    public static int Main(string[] args)
+    {
+        try
+        {
+            Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        }
+        catch (IOException)
+        {
+            // RunMain handles stdout usability checks.
+        }
+
+        return RunMain.Run(BuildSuite(), args);
+    }
+
+    public static Suite BuildSuite()
+    {
+        Suite suite = new();
+        suite.Add("canonical-cbor/exact-portable-bytes-match-shared-oracle", _ => { ExactPortableBytesMatchSharedOracle(); return Verdict.Pass; });
+        suite.Add("canonical-cbor/unsigned-maximum-uses-all-eight-argument-bytes", _ => { UnsignedMaximumUsesAllEightArgumentBytes(); return Verdict.Pass; });
+        suite.Add("canonical-cbor/public-values-defend-mutable-bytes-and-checked-append-is-atomic", _ => { PublicValuesDefendMutableBytesAndCheckedAppendIsAtomic(); return Verdict.Pass; });
+        suite.Add("canonical-cbor/text-rejects-unpaired-surrogates-before-utf8-replacement-can-occur", _ => { TextRejectsUnpairedSurrogatesBeforeUtf8ReplacementCanOccur(); return Verdict.Pass; });
+        suite.Add("canonical-cbor/oversized-utf8-fails-before-publishing-and-errors-stay-payload-blind", _ => { OversizedUtf8FailsBeforePublishingAndErrorsStayPayloadBlind(); return Verdict.Pass; });
+        suite.Add("canonical-cbor/full-unsigned-domains-and-hostile-container-lengths-are-handled", _ => { FullUnsignedDomainsAndHostileContainerLengthsAreHandled(); return Verdict.Pass; });
+        suite.Add("canonical-cbor/strict-utf8-and-canonical-map-ordering-cover-adversarial-edges", _ => { StrictUtf8AndCanonicalMapOrderingCoverAdversarialEdges(); return Verdict.Pass; });
+        suite.Add("canonical-cbor/collections-are-values-and-the-exact-encoding-cap-is-enforced", _ => { CollectionsAreValuesAndTheExactEncodingCapIsEnforced(); return Verdict.Pass; });
+        return suite;
+    }
+
+    private static void ExactPortableBytesMatchSharedOracle()
     {
         using JsonDocument document = JsonDocument.Parse(File.ReadAllText(FindFixture()));
         JsonElement root = document.RootElement;
-        Assert.Equal(1, root.GetProperty("schema_version").GetInt32());
-        Assert.Equal("rfc8949-section-4.2.3-length-first", root.GetProperty("profile").GetString());
-        Assert.Equal(CanonicalCbor.MaxNestingDepth,
-            root.GetProperty("limits").GetProperty("max_nesting_depth").GetInt32());
-        Assert.Equal(CanonicalCbor.MaxEncodedBytes,
-            root.GetProperty("limits").GetProperty("max_encoded_bytes").GetInt32());
-        Assert.Equal(55, root.GetProperty("cases").GetArrayLength());
+        Expect(root.GetProperty("schema_version").GetInt32()).ToBe(1);
+        Expect(root.GetProperty("profile").GetString()).ToBe("rfc8949-section-4.2.3-length-first");
+        Expect(root.GetProperty("limits").GetProperty("max_nesting_depth").GetInt32()).ToBe(CanonicalCbor.MaxNestingDepth);
+        Expect(root.GetProperty("limits").GetProperty("max_encoded_bytes").GetInt32()).ToBe(CanonicalCbor.MaxEncodedBytes);
+        Expect(root.GetProperty("cases").GetArrayLength()).ToBe(55);
         string[] expectedErrors =
         [
             "unexpected-eof", "trailing-bytes", "reserved", "indefinite",
@@ -30,8 +57,8 @@ public sealed class PortableConformanceTests
             "unsupported-simple", "float-not-supported", "too-deep",
             "length-too-large", "duplicate-map-key", "encode-too-deep", "encode-too-large",
         ];
-        Assert.Equal(expectedErrors,
-            root.GetProperty("error_ids").EnumerateArray().Select(item => item.GetString()).ToArray());
+        Expect(root.GetProperty("error_ids").EnumerateArray().Select(item => item.GetString()).ToArray())
+            .ToEqual(expectedErrors);
 
         foreach (JsonElement testCase in root.GetProperty("cases").EnumerateArray())
         {
@@ -43,7 +70,7 @@ public sealed class PortableConformanceTests
             switch (operation)
             {
                 case "round-trip":
-                    Assert.Equal(FromHex(expected), CanonicalCbor.EncodeChecked(CanonicalCbor.Decode(FromHex(input))));
+                    Expect(CanonicalCbor.EncodeChecked(CanonicalCbor.Decode(FromHex(input)))).ToEqual(FromHex(expected));
                     break;
                 case "decode-error":
                     byte[] wire = input.StartsWith("nested-array-wire:", StringComparison.Ordinal)
@@ -53,10 +80,10 @@ public sealed class PortableConformanceTests
                     AssertError(expected, () => CanonicalCbor.Decode(wire), id);
                     break;
                 case "encode-map":
-                    Assert.Equal(FromHex(expected), CanonicalCbor.EncodeChecked(MapValue(input)));
+                    Expect(CanonicalCbor.EncodeChecked(MapValue(input))).ToEqual(FromHex(expected));
                     break;
                 case "generated-round-trip":
-                    Assert.Equal(GeneratedWire(expected), CanonicalCbor.EncodeChecked(GeneratedValue(input)));
+                    Expect(CanonicalCbor.EncodeChecked(GeneratedValue(input))).ToEqual(GeneratedWire(expected));
                     break;
                 case "encode-error":
                     CborValue value = input == "duplicate-map-key"
@@ -67,7 +94,7 @@ public sealed class PortableConformanceTests
                     {
                         destination.WriteByte(0xaa);
                         AssertError(expected, () => CanonicalCbor.EncodeIntoChecked(value, destination), id);
-                        Assert.Equal(FromHex("aa"), destination.ToArray());
+                        Expect(destination.ToArray()).ToEqual(FromHex("aa"));
                     }
                     break;
                 default:
@@ -76,66 +103,61 @@ public sealed class PortableConformanceTests
         }
     }
 
-    [Fact]
-    public void UnsignedMaximumUsesAllEightArgumentBytes()
+    private static void UnsignedMaximumUsesAllEightArgumentBytes()
     {
         CborValue value = new CborUnsigned(ulong.MaxValue);
-        Assert.Equal(FromHex("1bffffffffffffffff"), CanonicalCbor.EncodeChecked(value));
-        Assert.Equal(value, CanonicalCbor.Decode(FromHex("1bffffffffffffffff")));
+        Expect(CanonicalCbor.EncodeChecked(value)).ToEqual(FromHex("1bffffffffffffffff"));
+        Expect(CanonicalCbor.Decode(FromHex("1bffffffffffffffff"))).ToBe(value);
     }
 
-    [Fact]
-    public void PublicValuesDefendMutableBytesAndCheckedAppendIsAtomic()
+    private static void PublicValuesDefendMutableBytesAndCheckedAppendIsAtomic()
     {
         byte[] source = [1, 2, 3];
         CborByteString value = new(source);
         source[0] = 9;
-        Assert.Equal(new byte[] { 1, 2, 3 }, value.Value);
+        Expect(value.Value).ToEqual(new byte[] { 1, 2, 3 });
         byte[] exposed = value.Value;
         exposed[1] = 9;
-        Assert.Equal(new byte[] { 1, 2, 3 }, value.Value);
-        Assert.Equal(new CborByteString([1, 2, 3]), value);
-        Assert.Equal(new CborByteString([1, 2, 3]).GetHashCode(), value.GetHashCode());
-        Assert.Equal("CborByteString(Length=3)", value.ToString());
+        Expect(value.Value).ToEqual(new byte[] { 1, 2, 3 });
+        Expect(value).ToBe(new CborByteString([1, 2, 3]));
+        Expect(value.GetHashCode()).ToBe(new CborByteString([1, 2, 3]).GetHashCode());
+        Expect(value.ToString()).ToBe("CborByteString(Length=3)");
 
         using MemoryStream destination = new();
         destination.WriteByte(0xaa);
         destination.Position = 0;
         CanonicalCbor.EncodeIntoChecked(new CborUnsigned(24), destination);
-        Assert.Equal(FromHex("aa1818"), destination.ToArray());
+        Expect(destination.ToArray()).ToEqual(FromHex("aa1818"));
     }
 
-    [Fact]
-    public void TextRejectsUnpairedSurrogatesBeforeUtf8ReplacementCanOccur()
+    private static void TextRejectsUnpairedSurrogatesBeforeUtf8ReplacementCanOccur()
     {
-        Assert.Throws<ArgumentException>(() => new CborText("\ud800"));
-        Assert.Throws<ArgumentException>(() => new CborText("\udc00"));
-        Assert.Equal(FromHex("64f09f9880"), CanonicalCbor.EncodeChecked(new CborText("\ud83d\ude00")));
+        Expect(() => new CborText("\ud800")).ToThrow<ArgumentException>();
+        Expect(() => new CborText("\udc00")).ToThrow<ArgumentException>();
+        Expect(CanonicalCbor.EncodeChecked(new CborText("\ud83d\ude00"))).ToEqual(FromHex("64f09f9880"));
     }
 
-    [Fact]
-    public void OversizedUtf8FailsBeforePublishingAndErrorsStayPayloadBlind()
+    private static void OversizedUtf8FailsBeforePublishingAndErrorsStayPayloadBlind()
     {
         CborText value = new(new string('\u0800', 400_000));
         AssertError("encode-too-large", () => CanonicalCbor.EncodeChecked(value), "large-text");
         using MemoryStream destination = new();
         destination.WriteByte(0xaa);
         AssertError("encode-too-large", () => CanonicalCbor.EncodeIntoChecked(value, destination), "append");
-        Assert.Equal(FromHex("aa"), destination.ToArray());
+        Expect(destination.ToArray()).ToEqual(FromHex("aa"));
 
-        CborException error = Assert.Throws<CborException>(() => CanonicalCbor.Decode(FromHex("63e298")));
-        Assert.Equal("length-too-large", error.Id);
-        Assert.StartsWith("canonical-cbor:", error.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain("e298", error.Message, StringComparison.OrdinalIgnoreCase);
+        CborException error = ExpectThrows<CborException>(() => CanonicalCbor.Decode(FromHex("63e298")));
+        Expect(error.Id).ToBe("length-too-large");
+        Expect(error.Message.StartsWith("canonical-cbor:", StringComparison.Ordinal)).ToBeTrue();
+        Expect(error.Message.Contains("e298", StringComparison.OrdinalIgnoreCase)).ToBeFalse();
     }
 
-    [Fact]
-    public void FullUnsignedDomainsAndHostileContainerLengthsAreHandled()
+    private static void FullUnsignedDomainsAndHostileContainerLengthsAreHandled()
     {
-        Assert.Equal(FromHex("3bffffffffffffffff"),
-            CanonicalCbor.EncodeChecked(new CborNegative(ulong.MaxValue)));
-        Assert.Equal(FromHex("dbffffffffffffffff00"),
-            CanonicalCbor.EncodeChecked(new CborTag(ulong.MaxValue, new CborUnsigned(0))));
+        Expect(CanonicalCbor.EncodeChecked(new CborNegative(ulong.MaxValue)))
+            .ToEqual(FromHex("3bffffffffffffffff"));
+        Expect(CanonicalCbor.EncodeChecked(new CborTag(ulong.MaxValue, new CborUnsigned(0))))
+            .ToEqual(FromHex("dbffffffffffffffff00"));
 
         foreach (string wire in new[]
         {
@@ -147,10 +169,9 @@ public sealed class PortableConformanceTests
         }
     }
 
-    [Fact]
-    public void StrictUtf8AndCanonicalMapOrderingCoverAdversarialEdges()
+    private static void StrictUtf8AndCanonicalMapOrderingCoverAdversarialEdges()
     {
-        Assert.Throws<ArgumentException>(() => new CborText("\ud800x"));
+        Expect(() => new CborText("\ud800x")).ToThrow<ArgumentException>();
         foreach (string wire in new[] { "6180", "62e298", "64f4908080" })
         {
             AssertError("invalid-utf8", () => CanonicalCbor.Decode(FromHex(wire)), "utf8");
@@ -161,7 +182,7 @@ public sealed class PortableConformanceTests
             new(new CborByteString([0x80]), new CborUnsigned(1)),
             new(new CborByteString([0x7f]), new CborUnsigned(0)),
         ]);
-        Assert.Equal(FromHex("a2417f00418001"), CanonicalCbor.EncodeChecked(map));
+        Expect(CanonicalCbor.EncodeChecked(map)).ToEqual(FromHex("a2417f00418001"));
         AssertError("duplicate-map-key", () => CanonicalCbor.EncodeChecked(new CborMap(
         [
             new(new CborByteString([1]), CborNull.Instance),
@@ -169,25 +190,24 @@ public sealed class PortableConformanceTests
         ])), "secret-key-payload");
     }
 
-    [Fact]
-    public void CollectionsAreValuesAndTheExactEncodingCapIsEnforced()
+    private static void CollectionsAreValuesAndTheExactEncodingCapIsEnforced()
     {
         List<CborValue> source = [new CborUnsigned(1)];
         CborArray array = new(source);
         source.Add(new CborUnsigned(2));
-        Assert.Single(array.Values);
-        Assert.Equal(new CborArray([new CborUnsigned(1)]), array);
-        Assert.Equal(new CborArray([new CborUnsigned(1)]).GetHashCode(), array.GetHashCode());
-        Assert.Throws<ArgumentException>(() => new CborArray([null!]));
-        Assert.Throws<ArgumentException>(() => new CborMap([null!]));
+        Expect(array.Values.Count).ToBe(1);
+        Expect(array).ToBe(new CborArray([new CborUnsigned(1)]));
+        Expect(array.GetHashCode()).ToBe(new CborArray([new CborUnsigned(1)]).GetHashCode());
+        Expect(() => new CborArray([null!])).ToThrow<ArgumentException>();
+        Expect(() => new CborMap([null!])).ToThrow<ArgumentException>();
 
         CborMap mapValue = new([new(new CborText("a"), new CborUnsigned(1))]);
         CborMap equalMap = new([new(new CborText("a"), new CborUnsigned(1))]);
-        Assert.Equal(equalMap, mapValue);
-        Assert.Equal(equalMap.GetHashCode(), mapValue.GetHashCode());
+        Expect(mapValue).ToBe(equalMap);
+        Expect(mapValue.GetHashCode()).ToBe(equalMap.GetHashCode());
 
-        Assert.Equal(FromHex("6161"), CanonicalCbor.EncodeChecked(new CborText("a")));
-        Assert.Equal(FromHex("62c3a9"), CanonicalCbor.EncodeChecked(new CborText("é")));
+        Expect(CanonicalCbor.EncodeChecked(new CborText("a"))).ToEqual(FromHex("6161"));
+        Expect(CanonicalCbor.EncodeChecked(new CborText("é"))).ToEqual(FromHex("62c3a9"));
         CborValue nestedTag = CborNull.Instance;
         for (int depth = 0; depth < CanonicalCbor.MaxNestingDepth; depth++)
         {
@@ -195,8 +215,8 @@ public sealed class PortableConformanceTests
         }
         byte[] nestedTagWire = Enumerable.Repeat((byte)0xc0, CanonicalCbor.MaxNestingDepth)
             .Append((byte)0xf6).ToArray();
-        Assert.Equal(nestedTagWire, CanonicalCbor.EncodeChecked(nestedTag));
-        Assert.Equal(nestedTagWire, CanonicalCbor.EncodeChecked(CanonicalCbor.Decode(nestedTagWire)));
+        Expect(CanonicalCbor.EncodeChecked(nestedTag)).ToEqual(nestedTagWire);
+        Expect(CanonicalCbor.EncodeChecked(CanonicalCbor.Decode(nestedTagWire))).ToEqual(nestedTagWire);
         CborValue tooDeepTag = new CborTag(0, nestedTag);
         AssertError("encode-too-deep", () => CanonicalCbor.EncodeChecked(tooDeepTag), "tag-depth");
         AssertError("too-deep", () => CanonicalCbor.Decode(
@@ -204,15 +224,15 @@ public sealed class PortableConformanceTests
                 .Append((byte)0xf6).ToArray()), "tag-depth");
         foreach (int count in new[] { 24, 256, 65_536 })
         {
-            Assert.Equal(count, ((CborArray)CanonicalCbor.Decode(CanonicalCbor.EncodeChecked(
-                new CborArray(Enumerable.Repeat<CborValue>(CborNull.Instance, count))))).Values.Count);
+            Expect(((CborArray)CanonicalCbor.Decode(CanonicalCbor.EncodeChecked(
+                new CborArray(Enumerable.Repeat<CborValue>(CborNull.Instance, count))))).Values.Count).ToBe(count);
         }
         AssertError("encode-too-large", () => CanonicalCbor.EncodeChecked(new CborArray(
             Enumerable.Repeat<CborValue>(CborNull.Instance, CanonicalCbor.MaxEncodedBytes))), "array-bound");
 
         string exactText = new string('\u0800', 349_523) + "aa";
         byte[] exact = CanonicalCbor.EncodeChecked(new CborText(exactText));
-        Assert.Equal(CanonicalCbor.MaxEncodedBytes, exact.Length);
+        Expect(exact.Length).ToBe(CanonicalCbor.MaxEncodedBytes);
         AssertError("encode-too-large",
             () => CanonicalCbor.EncodeChecked(new CborText(exactText + "a")), "cap");
 
@@ -237,10 +257,37 @@ public sealed class PortableConformanceTests
 
     private static void AssertError(string id, Action action, string caseId)
     {
-        CborException error = Assert.Throws<CborException>(action);
-        Assert.Equal(id, error.Id);
-        Assert.StartsWith("canonical-cbor:", error.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain(caseId, error.Message, StringComparison.Ordinal);
+        CborException error = ExpectThrows<CborException>(action);
+        Expect(error.Id).ToBe(id);
+        Expect(error.Message.StartsWith("canonical-cbor:", StringComparison.Ordinal)).ToBeTrue();
+        Expect(error.Message.Contains(caseId, StringComparison.Ordinal)).ToBeFalse();
+    }
+
+    private static TException ExpectThrows<TException>(Action action)
+        where TException : Exception
+    {
+        try
+        {
+            action();
+        }
+        catch (TException ex)
+        {
+            return ex;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            throw new AssertionFailedException(
+                $"expected exception {typeof(TException).Name}, got {ex.GetType().Name}",
+                ex.GetType(),
+                typeof(TException),
+                L0FailureIds.WrongError);
+        }
+
+        throw new AssertionFailedException(
+            $"expected exception {typeof(TException).Name}, none thrown",
+            null,
+            typeof(TException),
+            L0FailureIds.NoError);
     }
 
     private static CborMap MapValue(string specification)
@@ -386,17 +433,21 @@ public sealed class PortableConformanceTests
 
     private static string FindFixture()
     {
-        DirectoryInfo? directory = new(Directory.GetCurrentDirectory());
-        while (directory is not null)
+        foreach (string start in new[] { Directory.GetCurrentDirectory(), AppContext.BaseDirectory })
         {
-            string candidate = Path.Combine(directory.FullName,
-                "code", "specs", "fixtures", "canonical-cbor-v1", "cases.json");
-            if (File.Exists(candidate))
+            DirectoryInfo? directory = new(start);
+            while (directory is not null)
             {
-                return candidate;
+                string candidate = Path.Combine(directory.FullName,
+                    "code", "specs", "fixtures", "canonical-cbor-v1", "cases.json");
+                if (File.Exists(candidate))
+                {
+                    return candidate;
+                }
+                directory = directory.Parent;
             }
-            directory = directory.Parent;
         }
+
         throw new FileNotFoundException("canonical-cbor-v1 fixture not found");
     }
 }

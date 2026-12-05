@@ -5,7 +5,7 @@
  * pins the divergences from naïve `JSON.stringify`.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { canonicalJson } from "../src/index.js";
 
 describe("primitives", () => {

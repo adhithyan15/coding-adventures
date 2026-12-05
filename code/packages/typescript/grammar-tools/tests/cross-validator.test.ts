@@ -6,7 +6,7 @@
  * file, and unused tokens are reported as warnings.
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { crossValidate } from "../src/cross-validator.js";
 import { parseParserGrammar } from "../src/parser-grammar.js";
 import { parseTokenGrammar } from "../src/token-grammar.js";

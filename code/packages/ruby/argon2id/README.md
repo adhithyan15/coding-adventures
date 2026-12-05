@@ -71,8 +71,7 @@ in KiB, `p` = parallelism (lanes), `T` = tag length in bytes.
 
 ```bash
 cd code/packages/ruby/argon2id
-bundle install
-bundle exec rake test
+ruby -Ilib -I../test_bootstrap/lib -I../blake2b/lib test/test_argon2id.rb
 ```
 
 Tests include the canonical RFC 9106 §5.3 gold-standard vector, plus

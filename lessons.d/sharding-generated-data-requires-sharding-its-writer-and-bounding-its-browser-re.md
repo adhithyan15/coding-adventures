@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # Sharding generated data requires sharding its writer and bounding its browser reader
 
 The book and narration hash manifests had already moved from one corpus file to one file per

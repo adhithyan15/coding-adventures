@@ -1,0 +1,245 @@
+-- DAW02 -- Studio Mixer, Acyclic Bus Routing, Automation & True-Peak Limiter.
+--
+-- Warrant specification for rust/daw-mixer (VER04c / DAW02).
+-- Compatible with both test-bootstrap parseWarrant(...) and warrant-grammar.
+-- Covers bounded resource limits (CWE-400), finite/monotonic input validation
+-- (CWE-20), zero-division / overflow prevention (CWE-190 / CWE-369),
+-- iterative cycle rejection (CWE-674 / CWE-835), and safe narrowing (CWE-681).
+
+warrant daw_mixer
+  error MixerError = NON_FINITE | OUT_OF_RANGE | ZERO_DIVISION | ZERO_DIMENSION | LIMIT_EXCEEDED | CHECKED_OVERFLOW | CYCLE_DETECTED
+
+  model valid_rate(rate_hz: Int) -> Bool = rate_hz >= 1 and rate_hz <= 384000
+  model valid_channels(channels: Int) -> Bool = channels >= 1 and channels <= 16
+  model valid_frames(frames: Int) -> Bool = frames >= 1 and frames <= 65536
+  model valid_buses(buses: Int) -> Bool = buses >= 1 and buses <= 32
+  model valid_strips(strips: Int) -> Bool = strips >= 0 and strips <= 128
+  model valid_sends(sends: Int) -> Bool = sends >= 0 and sends <= 256
+  model valid_auto_points(points: Int) -> Bool = points >= 0 and points <= 65536
+  model clamp_i16_model(v: Int) -> Int = if v > 32767 then 32767 else (if v < 0 - 32768 then 0 - 32768 else v)
+  model clamp_pan_model(p: Int) -> Int = if p > 10000 then 10000 else (if p < 0 - 10000 then 0 - 10000 else p)
+
+  op validate_sample_rate(rate_hz: Int) -> Result<Int, MixerError>
+  op validate_channels(channels: Int) -> Result<Int, MixerError>
+  op validate_frames(frames: Int) -> Result<Int, MixerError>
+  op validate_bus_count(buses: Int) -> Result<Int, MixerError>
+  op validate_strip_count(strips: Int) -> Result<Int, MixerError>
+  op validate_send_count(sends: Int) -> Result<Int, MixerError>
+  op validate_automation_points(points: Int) -> Result<Int, MixerError>
+  op checked_block_samples(channels: Int, frames: Int) -> Result<Int, MixerError>
+  op check_bus_edge(source: Int, target: Int) -> Result<Bool, MixerError>
+  op clamp_pan_bps(pan_bps: Int) -> Int
+  op clamp_i16_sample(sample: Int) -> Int
+  op flush_subnormal_abs(abs_scaled: Nat, threshold: Nat) -> Nat
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_sample_rate:
+    rate_hz public
+  labels validate_channels:
+    channels public
+  labels validate_frames:
+    frames public
+  labels validate_bus_count:
+    buses public
+  labels validate_strip_count:
+    strips public
+  labels validate_send_count:
+    sends public
+  labels validate_automation_points:
+    points public
+  labels checked_block_samples:
+    channels public
+    frames public
+  labels check_bus_edge:
+    source public
+    target public
+  labels clamp_pan_bps:
+    pan_bps public
+  labels clamp_i16_sample:
+    sample public
+  labels flush_subnormal_abs:
+    abs_scaled public
+    threshold public
+
+  input validate_sample_rate.rate_hz:
+    hostile
+    rejects rate_hz == 0 with MixerError.ZERO_DIVISION
+    ensures no_panic, terminates
+
+  input validate_channels.channels:
+    hostile
+    rejects channels > 16 with MixerError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_frames.frames:
+    hostile
+    rejects frames > 65536 with MixerError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_bus_count.buses:
+    hostile
+    rejects buses > 32 with MixerError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_strip_count.strips:
+    hostile
+    rejects strips > 128 with MixerError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_send_count.sends:
+    hostile
+    rejects sends > 256 with MixerError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_automation_points.points:
+    hostile
+    rejects points > 65536 with MixerError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input checked_block_samples.channels:
+    hostile
+    ensures no_panic, terminates
+  input checked_block_samples.frames:
+    hostile
+    ensures no_panic, terminates
+
+  input check_bus_edge.source:
+    hostile
+    ensures no_panic, terminates
+  input check_bus_edge.target:
+    hostile
+    ensures no_panic, terminates
+
+  input clamp_pan_bps.pan_bps:
+    hostile
+    ensures no_panic, terminates
+
+  input clamp_i16_sample.sample:
+    hostile
+    ensures no_panic, terminates
+
+  input flush_subnormal_abs.abs_scaled:
+    hostile
+    ensures no_panic, terminates
+  input flush_subnormal_abs.threshold:
+    hostile
+    ensures no_panic, terminates
+
+  bound validate_sample_rate:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_channels:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_frames:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_bus_count:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_strip_count:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_send_count:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_automation_points:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound checked_block_samples:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound check_bus_edge:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound clamp_pan_bps:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound clamp_i16_sample:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound flush_subnormal_abs:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+
+  example rate_48000_ok:
+    validate_sample_rate(48000) == Ok(48000)
+  example rate_zero_rejected:
+    validate_sample_rate(0) == Err(MixerError.ZERO_DIVISION)
+  example rate_negative_rejected:
+    validate_sample_rate(0 - 1) == Err(MixerError.OUT_OF_RANGE)
+  example rate_over_max_rejected:
+    validate_sample_rate(384001) == Err(MixerError.OUT_OF_RANGE)
+  example channels_16_ok:
+    validate_channels(16) == Ok(16)
+  example channels_zero_rejected:
+    validate_channels(0) == Err(MixerError.ZERO_DIMENSION)
+  example channels_17_rejected:
+    validate_channels(17) == Err(MixerError.LIMIT_EXCEEDED)
+  example frames_65536_ok:
+    validate_frames(65536) == Ok(65536)
+  example frames_zero_rejected:
+    validate_frames(0) == Err(MixerError.ZERO_DIMENSION)
+  example frames_65537_rejected:
+    validate_frames(65537) == Err(MixerError.LIMIT_EXCEEDED)
+  example buses_32_ok:
+    validate_bus_count(32) == Ok(32)
+  example buses_zero_rejected:
+    validate_bus_count(0) == Err(MixerError.OUT_OF_RANGE)
+  example buses_33_rejected:
+    validate_bus_count(33) == Err(MixerError.LIMIT_EXCEEDED)
+  example strips_128_ok:
+    validate_strip_count(128) == Ok(128)
+  example strips_129_rejected:
+    validate_strip_count(129) == Err(MixerError.LIMIT_EXCEEDED)
+  example sends_256_ok:
+    validate_send_count(256) == Ok(256)
+  example sends_257_rejected:
+    validate_send_count(257) == Err(MixerError.LIMIT_EXCEEDED)
+  example auto_points_65536_ok:
+    validate_automation_points(65536) == Ok(65536)
+  example auto_points_65537_rejected:
+    validate_automation_points(65537) == Err(MixerError.LIMIT_EXCEEDED)
+  example block_samples_stereo_1024:
+    checked_block_samples(2, 1024) == Ok(2048)
+  example block_samples_max:
+    checked_block_samples(16, 65536) == Ok(1048576)
+  example self_loop_rejected:
+    check_bus_edge(2, 2) == Err(MixerError.CYCLE_DETECTED)
+  example acyclic_bus_edge_ok:
+    check_bus_edge(1, 0) == Ok(true)
+  example pan_pos_clamped:
+    clamp_pan_bps(15000) == 10000
+  example pan_neg_clamped:
+    clamp_pan_bps(0 - 15000) == 0 - 10000
+  example i16_pos_clamped:
+    clamp_i16_sample(50000) == 32767
+  example i16_neg_clamped:
+    clamp_i16_sample(0 - 50000) == 0 - 32768
+  example ftz_flushes_below_threshold:
+    flush_subnormal_abs(5, 10) == 0
+
+  claim pan_always_bounded:
+    forall p: Int. clamp_pan_bps(p) == clamp_pan_model(p)
+  claim i16_always_bounded:
+    forall s: Int. clamp_i16_sample(s) == clamp_i16_model(s)
+  claim self_loop_always_rejected:
+    forall b: Int. check_bus_edge(b, b) == Err(MixerError.CYCLE_DETECTED)
+  claim ftz_zero_stays_zero:
+    forall t: Nat. flush_subnormal_abs(0, t) == 0

@@ -1,3 +1,8 @@
 ## V9 fixture temp-root portability
 
-The V9 lemma integration fixture now canonicalizes the trusted system temp directory before creating its scratch crate. This lets the fixture run when `TMPDIR` resolves through a symlink while leaving production no-follow checks and their refusal cases unchanged. Linux symlink-root reproductions pass for #20470, #20483, #20498, #20499, and the current #20512/#20515 candidates; native Windows and macOS CI remain pending.
+The V9 lemma integration fixture canonicalizes the trusted system temp
+directory before placing its temporary manifest there. This lets the fixture
+run when `TMPDIR` is a symlink while keeping the production no-follow writer
+checks unchanged. Linux symlinked-temp-root reproductions pass across the six
+affected prepared heads (#20470, #20483, #20498, #20499, #20512 and #20515);
+#20525 inherits the fix. Native Windows and macOS CI remains per-head.

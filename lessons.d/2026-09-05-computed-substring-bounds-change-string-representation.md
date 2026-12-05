@@ -1,3 +1,7 @@
+---
+category: Compiler / VM / language pipeline
+---
+
 # 2026-09-05 — Computed substring bounds change string representation
 
 A literal source does not imply a literal substring: runtime indices produce

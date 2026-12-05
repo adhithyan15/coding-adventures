@@ -4,11 +4,12 @@ module JsonTfvSpec (tests) where
 
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Char8 as BC
-import Data.Either (isRight)
+import Data.Either (isLeft, isRight)
+import qualified Data.Text.Encoding as TE
 
 import CodingAdventures.TestBootstrap.CorpusJson.StrictJson
 import qualified CodingAdventures.TestBootstrap.Tfv as Tfv
-import Fixture (readCorpus, readTfv)
+import Fixture (readBootstrapTfv, readCorpus, readTfv)
 import Harness
 
 ok :: B.ByteString -> Either JsonError Json
@@ -152,4 +153,58 @@ tests =
       tfvBad "200,001 tokens" (BC.pack ("tfv 1\nr R1 Kl L200000" ++ concat (replicate 200000 " I0") ++ "\n"))
       -- a count is never trusted for allocation: this must be refused quickly
       tfvBad "huge list count" "tfv 1\nr R1 Kl L999999999 I0\n"
+  , test "tfv parseFile AST, encoder round-trip, and edge rejections" $ do
+      tfvBad "BOM before header" "\239\187\191tfv 1\n"
+      tfvBad "CRLF header" "tfv 1\r\n"
+      tfvGood "CR inside # comment is allowed" "tfv 1\n# comment\r\nr R0\n"
+      tfvBad "duplicate NaN map keys" "tfv 1\nr R1 Km M2 D7ff8000000000000 I1 D7ff0000000000001 I2\n"
+      tfvBad "map depth 65 rejected" (BC.pack ("tfv 1\nr R1 Km " ++ concat (replicate 65 "M1 N ") ++ "N\n"))
+      tfvGood "map depth 64 accepted" (BC.pack ("tfv 1\nr R1 Km " ++ concat (replicate 64 "M1 N ") ++ "N\n"))
+      tfvBad "negative 1001 digits rejected" (BC.pack ("tfv 1\nr R1 Kn I-1" ++ replicate 1000 '0' ++ "\n"))
+      tfvGood "negative 1000 digits accepted" (BC.pack ("tfv 1\nr R1 Kn I-1" ++ replicate 999 '0' ++ "\n"))
+      tfvBad "non-ASCII digit in int" "tfv 1\nr R1 Kn I\217\161\n"
+      tfvBad "uppercase hex in D" "tfv 1\nr R1 Kf D3FF0000000000000\n"
+      tfvBad "empty count" "tfv 1\nr R\n"
+      tfvBad "negative count" "tfv 1\nr R-1\n"
+      tfvBad "non-digit count" "tfv 1\nr Rx\n"
+      tfvBad "empty record" "tfv 1\nr\n"
+      tfvBad "record ends on value" "tfv 1\nr R1 Ka\n"
+      tfvBad "T with body" "tfv 1\nr R1 Ka T1\n"
+      tfvBad "F with body" "tfv 1\nr R1 Ka F1\n"
+      assertLeft "parseFileText rejects bad" (Tfv.parseFileText "not-tfv")
+      -- AST & round-trip over test-bootstrap-v1/cases.tfv
+      raw <- readBootstrapTfv
+      case Tfv.parseFile raw of
+        Left e -> failTest ("failed to parse cases.tfv: " ++ e)
+        Right recs -> do
+          assertEq "85 records in cases.tfv" 85 (length recs)
+          case Tfv.encodeFile recs of
+            Left e -> failTest ("encodeFile failed: " ++ e)
+            Right encoded -> assertEq "canonical round-trip" (TE.decodeUtf8 raw) encoded
+  , test "tfv encodeRecord/encodeFile validation and f64 / valuesEqual" $ do
+      assertEq "empty file" (Right "tfv 1\n") (Tfv.encodeFile [])
+      assertLeft "bad record id" (Tfv.encodeRecord (Tfv.TfvRecord "bad id" []))
+      assertLeft "bad field name" (Tfv.encodeRecord (Tfv.TfvRecord "r" [("Bad", Tfv.TfvNull)]))
+      assertLeft "dup field" (Tfv.encodeRecord (Tfv.TfvRecord "r" [("a", Tfv.TfvNull), ("a", Tfv.TfvBool True)]))
+      assertLeft "dup record" (Tfv.encodeFile [Tfv.TfvRecord "r" [], Tfv.TfvRecord "r" []])
+      assertLeft "int >1000 digits" (Tfv.encodeRecord (Tfv.TfvRecord "r" [("a", Tfv.TfvInt (10 ^ (1000 :: Int)))]))
+      let deep65 = iterate (\v -> Tfv.TfvList [v]) Tfv.TfvNull !! 65
+      assertLeft "depth 65 encode" (Tfv.encodeRecord (Tfv.TfvRecord "r" [("a", deep65)]))
+      assertLeft "dup NaN key encode" (Tfv.encodeRecord (Tfv.TfvRecord "r" [("m", Tfv.TfvMap [(Tfv.TfvF64 0x7ff8000000000000, Tfv.TfvNull), (Tfv.TfvF64 0x7ff0000000000001, Tfv.TfvNull)])]))
+      -- IEEE-754 bit operations & valuesEqual
+      assertEq "-0.0 bits" 0x8000000000000000 (Tfv.doubleToF64Bits (-0.0))
+      assertEq "+0.0 bits" 0x0000000000000000 (Tfv.doubleToF64Bits 0.0)
+      assertFalse "-0.0 /= +0.0" (Tfv.f64Equals (-0.0) 0.0)
+      assertTrue "NaN == NaN" (Tfv.f64Equals (0.0 / 0.0) (Tfv.f64BitsToDouble 0x7ff0000000000001))
+      assertEq "canonicalF64Bits preserves -0.0" 0x8000000000000000 (Tfv.canonicalF64Bits 0x8000000000000000)
+      assertEq "canonicalF64Bits preserves +Inf" 0x7ff0000000000000 (Tfv.canonicalF64Bits 0x7ff0000000000000)
+      assertEq "canonicalF64Bits collapses NaN" 0x7ff8000000000000 (Tfv.canonicalF64Bits 0xfff0000000000042)
+      assertTrue "encode L0" (Tfv.encodeValue (Tfv.TfvList []) == "L0")
+      assertTrue "encode M0" (Tfv.encodeValue (Tfv.TfvMap []) == "M0")
+      assertTrue "encode bytes" (Tfv.encodeValue (Tfv.TfvBytes "\x00\xff") == "X00ff")
+      assertTrue "map equal reordered" (Tfv.valuesEqual (Tfv.TfvMap [(Tfv.TfvText "a", Tfv.TfvInt 1), (Tfv.TfvText "b", Tfv.TfvInt 2)]) (Tfv.TfvMap [(Tfv.TfvText "b", Tfv.TfvInt 2), (Tfv.TfvText "a", Tfv.TfvInt 1)]))
+      assertFalse "map size differs" (Tfv.valuesEqual (Tfv.TfvMap [(Tfv.TfvText "a", Tfv.TfvInt 1)]) (Tfv.TfvMap []))
+      assertTrue "isLeft check" (isLeft (Tfv.encodeRecord (Tfv.TfvRecord "r" [("m", Tfv.TfvMap [(Tfv.TfvInt 1, Tfv.TfvNull), (Tfv.TfvInt 1, Tfv.TfvNull)])])))
+      assertTrue "isValidRecordId" (Tfv.isValidRecordId "a.b_c/d-1" && not (Tfv.isValidRecordId ""))
+      assertTrue "isValidFieldName" (Tfv.isValidFieldName "a_1" && not (Tfv.isValidFieldName "1a"))
   ]

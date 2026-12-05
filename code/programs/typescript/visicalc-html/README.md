@@ -1,5 +1,7 @@
 # VisiCalc — HTML demo (live)
 
+Live: <https://adhithyan15.github.io/coding-adventures/visicalc/> (and [`infinite.html`](https://adhithyan15.github.io/coding-adventures/visicalc/infinite.html))
+
 A **working** VisiCalc in a single `index.html` you can open from disk:
 a formula bar above a 5×5 grid that actually computes. It is VisiCalc
 built on top of the Rust
@@ -213,6 +215,16 @@ bash scripts/build.sh                                       # the Mosaic <templa
 `verify-infinite.mjs` against it whenever `mosaic-compile` or
 `spreadsheet-wasm` changes. There is no staleness check for the engine because
 nothing is stored: CI builds it fresh.
+
+## Deployment
+
+`.github/workflows/deploy-visicalc.yml` builds the Rust engine to WebAssembly,
+bundles it with `scripts/bundle-wasm-engine.sh`, runs the engine smoke tests and
+`scripts/verify-infinite.mjs`, checks the staged site with
+`code/scripts/verify_relocatable_bundle.py`, and publishes `index.html`,
+`infinite.html` and `vendor/` to GitHub Pages under `visicalc/` on every push to
+`main` that touches the demo or the engine crates. Pull requests build and check
+only. Both pages use only relative URLs, so they work from the subdirectory.
 
 ## Where this fits in the cross-backend demo plan
 

@@ -261,8 +261,13 @@ func TestGoHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) 
 		t.Fatalf("mutating returned Go fallback inputs changed the registered paths: %v", got)
 	}
 	rustInputs := repositoryInputsForPackage("rust/historical-web")
-	if !reflect.DeepEqual(rustInputs, []string{historicalWebVectorsPath}) {
-		t.Fatalf("Rust fallback hash inputs = %v; want exactly vectors.json", rustInputs)
+	if !reflect.DeepEqual(rustInputs, []string{historicalWebVectorsPath, historicalWebHTML2ParagraphsPath}) {
+		t.Fatalf("Rust fallback hash inputs = %v; want HWEB-00 and HWEB-06 vectors", rustInputs)
+	}
+	mutableRustInputs := repositoryInputsForPackage("rust/historical-web")
+	mutableRustInputs[0] = "mutated"
+	if got := repositoryInputsForPackage("rust/historical-web"); !reflect.DeepEqual(got, rustInputs) {
+		t.Fatalf("mutating returned Rust fallback inputs changed registered paths: %v", got)
 	}
 	tsInputs := repositoryInputsForPackage("typescript/historical-web")
 	if !reflect.DeepEqual(tsInputs, []string{historicalWebVectorsPath}) {
@@ -563,6 +568,8 @@ func TestGoHistoricalWebVectorsSelectionHashAndKilnInputsAreExact(t *testing.T) 
 		wantNodeInputs := []string{historicalWebVectorsPath}
 		if node.Name == "go/historical-web" {
 			wantNodeInputs = []string{historicalWebHTML2DocumentShellPath, historicalWebHTML2ListsPath, historicalWebHTML2ParagraphsPath, historicalWebHTTP10ContentLengthPath, historicalWebHTTP10HeaderBlockPath, historicalWebHTTP10HeaderFieldLinePath, historicalWebHTTP10RequestLinePath, historicalWebHTTP10ResponseHeadPath, historicalWebHTTP10StatusLinePath, historicalWebVectorsPath}
+		} else if node.Name == "rust/historical-web" {
+			wantNodeInputs = []string{historicalWebHTML2ParagraphsPath, historicalWebVectorsPath}
 		}
 		if !reflect.DeepEqual(node.RepoInputs, wantNodeInputs) || len(node.RepoInputGlobs) != 0 || node.RepoInputsUnknown {
 			t.Fatalf("Kiln inputs for %s = %v, globs = %v, unknown = %v; want %v", node.Name, node.RepoInputs, node.RepoInputGlobs, node.RepoInputsUnknown, wantNodeInputs)

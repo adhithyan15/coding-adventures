@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { loadTsConfig, parseTomlConfig, type PipelineConfig } from "../src/index.js";
 
 const COMPLETE = String.raw`
@@ -178,7 +178,7 @@ ${"\u2028"}y""" }
     expect(parsed.stages[0]?.config).toEqual({ nbsp: "x\u00a0y", separator: "x\u2028y" });
   });
 
-  it.each([
+  for (const [index, [source, message]] of ([
     [String.raw`name = "bad\q"`, /unsupported escape/i],
     [String.raw`name = "bad\/"`, /unsupported escape/i],
     [String.raw`name = "bad\uD800"`, /invalid Unicode scalar/i],
@@ -200,28 +200,33 @@ ${"\u2028"}y""" }
     [`name = "comment-surrogate"\n# unsafe${"\ud800"}comment`, /invalid Unicode scalar/i],
     ['name = "comment-cr"\n# unsafe\rcomment', /control|invalid TOML/i],
     ['name = "deadline"\n[settings]\nstorage-root = "."\ncache-dir = "cache"\nreproducible-build = false\nlog-level = "info"\nbest-effort = false\ndeadline-ms = 0\n[[stages]]\nstage = "@example/source"', /deadline-ms.*positive finite/i],
-  ])("rejects invalid scalar values", (source, message) => {
-    expect(() => parseTomlConfig(source)).toThrow(message);
-  });
+  ] as Array<[string, RegExp]>).entries()) {
+    it(`rejects invalid scalar values (${index + 1})`, () => {
+      expect(() => parseTomlConfig(source)).toThrow(message);
+    });
+  }
 
-  it.each([
+  for (const [index, [fragment, message]] of ([
     ['name = "one"\nname = "two"', /already assigned|duplicate/i],
     ['[settings]\n[settings]', /declared more than once|duplicate/i],
     ['settings = "scalar"\n[settings]', /already has|redeclare|descend/i],
     ['[[stages]]\nstage = "@example/source"\n[stages]', /array of tables|redeclare|table/i],
     ['stages.config.nested.answer = 42\n[stages.config.nested]', /dotted|redeclare|table/i],
-  ])("rejects duplicate or conflicting TOML paths", (fragment, message) => {
-    expect(() => parseTomlConfig(fragment)).toThrow(message);
-  });
+  ] as Array<[string, RegExp]>).entries()) {
+    it(`rejects duplicate or conflicting TOML paths (${index + 1})`, () => {
+      expect(() => parseTomlConfig(fragment)).toThrow(message);
+    });
+  }
 
-  it.each([
+  for (const [index, [parts, message]] of ([
     [{ root: 'extra = true\n' }, /extra.*not supported/i],
     [{ settings: 'extra = true\n' }, /settings\.extra.*not supported/i],
     [{ stage: 'extra = true\n' }, /stages\[0\]\.extra.*not supported/i],
     [{ trailing: '[[wires]]\nfrom = { id = "a", extra = "x" }\nto = { id = "b" }\n' }, /wires\[0\]\.from\.extra.*not supported/i],
     [{ trailing: '[[outputs]]\nfrom-instance = "a"\nname = "web"\nextra = true\n' }, /outputs\[0\]\.extra.*not supported/i],
-  ])("rejects unknown keys in closed tables", (parts, message) => {
-    const source = `${parts.root ?? ""}name = "closed"
+  ] as Array<[{ root?: string; settings?: string; stage?: string; trailing?: string }, RegExp]>).entries()) {
+    it(`rejects unknown keys in closed tables (${index + 1})`, () => {
+      const source = `${parts.root ?? ""}name = "closed"
 [settings]
 storage-root = "."
 cache-dir = "cache"
@@ -233,10 +238,11 @@ ${parts.settings ?? ""}
 stage = "@example/source"
 ${parts.stage ?? ""}
 ${parts.trailing ?? ""}`;
-    expect(() => parseTomlConfig(source)).toThrow(message);
-  });
+      expect(() => parseTomlConfig(source)).toThrow(message);
+    });
+  }
 
-  it.each([
+  for (const [index, [fragment, message]] of ([
     ['name = 7', /name.*string/i],
     [`name = "bad-setting"
 [settings]
@@ -278,9 +284,11 @@ best-effort = false
 stage = "@example/source"
 [[wires]]
 from = { id = "a" }`, /wires\[0\]\.to.*table/i],
-  ])("rejects declarative schema mismatches", (fragment, message) => {
-    expect(() => parseTomlConfig(fragment)).toThrow(message);
-  });
+  ] as Array<[string, RegExp]>).entries()) {
+    it(`rejects declarative schema mismatches (${index + 1})`, () => {
+      expect(() => parseTomlConfig(fragment)).toThrow(message);
+    });
+  }
 
   it("rejects unsafe key segments without changing Object.prototype", () => {
     const before = Object.keys(Object.prototype);

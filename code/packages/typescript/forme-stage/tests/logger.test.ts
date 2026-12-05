@@ -2,7 +2,7 @@
  * forme-stage — logger tests
  */
 
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   LOG_LEVELS,
   consoleLogger,
@@ -54,21 +54,31 @@ describe("consoleLogger emission", () => {
   });
 
   it("default write goes to console.error", () => {
-    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
-    const log = consoleLogger({ now: () => 0 });
-    log.info("hi");
-    expect(spy).toHaveBeenCalledTimes(1);
-    spy.mockRestore();
+    const originalError = console.error;
+    let calls = 0;
+    console.error = () => {
+      calls++;
+    };
+    try {
+      const log = consoleLogger({ now: () => 0 });
+      log.info("hi");
+      expect(calls).toBe(1);
+    } finally {
+      console.error = originalError;
+    }
   });
 
   it("default now uses Date.now", () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-05-15T00:00:00Z"));
-    const lines: string[] = [];
-    const log = consoleLogger({ write: (l) => lines.push(l) });
-    log.info("hi");
-    expect(JSON.parse(lines[0]!).ts).toBe(Date.UTC(2026, 4, 15));
-    vi.useRealTimers();
+    const originalNow = Date.now;
+    Date.now = () => Date.UTC(2026, 4, 15);
+    try {
+      const lines: string[] = [];
+      const log = consoleLogger({ write: (l) => lines.push(l) });
+      log.info("hi");
+      expect(JSON.parse(lines[0]!).ts).toBe(Date.UTC(2026, 4, 15));
+    } finally {
+      Date.now = originalNow;
+    }
   });
 
   it("each named level method emits with its own level tag", () => {

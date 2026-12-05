@@ -21,8 +21,11 @@ Tests decode() for each instruction encoding class:
 """
 
 import struct
-import pytest
-from aarch64_gatelevel.decoder import decode, AArch64Instruction
+
+from coding_adventures_test_bootstrap import Suite, run_main
+from conftest import register_module_tests
+
+from aarch64_gatelevel.decoder import decode
 
 
 def _u32be(v: int) -> int:
@@ -498,3 +501,14 @@ def test_decode_csneg():
     raw = csel_enc(1, 1, 0, 2, 0b1011, 0b01, 1, 0)  # CSNEG X0, X1, X2, LT
     d = decode(raw)
     assert d.opcode == "CSNEG"
+
+
+def register_tests(suite: Suite, prefix: str = "decoder") -> None:
+    """Register all decoder tests on ``suite``."""
+    register_module_tests(suite, prefix, globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

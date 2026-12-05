@@ -1,8 +1,8 @@
 """Tests for the layers module."""
 
-import pytest
 from ml_framework_core import Tensor
 
+from _harness import raises
 from ml_framework_keras.layers import (
     BatchNormalization,
     Dense,
@@ -51,7 +51,7 @@ class TestLayerBase:
 
     def test_call_raises_not_implemented(self):
         layer = Layer()
-        with pytest.raises(NotImplementedError):
+        with raises(NotImplementedError):
             layer(Tensor.from_list([1.0]))
 
     def test_add_weight_glorot(self):
@@ -154,7 +154,7 @@ class TestDense:
 
     def test_build_requires_shape(self):
         dense = Dense(4)
-        with pytest.raises(ValueError, match="requires an input shape"):
+        with raises(ValueError, match="requires an input shape"):
             dense.build(None)
 
 
@@ -180,9 +180,9 @@ class TestDropout:
         assert y.data == [1.0, 2.0]
 
     def test_invalid_rate(self):
-        with pytest.raises(ValueError, match="Dropout rate"):
+        with raises(ValueError, match="Dropout rate"):
             Dropout(1.0)
-        with pytest.raises(ValueError, match="Dropout rate"):
+        with raises(ValueError, match="Dropout rate"):
             Dropout(-0.1)
 
     def test_get_config(self):
@@ -314,7 +314,7 @@ class TestEmbedding:
         embed = Embedding(5, 3)
         indices = Tensor.from_list([10.0], shape=(1,))
         embed.build((1,))
-        with pytest.raises(IndexError):
+        with raises(IndexError):
             embed(indices)
 
     def test_has_weights(self):

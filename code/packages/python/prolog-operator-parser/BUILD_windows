@@ -1,3 +1,2 @@
-uv venv .venv --quiet --no-project --clear
-uv pip install --python .venv -e ../symbol-core -e ../logic-core -e ../logic-engine -e ../grammar-tools -e ../graph -e ../directed-graph -e ../state-machine -e ../lexer -e ../parser -e ../prolog-core -e ../prolog-lexer -e ../prolog-parser -e .[dev]
-.venv\Scripts\python -m pytest tests/ -v
+REM # build-tool: deps=python/graph,python/directed-graph,python/grammar-tools,python/state-machine,python/lexer,python/symbol-core,python/logic-core,python/logic-engine,python/prolog-core,python/parser,python/prolog-lexer,python/prolog-parser
+set PYTHONPATH=src;..\test-bootstrap\src;..\graph\src;..\directed-graph\src;..\grammar-tools\src;..\state-machine\src;..\lexer\src;..\symbol-core\src;..\logic-core\src;..\logic-engine\src;..\prolog-core\src;..\parser\src;..\prolog-lexer\src;..\prolog-parser\src&& python tests\test_prolog_operator_parser.py

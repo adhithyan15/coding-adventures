@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Port test suite from `pytest` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`) and add `BUILD_windows`.
+
 ### Security
 
 - **`-f` / `--file` can no longer read `.cow` files outside the cows directory

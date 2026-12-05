@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # A "drive this to zero" programme meets a validator that has never seen zero
 
 The last hand-written chapter in a 1,330-chapter corpus was generated, which

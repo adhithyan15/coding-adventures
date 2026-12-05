@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../graph -e ../directed-graph -e ../grammar-tools -e ../lexer -e ../parser -e ../state-machine -e ../oct-lexer -e ../oct-parser -e ../type-checker-protocol -e ../oct-type-checker -e ../compiler-ir -e .[dev] --quiet
-.venv\Scripts\python -m pytest tests/ -v
+REM # build-tool: deps=python/compiler-ir,python/directed-graph,python/grammar-tools,python/graph,python/lexer,python/oct-lexer,python/oct-parser,python/oct-type-checker,python/parser,python/state-machine,python/type-checker-protocol
+set PYTHONPATH=src;..\test-bootstrap\src;..\graph\src;..\directed-graph\src;..\grammar-tools\src;..\lexer\src;..\parser\src;..\state-machine\src;..\oct-lexer\src;..\oct-parser\src;..\type-checker-protocol\src;..\oct-type-checker\src;..\compiler-ir\src&& python tests\test_oct_ir_compiler.py

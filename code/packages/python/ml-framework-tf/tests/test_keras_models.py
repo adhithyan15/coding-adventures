@@ -1,9 +1,10 @@
 """Tests for tf.keras.models — Sequential and Model."""
 
-import pytest
 from ml_framework_core import Tensor
+
+from _harness import raises
 from ml_framework_tf.keras.layers import Dense
-from ml_framework_tf.keras.models import Sequential, Model, _slice_batch
+from ml_framework_tf.keras.models import Model, Sequential, _slice_batch
 
 
 class TestSequential:
@@ -51,8 +52,8 @@ class TestCompile:
         assert model._compiled
 
     def test_compile_objects(self):
-        from ml_framework_tf.keras.optimizers import Adam
         from ml_framework_tf.keras.losses import MeanSquaredError
+        from ml_framework_tf.keras.optimizers import Adam
 
         model = Sequential([Dense(4, input_dim=2)])
         model.compile(optimizer=Adam(), loss=MeanSquaredError())
@@ -60,12 +61,12 @@ class TestCompile:
 
     def test_unknown_optimizer(self):
         model = Sequential([Dense(4, input_dim=2)])
-        with pytest.raises(ValueError, match="Unknown optimizer"):
+        with raises(ValueError, match="Unknown optimizer"):
             model.compile(optimizer="nonexistent")
 
     def test_not_compiled_fit_error(self):
         model = Sequential([Dense(4, input_dim=2)])
-        with pytest.raises(RuntimeError, match="compiled"):
+        with raises(RuntimeError, match="compiled"):
             model.fit(Tensor.randn(2, 2), Tensor.randn(2, 4))
 
 
@@ -145,7 +146,7 @@ class TestEvaluate:
 
     def test_evaluate_not_compiled(self):
         model = Sequential([Dense(4, input_dim=2)])
-        with pytest.raises(RuntimeError, match="compiled"):
+        with raises(RuntimeError, match="compiled"):
             model.evaluate(Tensor.randn(2, 2), Tensor.randn(2, 4))
 
 

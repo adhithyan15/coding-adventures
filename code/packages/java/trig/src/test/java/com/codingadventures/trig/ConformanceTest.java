@@ -25,12 +25,13 @@
 
 package com.codingadventures.trig;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
+import static com.codingadventures.testbootstrap.l0.Expect.expect;
+import static com.codingadventures.testbootstrap.l0.Expect.expectThrown;
 
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+import com.codingadventures.testbootstrap.l0.Verdict;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -43,7 +44,6 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import org.junit.jupiter.api.Test;
 
 class ConformanceTest {
 
@@ -57,6 +57,37 @@ class ConformanceTest {
     /** One parsed fixture row. */
     private record Row(String op, String x, String y, String cr, String flags) {}
 
+    @FunctionalInterface
+    private interface CheckedAction {
+        void run() throws Exception;
+    }
+
+    private static void addChecked(Suite suite, String id, CheckedAction action) {
+        suite.add(id, ctx -> {
+            try {
+                action.run();
+                return Verdict.PASS;
+            } catch (BootstrapAssertionError e) {
+                throw e;
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        });
+    }
+
+    private static void assertTrue(boolean condition, String message) {
+        if (!condition) {
+            throw new BootstrapAssertionError(message);
+        }
+    }
+
+    private static void assertClose(double expected, double actual, double delta) {
+        if (Double.compare(expected, actual) != 0 && !(Math.abs(expected - actual) <= delta)) {
+            throw new BootstrapAssertionError(
+                "expected " + actual + " to be within " + delta + " of " + expected);
+        }
+    }
+
     // -------------------------------------------------------------------------
     // Helpers: bit casts, parsing, dispatch
     // -------------------------------------------------------------------------
@@ -69,10 +100,6 @@ class ConformanceTest {
         return Double.doubleToRawLongBits(v);
     }
 
-    private static String hex16(long bits) {
-        return String.format("%016x", bits);
-    }
-
     private static List<Row> load(String group) throws IOException {
         String text = Files.readString(FIXTURE.resolve(group + ".tsv"), StandardCharsets.UTF_8);
         assertTrue(text.endsWith("\n"), group + ": final newline");
@@ -82,7 +109,7 @@ class ConformanceTest {
                 continue;
             }
             String[] f = line.split("\t", -1);
-            assertEquals(5, f.length, line);
+            assertTrue(f.length == 5, "expected 5 fields on line: " + line);
             rows.add(new Row(f[0], f[1], f[2], f[3], f[4]));
         }
         return rows;
@@ -104,8 +131,7 @@ class ConformanceTest {
             case "sqrt":    return Trig.sqrt(v);
             case "atan":    return Trig.atan(v);
             default:
-                fail("unknown op in fixture: " + op);
-                return 0.0; // unreachable
+                throw new BootstrapAssertionError("unknown op in fixture: " + op);
         }
     }
 
@@ -136,95 +162,10 @@ class ConformanceTest {
         return Files.readString(FIXTURE.resolve("manifest.json"), StandardCharsets.UTF_8);
     }
 
-    @Test
-    void manifestHashesAndCountsMatchTheFiles() throws Exception {
-        String m = manifest();
-        assertTrue(m.contains("\"algorithm\": \"TRIG-REF-1\""));
-        for (String group : GROUPS) {
-            byte[] data = Files.readAllBytes(FIXTURE.resolve(group + ".tsv"));
-            StringBuilder sha = new StringBuilder();
-            for (byte b : MessageDigest.getInstance("SHA-256").digest(data)) {
-                sha.append(String.format("%02x", b));
-            }
-            Matcher g = Pattern.compile(
-                "\"file\": \"" + group + "\\.tsv\",\\s*\"name\": \"" + group
-                    + "\",\\s*\"rows\": (\\d+),\\s*\"sha256\": \"([0-9a-f]{64})\"").matcher(m);
-            assertTrue(g.find(), "manifest group " + group);
-            assertEquals(g.group(2), sha.toString(), group + " sha256");
-            long newlines = 0;
-            for (byte b : data) {
-                if (b == '\n') {
-                    newlines++;
-                }
-            }
-            assertEquals(Long.parseLong(g.group(1)), newlines, group + " row count");
-        }
-    }
-
-    @Test
-    void rowSyntaxIsClosed() throws IOException {
-        Pattern hex = Pattern.compile("[0-9a-f]{16}");
-        List<String> ops = List.of("sin", "cos", "tan", "radians", "degrees", "sqrt", "atan", "atan2");
-        for (String group : GROUPS) {
-            for (Row r : load(group)) {
-                assertTrue(ops.contains(r.op()), "op " + r.op());
-                String[] inputs = r.op().equals("atan2") ? r.x().split(",") : new String[] {r.x()};
-                assertEquals(r.op().equals("atan2") ? 2 : 1, inputs.length);
-                for (String in : inputs) {
-                    assertTrue(hex.matcher(in).matches(), "x field " + in);
-                }
-                assertTrue(r.y().equals("error") || hex.matcher(r.y()).matches(), "y " + r.y());
-                assertTrue(r.cr().equals("-") || hex.matcher(r.cr()).matches(), "cr " + r.cr());
-            }
-        }
-    }
-
-    // -------------------------------------------------------------------------
-    // Constants: the manifest's table equals the bits the module embeds
-    // -------------------------------------------------------------------------
-
     private static long manifestConstant(String name) throws IOException {
         Matcher c = Pattern.compile("\"" + name + "\": \"([0-9a-f]{16})\"").matcher(manifest());
         assertTrue(c.find(), "manifest constant " + name);
         return Long.parseUnsignedLong(c.group(1), 16);
-    }
-
-    @Test
-    void constantsMatchTheManifest() throws IOException {
-        assertEquals(manifestConstant("PI"), bitsOf(Trig.PI));
-        assertEquals(manifestConstant("TWO_PI"), bitsOf(Trig.TWO_PI));
-        assertEquals(manifestConstant("HALF_PI"), bitsOf(Trig.HALF_PI));
-        assertEquals(manifestConstant("INV_PIO2"), bitsOf(Trig.INV_PIO2));
-        for (int i = 0; i < 5; i++) {
-            assertEquals(manifestConstant("PIO2_" + (i + 1)), bitsOf(Trig.PIO2[i]), "PIO2_" + (i + 1));
-        }
-        assertEquals(manifestConstant("MAGIC"), bitsOf(Trig.MAGIC));
-        assertEquals(manifestConstant("LIMIT"), bitsOf(Trig.LIMIT));
-        assertEquals(manifestConstant("TINY"), bitsOf(Trig.TINY));
-        for (int n = 1; n <= 9; n++) {
-            assertEquals(manifestConstant("S" + n), bitsOf(Trig.S[n]), "S" + n);
-        }
-        for (int n = 2; n <= 9; n++) {
-            assertEquals(manifestConstant("C" + n), bitsOf(Trig.C[n]), "C" + n);
-        }
-        assertEquals(manifestConstant("RAD_PER_DEG"), bitsOf(Trig.RAD_PER_DEG));
-        assertEquals(manifestConstant("DEG_PER_RAD"), bitsOf(Trig.DEG_PER_RAD));
-    }
-
-    /** Decimal literals the source still writes parse to the pinned bit patterns. */
-    @Test
-    void decimalLiteralsHaveThePinnedBits() {
-        assertEquals(0x3CD203AF9EE75616L, bitsOf(1e-15));   // tan pole threshold, sqrt tolerance
-        assertEquals(0x7FE1CCF385EBC8A0L, bitsOf(1.0e308)); // tan pole sentinel
-        assertEquals(0x3C670EF54646D497L, bitsOf(1e-17));   // atan series cut-off
-        assertEquals(0x01A56E1FC2F8F359L, bitsOf(1e-300));  // sqrt subnormal floor
-        assertEquals(0x3E40000000000000L, bitsOf(7.450580596923828e-9)); // 2^-27
-    }
-
-    @Test
-    void degreeConstantsEqualTheDivisions() {
-        assertEquals(Trig.RAD_PER_DEG, Trig.PI / 180.0);
-        assertEquals(Trig.DEG_PER_RAD, 180.0 / Trig.PI);
     }
 
     // -------------------------------------------------------------------------
@@ -249,155 +190,213 @@ class ConformanceTest {
             group + ": failing rows per op " + failing + "; first " + first);
     }
 
-    @Test
-    void edgeVectorsMatchBitForBit() throws IOException {
-        checkGroup("edge");
-    }
-
-    @Test
-    void sweepBinadeVectorsMatchBitForBit() throws IOException {
-        checkGroup("sweep-binade");
-    }
-
-    @Test
-    void sweepCwVectorsMatchBitForBit() throws IOException {
-        checkGroup("sweep-cw");
-    }
-
-    @Test
-    void sweepPrngVectorsMatchBitForBit() throws IOException {
-        checkGroup("sweep-prng");
-    }
-
-    // -------------------------------------------------------------------------
-    // 3. Accuracy against the correctly rounded column
-    // -------------------------------------------------------------------------
-
     /** Map a double's bits onto a monotone integer line so that steps can be counted. */
     private static long ordered(long bits) {
         long mag = bits & 0x7FFFFFFFFFFFFFFFL;
         return bits < 0 ? -mag : mag;
     }
 
-    @Test
-    void accuracyAgainstTheCorrectlyRoundedColumn() throws IOException {
-        Map<String, Long> limit = Map.of("sin", 3L, "cos", 3L, "radians", 1L, "degrees", 1L);
-        // PHY00a 3.8: NO accuracy claim for tan (sin / cos plus a division and a pinned
-        // pole sentinel), although tan rows carry a cr.  A tan gate is a separate follow-up.
-        String noClaim = "tan";
-        Map<String, Long> worst = new TreeMap<>();
-        for (String group : GROUPS) {
-            for (Row r : load(group)) {
-                if (r.cr().equals("-") || r.op().equals(noClaim)) {
-                    continue;
+    static void register(Suite suite) {
+        addChecked(suite, "conformance_manifestHashesAndCountsMatchTheFiles", () -> {
+            String m = manifest();
+            assertTrue(m.contains("\"algorithm\": \"TRIG-REF-1\""), "manifest algorithm");
+            for (String group : GROUPS) {
+                byte[] data = Files.readAllBytes(FIXTURE.resolve(group + ".tsv"));
+                StringBuilder sha = new StringBuilder();
+                for (byte b : MessageDigest.getInstance("SHA-256").digest(data)) {
+                    sha.append(String.format("%02x", b));
                 }
-                // Fail closed: any other op with a cr value must have a stated limit.
-                assertTrue(limit.containsKey(r.op()),
-                    "op " + r.op() + " has a cr value but no accuracy limit");
-                long got = bitsOf(call(r.op(), r.x()));
-                long steps = Math.abs(ordered(got) - ordered(Long.parseUnsignedLong(r.cr(), 16)));
-                worst.merge(r.op(), steps, Math::max);
+                Matcher g = Pattern.compile(
+                    "\"file\": \"" + group + "\\.tsv\",\\s*\"name\": \"" + group
+                        + "\",\\s*\"rows\": (\\d+),\\s*\"sha256\": \"([0-9a-f]{64})\"").matcher(m);
+                assertTrue(g.find(), "manifest group " + group);
+                expect(sha.toString()).toBe(g.group(2));
+                long newlines = 0;
+                for (byte b : data) {
+                    if (b == '\n') {
+                        newlines++;
+                    }
+                }
+                expect(newlines).toBe(Long.parseLong(g.group(1)));
             }
-        }
-        for (Map.Entry<String, Long> e : limit.entrySet()) {
-            long w = worst.getOrDefault(e.getKey(), 0L);
-            assertTrue(w <= e.getValue(), e.getKey() + ": worst " + w + " steps > " + e.getValue());
-        }
+        });
+
+        addChecked(suite, "conformance_rowSyntaxIsClosed", () -> {
+            Pattern hex = Pattern.compile("[0-9a-f]{16}");
+            List<String> ops = List.of("sin", "cos", "tan", "radians", "degrees", "sqrt", "atan", "atan2");
+            for (String group : GROUPS) {
+                for (Row r : load(group)) {
+                    assertTrue(ops.contains(r.op()), "op " + r.op());
+                    String[] inputs = r.op().equals("atan2") ? r.x().split(",") : new String[] {r.x()};
+                    expect(inputs.length).toBe(r.op().equals("atan2") ? 2 : 1);
+                    for (String in : inputs) {
+                        assertTrue(hex.matcher(in).matches(), "x field " + in);
+                    }
+                    assertTrue(r.y().equals("error") || hex.matcher(r.y()).matches(), "y " + r.y());
+                    assertTrue(r.cr().equals("-") || hex.matcher(r.cr()).matches(), "cr " + r.cr());
+                }
+            }
+        });
+
+        addChecked(suite, "conformance_constantsMatchTheManifest", () -> {
+            expect(bitsOf(Trig.PI)).toBe(manifestConstant("PI"));
+            expect(bitsOf(Trig.TWO_PI)).toBe(manifestConstant("TWO_PI"));
+            expect(bitsOf(Trig.HALF_PI)).toBe(manifestConstant("HALF_PI"));
+            expect(bitsOf(Trig.INV_PIO2)).toBe(manifestConstant("INV_PIO2"));
+            for (int i = 0; i < 5; i++) {
+                expect(bitsOf(Trig.PIO2[i])).toBe(manifestConstant("PIO2_" + (i + 1)));
+            }
+            expect(bitsOf(Trig.MAGIC)).toBe(manifestConstant("MAGIC"));
+            expect(bitsOf(Trig.LIMIT)).toBe(manifestConstant("LIMIT"));
+            expect(bitsOf(Trig.TINY)).toBe(manifestConstant("TINY"));
+            for (int n = 1; n <= 9; n++) {
+                expect(bitsOf(Trig.S[n])).toBe(manifestConstant("S" + n));
+            }
+            for (int n = 2; n <= 9; n++) {
+                expect(bitsOf(Trig.C[n])).toBe(manifestConstant("C" + n));
+            }
+            expect(bitsOf(Trig.RAD_PER_DEG)).toBe(manifestConstant("RAD_PER_DEG"));
+            expect(bitsOf(Trig.DEG_PER_RAD)).toBe(manifestConstant("DEG_PER_RAD"));
+        });
+
+        suite.add("conformance_decimalLiteralsHaveThePinnedBits", ctx -> {
+            expect(bitsOf(1e-15)).toBe(0x3CD203AF9EE75616L);
+            expect(bitsOf(1.0e308)).toBe(0x7FE1CCF385EBC8A0L);
+            expect(bitsOf(1e-17)).toBe(0x3C670EF54646D497L);
+            expect(bitsOf(1e-300)).toBe(0x01A56E1FC2F8F359L);
+            expect(bitsOf(7.450580596923828e-9)).toBe(0x3E40000000000000L);
+            return Verdict.PASS;
+        });
+
+        suite.add("conformance_degreeConstantsEqualTheDivisions", ctx -> {
+            expect(Trig.PI / 180.0).toBe(Trig.RAD_PER_DEG);
+            expect(180.0 / Trig.PI).toBe(Trig.DEG_PER_RAD);
+            return Verdict.PASS;
+        });
+
+        addChecked(suite, "conformance_edgeVectorsMatchBitForBit", () -> checkGroup("edge"));
+        addChecked(suite, "conformance_sweepBinadeVectorsMatchBitForBit", () -> checkGroup("sweep-binade"));
+        addChecked(suite, "conformance_sweepCwVectorsMatchBitForBit", () -> checkGroup("sweep-cw"));
+        addChecked(suite, "conformance_sweepPrngVectorsMatchBitForBit", () -> checkGroup("sweep-prng"));
+
+        addChecked(suite, "conformance_accuracyAgainstTheCorrectlyRoundedColumn", () -> {
+            Map<String, Long> limit = Map.of("sin", 3L, "cos", 3L, "radians", 1L, "degrees", 1L);
+            String noClaim = "tan";
+            Map<String, Long> worst = new TreeMap<>();
+            for (String group : GROUPS) {
+                for (Row r : load(group)) {
+                    if (r.cr().equals("-") || r.op().equals(noClaim)) {
+                        continue;
+                    }
+                    assertTrue(limit.containsKey(r.op()),
+                        "op " + r.op() + " has a cr value but no accuracy limit");
+                    long got = bitsOf(call(r.op(), r.x()));
+                    long steps = Math.abs(ordered(got) - ordered(Long.parseUnsignedLong(r.cr(), 16)));
+                    worst.merge(r.op(), steps, Math::max);
+                }
+            }
+            for (Map.Entry<String, Long> e : limit.entrySet()) {
+                long w = worst.getOrDefault(e.getKey(), 0L);
+                assertTrue(w <= e.getValue(), e.getKey() + ": worst " + w + " steps > " + e.getValue());
+            }
+        });
+
+        suite.add("conformance_anUnknownOpFails", ctx -> {
+            expectThrown(() -> call("sinh", "0000000000000000"))
+                .toThrow(BootstrapAssertionError.class);
+            return Verdict.PASS;
+        });
+
+        suite.add("conformance_sinOfNegativeZeroIsNegativeZero", ctx -> {
+            expect(bitsOf(Trig.sin(-0.0))).toBe(0x8000000000000000L);
+            expect(bitsOf(Trig.sin(0.0))).toBe(0L);
+            return Verdict.PASS;
+        });
+
+        suite.add("conformance_cosOfZeroIsOne", ctx -> {
+            expect(Trig.cos(0.0)).toBe(1.0);
+            expect(Trig.cos(-0.0)).toBe(1.0);
+            return Verdict.PASS;
+        });
+
+        suite.add("conformance_tinyArgumentsAreReturnedUnchanged", ctx -> {
+            double tiny = fromHex("3e3fffffffffffff");
+            expect(bitsOf(Trig.sin(tiny))).toBe(bitsOf(tiny));
+            expect(bitsOf(Trig.sin(Double.MIN_VALUE))).toBe(bitsOf(Double.MIN_VALUE));
+            expect(Trig.cos(tiny)).toBe(1.0);
+            return Verdict.PASS;
+        });
+
+        suite.add("conformance_outsideTheDomainIsNaN", ctx -> {
+            double[] xs = {
+                Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, 1e20,
+                536870912.0 * (1.0 + 0x1p-52), Double.MAX_VALUE,
+            };
+            for (double x : xs) {
+                assertTrue(Double.isNaN(Trig.sin(x)), "sin " + x);
+                assertTrue(Double.isNaN(Trig.cos(x)), "cos " + x);
+                assertTrue(Double.isNaN(Trig.tan(x)), "tan " + x);
+            }
+            return Verdict.PASS;
+        });
+
+        suite.add("conformance_theLastInDomainValueIsFinite", ctx -> {
+            expect(bitsOf(Trig.sin(536870912.0))).toBe(0x3FD4E67C0E2622DFL);
+            expect(bitsOf(Trig.cos(536870912.0))).toBe(0xBFEE3EDD2DFEEF90L);
+            return Verdict.PASS;
+        });
+
+        suite.add("conformance_radiansAndDegreesAreSingleMultiplies", ctx -> {
+            expect(Trig.radians(180.0)).toBe(Trig.PI);
+            expect(Trig.degrees(Trig.PI)).toBe(180.0);
+            expect(Trig.degrees(1.7e308)).toBe(Double.POSITIVE_INFINITY);
+            expect(Trig.radians(Double.NaN)).toBeNaN();
+            expect(bitsOf(Trig.radians(-0.0))).toBe(0x8000000000000000L);
+            expect(bitsOf(Trig.degrees(-0.0))).toBe(0x8000000000000000L);
+            return Verdict.PASS;
+        });
+
+        suite.add("conformance_tanPoleSentinel", ctx -> {
+            expect(Trig.tan(Trig.HALF_PI)).toBe(1e308);
+            expect(Trig.tan(-Trig.HALF_PI)).toBe(-1e308);
+            return Verdict.PASS;
+        });
+
+        suite.add("conformance_atan2OfNaNIsNaN", ctx -> {
+            double nan = Double.NaN;
+            expect(Trig.atan2(nan, 1.0)).toBeNaN();
+            expect(Trig.atan2(1.0, nan)).toBeNaN();
+            expect(Trig.atan2(-1.0, nan)).toBeNaN();
+            expect(Trig.atan2(nan, nan)).toBeNaN();
+            expect(Trig.atan2(nan, -1.0)).toBeNaN();
+            expect(Trig.atan2(nan, 0.0)).toBeNaN();
+            return Verdict.PASS;
+        });
+
+        suite.add("conformance_atan2PinnedConventions", ctx -> {
+            expect(Trig.atan2(-0.0, -1.0)).toBe(Trig.PI);
+            expect(Trig.atan2(0.0, 0.0)).toBe(0.0);
+            expect(Trig.atan2(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY)).toBeNaN();
+            expect(Trig.atan2(1e300, 1e-300)).toBe(Trig.HALF_PI);
+            return Verdict.PASS;
+        });
+
+        suite.add("conformance_atanKeepsTheSignOfZero", ctx -> {
+            expect(bitsOf(Trig.atan(-0.0))).toBe(0x8000000000000000L);
+            return Verdict.PASS;
+        });
+
+        suite.add("conformance_negativeQuadrantArithmetic", ctx -> {
+            expect(Trig.sin(-Trig.HALF_PI)).toBe(-Trig.sin(Trig.HALF_PI));
+            assertClose(0.0, Trig.cos(-5 * Trig.HALF_PI), 1e-15);
+            expect(Double.isNaN(Trig.sin(-5 * Trig.HALF_PI))).toBeFalse();
+            return Verdict.PASS;
+        });
     }
 
-    @Test
-    void anUnknownOpFails() {
-        assertThrows(org.opentest4j.AssertionFailedError.class, () -> call("sinh", "0000000000000000"));
-    }
-
-    // -------------------------------------------------------------------------
-    // Contract points of PHY00a 3.3 asserted directly
-    // -------------------------------------------------------------------------
-
-    @Test
-    void sinOfNegativeZeroIsNegativeZero() {
-        assertEquals(0x8000000000000000L, bitsOf(Trig.sin(-0.0)));
-        assertEquals(0L, bitsOf(Trig.sin(0.0)));
-    }
-
-    @Test
-    void cosOfZeroIsOne() {
-        assertEquals(1.0, Trig.cos(0.0));
-        assertEquals(1.0, Trig.cos(-0.0));
-    }
-
-    @Test
-    void tinyArgumentsAreReturnedUnchanged() {
-        double tiny = fromHex("3e3fffffffffffff");
-        assertEquals(bitsOf(tiny), bitsOf(Trig.sin(tiny)));
-        assertEquals(bitsOf(Double.MIN_VALUE), bitsOf(Trig.sin(Double.MIN_VALUE)));
-        assertEquals(1.0, Trig.cos(tiny));
-    }
-
-    @Test
-    void outsideTheDomainIsNaN() {
-        double[] xs = {
-            Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, 1e20,
-            536870912.0 * (1.0 + 0x1p-52), Double.MAX_VALUE,
-        };
-        for (double x : xs) {
-            assertTrue(Double.isNaN(Trig.sin(x)), "sin " + x);
-            assertTrue(Double.isNaN(Trig.cos(x)), "cos " + x);
-            assertTrue(Double.isNaN(Trig.tan(x)), "tan " + x);
-        }
-    }
-
-    @Test
-    void theLastInDomainValueIsFinite() {
-        assertEquals(0x3FD4E67C0E2622DFL, bitsOf(Trig.sin(536870912.0)));
-        assertEquals(0xBFEE3EDD2DFEEF90L, bitsOf(Trig.cos(536870912.0)));
-    }
-
-    @Test
-    void radiansAndDegreesAreSingleMultiplies() {
-        assertEquals(Trig.PI, Trig.radians(180.0));
-        assertEquals(180.0, Trig.degrees(Trig.PI));
-        assertEquals(Double.POSITIVE_INFINITY, Trig.degrees(1.7e308));
-        assertTrue(Double.isNaN(Trig.radians(Double.NaN)));
-        assertEquals(0x8000000000000000L, bitsOf(Trig.radians(-0.0)));
-        assertEquals(0x8000000000000000L, bitsOf(Trig.degrees(-0.0)));
-    }
-
-    @Test
-    void tanPoleSentinel() {
-        assertEquals(1e308, Trig.tan(Trig.HALF_PI));
-        assertEquals(-1e308, Trig.tan(-Trig.HALF_PI));
-    }
-
-    @Test
-    void atan2OfNaNIsNaN() {
-        double nan = Double.NaN;
-        assertTrue(Double.isNaN(Trig.atan2(nan, 1.0)));
-        assertTrue(Double.isNaN(Trig.atan2(1.0, nan)));
-        assertTrue(Double.isNaN(Trig.atan2(-1.0, nan)));
-        assertTrue(Double.isNaN(Trig.atan2(nan, nan)));
-        assertTrue(Double.isNaN(Trig.atan2(nan, -1.0)));
-        assertTrue(Double.isNaN(Trig.atan2(nan, 0.0)));
-    }
-
-    @Test
-    void atan2PinnedConventions() {
-        assertEquals(Trig.PI, Trig.atan2(-0.0, -1.0));
-        assertEquals(0.0, Trig.atan2(0.0, 0.0));
-        assertTrue(Double.isNaN(Trig.atan2(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY)));
-        assertEquals(Trig.HALF_PI, Trig.atan2(1e300, 1e-300));
-    }
-
-    @Test
-    void atanKeepsTheSignOfZero() {
-        assertEquals(0x8000000000000000L, bitsOf(Trig.atan(-0.0)));
-    }
-
-    @Test
-    void negativeQuadrantArithmetic() {
-        // k = -1 and k = -5 map to quadrant 3: "& 3" is the floor modulus.
-        assertEquals(-Trig.sin(Trig.HALF_PI), Trig.sin(-Trig.HALF_PI));
-        assertEquals(0.0, Trig.cos(-5 * Trig.HALF_PI), 1e-15);
-        assertFalse(Double.isNaN(Trig.sin(-5 * Trig.HALF_PI)));
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        register(suite);
+        System.exit(L0Runner.runMain(suite, args));
     }
 }

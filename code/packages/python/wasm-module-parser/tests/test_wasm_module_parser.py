@@ -19,7 +19,11 @@ Coverage targets
 
 from __future__ import annotations
 
-import pytest
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from wasm_types import (
     ExternalKind,
     FuncType,
@@ -661,19 +665,37 @@ class TestMultipleSections:
 # Test 15: Error — bad magic bytes
 # ---------------------------------------------------------------------------
 
+class _ExcInfo:
+    def __init__(self) -> None:
+        self.value: BaseException | None = None
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+) -> Iterator[_ExcInfo]:
+    info = _ExcInfo()
+    try:
+        yield info
+    except exc_type as exc:
+        info.value = exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
 class TestBadMagic:
     """Raise WasmParseError on wrong magic bytes."""
 
     def test_bad_magic(self) -> None:
         bad = b"WASM\x01\x00\x00\x00"
-        with pytest.raises(WasmParseError) as exc_info:
+        with _raises(WasmParseError) as exc_info:
             WasmModuleParser().parse(bad)
         err = exc_info.value
         assert err.offset == 0
         assert "magic" in err.message.lower()
 
     def test_empty_input(self) -> None:
-        with pytest.raises(WasmParseError) as exc_info:
+        with _raises(WasmParseError) as exc_info:
             WasmModuleParser().parse(b"")
         assert exc_info.value.offset == 0
 
@@ -687,7 +709,7 @@ class TestWrongVersion:
 
     def test_wrong_version(self) -> None:
         bad = b"\x00asm\x02\x00\x00\x00"   # version 2 instead of 1
-        with pytest.raises(WasmParseError) as exc_info:
+        with _raises(WasmParseError) as exc_info:
             WasmModuleParser().parse(bad)
         err = exc_info.value
         assert err.offset == 4
@@ -702,16 +724,16 @@ class TestTruncatedHeader:
     """Raise WasmParseError on header shorter than 8 bytes."""
 
     def test_truncated_header_4_bytes(self) -> None:
-        with pytest.raises(WasmParseError) as exc_info:
+        with _raises(WasmParseError) as exc_info:
             WasmModuleParser().parse(b"\x00asm")
         assert exc_info.value.offset == 0
 
     def test_truncated_header_0_bytes(self) -> None:
-        with pytest.raises(WasmParseError):
+        with _raises(WasmParseError):
             WasmModuleParser().parse(b"")
 
     def test_truncated_header_7_bytes(self) -> None:
-        with pytest.raises(WasmParseError):
+        with _raises(WasmParseError):
             WasmModuleParser().parse(b"\x00asm\x01\x00\x00")
 
 
@@ -726,14 +748,14 @@ class TestTruncatedSectionPayload:
         """Section declares 10 bytes but only 2 are present."""
         # Section header: id=1, size=10, but only 2 bytes of payload follow.
         truncated = WASM_HEADER + bytes([1]) + _leb128(10) + b"\x01\x60"
-        with pytest.raises(WasmParseError):
+        with _raises(WasmParseError):
             WasmModuleParser().parse(truncated)
 
     def test_truncated_section_size_field(self) -> None:
         """Section ID is present but the LEB128 size is truncated."""
         # A LEB128 with continuation bit set and no following byte.
         truncated = WASM_HEADER + bytes([1, 0x80])
-        with pytest.raises(WasmParseError):
+        with _raises(WasmParseError):
             WasmModuleParser().parse(truncated)
 
 
@@ -980,7 +1002,7 @@ class TestEdgeCases:
     def test_type_section_bad_marker(self) -> None:
         """Type section entry that starts with 0x40 (not 0x60) is an error."""
         type_payload = _leb128(1) + b"\x40\x00\x00"   # bad marker
-        with pytest.raises(WasmParseError):
+        with _raises(WasmParseError):
             WasmModuleParser().parse(make_wasm([(1, type_payload)]))
 
     def test_large_leb128_index(self) -> None:
@@ -1040,3 +1062,35 @@ class TestEdgeCases:
         assert isinstance(tt, TableType)
         assert tt.limits.min == 1
         assert tt.limits.max is None
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all wasm-module-parser tests into a deterministic ``Suite``."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("Test") and isinstance(obj, type):
+            for method_name, member in obj.__dict__.items():
+                if method_name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, m: str = method_name) -> None:
+                        getattr(cls(), m)()
+
+                    suite.add(f"{obj.__name__}.{method_name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

@@ -2,7 +2,7 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 
 import {
   BrainfuckJvmCompiler,
@@ -11,6 +11,8 @@ import {
   packSource,
   writeClassFile,
 } from "../src/index.js";
+
+const PackageErrorCtor = PackageError as unknown as new (...args: unknown[]) => Error;
 
 describe("brainfuck-jvm-compiler", () => {
   it("returns the expected pipeline artifacts", () => {
@@ -51,7 +53,7 @@ describe("brainfuck-jvm-compiler", () => {
   });
 
   it("raises stage-labeled lower-jvm errors", () => {
-    expect(() => compileSource("+", { className: ".BadName" })).toThrow(PackageError);
+    expect(() => compileSource("+", { className: ".BadName" })).toThrow(PackageErrorCtor);
     try {
       compileSource("+", { className: ".BadName" });
     } catch (error) {

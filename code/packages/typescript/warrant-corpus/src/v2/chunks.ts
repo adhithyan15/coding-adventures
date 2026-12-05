@@ -52,7 +52,7 @@ import { type Domain, buildDomain } from "./domains.ts";
 import { type Compiled, type Param, Program } from "./ir.ts";
 import { DEFINED_LEVELS } from "./levels.ts";
 import { type Ty, checkNames, flows, parseType, typeLevels, unify } from "./types.ts";
-import { type StreamSink, StreamSink as Sink, makeWriter, type Value } from "./values.ts";
+import { type StreamSink, StreamSink as Sink, makeWriter, type Value, valuesEqual } from "./values.ts";
 
 /** `MAX_SUITE_PRODUCT`, `MAX_CHUNKS`, `MAX_SLIM_CHUNKS` and the binder bound (section 14, R75). */
 export const MAX_SUITE_PRODUCT = 2 ** 28;
@@ -191,6 +191,8 @@ export interface Suite {
   readonly expectedCalls: number;
   readonly irCost: number;
   readonly slimChunks: readonly number[];
+  readonly slimInputsSha256: string;
+  readonly slimExpectedSha256: string | undefined;
   readonly chunksSha256: string;
   readonly inputsSha256: string;
   readonly expectedSha256: string | undefined;
@@ -200,10 +202,22 @@ export interface Suite {
   /** Is `admit` the literal `true`?  The enumeration loop then skips evaluating it. */
   readonly admitAlways: boolean;
   readonly body: Compiled;
+  /** The independently compiled `oracle.subject` expression of a reference suite. */
+  readonly subject: Compiled | undefined;
   readonly expected: Compiled | undefined;
   readonly writeExpected: ((sink: StreamSink, value: unknown) => void) | undefined;
   readonly requires: readonly string[];
   readonly program: Program;
+}
+
+/** An actual subject value violated the suite's reference or predicate oracle. */
+export class ObservedSemanticMismatch extends Error {
+  readonly kind: "reference" | "predicate";
+  constructor(kind: "reference" | "predicate") {
+    super(kind === "reference" ? "observed subject result differs from the independent expected model" : "observed predicate did not hold");
+    this.name = "ObservedSemanticMismatch";
+    this.kind = kind;
+  }
 }
 
 /** The v1 type set of section 1.2: a suite whose every type is inside it keeps the v1 header. */
@@ -351,6 +365,7 @@ function loadSuiteUnchecked(part: CorpusPart, raw: unknown): Suite {
   const body = program.compileExpr(row["body"], vars, "body");
   if (body.ty.k !== "Bool") refuse("corpus", "body is a Bool");
   let expected: Compiled | undefined;
+  let subject: Compiled | undefined;
   let irCost = admit.cost + body.cost;
   if (reference) {
     expected = program.compileExpr(oracleRecord["expected"], vars, "pure");
@@ -360,7 +375,7 @@ function loadSuiteUnchecked(part: CorpusPart, raw: unknown): Suite {
     if (unify(expected.ty, resultTy) === null) refuse("corpus", "expected does not fit result_type");
     irCost += expected.cost;
     // The subject side is a body expression too: it must compile, may call the subject, and has the result type (section 4.3).
-    const subject = program.compileExpr(oracleRecord["subject"], vars, "body");
+    subject = program.compileExpr(oracleRecord["subject"], vars, "body");
     if (!flows(subject.ty, resultTy)) refuse("corpus", "the oracle's subject does not fit result_type");
     // Section 4.3: a `reference` suite is one whose body *is* `subject == expected`, in either order.
     const sides = Array.isArray(row["body"]) && row["body"].length === 3 && row["body"][0] === "eq" ? [row["body"][1], row["body"][2]] : undefined;
@@ -397,6 +412,8 @@ function loadSuiteUnchecked(part: CorpusPart, raw: unknown): Suite {
     expectedCalls: count("expected_calls"),
     irCost,
     slimChunks,
+    slimInputsSha256: digest("slim_inputs_sha256"),
+    slimExpectedSha256: reference ? digest("slim_expected_sha256") : undefined,
     chunksSha256: digest("chunks_sha256"),
     inputsSha256: digest("inputs_sha256"),
     expectedSha256: reference ? digest("expected_sha256") : undefined,
@@ -405,6 +422,7 @@ function loadSuiteUnchecked(part: CorpusPart, raw: unknown): Suite {
     admit,
     admitAlways: Array.isArray(row["admit"]) && row["admit"].length === 2 && row["admit"][0] === "lit" && row["admit"][1] === true,
     body,
+    subject,
     expected,
     writeExpected: reference ? makeWriter(resultTy) : undefined,
     requires: requiresRaw as string[],
@@ -514,12 +532,18 @@ export interface ChunkResult {
   readonly calls: number;
   readonly inputs: string;
   readonly expected: string | undefined;
+  /** Present only in a source-observed walk; digest of actual subject results. */
+  readonly observed?: string;
+  /** Actual subject calls, measured by the evaluator dispatch counter. */
+  readonly observedCalls?: number;
 }
 
 /** What a walk may additionally record. */
 export interface WalkOptions {
   /** Also compute the v1 whole-suite digests over the unchunked stream (a walk from chunk 0 to the last chunk). */
   readonly whole?: boolean;
+  /** Invoke the real subject for each admitted environment and compare with the independent expected model. */
+  readonly observe?: (env: readonly Value[], expected: Value | undefined) => { readonly value: Value; readonly calls: number };
 }
 
 /** The whole-suite v1 digests. */
@@ -605,17 +629,38 @@ export function enumerateChunks(suite: Suite, first: number, last: number, optio
       expectedHash.update(bytes);
       wholeExpected?.update(bytes);
     });
+    const observedHash = options.observe === undefined || !suite.reference ? undefined : createHash("sha256");
+    observedHash?.update(prefix);
+    const observed = observedHash === undefined ? undefined : new Sink((bytes) => observedHash.update(bytes));
 
     const start = chunk * chunkSize;
     const end = Math.min(product, start + chunkSize);
     let cases = 0;
     let calls = 0;
+    let observedCalls = 0;
     for (let ordinal = start; ordinal < end; ordinal += 1) {
       if (admitConstant || admit(env) === true) {
         cases += 1;
         calls += fixedCalls >= 0 ? fixedCalls : (dynamicCalls as (e: Value[]) => number)(env);
         for (let k = 0; k < count; k += 1) (writers[k] as (s: StreamSink, v: unknown) => void)(inputs, env[k]);
         if (outputs !== undefined) (writeExpected as (s: StreamSink, v: unknown) => void)(outputs, (expectedRun as (e: Value[]) => Value)(env));
+        if (options.observe !== undefined) {
+          const expected = expectedRun?.(env);
+          const result = options.observe(env, expected);
+          const expectedCalls = fixedCalls >= 0 ? fixedCalls : (dynamicCalls as (e: Value[]) => number)(env);
+          if (!Number.isSafeInteger(result.calls) || result.calls !== expectedCalls) {
+            throw new Error("observed subject call count differs from the independently compiled trace");
+          }
+          observedCalls += result.calls;
+          if (suite.reference) {
+            if (expected === undefined || !valuesEqual(result.value, expected)) {
+              throw new ObservedSemanticMismatch("reference");
+            }
+            (suite.writeExpected as (s: StreamSink, v: unknown) => void)(observed as StreamSink, result.value);
+          } else if (result.value !== true) {
+            throw new ObservedSemanticMismatch("predicate");
+          }
+        }
       }
       // The odometer: increment the last binder, carry leftwards.  The values of binders that did not change are reused.
       let k = count - 1;
@@ -633,12 +678,17 @@ export function enumerateChunks(suite: Suite, first: number, last: number, optio
     }
     inputs.flush();
     outputs?.flush();
+    observed?.flush();
     results.push({
       index: chunk,
       cases,
       calls,
       inputs: inputHash.digest("hex"),
       expected: expectedHash?.digest("hex"),
+      ...(options.observe === undefined ? {} : {
+        observedCalls,
+        ...(observedHash === undefined ? {} : { observed: observedHash.digest("hex") }),
+      }),
     });
   }
   const out: { results: ChunkResult[]; whole?: WholeDigests } = { results };

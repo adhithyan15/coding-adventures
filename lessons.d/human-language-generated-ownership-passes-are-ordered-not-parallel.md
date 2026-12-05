@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # Human-language generated ownership passes are ordered, not parallel
 
 Do not run `generate:modality`, `generate:books`, and `generate:narration` in

@@ -126,6 +126,307 @@ func TestAuthorityBindsTrailingFTLCChecksumNotWholeFrame(t *testing.T) {
 	}
 }
 
+func TestComposeFramedSuccessorMatchesLegacyVersionOnePlans(t *testing.T) {
+	snapshots := []ftlcheckpointrecord.Record{
+		emptySnapshot(),
+		{
+			LogicalPages:  2,
+			PhysicalPages: 4,
+			HasLast:       true,
+			Last: ftlmetadatarecordslot.Observation{
+				State:  ftlmappingrecordpage.Committed,
+				Family: ftlmetadatarecordslot.Mapping,
+				Mapping: ftlmappingrecord.Record{
+					Kind: ftlmappingrecord.Publish, Sequence: 1, Logical: 0, Physical: 2,
+				},
+			},
+			Owners: []ftlmappingreplayowners.Owner{{Logical: 0, Physical: 2, PublicationSequence: 1}},
+		},
+	}
+	for _, snapshot := range snapshots {
+		frame, err := ftlcheckpointrecord.Encode(snapshot)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, bank := range []ftlcheckpointlayout.Bank{ftlcheckpointlayout.BankA, ftlcheckpointlayout.BankB} {
+			for _, test := range []struct {
+				generation uint64
+				pages      int64
+				suffix     int64
+			}{
+				{generation: 2, pages: 5, suffix: 1},
+				{generation: ^uint64(0), pages: 8, suffix: 0},
+			} {
+				area := testArea(t, test.pages)
+				legacy, err := ComposeSuccessor(area, bank, test.generation, snapshot, test.suffix, Predecessor{Generation: test.generation - 1, LeadErases: 7})
+				if err != nil {
+					t.Fatalf("ComposeSuccessor bank=%d generation=%d: %v", bank, test.generation, err)
+				}
+				binding := inspectPlanAuthority(t, legacy)
+				framed, err := ComposeFramedSuccessor(area, bank, test.generation, frame, binding.Authority.MixedSequence, test.suffix, Predecessor{Generation: test.generation - 1, LeadErases: 7})
+				if err != nil || !reflect.DeepEqual(framed, legacy) {
+					t.Fatalf("framed v1 parity bank=%d generation=%d: err=%v", bank, test.generation, err)
+				}
+				if len(frame) != int(binding.Authority.CheckpointLength) || binary.LittleEndian.Uint32(frame[len(frame)-4:]) != binding.Authority.CheckpointChecksum {
+					t.Fatal("legacy authority did not bind exact frame trailer")
+				}
+				legacyPages := make([]nandpageprogramcuts.PageState, len(framed.Writes)-1)
+				for i, write := range legacy.Writes[:len(legacy.Writes)-1] {
+					legacyPages[i] = nandpageprogramcuts.PageState{Bytes: append([]byte(nil), write.Payload[:]...), Programmed: true}
+				}
+				unpacked, err := ftlcheckpointfragments.Unpack(int64(len(frame)), legacyPages)
+				if err != nil || !bytes.Equal(unpacked, frame) {
+					t.Fatalf("legacy version-one physical read = %x, %v", unpacked, err)
+				}
+				other := ComposeSuccessorMust(t, area, bank, test.generation, snapshot, test.suffix, Predecessor{Generation: test.generation - 1, LeadErases: 7})
+				for i := range framed.Writes {
+					framed.Writes[i].Payload[0] ^= 0xff
+				}
+				if !reflect.DeepEqual(legacy, other) {
+					t.Fatal("framed plan mutation affected another publication plan")
+				}
+			}
+		}
+	}
+}
+
+func TestComposeFramedSuccessorUsesCanonicalVersionTwoPhysicalVectors(t *testing.T) {
+	vectors := []struct {
+		name  string
+		hex   string
+		bank  ftlcheckpointlayout.Bank
+		mixed uint64
+	}{
+		{"min", "46544c43020101020000000046544c520100000101000000000000000200000000000000000000000000000001000000000000000000000000000000a8b77515f142c2f9", ftlcheckpointlayout.BankA, 1},
+		{"mixed", "46544c43020103060200000046544c5201002a0908070605040302018070605040302010ab89674523010000120100000000000000000000000000006cc8ca9600047b0000000000000000000000000000000201c801000000000000ab89674523010000558b127b", ftlcheckpointlayout.BankB, 0x0102030405060708},
+	}
+	for _, vector := range vectors {
+		t.Run(vector.name, func(t *testing.T) {
+			frame, err := hex.DecodeString(vector.hex)
+			if err != nil {
+				t.Fatal(err)
+			}
+			generation := uint64(9)
+			predecessor := Predecessor{Generation: generation - 1, LeadErases: 3}
+			plan, err := ComposeFramedSuccessor(testArea(t, 25), vector.bank, generation, frame, vector.mixed, 2, predecessor)
+			if err != nil {
+				t.Fatalf("ComposeFramedSuccessor: %v", err)
+			}
+			wantPages := independentFramePages(frame)
+			if len(plan.Writes) != len(wantPages)+1 {
+				t.Fatalf("writes=%d, want %d fragments plus authority", len(plan.Writes), len(wantPages))
+			}
+			for i, page := range wantPages {
+				if plan.Writes[i].Payload != page {
+					t.Fatalf("fragment %d differs from independent physical vector", i)
+				}
+			}
+			reservation, err := testArea(t, 25).Reserve(vector.bank, int64(len(frame)), 2)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if plan.Writes[len(wantPages)].Slot != reservation.Authority || !reflect.DeepEqual(plan.Suffix, reservation.Suffix) {
+				t.Fatalf("authority/suffix placement = %v / %v, reservation %v / %v", plan.Writes[len(wantPages)].Slot, plan.Suffix, reservation.Authority, reservation.Suffix)
+			}
+			binding := inspectPlanAuthority(t, plan)
+			wantAuthority := ftlcheckpointbankauthority.Record{
+				Bank: uint8(vector.bank), Generation: generation, MixedSequence: vector.mixed,
+				CheckpointLength: uint32(len(frame)), CheckpointChecksum: binary.LittleEndian.Uint32(frame[len(frame)-4:]),
+			}
+			if binding.Authority != wantAuthority || binding.PredecessorGeneration != predecessor.Generation || binding.PredecessorLeadErases != predecessor.LeadErases {
+				t.Fatalf("authority binding=%#v, want %#v and predecessor %#v", binding, wantAuthority, predecessor)
+			}
+			frame[0] ^= 0xff
+			for index, want := range wantPages {
+				if plan.Writes[index].Payload != want {
+					t.Fatalf("plan fragment %d aliases caller frame", index)
+				}
+			}
+		})
+	}
+}
+
+func TestComposeFramedSuccessorRefusalOrderAndZeroPlans(t *testing.T) {
+	area := testArea(t, 3)
+	frame, err := hex.DecodeString("46544c43020101020000000046544c520100000101000000000000000200000000000000000000000000000001000000000000000000000000000000a8b77515f142c2f9")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		name        string
+		bank        ftlcheckpointlayout.Bank
+		generation  uint64
+		frame       []byte
+		suffix      int64
+		predecessor Predecessor
+		want        error
+	}{
+		{"invalid bank before short frame and suffix", ftlcheckpointlayout.Bank(7), 0, frame[:8], -1, Predecessor{}, ftlcheckpointlayout.ErrInvalidBank},
+		{"frame size before suffix", ftlcheckpointlayout.BankA, 0, frame[:8], -1, Predecessor{}, ftlcheckpointlayout.ErrFrameSize},
+		{"suffix before generation", ftlcheckpointlayout.BankA, 0, frame, -1, Predecessor{}, ftlcheckpointlayout.ErrSuffixCount},
+		{"capacity before generation", ftlcheckpointlayout.BankA, 0, frame, 2, Predecessor{}, ftlcheckpointlayout.ErrInsufficientSpace},
+		{"generation after reservation", ftlcheckpointlayout.BankA, 0, frame, 0, Predecessor{Generation: 1}, ftlcheckpointbankauthority.ErrGeneration},
+		{"predecessor generation", ftlcheckpointlayout.BankA, 9, frame, 0, Predecessor{}, ftlcheckpointbankauthority.ErrPredecessorGeneration},
+		{"predecessor adjacency", ftlcheckpointlayout.BankA, 9, frame, 0, Predecessor{Generation: 2}, ftlcheckpointbankauthority.ErrGenerationAdjacency},
+		{"predecessor wear", ftlcheckpointlayout.BankA, 9, frame, 0, Predecessor{Generation: 8, LeadErases: 1 << 53}, ftlcheckpointbankauthority.ErrPredecessorEraseCount},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got, err := ComposeFramedSuccessor(area, test.bank, test.generation, test.frame, 0, test.suffix, test.predecessor)
+			if !reflect.DeepEqual(got, Plan{}) || err != test.want {
+				t.Fatalf("ComposeFramedSuccessor=%#v,%v want zero/%v", got, err, test.want)
+			}
+		})
+	}
+}
+
+func TestComposeFramedSuccessorAuthorityCuts(t *testing.T) {
+	frame, err := hex.DecodeString("46544c43020101020000000046544c520100000101000000000000000200000000000000000000000000000001000000000000000000000000000000a8b77515f142c2f9")
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := ComposeFramedSuccessor(testArea(t, 8), ftlcheckpointlayout.BankB, 4, frame, 2, 0, Predecessor{Generation: 3, LeadErases: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fragmentStates := make([]nandpageprogramcuts.PageState, len(plan.Writes)-1)
+	for i, write := range plan.Writes[:len(plan.Writes)-1] {
+		outcome, err := nandpageprogramcuts.Apply(ftlcheckpointfragments.SlotSize, erasedPage(), write.Payload[:], nandpageprogramcuts.Cut{Kind: nandpageprogramcuts.Complete})
+		if err != nil || !outcome.Acknowledged {
+			t.Fatalf("fragment %d program: %+v %v", i, outcome, err)
+		}
+		fragmentStates[i] = outcome.State
+	}
+	assembled, err := ftlcheckpointfragments.UnpackFrame(int64(len(frame)), fragmentStates)
+	if err != nil || !bytes.Equal(assembled, frame) {
+		t.Fatalf("fragment recovery=%x/%v", assembled, err)
+	}
+	write := plan.Writes[len(plan.Writes)-1]
+	for prefix := 0; prefix < ftlcheckpointauthoritypage.SlotSize; prefix++ {
+		outcome, err := nandpageprogramcuts.Apply(ftlcheckpointauthoritypage.SlotSize, erasedPage(), write.Payload[:], nandpageprogramcuts.Cut{Kind: nandpageprogramcuts.AfterPrefix, PrefixBytes: prefix})
+		if err != nil || outcome.Acknowledged {
+			t.Fatalf("authority prefix %d = %+v, %v", prefix, outcome, err)
+		}
+		binding, state, inspectErr := ftlcheckpointauthoritypage.InspectVersioned(outcome.State)
+		if inspectErr != nil || state != ftlmappingrecordpage.Spent || binding != (ftlcheckpointauthoritypage.Binding{}) {
+			t.Fatalf("authority prefix %d visible as %#v/%v/%v", prefix, binding, state, inspectErr)
+		}
+	}
+	for _, cut := range []nandpageprogramcuts.Cut{{Kind: nandpageprogramcuts.BeforeAccept}, {Kind: nandpageprogramcuts.AfterMedia}, {Kind: nandpageprogramcuts.Complete}} {
+		outcome, err := nandpageprogramcuts.Apply(ftlcheckpointauthoritypage.SlotSize, erasedPage(), write.Payload[:], cut)
+		if err != nil {
+			t.Fatalf("authority cut %#v: %v", cut, err)
+		}
+		binding, state, inspectErr := ftlcheckpointauthoritypage.InspectVersioned(outcome.State)
+		wantState := ftlmappingrecordpage.Committed
+		if cut.Kind == nandpageprogramcuts.BeforeAccept {
+			wantState = ftlmappingrecordpage.Erased
+		}
+		if inspectErr != nil || state != wantState {
+			t.Fatalf("authority cut %#v = %#v/%v/%v", cut, binding, state, inspectErr)
+		}
+		if wantState == ftlmappingrecordpage.Committed && binding != inspectPlanAuthority(t, plan) {
+			t.Fatalf("authority cut %#v published %#v", cut, binding)
+		}
+	}
+}
+
+func TestCleanFramedAuthorityLastControl(t *testing.T) {
+	frame, err := hex.DecodeString("46544c43020101020000000046544c520100000101000000000000000200000000000000000000000000000001000000000000000000000000000000a8b77515f142c2f9")
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := ComposeFramedSuccessor(testArea(t, 6), ftlcheckpointlayout.BankA, 2, frame, 2, 1, Predecessor{Generation: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reservation, err := testArea(t, 6).Reserve(ftlcheckpointlayout.BankA, int64(len(frame)), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Writes) != len(reservation.Fragments)+1 || plan.Writes[len(plan.Writes)-1].Slot != reservation.Authority {
+		t.Fatalf("framed authority must be final write: %#v", plan.Writes)
+	}
+}
+
+func TestCleanFramedTrailingChecksumControl(t *testing.T) {
+	frame, err := hex.DecodeString("46544c43020101020000000046544c520100000101000000000000000200000000000000000000000000000001000000000000000000000000000000a8b77515f142c2f9")
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := ComposeFramedSuccessor(testArea(t, 6), ftlcheckpointlayout.BankA, 2, frame, 2, 0, Predecessor{Generation: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	binding := inspectPlanAuthority(t, plan)
+	if got, want := binding.Authority.CheckpointChecksum, binary.LittleEndian.Uint32(frame[len(frame)-4:]); got != want {
+		t.Fatalf("framed authority must bind trailing checkpoint checksum: got=%08x want=%08x", got, want)
+	}
+}
+
+func FuzzComposeFramedSuccessor(f *testing.F) {
+	for _, hexFrame := range []string{
+		"46544c43020101020000000046544c520100000101000000000000000200000000000000000000000000000001000000000000000000000000000000a8b77515f142c2f9",
+		"46544c43020103060200000046544c5201002a0908070605040302018070605040302010ab89674523010000120100000000000000000000000000006cc8ca9600047b0000000000000000000000000000000201c801000000000000ab89674523010000558b127b",
+	} {
+		frame, _ := hex.DecodeString(hexFrame)
+		f.Add(frame, byte(0), uint64(1), byte(0), byte(0))
+	}
+	f.Add(make([]byte, 16), byte(1), uint64(0), byte(1), byte(1))
+	f.Fuzz(func(t *testing.T, frame []byte, bankByte byte, sequence uint64, suffixByte, generationByte byte) {
+		area := testArea(t, 25)
+		bank := ftlcheckpointlayout.Bank(bankByte % 3)
+		generation := uint64(generationByte) + 2
+		suffix := int64(suffixByte % 3)
+		predecessor := Predecessor{Generation: generation - 1, LeadErases: uint64(suffixByte)}
+		plan, err := ComposeFramedSuccessor(area, bank, generation, frame, sequence, suffix, predecessor)
+		reservation, reserveErr := area.Reserve(bank, int64(len(frame)), suffix)
+		if reserveErr != nil {
+			if err != reserveErr || !reflect.DeepEqual(plan, Plan{}) {
+				t.Fatalf("reservation refusal precedence: plan=%#v err=%v want zero/%v", plan, err, reserveErr)
+			}
+			return
+		}
+		minimum := ftlcheckpointrecord.HeaderSize + ftlcheckpointrecord.ChecksumSize
+		if len(frame) < minimum || len(frame) > ftlcheckpointrecord.MaxFrameSize {
+			if err != ftlcheckpointfragments.ErrFrameWidth || !reflect.DeepEqual(plan, Plan{}) {
+				t.Fatalf("frame width refusal: plan=%#v err=%v", plan, err)
+			}
+			return
+		}
+		if err != nil {
+			t.Fatalf("valid framed successor refused: %v", err)
+		}
+		wantPages := independentFramePages(frame)
+		if len(plan.Writes) != len(wantPages)+1 {
+			t.Fatalf("write count=%d want %d", len(plan.Writes), len(wantPages)+1)
+		}
+		for index, want := range wantPages {
+			if plan.Writes[index].Slot != reservation.Fragments[index] || plan.Writes[index].Payload != want {
+				t.Fatalf("fragment %d differs from independent plan", index)
+			}
+		}
+		if plan.Writes[len(wantPages)].Slot != reservation.Authority || !equalSlots(plan.Suffix, reservation.Suffix) {
+			t.Fatal("authority or suffix coordinates differ from reservation")
+		}
+		binding := inspectPlanAuthority(t, plan)
+		if binding.Authority.MixedSequence != sequence || binding.Authority.CheckpointLength != uint32(len(frame)) || binding.Authority.CheckpointChecksum != binary.LittleEndian.Uint32(frame[len(frame)-4:]) || binding.PredecessorGeneration != predecessor.Generation || binding.PredecessorLeadErases != predecessor.LeadErases {
+			t.Fatalf("framed authority mismatch: %#v", binding)
+		}
+	})
+}
+
+func equalSlots(left, right []ftlcheckpointlayout.Slot) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for i := range left {
+		if left[i] != right[i] {
+			return false
+		}
+	}
+	return true
+}
+
 func TestNestedFTLECRCMayShareOuterFTLCTrailer(t *testing.T) {
 	frames := make([][]byte, 0, 2)
 	for _, stale := range []bool{false, true} {
@@ -295,6 +596,47 @@ func checkpointGoldenFrames(t testing.TB) map[string][]byte {
 
 func erasedPage() nandpageprogramcuts.PageState {
 	return nandpageprogramcuts.PageState{Bytes: bytes.Repeat([]byte{0xff}, 53)}
+}
+
+func inspectPlanAuthority(t testing.TB, plan Plan) ftlcheckpointauthoritypage.Binding {
+	t.Helper()
+	if len(plan.Writes) == 0 {
+		t.Fatal("plan has no authority write")
+	}
+	last := plan.Writes[len(plan.Writes)-1]
+	page := nandpageprogramcuts.PageState{Bytes: append([]byte(nil), last.Payload[:]...), Programmed: true}
+	binding, state, err := ftlcheckpointauthoritypage.InspectVersioned(page)
+	if err != nil || state != ftlmappingrecordpage.Committed {
+		t.Fatalf("authority inspect=%#v/%v/%v", binding, state, err)
+	}
+	return binding
+}
+
+func ComposeSuccessorMust(t testing.TB, area ftlcheckpointlayout.Layout, bank ftlcheckpointlayout.Bank, generation uint64, snapshot ftlcheckpointrecord.Record, suffixSlots int64, predecessor Predecessor) Plan {
+	t.Helper()
+	plan, err := ComposeSuccessor(area, bank, generation, snapshot, suffixSlots, predecessor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return plan
+}
+
+func independentFramePages(frame []byte) [][ftlcheckpointfragments.SlotSize]byte {
+	count := (len(frame) + ftlcheckpointfragments.PayloadSize - 1) / ftlcheckpointfragments.PayloadSize
+	pages := make([][ftlcheckpointfragments.SlotSize]byte, count)
+	for i := range pages {
+		for j := 0; j < ftlcheckpointfragments.PayloadSize; j++ {
+			pages[i][j] = 0xff
+		}
+		start := i * ftlcheckpointfragments.PayloadSize
+		end := start + ftlcheckpointfragments.PayloadSize
+		if end > len(frame) {
+			end = len(frame)
+		}
+		copy(pages[i][:], frame[start:end])
+		pages[i][ftlcheckpointfragments.PayloadSize] = 0
+	}
+	return pages
 }
 
 func FuzzComposeCapacity(f *testing.F) {

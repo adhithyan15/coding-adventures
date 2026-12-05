@@ -12,7 +12,7 @@
  * 5. **WASM-specific** — No pop for expression statements, end instruction.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import type {
   NumberLiteral,
   StringLiteral,
@@ -208,22 +208,22 @@ describe("TestLocalVariableEncoding", () => {
 describe("TestArithmeticOps", () => {
   it("i32.add", () => {
     const code = compileAst(program(assign("x", binop(num(1), "+", num(2)))));
-    expect(code.bytecode).toContain(I32_ADD);
+    expect(Array.from(code.bytecode)).toContain(I32_ADD);
   });
 
   it("i32.sub", () => {
     const code = compileAst(program(assign("x", binop(num(5), "-", num(3)))));
-    expect(code.bytecode).toContain(I32_SUB);
+    expect(Array.from(code.bytecode)).toContain(I32_SUB);
   });
 
   it("i32.mul", () => {
     const code = compileAst(program(assign("x", binop(num(4), "*", num(3)))));
-    expect(code.bytecode).toContain(I32_MUL);
+    expect(Array.from(code.bytecode)).toContain(I32_MUL);
   });
 
   it("i32.div_s", () => {
     const code = compileAst(program(assign("x", binop(num(10), "/", num(2)))));
-    expect(code.bytecode).toContain(I32_DIV_S);
+    expect(Array.from(code.bytecode)).toContain(I32_DIV_S);
   });
 });
 
@@ -340,16 +340,29 @@ describe("TestLocalNames", () => {
 describe("TestReturnType", () => {
   it("returns WASMCodeObject", () => {
     const code = compileAst(program(num(1)));
-    expect(code).toHaveProperty("bytecode");
-    expect(code).toHaveProperty("numLocals");
-    expect(code).toHaveProperty("localNames");
+    expect("bytecode" in code).toBe(true);
+    expect("numLocals" in code).toBe(true);
+    expect("localNames" in code).toBe(true);
   });
 
   it("bytecode is Uint8Array", () => {
     const code = compileAst(program(num(1)));
-    expect(code.bytecode).toBeInstanceOf(Uint8Array);
+    expect(code.bytecode instanceof Uint8Array).toBe(true);
   });
 });
+
+function expectThrows(fn: () => unknown, errClass: abstract new (...args: never[]) => Error): void {
+  let caught: unknown;
+  let threw = false;
+  try {
+    fn();
+  } catch (err) {
+    threw = true;
+    caught = err;
+  }
+  expect(threw).toBe(true);
+  expect(caught instanceof errClass).toBe(true);
+}
 
 // =========================================================================
 // Error handling tests
@@ -359,16 +372,14 @@ describe("TestErrorHandling", () => {
   it("unknown expression raises TypeError", () => {
     const compiler = new WASMCompiler();
     const fakeNode = { kind: "FakeNode" } as unknown as Expression;
-    expect(() => compiler.compileExpression(fakeNode)).toThrow(TypeError);
+    expectThrows(() => compiler.compileExpression(fakeNode), TypeError);
     expect(() => compiler.compileExpression(fakeNode)).toThrow(
       /Unknown expression type/,
     );
   });
 
   it("string literal raises TypeError", () => {
-    expect(() => compileAst(program(assign("x", str("hello"))))).toThrow(
-      TypeError,
-    );
+    expectThrows(() => compileAst(program(assign("x", str("hello")))), TypeError);
     expect(() => compileAst(program(assign("x", str("hello"))))).toThrow(
       /WASM compiler does not support string/,
     );

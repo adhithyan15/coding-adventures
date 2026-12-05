@@ -1,4 +1,21 @@
+import os
 import json, glob, statistics as st
+
+def _external_dir(var="ADJ99_EXTERNAL_DIR"):
+    """Directory holding the ADJ99 per-batch run files.
+
+    Item text removed 2026-12 because the source dataset's terms do not permit redistribution; re-fetch by ID from the official release to reproduce.
+    Fails loudly (never silently) when the directory is not supplied.
+    """
+    path = os.environ.get(var)
+    if not path or not os.path.isdir(path):
+        raise SystemExit(
+            f"{var} must point to a local directory with the removed benchmark-derived "
+            f"files (the ADJ99 per-batch run files). Item text removed 2026-12 because the source dataset's terms do not permit redistribution; re-fetch by ID from the official release to reproduce."
+        )
+    return path
+
+
 arms=['plain-haiku','plain-opus','fw-haiku','fw-opus']
 defn={k:[] for k in arms}; acc={k:{'correct':0,'partial':0,'incorrect':0} for k in arms}; tot={k:0 for k in arms}
 errs={k:0 for k in arms}
@@ -7,7 +24,7 @@ fw_n=0; same_flaw=0; cross_flaw=0; either_flaw=0; same_err=0; cross_err=0
 cas_flag=0; flagged_facts=0
 by_cat={}
 prov_complete=0
-for f in sorted(glob.glob('code/specs/data/adj99-hle100-run/batches/batch_*.json')):
+for f in sorted(glob.glob(os.path.join(_external_dir(), 'batches', 'batch_*.json'))):
     if 'partial' in f: continue
     for it in json.load(open(f))['result']['items']:
         cat=it.get('category','?'); by_cat.setdefault(cat,{k:[] for k in arms})

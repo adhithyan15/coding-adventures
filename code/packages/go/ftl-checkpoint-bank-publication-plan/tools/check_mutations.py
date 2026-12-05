@@ -40,6 +40,20 @@ CASES = [
         "PredecessorLeadErases: predecessor.LeadErases",
         "PredecessorLeadErases: 0",
     ),
+    (
+        "framed-authority-written-before-fragments",
+        "TestCleanFramedAuthorityLastControl",
+        "framed authority must be final write",
+        "\tfor index, payload := range fragments {\n\t\twrites = append(writes, Write{Slot: reservation.Fragments[index], Payload: payload})\n\t}\n\twrites = append(writes, Write{Slot: reservation.Authority, Payload: authority})",
+        "\twrites = append(writes, Write{Slot: reservation.Authority, Payload: authority})\n\tfor index, payload := range fragments {\n\t\twrites = append(writes, Write{Slot: reservation.Fragments[index], Payload: payload})\n\t}",
+    ),
+    (
+        "framed-authority-binds-checksum",
+        "TestCleanFramedTrailingChecksumControl",
+        "framed authority must bind trailing checkpoint checksum",
+        "binary.LittleEndian.Uint32(frame[len(frame)-ftlcheckpointrecord.ChecksumSize:])",
+        "binary.LittleEndian.Uint32(frame[:4])",
+    ),
 ]
 
 

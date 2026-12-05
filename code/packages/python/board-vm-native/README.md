@@ -34,6 +34,15 @@ Each frame is a Rust-produced Board VM wire frame ready for a transport to
 write to a board. A `Session` can also dispatch through any object that exposes
 `transact(frame, timeout_ms=...)` or `write(frame)`.
 
+The built-in TCP and stream-backed RFCOMM transports bound received frames and
+apply one deadline to each complete response. `Session(max_frame_payload=4096)`
+sets the host's local payload limit; after HELLO, outbound and inbound payloads
+use the smaller of that limit and the board's advertised limit. This is a
+Python-side resource policy, not a new protocol-wide maximum. Injected custom
+transports remain responsible for bounding their own reads before returning a
+frame. Native BLE uses a separate platform notification path and is not covered
+by this TCP/RFCOMM limit or deadline.
+
 The high-level `connect()` helpers resolve devices and connection choices
 through the Rust-owned target/discovery metadata too:
 
@@ -99,4 +108,8 @@ the repo-local `python-bridge` extension.
 For lower-level language experiments, `raw_module(code:, max_stack:, flags:,
 const_pool:)` still routes through Rust. Python supplies bytecode bytes, while
 `board-vm-language-core` owns the BVM header, length encoding, validation, and
-upload framing.
+upload framing. `code` and `const_pool` accept `bytes` or `bytearray`; Python
+snapshots both inputs before calling the native module builder and rejects
+other types with `TypeError` without invoking conversion hooks. The
+`upload_raw_module()` helper applies the same input contract before dispatching
+upload frames.

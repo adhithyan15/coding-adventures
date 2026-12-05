@@ -1,3 +1,7 @@
+---
+category: CI & GitHub Actions
+---
+
 # A hash mismatch with no visible content difference: compare byte counts to line counts
 
 `check:books` failed in CI with `ch394-...tex: generated output is missing or stale`, while the

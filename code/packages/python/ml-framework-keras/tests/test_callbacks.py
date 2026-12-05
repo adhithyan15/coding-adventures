@@ -12,14 +12,13 @@ from ml_framework_keras.callbacks import (
 class MockModel:
     """A minimal mock model for testing callbacks."""
 
-    def __init__(self):
-        self.trainable_weights = []
-
     class MockOptimizer:
         def __init__(self):
             self.learning_rate = 0.01
 
-    _optimizer = MockOptimizer()
+    def __init__(self):
+        self.trainable_weights = []
+        self._optimizer = self.MockOptimizer()
 
 
 class TestCallback:

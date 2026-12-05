@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fractions import Fraction
 
-import pytest
+from _bootstrap_helpers import raises
 
 from cas_multivariate.polynomial import MPoly, div_reduction_step, make_var
 
@@ -82,7 +82,7 @@ def test_mpoly_lt():
 def test_mpoly_lm_zero_raises():
     """Leading monomial of zero raises ValueError."""
     p = MPoly.zero(2)
-    with pytest.raises(ValueError):
+    with raises(ValueError):
         p.lm("grlex")
 
 

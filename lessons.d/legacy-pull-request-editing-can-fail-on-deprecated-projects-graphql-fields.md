@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # Legacy pull request editing can fail on deprecated Projects GraphQL fields
 
 - category: Repo policy / workflow reminders

@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it } from "@coding-adventures/test-bootstrap";
 import { document_ast_to_layout, document_default_theme } from "../src/index.js";
 import type { DocumentNode } from "@coding-adventures/document-ast";
 it("uses the exact preformatted layout fallback including empty fences", () => {

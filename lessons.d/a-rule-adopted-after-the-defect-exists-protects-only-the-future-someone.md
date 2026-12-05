@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # A rule adopted after the defect exists protects only the future — someone has to sweep the past
 
 `HL23` §12.2 refused, in writing, the option of filing adjectives under `SPINE-COUNT-ONE-TO-FIVE`

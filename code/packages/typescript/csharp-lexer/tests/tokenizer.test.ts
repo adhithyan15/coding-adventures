@@ -27,7 +27,7 @@
  * Omitting the version uses C# 12.0 as the default.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { tokenizeCSharp, createCSharpLexer } from "../src/index.js";
 
 function tokenTypes(source: string, version?: string): string[] {

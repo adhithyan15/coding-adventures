@@ -24,14 +24,14 @@
 // ============================================================================
 
 /// Errors for caller mistakes in the engine's public functions.
-public enum PbtError: Error, Equatable {
+public enum PbtError: Error, Equatable, Sendable {
     /// A bad argument (range, size, null-like input). The message says which.
     case invalidArgument(String)
     /// A shrinker was handed a start value that does not falsify the property.
     case notFalsifying
 }
 
-public struct SplitMix64 {
+public struct SplitMix64: Sendable {
     public private(set) var state: UInt64
 
     public init(seed: UInt64) { state = seed }
@@ -67,6 +67,18 @@ public struct SplitMix64 {
             let x = nextU64()
             if x >= threshold { return x % n }
         }
+    }
+
+    /// Strict TF01 §8.5 bounded draw uniform on `[0, n)` for `1 <= n <= 2^32`.
+    ///
+    /// Every TF01 lane restricts `boundedStrict` to `[1, 2^32]` so that the L0
+    /// Fisher-Yates shuffle produces identical permutations across 32-bit and
+    /// 64-bit hosts without big-integer arithmetic.
+    public mutating func boundedStrict(_ n: UInt64) throws -> UInt64 {
+        if n == 0 || n > (UInt64(1) << 32) {
+            throw PbtError.invalidArgument("boundedStrict(n) needs 1 <= n <= 2^32")
+        }
+        return try bounded(n)
     }
 
     /// An unbiased draw uniform on `[0, span)` for any `span >= 1` (a `BigInt`).
@@ -112,4 +124,26 @@ public func fnv1a64(_ text: String) -> UInt64 { fnv1a64(Array(text.utf8)) }
 public func subSeed(_ runSeed: UInt64, _ propertyId: String) -> UInt64 {
     var rng = SplitMix64(seed: runSeed ^ fnv1a64(propertyId))
     return rng.nextU64()
+}
+
+/// Deterministic test execution order (TF01 §5.2):
+///
+/// 1. Sort a copy of `ids` by **unsigned UTF-8 byte order** (`utf8.lexicographicallyPrecedes`),
+///    never Swift's Unicode canonical-equivalence `String.<`.
+/// 2. Apply Fisher-Yates from `i = count - 1` down to `1`, drawing
+///    `j = boundedStrict(UInt64(i + 1))` from `SplitMix64(seed: seed)` and swapping `i` and `j`.
+public func shuffleOrder(_ seed: UInt64, _ ids: [String]) -> [String] {
+    var order = ids
+    order.sort { $0.utf8.lexicographicallyPrecedes($1.utf8) }
+    var rng = SplitMix64(seed: seed)
+    var i = order.count - 1
+    while i >= 1 {
+        // `i + 1` is at least 2 and bounded by `Int.max`; `ids` larger than 2^32
+        // are impossible in memory on 32-bit or practical suites, and boundedStrict
+        // enforces the TF01 2^32 cap explicitly.
+        let j = Int(try! rng.boundedStrict(UInt64(i + 1)))
+        order.swapAt(i, j)
+        i -= 1
+    }
+    return order
 }

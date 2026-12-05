@@ -2,7 +2,7 @@
  * Tests for SinglePortRAM and DualPortRAM.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   SinglePortRAM,
   DualPortRAM,
@@ -10,6 +10,9 @@ import {
   WriteCollisionError,
 } from "../src/index.js";
 import type { Bit } from "@coding-adventures/logic-gates";
+
+const RangeErrorCtor = RangeError as unknown as new (...args: unknown[]) => Error;
+const WriteCollisionErrorCtor = WriteCollisionError as unknown as new (...args: unknown[]) => Error;
 
 // Helper: perform a complete clock cycle (low then high)
 function writeCycle(
@@ -105,27 +108,27 @@ describe("SinglePortRAM", () => {
   });
 
   it("rejects depth < 1", () => {
-    expect(() => new SinglePortRAM(0, 4)).toThrow(RangeError);
+    expect(() => new SinglePortRAM(0, 4)).toThrow(RangeErrorCtor);
   });
 
   it("rejects width < 1", () => {
-    expect(() => new SinglePortRAM(4, 0)).toThrow(RangeError);
+    expect(() => new SinglePortRAM(4, 0)).toThrow(RangeErrorCtor);
   });
 
   it("rejects out-of-range address", () => {
     const ram = new SinglePortRAM(4, 4);
-    expect(() => ram.tick(1, 4, [0, 0, 0, 0], 0)).toThrow(RangeError);
-    expect(() => ram.tick(1, -1, [0, 0, 0, 0], 0)).toThrow(RangeError);
+    expect(() => ram.tick(1, 4, [0, 0, 0, 0], 0)).toThrow(RangeErrorCtor);
+    expect(() => ram.tick(1, -1, [0, 0, 0, 0], 0)).toThrow(RangeErrorCtor);
   });
 
   it("rejects wrong data length", () => {
     const ram = new SinglePortRAM(4, 4);
-    expect(() => ram.tick(1, 0, [0, 0, 0], 0)).toThrow(RangeError);
+    expect(() => ram.tick(1, 0, [0, 0, 0], 0)).toThrow(RangeErrorCtor);
   });
 
   it("rejects invalid clock", () => {
     const ram = new SinglePortRAM(4, 4);
-    expect(() => ram.tick(2 as Bit, 0, [0, 0, 0, 0], 0)).toThrow(RangeError);
+    expect(() => ram.tick(2 as Bit, 0, [0, 0, 0, 0], 0)).toThrow(RangeErrorCtor);
   });
 });
 
@@ -169,7 +172,7 @@ describe("DualPortRAM", () => {
     ram.tick(0, 0, [1, 1, 1, 1], 1, 0, [0, 0, 0, 0], 1);
     expect(() =>
       ram.tick(1, 0, [1, 1, 1, 1], 1, 0, [0, 0, 0, 0], 1),
-    ).toThrow(WriteCollisionError);
+    ).toThrow(WriteCollisionErrorCtor);
   });
 
   it("WriteCollisionError has address property", () => {
@@ -187,10 +190,10 @@ describe("DualPortRAM", () => {
   });
 
   it("rejects depth < 1", () => {
-    expect(() => new DualPortRAM(0, 4)).toThrow(RangeError);
+    expect(() => new DualPortRAM(0, 4)).toThrow(RangeErrorCtor);
   });
 
   it("rejects width < 1", () => {
-    expect(() => new DualPortRAM(4, 0)).toThrow(RangeError);
+    expect(() => new DualPortRAM(4, 0)).toThrow(RangeErrorCtor);
   });
 });

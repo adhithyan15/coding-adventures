@@ -7,7 +7,7 @@ branch an expression that would raise if evaluated.
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 from symbolic_ir import (
     ADD,
     EQUAL,
@@ -75,5 +75,5 @@ def test_if_symbolic_predicate_stays_unevaluated() -> None:
 
 def test_if_wrong_arity_raises() -> None:
     vm = VM(StrictBackend())
-    with pytest.raises(TypeError, match="If expects 2 or 3 arguments"):
+    with raises(TypeError, match="If expects 2 or 3 arguments"):
         vm.eval(IRApply(IF, (IRSymbol("True"),)))

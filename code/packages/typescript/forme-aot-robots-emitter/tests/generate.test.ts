@@ -2,7 +2,7 @@
  * generate.test.ts — end-to-end generateRobots.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { generateRobots } from "../src/index.js";
 
 describe("generateRobots — minimal", () => {
@@ -269,17 +269,14 @@ describe("generateRobots — header-injection defence", () => {
   });
 
   it("error message identifies the bad field", () => {
-    try {
+    expect(() =>
       generateRobots({
         rules: [
           { userAgent: "*" },
           { userAgent: "*", disallow: ["/a", "/b\nbad"] },
         ],
-      });
-      expect.fail("expected throw");
-    } catch (e) {
-      expect((e as Error).message).toContain("rules[1].disallow[1]");
-    }
+      }),
+    ).toThrow("rules[1].disallow[1]");
   });
 });
 

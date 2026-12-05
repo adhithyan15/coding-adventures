@@ -14,9 +14,32 @@ Tests cover:
   - Error handling
 """
 
-import pytest
+from __future__ import annotations
+
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
 
 from coding_adventures_huffman_tree import HuffmanTree
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    """Assert that the block raises ``exc_type`` (optionally matching regex)."""
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
 
 
 # ─── Construction ─────────────────────────────────────────────────────────────
@@ -39,15 +62,15 @@ class TestBuild:
         assert tree.weight() == 6
 
     def test_empty_raises(self) -> None:
-        with pytest.raises(ValueError, match="empty"):
+        with _raises(ValueError, match="empty"):
             HuffmanTree.build([])
 
     def test_zero_frequency_raises(self) -> None:
-        with pytest.raises(ValueError, match="positive"):
+        with _raises(ValueError, match="positive"):
             HuffmanTree.build([(65, 0)])
 
     def test_negative_frequency_raises(self) -> None:
-        with pytest.raises(ValueError, match="positive"):
+        with _raises(ValueError, match="positive"):
             HuffmanTree.build([(65, -1)])
 
     def test_is_valid_after_build(self) -> None:
@@ -167,7 +190,7 @@ class TestEncodeDecodeRoundTrip:
 
     def test_decode_exhaustion_raises(self) -> None:
         tree = HuffmanTree.build([(65, 3), (66, 2), (67, 1)])
-        with pytest.raises(ValueError, match="exhausted"):
+        with _raises(ValueError, match="exhausted"):
             tree.decode_all("0", 5)  # only enough bits for 1 symbol
 
     def test_canonical_encode_decode_round_trip(self) -> None:
@@ -259,3 +282,35 @@ class TestIsValid:
     def test_large_valid_tree(self) -> None:
         tree = HuffmanTree.build([(i, i + 1) for i in range(50)])
         assert tree.is_valid()
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test method to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all huffman-tree tests into a deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("Test") and isinstance(obj, type):
+            for method_name, member in obj.__dict__.items():
+                if method_name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, m: str = method_name) -> None:
+                        getattr(cls(), m)()
+
+                    suite.add(f"{obj.__name__}.{method_name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

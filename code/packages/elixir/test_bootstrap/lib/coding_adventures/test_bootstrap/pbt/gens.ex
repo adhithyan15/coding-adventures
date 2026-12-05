@@ -66,7 +66,7 @@ defmodule CodingAdventures.TestBootstrap.Pbt.Gens do
   def sample_i128(rng) do
     {hi, rng} = Prng.next_u64(rng)
     {lo, rng} = Prng.next_u64(rng)
-    v = (hi <<< 64) ||| lo
+    v = hi <<< 64 ||| lo
     {if(v >= @two127, do: v - @two128, else: v), rng}
   end
 

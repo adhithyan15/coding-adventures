@@ -6,7 +6,7 @@ cd ..\..\..\packages\typescript\state-machine && call npm ci --quiet
 cd ..\..\..\packages\typescript\parser && call npm ci --quiet
 cd ..\..\..\packages\typescript\document-ast && call npm ci --quiet
 cd ..\..\..\packages\typescript\document-ast-to-html && call npm ci --quiet
-cd ..\..\..\packages\typescript\document-ast-sanitizer && call npm ci --quiet
+cd ..\..\..\packages\typescript\document-ast-sanitizer && call npm ci --quiet && call npm run build --silent
 cd ..\..\..\packages\typescript\gfm-parser && call npm ci --quiet
 cd ..\..\..\packages\typescript\gfm && call npm ci --quiet
 cd ..\..\..\packages\typescript\sql-lexer && call npm ci --quiet

@@ -3,4 +3,6 @@ cd ../forme-types && npm ci --silent
 npm ci --prefix ../test-bootstrap --silent
 npm run build --prefix ../test-bootstrap
 cd ../blake2b && npm ci --silent
-npm ci --silent && npx vitest run --coverage
+npm ci --silent
+npm run build
+npm test

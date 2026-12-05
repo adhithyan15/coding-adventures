@@ -2,6 +2,7 @@
 
 ## Unreleased - 2026-08-26
 
+- Port unit and generated fixture tests off JUnit 5 onto internal `java/test-bootstrap` (`Suite`, `L0Runner`, `Expect`, TAP v14) and remove `mavenCentral()` for offline builds.
 - Execute all 26 normative Vigenere fixture objects through the generated native consumer.
 - Align Vigenere transforms and cryptanalysis with CR03 ASCII, limit, ordering, 90%-threshold, tie, and exact-key-length behavior.
 - Add direct native regressions for Unicode pass-through, preflight limits, and deterministic low-signal analysis.

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from _harness import register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 from symbolic_ir import IRApply, IRInteger, IRSymbol
 
 from cas_pretty_printer import (
@@ -60,3 +62,14 @@ def test_custom_dialect_subclass() -> None:
 
     expr = IRApply(ADD, (IRSymbol("a"), IRSymbol("b")))
     assert pretty(expr, Verbose()) == "a plus b"
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all dialect extensibility tests into ``suite``."""
+    register_module_tests(suite, "dialect_extensibility", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

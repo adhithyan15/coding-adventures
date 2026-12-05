@@ -15,6 +15,7 @@ func TestAdlPreludePifInputsSelectRequiredConsumers(t *testing.T) {
 		"code/specs/data/pif/adl-int.pif",
 		"code/specs/data/pif/adl-int-additive.pif",
 		"code/specs/data/pif/adl-int-multiplicative.pif",
+		"code/specs/data/pif/adl-order.pif",
 	}
 	if !reflect.DeepEqual(adlPreludePifPaths, wantInputs) {
 		t.Fatalf("ADL prelude external inputs = %v; want exactly %v", adlPreludePifPaths, wantInputs)
@@ -23,6 +24,7 @@ func TestAdlPreludePifInputsSelectRequiredConsumers(t *testing.T) {
 		{Name: "rust/adl-prelude", Language: "rust"},
 		{Name: "rust/pif-prelude", Language: "rust"},
 		{Name: "rust/warrant-grammar", Language: "rust"},
+		{Name: "unknown/products", Language: "unknown"},
 	}
 	for _, input := range adlPreludePifPaths {
 		if !isAdlPreludePifInput(input) {
@@ -32,7 +34,9 @@ func TestAdlPreludePifInputsSelectRequiredConsumers(t *testing.T) {
 		if err != nil || !got["rust/adl-prelude"] {
 			t.Fatalf("%s: got %v, err %v; want ADL consumer", input, got, err)
 		}
-		if input != "code/specs/data/pif/prelude.pif" && !reflect.DeepEqual(got, map[string]bool{"rust/adl-prelude": true}) {
+		// The products site also lists these data files as evidence (see
+		// products_docs_input.go), so it is selected alongside the ADL consumer.
+		if input != "code/specs/data/pif/prelude.pif" && !reflect.DeepEqual(got, withProductsConsumer(input, map[string]bool{"rust/adl-prelude": true})) {
 			t.Fatalf("%s: got %v; want only ADL consumer", input, got)
 		}
 		if _, err := repositoryInputConsumersForChange([]string{input}, packages[2:], "all"); err == nil {
@@ -40,6 +44,9 @@ func TestAdlPreludePifInputsSelectRequiredConsumers(t *testing.T) {
 		}
 		if got, err := repositoryInputConsumersForChange([]string{input}, packages, "go"); err != nil || len(got) != 0 {
 			t.Fatalf("language filtering for %s: got %v, err %v", input, got, err)
+		}
+		if got, err := repositoryInputConsumersForChange([]string{input}, packages, "rust"); err != nil || !got["rust/adl-prelude"] {
+			t.Fatalf("Rust language filtering for %s: got %v, err %v", input, got, err)
 		}
 	}
 	for _, lookalike := range []string{
@@ -49,8 +56,11 @@ func TestAdlPreludePifInputsSelectRequiredConsumers(t *testing.T) {
 		"code/specs/data/pif/adl-int.pif.bak",
 		"code/specs/data/pif/adl-int-additive.pif.bak",
 		"code/specs/data/pif/adl-int-multiplicative.pif.bak",
+		"code/specs/data/pif/adl-order.pif.bak",
+		"code/specs/data/pif/adl-order.pif.copy",
 		"code/specs/data/pifx/adl-core.pif",
 		"docs/code/specs/data/pif/adl-core.pif",
+		"docs-copy/code/specs/data/pif/adl-order.pif",
 		`code\specs\data\pif\adl-core.pif`,
 	} {
 		if isAdlPreludePifInput(lookalike) {
@@ -65,6 +75,6 @@ func TestAdlPreludePifInputsSelectRequiredConsumers(t *testing.T) {
 	}
 	exported := repositoryInputsByPackage()["rust/adl-prelude"]
 	if exported == nil || !reflect.DeepEqual(exported.paths, adlPreludePifPaths) || len(exported.globs) != 0 || exported.unknown {
-		t.Fatalf("Kiln input export = %#v; want exactly the six PIF fixtures", exported)
+		t.Fatalf("Kiln input export = %#v; want exactly the seven PIF fixtures", exported)
 	}
 }

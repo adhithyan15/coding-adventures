@@ -12,10 +12,12 @@ We test:
 from __future__ import annotations
 
 import dataclasses
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import FrozenInstanceError
-from typing import runtime_checkable
+from typing import Any
 
-import pytest
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from type_checker_protocol import (
     GenericTypeChecker,
@@ -137,19 +139,19 @@ class TestTypeErrorDiagnostic:
     def test_frozen_message(self) -> None:
         """Mutating message raises FrozenInstanceError."""
         diag = TypeErrorDiagnostic(message="Immutable", line=1, column=1)
-        with pytest.raises(FrozenInstanceError):
+        with _raises(FrozenInstanceError):
             diag.message = "Changed"  # type: ignore[misc]
 
     def test_frozen_line(self) -> None:
         """Mutating line raises FrozenInstanceError."""
         diag = TypeErrorDiagnostic(message="Immutable", line=5, column=2)
-        with pytest.raises(FrozenInstanceError):
+        with _raises(FrozenInstanceError):
             diag.line = 99  # type: ignore[misc]
 
     def test_frozen_column(self) -> None:
         """Mutating column raises FrozenInstanceError."""
         diag = TypeErrorDiagnostic(message="Immutable", line=5, column=2)
-        with pytest.raises(FrozenInstanceError):
+        with _raises(FrozenInstanceError):
             diag.column = 99  # type: ignore[misc]
 
     def test_equality(self) -> None:
@@ -240,14 +242,14 @@ class TestTypeCheckResult:
         """Mutating typed_ast raises FrozenInstanceError."""
         node = TypedNode(kind="int")
         result = TypeCheckResult(typed_ast=node, errors=[])
-        with pytest.raises(FrozenInstanceError):
+        with _raises(FrozenInstanceError):
             result.typed_ast = TypedNode(kind="str")  # type: ignore[misc]
 
     def test_frozen_errors(self) -> None:
         """Mutating errors raises FrozenInstanceError."""
         node = TypedNode(kind="int")
         result = TypeCheckResult(typed_ast=node, errors=[])
-        with pytest.raises(FrozenInstanceError):
+        with _raises(FrozenInstanceError):
             result.errors = []  # type: ignore[misc]
 
 
@@ -410,3 +412,47 @@ class TestPublicAPI:
             "TypeCheckResult",
             "TypeErrorDiagnostic",
         }
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+) -> Iterator[None]:
+    """Assert that the block raises ``exc_type``."""
+    try:
+        yield
+    except exc_type:
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all type_checker_protocol tests into a deterministic Suite."""
+    suite = Suite()
+    for attr_name, obj in list(globals().items()):
+        if attr_name.startswith("Test") and isinstance(obj, type):
+            for name, member in obj.__dict__.items():
+                if name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, method_name: str = name) -> None:
+                        getattr(cls(), method_name)()
+
+                    suite.add(f"{obj.__name__}.{name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

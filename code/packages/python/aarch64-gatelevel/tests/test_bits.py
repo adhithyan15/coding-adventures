@@ -12,7 +12,9 @@ Tests all functions in bits.py including:
   - udiv_64 / sdiv_64 (divide)
 """
 
-import pytest
+from coding_adventures_test_bootstrap import Suite, run_main
+from conftest import register_module_tests
+
 from aarch64_gatelevel.bits import (
     add_32bit,
     add_64bit,
@@ -45,7 +47,6 @@ from aarch64_gatelevel.bits import (
     xor_32bit,
     xor_64bit,
 )
-
 
 # ── int_to_bits / bits_to_int ─────────────────────────────────────────────────
 
@@ -683,3 +684,14 @@ def test_sdiv_64_zero_divisor():
     b = int_to_bits(0, 64)
     q, r = sdiv_64(a, b)
     assert bits_to_int(q) == 0
+
+
+def register_tests(suite: Suite, prefix: str = "bits") -> None:
+    """Register all bit-helper tests on ``suite``."""
+    register_module_tests(suite, prefix, globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

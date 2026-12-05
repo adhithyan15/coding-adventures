@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
-import pytest
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from lang_parser import ASTNode
 from logic_engine import (
     atom,
@@ -203,17 +208,66 @@ class TestErrors:
     """Unsupported or malformed syntax should fail with source locations."""
 
     def test_rejects_dcg_rules_for_now(self) -> None:
-        with pytest.raises(PrologParseError, match="DCG rules"):
+        with _raises(PrologParseError, match="DCG rules"):
             parse_source("digits --> digit.\n")
 
     def test_rejects_missing_clause_terminator(self) -> None:
-        with pytest.raises(PrologParseError, match="DOT|Unexpected"):
+        with _raises(PrologParseError, match="DOT|Unexpected"):
             parse_source("parent(homer, bart)")
 
     def test_parse_program_rejects_queries(self) -> None:
-        with pytest.raises(PrologParseError, match="expected only clauses"):
+        with _raises(PrologParseError, match="expected only clauses"):
             parse_program("?- true.\n")
 
     def test_parse_query_rejects_clauses(self) -> None:
-        with pytest.raises(PrologParseError, match="expected only a query"):
+        with _raises(PrologParseError, match="expected only a query"):
             parse_query("parent(homer, bart).\n")
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    """Assert that the block raises ``exc_type`` (optionally matching ``match``)."""
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all Prolog parser tests into a deterministic Suite."""
+    suite = Suite()
+    for attr_name, obj in list(globals().items()):
+        if attr_name.startswith("Test") and isinstance(obj, type):
+            for name, member in obj.__dict__.items():
+                if name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, method_name: str = name) -> None:
+                        getattr(cls(), method_name)()
+
+                    suite.add(f"{obj.__name__}.{name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

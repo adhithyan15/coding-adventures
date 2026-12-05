@@ -2,6 +2,12 @@
 
 All notable changes to the Haskell Lexer (TypeScript) package will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+
+- Migrated test suite from `vitest` / `@vitest/coverage-v8` to `@coding-adventures/test-bootstrap` and native `node --test --experimental-transform-types` with `--experimental-test-coverage`.
+
 ## [0.1.1] - 2026-08-17
 
 ### Fixed

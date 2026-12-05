@@ -1,3 +1,7 @@
+---
+category: BUILD files & dependency management
+---
+
 # "Which artifacts did we build?" and "which directories look like books?" are different questions
 
 The same review caught a regression this PR introduced. Splitting compile from collection

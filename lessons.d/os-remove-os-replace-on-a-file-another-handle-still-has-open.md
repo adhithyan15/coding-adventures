@@ -1,3 +1,7 @@
+---
+category: Cross-platform & Windows BUILD_windows
+---
+
 # `os.remove()`/`os.replace()` on a file another handle still has open: fine on POSIX, `PermissionError`/`WinError 32` on Windows — check every early-return path, not just the obvious one
 
 `storage-sqlite`'s `Pager._recover()` opened the journal file for reading
