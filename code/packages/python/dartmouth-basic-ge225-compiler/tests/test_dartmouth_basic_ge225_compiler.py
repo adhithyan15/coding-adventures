@@ -15,9 +15,37 @@ type a program, press RETURN, receive output within seconds.
 
 from __future__ import annotations
 
-import pytest
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
+
+from coding_adventures_test_bootstrap import (
+    PASS,
+    Ctx,
+    HarnessVerdict,
+    Suite,
+    run_main,
+)
 
 from dartmouth_basic_ge225_compiler import BasicError, RunResult, run_basic
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    """Assert that the enclosed block raises ``exc_type`` (matching ``match``)."""
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and re.search(match, str(exc)) is None:
+            raise AssertionError(
+                f"exception {str(exc)!r} did not match {match!r}"
+            ) from exc
+        return
+    raise AssertionError(f"expected {exc_type} to be raised")
 
 
 # ---------------------------------------------------------------------------
@@ -449,20 +477,20 @@ class TestErrors:
     """BasicError is raised for unsupported features and runtime failures."""
 
     def test_gosub_raises(self) -> None:
-        with pytest.raises(BasicError, match="GOSUB"):
+        with _raises(BasicError, match="GOSUB"):
             run_basic("10 GOSUB 50\n20 END\n50 RETURN\n")
 
     def test_unsupported_char_raises(self) -> None:
-        with pytest.raises(BasicError):
+        with _raises(BasicError):
             run_basic("10 PRINT \"A@B\"\n20 END\n")
 
     def test_max_steps_raises(self) -> None:
         # Infinite loop: only 10 steps allowed
-        with pytest.raises(BasicError, match="did not halt"):
+        with _raises(BasicError, match="did not halt"):
             run_basic("10 GOTO 10\n", max_steps=10)
 
     def test_division_by_zero_raises(self) -> None:
-        with pytest.raises(BasicError, match="[Zz]ero"):
+        with _raises(BasicError, match="[Zz]ero"):
             run_basic("10 LET A = 5 / 0\n20 END\n")
 
 
@@ -494,3 +522,50 @@ class TestRunResult:
         r1 = result("10 FOR I = 1 TO 1\n20 NEXT I\n30 END\n")
         r10 = result("10 FOR I = 1 TO 10\n20 NEXT I\n30 END\n")
         assert r10.steps > r1.steps
+
+
+def _wrap_test(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a zero-argument test method to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Register every GE-225 compiler test in deterministic order."""
+    suite = Suite()
+    test_classes: tuple[type[Any], ...] = (
+        TestLet,
+        TestPrintString,
+        TestPrintNumeric,
+        TestForNext,
+        TestIfThen,
+        TestGoto,
+        TestClassicPrograms,
+        TestErrors,
+        TestRunResult,
+    )
+    for test_cls in test_classes:
+        for name in sorted(dir(test_cls)):
+            if not name.startswith("test_"):
+                continue
+            method_obj = getattr(test_cls, name)
+            if callable(method_obj):
+
+                def _call(
+                    cls: type[Any] = test_cls, method_name: str = name
+                ) -> None:
+                    getattr(cls(), method_name)()
+
+                suite.add(f"{test_cls.__name__}/{name}", _wrap_test(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

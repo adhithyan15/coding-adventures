@@ -7,7 +7,7 @@
 // the machine. A golden-image test would pass on a rasterizer that is wrong in
 // exactly the way the golden was captured.
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { createPixelContainer, pixelAt, fillPixels } from "@coding-adventures/pixel-container";
 import { fillPath, strokePath, flattenPath, type PathCommand, type Paint } from "../src/index.ts";
 
