@@ -22,6 +22,7 @@ from warrant_negctl import run_command  # noqa: E402
 SPEC_REL = Path("code/specs/board-vm-crc.warrant")
 FIXTURE_REL = Path("code/specs/fixtures/board-vm-crc-warrant-v2")
 PROFILE_REL = FIXTURE_REL / "corpus.profile"
+CARGO_CONFIG_REL = Path("code/packages/rust/.cargo/config.toml")
 SPEC = ROOT / SPEC_REL
 FIXTURE = ROOT / FIXTURE_REL
 PROFILE = ROOT / PROFILE_REL
@@ -104,6 +105,35 @@ def run_shape_controls() -> None:
     )
 
 
+def generator_command() -> list[str]:
+    """Build the cargo argv with the repository Rust workspace config explicit."""
+    config = ROOT / CARGO_CONFIG_REL
+    if not config.is_file():
+        raise AssertionError(f"canonical Rust Cargo config is missing: {config}")
+    return [
+        "cargo", "--config", str(config), "run", "-q", "--release",
+        "--manifest-path", str(ROOT / "code/packages/rust/Cargo.toml"),
+        "-p", "coding_adventures_warrant_corpus_gen", "--bin", "warrant-corpus-gen", "--",
+        "--warrant", SPEC_REL.as_posix(), "--profile", PROFILE_REL.as_posix(), "--out", FIXTURE_REL.as_posix(),
+    ]
+
+
+def run_cargo_config_controls() -> None:
+    config = ROOT / CARGO_CONFIG_REL
+    content = config.read_text(encoding="utf-8")
+    if '[target.x86_64-pc-windows-msvc]' not in content or 'linker = "rust-lld"' not in content:
+        raise AssertionError("canonical Rust Cargo config no longer pins rust-lld for Windows MSVC")
+    command = generator_command()
+    try:
+        index = command.index("--config")
+    except ValueError as error:
+        raise AssertionError("bounded Cargo command omitted the explicit workspace --config") from error
+    if index != 1 or command[index + 1] != str(config):
+        raise AssertionError(f"Cargo config argv is not the canonical absolute path: {command!r}")
+    if command[3] != "run" or command[4] != "-q":
+        raise AssertionError(f"Cargo options were not placed before the run subcommand: {command!r}")
+
+
 def run_controls() -> None:
     original = SPEC.read_text(encoding="utf-8")
     old_polynomial = "4129u16"
@@ -153,11 +183,11 @@ def run_controls() -> None:
         )
         if cli_paths != canonical_paths or windows_cli_paths != canonical_paths:
             raise AssertionError(f"generator CLI paths are not canonical POSIX identities: {cli_paths!r}")
-        command = [
-            "cargo", "run", "-q", "--release", "--manifest-path", str(ROOT / "code/packages/rust/Cargo.toml"),
-            "-p", "coding_adventures_warrant_corpus_gen", "--bin", "warrant-corpus-gen", "--",
+        command = generator_command()
+        if command[-6:] != [
             "--warrant", cli_paths[0], "--profile", cli_paths[1], "--out", cli_paths[2],
-        ]
+        ]:
+            raise AssertionError(f"generator paths changed from canonical repository identities: {command!r}")
         # `run_command` owns the process group/tree and captures output to temp files. Its
         # wrapper has no cwd parameter, so this constant Python shim changes cwd and
         # launches cargo with an argument vector, without involving a shell.
@@ -213,6 +243,7 @@ def main() -> int:
         raise AssertionError(f"committed v2 corpus failed independent verification: {report.mismatches!r}")
     run_shape_controls()
     run_supervisor_controls()
+    run_cargo_config_controls()
     run_controls()
     print("board-vm-crc: PASS, 256/256 Bytes<1> claim RHS values match binascii.crc_hqx; missing, malformed, wrong-suite, wrong-RHS, and incomplete-domain claims rejected")
     print("board-vm-crc controls: PASS, supervisor timeout/refusal; stale source hash; damaged chunk; regenerated wrong model passes v2 but fails 255/256 CRC comparisons")
