@@ -12,8 +12,12 @@ as they are read, and malformed fields retain the lower length-prefixed codec's
 exact errors. Every refusal returns an empty Batch.
 
 `Encode` checks the operation count, kind, Delete value shape, field widths,
-and complete integer-sized wire extent before allocating. On success it returns
-one detached batch with a little-endian header and canonical uint32-varint
-fields in the original operation order. Deletes accept nil or empty values; a
-nonempty Delete value is rejected rather than silently discarded. The batch's
-sequence is written as the raw uint64 carried in its header.
+and complete integer-sized wire extent before allocating. `EncodeBounded`
+shares this path and additionally caps the complete encoded bytes, including
+the header and field varint prefixes. Existing operation and field refusals
+precede the record-size check, while native-int arithmetic overflow keeps its
+existing refusal. On success either encoder returns one detached batch with a
+little-endian header and canonical uint32-varint fields in original operation
+order. Deletes accept nil or empty values; a nonempty Delete value is rejected
+rather than silently discarded. The sequence remains the raw uint64 carried
+in the header.

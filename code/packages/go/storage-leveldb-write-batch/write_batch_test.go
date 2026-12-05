@@ -121,6 +121,102 @@ func TestEncodeEmptyBatchAndTombstoneEmptyValues(t *testing.T) {
 	}
 }
 
+func TestEncodeBoundedExactFitHeaderOnlyAndOneByteShort(t *testing.T) {
+	batch := Batch{Sequence: math.MaxUint64, Operations: []Operation{
+		{Kind: Delete, Key: []byte("same")},
+		{Kind: Put, Key: []byte("same"), Value: []byte{0, 0xff, 'v'}},
+	}}
+	legacy, err := Encode(batch, 2, 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, limit := range []int{len(legacy), len(legacy) + 10} {
+		got, err := EncodeBounded(batch, 2, 8, limit)
+		if err != nil || !bytes.Equal(got, legacy) {
+			t.Fatalf("limit %d: EncodeBounded=(%x,%v), legacy=%x", limit, got, err, legacy)
+		}
+	}
+	got, err := EncodeBounded(batch, 2, 8, len(legacy)-1)
+	if got != nil || err != ErrRecordTooLarge {
+		t.Fatalf("one-byte-short=(%x,%v)", got, err)
+	}
+	for _, limit := range []int{0, 11, 12} {
+		got, err := EncodeBounded(Batch{Sequence: 17}, 0, 0, limit)
+		if limit < headerBytes {
+			if got != nil || err != ErrRecordTooLarge {
+				t.Fatalf("header limit %d=(%x,%v)", limit, got, err)
+			}
+		} else if err != nil || !bytes.Equal(got, batchHeader(17, 0)) {
+			t.Fatalf("header exact limit %d=(%x,%v)", limit, got, err)
+		}
+	}
+}
+
+func TestEncodeBoundedPreservesExistingAdmissionOrder(t *testing.T) {
+	for _, test := range []struct {
+		name          string
+		batch         Batch
+		maxOperations int
+		maxFieldBytes uint32
+		maxRecord     int
+		want          error
+	}{
+		{"negative operation limit before negative byte limit", Batch{Operations: []Operation{{Kind: 99}}}, -1, 0, -1, ErrInvalidOperationLimit},
+		{"count before negative byte limit", Batch{Operations: []Operation{{Kind: 99}}}, 0, 0, -1, ErrTooManyOperations},
+		{"negative record limit after count", Batch{}, 0, 0, -1, ErrInvalidRecordLimit},
+		{"kind before too-small record limit", Batch{Operations: []Operation{{Kind: 99}}}, 1, 0, 0, ErrUnknownKind},
+		{"delete shape before record limit", Batch{Operations: []Operation{{Kind: Delete, Value: []byte("x")}}}, 1, 4, 0, ErrDeleteHasValue},
+		{"field width before record limit", Batch{Operations: []Operation{{Kind: Put, Key: []byte("long"), Value: []byte("also long")}}}, 1, 3, 0, storageleveldblengthprefixed.ErrFieldTooLarge},
+		{"record limit after valid operation", Batch{Operations: []Operation{{Kind: Put, Key: []byte("k"), Value: []byte("v")}}}, 1, 1, 12, ErrRecordTooLarge},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			before := cloneBatch(test.batch)
+			wire, err := EncodeBounded(test.batch, test.maxOperations, test.maxFieldBytes, test.maxRecord)
+			if wire != nil || err != test.want {
+				t.Fatalf("EncodeBounded=(%x,%v), want nil/%v", wire, err, test.want)
+			}
+			if !reflect.DeepEqual(test.batch, before) {
+				t.Fatal("EncodeBounded changed refused input")
+			}
+		})
+	}
+}
+
+func TestEncodeAndBoundedEncoderShareCanonicalBytesAndInputOwnership(t *testing.T) {
+	key := []byte{0, 0xff, 'k'}
+	value := []byte("value")
+	batch := Batch{Sequence: math.MaxUint64, Operations: []Operation{{Kind: Put, Key: key, Value: value}}}
+	legacy, err := Encode(batch, 1, 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bounded, err := EncodeBounded(batch, 1, 8, len(legacy))
+	if err != nil || !bytes.Equal(legacy, bounded) {
+		t.Fatalf("bounded canonical=(%x,%v), legacy=%x", bounded, err, legacy)
+	}
+	key[0] = 'x'
+	value[0] = 'x'
+	if !bytes.Equal(bounded, legacy) {
+		t.Fatal("encoded result aliases input fields")
+	}
+}
+
+func TestEncodeBoundedRefusalPrecedesLargeOutputAllocation(t *testing.T) {
+	large := bytes.Repeat([]byte{'x'}, 1<<20)
+	batch := Batch{Operations: []Operation{{Kind: Put, Key: large, Value: large}}}
+	var got []byte
+	var gotErr error
+	allocations := testing.AllocsPerRun(20, func() {
+		got, gotErr = EncodeBounded(batch, 1, 1<<20, 12)
+	})
+	if got != nil || gotErr != ErrRecordTooLarge {
+		t.Fatalf("bounded refusal=(%x,%v)", got, gotErr)
+	}
+	if allocations > 0.1 {
+		t.Fatalf("oversized record allocated %.1f objects before refusing", allocations)
+	}
+}
+
 func TestEncodeAdmissionAndFieldRefusalOrder(t *testing.T) {
 	for _, test := range []struct {
 		name          string
@@ -218,6 +314,13 @@ func TestEncodeLengthPrefixBoundaries(t *testing.T) {
 		}
 		if binary.LittleEndian.Uint64(wire[:8]) != batch.Sequence {
 			t.Fatalf("size %d sequence header changed", size)
+		}
+		bounded, err := EncodeBounded(batch, 1, uint32(size), len(wire))
+		if err != nil || !bytes.Equal(bounded, wire) {
+			t.Fatalf("size %d exact bounded output differs: %v", size, err)
+		}
+		if rejected, err := EncodeBounded(batch, 1, uint32(size), len(wire)-1); rejected != nil || err != ErrRecordTooLarge {
+			t.Fatalf("size %d one-byte-short=(%x,%v)", size, rejected, err)
 		}
 	}
 }
@@ -390,6 +493,54 @@ func FuzzEncode(f *testing.F) {
 			decoded.Operations[0].Kind != operation.Kind || !bytes.Equal(decoded.Operations[0].Key, key) ||
 			!bytes.Equal(decoded.Operations[0].Value, operation.Value) {
 			t.Fatalf("Encode/Decode mismatch: %#v, %v", decoded, err)
+		}
+	})
+}
+
+func FuzzEncodeBounded(f *testing.F) {
+	f.Add(uint64(0), byte(Delete), []byte("key"), []byte(nil), int16(0), int16(15))
+	f.Add(uint64(math.MaxUint64), byte(Put), []byte{0, 0xff}, []byte("value"), int16(1), int16(24))
+	f.Add(uint64(17), byte(9), []byte("bad"), []byte(nil), int16(1), int16(12))
+	f.Fuzz(func(t *testing.T, sequence uint64, kind byte, key, value []byte, maxOperations, maxRecord int16) {
+		if len(key) > 4096 || len(value) > 4096 {
+			t.Skip()
+		}
+		batch := Batch{Sequence: sequence, Operations: []Operation{{Kind: Kind(kind), Key: key, Value: value}}}
+		if batch.Operations[0].Kind == Delete {
+			batch.Operations[0].Value = nil
+		}
+		before := cloneBatch(batch)
+		bounded, boundedErr := EncodeBounded(batch, int(maxOperations), 4096, int(maxRecord))
+		if !reflect.DeepEqual(batch, before) {
+			t.Fatal("EncodeBounded changed input batch")
+		}
+		if err := validateOperationCount(uint64(len(batch.Operations)), int(maxOperations)); err != nil {
+			if bounded != nil || boundedErr != err {
+				t.Fatalf("count admission=(%x,%v), want %v", bounded, boundedErr, err)
+			}
+			return
+		}
+		if maxRecord < 0 {
+			if bounded != nil || boundedErr != ErrInvalidRecordLimit {
+				t.Fatalf("negative record limit=(%x,%v)", bounded, boundedErr)
+			}
+			return
+		}
+		legacy, legacyErr := Encode(batch, int(maxOperations), 4096)
+		if legacyErr != nil {
+			if bounded != nil || boundedErr != legacyErr {
+				t.Fatalf("bounded operation result=(%x,%v), legacy=%v", bounded, boundedErr, legacyErr)
+			}
+			return
+		}
+		if len(legacy) > int(maxRecord) {
+			if bounded != nil || boundedErr != ErrRecordTooLarge {
+				t.Fatalf("oversize bounded result=(%x,%v), size=%d cap=%d", bounded, boundedErr, len(legacy), maxRecord)
+			}
+			return
+		}
+		if boundedErr != nil || !bytes.Equal(bounded, legacy) {
+			t.Fatalf("bounded result=(%x,%v), legacy=%x", bounded, boundedErr, legacy)
 		}
 	})
 }

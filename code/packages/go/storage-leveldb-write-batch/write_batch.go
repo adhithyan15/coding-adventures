@@ -29,6 +29,8 @@ var (
 	ErrCountMismatch         = errors.New("LevelDB WriteBatch: operation count does not match header")
 	ErrDeleteHasValue        = errors.New("LevelDB WriteBatch: Delete operation has a nonempty value")
 	ErrBatchTooLarge         = errors.New("LevelDB WriteBatch: encoded extent exceeds int range")
+	ErrInvalidRecordLimit    = errors.New("LevelDB WriteBatch: negative record limit")
+	ErrRecordTooLarge        = errors.New("LevelDB WriteBatch: encoded record exceeds limit")
 )
 
 // Operation is one detached WriteBatch key/value mutation. Delete operations
@@ -108,8 +110,25 @@ func Decode(wire []byte, maxOperations int, maxFieldBytes uint32) (Batch, error)
 // remain stable for the duration of the call. Sequence retains all 64 bits;
 // internal-key sequence limits are enforced by a later replay layer.
 func Encode(batch Batch, maxOperations int, maxFieldBytes uint32) ([]byte, error) {
+	return encode(batch, maxOperations, maxFieldBytes, int(^uint(0)>>1))
+}
+
+// EncodeBounded serializes a canonical LevelDB WriteBatch whose complete
+// encoded size, including its 12-byte header, does not exceed maxRecordBytes.
+// The operation-count check precedes negative record-limit admission; existing
+// operation and field validation precedes the final record-size comparison.
+// The whole size is checked before allocating the result. Caller buffers must
+// remain stable for the duration of the call.
+func EncodeBounded(batch Batch, maxOperations int, maxFieldBytes uint32, maxRecordBytes int) ([]byte, error) {
+	return encode(batch, maxOperations, maxFieldBytes, maxRecordBytes)
+}
+
+func encode(batch Batch, maxOperations int, maxFieldBytes uint32, maxRecordBytes int) ([]byte, error) {
 	if err := validateOperationCount(uint64(len(batch.Operations)), maxOperations); err != nil {
 		return nil, err
+	}
+	if maxRecordBytes < 0 {
+		return nil, ErrInvalidRecordLimit
 	}
 
 	totalBytes := headerBytes
@@ -136,6 +155,9 @@ func Encode(batch Batch, maxOperations int, maxFieldBytes uint32) ([]byte, error
 				return nil, err
 			}
 		}
+	}
+	if totalBytes > maxRecordBytes {
+		return nil, ErrRecordTooLarge
 	}
 
 	wire := make([]byte, totalBytes)
