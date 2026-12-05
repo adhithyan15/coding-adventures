@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- Migrated test runner from `pytest` / `pytest-cov` to `coding_adventures_test_bootstrap` TAP v14 runner.
+
 ## 0.1.0
 
 - Add a deterministic virtual deadline queue with bounded JSON, atomic
