@@ -1,0 +1,5 @@
+0:document
+1:heading level=2
+2:text "Foo"
+2:soft_break
+2:text "Bar"

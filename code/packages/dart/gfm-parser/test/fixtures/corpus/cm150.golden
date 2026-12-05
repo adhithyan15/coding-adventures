@@ -1,0 +1,2 @@
+0:document
+1:raw_block format="html" value=" <div>\n  *hello*\n         <foo><a>\n"

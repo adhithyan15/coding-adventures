@@ -1,0 +1,3 @@
+0:document
+1:paragraph
+2:image dest="train.jpg" title=~ alt="foo"

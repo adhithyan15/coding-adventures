@@ -1,0 +1,7 @@
+0:document
+1:list ordered=true start=1 tight=true
+2:list_item
+3:paragraph
+4:text "A paragraph"
+4:soft_break
+4:text "with two lines."

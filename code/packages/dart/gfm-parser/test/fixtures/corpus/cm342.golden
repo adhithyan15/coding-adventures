@@ -1,0 +1,6 @@
+0:document
+1:paragraph
+2:text "["
+2:text "not a "
+2:code_span "link](/foo"
+2:text ")"

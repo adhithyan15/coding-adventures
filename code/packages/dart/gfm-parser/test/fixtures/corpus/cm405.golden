@@ -1,0 +1,6 @@
+0:document
+1:paragraph
+2:emphasis
+3:text "foo"
+3:soft_break
+3:text "bar"

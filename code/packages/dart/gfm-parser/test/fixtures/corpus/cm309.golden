@@ -1,0 +1,12 @@
+0:document
+1:list ordered=false start=~ tight=false
+2:list_item
+3:paragraph
+4:text "foo"
+3:paragraph
+4:text "notcode"
+2:list_item
+3:paragraph
+4:text "foo"
+1:raw_block format="html" value="<!-- -->\n"
+1:code_block lang=~ value="code\n"

@@ -1,0 +1,4 @@
+0:document
+1:paragraph
+2:link dest="foo%20b%C3%A4" title=~
+3:text "link"

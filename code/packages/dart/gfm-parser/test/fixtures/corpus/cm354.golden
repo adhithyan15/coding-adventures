@@ -1,0 +1,16 @@
+0:document
+1:paragraph
+2:text "*"
+2:text "$"
+2:text "*"
+2:text "alpha."
+1:paragraph
+2:text "*"
+2:text "£"
+2:text "*"
+2:text "bravo."
+1:paragraph
+2:text "*"
+2:text "€"
+2:text "*"
+2:text "charlie."

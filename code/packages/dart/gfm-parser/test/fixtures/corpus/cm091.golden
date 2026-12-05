@@ -1,0 +1,9 @@
+0:document
+1:heading level=2
+2:text "`Foo"
+1:paragraph
+2:text "`"
+1:heading level=2
+2:text "<a title=\"a lot"
+1:paragraph
+2:text "of dashes\"/>"

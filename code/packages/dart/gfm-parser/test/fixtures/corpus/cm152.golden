@@ -1,0 +1,6 @@
+0:document
+1:raw_block format="html" value="<DIV CLASS=\"foo\">\n"
+1:paragraph
+2:emphasis
+3:text "Markdown"
+1:raw_block format="html" value="</DIV>\n"

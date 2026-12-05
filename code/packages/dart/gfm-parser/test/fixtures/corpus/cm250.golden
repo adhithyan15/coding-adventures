@@ -1,0 +1,8 @@
+0:document
+1:blockquote
+2:blockquote
+3:blockquote
+4:paragraph
+5:text "foo"
+5:soft_break
+5:text "bar"

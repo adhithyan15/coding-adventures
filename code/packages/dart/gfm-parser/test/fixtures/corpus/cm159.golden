@@ -1,0 +1,2 @@
+0:document
+1:raw_block format="html" value="<div><a href=\"bar\">*foo*</a></div>\n"

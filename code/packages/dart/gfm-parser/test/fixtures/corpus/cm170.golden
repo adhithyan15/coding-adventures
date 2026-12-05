@@ -1,0 +1,4 @@
+0:document
+1:raw_block format="html" value="<script type=\"text/javascript\">\n// JavaScript example\n\ndocument.getElementById(\"demo\").innerHTML = \"Hello JavaScript!\";\n</script>\n"
+1:paragraph
+2:text "okay"

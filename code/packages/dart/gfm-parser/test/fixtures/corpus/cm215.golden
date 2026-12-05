@@ -1,0 +1,6 @@
+0:document
+1:heading level=1
+2:text "bar"
+1:paragraph
+2:link dest="/url" title=~
+3:text "foo"

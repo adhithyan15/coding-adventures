@@ -1,0 +1,6 @@
+0:document
+1:raw_block format="html" value="<table>\n"
+1:raw_block format="html" value="  <tr>\n"
+1:code_block lang=~ value="<td>\n  Hi\n</td>\n"
+1:raw_block format="html" value="  </tr>\n"
+1:raw_block format="html" value="</table>\n"

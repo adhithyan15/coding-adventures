@@ -1,0 +1,4 @@
+0:document
+1:paragraph
+2:link dest="/url%5Cbar*baz" title="foo\"bar\\baz"
+3:text "foo"

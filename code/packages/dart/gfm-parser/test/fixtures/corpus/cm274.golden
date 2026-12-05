@@ -1,0 +1,7 @@
+0:document
+1:list ordered=true start=1 tight=false
+2:list_item
+3:code_block lang=~ value=" indented code\n"
+3:paragraph
+4:text "paragraph"
+3:code_block lang=~ value="more code\n"

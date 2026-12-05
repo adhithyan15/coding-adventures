@@ -1,0 +1,5 @@
+0:document
+1:paragraph
+2:text "aaa"
+2:hard_break
+2:text "bbb"

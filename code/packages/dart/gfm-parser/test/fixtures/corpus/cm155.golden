@@ -1,0 +1,5 @@
+0:document
+1:raw_block format="html" value="<div>\n*foo*\n"
+1:paragraph
+2:emphasis
+3:text "bar"

@@ -1,0 +1,3 @@
+0:document
+1:paragraph
+2:autolink dest="a+b+c:d" email=false

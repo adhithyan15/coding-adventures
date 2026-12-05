@@ -1,0 +1,5 @@
+0:document
+1:paragraph
+2:link dest="/url1" title=~
+3:text "foo"
+2:text "(not a link)"

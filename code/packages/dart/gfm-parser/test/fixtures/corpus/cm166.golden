@@ -1,0 +1,2 @@
+0:document
+1:raw_block format="html" value="<del>\n*foo*\n</del>\n"

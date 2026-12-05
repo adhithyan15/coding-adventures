@@ -1,0 +1,3 @@
+0:document
+1:raw_block format="html" value="  <!-- foo -->\n"
+1:code_block lang=~ value="<!-- foo -->\n"

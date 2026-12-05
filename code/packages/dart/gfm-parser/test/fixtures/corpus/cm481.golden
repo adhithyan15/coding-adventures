@@ -1,0 +1,5 @@
+0:document
+1:paragraph
+2:text "__"
+2:text "a"
+2:autolink dest="https://foo.bar/?q=__" email=false

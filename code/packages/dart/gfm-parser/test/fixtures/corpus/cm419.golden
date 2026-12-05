@@ -1,0 +1,7 @@
+0:document
+1:paragraph
+2:emphasis
+3:text "foo "
+3:link dest="/url" title=~
+4:emphasis
+5:text "bar"

@@ -1,0 +1,9 @@
+0:document
+1:heading level=1
+2:text "Foo "
+2:emphasis
+3:text "bar"
+1:heading level=2
+2:text "Foo "
+2:emphasis
+3:text "bar"

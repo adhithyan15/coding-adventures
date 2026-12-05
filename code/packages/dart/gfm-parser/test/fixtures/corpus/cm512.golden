@@ -1,0 +1,10 @@
+0:document
+1:paragraph
+2:link dest="/uri" title=~
+3:text "link "
+3:text "["
+3:text "foo "
+3:text "["
+3:text "bar"
+3:text "]"
+3:text "]"

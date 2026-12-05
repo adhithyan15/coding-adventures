@@ -1,0 +1,5 @@
+0:document
+1:code_block lang=~ value="indented code\n"
+1:paragraph
+2:text "paragraph"
+1:code_block lang=~ value="more code\n"

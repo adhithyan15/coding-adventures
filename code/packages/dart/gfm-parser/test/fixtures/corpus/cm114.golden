@@ -1,0 +1,4 @@
+0:document
+1:code_block lang=~ value="foo\n"
+1:paragraph
+2:text "bar"

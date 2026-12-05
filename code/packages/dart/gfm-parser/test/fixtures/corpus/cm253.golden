@@ -1,0 +1,9 @@
+0:document
+1:paragraph
+2:text "A paragraph"
+2:soft_break
+2:text "with two lines."
+1:code_block lang=~ value="indented code\n"
+1:blockquote
+2:paragraph
+3:text "A block quote."

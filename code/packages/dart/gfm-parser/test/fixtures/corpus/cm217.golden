@@ -1,0 +1,12 @@
+0:document
+1:paragraph
+2:link dest="/foo-url" title="foo"
+3:text "foo"
+2:text ","
+2:soft_break
+2:link dest="/bar-url" title="bar"
+3:text "bar"
+2:text ","
+2:soft_break
+2:link dest="/baz-url" title=~
+3:text "baz"

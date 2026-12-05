@@ -1,0 +1,6 @@
+0:document
+1:paragraph
+2:link dest="my_(url)" title="title (with parens)"
+3:text "Foo"
+3:text "*"
+3:text "bar]"

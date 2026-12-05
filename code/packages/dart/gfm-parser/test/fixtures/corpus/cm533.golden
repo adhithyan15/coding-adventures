@@ -1,0 +1,11 @@
+0:document
+1:paragraph
+2:text "["
+2:text "foo "
+2:emphasis
+3:text "bar "
+3:link dest="/uri" title=~
+4:text "baz"
+2:text "]"
+2:link dest="/uri" title=~
+3:text "ref"

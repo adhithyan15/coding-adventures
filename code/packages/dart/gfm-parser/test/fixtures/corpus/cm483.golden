@@ -1,0 +1,4 @@
+0:document
+1:paragraph
+2:link dest="/uri" title=~
+3:text "link"

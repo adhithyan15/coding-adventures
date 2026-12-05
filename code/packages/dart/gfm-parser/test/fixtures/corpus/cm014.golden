@@ -1,0 +1,20 @@
+0:document
+1:paragraph
+2:text "*not emphasized"
+2:text "*"
+2:soft_break
+2:text "<br/> not a tag"
+2:soft_break
+2:text "[not a link](/foo)"
+2:soft_break
+2:text "`not code`"
+2:soft_break
+2:text "1. not a list"
+2:soft_break
+2:text "* not a list"
+2:soft_break
+2:text "# not a heading"
+2:soft_break
+2:text "[foo]: /url \"not a reference\""
+2:soft_break
+2:text "&ouml; not a character entity"

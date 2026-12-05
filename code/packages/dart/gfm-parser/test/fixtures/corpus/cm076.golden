@@ -1,0 +1,7 @@
+0:document
+1:heading level=3
+2:text "foo ###"
+1:heading level=2
+2:text "foo ###"
+1:heading level=1
+2:text "foo #"

@@ -1,0 +1,15 @@
+0:document
+1:paragraph
+2:text "["
+2:text "a"
+2:text "](<b)c"
+2:soft_break
+2:text "["
+2:text "a"
+2:text "](<b)c>"
+2:soft_break
+2:text "["
+2:text "a"
+2:text "]("
+2:raw_inline format="html" value="<b>"
+2:text "c)"

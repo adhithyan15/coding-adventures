@@ -1,0 +1,3 @@
+0:document
+1:paragraph
+2:raw_inline format="html" value="<a href=\"foo\\\nbar\">"

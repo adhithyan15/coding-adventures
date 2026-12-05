@@ -1,0 +1,7 @@
+0:document
+1:list ordered=false start=~ tight=true
+2:list_item
+3:list ordered=false start=~ tight=true
+4:list_item
+5:paragraph
+6:text "foo"

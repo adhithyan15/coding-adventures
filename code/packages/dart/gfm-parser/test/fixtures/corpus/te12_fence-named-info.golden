@@ -1,0 +1,2 @@
+0:document
+1:code_block lang="typescript" value="const x = 1 < 2;\n"

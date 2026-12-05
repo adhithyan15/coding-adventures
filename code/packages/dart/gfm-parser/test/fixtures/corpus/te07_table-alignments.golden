@@ -1,0 +1,20 @@
+0:document
+1:table align=[~,L,C,R]
+2:table_row header=true
+3:table_cell
+4:text "Plain"
+3:table_cell
+4:text "Left"
+3:table_cell
+4:text "Center"
+3:table_cell
+4:text "Right"
+2:table_row header=false
+3:table_cell
+4:text "a"
+3:table_cell
+4:text "b"
+3:table_cell
+4:text "c"
+3:table_cell
+4:text "d"

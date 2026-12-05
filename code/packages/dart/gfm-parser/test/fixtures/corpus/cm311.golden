@@ -1,0 +1,11 @@
+0:document
+1:list ordered=true start=1 tight=false
+2:list_item
+3:paragraph
+4:text "a"
+2:list_item
+3:paragraph
+4:text "b"
+2:list_item
+3:paragraph
+4:text "c"

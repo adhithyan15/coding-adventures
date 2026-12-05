@@ -1,0 +1,2 @@
+0:document
+1:code_block lang="ruby" value="def foo(x)\n  return 3\nend\n"

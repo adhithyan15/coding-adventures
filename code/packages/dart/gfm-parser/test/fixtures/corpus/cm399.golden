@@ -1,0 +1,7 @@
+0:document
+1:paragraph
+2:emphasis
+3:text "("
+3:strong
+4:text "foo"
+3:text ")"

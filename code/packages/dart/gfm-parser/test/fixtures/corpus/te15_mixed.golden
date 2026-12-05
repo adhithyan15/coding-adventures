@@ -1,0 +1,16 @@
+0:document
+1:paragraph
+2:strikethrough
+3:text "old"
+1:list ordered=false start=~ tight=true
+2:task_item checked=true
+3:paragraph
+4:text "ship"
+1:table align=[C]
+2:table_row header=true
+3:table_cell
+4:text "A"
+2:table_row header=false
+3:table_cell
+4:text "cell"
+1:code_block lang="diagram" value="A < B\n"

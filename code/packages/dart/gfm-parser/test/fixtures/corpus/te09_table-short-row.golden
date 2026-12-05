@@ -1,0 +1,11 @@
+0:document
+1:table align=[~,~]
+2:table_row header=true
+3:table_cell
+4:text "A"
+3:table_cell
+4:text "B"
+2:table_row header=false
+3:table_cell
+4:text "one"
+3:table_cell

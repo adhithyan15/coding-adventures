@@ -1,0 +1,8 @@
+0:document
+1:paragraph
+2:text "Foo"
+2:soft_break
+2:text "= ="
+1:paragraph
+2:text "Foo"
+1:thematic_break

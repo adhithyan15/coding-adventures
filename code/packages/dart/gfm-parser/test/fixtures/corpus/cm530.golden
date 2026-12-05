@@ -1,0 +1,10 @@
+0:document
+1:paragraph
+2:link dest="/uri" title=~
+3:text "link "
+3:emphasis
+4:text "foo "
+4:strong
+5:text "bar"
+4:text " "
+4:code_span "#"

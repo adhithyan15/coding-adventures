@@ -1,0 +1,4 @@
+0:document
+1:raw_block format="html" value="<style\n  type=\"text/css\">\nh1 {color:red;}\n\np {color:blue;}\n</style>\n"
+1:paragraph
+2:text "okay"

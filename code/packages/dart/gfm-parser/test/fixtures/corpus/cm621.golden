@@ -1,0 +1,9 @@
+0:document
+1:paragraph
+2:text "< a><"
+2:soft_break
+2:text "foo><bar/ >"
+2:soft_break
+2:text "<foo bar=baz"
+2:soft_break
+2:text "bim!bop />"

@@ -1,0 +1,8 @@
+0:document
+1:blockquote
+2:paragraph
+3:text "aaa"
+1:thematic_break
+1:blockquote
+2:paragraph
+3:text "bbb"

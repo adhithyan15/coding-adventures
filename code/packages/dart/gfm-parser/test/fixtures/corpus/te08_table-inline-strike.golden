@@ -1,0 +1,10 @@
+0:document
+1:table align=[~]
+2:table_row header=true
+3:table_cell
+4:text "State"
+2:table_row header=false
+3:table_cell
+4:strikethrough
+5:text "old"
+4:text " new"

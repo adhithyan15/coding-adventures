@@ -1,0 +1,7 @@
+0:document
+1:paragraph
+2:text "["
+2:text "link"
+2:text "]("
+2:raw_inline format="html" value="<foo\nbar>"
+2:text ")"

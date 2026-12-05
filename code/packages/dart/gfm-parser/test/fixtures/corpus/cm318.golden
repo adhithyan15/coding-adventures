@@ -1,0 +1,10 @@
+0:document
+1:list ordered=false start=~ tight=true
+2:list_item
+3:paragraph
+4:text "a"
+2:list_item
+3:code_block lang=~ value="b\n\n\n"
+2:list_item
+3:paragraph
+4:text "c"

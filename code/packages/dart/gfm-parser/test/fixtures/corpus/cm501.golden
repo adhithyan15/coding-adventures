@@ -1,0 +1,10 @@
+0:document
+1:paragraph
+2:link dest="#fragment" title=~
+3:text "link"
+1:paragraph
+2:link dest="https://example.com#fragment" title=~
+3:text "link"
+1:paragraph
+2:link dest="https://example.com?foo=3#frag" title=~
+3:text "link"

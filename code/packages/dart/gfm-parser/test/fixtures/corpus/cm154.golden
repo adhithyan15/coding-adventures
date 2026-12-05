@@ -1,0 +1,2 @@
+0:document
+1:raw_block format="html" value="<div id=\"foo\" class=\"bar\n  baz\">\n</div>\n"

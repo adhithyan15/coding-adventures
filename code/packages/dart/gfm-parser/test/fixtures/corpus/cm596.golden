@@ -1,0 +1,3 @@
+0:document
+1:paragraph
+2:autolink dest="irc://foo.bar:2233/baz" email=false

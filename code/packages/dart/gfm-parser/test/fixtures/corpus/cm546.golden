@@ -1,0 +1,14 @@
+0:document
+1:paragraph
+2:text "["
+2:text "foo"
+2:text "]"
+2:text "["
+2:text "ref"
+2:text "["
+2:text "]"
+1:paragraph
+2:text "["
+2:text "ref"
+2:text "["
+2:text "]: /uri"

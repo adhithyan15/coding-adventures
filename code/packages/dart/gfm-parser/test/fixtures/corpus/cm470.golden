@@ -1,0 +1,9 @@
+0:document
+1:paragraph
+2:emphasis
+3:text "foo "
+3:strong
+4:text "bar "
+4:text "*"
+4:text "baz bim"
+3:text " bam"

@@ -1,0 +1,6 @@
+0:document
+1:blockquote
+2:code_block lang=~ value=""
+1:paragraph
+2:text "foo"
+1:code_block lang=~ value=""

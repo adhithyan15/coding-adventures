@@ -1,0 +1,6 @@
+0:document
+1:paragraph
+2:text "**"
+2:text "foo "
+2:strong
+3:text "bar baz"

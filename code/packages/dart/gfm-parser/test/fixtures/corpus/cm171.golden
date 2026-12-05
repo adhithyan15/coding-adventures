@@ -1,0 +1,2 @@
+0:document
+1:raw_block format="html" value="<textarea>\n\n*foo*\n\n_bar_\n\n</textarea>\n"
