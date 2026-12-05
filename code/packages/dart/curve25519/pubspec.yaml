@@ -1,0 +1,18 @@
+name: coding_adventures_curve25519
+version: 0.1.0
+description: 'Curve25519 field arithmetic and X25519 Diffie-Hellman.'
+repository: https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/dart/curve25519
+publish_to: none
+
+environment:
+  sdk: ^3.0.0
+
+dependencies: {}
+
+dev_dependencies:
+  test: ^1.24.0
+  coverage: ^1.6.0
+  coding_adventures_pbt:
+    path: ../pbt
+  coding_adventures_fuzz:
+    path: ../fuzz
