@@ -14,10 +14,9 @@ Covers:
 from __future__ import annotations
 
 import io
-import sys
 from unittest.mock import patch
 
-import pytest
+from _harness import raises
 
 from twig import TwigVM
 from twig.ast_extract import extract_program
@@ -26,7 +25,6 @@ from twig.compiler import _HOST_SYSCALLS, _is_module_qualified, compile_program
 from twig.errors import TwigCompileError, TwigExitRequest, TwigRuntimeError
 from twig.free_vars import free_vars
 from twig.parser import parse_twig
-
 
 # ---------------------------------------------------------------------------
 # _is_module_qualified
@@ -101,10 +99,9 @@ class TestCompilerSyscallEmission:
         main = module.get_function("main")
         assert main is not None
         syscall_instrs = [
-            i for i in main.instructions
-            if i.op == "call_builtin"
-            and i.srcs
-            and i.srcs[0] == "syscall"
+            i
+            for i in main.instructions
+            if i.op == "call_builtin" and i.srcs and i.srcs[0] == "syscall"
         ]
         assert len(syscall_instrs) == 1
         instr = syscall_instrs[0]
@@ -116,10 +113,9 @@ class TestCompilerSyscallEmission:
         main = module.get_function("main")
         assert main is not None
         syscall_instrs = [
-            i for i in main.instructions
-            if i.op == "call_builtin"
-            and i.srcs
-            and i.srcs[0] == "syscall"
+            i
+            for i in main.instructions
+            if i.op == "call_builtin" and i.srcs and i.srcs[0] == "syscall"
         ]
         assert len(syscall_instrs) == 1
         assert syscall_instrs[0].srcs[1] == 2
@@ -129,16 +125,15 @@ class TestCompilerSyscallEmission:
         main = module.get_function("main")
         assert main is not None
         syscall_instrs = [
-            i for i in main.instructions
-            if i.op == "call_builtin"
-            and i.srcs
-            and i.srcs[0] == "syscall"
+            i
+            for i in main.instructions
+            if i.op == "call_builtin" and i.srcs and i.srcs[0] == "syscall"
         ]
         assert len(syscall_instrs) == 1
         assert syscall_instrs[0].srcs[1] == 10
 
     def test_unknown_host_call_raises(self) -> None:
-        with pytest.raises(TwigCompileError, match="unknown host call"):
+        with raises(TwigCompileError, match="unknown host call"):
             self._compile("(host/unknown-thing 99)")
 
 
@@ -195,14 +190,14 @@ class TestVMSyscall:
         """SYSCALL 10 must raise TwigExitRequest (not sys.exit) so embedded
         hosts can catch it without the entire Python process dying."""
         vm = TwigVM()
-        with pytest.raises(TwigExitRequest) as exc_info:
+        with raises(TwigExitRequest) as exc_info:
             vm.run("(host/exit 42)")
         assert exc_info.value.code == 42
 
     def test_exit_code_zero(self) -> None:
         """Exit code 0 also raises TwigExitRequest."""
         vm = TwigVM()
-        with pytest.raises(TwigExitRequest) as exc_info:
+        with raises(TwigExitRequest) as exc_info:
             vm.run("(host/exit 0)")
         assert exc_info.value.code == 0
 
@@ -217,9 +212,7 @@ class TestVMSyscall:
 
         # Build a minimal IIR module that calls syscall 99.
         instr_num = IIRInstr("const", "_n1", [99], type_hint="any")
-        instr_call = IIRInstr(
-            "call_builtin", "_r1", ["syscall", 99], type_hint="any"
-        )
+        instr_call = IIRInstr("call_builtin", "_r1", ["syscall", 99], type_hint="any")
         instr_ret = IIRInstr("ret", None, ["_n1"], type_hint="any")
         main_fn = IIRFunction(
             name="main",
@@ -236,7 +229,7 @@ class TestVMSyscall:
             language="twig",
         )
         vm = TwigVM()
-        with pytest.raises(TwigRuntimeError, match="unknown syscall"):
+        with raises(TwigRuntimeError, match="unknown syscall"):
             vm.execute_module(module)
 
 
@@ -272,9 +265,7 @@ class TestFreeVarsHostCalls:
 
     def test_host_write_byte_not_free(self) -> None:
         """``x`` is free; ``host/write-byte`` is a qualified name — not free."""
-        lam = _lambda_from(
-            "(lambda (y) (host/write-byte y))"
-        )
+        lam = _lambda_from("(lambda (y) (host/write-byte y))")
         fvs = free_vars(lam, globals_={"+"})
         assert "host/write-byte" not in fvs
         # ``y`` is a param, so it's also not free.
@@ -282,18 +273,14 @@ class TestFreeVarsHostCalls:
 
     def test_captured_var_still_free_with_host_call(self) -> None:
         """Local variable x is free; host call is not."""
-        lam = _lambda_from(
-            "(define (f x) (lambda (y) (host/write-byte x)))"
-        )
+        lam = _lambda_from("(define (f x) (lambda (y) (host/write-byte x)))")
         fvs = free_vars(lam, globals_={"+"})
         assert "x" in fvs
         assert "host/write-byte" not in fvs
 
     def test_division_operator_is_not_module_qualified(self) -> None:
         """``/`` must NOT be treated as a module-qualified name."""
-        lam = _lambda_from(
-            "(define (f n) (lambda (x) (/ x n)))"
-        )
+        lam = _lambda_from("(define (f n) (lambda (x) (/ x n)))")
         # ``n`` is captured; ``/`` is a builtin (in globals_)
         fvs = free_vars(lam, globals_={"/", "+"})
         assert "n" in fvs

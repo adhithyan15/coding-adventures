@@ -619,22 +619,108 @@ export class Program {
     if (missing !== undefined) throw new KitError("level-missing", "the expression reaches a construct of a level this lane lacks", { level: missing });
   }
 
+  /** Complete known level reach for one expression, including signatures and transitive model/op closure. */
+  expressionReach(ir: unknown, vars: readonly Param[]): readonly string[] {
+    const scan = newInfo();
+    reachExpr(ir, 1, this.order, scan);
+    return [...this.reachedLevels(scan, vars.map((variable) => variable.ty))];
+  }
+
+  /** Exact R9 level set: reached tags plus non-core type requirements. */
+  expressionRequirements(ir: unknown, vars: readonly Param[], extraTypes: readonly Ty[] = []): readonly string[] {
+    const scan = newInfo();
+    reachExpr(ir, 1, this.order, scan);
+    const { tags, types } = this.reachedParts(scan, [...vars.map((variable) => variable.ty), ...extraTypes]);
+    for (const level of types) if (level !== "ir.core") tags.add(level);
+    for (const level of this.typedMatchRequirements(ir, vars)) tags.add(level);
+    return [...tags];
+  }
+
+  /**
+   * R76's match level depends on the inferred scrutinee type, not just tags or
+   * patterns. Keep this reach-only pass narrow: it asks the existing typer for
+   * each scrutinee type, including nested matches, and records the same ir.data requirement
+   * that typeMatch reports for every non-Result. It never executes a match or
+   * adds data-level typing/execution support.
+   */
+  private typedMatchRequirements(ir: unknown, vars: readonly Param[]): ReadonlySet<string> {
+    const levels = new Set<string>();
+    const initialScope: Scope = new Map(vars.map((variable, slot) => [variable.name, { slot, ty: variable.ty }]));
+    const visit = (node: unknown, scope: Scope, depth: number): void => {
+      if (depth > 200 || !isNodeArray(node)) return;
+      const tag = node[0];
+      if (tag === "match") {
+        const scrutinee = node[1];
+        // Visit the scrutinee first so a nested match contributes its own
+        // reach, then use the normal typer to infer its result in this scope.
+        visit(scrutinee, scope, depth + 1);
+        let typedScrutinee: T | undefined;
+        try {
+          typedScrutinee = this.typeExpr(scrutinee, scope);
+          if (typedScrutinee.ty.k !== "Result") levels.add("ir.data");
+        } catch (error) {
+          // A nested or Option scrutinee can itself reach data before its
+          // enclosing match is typed. Preserve that exact reach; all other
+          // typing refusals keep their later normative precedence.
+          if (error instanceof KitError && error.code === "level-missing" && error.level === "ir.data") levels.add("ir.data");
+        }
+        const arms = node[2];
+        if (Array.isArray(arms)) {
+          for (const arm of arms) {
+            if (!Array.isArray(arm) || arm.length !== 2) continue;
+            const armScope = new Map(scope);
+            if (typedScrutinee?.ty.k === "Result") {
+              try {
+                this.typePattern(arm[0], typedScrutinee.ty, armScope, new Set(), 1);
+              } catch {
+                // Invalid patterns are refused by the ordinary typing pass.
+                // Reusing no new bindings here keeps reach analysis from
+                // changing that error's precedence.
+              }
+            }
+            visit(arm[1], armScope, depth + 1);
+          }
+        }
+        return;
+      }
+      for (let index = 1; index < node.length; index += 1) {
+        const child = node[index];
+        if (!Array.isArray(child)) continue;
+        if (isNodeArray(child)) visit(child, scope, depth + 1);
+        else for (const item of child) visit(item, scope, depth + 1);
+      }
+    };
+    visit(ir, initialScope, 1);
+    return levels;
+  }
+
   /**
    * The first level this lane lacks among what `scan` reaches (its own tags and
    * types, the models and ops it reaches transitively, and the extra types the
    * caller passes: an environment, an op signature), or `undefined`.
    */
   private missingLevel(scan: ScanInfo, extraTypes: readonly Ty[]): string | undefined {
-    const levels = new Set<string>();
+    return firstMissing(this.reachedLevels(scan, extraTypes), this.levels);
+  }
+
+  /** All levels in a scan, including signatures and every transitive model/op dependency. */
+  private reachedLevels(scan: ScanInfo, extraTypes: readonly Ty[]): Set<string> {
+    const { tags, types } = this.reachedParts(scan, extraTypes);
+    return new Set([...tags, ...types]);
+  }
+
+  private reachedParts(scan: ScanInfo, extraTypes: readonly Ty[]): { tags: Set<string>; types: Set<string> } {
+    const tags = new Set<string>();
+    const types = new Set<string>();
     const seenModels = new Set<string>();
     const seenOps = new Set<string>();
     // A name must be declared before its level can be read: an undeclared one is a typing error wherever it stands.
     const typeSet = (ty: Ty): void => {
       checkNames(ty, this.table, "ill-typed");
-      typeLevels(ty, levels);
+      typeLevels(ty, types);
     };
     const visitScan = (info: ScanInfo): void => {
-      for (const level of info.levels) levels.add(level);
+      for (const level of info.levels) tags.add(level);
       for (const written of info.litTypes) {
         try {
           typeSet(parseType(written, { allowInt: true }));
@@ -654,13 +740,13 @@ export class Program {
         seenModels.add(modelName);
         const model = this.models.get(modelName) as ModelInfo;
         model.params.forEach((p) => typeSet(p.ty));
-        if (model.lateLevel !== undefined) levels.add(model.lateLevel);
+        if (model.lateLevel !== undefined) tags.add(model.lateLevel);
         visitScan(model.scan);
       }
     };
     visitScan(scan);
     extraTypes.forEach(typeSet);
-    return firstMissing(levels, this.levels);
+    return { tags, types };
   }
 
   /**
