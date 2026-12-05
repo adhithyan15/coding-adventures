@@ -69,6 +69,8 @@ type FlushReceipt struct {
 	Retirement storageleveldbwalretirementexecute.Receipt
 	// RetirementError preserves the exact retirement failure, including an internal admission refusal.
 	RetirementError error
+	// RetirementTicket authorizes a same-owner retry only when the first retirement pass had an uncertain effect.
+	RetirementTicket WALRetirementTicket
 }
 
 // Flush freezes the one pending WAL, builds and durably publishes its SST,
@@ -304,7 +306,7 @@ func (db DB) Flush(limits FlushLimits) (FlushReceipt, error) {
 		receipt.CleanupError = err
 		return receipt, err
 	}
-	retirement, retirementErr := storageleveldbwalretirementexecute.Execute(storageleveldbwalretirementplan.Input{
+	retirementInput := storageleveldbwalretirementplan.Input{
 		RetirementLogs:       input.RetirementLogs,
 		SealedSequence:       input.LastSequence,
 		ActiveWAL:            inputEdit.ActiveWAL,
@@ -312,9 +314,16 @@ func (db DB) Flush(limits FlushLimits) (FlushReceipt, error) {
 		Committed:            nextCounters,
 		MetadataAcknowledged: receipt.MetadataAcknowledged,
 		VersionInstalled:     receipt.Installed,
-	}, state.rotationDir)
+	}
+	retirement, retirementErr := storageleveldbwalretirementexecute.Execute(retirementInput, state.rotationDir)
 	receipt.Retirement = retirement
 	receipt.RetirementError = retirementErr
+	if retirementErr != nil && (retirement.Stage == storageleveldbwalretirementexecute.StageRemovalsIncomplete || retirement.Stage == storageleveldbwalretirementexecute.StageDirectorySyncUncertain) {
+		plan, planErr := storageleveldbwalretirementplan.Compose(retirementInput)
+		if planErr == nil && len(plan.Retire) != 0 {
+			receipt.RetirementTicket = newWALRetirementTicket(state, retirementInput, plan.Retire)
+		}
+	}
 	return receipt, nil
 }
 

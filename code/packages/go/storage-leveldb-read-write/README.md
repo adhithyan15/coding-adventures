@@ -68,8 +68,10 @@ After installation, Flush closes the sealed WAL and attempts to remove the
 captured older WAL names that the committed MANIFEST no longer selects, then
 syncs the directory. A retirement failure does not undo the installed table
 or turn Flush into a primary failure: inspect `FlushReceipt.Retirement` and
-`RetirementError` separately. A retry or convergence policy is not performed
-automatically by this call.
+`RetirementError` separately. When an unlink or directory sync is uncertain,
+the receipt carries an opaque `RetirementTicket` for `DB.RetryRetirement`.
+Copied tickets share completion, and only an acknowledged retry sync consumes
+them. Retry is caller initiated; no owner-side retry queue is maintained.
 
 An uncertain MANIFEST write or sync keeps the old in-memory view and pending
 WAL, marks further flushes as requiring reopen, and leaves the completed SST in

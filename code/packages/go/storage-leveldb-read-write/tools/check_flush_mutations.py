@@ -38,10 +38,26 @@ mutations = [
     {
         "name": "retirement-follows-installed-flush",
         "file": "flush.go",
-        "old": "}, state.rotationDir)",
-        "new": "}, nil)",
+        "old": "storageleveldbwalretirementexecute.Execute(retirementInput, state.rotationDir)",
+        "new": "storageleveldbwalretirementexecute.Execute(retirementInput, nil)",
         "test": "^TestLockedFlushPublishesCompleteTableAndKeepsActiveWrites$",
         "witness": "first retirement=",
+    },
+    {
+        "name": "retirement-revalidates-current-selection",
+        "file": "retirement.go",
+        "old": "if len(selected) != 0 {",
+        "new": "if false && len(selected) != 0 {",
+        "test": "^TestRetirementTicketRevalidatesManifestAndWriterSlots$",
+        "witness": "stale ticket=",
+    },
+    {
+        "name": "durable-retirement-consumes-copied-ticket",
+        "file": "retirement.go",
+        "old": "ticket.ticket.done = true",
+        "new": "ticket.ticket.done = false",
+        "test": "^TestRetirementTicketIsOwnerBoundRetryableAndCopySafe$",
+        "witness": "completed alias retry=",
     },
 ]
 for mutation in mutations:

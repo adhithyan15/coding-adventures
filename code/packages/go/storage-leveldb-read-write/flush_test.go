@@ -750,26 +750,41 @@ func (device *shortManifestWrite) WriteAt(payload []byte, offset int64) (int, er
 
 type scriptedRetirementDirectory struct {
 	rotationDirectory
-	removeName string
-	removeErr  error
-	syncErr    error
-	entered    chan struct{}
-	release    chan struct{}
-	once       sync.Once
+	removeName       string
+	removeErr        error
+	removeAfterError bool
+	syncErr          error
+	entered          chan struct{}
+	release          chan struct{}
+	once             sync.Once
+	mu               sync.Mutex
+	removeCalls      int
+	syncCalls        int
 }
 
 func (directory *scriptedRetirementDirectory) RemoveWAL(name string) error {
+	directory.mu.Lock()
+	directory.removeCalls++
+	directory.mu.Unlock()
 	if directory.entered != nil && name == directory.removeName {
 		directory.once.Do(func() { close(directory.entered) })
 		<-directory.release
 	}
 	if name == directory.removeName && directory.removeErr != nil {
+		if directory.removeAfterError {
+			if err := directory.rotationDirectory.RemoveWAL(name); err != nil {
+				return err
+			}
+		}
 		return directory.removeErr
 	}
 	return directory.rotationDirectory.RemoveWAL(name)
 }
 
 func (directory *scriptedRetirementDirectory) Sync() error {
+	directory.mu.Lock()
+	directory.syncCalls++
+	directory.mu.Unlock()
 	if err := directory.rotationDirectory.Sync(); err != nil {
 		return err
 	}
@@ -822,6 +837,252 @@ func TestFlushPendingCloseErrorPreservesPublicationAndSkipsRetirement(t *testing
 	if err := root.Close(); err != nil {
 		t.Fatal(err)
 	}
+}
+
+type retirementTicketFixture struct {
+	db      DB
+	root    *os.Root
+	path    string
+	dir     *scriptedRetirementDirectory
+	ticket  WALRetirementTicket
+	walName string
+}
+
+func newRetirementTicketFixture(t *testing.T) retirementTicketFixture {
+	t.Helper()
+	requireLinuxLockProfile(t)
+	path := t.TempDir()
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, _, err := CreateLockedRoot(root, testLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := root.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Write([]storageleveldbwritebatch.Operation{{Kind: storageleveldbwritebatch.Put, Key: []byte("ticket-value"), Value: []byte("committed")}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.RotateWAL(); err != nil {
+		t.Fatal(err)
+	}
+	walName := db.state.pending.ActiveLog.Name
+	fault := &scriptedRetirementDirectory{rotationDirectory: db.state.rotationDir, removeName: walName, removeErr: errors.New("first unlink acknowledgement lost")}
+	db.state.rotationDir = fault
+	receipt, err := db.Flush(flushLimits())
+	if err != nil || receipt.Retirement.Stage != storageleveldbwalretirementexecute.StageRemovalsIncomplete || receipt.RetirementError != fault.removeErr || receipt.RetirementTicket.ticket == nil {
+		_ = db.Close()
+		t.Fatalf("initial Flush=(%+v,%v)", receipt, err)
+	}
+	return retirementTicketFixture{db: db, root: nil, path: path, dir: fault, ticket: receipt.RetirementTicket, walName: walName}
+}
+
+func TestRetirementTicketIsOwnerBoundRetryableAndCopySafe(t *testing.T) {
+	fixture := newRetirementTicketFixture(t)
+	defer fixture.db.Close()
+	alias := fixture.ticket
+	if _, err := os.Stat(filepath.Join(fixture.path, fixture.walName)); err != nil {
+		t.Fatalf("first failure unexpectedly removed WAL: %v", err)
+	}
+	foreignPath := t.TempDir()
+	foreignRoot, err := os.OpenRoot(foreignPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreign, _, err := CreateLockedRoot(foreignRoot, testLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforeRemoves, beforeSyncs := fixture.dir.callCounts()
+	if _, err := foreign.RetryRetirement(fixture.ticket); err != ErrForeignRetirementTicket {
+		t.Fatalf("foreign retry=%v", err)
+	}
+	afterRemoves, afterSyncs := fixture.dir.callCounts()
+	if beforeRemoves != afterRemoves || beforeSyncs != afterSyncs {
+		t.Fatal("foreign ticket invoked effects")
+	}
+	if err := foreign.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := foreignRoot.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	secondFailure := errors.New("second unlink acknowledgement lost")
+	fixture.dir.removeErr = secondFailure
+	if got, err := fixture.db.RetryRetirement(fixture.ticket); err != secondFailure || got.Stage != storageleveldbwalretirementexecute.StageRemovalsIncomplete {
+		t.Fatalf("second retry=(%+v,%v)", got, err)
+	}
+	fixture.dir.removeErr = nil
+	got, err := fixture.db.RetryRetirement(fixture.ticket)
+	if err != nil || got.Stage != storageleveldbwalretirementexecute.StageDurable || len(got.Attempts) != 1 || got.Attempts[0].Disposition != storageleveldbwalretirementexecute.DispositionRemoved {
+		t.Fatalf("successful retry=(%+v,%v)", got, err)
+	}
+	if _, err := os.Stat(filepath.Join(fixture.path, fixture.walName)); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("WAL remains after retry: %v", err)
+	}
+	beforeRemoves, beforeSyncs = fixture.dir.callCounts()
+	if _, err := fixture.db.RetryRetirement(alias); err != ErrConsumedRetirementTicket {
+		t.Fatalf("completed alias retry=%v", err)
+	}
+	afterRemoves, afterSyncs = fixture.dir.callCounts()
+	if beforeRemoves != afterRemoves || beforeSyncs != afterSyncs {
+		t.Fatal("consumed alias invoked effects")
+	}
+}
+
+func TestRetirementTicketReplaysLostUnlinkAndSyncAcknowledgements(t *testing.T) {
+	t.Run("unlink effect", func(t *testing.T) {
+		fixture := newRetirementTicketFixture(t)
+		defer fixture.db.Close()
+		fixture.dir.removeAfterError = true
+		lost := errors.New("unlink acknowledgement lost after removal")
+		fixture.dir.removeErr = lost
+		if _, err := fixture.db.RetryRetirement(fixture.ticket); err != lost {
+			t.Fatalf("retry error=%v", err)
+		}
+		if _, err := os.Stat(filepath.Join(fixture.path, fixture.walName)); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("unlink effect absent: %v", err)
+		}
+		fixture.dir.removeErr, fixture.dir.removeAfterError = nil, false
+		got, err := fixture.db.RetryRetirement(fixture.ticket)
+		if err != nil || got.Stage != storageleveldbwalretirementexecute.StageDurable || got.Attempts[0].Disposition != storageleveldbwalretirementexecute.DispositionAbsent {
+			t.Fatalf("retry=(%+v,%v)", got, err)
+		}
+	})
+	t.Run("directory sync effect", func(t *testing.T) {
+		fixture := newRetirementTicketFixture(t)
+		defer fixture.db.Close()
+		lost := errors.New("directory sync acknowledgement lost")
+		fixture.dir.removeErr = nil
+		fixture.dir.syncErr = lost
+		got, err := fixture.db.RetryRetirement(fixture.ticket)
+		if err != lost || got.Stage != storageleveldbwalretirementexecute.StageDirectorySyncUncertain {
+			t.Fatalf("retry=(%+v,%v)", got, err)
+		}
+		fixture.dir.syncErr = nil
+		got, err = fixture.db.RetryRetirement(fixture.ticket)
+		if err != nil || got.Stage != storageleveldbwalretirementexecute.StageDurable || got.Attempts[0].Disposition != storageleveldbwalretirementexecute.DispositionAbsent {
+			t.Fatalf("second retry=(%+v,%v)", got, err)
+		}
+	})
+}
+
+func TestRetirementTicketRevalidatesManifestAndWriterSlots(t *testing.T) {
+	fixture := newRetirementTicketFixture(t)
+	defer fixture.db.Close()
+	prior := fixture.db.state.older.Manifest.Snapshot.Counters
+	old := fixture.db.state.older.Manifest.Snapshot.Counters
+	old.PrevLogNumber = fixture.ticket.ticket.remove[0].Number
+	fixture.db.state.older.Manifest.Snapshot.Counters = old
+	beforeRemoves, beforeSyncs := fixture.dir.callCounts()
+	if _, err := fixture.db.RetryRetirement(fixture.ticket); err != ErrStaleRetirementTicket {
+		t.Fatalf("stale ticket=%v", err)
+	}
+	afterRemoves, afterSyncs := fixture.dir.callCounts()
+	if beforeRemoves != afterRemoves || beforeSyncs != afterSyncs {
+		t.Fatal("stale ticket invoked effects")
+	}
+	fixture.db.state.older.Manifest.Snapshot.Counters = prior
+	fixture.db.state.wal.ActiveLog.Number = fixture.ticket.ticket.remove[0].Number
+	if _, err := fixture.db.RetryRetirement(fixture.ticket); err != ErrStaleRetirementTicket {
+		t.Fatalf("live-writer ticket=%v", err)
+	}
+	afterLiveRemoves, afterLiveSyncs := fixture.dir.callCounts()
+	if beforeRemoves != afterLiveRemoves || beforeSyncs != afterLiveSyncs {
+		t.Fatal("live-writer ticket invoked effects")
+	}
+}
+
+func TestRetirementRetryAllowsFreshRotationAndKeepsCloseLease(t *testing.T) {
+	fixture := newRetirementTicketFixture(t)
+	defer fixture.db.Close()
+	entered, release := make(chan struct{}), make(chan struct{})
+	fixture.dir.removeErr = nil
+	fixture.dir.entered, fixture.dir.release = entered, release
+	retried := make(chan struct {
+		receipt storageleveldbwalretirementexecute.Receipt
+		err     error
+	}, 1)
+	go func() {
+		receipt, err := fixture.db.RetryRetirement(fixture.ticket)
+		retried <- struct {
+			receipt storageleveldbwalretirementexecute.Receipt
+			err     error
+		}{receipt, err}
+	}()
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("retry did not reach held removal")
+	}
+	if got, err := fixture.db.Get([]byte("ticket-value")); err != nil || got.Source != storageleveldbrecoveredpoint.SourceTable {
+		t.Fatalf("Get during retry=%+v err=%v", got, err)
+	}
+	if _, err := fixture.db.Write([]storageleveldbwritebatch.Operation{{Kind: storageleveldbwritebatch.Put, Key: []byte("retry-concurrent"), Value: []byte("ok")}}); err != nil {
+		t.Fatalf("Write during retry: %v", err)
+	}
+	rotated, err := fixture.db.RotateWAL()
+	if err != nil || !rotated.Installed {
+		t.Fatalf("RotateWAL during retry=(%+v,%v)", rotated, err)
+	}
+	newPending, newActive := fixture.db.state.pending.ActiveLog.Name, fixture.db.state.wal.ActiveLog.Name
+	if _, err := fixture.db.Flush(flushLimits()); err != ErrFlushInProgress {
+		t.Fatalf("Flush during retry=%v", err)
+	}
+	otherRoot, err := os.OpenRoot(fixture.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease, err := storageleveldbdirectorylock.Acquire(otherRoot)
+	if err == nil {
+		_ = lease.Close()
+		t.Fatal("directory lease released during retry")
+	}
+	if !errors.Is(err, storageleveldbdirectorylock.ErrBusy) {
+		t.Fatalf("competing owner error=%v", err)
+	}
+	if err := otherRoot.Close(); err != nil {
+		t.Fatal(err)
+	}
+	closed := make(chan error, 1)
+	go func() { closed <- fixture.db.Close() }()
+	select {
+	case err := <-closed:
+		t.Fatalf("Close passed retry callback: %v", err)
+	case <-time.After(40 * time.Millisecond):
+	}
+	close(release)
+	select {
+	case result := <-retried:
+		if result.err != nil || result.receipt.Stage != storageleveldbwalretirementexecute.StageDurable {
+			t.Fatalf("retry=(%+v,%v)", result.receipt, result.err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("retry did not finish")
+	}
+	select {
+	case err := <-closed:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close did not finish")
+	}
+	for _, name := range []string{newPending, newActive} {
+		if _, err := os.Stat(filepath.Join(fixture.path, name)); err != nil {
+			t.Fatalf("fresh successor %s missing: %v", name, err)
+		}
+	}
+}
+
+func (directory *scriptedRetirementDirectory) callCounts() (int, int) {
+	directory.mu.Lock()
+	defer directory.mu.Unlock()
+	return directory.removeCalls, directory.syncCalls
 }
 
 func TestFlushRetirementErrorsDoNotPoisonInstalledData(t *testing.T) {
