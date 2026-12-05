@@ -2,6 +2,8 @@
 // Vectors mirror the Rust crate's unit tests, run across BOTH representations.
 #include "iso_test.h"
 
+#include <cstdint>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -31,6 +33,272 @@ static g::Graph make_path(g::Repr repr) {
     gr.add_edge("A", "B", 1.0);
     gr.add_edge("B", "C", 1.0);
     return gr;
+}
+
+struct OracleForest {
+    std::size_t component_count;
+    std::size_t edge_count;
+    double weight;
+};
+
+// Independent tiny-graph oracle: enumerate every subset of graph edges. A
+// subset is a forest spanning the input components when it preserves every
+// input connectivity relation and has V-C edges; among those, keep min cost.
+static OracleForest exhaustive_forest_oracle(
+    const g::Graph& graph, const std::vector<std::string>& nodes) {
+    const std::vector<g::WeightedEdge> edges = graph.edges();
+    const std::size_t count = nodes.size();
+    std::vector<std::vector<bool>> original(
+        count, std::vector<bool>(count, false));
+    for (std::size_t i = 0; i < count; ++i) original[i][i] = true;
+    for (const auto& edge : edges) {
+        if (edge.left == edge.right) continue;
+        std::size_t left = 0, right = 0;
+        while (nodes[left] != edge.left) ++left;
+        while (nodes[right] != edge.right) ++right;
+        original[left][right] = original[right][left] = true;
+    }
+    for (std::size_t via = 0; via < count; ++via) {
+        for (std::size_t from = 0; from < count; ++from) {
+            for (std::size_t to = 0; to < count; ++to) {
+                original[from][to] = original[from][to] ||
+                    (original[from][via] && original[via][to]);
+            }
+        }
+    }
+    std::size_t components = 0;
+    for (std::size_t i = 0; i < count; ++i) {
+        bool first = true;
+        for (std::size_t earlier = 0; earlier < i; ++earlier) {
+            if (original[i][earlier]) first = false;
+        }
+        if (first) ++components;
+    }
+
+    bool found = false;
+    double best = 0.0;
+    std::size_t best_edges = 0;
+    const std::uint64_t subsets = std::uint64_t{1} << edges.size();
+    for (std::uint64_t mask = 0; mask < subsets; ++mask) {
+        std::size_t selected_count = 0;
+        double weight = 0.0;
+        std::vector<std::vector<bool>> selected(
+            count, std::vector<bool>(count, false));
+        for (std::size_t i = 0; i < count; ++i) selected[i][i] = true;
+        for (std::size_t i = 0; i < edges.size(); ++i) {
+            if ((mask & (std::uint64_t{1} << i)) == 0) continue;
+            const auto& edge = edges[i];
+            if (edge.left == edge.right) {
+                selected_count = count;
+                break;
+            }
+            std::size_t left = 0, right = 0;
+            while (nodes[left] != edge.left) ++left;
+            while (nodes[right] != edge.right) ++right;
+            selected[left][right] = selected[right][left] = true;
+            ++selected_count;
+            weight += edge.weight;
+        }
+        if (selected_count != count - components) continue;
+        for (std::size_t via = 0; via < count; ++via) {
+            for (std::size_t from = 0; from < count; ++from) {
+                for (std::size_t to = 0; to < count; ++to) {
+                    selected[from][to] = selected[from][to] ||
+                        (selected[from][via] && selected[via][to]);
+                }
+            }
+        }
+        bool spans = true;
+        for (std::size_t from = 0; from < count; ++from) {
+            for (std::size_t to = 0; to < count; ++to) {
+                if (selected[from][to] != original[from][to]) spans = false;
+            }
+        }
+        if (spans && (!found || weight < best)) {
+            found = true;
+            best = weight;
+            best_edges = selected_count;
+        }
+    }
+    return {components, best_edges, found ? best : 0.0};
+}
+
+static void check_forest_against_oracle(const g::Graph& graph,
+                                       const std::vector<std::string>& nodes) {
+    const g::MinimumSpanningForest forest = g::minimum_spanning_forest(graph);
+    const OracleForest oracle = exhaustive_forest_oracle(graph, nodes);
+    ISO_CHECK_EQ_UINT(forest.components.size(), oracle.component_count);
+    ISO_CHECK_EQ_UINT(forest.edges.size(), oracle.edge_count);
+    ISO_CHECK_EQ_DBL(forest.total_weight, oracle.weight, 0.0);
+    ISO_CHECK_EQ_UINT(forest.edges.size(), nodes.size() - forest.components.size());
+    double sum = 0.0;
+    for (std::size_t i = 0; i < forest.edges.size(); ++i) {
+        const auto& edge = forest.edges[i];
+        ISO_CHECK(edge.left < edge.right);
+        ISO_CHECK(edge.left != edge.right);
+        sum += edge.weight;
+        if (i > 0) {
+            const auto& previous = forest.edges[i - 1];
+            const int weight_order = g::total_cmp(previous.weight, edge.weight);
+            ISO_CHECK(weight_order < 0 ||
+                      (weight_order == 0 &&
+                       (previous.left < edge.left ||
+                        (previous.left == edge.left &&
+                         previous.right < edge.right))));
+        }
+    }
+    ISO_CHECK_EQ_DBL(sum, forest.total_weight, 0.0);
+}
+
+static void test_minimum_spanning_forest() {
+    const std::vector<std::string> nodes{"A", "B", "C", "D"};
+    const g::Repr reprs[2] = {g::Repr::AdjacencyList,
+                              g::Repr::AdjacencyMatrix};
+
+    // Exhaust all 4^6 labelled four-node graphs with edge states absent,
+    // negative, zero, or positive. Each graph is checked against an independent
+    // exhaustive edge-subset oracle.
+    for (g::Repr repr : reprs) {
+        for (std::uint32_t graph_code = 0; graph_code < 4096; ++graph_code) {
+            g::Graph graph(repr);
+            for (const auto& node : nodes) graph.add_node(node);
+            std::uint32_t code = graph_code;
+            for (std::size_t left = 0; left < nodes.size(); ++left) {
+                for (std::size_t right = left + 1; right < nodes.size(); ++right) {
+                    const std::uint32_t state = code % 4;
+                    code /= 4;
+                    if (state != 0) {
+                        const double weights[3] = {-2.0, 0.0, 3.0};
+                        graph.add_edge(nodes[left], nodes[right],
+                                       weights[state - 1]);
+                    }
+                }
+            }
+            check_forest_against_oracle(graph, nodes);
+        }
+    }
+
+    // Seeded property and mutation checks cover larger graph shapes without
+    // relying on implementation internals. Adding an edge cannot increase
+    // the optimal forest weight; replacing it with a lighter edge cannot do so
+    // either.
+    std::uint32_t state = 0x5eed1234u;
+    for (std::size_t trial = 0; trial < 80; ++trial) {
+        g::Graph graph(reprs[trial % 2]);
+        const std::size_t node_count = 3 + (trial % 5);
+        std::vector<std::string> trial_nodes;
+        for (std::size_t i = 0; i < node_count; ++i) {
+            trial_nodes.push_back("N" + std::to_string(i));
+            graph.add_node(trial_nodes.back());
+        }
+        for (std::size_t left = 0; left < node_count; ++left) {
+            for (std::size_t right = left + 1; right < node_count; ++right) {
+                if (left == 0 && right == 1) continue;  // reserved for mutation
+                state = state * 1664525u + 1013904223u;
+                if ((state >> 29) != 0) {
+                    const double weight = static_cast<double>(
+                        static_cast<int>((state >> 8) % 21) - 10);
+                    graph.add_edge(trial_nodes[left], trial_nodes[right], weight);
+                }
+            }
+        }
+        // Keep the reserved mutation edge inside a connected component. A
+        // heavy bridge may increase total forest weight by joining components.
+        graph.add_edge(trial_nodes[0], trial_nodes[2], 1.0);
+        graph.add_edge(trial_nodes[1], trial_nodes[2], 1.0);
+        const auto before = g::minimum_spanning_forest(graph);
+        graph.add_edge(trial_nodes[0], trial_nodes[1], 100.0);
+        const auto after_heavy = g::minimum_spanning_forest(graph);
+        ISO_CHECK(after_heavy.total_weight <= before.total_weight);
+        graph.add_edge(trial_nodes[0], trial_nodes[1], -100.0);
+        const auto after_light = g::minimum_spanning_forest(graph);
+        ISO_CHECK(after_light.total_weight <= after_heavy.total_weight);
+        if (node_count <= 4) check_forest_against_oracle(graph, trial_nodes);
+    }
+
+    // Empty, isolate-only, disconnected, loops, ties, and negative edges.
+    for (g::Repr repr : reprs) {
+        g::Graph empty(repr);
+        const auto empty_forest = g::minimum_spanning_forest(empty);
+        ISO_CHECK(empty_forest.edges.empty());
+        ISO_CHECK(empty_forest.components.empty());
+        ISO_CHECK_EQ_DBL(empty_forest.total_weight, 0.0, 0.0);
+
+        g::Graph special(repr);
+        special.add_node("Zulu");
+        special.add_edge("B", "A", -4.0);
+        special.add_edge("A", "C", -4.0);
+        special.add_edge("B", "C", -4.0);
+        special.add_edge("D", "D", -100.0);
+        special.add_node("E");
+        const auto forest = g::minimum_spanning_forest(special);
+        ISO_CHECK_EQ_UINT(forest.components.size(), 4u);
+        ISO_CHECK_EQ_UINT(forest.edges.size(), 2u);
+        ISO_CHECK((forest.edges[0] == g::WeightedEdge{"A", "B", -4.0}));
+        ISO_CHECK((forest.edges[1] == g::WeightedEdge{"A", "C", -4.0}));
+        ISO_CHECK_EQ_DBL(forest.total_weight, -8.0, 0.0);
+        ISO_CHECK((forest.components[0] == Names{"A", "B", "C"}));
+        ISO_CHECK((forest.components[1] == Names{"D"}));
+        ISO_CHECK((forest.components[2] == Names{"E"}));
+        ISO_CHECK((forest.components[3] == Names{"Zulu"}));
+
+        // A deliberately suboptimal spanning forest is strictly heavier.
+        g::Graph negative_control(repr);
+        negative_control.add_edge("A", "B", 1.0);
+        negative_control.add_edge("B", "C", 2.0);
+        negative_control.add_edge("A", "C", 10.0);
+        const auto optimum = g::minimum_spanning_forest(negative_control);
+        const double wrong_claim = 12.0;
+        ISO_CHECK(optimum.total_weight < wrong_claim);
+        ISO_CHECK_EQ_DBL(optimum.total_weight, 3.0, 0.0);
+
+        // The old API remains connected-only, including an isolated node.
+        negative_control.add_node("D");
+        bool disconnected_tree_threw = false;
+        try {
+            g::minimum_spanning_tree(negative_control);
+        } catch (const g::Error& error) {
+            disconnected_tree_threw = true;
+            ISO_CHECK(error.kind() == g::ErrorKind::NotConnected);
+        }
+        ISO_CHECK(disconnected_tree_threw);
+    }
+
+    // Non-finite source weights and finite-edge accumulation overflow are
+    // rejected without changing the graph.
+    for (g::Repr repr : reprs) {
+        const double invalid_weights[3] = {
+            std::numeric_limits<double>::infinity(),
+            -std::numeric_limits<double>::infinity(),
+            std::numeric_limits<double>::quiet_NaN()};
+        for (double weight : invalid_weights) {
+            g::Graph invalid(repr);
+            invalid.add_edge("A", "B", 1.0);
+            invalid.add_edge("C", "D", weight);  // disconnected/nonselected
+            bool invalid_threw = false;
+            try {
+                g::minimum_spanning_forest(invalid);
+            } catch (const g::Error& error) {
+                invalid_threw = true;
+                ISO_CHECK(error.kind() == g::ErrorKind::InvalidWeight);
+            }
+            ISO_CHECK(invalid_threw);
+            ISO_CHECK(invalid.has_edge("A", "B"));
+        }
+
+        const double max = std::numeric_limits<double>::max();
+        g::Graph overflowing(repr);
+        overflowing.add_edge("A", "B", max);
+        overflowing.add_edge("B", "C", max);
+        bool overflow_threw = false;
+        try {
+            g::minimum_spanning_forest(overflowing);
+        } catch (const g::Error& error) {
+            overflow_threw = true;
+            ISO_CHECK(error.kind() == g::ErrorKind::WeightOverflow);
+        }
+        ISO_CHECK(overflow_threw);
+    }
 }
 
 int main() {
@@ -166,6 +434,8 @@ int main() {
             ISO_CHECK(threw);
         }
     }
+
+    test_minimum_spanning_forest();
 
     return ISO_TEST_RESULT();
 }
