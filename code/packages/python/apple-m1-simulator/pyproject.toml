@@ -14,18 +14,11 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
-    "pytest>=8.0",
-    "pytest-cov>=5.0",
     "ruff>=0.4",
 ]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/apple_m1_simulator"]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-pythonpath = ["src", "../simulator-protocol/src"]
-addopts = "--cov=apple_m1_simulator --cov-report=term-missing --cov-fail-under=80"
 
 [tool.ruff]
 line-length = 100
@@ -34,3 +27,10 @@ target-version = "py312"
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP"]
 ignore = ["E501", "E701", "E702"]
+
+[tool.coverage.run]
+source = ["src/apple_m1_simulator"]
+
+[tool.coverage.report]
+fail_under = 80
+show_missing = true

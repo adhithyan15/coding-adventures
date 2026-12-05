@@ -13,7 +13,7 @@ materialization, row shape, and read-only enforcement.
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 
 from sql_backend.errors import ConstraintViolation, TableNotFound
 from sql_backend.in_memory import InMemoryBackend
@@ -32,7 +32,7 @@ class TestLazyMaterialization:
 
     def test_scan_raises_on_fresh_backend(self) -> None:
         b = InMemoryBackend()
-        with pytest.raises(TableNotFound):
+        with raises(TableNotFound):
             b.scan("sqlite_sequence")
 
     def test_scan_raises_when_only_non_autoincr_tables(self) -> None:
@@ -44,7 +44,7 @@ class TestLazyMaterialization:
         )
         # Plain INTEGER PRIMARY KEY (no AUTOINCREMENT) does NOT
         # materialize sqlite_sequence.
-        with pytest.raises(TableNotFound):
+        with raises(TableNotFound):
             b.scan("sqlite_sequence")
 
     def test_scan_works_after_autoincrement_table_created(self) -> None:
@@ -161,7 +161,7 @@ class TestReadOnly:
 
     def test_cannot_create_table_named_sqlite_sequence(self) -> None:
         b = InMemoryBackend()
-        with pytest.raises(ConstraintViolation):
+        with raises(ConstraintViolation):
             b.create_table(
                 "sqlite_sequence",
                 [ColumnDef(name="x", type_name="TEXT")],
@@ -170,10 +170,10 @@ class TestReadOnly:
 
     def test_cannot_drop_sqlite_sequence(self) -> None:
         b = InMemoryBackend()
-        with pytest.raises(ConstraintViolation):
+        with raises(ConstraintViolation):
             b.drop_table("sqlite_sequence", if_exists=True)
 
     def test_cannot_insert_into_sqlite_sequence(self) -> None:
         b = InMemoryBackend()
-        with pytest.raises(ConstraintViolation):
+        with raises(ConstraintViolation):
             b.insert("sqlite_sequence", {"name": "fake", "seq": 999})

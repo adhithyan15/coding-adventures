@@ -30,9 +30,8 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
-import pytest
-
 import mini_sqlite
+from _harness import raises
 
 # ---------------------------------------------------------------------------
 # File-backend functional tests
@@ -134,7 +133,7 @@ def test_file_drop_table(tmp_path: Path) -> None:
     with mini_sqlite.connect(path) as conn:
         conn.execute("DROP TABLE t")
 
-    with mini_sqlite.connect(path) as conn, pytest.raises(mini_sqlite.OperationalError):
+    with mini_sqlite.connect(path) as conn, raises(mini_sqlite.OperationalError):
         conn.execute("SELECT * FROM t")
 
 

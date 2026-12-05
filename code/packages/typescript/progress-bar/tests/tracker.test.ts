@@ -7,7 +7,7 @@
  * recorder — it captures everything for post-mortem analysis.
  */
 
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach } from "@coding-adventures/test-bootstrap";
 import {
   Tracker,
   NullTracker,
@@ -127,7 +127,7 @@ describe("Tracker bar rendering", () => {
     expect(line).toContain("0/4");
     expect(line).toContain("Building: pkg-a");
     // Should start with \r for line overwriting
-    expect(writer.lines[0]).toMatch(/^\r/);
+    expect(/^\r/.test(writer.lines[0])).toBe(true);
   });
 
   it("should show filled bar proportional to progress", () => {
@@ -171,7 +171,7 @@ describe("Tracker bar rendering", () => {
     tracker.send({ type: EventType.Started, name: "pkg-a" });
     const line = writer.last();
     // Should contain something like (0.0s)
-    expect(line).toMatch(/\(\d+\.\ds\)/);
+    expect(/\(\d+\.\ds\)/.test(line)).toBe(true);
   });
 
   it("should show labeled flat tracker format", () => {

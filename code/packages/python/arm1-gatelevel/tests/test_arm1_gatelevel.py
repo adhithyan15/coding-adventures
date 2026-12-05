@@ -11,21 +11,13 @@ from __future__ import annotations
 
 import struct
 
-from arm1_gatelevel import (
-    ARM1GateLevel,
-    bits_to_int,
-    gate_alu_execute,
-    gate_barrel_shift,
-    gate_decode_immediate,
-    int_to_bits,
-)
-
 from arm1_simulator import (
     ARM1 as BehavioralARM1,
+)
+from arm1_simulator import (
     COND_AL,
     COND_EQ,
     COND_NE,
-    Flags,
     MASK_32,
     MODE_SVC,
     OP_ADD,
@@ -35,18 +27,26 @@ from arm1_simulator import (
     OP_ORR,
     OP_SUB,
     SHIFT_LSL,
-    Trace,
     encode_alu_reg,
     encode_branch,
     encode_data_processing,
     encode_halt,
-    encode_ldr,
     encode_ldm,
+    encode_ldr,
     encode_mov_imm,
-    encode_str,
     encode_stm,
+    encode_str,
 )
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
+from arm1_gatelevel import (
+    ARM1GateLevel,
+    bits_to_int,
+    gate_alu_execute,
+    gate_barrel_shift,
+    gate_decode_immediate,
+    int_to_bits,
+)
 
 # =========================================================================
 # Helper: load a program from uint32 instruction words
@@ -599,3 +599,60 @@ class TestGateLevelMemory:
         cpu = ARM1GateLevel(1024)
         f = cpu.flags
         assert not f.n and not f.z and not f.c and not f.v
+
+
+_TEST_CLASSES: tuple[type[object], ...] = (
+    TestIntToBits,
+    TestGateALUAdd,
+    TestGateALUSubZero,
+    TestGateALULogical,
+    TestGateBarrelShiftLSL,
+    TestGateBarrelShiftLSR,
+    TestGateBarrelShiftROR,
+    TestGateBarrelShiftRRX,
+    TestGateDecodeImmediate,
+    TestCrossValidateOnePlusTwo,
+    TestCrossValidateSUBSWithFlags,
+    TestCrossValidateConditional,
+    TestCrossValidateBarrelShifter,
+    TestCrossValidateLoop,
+    TestCrossValidateLDRSTR,
+    TestCrossValidateSTMLDM,
+    TestCrossValidateBranchAndLink,
+    TestGateLevelNewAndReset,
+    TestGateLevelHalt,
+    TestGateLevelGateOpsTracking,
+    TestGateLevelVersion,
+    TestGateALUMoreOps,
+    TestGateBarrelShiftEdgeCases,
+    TestGateLevelConditions,
+    TestGateLevelSWI,
+    TestGateLevelMemory,
+)
+
+
+def _register_class(suite: Suite, cls: type[object]) -> None:
+    prefix = cls.__name__
+    for name in sorted(dir(cls)):
+        if not name.startswith("test_"):
+            continue
+
+        def _run(
+            _ctx: Ctx, _cls: type[object] = cls, _name: str = name
+        ) -> HarnessVerdict:
+            getattr(_cls(), _name)()
+            return PASS
+
+        suite.add(f"{prefix}/{name}", _run)
+
+
+def build_suite() -> Suite:
+    """Build the TAP v14 test suite for arm1-gatelevel."""
+    suite = Suite()
+    for test_cls in _TEST_CLASSES:
+        _register_class(suite, test_cls)
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

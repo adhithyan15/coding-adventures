@@ -5,6 +5,7 @@ All notable changes to the SHA-512 Lua package will be documented in this file.
 ## [0.1.1] - Unreleased
 
 - Consume the bounded HF04 corpus and encode both halves of SHA-512's length field.
+- Ported test suite from `busted` to `coding_adventures.test_bootstrap` (`Harness.Suite` / `Expect.expect`, TAP v14).
 
 ## [0.1.0] - 2026-04-05
 

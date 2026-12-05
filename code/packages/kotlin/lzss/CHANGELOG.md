@@ -5,6 +5,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- Migrated the test suite off JUnit 5 and `kotlin.test` onto `kotlin/test-bootstrap` (TF01g Level 0 runner + TAP v14 output).
+
 ### Security
 
 - CWE-789/CWE-400: decode copied the whole output per back-referenced byte (quadratic); it now uses a growable array and stops once originalLength is reached. deserialiseTokens reads block_count as unsigned before capping it to the payload (>= 2^31 previously decoded zero blocks). Match offsets of 0 are rejected with IllegalArgumentException.

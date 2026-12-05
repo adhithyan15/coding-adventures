@@ -7,7 +7,7 @@
  * literal patterns, comments, keywords, error handling, and validation.
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   TokenGrammarError,
   parseTokenGrammar,
@@ -224,7 +224,7 @@ BADLINE
 `;
     try {
       parseTokenGrammar(source);
-      expect.fail("Expected TokenGrammarError");
+      throw new Error("Expected TokenGrammarError");
     } catch (e) {
       expect(e).toBeInstanceOf(TokenGrammarError);
       expect((e as TokenGrammarError).lineNumber).toBe(3);
@@ -1015,7 +1015,7 @@ describe("F10 declarative lexer mode transitions", () => {
 // ---------------------------------------------------------------------------
 
 describe("LANG84 E1/E8 syntax", () => {
-  it.each([
+  for (const [source, needle] of [
     ["X = /x/ @line_start\n", "@line_start"],
     ["X = /x/ @input_start\n", "@input_start"],
     ["X = /x/ -> Y @line_start\n", "not implemented"],
@@ -1028,10 +1028,12 @@ describe("LANG84 E1/E8 syntax", () => {
     // Security review L1: a tab before `if`, and a bare trailing `if`.
     ["X = /x/\ntransitions:\n  on X\tif space_before -> pop\n", "not implemented"],
     ["X = /x/\ntransitions:\n  on X if -> pop\n", "not implemented"],
-  ])("rejects %j", (source, needle) => {
-    expect(() => parseTokenGrammar(source)).toThrow(TokenGrammarError);
-    expect(() => parseTokenGrammar(source)).toThrow(needle);
-  });
+  ] as const) {
+    it(`rejects ${JSON.stringify(source)}`, () => {
+      expect(() => parseTokenGrammar(source)).toThrow(TokenGrammarError);
+      expect(() => parseTokenGrammar(source)).toThrow(needle);
+    });
+  }
 
   it("does not read a KEYWORD=\"if\" value as a condition", () => {
     const grammar = parseTokenGrammar(

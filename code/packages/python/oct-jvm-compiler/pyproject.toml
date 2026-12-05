@@ -45,8 +45,6 @@ dev = [
     "coding-adventures-state-machine",
     "coding-adventures-type-checker-protocol",
     "coding-adventures-compiler-ir",
-    "pytest>=8.0",
-    "pytest-cov>=5.0",
     "ruff>=0.4",
     "mypy>=1.10",
 ]
@@ -60,10 +58,6 @@ line-length = 88
 
 [tool.ruff.lint]
 select = ["E", "W", "F", "I", "UP", "B", "SIM", "ANN"]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-addopts = "--cov=oct_jvm_compiler --cov-report=term-missing --cov-fail-under=80"
 
 [tool.coverage.run]
 source = ["src/oct_jvm_compiler"]

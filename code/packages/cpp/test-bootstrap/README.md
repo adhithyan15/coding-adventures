@@ -1,36 +1,45 @@
 # test-bootstrap (C++)
 
-Two bindings over the C engines of [`c/test-bootstrap`](../../c/test-bootstrap/): a property-based
-testing binding (`ca::pbt`, below) and a coverage-guided fuzz binding (`ca::fuzz`, see
-[Fuzzing](#fuzzing-ca-fuzz)).
+Three C++17 bindings over the authoritative C engines of [`c/test-bootstrap`](../../c/test-bootstrap/):
 
-An idiomatic, header-mostly **C++17 binding** over the C property-based testing
-engine ([`c/test-bootstrap`](../../c/test-bootstrap/), spec VER05i). Spec:
-`code/specs/VER05j-cpp-pbt-binding.md`. It replays the whole shared `pbt-v1`
-corpus (`code/specs/fixtures/pbt-v1`, 25 cases) through the C++ surface.
+- **L0 Bootstrap Harness & L1 Assertions (`ca::tf` / `tf`)** — spec `code/specs/TF01k-cpp-test-bootstrap.md` (TF01 `# tf-lane: cpp`).
+- **Property-Based Testing (`ca::pbt`)** — spec `code/specs/VER05j-cpp-pbt-binding.md`.
+- **Coverage-Guided Fuzzing (`ca::fuzz`)** — spec `code/specs/VER06k-cpp-fuzz-binding.md`.
 
-It is a *binding*, not an engine: PRNG stream, shrink order, step counts, failure
-ids, verdict honesty, budgets and caps all come from C, unchanged. A second engine
-would be a duplicate witness (the TypeScript WD-901 problem), not an independent one.
+Per policy WD-901, C++ binds over C rather than implementing a second engine: TFV parsing, IEEE-754 float64 canonicalization, SplitMix64/FNV-1a/sub-seeds/Fisher-Yates shuffle, TAP v14 emission, shrinking, mutators, and crash signatures all come from `c/test-bootstrap`, unchanged. All `ca::pbt` and `ca::fuzz` APIs remain 100% backwards-compatible, and `tf_*.hpp` functions are pure `inline` so downstream packages linking only `pbt_*.c`/`fuzz_*.c` incur no link-time dependency on `tf_*.c`.
 
-## What the binding adds
+---
 
-- **RAII owners**: `Value` (one `pbt_val`; copy clones, move steals), `ValueView`
-  (a non-owning window, what lambdas receive), `Gen` (a `pbt_gen` reference plus
-  the user closures the C combinators point at), `Verdict`.
-- **`std::` conversions**: `std::uint64_t` seeds, `std::vector<std::uint8_t>`
-  bytes, `std::string`, `std::vector<Value>` lists, decimal text for wide ints.
-- **Lambda builders**: `Gen::map` / `filter` / `bind`, `gen::one_of` / `frequency`
-  / `list` / `tuple`, `Gen::custom`, `check_property` / `for_all`.
-- **An exception boundary**: a C++ exception thrown by your lambda never crosses a
-  C frame. Each C callback is a `noexcept` trampoline that catches everything and
-  returns the engine's status, so a throwing generator, property, filter predicate
-  or shrinker yields a **verdict** (`property-exhausted`, `property-panic`, the
-  original witness), never a crash. `std::bad_alloc` maps to `PBT_E_NOMEM` where C
-  has an out-of-memory path (map, bind, sampler, shrinker) and to the panic /
-  error return where it does not (property, filter).
+## Level 0 Harness & Level 1 Assertions (`ca::tf` / `tf`)
 
-## Example
+```cpp
+#include "test_bootstrap.hpp"
+
+int main(int argc, char** argv) {
+    tf::describe("math", [] {
+        tf::it("adds integers", [] {
+            tf::expect(2 + 2).to_be(4);
+            tf::expect(0.0).not_().to_be(-0.0);
+        });
+        tf::it("catches exceptions", [] {
+            tf::expect([] { throw std::runtime_error("boom"); }).to_throw("boom");
+        });
+    });
+    return tf::run_tests(argc, argv);
+}
+```
+
+- **RAII & Core Types**: `Value` (`tf_value_t`), `TfvDoc` / `TfvRecordView` (`tf_doc_t`), `[[nodiscard]] Verdict` (`tf_verdict_t`), `Prng` (`tf_splitmix64_t`), `Ctx`, `Suite`, `Runner`.
+- **Exception Boundary**: every C callback is a `noexcept` trampoline; escaping C++ exceptions allow stack RAII objects to unwind cleanly in C++ and yield `Verdict::fail("panic", "the test panicked")` without leaking `what()` into TAP.
+- **L0 DSL & CLI**: `describe`, `it`, `test`, `skip`, `test_skip`, `todo`, `before_each`, `after_each`, `before_all`, `after_all`, and `run_tests(argc, argv)` supporting `--seed <u64>`, `--filter <pattern>`, `--fail-fast`, `--list`, `--format=tap|pretty`, `--no-color`, `--sabotage always-pass`, and `--nocapture`.
+- **L1 Matchers**: `expect(val)` with `.not_()`, `.to_be`, `.to_equal`, `.to_be_truthy`, `.to_be_falsy`, `.to_be_null`, `.to_be_defined`, `.to_be_nan`, `.to_be_greater_than`, `.to_be_greater_than_or_equal`, `.to_be_less_than`, `.to_be_less_than_or_equal`, `.to_be_close_to`, `.to_contain`, `.to_have_length`, `.to_match`, `.to_throw`, and `tf::fail(msg)`.
+- **Self-Corpus**: `tools/self_corpus_runner.cpp` replays all 85 cases of `code/specs/fixtures/test-bootstrap-v1/cases.tfv` (`# tf-lane: cpp`), verified in sabotage mode by `code/scripts/warrant_negctl.py`.
+
+---
+
+## Property-Based Testing (`ca::pbt`)
+
+An idiomatic, header-only **C++17 binding** over the C property-based testing engine (`c/test-bootstrap`, spec VER05i), replaying the shared `pbt-v1` corpus (25 cases) through `ca::pbt`.
 
 ```cpp
 #include "test_bootstrap.hpp"
@@ -43,36 +52,19 @@ int main() {
     pbt::Verdict v = pbt::for_all(xs, [](pbt::ValueView list) {
         std::int64_t sum = 0;
         for (std::size_t i = 0; i < list.size(); ++i) sum += list.at(i).as_i64();
-        return sum <= 20;  // true means the property holds
+        return sum <= 20;
     }, /*seed=*/7, opts);
     if (!v.passed()) {
-        // v.failure_id() == "property-counterexample"; v.minimal() is the shrunk witness
         return 1;
     }
 }
 ```
 
-## Build and test
-
-`BUILD` runs `tools/run.sh`: for every available C++ compiler (`g++`, `clang++`) it
-compiles the C engine with the C partner in strict ISO C17 and the tests in strict
-ISO C++17 (`-pedantic-errors -Wall -Wextra -Werror`), runs the test programs
-(`test_api`, `test_exceptions`, `test_alloc_throw`, `test_corpus` and the six `test_fuzz_*`), then repeats everything under
-AddressSanitizer + UndefinedBehaviorSanitizer. `BUILD_windows` runs
-`tools\run.ps1` (MSVC; written without a Windows host, not yet verified).
-
-The corpus test shares only strict JSON decoding with C and never calls
-`pbt_corpus_evaluate`, so a broken C++ layer fails it. It also proves it can fail:
-per-op corruptions that must name exactly their case, structural corruptions, and
-C++-layer sabotage seams (`ca::pbt::detail::seams`: shifted seed, dropped step,
-swapped bounds).
+---
 
 ## Fuzzing (`ca::fuzz`)
 
-A header-mostly **C++17 binding** over the C coverage-guided fuzz engine (spec
-`code/specs/VER06k-cpp-fuzz-binding.md`, engine VER06j), in `include/fuzz_bootstrap.hpp`. Policy
-WD-901: C++ binds over C, there is no second engine. Mutators, signature hash, minimiser, power
-schedule, budgets and the TAP grammar are the C engine's, unchanged.
+A header-only **C++17 binding** over the C coverage-guided fuzz engine (`include/fuzz_bootstrap.hpp`, spec VER06k / VER06j), replaying the `fuzz-v1` corpus (25 cases) and 820 Go reference vectors.
 
 ```cpp
 #include "fuzz_bootstrap.hpp"
@@ -82,34 +74,19 @@ int main() {
     fz::Options opts;
     opts.max_iterations = 2000;
     fz::Report r = fz::run({fz::Bytes{'A', 'B', 'C'}}, opts, [](fz::ByteView d, fz::Handle& h) {
-        h.edge(1);                                    // caller-reported coverage
+        h.edge(1);
         if (d.size() > 0 && d[0] == 0xFF) throw fz::Crash("ff", {"parse"});
     });
-    for (const std::string& line : r.tap_failures("my_target")) { /* not ok 1 - my_target [fuzz-crash:...] */ }
+    for (const std::string& line : r.tap_failures("my_target")) { (void)line; }
 }
 ```
 
-- **Types**: `ByteView` (a C++17 stand-in for `std::span`; accepts one under C++20), `Bytes`,
-  `BigInt` (the corpus carries integers wider than 64 bits), `Endian`; every mutator has an
-  `int64_t` and a `BigInt` form.
-- **Exception boundary**: nothing a target throws crosses a C frame. Each callback is a `noexcept`
-  trampoline classifying by **type, never `what()`**: `ca::fuzz::Crash(kind, frames)` is a crash with
-  that kind and frames, `std::bad_alloc` is an **OOM** (counted, never a signature), any other
-  `std::exception` is a crash of kind `typeid(e).name()`, anything else `non-std-exception`.
-- **RAII**: `Report` is move-only and owns the C report; `Handle` is move-only and **inert** when moved
-  from, after its execution returned, after its ring slot was reissued (epoch check) and off the
-  creating thread. Single-threaded by contract, like the C engine.
-- **Privacy**: no seed is stored and no `operator<<` exists; private bytes are reached only through
-  `CrashRecord::minimal_input()` and `Report::corpus()`.
-- **Conformance**: the whole fuzz-v1 corpus (25 cases) and the 820 Go reference vectors are replayed
-  **through the C++ API** (`test_fuzz_corpus`, `test_fuzz_vectors`; never `fz_corpus_evaluate`), with
-  per-case and per-row corruption controls that must name exactly their case, and C++-layer sabotage
-  seams (`ca::fuzz::detail::seams`, only under `CA_FUZZ_TEST_SEAMS`). `test_fuzz_pinned` pins
-  signatures, energy ties, TAP tokens and the minimiser trace; `test_fuzz_exceptions`,
-  `test_fuzz_handle` and `test_fuzz_alloc` cover the boundary, the handle and allocation failure.
+---
+
+## Build and test
+
+`BUILD` runs `tools/run.sh`: for every available C++ compiler (`g++`, `clang++`) it compiles the C engines in strict ISO C17 and the C++ tests + `tools/self_corpus_runner.cpp` in strict ISO C++17 (`-pedantic-errors -Wall -Wextra -Werror`), runs all 15 test suites (`test_tf_*`, `test_api`, `test_exceptions`, `test_alloc_throw`, `test_corpus`, `test_fuzz_*`), executes `self_corpus_runner` and `code/scripts/warrant_negctl.py -- <runner> --sabotage always-pass`, then repeats all test binaries + `self_corpus_runner` under AddressSanitizer + UndefinedBehaviorSanitizer. `BUILD_windows` runs `tools\run.ps1` under MSVC (`cl.exe` / `clang-cl.exe`, `/std:c++17 /permissive- /W4 /WX /EHsc`).
 
 ## Where it sits
 
-L2 of the VER testing pyramid (runtime generative testing), above the L0 harness.
-Dependencies: the C++ standard library and `c/test-bootstrap`. No capabilities
-(`required_capabilities.json` is empty).
+Provides L0 (`ca::tf` harness), L1 (`expect` assertions), and L2 (`ca::pbt`, `ca::fuzz`) of the VER testing pyramid for C++ packages. Dependencies: the C++17 standard library and `c/test-bootstrap`. No runtime capabilities (`required_capabilities.json` is empty).

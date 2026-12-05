@@ -1,3 +1,7 @@
+---
+category: Perl
+---
+
 # Lesson 102 — `code/packages/perl/zstd` inherited the same Repeated-Offset (R1/R2/R3) decode gap discovered in `c/zstd` (Lesson 98), confirmed via real `zstd` CLI interop
 
 **Date:** 2026-08-05

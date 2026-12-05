@@ -1,27 +1,61 @@
 # coding_adventures_test_bootstrap (Ruby)
 
-The Ruby lane of the Level 2 property-based testing engine (spec
-[VER05h](../../../specs/VER05h-ruby-pbt-engine.md), parent
-[VER05](../../../specs/VER05-property-engine.md)). Zero runtime dependencies,
-no I/O, no environment access.
+The Ruby lane of the verification harness stack:
+- **Level 0 bootstrap harness (`TF01`)** ([TF01i](../../../specs/TF01i-ruby-test-bootstrap.md), parent [TF01](../../../specs/TF01-bootstrap-harness.md))
+- **Level 1 expectation matchers** (`expect(...).to_equal(...)`, `.not`, `Matchers.verify`)
+- **Level 2 property-based testing engine** ([VER05h](../../../specs/VER05h-ruby-pbt-engine.md), parent [VER05](../../../specs/VER05-property-engine.md))
+- **Coverage-guided fuzz engine** ([VER06i](../../../specs/VER06i-ruby-fuzz-engine.md), parent [VER06](../../../specs/VER06-coverage-guided-fuzz-engine.md))
 
-A property test checks a *claim* about every input a generator can produce,
-then shrinks a failing input to a small witness. Everything is driven by
-SplitMix64, so the same seed gives the same candidates in every language lane;
-the shared `pbt-v1` corpus (`code/specs/fixtures/pbt-v1`) pins the outputs, the
-minimal witnesses and the shrink step counts.
+Zero third-party runtime dependencies; pure computation under `lib/` (`required_capabilities.json` declares `[]`).
 
 ## Where it fits
 
 ```text
-Warrant claims -> generators (Gens) -> candidate -> property (your block)
-                       |                                  |
-                 integrated shrinker  <-- falsified ------+
+TFV v1 (cases.tfv) -> Tfv.parse_file -> Verdict (deep_equal / error_is, 15 closed IDs)
+                                            |
+Warrant claims -> Harness::Suite (SplitMix64 shuffle, sub-seeds, TAP v14)
                        |
-                 Runner.check -> Verdict (closed failure ids, CI redaction)
+Level 1: Matchers::expect(...) -> Matchers.verify -> Verdict
+Level 2: Pbt::Runner.check     -> generators + integrated shrinker -> Verdict
+Fuzzer:  Fuzz.run              -> Coverage branch edges + mutators -> Report
 ```
 
-## Usage
+## Level 0 Bootstrap Harness & TFV v1
+
+```ruby
+require "coding_adventures_test_bootstrap"
+include CodingAdventures::TestBootstrap
+
+suite = Harness::Suite.new
+suite.add("math/addition") do |ctx|
+  ctx.deep_equal(Tfv.int(2 + 2), Tfv.int(4))
+end
+suite.add("float/negative-zero") do |ctx|
+  # -0.0 and +0.0 have distinct IEEE-754 bit patterns, so this fails with "not-deep-equal".
+  ctx.deep_equal(Tfv.f64_from_float(-0.0), Tfv.f64_from_float(0.0))
+end
+
+exit_code = Harness.run_main(suite, ARGV) # emits TAP v14 with upfront 1..N plan
+```
+
+Standalone 85-case `test-bootstrap-v1` self-corpus CLI:
+
+```sh
+ruby -Ilib exe/self_corpus_runner --seed 0
+ruby -Ilib exe/self_corpus_runner --sabotage always-pass
+```
+
+## Level 1 Matchers
+
+```ruby
+include CodingAdventures::TestBootstrap::Matchers
+
+expect([1, -0.0, Float::NAN]).to_equal([1, -0.0, -Float::NAN])
+expect(-0.0).not.to_equal(0.0)
+expect(-> { raise ArgumentError, "bad" }).to_raise(ArgumentError, message: /bad/)
+```
+
+## Level 2 Property-Based Testing (VER05h)
 
 ```ruby
 require "coding_adventures_test_bootstrap"
@@ -103,13 +137,15 @@ CI needs an external wall-clock limit.
 
 ## Conformance
 
-`Pbt::Corpus.parse(bytes)` strictly parses a `pbt-v1` document and
-`Pbt::Corpus.evaluate(cases)` returns `Report(evaluated, problems)`; an empty
-problem list means the engine conforms. `Fuzz::Corpus.parse` / `Fuzz::Corpus.evaluate`
-do the same for `fuzz-v1`.
+`SelfCorpus.build_suite(tfv_text)` evaluates the 85-case `test-bootstrap-v1`
+corpus through `Harness::Suite` and `Ctx`. `Pbt::Corpus.parse` / `Pbt::Corpus.evaluate`
+evaluate `pbt-v1` (25 cases). `Fuzz::Corpus.parse` / `Fuzz::Corpus.evaluate`
+evaluate `fuzz-v1` (25 cases).
 
 ## Tests
 
 ```sh
 bundle install && bundle exec rake test   # simplecov enforces 95% line coverage
+ruby -Ilib exe/self_corpus_runner
+python3 ../../../scripts/warrant_negctl.py -- ruby -Ilib exe/self_corpus_runner --sabotage always-pass
 ```

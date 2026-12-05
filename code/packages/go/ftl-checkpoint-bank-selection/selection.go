@@ -15,6 +15,7 @@ var (
 	ErrGeometryMismatch        = errors.New("checkpoint bank selection: bank checkpoint geometries differ")
 	ErrAmbiguousGeneration     = errors.New("checkpoint bank selection: bank generations are equal")
 	ErrMixedSequenceRegression = errors.New("checkpoint bank selection: newer bank regresses mixed sequence")
+	ErrNilVersionedAdapter     = errors.New("checkpoint bank selection: nil versioned candidate adapter")
 )
 
 // Summary contains the geometry and ordering fields shared by admitted banks.
@@ -89,27 +90,44 @@ type LeadEraseObservation struct {
 // leading physical page.
 type ObserveLeadErase func(slot ftlmetadatacheckpointlayout.Slot) (LeadEraseObservation, error)
 
-type versionedAttempt struct {
-	candidate ftlcheckpointbankreader.VersionedCandidate
-	found     bool
-	err       error
-	firstSlot ftlmetadatacheckpointlayout.Slot
-	firstErr  error
-	readFirst bool
+// VersionedSummary combines the common ordering fields with predecessor
+// evidence used only when one bank's leading erase is incomplete.
+type VersionedSummary struct {
+	Summary
+	PredecessorGeneration uint64
+	PredecessorLeadErases uint64
 }
 
 // SelectVersioned extends bank selection with one narrowly-scoped recovery:
 // a committed successor may stand in for a predecessor whose leading block
 // is currently at an incomplete erase cut.
 func SelectVersioned(layout ftlmetadatacheckpointlayout.Layout, read ftlcheckpointbankreader.ReadPage, observe ObserveLeadErase) (ftlcheckpointbankreader.VersionedCandidate, error) {
-	var zero ftlcheckpointbankreader.VersionedCandidate
-	if read == nil {
-		_, _, err := ftlcheckpointbankreader.ReadVersioned(layout, ftlmetadatacheckpointlayout.BankA, nil)
-		return zero, err
+	return SelectWithLeadingErase(
+		layout,
+		read,
+		observe,
+		ftlcheckpointbankreader.ReadVersioned,
+		versionedCandidateSummary,
+	)
+}
+
+// SelectWithLeadingErase shares the typed two-bank read and leading-erase
+// qualification policy across candidate decoders. It invokes summarize only
+// for candidates admitted by readCandidate.
+func SelectWithLeadingErase[T any](
+	area ftlmetadatacheckpointlayout.Layout,
+	read ftlcheckpointbankreader.ReadPage,
+	observe ObserveLeadErase,
+	readCandidate func(ftlmetadatacheckpointlayout.Layout, ftlmetadatacheckpointlayout.Bank, ftlcheckpointbankreader.ReadPage) (T, bool, error),
+	summarize func(T) VersionedSummary,
+) (T, error) {
+	var zero T
+	if readCandidate == nil || summarize == nil {
+		return zero, ErrNilVersionedAdapter
 	}
 
-	a := readVersionedAttempt(layout, ftlmetadatacheckpointlayout.BankA, read)
-	var deferredA bool
+	a := readCandidateAttempt(area, ftlmetadatacheckpointlayout.BankA, read, readCandidate)
+	deferredA := false
 	if a.err != nil {
 		if !isLeadingIncomplete(a) || observe == nil {
 			return zero, a.err
@@ -117,38 +135,44 @@ func SelectVersioned(layout ftlmetadatacheckpointlayout.Layout, read ftlcheckpoi
 		deferredA = true
 	}
 
-	b := readVersionedAttempt(layout, ftlmetadatacheckpointlayout.BankB, read)
+	b := readCandidateAttempt(area, ftlmetadatacheckpointlayout.BankB, read, readCandidate)
 	if b.err != nil {
-		if !isLeadingIncomplete(b) || observe == nil {
-			if deferredA {
-				return zero, a.err
-			}
-			return zero, b.err
-		}
-		// Both leading blocks are incomplete. Neither can qualify the other.
 		if deferredA {
 			return zero, a.err
 		}
-		if !a.found || !hasPredecessor(a.candidate) {
+		if !isLeadingIncomplete(b) || observe == nil {
 			return zero, b.err
 		}
-		if !leadEraseMatches(observe, b.firstSlot, a.candidate.PredecessorLeadErases) {
+		// A was ordinarily read, so it may qualify B's leading erase.
+		if !a.found {
+			return zero, b.err
+		}
+		summary := summarize(a.candidate)
+		if !hasPredecessor(summary) || !leadEraseMatches(observe, b.firstSlot, summary.PredecessorLeadErases) {
 			return zero, b.err
 		}
 		return a.candidate, nil
 	}
 
 	if deferredA {
-		if !b.found || !hasPredecessor(b.candidate) {
+		if !b.found {
 			return zero, a.err
 		}
-		if !leadEraseMatches(observe, a.firstSlot, b.candidate.PredecessorLeadErases) {
+		summary := summarize(b.candidate)
+		if !hasPredecessor(summary) || !leadEraseMatches(observe, a.firstSlot, summary.PredecessorLeadErases) {
 			return zero, a.err
 		}
 		return b.candidate, nil
 	}
 
-	bank, err := selectCandidateBank(a.candidate.Candidate, a.found, b.candidate.Candidate, b.found)
+	summaryA, summaryB := Summary{}, Summary{}
+	if a.found {
+		summaryA = summarize(a.candidate).Summary
+	}
+	if b.found {
+		summaryB = summarize(b.candidate).Summary
+	}
+	bank, err := Choose(summaryA, a.found, summaryB, b.found)
 	if err != nil {
 		return zero, err
 	}
@@ -158,23 +182,54 @@ func SelectVersioned(layout ftlmetadatacheckpointlayout.Layout, read ftlcheckpoi
 	return b.candidate, nil
 }
 
-func readVersionedAttempt(layout ftlmetadatacheckpointlayout.Layout, bank ftlmetadatacheckpointlayout.Bank, read ftlcheckpointbankreader.ReadPage) versionedAttempt {
-	attempt := versionedAttempt{}
-	attempt.candidate, attempt.found, attempt.err = ftlcheckpointbankreader.ReadVersioned(layout, bank, func(slot ftlmetadatacheckpointlayout.Slot) (nandpageprogramcuts.PageState, error) {
-		page, err := read(slot)
-		if !attempt.readFirst {
-			attempt.readFirst = true
-			attempt.firstSlot = slot
-			attempt.firstErr = err
+type candidateAttempt[T any] struct {
+	candidate T
+	found     bool
+	err       error
+	firstSlot ftlmetadatacheckpointlayout.Slot
+	firstErr  error
+	readFirst bool
+}
+
+func readCandidateAttempt[T any](
+	area ftlmetadatacheckpointlayout.Layout,
+	bank ftlmetadatacheckpointlayout.Bank,
+	read ftlcheckpointbankreader.ReadPage,
+	readCandidate func(ftlmetadatacheckpointlayout.Layout, ftlmetadatacheckpointlayout.Bank, ftlcheckpointbankreader.ReadPage) (T, bool, error),
+) candidateAttempt[T] {
+	attempt := candidateAttempt[T]{}
+	trackedRead := read
+	if read != nil {
+		trackedRead = func(slot ftlmetadatacheckpointlayout.Slot) (nandpageprogramcuts.PageState, error) {
+			page, err := read(slot)
+			if !attempt.readFirst {
+				attempt.readFirst = true
+				attempt.firstSlot = slot
+				attempt.firstErr = err
+			}
+			return page, err
 		}
-		return page, err
-	})
+	}
+	attempt.candidate, attempt.found, attempt.err = readCandidate(area, bank, trackedRead)
 	return attempt
 }
 
-func isLeadingIncomplete(attempt versionedAttempt) bool {
+func isLeadingIncomplete[T any](attempt candidateAttempt[T]) bool {
 	return attempt.err == ftlmetadataslotreader.ErrIncompleteErase &&
 		attempt.readFirst && attempt.firstErr == ftlmetadataslotreader.ErrIncompleteErase
+}
+
+func versionedCandidateSummary(candidate ftlcheckpointbankreader.VersionedCandidate) VersionedSummary {
+	return VersionedSummary{
+		Summary: Summary{
+			LogicalPages:  candidate.Candidate.Checkpoint.LogicalPages,
+			PhysicalPages: candidate.Candidate.Checkpoint.PhysicalPages,
+			Generation:    candidate.Authority.Generation,
+			MixedSequence: candidate.Authority.MixedSequence,
+		},
+		PredecessorGeneration: candidate.PredecessorGeneration,
+		PredecessorLeadErases: candidate.PredecessorLeadErases,
+	}
 }
 
 func leadEraseMatches(observe ObserveLeadErase, slot ftlmetadatacheckpointlayout.Slot, expected uint64) bool {
@@ -185,9 +240,9 @@ func leadEraseMatches(observe ObserveLeadErase, slot ftlmetadatacheckpointlayout
 	return err == nil && actual.IncompleteErase && actual.CompletedErases == expected
 }
 
-func hasPredecessor(candidate ftlcheckpointbankreader.VersionedCandidate) bool {
-	generation := candidate.Authority.Generation
-	return generation != 0 && candidate.PredecessorGeneration != 0 && candidate.PredecessorGeneration == generation-1
+func hasPredecessor(summary VersionedSummary) bool {
+	generation := summary.Generation
+	return generation != 0 && summary.PredecessorGeneration != 0 && summary.PredecessorGeneration == generation-1
 }
 
 func selectCandidateBank(a ftlcheckpointbankreader.Candidate, hasA bool, b ftlcheckpointbankreader.Candidate, hasB bool) (ftlmetadatacheckpointlayout.Bank, error) {

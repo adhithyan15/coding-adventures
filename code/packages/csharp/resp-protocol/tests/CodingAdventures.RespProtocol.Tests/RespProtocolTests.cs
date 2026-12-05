@@ -1,11 +1,55 @@
 using System.Text;
+using CodingAdventures.TestBootstrap.L0;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
 
 namespace CodingAdventures.RespProtocol.Tests;
 
-public sealed class RespProtocolTests
+public static class RespProtocolTests
 {
-    [Fact]
-    public void EncodesAndDecodesResp2Values()
+    public static int Main(string[] args)
+    {
+        try
+        {
+            Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        }
+        catch (IOException)
+        {
+        }
+
+        Suite suite = new();
+        Register(suite, "encodes-and-decodes-resp2-values", EncodesAndDecodesResp2Values);
+        Register(suite, "round-trips-command-arrays", RoundTripsCommandArrays);
+        Register(suite, "decodes-inline-commands-and-blank-lines", DecodesInlineCommandsAndBlankLines);
+        Register(suite, "supports-incremental-buffering", SupportsIncrementalBuffering);
+        Register(suite, "decodes-multiple-concatenated-messages", DecodesMultipleConcatenatedMessages);
+        Register(suite, "supports-null-values-and-array-helpers", SupportsNullValuesAndArrayHelpers);
+        Register(suite, "handles-partial-and-invalid-frames", HandlesPartialAndInvalidFrames);
+        Register(suite, "decoder-surfaces-errors-and-empty-queue", DecoderSurfacesErrorsAndEmptyQueue);
+        Register(suite, "rejects-unsupported-encode-types", RejectsUnsupportedEncodeTypes);
+        return RunMain.Run(suite, args);
+    }
+
+    private static void Register(Suite suite, string id, Action body) =>
+        suite.Add(id, _ =>
+        {
+            try
+            {
+                body();
+                return Verdict.Pass;
+            }
+            catch (AssertionFailedException ex)
+            {
+                return Verdict.Fail(ex.FailureId, ex.Message);
+            }
+        });
+
+    private static T ExpectType<T>(object? value)
+    {
+        Expect(value).ToBeInstanceOf<T>();
+        return (T)value!;
+    }
+
+    private static void EncodesAndDecodesResp2Values()
     {
         AssertSimpleString(RespProtocol.Decode(RespProtocol.Encode(RespProtocol.SimpleString("OK"))), "OK");
         AssertError(RespProtocol.Decode(RespProtocol.Encode(RespProtocol.ErrorValue("ERR boom"))), "ERR boom");
@@ -13,8 +57,7 @@ public sealed class RespProtocolTests
         AssertBulkString(RespProtocol.Decode(RespProtocol.Encode(RespProtocol.BulkString("foo"))), "foo");
     }
 
-    [Fact]
-    public void RoundTripsCommandArrays()
+    private static void RoundTripsCommandArrays()
     {
         var frame = RespProtocol.Array(
         [
@@ -24,37 +67,34 @@ public sealed class RespProtocolTests
         ]);
 
         var result = RespProtocol.Decode(RespProtocol.Encode(frame));
-        Assert.NotNull(result);
-        var decoded = Assert.IsType<RespArray>(result!.Value);
-        Assert.NotNull(decoded.Value);
-        Assert.Equal(3, decoded.Value!.Count);
+        Expect(result).ToNotBeNull();
+        var decoded = ExpectType<RespArray>(result!.Value);
+        Expect(decoded.Value).ToNotBeNull();
+        Expect(decoded.Value!.Count).ToBe(3);
     }
 
-    [Fact]
-    public void DecodesInlineCommandsAndBlankLines()
+    private static void DecodesInlineCommandsAndBlankLines()
     {
         var ping = RespProtocol.Decode("PING\r\n");
         var blank = RespProtocol.Decode("   \r\n");
 
-        Assert.NotNull(ping);
-        Assert.NotNull(blank);
-        Assert.Equal(6, ping!.Consumed);
-        Assert.Equal(5, blank!.Consumed);
+        Expect(ping).ToNotBeNull();
+        Expect(blank).ToNotBeNull();
+        Expect(ping!.Consumed).ToBe(6);
+        Expect(blank!.Consumed).ToBe(5);
     }
 
-    [Fact]
-    public void SupportsIncrementalBuffering()
+    private static void SupportsIncrementalBuffering()
     {
         var decoder = new RespDecoder();
         decoder.Feed("*2\r\n$4\r\nPING\r\n$5\r\nhello\r\n");
-        Assert.True(decoder.HasMessage());
-        var message = Assert.IsType<RespArray>(decoder.GetMessage());
-        Assert.NotNull(message.Value);
-        Assert.Equal(2, message.Value!.Count);
+        Expect(decoder.HasMessage()).ToBeTrue();
+        var message = ExpectType<RespArray>(decoder.GetMessage());
+        Expect(message.Value).ToNotBeNull();
+        Expect(message.Value!.Count).ToBe(2);
     }
 
-    [Fact]
-    public void DecodesMultipleConcatenatedMessages()
+    private static void DecodesMultipleConcatenatedMessages()
     {
         var bytes = RespProtocol.Encode(RespProtocol.SimpleString("OK"));
         var combined = new byte[bytes.Length * 2];
@@ -62,79 +102,75 @@ public sealed class RespProtocolTests
         Buffer.BlockCopy(bytes, 0, combined, bytes.Length, bytes.Length);
 
         var result = RespProtocol.DecodeAll(combined);
-        Assert.Equal(2, result.Values.Count);
-        Assert.Equal(combined.Length, result.Consumed);
+        Expect(result.Values.Count).ToBe(2);
+        Expect(result.Consumed).ToBe(combined.Length);
     }
 
-    [Fact]
-    public void SupportsNullValuesAndArrayHelpers()
+    private static void SupportsNullValuesAndArrayHelpers()
     {
-        var bulk = Assert.IsType<RespBulkString>(RespProtocol.Decode("$-1\r\n")!.Value);
-        Assert.Null(bulk.Value);
+        var bulk = ExpectType<RespBulkString>(RespProtocol.Decode("$-1\r\n")!.Value);
+        Expect(bulk.Value).ToBeNull();
 
-        var array = Assert.IsType<RespArray>(RespProtocol.Decode("*-1\r\n")!.Value);
-        Assert.Null(array.Value);
+        var array = ExpectType<RespArray>(RespProtocol.Decode("*-1\r\n")!.Value);
+        Expect(array.Value).ToBeNull();
 
         var combined = RespProtocol.ConcatBytes([RespProtocol.EncodeInteger(1), RespProtocol.EncodeBulkString("a")]);
-        Assert.Equal(":1\r\n$1\r\na\r\n", Encoding.UTF8.GetString(combined));
+        Expect(Encoding.UTF8.GetString(combined)).ToBe(":1\r\n$1\r\na\r\n");
     }
 
-    [Fact]
-    public void HandlesPartialAndInvalidFrames()
+    private static void HandlesPartialAndInvalidFrames()
     {
-        Assert.Null(RespProtocol.Decode("$5\r\nhel"));
-        Assert.Null(RespProtocol.Decode("*2\r\n$4\r\nPING\r\n$5\r\nhel"));
-        Assert.Throws<RespDecodeError>(() => RespProtocol.Decode(":abc\r\n"));
-        Assert.Throws<RespDecodeError>(() => RespProtocol.Decode("$-2\r\n"));
-        Assert.Throws<RespDecodeError>(() => RespProtocol.Decode("*-2\r\n"));
-        Assert.Throws<RespDecodeError>(() => RespProtocol.Decode("$3\r\nabcx\r\n"));
+        Expect(RespProtocol.Decode("$5\r\nhel")).ToBeNull();
+        Expect(RespProtocol.Decode("*2\r\n$4\r\nPING\r\n$5\r\nhel")).ToBeNull();
+        Expect(() => RespProtocol.Decode(":abc\r\n")).ToThrow<RespDecodeError>();
+        Expect(() => RespProtocol.Decode("$-2\r\n")).ToThrow<RespDecodeError>();
+        Expect(() => RespProtocol.Decode("*-2\r\n")).ToThrow<RespDecodeError>();
+        Expect(() => RespProtocol.Decode("$3\r\nabcx\r\n")).ToThrow<RespDecodeError>();
     }
 
-    [Fact]
-    public void DecoderSurfacesErrorsAndEmptyQueue()
+    private static void DecoderSurfacesErrorsAndEmptyQueue()
     {
         var decoder = new RespDecoder();
         decoder.Feed("PING\r\n");
-        Assert.True(decoder.HasMessage());
-        Assert.IsType<RespArray>(decoder.GetMessage());
-        Assert.False(decoder.HasMessage());
-        Assert.Throws<RespDecodeError>(() => decoder.GetMessage());
+        Expect(decoder.HasMessage()).ToBeTrue();
+        ExpectType<RespArray>(decoder.GetMessage());
+        Expect(decoder.HasMessage()).ToBeFalse();
+        Expect(() => decoder.GetMessage()).ToThrow<RespDecodeError>();
 
-        Assert.Throws<RespDecodeError>(() => decoder.Feed(":oops\r\n"));
+        Expect(() => decoder.Feed(":oops\r\n")).ToThrow<RespDecodeError>();
     }
 
-    [Fact]
-    public void RejectsUnsupportedEncodeTypes()
+    private static void RejectsUnsupportedEncodeTypes()
     {
-        Assert.Throws<RespEncodeError>(() => RespProtocol.Encode(new UnknownRespValue()));
+        Expect(() => RespProtocol.Encode(new UnknownRespValue())).ToThrow<RespEncodeError>();
     }
 
     private static void AssertSimpleString(RespDecodeResult? result, string expected)
     {
-        Assert.NotNull(result);
-        var value = Assert.IsType<RespSimpleString>(result!.Value);
-        Assert.Equal(expected, value.Value);
+        Expect(result).ToNotBeNull();
+        var value = ExpectType<RespSimpleString>(result!.Value);
+        Expect(value.Value).ToBe(expected);
     }
 
     private static void AssertError(RespDecodeResult? result, string expected)
     {
-        Assert.NotNull(result);
-        var value = Assert.IsType<RespErrorValue>(result!.Value);
-        Assert.Equal(expected, value.Value);
+        Expect(result).ToNotBeNull();
+        var value = ExpectType<RespErrorValue>(result!.Value);
+        Expect(value.Value).ToBe(expected);
     }
 
     private static void AssertInteger(RespDecodeResult? result, long expected)
     {
-        Assert.NotNull(result);
-        var value = Assert.IsType<RespInteger>(result!.Value);
-        Assert.Equal(expected, value.Value);
+        Expect(result).ToNotBeNull();
+        var value = ExpectType<RespInteger>(result!.Value);
+        Expect(value.Value).ToBe(expected);
     }
 
     private static void AssertBulkString(RespDecodeResult? result, string expected)
     {
-        Assert.NotNull(result);
-        var value = Assert.IsType<RespBulkString>(result!.Value);
-        Assert.Equal(expected, value.Value);
+        Expect(result).ToNotBeNull();
+        var value = ExpectType<RespBulkString>(result!.Value);
+        Expect(value.Value).ToBe(expected);
     }
 
     private sealed class UnknownRespValue() : RespValue("unknown");

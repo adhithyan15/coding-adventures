@@ -6,7 +6,7 @@ import itertools
 import json
 from pathlib import Path
 
-import pytest
+from _harness import raises
 from coding_adventures_test_bootstrap import (
     FuzzOptions,
     PbtOptions,
@@ -239,11 +239,11 @@ def test_shared_fixture_replays_positive_and_negative_vectors() -> None:
         _assert_tree_invariants(observed)
     for vector in FIXTURE["negative"]:
         assert vector["error"] == "ValueError"
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             parse_html2_lists_1995(vector["source"])
         assert _state_model(vector["source"]) is None, vector["id"]
     for vector in FIXTURE["type_errors"]:
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             parse_html2_lists_1995(vector["value"])
 
 
@@ -253,7 +253,7 @@ def test_hweb00_profiles_are_separate_and_hweb06_rejects_lists() -> None:
         assert _tree(parse_html2_lists_1995(source)) == vector["html2_tree"]
         assert _historical_tree(parse_html_tags_1992(source)) == vector["html00_tree"]
     for vector in FIXTURE["hweb06_negative"]:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             parse_html2_paragraphs_1995(vector["source"])
 
 
@@ -420,10 +420,10 @@ def test_mutations_pin_omitted_item_end_and_required_root_close() -> None:
 
     missing_required_close = omitted.removesuffix("</UL>")
     assert _state_model(missing_required_close) is None
-    with pytest.raises(ValueError):
+    with raises(ValueError):
         parse_html2_lists_1995(missing_required_close)
     # An explicit LI close closes only LI; it does not imply the root close.
-    with pytest.raises(ValueError):
+    with raises(ValueError):
         parse_html2_lists_1995("<UL><LI>a</LI>")
 
 
@@ -448,7 +448,7 @@ def test_hostile_nonstring_class_proxy_is_rejected_without_inspection() -> None:
         def __class__(self) -> type[object]:
             raise AssertionError("the parser must not consult a spoofed __class__")
 
-    with pytest.raises(TypeError):
+    with raises(TypeError):
         parse_html2_lists_1995(ClassProxy())  # type: ignore[arg-type]
 
 
@@ -464,5 +464,5 @@ def test_long_flat_lists_and_unclosed_required_root_boundary() -> None:
     assert root.children[-1].children == ["x"]
     _assert_tree_invariants(nodes)
 
-    with pytest.raises(ValueError):
+    with raises(ValueError):
         parse_html2_lists_1995("<OL>" + "<LI>x" * count)

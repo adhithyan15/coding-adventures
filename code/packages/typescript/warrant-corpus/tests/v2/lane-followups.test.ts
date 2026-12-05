@@ -2,7 +2,7 @@
  * The three leniencies the dual-lane review found in the CV2-S7a runner (VER04r section 2.2 rules 3 and 4, R44, R72,
  * section 5.5): inputs this lane accepted and the spec says every consumer refuses.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { loadSuite, readCorpusPart } from "../../src/v2/chunks.ts";
 import { chunkFileName } from "../../src/v2/corpus.ts";
 import { KitError } from "../../src/v2/errors.ts";

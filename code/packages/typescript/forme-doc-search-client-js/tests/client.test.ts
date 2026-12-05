@@ -6,7 +6,19 @@
  * SearchClient via an in-memory fetcher.
  */
 
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi } from "@coding-adventures/test-bootstrap";
+
+async function expectRejects(promise: Promise<unknown>, pattern: RegExp): Promise<void> {
+  let caught: unknown;
+  try {
+    await promise;
+  } catch (err) {
+    caught = err;
+  }
+  expect(() => {
+    if (caught !== undefined) throw caught;
+  }).toThrow(pattern);
+}
 import { SearchClient } from "../src/index.js";
 import type { ShardFetcher } from "../src/index.js";
 import { buildSearchIndex } from "@coding-adventures/forme-doc-search-index-builder";
@@ -183,12 +195,12 @@ describe("SearchClient — limit option", () => {
   it("limit < 0 throws", async () => {
     const f = buildFixture([{ id: "/p", body: "x" }]);
     const client = new SearchClient({ manifest: f.manifest, fetchShard: f.fetchShard });
-    await expect(client.search("x", { limit: -1 })).rejects.toThrow(/limit/);
+    await expectRejects(client.search("x", { limit: -1 }), /limit/);
   });
   it("limit NaN throws", async () => {
     const f = buildFixture([{ id: "/p", body: "x" }]);
     const client = new SearchClient({ manifest: f.manifest, fetchShard: f.fetchShard });
-    await expect(client.search("x", { limit: NaN })).rejects.toThrow(/limit/);
+    await expectRejects(client.search("x", { limit: NaN }), /limit/);
   });
 });
 

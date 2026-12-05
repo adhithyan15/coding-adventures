@@ -76,22 +76,20 @@ This is the property the run was built to demonstrate, and it held steadily acro
 **a cheap model's reasoning, run through byte provenance, is auditable — a reviewer (or a stronger
 model) can pinpoint where it went wrong in ~9/10 cases, and over half the time the error is a specific
 fixable CAS fact** (the "override a bad fact so future runs get it right" deliverable). Concrete
-examples in the raw data: a quote misattributed to Chagall (pulled from Instagram; correct = Rouault);
-a perovskite mode-count fact mislabeled as olivine; a resistivity constant the model "corrected" to a
-wrong value; fabricated reachable-state counts in a DP problem; a wrong-formula mass attached to a
-molecular target.
+failure kinds seen (item-level examples removed 2026-12 under the benchmark content policy):
+misattributed quotes, mislabeled facts, a constant "corrected" to a wrong value, fabricated
+counts, and a wrong formula attached to a target.
 
 **Secondary finding — auditing wants a different, stronger model.** Cross-model Opus beat same-model
 Haiku at localization (90 vs 82) and self-failed far less (2 vs 6). Haiku reviewing Haiku shares its
-own blind spots — in at least one case (a Thompson-group scl problem) same-Haiku rubber-stamped
-"no flaw" on a wrong answer that cross-Opus caught. Bears on the "who builds/audits the CAS" question:
+own blind spots; in at least one case same-Haiku rubber-stamped "no flaw" on a wrong answer that
+cross-Opus caught. Bears on the "who builds/audits the CAS" question:
 put the bigger model on the audit, not (only) the solve.
 
-**Auditors are not infallible.** On the Crayola/Rhodamine-B item, fw-haiku honestly abstained (no
-reliable public source) and *both* auditors flagged the abstention as an error and pushed toward a
-confident answer ("Razzmatazz") that was itself wrong (gold = "Razzle Dazzle Rose"). The adversarial
-critic can over-penalize honest uncertainty and advocate a confidently-incorrect fix. Logged in the
-corpus as a counterexample.
+**Auditors are not infallible.** On one item, fw-haiku honestly abstained (no reliable public
+source) and *both* auditors flagged the abstention as an error and pushed toward a confident
+answer that was itself wrong. The adversarial critic can over-penalize honest uncertainty and
+advocate a confidently-incorrect fix. Logged in the corpus as a counterexample.
 
 ## When the framework helped vs hurt (texture)
 

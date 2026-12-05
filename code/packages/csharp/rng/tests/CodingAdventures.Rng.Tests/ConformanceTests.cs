@@ -1,5 +1,3 @@
-namespace CodingAdventures.Rng.Tests;
-
 // ConformanceTests.cs — the shared rng corpus (spec rng.md, "Conformance corpus")
 // ==============================================================================
 //
@@ -15,13 +13,24 @@ namespace CodingAdventures.Rng.Tests;
 //     end
 //
 // The file is found by walking up from the test assembly to the directory that
-// contains code/specs, because dotnet test runs from bin/<config>/<tfm>/.
+// contains code/specs, because dotnet run executes from the project or bin directory.
 
 using System.Globalization;
-using Xunit;
+using CodingAdventures.TestBootstrap.L0;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
 
-public class ConformanceTests
+namespace CodingAdventures.Rng.Tests;
+
+public static class ConformanceTests
 {
+    internal static void Register(Suite suite)
+    {
+        RngTestRunner.RegisterTest(suite, "conformance/rng-v1-corpus", EveryCorpusCaseMatches);
+        RngTestRunner.RegisterTest(suite, "conformance/whole-long-domain-no-divide-by-zero", WholeLongDomainNoLongerDividesByZero);
+        RngTestRunner.RegisterTest(suite, "conformance/wide-ranges-beyond-2-pow-32", WideRangesReachBeyondTwoToThe32);
+        RngTestRunner.RegisterTest(suite, "conformance/half-domain-plus-one-terminates", HalfDomainPlusOneTerminates);
+    }
+
     /// <summary>The three generators behind one interface.</summary>
     private sealed class AnyRng
     {
@@ -54,12 +63,11 @@ public class ConformanceTests
         {
             dir = dir.Parent;
         }
-        Assert.NotNull(dir);
+        Expect(dir).ToNotBeNull();
         return Path.Combine(dir!.FullName, "code", "specs", "fixtures", "rng-v1", "cases.txt");
     }
 
-    [Fact]
-    public void EveryCorpusCaseMatches()
+    private static void EveryCorpusCaseMatches()
     {
         int cases = 0, calls = 0;
         string id = "";
@@ -81,17 +89,15 @@ public class ConformanceTests
                     break;
                 case "next_u32":
                     calls++;
-                    Assert.True(uint.Parse(t[1], inv) == g!.U32(), id);
+                    Expect(g!.U32()).ToBe(uint.Parse(t[1], inv));
                     break;
                 case "next_u64":
                     calls++;
-                    Assert.True(ulong.Parse(t[1], inv) == g!.U64(), id);
+                    Expect(g!.U64()).ToBe(ulong.Parse(t[1], inv));
                     break;
                 case "next_float":
                     calls++;
-                    Assert.True(
-                        ulong.Parse(t[1], NumberStyles.HexNumber, inv) == (ulong)BitConverter.DoubleToInt64Bits(g!.F64()),
-                        id);
+                    Expect((ulong)BitConverter.DoubleToInt64Bits(g!.F64())).ToBe(ulong.Parse(t[1], NumberStyles.HexNumber, inv));
                     break;
                 case "next_int_in_range":
                 {
@@ -101,48 +107,44 @@ public class ConformanceTests
                     if (t[3] == "error")
                     {
                         // Thrown before any draw, so the sequence carries on.
-                        Assert.Throws<ArgumentOutOfRangeException>(() => gen.InRange(min, max));
+                        Expect(() => gen.InRange(min, max)).ToThrow<ArgumentOutOfRangeException>();
                     }
                     else
                     {
-                        Assert.True(long.Parse(t[3], inv) == gen.InRange(min, max), id);
+                        Expect(gen.InRange(min, max)).ToBe(long.Parse(t[3], inv));
                     }
                     break;
                 }
                 default:
-                    Assert.Fail($"malformed corpus line: {line}");
-                    break;
+                    throw new AssertionFailedException($"malformed corpus line in {id}: {line}");
             }
         }
         // Guard against a truncated or empty file passing vacuously.
-        Assert.True(cases >= 27, $"cases: {cases}");
-        Assert.True(calls >= 150, $"calls: {calls}");
+        Expect(cases).ToBeGreaterThanOrEqual(27);
+        Expect(calls).ToBeGreaterThanOrEqual(150);
     }
 
     // ── Regressions for the v1 range bug ─────────────────────────────────────
 
-    [Fact]
-    public void WholeLongDomainNoLongerDividesByZero()
+    private static void WholeLongDomainNoLongerDividesByZero()
     {
         var g = new Lcg(3);
         var values = Enumerable.Range(0, 64).Select(_ => g.NextIntInRange(long.MinValue, long.MaxValue)).ToList();
-        Assert.True(values.Any(v => v < 0) && values.Any(v => v > 0));
+        Expect(values.Any(v => v < 0) && values.Any(v => v > 0)).ToBeTrue();
     }
 
-    [Fact]
-    public void WideRangesReachBeyondTwoToThe32()
+    private static void WideRangesReachBeyondTwoToThe32()
     {
         var g = new Pcg32(3);
-        Assert.Contains(Enumerable.Range(0, 64).Select(_ => g.NextIntInRange(0, 1L << 40)), v => v >= 1L << 32);
+        Expect(Enumerable.Range(0, 64).Select(_ => g.NextIntInRange(0, 1L << 40)).Any(v => v >= 1L << 32)).ToBeTrue();
     }
 
-    [Fact]
-    public void HalfDomainPlusOneTerminates()
+    private static void HalfDomainPlusOneTerminates()
     {
         var g = new Xorshift64(3);
         for (int i = 0; i < 100; i++)
         {
-            Assert.True(g.NextIntInRange(long.MinValue, 0) <= 0);
+            Expect(g.NextIntInRange(long.MinValue, 0)).ToBeLessThanOrEqual(0L);
         }
     }
 }

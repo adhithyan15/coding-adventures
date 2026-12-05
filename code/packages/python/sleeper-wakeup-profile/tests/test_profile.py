@@ -1,12 +1,20 @@
 """Tests for composed policy, rollback, numeric boundaries, and restore."""
 
-from decimal import Decimal
+from __future__ import annotations
 
-import pytest
+import re
+from contextlib import contextmanager
+from decimal import Decimal
+from typing import TYPE_CHECKING
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from process_table import ProcessTable
 from virtual_deadline_queue import TimerQueue
 
 from sleeper_wakeup_profile import SleeperWakeupError, SleeperWakeupProfile
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
 
 
 def make_profile(
@@ -175,25 +183,25 @@ def test_restore_rejects_invalid_cross_component_associations() -> None:
     profile.apply({"kind": "process.sleep", "pid": 1, "delay": 2})
     invalid = profile.snapshot()
     invalid["current"]["timerQueue"]["timers"][0]["payload"]["pid"] = 7
-    with pytest.raises(SleeperWakeupError, match="E_INVALID_SNAPSHOT"):
+    with _raises(SleeperWakeupError, match="E_INVALID_SNAPSHOT"):
         SleeperWakeupProfile.from_snapshot(invalid)
 
     invalid_state = profile.snapshot()
     invalid_state["current"]["processTable"]["records"][0]["state"] = "ready"
-    with pytest.raises(SleeperWakeupError, match="E_INVALID_SNAPSHOT"):
+    with _raises(SleeperWakeupError, match="E_INVALID_SNAPSHOT"):
         SleeperWakeupProfile.from_snapshot(invalid_state)
 
 
 def test_json_limits_are_checked_on_composed_snapshots() -> None:
     from sleeper_wakeup_profile.profile import _copy_json, _InvalidJson
 
-    with pytest.raises(_InvalidJson):
+    with _raises(_InvalidJson):
         _copy_json([[[0]]], depth=MAX_DEPTH_FOR_TEST)
-    with pytest.raises(_InvalidJson):
+    with _raises(_InvalidJson):
         _copy_json([None] * 100_001)
-    with pytest.raises(_InvalidJson):
+    with _raises(_InvalidJson):
         _copy_json(dict.fromkeys(range(100_001), None))
-    with pytest.raises(_InvalidJson):
+    with _raises(_InvalidJson):
         _copy_json("x" * 1_000_001)
 
 
@@ -210,27 +218,27 @@ def test_json_normalizer_rejects_non_json_nonfinite_and_oversized_values() -> No
     assert _copy_json(3) == 3
     assert _copy_json(-0.0) == 0.0
     assert _copy_json(Decimal("1.25")) == Decimal("1.25")
-    with pytest.raises(_InvalidJson):
+    with _raises(_InvalidJson):
         _copy_json(10**400)
-    with pytest.raises(_InvalidJson):
+    with _raises(_InvalidJson):
         _copy_json(float("inf"))
-    with pytest.raises(_InvalidJson):
+    with _raises(_InvalidJson):
         _copy_json(Decimal("NaN"))
-    with pytest.raises(_InvalidJson):
+    with _raises(_InvalidJson):
         _copy_json(Decimal("1e99999"))
-    with pytest.raises(_InvalidJson):
+    with _raises(_InvalidJson):
         _copy_json(object())
     cyclic: list[object] = []
     cyclic.append(cyclic)
-    with pytest.raises(_InvalidJson):
+    with _raises(_InvalidJson):
         _copy_json(cyclic)
-    with pytest.raises(_InvalidJson):
+    with _raises(_InvalidJson):
         _copy_json({1: "non-string key"})
-    with pytest.raises(_InvalidJson):
+    with _raises(_InvalidJson):
         _copy_json("x" * 1_000_001)
-    with pytest.raises(_InvalidJson):
+    with _raises(_InvalidJson):
         _copy_json({"x" * 1_000_001: None})
-    with pytest.raises(_InvalidJson):
+    with _raises(_InvalidJson):
         _copy_json(None, nodes=[100_000])
 
 
@@ -284,7 +292,7 @@ def test_from_snapshot_accepts_integral_decimal_fields_and_rejects_bad_shape() -
 
     malformed = profile.snapshot()
     malformed["extra"] = True
-    with pytest.raises(SleeperWakeupError, match="E_INVALID_SNAPSHOT"):
+    with _raises(SleeperWakeupError, match="E_INVALID_SNAPSHOT"):
         SleeperWakeupProfile.from_snapshot(malformed)
 
 
@@ -293,12 +301,12 @@ def test_restore_rejects_history_and_initial_queue_mismatch() -> None:
     profile.apply({"kind": "process.sleep", "pid": 1, "delay": 2})
     bad_history = profile.snapshot()
     bad_history["history"].clear()
-    with pytest.raises(SleeperWakeupError, match="E_INVALID_SNAPSHOT"):
+    with _raises(SleeperWakeupError, match="E_INVALID_SNAPSHOT"):
         SleeperWakeupProfile.from_snapshot(bad_history)
 
     bad_initial = profile.snapshot()
     bad_initial["initial"]["timerQueue"]["now"] = 1
-    with pytest.raises(SleeperWakeupError, match="E_INVALID_SNAPSHOT"):
+    with _raises(SleeperWakeupError, match="E_INVALID_SNAPSHOT"):
         SleeperWakeupProfile.from_snapshot(bad_initial)
 
 
@@ -320,21 +328,21 @@ def test_internal_association_validator_rejects_duplicate_timer_owners() -> None
     queue.apply(
         {"kind": "schedule", "delay": 3, "payload": {"kind": "process.sleep", "pid": 1}}
     )
-    with pytest.raises(_InvalidJson):
+    with _raises(_InvalidJson):
         Profile._validate_associations(process_table, queue)
 
 
 def test_invalid_initial_component_snapshots_are_rejected() -> None:
     process = ProcessTable(1, 1).snapshot()
     queue = TimerQueue(1).snapshot()
-    with pytest.raises(SleeperWakeupError, match="E_INVALID_SNAPSHOT"):
+    with _raises(SleeperWakeupError, match="E_INVALID_SNAPSHOT"):
         SleeperWakeupProfile({"version": 1}, queue)
-    with pytest.raises(SleeperWakeupError, match="E_INVALID_SNAPSHOT"):
+    with _raises(SleeperWakeupError, match="E_INVALID_SNAPSHOT"):
         SleeperWakeupProfile(process, {"version": 1})
 
     nonempty = TimerQueue(1)
     nonempty.apply({"kind": "schedule", "delay": 1, "payload": None})
-    with pytest.raises(SleeperWakeupError, match="E_INVALID_SNAPSHOT"):
+    with _raises(SleeperWakeupError, match="E_INVALID_SNAPSHOT"):
         SleeperWakeupProfile(process, nonempty.snapshot())
 
 
@@ -406,14 +414,14 @@ def test_association_validator_rejects_unknown_and_nonblocked_processes() -> Non
     unknown.apply(
         {"kind": "schedule", "delay": 1, "payload": {"kind": "process.sleep", "pid": 2}}
     )
-    with pytest.raises(_InvalidJson):
+    with _raises(_InvalidJson):
         Profile._validate_associations(process, unknown)
 
     runnable = TimerQueue(1)
     runnable.apply(
         {"kind": "schedule", "delay": 1, "payload": {"kind": "process.sleep", "pid": 1}}
     )
-    with pytest.raises(_InvalidJson):
+    with _raises(_InvalidJson):
         Profile._validate_associations(process, runnable)
 
 
@@ -448,5 +456,47 @@ def test_restore_does_not_conflate_boolean_and_numeric_exit_results() -> None:
     profile = SleeperWakeupProfile(process_table.snapshot(), TimerQueue(1).snapshot())
     invalid = profile.snapshot()
     invalid["current"]["processTable"]["records"][0]["exitResult"] = True
-    with pytest.raises(SleeperWakeupError, match="E_INVALID_SNAPSHOT"):
+    with _raises(SleeperWakeupError, match="E_INVALID_SNAPSHOT"):
         SleeperWakeupProfile.from_snapshot(invalid)
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException],
+    match: str | None = None,
+) -> Iterator[None]:
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all sleeper-wakeup-profile tests into a deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("test_") and callable(obj):
+            suite.add(name, _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

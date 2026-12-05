@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../compiler-ir -e ../intel-4004-ir-validator -e .[dev] --quiet
-.venv\Scripts\python -m pytest tests/ -v
+REM # build-tool: deps=python/compiler-ir,python/intel-4004-ir-validator
+set PYTHONPATH=src;..\test-bootstrap\src;..\compiler-ir\src;..\intel-4004-ir-validator\src;..\interpreter-ir\src;..\ir-optimizer\src;..\codegen-core\src&& python tests\run_tests.py

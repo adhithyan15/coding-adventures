@@ -1,5 +1,11 @@
 """Tests for barcode_layout_1d."""
 
+from __future__ import annotations
+
+from collections.abc import Callable
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
+
 from barcode_layout_1d import (
     DEFAULT_BARCODE_1D_LAYOUT_CONFIG,
     Barcode1DLayoutConfig,
@@ -8,6 +14,17 @@ from barcode_layout_1d import (
     runs_from_binary_pattern,
     runs_from_width_pattern,
 )
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _body(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _body
 
 
 def test_runs_from_binary_pattern() -> None:
@@ -49,3 +66,20 @@ def test_invalid_layout_config() -> None:
         assert True
     else:
         raise AssertionError("expected InvalidBarcode1DConfigurationError")
+
+
+def register_tests(suite: Suite, prefix: str = "unit") -> None:
+    """Register all unit tests on ``suite``."""
+    for fn in (
+        test_runs_from_binary_pattern,
+        test_runs_from_width_pattern,
+        test_layout_barcode_1d,
+        test_invalid_layout_config,
+    ):
+        suite.add(f"{prefix}/{fn.__name__}", _wrap(fn))
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

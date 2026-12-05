@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../tetrad-lexer -e .[dev] --quiet
-.venv\Scripts\python -m pytest tests/ -v
+REM # build-tool: deps=python/tetrad-lexer
+set PYTHONPATH=src;..\test-bootstrap\src;..\tetrad-lexer\src&& python tests\test_tetrad_parser.py

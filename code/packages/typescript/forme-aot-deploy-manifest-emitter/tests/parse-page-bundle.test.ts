@@ -2,7 +2,7 @@
  * parse-page-bundle.test.ts — JSON parse + shape validation.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { parsePageBundle, routeToDeployEntry } from "../src/index.js";
 
 const VALID = JSON.stringify({
@@ -24,12 +24,13 @@ describe("parsePageBundle — accept", () => {
     const out = parsePageBundle(VALID);
     expect(out.baseUrl).toBe("https://example.com");
     expect(out.routes).toHaveLength(1);
-    expect(out.routes[0]).toMatchObject({
+    expect(out.routes[0]).toEqual({
       route: "/",
       outputPath: "index.html",
       contentType: "text/html; charset=utf-8",
       sizeBytes: 42,
       sha256: "AAAA",
+      lastmod: undefined,
     });
   });
   it("baseUrl omitted", () => {
@@ -197,13 +198,14 @@ describe("routeToDeployEntry", () => {
       sizeBytes: 10,
       sha256: "X",
     });
-    expect(entry).toMatchObject({
+    expect(entry).toEqual({
       route: "/",
       outputPath: "index.html",
       contentType: "text/html",
       sizeBytes: 10,
       sha256: "X",
       source: "page-bundle",
+      lastmod: undefined,
     });
     expect(entry.lastmod).toBeUndefined();
   });

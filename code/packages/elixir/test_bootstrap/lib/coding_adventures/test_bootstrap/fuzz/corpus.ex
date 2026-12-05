@@ -96,10 +96,10 @@ defmodule CodingAdventures.TestBootstrap.Fuzz.Corpus do
     unregistered = Enum.reject(FailureIds.all(), &Hooks.get(:failure_id).(&1))
 
     extra =
-      (if missing_ops == [], do: [], else: ["fuzz-v1: operations never exercised: #{inspect(missing_ops)}"]) ++
-        (if acc.accepted, do: [], else: ["fuzz-v1: failure_id_valid needs a registered-id acceptance"]) ++
-        (if acc.rejected, do: [], else: ["fuzz-v1: failure_id_valid needs an unregistered-id rejection"]) ++
-        (if unregistered == [], do: [], else: ["fuzz-v1: engine rejects registered ids #{inspect(unregistered)}"])
+      if(missing_ops == [], do: [], else: ["fuzz-v1: operations never exercised: #{inspect(missing_ops)}"]) ++
+        if(acc.accepted, do: [], else: ["fuzz-v1: failure_id_valid needs a registered-id acceptance"]) ++
+        if(acc.rejected, do: [], else: ["fuzz-v1: failure_id_valid needs an unregistered-id rejection"]) ++
+        if unregistered == [], do: [], else: ["fuzz-v1: engine rejects registered ids #{inspect(unregistered)}"]
 
     all = Enum.reverse(acc.problems) ++ extra
     %{evaluated: acc.evaluated, problems: Enum.map(all, &Clip.clip(&1, Values.max_problem_len()))}
@@ -187,7 +187,13 @@ defmodule CodingAdventures.TestBootstrap.Fuzz.Corpus do
         %{base | problems: check_crash_dedup(cid, v)}
 
       "failure_id_valid" ->
-        input = case v["input"], do: ({:text, s} -> s; _ -> nil)
+        input =
+          case v["input"],
+            do: (
+              {:text, s} -> s
+              _ -> nil
+            )
+
         accepted = input != nil and Hooks.get(:failure_id).(input) == true
 
         problems =
@@ -201,7 +207,12 @@ defmodule CodingAdventures.TestBootstrap.Fuzz.Corpus do
         %{base | problems: check_private_reporting(cid, v)}
 
       "corpus_reject" ->
-        text = case v["text"], do: ({:text, s} -> s; _ -> case_error("text must be a string"))
+        text =
+          case v["text"],
+            do: (
+              {:text, s} -> s
+              _ -> case_error("text must be a string")
+            )
 
         problems =
           if Hooks.get(:tfv_valid).(text), do: ["#{cid}: corpus_reject text was accepted by the strict parser"], else: []

@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # Replacing a shell tool with a library silently drops the flags it was given
 
 Fixing the above, I swapped `zip -qry` for Python's `zipfile`. I reasoned about

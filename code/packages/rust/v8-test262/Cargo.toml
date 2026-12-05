@@ -2,7 +2,7 @@
 name = "coding-adventures-v8-test262"
 version = "0.1.0"
 edition = "2021"
-description = "test262 conformance runner for the V8C JavaScript engine (V8C09): reads each test's YAML header, expands strict/sloppy runs, judges results by level (parse first), and gates on a grow-only expected-pass list."
+description = "parse-level test262 conformance gate for the V8C JavaScript engine, which is not built yet (V8C09): reads each test's YAML header, expands strict/sloppy runs, judges results by level (parse first), and gates on a grow-only expected-pass list."
 license = "MIT OR Apache-2.0"
 
 [lib]

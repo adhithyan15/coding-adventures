@@ -1,5 +1,10 @@
 # Changelog — trig (Kotlin)
 
+## [Unreleased]
+
+### Changed
+- Migrated unit, constants, and TRIG-REF-1 conformance tests off JUnit 5 / `kotlin.test` onto internal `kotlin/test-bootstrap` (`Suite`, `L0Runner`, `expect`, TAP v14 output) and updated `BUILD` / `BUILD_windows` with the shared `jvm-test-bootstrap.lock`.
+
 ## [0.2.0] — 2026-11-16
 
 Converged on the shared reference algorithm TRIG-REF-1 of

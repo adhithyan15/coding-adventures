@@ -8,3 +8,4 @@
   and selected malformed boundaries.
 - Consume the corpus from the Rust protocol tests and check its Python reference
   in the package build.
+- Reject zero bytes inside COBS data spans; add the shared malformed-frame vector and retain canonical 254/508-byte full-run encoding.

@@ -1,243 +1,275 @@
+using System.Text;
 using CodingAdventures.EventLoop;
+using CodingAdventures.TestBootstrap.L0;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
 
 namespace CodingAdventures.EventLoop.Tests;
 
-public sealed class EventLoopTests
+/// <summary>
+/// Standalone Level 0 TAP v14 test runner for <see cref="EventLoop{TEvent}"/>.
+/// Exercises multi-source polling, control flow, stop handles, and thread synchronization
+/// without external test framework dependencies.
+/// </summary>
+public static class EventLoopTests
 {
-    [Fact]
-    public void VersionExists()
+    public static int Main(string[] args)
     {
-        Assert.Equal("0.1.0", EventLoopPackage.Version);
+        try
+        {
+            Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        }
+        catch (IOException)
+        {
+            // RunMain reports unusable standard output cleanly.
+        }
+
+        return RunMain.Run(BuildSuite(), args);
     }
 
-    [Fact]
-    public void DeliversAllEvents()
+    public static Suite BuildSuite()
     {
-        var loop = new EventLoop<int>();
-        loop.AddSource(new FixedSource<int>([1, 2, 3], [-1]));
-        var received = new List<int>();
+        Suite suite = new();
 
-        loop.OnEvent(eventItem =>
+        suite.Add("event-loop/version-exists", _ =>
         {
-            if (eventItem == -1)
-            {
-                return ControlFlow.Exit;
-            }
-
-            received.Add(eventItem);
-            return ControlFlow.Continue;
+            Expect(EventLoopPackage.Version).ToBe("0.1.0");
+            return Verdict.Pass;
         });
 
-        loop.Run();
-
-        Assert.Equal([1, 2, 3], received);
-    }
-
-    [Fact]
-    public void ExitStopsLoopImmediately()
-    {
-        var loop = new EventLoop<string>();
-        loop.AddSource(new FixedSource<string>(["a", "b", "stop", "c", "d"]));
-        var seen = new List<string>();
-
-        loop.OnEvent(eventItem =>
+        suite.Add("event-loop/delivers-all-events", _ =>
         {
-            seen.Add(eventItem);
-            return eventItem == "stop" ? ControlFlow.Exit : ControlFlow.Continue;
+            var loop = new EventLoop<int>();
+            loop.AddSource(new FixedSource<int>([1, 2, 3], [-1]));
+            var received = new List<int>();
+
+            loop.OnEvent(eventItem =>
+            {
+                if (eventItem == -1)
+                {
+                    return ControlFlow.Exit;
+                }
+
+                received.Add(eventItem);
+                return ControlFlow.Continue;
+            });
+
+            loop.Run();
+
+            Expect(received).ToEqual(new[] { 1, 2, 3 });
+            return Verdict.Pass;
         });
 
-        loop.Run();
-
-        Assert.Equal(["a", "b", "stop"], seen);
-    }
-
-    [Fact]
-    public void StopFromHandlerTerminatesLoop()
-    {
-        var loop = new EventLoop<int>();
-        loop.AddSource(new InfiniteSource());
-        var count = 0;
-
-        loop.OnEvent(_ =>
+        suite.Add("event-loop/exit-stops-loop-immediately", _ =>
         {
-            count++;
-            if (count >= 5)
+            var loop = new EventLoop<string>();
+            loop.AddSource(new FixedSource<string>(["a", "b", "stop", "c", "d"]));
+            var seen = new List<string>();
+
+            loop.OnEvent(eventItem =>
             {
+                seen.Add(eventItem);
+                return eventItem == "stop" ? ControlFlow.Exit : ControlFlow.Continue;
+            });
+
+            loop.Run();
+
+            Expect(seen).ToEqual(new[] { "a", "b", "stop" });
+            return Verdict.Pass;
+        });
+
+        suite.Add("event-loop/stop-from-handler-terminates-loop", ctx =>
+        {
+            _ = ctx;
+            var loop = new EventLoop<int>();
+            loop.AddSource(new InfiniteSource());
+            var count = 0;
+
+            loop.OnEvent(_ =>
+            {
+                count++;
+                if (count >= 5)
+                {
+                    loop.Stop();
+                }
+
+                return ControlFlow.Continue;
+            });
+
+            loop.Run();
+
+            Expect(count).ToBe(5);
+            return Verdict.Pass;
+        });
+
+        suite.Add("event-loop/multiple-handlers-all-see-event", _ =>
+        {
+            var loop = new EventLoop<int>();
+            loop.AddSource(new FixedSource<int>([99], [-1]));
+            int? first = null;
+            int? second = null;
+
+            loop.OnEvent(eventItem =>
+            {
+                if (eventItem == 99)
+                {
+                    first = eventItem;
+                }
+
+                return eventItem == -1 ? ControlFlow.Exit : ControlFlow.Continue;
+            });
+            loop.OnEvent(eventItem =>
+            {
+                if (eventItem == 99)
+                {
+                    second = eventItem;
+                }
+
+                return ControlFlow.Continue;
+            });
+
+            loop.Run();
+
+            Expect(first).ToBe(99);
+            Expect(second).ToBe(99);
+            return Verdict.Pass;
+        });
+
+        suite.Add("event-loop/multiple-sources-are-merged", _ =>
+        {
+            var loop = new EventLoop<string>();
+            loop.AddSource(new FixedSource<string>(["from-a"]));
+            loop.AddSource(new FixedSource<string>(["from-b"]));
+            loop.AddSource(new FixedSource<string>([], ["stop"]));
+            var seen = new List<string>();
+
+            loop.OnEvent(eventItem =>
+            {
+                if (eventItem == "stop")
+                {
+                    return ControlFlow.Exit;
+                }
+
+                seen.Add(eventItem);
+                return ControlFlow.Continue;
+            });
+
+            loop.Run();
+
+            Expect(seen.Count).ToBe(2);
+            Expect(seen).ToContain("from-a");
+            Expect(seen).ToContain("from-b");
+            return Verdict.Pass;
+        });
+
+        suite.Add("event-loop/stop-while-idle-terminates-loop", ctx =>
+        {
+            _ = ctx;
+            var loop = new EventLoop<int>();
+            using var running = new ManualResetEventSlim(false);
+            loop.AddSource(new RunningSignalSource(running));
+            var called = false;
+            loop.OnEvent(_ =>
+            {
+                called = true;
+                return ControlFlow.Continue;
+            });
+
+            var stopTask = Task.Run(() =>
+            {
+                Expect(running.Wait(30_000)).ToBeTrue();
                 loop.Stop();
-            }
+            });
 
-            return ControlFlow.Continue;
+            loop.Run();
+            stopTask.GetAwaiter().GetResult();
+
+            Expect(called).ToBeFalse();
+            return Verdict.Pass;
         });
 
-        loop.Run();
-
-        Assert.Equal(5, count);
-    }
-
-    [Fact]
-    public void MultipleHandlersAllSeeEvent()
-    {
-        var loop = new EventLoop<int>();
-        loop.AddSource(new FixedSource<int>([99], [-1]));
-        int? first = null;
-        int? second = null;
-
-        loop.OnEvent(eventItem =>
+        suite.Add("event-loop/stop-handle-terminates-idle-loop", _ =>
         {
-            if (eventItem == 99)
+            var loop = new EventLoop<int>();
+            using var running = new ManualResetEventSlim(false);
+            loop.AddSource(new RunningSignalSource(running));
+            var handle = loop.GetStopHandle();
+            var stopTask = Task.Run(() =>
             {
-                first = eventItem;
-            }
+                Expect(running.Wait(30_000)).ToBeTrue();
+                handle.Stop();
+            });
 
-            return eventItem == -1 ? ControlFlow.Exit : ControlFlow.Continue;
+            loop.Run();
+            stopTask.GetAwaiter().GetResult();
+            return Verdict.Pass;
         });
-        loop.OnEvent(eventItem =>
+
+        suite.Add("event-loop/control-flow-values-are-distinct", _ =>
         {
-            if (eventItem == 99)
+            Expect(ControlFlow.Continue).Not.ToBe(ControlFlow.Exit);
+            return Verdict.Pass;
+        });
+
+        suite.Add("event-loop/add-source-and-on-event-reject-null", _ =>
+        {
+            var loop = new EventLoop<int>();
+
+            Expect(() => loop.AddSource(null!)).ToThrow<ArgumentNullException>();
+            Expect(() => loop.OnEvent(null!)).ToThrow<ArgumentNullException>();
+            return Verdict.Pass;
+        });
+
+        suite.Add("event-loop/no-events-means-handlers-are-not-called", ctx =>
+        {
+            _ = ctx;
+            var loop = new EventLoop<int>();
+            using var running = new ManualResetEventSlim(false);
+            loop.AddSource(new FixedSource<int>());
+            loop.AddSource(new RunningSignalSource(running));
+            var count = 0;
+            loop.OnEvent(_ =>
             {
-                second = eventItem;
-            }
+                count++;
+                return ControlFlow.Continue;
+            });
 
-            return ControlFlow.Continue;
-        });
-
-        loop.Run();
-
-        Assert.Equal(99, first);
-        Assert.Equal(99, second);
-    }
-
-    [Fact]
-    public void MultipleSourcesAreMerged()
-    {
-        var loop = new EventLoop<string>();
-        loop.AddSource(new FixedSource<string>(["from-a"]));
-        loop.AddSource(new FixedSource<string>(["from-b"]));
-        loop.AddSource(new FixedSource<string>([], ["stop"]));
-        var seen = new List<string>();
-
-        loop.OnEvent(eventItem =>
-        {
-            if (eventItem == "stop")
+            var stopTask = Task.Run(() =>
             {
-                return ControlFlow.Exit;
-            }
+                Expect(running.Wait(30_000)).ToBeTrue();
+                loop.Stop();
+            });
 
-            seen.Add(eventItem);
-            return ControlFlow.Continue;
+            loop.Run();
+            stopTask.GetAwaiter().GetResult();
+
+            Expect(count).ToBe(0);
+            return Verdict.Pass;
         });
 
-        loop.Run();
-
-        Assert.Equal(2, seen.Count);
-        Assert.Contains("from-a", seen);
-        Assert.Contains("from-b", seen);
-    }
-
-    [Fact]
-    public async Task StopWhileIdleTerminatesLoop()
-    {
-        var loop = new EventLoop<int>();
-        using var running = new ManualResetEventSlim(false);
-        loop.AddSource(new RunningSignalSource(running));
-        var called = false;
-        loop.OnEvent(_ =>
+        suite.Add("event-loop/handler-sees-events-in-order", _ =>
         {
-            called = true;
-            return ControlFlow.Continue;
-        });
+            var loop = new EventLoop<int>();
+            loop.AddSource(new FixedSource<int>([3, 1, 4, 1, 5], [-1]));
+            var received = new List<int>();
 
-        var stopTask = Task.Run(() =>
-        {
-            Assert.True(running.Wait(30_000), "the loop never started");
-            loop.Stop();
-        });
-
-        loop.Run();
-        await stopTask;
-
-        Assert.False(called);
-    }
-
-    [Fact]
-    public async Task StopHandleTerminatesIdleLoop()
-    {
-        var loop = new EventLoop<int>();
-        using var running = new ManualResetEventSlim(false);
-        loop.AddSource(new RunningSignalSource(running));
-        var handle = loop.GetStopHandle();
-        var stopTask = Task.Run(() =>
-        {
-            Assert.True(running.Wait(30_000), "the loop never started");
-            handle.Stop();
-        });
-
-        loop.Run();
-        await stopTask;
-    }
-
-    [Fact]
-    public void ControlFlowValuesAreDistinct()
-    {
-        Assert.NotEqual(ControlFlow.Continue, ControlFlow.Exit);
-    }
-
-    [Fact]
-    public void AddSourceAndOnEventRejectNull()
-    {
-        var loop = new EventLoop<int>();
-
-        Assert.Throws<ArgumentNullException>(() => loop.AddSource(null!));
-        Assert.Throws<ArgumentNullException>(() => loop.OnEvent(null!));
-    }
-
-    [Fact]
-    public async Task NoEventsMeansHandlersAreNotCalled()
-    {
-        var loop = new EventLoop<int>();
-        using var running = new ManualResetEventSlim(false);
-        loop.AddSource(new FixedSource<int>());
-        loop.AddSource(new RunningSignalSource(running));
-        var count = 0;
-        loop.OnEvent(_ =>
-        {
-            count++;
-            return ControlFlow.Continue;
-        });
-
-        var stopTask = Task.Run(() =>
-        {
-            Assert.True(running.Wait(30_000), "the loop never started");
-            loop.Stop();
-        });
-
-        loop.Run();
-        await stopTask;
-
-        Assert.Equal(0, count);
-    }
-
-    [Fact]
-    public void HandlerSeesEventsInOrder()
-    {
-        var loop = new EventLoop<int>();
-        loop.AddSource(new FixedSource<int>([3, 1, 4, 1, 5], [-1]));
-        var received = new List<int>();
-
-        loop.OnEvent(eventItem =>
-        {
-            if (eventItem == -1)
+            loop.OnEvent(eventItem =>
             {
-                return ControlFlow.Exit;
-            }
+                if (eventItem == -1)
+                {
+                    return ControlFlow.Exit;
+                }
 
-            received.Add(eventItem);
-            return ControlFlow.Continue;
+                received.Add(eventItem);
+                return ControlFlow.Continue;
+            });
+
+            loop.Run();
+
+            Expect(received).ToEqual(new[] { 3, 1, 4, 1, 5 });
+            return Verdict.Pass;
         });
 
-        loop.Run();
-
-        Assert.Equal([3, 1, 4, 1, 5], received);
+        return suite;
     }
 
     private sealed class FixedSource<TEvent>(params IReadOnlyList<TEvent>[] batches) : IEventSource<TEvent>

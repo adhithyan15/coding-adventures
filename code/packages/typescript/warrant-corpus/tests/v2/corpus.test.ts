@@ -13,14 +13,14 @@
  */
 import { cpSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { parseTfv } from "../../src/tfv.ts";
 import { KitError } from "../../src/v2/errors.ts";
 import { MAX_IR_WORK_SLIM, MAX_TOTAL_WORK_SLIM, checkWork, chunkFileName, loadV2Corpus, runSuite } from "../../src/v2/corpus.ts";
 import { type OpSig, readOp } from "../../src/v2/ir.ts";
 import { parseType, readTypeTable, typeLevels } from "../../src/v2/types.ts";
 import { decodeJson, decodeTfv } from "../../src/v2/values.ts";
-import { CORPORA, tempDir } from "./support.ts";
+import { CORPORA, expectMatch, expectMatchObject, expectThrows, tempDir } from "./support.ts";
 
 // name: [live suites, not-live suites, ok controls, not-live controls, cases of the live suites]
 const CORE_ONLY: Record<string, [number, number, number, number, number]> = {
@@ -41,7 +41,8 @@ const LANES = [
   { label: "ir.core, ir.fixed and ir.tuple", levels: ["ir.core", "ir.fixed", "ir.tuple"], expected: ALL_LEVELS },
 ];
 
-describe.each(CORPORA.flatMap((c) => LANES.map((lane) => ({ ...c, lane }))))("$name-warrant-v2 at $lane.label", ({ name, dir, lane }) => {
+for (const { name, dir, lane } of CORPORA.flatMap((c) => LANES.map((lane) => ({ ...c, lane })))) {
+  describe(`${name}-warrant-v2 at ${lane.label}`, () => {
   const corpus = loadV2Corpus(dir, lane.levels);
   const [live, notLive, ok, notLiveControls, cases] = lane.expected[name] as [number, number, number, number, number];
 
@@ -55,13 +56,13 @@ describe.each(CORPORA.flatMap((c) => LANES.map((lane) => ({ ...c, lane }))))("$n
   });
 
   it("reports every not-live unit with the level it lacks and no row for a model or an op [D65]", () => {
-    for (const record of corpus.suites.filter((s) => s.state === "not-live")) expect(record.level).toMatch(/^ir\.(fixed|tuple|data)$/);
-    for (const control of corpus.controls.filter((c) => c.state === "not-live")) expect(control.level).toMatch(/^ir\.(fixed|tuple|data)$/);
+    for (const record of corpus.suites.filter((s) => s.state === "not-live")) expectMatch(record.level, /^ir\.(fixed|tuple|data)$/);
+    for (const control of corpus.controls.filter((c) => c.state === "not-live")) expectMatch(control.level, /^ir\.(fixed|tuple|data)$/);
     // The loaded corpus has suites and controls; a model or an op is never a unit of the report.
     expect(Object.keys(corpus).sort()).toEqual(["controls", "dir", "levels", "module", "notLive", "part", "suites"]);
   });
 
-  it("reproduces every chunk's cases, calls and digests of every live suite at full depth", () => {
+  it("reproduces every chunk's cases, calls and digests of every live suite at full depth", { timeout: 900_000 }, () => {
     let total = 0;
     for (const record of corpus.suites.filter((s) => s.state === "live")) {
       const run = runSuite(corpus, record, "full");
@@ -72,9 +73,9 @@ describe.each(CORPORA.flatMap((c) => LANES.map((lane) => ({ ...c, lane }))))("$n
     }
     expect(total).toBe(cases);
     // wasm-leb128 is 46.6 million cases at the full levels (about 35 s here, several times that on a CI runner).
-  }, 900_000);
+  });
 
-  it("runs only the corpus-chosen slim chunks at slim depth", () => {
+  it("runs only the corpus-chosen slim chunks at slim depth", { timeout: 600_000 }, () => {
     // runSuite charges one suite its own work only; the control re-run accounting belongs to the whole-run planner, checkWork.
     // Under the current reading (every ok control re-runs the whole slim set of each required claim) the planner refuses
     // wasm-leb128 at slim once every suite is live: 37,782,980 ordinals against 32,000,000.  That is PENDING AN ERRATUM on how
@@ -85,7 +86,7 @@ describe.each(CORPORA.flatMap((c) => LANES.map((lane) => ({ ...c, lane }))))("$n
       const run = runSuite(corpus, record, "slim");
       expect(run.chunks).toBe(record.suite?.slimChunks.length);
     }
-  }, 600_000);
+  });
 
   it("compiles every ir.core fault row and records the others not-live with a level", () => {
     for (const control of corpus.controls) {
@@ -96,7 +97,7 @@ describe.each(CORPORA.flatMap((c) => LANES.map((lane) => ({ ...c, lane }))))("$n
 
   it("refuses a suite it classified not-live", () => {
     const record = corpus.suites.find((s) => s.state === "not-live");
-    if (record !== undefined) expect(() => runSuite(corpus, record)).toThrow(KitError);
+    if (record !== undefined) expectThrows(() => runSuite(corpus, record), KitError);
   });
 
   it("reads cases.tfv examples to the same values as the JSON examples of corpus.json", () => {
@@ -114,7 +115,7 @@ describe.each(CORPORA.flatMap((c) => LANES.map((lane) => ({ ...c, lane }))))("$n
       if (corpus.part.program.lacks(needed) !== undefined) continue;
       op.params.forEach((param, i) => {
         const field = record.get(param.name);
-        expect(field, `${example.id}.${param.name}`).toBeDefined();
+        expect(field).toBeDefined();
         if (param.ty.k === "Bytes" && typeof param.ty.n === "string") return;
         const fromTfv = decodeTfv(field as never, param.ty, table);
         const fromJson = decodeJson(example.args[i], param.ty, table);
@@ -127,7 +128,8 @@ describe.each(CORPORA.flatMap((c) => LANES.map((lane) => ({ ...c, lane }))))("$n
     }
     expect(compared > 0 || name !== "ct-compare").toBe(true);
   });
-});
+  });
+}
 
 describe("loading a hostile corpus directory", () => {
   const copy = (): string => {
@@ -142,7 +144,7 @@ describe("loading a hostile corpus directory", () => {
   it("derives the chunk file name from the claim, refusing a Windows device name and a name over 133 bytes", () => {
     expect(chunkFileName("eq_agrees")).toBe("eq_agrees.txt");
     expect(chunkFileName("op/post")).toBe("op.post.txt");
-    for (const claim of ["con", "CON/post", "op/NUL", "aux", "com1", "LPT9/x", "x/prn"]) expect(() => chunkFileName(claim), claim).toThrow(/device name/);
+    for (const claim of ["con", "CON/post", "op/NUL", "aux", "com1", "LPT9/x", "x/prn"]) expect(() => chunkFileName(claim)).toThrow(/device name/);
     expect(chunkFileName("connect")).toBe("connect.txt");
     expect(chunkFileName("com10")).toBe("com10.txt");
     expect(() => chunkFileName(`${"a".repeat(64)}/${"b".repeat(64)}`)).not.toThrow();
@@ -250,33 +252,40 @@ describe("loading a hostile corpus directory", () => {
     expect(() => loadV2Corpus(folded)).toThrow(/ignoring case/);
   });
 
-  it("treats a row whose requires disagrees with what it reaches as a corpus error (R69 e), and the opposite as not-live", () => {
-    const dir = copy();
-    const document = corpusOf(dir) as { suites: Record<string, unknown>[] };
-    // eq_u64_agrees really is ir.core: declaring it ir.fixed makes it not-live, never a corpus error.
-    const row = document.suites.find((s) => s["claim"] === "eq_u64_agrees") as Record<string, unknown>;
-    row["requires"] = ["ir.core", "ir.fixed"];
-    write(dir, document);
-    const corpus = loadV2Corpus(dir, ["ir.core"]);
-    expect(corpus.suites.find((s) => s.id === row["id"])).toMatchObject({ state: "not-live", level: "ir.fixed" });
-    // The full lane implements ir.fixed, so the same row is live there; a row that declares ir.data is not-live.
-    expect(loadV2Corpus(dir).suites.find((s) => s.id === row["id"])).toMatchObject({ state: "live" });
-    row["requires"] = ["ir.core", "ir.data"];
-    // `levels` is the union of every requires (section 1.4): the control of ignore-high-bit keeps ir.fixed in it.
-    (document as unknown as { levels: string[] }).levels = ["ir.core", "ir.data", "ir.fixed"];
-    write(dir, document);
-    expect(loadV2Corpus(dir).suites.find((s) => s.id === row["id"])).toMatchObject({ state: "not-live", level: "ir.data" });
+  it("classifies actual fixed reach and rejects extra or missing R9 declarations", () => {
+    const fixed = copy();
+    const fixedDocument = corpusOf(fixed) as { suites: Record<string, unknown>[] };
+    const fixedRow = fixedDocument.suites.find((s) => s["claim"] === "eq_u64_agrees") as Record<string, unknown>;
+    const originalBody = JSON.stringify(fixedRow["body"]);
+    const originalOracle = JSON.stringify(fixedRow["oracle"]);
+    // This independently well-typed Bool admission uses a real ir.fixed operation.
+    fixedRow["admit"] = ["eq", ["bit_not", ["lit", { type: "U8", value: "1" }]], ["lit", { type: "U8", value: "254" }]];
+    fixedRow["requires"] = ["ir.core", "ir.fixed"];
+    fixedRow["ir_cost"] = 20;
+    write(fixed, fixedDocument);
+    expectMatchObject(loadV2Corpus(fixed, ["ir.core"]).suites.find((s) => s.id === fixedRow["id"]), { state: "not-live", level: "ir.fixed" });
+    expectMatchObject(loadV2Corpus(fixed, ["ir.core", "ir.fixed"]).suites.find((s) => s.id === fixedRow["id"]), { state: "live" });
+    expect(JSON.stringify(fixedRow["body"])).toBe(originalBody);
+    expect(JSON.stringify(fixedRow["oracle"])).toBe(originalOracle);
 
-    // A row that says ir.core but reaches ir.fixed (at a lane without it) or ir.data is wrong: the generator said the lane could run it.
-    const wrong = copy();
-    const other = corpusOf(wrong) as { suites: Record<string, unknown>[] };
-    const victim = other.suites.find((s) => s["claim"] === "eq_agrees") as Record<string, unknown>;
-    victim["body"] = ["eq", ["bit_not", ["lit", { type: "U8", value: "1" }]], ["lit", { type: "U8", value: "254" }]];
-    write(wrong, other);
-    expect(() => loadV2Corpus(wrong, ["ir.core"])).toThrow(/disagrees/);
-    victim["body"] = ["eq", ["some", ["lit", { type: "U8", value: "1" }]], ["some", ["lit", { type: "U8", value: "254" }]]];
-    write(wrong, other);
-    expect(() => loadV2Corpus(wrong)).toThrow(/disagrees/);
+    const missing = copy();
+    const missingDocument = corpusOf(missing) as { suites: Record<string, unknown>[] };
+    const missingRow = missingDocument.suites.find((s) => s["claim"] === "eq_u64_agrees") as Record<string, unknown>;
+    missingRow["admit"] = fixedRow["admit"];
+    missingRow["requires"] = ["ir.core"];
+    missingRow["ir_cost"] = 20;
+    write(missing, missingDocument);
+    expect(() => loadV2Corpus(missing, ["ir.core"])).toThrow(/exact R9 full expression reach/);
+    expect(() => loadV2Corpus(missing, ["ir.core", "ir.fixed"])).toThrow(/exact R9 full expression reach/);
+
+    const extra = copy();
+    const extraDocument = corpusOf(extra) as { suites: Record<string, unknown>[] };
+    const extraRow = extraDocument.suites.find((s) => s["claim"] === "eq_u64_agrees") as Record<string, unknown>;
+    // The unchanged eq_u64 suite reaches ir.core only; a supported extra level is still not declaration authority.
+    extraRow["requires"] = ["ir.core", "ir.fixed"];
+    write(extra, extraDocument);
+    expect(() => loadV2Corpus(extra, ["ir.core"])).toThrow(/exact R9 full expression reach/);
+    expect(() => loadV2Corpus(extra, ["ir.core", "ir.fixed"])).toThrow(/exact R9 full expression reach/);
   });
 
   it("refuses a chunk file that is consistent but is not what the suite's expressions enumerate", () => {

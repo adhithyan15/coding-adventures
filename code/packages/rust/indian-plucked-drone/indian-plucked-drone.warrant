@@ -1,0 +1,178 @@
+-- IND02 -- Indian Plucked and Drone Instruments (Waveguide, Jawari, Taraf).
+--
+-- Warrant specification for rust/indian-plucked-drone (VER04c / IND02).
+-- Covers bounded resource limits (CWE-400), finite/range input validation
+-- (CWE-20), division-by-zero prevention (CWE-369), passive jawari bridge
+-- reflection (|R_jawari| <= 1.0), passive taraf coupling (|k| < 1.0),
+-- continuous meend range (0..=700 cents), and FTZ denormal flushing.
+
+warrant indian_plucked_drone
+  error IndianInstrumentError = NON_FINITE | OUT_OF_RANGE | ZERO_DIVISION | LIMIT_EXCEEDED
+
+  model valid_rate(rate_hz: Int) -> Bool = rate_hz >= 8000 and rate_hz <= 384000
+  model valid_taraf(count: Int) -> Bool = count >= 0 and count <= 16
+  model valid_strings(count: Int) -> Bool = count >= 1 and count <= 32
+  model valid_block(samples: Int) -> Bool = samples >= 0 and samples <= 4096
+  model valid_modes(modes: Int) -> Bool = modes >= 0 and modes <= 32
+  model valid_meend(cents: Int) -> Bool = cents >= 0 and cents <= 700
+  model clamp_passive_bps(v: Int) -> Int = if v > 10000 then 10000 else (if v < 0 - 10000 then 0 - 10000 else v)
+
+  op validate_sample_rate(rate_hz: Int) -> Result<Int, IndianInstrumentError>
+  op validate_taraf_count(count: Int) -> Result<Int, IndianInstrumentError>
+  op validate_string_count(count: Int) -> Result<Int, IndianInstrumentError>
+  op validate_block_samples(samples: Int) -> Result<Int, IndianInstrumentError>
+  op validate_mode_count(modes: Int) -> Result<Int, IndianInstrumentError>
+  op validate_meend_cents(cents: Int) -> Result<Int, IndianInstrumentError>
+  op validate_bridge_admittance_bps(k_bps: Int) -> Result<Int, IndianInstrumentError>
+  op jawari_passive_reflect_bps(gain_bps: Int) -> Int
+  op flush_subnormal_abs(abs_scaled: Nat, threshold: Nat) -> Nat
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_sample_rate:
+    rate_hz public
+  labels validate_taraf_count:
+    count public
+  labels validate_string_count:
+    count public
+  labels validate_block_samples:
+    samples public
+  labels validate_mode_count:
+    modes public
+  labels validate_meend_cents:
+    cents public
+  labels validate_bridge_admittance_bps:
+    k_bps public
+  labels jawari_passive_reflect_bps:
+    gain_bps public
+  labels flush_subnormal_abs:
+    abs_scaled public
+    threshold public
+
+  input validate_sample_rate.rate_hz:
+    hostile
+    rejects rate_hz == 0 with IndianInstrumentError.ZERO_DIVISION
+    ensures no_panic, terminates
+
+  input validate_taraf_count.count:
+    hostile
+    rejects count > 16 with IndianInstrumentError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_string_count.count:
+    hostile
+    rejects count > 32 with IndianInstrumentError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_block_samples.samples:
+    hostile
+    rejects samples > 4096 with IndianInstrumentError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_mode_count.modes:
+    hostile
+    rejects modes > 32 with IndianInstrumentError.LIMIT_EXCEEDED
+    ensures no_panic, terminates
+
+  input validate_meend_cents.cents:
+    hostile
+    rejects cents < 0 or cents > 700 with IndianInstrumentError.OUT_OF_RANGE
+    ensures no_panic, terminates
+
+  input validate_bridge_admittance_bps.k_bps:
+    hostile
+    rejects k_bps <= 0 - 10000 or k_bps >= 10000 with IndianInstrumentError.OUT_OF_RANGE
+    ensures no_panic, terminates
+
+  input jawari_passive_reflect_bps.gain_bps:
+    hostile
+    ensures no_panic, terminates
+
+  input flush_subnormal_abs.abs_scaled:
+    hostile
+    ensures no_panic, terminates
+  input flush_subnormal_abs.threshold:
+    hostile
+    ensures no_panic, terminates
+
+  bound validate_sample_rate:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_taraf_count:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_string_count:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_block_samples:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_mode_count:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_meend_cents:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound validate_bridge_admittance_bps:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound jawari_passive_reflect_bps:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+  bound flush_subnormal_abs:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+
+  example rate_48000_ok:
+    validate_sample_rate(48000) == Ok(48000)
+  example rate_zero_rejected:
+    validate_sample_rate(0) == Err(IndianInstrumentError.ZERO_DIVISION)
+  example rate_too_low_rejected:
+    validate_sample_rate(7999) == Err(IndianInstrumentError.OUT_OF_RANGE)
+  example rate_over_max_rejected:
+    validate_sample_rate(384001) == Err(IndianInstrumentError.OUT_OF_RANGE)
+  example taraf_16_ok:
+    validate_taraf_count(16) == Ok(16)
+  example taraf_17_rejected:
+    validate_taraf_count(17) == Err(IndianInstrumentError.LIMIT_EXCEEDED)
+  example strings_32_ok:
+    validate_string_count(32) == Ok(32)
+  example strings_33_rejected:
+    validate_string_count(33) == Err(IndianInstrumentError.LIMIT_EXCEEDED)
+  example block_4096_ok:
+    validate_block_samples(4096) == Ok(4096)
+  example block_4097_rejected:
+    validate_block_samples(4097) == Err(IndianInstrumentError.LIMIT_EXCEEDED)
+  example modes_32_ok:
+    validate_mode_count(32) == Ok(32)
+  example modes_33_rejected:
+    validate_mode_count(33) == Err(IndianInstrumentError.LIMIT_EXCEEDED)
+  example meend_700_ok:
+    validate_meend_cents(700) == Ok(700)
+  example meend_701_rejected:
+    validate_meend_cents(701) == Err(IndianInstrumentError.OUT_OF_RANGE)
+  example admittance_9999_ok:
+    validate_bridge_admittance_bps(9999) == Ok(9999)
+  example admittance_unity_rejected:
+    validate_bridge_admittance_bps(10000) == Err(IndianInstrumentError.OUT_OF_RANGE)
+  example jawari_clamps_passive:
+    jawari_passive_reflect_bps(12500) == 10000
+  example ftz_flushes_below_threshold:
+    flush_subnormal_abs(5, 10) == 0
+
+  claim jawari_always_passive:
+    forall g: Int. jawari_passive_reflect_bps(g) == clamp_passive_bps(g)
+  claim ftz_zero_stays_zero:
+    forall t: Nat. flush_subnormal_abs(0, t) == 0

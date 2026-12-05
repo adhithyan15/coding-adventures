@@ -1,0 +1,4 @@
+npm ci --quiet
+python ../../../fixtures\board-vm\protocol\v1\reference.py --check
+npm run test:coverage
+python ..\..\..\scripts\board_vm_typescript_input_controls.py .

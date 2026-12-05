@@ -5,9 +5,9 @@
   "type": "module",
   "main": "src/index.ts",
   "scripts": {
-    "build": "tsc",
-    "test": "vitest run",
-    "test:coverage": "vitest run --coverage"
+    "build": "node node_modules/typescript/bin/tsc",
+    "test": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=dist-test/tests/** --test-coverage-exclude=tests/** --test-coverage-lines=80 --test dist-test/tests/*.test.js",
+    "test:coverage": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=dist-test/tests/** --test-coverage-exclude=tests/** --test-coverage-lines=80 --test dist-test/tests/*.test.js"
   },
   "author": "Adhithya Rajasekaran",
   "license": "MIT",
@@ -23,10 +23,9 @@
     "@coding-adventures/wasm-validator": "file:../wasm-validator"
   },
   "devDependencies": {
-    "@types/node": "^24.9.0",
+    "@coding-adventures/test-bootstrap": "file:../test-bootstrap",
     "@coding-adventures/wasm-runtime": "file:../wasm-runtime",
-    "@vitest/coverage-v8": "^4.1.11",
-    "typescript": "^5.0.0",
-    "vitest": "^4.1.11"
+    "@types/node": "^24.9.0",
+    "typescript": "^5.0.0"
   }
 }

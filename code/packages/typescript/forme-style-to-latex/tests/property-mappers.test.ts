@@ -2,7 +2,7 @@
  * property-mappers.test.ts — every kernel property kind.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { PROPERTY_KINDS, type StyleProperty, type TokenSet } from "@coding-adventures/forme-style-ir";
 import { propertyToLatex } from "../src/index.js";
 
@@ -36,7 +36,7 @@ describe("propertyToLatex — color", () => {
   it("color with oklch warns (model not expressible)", () => {
     const r = propertyToLatex({ kind: "color", value: { kind: "oklch", l: 0.7, c: 0.15, h: 220 } }, tokens);
     expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.warning).toMatch(/xcolor/);
+    if (!r.ok) expect(/xcolor/.test(r.warning)).toBe(true);
   });
 
   it("color with unresolved ref warns", () => {
@@ -212,16 +212,18 @@ describe("propertyToLatex — layout / spacing", () => {
 });
 
 describe("propertyToLatex — decoration warn-skips", () => {
-  it.each(["border", "border-radius", "shadow", "opacity"] as const)("%s warns", (k) => {
-    let p: StyleProperty;
-    switch (k) {
-      case "border":         p = { kind: "border", value: { width: { unit: "pt", value: 1 }, style: "solid", color: { kind: "named", name: "black" } } }; break;
-      case "border-radius":  p = { kind: "border-radius", value: { unit: "pt", value: 4 } }; break;
-      case "shadow":         p = { kind: "shadow", value: { offsetX: { unit: "pt", value: 0 }, offsetY: { unit: "pt", value: 2 }, blur: { unit: "pt", value: 4 }, spread: { unit: "pt", value: 0 }, color: { kind: "named", name: "black" } } }; break;
-      case "opacity":        p = { kind: "opacity", value: 0.5 }; break;
-    }
-    expect(propertyToLatex(p, tokens).ok).toBe(false);
-  });
+  for (const k of ["border", "border-radius", "shadow", "opacity"] as const) {
+    it(`${k} warns`, () => {
+      let p: StyleProperty;
+      switch (k) {
+        case "border":         p = { kind: "border", value: { width: { unit: "pt", value: 1 }, style: "solid", color: { kind: "named", name: "black" } } }; break;
+        case "border-radius":  p = { kind: "border-radius", value: { unit: "pt", value: 4 } }; break;
+        case "shadow":         p = { kind: "shadow", value: { offsetX: { unit: "pt", value: 0 }, offsetY: { unit: "pt", value: 2 }, blur: { unit: "pt", value: 4 }, spread: { unit: "pt", value: 0 }, color: { kind: "named", name: "black" } } }; break;
+        case "opacity":        p = { kind: "opacity", value: 0.5 }; break;
+      }
+      expect(propertyToLatex(p, tokens).ok).toBe(false);
+    });
+  }
 });
 
 describe("propertyToLatex — page break", () => {

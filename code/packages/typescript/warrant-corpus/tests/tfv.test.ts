@@ -1,10 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
+import { expectThrows } from "./helpers.ts";
 import { CorpusError } from "../src/errors.ts";
 import { parseTfv, MAX_DEPTH } from "../src/tfv.ts";
 
 const doc = (...lines: string[]): string => `tfv 1\n${lines.map((line) => `${line}\n`).join("")}`;
 const refuses = (text: string): void => {
-  expect(() => parseTfv(text)).toThrow(CorpusError);
+  expectThrows(() => parseTfv(text), CorpusError);
 };
 
 describe("parseTfv", () => {

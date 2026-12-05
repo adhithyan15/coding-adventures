@@ -1,0 +1,3 @@
+# exact repo paths exempt from the item-ID check, one per line: <path> :: <reason>
+code/specs/data/adj57/rulebook.json :: CAS object-hash prefix (16 hex) in a benchmark-shaped directory, not an item ID
+code/specs/fixtures/hash-functions-v1/cases.json :: digest test vectors whose labels contain item words

@@ -7,7 +7,7 @@ import platform
 from pathlib import Path
 from unittest.mock import patch
 
-import pytest
+from _harness import parametrize
 
 from build_tool.discovery import (
     SKIP_DIRS,
@@ -87,13 +87,13 @@ class TestInferLanguage:
         path.mkdir(parents=True)
         assert _infer_language(path) == "rust"
 
-    @pytest.mark.parametrize("language", sorted(FILTER_LANGUAGES))
+    @parametrize("language", sorted(FILTER_LANGUAGES))
     def test_newly_exposed_filter_paths(self, tmp_path, language):
         path = tmp_path / "packages" / language / "demo"
         path.mkdir(parents=True)
         assert _infer_language(path) == language
 
-    @pytest.mark.parametrize("language", sorted(FILTER_LANGUAGES))
+    @parametrize("language", sorted(FILTER_LANGUAGES))
     def test_language_word_outside_bucket_is_unknown(self, tmp_path, language):
         path = tmp_path / "packages" / "custom" / language / "demo"
         path.mkdir(parents=True)
@@ -130,7 +130,7 @@ class TestInferPackageName:
         path.mkdir()
         assert _infer_package_name(path, "ruby") == "ruby/arithmetic"
 
-    @pytest.mark.parametrize("language", sorted(FILTER_LANGUAGES))
+    @parametrize("language", sorted(FILTER_LANGUAGES))
     def test_program_identity_keeps_programs_segment(self, tmp_path, language):
         path = tmp_path / "programs" / language / "demo"
         path.mkdir(parents=True)

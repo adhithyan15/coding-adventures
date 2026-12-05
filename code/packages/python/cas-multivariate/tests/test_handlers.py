@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fractions import Fraction
 
-import pytest
+from _bootstrap_helpers import raises
 from symbolic_ir import (
     ADD,
     LIST,
@@ -171,26 +171,26 @@ def test_ir_to_mpoly_complex_expr():
 
 def test_ir_to_mpoly_unknown_symbol_raises():
     """Unknown symbol (not in var_list) raises ConversionError."""
-    with pytest.raises(ConversionError):
+    with raises(ConversionError):
         _ir_to_mpoly(IRSymbol("z"), ["x", "y"])
 
 
 def test_ir_to_mpoly_negative_pow_raises():
     """Negative exponent raises ConversionError."""
-    with pytest.raises(ConversionError):
+    with raises(ConversionError):
         _ir_to_mpoly(IRApply(POW, (_X, IRInteger(-1))), ["x", "y"])
 
 
 def test_ir_to_mpoly_non_integer_pow_raises():
     """Non-integer exponent raises ConversionError."""
-    with pytest.raises(ConversionError):
+    with raises(ConversionError):
         _ir_to_mpoly(IRApply(POW, (_X, _Y)), ["x", "y"])
 
 
 def test_ir_to_mpoly_unsupported_raises():
     """Unsupported node type raises ConversionError."""
     from symbolic_ir import SIN
-    with pytest.raises(ConversionError):
+    with raises(ConversionError):
         _ir_to_mpoly(IRApply(SIN, (_X,)), ["x", "y"])
 
 

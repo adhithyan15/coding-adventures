@@ -1,3 +1,7 @@
-cd ../hash-map && npm ci --quiet
+# build-tool: deps=typescript/test-bootstrap
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
+npm ci --prefix ../hash-map --quiet
 npm ci --quiet
-npx vitest run --coverage
+npm run build
+npm test

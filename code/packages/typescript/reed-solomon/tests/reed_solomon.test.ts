@@ -5,7 +5,7 @@
  * (MA02). All encode/decode vectors match `cargo test -p reed-solomon`.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   encode,
   decode,

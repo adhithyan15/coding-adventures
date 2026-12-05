@@ -65,7 +65,7 @@ end
 ## Running Tests & Coverage
 
 ```bash
-cd tests && busted . --verbose --pattern=test_
-cd tests && lua check_coverage.lua
+cd tests && LUA_PATH="../src/?.lua;../src/?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;;" lua test_canonical_cbor.lua
+cd tests && LUA_PATH="../src/?.lua;../src/?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;;" lua check_coverage.lua
 ```
 Asserts >= 95% executable line coverage across all source files using Lua's built-in `debug.sethook` harness.

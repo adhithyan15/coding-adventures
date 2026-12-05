@@ -2,6 +2,12 @@
 
 All notable changes to this package will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+
+- Migrate test suite from `vitest` to `@coding-adventures/test-bootstrap` and `node --test` with native `--experimental-test-coverage`.
+
 ## [0.1.0] - 2026-03-23
 
 ### Added

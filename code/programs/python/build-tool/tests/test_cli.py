@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
+from _harness import parametrize
 
 from build_tool.cli import _find_repo_root, main
 
@@ -97,7 +97,7 @@ class TestMainCli:
         ])
         assert exit_code == 0
 
-    @pytest.mark.parametrize(
+    @parametrize(
         "language", ["csharp", "dart", "fsharp", "haskell", "java", "kotlin"]
     )
     def test_safely_resolved_language_filters(self, tmp_path, capsys, language):

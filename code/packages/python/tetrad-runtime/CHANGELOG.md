@@ -4,6 +4,10 @@ All notable changes to `tetrad-runtime` will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`).
+
 ### Added — LANG18: Source-line coverage via DebugSidecar composition
 
 LANG18 layers source-level coverage reporting on top of the IIR-level coverage

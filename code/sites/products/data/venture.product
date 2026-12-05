@@ -1,0 +1,122 @@
+{
+  "slug": "venture",
+  "name": "Venture",
+  "line": "Interfaces & Apps",
+  "status": "Prototype",
+  "evidence": [
+    {
+      "badge": "Conformance",
+      "path": "code/packages/rust/html-lexer",
+      "note": "BR02 records the html5lib tokenizer suite at 6,806 upstream cases, none missing, with exact tokens and error codes"
+    },
+    {
+      "badge": "Conformance",
+      "path": "code/specs/BR03-html-tree-builder.md",
+      "note": "BR03 (2026-09-26) records 2,645 of 2,655 local tree-construction cases passing after the test-shaped string matching was deleted (#16010); 2,654 passed before that deletion. The 10 failures are 6 scripted cases and 4 selectedcontent cases"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/venture-browser-core",
+      "note": "59 unit tests on the host-neutral browser session"
+    },
+    {
+      "badge": "Mirror",
+      "path": "code/packages/rust/historical-web",
+      "note": "CERN-era (HTTP/0.9, HTML 1992 and 2.0) reference profiles exist in 19 language lanes (HWEB00); per-lane completeness varies"
+    }
+  ],
+  "pitch": "A browser engine climbing the web's history one conformant era at a time: small, embeddable, exhaustively validated and safe.",
+  "why": "Venture does not try to rival Chromium's breadth. It began as an evolution of the Mosaic-era browser and aims to become a trustworthy engine to embed in help viewers, kiosks and in-app documentation, built in Rust from small pieces whose claims can each be checked: tokenizer, tree builder, URL, HTTP, image decoders and layout contexts. It deliberately climbs era by era, from HTTP/0.9 and HTML 2.0 toward the modern web, and each rung must show conformance evidence before the next. That framing makes its gaps scope decisions rather than surprises. The original motive was supply-chain: Electron's own extract-zip dependency carried an unpatched symlink traversal CVE (#11876) and forced a bump across five Electron apps, so the repository wants an engine it owns.",
+  "how": [
+    "The pieces are separate crates: html-lexer, html-parser, html-tree-builder, CSS and layout crates, a paint VM, http1-client, and venture-browser-core, a 12,800-line host-neutral session. Per-host crates cover macOS (CoreText and AppKit), Windows (Direct2D), Cairo and Qt.",
+    "The browser's own chrome (address bar, history, bookmarks, view source, page info) is authored once in Mosaic and emitted to each host.",
+    "The ladder: rung 1 is the Mosaic era (HTTP/0.9 and 1.0, HTML 1.0 to 2.0, GIF and XBM images, forms); rung 2 is HTML 3.2, tables and CSS1; rung 3 is HTTPS and PNG; rung 4 is CSS 2.1 and modern parsing; rung 5 onward is JavaScript on the LANG VM, gated by test262.",
+    "Honesty is part of the design: BR02 (#16003) audited the browser and found tests answered by string matching in production code; that matching was deleted (#16010) and the tree builder is being rebuilt the way the HTML specification is written (BR03). Safety posture is Rust, a capability-scoped design and fail-closed parsers."
+  ],
+  "demo": {
+    "kind": "none",
+    "href": "",
+    "label": ""
+  },
+  "commands": [
+    {
+      "cmd": "cd code/packages/rust && cargo test -p coding-adventures-html-lexer --test conformance_test",
+      "expected": "test result: ok. 9 passed; 0 failed, including normalized_html5lib_cases_have_no_remaining_runtime_gaps. About 30 s including the build."
+    },
+    {
+      "cmd": "cd code/packages/rust && cargo test -p coding-adventures-html-parser --test tree_construction_test --test html5lib_coverage_audit_test",
+      "expected": "Two test runs, both ok (1 passed; 3 passed). The coverage audit takes about 10 s."
+    },
+    {
+      "cmd": "cd code/packages/rust && cargo test -p venture-browser-core",
+      "expected": "test result: ok. 59 passed; 0 failed."
+    }
+  ],
+  "limitations": [
+    "HTTPS is not wired: tls-platform exists but http1-client does not use it, so almost every real site fails to load. Only plain-HTTP pages work.",
+    "There is no JavaScript (scripting is off), no PNG, WebP or SVG decoding, no cookies, no cache and no compression. GIF and JPEG decode.",
+    "Release venture-v0.9.1 (a pre-release, 2026-08-31) ships libraries and generated projects, not a runnable browser app; running it means building from source on macOS.",
+    "The visual fixtures use a synthetic font, so the screenshots they produce are layout checks, not legible pages.",
+    "Charset sniffing is missing, WHATWG URL parsing is not implemented, there are no tabs, and page content is not exposed to accessibility APIs.",
+    "Tree construction is not complete: 10 of the 2,655 local corpus cases fail (6 scripted, 4 selectedcontent), and scripting is off."
+  ],
+  "timeline": [
+    {
+      "pr": 657,
+      "date": "2026-04-12",
+      "note": "Venture browser specification suite."
+    },
+    {
+      "pr": 9374,
+      "date": "2026-07-31",
+      "note": "Browser chrome authored in Mosaic."
+    },
+    {
+      "pr": 13668,
+      "date": "2026-08-31",
+      "note": "Venture 0.9.1, the only release to date."
+    },
+    {
+      "pr": 16003,
+      "date": "2026-09-25",
+      "note": "BR02 completion roadmap, a self-critical audit of the browser."
+    },
+    {
+      "pr": 16010,
+      "date": "2026-09-25",
+      "note": "Stop answering scripted conformance cases by string matching."
+    },
+    {
+      "pr": 16055,
+      "date": "2026-09-26",
+      "note": "BR03 tree builder, step 4: fragment parsing."
+    },
+    {
+      "pr": 20229,
+      "date": "2026-11-28",
+      "note": "Build and verify the CERN-era historical Web reference."
+    }
+  ],
+  "paths": [
+    "code/programs/mosaic/venture-browser",
+    "code/packages/rust/venture-browser-core",
+    "code/packages/rust/venture-browser-macos",
+    "code/packages/rust/venture-browser-visual-fixtures",
+    "code/packages/rust/html-lexer",
+    "code/packages/rust/html-parser",
+    "code/packages/rust/html-tree-builder",
+    "code/packages/rust/http1-client",
+    "code/packages/rust/tls-platform",
+    "code/packages/rust/historical-web",
+    "code/specs/BR01-venture-browser.md",
+    "code/specs/BR02-venture-completion-roadmap.md",
+    "code/specs/BR03-html-tree-builder.md",
+    "code/specs/HWEB00-historical-web.md",
+    ".github/workflows/release-venture.yml"
+  ],
+  "builtFrom": [
+    "mosaic"
+  ],
+  "usedBy": [],
+  "posts": []
+}

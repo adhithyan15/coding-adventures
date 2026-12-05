@@ -131,8 +131,15 @@ pkg["license"] = "MIT"
 # reads them from this file to check the lock covers them.
 dev = pkg.setdefault("devDependencies", {})
 dev["electron-builder"] = "25.1.8"
-dev["@electron/asar"] = "4.3.0"
+dev["@electron/asar"] = "4.3.2"
 pkg.setdefault("scripts", {})["package"] = "electron-builder --publish never"
+
+# Patch transitive glob >=9.0.0 <=14.0.5 (GHSA-qxr8-q827-836c, GHSA-3g3m-2fjr-6pw4)
+# in config-file-ts and other v9+ consumers to >=14.0.6 while leaving legacy 7.x/8.x
+# callback consumers (rimraf, archiver-utils, cacache, node-gyp) untouched.
+# Emitted here so both --update-lock and --build/--package write matching manifests
+# for `npm ci` (npm ci rejects a lockfile whose root overrides differ from package.json).
+pkg.setdefault("overrides", {})["glob@>=9.0.0 <=14.0.5"] = "^14.0.6"
 
 pkg["build"] = {
     "appId": "dev.codingadventures.engram",

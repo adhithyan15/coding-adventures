@@ -1,5 +1,17 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Port test suite from external `package:test` onto internal
+  `coding_adventures_test_bootstrap` (`Suite`, `runMain`, `expect`, TAP v14),
+  eliminating external `package:test` dependency.
+- Update `BUILD`, `BUILD_windows`, `README.md`, and `.gitignore` to run
+  `dart pub get --offline`, `dart format --output=none --set-exit-if-changed lib test`,
+  `dart analyze --fatal-infos`, `dart run test/trie_test.dart`, and
+  `coverage:test_with_coverage --test=test/trie_test.dart`.
+
 ## 0.1.0 - 2026-08-26
 
 ### Added

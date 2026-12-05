@@ -10,4 +10,5 @@ environment:
   sdk: ^3.0.0
 
 dev_dependencies:
-  test: ^1.25.0
+  coding_adventures_test_bootstrap:
+    path: ../test-bootstrap

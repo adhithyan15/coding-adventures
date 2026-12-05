@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Ported test suite from `busted` to `coding_adventures.test_bootstrap` (`Harness.Suite` / `Expect.expect`, TAP v14) and added `BUILD_windows`.
 - fix: recognise the `shift_expr` precedence level. #11257 inserted a new
   `shift_expr` precedence level between `add_expr` and `mul_expr`
   (`add_expr -> shift_expr -> mul_expr -> bitwise_expr -> unary_expr`) to

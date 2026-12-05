@@ -61,10 +61,13 @@ func TestSwiftHistoricalWebVectorsSelectionAndKilnInputsAreExact(t *testing.T) {
 		bootstrap := kilnPackageByName(t, graph, "swift/test-bootstrap")
 		wantBootstrapInputs := []string{
 			"code/packages/go/test-bootstrap/fuzz/reference_vectors_test.go",
+			"code/scripts/bootstrap_harness_conformance.py",
 			"code/scripts/fuzz_conformance.py",
 			"code/scripts/pbt_conformance.py",
+			"code/scripts/tfv.py",
 			"code/specs/fixtures/fuzz-v1",
 			"code/specs/fixtures/pbt-v1",
+			"code/specs/fixtures/test-bootstrap-v1",
 		}
 		if !reflect.DeepEqual(bootstrap.RepoInputs, wantBootstrapInputs) || len(bootstrap.RepoInputGlobs) != 0 || bootstrap.RepoInputsUnknown {
 			t.Fatalf("%s Swift test-bootstrap Kiln inputs = %v, globs = %v, unknown = %v; want %v", goos, bootstrap.RepoInputs, bootstrap.RepoInputGlobs, bootstrap.RepoInputsUnknown, wantBootstrapInputs)

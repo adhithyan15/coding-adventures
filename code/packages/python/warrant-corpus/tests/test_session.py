@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-import pytest
+import _harness as pytest
 from helpers import CORPUS_DIR, REPO_ROOT, mini_corpus, new_library
 
 from coding_adventures_warrant_corpus import RunConfig, execute, prepare

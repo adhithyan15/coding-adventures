@@ -2,6 +2,7 @@
 
 import struct
 
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from conftest import hw, run, thumb2_bl
 
 from armv7a_simulator import ARMv7ASimulator
@@ -764,3 +765,43 @@ class TestMovWMovT:
         while not sim._cpu.halted:
             sim.step()
         assert sim.get_state().r0 == 0x5678_1234
+
+
+_TEST_CLASSES: tuple[type[object], ...] = (
+    TestMoveImmediate,
+    TestAddSub,
+    TestShifts,
+    TestDataProcessing,
+    TestHighRegs,
+    TestLoadStore,
+    TestPushPop,
+    TestBranches,
+    TestSPAdjust,
+    TestLdmStm,
+    TestBL,
+    TestADR,
+    TestMovWMovT,
+)
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all instruction tests into ``suite``."""
+    for cls in _TEST_CLASSES:
+        prefix = cls.__name__
+        for name in sorted(dir(cls)):
+            if not name.startswith("test_"):
+                continue
+
+            def _run(
+                _ctx: Ctx, _cls: type[object] = cls, _name: str = name
+            ) -> HarnessVerdict:
+                getattr(_cls(), _name)()
+                return PASS
+
+            suite.add(f"{prefix}/{name}", _run)
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

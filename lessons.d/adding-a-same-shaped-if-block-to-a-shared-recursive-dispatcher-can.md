@@ -1,3 +1,7 @@
+---
+category: Rust
+---
+
 # Adding a same-shaped `if` block to a shared recursive dispatcher can overflow the stack on ONE platform only, even with correct logic and green local tests
 
 `adj-lang`'s `expand_rec` (`code/packages/rust/adj-lang/src/lower.rs`) recurses

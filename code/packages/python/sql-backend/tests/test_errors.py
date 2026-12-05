@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
+from _harness import parametrize, raises
 
 from sql_backend.errors import (
     BackendError,
@@ -16,7 +16,7 @@ from sql_backend.errors import (
 
 
 class TestErrorHierarchy:
-    @pytest.mark.parametrize(
+    @parametrize(
         "error",
         [
             TableNotFound(table="t"),
@@ -32,7 +32,7 @@ class TestErrorHierarchy:
 
     def test_all_subclass_exception(self) -> None:
         # Can be raised and caught as normal exceptions.
-        with pytest.raises(BackendError):
+        with raises(BackendError):
             raise TableNotFound(table="x")
 
 

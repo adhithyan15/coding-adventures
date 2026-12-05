@@ -321,6 +321,14 @@ def corpus_text() -> str:
     lines.append(invalid_frame("MISSING_TERMINATOR", ping_wire[:-1], "missing_terminator"))
     lines.append(invalid_frame("COBS_ZERO_CODE", b"\x00\x00", "invalid_cobs"))
     lines.append(invalid_frame("COBS_TRUNCATED_BLOCK", b"\x03\xAA\x00", "invalid_cobs"))
+    embedded_zero_raw = frame_raw(message_type=0, request_id=1, payload=b"")
+    expected_crc = crc16_ccitt_false(embedded_zero_raw[:-2])
+    if embedded_zero_raw[-2:] != expected_crc.to_bytes(2, "little"):
+        raise AssertionError("embedded-zero case must carry a valid raw-frame CRC")
+    # The legacy tolerant decoder copied this zero as raw flags, then added
+    # the next block's implicit zero as message_type, yielding a valid frame.
+    embedded_zero_block = b"\x03" + embedded_zero_raw[:2] + cobs_encode(embedded_zero_raw[3:])
+    lines.append(invalid_frame("COBS_ZERO_IN_DATA", embedded_zero_block + b"\x00", "invalid_cobs"))
     lines.append(invalid_frame("COBS_RAW_FRAME_TOO_SHORT", wire_frame(b"\x01"), "input_too_short"))
 
     lines.append(

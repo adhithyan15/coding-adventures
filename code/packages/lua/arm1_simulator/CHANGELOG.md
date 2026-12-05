@@ -1,5 +1,13 @@
 # Changelog — coding-adventures-arm1-simulator (Lua)
 
+## [Unreleased]
+
+### Changed
+
+- Migrated the test suite from external `busted` to the zero-dependency
+  `lua/test_bootstrap` (`coding_adventures.test_bootstrap`) TAP v14 runner and
+  `expect` assertions, and updated `BUILD` / `BUILD_windows` accordingly.
+
 ## 0.1.0 — 2026-03-31
 
 ### Added

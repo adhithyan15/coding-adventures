@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # A cousin list needs the ROUTE checked, not just the family
 
 Chapter 41's etymologies were all in the right families and five were still wrong,

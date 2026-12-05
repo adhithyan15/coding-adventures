@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Migrate test suite off `package:test` onto `coding_adventures_test_bootstrap`
+  (`dart run test/atbash_cipher_test.dart` and
+  `dart run test/generated_classical_cipher_fixture_test.dart`).
+
 ### Added
 
 - Execute all six normative `classical-ciphers-v1` Atbash objects in generated,

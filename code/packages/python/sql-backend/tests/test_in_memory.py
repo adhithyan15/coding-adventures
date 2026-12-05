@@ -9,7 +9,7 @@ together the two provide defense in depth.
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 
 from sql_backend.backend import TransactionHandle
 from sql_backend.errors import (
@@ -73,7 +73,7 @@ class TestSchema:
 
     def test_columns_raises_on_missing(self) -> None:
         b = make_backend()
-        with pytest.raises(TableNotFound):
+        with raises(TableNotFound):
             b.columns("missing")
 
 
@@ -92,12 +92,12 @@ class TestInsert:
 
     def test_rejects_unknown_column(self) -> None:
         b = make_backend()
-        with pytest.raises(ColumnNotFound):
+        with raises(ColumnNotFound):
             b.insert("t", {"id": 99, "val": "x", "ghost": "z"})
 
     def test_rejects_duplicate_pk(self) -> None:
         b = make_backend()
-        with pytest.raises(ConstraintViolation):
+        with raises(ConstraintViolation):
             b.insert("t", {"id": 1, "val": "dup"})
 
     def test_missing_column_becomes_null(self) -> None:
@@ -147,7 +147,7 @@ class TestInsert:
             ],
             if_not_exists=False,
         )
-        with pytest.raises(ConstraintViolation):
+        with raises(ConstraintViolation):
             b.insert("u", {"name": None, "val": "x"})
 
     def test_integer_pk_auto_assigns_when_null(self) -> None:
@@ -199,7 +199,7 @@ class TestInsert:
             if_not_exists=False,
         )
         b.insert("u", {"id": 1, "email": "a@b"})
-        with pytest.raises(ConstraintViolation):
+        with raises(ConstraintViolation):
             b.insert("u", {"id": 2, "email": "a@b"})
 
     def test_unique_allows_multiple_nulls(self) -> None:
@@ -232,7 +232,7 @@ class TestUpdate:
         b = make_backend()
         cur = b._open_cursor("t")
         cur.next()
-        with pytest.raises(ColumnNotFound):
+        with raises(ColumnNotFound):
             b.update("t", cur, {"ghost": "nope"})
 
     def test_update_not_null_violation(self) -> None:
@@ -248,7 +248,7 @@ class TestUpdate:
         b.insert("nn", {"id": 1, "v": "x"})
         cur = b._open_cursor("nn")
         cur.next()
-        with pytest.raises(ConstraintViolation):
+        with raises(ConstraintViolation):
             b.update("nn", cur, {"v": None})
 
     def test_update_unique_ignores_self(self) -> None:
@@ -283,21 +283,21 @@ class TestUpdate:
         b.insert("u", {"id": 2, "e": "c@d"})
         cur = b._open_cursor("u")
         cur.next()  # id=1
-        with pytest.raises(ConstraintViolation):
+        with raises(ConstraintViolation):
             b.update("u", cur, {"e": "c@d"})
 
     def test_update_without_current_row_raises(self) -> None:
         b = make_backend()
         cur = b._open_cursor("t")
         # No next() call — cursor has no current row.
-        with pytest.raises(Unsupported):
+        with raises(Unsupported):
             b.update("t", cur, {"val": "x"})
 
     def test_update_on_missing_table(self) -> None:
         b = make_backend()
         cur = b._open_cursor("t")
         cur.next()
-        with pytest.raises(TableNotFound):
+        with raises(TableNotFound):
             b.update("missing", cur, {"val": "x"})
 
     def test_rejects_foreign_cursor(self) -> None:
@@ -314,7 +314,7 @@ class TestUpdate:
             def current_row(self) -> None:
                 return None
 
-        with pytest.raises(Unsupported):
+        with raises(Unsupported):
             b.update("t", FakeCursor(), {"val": "x"})  # type: ignore[arg-type]
 
 
@@ -350,14 +350,14 @@ class TestDelete:
     def test_delete_without_current_raises(self) -> None:
         b = make_backend()
         cur = b._open_cursor("t")
-        with pytest.raises(Unsupported):
+        with raises(Unsupported):
             b.delete("t", cur)
 
     def test_delete_on_missing_table(self) -> None:
         b = make_backend()
         cur = b._open_cursor("t")
         cur.next()
-        with pytest.raises(TableNotFound):
+        with raises(TableNotFound):
             b.delete("missing", cur)
 
     def test_rejects_foreign_cursor(self) -> None:
@@ -373,14 +373,14 @@ class TestDelete:
             def current_row(self) -> None:
                 return None
 
-        with pytest.raises(Unsupported):
+        with raises(Unsupported):
             b.delete("t", FakeCursor())  # type: ignore[arg-type]
 
 
 class TestDDL:
     def test_create_duplicate_raises(self) -> None:
         b = make_backend()
-        with pytest.raises(TableAlreadyExists):
+        with raises(TableAlreadyExists):
             b.create_table("t", [], if_not_exists=False)
 
     def test_create_duplicate_if_not_exists(self) -> None:
@@ -395,7 +395,7 @@ class TestDDL:
 
     def test_drop_missing_raises(self) -> None:
         b = InMemoryBackend()
-        with pytest.raises(TableNotFound):
+        with raises(TableNotFound):
             b.drop_table("ghost", if_exists=False)
 
     def test_drop_missing_if_exists_noop(self) -> None:
@@ -453,17 +453,17 @@ class TestTransactions:
     def test_nested_transactions_rejected(self) -> None:
         b = make_backend()
         b.begin_transaction()
-        with pytest.raises(Unsupported):
+        with raises(Unsupported):
             b.begin_transaction()
 
     def test_commit_without_active_raises(self) -> None:
         b = make_backend()
-        with pytest.raises(Unsupported):
+        with raises(Unsupported):
             b.commit(TransactionHandle(1))
 
     def test_rollback_without_active_raises(self) -> None:
         b = make_backend()
-        with pytest.raises(Unsupported):
+        with raises(Unsupported):
             b.rollback(TransactionHandle(1))
 
     def test_stale_handle_rejected(self) -> None:
@@ -473,6 +473,6 @@ class TestTransactions:
         # Starting a new transaction, the old handle must not be accepted.
         h2 = b.begin_transaction()
         assert h1 != h2
-        with pytest.raises(Unsupported):
+        with raises(Unsupported):
             b.commit(h1)
         b.commit(h2)

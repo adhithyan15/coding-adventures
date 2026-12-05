@@ -1,31 +1,56 @@
 npm ci --prefix ../test-bootstrap --silent
 npm run build --prefix ../test-bootstrap
-cd ../compiler-ir && npm ci --quiet
-cd ../compiler-source-map && npm ci --quiet
-cd ../directed-graph && npm ci --quiet
-cd ../state-machine && npm ci --quiet
-cd ../virtual-machine && npm ci --quiet
-cd ../lexer && npm ci --quiet
-cd ../cli-builder && npm ci --quiet
-cd ../grammar-tools && npm ci --quiet
-cd ../parser && npm ci --quiet
-cd ../interpreter-ir && npm ci --quiet
-cd ../vm-core && npm ci --quiet
-cd ../codegen-core && npm ci --quiet
-cd ../jit-core && npm ci --quiet
-cd ../brainfuck && npm ci --quiet
-cd ../brainfuck-ir-compiler && npm ci --quiet
-cd ../ir-optimizer && npm ci --quiet
-cd ../wasm-leb128 && npm ci --quiet
-cd ../wasm-types && npm ci --quiet
-cd ../wasm-opcodes && npm ci --quiet
-cd ../wasm-module-parser && npm ci --quiet
-cd ../wasm-validator && npm ci --quiet
-cd ../virtual-machine && npm ci --quiet
-cd ../wasm-execution && npm ci --quiet
-cd ../wasm-runtime && npm ci --quiet
-cd ../wasm-module-encoder && npm ci --quiet
-cd ../ir-to-wasm-compiler && npm ci --quiet
-cd ../ir-to-wasm-validator && npm ci --quiet
-npm ci --quiet
-npx vitest run --coverage
+npm ci --prefix ../compiler-ir --silent
+npm run build --prefix ../compiler-ir
+npm ci --prefix ../compiler-source-map --silent
+npm run build --prefix ../compiler-source-map
+npm ci --prefix ../directed-graph --silent
+npm run build --prefix ../directed-graph
+npm ci --prefix ../state-machine --silent
+npm run build --prefix ../state-machine
+npm ci --prefix ../virtual-machine --silent
+npm run build --prefix ../virtual-machine
+npm ci --prefix ../lexer --silent
+npm run build --prefix ../lexer
+npm ci --prefix ../cli-builder --silent
+npm ci --prefix ../grammar-tools --silent
+npm run build --prefix ../grammar-tools
+npm ci --prefix ../parser --silent
+npm run build --prefix ../parser
+npm ci --prefix ../interpreter-ir --silent
+npm run build --prefix ../interpreter-ir
+npm ci --prefix ../vm-core --silent
+npm run build --prefix ../vm-core
+npm ci --prefix ../codegen-core --silent
+npm run build --prefix ../codegen-core
+npm ci --prefix ../jit-core --silent
+npm run build --prefix ../jit-core
+npm ci --prefix ../brainfuck --silent
+npm run build --prefix ../brainfuck
+npm ci --prefix ../brainfuck-ir-compiler --silent
+npm run build --prefix ../brainfuck-ir-compiler
+npm ci --prefix ../ir-optimizer --silent
+npm run build --prefix ../ir-optimizer
+npm ci --prefix ../wasm-leb128 --silent
+npm run build --prefix ../wasm-leb128
+npm ci --prefix ../wasm-types --silent
+npm run build --prefix ../wasm-types
+npm ci --prefix ../wasm-opcodes --silent
+npm run build --prefix ../wasm-opcodes
+npm ci --prefix ../wasm-module-parser --silent
+npm run build --prefix ../wasm-module-parser
+npm ci --prefix ../wasm-validator --silent
+npm run build --prefix ../wasm-validator
+npm ci --prefix ../wasm-execution --silent
+npm run build --prefix ../wasm-execution
+npm ci --prefix ../wasm-runtime --silent
+npm run build --prefix ../wasm-runtime
+npm ci --prefix ../wasm-module-encoder --silent
+npm run build --prefix ../wasm-module-encoder
+npm ci --prefix ../ir-to-wasm-compiler --silent
+npm run build --prefix ../ir-to-wasm-compiler
+npm ci --prefix ../ir-to-wasm-validator --silent
+npm run build --prefix ../ir-to-wasm-validator
+npm ci --silent
+npm run build
+npm test

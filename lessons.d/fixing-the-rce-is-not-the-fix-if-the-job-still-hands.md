@@ -1,3 +1,7 @@
+---
+category: Security boundaries
+---
+
 # Fixing the RCE is not the fix if the job still hands the attacker a write token
 
 The security review of the latexmk hardening above found the real ranking, and it was not

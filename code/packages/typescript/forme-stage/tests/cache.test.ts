@@ -2,15 +2,33 @@
  * forme-stage — in-memory cache tests
  */
 
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi } from "@coding-adventures/test-bootstrap";
 import { inMemoryCache } from "../src/index.js";
+
+async function expectRejects(promise: Promise<unknown>, expected: string | RegExp): Promise<void> {
+  let caught: unknown;
+  let threw = false;
+  try {
+    await promise;
+  } catch (err) {
+    threw = true;
+    caught = err;
+  }
+  expect(threw).toBe(true);
+  const msg = caught instanceof Error ? caught.message : String(caught);
+  if (typeof expected === "string") {
+    expect(msg).toContain(expected);
+  } else {
+    expect(expected.test(msg)).toBe(true);
+  }
+}
 
 describe("inMemoryCache.getOrCompute", () => {
   it("computes and stores on miss", async () => {
     const c = inMemoryCache();
     const compute = vi.fn(async () => 42);
     expect(await c.getOrCompute("k", compute)).toBe(42);
-    expect(compute).toHaveBeenCalledTimes(1);
+    expect(compute.mock.calls.length).toBe(1);
   });
 
   it("returns cached value on hit (compute not invoked again)", async () => {
@@ -18,7 +36,7 @@ describe("inMemoryCache.getOrCompute", () => {
     const compute = vi.fn(async () => 42);
     await c.getOrCompute("k", compute);
     await c.getOrCompute("k", compute);
-    expect(compute).toHaveBeenCalledTimes(1);
+    expect(compute.mock.calls.length).toBe(1);
   });
 
   it("coalesces concurrent misses into a single computation", async () => {
@@ -29,7 +47,7 @@ describe("inMemoryCache.getOrCompute", () => {
     }));
     const p1 = c.getOrCompute("k", compute);
     const p2 = c.getOrCompute("k", compute);
-    expect(compute).toHaveBeenCalledTimes(1); // shared
+    expect(compute.mock.calls.length).toBe(1); // shared
     resolveCompute(99);
     expect(await p1).toBe(99);
     expect(await p2).toBe(99);
@@ -43,7 +61,7 @@ describe("inMemoryCache.getOrCompute", () => {
       if (attempts === 1) throw new Error("boom");
       return "ok";
     };
-    await expect(c.getOrCompute("k", compute)).rejects.toThrow("boom");
+    await expectRejects(c.getOrCompute("k", compute), "boom");
     expect(await c.getOrCompute("k", compute)).toBe("ok");
     expect(attempts).toBe(2);
   });
@@ -62,7 +80,7 @@ describe("inMemoryCache.invalidate", () => {
 
   it("is a silent no-op for absent keys", async () => {
     const c = inMemoryCache();
-    await expect(c.invalidate("never-set")).resolves.toBeUndefined();
+    expect(await c.invalidate("never-set")).toBeUndefined();
   });
 });
 

@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../symbol-core -e ../logic-core -e ../logic-engine -e ../logic-instructions -e .[dev] --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/symbol-core,python/logic-core,python/logic-engine,python/logic-instructions
+PYTHONPATH="src:../test-bootstrap/src:../symbol-core/src:../logic-core/src:../logic-engine/src:../logic-instructions/src" python3 tests/test_logic_vm.py

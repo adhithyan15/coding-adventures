@@ -5,6 +5,13 @@ this file.
 
 ## Unreleased
 
+- Changed: migrated test runner from Vitest (`vitest`, `@vitest/coverage-v8`)
+  to `@coding-adventures/test-bootstrap` + native Node test runner
+  (`node --experimental-test-coverage --test-coverage-lines=80 --test`) via
+  `tsconfig.test.json` (`dist-test/`), and removed Vitest references from
+  `tsconfig.json` and `README.md`.
+- Changed: updated `BUILD`, added `BUILD_windows`, updated `package-lock.json`
+  to build `@coding-adventures/test-bootstrap` first, and added `.gitignore`.
 - Isolated TypeScript compiler output under `dist` so clean builds no longer
   create JavaScript and declaration siblings in tracked source, test, or config
   trees. Vitest now excludes compiled copies under `dist` while retaining its

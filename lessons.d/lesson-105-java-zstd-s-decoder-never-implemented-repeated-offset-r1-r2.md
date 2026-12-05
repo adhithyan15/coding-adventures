@@ -1,3 +1,7 @@
+---
+category: Testing & coverage
+---
+
 # Lesson 105 — `java/zstd`'s decoder never implemented Repeated-Offset (R1/R2/R3) sequence decoding — a decode-only feature gap, not the FSE-codec bug class, invisible to every internal round-trip test
 
 **Date:** 2026-08-06

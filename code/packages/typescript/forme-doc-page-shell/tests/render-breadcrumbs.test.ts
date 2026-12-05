@@ -2,7 +2,7 @@
  * render-breadcrumbs.test.ts — breadcrumb trail → HTML tests.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { renderBreadcrumbs } from "../src/index.js";
 
 describe("renderBreadcrumbs — degenerate", () => {

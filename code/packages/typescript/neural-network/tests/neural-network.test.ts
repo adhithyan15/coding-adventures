@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 
 import {
   addActivation,
@@ -11,6 +11,15 @@ import {
   createNeuralNetwork,
   createXorNetwork,
 } from "../src/index.js";
+
+function expectProperties(
+  actual: Record<string, unknown>,
+  expected: Record<string, unknown>,
+): void {
+  for (const [key, value] of Object.entries(expected)) {
+    expect(actual[key]).toEqual(value);
+  }
+}
 
 describe("neural-network primitives", () => {
   it("creates a neural graph with graph metadata", () => {
@@ -90,15 +99,15 @@ describe("neural-network primitives", () => {
     const network = createXorNetwork();
 
     expect(network.graph.graphProperties()["nn.name"]).toBe("xor");
-    expect(network.graph.nodeProperties("bias")).toMatchObject({
+    expectProperties(network.graph.nodeProperties("bias"), {
       "nn.op": "constant",
       "nn.value": 1,
     });
-    expect(network.graph.nodeProperties("h_or")).toMatchObject({
+    expectProperties(network.graph.nodeProperties("h_or"), {
       "nn.op": "activation",
       "nn.activation": "sigmoid",
     });
-    expect(network.graph.edgeProperties("bias_to_out")).toMatchObject({
+    expectProperties(network.graph.edgeProperties("bias_to_out"), {
       weight: -30,
     });
     expect(network.graph.topologicalSort()).toContain("out");
@@ -131,20 +140,20 @@ describe("neural-network primitives", () => {
       ],
     });
 
-    expect(network.graph.nodeProperties("hidden_0")).toMatchObject({
+    expectProperties(network.graph.nodeProperties("hidden_0"), {
       "nn.op": "activation",
       "nn.activation": "sigmoid",
       "nn.layer": "hidden",
     });
-    expect(network.graph.nodeProperties("output_0_out")).toMatchObject({
+    expectProperties(network.graph.nodeProperties("output_0_out"), {
       "nn.op": "output",
       "nn.output": "score",
     });
-    expect(network.graph.edgeProperties("input_1_to_hidden_0_sum")).toMatchObject({
+    expectProperties(network.graph.edgeProperties("input_1_to_hidden_0_sum"), {
       weight: 0.75,
       "nn.trainable": true,
     });
-    expect(network.graph.edgeProperties("bias_to_output_0_sum")).toMatchObject({
+    expectProperties(network.graph.edgeProperties("bias_to_output_0_sum"), {
       weight: 0.05,
       "nn.role": "bias_weight",
     });

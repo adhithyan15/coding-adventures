@@ -14,7 +14,7 @@
  *   - Regression: non-orthopoly ops still work without a load.
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   app,
   int,
@@ -173,7 +173,7 @@ describe("Track M2 — load allowlist enforcement", () => {
   it("load(42) raises MacsymaUserError for non-string-non-symbol arg", () => {
     const { vm } = freshSession();
     const expr = app(LOAD, [int(42)]);
-    expect(() => vm.eval(expr)).toThrowError(/string or symbol/);
+    expect(() => vm.eval(expr)).toThrow(/string or symbol/);
   });
 
   it("load() with wrong arity raises MacsymaUserError", () => {

@@ -8,7 +8,7 @@
  * to be added.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { highlightCodeBlocks, highlight } from "../src/index.js";
 import type {
   DocumentNode,

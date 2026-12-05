@@ -2,7 +2,7 @@
  * supported-languages.test.ts — language-set membership tests.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { SUPPORTED_LANGUAGES, isSupportedLanguage } from "../src/index.js";
 
 describe("SUPPORTED_LANGUAGES — coverage", () => {

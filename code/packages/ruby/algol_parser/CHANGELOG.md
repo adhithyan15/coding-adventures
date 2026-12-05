@@ -2,6 +2,12 @@
 
 All notable changes to `coding_adventures_algol_parser` will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+
+- Port test suite from `minitest` / `simplecov` / `rake` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`test/test_algol_parser.rb`).
+
 ## [0.1.1] - 2026-08-17
 
 ### Fixed

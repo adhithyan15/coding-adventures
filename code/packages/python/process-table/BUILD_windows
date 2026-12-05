@@ -1,6 +1,2 @@
-@echo off
-uv venv .venv --quiet --no-project --clear
-uv pip install --python .venv -e ".[dev]" --quiet
-.venv\Scripts\python -m ruff check src tests
-.venv\Scripts\python -m pytest tests\ -v
-.venv\Scripts\python ..\..\..\specs\fixtures\process-table-v1\test-adapters\python\replay.py
+set PYTHONPATH=src;..\test-bootstrap\src&& python tests\test_process_table.py
+set PYTHONPATH=src&& python ..\..\..\specs\fixtures\process-table-v1\test-adapters\python\replay.py

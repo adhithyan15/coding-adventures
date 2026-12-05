@@ -6,7 +6,7 @@ import json
 import sys
 from pathlib import Path
 
-import pytest
+from _harness import raises
 from coding_adventures_test_bootstrap import (
     FuzzOptions,
     PbtOptions,
@@ -137,14 +137,14 @@ def test_shared_vectors_pin_exact_decoded_text_and_errors() -> None:
         )
         _assert_matches_reference(row["source"])
     for row in _FIXTURE["negative"]:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             decode_html2_decimal_references_1995(row["source"])
 
 
 def test_every_shared_type_error_value_is_rejected() -> None:
     _check_fixture()
     for source in _FIXTURE["type_errors"]:
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             decode_html2_decimal_references_1995(source)  # type: ignore[arg-type]
 
 
@@ -167,7 +167,7 @@ def test_parser_requires_exact_builtin_str_before_content_validation() -> None:
         None,
         65,
     ):
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             decode_html2_decimal_references_1995(source)  # type: ignore[arg-type]
 
 
@@ -180,7 +180,7 @@ def test_all_256_html_document_character_positions() -> None:
                 assert decode_html2_decimal_references_1995(source) == chr(position)
                 assigned += 1
             else:
-                with pytest.raises(ValueError):
+                with raises(ValueError):
                     decode_html2_decimal_references_1995(source)
                 unused += 1
             checked += 1
@@ -209,7 +209,7 @@ def test_all_ascii_sgml_follower_classes_and_maximal_digit_runs() -> None:
                 expected = "A" + char
         assert _reference_decode(source) == expected, (follower, source, expected)
         if expected is None:
-            with pytest.raises(ValueError):
+            with raises(ValueError):
                 decode_html2_decimal_references_1995(source)
         else:
             assert decode_html2_decimal_references_1995(source) == expected
@@ -227,11 +227,11 @@ def test_maximum_decimal_position_and_arbitrarily_long_zero_prefixes() -> None:
         for zero_count in (0, 1, 10, 10_000, 100_000):
             source = "&#" + "0" * zero_count + "255;"
             assert decode_html2_decimal_references_1995(source) == "ÿ"
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             decode_html2_decimal_references_1995("&#" + "0" * 100_000 + "256;")
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             decode_html2_decimal_references_1995("&#" + "9" * 100_000 + ";")
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             decode_html2_decimal_references_1995("&#256")
     finally:
         sys.set_int_max_str_digits(old_limit)

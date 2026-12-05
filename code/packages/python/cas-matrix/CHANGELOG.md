@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Migrate test suite off `pytest` / `pytest-cov` onto zero-dependency
+  `coding-adventures-test-bootstrap` (TAP v14 `# tf-lane: python`, `--seed`
+  support).
+
 ## 0.3.1 — 2026-05-14
 
 **Bug fix: determinant uses binary `Add` fold instead of n-ary `IRApply(ADD, …)`.**

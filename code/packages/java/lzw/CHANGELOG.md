@@ -5,6 +5,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- Migrated unit and hostile-header tests from JUnit 5 to `java/test-bootstrap` (`com.codingadventures:test-bootstrap:0.5.0`) emitting TAP v14 via `L0Runner`, removing external test dependencies for offline builds.
+
 ### Security
 
 - No code change: output is capped by DEFAULT_MAX_OUTPUT and nothing is sized from the header.

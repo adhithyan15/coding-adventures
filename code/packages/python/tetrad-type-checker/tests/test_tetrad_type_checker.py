@@ -5,10 +5,14 @@ Coverage target: ≥95%.
 
 from __future__ import annotations
 
-import pytest
+import inspect
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from tetrad_parser import parse
 from tetrad_parser.ast import BinaryExpr, CallExpr
-
 from tetrad_type_checker import (
     TypeCheckResult,
     TypeWarning,
@@ -16,6 +20,22 @@ from tetrad_type_checker import (
     check_source,
 )
 from tetrad_type_checker.types import FunctionTypeStatus
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -450,14 +470,14 @@ def test_check_source_valid() -> None:
 def test_check_source_lex_error() -> None:
     from tetrad_lexer import LexError
 
-    with pytest.raises(LexError):
+    with _raises(LexError):
         check_source("fn f() { let x = @; }")
 
 
 def test_check_source_parse_error() -> None:
     from tetrad_parser import ParseError
 
-    with pytest.raises(ParseError):
+    with _raises(ParseError):
         check_source("fn f( { }")
 
 
@@ -602,7 +622,6 @@ def test_if_else_block_both_checked() -> None:
 def test_check_stmt_bare_block() -> None:
     # Block as a direct statement in _check_stmt (lines 347-349)
     from tetrad_parser.ast import Block, IntLiteral, LetStmt
-
     from tetrad_type_checker.types import TypeEnvironment
 
     inner = Block(
@@ -672,3 +691,31 @@ def test_global_type_mismatch_non_unknown() -> None:
 def test_exprs_in_stmt_fallback_unknown_type() -> None:
     # _exprs_in_stmt fallback return [] for unrecognised statement types (line 411)
     assert _tc_mod._exprs_in_stmt("not_a_stmt") == []
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all tetrad-type-checker tests into one deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if (
+            name.startswith("test_")
+            and callable(obj)
+            and not inspect.signature(obj).parameters
+        ):
+            suite.add(name, _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

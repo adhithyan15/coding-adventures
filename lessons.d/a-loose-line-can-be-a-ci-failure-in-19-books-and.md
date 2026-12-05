@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # A loose line can be a CI failure in 19 books and invisible in 4 — hbadness is set per track, not per corpus (human-language books)
 
 Two PRs (#15256 Hindi/Marathi, #15260 Punjabi) added the *same* A1 timed-writing

@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../grammar-tools -e ../graph -e ../directed-graph -e ../state-machine -e ../lexer -e ../parser -e ../virtual-machine -e ../bytecode-compiler -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/test-bootstrap,python/grammar-tools,python/graph,python/directed-graph,python/state-machine,python/lexer,python/parser,python/virtual-machine,python/bytecode-compiler
+PYTHONPATH="src:../test-bootstrap/src:../grammar-tools/src:../graph/src:../directed-graph/src:../state-machine/src:../lexer/src:../parser/src:../virtual-machine/src:../bytecode-compiler/src" python3 tests/test_pipeline.py

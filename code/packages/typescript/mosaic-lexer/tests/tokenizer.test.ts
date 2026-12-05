@@ -39,7 +39,7 @@
  *  15. **Enum value syntax** — align.center, heading.small
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { tokenizeMosaic } from "../src/tokenizer.js";
 
 /**
@@ -319,7 +319,8 @@ describe("complete component", () => {
 
   it("starts with component keyword", () => {
     const tokens = tokenizeMosaic(source);
-    expect(tokens[0]).toMatchObject({ type: "KEYWORD", value: "component" });
+    expect(tokens[0].type).toBe("KEYWORD");
+    expect(tokens[0].value).toBe("component");
   });
 
   it("includes all expected token types", () => {
@@ -347,12 +348,13 @@ describe("complete component", () => {
     const tokens = tokenizeMosaic(source);
     const atIdx = tokens.findIndex((t) => t.type === "AT");
     expect(atIdx).toBeGreaterThan(-1);
-    expect(tokens[atIdx + 1]).toMatchObject({ type: "NAME", value: "display-name" });
+    expect(tokens[atIdx + 1].type).toBe("NAME");
+    expect(tokens[atIdx + 1].value).toBe("display-name");
   });
 
   it("ends with EOF", () => {
     const tokens = tokenizeMosaic(source);
-    expect(tokens[tokens.length - 1]).toMatchObject({ type: "EOF" });
+    expect(tokens[tokens.length - 1].type).toBe("EOF");
   });
 });
 

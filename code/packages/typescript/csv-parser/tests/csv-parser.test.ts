@@ -1,5 +1,5 @@
 /**
- * csv-parser.test.ts — comprehensive vitest test suite for the CSV parser.
+ * csv-parser.test.ts — comprehensive test suite for the CSV parser.
  *
  * Tests are organised by feature area:
  *  1. Basic parsing
@@ -14,7 +14,7 @@
  * 10. UnclosedQuoteError class
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   parseCSV,
   parseCSVWithDelimiter,
@@ -402,7 +402,7 @@ describe("error handling", () => {
 
     try {
       parseCSV(csv);
-      expect.fail("should have thrown");
+      throw new Error("should have thrown");
     } catch (e) {
       expect(e).toBeInstanceOf(UnclosedQuoteError);
       expect((e as UnclosedQuoteError).name).toBe("UnclosedQuoteError");
@@ -448,7 +448,7 @@ describe("whitespace preservation", () => {
 describe("UnclosedQuoteError", () => {
   it("is an instance of Error", () => {
     const e = new UnclosedQuoteError();
-    expect(e).toBeInstanceOf(Error);
+    expect(e instanceof Error).toBe(true);
   });
 
   it("is an instance of UnclosedQuoteError", () => {

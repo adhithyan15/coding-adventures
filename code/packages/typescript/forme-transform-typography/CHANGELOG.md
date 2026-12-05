@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Migrate test suite from Vitest to `@coding-adventures/test-bootstrap` and
+  native `node --test` with `--experimental-transform-types` and
+  `--experimental-test-coverage`.
 - Treats fenced metadata and payload as opaque, preserving them in the existing fresh-tree transform contract.
 
 ## 1.0.0 — 2026-10-05

@@ -1,3 +1,7 @@
+---
+category: Cross-platform & Windows BUILD_windows
+---
+
 # The SAME "`Path::is_absolute()`/`is_symlink()` is platform-dependent" bug class recurs across unrelated crates — check by INTENT, not by pattern-matching the previous fix
 
 Three different Windows CI failures in one PR rescue all trace back to

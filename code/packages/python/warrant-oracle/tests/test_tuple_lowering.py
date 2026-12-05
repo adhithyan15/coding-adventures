@@ -8,7 +8,7 @@ source typer (``lower.py``), typed and costed again by the IR typer (``ir_eval.p
 
 from __future__ import annotations
 
-import pytest
+import _harness as pytest
 from conftest import adopter_bytes
 
 from coding_adventures_warrant_oracle import ast as A

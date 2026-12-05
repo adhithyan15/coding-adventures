@@ -6,7 +6,7 @@
  */
 import { cpSync, existsSync, readFileSync, readdirSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { checkSlimChunks, loadSuite, readCorpusPart } from "../../src/v2/chunks.ts";
 import { MAX_IR_WORK_SLIM, MAX_TOTAL_WORK_SLIM, checkWork, loadV2Corpus, runSuite } from "../../src/v2/corpus.ts";
 import { KitError } from "../../src/v2/errors.ts";
@@ -15,7 +15,7 @@ import { Program, readOp } from "../../src/v2/ir.ts";
 import { runCase, runKit } from "../../src/v2/kit.ts";
 import { checkNames, parseType, readTypeTable, showType } from "../../src/v2/types.ts";
 import { decodeJson } from "../../src/v2/values.ts";
-import { CORPORA, KIT_DIR, kitCase, tempDir } from "./support.ts";
+import { CORPORA, KIT_DIR, expectMatch, expectMatchObject, expectThrows, kitCase, tempDir } from "./support.ts";
 
 type Json = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const LEVELS = new Set(["ir.core"]);
@@ -49,7 +49,7 @@ const NAMES = ["constructor", "toString", "valueOf", "hasOwnProperty", "__proto_
 describe("B2: names that Object.prototype also has (section 2.2 rule 4, section 11 `type` and `descriptor`)", () => {
   it("is a type of the kind `type` in v2-value when nothing declares it, never a harness error", () => {
     for (const name of NAMES) {
-      expect(runCase("v2-value", { input_hex: "30", type: name, types: {}, requires: ["ir.core"] }), name).toEqual({ outcome: "reject", error: "type" });
+      expect(runCase("v2-value", { input_hex: "30", type: name, types: {}, requires: ["ir.core"] })).toEqual({ outcome: "reject", error: "type" });
     }
     // and a name that is declared is a type like any other
     expect(parseType("toString")).toEqual({ k: "Name", name: "toString" });
@@ -59,13 +59,13 @@ describe("B2: names that Object.prototype also has (section 2.2 rule 4, section 
     for (const name of NAMES) {
       const types = JSON.parse(`{"${name}": {"kind": "error", "cases": ["BAD"]}}`);
       const table = readTypeTable(types);
-      expect(table.errors.has(name), name).toBe(true);
+      expect(table.errors.has(name)).toBe(true);
       const ty = parseType(`Result<U8,${name}>`);
       expect(() => checkNames(ty, table)).not.toThrow();
       expect(showType(ty)).toBe(`Result<U8,${name}>`);
       // through the whole value path: an error case of that type decodes and streams
       const out = runCase("v2-value", { input_hex: Buffer.from('{"err":"BAD"}').toString("hex"), type: `Result<U8,${name}>`, types, requires: ["ir.core"] });
-      expect(out["outcome"], name).toBe("accept");
+      expect(out["outcome"]).toBe("accept");
       expect(decodeJson({ err: "BAD" }, ty, table)).toEqual({ err: "BAD" });
       const data = readTypeTable(JSON.parse(`{"${name}": {"kind": "record", "fields": [["a", "U8"]]}}`));
       expect(data.data.get(name)).toBe("record");
@@ -78,7 +78,7 @@ describe("B2: names that Object.prototype also has (section 2.2 rule 4, section 
   it("is a `descriptor` refusal for a descriptor kind with such a name, not level-missing", () => {
     for (const name of NAMES) {
       const raw = JSON.parse(`{"d": "${name}"}`);
-      expect(runCase("v2-domain", { type: "U8", descriptor: raw, index: 0, requires: ["ir.core"] }), name).toEqual({ error: "descriptor" });
+      expect(runCase("v2-domain", { type: "U8", descriptor: raw, index: 0, requires: ["ir.core"] })).toEqual({ error: "descriptor" });
     }
     // the kinds of levels this lane lacks stay level-missing (`tuple` is held since S10f, so it is a plain descriptor refusal here)
     expect(runCase("v2-domain", { type: "U8", descriptor: { d: "variant" }, index: 0, requires: ["ir.core"] })).toEqual({ error: "level-missing" });
@@ -101,10 +101,10 @@ describe("B1: slim_chunks is validated wherever a suite row is read (section 14)
   it("refuses an empty, non-list, short, unordered, non-integer or oversized value, whatever its entries are", () => {
     for (const bad of [[], 7, "0,16", null, {}, [0], [16], [-1], [0, 16.5], [0, "16"], [0, null], [0, true], [0, 17], [16, 0], [0, 4, 4, 16], [0, 1e21], [0, NaN],
       [0, ...Array.from({ length: 31 }, (_u, i) => i + 1), 16]]) {
-      expect(load(bad), JSON.stringify(bad)).toBe("slim-chunks");
+      expect(load(bad)).toBe("slim-chunks");
     }
     expect(load([0, 16])).toBe("none");
-    expect(() => checkSlimChunks([-1], 17)).toThrow(KitError);
+    expectThrows(() => checkSlimChunks([-1], 17), KitError);
   });
 
   const corpusDir = (): string => {
@@ -123,7 +123,7 @@ describe("B1: slim_chunks is validated wherever a suite row is read (section 14)
   it("refuses a corpus whose slim set is malformed, so a slim run can never run zero chunks or crash on [-1]", () => {
     const suiteChunks = (JSON.parse(readFileSync(join(CORPORA[0]?.dir as string, "corpus.json"), "utf8")).suites[0] as { chunks: number }).chunks;
     for (const bad of [[], 7, [-1], [0], ["a"], [0, suiteChunks]]) {
-      expect(() => loadV2Corpus(withSlim(bad)), JSON.stringify(bad)).toThrow(/slim_chunks/);
+      expect(() => loadV2Corpus(withSlim(bad))).toThrow(/slim_chunks/);
     }
     // and the committed corpus runs a non-empty slim set
     const corpus = loadV2Corpus(CORPORA[0]?.dir as string);
@@ -151,7 +151,7 @@ describe("B1: checkWork is part of the run and validates what it adds", () => {
 
   it("refuses a slim chunk that is not a chunk, an unknown depth and any NaN total, instead of passing a limit", () => {
     for (const bad of [Number.NaN, -1, 0.5, base.chunks, "0", undefined]) {
-      expect(() => checkWork(fake({ ...base, slimChunks: [0, bad] }), "slim"), String(bad)).toThrow(/not a chunk/);
+      expect(() => checkWork(fake({ ...base, slimChunks: [0, bad] }), "slim")).toThrow(/not a chunk/);
     }
     expect(() => checkWork(corpus, "deep" as never)).toThrow(/depth/);
     // a NaN cost can not slip under the limit either
@@ -230,9 +230,7 @@ describe("S2: expect.type is the static type and keeps byte widths (R51, R73, Ap
     expect(type({ ir: ["take", lit("0a0b"), NAT(1)] })).toBe("Bytes");
     const op = { params: [["a", "Bytes<N>"]], ret: "Bytes<N>", width_params: ["N"], requires: ["ir.core"] };
     const stand = { m: { params: [["a", "Bytes"]], body: ["var", "a"] } };
-    expect(
-      type({ ir: ["subject_op", "idn", [lit("0a0b")], [2]], ops: { idn: op }, models: stand, model_order: ["m"], subjects: { idn: "m" } }),
-    ).toBe("Bytes<2>");
+    expect(type({ ir: ["subject_op", "idn", [lit("0a0b")], [2]], ops: { idn: op }, models: stand, model_order: ["m"], subjects: { idn: "m" } })).toBe("Bytes<2>");
     expect(() => type({ ir: ["ok", lit("0a0b")] })).toThrow(/undetermined/);
   });
 });
@@ -281,7 +279,7 @@ describe("S4: an unknown tag cannot hide inside a not-live suite (section 14, R6
       s.oracle.expected = ["frobnicate"];
     });
     expect(error.code).toBe("corpus");
-    expect(error.message).toMatch(/tag/);
+    expectMatch(error.message, /tag/);
     // without the unknown tag the same suite is not-live
     expect(load((s) => (s.admit = ["eq", ["bit_not", U8(1)], U8(254)])).code).toBe("level-missing");
   });
@@ -345,7 +343,9 @@ describe("the corpus directory", () => {
   const corpusOf = (dir: string): Json => JSON.parse(readFileSync(join(dir, "corpus.json"), "utf8"));
   const write = (dir: string, document: unknown): void => writeFileSync(join(dir, "corpus.json"), JSON.stringify(document));
 
-  it("S6: refuses a symlinked chunks/ directory and a symlinked corpus directory component, not following either", () => {
+  // A symlink needs a privilege Windows grants only to administrators or to
+  // developer mode, so creating one there would fail for the wrong reason.
+  it("S6: refuses a symlinked chunks/ directory and a symlinked corpus directory component, not following either", { skip: process.platform === "win32" }, () => {
     const dir = copy();
     const real = join(dir, "chunks-real");
     renameSync(join(dir, "chunks"), real);
@@ -364,7 +364,9 @@ describe("the corpus directory", () => {
     expect(() => loadV2Corpus(join(holder, "fixture"))).not.toThrow();
   });
 
-  it("S6: refuses a chunk file that is a symlink when a suite runs", () => {
+  // A symlink needs a privilege Windows grants only to administrators or to
+  // developer mode, so creating one there would fail for the wrong reason.
+  it("S6: refuses a chunk file that is a symlink when a suite runs", { skip: process.platform === "win32" }, () => {
     const dir = copy();
     const name = readdirSync(join(dir, "chunks"))[0] as string;
     renameSync(join(dir, "chunks", name), join(dir, `${name}.real`));
@@ -433,7 +435,7 @@ describe("the corpus directory", () => {
     ] as [unknown, RegExp][]) {
       const dir = copy();
       write(dir, { ...corpusOf(dir), omitted_examples: bad });
-      expect(() => loadV2Corpus(dir), JSON.stringify(bad)).toThrow(why);
+      expect(() => loadV2Corpus(dir)).toThrow(why);
     }
     // a well-formed list is accepted by this check (the key set then still needs the rest of the document)
     const fine = copy();
@@ -454,7 +456,7 @@ describe("the corpus directory", () => {
   it("N4: a suite that admits no case is refused, in the kit and in a corpus", () => {
     const c = clone(kitCase("v2-chunk/ragged-short-last-chunk"));
     c.suite.cases = 0;
-    expect(message(() => loadSuite(readCorpusPart(c.corpus, LEVELS), c.suite))).toMatch(/at least one case/);
+    expectMatch(message(() => loadSuite(readCorpusPart(c.corpus, LEVELS), c.suite)), /at least one case/);
     expect(runCase("v2-chunk", c)).toEqual({ error: "corpus" });
   });
 });
@@ -507,7 +509,7 @@ describe("S9: the oracle's subject and body (section 4.3)", () => {
         s.body = ["eq", subject, s.oracle.expected];
       });
     // a Nat result against an Int-typed subject: the body unifies, the subject does not fit
-    expect(wrongSubject(["add", ["var", "n"], ["var", "n"]]).message).toMatch(/subject does not fit result_type/);
+    expectMatch(wrongSubject(["add", ["var", "n"], ["var", "n"]]).message, /subject does not fit result_type/);
     // a Bool subject for a Nat suite is refused (by the body's own typing, and by the subject check)
     expect(wrongSubject(["lit", true]).code).toBe("corpus");
     const alone = load((s) => (s.oracle.subject = ["lit", true]));
@@ -515,9 +517,9 @@ describe("S9: the oracle's subject and body (section 4.3)", () => {
   });
 
   it("refuses a reference suite whose body is not its subject compared with its expected, in either order", () => {
-    expect(load((s) => (s.body = ["lit", true])).message).toMatch(/not its subject compared with its expected/);
-    expect(load((s) => (s.body = ["ne", s.body[1], s.body[2]])).message).toMatch(/not its subject compared/);
-    expect(load((s) => (s.body = ["eq", s.body[1], s.body[1]])).message).toMatch(/not its subject compared/);
+    expectMatch(load((s) => (s.body = ["lit", true])).message, /not its subject compared with its expected/);
+    expectMatch(load((s) => (s.body = ["ne", s.body[1], s.body[2]])).message, /not its subject compared/);
+    expectMatch(load((s) => (s.body = ["eq", s.body[1], s.body[1]])).message, /not its subject compared/);
     // the swapped order is the same claim (the generator writes both)
     const swapped = clone(ragged);
     swapped.suite.body = ["eq", swapped.suite.body[2], swapped.suite.body[1]];
@@ -538,7 +540,7 @@ describe("N1: a duplicated parameter name is ill-typed; N2: an op's requires nam
 
   it("refuses an op whose requires names a level this document does not define, or is not a list of names", () => {
     for (const bad of [["ir.bogus"], "ir.core", [1], ["ir.core", "ir.bogus"]]) {
-      expect(code(() => readOp("f", { params: [], ret: "Bool", requires: bad })), JSON.stringify(bad)).toBe("ill-typed");
+      expect(code(() => readOp("f", { params: [], ret: "Bool", requires: bad }))).toBe("ill-typed");
     }
     expect(readOp("f", { params: [], ret: "Bool", requires: ["ir.fixed"] }).requires).toEqual(["ir.fixed"]);
     const part = clone(kitCase("v2-chunk/ragged-short-last-chunk").corpus);
@@ -556,19 +558,19 @@ describe("N5: a kit row that is broken is a harness error, not a vector", () => 
     expect(() => runCase("v2-ir", ir({ ir: ["ok", U8(1)] }))).toThrow(/undetermined/);
     expect(() => runCase("v2-ir", ir({ ir: ["err", "BAD"], types: { E: { kind: "error", cases: ["BAD", "WORSE"] } } }))).toThrow(/undetermined/);
     // fixed from the context, it is a vector again
-    expect(runCase("v2-ir", ir({ ir: ["eq", ["ok", U8(1)], ["var", "r"]], env: [["r", { type: "Result<U8,E>", value: { ok: "1" } }]], types: { E: { kind: "error", cases: ["BAD"] } } }))).toMatchObject({ value: true });
+    expectMatchObject(runCase("v2-ir", ir({ ir: ["eq", ["ok", U8(1)], ["var", "r"]], env: [["r", { type: "Result<U8,E>", value: { ok: "1" } }]], types: { E: { kind: "error", cases: ["BAD"] } } })), { value: true });
   });
 
   it("checks the stand-in of every reached op: present, live, and of the op's signature", () => {
     const run = (extra: Json): Json => runCase("v2-ir", ir({ ir: ["subject_op", "f", [U8(7)]], ops: { f: op }, ...extra }));
-    expect(run({ models: stand([["a", "U8"]], ["var", "a"]), model_order: ["m"], subjects: { f: "m" } })).toMatchObject({ value: "7", calls: 1 });
+    expectMatchObject(run({ models: stand([["a", "U8"]], ["var", "a"]), model_order: ["m"], subjects: { f: "m" } }), { value: "7", calls: 1 });
     expect(() => run({})).toThrow(/no stand-in/);
     expect(() => run({ subjects: { f: "ghost" } })).toThrow(/not a live model/);
     expect(() => run({ models: stand([], ["lit", true]), model_order: ["m"], subjects: { f: "m" } })).toThrow(/number of arguments/);
     expect(() => run({ models: stand([["a", "U16"]], ["lit", true]), model_order: ["m"], subjects: { f: "m" } })).toThrow(/parameter differs/);
     expect(() => run({ models: stand([["a", "U8"]], ["lit", true]), model_order: ["m"], subjects: { f: "m" } })).toThrow(/result does not fit/);
     // an op the tree does not reach needs none
-    expect(runCase("v2-ir", ir({ ir: U8(1), ops: { f: op } }))).toMatchObject({ value: "1" });
+    expectMatchObject(runCase("v2-ir", ir({ ir: U8(1), ops: { f: op } })), { value: "1" });
     // a prototype name is not a stand-in
     expect(() => run({ subjects: JSON.parse('{"__proto__": "m"}') })).toThrow(/no stand-in/);
   });
@@ -595,9 +597,9 @@ describe("N6: a missing level is named by the one rule (D63)", () => {
 });
 
 describe("the closed run of the kit with the corrected harness", () => {
-  it("runs every case of the six categories and none fails (1,452 of 1,452: S10f runs the 613 ir.fixed and ir.tuple cases S10d added)", () => {
+  it("runs every case of the seven categories and none fails (1,628 of 1,628: S10f and S7b cases are live)", () => {
     const report = runKit(KIT_DIR, { sequential: false });
     expect(report.failed).toBe(0);
-    expect(report.run).toBe(1452);
+    expect(report.run).toBe(1628);
   });
 });

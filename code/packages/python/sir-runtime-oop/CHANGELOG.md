@@ -2,6 +2,10 @@
 
 All notable changes to `coding-adventures-sir-runtime-oop` are documented here.
 
+## Unreleased — Test bootstrap migration
+
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_oop.py`).
+
 ## Unreleased — `[]` and `[]=` on an Array, `[]` on a Hash (#18798)
 
 The Ruby frontend lowers `z[1]` and `z[0] = 5` to the method calls `[]` and

@@ -1,0 +1,123 @@
+{
+  "slug": "warrant",
+  "name": "Warrant",
+  "line": "Trust & Security",
+  "status": "Prototype",
+  "evidence": [
+    {
+      "badge": "Cross-language",
+      "path": "code/packages/go/warrant-corpus",
+      "note": "the Python, TypeScript and Go lanes each re-enumerate 572,109 ct-compare cases with digests equal to the Rust-emitted corpus (#19354, #19368, #19493)"
+    },
+    {
+      "badge": "Conformance",
+      "path": "code/specs/fixtures/warrant-corpus-conformance-v1",
+      "note": "the shared lane conformance kit that gates a new lane (#19489); 461 cases in its four v1 categories"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/ca-assurance-report",
+      "note": "assurance reports are computed from manifests, and --check fails closed on unverified evidence ids"
+    },
+    {
+      "badge": "Planned",
+      "path": "code/specs/VER-BACKLOG.d/warrant-adl.md",
+      "note": "algorithm to idiomatic code in every lane is the VER33 draft and its backlog queue; none of it is implemented"
+    }
+  ],
+  "pitch": "Write a claim once and compute its evidence: the same portable corpus is replayed by Rust, Python, TypeScript and Go lanes and has to agree to the byte.",
+  "why": "Unit tests, property tests, fuzzing and proofs drift apart. An audit of ct-compare found a hand-written assurance report and a property test that compared a==b with a==b (#19054). Warrant is the answer: reports are derived from manifests, never written by hand, and a report that cites evidence no tool checks is refused.",
+  "how": [
+    "A claim is written in a small .warrant language (VER04) with a grammar-driven parser. A Rust generator turns the models into a portable corpus of vectors, and an independent Python oracle (#19499) re-derives the same corpus so the generator is not marking its own homework.",
+    "Each language lane re-enumerates the finite input domains on its own and compares input and expected-output digests with the Rust corpus. The ct-compare pilot corpus is 572,109 cases, and each lane also runs 8 negative controls that must be caught. A shared 461-case conformance kit gates any new lane.",
+    "ca-assurance-report derives the report from the evidence manifests. Run on logic-gates with no flags, it fails closed on 9 static attestations that no tool re-runs.",
+    "typescript/warrant-compiler is a zero-dependency parser, type checker, evaluator and claim verifier that can run in a browser."
+  ],
+  "demo": {
+    "kind": "none",
+    "href": "",
+    "label": ""
+  },
+  "commands": [
+    {
+      "cmd": "cd code/packages/go/warrant-corpus && go test -count=1 ./...",
+      "expected": "ok. The Go lane replays the whole real corpus (572,109 cases) through a reference library and checks its digests."
+    },
+    {
+      "cmd": "cd code/packages/rust/logic-gates && cargo run --locked -q -p coding_adventures_ca_assurance_report -- --check assurance_report.json",
+      "expected": "Exit 1 by design: ASSURANCE VERIFICATION FAILED, 9 evidence ids are static attestations no tool checks. Adding --allow-unverified (as logic-gates/BUILD does) ends with ASSURANCE VERDICT: REPORT-ONLY."
+    }
+  ],
+  "limitations": [
+    "Warrant compiles claims into evidence today, not into implementations. Generating idiomatic Rust, Python, TypeScript and Go from one algorithm is VER33 (a draft awaiting owner approval) and its backlog queue. That is Planned work.",
+    "The 572,109-case corpus is the ct-compare pilot. Other packages have Warrant claims, but they are not replayed by three lanes.",
+    "Of about 270 claims across 56 assurance_report.json files, 265 carry no assurance label, 3 are bounded and 1 is proved. The proved one is ct_eq_u64_soundness, a narrow DRAT certificate (recorded from the 2026-11-30 audit).",
+    "The logic-gates verdict is report-only, and its BUILD passes --allow-unverified because the report still cites static attestations that no tool checks.",
+    "The kernel-checked proofs of the logic gates (G-M1) are not on main; see the proof-kernel page.",
+    "Corpus v2 (VER04r) is in progress. The lane count is three, not every language lane."
+  ],
+  "timeline": [
+    {
+      "pr": 19054,
+      "date": "2026-11-09",
+      "note": "Warrant-derived evidence and an evidence-computed assurance report for ct-compare."
+    },
+    {
+      "pr": 19354,
+      "date": "2026-11-14",
+      "note": "Python becomes the first non-Rust evidence lane."
+    },
+    {
+      "pr": 19368,
+      "date": "2026-11-14",
+      "note": "TypeScript lane for the warrant-corpus-v1 corpus."
+    },
+    {
+      "pr": 19489,
+      "date": "2026-11-16",
+      "note": "Shared lane conformance kit, warrant-corpus-conformance-v1."
+    },
+    {
+      "pr": 19493,
+      "date": "2026-11-16",
+      "note": "The Go lane passes the shared conformance kit."
+    },
+    {
+      "pr": 19499,
+      "date": "2026-11-16",
+      "note": "A fully independent .warrant oracle for corpus v2."
+    },
+    {
+      "pr": 20013,
+      "date": "2026-11-25",
+      "note": "VER33 specification: Warrant as an algorithm definition language (draft)."
+    },
+    {
+      "pr": 20204,
+      "date": "2026-11-27",
+      "note": "The TypeScript v2 lane implements ir.fixed and ir.tuple."
+    }
+  ],
+  "paths": [
+    "code/specs/VER04-warrant-language.md",
+    "code/specs/VER33-warrant-algorithm-definition-language.md",
+    "code/specs/VER-BACKLOG.d/portable-warrant.md",
+    "code/specs/VER-BACKLOG.d/warrant-adl.md",
+    "code/grammars/warrant",
+    "code/packages/rust/warrant-grammar",
+    "code/packages/rust/warrant-ir",
+    "code/packages/rust/warrant-corpus-gen",
+    "code/packages/rust/ca-assurance-report",
+    "code/packages/python/warrant-corpus",
+    "code/packages/python/warrant-oracle",
+    "code/packages/typescript/warrant-corpus",
+    "code/packages/typescript/warrant-compiler",
+    "code/packages/go/warrant-corpus",
+    "code/specs/fixtures/warrant-corpus-conformance-v1"
+  ],
+  "builtFrom": [
+    "grammar-engine"
+  ],
+  "usedBy": [],
+  "posts": []
+}

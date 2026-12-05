@@ -1,3 +1,7 @@
+---
+category: Compiler / VM / language pipeline
+---
+
 # The same open-ended-dispatch trap applies to native RUNTIME SYMBOLS, not just SIR builtins
 
 Same shape as the `case_eq` lesson above, one layer down. When the precise-GC

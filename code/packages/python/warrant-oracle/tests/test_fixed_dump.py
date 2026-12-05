@@ -12,7 +12,7 @@ import importlib.util
 import json
 import pathlib
 
-import pytest
+import _harness as pytest
 
 from coding_adventures_warrant_oracle import levels as L
 from coding_adventures_warrant_oracle.cli import run

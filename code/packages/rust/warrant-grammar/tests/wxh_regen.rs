@@ -48,6 +48,15 @@ pub fn generate() -> String {
 }
 
 #[test]
+fn wxh_runner_opts_into_preterminal_observer_retirement() {
+    let text = generate();
+    assert!(text.contains(
+        "run::main_recorded_with_preterminal(&suite, write_manifest, obs_retire_healthy_worker)"
+    ));
+    assert!(!text.contains("run::main_recorded(&suite, write_manifest)"));
+}
+
+#[test]
 fn checked_in_wxh_harness_matches_the_fixture_and_generator() {
     let text = generate();
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(GENERATED);

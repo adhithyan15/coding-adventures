@@ -1,1 +1,2 @@
-@where swift >nul 2>nul & if errorlevel 1 (echo Swift not available on this runner - skipping & exit /b 0) else (swift test --enable-code-coverage --verbose)
+# needs-toolchain: python
+@where swift >nul 2>nul & if errorlevel 1 (echo Swift not available on this runner - skipping & exit /b 0) else (swift test --enable-code-coverage --verbose && swift build --product self-corpus-runner && swift run --skip-build self-corpus-runner && python ../../../scripts/warrant_negctl.py -- swift run --skip-build self-corpus-runner --sabotage always-pass)

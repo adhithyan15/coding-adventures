@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { HashSet } from "../src/index.js";
 
 describe("HashSet", () => {
@@ -48,5 +48,25 @@ describe("HashSet", () => {
     expect(right.isSuperset(left)).toBe(true);
     expect(left.isDisjoint(disjoint)).toBe(true);
     expect(left.equals(HashSet.fromList(["beta", "alpha"]))).toBe(true);
+  });
+
+  it("supports option constructors, cloning, and convenience aliases", () => {
+    const empty = HashSet.withOptions<string>(16, "open_addressing", "fnv1a");
+    expect(empty.isEmpty()).toBe(true);
+    expect(empty.len()).toBe(0);
+
+    const withOpts = HashSet.fromListWithOptions(
+      ["alpha", "beta"],
+      16,
+      "open_addressing",
+      "fnv1a",
+    );
+    expect(withOpts.contains("alpha")).toBe(true);
+    expect(withOpts.len()).toBe(2);
+    expect(withOpts.isEmpty()).toBe(false);
+
+    const cloned = withOpts.clone();
+    expect(cloned.equals(withOpts)).toBe(true);
+    expect(cloned.discard("alpha").has("alpha")).toBe(false);
   });
 });

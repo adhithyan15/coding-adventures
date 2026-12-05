@@ -1,6 +1,6 @@
 """Tests for HIR expression nodes."""
 
-import pytest
+from _harness import raises
 
 from hdl_ir.expr import (
     Attribute,
@@ -20,7 +20,6 @@ from hdl_ir.expr import (
 )
 from hdl_ir.provenance import Provenance, SourceLang, SourceLocation
 from hdl_ir.types import TyLogic, TyVector
-
 
 # ---- Atoms ----
 
@@ -71,7 +70,7 @@ def test_concat_round_trip():
 
 
 def test_concat_empty_rejected():
-    with pytest.raises(ValueError, match=">= 1 part"):
+    with raises(ValueError, match=">= 1 part"):
         Concat(())
 
 
@@ -89,7 +88,7 @@ def test_unary_round_trip():
 
 
 def test_unary_unknown_op_rejected():
-    with pytest.raises(ValueError, match="unknown unary"):
+    with raises(ValueError, match="unknown unary"):
         UnaryOp("NOT_A_REAL_OP", PortRef("a"))
 
 
@@ -99,7 +98,7 @@ def test_binary_round_trip():
 
 
 def test_binary_unknown_op_rejected():
-    with pytest.raises(ValueError, match="unknown binary"):
+    with raises(ValueError, match="unknown binary"):
         BinaryOp("@@", PortRef("a"), PortRef("b"))
 
 
@@ -126,7 +125,7 @@ def test_system_call_round_trip():
 
 
 def test_system_call_must_start_with_dollar():
-    with pytest.raises(ValueError, match=r"\$"):
+    with raises(ValueError, match=r"\$"):
         SystemCall("display", ())
 
 
@@ -158,5 +157,5 @@ def test_complex_expression_round_trip():
 
 
 def test_unknown_kind_rejected():
-    with pytest.raises(ValueError, match="unknown expression"):
+    with raises(ValueError, match="unknown expression"):
         expr_from_dict({"kind": "made_up_node"})

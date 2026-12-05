@@ -1,3 +1,7 @@
+---
+category: Testing & coverage
+---
+
 # tcp-runtime — cross-thread reactor wakeup + running ThreadSanitizer locally
 
 **Date:** 2026-06-14

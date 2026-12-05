@@ -2,6 +2,15 @@
 
 All notable changes to this package will be documented in this file.
 
+## Unreleased
+
+- Changed: migrated test runner from Vitest (`vitest`, `@vitest/coverage-v8`)
+  to `@coding-adventures/test-bootstrap` + native Node test runner
+  (`node --experimental-test-coverage --test-coverage-lines=80 --test`) via
+  `tsconfig.test.json` (`dist-test/`).
+- Changed: updated `BUILD`, added `BUILD_windows`, updated `package-lock.json`
+  to build `@coding-adventures/test-bootstrap` first, and added `.gitignore`.
+
 ## [0.1.0] - 2026-04-12
 
 ### Added

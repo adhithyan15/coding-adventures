@@ -8,14 +8,18 @@
     <AssemblyName>CodingAdventures.TestBootstrap.FSharp</AssemblyName>
     <RootNamespace>CodingAdventures.TestBootstrap.FSharp</RootNamespace>
     <PackageId>CodingAdventures.TestBootstrap.FSharp</PackageId>
-    <Version>0.2.0</Version>
+    <Version>0.3.0</Version>
     <Authors>Adhithya Rajasekaran</Authors>
-    <Description>Idiomatic F# bindings over the C# pbt-v1 property-based testing engine (Gen combinators, gen { }, Prop.check, Verdict) and the C# fuzz-v1 coverage-guided fuzz engine (fuzz { }, Campaign.run, mutators, signatures, TAP)</Description>
+    <Description>Idiomatic F# bindings over CodingAdventures.TestBootstrap: TF01 L0 bootstrap harness (TFV v1, TAP v14, Level 1 expect matchers, self-corpus), pbt-v1 property-based testing engine (Gen combinators, gen { }, Prop.check), and fuzz-v1 coverage-guided fuzz engine (fuzz { }, Campaign.run)</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="Tfv.fs" />
+    <Compile Include="L0.fs" />
+    <Compile Include="Expect.fs" />
+    <Compile Include="SelfCorpus.fs" />
     <Compile Include="TestBootstrap.fs" />
     <Compile Include="Fuzz.fs" />
   </ItemGroup>

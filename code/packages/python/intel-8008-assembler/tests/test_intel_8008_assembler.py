@@ -11,7 +11,12 @@ Tests cover:
 
 from __future__ import annotations
 
-import pytest
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from intel_8008_assembler import AssemblerError, Intel8008Assembler, assemble
 from intel_8008_assembler.encoder import (
@@ -186,7 +191,7 @@ class TestInstructionSize:
         assert instruction_size("ORG", ("0x0000",)) == 0
 
     def test_unknown_mnemonic_raises(self) -> None:
-        with pytest.raises(AssemblerError, match="Unknown mnemonic"):
+        with _raises(AssemblerError, match="Unknown mnemonic"):
             instruction_size("FOOBAR", ())
 
 
@@ -255,7 +260,7 @@ class TestEncodeFixedOpcodes:
 
     def test_wrong_operand_count_raises(self) -> None:
         """Fixed opcodes with operands raise AssemblerError."""
-        with pytest.raises(AssemblerError, match="expects 0 operand"):
+        with _raises(AssemblerError, match="expects 0 operand"):
             encode_instruction("HLT", ("extra",), {}, 0)
 
 
@@ -296,12 +301,12 @@ class TestEncodeMov:
 
     def test_mov_invalid_register_raises(self) -> None:
         """Invalid register name raises AssemblerError."""
-        with pytest.raises(AssemblerError, match="Invalid 8008 register"):
+        with _raises(AssemblerError, match="Invalid 8008 register"):
             encode_instruction("MOV", ("X", "B"), {}, 0)
 
     def test_mov_wrong_operand_count_raises(self) -> None:
         """MOV with 1 operand raises AssemblerError."""
-        with pytest.raises(AssemblerError, match="expects 2 operand"):
+        with _raises(AssemblerError, match="expects 2 operand"):
             encode_instruction("MOV", ("A",), {}, 0)
 
 
@@ -360,12 +365,12 @@ class TestEncodeMvi:
 
     def test_mvi_out_of_range_raises(self) -> None:
         """MVI with immediate > 255 raises AssemblerError."""
-        with pytest.raises(AssemblerError, match="out of range"):
+        with _raises(AssemblerError, match="out of range"):
             encode_instruction("MVI", ("B", "256"), {}, 0)
 
     def test_mvi_undefined_hi_sym_raises(self) -> None:
         """hi(undefined_sym) raises AssemblerError."""
-        with pytest.raises(AssemblerError, match="Undefined label"):
+        with _raises(AssemblerError, match="Undefined label"):
             encode_instruction("MVI", ("H", "hi(no_such_label)"), {}, 0)
 
 
@@ -470,7 +475,7 @@ class TestEncodeAluImm:
 
     def test_adi_out_of_range_raises(self) -> None:
         """ADI 256 raises AssemblerError."""
-        with pytest.raises(AssemblerError, match="out of range"):
+        with _raises(AssemblerError, match="out of range"):
             encode_instruction("ADI", ("256",), {}, 0)
 
 
@@ -561,12 +566,12 @@ class TestEncodeJumpCall:
 
     def test_jmp_undefined_label_raises(self) -> None:
         """JMP to an undefined label raises AssemblerError."""
-        with pytest.raises(AssemblerError, match="Undefined label"):
+        with _raises(AssemblerError, match="Undefined label"):
             encode_instruction("JMP", ("no_such_label",), {}, 0)
 
     def test_jmp_out_of_range_raises(self) -> None:
         """JMP to an address > 0x3FFF raises AssemblerError."""
-        with pytest.raises(AssemblerError, match="out of range"):
+        with _raises(AssemblerError, match="out of range"):
             encode_instruction("JMP", ("0x4000",), {}, 0)
 
     def test_cal_label_reference(self) -> None:
@@ -599,7 +604,7 @@ class TestEncodeInOut:
 
     def test_in_port_out_of_range_raises(self) -> None:
         """IN 8 raises AssemblerError (max port is 7)."""
-        with pytest.raises(AssemblerError, match="out of range"):
+        with _raises(AssemblerError, match="out of range"):
             encode_instruction("IN", ("8",), {}, 0)
 
     def test_out_port_0(self) -> None:
@@ -633,7 +638,7 @@ class TestEncodeInOut:
 
     def test_out_port_out_of_range_raises(self) -> None:
         """OUT 24 raises AssemblerError (max port is 23)."""
-        with pytest.raises(AssemblerError, match="out of range"):
+        with _raises(AssemblerError, match="out of range"):
             encode_instruction("OUT", ("24",), {}, 0)
 
 
@@ -674,7 +679,7 @@ class TestEncodeInrDcrRst:
 
     def test_rst_out_of_range_raises(self) -> None:
         """RST 8 raises AssemblerError."""
-        with pytest.raises(AssemblerError, match="out of range"):
+        with _raises(AssemblerError, match="out of range"):
             encode_instruction("RST", ("8",), {}, 0)
 
 
@@ -683,7 +688,7 @@ class TestEncodeUnknownMnemonic:
 
     def test_unknown_mnemonic(self) -> None:
         """Unknown mnemonic raises AssemblerError."""
-        with pytest.raises(AssemblerError, match="Unknown mnemonic"):
+        with _raises(AssemblerError, match="Unknown mnemonic"):
             encode_instruction("BOGUS", (), {}, 0)
 
 
@@ -969,12 +974,12 @@ class TestOrgDirective:
 
     def test_org_overflow_raises(self) -> None:
         """ORG with address > 0x3FFF raises AssemblerError."""
-        with pytest.raises(AssemblerError, match="exceeds Intel 8008"):
+        with _raises(AssemblerError, match="exceeds Intel 8008"):
             assemble("    ORG 0x4000\n    HLT")
 
     def test_org_missing_operand_raises(self) -> None:
         """ORG with no operand raises AssemblerError."""
-        with pytest.raises(AssemblerError, match="ORG requires"):
+        with _raises(AssemblerError, match="ORG requires"):
             assemble("    ORG\n    HLT")
 
 
@@ -983,22 +988,22 @@ class TestErrorCases:
 
     def test_undefined_label_raises(self) -> None:
         """JMP to undefined label raises AssemblerError."""
-        with pytest.raises(AssemblerError, match="Undefined label"):
+        with _raises(AssemblerError, match="Undefined label"):
             assemble("    JMP  no_such_label")
 
     def test_unknown_mnemonic_raises(self) -> None:
         """Unknown mnemonic raises AssemblerError."""
-        with pytest.raises(AssemblerError, match="Unknown mnemonic"):
+        with _raises(AssemblerError, match="Unknown mnemonic"):
             assemble("    BOGUS  B, 42")
 
     def test_immediate_out_of_range_raises(self) -> None:
         """MVI with immediate > 255 raises AssemblerError."""
-        with pytest.raises(AssemblerError, match="out of range"):
+        with _raises(AssemblerError, match="out of range"):
             assemble("    MVI  B, 300")
 
     def test_invalid_org_literal_raises(self) -> None:
         """ORG with non-numeric operand raises AssemblerError."""
-        with pytest.raises(AssemblerError, match="Invalid address literal"):
+        with _raises(AssemblerError, match="Invalid address literal"):
             assemble("    ORG notanumber")
 
 
@@ -1019,7 +1024,7 @@ class TestAssemblerClass:
         # First call defines 'x'
         asm.assemble("    ORG 0x0000\nx:\n    HLT")
         # Second call should not know about 'x'
-        with pytest.raises(AssemblerError, match="Undefined label"):
+        with _raises(AssemblerError, match="Undefined label"):
             asm.assemble("    JMP  x")
 
 
@@ -1030,3 +1035,62 @@ class TestConvenienceFunction:
         """Module-level assemble() delegates to Intel8008Assembler."""
         binary = assemble("    HLT")
         assert binary == bytes([0xFF])
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    """Assert that the block raises ``exc_type`` (optionally matching regex)."""
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all intel-8008-assembler tests into a deterministic Suite."""
+    suite = Suite()
+    for attr_name, obj in list(globals().items()):
+        if (
+            attr_name.startswith("Test")
+            and isinstance(obj, type)
+            and obj.__module__ == __name__
+        ):
+            for name, member in obj.__dict__.items():
+                if name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, method_name: str = name) -> None:
+                        getattr(cls(), method_name)()
+
+                    suite.add(f"{__name__}/{obj.__name__}.{name}", _wrap(_call))
+        elif (
+            attr_name.startswith("test_")
+            and callable(obj)
+            and getattr(obj, "__module__", None) == __name__
+        ):
+            suite.add(f"{__name__}/{attr_name}", _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

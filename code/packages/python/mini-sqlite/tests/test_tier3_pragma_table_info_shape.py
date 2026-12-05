@@ -97,13 +97,12 @@ class TestEnforcementUnchanged:
         # TEXT PRIMARY KEY: PK still implies NOT NULL at runtime,
         # so INSERT VALUES (NULL) is rejected (the rowid auto-assign
         # path only fires for INTEGER PRIMARY KEY).
-        import pytest
-
+        from _harness import raises
         from mini_sqlite import errors as mini_errors
 
         mini = mini_sqlite.connect(":memory:")
         mini.execute("CREATE TABLE t (id TEXT PRIMARY KEY, v TEXT)")
-        with pytest.raises(mini_errors.IntegrityError):
+        with raises(mini_errors.IntegrityError):
             mini.execute("INSERT INTO t VALUES (NULL, 'x')")
 
     def test_ipk_auto_assigns_unchanged(self) -> None:

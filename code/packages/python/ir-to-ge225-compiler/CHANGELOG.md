@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`).
+
 ## 0.3.0 — 2026-04-27
 
 ### Added — LANG20: `GE225CodeGenerator` — `CodeGenerator[IrProgram, CompileResult]` adapter

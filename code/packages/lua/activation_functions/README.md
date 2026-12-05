@@ -61,7 +61,7 @@ luarocks make --local coding-adventures-activation-functions-0.1.0-1.rockspec
 ## Running Tests
 
 ```bash
-cd tests && busted . --verbose --pattern=test_
+cd tests && LUA_PATH="../src/?.lua;../src/?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;;" lua test_activation_functions.lua
 ```
 
 ## Dependencies

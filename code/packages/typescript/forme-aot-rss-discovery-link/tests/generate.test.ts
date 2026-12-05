@@ -2,7 +2,7 @@
  * generate.test.ts — end-to-end generateFeedDiscoveryLinks.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { generateFeedDiscoveryLinks } from "../src/index.js";
 
 describe("generateFeedDiscoveryLinks — single link", () => {
@@ -187,15 +187,12 @@ describe("generateFeedDiscoveryLinks — input shape validation", () => {
   });
 
   it("error message identifies bad input index", () => {
-    try {
+    expect(() =>
       generateFeedDiscoveryLinks([
         { href: "/good.xml" },
         { href: "javascript:bad" },
-      ]);
-      expect.fail("expected throw");
-    } catch (e) {
-      expect((e as Error).message).toMatch(/http\(s\)/);
-    }
+      ]),
+    ).toThrow(/http\(s\)/);
   });
 });
 

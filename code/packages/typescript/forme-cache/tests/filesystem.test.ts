@@ -5,11 +5,25 @@
  * don't interfere with each other or with concurrent CI runs.
  */
 
-import { afterEach, beforeEach, describe, it, expect } from "vitest";
+import { afterEach, beforeEach, describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { filesystemCache, makeEntry } from "../src/index.js";
+
+async function expectRejects(promise: Promise<unknown>, pattern: RegExp): Promise<void> {
+  let caught: unknown;
+  let rejected = false;
+  try {
+    await promise;
+  } catch (err) {
+    rejected = true;
+    caught = err;
+  }
+  expect(rejected).toBe(true);
+  const msg = caught instanceof Error ? caught.message : String(caught);
+  expect(pattern.test(msg)).toBe(true);
+}
 
 let root: string;
 
@@ -59,7 +73,7 @@ describe("filesystemCache — get/put", () => {
 
   it("rejects keys shorter than 2 chars", async () => {
     const c = filesystemCache(root);
-    await expect(c.put("a", makeEntry(new Uint8Array([1])))).rejects.toThrow(/too short/);
+    await expectRejects(c.put("a", makeEntry(new Uint8Array([1]))), /too short/);
   });
 
   it("shards by first 2 chars of the key", async () => {
@@ -102,7 +116,7 @@ describe("filesystemCache — invalidate", () => {
 
   it("is a no-op for absent keys", async () => {
     const c = filesystemCache(root);
-    await expect(c.invalidate("aabbcc")).resolves.toBeUndefined();
+    expect(await c.invalidate("aabbcc")).toBeUndefined();
   });
 });
 
@@ -131,7 +145,7 @@ describe("filesystemCache — invalidatePrefix", () => {
   it("invalidatePrefix is a no-op when root doesn't exist yet", async () => {
     const c = filesystemCache(root);
     await rm(root, { recursive: true, force: true });
-    await expect(c.invalidatePrefix?.("aa")).resolves.toBeUndefined();
+    expect(await c.invalidatePrefix?.("aa")).toBeUndefined();
   });
 });
 
@@ -165,7 +179,7 @@ describe("filesystemCache — dispose", () => {
   it("makes subsequent operations throw", async () => {
     const c = filesystemCache(root);
     await c.dispose();
-    await expect(c.get("aabbcc")).rejects.toThrow(/disposed/);
-    await expect(c.put("aabbcc", makeEntry(new Uint8Array([1])))).rejects.toThrow(/disposed/);
+    await expectRejects(c.get("aabbcc"), /disposed/);
+    await expectRejects(c.put("aabbcc", makeEntry(new Uint8Array([1]))), /disposed/);
   });
 });

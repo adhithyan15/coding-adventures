@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`) and invoke `ca-capability-analyzer` directly via `PYTHONPATH`.
+
 ## 0.12.0
 
 - Add the bounded HTML 2.0 decimal-reference text decoder with RFC 1866

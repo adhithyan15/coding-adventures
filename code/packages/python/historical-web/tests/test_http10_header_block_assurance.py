@@ -6,7 +6,7 @@ import json
 from itertools import product
 from pathlib import Path
 
-import pytest
+from _harness import raises
 from coding_adventures_test_bootstrap import (
     FuzzOptions,
     PbtOptions,
@@ -127,10 +127,10 @@ def test_shared_vectors_replay_order_duplicates_and_exact_values() -> None:
     for row in _FIXTURE["negative"]:
         wire = bytes.fromhex(row["wire_hex"])
         assert _model_block(wire) is None, row["id"]
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             parse_http10_header_block(wire)
     for value in _FIXTURE["type_errors"]:
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             parse_http10_header_block(value)  # type: ignore[arg-type]
 
 
@@ -158,7 +158,7 @@ def test_parser_requires_exact_builtin_bytes() -> None:
         _BytesSubclass(b"\r\n"),
         Spoofed(),
     ):
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             parse_http10_header_block(wire)  # type: ignore[arg-type]
 
 
@@ -167,7 +167,7 @@ def test_empty_block_and_atomic_late_failure() -> None:
     partial = b"A:x\r\nB:y\r\n"
     malformed = partial + b"bad line\r\n\r\n"
     assert _model_block(malformed) is None
-    with pytest.raises(ValueError):
+    with raises(ValueError):
         parse_http10_header_block(malformed)
 
 

@@ -16,5 +16,6 @@ second implementation for backend validation work.
 
 ```bash
 npm install
-npx vitest run --coverage
+npm run build
+npm test
 ```

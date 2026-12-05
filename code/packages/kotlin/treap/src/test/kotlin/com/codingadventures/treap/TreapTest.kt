@@ -1,13 +1,13 @@
 package com.codingadventures.treap
 
-import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertThrows
-import kotlin.random.Random
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
+import com.codingadventures.testbootstrapkt.l0.BootstrapAssertionError
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
+import com.codingadventures.testbootstrapkt.l0.expectThrown
+import kotlin.math.abs
+import kotlin.system.exitProcess
 
 /**
  * Comprehensive tests for Kotlin Treap (DT10).
@@ -15,70 +15,83 @@ import kotlin.test.assertTrue
  * Every structural test calls isValidTreap() to verify both BST and heap
  * properties hold throughout the treap's lifecycle.
  */
-class TreapTest {
+fun main(args: Array<String>) {
+    val suite = Suite()
+    registerTreapTests(suite)
+    exitProcess(L0Runner.runMain(suite, args))
+}
 
-    // ─── Helpers ────────────────────────────────────────────────────────────
+private fun check(condition: Boolean, message: String) {
+    if (!condition) throw BootstrapAssertionError(message)
+}
 
-    private fun buildTree(seed: Long = 42L, vararg keys: Int): Treap =
-        keys.fold(Treap.withSeed(seed)) { t, k -> t.insert(k) }
+private fun assertClose(expected: Double, actual: Double, tol: Double, message: String = "") {
+    if (expected.isNaN() || actual.isNaN() || abs(expected - actual) > tol) {
+        val prefix = if (message.isNotEmpty()) "$message: " else ""
+        throw BootstrapAssertionError("${prefix}expected $actual to be within $tol of $expected")
+    }
+}
 
+private fun buildTree(seed: Long = 42L, vararg keys: Int): Treap =
+    keys.fold(Treap.withSeed(seed)) { t, k -> t.insert(k) }
+
+internal fun registerTreapTests(suite: Suite) {
     // ─── Empty treap ──────────────────────────────────────────────────────────
 
-    @Test
-    fun emptyTreap_isValid() {
+    suite.add("treap/empty_treap_is_valid") {
         val t = Treap.withSeed(1L)
-        assertTrue(t.isValidTreap())
-        assertTrue(t.isEmpty)
-        assertEquals(0, t.size)
-        assertEquals(0, t.height)
+        expect(t.isValidTreap()).toBeTrue()
+        expect(t.isEmpty).toBeTrue()
+        expect(t.size).toBe(0)
+        expect(t.height).toBe(0)
+        Verdict.PASS
     }
 
-    @Test
-    fun emptyTreap_containsReturnsFalse() {
-        assertFalse(Treap.withSeed(1L).contains(42))
+    suite.add("treap/empty_treap_contains_returns_false") {
+        expect(Treap.withSeed(1L).contains(42)).toBeFalse()
+        Verdict.PASS
     }
 
-    @Test
-    fun emptyTreap_minMaxNull() {
-        assertNull(Treap.withSeed(1L).min)
-        assertNull(Treap.withSeed(1L).max)
+    suite.add("treap/empty_treap_min_max_null") {
+        expect(Treap.withSeed(1L).min).toBeNull()
+        expect(Treap.withSeed(1L).max).toBeNull()
+        Verdict.PASS
     }
 
-    @Test
-    fun emptyTreap_kthSmallestThrows() {
-        assertThrows<IllegalArgumentException> { Treap.withSeed(1L).kthSmallest(1) }
+    suite.add("treap/empty_treap_kth_smallest_throws") {
+        expectThrown { Treap.withSeed(1L).kthSmallest(1) }.toThrow<IllegalArgumentException>()
+        Verdict.PASS
     }
 
     // ─── Single element ──────────────────────────────────────────────────────
 
-    @Test
-    fun singleInsert_valid() {
+    suite.add("treap/single_insert_valid") {
         val t = buildTree(42L, 10)
-        assertTrue(t.isValidTreap())
-        assertEquals(1, t.size)
-        assertNotNull(t.root)
-        assertEquals(10, t.root!!.key)
+        expect(t.isValidTreap()).toBeTrue()
+        expect(t.size).toBe(1)
+        expect(t.root).toBeNotNull()
+        expect(t.root!!.key).toBe(10)
+        Verdict.PASS
     }
 
-    @Test
-    fun singleInsert_containsValue() {
+    suite.add("treap/single_insert_contains_value") {
         val t = buildTree(42L, 42)
-        assertTrue(t.contains(42))
-        assertFalse(t.contains(41))
-        assertFalse(t.contains(43))
+        expect(t.contains(42)).toBeTrue()
+        expect(t.contains(41)).toBeFalse()
+        expect(t.contains(43)).toBeFalse()
+        Verdict.PASS
     }
 
-    @Test
-    fun singleInsert_minMaxEqual() {
+    suite.add("treap/single_insert_min_max_equal") {
         val t = buildTree(42L, 7)
-        assertEquals(7, t.min)
-        assertEquals(7, t.max)
+        expect(t.min).toBe(7)
+        expect(t.max).toBe(7)
+        Verdict.PASS
     }
 
     // ─── Deterministic priorities ─────────────────────────────────────────────
 
-    @Test
-    fun insertWithPriority_heapPropertyHolds() {
+    suite.add("treap/insert_with_priority_heap_property_holds") {
         val t = Treap.withSeed(0L)
             .insertWithPriority(5, 0.91)
             .insertWithPriority(3, 0.53)
@@ -86,14 +99,14 @@ class TreapTest {
             .insertWithPriority(1, 0.22)
             .insertWithPriority(4, 0.68)
 
-        assertTrue(t.isValidTreap())
+        expect(t.isValidTreap()).toBeTrue()
         // Root must be 5 (highest priority 0.91)
-        assertEquals(5, t.root!!.key)
-        assertEquals(0.91, t.root!!.priority, 1e-10)
+        expect(t.root!!.key).toBe(5)
+        assertClose(0.91, t.root!!.priority, 1e-10)
+        Verdict.PASS
     }
 
-    @Test
-    fun insertWithPriority_sortedOrder() {
+    suite.add("treap/insert_with_priority_sorted_order") {
         val t = Treap.withSeed(0L)
             .insertWithPriority(5, 0.91)
             .insertWithPriority(3, 0.53)
@@ -101,323 +114,323 @@ class TreapTest {
             .insertWithPriority(1, 0.22)
             .insertWithPriority(4, 0.68)
 
-        assertEquals(listOf(1, 3, 4, 5, 7), t.toSortedList())
+        expect(t.toSortedList()).toEqual(listOf(1, 3, 4, 5, 7))
+        Verdict.PASS
     }
 
     // ─── Multiple inserts — invariants ───────────────────────────────────────
 
-    @Test
-    fun insertAscending_alwaysValid() {
+    suite.add("treap/insert_ascending_always_valid") {
         var t = Treap.withSeed(42L)
         for (i in 1..20) {
             t = t.insert(i)
-            assertTrue(t.isValidTreap(), "invariant failed after inserting $i")
+            check(t.isValidTreap(), "invariant failed after inserting $i")
         }
-        assertEquals(20, t.size)
+        expect(t.size).toBe(20)
+        Verdict.PASS
     }
 
-    @Test
-    fun insertDescending_alwaysValid() {
+    suite.add("treap/insert_descending_always_valid") {
         var t = Treap.withSeed(42L)
         for (i in 20 downTo 1) {
             t = t.insert(i)
-            assertTrue(t.isValidTreap(), "invariant failed after inserting $i")
+            check(t.isValidTreap(), "invariant failed after inserting $i")
         }
-        assertEquals(20, t.size)
+        expect(t.size).toBe(20)
+        Verdict.PASS
     }
 
-    @Test
-    fun insertMixed_alwaysValid() {
+    suite.add("treap/insert_mixed_always_valid") {
         val values = intArrayOf(10, 5, 15, 3, 7, 12, 20, 1, 6, 9, 14, 18)
         var t = Treap.withSeed(7L)
         for (v in values) {
             t = t.insert(v)
-            assertTrue(t.isValidTreap(), "invariant failed after inserting $v")
+            check(t.isValidTreap(), "invariant failed after inserting $v")
         }
+        Verdict.PASS
     }
 
     // ─── Duplicate handling ──────────────────────────────────────────────────
 
-    @Test
-    fun insertDuplicate_sizeUnchanged() {
+    suite.add("treap/insert_duplicate_size_unchanged") {
         val t = buildTree(42L, 5, 5, 5)
-        assertTrue(t.isValidTreap())
-        assertEquals(1, t.size)
-        assertTrue(t.contains(5))
+        expect(t.isValidTreap()).toBeTrue()
+        expect(t.size).toBe(1)
+        expect(t.contains(5)).toBeTrue()
+        Verdict.PASS
     }
 
-    @Test
-    fun insertDuplicate_multipleExisting() {
+    suite.add("treap/insert_duplicate_multiple_existing") {
         val t = buildTree(42L, 1, 2, 3, 2, 1)
-        assertTrue(t.isValidTreap())
-        assertEquals(3, t.size)
+        expect(t.isValidTreap()).toBeTrue()
+        expect(t.size).toBe(3)
+        Verdict.PASS
     }
 
     // ─── Height ──────────────────────────────────────────────────────────────
 
-    @Test
-    fun height_roughlyLogarithmic_100elements() {
+    suite.add("treap/height_roughly_logarithmic_100_elements") {
         var t = Treap.withSeed(99L)
         for (i in 1..100) t = t.insert(i)
-        assertTrue(t.isValidTreap())
-        assertTrue(t.height < 40, "height=${t.height} suspiciously large")
+        expect(t.isValidTreap()).toBeTrue()
+        check(t.height < 40, "height=${t.height} suspiciously large")
+        Verdict.PASS
     }
 
     // ─── Contains ────────────────────────────────────────────────────────────
 
-    @Test
-    fun contains_presentAndAbsent() {
+    suite.add("treap/contains_present_and_absent") {
         val t = buildTree(42L, 10, 5, 15, 3, 7, 12, 20)
-        assertTrue(t.contains(10))
-        assertTrue(t.contains(5))
-        assertTrue(t.contains(20))
-        assertFalse(t.contains(1))
-        assertFalse(t.contains(11))
-        assertFalse(t.contains(100))
+        expect(t.contains(10)).toBeTrue()
+        expect(t.contains(5)).toBeTrue()
+        expect(t.contains(20)).toBeTrue()
+        expect(t.contains(1)).toBeFalse()
+        expect(t.contains(11)).toBeFalse()
+        expect(t.contains(100)).toBeFalse()
+        Verdict.PASS
     }
 
     // ─── Min / Max ───────────────────────────────────────────────────────────
 
-    @Test
-    fun minMax_correct() {
+    suite.add("treap/min_max_correct") {
         val t = buildTree(42L, 5, 3, 8, 1, 9, 4)
-        assertEquals(1, t.min)
-        assertEquals(9, t.max)
+        expect(t.min).toBe(1)
+        expect(t.max).toBe(9)
+        Verdict.PASS
     }
 
     // ─── Predecessor / Successor ─────────────────────────────────────────────
 
-    @Test
-    fun predecessor_typical() {
+    suite.add("treap/predecessor_typical") {
         val t = buildTree(42L, 10, 5, 15, 3, 7, 12, 20)
-        assertEquals(10, t.predecessor(12))
-        assertEquals(7,  t.predecessor(10))
-        assertEquals(5,  t.predecessor(7))
+        expect(t.predecessor(12)).toBe(10)
+        expect(t.predecessor(10)).toBe(7)
+        expect(t.predecessor(7)).toBe(5)
+        Verdict.PASS
     }
 
-    @Test
-    fun predecessor_minimum_null() {
+    suite.add("treap/predecessor_minimum_null") {
         val t = buildTree(42L, 10, 5, 15)
-        assertNull(t.predecessor(5))
+        expect(t.predecessor(5)).toBeNull()
+        Verdict.PASS
     }
 
-    @Test
-    fun successor_typical() {
+    suite.add("treap/successor_typical") {
         val t = buildTree(42L, 10, 5, 15, 3, 7, 12, 20)
-        assertEquals(12, t.successor(10))
-        assertEquals(10, t.successor(7))
-        assertEquals(15, t.successor(12))
+        expect(t.successor(10)).toBe(12)
+        expect(t.successor(7)).toBe(10)
+        expect(t.successor(12)).toBe(15)
+        Verdict.PASS
     }
 
-    @Test
-    fun successor_maximum_null() {
+    suite.add("treap/successor_maximum_null") {
         val t = buildTree(42L, 10, 5, 15)
-        assertNull(t.successor(15))
+        expect(t.successor(15)).toBeNull()
+        Verdict.PASS
     }
 
     // ─── kthSmallest ─────────────────────────────────────────────────────────
 
-    @Test
-    fun kthSmallest_correct() {
+    suite.add("treap/kth_smallest_correct") {
         val t = buildTree(42L, 5, 3, 8, 1, 9, 4)
-        assertEquals(1, t.kthSmallest(1))
-        assertEquals(3, t.kthSmallest(2))
-        assertEquals(4, t.kthSmallest(3))
-        assertEquals(5, t.kthSmallest(4))
-        assertEquals(8, t.kthSmallest(5))
-        assertEquals(9, t.kthSmallest(6))
+        expect(t.kthSmallest(1)).toBe(1)
+        expect(t.kthSmallest(2)).toBe(3)
+        expect(t.kthSmallest(3)).toBe(4)
+        expect(t.kthSmallest(4)).toBe(5)
+        expect(t.kthSmallest(5)).toBe(8)
+        expect(t.kthSmallest(6)).toBe(9)
+        Verdict.PASS
     }
 
-    @Test
-    fun kthSmallest_outOfRange_throws() {
+    suite.add("treap/kth_smallest_out_of_range_throws") {
         val t = buildTree(42L, 1, 2, 3)
-        assertThrows<IllegalArgumentException> { t.kthSmallest(0) }
-        assertThrows<IllegalArgumentException> { t.kthSmallest(4) }
+        expectThrown { t.kthSmallest(0) }.toThrow<IllegalArgumentException>()
+        expectThrown { t.kthSmallest(4) }.toThrow<IllegalArgumentException>()
+        Verdict.PASS
     }
 
     // ─── toSortedList ────────────────────────────────────────────────────────
 
-    @Test
-    fun toSortedList_empty() {
-        assertTrue(Treap.withSeed(0L).toSortedList().isEmpty())
+    suite.add("treap/to_sorted_list_empty") {
+        expect(Treap.withSeed(0L).toSortedList().isEmpty()).toBeTrue()
+        Verdict.PASS
     }
 
-    @Test
-    fun toSortedList_alwaysSorted() {
+    suite.add("treap/to_sorted_list_always_sorted") {
         val t = buildTree(42L, 7, 2, 11, 5, 3, 9, 1, 8)
-        assertEquals(listOf(1, 2, 3, 5, 7, 8, 9, 11), t.toSortedList())
+        expect(t.toSortedList()).toEqual(listOf(1, 2, 3, 5, 7, 8, 9, 11))
+        Verdict.PASS
     }
 
     // ─── Split ───────────────────────────────────────────────────────────────
 
-    @Test
-    fun split_correctPartition() {
+    suite.add("treap/split_correct_partition") {
         val t = buildTree(42L, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
         val (left, right) = t.split(5)
-        for (k in left.toSortedList()) assertTrue(k <= 5, "left has key $k > 5")
-        for (k in right.toSortedList()) assertTrue(k > 5, "right has key $k <= 5")
-        assertEquals(5, left.size)
-        assertEquals(5, right.size)
+        for (k in left.toSortedList()) check(k <= 5, "left has key $k > 5")
+        for (k in right.toSortedList()) check(k > 5, "right has key $k <= 5")
+        expect(left.size).toBe(5)
+        expect(right.size).toBe(5)
+        Verdict.PASS
     }
 
-    @Test
-    fun split_atMin_leftEmpty() {
+    suite.add("treap/split_at_min_left_empty") {
         val t = buildTree(42L, 3, 5, 7)
         val (left, right) = t.split(2)
-        assertNull(left.root)
-        assertNotNull(right.root)
+        expect(left.root).toBeNull()
+        expect(right.root).toBeNotNull()
+        Verdict.PASS
     }
 
-    @Test
-    fun split_atMax_rightEmpty() {
+    suite.add("treap/split_at_max_right_empty") {
         val t = buildTree(42L, 3, 5, 7)
         val (left, right) = t.split(7)
-        assertNotNull(left.root)
-        assertNull(right.root)
+        expect(left.root).toBeNotNull()
+        expect(right.root).toBeNull()
+        Verdict.PASS
     }
 
     // ─── mergeTreaps ─────────────────────────────────────────────────────────
 
-    @Test
-    fun mergeTreaps_reconstructsOriginal() {
+    suite.add("treap/merge_treaps_reconstructs_original") {
         val original = buildTree(42L, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
         val (left, right) = original.split(5)
         val merged = mergeTreaps(left, right)
-        assertTrue(merged.isValidTreap())
-        assertEquals(10, merged.size)
-        assertEquals((1..10).toList(), merged.toSortedList())
+        expect(merged.isValidTreap()).toBeTrue()
+        expect(merged.size).toBe(10)
+        expect(merged.toSortedList()).toEqual((1..10).toList())
+        Verdict.PASS
     }
 
-    @Test
-    fun mergeTreaps_withEmptyLeft() {
-        val left  = Treap.withSeed(1L)
+    suite.add("treap/merge_treaps_with_empty_left") {
+        val left = Treap.withSeed(1L)
         val right = buildTree(42L, 1, 2, 3)
         val merged = mergeTreaps(left, right)
-        assertTrue(merged.isValidTreap())
-        assertEquals(3, merged.size)
+        expect(merged.isValidTreap()).toBeTrue()
+        expect(merged.size).toBe(3)
+        Verdict.PASS
     }
 
-    @Test
-    fun mergeTreaps_withEmptyRight() {
-        val left  = buildTree(42L, 1, 2, 3)
+    suite.add("treap/merge_treaps_with_empty_right") {
+        val left = buildTree(42L, 1, 2, 3)
         val right = Treap.withSeed(1L)
         val merged = mergeTreaps(left, right)
-        assertTrue(merged.isValidTreap())
-        assertEquals(3, merged.size)
+        expect(merged.isValidTreap()).toBeTrue()
+        expect(merged.size).toBe(3)
+        Verdict.PASS
     }
 
     // ─── Delete ──────────────────────────────────────────────────────────────
 
-    @Test
-    fun delete_absentKey_unchanged() {
+    suite.add("treap/delete_absent_key_unchanged") {
         val t = buildTree(42L, 5, 3, 7)
         val t2 = t.delete(99)
-        assertTrue(t2.isValidTreap())
-        assertEquals(3, t2.size)
+        expect(t2.isValidTreap()).toBeTrue()
+        expect(t2.size).toBe(3)
+        Verdict.PASS
     }
 
-    @Test
-    fun delete_singleElement_becomesEmpty() {
+    suite.add("treap/delete_single_element_becomes_empty") {
         val t = buildTree(42L, 42).delete(42)
-        assertTrue(t.isValidTreap())
-        assertTrue(t.isEmpty)
+        expect(t.isValidTreap()).toBeTrue()
+        expect(t.isEmpty).toBeTrue()
+        Verdict.PASS
     }
 
-    @Test
-    fun delete_leafKey() {
+    suite.add("treap/delete_leaf_key") {
         val t = buildTree(42L, 5, 3, 7).delete(3)
-        assertTrue(t.isValidTreap())
-        assertEquals(2, t.size)
-        assertFalse(t.contains(3))
-        assertTrue(t.contains(5))
-        assertTrue(t.contains(7))
+        expect(t.isValidTreap()).toBeTrue()
+        expect(t.size).toBe(2)
+        expect(t.contains(3)).toBeFalse()
+        expect(t.contains(5)).toBeTrue()
+        expect(t.contains(7)).toBeTrue()
+        Verdict.PASS
     }
 
-    @Test
-    fun delete_rootKey() {
+    suite.add("treap/delete_root_key") {
         val t = Treap.withSeed(0L)
             .insertWithPriority(5, 0.9)
             .insertWithPriority(3, 0.5)
             .insertWithPriority(7, 0.6)
         val t2 = t.delete(5)
-        assertTrue(t2.isValidTreap())
-        assertEquals(2, t2.size)
-        assertFalse(t2.contains(5))
+        expect(t2.isValidTreap()).toBeTrue()
+        expect(t2.size).toBe(2)
+        expect(t2.contains(5)).toBeFalse()
+        Verdict.PASS
     }
 
-    @Test
-    fun delete_allElements_preservesInvariant() {
+    suite.add("treap/delete_all_elements_preserves_invariant") {
         val values = intArrayOf(10, 5, 15, 3, 7, 12, 20)
         var t = buildTree(42L, *values)
         for (v in values) {
             t = t.delete(v)
-            assertTrue(t.isValidTreap(), "invariant failed after deleting $v")
+            check(t.isValidTreap(), "invariant failed after deleting $v")
         }
-        assertTrue(t.isEmpty)
+        expect(t.isEmpty).toBeTrue()
+        Verdict.PASS
     }
 
-    @Test
-    fun delete_minElement_repeatedly() {
+    suite.add("treap/delete_min_element_repeatedly") {
         var t = buildTree(42L, 1, 2, 3, 4, 5)
         for (i in 1..5) {
             t = t.delete(i)
-            assertTrue(t.isValidTreap(), "invariant failed after deleting $i")
-            assertFalse(t.contains(i))
+            check(t.isValidTreap(), "invariant failed after deleting $i")
+            expect(t.contains(i)).toBeFalse()
         }
+        Verdict.PASS
     }
 
-    @Test
-    fun delete_maxElement_repeatedly() {
+    suite.add("treap/delete_max_element_repeatedly") {
         var t = buildTree(42L, 1, 2, 3, 4, 5)
         for (i in 5 downTo 1) {
             t = t.delete(i)
-            assertTrue(t.isValidTreap(), "invariant failed after deleting $i")
-            assertFalse(t.contains(i))
+            check(t.isValidTreap(), "invariant failed after deleting $i")
+            expect(t.contains(i)).toBeFalse()
         }
+        Verdict.PASS
     }
 
     // ─── Round-trip ──────────────────────────────────────────────────────────
 
-    @Test
-    fun insertThenDelete_roundTrip() {
+    suite.add("treap/insert_then_delete_round_trip") {
         val values = intArrayOf(50, 25, 75, 10, 30, 60, 90, 5, 15, 27, 35)
         var t = buildTree(42L, *values)
-        values.forEach { assertTrue(t.contains(it)) }
+        values.forEach { expect(t.contains(it)).toBeTrue() }
         for (i in values.indices.reversed()) {
             t = t.delete(values[i])
-            assertTrue(t.isValidTreap())
+            expect(t.isValidTreap()).toBeTrue()
         }
-        assertTrue(t.isEmpty)
+        expect(t.isEmpty).toBeTrue()
+        Verdict.PASS
     }
 
     // ─── Immutability ────────────────────────────────────────────────────────
 
-    @Test
-    fun immutability_oldTreapUnchanged() {
+    suite.add("treap/immutability_old_treap_unchanged") {
         val original = buildTree(42L, 5, 3, 7)
         val modified = original.insert(1).insert(9)
-        assertEquals(3, original.size)
-        assertFalse(original.contains(1))
-        assertFalse(original.contains(9))
-        assertEquals(5, modified.size)
-        assertTrue(modified.isValidTreap())
+        expect(original.size).toBe(3)
+        expect(original.contains(1)).toBeFalse()
+        expect(original.contains(9)).toBeFalse()
+        expect(modified.size).toBe(5)
+        expect(modified.isValidTreap()).toBeTrue()
+        Verdict.PASS
     }
 
     // ─── Random stress ───────────────────────────────────────────────────────
 
-    @Test
-    fun randomInserts_alwaysValid() {
+    suite.add("treap/random_inserts_always_valid") {
         val javaRng = java.util.Random(42L)
         var t = Treap.withSeed(99L)
         repeat(200) { i ->
             val v = javaRng.nextInt(100)
             t = t.insert(v)
-            assertTrue(t.isValidTreap(), "invariant failed on insert $i (v=$v)")
+            check(t.isValidTreap(), "invariant failed on insert $i (v=$v)")
         }
+        Verdict.PASS
     }
 
-    @Test
-    fun randomDeletesAfterInserts_alwaysValid() {
+    suite.add("treap/random_deletes_after_inserts_always_valid") {
         val javaRng = java.util.Random(7L)
         val inserted = mutableListOf<Int>()
         var t = Treap.withSeed(55L)
@@ -427,13 +440,14 @@ class TreapTest {
             t = t.insert(v)
             if (!inserted.contains(v)) inserted.add(v)
         }
-        assertTrue(t.isValidTreap())
+        expect(t.isValidTreap()).toBeTrue()
 
         inserted.shuffle(javaRng)
         for (v in inserted) {
             t = t.delete(v)
-            assertTrue(t.isValidTreap(), "invariant failed after deleting $v")
+            check(t.isValidTreap(), "invariant failed after deleting $v")
         }
-        assertTrue(t.isEmpty)
+        expect(t.isEmpty).toBeTrue()
+        Verdict.PASS
     }
 }

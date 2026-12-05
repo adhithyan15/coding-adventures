@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { BindingError, UsageError } from "../src/errors.ts";
 import {
   ENV_FAULT,
@@ -13,7 +13,7 @@ import {
   type Outcome,
   type Prepared,
 } from "../src/session.ts";
-import { BINDING_TEXT, CORPUS_DIR, REPO_ROOT, collect, miniCorpus, newLibrary, realCorpus } from "./helpers.ts";
+import { BINDING_TEXT, CORPUS_DIR, REPO_ROOT, collect, expectRejects, expectThrows, miniCorpus, newLibrary, realCorpus } from "./helpers.ts";
 
 const corpus = realCorpus();
 
@@ -28,7 +28,7 @@ describe("the whole corpus (572,109 cases)", () => {
     const sink = collect();
     outcome = execute(prepared, sink.emit);
     lines = sink.lines;
-  }, 600_000);
+  }, { timeout: 600_000 });
 
   it("passes everything, with no `not ok` line", () => {
     expect(outcomePassed(outcome)).toBe(true);
@@ -132,7 +132,7 @@ describe("a mini corpus", () => {
     const lib = newLibrary();
     const { root, corpusDir } = miniCorpus();
     const prepared = await prepare({ repoRoot: root, corpusDir, bindingPath: lib.binding, packageDir: lib.packageDir, fault: "invert", filter: "no such id" });
-    expect(() => execute(prepared, () => undefined)).toThrow(UsageError);
+    expectThrows(() => execute(prepared, () => undefined), UsageError);
   });
 });
 
@@ -142,7 +142,7 @@ describe("prepare refuses a binding that does not match the corpus", () => {
     try {
       await prepare({ repoRoot: REPO_ROOT, corpusDir: CORPUS_DIR, bindingPath: lib.binding, packageDir: lib.packageDir });
     } catch (error) {
-      expect(error).toBeInstanceOf(BindingError);
+      expect(error instanceof BindingError).toBe(true);
       if (code) expect((error as BindingError).code).toBe(code);
       return;
     }
@@ -168,13 +168,14 @@ describe("prepare refuses a binding that does not match the corpus", () => {
 
   it("refuses a corpus outside the repository root", async () => {
     const lib = newLibrary();
-    await expect(
+    await expectRejects(
       prepare({ repoRoot: REPO_ROOT, corpusDir: REPO_ROOT, bindingPath: lib.binding, packageDir: lib.packageDir }),
-    ).rejects.toThrow();
+    );
     const { corpusDir } = miniCorpus();
-    await expect(
+    await expectRejects(
       prepare({ repoRoot: REPO_ROOT, corpusDir, bindingPath: lib.binding, packageDir: lib.packageDir }),
-    ).rejects.toThrow(/inside the repository root/);
+      /inside the repository root/,
+    );
   });
 });
 
@@ -187,15 +188,15 @@ describe("fault and filter rules", () => {
     expect(parseFaultSpec("invert")).toEqual(["invert", null]);
     expect(parseFaultSpec("invert:eq")).toEqual(["invert", "eq"]);
     expect(parseFaultSpec("invert:")).toEqual(["invert", null]);
-    expect(() => parseFaultSpec("bogus:eq")).toThrow(UsageError);
-    expect(() => parseFaultSpec("toString")).toThrow(UsageError);
+    expectThrows(() => parseFaultSpec("bogus:eq"), UsageError);
+    expectThrows(() => parseFaultSpec("toString"), UsageError);
   });
 
   it("refuses a filter without a real fault", () => {
-    expect(() => checkFilterRules(undefined, "x")).toThrow(UsageError);
-    expect(() => checkFilterRules("none", "x")).toThrow(UsageError);
-    expect(() => checkFilterRules("", "x")).toThrow(UsageError);
-    expect(() => checkFilterRules(null, "x")).toThrow(UsageError);
+    expectThrows(() => checkFilterRules(undefined, "x"), UsageError);
+    expectThrows(() => checkFilterRules("none", "x"), UsageError);
+    expectThrows(() => checkFilterRules("", "x"), UsageError);
+    expectThrows(() => checkFilterRules(null, "x"), UsageError);
     checkFilterRules("invert", "x");
     checkFilterRules(undefined, undefined);
     checkFilterRules("none", null);

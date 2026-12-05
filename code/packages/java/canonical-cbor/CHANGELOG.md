@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- Migrate test suite from JUnit 5 to `java/test-bootstrap` (`Suite`, `L0Runner`, `Expect`) emitting TAP v14 while preserving the 95% JaCoCo line-coverage gate.
+
 ## 0.1.0 - 2026-08-26
 
 - Add the zero-dependency CBR01 Java value model, checked canonical encoder,

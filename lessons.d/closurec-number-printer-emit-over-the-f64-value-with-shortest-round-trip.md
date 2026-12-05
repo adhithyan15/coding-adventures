@@ -1,3 +1,7 @@
+---
+category: Compiler / VM / language pipeline
+---
+
 # closurec number printer — emit over the f64 VALUE with shortest-round-trip, and don't globally round the integer (it corrupts the scientific form)
 
 When testing variable-length codecs, the round-trip test parameter set MUST include at least one value in each form whose low byte is < 128 (e.g. 256, 300, 515, 768) — otherwise a low-byte-first regression silently passes. Pure round-trip tests on a self-consistent broken codec are blind to byte-order bugs by construction. The integration test that catches it reliably is "≥ 200 KB of repetitive text → ≥ 128 sequences in a single block" — that input distribution naturally produces counts spanning both halves of the 2-byte range.

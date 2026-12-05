@@ -23,9 +23,8 @@ from __future__ import annotations
 import contextlib
 import sqlite3
 
-import pytest
-
 import mini_sqlite
+from _harness import raises
 from mini_sqlite.errors import IntegrityError
 
 
@@ -80,7 +79,7 @@ class TestTableLevelPrimaryKey:
         con = mini_sqlite.connect(":memory:")
         con.execute("CREATE TABLE t (x INT, y TEXT, PRIMARY KEY(x))")
         con.execute("INSERT INTO t VALUES (1, 'a')")
-        with pytest.raises(IntegrityError):
+        with raises(IntegrityError):
             con.execute("INSERT INTO t VALUES (1, 'b')")
 
     def test_single_col_pk_insert_distinct_rows(self) -> None:
@@ -143,7 +142,7 @@ class TestTableLevelUnique:
         con = mini_sqlite.connect(":memory:")
         con.execute("CREATE TABLE t (x INT, y INT, UNIQUE(x))")
         con.execute("INSERT INTO t VALUES (1, 10)")
-        with pytest.raises(IntegrityError):
+        with raises(IntegrityError):
             con.execute("INSERT INTO t VALUES (1, 20)")
 
     def test_two_col_unique_parse(self) -> None:

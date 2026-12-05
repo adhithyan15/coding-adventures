@@ -3,7 +3,7 @@
  * validators + escape helpers.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   escapeHtmlAttr,
   stripAsciiControl,

@@ -9,7 +9,8 @@ edge-case and property tests.
 
 from __future__ import annotations
 
-import pytest
+from _harness import assert_raises, parametrize_cases, register_class_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 
 from coding_adventures_chacha20_poly1305 import (
     _chacha20_block,
@@ -267,12 +268,18 @@ class TestChaCha20Encrypt:
         assert pt == data
 
     def test_invalid_key_length(self) -> None:
-        with pytest.raises(ValueError, match="Key must be 32 bytes"):
-            chacha20_encrypt(b"hello", b"short", CHACHA20_NONCE, 0)
+        assert_raises(
+            ValueError,
+            lambda: chacha20_encrypt(b"hello", b"short", CHACHA20_NONCE, 0),
+            "Key must be 32 bytes",
+        )
 
     def test_invalid_nonce_length(self) -> None:
-        with pytest.raises(ValueError, match="Nonce must be 12 bytes"):
-            chacha20_encrypt(b"hello", CHACHA20_KEY, b"short", 0)
+        assert_raises(
+            ValueError,
+            lambda: chacha20_encrypt(b"hello", CHACHA20_KEY, b"short", 0),
+            "Nonce must be 12 bytes",
+        )
 
 
 # ===================================================================
@@ -316,8 +323,11 @@ class TestPoly1305:
         assert tag1 != tag2
 
     def test_invalid_key_length(self) -> None:
-        with pytest.raises(ValueError, match="Poly1305 key must be 32 bytes"):
-            poly1305_mac(b"hello", b"short")
+        assert_raises(
+            ValueError,
+            lambda: poly1305_mac(b"hello", b"short"),
+            "Poly1305 key must be 32 bytes",
+        )
 
 
 # ===================================================================
@@ -384,10 +394,13 @@ class TestAEAD:
         # Flip one bit in the ciphertext
         tampered = bytearray(ct)
         tampered[0] ^= 0x01
-        tampered = bytes(tampered)
+        tampered_bytes = bytes(tampered)
 
-        with pytest.raises(ValueError, match="tag mismatch"):
-            aead_decrypt(tampered, key, nonce, aad, tag)
+        assert_raises(
+            ValueError,
+            lambda: aead_decrypt(tampered_bytes, key, nonce, aad, tag),
+            "tag mismatch",
+        )
 
     def test_tampered_tag_fails(self) -> None:
         """A wrong tag should fail authentication."""
@@ -398,8 +411,11 @@ class TestAEAD:
         ct, tag = aead_encrypt(b"secret message", key, nonce, aad)
 
         bad_tag = bytes(16)  # all zeros
-        with pytest.raises(ValueError, match="tag mismatch"):
-            aead_decrypt(ct, key, nonce, aad, bad_tag)
+        assert_raises(
+            ValueError,
+            lambda: aead_decrypt(ct, key, nonce, aad, bad_tag),
+            "tag mismatch",
+        )
 
     def test_wrong_aad_fails(self) -> None:
         """Using different AAD for decrypt should fail authentication."""
@@ -408,8 +424,11 @@ class TestAEAD:
 
         ct, tag = aead_encrypt(b"secret", key, nonce, b"correct aad")
 
-        with pytest.raises(ValueError, match="tag mismatch"):
-            aead_decrypt(ct, key, nonce, b"wrong aad", tag)
+        assert_raises(
+            ValueError,
+            lambda: aead_decrypt(ct, key, nonce, b"wrong aad", tag),
+            "tag mismatch",
+        )
 
     def test_wrong_key_fails(self) -> None:
         """Using a different key for decrypt should fail authentication."""
@@ -419,8 +438,11 @@ class TestAEAD:
 
         ct, tag = aead_encrypt(b"secret", key1, nonce, b"aad")
 
-        with pytest.raises(ValueError, match="tag mismatch"):
-            aead_decrypt(ct, key2, nonce, b"aad", tag)
+        assert_raises(
+            ValueError,
+            lambda: aead_decrypt(ct, key2, nonce, b"aad", tag),
+            "tag mismatch",
+        )
 
     def test_wrong_nonce_fails(self) -> None:
         """Using a different nonce for decrypt should fail authentication."""
@@ -430,20 +452,32 @@ class TestAEAD:
 
         ct, tag = aead_encrypt(b"secret", key, nonce1, b"aad")
 
-        with pytest.raises(ValueError, match="tag mismatch"):
-            aead_decrypt(ct, key, nonce2, b"aad", tag)
+        assert_raises(
+            ValueError,
+            lambda: aead_decrypt(ct, key, nonce2, b"aad", tag),
+            "tag mismatch",
+        )
 
     def test_invalid_key_length_encrypt(self) -> None:
-        with pytest.raises(ValueError, match="Key must be 32 bytes"):
-            aead_encrypt(b"hello", b"short", bytes(12))
+        assert_raises(
+            ValueError,
+            lambda: aead_encrypt(b"hello", b"short", bytes(12)),
+            "Key must be 32 bytes",
+        )
 
     def test_invalid_nonce_length_encrypt(self) -> None:
-        with pytest.raises(ValueError, match="Nonce must be 12 bytes"):
-            aead_encrypt(b"hello", bytes(32), b"short")
+        assert_raises(
+            ValueError,
+            lambda: aead_encrypt(b"hello", bytes(32), b"short"),
+            "Nonce must be 12 bytes",
+        )
 
     def test_invalid_tag_length_decrypt(self) -> None:
-        with pytest.raises(ValueError, match="Tag must be 16 bytes"):
-            aead_decrypt(b"hello", bytes(32), bytes(12), b"", b"short")
+        assert_raises(
+            ValueError,
+            lambda: aead_decrypt(b"hello", bytes(32), bytes(12), b"", b"short"),
+            "Tag must be 16 bytes",
+        )
 
     def test_large_plaintext(self) -> None:
         """Test with a plaintext spanning many blocks."""
@@ -477,16 +511,22 @@ class TestHChaCha20:
         assert hchacha20_subkey(key, nonce) == expected
 
     def test_invalid_lengths(self) -> None:
-        with pytest.raises(ValueError, match="Key must be 32 bytes"):
-            hchacha20_subkey(b"short", bytes(16))
-        with pytest.raises(ValueError, match="nonce must be 16 bytes"):
-            hchacha20_subkey(bytes(32), b"short")
+        assert_raises(
+            ValueError,
+            lambda: hchacha20_subkey(b"short", bytes(16)),
+            "Key must be 32 bytes",
+        )
+        assert_raises(
+            ValueError,
+            lambda: hchacha20_subkey(bytes(32), b"short"),
+            "nonce must be 16 bytes",
+        )
 
 
 class TestXChaCha20:
     """Raw SE04 stream-cipher tests."""
 
-    @pytest.mark.parametrize("counter", [0, 1])
+    @parametrize_cases([(0,), (1,)])
     def test_round_trip(self, counter: int) -> None:
         plaintext = b"raw XChaCha20 spans more than one block: " + bytes(range(96))
         ciphertext = xchacha20_encrypt(
@@ -499,10 +539,16 @@ class TestXChaCha20:
         ) == plaintext
 
     def test_invalid_lengths(self) -> None:
-        with pytest.raises(ValueError, match="Key must be 32 bytes"):
-            xchacha20_encrypt(b"data", b"short", bytes(24))
-        with pytest.raises(ValueError, match="Nonce must be 24 bytes"):
-            xchacha20_encrypt(b"data", bytes(32), b"short")
+        assert_raises(
+            ValueError,
+            lambda: xchacha20_encrypt(b"data", b"short", bytes(24)),
+            "Key must be 32 bytes",
+        )
+        assert_raises(
+            ValueError,
+            lambda: xchacha20_encrypt(b"data", bytes(32), b"short"),
+            "Nonce must be 24 bytes",
+        )
 
 
 class TestXChaCha20Poly1305:
@@ -531,16 +577,20 @@ class TestXChaCha20Poly1305:
         for index in range(16):
             tampered_tag = bytearray(XCHACHA_EXPECTED_TAG)
             tampered_tag[index] ^= 0x01
-            with pytest.raises(ValueError, match="Authentication failed"):
-                xchacha20_poly1305_aead_decrypt(
+            tampered_bytes = bytes(tampered_tag)
+            assert_raises(
+                ValueError,
+                lambda _tag=tampered_bytes: xchacha20_poly1305_aead_decrypt(
                     XCHACHA_EXPECTED_CT,
                     XCHACHA_KEY,
                     XCHACHA_NONCE,
                     XCHACHA_AAD,
-                    bytes(tampered_tag),
-                )
+                    _tag,
+                ),
+                "Authentication failed",
+            )
 
-    @pytest.mark.parametrize("changed_input", ["ciphertext", "aad", "nonce", "key"])
+    @parametrize_cases([("ciphertext",), ("aad",), ("nonce",), ("key",)])
     def test_changed_authenticated_inputs_fail(self, changed_input: str) -> None:
         ciphertext = bytearray(XCHACHA_EXPECTED_CT)
         key = bytearray(XCHACHA_KEY)
@@ -554,16 +604,19 @@ class TestXChaCha20Poly1305:
         }
         values[changed_input][0] ^= 0x01
 
-        with pytest.raises(ValueError, match="Authentication failed"):
-            xchacha20_poly1305_aead_decrypt(
+        assert_raises(
+            ValueError,
+            lambda: xchacha20_poly1305_aead_decrypt(
                 bytes(ciphertext),
                 bytes(key),
                 bytes(nonce),
                 bytes(aad),
                 XCHACHA_EXPECTED_TAG,
-            )
+            ),
+            "Authentication failed",
+        )
 
-    @pytest.mark.parametrize("plaintext", [b"", bytes(range(256)) * 4])
+    @parametrize_cases([(b"",), (bytes(range(256)) * 4,)])
     def test_empty_and_multi_block_round_trip(self, plaintext: bytes) -> None:
         ciphertext, tag = xchacha20_poly1305_aead_encrypt(
             plaintext, XCHACHA_KEY, XCHACHA_NONCE, b"context",
@@ -574,11 +627,46 @@ class TestXChaCha20Poly1305:
         ) == plaintext
 
     def test_invalid_lengths(self) -> None:
-        with pytest.raises(ValueError, match="Key must be 32 bytes"):
-            xchacha20_poly1305_aead_encrypt(b"data", b"short", bytes(24))
-        with pytest.raises(ValueError, match="Nonce must be 24 bytes"):
-            xchacha20_poly1305_aead_encrypt(b"data", bytes(32), b"short")
-        with pytest.raises(ValueError, match="Tag must be 16 bytes"):
-            xchacha20_poly1305_aead_decrypt(
+        assert_raises(
+            ValueError,
+            lambda: xchacha20_poly1305_aead_encrypt(b"data", b"short", bytes(24)),
+            "Key must be 32 bytes",
+        )
+        assert_raises(
+            ValueError,
+            lambda: xchacha20_poly1305_aead_encrypt(b"data", bytes(32), b"short"),
+            "Nonce must be 24 bytes",
+        )
+        assert_raises(
+            ValueError,
+            lambda: xchacha20_poly1305_aead_decrypt(
                 b"data", bytes(32), bytes(24), b"", b"short",
-            )
+            ),
+            "Tag must be 16 bytes",
+        )
+
+
+_TEST_CLASSES: tuple[type[object], ...] = (
+    TestRotl32,
+    TestQuarterRound,
+    TestPad16,
+    TestConstantTimeCompare,
+    TestChaCha20Block,
+    TestChaCha20Encrypt,
+    TestPoly1305,
+    TestAEAD,
+    TestHChaCha20,
+    TestXChaCha20,
+    TestXChaCha20Poly1305,
+)
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all ChaCha20-Poly1305 tests into ``suite``."""
+    register_class_tests(suite, "chacha20_poly1305", _TEST_CLASSES)
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

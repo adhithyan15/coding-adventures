@@ -1,4 +1,15 @@
-import pytest
+from __future__ import annotations
+
+from collections.abc import Callable
+
+from coding_adventures_test_bootstrap import (
+    PASS,
+    Ctx,
+    HarnessVerdict,
+    Suite,
+    expect,
+    run_main,
+)
 
 from beam_bytecode_disassembler import disassemble_bytes
 from beam_bytecode_disassembler.disassembler import _decode_u, _decode_value
@@ -7,6 +18,17 @@ TAG_U = 0
 TAG_I = 1
 TAG_A = 2
 TAG_X = 3
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _body(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _body
 
 
 def _encode_small(tag: int, value: int) -> bytes:
@@ -126,5 +148,22 @@ def test_decode_value_variants() -> None:
 
 
 def test_extended_operands_are_not_supported_yet() -> None:
-    with pytest.raises(NotImplementedError, match="z-tag"):
-        _decode_value(bytes([0x07]), 0, (None,))
+    expect(lambda: _decode_value(bytes([0x07]), 0, (None,))).to_raise(
+        NotImplementedError, "z-tag"
+    )
+
+
+def build_suite() -> Suite:
+    """Register beam-bytecode-disassembler tests on a deterministic TAP v14 Suite."""
+    suite = Suite()
+    for fn in (
+        test_disassemble_simple_module,
+        test_decode_value_variants,
+        test_extended_operands_are_not_supported_yet,
+    ):
+        suite.add(f"beam-bytecode-disassembler/{fn.__name__}", _wrap(fn))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

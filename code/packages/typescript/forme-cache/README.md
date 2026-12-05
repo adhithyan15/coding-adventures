@@ -80,8 +80,8 @@ Sharded by first 2 hex chars of the key — keeps any single directory bounded e
 ## Coverage
 
 ```bash
-npm install
-npx vitest run --coverage
+npm ci
+npm test
 ```
 
 Targets ≥95% line coverage. Filesystem backend is exercised against real `os.tmpdir()` directories with cleanup.

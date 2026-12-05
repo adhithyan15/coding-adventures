@@ -1,11 +1,10 @@
 """Tests for PRAGMA statement support."""
 
-import pytest
-
 import mini_sqlite
+from _harness import fixture, raises
 
 
-@pytest.fixture()
+@fixture()
 def conn():
     c = mini_sqlite.connect(":memory:")
     c.execute(
@@ -153,12 +152,12 @@ class TestUserVersion:
 
     def test_negative_value_rejected(self):
         c = mini_sqlite.connect(":memory:")
-        with pytest.raises(mini_sqlite.ProgrammingError, match="u32"):
+        with raises(mini_sqlite.ProgrammingError, match="u32"):
             c.execute("PRAGMA user_version = -1")
 
     def test_overflow_value_rejected(self):
         c = mini_sqlite.connect(":memory:")
-        with pytest.raises(mini_sqlite.ProgrammingError, match="u32"):
+        with raises(mini_sqlite.ProgrammingError, match="u32"):
             c.execute("PRAGMA user_version = 4294967296")  # 2^32
 
 

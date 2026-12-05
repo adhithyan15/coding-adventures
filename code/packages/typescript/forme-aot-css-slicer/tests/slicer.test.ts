@@ -2,7 +2,7 @@
  * slicer.test.ts — per-page slicing semantics + fingerprinting.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { createHash } from "node:crypto";
 import {
   emptyStyleDocument, styleRuleId, sel,
@@ -154,14 +154,14 @@ describe("slicePerPage — content-addressed sha256", () => {
   it("sha256 is 64 hex characters", () => {
     const pages: PageSlice[] = [{ id: "/a.html", usedRuleIds: [styleRuleId("body")] }];
     const { artefacts } = slicePerPage(fixture(), pages, { activeContexts: [] });
-    expect(artefacts.get("/a.html")!.sha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(/^[0-9a-f]{64}$/.test(artefacts.get("/a.html")!.sha256)).toBe(true);
   });
 });
 
 describe("defaultScopePrefix", () => {
   it("produces `#p-` + 8 hex chars", () => {
     const scope = defaultScopePrefix("/example.html");
-    expect(scope).toMatch(/^#p-[0-9a-f]{8}$/);
+    expect(/^#p-[0-9a-f]{8}$/.test(scope)).toBe(true);
   });
 
   it("is deterministic", () => {
@@ -186,7 +186,7 @@ describe("defaultScopePrefix", () => {
     // The scope is always [#][p][-] + hex.  Page id can be anything.
     for (const id of ["", " ", "\x00\x1b[31m", "<script>", `\\"; }`, "💥", "/" .repeat(10000)]) {
       const scope = defaultScopePrefix(id);
-      expect(scope).toMatch(/^#p-[0-9a-f]{8}$/);
+      expect(/^#p-[0-9a-f]{8}$/.test(scope)).toBe(true);
     }
   });
 });

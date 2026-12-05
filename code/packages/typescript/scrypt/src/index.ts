@@ -228,7 +228,7 @@ function xor64(a: Uint8Array, b: Uint8Array): Uint8Array {
 function blockMix(blocks: Uint8Array[], r: number): Uint8Array[] {
   const twoR = 2 * r;
   // Seed x from the last block (ensures the entire input influences from the start).
-  let x = new Uint8Array(blocks[twoR - 1]);
+  let x: Uint8Array = new Uint8Array(blocks[twoR - 1]);
   const y: Uint8Array[] = new Array(twoR);
   for (let i = 0; i < twoR; i++) {
     x = salsa20_8(xor64(x, blocks[i]));

@@ -3,6 +3,10 @@
 These tests verify the full AsciiDoc → HTML round-trip.
 """
 
+from __future__ import annotations
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
+
 from coding_adventures_asciidoc import to_html
 
 
@@ -98,3 +102,39 @@ class TestEmpty:
         html = to_html("// comment\n")
         # Comment should produce no visible output
         assert "<p>" not in html
+
+
+_TEST_CLASSES: tuple[type[object], ...] = (
+    TestHeadings,
+    TestParagraph,
+    TestInlineMarkup,
+    TestCodeBlock,
+    TestList,
+    TestBlockquote,
+    TestThematicBreak,
+    TestLinks,
+    TestEmpty,
+)
+
+
+def build_suite() -> Suite:
+    """Build the TAP v14 test suite for asciidoc."""
+    suite = Suite()
+    for cls in _TEST_CLASSES:
+        prefix = cls.__name__
+        for name in sorted(dir(cls)):
+            if not name.startswith("test_"):
+                continue
+
+            def _run(
+                _ctx: Ctx, _cls: type[object] = cls, _name: str = name
+            ) -> HarnessVerdict:
+                getattr(_cls(), _name)()
+                return PASS
+
+            suite.add(f"{prefix}/{name}", _run)
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

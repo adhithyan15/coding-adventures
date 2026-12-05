@@ -8,7 +8,7 @@
  * cases. The goal is 90%+ coverage of all code paths, including error
  * conditions like BrokenPipeError and out-of-bounds access.
  */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   Pipe,
   MessageQueue,
@@ -30,6 +30,16 @@ function encode(str: string): Uint8Array {
 /** Decode UTF-8 bytes to a string. */
 function decode(bytes: Uint8Array): string {
   return new TextDecoder().decode(bytes);
+}
+
+function expectThrows(fn: () => unknown, ErrorClass: abstract new (...args: never[]) => Error): void {
+  let caught: unknown;
+  try {
+    fn();
+  } catch (err) {
+    caught = err;
+  }
+  expect(caught instanceof ErrorClass).toBe(true);
 }
 
 // ============================================================================
@@ -171,7 +181,7 @@ describe("Pipe", () => {
       const pipe = new Pipe();
       pipe.closeRead();
 
-      expect(() => pipe.write(encode("doomed"))).toThrow(BrokenPipeError);
+      expectThrows(() => pipe.write(encode("doomed")), BrokenPipeError);
     });
 
     it("should report isBroken when readers are 0", () => {
@@ -211,8 +221,8 @@ describe("Pipe", () => {
     });
 
     it("should reject non-positive capacity", () => {
-      expect(() => new Pipe(0)).toThrow(IPCError);
-      expect(() => new Pipe(-1)).toThrow(IPCError);
+      expectThrows(() => new Pipe(0), IPCError);
+      expectThrows(() => new Pipe(-1), IPCError);
     });
 
     it("should default to 4096 capacity", () => {
@@ -503,27 +513,27 @@ describe("SharedMemoryRegion", () => {
   describe("bounds checking", () => {
     it("should throw on read out of bounds", () => {
       const region = new SharedMemoryRegion("test", 16, 1);
-      expect(() => region.read(14, 4)).toThrow(IPCError); // 14+4=18 > 16
+      expectThrows(() => region.read(14, 4), IPCError); // 14+4=18 > 16
     });
 
     it("should throw on write out of bounds", () => {
       const region = new SharedMemoryRegion("test", 16, 1);
-      expect(() => region.write(14, encode("abcd"))).toThrow(IPCError);
+      expectThrows(() => region.write(14, encode("abcd")), IPCError);
     });
 
     it("should throw on negative offset for read", () => {
       const region = new SharedMemoryRegion("test", 16, 1);
-      expect(() => region.read(-1, 4)).toThrow(IPCError);
+      expectThrows(() => region.read(-1, 4), IPCError);
     });
 
     it("should throw on negative offset for write", () => {
       const region = new SharedMemoryRegion("test", 16, 1);
-      expect(() => region.write(-1, encode("x"))).toThrow(IPCError);
+      expectThrows(() => region.write(-1, encode("x")), IPCError);
     });
 
     it("should throw on negative count for read", () => {
       const region = new SharedMemoryRegion("test", 16, 1);
-      expect(() => region.read(0, -1)).toThrow(IPCError);
+      expectThrows(() => region.read(0, -1), IPCError);
     });
 
     it("should allow read/write at exact boundary", () => {
@@ -539,8 +549,8 @@ describe("SharedMemoryRegion", () => {
 
   describe("constructor", () => {
     it("should reject non-positive size", () => {
-      expect(() => new SharedMemoryRegion("bad", 0, 1)).toThrow(IPCError);
-      expect(() => new SharedMemoryRegion("bad", -1, 1)).toThrow(IPCError);
+      expectThrows(() => new SharedMemoryRegion("bad", 0, 1), IPCError);
+      expectThrows(() => new SharedMemoryRegion("bad", -1, 1), IPCError);
     });
 
     it("should store name, size, and ownerPid", () => {
@@ -577,7 +587,7 @@ describe("IPCManager", () => {
       const handle = mgr.createPipe();
       const pipe = mgr.getPipe(handle.pipeId);
       expect(pipe).toBeDefined();
-      expect(pipe).toBeInstanceOf(Pipe);
+      expect(pipe instanceof Pipe).toBe(true);
     });
 
     it("should return undefined for non-existent pipe", () => {
@@ -599,8 +609,8 @@ describe("IPCManager", () => {
 
     it("should throw when closing non-existent pipe", () => {
       const mgr = new IPCManager();
-      expect(() => mgr.closePipeRead(999)).toThrow(IPCError);
-      expect(() => mgr.closePipeWrite(999)).toThrow(IPCError);
+      expectThrows(() => mgr.closePipeRead(999), IPCError);
+      expectThrows(() => mgr.closePipeWrite(999), IPCError);
     });
 
     it("should destroy a pipe", () => {
@@ -612,7 +622,7 @@ describe("IPCManager", () => {
 
     it("should throw when destroying non-existent pipe", () => {
       const mgr = new IPCManager();
-      expect(() => mgr.destroyPipe(999)).toThrow(IPCError);
+      expectThrows(() => mgr.destroyPipe(999), IPCError);
     });
 
     it("should create pipe with custom capacity", () => {
@@ -631,7 +641,7 @@ describe("IPCManager", () => {
     it("should create a message queue", () => {
       const mgr = new IPCManager();
       const mq = mgr.createMessageQueue("jobs");
-      expect(mq).toBeInstanceOf(MessageQueue);
+      expect(mq instanceof MessageQueue).toBe(true);
     });
 
     it("should return existing queue for same name (idempotent)", () => {
@@ -661,7 +671,7 @@ describe("IPCManager", () => {
 
     it("should throw when deleting non-existent queue", () => {
       const mgr = new IPCManager();
-      expect(() => mgr.deleteMessageQueue("nope")).toThrow(IPCError);
+      expectThrows(() => mgr.deleteMessageQueue("nope"), IPCError);
     });
   });
 
@@ -673,7 +683,7 @@ describe("IPCManager", () => {
     it("should create a shared memory region", () => {
       const mgr = new IPCManager();
       const region = mgr.createSharedMemory("buffer", 4096, 1);
-      expect(region).toBeInstanceOf(SharedMemoryRegion);
+      expect(region instanceof SharedMemoryRegion).toBe(true);
       expect(region.name).toBe("buffer");
     });
 
@@ -704,7 +714,7 @@ describe("IPCManager", () => {
 
     it("should throw when deleting non-existent region", () => {
       const mgr = new IPCManager();
-      expect(() => mgr.deleteSharedMemory("nope")).toThrow(IPCError);
+      expectThrows(() => mgr.deleteSharedMemory("nope"), IPCError);
     });
   });
 

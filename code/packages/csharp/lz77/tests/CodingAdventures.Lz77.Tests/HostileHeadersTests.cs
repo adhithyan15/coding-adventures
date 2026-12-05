@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text;
-using CodingAdventures.Lz77;
+using CodingAdventures.TestBootstrap.L0;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
 
 namespace CodingAdventures.Lz77.Tests;
 
@@ -10,13 +11,21 @@ namespace CodingAdventures.Lz77.Tests;
 /// they must finish quickly with the data actually present.  Also round-trips
 /// every input of length &lt;= 2 and a seeded random sample.
 /// </summary>
-public sealed class HostileHeadersTests
+public static class HostileHeadersTests
 {
+    public static void Register(Suite suite)
+    {
+        suite.Add("HostileHeadersTests/MaxCountHeaderOnly", _ => { MaxCountHeaderOnly(); return Verdict.Pass; });
+        suite.Add("HostileHeadersTests/CountLargerThanRemainingBytes_YieldsPresentTokens", _ => { CountLargerThanRemainingBytes_YieldsPresentTokens(); return Verdict.Pass; });
+        suite.Add("HostileHeadersTests/CountSmallerThanRemainingBytes_StopsAtCount", _ => { CountSmallerThanRemainingBytes_StopsAtCount(); return Verdict.Pass; });
+        suite.Add("HostileHeadersTests/InvalidOffsets_AreRejected", _ => { InvalidOffsets_AreRejected(); return Verdict.Pass; });
+        suite.Add("HostileHeadersTests/RoundTrip_EveryInputUpToLength2", _ => { RoundTrip_EveryInputUpToLength2(); return Verdict.Pass; });
+        suite.Add("HostileHeadersTests/RoundTrip_SeededRandomInputs", _ => { RoundTrip_SeededRandomInputs(); return Verdict.Pass; });
+    }
+
     private static byte[] B(params int[] v) => v.Select(x => (byte)x).ToArray();
 
     private static byte[] Cat(params byte[][] parts) => parts.SelectMany(p => p).ToArray();
-
-    private static byte[] U32(uint v) => B((int)(v >> 24) & 255, (int)(v >> 16) & 255, (int)(v >> 8) & 255, (int)v & 255);
 
     private static byte[] Str(string s) => Encoding.Latin1.GetBytes(s);
 
@@ -24,35 +33,30 @@ public sealed class HostileHeadersTests
     {
         var sw = Stopwatch.StartNew();
         var result = body();
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(10), "hostile input took too long");
+        Expect(sw.Elapsed < TimeSpan.FromSeconds(10)).ToBeTrue();
         return result;
     }
 
-    [Fact]
-    public void MaxCountHeaderOnly() =>
-        Assert.Empty(Quick(() => Lz77.Decompress(B(255, 255, 255, 255))));
+    private static void MaxCountHeaderOnly() =>
+        Expect(Quick(() => Lz77.Decompress(B(255, 255, 255, 255)))).ToHaveLength(0);
 
-    [Fact]
-    public void CountLargerThanRemainingBytes_YieldsPresentTokens()
+    private static void CountLargerThanRemainingBytes_YieldsPresentTokens()
     {
         var d = B(255, 255, 255, 255, 0, 0, 0, 104, 0, 0, 0, 105);
-        Assert.Equal(Str("hi"), Quick(() => Lz77.Decompress(d)));
-        Assert.Equal(Str("hi"), Lz77.Decompress(Cat(d, B(0, 0, 0))));
+        Expect(Quick(() => Lz77.Decompress(d))).ToEqual(Str("hi"));
+        Expect(Lz77.Decompress(Cat(d, B(0, 0, 0)))).ToEqual(Str("hi"));
     }
 
-    [Fact]
-    public void CountSmallerThanRemainingBytes_StopsAtCount() =>
-        Assert.Equal(Str("h"), Lz77.Decompress(B(0, 0, 0, 1, 0, 0, 0, 104, 0, 0, 0, 105)));
+    private static void CountSmallerThanRemainingBytes_StopsAtCount() =>
+        Expect(Lz77.Decompress(B(0, 0, 0, 1, 0, 0, 0, 104, 0, 0, 0, 105))).ToEqual(Str("h"));
 
-    [Fact]
-    public void InvalidOffsets_AreRejected()
+    private static void InvalidOffsets_AreRejected()
     {
-        Assert.Throws<InvalidOperationException>(() => Lz77.Decompress(B(0, 0, 0, 1, 0, 5, 3, 120)));
-        Assert.Throws<InvalidOperationException>(() => Lz77.Decompress(B(0, 0, 0, 1, 0, 0, 3, 120)));
+        Expect(() => Lz77.Decompress(B(0, 0, 0, 1, 0, 5, 3, 120))).ToThrow<InvalidOperationException>();
+        Expect(() => Lz77.Decompress(B(0, 0, 0, 1, 0, 0, 3, 120))).ToThrow<InvalidOperationException>();
     }
 
-    [Fact]
-    public void RoundTrip_EveryInputUpToLength2()
+    private static void RoundTrip_EveryInputUpToLength2()
     {
         var inputs = new List<byte[]> { Array.Empty<byte>() };
         for (var a = 0; a < 256; a++)
@@ -66,12 +70,11 @@ public sealed class HostileHeadersTests
 
         foreach (var d in inputs)
         {
-            Assert.Equal(d, Lz77.Decompress(Lz77.Compress(d)));
+            Expect(Lz77.Decompress(Lz77.Compress(d))).ToEqual(d);
         }
     }
 
-    [Fact]
-    public void RoundTrip_SeededRandomInputs()
+    private static void RoundTrip_SeededRandomInputs()
     {
         var rng = new Random(0x5EED);
         int[] alphabets = [2, 4, 16, 256];
@@ -83,7 +86,7 @@ public sealed class HostileHeadersTests
                 d[j] = (byte)rng.Next(alphabets[i % 4]);
             }
 
-            Assert.Equal(d, Lz77.Decompress(Lz77.Compress(d)));
+            Expect(Lz77.Decompress(Lz77.Compress(d))).ToEqual(d);
         }
     }
 }

@@ -1,5 +1,11 @@
 # Changelog — md5 (Java)
 
+## [Unreleased]
+
+### Changed
+
+- Migrated unit tests from JUnit 5 to `java/test-bootstrap` (`com.codingadventures:test-bootstrap:0.5.0`) emitting TAP v14 via `L0Runner`, removing external test dependencies for offline builds.
+
 ## 0.1.0 — 2026-07-11
 
 ### Added

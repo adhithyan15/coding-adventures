@@ -21,7 +21,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import pytest
+from _harness import CaptureFixture, require_symlink
 
 SPEC_FILE = str(Path(__file__).parent.parent / "rm.json")
 
@@ -144,7 +144,7 @@ class TestRemoveFile:
         assert result is True
         assert not os.path.exists(dirpath)
 
-    def test_verbose_output(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_verbose_output(self, tmp_path: Path, capsys: CaptureFixture[str]) -> None:
         filepath = str(tmp_path / "verbose.txt")
         Path(filepath).write_text("data")
         remove_file(
@@ -162,6 +162,7 @@ class TestRemoveFile:
         assert result is False
 
     def test_remove_symlink(self, tmp_path: Path) -> None:
+        require_symlink(tmp_path)
         target = tmp_path / "target.txt"
         target.write_text("content")
         link = tmp_path / "link.txt"

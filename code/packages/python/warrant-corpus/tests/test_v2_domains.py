@@ -9,7 +9,7 @@ lane's independent enumeration (``coding_adventures_warrant_corpus.domains``).
 
 from __future__ import annotations
 
-import pytest
+import _harness as pytest
 
 from coding_adventures_warrant_corpus import domains as v1
 from coding_adventures_warrant_corpus.v2.domains import (

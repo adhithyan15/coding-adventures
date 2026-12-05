@@ -7,7 +7,7 @@ import json
 import random
 from collections.abc import Callable
 
-import pytest
+from _harness import parametrize, raises
 from microbenchmark import Report
 
 from heap_construction_benchmark import driver
@@ -72,7 +72,7 @@ def test_driver_uses_fake_clock_and_emits_replayable_standard_report() -> None:
     assert [pair.order for pair in report.pairs].count("candidate-first") == 2
 
 
-@pytest.mark.parametrize(
+@parametrize(
     "argv",
     [
         ["--size", "0"],
@@ -89,8 +89,9 @@ def test_invalid_configuration_fails_before_clock_or_json(argv: list[str]) -> No
         return len(calls)
 
     stderr = io.StringIO()
-    with pytest.raises(SystemExit) as error:
+    with raises(SystemExit) as error:
         driver.run(argv, io.StringIO(), stderr, clock)
+    assert isinstance(error.value, SystemExit)
     assert error.value.code == 2
     assert calls == []
     assert stderr.getvalue()

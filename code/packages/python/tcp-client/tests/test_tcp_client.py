@@ -21,7 +21,7 @@ import socket
 import threading
 import time
 
-import pytest
+from _harness import raises
 
 from tcp_client import (
     BrokenPipe,
@@ -371,7 +371,7 @@ class TestTimeouts:
             write_timeout=1.0,
         )
         start = time.monotonic()
-        with pytest.raises(TcpError) as exc_info:
+        with raises(TcpError) as exc_info:
             connect("10.255.255.1", 1, opts)
         elapsed = time.monotonic() - start
 
@@ -395,7 +395,7 @@ class TestTimeouts:
             conn = connect("127.0.0.1", port, opts)
 
             start = time.monotonic()
-            with pytest.raises(TcpError) as exc_info:
+            with raises(TcpError) as exc_info:
                 conn.read_line()
             elapsed = time.monotonic() - start
 
@@ -427,7 +427,7 @@ class TestErrors:
         port: int = temp_sock.getsockname()[1]
         temp_sock.close()
 
-        with pytest.raises(TcpError) as exc_info:
+        with raises(TcpError) as exc_info:
             connect("127.0.0.1", port, make_test_options())
 
         err = exc_info.value
@@ -436,7 +436,7 @@ class TestErrors:
 
     def test_dns_failure(self) -> None:
         """Resolving a non-existent hostname should raise DnsResolutionFailed."""
-        with pytest.raises(TcpError) as exc_info:
+        with raises(TcpError) as exc_info:
             connect("this.host.does.not.exist.example", 80, make_test_options())
 
         err = exc_info.value
@@ -457,7 +457,7 @@ class TestErrors:
             # Wait for server to send and close
             time.sleep(0.2)
 
-            with pytest.raises(UnexpectedEof) as exc_info:
+            with raises(UnexpectedEof) as exc_info:
                 conn.read_exact(100)
 
             err = exc_info.value

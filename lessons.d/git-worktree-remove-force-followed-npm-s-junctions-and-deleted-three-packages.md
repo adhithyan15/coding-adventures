@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # `git worktree remove --force` followed npm's junctions and deleted three packages in ANOTHER worktree
 
 To test whether a failing test was pre-existing, a throwaway worktree was created at `origin/main`

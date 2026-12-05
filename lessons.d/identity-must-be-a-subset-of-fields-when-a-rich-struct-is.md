@@ -1,3 +1,7 @@
+---
+category: Rust
+---
+
 # Identity must be a SUBSET of fields when a rich struct is a map/graph key (spreadsheet-core fill PR)
 
 `CellAddress` carries `{row, col, absolute_row, absolute_col}` and derives

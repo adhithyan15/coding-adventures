@@ -3,6 +3,23 @@
 All notable changes to this package are documented here.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_nib_ir_compiler.py`).
+
+### Fixed
+
+- Expression temporaries: a left operand sitting in scratch `v1` is copied to a
+  distinct temporary before the right operand is compiled (`2 +% 3` gave 6).
+  `~x` loads its mask into a temporary instead of `v1`.
+- Parenthesised expressions were dropped (the `(` token was compiled as a leaf).
+- `<=` / `>=` lowered to strict `>` / `<` with swapped operands; now
+  `NOT GT(a,b)` / `NOT LT(a,b)`.
+- Fail closed: unknown unary/binary/arithmetic operators, saturating `+?` and
+  unresolvable names raise `ValueError` instead of returning a default.
+
 ## [0.1.1] — 2026-08-17
 
 ### Investigated
