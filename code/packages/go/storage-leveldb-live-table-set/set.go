@@ -16,6 +16,7 @@ import (
 var (
 	ErrInvalidBindingOrder  = errors.New("LevelDB live table set: bindings must have positive strictly increasing numbers")
 	ErrUnknownFileNumber    = errors.New("LevelDB live table set: unknown file number")
+	ErrDuplicateFileNumber  = errors.New("LevelDB live table set: duplicate file number")
 	ErrDeclaredSizeMismatch = errors.New("LevelDB live table set: lookup extent differs from admitted extent")
 )
 
@@ -74,6 +75,55 @@ func Open(directory fs.FS, bindings []storageleveldbtablecatalog.Table) (Set, er
 	set := Set{state: &setState{ordered: ordered, byNumber: byNumber}}
 	complete = true
 	return set, nil
+}
+
+// Add verifies and adopts one additional table. A positive file number must
+// not already be present. Admission I/O happens without the set lock, so
+// lookups of existing tables continue; the set is rechecked before adoption
+// to serialize concurrent additions and Close. If Close or a duplicate wins
+// during admission, the newly opened candidate is closed exactly once and
+// the primary refusal is returned.
+func (set Set) Add(directory fs.FS, binding storageleveldbtablecatalog.Table) error {
+	if set.state == nil {
+		return fs.ErrClosed
+	}
+	state := set.state
+	state.mu.RLock()
+	if state.closed {
+		state.mu.RUnlock()
+		return fs.ErrClosed
+	}
+	if binding.Number == 0 {
+		state.mu.RUnlock()
+		return ErrInvalidBindingOrder
+	}
+	if _, exists := state.byNumber[binding.Number]; exists {
+		state.mu.RUnlock()
+		return ErrDuplicateFileNumber
+	}
+	state.mu.RUnlock()
+
+	table, err := storageleveldblivepoint.Open(directory, binding)
+	if err != nil {
+		return err
+	}
+
+	state.mu.Lock()
+	if state.closed {
+		state.mu.Unlock()
+		_ = table.Close()
+		return fs.ErrClosed
+	}
+	if _, exists := state.byNumber[binding.Number]; exists {
+		state.mu.Unlock()
+		_ = table.Close()
+		return ErrDuplicateFileNumber
+	}
+	index := len(state.ordered)
+	state.ordered = append(state.ordered, heldTable{binding: binding, table: table})
+	state.byNumber[binding.Number] = index
+	state.mu.Unlock()
+	return nil
 }
 
 // Lookup implements the manifest-version table callback. Unknown numbers and

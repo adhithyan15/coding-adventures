@@ -55,8 +55,36 @@ mutation(
 )
 mutation(
     "admit-lookups-after-set-close",
-    "if state.closed {",
-    "if false && state.closed {",
+    "if state.closed {\n\t\treturn storageleveldbtablepoint.Result{}, fs.ErrClosed\n\t}",
+    "if false && state.closed {\n\t\treturn storageleveldbtablepoint.Result{}, fs.ErrClosed\n\t}",
     "TestOpenAndLookupUseHeldOwnersAndCheckExtentBeforeReads",
     "closed lookup error=",
+)
+mutation(
+    "skip-duplicate-recheck-before-adoption",
+    "if _, exists := state.byNumber[binding.Number]; exists {\n\t\tstate.mu.Unlock()\n\t\t_ = table.Close()\n\t\treturn ErrDuplicateFileNumber\n\t}",
+    "if false {\n\t\tstate.mu.Unlock()\n\t\t_ = table.Close()\n\t\treturn ErrDuplicateFileNumber\n\t}",
+    "TestConcurrentDuplicateAddsCloseLosingCandidateOnce",
+    "duplicate Add results=",
+)
+mutation(
+    "leave-losing-table-open-after-duplicate",
+    "if _, exists := state.byNumber[binding.Number]; exists {\n\t\tstate.mu.Unlock()\n\t\t_ = table.Close()\n\t\treturn ErrDuplicateFileNumber\n\t}",
+    "if _, exists := state.byNumber[binding.Number]; exists {\n\t\tstate.mu.Unlock()\n\t\treturn ErrDuplicateFileNumber\n\t}",
+    "TestConcurrentDuplicateAddsCloseLosingCandidateOnce",
+    "closed losing candidates=",
+)
+mutation(
+    "preserve-duplicate-error-after-loser-close-error",
+    "if _, exists := state.byNumber[binding.Number]; exists {\n\t\tstate.mu.Unlock()\n\t\t_ = table.Close()\n\t\treturn ErrDuplicateFileNumber\n\t}",
+    "if _, exists := state.byNumber[binding.Number]; exists {\n\t\tstate.mu.Unlock()\n\t\t_ = table.Close()\n\t\treturn fs.ErrClosed\n\t}",
+    "TestAddDuplicateRefusalSurvivesLosingCandidateCloseError",
+    "duplicate refusal replaced by candidate close error:",
+)
+mutation(
+    "adopt-candidate-after-set-close",
+    "state.mu.Lock()\n\tif state.closed {\n\t\tstate.mu.Unlock()\n\t\t_ = table.Close()\n\t\treturn fs.ErrClosed\n\t}",
+    "state.mu.Lock()\n\tif false {\n\t\tstate.mu.Unlock()\n\t\t_ = table.Close()\n\t\treturn fs.ErrClosed\n\t}",
+    "TestAddCloseDuringValidationRejectsAndClosesCandidate",
+    "Add after Close error=",
 )
