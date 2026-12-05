@@ -1,0 +1,24 @@
+name: coding_adventures_cdcl_sat
+version: 0.1.0
+description: 'Conflict-driven clause-learning SAT solver.'
+repository: https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/dart/cdcl-sat
+publish_to: none
+
+environment:
+  sdk: ^3.0.0
+
+dependencies: {}
+
+dev_dependencies:
+  test: ^1.24.0
+  coverage: ^1.6.0
+  coding_adventures_pbt:
+    path: ../pbt
+  coding_adventures_fuzz:
+    path: ../fuzz
+  # The trusted kernel certifies the solver's UNSAT answers in tests.
+  # Dev-only, mirroring the reference (VER11 section 3.1): the kernel
+  # never depends on the solver, and the solver does not need the
+  # kernel to run. Promote dart/drat-check before this lane.
+  coding_adventures_drat_check:
+    path: ../drat-check
