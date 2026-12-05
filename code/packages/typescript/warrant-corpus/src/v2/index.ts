@@ -40,7 +40,7 @@ export { BindingArgumentError, BindingInvalid, MAX_BINDING_BYTES, REASONS, parse
 export type { BindingReason, ParsedV2Binding, NormalizedV2Binding, V2BindingCorpus, V2BindingHost } from "./binding.ts";
 export { makeV2Subject, SubjectCallError, SubjectSetupError } from "./subject.ts";
 export type { V2Subject } from "./subject.ts";
-export { checkWork, chunkFileName, loadV2Corpus, runSuite } from "./corpus.ts";
-export type { ControlRecord, SuiteRecord, V2Corpus, Work } from "./corpus.ts";
+export { checkWork, chunkFileName, loadV2Corpus, runObservedSuite, runSuite } from "./corpus.ts";
+export type { ControlRecord, ObservedSuiteRun, SuiteRecord, V2Corpus, Work } from "./corpus.ts";
 export { KNOWN_CATEGORIES, runCase, runKit } from "./kit.ts";
 export type { CategoryReport, KitReport } from "./kit.ts";

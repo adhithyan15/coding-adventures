@@ -18,11 +18,11 @@ core JIT correctness invariant — JIT is a transparent
 
 from __future__ import annotations
 
-import pytest
+from _harness import wrap_test
+from coding_adventures_test_bootstrap import Suite
 
 
-@pytest.fixture
-def jit_runner():
+def make_jit_runner():
     """A real ``TwigJITRunner`` with the default WASM backend."""
     from twig_jit_wasm import TwigJITRunner
 
@@ -53,19 +53,7 @@ class TestEquivalenceWithInterpreter:
     for every program (whether the JIT actually compiled it or fell
     back transparently)."""
 
-    @pytest.mark.parametrize(
-        "source",
-        [
-            "(+ 1 2)",
-            "(* 6 7)",
-            "(- 100 58)",
-            "(let ((x 5)) (* x x))",
-            "(+ (* 6 7) (* 2 3))",
-            "(define (square x) (* x x)) (square 9)",
-            "(define (fact n) (if (= n 0) 1 (* n (fact (- n 1))))) (fact 5)",
-        ],
-    )
-    def test_interpreter_and_jit_agree(self, jit_runner, source: str) -> None:
+    def check_interpreter_and_jit_agree(self, jit_runner, source: str) -> None:
         from twig import TwigVM
 
         interpreter_result = TwigVM().run(source)[1]
@@ -73,6 +61,31 @@ class TestEquivalenceWithInterpreter:
         assert jit_result == interpreter_result, (
             f"divergence on source={source!r}: "
             f"interpreter={interpreter_result!r} jit={jit_result!r}"
+        )
+
+
+_EQUIVALENCE_SOURCES = [
+    "(+ 1 2)",
+    "(* 6 7)",
+    "(- 100 58)",
+    "(let ((x 5)) (* x x))",
+    "(+ (* 6 7) (* 2 3))",
+    "(define (square x) (* x x)) (square 9)",
+    "(define (fact n) (if (= n 0) 1 (* n (fact (- n 1))))) (fact 5)",
+]
+
+
+def register_parametrized(suite: Suite) -> None:
+    """Register parametrized equivalence cases into ``suite``."""
+    equiv = TestEquivalenceWithInterpreter()
+    for idx, src in enumerate(_EQUIVALENCE_SOURCES):
+        suite.add(
+            f"test_real_wasm/TestEquivalenceWithInterpreter.test_interpreter_and_jit_agree/case-{idx}",
+            wrap_test(
+                lambda s=src: equiv.check_interpreter_and_jit_agree(
+                    make_jit_runner(), s
+                )
+            ),
         )
 
 

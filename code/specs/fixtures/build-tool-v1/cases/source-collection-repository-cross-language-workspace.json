@@ -12,7 +12,7 @@
       "mode": "repository_boundary",
       "language": "java",
       "package_root": "code/packages/java/conduit",
-      "boundary_sha256": "d3959d8c18498e670d8b450a1c3b7b719472cfe1f95f40982089d89d97237cf2",
+      "boundary_sha256": "38d6abf43448be8ac06c536c901a41b51c294d9781b565e1af3c679b1e44d99d",
       "candidates": [
         {"path": "code/packages/rust/.cargo/config.toml", "kind": "file", "tracked": true, "content_hex": "6f746865720a"},
         {"path": "code/packages/rust/Cargo.toml", "kind": "file", "tracked": true, "content_hex": "736f757263650a"},
