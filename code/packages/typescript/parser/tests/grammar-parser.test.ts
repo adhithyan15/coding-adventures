@@ -29,7 +29,7 @@
  * =============================================================================
  */
 
-import { describe, it, expect, beforeAll } from "vitest";
+import { describe, it, expect, beforeAll } from "@coding-adventures/test-bootstrap";
 import { readFileSync } from "fs";
 import { dirname, join } from "path";
 import { fileURLToPath } from "url";
@@ -192,32 +192,6 @@ function findRule(
     }
   }
   return null;
-}
-
-/**
- * Collect all tokens of a given type from the tree.
- *
- * Does a depth-first traversal and returns all matching tokens in order.
- *
- * @param node - The root of the subtree to search.
- * @param tokenType - The token type to look for (e.g., "NUMBER").
- * @returns A list of matching Token objects in tree-traversal order.
- */
-function collectTokens(
-  node: ASTNode | Token,
-  tokenType: string,
-): Token[] {
-  if (!isASTNode(node)) {
-    if (node.type === tokenType) {
-      return [node];
-    }
-    return [];
-  }
-  const tokens: Token[] = [];
-  for (const child of node.children) {
-    tokens.push(...collectTokens(child, tokenType));
-  }
-  return tokens;
 }
 
 /**
@@ -1003,7 +977,7 @@ describe("GrammarParserTraceMode", () => {
     const lines = output.split("\n").filter((l) => l.startsWith("[TRACE]"));
     expect(lines.length).toBeGreaterThan(0);
     for (const line of lines) {
-      expect(line).toMatch(traceLinePattern);
+      expect(traceLinePattern.test(line)).toBe(true);
     }
   });
 

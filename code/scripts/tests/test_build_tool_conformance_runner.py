@@ -655,13 +655,13 @@ class CorpusTests(unittest.TestCase):
             {
                 "boundary_count": 46,
                 "input_count": 61,
-                "scope_count": 543,
-                "authorization_count": 564,
+                "scope_count": 541,
+                "authorization_count": 562,
             },
         )
         self.assertEqual(
             runner.repository_source_input_boundary_digest(boundary),
-            "aba623188639a9ce57debe24041769cc09e7e29adf1b9dbddb2395bc55deb09c",
+            "66db257575bb472c32165450ca92b0164cf106a71b20e79390b2c9bfe5d20fba",
         )
         by_id = {entry["id"]: entry for entry in boundary["boundaries"]}
         dart_hash_map = by_id["dart-hash-map-v1-corpus-input"]
@@ -1534,9 +1534,12 @@ class CorpusTests(unittest.TestCase):
                 "landing.css",
             ],
             # The products site is data-driven: every tracked `data/*.product`
-            # file, its identity sidecar, and the stylesheet.
+            # file and its identity sidecar, every prose page under
+            # `data/pages/` (/factory/, /factory/lessons/, /factory/playbook/,
+            # /about/), the wayback collection (`data/wayback.collection`,
+            # /products/wayback/), and the stylesheet.
             "code/sites/products": sorted(
-                ["products.css"]
+                ["products.css", "data/wayback.collection"]
                 + [
                     path
                     for name in os.listdir(
@@ -1544,6 +1547,13 @@ class CorpusTests(unittest.TestCase):
                     )
                     if name.endswith(".product")
                     for path in (f"data/{name}", f"data/.{name}.id.json")
+                ]
+                + [
+                    f"data/pages/{name}"
+                    for name in os.listdir(
+                        runner.REPO_ROOT / "code/sites/products/data/pages"
+                    )
+                    if name.endswith(".page")
                 ]
             ),
         }

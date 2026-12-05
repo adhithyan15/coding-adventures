@@ -1,8 +1,13 @@
 from __future__ import annotations
 
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from functools import partial
 from typing import cast
+from unittest.mock import patch
 
-import pytest
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from in_memory_data_store_protocol import CommandFrame, EngineResponse
 
 import in_memory_data_store_engine.engine as engine_module
@@ -30,6 +35,21 @@ def values(response: EngineResponse) -> list[bytes | int | str | None]:
 def assert_error(response: EngineResponse, contains: str) -> None:
     assert response.kind == "error"
     assert contains in str(response.value)
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    """Assert that the block raises ``exc_type`` (optionally matching regex)."""
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(f"Pattern {match!r} did not match {str(exc)!r}") from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
 
 
 def test_protocol_strings_numbers_and_keyspace() -> None:
@@ -153,39 +173,37 @@ def test_sets_sorted_sets_and_hyperloglog() -> None:
     assert execute(engine, "PFCOUNT", "missing").value == 0
 
 
-def test_expiry_database_and_admin_commands(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_expiry_database_and_admin_commands() -> None:
     now = 2_000_000
-    monkeypatch.setattr(engine_module, "_now_ms", lambda: now)
-    engine = DataStoreEngine()
-    execute(engine, "SET", "temporary", "value")
-    assert execute(engine, "TTL", "temporary").value == -1
-    assert execute(engine, "PERSIST", "temporary").value == 0
-    assert execute(engine, "EXPIRE", "temporary", "10").value == 1
-    assert execute(engine, "TTL", "temporary").value == 10
-    assert execute(engine, "PTTL", "temporary").value == 10_000
-    assert execute(engine, "PERSIST", "temporary").value == 1
-    assert execute(engine, "TTL", "temporary").value == -1
-    assert execute(engine, "EXPIREAT", "temporary", "1999").value == 1
-    assert execute(engine, "GET", "temporary") == EngineResponse.null()
-    assert execute(engine, "TTL", "temporary").value == -2
-    assert execute(engine, "EXPIRE", "missing", "1").value == 0
+    with patch.object(engine_module, "_now_ms", lambda: now):
+        engine = DataStoreEngine()
+        execute(engine, "SET", "temporary", "value")
+        assert execute(engine, "TTL", "temporary").value == -1
+        assert execute(engine, "PERSIST", "temporary").value == 0
+        assert execute(engine, "EXPIRE", "temporary", "10").value == 1
+        assert execute(engine, "TTL", "temporary").value == 10
+        assert execute(engine, "PTTL", "temporary").value == 10_000
+        assert execute(engine, "PERSIST", "temporary").value == 1
+        assert execute(engine, "TTL", "temporary").value == -1
+        assert execute(engine, "EXPIREAT", "temporary", "1999").value == 1
+        assert execute(engine, "GET", "temporary") == EngineResponse.null()
+        assert execute(engine, "TTL", "temporary").value == -2
+        assert execute(engine, "EXPIRE", "missing", "1").value == 0
 
-    execute(engine, "SET", "db0", "zero")
-    assert execute(engine, "SELECT", "1") == EngineResponse.ok()
-    execute(engine, "SET", "db1", "one")
-    assert execute(engine, "DBSIZE").value == 1
-    assert b"active_db:1" in cast(bytes, execute(engine, "INFO").value)
-    assert execute(engine, "FLUSHDB") == EngineResponse.ok()
-    assert execute(engine, "DBSIZE").value == 0
-    execute(engine, "SET", "again", "one")
-    assert execute(engine, "FLUSHALL") == EngineResponse.ok()
-    execute(engine, "SELECT", "0")
-    assert execute(engine, "DBSIZE").value == 0
+        execute(engine, "SET", "db0", "zero")
+        assert execute(engine, "SELECT", "1") == EngineResponse.ok()
+        execute(engine, "SET", "db1", "one")
+        assert execute(engine, "DBSIZE").value == 1
+        assert b"active_db:1" in cast(bytes, execute(engine, "INFO").value)
+        assert execute(engine, "FLUSHDB") == EngineResponse.ok()
+        assert execute(engine, "DBSIZE").value == 0
+        execute(engine, "SET", "again", "one")
+        assert execute(engine, "FLUSHALL") == EngineResponse.ok()
+        execute(engine, "SELECT", "0")
+        assert execute(engine, "DBSIZE").value == 0
 
 
-@pytest.mark.parametrize(
-    ("parts", "message"),
-    [
+_ARITY_CASES: list[tuple[tuple[str, ...], str]] = [
         (("PING", "a", "b"), "wrong number"),
         (("ECHO",), "wrong number"),
         (("SET", "a"), "wrong number"),
@@ -236,8 +254,9 @@ def test_expiry_database_and_admin_commands(monkeypatch: pytest.MonkeyPatch) -> 
         (("FLUSHALL", "x"), "wrong number"),
         (("DBSIZE", "x"), "wrong number"),
         (("INFO", "x"), "wrong number"),
-    ],
-)
+    ]
+
+
 def test_arity_errors(parts: tuple[str, ...], message: str) -> None:
     assert_error(execute(DataStoreEngine(), *parts), message)
 
@@ -296,25 +315,25 @@ def test_type_parse_and_command_errors() -> None:
     assert_error(execute(engine, "EXPIRE", "string", "bad"), "integer")
 
 
-def test_storage_helpers_and_sorted_set_edges(monkeypatch: pytest.MonkeyPatch) -> None:
-    with pytest.raises(ValueError, match="positive"):
+def test_storage_helpers_and_sorted_set_edges() -> None:
+    with _raises(ValueError, match="positive"):
         Store(0)
     store = Store(2)
     store.select(1)
     assert store.active_db == 1
 
     now = 50_000
-    monkeypatch.setattr(engine_module, "_now_ms", lambda: now)
-    database = Database()
-    database.set(b"live", Entry(EntryType.STRING, b"yes"))
-    database.set(b"old", Entry(EntryType.STRING, b"no", now - 1))
-    assert database.get(b"missing") is None
-    assert database.get(b"old") is None
-    assert database.delete(b"missing") is False
-    assert database.keys(b"l?ve") == [b"live"]
-    database.expire_lazy(b"live")
-    database.clear()
-    assert database.entries == {}
+    with patch.object(engine_module, "_now_ms", lambda: now):
+        database = Database()
+        database.set(b"live", Entry(EntryType.STRING, b"yes"))
+        database.set(b"old", Entry(EntryType.STRING, b"no", now - 1))
+        assert database.get(b"missing") is None
+        assert database.get(b"old") is None
+        assert database.delete(b"missing") is False
+        assert database.keys(b"l?ve") == [b"live"]
+        database.expire_lazy(b"live")
+        database.clear()
+        assert database.entries == {}
 
     sorted_set = SortedSet()
     assert sorted_set.range_by_index(0, 1) == []
@@ -330,9 +349,45 @@ def test_storage_helpers_and_sorted_set_edges(monkeypatch: pytest.MonkeyPatch) -
     assert sorted_set.remove(b"a") is True
 
 
-def test_public_frame_and_time_helpers(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(engine_module, "_now_ms", lambda: 1234)
-    engine = DataStoreEngine()
-    assert engine.current_time_ms() == 1234
-    frame = CommandFrame.new("ping")
-    assert engine.execute_frame(frame).value == "PONG"
+def test_public_frame_and_time_helpers() -> None:
+    with patch.object(engine_module, "_now_ms", lambda: 1234):
+        engine = DataStoreEngine()
+        assert engine.current_time_ms() == 1234
+        frame = CommandFrame.new("ping")
+        assert engine.execute_frame(frame).value == "PONG"
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all in-memory-data-store-engine tests into a deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if (
+            name.startswith("test_")
+            and name != "test_arity_errors"
+            and callable(obj)
+            and getattr(obj, "__module__", None) == __name__
+        ):
+            suite.add(f"{__name__}/{name}", _wrap(obj))
+    for idx, (parts, message) in enumerate(_ARITY_CASES):
+        suite.add(
+            f"{__name__}/test_arity_errors.{idx}.{'_'.join(parts)}",
+            _wrap(partial(test_arity_errors, parts, message)),
+        )
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

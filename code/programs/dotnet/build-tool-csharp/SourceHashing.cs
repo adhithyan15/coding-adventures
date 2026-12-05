@@ -224,9 +224,9 @@ public static partial class Hasher
     private const ulong MaximumGlobMatchWork = 50_000_000;
 
     public const string LanguageSourceInputRegistryDigest =
-        "6b61f49f20ac3abe849aec6a8d24af11a30564f2865b0fb0946775e1f355fe0a";
+        "812b64a02199082e549b368d4e0ec8a30319d8dd56e16e83fa689f9c5f5c294d";
     public const string RepositorySourceInputBoundaryDigest =
-        "aba623188639a9ce57debe24041769cc09e7e29adf1b9dbddb2395bc55deb09c";
+        "66db257575bb472c32165450ca92b0164cf106a71b20e79390b2c9bfe5d20fba";
 
     private static readonly JsonSerializerOptions RegistryJsonOptions = new()
     {
