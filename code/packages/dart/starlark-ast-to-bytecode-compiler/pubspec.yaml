@@ -1,0 +1,24 @@
+name: coding_adventures_starlark_ast_to_bytecode_compiler
+version: 0.1.0
+description: 'Starlark AST to bytecode: all grammar rule handlers over the GenericCompiler.'
+repository: https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/dart/starlark-ast-to-bytecode-compiler
+publish_to: none
+
+environment:
+  sdk: ^3.0.0
+
+dependencies:
+  coding_adventures_bytecode_compiler:
+    path: ../bytecode-compiler
+  coding_adventures_starlark_compiler:
+    path: ../starlark-compiler
+  coding_adventures_virtual_machine:
+    path: ../virtual-machine
+
+dev_dependencies:
+  test: ^1.24.0
+  coverage: ^1.6.0
+  coding_adventures_pbt:
+    path: ../pbt
+  coding_adventures_fuzz:
+    path: ../fuzz
