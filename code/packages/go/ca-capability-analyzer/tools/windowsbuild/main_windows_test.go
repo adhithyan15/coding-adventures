@@ -256,7 +256,7 @@ func TestWindowsFrontFailsWithoutCandidateAndUsesOnlyFirstCandidate(t *testing.T
 func windowsLongTempPath(t *testing.T, path string) string {
 	t.Helper()
 	abs, err := filepath.Abs(path)
-	if err != nil || !filepath.IsAbs(abs) || filepath.VolumeName(abs) == "" {
+	if err != nil || !filepath.IsAbs(abs) || !isDOSRooted(abs) {
 		t.Fatalf("temporary fixture root is not an absolute DOS path: %q (%v)", abs, err)
 	}
 	if err := rejectReparseChain(abs); err != nil {
@@ -276,7 +276,7 @@ func windowsLongTempPath(t *testing.T, path string) string {
 		t.Fatalf("query temporary fixture long path: length=%d error=%v", n, err)
 	}
 	longPath := syscall.UTF16ToString(buffer[:n])
-	if !filepath.IsAbs(longPath) || filepath.VolumeName(longPath) == "" || strings.HasPrefix(longPath, `\\?\`) {
+	if !filepath.IsAbs(longPath) || !isDOSRooted(longPath) || strings.HasPrefix(longPath, `\\?\`) {
 		t.Fatalf("filesystem returned a non-ordinary DOS long path: %q", longPath)
 	}
 	longInfo, err := os.Stat(longPath)
