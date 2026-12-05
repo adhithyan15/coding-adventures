@@ -87,8 +87,8 @@ func TestWarrantGrammarInputsSelectTheirConsumers(t *testing.T) {
 				withoutGrammar = append(withoutGrammar, pkg)
 			}
 		}
-		if _, err := repositoryInputConsumersForChange([]string{input}, withoutGrammar, "all"); err == nil {
-			t.Fatal("missing Warrant consumer must fail closed")
+		if _, err := repositoryInputConsumersForChange([]string{input}, withoutGrammar, "all"); err == nil || !strings.Contains(err.Error(), `repository input consumer "rust/warrant-grammar"`) {
+			t.Fatalf("missing Warrant consumer must fail closed with its own diagnostic, got %v", err)
 		}
 		if got, err := repositoryInputConsumersForChange([]string{input}, packages, "go"); err != nil || len(got) != 0 {
 			t.Fatalf("language filtering: %v, %v", got, err)
