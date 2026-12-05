@@ -1148,8 +1148,6 @@ internal static class SourceInputRegistryProjection
           "code/packages/python/lexer",
           "code/packages/python/logic-gates",
           "code/packages/python/music-analysis",
-          "code/packages/python/parallel-execution-engine",
-          "code/packages/python/parser",
           "code/packages/python/riscv-simulator",
           "code/packages/python/rom-bios",
           "code/packages/python/simulator-protocol",
