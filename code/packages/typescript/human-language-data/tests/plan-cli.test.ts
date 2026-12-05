@@ -366,7 +366,7 @@ describe("the plan CLI", () => {
     expect(pruned).toEqual(real);
   }, 120_000);
 
-  it("does not let an unreadable inventory look like an absent one", () => {
+  it("does not let an unreadable inventory look like an absent one", async () => {
     // The HIGH finding. `listExamInventories` lists any file that parses;
     // `loadExamInventory` is stricter. A file in the gap was listed as PRESENT
     // (so no `exam-inventory` item) and threw on load (so no `exam-point` item) —
@@ -376,7 +376,8 @@ describe("the plan CLI", () => {
     editInventory(root, "exam-inventory-french-a1.json", (doc) => {
       doc.points = [];
     });
-    const { code, out, err } = run(root);
+    // Use the normal CLI's bounded concurrent reads for the full corpus.
+    const { code, out, err } = await runAsync(root);
     expect(code).toBe(1);
     expect(err).toMatch(/french A1 inventory exists but could not be read/);
     // It comes BACK as an inventory to write, which is what the old comment
