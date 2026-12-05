@@ -510,3 +510,52 @@ func TestBoardVMProtocolCorpusInputsChangeBothConsumerHashes(t *testing.T) {
 		}
 	}
 }
+
+func TestBoardVMJavaAndResetRepositoryInputRoutesCoexist(t *testing.T) {
+	packages := []discovery.Package{
+		{Name: "java/board-vm-protocol", Language: "java"},
+		{Name: "rust/board-vm-client", Language: "rust"},
+		{Name: "rust/fixed-point", Language: "rust"},
+		{Name: "rust/game-clock", Language: "rust"},
+		{Name: "rust/ca-assurance-report", Language: "rust"},
+		{Name: "rust/warrant-ir", Language: "rust"},
+		{Name: "python/warrant-oracle", Language: "python"},
+		{Name: "typescript/game-input-frame", Language: "typescript"},
+	}
+	changed := []string{javaBoardVMProtocolInputPaths[0], boardVMClientRustCargoConfigPath}
+	wantByLanguage := map[string]map[string]bool{
+		"all": {
+			"java/board-vm-protocol":      true,
+			"rust/board-vm-client":        true,
+			"rust/fixed-point":            true,
+			"rust/game-clock":             true,
+			"rust/ca-assurance-report":    true,
+			"rust/warrant-ir":             true,
+			"python/warrant-oracle":       true,
+			"typescript/game-input-frame": true,
+		},
+		"java": {"java/board-vm-protocol": true},
+		"rust": {
+			"rust/board-vm-client":     true,
+			"rust/fixed-point":         true,
+			"rust/game-clock":          true,
+			"rust/ca-assurance-report": true,
+			"rust/warrant-ir":          true,
+		},
+		"python":     {"python/warrant-oracle": true},
+		"typescript": {"typescript/game-input-frame": true},
+		"go":         {},
+	}
+	for language, want := range wantByLanguage {
+		got, err := repositoryInputConsumersForChange(changed, packages, language)
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("Java+RESET changes (%s) selected %v, err %v; want %v", language, got, err, want)
+		}
+	}
+	if got, want := repositoryInputsForPackage("java/board-vm-protocol"), javaBoardVMProtocolInputPaths; !reflect.DeepEqual(got, want) {
+		t.Errorf("Java package inputs = %v; want %v", got, want)
+	}
+	if got, want := repositoryInputsForPackage("python/warrant-oracle"), []string{warrantOracleCargoConfig}; !reflect.DeepEqual(got, want) {
+		t.Errorf("Warrant oracle fallback inputs = %v; want %v", got, want)
+	}
+}

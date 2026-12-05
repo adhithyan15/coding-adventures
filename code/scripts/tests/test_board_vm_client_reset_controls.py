@@ -146,7 +146,7 @@ class ResetControlSourceTests(unittest.TestCase):
         try:
             MODULE.TOOL_PATHS = tool_paths
             with tempfile.TemporaryDirectory(prefix="reset-child-env-") as temporary:
-                receipt = Path(temporary)
+                receipt = Path(temporary).resolve(strict=True)
                 with patch.dict(os.environ, sentinels, clear=False):
                     record, stdout, stderr = MODULE.execute(
                         receipt, "ambient-sentinel-probe", [sys.executable, "-c", child], timeout=20
@@ -331,7 +331,7 @@ class ResetControlSourceTests(unittest.TestCase):
 
     def test_tool_metadata_resolves_actual_installed_sysroot_executables(self):
         with tempfile.TemporaryDirectory(prefix="reset-tool-shims-") as temporary:
-            root = Path(temporary)
+            root = Path(temporary).resolve(strict=True)
             sysroot = root / "sysroot"
             bindir = sysroot / "bin"
             bindir.mkdir(parents=True)

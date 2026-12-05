@@ -66,7 +66,15 @@ func TestWarrantGrammarInputsSelectOnlyTheirConsumer(t *testing.T) {
 			want["typescript/board-vm-client"] = true
 		}
 		got, err := repositoryInputConsumersForChange([]string{input}, packages, "all")
-		if err != nil || !reflect.DeepEqual(got, withProductsConsumer(input, want)) {
+		wantConsumers := want
+		if input == "code/specs/VER04-warrant-language.md" {
+			wantConsumers = map[string]bool{}
+			for name := range want {
+				wantConsumers[name] = true
+			}
+			wantConsumers["unknown/products"] = true
+		}
+		if err != nil || !reflect.DeepEqual(got, wantConsumers) {
 			t.Fatalf("%s: got %v, err %v", input, got, err)
 		}
 		withoutSelectedConsumers := make([]discovery.Package, 0, len(packages)-len(want))
