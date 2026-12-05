@@ -615,6 +615,7 @@ func TestNegativeControlCheckerSelectsDeclaredConsumers(t *testing.T) {
 		got, err := repositoryInputConsumersForChange([]string{input}, packages, "all")
 		want := map[string]bool{"rust/warrant-grammar": true}
 		if input == "code/scripts/warrant_negctl.py" {
+			want["rust/vos-sched-fp-bitmap"] = true
 			want["typescript/board-vm-client"] = true
 			want["python/warrant-oracle"] = true
 			for crate := range vosNegctlImplementationCrates {
@@ -623,6 +624,67 @@ func TestNegativeControlCheckerSelectsDeclaredConsumers(t *testing.T) {
 		}
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("%s: got %v, err %v", input, got, err)
+		}
+	}
+}
+
+func TestD174HelpersSelectOnlyTheirRealConsumers(t *testing.T) {
+	packages := []discovery.Package{
+		{Name: "rust/warrant-grammar", Language: "rust"},
+		{Name: "rust/vos-sched-fp-bitmap", Language: "rust"},
+		{Name: "rust/vos-sched-any", Language: "rust"},
+		{Name: "rust/vos-sched-rr", Language: "rust"},
+		{Name: "rust/vos-pool-any", Language: "rust"},
+		{Name: "rust/vos-pool-bitmap", Language: "rust"},
+		{Name: "typescript/board-vm-client", Language: "typescript"},
+		{Name: "python/warrant-oracle", Language: "python"},
+	}
+	for _, input := range vosD174Paths {
+		if !isVosD174Input(input) || !isWarrantGrammarInput(input) {
+			t.Fatalf("D174 path is not registered with its executable test home: %s", input)
+		}
+		got, err := repositoryInputConsumersForChange([]string{input}, packages, "all")
+		want := map[string]bool{"rust/warrant-grammar": true, "rust/vos-sched-fp-bitmap": true}
+		if input == "code/scripts/warrant_negctl.py" {
+			for _, consumer := range []string{"rust/vos-sched-any", "rust/vos-sched-rr", "rust/vos-pool-any", "rust/vos-pool-bitmap"} {
+				want[consumer] = true
+			}
+			want["typescript/board-vm-client"] = true
+			want["python/warrant-oracle"] = true
+		}
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("%s: got %v, err %v; want %v", input, got, err, want)
+		}
+		if input == "code/scripts/warrant_negctl.py" {
+			selected, err := repositoryInputConsumersForChange([]string{input}, packages, "rust")
+			wantRust := map[string]bool{
+				"rust/warrant-grammar": true, "rust/vos-sched-fp-bitmap": true,
+				"rust/vos-sched-any": true, "rust/vos-sched-rr": true,
+				"rust/vos-pool-any": true, "rust/vos-pool-bitmap": true,
+			}
+			if err != nil || !reflect.DeepEqual(selected, wantRust) {
+				t.Fatalf("%s (rust): got %v, err %v; want %v", input, selected, err, wantRust)
+			}
+			selected, err = repositoryInputConsumersForChange([]string{input}, packages, "typescript")
+			wantTypeScript := map[string]bool{"typescript/board-vm-client": true}
+			if err != nil || !reflect.DeepEqual(selected, wantTypeScript) {
+				t.Fatalf("%s (typescript): got %v, err %v; want %v", input, selected, err, wantTypeScript)
+			}
+			selected, err = repositoryInputConsumersForChange([]string{input}, packages, "python")
+			wantPython := map[string]bool{"python/warrant-oracle": true}
+			if err != nil || !reflect.DeepEqual(selected, wantPython) {
+				t.Fatalf("%s (python): got %v, err %v; want %v", input, selected, err, wantPython)
+			}
+		}
+	}
+	for _, input := range []string{
+		"code/scripts/warrant_prebuilt_extra.py",
+		"code/scripts/tests/test_warrant_process_windows.py.bak",
+		"code/scripts/sub/warrant_prebuilt.py",
+	} {
+		got, err := repositoryInputConsumersForChange([]string{input}, packages, "all")
+		if err != nil || len(got) != 0 {
+			t.Fatalf("lookalike D174 input %s selected %v, err %v", input, got, err)
 		}
 	}
 }

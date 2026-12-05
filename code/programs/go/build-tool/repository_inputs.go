@@ -545,6 +545,19 @@ var (
 		// only this package, not every adopter that calls the script.
 		"code/scripts/warrant_negctl.py",
 		"code/scripts/tests/test_warrant_negctl.py",
+		"code/scripts/tests/test_warrant_negctl_exact.py",
+		"code/scripts/warrant_prebuilt.py",
+		"code/scripts/warrant_prebuilt_runner.py",
+		"code/scripts/tests/test_warrant_prebuilt.py",
+		"code/scripts/tests/fixtures/d174-vos-sched-fp-bitmap/test-manifest.json",
+		"code/scripts/warrant_process_linux.py",
+		"code/scripts/tests/test_warrant_process_linux.py",
+		"code/scripts/warrant_process_windows.py",
+		"code/scripts/tests/test_warrant_process_windows.py",
+		"code/scripts/warrant_lease_windows.py",
+		"code/scripts/tests/test_warrant_lease_windows.py",
+		// The prebuilt supervisor imports the shared kill-on-close Job helper.
+		"code/scripts/adj_stdlib_provenance.py",
 		"code/scripts/tfv.py",
 		"code/specs/VER04-warrant-language.md",
 		"code/specs/VER04a-warrant-source-admission.md",
@@ -606,11 +619,13 @@ var (
 	warrantGoRunnerPackage   = "code/packages/go/warrant-corpus"
 	warrantGoLaneCorpusPaths = append(append([]string{}, warrantGoLaneInputs...), warrantConformanceFixture)
 	warrantGoLanePilotPaths  = append(append([]string{}, warrantGoLaneInputs...), warrantGoRunnerPackage)
-	// warrantOraclePaths are the files the independent Warrant oracle
-	// (python/warrant-oracle, VER04r section 10) reads: every adopter
-	// specification it parses and the one v1 corpus it gates against. The
-	// oracle re-derives everything from the source, so a change to any of
-	// these files must re-run it (that is the gate of VER04r 10.4).
+	// The CRC checker copies this canonical workspace config into its temp
+	// mirror because Cargo discovers config from the child process cwd.
+	warrantOracleCargoConfig = "code/packages/rust/.cargo/config.toml"
+	// warrantOraclePaths are the repository files consumed by the independent
+	// Warrant oracle (python/warrant-oracle, VER04r section 10): adopter specs,
+	// the v1 corpus it gates, and the CRC checker's copied Rust Cargo config.
+	// A change to any of these files must re-run the oracle (VER04r 10.4).
 	warrantOraclePaths = append([]string{
 		"code/specs/ct-compare.warrant",
 		"code/specs/daw-timeline.warrant",
@@ -624,6 +639,7 @@ var (
 		"code/specs/indian-music-theory.warrant",
 		"code/specs/board-vm-crc.warrant",
 		"code/packages/python/warrant-oracle/tests/test_board_vm_crc_reference.py",
+		warrantOracleCargoConfig,
 		"code/scripts/warrant_negctl.py",
 		"code/specs/fixtures/ct-compare-warrant-v1/corpus.json",
 		// CV2-S3d: the BUILD also runs verify-v2 on each adopter's committed v2 fixture, with
@@ -776,6 +792,21 @@ var (
 		"code/specs/fixtures/ct-compare-warrant-v1/consumers.json",
 		"code/specs/fixtures/ct-compare-warrant-v1/consumers.schema.json",
 		"code/scripts/tfv.py",
+	}
+	vosD174Paths = []string{
+		"code/scripts/warrant_prebuilt.py",
+		"code/scripts/warrant_prebuilt_runner.py",
+		"code/scripts/warrant_process_linux.py",
+		"code/scripts/warrant_process_windows.py",
+		"code/scripts/warrant_lease_windows.py",
+		"code/scripts/adj_stdlib_provenance.py",
+		"code/scripts/warrant_negctl.py",
+		"code/scripts/tests/test_warrant_prebuilt.py",
+		"code/scripts/tests/test_warrant_negctl_exact.py",
+		"code/scripts/tests/fixtures/d174-vos-sched-fp-bitmap/test-manifest.json",
+		"code/scripts/tests/test_warrant_process_linux.py",
+		"code/scripts/tests/test_warrant_process_windows.py",
+		"code/scripts/tests/test_warrant_lease_windows.py",
 	}
 )
 
@@ -3024,6 +3055,11 @@ func isGoRV32IBranchDepthInput(changed string) bool {
 // repositoryInputsForPackage returns exact repository-relative files that
 // package tests read and that must participate in the fallback cache key.
 func repositoryInputsForPackage(packageName string) []string {
+	if packageName == "python/warrant-oracle" {
+		// This config is copied into the detached CRC corpus mirror before Cargo
+		// runs, so changes must invalidate the oracle package's fallback hash.
+		return []string{warrantOracleCargoConfig}
+	}
 	if packageName == "java/board-vm-protocol" {
 		return append([]string(nil), javaBoardVMProtocolInputPaths...)
 	}
@@ -3550,7 +3586,20 @@ func isWarrantGrammarInput(changed string) bool {
 		changed == "code/specs/fixtures/ct-compare-warrant-v1/consumers.schema.json" ||
 		changed == "code/specs/VER04-warrant-language.md" ||
 		changed == "code/specs/VER04a-warrant-source-admission.md" ||
-		changed == "code/specs/VER04p-warrant-floats.md"
+		changed == "code/specs/VER04p-warrant-floats.md" ||
+		isVosD174Input(changed)
+}
+
+// isVosD174Input selects the single D174 bitmap pilot and its executable
+// supervisor/process/lease test suite. It intentionally names only the closed
+// helper list above; no other VOS implementation consumes this pilot.
+func isVosD174Input(changed string) bool {
+	for _, path := range vosD174Paths {
+		if changed == path {
+			return true
+		}
+	}
+	return false
 }
 
 // These Perl packages load Rust cdylibs and share a helper outside their own
@@ -3666,12 +3715,21 @@ func vosImplementationRow(crate string) repositoryInputConsumer {
 		paths = append(paths, vosToolFiles...)
 		inputs += " plus the shared warrant_negctl.py sabotage helper"
 	}
+	if crate == "vos-sched-fp-bitmap" {
+		for _, path := range vosD174Paths {
+			if !slices.Contains(paths, path) {
+				paths = append(paths, path)
+			}
+		}
+		inputs += " and its D174 native harness supervisor/process/lease helpers and tests"
+	}
 	return repositoryInputConsumer{
 		name:     "rust/" + crate,
 		language: "rust",
 		inputs:   inputs,
 		matches: func(changed string) bool {
-			return changed == doc || isVosToolInput(changed) || (vosNegctlImplementationCrates[crate] && isVosToolFileInput(changed))
+			return changed == doc || isVosToolInput(changed) || (vosNegctlImplementationCrates[crate] && isVosToolFileInput(changed)) ||
+				(crate == "vos-sched-fp-bitmap" && isVosD174Input(changed))
 		},
 		paths: paths,
 	}

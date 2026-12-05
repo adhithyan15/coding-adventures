@@ -162,6 +162,7 @@ func TestBoardVMTypeScriptInputControlsSelectOnlyTypeScriptConsumer(t *testing.T
 		{Name: "typescript/game-input-frame", Language: "typescript"},
 		{Name: "python/warrant-oracle", Language: "python"},
 		{Name: "go/build-tool", Language: "go"},
+		{Name: "rust/vos-sched-fp-bitmap", Language: "rust"},
 	}
 	for _, testCase := range []struct {
 		input  string
