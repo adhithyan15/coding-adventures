@@ -33,6 +33,38 @@ func expectedBoardVMProtocolRepositoryInputs() []string {
 	}
 }
 
+func TestBoardVMProtocolCorpusSelectsRustAndTypeScriptConsumers(t *testing.T) {
+	packages := []discovery.Package{
+		{Name: "rust/board-vm-protocol", Language: "rust"},
+		{Name: "rust/board-vm-ir", Language: "rust"},
+		{Name: "go/build-tool", Language: "go"},
+		{Name: "typescript/board-vm-client", Language: "typescript"},
+		{Name: "java/board-vm-protocol", Language: "java"},
+	}
+	want := map[string]bool{
+		"rust/board-vm-protocol":     true,
+		"typescript/board-vm-client": true,
+		"java/board-vm-protocol":     true,
+	}
+	for _, input := range []string{boardVMProtocolVectorsPath, boardVMProtocolReferencePath} {
+		selected, err := repositoryInputConsumersForChange([]string{input}, packages, "all")
+		if err != nil || !reflect.DeepEqual(selected, want) {
+			t.Errorf("%s (all) selected %v, err %v; want %v", input, selected, err, want)
+		}
+		for language, expected := range map[string]map[string]bool{
+			"go":         {},
+			"python":     {},
+			"rust":       {"rust/board-vm-protocol": true},
+			"typescript": {"typescript/board-vm-client": true},
+		} {
+			selected, err := repositoryInputConsumersForChange([]string{input}, packages, language)
+			if err != nil || !reflect.DeepEqual(selected, expected) {
+				t.Errorf("%s (%s) selected %v, err %v; want %v", input, language, selected, err, expected)
+			}
+		}
+	}
+}
+
 func boardVMProtocolLookalikeInputs() []string {
 	return []string{
 		boardVMProtocolVectorsPath + ".bak",
@@ -68,12 +100,13 @@ func TestBoardVMProtocolCorpusSelectsDeclaredConsumers(t *testing.T) {
 		{Name: "go/build-tool", Language: "go"},
 		{Name: "go/programs/build-tool", Language: "go"},
 		{Name: "typescript/board-vm-client", Language: "typescript"},
+		{Name: "java/board-vm-protocol", Language: "java"},
 	}
 	protocolOnly := map[string]bool{"rust/board-vm-protocol": true}
 	for _, input := range expectedBoardVMProtocolRepositoryInputs() {
 		want := protocolOnly
 		if input == boardVMProtocolVectorsPath || input == boardVMProtocolReferencePath {
-			want = map[string]bool{"rust/board-vm-protocol": true, "typescript/board-vm-client": true}
+			want = map[string]bool{"rust/board-vm-protocol": true, "typescript/board-vm-client": true, "java/board-vm-protocol": true}
 		}
 		if input == "code/specs/board-vm-protocol.warrant" {
 			want = map[string]bool{"rust/board-vm-protocol": true, "rust/warrant-grammar": true}

@@ -38,6 +38,7 @@ func TestWarrantGrammarInputsSelectTheirConsumers(t *testing.T) {
 		{Name: "rust/ca-assurance-report", Language: "rust"},
 		{Name: "rust/board-vm-protocol", Language: "rust"},
 		{Name: "rust/board-vm-ir", Language: "rust"},
+		{Name: "unknown/products", Language: "unknown"},
 		{Name: "typescript/board-vm-client", Language: "typescript"},
 	}
 	for _, input := range []string{
@@ -72,8 +73,8 @@ func TestWarrantGrammarInputsSelectTheirConsumers(t *testing.T) {
 			want["python/warrant-oracle"] = true
 			want["typescript/board-vm-client"] = true
 		}
-		if err != nil || !reflect.DeepEqual(got, want) {
-			t.Fatalf("%s: got %v, err %v; want %v", input, got, err, want)
+		if err != nil || !reflect.DeepEqual(got, withProductsConsumer(input, want)) {
+			t.Fatalf("%s: got %v, err %v", input, got, err)
 		}
 		withoutGrammar := make([]discovery.Package, 0, len(packages)-1)
 		for _, pkg := range packages {

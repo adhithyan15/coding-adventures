@@ -2,7 +2,7 @@
  * Tests for WavefrontEngine -- SIMD parallel execution (AMD GCN/RDNA style).
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { limm, fmul, halt } from "@coding-adventures/gpu-core";
 import {
   WavefrontEngine,

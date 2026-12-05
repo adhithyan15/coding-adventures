@@ -2,6 +2,12 @@
 
 All notable changes to the TypeScript Lexer package will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+
+- Migrated test runner from `pytest` / `pytest-cov` to `coding_adventures_test_bootstrap` TAP v14 runner.
+
 ## [0.2.0] - 2026-04-05
 
 ### Added
