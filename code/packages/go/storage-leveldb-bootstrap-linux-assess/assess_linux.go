@@ -17,12 +17,12 @@ import (
 // root is borrowed only during this call. It may create the conventional LOCK
 // entry while acquiring the directory lease; it never writes bootstrap data.
 func AssessRoot(root *os.Root, maxManifestRecordBytes int, maxFieldBytes uint32) (Assessment, error) {
-	lease, err := storageleveldbdirectorylock.Acquire(root)
+	session, err := Begin(root, maxManifestRecordBytes, maxFieldBytes)
 	if err != nil {
 		return Assessment{}, err
 	}
-	assessment, assessErr := assessHeld(root, maxManifestRecordBytes, maxFieldBytes)
-	closeErr := lease.Close()
+	_, assessment, assessErr := readHeldSnapshot(session.state.directory, int(session.state.directory.Fd()), session.state.plan, maxManifestRecordBytes, maxFieldBytes)
+	closeErr := session.Close()
 	if assessErr != nil {
 		return Assessment{}, assessErr
 	}
@@ -32,42 +32,73 @@ func AssessRoot(root *os.Root, maxManifestRecordBytes int, maxFieldBytes uint32)
 	return assessment, nil
 }
 
-func assessHeld(root *os.Root, maxManifestRecordBytes int, maxFieldBytes uint32) (Assessment, error) {
+// Begin acquires one directory lease and an independent held directory view.
+// root is borrowed only during this call. The returned session retains the
+// same directory identity and lock across successive Snapshot calls.
+func Begin(root *os.Root, maxManifestRecordBytes int, maxFieldBytes uint32) (*Session, error) {
+	lease, err := storageleveldbdirectorylock.Acquire(root)
+	if err != nil {
+		return nil, err
+	}
 	plan, err := storageleveldbbootstrapplan.Compose(maxManifestRecordBytes, maxFieldBytes)
 	if err != nil {
-		return Assessment{}, err
+		_ = lease.Close()
+		return nil, err
 	}
 	owned, err := root.OpenRoot(".")
 	if err != nil {
-		return Assessment{}, err
+		_ = lease.Close()
+		return nil, err
 	}
 	directory, err := owned.Open(".")
 	if err != nil {
 		_ = owned.Close()
-		return Assessment{}, err
+		_ = lease.Close()
+		return nil, err
 	}
-	assessment, readErr := readHeldSnapshot(directory, int(directory.Fd()), plan, maxManifestRecordBytes, maxFieldBytes)
-	directoryErr := directory.Close()
-	rootErr := owned.Close()
-	if readErr != nil {
-		return Assessment{}, readErr
-	}
-	if directoryErr != nil {
-		return Assessment{}, directoryErr
-	}
-	if rootErr != nil {
-		return Assessment{}, rootErr
-	}
-	return assessment, nil
+	return &Session{state: &sessionState{
+		ownedRoot:              owned,
+		directory:              directory,
+		lease:                  lease,
+		plan:                   plan,
+		maxManifestRecordBytes: maxManifestRecordBytes,
+		maxFieldBytes:          maxFieldBytes,
+	}}, nil
 }
 
-func readHeldSnapshot(directory *os.File, directoryFD int, plan storageleveldbbootstrapplan.Plan, maxManifestRecordBytes int, maxFieldBytes uint32) (Assessment, error) {
+// Snapshot returns detached bytes for one recognized projection while keeping
+// the session's same lease and directory identity held. Unrecognized or
+// oversized evidence returns a zero snapshot and ErrUnrecognized.
+func (session *Session) Snapshot() (storageleveldbbootstrapassess.Snapshot, error) {
+	if session == nil || session.state == nil {
+		return storageleveldbbootstrapassess.Snapshot{}, ErrSessionClosed
+	}
+	state := session.state
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	if state.closed || state.directory == nil || state.ownedRoot == nil {
+		return storageleveldbbootstrapassess.Snapshot{}, ErrSessionClosed
+	}
+	if _, err := state.directory.Seek(0, io.SeekStart); err != nil {
+		return storageleveldbbootstrapassess.Snapshot{}, err
+	}
+	snapshot, assessment, err := readHeldSnapshot(state.directory, int(state.directory.Fd()), state.plan, state.maxManifestRecordBytes, state.maxFieldBytes)
+	if err != nil {
+		return storageleveldbbootstrapassess.Snapshot{}, err
+	}
+	if assessment.Projection == storageleveldbbootstrapassess.ProjectionUnrecognized {
+		return storageleveldbbootstrapassess.Snapshot{}, ErrUnrecognized
+	}
+	return snapshot, nil
+}
+
+func readHeldSnapshot(directory *os.File, directoryFD int, plan storageleveldbbootstrapplan.Plan, maxManifestRecordBytes int, maxFieldBytes uint32) (storageleveldbbootstrapassess.Snapshot, Assessment, error) {
 	directoryEntries, err := directory.ReadDir(6)
 	if errors.Is(err, io.EOF) {
 		err = nil
 	}
 	if err != nil {
-		return Assessment{}, err
+		return storageleveldbbootstrapassess.Snapshot{}, Assessment{}, err
 	}
 	entries := make([]string, len(directoryEntries))
 	for index, entry := range directoryEntries {
@@ -75,7 +106,8 @@ func readHeldSnapshot(directory *os.File, directoryFD int, plan storageleveldbbo
 	}
 	snapshot := storageleveldbbootstrapassess.Snapshot{Entries: entries}
 	if len(entries) > 5 || hasForeignName(entries) {
-		return storageleveldbbootstrapassess.Assess(snapshot, maxManifestRecordBytes, maxFieldBytes)
+		assessment, assessErr := storageleveldbbootstrapassess.Assess(snapshot, maxManifestRecordBytes, maxFieldBytes)
+		return snapshot, assessment, assessErr
 	}
 	for _, name := range entries {
 		var observation storageleveldbbootstrapassess.File
@@ -97,13 +129,14 @@ func readHeldSnapshot(directory *os.File, directoryFD int, plan storageleveldbbo
 			continue
 		}
 		if err != nil {
-			return Assessment{}, err
+			return storageleveldbbootstrapassess.Snapshot{}, Assessment{}, err
 		}
 		if oversized {
-			return Assessment{Projection: storageleveldbbootstrapassess.ProjectionUnrecognized}, nil
+			return snapshot, Assessment{Projection: storageleveldbbootstrapassess.ProjectionUnrecognized}, nil
 		}
 	}
-	return storageleveldbbootstrapassess.Assess(snapshot, maxManifestRecordBytes, maxFieldBytes)
+	assessment, assessErr := storageleveldbbootstrapassess.Assess(snapshot, maxManifestRecordBytes, maxFieldBytes)
+	return snapshot, assessment, assessErr
 }
 
 func hasForeignName(entries []string) bool {

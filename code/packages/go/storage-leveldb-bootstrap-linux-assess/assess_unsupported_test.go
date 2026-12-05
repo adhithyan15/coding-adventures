@@ -24,4 +24,10 @@ func TestAssessRootUnsupportedHasNoFilesystemEffects(t *testing.T) {
 	if _, err := root.Open("LOCK"); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("unsupported assessment created LOCK: %v", err)
 	}
+	if session, err := Begin(root, 64, 1024); session != nil || !errors.Is(err, storageleveldbdirectorylock.ErrUnsupported) {
+		t.Fatalf("unsupported Begin=(%v,%v)", session, err)
+	}
+	if _, err := root.Open("LOCK"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unsupported Begin created LOCK: %v", err)
+	}
 }

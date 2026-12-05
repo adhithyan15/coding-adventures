@@ -7,6 +7,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
+	"sync"
 	"testing"
 
 	storageleveldbbootstrapassess "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-assess"
@@ -286,5 +288,228 @@ func TestVerifyIdentityDistinguishesChangedObject(t *testing.T) {
 	after.Ino++
 	if err := verifyIdentity(before, after); err != ErrEntryChanged {
 		t.Fatalf("changed identity error=%v, want ErrEntryChanged", err)
+	}
+}
+
+func TestSessionRetainsLeaseAndDetachedSnapshotUntilClose(t *testing.T) {
+	path := t.TempDir()
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, err := Begin(root, 64, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := root.Close(); err != nil {
+		t.Fatal(err)
+	}
+	first, err := session.Snapshot()
+	if err != nil || !reflect.DeepEqual(first.Entries, []string{"LOCK"}) {
+		t.Fatalf("first Session.Snapshot=(%+v,%v)", first, err)
+	}
+	first.Entries[0] = "mutated by caller"
+	contenderRoot, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	contenderLease, lockErr := storageleveldbdirectorylock.Acquire(contenderRoot)
+	if lockErr == nil {
+		_ = contenderLease.Close()
+		t.Fatal("session lost LOCK between snapshots")
+	}
+	if !errors.Is(lockErr, storageleveldbdirectorylock.ErrBusy) {
+		t.Fatalf("session lock check: %v", lockErr)
+	}
+	second, err := session.Snapshot()
+	if err != nil || !reflect.DeepEqual(second.Entries, []string{"LOCK"}) {
+		t.Fatalf("second Session.Snapshot=(%+v,%v)", second, err)
+	}
+	copySession := *session
+	if err := copySession.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := session.Close(); err != nil {
+		t.Fatalf("second Close=%v", err)
+	}
+	if _, err := session.Snapshot(); !errors.Is(err, ErrSessionClosed) {
+		t.Fatalf("Snapshot after Close=%v", err)
+	}
+	lease, err := storageleveldbdirectorylock.Acquire(contenderRoot)
+	if err != nil {
+		t.Fatalf("Session.Close did not release lease: %v", err)
+	}
+	if err := lease.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := contenderRoot.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSessionSnapshotBytesAreDetachedFromDiskAndLaterCaptures(t *testing.T) {
+	plan, err := storageleveldbbootstrapplan.Compose(64, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := t.TempDir()
+	want := bytes.Clone(plan.Manifest[:8])
+	if err := os.WriteFile(filepath.Join(path, plan.ManifestName), want, 0600); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, err := Begin(root, 64, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = root.Close()
+	first, err := session.Snapshot()
+	if err != nil || !bytes.Equal(first.Manifest.Data, want) {
+		t.Fatalf("first snapshot=%+v err=%v", first, err)
+	}
+	for index := range first.Manifest.Data {
+		first.Manifest.Data[index] ^= 0xff
+	}
+	second, err := session.Snapshot()
+	if err != nil || !bytes.Equal(second.Manifest.Data, want) {
+		t.Fatalf("later snapshot changed by caller buffer: %+v err=%v", second, err)
+	}
+	if disk, err := os.ReadFile(filepath.Join(path, plan.ManifestName)); err != nil || !bytes.Equal(disk, want) {
+		t.Fatalf("disk bytes changed: %x err=%v", disk, err)
+	}
+	if err := session.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSessionSnapshotKeepsOriginalDirectoryAfterRename(t *testing.T) {
+	parent := t.TempDir()
+	oldPath, movedPath := filepath.Join(parent, "old"), filepath.Join(parent, "moved")
+	if err := os.Mkdir(oldPath, 0700); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(oldPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, err := Begin(root, 64, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := root.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(oldPath, movedPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(oldPath, 0700); err != nil {
+		t.Fatal(err)
+	}
+	foreign := []byte("replacement must remain untouched")
+	if err := os.WriteFile(filepath.Join(oldPath, "000007.log"), foreign, 0600); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := session.Snapshot()
+	if err != nil || !reflect.DeepEqual(snapshot.Entries, []string{"LOCK"}) {
+		t.Fatalf("snapshot from held directory=(%+v,%v)", snapshot, err)
+	}
+	if _, err := os.Stat(filepath.Join(movedPath, "LOCK")); err != nil {
+		t.Fatalf("held directory did not retain lock identity: %v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(oldPath, "000007.log")); err != nil || !bytes.Equal(got, foreign) {
+		t.Fatalf("replacement changed: %q err=%v", got, err)
+	}
+	if err := session.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSessionUnrecognizedSnapshotReturnsZeroAndKeepsBytes(t *testing.T) {
+	path := t.TempDir()
+	orphan := []byte("foreign")
+	if err := os.WriteFile(filepath.Join(path, "000007.log"), orphan, 0600); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, err := Begin(root, 64, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := root.Close(); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := session.Snapshot()
+	if err != ErrUnrecognized || !reflect.DeepEqual(snapshot, storageleveldbbootstrapassess.Snapshot{}) {
+		t.Fatalf("unrecognized Snapshot=(%+v,%v)", snapshot, err)
+	}
+	if got, err := os.ReadFile(filepath.Join(path, "000007.log")); err != nil || !bytes.Equal(got, orphan) {
+		t.Fatalf("foreign bytes changed: %q err=%v", got, err)
+	}
+	if err := session.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSessionCloseSerializesWithSnapshots(t *testing.T) {
+	path := t.TempDir()
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, err := Begin(root, 64, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = root.Close()
+	start := make(chan struct{})
+	results := make(chan error, 8)
+	var wait sync.WaitGroup
+	for index := 0; index < cap(results); index++ {
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			<-start
+			_, err := session.Snapshot()
+			results <- err
+		}()
+	}
+	close(start)
+	if err := session.Close(); err != nil {
+		t.Fatal(err)
+	}
+	wait.Wait()
+	close(results)
+	for err := range results {
+		if err != nil && !errors.Is(err, ErrSessionClosed) {
+			t.Fatalf("concurrent Snapshot error=%v", err)
+		}
+	}
+}
+
+func TestBeginPreservesPlanErrorAndReleasesLease(t *testing.T) {
+	path := t.TempDir()
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, wantErr := storageleveldbbootstrapplan.Compose(-1, 1024)
+	if session, err := Begin(root, -1, 1024); err != wantErr || session != nil {
+		t.Fatalf("Begin invalid plan=(%v,%v), want exact %v", session, err, wantErr)
+	}
+	lease, err := storageleveldbdirectorylock.Acquire(root)
+	if err != nil {
+		t.Fatalf("failed Begin leaked lock: %v", err)
+	}
+	if err := lease.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := root.Close(); err != nil {
+		t.Fatal(err)
 	}
 }
