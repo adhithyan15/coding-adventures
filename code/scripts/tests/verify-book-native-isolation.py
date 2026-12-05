@@ -7,16 +7,20 @@ alone cannot stop. Its sentinel is in an attached stream, not visible text.
 """
 
 import importlib.util
+import json
 import os
 import re
 import socket
 import subprocess
+import sys
 import tempfile
+import threading
 import time
 import unittest
 import zlib
 from contextlib import nullcontext
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -251,7 +255,7 @@ else: raise AssertionError('shared resource was writable')
             (shared / "public.tex").read_text(), "ordinary public resource"
         )
 
-    def timeout_fixture(self):
+    def timeout_fixture(self, reset_parent_death=False):
         """Only a host release after timeout may let the child write its marker."""
         stage = self.stage()
         book = stage / "work/sample/book"
@@ -265,6 +269,10 @@ pathlib.Path('escaped-child').write_text('bad')
             + repr(child)
             + "]).wait()"
         )
+        if reset_parent_death:
+            parent = (
+                "import ctypes; assert ctypes.CDLL(None).prctl(1,0,0,0,0)==0; " + parent
+            )
         return stage, book, ["/usr/bin/python3", "-c", parent]
 
     def wait_for_child_ready(self, process, book):
@@ -282,9 +290,34 @@ pathlib.Path('escaped-child').write_text('bad')
             process.kill()
         process.wait(timeout=10)
 
-    def assert_timeout_children_terminated(self, host_wait_delay=0, omit_cleanup=False):
-        stage, book, command = self.timeout_fixture()
+    def start_live_fixture(self, stage, book, command, runner):
+        errors = []
+
+        def run():
+            try:
+                runner(stage, "sample", command, timeout=30)
+            except BaseException as error:  # noqa: BLE001 - re-raised in the test thread
+                errors.append(error)
+
+        thread = threading.Thread(target=run, daemon=True)
+        thread.start()
+
+        def finish():
+            (book / "release-child").write_text("release owned fixture during cleanup")
+            thread.join(timeout=10)
+            self.assertFalse(thread.is_alive(), "live fixture did not finish")
+            if errors:
+                raise errors.pop(0)
+
+        self.addCleanup(finish)
+        return SimpleNamespace(poll=lambda: None if thread.is_alive() else 0), finish
+
+    def assert_timeout_children_terminated(
+        self, host_wait_delay=0, omit_cleanup=False, reset_parent_death=False
+    ):
+        stage, book, command = self.timeout_fixture(reset_parent_death)
         real_popen = subprocess.Popen
+        real_runner = native.run_native
         test = self
 
         class ReadyProcess(real_popen):
@@ -298,19 +331,16 @@ pathlib.Path('escaped-child').write_text('bad')
                     time.sleep(host_wait_delay)
                 return super().wait(timeout=timeout)
 
-        def leak_child(argv, **kwargs):
+        def leak_child(stage, track, argv, timeout):
             # A fault control, never a production path: prove that this probe
             # rejects a descendant left alive after TimeoutExpired is reported.
-            timeout = kwargs.pop("timeout")
-            kwargs.pop("check")
-            process = real_popen(argv, **kwargs)
-            self.addCleanup(self.reap_fixture, process)
+            process, _ = self.start_live_fixture(stage, book, argv, real_runner)
             self.wait_for_child_ready(process, book)
             raise subprocess.TimeoutExpired(argv, timeout)
 
         with (
             patch.object(native.subprocess, "Popen", ReadyProcess),
-            patch.object(native.subprocess, "run", side_effect=leak_child)
+            patch.object(native, "run_native", side_effect=leak_child)
             if omit_cleanup
             else nullcontext(),
             self.assertRaises(subprocess.TimeoutExpired),
@@ -332,16 +362,13 @@ pathlib.Path('escaped-child').write_text('bad')
 
     def test_timeout_release_control_allows_live_child_output(self):
         stage, book, command = self.timeout_fixture()
-        process = subprocess.Popen(
-            native.sandbox_command(stage, "sample", command),
-            env={"PATH": native.SYSTEM_PATH, "LC_ALL": "C.UTF-8"},
-            stdin=subprocess.DEVNULL,
+        process, finish = self.start_live_fixture(
+            stage, book, command, native.run_native
         )
-        self.addCleanup(self.reap_fixture, process)
         self.wait_for_child_ready(process, book)
         self.assertFalse((book / "escaped-child").exists())
         (book / "release-child").write_text("positive live-child release")
-        self.assertEqual(process.wait(timeout=10), 0)
+        finish()
         self.assertEqual((book / "escaped-child").read_text(), "bad")
 
     def test_timeout_terminates_native_children(self):
@@ -350,11 +377,86 @@ pathlib.Path('escaped-child').write_text('bad')
     def test_timeout_terminates_children_after_delayed_host_wait(self):
         self.assert_timeout_children_terminated(host_wait_delay=2)
 
+    def test_timeout_survives_native_parent_death_signal_reset(self):
+        self.assert_timeout_children_terminated(reset_parent_death=True)
+
     def test_timeout_probe_detects_omitted_cleanup(self):
         with self.assertRaisesRegex(
             AssertionError, "native descendant survived timeout cleanup"
         ):
             self.assert_timeout_children_terminated(omit_cleanup=True)
+
+    def lifecycle_probe(self, cancel):
+        stage, _book, command = self.timeout_fixture(reset_parent_death=True)
+        # This outer test process deliberately adopts orphans. Any child left
+        # behind by the production worker is therefore observable, even on a
+        # minimal host whose own PID 1 does not reap zombies.
+        code = r"""
+import importlib.util,json,os,select,subprocess,sys,time
+from pathlib import Path
+spec=importlib.util.spec_from_file_location('owned_native',sys.argv[1])
+n=importlib.util.module_from_spec(spec);spec.loader.exec_module(n)
+stage=Path(sys.argv[2]);book=stage/'work/sample/book';command=json.loads(sys.argv[3])
+n.prctl(36,1)
+caller=None
+try:
+    if sys.argv[4]=='cancel':
+        worker_file=stage/'worker-pid'
+        bootstrap='import importlib.util,subprocess;from pathlib import Path;'
+        bootstrap+=f"s=importlib.util.spec_from_file_location('n',{sys.argv[1]!r});n=importlib.util.module_from_spec(s);s.loader.exec_module(n);"
+        bootstrap+='base=subprocess.Popen\n'
+        bootstrap+='class Recorded(base):\n def __init__(self,*a,**kw):\n  super().__init__(*a,**kw)\n  Path('+repr(str(worker_file))+').write_text(str(self.pid))\n'
+        bootstrap+='subprocess.Popen=Recorded\n'
+        bootstrap+=f'n.run_native(Path({str(stage)!r}),"sample",{command!r},timeout=30)'
+        caller=subprocess.Popen([sys.executable,'-I','-S','-c',bootstrap],stdin=subprocess.DEVNULL)
+        deadline=time.monotonic()+10
+        while not (book/'child-ready').exists():
+            assert caller.poll() is None, 'caller exited before descendant readiness'
+            assert time.monotonic()<deadline, 'descendant never started'
+            time.sleep(.01)
+        worker=int(worker_file.read_text());pidfd=os.pidfd_open(worker)
+        try:
+            caller.terminate();caller.wait(timeout=10)
+            assert select.select([pidfd],[],[],10)[0], 'worker did not finish cancellation'
+            os.waitpid(worker,0)
+        finally:os.close(pidfd)
+        (book/'release-child').write_text('release after caller and worker exit')
+        time.sleep(.5)
+        assert not (book/'escaped-child').exists(), 'descendant survived caller cancellation'
+    else:
+        for _ in range(3):n.run_native(stage,'sample',['/usr/bin/true'],timeout=10)
+    try:os.waitpid(-1,os.WNOHANG)
+    except ChildProcessError:pass
+    else:raise AssertionError('supervisor left an adopted child or zombie')
+finally:
+    if caller is not None and caller.poll() is None:
+        caller.terminate();caller.wait(timeout=10)
+    n.reap_owned_children()
+"""
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-S",
+                "-c",
+                code,
+                str(DRIVER.with_name("book_native_sandbox.py")),
+                str(stage),
+                json.dumps(command),
+                "cancel" if cancel else "success",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=40,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_successful_calls_leave_no_adopted_zombies(self):
+        self.lifecycle_probe(cancel=False)
+
+    def test_caller_cancellation_reaps_the_native_tree(self):
+        self.lifecycle_probe(cancel=True)
 
     def test_native_svg_conversion_preserves_geometry(self):
         figure = self.book / "figures/ordinary.svg"

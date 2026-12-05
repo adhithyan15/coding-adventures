@@ -326,7 +326,13 @@ refusals, ordinary compilation, SVG geometry and child termination on timeout.
 The timeout probe waits for a real descendant to start and releases its output
 only after timeout handling returns. Live-child and omitted-cleanup controls
 verify that the probe detects survival even when the host waiter is delayed;
-production timeout budgets and sandbox flags are unchanged.
+the production execution budgets remain 120 seconds per figure and 900 per
+compile. Bubblewrap keeps its trusted PID-1 reaper. A separate isolated Python
+supervisor owns each invocation, handles caller cancellation, and kills/reaps
+remaining children before reporting success. This prevents native code from
+bypassing lifetime control by clearing its own parent-death signal and avoids
+adopted zombies on minimal hosts. Missing or incomplete supervisor results fail
+closed; the importing caller's subreaper state stays unchanged.
 These checks require actual native tools; the separate unit suite is
 `python3 code/scripts/tests/test_book_native_sandbox.py`. See the
 [native isolation contract](../../specs/book-native-isolation.md). The

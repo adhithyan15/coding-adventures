@@ -47,8 +47,8 @@ worker's success and finished cleanup; an outer supervisor timeout is a failure.
 
 Real tests must cover a native command clearing its own parent-death signal,
 successful calls without adopted zombies, and caller cancellation in addition
-to the synchronized survival controls. Do not change host namespace policy, AppArmor or sysctls to enable a
-build. An explicit stub-test bypass requires both the existing self-test gate
+to the synchronized survival controls. Do not change host namespace policy,
+AppArmor or sysctls to enable a build. An explicit stub-test bypass requires both the existing self-test gate
 and an explicit fixture root; it is forbidden for production books.
 
 ## Outputs

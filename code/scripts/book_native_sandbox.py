@@ -10,19 +10,26 @@ artifacts afterwards. The caller owns the temporary stage and removes it.
 from __future__ import annotations
 
 import argparse
+import ctypes
+import json
+import math
 import os
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from pathlib import Path, PurePosixPath
 from typing import BinaryIO
 
 SYSTEM_PATH = "/usr/bin:/bin"
+CLEANUP_SECONDS = 10
+SUPERVISOR_GRACE_SECONDS = 30
 PUBLIC_SUFFIXES = {
     ".tex",
     ".svg",
@@ -178,10 +185,9 @@ def sandbox_command(stage: Path, track: str, command: list[str]) -> list[str]:
         raise RuntimeError(
             "native Books isolation requires bubblewrap; no host fallback"
         )
-    # Make the native command PID 1. When it exits, Linux kills the namespace's
-    # remaining children. Bubblewrap's optional intermediate reaper otherwise
-    # leaves an adopted zombie per figure on minimal hosts whose init never
-    # reaps it; a book can contain hundreds of figures.
+    # Keep Bubblewrap's trusted C init as PID 1. A native tool must not own
+    # this role: exec transitions or its own code can clear its death signal.
+    # The per-invocation host supervisor below reaps the adopted init as well.
     argv = [
         bubblewrap,
         "--unshare-all",
@@ -191,7 +197,6 @@ def sandbox_command(stage: Path, track: str, command: list[str]) -> list[str]:
         "ALL",
         "--die-with-parent",
         "--new-session",
-        "--as-pid-1",
     ]
     for root in SYSTEM_ROOTS:
         if Path(root).exists():
@@ -237,23 +242,197 @@ def sandbox_command(stage: Path, track: str, command: list[str]) -> list[str]:
     return argv + ["--chdir", f"/work/{track}/book", "--", *command]
 
 
-def run_native(stage: Path, track: str, command: list[str], timeout: int = 900) -> None:
+def execute_boundary(
+    stage: Path, track: str, command: list[str], timeout: float
+) -> None:
     # Clear the launcher's environment too: clearing only the child's variables
     # would leave LD_PRELOAD and similar knobs effective inside Bubblewrap itself.
+    subprocess.run(
+        sandbox_command(stage, track, command),
+        check=True,
+        timeout=timeout,
+        env={"PATH": SYSTEM_PATH, "LC_ALL": "C.UTF-8"},
+        stdin=subprocess.DEVNULL,
+        close_fds=True,
+    )
+
+
+def prctl(option: int, value: int) -> None:
+    libc = ctypes.CDLL(None, use_errno=True)
+    call = libc.prctl
+    call.argtypes = [ctypes.c_int, *([ctypes.c_ulong] * 4)]
+    call.restype = ctypes.c_int
+    if call(option, value, 0, 0, 0) != 0:
+        raise OSError(ctypes.get_errno(), "native supervisor prctl failed")
+
+
+def cancel_supervisor(signum, frame) -> None:
+    raise InterruptedError("native supervisor cancelled")
+
+
+def configure_supervisor(expected_parent: int) -> None:
+    # Ignoring SIGCHLD would auto-reap children and invalidate PID ownership.
+    signal.signal(signal.SIGCHLD, signal.SIG_DFL)
+    signal.signal(signal.SIGTERM, cancel_supervisor)
+    signal.signal(signal.SIGINT, cancel_supervisor)
+    prctl(36, 1)  # PR_SET_CHILD_SUBREAPER: this worker owns only this invocation.
+    prctl(1, signal.SIGTERM)  # PR_SET_PDEATHSIG: cancellation must run cleanup.
+    if os.getppid() != expected_parent:
+        raise InterruptedError("native supervisor caller already exited")
+
+
+def reap_owned_children() -> None:
+    """Kill and reap only this single-threaded worker's remaining children.
+
+    An unreaped child PID cannot be reused. After scanning PPIDs we never wait
+    before signalling those children, so these numeric PIDs cannot identify an
+    unrelated process. /proc's optional task/children file is absent on some
+    kernels; stat's PPID works there too. Parse bytes and the final ')' because
+    process names need not be UTF-8 and can themselves contain parentheses.
+    """
+    deadline = time.monotonic() + CLEANUP_SECONDS
+    while True:
+        try:
+            while os.waitpid(-1, os.WNOHANG)[0]:
+                pass
+        except ChildProcessError:
+            return
+        for entry in Path("/proc").iterdir():
+            if not entry.name.isdecimal():
+                continue
+            try:
+                data = (entry / "stat").read_bytes()
+                if b")" not in data:
+                    continue
+                fields = data.rsplit(b")", 1)[1].split()
+                if len(fields) < 2:
+                    continue
+                if int(fields[1]) == os.getpid():
+                    try:
+                        os.kill(int(entry.name), signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+            except (FileNotFoundError, PermissionError, ProcessLookupError):
+                continue
+        if time.monotonic() >= deadline:
+            raise RuntimeError("native supervisor could not confirm child cleanup")
+        time.sleep(0.01)
+
+
+def supervise_native(stage, track, command, timeout, expected_parent, status_fd) -> int:
+    """A dedicated worker keeps adoption/reaping out of its importing caller."""
+    result = {"kind": "supervisor_failure"}
     try:
-        subprocess.run(
-            sandbox_command(stage, track, command),
-            check=True,
-            timeout=timeout,
-            env={"PATH": SYSTEM_PATH, "LC_ALL": "C.UTF-8"},
-            # Filesystem mounts do not close inherited descriptors. Native
-            # PDF readers can read fd 0 through /proc even with no host path.
-            stdin=subprocess.DEVNULL,
-        )
+        configure_supervisor(expected_parent)
+        os.set_inheritable(status_fd, False)
+        execute_boundary(stage, track, command, timeout)
+        result = {"kind": "success"}
+    except subprocess.TimeoutExpired:
+        result = {"kind": "timeout"}
     except subprocess.CalledProcessError as error:
+        result = {"kind": "native_failure", "returncode": error.returncode}
+    except (OSError, RuntimeError, ValueError, AttributeError) as error:
+        result = {"kind": "supervisor_failure", "error": type(error).__name__}
+    finally:
+        # A second cancellation cannot interrupt the bounded reap operation.
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        try:
+            reap_owned_children()
+        except (OSError, RuntimeError, ValueError) as error:
+            result = {"kind": "supervisor_failure", "error": type(error).__name__}
+    # This small private report descriptor is never inherited by Bubblewrap.
+    try:
+        os.write(status_fd, json.dumps(result).encode("ascii"))
+    except BrokenPipeError:
+        return 1  # Caller cancellation closed the channel; cleanup is complete.
+    return 0 if result["kind"] == "success" else 1
+
+
+def stop_supervisor(process) -> None:
+    if process.poll() is not None:
+        return
+    process.terminate()
+    try:
+        process.wait(timeout=CLEANUP_SECONDS + 2)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            raise RuntimeError(
+                "native supervisor cleanup remains unresolved; no host fallback"
+            ) from None
+
+
+def run_native(
+    stage: Path, track: str, command: list[str], timeout: float = 900
+) -> None:
+    if not math.isfinite(timeout) or timeout <= 0:
+        raise ValueError("native execution timeout must be positive and finite")
+    if not command or not all(isinstance(item, str) for item in command):
+        raise ValueError("native command must be a nonempty string list")
+    validate_track(track)
+    read_fd, write_fd = os.pipe()
+    try:
+        process = subprocess.Popen(
+            [
+                sys.executable,
+                "-I",
+                "-S",
+                str(Path(__file__).resolve()),
+                "supervise",
+                "--stage",
+                str(stage),
+                "--track",
+                track,
+                "--timeout",
+                str(timeout),
+                "--expected-parent",
+                str(os.getpid()),
+                "--status-fd",
+                str(write_fd),
+                "--command",
+                json.dumps(command),
+            ],
+            env={"PATH": SYSTEM_PATH, "LC_ALL": "C.UTF-8"},
+            stdin=subprocess.DEVNULL,
+            close_fds=True,
+            pass_fds=(write_fd,),
+        )
+        os.close(write_fd)
+        write_fd = -1
+        try:
+            returncode = process.wait(timeout=timeout + SUPERVISOR_GRACE_SECONDS)
+        except subprocess.TimeoutExpired:
+            stop_supervisor(process)
+            raise RuntimeError(
+                "native supervisor exceeded its cleanup budget; no host fallback"
+            ) from None
+        except BaseException:
+            stop_supervisor(process)
+            raise
+        os.set_blocking(read_fd, False)
+        try:
+            result = json.loads(os.read(read_fd, 4096))
+        except (OSError, ValueError):
+            raise RuntimeError(
+                "native supervisor returned no valid result; no host fallback"
+            ) from None
+    finally:
+        os.close(read_fd)
+        if write_fd != -1:
+            os.close(write_fd)
+    kind = result.get("kind") if isinstance(result, dict) else None
+    if kind == "success" and returncode == 0:
+        return
+    if kind == "timeout" and returncode != 0:
+        raise subprocess.TimeoutExpired(command, timeout)
+    if kind == "native_failure" and returncode != 0:
         raise RuntimeError(
-            f"isolated {Path(command[0]).name} exited {error.returncode}; no host fallback"
+            f"isolated {Path(command[0]).name} exited {result.get('returncode')}; no host fallback"
         ) from None
+    raise RuntimeError("native supervisor failed; no host fallback")
 
 
 def figure_command(converter: str, relative: str) -> list[str]:
@@ -346,7 +525,9 @@ def export_outputs(stage: Path, track: str, destination: Path, repo: Path) -> No
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("prepare", "compile", "figure", "export"))
+    parser.add_argument(
+        "action", choices=("prepare", "compile", "figure", "export", "supervise")
+    )
     parser.add_argument("--stage", required=True, type=Path)
     parser.add_argument("--track", required=True)
     parser.add_argument("--repo", type=Path)
@@ -356,8 +537,38 @@ def main() -> None:
     parser.add_argument("--destination", type=Path)
     parser.add_argument("--converter")
     parser.add_argument("--figure")
+    parser.add_argument("--timeout", type=float, default=900)
+    parser.add_argument("--expected-parent", type=int)
+    parser.add_argument("--status-fd", type=int)
+    parser.add_argument("--command")
     args = parser.parse_args()
-    if args.action == "prepare":
+    if args.action == "supervise":
+        if (
+            args.expected_parent is None
+            or args.status_fd is None
+            or args.command is None
+        ):
+            parser.error("supervise requires parent, status descriptor and command")
+        command = json.loads(args.command)
+        if (
+            not isinstance(command, list)
+            or not command
+            or not all(isinstance(x, str) for x in command)
+        ):
+            parser.error("supervise command must be a nonempty string list")
+        if not math.isfinite(args.timeout) or args.timeout <= 0:
+            parser.error("supervise timeout must be positive and finite")
+        raise SystemExit(
+            supervise_native(
+                args.stage,
+                args.track,
+                command,
+                args.timeout,
+                args.expected_parent,
+                args.status_fd,
+            )
+        )
+    elif args.action == "prepare":
         if args.repo is None or args.books is None:
             parser.error("prepare requires --repo and --books")
         prepare(
