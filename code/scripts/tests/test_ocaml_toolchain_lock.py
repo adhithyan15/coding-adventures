@@ -130,6 +130,118 @@ class OcamlGenericCiWorkflowTests(unittest.TestCase):
         self.assertGreaterEqual(position, 0)
         return self.workflow[:position] + new + self.workflow[position + len(old) :]
 
+    def mutate_job_step(
+        self, workflow: str, job_name: str, step_name: str, old: str, new: str
+    ) -> str:
+        """Change one literal only inside its owning named workflow step."""
+
+        lines = workflow.splitlines(keepends=True)
+        offsets: list[int] = []
+        offset = 0
+        for line in lines:
+            offsets.append(offset)
+            offset += len(line)
+
+        jobs_index = next(
+            (
+                index
+                for index, line in enumerate(lines)
+                if line.rstrip("\r\n") == "jobs:"
+            ),
+            -1,
+        )
+        self.assertGreaterEqual(jobs_index, 0, "workflow must contain the jobs mapping")
+        job_header = f"  {job_name}:"
+        job_start_index = next(
+            (
+                index
+                for index, line in enumerate(lines[jobs_index + 1 :], jobs_index + 1)
+                if line.rstrip("\r\n") == job_header
+            ),
+            -1,
+        )
+        self.assertGreaterEqual(job_start_index, 0, f"workflow omits jobs.{job_name}")
+
+        def is_job_header(line: str) -> bool:
+            if not line.startswith("  ") or line.startswith("    "):
+                return False
+            body = line[2:].rstrip("\r\n")
+            if not body.endswith(":") or body.startswith("#"):
+                return False
+            key = body[:-1]
+            return bool(key) and all(char.isalnum() or char in "-_" for char in key)
+
+        job_end_index = next(
+            (
+                index
+                for index in range(job_start_index + 1, len(lines))
+                if is_job_header(lines[index])
+            ),
+            len(lines),
+        )
+        step_header = f"      - name: {step_name}"
+        step_start_index = next(
+            (
+                index
+                for index in range(job_start_index + 1, job_end_index)
+                if lines[index].rstrip("\r\n") == step_header
+            ),
+            -1,
+        )
+        self.assertGreaterEqual(
+            step_start_index,
+            0,
+            f"workflow omits jobs.{job_name}.steps[{step_name!r}]",
+        )
+        step_end_index = next(
+            (
+                index
+                for index in range(step_start_index + 1, job_end_index)
+                if lines[index].startswith("      - name: ")
+            ),
+            job_end_index,
+        )
+        start = offsets[step_start_index]
+        end = (
+            offsets[step_end_index] if step_end_index < len(offsets) else len(workflow)
+        )
+        step = workflow[start:end]
+        self.assertEqual(
+            step.count(old), 1, "mutation target must occur once in the named step"
+        )
+        changed_step = step.replace(old, new, 1)
+        self.assertNotEqual(changed_step, step, "the named step mutation must apply")
+        self.assertIn(new, changed_step)
+        mutated = workflow[:start] + changed_step + workflow[end:]
+        self.assertEqual(mutated[:start], workflow[:start])
+        self.assertEqual(mutated[start + len(changed_step) :], workflow[end:])
+        return mutated
+
+    def build_bootstrap_mutations(self, workflow: str) -> tuple[str, ...]:
+        return (
+            self.mutate_job_step(
+                workflow,
+                "build",
+                "Checkout",
+                "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+                "actions/checkout@v7",
+            ),
+            self.mutate_job_step(
+                workflow,
+                "build",
+                "Checkout",
+                "persist-credentials: false",
+                "persist-credentials: true",
+            ),
+            self.mutate_job_step(
+                workflow,
+                "build",
+                "Checkout",
+                "          persist-credentials: false",
+                "          persist-credentials: false\n        continue-on-error: true",
+            ),
+        )
+
     def test_checked_in_generic_ci_bootstrap_is_valid(self) -> None:
         toolchain.validate_generic_ci_workflow_text(self.manifest, self.workflow)
 
@@ -202,49 +314,150 @@ class OcamlGenericCiWorkflowTests(unittest.TestCase):
 
     def test_rejects_mutable_or_weakened_bootstrap_identity(self) -> None:
         cases = (
-            self.mutate_last(
-                "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
-                "actions/checkout@v7",
-            ),
-            self.mutate_last("persist-credentials: false", "persist-credentials: true"),
-            self.mutate_last(
-                "          persist-credentials: false",
-                "          persist-credentials: false\n        continue-on-error: true",
-            ),
-            self.mutate_last(
+            *self.build_bootstrap_mutations(self.workflow),
+            self.mutate_job_step(
+                self.workflow,
+                "build",
+                "Set up reviewed OCaml compiler and repository",
                 "ocaml/setup-ocaml@15d660006c1d3110d77c34b7faa3bddefe8b82f0",
                 "ocaml/setup-ocaml@v3",
             ),
-            self.mutate(
-                "GIT_CONFIG_VALUE_0: 'false'", "GIT_CONFIG_VALUE_0: 'true'"
+            self.mutate_job_step(
+                self.workflow,
+                "ocaml-capability-gate",
+                "Set up reviewed OCaml compiler and repository",
+                "GIT_CONFIG_VALUE_0: 'false'",
+                "GIT_CONFIG_VALUE_0: 'true'",
             ),
-            self.mutate_last(
-                "GIT_CONFIG_VALUE_0: 'false'", "GIT_CONFIG_VALUE_0: 'true'"
+            self.mutate_job_step(
+                self.workflow,
+                "build",
+                "Set up reviewed OCaml compiler and repository",
+                "GIT_CONFIG_VALUE_0: 'false'",
+                "GIT_CONFIG_VALUE_0: 'true'",
             ),
-            self.mutate(
+            self.mutate_job_step(
+                self.workflow,
+                "build",
+                "Set up reviewed OCaml compiler and repository",
                 "matrix.sharded != true || contains(matrix.languages, 'ocaml')",
                 "matrix.sharded != true",
             ),
-            self.mutate_last(
+            self.mutate_job_step(
+                self.workflow,
+                "build",
+                "Set up reviewed OCaml compiler and repository",
                 "ocaml-compiler: ocaml-base-compiler.5.2.1",
                 "ocaml-compiler: ${{ env.OCAML_VERSION }}",
             ),
-            self.mutate_last(
+            self.mutate_job_step(
+                self.workflow,
+                "build",
+                "Set up reviewed OCaml compiler and repository",
                 "opam-repository.git#ba8cc66eb9e5baae7ebc88cf77f4c488d63d87ff",
                 "opam-repository.git#master",
             ),
-            self.mutate_last("opam-pin: false", "opam-pin: true"),
-            self.mutate_last("dune-cache: false", "dune-cache: true"),
-            self.mutate("-${{ github.run_attempt }}-build-", "-build-"),
-            self.mutate("windows-compiler: mingw", "windows-compiler: msvc"),
-            self.mutate("windows-environment: cygwin", "windows-environment: msys2"),
-            self.mutate_last(
-                "github-token: ${{ github.token }}", "github-token: token"
+            self.mutate_job_step(
+                self.workflow,
+                "build",
+                "Set up reviewed OCaml compiler and repository",
+                "opam-pin: false",
+                "opam-pin: true",
+            ),
+            self.mutate_job_step(
+                self.workflow,
+                "build",
+                "Set up reviewed OCaml compiler and repository",
+                "dune-cache: false",
+                "dune-cache: true",
+            ),
+            self.mutate_job_step(
+                self.workflow,
+                "build",
+                "Set up reviewed OCaml compiler and repository",
+                "-${{ github.run_attempt }}-build-",
+                "-build-",
+            ),
+            self.mutate_job_step(
+                self.workflow,
+                "build",
+                "Set up reviewed OCaml compiler and repository",
+                "windows-compiler: mingw",
+                "windows-compiler: msvc",
+            ),
+            self.mutate_job_step(
+                self.workflow,
+                "build",
+                "Set up reviewed OCaml compiler and repository",
+                "windows-environment: cygwin",
+                "windows-environment: msys2",
+            ),
+            self.mutate_job_step(
+                self.workflow,
+                "build",
+                "Set up reviewed OCaml compiler and repository",
+                "github-token: ${{ github.token }}",
+                "github-token: token",
             ),
         )
         for index, workflow in enumerate(cases):
             with self.subTest(case=index), self.assertRaises(toolchain.ContractError):
                 toolchain.validate_generic_ci_workflow_text(self.manifest, workflow)
+
+    def test_build_bootstrap_mutations_ignore_later_duplicate_literals(self) -> None:
+        native_start, native_end = self._named_job_span(
+            self.workflow, "go-build-tool-native-resolver"
+        )
+        native_job = self.workflow[native_start:native_end]
+        self.assertLess(
+            self._named_job_span(self.workflow, "build")[0],
+            self._named_job_span(self.workflow, "go-build-tool-native-resolver")[0],
+        )
+        self.assertIn(
+            "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+            native_job,
+        )
+        self.assertIn("persist-credentials: false", native_job)
+
+        for index, mutated in enumerate(self.build_bootstrap_mutations(self.workflow)):
+            with self.subTest(case=index):
+                native_start, native_end = self._named_job_span(
+                    mutated, "go-build-tool-native-resolver"
+                )
+                self.assertEqual(
+                    native_job,
+                    mutated[native_start:native_end],
+                    "an unrelated later job must remain byte-identical",
+                )
+                with self.assertRaises(toolchain.ContractError):
+                    toolchain.validate_generic_ci_workflow_text(self.manifest, mutated)
+
+    @staticmethod
+    def _named_job_span(workflow: str, job_name: str) -> tuple[int, int]:
+        lines = workflow.splitlines(keepends=True)
+        offsets: list[int] = []
+        offset = 0
+        for line in lines:
+            offsets.append(offset)
+            offset += len(line)
+        jobs_index = next(
+            index for index, line in enumerate(lines) if line.rstrip("\r\n") == "jobs:"
+        )
+        start_index = next(
+            index
+            for index, line in enumerate(lines[jobs_index + 1 :], jobs_index + 1)
+            if line.rstrip("\r\n") == f"  {job_name}:"
+        )
+        for end_index in range(start_index + 1, len(lines)):
+            line = lines[end_index]
+            if (
+                line.startswith("  ")
+                and not line.startswith("    ")
+                and line[2] != "#"
+                and line.rstrip("\r\n").endswith(":")
+            ):
+                return offsets[start_index], offsets[end_index]
+        return offsets[start_index], len(workflow)
 
     def test_rejects_missing_runtime_repository_or_checksum_evidence(self) -> None:
         cases = (
