@@ -146,7 +146,10 @@ func TestBoardVMProtocolCorpusSelectsDeclaredConsumers(t *testing.T) {
 				want = map[string]bool{"rust/board-vm-protocol": true, "rust/board-vm-ir": true}
 			}
 			if input == "code/packages/rust/board-vm-protocol/evidence.bindings" {
-				want = map[string]bool{"rust/board-vm-protocol": true, "go/programs/build-tool": true}
+				want = map[string]bool{"rust/board-vm-protocol": true, "rust/warrant-grammar": true, "go/programs/build-tool": true}
+			}
+			if input == "code/packages/rust/board-vm-protocol/tests/generated/warrant_evidence.rs" {
+				want = map[string]bool{"rust/board-vm-protocol": true, "rust/warrant-grammar": true}
 			}
 		}
 		if expectsJavaBoardVMProtocolInput(input) {

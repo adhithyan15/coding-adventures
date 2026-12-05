@@ -132,6 +132,7 @@ func TestWarrantCorpusV2FixtureSelectsGeneratorAndOracle(t *testing.T) {
 		}
 		if strings.HasSuffix(changed, "/evidence.bindings") {
 			want["go/programs/build-tool"] = true
+			want["rust/warrant-grammar"] = true
 		}
 		return want
 	}
@@ -150,8 +151,12 @@ func TestWarrantCorpusV2FixtureSelectsGeneratorAndOracle(t *testing.T) {
 			t.Fatalf("%s selected %v (err %v), want exactly the generator and the oracle", changed, got, err)
 		}
 		// A single-language run keeps only that language's consumer.
-		if got, _ := repositoryInputConsumersForChange([]string{changed}, packages, "rust"); !reflect.DeepEqual(got, map[string]bool{"rust/warrant-corpus-gen": true}) {
-			t.Fatalf("%s: rust-only run selected %v", changed, got)
+		wantRust := map[string]bool{"rust/warrant-corpus-gen": true}
+		if strings.HasSuffix(changed, "/evidence.bindings") {
+			wantRust["rust/warrant-grammar"] = true
+		}
+		if got, _ := repositoryInputConsumersForChange([]string{changed}, packages, "rust"); !reflect.DeepEqual(got, wantRust) {
+			t.Fatalf("%s: rust-only run selected %v, want %v", changed, got, wantRust)
 		}
 		if got, _ := repositoryInputConsumersForChange([]string{changed}, packages, "python"); !reflect.DeepEqual(got, map[string]bool{"python/warrant-oracle": true}) {
 			t.Fatalf("%s: python-only run selected %v", changed, got)
@@ -172,8 +177,12 @@ func TestWarrantCorpusV2FixtureSelectsGeneratorAndOracle(t *testing.T) {
 		if err != nil || !reflect.DeepEqual(got, bothFor(changed)) {
 			t.Fatalf("%s selected %v (err %v), want exactly the generator and the oracle", changed, got, err)
 		}
-		if got, _ := repositoryInputConsumersForChange([]string{changed}, packages, "rust"); !reflect.DeepEqual(got, map[string]bool{"rust/warrant-corpus-gen": true}) {
-			t.Fatalf("%s: rust-only run selected %v", changed, got)
+		wantRust := map[string]bool{"rust/warrant-corpus-gen": true}
+		if strings.HasSuffix(changed, "/evidence.bindings") {
+			wantRust["rust/warrant-grammar"] = true
+		}
+		if got, _ := repositoryInputConsumersForChange([]string{changed}, packages, "rust"); !reflect.DeepEqual(got, wantRust) {
+			t.Fatalf("%s: rust-only run selected %v, want %v", changed, got, wantRust)
 		}
 		if got, _ := repositoryInputConsumersForChange([]string{changed}, packages, "python"); !reflect.DeepEqual(got, map[string]bool{"python/warrant-oracle": true}) {
 			t.Fatalf("%s: python-only run selected %v", changed, got)
@@ -195,8 +204,12 @@ func TestWarrantCorpusV2FixtureSelectsGeneratorAndOracle(t *testing.T) {
 		if err != nil || !reflect.DeepEqual(got, bothFor(changed)) {
 			t.Fatalf("%s selected %v (err %v), want exactly the generator and the oracle", changed, got, err)
 		}
-		if got, _ := repositoryInputConsumersForChange([]string{changed}, packages, "rust"); !reflect.DeepEqual(got, map[string]bool{"rust/warrant-corpus-gen": true}) {
-			t.Fatalf("%s: rust-only run selected %v", changed, got)
+		wantRust := map[string]bool{"rust/warrant-corpus-gen": true}
+		if strings.HasSuffix(changed, "/evidence.bindings") {
+			wantRust["rust/warrant-grammar"] = true
+		}
+		if got, _ := repositoryInputConsumersForChange([]string{changed}, packages, "rust"); !reflect.DeepEqual(got, wantRust) {
+			t.Fatalf("%s: rust-only run selected %v, want %v", changed, got, wantRust)
 		}
 		if got, _ := repositoryInputConsumersForChange([]string{changed}, packages, "python"); !reflect.DeepEqual(got, map[string]bool{"python/warrant-oracle": true}) {
 			t.Fatalf("%s: python-only run selected %v", changed, got)
@@ -218,8 +231,12 @@ func TestWarrantCorpusV2FixtureSelectsGeneratorAndOracle(t *testing.T) {
 		if err != nil || !reflect.DeepEqual(got, bothFor(changed)) {
 			t.Fatalf("%s selected %v (err %v), want exactly the generator and the oracle", changed, got, err)
 		}
-		if got, _ := repositoryInputConsumersForChange([]string{changed}, packages, "rust"); !reflect.DeepEqual(got, map[string]bool{"rust/warrant-corpus-gen": true}) {
-			t.Fatalf("%s: rust-only run selected %v", changed, got)
+		wantRust := map[string]bool{"rust/warrant-corpus-gen": true}
+		if strings.HasSuffix(changed, "/evidence.bindings") {
+			wantRust["rust/warrant-grammar"] = true
+		}
+		if got, _ := repositoryInputConsumersForChange([]string{changed}, packages, "rust"); !reflect.DeepEqual(got, wantRust) {
+			t.Fatalf("%s: rust-only run selected %v, want %v", changed, got, wantRust)
 		}
 		if got, _ := repositoryInputConsumersForChange([]string{changed}, packages, "python"); !reflect.DeepEqual(got, map[string]bool{"python/warrant-oracle": true}) {
 			t.Fatalf("%s: python-only run selected %v", changed, got)
@@ -255,8 +272,12 @@ func TestWarrantCorpusV2FixtureSelectsGeneratorAndOracle(t *testing.T) {
 		if err != nil || !reflect.DeepEqual(got, bothFor(changed)) {
 			t.Fatalf("%s selected %v (err %v), want exactly the generator and the oracle", changed, got, err)
 		}
-		if got, _ := repositoryInputConsumersForChange([]string{changed}, packages, "rust"); !reflect.DeepEqual(got, map[string]bool{"rust/warrant-corpus-gen": true}) {
-			t.Fatalf("%s: rust-only run selected %v", changed, got)
+		wantRust := map[string]bool{"rust/warrant-corpus-gen": true}
+		if strings.HasSuffix(changed, "/evidence.bindings") {
+			wantRust["rust/warrant-grammar"] = true
+		}
+		if got, _ := repositoryInputConsumersForChange([]string{changed}, packages, "rust"); !reflect.DeepEqual(got, wantRust) {
+			t.Fatalf("%s: rust-only run selected %v, want %v", changed, got, wantRust)
 		}
 		if got, _ := repositoryInputConsumersForChange([]string{changed}, packages, "python"); !reflect.DeepEqual(got, map[string]bool{"python/warrant-oracle": true}) {
 			t.Fatalf("%s: python-only run selected %v", changed, got)
@@ -280,8 +301,12 @@ func TestWarrantCorpusV2FixtureSelectsGeneratorAndOracle(t *testing.T) {
 		if err != nil || !reflect.DeepEqual(got, bothFor(changed)) {
 			t.Fatalf("%s selected %v (err %v), want exactly the generator and the oracle", changed, got, err)
 		}
-		if got, _ := repositoryInputConsumersForChange([]string{changed}, packages, "rust"); !reflect.DeepEqual(got, map[string]bool{"rust/warrant-corpus-gen": true}) {
-			t.Fatalf("%s: rust-only run selected %v", changed, got)
+		wantRust := map[string]bool{"rust/warrant-corpus-gen": true}
+		if strings.HasSuffix(changed, "/evidence.bindings") {
+			wantRust["rust/warrant-grammar"] = true
+		}
+		if got, _ := repositoryInputConsumersForChange([]string{changed}, packages, "rust"); !reflect.DeepEqual(got, wantRust) {
+			t.Fatalf("%s: rust-only run selected %v, want %v", changed, got, wantRust)
 		}
 		if got, _ := repositoryInputConsumersForChange([]string{changed}, packages, "python"); !reflect.DeepEqual(got, map[string]bool{"python/warrant-oracle": true}) {
 			t.Fatalf("%s: python-only run selected %v", changed, got)
