@@ -6,12 +6,20 @@ We build a small set of synthetic flags to cover all classification paths.
 
 from __future__ import annotations
 
+import inspect
+import sys
+from functools import partial
+from pathlib import Path
 from typing import Any
 
-import pytest
+_TESTS_DIR = Path(__file__).resolve().parent
+if str(_TESTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_TESTS_DIR))
 
-from cli_builder.token_classifier import TokenClassifier
+from _harness import wrap_test  # noqa: E402
+from coding_adventures_test_bootstrap import Suite, run_main  # noqa: E402
 
+from cli_builder.token_classifier import TokenClassifier  # noqa: E402
 
 # =========================================================================
 # Shared flag definitions for tests
@@ -96,19 +104,16 @@ ALL_FLAGS = BOOLEAN_FLAGS + VALUE_FLAGS + SDL_FLAGS
 # =========================================================================
 
 
-@pytest.fixture()
 def classifier() -> TokenClassifier:
     """A classifier with all test flags active."""
     return TokenClassifier(ALL_FLAGS)
 
 
-@pytest.fixture()
 def bool_classifier() -> TokenClassifier:
     """A classifier with only boolean flags."""
     return TokenClassifier(BOOLEAN_FLAGS)
 
 
-@pytest.fixture()
 def value_classifier() -> TokenClassifier:
     """A classifier with boolean + value flags."""
     return TokenClassifier(BOOLEAN_FLAGS + VALUE_FLAGS)
@@ -391,3 +396,26 @@ def test_single_dash_long_not_matching_falls_to_short_path(
     """-unknown where suffix is not in sdl and first char is unknown → unknown_flag."""
     result = classifier.classify("-zzz")
     assert result["type"] == "unknown_flag"
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all token-classifier tests into ``suite``."""
+    fixtures = {
+        "classifier": classifier,
+        "bool_classifier": bool_classifier,
+        "value_classifier": value_classifier,
+    }
+    for name, obj in list(globals().items()):
+        if name.startswith("test_") and callable(obj):
+            params = list(inspect.signature(obj).parameters)
+            args = [fixtures[p]() for p in params]
+            suite.add(
+                f"token_classifier/{name}",
+                wrap_test(partial(obj, *args)),
+            )
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

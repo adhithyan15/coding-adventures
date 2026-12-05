@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Port test suite off `pytest` onto `python/test-bootstrap` (`tests/run_tests.py`).
+
 ## 0.5.0 — 2026-05-04 — System.Console AssemblyRef + inline host-call TypeRefs (TW04 Phase 4c)
 
 ### Added — TypeRef rows 4 and 5 for inline host-call helpers

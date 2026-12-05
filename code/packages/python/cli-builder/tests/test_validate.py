@@ -27,10 +27,23 @@ that exceptions become ``ValidationResult`` entries, not uncaught crashes.
 from __future__ import annotations
 
 import json
+import sys
 import tempfile
+from pathlib import Path
 from typing import Any
 
-from cli_builder import ValidationResult, validate_spec, validate_spec_string
+_TESTS_DIR = Path(__file__).resolve().parent
+if str(_TESTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_TESTS_DIR))
+
+from _harness import register_module_tests  # noqa: E402
+from coding_adventures_test_bootstrap import Suite, run_main  # noqa: E402
+
+from cli_builder import (  # noqa: E402
+    ValidationResult,
+    validate_spec,
+    validate_spec_string,
+)
 
 # =========================================================================
 # Helpers
@@ -426,3 +439,14 @@ class TestValidationResult:
         b = ValidationResult(valid=True)
         a.errors.append("oops")
         assert b.errors == []
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all validate tests into ``suite``."""
+    register_module_tests(suite, "validate", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

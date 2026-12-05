@@ -5,11 +5,18 @@ We verify the structure and content of generated help output per spec §9.
 
 from __future__ import annotations
 
+import sys
+from pathlib import Path
 from typing import Any
 
-import pytest
+_TESTS_DIR = Path(__file__).resolve().parent
+if str(_TESTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_TESTS_DIR))
 
-from cli_builder.help_generator import HelpGenerator
+from _harness import register_module_tests  # noqa: E402
+from coding_adventures_test_bootstrap import Suite, run_main  # noqa: E402
+
+from cli_builder.help_generator import HelpGenerator  # noqa: E402
 
 
 # =========================================================================
@@ -647,3 +654,14 @@ def test_flag_type_used_as_placeholder_when_no_value_name() -> None:
     text = gen.generate()
     # Type "integer" should be used as placeholder
     assert "<INTEGER>" in text
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all help-generator tests into ``suite``."""
+    register_module_tests(suite, "help_generator", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

@@ -1,25 +1,34 @@
 """Direct consumers of the canonical Rust-authored D18T manifest."""
 
+from __future__ import annotations
+
 import base64
 import json
+import sys
+from functools import partial
 from pathlib import Path
 
-import pytest
-from coding_adventures_chief_of_staff_channel_crypto import (
+_TESTS_DIR = Path(__file__).resolve().parent
+if str(_TESTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_TESTS_DIR))
+
+from _harness import assert_raises, sanitize_test_id, wrap_test  # noqa: E402
+from coding_adventures_chief_of_staff_channel_crypto import (  # noqa: E402
     ChannelMasterKey,
     OriginatorSigningKey,
     ReceiverKeyPair,
     RotationReceiver,
     plan_rotation,
 )
-from coding_adventures_chief_of_staff_channel_store import (
+from coding_adventures_chief_of_staff_channel_store import (  # noqa: E402
     ChannelDefinition,
     OriginatorIdentity,
     ReceiverIdentity,
     channel_state_deserialize,
 )
+from coding_adventures_test_bootstrap import Suite, run_main  # noqa: E402
 
-from coding_adventures_chief_of_staff_channel_epoch_activation import (
+from coding_adventures_chief_of_staff_channel_epoch_activation import (  # noqa: E402
     ACTIVATION_PLAN_CONTENT_TYPE,
     EPOCH_ACTIVATION_ERROR_CODES,
     EPOCH_STATE_CONTENT_TYPE,
@@ -153,7 +162,6 @@ def test_reproduces_rust_authored_plan_and_grant_bytes() -> None:
     receiver_b_key.destroy()
 
 
-@pytest.mark.parametrize("mutation", ["truncated", "version", "flag"])
 def test_rejects_malformed_state(mutation: str) -> None:
     data = bytearray(_b64(MANIFEST["state_migrations"][0]["d18s_v2_b64"]))
     if mutation == "truncated":
@@ -162,25 +170,65 @@ def test_rejects_malformed_state(mutation: str) -> None:
         data[4] = 3
     else:
         data[-1] = 2
-    with pytest.raises(EpochWireError, match="corrupt_record"):
-        epoch_state_deserialize(bytes(data), CHANNEL_ID)
+    assert_raises(
+        EpochWireError,
+        lambda: epoch_state_deserialize(bytes(data), CHANNEL_ID),
+        match="corrupt_record",
+    )
 
 
 def test_rejects_noncanonical_plans_and_untrusted_constructor() -> None:
     canonical = _b64(MANIFEST["activation_case"]["plan_b64"])
-    with pytest.raises(EpochWireError):
-        activation_plan_deserialize(canonical + b"\x00")
+    assert_raises(
+        EpochWireError, lambda: activation_plan_deserialize(canonical + b"\x00")
+    )
     wrong_order = bytearray(canonical[:41] + bytes(128))
     wrong_order[37:41] = (2).to_bytes(4, "big")
     wrong_order[41:73] = bytes([2]) * 32
     wrong_order[73:105] = bytes([4]) * 32
     wrong_order[105:137] = bytes([1]) * 32
     wrong_order[137:169] = bytes([3]) * 32
-    with pytest.raises(EpochWireError):
-        activation_plan_deserialize(bytes(wrong_order))
-    with pytest.raises(EpochWireError):
-        ActivationPlan(CHANNEL_ID, 0, 2, ())
+    assert_raises(
+        EpochWireError, lambda: activation_plan_deserialize(bytes(wrong_order))
+    )
+    assert_raises(EpochWireError, lambda: ActivationPlan(CHANNEL_ID, 0, 2, ()))
 
 
 def _b64(value: str) -> bytes:
     return base64.b64decode(value, validate=True)
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all D18T fixture tests into ``suite``."""
+    suite.add(
+        "d18t/test_manifest_contract_and_secret_boundary",
+        wrap_test(test_manifest_contract_and_secret_boundary),
+    )
+    suite.add(
+        "d18t/test_exact_v1_to_v2_state_migrations",
+        wrap_test(test_exact_v1_to_v2_state_migrations),
+    )
+    suite.add(
+        "d18t/test_consumes_and_reencodes_canonical_activation_plan",
+        wrap_test(test_consumes_and_reencodes_canonical_activation_plan),
+    )
+    suite.add(
+        "d18t/test_reproduces_rust_authored_plan_and_grant_bytes",
+        wrap_test(test_reproduces_rust_authored_plan_and_grant_bytes),
+    )
+    for mutation in ("truncated", "version", "flag"):
+        mid = sanitize_test_id(mutation)
+        suite.add(
+            f"d18t/test_rejects_malformed_state/{mid}",
+            wrap_test(partial(test_rejects_malformed_state, mutation)),
+        )
+    suite.add(
+        "d18t/test_rejects_noncanonical_plans_and_untrusted_constructor",
+        wrap_test(test_rejects_noncanonical_plans_and_untrusted_constructor),
+    )
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

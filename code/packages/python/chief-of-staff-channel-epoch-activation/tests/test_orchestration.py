@@ -1,10 +1,19 @@
 """Crash, retry, activation, publish, and destruction orchestration tests."""
 
+from __future__ import annotations
+
+import sys
 from collections.abc import Callable
 from dataclasses import replace
+from functools import partial
+from pathlib import Path
 
-import pytest
-from coding_adventures_chief_of_staff_channel_crypto import (
+_TESTS_DIR = Path(__file__).resolve().parent
+if str(_TESTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_TESTS_DIR))
+
+from _harness import assert_raises, wrap_test  # noqa: E402
+from coding_adventures_chief_of_staff_channel_crypto import (  # noqa: E402
     ChannelMasterKey,
     OriginatorSigningKey,
     ReceiverKeyPair,
@@ -12,7 +21,7 @@ from coding_adventures_chief_of_staff_channel_crypto import (
     RotationReceiver,
     plan_rotation,
 )
-from coding_adventures_chief_of_staff_channel_store import (
+from coding_adventures_chief_of_staff_channel_store import (  # noqa: E402
     CHANNEL_STORAGE_NAMESPACE,
     ChannelDefinition,
     ChannelDefinitionStore,
@@ -22,8 +31,9 @@ from coding_adventures_chief_of_staff_channel_store import (
     StorageRecord,
     sequence_state_record_key,
 )
+from coding_adventures_test_bootstrap import Suite, run_main  # noqa: E402
 
-from coding_adventures_chief_of_staff_channel_epoch_activation import (
+from coding_adventures_chief_of_staff_channel_epoch_activation import (  # noqa: E402
     ActiveEpochAppendRequest,
     CustodyError,
     EpochActivationError,
@@ -104,8 +114,11 @@ class Context:
 
 def test_production_rejects_non_durable_custody_and_accepts_durable() -> None:
     backend = MemoryChannelStorage()
-    with pytest.raises(EpochActivationError, match="custody_error"):
-        EpochActivationStore.open(backend, InMemoryKeyCustody(), CHANNEL_ID)
+    assert_raises(
+        EpochActivationError,
+        lambda: EpochActivationStore.open(backend, InMemoryKeyCustody(), CHANNEL_ID),
+        match="custody_error",
+    )
     context = Context(production=True)
     context.create()
     context.close()
@@ -118,10 +131,13 @@ def test_custody_first_creation_is_idempotent_and_conflicts_fail_closed() -> Non
         context.definition, ChannelMasterKey.from_bytes(CURRENT_CMK)
     )
     assert same.active_epoch == 0
-    with pytest.raises(EpochActivationError, match="conflicting_active_key"):
-        context.store.create_epoch_channel(
+    assert_raises(
+        EpochActivationError,
+        lambda: context.store.create_epoch_channel(
             context.definition, ChannelMasterKey.from_bytes(bytes([0x99]) * 32)
-        )
+        ),
+        match="conflicting_active_key",
+    )
     context.close()
 
 
@@ -174,10 +190,13 @@ def test_pending_publish_serializes_rotation_and_uses_active_epoch() -> None:
         context.definition, request, b"hello"
     )
     assert reservation.header.sequence == 0
-    with pytest.raises(EpochActivationError, match="pending_append"):
-        context.store.prepare_rotation(
+    assert_raises(
+        EpochActivationError,
+        lambda: context.store.prepare_rotation(
             context.definition, (context.receiver_b,), context.rotation()
-        )
+        ),
+        match="pending_append",
+    )
     message = context.store.commit_reserved(
         context.definition, reservation, b"hello", context.signer
     )
@@ -202,10 +221,13 @@ def test_unactivated_epoch_is_rejected_and_pending_can_be_abandoned() -> None:
         "application/octet-stream",
         1,
     )
-    with pytest.raises(EpochActivationError, match="unactivated_epoch"):
-        context.store.reserve_publish_using_active_epoch(
+    assert_raises(
+        EpochActivationError,
+        lambda: context.store.reserve_publish_using_active_epoch(
             context.definition, request, b"hello"
-        )
+        ),
+        match="unactivated_epoch",
+    )
     reservation = context.store.reserve_publish_using_active_epoch(
         context.definition, replace(request, key_epoch=0), b"hello"
     )
@@ -222,33 +244,53 @@ def test_additional_fail_closed_preconditions_and_redacted_handles() -> None:
     assert repr(handle) == "EpochKeyHandle([REDACTED])"
     assert context.custody.with_key(handle, lambda cmk: cmk.bytes) == CURRENT_CMK
     missing = replace(handle, epoch=99)
-    with pytest.raises(CustodyError, match="custody_error"):
-        context.custody.with_key(missing, lambda cmk: cmk.bytes)
-    with pytest.raises(EpochActivationError, match="preparation_missing"):
-        context.store.activate_prepared_epoch(context.definition, 1)
-    with pytest.raises(EpochActivationError, match="unexpected_epoch"):
-        context.store.recover_preparation(context.definition, 2)
-    with pytest.raises(EpochActivationError, match="invalid_plan"):
-        context.store.reserve_publish_using_active_epoch(
+    assert_raises(
+        CustodyError,
+        lambda: context.custody.with_key(missing, lambda cmk: cmk.bytes),
+        match="custody_error",
+    )
+    assert_raises(
+        EpochActivationError,
+        lambda: context.store.activate_prepared_epoch(context.definition, 1),
+        match="preparation_missing",
+    )
+    assert_raises(
+        EpochActivationError,
+        lambda: context.store.recover_preparation(context.definition, 2),
+        match="unexpected_epoch",
+    )
+    assert_raises(
+        EpochActivationError,
+        lambda: context.store.reserve_publish_using_active_epoch(
             context.definition,
             ActiveEpochAppendRequest(
                 MESSAGE_ID, 1, b"not-originator", "application/octet-stream"
             ),
             b"hello",
-        )
+        ),
+        match="invalid_plan",
+    )
     isolated = EpochActivationStore.open_for_testing(
         context.backend, InMemoryKeyCustody(), CHANNEL_ID
     )
-    with pytest.raises(EpochActivationError, match="active_key_missing"):
-        isolated.migrate_epoch_state(context.definition)
+    assert_raises(
+        EpochActivationError,
+        lambda: isolated.migrate_epoch_state(context.definition),
+        match="active_key_missing",
+    )
     context.close()
 
 
 def test_invalid_rotation_roster_is_rejected_and_consumed() -> None:
     context = Context()
     context.create()
-    with pytest.raises(EpochActivationError, match="invalid_plan"):
-        context.store.prepare_rotation(context.definition, (), context.rotation())
+    assert_raises(
+        EpochActivationError,
+        lambda: context.store.prepare_rotation(
+            context.definition, (), context.rotation()
+        ),
+        match="invalid_plan",
+    )
     context.close()
 
 
@@ -268,8 +310,9 @@ def test_corrupt_state_and_conflicting_public_records_fail_closed() -> None:
             {},
         )
     )
-    with pytest.raises(EpochActivationError, match="corrupt_record"):
-        context.store.state()
+    assert_raises(
+        EpochActivationError, lambda: context.store.state(), match="corrupt_record"
+    )
     context.close()
 
 
@@ -285,33 +328,88 @@ def test_destroy_wipes_custody_but_retains_public_history() -> None:
     context.store.apply_destruction(destroyed)
     assert context.custody.retained_key_count == 0
     assert context.store.activation_plan(1) == plan
-    with pytest.raises(EpochActivationError, match="channel_destroyed"):
-        context.store.reserve_publish_using_active_epoch(
+    assert_raises(
+        EpochActivationError,
+        lambda: context.store.reserve_publish_using_active_epoch(
             destroyed,
             ActiveEpochAppendRequest(
                 MESSAGE_ID, 1, b"originator", "application/octet-stream"
             ),
             b"hello",
-        )
+        ),
+        match="channel_destroyed",
+    )
     context.close()
 
 
-@pytest.mark.parametrize(
-    ("operation", "code"),
-    [
-        (lambda context: context.store.state(), "not_initialized"),
-        (
-            lambda context: context.store.recover_preparation(context.definition, 1),
-            "not_initialized",
-        ),
-    ],
-)
 def test_stable_precondition_errors(
     operation: Callable[[Context], object], code: str
 ) -> None:
     context = Context()
-    with pytest.raises(EpochActivationError) as raised:
-        operation(context)
-    assert raised.value.code == code
-    assert str(raised.value) == code
+    raised = assert_raises(EpochActivationError, lambda: operation(context))
+    assert raised.code == code
+    assert str(raised) == code
     context.close()
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all orchestration tests into ``suite``."""
+    suite.add(
+        "orchestration/test_production_rejects_non_durable_custody_and_accepts_durable",
+        wrap_test(test_production_rejects_non_durable_custody_and_accepts_durable),
+    )
+    suite.add(
+        "orchestration/test_custody_first_creation_is_idempotent_and_conflicts_fail_closed",
+        wrap_test(test_custody_first_creation_is_idempotent_and_conflicts_fail_closed),
+    )
+    suite.add(
+        "orchestration/test_prepare_retry_recovery_activation_and_prospective_revocation",
+        wrap_test(test_prepare_retry_recovery_activation_and_prospective_revocation),
+    )
+    suite.add(
+        "orchestration/test_crash_after_custody_selection_replays_public_records",
+        wrap_test(test_crash_after_custody_selection_replays_public_records),
+    )
+    suite.add(
+        "orchestration/test_pending_publish_serializes_rotation_and_uses_active_epoch",
+        wrap_test(test_pending_publish_serializes_rotation_and_uses_active_epoch),
+    )
+    suite.add(
+        "orchestration/test_unactivated_epoch_is_rejected_and_pending_can_be_abandoned",
+        wrap_test(test_unactivated_epoch_is_rejected_and_pending_can_be_abandoned),
+    )
+    suite.add(
+        "orchestration/test_additional_fail_closed_preconditions_and_redacted_handles",
+        wrap_test(test_additional_fail_closed_preconditions_and_redacted_handles),
+    )
+    suite.add(
+        "orchestration/test_invalid_rotation_roster_is_rejected_and_consumed",
+        wrap_test(test_invalid_rotation_roster_is_rejected_and_consumed),
+    )
+    suite.add(
+        "orchestration/test_corrupt_state_and_conflicting_public_records_fail_closed",
+        wrap_test(test_corrupt_state_and_conflicting_public_records_fail_closed),
+    )
+    suite.add(
+        "orchestration/test_destroy_wipes_custody_but_retains_public_history",
+        wrap_test(test_destroy_wipes_custody_but_retains_public_history),
+    )
+    cases: tuple[tuple[str, Callable[[Context], object], str], ...] = (
+        ("state", lambda context: context.store.state(), "not_initialized"),
+        (
+            "recover_preparation",
+            lambda context: context.store.recover_preparation(context.definition, 1),
+            "not_initialized",
+        ),
+    )
+    for case_name, op, code in cases:
+        suite.add(
+            f"orchestration/test_stable_precondition_errors/{case_name}",
+            wrap_test(partial(test_stable_precondition_errors, op, code)),
+        )
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

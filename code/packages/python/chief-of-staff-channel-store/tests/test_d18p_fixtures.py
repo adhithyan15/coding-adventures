@@ -2,14 +2,16 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 from collections.abc import Callable
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import Any
 
-import pytest
 from coding_adventures_chief_of_staff_channel_crypto import message_serialize
 from coding_adventures_ed25519 import generate_keypair  # type: ignore[import-untyped]
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from coding_adventures_chief_of_staff_channel_store import (
     CHANNEL_ACK_CONTENT_TYPE,
@@ -100,10 +102,13 @@ _EXPECTED_OPERATION_ERRORS = {
 
 
 def _expect_error(code: str, operation: Callable[[], object]) -> None:
-    with pytest.raises(ChannelProfileError) as raised:
+    try:
         operation()
-    assert raised.value.code == code
-    assert str(raised.value) == code
+    except ChannelProfileError as raised:
+        assert raised.code == code
+        assert str(raised) == code
+        return
+    raise AssertionError(f"expected ChannelProfileError({code!r}), none raised")
 
 
 def _operation(name: str) -> dict[str, Any]:
@@ -175,9 +180,6 @@ def test_all_definition_state_cursor_and_storage_key_cases_are_exact() -> None:
         assert actual[case["name"]] == case["expected_key"]
 
 
-@pytest.mark.parametrize(
-    "case", _FIXTURE["codec_negative_cases"], ids=lambda case: case["name"]
-)
 def test_all_malformed_codec_records_map_to_declared_errors(
     case: dict[str, str],
 ) -> None:
@@ -557,3 +559,71 @@ def test_fixture_originator_public_key_matches_python_crypto() -> None:
     assert (
         bytes.fromhex(_FIXTURE["test_keys"]["originator_public_key_hex"]) == _PUBLIC_KEY
     )
+
+
+def _wrap_test(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def _sanitize_test_id(raw: str) -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9._/-]", "_", raw).strip("/")
+    return cleaned or "case"
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all D18P fixture tests into ``suite``."""
+    suite.add(
+        "d18p/test_fixture_provenance_constants_and_closed_error_roster",
+        _wrap_test(test_fixture_provenance_constants_and_closed_error_roster),
+    )
+    suite.add(
+        "d18p/test_all_definition_state_cursor_and_storage_key_cases_are_exact",
+        _wrap_test(test_all_definition_state_cursor_and_storage_key_cases_are_exact),
+    )
+    for case in _FIXTURE["codec_negative_cases"]:
+        cid = _sanitize_test_id(case["name"])
+        suite.add(
+            f"d18p/codec_negative/{cid}",
+            _wrap_test(
+                partial(test_all_malformed_codec_records_map_to_declared_errors, case)
+            ),
+        )
+    suite.add(
+        "d18p/test_all_compact_oversize_recipes_are_enforced",
+        _wrap_test(test_all_compact_oversize_recipes_are_enforced),
+    )
+    suite.add(
+        "d18p/test_definition_create_is_idempotent_and_conflicts_are_closed",
+        _wrap_test(test_definition_create_is_idempotent_and_conflicts_are_closed),
+    )
+    suite.add(
+        "d18p/test_recovery_retry_abandon_gap_paging_and_acknowledgement_trace",
+        _wrap_test(test_recovery_retry_abandon_gap_paging_and_acknowledgement_trace),
+    )
+    suite.add(
+        "d18p/test_encrypted_endpoints_independent_cursors_sessions_and_destruction",
+        _wrap_test(
+            test_encrypted_endpoints_independent_cursors_sessions_and_destruction
+        ),
+    )
+    suite.add(
+        "d18p/test_missing_grants_and_corrupt_message_envelopes_fail_closed",
+        _wrap_test(test_missing_grants_and_corrupt_message_envelopes_fail_closed),
+    )
+    suite.add(
+        "d18p/test_fixture_originator_public_key_matches_python_crypto",
+        _wrap_test(test_fixture_originator_public_key_matches_python_crypto),
+    )
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

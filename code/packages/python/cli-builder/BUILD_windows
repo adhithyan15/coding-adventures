@@ -1,5 +1,2 @@
-uv venv .venv --quiet --no-project --clear
-uv pip install --python .venv -e ../graph -e ../directed-graph -e ../state-machine --quiet
-uv pip install --python .venv pytest pytest-cov ruff mypy --quiet
-uv pip install --python .venv -e . --no-deps --quiet
-.venv\Scripts\python -m pytest tests/ -v
+REM # build-tool: deps=python/graph,python/directed-graph,python/state-machine
+set PYTHONPATH=src;..\test-bootstrap\src;..\graph\src;..\directed-graph\src;..\state-machine\src&& python tests\run_tests.py

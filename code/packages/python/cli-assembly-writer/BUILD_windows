@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../cil-bytecode-builder -e ../compiler-ir -e ../ir-to-cil-bytecode -e ../clr-pe-file -e ../clr-bytecode-disassembler -e .[dev] --quiet
-uv run --no-project python -m pytest tests/ -v
+REM # build-tool: deps=python/ir-to-cil-bytecode
+set PYTHONPATH=src;..\test-bootstrap\src;..\cil-bytecode-builder\src;..\compiler-ir\src;..\ir-to-cil-bytecode\src;..\clr-pe-file\src;..\clr-bytecode-disassembler\src&& python tests\run_tests.py
