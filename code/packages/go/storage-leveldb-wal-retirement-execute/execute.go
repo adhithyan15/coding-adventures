@@ -1,5 +1,5 @@
-// Package storageleveldbwalretirementexecute executes a validated WAL
-// retirement plan through a caller-owned effect boundary.
+// Package storageleveldbwalretirementexecute executes validated flush
+// retirement and cold cleanup plans through distinct caller-owned boundaries.
 package storageleveldbwalretirementexecute
 
 import (
@@ -8,6 +8,7 @@ import (
 	"reflect"
 
 	storageleveldbwalcatalog "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-catalog"
+	storageleveldbwalcoldcleanupplan "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-cold-cleanup-plan"
 	storageleveldbwalretirementplan "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-retirement-plan"
 )
 
@@ -24,7 +25,18 @@ type Effects interface {
 	Sync() error
 }
 
-// Disposition records the direct result of one ordered RemoveWAL attempt.
+// ColdEffects removes one exact observed WAL basename classified by the cold
+// cleanup planner. It is intentionally distinct from Effects so a positive-
+// number-only flush adapter cannot satisfy this boundary; cold LevelDB cleanup
+// can classify parsed zero-number names as obsolete. Wrapped fs.ErrNotExist
+// means the exact name was already absent. The caller must hold the same
+// database lease and serialize same-name operations for the pass.
+type ColdEffects interface {
+	RemoveObservedWAL(name string) error
+	Sync() error
+}
+
+// Disposition records the direct result of one ordered WAL-removal callback.
 type Disposition uint8
 
 const (
@@ -86,11 +98,33 @@ func Execute(input storageleveldbwalretirementplan.Input, effects Effects) (Rece
 	if isNil(effects) {
 		return Receipt{}, ErrNilEffects
 	}
+	return executeRemovals(plan.Retire, effects.RemoveWAL, effects.Sync)
+}
 
-	receipt := Receipt{Attempts: make([]Attempt, 0, len(plan.Retire)), Stage: StageRemovalsIncomplete}
-	for _, log := range plan.Retire {
+// ExecuteCold composes the successful cold-discovery name/counter projection
+// internally before invoking any callbacks. It removes each exact obsolete
+// spelling in the planner's deterministic order, including distinct aliases
+// and parsed zero-number names. It has the same absent/error/sync receipts as
+// Execute but creates no flush metadata claims or flush retirement ticket.
+func ExecuteCold(input storageleveldbwalcoldcleanupplan.Input, effects ColdEffects) (Receipt, error) {
+	plan, err := storageleveldbwalcoldcleanupplan.Compose(input)
+	if err != nil {
+		return Receipt{}, err
+	}
+	if len(plan.Obsolete) == 0 {
+		return Receipt{Stage: StageNoEffects}, nil
+	}
+	if isNil(effects) {
+		return Receipt{}, ErrNilEffects
+	}
+	return executeRemovals(plan.Obsolete, effects.RemoveObservedWAL, effects.Sync)
+}
+
+func executeRemovals(logs []storageleveldbwalcatalog.Log, remove func(string) error, sync func() error) (Receipt, error) {
+	receipt := Receipt{Attempts: make([]Attempt, 0, len(logs)), Stage: StageRemovalsIncomplete}
+	for _, log := range logs {
 		attempt := Attempt{Log: log}
-		err := effects.RemoveWAL(log.Name)
+		err := remove(log.Name)
 		switch {
 		case err == nil:
 			attempt.Disposition = DispositionRemoved
@@ -105,7 +139,7 @@ func Execute(input storageleveldbwalretirementplan.Input, effects Effects) (Rece
 	}
 
 	receipt.Stage = StageDirectorySyncUncertain
-	if err := effects.Sync(); err != nil {
+	if err := sync(); err != nil {
 		return receipt, err
 	}
 	receipt.Stage = StageDurable

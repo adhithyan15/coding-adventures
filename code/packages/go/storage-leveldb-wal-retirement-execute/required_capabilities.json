@@ -6,15 +6,15 @@
     {
       "category": "fs",
       "action": "delete",
-      "target": "exact captured WAL basenames admitted by the retirement planner in the caller-held database directory",
-      "justification": "The caller-provided RemoveWAL callback removes only the ordered names returned by the pure retirement planner."
+      "target": "exact captured WAL basenames admitted by the flush retirement planner or exact observed WAL basenames classified obsolete by the cold cleanup planner in the caller-held database directory",
+      "justification": "Callbacks remove only the ordered exact names returned by the respective pure flush retirement or cold cleanup planner."
     },
     {
       "category": "fs",
       "action": "write",
       "target": "directory metadata for the caller-held database directory",
-      "justification": "The caller-provided Sync callback acknowledges namespace changes after a complete nonempty removal pass."
+      "justification": "The caller-provided Sync callback acknowledges namespace changes after a complete nonempty flush-retirement or cold-cleanup removal pass."
     }
   ],
-  "justification": "All filesystem effects are delegated through caller callbacks restricted to the attested database directory and the pure plan's exact WAL names."
+  "justification": "All filesystem effects are delegated through caller callbacks restricted to the held database directory and the pure plan's exact WAL basenames; cold cleanup does not fabricate flush publication claims."
 }

@@ -1,4 +1,4 @@
-# Storage LevelDB WAL Retirement Execute
+# Storage LevelDB WAL Retirement and Cold Cleanup Execute
 
 `Execute` composes a caller-attested post-commit input with the pure WAL
 retirement planner before invoking any callback. It removes only the planner's
@@ -17,6 +17,15 @@ plans perform no callbacks and accept a nil effects value.
 
 This package does not inspect or open paths. The supplied callbacks must be
 restricted to a held database directory and the exact planned WAL basenames.
+
+`ExecuteCold` is a separate cold-open path. It composes the one-discovery
+`storage-leveldb-wal-cold-cleanup-plan` projection internally, then removes
+each exact obsolete spelling, including distinct obsolete aliases and parsed
+zero-number names. Its `ColdEffects.RemoveObservedWAL` method is intentionally
+distinct from flush `Effects.RemoveWAL`, preventing a positive-only adapter
+from being reused accidentally. The caller must keep the same database lease
+while composing and executing; this API does not create flush acknowledgement
+or installation claims.
 
 Run checks with `sh BUILD` or `sh BUILD_windows`. The named behavioral controls
 are in `python3 tools/check_mutations.py`.

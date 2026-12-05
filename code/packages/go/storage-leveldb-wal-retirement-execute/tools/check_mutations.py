@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Keep retry absence, first-error stopping and directory sync behavior visible."""
+"""Keep flush and cold WAL-removal ordering behavior visible."""
 from __future__ import annotations
 
 import json
@@ -30,10 +30,24 @@ MUTATIONS = [
     },
     {
         "name": "sync-even-when-all-removals-were-absent",
-        "old": "receipt.Stage = StageDirectorySyncUncertain\n\tif err := effects.Sync(); err != nil {",
-        "new": "receipt.Stage = StageDirectorySyncUncertain\n\tif len(receipt.Attempts) > 0 { return receipt, nil }\n\tif err := effects.Sync(); err != nil {",
+        "old": "receipt.Stage = StageDirectorySyncUncertain\n\tif err := sync(); err != nil {",
+        "new": "receipt.Stage = StageDirectorySyncUncertain\n\tif len(receipt.Attempts) > 0 { return receipt, nil }\n\tif err := sync(); err != nil {",
         "test": "TestExecuteAllAbsentStillSyncsAndEmptyRetireIsInert",
         "witness": "all-absent receipt=",
+    },
+    {
+        "name": "compose-cold-plan-before-any-callback",
+        "old": "plan, err := storageleveldbwalcoldcleanupplan.Compose(input)",
+        "new": "plan, err := storageleveldbwalcoldcleanupplan.Compose(storageleveldbwalcoldcleanupplan.Input{})",
+        "test": "TestExecuteColdSelectedAliasRefusalPrecedesCallbacks",
+        "witness": "selected alias result=",
+    },
+    {
+        "name": "sync-cold-all-absent-pass",
+        "old": "return executeRemovals(plan.Obsolete, effects.RemoveObservedWAL, effects.Sync)",
+        "new": "return executeRemovals(plan.Obsolete, effects.RemoveObservedWAL, func() error { return nil })",
+        "test": "TestExecuteColdSyncsAnAllAbsentPassAndEmptyPlanSkipsNilEffects",
+        "witness": "all absent=",
     },
 ]
 
