@@ -1,0 +1,22 @@
+name: coding_adventures_lang_refined_types
+version: 0.1.0
+description: 'LANG23 refinement type data model: kinds, predicate algebra, and lowering.'
+repository: https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/dart/lang-refined-types
+publish_to: none
+
+environment:
+  sdk: ^3.0.0
+
+dependencies:
+  # Mirrors the reference's dependency. Promote this lane first:
+  # constraint-core.
+  coding_adventures_constraint_core:
+    path: ../constraint-core
+
+dev_dependencies:
+  test: ^1.24.0
+  coverage: ^1.6.0
+  coding_adventures_pbt:
+    path: ../pbt
+  coding_adventures_fuzz:
+    path: ../fuzz

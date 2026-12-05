@@ -1,0 +1,8 @@
+cd ../pbt && dart pub get
+cd ../fuzz && dart pub get
+cd ../constraint-core && dart pub get
+cd ../lang-refined-types && dart pub get
+dart format --output=none --set-exit-if-changed lib test
+dart analyze --fatal-infos
+dart test
+dart run coverage:test_with_coverage --branch-coverage --function-coverage --fail-under=95
