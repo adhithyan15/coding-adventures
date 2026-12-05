@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../graph -e ../directed-graph -e ../grammar-tools -e ../state-machine -e ../lexer -e ../mosaic-lexer -e ../parser -e ../mosaic-parser -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/test-bootstrap,python/graph,python/directed-graph,python/state-machine,python/grammar-tools,python/lexer,python/mosaic-lexer,python/parser,python/mosaic-parser
+PYTHONPATH="src:../test-bootstrap/src:../graph/src:../directed-graph/src:../state-machine/src:../grammar-tools/src:../lexer/src:../mosaic-lexer/src:../parser/src:../mosaic-parser/src" python3 tests/test_mosaic_analyzer.py

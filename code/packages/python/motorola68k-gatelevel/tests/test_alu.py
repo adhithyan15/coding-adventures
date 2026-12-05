@@ -1,6 +1,6 @@
 """Tests for alu.py — ALU operations for the Motorola 68000."""
 
-import pytest
+from _harness import raises
 
 from motorola68k_gatelevel.alu import (
     add8,
@@ -671,7 +671,7 @@ class TestDIVS:
         assert r == 1
 
     def test_division_by_zero(self):
-        with pytest.raises(ZeroDivisionError):
+        with raises(ZeroDivisionError):
             divs(10, 0)
 
     def test_negative_dividend(self):
@@ -693,7 +693,7 @@ class TestDIVU:
         assert r == 1
 
     def test_division_by_zero(self):
-        with pytest.raises(ZeroDivisionError):
+        with raises(ZeroDivisionError):
             divu(10, 0)
 
     def test_overflow(self):
