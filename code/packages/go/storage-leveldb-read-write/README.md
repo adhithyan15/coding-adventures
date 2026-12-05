@@ -31,3 +31,19 @@ for the lifetime of the DB, including coordination with any same-process or
 external engine. For the locked profile, keep the conventional `LOCK` entry
 stable while the lease is held: the kernel lock belongs to its opened file
 identity. Comparator and limits are fixed; there is no compaction or rotation.
+
+## WAL rotation
+
+`RotateWAL` is available only on DB owners created by `OpenLockedRoot`,
+`CreateLockedRoot`, or `RetryLockedRoot` when the same held directory can also
+be retained for Linux WAL creation. It rejects an immutable run that is still
+pending and checks that the current writer is healthy before creating anything.
+
+A successful call creates and syncs the next canonical WAL, restores a writer
+on that same descriptor, and only then installs it as active. The old writer
+remains as one immutable read layer so existing values and tombstones stay
+visible. This slice does not publish an SST or a manifest edit, so another
+rotation is refused until a later compaction step drains that immutable layer.
+The file-number cursor is seeded from the manifest counter and every numeric
+basename in the one admitted directory listing; exhausted numbering does not
+prevent ordinary Open or Write calls, but rotation reports the refusal.

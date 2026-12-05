@@ -8,6 +8,7 @@ import (
 	storageleveldbbootstraplinuxretry "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-linux-retry"
 	storageleveldbdirectorylock "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-directory-lock"
 	storageleveldbdirectoryrecovery "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-directory-recovery"
+	storageleveldbwallinuxdirectory "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-linux-directory"
 )
 
 // RetryLockedRoot resumes one admitted initial bootstrap projection, then
@@ -31,14 +32,20 @@ func RetryLockedRoot(root *os.Root, limits storageleveldbdirectoryrecovery.Limit
 		_ = owned.Close()
 		return DB{}, receipt, err
 	}
+	rotationDir, rotationErr := storageleveldbwallinuxdirectory.Open(owned)
 	db, recoveryReceipt, openErr := OpenRoot(owned, limits)
 	receipt.Recovery = recoveryReceipt
 	if openErr != nil {
+		if rotationDir != nil {
+			_ = rotationDir.Close()
+		}
 		_ = owned.Close()
 		_ = session.Close()
 		return DB{}, receipt, openErr
 	}
 	db.state.directoryLease = session
+	db.state.rotationDir = rotationDir
+	db.state.rotationErr = rotationErr
 	if closeErr := owned.Close(); closeErr != nil {
 		_ = db.Close()
 		return DB{}, receipt, closeErr

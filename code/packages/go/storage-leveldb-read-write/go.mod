@@ -47,10 +47,11 @@ require (
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-data-file-open v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-directory-lock v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-durable-batch-commit v0.0.0 // indirect
-	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-file-name v0.0.0 // indirect
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-file-name v0.0.0
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-file-number-reservation v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-file-range v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-file-version v0.0.0 // indirect
-	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-held-wal-writer v0.0.0 // indirect
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-held-wal-writer v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-internal-key v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-length-prefixed v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-level-files v0.0.0 // indirect
@@ -77,8 +78,11 @@ require (
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-version-recovery v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-version-scalars v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-batch-apply v0.0.0 // indirect
-	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-catalog v0.0.0 // indirect
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-catalog v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-catalog-recovery v0.0.0 // indirect
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-linux-directory v0.0.0
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-prepare v0.0.0
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-rotation-plan v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-lsm-internal-key v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-lsm-versioned-memtable v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-sst-block-extent v0.0.0 // indirect
@@ -260,3 +264,11 @@ replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveld
 replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-assess => ../storage-leveldb-bootstrap-assess
 
 replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-retry-plan => ../storage-leveldb-bootstrap-retry-plan
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-file-number-reservation => ../storage-leveldb-file-number-reservation
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-rotation-plan => ../storage-leveldb-wal-rotation-plan
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-prepare => ../storage-leveldb-wal-prepare
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-linux-directory => ../storage-leveldb-wal-linux-directory
