@@ -185,6 +185,9 @@ func TestOpenRecoversLatestAndWritesTombstonesOverBaseline(t *testing.T) {
 	if err != nil || receipt.Stage != storageleveldbwaltailrestore.StageReady || receipt.AppendOffset != int64(len(baseline)) {
 		t.Fatalf("Open=(%+v,%v)", receipt, err)
 	}
+	if sequence, err := writer.LastSequence(); err != nil || sequence != 6 {
+		t.Fatalf("initial LastSequence=%d err=%v", sequence, err)
+	}
 	old, err := writer.Get([]byte("k"))
 	if err != nil || old.Kind != storagelsmversionedmemtable.ReadValue || old.Sequence != 5 || !bytes.Equal(old.Value, []byte("old")) {
 		t.Fatalf("recovered read=%+v err=%v", old, err)
@@ -228,6 +231,9 @@ func TestEmptyWriteIsNoOpAndDoesNotConsumeSequence(t *testing.T) {
 	_, writesAfter, _, syncsAfter := device.counts()
 	if err != nil || receipt.Stage != storageleveldblogdurableappend.StageNoEffects || writesAfter != writesBefore || syncsAfter != syncsBefore {
 		t.Fatalf("empty write=(%+v,%v) effects writes %d→%d syncs %d→%d", receipt, err, writesBefore, writesAfter, syncsBefore, syncsAfter)
+	}
+	if sequence, err := writer.LastSequence(); err != nil || sequence != 0 {
+		t.Fatalf("empty write changed LastSequence=%d err=%v", sequence, err)
 	}
 	if _, err := writer.Write([]storageleveldbwritebatch.Operation{{Kind: storageleveldbwritebatch.Put, Key: []byte("k"), Value: []byte("v")}}); err != nil {
 		t.Fatal(err)
@@ -286,6 +292,9 @@ func TestUncertainSyncKeepsOldViewPoisonsWriterAndColdReopensDurableBatch(t *tes
 	if err != nil || old.Sequence != 9 || !bytes.Equal(old.Value, []byte("old")) {
 		t.Fatalf("unacknowledged value became visible: %+v %v", old, err)
 	}
+	if sequence, err := writer.LastSequence(); err != nil || sequence != 9 {
+		t.Fatalf("unacknowledged LastSequence=%d err=%v, want 9", sequence, err)
+	}
 	_, beforeWrites, _, beforeSyncs := device.counts()
 	_, err = writer.Write([]storageleveldbwritebatch.Operation{{Kind: storageleveldbwritebatch.Put, Key: []byte("other"), Value: []byte("blocked")}})
 	var poisoned *PoisonedWriterError
@@ -309,6 +318,9 @@ func TestUncertainSyncKeepsOldViewPoisonsWriterAndColdReopensDurableBatch(t *tes
 	newValue, err := reopened.Get([]byte("k"))
 	if err != nil || newValue.Sequence != 10 || !bytes.Equal(newValue.Value, []byte("new")) {
 		t.Fatalf("cold durable value=%+v err=%v", newValue, err)
+	}
+	if sequence, err := reopened.LastSequence(); err != nil || sequence != 10 {
+		t.Fatalf("cold reopen LastSequence=%d err=%v, want 10", sequence, err)
 	}
 }
 
@@ -353,6 +365,24 @@ func TestReadersFinishOnOldViewWhileSyncBlocksAndWritersGetDisjointSequences(t *
 	case <-time.After(time.Second):
 		close(release)
 		t.Fatal("reader blocked behind a pending Sync")
+	}
+	sequenceDone := make(chan uint64, 1)
+	go func() {
+		sequence, err := writer.LastSequence()
+		if err == nil {
+			sequenceDone <- sequence
+		} else {
+			sequenceDone <- ^uint64(0)
+		}
+	}()
+	select {
+	case sequence := <-sequenceDone:
+		if sequence != 4 {
+			t.Fatalf("LastSequence during Sync=%d, want 4", sequence)
+		}
+	case <-time.After(time.Second):
+		close(release)
+		t.Fatal("LastSequence blocked behind pending Sync")
 	}
 	_, writesAtBlockedSync, _, _ := device.counts()
 	if writesAtBlockedSync != 1 {
@@ -399,6 +429,9 @@ func TestReadersFinishOnOldViewWhileSyncBlocksAndWritersGetDisjointSequences(t *
 	}
 	if !reflect.DeepEqual(sequences, map[uint64]bool{5: true, 6: true, 7: true, 8: true}) {
 		t.Fatalf("writer sequences=%v", sequences)
+	}
+	if sequence, err := writer.LastSequence(); err != nil || sequence != 8 {
+		t.Fatalf("published LastSequence=%d err=%v", sequence, err)
 	}
 	working, durable := device.snapshot()
 	if !bytes.Equal(working, durable) {
@@ -467,12 +500,18 @@ func TestNilAndUninitializedWritersAndOpenFailure(t *testing.T) {
 	if _, err := nilWriter.Get([]byte("k")); err != ErrNilWriter {
 		t.Fatalf("nil Get=%v", err)
 	}
+	if sequence, err := nilWriter.LastSequence(); sequence != 0 || err != ErrNilWriter {
+		t.Fatalf("nil LastSequence=%d err=%v", sequence, err)
+	}
 	if receipt, err := nilWriter.Write(nil); err != ErrNilWriter || receipt.Stage != storageleveldblogdurableappend.StageNoEffects {
 		t.Fatalf("nil empty Write=(%+v,%v)", receipt, err)
 	}
 	var zero Writer
 	if _, err := zero.Get([]byte("k")); err != ErrUninitializedWriter {
 		t.Fatalf("zero Get=%v", err)
+	}
+	if sequence, err := zero.LastSequence(); sequence != 0 || err != ErrUninitializedWriter {
+		t.Fatalf("zero LastSequence=%d err=%v", sequence, err)
 	}
 	if receipt, err := zero.Write(nil); err != ErrUninitializedWriter || receipt.Stage != storageleveldblogdurableappend.StageNoEffects {
 		t.Fatalf("zero empty Write=(%+v,%v)", receipt, err)

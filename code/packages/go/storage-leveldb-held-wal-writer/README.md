@@ -5,6 +5,11 @@ recovery at open, serialized append and sequence assignment, and publication of
 acknowledged batches into an active memtable. It keeps the recovered immutable
 run as the read fallback and honors tombstones in the active table.
 
+`LastSequence` returns the current acknowledged high-water sequence under a
+short publication read lock. It includes the manifest/recovered starting
+maximum and advances only after a batch is durably acknowledged and installed;
+it remains readable during a pending or failed Sync.
+
 The caller must keep exclusive ownership of the stable file identity and
 provide the captured size to `Open`. Reads may continue to see the old state
 while an append and its `Sync` are pending. A batch becomes visible only after

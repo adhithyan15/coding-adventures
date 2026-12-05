@@ -113,6 +113,22 @@ func (writer *Writer) Get(userKey []byte) (storagelsmversionedmemtable.ReadResul
 	return recovered.Get(userKey, sequence)
 }
 
+// LastSequence returns the latest acknowledged sequence, including the
+// manifest and recovered WAL high-water captured at Open. It uses the short
+// publication read lock and does not wait for a physical write or Sync.
+func (writer *Writer) LastSequence() (uint64, error) {
+	if writer == nil {
+		return 0, ErrNilWriter
+	}
+	if !writer.initialized {
+		return 0, ErrUninitializedWriter
+	}
+	writer.stateMu.RLock()
+	sequence := writer.lastSequence
+	writer.stateMu.RUnlock()
+	return sequence, nil
+}
+
 // Write appends one ordered batch at the next contiguous sequence range. A
 // healthy empty batch is a zero-effect no-op: it consumes no sequence and
 // performs no WAL write or Sync. Preparation refusals leave the writer
