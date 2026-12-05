@@ -27,7 +27,27 @@ Linux isolation guarantee is unavailable.
 
 Converter arguments must name validated paths inside the private book. All
 native calls have finite timeouts. Killing their namespace must kill remaining
-children. Do not change host namespace policy, AppArmor or sysctls to enable a
+children. Keep Bubblewrap's trusted C PID-1 reaper; native commands must not run
+as namespace PID 1 because their exec transitions or code may clear their own
+parent-death signal. Each invocation has a dedicated trusted Python supervisor
+which becomes a subreaper, owns only this invocation's children, kills remaining
+owned children, and reaps them before reporting completion. Subreaper state must
+not affect the importing caller or its unrelated children.
+
+Launch that worker with isolated Python startup, a cleared environment and
+empty stdin. Install its parent-death cancellation handler, check both required
+`prctl` calls, and compare its parent PID against the original caller's supplied
+PID before starting Bubblewrap. Parent death and ordinary cancellation must
+enter bounded cleanup. Keep the existing 120/900-second native execution
+budgets; use a separate finite supervisor/cleanup grace and fail closed if
+cleanup cannot be confirmed. Distinguish execution timeout, native exit failure,
+supervisor failure and success in a bounded private result channel. No native
+process may inherit that result descriptor. Completion/export requires the
+worker's success and finished cleanup; an outer supervisor timeout is a failure.
+
+Real tests must cover a native command clearing its own parent-death signal,
+successful calls without adopted zombies, and caller cancellation in addition
+to the synchronized survival controls. Do not change host namespace policy, AppArmor or sysctls to enable a
 build. An explicit stub-test bypass requires both the existing self-test gate
 and an explicit fixture root; it is forbidden for production books.
 
