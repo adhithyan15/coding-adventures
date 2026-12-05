@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Lane loader toolchain-version controls.** The version-ignored digest and loader tests now mutate `toolchain.version` through the strict JSON value model, derive the replacement from the checked-in value, and assert the actual field changed while other manifest values remain intact. The name-change digest rejection control remains active.
+
 - **D005a model-lemma report counts.** Serialize `cases`, `discarded`, and `admitted` with exact integer tokens and require each present, nonnegative field to be at most 2^53 when decoding. Model-lemma rows remain diagnostics and do not increase report strength.
 - **VER04k D005b1 mixed WX-H/WX-G report telemetry.** In the source-derived mixed v1 profile, `Evidence::load` now requires exact per-positive-test operation rosters and typed heap/post/output counters, validates the A/C/R/W/H/B/V/F/U/K/Q/P/X/Y equations, post-row progression, failure notes and opportunities, passing-parent/host-skip rules, and the writer's global failure-entry byte/count caps. `--generate` copies validated telemetry to top-level `operation_observations`; `--check` reconciles exact values against the parsed test manifest. The CLI writer refuses a serialized report above the reader's 16 MiB cap, including repeated or escaped test IDs. Legacy no-feature and single-feature report shapes stay unchanged, and telemetry is not promoted to proof or subject strength. Real writer round-trip coverage is in the companion Warrant B1 fixtures.
 
