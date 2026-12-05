@@ -42,6 +42,9 @@
 
 ### Fixed
 
+- Resolve nondeterminism test directories before deriving analyzer paths on
+  macOS. Check the invalid capability-pair diagnostic in the refusal case.
+
 - Analyzer tests now resolve newly owned temporary roots before deriving fixture
   inputs and bundle paths. This accommodates macOS `/var` aliases while keeping
   production link checks and intentional symlink-negative fixtures unchanged.
