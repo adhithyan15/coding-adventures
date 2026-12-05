@@ -14,7 +14,7 @@ import (
 // TestRun_PassingPackage verifies that run() returns exit code 0 for a package
 // with no OS calls and no manifest.
 func TestRun_PassingPackage(t *testing.T) {
-	dir := t.TempDir()
+	dir := physicalTestDir(t)
 	writeGoFile(t, dir, "foo.go", `package foo
 func Add(a, b int) int { return a + b }
 `)
@@ -29,7 +29,7 @@ func Add(a, b int) int { return a + b }
 // TestRun_ViolationExitCode verifies that run() returns exit code 1 when there
 // are violations.
 func TestRun_ViolationExitCode(t *testing.T) {
-	dir := t.TempDir()
+	dir := physicalTestDir(t)
 	writeGoFile(t, dir, "foo.go", `package foo
 import "os"
 func f() { os.ReadFile("x") }
@@ -62,7 +62,7 @@ func TestRun_ToolError(t *testing.T) {
 // TestRun_Verbose verifies that run() with verbose=true prints detected capabilities
 // even when the package passes.
 func TestRun_Verbose(t *testing.T) {
-	dir := t.TempDir()
+	dir := physicalTestDir(t)
 	writeGoFile(t, dir, "foo.go", `package foo
 import "os"
 func f() { os.ReadFile("x") }
@@ -90,7 +90,7 @@ func f() { os.ReadFile("x") }
 // when a file in the directory is syntactically invalid (e.g., build-tag-only
 // files or files with deliberate syntax errors).
 func TestRun_ParseWarning(t *testing.T) {
-	dir := t.TempDir()
+	dir := physicalTestDir(t)
 	// Write a valid file so AnalyzeDir has at least one parseable file.
 	writeGoFile(t, dir, "good.go", `package foo
 func Add(a, b int) int { return a + b }
@@ -117,7 +117,7 @@ func (((( broken syntax
 
 // TestRun_VerboseWithBanned verifies that run() with violations prints banned constructs.
 func TestRun_VerboseWithBanned(t *testing.T) {
-	dir := t.TempDir()
+	dir := physicalTestDir(t)
 	writeGoFile(t, dir, "foo.go", `package foo
 import "C"
 `)

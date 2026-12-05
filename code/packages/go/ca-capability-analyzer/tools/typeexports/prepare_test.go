@@ -14,11 +14,11 @@ import (
 )
 
 func TestPrepareWritesFreshClosedBundle(t *testing.T) {
-	root := t.TempDir()
+	root := physicalTestDir(t)
 	writePrepareFixture(t, root, "go.mod", "module example.com/code/packages/go/empty-fixture\n\ngo 1.23\n")
 	writePrepareFixture(t, root, "plain.go", "package fixture\nconst Value = 1\n")
 	parent := privateTestDir(t)
-	goenv := filepath.Join(t.TempDir(), "ambient-go.env")
+	goenv := filepath.Join(physicalTestDir(t), "ambient-go.env")
 	writePrepareFixture(t, filepath.Dir(goenv), filepath.Base(goenv), "GOOS=windows\nGOARCH=386\nGOFLAGS=-tags=ambient\n")
 	t.Setenv("GOENV", goenv)
 	t.Setenv("GOFLAGS", "-tags=ambient")
@@ -46,7 +46,7 @@ func TestPrepareWritesFreshClosedBundle(t *testing.T) {
 }
 
 func TestPrepareExportsTransitiveStandardLibraryClosure(t *testing.T) {
-	root := t.TempDir()
+	root := physicalTestDir(t)
 	writePrepareFixture(t, root, "go.mod", "module example.com/code/packages/go/net-fixture\n\ngo 1.23\n")
 	writePrepareFixture(t, root, "client.go", "package fixture\nimport \"net\"\nvar _ net.Conn\n")
 	output := filepath.Join(privateTestDir(t), "exports")
@@ -72,7 +72,7 @@ func TestPrepareExportsTransitiveStandardLibraryClosure(t *testing.T) {
 }
 
 func TestPrepareRejectsNonstandardImportsAndInvalidContexts(t *testing.T) {
-	root := t.TempDir()
+	root := physicalTestDir(t)
 	writePrepareFixture(t, root, "go.mod", "module example.com/code/packages/go/foreign-fixture\n\ngo 1.23\n")
 	writePrepareFixture(t, root, "client.go", "package fixture\nimport _ \"example.com/foreign/pkg\"\n")
 	if err := Prepare(root, filepath.Join(privateTestDir(t), "exports"), pinnedGo(), nil); err == nil || !strings.Contains(err.Error(), "non-standard or noncanonical") {
@@ -112,7 +112,7 @@ func TestStandardRootAdmissionRejectsArgumentShapedAndNonstandardPaths(t *testin
 }
 
 func TestScanPackageSelfImportRequiresConventionalExternalTest(t *testing.T) {
-	root := t.TempDir()
+	root := physicalTestDir(t)
 	writePrepareFixture(t, root, "go.mod", "module example.com/code/packages/go/self-fixture\n\ngo 1.23\n")
 	writePrepareFixture(t, root, "client.go", "package fixture\nconst Value = 1\n")
 	writePrepareFixture(t, root, "client_test.go", "package fixture\nimport _ \"example.com/code/packages/go/self-fixture\"\n")
@@ -122,7 +122,7 @@ func TestScanPackageSelfImportRequiresConventionalExternalTest(t *testing.T) {
 }
 
 func TestScanPackageSelectsOnlyActiveStandardImports(t *testing.T) {
-	root := t.TempDir()
+	root := physicalTestDir(t)
 	module := "example.com/code/packages/go/scan-fixture"
 	writePrepareFixture(t, root, "go.mod", "module "+module+"\n\ngo 1.23\n")
 	writePrepareFixture(t, root, "client.go", "package fixture\nimport \"net\"\nvar _ net.Conn\n")
@@ -189,7 +189,7 @@ func TestParseModuleAndIdentityRejectMalformedIdentity(t *testing.T) {
 }
 
 func TestScanPackageUsesStrictModuleIdentitySnapshot(t *testing.T) {
-	root := t.TempDir()
+	root := physicalTestDir(t)
 	writePrepareFixture(t, root, "source.go", "package fixture\n")
 	for _, module := range []string{
 		"module example.com/code/packages/go/strict-fixture extra\ngo 1.23\n",
@@ -220,7 +220,7 @@ func TestScanPackageUsesStrictModuleIdentitySnapshot(t *testing.T) {
 }
 
 func TestBoundedInputsAndHashPresence(t *testing.T) {
-	root := t.TempDir()
+	root := physicalTestDir(t)
 	file := filepath.Join(root, "source.go")
 	writePrepareFixture(t, root, "source.go", "package fixture\n")
 	if _, err := readBoundedRegular(file, 64); err != nil {
@@ -230,7 +230,7 @@ func TestBoundedInputsAndHashPresence(t *testing.T) {
 		t.Fatal("oversized source accepted")
 	}
 	if runtime.GOOS != "windows" {
-		outside := filepath.Join(t.TempDir(), "outside.go")
+		outside := filepath.Join(physicalTestDir(t), "outside.go")
 		writePrepareFixture(t, filepath.Dir(outside), filepath.Base(outside), "package fixture\n")
 		link := filepath.Join(root, "link.go")
 		if err := os.Symlink(outside, link); err != nil {
@@ -255,7 +255,7 @@ func TestBoundedInputsAndHashPresence(t *testing.T) {
 }
 
 func TestSnapshotHashDoesNotRereadChangedPaths(t *testing.T) {
-	root := t.TempDir()
+	root := physicalTestDir(t)
 	path := filepath.Join(root, "client.go")
 	writePrepareFixture(t, root, "client.go", "package fixture\nconst Value = 1\n")
 	original := []byte("package fixture\nconst Value = 1\n")
@@ -278,7 +278,7 @@ func TestSnapshotHashDoesNotRereadChangedPaths(t *testing.T) {
 }
 
 func TestBuildMatcherUsesTheBoundedSourceSnapshot(t *testing.T) {
-	root := t.TempDir()
+	root := physicalTestDir(t)
 	path := filepath.Join(root, "tagged.go")
 	writePrepareFixture(t, root, "tagged.go", "//go:build other\n\npackage fixture\n")
 	snapshot := []byte("//go:build snapshot\n\npackage fixture\n")
@@ -294,7 +294,7 @@ func TestBuildMatcherUsesTheBoundedSourceSnapshot(t *testing.T) {
 }
 
 func TestScanPackageRejectsOversizedDirectoryInventoryBeforeWalking(t *testing.T) {
-	root := t.TempDir()
+	root := physicalTestDir(t)
 	writePrepareFixture(t, root, "go.mod", "module example.com/code/packages/go/inventory-fixture\n\ngo 1.23\n")
 	for i := 0; i <= maxSourceInventoryEntries; i++ {
 		if err := os.Mkdir(filepath.Join(root, fmt.Sprintf("entry-%05d", i)), 0o700); err != nil {
@@ -339,7 +339,11 @@ func TestAmbientSelectorsCannotChangeProducerContext(t *testing.T) {
 	if runtime.GOARCH == "386" {
 		differentGOARCH = "amd64"
 	}
-	for _, override := range []struct{ key, value string }{{"GOOS", differentGOOS}, {"GOARCH", differentGOARCH}, {"GOAMD64", "v2"}, {"GOEXPERIMENT", "none"}} {
+	overrides := []struct{ key, value string }{{"GOOS", differentGOOS}, {"GOARCH", differentGOARCH}, {"GOEXPERIMENT", "none"}}
+	if key, value, ok := architectureSelector(); ok {
+		overrides = append(overrides, struct{ key, value string }{key, value})
+	}
+	for _, override := range overrides {
 		t.Run(override.key, func(t *testing.T) {
 			t.Setenv(override.key, override.value)
 			if err := validateAmbientBuildContext(runtime.GOOS, runtime.GOARCH, defaultArchFeature(runtime.GOARCH)); err == nil {
@@ -401,7 +405,7 @@ func TestLimitedWriterAndPackageSourceInventory(t *testing.T) {
 	if len(paths) != 2 || paths[0] != filepath.Join("/tmp/pkg", "a.go") || paths[1] != filepath.Join("/tmp/pkg", "b.go") {
 		t.Fatalf("source inventory is not sorted and unique: %v", paths)
 	}
-	if err := requireRegularDirectory(filepath.Join(t.TempDir(), "missing")); err == nil {
+	if err := requireRegularDirectory(filepath.Join(physicalTestDir(t), "missing")); err == nil {
 		t.Fatal("missing package directory accepted")
 	}
 }
@@ -423,7 +427,7 @@ func pinnedGo() string {
 
 func privateTestDir(t *testing.T) string {
 	t.Helper()
-	dir := t.TempDir()
+	dir := physicalTestDir(t)
 	if runtime.GOOS != "windows" {
 		if err := os.Chmod(dir, 0o700); err != nil {
 			t.Fatal(err)
@@ -443,10 +447,10 @@ func TestPrepareParentUnderUmask022InFreshProcess(t *testing.T) {
 		}
 		restore := setTestUmask022()
 		defer restore()
-		root := t.TempDir()
+		root := physicalTestDir(t)
 		writePrepareFixture(t, root, "go.mod", "module example.com/code/packages/go/umask-fixture\n\ngo 1.23\n")
 		writePrepareFixture(t, root, "plain.go", "package fixture\nconst Value = 1\n")
-		parent := filepath.Join(t.TempDir(), "umask-parent")
+		parent := filepath.Join(physicalTestDir(t), "umask-parent")
 		if err := os.Mkdir(parent, 0o777); err != nil {
 			t.Fatal(err)
 		}

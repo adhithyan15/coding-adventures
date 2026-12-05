@@ -548,7 +548,7 @@ func b() { time.Now() }
 // TestAnalyzeDir_CleanPackage verifies that a package with a declared capability
 // and a matching raw call passes (no violations).
 func TestAnalyzeDir_CleanPackage(t *testing.T) {
-	dir := t.TempDir()
+	dir := physicalTestDir(t)
 	writeGoFile(t, dir, "foo.go", `package foo
 import "os"
 func f() { os.ReadFile("x") }
@@ -574,7 +574,7 @@ func f() { os.ReadFile("x") }
 // TestAnalyzeDir_UndeclaredCapability verifies that a package with os.ReadFile
 // but no manifest produces a CAP001 violation.
 func TestAnalyzeDir_UndeclaredCapability(t *testing.T) {
-	dir := t.TempDir()
+	dir := physicalTestDir(t)
 	writeGoFile(t, dir, "foo.go", `package foo
 import "os"
 func f() { os.ReadFile("x") }
@@ -604,7 +604,7 @@ func f() { os.ReadFile("x") }
 // produces CAP002 unless the package explicitly opts in through both manifest
 // exception metadata and matching ffi capabilities.
 func TestAnalyzeDir_BannedConstructFails(t *testing.T) {
-	dir := t.TempDir()
+	dir := physicalTestDir(t)
 	writeGoFile(t, dir, "foo.go", `package foo
 import "C"
 `)
@@ -629,7 +629,7 @@ import "C"
 }
 
 func TestAnalyzeDir_CGoAllowedWithExplicitOptIn(t *testing.T) {
-	dir := t.TempDir()
+	dir := physicalTestDir(t)
 	writeGoFile(t, dir, "foo.go", `package foo
 import "C"
 `)
@@ -667,7 +667,7 @@ import "C"
 }
 
 func TestAnalyzeDir_CGoExceptionWithoutFFICapabilityFails(t *testing.T) {
-	dir := t.TempDir()
+	dir := physicalTestDir(t)
 	writeGoFile(t, dir, "foo.go", `package foo
 import "C"
 `)
@@ -702,7 +702,7 @@ import "C"
 }
 
 func TestAnalyzeDir_PluginOpenAllowedWithExplicitOptIn(t *testing.T) {
-	dir := t.TempDir()
+	dir := physicalTestDir(t)
 	writeGoFile(t, dir, "foo.go", `package foo
 import "plugin"
 func load(path string) {
@@ -740,7 +740,7 @@ func load(path string) {
 }
 
 func TestAnalyzeDir_UnsafePointerStillFailsEvenWithException(t *testing.T) {
-	dir := t.TempDir()
+	dir := physicalTestDir(t)
 	writeGoFile(t, dir, "foo.go", `package foo
 import "unsafe"
 func f(x int) uintptr {
@@ -790,7 +790,7 @@ func f(x int) uintptr {
 // TestAnalyzeDir_NoGoFiles verifies that an empty directory produces no violations
 // and no error.
 func TestAnalyzeDir_NoGoFiles(t *testing.T) {
-	dir := t.TempDir()
+	dir := physicalTestDir(t)
 	ensureTestModule(t, dir, "go/test-pkg")
 	result, err := AnalyzeDir(dir)
 	if err != nil {
@@ -812,7 +812,7 @@ func TestAnalyzeDir_NonexistentDir(t *testing.T) {
 // TestAnalyzeDir_SkipsGenCapabilities verifies that gen_capabilities.go is
 // not analyzed, even if it contains raw OS calls.
 func TestAnalyzeDir_SkipsGenCapabilities(t *testing.T) {
-	dir := t.TempDir()
+	dir := physicalTestDir(t)
 	// gen_capabilities.go with a raw os.ReadFile (marked nolint:cap in real generated files,
 	// but here we test that the file is skipped entirely regardless).
 	writeGoFile(t, dir, "gen_capabilities.go", `package foo
@@ -833,7 +833,7 @@ func genFunc() { os.ReadFile("x") } //nolint:cap
 // TestAnalyzeDir_VerboseDetected verifies that AnalysisResult.Detected is populated
 // even when the analysis passes (for --verbose support).
 func TestAnalyzeDir_VerboseDetected(t *testing.T) {
-	dir := t.TempDir()
+	dir := physicalTestDir(t)
 	writeGoFile(t, dir, "foo.go", `package foo
 import "os"
 func f() { os.ReadFile("x") }
@@ -859,7 +859,7 @@ func f() { os.ReadFile("x") }
 // TestAnalyzeDir_EmptyManifest verifies that a manifest with empty capabilities
 // causes any OS call to produce a CAP001 violation.
 func TestAnalyzeDir_EmptyManifest(t *testing.T) {
-	dir := t.TempDir()
+	dir := physicalTestDir(t)
 	writeGoFile(t, dir, "foo.go", `package foo
 import "time"
 func f() { time.Now() }
@@ -882,7 +882,7 @@ func f() { time.Now() }
 
 // TestAnalyzeDir_Passed reports true for a package with no OS calls and no manifest.
 func TestAnalyzeDir_Passed_NoCallsNoManifest(t *testing.T) {
-	dir := t.TempDir()
+	dir := physicalTestDir(t)
 	writeGoFile(t, dir, "foo.go", `package foo
 
 func Add(a, b int) int { return a + b }

@@ -10,7 +10,7 @@ import (
 )
 
 func TestRunPreparesBundleAndReportsStatus(t *testing.T) {
-	root := t.TempDir()
+	root := physicalTestDir(t)
 	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/code/packages/go/prepare-command\n\ngo 1.23\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +37,7 @@ func TestRunPreparesBundleAndReportsStatus(t *testing.T) {
 
 func privateTestDir(t *testing.T) string {
 	t.Helper()
-	dir := t.TempDir()
+	dir := physicalTestDir(t)
 	if runtime.GOOS != "windows" {
 		if err := os.Chmod(dir, 0o700); err != nil {
 			t.Fatal(err)
@@ -53,7 +53,7 @@ func TestRunSeparatesArgumentAndPreparationErrors(t *testing.T) {
 	}
 	stdout.Reset()
 	stderr.Reset()
-	if code := run([]string{"--dir", t.TempDir(), "--out", filepath.Join(t.TempDir(), "exports")}, &stdout, &stderr); code != 1 || !strings.Contains(stderr.String(), "pinned Go executable is required") {
+	if code := run([]string{"--dir", physicalTestDir(t), "--out", filepath.Join(physicalTestDir(t), "exports")}, &stdout, &stderr); code != 1 || !strings.Contains(stderr.String(), "pinned Go executable is required") {
 		t.Fatalf("preparation error = %d %q", code, stderr.String())
 	}
 	stdout.Reset()

@@ -126,7 +126,7 @@ import "fmt"
 // TestDeclaredCapabilityList verifies that DeclaredCapabilityList returns the
 // expected capability strings from a manifest.
 func TestDeclaredCapabilityList(t *testing.T) {
-	dir := t.TempDir()
+	dir := physicalTestDir(t)
 	if err := os.WriteFile(filepath.Join(dir, "required_capabilities.json"), []byte(`{
 		"version": 1,
 		"package": "go/test",
@@ -159,7 +159,7 @@ func TestDeclaredCapabilityList(t *testing.T) {
 // TestDeclaredCapabilityList_NoManifest verifies that no error is returned when
 // there is no manifest file (returns empty list).
 func TestDeclaredCapabilityList_NoManifest(t *testing.T) {
-	dir := t.TempDir()
+	dir := physicalTestDir(t)
 	list, err := DeclaredCapabilityList(dir)
 	if err != nil {
 		t.Fatalf("DeclaredCapabilityList: %v", err)
@@ -245,7 +245,7 @@ func f() { os.Lstat("x") }
 // TestAnalyzeDir_UnparseableFileSkipped verifies that a .go file with a
 // syntax error is skipped gracefully rather than aborting the analysis.
 func TestAnalyzeDir_UnparseableFileSkipped(t *testing.T) {
-	dir := t.TempDir()
+	dir := physicalTestDir(t)
 	// Write a valid file and an invalid one.
 	writeGoFile(t, dir, "valid.go", `package foo
 func Add(a, b int) int { return a + b }
@@ -270,7 +270,7 @@ this is not valid Go {{{
 // TestAnalyzeDir_BothCapAndBanned verifies that a file with both an undeclared
 // capability and a banned construct produces both CAP001 and CAP002 violations.
 func TestAnalyzeDir_BothCapAndBanned(t *testing.T) {
-	dir := t.TempDir()
+	dir := physicalTestDir(t)
 	writeGoFile(t, dir, "foo.go", `package foo
 import "C"
 import "os"
@@ -302,7 +302,7 @@ func f() { os.ReadFile("x") }
 
 // TestAnalyzeDir_ResultDir verifies that AnalysisResult.Dir is the absolute path.
 func TestAnalyzeDir_ResultDir(t *testing.T) {
-	dir := t.TempDir()
+	dir := physicalTestDir(t)
 	ensureTestModule(t, dir, "go/test-pkg")
 	result, err := AnalyzeDir(dir)
 	if err != nil {

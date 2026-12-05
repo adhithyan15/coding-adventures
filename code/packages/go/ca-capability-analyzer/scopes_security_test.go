@@ -56,14 +56,14 @@ func TestScopeManifestMatchesExactSchemaKeysEnumsAndScalarLengths(t *testing.T) 
 	}
 	for _, test := range invalid {
 		t.Run(test.name, func(t *testing.T) {
-			root := t.TempDir()
+			root := physicalTestDir(t)
 			writeFixture(t, root, "required_capabilities.json", test.json)
 			if _, err := loadStrictScopeManifest(root, "required_capabilities.json", "go/strict-fixture", false); err == nil {
 				t.Fatal("schema-invalid manifest was accepted")
 			}
 		})
 	}
-	root := t.TempDir()
+	root := physicalTestDir(t)
 	writeFixture(t, root, "required_capabilities.json", valid)
 	if _, err := loadStrictScopeManifest(root, "required_capabilities.json", "go/strict-fixture", false); err != nil {
 		t.Fatalf("valid schema manifest refused: %v", err)
@@ -71,7 +71,7 @@ func TestScopeManifestMatchesExactSchemaKeysEnumsAndScalarLengths(t *testing.T) 
 }
 
 func TestScopeManifestRejectsInvalidUTF8BeforeJSONDecoding(t *testing.T) {
-	root := t.TempDir()
+	root := physicalTestDir(t)
 	data := append([]byte(`{"version":1,"package":"go/utf8-fixture","capabilities":[],"justification":"A long enough justification`), 0xff)
 	data = append(data, []byte(`"}`)...)
 	if err := os.WriteFile(filepath.Join(root, "required_capabilities.json"), data, 0o600); err != nil {
@@ -83,7 +83,7 @@ func TestScopeManifestRejectsInvalidUTF8BeforeJSONDecoding(t *testing.T) {
 }
 
 func TestStableRegularFileRejectsMissingDirectoryAndOversizeInputs(t *testing.T) {
-	root := t.TempDir()
+	root := physicalTestDir(t)
 	regular := filepath.Join(root, "input")
 	if err := os.WriteFile(regular, []byte("bounded"), 0o600); err != nil {
 		t.Fatal(err)
@@ -103,7 +103,7 @@ func TestStableRegularFileRejectsMissingDirectoryAndOversizeInputs(t *testing.T)
 }
 
 func TestSafeBundlePathRejectsTraversalAndLinkParents(t *testing.T) {
-	root := t.TempDir()
+	root := physicalTestDir(t)
 	if err := os.Mkdir(filepath.Join(root, "pkg"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestSafeBundlePathRejectsTraversalAndLinkParents(t *testing.T) {
 }
 
 func TestPackageIdentityRequiresCanonicalModuleAndSingleGoVersion(t *testing.T) {
-	root := t.TempDir()
+	root := physicalTestDir(t)
 	valid := "module example.com/code/packages/go/identity-fixture\n\ngo 1.23\n"
 	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte(valid), 0o600); err != nil {
 		t.Fatal(err)
@@ -180,7 +180,7 @@ func TestPackageIdentityRequiresCanonicalModuleAndSingleGoVersion(t *testing.T) 
 }
 
 func TestMalformedBuildConstraintFailsOnlyItsOwningScope(t *testing.T) {
-	root := t.TempDir()
+	root := physicalTestDir(t)
 	writeFixture(t, root, "go.mod", "module example.com/code/packages/go/build-constraint-fixture\n\ngo 1.23\n")
 	writeFixture(t, root, "client.go", "package fixture\nconst value = 1\n")
 	writeFixture(t, root, "client_test.go", "//go:build (\n\npackage fixture\n")
@@ -197,7 +197,7 @@ func TestMalformedBuildConstraintFailsOnlyItsOwningScope(t *testing.T) {
 func TestMismatchedTestPackageNamesFailWithoutNetworkImports(t *testing.T) {
 	for _, packageName := range []string{"stranger", "stranger_test"} {
 		t.Run(packageName, func(t *testing.T) {
-			root := t.TempDir()
+			root := physicalTestDir(t)
 			writeFixture(t, root, "go.mod", "module example.com/code/packages/go/package-name-fixture\n\ngo 1.23\n")
 			writeFixture(t, root, "client.go", "package fixture\nconst value = 1\n")
 			writeFixture(t, root, "client_test.go", "package "+packageName+"\nconst testValue = 2\n")
@@ -224,7 +224,7 @@ func TestTargetSelfImportRequiresConventionalExternalTestsEvenWithoutNet(t *test
 		{"external test", "external_test.go", "package fixture_test\nimport fixture \"" + module + "\"\nvar _ = fixture.Value\n", false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			root := t.TempDir()
+			root := physicalTestDir(t)
 			writeFixture(t, root, "go.mod", "module "+module+"\n\ngo 1.23\n")
 			writeFixture(t, root, "client.go", "package fixture\nconst Value = 1\n")
 			writeFixture(t, root, test.file, test.source)
@@ -243,7 +243,7 @@ func TestTargetSelfImportRequiresConventionalExternalTestsEvenWithoutNet(t *test
 
 func TestAmbientBuildContextConflictFailsInFreshCLIProcess(t *testing.T) {
 	if os.Getenv("BVM_AMBIENT_CONTEXT_CHILD") == "1" {
-		root := t.TempDir()
+		root := physicalTestDir(t)
 		writeFixture(t, root, "go.mod", "module example.com/code/packages/go/ambient-context\n\ngo 1.23\n")
 		writeFixture(t, root, "client.go", "package fixture\nconst value = 1\n")
 		writeFixture(t, root, "required_capabilities.json", `{"version":1,"package":"go/ambient-context","capabilities":[],"justification":"This package is pure computation."}`)
@@ -266,7 +266,11 @@ func TestAmbientBuildContextConflictFailsInFreshCLIProcess(t *testing.T) {
 	if runtime.GOARCH == "386" {
 		differentGOARCH = "amd64"
 	}
-	for _, override := range []string{"GOOS=" + differentGOOS, "GOARCH=" + differentGOARCH, "GOAMD64=v2", "GOEXPERIMENT=none"} {
+	overrides := []string{"GOOS=" + differentGOOS, "GOARCH=" + differentGOARCH, "GOEXPERIMENT=none"}
+	if selector, ok := conflictingArchitectureSelector(); ok {
+		overrides = append(overrides, selector)
+	}
+	for _, override := range overrides {
 		t.Run(override, func(t *testing.T) {
 			cmd := exec.Command(os.Args[0], "-test.run=^TestAmbientBuildContextConflictFailsInFreshCLIProcess$")
 			cmd.Env = append(filteredTestEnvironment(os.Environ()), "BVM_AMBIENT_CONTEXT_CHILD=1", override)
@@ -299,7 +303,7 @@ func filteredTestEnvironment(environment []string) []string {
 }
 
 func TestProductionSourceFilesMustUseOnePackageName(t *testing.T) {
-	root := t.TempDir()
+	root := physicalTestDir(t)
 	writeFixture(t, root, "go.mod", "module example.com/code/packages/go/production-package-fixture\n\ngo 1.23\n")
 	writeFixture(t, root, "client.go", "package fixture\nconst value = 1\n")
 	writeFixture(t, root, "other.go", "package other\nconst otherValue = 2\n")
@@ -314,7 +318,7 @@ func TestProductionSourceFilesMustUseOnePackageName(t *testing.T) {
 }
 
 func TestTestsWithoutProductionSourceFailClosed(t *testing.T) {
-	root := t.TempDir()
+	root := physicalTestDir(t)
 	writeFixture(t, root, "go.mod", "module example.com/code/packages/go/test-only-fixture\n\ngo 1.23\n")
 	writeFixture(t, root, "only_test.go", "package fixture\nconst testValue = 2\n")
 	writeFixture(t, root, "required_capabilities.json", `{"version":1,"package":"go/test-only-fixture","capabilities":[],"justification":"No production package source exists."}`)
@@ -328,7 +332,7 @@ func TestTestsWithoutProductionSourceFailClosed(t *testing.T) {
 }
 
 func TestSourceDirectoryInventoryLimitIsEnforcedBeforeWalking(t *testing.T) {
-	root := t.TempDir()
+	root := physicalTestDir(t)
 	writeFixture(t, root, "go.mod", "module example.com/code/packages/go/directory-limit-fixture\n\ngo 1.23\n")
 	for i := 0; i < maxSourceDirectoryEntries; i++ {
 		path := filepath.Join(root, fmt.Sprintf("entry-%05d", i))
@@ -342,7 +346,7 @@ func TestSourceDirectoryInventoryLimitIsEnforcedBeforeWalking(t *testing.T) {
 }
 
 func TestSourceAdmissionRejectsLinksAndOversizeFiles(t *testing.T) {
-	root := t.TempDir()
+	root := physicalTestDir(t)
 	writeFixture(t, root, "go.mod", "module example.com/code/packages/go/source-admission-fixture\n\ngo 1.23\n")
 	writeFixture(t, root, "required_capabilities.json", `{"version":1,"package":"go/source-admission-fixture","capabilities":[],"justification":"The package is pure computation."}`)
 	writeFixture(t, root, "target.go", "package fixture\nconst value = 1\n")

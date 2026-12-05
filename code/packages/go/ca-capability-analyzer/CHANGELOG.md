@@ -42,6 +42,12 @@
 
 ### Fixed
 
+- Analyzer tests now resolve newly owned temporary roots before deriving fixture
+  inputs and bundle paths. This accommodates macOS `/var` aliases while keeping
+  production link checks and intentional symlink-negative fixtures unchanged.
+- Host-context tests now select the conflicting architecture feature for the
+  active Go target, including `GOARM64` on arm64, instead of assuming amd64.
+
 - Windows private-parent DACL inspection now keeps API output addresses as
   `unsafe.Pointer`, bounds each allow ACE's complete SID before parsing it, and
   releases the security descriptor on every post-success return path. The
