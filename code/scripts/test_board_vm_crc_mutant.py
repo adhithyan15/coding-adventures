@@ -271,8 +271,17 @@ class MutationHelperTests(unittest.TestCase):
     def test_isolated_real_mutation_passes_and_cleans_owned_temp_root(self) -> None:
         crate = Path(__file__).resolve().parents[1] / "packages" / "rust" / "board-vm-protocol"
         with tempfile.TemporaryDirectory(prefix="board-vm-mutant-test-") as parent:
-            ok, detail = MUTANT.run_mutant(crate, temp_parent=Path(parent))
-            self.assertEqual(list(Path(parent).iterdir()), [])
+            base = Path(parent).resolve(strict=True)
+            real_parent = base / "real"
+            real_parent.mkdir()
+            alias = base / "alias"
+            try:
+                alias.symlink_to(real_parent, target_is_directory=True)
+                temp_parent = alias
+            except OSError:
+                temp_parent = real_parent
+            ok, detail = MUTANT.run_mutant(crate, temp_parent=temp_parent)
+            self.assertEqual(list(temp_parent.iterdir()), [])
         self.assertTrue(ok, detail)
         self.assertIn("independent source framing", detail)
         self.assertIn("named semantic failures", detail)

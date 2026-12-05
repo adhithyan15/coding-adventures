@@ -13,8 +13,8 @@ use coding_adventures_ca_assurance_report::json::JsonValue;
 use coding_adventures_ca_assurance_report::lane_evidence::parse_consumer_registry;
 use coding_adventures_ca_assurance_report::lane_loader::{
     binding_source, canonical_json, labels_manifest_digest, lexical_containment, load_active_lanes,
-    load_lane, parse_domain_labels, plain_root_text, read_repo_file, runner_root, source_tree_digest, LaneLoadError,
-    PathFlavor, SourceKind, READINESS_CHECKS, UNCLAIMED,
+    load_lane, parse_domain_labels, plain_root_text, read_repo_file, runner_root,
+    source_tree_digest, LaneLoadError, PathFlavor, SourceKind, READINESS_CHECKS, UNCLAIMED,
 };
 
 const PACKAGES: [&str; 3] = [
@@ -147,6 +147,48 @@ impl Drop for Repo {
     }
 }
 
+fn toolchain_field(manifest: &[u8], field: &str) -> String {
+    let text = std::str::from_utf8(manifest).expect("manifest is UTF-8");
+    let value = JsonValue::parse(text).expect("manifest is valid JSON");
+    value
+        .get("toolchain")
+        .and_then(|toolchain| toolchain.get(field))
+        .and_then(JsonValue::as_str)
+        .unwrap_or_else(|| panic!("toolchain.{field} is a string"))
+        .to_owned()
+}
+
+/// Change one parsed field in a private manifest copy, without guessing what
+/// value the checked-in fixture currently carries. The round trip asserts that
+/// the requested field changed and every other JSON value stayed the same.
+fn mutate_toolchain_field(manifest: &[u8], field: &str) -> (Vec<u8>, String, String) {
+    let text = std::str::from_utf8(manifest).expect("manifest is UTF-8");
+    let mut value = JsonValue::parse(text).expect("manifest is valid JSON");
+    let original = toolchain_field(manifest, field);
+    let replacement = format!("{original}-test-variant");
+    assert_ne!(original, replacement, "the field mutation is nonempty");
+
+    let JsonValue::Object(root) = &mut value else {
+        panic!("manifest is an object");
+    };
+    let Some(JsonValue::Object(toolchain)) = root.get_mut("toolchain") else {
+        panic!("manifest has a toolchain object");
+    };
+    let previous = toolchain.insert(field.to_owned(), JsonValue::String(replacement.clone()));
+    assert_eq!(
+        previous.and_then(|value| value.as_str().map(str::to_owned)),
+        Some(original.clone())
+    );
+
+    let rewritten = canonical_json(&value).into_bytes();
+    assert_ne!(rewritten, manifest, "the serialized manifest changed");
+    let rewritten_text = std::str::from_utf8(&rewritten).expect("canonical manifest is UTF-8");
+    let reparsed = JsonValue::parse(rewritten_text).expect("canonical manifest is valid JSON");
+    assert_eq!(reparsed, value, "only the requested semantic field changed");
+    assert_eq!(toolchain_field(&rewritten, field), replacement);
+    (rewritten, original, replacement)
+}
+
 fn source_rel(package_root: &str, source: &str) -> String {
     if source == "." {
         package_root.to_owned()
@@ -165,6 +207,59 @@ fn lane_source_rel(package: &str) -> String {
 
 fn manifest_rel(package: &str) -> String {
     format!("code/packages/{package}/evidence/test-manifest.json")
+}
+
+/// Return the manifest's runner-selected toolchain version without assuming a
+/// particular Python release.
+fn toolchain_version(manifest: &JsonValue) -> &str {
+    manifest
+        .get("toolchain")
+        .and_then(|toolchain| toolchain.get("version"))
+        .and_then(JsonValue::as_str)
+        .expect("manifest has a string toolchain.version")
+}
+
+fn toolchain_version_mut(manifest: &mut JsonValue) -> &mut String {
+    match manifest {
+        JsonValue::Object(root) => match root.get_mut("toolchain") {
+            Some(JsonValue::Object(toolchain)) => match toolchain.get_mut("version") {
+                Some(JsonValue::String(version)) => version,
+                _ => panic!("manifest has a string toolchain.version"),
+            },
+            _ => panic!("manifest has a toolchain object"),
+        },
+        _ => panic!("manifest is an object"),
+    }
+}
+
+fn without_toolchain_version(manifest: &JsonValue) -> JsonValue {
+    let mut versionless = manifest.clone();
+    match &mut versionless {
+        JsonValue::Object(root) => match root.get_mut("toolchain") {
+            Some(JsonValue::Object(toolchain)) => {
+                assert!(toolchain.remove("version").is_some());
+            }
+            _ => panic!("manifest has a toolchain object"),
+        },
+        _ => panic!("manifest is an object"),
+    }
+    versionless
+}
+
+/// Mutate exactly the version field and prove that the serialized manifest's
+/// remaining structure is unchanged.
+fn replace_toolchain_version(text: &str, replacement: &str) -> String {
+    let mut manifest = JsonValue::parse(text).expect("manifest parses");
+    assert_ne!(toolchain_version(&manifest), replacement);
+    let unchanged_fields = without_toolchain_version(&manifest);
+    *toolchain_version_mut(&mut manifest) = replacement.to_owned();
+    assert_eq!(without_toolchain_version(&manifest), unchanged_fields);
+
+    let serialized = manifest.to_pretty_string(2);
+    let reparsed = JsonValue::parse(&serialized).expect("mutated manifest parses");
+    assert_eq!(toolchain_version(&reparsed), replacement);
+    assert_eq!(without_toolchain_version(&reparsed), unchanged_fields);
+    serialized
 }
 
 fn labels_rel(package: &str) -> String {
@@ -416,13 +511,48 @@ fn the_labels_digest_reproduces_each_runner_written_value() {
 #[test]
 fn the_labels_digest_ignores_the_toolchain_version_but_not_its_name() {
     let manifest = fs::read(real_root().join(manifest_rel("python/ct-compare"))).unwrap();
-    let text = String::from_utf8(manifest).unwrap();
-    let base = labels_manifest_digest(text.as_bytes()).unwrap();
-    let version = text.replacen("\"version\": \"3.13.18\"", "\"version\": \"0.0.1\"", 1);
-    assert_ne!(version, text);
-    assert_eq!(labels_manifest_digest(version.as_bytes()).unwrap(), base);
-    let name = text.replacen("\"name\": \"python\"", "\"name\": \"cpython\"", 1);
-    assert_ne!(name, text);
+    let base = labels_manifest_digest(&manifest).unwrap();
+    let (version, old_version, new_version) = mutate_toolchain_field(&manifest, "version");
+    assert_ne!(old_version, new_version);
+    assert_eq!(
+        toolchain_field(&version, "name"),
+        toolchain_field(&manifest, "name")
+    );
+    assert_eq!(labels_manifest_digest(&version).unwrap(), base);
+    let (name, old_name, new_name) = mutate_toolchain_field(&manifest, "name");
+    assert_ne!(old_name, new_name);
+    assert_eq!(
+        toolchain_field(&name, "version"),
+        toolchain_field(&manifest, "version")
+    );
+    assert_ne!(labels_manifest_digest(&name).unwrap(), base);
+    let source = fs::read(real_root().join(manifest_rel("python/ct-compare"))).unwrap();
+    let source = String::from_utf8(source).unwrap();
+
+    // Exercise both observed manifest versions and a third synthetic value.
+    // Each case must really change only toolchain.version.
+    for (source_version, replacement) in [
+        ("3.12.14", "0.0.1"),
+        ("3.13.18", "0.0.1"),
+        ("9.9.9", "0.0.1"),
+    ] {
+        let mut fixture = JsonValue::parse(&source).unwrap();
+        *toolchain_version_mut(&mut fixture) = source_version.to_owned();
+        let fixture = fixture.to_pretty_string(2);
+        let before = JsonValue::parse(&fixture).unwrap();
+        assert_eq!(toolchain_version(&before), source_version);
+        let unchanged_fields = without_toolchain_version(&before);
+        let changed = replace_toolchain_version(&fixture, replacement);
+        let after = JsonValue::parse(&changed).unwrap();
+        assert_eq!(toolchain_version(&after), replacement);
+        assert_eq!(without_toolchain_version(&after), unchanged_fields);
+        let digest = labels_manifest_digest(fixture.as_bytes()).unwrap();
+        assert_eq!(labels_manifest_digest(changed.as_bytes()).unwrap(), digest);
+    }
+
+    let name = source.replacen("\"name\": \"python\"", "\"name\": \"cpython\"", 1);
+    assert_ne!(name, source);
+    let base = labels_manifest_digest(source.as_bytes()).unwrap();
     assert_ne!(labels_manifest_digest(name.as_bytes()).unwrap(), base);
 }
 
@@ -430,10 +560,29 @@ fn the_labels_digest_ignores_the_toolchain_version_but_not_its_name() {
 fn a_different_toolchain_version_still_loads_but_a_different_name_does_not() {
     let repo = Repo::new();
     let rel = manifest_rel("python/ct-compare");
-    repo.edit_text(&rel, "\"version\": \"3.13.18\"", "\"version\": \"9.9.9\"");
+    let original = repo.read(&rel);
+    let (version, old_version, new_version) = mutate_toolchain_field(&original, "version");
+    assert_ne!(old_version, new_version);
+    assert_eq!(
+        toolchain_field(&version, "name"),
+        toolchain_field(&original, "name")
+    );
+    repo.write(&rel, &version);
+    let original = String::from_utf8(repo.read(&rel)).unwrap();
+    let current = toolchain_version(&JsonValue::parse(&original).unwrap()).to_owned();
+    let replacement = if current == "9.9.9" { "8.8.8" } else { "9.9.9" };
+    let changed = replace_toolchain_version(&original, replacement);
+    repo.write(&rel, changed.as_bytes());
     repo.load("python/ct-compare")
         .expect("toolchain.version is not evidence");
-    repo.edit_text(&rel, "\"name\": \"python\"", "\"name\": \"pypy\"");
+    let updated = repo.read(&rel);
+    let (name, old_name, new_name) = mutate_toolchain_field(&updated, "name");
+    assert_ne!(old_name, new_name);
+    assert_eq!(
+        toolchain_field(&name, "version"),
+        toolchain_field(&updated, "version")
+    );
+    repo.write(&rel, &name);
     expect_code(repo.load("python/ct-compare"), "labels", "manifest_sha256");
 }
 
@@ -1801,7 +1950,10 @@ fn a_canonicalised_windows_root_is_plain_before_the_containment_question() {
     assert_eq!(inside(Win32, &plain, &joined(&plain)), (true, false));
     // A trailing separator and a lower-case drive letter are fine too.
     let with_slash = plain_root_text(Win32, r"\\?\d:\a\repo\");
-    assert_eq!(inside(Win32, &with_slash, &joined(&with_slash)), (true, false));
+    assert_eq!(
+        inside(Win32, &with_slash, &joined(&with_slash)),
+        (true, false)
+    );
 
     // UNC verbatim form.
     let unc = plain_root_text(Win32, r"\\?\UNC\server\share\repo");
@@ -1819,7 +1971,11 @@ fn a_canonicalised_windows_root_is_plain_before_the_containment_question() {
     ] {
         let kept = plain_root_text(Win32, odd);
         assert_eq!(kept, odd, "{odd}");
-        assert_eq!(inside(Win32, &kept, &joined(&kept)), (false, false), "{odd}");
+        assert_eq!(
+            inside(Win32, &kept, &joined(&kept)),
+            (false, false),
+            "{odd}"
+        );
     }
     // Already-plain text and the POSIX flavour are untouched.
     assert_eq!(plain_root_text(Win32, r"D:\a\repo"), r"D:\a\repo");
@@ -1827,13 +1983,22 @@ fn a_canonicalised_windows_root_is_plain_before_the_containment_question() {
 
     // Stripping the prefix does not loosen anything: device names and `..`
     // beneath a converted root are still refused.
-    assert_eq!(inside(Win32, &plain, &format!("{plain}/code/CON.txt")), (false, false));
-    assert_eq!(inside(Win32, &plain, &format!("{plain}/../x")), (false, false));
+    assert_eq!(
+        inside(Win32, &plain, &format!("{plain}/code/CON.txt")),
+        (false, false)
+    );
+    assert_eq!(
+        inside(Win32, &plain, &format!("{plain}/../x")),
+        (false, false)
+    );
 }
 
 #[test]
 fn a_verbatim_unc_root_with_no_share_is_still_refused() {
     let plain = plain_root_text(PathFlavor::Win32, r"\\?\UNC\server");
     assert_eq!(plain, r"\\server");
-    assert_eq!(inside(PathFlavor::Win32, &plain, r"\\server/x"), (false, false));
+    assert_eq!(
+        inside(PathFlavor::Win32, &plain, r"\\server/x"),
+        (false, false)
+    );
 }

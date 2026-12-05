@@ -10,7 +10,7 @@ import sys
 import tempfile
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check_board_vm_crc_mutant import _committed_manifest, copy_mutant_package, source_sha256
+from check_board_vm_crc_mutant import _committed_manifest, canonical_owned_scratch_root, copy_mutant_package, source_sha256
 from warrant_negctl import judge, run_command
 
 PACKAGE = "board-vm-ir"
@@ -90,7 +90,7 @@ def run_one(crate_dir: Path, *, temp_parent: Path | None, name: str, mutator, re
 
     try:
         with tempfile.TemporaryDirectory(prefix=f"board-vm-ir-{name}-", dir=temp_parent) as temp_name:
-            scratch = Path(temp_name)
+            scratch = canonical_owned_scratch_root(temp_name)
             mutant = scratch / PACKAGE
             copy_mutant_package(crate_dir, mutant, rust_root, dependencies=("sha256", "zeroize", "test-bootstrap"), source_mutator=mutator)
             actual_source_hash = source_sha256(mutant / "src")

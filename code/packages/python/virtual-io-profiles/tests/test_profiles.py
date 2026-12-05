@@ -1,8 +1,11 @@
 from __future__ import annotations
 
-from typing import Any
+import re
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
+from typing import Any, TypeVar
 
-import pytest
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from virtual_io_profiles import (
     CompletionState,
@@ -13,6 +16,40 @@ from virtual_io_profiles import (
     VirtualReadinessProfile,
 )
 
+_F = TypeVar("_F", bound=Callable[..., Any])
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _parametrize(
+    argnames: str | Sequence[str],
+    argvalues: Sequence[Any],
+) -> Callable[[_F], _F]:
+    def _decorator(fn: _F) -> _F:
+        names = (
+            [n.strip() for n in argnames.split(",")]
+            if isinstance(argnames, str)
+            else list(argnames)
+        )
+        fn._param_spec = (names, list(argvalues))  # type: ignore[attr-defined]
+        return fn
+
+    return _decorator
+
 MAX_TIME = 9_007_199_254_740_991
 
 
@@ -22,7 +59,7 @@ def _effects(result: Any) -> list[dict[str, object]]:
     ]
 
 
-@pytest.mark.parametrize(
+@_parametrize(
     "profile",
     [VirtualReadinessProfile(), VirtualCompletionProfile()],
 )
@@ -33,7 +70,7 @@ def test_exact_empty_clock_tick_is_a_virtual_noop(profile: Any) -> None:
     assert reduction.effects == ()
 
     for malformed in ({"to": 1}, {"now": 1}, [], None):
-        with pytest.raises(ValueError):
+        with _raises(ValueError):
             profile.apply(state, "clock.tick", malformed)
 
 
@@ -235,7 +272,7 @@ def test_readiness_descriptor_capacity_and_mutable_internal_state_reject() -> No
         ),
     )
     for invalid in invalid_states:
-        with pytest.raises(ValueError):
+        with _raises(ValueError):
             profile.apply(invalid, "readiness.poll", {"maxEvents": 1})  # type: ignore[arg-type]
 
 
@@ -251,7 +288,7 @@ def test_readiness_set_writable_and_invalid_boolean_are_explicit() -> None:
     )
     assert changed.state.descriptors[0].writable is True
     assert _effects(changed)[0]["kind"] == "readiness.writable-set"
-    with pytest.raises(ValueError):
+    with _raises(ValueError):
         profile.apply(
             state,
             "descriptor.open",
@@ -259,7 +296,7 @@ def test_readiness_set_writable_and_invalid_boolean_are_explicit() -> None:
         )
 
 
-@pytest.mark.parametrize(
+@_parametrize(
     "kind,data",
     [
         ("read.consume", {"id": "sock-a", "bytes": True}),
@@ -281,7 +318,7 @@ def test_readiness_malformed_inputs_raise_without_touching_state(
 ) -> None:
     profile = VirtualReadinessProfile()
     state = profile.initial_state()
-    with pytest.raises(ValueError):
+    with _raises(ValueError):
         profile.apply(state, kind, data)
     assert state == ReadinessState(())
 
@@ -300,9 +337,9 @@ def test_readiness_state_boundary_validation() -> None:
         }
     )
     assert state.descriptors[0].readable_bytes == 1
-    with pytest.raises(ValueError):
+    with _raises(ValueError):
         ReadinessState.from_json({"descriptors": [], "extra": []})
-    with pytest.raises(ValueError):
+    with _raises(ValueError):
         ReadinessState.from_json(
             {
                 "descriptors": [
@@ -519,7 +556,7 @@ def test_completion_state_boundary_checks_order_and_exact_shape() -> None:
         "completions": [],
     }
     for invalid in (duplicate_id, bad_order, wrong_descriptor, {**base, "extra": 1}):
-        with pytest.raises(ValueError):
+        with _raises(ValueError):
             CompletionState.from_json(invalid)
 
 
@@ -557,7 +594,7 @@ def test_completion_invalid_shapes_and_dequeue_limits_fail_without_mutation() ->
         ("clock.advance", {"to": True}),
         ("unknown", {}),
     ):
-        with pytest.raises(ValueError):
+        with _raises(ValueError):
             profile.apply(state, kind, data)
     bad_dequeue = profile.apply(state, "completion.dequeue", {"maxItems": 0})
     assert bad_dequeue.state is state
@@ -584,6 +621,46 @@ def test_completion_boundary_rejects_mutable_and_impossible_records() -> None:
         ),
     )
     for invalid in invalid_states:
-        with pytest.raises(ValueError):
+        with _raises(ValueError):
             profile.apply(invalid, "clock.advance", {"to": 2})  # type: ignore[arg-type]
     assert valid == CompletionState.from_json(valid.to_json())
+
+
+def _wrap(fn: Callable[..., None], kwargs: dict[str, Any]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn(**kwargs)
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all virtual I/O profile tests into a deterministic ``Suite``."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if not (name.startswith("test_") and callable(obj)):
+            continue
+        spec = getattr(obj, "_param_spec", None)
+        if spec is not None:
+            names, values = spec
+            for idx, raw_vals in enumerate(values):
+                if len(names) == 1:
+                    kwargs = {names[0]: raw_vals}
+                    label = getattr(raw_vals, "profile_id", None) or type(raw_vals).__name__
+                    suffix = f"{idx}_{label}"
+                else:
+                    kwargs = dict(zip(names, raw_vals, strict=True))
+                    suffix = f"{idx}_{raw_vals[0]}"
+                suite.add(f"{name}.{suffix}", _wrap(obj, kwargs))
+        else:
+            suite.add(name, _wrap(obj, {}))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

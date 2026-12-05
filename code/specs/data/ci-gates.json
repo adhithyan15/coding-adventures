@@ -608,6 +608,21 @@
         "code/specs/FM02-forme-plugin-host.md"
       ]
     },
+    "go-build-tool-native-resolver": {
+      "scope": "job",
+      "description": "Native macOS and Windows resolver regressions for the Go build tool.",
+      "packages": [
+        "go/programs/build-tool"
+      ],
+      "paths": [
+        "code/programs/go/build-tool/**",
+        "code/scripts/tests/test_go_build_tool_native_resolver_ci.py",
+        "code/specs/fixtures/build-tool-v1/cases/resolution-go-field-aware.json",
+        "code/specs/ci-gate-registry.md",
+        "code/specs/data/ci-gates.json",
+        ".github/workflows/ci.yml"
+      ]
+    },
     "kiln-sandbox": {
       "scope": "job",
       "description": "Kiln sandbox-exec end to end on linux/amd64: user, mount, PID, network, IPC and UTS namespaces, seccomp, and the real-strace trace parse. Required, never skipped, because the sandbox tests skip silently where namespaces are unavailable.",
