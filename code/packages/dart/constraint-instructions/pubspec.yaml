@@ -1,0 +1,22 @@
+name: coding_adventures_constraint_instructions
+version: 0.1.0
+description: 'ConstraintIR instructions, programs, and text serialiser/parser for the Constraint-VM.'
+repository: https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/dart/constraint-instructions
+publish_to: none
+
+environment:
+  sdk: ^3.0.0
+
+dependencies:
+  # Predicate AST and sorts, mirroring the reference. Promote
+  # dart/constraint-core before this lane.
+  coding_adventures_constraint_core:
+    path: ../constraint-core
+
+dev_dependencies:
+  test: ^1.24.0
+  coverage: ^1.6.0
+  coding_adventures_pbt:
+    path: ../pbt
+  coding_adventures_fuzz:
+    path: ../fuzz
