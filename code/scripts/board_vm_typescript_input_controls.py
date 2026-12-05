@@ -39,6 +39,19 @@ CASES = (
         "assertion": "session must snapshot without consulting chunk properties or species",
     },
     {
+        "name": "response-required bit on reply",
+        "source": "session.ts",
+        "original": (
+            '        if (response.flags !== FLAG_IS_RESPONSE) {\n'
+            '          throw new BoardVmError("UnexpectedResponse", "response flags do not match the success response form");\n'
+            "        }\n"
+        ),
+        "replacement": "",
+        "test_file": "session.test.mjs",
+        "test_name": "request response identity requires the matching ID, type, and response-only flags",
+        "assertion": "response-required success",
+    },
+    {
         "name": "option Proxy early rejection",
         "source": "validation.ts",
         "original": (
