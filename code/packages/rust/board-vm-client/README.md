@@ -13,6 +13,11 @@ provided response slice and returns the number of bytes written. Client methods
 such as `hello`, `query_caps`, `upload_program`, and `run` build protocol
 requests, exchange a frame, and decode the corresponding report.
 
+The high-level `hello` methods accept only a selected protocol version that
+the client offered and implements, and require the board to echo the request's
+host nonce. Both checks happen after structural payload decoding; the nonce is
+a correlation value and does not authenticate the transport peer.
+
 ```rust,ignore
 use board_vm_client::{BoardVmClient, RawFrameTransport, TransportError};
 

@@ -11,7 +11,12 @@ programmers can fix everything at once.  The tests verify this property.
 
 from __future__ import annotations
 
-import pytest
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from compiler_ir import (
     IDGenerator,
     IrDataDecl,
@@ -597,7 +602,7 @@ class TestIrValidationError:
 
     def test_can_be_raised(self) -> None:
         """IrValidationError should be raise-able like any Exception."""
-        with pytest.raises(IrValidationError):
+        with _raises(IrValidationError):
             raise IrValidationError(rule="static_ram", message="too much RAM")
 
     def test_equality(self) -> None:
@@ -621,3 +626,62 @@ class TestIrValidationError:
         """The message attribute should be readable."""
         e = IrValidationError(rule="call_depth", message="too deep")
         assert e.message == "too deep"
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    """Assert that the block raises ``exc_type`` (optionally matching regex)."""
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all intel-4004-ir-validator tests into a deterministic Suite."""
+    suite = Suite()
+    for attr_name, obj in list(globals().items()):
+        if (
+            attr_name.startswith("Test")
+            and isinstance(obj, type)
+            and obj.__module__ == __name__
+        ):
+            for name, member in obj.__dict__.items():
+                if name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, method_name: str = name) -> None:
+                        getattr(cls(), method_name)()
+
+                    suite.add(f"{__name__}/{obj.__name__}.{name}", _wrap(_call))
+        elif (
+            attr_name.startswith("test_")
+            and callable(obj)
+            and getattr(obj, "__module__", None) == __name__
+        ):
+            suite.add(f"{__name__}/{attr_name}", _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

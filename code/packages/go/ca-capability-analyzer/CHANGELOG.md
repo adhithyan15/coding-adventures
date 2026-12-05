@@ -21,6 +21,14 @@
   assumption; no claim is made about that file's contents.
 - The analyzer package BUILD fronts compile, vet, cover, and run race tests for
   the analyzer and its export-preparation helper.
+- The Windows build-front regression test now prints the expected and observed
+  candidate paths, argument fields, byte strings, and comparison results when
+  its existing binding or candidate-order assertion fails. Its checks remain
+  unchanged.
+- The Windows build-front test now derives its candidate, binding, log, and
+  broken-first paths from the native long spelling of one owned temp directory.
+  This preserves exact path comparisons when `t.TempDir()` returned an 8.3
+  alias and the Windows PATH resolver reports the long spelling.
 - A1 adds bounded provenance summaries for eligible, private, same-scope,
   direct, acyclic helper calls. It inventories exact typed helper uses and
   carries full acquisition tokens through supported parameter and result
