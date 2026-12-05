@@ -92,6 +92,7 @@ func copyFixedPointReaderInputs(t *testing.T, repositoryRoot, root string) {
 	t.Helper()
 	inputs := append(append(append(append([]string{}, fixedPointInputPaths...), fixedPointReporterInputs...), fixedPointWarrantIRInputs...), warrantAssurancePaths...)
 	inputs = append(inputs,
+		boardVMResponseExchangesPath,
 		boardVMClientResetControlsPath,
 		boardVMClientResetControlsTestPath,
 		boardVMTypeScriptInputSupervisorPath,
