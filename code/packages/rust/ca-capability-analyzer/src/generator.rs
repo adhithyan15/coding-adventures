@@ -5,6 +5,7 @@
 
 #![deny(unsafe_code)]
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -46,6 +47,7 @@ pub fn generate_module_source(package_name: &str, manifest: Option<&ManifestData
             out.push_str("pub struct PureCapabilities;\n");
         }
         Some(m) => {
+            let type_names = capability_type_names(&m.capabilities);
             out.push_str("// Declared capabilities:\n");
             for cap in &m.capabilities {
                 out.push_str(&format!("//   - {}:{}:{}\n", cap.category, cap.action, cap.target));
@@ -58,13 +60,13 @@ pub fn generate_module_source(package_name: &str, manifest: Option<&ManifestData
             out.push_str("pub struct PackageCapabilities {\n");
             for (idx, cap) in m.capabilities.iter().enumerate() {
                 let field_name = sanitize_ident(&format!("cap_{}_{}_{}", cap.category, cap.action, idx));
-                out.push_str(&format!("    pub(crate) {}: {},\n", field_name, capability_type_name(cap)));
+                out.push_str(&format!("    pub(crate) {}: {},\n", field_name, type_names[idx]));
             }
             out.push_str("}\n\n");
 
             // Define individual capability witness tokens
-            for cap in &m.capabilities {
-                let type_name = capability_type_name(cap);
+            for (idx, cap) in m.capabilities.iter().enumerate() {
+                let type_name = &type_names[idx];
                 out.push_str(&format!("/// Authority witness for `{}:{}:{}`.\n", cap.category, cap.action, cap.target));
                 out.push_str("#[derive(Debug, Clone, Copy)]\n");
                 out.push_str(&format!("pub struct {};\n\n", type_name));
@@ -100,6 +102,77 @@ fn capability_type_name(cap: &Capability) -> String {
         to_camel_case(&cap.target)
     };
     format!("{cat}{act}{tgt}Cap")
+}
+
+/// Keep legacy witness identifiers unchanged unless an admitted network target
+/// collides after CamelCase normalization. In such a group, preserve one legacy
+/// name where possible and assign the remaining declarations deterministic,
+/// collision-checked suffixes. No hash or lossy target encoding is used.
+fn capability_type_names(capabilities: &[Capability]) -> Vec<String> {
+    let mut names: Vec<String> = capabilities.iter().map(capability_type_name).collect();
+    let mut groups: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    for (index, name) in names.iter().enumerate() {
+        groups.entry(name.clone()).or_default().push(index);
+    }
+
+    let mut rename = Vec::new();
+    for (base_name, indexes) in groups {
+        let has_new_net_target = indexes
+            .iter()
+            .any(|&i| capabilities[i].category == "net" && capabilities[i].target.contains(':'));
+        if indexes.len() < 2 || !has_new_net_target {
+            continue;
+        }
+
+        let mut ordered = indexes;
+        ordered.sort_by_key(|&i| {
+            (
+                capabilities[i].category == "net" && capabilities[i].target.contains(':'),
+                capabilities[i].category.as_str(),
+                capabilities[i].action.as_str(),
+                capabilities[i].target.as_str(),
+            )
+        });
+        // The first legacy (non-colon) declaration retains the pre-change
+        // spelling. If every member is new, retain the first declaration's
+        // original spelling and disambiguate the rest.
+        let keep = ordered[0];
+        for index in ordered.into_iter().filter(|&i| i != keep) {
+            rename.push((base_name.clone(), index));
+        }
+    }
+
+    let renamed_indexes: BTreeSet<usize> = rename.iter().map(|(_, index)| *index).collect();
+    let mut used: BTreeSet<String> = names
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| !renamed_indexes.contains(index))
+        .map(|(_, name)| name.clone())
+        .collect();
+    rename.sort_by_key(|(base, index)| {
+        (
+            base.clone(),
+            capabilities[*index].category.clone(),
+            capabilities[*index].action.clone(),
+            capabilities[*index].target.clone(),
+        )
+    });
+
+    let mut next_suffix_by_base = BTreeMap::<String, usize>::new();
+    for (base_name, index) in rename {
+        let suffix = next_suffix_by_base.entry(base_name.clone()).or_insert(1);
+        loop {
+            let stem = base_name.strip_suffix("Cap").unwrap_or(&base_name);
+            let candidate = format!("{stem}FromNetTarget{suffix}Cap");
+            *suffix += 1;
+            if used.insert(candidate.clone()) {
+                names[index] = candidate;
+                break;
+            }
+        }
+    }
+
+    names
 }
 
 fn to_camel_case(s: &str) -> String {

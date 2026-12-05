@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
+from _harness import raises, skip_unless
 from compiler_ir import IrLabel, IrOp
 from twig import resolve_modules
 
@@ -37,10 +37,7 @@ from twig_beam_compiler.compiler import (
 # Skip marker for tests that require real erl
 # ---------------------------------------------------------------------------
 
-requires_beam = pytest.mark.skipif(
-    not erl_available(),
-    reason="erl not on PATH",
-)
+requires_beam = skip_unless(erl_available())
 
 
 # ---------------------------------------------------------------------------
@@ -58,8 +55,7 @@ def _resolve(entry: str, search_dir: Path) -> list:
 # ---------------------------------------------------------------------------
 
 
-@pytest.fixture()
-def two_module_dir(tmp_path: Path) -> Path:
+def make_two_module_dir(tmp_path: Path) -> Path:
     """Two-module acceptance-criterion program.
 
     Files::
@@ -77,14 +73,12 @@ def two_module_dir(tmp_path: Path) -> Path:
         "(define (sub x y) (- x y))\n"
     )
     (tmp_path / "user" / "hello.tw").write_text(
-        "(module user/hello (import a/math))\n"
-        "(a/math/add 17 25)\n"
+        "(module user/hello (import a/math))\n(a/math/add 17 25)\n"
     )
     return tmp_path
 
 
-@pytest.fixture()
-def three_module_dir(tmp_path: Path) -> Path:
+def make_three_module_dir(tmp_path: Path) -> Path:
     """Three-module program: ``a/math``, ``b/utils``, ``user/main``.
 
     ``user/main`` calls both dep modules.  Final result = (5*2) + 5 = 15.
@@ -93,12 +87,10 @@ def three_module_dir(tmp_path: Path) -> Path:
     (tmp_path / "b").mkdir()
     (tmp_path / "user").mkdir()
     (tmp_path / "a" / "math.tw").write_text(
-        "(module a/math (export add))\n"
-        "(define (add x y) (+ x y))\n"
+        "(module a/math (export add))\n(define (add x y) (+ x y))\n"
     )
     (tmp_path / "b" / "utils.tw").write_text(
-        "(module b/utils (export double))\n"
-        "(define (double x) (* x 2))\n"
+        "(module b/utils (export double))\n(define (double x) (* x 2))\n"
     )
     (tmp_path / "user" / "main.tw").write_text(
         "(module user/main (import a/math) (import b/utils))\n"
@@ -107,24 +99,20 @@ def three_module_dir(tmp_path: Path) -> Path:
     return tmp_path
 
 
-@pytest.fixture()
-def single_dep_dir(tmp_path: Path) -> Path:
+def make_single_dep_dir(tmp_path: Path) -> Path:
     """Simple dep module with one function and an entry calling it."""
     (tmp_path / "math").mkdir()
     (tmp_path / "entry").mkdir()
     (tmp_path / "math" / "ops.tw").write_text(
-        "(module math/ops (export square))\n"
-        "(define (square x) (* x x))\n"
+        "(module math/ops (export square))\n(define (square x) (* x x))\n"
     )
     (tmp_path / "entry" / "main.tw").write_text(
-        "(module entry/main (import math/ops))\n"
-        "(math/ops/square 7)\n"  # 49
+        "(module entry/main (import math/ops))\n(math/ops/square 7)\n"  # 49
     )
     return tmp_path
 
 
-@pytest.fixture()
-def recursive_dep_dir(tmp_path: Path) -> Path:
+def make_recursive_dep_dir(tmp_path: Path) -> Path:
     """Dep module with a recursive function (factorial), called by entry."""
     (tmp_path / "a").mkdir()
     (tmp_path / "user").mkdir()
@@ -133,20 +121,17 @@ def recursive_dep_dir(tmp_path: Path) -> Path:
         "(define (fact n) (if (= n 0) 1 (* n (fact (- n 1)))))\n"
     )
     (tmp_path / "user" / "main.tw").write_text(
-        "(module user/main (import a/math))\n"
-        "(a/math/fact 5)\n"  # 120
+        "(module user/main (import a/math))\n(a/math/fact 5)\n"  # 120
     )
     return tmp_path
 
 
-@pytest.fixture()
-def multi_call_dir(tmp_path: Path) -> Path:
+def make_multi_call_dir(tmp_path: Path) -> Path:
     """Entry module calls the dep module function multiple times."""
     (tmp_path / "a").mkdir()
     (tmp_path / "user").mkdir()
     (tmp_path / "a" / "math.tw").write_text(
-        "(module a/math (export add))\n"
-        "(define (add x y) (+ x y))\n"
+        "(module a/math (export add))\n(define (add x y) (+ x y))\n"
     )
     (tmp_path / "user" / "main.tw").write_text(
         "(module user/main (import a/math))\n"
@@ -194,9 +179,7 @@ class TestModuleNameToBeamModule:
 class TestCompileModulesStructure:
     """``compile_modules`` returns a correctly structured result."""
 
-    def test_returns_multi_module_beam_result(
-        self, two_module_dir: Path
-    ) -> None:
+    def test_returns_multi_module_beam_result(self, two_module_dir: Path) -> None:
         modules = _resolve("user/hello", two_module_dir)
         result = compile_modules(modules, "user/hello")
         assert isinstance(result, MultiModuleBeamResult)
@@ -226,9 +209,7 @@ class TestCompileModulesStructure:
         names = [r.module_name for r in result.module_results]
         assert "host" not in names
 
-    def test_module_results_are_frozen_dataclasses(
-        self, two_module_dir: Path
-    ) -> None:
+    def test_module_results_are_frozen_dataclasses(self, two_module_dir: Path) -> None:
         modules = _resolve("user/hello", two_module_dir)
         result = compile_modules(modules, "user/hello")
         for mr in result.module_results:
@@ -240,9 +221,7 @@ class TestCompileModulesStructure:
         for mr in result.module_results:
             assert len(mr.beam_bytes) > 0
 
-    def test_beam_files_start_with_for1_header(
-        self, two_module_dir: Path
-    ) -> None:
+    def test_beam_files_start_with_for1_header(self, two_module_dir: Path) -> None:
         """BEAM files always start with the ``FOR1`` chunk header."""
         modules = _resolve("user/hello", two_module_dir)
         result = compile_modules(modules, "user/hello")
@@ -267,9 +246,7 @@ class TestCompileModulesStructure:
         assert "a_math" in atoms
         assert "user_hello" in atoms
 
-    def test_dep_module_exports_in_result(
-        self, two_module_dir: Path
-    ) -> None:
+    def test_dep_module_exports_in_result(self, two_module_dir: Path) -> None:
         """Dep module's ``exports`` tuple includes the declared exports."""
         modules = _resolve("user/hello", two_module_dir)
         result = compile_modules(modules, "user/hello")
@@ -277,9 +254,7 @@ class TestCompileModulesStructure:
         assert "add" in dep.exports
         assert "sub" in dep.exports
 
-    def test_cross_module_call_in_entry_ir(
-        self, two_module_dir: Path
-    ) -> None:
+    def test_cross_module_call_in_entry_ir(self, two_module_dir: Path) -> None:
         """Entry module IR contains ``IrOp.CALL IrLabel("a/math/add")``."""
         modules = _resolve("user/hello", two_module_dir)
         result = compile_modules(modules, "user/hello")
@@ -296,9 +271,7 @@ class TestCompileModulesStructure:
         assert len(cross_calls) >= 1
         assert cross_calls[0].operands[0].name == "a/math/add"
 
-    def test_dep_module_ir_has_add_region(
-        self, two_module_dir: Path
-    ) -> None:
+    def test_dep_module_ir_has_add_region(self, two_module_dir: Path) -> None:
         """Dep module IR contains LABEL instructions for ``add`` and ``sub``."""
         modules = _resolve("user/hello", two_module_dir)
         result = compile_modules(modules, "user/hello")
@@ -306,8 +279,7 @@ class TestCompileModulesStructure:
         labels = [
             instr.operands[0].name
             for instr in dep.ir.instructions
-            if instr.opcode == IrOp.LABEL
-            and isinstance(instr.operands[0], IrLabel)
+            if instr.opcode == IrOp.LABEL and isinstance(instr.operands[0], IrLabel)
         ]
         assert "add" in labels
         assert "sub" in labels
@@ -321,12 +293,10 @@ class TestCompileModulesStructure:
     def test_invalid_entry_module_raises(self, two_module_dir: Path) -> None:
         """Referencing a non-existent entry module raises ``ValueError``."""
         modules = _resolve("user/hello", two_module_dir)
-        with pytest.raises(ValueError, match="entry_module"):
+        with raises(ValueError, match="entry_module"):
             compile_modules(modules, "nonexistent/mod")
 
-    def test_beam_module_atom_for_three_modules(
-        self, three_module_dir: Path
-    ) -> None:
+    def test_beam_module_atom_for_three_modules(self, three_module_dir: Path) -> None:
         """All three modules have correct ``beam_module`` atom names."""
         modules = _resolve("user/main", three_module_dir)
         result = compile_modules(modules, "user/main")
@@ -335,22 +305,16 @@ class TestCompileModulesStructure:
         assert "b_utils" in atoms
         assert "user_main" in atoms
 
-    def test_entry_beam_module_for_three_modules(
-        self, three_module_dir: Path
-    ) -> None:
+    def test_entry_beam_module_for_three_modules(self, three_module_dir: Path) -> None:
         modules = _resolve("user/main", three_module_dir)
         result = compile_modules(modules, "user/main")
         assert result.entry_beam_module == "user_main"
 
-    def test_dep_beam_bytes_contain_beam_magic(
-        self, single_dep_dir: Path
-    ) -> None:
+    def test_dep_beam_bytes_contain_beam_magic(self, single_dep_dir: Path) -> None:
         """Each dep module's .beam file contains the BEAM chunk magic."""
         modules = _resolve("entry/main", single_dep_dir)
         result = compile_modules(modules, "entry/main")
-        dep = next(
-            r for r in result.module_results if r.module_name == "math/ops"
-        )
+        dep = next(r for r in result.module_results if r.module_name == "math/ops")
         # BEAM chunk ID appears near the start of FOR1-wrapped BEAM files.
         assert b"BEAM" in dep.beam_bytes[:20]
 
@@ -358,9 +322,7 @@ class TestCompileModulesStructure:
         """Entry module with multiple cross-module calls has all in IR."""
         modules = _resolve("user/main", multi_call_dir)
         result = compile_modules(modules, "user/main")
-        entry = next(
-            r for r in result.module_results if r.module_name == "user/main"
-        )
+        entry = next(r for r in result.module_results if r.module_name == "user/main")
         cross_calls = [
             instr
             for instr in entry.ir.instructions
@@ -375,7 +337,7 @@ class TestCompileModulesStructure:
         """``MultiModuleBeamResult`` is a frozen dataclass."""
         modules = _resolve("user/hello", two_module_dir)
         result = compile_modules(modules, "user/hello")
-        with pytest.raises((AttributeError, TypeError)):
+        with raises((AttributeError, TypeError)):
             result.entry_module = "mutated"  # type: ignore[misc]
 
     def test_module_result_is_immutable(self, two_module_dir: Path) -> None:
@@ -383,7 +345,7 @@ class TestCompileModulesStructure:
         modules = _resolve("user/hello", two_module_dir)
         result = compile_modules(modules, "user/hello")
         mr = result.module_results[0]
-        with pytest.raises((AttributeError, TypeError)):
+        with raises((AttributeError, TypeError)):
             mr.module_name = "mutated"  # type: ignore[misc]
 
     def test_module_results_is_tuple(self, two_module_dir: Path) -> None:
@@ -453,12 +415,10 @@ class TestRunModulesOnRealBeam:
         (tmp_path / "a").mkdir()
         (tmp_path / "user").mkdir()
         (tmp_path / "a" / "math.tw").write_text(
-            "(module a/math (export sub))\n"
-            "(define (sub x y) (- x y))\n"
+            "(module a/math (export sub))\n(define (sub x y) (- x y))\n"
         )
         (tmp_path / "user" / "calc.tw").write_text(
-            "(module user/calc (import a/math))\n"
-            "(a/math/sub 10 3)\n"
+            "(module user/calc (import a/math))\n(a/math/sub 10 3)\n"
         )
         modules = _resolve("user/calc", tmp_path)
         result = run_modules(modules, "user/calc")
@@ -470,8 +430,7 @@ class TestRunModulesOnRealBeam:
         modules = _resolve("user/main", recursive_dep_dir)
         result = run_modules(modules, "user/main")
         assert result.returncode == 120, (
-            f"Expected 120, got {result.returncode}.\n"
-            f"stderr: {result.stderr!r}"
+            f"Expected 120, got {result.returncode}.\nstderr: {result.stderr!r}"
         )
 
     @requires_beam
@@ -480,14 +439,11 @@ class TestRunModulesOnRealBeam:
         modules = _resolve("user/main", multi_call_dir)
         result = run_modules(modules, "user/main")
         assert result.returncode == 18, (
-            f"Expected 18, got {result.returncode}.\n"
-            f"stderr: {result.stderr!r}"
+            f"Expected 18, got {result.returncode}.\nstderr: {result.stderr!r}"
         )
 
     @requires_beam
-    def test_compilation_result_accessible(
-        self, two_module_dir: Path
-    ) -> None:
+    def test_compilation_result_accessible(self, two_module_dir: Path) -> None:
         """``compilation`` field on execution result is populated."""
         modules = _resolve("user/hello", two_module_dir)
         result = run_modules(modules, "user/hello")

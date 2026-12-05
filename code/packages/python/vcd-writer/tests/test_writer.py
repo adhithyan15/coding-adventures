@@ -1,8 +1,15 @@
 """Tests for VcdWriter."""
 
-from pathlib import Path
+from __future__ import annotations
 
-import pytest
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from inspect import signature
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from vcd_writer import VcdWriter, attach_to_callback_emitter
 
@@ -51,21 +58,21 @@ def test_declare_after_end_raises(tmp_path: Path):
     p = tmp_path / "x.vcd"
     with VcdWriter(p) as w:
         w.end_definitions()
-        with pytest.raises(RuntimeError, match="end_definitions"):
+        with _raises(RuntimeError, match="end_definitions"):
             w.declare("a", 1)
 
 
 def test_declare_zero_width_raises(tmp_path: Path):
     p = tmp_path / "x.vcd"
     with VcdWriter(p) as w:
-        with pytest.raises(ValueError, match="width"):
+        with _raises(ValueError, match="width"):
             w.declare("a", 0)
 
 
 def test_close_scope_without_open_raises(tmp_path: Path):
     p = tmp_path / "x.vcd"
     with VcdWriter(p) as w:
-        with pytest.raises(RuntimeError, match="without matching"):
+        with _raises(RuntimeError, match="without matching"):
             w.close_scope()
 
 
@@ -73,7 +80,7 @@ def test_open_scope_after_end_raises(tmp_path: Path):
     p = tmp_path / "x.vcd"
     with VcdWriter(p) as w:
         w.end_definitions()
-        with pytest.raises(RuntimeError, match="end_definitions"):
+        with _raises(RuntimeError, match="end_definitions"):
             w.open_scope("top")
 
 
@@ -153,7 +160,7 @@ def test_time_monotonic(tmp_path: Path):
         w.close_scope()
         w.end_definitions()
         w.value_change(10, a, 1)
-        with pytest.raises(ValueError, match="must not decrease"):
+        with _raises(ValueError, match="must not decrease"):
             w.value_change(5, a, 0)
 
 
@@ -161,7 +168,7 @@ def test_unknown_var_id(tmp_path: Path):
     p = tmp_path / "x.vcd"
     with VcdWriter(p) as w:
         w.end_definitions()
-        with pytest.raises(KeyError, match="unknown var_id"):
+        with _raises(KeyError, match="unknown var_id"):
             w.value_change(10, "!", 1)
 
 
@@ -300,5 +307,53 @@ def test_writing_when_not_open_raises(tmp_path: Path):
     p = tmp_path / "x.vcd"
     w = VcdWriter(p)
     # haven't called .open()
-    with pytest.raises(RuntimeError, match="not open"):
+    with _raises(RuntimeError, match="not open"):
         w._w("test")
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    """Assert that the block raises ``exc_type`` (optionally matching ``match``)."""
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[..., None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain or ``tmp_path`` test function to a ``Suite`` callback."""
+    needs_tmp = "tmp_path" in signature(fn).parameters
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            if needs_tmp:
+                with TemporaryDirectory() as tmp:
+                    fn(Path(tmp))
+            else:
+                fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all vcd_writer tests into a deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("test_") and callable(obj):
+            suite.add(name, _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

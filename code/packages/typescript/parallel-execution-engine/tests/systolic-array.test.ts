@@ -2,7 +2,7 @@
  * Tests for SystolicArray -- dataflow execution (Google TPU style).
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { floatToBits, bitsToFloat, FP32 } from "@coding-adventures/fp-arithmetic";
 import {
   SystolicArray,
