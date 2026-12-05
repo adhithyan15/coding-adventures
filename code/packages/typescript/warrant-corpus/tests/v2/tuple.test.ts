@@ -259,6 +259,57 @@ describe("match on a Result (R76; Appendix A.1)", () => {
   const E = (ir: Json, vars: [string, string, Json][] = [["r", "Result<U8,E>", { ok: "7" }]], p?: Program): Json => shown(ir, vars, p);
   const arm = (pat: Json, body: Json): Json[] => [pat, body];
 
+  it("counts type-directed non-Result match reach without treating Result matches as ir.data", () => {
+    const p = program({ levels: ["ir.core"] });
+    const wildcard = [["wild"], TRUE];
+    const directTuple = ["match", ["var", "t"], [wildcard]];
+    const tupleReach = p.expressionRequirements(directTuple, [{ name: "t", ty: T("(U8,U8)") }]);
+    expect(tupleReach).toContain("ir.data");
+    expect(tupleReach).toContain("ir.tuple");
+
+    expect(p.expressionRequirements(["match", ["var", "b"], [wildcard]], [{ name: "b", ty: T("Bool") }])).toContain("ir.data");
+
+    const directResult = ["match", ["var", "r"], [arm(["ok", ["wild"]], U8(1)), arm(["err_any"], U8(0))]];
+    const resultReach = p.expressionRequirements(directResult, [{ name: "r", ty: T("Result<U8,E>") }]);
+    expect(resultReach).toContain("ir.tuple");
+    expect(resultReach).not.toContain("ir.data");
+
+    const optionReach = p.expressionRequirements(["match", ["var", "o"], [wildcard]], [{ name: "o", ty: T("Option<U8>") }]);
+    expect(optionReach).toContain("ir.data");
+  });
+
+  it("lets pre-control reach include the full target signature without exposing the result binder", () => {
+    const p = program({ levels: ["ir.core"] });
+    const preExpression = U8(1);
+    const parameterTypes = [T("U8")];
+    const fullSignature = [...parameterTypes, T("(U8,U8)")];
+    expect(p.expressionRequirements(preExpression, [{ name: "a", ty: parameterTypes[0]! }], fullSignature)).toContain("ir.tuple");
+    // A pre expression still cannot name the result; signature reach is supplied as type context, not a value binder.
+    expect(() => p.compileExpr(["var", "result"], [{ name: "a", ty: parameterTypes[0]! }], "fault")).toThrow();
+  });
+
+  it("follows nested match result types and pattern-bound names for reach only", () => {
+    const p = program({ levels: ["ir.core"] });
+    const nestedBool = ["match", ["match", ["var", "r"], [
+      arm(["ok", ["bind", "b"]], ["var", "b"]), arm(["err_any"], FALSE),
+    ]], [arm(["wild"], TRUE)]];
+    expect(p.expressionRequirements(nestedBool, [{ name: "r", ty: T("Result<Bool,E>") }])).toContain("ir.data");
+
+    const armBound = ["match", ["var", "r"], [
+      arm(["ok", ["bind", "b"]], ["match", ["var", "b"], [arm(["wild"], TRUE)]]),
+      arm(["err_any"], TRUE),
+    ]];
+    expect(p.expressionRequirements(armBound, [{ name: "r", ty: T("Result<Bool,E>") }])).toContain("ir.data");
+
+    const nestedResult = ["match", ["match", ["var", "r"], [
+      arm(["ok", ["bind", "b"]], ["if", ["var", "b"], ["ok", U8(1)], ["ok", U8(2)]]),
+      arm(["err_any"], ["ok", U8(0)]),
+    ]], [arm(["ok", ["bind", "x"]], ["var", "x"]), arm(["err_any"], U8(0))]];
+    const nestedResultReach = p.expressionRequirements(nestedResult, [{ name: "r", ty: T("Result<Bool,E>") }]);
+    expect(nestedResultReach).toContain("ir.tuple");
+    expect(nestedResultReach).not.toContain("ir.data");
+  });
+
   it("tries the arms in order and runs exactly one", () => {
     const ir = (r: Json): [Json, [string, string, Json][]] => [
       ["match", ["var", "r"], [arm(["err", "BAD"], lit("Nat", 1)), arm(["err", "WORSE"], lit("Nat", 2)), arm(["ok", ["wild"]], lit("Nat", 0))]],
