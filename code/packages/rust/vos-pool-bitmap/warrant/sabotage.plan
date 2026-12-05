@@ -1,0 +1,24 @@
+# <tier>/<claim-or-example> <fault> [attack=<op>]
+# Each control targets the result or successor state asserted by the named claim.
+example/b_is_eight field-zero
+example/alloc_from_full_picks_zero_and_clears_it wrong-ctor
+example/alloc_from_full_picks_zero_and_clears_it field-zero
+exhaustive/alloc_safe wrong-ctor
+exhaustive/alloc_safe field-zero
+exhaustive/alloc_safe field-flip attack=alpha_w
+exhaustive/free_safe wrong-ctor
+exhaustive/free_safe field-zero
+exhaustive/free_safe field-flip attack=alpha_w
+exhaustive/safety_alpha_build field-zero
+exhaustive/safety_alpha_build field-flip attack=alpha_w
+exhaustive/safety_init field-flip attack=init
+exhaustive/safety_init field-flip attack=alpha_w
+exhaustive/alloc_policy wrong-ctor
+exhaustive/alloc_policy field-zero
+exhaustive/alloc_policy field-flip attack=alpha_w
+exhaustive/canon_init field-flip attack=init
+exhaustive/canon_alloc_post field-flip attack=alpha_w
+exhaustive/canon_alloc_img wrong-ctor
+exhaustive/canon_alloc_img field-zero
+exhaustive/canon_free_post field-flip attack=alpha_w
+exhaustive/canon_free_img field-zero

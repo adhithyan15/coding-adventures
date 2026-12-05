@@ -1,0 +1,368 @@
+{
+  "version": 1,
+  "inventory": [
+    {
+      "language": "arabic",
+      "fonts": [
+        "NotoNaskhArabic-Static.ttf",
+        "NotoSansHebrew-Static.ttf"
+      ],
+      "wrappers": [
+        [
+          "he",
+          "NotoSansHebrew-Static.ttf"
+        ],
+        [
+          "ar",
+          "NotoNaskhArabic-Static.ttf"
+        ]
+      ]
+    },
+    {
+      "language": "bengali",
+      "fonts": [
+        "NotoSansBengali-Static.ttf"
+      ],
+      "wrappers": [
+        [
+          "bn",
+          "NotoSansBengali-Static.ttf"
+        ]
+      ]
+    },
+    {
+      "language": "chinese",
+      "fonts": [
+        "NotoSansSC-Subset.ttf"
+      ],
+      "wrappers": [
+        [
+          "zh",
+          "NotoSansSC-Subset.ttf"
+        ]
+      ]
+    },
+    {
+      "language": "french",
+      "fonts": [],
+      "wrappers": []
+    },
+    {
+      "language": "german",
+      "fonts": [],
+      "wrappers": []
+    },
+    {
+      "language": "gujarati",
+      "fonts": [
+        "NotoSansGujarati-Static.ttf"
+      ],
+      "wrappers": [
+        [
+          "gu",
+          "NotoSansGujarati-Static.ttf"
+        ]
+      ]
+    },
+    {
+      "language": "hindi",
+      "fonts": [
+        "NotoNaskhArabic-Static.ttf",
+        "NotoSansCyrillic-Static.ttf",
+        "NotoSansDevanagari-Static.ttf"
+      ],
+      "wrappers": [
+        [
+          "hi",
+          "NotoSansDevanagari-Static.ttf"
+        ],
+        [
+          "ar",
+          "NotoNaskhArabic-Static.ttf"
+        ],
+        [
+          "ru",
+          "NotoSansCyrillic-Static.ttf"
+        ]
+      ]
+    },
+    {
+      "language": "italian",
+      "fonts": [],
+      "wrappers": []
+    },
+    {
+      "language": "japanese",
+      "fonts": [
+        "NotoSansJP-Subset.ttf"
+      ],
+      "wrappers": [
+        [
+          "ja",
+          "NotoSansJP-Subset.ttf"
+        ]
+      ]
+    },
+    {
+      "language": "kannada",
+      "fonts": [
+        "NotoNaskhArabic-Static.ttf",
+        "NotoSansDevanagari-Static.ttf",
+        "NotoSansKannada-Static.ttf",
+        "NotoSansMalayalam-Static.ttf",
+        "NotoSansTamil-Static.ttf",
+        "NotoSansTelugu-Static.ttf"
+      ],
+      "wrappers": [
+        [
+          "kn",
+          "NotoSansKannada-Static.ttf"
+        ],
+        [
+          "ta",
+          "NotoSansTamil-Static.ttf"
+        ],
+        [
+          "te",
+          "NotoSansTelugu-Static.ttf"
+        ],
+        [
+          "ml",
+          "NotoSansMalayalam-Static.ttf"
+        ],
+        [
+          "dv",
+          "NotoSansDevanagari-Static.ttf"
+        ],
+        [
+          "ar",
+          "NotoNaskhArabic-Static.ttf"
+        ]
+      ]
+    },
+    {
+      "language": "latin",
+      "fonts": [],
+      "wrappers": []
+    },
+    {
+      "language": "malayalam",
+      "fonts": [
+        "NotoNaskhArabic-Static.ttf",
+        "NotoSansDevanagari-Static.ttf",
+        "NotoSansKannada-Static.ttf",
+        "NotoSansMalayalam-Static.ttf",
+        "NotoSansTamil-Static.ttf",
+        "NotoSansTelugu-Static.ttf"
+      ],
+      "wrappers": [
+        [
+          "ml",
+          "NotoSansMalayalam-Static.ttf"
+        ],
+        [
+          "ta",
+          "NotoSansTamil-Static.ttf"
+        ],
+        [
+          "te",
+          "NotoSansTelugu-Static.ttf"
+        ],
+        [
+          "ka",
+          "NotoSansKannada-Static.ttf"
+        ],
+        [
+          "dv",
+          "NotoSansDevanagari-Static.ttf"
+        ],
+        [
+          "ar",
+          "NotoNaskhArabic-Static.ttf"
+        ]
+      ]
+    },
+    {
+      "language": "marathi",
+      "fonts": [
+        "NotoSansDevanagari-Static.ttf"
+      ],
+      "wrappers": [
+        [
+          "mr",
+          "NotoSansDevanagari-Static.ttf"
+        ]
+      ]
+    },
+    {
+      "language": "marwadi",
+      "fonts": [
+        "NotoSansDevanagari-Static.ttf"
+      ],
+      "wrappers": [
+        [
+          "mw",
+          "NotoSansDevanagari-Static.ttf"
+        ]
+      ]
+    },
+    {
+      "language": "persian",
+      "fonts": [
+        "NotoNaskhArabic-Static.ttf"
+      ],
+      "wrappers": [
+        [
+          "fa",
+          "NotoNaskhArabic-Static.ttf"
+        ]
+      ]
+    },
+    {
+      "language": "portuguese",
+      "fonts": [
+        "NotoNaskhArabic-Static.ttf"
+      ],
+      "wrappers": [
+        [
+          "ptar",
+          "NotoNaskhArabic-Static.ttf"
+        ]
+      ]
+    },
+    {
+      "language": "punjabi",
+      "fonts": [
+        "NotoSansGurmukhi-Static.ttf"
+      ],
+      "wrappers": [
+        [
+          "pa",
+          "NotoSansGurmukhi-Static.ttf"
+        ]
+      ]
+    },
+    {
+      "language": "russian",
+      "fonts": [
+        "NotoSansCyrillic-Static.ttf"
+      ],
+      "wrappers": [
+        [
+          "ru",
+          "NotoSansCyrillic-Static.ttf"
+        ]
+      ]
+    },
+    {
+      "language": "sanskrit",
+      "fonts": [
+        "NotoSansDevanagari-Static.ttf"
+      ],
+      "wrappers": [
+        [
+          "sk",
+          "NotoSansDevanagari-Static.ttf"
+        ]
+      ]
+    },
+    {
+      "language": "spanish",
+      "fonts": [
+        "NotoNaskhArabic-Static.ttf"
+      ],
+      "wrappers": [
+        [
+          "esar",
+          "NotoNaskhArabic-Static.ttf"
+        ]
+      ]
+    },
+    {
+      "language": "tamil",
+      "fonts": [
+        "NotoNaskhArabic-Static.ttf",
+        "NotoSansDevanagari-Static.ttf",
+        "NotoSansKannada-Static.ttf",
+        "NotoSansMalayalam-Static.ttf",
+        "NotoSansTamil-Static.ttf",
+        "NotoSansTelugu-Static.ttf"
+      ],
+      "wrappers": [
+        [
+          "te",
+          "NotoSansTelugu-Static.ttf"
+        ],
+        [
+          "ka",
+          "NotoSansKannada-Static.ttf"
+        ],
+        [
+          "ml",
+          "NotoSansMalayalam-Static.ttf"
+        ],
+        [
+          "dv",
+          "NotoSansDevanagari-Static.ttf"
+        ],
+        [
+          "ta",
+          "NotoSansTamil-Static.ttf"
+        ],
+        [
+          "ar",
+          "NotoNaskhArabic-Static.ttf"
+        ]
+      ]
+    },
+    {
+      "language": "telugu",
+      "fonts": [
+        "NotoNaskhArabic-Static.ttf",
+        "NotoSansDevanagari-Static.ttf",
+        "NotoSansKannada-Static.ttf",
+        "NotoSansMalayalam-Static.ttf",
+        "NotoSansTamil-Static.ttf",
+        "NotoSansTelugu-Static.ttf"
+      ],
+      "wrappers": [
+        [
+          "te",
+          "NotoSansTelugu-Static.ttf"
+        ],
+        [
+          "ta",
+          "NotoSansTamil-Static.ttf"
+        ],
+        [
+          "ka",
+          "NotoSansKannada-Static.ttf"
+        ],
+        [
+          "ml",
+          "NotoSansMalayalam-Static.ttf"
+        ],
+        [
+          "dv",
+          "NotoSansDevanagari-Static.ttf"
+        ],
+        [
+          "ar",
+          "NotoNaskhArabic-Static.ttf"
+        ]
+      ]
+    },
+    {
+      "language": "urdu",
+      "fonts": [
+        "NotoNastaliqUrdu-Static.ttf"
+      ],
+      "wrappers": [
+        [
+          "ur",
+          "NotoNastaliqUrdu-Static.ttf"
+        ]
+      ]
+    }
+  ]
+}
