@@ -7,6 +7,7 @@ import importlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -49,7 +50,8 @@ class ScriptEntryRootTests(unittest.TestCase):
             script.write_text("# test entry\n", encoding="utf-8")
             supervisor = repo / "code/scripts/warrant_negctl.py"
             supervisor.write_text("# pinned supervisor\n", encoding="utf-8")
-            git = subprocess.check_output(["which", "git"], text=True).strip()
+            git = shutil.which("git")
+            self.assertIsNotNone(git, "Git is required for the nested BUILD-spelling fixture")
             subprocess.run([git, "init", "-q"], cwd=repo, check=True)
             subprocess.run([git, "config", "user.email", "test@example.invalid"], cwd=repo, check=True)
             subprocess.run([git, "config", "user.name", "Test"], cwd=repo, check=True)
