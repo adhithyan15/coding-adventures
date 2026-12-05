@@ -11,6 +11,18 @@
     },
     {
       "category": "fs",
+      "action": "read",
+      "target": "one exact observed positive WAL basename under the caller-held database directory",
+      "justification": "RemoveWAL checks the existing final entry through the retained directory before removal."
+    },
+    {
+      "category": "fs",
+      "action": "delete",
+      "target": "one exact observed positive WAL basename under the caller-held database directory",
+      "justification": "RemoveWAL delegates only a parsed positive WAL basename to the generic regular-file unlink operation."
+    },
+    {
+      "category": "fs",
       "action": "create",
       "target": "one canonical numbered WAL basename in the caller-provided database directory",
       "justification": "CreateExclusive atomically creates only canonical positive-numbered .log names supplied by the pure preparation plan."
@@ -22,5 +34,5 @@
       "justification": "The returned file can be synced by the preparation callback and the adapter syncs the held directory after creation."
     }
   ],
-  "justification": "The Linux adapter scopes creation to a single canonical LevelDB WAL basename and syncs the same held caller-provided directory identity without deleting or replacing entries."
+  "justification": "The Linux adapter scopes creation to canonical WAL names, removal to exact observed positive WAL names, and directory sync to the same held database directory identity."
 }

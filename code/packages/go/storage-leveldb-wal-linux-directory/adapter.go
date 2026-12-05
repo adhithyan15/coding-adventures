@@ -1,5 +1,5 @@
 // Package storageleveldbwallinuxdirectory adapts one held Linux directory
-// identity to the generic WAL preparation callback.
+// identity to generic WAL preparation, directory sync and exact observed-WAL removal callbacks.
 package storageleveldbwallinuxdirectory
 
 import (
@@ -15,7 +15,8 @@ var (
 	ErrNilRoot = errors.New("LevelDB WAL Linux directory: nil root")
 	// ErrUnsupported reports that no adapter is provided on this platform.
 	ErrUnsupported = errors.New("LevelDB WAL Linux directory: platform unsupported")
-	// ErrInvalidName reports a name that is not a canonical numbered WAL basename.
+	// ErrInvalidName reports a name not accepted by the operation: positive WAL
+	// aliases are valid for removal, while creation requires the canonical spelling.
 	ErrInvalidName = errors.New("LevelDB WAL Linux directory: invalid WAL basename")
 )
 
@@ -30,3 +31,4 @@ type Adapter struct {
 }
 
 var _ storageleveldbwalprepare.Directory = (*Adapter)(nil)
+var _ interface{ RemoveWAL(string) error } = (*Adapter)(nil)

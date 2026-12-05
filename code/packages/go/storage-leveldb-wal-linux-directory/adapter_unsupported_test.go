@@ -18,6 +18,9 @@ func TestUnsupportedOpenHasNoEffects(t *testing.T) {
 	if adapter != nil || !errors.Is(err, ErrUnsupported) {
 		t.Fatalf("Open() = (%v,%v)", adapter, err)
 	}
+	if err := (*Adapter)(nil).RemoveWAL("000004.log"); !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("RemoveWAL() = %v, want unsupported", err)
+	}
 	entries, err := os.ReadDir(directory)
 	if err != nil || len(entries) != 0 {
 		t.Fatalf("unsupported effects: entries=%v err=%v", entries, err)

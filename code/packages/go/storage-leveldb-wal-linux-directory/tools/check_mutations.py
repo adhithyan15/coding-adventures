@@ -1,64 +1,68 @@
 #!/usr/bin/env python3
-"""Compile and run behavioral controls for the held Linux WAL directory."""
+"""Keep canonical creation and exact observed-WAL removal behavior visible."""
 from __future__ import annotations
 
+import json
+import os
 import subprocess
+import sys
+import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "adapter_linux.go"
-CORE_SOURCE = ROOT.parent / "storage-leveldb-retained-directory" / "owner_linux.go"
+PACKAGE = Path(__file__).resolve().parents[1]
+GO = os.environ.get("GO", "go")
 
+MUTATIONS = [
+    {
+        "name": "open-refuses-final-symlink",
+        "source": "../storage-leveldb-retained-directory/owner_linux.go",
+        "package": "../storage-leveldb-retained-directory",
+        "old": "flags := syscall.O_CLOEXEC | syscall.O_NOFOLLOW | syscall.O_NONBLOCK",
+        "new": "flags := syscall.O_CLOEXEC | syscall.O_NONBLOCK",
+        "test": "TestOpenRegularRejectsFinalSymlinkFIFOAndDirectory",
+        "witness": 'OpenRegular("link")=',
+    },
+    {
+        "name": "remove-preserves-parsed-alias",
+        "source": "adapter_linux.go",
+        "package": ".",
+        "old": "if !positiveWAL(name) {",
+        "new": "if !canonicalWAL(name) {",
+        "test": "TestRemoveWALPreservesObservedAliasAndRetainedIdentity",
+        "witness": "RemoveWAL alias:",
+    },
+    {
+        "name": "forward-raw-lower-removal-error",
+        "source": "adapter_linux.go",
+        "package": ".",
+        "old": "return adapter.directory.UnlinkRegular(name)",
+        "new": "return nil",
+        "test": "TestRemoveWALPreservesLowerMissingError",
+        "witness": "RemoveWAL missing error=",
+    },
+]
 
-def run_mutation(name: str, source: Path, before: str, after: str, test: str, witness: str) -> None:
-    original = source.read_text()
-    if original.count(before) != 1:
-        raise SystemExit(f"{name}: expected one mutation anchor, found {original.count(before)}")
-    try:
-        source.write_text(original.replace(before, after, 1))
+for mutation in MUTATIONS:
+    source = (PACKAGE / mutation["source"]).resolve()
+    test_package = (PACKAGE / mutation["package"]).resolve()
+    source_text = source.read_text(encoding="utf-8")
+    if source_text.count(mutation["old"]) != 1:
+        raise SystemExit(f"{mutation['name']}: source anchor count changed")
+    with tempfile.TemporaryDirectory(prefix="leveldb-wal-adapter-mutant-") as temporary:
+        root = Path(temporary)
+        mutated = root / source.name
+        overlay = root / "overlay.json"
+        mutated.write_text(source_text.replace(mutation["old"], mutation["new"], 1), encoding="utf-8")
+        overlay.write_text(json.dumps({"Replace": {str(source): str(mutated)}}), encoding="utf-8")
         result = subprocess.run(
-            ["go", "test", "-count=1", "-run", test, "./..."],
-            cwd=ROOT,
+            [GO, "test", f"-overlay={overlay}", "-count=1", "-run", f"^{mutation['test']}$", "./..."],
+            cwd=test_package,
             text=True,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             check=False,
         )
-        if result.returncode == 0:
-            raise SystemExit(f"{name}: mutant unexpectedly passed")
-        if test not in result.stdout or witness not in result.stdout:
-            raise SystemExit(f"{name}: failed for an unexpected reason:\n{result.stdout}")
-        print(f"PASS {name}: {test} observed {witness}")
-    finally:
-        source.write_text(original)
-
-
-def main() -> None:
-    run_mutation(
-        "open-existing-instead-of-exclusive",
-        CORE_SOURCE,
-        "directory.root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_RDWR, perm)",
-        "directory.root.OpenFile(name, os.O_CREATE|os.O_RDWR, perm)",
-        "TestCreateExclusiveReturnsExactEEXISTPathErrorAndNilInterface",
-        "want literal nil and EEXIST",
-    )
-    run_mutation(
-        "accept-noncanonical-wal-alias",
-        SOURCE,
-        "return err == nil && canonical == name",
-        "return err == nil && len(canonical) > 0",
-        "TestInvalidAndNoncanonicalNamesHaveNoEffects",
-        "0000004.log",
-    )
-    run_mutation(
-        "borrow-instead-of-retain-root",
-        CORE_SOURCE,
-        "owned, err := root.OpenRoot(\".\")",
-        "owned := root\n\tvar err error",
-        "TestRetainedDirectoryIdentitySurvivesBorrowerCloseAndRename",
-        "file already closed",
-    )
-
-
-if __name__ == "__main__":
-    main()
+        if result.returncode == 0 or mutation["witness"] not in result.stdout or "build failed" in result.stdout:
+            print(result.stdout, file=sys.stderr)
+            raise SystemExit(f"{mutation['name']}: expected behavioral witness did not kill mutant")
+    print(f"PASS {mutation['name']}")

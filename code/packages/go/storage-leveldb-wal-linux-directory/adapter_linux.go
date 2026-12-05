@@ -47,6 +47,26 @@ func (adapter *Adapter) CreateExclusive(name string) (storageleveldbwalprepare.F
 	return file, nil
 }
 
+// RemoveWAL removes one exact observed positive WAL basename through the
+// retained directory identity. Unlike CreateExclusive, it accepts parsed WAL
+// aliases and preserves their spelling. It returns the lower unlink error
+// unchanged and does not sync; the caller performs the directory barrier after
+// the complete removal pass.
+func (adapter *Adapter) RemoveWAL(name string) error {
+	if !positiveWAL(name) {
+		return ErrInvalidName
+	}
+	if adapter == nil {
+		return fs.ErrClosed
+	}
+	adapter.mu.Lock()
+	defer adapter.mu.Unlock()
+	if err := adapter.checkOpen(); err != nil {
+		return err
+	}
+	return adapter.directory.UnlinkRegular(name)
+}
+
 // Sync durably records directory namespace changes in the retained identity.
 func (adapter *Adapter) Sync() error {
 	if adapter == nil {
@@ -86,9 +106,22 @@ func (adapter *Adapter) checkOpen() error {
 	return nil
 }
 
-func canonicalWAL(name string) bool {
+func positiveWAL(name string) bool {
+	_, valid := parsePositiveWAL(name)
+	return valid
+}
+
+func parsePositiveWAL(name string) (storageleveldbfilename.File, bool) {
 	file, err := storageleveldbfilename.Parse(name)
 	if err != nil || file.Kind != storageleveldbfilename.Log || file.Number == 0 {
+		return storageleveldbfilename.File{}, false
+	}
+	return file, true
+}
+
+func canonicalWAL(name string) bool {
+	file, valid := parsePositiveWAL(name)
+	if !valid {
 		return false
 	}
 	canonical, err := storageleveldbfilename.Format(file)
