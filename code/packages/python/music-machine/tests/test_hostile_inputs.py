@@ -523,7 +523,7 @@ class TestAdditionalHardeningCoverage:
 
     def test_cwe22_hardened_file_path_and_bounded_read(self) -> None:
         with TemporaryDirectory() as _tmp_dir:
-            self._run_cwe22(Path(_tmp_dir))
+            self._run_cwe22(Path(_tmp_dir).resolve(strict=True))
 
     def _run_cwe22(self, tmp_path: Path) -> None:
         from music_machine.music_machine import (

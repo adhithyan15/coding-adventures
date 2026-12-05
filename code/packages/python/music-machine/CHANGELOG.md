@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Canonicalize the test-owned temporary roots used by score file tests. Preserve symlink, junction, and file-size refusal assertions.
 - Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`).
 - VER15 CWE/CVE security hardening (MUS-W8-D):
   - **CWE-20 / CWE-190 / CWE-22**: Added O(1) `_safe_repr` error formatting across `music_machine` and `score`; caught `OverflowError` on `float(...)` (`10**400`, `Fraction(10**400, 3)`) and `_TempoMap` tick/time math into `ValueError` / `ScoreParseError`; rejected subnormal/fractional sample rates (`< 1` after rounding in `score.py`) and non-`str` identifiers/titles/meters/notes/hit_ids; added `MusicalEvent.__post_init__` validation; fixed `drumkit:` directive and `TextScore.drumkit` validation via `_valid_drum_kit_ids`; bounded `transpose_semitones` (`MAX_TRANSPOSE_SEMITONES = 1200`) and `velocity_scale` mappings (`_unit_float`, `MAX_TRACKS`); hardened `_validate_file_path` and `parse_score_file`/`parse_portable_score_file` against traversal (`..`), ADS (`:`), Windows reserved devices, ancestor symlinks/junctions, and TOCTOU/virtual-stream unbounded reads via `Path.open("rb")` + `os.fstat`.

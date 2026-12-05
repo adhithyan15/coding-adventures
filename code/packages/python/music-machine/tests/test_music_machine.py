@@ -1495,7 +1495,7 @@ def test_portable_score_json_rejects_duplicate_object_keys() -> None:
 
 def test_file_path_validation_and_cwe22() -> None:
     with TemporaryDirectory() as tmp_path:
-        _run_file_path_validation_and_cwe22(Path(tmp_path))
+        _run_file_path_validation_and_cwe22(Path(tmp_path).resolve(strict=True))
 
 
 def _run_file_path_validation_and_cwe22(tmp_path: Path) -> None:
@@ -2446,7 +2446,7 @@ def test_render_pcm_additional_edge_cases() -> None:
 
 def test_security_review_fixes() -> None:
     with TemporaryDirectory() as _tmp_dir:
-        _run_security_review_fixes(Path(_tmp_dir))
+        _run_security_review_fixes(Path(_tmp_dir).resolve(strict=True))
 
 
 def _run_security_review_fixes(tmp_path: Path) -> None:
