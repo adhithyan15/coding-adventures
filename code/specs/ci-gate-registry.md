@@ -562,6 +562,18 @@ An OS-labelled green job whose compiler test step was skipped is insufficient
 native acceptance evidence. Linux/macOS ordinary package tests already execute
 on their selected matrix legs.
 
+### Go capability analyzer native macOS tests
+
+The `build-macos-os-suites` gate MUST include `go/ca-capability-analyzer`.
+Its package tests exercise path and architecture behavior that differs on macOS,
+including physical test-owned temporary roots and the native architecture
+selector. An affected analyzer package MUST set `RUN_MACOS_OS_SUITES`, which
+retains `macos-latest` in the PR build matrix; the normal affected-package build
+then runs the module tests on that runner. This is package-specific: unrelated
+Go-only changes MUST NOT add the macOS leg. The real registry evaluator MUST
+have a positive analyzer-package case and an unrelated-Go negative case, and
+the production build-matrix planner MUST replay both selections.
+
 ### Portable evaluation boundary
 
 The registry decision is a process-free build-tool domain named
