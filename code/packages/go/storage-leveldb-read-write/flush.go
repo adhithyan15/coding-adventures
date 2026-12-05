@@ -22,6 +22,8 @@ import (
 	storageleveldbversionrecovery "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-version-recovery"
 	storageleveldbversionscalars "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-version-scalars"
 	storageleveldbwalcatalogrecovery "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-catalog-recovery"
+	storageleveldbwalretirementexecute "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-retirement-execute"
+	storageleveldbwalretirementplan "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-retirement-plan"
 	storageleveldbwalsealinput "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-seal-input"
 	storagessttableassemble "github.com/adhithyan15/coding-adventures/code/packages/go/storage-sst-table-assemble"
 )
@@ -63,10 +65,16 @@ type FlushReceipt struct {
 	Installed bool
 	// CleanupError is a secondary candidate or pending-handle close failure.
 	CleanupError error
+	// Retirement contains the exact ordered WAL unlink and directory-sync progress.
+	Retirement storageleveldbwalretirementexecute.Receipt
+	// RetirementError preserves the exact retirement failure, including an internal admission refusal.
+	RetirementError error
 }
 
 // Flush freezes the one pending WAL, builds and durably publishes its SST,
-// then appends one MANIFEST edit. Active writes continue during table building.
+// then appends one MANIFEST edit. Active writes continue during table building. After acknowledged
+// publication and installation, Flush attempts old-WAL retirement before returning; a retirement
+// error is reported separately in FlushReceipt.RetirementError and does not undo installed data.
 // A locked Open/Create/Retry owner is required; the caller must keep the
 // database's exclusive namespace ownership contract. On any uncertain effect,
 // receipts retain lower progress and a created SST name is never reused.
@@ -296,6 +304,17 @@ func (db DB) Flush(limits FlushLimits) (FlushReceipt, error) {
 		receipt.CleanupError = err
 		return receipt, err
 	}
+	retirement, retirementErr := storageleveldbwalretirementexecute.Execute(storageleveldbwalretirementplan.Input{
+		RetirementLogs:       input.RetirementLogs,
+		SealedSequence:       input.LastSequence,
+		ActiveWAL:            inputEdit.ActiveWAL,
+		Prior:                prior.Counters,
+		Committed:            nextCounters,
+		MetadataAcknowledged: receipt.MetadataAcknowledged,
+		VersionInstalled:     receipt.Installed,
+	}, state.rotationDir)
+	receipt.Retirement = retirement
+	receipt.RetirementError = retirementErr
 	return receipt, nil
 }
 

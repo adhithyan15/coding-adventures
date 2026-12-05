@@ -91,6 +91,8 @@ require (
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-catalog-recovery v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-linux-directory v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-prepare v0.0.0
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-retirement-execute v0.0.0
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-retirement-plan v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-rotation-plan v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-seal-input v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-lsm-internal-key v0.0.0 // indirect
@@ -308,3 +310,7 @@ replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-sst-ta
 replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-log-tail-repair => ../storage-leveldb-log-tail-repair
 
 replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-manifest-tail-restore => ../storage-leveldb-manifest-tail-restore
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-retirement-execute => ../storage-leveldb-wal-retirement-execute
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-retirement-plan => ../storage-leveldb-wal-retirement-plan

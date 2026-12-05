@@ -2,6 +2,7 @@ package storageleveldbreadwrite
 
 import (
 	"errors"
+	"io"
 
 	"io/fs"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	storageexactwriteat "github.com/adhithyan15/coding-adventures/code/packages/go/storage-exact-write-at"
+	storageleveldbdirectorylock "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-directory-lock"
 	storageleveldbdurabletablewrite "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-durable-table-write"
 	storageleveldbheldmanifestwriter "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-held-manifest-writer"
 	storageleveldblogdurableappend "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-log-durable-append"
@@ -20,6 +22,7 @@ import (
 	storageleveldbrecoveredpoint "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-recovered-point"
 	storageleveldbtablepoint "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-table-point"
 	storageleveldbversionedit "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-version-edit"
+	storageleveldbwalretirementexecute "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-retirement-execute"
 	storageleveldbwritebatch "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-write-batch"
 	storagessttableassemble "github.com/adhithyan15/coding-adventures/code/packages/go/storage-sst-table-assemble"
 )
@@ -48,6 +51,7 @@ func TestLockedFlushPublishesCompleteTableAndKeepsActiveWrites(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	clientAlias := db
 	rotated, err := db.RotateWAL()
 	if err != nil || !rotated.Installed {
 		t.Fatalf("rotate=%+v err=%v", rotated, err)
@@ -58,12 +62,23 @@ func TestLockedFlushPublishesCompleteTableAndKeepsActiveWrites(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	firstRetired := db.state.pending.ActiveLog.Name
+	firstActive := db.state.wal.ActiveLog.Name
 	gotReceipt, err := db.Flush(flushLimits())
 	if err != nil {
 		t.Fatalf("Flush=(%+v,%v)", gotReceipt, err)
 	}
 	if !gotReceipt.HasTable || !gotReceipt.MetadataAcknowledged || !gotReceipt.Installed || gotReceipt.Build.EntryCount != 2 || !gotReceipt.Table.Ready {
 		t.Fatalf("flush receipt=%+v", gotReceipt)
+	}
+	if gotReceipt.Retirement.Stage != storageleveldbwalretirementexecute.StageDurable || gotReceipt.RetirementError != nil {
+		t.Fatalf("first retirement=%+v err=%v", gotReceipt.Retirement, gotReceipt.RetirementError)
+	}
+	if _, err := os.Stat(filepath.Join(rootPath, firstRetired)); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("retired first WAL still exists: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(rootPath, firstActive)); err != nil {
+		t.Fatalf("active WAL was retired: %v", err)
 	}
 	if _, err := db.Write([]storageleveldbwritebatch.Operation{{Kind: storageleveldbwritebatch.Put, Key: []byte("active"), Value: []byte("after flush")}}); err != nil {
 		t.Fatal(err)
@@ -80,6 +95,7 @@ func TestLockedFlushPublishesCompleteTableAndKeepsActiveWrites(t *testing.T) {
 	if _, err := db.RotateWAL(); err != nil {
 		t.Fatalf("second rotate: %v", err)
 	}
+	secondRetired := db.state.pending.ActiveLog.Name
 	if _, err := db.Write([]storageleveldbwritebatch.Operation{
 		{Kind: storageleveldbwritebatch.Delete, Key: []byte("keep")},
 		{Kind: storageleveldbwritebatch.Put, Key: []byte("newer"), Value: []byte("second flush")},
@@ -90,10 +106,16 @@ func TestLockedFlushPublishesCompleteTableAndKeepsActiveWrites(t *testing.T) {
 	if err != nil || !secondReceipt.HasTable || !secondReceipt.Installed {
 		t.Fatalf("second Flush=(%+v,%v)", secondReceipt, err)
 	}
+	if secondReceipt.Retirement.Stage != storageleveldbwalretirementexecute.StageDurable || secondReceipt.RetirementError != nil {
+		t.Fatalf("second retirement=%+v err=%v", secondReceipt.Retirement, secondReceipt.RetirementError)
+	}
+	if _, err := os.Stat(filepath.Join(rootPath, secondRetired)); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("second retired WAL still exists: %v", err)
+	}
 	if _, err := db.Write([]storageleveldbwritebatch.Operation{{Kind: storageleveldbwritebatch.Put, Key: []byte("active"), Value: []byte("after second flush")}}); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := db.Get([]byte("keep")); err != nil || got.Point.Kind != storageleveldbtablepoint.Deleted {
+	if got, err := clientAlias.Get([]byte("keep")); err != nil || got.Point.Kind != storageleveldbtablepoint.Deleted {
 		t.Fatalf("second-flush deletion=%+v err=%v", got, err)
 	}
 	if got, err := db.Get([]byte("newer")); err != nil || got.Point.Kind != storageleveldbtablepoint.Value || string(got.Point.Value) != "second flush" {
@@ -487,6 +509,9 @@ func TestFlushLostManifestSyncAckKeepsOldViewAndColdRecovery(t *testing.T) {
 	if err != device.sentinel || receipt.MetadataAcknowledged || receipt.Installed || !receipt.Manifest.Poisoned || receipt.Manifest.Progress.Stage != storageleveldblogdurableappend.StageSyncUncertain || !receipt.Table.Ready {
 		t.Fatalf("lost MANIFEST sync=(%+v,%v)", receipt, err)
 	}
+	if receipt.Retirement.Stage != storageleveldbwalretirementexecute.StageNoEffects || receipt.RetirementError != nil {
+		t.Fatalf("uncertain MANIFEST attempted retirement: %+v err=%v", receipt.Retirement, receipt.RetirementError)
+	}
 	if _, retryErr := db.Flush(flushLimits()); !errors.Is(retryErr, ErrFlushPoisoned) {
 		t.Fatalf("retry after uncertain metadata=%v", retryErr)
 	}
@@ -671,6 +696,9 @@ func TestFlushShortManifestWriteKeepsPriorWALViewAndOrphanTable(t *testing.T) {
 	if err != storageexactwriteat.ErrShortWrite || !receipt.Table.Ready || receipt.MetadataAcknowledged || receipt.Installed || !receipt.Manifest.Poisoned || receipt.Manifest.Progress.Stage != storageleveldblogdurableappend.StageWriteAttempted || receipt.Manifest.AcknowledgedEnd != receipt.Manifest.PriorEnd {
 		t.Fatalf("short MANIFEST write=(%+v,%v)", receipt, err)
 	}
+	if receipt.Retirement.Stage != storageleveldbwalretirementexecute.StageNoEffects || receipt.RetirementError != nil {
+		t.Fatalf("partial MANIFEST attempted retirement: %+v err=%v", receipt.Retirement, receipt.RetirementError)
+	}
 	if _, retryErr := db.Flush(flushLimits()); !errors.Is(retryErr, ErrFlushPoisoned) {
 		t.Fatalf("retry after short write=%v", retryErr)
 	}
@@ -718,6 +746,240 @@ func (device *shortManifestWrite) WriteAt(payload []byte, offset int64) (int, er
 		return device.File.WriteAt(payload[:count], offset)
 	}
 	return device.File.WriteAt(payload, offset)
+}
+
+type scriptedRetirementDirectory struct {
+	rotationDirectory
+	removeName string
+	removeErr  error
+	syncErr    error
+	entered    chan struct{}
+	release    chan struct{}
+	once       sync.Once
+}
+
+func (directory *scriptedRetirementDirectory) RemoveWAL(name string) error {
+	if directory.entered != nil && name == directory.removeName {
+		directory.once.Do(func() { close(directory.entered) })
+		<-directory.release
+	}
+	if name == directory.removeName && directory.removeErr != nil {
+		return directory.removeErr
+	}
+	return directory.rotationDirectory.RemoveWAL(name)
+}
+
+func (directory *scriptedRetirementDirectory) Sync() error {
+	if err := directory.rotationDirectory.Sync(); err != nil {
+		return err
+	}
+	return directory.syncErr
+}
+
+type closeErrorCloser struct {
+	io.Closer
+	err error
+}
+
+func (closer closeErrorCloser) Close() error {
+	_ = closer.Closer.Close()
+	return closer.err
+}
+
+func TestFlushPendingCloseErrorPreservesPublicationAndSkipsRetirement(t *testing.T) {
+	requireLinuxLockProfile(t)
+	path := t.TempDir()
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, _, err := CreateLockedRoot(root, testLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Write([]storageleveldbwritebatch.Operation{{Kind: storageleveldbwritebatch.Put, Key: []byte("close"), Value: []byte("published")}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.RotateWAL(); err != nil {
+		t.Fatal(err)
+	}
+	name := db.state.pending.ActiveLog.Name
+	sentinel := errors.New("sealed WAL close failed")
+	db.state.pending.closer = closeErrorCloser{Closer: db.state.pending.closer, err: sentinel}
+	receipt, err := db.Flush(flushLimits())
+	if err != sentinel || receipt.CleanupError != sentinel || !receipt.MetadataAcknowledged || !receipt.Installed || receipt.Retirement.Stage != storageleveldbwalretirementexecute.StageNoEffects || receipt.RetirementError != nil {
+		t.Fatalf("Flush=(%+v,%v)", receipt, err)
+	}
+	if _, err := os.Stat(filepath.Join(path, name)); err != nil {
+		t.Fatalf("WAL retired after close refusal: %v", err)
+	}
+	if got, err := db.Get([]byte("close")); err != nil || got.Point.Kind != storageleveldbtablepoint.Value || string(got.Point.Value) != "published" {
+		t.Fatalf("Get=%+v err=%v", got, err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := root.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestFlushRetirementErrorsDoNotPoisonInstalledData(t *testing.T) {
+	for _, mode := range []string{"remove", "sync"} {
+		t.Run(mode, func(t *testing.T) {
+			requireLinuxLockProfile(t)
+			path := t.TempDir()
+			root, err := os.OpenRoot(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			db, _, err := CreateLockedRoot(root, testLimits())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.Write([]storageleveldbwritebatch.Operation{{Kind: storageleveldbwritebatch.Put, Key: []byte("retire-failure"), Value: []byte("committed")}}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := db.RotateWAL(); err != nil {
+				t.Fatal(err)
+			}
+			oldName := db.state.pending.ActiveLog.Name
+			sentinel := errors.New("retirement " + mode + " failed")
+			fault := &scriptedRetirementDirectory{rotationDirectory: db.state.rotationDir, removeName: oldName}
+			if mode == "remove" {
+				fault.removeErr = sentinel
+			} else {
+				fault.syncErr = sentinel
+			}
+			db.state.rotationDir = fault
+			receipt, err := db.Flush(flushLimits())
+			if err != nil || receipt.RetirementError != sentinel || receipt.Retirement.Stage == storageleveldbwalretirementexecute.StageDurable || !receipt.Installed || !receipt.MetadataAcknowledged {
+				t.Fatalf("Flush=(%+v,%v)", receipt, err)
+			}
+			if mode == "remove" && (receipt.Retirement.Stage != storageleveldbwalretirementexecute.StageRemovalsIncomplete || len(receipt.Retirement.Attempts) != 1 || receipt.Retirement.Attempts[0].Disposition != storageleveldbwalretirementexecute.DispositionUncertain) {
+				t.Fatalf("remove receipt=%+v", receipt.Retirement)
+			}
+			if mode == "sync" && receipt.Retirement.Stage != storageleveldbwalretirementexecute.StageDirectorySyncUncertain {
+				t.Fatalf("sync receipt=%+v", receipt.Retirement)
+			}
+			if db.state.flushPoison != nil {
+				t.Fatalf("retirement poisoned MANIFEST owner: %v", db.state.flushPoison)
+			}
+			got, err := db.Get([]byte("retire-failure"))
+			if err != nil || got.Point.Kind != storageleveldbtablepoint.Value || string(got.Point.Value) != "committed" {
+				t.Fatalf("Get=%+v err=%v", got, err)
+			}
+			if _, err := db.Write([]storageleveldbwritebatch.Operation{{Kind: storageleveldbwritebatch.Put, Key: []byte("still-writable"), Value: []byte(mode)}}); err != nil {
+				t.Fatalf("Write after retirement error: %v", err)
+			}
+			if mode == "remove" {
+				if _, err := os.Stat(filepath.Join(path, oldName)); err != nil {
+					t.Fatalf("remove refusal changed WAL: %v", err)
+				}
+			} else if _, err := os.Stat(filepath.Join(path, oldName)); !errors.Is(err, fs.ErrNotExist) {
+				t.Fatalf("lost directory sync should retain removal effect: %v", err)
+			}
+			if err := db.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if err := root.Close(); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestFlushRetirementKeepsLeaseAndAllowsRotationDuringCallback(t *testing.T) {
+	requireLinuxLockProfile(t)
+	path := t.TempDir()
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, _, err := CreateLockedRoot(root, testLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Write([]storageleveldbwritebatch.Operation{{Kind: storageleveldbwritebatch.Put, Key: []byte("sealed"), Value: []byte("table")}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.RotateWAL(); err != nil {
+		t.Fatal(err)
+	}
+	retiredName := db.state.pending.ActiveLog.Name
+	entered, release := make(chan struct{}), make(chan struct{})
+	db.state.rotationDir = &scriptedRetirementDirectory{rotationDirectory: db.state.rotationDir, removeName: retiredName, entered: entered, release: release}
+	type flushResult struct {
+		receipt FlushReceipt
+		err     error
+	}
+	flushed := make(chan flushResult, 1)
+	go func() { receipt, err := db.Flush(flushLimits()); flushed <- flushResult{receipt, err} }()
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("retirement callback did not block")
+	}
+	if got, err := db.Get([]byte("sealed")); err != nil || got.Source != storageleveldbrecoveredpoint.SourceTable {
+		t.Fatalf("Get during retirement=%+v err=%v", got, err)
+	}
+	if _, err := db.Write([]storageleveldbwritebatch.Operation{{Kind: storageleveldbwritebatch.Put, Key: []byte("while-retiring"), Value: []byte("active")}}); err != nil {
+		t.Fatalf("Write during retirement: %v", err)
+	}
+	if rotated, err := db.RotateWAL(); err != nil || !rotated.Installed {
+		t.Fatalf("RotateWAL during retirement=(%+v,%v)", rotated, err)
+	}
+	newPending, newActive := db.state.pending.ActiveLog.Name, db.state.wal.ActiveLog.Name
+	secondRoot, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease, lockErr := storageleveldbdirectorylock.Acquire(secondRoot)
+	if lockErr == nil {
+		_ = lease.Close()
+		t.Fatal("second owner acquired lease during retirement")
+	}
+	if !errors.Is(lockErr, storageleveldbdirectorylock.ErrBusy) {
+		t.Fatalf("second lease error=%v", lockErr)
+	}
+	if err := secondRoot.Close(); err != nil {
+		t.Fatal(err)
+	}
+	closeDone := make(chan error, 1)
+	go func() { closeDone <- db.Close() }()
+	select {
+	case err := <-closeDone:
+		t.Fatalf("Close passed active retirement: %v", err)
+	case <-time.After(40 * time.Millisecond):
+	}
+	close(release)
+	select {
+	case result := <-flushed:
+		if result.err != nil || result.receipt.Retirement.Stage != storageleveldbwalretirementexecute.StageDurable {
+			t.Fatalf("Flush=(%+v,%v)", result.receipt, result.err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("flush did not finish")
+	}
+	select {
+	case err := <-closeDone:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close did not finish")
+	}
+	if _, err := os.Stat(filepath.Join(path, retiredName)); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("retired WAL remains: %v", err)
+	}
+	for _, name := range []string{newPending, newActive} {
+		if _, err := os.Stat(filepath.Join(path, name)); err != nil {
+			t.Fatalf("raced successor %s missing: %v", name, err)
+		}
+	}
+	if err := root.Close(); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func FuzzFlushReceiptBoundaries(f *testing.F) {

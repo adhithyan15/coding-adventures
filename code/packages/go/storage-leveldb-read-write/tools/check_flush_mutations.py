@@ -35,6 +35,14 @@ mutations = [
         "test": "^TestCloseWaitsForBlockedTableSyncAndFlushKeepsOldView$",
         "witness": "Close returned before blocked sync release:",
     },
+    {
+        "name": "retirement-follows-installed-flush",
+        "file": "flush.go",
+        "old": "}, state.rotationDir)",
+        "new": "}, nil)",
+        "test": "^TestLockedFlushPublishesCompleteTableAndKeepsActiveWrites$",
+        "witness": "first retirement=",
+    },
 ]
 for mutation in mutations:
     source = package / mutation["file"]
