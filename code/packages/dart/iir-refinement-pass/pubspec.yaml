@@ -1,0 +1,28 @@
+name: coding_adventures_iir_refinement_pass
+version: 0.1.0
+description: 'LANG42 pre-codegen pass: discharges refinement proof obligations against the IIR.'
+repository: https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/dart/iir-refinement-pass
+publish_to: none
+
+environment:
+  sdk: ^3.0.0
+
+dependencies:
+  # All mirror the reference's dependencies. Promote these lanes
+  # first, in this order: constraint-core,
+  # constraint-instructions, constraint-engine, constraint-vm,
+  # lang-refined-types, lang-refinement-checker, interpreter-ir.
+  coding_adventures_interpreter_ir:
+    path: ../interpreter-ir
+  coding_adventures_lang_refined_types:
+    path: ../lang-refined-types
+  coding_adventures_lang_refinement_checker:
+    path: ../lang-refinement-checker
+
+dev_dependencies:
+  test: ^1.24.0
+  coverage: ^1.6.0
+  coding_adventures_pbt:
+    path: ../pbt
+  coding_adventures_fuzz:
+    path: ../fuzz
