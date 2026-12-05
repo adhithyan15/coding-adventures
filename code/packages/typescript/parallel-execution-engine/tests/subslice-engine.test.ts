@@ -2,7 +2,7 @@
  * Tests for SubsliceEngine -- Intel Xe hybrid SIMD execution engine.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { limm, halt } from "@coding-adventures/gpu-core";
 import {
   SubsliceEngine,

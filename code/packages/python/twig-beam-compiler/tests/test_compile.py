@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises, wrap_test
+from coding_adventures_test_bootstrap import Suite
 from compiler_ir import IrLabel, IrOp
 from twig.errors import TwigCompileError
 
@@ -26,28 +27,11 @@ class TestSupportedSurface:
         ops = [ins.opcode for ins in ir.instructions]
         assert IrOp.ADD in ops
 
-    @pytest.mark.parametrize(
-        ("src", "op"),
-        [
-            ("(+ 1 2)", IrOp.ADD),
-            ("(- 10 3)", IrOp.SUB),
-            ("(* 6 7)", IrOp.MUL),
-            ("(/ 10 2)", IrOp.DIV),
-        ],
-    )
-    def test_arithmetic_ops(self, src: str, op: IrOp) -> None:
+    def check_arithmetic_ops(self, src: str, op: IrOp) -> None:
         ir = compile_to_ir(src)
         assert op in [ins.opcode for ins in ir.instructions]
 
-    @pytest.mark.parametrize(
-        ("src", "op"),
-        [
-            ("(= 1 1)", IrOp.CMP_EQ),
-            ("(< 1 2)", IrOp.CMP_LT),
-            ("(> 2 1)", IrOp.CMP_GT),
-        ],
-    )
-    def test_comparison_ops(self, src: str, op: IrOp) -> None:
+    def check_comparison_ops(self, src: str, op: IrOp) -> None:
         ir = compile_to_ir(src)
         assert op in [ins.opcode for ins in ir.instructions]
 
@@ -79,8 +63,7 @@ class TestSupportedSurface:
 
     def test_recursive_function_compiles(self) -> None:
         ir = compile_to_ir(
-            "(define (fact n) (if (= n 0) 1 (* n (fact (- n 1)))))"
-            "(fact 5)"
+            "(define (fact n) (if (= n 0) 1 (* n (fact (- n 1)))))(fact 5)"
         )
         ops = [ins.opcode for ins in ir.instructions]
         assert ops.count(IrOp.CALL) >= 2
@@ -109,8 +92,7 @@ class TestSupportedSurface:
         labels = [
             ins.operands[0].name
             for ins in ir.instructions
-            if ins.opcode is IrOp.LABEL
-            and isinstance(ins.operands[0], IrLabel)
+            if ins.opcode is IrOp.LABEL and isinstance(ins.operands[0], IrLabel)
         ]
         assert "make-adder" in labels
         assert "main" in labels
@@ -129,8 +111,7 @@ class TestSupportedSurface:
         the result is a closure value, not a known top-level
         function) lowers to APPLY_CLOSURE."""
         ir = compile_to_ir(
-            "(define (make-adder n) (lambda (x) (+ x n)))"
-            "((make-adder 7) 35)"
+            "(define (make-adder n) (lambda (x) (+ x n)))((make-adder 7) 35)"
         )
         ap = [i for i in ir.instructions if i.opcode is IrOp.APPLY_CLOSURE]
         assert len(ap) == 1
@@ -140,34 +121,36 @@ class TestSupportedSurface:
 
 class TestRejectedSurface:
     def test_unbound_name_rejected(self) -> None:
-        with pytest.raises(TwigCompileError, match="unbound name"):
+        with raises(TwigCompileError, match="unbound name"):
             compile_to_ir("foo")
 
     def test_unknown_function_rejected(self) -> None:
-        with pytest.raises(TwigCompileError, match="unknown function"):
+        with raises(TwigCompileError, match="unknown function"):
             compile_to_ir("(weirdop 1 2)")
 
     def test_arity_mismatch_rejected(self) -> None:
-        with pytest.raises(TwigCompileError, match="expects 2 arguments"):
+        with raises(TwigCompileError, match="expects 2 arguments"):
             compile_to_ir("(+ 1 2 3)")
 
     def test_function_arity_mismatch_rejected(self) -> None:
-        with pytest.raises(TwigCompileError, match="takes 1 arguments"):
+        with raises(TwigCompileError, match="takes 1 arguments"):
             compile_to_ir("(define (id x) x) (id 1 2)")
 
     def test_print_rejected(self) -> None:
-        with pytest.raises(TwigCompileError, match="not yet supported"):
+        with raises(TwigCompileError, match="not yet supported"):
             compile_to_ir("(print 42)")
 
     # ── Heap primitives (TW03 Phase 3e for BEAM) ─────────────────────
 
     def test_nil_emits_load_nil(self) -> None:
         from compiler_ir import IrOp
+
         ir = compile_to_ir("nil")
         assert IrOp.LOAD_NIL in [i.opcode for i in ir.instructions]
 
     def test_quoted_symbol_emits_make_symbol(self) -> None:
         from compiler_ir import IrLabel, IrOp
+
         ir = compile_to_ir("'foo")
         mks = [i for i in ir.instructions if i.opcode is IrOp.MAKE_SYMBOL]
         assert len(mks) == 1
@@ -176,44 +159,50 @@ class TestRejectedSurface:
 
     def test_cons_emits_make_cons(self) -> None:
         from compiler_ir import IrOp
+
         ir = compile_to_ir("(cons 1 nil)")
         assert IrOp.MAKE_CONS in [i.opcode for i in ir.instructions]
 
     def test_car_emits_car(self) -> None:
         from compiler_ir import IrOp
+
         ir = compile_to_ir("(car (cons 1 nil))")
         assert IrOp.CAR in [i.opcode for i in ir.instructions]
 
     def test_cdr_emits_cdr(self) -> None:
         from compiler_ir import IrOp
+
         ir = compile_to_ir("(cdr (cons 1 nil))")
         assert IrOp.CDR in [i.opcode for i in ir.instructions]
 
     def test_null_predicate_emits_is_null(self) -> None:
         from compiler_ir import IrOp
+
         ir = compile_to_ir("(null? nil)")
         assert IrOp.IS_NULL in [i.opcode for i in ir.instructions]
 
     def test_pair_predicate_emits_is_pair(self) -> None:
         from compiler_ir import IrOp
+
         ir = compile_to_ir("(pair? (cons 1 nil))")
         assert IrOp.IS_PAIR in [i.opcode for i in ir.instructions]
 
     def test_symbol_predicate_emits_is_symbol(self) -> None:
         from compiler_ir import IrOp
+
         ir = compile_to_ir("(symbol? 'foo)")
         assert IrOp.IS_SYMBOL in [i.opcode for i in ir.instructions]
 
     def test_cons_arity_validation(self) -> None:
-        with pytest.raises(TwigCompileError, match="cons"):
+        with raises(TwigCompileError, match="cons"):
             compile_to_ir("(cons 1)")
 
     def test_car_arity_validation(self) -> None:
-        with pytest.raises(TwigCompileError, match="car"):
+        with raises(TwigCompileError, match="car"):
             compile_to_ir("(car)")
 
     def test_non_literal_value_define_rejected(self) -> None:
-        with pytest.raises(TwigCompileError, match="literal RHS"):
+        with raises(TwigCompileError, match="literal RHS"):
             compile_to_ir("(define x (+ 1 2))")
 
 
@@ -243,18 +232,51 @@ class TestModuleNameSecurity:
         result = compile_source("(+ 1 2)", module_name="answer42")
         assert result.module_name == "answer42"
 
-    @pytest.mark.parametrize(
-        "bad",
-        [
-            "ok, os:cmd(\"id\"), m",
-            "../etc_passwd",
-            "Module",
-            "1main",
-            "foo bar",
-            "",
-            "a" * 65,
-        ],
-    )
-    def test_unsafe_names_rejected(self, bad: str) -> None:
-        with pytest.raises(BeamPackageError, match="module_name must match"):
+    def check_unsafe_names_rejected(self, bad: str) -> None:
+        with raises(BeamPackageError, match="module_name must match"):
             compile_source("(+ 1 2)", module_name=bad)
+
+
+_ARITHMETIC_OPS = [
+    ("(+ 1 2)", IrOp.ADD),
+    ("(- 10 3)", IrOp.SUB),
+    ("(* 6 7)", IrOp.MUL),
+    ("(/ 10 2)", IrOp.DIV),
+]
+
+_COMPARISON_OPS = [
+    ("(= 1 1)", IrOp.CMP_EQ),
+    ("(< 1 2)", IrOp.CMP_LT),
+    ("(> 2 1)", IrOp.CMP_GT),
+]
+
+_UNSAFE_NAMES = [
+    'ok, os:cmd("id"), m',
+    "../etc_passwd",
+    "Module",
+    "1main",
+    "foo bar",
+    "",
+    "a" * 65,
+]
+
+
+def register_parametrized(suite: Suite) -> None:
+    """Register parametrized compile tests into ``suite``."""
+    surface = TestSupportedSurface()
+    for idx, (src, op) in enumerate(_ARITHMETIC_OPS):
+        suite.add(
+            f"test_compile/TestSupportedSurface.test_arithmetic_ops/case-{idx}",
+            wrap_test(lambda s=src, o=op: surface.check_arithmetic_ops(s, o)),
+        )
+    for idx, (src, op) in enumerate(_COMPARISON_OPS):
+        suite.add(
+            f"test_compile/TestSupportedSurface.test_comparison_ops/case-{idx}",
+            wrap_test(lambda s=src, o=op: surface.check_comparison_ops(s, o)),
+        )
+    sec = TestModuleNameSecurity()
+    for idx, bad in enumerate(_UNSAFE_NAMES):
+        suite.add(
+            f"test_compile/TestModuleNameSecurity.test_unsafe_names_rejected/case-{idx}",
+            wrap_test(lambda b=bad: sec.check_unsafe_names_rejected(b)),
+        )
