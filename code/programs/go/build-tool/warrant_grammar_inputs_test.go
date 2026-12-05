@@ -15,6 +15,7 @@ import (
 func TestWarrantGrammarInputsSelectOnlyTheirConsumer(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "rust/warrant-grammar", Language: "rust"},
+		{Name: "rust/board-vm-bluetooth", Language: "rust"},
 		{Name: "rust/vos-pool-any", Language: "rust"},
 		{Name: "rust/vos-pool-bitmap", Language: "rust"},
 		{Name: "rust/vos-sched-any", Language: "rust"},
@@ -64,26 +65,38 @@ func TestWarrantGrammarInputsSelectOnlyTheirConsumer(t *testing.T) {
 		}
 		want := map[string]bool{"rust/warrant-grammar": true}
 		if input == "code/scripts/warrant_negctl.py" {
-			// Warrant consumers, the TS mutant controller, and VOS implementations with
-			// BUILD sabotage suites share this process supervisor.
-			want["python/warrant-oracle"] = true
-			want["typescript/board-vm-client"] = true
-			for crate := range vosNegctlImplementationCrates {
-				want["rust/"+crate] = true
+			// Pin every direct peer independently: adding a production consumer must
+			// update this fixture instead of silently shrinking its expected set.
+			want = map[string]bool{
+				"rust/warrant-grammar":       true,
+				"rust/board-vm-bluetooth":    true,
+				"python/warrant-oracle":      true,
+				"typescript/board-vm-client": true,
+				"rust/vos-pool-any":          true,
+				"rust/vos-pool-bitmap":       true,
+				"rust/vos-sched-any":         true,
+				"rust/vos-sched-fp-bitmap":   true,
+				"rust/vos-sched-rr":          true,
 			}
+		} else if input == "code/specs/VER04-warrant-language.md" {
+			// The products site links this spec, so pin that separate consumer too.
+			want["unknown/products"] = true
 		}
 		got, err := repositoryInputConsumersForChange([]string{input}, packages, "all")
-		if err != nil || !reflect.DeepEqual(got, withProductsConsumer(input, want)) {
+		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("%s: got %v, err %v", input, got, err)
 		}
-		withoutSelectedConsumers := make([]discovery.Package, 0, len(packages)-len(want))
-		for _, pkg := range packages {
-			if !want[pkg.Name] {
-				withoutSelectedConsumers = append(withoutSelectedConsumers, pkg)
+		for missing := range want {
+			withoutConsumer := make([]discovery.Package, 0, len(packages)-1)
+			for _, pkg := range packages {
+				if pkg.Name != missing {
+					withoutConsumer = append(withoutConsumer, pkg)
+				}
 			}
-		}
-		if _, err := repositoryInputConsumersForChange([]string{input}, withoutSelectedConsumers, "all"); err == nil {
-			t.Fatal("missing Warrant consumer must fail closed")
+			_, err := repositoryInputConsumersForChange([]string{input}, withoutConsumer, "all")
+			if err == nil || !strings.Contains(err.Error(), `"`+missing+`"`) {
+				t.Fatalf("%s: missing %s diagnostic = %v", input, missing, err)
+			}
 		}
 		if got, err := repositoryInputConsumersForChange([]string{input}, packages, "go"); err != nil || len(got) != 0 {
 			t.Fatalf("language filtering: %v, %v", got, err)
@@ -596,6 +609,7 @@ func TestWarrantDocumentGlobAgreesWithPredicate(t *testing.T) {
 func TestNegativeControlCheckerSelectsDeclaredConsumers(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "rust/warrant-grammar", Language: "rust"},
+		{Name: "rust/board-vm-bluetooth", Language: "rust"},
 		{Name: "rust/vos-pool-any", Language: "rust"},
 		{Name: "rust/vos-pool-bitmap", Language: "rust"},
 		{Name: "rust/vos-sched-any", Language: "rust"},
@@ -615,10 +629,16 @@ func TestNegativeControlCheckerSelectsDeclaredConsumers(t *testing.T) {
 		got, err := repositoryInputConsumersForChange([]string{input}, packages, "all")
 		want := map[string]bool{"rust/warrant-grammar": true}
 		if input == "code/scripts/warrant_negctl.py" {
-			want["typescript/board-vm-client"] = true
-			want["python/warrant-oracle"] = true
-			for crate := range vosNegctlImplementationCrates {
-				want["rust/"+crate] = true
+			want = map[string]bool{
+				"rust/warrant-grammar":       true,
+				"rust/board-vm-bluetooth":    true,
+				"python/warrant-oracle":      true,
+				"typescript/board-vm-client": true,
+				"rust/vos-pool-any":          true,
+				"rust/vos-pool-bitmap":       true,
+				"rust/vos-sched-any":         true,
+				"rust/vos-sched-fp-bitmap":   true,
+				"rust/vos-sched-rr":          true,
 			}
 		}
 		if err != nil || !reflect.DeepEqual(got, want) {
