@@ -141,6 +141,74 @@ func TestLookupWALValueAndDeletionShortCircuitTable(t *testing.T) {
 	}
 }
 
+func TestLookupWithActiveFoldsOlderAndActiveCandidates(t *testing.T) {
+	version := configuredVersion(t, 10)
+	older := makeWALRun(7, []byte("k"), []byte("older"), 9, false)
+	active := storageleveldbwalpoint.Result{Point: storagelsmversionedmemtable.ReadResult{Kind: storagelsmversionedmemtable.ReadValue, Sequence: 5, Value: []byte("active")}, LogNumber: 20}
+	called := false
+	got, err := LookupWithActive(recovered(version, older), func(storageleveldbfilerange.Metadata, []byte, uint64) (storageleveldbtablepoint.Result, error) {
+		called = true
+		return storageleveldbtablepoint.Result{}, nil
+	}, []byte("k"), 12, active)
+	if err != nil || got.Source != SourceWAL || got.FileNumber != 7 || got.Point.Sequence != 9 || string(got.Point.Value) != "older" || called {
+		t.Fatalf("older WAL winner=%+v err=%v table=%v", got, err, called)
+	}
+	older = makeWALRun(7, []byte("k"), nil, 5, true)
+	active.Point = storagelsmversionedmemtable.ReadResult{Kind: storagelsmversionedmemtable.ReadValue, Sequence: 5, Value: []byte("active")}
+	got, err = LookupWithActive(recovered(version, older), func(storageleveldbfilerange.Metadata, []byte, uint64) (storageleveldbtablepoint.Result, error) {
+		t.Fatal("table callback after active hit")
+		return storageleveldbtablepoint.Result{}, nil
+	}, []byte("k"), 12, active)
+	if err != nil || got.Source != SourceWAL || got.FileNumber != 20 || got.Point.Kind != storageleveldbtablepoint.Value {
+		t.Fatalf("active tied winner=%+v err=%v", got, err)
+	}
+}
+
+func TestLookupWithActiveTombstoneSuppressesTableAndFreezesSnapshot(t *testing.T) {
+	version := configuredVersion(t, 10)
+	active := storageleveldbwalpoint.Result{Point: storagelsmversionedmemtable.ReadResult{Kind: storagelsmversionedmemtable.ReadDeleted, Sequence: 20}, LogNumber: 30}
+	calls := 0
+	got, err := LookupWithActive(recovered(version), func(_ storageleveldbfilerange.Metadata, _ []byte, snapshot uint64) (storageleveldbtablepoint.Result, error) {
+		calls++
+		if snapshot != 17 {
+			t.Fatalf("snapshot=%d", snapshot)
+		}
+		return storageleveldbtablepoint.Result{Kind: storageleveldbtablepoint.Value, Sequence: snapshot}, nil
+	}, []byte("k"), 17, active)
+	if err != nil || got.Source != SourceWAL || got.Point.Kind != storageleveldbtablepoint.Deleted || calls != 0 {
+		t.Fatalf("active tombstone=%+v err=%v calls=%d", got, err, calls)
+	}
+	missing := storageleveldbwalpoint.Result{}
+	got, err = LookupWithActive(recovered(version), func(_ storageleveldbfilerange.Metadata, _ []byte, snapshot uint64) (storageleveldbtablepoint.Result, error) {
+		calls++
+		if snapshot != 17 {
+			t.Fatalf("snapshot=%d", snapshot)
+		}
+		return storageleveldbtablepoint.Result{Kind: storageleveldbtablepoint.Value, Sequence: snapshot, Value: []byte("table")}, nil
+	}, []byte("k"), 17, missing)
+	if err != nil || got.Source != SourceTable || got.Point.Sequence != 17 || calls == 0 {
+		t.Fatalf("table fallback=%+v err=%v calls=%d", got, err, calls)
+	}
+}
+
+func TestLookupWithActiveRejectsUnqualifiedCandidateBeforeTable(t *testing.T) {
+	version := configuredVersion(t, 10)
+	for _, active := range []storageleveldbwalpoint.Result{
+		{Point: storagelsmversionedmemtable.ReadResult{Kind: storagelsmversionedmemtable.ReadValue, Sequence: 1}},
+		{Point: storagelsmversionedmemtable.ReadResult{Kind: storagelsmversionedmemtable.ReadDeleted, Sequence: 1}},
+		{Point: storagelsmversionedmemtable.ReadResult{Kind: storagelsmversionedmemtable.ReadKind(99)}, LogNumber: 1},
+	} {
+		calls := 0
+		got, err := LookupWithActive(recovered(version), func(storageleveldbfilerange.Metadata, []byte, uint64) (storageleveldbtablepoint.Result, error) {
+			calls++
+			return storageleveldbtablepoint.Result{}, nil
+		}, []byte("k"), 5, active)
+		if !errors.Is(err, ErrInvalidActive) || !reflect.DeepEqual(got, Result{}) || calls != 0 {
+			t.Fatalf("active=%+v got=%+v err=%v calls=%d", active, got, err, calls)
+		}
+	}
+}
+
 func TestLookupFallsBackToTableOnlyAfterCompleteWALMiss(t *testing.T) {
 	version := configuredVersion(t, 11, 12)
 	runs := []storageleveldbwalcatalogrecovery.Run{
