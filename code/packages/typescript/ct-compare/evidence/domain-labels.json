@@ -3,7 +3,7 @@
     "bounded-set": 506572,
     "full": 65537
   },
-  "manifest_sha256": "6189e88b12b5fe8a10df74ad210b7f69859102b5c584e4a4dc5403f556b55047",
+  "manifest_sha256": "d2a7800d75fe14bd4cedd6378be5465e99d6d0136c66f3811d076544cedece57",
   "module": "ct_compare",
   "note": "Suite-level 'exhaustive' counts conflate full, bounded-set and sample domains until backlog LP-012 lands; use cases_by_label, not the manifest's exhaustive total, as the headline.",
   "package": "typescript/ct-compare",
