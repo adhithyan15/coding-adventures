@@ -2,6 +2,12 @@
 
 All notable changes to `coding-adventures-dartmouth-basic-ge225-compiler` will be documented here.
 
+## [Unreleased]
+
+### Changed
+
+- Ported test suite from `pytest` to `coding-adventures-test-bootstrap` TAP v14 runner (`tests/test_dartmouth_basic_ge225_compiler.py`) and updated `BUILD` / `BUILD_windows` to run directly with `PYTHONPATH`.
+
 ## 0.2.0 (2026-04-20)
 
 ### Fixed

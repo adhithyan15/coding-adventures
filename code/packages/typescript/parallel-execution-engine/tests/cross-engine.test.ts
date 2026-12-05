@@ -7,7 +7,7 @@
  * results -- just with different execution traces, cycle counts, and utilization.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { limm, fmul, halt } from "@coding-adventures/gpu-core";
 import {
   WarpEngine,
