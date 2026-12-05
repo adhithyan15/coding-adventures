@@ -307,6 +307,20 @@ the other platforms retain their existing exit behavior. Existing adopter
 harnesses need regeneration after the final Warrant source freeze to receive
 the updated runner.
 
+When a v1 document combines `ensures` rows with `heap` or `output` observations,
+the generated positive suites compose the postcondition and observer around the
+same returned value. Their manifest records per-test, per-operation counters
+and the applicable heap, output, and ordered post-row results. Absent feature fields mean that the feature is not declared for the operation;
+declared features retain explicit zero counts. Single-feature documents keep their
+existing harness path and manifest shape.
+
+For this combined mode, build, run, and write one suite in a fresh process.
+Publication is deliberately limited to one mixed suite window per process so
+filtered, faulted, repeated, or overlapping runs cannot be mistaken for the
+same accepted observations. These records describe what the generated host
+harness observed. They do not establish hidden-state completeness, source
+refinement, or proof of the subject implementation.
+
 ## Warrant v1: pinned external tables (VER04j WX-E)
 
 ```text
@@ -379,7 +393,11 @@ Unsupported or sampled domains are refused; a passing row requires at least
 one admitted case. These rows are diagnostic contract results: they do not
 contribute subject strength, negative-control coverage, or citation
 entitlement. By-value state closure, initialization witnesses, and adopter
-integration remain separate work.
+integration remain separate work. A checked `state_role=init role_inv=M` may
+select either the existing direct one-argument ground initializer witness or
+the D167 zero-argument form `M(init()) == true`. The latter pins an explicit
+no-argument identity and never implies a configuration or compiled-setting
+claim.
 
 ## Portable corpus (VER04i WD-003)
 
@@ -497,6 +515,24 @@ document into a Rust test target containing, for every `example` and `claim`,
 the L0 case, a bounded-exhaustive suite, a property suite, a fuzz suite and
 sabotage controls. The oracle is the *translated claim body*. See
 `examples/gen_evidence.rs` and [VER04h](../../../specs/VER04h-warrant-derived-evidence.md).
+
+### By-value state-role observations (VER04m E8a, D005b2)
+
+`evidence.bindings` can opt an operation into a checked by-value state role:
+`state_role=step role_inv=M` records a step whose state is argument 0 and whose
+successor is result tuple field 1; `state_role=init role_inv=M
+init_example=name` records a selected, named initializer example. The current
+profile covers configured one-argument and direct zero-argument initializers,
+plus state-first step operations whose tuple result has state at field 1. Roles
+are source-checked against the checked Warrant operation and nominal state type before the
+generated harness records observations. Positive evidence points carry a
+complete role roster, including an empty roster when no role operation was
+called. The report consumer rechecks raw spec, source and binding identities
+and summarizes closure/init observations. These records are diagnostic
+witnesses for the named finite observations; they do not establish hidden
+state completeness, implementation refinement, or proof strength. See
+`tests/b2_*_evidence.rs` and `tests/b2_regen.rs` for actual writer fixtures and
+regeneration checks.
 
 ## `profile algorithm` and `realizes` (VER33 section 4, ADL-001a)
 
