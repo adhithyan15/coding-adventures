@@ -4,9 +4,9 @@ package storageleveldbwallinuxdirectory
 
 import (
 	"errors"
-	"os"
 	"sync"
 
+	storageleveldbretaineddirectory "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-retained-directory"
 	storageleveldbwalprepare "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-prepare"
 )
 
@@ -19,15 +19,14 @@ var (
 	ErrInvalidName = errors.New("LevelDB WAL Linux directory: invalid WAL basename")
 )
 
-// Adapter owns an independent root and retained directory handle. Do not copy
-// an Adapter after first use. The caller must hold the database's exclusive
-// lease and serialize preparation against Close.
+// Adapter owns a retained-directory owner with independent root and directory
+// handles. Do not copy an Adapter after first use. The caller must hold the
+// database's exclusive lease and serialize preparation against Close.
 type Adapter struct {
-	mu       sync.Mutex
-	root     *os.Root
-	dir      *os.File
-	closed   bool
-	closeErr error
+	mu        sync.Mutex
+	directory *storageleveldbretaineddirectory.Directory
+	closed    bool
+	closeErr  error
 }
 
 var _ storageleveldbwalprepare.Directory = (*Adapter)(nil)

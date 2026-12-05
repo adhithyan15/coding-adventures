@@ -7,14 +7,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "adapter_linux.go"
+CORE_SOURCE = ROOT.parent / "storage-leveldb-retained-directory" / "owner_linux.go"
 
 
-def run_mutation(name: str, before: str, after: str, test: str, witness: str) -> None:
-    original = SOURCE.read_text()
+def run_mutation(name: str, source: Path, before: str, after: str, test: str, witness: str) -> None:
+    original = source.read_text()
     if original.count(before) != 1:
         raise SystemExit(f"{name}: expected one mutation anchor, found {original.count(before)}")
     try:
-        SOURCE.write_text(original.replace(before, after, 1))
+        source.write_text(original.replace(before, after, 1))
         result = subprocess.run(
             ["go", "test", "-count=1", "-run", test, "./..."],
             cwd=ROOT,
@@ -29,19 +30,21 @@ def run_mutation(name: str, before: str, after: str, test: str, witness: str) ->
             raise SystemExit(f"{name}: failed for an unexpected reason:\n{result.stdout}")
         print(f"PASS {name}: {test} observed {witness}")
     finally:
-        SOURCE.write_text(original)
+        source.write_text(original)
 
 
 def main() -> None:
     run_mutation(
         "open-existing-instead-of-exclusive",
-        "os.O_CREATE|os.O_EXCL|os.O_RDWR",
-        "os.O_CREATE|os.O_RDWR",
+        CORE_SOURCE,
+        "directory.root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_RDWR, perm)",
+        "directory.root.OpenFile(name, os.O_CREATE|os.O_RDWR, perm)",
         "TestCreateExclusiveReturnsExactEEXISTPathErrorAndNilInterface",
         "want literal nil and EEXIST",
     )
     run_mutation(
         "accept-noncanonical-wal-alias",
+        SOURCE,
         "return err == nil && canonical == name",
         "return err == nil && len(canonical) > 0",
         "TestInvalidAndNoncanonicalNamesHaveNoEffects",
@@ -49,6 +52,7 @@ def main() -> None:
     )
     run_mutation(
         "borrow-instead-of-retain-root",
+        CORE_SOURCE,
         "owned, err := root.OpenRoot(\".\")",
         "owned := root\n\tvar err error",
         "TestRetainedDirectoryIdentitySurvivesBorrowerCloseAndRename",

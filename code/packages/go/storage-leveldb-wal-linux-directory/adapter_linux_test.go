@@ -45,7 +45,7 @@ func TestAdapterSatisfiesPreparationAndSyncsHeldDirectory(t *testing.T) {
 	if !ok {
 		t.Fatalf("dynamic file type = %T, want *os.File", prepared.File)
 	}
-	if info, err := os.Stat(filepath.Join(directory, "000004.log")); err != nil || !info.Mode().IsRegular() {
+	if info, err := os.Stat(filepath.Join(directory, "000004.log")); err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 {
 		t.Fatalf("created WAL stat = (%v,%v)", info, err)
 	}
 	if err := file.Close(); err != nil {

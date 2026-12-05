@@ -7,6 +7,7 @@ import (
 	"os"
 
 	storageleveldbfilename "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-file-name"
+	storageleveldbretaineddirectory "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-retained-directory"
 	storageleveldbwalprepare "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-prepare"
 )
 
@@ -17,16 +18,11 @@ func Open(root *os.Root) (*Adapter, error) {
 	if root == nil {
 		return nil, ErrNilRoot
 	}
-	owned, err := root.OpenRoot(".")
+	directory, err := storageleveldbretaineddirectory.Open(root)
 	if err != nil {
 		return nil, err
 	}
-	dir, err := owned.Open(".")
-	if err != nil {
-		_ = owned.Close()
-		return nil, err
-	}
-	return &Adapter{root: owned, dir: dir}, nil
+	return &Adapter{directory: directory}, nil
 }
 
 // CreateExclusive accepts only the exact canonical spelling of a positive
@@ -44,7 +40,7 @@ func (adapter *Adapter) CreateExclusive(name string) (storageleveldbwalprepare.F
 	if err := adapter.checkOpen(); err != nil {
 		return nil, err
 	}
-	file, err := adapter.root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
+	file, err := adapter.directory.CreateExclusive(name, 0o600)
 	if err != nil {
 		return nil, err
 	}
@@ -61,7 +57,7 @@ func (adapter *Adapter) Sync() error {
 	if err := adapter.checkOpen(); err != nil {
 		return err
 	}
-	return adapter.dir.Sync()
+	return adapter.directory.Sync()
 }
 
 // Close releases both held directory handles, attempts both closes, and
@@ -77,21 +73,14 @@ func (adapter *Adapter) Close() error {
 		return adapter.closeErr
 	}
 	adapter.closed = true
-	if adapter.dir != nil {
-		if err := adapter.dir.Close(); err != nil {
-			adapter.closeErr = err
-		}
-	}
-	if adapter.root != nil {
-		if err := adapter.root.Close(); adapter.closeErr == nil {
-			adapter.closeErr = err
-		}
+	if adapter.directory != nil {
+		adapter.closeErr = adapter.directory.Close()
 	}
 	return adapter.closeErr
 }
 
 func (adapter *Adapter) checkOpen() error {
-	if adapter == nil || adapter.closed || adapter.root == nil || adapter.dir == nil {
+	if adapter == nil || adapter.closed || adapter.directory == nil {
 		return fs.ErrClosed
 	}
 	return nil

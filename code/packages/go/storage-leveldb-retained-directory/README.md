@@ -1,0 +1,15 @@
+# storage-leveldb-retained-directory
+
+This small owner retains an independent `os.Root` and directory descriptor for
+one caller-provided directory identity. On Linux it supports exclusive creation
+of a single basename and syncing that retained directory. It accepts ordinary
+single components without imposing a product filename convention; wrappers
+must validate their own canonical names first. Empty names, dot components,
+path separators and NUL are rejected.
+
+`Open` borrows the root only while acquiring its independent handles. The owner
+continues to target the same directory after the caller closes or renames its
+root. `CreateExclusive` never replaces an existing entry. Returned file handles
+belong to the caller. Calls are serialized with `Close`; the owner attempts both
+held-handle closes and retains the first close error. Do not copy a `Directory`
+after opening it. Unsupported platforms fail closed.

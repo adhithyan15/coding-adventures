@@ -68,6 +68,7 @@ require (
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-manifest-open v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-manifest-replay v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-point-file-selection v0.0.0 // indirect
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-retained-directory v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-sequence-span v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-table-catalog v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-varint v0.0.0 // indirect
@@ -272,3 +273,5 @@ replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveld
 replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-prepare => ../storage-leveldb-wal-prepare
 
 replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-linux-directory => ../storage-leveldb-wal-linux-directory
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-retained-directory => ../storage-leveldb-retained-directory
