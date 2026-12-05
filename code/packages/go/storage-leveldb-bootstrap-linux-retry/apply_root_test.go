@@ -80,9 +80,12 @@ func TestApplyRootBusyWinsBeforeForeignNamespaceAssessment(t *testing.T) {
 		t.Fatal(err)
 	}
 	callerRoot := openRoot(t, path)
-	_, err = ApplyRoot(callerRoot, 64, 1024)
+	_, session, err := ApplyRootWithSession(callerRoot, 64, 1024)
 	if !errors.Is(err, storageleveldbdirectorylock.ErrBusy) {
 		t.Fatalf("ApplyRoot error=%v, want ErrBusy before reading foreign entry", err)
+	}
+	if session != nil {
+		t.Fatal("failed ApplyRootWithSession returned a session")
 	}
 	contents, readErr := os.ReadFile(orphan)
 	if readErr != nil || string(contents) != "preserve" {
@@ -111,9 +114,12 @@ func TestApplyRootRefusesUnrecognizedNamespaceWithoutBootstrapEffects(t *testing
 		t.Fatal(err)
 	}
 	root := openRoot(t, path)
-	_, err := ApplyRoot(root, 64, 1024)
+	_, session, err := ApplyRootWithSession(root, 64, 1024)
 	if !errors.Is(err, storageleveldbbootstraplinuxassess.ErrUnrecognized) {
 		t.Fatalf("ApplyRoot error=%v", err)
+	}
+	if session != nil {
+		t.Fatal("unrecognized namespace returned a live session")
 	}
 	contents, readErr := os.ReadFile(orphanPath)
 	if readErr != nil || string(contents) != "orphan-bytes" {
@@ -132,12 +138,71 @@ func TestApplyRootRefusesUnrecognizedNamespaceWithoutBootstrapEffects(t *testing
 func TestApplyRootReleasesLeaseAfterInvalidLimits(t *testing.T) {
 	path := t.TempDir()
 	root := openRoot(t, path)
-	if _, err := ApplyRoot(root, 0, 0); err == nil {
+	_, session, err := ApplyRootWithSession(root, 0, 0)
+	if err == nil {
 		t.Fatal("invalid limits unexpectedly succeeded")
+	}
+	if session != nil {
+		t.Fatal("invalid limits returned a session")
 	}
 	receipt, err := ApplyRoot(root, 64, 1024)
 	if err != nil || !receipt.ReadyForOpen {
 		t.Fatalf("second ApplyRoot receipt=%+v err=%v; lease may have leaked", receipt, err)
+	}
+	if err := root.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestApplyRootWithSessionKeepsLeaseOnMovedDirectoryUntilClose(t *testing.T) {
+	parent := t.TempDir()
+	oldPath := filepath.Join(parent, "before")
+	movedPath := filepath.Join(parent, "moved")
+	if err := os.Mkdir(oldPath, 0700); err != nil {
+		t.Fatal(err)
+	}
+	root := openRoot(t, oldPath)
+	if err := os.Rename(oldPath, movedPath); err != nil {
+		t.Fatal(err)
+	}
+	receipt, session, err := ApplyRootWithSession(root, 64, 1024)
+	if err != nil || session == nil || !receipt.ReadyForOpen {
+		t.Fatalf("receipt=%+v session=%p err=%v", receipt, session, err)
+	}
+	snapshot, err := session.Snapshot()
+	if err != nil || !snapshot.Current.Present {
+		t.Fatalf("returned assessment session snapshot=%+v err=%v", snapshot, err)
+	}
+	contender := openRoot(t, movedPath)
+	lease, err := storageleveldbdirectorylock.Acquire(contender)
+	if err == nil {
+		_ = lease.Close()
+		t.Fatal("second owner acquired the moved directory while returned session was live")
+	}
+	if !errors.Is(err, storageleveldbdirectorylock.ErrBusy) {
+		t.Fatalf("second owner acquire error=%v, want ErrBusy", err)
+	}
+	if err := contender.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	copyOfSession := *session
+	if err := session.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := copyOfSession.Close(); err != nil {
+		t.Fatalf("copied session close=%v", err)
+	}
+	reopened := openRoot(t, movedPath)
+	lease, err = storageleveldbdirectorylock.Acquire(reopened)
+	if err != nil {
+		t.Fatalf("lease remained held after returned session Close: %v", err)
+	}
+	if err := lease.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := reopened.Close(); err != nil {
+		t.Fatal(err)
 	}
 	if err := root.Close(); err != nil {
 		t.Fatal(err)
@@ -176,6 +241,9 @@ func TestApplyRootFollowsBorrowedDirectoryIdentityAfterRename(t *testing.T) {
 func TestApplyRootNilRoot(t *testing.T) {
 	if _, err := ApplyRoot(nil, 64, 1024); err != ErrNilRoot {
 		t.Fatalf("nil root error=%v", err)
+	}
+	if _, session, err := ApplyRootWithSession(nil, 64, 1024); err != ErrNilRoot || session != nil {
+		t.Fatalf("nil retained call session=%p error=%v", session, err)
 	}
 }
 

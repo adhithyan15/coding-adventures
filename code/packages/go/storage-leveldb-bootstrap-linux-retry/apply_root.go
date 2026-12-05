@@ -19,36 +19,58 @@ var ErrNilRoot = storageleveldbdirectorylock.ErrNilRoot
 
 // ApplyRoot captures and applies one recognized bootstrap retry while keeping
 // the same LevelDB directory lease held from namespace assessment through all
-// file effects. root is borrowed only long enough to clone its directory
-// identity. The returned receipt describes file effects; this function does
-// not open a LevelDB database or transfer a lease.
+// file effects, then releases it before returning. It is implemented through
+// ApplyRootWithSession and closes the returned session immediately.
 //
 // The caller must provide exclusive namespace ownership among noncooperating
 // writers for the duration of this call. Cooperating LevelDB owners are
 // excluded by the conventional LOCK lease.
 func ApplyRoot(root *os.Root, maxManifestRecordBytes int, maxFieldBytes uint32) (storageleveldbbootstrapretryexecute.Receipt, error) {
+	receipt, session, err := ApplyRootWithSession(root, maxManifestRecordBytes, maxFieldBytes)
+	if err != nil {
+		return receipt, err
+	}
+	return receipt, session.Close()
+}
+
+// ApplyRootWithSession captures and applies one recognized bootstrap retry,
+// then returns the same assessment session with its LevelDB directory lease
+// still held. The caller owns the returned session and must close it when its
+// protected work is complete. On every failure the session is closed and the
+// returned session pointer is nil. root is borrowed only long enough to clone
+// its directory identity. This function does not open a database or transfer
+// the lease to a database owner.
+//
+// The caller must provide exclusive namespace ownership among noncooperating
+// writers for the duration of the call. Cooperating LevelDB owners are
+// excluded by the conventional LOCK lease.
+func ApplyRootWithSession(root *os.Root, maxManifestRecordBytes int, maxFieldBytes uint32) (storageleveldbbootstrapretryexecute.Receipt, *storageleveldbbootstraplinuxassess.Session, error) {
 	var empty storageleveldbbootstrapretryexecute.Receipt
 	if root == nil {
-		return empty, ErrNilRoot
+		return empty, nil, ErrNilRoot
 	}
 	owned, err := root.OpenRoot(".")
 	if err != nil {
-		return empty, err
+		return empty, nil, err
 	}
 	session, err := storageleveldbbootstraplinuxassess.Begin(owned, maxManifestRecordBytes, maxFieldBytes)
 	if err != nil {
-		return empty, firstError(err, owned.Close())
+		return empty, nil, firstError(err, owned.Close())
 	}
 	adapter, err := storageleveldbbootstraplinuxdirectory.Open(owned)
 	if err != nil {
-		return empty, closeResources(err, nil, owned, session)
+		return empty, nil, closeResources(err, nil, owned, session)
 	}
 	snapshot, err := session.Snapshot()
 	if err != nil {
-		return empty, closeResources(err, adapter, owned, session)
+		return empty, nil, closeResources(err, adapter, owned, session)
 	}
 	receipt, operationErr := storageleveldbbootstrapretryexecute.Apply(snapshot, maxManifestRecordBytes, maxFieldBytes, retryCallbacks{adapter: adapter})
-	return receipt, closeResources(operationErr, adapter, owned, session)
+	closeErr := closeAdapterRoot(operationErr, adapter, owned)
+	if closeErr != nil {
+		return receipt, nil, firstError(closeErr, session.Close())
+	}
+	return receipt, session, nil
 }
 
 type retryCallbacks struct {
@@ -80,14 +102,19 @@ func (callbacks retryCallbacks) PublishNoReplace(source, destination string) err
 }
 
 func closeResources(first error, adapter *storageleveldbbootstraplinuxdirectory.Adapter, owned *os.Root, session *storageleveldbbootstraplinuxassess.Session) error {
+	first = closeAdapterRoot(first, adapter, owned)
+	if session != nil {
+		first = firstError(first, session.Close())
+	}
+	return first
+}
+
+func closeAdapterRoot(first error, adapter *storageleveldbbootstraplinuxdirectory.Adapter, owned *os.Root) error {
 	if adapter != nil {
 		first = firstError(first, adapter.Close())
 	}
 	if owned != nil {
 		first = firstError(first, owned.Close())
-	}
-	if session != nil {
-		first = firstError(first, session.Close())
 	}
 	return first
 }

@@ -24,9 +24,15 @@ func TestApplyRootFailsClosedWithoutCreatingEntries(t *testing.T) {
 	if err := root.Close(); err != nil {
 		t.Fatal(err)
 	}
-	_, err = ApplyRoot(root, 64, 1024)
+	_, session, err := ApplyRootWithSession(root, 64, 1024)
 	if !errors.Is(err, storageleveldbdirectorylock.ErrUnsupported) {
 		t.Fatalf("ApplyRoot error=%v", err)
+	}
+	if session != nil {
+		t.Fatal("unsupported call returned a session")
+	}
+	if _, err := ApplyRoot(root, 64, 1024); !errors.Is(err, storageleveldbdirectorylock.ErrUnsupported) {
+		t.Fatalf("ApplyRoot error with closed root=%v", err)
 	}
 	entries, err := os.ReadDir(path)
 	if err != nil || len(entries) != 1 || entries[0].Name() != "foreign" {
