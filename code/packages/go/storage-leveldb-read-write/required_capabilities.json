@@ -30,9 +30,9 @@
     {
       "category": "fs",
       "action": "delete",
-      "target": "exact captured older WAL basenames made unselected by an acknowledged and installed flush under the retained locked directory",
-      "justification": "After the pending WAL closes and the new VersionEdit is acknowledged and installed, Flush removes only the exact older WAL names admitted by the retirement planner, then syncs directory metadata."
+      "target": "exact observed WAL basenames classified obsolete by an acknowledged current manifest under the retained locked directory",
+      "justification": "Flush removes only its captured older WAL names after the new VersionEdit is acknowledged and installed. CleanupObsoleteWALs performs a fresh CURRENT/manifest discovery under the held LOCK, applies the cold-open selection rule, removes only exact observed obsolete names, and syncs directory metadata."
     }
   ],
-  "justification": "The package lists and reads the caller-provided directory, repairs or appends to selected WAL and MANIFEST files, writes new bootstrap, successor WAL, and level-zero table files, creates only conventional LOCK and canonical database names without overwriting existing destinations or adopting unrelated existing files, and removes only previously captured WALs after their data is represented by acknowledged installed metadata."
+  "justification": "The package lists and reads the caller-provided directory, repairs or appends to selected WAL and MANIFEST files, writes new bootstrap, successor WAL, and level-zero table files, creates only conventional LOCK and canonical database names without overwriting existing destinations or adopting unrelated existing files, and removes exact observed WALs only after checking current manifest selection under the retained locked owner."
 }

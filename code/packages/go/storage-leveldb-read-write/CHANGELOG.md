@@ -22,3 +22,7 @@
   of captured WAL names made unselected by that edit; report retirement
   failures separately from successful data installation. Add caller-held
   opaque tickets for same-owner retry after uncertain WAL retirement.
+
+- Add explicit locked-owner cold WAL cleanup using fresh CURRENT, manifest,
+  and directory discovery, with bounded same-owner retries after uncertain
+  removal or directory-sync acknowledgements.

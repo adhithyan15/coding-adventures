@@ -1,5 +1,6 @@
 // Package storageleveldbreadwrite owns one existing LevelDB directory view for
-// latest point reads, durable writes, WAL rotation, and locked WAL flush.
+// latest point reads, durable writes, WAL rotation, locked WAL flush, and
+// explicit obsolete-WAL cleanup.
 package storageleveldbreadwrite
 
 import (
@@ -82,6 +83,7 @@ type state struct {
 	flushUnavailable   error
 	flushPoison        error
 	flushDone          chan struct{}
+	coldWALCleanup     *coldWALCleanupPending
 }
 
 // DB is one opened existing directory owner. Copies share lifecycle and close

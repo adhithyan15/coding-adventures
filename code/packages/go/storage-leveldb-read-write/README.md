@@ -8,9 +8,9 @@ publishing a new minimal database under the kernel LOCK lease. The package
 does not rotate logs, compact tables, or replace existing names.
 
 `Get`, `Write`, and `LastSequence` share lifecycle admission; `Close` waits for
-those calls and any registered flush before closing WALs, tables, the selected
-MANIFEST descriptor and retained directory resources, then the optional lease. Copies
-share ownership. `OpenRoot` binds discovery and the writable opener to one
+those calls and any registered flush or cleanup before closing WALs, tables,
+the selected MANIFEST descriptor and retained directory resources, then the
+optional lease. Copies share ownership. `OpenRoot` binds discovery and the writable opener to one
 borrowed `os.Root` without acquiring a kernel lock. `OpenLockedRoot` opts into
 the kernel-backed `LOCK` lease before discovery and retains it until `Close`.
 `CreateLockedRoot` uses the same lease to publish MANIFEST-000001, 000002.log,
@@ -77,3 +77,24 @@ An uncertain MANIFEST write or sync keeps the old in-memory view and pending
 WAL, marks further flushes as requiring reopen, and leaves the completed SST in
 place. Cold recovery decides whether the new edit was durable. Unlocked `Open`
 and `OpenRoot` owners return `ErrFlushUnavailable`.
+
+## Obsolete WAL cleanup
+
+`CleanupObsoleteWALs` is an explicit operation for locked owners returned by
+`OpenLockedRoot`, `CreateLockedRoot`, or `RetryLockedRoot`. Each call rereads
+CURRENT and its selected manifest, obtains one fresh directory listing, and
+requires the recovered pointer and complete manifest snapshot to match the
+owner's installed view. It applies LevelDB's cold-open WAL retention rule and
+removes only exact observed obsolete WAL names. It does not run automatically
+during open, bootstrap, or flush.
+
+The cleanup worker shares the flush lifecycle barrier. `Close` waits for it,
+while ordinary `Get` and `Write` calls remain available during unlink and
+directory sync callbacks. Rotations may continue; newly allocated WAL names
+are above the names from which cleanup targets were selected. On an uncertain
+remove or sync, one exact target set stays with that DB for a same-owner retry.
+Each retry rediscovers and validates the current manifest and live WALs, never
+adds names to the old target set, and syncs after retrying even when every
+target is already absent. A fresh DB owner starts with fresh discovery evidence.
+Unlocked owners, stale views, and poisoned MANIFEST state are refused before
+unlink or sync effects.

@@ -89,7 +89,7 @@ require (
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-batch-apply v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-catalog v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-catalog-recovery v0.0.0
-	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-cold-cleanup-plan v0.0.0 // indirect
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-cold-cleanup-plan v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-linux-directory v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-prepare v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-retirement-execute v0.0.0

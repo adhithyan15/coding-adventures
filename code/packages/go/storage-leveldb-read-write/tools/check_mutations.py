@@ -2,6 +2,7 @@
 import json
 import os
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -124,6 +125,44 @@ mutations.extend([
         "witness": "second rotation error=",
     },
 ])
+
+mutations.extend([
+    {
+        "name": "cold-cleanup-admits-stale-manifest",
+        "file": "wal_cleanup.go",
+        "old": "if discovery.Manifest.Pointer.Name != manifest.Pointer.Name || discovery.Manifest.Pointer.Number != manifest.Pointer.Number || !sameManifestSnapshot(discovery.Manifest.Snapshot, manifest.Snapshot) {",
+        "new": "if false {",
+        "count": 1,
+        "test": "^TestCleanupObsoleteWALsRefusesUnlockedBusyPoisonedAndChangedViews$",
+        "witness": "stale cleanup=",
+    },
+    {
+        "name": "cold-cleanup-refuses-absent-newly-selected-number",
+        "file": "wal_cleanup.go",
+        "old": "if log.Number >= logNumber || log.Number == prevLogNumber {",
+        "new": "if log.Number >= logNumber {",
+        "count": 1,
+        "test": "^TestCleanupRetryRefusesAbsentTargetSelectedByFreshCounters$",
+        "witness": "absent newly selected target validation=",
+    },
+    {
+        "name": "cold-cleanup-retains-pending-after-uncertain-sync",
+        "file": "wal_cleanup.go",
+        "old": "if err == nil && receipt.Stage == storageleveldbwalretirementexecute.StageDurable {",
+        "new": "if true {",
+        "count": 1,
+        "test": "^TestCleanupObsoleteWALsRetriesLostDirectorySyncAfterAllNamesAbsent$",
+        "witness": "retry=",
+    },
+])
+
+selected = set(sys.argv[1:])
+if selected:
+    names = {mutation["name"] for mutation in mutations}
+    unknown = selected - names
+    if unknown:
+        raise SystemExit(f"unknown mutation name(s): {', '.join(sorted(unknown))}")
+    mutations = [mutation for mutation in mutations if mutation["name"] in selected]
 
 for mutation in mutations:
     source = package / mutation.get("file", "read_write.go")
