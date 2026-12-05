@@ -1,5 +1,10 @@
 """Tests for SimulatedDisplay."""
 
+from __future__ import annotations
+
+from _harness import register_class_tests
+from coding_adventures_test_bootstrap import Suite
+
 from device_driver_framework.device import DeviceType
 from device_driver_framework.simulated_display import (
     DEFAULT_ATTRIBUTE,
@@ -121,3 +126,8 @@ class TestSimulatedDisplay:
         disp = SimulatedDisplay(name="display1", minor=1)
         assert disp.name == "display1"
         assert disp.minor == 1
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all simulated display tests."""
+    register_class_tests(suite, "simulated_display", (TestSimulatedDisplay,))

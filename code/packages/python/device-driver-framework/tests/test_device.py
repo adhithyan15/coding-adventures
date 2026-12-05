@@ -1,5 +1,10 @@
 """Tests for the core device abstractions: DeviceType, Device, and subclasses."""
 
+from __future__ import annotations
+
+from _harness import register_class_tests
+from coding_adventures_test_bootstrap import Suite
+
 from device_driver_framework.device import (
     BlockDevice,
     CharacterDevice,
@@ -7,7 +12,6 @@ from device_driver_framework.device import (
     DeviceType,
     NetworkDevice,
 )
-
 
 # =========================================================================
 # DeviceType Enum Tests
@@ -209,3 +213,18 @@ class TestNetworkDevice:
             assert False, "Should have raised NotImplementedError"
         except NotImplementedError:
             pass
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all core device tests."""
+    register_class_tests(
+        suite,
+        "device",
+        (
+            TestDeviceType,
+            TestDevice,
+            TestCharacterDevice,
+            TestBlockDevice,
+            TestNetworkDevice,
+        ),
+    )

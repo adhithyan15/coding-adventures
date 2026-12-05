@@ -1,10 +1,12 @@
 """Tests for the DeviceRegistry."""
 
-import pytest
+from __future__ import annotations
+
+from _harness import assert_raises, register_class_tests
+from coding_adventures_test_bootstrap import Suite
 
 from device_driver_framework.device import Device, DeviceType
 from device_driver_framework.registry import DeviceRegistry
-
 
 # =========================================================================
 # Helper: create simple test devices
@@ -57,15 +59,21 @@ class TestDeviceRegistry:
         """Registering two devices with the same name should raise ValueError."""
         reg = DeviceRegistry()
         reg.register(make_device("dup", major=1, minor=0))
-        with pytest.raises(ValueError, match="already registered"):
-            reg.register(make_device("dup", major=2, minor=0))
+        assert_raises(
+            ValueError,
+            lambda: reg.register(make_device("dup", major=2, minor=0)),
+            "already registered",
+        )
 
     def test_duplicate_major_minor_raises(self) -> None:
         """Registering two devices with the same (major, minor) should raise."""
         reg = DeviceRegistry()
         reg.register(make_device("dev_a", major=3, minor=0))
-        with pytest.raises(ValueError, match="already registered"):
-            reg.register(make_device("dev_b", major=3, minor=0))
+        assert_raises(
+            ValueError,
+            lambda: reg.register(make_device("dev_b", major=3, minor=0)),
+            "already registered",
+        )
 
     def test_unregister_existing(self) -> None:
         """unregister() should remove the device and return it."""
@@ -147,3 +155,8 @@ class TestDeviceRegistry:
         reg.register(d2)
         blocks = reg.list_by_type(DeviceType.BLOCK)
         assert len(blocks) == 2
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all registry tests."""
+    register_class_tests(suite, "registry", (TestDeviceRegistry,))

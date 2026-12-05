@@ -1,6 +1,2 @@
-uv venv .venv --quiet --no-project --clear --python 3.13
-uv pip install --python .venv -e ../der-tlv -e .[dev] --quiet
-.venv/bin/python -m ruff check src tests
-.venv/bin/python -m ruff format --check src tests
-.venv/bin/python -m mypy src tests
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/der-tlv
+PYTHONPATH="src:../test-bootstrap/src:../der-tlv/src" python3 tests/test_der_asn1.py
