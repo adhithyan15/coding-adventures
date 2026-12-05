@@ -9,6 +9,7 @@ Human Languages curriculum gap report
 levels: 9985 pre-A1, 20032 A1, 4034 A2, 29172 B1, 17 B2, 10 C1, 18 C2; 0 unmapped (100% placed)
 ramp: 0 lessons above 3 new atoms (215 unmeasurable, 100% measurable); 62 chapters above 12
 script ramp: 0 lessons above 3 new glyphs; 0 opening more than 1 writing system at once
+script instruction pace: 1 unit-budget violations; 0 spacing violations; 1791 unmeasured script/writing segments across 23 unmeasured tracks (declared-segment scope; unit limit 1, spacing 2)
 cousin layer: 223 lessons show another script (max 26 glyphs) — context, never charged to the budget
 script closure: 0 lessons ask the reader to decode a glyph nobody taught them, across 17 non-Latin tracks; 0 of those tracks teach NO letters at all
 exposure: 3 native-script headwords carry no romanization, so they are load-bearing rather than exposure; the rule exempts 2051 glyphs and makes 1076 lessons clean on its own
