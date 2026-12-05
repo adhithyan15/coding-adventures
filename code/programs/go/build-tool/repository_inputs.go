@@ -302,12 +302,22 @@ var (
 		"code/packages/rust/state-machine",
 		"code/packages/rust/toml-lexer",
 		"code/packages/rust/toml-parser",
-		// VOS-039a: vos-link reads the evidence manifest with bounded-json, and every
-		// generated BUILD runs its sabotage lines through the shared negative-control checker.
+		// VOS-039a: vos-link reads the evidence manifest with bounded-json.
 		"code/packages/rust/bounded-json",
-		"code/scripts/warrant_negctl.py",
 		"code/grammars/vos_contract",
 		"code/grammars/vos_document",
+	}
+	// vosToolFiles are shared VOS BUILD inputs that are individual files rather than
+	// directories; they need exact-path matching so file edits select every VOS consumer.
+	vosToolFiles = []string{
+		"code/scripts/warrant_negctl.py",
+	}
+	vosNegctlImplementationCrates = map[string]bool{
+		"vos-pool-any":        true,
+		"vos-pool-bitmap":     true,
+		"vos-sched-any":       true,
+		"vos-sched-fp-bitmap": true,
+		"vos-sched-rr":        true,
 	}
 	// vosContractSatPaths are what a contract crate's BUILD runs ONLY when its vos.toml says
 	// `sat = "model"` (VOS-040c, VOS31 10.1 and 10.4): the host model-SAT lane,
@@ -1440,6 +1450,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	},
 	vosImplementationRow("vos-sched-fp-bitmap"),
 	vosImplementationRow("vos-pool-any"),
+	vosImplementationRow("vos-pool-bitmap"),
 	vosImplementationRow("vos-sched-any"),
 	vosImplementationRow("vos-sched-rr"),
 	vosImplementationRow("vos-probe-ready"),
@@ -3618,15 +3629,23 @@ func isVosPublishInput(changed string) bool {
 }
 
 // isVosToolInput reports whether a changed path is a source of a tool that a VOS
-// implementation's BUILD runs outside Cargo (VOS-D066): a directory of vosToolPaths
-// (the repository-relative path with a trailing slash, never a lookalike) or one of the
-// two vos_* grammars.
+// implementation's BUILD runs outside Cargo (VOS-D066): a file from vosToolPaths,
+// one of the exact vosToolFiles, or one of the two vos_* grammars.
 //
 //	code/programs/rust/vos-link/src/check.rs   → true
 //	code/packages/rust/vos-manifest-x/src/a.rs → false
 func isVosToolInput(changed string) bool {
 	for _, d := range vosToolPaths {
 		if strings.HasPrefix(changed, d+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func isVosToolFileInput(changed string) bool {
+	for _, file := range vosToolFiles {
+		if changed == file {
 			return true
 		}
 	}
@@ -3641,12 +3660,20 @@ func isVosToolInput(changed string) bool {
 // (VOS02 D-GD3: the document name is exactly the crate name).
 func vosImplementationRow(crate string) repositoryInputConsumer {
 	doc := "code/specs/" + crate + ".warrant"
+	paths := append([]string{doc}, vosToolPaths...)
+	inputs := "its generated document " + doc + " and the VOS tools its BUILD runs outside Cargo (vos-link check-doc, vos-shape-check, the evidence generator, and the capability analyzer)"
+	if vosNegctlImplementationCrates[crate] {
+		paths = append(paths, vosToolFiles...)
+		inputs += " plus the shared warrant_negctl.py sabotage helper"
+	}
 	return repositoryInputConsumer{
 		name:     "rust/" + crate,
 		language: "rust",
-		inputs:   "its generated document " + doc + " and the VOS tools its BUILD runs outside Cargo (vos-link check-doc, vos-shape-check, the evidence generator, the capability analyzer)",
-		matches:  func(changed string) bool { return changed == doc || isVosToolInput(changed) },
-		paths:    append([]string{doc}, vosToolPaths...),
+		inputs:   inputs,
+		matches: func(changed string) bool {
+			return changed == doc || isVosToolInput(changed) || (vosNegctlImplementationCrates[crate] && isVosToolFileInput(changed))
+		},
+		paths: paths,
 	}
 }
 
