@@ -279,12 +279,22 @@ fn validate_and_convert_manifest(val: JsonValue) -> Result<ManifestData, Manifes
                 "capability[{i}].target must not be empty"
             )));
         }
-        if !target
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.' || c == '/' || c == '*')
-        {
+        if !target.chars().all(|c| {
+            c.is_ascii_alphanumeric()
+                || c == '_'
+                || c == '-'
+                || c == '.'
+                || c == '/'
+                || c == '*'
+                || (category == "net" && c == ':')
+        }) {
+            let allowed = if category == "net" {
+                "ASCII letters/digits and '_-./*:'"
+            } else {
+                "ASCII letters/digits and '_-./*'"
+            };
             return Err(ManifestError::Validation(format!(
-                "capability[{i}].target '{target}' contains disallowed characters (only [a-zA-Z0-9_\\-./*] permitted)"
+                "capability[{i}].target '{target}' contains disallowed characters (only {allowed} permitted)"
             )));
         }
         if just.trim().len() < 10 {

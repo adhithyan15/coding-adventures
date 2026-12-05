@@ -17,8 +17,12 @@ We organize tests by category:
 11. graph property -- accessing the underlying DirectedGraph
 """
 
-import pytest
+from __future__ import annotations
 
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from tree import (
     DuplicateNodeError,
     NodeNotFoundError,
@@ -26,6 +30,27 @@ from tree import (
     Tree,
     TreeError,
 )
+
+
+class _ExcInfo:
+    """Captured exception container matching ``pytest.raises(...) as exc_info``."""
+
+    def __init__(self) -> None:
+        self.value: BaseException | None = None
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+) -> Iterator[_ExcInfo]:
+    """Assert that the block raises ``exc_type``."""
+    info = _ExcInfo()
+    try:
+        yield info
+    except exc_type as exc:
+        info.value = exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
 
 
 # =========================================================================
@@ -166,7 +191,7 @@ class TestAddChild:
     def test_add_child_nonexistent_parent_raises(self):
         """Adding a child under a nonexistent parent raises NodeNotFoundError."""
         t = Tree("root")
-        with pytest.raises(NodeNotFoundError) as exc_info:
+        with _raises(NodeNotFoundError) as exc_info:
             t.add_child("nonexistent", "child")
         assert exc_info.value.node == "nonexistent"
 
@@ -174,14 +199,14 @@ class TestAddChild:
         """Adding a node that already exists raises DuplicateNodeError."""
         t = Tree("root")
         t.add_child("root", "child")
-        with pytest.raises(DuplicateNodeError) as exc_info:
+        with _raises(DuplicateNodeError) as exc_info:
             t.add_child("root", "child")
         assert exc_info.value.node == "child"
 
     def test_add_root_as_child_raises(self):
         """Cannot add the root node as a child (it already exists)."""
         t = Tree("root")
-        with pytest.raises(DuplicateNodeError):
+        with _raises(DuplicateNodeError):
             t.add_child("root", "root")
 
     def test_add_child_makes_parent_not_leaf(self):
@@ -200,10 +225,10 @@ class TestAddChild:
     def test_errors_inherit_from_tree_error(self):
         """NodeNotFoundError and DuplicateNodeError inherit from TreeError."""
         t = Tree("root")
-        with pytest.raises(TreeError):
+        with _raises(TreeError):
             t.add_child("nonexistent", "child")
         t.add_child("root", "child")
-        with pytest.raises(TreeError):
+        with _raises(TreeError):
             t.add_child("root", "child")
 
 
@@ -254,13 +279,13 @@ class TestRemoveSubtree:
     def test_remove_root_raises(self):
         """Cannot remove the root node."""
         t = Tree("root")
-        with pytest.raises(RootRemovalError):
+        with _raises(RootRemovalError):
             t.remove_subtree("root")
 
     def test_remove_nonexistent_raises(self):
         """Removing a nonexistent node raises NodeNotFoundError."""
         t = Tree("root")
-        with pytest.raises(NodeNotFoundError):
+        with _raises(NodeNotFoundError):
             t.remove_subtree("nonexistent")
 
     def test_remove_then_readd(self):
@@ -281,7 +306,7 @@ class TestRemoveSubtree:
     def test_root_removal_error_inherits_from_tree_error(self):
         """RootRemovalError inherits from TreeError."""
         t = Tree("root")
-        with pytest.raises(TreeError):
+        with _raises(TreeError):
             t.remove_subtree("root")
 
 
@@ -309,7 +334,7 @@ class TestQueries:
 
     def test_parent_nonexistent_raises(self):
         t = make_sample_tree()
-        with pytest.raises(NodeNotFoundError):
+        with _raises(NodeNotFoundError):
             t.parent("Z")
 
     # --- children ---
@@ -328,7 +353,7 @@ class TestQueries:
 
     def test_children_nonexistent_raises(self):
         t = make_sample_tree()
-        with pytest.raises(NodeNotFoundError):
+        with _raises(NodeNotFoundError):
             t.children("Z")
 
     # --- siblings ---
@@ -351,7 +376,7 @@ class TestQueries:
 
     def test_siblings_nonexistent_raises(self):
         t = make_sample_tree()
-        with pytest.raises(NodeNotFoundError):
+        with _raises(NodeNotFoundError):
             t.siblings("Z")
 
     def test_siblings_multiple(self):
@@ -378,7 +403,7 @@ class TestQueries:
 
     def test_is_leaf_nonexistent_raises(self):
         t = make_sample_tree()
-        with pytest.raises(NodeNotFoundError):
+        with _raises(NodeNotFoundError):
             t.is_leaf("Z")
 
     # --- is_root ---
@@ -393,7 +418,7 @@ class TestQueries:
 
     def test_is_root_nonexistent_raises(self):
         t = make_sample_tree()
-        with pytest.raises(NodeNotFoundError):
+        with _raises(NodeNotFoundError):
             t.is_root("Z")
 
     # --- depth ---
@@ -419,7 +444,7 @@ class TestQueries:
 
     def test_depth_nonexistent_raises(self):
         t = make_sample_tree()
-        with pytest.raises(NodeNotFoundError):
+        with _raises(NodeNotFoundError):
             t.depth("Z")
 
     # --- height ---
@@ -647,7 +672,7 @@ class TestPathTo:
 
     def test_path_to_nonexistent_raises(self):
         t = make_sample_tree()
-        with pytest.raises(NodeNotFoundError):
+        with _raises(NodeNotFoundError):
             t.path_to("Z")
 
     def test_path_length_equals_depth_plus_one(self):
@@ -706,12 +731,12 @@ class TestLCA:
 
     def test_lca_nonexistent_a_raises(self):
         t = make_sample_tree()
-        with pytest.raises(NodeNotFoundError):
+        with _raises(NodeNotFoundError):
             t.lca("Z", "A")
 
     def test_lca_nonexistent_b_raises(self):
         t = make_sample_tree()
-        with pytest.raises(NodeNotFoundError):
+        with _raises(NodeNotFoundError):
             t.lca("A", "Z")
 
     def test_lca_root_with_root(self):
@@ -769,7 +794,7 @@ class TestSubtree:
 
     def test_subtree_nonexistent_raises(self):
         t = make_sample_tree()
-        with pytest.raises(NodeNotFoundError):
+        with _raises(NodeNotFoundError):
             t.subtree("Z")
 
     def test_subtree_is_independent(self):
@@ -815,15 +840,7 @@ class TestToAscii:
     def test_sample_tree_ascii(self):
         """Verify the full ASCII output for the sample tree."""
         t = make_sample_tree()
-        expected = (
-            "A\n"
-            "├── B\n"
-            "│   ├── D\n"
-            "│   │   └── G\n"
-            "│   └── E\n"
-            "└── C\n"
-            "    └── F"
-        )
+        expected = "A\n├── B\n│   ├── D\n│   │   └── G\n│   └── E\n└── C\n    └── F"
         assert t.to_ascii() == expected
 
     def test_deep_chain_ascii(self):
@@ -984,3 +1001,37 @@ class TestGraphProperty:
         # topological_sort is a module-level algorithm, not a method on DirectedGraph.
         topo = topological_sort(t.graph)
         assert topo[0] == "A"
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all tree tests into one deterministic Suite."""
+    suite = Suite()
+    for attr_name, obj in list(globals().items()):
+        if attr_name.startswith("Test") and isinstance(obj, type):
+            for name, member in obj.__dict__.items():
+                if name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[object] = obj, method_name: str = name) -> None:
+                        getattr(cls(), method_name)()
+
+                    suite.add(f"{obj.__name__}.{name}", _wrap(_call))
+        elif attr_name.startswith("test_") and callable(obj):
+            suite.add(attr_name, _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

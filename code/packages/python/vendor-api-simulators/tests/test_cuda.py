@@ -1,7 +1,7 @@
 """Tests for the CUDA runtime simulator."""
 
-import pytest
-from gpu_core import limm, halt
+from _harness import raises
+from gpu_core import halt, limm
 
 from vendor_api_simulators.cuda import (
     CUDARuntime,
@@ -38,13 +38,13 @@ class TestCUDADeviceManagement:
     def test_set_device_invalid(self):
         """set_device() with invalid ID raises ValueError."""
         cuda = CUDARuntime()
-        with pytest.raises(ValueError, match="Invalid device ID"):
+        with raises(ValueError, match="Invalid device ID"):
             cuda.set_device(999)
 
     def test_set_device_negative(self):
         """set_device() with negative ID raises ValueError."""
         cuda = CUDARuntime()
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             cuda.set_device(-1)
 
     def test_get_device_properties(self):
@@ -102,7 +102,7 @@ class TestCUDAMemory:
         cuda = CUDARuntime()
         ptr = cuda.malloc(128)
         cuda.free(ptr)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             cuda.free(ptr)
 
     def test_memcpy_host_to_device(self):
@@ -149,55 +149,55 @@ class TestCUDAMemory:
     def test_memcpy_wrong_types_h2d(self):
         """memcpy HostToDevice with wrong types raises TypeError."""
         cuda = CUDARuntime()
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             cuda.memcpy(bytearray(4), b"\x00" * 4, 4, CUDAMemcpyKind.HostToDevice)
 
     def test_memcpy_wrong_src_h2d(self):
         """memcpy HostToDevice with non-bytes src raises TypeError."""
         cuda = CUDARuntime()
         ptr = cuda.malloc(4)
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             cuda.memcpy(ptr, ptr, 4, CUDAMemcpyKind.HostToDevice)
 
     def test_memcpy_wrong_types_d2h(self):
         """memcpy DeviceToHost with wrong dst type raises TypeError."""
         cuda = CUDARuntime()
         ptr = cuda.malloc(4)
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             cuda.memcpy(ptr, ptr, 4, CUDAMemcpyKind.DeviceToHost)
 
     def test_memcpy_wrong_src_d2h(self):
         """memcpy DeviceToHost with wrong src type raises TypeError."""
         cuda = CUDARuntime()
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             cuda.memcpy(bytearray(4), b"\x00", 4, CUDAMemcpyKind.DeviceToHost)
 
     def test_memcpy_wrong_types_d2d(self):
         """memcpy DeviceToDevice with wrong types raises TypeError."""
         cuda = CUDARuntime()
         ptr = cuda.malloc(4)
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             cuda.memcpy(bytearray(4), ptr, 4, CUDAMemcpyKind.DeviceToDevice)
 
     def test_memcpy_wrong_src_d2d(self):
         """memcpy DeviceToDevice with wrong src type raises TypeError."""
         cuda = CUDARuntime()
         ptr = cuda.malloc(4)
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             cuda.memcpy(ptr, b"\x00", 4, CUDAMemcpyKind.DeviceToDevice)
 
     def test_memcpy_wrong_types_h2h_dst(self):
         """memcpy HostToHost with wrong dst type raises TypeError."""
         cuda = CUDARuntime()
         ptr = cuda.malloc(4)
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             cuda.memcpy(ptr, b"\x00", 4, CUDAMemcpyKind.HostToHost)
 
     def test_memcpy_wrong_types_h2h_src(self):
         """memcpy HostToHost with wrong src type raises TypeError."""
         cuda = CUDARuntime()
         ptr = cuda.malloc(4)
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             cuda.memcpy(bytearray(4), ptr, 4, CUDAMemcpyKind.HostToHost)
 
     def test_memset(self):
@@ -294,7 +294,7 @@ class TestCUDAStreams:
         cuda = CUDARuntime()
         stream = cuda.create_stream()
         cuda.destroy_stream(stream)
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             cuda.destroy_stream(stream)
 
     def test_stream_synchronize(self):
@@ -347,7 +347,7 @@ class TestCUDAEvents:
         """synchronize_event() on unrecorded event raises RuntimeError."""
         cuda = CUDARuntime()
         event = cuda.create_event()
-        with pytest.raises(RuntimeError, match="never recorded"):
+        with raises(RuntimeError, match="never recorded"):
             cuda.synchronize_event(event)
 
     def test_elapsed_time(self):
@@ -367,7 +367,7 @@ class TestCUDAEvents:
         start = cuda.create_event()
         end = cuda.create_event()
         cuda.record_event(end)
-        with pytest.raises(RuntimeError, match="Start event"):
+        with raises(RuntimeError, match="Start event"):
             cuda.elapsed_time(start, end)
 
     def test_elapsed_time_unrecorded_end(self):
@@ -376,5 +376,5 @@ class TestCUDAEvents:
         start = cuda.create_event()
         end = cuda.create_event()
         cuda.record_event(start)
-        with pytest.raises(RuntimeError, match="End event"):
+        with raises(RuntimeError, match="End event"):
             cuda.elapsed_time(start, end)
