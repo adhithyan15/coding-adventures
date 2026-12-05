@@ -1,16 +1,39 @@
 # coding-adventures-test-bootstrap (Lua)
 
-The Lua lane of the Level 2 property-based testing engine
-([VER05](../../../specs/VER05-property-engine.md), spec
-[VER05o](../../../specs/VER05o-lua-pbt-engine.md)). Pure Lua 5.4, zero
-dependencies, no I/O. It passes the shared `pbt-v1` corpus (25 of 25) with exact
-outputs, minimal witnesses and shrink step counts, as the Go, Java, Kotlin, C#, C,
-Python, Ruby, Elixir and Haskell lanes do.
+The Lua 5.4 lane of the testing ladder:
 
-It also carries the Lua lane of the Level 2 coverage-guided fuzz engine
-([VER06](../../../specs/VER06-coverage-guided-fuzz-engine.md), spec
-[VER06p](../../../specs/VER06p-lua-fuzz-engine.md)): `require("coding_adventures.test_bootstrap").Fuzz`.
-It passes the shared `fuzz-v1` corpus (25 of 25) and replays the Go lane's 820 oracle vectors.
+- **Level 0 bootstrap harness** ([TF01](../../../specs/TF01-bootstrap-harness.md), spec [TF01p](../../../specs/TF01p-lua-test-bootstrap.md)): typed TFV v1 AST/parser/encoder, canonical IEEE-754 float64 bit equality (`string.pack(">d", x)` / `string.unpack(">I8", ...)`), arbitrary-precision decimal integers up to 1,000 digits, deterministic SplitMix64 shuffle & sub-seeds, closed 15-ID failure vocabulary, `Harness.Suite`/`Harness.Ctx`/`Harness.run_main` with TAP v14 output, and standalone 85-case `test-bootstrap-v1` self-corpus CLI (`bin/self_corpus_runner.lua`) with `--sabotage always-pass`.
+- **Level 1 matchers** (`Expect.expect`): `to_be`, `to_equal`, `to_strict_equal`, `to_be_close_to`, `to_contain`, `to_have_length`, `to_throw`, and `.is_not`/`.never` negation.
+- **Level 2 property-based testing engine** ([VER05](../../../specs/VER05-property-engine.md), spec [VER05o](../../../specs/VER05o-lua-pbt-engine.md)): `pbt-v1` corpus (25 of 25).
+- **Level 2 coverage-guided fuzz engine** ([VER06](../../../specs/VER06-coverage-guided-fuzz-engine.md), spec [VER06p](../../../specs/VER06p-lua-fuzz-engine.md)): `require("coding_adventures.test_bootstrap").Fuzz`, `fuzz-v1` corpus (25 of 25) and 820 Go oracle vectors.
+
+Pure Lua 5.4, zero third-party runtime dependencies.
+
+## Level 0 & Level 1 Usage (TF01p)
+
+```lua
+local tb = require("coding_adventures.test_bootstrap")
+local Harness, Verdict, Tfv, Expect = tb.Harness, tb.Verdict, tb.Tfv, tb.Expect
+local expect = Expect.expect
+
+-- Level 0 TAP v14 suite
+local suite = Harness.Suite.new()
+suite:add("math/addition", function(ctx)
+  return ctx:deep_equal(Tfv.Value.int(2 + 2), Tfv.Value.int(4))
+end)
+-- os.exit(Harness.run_main(suite))
+
+-- Level 1 assertions
+expect(-0.0).is_not.to_be(0.0)
+expect({ a = 1, b = 2 }).to_equal({ b = 2, a = 1 })
+```
+
+Run the standalone 85-case self-corpus CLI:
+
+```bash
+lua bin/self_corpus_runner.lua
+lua bin/self_corpus_runner.lua --sabotage always-pass
+```
 
 ## Where it sits
 
@@ -159,11 +182,14 @@ property patches the string metatable or library functions, and no user metameth
 
 ```bash
 cd tests && busted . --verbose --pattern=test_
+lua bin/self_corpus_runner.lua
+python3 ../../../scripts/warrant_negctl.py -- lua bin/self_corpus_runner.lua --sabotage always-pass
 ```
 
-The corpus replays read `code/specs/fixtures/pbt-v1/cases.json` and
+The corpus replays read `code/specs/fixtures/test-bootstrap-v1/cases.tfv`,
+`code/specs/fixtures/pbt-v1/cases.json`, and
 `code/specs/fixtures/fuzz-v1/cases.json`, and the vector replay reads Go's
 `code/packages/go/test-bootstrap/fuzz/reference_vectors_test.go`, from the repository root, so the
 build tool treats `lua/test_bootstrap` as a consumer of those inputs.
-Coverage on demand: `busted . --pattern=test_ --coverage` then `luacov`
+Coverage on demand: `busted . --pattern=test_ --coverage --coverage-config-file=../.luacov` then `luacov -c ../.luacov`
 (CI installs no luacov, so there is no gate in `BUILD`).

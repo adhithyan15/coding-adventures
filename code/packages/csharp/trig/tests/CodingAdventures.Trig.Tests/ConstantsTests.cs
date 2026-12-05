@@ -3,9 +3,12 @@
 // the decimal literals the source still writes (PI, the tan and atan
 // thresholds) are checked to parse to the pinned bits.
 
+using CodingAdventures.TestBootstrap.L0;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
+
 namespace CodingAdventures.Trig.Tests;
 
-public sealed class ConstantsTests
+public static class ConstantsTests
 {
     private static ulong Bits(double v) => BitConverter.DoubleToUInt64Bits(v);
 
@@ -15,49 +18,52 @@ public sealed class ConstantsTests
         return Convert.ToUInt64(m.RootElement.GetProperty("constants").GetProperty(name).GetString(), 16);
     }
 
-    [Fact]
-    public void ConstantsMatchTheManifest()
+    internal static void Register(Suite suite)
     {
-        Assert.Equal(FromManifest("PI"), Bits(Trig.PI));
-        Assert.Equal(FromManifest("TWO_PI"), Bits(Trig.TwoPi));
-        Assert.Equal(FromManifest("HALF_PI"), Bits(Trig.HalfPi));
-        Assert.Equal(FromManifest("INV_PIO2"), Bits(Trig.InvPio2));
-        for (var i = 0; i < 5; i++)
+        suite.Add("trig/constants-match-manifest", _ =>
         {
-            Assert.Equal(FromManifest("PIO2_" + (i + 1)), Bits(Trig.Pio2[i]));
-        }
+            Expect(Bits(Trig.PI)).ToBe(FromManifest("PI"));
+            Expect(Bits(Trig.TwoPi)).ToBe(FromManifest("TWO_PI"));
+            Expect(Bits(Trig.HalfPi)).ToBe(FromManifest("HALF_PI"));
+            Expect(Bits(Trig.InvPio2)).ToBe(FromManifest("INV_PIO2"));
+            for (var i = 0; i < 5; i++)
+            {
+                Expect(Bits(Trig.Pio2[i])).ToBe(FromManifest("PIO2_" + (i + 1)));
+            }
 
-        Assert.Equal(FromManifest("MAGIC"), Bits(Trig.Magic));
-        Assert.Equal(FromManifest("LIMIT"), Bits(Trig.Limit));
-        Assert.Equal(FromManifest("TINY"), Bits(Trig.Tiny));
-        for (var n = 1; n <= 9; n++)
+            Expect(Bits(Trig.Magic)).ToBe(FromManifest("MAGIC"));
+            Expect(Bits(Trig.Limit)).ToBe(FromManifest("LIMIT"));
+            Expect(Bits(Trig.Tiny)).ToBe(FromManifest("TINY"));
+            for (var n = 1; n <= 9; n++)
+            {
+                Expect(Bits(Trig.S[n])).ToBe(FromManifest("S" + n));
+            }
+
+            for (var n = 2; n <= 9; n++)
+            {
+                Expect(Bits(Trig.C[n])).ToBe(FromManifest("C" + n));
+            }
+
+            Expect(Bits(Trig.RadPerDeg)).ToBe(FromManifest("RAD_PER_DEG"));
+            Expect(Bits(Trig.DegPerRad)).ToBe(FromManifest("DEG_PER_RAD"));
+            return Verdict.Pass;
+        });
+
+        suite.Add("trig/constants-decimal-literals-pinned-bits", _ =>
         {
-            Assert.Equal(FromManifest("S" + n), Bits(Trig.S[n]));
-        }
+            Expect(Bits(1e-15)).ToBe(0x3CD203AF9EE75616UL);
+            Expect(Bits(1.0e308)).ToBe(0x7FE1CCF385EBC8A0UL);
+            Expect(Bits(1e-17)).ToBe(0x3C670EF54646D497UL);
+            Expect(Bits(1e-300)).ToBe(0x01A56E1FC2F8F359UL);
+            Expect(Bits(7.450580596923828e-9)).ToBe(0x3E40000000000000UL);
+            return Verdict.Pass;
+        });
 
-        for (var n = 2; n <= 9; n++)
+        suite.Add("trig/constants-degree-constants-equal-divisions", _ =>
         {
-            Assert.Equal(FromManifest("C" + n), Bits(Trig.C[n]));
-        }
-
-        Assert.Equal(FromManifest("RAD_PER_DEG"), Bits(Trig.RadPerDeg));
-        Assert.Equal(FromManifest("DEG_PER_RAD"), Bits(Trig.DegPerRad));
-    }
-
-    [Fact]
-    public void DecimalLiteralsHaveThePinnedBits()
-    {
-        Assert.Equal(0x3CD203AF9EE75616UL, Bits(1e-15));
-        Assert.Equal(0x7FE1CCF385EBC8A0UL, Bits(1.0e308));
-        Assert.Equal(0x3C670EF54646D497UL, Bits(1e-17));
-        Assert.Equal(0x01A56E1FC2F8F359UL, Bits(1e-300));
-        Assert.Equal(0x3E40000000000000UL, Bits(7.450580596923828e-9));
-    }
-
-    [Fact]
-    public void DegreeConstantsEqualTheDivisions()
-    {
-        Assert.Equal(Trig.PI / 180.0, Trig.RadPerDeg);
-        Assert.Equal(180.0 / Trig.PI, Trig.DegPerRad);
+            Expect(Trig.RadPerDeg).ToBe(Trig.PI / 180.0);
+            Expect(Trig.DegPerRad).ToBe(180.0 / Trig.PI);
+            return Verdict.Pass;
+        });
     }
 }

@@ -1,11 +1,44 @@
+using System;
+using System.IO;
+using System.Text;
+using CodingAdventures.TestBootstrap.L0;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
+
 namespace CodingAdventures.SingleLayerNetwork.Tests;
 
-using Xunit;
-
-public sealed class SingleLayerNetworkTests
+public static class SingleLayerNetworkTests
 {
-    [Fact]
-    public void OneEpochExposesMatrixGradients()
+    public static int Main(string[] args)
+    {
+        try
+        {
+            Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        }
+        catch (IOException)
+        {
+        }
+
+        Suite suite = new();
+        Register(suite, "one-epoch-exposes-matrix-gradients", OneEpochExposesMatrixGradients);
+        Register(suite, "fit-learns-m-inputs-to-n-outputs", FitLearnsMInputsToNOutputs);
+        return RunMain.Run(suite, args);
+    }
+
+    private static void Register(Suite suite, string id, Action body) =>
+        suite.Add(id, _ =>
+        {
+            try
+            {
+                body();
+                return Verdict.Pass;
+            }
+            catch (AssertionFailedException ex)
+            {
+                return Verdict.Fail(ex.FailureId, ex.Message);
+            }
+        });
+
+    private static void OneEpochExposesMatrixGradients()
     {
         var step = SingleLayerNetwork.TrainOneEpochWithMatrices(
             [[1.0, 2.0]],
@@ -15,15 +48,14 @@ public sealed class SingleLayerNetworkTests
             0.1
         );
 
-        Assert.Equal([[0.0, 0.0]], step.Predictions);
-        Assert.Equal([[-3.0, -5.0]], step.Errors);
-        Assert.Equal([[-3.0, -5.0], [-6.0, -10.0]], step.WeightGradients);
-        Assert.Equal(0.3, step.NextWeights[0][0], 6);
-        Assert.Equal(1.0, step.NextWeights[1][1], 6);
+        Expect(step.Predictions).ToEqual(new[] { new[] { 0.0, 0.0 } });
+        Expect(step.Errors).ToEqual(new[] { new[] { -3.0, -5.0 } });
+        Expect(step.WeightGradients).ToEqual(new[] { new[] { -3.0, -5.0 }, new[] { -6.0, -10.0 } });
+        Expect(step.NextWeights[0][0]).ToBeCloseTo(0.3, 6);
+        Expect(step.NextWeights[1][1]).ToBeCloseTo(1.0, 6);
     }
 
-    [Fact]
-    public void FitLearnsMInputsToNOutputs()
+    private static void FitLearnsMInputsToNOutputs()
     {
         var model = new SingleLayerNetwork(3, 2);
         var history = model.Fit(
@@ -32,7 +64,7 @@ public sealed class SingleLayerNetworkTests
             0.05,
             500
         );
-        Assert.True(history[^1].Loss < history[0].Loss);
-        Assert.Equal(2, model.Predict([[1.0, 1.0, 1.0]])[0].Length);
+        Expect(history[^1].Loss).ToBeLessThan(history[0].Loss);
+        Expect(model.Predict([[1.0, 1.0, 1.0]])[0]).ToHaveLength(2);
     }
 }

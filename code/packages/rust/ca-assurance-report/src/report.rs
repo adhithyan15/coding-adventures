@@ -926,18 +926,17 @@ impl AssuranceReport {
                                 ReportError::Validation(format!("model lemma missing '{key}'"))
                             })
                     };
-                    let count = |key: &str| {
-                        let value = row.get(key).ok_or_else(|| {
-                            ReportError::Validation(format!("model lemma missing '{key}'"))
-                        })?;
-                        report_count(Some(value), &format!("model lemma.{key}"))
-                    };
+                    let cases = required_report_count(row.get("cases"), "model_lemmas.cases")?;
+                    let discarded =
+                        required_report_count(row.get("discarded"), "model_lemmas.discarded")?;
+                    let admitted =
+                        required_report_count(row.get("admitted"), "model_lemmas.admitted")?;
                     Ok(ModelLemmaEvidence {
                         id: text("id")?,
                         name: text("name")?,
-                        cases: count("cases")?,
-                        discarded: count("discarded")?,
-                        admitted: count("admitted")?,
+                        cases,
+                        discarded,
+                        admitted,
                         verdict: text("verdict")?,
                     })
                 })
@@ -1190,6 +1189,14 @@ fn report_count(value: Option<&JsonValue>, what: &str) -> Result<u64, ReportErro
             ))
         })?;
     Ok(count)
+}
+
+/// Decode a required model-lemma count without the legacy zero default.
+fn required_report_count(value: Option<&JsonValue>, what: &str) -> Result<u64, ReportError> {
+    let value = value.ok_or_else(|| {
+        ReportError::Validation(format!("{what} is required and must be an exact count"))
+    })?;
+    report_count(Some(value), what)
 }
 
 fn strings(items: &[String]) -> JsonValue {

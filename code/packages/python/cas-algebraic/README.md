@@ -101,13 +101,5 @@ uv pip install -e ../symbolic-ir -e ../cas-factor -e ".[dev]"
 ## Running tests
 
 ```bash
-python -m pytest tests/ -v
-```
-
-## Coverage
-
-Target: 80%+ line coverage.  Run with:
-
-```bash
-python -m pytest --cov=cas_algebraic --cov-report=term-missing
+PYTHONPATH="src:../test-bootstrap/src:../symbolic-ir/src:../cas-factor/src" python3 tests/test_algebraic.py
 ```

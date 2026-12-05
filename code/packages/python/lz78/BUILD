@@ -1,5 +1,2 @@
-uv venv .venv --quiet --no-project --clear
-uv pip install --python .venv -e ../trie --quiet
-uv pip install --python .venv -e . --quiet
-uv pip install --python .venv pytest pytest-cov ruff mypy --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/test-bootstrap,python/trie
+PYTHONPATH="src:../test-bootstrap/src:../trie/src" python3 tests/run_tests.py

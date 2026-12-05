@@ -7,7 +7,7 @@ fully fold to a number.
 
 from __future__ import annotations
 
-import pytest
+from _harness import fixture, raises
 from symbolic_ir import (
     ADD,
     ASSIGN,
@@ -32,7 +32,7 @@ from symbolic_ir import (
 from symbolic_vm import VM, StrictBackend
 
 
-@pytest.fixture
+@fixture
 def vm() -> VM:
     return VM(StrictBackend())
 
@@ -85,7 +85,7 @@ def test_div_stays_exact(vm: VM) -> None:
 
 
 def test_div_by_zero_raises(vm: VM) -> None:
-    with pytest.raises(ZeroDivisionError):
+    with raises(ZeroDivisionError):
         vm.eval(IRApply(DIV, (IRInteger(1), IRInteger(0))))
 
 
@@ -116,17 +116,17 @@ def test_nested_arithmetic(vm: VM) -> None:
 
 
 def test_unresolved_symbol_raises(vm: VM) -> None:
-    with pytest.raises(NameError, match="undefined symbol: 'x'"):
+    with raises(NameError, match="undefined symbol: 'x'"):
         vm.eval(IRSymbol("x"))
 
 
 def test_unknown_head_raises(vm: VM) -> None:
-    with pytest.raises(NameError, match="no handler for head"):
+    with raises(NameError, match="no handler for head"):
         vm.eval(IRApply(IRSymbol("zaphod"), (IRInteger(1),)))
 
 
 def test_add_with_symbol_raises(vm: VM) -> None:
-    with pytest.raises(NameError):
+    with raises(NameError):
         vm.eval(IRApply(ADD, (IRSymbol("x"), IRInteger(1))))
 
 
@@ -200,7 +200,7 @@ def test_user_function_arity_mismatch(vm: VM) -> None:
         ),
     )
     vm.eval(defn)
-    with pytest.raises(TypeError, match="arity mismatch"):
+    with raises(TypeError, match="arity mismatch"):
         vm.eval(IRApply(IRSymbol("square"), (IRInteger(1), IRInteger(2))))
 
 

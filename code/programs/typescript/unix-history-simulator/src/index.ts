@@ -8,6 +8,7 @@ import { Core, simpleConfig, type CoreConfig } from "@coding-adventures/core";
 import { RiscVCoreAdapter } from "@coding-adventures/riscv-core-adapter";
 import d05Input from "../../../../specs/fixtures/go-riscv-d05-v1/input.json";
 import topologyInput from "../../../../specs/fixtures/rv32i-topology-v1/input.json";
+import profilesFixture from "../../../../specs/fixtures/os-architecture-v1/profiles.json";
 
 const session = new Session();
 const form = document.querySelector<HTMLFormElement>("#command-form")!;
@@ -32,6 +33,7 @@ const profileEvents = document.querySelector<HTMLOListElement>("#profile-events"
 const profileEmpty = document.querySelector<HTMLElement>("#profile-empty")!;
 const profileStatus = document.querySelector<HTMLElement>("#profile-status")!;
 let profileMachine = new Machine(createProfile(profileSelect.value as ProfileChoice));
+let profilePlaybackLimit: number | null = null;
 
 const boardSelect = document.querySelector<HTMLSelectElement>("#cpu-board")!;
 const cpuMap = document.querySelector<HTMLElement>("#cpu-map")!;
@@ -240,11 +242,17 @@ function renderProfile() {
   profileState.textContent = JSON.stringify(snapshot.state, null, 2);
   profileEvents.replaceChildren(...profileMachine.events.map(event => {
     const item = document.createElement("li");
+    item.dataset.event = JSON.stringify(event);
     item.textContent = `${event.tick} · ${event.kind} · ${JSON.stringify(event.data)}`;
     return item;
   }));
   profileEmpty.hidden = profileMachine.events.length > 0;
-  profileStatus.textContent = `Tick ${snapshot.tick} · ${snapshot.pending.length} pending`;
+  const playbackComplete = profilePlaybackLimit !== null && snapshot.tick >= profilePlaybackLimit;
+  profileStatus.textContent = playbackComplete
+    ? `Fixture complete · tick ${snapshot.tick}`
+    : `Tick ${snapshot.tick} · ${snapshot.pending.length} pending`;
+  document.querySelector<HTMLButtonElement>("#profile-step")!.disabled = playbackComplete;
+  document.querySelector<HTMLButtonElement>("#profile-run")!.disabled = playbackComplete;
   profileDescription.textContent = profileSelect.value === "scheduler"
     ? "Queue tasks and capability-checked messages, then advance policy transitions."
     : "Queue two batch jobs, then advance policy transitions.";
@@ -431,22 +439,41 @@ document.querySelector("#reset")!.addEventListener("click", () => {
 });
 
 document.querySelector<HTMLButtonElement>("#profile-queue")!.addEventListener("click", () => {
+  if (profilePlaybackLimit !== null) {
+    profileMachine = new Machine(createProfile(profileSelect.value as ProfileChoice));
+  }
+  profilePlaybackLimit = null;
   sampleStimuli(profileSelect.value as ProfileChoice).forEach(stimulus => profileMachine.inject(stimulus));
   renderProfile();
 });
 document.querySelector<HTMLButtonElement>("#profile-step")!.addEventListener("click", () => {
+  if (profilePlaybackLimit !== null && profileMachine.tick >= profilePlaybackLimit) return;
   profileMachine.step();
   renderProfile();
 });
 document.querySelector<HTMLButtonElement>("#profile-run")!.addEventListener("click", () => {
-  profileMachine.run(8);
+  const remaining = profilePlaybackLimit === null ? 8 : Math.max(0, profilePlaybackLimit - profileMachine.tick);
+  profileMachine.run(remaining);
+  renderProfile();
+});
+document.querySelector<HTMLButtonElement>("#profile-load-fixture")!.addEventListener("click", () => {
+  const profileId = profileSelect.value === "scheduler"
+    ? "synthetic-protected-message-scheduler-v1"
+    : "synthetic-batch-monitor-v1";
+  const fixtureCase = profilesFixture.cases.find(testCase => testCase.profile === profileId);
+  if (!fixtureCase) throw new Error(`canonical profile fixture is missing ${profileId}`);
+  profileMachine = new Machine(createProfile(profileSelect.value as ProfileChoice));
+  fixtureCase.stimuli.forEach(stimulus => profileMachine.inject(stimulus as Stimulus));
+  profilePlaybackLimit = fixtureCase.budgets.reduce((total, budget) => total + budget, 0);
   renderProfile();
 });
 document.querySelector<HTMLButtonElement>("#profile-reset")!.addEventListener("click", () => {
+  profilePlaybackLimit = null;
   profileMachine = new Machine(createProfile(profileSelect.value as ProfileChoice));
   renderProfile();
 });
 profileSelect.addEventListener("change", () => {
+  profilePlaybackLimit = null;
   profileMachine = new Machine(createProfile(profileSelect.value as ProfileChoice));
   renderProfile();
 });

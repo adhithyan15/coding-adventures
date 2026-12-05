@@ -1,4 +1,4 @@
-# Windows build: tools\run-tests.ps1 builds the Rust extension, then REQUIRES luasocket (the
-# end-to-end suite pending()-skips itself without it) after making `link` MSVC's linker, and
-# runs the same busted command as the Unix BUILD.
+REM # build-tool: deps=lua/test_bootstrap
+REM Windows build: tools\run-tests.ps1 builds the Rust extension, then REQUIRES luasocket
+REM after making `link` MSVC's linker, and runs the same test_bootstrap suites as BUILD.
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\run-tests.ps1

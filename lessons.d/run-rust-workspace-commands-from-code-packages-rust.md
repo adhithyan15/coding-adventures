@@ -1,3 +1,7 @@
+---
+category: Rust
+---
+
 # Run Rust workspace commands from code packages rust
 
 The repository root has no `Cargo.toml`. Package-scoped commands such as

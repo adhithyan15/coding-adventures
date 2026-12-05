@@ -88,9 +88,9 @@ def test_drop_table():
     conn.execute("CREATE TABLE t (x INTEGER)")
     conn.execute("DROP TABLE t")
     # Second drop without IF EXISTS should fail.
-    import pytest
+    from _harness import raises
 
-    with pytest.raises(mini_sqlite.OperationalError):
+    with raises(mini_sqlite.OperationalError):
         conn.execute("DROP TABLE t")
     # With IF EXISTS it's fine.
     conn.execute("DROP TABLE IF EXISTS t")

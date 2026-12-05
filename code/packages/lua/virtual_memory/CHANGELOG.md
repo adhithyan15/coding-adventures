@@ -1,5 +1,9 @@
 # Changelog — coding-adventures-virtual-memory
 
+## Unreleased
+
+- Migrate tests off external `busted` onto `coding_adventures.test_bootstrap` (`Harness.Suite`, `Expect.expect`, TAP v14), updating `BUILD`, `BUILD_windows`, and `README.md`.
+
 ## 0.1.0 — 2026-03-31
 
 ### Added

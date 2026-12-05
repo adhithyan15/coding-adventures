@@ -1,7 +1,8 @@
 """Tests for tf.keras.metrics — performance measurement."""
 
-import pytest
 from ml_framework_core import Tensor
+
+from _harness import raises
 from ml_framework_tf.keras.metrics import (
     Accuracy,
     BinaryAccuracy,
@@ -103,7 +104,7 @@ class TestCategoricalAccuracy:
 
     def test_invalid_dims(self):
         acc = CategoricalAccuracy()
-        with pytest.raises(ValueError, match="2-D"):
+        with raises(ValueError, match="2-D"):
             acc.update_state(
                 Tensor.from_list([1.0]),
                 Tensor.from_list([0.5]),
@@ -160,21 +161,21 @@ class TestMetricBase:
         from ml_framework_tf.keras.metrics import Metric
 
         m = Metric()
-        with pytest.raises(NotImplementedError):
+        with raises(NotImplementedError):
             m.update_state(Tensor.from_list([1.0]), Tensor.from_list([1.0]))
 
     def test_abstract_result(self):
         from ml_framework_tf.keras.metrics import Metric
 
         m = Metric()
-        with pytest.raises(NotImplementedError):
+        with raises(NotImplementedError):
             m.result()
 
     def test_abstract_reset_state(self):
         from ml_framework_tf.keras.metrics import Metric
 
         m = Metric()
-        with pytest.raises(NotImplementedError):
+        with raises(NotImplementedError):
             m.reset_state()
 
 
@@ -210,7 +211,7 @@ class TestMetricGet:
         assert get(m) is m
 
     def test_unknown(self):
-        with pytest.raises(ValueError, match="Unknown metric"):
+        with raises(ValueError, match="Unknown metric"):
             get("nonexistent")
 
     def test_all_keys(self):

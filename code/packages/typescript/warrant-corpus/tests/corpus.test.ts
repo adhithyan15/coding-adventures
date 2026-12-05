@@ -1,9 +1,9 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { LIMITS, listControlRows, loadCorpus } from "../src/corpus.ts";
 import { CorpusError } from "../src/errors.ts";
-import { CORPUS_DIR, REPO_ROOT, SPEC_PATH, copyCorpus, miniCorpus, realCorpus, tempDir } from "./helpers.ts";
+import { CORPUS_DIR, REPO_ROOT, SPEC_PATH, copyCorpus, expectMatch, expectThrows, miniCorpus, realCorpus, tempDir } from "./helpers.ts";
 
 type Doc = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -14,7 +14,7 @@ function rejects(code: string | null, tamper: { corpus?: (d: Doc) => void; tfv?:
   try {
     loadCorpus(root, corpusDir);
   } catch (error) {
-    expect(error).toBeInstanceOf(CorpusError);
+    expect(error instanceof CorpusError).toBe(true);
     if (code !== null) expect((error as CorpusError).code).toBe(code);
     return;
   }
@@ -29,8 +29,8 @@ describe("the real corpus", () => {
     expect(corpus.errors.get("SelectError")).toEqual(["CT_SELECT_LENGTH_MISMATCH"]);
     expect(corpus.ops.get("eq_fixed")?.widthParams).toEqual(["N"]);
     expect(corpus.ops.get("select_bytes")?.fresh).toBe(true);
-    expect(corpus.corpusSha256).toMatch(/^[0-9a-f]{64}$/);
-    expect(corpus.casesSha256).toMatch(/^[0-9a-f]{64}$/);
+    expectMatch(corpus.corpusSha256, /^[0-9a-f]{64}$/);
+    expectMatch(corpus.casesSha256, /^[0-9a-f]{64}$/);
     expect(REPO_ROOT.length).toBeGreaterThan(0);
   });
 
@@ -43,9 +43,9 @@ describe("the real corpus", () => {
   it("refuses a controls field that is not a list of objects", () => {
     const dir = tempDir();
     writeFileSync(join(dir, "corpus.json"), '{"controls": 3}');
-    expect(() => listControlRows(dir)).toThrow(CorpusError);
+    expectThrows(() => listControlRows(dir), CorpusError);
     writeFileSync(join(dir, "corpus.json"), '{"controls": [3]}');
-    expect(() => listControlRows(dir)).toThrow(CorpusError);
+    expectThrows(() => listControlRows(dir), CorpusError);
   });
 
   it("loads an untouched copy", () => {
@@ -75,7 +75,7 @@ describe("tampered input files", () => {
     const { root, corpusDir } = copyCorpus();
     for (const bytes of [Buffer.from("{"), Buffer.from('{"a": 1, "a": 2}'), Buffer.from("NaN"), Buffer.from([0xff])]) {
       writeFileSync(join(corpusDir, "corpus.json"), bytes);
-      expect(() => loadCorpus(root, corpusDir)).toThrow(CorpusError);
+      expectThrows(() => loadCorpus(root, corpusDir), CorpusError);
     }
   });
 
@@ -246,7 +246,7 @@ describe("cases.tfv must agree with the examples", () => {
   it("refuses a non-UTF-8 cases file", () => {
     const { root, corpusDir } = copyCorpus();
     writeFileSync(join(corpusDir, "cases.tfv"), Buffer.from([0x74, 0xff]));
-    expect(() => loadCorpus(root, corpusDir)).toThrow(CorpusError);
+    expectThrows(() => loadCorpus(root, corpusDir), CorpusError);
   });
 });
 

@@ -2,7 +2,7 @@
  * Tests for BJT transistors (NPN and PNP).
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { NPN, PNP } from "../src/bjt.js";
 import { BJTRegion } from "../src/types.js";
 

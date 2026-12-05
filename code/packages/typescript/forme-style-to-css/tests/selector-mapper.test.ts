@@ -3,7 +3,7 @@
  * documented CSS form per FM04 §9.2.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { selectorToCss } from "../src/index.js";
 import { sel } from "@coding-adventures/forme-style-ir";
 

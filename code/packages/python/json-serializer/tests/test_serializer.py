@@ -23,8 +23,21 @@ sections:
 from __future__ import annotations
 
 import math
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
 
-import pytest
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
+from json_value import (
+    JsonArray,
+    JsonBool,
+    JsonNull,
+    JsonNumber,
+    JsonObject,
+    JsonString,
+    from_native,
+)
 
 # ---------------------------------------------------------------------------
 # Import the types we're testing
@@ -37,16 +50,6 @@ from json_serializer import (
     stringify,
     stringify_pretty,
 )
-from json_value import (
-    JsonArray,
-    JsonBool,
-    JsonNull,
-    JsonNumber,
-    JsonObject,
-    JsonString,
-    from_native,
-)
-
 
 # =========================================================================
 # Section 1: serialize() — compact mode (spec tests 45-63)
@@ -161,13 +164,13 @@ class TestSerializeCompact:
     # --- Test 62: Infinity raises error ---
     # JSON has no representation for Infinity.
     def test_serialize_infinity_error(self) -> None:
-        with pytest.raises(JsonSerializerError, match="Infinity"):
+        with _raises(JsonSerializerError, match="Infinity"):
             serialize(JsonNumber(value=float("inf")))
 
     # --- Test 63: NaN raises error ---
     # JSON has no representation for NaN.
     def test_serialize_nan_error(self) -> None:
-        with pytest.raises(JsonSerializerError, match="NaN"):
+        with _raises(JsonSerializerError, match="NaN"):
             serialize(JsonNumber(value=float("nan")))
 
 
@@ -434,7 +437,7 @@ class TestEdgeCases:
 
     # Negative infinity
     def test_negative_infinity_error(self) -> None:
-        with pytest.raises(JsonSerializerError, match="Infinity"):
+        with _raises(JsonSerializerError, match="Infinity"):
             serialize(JsonNumber(value=float("-inf")))
 
     # Empty string
@@ -641,3 +644,51 @@ class TestEdgeCases:
         assert '"active":true' in result
         assert '"deprecated":false' in result
         assert '"metadata":null' in result
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all JSON serializer tests into a deterministic Suite."""
+    suite = Suite()
+    for attr_name, obj in list(globals().items()):
+        if attr_name.startswith("Test") and isinstance(obj, type):
+            for name, member in obj.__dict__.items():
+                if name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, method_name: str = name) -> None:
+                        getattr(cls(), method_name)()
+
+                    suite.add(f"{obj.__name__}.{name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

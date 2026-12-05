@@ -7,3 +7,5 @@
   node arena that avoids recursive ownership for deeply nested documents.
 - Replay the portable historical-Web vectors and document the XML and WHATWG
   comparison.
+- Add the bounded HTML 2.0 P/H1 text profile in Rust, sharing HWEB06 vectors
+  and the existing flat node arena.

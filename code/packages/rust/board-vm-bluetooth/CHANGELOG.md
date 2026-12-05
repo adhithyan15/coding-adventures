@@ -1,0 +1,34 @@
+# Changelog
+
+## Unreleased
+
+- Bound queued CoreBluetooth notifications to 4,096 bytes per item, 4,096
+  queued bytes, and 4,096 items per link. Notifications from an unselected
+  peripheral or characteristic are ignored, and admission limits are checked
+  before notification bytes are copied. Overflow becomes a terminal link
+  error ahead of buffered data.
+- Validate the package with 57 Linux debug tests, 57 Linux release tests, and
+  Apple-target all-target compile checks for both architectures. Linux
+  production coverage is 659/784 lines (84.06%); the macOS-only callback code
+  is outside that denominator and still needs actual no-radio execution on a
+  Mac CI host. Queue limits apply to the Rust queue, not CoreBluetooth's
+  operating-system buffers or physical radio behavior.
+- Require `MacosCoreBluetoothRuntimeBleConnector` to be opened and used on the
+  process main thread. Keep callback state alive through a counted `Rc`
+  registration, use short checked borrows across run-loop dispatch, and send
+  Objective-C `void` selectors with target-correct ABI signatures. Keep a
+  callback-local Objective-C retain while foreign calls can reenter, and
+  revalidate the selected link before updating state after those calls. The
+  no-radio test binary now covers worker-thread selector rejection, actual
+  main-run-loop dispatch during the owner wait, stale identity changes during
+  byte/error getters, refusal-path ownership, and every void dispatch wrapper.
+  It also checks that nested link teardown leaves the delegate alive only until
+  the callback returns. The Mac runtime suite has not yet executed in this
+  environment; Apple-target checks and Linux tests do not substitute for that
+  run. Miri has not been run; provisioning the reviewed nightly is pending.
+- Make native test observers scope-owned so early exits cannot leave weak-slot
+  registrations or callback TLS pointing to stack state. The wrapper probe
+  records selector identity as well as arguments, teardown checks registration
+  clearing before dispatch, and reentrant byte replacement must release its
+  pending queue credit for the next valid notification. Missing-characteristic
+  errors are latched before releasing retained objects that can reenter.

@@ -5,6 +5,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- Migrated unit and security regression suites (`LZ77Test`, `HostileHeadersTest`) from JUnit 5 to zero-dependency `java/test-bootstrap` (`Suite`, `L0Runner`, `Expect`) emitting TAP v14 output and wired `java/test-bootstrap` in `BUILD`, `BUILD_windows`, and `settings.gradle.kts`.
+
 ### Security
 
 - CWE-789/CWE-400: decode copied the whole output (out.toByteArray()) for every back-referenced byte, making decode quadratic in output size (a few MB of 'A' took minutes); it now uses a growable array. deserialiseTokens reads the header count as unsigned (a count >= 2^31 went negative and made new ArrayList<>(negative) throw) before capping it to the payload. Invalid offsets (0 or beyond the output) still throw IllegalArgumentException.

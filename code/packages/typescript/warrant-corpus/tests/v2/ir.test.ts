@@ -5,7 +5,8 @@
  * around them: the three tiers of [D64], the overflow class of R71, the pure
  * trace of section 4.4, and every refusal a hostile corpus could provoke.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
+import { expectMatch, expectMatchObject, expectUnreachable } from "./support.ts";
 import { KitError } from "../../src/v2/errors.ts";
 import { type Param, Program, type ProgramInput, readOp } from "../../src/v2/ir.ts";
 import { type Ty, parseType, showType } from "../../src/v2/types.ts";
@@ -55,8 +56,8 @@ describe("literals, variables and operators", () => {
   it("types each literal form and refuses malformed ones (R73)", () => {
     expect(evaluate(["lit", true]).value).toBe(true);
     expect(evaluate(BYTES("0a0b")).value).toEqual(Uint8Array.of(10, 11));
-    expect(evaluate(["lit", { type: "Int", value: "-3" }])).toMatchObject({ value: -3n, type: "Int" });
-    expect(evaluate(["lit", { type: "I16", value: "-300" }])).toMatchObject({ value: -300, type: "I16" });
+    expectMatchObject(evaluate(["lit", { type: "Int", value: "-3" }]), { value: -3n, type: "Int" });
+    expectMatchObject(evaluate(["lit", { type: "I16", value: "-300" }]), { value: -300, type: "I16" });
     for (const bad of [
       ["lit"], ["lit", 1], ["lit", "x"], ["lit", []], ["lit", { type: "Bool", value: true }], ["lit", { type: "Bytes<2>", value: "0a0b" }],
       ["lit", { type: "Bytes", value: "0A" }], ["lit", { type: "Bytes", value: 5 }], ["lit", { type: "Bytes", value: "00".repeat(4097) }],
@@ -65,7 +66,7 @@ describe("literals, variables and operators", () => {
       ["lit", { type: "Result<U8,E>", value: "1" }], ["lit", { type: "U8" }], ["lit", { value: "1" }], ["lit", { type: 5, value: "1" }],
       ["lit", { type: "Option<U8>", value: "1" }],
     ]) {
-      expect(outcome(() => evaluate(bad)), JSON.stringify(bad)).toMatch(/ill-typed|level-missing/);
+      expectMatch(outcome(() => evaluate(bad)), /ill-typed|level-missing/);
     }
   });
 
@@ -75,7 +76,7 @@ describe("literals, variables and operators", () => {
       ["add", 1], ["eq", 1], ["if", 1, 2], ["concat", 1], ["take", 1], ["model_call"], ["model_call", "m"], ["subject_op"], ["subject_op", "x"],
       ["and", 1], ["neg"], ["lt", 1],
     ]) {
-      expect(outcome(() => evaluate(bad)), JSON.stringify(bad)).toMatch(/ill-typed|model-order/);
+      expectMatch(outcome(() => evaluate(bad)), /ill-typed|model-order/);
     }
   });
 
@@ -85,8 +86,8 @@ describe("literals, variables and operators", () => {
     expect(evaluate(["sub", ["var", "b"], ["var", "a"]], vars).value).toBe(156);
     expect(evaluate(["mul", ["var", "a"], ["var", "b"]], vars).value).toBe(32);
     expect(evaluate(["neg", ["var", "s"]], vars).value).toBe(-128);
-    expect(evaluate(["neg", ["var", "n"]], vars)).toMatchObject({ value: -5n, type: "Int" });
-    expect(evaluate(["len", ["var", "bs"]], vars)).toMatchObject({ value: 3n, type: "Nat" });
+    expectMatchObject(evaluate(["neg", ["var", "n"]], vars), { value: -5n, type: "Int" });
+    expectMatchObject(evaluate(["len", ["var", "bs"]], vars), { value: 3n, type: "Nat" });
     expect(evaluate(["concat", ["var", "bs"], BYTES("ff")], vars).value).toEqual(Uint8Array.of(1, 2, 3, 255));
     expect(evaluate(["take", ["var", "bs"], ["var", "n"]], vars).value).toEqual(Uint8Array.of(1, 2, 3));
     expect(evaluate(["drop", ["var", "bs"], NAT(1)], vars).value).toEqual(Uint8Array.of(2, 3));
@@ -104,10 +105,10 @@ describe("literals, variables and operators", () => {
     const lit = (type: string, value: string): Json => ["lit", { type, value }];
     for (const [type, max, min] of [["U8", "255", "0"], ["U16", "65535", "0"], ["U32", "4294967295", "0"], ["U64", BIG, "0"], ["I8", "127", "-128"], ["I16", "32767", "-32768"], ["I32", "2147483647", "-2147483648"], ["I64", "9223372036854775807", "-9223372036854775808"]] as const) {
       const wrapped = evaluate(["add", lit(type, max), lit(type, "1")]).value;
-      expect(String(wrapped), `${type} max+1`).toBe(min);
-      expect(String(evaluate(["sub", lit(type, min), lit(type, "1")]).value), `${type} min-1`).toBe(max);
-      expect(String(evaluate(["mul", lit(type, max), lit(type, max)]).value), `${type} max*max`).toBe(type.startsWith("U") ? "1" : "1");
-      expect(String(evaluate(["neg", lit(type, min)]).value), `${type} -min`).toBe(type.startsWith("U") ? (min === "0" ? "0" : "") : min);
+      expect(String(wrapped)).toBe(min);
+      expect(String(evaluate(["sub", lit(type, min), lit(type, "1")]).value)).toBe(max);
+      expect(String(evaluate(["mul", lit(type, max), lit(type, max)]).value)).toBe(type.startsWith("U") ? "1" : "1");
+      expect(String(evaluate(["neg", lit(type, min)]).value)).toBe(type.startsWith("U") ? (min === "0" ? "0" : "") : min);
     }
     for (const bad of [
       ["add", U8(1), NAT(1)], ["add", ["lit", true], ["lit", true]], ["add", U8(1), ["lit", { type: "U16", value: "1" }]], ["neg", ["lit", true]],
@@ -115,7 +116,7 @@ describe("literals, variables and operators", () => {
       ["not", U8(1)], ["and", ["lit", true], U8(1)], ["if", U8(1), U8(1), U8(2)], ["if", ["lit", true], U8(1), ["lit", true]], ["len", U8(1)], ["concat", U8(1), BYTES("00")],
       ["take", BYTES("00"), U8(1)], ["drop", BYTES("00"), ["lit", true]], ["take", U8(1), NAT(1)], ["is_err", U8(1)],
     ]) {
-      expect(outcome(() => evaluate(bad)), JSON.stringify(bad)).toBe("ill-typed");
+      expect(outcome(() => evaluate(bad))).toBe("ill-typed");
     }
   });
 
@@ -145,8 +146,8 @@ describe("literals, variables and operators", () => {
 describe("results, errors and widths", () => {
   it("unifies bare ok and err with a Result and keeps nominal error cases", () => {
     const r: [string, string, Value][] = [["r", "Result<U8,E>", { ok: 4 }]];
-    expect(evaluate(["if", ["lit", true], ["err", "BAD"], ["var", "r"]], r)).toMatchObject({ type: "Result<U8,E>", value: { err: "BAD" } });
-    expect(evaluate(["if", ["lit", true], ["ok", U8(1)], ["var", "r"]], r)).toMatchObject({ type: "Result<U8,E>", value: { ok: 1 } });
+    expectMatchObject(evaluate(["if", ["lit", true], ["err", "BAD"], ["var", "r"]], r), { type: "Result<U8,E>", value: { err: "BAD" } });
+    expectMatchObject(evaluate(["if", ["lit", true], ["ok", U8(1)], ["var", "r"]], r), { type: "Result<U8,E>", value: { ok: 1 } });
     expect(evaluate(["eq", ["var", "r"], ["ok", U8(4)]], r).value).toBe(true);
     expect(evaluate(["eq", ["err", "BAD"], ["err", "BAD"]]).value).toBe(true);
     // WORSE is declared by both E and F: a bare err of it is ambiguous until context fixes the type
@@ -162,7 +163,7 @@ describe("results, errors and widths", () => {
     const p = program({ ops });
     p.state.subject = () => true;
     const vars: [string, string, Value][] = [["a", "Bytes<2>", Uint8Array.of(1, 2)], ["b", "Bytes<2>", Uint8Array.of(1, 2)], ["c", "Bytes", Uint8Array.of(1, 2)]];
-    expect(evaluate(["subject_op", "eq_fixed", [["var", "a"], ["var", "b"]], [2]], vars, p, "body")).toMatchObject({ value: true, calls: 1 });
+    expectMatchObject(evaluate(["subject_op", "eq_fixed", [["var", "a"], ["var", "b"]], [2]], vars, p, "body"), { value: true, calls: 1 });
     for (const bad of [
       ["subject_op", "eq_fixed", [["var", "a"], ["var", "b"]], [3]], ["subject_op", "eq_fixed", [["var", "a"], ["var", "b"]]],
       ["subject_op", "eq_fixed", [["var", "a"], ["var", "b"]], [2, 2]], ["subject_op", "eq_fixed", [["var", "a"], ["var", "b"]], [4097]],
@@ -171,12 +172,12 @@ describe("results, errors and widths", () => {
       ["subject_op", "plain", [U8(1)], [1]], ["subject_op", "plain", [U8(1)], []], ["subject_op", "plain", [U8(1), U8(2)]], ["subject_op", "plain", [BYTES("00")]],
       ["subject_op", "ghost", [U8(1)]], ["subject_op", "plain", 5], ["subject_op", 5, []], ["subject_op", "plain", [U8(1)], [1], 7],
     ]) {
-      expect(outcome(() => evaluate(bad, vars, p, "body")), JSON.stringify(bad)).toBe("ill-typed");
+      expect(outcome(() => evaluate(bad, vars, p, "body"))).toBe("ill-typed");
     }
   });
 
   it("reads op rows", () => {
-    expect(readOp("x", { params: [["a", "Bytes<N>"]], ret: "Bytes<N>", width_params: ["N"], requires: ["ir.core"] })).toMatchObject({ widthParams: ["N"], requires: ["ir.core"] });
+    expectMatchObject(readOp("x", { params: [["a", "Bytes<N>"]], ret: "Bytes<N>", width_params: ["N"], requires: ["ir.core"] }), { widthParams: ["N"], requires: ["ir.core"] });
     expect(readOp("x", { params: [], ret: "Bool" }).requires).toEqual([]);
     for (const bad of [
       null, [], { params: [], ret: 1 }, { ret: "Bool" }, { params: [[1, "U8"]], ret: "Bool" }, { params: [["a"]], ret: "Bool" }, { params: [["a", 7]], ret: "Bool" },
@@ -184,7 +185,7 @@ describe("results, errors and widths", () => {
       { params: [["a", "Bytes<N>"]], ret: "Bool" }, { params: [], ret: "Bytes<N>" }, { params: [], ret: "Nope<" }, { params: [["a", "(Bytes<N>,U8)"]], ret: "Bool", width_params: ["M"] },
       { params: [["a", "List<Bytes<N>>"]], ret: "Bool", width_params: ["M"] }, { params: [["a", "Option<Bytes<N>>"]], ret: "Bool", width_params: ["M"] }, { params: [["a", "Result<Bytes<N>,E>"]], ret: "Bool", width_params: ["M"] },
     ]) {
-      expect(outcome(() => readOp("x", bad)), JSON.stringify(bad)).toBe("ill-typed");
+      expect(outcome(() => readOp("x", bad))).toBe("ill-typed");
     }
   });
 });
@@ -232,7 +233,7 @@ describe("guards and the pure trace (section 4.4)", () => {
       ["if", hit, hit, ["lit", true]], ["if", hit, ["lit", true], hit], ["and", hit, hit], ["or", hit, hit], ["implies", hit, hit],
       ["if", ["var", "flag"], ["if", hit, hit, hit], ["lit", true]],
     ]) {
-      expect(outcome(() => trace(bad)), JSON.stringify(bad)).toBe("impure-guard");
+      expect(outcome(() => trace(bad))).toBe("impure-guard");
     }
     // an impure guard that guards nothing that calls is fine
     expect(outcome(() => trace(["and", hit, ["var", "flag"]]))).toBe("ok");
@@ -345,7 +346,7 @@ describe("levels by reach: the three tiers of [D64] and R69", () => {
     const p = program({ ops: { h: { params: [["a", "List<Option<U8>>"]], ret: "U8", requires: ["ir.list"] } } });
     try {
       evaluate(["subject_op", "h", [["lit", true]]], [], p, "body");
-      expect.unreachable();
+      expectUnreachable();
     } catch (error) {
       expect((error as KitError).level).toBe("ir.list");
     }

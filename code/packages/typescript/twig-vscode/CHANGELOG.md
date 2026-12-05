@@ -5,6 +5,13 @@ documented in this file.
 
 ## Unreleased
 
+- Changed: migrated test runner from Vitest (`vitest`) to
+  `@coding-adventures/test-bootstrap` + native Node test runner
+  (`node --experimental-test-coverage --test-coverage-lines=80 --test`) via
+  `tsconfig.test.json` (`dist-test/`) and `tests/dap.test.mts`, adding
+  coverage for `dap.ts`, `lsp.ts`, and `extension.ts` lifecycle paths.
+- Changed: updated `BUILD`, `BUILD_windows`, `.gitignore`, and `package-lock.json`
+  to build `@coding-adventures/test-bootstrap` first.
 - `BUILD_windows` is one `cmd /C`-compatible command per line. It started with
   PowerShell's `$ErrorActionPreference = 'Stop'`, which fails under `cmd /C`
   the moment Windows CI rebuilds this package.

@@ -22,4 +22,9 @@
 # argv translation on Windows splits the quoted Perl and latexmk then reads
 # `%O` and `%S` as filenames. A committed rc file has no quoting to get wrong.
 
-$xelatex = "xelatex -no-shell-escape %O %S";
+# This rc is dedicated to the Books driver's fixed `book.tex` entrypoint.
+# latexmk resolves a root found through TEXINPUTS to an absolute `%S`, which
+# paranoid openin correctly refuses. A literal TeX input command retains the
+# approved search path without granting arbitrary absolute reads. `%O` still
+# supplies latexmk's engine flags, including its recorder and no-pdf mode.
+$xelatex = 'xelatex -no-shell-escape %O "\\input{book.tex}"';

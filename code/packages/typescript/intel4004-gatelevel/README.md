@@ -74,5 +74,6 @@ console.log(cpu.gateCount());  // ~8,894
 ## Testing
 
 ```bash
-npx vitest run
+npm ci
+npm test
 ```

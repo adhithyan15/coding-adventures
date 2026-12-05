@@ -1,7 +1,8 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inflateRawSync } from "node:zlib";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 
 import {
   RawInflateError,
@@ -57,9 +58,11 @@ interface FixtureDocument {
   cases: FixtureCase[];
 }
 
-const FIXTURE_PATH = fileURLToPath(
-  new URL("../../../../specs/fixtures/zip-raw-rfc1951-v1/cases.json", import.meta.url),
-);
+const here = dirname(fileURLToPath(import.meta.url));
+const fixtureRelPath = "specs/fixtures/zip-raw-rfc1951-v1/cases.json";
+const FIXTURE_PATH = existsSync(join(here, "../../../../", fixtureRelPath))
+  ? join(here, "../../../../", fixtureRelPath)
+  : join(here, "../../../../../", fixtureRelPath);
 const FIXTURES = JSON.parse(readFileSync(FIXTURE_PATH, "utf8")) as FixtureDocument;
 
 function fromHex(value: string): Uint8Array {
@@ -97,10 +100,10 @@ describe("ZIP raw RFC 1951 v1 language-neutral fixtures", () => {
           rawInflateCounted(fromHex(fixture.input_hex!), fixture.max_output);
           throw new Error("fixture unexpectedly decoded");
         } catch (error: unknown) {
-          expect(error).toBeInstanceOf(RawInflateError);
+          expect(error instanceof RawInflateError).toBe(true);
           const inflateError = error as RawInflateError;
           expect(inflateError.code).toBe(expected.error_id);
-          expect(inflateError.message).not.toMatch(/(?:0x|[0-9]{2,})/);
+          expect(/(?:0x|[0-9]{2,})/.test(inflateError.message)).toBe(false);
         }
       });
     } else if (fixture.operation === "deflate-interoperability") {

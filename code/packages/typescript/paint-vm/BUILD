@@ -1,4 +1,8 @@
-cd ../pixel-container && npm ci --silent
-cd ../paint-instructions && npm ci --silent
+# build-tool: deps=typescript/test-bootstrap
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
+npm ci --prefix ../pixel-container --silent
+npm ci --prefix ../paint-instructions --silent
 npm ci --silent
-npx vitest run --coverage
+npm run build
+npm test

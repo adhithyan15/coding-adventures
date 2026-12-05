@@ -1,3 +1,7 @@
+---
+category: Compiler / VM / language pipeline
+---
+
 # The conformance oracle can expose a *deliberate* semantics conflict, not just a bug
 
 Building the SIR21 integer/division reference oracle (`sir-conformance::oracle`)

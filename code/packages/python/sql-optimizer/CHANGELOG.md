@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`).
+
 ## [0.18.0] - 2026-06-30
 
 ### Fixed

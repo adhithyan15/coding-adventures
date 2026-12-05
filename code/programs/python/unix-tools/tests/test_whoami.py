@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
-import pytest
+from _harness import CaptureFixture, raises
 
 # The spec file lives alongside the main script.
 SPEC_FILE = str(Path(__file__).parent.parent / "whoami.json")
@@ -80,7 +80,7 @@ class TestGetEffectiveUsername:
 class TestMain:
     """Test the main function end-to-end."""
 
-    def test_main_prints_username(self, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_main_prints_username(self, capsys: CaptureFixture[str]) -> None:
         from whoami_tool import main
 
         old_argv = sys.argv
@@ -94,7 +94,7 @@ class TestMain:
         captured = capsys.readouterr()
         assert len(captured.out.strip()) > 0
 
-    def test_main_output_matches(self, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_main_output_matches(self, capsys: CaptureFixture[str]) -> None:
         from whoami_tool import main
 
         old_argv = sys.argv
@@ -161,11 +161,11 @@ class TestUnknownFlags:
     def test_unknown_flag_raises(self) -> None:
         from cli_builder import ParseErrors
 
-        with pytest.raises(ParseErrors):
+        with raises(ParseErrors):
             parse_argv(["whoami", "--unknown"])
 
     def test_unknown_short_flag_raises(self) -> None:
         from cli_builder import ParseErrors
 
-        with pytest.raises(ParseErrors):
+        with raises(ParseErrors):
             parse_argv(["whoami", "-x"])

@@ -69,8 +69,7 @@ Parameters follow RFC 9106 §3.1.
 
 ```bash
 cd code/packages/ruby/argon2d
-bundle install
-bundle exec rake test
+ruby -Ilib -I../test_bootstrap/lib -I../blake2b/lib test/test_argon2d.rb
 ```
 
 Tests include the canonical RFC 9106 §5.1 gold-standard vector, plus

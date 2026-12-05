@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
-import pytest
+from _harness import CaptureFixture
 
 # The spec file lives alongside the main script.
 SPEC_FILE = str(Path(__file__).parent.parent / "nproc.json")
@@ -158,7 +158,7 @@ class TestGetInstalledCpus:
 class TestMain:
     """Test the main function end-to-end."""
 
-    def test_default_prints_number(self, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_default_prints_number(self, capsys: CaptureFixture[str]) -> None:
         from nproc_tool import main
 
         old_argv = sys.argv
@@ -173,7 +173,7 @@ class TestMain:
         count = int(captured.out.strip())
         assert count >= 1
 
-    def test_all_flag(self, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_all_flag(self, capsys: CaptureFixture[str]) -> None:
         from nproc_tool import main
 
         old_argv = sys.argv
@@ -188,7 +188,7 @@ class TestMain:
         count = int(captured.out.strip())
         assert count >= 1
 
-    def test_ignore_flag(self, capsys: pytest.CaptureFixture[str]) -> None:
+    def test_ignore_flag(self, capsys: CaptureFixture[str]) -> None:
         from nproc_tool import main
 
         old_argv = sys.argv

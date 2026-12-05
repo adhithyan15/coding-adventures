@@ -25,8 +25,8 @@
  * CommonMark compliance.
  */
 
-import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
+import { existsSync, readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse, VERSION } from "../src/index.js";
@@ -35,7 +35,10 @@ import { toHtml } from "@coding-adventures/document-ast-to-html";
 // ─── Spec Fixture ─────────────────────────────────────────────────────────────
 
 const __dir = dirname(fileURLToPath(import.meta.url));
-const specPath = join(__dir, "fixtures", "spec.json");
+const localSpecPath = join(__dir, "fixtures", "spec.json");
+const specPath = existsSync(localSpecPath)
+  ? localSpecPath
+  : join(__dir, "..", "..", "tests", "fixtures", "spec.json");
 
 interface SpecExample {
   markdown: string;
@@ -68,8 +71,8 @@ describe("package", () => {
 //
 // Each spec section becomes a describe block. Within each section, every
 // example is a separate test case. This way:
-//   - Vitest can report pass/fail counts per section
-//   - You can run a single section with `--grep "ATX headings"`
+//   - The test runner reports pass/fail counts per section
+//   - You can filter sections with `--test-name-pattern "ATX headings"`
 //   - The output tree mirrors the spec's structure
 
 for (const [section, examples] of bySection) {
@@ -216,13 +219,20 @@ describe("parse — block structure", () => {
     expect(h.type).toBe("heading");
     if (h.type === "heading") {
       expect(h.level).toBe(1);
-      expect(h.children[0]).toMatchObject({ type: "text", value: "Hello" });
+      expect(h.children[0]?.type).toBe("text");
+      if (h.children[0]?.type === "text") {
+        expect(h.children[0].value).toBe("Hello");
+      }
     }
   });
 
   it("ATX heading level 6", () => {
     const doc = parse("###### Six\n");
-    expect(doc.children[0]).toMatchObject({ type: "heading", level: 6 });
+    const h = doc.children[0]!;
+    expect(h.type).toBe("heading");
+    if (h.type === "heading") {
+      expect(h.level).toBe(6);
+    }
   });
 
   it("paragraph", () => {

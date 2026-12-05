@@ -1,3 +1,7 @@
+---
+category: Security boundaries
+---
+
 # Adjacent code being correct is not evidence about this line
 
 Three times in one day, in unrelated files: `doc-shard.ts` kept a sanitization gap after

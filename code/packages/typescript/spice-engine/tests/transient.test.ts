@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   Circuit,
   type CornerDistortionResult,
@@ -129,6 +129,27 @@ import {
 function expectClose(actual: number | undefined, expected: number): void {
   expect(actual).not.toBeUndefined();
   expect(actual!).toBeCloseTo(expected, 9);
+}
+
+function expectThrowsSpiceError(fn: () => unknown): void {
+  let caught: unknown;
+  try {
+    fn();
+  } catch (err) {
+    caught = err;
+  }
+  expect(caught instanceof SpiceError).toBe(true);
+}
+
+function expectMatchesObject<T extends object>(
+  actual: T | undefined,
+  expected: Record<string, unknown>,
+): void {
+  expect(actual).toBeDefined();
+  const record = actual as Record<string, unknown>;
+  for (const [key, value] of Object.entries(expected)) {
+    expect(record[key]).toEqual(value);
+  }
 }
 
 function expectRunArtifactTableMatches(execution: {
@@ -1207,7 +1228,7 @@ describe("transient", () => {
       ),
     );
 
-    expect(() => pssResidual(circuit, 32, -1.0)).toThrow(SpiceError);
+    expectThrowsSpiceError(() => pssResidual(circuit, 32, -1.0));
   });
 
   it("rejects non-positive PSS residual Jacobian perturbations", () => {
@@ -1222,9 +1243,7 @@ describe("transient", () => {
       ),
     );
 
-    expect(() => pssResidualJacobian(circuit, 32, 1.0e-6, 0.0)).toThrow(
-      SpiceError,
-    );
+    expectThrowsSpiceError(() => pssResidualJacobian(circuit, 32, 1.0e-6, 0.0));
   });
 
   it("returns an empty PSS Newton update without reactive state", () => {
@@ -1446,8 +1465,8 @@ describe("transient", () => {
     circuit.add(transmissionLine("Tbad", "in", "0", "out", "0", 50.0, 0.0));
     circuit.add(resistor("RL", "out", "0", 50.0));
 
-    expect(() => transient(circuit, 1.0e-9, 1.0e-9)).toThrowError(SpiceError);
-    expect(() => transient(circuit, 1.0e-9, 1.0e-9)).toThrowError(
+    expectThrowsSpiceError(() => transient(circuit, 1.0e-9, 1.0e-9));
+    expect(() => transient(circuit, 1.0e-9, 1.0e-9)).toThrow(
       "invalid element Tbad",
     );
   });
@@ -1456,8 +1475,8 @@ describe("transient", () => {
     const circuit = new Circuit();
     circuit.add(capacitor("Cbad", "out", "0", 0.0));
 
-    expect(() => transient(circuit, 1.0e-3, 1.0e-3)).toThrowError(SpiceError);
-    expect(() => transient(circuit, 1.0e-3, 1.0e-3)).toThrowError(
+    expectThrowsSpiceError(() => transient(circuit, 1.0e-3, 1.0e-3));
+    expect(() => transient(circuit, 1.0e-3, 1.0e-3)).toThrow(
       "invalid element Cbad",
     );
   });
@@ -1466,8 +1485,8 @@ describe("transient", () => {
     const circuit = new Circuit();
     circuit.add(inductor("Lbad", "out", "0", 0.0));
 
-    expect(() => transient(circuit, 1.0e-3, 1.0e-3)).toThrowError(SpiceError);
-    expect(() => transient(circuit, 1.0e-3, 1.0e-3)).toThrowError(
+    expectThrowsSpiceError(() => transient(circuit, 1.0e-3, 1.0e-3));
+    expect(() => transient(circuit, 1.0e-3, 1.0e-3)).toThrow(
       "invalid element Lbad",
     );
   });
@@ -1475,8 +1494,8 @@ describe("transient", () => {
   it("rejects non-positive time step", () => {
     const circuit = new Circuit();
 
-    expect(() => transient(circuit, 0.0, 1.0e-3)).toThrowError(SpiceError);
-    expect(() => transient(circuit, 0.0, 1.0e-3)).toThrowError(
+    expectThrowsSpiceError(() => transient(circuit, 0.0, 1.0e-3));
+    expect(() => transient(circuit, 0.0, 1.0e-3)).toThrow(
       "invalid element transient",
     );
   });
@@ -2196,7 +2215,7 @@ describe("transient", () => {
     expect(JSON.parse(formatDeckTableJson(opExecution.table))).toEqual([
       { Index: "0", "V(mid)": "5.000000e-01" },
     ]);
-    expect(opExecution.tableArtifacts[0]).toMatchObject({
+    expectMatchesObject(opExecution.tableArtifacts[0], {
       name: "result",
       table: opExecution.table,
       csv: formatDeckTableCsv(opExecution.table),
@@ -2285,7 +2304,7 @@ describe("transient", () => {
     ];
     expect(opExecution.outputPlanArtifactCount).toBe(1);
     expect(opExecution.outputPlanArtifacts).toHaveLength(1);
-    expect(opExecution.outputPlanArtifacts[0]).toMatchObject({
+    expectMatchesObject(opExecution.outputPlanArtifacts[0], {
       analysis: "op",
       directive: ".op",
       lineNumber: opExecution.plan.lineNumber,
@@ -2521,9 +2540,11 @@ describe("transient", () => {
       diagnosticCount: 2,
       diagnosticCodes: ["SPICE_DECK_ANALYSIS_TOKEN", 'SPICE,"QUOTED"'],
     };
-    expect(formatDeckRunArtifactCsv([quotedDiagnosticArtifact])).toMatch(
-      /"SPICE_DECK_ANALYSIS_TOKEN;SPICE,""QUOTED""",7,op;dc;ac;tran;tf;sens;noise,7,.op;.dc;.ac;.tran;.tf;.sens;.noise\n$/u,
-    );
+    expect(
+      /"SPICE_DECK_ANALYSIS_TOKEN;SPICE,""QUOTED""",7,op;dc;ac;tran;tf;sens;noise,7,.op;.dc;.ac;.tran;.tf;.sens;.noise\n$/u.test(
+        formatDeckRunArtifactCsv([quotedDiagnosticArtifact]),
+      ),
+    ).toBe(true);
     expect(
       (JSON.parse(formatDeckRunArtifactJson([quotedDiagnosticArtifact])) as Array<Record<string, string>>)[0]?.[
         "DiagnosticCodeList"
@@ -2600,7 +2621,7 @@ describe("transient", () => {
       "Name\tAnalysis\tProbe\tMode\tFrom\tTo\tValue\n" +
         "mid_avg\tdc\tV(mid)\tavg\t\t\t2.500000e-01\n",
     );
-    expect(dcExecution.tableArtifacts[1]).toMatchObject({
+    expectMatchesObject(dcExecution.tableArtifacts[1], {
       name: "measurement",
       table: dcExecution.measurementTable,
       csv: formatDeckTableCsv(dcExecution.measurementTable),
@@ -2973,7 +2994,7 @@ describe("transient", () => {
     expect(tranWindowExecution.tableCount).toBe(3);
     expect(tranWindowExecution.tables).toEqual(["result", "output-plan", "run-artifact"]);
     expect(tranWindowExecution.outputProbes).toEqual(["V(mid)"]);
-    const tranWindowPoints = tranWindowExecution.result as { time: number }[];
+    const tranWindowPoints = tranWindowExecution.result as unknown as { time: number }[];
     expect(tranWindowPoints).toHaveLength(3);
     [
       2.0e-3,
@@ -2997,7 +3018,7 @@ describe("transient", () => {
 
     const linExecution = runDeckAnalysis(circuit, ".save V(mid)\n.ac lin 3 1 3\n.end\n");
     expect(linExecution.outputProbes).toEqual(["V(mid)"]);
-    const linPoints = linExecution.result as { frequencyHz: number }[];
+    const linPoints = linExecution.result as unknown as { frequencyHz: number }[];
     expect(linPoints.map((point) => point.frequencyHz)).toEqual([1.0, 2.0, 3.0]);
     expect(linExecution.table).toBe(
       "Index\tFrequency\tProbe\tReal\tImaginary\tMagnitude\tPhase\n" +
@@ -3008,7 +3029,7 @@ describe("transient", () => {
 
     const octExecution = runDeckAnalysis(circuit, ".save V(mid)\n.ac oct 1 1 4\n.end\n");
     expect(octExecution.outputProbes).toEqual(["V(mid)"]);
-    const octPoints = octExecution.result as { frequencyHz: number }[];
+    const octPoints = octExecution.result as unknown as { frequencyHz: number }[];
     expect(octPoints.map((point) => point.frequencyHz)).toEqual([1.0, 2.0, 4.0]);
     expect(octExecution.table).toBe(
       "Index\tFrequency\tProbe\tReal\tImaginary\tMagnitude\tPhase\n" +
@@ -3389,7 +3410,7 @@ let gain = 2
     expect(result.probes[0]?.probe).toBe("V(mid)");
     expect(result.probes[0]?.harmonics).toHaveLength(1);
     expect(tranExecution.fourierTable).toBe(formatFourierTable(result));
-    expect(tranExecution.tableArtifacts[1]).toMatchObject({
+    expectMatchesObject(tranExecution.tableArtifacts[1], {
       name: "fourier",
       table: tranExecution.fourierTable,
       csv: formatDeckTableCsv(tranExecution.fourierTable),
@@ -4113,8 +4134,8 @@ let gain = 2
     );
     circuit.add(resistor("Rload", "in", "0", 1_000.0));
 
-    expect(() => transient(circuit, 0.1, 0.1)).toThrowError(SpiceError);
-    expect(() => transient(circuit, 0.1, 0.1)).toThrowError(
+    expectThrowsSpiceError(() => transient(circuit, 0.1, 0.1));
+    expect(() => transient(circuit, 0.1, 0.1)).toThrow(
       "invalid element Vin",
     );
   });

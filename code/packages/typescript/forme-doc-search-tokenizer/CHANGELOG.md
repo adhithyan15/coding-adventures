@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Migrated test runner from Vitest (`vitest`, `@vitest/coverage-v8`) to `@coding-adventures/test-bootstrap` + native Node test runner (`node --experimental-test-coverage --test-coverage-lines=80 --test`) via `tsconfig.test.json` (`dist-test/`), updated `BUILD`, added `BUILD_windows`, and added `.gitignore`.
 - Reconcile the search-pipeline documentation with the complete
   shipped DOC00 v0 cluster.
 

@@ -2,6 +2,11 @@
 
 All notable changes to this package will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+- Migrated unit and conformance tests off JUnit 5 / `kotlin.test` onto internal `kotlin/test-bootstrap` (`Suite`, `L0Runner`, `Expect`, TAP v14 output), preserving JaCoCo 95% line-coverage verification via `runTests` and shared `.build-locks/jvm-test-bootstrap.lock` in `BUILD` and `BUILD_windows`.
+
 ## [0.1.0] - 2026-11-15
 
 ### Added

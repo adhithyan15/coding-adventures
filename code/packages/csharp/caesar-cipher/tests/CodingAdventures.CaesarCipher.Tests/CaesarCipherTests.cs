@@ -1,122 +1,177 @@
+using System.Text;
+using CodingAdventures.TestBootstrap.L0;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
+
 namespace CodingAdventures.CaesarCipher.Tests;
 
-public sealed class CaesarCipherTests
+public static class CaesarCipherTests
 {
-    [Fact]
-    public void EncryptAndDecryptHandleKnownExamples()
+    public static int Main(string[] args)
     {
-        Assert.Equal("KHOOR", CaesarCipher.Encrypt("HELLO", 3));
-        Assert.Equal("khoor", CaesarCipher.Encrypt("hello", 3));
-        Assert.Equal("Khoor, Zruog!", CaesarCipher.Encrypt("Hello, World!", 3));
-        Assert.Equal("HELLO", CaesarCipher.Decrypt("KHOOR", 3));
-        Assert.Equal("Hello, World!", CaesarCipher.Decrypt("Khoor, Zruog!", 3));
+        try
+        {
+            Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        }
+        catch (IOException)
+        {
+            // RunMain handles stdout usability checks.
+        }
+
+        return RunMain.Run(BuildSuite(), args);
     }
 
-    [Fact]
-    public void EncryptRespectsWrappingAndNegativeShifts()
+    public static Suite BuildSuite()
     {
-        Assert.Equal("abc XYZ 123!", CaesarCipher.Encrypt("abc XYZ 123!", 0));
-        Assert.Equal("Wrap around test", CaesarCipher.Encrypt("Wrap around test", 26));
-        Assert.Equal("Double wrap", CaesarCipher.Encrypt("Double wrap", 52));
-        Assert.Equal("ZAB", CaesarCipher.Encrypt("ABC", -1));
-        Assert.Equal("ZAB", CaesarCipher.Encrypt("ABC", -27));
-        Assert.Equal("ABC", CaesarCipher.Encrypt("XYZ", 3));
+        Suite suite = new();
+        suite.Add("caesar-cipher/encrypt-and-decrypt-handle-known-examples", _ => { EncryptAndDecryptHandleKnownExamples(); return Verdict.Pass; });
+        suite.Add("caesar-cipher/encrypt-respects-wrapping-and-negative-shifts", _ => { EncryptRespectsWrappingAndNegativeShifts(); return Verdict.Pass; });
+        suite.Add("caesar-cipher/round-trips-across-many-shifts", _ => { RoundTripsAcrossManyShifts(); return Verdict.Pass; });
+        suite.Add("caesar-cipher/rot13-is-self-inverse", _ => { Rot13IsSelfInverse(); return Verdict.Pass; });
+        suite.Add("caesar-cipher/non-ascii-characters-pass-through", _ => { NonAsciiCharactersPassThrough(); return Verdict.Pass; });
+        suite.Add("caesar-cipher/brute-force-returns-all-candidates", _ => { BruteForceReturnsAllCandidates(); return Verdict.Pass; });
+        suite.Add("caesar-cipher/brute-force-handles-empty-and-non-alphabetic-input", _ => { BruteForceHandlesEmptyAndNonAlphabeticInput(); return Verdict.Pass; });
+        suite.Add("caesar-cipher/frequency-analysis-finds-known-shifts", _ => { FrequencyAnalysisFindsKnownShifts(); return Verdict.Pass; });
+        suite.Add("caesar-cipher/frequency-analysis-handles-low-signal-inputs", _ => { FrequencyAnalysisHandlesLowSignalInputs(); return Verdict.Pass; });
+        suite.Add("caesar-cipher/english-frequency-table-matches-expectations", _ => { EnglishFrequencyTableMatchesExpectations(); return Verdict.Pass; });
+        suite.Add("caesar-cipher/decrypt-int-min-value-is-correct", _ => { DecryptIntMinValueIsCorrect(); return Verdict.Pass; });
+
+        (string Label, int Shift)[] extremeShifts =
+        [
+            ("int-min", int.MinValue),
+            ("int-min-plus-1", int.MinValue + 1),
+            ("minus-1", -1),
+            ("0", 0),
+            ("25", 25),
+            ("26", 26),
+            ("int-max", int.MaxValue),
+        ];
+        foreach ((string label, int shift) in extremeShifts)
+        {
+            suite.Add($"caesar-cipher/decrypt-inverts-encrypt-at-int-extremes/{label}", _ => { DecryptInvertsEncryptAtIntExtremes(shift); return Verdict.Pass; });
+        }
+
+        return suite;
     }
 
-    [Fact]
-    public void RoundTripsAcrossManyShifts()
+    private static void EncryptAndDecryptHandleKnownExamples()
+    {
+        Expect(CaesarCipher.Encrypt("HELLO", 3)).ToBe("KHOOR");
+        Expect(CaesarCipher.Encrypt("hello", 3)).ToBe("khoor");
+        Expect(CaesarCipher.Encrypt("Hello, World!", 3)).ToBe("Khoor, Zruog!");
+        Expect(CaesarCipher.Decrypt("KHOOR", 3)).ToBe("HELLO");
+        Expect(CaesarCipher.Decrypt("Khoor, Zruog!", 3)).ToBe("Hello, World!");
+    }
+
+    private static void EncryptRespectsWrappingAndNegativeShifts()
+    {
+        Expect(CaesarCipher.Encrypt("abc XYZ 123!", 0)).ToBe("abc XYZ 123!");
+        Expect(CaesarCipher.Encrypt("Wrap around test", 26)).ToBe("Wrap around test");
+        Expect(CaesarCipher.Encrypt("Double wrap", 52)).ToBe("Double wrap");
+        Expect(CaesarCipher.Encrypt("ABC", -1)).ToBe("ZAB");
+        Expect(CaesarCipher.Encrypt("ABC", -27)).ToBe("ZAB");
+        Expect(CaesarCipher.Encrypt("XYZ", 3)).ToBe("ABC");
+    }
+
+    private static void RoundTripsAcrossManyShifts()
     {
         var original = "The Quick Brown Fox Jumps Over The Lazy Dog! 123";
         for (var shift = -30; shift <= 30; shift++)
         {
             var encrypted = CaesarCipher.Encrypt(original, shift);
             var decrypted = CaesarCipher.Decrypt(encrypted, shift);
-            Assert.Equal(original, decrypted);
+            Expect(decrypted).ToBe(original);
         }
     }
 
-    [Fact]
-    public void Rot13IsSelfInverse()
+    private static void Rot13IsSelfInverse()
     {
         var text = "The Quick Brown Fox! 123";
-        Assert.Equal(text, CaesarCipher.Rot13(CaesarCipher.Rot13(text)));
-        Assert.Equal(CaesarCipher.Encrypt(text, 13), CaesarCipher.Rot13(text));
+        Expect(CaesarCipher.Rot13(CaesarCipher.Rot13(text))).ToBe(text);
+        Expect(CaesarCipher.Rot13(text)).ToBe(CaesarCipher.Encrypt(text, 13));
     }
 
-    [Fact]
-    public void NonAsciiCharactersPassThrough()
+    private static void NonAsciiCharactersPassThrough()
     {
         const string original = "Cafe\u0301 costs $3.50 \u2764";
         var encrypted = CaesarCipher.Encrypt(original, 7);
         var decrypted = CaesarCipher.Decrypt(encrypted, 7);
-        Assert.Equal(original, decrypted);
+        Expect(decrypted).ToBe(original);
     }
 
-    [Fact]
-    public void BruteForceReturnsAllCandidates()
+    private static void BruteForceReturnsAllCandidates()
     {
         var results = CaesarCipher.BruteForce("KHOOR");
-        Assert.Equal(25, results.Count);
-        Assert.Equal(3, results[2].Shift);
-        Assert.Equal("HELLO", results[2].Plaintext);
-        Assert.All(results, result => Assert.InRange(result.Shift, 1, 25));
+        Expect(results.Count).ToBe(25);
+        Expect(results[2].Shift).ToBe(3);
+        Expect(results[2].Plaintext).ToBe("HELLO");
+        foreach (var result in results)
+        {
+            Expect(result.Shift).ToBeGreaterThanOrEqual(1);
+            Expect(result.Shift).ToBeLessThanOrEqual(25);
+        }
     }
 
-    [Fact]
-    public void BruteForceHandlesEmptyAndNonAlphabeticInput()
+    private static void BruteForceHandlesEmptyAndNonAlphabeticInput()
     {
         var emptyResults = CaesarCipher.BruteForce("");
-        Assert.Equal(25, emptyResults.Count);
-        Assert.All(emptyResults, result => Assert.Equal("", result.Plaintext));
+        Expect(emptyResults.Count).ToBe(25);
+        foreach (var result in emptyResults)
+        {
+            Expect(result.Plaintext).ToBe("");
+        }
 
         var punctuationResults = CaesarCipher.BruteForce("123!!!");
-        Assert.All(punctuationResults, result => Assert.Equal("123!!!", result.Plaintext));
+        foreach (var result in punctuationResults)
+        {
+            Expect(result.Plaintext).ToBe("123!!!");
+        }
     }
 
-    [Fact]
-    public void FrequencyAnalysisFindsKnownShifts()
+    private static void FrequencyAnalysisFindsKnownShifts()
     {
         var plaintext = "THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG";
         var ciphertext = CaesarCipher.Encrypt(plaintext, 3);
         var (shift, decoded) = CaesarCipher.FrequencyAnalysis(ciphertext);
-        Assert.Equal(3, shift);
-        Assert.Equal(plaintext, decoded);
+        Expect(shift).ToBe(3);
+        Expect(decoded).ToBe(plaintext);
 
         plaintext = "IN CRYPTOGRAPHY A CAESAR CIPHER ALSO KNOWN AS SHIFT CIPHER IS ONE OF THE SIMPLEST AND MOST WIDELY KNOWN ENCRYPTION TECHNIQUES";
         ciphertext = CaesarCipher.Encrypt(plaintext, 17);
         (shift, decoded) = CaesarCipher.FrequencyAnalysis(ciphertext);
-        Assert.Equal(17, shift);
-        Assert.Equal(plaintext, decoded);
+        Expect(shift).ToBe(17);
+        Expect(decoded).ToBe(plaintext);
     }
 
-    [Fact]
-    public void FrequencyAnalysisHandlesLowSignalInputs()
+    private static void FrequencyAnalysisHandlesLowSignalInputs()
     {
         var (shift, decoded) = CaesarCipher.FrequencyAnalysis("");
-        Assert.InRange(shift, 1, 25);
-        Assert.Equal("", decoded);
+        Expect(shift).ToBeGreaterThanOrEqual(1);
+        Expect(shift).ToBeLessThanOrEqual(25);
+        Expect(decoded).ToBe("");
 
         (shift, decoded) = CaesarCipher.FrequencyAnalysis("12345!@#$%");
-        Assert.Equal(1, shift);
-        Assert.Equal("12345!@#$%", decoded);
+        Expect(shift).ToBe(1);
+        Expect(decoded).ToBe("12345!@#$%");
 
         (shift, _) = CaesarCipher.FrequencyAnalysis("EEEEEEEEEEE");
-        Assert.InRange(shift, 1, 25);
+        Expect(shift).ToBeGreaterThanOrEqual(1);
+        Expect(shift).ToBeLessThanOrEqual(25);
     }
 
-    [Fact]
-    public void EnglishFrequencyTableMatchesExpectations()
+    private static void EnglishFrequencyTableMatchesExpectations()
     {
-        Assert.Equal(26, CaesarCipher.EnglishFrequencies.Count);
-        Assert.InRange(CaesarCipher.EnglishFrequencies.Sum(), 0.99, 1.01);
+        Expect(CaesarCipher.EnglishFrequencies.Count).ToBe(26);
+        var sum = CaesarCipher.EnglishFrequencies.Sum();
+        Expect(sum).ToBeGreaterThanOrEqual(0.99);
+        Expect(sum).ToBeLessThanOrEqual(1.01);
 
         var eFrequency = CaesarCipher.EnglishFrequencies[4];
         for (var i = 0; i < CaesarCipher.EnglishFrequencies.Count; i++)
         {
-            Assert.True(CaesarCipher.EnglishFrequencies[i] > 0.0);
+            Expect(CaesarCipher.EnglishFrequencies[i] > 0.0).ToBeTrue();
             if (i != 4)
             {
-                Assert.True(eFrequency > CaesarCipher.EnglishFrequencies[i]);
+                Expect(eFrequency > CaesarCipher.EnglishFrequencies[i]).ToBeTrue();
             }
         }
     }
@@ -129,24 +184,15 @@ public sealed class CaesarCipherTests
     // Expected value, worked by hand: 2^31 mod 26 = 24, so int.MinValue is
     // congruent to -24, i.e. to +2. Undoing a +2 shift means shifting by -2, so
     // "ABC" must decrypt to "YZA".
-    [Fact]
-    public void DecryptIntMinValueIsCorrect()
+    private static void DecryptIntMinValueIsCorrect()
     {
-        Assert.Equal("YZA", CaesarCipher.Decrypt("ABC", int.MinValue));
-        Assert.Equal("yza", CaesarCipher.Decrypt("abc", int.MinValue));
+        Expect(CaesarCipher.Decrypt("ABC", int.MinValue)).ToBe("YZA");
+        Expect(CaesarCipher.Decrypt("abc", int.MinValue)).ToBe("yza");
     }
 
-    [Theory]
-    [InlineData(int.MinValue)]
-    [InlineData(int.MinValue + 1)]
-    [InlineData(-1)]
-    [InlineData(0)]
-    [InlineData(25)]
-    [InlineData(26)]
-    [InlineData(int.MaxValue)]
-    public void DecryptInvertsEncryptAtIntExtremes(int shift)
+    private static void DecryptInvertsEncryptAtIntExtremes(int shift)
     {
         const string text = "Hello, World! xyz XYZ";
-        Assert.Equal(text, CaesarCipher.Decrypt(CaesarCipher.Encrypt(text, shift), shift));
+        Expect(CaesarCipher.Decrypt(CaesarCipher.Encrypt(text, shift), shift)).ToBe(text);
     }
 }

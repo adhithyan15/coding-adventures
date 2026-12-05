@@ -30,9 +30,8 @@ from __future__ import annotations
 
 import sqlite3
 
-import pytest
-
 import mini_sqlite
+from _harness import raises, skip
 from mini_sqlite.errors import IntegrityError
 
 # ---------------------------------------------------------------------------
@@ -244,7 +243,7 @@ class TestDefaultWithNotNull:
 
     def test_not_null_explicit_null_raises(self) -> None:
         """Supplying NULL explicitly must raise a constraint error."""
-        with pytest.raises(IntegrityError):
+        with raises(IntegrityError):
             _mini(self.DDL + ["INSERT INTO t (id, score) VALUES (1, NULL)"], "SELECT 1")
 
 
@@ -303,7 +302,7 @@ class TestDefaultWithUniqueConstraint:
         setup_ddl = [
             "CREATE TABLE t (id INTEGER PRIMARY KEY, code TEXT UNIQUE DEFAULT 'X')",
         ]
-        with pytest.raises(IntegrityError):
+        with raises(IntegrityError):
             _mini(
                 setup_ddl + [
                     "INSERT INTO t (id) VALUES (1)",
@@ -388,7 +387,7 @@ class TestDefaultEdgeCases:
         it as a signed literal; mini-sqlite will add this in a follow-on
         improvement.  Until then, the test documents the limitation.
         """
-        pytest.skip(
+        skip(
             "DEFAULT <negative-literal> requires grammar/adapter expression "
             "support — planned follow-on"
         )

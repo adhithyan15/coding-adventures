@@ -11,6 +11,13 @@ use core::fmt;
 
 use tls_limb_arithmetic::{add_with_carry, multiply_accumulate, sub_with_borrow, Bit, LimbWidth};
 
+const INVERSE_EXPONENT: [u64; 4] = [
+    0xffff_ffff_ffff_fffd,
+    0x0000_0000_ffff_ffff,
+    0,
+    0xffff_ffff_0000_0001,
+];
+
 const MODULUS: [u64; 4] = [
     0xffff_ffff_ffff_ffff,
     0x0000_0000_ffff_ffff,
@@ -26,6 +33,23 @@ const MODULUS: [u64; 4] = [
 pub struct P256FieldElement {
     limbs: [u64; 4],
 }
+
+/// The semantic rejection category for inversion of zero.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum P256InverseError {
+    /// Zero has no multiplicative inverse in the field.
+    ZeroFieldElement,
+}
+
+impl fmt::Display for P256InverseError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ZeroFieldElement => formatter.write_str("zero_field_element"),
+        }
+    }
+}
+
+impl std::error::Error for P256InverseError {}
 
 /// The two semantic rejection categories for strict field-integer decoding.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -128,6 +152,26 @@ impl P256FieldElement {
         Self { limbs }
     }
 
+    /// Return the canonical square in the P-256 coordinate field.
+    #[must_use]
+    pub fn square(&self) -> Self {
+        self.mul(self)
+    }
+
+    /// Return the multiplicative inverse, rejecting zero.
+    ///
+    /// The fixed public exponent is evaluated by a 256-bit left-to-right
+    /// square-and-multiply recurrence. This specifies functional behavior,
+    /// not constant-time execution or suitability for secret data.
+    pub fn inverse(&self) -> Result<Self, P256InverseError> {
+        if self.limbs == [0; 4] {
+            return Err(P256InverseError::ZeroFieldElement);
+        }
+        Ok(Self {
+            limbs: pow_fixed(&self.limbs, &INVERSE_EXPONENT),
+        })
+    }
+
     /// Return the canonical product in the P-256 coordinate field.
     #[must_use]
     pub fn mul(&self, rhs: &Self) -> Self {
@@ -212,6 +256,19 @@ fn reducer_step(remainder: &[u64; 4], bit: u64) -> ([u64; 4], bool) {
     (result, true)
 }
 
+fn pow_fixed(base: &[u64; 4], exponent: &[u64; 4]) -> [u64; 4] {
+    let mut result = [1, 0, 0, 0];
+    for bit_index in (0..256).rev() {
+        let square = schoolbook_product(&result, &result);
+        result = reduce_product(&square);
+        if (exponent[bit_index / 64] >> (bit_index % 64)) & 1 == 1 {
+            let product = schoolbook_product(&result, base);
+            result = reduce_product(&product);
+        }
+    }
+    result
+}
+
 fn compare_limbs(left: &[u64; 4], right: &[u64; 4]) -> Ordering {
     for index in (0..4).rev() {
         match left[index].cmp(&right[index]) {
@@ -245,6 +302,10 @@ fn add_modulus(input: &[u64; 4]) -> ([u64; 4], Bit) {
     }
     (output, carry)
 }
+
+#[cfg(test)]
+#[path = "square_inverse_tests.rs"]
+mod square_inverse_tests;
 
 #[cfg(test)]
 #[path = "multiplication_tests.rs"]

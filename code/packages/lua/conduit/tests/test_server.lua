@@ -4,21 +4,30 @@
 -- luasocket, and asserts on status codes, headers, and response bodies.
 --
 -- All tests share a foreground server in a dedicated child process. This keeps
--- Busted and native request threads from concurrently accessing one lua_State.
+-- the test runner and native request threads from concurrently accessing one
+-- lua_State.
 --
--- If luasocket is not installed, the E2E tests are pending (skipped).
+-- If luasocket is not installed, the E2E suite emits a valid empty TAP plan
+-- with a SKIP diagnostic.
 
-package.path  = "../?.lua;../?/init.lua;" .. package.path
+package.path  = "../?.lua;../?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;" .. package.path
 package.cpath = "../?.so;../?.dll;" .. package.cpath
 
--- Try to load luasocket; skip E2E if unavailable.
+local tb = require("coding_adventures.test_bootstrap")
+local Harness = tb.Harness
+local Verdict = tb.Verdict
+local expect = tb.Expect.expect
+
 local socket_http_ok, socket_http = pcall(require, "socket.http")
 local ltn12_ok,       ltn12       = pcall(require, "ltn12")
 local socket_ok,      socket      = pcall(require, "socket")
 
+local suite = Harness.Suite.new()
+
 if not (socket_http_ok and ltn12_ok and socket_ok) then
-    pending("luasocket is not installed — skipping E2E server tests")
-    return
+    io.stderr:write("# SKIP luasocket is not installed -- skipping E2E server tests\n")
+    local code = Harness.run_main(suite)
+    os.exit(code, true)
 end
 
 socket_http.TIMEOUT = 5
@@ -44,7 +53,7 @@ local function request(method, port, path, req_headers, req_body)
         opts.headers = opts.headers or {}
         opts.headers["content-length"] = tostring(#req_body)
     end
-    local ok, status, resp_headers = socket_http.request(opts)
+    local _, status, resp_headers = socket_http.request(opts)
     return {
         status  = status,
         headers = resp_headers or {},
@@ -74,132 +83,153 @@ local function wait_for_server(port, timeout)
 end
 
 -- ---------------------------------------------------------------------------
--- Server setup
+-- Server lifecycle
 -- ---------------------------------------------------------------------------
 
 local server_instance
 local server_port
 
-setup(function()
+local function start_server()
     server_instance = assert(io.popen("lua server_process.lua 2>&1", "r"))
     local ready_line = server_instance:read("*l")
-    assert.is_truthy(ready_line, "Conduit server process exited before startup")
+    assert(ready_line, "Conduit server process exited before startup")
     server_port = tonumber(ready_line:match("^CONDUIT_READY (%d+)$"))
-    assert.is_truthy(
+    assert(
         server_port,
         "unexpected Conduit server startup output: " .. ready_line
     )
-    assert.is_true(wait_for_server(server_port, 5), "Server did not start in time")
-end)
+    assert(wait_for_server(server_port, 5), "Server did not start in time")
+end
 
-teardown(function()
+local function stop_server()
     if server_instance and server_port then
         pcall(get, server_port, "/__test_shutdown")
     end
     if server_instance then
         server_instance:close()
     end
-end)
+end
 
 -- ---------------------------------------------------------------------------
 -- Tests
 -- ---------------------------------------------------------------------------
 
-describe("conduit.Server (E2E)", function()
-
-    it("GET / returns 200 HTML", function()
-        local r = get(server_port, "/")
-        assert.equal(200, r.status)
-        assert.truthy(r.body:find("Hello from Conduit"))
-    end)
-
-    it("GET / has text/html content-type", function()
-        local r = get(server_port, "/")
-        local ct = r.headers["content-type"] or ""
-        assert.truthy(ct:find("text/html"))
-    end)
-
-    it("GET /hello/Alice returns 200 JSON with greeting", function()
-        local r = get(server_port, "/hello/Alice")
-        assert.equal(200, r.status)
-        local ct = r.headers["content-type"] or ""
-        assert.truthy(ct:find("application/json"))
-        assert.truthy(r.body:find("Alice"))
-    end)
-
-    it("GET /hello/World returns the correct name", function()
-        local r = get(server_port, "/hello/World")
-        assert.truthy(r.body:find("World"))
-    end)
-
-    it("POST /echo echoes the JSON body", function()
-        local r = post(server_port, "/echo",
-                       "application/json", '{"ping":"pong"}')
-        assert.equal(200, r.status)
-        assert.truthy(r.body:find("ping"))
-        assert.truthy(r.body:find("pong"))
-    end)
-
-    it("GET /redirect returns 301 with Location: /", function()
-        -- Disable automatic redirects so we see the 301.
-        local body_sink = {}
-        local ok, status, resp_headers = socket_http.request({
-            url        = "http://127.0.0.1:" .. server_port .. "/redirect",
-            method     = "GET",
-            sink       = ltn12.sink.table(body_sink),
-            redirect   = false,
-        })
-        assert.equal(301, status)
-        assert.equal("/", resp_headers and resp_headers["location"] or "")
-    end)
-
-    it("GET /halt returns 403 Forbidden", function()
-        local r = get(server_port, "/halt")
-        assert.equal(403, r.status)
-        assert.truthy(r.body:find("Forbidden") or r.body == "Forbidden — this route always halts")
-    end)
-
-    it("GET /down returns 503 via before filter", function()
-        local r = get(server_port, "/down")
-        assert.equal(503, r.status)
-    end)
-
-    it("GET /error returns 500 JSON via error handler", function()
-        local r = get(server_port, "/error")
-        assert.equal(500, r.status)
-        assert.truthy(r.body:find("Internal Server Error"))
-    end)
-
-    it("GET /missing returns 404 via not_found handler", function()
-        local r = get(server_port, "/missing")
-        assert.equal(404, r.status)
-        assert.truthy(r.body:find("Not Found") or r.body:find("missing"))
-    end)
-
-    it("custom 404 response includes the path", function()
-        local r = get(server_port, "/no-such-route")
-        assert.truthy(r.body:find("no%-such%-route") or r.body:find("no-such-route"))
-    end)
-
-    it("server:local_port() returns a valid port number", function()
-        assert.is_number(server_port)
-        assert.truthy(server_port > 0 and server_port <= 65535)
-    end)
-
-    it("server:running() returns true while serving", function()
-        local r = get(server_port, "/__test_running")
-        assert.equal(200, r.status)
-        assert.truthy(r.body:find('"running":true', 1, true))
-    end)
-
-    it("app:get(key) returns the configured setting", function()
-        local app = fixture.build_app()
-        assert.equal("Conduit E2E Test", app:get("app_name"))
-    end)
-
-    it("GET /hello/:name handles special-character names", function()
-        local r = get(server_port, "/hello/Lua5.4")
-        assert.equal(200, r.status)
-        assert.truthy(r.body:find("Lua5.4") or r.status == 200)
-    end)
+suite:add("server/get_root_returns_200_html", function()
+    local r = get(server_port, "/")
+    expect(r.status).to_be(200)
+    expect(r.body).to_contain("Hello from Conduit")
+    return Verdict.pass()
 end)
+
+suite:add("server/get_root_content_type_html", function()
+    local r = get(server_port, "/")
+    local ct = r.headers["content-type"] or ""
+    expect(ct).to_contain("text/html")
+    return Verdict.pass()
+end)
+
+suite:add("server/get_hello_alice_returns_200_json", function()
+    local r = get(server_port, "/hello/Alice")
+    expect(r.status).to_be(200)
+    local ct = r.headers["content-type"] or ""
+    expect(ct).to_contain("application/json")
+    expect(r.body).to_contain("Alice")
+    return Verdict.pass()
+end)
+
+suite:add("server/get_hello_world_returns_name", function()
+    local r = get(server_port, "/hello/World")
+    expect(r.body).to_contain("World")
+    return Verdict.pass()
+end)
+
+suite:add("server/post_echo_returns_json", function()
+    local r = post(server_port, "/echo",
+                   "application/json", '{"ping":"pong"}')
+    expect(r.status).to_be(200)
+    expect(r.body).to_contain("ping")
+    expect(r.body).to_contain("pong")
+    return Verdict.pass()
+end)
+
+suite:add("server/get_redirect_returns_301", function()
+    local body_sink = {}
+    local _, status, resp_headers = socket_http.request({
+        url      = "http://127.0.0.1:" .. server_port .. "/redirect",
+        method   = "GET",
+        sink     = ltn12.sink.table(body_sink),
+        redirect = false,
+    })
+    expect(status).to_be(301)
+    expect(resp_headers and resp_headers["location"] or "").to_be("/")
+    return Verdict.pass()
+end)
+
+suite:add("server/get_halt_returns_403", function()
+    local r = get(server_port, "/halt")
+    expect(r.status).to_be(403)
+    expect(r.body:find("Forbidden", 1, true) ~= nil or r.body == "Forbidden — this route always halts").to_be(true)
+    return Verdict.pass()
+end)
+
+suite:add("server/get_down_returns_503_via_before", function()
+    local r = get(server_port, "/down")
+    expect(r.status).to_be(503)
+    return Verdict.pass()
+end)
+
+suite:add("server/get_error_returns_500_json", function()
+    local r = get(server_port, "/error")
+    expect(r.status).to_be(500)
+    expect(r.body).to_contain("Internal Server Error")
+    return Verdict.pass()
+end)
+
+suite:add("server/get_missing_returns_404", function()
+    local r = get(server_port, "/missing")
+    expect(r.status).to_be(404)
+    expect(r.body:find("Not Found", 1, true) ~= nil or r.body:find("missing", 1, true) ~= nil).to_be(true)
+    return Verdict.pass()
+end)
+
+suite:add("server/custom_404_includes_path", function()
+    local r = get(server_port, "/no-such-route")
+    expect(r.body).to_contain("no-such-route")
+    return Verdict.pass()
+end)
+
+suite:add("server/local_port_valid", function()
+    expect(type(server_port)).to_be("number")
+    expect(server_port).to_be_greater_than(0)
+    expect(server_port).to_be_less_than_or_equal(65535)
+    return Verdict.pass()
+end)
+
+suite:add("server/running_true_while_serving", function()
+    local r = get(server_port, "/__test_running")
+    expect(r.status).to_be(200)
+    expect(r.body).to_contain('"running":true')
+    return Verdict.pass()
+end)
+
+suite:add("server/app_get_returns_setting", function()
+    local app = fixture.build_app()
+    expect(app:get("app_name")).to_be("Conduit E2E Test")
+    return Verdict.pass()
+end)
+
+suite:add("server/get_hello_special_chars", function()
+    local r = get(server_port, "/hello/Lua5.4")
+    expect(r.status).to_be(200)
+    expect(r.body:find("Lua5.4", 1, true) ~= nil or r.status == 200).to_be(true)
+    return Verdict.pass()
+end)
+
+start_server()
+local ok, code = pcall(Harness.run_main, suite)
+stop_server()
+if not ok then
+    io.stderr:write("test_server.lua error: " .. tostring(code) .. "\n")
+    os.exit(1, true)
+end
+os.exit(code, true)

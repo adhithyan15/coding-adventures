@@ -1,6 +1,10 @@
 # Changelog
 
-## 0.1.0
+## [Unreleased]
+
+- Ported tests off xUnit onto `csharp/test-bootstrap` (`CodingAdventures.TestBootstrap.L0`) emitting TAP v14 (`# tf-lane: csharp`) via `dotnet run --project tests/CodingAdventures.NoteFrequency.Tests/CodingAdventures.NoteFrequency.Tests.csproj --disable-build-servers`.
+
+## [0.1.0]
 
 - Added the initial note-to-frequency package.
 - Added note parsing for natural notes plus single sharps and flats.

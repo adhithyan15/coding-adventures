@@ -6,7 +6,7 @@ import itertools
 import json
 from pathlib import Path
 
-import pytest
+from _harness import raises
 from coding_adventures_test_bootstrap import (
     FuzzOptions,
     PbtOptions,
@@ -245,10 +245,10 @@ def test_shared_fixture_positive_and_negative_vectors() -> None:
         ]
     for vector in FIXTURE["negative"]:
         assert _model(vector["source"]) is None, vector["id"]
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             parse_html2_document_shell_1995(vector["source"])
     for value in FIXTURE["type_errors"]:
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             parse_html2_document_shell_1995(value)  # type: ignore[arg-type]
 
 
@@ -384,7 +384,7 @@ def test_hostile_input_types_and_str_subclass_normalization() -> None:
         def replace(self, *_args: object, **_kwargs: object) -> str:
             raise AssertionError("must bypass overridden replace")
 
-    with pytest.raises(TypeError):
+    with raises(TypeError):
         parse_html2_document_shell_1995(Spoofed())  # type: ignore[arg-type]
     assert _tree(
         parse_html2_document_shell_1995(HostileString("<TITLE>a\r\nb</TITLE>"))

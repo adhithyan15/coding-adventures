@@ -55,7 +55,5 @@ l2  = Cache(CacheConfig("L2",  16*1024*1024, 64, 16, 10))
 ## Development
 
 ```bash
-uv venv --clear --quiet
-uv pip install -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v --cov=cache --cov-report=term-missing
+PYTHONPATH="src:../test-bootstrap/src:tests" python3 tests/run_tests.py
 ```

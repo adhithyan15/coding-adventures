@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Migrate test suite off `pytest` / `pytest-cov` onto zero-dependency
+  `coding-adventures-test-bootstrap` (TAP v14 `# tf-lane: python`, `--seed`
+  support).
+
 ## 0.3.0 — 2026-05-29
 
 **Track J1 — Taylor-series-expansion fallback for limit evaluation.**

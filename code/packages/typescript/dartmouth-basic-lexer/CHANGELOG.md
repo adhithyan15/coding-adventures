@@ -5,6 +5,12 @@ All notable changes to this package will be documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 This package uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+- Migrated test runner from `vitest` / `@vitest/coverage-v8` to `@coding-adventures/test-bootstrap` and `node --test` with `--experimental-test-coverage`.
+- Added conditional `"exports"` (`development`/`module`/`types`/`import`) while preserving `"main": "src/index.ts"`, and added `tests/resolve-ts.mjs` for TypeScript ESM resolution of `forme-cli` closure dependencies.
+
 ## [0.1.1] - 2026-08-17
 
 ### Fixed

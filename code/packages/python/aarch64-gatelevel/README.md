@@ -94,10 +94,7 @@ print(result.final_state.gpr[0])  # → 42
 ## Running tests
 
 ```bash
-uv venv
-uv pip install -e ../logic-gates -e ../arithmetic -e ../simulator-protocol \
-               -e ../aarch64-simulator -e ".[dev]"
-.venv/bin/python -m pytest tests/ -v --cov=aarch64_gatelevel
+PYTHONPATH="src:../logic-gates/src:../arithmetic/src:../simulator-protocol/src:../aarch64-simulator/src:../test-bootstrap/src" python3 tests/run_tests.py
 ```
 
 ## Test coverage

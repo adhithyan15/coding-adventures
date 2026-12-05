@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`).
+
 - Give explicitly supplied canonical model-card parameter names precedence over
   aliases regardless of source order.
 

@@ -15,5 +15,5 @@ The parser reads `head`, `hhea`, `maxp`, `cmap` format 4, `hmtx`, optional
 `name` and `OS/2`, and legacy `kern` format 0 tables. It deliberately does not
 perform glyph outline rasterization.
 
-Run `./BUILD` (or the command in `BUILD_windows`) to execute tests with the
-repository's 80% line-coverage gate.
+Run `./BUILD` (or the command in `BUILD_windows`) to execute tests via
+`CodingAdventures.TestBootstrap`.

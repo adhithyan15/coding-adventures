@@ -1,31 +1,59 @@
+using System.Text;
 using CodingAdventures.DirectedGraph;
+using CodingAdventures.TestBootstrap.L0;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
 
 namespace CodingAdventures.DirectedGraph.Tests;
 
-public class DirectedGraphTests
+/// <summary>
+/// Standalone Level 0 TAP v14 test runner for <see cref="Graph"/>.
+/// Exercises topological sorting and independent layer grouping without external test framework dependencies.
+/// </summary>
+public static class DirectedGraphTests
 {
-    [Fact]
-    public void TopologicalSort_OrdersDependencies()
+    public static int Main(string[] args)
     {
-        var graph = new Graph();
-        graph.AddEdge("A", "B");
-        graph.AddEdge("B", "C");
+        try
+        {
+            Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        }
+        catch (IOException)
+        {
+            // RunMain reports unusable standard output cleanly.
+        }
 
-        Assert.Equal(["A", "B", "C"], graph.TopologicalSort());
+        return RunMain.Run(BuildSuite(), args);
     }
 
-    [Fact]
-    public void IndependentGroups_LayersDiamond()
+    public static Suite BuildSuite()
     {
-        var graph = new Graph();
-        graph.AddEdge("A", "B");
-        graph.AddEdge("A", "C");
-        graph.AddEdge("B", "D");
-        graph.AddEdge("C", "D");
+        Suite suite = new();
 
-        var groups = graph.IndependentGroups();
-        Assert.Equal(["A"], groups[0]);
-        Assert.Equal(["B", "C"], groups[1]);
-        Assert.Equal(["D"], groups[2]);
+        suite.Add("directed-graph/topological-sort-orders-dependencies", _ =>
+        {
+            var graph = new Graph();
+            graph.AddEdge("A", "B");
+            graph.AddEdge("B", "C");
+
+            Expect(graph.TopologicalSort()).ToEqual(new[] { "A", "B", "C" });
+            return Verdict.Pass;
+        });
+
+        suite.Add("directed-graph/independent-groups-layers-diamond", _ =>
+        {
+            var graph = new Graph();
+            graph.AddEdge("A", "B");
+            graph.AddEdge("A", "C");
+            graph.AddEdge("B", "D");
+            graph.AddEdge("C", "D");
+
+            var groups = graph.IndependentGroups();
+            Expect(groups[0]).ToEqual(new[] { "A" });
+            Expect(groups[1]).ToEqual(new[] { "B", "C" });
+            Expect(groups[2]).ToEqual(new[] { "D" });
+            return Verdict.Pass;
+        });
+
+        return suite;
     }
 }

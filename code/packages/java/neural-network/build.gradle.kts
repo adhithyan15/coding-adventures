@@ -7,15 +7,25 @@ plugins {
     `java-library`
 }
 
-repositories {
-    mavenCentral()
+tasks.withType<JavaCompile> {
+    sourceCompatibility = "21"
+    targetCompatibility = "21"
+    options.release.set(21)
+    options.encoding = "UTF-8"
 }
 
 dependencies {
-    testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testImplementation("com.codingadventures:test-bootstrap:0.5.0")
+}
+
+val runTests = tasks.register<JavaExec>("runTests") {
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.codingadventures.neuralnetwork.NeuralNetworkTest")
+    outputs.upToDateWhen { false }
 }
 
 tasks.test {
-    useJUnitPlatform()
+    enabled = false
+    dependsOn(runTests)
 }

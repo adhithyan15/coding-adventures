@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Migrate unit tests and `tool/mutation_check.dart` off `package:test` onto `coding_adventures_test_bootstrap` (`Suite`, `runMain`, `expect`, TAP v14 output).
+
 ## 0.1.0
 
 - Add the DT06 Fenwick tree with linear construction, one-based signed sums,

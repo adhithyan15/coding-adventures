@@ -14,7 +14,7 @@ import json
 import pathlib
 import re
 
-import pytest
+import _harness as pytest
 from conftest import load_make_conformance
 
 from coding_adventures_warrant_oracle import bindings_v2 as BV
@@ -269,7 +269,7 @@ def derived(rows):
 
 
 @pytest.fixture(scope="module")
-def baseline():
+def baseline(mc):
     import cases_binding
 
     return derived(cases_binding.ROWS)

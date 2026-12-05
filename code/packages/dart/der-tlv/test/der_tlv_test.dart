@@ -3,7 +3,16 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:coding_adventures_der_tlv/der_tlv.dart';
-import 'package:test/test.dart';
+import 'package:coding_adventures_test_bootstrap/test_bootstrap.dart';
+
+void _expectThrows<E extends Object>(void Function() fn) {
+  try {
+    fn();
+  } on E {
+    return;
+  }
+  throw BootstrapAssertionError('expected $E to be thrown');
+}
 
 Map<String, dynamic> loadFixture() {
   final candidates = [
@@ -85,8 +94,9 @@ Map<String, dynamic> runDecode(
     if (testCase['operation'] == 'decode-one') {
       final result = decodeOne(input, configured);
       final projection = elementResult(result.element, 0);
-      expect(projection['remainder_offset'],
-          input.length - result.remainder.length);
+      expect(
+        projection['remainder_offset'],
+      ).toBe(input.length - result.remainder.length);
       return projection;
     }
     return elementResult(decodeExact(input, configured), 0);
@@ -129,39 +139,47 @@ Map<String, dynamic> runCursor(
   };
 }
 
-void main() {
+Future<void> main(List<String> args) async {
   final fixture = loadFixture();
   final cases = fixture['cases'] as List<dynamic>;
 
-  test('pins the closed DER TLV profile', () {
-    expect(cases, hasLength(54));
-    expect(fixture['error_ids'] as List<dynamic>, hasLength(17));
-  });
+  final suite = Suite()
+    ..add('profile/pins_closed_der_tlv_profile', (ctx) {
+      expect(cases).toHaveLength(54);
+      expect(fixture['error_ids'] as List<dynamic>).toHaveLength(17);
+      return const Pass();
+    });
 
   for (final raw in cases) {
     final testCase = raw as Map<String, dynamic>;
-    test(testCase['id'] as String, () {
+    final caseId = testCase['id'] as String;
+    suite.add('cases/$caseId', (ctx) {
       final input = materialize(testCase['input'] as List<dynamic>);
       final configured = limits(fixture, testCase);
       final actual = testCase['operation'] == 'cursor'
           ? runCursor(testCase, input, configured)
           : runDecode(testCase, input, configured);
-      expect(actual, testCase['expected']);
+      expect(actual).toEqual(testCase['expected']);
       if (testCase['redacted_input_hex'] case final String hostile) {
-        expect(jsonEncode(actual), isNot(contains(hostile)));
+        expect(jsonEncode(actual)).not.toContain(hostile);
       }
+      return const Pass();
     });
   }
 
-  test('element views share the caller buffer', () {
-    final input = Uint8List.fromList([0x04, 0x01, 0x2a]);
-    final element = decodeExact(input);
-    input[2] = 0x7f;
-    expect(element.value, [0x7f]);
-  });
+  suite
+    ..add('views/element_views_share_caller_buffer', (ctx) {
+      final input = Uint8List.fromList([0x04, 0x01, 0x2a]);
+      final element = decodeExact(input);
+      input[2] = 0x7f;
+      expect(element.value).toEqual(Uint8List.fromList([0x7f]));
+      return const Pass();
+    })
+    ..add('limits/negative_limits_are_rejected', (ctx) {
+      _expectThrows<ArgumentError>(() => DerLimits(maxElements: -1));
+      _expectThrows<ArgumentError>(() => DerLimits(maxTagNumber: 0x100000000));
+      return const Pass();
+    });
 
-  test('negative limits are rejected', () {
-    expect(() => DerLimits(maxElements: -1), throwsArgumentError);
-    expect(() => DerLimits(maxTagNumber: 0x100000000), throwsArgumentError);
-  });
+  exitCode = await runMain(suite, args);
 }

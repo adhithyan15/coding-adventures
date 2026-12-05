@@ -21,7 +21,7 @@ import pathlib
 import subprocess
 import sys
 
-import pytest
+import _harness as pytest
 
 from coding_adventures_warrant_oracle import ast as A
 from coding_adventures_warrant_oracle.errors import OracleError

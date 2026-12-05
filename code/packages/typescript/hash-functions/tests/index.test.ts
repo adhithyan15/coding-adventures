@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 
 import {
   avalancheScore,
@@ -8,7 +8,17 @@ import {
   fnv1a64,
   murmur3_32,
   polynomialRolling,
-} from "../src/index";
+} from "../src/index.js";
+
+function expectRangeError(fn: () => unknown): void {
+  let caught: unknown;
+  try {
+    fn();
+  } catch (err) {
+    caught = err;
+  }
+  expect(caught instanceof RangeError).toBe(true);
+}
 
 describe("FNV-1a", () => {
   it("matches 32-bit vectors", () => {
@@ -51,7 +61,7 @@ describe("polynomialRolling", () => {
   it("honors custom parameters", () => {
     expect(polynomialRolling("hello", 37n)).not.toBe(polynomialRolling("hello"));
     expect(polynomialRolling("hello world", 31n, 100n)).toBeLessThan(100n);
-    expect(() => polynomialRolling("x", 31n, 0n)).toThrow(RangeError);
+    expectRangeError(() => polynomialRolling("x", 31n, 0n));
   });
 });
 
@@ -85,9 +95,9 @@ describe("analysis helpers", () => {
   });
 
   it("rejects invalid analysis inputs", () => {
-    expect(() => avalancheScore(fnv1a32, 0, 1)).toThrow(RangeError);
-    expect(() => avalancheScore(fnv1a32, 32, 0)).toThrow(RangeError);
-    expect(() => distributionTest(fnv1a32, [], 10)).toThrow(RangeError);
-    expect(() => distributionTest(fnv1a32, ["x"], 0)).toThrow(RangeError);
+    expectRangeError(() => avalancheScore(fnv1a32, 0, 1));
+    expectRangeError(() => avalancheScore(fnv1a32, 32, 0));
+    expectRangeError(() => distributionTest(fnv1a32, [], 10));
+    expectRangeError(() => distributionTest(fnv1a32, ["x"], 0));
   });
 });

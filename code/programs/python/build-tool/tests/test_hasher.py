@@ -8,7 +8,7 @@ import os
 import subprocess
 from pathlib import Path
 
-import pytest
+from _harness import mark_skipif, parametrize, raises, skip
 
 import build_tool.hasher as hasher_module
 from build_tool.discovery import Package, discover_packages
@@ -173,7 +173,7 @@ class TestCollectSourceFiles:
         assert "go.mod" in names
         assert "go.sum" in names
 
-    @pytest.mark.parametrize(
+    @parametrize(
         ("case_path", "is_starlark"),
         (
             (SOURCE_COLLECTION_CASES[0], False),
@@ -248,7 +248,7 @@ class TestCollectSourceFiles:
             declared_srcs=["*.py", "[z-a].py"],
         )
 
-        with pytest.raises(GlobPatternError):
+        with raises(GlobPatternError):
             _collect_source_files(pkg)
 
     def test_sorted_lexicographically(self, tmp_path):
@@ -280,7 +280,7 @@ class TestCollectSourceFiles:
             GENERATED_DIRECTORY_COMPONENTS,
         )
 
-    @pytest.mark.parametrize(
+    @parametrize(
         ("is_starlark", "declared_srcs"),
         ((False, []), (True, ["**/*.py"])),
         ids=("extension", "declared-sources"),
@@ -322,7 +322,7 @@ class TestCollectSourceFiles:
 
         assert relative_files == {"BUILD", "main.py", *retained_paths}
 
-    @pytest.mark.parametrize(
+    @parametrize(
         ("is_starlark", "declared_srcs"),
         ((False, []), (True, ["**/*.py"])),
         ids=("extension", "declared-sources"),
@@ -364,7 +364,7 @@ class TestCollectSourceFiles:
 
         assert relative_files == {"BUILD", "source/main.py"}
 
-    @pytest.mark.skipif(os.name == "nt", reason="POSIX symlink semantics")
+    @mark_skipif(os.name == "nt", reason="POSIX symlink semantics")
     def test_prunes_real_posix_directory_and_file_symlinks(self, tmp_path):
         pkg_dir = tmp_path / "code" / "packages" / "python" / "test-pkg"
         pkg_dir.mkdir(parents=True)
@@ -380,7 +380,7 @@ class TestCollectSourceFiles:
             )
             (pkg_dir / "linked.py").symlink_to(external_source)
         except OSError as error:
-            pytest.skip(f"symlink creation unavailable: {error}")
+            skip(f"symlink creation unavailable: {error}")
 
         pkg = Package(name="python/test-pkg", path=pkg_dir, language="python")
         relative_files = {
@@ -389,7 +389,7 @@ class TestCollectSourceFiles:
 
         assert relative_files == {"BUILD", "main.py"}
 
-    @pytest.mark.skipif(os.name != "nt", reason="Windows junction semantics")
+    @mark_skipif(os.name != "nt", reason="Windows junction semantics")
     def test_prunes_real_windows_junction(self, tmp_path):
         pkg_dir = tmp_path / "code" / "packages" / "python" / "test-pkg"
         pkg_dir.mkdir(parents=True)
@@ -406,7 +406,7 @@ class TestCollectSourceFiles:
             text=True,
         )
         if created.returncode != 0:
-            pytest.skip(f"junction creation unavailable: {created.stderr.strip()}")
+            skip(f"junction creation unavailable: {created.stderr.strip()}")
 
         try:
             pkg = Package(name="python/test-pkg", path=pkg_dir, language="python")
@@ -448,7 +448,7 @@ class TestHashFile:
 
         monkeypatch.setattr(os, "lstat", mismatched_lstat)
 
-        with pytest.raises(
+        with raises(
             OSError, match="source path changed or is not a regular file"
         ):
             _update_file_frame(
@@ -473,12 +473,12 @@ class TestHashFile:
 
         monkeypatch.setattr(os, "fstat", changing_fstat)
 
-        with pytest.raises(OSError, match="source changed while hashing"):
+        with raises(OSError, match="source changed while hashing"):
             _update_file_frame(
                 hashlib.sha256(), "code/source.py", source, tmp_path
             )
 
-    @pytest.mark.skipif(os.name != "nt", reason="Windows junction semantics")
+    @mark_skipif(os.name != "nt", reason="Windows junction semantics")
     def test_frame_rejects_ancestor_replaced_by_windows_junction(self, tmp_path):
         package_root = tmp_path / "package"
         nested = package_root / "nested"
@@ -498,10 +498,10 @@ class TestHashFile:
             text=True,
         )
         if created.returncode != 0:
-            pytest.skip(f"junction creation unavailable: {created.stderr.strip()}")
+            skip(f"junction creation unavailable: {created.stderr.strip()}")
 
         try:
-            with pytest.raises(
+            with raises(
                 OSError, match="source path contains a linked directory"
             ):
                 _update_file_frame(
@@ -513,7 +513,7 @@ class TestHashFile:
         finally:
             os.rmdir(nested)
 
-    @pytest.mark.skipif(os.name != "nt", reason="Windows junction semantics")
+    @mark_skipif(os.name != "nt", reason="Windows junction semantics")
     def test_frame_rejects_windows_junction_to_package_sibling(self, tmp_path):
         package_root = tmp_path / "package"
         nested = package_root / "nested"
@@ -533,10 +533,10 @@ class TestHashFile:
             text=True,
         )
         if created.returncode != 0:
-            pytest.skip(f"junction creation unavailable: {created.stderr.strip()}")
+            skip(f"junction creation unavailable: {created.stderr.strip()}")
 
         try:
-            with pytest.raises(
+            with raises(
                 OSError, match="source path contains a linked directory"
             ):
                 _update_file_frame(
@@ -548,7 +548,7 @@ class TestHashFile:
         finally:
             os.rmdir(nested)
 
-    @pytest.mark.skipif(os.name != "nt", reason="Windows junction semantics")
+    @mark_skipif(os.name != "nt", reason="Windows junction semantics")
     def test_frame_rejects_package_root_replaced_by_windows_junction(
         self, tmp_path
     ):
@@ -569,10 +569,10 @@ class TestHashFile:
             text=True,
         )
         if created.returncode != 0:
-            pytest.skip(f"junction creation unavailable: {created.stderr.strip()}")
+            skip(f"junction creation unavailable: {created.stderr.strip()}")
 
         try:
-            with pytest.raises(
+            with raises(
                 OSError, match="source path contains a linked directory"
             ):
                 _update_file_frame(
@@ -584,7 +584,7 @@ class TestHashFile:
         finally:
             os.rmdir(package_root)
 
-    @pytest.mark.skipif(os.name != "nt", reason="Windows reparse semantics")
+    @mark_skipif(os.name != "nt", reason="Windows reparse semantics")
     def test_frame_rejects_ancestor_mutated_after_directory_lock(
         self, tmp_path, monkeypatch
     ):
@@ -674,7 +674,7 @@ class TestHashFile:
             hasher_module, "_windows_lock_unlinked_directories", lock_then_mutate
         )
         try:
-            with pytest.raises(
+            with raises(
                 OSError, match="opened source did not retain its lexical path"
             ):
                 _update_file_frame(
@@ -686,7 +686,7 @@ class TestHashFile:
         finally:
             os.rmdir(nested)
 
-    @pytest.mark.skipif(os.name == "nt", reason="POSIX symlink semantics")
+    @mark_skipif(os.name == "nt", reason="POSIX symlink semantics")
     def test_frame_rejects_ancestor_replaced_by_posix_symlink(self, tmp_path):
         package_root = tmp_path / "package"
         nested = package_root / "nested"
@@ -701,7 +701,7 @@ class TestHashFile:
         nested.rmdir()
         nested.symlink_to(external, target_is_directory=True)
 
-        with pytest.raises(OSError):
+        with raises(OSError):
             _update_file_frame(
                 hashlib.sha256(),
                 "code/packages/python/test/source.py",
@@ -709,7 +709,7 @@ class TestHashFile:
                 package_root,
             )
 
-    @pytest.mark.skipif(os.name == "nt", reason="POSIX no-follow semantics")
+    @mark_skipif(os.name == "nt", reason="POSIX no-follow semantics")
     def test_frame_rejects_lexical_parent_escape(self, tmp_path):
         package_root = tmp_path / "package"
         package_root.mkdir()
@@ -718,7 +718,7 @@ class TestHashFile:
         source = external / "source.py"
         source.write_bytes(b"outside")
 
-        with pytest.raises(OSError, match="source path is outside its package"):
+        with raises(OSError, match="source path is outside its package"):
             _update_file_frame(
                 hashlib.sha256(),
                 "code/packages/python/test/source.py",
@@ -726,7 +726,7 @@ class TestHashFile:
                 package_root,
             )
 
-    @pytest.mark.skipif(os.name == "nt", reason="POSIX no-follow semantics")
+    @mark_skipif(os.name == "nt", reason="POSIX no-follow semantics")
     def test_frame_fails_closed_without_no_follow_support(
         self, tmp_path, monkeypatch
     ):
@@ -734,7 +734,7 @@ class TestHashFile:
         source.write_bytes(b"source")
         monkeypatch.delattr(os, "O_NOFOLLOW", raising=False)
 
-        with pytest.raises(
+        with raises(
             OSError, match="source no-follow support is unavailable"
         ):
             _update_file_frame(
@@ -769,7 +769,7 @@ class TestHashPackage:
 
         assert h1 != h2
 
-    @pytest.mark.parametrize(
+    @parametrize(
         ("is_starlark", "declared_srcs"),
         ((False, []), (True, ["**/*.py"])),
         ids=("extension", "declared-sources"),
@@ -844,7 +844,7 @@ class TestHashPackage:
 
         assert hash_package(pkg) == expected
 
-    @pytest.mark.parametrize("package_basename", ("packages", "programs"))
+    @parametrize("package_basename", ("packages", "programs"))
     def test_repository_path_anchor_ignores_later_bucket_names(
         self, tmp_path, package_basename
     ):
@@ -926,7 +926,7 @@ class TestHashDeps:
         h2 = hash_deps("python/pkg-a", graph, pkg_hashes)
         assert h1 == h2
 
-    @pytest.mark.parametrize("case_path", HASHING_CACHE_CASES)
+    @parametrize("case_path", HASHING_CACHE_CASES)
     def test_matches_language_neutral_hashing_cache_oracle(self, case_path):
         case = json.loads(case_path.read_text(encoding="utf-8"))
         options = case["input"]["options"]
@@ -996,7 +996,7 @@ class TestHashDeps:
             "python/app", second, second_digests
         )
 
-    @pytest.mark.parametrize(
+    @parametrize(
         "digest",
         (
             "AB" * 32,
@@ -1009,7 +1009,7 @@ class TestHashDeps:
         graph = DirectedGraph()
         graph.add_edge("python/base", "python/app")
 
-        with pytest.raises(
+        with raises(
             ValueError, match="invalid SHA-256 dependency digest"
         ) as exc:
             hash_deps("python/app", graph, {"python/base": digest})
@@ -1020,10 +1020,10 @@ class TestHashDeps:
         graph = DirectedGraph()
         graph.add_edge("python/base", "python/app")
 
-        with pytest.raises(ValueError, match="missing SHA-256 dependency digest"):
+        with raises(ValueError, match="missing SHA-256 dependency digest"):
             hash_deps("python/app", graph, {})
 
-    @pytest.mark.parametrize("invalid_role", ("package", "dependency"))
+    @parametrize("invalid_role", ("package", "dependency"))
     def test_rejects_invalid_combined_digest_input(self, invalid_role):
         package_digest = "11" * 32
         dependencies_digest = "22" * 32
@@ -1033,5 +1033,5 @@ class TestHashDeps:
         else:
             dependencies_digest = invalid_digest
 
-        with pytest.raises(ValueError, match=f"invalid SHA-256 {invalid_role} digest"):
+        with raises(ValueError, match=f"invalid SHA-256 {invalid_role} digest"):
             combine_hashes(package_digest, dependencies_digest)

@@ -1,5 +1,5 @@
 /** Fault wrappers (VER04r section 8; R70, R94). */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { KitError } from "../../src/v2/errors.ts";
 import { compileFault } from "../../src/v2/faults.ts";
 import { type OpSig, Program, readOp } from "../../src/v2/ir.ts";
@@ -61,7 +61,7 @@ describe("the three wrappers", () => {
       row("pre", { rewrites: [{ param: "z", expr: U8(1) }] }), row("pre", { rewrites: [{ param: "a", expr: U8(1) }, { param: "a", expr: U8(2) }] }),
       row("pre", { rewrites: [{ param: 1, expr: U8(1) }] }), { ...row("post", { expr: U8(1) }), requires: ["ir.fancy"] },
     ]) {
-      expect(code(() => compileFault(program(), bad, two)), JSON.stringify(bad)).toBe("corpus");
+      expect(code(() => compileFault(program(), bad, two))).toBe("corpus");
     }
     const clash = readOp("f", { params: [["result", "U8"]], ret: "U8", requires: ["ir.core"] });
     expect(code(() => compileFault(program(), row("post", { expr: U8(1) }), clash))).toBe("corpus");

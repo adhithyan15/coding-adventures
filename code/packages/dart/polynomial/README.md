@@ -66,7 +66,7 @@ MA03  qr-encoder    ← QR code generation
 
 ```bash
 dart pub get
-dart test
+dart run test/polynomial_test.dart
 ```
 
 ## Spec

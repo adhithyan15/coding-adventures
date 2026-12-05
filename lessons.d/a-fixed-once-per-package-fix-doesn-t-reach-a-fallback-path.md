@@ -1,3 +1,7 @@
+---
+category: Cross-platform & Windows BUILD_windows
+---
+
 # A fixed-once-per-package fix doesn't reach a fallback path — an absent `BUILD_windows` still runs the POSIX `BUILD` verbatim on Windows
 
 PR #11553 (Swift ZIP) repaired the Windows dependency-closure detection so far more

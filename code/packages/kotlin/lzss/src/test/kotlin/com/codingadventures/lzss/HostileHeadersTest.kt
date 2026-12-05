@@ -10,18 +10,32 @@
 
 package com.codingadventures.lzss
 
-import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
-import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.function.ThrowingSupplier
+import com.codingadventures.testbootstrapkt.l0.BootstrapAssertionError
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.expect
+import com.codingadventures.testbootstrapkt.l0.expectThrown
 import java.time.Duration
 import java.util.Random
-import kotlin.test.assertContentEquals
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
-class HostileHeadersTest {
+object HostileHeadersTest {
 
     private val limit: Duration = Duration.ofSeconds(20)
+
+    fun register(suite: Suite) {
+        suite.registerTest("HostileHeadersTest/maxHeaderOnly", ::maxHeaderOnly)
+        suite.registerTest("HostileHeadersTest/maxLengthOneLiteral", ::maxLengthOneLiteral)
+        suite.registerTest("HostileHeadersTest/blockCountLargerThanRemainingBytes", ::blockCountLargerThanRemainingBytes)
+        suite.registerTest("HostileHeadersTest/lengthInconsistentWithTokens", ::lengthInconsistentWithTokens)
+        suite.registerTest("HostileHeadersTest/invalidMatchOffsetsAreRejected", ::invalidMatchOffsetsAreRejected)
+        suite.registerTest("HostileHeadersTest/longOverlappingMatchesDecodeInLinearTime", ::longOverlappingMatchesDecodeInLinearTime)
+        suite.registerTest("HostileHeadersTest/roundTripEveryInputUpToLength2", ::roundTripEveryInputUpToLength2)
+        suite.registerTest("HostileHeadersTest/roundTripSeededRandomInputs", ::roundTripSeededRandomInputs)
+    }
 
     private fun b(vararg v: Int): ByteArray = ByteArray(v.size) { v[it].toByte() }
 
@@ -30,46 +44,64 @@ class HostileHeadersTest {
 
     private fun str(s: String): ByteArray = s.toByteArray(Charsets.ISO_8859_1)
 
-    private fun <T> quick(body: () -> T): T = assertTimeoutPreemptively(limit, ThrowingSupplier { body() })
+    private fun <T> quick(body: () -> T): T {
+        val executor = Executors.newSingleThreadExecutor()
+        val future = executor.submit(Callable { body() })
+        return try {
+            future.get(limit.toMillis(), TimeUnit.MILLISECONDS)
+        } catch (_: TimeoutException) {
+            future.cancel(true)
+            throw BootstrapAssertionError("execution exceeded timeout of $limit")
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw BootstrapAssertionError("interrupted while awaiting result")
+        } catch (e: ExecutionException) {
+            when (val cause = e.cause) {
+                is RuntimeException -> throw cause
+                is Error -> throw cause
+                else -> throw AssertionError(cause)
+            }
+        } finally {
+            executor.shutdownNow()
+        }
+    }
 
     private fun hdr(len: Long, blocks: Long): ByteArray = u32(len) + u32(blocks)
 
-    @Test
-    fun maxHeaderOnly() {
-        assertEquals(0, quick { LZSS.decompress(ByteArray(8) { 0xFF.toByte() }) }.size)
+    private fun maxHeaderOnly() {
+        expect(quick { LZSS.decompress(ByteArray(8) { 0xFF.toByte() }) }.size).toBe(0)
     }
 
-    @Test
-    fun maxLengthOneLiteral() {
-        assertContentEquals(str("x"), quick { LZSS.decompress(hdr(0x7FFFFFFFL, 1) + b(0, 120)) })
-        assertContentEquals(str("x"), quick { LZSS.decompress(hdr(0xFFFFFFFFL, 1) + b(0, 120)) })
+    private fun maxLengthOneLiteral() {
+        expect(quick { LZSS.decompress(hdr(0x7FFFFFFFL, 1) + b(0, 120)) }).toEqual(str("x"))
+        expect(quick { LZSS.decompress(hdr(0xFFFFFFFFL, 1) + b(0, 120)) }).toEqual(str("x"))
     }
 
-    @Test
-    fun blockCountLargerThanRemainingBytes() {
-        assertContentEquals(str("hi"), quick { LZSS.decompress(hdr(2, 0xFFFFFFFFL) + b(0, 104, 105)) })
+    private fun blockCountLargerThanRemainingBytes() {
+        expect(quick { LZSS.decompress(hdr(2, 0xFFFFFFFFL) + b(0, 104, 105)) }).toEqual(str("hi"))
     }
 
-    @Test
-    fun lengthInconsistentWithTokens() {
-        assertContentEquals(str("h"), LZSS.decompress(hdr(1, 1) + b(0, 104, 105)))
+    private fun lengthInconsistentWithTokens() {
+        expect(LZSS.decompress(hdr(1, 1) + b(0, 104, 105))).toEqual(str("h"))
     }
 
-    @Test
-    fun invalidMatchOffsetsAreRejected() {
-        assertFailsWith<IllegalArgumentException> { quick { LZSS.decompress(hdr(100, 1) + b(1, 0, 0, 5)) } }
-        assertFailsWith<IllegalArgumentException> { quick { LZSS.decompress(hdr(100, 1) + b(1, 255, 255, 255)) } }
+    private fun invalidMatchOffsetsAreRejected() {
+        expectThrown { quick { LZSS.decompress(hdr(100, 1) + b(1, 0, 0, 5)) } }
+            .toThrow<IllegalArgumentException>()
+        expectThrown { quick { LZSS.decompress(hdr(100, 1) + b(1, 255, 255, 255)) } }
+            .toThrow<IllegalArgumentException>()
     }
 
-    @Test
-    fun longOverlappingMatchesDecodeInLinearTime() {
+    private fun longOverlappingMatchesDecodeInLinearTime() {
         val d = ByteArray(2_000_000) { 'A'.code.toByte() }
         val c = LZSS.compress(d)
-        assertContentEquals(d, quick { LZSS.decompress(c) })
+        val out = quick { LZSS.decompress(c) }
+        if (!d.contentEquals(out)) {
+            throw BootstrapAssertionError("long overlapping match decode mismatch")
+        }
     }
 
-    @Test
-    fun roundTripEveryInputUpToLength2() {
+    private fun roundTripEveryInputUpToLength2() {
         val inputs = ArrayList<ByteArray>()
         inputs.add(ByteArray(0))
         for (a in 0..255) {
@@ -77,17 +109,22 @@ class HostileHeadersTest {
             for (c in 0..255) inputs.add(b(a, c))
         }
         for (d in inputs) {
-            assertContentEquals(d, LZSS.decompress(LZSS.compress(d)))
+            val out = LZSS.decompress(LZSS.compress(d))
+            if (!d.contentEquals(out)) {
+                throw BootstrapAssertionError("round-trip mismatch for ${d.contentToString()}")
+            }
         }
     }
 
-    @Test
-    fun roundTripSeededRandomInputs() {
+    private fun roundTripSeededRandomInputs() {
         val rng = Random(0x5EED)
         val alphabets = intArrayOf(2, 4, 16, 256)
         for (i in 0 until 300) {
             val d = ByteArray(3 + rng.nextInt(597)) { rng.nextInt(alphabets[i % 4]).toByte() }
-            assertContentEquals(d, LZSS.decompress(LZSS.compress(d)))
+            val out = LZSS.decompress(LZSS.compress(d))
+            if (!d.contentEquals(out)) {
+                throw BootstrapAssertionError("random round-trip mismatch at i=$i")
+            }
         }
     }
 }

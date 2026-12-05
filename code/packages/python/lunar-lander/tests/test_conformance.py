@@ -7,9 +7,11 @@ ground touchdown contact time solver, fuel refunds, and all refusal/error arms.
 from __future__ import annotations
 
 import json
+from functools import partial
 from pathlib import Path
 
-import pytest
+from _harness import raises, wrap_test
+from coding_adventures_test_bootstrap import Suite
 
 from lunar_lander import (
     BurnCommand,
@@ -33,8 +35,7 @@ def load_fixtures() -> list[dict]:
     return data["cases"]
 
 
-@pytest.mark.parametrize("case", load_fixtures(), ids=lambda c: c["id"])
-def test_case_conformance(case: dict) -> None:
+def check_case_conformance(case: dict) -> None:
     """Replays every case from canonical lunar-lander-v1 corpus."""
     initial_state = LanderState(**case["initial_state"])
 
@@ -74,7 +75,7 @@ def test_case_conformance(case: dict) -> None:
         )
         expected_err = case["expected_error"]
 
-        with pytest.raises(LanderError) as val_exc:
+        with raises(LanderError) as val_exc:
             validate_burn(initial_state, cmd)
         assert (
             val_exc.value == expected_err
@@ -82,7 +83,7 @@ def test_case_conformance(case: dict) -> None:
             or val_exc.value.__class__.__name__ == expected_err
         ), f"Case {case['id']} validate_burn error mismatch"
 
-        with pytest.raises(LanderError) as step_exc:
+        with raises(LanderError) as step_exc:
             step_burn(initial_state, cmd)
         assert (
             step_exc.value == expected_err
@@ -90,4 +91,13 @@ def test_case_conformance(case: dict) -> None:
             or step_exc.value.__class__.__name__ == expected_err
         ), f"Case {case['id']} step_burn error mismatch"
     else:
-        pytest.fail(f"Case {case['id']} has neither turns nor command")
+        raise AssertionError(f"Case {case['id']} has neither turns nor command")
+
+
+def register_parametrized(suite: Suite) -> None:
+    """Register all 39 canonical lunar-lander-v1 corpus cases."""
+    for case in load_fixtures():
+        suite.add(
+            f"test_conformance/test_case_conformance/{case['id']}",
+            wrap_test(partial(check_case_conformance, case)),
+        )

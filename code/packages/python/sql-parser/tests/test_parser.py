@@ -32,11 +32,26 @@ Test organisation
 
 from __future__ import annotations
 
-import pytest
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from lang_parser import ASTNode, GrammarParseError, GrammarParser
 from lexer import Token
 
 from sql_parser import create_sql_parser, parse_sql
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+) -> Iterator[None]:
+    try:
+        yield
+    except exc_type:
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -709,22 +724,22 @@ class TestErrors:
 
     def test_incomplete_select(self) -> None:
         """Just 'SELECT' with nothing else is invalid."""
-        with pytest.raises((GrammarParseError, Exception)):
+        with _raises((GrammarParseError, Exception)):
             parse_sql("SELECT")
 
     def test_bare_keyword(self) -> None:
         """A lone keyword that is not a valid statement."""
-        with pytest.raises((GrammarParseError, Exception)):
+        with _raises((GrammarParseError, Exception)):
             parse_sql("WHERE id = 1")
 
     def test_missing_values_keyword(self) -> None:
         """INSERT INTO without VALUES keyword."""
-        with pytest.raises((GrammarParseError, Exception)):
+        with _raises((GrammarParseError, Exception)):
             parse_sql("INSERT INTO users (id) (1)")
 
     def test_empty_input(self) -> None:
         """Empty input cannot match 'program' (needs at least one statement)."""
-        with pytest.raises((GrammarParseError, Exception)):
+        with _raises((GrammarParseError, Exception)):
             parse_sql("")
 
 
@@ -853,3 +868,37 @@ class TestDerivedTableImplicitAS:
             "SELECT t1.x, t2.y FROM (SELECT 1 AS x) t1, (SELECT 2 AS y) t2"
         )
         assert ast.rule_name == "program"
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all sql-parser tests into a deterministic Suite."""
+    suite = Suite()
+    for attr_name, obj in list(globals().items()):
+        if attr_name.startswith("Test") and isinstance(obj, type):
+            for name, member in obj.__dict__.items():
+                if name.startswith("test_") and callable(member):
+
+                    def _call(
+                        cls: type[Any] = obj, method_name: str = name
+                    ) -> None:
+                        getattr(cls(), method_name)()
+
+                    suite.add(f"{obj.__name__}.{name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

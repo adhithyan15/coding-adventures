@@ -1,6 +1,7 @@
 import json
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 from spice_netlist_parser import (
@@ -79,18 +80,19 @@ def test_run_netlist_json_exposes_raw_output_artifacts() -> None:
     assert payload["wrdata"] == case["expected"]["wrdata"]
 
 
-def test_module_cli_runs_a_deck_file_as_json(tmp_path: Path) -> None:
+def test_module_cli_runs_a_deck_file_as_json() -> None:
     corpus = json.loads(_grammar_path("berkeley-v1-cli-corpus.json").read_text(encoding="utf-8"))
     case = next(case for case in corpus["cases"] if case["id"] == "raw-output-artifacts")
-    deck_path = tmp_path / "raw-output.cir"
-    deck_path.write_text(case["deck"], encoding="utf-8")
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        deck_path = Path(tmp_dir) / "raw-output.cir"
+        deck_path.write_text(case["deck"], encoding="utf-8")
 
-    completed = subprocess.run(
-        [sys.executable, "-m", "spice_netlist_parser.cli", "run", "--json", str(deck_path)],
-        check=False,
-        capture_output=True,
-        text=True,
-    )
+        completed = subprocess.run(
+            [sys.executable, "-m", "spice_netlist_parser.cli", "run", "--json", str(deck_path)],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
 
     assert completed.returncode == 0, completed.stderr
     payload = json.loads(completed.stdout)

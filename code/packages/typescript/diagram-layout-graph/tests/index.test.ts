@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   graphDiagram,
   graphEdge,
@@ -47,7 +47,7 @@ describe("layoutGraphDiagram", () => {
   it("keeps mixed-width disconnected nodes separated", () => {
     const diagram = graphDiagram(
       [
-        graphNode("Wide", "A very wide disconnected state"),
+        graphNode("Wide", { label: { text: "A very wide disconnected state" } }),
         graphNode("Narrow"),
       ],
       [],

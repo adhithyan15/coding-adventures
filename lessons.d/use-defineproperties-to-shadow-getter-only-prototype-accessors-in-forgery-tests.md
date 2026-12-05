@@ -1,3 +1,7 @@
+---
+category: TypeScript / JavaScript
+---
+
 # Use defineProperties to shadow getter-only prototype accessors in forgery tests
 
 `Object.assign` uses ordinary assignment semantics, so it cannot create an own

@@ -1,10 +1,5 @@
-load("code/packages/starlark/library-rules/typescript_library.star", "ts_library")
-
-_targets = [
-    ts_library(
-        name = "sir-runtime-pairs",
-        srcs = ["src/**/*.ts", "tests/**/*.ts"],
-        deps = [],
-        test_runner = "vitest",
-    ),
-]
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
+npm ci --silent
+npm run build
+npm test

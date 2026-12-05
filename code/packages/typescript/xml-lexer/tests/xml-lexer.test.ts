@@ -21,7 +21,7 @@
  *  10. **Position tracking** — line and column numbers
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { tokenizeXML, createXMLLexer } from "../src/tokenizer.js";
 
 // ---------------------------------------------------------------------------

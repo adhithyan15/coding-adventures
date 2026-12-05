@@ -1,13 +1,13 @@
 {
   "name": "@coding-adventures/hkdf",
   "version": "0.1.0",
-  "description": "HKDF (HMAC-based Extract-and-Expand Key Derivation Function, RFC 5869) — implemented from scratch",
+  "description": "HKDF (HMAC-based Extract-and-Expand Key Derivation Function, RFC 5869) \u2014 implemented from scratch",
   "type": "module",
   "main": "src/index.ts",
   "scripts": {
-    "build": "tsc",
-    "test": "vitest run",
-    "test:coverage": "vitest run --coverage"
+    "build": "node node_modules/typescript/bin/tsc",
+    "test": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-lines=80 tests/*.test.ts",
+    "test:coverage": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-lines=80 tests/*.test.ts"
   },
   "author": "Adhithya Rajasekaran",
   "license": "MIT",
@@ -15,8 +15,8 @@
     "@coding-adventures/hmac": "file:../hmac"
   },
   "devDependencies": {
-    "typescript": "^5.0.0",
-    "vitest": "^4.1.11",
-    "@vitest/coverage-v8": "^4.1.11"
+    "@coding-adventures/test-bootstrap": "file:../test-bootstrap",
+    "@types/node": "^22.20.1",
+    "typescript": "^5.0.0"
   }
 }

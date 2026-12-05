@@ -17,9 +17,8 @@ from __future__ import annotations
 
 import sqlite3
 
-import pytest
-
 import mini_sqlite
+from _harness import raises
 from mini_sqlite import errors as mini_errors
 
 
@@ -129,7 +128,7 @@ class TestReadOnly:
 
     def test_insert_rejected(self) -> None:
         mini = mini_sqlite.connect(":memory:")
-        with pytest.raises(mini_errors.Error):
+        with raises(mini_errors.Error):
             mini.execute(
                 "INSERT INTO sqlite_master VALUES "
                 "('table', 'x', 'x', 0, 'CREATE TABLE x(a INT)')"
@@ -137,12 +136,12 @@ class TestReadOnly:
 
     def test_drop_table_rejected(self) -> None:
         mini = mini_sqlite.connect(":memory:")
-        with pytest.raises(mini_errors.Error):
+        with raises(mini_errors.Error):
             mini.execute("DROP TABLE sqlite_master")
 
     def test_create_table_with_reserved_name_rejected(self) -> None:
         mini = mini_sqlite.connect(":memory:")
-        with pytest.raises(mini_errors.Error):
+        with raises(mini_errors.Error):
             mini.execute("CREATE TABLE sqlite_master (a INT)")
 
     def test_real_sqlite_also_rejects_modification(self) -> None:
@@ -150,7 +149,7 @@ class TestReadOnly:
         # future SQLite ever loosens this, the test will start failing
         # and we'll know to revisit the mini-sqlite policy.
         ref = sqlite3.connect(":memory:")
-        with pytest.raises(sqlite3.Error):
+        with raises(sqlite3.Error):
             ref.execute("DROP TABLE sqlite_master")
 
 

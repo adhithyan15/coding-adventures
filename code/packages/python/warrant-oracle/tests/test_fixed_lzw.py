@@ -16,7 +16,7 @@ below took about 21 seconds in one process, so D33's "shard by chunk" is not nee
 
 from __future__ import annotations
 
-import pytest
+import _harness as pytest
 from conftest import adopter_bytes
 
 from coding_adventures_warrant_oracle.corpus_v1 import build_program

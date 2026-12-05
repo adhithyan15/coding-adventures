@@ -24,14 +24,24 @@ Test sections
 
 from __future__ import annotations
 
-import pytest
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
 
 # =============================================================================
 # Helpers
 # =============================================================================
 from barcode_2d import ModuleGrid  # noqa: E402
+from coding_adventures_test_bootstrap import (  # noqa: E402
+    PASS,
+    Ctx,
+    HarnessVerdict,
+    Suite,
+    run_main,
+)
 
-from micro_qr import (
+from micro_qr import (  # noqa: E402
     _FORMAT_TABLE,
     _SYMBOL_CONFIGS,
     ECCNotAvailableError,
@@ -52,6 +62,23 @@ from micro_qr import (
     grid_to_string,
     layout_grid,
 )
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    """Assert that the block raises ``exc_type`` (optionally matching regex)."""
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
 
 
 def grid_str(grid: ModuleGrid) -> str:
@@ -266,11 +293,12 @@ class TestStructuralModules:
 class TestDeterminism:
     """Encoding the same input twice yields identical grids."""
 
-    @pytest.mark.parametrize("inp", [
+    INPUTS = [
         "1", "12345", "HELLO", "A1B2C3", "hello", "https://a.b",
         "MICRO QR TEST", "", "01234567",
-    ])
-    def test_same_input_same_grid(self, inp: str):
+    ]
+
+    def _check_same_input_same_grid(self, inp: str):
         g1 = encode(inp)
         g2 = encode(inp)
         assert grid_str(g1) == grid_str(g2), f"non-deterministic for '{inp}'"
@@ -319,39 +347,39 @@ class TestEccConstraints:
         assert grid_str(gl) != grid_str(gq)
 
     def test_m1_rejects_ecc_l(self):
-        with pytest.raises(ECCNotAvailableError):
+        with _raises(ECCNotAvailableError):
             encode("1", version=MicroQRVersion.M1, ecc=MicroQREccLevel.L)
 
     def test_m1_rejects_ecc_m(self):
-        with pytest.raises(ECCNotAvailableError):
+        with _raises(ECCNotAvailableError):
             encode("1", version=MicroQRVersion.M1, ecc=MicroQREccLevel.M)
 
     def test_m1_rejects_ecc_q(self):
-        with pytest.raises(ECCNotAvailableError):
+        with _raises(ECCNotAvailableError):
             encode("1", version=MicroQRVersion.M1, ecc=MicroQREccLevel.Q)
 
     def test_m2_rejects_ecc_q(self):
-        with pytest.raises(ECCNotAvailableError):
+        with _raises(ECCNotAvailableError):
             encode("1", version=MicroQRVersion.M2, ecc=MicroQREccLevel.Q)
 
     def test_m3_rejects_ecc_q(self):
-        with pytest.raises(ECCNotAvailableError):
+        with _raises(ECCNotAvailableError):
             encode("1", version=MicroQRVersion.M3, ecc=MicroQREccLevel.Q)
 
     def test_m2_rejects_ecc_detection(self):
-        with pytest.raises(ECCNotAvailableError):
+        with _raises(ECCNotAvailableError):
             encode("1", version=MicroQRVersion.M2, ecc=MicroQREccLevel.Detection)
 
     def test_m3_rejects_ecc_detection(self):
-        with pytest.raises(ECCNotAvailableError):
+        with _raises(ECCNotAvailableError):
             encode("1", version=MicroQRVersion.M3, ecc=MicroQREccLevel.Detection)
 
     def test_m4_rejects_ecc_detection(self):
-        with pytest.raises(ECCNotAvailableError):
+        with _raises(ECCNotAvailableError):
             encode("1", version=MicroQRVersion.M4, ecc=MicroQREccLevel.Detection)
 
     def test_nonexistent_combo_raises(self):
-        with pytest.raises(ECCNotAvailableError):
+        with _raises(ECCNotAvailableError):
             # M1 only has Detection; L/M/Q all fail
             encode("1", version="M1", ecc="Q")
 
@@ -381,7 +409,7 @@ class TestCapacityBoundaries:
         assert g.rows == 17
 
     def test_m4_overflow_36_digits_raises(self):
-        with pytest.raises(InputTooLongError):
+        with _raises(InputTooLongError):
             encode("1" * 36)
 
     # ── M4-L byte (max 15) ──────────────────────────────────────────────────
@@ -391,7 +419,7 @@ class TestCapacityBoundaries:
         assert g.rows == 17
 
     def test_m4_l_overflow_16_bytes_raises(self):
-        with pytest.raises(InputTooLongError):
+        with _raises(InputTooLongError):
             encode("a" * 16)
 
     # ── M4-Q numeric (max 21) ────────────────────────────────────────────────
@@ -401,7 +429,7 @@ class TestCapacityBoundaries:
         assert g.rows == 17
 
     def test_m4_q_overflow_22_numeric_raises(self):
-        with pytest.raises(InputTooLongError):
+        with _raises(InputTooLongError):
             encode("1" * 22, ecc=MicroQREccLevel.Q)
 
     # ── M2-L byte (max 4) ────────────────────────────────────────────────────
@@ -418,11 +446,11 @@ class TestCapacityBoundaries:
     # ── M1 unsupported modes ─────────────────────────────────────────────────
 
     def test_m1_rejects_alphanumeric(self):
-        with pytest.raises((InputTooLongError, UnsupportedModeError)):
+        with _raises((InputTooLongError, UnsupportedModeError)):
             encode("HELLO", version=MicroQRVersion.M1, ecc=MicroQREccLevel.Detection)
 
     def test_m1_rejects_byte(self):
-        with pytest.raises((InputTooLongError, UnsupportedModeError)):
+        with _raises((InputTooLongError, UnsupportedModeError)):
             encode("hello", version=MicroQRVersion.M1, ecc=MicroQREccLevel.Detection)
 
 
@@ -489,26 +517,26 @@ class TestErrorHandling:
     """All error types surface correctly."""
 
     def test_input_too_long_message(self):
-        with pytest.raises(InputTooLongError, match="36"):
+        with _raises(InputTooLongError, match="36"):
             encode("1" * 36)
 
     def test_ecc_not_available_message(self):
-        with pytest.raises(ECCNotAvailableError):
+        with _raises(ECCNotAvailableError):
             encode("1", version=MicroQRVersion.M1, ecc=MicroQREccLevel.L)
 
     def test_unsupported_mode_m1_alpha(self):
         # M1 has no alpha/byte support; trying to force it should fail
-        with pytest.raises((UnsupportedModeError, InputTooLongError)):
+        with _raises((UnsupportedModeError, InputTooLongError)):
             encode("HELLO", version=MicroQRVersion.M1, ecc=MicroQREccLevel.Detection)
 
     def test_input_too_long_is_micro_qr_error(self):
         from micro_qr import MicroQRError
-        with pytest.raises(MicroQRError):
+        with _raises(MicroQRError):
             encode("1" * 36)
 
     def test_ecc_not_available_is_micro_qr_error(self):
         from micro_qr import MicroQRError
-        with pytest.raises(MicroQRError):
+        with _raises(MicroQRError):
             encode("1", version=MicroQRVersion.M1, ecc=MicroQREccLevel.L)
 
 
@@ -531,8 +559,7 @@ class TestCrossLanguageCorpus:
         ("hello",         15),   # M3-L byte mode 5 bytes
     ]
 
-    @pytest.mark.parametrize("inp,expected_size", CORPUS)
-    def test_corpus_dimensions(self, inp: str, expected_size: int):
+    def _check_corpus_dimensions(self, inp: str, expected_size: int):
         g = encode(inp)
         assert g.rows == expected_size, (
             f"input '{inp}': expected {expected_size}×{expected_size}, "
@@ -585,7 +612,7 @@ class TestEncodingModes:
     def test_m1_only_numeric(self):
         # M1 does not support alpha or byte
         cfg = next(c for c in _SYMBOL_CONFIGS if c.version == "M1")
-        with pytest.raises(UnsupportedModeError):
+        with _raises(UnsupportedModeError):
             _select_mode("HELLO", cfg)
 
     def test_byte_mode_utf8(self):
@@ -764,11 +791,11 @@ class TestFormatWordUtility:
                 )
 
     def test_invalid_symbol_indicator_raises(self):
-        with pytest.raises(ValueError):
+        with _raises(ValueError):
             compute_format_word(8, 0)
 
     def test_invalid_mask_pattern_raises(self):
-        with pytest.raises(ValueError):
+        with _raises(ValueError):
             compute_format_word(0, 4)
 
     def test_all_words_are_15_bit_values(self):
@@ -903,3 +930,49 @@ class TestSymbolConfigTable:
     def test_m4_q_has_most_ecc(self):
         m4q = next(c for c in _SYMBOL_CONFIGS if c.version == "M4" and c.ecc == "Q")
         assert m4q.ecc_cw == 14  # largest ECC block in Micro QR
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all micro-qr tests into a deterministic Suite."""
+    suite = Suite()
+    for attr_name, obj in list(globals().items()):
+        if attr_name.startswith("Test") and isinstance(obj, type):
+            for name, member in obj.__dict__.items():
+                if name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, method_name: str = name) -> None:
+                        getattr(cls(), method_name)()
+
+                    suite.add(f"{obj.__name__}.{name}", _wrap(_call))
+    for idx, inp in enumerate(TestDeterminism.INPUTS):
+        suite.add(
+            f"TestDeterminism.test_same_input_same_grid/case-{idx}",
+            _wrap(lambda s=inp: TestDeterminism()._check_same_input_same_grid(s)),
+        )
+    for idx, (inp, expected_size) in enumerate(TestCrossLanguageCorpus.CORPUS):
+        suite.add(
+            f"TestCrossLanguageCorpus.test_corpus_dimensions/case-{idx}",
+            _wrap(
+                lambda s=inp, sz=expected_size: (
+                    TestCrossLanguageCorpus()._check_corpus_dimensions(s, sz)
+                )
+            ),
+        )
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

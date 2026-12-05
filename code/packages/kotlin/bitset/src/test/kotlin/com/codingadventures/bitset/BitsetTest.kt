@@ -10,417 +10,369 @@
 
 package com.codingadventures.bitset
 
-import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertThrows
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNotEquals
-import kotlin.test.assertTrue
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
+import com.codingadventures.testbootstrapkt.l0.expectThrown
+import kotlin.system.exitProcess
 
-class BitsetTest {
+fun buildSuite(): Suite {
+    val suite = Suite()
 
     // =========================================================================
     // 1. Constructors and Factory Methods
     // =========================================================================
 
-    @Test
-    fun constructorCreatesZeroFilledBitset() {
+    suite.add("constructors/zero-filled") {
         val bs = Bitset(100)
-        assertEquals(100, bs.length())
-        assertEquals(0, bs.popcount())
-        assertFalse(bs.any())
+        expect(bs.length()).toBe(100)
+        expect(bs.popcount()).toBe(0)
+        expect(bs.any()).toBeFalse()
+        Verdict.Pass
     }
-
-    @Test
-    fun constructorSizeZeroCreatesEmpty() {
+    suite.add("constructors/size-zero") {
         val bs = Bitset(0)
-        assertEquals(0, bs.length())
-        assertEquals(0, bs.capacity())
-        assertEquals(0, bs.popcount())
+        expect(bs.length()).toBe(0)
+        expect(bs.capacity()).toBe(0)
+        expect(bs.popcount()).toBe(0)
+        Verdict.Pass
     }
-
-    @Test
-    fun capacityIsRoundedUpToMultipleOf64() {
-        assertEquals(64, Bitset(1).capacity())
-        assertEquals(64, Bitset(64).capacity())
-        assertEquals(128, Bitset(65).capacity())
-        assertEquals(256, Bitset(200).capacity())
+    suite.add("constructors/capacity-rounded-up") {
+        expect(Bitset(1).capacity()).toBe(64)
+        expect(Bitset(64).capacity()).toBe(64)
+        expect(Bitset(65).capacity()).toBe(128)
+        expect(Bitset(200).capacity()).toBe(256)
+        Verdict.Pass
     }
-
-    @Test
-    fun fromIntegerZeroProducesEmptyBitset() {
+    suite.add("constructors/from-integer-zero") {
         val bs = Bitset.fromInteger(0L)
-        assertEquals(0, bs.length())
-        assertEquals(0, bs.popcount())
+        expect(bs.length()).toBe(0)
+        expect(bs.popcount()).toBe(0)
+        Verdict.Pass
     }
-
-    @Test
-    fun fromIntegerFive() {
-        // 5 = 0b101: bits 0 and 2 set, length = 3
+    suite.add("constructors/from-integer-five") {
         val bs = Bitset.fromInteger(5L)
-        assertEquals(3, bs.length())
-        assertTrue(bs.test(0))
-        assertFalse(bs.test(1))
-        assertTrue(bs.test(2))
-        assertEquals(2, bs.popcount())
+        expect(bs.length()).toBe(3)
+        expect(bs.test(0)).toBeTrue()
+        expect(bs.test(1)).toBeFalse()
+        expect(bs.test(2)).toBeTrue()
+        expect(bs.popcount()).toBe(2)
+        Verdict.Pass
     }
-
-    @Test
-    fun fromIntegerAllBitsSet() {
-        // -1L as unsigned is all 64 bits set
+    suite.add("constructors/from-integer-all-bits-set") {
         val bs = Bitset.fromInteger(-1L)
-        assertEquals(64, bs.length())
-        assertEquals(64, bs.popcount())
+        expect(bs.length()).toBe(64)
+        expect(bs.popcount()).toBe(64)
+        Verdict.Pass
     }
-
-    @Test
-    fun fromBinaryStrEmpty() {
+    suite.add("constructors/from-binary-str-empty") {
         val bs = Bitset.fromBinaryStr("")
-        assertEquals(0, bs.length())
+        expect(bs.length()).toBe(0)
+        Verdict.Pass
     }
-
-    @Test
-    fun fromBinaryStr101() {
+    suite.add("constructors/from-binary-str-101") {
         val bs = Bitset.fromBinaryStr("101")
-        assertEquals(3, bs.length())
-        assertTrue(bs.test(0))
-        assertFalse(bs.test(1))
-        assertTrue(bs.test(2))
+        expect(bs.length()).toBe(3)
+        expect(bs.test(0)).toBeTrue()
+        expect(bs.test(1)).toBeFalse()
+        expect(bs.test(2)).toBeTrue()
+        Verdict.Pass
     }
-
-    @Test
-    fun fromBinaryStrAllZeros() {
+    suite.add("constructors/from-binary-str-all-zeros") {
         val bs = Bitset.fromBinaryStr("0000")
-        assertEquals(4, bs.length())
-        assertEquals(0, bs.popcount())
+        expect(bs.length()).toBe(4)
+        expect(bs.popcount()).toBe(0)
+        Verdict.Pass
     }
-
-    @Test
-    fun fromBinaryStrInvalidCharThrows() {
-        assertThrows<IllegalArgumentException> { Bitset.fromBinaryStr("102") }
-        assertThrows<IllegalArgumentException> { Bitset.fromBinaryStr("abc") }
+    suite.add("constructors/from-binary-str-invalid-char-throws") {
+        expectThrown { Bitset.fromBinaryStr("102") }.toThrow<IllegalArgumentException>()
+        expectThrown { Bitset.fromBinaryStr("abc") }.toThrow<IllegalArgumentException>()
+        Verdict.Pass
     }
 
     // =========================================================================
     // 2. Single-bit Operations
     // =========================================================================
 
-    @Test
-    fun setAndTest() {
+    suite.add("single-bit/set-and-test") {
         val bs = Bitset(10)
-        assertFalse(bs.test(5))
+        expect(bs.test(5)).toBeFalse()
         bs.set(5)
-        assertTrue(bs.test(5))
+        expect(bs.test(5)).toBeTrue()
+        Verdict.Pass
     }
-
-    @Test
-    fun setIsIdempotent() {
+    suite.add("single-bit/set-is-idempotent") {
         val bs = Bitset(10)
         bs.set(3)
         bs.set(3)
-        assertEquals(1, bs.popcount())
+        expect(bs.popcount()).toBe(1)
+        Verdict.Pass
     }
-
-    @Test
-    fun clearBit() {
+    suite.add("single-bit/clear-bit") {
         val bs = Bitset(10)
         bs.set(5)
         bs.clear(5)
-        assertFalse(bs.test(5))
+        expect(bs.test(5)).toBeFalse()
+        Verdict.Pass
     }
-
-    @Test
-    fun clearOutOfRangeIsNoOp() {
+    suite.add("single-bit/clear-out-of-range-noop") {
         val bs = Bitset(5)
-        bs.clear(100) // no-op, no exception
-        assertEquals(5, bs.length())
+        bs.clear(100)
+        expect(bs.length()).toBe(5)
+        Verdict.Pass
     }
-
-    @Test
-    fun testOutOfRangeReturnsFalse() {
-        assertFalse(Bitset(5).test(100))
+    suite.add("single-bit/test-out-of-range-false") {
+        expect(Bitset(5).test(100)).toBeFalse()
+        Verdict.Pass
     }
-
-    @Test
-    fun toggleFlipsBit() {
+    suite.add("single-bit/toggle-flips-bit") {
         val bs = Bitset(10)
-        assertFalse(bs.test(7))
+        expect(bs.test(7)).toBeFalse()
         bs.toggle(7)
-        assertTrue(bs.test(7))
+        expect(bs.test(7)).toBeTrue()
         bs.toggle(7)
-        assertFalse(bs.test(7))
+        expect(bs.test(7)).toBeFalse()
+        Verdict.Pass
     }
 
     // =========================================================================
     // 3. Auto-growth
     // =========================================================================
 
-    @Test
-    fun setAutoGrows() {
+    suite.add("auto-growth/set") {
         val bs = Bitset(5)
         bs.set(200)
-        assertTrue(bs.length() >= 201)
-        assertTrue(bs.test(200))
+        expect(bs.length()).toBeGreaterThanOrEqual(201)
+        expect(bs.test(200)).toBeTrue()
+        Verdict.Pass
     }
-
-    @Test
-    fun toggleAutoGrows() {
+    suite.add("auto-growth/toggle") {
         val bs = Bitset(0)
         bs.toggle(128)
-        assertTrue(bs.length() >= 129)
-        assertTrue(bs.test(128))
+        expect(bs.length()).toBeGreaterThanOrEqual(129)
+        expect(bs.test(128)).toBeTrue()
+        Verdict.Pass
     }
 
     // =========================================================================
     // 4. Bulk Bitwise Operations
     // =========================================================================
 
-    @Test
-    fun andReturnsIntersection() {
+    suite.add("bulk/and-intersection") {
         val a = Bitset.fromBinaryStr("1100")
         val b = Bitset.fromBinaryStr("1010")
-        assertEquals("1000", a.and(b).toBinaryStr())
+        expect(a.and(b).toBinaryStr()).toBe("1000")
+        Verdict.Pass
     }
-
-    @Test
-    fun orReturnsUnion() {
+    suite.add("bulk/or-union") {
         val a = Bitset.fromBinaryStr("1100")
         val b = Bitset.fromBinaryStr("1010")
-        assertEquals("1110", a.or(b).toBinaryStr())
+        expect(a.or(b).toBinaryStr()).toBe("1110")
+        Verdict.Pass
     }
-
-    @Test
-    fun xorReturnsSymmetricDifference() {
+    suite.add("bulk/xor-symmetric-difference") {
         val a = Bitset.fromBinaryStr("1100")
         val b = Bitset.fromBinaryStr("1010")
-        assertEquals("0110", a.xor(b).toBinaryStr())
+        expect(a.xor(b).toBinaryStr()).toBe("0110")
+        Verdict.Pass
     }
-
-    @Test
-    fun notFlipsAllBitsWithinLength() {
+    suite.add("bulk/not-flips-bits") {
         val a = Bitset.fromBinaryStr("101")
         val result = a.not()
-        assertEquals(3, result.length())
-        assertEquals("010", result.toBinaryStr())
+        expect(result.length()).toBe(3)
+        expect(result.toBinaryStr()).toBe("010")
+        Verdict.Pass
     }
-
-    @Test
-    fun notCleanTrailingBitsInvariant() {
-        // "101" has 2 bits set, length=3. not() should have 1 bit set, not 63.
+    suite.add("bulk/not-clean-trailing-bits") {
         val bs = Bitset.fromBinaryStr("101")
-        assertEquals(1, bs.not().popcount())
+        expect(bs.not().popcount()).toBe(1)
+        Verdict.Pass
     }
-
-    @Test
-    fun andNotReturnsSetDifference() {
+    suite.add("bulk/and-not-difference") {
         val a = Bitset.fromBinaryStr("1100")
         val b = Bitset.fromBinaryStr("1010")
-        assertEquals("0100", a.andNot(b).toBinaryStr())
+        expect(a.andNot(b).toBinaryStr()).toBe("0100")
+        Verdict.Pass
     }
-
-    @Test
-    fun bulkOpsDifferentLengths() {
-        val a = Bitset.fromBinaryStr("11001010") // length 8
-        val b = Bitset.fromBinaryStr("1010")     // length 4
+    suite.add("bulk/different-lengths") {
+        val a = Bitset.fromBinaryStr("11001010")
+        val b = Bitset.fromBinaryStr("1010")
         val result = a.or(b)
-        assertEquals(8, result.length())
+        expect(result.length()).toBe(8)
+        Verdict.Pass
     }
 
     // =========================================================================
     // 5. Counting and Query Operations
     // =========================================================================
 
-    @Test
-    fun popcountCountsSetBits() {
-        // "10110101" has bits 0,2,4,5,7 set = 5 bits
+    suite.add("query/popcount") {
         val bs = Bitset.fromBinaryStr("10110101")
-        assertEquals(5, bs.popcount())
+        expect(bs.popcount()).toBe(5)
+        Verdict.Pass
     }
-
-    @Test
-    fun anyReturnsTrueWhenBitSet() {
+    suite.add("query/any") {
         val bs = Bitset(100)
-        assertFalse(bs.any())
+        expect(bs.any()).toBeFalse()
         bs.set(50)
-        assertTrue(bs.any())
+        expect(bs.any()).toBeTrue()
+        Verdict.Pass
     }
-
-    @Test
-    fun allReturnsTrueWhenAllBitsSet() {
-        assertTrue(Bitset.fromBinaryStr("111").all())
+    suite.add("query/all-true") {
+        expect(Bitset.fromBinaryStr("111").all()).toBeTrue()
+        Verdict.Pass
     }
-
-    @Test
-    fun allReturnsFalseWhenSomeBitsUnset() {
-        assertFalse(Bitset.fromBinaryStr("101").all())
+    suite.add("query/all-false") {
+        expect(Bitset.fromBinaryStr("101").all()).toBeFalse()
+        Verdict.Pass
     }
-
-    @Test
-    fun allVacuousTruthForEmptyBitset() {
-        assertTrue(Bitset(0).all())
+    suite.add("query/all-vacuous-empty") {
+        expect(Bitset(0).all()).toBeTrue()
+        Verdict.Pass
     }
-
-    @Test
-    fun noneReturnsTrueWhenAllZero() {
-        assertTrue(Bitset(10).none())
+    suite.add("query/none-true") {
+        expect(Bitset(10).none()).toBeTrue()
+        Verdict.Pass
     }
-
-    @Test
-    fun noneReturnsFalseWhenBitSet() {
+    suite.add("query/none-false") {
         val bs = Bitset(10)
         bs.set(5)
-        assertFalse(bs.none())
+        expect(bs.none()).toBeFalse()
+        Verdict.Pass
     }
 
     // =========================================================================
     // 6. Iteration
     // =========================================================================
 
-    @Test
-    fun iterSetBitsReturnsCorrectIndices() {
-        // 5 = 0b101: bits 0 and 2
-        assertEquals(listOf(0, 2), Bitset.fromInteger(5L).iterSetBits())
+    suite.add("iteration/iter-set-bits-indices") {
+        expect(Bitset.fromInteger(5L).iterSetBits()).toEqual(listOf(0, 2))
+        Verdict.Pass
     }
-
-    @Test
-    fun iterSetBitsOnEmptyReturnsEmpty() {
-        assertTrue(Bitset(0).iterSetBits().isEmpty())
-        assertTrue(Bitset(100).iterSetBits().isEmpty())
+    suite.add("iteration/iter-set-bits-empty") {
+        expect(Bitset(0).iterSetBits().isEmpty()).toBeTrue()
+        expect(Bitset(100).iterSetBits().isEmpty()).toBeTrue()
+        Verdict.Pass
     }
-
-    @Test
-    fun iterSetBitsAscendingOrder() {
+    suite.add("iteration/iter-set-bits-ascending") {
         val bs = Bitset(70)
         bs.set(0); bs.set(63); bs.set(64); bs.set(69)
-        assertEquals(listOf(0, 63, 64, 69), bs.iterSetBits())
+        expect(bs.iterSetBits()).toEqual(listOf(0, 63, 64, 69))
+        Verdict.Pass
     }
 
     // =========================================================================
     // 7. Conversion
     // =========================================================================
 
-    @Test
-    fun toIntegerRoundtrip() {
+    suite.add("conversion/to-integer-roundtrip") {
         for (v in listOf(0L, 1L, 5L, 42L, Long.MAX_VALUE)) {
-            assertEquals(v, Bitset.fromInteger(v).toInteger())
+            expect(Bitset.fromInteger(v).toInteger()).toBe(v)
         }
+        Verdict.Pass
     }
-
-    @Test
-    fun toIntegerThrowsWhenTooLarge() {
+    suite.add("conversion/to-integer-too-large-throws") {
         val bs = Bitset(128)
         bs.set(100)
-        assertThrows<ArithmeticException> { bs.toInteger() }
+        expectThrown { bs.toInteger() }.toThrow<ArithmeticException>()
+        Verdict.Pass
     }
-
-    @Test
-    fun toBinaryStrRoundtrip() {
+    suite.add("conversion/to-binary-str-roundtrip") {
         for (s in listOf("", "0", "1", "101", "11001010", "0000")) {
-            assertEquals(s, Bitset.fromBinaryStr(s).toBinaryStr())
+            expect(Bitset.fromBinaryStr(s).toBinaryStr()).toBe(s)
         }
+        Verdict.Pass
     }
-
-    @Test
-    fun fromIntegerAndBinaryStrAgreement() {
+    suite.add("conversion/from-integer-and-binary-str-agreement") {
         val fromInt = Bitset.fromInteger(5L)
         val fromStr = Bitset.fromBinaryStr("101")
-        assertEquals(fromInt.toBinaryStr(), fromStr.toBinaryStr())
-        assertEquals(fromInt.length(), fromStr.length())
-        assertEquals(fromInt, fromStr)
+        expect(fromInt.toBinaryStr()).toBe(fromStr.toBinaryStr())
+        expect(fromInt.length()).toBe(fromStr.length())
+        expect(fromInt).toBe(fromStr)
+        Verdict.Pass
     }
 
     // =========================================================================
     // 8. Equality
     // =========================================================================
 
-    @Test
-    fun equalBitsets() {
+    suite.add("equality/equal-bitsets") {
         val a = Bitset.fromBinaryStr("1010")
         val b = Bitset.fromBinaryStr("1010")
-        assertEquals(a, b)
-        assertEquals(a.hashCode(), b.hashCode())
+        expect(a).toBe(b)
+        expect(a.hashCode()).toBe(b.hashCode())
+        Verdict.Pass
     }
-
-    @Test
-    fun unequalByBits() {
-        assertNotEquals(Bitset.fromBinaryStr("1010"), Bitset.fromBinaryStr("1110"))
+    suite.add("equality/unequal-by-bits") {
+        expect(Bitset.fromBinaryStr("1010")).not().toBe(Bitset.fromBinaryStr("1110"))
+        Verdict.Pass
     }
-
-    @Test
-    fun unequalByLength() {
-        assertNotEquals(Bitset.fromBinaryStr("0101"), Bitset.fromBinaryStr("101"))
+    suite.add("equality/unequal-by-length") {
+        expect(Bitset.fromBinaryStr("0101")).not().toBe(Bitset.fromBinaryStr("101"))
+        Verdict.Pass
     }
 
     // =========================================================================
     // 9. toString
     // =========================================================================
 
-    @Test
-    fun toStringFormatting() {
-        assertEquals("Bitset()", Bitset.fromBinaryStr("").toString())
-        assertEquals("Bitset(101)", Bitset.fromBinaryStr("101").toString())
+    suite.add("to-string/formatting") {
+        expect(Bitset.fromBinaryStr("").toString()).toBe("Bitset()")
+        expect(Bitset.fromBinaryStr("101").toString()).toBe("Bitset(101)")
+        Verdict.Pass
     }
 
     // =========================================================================
     // 10. Security — Input Validation
     // =========================================================================
-    //
-    // These tests verify the denial-of-service guards added to reject
-    // inputs that would otherwise cause unbounded allocation or integer
-    // overflow in the doubling loop.
 
-    @Test
-    fun constructorNegativeSizeThrows() {
-        assertThrows<IllegalArgumentException> { Bitset(-1) }
-        assertThrows<IllegalArgumentException> { Bitset(Int.MIN_VALUE) }
+    suite.add("security/constructor-negative-size-throws") {
+        expectThrown { Bitset(-1) }.toThrow<IllegalArgumentException>()
+        expectThrown { Bitset(Int.MIN_VALUE) }.toThrow<IllegalArgumentException>()
+        Verdict.Pass
     }
-
-    @Test
-    fun constructorExceedsMaxBitsThrows() {
-        assertThrows<IllegalArgumentException> { Bitset(Bitset.MAX_BITS + 1) }
-        assertThrows<IllegalArgumentException> { Bitset(Int.MAX_VALUE) }
+    suite.add("security/constructor-exceeds-max-bits-throws") {
+        expectThrown { Bitset(Bitset.MAX_BITS + 1) }.toThrow<IllegalArgumentException>()
+        expectThrown { Bitset(Int.MAX_VALUE) }.toThrow<IllegalArgumentException>()
+        Verdict.Pass
     }
-
-    @Test
-    fun setNegativeIndexThrows() {
+    suite.add("security/set-negative-index-throws") {
         val bs = Bitset(10)
-        assertThrows<IllegalArgumentException> { bs.set(-1) }
+        expectThrown { bs.set(-1) }.toThrow<IllegalArgumentException>()
+        Verdict.Pass
     }
-
-    @Test
-    fun toggleNegativeIndexThrows() {
+    suite.add("security/toggle-negative-index-throws") {
         val bs = Bitset(10)
-        assertThrows<IllegalArgumentException> { bs.toggle(-1) }
+        expectThrown { bs.toggle(-1) }.toThrow<IllegalArgumentException>()
+        Verdict.Pass
     }
-
-    @Test
-    fun setExceedsMaxBitsThrows() {
+    suite.add("security/set-exceeds-max-bits-throws") {
         val bs = Bitset(10)
-        assertThrows<IllegalArgumentException> { bs.set(Bitset.MAX_BITS) }
-        assertThrows<IllegalArgumentException> { bs.set(Int.MAX_VALUE) }
+        expectThrown { bs.set(Bitset.MAX_BITS) }.toThrow<IllegalArgumentException>()
+        expectThrown { bs.set(Int.MAX_VALUE) }.toThrow<IllegalArgumentException>()
+        Verdict.Pass
     }
-
-    @Test
-    fun clearNegativeIndexThrows() {
+    suite.add("security/clear-negative-index-throws") {
         val bs = Bitset(10)
-        assertThrows<IllegalArgumentException> { bs.clear(-1) }
+        expectThrown { bs.clear(-1) }.toThrow<IllegalArgumentException>()
+        Verdict.Pass
     }
-
-    @Test
-    fun testNegativeIndexThrows() {
+    suite.add("security/test-negative-index-throws") {
         val bs = Bitset(10)
-        assertThrows<IllegalArgumentException> { bs.test(-1) }
+        expectThrown { bs.test(-1) }.toThrow<IllegalArgumentException>()
+        Verdict.Pass
+    }
+    suite.add("security/from-binary-str-invalid-char-message") {
+        expectThrown { Bitset.fromBinaryStr("01X01") }.toThrow<IllegalArgumentException>()
+        expectThrown { Bitset.fromBinaryStr("01X01") }.toThrow("'X'")
+        expectThrown { Bitset.fromBinaryStr("01X01") }.toThrow("2")
+        Verdict.Pass
     }
 
-    @Test
-    fun fromBinaryStrInvalidCharMessageContainsCharAndIndex() {
-        // Verify the error message includes the offending character and its
-        // index rather than echoing the entire (possibly large) input string.
-        val ex = assertThrows<IllegalArgumentException> {
-            Bitset.fromBinaryStr("01X01")
-        }
-        val msg = ex.message ?: ""
-        assertTrue(msg.contains("'X'"), "message should name the bad char")
-        assertTrue(msg.contains("2"),   "message should include the index")
-    }
+    return suite
+}
+
+fun main(args: Array<String>) {
+    exitProcess(L0Runner.runMain(buildSuite(), args))
 }

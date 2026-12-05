@@ -76,7 +76,5 @@ print(M.get(out, 2, 1))  -- 0.4*1 + 0.5*2 + 0.6*3 = 3.2
 ## Running the tests
 
 ```
-cd tests && busted . --verbose --pattern=test_
+cd tests && LUA_PATH="../src/?.lua;../src/?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;;" lua test_matrix.lua
 ```
-
-Requires [busted](https://olivinelabs.com/busted/) (`luarocks install busted`).

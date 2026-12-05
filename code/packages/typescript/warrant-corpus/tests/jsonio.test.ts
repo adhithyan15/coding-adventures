@@ -1,6 +1,6 @@
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { CorpusError } from "../src/errors.ts";
 import {
   MAX_JSON_DEPTH,
@@ -11,12 +11,12 @@ import {
   renderJson,
   sha256Hex,
 } from "../src/jsonio.ts";
-import { tempDir } from "./helpers.ts";
+import { expectThrows, tempDir } from "./helpers.ts";
 
 const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
 const parse = (text: string): unknown => parseJson(encode(text));
 const refuses = (text: string): void => {
-  expect(() => parse(text)).toThrow(CorpusError);
+  expectThrows(() => parse(text), CorpusError);
 };
 
 describe("parseJson", () => {
@@ -79,13 +79,13 @@ describe("parseJson", () => {
   });
 
   it("bounds nesting depth", () => {
-    expect(() => parse("[".repeat(MAX_JSON_DEPTH + 2) + "]".repeat(MAX_JSON_DEPTH + 2))).toThrow(CorpusError);
-    expect(parse("[".repeat(20) + "]".repeat(20))).toBeInstanceOf(Array);
+    expectThrows(() => parse("[".repeat(MAX_JSON_DEPTH + 2) + "]".repeat(MAX_JSON_DEPTH + 2)), CorpusError);
+    expect(parse("[".repeat(20) + "]".repeat(20)) instanceof Array).toBe(true);
   });
 
   it("refuses invalid UTF-8 and keeps a BOM as data (so it fails)", () => {
-    expect(() => parseJson(Uint8Array.of(0x22, 0xff, 0x22))).toThrow(CorpusError);
-    expect(() => parseJson(Uint8Array.of(0xef, 0xbb, 0xbf, 0x31))).toThrow(CorpusError);
+    expectThrows(() => parseJson(Uint8Array.of(0x22, 0xff, 0x22)), CorpusError);
+    expectThrows(() => parseJson(Uint8Array.of(0xef, 0xbb, 0xbf, 0x31)), CorpusError);
     expect(() => decodeUtf8(Uint8Array.of(0xc0), "tfv")).toThrow(/not valid UTF-8/);
   });
 });
@@ -152,7 +152,7 @@ describe("readBytes", () => {
 
   // A symlink needs a privilege Windows grants only to administrators or to
   // developer mode, so creating one there would fail for the wrong reason.
-  it.skipIf(process.platform === "win32")("refuses a symlink to a regular file", () => {
+  it("refuses a symlink to a regular file", { skip: process.platform === "win32" }, () => {
     const dir = tempDir();
     writeFileSync(join(dir, "real"), "x");
     symlinkSync(join(dir, "real"), join(dir, "link"));
@@ -168,7 +168,7 @@ describe("readBytes", () => {
 
   it("refuses to render what the reader could never have produced (review of WD-100)", () => {
     for (const bad of [undefined, Number.NaN, Infinity, 1.5, 1e21, -0, 2 ** 53, () => 1, Symbol("x")]) {
-      expect(() => renderJson({ a: bad }), String(bad)).toThrow(CorpusError);
+      expectThrows(() => renderJson({ a: bad }), CorpusError);
     }
     expect(() => renderJson(undefined)).toThrow(/render/);
     expect(renderJson([0, -1, 2 ** 53 - 1])).toBe("[\n  0,\n  -1,\n  9007199254740991\n]\n");

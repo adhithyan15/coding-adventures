@@ -2,7 +2,7 @@
  * build-toc.test.ts — end-to-end: DocumentNode (or slugs) → TocNode[].
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import type { BlockNode, DocumentNode, InlineNode } from "@coding-adventures/document-ast";
 import type { HeadingSlug } from "@coding-adventures/forme-transform-autolink-headings";
 import { buildToc, buildTocFromSlugs } from "../src/index.js";
@@ -136,8 +136,8 @@ describe("buildTocFromSlugs — pre-computed slug entry point", () => {
 describe("buildToc — security / hostile heading text", () => {
   it("attacker-controlled heading produces safe slug + href", () => {
     const t = buildToc(doc(h(1, `<script>alert("xss")</script>`)));
-    expect(t[0]!.slug).toMatch(/^[a-z0-9-]+$/);
-    expect(t[0]!.href).toMatch(/^#[a-z0-9-]+$/);
+    expect(/^[a-z0-9-]+$/.test(t[0]!.slug)).toBe(true);
+    expect(/^#[a-z0-9-]+$/.test(t[0]!.href)).toBe(true);
     // The TEXT preserves the raw heading content (renderers
     // escape it when emitting); only the slug/href are sanitised.
     expect(t[0]!.text).toBe(`<script>alert("xss")</script>`);

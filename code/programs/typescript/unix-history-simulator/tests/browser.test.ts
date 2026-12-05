@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from "vitest";
 import html from "../index.html?raw";
+import profilesFixture from "../../../../specs/fixtures/os-architecture-v1/profiles.json";
 
 async function mountWorkbench() {
   vi.resetModules();
@@ -111,6 +112,48 @@ it("advances live OS and RV32I state independently from the Unix session", async
   expect(text("#descriptors")).toBe("None");
   expect(text("#profile-tick")).toBe("8");
   expect(text("#cpu-count")).toBe("0");
+});
+
+it("plays both canonical HOS03 profiles to their budgeted end and treats fixture outputs as assertions", async () => {
+  await mountWorkbench();
+
+  const selector = document.querySelector<HTMLSelectElement>("#profile-kind")!;
+  for (const fixtureCase of profilesFixture.cases) {
+    selector.value = fixtureCase.profile === "synthetic-protected-message-scheduler-v1" ? "scheduler" : "batch";
+    selector.dispatchEvent(new Event("change"));
+    click("#profile-load-fixture");
+
+    expect(text("#profile-tick")).toBe("0");
+    expect(text("#profile-pending")).toBe(String(fixtureCase.stimuli.length));
+    click("#profile-step");
+    expect(text("#profile-tick")).toBe("1");
+    expect(text("#profile-pending")).toBe(String(fixtureCase.stimuli.length - 1));
+
+    click("#profile-run");
+    expect(text("#profile-tick")).toBe(String(fixtureCase.expectedTick));
+    expect(JSON.parse(text("#profile-state")!)).toEqual(fixtureCase.expectedState);
+    const actualEvents = Array.from(document.querySelectorAll<HTMLElement>("#profile-events li"), item => JSON.parse(item.dataset.event!));
+    expect(actualEvents).toEqual(fixtureCase.expectedEffects);
+    expect(document.querySelector<HTMLButtonElement>("#profile-step")!.disabled).toBe(true);
+    expect(document.querySelector<HTMLButtonElement>("#profile-run")!.disabled).toBe(true);
+
+    selector.value = selector.value === "batch" ? "scheduler" : "batch";
+    selector.dispatchEvent(new Event("change"));
+    expect(text("#profile-tick")).toBe("0");
+    expect(text("#profile-pending")).toBe("0");
+    expect(document.querySelector<HTMLButtonElement>("#profile-step")!.disabled).toBe(false);
+    click("#profile-step");
+    expect(text("#profile-tick")).toBe("1");
+
+    click("#profile-reset");
+    expect(text("#profile-tick")).toBe("0");
+    expect(text("#profile-pending")).toBe("0");
+    expect(document.querySelector<HTMLButtonElement>("#profile-step")!.disabled).toBe(false);
+    click("#profile-step");
+    expect(text("#profile-tick")).toBe("1");
+    expect(text("#cpu-count")).toBe("0");
+    expect(text("#trace")).toBe("");
+  }
 });
 
 it("runs the optional staged Core from live cycle snapshots without coupling the existing modes", async () => {

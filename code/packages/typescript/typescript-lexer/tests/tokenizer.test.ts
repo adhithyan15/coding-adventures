@@ -19,7 +19,7 @@
  * generic `typescript.tokens` grammar (backwards-compatible with v0.1.x).
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { tokenizeTypescript, createTypescriptLexer } from "../src/index.js";
 
 function tokenTypes(source: string, version?: string): string[] {

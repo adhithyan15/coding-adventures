@@ -2,6 +2,12 @@
 
 All notable changes to this package will be documented in this file.
 
+## [0.1.1] - Unreleased
+
+### Changed
+
+- Ported test suite from `busted` to `coding_adventures.test_bootstrap` (`Harness.Suite` / `Expect.expect`, TAP v14).
+
 ## [0.1.0] - 2026-03-28
 
 ### Added

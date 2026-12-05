@@ -1,0 +1,11 @@
+[package]
+name = "daw-mixer"
+version = "0.1.0"
+edition = "2021"
+description = "DAW02: Multichannel AudioBlock, channel strips, acyclic aux/submix bus routing, automation lanes, and true-peak safety limiter"
+license = "MIT"
+readme = "README.md"
+
+[dependencies]
+
+[dev-dependencies]

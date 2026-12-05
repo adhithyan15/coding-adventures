@@ -14,9 +14,8 @@ codegen, and VM layers:
   - Index scan substitution (Filter(Scan) → IndexScan)
 """
 
-import pytest
-
 import mini_sqlite
+from _harness import raises
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -295,19 +294,19 @@ class TestTransactions:
     def test_double_begin_raises(self):
         conn = mini_sqlite.connect(":memory:")
         conn.execute("BEGIN")
-        with pytest.raises(mini_sqlite.OperationalError):
+        with raises(mini_sqlite.OperationalError):
             conn.execute("BEGIN")
         # Clean up so the fixture doesn't leak.
         conn.execute("ROLLBACK")
 
     def test_commit_without_begin_raises(self):
         conn = mini_sqlite.connect(":memory:")
-        with pytest.raises(mini_sqlite.OperationalError):
+        with raises(mini_sqlite.OperationalError):
             conn.execute("COMMIT")
 
     def test_rollback_without_begin_raises(self):
         conn = mini_sqlite.connect(":memory:")
-        with pytest.raises(mini_sqlite.OperationalError):
+        with raises(mini_sqlite.OperationalError):
             conn.execute("ROLLBACK")
 
     def test_multiple_statements_in_transaction(self):
@@ -720,12 +719,12 @@ class TestHitCountPolicy:
 
     def test_threshold_zero_raises(self):
         from mini_sqlite import HitCountPolicy
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             HitCountPolicy(threshold=0)
 
     def test_threshold_negative_raises(self):
         from mini_sqlite import HitCountPolicy
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             HitCountPolicy(threshold=-5)
 
     def test_table_and_column_args_unused(self):

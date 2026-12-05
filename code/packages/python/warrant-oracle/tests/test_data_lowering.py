@@ -17,7 +17,7 @@ generator's slice S11b and are checked byte for byte by ``test_data_forms_dump.p
 
 from __future__ import annotations
 
-import pytest
+import _harness as pytest
 
 from coding_adventures_warrant_oracle import ast as A
 from coding_adventures_warrant_oracle import irtree

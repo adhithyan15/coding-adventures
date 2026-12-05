@@ -2,7 +2,7 @@
  * forme-pipeline-config — ConfigError tests
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { CONFIG_ERROR_CODES, ConfigError } from "../src/index.js";
 
 describe("ConfigError construction", () => {

@@ -1,3 +1,7 @@
+---
+category: Mosaic compiler pipeline
+---
+
 # Mosaic emitters — the synthetic root wrapper must carry the host framework's sizing contract
 
 - **A generated component's root wrapper has to publish whatever "how big am I?" signal its host framework's layout system reads — and QML's `Item` is the one container that publishes nothing.** `mosaic-emit-qt` wrapped every component in `Item { id: mosaicRoot; … }` with no `implicitWidth`/`implicitHeight`. QML's `Item` has **no intrinsic size**: it reports `0 x 0` and does *not* grow to fit its children (they just paint outside it). Since `implicitWidth`/`implicitHeight` is exactly what `RowLayout`/`ColumnLayout`/`GridLayout` read to size a child, every generated component collapsed in any layout — four toolkit `Button`s in a `RowLayout` measured `48x0` total (the spacings alone), overlapping at the same coordinate with labels clipped to one character. **Fix**: `implicitWidth: childrenRect.x + childrenRect.width` (and `.y`/`.height`) on the root. **The pitfall to check before reaching for `childrenRect`**: it is a binding loop whenever a child anchors back to the parent (`parent.width` ← `implicitWidth` ← `childrenRect.width` ← `child.width` ← `parent.width`). So it is right for `Box` (children are independent) and wrong for `Stack` (children get `anchors.fill: parent`). Note QML does *not* always warn — a styled `Box` whose `Text` fills it silently **converges** to the margin size (`6x6`) instead of looping, which looks like a fix and isn't.

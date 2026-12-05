@@ -46,5 +46,5 @@ local recovered_key, plaintext = vigenere.break_cipher(long_ciphertext)
 ## Testing
 
 ```sh
-cd tests && busted . --verbose --pattern=test_
+cd tests && LUA_PATH="../src/?.lua;../src/?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;;" lua test_vigenere_cipher.lua && LUA_PATH="../src/?.lua;../src/?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;;" lua test_generated_classical_cipher_fixture.lua
 ```

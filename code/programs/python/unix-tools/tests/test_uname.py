@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import pytest
+from _harness import raises
 
 SPEC_FILE = str(Path(__file__).parent.parent / "uname.json")
 
@@ -87,7 +87,7 @@ class TestFlags:
     def test_unknown_flag_raises(self) -> None:
         from cli_builder import ParseErrors
 
-        with pytest.raises(ParseErrors):
+        with raises(ParseErrors):
             parse_argv(["uname", "--nonexistent"])
 
 

@@ -19,8 +19,7 @@ The ``main`` function calls ``fibonacci`` through a generic call.
 
 from __future__ import annotations
 
-import pytest
-
+from _harness import fixture
 from interpreter_ir import IIRFunction, IIRInstr
 
 
@@ -61,7 +60,7 @@ def make_function(name: str, instrs: list[IIRInstr], params: list | None = None)
 # Shared fixtures
 # ---------------------------------------------------------------------------
 
-@pytest.fixture
+@fixture
 def guard_instr():
     """A type_assert instruction (GUARD) on an untyped register."""
     return make_instr(
@@ -74,7 +73,7 @@ def guard_instr():
     )
 
 
-@pytest.fixture
+@fixture
 def generic_call_instr():
     """A call_runtime with a generic_ callee (GENERIC_CALL)."""
     return make_instr(
@@ -87,7 +86,7 @@ def generic_call_instr():
     )
 
 
-@pytest.fixture
+@fixture
 def typed_instr():
     """A typed add instruction — no overhead (NONE)."""
     return make_instr(
@@ -100,7 +99,7 @@ def typed_instr():
     )
 
 
-@pytest.fixture
+@fixture
 def unobserved_instr():
     """An instruction the profiler never sampled."""
     return make_instr(
@@ -112,7 +111,7 @@ def unobserved_instr():
     )
 
 
-@pytest.fixture
+@fixture
 def deopt_instr():
     """An instruction with deopt_count > 0 — interpreter fallback occurred."""
     return make_instr(
@@ -126,7 +125,7 @@ def deopt_instr():
     )
 
 
-@pytest.fixture
+@fixture
 def fibonacci_fn():
     """A synthetic fibonacci IIRFunction mirroring the spec's canonical example.
 
@@ -154,7 +153,7 @@ def fibonacci_fn():
     return make_function("fibonacci", instrs, params=[("n", "any")])
 
 
-@pytest.fixture
+@fixture
 def main_fn():
     """A synthetic main function that calls fibonacci via generic dispatch."""
     instrs = [

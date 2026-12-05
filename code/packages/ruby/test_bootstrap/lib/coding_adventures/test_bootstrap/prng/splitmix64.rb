@@ -114,6 +114,30 @@ module CodingAdventures
 
         SplitMix64.new((run_seed & MASK64) ^ fnv1a64(property_id)).next_u64
       end
+
+      # Deterministic test-id ordering (TF01 section 5.2 rules 2-3):
+      # sort a copy by UTF-8 byte order (never registration order), then run
+      # Fisher-Yates from len - 1 down to 1 swapping with bounded(i + 1).
+      def self.shuffle_order(seed, ids)
+        check_int!(seed, "seed")
+        raise TypeError, "ids must be an Array, not #{ids.class}" unless ids.is_a?(Array)
+
+        order = ids.map do |id|
+          raise TypeError, "id must be a String, not #{id.class}" unless id.is_a?(String)
+
+          utf8 = id.encode(Encoding::UTF_8)
+          raise ArgumentError, "id is not valid UTF-8" unless utf8.valid_encoding?
+
+          utf8
+        end
+        order.sort_by!(&:b)
+        rng = SplitMix64.new(seed)
+        (order.length - 1).downto(1) do |i|
+          j = rng.bounded(i + 1)
+          order[i], order[j] = order[j], order[i]
+        end
+        order
+      end
     end
   end
 end

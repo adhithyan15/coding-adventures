@@ -24,7 +24,7 @@
  * @module
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { WasiHost, WasiStub, ProcExitError } from "../src/wasi_stub.js";
 import { LinearMemory, i32 } from "@coding-adventures/wasm-execution";
 

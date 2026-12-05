@@ -1,3 +1,7 @@
+# needs-toolchain: python
 bundle config set path vendor/bundle
 bundle install --quiet --full-index
+bundle exec standardrb --no-fix --except Layout/EndOfLine lib/ test/ exe/
 bundle exec rake test
+ruby -Ilib exe/self_corpus_runner
+python ../../../scripts/warrant_negctl.py -- ruby -Ilib exe/self_corpus_runner --sabotage always-pass

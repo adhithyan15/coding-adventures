@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { SkipList } from "../src/index.js";
 
 describe("SkipList", () => {
@@ -65,5 +65,62 @@ describe("SkipList", () => {
       [10, "a"],
       [10, "b"],
     ]);
+  });
+
+  it("updates existing keys, handles missing deletes/ranks, and reports bounds", () => {
+    const list = SkipList.withParams<number, string>(16, 0.25);
+    expect(list.isEmpty()).toBe(true);
+    expect(list.len()).toBe(0);
+    expect(list.size()).toBe(0);
+    expect(list.min()).toBeUndefined();
+    expect(list.max()).toBeUndefined();
+    expect(list.currentMax()).toBe(1);
+    expect(list.maxLevel()).toBe(16);
+    expect(list.probability()).toBe(0.25);
+    expect(list.byRank(-1)).toBeUndefined();
+    expect(list.rank(99)).toBeUndefined();
+    expect(list.delete(99)).toBe(false);
+
+    list.insert(10, "a");
+    list.insert(20, "b");
+    list.insert(10, "updated");
+    expect(list.search(10)).toBe("updated");
+    expect(list.contains(10)).toBe(true);
+    expect(list.containsKey(20)).toBe(true);
+    expect(list.contains(99)).toBe(false);
+    expect(list.min()).toBe(10);
+    expect(list.max()).toBe(20);
+    expect(list.len()).toBe(2);
+    expect(list.size()).toBe(2);
+    expect(list.isEmpty()).toBe(false);
+    expect(list.currentMax()).toBeGreaterThanOrEqual(1);
+    expect(list.entriesList()).toEqual([
+      [10, "updated"],
+      [20, "b"],
+    ]);
+    expect(list.entries()).toEqual([
+      [10, "updated"],
+      [20, "b"],
+    ]);
+    expect(list.rangeQuery(5, 25, true)).toEqual([
+      [10, "updated"],
+      [20, "b"],
+    ]);
+    expect(list.range(25, 5, true)).toEqual([]);
+    expect([...list.iter()]).toEqual([10, 20]);
+  });
+
+  it("constructs via newWithParams and normalizes invalid parameters", () => {
+    const list = SkipList.newWithParams<number, number>(0, 2.0);
+    expect(list.maxLevel()).toBe(1);
+    expect(list.probability()).toBe(0.5);
+    list.insert(1, 100);
+    list.insert(2, 200);
+    list.insert(3, 300);
+    expect(list.currentMax()).toBe(1);
+
+    const defaulted = new SkipList<number, number>(undefined, Number.NaN, Number.NaN);
+    expect(defaulted.maxLevel()).toBe(32);
+    expect(defaulted.probability()).toBe(0.5);
   });
 });

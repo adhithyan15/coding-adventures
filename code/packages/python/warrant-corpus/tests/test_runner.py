@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
+import _harness as pytest
 from helpers import CORPUS_DIR, REPO_ROOT, copy_corpus, new_library
 
 from coding_adventures_warrant_corpus import load_corpus

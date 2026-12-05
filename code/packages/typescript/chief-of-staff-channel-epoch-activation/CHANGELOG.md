@@ -4,6 +4,11 @@ All notable changes to this package will be documented in this file.
 
 ## Unreleased
 
+### Changed
+
+- Migrated test suite from `vitest` / `@vitest/coverage-v8` to `@coding-adventures/test-bootstrap` and native `node --test` with `--experimental-test-coverage`.
+- Added conditional package `exports`, `tsconfig.test.json`, `tests/resolve-ts.mjs`, and `BUILD_windows`.
+
 ### Fixed
 
 - Validate the channel definition before importing the caller's CMK in

@@ -1,62 +1,76 @@
 using System.Collections;
 using CodingAdventures.JsonValue;
+using CodingAdventures.TestBootstrap.L0;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
 
 namespace CodingAdventures.JsonValue.Tests;
 
-public sealed class JsonValueTests
+public static class JsonValueTests
 {
-    [Fact]
-    public void ParseBuildsTypedTreeForObjectsAndArrays()
+    public static int Main(string[] args)
+    {
+        Suite suite = new();
+        suite.Add("ParseBuildsTypedTreeForObjectsAndArrays", _ => { ParseBuildsTypedTreeForObjectsAndArrays(); return Verdict.Pass; });
+        suite.Add("ParseNativeReturnsPlainDotNetValues", _ => { ParseNativeReturnsPlainDotNetValues(); return Verdict.Pass; });
+        suite.Add("FromNativeAcceptsAnonymousObjectsAndLists", _ => { FromNativeAcceptsAnonymousObjectsAndLists(); return Verdict.Pass; });
+        suite.Add("ParsePreservesIntegerAndFloatDistinction", _ => { ParsePreservesIntegerAndFloatDistinction(); return Verdict.Pass; });
+        suite.Add("FromNativeRejectsUnsupportedSystemObjects", _ => { FromNativeRejectsUnsupportedSystemObjects(); return Verdict.Pass; });
+        suite.Add("ToNativeRebuildsNestedCollections", _ => { ToNativeRebuildsNestedCollections(); return Verdict.Pass; });
+        suite.Add("FromNativeAcceptsUntypedDictionary", _ => { FromNativeAcceptsUntypedDictionary(); return Verdict.Pass; });
+        suite.Add("FromNativeRejectsDictionaryWithNonStringKeys", _ => { FromNativeRejectsDictionaryWithNonStringKeys(); return Verdict.Pass; });
+        suite.Add("FromNativeRejectsDelegates", _ => { FromNativeRejectsDelegates(); return Verdict.Pass; });
+        suite.Add("ParseRejectsInvalidJson", _ => { ParseRejectsInvalidJson(); return Verdict.Pass; });
+        suite.Add("JsonNumberRejectsNonFiniteValues", _ => { JsonNumberRejectsNonFiniteValues(); return Verdict.Pass; });
+        suite.Add("FromNativeConvertsCharAndDecimalValues", _ => { FromNativeConvertsCharAndDecimalValues(); return Verdict.Pass; });
+        return RunMain.Run(suite, args);
+    }
+
+    private static void ParseBuildsTypedTreeForObjectsAndArrays()
     {
         var value = JsonValue.Parse("{\"name\":\"Alice\",\"scores\":[95,87],\"active\":true}");
 
-        var root = Assert.IsType<JsonObjectValue>(value);
-        Assert.IsType<JsonStringValue>(root.Pairs["name"]);
-        var scores = Assert.IsType<JsonArrayValue>(root.Pairs["scores"]);
-        Assert.Equal(2, scores.Elements.Count);
-        Assert.True(Assert.IsType<JsonBooleanValue>(root.Pairs["active"]).Value);
+        var root = ExpectType<JsonObjectValue>(value);
+        ExpectType<JsonStringValue>(root.Pairs["name"]);
+        var scores = ExpectType<JsonArrayValue>(root.Pairs["scores"]);
+        Expect(scores.Elements.Count).ToBe(2);
+        Expect(ExpectType<JsonBooleanValue>(root.Pairs["active"]).Value).ToBeTrue();
     }
 
-    [Fact]
-    public void ParseNativeReturnsPlainDotNetValues()
+    private static void ParseNativeReturnsPlainDotNetValues()
     {
-        var native = Assert.IsType<Dictionary<string, object?>>(JsonValue.ParseNative("{\"count\":2,\"name\":\"demo\"}"));
+        var native = ExpectType<Dictionary<string, object?>>(JsonValue.ParseNative("{\"count\":2,\"name\":\"demo\"}"));
 
-        Assert.Equal(2L, native["count"]);
-        Assert.Equal("demo", native["name"]);
+        Expect(native["count"]).ToBe((object?)2L);
+        Expect(native["name"]).ToBe((object?)"demo");
     }
 
-    [Fact]
-    public void FromNativeAcceptsAnonymousObjectsAndLists()
+    private static void FromNativeAcceptsAnonymousObjectsAndLists()
     {
         var value = JsonValue.FromNative(new { Name = "Alice", Scores = new[] { 1, 2, 3 } });
 
-        var root = Assert.IsType<JsonObjectValue>(value);
-        Assert.Equal("Alice", Assert.IsType<JsonStringValue>(root.Pairs["Name"]).Value);
-        var scores = Assert.IsType<JsonArrayValue>(root.Pairs["Scores"]);
-        Assert.Equal(3, scores.Elements.Count);
+        var root = ExpectType<JsonObjectValue>(value);
+        Expect(ExpectType<JsonStringValue>(root.Pairs["Name"]).Value).ToBe("Alice");
+        var scores = ExpectType<JsonArrayValue>(root.Pairs["Scores"]);
+        Expect(scores.Elements.Count).ToBe(3);
     }
 
-    [Fact]
-    public void ParsePreservesIntegerAndFloatDistinction()
+    private static void ParsePreservesIntegerAndFloatDistinction()
     {
-        var value = Assert.IsType<JsonArrayValue>(JsonValue.Parse("[1,1.5,2e4]"));
+        var value = ExpectType<JsonArrayValue>(JsonValue.Parse("[1,1.5,2e4]"));
 
-        Assert.True(Assert.IsType<JsonNumberValue>(value.Elements[0]).IsInteger);
-        Assert.False(Assert.IsType<JsonNumberValue>(value.Elements[1]).IsInteger);
-        Assert.False(Assert.IsType<JsonNumberValue>(value.Elements[2]).IsInteger);
+        Expect(ExpectType<JsonNumberValue>(value.Elements[0]).IsInteger).ToBeTrue();
+        Expect(ExpectType<JsonNumberValue>(value.Elements[1]).IsInteger).ToBeFalse();
+        Expect(ExpectType<JsonNumberValue>(value.Elements[2]).IsInteger).ToBeFalse();
     }
 
-    [Fact]
-    public void FromNativeRejectsUnsupportedSystemObjects()
+    private static void FromNativeRejectsUnsupportedSystemObjects()
     {
-        var exception = Assert.Throws<JsonValueError>(() => JsonValue.FromNative(DateTime.UnixEpoch));
+        var exception = ExpectThrows<JsonValueError>(() => JsonValue.FromNative(DateTime.UnixEpoch));
 
-        Assert.Contains("Convert them to strings first", exception.Message);
+        Expect(exception.Message).ToContain("Convert them to strings first");
     }
 
-    [Fact]
-    public void ToNativeRebuildsNestedCollections()
+    private static void ToNativeRebuildsNestedCollections()
     {
         var value = JsonValue.JsonObject(
         [
@@ -64,64 +78,91 @@ public sealed class JsonValueTests
             KeyValuePair.Create<string, JsonValue>("items", JsonValue.JsonArray([JsonValue.JsonBool(true), JsonValue.JsonNull()])),
         ]);
 
-        var native = Assert.IsType<Dictionary<string, object?>>(value.ToNative());
-        var items = Assert.IsType<List<object?>>(native["items"]);
+        var native = ExpectType<Dictionary<string, object?>>(value.ToNative());
+        var items = ExpectType<List<object?>>(native["items"]);
 
-        Assert.Equal("demo", native["title"]);
-        Assert.Equal([true, null], items);
+        Expect(native["title"]).ToBe((object?)"demo");
+        Expect(items).ToEqual(new object?[] { true, null });
     }
 
-    [Fact]
-    public void FromNativeAcceptsUntypedDictionary()
+    private static void FromNativeAcceptsUntypedDictionary()
     {
         IDictionary native = new Dictionary<string, object?> { ["enabled"] = true, ["count"] = 3 };
 
-        var value = Assert.IsType<JsonObjectValue>(JsonValue.FromNative(native));
+        var value = ExpectType<JsonObjectValue>(JsonValue.FromNative(native));
 
-        Assert.True(Assert.IsType<JsonBooleanValue>(value.Pairs["enabled"]).Value);
-        Assert.True(Assert.IsType<JsonNumberValue>(value.Pairs["count"]).IsInteger);
+        Expect(ExpectType<JsonBooleanValue>(value.Pairs["enabled"]).Value).ToBeTrue();
+        Expect(ExpectType<JsonNumberValue>(value.Pairs["count"]).IsInteger).ToBeTrue();
     }
 
-    [Fact]
-    public void FromNativeRejectsDictionaryWithNonStringKeys()
+    private static void FromNativeRejectsDictionaryWithNonStringKeys()
     {
         IDictionary native = new Hashtable { [1] = "value" };
 
-        var exception = Assert.Throws<JsonValueError>(() => JsonValue.FromNative(native));
+        var exception = ExpectThrows<JsonValueError>(() => JsonValue.FromNative(native));
 
-        Assert.Contains("keys must be strings", exception.Message);
+        Expect(exception.Message).ToContain("keys must be strings");
     }
 
-    [Fact]
-    public void FromNativeRejectsDelegates()
+    private static void FromNativeRejectsDelegates()
     {
-        var exception = Assert.Throws<JsonValueError>(() => JsonValue.FromNative(() => "demo"));
+        var exception = ExpectThrows<JsonValueError>(() => JsonValue.FromNative(() => "demo"));
 
-        Assert.Contains("Delegates", exception.Message);
+        Expect(exception.Message).ToContain("Delegates");
     }
 
-    [Fact]
-    public void ParseRejectsInvalidJson()
+    private static void ParseRejectsInvalidJson()
     {
-        var exception = Assert.Throws<JsonValueError>(() => JsonValue.Parse("{oops"));
+        var exception = ExpectThrows<JsonValueError>(() => JsonValue.Parse("{oops"));
 
-        Assert.Contains("Failed to parse JSON", exception.Message);
+        Expect(exception.Message).ToContain("Failed to parse JSON");
     }
 
-    [Fact]
-    public void JsonNumberRejectsNonFiniteValues()
+    private static void JsonNumberRejectsNonFiniteValues()
     {
-        var exception = Assert.Throws<JsonValueError>(() => JsonValue.JsonNumber(double.PositiveInfinity));
+        var exception = ExpectThrows<JsonValueError>(() => JsonValue.JsonNumber(double.PositiveInfinity));
 
-        Assert.Contains("cannot be NaN or infinity", exception.Message);
+        Expect(exception.Message).ToContain("cannot be NaN or infinity");
     }
 
-    [Fact]
-    public void FromNativeConvertsCharAndDecimalValues()
+    private static void FromNativeConvertsCharAndDecimalValues()
     {
-        var value = Assert.IsType<JsonArrayValue>(JsonValue.FromNative(new object[] { 'x', 1.25m }));
+        var value = ExpectType<JsonArrayValue>(JsonValue.FromNative(new object[] { 'x', 1.25m }));
 
-        Assert.Equal("x", Assert.IsType<JsonStringValue>(value.Elements[0]).Value);
-        Assert.False(Assert.IsType<JsonNumberValue>(value.Elements[1]).IsInteger);
+        Expect(ExpectType<JsonStringValue>(value.Elements[0]).Value).ToBe("x");
+        Expect(ExpectType<JsonNumberValue>(value.Elements[1]).IsInteger).ToBeFalse();
+    }
+
+    private static T ExpectType<T>(object? value)
+    {
+        Expect(value).ToBeInstanceOf<T>();
+        return (T)value!;
+    }
+
+    private static TException ExpectThrows<TException>(Action action)
+        where TException : Exception
+    {
+        try
+        {
+            action();
+        }
+        catch (TException ex)
+        {
+            return ex;
+        }
+        catch (Exception ex)
+        {
+            throw new AssertionFailedException(
+                $"expected exception {typeof(TException).Name}, got {ex.GetType().Name}",
+                ex.GetType(),
+                typeof(TException),
+                L0FailureIds.WrongError);
+        }
+
+        throw new AssertionFailedException(
+            $"expected exception {typeof(TException).Name}, none thrown",
+            null,
+            typeof(TException),
+            L0FailureIds.NoError);
     }
 }

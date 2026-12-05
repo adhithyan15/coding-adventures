@@ -1,3 +1,7 @@
+---
+category: Cross-platform & Windows BUILD_windows
+---
+
 # multi-core — accept fan-out fixes macOS distribution; even ≠ throughput scaling
 
 **Date:** 2026-06-14

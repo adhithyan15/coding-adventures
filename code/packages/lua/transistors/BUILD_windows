@@ -1,1 +1,3 @@
-cd tests && busted . --verbose --pattern=test_
+REM # build-tool: deps=lua/test_bootstrap
+luac -p src\coding_adventures\transistors\init.lua src\coding_adventures\transistors\types.lua src\coding_adventures\transistors\mosfet.lua src\coding_adventures\transistors\bjt.lua src\coding_adventures\transistors\cmos_gates.lua src\coding_adventures\transistors\ttl_gates.lua src\coding_adventures\transistors\amplifier.lua src\coding_adventures\transistors\analysis.lua tests\test_transistors.lua tests\test_validate_bit_strict.lua
+cd tests && set LUA_PATH=..\src\?.lua;..\src\?\init.lua;..\..\test_bootstrap\src\?.lua;..\..\test_bootstrap\src\?\init.lua;;&& lua test_transistors.lua && lua test_validate_bit_strict.lua

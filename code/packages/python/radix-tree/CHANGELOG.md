@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Changed
 
+- Migrated test runner from `pytest` / `pytest-cov` to `coding_adventures_test_bootstrap` TAP v14 runner.
 - Made both BUILD fronts repeatable by clearing the named environment and
   pinning Python 3.13 while preserving trie-before-radix installation order.
 - Added explicit named-interpreter Ruff, format, strict MyPy, and pytest gates;

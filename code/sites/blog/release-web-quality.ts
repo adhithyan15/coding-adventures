@@ -18,6 +18,12 @@ import { promisify, types } from "node:util";
 import { Launcher } from "chrome-launcher";
 import lighthouse from "lighthouse";
 import {
+  PRODUCTS_DIST_DIR,
+  PRODUCTS_SUMMARY_FILE,
+  productsMounts,
+  productsTargets,
+} from "./products-quality-targets.js";
+import {
   MAX_DIAGNOSTICS,
   MAX_FALLBACK_HTML_BYTES,
   LIGHTHOUSE_SAMPLE_COUNT,
@@ -37,7 +43,9 @@ const execFileAsync = promisify(execFile);
 const here = dirname(fileURLToPath(import.meta.url));
 const landingRoot = resolve(here, "../landing-page/dist");
 const blogRoot = resolve(here, "dist/blog");
-const summaryPath = resolve(here, "dist/.forme-web-quality.json");
+const productsRoot = resolve(here, PRODUCTS_DIST_DIR);
+const releaseSummaryPath = resolve(here, "dist/.forme-web-quality.json");
+const productsSummaryPath = resolve(here, PRODUCTS_SUMMARY_FILE);
 const LIGHTHOUSE_VERSION = "13.5.0";
 const AUDIT_TIMEOUT_MS = 90_000;
 const BROWSER_VERSION_TIMEOUT_MS = 10_000;
@@ -48,7 +56,7 @@ const MAX_CHROME_STARTUP_LOG_BYTES = 8 * 1024;
 const MAX_SERVED_BYTES = 2 * 1024 * 1024;
 const MAX_ERROR_CHARACTERS = 1_024;
 
-const targets: readonly QualityTarget[] = [
+const releaseTargets: readonly QualityTarget[] = [
   {
     id: "landing",
     route: "/coding-adventures/",
@@ -112,7 +120,46 @@ interface QualitySummary {
   readonly targets: readonly TargetSummary[];
 }
 
-async function main(): Promise<void> {
+/**
+ * Which set of targets to audit.  `release` (the default) is the landing page
+ * plus the blog and is what the Forme release attestation reads; `products`
+ * audits the products site with the identical harness and is not attested.
+ */
+export type QualitySuite = "release" | "products";
+
+export function parseSuite(argv: readonly string[]): QualitySuite {
+  const requested = argv[0];
+  if (requested === undefined || requested === "release") return "release";
+  if (requested === "products") return "products";
+  throw new Error(`unknown web-quality suite: ${boundedError(requested)}`);
+}
+
+interface SuiteConfig {
+  readonly targets: readonly QualityTarget[];
+  readonly summaryPath: string;
+  readonly rootFor: (target: QualityTarget) => string;
+  readonly mounts: () => Promise<readonly StaticMount[]>;
+}
+
+function suiteConfig(suite: QualitySuite): SuiteConfig {
+  if (suite === "products") {
+    return {
+      targets: productsTargets,
+      summaryPath: productsSummaryPath,
+      rootFor: () => productsRoot,
+      mounts: async () => productsMounts(await realpath(productsRoot)),
+    };
+  }
+  return {
+    targets: releaseTargets,
+    summaryPath: releaseSummaryPath,
+    rootFor: target => (target.id === "landing" ? landingRoot : blogRoot),
+    mounts: canonicalMounts,
+  };
+}
+
+async function main(suite: QualitySuite): Promise<void> {
+  const { targets, summaryPath, rootFor, mounts: loadMounts } = suiteConfig(suite);
   const chromePath = requireChromePath();
   const chromeVersion = await readChromeVersion(chromePath);
   const expectedVersion = process.env.FORME_EXPECTED_CHROME_VERSION;
@@ -126,7 +173,7 @@ async function main(): Promise<void> {
     );
   }
 
-  const mounts = await canonicalMounts();
+  const mounts = await loadMounts();
   const server = createStaticServer(mounts);
   const port = await listen(server);
   const summaries: TargetSummary[] = [];
@@ -134,7 +181,7 @@ async function main(): Promise<void> {
     for (const target of targets) {
       const html = await readBoundedUtf8(
         resolve(here, target.document),
-        target.id === "landing" ? landingRoot : blogRoot,
+        rootFor(target),
         MAX_FALLBACK_HTML_BYTES,
       );
       const fallback = inspectStaticFallback(html, target);
@@ -602,7 +649,7 @@ function boundDiagnostics(diagnostics: readonly string[]): readonly string[] {
 
 const invokedPath = process.argv[1] === undefined ? "" : resolve(process.argv[1]);
 if (invokedPath === fileURLToPath(import.meta.url)) {
-  main().catch(error => {
+  main(parseSuite(process.argv.slice(2))).catch(error => {
     process.stderr.write(`web quality failed: ${boundedError(error)}\n`);
     process.exitCode = 1;
   });

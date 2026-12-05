@@ -1,3 +1,5 @@
+REM # build-tool: deps=lua/test_bootstrap
 luarocks remove --force coding-adventures-paint-instructions 1>NUL 2>NUL || ver >NUL
-luarocks make --local --no-manifest coding-adventures-paint-instructions-0.1.0-1.rockspec
-cd tests && busted . --verbose --pattern=test_
+luarocks make --local --deps-mode=none --no-manifest coding-adventures-paint-instructions-0.1.0-1.rockspec
+luac -p src/coding_adventures/paint_instructions/init.lua tests/test_paint_instructions.lua
+cd tests && set LUA_PATH=../src/?.lua;../src/?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;;&& lua test_paint_instructions.lua

@@ -1,6 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e "../../../packages/python/graph" -e "../../../packages/python/directed-graph" --quiet
-uv pip install -e "../../../packages/python/state-machine" --quiet
-uv pip install -e "../../../packages/python/cli-builder" --quiet
-uv pip install -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/test-bootstrap,python/graph,python/directed-graph,python/state-machine,python/cli-builder
+PYTHONPATH=".:../../../packages/python/test-bootstrap/src:../../../packages/python/graph/src:../../../packages/python/directed-graph/src:../../../packages/python/state-machine/src:../../../packages/python/cli-builder/src" python3 tests/run_tests.py

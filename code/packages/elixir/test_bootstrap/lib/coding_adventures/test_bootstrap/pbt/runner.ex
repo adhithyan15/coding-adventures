@@ -291,7 +291,15 @@ defmodule CodingAdventures.TestBootstrap.Pbt.Runner do
     preimage = "iter:#{iteration};steps:#{steps};shrunk:#{Canon.render(minimal)}"
     digest = Prng.fnv1a64(preimage) |> Integer.to_string(16) |> String.downcase() |> String.pad_leading(16, "0")
 
-    verdict(false, FailureIds.counterexample(), "property falsified after #{iteration} iterations (shrunk in #{steps} steps, repro-fnv: #{digest})", iteration, iteration, shrink_steps: steps, digest: digest)
+    verdict(
+      false,
+      FailureIds.counterexample(),
+      "property falsified after #{iteration} iterations (shrunk in #{steps} steps, repro-fnv: #{digest})",
+      iteration,
+      iteration,
+      shrink_steps: steps,
+      digest: digest
+    )
   end
 
   defp report(iteration, candidate, minimal, steps, %{seed: seed}) do

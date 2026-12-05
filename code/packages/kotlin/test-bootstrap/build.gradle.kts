@@ -59,4 +59,10 @@ tasks.jacocoTestCoverageVerification {
     }
 }
 
-tasks.named("check") { dependsOn(tasks.jacocoTestCoverageVerification) }
+val syncRuntimeJars by tasks.registering(Sync::class) {
+    from(configurations.runtimeClasspath)
+    from(tasks.jar)
+    into(layout.buildDirectory.dir("runtime-libs"))
+}
+
+tasks.named("check") { dependsOn(tasks.jacocoTestCoverageVerification, syncRuntimeJars) }

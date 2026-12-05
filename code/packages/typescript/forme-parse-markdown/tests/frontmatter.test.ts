@@ -7,7 +7,7 @@
  * to lock the "silently fall back to no-frontmatter" contract in.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { splitFrontmatter } from "../src/frontmatter.js";
 
 describe("splitFrontmatter — happy paths", () => {

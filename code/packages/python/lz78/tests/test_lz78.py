@@ -5,8 +5,11 @@ Test vectors come from the CMP01 specification. Covers: literals, dictionary
 growth, flush token handling, round-trip invariants, and edge cases.
 """
 
-import pytest
+from __future__ import annotations
 
+from functools import partial
+
+from _harness import wrap_test
 from coding_adventures_lz78 import (
     Token,
     compress,
@@ -14,6 +17,7 @@ from coding_adventures_lz78 import (
     decompress,
     encode,
 )
+from coding_adventures_test_bootstrap import Suite
 
 
 # ─── Spec test vectors ────────────────────────────────────────────────────────
@@ -91,38 +95,37 @@ class TestSpecVectors:
 # ─── Round-trip tests ─────────────────────────────────────────────────────────
 
 
+_ASCII_VECTORS: list[bytes] = [
+    b"",
+    b"A",
+    b"ABCDE",
+    b"AAAAAAA",
+    b"ABABABAB",
+    b"AABCBBABC",
+    b"hello world",
+    b"the quick brown fox",
+    b"ababababab",
+    b"aaaaaaaaaa",
+]
+
+_BINARY_VECTORS: list[bytes] = [
+    bytes([0, 0, 0]),
+    bytes([255, 255, 255]),
+    bytes(range(256)),
+    bytes([0, 1, 2, 0, 1, 2]),
+    bytes([0, 0, 0, 255, 255]),
+]
+
+
 class TestRoundTrip:
     """Invariant: decompress(compress(x)) == x for all x."""
 
-    @pytest.mark.parametrize(
-        "s",
-        [
-            b"",
-            b"A",
-            b"ABCDE",
-            b"AAAAAAA",
-            b"ABABABAB",
-            b"AABCBBABC",
-            b"hello world",
-            b"the quick brown fox",
-            b"ababababab",
-            b"aaaaaaaaaa",
-        ],
-    )
-    def test_ascii(self, s: bytes) -> None:
+    @staticmethod
+    def check_ascii(s: bytes) -> None:
         assert decompress(compress(s)) == s
 
-    @pytest.mark.parametrize(
-        "data",
-        [
-            bytes([0, 0, 0]),
-            bytes([255, 255, 255]),
-            bytes(range(256)),
-            bytes([0, 1, 2, 0, 1, 2]),
-            bytes([0, 0, 0, 255, 255]),
-        ],
-    )
-    def test_binary(self, data: bytes) -> None:
+    @staticmethod
+    def check_binary(data: bytes) -> None:
         assert decompress(compress(data)) == data
 
     def test_encode_decode_token_level(self) -> None:
@@ -302,3 +305,17 @@ class TestBehaviour:
         # Should accept bytearray, not just bytes.
         data = bytearray(b"hello world")
         assert decompress(compress(data)) == b"hello world"
+
+
+def register_parametrized(suite: Suite) -> None:
+    """Register parametrized round-trip test vectors."""
+    for idx, s in enumerate(_ASCII_VECTORS):
+        suite.add(
+            f"test_lz78/TestRoundTrip.test_ascii/{idx}",
+            wrap_test(partial(TestRoundTrip.check_ascii, s)),
+        )
+    for idx, data in enumerate(_BINARY_VECTORS):
+        suite.add(
+            f"test_lz78/TestRoundTrip.test_binary/{idx}",
+            wrap_test(partial(TestRoundTrip.check_binary, data)),
+        )

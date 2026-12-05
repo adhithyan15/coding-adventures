@@ -1,3 +1,7 @@
+---
+category: Compiler / VM / language pipeline
+---
+
 # 2026-09-05 — Loop indices cannot inherit initializer facts
 
 A string-folding pass that sees `j = 0` before a back edge cannot substitute

@@ -9,16 +9,15 @@ SQL level, not just at the plan/IR level.
 
 from __future__ import annotations
 
-import pytest
-
 import mini_sqlite
+from _harness import fixture
 
 # ---------------------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------------------
 
 
-@pytest.fixture
+@fixture
 def conn():
     """In-memory connection with customers + orders tables.
 

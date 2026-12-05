@@ -1,98 +1,134 @@
 using CodingAdventures.ImmutableList;
+using CodingAdventures.TestBootstrap.L0;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
 
 namespace CodingAdventures.ImmutableList.Tests;
 
-public sealed class ImmutableListTests
+public static class ImmutableListTests
 {
-    [Fact]
-    public void EmptyListHasExpectedShape()
+    public static int Main(string[] args)
+    {
+        Suite suite = new();
+        suite.Add("EmptyListHasExpectedShape", _ =>
+        {
+            EmptyListHasExpectedShape();
+            return Verdict.Pass;
+        });
+        suite.Add("PushReturnsNewListAndLeavesOriginalUnchanged", _ =>
+        {
+            PushReturnsNewListAndLeavesOriginalUnchanged();
+            return Verdict.Pass;
+        });
+        suite.Add("FromEnumerableAndFromSlicePreserveOrder", _ =>
+        {
+            FromEnumerableAndFromSlicePreserveOrder();
+            return Verdict.Pass;
+        });
+        suite.Add("SetReturnsChangedCopy", _ =>
+        {
+            SetReturnsChangedCopy();
+            return Verdict.Pass;
+        });
+        suite.Add("PopReturnsRemainderAndRemovedValue", _ =>
+        {
+            PopReturnsRemainderAndRemovedValue();
+            return Verdict.Pass;
+        });
+        suite.Add("GetTryGetAndIndexerHandleBounds", _ =>
+        {
+            GetTryGetAndIndexerHandleBounds();
+            return Verdict.Pass;
+        });
+        suite.Add("EnumerationUsesSnapshotOrder", _ =>
+        {
+            EnumerationUsesSnapshotOrder();
+            return Verdict.Pass;
+        });
+        return RunMain.Run(suite, args);
+    }
+
+    private static void EmptyListHasExpectedShape()
     {
         var list = ImmutableList<string>.Empty;
 
-        Assert.True(list.IsEmpty);
-        Assert.True(list.Count == 0);
-        Assert.Equal(0, list.Length);
-        Assert.Null(list.Get(0));
-        Assert.False(list.TryGet(0, out string? value));
-        Assert.Null(value);
-        Assert.Empty(list);
-        Assert.Equal("ImmutableList(count=0)", list.ToString());
+        Expect(list.IsEmpty).ToBeTrue();
+        Expect(list.Count == 0).ToBeTrue();
+        Expect(list.Length).ToBe(0);
+        Expect(list.Get(0)).ToBeNull();
+        Expect(list.TryGet(0, out string? value)).ToBeFalse();
+        Expect(value).ToBeNull();
+        Expect(list).ToHaveLength(0);
+        Expect(list.ToString()).ToBe("ImmutableList(count=0)");
     }
 
-    [Fact]
-    public void PushReturnsNewListAndLeavesOriginalUnchanged()
+    private static void PushReturnsNewListAndLeavesOriginalUnchanged()
     {
         var empty = ImmutableList<string>.Empty;
         var one = empty.Push("hello");
         var two = one.Push("world");
 
-        Assert.Empty(empty);
-        Assert.Equal(new[] { "hello" }, one.ToArray());
-        Assert.Equal(new[] { "hello", "world" }, two.ToList());
-        Assert.Equal("world", two[1]);
+        Expect(empty).ToHaveLength(0);
+        Expect(one.ToArray()).ToEqual(new[] { "hello" });
+        Expect(two.ToList()).ToEqual(new[] { "hello", "world" });
+        Expect(two[1]).ToBe("world");
     }
 
-    [Fact]
-    public void FromEnumerableAndFromSlicePreserveOrder()
+    private static void FromEnumerableAndFromSlicePreserveOrder()
     {
         var list = ImmutableList<int>.FromEnumerable(new[] { 3, 1, 4 });
         var slice = ImmutableList<int>.FromSlice(new[] { 1, 5, 9 });
 
-        Assert.Equal(new[] { 3, 1, 4 }, list.ToArray());
-        Assert.Equal(new[] { 1, 5, 9 }, slice.ToArray());
-        Assert.Same(ImmutableList<int>.Empty, ImmutableList<int>.FromEnumerable(Array.Empty<int>()));
-        Assert.Throws<ArgumentNullException>(() => ImmutableList<int>.FromEnumerable(null!));
+        Expect(list.ToArray()).ToEqual(new[] { 3, 1, 4 });
+        Expect(slice.ToArray()).ToEqual(new[] { 1, 5, 9 });
+        Expect(ReferenceEquals(ImmutableList<int>.Empty, ImmutableList<int>.FromEnumerable(Array.Empty<int>()))).ToBeTrue();
+        Expect(() => ImmutableList<int>.FromEnumerable(null!)).ToThrow<ArgumentNullException>();
     }
 
-    [Fact]
-    public void SetReturnsChangedCopy()
+    private static void SetReturnsChangedCopy()
     {
         var list = ImmutableList<string>.FromSlice(new[] { "a", "b", "c" });
         var updated = list.Set(1, "B");
 
-        Assert.Equal(new[] { "a", "b", "c" }, list.ToArray());
-        Assert.Equal(new[] { "a", "B", "c" }, updated.ToArray());
-        Assert.Throws<ArgumentOutOfRangeException>(() => list.Set(-1, "x"));
-        Assert.Throws<ArgumentOutOfRangeException>(() => list.Set(3, "x"));
+        Expect(list.ToArray()).ToEqual(new[] { "a", "b", "c" });
+        Expect(updated.ToArray()).ToEqual(new[] { "a", "B", "c" });
+        Expect(() => list.Set(-1, "x")).ToThrow<ArgumentOutOfRangeException>();
+        Expect(() => list.Set(3, "x")).ToThrow<ArgumentOutOfRangeException>();
     }
 
-    [Fact]
-    public void PopReturnsRemainderAndRemovedValue()
+    private static void PopReturnsRemainderAndRemovedValue()
     {
         var list = ImmutableList<int>.FromSlice(new[] { 1, 2, 3 });
         var (two, removed) = list.Pop();
         var (one, secondRemoved) = two.Pop();
         var (empty, firstRemoved) = one.Pop();
 
-        Assert.Equal(3, removed);
-        Assert.Equal(2, secondRemoved);
-        Assert.Equal(1, firstRemoved);
-        Assert.Equal(new[] { 1, 2 }, two.ToArray());
-        Assert.Same(ImmutableList<int>.Empty, empty);
-        Assert.Throws<InvalidOperationException>(() => empty.Pop());
+        Expect(removed).ToBe(3);
+        Expect(secondRemoved).ToBe(2);
+        Expect(firstRemoved).ToBe(1);
+        Expect(two.ToArray()).ToEqual(new[] { 1, 2 });
+        Expect(ReferenceEquals(ImmutableList<int>.Empty, empty)).ToBeTrue();
+        Expect(() => empty.Pop()).ToThrow<InvalidOperationException>();
     }
 
-    [Fact]
-    public void GetTryGetAndIndexerHandleBounds()
+    private static void GetTryGetAndIndexerHandleBounds()
     {
         var list = ImmutableList<int>.FromSlice(new[] { 10, 20 });
 
-        Assert.Equal(10, list.Get(0));
-        Assert.Equal(0, list.Get(20));
-        Assert.True(list.TryGet(1, out var value));
-        Assert.Equal(20, value);
-        Assert.False(list.TryGet(-1, out value));
-        Assert.Equal(0, value);
-        Assert.Throws<ArgumentOutOfRangeException>(() => list[-1]);
-        Assert.Throws<ArgumentOutOfRangeException>(() => list[2]);
+        Expect(list.Get(0)).ToBe(10);
+        Expect(list.Get(20)).ToBe(0);
+        Expect(list.TryGet(1, out var value)).ToBeTrue();
+        Expect(value).ToBe(20);
+        Expect(list.TryGet(-1, out value)).ToBeFalse();
+        Expect(value).ToBe(0);
+        Expect(() => { _ = list[-1]; }).ToThrow<ArgumentOutOfRangeException>();
+        Expect(() => { _ = list[2]; }).ToThrow<ArgumentOutOfRangeException>();
     }
 
-    [Fact]
-    public void EnumerationUsesSnapshotOrder()
+    private static void EnumerationUsesSnapshotOrder()
     {
         var list = new ImmutableList<string>().Push("a").Push("b").Push("c");
 
-        Assert.Equal(new[] { "a", "b", "c" }, list.Select(item => item));
-        Assert.Equal("ImmutableList(count=3)", list.ToString());
+        Expect(list.Select(item => item)).ToEqual(new[] { "a", "b", "c" });
+        Expect(list.ToString()).ToBe("ImmutableList(count=3)");
     }
 }

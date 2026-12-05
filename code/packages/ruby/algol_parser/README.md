@@ -129,6 +129,5 @@ Procedure parameters not listed in a `value` declaration are passed by name. The
 ## Development
 
 ```bash
-bundle install
-bundle exec rake test
+ruby -Ilib -I../test_bootstrap/lib -I../algol_lexer/lib -I../directed_graph/lib -I../grammar_tools/lib -I../graph/lib -I../lexer/lib -I../parser/lib -I../state_machine/lib test/test_algol_parser.rb
 ```

@@ -1,32 +1,40 @@
 using System.Globalization;
+using CodingAdventures.TestBootstrap.L0;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
 
 namespace CodingAdventures.LogicGates.Tests;
 
 /// <summary>LGE-CS-HARDEN: null-safe names and culture-invariant messages.</summary>
-public class HardeningTests
+public static class HardeningTests
 {
-    [Fact]
-    public void NullParameterNameIsRejected()
+    public static void Register(Suite suite)
     {
-        var ex = Assert.Throws<ArgumentNullException>(() => new InvalidBitException(null!, 2));
-        Assert.Equal("parameterName", ex.ParamName);
+        suite.Add("HardeningTests/NullParameterNameIsRejected", _ => { NullParameterNameIsRejected(); return Verdict.Pass; });
+        suite.Add("HardeningTests/ParameterNameIsNeverNull", _ => { ParameterNameIsNeverNull(); return Verdict.Pass; });
+        suite.Add("HardeningTests/AllNaryGatesRejectNullArray", _ => { AllNaryGatesRejectNullArray(); return Verdict.Pass; });
+        suite.Add("HardeningTests/BitMessageIgnoresCurrentCulture", _ => { BitMessageIgnoresCurrentCulture(); return Verdict.Pass; });
+        suite.Add("HardeningTests/NaryMessagesIgnoreCurrentCulture", _ => { NaryMessagesIgnoreCurrentCulture(); return Verdict.Pass; });
     }
 
-    [Fact]
-    public void ParameterNameIsNeverNull()
+    private static void NullParameterNameIsRejected()
+    {
+        var ex = TestHelpers.ExpectThrows<ArgumentNullException>(() => _ = new InvalidBitException(null!, 2));
+        Expect(ex.ParamName).ToBe("parameterName");
+    }
+
+    private static void ParameterNameIsNeverNull()
     {
         var ex = new InvalidBitException("a", 7);
-        Assert.Equal("a", ex.ParameterName);
-        Assert.Equal("a", ex.ParamName);
-        Assert.Equal(7, ex.Value);
+        Expect(ex.ParameterName).ToBe("a");
+        Expect(ex.ParamName).ToBe("a");
+        Expect(ex.Value).ToBe(7);
     }
 
-    [Fact]
-    public void AllNaryGatesRejectNullArray()
+    private static void AllNaryGatesRejectNullArray()
     {
-        Assert.Throws<ArgumentNullException>(() => LogicGates.AndN(null!));
-        Assert.Throws<ArgumentNullException>(() => LogicGates.OrN(null!));
-        Assert.Throws<ArgumentNullException>(() => LogicGates.XorN(null!));
+        Expect(() => LogicGates.AndN(null!)).ToThrow<ArgumentNullException>();
+        Expect(() => LogicGates.OrN(null!)).ToThrow<ArgumentNullException>();
+        Expect(() => LogicGates.XorN(null!)).ToThrow<ArgumentNullException>();
     }
 
     private static void UnderCulture(Action body)
@@ -46,34 +54,32 @@ public class HardeningTests
         }
     }
 
-    [Fact]
-    public void BitMessageIgnoresCurrentCulture()
+    private static void BitMessageIgnoresCurrentCulture()
     {
         UnderCulture(() =>
         {
-            var ex = Assert.ThrowsAny<InvalidBitException>(() => LogicGates.And(1, -5));
-            Assert.Contains("got -5.", ex.Message);
-            Assert.Contains("Actual value was -5.", ex.Message);
-            Assert.DoesNotContain("NEG", ex.Message);
-            Assert.Equal(-5, ex.Value);
+            var ex = TestHelpers.ExpectThrows<InvalidBitException>(() => LogicGates.And(1, -5));
+            Expect(ex.Message).ToContain("got -5.");
+            Expect(ex.Message).ToContain("Actual value was -5.");
+            Expect(ex.Message).Not.ToContain("NEG");
+            Expect(ex.Value).ToBe(-5);
         });
     }
 
-    [Fact]
-    public void NaryMessagesIgnoreCurrentCulture()
+    private static void NaryMessagesIgnoreCurrentCulture()
     {
         UnderCulture(() =>
         {
-            var bad = Assert.ThrowsAny<InvalidBitException>(() => LogicGates.AndN(1, -9));
-            Assert.Equal("inputs[1]", bad.ParamName);
-            Assert.DoesNotContain("NEG", bad.Message);
+            var bad = TestHelpers.ExpectThrows<InvalidBitException>(() => LogicGates.AndN(1, -9));
+            Expect(bad.ParamName).ToBe("inputs[1]");
+            Expect(bad.Message).Not.ToContain("NEG");
 
-            var tooMany = Assert.Throws<ArgumentException>(() => LogicGates.OrN(new int[LogicGates.MaxInputs + 1]));
-            Assert.Contains("65536", tooMany.Message);
-            Assert.Contains("65537", tooMany.Message);
+            var tooMany = TestHelpers.ExpectThrows<ArgumentException>(() => LogicGates.OrN(new int[LogicGates.MaxInputs + 1]));
+            Expect(tooMany.Message).ToContain("65536");
+            Expect(tooMany.Message).ToContain("65537");
 
-            var few = Assert.Throws<ArgumentException>(() => LogicGates.AndN(1));
-            Assert.Contains("at least 2", few.Message);
+            var few = TestHelpers.ExpectThrows<ArgumentException>(() => LogicGates.AndN(1));
+            Expect(few.Message).ToContain("at least 2");
         });
     }
 }

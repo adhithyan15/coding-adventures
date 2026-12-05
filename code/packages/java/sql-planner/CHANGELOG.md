@@ -2,6 +2,11 @@
 
 All notable changes to `coding-adventures-sql-planner` (Java) will be documented here.
 
+## [Unreleased]
+
+### Changed
+- Port unit and conformance tests off JUnit 5 onto internal `java/test-bootstrap` (`Suite`, `L0Runner`, `Expect`, TAP v14) while preserving JaCoCo coverage verification.
+
 ## [0.1.0] - 2026-06-30
 
 ### Added

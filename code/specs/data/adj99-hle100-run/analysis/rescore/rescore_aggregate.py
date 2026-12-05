@@ -16,11 +16,27 @@ import json
 import os
 from collections import defaultdict
 
+def _external_dir(var="ADJ99_EXTERNAL_DIR"):
+    """Directory holding verdicts.json.
+
+    Item text removed 2026-12 because the source dataset's terms do not permit redistribution; re-fetch by ID from the official release to reproduce.
+    Fails loudly (never silently) when the directory is not supplied.
+    """
+    path = os.environ.get(var)
+    if not path or not os.path.isdir(path):
+        raise SystemExit(
+            f"{var} must point to a local directory with the removed benchmark-derived "
+            f"files (verdicts.json). Item text removed 2026-12 because the source dataset's terms do not permit redistribution; re-fetch by ID from the official release to reproduce."
+        )
+    return path
+
+
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ARMS = ["plain-haiku", "plain-opus", "fw-haiku", "fw-opus"]
 
 cell_map = {c["idx"]: c for c in json.load(open(os.path.join(HERE, "cell_map.json")))}
-verdicts = json.load(open(os.path.join(HERE, "verdicts.json")))
+verdicts = json.load(open(os.path.join(_external_dir(), "verdicts.json")))
 vby = {v["idx"]: v for v in verdicts}
 
 

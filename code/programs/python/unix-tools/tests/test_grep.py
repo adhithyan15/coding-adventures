@@ -29,7 +29,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import pytest
+from _harness import CaptureFixture
 
 SPEC_FILE = str(Path(__file__).parent.parent / "grep.json")
 
@@ -441,7 +441,7 @@ class TestWalkFiles:
         assert result == [str(f)]
 
     def test_walk_directory_without_recursive(
-        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+        self, tmp_path: Path, capsys: CaptureFixture[str]
     ) -> None:
         """Directories without -r produce an error message."""
         d = tmp_path / "subdir"

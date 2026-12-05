@@ -1,3 +1,2 @@
-uv venv .venv --quiet --no-project --clear
-uv pip install --python .venv -e ../sql-backend -e ../sql-planner -e ../sql-optimizer -e .[dev] --quiet
-.venv\Scripts\python -m pytest tests/ -v
+REM # build-tool: deps=python/sql-backend,python/sql-planner,python/sql-optimizer
+set PYTHONPATH=src;..\test-bootstrap\src;..\sql-backend\src;..\sql-planner\src;..\sql-optimizer\src&& python tests\run_tests.py

@@ -4,6 +4,10 @@ All notable changes to this package will be documented in this file.
 
 ## Unreleased
 
+### Changed
+
+- Migrated test suites (`tests/test_grammar_tools.lua`, `tests/test_compiler.lua`, `BUILD`, `BUILD_windows`) off `busted` onto `coding_adventures.test_bootstrap` (`Harness.Suite`, `Expect.expect`, `Harness.run_main` with TAP v14 output).
+
 ### Fixed
 
 - `compiler.lua`'s `element_src` had no clauses for `positive_lookahead`,

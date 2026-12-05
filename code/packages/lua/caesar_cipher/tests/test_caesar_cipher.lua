@@ -1,8 +1,7 @@
 -- ============================================================================
 -- Tests for Caesar Cipher
 -- ============================================================================
--- These tests use the Busted testing framework (https://lunarmodules.github.io/busted/).
--- Run with: busted . --verbose --pattern=test_
+-- Runs directly under Lua 5.4 via `coding_adventures.test_bootstrap` (TAP v14).
 --
 -- The test suite covers:
 --   - Basic encryption and decryption
@@ -18,398 +17,416 @@
 --   - Edge cases
 -- ============================================================================
 
-package.path = "../src/?.lua;" .. "../src/?/init.lua;" .. package.path
+package.path = "../src/?.lua;../src/?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;" .. package.path
+
+local tb = require("coding_adventures.test_bootstrap")
+local expect = tb.Expect.expect
+local Harness = tb.Harness
+local Verdict = tb.Verdict
+
 local caesar = require("coding_adventures.caesar_cipher")
+
+local suite = Harness.Suite.new()
 
 -- ============================================================================
 -- Version
 -- ============================================================================
 
-describe("Caesar Cipher", function()
-    describe("VERSION", function()
-        it("has a version string", function()
-            assert.is_not_nil(caesar.VERSION)
-            assert.are.equal("0.1.0", caesar.VERSION)
-        end)
-    end)
+suite:add("version/has-version-string", function()
+    expect(caesar.VERSION).to_be_defined()
+    expect(caesar.VERSION).to_be("0.1.0")
+    return Verdict.pass()
+end)
 
-    -- ========================================================================
-    -- encrypt
-    -- ========================================================================
+-- ============================================================================
+-- encrypt
+-- ============================================================================
 
-    describe("encrypt", function()
-        it("shifts uppercase letters by the given amount", function()
-            assert.are.equal("KHOOR", caesar.encrypt("HELLO", 3))
-        end)
+suite:add("encrypt/shifts-uppercase-letters", function()
+    expect(caesar.encrypt("HELLO", 3)).to_be("KHOOR")
+    return Verdict.pass()
+end)
 
-        it("shifts lowercase letters by the given amount", function()
-            assert.are.equal("khoor", caesar.encrypt("hello", 3))
-        end)
+suite:add("encrypt/shifts-lowercase-letters", function()
+    expect(caesar.encrypt("hello", 3)).to_be("khoor")
+    return Verdict.pass()
+end)
 
-        it("preserves case of each letter", function()
-            local result = caesar.encrypt("HeLLo", 3)
-            assert.are.equal("KhOOr", result)
-        end)
+suite:add("encrypt/preserves-case", function()
+    local result = caesar.encrypt("HeLLo", 3)
+    expect(result).to_be("KhOOr")
+    return Verdict.pass()
+end)
 
-        it("passes through non-alphabetic characters unchanged", function()
-            assert.are.equal("Khoor, Zruog!", caesar.encrypt("Hello, World!", 3))
-        end)
+suite:add("encrypt/passes-through-non-alphabetic", function()
+    expect(caesar.encrypt("Hello, World!", 3)).to_be("Khoor, Zruog!")
+    return Verdict.pass()
+end)
 
-        it("handles digits and special characters", function()
-            assert.are.equal("123 !@#", caesar.encrypt("123 !@#", 5))
-        end)
+suite:add("encrypt/handles-digits-and-special-chars", function()
+    expect(caesar.encrypt("123 !@#", 5)).to_be("123 !@#")
+    return Verdict.pass()
+end)
 
-        it("handles an empty string", function()
-            assert.are.equal("", caesar.encrypt("", 3))
-        end)
+suite:add("encrypt/handles-empty-string", function()
+    expect(caesar.encrypt("", 3)).to_be("")
+    return Verdict.pass()
+end)
 
-        it("handles shift of 0 (identity)", function()
-            assert.are.equal("Hello", caesar.encrypt("Hello", 0))
-        end)
+suite:add("encrypt/handles-shift-0", function()
+    expect(caesar.encrypt("Hello", 0)).to_be("Hello")
+    return Verdict.pass()
+end)
 
-        it("handles shift of 26 (full wrap, same as 0)", function()
-            assert.are.equal("Hello", caesar.encrypt("Hello", 26))
-        end)
+suite:add("encrypt/handles-shift-26", function()
+    expect(caesar.encrypt("Hello", 26)).to_be("Hello")
+    return Verdict.pass()
+end)
 
-        it("handles negative shifts", function()
-            -- Shifting by -3 is the same as shifting by 23
-            assert.are.equal("EBIIL", caesar.encrypt("HELLO", -3))
-        end)
+suite:add("encrypt/handles-negative-shifts", function()
+    expect(caesar.encrypt("HELLO", -3)).to_be("EBIIL")
+    return Verdict.pass()
+end)
 
-        it("handles large positive shifts (wrapping)", function()
-            -- shift=29 is equivalent to shift=3 (29 % 26 = 3)
-            assert.are.equal("KHOOR", caesar.encrypt("HELLO", 29))
-        end)
+suite:add("encrypt/handles-large-positive-shifts", function()
+    expect(caesar.encrypt("HELLO", 29)).to_be("KHOOR")
+    return Verdict.pass()
+end)
 
-        it("handles large negative shifts (wrapping)", function()
-            -- shift=-29 is equivalent to shift=-3, which is shift=23
-            assert.are.equal("EBIIL", caesar.encrypt("HELLO", -29))
-        end)
+suite:add("encrypt/handles-large-negative-shifts", function()
+    expect(caesar.encrypt("HELLO", -29)).to_be("EBIIL")
+    return Verdict.pass()
+end)
 
-        it("wraps Z to A with shift=1", function()
-            assert.are.equal("A", caesar.encrypt("Z", 1))
-            assert.are.equal("a", caesar.encrypt("z", 1))
-        end)
+suite:add("encrypt/wraps-z-to-a-with-shift-1", function()
+    expect(caesar.encrypt("Z", 1)).to_be("A")
+    expect(caesar.encrypt("z", 1)).to_be("a")
+    return Verdict.pass()
+end)
 
-        it("wraps A to Z with shift=-1", function()
-            assert.are.equal("Z", caesar.encrypt("A", -1))
-            assert.are.equal("z", caesar.encrypt("a", -1))
-        end)
+suite:add("encrypt/wraps-a-to-z-with-shift-neg-1", function()
+    expect(caesar.encrypt("A", -1)).to_be("Z")
+    expect(caesar.encrypt("a", -1)).to_be("z")
+    return Verdict.pass()
+end)
 
-        it("encrypts the full alphabet", function()
-            assert.are.equal(
-                "DEFGHIJKLMNOPQRSTUVWXYZABC",
-                caesar.encrypt("ABCDEFGHIJKLMNOPQRSTUVWXYZ", 3)
-            )
-        end)
+suite:add("encrypt/encrypts-full-alphabet", function()
+    expect(caesar.encrypt("ABCDEFGHIJKLMNOPQRSTUVWXYZ", 3)).to_be("DEFGHIJKLMNOPQRSTUVWXYZABC")
+    return Verdict.pass()
+end)
 
-        it("handles a single character", function()
-            assert.are.equal("D", caesar.encrypt("A", 3))
-        end)
+suite:add("encrypt/handles-single-character", function()
+    expect(caesar.encrypt("A", 3)).to_be("D")
+    return Verdict.pass()
+end)
 
-        it("handles strings with only non-alpha characters", function()
-            assert.are.equal("12345!!! ???", caesar.encrypt("12345!!! ???", 7))
-        end)
-    end)
+suite:add("encrypt/handles-only-non-alpha-characters", function()
+    expect(caesar.encrypt("12345!!! ???", 7)).to_be("12345!!! ???")
+    return Verdict.pass()
+end)
 
-    -- ========================================================================
-    -- decrypt
-    -- ========================================================================
+-- ============================================================================
+-- decrypt
+-- ============================================================================
 
-    describe("decrypt", function()
-        it("reverses encryption with the same shift", function()
-            assert.are.equal("HELLO", caesar.decrypt("KHOOR", 3))
-        end)
+suite:add("decrypt/reverses-encryption", function()
+    expect(caesar.decrypt("KHOOR", 3)).to_be("HELLO")
+    return Verdict.pass()
+end)
 
-        it("handles lowercase decryption", function()
-            assert.are.equal("hello", caesar.decrypt("khoor", 3))
-        end)
+suite:add("decrypt/handles-lowercase", function()
+    expect(caesar.decrypt("khoor", 3)).to_be("hello")
+    return Verdict.pass()
+end)
 
-        it("preserves case during decryption", function()
-            assert.are.equal("HeLLo", caesar.decrypt("KhOOr", 3))
-        end)
+suite:add("decrypt/preserves-case", function()
+    expect(caesar.decrypt("KhOOr", 3)).to_be("HeLLo")
+    return Verdict.pass()
+end)
 
-        it("passes through non-alpha characters", function()
-            assert.are.equal("Hello, World!", caesar.decrypt("Khoor, Zruog!", 3))
-        end)
+suite:add("decrypt/passes-through-non-alpha", function()
+    expect(caesar.decrypt("Khoor, Zruog!", 3)).to_be("Hello, World!")
+    return Verdict.pass()
+end)
 
-        it("handles empty string", function()
-            assert.are.equal("", caesar.decrypt("", 5))
-        end)
+suite:add("decrypt/handles-empty-string", function()
+    expect(caesar.decrypt("", 5)).to_be("")
+    return Verdict.pass()
+end)
 
-        it("handles shift of 0", function()
-            assert.are.equal("test", caesar.decrypt("test", 0))
-        end)
+suite:add("decrypt/handles-shift-0", function()
+    expect(caesar.decrypt("test", 0)).to_be("test")
+    return Verdict.pass()
+end)
 
-        it("handles negative shifts (decrypting with negative = encrypting)", function()
-            -- decrypt with shift=-3 is like encrypt with shift=3
-            assert.are.equal("KHOOR", caesar.decrypt("HELLO", -3))
-        end)
-    end)
+suite:add("decrypt/handles-negative-shifts", function()
+    expect(caesar.decrypt("HELLO", -3)).to_be("KHOOR")
+    return Verdict.pass()
+end)
 
-    -- ========================================================================
-    -- Round-trip (encrypt then decrypt)
-    -- ========================================================================
+-- ============================================================================
+-- Round-trip (encrypt then decrypt)
+-- ============================================================================
 
-    describe("round-trip", function()
-        it("encrypt then decrypt returns the original for shift=3", function()
-            local original = "The quick brown fox jumps over the lazy dog!"
-            local encrypted = caesar.encrypt(original, 3)
-            local decrypted = caesar.decrypt(encrypted, 3)
-            assert.are.equal(original, decrypted)
-        end)
+suite:add("round-trip/shift-3", function()
+    local original = "The quick brown fox jumps over the lazy dog!"
+    local encrypted = caesar.encrypt(original, 3)
+    local decrypted = caesar.decrypt(encrypted, 3)
+    expect(decrypted).to_be(original)
+    return Verdict.pass()
+end)
 
-        it("encrypt then decrypt returns the original for shift=13", function()
-            local original = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
-            local encrypted = caesar.encrypt(original, 13)
-            local decrypted = caesar.decrypt(encrypted, 13)
-            assert.are.equal(original, decrypted)
-        end)
+suite:add("round-trip/shift-13", function()
+    local original = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+    local encrypted = caesar.encrypt(original, 13)
+    local decrypted = caesar.decrypt(encrypted, 13)
+    expect(decrypted).to_be(original)
+    return Verdict.pass()
+end)
 
-        it("encrypt then decrypt returns the original for shift=25", function()
-            local original = "Zebra 123"
-            local encrypted = caesar.encrypt(original, 25)
-            local decrypted = caesar.decrypt(encrypted, 25)
-            assert.are.equal(original, decrypted)
-        end)
+suite:add("round-trip/shift-25", function()
+    local original = "Zebra 123"
+    local encrypted = caesar.encrypt(original, 25)
+    local decrypted = caesar.decrypt(encrypted, 25)
+    expect(decrypted).to_be(original)
+    return Verdict.pass()
+end)
 
-        it("works for all shifts 0-25", function()
-            local original = "Test message with CAPS and 123!"
-            for shift = 0, 25 do
-                local encrypted = caesar.encrypt(original, shift)
-                local decrypted = caesar.decrypt(encrypted, shift)
-                assert.are.equal(original, decrypted,
-                    "Round-trip failed for shift=" .. shift)
-            end
-        end)
-    end)
+suite:add("round-trip/all-shifts-0-to-25", function()
+    local original = "Test message with CAPS and 123!"
+    for shift = 0, 25 do
+        local encrypted = caesar.encrypt(original, shift)
+        local decrypted = caesar.decrypt(encrypted, shift)
+        expect(decrypted).to_be(original)
+    end
+    return Verdict.pass()
+end)
 
-    -- ========================================================================
-    -- rot13
-    -- ========================================================================
+-- ============================================================================
+-- rot13
+-- ============================================================================
 
-    describe("rot13", function()
-        it("shifts by 13 positions", function()
-            assert.are.equal("URYYB", caesar.rot13("HELLO"))
-        end)
+suite:add("rot13/shifts-by-13", function()
+    expect(caesar.rot13("HELLO")).to_be("URYYB")
+    return Verdict.pass()
+end)
 
-        it("is self-inverse: applying twice returns the original", function()
-            local original = "Hello, World!"
-            assert.are.equal(original, caesar.rot13(caesar.rot13(original)))
-        end)
+suite:add("rot13/is-self-inverse", function()
+    local original = "Hello, World!"
+    expect(caesar.rot13(caesar.rot13(original))).to_be(original)
+    return Verdict.pass()
+end)
 
-        it("handles the full alphabet", function()
-            assert.are.equal(
-                "NOPQRSTUVWXYZABCDEFGHIJKLM",
-                caesar.rot13("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
-            )
-        end)
+suite:add("rot13/handles-full-alphabet", function()
+    expect(caesar.rot13("ABCDEFGHIJKLMNOPQRSTUVWXYZ")).to_be("NOPQRSTUVWXYZABCDEFGHIJKLM")
+    return Verdict.pass()
+end)
 
-        it("preserves case", function()
-            assert.are.equal("Uryyb", caesar.rot13("Hello"))
-        end)
+suite:add("rot13/preserves-case", function()
+    expect(caesar.rot13("Hello")).to_be("Uryyb")
+    return Verdict.pass()
+end)
 
-        it("passes through non-alpha characters", function()
-            assert.are.equal("123 !@#", caesar.rot13("123 !@#"))
-        end)
+suite:add("rot13/passes-through-non-alpha", function()
+    expect(caesar.rot13("123 !@#")).to_be("123 !@#")
+    return Verdict.pass()
+end)
 
-        it("handles empty string", function()
-            assert.are.equal("", caesar.rot13(""))
-        end)
-    end)
+suite:add("rot13/handles-empty-string", function()
+    expect(caesar.rot13("")).to_be("")
+    return Verdict.pass()
+end)
 
-    -- ========================================================================
-    -- brute_force
-    -- ========================================================================
+-- ============================================================================
+-- brute_force
+-- ============================================================================
 
-    describe("brute_force", function()
-        it("returns 25 results (shifts 1 through 25)", function()
-            local results = caesar.brute_force("KHOOR")
-            assert.are.equal(25, #results)
-        end)
+suite:add("brute_force/returns-25-results", function()
+    local results = caesar.brute_force("KHOOR")
+    expect(#results).to_be(25)
+    return Verdict.pass()
+end)
 
-        it("each result has a shift and plaintext field", function()
-            local results = caesar.brute_force("KHOOR")
-            for _, entry in ipairs(results) do
-                assert.is_not_nil(entry.shift)
-                assert.is_not_nil(entry.plaintext)
-            end
-        end)
+suite:add("brute_force/each-result-has-shift-and-plaintext", function()
+    local results = caesar.brute_force("KHOOR")
+    for _, entry in ipairs(results) do
+        expect(entry.shift).to_be_defined()
+        expect(entry.plaintext).to_be_defined()
+    end
+    return Verdict.pass()
+end)
 
-        it("shifts are numbered 1 through 25", function()
-            local results = caesar.brute_force("KHOOR")
-            for i, entry in ipairs(results) do
-                assert.are.equal(i, entry.shift)
-            end
-        end)
+suite:add("brute_force/shifts-numbered-1-through-25", function()
+    local results = caesar.brute_force("KHOOR")
+    for i, entry in ipairs(results) do
+        expect(entry.shift).to_be(i)
+    end
+    return Verdict.pass()
+end)
 
-        it("contains the correct plaintext at the right shift", function()
-            -- "KHOOR" was encrypted with shift=3, so decrypting with shift=3
-            -- should yield "HELLO"
-            local results = caesar.brute_force("KHOOR")
-            assert.are.equal("HELLO", results[3].plaintext)
-        end)
+suite:add("brute_force/contains-correct-plaintext-at-right-shift", function()
+    local results = caesar.brute_force("KHOOR")
+    expect(results[3].plaintext).to_be("HELLO")
+    return Verdict.pass()
+end)
 
-        it("handles lowercase ciphertext", function()
-            local results = caesar.brute_force("khoor")
-            assert.are.equal("hello", results[3].plaintext)
-        end)
+suite:add("brute_force/handles-lowercase-ciphertext", function()
+    local results = caesar.brute_force("khoor")
+    expect(results[3].plaintext).to_be("hello")
+    return Verdict.pass()
+end)
 
-        it("handles mixed case ciphertext", function()
-            local results = caesar.brute_force("KhOOr")
-            assert.are.equal("HeLLo", results[3].plaintext)
-        end)
+suite:add("brute_force/handles-mixed-case-ciphertext", function()
+    local results = caesar.brute_force("KhOOr")
+    expect(results[3].plaintext).to_be("HeLLo")
+    return Verdict.pass()
+end)
 
-        it("handles empty string", function()
-            local results = caesar.brute_force("")
-            assert.are.equal(25, #results)
-            for _, entry in ipairs(results) do
-                assert.are.equal("", entry.plaintext)
-            end
-        end)
-    end)
+suite:add("brute_force/handles-empty-string", function()
+    local results = caesar.brute_force("")
+    expect(#results).to_be(25)
+    for _, entry in ipairs(results) do
+        expect(entry.plaintext).to_be("")
+    end
+    return Verdict.pass()
+end)
 
-    -- ========================================================================
-    -- frequency_analysis
-    -- ========================================================================
+-- ============================================================================
+-- frequency_analysis
+-- ============================================================================
 
-    describe("frequency_analysis", function()
-        it("returns a table with shift and plaintext fields", function()
-            local result = caesar.frequency_analysis("KHOOR")
-            assert.is_not_nil(result.shift)
-            assert.is_not_nil(result.plaintext)
-        end)
+suite:add("frequency_analysis/returns-shift-and-plaintext", function()
+    local result = caesar.frequency_analysis("KHOOR")
+    expect(result.shift).to_be_defined()
+    expect(result.plaintext).to_be_defined()
+    return Verdict.pass()
+end)
 
-        it("identifies shift=3 for a short known ciphertext", function()
-            -- "THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG" encrypted with shift=3
-            local plaintext = "THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG"
-            local ciphertext = caesar.encrypt(plaintext, 3)
-            local result = caesar.frequency_analysis(ciphertext)
-            assert.are.equal(3, result.shift)
-            assert.are.equal(plaintext, result.plaintext)
-        end)
+suite:add("frequency_analysis/identifies-shift-3", function()
+    local plaintext = "THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG"
+    local ciphertext = caesar.encrypt(plaintext, 3)
+    local result = caesar.frequency_analysis(ciphertext)
+    expect(result.shift).to_be(3)
+    expect(result.plaintext).to_be(plaintext)
+    return Verdict.pass()
+end)
 
-        it("identifies shift=0 for already-plain English text", function()
-            local text = "THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG"
-            local result = caesar.frequency_analysis(text)
-            assert.are.equal(0, result.shift)
-        end)
+suite:add("frequency_analysis/identifies-shift-0-for-plain-english", function()
+    local text = "THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG"
+    local result = caesar.frequency_analysis(text)
+    expect(result.shift).to_be(0)
+    return Verdict.pass()
+end)
 
-        it("identifies shift=13 for ROT13 ciphertext", function()
-            local plaintext = "THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG"
-            local ciphertext = caesar.rot13(plaintext)
-            local result = caesar.frequency_analysis(ciphertext)
-            assert.are.equal(13, result.shift)
-            assert.are.equal(plaintext, result.plaintext)
-        end)
+suite:add("frequency_analysis/identifies-shift-13-for-rot13", function()
+    local plaintext = "THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG"
+    local ciphertext = caesar.rot13(plaintext)
+    local result = caesar.frequency_analysis(ciphertext)
+    expect(result.shift).to_be(13)
+    expect(result.plaintext).to_be(plaintext)
+    return Verdict.pass()
+end)
 
-        it("works on longer text with shift=7", function()
-            local plaintext = "IN CRYPTOGRAPHY A CAESAR CIPHER IS ONE OF THE SIMPLEST " ..
-                              "AND MOST WIDELY KNOWN ENCRYPTION TECHNIQUES IT IS A TYPE " ..
-                              "OF SUBSTITUTION CIPHER IN WHICH EACH LETTER IN THE PLAINTEXT " ..
-                              "IS REPLACED BY A LETTER SOME FIXED NUMBER OF POSITIONS DOWN " ..
-                              "THE ALPHABET"
-            local ciphertext = caesar.encrypt(plaintext, 7)
-            local result = caesar.frequency_analysis(ciphertext)
-            assert.are.equal(7, result.shift)
-            assert.are.equal(plaintext, result.plaintext)
-        end)
+suite:add("frequency_analysis/works-on-longer-text-with-shift-7", function()
+    local plaintext = "IN CRYPTOGRAPHY A CAESAR CIPHER IS ONE OF THE SIMPLEST " ..
+                      "AND MOST WIDELY KNOWN ENCRYPTION TECHNIQUES IT IS A TYPE " ..
+                      "OF SUBSTITUTION CIPHER IN WHICH EACH LETTER IN THE PLAINTEXT " ..
+                      "IS REPLACED BY A LETTER SOME FIXED NUMBER OF POSITIONS DOWN " ..
+                      "THE ALPHABET"
+    local ciphertext = caesar.encrypt(plaintext, 7)
+    local result = caesar.frequency_analysis(ciphertext)
+    expect(result.shift).to_be(7)
+    expect(result.plaintext).to_be(plaintext)
+    return Verdict.pass()
+end)
 
-        it("handles text with only non-alpha characters", function()
-            local result = caesar.frequency_analysis("12345!!! ???")
-            -- With no letters, shift=0 should win by default
-            assert.are.equal(0, result.shift)
-        end)
+suite:add("frequency_analysis/handles-only-non-alpha", function()
+    local result = caesar.frequency_analysis("12345!!! ???")
+    expect(result.shift).to_be(0)
+    return Verdict.pass()
+end)
 
-        it("handles empty string", function()
-            local result = caesar.frequency_analysis("")
-            assert.are.equal(0, result.shift)
-            assert.are.equal("", result.plaintext)
-        end)
-    end)
+suite:add("frequency_analysis/handles-empty-string", function()
+    local result = caesar.frequency_analysis("")
+    expect(result.shift).to_be(0)
+    expect(result.plaintext).to_be("")
+    return Verdict.pass()
+end)
 
-    -- ========================================================================
-    -- ENGLISH_FREQUENCIES
-    -- ========================================================================
+-- ============================================================================
+-- ENGLISH_FREQUENCIES
+-- ============================================================================
 
-    describe("ENGLISH_FREQUENCIES", function()
-        it("contains 26 entries", function()
-            local count = 0
-            for _ in pairs(caesar.ENGLISH_FREQUENCIES) do
-                count = count + 1
-            end
-            assert.are.equal(26, count)
-        end)
+suite:add("english_frequencies/contains-26-entries", function()
+    local count = 0
+    for _ in pairs(caesar.ENGLISH_FREQUENCIES) do
+        count = count + 1
+    end
+    expect(count).to_be(26)
+    return Verdict.pass()
+end)
 
-        it("has entries for all letters A-Z", function()
-            for c = string.byte("A"), string.byte("Z") do
-                local letter = string.char(c)
-                assert.is_not_nil(caesar.ENGLISH_FREQUENCIES[letter],
-                    "Missing frequency for " .. letter)
-            end
-        end)
+suite:add("english_frequencies/has-entries-for-all-a-z", function()
+    for c = string.byte("A"), string.byte("Z") do
+        local letter = string.char(c)
+        expect(caesar.ENGLISH_FREQUENCIES[letter]).to_be_defined()
+    end
+    return Verdict.pass()
+end)
 
-        it("all frequencies are positive numbers", function()
-            for letter, freq in pairs(caesar.ENGLISH_FREQUENCIES) do
-                assert.is_true(type(freq) == "number",
-                    "Frequency for " .. letter .. " is not a number")
-                assert.is_true(freq > 0,
-                    "Frequency for " .. letter .. " is not positive")
-            end
-        end)
+suite:add("english_frequencies/all-frequencies-positive-numbers", function()
+    for _, freq in pairs(caesar.ENGLISH_FREQUENCIES) do
+        expect(type(freq)).to_be("number")
+        expect(freq).to_be_greater_than(0)
+    end
+    return Verdict.pass()
+end)
 
-        it("frequencies sum to approximately 100", function()
-            local sum = 0
-            for _, freq in pairs(caesar.ENGLISH_FREQUENCIES) do
-                sum = sum + freq
-            end
-            -- Allow some rounding tolerance
-            assert.is_true(sum > 99.9 and sum < 100.1,
-                "Frequencies sum to " .. sum .. ", expected ~100")
-        end)
+suite:add("english_frequencies/frequencies-sum-to-approx-100", function()
+    local sum = 0
+    for _, freq in pairs(caesar.ENGLISH_FREQUENCIES) do
+        sum = sum + freq
+    end
+    expect(sum).to_be_greater_than(99.9)
+    expect(sum).to_be_less_than(100.1)
+    return Verdict.pass()
+end)
 
-        it("E is the most frequent letter", function()
-            local max_freq = 0
-            local max_letter = ""
-            for letter, freq in pairs(caesar.ENGLISH_FREQUENCIES) do
-                if freq > max_freq then
-                    max_freq = freq
-                    max_letter = letter
-                end
-            end
-            assert.are.equal("E", max_letter)
-        end)
-    end)
+suite:add("english_frequencies/e-is-most-frequent-letter", function()
+    local max_freq = 0
+    local max_letter = ""
+    for letter, freq in pairs(caesar.ENGLISH_FREQUENCIES) do
+        if freq > max_freq then
+            max_freq = freq
+            max_letter = letter
+        end
+    end
+    expect(max_letter).to_be("E")
+    return Verdict.pass()
 end)
 
 -- ============================================================================
 -- SEC-010: integer extremes
 -- ============================================================================
---
--- decrypt used to be encrypt(text, -shift). Lua 5.3+ integers are 64-bit
--- two's complement and WRAP on overflow, so -math.mininteger == math.mininteger
--- and the "undo" shifted the wrong way: wrong plaintext, no error. (encrypt was
--- already safe: it reduces `shift % 26` first, and Lua's % is a floored modulo
--- that always lands in 0..25 for a positive modulus.)
---
--- By hand: 2^63 mod 26 = 8, so mininteger is congruent to -8, i.e. +18. Undoing
--- it shifts by -18 = +8, so "ABC" must decrypt to "IJK".
-describe("Caesar Cipher integer extremes (SEC-010)", function()
-    it("decrypts with math.mininteger correctly", function()
-        assert.are.equal("IJK", caesar.decrypt("ABC", math.mininteger))
-        assert.are.equal("ijk", caesar.decrypt("abc", math.mininteger))
-    end)
 
-    it("encrypts with math.maxinteger correctly (2^63-1 = 7 mod 26)", function()
-        assert.are.equal("HIJ", caesar.encrypt("ABC", math.maxinteger))
-    end)
-
-    it("decrypt inverts encrypt at integer extremes", function()
-        local text = "Hello, World! xyz XYZ"
-        local shifts = { math.mininteger, math.mininteger + 1, -1, 0, 25, 26, math.maxinteger }
-        for _, shift in ipairs(shifts) do
-            assert.are.equal(text, caesar.decrypt(caesar.encrypt(text, shift), shift),
-                "round trip failed for shift " .. tostring(shift))
-        end
-    end)
+suite:add("sec-010/decrypts-with-math-mininteger-correctly", function()
+    expect(caesar.decrypt("ABC", math.mininteger)).to_be("IJK")
+    expect(caesar.decrypt("abc", math.mininteger)).to_be("ijk")
+    return Verdict.pass()
 end)
+
+suite:add("sec-010/encrypts-with-math-maxinteger-correctly", function()
+    expect(caesar.encrypt("ABC", math.maxinteger)).to_be("HIJ")
+    return Verdict.pass()
+end)
+
+suite:add("sec-010/decrypt-inverts-encrypt-at-integer-extremes", function()
+    local text = "Hello, World! xyz XYZ"
+    local shifts = { math.mininteger, math.mininteger + 1, -1, 0, 25, 26, math.maxinteger }
+    for _, shift in ipairs(shifts) do
+        expect(caesar.decrypt(caesar.encrypt(text, shift), shift)).to_be(text)
+    end
+    return Verdict.pass()
+end)
+
+os.exit(Harness.run_main(suite), true)

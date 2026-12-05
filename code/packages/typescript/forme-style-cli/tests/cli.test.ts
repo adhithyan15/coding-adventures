@@ -4,7 +4,7 @@
  * buffers.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   run,
   EXIT_OK, EXIT_VALIDATOR_FAIL, EXIT_IO_OR_ARG_ERROR,

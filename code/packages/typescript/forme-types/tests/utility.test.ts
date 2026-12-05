@@ -6,7 +6,7 @@
  * and a tiny runtime sanity check that the test file actually executed.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import type { JsonValue, ReadonlyRecord } from "../src/index.js";
 
 describe("JsonValue", () => {
@@ -54,11 +54,18 @@ describe("ReadonlyRecord", () => {
 
   it("becomes runtime-immutable when explicitly frozen", () => {
     const r = Object.freeze({ a: 1, b: 2 } as ReadonlyRecord<string, number>);
-    expect(() => {
+    let caught: unknown;
+    let threw = false;
+    try {
       // Cast through `unknown` so the compile-time check doesn't shadow
       // the runtime test we're trying to make.
       (r as unknown as { a: number }).a = 99;
-    }).toThrow(TypeError);
+    } catch (err) {
+      threw = true;
+      caught = err;
+    }
+    expect(threw).toBe(true);
+    expect(caught instanceof TypeError).toBe(true);
     expect(r.a).toBe(1);
   });
 

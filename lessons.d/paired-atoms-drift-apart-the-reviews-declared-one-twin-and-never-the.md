@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # Paired atoms drift apart: the reviews declared one twin and never the other (human-language-data)
 
 Spanish's A1 `reinforcement` blocker stood at 83 atoms "revisited fewer than twice."

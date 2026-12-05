@@ -1,4 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../csv-parser -e ../sql-lexer -e ../grammar-tools -e ../graph -e ../directed-graph -e ../state-machine -e ../lexer -e ../parser -e ../sql-parser -e ../sql-execution-engine -e . --quiet
-uv pip install pytest pytest-cov ruff --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/test-bootstrap,python/csv-parser,python/graph,python/directed-graph,python/grammar-tools,python/state-machine,python/lexer,python/parser,python/sql-lexer,python/sql-parser,python/sql-execution-engine
+PYTHONPATH="src:../test-bootstrap/src:../csv-parser/src:../graph/src:../directed-graph/src:../grammar-tools/src:../state-machine/src:../lexer/src:../parser/src:../sql-lexer/src:../sql-parser/src:../sql-execution-engine/src" python3 tests/test_sql_csv_source.py

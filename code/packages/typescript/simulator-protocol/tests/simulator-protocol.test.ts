@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 
 import {
   ExecutionResult,
@@ -16,7 +16,7 @@ class MockSimulator implements Simulator<MockState, StepTrace> {
   private accumulator = 0;
   private pc = 0;
   private halted = false;
-  private program = new Uint8Array(0);
+  private program: Uint8Array = new Uint8Array(0);
 
   load(program: Uint8Array): void {
     this.program = program;
@@ -134,7 +134,7 @@ describe("Simulator", () => {
     const result = sim.execute(new Uint8Array([0xd1, 0xd1, 0xd1]), 2);
 
     expect(result.ok).toBe(false);
-    expect(result.error).toMatch(/max_steps/);
+    expect(result.error).toContain("max_steps");
     expect(result.steps).toBe(2);
   });
 });

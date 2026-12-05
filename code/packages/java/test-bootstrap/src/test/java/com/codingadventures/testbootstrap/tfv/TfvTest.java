@@ -1,9 +1,15 @@
 package com.codingadventures.testbootstrap.tfv;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.math.BigInteger;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 class TfvTest {
@@ -104,5 +110,123 @@ class TfvTest {
     // A count of 999,999,999 with no tokens present fails fast ("ends early").
     assertFalse(Tfv.isValid(doc("r R1 Kl L999999999")));
     assertFalse(Tfv.isValid(doc("r R1 Km M999999999")));
+  }
+
+  @Test
+  void parseEncodeAndEqualityRoundTripEveryKind() {
+    String[] tokens = {
+      "N",
+      "T",
+      "F",
+      "I0",
+      "I-12",
+      "I" + "9".repeat(Tfv.MAX_INT_DIGITS),
+      "D8000000000000000",
+      "D0000000000000000",
+      "D7ff8000000000000",
+      "D7ff0000000000001",
+      "X",
+      "X00ff",
+      "S",
+      "S68c3a9",
+      "L0",
+      "L2 I1 L1 N",
+      "M2 S61 T I1 X00",
+    };
+    for (String tok : tokens) {
+      String file = "tfv 1\nr R1 Kv " + tok + "\n";
+      List<TfvRecord> records = Tfv.parseFile(file);
+      assertEquals(1, records.size());
+      TfvValue parsed = records.get(0).field("v").orElseThrow();
+      assertEquals(tok, Tfv.encode(parsed));
+      assertEquals(file, Tfv.encodeFile(records));
+    }
+    assertEquals(Optional.empty(), Tfv.parseFile("tfv 1\nr R0\n").get(0).field("missing"));
+  }
+
+  @Test
+  void ieee754BitEqualityAndNanCanonicalisation() {
+    TfvValue negZero = TfvValue.f64(-0.0d);
+    TfvValue posZero = TfvValue.f64(0.0d);
+    TfvValue qNan = TfvValue.f64Bits(0x7ff8_0000_0000_0000L);
+    TfvValue sNan = TfvValue.f64Bits(0x7ff0_0000_0000_0001L);
+    TfvValue posInf = TfvValue.f64(Double.POSITIVE_INFINITY);
+
+    assertFalse(Tfv.valuesEqual(negZero, posZero));
+    assertFalse(Tfv.f64Equals(-0.0d, 0.0d));
+    assertTrue(Tfv.valuesEqual(qNan, sNan));
+    assertTrue(Tfv.f64Equals(Double.NaN, Double.longBitsToDouble(0x7ff0_0000_0000_0001L)));
+    assertFalse(Tfv.valuesEqual(posInf, qNan));
+    assertFalse(Tfv.valuesEqual(TfvValue.of(1), TfvValue.f64(1.0)));
+    assertFalse(Tfv.valuesEqual(TfvValue.bytes(new byte[] {'a'}), TfvValue.text("a")));
+
+    // Map with two distinct NaN payloads must be rejected as duplicate keys.
+    assertFalse(Tfv.isValid("tfv 1\nr R1 Km M2 D7ff8000000000000 I1 D7ff0000000000001 I2\n"));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            TfvValue.map(
+                List.of(
+                    new TfvValue.MapVal.Entry(qNan, TfvValue.of(1)),
+                    new TfvValue.MapVal.Entry(sNan, TfvValue.of(2)))));
+  }
+
+  @Test
+  void valueAstAccessorsAndValidation() {
+    assertTrue(TfvValue.ofNull().isNull());
+    assertEquals(Optional.of(true), TfvValue.of(true).asBool());
+    assertEquals(Optional.empty(), TfvValue.NULL.asBool());
+    assertEquals(Optional.of(BigInteger.TEN), TfvValue.of(10).asBigInteger());
+    assertEquals(Optional.of(-1L), TfvValue.of(new BigInteger("18446744073709551615")).asU64());
+    assertEquals(Optional.empty(), TfvValue.of(-1).asU64());
+    assertEquals(Optional.empty(), TfvValue.of(BigInteger.ONE.shiftLeft(64)).asU64());
+    assertEquals(Optional.of(0x8000_0000_0000_0000L), TfvValue.f64(-0.0).asF64Bits());
+    assertArrayEquals(new byte[] {1, 2}, TfvValue.bytes(new byte[] {1, 2}).asBytes().orElseThrow());
+    assertEquals(Optional.of("hi"), TfvValue.text("hi").asText());
+    assertEquals(Optional.of(List.of(TfvValue.NULL)), TfvValue.list(TfvValue.NULL).asList());
+    TfvValue.MapVal map = TfvValue.map(List.of(new TfvValue.MapVal.Entry(TfvValue.text("k"), TfvValue.of(1))));
+    assertTrue(map.asMap().isPresent());
+
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> TfvValue.of(BigInteger.TEN.pow(Tfv.MAX_INT_DIGITS)));
+
+    // Line numbers and null checks
+    Tfv.InvalidTfvException err = assertThrows(Tfv.InvalidTfvException.class, () -> Tfv.parseFile(null));
+    assertEquals(0, err.line());
+    assertFalse(Tfv.isValid(null));
+    Tfv.InvalidTfvException lineErr =
+        assertThrows(Tfv.InvalidTfvException.class, () -> Tfv.parseFile("tfv 1\na R0\nb R0 extra\n"));
+    assertEquals(3, lineErr.line());
+
+    // fromJava conversions
+    TfvValue converted =
+        Tfv.fromJava(
+            Map.of(
+                "a",
+                List.of(1, 2L, (byte) 3, (short) 4, BigInteger.TEN, true, 1.5f, 2.5d, new byte[] {9})));
+    assertTrue(converted instanceof TfvValue.MapVal);
+    assertTrue(Tfv.fromJava(null).isNull());
+    assertThrows(IllegalArgumentException.class, () -> Tfv.fromJava(new Object()));
+
+    // encodeRecord / encodeFile validation
+    assertThrows(Tfv.InvalidTfvException.class, () -> Tfv.encodeRecord(new TfvRecord("bad!", List.of())));
+    assertThrows(
+        Tfv.InvalidTfvException.class,
+        () -> Tfv.encodeRecord(new TfvRecord("ok", List.of(new TfvRecord.Field("Bad", TfvValue.NULL)))));
+    assertThrows(
+        Tfv.InvalidTfvException.class,
+        () ->
+            Tfv.encodeRecord(
+                new TfvRecord(
+                    "ok",
+                    List.of(
+                        new TfvRecord.Field("x", TfvValue.NULL),
+                        new TfvRecord.Field("x", TfvValue.TRUE)))));
+    assertThrows(
+        Tfv.InvalidTfvException.class,
+        () ->
+            Tfv.encodeFile(
+                List.of(new TfvRecord("dup", List.of()), new TfvRecord("dup", List.of()))));
   }
 }

@@ -1,6 +1,7 @@
 # v8-test262
 
-The conformance gate for our JavaScript engine. It runs
+A parse-level test262 gate. The JavaScript engine it is meant to gate is **not
+built yet**; today the gate judges only `javascript-parser`. It runs
 [test262](https://github.com/tc39/test262), TC39's ECMAScript conformance
 suite, and compares the results with a checked-in list that may only grow.
 
@@ -59,10 +60,14 @@ Exit status is 0 with no regressions, 1 when a listed test stops passing, and
 - `tests/fixtures/`: small hand-written files in test262's format for the
   runner's own tests. No test262 file is copied here.
 
-## The first parse run (2026-09-25)
+## Current parse result
 
-At test262 `7ab7faf`, **69,017 of 102,955** results pass at the parse level
-(843 skipped: module goal). The biggest gaps are the grammar parser's missing
+At test262 `7ab7faf`, **83,741 of 102,955** results pass at the parse level
+(`expected/parse.txt` lists 83,741 ids; module-goal tests are skipped). The first
+run on 2026-09-25 passed 69,017 (67%); the parser has since gained early errors
+(see `CHANGELOG.md`). No `run`-level result exists because there is no engine.
+
+The first run's gaps, kept for context: the biggest gaps are the grammar parser's missing
 early errors and Script/Module goals, in `language/expressions` and
 `language/statements`, then newer syntax such as `Temporal` and `RegExp`
 features. CI (`v8-test262.yml`) fails if any listed result stops passing.

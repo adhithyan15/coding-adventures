@@ -16,6 +16,7 @@
 use crate::chain::Loaded;
 use crate::claims::ClaimReport;
 use crate::control::{ChainEntry, ControlProfile};
+use crate::dependency_closure::ClosureSummary;
 use crate::digest::Digest;
 use crate::error::CheckError;
 use crate::goals::CheckedGoal;
@@ -146,6 +147,13 @@ pub struct ControlBindingDiagnostic<'a> {
 /// This intentionally omits certificate, signer, authorization, and rung fields. The rules
 /// digest records raw identity only; it does not say the rules were parsed or applied.
 pub fn control_binding_diagnostic(input: ControlBindingDiagnostic<'_>) -> Json {
+    control_binding_diagnostic_with_closure(input, None)
+}
+
+pub(crate) fn control_binding_diagnostic_with_closure(
+    input: ControlBindingDiagnostic<'_>,
+    dependency_closure: Option<&ClosureSummary>,
+) -> Json {
     let [chain_digest, signoff_digest, rules_digest, goals_digest] = input.raw_control_digests;
     let role_rows = |entries: &[ChainEntry]| {
         Json::Arr(
@@ -172,7 +180,7 @@ pub fn control_binding_diagnostic(input: ControlBindingDiagnostic<'_>) -> Json {
             ])
         })
         .collect();
-    Json::Obj(vec![
+    let mut fields = vec![
         ("ok", Json::Bool(true)),
         ("kind", Json::s("control-binding-diagnostic")),
         ("classification", Json::s("diagnostic-only")),
@@ -199,6 +207,44 @@ pub fn control_binding_diagnostic(input: ControlBindingDiagnostic<'_>) -> Json {
         ("goals", Json::Arr(goal_rows)),
         ("goals_sha256", Json::s(input.goals_sha256.hex())),
         ("pif_check", Json::s("passed")),
+    ];
+    if let Some(closure) = dependency_closure {
+        fields.push(("dependency_closure", closure_json(closure)));
+    }
+    Json::Obj(fields)
+}
+
+fn closure_json(summary: &ClosureSummary) -> Json {
+    let files = summary
+        .files
+        .iter()
+        .map(|file| {
+            let [axiom, definition, theorem, opaque, inductive, constructor, recursor] =
+                file.counts;
+            Json::Obj(vec![
+                ("index", Json::Num(file.file_index as u64)),
+                ("role", Json::s(file.role)),
+                ("digest", Json::s(&file.digest)),
+                (
+                    "counts",
+                    Json::Obj(vec![
+                        ("axiom", Json::Num(axiom)),
+                        ("definition", Json::Num(definition)),
+                        ("theorem", Json::Num(theorem)),
+                        ("opaque", Json::Num(opaque)),
+                        ("inductive", Json::Num(inductive)),
+                        ("constructor", Json::Num(constructor)),
+                        ("recursor", Json::Num(recursor)),
+                    ]),
+                ),
+            ])
+        })
+        .collect();
+    Json::Obj(vec![
+        ("scope", Json::s("dependency-closure-diagnostic")),
+        ("claim", Json::s(&summary.claim_id)),
+        ("cardinality", Json::Num(summary.cardinality as u64)),
+        ("files", Json::Arr(files)),
     ])
 }
 

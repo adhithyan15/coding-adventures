@@ -34,5 +34,5 @@ local ct3 = des.tdea_encrypt_block(plain, k1, k2, k3)
 ## Running Tests
 
 ```bash
-cd tests && busted . --verbose --pattern=test_
+cd tests && LUA_PATH="../src/?.lua;../src/?/init.lua;../../test_bootstrap/src/?.lua;../../test_bootstrap/src/?/init.lua;;" lua test_des.lua
 ```

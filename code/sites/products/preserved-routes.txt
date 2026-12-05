@@ -1,0 +1,25 @@
+# Routes that existed before the products site (PF00 5.1).  The products deploy
+# must not touch any of them, and each must still answer 2xx after a deploy.
+# One site-relative route per line; blank lines and # comments are ignored.
+/
+/transistors/
+/logic-gates/
+/arithmetic/
+/arm1-web/
+/busicom/
+/eniac/
+/electronics-visualizers/
+/nib-web/
+/lattice/
+/commonmark/
+/code39/
+/engram/
+/engram-docs/
+/journal/
+/ml-learning/
+/language-ladder/
+/human-languages/books/
+/mosaic/
+/task-app/
+/blog/index.html
+/blog/rss.xml

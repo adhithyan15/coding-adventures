@@ -1,14 +1,15 @@
 """Tests for ValidationLayer — error detection."""
 
-import pytest
+from _harness import raises
+from gpu_core import halt, limm
 
 from compute_runtime import (
-    RuntimeInstance,
+    BufferUsage,
     CommandBuffer,
     CommandBufferState,
-    MemoryType,
-    BufferUsage,
     DescriptorBinding,
+    MemoryType,
+    RuntimeInstance,
     ValidationError,
     ValidationLayer,
 )
@@ -20,7 +21,6 @@ from compute_runtime.pipeline import (
     PipelineLayout,
     ShaderModule,
 )
-from gpu_core import limm, halt
 
 
 def make_device():
@@ -39,7 +39,7 @@ class TestCommandBufferValidation:
         vl = ValidationLayer()
         cb = CommandBuffer()
         cb.begin()
-        with pytest.raises(ValidationError, match="recording"):
+        with raises(ValidationError, match="recording"):
             vl.validate_begin(cb)
 
     def test_validate_end_recording(self) -> None:
@@ -51,7 +51,7 @@ class TestCommandBufferValidation:
     def test_validate_end_initial_fails(self) -> None:
         vl = ValidationLayer()
         cb = CommandBuffer()
-        with pytest.raises(ValidationError, match="initial"):
+        with raises(ValidationError, match="initial"):
             vl.validate_end(cb)
 
     def test_validate_submit_recorded(self) -> None:
@@ -64,7 +64,7 @@ class TestCommandBufferValidation:
     def test_validate_submit_initial_fails(self) -> None:
         vl = ValidationLayer()
         cb = CommandBuffer()
-        with pytest.raises(ValidationError, match="initial"):
+        with raises(ValidationError, match="initial"):
             vl.validate_submit(cb)
 
 
@@ -73,7 +73,7 @@ class TestDispatchValidation:
         vl = ValidationLayer()
         cb = CommandBuffer()
         cb.begin()
-        with pytest.raises(ValidationError, match="no pipeline"):
+        with raises(ValidationError, match="no pipeline"):
             vl.validate_dispatch(cb, 1, 1, 1)
 
     def test_dispatch_negative_dims(self) -> None:
@@ -88,7 +88,7 @@ class TestDispatchValidation:
         cb.begin()
         cb.cmd_bind_pipeline(pipeline)
 
-        with pytest.raises(ValidationError, match="positive"):
+        with raises(ValidationError, match="positive"):
             vl.validate_dispatch(cb, -1, 1, 1)
 
     def test_dispatch_zero_dims(self) -> None:
@@ -103,7 +103,7 @@ class TestDispatchValidation:
         cb.begin()
         cb.cmd_bind_pipeline(pipeline)
 
-        with pytest.raises(ValidationError, match="positive"):
+        with raises(ValidationError, match="positive"):
             vl.validate_dispatch(cb, 0, 1, 1)
 
     def test_dispatch_valid(self) -> None:
@@ -137,7 +137,7 @@ class TestMemoryValidation:
             memory_type=MemoryType.DEVICE_LOCAL,
             usage=BufferUsage.STORAGE,
         )
-        with pytest.raises(ValidationError, match="HOST_VISIBLE"):
+        with raises(ValidationError, match="HOST_VISIBLE"):
             vl.validate_map(buf)
 
     def test_map_freed_fails(self) -> None:
@@ -148,7 +148,7 @@ class TestMemoryValidation:
             usage=BufferUsage.STORAGE,
             freed=True,
         )
-        with pytest.raises(ValidationError, match="freed"):
+        with raises(ValidationError, match="freed"):
             vl.validate_map(buf)
 
     def test_map_already_mapped_fails(self) -> None:
@@ -159,7 +159,7 @@ class TestMemoryValidation:
             usage=BufferUsage.STORAGE,
             mapped=True,
         )
-        with pytest.raises(ValidationError, match="already mapped"):
+        with raises(ValidationError, match="already mapped"):
             vl.validate_map(buf)
 
     def test_buffer_usage_validation(self) -> None:
@@ -178,7 +178,7 @@ class TestMemoryValidation:
             memory_type=MemoryType.DEVICE_LOCAL,
             usage=BufferUsage.STORAGE,
         )
-        with pytest.raises(ValidationError, match="lacks required"):
+        with raises(ValidationError, match="lacks required"):
             vl.validate_buffer_usage(buf, BufferUsage.TRANSFER_SRC)
 
     def test_buffer_not_freed(self) -> None:
@@ -189,7 +189,7 @@ class TestMemoryValidation:
             usage=BufferUsage.STORAGE,
             freed=True,
         )
-        with pytest.raises(ValidationError, match="freed"):
+        with raises(ValidationError, match="freed"):
             vl.validate_buffer_not_freed(buf)
 
 
@@ -292,5 +292,5 @@ class TestDescriptorSetValidation:
         pl_layout = device.create_pipeline_layout([ds_layout])
         pipeline = device.create_compute_pipeline(shader, pl_layout)
 
-        with pytest.raises(ValidationError, match="freed"):
+        with raises(ValidationError, match="freed"):
             vl.validate_descriptor_set(desc_set, pipeline)

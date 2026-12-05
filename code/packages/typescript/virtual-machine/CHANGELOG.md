@@ -2,6 +2,16 @@
 
 All notable changes to the virtual-machine package will be documented in this file.
 
+## Unreleased
+
+- Changed: migrated test runner from Vitest (`vitest`, `@vitest/coverage-v8`)
+  to `@coding-adventures/test-bootstrap` + native Node test runner
+  (`node --experimental-test-coverage --test-coverage-lines=80 --test`) via
+  `tsconfig.test.json` (`dist-test/`), and fixed strict TypeScript typing in
+  `tests/generic-vm.test.ts`.
+- Changed: updated `BUILD`, `BUILD_windows`, and `package-lock.json` to build
+  `@coding-adventures/test-bootstrap` first, and added `.gitignore`.
+
 ## [0.2.0] - 2026-04-04
 
 ### Added

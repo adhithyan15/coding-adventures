@@ -25,6 +25,8 @@ set -e
 # Tools (npm, npx, node) are expected on PATH (mise shims locally; CI installs
 # Node directly via actions/setup-node).
 
+npm ci --prefix ../../../packages/typescript/test-bootstrap --silent
+npm run build --prefix ../../../packages/typescript/test-bootstrap
 (cd ../../../packages/typescript/pixel-container && npm ci --silent)
 (cd ../../../packages/typescript/paint-instructions && npm ci --silent)
 (cd ../../../packages/typescript/paint-vm && npm ci --silent)

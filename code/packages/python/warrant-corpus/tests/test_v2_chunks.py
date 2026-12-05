@@ -14,7 +14,7 @@ import copy
 import hashlib
 import math
 
-import pytest
+import _harness as pytest
 
 from coding_adventures_warrant_corpus.v2 import chunks as C
 from coding_adventures_warrant_corpus.v2 import ir as ir_module

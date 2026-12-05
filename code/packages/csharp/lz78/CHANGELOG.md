@@ -4,6 +4,10 @@ All notable changes to this package will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- Ported tests off xUnit onto `csharp/test-bootstrap` (`CodingAdventures.TestBootstrap.L0`) emitting TAP v14 (`# tf-lane: csharp`) via `dotnet run --project tests/CodingAdventures.Lz78.Tests/CodingAdventures.Lz78.Tests.csproj --disable-build-servers`.
+
 ### Security
 
 - Hardening (CWE-789): DeserialiseTokens clamps the token count to the data present and clamps (rather than raw-casts) the declared length, since a length >= 2^31 went negative and Decode treated negative as 'no truncation'. Decode stops once the declared length is reached (quadratic expansion before truncation). Not run locally.

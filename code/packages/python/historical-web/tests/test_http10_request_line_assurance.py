@@ -4,14 +4,16 @@ from __future__ import annotations
 
 import json
 from dataclasses import FrozenInstanceError
+from functools import partial
 from itertools import product
 from pathlib import Path
 from typing import Any
 
-import pytest
+from _harness import raises, wrap_test
 from coding_adventures_test_bootstrap import (
     FuzzOptions,
     PbtOptions,
+    Suite,
     check_property,
     fuzz_function,
     gen_bytes,
@@ -137,14 +139,14 @@ def test_shared_fixture_replay_and_fail_closed_shape() -> None:
     for case in HTTP10["invalid_wire"]:
         wire = bytes.fromhex(case["wire_hex"])
         assert _model_parse(wire) is None, case["id"]
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             parse_http10_request_line(wire)
 
     for method in HTTP10["invalid_methods"]:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             encode_http10_request_line(method, "/ok")
     for target in HTTP10["invalid_targets"]:
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             encode_http10_request_line("GET", target)
 
 
@@ -153,12 +155,12 @@ def test_shared_h00_request_lines_are_a_distinct_versioned_profile() -> None:
     for case in HTTP09["http-0.9"]["requests"]:
         wire = bytes.fromhex(case["wire_hex"])
         assert parse_http09_request(wire) == case["address"]
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             parse_http10_request_line(wire)
 
     for case in HTTP10["accepted"]:
         wire = bytes.fromhex(case["wire_hex"])
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             parse_http09_request(wire)
 
 
@@ -167,7 +169,7 @@ def test_result_record_is_frozen_and_exact_output_is_preserved() -> None:
     assert type(record) is Http10RequestLine
     assert record.method == "GET"
     assert record.target == "/a/../b-1_2"
-    with pytest.raises(FrozenInstanceError):
+    with raises(FrozenInstanceError):
         record.method = "POST"  # type: ignore[misc]
 
 
@@ -179,33 +181,31 @@ class _StrSubclass(str):
     pass
 
 
-@pytest.mark.parametrize(
-    "wire",
-    [
-        bytearray(b"GET / HTTP/1.0\r\n"),
-        memoryview(b"GET / HTTP/1.0\r\n"),
-        "GET / HTTP/1.0\r\n",
-        _BytesSubclass(b"GET / HTTP/1.0\r\n"),
-    ],
-)
-def test_parser_requires_exact_builtin_bytes(wire: object) -> None:
-    with pytest.raises(TypeError):
+_NON_BYTES_WIRES: list[object] = [
+    bytearray(b"GET / HTTP/1.0\r\n"),
+    memoryview(b"GET / HTTP/1.0\r\n"),
+    "GET / HTTP/1.0\r\n",
+    _BytesSubclass(b"GET / HTTP/1.0\r\n"),
+]
+_NON_STR_REQUEST_FIELDS: list[tuple[object, object]] = [
+    (b"GET", "/"),
+    ("GET", b"/"),
+    (_StrSubclass("GET"), "/"),
+    ("GET", _StrSubclass("/")),
+    (None, "/"),
+    ("GET", None),
+]
+
+
+def _check_parser_requires_exact_builtin_bytes(wire: object) -> None:
+    with raises(TypeError):
         parse_http10_request_line(wire)  # type: ignore[arg-type]
 
 
-@pytest.mark.parametrize(
-    ("method", "target"),
-    [
-        (b"GET", "/"),
-        ("GET", b"/"),
-        (_StrSubclass("GET"), "/"),
-        ("GET", _StrSubclass("/")),
-        (None, "/"),
-        ("GET", None),
-    ],
-)
-def test_encoder_requires_exact_builtin_strings(method: object, target: object) -> None:
-    with pytest.raises(TypeError):
+def _check_encoder_requires_exact_builtin_strings(
+    method: object, target: object
+) -> None:
+    with raises(TypeError):
         encode_http10_request_line(method, target)  # type: ignore[arg-type]
 
 
@@ -294,7 +294,7 @@ def _fuzz_request_line(data: bytes) -> None:
     expected = _model_parse(data)
     if expected is not None:
         assert encode_http10_request_line(*expected) == data
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             parse_http09_request(data)
 
 
@@ -313,3 +313,20 @@ def test_ver06_fuzz_mixed_wire_seeds_is_crash_clean() -> None:
     assert report.iterations == 2048
     assert report.is_clean
     assert not report.crashes and not report.timeouts and not report.ooms
+
+
+def register_parametrized(suite: Suite) -> None:
+    """Register parametrized HTTP/1.0 request-line cases into ``suite``."""
+    mod = __name__
+    for idx, wire in enumerate(_NON_BYTES_WIRES):
+        suite.add(
+            f"{mod}/test_parser_requires_exact_builtin_bytes.{idx}",
+            wrap_test(partial(_check_parser_requires_exact_builtin_bytes, wire)),
+        )
+    for idx, (method, target) in enumerate(_NON_STR_REQUEST_FIELDS):
+        suite.add(
+            f"{mod}/test_encoder_requires_exact_builtin_strings.{idx}",
+            wrap_test(
+                partial(_check_encoder_requires_exact_builtin_strings, method, target)
+            ),
+        )

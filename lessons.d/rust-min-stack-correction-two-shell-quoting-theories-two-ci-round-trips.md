@@ -1,3 +1,7 @@
+---
+category: Cross-platform & Windows BUILD_windows
+---
+
 # `RUST_MIN_STACK` correction: two shell-quoting theories, two CI round trips, both wrong — the fix that actually worked doesn't depend on the shell at all
 
 Continuing the `chief-of-staff-smart-home-tools` saga (two lessons up): the

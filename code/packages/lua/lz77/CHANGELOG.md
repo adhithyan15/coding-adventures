@@ -7,10 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Migrated `tests/test_lz77.lua` and `tests/test_hostile_headers.lua` from `busted` to `coding_adventures.test_bootstrap` (`Harness.Suite`, `Expect.expect`, TAP v14 output) and verified all 36 tests locally.
+
 ### Security
 
-- Hardening (CWE-789): deserialise_tokens clamps the untrusted header count to the complete tokens present instead of looping over the claimed count (the loop already broke at the first missing token). decode stops at an invalid (zero or too-large) offset instead of reading nil slots. NOT RUN locally (toolchain unavailable in the review environment).
-- Added tests/test_hostile_headers.lua (busted): hostile headers with a wall-clock bound, plus round trips over every byte string of length <= 2 and a seeded random sample. NOT RUN locally (toolchain unavailable in the review environment).
+- Hardening (CWE-789): deserialise_tokens clamps the untrusted header count to the complete tokens present instead of looping over the claimed count (the loop already broke at the first missing token). decode stops at an invalid (zero or too-large) offset instead of reading nil slots.
+- Added tests/test_hostile_headers.lua: hostile headers with a wall-clock bound, plus round trips over every byte string of length <= 2 and a seeded random sample.
 
 ## [0.1.0] - 2026-04-11
 

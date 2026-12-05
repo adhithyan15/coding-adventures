@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # An etymology source label does not prove the origin without a recognised relation
 
 The empty-etymology-block gate intentionally does not treat a bare phrase such

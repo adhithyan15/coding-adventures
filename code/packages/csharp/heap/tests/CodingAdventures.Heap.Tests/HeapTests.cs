@@ -1,63 +1,86 @@
+using CodingAdventures.TestBootstrap.L0;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
+
 namespace CodingAdventures.Heap.Tests;
 
-public sealed class HeapTests
+public static class HeapTests
 {
-    [Fact]
-    public void MinHeapPushesAndPopsInAscendingOrder()
+    public static int Main(string[] args)
     {
-        var heap = new MinHeap<int>();
-        foreach (var value in new[] { 5, 3, 8, 1, 4 })
+        Suite suite = new();
+        Register(suite);
+        return RunMain.Run(suite, args);
+    }
+
+    private static void Check(Suite suite, string id, Action body)
+    {
+        suite.Add(id, _ =>
         {
-            heap.Push(value);
-        }
-
-        Assert.Equal(1, heap.Peek());
-        Assert.Equal([1, 3, 4, 5, 8], PopAll(heap));
+            try
+            {
+                body();
+                return Verdict.Pass;
+            }
+            catch (AssertionFailedException ex)
+            {
+                return Verdict.Fail(ex.FailureId, ex.Message);
+            }
+        });
     }
 
-    [Fact]
-    public void MaxHeapPushesAndPopsInDescendingOrder()
+    public static void Register(Suite suite)
     {
-        var heap = new MaxHeap<int>();
-        foreach (var value in new[] { 5, 3, 8, 1, 4 })
+        Check(suite, "heap/min-heap-pushes-and-pops-in-ascending-order", () =>
         {
-            heap.Push(value);
-        }
+            var heap = new MinHeap<int>();
+            foreach (var value in new[] { 5, 3, 8, 1, 4 })
+            {
+                heap.Push(value);
+            }
 
-        Assert.Equal(8, heap.Peek());
-        Assert.Equal([8, 5, 4, 3, 1], PopAll(heap));
-    }
+            Expect(heap.Peek()).ToBe(1);
+            Expect(PopAll(heap)).ToEqual(new[] { 1, 3, 4, 5, 8 });
+        });
 
-    [Fact]
-    public void ThrowsOnEmptyPopAndPeek()
-    {
-        var heap = new MinHeap<int>();
-        Assert.Throws<InvalidOperationException>(() => heap.Pop());
-        Assert.Throws<InvalidOperationException>(() => heap.Peek());
-    }
+        Check(suite, "heap/max-heap-pushes-and-pops-in-descending-order", () =>
+        {
+            var heap = new MaxHeap<int>();
+            foreach (var value in new[] { 5, 3, 8, 1, 4 })
+            {
+                heap.Push(value);
+            }
 
-    [Fact]
-    public void BuildsFromEnumerableAndPreservesAllElements()
-    {
-        var heap = MinHeap<int>.FromEnumerable([9, 2, 7, 1, 5]);
-        Assert.Equal([1, 2, 5, 7, 9], PopAll(heap));
-    }
+            Expect(heap.Peek()).ToBe(8);
+            Expect(PopAll(heap)).ToEqual(new[] { 8, 5, 4, 3, 1 });
+        });
 
-    [Fact]
-    public void PureFunctionsCoverSortingAndTopK()
-    {
-        var values = new[] { 3, 1, 4, 1, 5, 9, 2, 6 };
-        Assert.Equal([1, 1, 2, 3, 4, 5, 6, 9], HeapFunctions.HeapSort(values));
-        Assert.Equal([9, 6, 5], HeapFunctions.NLargest(values, 3));
-        Assert.Equal([1, 1, 2], HeapFunctions.NSmallest(values, 3));
-    }
+        Check(suite, "heap/throws-on-empty-pop-and-peek", () =>
+        {
+            var heap = new MinHeap<int>();
+            Expect(() => heap.Pop()).ToThrow<InvalidOperationException>();
+            Expect(() => heap.Peek()).ToThrow<InvalidOperationException>();
+        });
 
-    [Fact]
-    public void SupportsCustomComparators()
-    {
-        Comparator<string> comparator = (left, right) => left.Length.CompareTo(right.Length);
-        var heap = MinHeap<string>.FromEnumerable(["aaaa", "bb", "c", "ddd"], comparator);
-        Assert.Equal(["c", "bb", "ddd", "aaaa"], PopAll(heap));
+        Check(suite, "heap/builds-from-enumerable-and-preserves-all-elements", () =>
+        {
+            var heap = MinHeap<int>.FromEnumerable([9, 2, 7, 1, 5]);
+            Expect(PopAll(heap)).ToEqual(new[] { 1, 2, 5, 7, 9 });
+        });
+
+        Check(suite, "heap/pure-functions-cover-sorting-and-top-k", () =>
+        {
+            var values = new[] { 3, 1, 4, 1, 5, 9, 2, 6 };
+            Expect(HeapFunctions.HeapSort(values)).ToEqual(new[] { 1, 1, 2, 3, 4, 5, 6, 9 });
+            Expect(HeapFunctions.NLargest(values, 3)).ToEqual(new[] { 9, 6, 5 });
+            Expect(HeapFunctions.NSmallest(values, 3)).ToEqual(new[] { 1, 1, 2 });
+        });
+
+        Check(suite, "heap/supports-custom-comparators", () =>
+        {
+            Comparator<string> comparator = (left, right) => left.Length.CompareTo(right.Length);
+            var heap = MinHeap<string>.FromEnumerable(["aaaa", "bb", "c", "ddd"], comparator);
+            Expect(PopAll(heap)).ToEqual(new[] { "c", "bb", "ddd", "aaaa" });
+        });
     }
 
     private static List<int> PopAll(MinHeap<int> heap)

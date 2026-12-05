@@ -3,14 +3,15 @@
 -- 2^63 + 1 boundary, which the pbt-v1 corpus cannot catch on its own.
 module PrngSpec (tests) where
 
+import Control.Exception (displayException, evaluate)
 import Control.Monad (replicateM)
 import Data.Bits (shiftL)
 import Data.IORef
+import qualified Data.Text as T
 import Data.Word (Word64)
 
 import CodingAdventures.TestBootstrap.Error
 import CodingAdventures.TestBootstrap.Prng
-import Control.Exception (displayException)
 import Harness
 
 next1 :: Word64 -> IO Word64
@@ -127,6 +128,31 @@ tests =
       assertTrue "each bucket near 1000" (all (\c -> abs (c - 1000) < 150) cs)
   , test "the 1 << 64 constant used by the tests is right" $
       assertEq "2^64" (18446744073709551616 :: Integer) (1 `shiftL` 64)
+  , test "pure stepU64 and stepBounded match stateful Rng" $ do
+      r <- newRng 0
+      expected <- replicateM 5 (nextU64 r)
+      let (w0, s0) = stepU64 0
+          (w1, s1) = stepU64 s0
+          (w2, s2) = stepU64 s1
+          (w3, s3) = stepU64 s2
+          (w4, _) = stepU64 s3
+      assertEq "pure words" expected [w0, w1, w2, w3, w4]
+      let seed = 0 - goldenGamma
+          (b, _) = stepBounded seed 3
+      assertEq "pure forced rejection" 1 b
+      assertThrows "stepBounded 0 throws ArgumentError" isArg (evaluate (fst (stepBounded 0 0)))
+  , test "shuffleOrder handles empty, single, byte-order sort, and UTF-8 supplementary codepoints" $ do
+      assertEq "empty" ([] :: [T.Text]) (shuffleOrder 0 [])
+      assertEq "single" ["only"] (shuffleOrder 42 ["only"])
+      assertEq
+        "unsorted sorted first"
+        ["beta", "mu", "alpha", "zeta"]
+        (shuffleOrder 7 ["zeta", "alpha", "mu", "beta"])
+      -- UTF-8 byte order puts U+E000 (0xEE 0x80 0x80) before U+10000 (0xF0 0x90 0x80 0x80),
+      -- whereas UTF-16 puts surrogate 0xD800 before 0xE000.
+      let bmp = T.singleton '\xE000'
+          supp = T.singleton '\x10000'
+      assertEq "utf8 order with seed 0" [bmp, supp] (shuffleOrder 0 [supp, bmp])
   ]
   where
     isArg (ArgumentError m) = length m > 0 && length (displayException (ArgumentError m)) > 0

@@ -1,0 +1,11 @@
+# Changelog
+
+## Unreleased
+
+- Propagate fallible runtime cleanup through STOP and RESET_VM responses so
+  tests observe a failure until retained HAL resources are released.
+- Apply board request-envelope admission before loopback command dispatch and
+  refuse invalid envelopes without replies or state changes.
+- Keep the 300-cycle public handle-ownership regression test Clippy-clean by
+  using its cycle number as the expected HAL token, preserving open, close, and
+  ordering assertions.

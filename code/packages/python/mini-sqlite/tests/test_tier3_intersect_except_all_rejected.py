@@ -15,14 +15,13 @@ from __future__ import annotations
 
 import sqlite3
 
-import pytest
-
 import mini_sqlite
+from _harness import raises
 
 
 def _ref_raises(sql: str) -> str:
     """Assert sqlite3 raises OperationalError and return the message."""
-    with pytest.raises(sqlite3.OperationalError) as exc_info:
+    with raises(sqlite3.OperationalError) as exc_info:
         sqlite3.connect(":memory:").execute(sql)
     return str(exc_info.value)
 
@@ -33,26 +32,26 @@ class TestIntersectAllRejected:
     def test_intersect_all_raises_operational_error(self) -> None:
         sql = "SELECT 1 INTERSECT ALL SELECT 1"
         ref_msg = _ref_raises(sql)
-        with pytest.raises(mini_sqlite.OperationalError) as exc_info:
+        with raises(mini_sqlite.OperationalError) as exc_info:
             mini_sqlite.connect(":memory:").execute(sql)
         assert str(exc_info.value) == ref_msg
 
     def test_intersect_all_message_contains_near_all(self) -> None:
         sql = "SELECT 1 INTERSECT ALL SELECT 1"
-        with pytest.raises(mini_sqlite.OperationalError) as exc_info:
+        with raises(mini_sqlite.OperationalError) as exc_info:
             mini_sqlite.connect(":memory:").execute(sql)
         assert 'near "ALL": syntax error' in str(exc_info.value)
 
     def test_intersect_all_with_strings(self) -> None:
         sql = "SELECT 'a' INTERSECT ALL SELECT 'a'"
-        with pytest.raises(mini_sqlite.OperationalError):
+        with raises(mini_sqlite.OperationalError):
             mini_sqlite.connect(":memory:").execute(sql)
 
     def test_intersect_all_with_table(self) -> None:
         con = mini_sqlite.connect(":memory:")
         con.execute("CREATE TABLE t(x INT)")
         con.execute("INSERT INTO t VALUES (1)")
-        with pytest.raises(mini_sqlite.OperationalError) as exc_info:
+        with raises(mini_sqlite.OperationalError) as exc_info:
             con.execute("SELECT x FROM t INTERSECT ALL SELECT x FROM t")
         assert 'near "ALL": syntax error' in str(exc_info.value)
 
@@ -76,26 +75,26 @@ class TestExceptAllRejected:
     def test_except_all_raises_operational_error(self) -> None:
         sql = "SELECT 1 EXCEPT ALL SELECT 2"
         ref_msg = _ref_raises(sql)
-        with pytest.raises(mini_sqlite.OperationalError) as exc_info:
+        with raises(mini_sqlite.OperationalError) as exc_info:
             mini_sqlite.connect(":memory:").execute(sql)
         assert str(exc_info.value) == ref_msg
 
     def test_except_all_message_contains_near_all(self) -> None:
         sql = "SELECT 1 EXCEPT ALL SELECT 2"
-        with pytest.raises(mini_sqlite.OperationalError) as exc_info:
+        with raises(mini_sqlite.OperationalError) as exc_info:
             mini_sqlite.connect(":memory:").execute(sql)
         assert 'near "ALL": syntax error' in str(exc_info.value)
 
     def test_except_all_with_strings(self) -> None:
         sql = "SELECT 'x' EXCEPT ALL SELECT 'y'"
-        with pytest.raises(mini_sqlite.OperationalError):
+        with raises(mini_sqlite.OperationalError):
             mini_sqlite.connect(":memory:").execute(sql)
 
     def test_except_all_with_table(self) -> None:
         con = mini_sqlite.connect(":memory:")
         con.execute("CREATE TABLE t(x INT)")
         con.execute("INSERT INTO t VALUES (1), (2)")
-        with pytest.raises(mini_sqlite.OperationalError) as exc_info:
+        with raises(mini_sqlite.OperationalError) as exc_info:
             con.execute("SELECT x FROM t EXCEPT ALL SELECT 1")
         assert 'near "ALL": syntax error' in str(exc_info.value)
 

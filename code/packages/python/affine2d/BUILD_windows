@@ -1,5 +1,2 @@
-uv venv --quiet --clear
-uv pip install --no-deps -e ../trig --quiet
-uv pip install --no-deps -e ../point2d --quiet
-uv pip install -e .[dev] --quiet
-.venv\Scripts\python -m pytest tests\ -v
+REM # build-tool: deps=python/test-bootstrap,python/trig,python/point2d
+set PYTHONPATH=src;..\trig\src;..\point2d\src;..\test-bootstrap\src&& python tests\test_affine2d.py

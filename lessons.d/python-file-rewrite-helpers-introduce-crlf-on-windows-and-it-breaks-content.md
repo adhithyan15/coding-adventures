@@ -1,3 +1,7 @@
+---
+category: Cross-platform & Windows BUILD_windows
+---
+
 # Python file-rewrite helpers introduce CRLF on Windows, and it breaks content hashes
 
 **Context:** `human-language-data`, PR #10068. CI failed `check:books` with "generated

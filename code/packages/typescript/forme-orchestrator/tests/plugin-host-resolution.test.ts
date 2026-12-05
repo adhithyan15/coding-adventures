@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "./test-helpers.js";
 import { KERNEL_API_VERSION, Kinds } from "@coding-adventures/forme-types";
 import type { KindRegistry } from "@coding-adventures/forme-types";
 import { defineStage } from "@coding-adventures/forme-stage";

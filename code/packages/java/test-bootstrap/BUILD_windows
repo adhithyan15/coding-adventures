@@ -1,1 +1,5 @@
-gradle test check
+# needs-toolchain: python
+gradle --no-daemon --no-build-cache --max-workers=1 test check
+java -cp gradle-build/classes/java/main com.codingadventures.testbootstrap.l0.SelfCorpusRunner
+python ../../../scripts/warrant_negctl.py -- java -cp gradle-build/classes/java/main com.codingadventures.testbootstrap.l0.SelfCorpusRunner --sabotage always-pass
+python ../../../scripts/bootstrap_harness_conformance.py

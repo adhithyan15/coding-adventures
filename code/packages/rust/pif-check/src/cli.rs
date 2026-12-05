@@ -4,7 +4,7 @@
 //!   pif-check --store <dir> --chain <file> (--allow <file> | --signoff <file> | --unsafe-no-allow)
 //!             [--allow-no-claim] [--withdrawn-logic <n,n,...>] [--goals <file>] [--registry <file>]
 //!   pif-check --control-binding-diagnostic --profile <adl|plain> --store <dir> --chain <file>
-//!             --signoff <file> --rules <file> --goals <file>
+//!             --signoff <file> --rules <file> --goals <file> [--dependency-closure <claim-id>]
 //! ```
 //!
 //! * exit 0: the ordinary chain check passed, or the strict diagnostic comparisons passed;
@@ -27,15 +27,17 @@
 use crate::chain::{load_chain, LoadOptions};
 use crate::claims::claim_reports;
 use crate::control::{
-    check_shape, effective_chain, parse_allow, parse_chain, parse_signoff,
+    check_shape, claim_id_ok, effective_chain, parse_allow, parse_chain, parse_signoff,
     parse_signoff_control_binding, ControlProfile, Role,
 };
+use crate::dependency_closure::{checked_goal_closure, summarize_closure, ClosureBudget};
 use crate::digest::Digest;
 use crate::error::CheckError;
 use crate::goals::{aggregate, check_goals, list_constants, parse_goals_list};
 use crate::registry::Registry;
 use crate::report::{
-    control_binding_diagnostic, error_report, success_report, ControlBindingDiagnostic, Provided,
+    control_binding_diagnostic_with_closure, error_report, success_report,
+    ControlBindingDiagnostic, Provided,
 };
 use crate::resolver::{DirSource, Resolver};
 use std::fs;
@@ -53,7 +55,7 @@ pub struct Outcome {
 /// The size cap on a control file (chain, sign-off, allow-list).
 pub const MAX_CONTROL_BYTES: u64 = 16 << 20;
 
-const USAGE: &str = "usage: pif-check --store <dir> --chain <file> (--allow <file> | --signoff <file> | --unsafe-no-allow) [--allow-no-claim] [--withdrawn-logic <n,n,...>] [--goals <file>] [--registry <file>] [--control-binding-diagnostic --profile <adl|plain> --signoff <file> --rules <file> --goals <file>]\n";
+const USAGE: &str = "usage: pif-check --store <dir> --chain <file> (--allow <file> | --signoff <file> | --unsafe-no-allow) [--allow-no-claim] [--withdrawn-logic <n,n,...>] [--goals <file>] [--registry <file>] [--control-binding-diagnostic --profile <adl|plain> --signoff <file> --rules <file> --goals <file> [--dependency-closure <claim-id>]]\n";
 
 /// The parsed command line.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -67,6 +69,8 @@ pub struct Args {
     pub profile: Option<ControlProfile>,
     /// Emit the non-authoritative raw control-binding diagnostic.
     pub control_binding_diagnostic: bool,
+    /// Include the bounded closure of exactly one checked final-Claim theorem.
+    pub dependency_closure: Option<String>,
     pub allow: Option<String>,
     /// The goals list (one line per claim: claim id, display CTE).
     pub goals: Option<String>,
@@ -117,6 +121,7 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
             "--registry" => &mut a.registry,
             "--withdrawn-logic" => &mut withdrawn,
             "--profile" => &mut profile,
+            "--dependency-closure" => &mut a.dependency_closure,
             _ => return Err(format!("unknown argument {flag}")),
         };
         if slot.replace(v).is_some() {
@@ -140,6 +145,12 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
                 .ok_or_else(|| "--profile must be exactly adl or plain".to_string())?,
         );
     }
+    if a.dependency_closure
+        .as_deref()
+        .is_some_and(|claim_id| !claim_id_ok(claim_id))
+    {
+        return Err("--dependency-closure needs a valid claim id".to_string());
+    }
     if a.control_binding_diagnostic {
         if a.signoff.is_none() || a.rules.is_none() || a.profile.is_none() || a.goals.is_none() {
             return Err(
@@ -159,8 +170,11 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
                     .to_string(),
             );
         }
-    } else if a.rules.is_some() || a.profile.is_some() {
-        return Err("--rules and --profile require --control-binding-diagnostic".to_string());
+    } else if a.rules.is_some() || a.profile.is_some() || a.dependency_closure.is_some() {
+        return Err(
+            "--rules, --profile and --dependency-closure require --control-binding-diagnostic"
+                .to_string(),
+        );
     }
     Ok(a)
 }
@@ -369,16 +383,35 @@ fn check_control_binding_diagnostic(a: &Args) -> Result<String, CheckError> {
     if loaded_chain != caller_chain {
         return Err(CheckError::SignoffChainMismatch);
     }
+    let dependency_closure = if let Some(claim_id) = a.dependency_closure.as_deref() {
+        let mut selected = goals.iter().filter(|goal| goal.claim_id == claim_id);
+        let goal = selected.next().ok_or(CheckError::DependencyClosureRefused(
+            "claim id is not a checked final-Claim goal",
+        ))?;
+        if selected.next().is_some() {
+            return Err(CheckError::DependencyClosureRefused(
+                "claim id does not select exactly one checked goal",
+            ));
+        }
+        let mut budget = ClosureBudget::default();
+        let refs = checked_goal_closure(&loaded, goal, &mut budget)?;
+        Some(summarize_closure(&loaded, claim_id, &refs, &mut budget)?)
+    } else {
+        None
+    };
 
-    Ok(control_binding_diagnostic(ControlBindingDiagnostic {
-        raw_control_digests,
-        profile,
-        caller_chain: &caller_chain,
-        base: &signoff.base,
-        loaded: &loaded,
-        goals: &goals,
-        goals_sha256,
-    })
+    Ok(control_binding_diagnostic_with_closure(
+        ControlBindingDiagnostic {
+            raw_control_digests,
+            profile,
+            caller_chain: &caller_chain,
+            base: &signoff.base,
+            loaded: &loaded,
+            goals: &goals,
+            goals_sha256,
+        },
+        dependency_closure.as_ref(),
+    )
     .render())
 }
 

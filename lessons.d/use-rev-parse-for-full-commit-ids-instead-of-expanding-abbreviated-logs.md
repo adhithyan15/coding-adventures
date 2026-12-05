@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # Use rev-parse for full commit IDs instead of expanding abbreviated logs
 
 A short hash from `git log --oneline` was accidentally expanded by hand when

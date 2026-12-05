@@ -4,6 +4,7 @@
 
 ### Changed
 
+- Port test suite off external xUnit / NuGet packages onto the zero-dependency `csharp/test-bootstrap` Level 0 TAP v14 harness (`PORT-CS-03`), updating `BUILD`, `BUILD_windows`, `tools/run-tests.sh`, and `tools/run-tests.ps1`.
 - **Windows no longer skips.** Windows now builds conduit-capi with the shared helper (`code/scripts/stage-conduit-capi-windows.ps1`), points `CONDUIT_CAPI_PATH` at the staged `conduit_capi.dll` and runs the same `dotnet test` as the Unix recipe (new `tools/run-tests.ps1`), instead of skipping.
 
 ### Fixed

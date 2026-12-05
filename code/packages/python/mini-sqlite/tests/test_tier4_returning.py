@@ -11,12 +11,11 @@ immediately visible in CI.
 
 from __future__ import annotations
 
-import pytest
-
 import mini_sqlite
+from _harness import fixture
 
 
-@pytest.fixture()
+@fixture()
 def conn():
     """In-memory database with an employees table and some seed data."""
     c = mini_sqlite.connect(":memory:")
@@ -25,7 +24,7 @@ def conn():
     c.close()
 
 
-@pytest.fixture()
+@fixture()
 def empty_conn():
     """In-memory database with an empty employees table."""
     c = mini_sqlite.connect(":memory:")

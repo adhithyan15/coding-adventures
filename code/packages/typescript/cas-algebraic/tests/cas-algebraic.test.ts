@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { ADD, MUL, POW, SQRT, SUB, app, equals, int, rational, sym, type IRNode } from "@coding-adventures/symbolic-ir";
 import {
   ALG_FACTOR,
@@ -10,7 +10,7 @@ import {
   rationalSquareRoot,
   trySplitDepressedQuartic,
   trySplitQuadratic,
-} from "../src/index";
+} from "../src/index.js";
 
 function sqrtD(d: bigint | number) {
   return app(SQRT, [int(d)]);
