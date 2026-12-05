@@ -33,6 +33,7 @@ func TestBoardVMProtocolCorpusSelectsRustAndTypeScriptConsumers(t *testing.T) {
 			"python":     {},
 			"rust":       {"rust/board-vm-protocol": true},
 			"typescript": {"typescript/board-vm-client": true},
+			"java":       {"java/board-vm-protocol": true},
 		} {
 			selected, err := repositoryInputConsumersForChange([]string{input}, packages, language)
 			if err != nil || !reflect.DeepEqual(selected, expected) {
@@ -87,6 +88,7 @@ func TestBoardVMResponseExchangeFixtureSelectsHighLevelClients(t *testing.T) {
 		{Name: "rust/board-vm-client", Language: "rust"},
 		{Name: "typescript/board-vm-client", Language: "typescript"},
 		{Name: "go/board-vm-client", Language: "go"},
+		{Name: "java/board-vm-protocol", Language: "java"},
 	}
 	want := map[string]bool{
 		"rust/board-vm-client":       true,
@@ -97,6 +99,7 @@ func TestBoardVMResponseExchangeFixtureSelectsHighLevelClients(t *testing.T) {
 		"rust":       {"rust/board-vm-client": true},
 		"typescript": {"typescript/board-vm-client": true},
 		"go":         {},
+		"java":       {},
 	} {
 		selected, err := repositoryInputConsumersForChange([]string{boardVMResponseExchangesPath}, packages, language)
 		if err != nil || !reflect.DeepEqual(selected, expected) {
@@ -129,6 +132,20 @@ func TestBoardVMResponseExchangeFixtureSelectsHighLevelClients(t *testing.T) {
 	exported := repositoryInputsByPackage()["rust/board-vm-client"]
 	if exported == nil || !reflect.DeepEqual(exported.paths, []string{boardVMResponseExchangesPath}) || len(exported.globs) != 0 || exported.unknown {
 		t.Fatalf("Rust client exported inputs = %#v", exported)
+	}
+	wantJavaInputs := []string{
+		"code/specs/BVM12-java-board-vm-protocol-foundation.md",
+		"code/specs/BVM01-board-vm-protocol.md",
+		"code/specs/BVM09-board-vm-protocol-conformance-corpus.md",
+		boardVMProtocolVectorsPath,
+		boardVMProtocolReferencePath,
+	}
+	if got := repositoryInputsForPackage("java/board-vm-protocol"); !reflect.DeepEqual(got, wantJavaInputs) {
+		t.Fatalf("Java codec fallback inputs = %v; want BVM01 inputs only", got)
+	}
+	exported = repositoryInputsByPackage()["java/board-vm-protocol"]
+	if exported == nil || !reflect.DeepEqual(exported.paths, wantJavaInputs) || len(exported.globs) != 0 || exported.unknown {
+		t.Fatalf("Java codec exported inputs = %#v; want BVM01 inputs only", exported)
 	}
 }
 
@@ -407,6 +424,12 @@ func TestBoardVMResponseExchangeFixtureChangesBothClientHashesOnly(t *testing.T)
 	inputs := append([]string(nil), repositoryInputsForPackage("rust/board-vm-client")...)
 	inputs = append(inputs, repositoryInputsForPackage("typescript/board-vm-client")...)
 	inputs = append(inputs, repositoryInputsForPackage("rust/board-vm-protocol")...)
+	for _, input := range repositoryInputsForPackage("java/board-vm-protocol") {
+		if input == boardVMProtocolVectorsPath || input == boardVMProtocolReferencePath {
+			continue // Shared with Rust/TypeScript fixture setup above.
+		}
+		inputs = append(inputs, input)
+	}
 	for _, input := range inputs {
 		path := filepath.Join(root, filepath.FromSlash(input))
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -422,6 +445,7 @@ func TestBoardVMResponseExchangeFixtureChangesBothClientHashesOnly(t *testing.T)
 		{"rust/board-vm-client", "rust"},
 		{"typescript/board-vm-client", "typescript"},
 		{"rust/board-vm-protocol", "rust"},
+		{"java/board-vm-protocol", "java"},
 	}
 	packages := make([]discovery.Package, 0, len(consumers))
 	for _, consumer := range consumers {
