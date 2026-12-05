@@ -1,0 +1,25 @@
+name: coding_adventures_iir_coverage_json
+version: 0.1.0
+description: 'JSON exporter for IIR line-coverage reports.'
+repository: https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/dart/iir-coverage-json
+publish_to: none
+
+environment:
+  sdk: ^3.0.0
+
+dependencies:
+  # All mirror the reference's dependencies. Promote these lanes
+  # first, in this order: constraint-core, lang-refined-types,
+  # interpreter-ir, iir-coverage.
+  coding_adventures_interpreter_ir:
+    path: ../interpreter-ir
+  coding_adventures_iir_coverage:
+    path: ../iir-coverage
+
+dev_dependencies:
+  test: ^1.24.0
+  coverage: ^1.6.0
+  coding_adventures_pbt:
+    path: ../pbt
+  coding_adventures_fuzz:
+    path: ../fuzz
