@@ -1052,6 +1052,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "board-vm-browser"
+version = "0.1.0"
+dependencies = [
+ "board-vm-ir",
+ "board-vm-client",
+ "board-vm-host",
+ "board-vm-loopback",
+ "board-vm-protocol",
+ "board-vm-runtime",
+]
+
+[[package]]
 name = "board-vm-cli"
 version = "0.1.0"
 dependencies = [
@@ -1062,6 +1074,7 @@ dependencies = [
  "board-vm-language-core",
  "board-vm-loopback",
  "board-vm-protocol",
+ "board-vm-runtime",
  "board-vm-serial",
  "board-vm-targets",
  "board-vm-tcp",
@@ -4724,6 +4737,9 @@ dependencies = [
 [[package]]
 name = "coding_adventures_ca_capability_analyzer"
 version = "0.3.2"
+dependencies = [
+ "capability-cage",
+]
 
 [[package]]
 name = "coding_adventures_canonical_cbor"
@@ -5482,6 +5498,7 @@ dependencies = [
  "grammar-tools",
  "lexer",
  "parser",
+ "serde_json",
 ]
 
 [[package]]
@@ -6109,6 +6126,14 @@ dependencies = [
 
 [[package]]
 name = "daw-envelope-lfo"
+version = "0.1.0"
+
+[[package]]
+name = "daw-eq-dynamics"
+version = "0.1.0"
+
+[[package]]
+name = "daw-mixer"
 version = "0.1.0"
 
 [[package]]
@@ -7474,6 +7499,10 @@ dependencies = [
 [[package]]
 name = "graph"
 version = "0.1.0"
+dependencies = [
+ "cdcl-sat",
+ "coding_adventures_test_bootstrap",
+]
 
 [[package]]
 name = "half"
@@ -8457,6 +8486,14 @@ name = "indian-percussion"
 version = "0.1.0"
 
 [[package]]
+name = "indian-plucked-drone"
+version = "0.1.0"
+
+[[package]]
+name = "indian-wind-bowed-reed"
+version = "0.1.0"
+
+[[package]]
 name = "inout"
 version = "0.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8464,6 +8501,15 @@ checksum = "3a580c13f0ffc335ef42dd3f6b1a41b726051c5e1656d9a3aa6fddb3c5dfbbf9"
 dependencies = [
  "block-padding",
  "hybrid-array",
+]
+
+[[package]]
+name = "install-sandbox"
+version = "0.1.0"
+dependencies = [
+ "capability-cage",
+ "capability-os-sandbox",
+ "coding-adventures-json-value",
 ]
 
 [[package]]
@@ -12802,6 +12848,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "sim-nes-apu-mappers"
+version = "0.1.0"
+dependencies = [
+ "audio-mixer-realtime",
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "mos6502-simulator",
+ "pcm-audio",
+ "sim-nes-ppu",
+]
+
+[[package]]
 name = "sim-nes-ppu"
 version = "0.1.0"
 dependencies = [
@@ -14604,6 +14663,10 @@ dependencies = [
  "quote",
  "syn 3.0.10",
 ]
+
+[[package]]
+name = "synth-fm-wavetable"
+version = "0.1.0"
 
 [[package]]
 name = "synth-physical-granular"
@@ -16410,6 +16473,15 @@ dependencies = [
  "lexer",
  "parser",
  "vos-sched-contract",
+]
+
+[[package]]
+name = "vos-pool-any"
+version = "0.1.0"
+dependencies = [
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "vos-pool-contract",
 ]
 
 [[package]]

@@ -18,7 +18,7 @@ import json
 import pathlib
 import re
 
-import pytest
+import _harness as pytest
 from test_fixed_eval import (
     TYPES,
     bits_of,

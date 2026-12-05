@@ -20,7 +20,7 @@
  * @module sanitizer.test
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { sanitize, STRICT, RELAXED, PASSTHROUGH } from "../src/index.js";
 import { stripControlChars, extractScheme, isSchemeAllowed } from "../src/url-utils.js";
 import type { DocumentNode, TextNode, ImageNode, LinkNode, HeadingNode } from "@coding-adventures/document-ast";
@@ -46,6 +46,19 @@ function firstParaChildren(d: DocumentNode) {
 function firstChild(d: DocumentNode) {
   return d.children[0];
 }
+
+function expectMatchObject(actual: unknown, expected: Record<string, unknown>): void {
+  expect(actual !== null && typeof actual === "object").toBe(true);
+  const record = actual as Record<string, unknown>;
+  for (const [key, value] of Object.entries(expected)) {
+    if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+      expectMatchObject(record[key], value as Record<string, unknown>);
+    } else {
+      expect(record[key]).toEqual(value);
+    }
+  }
+}
+
 
 // ─── URL Utilities (unit tests) ───────────────────────────────────────────────
 
@@ -180,13 +193,13 @@ describe("isSchemeAllowed", () => {
 describe("PASSTHROUGH preset", () => {
   it("keeps raw HTML blocks unchanged", () => {
     const result = sanitize(RAW_BLOCK_HTML, PASSTHROUGH);
-    expect(result.children[0]).toMatchObject({ type: "raw_block", format: "html" });
+    expectMatchObject(result.children[0], { type: "raw_block", format: "html" });
   });
 
   it("keeps raw inline HTML unchanged", () => {
     const result = sanitize(RAW_INLINE_HTML, PASSTHROUGH);
     const children = firstParaChildren(result);
-    expect(children[0]).toMatchObject({ type: "raw_inline", format: "html" });
+    expectMatchObject(children[0], { type: "raw_inline", format: "html" });
   });
 
   it("keeps javascript: links unchanged", () => {
@@ -197,12 +210,12 @@ describe("PASSTHROUGH preset", () => {
 
   it("keeps h1 headings unchanged", () => {
     const result = sanitize(HEADING_H1, PASSTHROUGH);
-    expect(firstChild(result)).toMatchObject({ type: "heading", level: 1 });
+    expectMatchObject(firstChild(result), { type: "heading", level: 1 });
   });
 
   it("keeps images unchanged", () => {
     const result = sanitize(IMAGE_HTTPS, PASSTHROUGH);
-    expect(firstParaChildren(result)[0]).toMatchObject({ type: "image" });
+    expectMatchObject(firstParaChildren(result)[0], { type: "image" });
   });
 
   it("returns empty document for empty document", () => {
@@ -227,12 +240,12 @@ describe("Raw block handling", () => {
 
   it("passthrough keeps HTML raw block", () => {
     const result = sanitize(RAW_BLOCK_HTML, { allowRawBlockFormats: "passthrough" });
-    expect(result.children[0]).toMatchObject({ type: "raw_block", format: "html" });
+    expectMatchObject(result.children[0], { type: "raw_block", format: "html" });
   });
 
   it("allowlist keeps HTML when html is in list", () => {
     const result = sanitize(RAW_BLOCK_HTML, { allowRawBlockFormats: ["html"] });
-    expect(result.children[0]).toMatchObject({ type: "raw_block", format: "html" });
+    expectMatchObject(result.children[0], { type: "raw_block", format: "html" });
   });
 
   it("allowlist drops LaTeX when html is in list but not latex", () => {
@@ -257,13 +270,13 @@ describe("Raw inline handling", () => {
   it("passthrough keeps HTML raw inline", () => {
     const result = sanitize(RAW_INLINE_HTML, { allowRawInlineFormats: "passthrough" });
     const children = firstParaChildren(result);
-    expect(children[0]).toMatchObject({ type: "raw_inline", format: "html" });
+    expectMatchObject(children[0], { type: "raw_inline", format: "html" });
   });
 
   it("allowlist keeps html raw inline when html in list", () => {
     const result = sanitize(RAW_INLINE_HTML, { allowRawInlineFormats: ["html"] });
     const children = firstParaChildren(result);
-    expect(children[0]).toMatchObject({ type: "raw_inline", format: "html" });
+    expectMatchObject(children[0], { type: "raw_inline", format: "html" });
   });
 
   it("allowlist drops latex raw inline when only html in list", () => {
@@ -384,13 +397,13 @@ describe("URL scheme sanitization — autolinks", () => {
   it("keeps https: autolink", () => {
     const result = sanitize(AUTOLINK_HTTPS, STRICT);
     const node = firstParaChildren(result)[0];
-    expect(node).toMatchObject({ type: "autolink", destination: "https://example.com" });
+    expectMatchObject(node, { type: "autolink", destination: "https://example.com" });
   });
 
   it("keeps email autolink (relative by scheme detection)", () => {
     const result = sanitize(AUTOLINK_EMAIL, STRICT);
     const node = firstParaChildren(result)[0];
-    expect(node).toMatchObject({ type: "autolink", isEmail: true });
+    expectMatchObject(node, { type: "autolink", isEmail: true });
   });
 });
 
@@ -434,7 +447,7 @@ describe("Heading level clamping", () => {
   it("preserves heading children after clamping", () => {
     const result = sanitize(HEADING_H1, { minHeadingLevel: 2 });
     const h = firstChild(result) as HeadingNode;
-    expect(h.children[0]).toMatchObject({ type: "text", value: "Page Title Override" });
+    expectMatchObject(h.children[0], { type: "text", value: "Page Title Override" });
   });
 
   it("clamps when both min and max conflict: level below min", () => {
@@ -465,7 +478,7 @@ describe("Image handling", () => {
   it("converts image to TextNode when transformImageToText: true", () => {
     const result = sanitize(IMAGE_HTTPS, { transformImageToText: true });
     const node = firstParaChildren(result)[0];
-    expect(node).toMatchObject({ type: "text", value: "a photo" });
+    expectMatchObject(node, { type: "text", value: "a photo" });
   });
 
   it("dropImages takes precedence over transformImageToText", () => {
@@ -485,7 +498,7 @@ describe("Image handling", () => {
     const d = doc(para(image("https://ok.com/img.png", "")));
     const result = sanitize(d, { transformImageToText: true });
     const node = firstParaChildren(result)[0];
-    expect(node).toMatchObject({ type: "text", value: "" });
+    expectMatchObject(node, { type: "text", value: "" });
   });
 });
 
@@ -497,9 +510,9 @@ describe("Link dropping and promotion", () => {
     const result = sanitize(d, { dropLinks: true });
     const children = firstParaChildren(result);
     expect(children).toHaveLength(3);
-    expect(children[0]).toMatchObject({ type: "text", value: "See " });
-    expect(children[1]).toMatchObject({ type: "text", value: "click here" });
-    expect(children[2]).toMatchObject({ type: "text", value: " for more" });
+    expectMatchObject(children[0], { type: "text", value: "See " });
+    expectMatchObject(children[1], { type: "text", value: "click here" });
+    expectMatchObject(children[2], { type: "text", value: " for more" });
   });
 
   it("promoted children still get sanitized", () => {
@@ -594,7 +607,7 @@ describe("Code block handling", () => {
   it("keeps code block when dropCodeBlocks: false", () => {
     const d = doc({ type: "code_block", language: "js", value: "const x = 1;\n" });
     const result = sanitize(d, { dropCodeBlocks: false });
-    expect(result.children[0]).toMatchObject({ type: "code_block" });
+    expectMatchObject(result.children[0], { type: "code_block" });
   });
 });
 
@@ -603,14 +616,14 @@ describe("Code span handling", () => {
     const d = doc(para({ type: "code_span", value: "const x = 1" }));
     const result = sanitize(d, { transformCodeSpanToText: true });
     const node = firstParaChildren(result)[0];
-    expect(node).toMatchObject({ type: "text", value: "const x = 1" });
+    expectMatchObject(node, { type: "text", value: "const x = 1" });
   });
 
   it("keeps code span when transformCodeSpanToText: false", () => {
     const d = doc(para({ type: "code_span", value: "const x = 1" }));
     const result = sanitize(d, { transformCodeSpanToText: false });
     const node = firstParaChildren(result)[0];
-    expect(node).toMatchObject({ type: "code_span", value: "const x = 1" });
+    expectMatchObject(node, { type: "code_span", value: "const x = 1" });
   });
 });
 
@@ -626,7 +639,7 @@ describe("Blockquote handling", () => {
   it("keeps blockquote with sanitized children when dropBlockquotes: false", () => {
     const d = doc({ type: "blockquote", children: [para(text("a quote"))] });
     const result = sanitize(d, { dropBlockquotes: false });
-    expect(result.children[0]).toMatchObject({ type: "blockquote" });
+    expectMatchObject(result.children[0], { type: "blockquote" });
   });
 });
 
@@ -636,21 +649,21 @@ describe("Leaf nodes always kept", () => {
   it("thematic break is always kept", () => {
     const d = doc({ type: "thematic_break" });
     const result = sanitize(d, STRICT);
-    expect(result.children[0]).toMatchObject({ type: "thematic_break" });
+    expectMatchObject(result.children[0], { type: "thematic_break" });
   });
 
   it("hard break is always kept", () => {
     const d = doc(para({ type: "hard_break" }));
     const result = sanitize(d, STRICT);
     const node = firstParaChildren(result)[0];
-    expect(node).toMatchObject({ type: "hard_break" });
+    expectMatchObject(node, { type: "hard_break" });
   });
 
   it("soft break is always kept", () => {
     const d = doc(para(text("line 1"), { type: "soft_break" }, text("line 2")));
     const result = sanitize(d, STRICT);
     const children = firstParaChildren(result);
-    expect(children[1]).toMatchObject({ type: "soft_break" });
+    expectMatchObject(children[1], { type: "soft_break" });
   });
 });
 
@@ -673,7 +686,7 @@ describe("List handling", () => {
     if (list.type !== "list") throw new Error("expected list");
     // Second item had only a raw inline → item dropped → 1 item remains
     expect(list.children).toHaveLength(1);
-    expect(list.children[0].children[0]).toMatchObject({ type: "paragraph" });
+    expectMatchObject(list.children[0].children[0], { type: "paragraph" });
   });
 
   it("preserves ordered list properties", () => {
@@ -767,7 +780,7 @@ describe("STRICT preset smoke test", () => {
   it("keeps safe text nodes", () => {
     const d = doc(para(text("Hello, world!")));
     const result = sanitize(d, STRICT);
-    expect(firstParaChildren(result)[0]).toMatchObject({ type: "text", value: "Hello, world!" });
+    expectMatchObject(firstParaChildren(result)[0], { type: "text", value: "Hello, world!" });
   });
 });
 
@@ -776,7 +789,7 @@ describe("STRICT preset smoke test", () => {
 describe("RELAXED preset", () => {
   it("allows HTML raw blocks", () => {
     const result = sanitize(RAW_BLOCK_HTML, RELAXED);
-    expect(result.children[0]).toMatchObject({ type: "raw_block", format: "html" });
+    expectMatchObject(result.children[0], { type: "raw_block", format: "html" });
   });
 
   it("drops LaTeX raw blocks", () => {
@@ -829,7 +842,7 @@ describe("Nested structures", () => {
     if (innerBq.type !== "blockquote") throw new Error("expected inner blockquote");
     const p = innerBq.children[0];
     if (p.type !== "paragraph") throw new Error("expected paragraph");
-    expect(p.children[0]).toMatchObject({ type: "text", value: "safe" });
+    expectMatchObject(p.children[0], { type: "text", value: "safe" });
   });
 
   it("sanitizes links inside emphasis", () => {
@@ -853,7 +866,7 @@ describe("Nested structures", () => {
     const result = sanitize(d, STRICT);
     // Both raw blocks dropped, paragraph kept
     expect(result.children).toHaveLength(1);
-    expect(result.children[0]).toMatchObject({ type: "paragraph" });
+    expectMatchObject(result.children[0], { type: "paragraph" });
   });
 });
 
@@ -883,7 +896,7 @@ describe("Policy composition via spread", () => {
 describe("Default policy values (omitted fields)", () => {
   it("omitting allowRawBlockFormats defaults to passthrough", () => {
     const result = sanitize(RAW_BLOCK_HTML, {});
-    expect(result.children[0]).toMatchObject({ type: "raw_block" });
+    expectMatchObject(result.children[0], { type: "raw_block" });
   });
 
   it("omitting allowedUrlSchemes defaults to safe list (blocks javascript:)", () => {

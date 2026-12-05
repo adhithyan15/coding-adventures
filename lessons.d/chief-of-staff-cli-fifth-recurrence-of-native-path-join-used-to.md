@@ -1,3 +1,7 @@
+---
+category: Cross-platform & Windows BUILD_windows
+---
+
 # `chief-of-staff-cli`: fifth recurrence of native `Path::join` used to build a path for a *different target platform* than the host
 
 Once `chief-of-staff-daemon-credential` stopped failing, `chief-of-staff-cli`

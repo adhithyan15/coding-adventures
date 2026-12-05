@@ -9,7 +9,7 @@ same behaviour through the public ``Connection.execute`` API.
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 
 from sql_backend.errors import ConstraintViolation
 from sql_backend.in_memory import InMemoryBackend
@@ -53,7 +53,7 @@ class TestCreateTableTypeWhitelist:
     def test_rejects_unknown_type_in_strict_table(self) -> None:
         # VARCHAR is fine in legacy SQLite but not in STRICT.
         b = InMemoryBackend()
-        with pytest.raises(ConstraintViolation) as exc:
+        with raises(ConstraintViolation) as exc:
             b.create_table(
                 "t",
                 [ColumnDef(name="name", type_name="VARCHAR")],
@@ -94,7 +94,7 @@ class TestInsertTypeEnforcement:
     def test_integer_rejects_non_whole_float(self) -> None:
         # 1.5 is not losslessly representable as an int — rejected.
         b = _make(True, ColumnDef(name="x", type_name="INTEGER"))
-        with pytest.raises(ConstraintViolation) as exc:
+        with raises(ConstraintViolation) as exc:
             b.insert("t", {"x": 1.5})
         assert "cannot store REAL value in INTEGER column" in str(exc.value)
 
@@ -109,7 +109,7 @@ class TestInsertTypeEnforcement:
 
     def test_integer_rejects_non_numeric_text(self) -> None:
         b = _make(True, ColumnDef(name="x", type_name="INTEGER"))
-        with pytest.raises(ConstraintViolation) as exc:
+        with raises(ConstraintViolation) as exc:
             b.insert("t", {"x": "seven"})
         assert "cannot store TEXT value in INTEGER column" in str(exc.value)
 
@@ -136,7 +136,7 @@ class TestInsertTypeEnforcement:
 
     def test_real_rejects_non_numeric_text(self) -> None:
         b = _make(True, ColumnDef(name="x", type_name="REAL"))
-        with pytest.raises(ConstraintViolation):
+        with raises(ConstraintViolation):
             b.insert("t", {"x": "pi"})
 
     def test_text_accepts_int_via_coercion(self) -> None:
@@ -155,14 +155,14 @@ class TestInsertTypeEnforcement:
     def test_blob_rejects_text(self) -> None:
         b = _make(True, ColumnDef(name="x", type_name="BLOB"))
         b.insert("t", {"x": b"\x00\x01"})
-        with pytest.raises(ConstraintViolation) as exc:
+        with raises(ConstraintViolation) as exc:
             b.insert("t", {"x": "not a blob"})
         assert "cannot store TEXT value in BLOB column" in str(exc.value)
 
     def test_blob_rejects_int(self) -> None:
         # Unlike TEXT, BLOB does NOT accept INT in SQLite STRICT.
         b = _make(True, ColumnDef(name="x", type_name="BLOB"))
-        with pytest.raises(ConstraintViolation) as exc:
+        with raises(ConstraintViolation) as exc:
             b.insert("t", {"x": 42})
         assert "cannot store INT value in BLOB column" in str(exc.value)
 
@@ -187,7 +187,7 @@ class TestInsertTypeEnforcement:
         # NOT NULL violation, not a type violation — and we want both
         # constraints layered cleanly, not collapsed.
         b = _make(True, ColumnDef(name="x", type_name="INTEGER", not_null=True))
-        with pytest.raises(ConstraintViolation) as exc:
+        with raises(ConstraintViolation) as exc:
             b.insert("t", {"x": None})
         assert "NOT NULL" in str(exc.value)
 
@@ -202,7 +202,7 @@ class TestUpdateTypeEnforcement:
         cur = b._open_cursor("t")  # noqa: SLF001 — test exercises internals
         cur.next()  # advance to row 0
         # "two" doesn't parse as int — STRICT rejects it.
-        with pytest.raises(ConstraintViolation) as exc:
+        with raises(ConstraintViolation) as exc:
             b.update("t", cur, {"x": "two"})
         assert "cannot store TEXT value in INTEGER column t.x" in str(exc.value)
 

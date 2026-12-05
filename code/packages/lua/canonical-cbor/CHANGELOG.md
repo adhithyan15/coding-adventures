@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- Migrated the test suite and `tests/check_coverage.lua` from external
+  `busted` to the zero-dependency `lua/test_bootstrap`
+  (`coding_adventures.test_bootstrap`) TAP v14 runner and `expect` assertions,
+  and updated `BUILD` / `BUILD_windows` accordingly.
+
 ## [0.1.0] - 2026-11-14
 
 ### Added

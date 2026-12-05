@@ -1,3 +1,7 @@
+---
+category: Security boundaries
+---
+
 # A staging copy silently disabled a security guard three commits later
 
 `_zip_tree` refuses hard links, with a stated reason: a hard link reaches

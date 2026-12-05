@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`).
+
 ## 1.27.0 — 2026-05-29
 
 **Track M1: runtime `load("name")` directive and orthogonal-polynomial loadable package.**

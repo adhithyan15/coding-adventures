@@ -1,6 +1,8 @@
 """Unit tests for product_eval.py — symbolic product evaluation."""
 
 
+from _harness import register_class_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 from symbolic_ir import GAMMA_FUNC, IRApply, IRInteger, IRRational, IRSymbol
 
 from cas_summation.product_eval import evaluate_product_expr
@@ -96,3 +98,14 @@ class TestProductEval:
         f = IRApply(POW, (_k, IRInteger(2)))
         result = evaluate_product_expr(f, _k, IRInteger(1), _n, vm=None)
         assert result is None
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all product_eval tests into ``suite``."""
+    register_class_tests(suite, "product_eval", (TestProductEval,))
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

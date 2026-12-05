@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Migrated test suite off external `package:test` onto `coding_adventures_test_bootstrap` (`Suite`, `runMain`, `expect`).
+
 ## 0.1.0
 
 - Initial Dart port of ML02 `sgd` with unfused IEEE-754 binary64 updates,

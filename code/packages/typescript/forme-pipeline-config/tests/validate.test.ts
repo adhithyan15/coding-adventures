@@ -5,7 +5,7 @@
  * the actual cross-package contract.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { resolve } from "node:path";
 import {
   KERNEL_API_VERSION,
@@ -246,17 +246,19 @@ describe("validateConfig — settings", () => {
     })).not.toThrow();
   });
 
-  it.each([
+  for (const [index, pluginRuntimes] of ([
     { python: { executable: "python3", root: "/opt/python" } },
     { python: { executable: resolve("runtime", "python3"), root: "relative" } },
     { node: { executable: resolve("runtime", "node"), root: resolve("runtime") } },
     { python: { executable: resolve("runtime", "python3"), root: resolve("runtime"), extra: true } },
-  ])("rejects malformed plugin runtime settings", pluginRuntimes => {
-    expect(() => validateConfig({
-      ...config([{ stage: makeStage("s", Kinds.Void, Kinds.ContentSource) }]),
-      settings: settings({ pluginRuntimes: pluginRuntimes as never }),
-    })).toThrow(ConfigError);
-  });
+  ]).entries()) {
+    it(`rejects malformed plugin runtime settings (${index + 1})`, () => {
+      expect(() => validateConfig({
+        ...config([{ stage: makeStage("s", Kinds.Void, Kinds.ContentSource) }]),
+        settings: settings({ pluginRuntimes: pluginRuntimes as never }),
+      })).toThrow(ConfigError);
+    });
+  }
 
   it("rejects non-boolean reproducibleBuild", () => {
     expect(() => validateConfig({
@@ -287,15 +289,13 @@ describe("validateConfig — stage instances", () => {
     const stage = makeStage("legacy", Kinds.Void, Kinds.ContentSource, { apiVersion: 1 });
     try {
       validateConfig(config([{ stage }]));
-      expect.fail("legacy kernel API v1 stage must be refused");
+      throw new Error("legacy kernel API v1 stage must be refused");
     } catch (error) {
       const configError = error as ConfigError;
-      expect(configError.errors).toEqual(expect.arrayContaining([
-        expect.objectContaining({
-          code: CONFIG_ERROR_CODES.API_VERSION_MISMATCH,
-          message: expect.stringMatching(/apiVersion 1; kernel is 2.*Upgrade/),
-        }),
-      ]));
+      expect(configError.errors.some(entry =>
+        entry.code === CONFIG_ERROR_CODES.API_VERSION_MISMATCH
+        && /apiVersion 1; kernel is 2.*Upgrade/.test(entry.message)
+      )).toBe(true);
     }
   });
 
@@ -440,12 +440,10 @@ describe("validateConfig — wires", () => {
       throw new Error("expected empty inputPorts to fail");
     } catch (error) {
       expect(error).toBeInstanceOf(ConfigError);
-      expect((error as ConfigError).errors).toEqual(expect.arrayContaining([
-        expect.objectContaining({
-          path: "stages[0].stage.inputPorts",
-          code: CONFIG_ERROR_CODES.INVALID_STAGE_VALUE,
-        }),
-      ]));
+      expect((error as ConfigError).errors.some(entry =>
+        entry.path === "stages[0].stage.inputPorts"
+        && entry.code === CONFIG_ERROR_CODES.INVALID_STAGE_VALUE
+      )).toBe(true);
     }
   });
 
@@ -466,11 +464,14 @@ describe("validateConfig — wires", () => {
       const failures = (error as ConfigError).errors.filter(
         entry => entry.code === CONFIG_ERROR_CODES.INVALID_STAGE_VALUE,
       );
-      expect(failures.map(entry => entry.path)).toEqual(expect.arrayContaining([
+      const paths = failures.map(entry => entry.path);
+      for (const expectedPath of [
         "stages[0].stage.inputPorts.default",
         "stages[0].stage.inputPorts.<empty>",
         "stages[0].stage.inputPorts.broken",
-      ]));
+      ]) {
+        expect(paths).toContain(expectedPath);
+      }
     }
   });
 
@@ -499,9 +500,9 @@ describe("validateConfig — wires", () => {
       throw new Error("expected validateConfig to reject multiple incoming wires");
     } catch (error) {
       expect(error).toBeInstanceOf(ConfigError);
-      expect((error as ConfigError).errors).toEqual(expect.arrayContaining([
-        expect.objectContaining({ code: CONFIG_ERROR_CODES.MULTIPLE_INPUT_WIRES }),
-      ]));
+      expect((error as ConfigError).errors.some(entry =>
+        entry.code === CONFIG_ERROR_CODES.MULTIPLE_INPUT_WIRES
+      )).toBe(true);
     }
   });
 
@@ -532,9 +533,9 @@ describe("validateConfig — wires", () => {
       throw new Error("expected duplicate named-port wire to fail");
     } catch (error) {
       expect(error).toBeInstanceOf(ConfigError);
-      expect((error as ConfigError).errors).toEqual(expect.arrayContaining([
-        expect.objectContaining({ code: CONFIG_ERROR_CODES.MULTIPLE_INPUT_WIRES }),
-      ]));
+      expect((error as ConfigError).errors.some(entry =>
+        entry.code === CONFIG_ERROR_CODES.MULTIPLE_INPUT_WIRES
+      )).toBe(true);
     }
   });
 
@@ -549,9 +550,9 @@ describe("validateConfig — wires", () => {
       throw new Error("expected missing named-port wire to fail");
     } catch (error) {
       expect(error).toBeInstanceOf(ConfigError);
-      expect((error as ConfigError).errors).toEqual(expect.arrayContaining([
-        expect.objectContaining({ code: CONFIG_ERROR_CODES.MISSING_INPUT_PORT_WIRE }),
-      ]));
+      expect((error as ConfigError).errors.some(entry =>
+        entry.code === CONFIG_ERROR_CODES.MISSING_INPUT_PORT_WIRE
+      )).toBe(true);
     }
   });
 
@@ -568,11 +569,10 @@ describe("validateConfig — wires", () => {
       throw new Error("expected unsupported ports to fail");
     } catch (error) {
       expect(error).toBeInstanceOf(ConfigError);
-      expect((error as ConfigError).errors).toEqual(expect.arrayContaining([
-        expect.objectContaining({ code: CONFIG_ERROR_CODES.OUTPUT_PORT_UNSUPPORTED }),
-        expect.objectContaining({ code: CONFIG_ERROR_CODES.UNKNOWN_INPUT_PORT }),
-        expect.objectContaining({ code: CONFIG_ERROR_CODES.MISSING_INPUT_PORT_WIRE }),
-      ]));
+      const codes = (error as ConfigError).errors.map(entry => entry.code);
+      expect(codes).toContain(CONFIG_ERROR_CODES.OUTPUT_PORT_UNSUPPORTED);
+      expect(codes).toContain(CONFIG_ERROR_CODES.UNKNOWN_INPUT_PORT);
+      expect(codes).toContain(CONFIG_ERROR_CODES.MISSING_INPUT_PORT_WIRE);
     }
   });
 });
@@ -652,13 +652,13 @@ describe("validateConfig — JSON Schema validation of stage configs", () => {
         stage: schemaStage(),
         config: { root: "/abs" },
       }]));
-      expect.fail("should have thrown");
+      throw new Error("should have thrown");
     } catch (e) {
       const err = e as ConfigError;
       const v = err.errors.filter(x => x.code === CONFIG_ERROR_CODES.CONFIG_SCHEMA_VIOLATION);
       expect(v.length).toBeGreaterThan(0);
-      expect(v[0]!.path).toMatch(/stages\[0\]\.config/);
-      expect(v[0]!.message).toMatch(/required.*missing/);
+      expect(/stages\[0\]\.config/.test(v[0]!.path)).toBe(true);
+      expect(/required.*missing/.test(v[0]!.message)).toBe(true);
     }
   });
 
@@ -668,19 +668,19 @@ describe("validateConfig — JSON Schema validation of stage configs", () => {
         stage: schemaStage(),
         config: { glob: 42 },
       }]));
-      expect.fail("should have thrown");
+      throw new Error("should have thrown");
     } catch (e) {
       const err = e as ConfigError;
       const v = err.errors.filter(x => x.code === CONFIG_ERROR_CODES.CONFIG_SCHEMA_VIOLATION);
       expect(v.length).toBeGreaterThan(0);
-      expect(v[0]!.message).toMatch(/expected type string/);
+      expect(/expected type string/.test(v[0]!.message)).toBe(true);
     }
   });
 
   it("still surfaces CONFIG_REQUIRED when configSchema is non-null but no config", () => {
     try {
       validateConfig(config([{ stage: schemaStage() }]));
-      expect.fail("should have thrown");
+      throw new Error("should have thrown");
     } catch (e) {
       const err = e as ConfigError;
       expect(err.errors.some(x => x.code === CONFIG_ERROR_CODES.CONFIG_REQUIRED)).toBe(true);

@@ -5,7 +5,7 @@
  * These tests verify lookup/update behavior, eviction, aliasing, and statistics.
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { BranchTargetBuffer, createBTBEntry } from "../src/btb.js";
 
 // ─── Lookup Miss ────────────────────────────────────────────────────────────

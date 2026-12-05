@@ -65,7 +65,7 @@ String(range(1, null, false));   // "1.."         (endless)
 ```bash
 npm install
 npx tsc --noEmit
-npx vitest run --coverage
+npm test
 ```
 
 ## License

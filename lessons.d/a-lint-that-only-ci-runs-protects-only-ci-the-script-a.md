@@ -1,3 +1,7 @@
+---
+category: CI & GitHub Actions
+---
+
 # A lint that only CI runs protects only CI — the script a human runs must carry its own guarantee
 
 Round three of the same review, and the same lesson eating its own tail for the third

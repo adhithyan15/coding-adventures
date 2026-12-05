@@ -1,3 +1,7 @@
+---
+category: Testing & coverage
+---
+
 # The benchmark shape decides the answer
 
 Base64 for media looked like a clear win on wire size, so I measured peak

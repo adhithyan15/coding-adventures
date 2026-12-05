@@ -20,7 +20,11 @@ the black-box property (does encode() return a valid-sized grid?).
 
 from __future__ import annotations
 
-import pytest
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from qr_code import (
     ALPHANUM_CHARS,
@@ -64,7 +68,6 @@ from qr_code._qr_code import (
     reserve_format_info,
     reserve_version_info,
 )
-
 
 # ===========================================================================
 # symbol_size
@@ -741,7 +744,7 @@ def test_select_version_long_url_m() -> None:
 
 def test_select_version_too_long() -> None:
     """Input exceeding v40 capacity raises InputTooLongError."""
-    with pytest.raises(InputTooLongError):
+    with _raises(InputTooLongError):
         select_version("A" * 7090, "H")
 
 
@@ -868,25 +871,25 @@ def test_encode_version_1_forced() -> None:
 
 def test_encode_version_forced_too_small() -> None:
     """Forcing a version that can't hold the input raises InputTooLongError."""
-    with pytest.raises(InputTooLongError):
+    with _raises(InputTooLongError):
         encode("A" * 200, level="H", version=1)
 
 
 def test_encode_invalid_ecc_level() -> None:
     """Invalid ECC level raises ValueError."""
-    with pytest.raises(ValueError, match="Invalid ECC level"):
+    with _raises(ValueError, match="Invalid ECC level"):
         encode("hello", level="X")  # type: ignore[arg-type]
 
 
 def test_encode_invalid_version() -> None:
     """Version out of range raises ValueError."""
-    with pytest.raises(ValueError, match="version must be"):
+    with _raises(ValueError, match="version must be"):
         encode("hello", level="M", version=41)
 
 
 def test_encode_invalid_mode() -> None:
     """Invalid mode raises ValueError."""
-    with pytest.raises(ValueError, match="mode"):
+    with _raises(ValueError, match="mode"):
         encode("hello", level="M", mode="kanji")  # type: ignore[arg-type]
 
 
@@ -978,3 +981,46 @@ def test_encode_consistent_output() -> None:
     grid1 = encode("Hello, World!", level="M")
     grid2 = encode("Hello, World!", level="M")
     assert grid1.modules == grid2.modules
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    """Assert that the block raises ``exc_type`` (optionally matching ``match``)."""
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all QR code tests into a deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("test_") and callable(obj):
+            suite.add(name, _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

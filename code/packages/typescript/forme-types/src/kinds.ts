@@ -206,7 +206,7 @@ export const Kinds = Object.freeze({
  * Equivalent to writing the descriptor by hand; the helper exists so
  * stage definitions stay short and readable.
  */
-export function streamOf(inner: KindDescriptor): KindDescriptor {
+export function streamOf(inner: KindDescriptor): KindDescriptor & { readonly name: "Stream" } {
   return { name: "Stream", version: "1.0", inner };
 }
 

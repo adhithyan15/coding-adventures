@@ -1,0 +1,22 @@
+[package]
+name = "synth-fm-wavetable"
+version = "0.1.0"
+edition = "2021"
+description = "SYN02: Zero-dependency deterministic 6-operator DX7-style FM/PM and FFT mip-mapped wavetable polyphonic synthesizer"
+license = "MIT"
+
+[lib]
+name = "synth_fm_wavetable"
+path = "src/lib.rs"
+
+[dependencies]
+
+[dev-dependencies]
+
+[[test]]
+name = "hostile_inputs"
+path = "tests/hostile_inputs.rs"
+
+[[test]]
+name = "test_pbt"
+path = "tests/test_pbt.rs"

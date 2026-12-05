@@ -1,18 +1,56 @@
-import { describe, expect, it } from "vitest";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { CnfBuilder, type Lit } from "@coding-adventures/sat-solver";
-import fixtures from "../../../../specs/fixtures/historical-unix-v1/file-read.json";
 import {
   advanceDescriptor, closeDescriptor, openDescriptor, type DescriptorTable,
 } from "../src/descriptors.js";
 import { demoImage, readFile, resolvePath } from "../src/filesystem.js";
-import { Kernel } from "../src/kernel.js";
+import { Kernel, type SyscallEvent } from "../src/kernel.js";
 import { Session } from "../src/session.js";
+
+interface FileReadFixture {
+  command: string;
+  output: string;
+  events: SyscallEvent[];
+}
+
+function findPackageRoot(startDir: string): string {
+  let dir = startDir;
+  while (true) {
+    if (existsSync(resolve(dir, "package.json"))) {
+      return dir;
+    }
+    const parent = dirname(dir);
+    if (parent === dir) {
+      throw new Error(`Could not locate package.json from ${startDir}`);
+    }
+    dir = parent;
+  }
+}
+
+const packageRoot = findPackageRoot(dirname(fileURLToPath(import.meta.url)));
+const fixtures = JSON.parse(
+  readFileSync(
+    resolve(packageRoot, "../../../specs/fixtures/historical-unix-v1/file-read.json"),
+    "utf8",
+  ),
+) as FileReadFixture[];
+
+function expectMatchObject(actual: unknown, expected: Record<string, unknown>): void {
+  expect(typeof actual === "object" && actual !== null).toBe(true);
+  const record = actual as Record<string, unknown>;
+  for (const [key, value] of Object.entries(expected)) {
+    expect(record[key]).toEqual(value);
+  }
+}
 
 describe("file system", () => {
   it("walks repeated slashes and directory components from root", () => {
-    expect(resolvePath(demoImage, "//etc/./../etc//notes")).toMatchObject({ inode: 5 });
-    expect(resolvePath(demoImage, "/../")).toMatchObject({ inode: 1 });
-    expect(resolvePath(demoImage, "hello")).toMatchObject({ inode: 2 });
+    expectMatchObject(resolvePath(demoImage, "//etc/./../etc//notes"), { inode: 5 });
+    expectMatchObject(resolvePath(demoImage, "/../"), { inode: 1 });
+    expectMatchObject(resolvePath(demoImage, "hello"), { inode: 2 });
   });
 
   it("refuses invalid paths and traversal through files", () => {
@@ -40,32 +78,40 @@ describe("file system", () => {
 });
 
 describe("kernel and shell", () => {
-  it.each(fixtures)("replays $command", ({ command, output, events }) => {
-    const session = new Session();
-    expect(session.submit(command)).toBe(true);
-    session.run();
-    expect(session.events).toEqual(events);
-    expect(session.output).toBe(output);
-    expect(session.kernel.descriptors.every(slot => slot === null)).toBe(true);
-  });
+  for (const { command, output, events } of fixtures) {
+    it(`replays ${command}`, () => {
+      const session = new Session();
+      expect(session.submit(command)).toBe(true);
+      session.run();
+      expect(session.events).toEqual(events);
+      expect(session.output).toBe(output);
+      expect(session.kernel.descriptors.every(slot => slot === null)).toBe(true);
+    });
+  }
 
   it("advances two opens of the same inode independently and reuses a closed slot", () => {
     const kernel = new Kernel(demoImage, 2);
-    expect(kernel.open("/hello")).toMatchObject({ fd: 0 });
-    expect(kernel.open("/hello")).toMatchObject({ fd: 1 });
-    expect(kernel.open("/hello")).toMatchObject({ error: "EMFILE" });
-    expect(kernel.read(0, 3).event).toMatchObject({ nextOffset: 3 });
-    expect(kernel.read(1, 1).event).toMatchObject({ offset: 0, nextOffset: 1 });
+    expectMatchObject(kernel.open("/hello"), { fd: 0 });
+    expectMatchObject(kernel.open("/hello"), { fd: 1 });
+    expectMatchObject(kernel.open("/hello"), { error: "EMFILE" });
+    expectMatchObject(kernel.read(0, 3).event, { nextOffset: 3 });
+    expectMatchObject(kernel.read(1, 1).event, { offset: 0, nextOffset: 1 });
     expect(kernel.close(0)).toEqual({ call: "close", fd: 0 });
-    expect(kernel.close(0)).toMatchObject({ error: "EBADF" });
-    expect(kernel.read(0, 1).event).toMatchObject({ error: "EBADF" });
-    expect(kernel.open("/empty")).toMatchObject({ fd: 0, offset: 0 });
-    expect(kernel.open("/")).toMatchObject({ error: "EISDIR" });
-    expect(kernel.list("/hello")).toMatchObject({ error: "ENOTDIR" });
-    expect(kernel.list("/missing")).toMatchObject({ error: "ENOENT" });
-    expect(kernel.read(1, -1).event).toMatchObject({ error: "EINVAL" });
+    expectMatchObject(kernel.close(0), { error: "EBADF" });
+    expectMatchObject(kernel.read(0, 1).event, { error: "EBADF" });
+    expectMatchObject(kernel.open("/empty"), { fd: 0, offset: 0 });
+    expectMatchObject(kernel.open("/"), { error: "EISDIR" });
+    expectMatchObject(kernel.list("/hello"), { error: "ENOTDIR" });
+    expectMatchObject(kernel.list("/missing"), { error: "ENOENT" });
+    expectMatchObject(kernel.read(1, -1).event, { error: "EINVAL" });
     expect(kernel.descriptors[1]?.offset).toBe(1);
-    expect(() => new Kernel(demoImage, 0)).toThrow(RangeError);
+    let rangeErr: unknown;
+    try {
+      new Kernel(demoImage, 0);
+    } catch (error) {
+      rangeErr = error;
+    }
+    expect(rangeErr instanceof RangeError).toBe(true);
   });
 
   it("steps once per call, holds a pending command, and can reset", () => {
@@ -75,7 +121,7 @@ describe("kernel and shell", () => {
     expect(session.submit("ls /")).toBe(false);
     expect(session.step()).toBe(true);
     expect(session.events).toHaveLength(1);
-    expect(session.kernel.descriptors[0]).toMatchObject({ inode: 2, offset: 0 });
+    expectMatchObject(session.kernel.descriptors[0], { inode: 2, offset: 0 });
     session.reset();
     expect(session.busy).toBe(false);
     expect(session.events).toEqual([]);
@@ -159,11 +205,11 @@ describe("bounded evidence", () => {
         const session = new Session();
         session.submit(input);
         for (let step = 0; step < 32 && session.busy; step++) session.step();
-        expect(session.busy, input).toBe(false);
-        expect(session.kernel.descriptors.every(slot => slot === null), input).toBe(true);
+        expect(session.busy).toBe(false);
+        expect(session.kernel.descriptors.every(slot => slot === null)).toBe(true);
         return [session.output, session.events];
       };
-      expect(run(), input).toEqual(run());
+      expect(run()).toEqual(run());
     }
   });
 

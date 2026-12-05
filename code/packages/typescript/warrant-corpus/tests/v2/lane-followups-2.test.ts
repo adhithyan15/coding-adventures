@@ -3,7 +3,7 @@
  * included), and R58 (VER04r section 2.2, 16.16): a record, variant or constructor named for a reserved built-in is
  * refused with the context's code; a field name stays free.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { readCorpusPart } from "../../src/v2/chunks.ts";
 import { KitError } from "../../src/v2/errors.ts";
 import { runCase } from "../../src/v2/kit.ts";

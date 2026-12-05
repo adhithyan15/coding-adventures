@@ -2,7 +2,7 @@
  * builder.test.ts — search-index builder tests.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { buildSearchIndex } from "../src/index.js";
 import type { IndexPageInput } from "../src/index.js";
 

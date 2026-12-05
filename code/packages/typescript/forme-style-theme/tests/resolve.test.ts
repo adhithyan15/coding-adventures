@@ -13,7 +13,7 @@
  * - Empty input → empty map.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   styleRuleId, sel,
   type StyleDocument, type TokenRef,

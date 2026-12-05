@@ -17,7 +17,6 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import pytest
 
 # The spec file lives alongside the main script.
 SPEC_FILE = str(Path(__file__).parent.parent / "dirname.json")

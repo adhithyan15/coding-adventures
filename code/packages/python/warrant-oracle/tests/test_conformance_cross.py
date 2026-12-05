@@ -21,7 +21,7 @@ import itertools
 import json
 import struct
 
-import pytest
+import _harness as pytest
 from conftest import CODE
 
 from coding_adventures_warrant_oracle import conformance as C

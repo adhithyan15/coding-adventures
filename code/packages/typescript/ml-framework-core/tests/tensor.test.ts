@@ -17,7 +17,8 @@
  *  - Version constant
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
+import assert from "node:assert/strict";
 import { Tensor, inferShape, flattenToFloat32, VERSION } from "../src/index.js";
 
 describe("Tensor — construction", () => {
@@ -49,19 +50,19 @@ describe("Tensor — construction", () => {
   });
 
   it("throws on ragged nested arrays", () => {
-    expect(() => new Tensor([[1, 2], [3]])).toThrow(TypeError);
+    assert.throws(() => new Tensor([[1, 2], [3]]), TypeError);
   });
 
   it("throws on data length mismatch with explicit shape", () => {
-    expect(() => new Tensor([1, 2, 3], { shape: [2, 2] })).toThrow(RangeError);
+    assert.throws(() => new Tensor([1, 2, 3], { shape: [2, 2] }), RangeError);
   });
 
   it("throws on unsupported dtype", () => {
-    expect(() => new Tensor([1, 2, 3], { dtype: "f64" as never })).toThrow(TypeError);
+    assert.throws(() => new Tensor([1, 2, 3], { dtype: "f64" as never }), TypeError);
   });
 
   it("throws when nested data contains non-numbers", () => {
-    expect(() => new Tensor([[1, 2], [3, "oops"]] as never)).toThrow(TypeError);
+    assert.throws(() => new Tensor([[1, 2], [3, "oops"]] as never), TypeError);
   });
 });
 
@@ -113,13 +114,13 @@ describe("Tensor — factories", () => {
   });
 
   it("arange rejects zero step", () => {
-    expect(() => Tensor.arange(0, 5, 0)).toThrow(RangeError);
+    assert.throws(() => Tensor.arange(0, 5, 0), RangeError);
   });
 
   it("arange rejects non-finite bounds", () => {
-    expect(() => Tensor.arange(0, Number.POSITIVE_INFINITY)).toThrow(RangeError);
-    expect(() => Tensor.arange(0, Number.NaN)).toThrow(RangeError);
-    expect(() => Tensor.arange(Number.NEGATIVE_INFINITY, 0, -1)).toThrow(RangeError);
+    assert.throws(() => Tensor.arange(0, Number.POSITIVE_INFINITY), RangeError);
+    assert.throws(() => Tensor.arange(0, Number.NaN), RangeError);
+    assert.throws(() => Tensor.arange(Number.NEGATIVE_INFINITY, 0, -1), RangeError);
   });
 
   it("fromArray() is equivalent to the constructor", () => {
@@ -166,7 +167,7 @@ describe("Tensor — shape ops", () => {
   });
 
   it("reshape with mismatched numel throws", () => {
-    expect(() => Tensor.arange(6).reshape([2, 4])).toThrow(RangeError);
+    assert.throws(() => Tensor.arange(6).reshape([2, 4]), RangeError);
   });
 
   it("reshape round-trips through new shape", () => {
@@ -198,8 +199,8 @@ describe("Tensor — shape ops", () => {
 
   it("transpose rejects invalid perm", () => {
     const t = new Tensor([[1, 2], [3, 4]]);
-    expect(() => t.transpose(0, 0)).toThrow(RangeError);
-    expect(() => t.transpose(0, 1, 2)).toThrow(RangeError);
+    assert.throws(() => t.transpose(0, 0), RangeError);
+    assert.throws(() => t.transpose(0, 1, 2), RangeError);
   });
 
   it("transpose 3-D reverses all dims", () => {
@@ -266,7 +267,7 @@ describe("Tensor — shape ops", () => {
   });
 
   it("squeeze of non-unit axis throws", () => {
-    expect(() => Tensor.zeros(3, 2).squeeze(0)).toThrow(RangeError);
+    assert.throws(() => Tensor.zeros(3, 2).squeeze(0), RangeError);
   });
 
   it("unsqueeze inserts size-1 axis", () => {
@@ -314,11 +315,11 @@ describe("Tensor — element-wise math", () => {
   });
 
   it("shape mismatch throws RangeError", () => {
-    expect(() => Tensor.zeros(2, 3).add(Tensor.zeros(3, 2))).toThrow(RangeError);
+    assert.throws(() => Tensor.zeros(2, 3).add(Tensor.zeros(3, 2)), RangeError);
   });
 
   it("unsupported operand throws TypeError", () => {
-    expect(() => Tensor.zeros(2).add("not a number" as never)).toThrow(TypeError);
+    assert.throws(() => Tensor.zeros(2).add("not a number" as never), TypeError);
   });
 });
 
@@ -380,7 +381,7 @@ describe("Tensor — helper functions", () => {
   });
 
   it("flattenToFloat32 enforces expected length", () => {
-    expect(() => flattenToFloat32([1, 2, 3], 4)).toThrow(RangeError);
+    assert.throws(() => flattenToFloat32([1, 2, 3], 4), RangeError);
   });
 
   it("flattenToFloat32 handles nested input", () => {
@@ -391,6 +392,6 @@ describe("Tensor — helper functions", () => {
 describe("Version", () => {
   it("VERSION is defined and well-formed", () => {
     expect(typeof VERSION).toBe("string");
-    expect(VERSION).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(/^\d+\.\d+\.\d+$/.test(VERSION)).toBe(true);
   });
 });

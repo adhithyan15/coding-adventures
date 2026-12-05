@@ -2,7 +2,7 @@
  * forme-cache — integrity tests
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   computeContentHash,
   makeEntry,
@@ -12,7 +12,7 @@ import {
 describe("computeContentHash", () => {
   it("returns a 64-char lower-case hex digest", () => {
     const h = computeContentHash(new Uint8Array([1, 2, 3]));
-    expect(h).toMatch(/^[0-9a-f]{64}$/);
+    expect(/^[0-9a-f]{64}$/.test(h)).toBe(true);
   });
 
   it("is deterministic", () => {

@@ -1,153 +1,189 @@
+using System.Text;
+using CodingAdventures.TestBootstrap.L0;
 using CodingAdventures.WriteAheadLog;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
 
 namespace CodingAdventures.WriteAheadLog.Tests;
 
-public sealed class WriteAheadLogTests
+/// <summary>
+/// Standalone Level 0 TAP v14 test runner for <see cref="WalWriter"/> and <see cref="WalReader"/>.
+/// Exercises length-prefixed record persistence, appending, truncation handling, and validation
+/// without external test framework dependencies.
+/// </summary>
+public static class WriteAheadLogTests
 {
-    [Fact]
-    public void VersionExists()
+    public static int Main(string[] args)
     {
-        Assert.Equal("0.1.0", WriteAheadLogPackage.Version);
-    }
-
-    [Fact]
-    public void AppendRecordWritesLengthPrefixedPayloads()
-    {
-        var path = TempPath();
         try
         {
-            using (var writer = new WalWriter(path))
+            Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        }
+        catch (IOException)
+        {
+            // RunMain reports unusable standard output cleanly.
+        }
+
+        return RunMain.Run(BuildSuite(), args);
+    }
+
+    public static Suite BuildSuite()
+    {
+        Suite suite = new();
+
+        suite.Add("write-ahead-log/version-exists", _ =>
+        {
+            Expect(WriteAheadLogPackage.Version).ToBe("0.1.0");
+            return Verdict.Pass;
+        });
+
+        suite.Add("write-ahead-log/append-record-writes-length-prefixed-payloads", _ =>
+        {
+            var path = TempPath();
+            try
             {
-                writer.AppendRecord([1, 2, 3]);
-                writer.AppendRecord([4, 5]);
+                using (var writer = new WalWriter(path))
+                {
+                    writer.AppendRecord([1, 2, 3]);
+                    writer.AppendRecord([4, 5]);
+                }
+
+                Expect(File.ReadAllBytes(path)).ToEqual(new byte[] { 3, 0, 0, 0, 1, 2, 3, 2, 0, 0, 0, 4, 5 });
+            }
+            finally
+            {
+                DeleteIfExists(path);
             }
 
-            Assert.Equal([3, 0, 0, 0, 1, 2, 3, 2, 0, 0, 0, 4, 5], File.ReadAllBytes(path));
-        }
-        finally
-        {
-            DeleteIfExists(path);
-        }
-    }
+            return Verdict.Pass;
+        });
 
-    [Fact]
-    public void ReaderReturnsRecordsInOrderThenNullAtEnd()
-    {
-        var path = TempPath();
-        try
+        suite.Add("write-ahead-log/reader-returns-records-in-order-then-null", _ =>
         {
-            using (var writer = new WalWriter(path))
+            var path = TempPath();
+            try
             {
-                writer.AppendRecord([10, 20]);
-                writer.AppendRecord([30]);
+                using (var writer = new WalWriter(path))
+                {
+                    writer.AppendRecord([10, 20]);
+                    writer.AppendRecord([30]);
+                }
+
+                using var reader = new WalReader(path);
+
+                Expect(reader.ReadNext()).ToEqual(new byte[] { 10, 20 });
+                Expect(reader.ReadNext()).ToEqual(new byte[] { 30 });
+                Expect(reader.ReadNext()).ToBeNull();
+            }
+            finally
+            {
+                DeleteIfExists(path);
             }
 
-            using var reader = new WalReader(path);
+            return Verdict.Pass;
+        });
 
-            Assert.Equal([10, 20], reader.ReadNext());
-            Assert.Equal([30], reader.ReadNext());
-            Assert.Null(reader.ReadNext());
-        }
-        finally
+        suite.Add("write-ahead-log/empty-records-round-trip", _ =>
         {
-            DeleteIfExists(path);
-        }
-    }
-
-    [Fact]
-    public void EmptyRecordsRoundTrip()
-    {
-        var path = TempPath();
-        try
-        {
-            using (var writer = new WalWriter(path))
+            var path = TempPath();
+            try
             {
-                writer.AppendRecord([]);
+                using (var writer = new WalWriter(path))
+                {
+                    writer.AppendRecord([]);
+                }
+
+                using var reader = new WalReader(path);
+
+                var record = reader.ReadNext();
+                Expect(record).ToNotBeNull();
+                Expect(record!).ToHaveLength(0);
+                Expect(reader.ReadNext()).ToBeNull();
+            }
+            finally
+            {
+                DeleteIfExists(path);
             }
 
-            using var reader = new WalReader(path);
+            return Verdict.Pass;
+        });
 
-            var record = reader.ReadNext();
-            Assert.NotNull(record);
-            Assert.Empty(record);
-            Assert.Null(reader.ReadNext());
-        }
-        finally
+        suite.Add("write-ahead-log/writer-appends-to-existing-log", _ =>
         {
-            DeleteIfExists(path);
-        }
-    }
-
-    [Fact]
-    public void WriterAppendsToExistingLog()
-    {
-        var path = TempPath();
-        try
-        {
-            using (var writer = new WalWriter(path))
+            var path = TempPath();
+            try
             {
-                writer.AppendRecord([1]);
+                using (var writer = new WalWriter(path))
+                {
+                    writer.AppendRecord([1]);
+                }
+
+                using (var writer = new WalWriter(path))
+                {
+                    writer.AppendRecord([2, 3]);
+                }
+
+                using var reader = new WalReader(path);
+
+                Expect(reader.ReadNext()).ToEqual(new byte[] { 1 });
+                Expect(reader.ReadNext()).ToEqual(new byte[] { 2, 3 });
+                Expect(reader.ReadNext()).ToBeNull();
+            }
+            finally
+            {
+                DeleteIfExists(path);
             }
 
-            using (var writer = new WalWriter(path))
+            return Verdict.Pass;
+        });
+
+        suite.Add("write-ahead-log/partial-length-prefix-is-eof", _ =>
+        {
+            var path = TempPath();
+            try
             {
-                writer.AppendRecord([2, 3]);
+                File.WriteAllBytes(path, [2, 0]);
+
+                using var reader = new WalReader(path);
+
+                Expect(reader.ReadNext()).ToBeNull();
+            }
+            finally
+            {
+                DeleteIfExists(path);
             }
 
-            using var reader = new WalReader(path);
+            return Verdict.Pass;
+        });
 
-            Assert.Equal([1], reader.ReadNext());
-            Assert.Equal([2, 3], reader.ReadNext());
-            Assert.Null(reader.ReadNext());
-        }
-        finally
+        suite.Add("write-ahead-log/truncated-payload-throws", _ =>
         {
-            DeleteIfExists(path);
-        }
-    }
+            var path = TempPath();
+            try
+            {
+                File.WriteAllBytes(path, [4, 0, 0, 0, 1, 2]);
 
-    [Fact]
-    public void PartialLengthPrefixIsTreatedAsEndOfFile()
-    {
-        var path = TempPath();
-        try
+                using var reader = new WalReader(path);
+
+                Expect(() => reader.ReadNext()).ToThrow<EndOfStreamException>();
+            }
+            finally
+            {
+                DeleteIfExists(path);
+            }
+
+            return Verdict.Pass;
+        });
+
+        suite.Add("write-ahead-log/invalid-arguments-are-rejected", _ =>
         {
-            File.WriteAllBytes(path, [2, 0]);
+            Expect(() => new WalWriter("")).ToThrow<ArgumentException>();
+            Expect(() => new WalReader("")).ToThrow<ArgumentException>();
+            Expect(() => new WalReader(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"))))
+                .ToThrow<FileNotFoundException>();
+            return Verdict.Pass;
+        });
 
-            using var reader = new WalReader(path);
-
-            Assert.Null(reader.ReadNext());
-        }
-        finally
-        {
-            DeleteIfExists(path);
-        }
-    }
-
-    [Fact]
-    public void TruncatedPayloadThrows()
-    {
-        var path = TempPath();
-        try
-        {
-            File.WriteAllBytes(path, [4, 0, 0, 0, 1, 2]);
-
-            using var reader = new WalReader(path);
-
-            Assert.Throws<EndOfStreamException>(() => reader.ReadNext());
-        }
-        finally
-        {
-            DeleteIfExists(path);
-        }
-    }
-
-    [Fact]
-    public void InvalidArgumentsAreRejected()
-    {
-        Assert.Throws<ArgumentException>(() => new WalWriter(""));
-        Assert.Throws<ArgumentException>(() => new WalReader(""));
-        Assert.Throws<FileNotFoundException>(() => new WalReader(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"))));
+        return suite;
     }
 
     private static string TempPath()

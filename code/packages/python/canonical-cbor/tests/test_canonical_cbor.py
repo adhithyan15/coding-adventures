@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import json
+import re
 import traceback
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
-import pytest
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from canonical_cbor import (
     ERROR_IDS,
@@ -79,17 +82,50 @@ def _fixture_decode_wire(specification: str) -> bytes:
     )
 
 
+class _ExcInfo[ExcT: BaseException]:
+    """Holds the captured exception instance from ``_raises``."""
+
+    value: ExcT
+
+
+@contextmanager
+def _raises[ExcT: BaseException](
+    expected_exc: type[ExcT], match: str | None = None
+) -> Iterator[_ExcInfo[ExcT]]:
+    info: _ExcInfo[ExcT] = _ExcInfo()
+    try:
+        yield info
+    except expected_exc as exc:
+        if match is not None and re.search(match, str(exc)) is None:
+            raise AssertionError(
+                f"exception {str(exc)!r} did not match {match!r}"
+            ) from exc
+        info.value = exc
+        return
+    raise AssertionError(f"expected {expected_exc.__name__} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _body(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _body
+
+
 def _assert_error(expected: str, operation: object) -> None:
     assert callable(operation)
-    with pytest.raises(CborError) as caught:
+    with _raises(CborError) as caught:
         operation()
     assert caught.value.error_id == expected
     assert str(caught.value).startswith("canonical-cbor:")
     assert str(caught.value) == CborError(expected).args[0]
 
 
-@pytest.mark.parametrize("case", FIXTURE["cases"], ids=lambda case: case["id"])
-def test_language_neutral_fixture(case: dict[str, str]) -> None:
+def _run_fixture_case(case: dict[str, str]) -> None:
     """Execute every operation in the closed 55-case CBR01 corpus."""
 
     operation = case["operation"]
@@ -142,7 +178,7 @@ def test_fixture_contract_and_static_error_taxonomy() -> None:
         assert message.startswith("canonical-cbor:")
         messages.add(message)
     assert len(messages) == 14
-    with pytest.raises(ValueError, match="unknown error identifier"):
+    with _raises(ValueError, match="unknown error identifier"):
         CborError("not-in-the-contract")
 
 
@@ -161,15 +197,15 @@ def test_complete_value_model_and_uint64_domain() -> None:
     assert decode(encode_checked(value)) == value
 
     for constructor in (CborUnsigned, CborNegative):
-        with pytest.raises(ValueError, match="unsigned 64-bit"):
+        with _raises(ValueError, match="unsigned 64-bit"):
             constructor(-1)
-        with pytest.raises(ValueError, match="unsigned 64-bit"):
+        with _raises(ValueError, match="unsigned 64-bit"):
             constructor(1 << 64)
-        with pytest.raises(TypeError, match="integer"):
+        with _raises(TypeError, match="integer"):
             constructor(True)
-    with pytest.raises(ValueError, match="unsigned 64-bit"):
+    with _raises(ValueError, match="unsigned 64-bit"):
         CborTag(-1, NULL)
-    with pytest.raises(TypeError, match="CborValue"):
+    with _raises(TypeError, match="CborValue"):
         CborTag(0, object())  # type: ignore[arg-type]
 
 
@@ -191,36 +227,36 @@ def test_values_defensively_own_bytes_and_collections() -> None:
 
 
 def test_constructor_and_runtime_boundaries_are_exact() -> None:
-    with pytest.raises(TypeError, match="byte string"):
+    with _raises(TypeError, match="byte string"):
         CborByteString("abc")  # type: ignore[arg-type]
-    with pytest.raises(TypeError, match="text"):
+    with _raises(TypeError, match="text"):
         CborText(b"abc")  # type: ignore[arg-type]
-    with pytest.raises(ValueError, match="Unicode scalar"):
+    with _raises(ValueError, match="Unicode scalar"):
         CborText("\ud800")
-    with pytest.raises(TypeError, match="CborValue"):
+    with _raises(TypeError, match="CborValue"):
         CborArray((object(),))  # type: ignore[arg-type]
-    with pytest.raises(TypeError, match="CborValue"):
+    with _raises(TypeError, match="CborValue"):
         CborArray(1)
-    with pytest.raises(TypeError, match="CborMapEntry"):
+    with _raises(TypeError, match="CborMapEntry"):
         CborMap((object(),))  # type: ignore[arg-type]
-    with pytest.raises(TypeError, match="CborMapEntry"):
+    with _raises(TypeError, match="CborMapEntry"):
         CborMap(1)
 
     class BombIterable:
         def __iter__(self) -> object:
             raise AssertionError("constructor consumed hostile iterable")
 
-    with pytest.raises(TypeError, match="list or tuple"):
+    with _raises(TypeError, match="list or tuple"):
         CborArray(BombIterable())
-    with pytest.raises(TypeError, match="list or tuple"):
+    with _raises(TypeError, match="list or tuple"):
         CborMap(BombIterable())
-    with pytest.raises(TypeError, match="CborValue"):
+    with _raises(TypeError, match="CborValue"):
         CborMapEntry(object(), NULL)  # type: ignore[arg-type]
-    with pytest.raises(TypeError, match="boolean"):
+    with _raises(TypeError, match="boolean"):
         CborBoolean(1)  # type: ignore[arg-type]
-    with pytest.raises(TypeError, match="exact CborValue"):
+    with _raises(TypeError, match="exact CborValue"):
         encode_checked(object())  # type: ignore[arg-type]
-    with pytest.raises(TypeError, match="bytes-like"):
+    with _raises(TypeError, match="bytes-like"):
         decode("00")  # type: ignore[arg-type]
 
 
@@ -244,7 +280,7 @@ def test_checked_append_is_atomic_on_every_failure_path() -> None:
         "duplicate-map-key", lambda: encode_into_checked(duplicate, destination)
     )
     assert bytes(destination) == before
-    with pytest.raises(TypeError, match="bytearray"):
+    with _raises(TypeError, match="bytearray"):
         encode_into_checked(NULL, [])  # type: ignore[arg-type]
 
     class HostileBytearray(bytearray):
@@ -254,7 +290,7 @@ def test_checked_append_is_atomic_on_every_failure_path() -> None:
             raise MemoryError("synthetic host allocation failure")
 
     hostile = HostileBytearray(b"kept")
-    with pytest.raises(TypeError, match="exact bytearray"):
+    with _raises(TypeError, match="exact bytearray"):
         encode_into_checked(CborUnsigned(24), hostile)
     assert hostile == b"kept"
 
@@ -262,39 +298,39 @@ def test_checked_append_is_atomic_on_every_failure_path() -> None:
 def test_encoder_revalidates_frozen_values_at_the_public_boundary() -> None:
     unsigned = CborUnsigned(1)
     object.__setattr__(unsigned, "value", -1)
-    with pytest.raises(ValueError, match="unsigned 64-bit"):
+    with _raises(ValueError, match="unsigned 64-bit"):
         encode_checked(unsigned)
 
     array = CborArray((NULL,))
     object.__setattr__(array, "items", (object(),))
-    with pytest.raises(TypeError, match="CborValue"):
+    with _raises(TypeError, match="CborValue"):
         encode_checked(array)
 
     byte_string = CborByteString(b"safe")
     object.__setattr__(byte_string, "value", bytearray(b"unsafe"))
-    with pytest.raises(TypeError, match="invalid byte string"):
+    with _raises(TypeError, match="invalid byte string"):
         encode_checked(byte_string)
 
     tag = CborTag(1, NULL)
     object.__setattr__(tag, "value", object())
-    with pytest.raises(TypeError, match="CborValue"):
+    with _raises(TypeError, match="CborValue"):
         encode_checked(tag)
 
     boolean = CborBoolean(True)
     object.__setattr__(boolean, "value", 1)
-    with pytest.raises(TypeError, match="boolean"):
+    with _raises(TypeError, match="boolean"):
         encode_checked(boolean)
 
     mapping = CborMap((CborMapEntry(CborUnsigned(0), NULL),))
     object.__setattr__(mapping, "entries", (object(),))
-    with pytest.raises(TypeError, match="CborMapEntry"):
+    with _raises(TypeError, match="CborMapEntry"):
         encode_checked(mapping)
 
     entry = CborMapEntry(CborUnsigned(0), NULL)
     object.__setattr__(entry, "value", object())
     mapping = CborMap((CborMapEntry(CborUnsigned(0), NULL),))
     object.__setattr__(mapping, "entries", (entry,))
-    with pytest.raises(TypeError, match="CborValue"):
+    with _raises(TypeError, match="CborValue"):
         encode_checked(mapping)
 
 
@@ -302,7 +338,7 @@ def test_subclasses_cannot_override_value_invariants() -> None:
     class PretendUnsigned(CborUnsigned):
         pass
 
-    with pytest.raises(TypeError, match="exact CborValue"):
+    with _raises(TypeError, match="exact CborValue"):
         encode_checked(PretendUnsigned(1))
 
 
@@ -332,12 +368,12 @@ def test_decode_accepts_bytes_like_inputs_and_returns_immutable_payloads() -> No
     decoded = decode(memoryview(source))
     source[:] = b"\x00" * len(source)
     assert decoded == CborByteString(b"\x01\x02\x03")
-    with pytest.raises(TypeError):
+    with _raises(TypeError):
         decoded.value[0] = 9  # type: ignore[index,union-attr]
 
 
 def test_invalid_utf8_error_chain_cannot_retain_the_rejected_payload() -> None:
-    with pytest.raises(CborError) as caught:
+    with _raises(CborError) as caught:
         decode(bytes.fromhex("63ff6162"))
     error = caught.value
     assert error.error_id == "invalid-utf8"
@@ -352,9 +388,42 @@ def test_invalid_utf8_error_chain_cannot_retain_the_rejected_payload() -> None:
 
 
 def test_fixture_generated_grammar_rejects_suffixes() -> None:
-    with pytest.raises(AssertionError, match="closed grammar"):
+    with _raises(AssertionError, match="closed grammar"):
         _generated_value("nested-array:1:ignored")
-    with pytest.raises(AssertionError, match="closed grammar"):
+    with _raises(AssertionError, match="closed grammar"):
         _generated_wire("wire:nested-array:1:ignored")
-    with pytest.raises(AssertionError, match="closed grammar"):
+    with _raises(AssertionError, match="closed grammar"):
         _fixture_decode_wire("nested-array-wire:129:ignored")
+
+
+def build_suite() -> Suite:
+    """Register all 55 CBR01 corpus cases and Python adversarial tests."""
+    suite = Suite()
+    for case in FIXTURE["cases"]:
+
+        def _corpus_case(entry: dict[str, str] = case) -> None:
+            _run_fixture_case(entry)
+
+        suite.add(f"cbr01/{case['id']}", _wrap(_corpus_case))
+
+    for fn in (
+        test_fixture_contract_and_static_error_taxonomy,
+        test_complete_value_model_and_uint64_domain,
+        test_values_defensively_own_bytes_and_collections,
+        test_constructor_and_runtime_boundaries_are_exact,
+        test_checked_append_is_atomic_on_every_failure_path,
+        test_encoder_revalidates_frozen_values_at_the_public_boundary,
+        test_subclasses_cannot_override_value_invariants,
+        test_length_first_map_order_uses_complete_unsigned_key_bytes,
+        test_text_and_length_preflight_cover_every_reachable_header_width,
+        test_decode_accepts_bytes_like_inputs_and_returns_immutable_payloads,
+        test_invalid_utf8_error_chain_cannot_retain_the_rejected_payload,
+        test_fixture_generated_grammar_rejects_suffixes,
+    ):
+        suite.add(fn.__name__, _wrap(fn))
+
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

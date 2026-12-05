@@ -6084,7 +6084,9 @@ def _build_parser() -> argparse.ArgumentParser:
         "sync-boundary",
         help=(
             "Regenerate the repository-source-input boundary, its C#/Swift "
-            "projections and every pinned digest from the repository."
+            "projections and every pinned boundary and language-registry "
+            "digest (plus the byte copies of the registry JSON); verify, but "
+            "never rewrite, the generated registry data embeds."
         ),
     )
     sync_parser.add_argument(

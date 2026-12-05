@@ -72,6 +72,176 @@ func TestPackGoldenFragmentsAndUnpack(t *testing.T) {
 	}
 }
 
+func TestPackFrameEveryWidthAndIndependentSlices(t *testing.T) {
+	minimum := ftlmetadatacheckpointrecord.HeaderSize + ftlmetadatacheckpointrecord.ChecksumSize
+	for width := minimum; width <= ftlmetadatacheckpointrecord.MaxFrameSize; width++ {
+		frame := make([]byte, width)
+		for i := range frame {
+			frame[i] = byte(i*29 + width)
+		}
+		got, err := PackFrame(frame)
+		if err != nil {
+			t.Fatalf("PackFrame width %d: %v", width, err)
+		}
+		want := independentPack(width, frame)
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("PackFrame width %d differs from independent slicing", width)
+		}
+		for index := range got {
+			got[index][0] ^= 0xff
+		}
+		for i := range frame {
+			if frame[i] != byte(i*29+width) {
+				t.Fatalf("PackFrame width %d retained or changed input", width)
+			}
+		}
+	}
+}
+
+func TestPackFrameRefusesOnlyOutOfRangeWidthsAndMalformedBytes(t *testing.T) {
+	minimum := ftlmetadatacheckpointrecord.HeaderSize + ftlmetadatacheckpointrecord.ChecksumSize
+	for _, width := range []int{0, minimum - 1, ftlmetadatacheckpointrecord.MaxFrameSize + 1} {
+		got, err := PackFrame(make([]byte, width))
+		if got != nil || err != ErrFrameWidth {
+			t.Fatalf("PackFrame width %d = %d pages, %v", width, len(got), err)
+		}
+	}
+	if got, err := Pack(make([]byte, minimum-1)); got != nil || err != ftlmetadatacheckpointrecord.ErrLength {
+		t.Fatalf("legacy Pack short-width precedence = %v, %v", got, err)
+	}
+	malformed := make([]byte, minimum)
+	for i := range malformed {
+		malformed[i] = byte(255 - i)
+	}
+	pages, err := PackFrame(malformed)
+	if err != nil || len(pages) != 1 {
+		t.Fatalf("PackFrame malformed bounded bytes = %d pages, %v", len(pages), err)
+	}
+	got, err := UnpackFrame(int64(len(malformed)), committedPages(pages))
+	if err != nil || !bytes.Equal(got, malformed) {
+		t.Fatalf("physical round trip of malformed frame = %x, %v", got, err)
+	}
+	if packed, err := Pack(malformed); packed != nil || err == nil {
+		t.Fatalf("legacy Pack accepted malformed bytes: %x, %v", packed, err)
+	}
+}
+
+func TestPackFrameEmitsCommitMarkerAndErasedTail(t *testing.T) {
+	frame := make([]byte, ftlmetadatacheckpointrecord.HeaderSize+ftlmetadatacheckpointrecord.ChecksumSize+3)
+	for i := range frame {
+		frame[i] = byte(i*17 + 3)
+	}
+	pages, err := PackFrame(frame)
+	if err != nil || len(pages) != 1 {
+		t.Fatalf("PackFrame = %d pages, %v", len(pages), err)
+	}
+	if pages[0][PayloadSize] != 0 {
+		t.Fatalf("commit marker = %02x, want 00", pages[0][PayloadSize])
+	}
+	for _, value := range pages[0][len(frame):PayloadSize] {
+		if value != 0xff {
+			t.Fatalf("erased padding byte = %02x, want ff", value)
+		}
+	}
+}
+
+func TestPackFrameCanonicalV2VectorAndNANDCuts(t *testing.T) {
+	frame, err := hex.DecodeString("46544c43020101020000000046544c520100000101000000000000000200000000000000000000000000000001000000000000000000000000000000a8b77515f142c2f9")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pages, err := PackFrame(frame)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := independentPack(len(frame), frame); !reflect.DeepEqual(pages, want) {
+		t.Fatal("canonical FTLC v2 physical pages differ from independent framing")
+	}
+	if _, err := ftlmetadatacheckpointrecord.Decode(frame); err != ftlmetadatacheckpointrecord.ErrVersion {
+		t.Fatalf("legacy Pack decoder classification = %v", err)
+	}
+	if legacy, err := Pack(frame); legacy != nil || err != ftlmetadatacheckpointrecord.ErrVersion {
+		t.Fatalf("Pack(v2) = %v, %v; want nil, ErrVersion", legacy, err)
+	}
+	for pageIndex, page := range pages {
+		before, err := nandpageprogramcuts.Apply(SlotSize, nandpageprogramcuts.PageState{Bytes: erasedBytes(SlotSize)}, page[:], nandpageprogramcuts.Cut{Kind: nandpageprogramcuts.BeforeAccept})
+		if err != nil || before.State.Programmed {
+			t.Fatalf("before-accept page %d = %+v, %v", pageIndex, before, err)
+		}
+		prefixState, err := nandpageprogramcuts.Apply(SlotSize, nandpageprogramcuts.PageState{Bytes: erasedBytes(SlotSize)}, page[:], nandpageprogramcuts.Cut{Kind: nandpageprogramcuts.AfterPrefix, PrefixBytes: PayloadSize})
+		if err != nil || prefixState.State.Bytes[PayloadSize] != 0xff {
+			t.Fatalf("consumed-zero page %d = %+v, %v", pageIndex, prefixState, err)
+		}
+		physical := committedPages(pages)
+		physical[pageIndex] = prefixState.State
+		if got, err := UnpackFrame(int64(len(frame)), physical); got != nil || err != ErrUncommittedFragment {
+			t.Fatalf("prefix before marker page %d = %x, %v", pageIndex, got, err)
+		}
+		for prefix := 0; prefix < SlotSize; prefix++ {
+			outcome, err := nandpageprogramcuts.Apply(SlotSize, nandpageprogramcuts.PageState{Bytes: erasedBytes(SlotSize)}, page[:], nandpageprogramcuts.Cut{Kind: nandpageprogramcuts.AfterPrefix, PrefixBytes: prefix})
+			if err != nil {
+				t.Fatalf("page %d prefix %d: %v", pageIndex, prefix, err)
+			}
+			physical := committedPages(pages)
+			physical[pageIndex] = outcome.State
+			got, unpackErr := UnpackFrame(int64(len(frame)), physical)
+			if got != nil || unpackErr != ErrUncommittedFragment {
+				t.Fatalf("page %d prefix %d = %x, %v", pageIndex, prefix, got, unpackErr)
+			}
+		}
+		lostAck, err := nandpageprogramcuts.Apply(SlotSize, nandpageprogramcuts.PageState{Bytes: erasedBytes(SlotSize)}, page[:], nandpageprogramcuts.Cut{Kind: nandpageprogramcuts.AfterMedia})
+		if err != nil || lostAck.Acknowledged {
+			t.Fatalf("lost acknowledgement page %d = %+v, %v", pageIndex, lostAck, err)
+		}
+		physical = committedPages(pages)
+		physical[pageIndex] = lostAck.State
+		if got, err := UnpackFrame(int64(len(frame)), physical); err != nil || !bytes.Equal(got, frame) {
+			t.Fatalf("lost acknowledgement recovery page %d = %x, %v", pageIndex, got, err)
+		}
+	}
+	for pageIndex, page := range pages {
+		outcome, err := nandpageprogramcuts.Apply(SlotSize, nandpageprogramcuts.PageState{Bytes: erasedBytes(SlotSize)}, page[:], nandpageprogramcuts.Cut{Kind: nandpageprogramcuts.Complete})
+		if err != nil || !outcome.Acknowledged {
+			t.Fatalf("complete page %d = %+v, %v", pageIndex, outcome, err)
+		}
+		physical := committedPages(pages)
+		physical[pageIndex] = outcome.State
+		got, err := UnpackFrame(int64(len(frame)), physical)
+		if err != nil || !bytes.Equal(got, frame) {
+			t.Fatalf("complete physical frame = %x, %v", got, err)
+		}
+	}
+}
+
+func TestPackFrameOnePagePhysicalCut(t *testing.T) {
+	frame := make([]byte, ftlmetadatacheckpointrecord.HeaderSize+ftlmetadatacheckpointrecord.ChecksumSize)
+	for i := range frame {
+		frame[i] = byte(i*11 + 9)
+	}
+	pages, err := PackFrame(frame)
+	if err != nil || len(pages) != 1 {
+		t.Fatalf("one-page PackFrame=%d,%v", len(pages), err)
+	}
+	for _, cut := range []nandpageprogramcuts.Cut{
+		{Kind: nandpageprogramcuts.BeforeAccept},
+		{Kind: nandpageprogramcuts.AfterMedia},
+		{Kind: nandpageprogramcuts.Complete},
+	} {
+		outcome, err := nandpageprogramcuts.Apply(SlotSize, nandpageprogramcuts.PageState{Bytes: erasedBytes(SlotSize)}, pages[0][:], cut)
+		if err != nil {
+			t.Fatalf("cut %#v: %v", cut, err)
+		}
+		got, unpackErr := UnpackFrame(int64(len(frame)), []nandpageprogramcuts.PageState{outcome.State})
+		if cut.Kind == nandpageprogramcuts.BeforeAccept {
+			if got != nil || unpackErr != ErrUncommittedFragment {
+				t.Fatalf("before-accept = %x, %v", got, unpackErr)
+			}
+		} else if unpackErr != nil || !bytes.Equal(got, frame) {
+			t.Fatalf("durable cut %#v = %x, %v", cut, got, unpackErr)
+		}
+	}
+}
+
 func TestEveryNANDProgramCutOnEachFragment(t *testing.T) {
 	goldens := readCheckpointGoldens(t)
 	frame, _ := hex.DecodeString(goldenByName(t, goldens, "full-64-owner-frame").FrameHex)
@@ -325,6 +495,49 @@ func FuzzPackUnpack(f *testing.F) {
 	})
 }
 
+func FuzzPackFrame(f *testing.F) {
+	for _, width := range []int{16, 17, 51, 52, 53, 67, 68, 69, ftlmetadatacheckpointrecord.MaxFrameSize} {
+		frame := make([]byte, width)
+		for i := range frame {
+			frame[i] = byte(i*23 + width)
+		}
+		f.Add(frame)
+	}
+	f.Add([]byte("FTLC\x02\x01\x01\x02"))
+	f.Fuzz(func(t *testing.T, frame []byte) {
+		minimum := ftlmetadatacheckpointrecord.HeaderSize + ftlmetadatacheckpointrecord.ChecksumSize
+		if len(frame) < minimum || len(frame) > ftlmetadatacheckpointrecord.MaxFrameSize {
+			pages, err := PackFrame(frame)
+			if pages != nil || err != ErrFrameWidth {
+				t.Fatalf("PackFrame invalid width %d = %d pages, %v", len(frame), len(pages), err)
+			}
+			return
+		}
+		original := append([]byte(nil), frame...)
+		pages, err := PackFrame(frame)
+		if err != nil || !reflect.DeepEqual(pages, independentPack(len(frame), original)) {
+			t.Fatalf("PackFrame width %d differs from independent slicer: %v", len(frame), err)
+		}
+		for i := range frame {
+			frame[i] ^= 0xff
+		}
+		for index := range pages {
+			start := index * PayloadSize
+			end := start + PayloadSize
+			if end > len(original) {
+				end = len(original)
+			}
+			if !bytes.Equal(pages[index][:end-start], original[start:end]) {
+				t.Fatalf("PackFrame output detached from input at page %d", index)
+			}
+		}
+		pages[0][0] ^= 0xff
+		if frame[0] != original[0]^0xff {
+			t.Fatal("mutating output changed the caller input")
+		}
+	})
+}
+
 func FuzzUnpackFrame(f *testing.F) {
 	f.Add(make([]byte, ftlmetadatacheckpointrecord.HeaderSize+ftlmetadatacheckpointrecord.ChecksumSize))
 	f.Add(make([]byte, ftlmetadatacheckpointrecord.MaxFrameSize))
@@ -461,6 +674,23 @@ func committedPages(pages [][SlotSize]byte) []nandpageprogramcuts.PageState {
 	result := make([]nandpageprogramcuts.PageState, len(pages))
 	for i, p := range pages {
 		result[i] = nandpageprogramcuts.PageState{Bytes: append([]byte(nil), p[:]...), Programmed: true}
+	}
+	return result
+}
+func independentPack(width int, frame []byte) [][SlotSize]byte {
+	count := (width + PayloadSize - 1) / PayloadSize
+	result := make([][SlotSize]byte, count)
+	for index := range result {
+		for offset := 0; offset < PayloadSize; offset++ {
+			result[index][offset] = 0xff
+		}
+		start := index * PayloadSize
+		end := start + PayloadSize
+		if end > width {
+			end = width
+		}
+		copy(result[index][:], frame[start:end])
+		result[index][PayloadSize] = 0
 	}
 	return result
 }

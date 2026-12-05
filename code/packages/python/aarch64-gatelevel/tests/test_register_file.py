@@ -9,7 +9,9 @@ Covers:
   - get_gprs_tuple() snapshot
 """
 
-import pytest
+from coding_adventures_test_bootstrap import Suite, run_main
+from conftest import register_module_tests
+
 from aarch64_gatelevel.register_file import RegisterFile
 
 
@@ -96,7 +98,7 @@ def test_sp_independent_from_xzr():
 
 
 def test_write_bits_64():
-    from aarch64_gatelevel.bits import int_to_bits, bits_to_int
+    from aarch64_gatelevel.bits import int_to_bits
     rf = RegisterFile()
     bits = int_to_bits(0xABCDEF, 64)
     rf.write(5, bits, sf=1)
@@ -104,7 +106,7 @@ def test_write_bits_64():
 
 
 def test_write_bits_32_zero_extends():
-    from aarch64_gatelevel.bits import int_to_bits, bits_to_int
+    from aarch64_gatelevel.bits import int_to_bits
     rf = RegisterFile()
     bits32 = int_to_bits(0xDEADBEEF, 32)
     rf.write(3, bits32, sf=0)
@@ -113,7 +115,7 @@ def test_write_bits_32_zero_extends():
 
 
 def test_read_bits_64():
-    from aarch64_gatelevel.bits import int_to_bits, bits_to_int
+    from aarch64_gatelevel.bits import bits_to_int
     rf = RegisterFile()
     rf.write_int(2, 0x1234, sf=1)
     bits = rf.read_bits(2, sf=1)
@@ -122,7 +124,7 @@ def test_read_bits_64():
 
 
 def test_read_bits_32():
-    from aarch64_gatelevel.bits import int_to_bits, bits_to_int
+    from aarch64_gatelevel.bits import bits_to_int
     rf = RegisterFile()
     rf.write_int(2, 0xFFFFFFFF_12345678, sf=1)
     bits = rf.read_bits(2, sf=0)
@@ -161,10 +163,21 @@ def test_all_registers_independent():
 
 
 def test_sp_write_bits():
-    from aarch64_gatelevel.bits import int_to_bits, bits_to_int
+    from aarch64_gatelevel.bits import bits_to_int, int_to_bits
     rf = RegisterFile()
     bits = int_to_bits(0xABCD, 64)
     rf.write_sp(bits)
     assert rf.read_sp() == 0xABCD
     sp_bits = rf.read_sp_bits()
     assert bits_to_int(sp_bits) == 0xABCD
+
+
+def register_tests(suite: Suite, prefix: str = "register_file") -> None:
+    """Register all register-file tests on ``suite``."""
+    register_module_tests(suite, prefix, globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

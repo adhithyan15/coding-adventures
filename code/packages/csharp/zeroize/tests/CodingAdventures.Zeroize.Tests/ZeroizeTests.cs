@@ -1,51 +1,96 @@
+using System.Text;
+using CodingAdventures.TestBootstrap.L0;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
 using ZeroizeAlgorithm = CodingAdventures.Zeroize.Zeroize;
 
 namespace CodingAdventures.Zeroize.Tests;
 
-public sealed class ZeroizeTests
+/// <summary>
+/// Standalone Level 0 TAP v14 test runner for <see cref="ZeroizeAlgorithm"/> and <see cref="ZeroizingBuffer"/>.
+/// Exercises byte, char, and generic array clearing, idempotent disposal, and null validation
+/// without external test framework dependencies.
+/// </summary>
+public static class ZeroizeTests
 {
-    [Fact]
-    public void ZeroizeBytesClearsBuffer()
+    public static int Main(string[] args)
     {
-        var secret = new byte[] { 1, 2, 3, 4 };
+        try
+        {
+            Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        }
+        catch (IOException)
+        {
+            // RunMain reports unusable standard output cleanly.
+        }
 
-        ZeroizeAlgorithm.ZeroizeBytes(secret);
-
-        Assert.All(secret, value => Assert.Equal(0, value));
+        return RunMain.Run(BuildSuite(), args);
     }
 
-    [Fact]
-    public void ZeroizeCharsAndArraysClearBuffers()
+    public static Suite BuildSuite()
     {
-        var chars = "secret".ToCharArray();
-        var numbers = new[] { 1, 2, 3 };
+        Suite suite = new();
 
-        ZeroizeAlgorithm.ZeroizeChars(chars);
-        ZeroizeAlgorithm.ZeroizeArray(numbers);
+        suite.Add("zeroize/zeroize-bytes-clears-buffer", _ =>
+        {
+            var secret = new byte[] { 1, 2, 3, 4 };
 
-        Assert.All(chars, value => Assert.Equal('\0', value));
-        Assert.All(numbers, value => Assert.Equal(0, value));
-    }
+            ZeroizeAlgorithm.ZeroizeBytes(secret);
 
-    [Fact]
-    public void DisposableBufferZeroizesOnDisposeAndIsIdempotent()
-    {
-        var secret = new byte[] { 9, 8, 7 };
-        var wrapper = new ZeroizingBuffer(secret);
+            foreach (var value in secret)
+            {
+                Expect(value).ToBe((byte)0);
+            }
 
-        wrapper.Dispose();
-        wrapper.Dispose();
+            return Verdict.Pass;
+        });
 
-        Assert.Same(secret, wrapper.Buffer);
-        Assert.All(secret, value => Assert.Equal(0, value));
-    }
+        suite.Add("zeroize/zeroize-chars-and-arrays-clear-buffers", _ =>
+        {
+            var chars = "secret".ToCharArray();
+            var numbers = new[] { 1, 2, 3 };
 
-    [Fact]
-    public void ValidationRejectsNull()
-    {
-        Assert.Throws<ArgumentNullException>(() => ZeroizeAlgorithm.ZeroizeBytes(null!));
-        Assert.Throws<ArgumentNullException>(() => ZeroizeAlgorithm.ZeroizeChars(null!));
-        Assert.Throws<ArgumentNullException>(() => ZeroizeAlgorithm.ZeroizeArray<int>(null!));
-        Assert.Throws<ArgumentNullException>(() => new ZeroizingBuffer(null!));
+            ZeroizeAlgorithm.ZeroizeChars(chars);
+            ZeroizeAlgorithm.ZeroizeArray(numbers);
+
+            foreach (var value in chars)
+            {
+                Expect(value).ToBe('\0');
+            }
+
+            foreach (var value in numbers)
+            {
+                Expect(value).ToBe(0);
+            }
+
+            return Verdict.Pass;
+        });
+
+        suite.Add("zeroize/disposable-buffer-zeroizes-on-dispose-and-is-idempotent", _ =>
+        {
+            var secret = new byte[] { 9, 8, 7 };
+            var wrapper = new ZeroizingBuffer(secret);
+
+            wrapper.Dispose();
+            wrapper.Dispose();
+
+            Expect(ReferenceEquals(secret, wrapper.Buffer)).ToBeTrue();
+            foreach (var value in secret)
+            {
+                Expect(value).ToBe((byte)0);
+            }
+
+            return Verdict.Pass;
+        });
+
+        suite.Add("zeroize/validation-rejects-null", _ =>
+        {
+            Expect(() => ZeroizeAlgorithm.ZeroizeBytes(null!)).ToThrow<ArgumentNullException>();
+            Expect(() => ZeroizeAlgorithm.ZeroizeChars(null!)).ToThrow<ArgumentNullException>();
+            Expect(() => ZeroizeAlgorithm.ZeroizeArray<int>(null!)).ToThrow<ArgumentNullException>();
+            Expect(() => new ZeroizingBuffer(null!)).ToThrow<ArgumentNullException>();
+            return Verdict.Pass;
+        });
+
+        return suite;
     }
 }

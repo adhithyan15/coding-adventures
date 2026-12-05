@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-import pytest
+from _harness import register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 from symbolic_ir import IRApply, IRInteger, IRRational, IRSymbol
 
 from cas_trig import trig_reduce
@@ -159,3 +160,14 @@ def test_non_trig_passes_through() -> None:
     # y^2 has no trig, passes through unchanged
     assert isinstance(result, IRApply)
     assert result.head.name == "Pow"
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all trig_reduce tests into ``suite``."""
+    register_module_tests(suite, "trig_reduce", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

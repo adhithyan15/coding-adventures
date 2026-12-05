@@ -2,7 +2,7 @@
  * forme-errors — code table tests
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { ERROR_CODES } from "../src/index.js";
 import type { KernelErrorCode } from "../src/index.js";
 

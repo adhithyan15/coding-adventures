@@ -30,7 +30,7 @@ from __future__ import annotations
 
 import math
 
-import pytest
+from _harness import fixture
 from symbolic_ir import (
     ADD,
     COS,
@@ -56,7 +56,7 @@ from symbolic_vm import VM, SymbolicBackend
 X = IRSymbol("x")
 
 
-@pytest.fixture
+@fixture
 def vm() -> VM:
     return VM(SymbolicBackend())
 

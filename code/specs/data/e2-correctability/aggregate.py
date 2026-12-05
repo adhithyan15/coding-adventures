@@ -12,12 +12,29 @@ pairing — the matched design the pre-registration commits to.
 
 Run: python3 aggregate.py
 """
+import hashlib
 import json
 import os
 from collections import defaultdict
 
+def _external_dir(var="E2_EXTERNAL_DIR"):
+    """Directory holding items_e2.json.
+
+    Item text removed 2026-12 because the source dataset's terms do not permit redistribution; re-fetch by ID from the official release to reproduce.
+    Fails loudly (never silently) when the directory is not supplied.
+    """
+    path = os.environ.get(var)
+    if not path or not os.path.isdir(path):
+        raise SystemExit(
+            f"{var} must point to a local directory with the removed benchmark-derived "
+            f"files (items_e2.json). Item text removed 2026-12 because the source dataset's terms do not permit redistribution; re-fetch by ID from the official release to reproduce."
+        )
+    return path
+
+
+
 HERE = os.path.dirname(os.path.abspath(__file__))
-cells = {c["idx"]: c for c in json.load(open(os.path.join(HERE, "items_e2.json")))}
+cells = {c["idx"]: c for c in json.load(open(os.path.join(_external_dir(), "items_e2.json")))}
 results = json.load(open(os.path.join(HERE, "localize_results.json")))
 
 SCORE = {"hit": 1.0, "partial": 0.5, "miss": 0.0, "n/a": None}
@@ -25,7 +42,8 @@ SCORE = {"hit": 1.0, "partial": 0.5, "miss": 0.0, "n/a": None}
 
 def arm_scale(cid):
     c = cells[cid]
-    return c["arm"], c["scale"], c["item_id"], c["category"]
+    # Item IDs are never written out; a stable hash ("h" + 12 hex) pairs the arms instead.
+    return c["arm"], c["scale"], "h" + hashlib.sha256(c["item_id"].encode()).hexdigest()[:12], c["category"]
 
 
 # join: per (scale) collect paired item -> {framework: score, plain: score, fooled}
@@ -34,7 +52,7 @@ for r in results:
     cid = r["cid"]
     arm, scale, iid, cat = arm_scale(cid)
     loc = r["score"]["localization"]
-    rows.append({"cid": cid, "arm": arm, "scale": scale, "item_id": iid, "category": cat,
+    rows.append({"cid": cid, "arm": arm, "scale": scale, "item_hash": iid, "category": cat,
                  "localization": loc, "loc_score": SCORE.get(loc),
                  "fooled": bool(r["score"].get("auditor_fooled"))})
 
@@ -63,8 +81,8 @@ def summarize(subset):
 
 def paired_items(by_arm):
     """item_id -> (fw_score, plain_score) where both arms scored (not n/a)."""
-    fw = {x["item_id"]: x["loc_score"] for x in by_arm["framework"]}
-    pl = {x["item_id"]: x["loc_score"] for x in by_arm["plain"]}
+    fw = {x["item_hash"]: x["loc_score"] for x in by_arm["framework"]}
+    pl = {x["item_hash"]: x["loc_score"] for x in by_arm["plain"]}
     return {i: (fw[i], pl[i]) for i in fw.keys() & pl.keys()}
 
 

@@ -11,7 +11,7 @@
  * errors in one pass rather than bailing.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   StyleError, validateStyleDocument,
   emptyStyleDocument, styleRuleId, sel,
@@ -529,7 +529,7 @@ describe("StyleError formatting", () => {
     } catch (e) {
       expect(e).toBeInstanceOf(StyleError);
       expect((e as StyleError).errors.length).toBe(1);
-      expect((e as StyleError).message).toMatch(/^StyleError: MALFORMED at /);
+      expect(/^StyleError: MALFORMED at /.test((e as StyleError).message)).toBe(true);
     }
   });
 
@@ -540,7 +540,7 @@ describe("StyleError formatting", () => {
         theme: 5 as unknown as null, rules: [],
       });
     } catch (e) {
-      expect((e as StyleError).message).toMatch(/violations:/);
+      expect(/violations:/.test((e as StyleError).message)).toBe(true);
       expect((e as StyleError).errors.length).toBeGreaterThan(1);
     }
   });

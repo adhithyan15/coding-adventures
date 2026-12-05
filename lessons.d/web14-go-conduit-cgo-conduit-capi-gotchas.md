@@ -1,3 +1,7 @@
+---
+category: Native extensions & FFI
+---
+
 # WEB14 Go Conduit — cgo + conduit-capi gotchas
 
 **conduit.Application.GetSetting is invalid after Bind().** `conduit_server_bind`

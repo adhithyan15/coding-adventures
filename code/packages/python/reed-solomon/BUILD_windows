@@ -1,4 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ..\gf256 --quiet
-uv pip install -e .[dev] --quiet
-uv run --no-project python -m pytest tests\ -v
+REM # build-tool: deps=python/test-bootstrap,python/gf256
+set PYTHONPATH=src;..\test-bootstrap\src;..\gf256\src&& python tests\test_reed_solomon.py

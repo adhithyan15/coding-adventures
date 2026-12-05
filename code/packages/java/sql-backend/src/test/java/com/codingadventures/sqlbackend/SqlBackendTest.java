@@ -1,193 +1,218 @@
 package com.codingadventures.sqlbackend;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import com.codingadventures.sqlbackend.SqlBackend.ColumnDef;
 import com.codingadventures.sqlbackend.SqlBackend.InMemoryBackend;
 import com.codingadventures.sqlbackend.SqlBackend.IndexDef;
 import com.codingadventures.sqlbackend.SqlBackend.Row;
 import com.codingadventures.sqlbackend.SqlBackend.TriggerDef;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+import com.codingadventures.testbootstrap.l0.Verdict;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import org.junit.jupiter.api.Test;
 
-class SqlBackendTest {
-    @Test
-    void classifiesSqlValues() {
-        assertEquals("NULL", SqlBackend.SqlValues.typeName(null));
-        assertEquals("BOOLEAN", SqlBackend.SqlValues.typeName(true));
-        assertEquals("INTEGER", SqlBackend.SqlValues.typeName(42));
-        assertEquals("REAL", SqlBackend.SqlValues.typeName(1.5));
-        assertEquals("TEXT", SqlBackend.SqlValues.typeName("hello"));
-        assertEquals("BLOB", SqlBackend.SqlValues.typeName(new byte[] {1, 2}));
-        assertFalse(SqlBackend.SqlValues.isSqlValue(new Object()));
-        assertThrows(IllegalArgumentException.class, () -> SqlBackend.SqlValues.typeName(new Object()));
+import static com.codingadventures.testbootstrap.l0.Expect.expect;
+import static com.codingadventures.testbootstrap.l0.Expect.expectThrown;
+
+public final class SqlBackendTest {
+
+    private SqlBackendTest() {}
+
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        register(suite);
+        System.exit(L0Runner.runMain(suite, args));
     }
 
-    @Test
-    void iteratorsReturnCopiesAndCursorsTrackRows() {
-        var source = new Row(Map.of("id", 1, "name", "Alice"));
-        var iterator = new SqlBackend.ListRowIterator(List.of(source));
-        var row = iterator.next();
-        row.put("name", "mutated");
-        assertEquals("Alice", source.get("name"));
-        assertNull(iterator.next());
+    static void register(Suite suite) {
+        suite.add("sql_backend/classifies_sql_values", ctx -> {
+            expect(SqlBackend.SqlValues.typeName(null)).toBe("NULL");
+            expect(SqlBackend.SqlValues.typeName(true)).toBe("BOOLEAN");
+            expect(SqlBackend.SqlValues.typeName(42)).toBe("INTEGER");
+            expect(SqlBackend.SqlValues.typeName(1.5)).toBe("REAL");
+            expect(SqlBackend.SqlValues.typeName("hello")).toBe("TEXT");
+            expect(SqlBackend.SqlValues.typeName(new byte[] {1, 2})).toBe("BLOB");
+            expect(SqlBackend.SqlValues.isSqlValue(new Object())).toBeFalse();
+            expectThrown(() -> SqlBackend.SqlValues.typeName(new Object()))
+                .toThrow(IllegalArgumentException.class);
+            return Verdict.PASS;
+        });
 
-        var backend = users();
-        var cursor = backend.openCursor("users");
-        assertNull(cursor.currentRow());
-        assertEquals(1, cursor.next().get("id"));
-        assertEquals(1, cursor.currentRow().get("id"));
-        cursor.close();
-        assertNull(cursor.next());
-    }
+        suite.add("sql_backend/iterators_return_copies_and_cursors_track_rows", ctx -> {
+            var source = new Row(Map.of("id", 1, "name", "Alice"));
+            var iterator = new SqlBackend.ListRowIterator(List.of(source));
+            var row = iterator.next();
+            row.put("name", "mutated");
+            expect(source.get("name")).toBe("Alice");
+            expect(iterator.next()).toBeNull();
 
-    @Test
-    void exposesSchemaAndSchemaProvider() {
-        var backend = users();
-        assertTrue(backend.tables().contains("users"));
-        assertEquals("name", backend.columns("users").get(1).name());
+            var backend = users();
+            var cursor = backend.openCursor("users");
+            expect(cursor.currentRow()).toBeNull();
+            expect(cursor.next().get("id")).toBe(1);
+            expect(cursor.currentRow().get("id")).toBe(1);
+            cursor.close();
+            expect(cursor.next()).toBeNull();
+            return Verdict.PASS;
+        });
 
-        var schema = SqlBackend.asSchemaProvider(backend);
-        assertEquals(List.of("id", "name", "age", "email"), schema.columns("users"));
-        assertThrows(SqlBackend.TableNotFound.class, () -> schema.columns("missing"));
-    }
+        suite.add("sql_backend/exposes_schema_and_schema_provider", ctx -> {
+            var backend = users();
+            expect(backend.tables()).toContain("users");
+            expect(backend.columns("users").get(1).name()).toBe("name");
 
-    @Test
-    void scansRowsInInsertionOrder() {
-        var rows = collect(users().scan("users"));
-        assertArrayEquals(new Object[] {1, 2, 3}, rows.stream().map(row -> row.get("id")).toArray());
-    }
+            var schema = SqlBackend.asSchemaProvider(backend);
+            expect(schema.columns("users")).toEqual(List.of("id", "name", "age", "email"));
+            expectThrown(() -> schema.columns("missing")).toThrow(SqlBackend.TableNotFound.class);
+            return Verdict.PASS;
+        });
 
-    @Test
-    void insertAppliesDefaultsAndValidatesRows() {
-        var backend = new InMemoryBackend();
-        backend.createTable("items", List.of(
-            new ColumnDef("id", "INTEGER", false, true, false),
-            ColumnDef.withDefault("status", "TEXT", "active")
-        ), false);
+        suite.add("sql_backend/scans_rows_in_insertion_order", ctx -> {
+            var rows = collect(users().scan("users"));
+            expect(rows.stream().map(row -> row.get("id")).toList()).toEqual(List.of(1, 2, 3));
+            return Verdict.PASS;
+        });
 
-        backend.insert("items", row("id", 1));
-        assertThrows(SqlBackend.ColumnNotFound.class, () -> backend.insert("items", row("id", 2, "ghost", "x")));
-        assertEquals("active", collect(backend.scan("items")).get(0).get("status"));
-    }
+        suite.add("sql_backend/insert_applies_defaults_and_validates_rows", ctx -> {
+            var backend = new InMemoryBackend();
+            backend.createTable("items", List.of(
+                new ColumnDef("id", "INTEGER", false, true, false),
+                ColumnDef.withDefault("status", "TEXT", "active")
+            ), false);
 
-    @Test
-    void constraintsRejectPrimaryKeyNotNullAndUniqueViolations() {
-        var backend = users();
-        assertThrows(SqlBackend.ConstraintViolation.class, () ->
-            backend.insert("users", row("id", 1, "name", "Dup", "age", 9, "email", "dup@example.com")));
-        assertThrows(SqlBackend.ConstraintViolation.class, () ->
-            backend.insert("users", row("id", 4, "name", null, "age", 9, "email", "dup@example.com")));
-        assertThrows(SqlBackend.ConstraintViolation.class, () ->
-            backend.insert("users", row("id", 4, "name", "Dup", "age", 9, "email", "alice@example.com")));
-    }
+            backend.insert("items", row("id", 1));
+            expectThrown(() -> backend.insert("items", row("id", 2, "ghost", "x")))
+                .toThrow(SqlBackend.ColumnNotFound.class);
+            expect(collect(backend.scan("items")).get(0).get("status")).toBe("active");
+            return Verdict.PASS;
+        });
 
-    @Test
-    void uniqueAllowsMultipleNullValues() {
-        var backend = new InMemoryBackend();
-        backend.createTable("users", List.of(
-            new ColumnDef("id", "INTEGER", false, true, false),
-            new ColumnDef("email", "TEXT", false, false, true)
-        ), false);
+        suite.add("sql_backend/constraints_reject_primary_key_not_null_and_unique_violations", ctx -> {
+            var backend = users();
+            expectThrown(() ->
+                backend.insert("users", row("id", 1, "name", "Dup", "age", 9, "email", "dup@example.com")))
+                .toThrow(SqlBackend.ConstraintViolation.class);
+            expectThrown(() ->
+                backend.insert("users", row("id", 4, "name", null, "age", 9, "email", "dup@example.com")))
+                .toThrow(SqlBackend.ConstraintViolation.class);
+            expectThrown(() ->
+                backend.insert("users", row("id", 4, "name", "Dup", "age", 9, "email", "alice@example.com")))
+                .toThrow(SqlBackend.ConstraintViolation.class);
+            return Verdict.PASS;
+        });
 
-        backend.insert("users", row("id", 1, "email", null));
-        backend.insert("users", row("id", 2, "email", null));
-        assertEquals(2, collect(backend.scan("users")).size());
-    }
+        suite.add("sql_backend/unique_allows_multiple_null_values", ctx -> {
+            var backend = new InMemoryBackend();
+            backend.createTable("users", List.of(
+                new ColumnDef("id", "INTEGER", false, true, false),
+                new ColumnDef("email", "TEXT", false, false, true)
+            ), false);
 
-    @Test
-    void positionedUpdateAndDeleteUseCursor() {
-        var backend = users();
-        var cursor = backend.openCursor("users");
-        assertEquals(1, cursor.next().get("id"));
+            backend.insert("users", row("id", 1, "email", null));
+            backend.insert("users", row("id", 2, "email", null));
+            expect(collect(backend.scan("users")).size()).toBe(2);
+            return Verdict.PASS;
+        });
 
-        backend.update("users", cursor, Map.<String, Object>of("name", "ALICE"));
-        assertEquals("ALICE", backend.openCursor("users").next().get("name"));
+        suite.add("sql_backend/positioned_update_and_delete_use_cursor", ctx -> {
+            var backend = users();
+            var cursor = backend.openCursor("users");
+            expect(cursor.next().get("id")).toBe(1);
 
-        backend.delete("users", cursor);
-        assertEquals(2, backend.openCursor("users").next().get("id"));
-        assertThrows(SqlBackend.Unsupported.class, () -> backend.update("users", cursor, Map.<String, Object>of("name", "x")));
-    }
+            backend.update("users", cursor, Map.<String, Object>of("name", "ALICE"));
+            expect(backend.openCursor("users").next().get("name")).toBe("ALICE");
 
-    @Test
-    void ddlCreatesDropsAndAddsColumns() {
-        var backend = new InMemoryBackend();
-        backend.createTable("t", List.of(new ColumnDef("id", "INTEGER")), false);
-        backend.createTable("t", List.of(), true);
-        assertThrows(SqlBackend.TableAlreadyExists.class, () -> backend.createTable("t", List.of(), false));
+            backend.delete("users", cursor);
+            expect(backend.openCursor("users").next().get("id")).toBe(2);
+            expectThrown(() -> backend.update("users", cursor, Map.<String, Object>of("name", "x")))
+                .toThrow(SqlBackend.Unsupported.class);
+            return Verdict.PASS;
+        });
 
-        backend.addColumn("t", ColumnDef.withDefault("status", "TEXT", "new"));
-        backend.insert("t", row("id", 1));
-        assertEquals("new", collect(backend.scan("t")).get(0).get("status"));
-        assertThrows(SqlBackend.ColumnAlreadyExists.class, () -> backend.addColumn("t", new ColumnDef("status", "TEXT")));
-        assertThrows(SqlBackend.ConstraintViolation.class, () -> backend.addColumn("t", new ColumnDef("required", "TEXT", true, false, false)));
+        suite.add("sql_backend/ddl_creates_drops_and_adds_columns", ctx -> {
+            var backend = new InMemoryBackend();
+            backend.createTable("t", List.of(new ColumnDef("id", "INTEGER")), false);
+            backend.createTable("t", List.of(), true);
+            expectThrown(() -> backend.createTable("t", List.of(), false))
+                .toThrow(SqlBackend.TableAlreadyExists.class);
 
-        backend.dropTable("t", false);
-        backend.dropTable("t", true);
-        assertThrows(SqlBackend.TableNotFound.class, () -> backend.dropTable("t", false));
-    }
+            backend.addColumn("t", ColumnDef.withDefault("status", "TEXT", "new"));
+            backend.insert("t", row("id", 1));
+            expect(collect(backend.scan("t")).get(0).get("status")).toBe("new");
+            expectThrown(() -> backend.addColumn("t", new ColumnDef("status", "TEXT")))
+                .toThrow(SqlBackend.ColumnAlreadyExists.class);
+            expectThrown(() -> backend.addColumn("t", new ColumnDef("required", "TEXT", true, false, false)))
+                .toThrow(SqlBackend.ConstraintViolation.class);
 
-    @Test
-    void transactionsCommitRollbackAndRejectStaleHandles() {
-        var backend = users();
-        var handle = backend.beginTransaction();
-        backend.insert("users", row("id", 4, "name", "Dave", "age", 41, "email", "dave@example.com"));
-        backend.rollback(handle);
-        assertFalse(collect(backend.scan("users")).stream().anyMatch(row -> row.get("id").equals(4)));
+            backend.dropTable("t", false);
+            backend.dropTable("t", true);
+            expectThrown(() -> backend.dropTable("t", false))
+                .toThrow(SqlBackend.TableNotFound.class);
+            return Verdict.PASS;
+        });
 
-        var committed = backend.beginTransaction();
-        backend.insert("users", row("id", 4, "name", "Dave", "age", 41, "email", "dave@example.com"));
-        backend.commit(committed);
-        assertTrue(collect(backend.scan("users")).stream().anyMatch(row -> row.get("id").equals(4)));
+        suite.add("sql_backend/transactions_commit_rollback_and_reject_stale_handles", ctx -> {
+            var backend = users();
+            var handle = backend.beginTransaction();
+            backend.insert("users", row("id", 4, "name", "Dave", "age", 41, "email", "dave@example.com"));
+            backend.rollback(handle);
+            expect(collect(backend.scan("users")).stream().anyMatch(row -> row.get("id").equals(4))).toBeFalse();
 
-        var active = backend.beginTransaction();
-        assertEquals(active, backend.currentTransaction().orElseThrow());
-        assertThrows(SqlBackend.Unsupported.class, backend::beginTransaction);
-        backend.commit(active);
-        assertThrows(SqlBackend.Unsupported.class, () -> backend.commit(active));
-    }
+            var committed = backend.beginTransaction();
+            backend.insert("users", row("id", 4, "name", "Dave", "age", 41, "email", "dave@example.com"));
+            backend.commit(committed);
+            expect(collect(backend.scan("users")).stream().anyMatch(row -> row.get("id").equals(4))).toBeTrue();
 
-    @Test
-    void indexesListScanAndDrop() {
-        var backend = users();
-        backend.createIndex(new IndexDef("idx_age", "users", List.of("age")));
+            var active = backend.beginTransaction();
+            expect(backend.currentTransaction().orElseThrow()).toBe(active);
+            expectThrown(backend::beginTransaction).toThrow(SqlBackend.Unsupported.class);
+            backend.commit(active);
+            expectThrown(() -> backend.commit(active)).toThrow(SqlBackend.Unsupported.class);
+            return Verdict.PASS;
+        });
 
-        assertEquals("idx_age", backend.listIndexes("users").get(0).name());
-        var rowids = new ArrayList<Integer>();
-        backend.scanIndex("idx_age", List.<Object>of(25), List.<Object>of(30), true, true).forEach(rowids::add);
-        assertEquals(List.of(1, 0), rowids);
-        assertArrayEquals(new Object[] {2, 1}, collect(backend.scanByRowids("users", rowids)).stream().map(row -> row.get("id")).toArray());
+        suite.add("sql_backend/indexes_list_scan_and_drop", ctx -> {
+            var backend = users();
+            backend.createIndex(new IndexDef("idx_age", "users", List.of("age")));
 
-        backend.dropIndex("idx_age", false);
-        assertEquals(0, backend.listIndexes(null).size());
-        assertThrows(SqlBackend.IndexNotFound.class, () -> backend.dropIndex("idx_age", false));
-        backend.dropIndex("idx_age", true);
-    }
+            expect(backend.listIndexes("users").get(0).name()).toBe("idx_age");
+            var rowids = new ArrayList<Integer>();
+            backend.scanIndex("idx_age", List.<Object>of(25), List.<Object>of(30), true, true).forEach(rowids::add);
+            expect(rowids).toEqual(List.of(1, 0));
+            expect(collect(backend.scanByRowids("users", rowids)).stream().map(row -> row.get("id")).toList())
+                .toEqual(List.of(2, 1));
 
-    @Test
-    void indexCreationValidatesInputs() {
-        var backend = users();
-        backend.createIndex(new IndexDef("idx_email", "users", List.of("email"), true, false));
+            backend.dropIndex("idx_age", false);
+            expect(backend.listIndexes(null).size()).toBe(0);
+            expectThrown(() -> backend.dropIndex("idx_age", false)).toThrow(SqlBackend.IndexNotFound.class);
+            backend.dropIndex("idx_age", true);
+            return Verdict.PASS;
+        });
 
-        assertThrows(SqlBackend.IndexAlreadyExists.class, () -> backend.createIndex(new IndexDef("idx_email", "users", List.of("email"))));
-        assertThrows(SqlBackend.TableNotFound.class, () -> backend.createIndex(new IndexDef("idx_missing", "missing", List.of("id"))));
-        assertThrows(SqlBackend.ColumnNotFound.class, () -> backend.createIndex(new IndexDef("idx_bad", "users", List.of("missing"))));
-        assertThrows(SqlBackend.IndexNotFound.class, () -> backend.scanIndex("missing", null, null, true, true).iterator().hasNext());
-    }
+        suite.add("sql_backend/index_creation_validates_inputs", ctx -> {
+            var backend = users();
+            backend.createIndex(new IndexDef("idx_email", "users", List.of("email"), true, false));
 
-    @Test
-    void optionalSavepointsAndTriggersDefaultCleanly() {
-        var backend = users();
-        assertThrows(SqlBackend.Unsupported.class, () -> backend.createSavepoint("s1"));
-        assertThrows(SqlBackend.Unsupported.class, () -> backend.createTrigger(new TriggerDef("tr", "users", "AFTER", "INSERT", "SELECT 1")));
-        assertEquals(0, backend.listTriggers("users").size());
+            expectThrown(() -> backend.createIndex(new IndexDef("idx_email", "users", List.of("email"))))
+                .toThrow(SqlBackend.IndexAlreadyExists.class);
+            expectThrown(() -> backend.createIndex(new IndexDef("idx_missing", "missing", List.of("id"))))
+                .toThrow(SqlBackend.TableNotFound.class);
+            expectThrown(() -> backend.createIndex(new IndexDef("idx_bad", "users", List.of("missing"))))
+                .toThrow(SqlBackend.ColumnNotFound.class);
+            expectThrown(() -> backend.scanIndex("missing", null, null, true, true).iterator().hasNext())
+                .toThrow(SqlBackend.IndexNotFound.class);
+            return Verdict.PASS;
+        });
+
+        suite.add("sql_backend/optional_savepoints_and_triggers_default_cleanly", ctx -> {
+            var backend = users();
+            expectThrown(() -> backend.createSavepoint("s1")).toThrow(SqlBackend.Unsupported.class);
+            expectThrown(() -> backend.createTrigger(new TriggerDef("tr", "users", "AFTER", "INSERT", "SELECT 1")))
+                .toThrow(SqlBackend.Unsupported.class);
+            expect(backend.listTriggers("users").size()).toBe(0);
+            return Verdict.PASS;
+        });
     }
 
     private static InMemoryBackend users() {

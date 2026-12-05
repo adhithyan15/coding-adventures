@@ -73,7 +73,7 @@
  */
 
 import {
-  PixelContainer,
+  type PixelContainer,
   createPixelContainer,
   pixelAt,
   setPixel,

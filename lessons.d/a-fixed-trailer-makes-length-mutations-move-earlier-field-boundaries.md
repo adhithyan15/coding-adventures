@@ -1,3 +1,7 @@
+---
+category: Cryptography & security review
+---
+
 # A fixed trailer makes length mutations move earlier field boundaries
 
 A PKCS #1 v1.5 hostile test expected truncation to corrupt the padding. The

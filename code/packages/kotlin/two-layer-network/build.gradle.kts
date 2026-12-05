@@ -4,6 +4,14 @@ layout.buildDirectory = file("gradle-build")
 
 plugins {
     kotlin("jvm") version "2.1.20"
+    `java-library`
+}
+
+group = "com.codingadventures"
+version = "0.1.0"
+
+repositories {
+    mavenCentral()
 }
 
 java {
@@ -18,11 +26,19 @@ kotlin {
 }
 
 dependencies {
-    testImplementation(kotlin("test"))
-    testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testImplementation("com.codingadventures:test-bootstrap-kt:0.2.0")
+}
+
+val runTests = tasks.register<JavaExec>("runTests") {
+    description = "Runs the test-bootstrap L0 suite."
+    group = "verification"
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.codingadventures.twolayernetwork.TwoLayerNetworkTestKt")
+    outputs.upToDateWhen { false }
 }
 
 tasks.test {
-    useJUnitPlatform()
+    enabled = false
+    dependsOn(runTests)
 }

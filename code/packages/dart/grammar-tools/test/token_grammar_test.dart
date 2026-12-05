@@ -1,39 +1,51 @@
-import 'package:coding_adventures_grammar_tools/grammar_tools.dart';
-import 'package:test/test.dart';
+import 'dart:io';
 
-void main() {
-  group('parseTokenGrammar', () {
-    test('parses regex and literal token definitions', () {
+import 'package:coding_adventures_grammar_tools/grammar_tools.dart';
+import 'package:coding_adventures_test_bootstrap/test_bootstrap.dart';
+
+T _expectThrows<T extends Object>(void Function() body) {
+  try {
+    body();
+  } on T catch (err) {
+    return err;
+  }
+  throw BootstrapAssertionError('expected $T to be thrown');
+}
+
+Future<void> main(List<String> args) async {
+  String patternOf(String body) =>
+      parseTokenGrammar('X = /$body/').definitions.single.pattern;
+
+  final suite = Suite()
+    ..add('parse-token-grammar/regex-and-literal-definitions', (ctx) {
       final grammar = parseTokenGrammar('''NUMBER = /[0-9]+/
 PLUS = "+"
 ''');
 
-      expect(grammar.definitions.length, 2);
-      expect(
-        grammar.definitions.first,
-        const TokenDefinition(
-          name: 'NUMBER',
-          pattern: '[0-9]+',
-          isRegex: true,
-          lineNumber: 1,
-        ),
+      expect(grammar.definitions.length).toBe(2);
+      const expectedFirst = TokenDefinition(
+        name: 'NUMBER',
+        pattern: '[0-9]+',
+        isRegex: true,
+        lineNumber: 1,
       );
-      expect(grammar.definitions[1].isRegex, isFalse);
-      expect(grammar.definitions[1].pattern, '+');
-    });
-
-    test('literals end at the first quote, escapes blind', () {
+      expect(grammar.definitions.first == expectedFirst).toBeTruthy();
+      expect(grammar.definitions[1].isRegex).toBeFalsy();
+      expect(grammar.definitions[1].pattern).toBe('+');
+      return const Pass();
+    })
+    ..add('parse-token-grammar/literals-end-at-first-quote', (ctx) {
       // No lane unescapes literal bodies, so the closer is the first
       // `"` — `"\"` is the one-backslash pattern (apl.tokens SCAN),
       // exactly like the Rust (`rest.find('"')`) and Go
       // (`strings.Index`) parsers. Escape-skipping would reject it.
       final grammar = parseTokenGrammar(r'SCAN = "\"');
-      expect(grammar.definitions.length, 1);
-      expect(grammar.definitions.first.isRegex, isFalse);
-      expect(grammar.definitions.first.pattern, r'\');
-    });
-
-    test('parses keywords, reserved, skip, errors, and aliases', () {
+      expect(grammar.definitions.length).toBe(1);
+      expect(grammar.definitions.first.isRegex).toBeFalsy();
+      expect(grammar.definitions.first.pattern).toBe(r'\');
+      return const Pass();
+    })
+    ..add('parse-token-grammar/keywords-reserved-skip-errors-aliases', (ctx) {
       final grammar = parseTokenGrammar('''
 NAME = /[a-z]+/
 STRING_DQ = /"[^"]*"/ -> STRING
@@ -54,19 +66,19 @@ soft_keywords:
   match
 ''');
 
-      expect(grammar.mode, 'indentation');
-      expect(grammar.escapeMode, 'none');
-      expect(grammar.caseSensitive, isFalse);
-      expect(grammar.keywords, ['if']);
-      expect(grammar.reservedKeywords, ['class']);
-      expect(grammar.skipDefinitions.single.name, 'SPACE');
-      expect(grammar.errorDefinitions.single.name, 'BAD');
-      expect(grammar.contextKeywords, ['async']);
-      expect(grammar.softKeywords, ['match']);
-      expect(grammar.definitions[1].alias, 'STRING');
-    });
-
-    test('parses pattern groups', () {
+      expect(grammar.mode).toBe('indentation');
+      expect(grammar.escapeMode).toBe('none');
+      expect(grammar.caseSensitive).toBeFalsy();
+      expect(grammar.keywords).toEqual(['if']);
+      expect(grammar.reservedKeywords).toEqual(['class']);
+      expect(grammar.skipDefinitions.single.name).toBe('SPACE');
+      expect(grammar.errorDefinitions.single.name).toBe('BAD');
+      expect(grammar.contextKeywords).toEqual(['async']);
+      expect(grammar.softKeywords).toEqual(['match']);
+      expect(grammar.definitions[1].alias).toBe('STRING');
+      return const Pass();
+    })
+    ..add('parse-token-grammar/pattern-groups', (ctx) {
       final grammar = parseTokenGrammar('''
 TEXT = /[^<]+/
 group tag:
@@ -74,26 +86,18 @@ group tag:
   EQUALS = "="
 ''');
 
-      expect(grammar.groups.keys, ['tag']);
-      expect(grammar.groups['tag']!.definitions.length, 2);
-    });
-
-    test('reports malformed definitions with line numbers', () {
-      expect(
+      expect(grammar.groups.keys.toList()).toEqual(['tag']);
+      expect(grammar.groups['tag']!.definitions.length).toBe(2);
+      return const Pass();
+    })
+    ..add('parse-token-grammar/malformed-definitions-line-numbers', (ctx) {
+      final err = _expectThrows<TokenGrammarError>(
         () => parseTokenGrammar('NUMBER /[0-9]+/'),
-        throwsA(
-          isA<TokenGrammarError>().having(
-            (error) => error.lineNumber,
-            'lineNumber',
-            1,
-          ),
-        ),
       );
-    });
-  });
-
-  group('validateTokenGrammar', () {
-    test('detects duplicate names and invalid mode', () {
+      expect(err.lineNumber).toBe(1);
+      return const Pass();
+    })
+    ..add('validate-token-grammar/duplicate-names-and-invalid-mode', (ctx) {
       final grammar = parseTokenGrammar('''
 name = /[a-z]+/
 name = /[a-z0-9]+/
@@ -103,53 +107,45 @@ mode: weird
       final issues = validateTokenGrammar(grammar);
       expect(
         issues.any((issue) => issue.contains('Duplicate token name')),
-        isTrue,
-      );
+      ).toBeTruthy();
       expect(
         issues.any((issue) => issue.contains("Unknown lexer mode 'weird'")),
-        isTrue,
-      );
+      ).toBeTruthy();
       expect(
         issues.any(
           (issue) => issue.contains("Token name 'name' should be UPPER_CASE"),
         ),
-        isTrue,
-      );
-    });
-
-    test('includes aliases in token names', () {
+      ).toBeTruthy();
+      return const Pass();
+    })
+    ..add('validate-token-grammar/includes-aliases-in-token-names', (ctx) {
       final grammar = parseTokenGrammar('STRING_DQ = /"[^"]*"/ -> STRING');
-      expect(grammar.tokenNames(), containsAll(['STRING_DQ', 'STRING']));
-      expect(grammar.effectiveTokenNames(), {'STRING'});
-    });
-  });
-
-  group('transitions section', () {
-    test('parses start_mode directive', () {
+      final names = grammar.tokenNames();
+      expect(names).toContain('STRING_DQ');
+      expect(names).toContain('STRING');
+      final effective = grammar.effectiveTokenNames();
+      expect(effective.length == 1 && effective.contains('STRING')).toBeTruthy();
+      return const Pass();
+    })
+    ..add('transitions-section/parses-start-mode', (ctx) {
       final grammar = parseTokenGrammar('start_mode: div\nNAME = /[a-z]+/\n');
-      expect(grammar.startMode, equals('div'));
-    });
-
-    test('start_mode defaults to null', () {
+      expect(grammar.startMode).toBe('div');
+      return const Pass();
+    })
+    ..add('transitions-section/start-mode-defaults-null', (ctx) {
       final grammar = parseTokenGrammar('NAME = /[a-z]+/\n');
-      expect(grammar.startMode, isNull);
-      expect(grammar.transitions, isEmpty);
-    });
-
-    test('missing start_mode name is an error', () {
-      expect(
+      expect(grammar.startMode).toBeNull();
+      expect(grammar.transitions).toHaveLength(0);
+      return const Pass();
+    })
+    ..add('transitions-section/missing-start-mode-name', (ctx) {
+      final err = _expectThrows<TokenGrammarError>(
         () => parseTokenGrammar('start_mode:\n'),
-        throwsA(
-          isA<TokenGrammarError>().having(
-            (e) => e.message,
-            'message',
-            contains("Missing mode name after 'start_mode:'"),
-          ),
-        ),
       );
-    });
-
-    test('parses a simple set-mode rule', () {
+      expect(err.message).toContain("Missing mode name after 'start_mode:'");
+      return const Pass();
+    })
+    ..add('transitions-section/simple-set-mode-rule', (ctx) {
       final grammar = parseTokenGrammar('''
 NAME = /[a-z]+/
 group div:
@@ -157,18 +153,16 @@ group div:
 transitions:
   on NAME -> set-mode div
 ''');
-      expect(grammar.transitions.length, equals(1));
-      expect(
-        grammar.transitions.first,
-        const ModeTransition(
-          onTokens: ['NAME'],
-          actions: [SetMode('div')],
-          lineNumber: 5,
-        ),
+      expect(grammar.transitions.length).toBe(1);
+      const expected = ModeTransition(
+        onTokens: ['NAME'],
+        actions: [SetMode('div')],
+        lineNumber: 5,
       );
-    });
-
-    test('parses alternation, value guard, mode guard, conditions', () {
+      expect(grammar.transitions.first == expected).toBeTruthy();
+      return const Pass();
+    })
+    ..add('transitions-section/alternation-guards-conditions', (ctx) {
       final grammar = parseTokenGrammar('''
 NAME = /[a-z]+/
 group div:
@@ -179,28 +173,28 @@ transitions:
   on (NAME | NUMBER) in default if space_before && !line_start -> push div, disable-skip
   on KEYWORD="return" -> set-mode div
 ''');
-      expect(grammar.transitions.length, equals(2));
+      expect(grammar.transitions.length).toBe(2);
       final first = grammar.transitions[0];
-      expect(first.onTokens, equals(['NAME', 'NUMBER']));
-      expect(first.inMode, equals('default'));
+      expect(first.onTokens).toEqual(['NAME', 'NUMBER']);
+      expect(first.inMode).toBe('default');
+      expect(first.conditions).toEqual([
+        TransitionCondition.spaceBefore,
+        TransitionCondition.notLineStart,
+      ]);
       expect(
-        first.conditions,
-        equals([
-          TransitionCondition.spaceBefore,
-          TransitionCondition.notLineStart,
-        ]),
-      );
-      expect(
-        first.actions,
-        equals([PushRegion('div'), DisableSkip()]),
-      );
+        first.actions.length == 2 &&
+            first.actions[0] == PushRegion('div') &&
+            first.actions[1] == DisableSkip(),
+      ).toBeTruthy();
       final second = grammar.transitions[1];
-      expect(second.onTokens, equals(['KEYWORD']));
-      expect(second.onValue, equals('return'));
-      expect(second.actions, equals([SetMode('div')]));
-    });
-
-    test('parses pop, enable-skip, and refuse actions', () {
+      expect(second.onTokens).toEqual(['KEYWORD']);
+      expect(second.onValue).toBe('return');
+      expect(
+        second.actions.length == 1 && second.actions[0] == SetMode('div'),
+      ).toBeTruthy();
+      return const Pass();
+    })
+    ..add('transitions-section/pop-enable-skip-and-refuse', (ctx) {
       final grammar = parseTokenGrammar('''
 NAME = /[a-z]+/
 BANG = "!"
@@ -209,104 +203,71 @@ transitions:
   on BANG -> refuse
 ''');
       expect(
-        grammar.transitions[0].actions,
-        equals([PopRegion(), EnableSkip()]),
-      );
+        grammar.transitions[0].actions.length == 2 &&
+            grammar.transitions[0].actions[0] == PopRegion() &&
+            grammar.transitions[0].actions[1] == EnableSkip(),
+      ).toBeTruthy();
       expect(
-        grammar.transitions[1].actions,
-        equals([RefuseToken()]),
-      );
-    });
-
-    test('missing arrow is an error', () {
-      expect(
+        grammar.transitions[1].actions.length == 1 &&
+            grammar.transitions[1].actions[0] == RefuseToken(),
+      ).toBeTruthy();
+      return const Pass();
+    })
+    ..add('transitions-section/missing-arrow-error', (ctx) {
+      final err = _expectThrows<TokenGrammarError>(
         () => parseTokenGrammar('NAME = /[a-z]+/\ntransitions:\n  on NAME\n'),
-        throwsA(
-          isA<TokenGrammarError>().having(
-            (e) => e.message,
-            'message',
-            contains("missing '->'"),
-          ),
-        ),
       );
-    });
-
-    test('missing on prefix is an error', () {
-      expect(
+      expect(err.message).toContain("missing '->'");
+      return const Pass();
+    })
+    ..add('transitions-section/missing-on-prefix-error', (ctx) {
+      final err = _expectThrows<TokenGrammarError>(
         () => parseTokenGrammar(
           'NAME = /[a-z]+/\ntransitions:\n  NAME -> set-mode div\n',
         ),
-        throwsA(
-          isA<TokenGrammarError>().having(
-            (e) => e.message,
-            'message',
-            contains("must start with 'on '"),
-          ),
-        ),
       );
-    });
-
-    test('empty actions are an error', () {
-      expect(
+      expect(err.message).toContain("must start with 'on '");
+      return const Pass();
+    })
+    ..add('transitions-section/empty-actions-error', (ctx) {
+      final err = _expectThrows<TokenGrammarError>(
         () => parseTokenGrammar(
           'NAME = /[a-z]+/\ntransitions:\n  on NAME ->\n',
         ),
-        throwsA(
-          isA<TokenGrammarError>().having(
-            (e) => e.message,
-            'message',
-            contains('no actions'),
-          ),
-        ),
       );
-    });
-
-    test('unknown action is an error', () {
-      expect(
+      expect(err.message).toContain('no actions');
+      return const Pass();
+    })
+    ..add('transitions-section/unknown-action-error', (ctx) {
+      final err = _expectThrows<TokenGrammarError>(
         () => parseTokenGrammar(
           'NAME = /[a-z]+/\ntransitions:\n  on NAME -> explode\n',
         ),
-        throwsA(
-          isA<TokenGrammarError>().having(
-            (e) => e.message,
-            'message',
-            contains("Unknown transition action 'explode'"),
-          ),
-        ),
       );
-    });
-
-    test('refuse with other actions is an error', () {
-      expect(
+      expect(err.message).toContain("Unknown transition action 'explode'");
+      return const Pass();
+    })
+    ..add('transitions-section/refuse-with-other-actions-error', (ctx) {
+      final err = _expectThrows<TokenGrammarError>(
         () => parseTokenGrammar(
           'NAME = /[a-z]+/\ntransitions:\n  on NAME -> refuse, pop\n',
         ),
-        throwsA(
-          isA<TokenGrammarError>().having(
-            (e) => e.message,
-            'message',
-            contains("'refuse' must be a transition rule's only action"),
-          ),
-        ),
       );
-    });
-
-    test('unknown condition is an error', () {
-      expect(
+      expect(err.message).toContain(
+        "'refuse' must be a transition rule's only action",
+      );
+      return const Pass();
+    })
+    ..add('transitions-section/unknown-condition-error', (ctx) {
+      final err = _expectThrows<TokenGrammarError>(
         () => parseTokenGrammar(
           'NAME = /[a-z]+/\ntransitions:\n  on NAME if soggy -> pop\n',
         ),
-        throwsA(
-          isA<TokenGrammarError>().having(
-            (e) => e.message,
-            'message',
-            contains("Unknown transition condition 'soggy'"),
-          ),
-        ),
       );
-    });
-
-    test('if inside quotes or parens does not split', () {
+      expect(err.message).toContain("Unknown transition condition 'soggy'");
+      return const Pass();
+    })
+    ..add('transitions-section/if-inside-quotes-does-not-split', (ctx) {
       // `KEYWORD="if"` must not treat the quoted `if` as a condition
       // clause; the rule has no conditions and one value guard.
       final grammar = parseTokenGrammar('''
@@ -316,62 +277,57 @@ keywords:
 transitions:
   on KEYWORD="if" -> pop
 ''');
-      expect(grammar.transitions.length, equals(1));
+      expect(grammar.transitions.length).toBe(1);
       final rule = grammar.transitions.first;
-      expect(rule.onTokens, equals(['KEYWORD']));
-      expect(rule.onValue, equals('if'));
-      expect(rule.conditions, isEmpty);
-    });
-
-    test('reserved section names cannot be group names', () {
+      expect(rule.onTokens).toEqual(['KEYWORD']);
+      expect(rule.onValue).toBe('if');
+      expect(rule.conditions).toHaveLength(0);
+      return const Pass();
+    })
+    ..add('transitions-section/reserved-section-names-not-group-names', (ctx) {
       for (final name in ['transitions', 'modes', 'start_mode']) {
-        expect(
+        final err = _expectThrows<TokenGrammarError>(
           () => parseTokenGrammar('group $name:\n  X = "x"\n'),
-          throwsA(
-            isA<TokenGrammarError>().having(
-              (e) => e.message,
-              'message',
-              contains('Reserved group name'),
-            ),
-          ),
-          reason: name,
         );
+        expect(err.message).toContain('Reserved group name');
       }
-    });
-  });
-
-  group('transitions validation', () {
-    test('undeclared start mode is an issue', () {
+      return const Pass();
+    })
+    ..add('transitions-validation/undeclared-start-mode', (ctx) {
       final grammar = parseTokenGrammar('start_mode: nope\nNAME = /[a-z]+/\n');
-      expect(
-        validateTokenGrammar(grammar),
-        contains("start_mode 'nope' is not 'default' or a declared group"),
+      expect(validateTokenGrammar(grammar)).toContain(
+        "start_mode 'nope' is not 'default' or a declared group",
       );
-    });
-
-    test('too many rules trips the cap', () {
+      return const Pass();
+    })
+    ..add('transitions-validation/too-many-rules-cap', (ctx) {
       final grammar = TokenGrammar(
         definitions: [
           const TokenDefinition(
-              name: 'NAME', pattern: '[a-z]+', isRegex: true, lineNumber: 1),
+            name: 'NAME',
+            pattern: '[a-z]+',
+            isRegex: true,
+            lineNumber: 1,
+          ),
         ],
         transitions: [
           for (var i = 0; i < maxTransitions + 1; i++)
             ModeTransition(
-                onTokens: ['NAME'],
-                actions: [SetMode('default')],
-                lineNumber: i),
+              onTokens: ['NAME'],
+              actions: [SetMode('default')],
+              lineNumber: i,
+            ),
         ],
       );
       expect(
         validateTokenGrammar(grammar).any(
           (issue) => issue.contains('Too many transition rules'),
         ),
-        isTrue,
-      );
-    });
-
-    test('indentation grammars reject refuse and conditions', () {
+      ).toBeTruthy();
+      return const Pass();
+    })
+    ..add('transitions-validation/indentation-rejects-refuse-and-conditions',
+        (ctx) {
       final grammar = parseTokenGrammar('''
 mode: indentation
 NAME = /[a-z]+/
@@ -385,25 +341,21 @@ transitions:
         issues
             .where((issue) => issue.contains('do not apply transitions'))
             .length,
-        equals(2),
-      );
-    });
-
-    test('unknown trigger is an issue', () {
+      ).toBe(2);
+      return const Pass();
+    })
+    ..add('transitions-validation/unknown-trigger', (ctx) {
       final grammar = parseTokenGrammar('''
 NAME = /[a-z]+/
 transitions:
   on BOGUS -> pop
 ''');
-      expect(
-        validateTokenGrammar(grammar),
-        contains(
-          "Transition trigger 'BOGUS' (line 3) is not a token this grammar can emit",
-        ),
+      expect(validateTokenGrammar(grammar)).toContain(
+        "Transition trigger 'BOGUS' (line 3) is not a token this grammar can emit",
       );
-    });
-
-    test('builtin triggers and keyword triggers pass', () {
+      return const Pass();
+    })
+    ..add('transitions-validation/builtin-and-keyword-triggers-pass', (ctx) {
       final grammar = parseTokenGrammar('''
 NAME = /[a-z]+/
 BANG = "!"
@@ -413,49 +365,37 @@ transitions:
   on NEWLINE -> pop
   on KEYWORD="return" -> pop
 ''');
-      expect(validateTokenGrammar(grammar), isEmpty);
-    });
-
-    test('empty trigger set is an error', () {
-      expect(
+      expect(validateTokenGrammar(grammar)).toHaveLength(0);
+      return const Pass();
+    })
+    ..add('transitions-validation/empty-trigger-set-error', (ctx) {
+      final err = _expectThrows<TokenGrammarError>(
         () => parseTokenGrammar(
           'NAME = /[a-z]+/\ntransitions:\n  on () -> pop\n',
         ),
-        throwsA(
-          isA<TokenGrammarError>().having(
-            (e) => e.message,
-            'message',
-            contains('no trigger tokens'),
-          ),
-        ),
       );
-    });
-
-    test('all-empty actions are an error', () {
-      expect(
+      expect(err.message).toContain('no trigger tokens');
+      return const Pass();
+    })
+    ..add('transitions-validation/all-empty-actions-error', (ctx) {
+      final err = _expectThrows<TokenGrammarError>(
         () => parseTokenGrammar(
           'NAME = /[a-z]+/\ntransitions:\n  on NAME -> ,\n',
         ),
-        throwsA(
-          isA<TokenGrammarError>().having(
-            (e) => e.message,
-            'message',
-            contains('no valid actions'),
-          ),
-        ),
       );
-    });
-
-    test('alias triggers validate clean', () {
+      expect(err.message).toContain('no valid actions');
+      return const Pass();
+    })
+    ..add('transitions-validation/alias-triggers-validate-clean', (ctx) {
       final grammar = parseTokenGrammar('''
 STRING_DQ = /"[^"]*"/ -> STRING
 transitions:
   on STRING -> pop
 ''');
-      expect(validateTokenGrammar(grammar), isEmpty);
-    });
-
-    test('transition values support equality, hashing, printing', () {
+      expect(validateTokenGrammar(grammar)).toHaveLength(0);
+      return const Pass();
+    })
+    ..add('transitions-validation/equality-hashing-printing', (ctx) {
       const actions = [
         SetMode('div'),
         PushRegion('tag'),
@@ -466,144 +406,118 @@ transitions:
       ];
       for (var i = 0; i < actions.length; i++) {
         for (var j = 0; j < actions.length; j++) {
-          expect(actions[i] == actions[j], equals(i == j));
+          expect(actions[i] == actions[j]).toBe(i == j);
         }
       }
-      expect(SetMode('div'), isNot(equals(SetMode('re'))));
-      expect(PushRegion('a'), isNot(equals(PushRegion('b'))));
+      expect(SetMode('div') == SetMode('re')).toBeFalsy();
+      expect(PushRegion('a') == PushRegion('b')).toBeFalsy();
       for (final action in actions) {
-        expect(action.hashCode, isA<int>());
-        expect(action.toString(), isNotEmpty);
+        expect(action.hashCode).toBeInstanceOf<int>();
+        expect(action.toString().isNotEmpty).toBeTruthy();
       }
       const rule = ModeTransition(
         onTokens: ['NAME'],
         actions: [SetMode('div')],
         lineNumber: 1,
       );
-      expect(rule.hashCode, isA<int>());
-      expect(
-        rule,
-        isNot(
-          equals(
-            const ModeTransition(
-              onTokens: ['OTHER'],
-              actions: [SetMode('div')],
-              lineNumber: 1,
-            ),
-          ),
-        ),
+      expect(rule.hashCode).toBeInstanceOf<int>();
+      const otherRule = ModeTransition(
+        onTokens: ['OTHER'],
+        actions: [SetMode('div')],
+        lineNumber: 1,
       );
-    });
-
-    test('undeclared guard and target modes are issues', () {
+      expect(rule == otherRule).toBeFalsy();
+      return const Pass();
+    })
+    ..add('transitions-validation/undeclared-guard-and-target-modes', (ctx) {
       final grammar = parseTokenGrammar('''
 NAME = /[a-z]+/
 transitions:
   on NAME in nowhere -> set-mode elsewhere
 ''');
       final issues = validateTokenGrammar(grammar);
-      expect(
-        issues,
-        contains(
-          "Transition guard 'in nowhere' (line 3) names an undeclared mode",
-        ),
+      expect(issues).toContain(
+        "Transition guard 'in nowhere' (line 3) names an undeclared mode",
       );
-      expect(
-        issues,
-        contains(
-          "Transition action targets undeclared mode 'elsewhere' (line 3)",
-        ),
+      expect(issues).toContain(
+        "Transition action targets undeclared mode 'elsewhere' (line 3)",
       );
-    });
-  });
-
-  group('inline flag groups', () {
-    String patternOf(String body) =>
-        parseTokenGrammar('X = /$body/').definitions.single.pattern;
-
-    test('expands (?i:) literals to case pairs', () {
-      expect(patternOf('(?i:erDiagram)'),
-          equals('(?:[eE][rR][dD][iI][aA][gG][rR][aA][mM])'));
-    });
-
-    test('leaves escapes, classes without letters, and structure alone', () {
-      expect(patternOf(r'(?i:\|\||only[ \t]+one)'),
-          equals(r'(?:\|\||[oO][nN][lL][yY][ \t]+[oO][nN][eE])'));
-    });
-
-    test('expands letter ranges and singles inside classes', () {
-      expect(patternOf('(?i:[a-z]+)'), equals('(?:[a-zA-Z]+)'));
-      expect(patternOf('(?i:[^A-Z])'), equals('(?:[^A-Za-z])'));
-      expect(patternOf('(?i:[ab])'), equals('(?:[aAbB])'));
-      expect(patternOf('(?i:[0-9])'), equals('(?:[0-9])'));
-    });
-
-    test('leading bracket and mixed ranges in classes', () {
+      return const Pass();
+    })
+    ..add('inline-flag-groups/expands-case-insensitive-literals', (ctx) {
+      expect(patternOf('(?i:erDiagram)'))
+          .toBe('(?:[eE][rR][dD][iI][aA][gG][rR][aA][mM])');
+      return const Pass();
+    })
+    ..add('inline-flag-groups/leaves-escapes-and-structure-alone', (ctx) {
+      expect(patternOf(r'(?i:\|\||only[ \t]+one)'))
+          .toBe(r'(?:\|\||[oO][nN][lL][yY][ \t]+[oO][nN][eE])');
+      return const Pass();
+    })
+    ..add('inline-flag-groups/expands-letter-ranges-and-singles', (ctx) {
+      expect(patternOf('(?i:[a-z]+)')).toBe('(?:[a-zA-Z]+)');
+      expect(patternOf('(?i:[^A-Z])')).toBe('(?:[^A-Za-z])');
+      expect(patternOf('(?i:[ab])')).toBe('(?:[aAbB])');
+      expect(patternOf('(?i:[0-9])')).toBe('(?:[0-9])');
+      return const Pass();
+    })
+    ..add('inline-flag-groups/leading-bracket-and-mixed-ranges', (ctx) {
       // A leading ']' is a literal member, folded like the rest.
-      expect(patternOf('(?i:[]ab]+)'), equals('(?:[]aAbB]+)'));
+      expect(patternOf('(?i:[]ab]+)')).toBe('(?:[]aAbB]+)');
       // Mixed-case ranges already span cases and pass through.
-      expect(patternOf('(?i:[A-z])'), equals('(?:[A-z])'));
-    });
-
-    test('nested plain groups stay insensitive without double expansion', () {
-      expect(patternOf('(?i:a(b)c)'), equals('(?:[aA]([bB])[cC])'));
-      expect(patternOf('(?i:a(?i:b)c)'), equals('(?:[aA](?:[bB])[cC])'));
-    });
-
-    test('text outside the group is untouched', () {
-      expect(patternOf(r'x(?i:ab)y\d'), equals(r'x(?:[aA][bB])y\d'));
-    });
-
-    test('other inline flags fail fast with a clear error', () {
+      expect(patternOf('(?i:[A-z])')).toBe('(?:[A-z])');
+      return const Pass();
+    })
+    ..add('inline-flag-groups/nested-groups-no-double-expansion', (ctx) {
+      expect(patternOf('(?i:a(b)c)')).toBe('(?:[aA]([bB])[cC])');
+      expect(patternOf('(?i:a(?i:b)c)')).toBe('(?:[aA](?:[bB])[cC])');
+      return const Pass();
+    })
+    ..add('inline-flag-groups/text-outside-untouched', (ctx) {
+      expect(patternOf(r'x(?i:ab)y\d')).toBe(r'x(?:[aA][bB])y\d');
+      return const Pass();
+    })
+    ..add('inline-flag-groups/other-inline-flags-fail-fast', (ctx) {
       for (final body in ['(?m:ab)', '(?s:x)', '(?i-m:x)']) {
-        try {
-          patternOf(body);
-          fail('expected TokenGrammarError for $body');
-        } on TokenGrammarError catch (e) {
-          expect(e.toString(), contains('Unsupported inline flag group'));
-        }
+        final err = _expectThrows<TokenGrammarError>(() => patternOf(body));
+        expect(err.toString()).toContain('Unsupported inline flag group');
       }
-    });
-
-    test('non-capturing and lookahead groups pass through', () {
-      expect(patternOf('(?:ab)(?=c)(?!d)'), equals('(?:ab)(?=c)(?!d)'));
-    });
-
-    test('unterminated classes fail fast', () {
-      try {
-        patternOf('(?i:[abc)');
-        fail('expected TokenGrammarError');
-      } on TokenGrammarError catch (e) {
-        expect(e.toString(), contains('Unterminated character class'));
-      }
-    });
-
-    test('patterns without (? pass through identically', () {
+      return const Pass();
+    })
+    ..add('inline-flag-groups/non-capturing-and-lookahead-pass-through', (ctx) {
+      expect(patternOf('(?:ab)(?=c)(?!d)')).toBe('(?:ab)(?=c)(?!d)');
+      return const Pass();
+    })
+    ..add('inline-flag-groups/unterminated-classes-fail-fast', (ctx) {
+      final err =
+          _expectThrows<TokenGrammarError>(() => patternOf('(?i:[abc)'));
+      expect(err.toString()).toContain('Unterminated character class');
+      return const Pass();
+    })
+    ..add('inline-flag-groups/patterns-without-paren-question-pass-through',
+        (ctx) {
       const body = r'[a-z]+\d(\w)';
-      expect(patternOf(body), equals(body));
-    });
-
-    test('backslash-dash normalizes to hex escape', () {
-      expect(patternOf(r'\-\-'), equals(r'\x2D\x2D'));
-      expect(patternOf(r'a\-b'), equals(r'a\x2Db'));
+      expect(patternOf(body)).toBe(body);
+      return const Pass();
+    })
+    ..add('inline-flag-groups/backslash-dash-normalizes-to-hex', (ctx) {
+      expect(patternOf(r'\-\-')).toBe(r'\x2D\x2D');
+      expect(patternOf(r'a\-b')).toBe(r'a\x2Db');
       // An escaped backslash followed by a dash is untouched (the
       // dash is already bare).
-      expect(patternOf(r'\\-'), equals(r'\\-'));
+      expect(patternOf(r'\\-')).toBe(r'\\-');
       // Inside classes too (where a bare `-` rewrite could form a
       // range, so the hex form is required).
-      expect(patternOf(r'[\-a]'), equals(r'[\x2Da]'));
-    });
-
-    test('payload escapes inside (?i:) fail fast', () {
-      try {
-        patternOf(r'(?i:\p{L}+)');
-        fail('expected TokenGrammarError');
-      } on TokenGrammarError catch (e) {
-        expect(e.toString(), contains('needs explicit case handling'));
-      }
-    });
-
-    test('every expanded pattern compiles as a RegExp', () {
+      expect(patternOf(r'[\-a]')).toBe(r'[\x2Da]');
+      return const Pass();
+    })
+    ..add('inline-flag-groups/payload-escapes-inside-i-fail-fast', (ctx) {
+      final err =
+          _expectThrows<TokenGrammarError>(() => patternOf(r'(?i:\p{L}+)'));
+      expect(err.toString()).toContain('needs explicit case handling');
+      return const Pass();
+    })
+    ..add('inline-flag-groups/every-expanded-pattern-compiles', (ctx) {
       for (final body in [
         '(?i:erDiagram)',
         r'(?i:\|\||only[ \t]+one)',
@@ -611,19 +525,21 @@ transitions:
         '(?i:a(b)c)',
       ]) {
         final expanded = patternOf(body);
-        expect(expanded.contains('?i:'), isFalse);
+        expect(expanded.contains('?i:')).toBeFalsy();
         // Must compile (the pre-fix failure was a FormatException).
         RegExp('(?:$expanded)', unicode: true, dotAll: true);
       }
-    });
-
-    test('expanded matching agrees case-insensitively', () {
+      return const Pass();
+    })
+    ..add('inline-flag-groups/expanded-matching-case-insensitive', (ctx) {
       final expanded = patternOf('(?i:erDiagram)');
       final regex = RegExp('^(?:$expanded)');
       for (final spelling in ['erDiagram', 'ERDIAGRAM', 'ErDiAgRaM']) {
-        expect(regex.hasMatch(spelling), isTrue, reason: spelling);
+        expect(regex.hasMatch(spelling)).toBeTruthy();
       }
-      expect(regex.hasMatch('erX'), isFalse);
+      expect(regex.hasMatch('erX')).toBeFalsy();
+      return const Pass();
     });
-  });
+
+  exitCode = await runMain(suite, args);
 }

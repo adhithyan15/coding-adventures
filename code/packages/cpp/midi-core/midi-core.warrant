@@ -1,0 +1,233 @@
+-- DAW03 / VER04h -- MIDI VLQ codec, MPE pitch-bend math, and SMF tempo-map timing.
+--
+-- Warrant v1 specification for rust/midi-core, bound to the real public crate
+-- exports via evidence.bindings (VER04h). Every example and claim below is
+-- compiled into tests/generated/warrant_evidence.rs and executed against the
+-- crate's public entry points (decode_vlq_checked, encode_vlq,
+-- mpe_pitch_bend_millicents, ticks_to_sample_count, ticks_to_micros_count).
+
+warrant midi_core v1
+  error MidiError = INVALID_HEADER | INVALID_TRACK_HEADER | UNEXPECTED_EOF | VLQ_TOO_LONG | VLQ_OVERFLOW | MISSING_STATUS_BYTE | INVALID_STATUS_BYTE | INVALID_DATA_BYTE | LIMIT_EXCEEDED | INVALID_PARAMETER | ARITHMETIC_OVERFLOW | TRACK_LENGTH_MISMATCH
+
+  record VlqDecoded(value: U32, consumed: U8)
+  record Millicents(cents_x1000: I64)
+  record SampleCount(samples: U64)
+  record MicrosCount(micros: U64)
+
+  -- ---- pure VLQ oracle models (DAW03) -------------------------------------
+  model low7_u32(b: U8) -> U32 = widen<U32>(bit_and(b, 127u8))
+  model vlq1_model(b0: U8) -> Result<VlqDecoded, MidiError> = if b0 < 128u8 then Ok(VlqDecoded(low7_u32(b0), 1u8)) else Err(MidiError.UNEXPECTED_EOF)
+  model vlq2_model(b0: U8, b1: U8) -> Result<VlqDecoded, MidiError> = if b0 < 128u8 then Ok(VlqDecoded(low7_u32(b0), 1u8)) else (if b1 < 128u8 then Ok(VlqDecoded(bit_or(shl(low7_u32(b0), 7), low7_u32(b1)), 2u8)) else Err(MidiError.UNEXPECTED_EOF))
+  model vlq3_model(b0: U8, b1: U8, b2: U8) -> Result<VlqDecoded, MidiError> = if b0 < 128u8 or b1 < 128u8 then vlq2_model(b0, b1) else (if b2 < 128u8 then Ok(VlqDecoded(bit_or(bit_or(shl(low7_u32(b0), 14), shl(low7_u32(b1), 7)), low7_u32(b2)), 3u8)) else Err(MidiError.UNEXPECTED_EOF))
+  model vlq4_model(b0: U8, b1: U8, b2: U8, b3: U8) -> Result<VlqDecoded, MidiError> = if b0 < 128u8 or b1 < 128u8 or b2 < 128u8 then vlq3_model(b0, b1, b2) else (if b3 < 128u8 then Ok(VlqDecoded(bit_or(bit_or(shl(low7_u32(b0), 21), shl(low7_u32(b1), 14)), bit_or(shl(low7_u32(b2), 7), low7_u32(b3))), 4u8)) else Err(MidiError.VLQ_TOO_LONG))
+
+  model vlq_b(v: U32, shift: Nat) -> Bytes = be_bytes(wrap<U8>(bit_and(shr(v, shift), 127u32)))
+  model vlq_c(v: U32, shift: Nat) -> Bytes = be_bytes(bit_or(wrap<U8>(bit_and(shr(v, shift), 127u32)), 128u8))
+  model encode_vlq_model(v: U32) -> Result<Bytes, MidiError> = if v > 268435455u32 then Err(MidiError.VLQ_OVERFLOW) else (if v < 128u32 then Ok(vlq_b(v, 0)) else (if v < 16384u32 then Ok(concat(vlq_c(v, 7), vlq_b(v, 0))) else (if v < 2097152u32 then Ok(concat(concat(vlq_c(v, 14), vlq_c(v, 7)), vlq_b(v, 0))) else Ok(concat(concat(vlq_c(v, 21), vlq_c(v, 14)), concat(vlq_c(v, 7), vlq_b(v, 0)))))))
+
+  -- ---- pure MPE pitch-bend oracle model -----------------------------------
+  model valid_mpe_bend(bend_14: U16, bend_range: U8) -> Bool = bend_14 <= 16383u16 and bend_range <= 96u8
+  model mpe_bend_cents_x1000_model(bend_14: U16, bend_range: U8) -> Result<Millicents, MidiError> = if not valid_mpe_bend(bend_14, bend_range) then Err(MidiError.INVALID_PARAMETER) else Ok(Millicents(unwrap_or(div_trunc((widen<I64>(bend_14) - 8192i64) * widen<I64>(bend_range) * 100000i64, 8192i64), 0i64)))
+
+  -- ---- pure tempo-map timing oracle models (exact bounded U64 subdomain) --
+  model valid_ppqn(ppqn: U16) -> Bool = ppqn >= 1u16 and ppqn <= 32767u16
+  model valid_tempo(us_per_quarter: U32) -> Bool = us_per_quarter >= 1u32 and us_per_quarter <= 16777215u32
+  model valid_sample_rate(sr: U32) -> Bool = sr >= 1u32 and sr <= 384000u32
+  model ticks_to_micros_small_model(ticks: U64, ppqn: U16, us: U32) -> Result<MicrosCount, MidiError> = if not valid_ppqn(ppqn) or not valid_tempo(us) then Err(MidiError.INVALID_PARAMETER) else Ok(MicrosCount(unwrap_or(div(ticks * widen<U64>(us), widen<U64>(ppqn)), 0u64)))
+  model ticks_to_samples_small_model(ticks: U64, ppqn: U16, us: U32, sr: U32) -> Result<SampleCount, MidiError> = if not valid_ppqn(ppqn) or not valid_tempo(us) or not valid_sample_rate(sr) then Err(MidiError.INVALID_PARAMETER) else Ok(SampleCount(unwrap_or(div(ticks * widen<U64>(us) * widen<U64>(sr), widen<U64>(ppqn) * 1000000u64), 0u64)))
+
+  op decode_vlq_checked(raw: Bytes) -> Result<VlqDecoded, MidiError>
+  op encode_vlq(value: U32) -> Result<Bytes, MidiError>
+  op mpe_pitch_bend_cents_x1000(bend_14: U16, bend_range_semitones: U8) -> Result<Millicents, MidiError>
+  op ticks_to_samples_checked(delta_ticks: U64, ppqn: U16, us_per_quarter: U32, sample_rate_hz: U32) -> Result<SampleCount, MidiError>
+  op ticks_to_micros_checked(delta_ticks: U64, ppqn: U16, us_per_quarter: U32) -> Result<MicrosCount, MidiError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels decode_vlq_checked:
+    raw public
+  labels encode_vlq:
+    value public
+  labels mpe_pitch_bend_cents_x1000:
+    bend_14 public
+    bend_range_semitones public
+  labels ticks_to_samples_checked:
+    delta_ticks public
+    ppqn public
+    us_per_quarter public
+    sample_rate_hz public
+  labels ticks_to_micros_checked:
+    delta_ticks public
+    ppqn public
+    us_per_quarter public
+
+  input decode_vlq_checked.raw:
+    hostile
+    rejects len(raw) == 0 with MidiError.UNEXPECTED_EOF
+    ensures no_panic, terminates
+  input encode_vlq.value:
+    hostile
+    rejects value > 268435455u32 with MidiError.VLQ_OVERFLOW
+    ensures no_panic, terminates
+  input mpe_pitch_bend_cents_x1000.bend_14:
+    hostile
+    rejects bend_14 > 16383u16 with MidiError.INVALID_PARAMETER
+    ensures no_panic, terminates
+  input mpe_pitch_bend_cents_x1000.bend_range_semitones:
+    hostile
+    rejects bend_range_semitones > 96u8 with MidiError.INVALID_PARAMETER
+    ensures no_panic, terminates
+  input ticks_to_samples_checked.delta_ticks:
+    hostile
+    ensures no_panic, terminates
+  input ticks_to_samples_checked.ppqn:
+    hostile
+    rejects ppqn == 0u16 with MidiError.INVALID_PARAMETER
+    rejects ppqn > 32767u16 with MidiError.INVALID_PARAMETER
+    ensures no_panic, terminates
+  input ticks_to_samples_checked.us_per_quarter:
+    hostile
+    rejects us_per_quarter == 0u32 with MidiError.INVALID_PARAMETER
+    rejects us_per_quarter > 16777215u32 with MidiError.INVALID_PARAMETER
+    ensures no_panic, terminates
+  input ticks_to_samples_checked.sample_rate_hz:
+    hostile
+    rejects sample_rate_hz == 0u32 with MidiError.INVALID_PARAMETER
+    rejects sample_rate_hz > 384000u32 with MidiError.INVALID_PARAMETER
+    ensures no_panic, terminates
+  input ticks_to_micros_checked.delta_ticks:
+    hostile
+    ensures no_panic, terminates
+  input ticks_to_micros_checked.ppqn:
+    hostile
+    rejects ppqn == 0u16 with MidiError.INVALID_PARAMETER
+    rejects ppqn > 32767u16 with MidiError.INVALID_PARAMETER
+    ensures no_panic, terminates
+  input ticks_to_micros_checked.us_per_quarter:
+    hostile
+    rejects us_per_quarter == 0u32 with MidiError.INVALID_PARAMETER
+    rejects us_per_quarter > 16777215u32 with MidiError.INVALID_PARAMETER
+    ensures no_panic, terminates
+
+  bound decode_vlq_checked:
+    steps <= 64
+    depth <= 4
+  bound encode_vlq:
+    steps <= 64
+    depth <= 4
+  bound mpe_pitch_bend_cents_x1000:
+    steps <= 64
+    depth <= 4
+  bound ticks_to_samples_checked:
+    steps <= 64
+    depth <= 4
+  bound ticks_to_micros_checked:
+    steps <= 64
+    depth <= 4
+
+  -- ---- known values (DAW03) ----------------------------------------------
+  example vlq_decode_empty_rejected:
+    decode_vlq_checked(b"") == Err(MidiError.UNEXPECTED_EOF)
+  example vlq_decode_zero:
+    decode_vlq_checked(b"00") == Ok(VlqDecoded(0u32, 1u8))
+  example vlq_decode_127:
+    decode_vlq_checked(b"7f") == Ok(VlqDecoded(127u32, 1u8))
+  example vlq_decode_128:
+    decode_vlq_checked(b"8100") == Ok(VlqDecoded(128u32, 2u8))
+  example vlq_decode_max_28bit:
+    decode_vlq_checked(b"ffffff7f") == Ok(VlqDecoded(268435455u32, 4u8))
+  example vlq_decode_five_byte_rejected:
+    decode_vlq_checked(b"8180808000") == Err(MidiError.VLQ_TOO_LONG)
+  example vlq_decode_truncated_rejected:
+    decode_vlq_checked(b"81") == Err(MidiError.UNEXPECTED_EOF)
+
+  example vlq_encode_zero:
+    encode_vlq(0u32) == Ok(b"00")
+  example vlq_encode_127:
+    encode_vlq(127u32) == Ok(b"7f")
+  example vlq_encode_128:
+    encode_vlq(128u32) == Ok(b"8100")
+  example vlq_encode_max:
+    encode_vlq(268435455u32) == Ok(b"ffffff7f")
+  example vlq_encode_overflow_rejected:
+    encode_vlq(268435456u32) == Err(MidiError.VLQ_OVERFLOW)
+
+  example mpe_bend_center:
+    mpe_pitch_bend_cents_x1000(8192u16, 48u8) == Ok(Millicents(0i64))
+  example mpe_bend_min_48:
+    mpe_pitch_bend_cents_x1000(0u16, 48u8) == Ok(Millicents(-4800000i64))
+  example mpe_bend_max_48:
+    mpe_pitch_bend_cents_x1000(16383u16, 48u8) == Ok(Millicents(4799414i64))
+  example mpe_bend_over_14bit_rejected:
+    mpe_pitch_bend_cents_x1000(16384u16, 48u8) == Err(MidiError.INVALID_PARAMETER)
+  example mpe_bend_over_range_rejected:
+    mpe_pitch_bend_cents_x1000(8192u16, 97u8) == Err(MidiError.INVALID_PARAMETER)
+
+  example ticks_to_samples_quarter_120bpm_48k:
+    ticks_to_samples_checked(480u64, 480u16, 500000u32, 48000u32) == Ok(SampleCount(24000u64))
+  example ticks_to_samples_zero_ppqn_rejected:
+    ticks_to_samples_checked(480u64, 0u16, 500000u32, 48000u32) == Err(MidiError.INVALID_PARAMETER)
+  example ticks_to_samples_zero_tempo_rejected:
+    ticks_to_samples_checked(480u64, 480u16, 0u32, 48000u32) == Err(MidiError.INVALID_PARAMETER)
+  example ticks_to_samples_zero_sr_rejected:
+    ticks_to_samples_checked(480u64, 480u16, 500000u32, 0u32) == Err(MidiError.INVALID_PARAMETER)
+  example ticks_to_samples_overflow_rejected:
+    ticks_to_samples_checked(18446744073709551615u64, 1u16, 16777215u32, 384000u32) == Err(MidiError.ARITHMETIC_OVERFLOW)
+
+  example ticks_to_micros_quarter_120bpm:
+    ticks_to_micros_checked(480u64, 480u16, 500000u32) == Ok(MicrosCount(500000u64))
+  example ticks_to_micros_zero_ppqn_rejected:
+    ticks_to_micros_checked(480u64, 0u16, 500000u32) == Err(MidiError.INVALID_PARAMETER)
+
+  -- ---- claims -------------------------------------------------------------
+  claim decode_vlq_one_byte_matches_model:
+    forall b0: U8. decode_vlq_checked(be_bytes(b0)) == vlq1_model(b0)
+  claim decode_vlq_two_bytes_matches_model:
+    forall b0: U8, b1: U8. decode_vlq_checked(concat(be_bytes(b0), be_bytes(b1))) == vlq2_model(b0, b1)
+  claim decode_vlq_three_bytes_matches_model:
+    forall w: U16. decode_vlq_checked(concat(be_bytes(129u8), be_bytes(w))) == vlq3_model(129u8, wrap<U8>(shr(w, 8)), wrap<U8>(w))
+  claim decode_vlq_four_bytes_matches_model:
+    forall w: U16. decode_vlq_checked(concat(concat(be_bytes(129u8), be_bytes(128u8)), be_bytes(w))) == vlq4_model(129u8, 128u8, wrap<U8>(shr(w, 8)), wrap<U8>(w))
+  claim decode_vlq_five_cont_bytes_rejected:
+    forall b0: U8, b1: U8. decode_vlq_checked(concat(concat(be_bytes(bit_or(b0, 128u8)), be_bytes(bit_or(b1, 128u8))), b"808000")) == Err(MidiError.VLQ_TOO_LONG)
+
+  claim encode_vlq_matches_model:
+    forall v: U32. encode_vlq(v) == encode_vlq_model(v)
+  claim encode_vlq_decode_roundtrip:
+    forall v: U32 | v <= 268435455u32. match encode_vlq(v) with Ok(bs) -> (match decode_vlq_checked(bs) with Ok(dec) -> dec.value == v and dec.consumed == wrap<U8>(len(bs)) | Err(_) -> false) | Err(_) -> false
+  claim encode_vlq_rejects_overflow:
+    forall v: U32 | v > 268435455u32. encode_vlq(v) == Err(MidiError.VLQ_OVERFLOW)
+
+  claim mpe_pitch_bend_matches_model:
+    forall bend: U16, bend_range: U8. mpe_pitch_bend_cents_x1000(bend, bend_range) == mpe_bend_cents_x1000_model(bend, bend_range)
+  claim mpe_pitch_bend_rejects_invalid_bend:
+    forall bend: U16 | bend > 16383u16. mpe_pitch_bend_cents_x1000(bend, 48u8) == Err(MidiError.INVALID_PARAMETER)
+  claim mpe_pitch_bend_rejects_invalid_range:
+    forall bend_range: U8 | bend_range > 96u8. mpe_pitch_bend_cents_x1000(8192u16, bend_range) == Err(MidiError.INVALID_PARAMETER)
+
+  claim ticks_to_samples_all_ppqn_matches_model:
+    forall ticks: U64 | ticks <= 2000000u64, ppqn: U16. ticks_to_samples_checked(ticks, ppqn, 500000u32, 48000u32) == ticks_to_samples_small_model(ticks, ppqn, 500000u32, 48000u32)
+  claim ticks_to_samples_all_tempos_matches_model:
+    forall ticks: U64 | ticks <= 2000000u64, us: U32. ticks_to_samples_checked(ticks, 480u16, us, 48000u32) == ticks_to_samples_small_model(ticks, 480u16, us, 48000u32)
+  claim ticks_to_samples_all_sr_matches_model:
+    forall ticks: U64 | ticks <= 2000000u64, sr: U32. ticks_to_samples_checked(ticks, 480u16, 500000u32, sr) == ticks_to_samples_small_model(ticks, 480u16, 500000u32, sr)
+  claim ticks_to_samples_ppqn_and_sr_matches_model:
+    forall ppqn: U16, sr: U32. ticks_to_samples_checked(960u64, ppqn, 500000u32, sr) == ticks_to_samples_small_model(960u64, ppqn, 500000u32, sr)
+  claim ticks_to_samples_rejects_bad_ppqn:
+    forall ppqn: U16 | ppqn == 0u16 or ppqn > 32767u16. ticks_to_samples_checked(480u64, ppqn, 500000u32, 48000u32) == Err(MidiError.INVALID_PARAMETER)
+  claim ticks_to_samples_rejects_bad_tempo:
+    forall us: U32 | us == 0u32 or us > 16777215u32. ticks_to_samples_checked(480u64, 480u16, us, 48000u32) == Err(MidiError.INVALID_PARAMETER)
+  claim ticks_to_samples_rejects_bad_sample_rate:
+    forall sr: U32 | sr == 0u32 or sr > 384000u32. ticks_to_samples_checked(480u64, 480u16, 500000u32, sr) == Err(MidiError.INVALID_PARAMETER)
+
+  claim ticks_to_micros_all_ppqn_matches_model:
+    forall ticks: U64 | ticks <= 1000000000000u64, ppqn: U16. ticks_to_micros_checked(ticks, ppqn, 500000u32) == ticks_to_micros_small_model(ticks, ppqn, 500000u32)
+  claim ticks_to_micros_all_tempos_matches_model:
+    forall ticks: U64 | ticks <= 1000000000000u64, us: U32. ticks_to_micros_checked(ticks, 480u16, us) == ticks_to_micros_small_model(ticks, 480u16, us)
+  claim ticks_to_micros_rejects_bad_ppqn:
+    forall ppqn: U16 | ppqn == 0u16 or ppqn > 32767u16. ticks_to_micros_checked(480u64, ppqn, 500000u32) == Err(MidiError.INVALID_PARAMETER)
+  claim ticks_to_micros_rejects_bad_tempo:
+    forall us: U32 | us == 0u32 or us > 16777215u32. ticks_to_micros_checked(480u64, 480u16, us) == Err(MidiError.INVALID_PARAMETER)

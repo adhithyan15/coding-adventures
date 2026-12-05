@@ -51,8 +51,9 @@ if (error == null) {
 
 ```bash
 cd code/packages/dart/hamurabi
-dart pub get
-dart test
+dart pub get --offline
+dart run test/conformance_test.dart
+dart run test/hamurabi_test.dart
 ```
 
 Or using repo build scripts:

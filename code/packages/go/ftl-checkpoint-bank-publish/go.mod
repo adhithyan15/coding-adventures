@@ -7,6 +7,7 @@ require (
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-checkpoint-bank-authority v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-checkpoint-bank-reader v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-mapping-record-page v0.0.0
+	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-metadata-checkpoint-fragments v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-metadata-checkpoint-layout v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-metadata-checkpoint-record v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-metadata-layout v0.0.0
@@ -16,7 +17,6 @@ require (
 require (
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-mapping-record v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-mapping-replay-owners v0.0.0 // indirect
-	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-metadata-checkpoint-fragments v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/ftl-metadata-record-slot v0.0.0 // indirect
 )
 

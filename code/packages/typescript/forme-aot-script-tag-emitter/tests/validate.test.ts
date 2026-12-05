@@ -3,7 +3,7 @@
  * referrerpolicy allowlists, escape helpers.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   escapeHtmlAttr,
   stripAsciiControl,
@@ -80,14 +80,16 @@ describe("validateScriptSrc — reject", () => {
   });
   it("long URL truncated in error", () => {
     const longUrl = "bad://" + "a".repeat(500);
+    let caught: unknown;
     try {
       validateScriptSrc(longUrl);
-      expect.fail("expected throw");
     } catch (e) {
-      const msg = (e as Error).message;
-      expect(msg).toContain("…");
-      expect(msg.length).toBeLessThan(longUrl.length + 100);
+      caught = e;
     }
+    expect(caught instanceof Error).toBe(true);
+    const msg = (caught as Error).message;
+    expect(msg).toContain("…");
+    expect(msg.length).toBeLessThan(longUrl.length + 100);
   });
   it("NUL byte in src rejected", () => {
     expect(() => validateScriptSrc("/main.js\x00"))
@@ -247,12 +249,7 @@ describe("validateIntegrity — reject", () => {
       .toThrow(/algo must be one of/);
   });
   it("error message contains the bad algo", () => {
-    try {
-      validateIntegrity("md5-aaaa");
-      expect.fail("expected throw");
-    } catch (e) {
-      expect((e as Error).message).toContain("md5");
-    }
+    expect(() => validateIntegrity("md5-aaaa")).toThrow("md5");
   });
 });
 

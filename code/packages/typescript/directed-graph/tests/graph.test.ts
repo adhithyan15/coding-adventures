@@ -29,13 +29,30 @@
  * behavior.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   Graph,
   CycleError,
   NodeNotFoundError,
   EdgeNotFoundError,
 } from "../src/graph.js";
+
+function expectThrowsInstanceOf(
+  fn: () => unknown,
+  ctor: new (...args: never[]) => unknown,
+): void {
+  let caught: unknown;
+  try {
+    fn();
+  } catch (error) {
+    caught = error;
+  }
+  expect(caught instanceof ctor).toBe(true);
+}
+
+function expectSetsEqual(actual: Set<string>, expected: Set<string>): void {
+  expect([...actual].sort()).toEqual([...expected].sort());
+}
 
 // ======================================================================
 // Helper: build common graph shapes
@@ -293,12 +310,12 @@ describe("Property Bags and Weights", () => {
     g.addEdge("A", "B", 1.5, { trainable: true });
 
     g.removeEdge("A", "B");
-    expect(() => g.edgeProperties("A", "B")).toThrow(EdgeNotFoundError);
+    expectThrowsInstanceOf(() => g.edgeProperties("A", "B"), EdgeNotFoundError);
 
     g.addEdge("A", "B", 1.5, { trainable: true });
     g.removeNode("A");
-    expect(() => g.nodeProperties("A")).toThrow(NodeNotFoundError);
-    expect(() => g.edgeProperties("A", "B")).toThrow(EdgeNotFoundError);
+    expectThrowsInstanceOf(() => g.nodeProperties("A"), NodeNotFoundError);
+    expectThrowsInstanceOf(() => g.edgeProperties("A", "B"), EdgeNotFoundError);
   });
 });
 
@@ -438,7 +455,7 @@ describe("Error Conditions", () => {
   it("remove nonexistent node throws NodeNotFoundError", () => {
     /** Removing a node that doesn't exist should throw NodeNotFoundError. */
     const g = new Graph();
-    expect(() => g.removeNode("X")).toThrow(NodeNotFoundError);
+    expectThrowsInstanceOf(() => g.removeNode("X"), NodeNotFoundError);
   });
 
   it("NodeNotFoundError has node property", () => {
@@ -447,7 +464,7 @@ describe("Error Conditions", () => {
     try {
       g.removeNode("X");
     } catch (e) {
-      expect(e).toBeInstanceOf(NodeNotFoundError);
+      expect(e instanceof NodeNotFoundError).toBe(true);
       expect((e as NodeNotFoundError).node).toBe("X");
     }
   });
@@ -457,7 +474,7 @@ describe("Error Conditions", () => {
     const g = new Graph();
     g.addNode("A");
     g.addNode("B");
-    expect(() => g.removeEdge("A", "B")).toThrow(EdgeNotFoundError);
+    expectThrowsInstanceOf(() => g.removeEdge("A", "B"), EdgeNotFoundError);
   });
 
   it("EdgeNotFoundError has fromNode and toNode properties", () => {
@@ -466,7 +483,7 @@ describe("Error Conditions", () => {
     try {
       g.removeEdge("X", "Y");
     } catch (e) {
-      expect(e).toBeInstanceOf(EdgeNotFoundError);
+      expect(e instanceof EdgeNotFoundError).toBe(true);
       expect((e as EdgeNotFoundError).fromNode).toBe("X");
       expect((e as EdgeNotFoundError).toNode).toBe("Y");
     }
@@ -475,13 +492,13 @@ describe("Error Conditions", () => {
   it("predecessors of nonexistent node throws", () => {
     /** predecessors() should throw NodeNotFoundError for missing nodes. */
     const g = new Graph();
-    expect(() => g.predecessors("X")).toThrow(NodeNotFoundError);
+    expectThrowsInstanceOf(() => g.predecessors("X"), NodeNotFoundError);
   });
 
   it("successors of nonexistent node throws", () => {
     /** successors() should throw NodeNotFoundError for missing nodes. */
     const g = new Graph();
-    expect(() => g.successors("X")).toThrow(NodeNotFoundError);
+    expectThrowsInstanceOf(() => g.successors("X"), NodeNotFoundError);
   });
 });
 
@@ -547,9 +564,9 @@ describe("Topological Sort", () => {
     const g = makeCycle();
     try {
       g.topologicalSort();
-      expect.unreachable("Should have thrown CycleError");
+      throw new Error("Should have thrown CycleError");
     } catch (e) {
-      expect(e).toBeInstanceOf(CycleError);
+      expect(e instanceof CycleError).toBe(true);
       const ce = e as CycleError;
       // The error should include the cycle path.
       expect(ce.cycle.length).toBeGreaterThanOrEqual(3);
@@ -660,7 +677,7 @@ describe("Transitive Closure", () => {
   it("nonexistent node throws", () => {
     /** transitiveClosure on a missing node should throw. */
     const g = new Graph();
-    expect(() => g.transitiveClosure("X")).toThrow(NodeNotFoundError);
+    expectThrowsInstanceOf(() => g.transitiveClosure("X"), NodeNotFoundError);
   });
 
   it("isolated node has empty closure", () => {
@@ -687,7 +704,7 @@ describe("Transitive Dependents", () => {
      * So transitiveDependents("D") = {A, B, C}.
      */
     const g = makeLinearChain();
-    expect(g.transitiveDependents("D")).toEqual(new Set(["A", "B", "C"]));
+    expectSetsEqual(g.transitiveDependents("D"), new Set(["A", "B", "C"]));
   });
 
   it("linear chain from root", () => {
@@ -699,7 +716,7 @@ describe("Transitive Dependents", () => {
   it("diamond from D", () => {
     /** From D in the diamond, A, B, and C all transitively depend on D. */
     const g = makeDiamond();
-    expect(g.transitiveDependents("D")).toEqual(new Set(["A", "B", "C"]));
+    expectSetsEqual(g.transitiveDependents("D"), new Set(["A", "B", "C"]));
   });
 
   it("diamond from B", () => {
@@ -711,7 +728,7 @@ describe("Transitive Dependents", () => {
   it("nonexistent node throws", () => {
     /** transitiveDependents on a missing node should throw. */
     const g = new Graph();
-    expect(() => g.transitiveDependents("X")).toThrow(NodeNotFoundError);
+    expectThrowsInstanceOf(() => g.transitiveDependents("X"), NodeNotFoundError);
   });
 });
 
@@ -781,7 +798,7 @@ describe("Independent Groups", () => {
   it("cycle raises CycleError", () => {
     /** independentGroups should throw CycleError on cyclic graphs. */
     const g = makeCycle();
-    expect(() => g.independentGroups()).toThrow(CycleError);
+    expectThrowsInstanceOf(() => g.independentGroups(), CycleError);
   });
 
   it("wide graph", () => {
@@ -819,8 +836,9 @@ describe("Affected Nodes", () => {
      * So affectedNodes({D}) = {A, B, C, D}.
      */
     const g = makeLinearChain();
-    expect(g.affectedNodes(new Set(["D"]))).toEqual(
-      new Set(["A", "B", "C", "D"])
+    expectSetsEqual(
+      g.affectedNodes(new Set(["D"])),
+      new Set(["A", "B", "C", "D"]),
     );
   });
 
@@ -841,8 +859,9 @@ describe("Affected Nodes", () => {
      * D has A, B, C as transitive dependents.
      */
     const g = makeDiamond();
-    expect(g.affectedNodes(new Set(["D"]))).toEqual(
-      new Set(["A", "B", "C", "D"])
+    expectSetsEqual(
+      g.affectedNodes(new Set(["D"])),
+      new Set(["A", "B", "C", "D"]),
     );
   });
 
@@ -864,8 +883,9 @@ describe("Affected Nodes", () => {
      * So affected = {B, C, A}.
      */
     const g = makeDiamond();
-    expect(g.affectedNodes(new Set(["B", "C"]))).toEqual(
-      new Set(["A", "B", "C"])
+    expectSetsEqual(
+      g.affectedNodes(new Set(["B", "C"])),
+      new Set(["A", "B", "C"]),
     );
   });
 
@@ -1012,7 +1032,7 @@ describe("Real Repo Graph", () => {
 
     const allNodes = groups.flat();
     expect(allNodes.length).toBe(21);
-    expect(new Set(allNodes)).toEqual(new Set(g.nodes()));
+    expectSetsEqual(new Set(allNodes), new Set(g.nodes()));
 
     // directed-graph has no dependencies, so it should be in the first
     // group (among the leaf consumers / items with no in-edges pointing to them).

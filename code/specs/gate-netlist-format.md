@@ -140,6 +140,27 @@ Why these specifically? They are the closure of:
 
 Wider variants (`AND4`, `OR4`) are conveniences. Synthesis produces them when natural; tech mapping decomposes them as needed for the target library.
 
+### Sequential cell semantics (v0.1.0 clarification, PF-046b)
+
+The table above says *what* each flip-flop does; this section pins down *when*,
+so every executor (and every future Verilog writer) agrees.
+
+- **Clock edge.** `DFF*` cells sample on the **rising** edge of `CLK` only
+  (0 -> 1). The falling edge and a level of 1 do nothing.
+- **Sample-then-update.** At one edge, every flip-flop reads its `D` from the
+  state *before* the edge; only then do all `Q` outputs change. A shift
+  register `a -> b` therefore moves one stage per edge, never two.
+- **Reset / set are asynchronous and level-sensitive.** While `R=1`, `Q=0` and
+  `D` is ignored, edge or no edge. `DFF_RS` gives `R` priority over `S`.
+  (The Nibble-4 spec, PF46 sec. 11, chose `DFF_R` async active-high.)
+- **No combinational path through a flip-flop.** `Q` changes only at an edge
+  (or by reset/set), so `Q -> logic -> D` is legal feedback (rule R10 cuts the
+  edge); a loop made only of combinational cells is a real loop and an
+  executor must reject it rather than spin.
+- **Power-up value** is 0 (no X state in v0.1.0).
+
+Executable model: `hardware_vm.HnlSimulator` (see `hardware-vm.md`).
+
 ### Hierarchy
 
 A module can instantiate other modules. There is no requirement that a netlist be flat. Tools that need a flat view (typically place & route) call a `flatten()` pass that walks the hierarchy and inlines.

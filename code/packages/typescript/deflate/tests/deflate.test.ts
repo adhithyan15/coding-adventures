@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { compress, decompress } from "../src/deflate.js";
 
 function roundtrip(data: Uint8Array): void {
@@ -110,9 +110,8 @@ describe("deflate", () => {
   });
 
   describe("various match lengths", () => {
-    it.each([3, 4, 10, 11, 13, 19, 35, 67, 131, 227, 255])(
-      "match length %d",
-      (length) => {
+    for (const length of [3, 4, 10, 11, 13, 19, 35, 67, 131, 227, 255]) {
+      it(`match length ${length}`, () => {
         const prefix = new Uint8Array(length).fill(65);
         const separator = new Uint8Array([66, 66, 66]);
         const data = new Uint8Array(prefix.length + separator.length + prefix.length);
@@ -120,8 +119,8 @@ describe("deflate", () => {
         data.set(separator, prefix.length);
         data.set(prefix, prefix.length + separator.length);
         roundtrip(data);
-      }
-    );
+      });
+    }
   });
 
   describe("diverse round-trips", () => {

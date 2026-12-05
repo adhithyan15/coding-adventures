@@ -2,6 +2,12 @@
 
 All notable changes to the Java Lexer package will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_java_lexer.py`).
+
 ## [0.1.0] - 2026-04-11
 
 ### Added

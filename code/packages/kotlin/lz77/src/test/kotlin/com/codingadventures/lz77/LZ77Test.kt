@@ -4,196 +4,264 @@
 
 package com.codingadventures.lz77
 
-import org.junit.jupiter.api.Test
-import org.junit.jupiter.params.ParameterizedTest
-import org.junit.jupiter.params.provider.ValueSource
+import com.codingadventures.testbootstrapkt.l0.BootstrapAssertionError
+import com.codingadventures.testbootstrapkt.l0.FailureIds
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
+import com.codingadventures.testbootstrapkt.l0.expectThrown
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import kotlin.test.assertContentEquals
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
-import org.junit.jupiter.api.assertThrows
+import kotlin.system.exitProcess
+
+fun main(args: Array<String>) {
+    val suite = Suite()
+    LZ77Test().register(suite)
+    HostileHeadersTest().register(suite)
+    exitProcess(L0Runner.runMain(suite, args))
+}
+
+internal fun addTest(suite: Suite, id: String, body: () -> Unit) {
+    suite.add(id) {
+        try {
+            body()
+            Verdict.Pass
+        } catch (e: BootstrapAssertionError) {
+            Verdict.Fail(FailureIds.NOT_DEEP_EQUAL, e.message)
+        }
+    }
+}
 
 class LZ77Test {
+
+    fun register(suite: Suite) {
+        addTest(suite, "roundTrip/helloWorld", ::roundTrip_helloWorld)
+        addTest(suite, "roundTrip/aaabbc", ::roundTrip_aaabbc)
+        addTest(suite, "roundTrip/repeatedPattern", ::roundTrip_repeatedPattern)
+        addTest(suite, "roundTrip/loremIpsum", ::roundTrip_loremIpsum)
+        addTest(suite, "roundTrip/all256Bytes", ::roundTrip_all256Bytes)
+        addTest(suite, "roundTrip/binaryData", ::roundTrip_binaryData)
+        addTest(suite, "roundTrip/longInput", ::roundTrip_longInput)
+        addTest(suite, "roundTrip/singleByte", ::roundTrip_singleByte)
+        addTest(suite, "roundTrip/twoBytes", ::roundTrip_twoBytes)
+        addTest(suite, "roundTrip/singleRepeated", ::roundTrip_singleRepeated)
+        addTest(suite, "roundTrip/newlineHeavy", ::roundTrip_newlineHeavy)
+        addTest(suite, "roundTrip/nullBytes", ::roundTrip_nullBytes)
+
+        addTest(suite, "tokens/encodeSimpleABABAB", ::encode_simpleABABAB)
+        addTest(suite, "tokens/encodeNoRepetitionAllLiterals", ::encode_noRepetition_allLiterals)
+        addTest(suite, "tokens/encodeAAAAAAAHasBackRef", ::encode_AAAAAAA_hasBackRef)
+        addTest(suite, "tokens/tokenLiteral", ::token_literal)
+        addTest(suite, "tokens/tokenMatch", ::token_match)
+
+        addTest(suite, "wireFormat/empty", ::wireFormat_empty)
+        addTest(suite, "wireFormat/tokenCountField", ::wireFormat_tokenCountField)
+        addTest(suite, "wireFormat/offsetBigEndian", ::wireFormat_offsetBigEndian)
+
+        addTest(suite, "edge/compressNull", ::compress_null)
+        addTest(suite, "edge/compressEmpty", ::compress_empty)
+        addTest(suite, "edge/decompressNull", ::decompress_null)
+        addTest(suite, "edge/decompressTooShort", ::decompress_tooShort)
+        for (sym in listOf(0, 65, 127, 255)) {
+            addTest(suite, "edge/roundTripSingleSymbol_$sym") { roundTrip_singleSymbol(sym) }
+        }
+        addTest(suite, "edge/roundTripHighByteValues", ::roundTrip_highByteValues)
+
+        addTest(suite, "overlap/decodeOverlappingMatchRuns", ::decode_overlappingMatch_runs)
+        addTest(suite, "overlap/decodeAbOverlap", ::decode_abOverlap)
+
+        addTest(suite, "effectiveness/repeatedPatternShrinks", ::effectiveness_repeatedPattern_shrinks)
+        addTest(suite, "effectiveness/repeatedByteShrinks", ::effectiveness_repeatedByte_shrinks)
+
+        addTest(suite, "streaming/decodeWithInitialBuffer", ::decode_withInitialBuffer)
+
+        addTest(suite, "security/decodeCraftedOffsetThrowsOnOOB", ::decode_craftedOffset_throwsOnOOB)
+        addTest(suite, "security/decompressCraftedOffsetDoesNotCrash", ::decompress_craftedOffset_doesNotCrash)
+
+        addTest(suite, "determinism/compression", ::deterministicCompression)
+        addTest(suite, "determinism/decompression", ::deterministicDecompression)
+    }
 
     // =========================================================================
     // 1. Round-trip
     // =========================================================================
 
-    @Test fun roundTrip_helloWorld()       = roundTrip("hello world".toByteArray())
-    @Test fun roundTrip_aaabbc()           = roundTrip("AAABBC".toByteArray())
-    @Test fun roundTrip_repeatedPattern()  = roundTrip(repeat("ABCABC".toByteArray(), 100))
-    @Test fun roundTrip_loremIpsum()       = roundTrip(("Lorem ipsum dolor sit amet, " +
-        "consectetur adipiscing elit. Sed do eiusmod tempor.").toByteArray())
-    @Test fun roundTrip_all256Bytes()      = roundTrip(ByteArray(256) { it.toByte() })
-    @Test fun roundTrip_binaryData()       = roundTrip(byteArrayOf(0, 1, 2, 3,
-        255.toByte(), 254.toByte(), 253.toByte(), 128.toByte(), 64, 32))
-    @Test fun roundTrip_longInput()        = roundTrip(repeat(
-        "the quick brown fox jumps over the lazy dog ".toByteArray(), 200))
-    @Test fun roundTrip_singleByte()       = roundTrip(byteArrayOf('A'.code.toByte()))
-    @Test fun roundTrip_twoBytes()         = roundTrip(byteArrayOf('A'.code.toByte(), 'B'.code.toByte()))
-    @Test fun roundTrip_singleRepeated()   = roundTrip(ByteArray(100) { 'A'.code.toByte() })
-    @Test fun roundTrip_newlineHeavy()     = roundTrip(repeat("line\n".toByteArray(), 200))
-    @Test fun roundTrip_nullBytes()        = roundTrip(ByteArray(100))
+    fun roundTrip_helloWorld() = roundTrip("hello world".toByteArray())
+    fun roundTrip_aaabbc() = roundTrip("AAABBC".toByteArray())
+    fun roundTrip_repeatedPattern() = roundTrip(repeat("ABCABC".toByteArray(), 100))
+    fun roundTrip_loremIpsum() = roundTrip(
+        ("Lorem ipsum dolor sit amet, " +
+            "consectetur adipiscing elit. Sed do eiusmod tempor.").toByteArray(),
+    )
+    fun roundTrip_all256Bytes() = roundTrip(ByteArray(256) { it.toByte() })
+    fun roundTrip_binaryData() = roundTrip(
+        byteArrayOf(0, 1, 2, 3, 255.toByte(), 254.toByte(), 253.toByte(), 128.toByte(), 64, 32),
+    )
+    fun roundTrip_longInput() = roundTrip(
+        repeat("the quick brown fox jumps over the lazy dog ".toByteArray(), 200),
+    )
+    fun roundTrip_singleByte() = roundTrip(byteArrayOf('A'.code.toByte()))
+    fun roundTrip_twoBytes() = roundTrip(byteArrayOf('A'.code.toByte(), 'B'.code.toByte()))
+    fun roundTrip_singleRepeated() = roundTrip(ByteArray(100) { 'A'.code.toByte() })
+    fun roundTrip_newlineHeavy() = roundTrip(repeat("line\n".toByteArray(), 200))
+    fun roundTrip_nullBytes() = roundTrip(ByteArray(100))
 
     // =========================================================================
     // 2. Token stream correctness
     // =========================================================================
 
-    @Test fun encode_simpleABABAB() {
-        val data   = "ABABABAB".toByteArray()
+    fun encode_simpleABABAB() {
+        val data = "ABABABAB".toByteArray()
         val tokens = LZ77.encode(data)
-        assertContentEquals(data, LZ77.decode(tokens))
+        expect(LZ77.decode(tokens)).toEqual(data)
     }
 
-    @Test fun encode_noRepetition_allLiterals() {
+    fun encode_noRepetition_allLiterals() {
         val tokens = LZ77.encode(byteArrayOf(1, 2, 3))
-        assertTrue(tokens.all { it.isLiteral }, "Non-repeating 3-byte input should be all literals")
+        expect(tokens.all { it.isLiteral }).toBeTrue()
     }
 
-    @Test fun encode_AAAAAAA_hasBackRef() {
+    fun encode_AAAAAAA_hasBackRef() {
         val data = "AAAAAAA".toByteArray()
         val tokens = LZ77.encode(data)
-        assertTrue(tokens.any { !it.isLiteral }, "Repeated 'A' bytes should produce at least one back-reference")
-        assertContentEquals(data, LZ77.decode(tokens))
+        expect(tokens.any { !it.isLiteral }).toBeTrue()
+        expect(LZ77.decode(tokens)).toEqual(data)
     }
 
-    @Test fun token_literal() {
+    fun token_literal() {
         val t = Token.literal(65)
-        assertTrue(t.isLiteral)
-        assertEquals(0,  t.offset)
-        assertEquals(0,  t.length)
-        assertEquals(65, t.nextChar)
+        expect(t.isLiteral).toBeTrue()
+        expect(t.offset).toBe(0)
+        expect(t.length).toBe(0)
+        expect(t.nextChar).toBe(65)
     }
 
-    @Test fun token_match() {
+    fun token_match() {
         val t = Token.match(4, 5, 90)
-        assertFalse(t.isLiteral)
-        assertEquals(4,  t.offset)
-        assertEquals(5,  t.length)
-        assertEquals(90, t.nextChar)
+        expect(t.isLiteral).toBeFalse()
+        expect(t.offset).toBe(4)
+        expect(t.length).toBe(5)
+        expect(t.nextChar).toBe(90)
     }
 
     // =========================================================================
     // 3. Wire format
     // =========================================================================
 
-    @Test fun wireFormat_empty() {
+    fun wireFormat_empty() {
         val result = LZ77.compress(ByteArray(0))
-        assertEquals(4, result.size)
-        assertEquals(0, ByteBuffer.wrap(result).order(ByteOrder.BIG_ENDIAN).getInt())
+        expect(result.size).toBe(4)
+        expect(ByteBuffer.wrap(result).order(ByteOrder.BIG_ENDIAN).getInt()).toBe(0)
     }
 
-    @Test fun wireFormat_tokenCountField() {
+    fun wireFormat_tokenCountField() {
         val compressed = LZ77.compress(byteArrayOf('A'.code.toByte()))
         val tokenCount = ByteBuffer.wrap(compressed).order(ByteOrder.BIG_ENDIAN).getInt()
-        assertEquals(1, tokenCount)
+        expect(tokenCount).toBe(1)
     }
 
-    @Test fun wireFormat_offsetBigEndian() {
-        val t    = Token.match(1000, 5, 65)
+    fun wireFormat_offsetBigEndian() {
+        val t = Token.match(1000, 5, 65)
         val wire = LZ77.serialiseTokens(listOf(t))
-        assertEquals(1, ByteBuffer.wrap(wire, 0, 4).order(ByteOrder.BIG_ENDIAN).getInt())
+        expect(ByteBuffer.wrap(wire, 0, 4).order(ByteOrder.BIG_ENDIAN).getInt()).toBe(1)
         val offset = ((wire[4].toInt() and 0xFF) shl 8) or (wire[5].toInt() and 0xFF)
-        assertEquals(1000, offset)
-        assertEquals(5,   wire[6].toInt() and 0xFF)
-        assertEquals(65,  wire[7].toInt() and 0xFF)
+        expect(offset).toBe(1000)
+        expect(wire[6].toInt() and 0xFF).toBe(5)
+        expect(wire[7].toInt() and 0xFF).toBe(65)
     }
 
     // =========================================================================
     // 4. Edge cases
     // =========================================================================
 
-    @Test fun compress_null()        = assertContentEquals(ByteArray(0), LZ77.decompress(LZ77.compress(null)))
-    @Test fun compress_empty()       = assertContentEquals(ByteArray(0), LZ77.decompress(LZ77.compress(ByteArray(0))))
-    @Test fun decompress_null()      = assertContentEquals(ByteArray(0), LZ77.decompress(null))
-    @Test fun decompress_tooShort()  = assertContentEquals(ByteArray(0), LZ77.decompress(byteArrayOf(0, 0, 0)))
+    fun compress_null() = expect(LZ77.decompress(LZ77.compress(null))).toEqual(ByteArray(0))
+    fun compress_empty() = expect(LZ77.decompress(LZ77.compress(ByteArray(0)))).toEqual(ByteArray(0))
+    fun decompress_null() = expect(LZ77.decompress(null)).toEqual(ByteArray(0))
+    fun decompress_tooShort() = expect(LZ77.decompress(byteArrayOf(0, 0, 0))).toEqual(ByteArray(0))
 
-    @ParameterizedTest
-    @ValueSource(ints = [0, 65, 127, 255])
     fun roundTrip_singleSymbol(sym: Int) = roundTrip(byteArrayOf(sym.toByte()))
 
-    @Test fun roundTrip_highByteValues() = roundTrip(ByteArray(128) { (128 + it).toByte() })
+    fun roundTrip_highByteValues() = roundTrip(ByteArray(128) { (128 + it).toByte() })
 
     // =========================================================================
     // 5. Overlapping matches
     // =========================================================================
 
-    @Test fun decode_overlappingMatch_runs() {
-        // literal('A'), match(offset=1, length=6, nextChar='Z') → "AAAAAAAZ"
+    fun decode_overlappingMatch_runs() {
+        // literal('A'), match(offset=1, length=6, nextChar='Z') -> "AAAAAAAZ"
         val tokens = listOf(Token.literal(65), Token.match(1, 6, 90))
-        assertContentEquals("AAAAAAAZ".toByteArray(), LZ77.decode(tokens))
+        expect(LZ77.decode(tokens)).toEqual("AAAAAAAZ".toByteArray())
     }
 
-    @Test fun decode_abOverlap() {
-        // literal('A'), literal('B'), match(2, 4, 'B') → "ABABABB"
+    fun decode_abOverlap() {
+        // literal('A'), literal('B'), match(2, 4, 'B') -> "ABABABB"
         val tokens = listOf(
             Token.literal(65),
             Token.literal(66),
-            Token.match(2, 4, 66)
+            Token.match(2, 4, 66),
         )
-        assertContentEquals("ABABABB".toByteArray(), LZ77.decode(tokens))
+        expect(LZ77.decode(tokens)).toEqual("ABABABB".toByteArray())
     }
 
     // =========================================================================
     // 6. Compression effectiveness
     // =========================================================================
 
-    @Test fun effectiveness_repeatedPattern_shrinks() {
+    fun effectiveness_repeatedPattern_shrinks() {
         val data = repeat("ABCABCABC".toByteArray(), 100)
-        assertTrue(LZ77.compress(data).size < data.size)
+        expect(LZ77.compress(data).size < data.size).toBeTrue()
     }
 
-    @Test fun effectiveness_repeatedByte_shrinks() {
+    fun effectiveness_repeatedByte_shrinks() {
         val data = ByteArray(1000) { 'X'.code.toByte() }
-        assertTrue(LZ77.compress(data).size < data.size)
+        expect(LZ77.compress(data).size < data.size).toBeTrue()
     }
 
     // =========================================================================
     // 7. Decode with initial buffer
     // =========================================================================
 
-    @Test fun decode_withInitialBuffer() {
+    fun decode_withInitialBuffer() {
         val seed = "ABCD".toByteArray()
-        val tokens = listOf(Token.match(4, 3, 90))  // 'Z'
+        val tokens = listOf(Token.match(4, 3, 90)) // 'Z'
         val result = LZ77.decode(tokens, seed)
-        assertContentEquals("ABCDABCZ".toByteArray(), result)
+        expect(result).toEqual("ABCDABCZ".toByteArray())
     }
 
     // =========================================================================
     // 8. Security / robustness
     // =========================================================================
 
-    @Test fun decode_craftedOffset_throwsOnOOB() {
+    fun decode_craftedOffset_throwsOnOOB() {
         // A Match token whose offset exceeds the current output buffer size
         // must throw IllegalArgumentException, not ArrayIndexOutOfBoundsException.
         val tokens = listOf(Token.match(65535, 1, 0))
-        assertThrows<IllegalArgumentException> { LZ77.decode(tokens) }
+        expectThrown { LZ77.decode(tokens) }.toThrow<IllegalArgumentException>()
     }
 
-    @Test fun decompress_craftedOffset_doesNotCrash() {
+    fun decompress_craftedOffset_doesNotCrash() {
         val crafted = byteArrayOf(
-            0, 0, 0, 1,                          // token_count = 1
-            0xFF.toByte(), 0xFF.toByte(),         // offset = 65535
-            1,                                    // length = 1
-            0                                     // nextChar = 0
+            0, 0, 0, 1,                   // token_count = 1
+            0xFF.toByte(), 0xFF.toByte(), // offset = 65535
+            1,                            // length = 1
+            0,                            // nextChar = 0
         )
-        assertThrows<IllegalArgumentException> { LZ77.decompress(crafted) }
+        expectThrown { LZ77.decompress(crafted) }.toThrow<IllegalArgumentException>()
     }
 
     // =========================================================================
     // 9. Determinism
     // =========================================================================
 
-    @Test fun deterministicCompression() {
+    fun deterministicCompression() {
         val data = "the quick brown fox jumps over the lazy dog".toByteArray()
-        assertContentEquals(LZ77.compress(data), LZ77.compress(data))
+        expect(LZ77.compress(data)).toEqual(LZ77.compress(data))
     }
 
-    @Test fun deterministicDecompression() {
+    fun deterministicDecompression() {
         val compressed = LZ77.compress("hello world hello world".toByteArray())
-        assertContentEquals(LZ77.decompress(compressed), LZ77.decompress(compressed))
+        expect(LZ77.decompress(compressed)).toEqual(LZ77.decompress(compressed))
     }
 
     // =========================================================================
@@ -201,7 +269,7 @@ class LZ77Test {
     // =========================================================================
 
     private fun roundTrip(data: ByteArray) =
-        assertContentEquals(data, LZ77.decompress(LZ77.compress(data)))
+        expect(LZ77.decompress(LZ77.compress(data))).toEqual(data)
 
     private fun repeat(src: ByteArray, times: Int): ByteArray {
         val out = ByteArray(src.size * times)

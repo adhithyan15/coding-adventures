@@ -1,3 +1,7 @@
+---
+category: Security boundaries
+---
+
 # Lesson: new grammar frontends must opt into the parser's recursion depth cap
 
 **Context:** Adding `IF` to the COBOL runtime introduced the first *nestable*

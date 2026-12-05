@@ -1,181 +1,236 @@
 package com.codingadventures.matrix;
 
-import org.junit.jupiter.api.Test;
-import static org.junit.jupiter.api.Assertions.*;
+import static com.codingadventures.testbootstrap.l0.Expect.expect;
+import static com.codingadventures.testbootstrap.l0.Expect.expectThrown;
 
-class MatrixTest {
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.FailureIds;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+import com.codingadventures.testbootstrap.l0.Verdict;
+
+final class MatrixTest {
 
     private static final double EPS = 1e-10;
+
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        register(suite);
+        System.exit(L0Runner.runMain(suite, args));
+    }
+
+    static void register(Suite suite) {
+        addCheck(suite, "matrix/fromScalar", MatrixTest::fromScalar);
+        addCheck(suite, "matrix/fromArray", MatrixTest::fromArray);
+        addCheck(suite, "matrix/from2DArray", MatrixTest::from2DArray);
+        addCheck(suite, "matrix/zeros", MatrixTest::zeros);
+        addCheck(suite, "matrix/raggedArrayThrows", MatrixTest::raggedArrayThrows);
+        addCheck(suite, "matrix/addMatrices", MatrixTest::addMatrices);
+        addCheck(suite, "matrix/addScalar", MatrixTest::addScalar);
+        addCheck(suite, "matrix/addDimensionMismatch", MatrixTest::addDimensionMismatch);
+        addCheck(suite, "matrix/subtractMatrices", MatrixTest::subtractMatrices);
+        addCheck(suite, "matrix/subtractSelf", MatrixTest::subtractSelf);
+        addCheck(suite, "matrix/subtractScalar", MatrixTest::subtractScalar);
+        addCheck(suite, "matrix/scale", MatrixTest::scale);
+        addCheck(suite, "matrix/scaleByZero", MatrixTest::scaleByZero);
+        addCheck(suite, "matrix/transposeRectangular", MatrixTest::transposeRectangular);
+        addCheck(suite, "matrix/doubleTranspose", MatrixTest::doubleTranspose);
+        addCheck(suite, "matrix/dot2x2", MatrixTest::dot2x2);
+        addCheck(suite, "matrix/dotNonSquare", MatrixTest::dotNonSquare);
+        addCheck(suite, "matrix/dotIdentity", MatrixTest::dotIdentity);
+        addCheck(suite, "matrix/dotDimensionMismatch", MatrixTest::dotDimensionMismatch);
+        addCheck(suite, "matrix/equality", MatrixTest::equality);
+        addCheck(suite, "matrix/inequality", MatrixTest::inequality);
+        addCheck(suite, "matrix/immutability", MatrixTest::immutability);
+        addCheck(suite, "matrix/getDataReturnsCopy", MatrixTest::getDataReturnsCopy);
+    }
+
+    private static void addCheck(Suite suite, String id, Runnable body) {
+        suite.add(
+                id,
+                ctx -> {
+                    try {
+                        body.run();
+                        return Verdict.PASS;
+                    } catch (BootstrapAssertionError e) {
+                        return Verdict.fail(
+                                FailureIds.NOT_DEEP_EQUAL,
+                                e.getMessage() == null ? "assertion failed" : e.getMessage());
+                    }
+                });
+    }
 
     // ========================================================================
     // Initialization
     // ========================================================================
 
-    @Test void fromScalar() {
+    static void fromScalar() {
         Matrix m = Matrix.fromScalar(5.0);
-        assertEquals(1, m.getRows());
-        assertEquals(1, m.getCols());
-        assertEquals(5.0, m.get(0, 0));
+        expect(m.getRows()).toBe(1);
+        expect(m.getCols()).toBe(1);
+        expect(m.get(0, 0)).toBe(5.0);
     }
 
-    @Test void fromArray() {
+    static void fromArray() {
         Matrix m = Matrix.fromArray(new double[]{1, 2, 3});
-        assertEquals(1, m.getRows());
-        assertEquals(3, m.getCols());
-        assertEquals(2.0, m.get(0, 1));
+        expect(m.getRows()).toBe(1);
+        expect(m.getCols()).toBe(3);
+        expect(m.get(0, 1)).toBe(2.0);
     }
 
-    @Test void from2DArray() {
+    static void from2DArray() {
         Matrix m = new Matrix(new double[][]{{1, 2}, {3, 4}});
-        assertEquals(2, m.getRows());
-        assertEquals(2, m.getCols());
-        assertEquals(3.0, m.get(1, 0));
+        expect(m.getRows()).toBe(2);
+        expect(m.getCols()).toBe(2);
+        expect(m.get(1, 0)).toBe(3.0);
     }
 
-    @Test void zeros() {
+    static void zeros() {
         Matrix m = Matrix.zeros(3, 2);
-        assertEquals(3, m.getRows());
-        assertEquals(2, m.getCols());
+        expect(m.getRows()).toBe(3);
+        expect(m.getCols()).toBe(2);
         for (int i = 0; i < 3; i++)
             for (int j = 0; j < 2; j++)
-                assertEquals(0.0, m.get(i, j));
+                expect(m.get(i, j)).toBe(0.0);
     }
 
-    @Test void raggedArrayThrows() {
-        assertThrows(IllegalArgumentException.class, () ->
-            new Matrix(new double[][]{{1, 2}, {3}}));
+    static void raggedArrayThrows() {
+        expectThrown(() -> new Matrix(new double[][]{{1, 2}, {3}}))
+                .toThrow(IllegalArgumentException.class);
     }
 
     // ========================================================================
     // Addition
     // ========================================================================
 
-    @Test void addMatrices() {
+    static void addMatrices() {
         Matrix a = new Matrix(new double[][]{{1, 2}, {3, 4}});
         Matrix b = new Matrix(new double[][]{{5, 6}, {7, 8}});
         Matrix c = a.add(b);
-        assertEquals(new Matrix(new double[][]{{6, 8}, {10, 12}}), c);
+        expect(c).toBe(new Matrix(new double[][]{{6, 8}, {10, 12}}));
     }
 
-    @Test void addScalar() {
+    static void addScalar() {
         Matrix m = new Matrix(new double[][]{{1, 2}, {3, 4}});
-        assertEquals(new Matrix(new double[][]{{11, 12}, {13, 14}}), m.addScalar(10));
+        expect(m.addScalar(10)).toBe(new Matrix(new double[][]{{11, 12}, {13, 14}}));
     }
 
-    @Test void addDimensionMismatch() {
-        assertThrows(IllegalArgumentException.class, () ->
-            new Matrix(new double[][]{{1, 2}}).add(new Matrix(new double[][]{{1}, {2}})));
+    static void addDimensionMismatch() {
+        expectThrown(() ->
+                new Matrix(new double[][]{{1, 2}}).add(new Matrix(new double[][]{{1}, {2}})))
+                .toThrow(IllegalArgumentException.class);
     }
 
     // ========================================================================
     // Subtraction
     // ========================================================================
 
-    @Test void subtractMatrices() {
+    static void subtractMatrices() {
         Matrix a = new Matrix(new double[][]{{5, 6}, {7, 8}});
         Matrix b = new Matrix(new double[][]{{1, 2}, {3, 4}});
-        assertEquals(new Matrix(new double[][]{{4, 4}, {4, 4}}), a.subtract(b));
+        expect(a.subtract(b)).toBe(new Matrix(new double[][]{{4, 4}, {4, 4}}));
     }
 
-    @Test void subtractSelf() {
+    static void subtractSelf() {
         Matrix a = new Matrix(new double[][]{{1, 2}, {3, 4}});
-        assertEquals(Matrix.zeros(2, 2), a.subtract(a));
+        expect(a.subtract(a)).toBe(Matrix.zeros(2, 2));
     }
 
-    @Test void subtractScalar() {
+    static void subtractScalar() {
         Matrix m = new Matrix(new double[][]{{10, 20}});
-        assertEquals(new Matrix(new double[][]{{5, 15}}), m.subtractScalar(5));
+        expect(m.subtractScalar(5)).toBe(new Matrix(new double[][]{{5, 15}}));
     }
 
     // ========================================================================
     // Scale
     // ========================================================================
 
-    @Test void scale() {
+    static void scale() {
         Matrix m = new Matrix(new double[][]{{1, 2}, {3, 4}});
-        assertEquals(new Matrix(new double[][]{{2, 4}, {6, 8}}), m.scale(2));
+        expect(m.scale(2)).toBe(new Matrix(new double[][]{{2, 4}, {6, 8}}));
     }
 
-    @Test void scaleByZero() {
+    static void scaleByZero() {
         Matrix m = new Matrix(new double[][]{{1, 2}});
-        assertEquals(Matrix.zeros(1, 2), m.scale(0));
+        expect(m.scale(0)).toBe(Matrix.zeros(1, 2));
     }
 
     // ========================================================================
     // Transpose
     // ========================================================================
 
-    @Test void transposeRectangular() {
+    static void transposeRectangular() {
         Matrix m = new Matrix(new double[][]{{1, 2, 3}, {4, 5, 6}});
         Matrix t = m.transpose();
-        assertEquals(3, t.getRows());
-        assertEquals(2, t.getCols());
-        assertEquals(new Matrix(new double[][]{{1, 4}, {2, 5}, {3, 6}}), t);
+        expect(t.getRows()).toBe(3);
+        expect(t.getCols()).toBe(2);
+        expect(t).toBe(new Matrix(new double[][]{{1, 4}, {2, 5}, {3, 6}}));
     }
 
-    @Test void doubleTranspose() {
+    static void doubleTranspose() {
         Matrix m = new Matrix(new double[][]{{1, 2, 3}, {4, 5, 6}});
-        assertEquals(m, m.transpose().transpose());
+        expect(m.transpose().transpose()).toBe(m);
     }
 
     // ========================================================================
     // Dot Product
     // ========================================================================
 
-    @Test void dot2x2() {
+    static void dot2x2() {
         Matrix a = new Matrix(new double[][]{{1, 2}, {3, 4}});
         Matrix b = new Matrix(new double[][]{{5, 6}, {7, 8}});
-        assertEquals(new Matrix(new double[][]{{19, 22}, {43, 50}}), a.dot(b));
+        expect(a.dot(b)).toBe(new Matrix(new double[][]{{19, 22}, {43, 50}}));
     }
 
-    @Test void dotNonSquare() {
+    static void dotNonSquare() {
         Matrix a = new Matrix(new double[][]{{1, 2, 3}});
         Matrix b = new Matrix(new double[][]{{4}, {5}, {6}});
         Matrix c = a.dot(b);
-        assertEquals(1, c.getRows());
-        assertEquals(1, c.getCols());
-        assertEquals(32.0, c.get(0, 0), EPS);
+        expect(c.getRows()).toBe(1);
+        expect(c.getCols()).toBe(1);
+        expect(Math.abs(c.get(0, 0) - 32.0) <= EPS).toBeTrue();
     }
 
-    @Test void dotIdentity() {
+    static void dotIdentity() {
         Matrix a = new Matrix(new double[][]{{1, 2}, {3, 4}});
         Matrix eye = new Matrix(new double[][]{{1, 0}, {0, 1}});
-        assertEquals(a, a.dot(eye));
-        assertEquals(a, eye.dot(a));
+        expect(a.dot(eye)).toBe(a);
+        expect(eye.dot(a)).toBe(a);
     }
 
-    @Test void dotDimensionMismatch() {
-        assertThrows(IllegalArgumentException.class, () ->
-            new Matrix(new double[][]{{1, 2}}).dot(new Matrix(new double[][]{{1, 2}})));
+    static void dotDimensionMismatch() {
+        expectThrown(() ->
+                new Matrix(new double[][]{{1, 2}}).dot(new Matrix(new double[][]{{1, 2}})))
+                .toThrow(IllegalArgumentException.class);
     }
 
     // ========================================================================
     // Equality & Immutability
     // ========================================================================
 
-    @Test void equality() {
+    static void equality() {
         Matrix a = new Matrix(new double[][]{{1, 2}, {3, 4}});
         Matrix b = new Matrix(new double[][]{{1, 2}, {3, 4}});
-        assertEquals(a, b);
-        assertEquals(a.hashCode(), b.hashCode());
+        expect(a).toBe(b);
+        expect(a.hashCode()).toBe(b.hashCode());
     }
 
-    @Test void inequality() {
-        assertNotEquals(
-            new Matrix(new double[][]{{1, 2}}),
-            new Matrix(new double[][]{{1, 3}}));
+    static void inequality() {
+        expect(new Matrix(new double[][]{{1, 2}}))
+                .not()
+                .toBe(new Matrix(new double[][]{{1, 3}}));
     }
 
-    @Test void immutability() {
+    static void immutability() {
         Matrix a = new Matrix(new double[][]{{1, 2}, {3, 4}});
         a.add(new Matrix(new double[][]{{10, 20}, {30, 40}}));
-        assertEquals(1.0, a.get(0, 0));
+        expect(a.get(0, 0)).toBe(1.0);
     }
 
-    @Test void getDataReturnsCopy() {
+    static void getDataReturnsCopy() {
         Matrix m = new Matrix(new double[][]{{1, 2}});
         double[][] copy = m.getData();
         copy[0][0] = 999;
-        assertEquals(1.0, m.get(0, 0));
+        expect(m.get(0, 0)).toBe(1.0);
     }
 }

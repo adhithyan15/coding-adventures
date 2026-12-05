@@ -1,14 +1,87 @@
 """Deterministic tests for collection, replay, analysis, and the executable workload."""
 
-import json
-import random
-import statistics
-from pathlib import Path
+from __future__ import annotations
 
-import pytest
+import io
+import json
+import math
+import random
+import re
+import statistics
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from microbenchmark import Config, Observation, Report, analyze, array_driver, collect
 from microbenchmark.array_driver import ARRAY, ONE_PASS, indexed, iterated
+
+
+class _ExcInfo:
+    """Captured exception container mimicking pytest.ExceptionInfo."""
+
+    def __init__(self) -> None:
+        self.value: BaseException | None = None
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[_ExcInfo]:
+    """Assert that the block raises ``exc_type`` (optionally matching regex)."""
+    info = _ExcInfo()
+    try:
+        yield info
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        info.value = exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+class _Approx:
+    """Minimal tolerance matcher replacing ``pytest.approx`` for scalars/sequences."""
+
+    def __init__(
+        self, expected: object, *, rel: float = 1e-6, abs: float = 1e-12
+    ) -> None:
+        self.expected = expected
+        self.rel = rel
+        self.abs = abs
+
+    def _scalar_eq(self, a: object, b: object) -> bool:
+        if (
+            not isinstance(a, (int, float))
+            or isinstance(a, bool)
+            or not isinstance(b, (int, float))
+            or isinstance(b, bool)
+        ):
+            return False
+        tol = max(self.abs, self.rel * max(math.fabs(float(a)), math.fabs(float(b))))
+        return math.fabs(float(a) - float(b)) <= tol
+
+    def __eq__(self, actual: object) -> bool:
+        if isinstance(self.expected, (list, tuple)) and isinstance(
+            actual, (list, tuple)
+        ):
+            return len(self.expected) == len(actual) and all(
+                self._scalar_eq(a, b)
+                for a, b in zip(actual, self.expected, strict=True)
+            )
+        return self._scalar_eq(actual, self.expected)
+
+    def __repr__(self) -> str:
+        return f"_approx({self.expected!r}, rel={self.rel!r}, abs={self.abs!r})"
+
+
+def _approx(expected: object, *, rel: float = 1e-6, abs: float = 1e-12) -> _Approx:
+    return _Approx(expected, rel=rel, abs=abs)
 
 FIXTURE = Path(__file__).with_name("microbenchmark-pairs-v1.json")
 if not FIXTURE.exists():
@@ -63,7 +136,7 @@ def test_calibration_doubles_to_target_and_fails_at_limit():
     )
     assert result.batch_size == 2
     assert calls[:6] == [1, 1, 1, 1, 2, 2]
-    with pytest.raises(ValueError, match="calibration limit"):
+    with _raises(ValueError, match="calibration limit"):
         collect(
             good,
             good,
@@ -73,38 +146,39 @@ def test_calibration_doubles_to_target_and_fails_at_limit():
         )
 
 
-@pytest.mark.parametrize("bad", [-1, 2**63])
-def test_bad_checksum_or_clock_arithmetic_is_rejected(bad):
-    with pytest.raises(ValueError):
+_BAD_CHECKSUMS = [-1, 2**63]
+
+
+def _check_bad_checksum_or_clock_arithmetic(bad: int) -> None:
+    with _raises(ValueError):
         collect(good, good, bad, Config(pairs=1))
 
 
-@pytest.mark.parametrize(
-    "config",
-    [
-        Config(pairs=0),
-        Config(pairs=10_001),
-        Config(pairs=True),
-        Config(confidence_percent=0),
-        Config(confidence_percent=100),
-        Config(confidence_percent=True),
-        Config(minimum_factor=1),
-        Config(minimum_factor=float("inf")),
-        Config(seed=2**63),
-        Config(seed=-(2**63) - 1),
-        Config(target_ns=0),
-        Config(max_batch=0),
-        Config(target_ns=2**63),
-    ],
-)
-def test_invalid_collector_configs_fail_before_workloads(config):
+_INVALID_CONFIGS = [
+    Config(pairs=0),
+    Config(pairs=10_001),
+    Config(pairs=True),
+    Config(confidence_percent=0),
+    Config(confidence_percent=100),
+    Config(confidence_percent=True),
+    Config(minimum_factor=1),
+    Config(minimum_factor=float("inf")),
+    Config(seed=2**63),
+    Config(seed=-(2**63) - 1),
+    Config(target_ns=0),
+    Config(max_batch=0),
+    Config(target_ns=2**63),
+]
+
+
+def _check_invalid_collector_config(config: Config) -> None:
     called = []
 
     def workload(batch):
         called.append(batch)
         return ONE_PASS * batch
 
-    with pytest.raises(ValueError):
+    with _raises(ValueError):
         collect(workload, workload, ONE_PASS, config)
     assert called == []
 
@@ -117,11 +191,11 @@ def test_integer_factor_normalizes_to_binary64_in_config_and_report():
 
 
 def test_warmup_rejects_invalid_checksum_and_propagates_workload_errors():
-    with pytest.raises(ValueError, match="mismatch"):
+    with _raises(ValueError, match="mismatch"):
         collect(lambda batch: 0, good, ONE_PASS, Config(pairs=1))
-    with pytest.raises(ValueError, match="checksum must fit"):
+    with _raises(ValueError, match="checksum must fit"):
         collect(lambda batch: True, good, ONE_PASS, Config(pairs=1))
-    with pytest.raises(RuntimeError, match="warm failed"):
+    with _raises(RuntimeError, match="warm failed"):
         collect(
             lambda batch: (_ for _ in ()).throw(RuntimeError("warm failed")),
             good,
@@ -142,7 +216,7 @@ def test_checksum_overflow_is_checked_before_batch_workload_or_clock():
         clock_calls.append(None)
         return len(clock_calls)
 
-    with pytest.raises(ValueError, match="batch checksum arithmetic"):
+    with _raises(ValueError, match="batch checksum arithmetic"):
         collect(
             workload,
             workload,
@@ -166,25 +240,31 @@ def test_timed_workload_error_propagates_without_a_partial_report():
             raise RuntimeError("timed failure")
         return ONE_PASS * batch
 
-    with pytest.raises(RuntimeError, match="timed failure"):
+    with _raises(RuntimeError, match="timed failure"):
         collect(fails_after_warmup, good, ONE_PASS, Config(pairs=1), fixed_clock([1]))
 
 
-@pytest.mark.parametrize("invalid", [True, -1, 2**63])
-def test_clock_rejects_invalid_start_ticks(invalid):
-    with pytest.raises(ValueError, match="clock"):
+_INVALID_START_TICKS = [True, -1, 2**63]
+
+
+def _check_invalid_start_ticks(invalid: object) -> None:
+    with _raises(ValueError, match="clock"):
         collect(good, good, ONE_PASS, Config(pairs=1), lambda: invalid)
 
 
-@pytest.mark.parametrize("ticks", [[0, True], [0, -1], [0, 2**63]])
-def test_clock_rejects_invalid_end_ticks(ticks):
+_INVALID_END_TICKS = [[0, True], [0, -1], [0, 2**63]]
+
+
+def _check_invalid_end_ticks(ticks: list[object]) -> None:
     values = iter(ticks)
-    with pytest.raises(ValueError, match="clock"):
+    with _raises(ValueError, match="clock"):
         collect(good, good, ONE_PASS, Config(pairs=1), lambda: next(values))
 
 
-@pytest.mark.parametrize("bad_checksum", [True, 1.0, 0, 2**63])
-def test_timed_batch_rejects_invalid_or_wrong_checksum(bad_checksum):
+_BAD_TIMED_CHECKSUMS = [True, 1.0, 0, 2**63]
+
+
+def _check_timed_batch_bad_checksum(bad_checksum: object) -> None:
     calls = 0
 
     def candidate(batch):
@@ -192,7 +272,7 @@ def test_timed_batch_rejects_invalid_or_wrong_checksum(bad_checksum):
         calls += 1
         return ONE_PASS * batch if calls == 1 else bad_checksum
 
-    with pytest.raises(ValueError):
+    with _raises(ValueError):
         collect(
             good,
             candidate,
@@ -203,7 +283,7 @@ def test_timed_batch_rejects_invalid_or_wrong_checksum(bad_checksum):
 
 
 def test_zero_measurement_error_and_regressing_clock():
-    with pytest.raises(ValueError, match="positive"):
+    with _raises(ValueError, match="positive"):
         collect(
             good,
             good,
@@ -212,12 +292,11 @@ def test_zero_measurement_error_and_regressing_clock():
             fixed_clock([1, 1, 0, 1]),
         )
     clock = iter([5, 4])
-    with pytest.raises(ValueError, match="clock"):
+    with _raises(ValueError, match="clock"):
         collect(good, good, ONE_PASS, Config(pairs=1), lambda: next(clock))
 
 
-@pytest.mark.parametrize("case", PORTABLE["cases"], ids=lambda case: case["name"])
-def test_shared_fixture_replay(case):
+def _check_shared_fixture_replay(case: dict[str, object]) -> None:
     result = analyze(
         [
             Observation(case["baseline_ns"], candidate, "baseline-first")
@@ -226,9 +305,9 @@ def test_shared_fixture_replay(case):
         PORTABLE["confidence_percent"],
         PORTABLE["minimum_factor"],
     )
-    assert result.ratio == pytest.approx(case["ratio"])
+    assert result.ratio == _approx(case["ratio"])
     assert (
-        result.interval == pytest.approx(case["interval"])
+        result.interval == _approx(case["interval"])
         if case["interval"]
         else result.interval is None
     )
@@ -241,47 +320,50 @@ def test_large_int64_ratio_uses_binary64_operands():
     assert result.ratio == float(top - 3) / float(top - 7)
 
 
-@pytest.mark.parametrize(
-    "observation",
-    [
-        None,
-        Observation(0, 1, "baseline-first"),
-        Observation(1, 0, "baseline-first"),
-        Observation(True, 1, "baseline-first"),
-        Observation(1, 2**63, "candidate-first"),
-        Observation(1, 1, None),
-    ],
-)
-def test_analysis_rejects_malformed_observations(observation):
-    with pytest.raises(ValueError):
+_MALFORMED_OBSERVATIONS = [
+    None,
+    Observation(0, 1, "baseline-first"),
+    Observation(1, 0, "baseline-first"),
+    Observation(True, 1, "baseline-first"),
+    Observation(1, 2**63, "candidate-first"),
+    Observation(1, 1, None),
+]
+
+
+def _check_malformed_observation(observation: object) -> None:
+    with _raises(ValueError):
         analyze([observation])
 
 
-@pytest.mark.parametrize(
-    "factor",
-    [True, float("inf"), float("nan"), 10**10000],
-    ids=["bool", "infinity", "nan", "huge-int"],
-)
-def test_factor_rejects_non_binary64_or_unrepresentable_values(factor):
-    with pytest.raises(ValueError, match="factor"):
+_BAD_FACTORS = [
+    ("bool", True),
+    ("infinity", float("inf")),
+    ("nan", float("nan")),
+    ("huge-int", 10**10000),
+]
+
+
+def _check_bad_factor(factor: object) -> None:
+    with _raises(ValueError, match="factor"):
         analyze([Observation(1, 1, "baseline-first")], minimum_factor=factor)
 
 
-@pytest.mark.parametrize(
-    "pairs,confidence,factor",
-    [
-        ([], 95, 1.05),
-        ([Observation(1, 1, "baseline-first")], 0, 1.05),
-        ([Observation(1, 1, "baseline-first")], 95, 1),
-    ],
-)
-def test_invalid_analysis_inputs(pairs, confidence, factor):
-    with pytest.raises(ValueError):
+_INVALID_ANALYSIS_INPUTS = [
+    ([], 95, 1.05),
+    ([Observation(1, 1, "baseline-first")], 0, 1.05),
+    ([Observation(1, 1, "baseline-first")], 95, 1),
+]
+
+
+def _check_invalid_analysis_input(
+    pairs: list[Observation], confidence: int, factor: float
+) -> None:
+    with _raises(ValueError):
         analyze(pairs, confidence, factor)
 
 
 def test_analysis_validates_order_and_zero_calibration_can_expand():
-    with pytest.raises(ValueError, match="order"):
+    with _raises(ValueError, match="order"):
         analyze([Observation(1, 1, "first-ish")])
     # Zero calibration intervals trigger doubling; positive measured intervals pass.
     report = collect(
@@ -299,74 +381,68 @@ def test_report_rejects_invalid_order_and_interval_shape():
         good, good, ONE_PASS, Config(pairs=1, target_ns=1), fixed_clock([1] * 4)
     ).to_dict()
     report["pairs"][0]["order"] = "sideways"
-    with pytest.raises(ValueError, match="order"):
+    with _raises(ValueError, match="order"):
         Report.from_dict(report)
     report = collect(
         good, good, ONE_PASS, Config(pairs=1, target_ns=1), fixed_clock([1] * 4)
     ).to_dict()
     report["analysis"]["interval"] = {"low": 1, "high": 1}
-    with pytest.raises(ValueError, match="interval"):
+    with _raises(ValueError, match="interval"):
         Report.from_dict(report)
     report = collect(
         good, good, ONE_PASS, Config(pairs=1, target_ns=1), fixed_clock([1] * 4)
     ).to_dict()
     report["batch_size"] = 2**63
-    with pytest.raises(ValueError, match="batch_size"):
+    with _raises(ValueError, match="batch_size"):
         Report.from_dict(report)
     report = collect(
         good, good, ONE_PASS, Config(pairs=1, target_ns=1), fixed_clock([1] * 4)
     ).to_dict()
     report["analysis"]["ratio"] = 2.0
-    with pytest.raises(ValueError, match="analysis does not match"):
+    with _raises(ValueError, match="analysis does not match"):
         Report.from_dict(report)
 
 
-@pytest.mark.parametrize(
-    "mutation",
-    [
-        lambda report: report.update(config=None),
-        lambda report: report["config"].pop("seed"),
-        lambda report: report.update(pairs=None),
-        lambda report: report.update(pairs=[None]),
-        lambda report: report["pairs"][0].update(candidate_ns=True),
-        lambda report: report["pairs"][0].pop("baseline_ns"),
-        lambda report: report.update(analysis=None),
-        lambda report: report["analysis"].update(interval=[True, 1.0]),
-        lambda report: report["analysis"].update(interval=[10**10000, 1.0]),
-        lambda report: report["analysis"].update(ratio=True),
-        lambda report: report["analysis"].update(verdict=None),
-    ],
-    ids=[
-        "config-type",
-        "missing-config-field",
-        "pairs-type",
-        "row-type",
-        "duration-type",
-        "missing-duration",
-        "analysis-type",
+_REPORT_MUTATIONS = [
+    ("config-type", lambda report: report.update(config=None)),
+    ("missing-config-field", lambda report: report["config"].pop("seed")),
+    ("pairs-type", lambda report: report.update(pairs=None)),
+    ("row-type", lambda report: report.update(pairs=[None])),
+    ("duration-type", lambda report: report["pairs"][0].update(candidate_ns=True)),
+    ("missing-duration", lambda report: report["pairs"][0].pop("baseline_ns")),
+    ("analysis-type", lambda report: report.update(analysis=None)),
+    (
         "boolean-interval",
+        lambda report: report["analysis"].update(interval=[True, 1.0]),
+    ),
+    (
         "large-int-interval",
-        "boolean-ratio",
-        "verdict-type",
-    ],
-)
-def test_report_from_dict_rejects_malformed_json_shapes(mutation):
+        lambda report: report["analysis"].update(interval=[10**10000, 1.0]),
+    ),
+    ("boolean-ratio", lambda report: report["analysis"].update(ratio=True)),
+    ("verdict-type", lambda report: report["analysis"].update(verdict=None)),
+]
+
+
+def _check_report_from_dict_rejects_malformed(
+    mutation: Callable[[dict], object],
+) -> None:
     report = collect(
         good, good, ONE_PASS, Config(pairs=1, target_ns=1), fixed_clock([1] * 4)
     ).to_dict()
     mutation(report)
-    with pytest.raises(ValueError):
+    with _raises(ValueError):
         Report.from_dict(report)
 
 
 def test_report_from_dict_rejects_non_object_and_wrong_pair_count():
-    with pytest.raises(ValueError, match="malformed"):
+    with _raises(ValueError, match="malformed"):
         Report.from_dict(None)
     report = collect(
         good, good, ONE_PASS, Config(pairs=1, target_ns=1), fixed_clock([1] * 4)
     ).to_dict()
     report["pairs"] = []
-    with pytest.raises(ValueError, match="pair count"):
+    with _raises(ValueError, match="pair count"):
         Report.from_dict(report)
 
 
@@ -398,7 +474,7 @@ def test_seeded_generated_analysis_properties():
             assert 0 < report.interval[0] <= report.interval[1]
 
 
-def test_array_workload_correctness_and_cli_json_entrypoint(capsys, monkeypatch):
+def test_array_workload_correctness_and_cli_json_entrypoint():
     assert len(ARRAY) == 4096
     assert ONE_PASS == 511533
     assert indexed(2) == iterated(2) == ONE_PASS * 2
@@ -407,11 +483,15 @@ def test_array_workload_correctness_and_cli_json_entrypoint(capsys, monkeypatch)
     def deterministic_collect(baseline, candidate, checksum, config):
         return collect(baseline, candidate, checksum, config, fixed_clock([1, 1, 1, 1]))
 
-    monkeypatch.setattr(array_driver, "collect", deterministic_collect)
-    array_driver.main(args)
-    first = capsys.readouterr().out
-    array_driver.main(args)
-    second = capsys.readouterr().out
+    with mock.patch.object(array_driver, "collect", deterministic_collect):
+        buf1 = io.StringIO()
+        with redirect_stdout(buf1):
+            array_driver.main(args)
+        first = buf1.getvalue()
+        buf2 = io.StringIO()
+        with redirect_stdout(buf2):
+            array_driver.main(args)
+        second = buf2.getvalue()
     assert first == second
     result = json.loads(first)
     assert result["workload"] == "indexed-array-sum-4096"
@@ -423,11 +503,12 @@ def test_array_workload_correctness_and_cli_json_entrypoint(capsys, monkeypatch)
     )
 
 
-def test_cli_help_and_invalid_configuration_are_user_facing(monkeypatch, capsys):
-    with pytest.raises(SystemExit) as help_exit:
+def test_cli_help_and_invalid_configuration_are_user_facing():
+    help_buf = io.StringIO()
+    with redirect_stdout(help_buf), _raises(SystemExit) as help_exit:
         array_driver.main(["--help"])
-    assert help_exit.value.code == 0
-    help_text = capsys.readouterr().out
+    assert help_exit.value is not None and help_exit.value.code == 0
+    help_text = help_buf.getvalue()
     for option in (
         "--pairs",
         "--confidence",
@@ -442,8 +523,92 @@ def test_cli_help_and_invalid_configuration_are_user_facing(monkeypatch, capsys)
     def validate_config(_baseline, _candidate, _checksum, config):
         config.validate()
 
-    monkeypatch.setattr(array_driver, "collect", validate_config)
-    with pytest.raises(SystemExit) as error_exit:
+    err_buf = io.StringIO()
+    with (
+        mock.patch.object(array_driver, "collect", validate_config),
+        redirect_stderr(err_buf),
+        _raises(SystemExit) as error_exit,
+    ):
         array_driver.main(["--pairs", "0"])
-    assert error_exit.value.code == 2
-    assert "pairs must be from 1 through 10000" in capsys.readouterr().err
+    assert error_exit.value is not None and error_exit.value.code == 2
+    assert "pairs must be from 1 through 10000" in err_buf.getvalue()
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all microbenchmark tests into a deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("test_") and callable(obj):
+            suite.add(name, _wrap(obj))
+    for idx, bad in enumerate(_BAD_CHECKSUMS):
+        suite.add(
+            f"test_bad_checksum_or_clock_arithmetic_is_rejected/case-{idx}",
+            _wrap(lambda b=bad: _check_bad_checksum_or_clock_arithmetic(b)),
+        )
+    for idx, cfg in enumerate(_INVALID_CONFIGS):
+        suite.add(
+            f"test_invalid_collector_configs_fail_before_workloads/case-{idx}",
+            _wrap(lambda c=cfg: _check_invalid_collector_config(c)),
+        )
+    for idx, invalid in enumerate(_INVALID_START_TICKS):
+        suite.add(
+            f"test_clock_rejects_invalid_start_ticks/case-{idx}",
+            _wrap(lambda v=invalid: _check_invalid_start_ticks(v)),
+        )
+    for idx, ticks in enumerate(_INVALID_END_TICKS):
+        suite.add(
+            f"test_clock_rejects_invalid_end_ticks/case-{idx}",
+            _wrap(lambda t=ticks: _check_invalid_end_ticks(t)),
+        )
+    for idx, bad_checksum in enumerate(_BAD_TIMED_CHECKSUMS):
+        suite.add(
+            f"test_timed_batch_rejects_invalid_or_wrong_checksum/case-{idx}",
+            _wrap(lambda bc=bad_checksum: _check_timed_batch_bad_checksum(bc)),
+        )
+    for case in PORTABLE["cases"]:
+        suite.add(
+            f"test_shared_fixture_replay/{case['name']}",
+            _wrap(lambda c=case: _check_shared_fixture_replay(c)),
+        )
+    for idx, obs in enumerate(_MALFORMED_OBSERVATIONS):
+        suite.add(
+            f"test_analysis_rejects_malformed_observations/case-{idx}",
+            _wrap(lambda o=obs: _check_malformed_observation(o)),
+        )
+    for label, factor in _BAD_FACTORS:
+        suite.add(
+            f"test_factor_rejects_non_binary64_or_unrepresentable_values/{label}",
+            _wrap(lambda f=factor: _check_bad_factor(f)),
+        )
+    for idx, (pairs, confidence, factor) in enumerate(_INVALID_ANALYSIS_INPUTS):
+        suite.add(
+            f"test_invalid_analysis_inputs/case-{idx}",
+            _wrap(
+                lambda p=pairs, c=confidence, f=factor: (
+                    _check_invalid_analysis_input(p, c, f)
+                )
+            ),
+        )
+    for label, mutation in _REPORT_MUTATIONS:
+        suite.add(
+            f"test_report_from_dict_rejects_malformed_json_shapes/{label}",
+            _wrap(lambda m=mutation: _check_report_from_dict_rejects_malformed(m)),
+        )
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

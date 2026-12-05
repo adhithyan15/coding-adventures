@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # Replace a file with one update operation in apply_patch
 
 An `apply_patch` request tried to delete and add the same path in one patch.

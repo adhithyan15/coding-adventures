@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Migrate test suite from `vitest` / `@vitest/coverage-v8` to `@coding-adventures/test-bootstrap` and native `node --test` with `--experimental-test-coverage`.
+- Add conditional package `exports`, `tsconfig.test.json`, and `tests/resolve-ts.mjs`.
+
 - Add the immutable TypeScript D18Q `D18G` grant model, exact binary codec,
   explicit-material and CSPRNG sealing, fail-closed opening order, and stable
   error taxonomy.

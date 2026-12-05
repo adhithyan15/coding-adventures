@@ -12,7 +12,7 @@ from __future__ import annotations
 import sys
 import tracemalloc
 
-import pytest
+import _harness as pytest
 
 from coding_adventures_warrant_corpus.v2 import STANDARD, Program, Semantics
 from coding_adventures_warrant_corpus.v2.arith import WindowExceeded, wrap

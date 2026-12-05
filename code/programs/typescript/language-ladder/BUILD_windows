@@ -1,3 +1,5 @@
+npm ci --prefix ../../../packages/typescript/test-bootstrap --silent
+npm run build --prefix ../../../packages/typescript/test-bootstrap
 npm ci --silent --prefix ../../../packages/typescript/pixel-container
 npm ci --silent --prefix ../../../packages/typescript/paint-instructions
 npm ci --silent --prefix ../../../packages/typescript/paint-vm

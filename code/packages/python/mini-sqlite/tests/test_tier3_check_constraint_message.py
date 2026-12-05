@@ -18,9 +18,8 @@ from __future__ import annotations
 
 import sqlite3
 
-import pytest
-
 import mini_sqlite
+from _harness import raises
 from mini_sqlite import errors as mini_errors
 
 
@@ -33,9 +32,9 @@ def _expect_check_error(ddl: str, insert: str, expected_expr: str) -> None:
     for c in (mini, ref):
         c.execute(ddl)
     expected_msg = f"CHECK constraint failed: {expected_expr}"
-    with pytest.raises(mini_errors.IntegrityError) as mini_exc:
+    with raises(mini_errors.IntegrityError) as mini_exc:
         mini.execute(insert)
-    with pytest.raises(sqlite3.IntegrityError) as ref_exc:
+    with raises(sqlite3.IntegrityError) as ref_exc:
         ref.execute(insert)
     assert str(mini_exc.value) == expected_msg, (
         f"mini message {str(mini_exc.value)!r} does not match expected"

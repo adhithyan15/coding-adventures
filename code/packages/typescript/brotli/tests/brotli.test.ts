@@ -1,11 +1,11 @@
 /**
- * CMP06 Brotli — vitest test suite
+ * CMP06 Brotli — test-bootstrap test suite
  *
  * All 10 test cases from the spec plus additional edge cases and
  * structural verification of the wire format.
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { compress, decompress } from "../src/brotli.js";
 
 // ---------------------------------------------------------------------------

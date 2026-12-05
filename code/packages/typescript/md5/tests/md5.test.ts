@@ -16,7 +16,7 @@
  *  12. Equivalence: streaming == one-shot
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { VERSION, md5, md5Hex, toHex, MD5Hasher } from "../src/index.js";
 
 // ─── Helper ──────────────────────────────────────────────────────────────────
@@ -97,7 +97,7 @@ describe("toHex", () => {
 
   it("produces lowercase hex only", () => {
     const hex = toHex(new Uint8Array([0xab, 0xcd, 0xef]));
-    expect(hex).toMatch(/^[0-9a-f]+$/);
+    expect(/^[0-9a-f]+$/.test(hex)).toBe(true);
   });
 
   it("pads single-digit hex values with leading zero", () => {
@@ -125,7 +125,7 @@ describe("md5 output format", () => {
   });
 
   it("md5Hex returns lowercase hex only", () => {
-    expect(md5Hex(enc("abc"))).toMatch(/^[0-9a-f]{32}$/);
+    expect(/^[0-9a-f]{32}$/.test(md5Hex(enc("abc")))).toBe(true);
   });
 
   it("md5Hex is consistent with toHex(md5(...))", () => {
@@ -282,7 +282,7 @@ describe("edge cases", () => {
     for (let i = 0; i < 256; i++) data[i] = i;
     const result = md5Hex(data);
     expect(result).toHaveLength(32);
-    expect(result).toMatch(/^[0-9a-f]{32}$/);
+    expect(/^[0-9a-f]{32}$/.test(result)).toBe(true);
   });
 
   it("same input always produces same output (determinism)", () => {
@@ -299,7 +299,7 @@ describe("edge cases", () => {
     const data = new Uint8Array(10_000).fill(0x41); // 10000 'A's
     const result = md5Hex(data);
     expect(result).toHaveLength(32);
-    expect(result).toMatch(/^[0-9a-f]{32}$/);
+    expect(/^[0-9a-f]{32}$/.test(result)).toBe(true);
   });
 });
 

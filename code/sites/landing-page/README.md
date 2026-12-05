@@ -57,15 +57,20 @@ the last good page visible if a rebuild fails.
 
 ## Editing the page
 
-- `data/index.landing` owns copy, navigation, cards, repository statistics,
-  Forme status, and links.
-  Its dated snapshot matches the root README's tracked-path census and counting
-  rules. When refreshing it, update both documents from the same `main` commit,
-  set `site.updated`, and check Forme's completion roadmap and each product's
-  acceptance ledger before changing capability claims. Keep live Pages routes
-  in `labs`; use repository links in `workshop` for source and design tracks.
-  `verify.ts` reads snapshot values from the authored model so a content refresh
-  does not need a second hand-maintained list of numbers.
+- `data/index.landing` owns copy, navigation, the three doors, the seven
+  product lines, featured demos, cards, Forme status, and links. It holds no
+  repository statistics: the evidence strip, the "as of" stamp, the footer date
+  and the numbers inside prose (`{lanes}`, `{packages}` placeholders) are
+  generated at build time from `../data/portfolio-stats.json` by `evidence.ts`.
+  Refresh that file with `code/scripts/portfolio_stats.py` and rebuild; do not
+  type a number into the page. Product-line names map to anchors on the
+  products site (`#line-<slug>`) through `lineAnchor` in `model.ts`. Check
+  Forme's completion roadmap and each product's acceptance ledger before
+  changing capability claims. Keep live Pages routes in `labs`; use repository
+  links in `workshop` for source and design tracks.
+- `verify.ts` reads the same stats file and fails the build unless every strip
+  value, label, the stamp, and every door, line and demo link appear in the
+  generated HTML.
 - `landing-style.ts` owns backend-portable style tokens and rules.
 - `landing.css` owns web-only layout primitives that the current
   backend-neutral Style IR does not model, including grid, flex, pseudo

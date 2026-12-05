@@ -1,18 +1,42 @@
 """Tests for Verilog -> HIR elaboration."""
 
-import pytest
+from __future__ import annotations
 
-from hdl_elaboration import elaborate_verilog
+import re
+import tempfile
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from pathlib import Path
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from hdl_ir import (
     BinaryOp,
     Concat,
     ContAssign,
     Direction,
-    PortRef,
     SourceLang,
     TyLogic,
     TyVector,
 )
+
+from hdl_elaboration import elaborate_verilog
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    """Assert that the block raises ``exc_type`` (optionally matching regex)."""
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
 
 
 # ---- Smoke tests ----
@@ -122,7 +146,7 @@ def test_adder4_validates_clean():
     assert h6_errors == [], f"unexpected H6 errors: {h6_errors}"
 
 
-def test_adder4_json_round_trip(tmp_path):
+def test_adder4_json_round_trip():
     src = """
     module adder4(input [3:0] a, input [3:0] b, input cin,
                   output [3:0] sum, output cout);
@@ -130,10 +154,11 @@ def test_adder4_json_round_trip(tmp_path):
     endmodule
     """
     hir = elaborate_verilog(src, top="adder4")
-    p = tmp_path / "adder4.json"
-    hir.to_json(p)
-    from hdl_ir import HIR
-    rt = HIR.from_json(p)
+    with tempfile.TemporaryDirectory() as tmp:
+        p = Path(tmp) / "adder4.json"
+        hir.to_json(p)
+        from hdl_ir import HIR
+        rt = HIR.from_json(p)
     assert rt.top == hir.top
     assert "adder4" in rt.modules
     assert len(rt.modules["adder4"].ports) == 5
@@ -179,5 +204,31 @@ def test_subtract():
 
 def test_unknown_top_raises():
     src = "module foo(input a, output y); assign y = a; endmodule"
-    with pytest.raises(KeyError, match="top module"):
+    with _raises(KeyError, match="top module"):
         elaborate_verilog(src, top="not_there")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all Verilog elaboration tests into a deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("test_") and callable(obj):
+            suite.add(name, _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

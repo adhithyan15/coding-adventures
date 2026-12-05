@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   Circuit,
   SpiceError,
@@ -18,6 +18,16 @@ import {
 function expectClose(actual: number | undefined, expected: number): void {
   expect(actual).not.toBeUndefined();
   expect(actual!).toBeCloseTo(expected, 6);
+}
+
+function expectThrowsSpiceError(fn: () => unknown): void {
+  let caught: unknown;
+  try {
+    fn();
+  } catch (err) {
+    caught = err;
+  }
+  expect(caught instanceof SpiceError).toBe(true);
 }
 
 function entry(
@@ -151,8 +161,8 @@ describe("sensDc", () => {
   it("rejects missing output nodes", () => {
     const circuit = new Circuit();
 
-    expect(() => sensDc(circuit, "missing")).toThrowError(SpiceError);
-    expect(() => sensDc(circuit, "missing")).toThrowError(
+    expectThrowsSpiceError(() => sensDc(circuit, "missing"));
+    expect(() => sensDc(circuit, "missing")).toThrow(
       "output node was not found in circuit",
     );
   });

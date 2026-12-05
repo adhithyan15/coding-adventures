@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { generateKeypair } from "@coding-adventures/ed25519";
 import {
   parseManifest,
@@ -76,14 +76,14 @@ describe("signManifest", () => {
     expect(() => signManifest(parseManifest(M), ENTRY, {
       secretSeed: new Uint8Array(16),
       publicKey: keys.publicKey,
-    })).toThrowError(/secretSeed/);
+    })).toThrow(/secretSeed/);
   });
 
   it("rejects wrong-length publicKey", () => {
     expect(() => signManifest(parseManifest(M), ENTRY, {
       secretSeed: SEED,
       publicKey: new Uint8Array(16),
-    })).toThrowError(/publicKey/);
+    })).toThrow(/publicKey/);
   });
 });
 
@@ -155,25 +155,25 @@ describe("assertManifestSigned", () => {
   it("throws on wrong algorithm", () => {
     const m = withSignedManifest();
     const tampered: Manifest = { ...m, signature: { ...m.signature!, algorithm: "rsa" } };
-    expect(() => assertManifestSigned(tampered, ENTRY)).toThrowError(/algorithm/);
+    expect(() => assertManifestSigned(tampered, ENTRY)).toThrow(/algorithm/);
   });
 
   it("throws on verification failure with SIGNATURE_INVALID code", () => {
     const m = withSignedManifest();
     try {
       assertManifestSigned(m, new Uint8Array([0]));
-      expect.fail("should have thrown");
+      throw new Error("should have thrown");
     } catch (err) {
       expect(err).toBeInstanceOf(ManifestError);
       expect((err as ManifestError).code).toBe("SIGNATURE_INVALID");
-      expect((err as ManifestError).message).toMatch(/does not verify/);
+      expect(/does not verify/.test((err as ManifestError).message)).toBe(true);
     }
   });
 
   it("missing signature uses SIGNATURE_FIELD_MISSING (distinct from SIGNATURE_INVALID)", () => {
     try {
       assertManifestSigned(parseManifest(M), ENTRY);
-      expect.fail("should have thrown");
+      throw new Error("should have thrown");
     } catch (err) {
       expect((err as ManifestError).code).toBe("SIGNATURE_FIELD_MISSING");
     }

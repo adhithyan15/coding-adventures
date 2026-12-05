@@ -1,3 +1,7 @@
+---
+category: Native extensions & FFI
+---
+
 # haskell FFI — GHC 9.4.8 int-conversion + runtime dylib path (WEB18)
 
 **Date:** 2026-06-14

@@ -11,7 +11,7 @@
  * the encoder happens to emit.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { deflateSync, deflateRawSync, inflateSync } from "node:zlib";
 import {
   createPixelContainer,

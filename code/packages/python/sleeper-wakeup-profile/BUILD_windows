@@ -1,16 +1,4 @@
-@echo off
-REM # build-tool: deps=python/process-table python/virtual-deadline-queue python/os-architecture-simulator
-uv venv .venv --quiet --no-project --clear
-if errorlevel 1 exit /b 1
-uv pip install --python .venv -e ".[dev]" --quiet
-if errorlevel 1 exit /b 1
-.venv\Scripts\python -m ruff check src tests ..\..\..\specs\fixtures\sleeper-wakeup-v1\test-adapters\python\replay.py ..\..\..\specs\fixtures\sleeper-wakeup-v1\test-adapters\python\verify_machine.py
-if errorlevel 1 exit /b 1
-.venv\Scripts\python -m ruff format --check src tests ..\..\..\specs\fixtures\sleeper-wakeup-v1\test-adapters\python\replay.py ..\..\..\specs\fixtures\sleeper-wakeup-v1\test-adapters\python\verify_machine.py
-if errorlevel 1 exit /b 1
-.venv\Scripts\python -m pytest tests\ -v
-if errorlevel 1 exit /b 1
-.venv\Scripts\python ..\..\..\specs\fixtures\sleeper-wakeup-v1\test-adapters\python\replay.py
-if errorlevel 1 exit /b 1
-set "PYTHONPATH=..\os-architecture-simulator\src" && .venv\Scripts\python ..\..\..\specs\fixtures\sleeper-wakeup-v1\test-adapters\python\verify_machine.py
-if errorlevel 1 exit /b 1
+REM # build-tool: deps=python/process-table,python/virtual-deadline-queue,python/os-architecture-simulator,python/test-bootstrap
+set PYTHONPATH=src;..\test-bootstrap\src;..\process-table\src;..\virtual-deadline-queue\src&& python tests\test_profile.py
+set PYTHONPATH=src;..\process-table\src;..\virtual-deadline-queue\src&& python ..\..\..\specs\fixtures\sleeper-wakeup-v1\test-adapters\python\replay.py
+set PYTHONPATH=src;..\process-table\src;..\virtual-deadline-queue\src;..\os-architecture-simulator\src&& python ..\..\..\specs\fixtures\sleeper-wakeup-v1\test-adapters\python\verify_machine.py

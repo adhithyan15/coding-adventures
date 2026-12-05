@@ -1,18 +1,18 @@
 """Tests for Pipeline, ShaderModule, DescriptorSet."""
 
-import pytest
-from gpu_core import limm, halt, fadd
+from _harness import raises
+from gpu_core import fadd, halt, limm
 
 from compute_runtime import (
-    RuntimeInstance,
-    MemoryType,
     BufferUsage,
     DescriptorBinding,
-    ShaderModule,
-    DescriptorSetLayout,
-    PipelineLayout,
-    Pipeline,
     DescriptorSet,
+    DescriptorSetLayout,
+    MemoryType,
+    Pipeline,
+    PipelineLayout,
+    RuntimeInstance,
+    ShaderModule,
 )
 
 
@@ -170,7 +170,7 @@ class TestDescriptorSet:
             DescriptorBinding(binding=0, type="storage"),
         ])
         desc_set = DescriptorSet(layout)
-        with pytest.raises(ValueError, match="not in layout"):
+        with raises(ValueError, match="not in layout"):
             desc_set.write(99, buf)
 
     def test_freed_buffer(self) -> None:
@@ -183,7 +183,7 @@ class TestDescriptorSet:
             DescriptorBinding(binding=0, type="storage"),
         ])
         desc_set = DescriptorSet(layout)
-        with pytest.raises(ValueError, match="freed"):
+        with raises(ValueError, match="freed"):
             desc_set.write(0, buf)
 
     def test_unbound_returns_none(self) -> None:

@@ -1,30 +1,34 @@
 // hamurabi_test.dart — Unit and security tests for Hamurabi
+import 'dart:io';
+
 import 'package:coding_adventures_hamurabi/coding_adventures_hamurabi.dart';
-import 'package:test/test.dart';
+import 'package:coding_adventures_test_bootstrap/test_bootstrap.dart';
 
-void main() {
-  group('Hamurabi Unit & Security Tests', () {
-    test('initial state invariants (newGame)', () {
+Future<void> main(List<String> args) async {
+  final suite = Suite()
+    ..add('hamurabi/initial-state-invariants', (ctx) {
       final state = newGameFromInt(1337);
-      expect(state.year, equals(1));
-      expect(state.population, equals(100));
-      expect(state.bushels, equals(2800));
-      expect(state.acres, equals(1000));
-      expect(state.landPrice, inInclusiveRange(17, 26));
-      expect(state.harvestPerAcre, equals(3));
-      expect(state.ratsEaten, equals(200));
-      expect(state.starvedLastYear, equals(0));
-      expect(state.starvedTotal, equals(0));
-      expect(state.percentStarvedSum, equals(0));
-      expect(state.immigrantsLastYear, equals(5));
-      expect(state.plagueStruck, isFalse);
-      expect(state.status, equals(const GameStatus.playing()));
-      expect((state.rngInc & BigInt.one), equals(BigInt.one));
-    });
-
-    test('all eight error arms', () {
+      expect(state.year).toBe(1);
+      expect(state.population).toBe(100);
+      expect(state.bushels).toBe(2800);
+      expect(state.acres).toBe(1000);
+      expect(state.landPrice).toBeGreaterThanOrEqual(17);
+      expect(state.landPrice).toBeLessThanOrEqual(26);
+      expect(state.harvestPerAcre).toBe(3);
+      expect(state.ratsEaten).toBe(200);
+      expect(state.starvedLastYear).toBe(0);
+      expect(state.starvedTotal).toBe(0);
+      expect(state.percentStarvedSum).toBe(0);
+      expect(state.immigrantsLastYear).toBe(5);
+      expect(state.plagueStruck).toBeFalsy();
+      expect(state.status == const GameStatus.playing()).toBeTruthy();
+      expect(state.rngInc & BigInt.one).toBe(BigInt.one);
+      return const Pass();
+    })
+    ..add('hamurabi/all-eight-error-arms', (ctx) {
       final state = newGameFromInt(1337);
-      const normalOrder = TurnOrder(acresDelta: 0, bushelsToFeed: 2000, acresToPlant: 100);
+      const normalOrder =
+          TurnOrder(acresDelta: 0, bushelsToFeed: 2000, acresToPlant: 100);
 
       // 1. GameAlreadyEnded
       final wonState = HamurabiState(
@@ -44,8 +48,10 @@ void main() {
         rngState: state.rngState,
         rngInc: state.rngInc,
       );
-      expect(validateOrder(wonState, normalOrder), equals(HamurabiError.gameAlreadyEnded));
-      expect(stepYear(wonState, normalOrder).unwrapErr, equals(HamurabiError.gameAlreadyEnded));
+      expect(validateOrder(wonState, normalOrder))
+          .toBe(HamurabiError.gameAlreadyEnded);
+      expect(stepYear(wonState, normalOrder).unwrapErr)
+          .toBe(HamurabiError.gameAlreadyEnded);
 
       // 2. InvalidOrderBounds (corrupted land price or overflow)
       final badPriceState = HamurabiState(
@@ -65,23 +71,32 @@ void main() {
         rngState: state.rngState,
         rngInc: state.rngInc,
       );
-      expect(validateOrder(badPriceState, normalOrder), equals(HamurabiError.invalidOrderBounds));
+      expect(validateOrder(badPriceState, normalOrder))
+          .toBe(HamurabiError.invalidOrderBounds);
 
       // 3. InsufficientBushelsForLand
-      const buyTooMuch = TurnOrder(acresDelta: 200, bushelsToFeed: 0, acresToPlant: 0);
-      expect(validateOrder(state, buyTooMuch), equals(HamurabiError.insufficientBushelsForLand));
+      const buyTooMuch =
+          TurnOrder(acresDelta: 200, bushelsToFeed: 0, acresToPlant: 0);
+      expect(validateOrder(state, buyTooMuch))
+          .toBe(HamurabiError.insufficientBushelsForLand);
 
       // 4. InsufficientAcresToSell
-      const sellTooMuch = TurnOrder(acresDelta: -1001, bushelsToFeed: 0, acresToPlant: 0);
-      expect(validateOrder(state, sellTooMuch), equals(HamurabiError.insufficientAcresToSell));
+      const sellTooMuch =
+          TurnOrder(acresDelta: -1001, bushelsToFeed: 0, acresToPlant: 0);
+      expect(validateOrder(state, sellTooMuch))
+          .toBe(HamurabiError.insufficientAcresToSell);
 
       // 5. InsufficientBushelsToFeed
-      const feedTooMuch = TurnOrder(acresDelta: 0, bushelsToFeed: 2801, acresToPlant: 0);
-      expect(validateOrder(state, feedTooMuch), equals(HamurabiError.insufficientBushelsToFeed));
+      const feedTooMuch =
+          TurnOrder(acresDelta: 0, bushelsToFeed: 2801, acresToPlant: 0);
+      expect(validateOrder(state, feedTooMuch))
+          .toBe(HamurabiError.insufficientBushelsToFeed);
 
       // 6. InsufficientAcresToPlant
-      const plantTooMuchAcres = TurnOrder(acresDelta: 0, bushelsToFeed: 1000, acresToPlant: 1001);
-      expect(validateOrder(state, plantTooMuchAcres), equals(HamurabiError.insufficientAcresToPlant));
+      const plantTooMuchAcres =
+          TurnOrder(acresDelta: 0, bushelsToFeed: 1000, acresToPlant: 1001);
+      expect(validateOrder(state, plantTooMuchAcres))
+          .toBe(HamurabiError.insufficientAcresToPlant);
 
       // 7. InsufficientPopulationToPlant (1 person tends 10 acres)
       final smallPopState = HamurabiState(
@@ -101,29 +116,39 @@ void main() {
         rngState: state.rngState,
         rngInc: state.rngInc,
       );
-      const plantTooMuchPop = TurnOrder(acresDelta: 0, bushelsToFeed: 1000, acresToPlant: 501);
-      expect(validateOrder(smallPopState, plantTooMuchPop), equals(HamurabiError.insufficientPopulationToPlant));
+      const plantTooMuchPop =
+          TurnOrder(acresDelta: 0, bushelsToFeed: 1000, acresToPlant: 501);
+      expect(validateOrder(smallPopState, plantTooMuchPop))
+          .toBe(HamurabiError.insufficientPopulationToPlant);
 
       // 8. InsufficientGrainForSeed (1 bushel seeds 2 acres)
       // 800 acres needs 400 bushels seed. Bushels left after feed: 2800 - 2500 = 300.
-      const seedStarvedOrder = TurnOrder(acresDelta: 0, bushelsToFeed: 2500, acresToPlant: 800);
-      expect(validateOrder(state, seedStarvedOrder), equals(HamurabiError.insufficientGrainForSeed));
-    });
-
-    test('CWE-190 overflow guards and bounds', () {
+      const seedStarvedOrder =
+          TurnOrder(acresDelta: 0, bushelsToFeed: 2500, acresToPlant: 800);
+      expect(validateOrder(state, seedStarvedOrder))
+          .toBe(HamurabiError.insufficientGrainForSeed);
+      return const Pass();
+    })
+    ..add('hamurabi/cwe190-overflow-guards-and-bounds', (ctx) {
       final state = newGameFromInt(42);
 
       // Huge buy
-      const hugeBuy = TurnOrder(acresDelta: 2147483647, bushelsToFeed: 0, acresToPlant: 0);
-      expect(validateOrder(state, hugeBuy), equals(HamurabiError.insufficientBushelsForLand));
+      const hugeBuy =
+          TurnOrder(acresDelta: 2147483647, bushelsToFeed: 0, acresToPlant: 0);
+      expect(validateOrder(state, hugeBuy))
+          .toBe(HamurabiError.insufficientBushelsForLand);
 
       // Int32.min negation guard: acresDelta = -2147483648
-      const int32MinSell = TurnOrder(acresDelta: -2147483648, bushelsToFeed: 0, acresToPlant: 0);
-      expect(validateOrder(state, int32MinSell), equals(HamurabiError.insufficientAcresToSell));
+      const int32MinSell =
+          TurnOrder(acresDelta: -2147483648, bushelsToFeed: 0, acresToPlant: 0);
+      expect(validateOrder(state, int32MinSell))
+          .toBe(HamurabiError.insufficientAcresToSell);
 
       // Huge plant
-      const hugePlant = TurnOrder(acresDelta: 0, bushelsToFeed: 0, acresToPlant: 4294967295);
-      expect(validateOrder(state, hugePlant), equals(HamurabiError.insufficientAcresToPlant));
+      const hugePlant =
+          TurnOrder(acresDelta: 0, bushelsToFeed: 0, acresToPlant: 4294967295);
+      expect(validateOrder(state, hugePlant))
+          .toBe(HamurabiError.insufficientAcresToPlant);
 
       // Max harvest overflow guard (900M acres * 5 > 4.29B)
       final bigState = HamurabiState(
@@ -143,12 +168,15 @@ void main() {
         rngState: state.rngState,
         rngInc: state.rngInc,
       );
-      const harvestOverflowOrder = TurnOrder(acresDelta: 0, bushelsToFeed: 0, acresToPlant: 900000000);
-      expect(validateOrder(bigState, harvestOverflowOrder), equals(HamurabiError.invalidOrderBounds));
-    });
-
-    test('adversarial state invariants refusal', () {
-      final validOrder = const TurnOrder(acresDelta: 0, bushelsToFeed: 2000, acresToPlant: 1000);
+      const harvestOverflowOrder =
+          TurnOrder(acresDelta: 0, bushelsToFeed: 0, acresToPlant: 900000000);
+      expect(validateOrder(bigState, harvestOverflowOrder))
+          .toBe(HamurabiError.invalidOrderBounds);
+      return const Pass();
+    })
+    ..add('hamurabi/adversarial-state-invariants-refusal', (ctx) {
+      const validOrder =
+          TurnOrder(acresDelta: 0, bushelsToFeed: 2000, acresToPlant: 1000);
 
       // Even rng_inc
       final evenIncState = HamurabiState(
@@ -168,7 +196,8 @@ void main() {
         rngState: BigInt.one,
         rngInc: BigInt.from(2), // even!
       );
-      expect(validateOrder(evenIncState, validOrder), equals(HamurabiError.invalidOrderBounds));
+      expect(validateOrder(evenIncState, validOrder))
+          .toBe(HamurabiError.invalidOrderBounds);
 
       // Year bounds [1, 10]
       final year0 = HamurabiState(
@@ -188,25 +217,27 @@ void main() {
         rngState: BigInt.one,
         rngInc: BigInt.from(109),
       );
-      expect(validateOrder(year0, validOrder), equals(HamurabiError.invalidOrderBounds));
-    });
-
-    test('impeachment and teletype report format', () {
+      expect(validateOrder(year0, validOrder))
+          .toBe(HamurabiError.invalidOrderBounds);
+      return const Pass();
+    })
+    ..add('hamurabi/impeachment-and-teletype-report-format', (ctx) {
       final state = newGameFromInt(100);
-      const starveOrder = TurnOrder(acresDelta: 0, bushelsToFeed: 0, acresToPlant: 0);
+      const starveOrder =
+          TurnOrder(acresDelta: 0, bushelsToFeed: 0, acresToPlant: 0);
       final nextState = stepYear(state, starveOrder).unwrap;
 
-      expect(nextState.status, isA<Impeached>());
+      expect(nextState.status).toBeInstanceOf<Impeached>();
       final imp = nextState.status as Impeached;
-      expect(imp.starvedThisTurn, equals(100));
-      expect(imp.percent, equals(100));
+      expect(imp.starvedThisTurn).toBe(100);
+      expect(imp.percent).toBe(100);
 
       final report = formatReport(nextState);
-      expect(report, contains('YOU STARVED 100 PEOPLE IN ONE YEAR!!!'));
-      expect(report, contains('IMPEACHED AND THROWN OUT OF OFFICE'));
-    });
-
-    test('terminal evaluation ratings in year 11', () {
+      expect(report).toContain('YOU STARVED 100 PEOPLE IN ONE YEAR!!!');
+      expect(report).toContain('IMPEACHED AND THROWN OUT OF OFFICE');
+      return const Pass();
+    })
+    ..add('hamurabi/terminal-evaluation-ratings-year-11', (ctx) {
       // Charlemagne: avg starved <= 3% AND acres per person >= 10
       final wonCharlemagne = HamurabiState(
         year: 11,
@@ -226,7 +257,11 @@ void main() {
         rngInc: BigInt.from(109),
       );
       final report = formatReport(wonCharlemagne);
-      expect(report, contains('CHARLEMAGNE, DISRAELI, AND JEFFERSON COMBINED COULD NOT HAVE DONE BETTER!'));
+      expect(report).toContain(
+        'CHARLEMAGNE, DISRAELI, AND JEFFERSON COMBINED COULD NOT HAVE DONE BETTER!',
+      );
+      return const Pass();
     });
-  });
+
+  exitCode = await runMain(suite, args);
 }

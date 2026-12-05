@@ -9,7 +9,11 @@ name, number of statements, key nonterminal types appearing.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 from lang_parser import ASTNode, find_nodes
+
 from macsyma_parser import format_macsyma_syntax_error, parse_macsyma
 
 
@@ -148,3 +152,29 @@ def test_formats_parser_error_with_line_column_and_caret() -> None:
 def test_formats_parser_error_without_token_metadata() -> None:
     message = format_macsyma_syntax_error("1 +;", ValueError("plain failure"))
     assert message == "Incorrect syntax: plain failure"
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all MACSYMA parser tests into a deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("test_") and callable(obj):
+            suite.add(name, _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

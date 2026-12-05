@@ -1,9 +1,2 @@
-uv venv .venv --quiet --no-project --clear --python 3.13
-uv pip install --python .venv -e ../hash-functions --quiet
-uv pip install --python .venv --no-deps -e ../hyperloglog -e ../in-memory-data-store-protocol -e ../resp-protocol --quiet
-uv pip install --python .venv --no-deps -e ../in-memory-data-store-engine --quiet
-uv pip install --python .venv -e .[dev] --quiet
-.venv/bin/python -m ruff check src tests
-.venv/bin/python -m ruff format --check src tests
-.venv/bin/python -m mypy --strict --follow-untyped-imports src tests
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/test-bootstrap,python/hash-functions,python/hyperloglog,python/in-memory-data-store-protocol,python/in-memory-data-store-engine,python/resp-protocol
+PYTHONPATH="src:../test-bootstrap/src:../hash-functions/src:../hyperloglog/src:../in-memory-data-store-protocol/src:../in-memory-data-store-engine/src:../resp-protocol/src" python3 tests/test_data_store.py

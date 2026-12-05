@@ -135,6 +135,7 @@ fn strict_diagnostic_reuses_the_real_loader_and_goal_checker() {
         .stdout
         .contains("\"rules_identity\":\"raw-bytes-matched\""));
     assert!(out.stdout.contains("\"rules_semantics\":\"not-evaluated\""));
+    assert!(!out.stdout.contains("dependency_closure"));
     assert!(out.stdout.contains("\"role\":\"proof\""));
     assert!(out.stdout.contains("\"role\":\"claim\""));
     assert!(out.stdout.contains(&format!(
@@ -156,6 +157,78 @@ fn strict_diagnostic_reuses_the_real_loader_and_goal_checker() {
     assert!(!out.stdout.contains("authenticated"));
     assert!(!out.stdout.contains("authorized"));
     assert!(!out.stdout.contains("rungs"));
+}
+
+#[test]
+fn strict_diagnostic_can_emit_only_a_checked_goal_dependency_closure() {
+    let w = world("adl");
+    let out = invoke(
+        &w,
+        "adl",
+        &w.chain,
+        &w.signoff,
+        &w.rules,
+        &w.goals,
+        &["--dependency-closure", "gates.and_comm"],
+    );
+    assert_eq!(out.code, 0, "{}", out.stdout);
+    assert!(out.stdout.contains(
+        "\"dependency_closure\":{\"scope\":\"dependency-closure-diagnostic\",\"claim\":\"gates.and_comm\""
+    ));
+    assert!(out.stdout.contains("\"cardinality\":"));
+    for kind in [
+        "axiom",
+        "definition",
+        "theorem",
+        "opaque",
+        "inductive",
+        "constructor",
+        "recursor",
+    ] {
+        assert!(out.stdout.contains(&format!("\"{kind}\":")), "{kind}");
+    }
+
+    let unknown = invoke(
+        &w,
+        "adl",
+        &w.chain,
+        &w.signoff,
+        &w.rules,
+        &w.goals,
+        &["--dependency-closure", "gates.missing"],
+    );
+    assert_refused(&unknown);
+    assert!(!unknown.stdout.contains("dependency_closure"));
+
+    let chain_path = w.t.put("chain.txt", w.chain.as_bytes());
+    let legacy = vec![
+        "--store".into(),
+        w.store.clone(),
+        "--chain".into(),
+        chain_path,
+        "--dependency-closure".into(),
+        "gates.and_comm".into(),
+    ];
+    assert_eq!(run(&legacy).code, 2);
+    let duplicate = invoke(
+        &w,
+        "adl",
+        &w.chain,
+        &w.signoff,
+        &w.rules,
+        &w.goals,
+        &[
+            "--dependency-closure",
+            "gates.and_comm",
+            "--dependency-closure",
+            "gates.and_comm",
+        ],
+    );
+    assert_eq!(duplicate.code, 2);
+    assert!(duplicate
+        .stderr
+        .contains("--dependency-closure given twice"));
+    assert!(duplicate.stdout.is_empty());
 }
 
 #[test]

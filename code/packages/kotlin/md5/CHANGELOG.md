@@ -1,5 +1,11 @@
 # Changelog — md5 (Kotlin)
 
+## [Unreleased]
+
+### Changed
+
+- Migrated the test suite off JUnit 5 and `kotlin.test` onto `kotlin/test-bootstrap` (TF01g Level 0 runner + TAP v14 output).
+
 ## 0.1.0 — 2026-07-11
 
 ### Added

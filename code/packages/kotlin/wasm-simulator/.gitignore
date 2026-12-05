@@ -1,2 +1,5 @@
-.gradle/
-gradle-build/
+/.gradle/
+/gradle-build/
+/build/
+/.kotlin/
+/out/

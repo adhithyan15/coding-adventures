@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   ADD,
   COS,
@@ -29,7 +29,7 @@ import {
   laplaceHandler,
   laplaceTransform,
   unitStepHandler,
-} from "../src/index";
+} from "../src/index.js";
 
 const t = sym("t");
 const s = sym("s");

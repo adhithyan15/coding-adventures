@@ -7,8 +7,19 @@ description = "Bluetooth endpoint parsing for Board VM host clients"
 [lib]
 path = "src/lib.rs"
 
+[features]
+macos-no-radio-tests = []
+
+[[test]]
+name = "macos_no_radio"
+path = "tests/macos_no_radio.rs"
+harness = false
+required-features = ["macos-no-radio-tests"]
+
 [dependencies]
 board-vm-client = { path = "../board-vm-client" }
 board-vm-protocol = { path = "../board-vm-protocol" }
 board-vm-stream = { path = "../board-vm-stream" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
 objc-bridge = { path = "../objc-bridge" }

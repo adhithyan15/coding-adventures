@@ -2,7 +2,7 @@
  * slug.test.ts — GitHub-style slugifier unit tests.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { slugify } from "../src/index.js";
 
 describe("slugify — happy paths", () => {

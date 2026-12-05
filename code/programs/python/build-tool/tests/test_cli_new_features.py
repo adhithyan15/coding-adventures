@@ -6,7 +6,6 @@ import io
 import os
 from pathlib import Path
 
-import pytest
 
 from build_tool.cli import (
     _compute_package_and_dependency_hashes,

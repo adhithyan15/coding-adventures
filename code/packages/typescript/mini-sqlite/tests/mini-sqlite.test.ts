@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test } from "@coding-adventures/test-bootstrap";
 import {
   NotSupportedError,
   OperationalError,

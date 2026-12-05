@@ -85,7 +85,7 @@ String(cons(1, null)); // "(1 . nil)"
 ```bash
 npm ci
 npx tsc --noEmit      # strict typecheck
-npx vitest run --coverage
+npm test
 ```
 
 ## License

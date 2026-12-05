@@ -2,7 +2,7 @@
  * forme-pipeline-config — type/predicate tests
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { isStageRef } from "../src/index.js";
 
 describe("isStageRef", () => {

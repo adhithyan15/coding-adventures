@@ -1,0 +1,102 @@
+{
+  "slug": "nib",
+  "name": "Nib",
+  "line": "Languages & Compilers",
+  "status": "Live",
+  "evidence": [
+    {
+      "badge": "Tested",
+      "path": "code/packages/python/nib-compiler",
+      "note": "6 end-to-end tests on main today (91.7% coverage); the 4004 code-generation regression suite is in open PR #20601"
+    },
+    {
+      "badge": "Cross-backend",
+      "path": "code/specs/LANG-PLATFORM-MATRIX.md",
+      "note": "Nib is one of ten language variants in the execution matrix, which warns that a wired frontend is not a full language proof"
+    },
+    {
+      "badge": "Mirror",
+      "path": "code/packages/go/nib-compiler",
+      "note": "the toolchain is ported to several languages; rigour varies by lane"
+    }
+  ],
+  "pitch": "A small typed language for the Intel 4004, compiled in your browser and run on a 4004 simulator.",
+  "why": "Nib is the top of the NAND-to-program story. A language with 4-bit and 8-bit integers and explicit wrapping arithmetic is small enough to be understood completely, and its target is a 1971 processor whose behaviour we simulate both as software and gate by gate. That makes a compiler bug visible: the same program can be run on two simulators and the answers compared. The first audit of the 4004 backend found that the two simulators agreed with each other on programs that were wrong, because agreement between simulators only proves the hardware model is consistent, not that the compiler preserved the program's meaning.",
+  "how": [
+    "The lexer and parser are generated from code/grammars/nib/nib.tokens and nib.grammar, the same grammar engine that powers the other languages. A type checker and an intermediate representation sit between the parser and the backends.",
+    "The 4004 backend lowers the IR to assembly, an assembler produces machine code, and a packager emits Intel HEX. The same front end also feeds WASM, JVM and CLR backends.",
+    "The playground (nib-web) runs the TypeScript toolchain and the TypeScript 4004 simulator entirely in the page, styled with Lattice. It needs no server.",
+    "Rigour found a real defect class. An audit compiled small programs and ran them on both 4004 simulators, then checked the results against the source semantics by hand. Four code-generation bugs surfaced: ADD and SUB did not clear the carry first (a stale carry leaked into the next addition), the for-loop comparison used TCS, which never yields zero, so loops never ended; the == comparison had inverted polarity; and the & operator emitted an AND mnemonic that the 4004 does not have.",
+    "Each fix ships with end-to-end regression programs whose expected values are derived from the source text, never read back from a simulator. A follow-up makes every IR operation either lower to real instructions or raise a compile error, so unsupported operations stop silently becoming comments."
+  ],
+  "demo": {
+    "kind": "app",
+    "href": "/coding-adventures/nib-web/",
+    "label": "Open the Nib playground"
+  },
+  "commands": [
+    {
+      "cmd": "cd code/packages/python && PYTHONPATH=$(ls -d */src | paste -sd: -) python3.12 -c \"from nib_compiler import compile_source; from intel_4004_packager import decode_hex; from intel4004_simulator import Intel4004Simulator; src = 'fn main() { let a: u4 = 5; let b: u4 = 7; let c: u4 = a +% b; }'; _, binary = decode_hex(compile_source(src).hex_text); r = Intel4004Simulator().execute(binary, max_steps=5000); print('halted', r.halted, 'R4 =', r.final_state.registers[4])\"",
+      "expected": "Prints: halted True R4 = 12. Compiles the Nib source to a 4004 binary and runs it on the behavioural simulator; c lives in register R4. Needs Python 3.12 or later, because the toolchain uses PEP 695 syntax; the default python3 on many machines is older and fails."
+    },
+    {
+      "cmd": "cd code/packages/python && PYTHONPATH=$(ls -d */src | paste -sd: -) python3.12 -c \"from nib_compiler import compile_source; from intel_4004_packager import decode_hex; from intel4004_simulator import Intel4004Simulator; src = 'fn main() { let a: u4 = 15; let b: u4 = 1; let c: u4 = a +% b; let d: u4 = 2; let e: u4 = 3; let f: u4 = d +% e; }'; _, binary = decode_hex(compile_source(src).hex_text); r = Intel4004Simulator().execute(binary, max_steps=5000); print('f =', r.final_state.registers[7])\"",
+      "expected": "On main at 43904daec3 it prints f = 6 even though 2 + 3 is 5: the carry from 15 + 1 leaked into the second addition (the stale-carry bug). On the branch of open PR #20601, which clears carry before ADD, it prints f = 5."
+    }
+  ],
+  "limitations": [
+    "The four code-generation fixes (stale carry, loop comparison, == polarity, AND lowering) are in open pull requests (#20601 Python, #20602 TypeScript, #20604 Go, #20605 Rust, which fixes only the carry) and are not on main yet. The playground uses the TypeScript lane, so it carries the old lowering until #20602 merges and the site is redeployed.",
+    "The fail-closed follow-ups (unsupported operations raise a compile error, distinct temporaries for expressions, working != > <= >=) are stacked on those pull requests: #20608, #20612 and #20614 merged into the fix branches, not into main.",
+    "Before the follow-ups, two literal operands in one expression (2 +% 3) were both loaded into the same scratch register, so the expression computed 3 + 3; while, | and * compiled to code with no body. Do not build programs on those on main.",
+    "The playground does not yet show a register or memory view, and there is no short tutorial.",
+    "Agreement between the behavioural and gate-level simulators is not proof the compiler is right. The new regression tests use source-level oracles for that reason, but coverage is a handful of constructs, not the whole language."
+  ],
+  "timeline": [
+    {
+      "pr": 687,
+      "date": "2026-04-13",
+      "note": "Nib grammar files and the NIB00/NIB01 specs for the language and the Intel 4004 backend."
+    },
+    {
+      "pr": 717,
+      "date": "2026-04-14",
+      "note": "The Lattice-powered Nib web playground."
+    },
+    {
+      "pr": 718,
+      "date": "2026-04-14",
+      "note": "Go and Rust ports of the Nib compiler toolchain."
+    },
+    {
+      "pr": 20601,
+      "date": "2026-12-01",
+      "note": "Open: correct 4004 codegen for ADD/SUB carry, for-loops, == and & (Python lane); the TypeScript, Go and Rust lanes are #20602, #20604 and #20605."
+    },
+    {
+      "pr": 20608,
+      "date": "2026-12-01",
+      "note": "Merged into the #20601 branch: fail-closed 4004 codegen and distinct expression temporaries (Python lane; TypeScript #20612, Go #20614)."
+    }
+  ],
+  "paths": [
+    "code/programs/typescript/nib-web",
+    ".github/workflows/deploy-nib-web.yml",
+    "code/grammars/nib/nib.tokens",
+    "code/grammars/nib/nib.grammar",
+    "code/specs/NIB00-nib-language.md",
+    "code/specs/NIB01-intel-4004-backend.md",
+    "code/packages/python/nib-compiler",
+    "code/packages/python/ir-to-intel-4004-compiler",
+    "code/packages/typescript/ir-to-intel-4004-compiler",
+    "code/packages/python/intel4004-simulator",
+    "code/packages/python/intel4004-gatelevel"
+  ],
+  "builtFrom": [
+    "grammar-engine",
+    "lattice"
+  ],
+  "usedBy": [
+    "nibble-4"
+  ],
+  "posts": []
+}

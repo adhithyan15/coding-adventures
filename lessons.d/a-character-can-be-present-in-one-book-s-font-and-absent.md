@@ -1,3 +1,7 @@
+---
+category: Repo policy / workflow reminders
+---
+
 # A character can be present in one book's font and absent from another's — check the GENERATED .tex against the actual font file (human-language books)
 
 **Context:** HL-C212, the Latin pre-A1 vocabulary tranche. 744 local tests green,

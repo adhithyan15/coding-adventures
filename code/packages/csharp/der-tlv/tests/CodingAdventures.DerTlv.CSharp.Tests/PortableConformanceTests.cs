@@ -1,60 +1,123 @@
-using System.Text.Json;
+using System.Text;
 using System.Text.Json.Nodes;
 using CodingAdventures.DerTlv.CSharp;
+using CodingAdventures.TestBootstrap.L0;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
 
-public sealed class PortableConformanceTests
+/// <summary>
+/// Standalone Level 0 TAP v14 test runner for <see cref="DerTlv"/>.
+/// Exercises the shared <c>der-tlv-v1</c> portable corpus, caller-memory views,
+/// and bounded host-width edge cases without external test framework dependencies.
+/// </summary>
+public static class PortableConformanceTests
 {
     private static readonly JsonObject Fixture = LoadFixture();
 
-    [Fact]
-    public void MatchesPortableFixture()
+    public static int Main(string[] args)
     {
-        Assert.Equal(1, Fixture["schema_version"]!.GetValue<int>());
-        Assert.Equal("x690-der-tlv-framing-v1", Fixture["profile"]!.GetValue<string>());
-        Assert.Equal(17, Fixture["error_ids"]!.AsArray().Count);
-        JsonArray cases = Fixture["cases"]!.AsArray();
-        Assert.Equal(54, cases.Count);
-        foreach (JsonNode? node in cases)
+        try
         {
-            JsonObject testCase = node!.AsObject();
-            byte[] input = Materialize(testCase["input"]!.AsArray());
-            JsonNode actual = testCase["operation"]!.GetValue<string>() switch
-            {
-                "decode-one" => RunDecode(input, Limits(testCase), false),
-                "decode-exact" => RunDecode(input, Limits(testCase), true),
-                "cursor" => RunCursor(testCase, input, Limits(testCase)),
-                string operation => throw new InvalidDataException($"unknown operation {operation}"),
-            };
-            Assert.True(JsonNode.DeepEquals(testCase["expected"], actual), testCase["id"]!.GetValue<string>());
-            if (testCase["redacted_input_hex"] is JsonValue hostile)
-            {
-                Assert.DoesNotContain(hostile.GetValue<string>(), actual.ToJsonString(), StringComparison.OrdinalIgnoreCase);
-            }
+            Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
         }
+        catch (IOException)
+        {
+            // RunMain reports unusable standard output cleanly.
+        }
+
+        return RunMain.Run(BuildSuite(), args);
     }
 
-    [Fact]
-    public void ViewsShareCallerMemoryAndErrorsArePayloadBlind()
+    public static Suite BuildSuite()
     {
-        byte[] input = [4, 1, 42];
-        DerTlv.Element element = DerTlv.DecodeExact(input);
-        input[2] = 127;
-        Assert.Equal(new byte[] { 127 }, element.Value.ToArray());
-        Assert.Equal(4096, DerTlv.Limits.Default.MaxElements);
-        DerTlv.Error error = Assert.Throws<DerTlv.Error>(() => DerTlv.DecodeExact(new byte[] { 0xde, 0xad, 0xbe, 0xef }));
-        Assert.Equal("length-too-wide", error.Kind);
-        Assert.Equal(1, error.Offset);
-        Assert.DoesNotContain("deadbeef", error.ToString(), StringComparison.OrdinalIgnoreCase);
+        Suite suite = new();
+
+        suite.Add("der-tlv/matches-portable-fixture", _ =>
+        {
+            Expect(Fixture["schema_version"]!.GetValue<int>()).ToBe(1);
+            Expect(Fixture["profile"]!.GetValue<string>()).ToBe("x690-der-tlv-framing-v1");
+            Expect(Fixture["error_ids"]!.AsArray().Count).ToBe(17);
+            JsonArray cases = Fixture["cases"]!.AsArray();
+            Expect(cases.Count).ToBe(54);
+            foreach (JsonNode? node in cases)
+            {
+                JsonObject testCase = node!.AsObject();
+                byte[] input = Materialize(testCase["input"]!.AsArray());
+                JsonNode actual = testCase["operation"]!.GetValue<string>() switch
+                {
+                    "decode-one" => RunDecode(input, Limits(testCase), false),
+                    "decode-exact" => RunDecode(input, Limits(testCase), true),
+                    "cursor" => RunCursor(testCase, input, Limits(testCase)),
+                    string operation => throw new InvalidDataException($"unknown operation {operation}"),
+                };
+                if (!JsonNode.DeepEquals(testCase["expected"], actual))
+                {
+                    throw new AssertionFailedException(
+                        $"fixture case {testCase["id"]!.GetValue<string>()} mismatch: expected {testCase["expected"]?.ToJsonString()}, got {actual.ToJsonString()}",
+                        actual,
+                        testCase["expected"]);
+                }
+
+                if (testCase["redacted_input_hex"] is JsonValue hostile)
+                {
+                    Expect(actual.ToJsonString().Contains(hostile.GetValue<string>(), StringComparison.OrdinalIgnoreCase)).ToBeFalse();
+                }
+            }
+
+            return Verdict.Pass;
+        });
+
+        suite.Add("der-tlv/views-share-caller-memory-and-errors-are-payload-blind", _ =>
+        {
+            byte[] input = [4, 1, 42];
+            DerTlv.Element element = DerTlv.DecodeExact(input);
+            input[2] = 127;
+            Expect(element.Value.ToArray()).ToEqual(new byte[] { 127 });
+            Expect(DerTlv.Limits.Default.MaxElements).ToBe(4096);
+            DerTlv.Error error = ExpectThrows<DerTlv.Error>(() => DerTlv.DecodeExact(new byte[] { 0xde, 0xad, 0xbe, 0xef }));
+            Expect(error.Kind).ToBe("length-too-wide");
+            Expect(error.Offset).ToBe(1);
+            Expect(error.ToString().Contains("deadbeef", StringComparison.OrdinalIgnoreCase)).ToBeFalse();
+            return Verdict.Pass;
+        });
+
+        suite.Add("der-tlv/rejects-invalid-limits-and-covers-native-width-boundary", _ =>
+        {
+            Expect(() => new DerTlv.Limits(-1, 1, 1, 1)).ToThrow<ArgumentOutOfRangeException>();
+            DerTlv.Limits wide = new(long.MaxValue, long.MaxValue, 1, uint.MaxValue);
+            DerTlv.Error error = ExpectThrows<DerTlv.Error>(() => DerTlv.DecodeOne(new byte[] { 4, 136, 127, 255, 255, 255, 255, 255, 255, 255 }, wide));
+            Expect(error.Kind).ToBe("length-host-overflow");
+            Expect(() => new DerTlv.Cursor(new byte[] { 5, 0 }, new DerTlv.Limits(1, 1, 1, 1))).ToThrow<DerTlv.Error>();
+            return Verdict.Pass;
+        });
+
+        return suite;
     }
 
-    [Fact]
-    public void RejectsInvalidLimitsAndCoversNativeWidthBoundary()
+    private static TException ExpectThrows<TException>(Action action)
+        where TException : Exception
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => new DerTlv.Limits(-1, 1, 1, 1));
-        DerTlv.Limits wide = new(long.MaxValue, long.MaxValue, 1, uint.MaxValue);
-        DerTlv.Error error = Assert.Throws<DerTlv.Error>(() => DerTlv.DecodeOne(new byte[] { 4, 136, 127, 255, 255, 255, 255, 255, 255, 255 }, wide));
-        Assert.Equal("length-host-overflow", error.Kind);
-        Assert.Throws<DerTlv.Error>(() => new DerTlv.Cursor(new byte[] { 5, 0 }, new DerTlv.Limits(1, 1, 1, 1)));
+        try
+        {
+            action();
+        }
+        catch (TException ex)
+        {
+            return ex;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            throw new AssertionFailedException(
+                $"expected exception {typeof(TException).Name}, got {ex.GetType().Name}",
+                ex.GetType(),
+                typeof(TException),
+                L0FailureIds.WrongError);
+        }
+
+        throw new AssertionFailedException(
+            $"expected exception {typeof(TException).Name}, none thrown",
+            null,
+            typeof(TException),
+            L0FailureIds.NoError);
     }
 
     private static JsonNode RunDecode(byte[] input, DerTlv.Limits limits, bool exact)
@@ -121,10 +184,10 @@ public sealed class PortableConformanceTests
     {
         int encoded = element.Encoded.Length;
         int header = element.Header.Length;
-        Assert.True(input[..encoded].Span.SequenceEqual(element.Encoded.Span));
-        Assert.True(input[..header].Span.SequenceEqual(element.Header.Span));
-        Assert.True(input.Slice(header, encoded - header).Span.SequenceEqual(element.Value.Span));
-        Assert.True(input[encoded..].Span.SequenceEqual(remainder.Span));
+        Expect(input[..encoded].Span.SequenceEqual(element.Encoded.Span)).ToBeTrue();
+        Expect(input[..header].Span.SequenceEqual(element.Header.Span)).ToBeTrue();
+        Expect(input.Slice(header, encoded - header).Span.SequenceEqual(element.Value.Span)).ToBeTrue();
+        Expect(input[encoded..].Span.SequenceEqual(remainder.Span)).ToBeTrue();
     }
 
     private static JsonObject ElementProjection(DerTlv.Element element, int offset) => new()
@@ -169,12 +232,15 @@ public sealed class PortableConformanceTests
 
     private static JsonObject LoadFixture()
     {
-        DirectoryInfo? directory = new(AppContext.BaseDirectory);
-        while (directory is not null)
+        foreach (string start in new[] { Directory.GetCurrentDirectory(), AppContext.BaseDirectory })
         {
-            string path = Path.Combine(directory.FullName, "code", "specs", "fixtures", "der-tlv-v1", "cases.json");
-            if (File.Exists(path)) return JsonNode.Parse(File.ReadAllText(path))!.AsObject();
-            directory = directory.Parent;
+            DirectoryInfo? directory = new(start);
+            while (directory is not null)
+            {
+                string path = Path.Combine(directory.FullName, "code", "specs", "fixtures", "der-tlv-v1", "cases.json");
+                if (File.Exists(path)) return JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+                directory = directory.Parent;
+            }
         }
         throw new FileNotFoundException("der-tlv-v1/cases.json");
     }

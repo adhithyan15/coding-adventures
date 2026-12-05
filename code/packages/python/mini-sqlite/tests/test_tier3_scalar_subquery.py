@@ -1,11 +1,10 @@
 """Tests for scalar subquery support — (SELECT expr FROM ...) in expression position."""
 
-import pytest
-
 import mini_sqlite
+from _harness import fixture, raises
 
 
-@pytest.fixture()
+@fixture()
 def conn():
     c = mini_sqlite.connect(":memory:")
     c.execute("CREATE TABLE orders (id INTEGER, customer_id INTEGER, amount REAL)")
@@ -64,7 +63,7 @@ def test_scalar_subquery_in_select_no_table(conn):
 
 def test_scalar_subquery_cardinality_error(conn):
     """Scalar subquery returning more than one row raises an error."""
-    with pytest.raises(mini_sqlite.InternalError):
+    with raises(mini_sqlite.InternalError):
         conn.execute(
             "SELECT (SELECT id FROM customers) FROM orders WHERE id = 1"
         ).fetchall()

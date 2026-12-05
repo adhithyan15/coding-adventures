@@ -23,7 +23,7 @@
  *  11. **Error cases** — empty input, missing component
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { analyzeMosaic, AnalysisError } from "../src/analyzer.js";
 import type { MosaicIR, MosaicValue } from "../src/ir.js";
 

@@ -1,6 +1,6 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { generateKeypair, sign } from "@coding-adventures/ed25519";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   D18Message,
   MAX_MESSAGE_JSON_BYTES,
@@ -61,12 +61,17 @@ interface Fixture {
   oversize_recipes: OversizeRecipe[];
 }
 
+const primaryFixtureUrl = new URL(
+  "../../../../fixtures/chief-of-staff-message/v1/manifest.json",
+  import.meta.url,
+);
+const compiledFixtureUrl = new URL(
+  "../../../../../fixtures/chief-of-staff-message/v1/manifest.json",
+  import.meta.url,
+);
 const fixture = JSON.parse(
   readFileSync(
-    new URL(
-      "../../../../fixtures/chief-of-staff-message/v1/manifest.json",
-      import.meta.url,
-    ),
+    existsSync(primaryFixtureUrl) ? primaryFixtureUrl : compiledFixtureUrl,
     "utf8",
   ),
 ) as Fixture;
@@ -85,7 +90,7 @@ const epochKeys = new Map(
 describe("D18F shared fixture", () => {
   it("locks fixture provenance and public test material", () => {
     expect(fixture.fixture_format).toBe("D18F-message-fixtures-v1");
-    expect(fixture.generator_blob_sha1).toMatch(/^[0-9a-f]{40}$/);
+    expect(/^[0-9a-f]{40}$/.test(fixture.generator_blob_sha1)).toBe(true);
     expect(fixture.warning).toContain("test-only");
     expect(fixture.positive_cases).toHaveLength(8);
     expect(fixture.binary_negative_cases).toHaveLength(20);
@@ -99,21 +104,20 @@ describe("D18F shared fixture", () => {
       const plaintext = fromBase64(testCase.plaintext_b64);
       const message = messageDeserialize(binary);
       const key = epochKeys.get(message.keyEpoch);
-      expect(key, testCase.name).toBeDefined();
+      expect(key).toBeDefined();
 
-      expect(messageSerialize(message), testCase.name).toEqual(binary);
-      expect(messageAuthenticatedHeader(message), testCase.name).toEqual(
+      expect(messageSerialize(message)).toEqual(binary);
+      expect(messageAuthenticatedHeader(message)).toEqual(
         fromBase64(testCase.authenticated_header_b64),
       );
       expect(
         messageVerifyWithKeyResolver(message, publicKey, (epoch) => epochKeys.get(epoch)),
-        testCase.name,
       ).toEqual(plaintext);
-      expect(messageVerify(message, publicKey, key!), testCase.name).toEqual(plaintext);
+      expect(messageVerify(message, publicKey, key!)).toEqual(plaintext);
 
       const canonicalJson = fromBase64(testCase.canonical_json_b64);
-      expect(messageToJson(message), testCase.name).toEqual(canonicalJson);
-      expect(messageSerialize(messageFromJson(canonicalJson)), testCase.name).toEqual(binary);
+      expect(messageToJson(message)).toEqual(canonicalJson);
+      expect(messageSerialize(messageFromJson(canonicalJson))).toEqual(binary);
 
       const recreated = messageCreate(
         fieldsOf(message),
@@ -121,10 +125,10 @@ describe("D18F shared fixture", () => {
         signingSecretKey,
         key!,
       );
-      expect(messageSerialize(recreated), testCase.name).toEqual(binary);
+      expect(messageSerialize(recreated)).toEqual(binary);
       expect(messageSerialize(messageCreateWithSigner(
         fieldsOf(message), plaintext, (header) => sign(header, signingSecretKey), key!,
-      )), testCase.name).toEqual(binary);
+      ))).toEqual(binary);
     }
   });
 
@@ -299,8 +303,8 @@ function expectProfileError(
     operation();
     throw new Error(`${label}: expected ${code}`);
   } catch (error) {
-    expect(error, label).toBeInstanceOf(MessageProfileError);
-    expect((error as MessageProfileError).code, label).toBe(code);
+    expect(error instanceof MessageProfileError).toBe(true);
+    expect((error as MessageProfileError).code).toBe(code);
   }
 }
 

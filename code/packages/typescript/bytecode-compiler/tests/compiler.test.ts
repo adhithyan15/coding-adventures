@@ -13,7 +13,7 @@
  *    These tests verify that the full pipeline works together.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import type {
   NumberLiteral,
   StringLiteral,
@@ -345,9 +345,9 @@ describe("TestCompilerReturnType", () => {
   it("returns code object", () => {
     /** compile() should return a CodeObject. */
     const code = compileAst(program(num(1)));
-    expect(code).toHaveProperty("instructions");
-    expect(code).toHaveProperty("constants");
-    expect(code).toHaveProperty("names");
+    expect("instructions" in code).toBe(true);
+    expect("constants" in code).toBe(true);
+    expect("names" in code).toBe(true);
   });
 
   it("code object has instructions", () => {
@@ -355,17 +355,30 @@ describe("TestCompilerReturnType", () => {
     const code = compileAst(program(num(1)));
     expect(Array.isArray(code.instructions)).toBe(true);
     for (const instr of code.instructions) {
-      expect(instr).toHaveProperty("opcode");
+      expect("opcode" in instr).toBe(true);
     }
   });
 });
+
+function expectThrows(fn: () => unknown, errClass: abstract new (...args: never[]) => Error): void {
+  let caught: unknown;
+  let threw = false;
+  try {
+    fn();
+  } catch (err) {
+    threw = true;
+    caught = err;
+  }
+  expect(threw).toBe(true);
+  expect(caught instanceof errClass).toBe(true);
+}
 
 describe("TestUnknownExpressionType", () => {
   it("unknown expression raises TypeError", () => {
     /** Passing an unrecognized AST node should raise TypeError. */
     const compiler = new BytecodeCompiler();
     const fakeNode = { kind: "FakeNode" } as unknown as Expression;
-    expect(() => compiler.compileExpression(fakeNode)).toThrow(TypeError);
+    expectThrows(() => compiler.compileExpression(fakeNode), TypeError);
     expect(() => compiler.compileExpression(fakeNode)).toThrow(
       /Unknown expression type/,
     );
@@ -434,9 +447,9 @@ describe("TestEndToEnd", () => {
   it("compile source returns CodeObject", () => {
     /** compileSource should return a CodeObject. */
     const code = compileSource("x = 42");
-    expect(code).toHaveProperty("instructions");
-    expect(code).toHaveProperty("constants");
-    expect(code).toHaveProperty("names");
+    expect("instructions" in code).toBe(true);
+    expect("constants" in code).toBe(true);
+    expect("names" in code).toBe(true);
   });
 
   it("compile source with keywords", () => {
@@ -461,7 +474,7 @@ describe("TestCompileSourceConvenience", () => {
   it("basic usage", () => {
     /** Simplest possible usage. */
     const code = compileSource("42");
-    expect(code).toHaveProperty("instructions");
+    expect("instructions" in code).toBe(true);
     expect(code.instructions.length).toBeGreaterThan(0);
   });
 

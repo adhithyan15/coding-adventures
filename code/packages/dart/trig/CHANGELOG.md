@@ -55,6 +55,13 @@ bit for bit against the shared vectors in
   including poles, quadrants, signed zero, subnormal, maximum finite,
   infinity, NaN, and validation cases.
 - Cover the shared PHY00 `atan` signed-zero and tiny/subnormal boundaries.
+- Port `test/trig_test.dart`, `test/conformance_fixture_test.dart`, and
+  `test/trig_reference_test.dart` from external `package:test` onto internal
+  `coding_adventures_test_bootstrap` (`Suite`, `runMain`, `expect`, TAP v14),
+  eliminating external pub.dev dependencies.
+- Update `BUILD`, `BUILD_windows`, and `README.md` to run `dart pub get --offline`,
+  `dart format --output=none --set-exit-if-changed test`,
+  `dart analyze --fatal-infos`, and all three test entry points directly.
 
 ## [0.1.0] - 2026-07-31
 

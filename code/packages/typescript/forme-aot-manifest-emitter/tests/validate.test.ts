@@ -2,7 +2,7 @@
  * validate.test.ts — field-level validators.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   validateColor,
   validateDisplay,
@@ -61,23 +61,20 @@ describe("validateManifestUrl — rejects", () => {
     expect(() => validateManifestUrl(null, "f")).toThrow(/null/);
   });
   it("error includes field name", () => {
-    try {
-      validateManifestUrl("", "my-field");
-      expect.fail("expected throw");
-    } catch (e) {
-      expect((e as Error).message).toContain("my-field");
-    }
+    expect(() => validateManifestUrl("", "my-field")).toThrow("my-field");
   });
   it("long unsafe URL truncated", () => {
     const long = "ftp://" + "x".repeat(500);
+    let caught: unknown;
     try {
       validateManifestUrl(long, "f");
-      expect.fail("expected throw");
     } catch (e) {
-      const msg = (e as Error).message;
-      expect(msg).toMatch(/…/);
-      expect(msg.length).toBeLessThan(400);
+      caught = e;
     }
+    expect(caught instanceof Error).toBe(true);
+    const msg = (caught as Error).message;
+    expect(msg.includes("…")).toBe(true);
+    expect(msg.length).toBeLessThan(400);
   });
 });
 
@@ -117,12 +114,7 @@ describe("validateDisplay — rejects", () => {
     expect(() => validateDisplay(null)).toThrow(/string/);
   });
   it("error contains bad value", () => {
-    try {
-      validateDisplay("tab");
-      expect.fail("expected throw");
-    } catch (e) {
-      expect((e as Error).message).toContain('"tab"');
-    }
+    expect(() => validateDisplay("tab")).toThrow('"tab"');
   });
 });
 
@@ -168,11 +160,6 @@ describe("validateColor — rejects", () => {
     expect(() => validateColor(0xff0000, "c")).toThrow(/string/);
   });
   it("error includes field name", () => {
-    try {
-      validateColor("red", "my-theme-field");
-      expect.fail("expected throw");
-    } catch (e) {
-      expect((e as Error).message).toContain("my-theme-field");
-    }
+    expect(() => validateColor("red", "my-theme-field")).toThrow("my-theme-field");
   });
 });

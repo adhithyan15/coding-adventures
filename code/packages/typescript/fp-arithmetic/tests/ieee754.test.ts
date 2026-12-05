@@ -1,7 +1,7 @@
 /**
  * Tests for ieee754.ts -- encoding, decoding, and special value detection.
  */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { FP32, FP16, BF16, type FloatBits, type FloatFormat } from "../src/formats.js";
 import {
   intToBitsMsb,

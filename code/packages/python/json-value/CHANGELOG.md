@@ -2,6 +2,10 @@
 
 All notable changes to the JSON value package will be documented in this file.
 
+## [Unreleased]
+
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_json_value.py`).
+
 ## [0.1.1] - 2026-03-31
 
 ### Fixed

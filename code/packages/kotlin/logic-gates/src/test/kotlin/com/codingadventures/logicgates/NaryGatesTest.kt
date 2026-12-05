@@ -1,9 +1,8 @@
 package com.codingadventures.logicgates
 
-import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertThrows
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.expect
+import com.codingadventures.testbootstrapkt.l0.expectThrown
 
 /** LGE-KT-NARY: shape, snapshot, cap and naming behaviour of AND_N/OR_N/XOR_N. */
 class NaryGatesTest {
@@ -21,62 +20,65 @@ class NaryGatesTest {
         else -> v.sum() % 2
     }
 
-    @Test
+    fun register(suite: Suite) {
+        addTest(suite, "nary/nullFromJavaCallerIsInvalidShape", ::nullFromJavaCallerIsInvalidShape)
+        addTest(suite, "nary/lengthRules", ::lengthRules)
+        addTest(suite, "nary/maxInputsBoundary", ::maxInputsBoundary)
+        addTest(suite, "nary/namesFirstBadElement", ::namesFirstBadElement)
+        addTest(suite, "nary/shapeWinsOverBit", ::shapeWinsOverBit)
+        addTest(suite, "nary/exhaustiveOverSmallDomains", ::exhaustiveOverSmallDomains)
+    }
+
     fun nullFromJavaCallerIsInvalidShape() {
         for (name in listOf("AND_N", "OR_N", "XOR_N")) {
             val m = LogicGates::class.java.getMethod(name, IntArray::class.java)
-            val ex = assertThrows<java.lang.reflect.InvocationTargetException> {
+            val ex = catchThrown<java.lang.reflect.InvocationTargetException>(name) {
                 m.invoke(LogicGates, null as Any?)
             }
             val cause = ex.cause
-            assertTrue(cause is InvalidShapeException, "$name: $cause")
-            assertEquals("inputs", (cause as InvalidShapeException).parameter)
+            expect(cause is InvalidShapeException).toBeTrue()
+            expect((cause as InvalidShapeException).parameter).toBe("inputs")
         }
     }
 
-    @Test
     fun lengthRules() {
-        assertThrows<InvalidShapeException> { g.AND_N(1) }
-        assertThrows<InvalidShapeException> { g.AND_N() }
-        assertThrows<InvalidShapeException> { g.OR_N(0) }
-        assertThrows<InvalidShapeException> { g.OR_N() }
-        assertEquals(0, g.XOR_N())
-        assertEquals(1, g.XOR_N(1))
+        expectThrown { g.AND_N(1) }.toThrow<InvalidShapeException>()
+        expectThrown { g.AND_N() }.toThrow<InvalidShapeException>()
+        expectThrown { g.OR_N(0) }.toThrow<InvalidShapeException>()
+        expectThrown { g.OR_N() }.toThrow<InvalidShapeException>()
+        expect(g.XOR_N()).toBe(0)
+        expect(g.XOR_N(1)).toBe(1)
     }
 
-    @Test
     fun maxInputsBoundary() {
-        assertEquals(65536, LogicGates.MAX_INPUTS)
+        expect(LogicGates.MAX_INPUTS).toBe(65536)
         val ok = IntArray(LogicGates.MAX_INPUTS) { 1 }
-        assertEquals(1, g.AND_N(*ok))
-        assertEquals(1, g.OR_N(*ok))
-        assertEquals(0, g.XOR_N(*ok))
+        expect(g.AND_N(*ok)).toBe(1)
+        expect(g.OR_N(*ok)).toBe(1)
+        expect(g.XOR_N(*ok)).toBe(0)
         val big = IntArray(LogicGates.MAX_INPUTS + 1) { 1 }
-        assertThrows<InvalidShapeException> { g.AND_N(*big) }
-        assertThrows<InvalidShapeException> { g.OR_N(*big) }
-        assertThrows<InvalidShapeException> { g.XOR_N(*big) }
+        expectThrown { g.AND_N(*big) }.toThrow<InvalidShapeException>()
+        expectThrown { g.OR_N(*big) }.toThrow<InvalidShapeException>()
+        expectThrown { g.XOR_N(*big) }.toThrow<InvalidShapeException>()
     }
 
-    @Test
     fun namesFirstBadElement() {
-        for ((name, pair) in nary) {
-            val ex = assertThrows<InvalidBitException> { pair.first(intArrayOf(1, 0, 7, 9)) }
-            assertEquals("inputs[2]", ex.parameter, name)
-            assertEquals(7, ex.value, name)
+        for ((_, pair) in nary) {
+            val ex = catchThrown<InvalidBitException> { pair.first(intArrayOf(1, 0, 7, 9)) }
+            expect(ex.parameter).toBe("inputs[2]")
+            expect(ex.value).toBe(7)
         }
     }
 
-    @Test
     fun shapeWinsOverBit() {
         val tooBig = IntArray(LogicGates.MAX_INPUTS + 1) { 1 }.also { it[0] = 5 }
-        for ((name, pair) in nary) {
-            assertThrows<InvalidShapeException>(name) { pair.first(tooBig) }
+        for ((_, pair) in nary) {
+            expectThrown { pair.first(tooBig) }.toThrow<InvalidShapeException>()
         }
-        assertThrows<InvalidShapeException> { g.AND_N(5) }
-        assertThrows<InvalidShapeException> { g.OR_N(5) }
+        expectThrown { g.AND_N(5) }.toThrow<InvalidShapeException>()
+        expectThrown { g.OR_N(5) }.toThrow<InvalidShapeException>()
     }
 
-    @Test
     fun exhaustiveOverSmallDomains() {
         val domain = intArrayOf(-1, 0, 1, 2)
         for ((name, pair) in nary) {
@@ -91,14 +93,14 @@ class NaryGatesTest {
                     val before = arr.copyOf()
                     val firstBad = arr.indexOfFirst { it != 0 && it != 1 }
                     when {
-                        len < min -> assertThrows<InvalidShapeException> { fn(arr) }
+                        len < min -> expectThrown { fn(arr) }.toThrow<InvalidShapeException>()
                         firstBad >= 0 -> {
-                            val ex = assertThrows<InvalidBitException> { fn(arr) }
-                            assertEquals("inputs[$firstBad]", ex.parameter)
+                            val ex = catchThrown<InvalidBitException> { fn(arr) }
+                            expect(ex.parameter).toBe("inputs[$firstBad]")
                         }
-                        else -> assertEquals(expected(name, arr), fn(arr))
+                        else -> expect(fn(arr)).toBe(expected(name, arr))
                     }
-                    assertTrue(before.contentEquals(arr), "$name mutated caller array")
+                    expect(before.contentEquals(arr)).toBeTrue()
                 }
             }
         }

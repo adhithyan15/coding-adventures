@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../compiler-ir -e ../interpreter-ir -e ../ir-optimizer -e ../codegen-core -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v --cov=aot_core --cov-report=term-missing
+# build-tool: deps=python/test-bootstrap,python/compiler-ir,python/interpreter-ir,python/ir-optimizer,python/codegen-core
+PYTHONPATH="src:../test-bootstrap/src:../compiler-ir/src:../interpreter-ir/src:../ir-optimizer/src:../codegen-core/src:tests" python3 tests/run_tests.py

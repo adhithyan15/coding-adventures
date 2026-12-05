@@ -1,3 +1,5 @@
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
 cd ../sir-runtime-core && npm ci --quiet
 cd ../sir-runtime-exceptions && npm ci --quiet
 cd ../sir-runtime-pairs && npm ci --quiet

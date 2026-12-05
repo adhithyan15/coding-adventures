@@ -4,7 +4,25 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:coding_adventures_starlark_compiler/starlark_compiler.dart';
-import 'package:test/test.dart';
+import 'package:coding_adventures_test_bootstrap/test_bootstrap.dart';
+
+void _expectThrows<E extends Object>(void Function() body) {
+  try {
+    body();
+  } on E {
+    return;
+  }
+  throw BootstrapAssertionError('expected $E to be thrown');
+}
+
+void _expectThrowsAny(void Function() body) {
+  try {
+    body();
+  } catch (_) {
+    return;
+  }
+  throw BootstrapAssertionError('expected an error to be thrown');
+}
 
 // Independent verification tables: literal constants specified outside the provider.
 const List<(int, String, String)> _independentOpcodes = [
@@ -643,46 +661,46 @@ List<int> _stpCompare(_StpCorpus corpus) {
   final counts = [0, 0, 0, 0, 0];
 
   // 1. Cross-check opcodes against independent table and live provider
-  expect(corpus.opcodes.length, equals(expectedOpcodeCount));
+  expect(corpus.opcodes.length).toBe(expectedOpcodeCount);
   final liveOps = allOps();
-  expect(liveOps.length, equals(expectedOpcodeCount));
+  expect(liveOps.length).toBe(expectedOpcodeCount);
 
   for (var i = 0; i < expectedOpcodeCount; i++) {
     final row = corpus.opcodes[i];
     final ind = _independentOpcodes[i];
     final live = liveOps[i];
 
-    expect(row.byteNumber, equals(ind.$1));
-    expect(row.symbol, equals(ind.$2));
-    expect(row.category, equals(ind.$3));
+    expect(row.byteNumber).toBe(ind.$1);
+    expect(row.symbol).toBe(ind.$2);
+    expect(row.category).toBe(ind.$3);
 
-    expect(live.byteValue, equals(ind.$1));
-    expect(live.symbol, equals(ind.$2));
-    expect(live.category.id, equals(ind.$3));
+    expect(live.byteValue).toBe(ind.$1);
+    expect(live.symbol).toBe(ind.$2);
+    expect(live.category.id).toBe(ind.$3);
 
     final fromByte = opFromByte(row.byteNumber);
-    expect(fromByte, equals(live));
+    expect(fromByte).toBe(live);
 
     counts[0]++;
   }
 
   // 2. Cross-check 256 decodes
-  expect(corpus.decode.length, equals(expectedDecodeCount));
+  expect(corpus.decode.length).toBe(expectedDecodeCount);
   for (var i = 0; i < expectedDecodeCount; i++) {
     final row = corpus.decode[i];
     final fromByte = opFromByte(row.byteNumber);
     final catFromByte = opCategoryFromByte(row.byteNumber);
 
     if (row.absent) {
-      expect(fromByte, isNull);
-      expect(catFromByte, isNull);
+      expect(fromByte).toBeNull();
+      expect(catFromByte).toBeNull();
       counts[4]++; // Hole count
     } else {
-      expect(fromByte, isNotNull);
-      expect(fromByte!.byteValue, equals(row.byteNumber));
-      expect(fromByte.symbol, equals(row.symbol));
-      expect(fromByte.category.id, equals(row.category));
-      expect(catFromByte, equals(fromByte.category));
+      expect(fromByte).not.toBeNull();
+      expect(fromByte!.byteValue).toBe(row.byteNumber);
+      expect(fromByte.symbol).toBe(row.symbol);
+      expect(fromByte.category.id).toBe(row.category);
+      expect(catFromByte).toBe(fromByte.category);
     }
     counts[1]++;
   }
@@ -708,82 +726,83 @@ List<int> _stpCompare(_StpCorpus corpus) {
     final map = opMaps[group]!;
     final lookup = opLookups[group]!;
 
-    expect(rows.length, equals(expectedList.length));
-    expect(map.length, equals(expectedList.length));
+    expect(rows.length).toBe(expectedList.length);
+    expect(map.length).toBe(expectedList.length);
 
     for (var i = 0; i < rows.length; i++) {
       final row = rows[i];
       final exp = expectedList[i];
 
-      expect(row.operatorSymbol, equals(exp.$1));
-      expect(row.opcodeSymbol, equals(exp.$2));
+      expect(row.operatorSymbol).toBe(exp.$1);
+      expect(row.opcodeSymbol).toBe(exp.$2);
 
       final opFromMap = map[row.operatorSymbol];
       final opFromLookup = lookup(row.operatorSymbol);
 
-      expect(opFromMap, isNotNull);
-      expect(opFromLookup, isNotNull);
-      expect(opFromMap, equals(opFromLookup));
-      expect(opFromMap!.symbol, equals(exp.$2));
+      expect(opFromMap).not.toBeNull();
+      expect(opFromLookup).not.toBeNull();
+      expect(opFromMap).toBe(opFromLookup);
+      expect(opFromMap!.symbol).toBe(exp.$2);
 
       counts[2]++;
     }
   }
 
   // 4. Cross-check unknowns
-  expect(corpus.unknowns.length, equals(expectedUnknownLookupCount));
+  expect(corpus.unknowns.length).toBe(expectedUnknownLookupCount);
   for (final unk in corpus.unknowns) {
     final lookup = opLookups[unk.group]!;
-    expect(lookup(unk.operatorSymbol), isNull);
+    expect(lookup(unk.operatorSymbol)).toBeNull();
     counts[3]++;
   }
 
   return counts;
 }
 
-void main() {
-  late Uint8List fixtureBytes;
-
-  setUpAll(() {
-    // Locate cases.json relative to repository root or test directory
-    final candidates = [
-      '../../../specs/fixtures/starlark-opcode-provider-v1/cases.json',
-      '../../specs/fixtures/starlark-opcode-provider-v1/cases.json',
-      'code/specs/fixtures/starlark-opcode-provider-v1/cases.json',
-    ];
-    File? foundFile;
-    for (final path in candidates) {
-      final f = File(path);
-      if (f.existsSync()) {
-        foundFile = f;
-        break;
-      }
+Uint8List _loadFixtureBytes() {
+  // Locate cases.json relative to repository root or test directory
+  final candidates = [
+    '../../../specs/fixtures/starlark-opcode-provider-v1/cases.json',
+    '../../specs/fixtures/starlark-opcode-provider-v1/cases.json',
+    'code/specs/fixtures/starlark-opcode-provider-v1/cases.json',
+  ];
+  File? foundFile;
+  for (final path in candidates) {
+    final f = File(path);
+    if (f.existsSync()) {
+      foundFile = f;
+      break;
     }
-    if (foundFile == null) {
-      fail('STP01 fixture cases.json not found in candidate paths');
-    }
+  }
+  if (foundFile == null) {
+    throw StateError('STP01 fixture cases.json not found in candidate paths');
+  }
 
-    final raw = foundFile.readAsBytesSync();
-    if (raw.length > maxCorpusBytes) {
-      throw const InvalidCorpusException.byteLimitExceeded();
-    }
-    fixtureBytes = Uint8List.fromList(raw);
-  });
+  final raw = foundFile.readAsBytesSync();
+  if (raw.length > maxCorpusBytes) {
+    throw const InvalidCorpusException.byteLimitExceeded();
+  }
+  return Uint8List.fromList(raw);
+}
 
-  group('STP01 Conformance Reader & Oracle Comparison', () {
-    test('shared corpus matches exactly [61, 256, 34, 8, 195]', () {
-      final corpus = _stpDecode(fixtureBytes);
+void registerStarlarkCompilerConformanceTests(Suite suite) {
+  Uint8List? cachedFixtureBytes;
+  Uint8List getFixtureBytes() => cachedFixtureBytes ??= _loadFixtureBytes();
+
+  suite
+    ..add('stp01_conformance/shared-corpus-matches-exact-counts', (_) {
+      final corpus = _stpDecode(getFixtureBytes());
       final counts = _stpCompare(corpus);
-      expect(counts, equals([61, 256, 34, 8, 195]));
-      expect(counts[0], equals(expectedOpcodeCount));
-      expect(counts[1], equals(expectedDecodeCount));
-      expect(counts[2], equals(expectedOperatorCount));
-      expect(counts[3], equals(expectedUnknownLookupCount));
-      expect(counts[4], equals(expectedHoleCount));
-    });
-
-    test('replays fresh map ownership against mutate-and-verify loops', () {
-      final corpus = _stpDecode(fixtureBytes);
+      expect(counts).toEqual([61, 256, 34, 8, 195]);
+      expect(counts[0]).toBe(expectedOpcodeCount);
+      expect(counts[1]).toBe(expectedDecodeCount);
+      expect(counts[2]).toBe(expectedOperatorCount);
+      expect(counts[3]).toBe(expectedUnknownLookupCount);
+      expect(counts[4]).toBe(expectedHoleCount);
+      return const Pass();
+    })
+    ..add('stp01_conformance/replays-fresh-map-ownership', (_) {
+      final corpus = _stpDecode(getFixtureBytes());
 
       // Verify mutating map instances during comparison does not affect live state
       final bMap = binaryOpMap();
@@ -796,113 +815,100 @@ void main() {
       uMap.clear();
 
       final counts = _stpCompare(corpus);
-      expect(counts, equals([61, 256, 34, 8, 195]));
-    });
-  });
-
-  group('STP01 Transport & Scalar Rejection', () {
-    test('rejects oversize corpus > 131,072 bytes', () {
+      expect(counts).toEqual([61, 256, 34, 8, 195]);
+      return const Pass();
+    })
+    ..add('stp01_transport/rejects-oversize-corpus', (_) {
       final big = Uint8List(maxCorpusBytes + 1);
       big.fillRange(0, big.length, 0x20);
-      expect(
-        () => _stpDecode(big),
-        throwsA(isA<InvalidCorpusException>()),
-      );
-    });
-
-    test('rejects UTF-8 BOM', () {
-      final withBom = Uint8List.fromList([0xEF, 0xBB, 0xBF, ...fixtureBytes]);
-      expect(
-        () => _stpDecode(withBom),
-        throwsA(isA<InvalidCorpusException>()),
-      );
-    });
-
-    test('rejects invalid UTF-8 bytes', () {
-      final badUtf8 = Uint8List.fromList(fixtureBytes);
+      _expectThrows<InvalidCorpusException>(() => _stpDecode(big));
+      return const Pass();
+    })
+    ..add('stp01_transport/rejects-utf8-bom', (_) {
+      final withBom =
+          Uint8List.fromList([0xEF, 0xBB, 0xBF, ...getFixtureBytes()]);
+      _expectThrows<InvalidCorpusException>(() => _stpDecode(withBom));
+      return const Pass();
+    })
+    ..add('stp01_transport/rejects-invalid-utf8-bytes', (_) {
+      final badUtf8 = Uint8List.fromList(getFixtureBytes());
       badUtf8[10] = 0xFF;
-      expect(
-        () => _stpDecode(badUtf8),
-        throwsA(isA<InvalidCorpusException>()),
-      );
-    });
-
-    test('rejects lone high surrogate in JSON string', () {
-      final s = utf8.decode(fixtureBytes).replaceFirst('LoadConst', r'\ud800');
-      expect(
-        () => _stpDecode(Uint8List.fromList(utf8.encode(s))),
-        throwsA(isA<InvalidCorpusException>()),
-      );
-    });
-
-    test('rejects lone low surrogate in JSON string', () {
-      final s = utf8.decode(fixtureBytes).replaceFirst('LoadConst', r'\udc00');
-      expect(
-        () => _stpDecode(Uint8List.fromList(utf8.encode(s))),
-        throwsA(isA<InvalidCorpusException>()),
-      );
-    });
-
-    test('rejects reversed surrogate pair in JSON string', () {
+      _expectThrows<InvalidCorpusException>(() => _stpDecode(badUtf8));
+      return const Pass();
+    })
+    ..add('stp01_transport/rejects-lone-high-surrogate', (_) {
       final s =
-          utf8.decode(fixtureBytes).replaceFirst('LoadConst', r'\udc00\ud800');
-      expect(
+          utf8.decode(getFixtureBytes()).replaceFirst('LoadConst', r'\ud800');
+      _expectThrows<InvalidCorpusException>(
         () => _stpDecode(Uint8List.fromList(utf8.encode(s))),
-        throwsA(isA<InvalidCorpusException>()),
       );
-    });
-
-    test('rejects nonadjacent surrogate pair in JSON string', () {
+      return const Pass();
+    })
+    ..add('stp01_transport/rejects-lone-low-surrogate', (_) {
       final s =
-          utf8.decode(fixtureBytes).replaceFirst('LoadConst', r'\ud800x\udc00');
-      expect(
+          utf8.decode(getFixtureBytes()).replaceFirst('LoadConst', r'\udc00');
+      _expectThrows<InvalidCorpusException>(
         () => _stpDecode(Uint8List.fromList(utf8.encode(s))),
-        throwsA(isA<InvalidCorpusException>()),
       );
-    });
-
-    test('rejects trailing content after valid JSON object', () {
-      final s = '${utf8.decode(fixtureBytes)} {}';
-      expect(
+      return const Pass();
+    })
+    ..add('stp01_transport/rejects-reversed-surrogate-pair', (_) {
+      final s = utf8
+          .decode(getFixtureBytes())
+          .replaceFirst('LoadConst', r'\udc00\ud800');
+      _expectThrows<InvalidCorpusException>(
         () => _stpDecode(Uint8List.fromList(utf8.encode(s))),
-        throwsA(isA<InvalidCorpusException>()),
       );
-    });
-
-    test('rejects duplicate keys in root object', () {
-      final s = utf8.decode(fixtureBytes).replaceFirst(
+      return const Pass();
+    })
+    ..add('stp01_transport/rejects-nonadjacent-surrogate-pair', (_) {
+      final s = utf8
+          .decode(getFixtureBytes())
+          .replaceFirst('LoadConst', r'\ud800x\udc00');
+      _expectThrows<InvalidCorpusException>(
+        () => _stpDecode(Uint8List.fromList(utf8.encode(s))),
+      );
+      return const Pass();
+    })
+    ..add('stp01_transport/rejects-trailing-content-after-json', (_) {
+      final s = '${utf8.decode(getFixtureBytes())} {}';
+      _expectThrows<InvalidCorpusException>(
+        () => _stpDecode(Uint8List.fromList(utf8.encode(s))),
+      );
+      return const Pass();
+    })
+    ..add('stp01_transport/rejects-duplicate-keys-in-root-object', (_) {
+      final s = utf8.decode(getFixtureBytes()).replaceFirst(
             '"schema_version": 1',
             '"schema_version": 1, "schema_version": 1',
           );
-      expect(
+      _expectThrows<InvalidCorpusException>(
         () => _stpDecode(Uint8List.fromList(utf8.encode(s))),
-        throwsA(isA<InvalidCorpusException>()),
       );
-    });
-
-    test('rejects escaped duplicate key in root object', () {
-      final s = utf8.decode(fixtureBytes).replaceFirst(
+      return const Pass();
+    })
+    ..add('stp01_transport/rejects-escaped-duplicate-key-in-root-object', (_) {
+      final s = utf8.decode(getFixtureBytes()).replaceFirst(
             '"profile":',
             r'"pro\u0066ile": "standalone-provider-v1", "profile":',
           );
-      expect(
+      _expectThrows<InvalidCorpusException>(
         () => _stpDecode(Uint8List.fromList(utf8.encode(s))),
-        throwsA(isA<InvalidCorpusException>()),
       );
-    });
-
-    test('rejects duplicate keys in row object', () {
-      final s = utf8.decode(fixtureBytes).replaceFirst(
+      return const Pass();
+    })
+    ..add('stp01_transport/rejects-duplicate-keys-in-row-object', (_) {
+      final s = utf8.decode(getFixtureBytes()).replaceFirst(
             '"byte": 1',
             '"byte": 1, "byte": 1',
           );
-      expect(
+      _expectThrows<InvalidCorpusException>(
         () => _stpDecode(Uint8List.fromList(utf8.encode(s))),
-        throwsA(isA<InvalidCorpusException>()),
       );
-    });
-
-    test('rejects non-integer byte values', () {
+      return const Pass();
+    })
+    ..add('stp01_transport/rejects-non-integer-byte-values', (_) {
+      final text = utf8.decode(getFixtureBytes());
       for (final badVal in [
         'true',
         '1.0',
@@ -910,21 +916,16 @@ void main() {
         '-1',
         '256',
         '32768',
-        'NaN'
+        'NaN',
       ]) {
-        final s = utf8.decode(fixtureBytes).replaceFirst(
-              '"byte": 1',
-              '"byte": $badVal',
-            );
-        expect(
+        final s = text.replaceFirst('"byte": 1', '"byte": $badVal');
+        _expectThrows<InvalidCorpusException>(
           () => _stpDecode(Uint8List.fromList(utf8.encode(s))),
-          throwsA(isA<InvalidCorpusException>()),
-          reason: 'Failed to reject byte value: $badVal',
         );
       }
-    });
-
-    test('rejects missing or null required root keys', () {
+      return const Pass();
+    })
+    ..add('stp01_transport/rejects-missing-or-null-required-root-keys', (_) {
       final keys = [
         'schema_version',
         'profile',
@@ -933,120 +934,103 @@ void main() {
         'operators',
         'unknown_lookups',
       ];
-      final text = utf8.decode(fixtureBytes);
+      final text = utf8.decode(getFixtureBytes());
       for (final key in keys) {
         // Test missing key
         final parsed = jsonDecode(text) as Map<String, dynamic>;
         parsed.remove(key);
-        final encodedMissing =
-            Uint8List.fromList(utf8.encode(jsonEncode(parsed)));
-        expect(
-          () => _stpDecode(encodedMissing),
-          throwsA(isA<InvalidCorpusException>()),
-          reason: 'Accepted missing root key: $key',
+        final encodedMissing = Uint8List.fromList(
+          utf8.encode(jsonEncode(parsed)),
         );
+        _expectThrows<InvalidCorpusException>(() => _stpDecode(encodedMissing));
 
         // Test null key
         final parsedNull = jsonDecode(text) as Map<String, dynamic>;
         parsedNull[key] = null;
-        final encodedNull =
-            Uint8List.fromList(utf8.encode(jsonEncode(parsedNull)));
-        expect(
-          () => _stpDecode(encodedNull),
-          throwsA(isA<InvalidCorpusException>()),
-          reason: 'Accepted null root key: $key',
+        final encodedNull = Uint8List.fromList(
+          utf8.encode(jsonEncode(parsedNull)),
         );
+        _expectThrows<InvalidCorpusException>(() => _stpDecode(encodedNull));
       }
-    });
-
-    test('rejects extra root keys', () {
-      final text = utf8.decode(fixtureBytes);
+      return const Pass();
+    })
+    ..add('stp01_transport/rejects-extra-root-keys', (_) {
+      final text = utf8.decode(getFixtureBytes());
       final parsed = jsonDecode(text) as Map<String, dynamic>;
       parsed['extension'] = 0;
       final encoded = Uint8List.fromList(utf8.encode(jsonEncode(parsed)));
-      expect(
-        () => _stpDecode(encoded),
-        throwsA(isA<InvalidCorpusException>()),
-      );
-    });
-
-    test('rejects schema version mismatch or unknown profile', () {
-      final text = utf8.decode(fixtureBytes);
+      _expectThrows<InvalidCorpusException>(() => _stpDecode(encoded));
+      return const Pass();
+    })
+    ..add('stp01_transport/rejects-schema-version-or-unknown-profile', (_) {
+      final text = utf8.decode(getFixtureBytes());
       final parsedVer = jsonDecode(text) as Map<String, dynamic>;
       parsedVer['schema_version'] = 2;
-      expect(
+      _expectThrows<InvalidCorpusException>(
         () =>
             _stpDecode(Uint8List.fromList(utf8.encode(jsonEncode(parsedVer)))),
-        throwsA(isA<InvalidCorpusException>()),
       );
 
       final parsedProf = jsonDecode(text) as Map<String, dynamic>;
       parsedProf['profile'] = 'future';
-      expect(
+      _expectThrows<InvalidCorpusException>(
         () =>
             _stpDecode(Uint8List.fromList(utf8.encode(jsonEncode(parsedProf)))),
-        throwsA(isA<InvalidCorpusException>()),
       );
-    });
-  });
-
-  group('STP01 Semantic Corruption & Drift Detection', () {
-    test('detects tampered opcode symbol', () {
-      final text = utf8.decode(fixtureBytes);
+      return const Pass();
+    })
+    ..add('stp01_semantic/detects-tampered-opcode-symbol', (_) {
+      final text = utf8.decode(getFixtureBytes());
       final parsed = jsonDecode(text) as Map<String, dynamic>;
       (parsed['opcodes'] as List<dynamic>)[0]['symbol'] = 'Bogus';
-      expect(
+      _expectThrowsAny(
         () => _stpCompare(
-            _stpDecode(Uint8List.fromList(utf8.encode(jsonEncode(parsed))))),
-        throwsA(anything),
+          _stpDecode(Uint8List.fromList(utf8.encode(jsonEncode(parsed)))),
+        ),
       );
-    });
-
-    test('detects tampered category', () {
-      final text = utf8.decode(fixtureBytes);
+      return const Pass();
+    })
+    ..add('stp01_semantic/detects-tampered-category', (_) {
+      final text = utf8.decode(getFixtureBytes());
       final parsed = jsonDecode(text) as Map<String, dynamic>;
       (parsed['opcodes'] as List<dynamic>)[0]['category'] = 'module';
-      expect(
+      _expectThrowsAny(
         () => _stpCompare(
-            _stpDecode(Uint8List.fromList(utf8.encode(jsonEncode(parsed))))),
-        throwsA(anything),
+          _stpDecode(Uint8List.fromList(utf8.encode(jsonEncode(parsed)))),
+        ),
       );
-    });
-
-    test('detects invented hole', () {
-      final text = utf8.decode(fixtureBytes);
+      return const Pass();
+    })
+    ..add('stp01_semantic/detects-invented-hole', (_) {
+      final text = utf8.decode(getFixtureBytes());
       final parsed = jsonDecode(text) as Map<String, dynamic>;
       final row0 =
           (parsed['decode'] as List<dynamic>)[0] as Map<String, dynamic>;
       row0['symbol'] = 'InventedHole';
       row0['category'] = 'vm_control';
-      expect(
+      _expectThrowsAny(
         () => _stpCompare(
-            _stpDecode(Uint8List.fromList(utf8.encode(jsonEncode(parsed))))),
-        throwsA(anything),
+          _stpDecode(Uint8List.fromList(utf8.encode(jsonEncode(parsed)))),
+        ),
       );
-    });
-
-    test('detects tampered operator mapping', () {
-      final text = utf8.decode(fixtureBytes);
+      return const Pass();
+    })
+    ..add('stp01_semantic/detects-tampered-operator-mapping', (_) {
+      final text = utf8.decode(getFixtureBytes());
       final parsed = jsonDecode(text) as Map<String, dynamic>;
       final binary = (parsed['operators'] as Map<String, dynamic>)['binary']
           as List<dynamic>;
       (binary[0] as Map<String, dynamic>)['symbol'] = 'Sub';
-      expect(
+      _expectThrowsAny(
         () => _stpCompare(
-            _stpDecode(Uint8List.fromList(utf8.encode(jsonEncode(parsed))))),
-        throwsA(anything),
+          _stpDecode(Uint8List.fromList(utf8.encode(jsonEncode(parsed)))),
+        ),
       );
-    });
-  });
-
-  group('10,000-Iteration Adversarial Mutation Fuzz Loop', () {
-    test(
-        'resiliently handles 10,000 mutated corpus variants without unhandled crash',
-        () {
+      return const Pass();
+    })
+    ..add('mutation_fuzz/10000-mutated-corpus-variants', (_) {
       final rng = Random(42);
-      final base = Uint8List.fromList(fixtureBytes);
+      final base = Uint8List.fromList(getFixtureBytes());
 
       for (var iter = 0; iter < 10000; iter++) {
         final mutated = Uint8List.fromList(base);
@@ -1056,7 +1040,7 @@ void main() {
           case 0:
             // Single byte bit-flip
             final pos = rng.nextInt(mutated.length);
-            mutated[pos] ^= (1 << rng.nextInt(8));
+            mutated[pos] ^= 1 << rng.nextInt(8);
           case 1:
             // Byte insertion
             final pos = rng.nextInt(mutated.length);
@@ -1086,13 +1070,10 @@ void main() {
               _stpCompare(c);
             } catch (e) {
               expect(
-                e,
-                anyOf(
-                  isA<InvalidCorpusException>(),
-                  isA<FormatException>(),
-                  isA<TestFailure>(),
-                ),
-              );
+                e is InvalidCorpusException ||
+                    e is FormatException ||
+                    e is BootstrapAssertionError,
+              ).toBeTruthy();
             }
             continue;
         }
@@ -1102,15 +1083,18 @@ void main() {
           _stpCompare(corpus);
         } catch (e) {
           expect(
-            e,
-            anyOf(
-              isA<InvalidCorpusException>(),
-              isA<FormatException>(),
-              isA<TestFailure>(),
-            ),
-          );
+            e is InvalidCorpusException ||
+                e is FormatException ||
+                e is BootstrapAssertionError,
+          ).toBeTruthy();
         }
       }
+      return const Pass();
     });
-  });
+}
+
+Future<void> main(List<String> args) async {
+  final suite = Suite();
+  registerStarlarkCompilerConformanceTests(suite);
+  exitCode = await runMain(suite, args);
 }

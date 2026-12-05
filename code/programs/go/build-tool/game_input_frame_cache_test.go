@@ -38,6 +38,12 @@ func writeGameInputCacheFixture(t *testing.T) (string, []discovery.Package, *dir
 	copyFixedPointReaderInputs(t, toolchainFixtureRepoRoot(t), root)
 	fixtures := []gameInputCachePackage{
 		{
+			name: "typescript/board-vm-client", language: "typescript",
+			manifest:   `{"name":"@coding-adventures/board-vm-client","version":"0.1.0"}`,
+			build:      "echo cache-probe",
+			sourcePath: "src/index.ts", source: "export const protocol = 1;\n",
+		},
+		{
 			name: gameInputFrameCacheConsumer, language: "typescript",
 			manifest:   `{"name":"@coding-adventures/game-input-frame","version":"0.1.0"}`,
 			build:      "# needs-toolchain: rust\n# build-tool: deps=rust/typescript-warrant-ir\necho cache-probe",
@@ -126,6 +132,19 @@ func copyTypeScriptGameInputFrameInputs(t *testing.T, root string) {
 		original, err := os.ReadFile(filepath.Join(repositoryRoot, filepath.FromSlash(input)))
 		if err != nil {
 			t.Fatalf("read checked external input %s: %v", input, err)
+		}
+		destination := filepath.Join(root, filepath.FromSlash(input))
+		if err := os.MkdirAll(filepath.Dir(destination), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(destination, original, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, input := range repositoryInputsForPackage("typescript/board-vm-client") {
+		original, err := os.ReadFile(filepath.Join(repositoryRoot, filepath.FromSlash(input)))
+		if err != nil {
+			t.Fatalf("read checked Board VM client input %s: %v", input, err)
 		}
 		destination := filepath.Join(root, filepath.FromSlash(input))
 		if err := os.MkdirAll(filepath.Dir(destination), 0o755); err != nil {
@@ -229,11 +248,9 @@ func runGameInputFrameCacheProbe(
 	var consumer discovery.Package
 	var executionPackages []discovery.Package
 	for _, pkg := range allPackages {
-		if pkg.Language == "typescript" {
-			executionPackages = append(executionPackages, pkg)
-		}
 		if pkg.Name == gameInputFrameCacheConsumer {
 			consumer = pkg
+			executionPackages = append(executionPackages, pkg)
 			break
 		}
 	}

@@ -4,7 +4,8 @@
  * html(), json(), text(), respond() are pure functions — no native code.
  */
 
-import { describe, it, expect } from "vitest";
+import assert from "node:assert/strict";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { html, json, text, respond } from "../src/handler_context.js";
 import { halt, redirect, HaltError } from "../src/handler_context.js";
 
@@ -102,13 +103,13 @@ describe("respond()", () => {
 
 describe("handler_context re-exports halt/redirect/HaltError", () => {
   it("halt is the same function as from halt_error", () => {
-    expect(() => halt(503)).toThrow(HaltError);
+    assert.throws(() => halt(503), HaltError);
   });
 
   it("redirect throws HaltError with Location header", () => {
     let err: HaltError | null = null;
     try { redirect("/new"); } catch (e) { err = e as HaltError; }
-    expect(err).toBeInstanceOf(HaltError);
+    expect(err instanceof HaltError).toBe(true);
     expect(err!.haltHeaderPairs).toEqual([["Location", "/new"]]);
   });
 });

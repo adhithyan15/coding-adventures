@@ -10,7 +10,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-import pytest
+import _harness as pytest
 from helpers import REPO_ROOT, mini_corpus, new_library
 
 from coding_adventures_warrant_corpus import main

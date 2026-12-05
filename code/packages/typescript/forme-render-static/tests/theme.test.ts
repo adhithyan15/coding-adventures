@@ -2,7 +2,7 @@
  * theme.test.ts — escapeHtml + renderHtmlDocument unit tests.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { escapeHtml, renderHtmlDocument } from "../src/theme.js";
 
 describe("escapeHtml", () => {
@@ -27,10 +27,10 @@ describe("renderHtmlDocument", () => {
       siteTitle: "",
       bodyHtml: "<p>Body.</p>\n",
     });
-    expect(html).toMatch(/^<!DOCTYPE html>/);
-    expect(html).toMatch(/<html lang="en">/);
-    expect(html).toMatch(/<title>Hello<\/title>/);
-    expect(html).toMatch(/<main>\n<p>Body\.<\/p>\n<\/main>/);
+    expect(/^<!DOCTYPE html>/.test(html)).toBe(true);
+    expect(/<html lang="en">/.test(html)).toBe(true);
+    expect(/<title>Hello<\/title>/.test(html)).toBe(true);
+    expect(/<main>\n<p>Body\.<\/p>\n<\/main>/.test(html)).toBe(true);
     expect(html.endsWith("\n")).toBe(true);
   });
 

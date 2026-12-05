@@ -109,7 +109,7 @@ defmodule CodingAdventures.TestBootstrap.Prng do
     {raw, rng} =
       Enum.reduce(1..words, {0, rng}, fn _, {acc, r} ->
         {w, r} = next_u64(r)
-        {(acc <<< 64) ||| w, r}
+        {acc <<< 64 ||| w, r}
       end)
 
     if raw >= threshold, do: {rem(raw, span), rng}, else: big_loop(rng, span, words, threshold)
@@ -143,6 +143,64 @@ defmodule CodingAdventures.TestBootstrap.Prng do
   end
 
   def sub_seed(_, _), do: raise(ArgumentError, "sub_seed needs an integer seed and a binary id")
+
+  @two32 1 <<< 32
+
+  @doc """
+  Uniform integer in `[0, n)` for `1 <= n <= 2**32` (TF01 5.1 / 8.5).
+
+  Enforces the strict 32-bit upper bound required by TF01 `bounded(n)` before
+  delegating to `bounded/2`.
+  """
+  @spec bounded_u32(t(), pos_integer()) :: {non_neg_integer(), t()}
+  def bounded_u32(rng, n) do
+    check_int!(n, "bounded_u32(n)")
+    if n < 1 or n > @two32, do: raise(ArgumentError, "bounded_u32(n) requires 1 <= n <= 2**32, got #{n}")
+    bounded(rng, n)
+  end
+
+  @doc """
+  Deterministic test execution order (TF01 5.2).
+
+  Sorts `ids` lexicographically by unsigned UTF-8 bytes (ignoring registration
+  order), then runs Fisher-Yates from `i = len - 1` down to `1` using
+  `SplitMix64(seed)` and `bounded_u32(rng, i + 1)`.
+  """
+  @spec shuffle_order(integer(), [binary()]) :: [binary()]
+  def shuffle_order(seed, ids) when is_integer(seed) and is_list(ids) do
+    unless Enum.all?(ids, &is_binary/1) do
+      raise ArgumentError, "shuffle_order ids must all be binaries"
+    end
+
+    sorted = Enum.sort(ids)
+    n = length(sorted)
+
+    if n <= 1 do
+      sorted
+    else
+      rng = new(seed)
+      arr = :array.from_list(sorted)
+
+      {shuffled_arr, _rng} =
+        Enum.reduce((n - 1)..1//-1, {arr, rng}, fn i, {a, r} ->
+          {j, r2} = bounded_u32(r, i + 1)
+
+          if i == j do
+            {a, r2}
+          else
+            vi = :array.get(i, a)
+            vj = :array.get(j, a)
+            a2 = :array.set(i, vj, :array.set(j, vi, a))
+            {a2, r2}
+          end
+        end)
+
+      :array.to_list(shuffled_arr)
+    end
+  end
+
+  def shuffle_order(_, _),
+    do: raise(ArgumentError, "shuffle_order needs an integer seed and a list of binary ids")
 
   defp check_int!(value, _name) when is_integer(value), do: :ok
 

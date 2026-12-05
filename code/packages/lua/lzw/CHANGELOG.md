@@ -6,10 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- Migrated `tests/test_lzw.lua` and `tests/test_hostile_headers.lua` from `busted` to `coding_adventures.test_bootstrap` (`Harness.Suite`, `Expect.expect`, TAP v14 output) and verified all 34 tests locally.
+
 ### Security
 
-- No code change: no allocation is sized from the header. NOT RUN locally (toolchain unavailable in the review environment).
-- Added tests/test_hostile_headers.lua (busted): hostile headers with a wall-clock bound, plus round trips over every byte string of length <= 2 and a seeded random sample. NOT RUN locally (toolchain unavailable in the review environment).
+- No code change: no allocation is sized from the header.
+- Added tests/test_hostile_headers.lua: hostile headers with a wall-clock bound, plus round trips over every byte string of length <= 2 and a seeded random sample.
 
 ## [0.1.0] - 2026-04-11
 

@@ -7,6 +7,7 @@ open System.Threading.Tasks
 open CodingAdventures.TestBootstrap.CorpusJson
 open CodingAdventures.TestBootstrap.Pbt
 open CodingAdventures.TestBootstrap.FSharp
+open CodingAdventures.TestBootstrap.FSharp.L0
 open Xunit
 
 // The seams are process-global, so no test may overlap another.
@@ -20,6 +21,16 @@ let fixturePath () : string =
             failwith "could not find code/specs/fixtures/pbt-v1/cases.json above the test binary"
         else
             let candidate = Path.Combine(dir.FullName, "code", "specs", "fixtures", "pbt-v1", "cases.json")
+            if File.Exists candidate then candidate else up dir.Parent
+    up (DirectoryInfo AppContext.BaseDirectory)
+
+/// The committed TF01 self-corpus, found by walking up from the test binary.
+let tfvCorpusPath () : string =
+    let rec up (dir: DirectoryInfo) =
+        if isNull dir then
+            failwith "could not find code/specs/fixtures/test-bootstrap-v1/cases.tfv above the test binary"
+        else
+            let candidate = Path.Combine(dir.FullName, "code", "specs", "fixtures", "test-bootstrap-v1", "cases.tfv")
             if File.Exists candidate then candidate else up dir.Parent
     up (DirectoryInfo AppContext.BaseDirectory)
 
@@ -56,8 +67,12 @@ let bounded (seconds: int) (f: unit -> 'a) : 'a =
 
 /// Base class: every test starts and ends with production seams.
 type SeamTest() =
-    do Seams.reset ()
+    do
+        Seams.reset ()
+        L0Seams.reset ()
     interface IDisposable with
-        member _.Dispose() = Seams.reset ()
+        member _.Dispose() =
+            Seams.reset ()
+            L0Seams.reset ()
 
 let big (n: int) : bigint = bigint n

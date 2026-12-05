@@ -23,7 +23,5 @@ Gem::Specification.new do |spec|
   spec.add_dependency "coding_adventures_grammar_tools", "~> 0.1"
   spec.add_dependency "coding_adventures_parser", "~> 0.1"
   spec.add_dependency "coding_adventures_algol_lexer", "~> 0.1"
-  spec.add_development_dependency "minitest", "~> 5.0"
-  spec.add_development_dependency "simplecov", "~> 0.22"
-  spec.add_development_dependency "rake", "~> 13.0"
+  spec.add_development_dependency "coding_adventures_test_bootstrap"
 end

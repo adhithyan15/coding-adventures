@@ -1,124 +1,152 @@
+using System.Text;
 using CodingAdventures.DocumentAst;
+using CodingAdventures.TestBootstrap.L0;
+using static CodingAdventures.TestBootstrap.L0.Assertions;
 
 namespace CodingAdventures.DocumentAst.Tests;
 
-public class DocumentAstTests
+/// <summary>
+/// Standalone Level 0 TAP v14 test runner for <see cref="CodingAdventures.DocumentAst"/>.
+/// Exercises core block/inline nodes and GFM extension shapes without external test framework dependencies.
+/// </summary>
+public static class DocumentAstTests
 {
-    [Fact]
-    public void CoreNodesExposeStableTypeNames()
+    public static int Main(string[] args)
     {
-        var doc = new DocumentNode(
-            new IBlockNode[]
-            {
-                new HeadingNode(2, new IInlineNode[] { new TextNode("Hello") }),
-                new ParagraphNode(new IInlineNode[] { new TextNode("World") }),
-            });
+        try
+        {
+            Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        }
+        catch (IOException)
+        {
+            // RunMain reports unusable standard output cleanly.
+        }
 
-        Assert.Equal("document", doc.Type);
-        Assert.Equal("heading", ((HeadingNode)doc.Children[0]).Type);
-        Assert.Equal("paragraph", ((ParagraphNode)doc.Children[1]).Type);
+        return RunMain.Run(BuildSuite(), args);
     }
 
-    [Fact]
-    public void ListNodesRetainOrderedStartAndTaskShape()
+    public static Suite BuildSuite()
     {
-        var list = new ListNode(
-            true,
-            3,
-            false,
-            new IListChildNode[]
-            {
-                new ListItemNode(new IBlockNode[] { new ParagraphNode(new IInlineNode[] { new TextNode("alpha") }) }),
-                new TaskItemNode(true, new IBlockNode[] { new ParagraphNode(new IInlineNode[] { new TextNode("beta") }) }),
-            });
+        Suite suite = new();
 
-        Assert.True(list.Ordered);
-        Assert.Equal(3, list.Start);
-        Assert.False(list.Tight);
-        Assert.Equal("list_item", list.Children[0].Type);
-        Assert.Equal("task_item", list.Children[1].Type);
-    }
+        suite.Add("document-ast/core-nodes-expose-stable-type-names", _ =>
+        {
+            var doc = new DocumentNode(
+                new IBlockNode[]
+                {
+                    new HeadingNode(2, new IInlineNode[] { new TextNode("Hello") }),
+                    new ParagraphNode(new IInlineNode[] { new TextNode("World") }),
+                });
 
-    [Fact]
-    public void InlineNodesModelLinksImagesAndBreaks()
-    {
-        var link = new LinkNode("https://example.com", "Example", new IInlineNode[] { new TextNode("Example") });
-        var image = new ImageNode("cat.png", null, "Cat");
+            Expect(doc.Type).ToBe("document");
+            Expect(((HeadingNode)doc.Children[0]).Type).ToBe("heading");
+            Expect(((ParagraphNode)doc.Children[1]).Type).ToBe("paragraph");
+            return Verdict.Pass;
+        });
 
-        Assert.Equal("link", link.Type);
-        Assert.Equal("https://example.com", link.Destination);
-        Assert.Equal("image", image.Type);
-        Assert.Equal("Cat", image.Alt);
-        Assert.Equal("hard_break", new HardBreakNode().Type);
-        Assert.Equal("soft_break", new SoftBreakNode().Type);
-    }
+        suite.Add("document-ast/list-nodes-retain-ordered-start-and-task-shape", _ =>
+        {
+            var list = new ListNode(
+                true,
+                3,
+                false,
+                new IListChildNode[]
+                {
+                    new ListItemNode(new IBlockNode[] { new ParagraphNode(new IInlineNode[] { new TextNode("alpha") }) }),
+                    new TaskItemNode(true, new IBlockNode[] { new ParagraphNode(new IInlineNode[] { new TextNode("beta") }) }),
+                });
 
-    [Fact]
-    public void GfmExtensionsModelTablesAndStrikethrough()
-    {
-        var table = new TableNode(
-            new TableAlignment?[] { TableAlignment.Left, null, TableAlignment.Right },
-            new[]
-            {
-                new TableRowNode(true, new[] { new TableCellNode(new IInlineNode[] { new TextNode("A") }) }),
-                new TableRowNode(false, new[] { new TableCellNode(new IInlineNode[] { new TextNode("B") }) }),
-            });
+            Expect(list.Ordered).ToBeTrue();
+            Expect(list.Start).ToBe(3);
+            Expect(list.Tight).ToBeFalse();
+            Expect(list.Children[0].Type).ToBe("list_item");
+            Expect(list.Children[1].Type).ToBe("task_item");
+            return Verdict.Pass;
+        });
 
-        var strike = new StrikethroughNode(new IInlineNode[] { new TextNode("gone") });
+        suite.Add("document-ast/inline-nodes-model-links-images-and-breaks", _ =>
+        {
+            var link = new LinkNode("https://example.com", "Example", new IInlineNode[] { new TextNode("Example") });
+            var image = new ImageNode("cat.png", null, "Cat");
 
-        Assert.Equal("table", table.Type);
-        Assert.Equal(TableAlignment.Left, table.Align[0]);
-        Assert.True(table.Children[0].IsHeader);
-        Assert.Equal("table_row", table.Children[0].Type);
-        Assert.Equal("table_cell", table.Children[0].Children[0].Type);
-        Assert.Equal("strikethrough", strike.Type);
-    }
+            Expect(link.Type).ToBe("link");
+            Expect(link.Destination).ToBe("https://example.com");
+            Expect(image.Type).ToBe("image");
+            Expect(image.Alt).ToBe("Cat");
+            Expect(new HardBreakNode().Type).ToBe("hard_break");
+            Expect(new SoftBreakNode().Type).ToBe("soft_break");
+            return Verdict.Pass;
+        });
 
-    [Fact]
-    public void RemainingBlockNodesExposeTheirDataAndStableTypeNames()
-    {
-        var paragraph = new ParagraphNode(new IInlineNode[] { new TextNode("quoted") });
-        var code = new CodeBlockNode("csharp", "return 0;");
-        var quote = new BlockquoteNode(new IBlockNode[] { paragraph });
-        var list = new ListNode(false, null, true, Array.Empty<IListChildNode>());
-        var thematicBreak = new ThematicBreakNode();
-        var raw = new RawBlockNode("html", "<aside></aside>");
+        suite.Add("document-ast/gfm-extensions-model-tables-and-strikethrough", _ =>
+        {
+            var table = new TableNode(
+                new TableAlignment?[] { TableAlignment.Left, null, TableAlignment.Right },
+                new[]
+                {
+                    new TableRowNode(true, new[] { new TableCellNode(new IInlineNode[] { new TextNode("A") }) }),
+                    new TableRowNode(false, new[] { new TableCellNode(new IInlineNode[] { new TextNode("B") }) }),
+                });
 
-        Assert.Equal("code_block", code.Type);
-        Assert.Equal("csharp", code.Language);
-        Assert.Equal("return 0;", code.Value);
-        Assert.Equal("blockquote", quote.Type);
-        Assert.Same(paragraph, quote.Children[0]);
-        Assert.Equal("list", list.Type);
-        Assert.Empty(list.Children);
-        Assert.Equal("thematic_break", thematicBreak.Type);
-        Assert.Equal("raw_block", raw.Type);
-        Assert.Equal("html", raw.Format);
-        Assert.Equal("<aside></aside>", raw.Value);
-    }
+            var strike = new StrikethroughNode(new IInlineNode[] { new TextNode("gone") });
 
-    [Fact]
-    public void RemainingInlineNodesExposeTheirDataAndStableTypeNames()
-    {
-        var text = new TextNode("text");
-        var emphasis = new EmphasisNode(new IInlineNode[] { text });
-        var strong = new StrongNode(new IInlineNode[] { text });
-        var code = new CodeSpanNode("value");
-        var autolink = new AutolinkNode("mailto:reader@example.com", true);
-        var raw = new RawInlineNode("html", "<mark>text</mark>");
+            Expect(table.Type).ToBe("table");
+            Expect(table.Align[0]).ToBe(TableAlignment.Left);
+            Expect(table.Children[0].IsHeader).ToBeTrue();
+            Expect(table.Children[0].Type).ToBe("table_row");
+            Expect(table.Children[0].Children[0].Type).ToBe("table_cell");
+            Expect(strike.Type).ToBe("strikethrough");
+            return Verdict.Pass;
+        });
 
-        Assert.Equal("text", text.Type);
-        Assert.Equal("emphasis", emphasis.Type);
-        Assert.Same(text, emphasis.Children[0]);
-        Assert.Equal("strong", strong.Type);
-        Assert.Same(text, strong.Children[0]);
-        Assert.Equal("code_span", code.Type);
-        Assert.Equal("value", code.Value);
-        Assert.Equal("autolink", autolink.Type);
-        Assert.True(autolink.IsEmail);
-        Assert.Equal("mailto:reader@example.com", autolink.Destination);
-        Assert.Equal("raw_inline", raw.Type);
-        Assert.Equal("html", raw.Format);
-        Assert.Equal("<mark>text</mark>", raw.Value);
+        suite.Add("document-ast/remaining-block-nodes-expose-data-and-stable-type-names", _ =>
+        {
+            var paragraph = new ParagraphNode(new IInlineNode[] { new TextNode("quoted") });
+            var code = new CodeBlockNode("csharp", "return 0;");
+            var quote = new BlockquoteNode(new IBlockNode[] { paragraph });
+            var list = new ListNode(false, null, true, Array.Empty<IListChildNode>());
+            var thematicBreak = new ThematicBreakNode();
+            var raw = new RawBlockNode("html", "<aside></aside>");
+
+            Expect(code.Type).ToBe("code_block");
+            Expect(code.Language).ToBe("csharp");
+            Expect(code.Value).ToBe("return 0;");
+            Expect(quote.Type).ToBe("blockquote");
+            Expect(ReferenceEquals(paragraph, quote.Children[0])).ToBeTrue();
+            Expect(list.Type).ToBe("list");
+            Expect(list.Children).ToHaveLength(0);
+            Expect(thematicBreak.Type).ToBe("thematic_break");
+            Expect(raw.Type).ToBe("raw_block");
+            Expect(raw.Format).ToBe("html");
+            Expect(raw.Value).ToBe("<aside></aside>");
+            return Verdict.Pass;
+        });
+
+        suite.Add("document-ast/remaining-inline-nodes-expose-data-and-stable-type-names", _ =>
+        {
+            var text = new TextNode("text");
+            var emphasis = new EmphasisNode(new IInlineNode[] { text });
+            var strong = new StrongNode(new IInlineNode[] { text });
+            var code = new CodeSpanNode("value");
+            var autolink = new AutolinkNode("mailto:reader@example.com", true);
+            var raw = new RawInlineNode("html", "<mark>text</mark>");
+
+            Expect(text.Type).ToBe("text");
+            Expect(emphasis.Type).ToBe("emphasis");
+            Expect(ReferenceEquals(text, emphasis.Children[0])).ToBeTrue();
+            Expect(strong.Type).ToBe("strong");
+            Expect(ReferenceEquals(text, strong.Children[0])).ToBeTrue();
+            Expect(code.Type).ToBe("code_span");
+            Expect(code.Value).ToBe("value");
+            Expect(autolink.Type).ToBe("autolink");
+            Expect(autolink.IsEmail).ToBeTrue();
+            Expect(autolink.Destination).ToBe("mailto:reader@example.com");
+            Expect(raw.Type).ToBe("raw_inline");
+            Expect(raw.Format).ToBe("html");
+            Expect(raw.Value).ToBe("<mark>text</mark>");
+            return Verdict.Pass;
+        });
+
+        return suite;
     }
 }

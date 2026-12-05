@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import random
 
-import pytest
+from _harness import raises
 
 from heap import MaxHeap, MinHeap, heap_sort, heapify, nlargest, nsmallest
 
@@ -105,11 +105,11 @@ class TestMinHeapBasic:
         assert len(h) == 9
 
     def test_pop_empty_raises(self) -> None:
-        with pytest.raises(IndexError):
+        with raises(IndexError):
             MinHeap().pop()
 
     def test_peek_empty_raises(self) -> None:
-        with pytest.raises(IndexError):
+        with raises(IndexError):
             MinHeap().peek()
 
     def test_to_array_is_copy(self) -> None:
@@ -181,11 +181,11 @@ class TestMaxHeapBasic:
             assert is_valid_max_heap(h.to_array())
 
     def test_pop_empty_raises(self) -> None:
-        with pytest.raises(IndexError):
+        with raises(IndexError):
             MaxHeap().pop()
 
     def test_peek_empty_raises(self) -> None:
-        with pytest.raises(IndexError):
+        with raises(IndexError):
             MaxHeap().peek()
 
 

@@ -1,5 +1,10 @@
 # Changelog — java/treap
 
+## [Unreleased]
+
+### Changed
+- Port unit tests off JUnit 5 onto internal `java/test-bootstrap` (`Suite`, `L0Runner`, `Expect`, TAP v14) and remove `mavenCentral()` for offline builds.
+
 ## [0.1.0] — 2026-04-25
 
 ### Added

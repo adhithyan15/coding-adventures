@@ -2,7 +2,7 @@
  * forme-errors — CapabilityError tests
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import {
   CapabilityError,
   ERROR_CODES,

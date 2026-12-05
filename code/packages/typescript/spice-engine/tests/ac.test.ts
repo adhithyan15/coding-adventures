@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   type AcPoint,
   type Complex,
@@ -38,6 +38,16 @@ import {
 } from "../src/index.js";
 
 const TWO_PI_FOR_TEST = 2.0 * Math.PI;
+
+function expectThrowsSpiceError(fn: () => unknown): void {
+  let caught: unknown;
+  try {
+    fn();
+  } catch (err) {
+    caught = err;
+  }
+  expect(caught instanceof SpiceError).toBe(true);
+}
 
 function acPoint(frequencyHz: number, value: Complex): AcPoint {
   const nodeVoltages = new Map<string, Complex>([["out", value]]);
@@ -395,7 +405,7 @@ describe("acSweep", () => {
     circuit.add(inductor("Lpri", "pri", "0", 1.0e-3));
     circuit.add(mutualInductor("Kbad", "Lpri", "Lmissing", 0.9));
 
-    expect(() => acSweep(circuit, 1_000.0, 1_000.0, 10)).toThrowError(SpiceError);
+    expectThrowsSpiceError(() => acSweep(circuit, 1_000.0, 1_000.0, 10));
   });
 
   it("applies transmission-line matched-load phase delay", () => {
@@ -421,7 +431,7 @@ describe("acSweep", () => {
     circuit.add(transmissionLine("Tbad", "src", "0", "out", "0", 0.0, 1.0e-9));
     circuit.add(resistor("Rload", "out", "0", 50.0));
 
-    expect(() => acSweep(circuit, 1_000.0, 1_000.0, 10)).toThrowError(SpiceError);
+    expectThrowsSpiceError(() => acSweep(circuit, 1_000.0, 1_000.0, 10));
   });
 
   it("injects current-source phasors", () => {
@@ -829,7 +839,7 @@ describe("acSweep", () => {
       circuit.add(voltageSourceWithAc("Vin", "base", "0", 0.65, 1.0));
       circuit.add(resistor("Rload", "out", "0", 1_000.0));
       circuit.add({ ...bjt("Q1", "out", "base", "0"), reverseEarlyVoltage });
-      return complexAbs(acSweep(circuit, 1_000.0, 1_000.0, 1, "lin")[0].voltage("out")!);
+      return complexAbs(acSweep(circuit, 1_000.0, 1_000.0, 1)[0].voltage("out")!);
     }
 
     expect(gain(1.0)).toBeLessThan(gain(0.0));
@@ -841,7 +851,7 @@ describe("acSweep", () => {
       circuit.add(voltageSourceWithAc("Vin", "base", "0", 0.65, 1.0));
       circuit.add(resistor("Rload", "out", "0", 1_000.0));
       circuit.add({ ...bjt("Q1", "out", "base", "0"), forwardBetaRolloffCurrent });
-      return complexAbs(acSweep(circuit, 1_000.0, 1_000.0, 1, "lin")[0].voltage("out")!);
+      return complexAbs(acSweep(circuit, 1_000.0, 1_000.0, 1)[0].voltage("out")!);
     }
 
     expect(gain(1.0e-4)).toBeLessThan(gain(0.0));
@@ -858,7 +868,7 @@ describe("acSweep", () => {
         baseEmitterLeakageSaturationCurrent,
         baseEmitterLeakageEmissionCoefficient: 1.5,
       });
-      return complexAbs(acSweep(circuit, 1_000.0, 1_000.0, 1, "lin")[0].voltage("out")!);
+      return complexAbs(acSweep(circuit, 1_000.0, 1_000.0, 1)[0].voltage("out")!);
     }
 
     expect(gain(1.0e-10)).toBeLessThan(gain(0.0));
@@ -874,7 +884,7 @@ describe("acSweep", () => {
         baseCollectorLeakageSaturationCurrent,
         baseCollectorLeakageEmissionCoefficient: 1.5,
       });
-      return complexAbs(acSweep(circuit, 1_000.0, 1_000.0, 1, "lin")[0].voltage("base")!);
+      return complexAbs(acSweep(circuit, 1_000.0, 1_000.0, 1)[0].voltage("base")!);
     }
 
     expect(amplitude(1.0e-10)).toBeLessThan(amplitude(0.0));
@@ -992,11 +1002,11 @@ describe("acSweep", () => {
   it("rejects invalid frequency bounds", () => {
     const circuit = new Circuit();
 
-    expect(() => acSweep(circuit, 0.0, 1.0, 10)).toThrowError(SpiceError);
-    expect(() => acSweep(circuit, 0.0, 1.0, 10)).toThrowError(
+    expectThrowsSpiceError(() => acSweep(circuit, 0.0, 1.0, 10));
+    expect(() => acSweep(circuit, 0.0, 1.0, 10)).toThrow(
       "frequency bounds",
     );
-    expect(() => acSweep(circuit, 10.0, 1.0, 10)).toThrowError(
+    expect(() => acSweep(circuit, 10.0, 1.0, 10)).toThrow(
       "stop frequency",
     );
   });

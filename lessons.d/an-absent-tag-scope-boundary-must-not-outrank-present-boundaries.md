@@ -1,3 +1,7 @@
+---
+category: Compiler / VM / language pipeline
+---
+
 # An absent tag-scope boundary must not outrank present boundaries
 
 ### The failure

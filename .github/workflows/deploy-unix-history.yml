@@ -1,0 +1,167 @@
+# ================================================================
+# Deploy the Unix History Simulator (Historical OS Workbench) to GitHub Pages
+# ================================================================
+#
+# Builds the Vite app and, on main, publishes it to the gh-pages branch under
+# unix-history/, preserving sibling apps (lattice/, nib-web/, ...):
+#   https://adhithyan15.github.io/coding-adventures/unix-history/
+#
+# Pull requests only build, test and check the artifact; they never get a
+# write token. The deploy job is the only one with contents: write and it
+# runs only for pushes to main / manual dispatch.
+#
+# vite.config.ts uses base "./", so every asset URL is relative and the build
+# is relocatable; code/scripts/verify_relocatable_bundle.py proves it on the BUILT
+# output before anything is published. The app also inlines JSON fixtures from
+# code/specs/fixtures/ at build time, so those are in the path filter.
+
+name: Deploy Unix History Simulator
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "code/programs/typescript/unix-history-simulator/**"
+      - "code/packages/typescript/arithmetic/**"
+      - "code/packages/typescript/branch-predictor/**"
+      - "code/packages/typescript/cache/**"
+      - "code/packages/typescript/clock/**"
+      - "code/packages/typescript/core/**"
+      - "code/packages/typescript/cpu-pipeline/**"
+      - "code/packages/typescript/cpu-simulator/**"
+      - "code/packages/typescript/directed-graph/**"
+      - "code/packages/typescript/fuzz/**"
+      - "code/packages/typescript/hazard-detection/**"
+      - "code/packages/typescript/logic-gates/**"
+      - "code/packages/typescript/os-architecture-simulator/**"
+      - "code/packages/typescript/riscv-core-adapter/**"
+      - "code/packages/typescript/riscv-simulator/**"
+      - "code/packages/typescript/sat-solver/**"
+      - "code/packages/typescript/state-machine/**"
+      - "code/packages/typescript/test-bootstrap/**"
+      - "code/packages/typescript/transistors/**"
+      - "code/packages/typescript/unix-history-simulator/**"
+      - "code/specs/fixtures/go-riscv-d05-v1/**"
+      - "code/specs/fixtures/os-architecture-v1/**"
+      - "code/specs/fixtures/rv32i-topology-v1/**"
+      - ".github/workflows/deploy-unix-history.yml"
+  pull_request:
+    paths:
+      - "code/programs/typescript/unix-history-simulator/**"
+      - "code/packages/typescript/arithmetic/**"
+      - "code/packages/typescript/branch-predictor/**"
+      - "code/packages/typescript/cache/**"
+      - "code/packages/typescript/clock/**"
+      - "code/packages/typescript/core/**"
+      - "code/packages/typescript/cpu-pipeline/**"
+      - "code/packages/typescript/cpu-simulator/**"
+      - "code/packages/typescript/directed-graph/**"
+      - "code/packages/typescript/fuzz/**"
+      - "code/packages/typescript/hazard-detection/**"
+      - "code/packages/typescript/logic-gates/**"
+      - "code/packages/typescript/os-architecture-simulator/**"
+      - "code/packages/typescript/riscv-core-adapter/**"
+      - "code/packages/typescript/riscv-simulator/**"
+      - "code/packages/typescript/sat-solver/**"
+      - "code/packages/typescript/state-machine/**"
+      - "code/packages/typescript/test-bootstrap/**"
+      - "code/packages/typescript/transistors/**"
+      - "code/packages/typescript/unix-history-simulator/**"
+      - "code/specs/fixtures/go-riscv-d05-v1/**"
+      - "code/specs/fixtures/os-architecture-v1/**"
+      - "code/specs/fixtures/rv32i-topology-v1/**"
+      - ".github/workflows/deploy-unix-history.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22.23.5"
+
+      # Leaf-to-root, mirroring the app's BUILD file: Vite follows each
+      # package's `main: src/index.ts` back into the repo, so every package in
+      # the file: chain needs its own node_modules on a fresh runner, and the
+      # packages whose entry point is dist/ must be built before the app.
+      - name: Install dependencies (package chain)
+        working-directory: code/packages/typescript
+        run: |
+          set -euo pipefail
+          (cd fuzz && npm ci --quiet)
+          (cd sat-solver && npm ci --quiet && npm run build)
+          for pkg in unix-history-simulator transistors; do
+            (cd "$pkg" && npm ci --quiet)
+          done
+          (cd test-bootstrap && npm ci --quiet && npm run build)
+          for pkg in clock cpu-pipeline directed-graph hazard-detection logic-gates arithmetic \
+                     state-machine branch-predictor cache cpu-simulator riscv-simulator \
+                     os-architecture-simulator core riscv-core-adapter; do
+            (cd "$pkg" && npm ci --quiet)
+          done
+          for pkg in cpu-simulator riscv-simulator os-architecture-simulator cpu-pipeline core riscv-core-adapter; do
+            (cd "$pkg" && npm run build)
+          done
+
+      - name: Install dependencies (app)
+        working-directory: code/programs/typescript/unix-history-simulator
+        run: npm ci --quiet
+
+      - name: Build
+        working-directory: code/programs/typescript/unix-history-simulator
+        run: npm run build
+
+      - name: Test
+        working-directory: code/programs/typescript/unix-history-simulator
+        run: npm test
+
+      # Serves dist/ from a nested subdirectory and fetches everything
+      # index.html references; fails on root-absolute asset URLs (#13832).
+      - name: Check the build is relocatable
+        run: python3 code/scripts/verify_relocatable_bundle.py code/programs/typescript/unix-history-simulator/dist
+
+      - name: Upload site
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: unix-history-site
+          path: code/programs/typescript/unix-history-simulator/dist
+          if-no-files-found: error
+          retention-days: 3
+
+  deploy:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    # Shared with every other gh-pages deploy so pushes to the branch serialize.
+    concurrency:
+      group: gh-pages-deployment
+      cancel-in-progress: false
+      queue: max
+    steps:
+      - name: Download site
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: unix-history-site
+          path: site
+
+      - name: Deploy to GitHub Pages (unix-history/ subdirectory)
+        uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453 # v4.1.0
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: site
+          destination_dir: unix-history
+          keep_files: true
