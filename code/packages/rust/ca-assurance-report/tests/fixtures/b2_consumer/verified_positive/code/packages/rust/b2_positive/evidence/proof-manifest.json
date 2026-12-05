@@ -1,0 +1,11 @@
+{
+  "schema": "warrant-proof-evidence-v1",
+  "module": "b2_positive",
+  "spec": "code/specs/b2_positive.warrant",
+  "source": "code/packages/rust/b2_positive/src/lib.rs",
+  "spec_sha256": "71bb03e777d511a0692701e1cad9d1eff871a20503fce41965093f3f6368183d",
+  "source_sha256": "46ebfb4340146a2a57c66fb8b7728423995ceae89a13c9c4e2069d1776bbfa58",
+  "proofs": [{"certificates":[],"function":"start","id":"warrant/b2_positive/source-equivalence/start","kind":"source-equivalence","label":"not-live","max_len":0,"note":"isolated export attempt: parse refused at 3:11: Expected ';' after expression, found LBrace (line: `State {`); fixture-only: no source-to-Warrant equivalence proof is claimed.","op":"start","verdict":"not-live"},
+    {"certificates":[],"function":"advance","id":"warrant/b2_positive/source-equivalence/advance","kind":"source-equivalence","label":"not-live","max_len":0,"note":"isolated export attempt: parse refused at 4:10: Expected RParen, found Comma (line: `0,`); fixture-only: no source-to-Warrant equivalence proof is claimed.","op":"advance","verdict":"not-live"},
+    {"certificates":[],"function":"marker","id":"warrant/b2_positive/source-equivalence/marker","kind":"source-equivalence","label":"not-live","max_len":0,"note":"isolated export attempt: parse refused at 3:11: Expected ';' after expression, found LBrace (line: `State {`); fixture-only: no source-to-Warrant equivalence proof is claimed.","op":"marker","verdict":"not-live"}]
+}

@@ -1,0 +1,27 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/b2_positive",
+  "source_digest": "dabc3d0c4617bd0da1d8e005e60e5af043e094094dd4df9fa4085bd3c5fc797c",
+  "manifest_digest": "02f59166b20dc4e9f85aa48815fc27e6e5878ce9c2da31a7a84fbfc29a5f7117",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "start",
+      "signature": "pub fn start(config: u8) -> State",
+      "effects": []
+    },
+    {
+      "name": "advance",
+      "signature": "pub fn advance(state: State, mode: bool) -> AdvanceResult",
+      "effects": []
+    },
+    {
+      "name": "marker",
+      "signature": "pub fn marker(value: u8) -> State",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

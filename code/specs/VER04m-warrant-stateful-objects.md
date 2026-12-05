@@ -640,11 +640,26 @@ is a proof. A coherently forged snapshot can be internally consistent; no
 signature or execution witness is introduced here. The API does not load or
 optionally accept proof, certificate, assurance-profile, effect, bench,
 catalogue, or anchor sidecars and MUST NOT return VER29 strength, E0/E2/E5/E15,
-functional-report, or complete-X1 credit. Full `Evidence::load`,
-`verify_evidence`, `ca-assurance-report --check`, their sidecar requirements,
-cross-manifest ID checks and legacy refusals remain unchanged and stricter.
-This API is not a weaker command-line check mode and cannot replace the full
-report path.
+functional-report, or complete-X1 credit. The full `Evidence::load`,
+`verify_evidence`, and `ca-assurance-report --check` path retains every existing
+sidecar requirement, cross-manifest ID check, and legacy refusal. In addition,
+full loading MUST apply the same E8a parent-verdict consistency predicate used
+by the host snapshot validator after role identities, rosters, and counter
+equations have been checked and before loaded evidence can be used to derive a
+report. `verify_evidence` MUST apply that same predicate again to its supplied
+`Evidence` value before accepting report equality, because the public evidence
+value and its role/test fields can be changed by a caller after loading. The
+shared predicate rejects a passing step parent with unavailable refinement,
+violated/unevaluable closure, or a not-reached selected row; rejects a
+not-reached first selected closure row for either verdict; enforces the
+nullary initializer's admitted-completion equality for either verdict; and
+requires a passing selected initializer to record its required actual call
+counts. A unary passing selected initializer with `A=C=1,D=0` remains a valid
+non-witness and derives `not-stated`. Honest failing rows and roleless legacy
+inputs retain their diagnostic and absence semantics. These checks reject
+contradictory parent data; they do not authenticate execution or make the
+public `Evidence` value an opaque trust token. This API is not a weaker
+command-line check mode and cannot replace the full report path.
 
 The D171a tests use actual writer-produced B2 snapshots, not hand-authored
 passing telemetry. They cover a passing parent (`A=C=1`), an honest false-model
@@ -1917,3 +1932,9 @@ suspected defects found by reading are logged (SEC-010, SEC-011), each needing a
   effect sidecars or claiming strength, execution authenticity, compiled behavior or X1. Full
   `Evidence::load` and report-check requirements remain unchanged; VOS-specific configuration
   joins are the separate D171b gate.
+* VOS-D178 (2026-11-30): E8b requires full report loading and verification to apply the same
+  E8a parent-verdict consistency predicate as the host snapshot path, after role/counter
+  validation and before summary/report acceptance. This closes contradictory-pass acceptance
+  without weakening full sidecar gates, changing roleless behavior, authenticating execution,
+  or promoting a failed witness. Honest failure diagnostics and unary initializer non-witnesses
+  remain representable.
