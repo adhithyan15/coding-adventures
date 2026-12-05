@@ -767,11 +767,13 @@ class CargoConfigBoundary(unittest.TestCase):
             sysroot = root / "toolchain"
             target_lib = sysroot / "lib64" / "rustlib" / host / "lib"
             sysroot_bin = sysroot / "bin"
+            sysroot_lib = sysroot / "lib"
             target_lib.mkdir(parents=True)
             sysroot_bin.mkdir()
+            sysroot_lib.mkdir()
             raw = f"{sysroot}\n{target_lib}\n".encode()
-            parsed_root, parsed_target, parsed_bin, parsed_lib = d174._parse_windows_rustc_paths(
-                raw, host
+            parsed_root, parsed_target, parsed_bin, parsed_lib = (
+                d174._parse_windows_rustc_paths(raw, host)
             )
             self.assertEqual(parsed_root, sysroot)
             self.assertEqual(parsed_target, target_lib)

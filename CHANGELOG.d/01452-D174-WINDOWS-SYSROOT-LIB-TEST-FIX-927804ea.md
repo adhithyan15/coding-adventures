@@ -1,0 +1,3 @@
+### Repair the D174 Windows sysroot library fixture and run its process probe first
+
+- The native Windows rustc-path test now creates the exact derived `sysroot/lib` directory before asserting that the optional pin is derived. Keep the actual `GetDriveTypeW` positive check and the existing isolated unknown/removable/remote refusal controls. Run the Windows process-supervision tests before the prebuilt boundary suite so an unrelated prebuilt test failure cannot suppress the D215 diagnostic. All commands remain present and fail-fast behavior is unchanged; this ordering cannot guarantee later commands run when an earlier command fails.
