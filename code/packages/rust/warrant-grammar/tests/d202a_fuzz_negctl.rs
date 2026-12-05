@@ -1,0 +1,185 @@
+//! D202a: a fuzz negative-control candidate with no admitted inputs is not a
+//! caught fault, while an admitted semantic failure remains attributable.
+
+extern crate self as d202a_fuzz;
+
+pub use harness::d202a_fuzz_subject::*;
+
+#[allow(dead_code, unused_variables, unused_parens, unused_mut, clippy::all)]
+mod harness {
+    pub mod d202a_fuzz_subject {
+        include!("support/d202a_fuzz_subject.rs");
+    }
+    include!("generated/d202a_fuzz_evidence.rs");
+}
+
+#[path = "support/d202a_child.rs"]
+mod child;
+
+#[path = "support/b1_runner.rs"]
+#[allow(dead_code)]
+mod runner;
+
+use std::io::Read;
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use child::Scratch;
+use runner::{number, object_with_string, objects_in_array};
+
+const SUBJECT: &[u8] = include_bytes!("support/d202a_fuzz_subject.rs");
+
+#[test]
+fn fuzz_negctl_requires_admitted_claim_execution() {
+    const CHILD: &str = "D202A_RUN_MAIN_CHILD";
+    if let Some(src) = std::env::var_os("D202A_RUN_MAIN_SRC") {
+        assert!(std::env::var_os(CHILD).is_some());
+        let exit = harness::run_main(Path::new(&src));
+        eprintln!(
+            "D202A_NATIVE_ENTRIES={}, {}, {}",
+            harness::d202a_fuzz_subject::echo_entries(),
+            harness::d202a_fuzz_subject::same_bytes_entries(),
+            harness::d202a_fuzz_subject::never_entries(),
+        );
+        std::process::exit(exit);
+    }
+
+    let scratch = Scratch::new(SUBJECT);
+    let executable = std::env::current_exe().expect("integration-test executable");
+    let decision_started = Instant::now();
+    let output = child::run(&executable, &scratch.src, &scratch.manifest, CHILD);
+    assert_eq!(
+        output.status.code(),
+        Some(1),
+        "intentional empty claims fail"
+    );
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains("1..27"),
+        "{}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+    assert!(output.elapsed <= std::time::Duration::from_secs(30));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("D202A_NATIVE_ENTRIES="), "{stderr}");
+    let counts = stderr
+        .lines()
+        .find_map(|line| line.strip_prefix("D202A_NATIVE_ENTRIES="))
+        .expect("child reports actual native call counts");
+    let mut counts = counts
+        .split(',')
+        .map(|part| part.trim().parse::<usize>().unwrap());
+    assert!(
+        counts.next().unwrap() > 0,
+        "echo was entered by admitted fuzz input"
+    );
+    assert!(
+        counts.next().unwrap() > 0,
+        "same_bytes was entered by admitted fuzz input"
+    );
+    assert_eq!(
+        counts.next().unwrap(),
+        0,
+        "zero-admission operation never entered"
+    );
+    assert!(counts.next().is_none());
+
+    let metadata = std::fs::symlink_metadata(&scratch.manifest).expect("writer file metadata");
+    assert!(metadata.file_type().is_file(), "manifest is a regular file");
+    assert!(scratch.manifest.starts_with(&scratch.root));
+    const MAX_MANIFEST: u64 = 1024 * 1024;
+    assert!(
+        metadata.len() <= MAX_MANIFEST,
+        "manifest exceeds fixture cap"
+    );
+    let file = std::fs::File::open(&scratch.manifest).expect("real writer output exists");
+    let opened = file.metadata().expect("opened manifest metadata");
+    assert!(opened.file_type().is_file(), "opened manifest is regular");
+    assert!(
+        opened.len() <= MAX_MANIFEST,
+        "opened manifest exceeds fixture cap"
+    );
+    let mut manifest_bytes = Vec::new();
+    file.take(MAX_MANIFEST + 1)
+        .read_to_end(&mut manifest_bytes)
+        .expect("read bounded manifest");
+    assert!(
+        manifest_bytes.len() as u64 <= MAX_MANIFEST,
+        "manifest grew past fixture cap while reading"
+    );
+    assert_eq!(
+        manifest_bytes.len() as u64,
+        opened.len(),
+        "manifest length remained stable during bounded read"
+    );
+    let manifest = String::from_utf8(manifest_bytes).expect("manifest UTF-8");
+    let framed = coding_adventures_test_bootstrap::manifest::source_tree_framing(&scratch.src)
+        .expect("frame exact private source tree");
+    let source_digest = coding_adventures_sha256::sha256_hex(&framed);
+    assert!(manifest.contains("\"schema\": \"warrant-test-evidence-v1\""));
+    assert!(manifest.contains("\"module\": \"d202a_fuzz\""));
+    assert!(
+        manifest.contains(&format!("\"source_sha256\": \"{source_digest}\"")),
+        "writer source pin matches exact fixture bytes"
+    );
+    let tests = objects_in_array(&manifest, "tests");
+
+    let zero = object_with_string(&tests, "id", "warrant/d202a_fuzz/fuzz/zero_echo");
+    assert!(zero.contains("\"verdict\": \"fail\""), "{zero}");
+    assert_eq!(number(zero, "admitted"), 0, "{zero}");
+
+    let admitted_echo =
+        object_with_string(&tests, "id", "warrant/d202a_fuzz/fuzz/echo_is_identity");
+    assert!(
+        admitted_echo.contains("\"verdict\": \"pass\""),
+        "{admitted_echo}"
+    );
+    assert!(number(admitted_echo, "admitted") > 0, "{admitted_echo}");
+
+    let scoped = object_with_string(
+        &tests,
+        "id",
+        "warrant/d202a_fuzz/negctl/fuzz/echo/bool-field-flip",
+    );
+    assert!(scoped.contains("\"verdict\": \"pass\""), "{scoped}");
+    assert!(
+        scoped.contains("\"caught_by\": \"echo_is_identity\""),
+        "{scoped}"
+    );
+
+    // BytesEq is an unscoped built-in adapter, so this exercises collecting
+    // rather than the scoped `find` path used by the record-returning echo.
+    let collecting = object_with_string(
+        &tests,
+        "id",
+        "warrant/d202a_fuzz/negctl/fuzz/same_bytes/invert",
+    );
+    assert!(collecting.contains("\"verdict\": \"pass\""), "{collecting}");
+    assert!(
+        collecting.contains("\"caught_by\": \"same_bytes_agrees\""),
+        "{collecting}"
+    );
+
+    let no_admission = object_with_string(
+        &tests,
+        "id",
+        "warrant/d202a_fuzz/negctl/fuzz/never/bool-field-flip",
+    );
+    assert!(
+        no_admission.contains("\"verdict\": \"fail\""),
+        "{no_admission}"
+    );
+    assert!(
+        no_admission.contains("\"caught_by\": \"\""),
+        "{no_admission}"
+    );
+
+    for claim in ["zero_bytes", "zero_only"] {
+        let zero_row =
+            object_with_string(&tests, "id", &format!("warrant/d202a_fuzz/fuzz/{claim}"));
+        assert_eq!(number(zero_row, "admitted"), 0, "{zero_row}");
+    }
+    assert!(
+        decision_started.elapsed() <= Duration::from_secs(30),
+        "D202a child through manifest validation exceeded total decision bound"
+    );
+}

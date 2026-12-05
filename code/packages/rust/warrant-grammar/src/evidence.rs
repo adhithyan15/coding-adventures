@@ -6869,7 +6869,7 @@ fn generate_evidence_harness_with_tables_checked(
             neg_wrappers,
             "fn neg_exh_{n}(fault: Fault) -> Verdict {{\n    exh_{n}(fault).0\n}}\n\n\
              fn neg_prop_{n}(fault: Fault) -> Verdict {{\n    prop_{n}(fault).0\n}}\n\n\
-             fn neg_fuz_{n}(fault: Fault) -> Verdict {{\n    fuz_{n}(fault, NEGCTL_FUZZ_ITERATIONS).0\n}}\n\n",
+             fn neg_fuz_{n}(fault: Fault) -> (Verdict, Stats) {{\n    fuz_{n}(fault, NEGCTL_FUZZ_ITERATIONS)\n}}\n\n",
             n = c.ident
         );
     }
@@ -6901,6 +6901,16 @@ fn generate_evidence_harness_with_tables_checked(
             if members.is_empty() {
                 continue;
             }
+            let run_result_type = if kind == "fuzz" {
+                "(Verdict, Stats)"
+            } else {
+                "Verdict"
+            };
+            let detected_fn = if kind == "fuzz" {
+                "is_detected_fuzz"
+            } else {
+                "is_detected"
+            };
             let scoped = shapes[op].scoped();
             for (fname, frust) in &op_faults[op] {
                 let planned = registration_cursor.take(RegistrationExpectation {
@@ -6933,9 +6943,9 @@ fn generate_evidence_harness_with_tables_checked(
                         let _ = write!(
                             suite,
                         "    reg(&mut suite, Meta {{ fault: {fault:?}.into(), target: {target:?}.into(), ..Meta::new({idn:?}, {kind:?}, {op:?}, {claim:?}) }}, || {{\n\
-                             \x20       let runs: [(&str, fn(Fault) -> Verdict); {len}] = [{members}];\n\
+                             \x20       let runs: [(&str, fn(Fault) -> {run_result_type}); {len}] = [{members}];\n\
                              \x20       driver_take_max_driven(\"{op}\");\n\
-                             \x20       let caught: Vec<&str> = attacking(\"{op}\", || runs.iter().find(|(_, f)| is_detected(&f({frust}))).map(|(n, _)| *n).into_iter().collect());\n\
+                             \x20       let caught: Vec<&str> = attacking(\"{op}\", || runs.iter().find(|(_, f)| {detected_fn}(&f({frust}))).map(|(n, _)| *n).into_iter().collect());\n\
                              \x20       negctl_result_driver(caught, \"{fname}\", driver_take_max_driven(\"{op}\"))\n    }});\n",
                             fault = planned.fault.as_deref().unwrap_or_default(),
                             target = planned.control_target.as_deref().unwrap_or_default(),
@@ -6945,14 +6955,16 @@ fn generate_evidence_harness_with_tables_checked(
                             claim = planned.claim,
                             len = members.len(),
                             members = members.join(", "),
+                            run_result_type = run_result_type,
+                            detected_fn = detected_fn,
                         );
                         continue;
                     }
                     let _ = write!(
                         suite,
                     "    reg(&mut suite, Meta {{ fault: {fault:?}.into(), target: {target:?}.into(), ..Meta::new({idn:?}, {row_kind:?}, {op:?}, {claim:?}) }}, || {{\n\
-                         \x20       let runs: [(&str, fn(Fault) -> Verdict); {len}] = [{members}];\n\
-                         \x20       let caught: Vec<&str> = attacking(\"{op}\", || runs.iter().find(|(_, f)| is_detected(&f({frust}))).map(|(n, _)| *n).into_iter().collect());\n\
+                         \x20       let runs: [(&str, fn(Fault) -> {run_result_type}); {len}] = [{members}];\n\
+                         \x20       let caught: Vec<&str> = attacking(\"{op}\", || runs.iter().find(|(_, f)| {detected_fn}(&f({frust}))).map(|(n, _)| *n).into_iter().collect());\n\
                          \x20       negctl_result(caught, \"{fname}\")\n    }});\n",
                         fault = planned.fault.as_deref().unwrap_or_default(),
                         target = planned.control_target.as_deref().unwrap_or_default(),
@@ -6962,14 +6974,16 @@ fn generate_evidence_harness_with_tables_checked(
                         claim = planned.claim,
                         len = members.len(),
                         members = members.join(", "),
+                        run_result_type = run_result_type,
+                        detected_fn = detected_fn,
                     );
                     continue;
                 }
                 let _ = write!(
                     suite,
                 "    reg(&mut suite, Meta {{ fault: {fault:?}.into(), target: {target:?}.into(), ..Meta::new({idn:?}, {row_kind:?}, {op:?}, {claim:?}) }}, || {{\n\
-                     \x20       let runs: [(&str, fn(Fault) -> Verdict); {len}] = [{members}];\n\
-                     \x20       let caught: Vec<&str> = runs.iter().filter(|(_, f)| is_detected(&f({frust}))).map(|(n, _)| *n).collect();\n\
+                     \x20       let runs: [(&str, fn(Fault) -> {run_result_type}); {len}] = [{members}];\n\
+                     \x20       let caught: Vec<&str> = runs.iter().filter(|(_, f)| {detected_fn}(&f({frust}))).map(|(n, _)| *n).collect();\n\
                      \x20       negctl_result(caught, \"{fname}\")\n    }});\n",
                     fault = planned.fault.as_deref().unwrap_or_default(),
                     target = planned.control_target.as_deref().unwrap_or_default(),
@@ -6979,6 +6993,8 @@ fn generate_evidence_harness_with_tables_checked(
                     claim = planned.claim,
                     len = members.len(),
                     members = members.join(", "),
+                    run_result_type = run_result_type,
+                    detected_fn = detected_fn,
                 );
             }
         }

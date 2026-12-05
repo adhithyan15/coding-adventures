@@ -1279,6 +1279,12 @@ fn is_detected(v: &Verdict) -> bool {
     }
 }
 
+/// A fuzz negative-control member with no admitted inputs did not evaluate
+/// its claim and cannot attribute a caught fault (VER04h 6.1, D202a).
+fn is_detected_fuzz(result: &(Verdict, Stats)) -> bool {
+    result.1.admitted > 0 && is_detected(&result.0)
+}
+
 fn seed_of(tag: &str) -> u64 {
     SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64()
 }
@@ -2244,8 +2250,8 @@ fn neg_prop_add32_is_wrapping_add(fault: Fault) -> Verdict {
     prop_add32_is_wrapping_add(fault).0
 }
 
-fn neg_fuz_add32_is_wrapping_add(fault: Fault) -> Verdict {
-    fuz_add32_is_wrapping_add(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_add32_is_wrapping_add(fault: Fault) -> (Verdict, Stats) {
+    fuz_add32_is_wrapping_add(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_sub8_is_wrapping_sub(fault: Fault) -> Verdict {
@@ -2256,8 +2262,8 @@ fn neg_prop_sub8_is_wrapping_sub(fault: Fault) -> Verdict {
     prop_sub8_is_wrapping_sub(fault).0
 }
 
-fn neg_fuz_sub8_is_wrapping_sub(fault: Fault) -> Verdict {
-    fuz_sub8_is_wrapping_sub(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_sub8_is_wrapping_sub(fault: Fault) -> (Verdict, Stats) {
+    fuz_sub8_is_wrapping_sub(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_mul16_is_wrapping_mul(fault: Fault) -> Verdict {
@@ -2268,8 +2274,8 @@ fn neg_prop_mul16_is_wrapping_mul(fault: Fault) -> Verdict {
     prop_mul16_is_wrapping_mul(fault).0
 }
 
-fn neg_fuz_mul16_is_wrapping_mul(fault: Fault) -> Verdict {
-    fuz_mul16_is_wrapping_mul(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_mul16_is_wrapping_mul(fault: Fault) -> (Verdict, Stats) {
+    fuz_mul16_is_wrapping_mul(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_lt_i32_is_signed_order(fault: Fault) -> Verdict {
@@ -2280,8 +2286,8 @@ fn neg_prop_lt_i32_is_signed_order(fault: Fault) -> Verdict {
     prop_lt_i32_is_signed_order(fault).0
 }
 
-fn neg_fuz_lt_i32_is_signed_order(fault: Fault) -> Verdict {
-    fuz_lt_i32_is_signed_order(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_lt_i32_is_signed_order(fault: Fault) -> (Verdict, Stats) {
+    fuz_lt_i32_is_signed_order(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_try_u8_is_try(fault: Fault) -> Verdict {
@@ -2292,8 +2298,8 @@ fn neg_prop_try_u8_is_try(fault: Fault) -> Verdict {
     prop_try_u8_is_try(fault).0
 }
 
-fn neg_fuz_try_u8_is_try(fault: Fault) -> Verdict {
-    fuz_try_u8_is_try(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_try_u8_is_try(fault: Fault) -> (Verdict, Stats) {
+    fuz_try_u8_is_try(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_shl16_is_total_shift(fault: Fault) -> Verdict {
@@ -2304,8 +2310,8 @@ fn neg_prop_shl16_is_total_shift(fault: Fault) -> Verdict {
     prop_shl16_is_total_shift(fault).0
 }
 
-fn neg_fuz_shl16_is_total_shift(fault: Fault) -> Verdict {
-    fuz_shl16_is_total_shift(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_shl16_is_total_shift(fault: Fault) -> (Verdict, Stats) {
+    fuz_shl16_is_total_shift(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_sar8_is_arithmetic(fault: Fault) -> Verdict {
@@ -2316,8 +2322,8 @@ fn neg_prop_sar8_is_arithmetic(fault: Fault) -> Verdict {
     prop_sar8_is_arithmetic(fault).0
 }
 
-fn neg_fuz_sar8_is_arithmetic(fault: Fault) -> Verdict {
-    fuz_sar8_is_arithmetic(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_sar8_is_arithmetic(fault: Fault) -> (Verdict, Stats) {
+    fuz_sar8_is_arithmetic(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_rotl32_is_rotate(fault: Fault) -> Verdict {
@@ -2328,8 +2334,8 @@ fn neg_prop_rotl32_is_rotate(fault: Fault) -> Verdict {
     prop_rotl32_is_rotate(fault).0
 }
 
-fn neg_fuz_rotl32_is_rotate(fault: Fault) -> Verdict {
-    fuz_rotl32_is_rotate(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_rotl32_is_rotate(fault: Fault) -> (Verdict, Stats) {
+    fuz_rotl32_is_rotate(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_rotr16_is_rotate(fault: Fault) -> Verdict {
@@ -2340,8 +2346,8 @@ fn neg_prop_rotr16_is_rotate(fault: Fault) -> Verdict {
     prop_rotr16_is_rotate(fault).0
 }
 
-fn neg_fuz_rotr16_is_rotate(fault: Fault) -> Verdict {
-    fuz_rotr16_is_rotate(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_rotr16_is_rotate(fault: Fault) -> (Verdict, Stats) {
+    fuz_rotr16_is_rotate(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_popcnt8_counts_the_pattern(fault: Fault) -> Verdict {
@@ -2352,8 +2358,8 @@ fn neg_prop_popcnt8_counts_the_pattern(fault: Fault) -> Verdict {
     prop_popcnt8_counts_the_pattern(fault).0
 }
 
-fn neg_fuz_popcnt8_counts_the_pattern(fault: Fault) -> Verdict {
-    fuz_popcnt8_counts_the_pattern(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_popcnt8_counts_the_pattern(fault: Fault) -> (Verdict, Stats) {
+    fuz_popcnt8_counts_the_pattern(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_narrow8_is_try_into_i8(fault: Fault) -> Verdict {
@@ -2364,8 +2370,8 @@ fn neg_prop_narrow8_is_try_into_i8(fault: Fault) -> Verdict {
     prop_narrow8_is_try_into_i8(fault).0
 }
 
-fn neg_fuz_narrow8_is_try_into_i8(fault: Fault) -> Verdict {
-    fuz_narrow8_is_try_into_i8(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_narrow8_is_try_into_i8(fault: Fault) -> (Verdict, Stats) {
+    fuz_narrow8_is_try_into_i8(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_add32_checked_is_overflow_aware(fault: Fault) -> Verdict {
@@ -2376,8 +2382,8 @@ fn neg_prop_add32_checked_is_overflow_aware(fault: Fault) -> Verdict {
     prop_add32_checked_is_overflow_aware(fault).0
 }
 
-fn neg_fuz_add32_checked_is_overflow_aware(fault: Fault) -> Verdict {
-    fuz_add32_checked_is_overflow_aware(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_add32_checked_is_overflow_aware(fault: Fault) -> (Verdict, Stats) {
+    fuz_add32_checked_is_overflow_aware(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_add32_matches_the_xor_carry_identity(fault: Fault) -> Verdict {
@@ -2388,8 +2394,8 @@ fn neg_prop_add32_matches_the_xor_carry_identity(fault: Fault) -> Verdict {
     prop_add32_matches_the_xor_carry_identity(fault).0
 }
 
-fn neg_fuz_add32_matches_the_xor_carry_identity(fault: Fault) -> Verdict {
-    fuz_add32_matches_the_xor_carry_identity(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_add32_matches_the_xor_carry_identity(fault: Fault) -> (Verdict, Stats) {
+    fuz_add32_matches_the_xor_carry_identity(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_add32_round_trips_through_big_endian(fault: Fault) -> Verdict {
@@ -2400,8 +2406,8 @@ fn neg_prop_add32_round_trips_through_big_endian(fault: Fault) -> Verdict {
     prop_add32_round_trips_through_big_endian(fault).0
 }
 
-fn neg_fuz_add32_round_trips_through_big_endian(fault: Fault) -> Verdict {
-    fuz_add32_round_trips_through_big_endian(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_add32_round_trips_through_big_endian(fault: Fault) -> (Verdict, Stats) {
+    fuz_add32_round_trips_through_big_endian(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_add32_round_trips_through_little_endian(fault: Fault) -> Verdict {
@@ -2412,8 +2418,8 @@ fn neg_prop_add32_round_trips_through_little_endian(fault: Fault) -> Verdict {
     prop_add32_round_trips_through_little_endian(fault).0
 }
 
-fn neg_fuz_add32_round_trips_through_little_endian(fault: Fault) -> Verdict {
-    fuz_add32_round_trips_through_little_endian(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_add32_round_trips_through_little_endian(fault: Fault) -> (Verdict, Stats) {
+    fuz_add32_round_trips_through_little_endian(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 fn neg_exh_sub8_negation_is_complement_plus_one(fault: Fault) -> Verdict {
@@ -2424,8 +2430,8 @@ fn neg_prop_sub8_negation_is_complement_plus_one(fault: Fault) -> Verdict {
     prop_sub8_negation_is_complement_plus_one(fault).0
 }
 
-fn neg_fuz_sub8_negation_is_complement_plus_one(fault: Fault) -> Verdict {
-    fuz_sub8_negation_is_complement_plus_one(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_sub8_negation_is_complement_plus_one(fault: Fault) -> (Verdict, Stats) {
+    fuz_sub8_negation_is_complement_plus_one(fault, NEGCTL_FUZZ_ITERATIONS)
 }
 
 pub fn build_suite(fault: Fault) -> Suite {
@@ -2710,18 +2716,18 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "narrow-width")
     });
     reg(&mut suite, Meta { fault: "saturate-add".into(), target: "fuzz".into(), ..Meta::new("warrant/wx_fixed/negctl/fuzz/add32/saturate-add", "negctl", "add32", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("add32_is_wrapping_add", neg_fuz_add32_is_wrapping_add), ("add32_checked_is_overflow_aware", neg_fuz_add32_checked_is_overflow_aware), ("add32_matches_the_xor_carry_identity", neg_fuz_add32_matches_the_xor_carry_identity), ("add32_round_trips_through_big_endian", neg_fuz_add32_round_trips_through_big_endian), ("add32_round_trips_through_little_endian", neg_fuz_add32_round_trips_through_little_endian)];
-        let caught: Vec<&str> = attacking("add32", || runs.iter().find(|(_, f)| is_detected(&f(Fault::SaturateAdd))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 5] = [("add32_is_wrapping_add", neg_fuz_add32_is_wrapping_add), ("add32_checked_is_overflow_aware", neg_fuz_add32_checked_is_overflow_aware), ("add32_matches_the_xor_carry_identity", neg_fuz_add32_matches_the_xor_carry_identity), ("add32_round_trips_through_big_endian", neg_fuz_add32_round_trips_through_big_endian), ("add32_round_trips_through_little_endian", neg_fuz_add32_round_trips_through_little_endian)];
+        let caught: Vec<&str> = attacking("add32", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::SaturateAdd))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "saturate-add")
     });
     reg(&mut suite, Meta { fault: "trap-as-zero-add".into(), target: "fuzz".into(), ..Meta::new("warrant/wx_fixed/negctl/fuzz/add32/trap-as-zero-add", "negctl", "add32", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("add32_is_wrapping_add", neg_fuz_add32_is_wrapping_add), ("add32_checked_is_overflow_aware", neg_fuz_add32_checked_is_overflow_aware), ("add32_matches_the_xor_carry_identity", neg_fuz_add32_matches_the_xor_carry_identity), ("add32_round_trips_through_big_endian", neg_fuz_add32_round_trips_through_big_endian), ("add32_round_trips_through_little_endian", neg_fuz_add32_round_trips_through_little_endian)];
-        let caught: Vec<&str> = attacking("add32", || runs.iter().find(|(_, f)| is_detected(&f(Fault::TrapAsZeroAdd))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 5] = [("add32_is_wrapping_add", neg_fuz_add32_is_wrapping_add), ("add32_checked_is_overflow_aware", neg_fuz_add32_checked_is_overflow_aware), ("add32_matches_the_xor_carry_identity", neg_fuz_add32_matches_the_xor_carry_identity), ("add32_round_trips_through_big_endian", neg_fuz_add32_round_trips_through_big_endian), ("add32_round_trips_through_little_endian", neg_fuz_add32_round_trips_through_little_endian)];
+        let caught: Vec<&str> = attacking("add32", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::TrapAsZeroAdd))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "trap-as-zero-add")
     });
     reg(&mut suite, Meta { fault: "narrow-width".into(), target: "fuzz".into(), ..Meta::new("warrant/wx_fixed/negctl/fuzz/add32/narrow-width", "negctl", "add32", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("add32_is_wrapping_add", neg_fuz_add32_is_wrapping_add), ("add32_checked_is_overflow_aware", neg_fuz_add32_checked_is_overflow_aware), ("add32_matches_the_xor_carry_identity", neg_fuz_add32_matches_the_xor_carry_identity), ("add32_round_trips_through_big_endian", neg_fuz_add32_round_trips_through_big_endian), ("add32_round_trips_through_little_endian", neg_fuz_add32_round_trips_through_little_endian)];
-        let caught: Vec<&str> = attacking("add32", || runs.iter().find(|(_, f)| is_detected(&f(Fault::NarrowWidth))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 5] = [("add32_is_wrapping_add", neg_fuz_add32_is_wrapping_add), ("add32_checked_is_overflow_aware", neg_fuz_add32_checked_is_overflow_aware), ("add32_matches_the_xor_carry_identity", neg_fuz_add32_matches_the_xor_carry_identity), ("add32_round_trips_through_big_endian", neg_fuz_add32_round_trips_through_big_endian), ("add32_round_trips_through_little_endian", neg_fuz_add32_round_trips_through_little_endian)];
+        let caught: Vec<&str> = attacking("add32", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::NarrowWidth))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "narrow-width")
     });
     reg(&mut suite, Meta { fault: "sign-confuse".into(), target: "example".into(), ..Meta::new("warrant/wx_fixed/negctl/example/lt_i32/sign-confuse", "negctl", "lt_i32", "") }, || {
@@ -2740,8 +2746,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "sign-confuse")
     });
     reg(&mut suite, Meta { fault: "sign-confuse".into(), target: "fuzz".into(), ..Meta::new("warrant/wx_fixed/negctl/fuzz/lt_i32/sign-confuse", "negctl", "lt_i32", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("lt_i32_is_signed_order", neg_fuz_lt_i32_is_signed_order)];
-        let caught: Vec<&str> = attacking("lt_i32", || runs.iter().find(|(_, f)| is_detected(&f(Fault::SignConfuse))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("lt_i32_is_signed_order", neg_fuz_lt_i32_is_signed_order)];
+        let caught: Vec<&str> = attacking("lt_i32", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::SignConfuse))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "sign-confuse")
     });
     reg(&mut suite, Meta { fault: "saturate-mul".into(), target: "example".into(), ..Meta::new("warrant/wx_fixed/negctl/example/mul16/saturate-mul", "negctl", "mul16", "") }, || {
@@ -2790,18 +2796,18 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "narrow-width")
     });
     reg(&mut suite, Meta { fault: "saturate-mul".into(), target: "fuzz".into(), ..Meta::new("warrant/wx_fixed/negctl/fuzz/mul16/saturate-mul", "negctl", "mul16", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("mul16_is_wrapping_mul", neg_fuz_mul16_is_wrapping_mul)];
-        let caught: Vec<&str> = attacking("mul16", || runs.iter().find(|(_, f)| is_detected(&f(Fault::SaturateMul))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("mul16_is_wrapping_mul", neg_fuz_mul16_is_wrapping_mul)];
+        let caught: Vec<&str> = attacking("mul16", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::SaturateMul))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "saturate-mul")
     });
     reg(&mut suite, Meta { fault: "trap-as-zero-mul".into(), target: "fuzz".into(), ..Meta::new("warrant/wx_fixed/negctl/fuzz/mul16/trap-as-zero-mul", "negctl", "mul16", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("mul16_is_wrapping_mul", neg_fuz_mul16_is_wrapping_mul)];
-        let caught: Vec<&str> = attacking("mul16", || runs.iter().find(|(_, f)| is_detected(&f(Fault::TrapAsZeroMul))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("mul16_is_wrapping_mul", neg_fuz_mul16_is_wrapping_mul)];
+        let caught: Vec<&str> = attacking("mul16", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::TrapAsZeroMul))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "trap-as-zero-mul")
     });
     reg(&mut suite, Meta { fault: "narrow-width".into(), target: "fuzz".into(), ..Meta::new("warrant/wx_fixed/negctl/fuzz/mul16/narrow-width", "negctl", "mul16", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("mul16_is_wrapping_mul", neg_fuz_mul16_is_wrapping_mul)];
-        let caught: Vec<&str> = attacking("mul16", || runs.iter().find(|(_, f)| is_detected(&f(Fault::NarrowWidth))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("mul16_is_wrapping_mul", neg_fuz_mul16_is_wrapping_mul)];
+        let caught: Vec<&str> = attacking("mul16", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::NarrowWidth))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "narrow-width")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "example".into(), ..Meta::new("warrant/wx_fixed/negctl/example/narrow8/missing-error", "negctl", "narrow8", "") }, || {
@@ -2820,8 +2826,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "fuzz".into(), ..Meta::new("warrant/wx_fixed/negctl/fuzz/narrow8/missing-error", "negctl", "narrow8", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("narrow8_is_try_into_i8", neg_fuz_narrow8_is_try_into_i8)];
-        let caught: Vec<&str> = attacking("narrow8", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("narrow8_is_try_into_i8", neg_fuz_narrow8_is_try_into_i8)];
+        let caught: Vec<&str> = attacking("narrow8", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "popcount-off".into(), target: "example".into(), ..Meta::new("warrant/wx_fixed/negctl/example/popcnt8/popcount-off", "negctl", "popcnt8", "") }, || {
@@ -2840,8 +2846,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "popcount-off")
     });
     reg(&mut suite, Meta { fault: "popcount-off".into(), target: "fuzz".into(), ..Meta::new("warrant/wx_fixed/negctl/fuzz/popcnt8/popcount-off", "negctl", "popcnt8", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("popcnt8_counts_the_pattern", neg_fuz_popcnt8_counts_the_pattern)];
-        let caught: Vec<&str> = attacking("popcnt8", || runs.iter().find(|(_, f)| is_detected(&f(Fault::PopcountOff))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("popcnt8_counts_the_pattern", neg_fuz_popcnt8_counts_the_pattern)];
+        let caught: Vec<&str> = attacking("popcnt8", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::PopcountOff))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "popcount-off")
     });
     reg(&mut suite, Meta { fault: "rotate-as-shift-left".into(), target: "example".into(), ..Meta::new("warrant/wx_fixed/negctl/example/rotl32/rotate-as-shift-left", "negctl", "rotl32", "") }, || {
@@ -2860,8 +2866,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "rotate-as-shift-left")
     });
     reg(&mut suite, Meta { fault: "rotate-as-shift-left".into(), target: "fuzz".into(), ..Meta::new("warrant/wx_fixed/negctl/fuzz/rotl32/rotate-as-shift-left", "negctl", "rotl32", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("rotl32_is_rotate", neg_fuz_rotl32_is_rotate)];
-        let caught: Vec<&str> = attacking("rotl32", || runs.iter().find(|(_, f)| is_detected(&f(Fault::RotateAsShiftLeft))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("rotl32_is_rotate", neg_fuz_rotl32_is_rotate)];
+        let caught: Vec<&str> = attacking("rotl32", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::RotateAsShiftLeft))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "rotate-as-shift-left")
     });
     reg(&mut suite, Meta { fault: "rotate-as-shift-right".into(), target: "example".into(), ..Meta::new("warrant/wx_fixed/negctl/example/rotr16/rotate-as-shift-right", "negctl", "rotr16", "") }, || {
@@ -2880,8 +2886,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "rotate-as-shift-right")
     });
     reg(&mut suite, Meta { fault: "rotate-as-shift-right".into(), target: "fuzz".into(), ..Meta::new("warrant/wx_fixed/negctl/fuzz/rotr16/rotate-as-shift-right", "negctl", "rotr16", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("rotr16_is_rotate", neg_fuz_rotr16_is_rotate)];
-        let caught: Vec<&str> = attacking("rotr16", || runs.iter().find(|(_, f)| is_detected(&f(Fault::RotateAsShiftRight))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("rotr16_is_rotate", neg_fuz_rotr16_is_rotate)];
+        let caught: Vec<&str> = attacking("rotr16", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::RotateAsShiftRight))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "rotate-as-shift-right")
     });
     reg(&mut suite, Meta { fault: "sar-as-shr".into(), target: "example".into(), ..Meta::new("warrant/wx_fixed/negctl/example/sar8/sar-as-shr", "negctl", "sar8", "") }, || {
@@ -2915,13 +2921,13 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "shift-mask")
     });
     reg(&mut suite, Meta { fault: "sar-as-shr".into(), target: "fuzz".into(), ..Meta::new("warrant/wx_fixed/negctl/fuzz/sar8/sar-as-shr", "negctl", "sar8", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("sar8_is_arithmetic", neg_fuz_sar8_is_arithmetic)];
-        let caught: Vec<&str> = attacking("sar8", || runs.iter().find(|(_, f)| is_detected(&f(Fault::SarAsShr))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("sar8_is_arithmetic", neg_fuz_sar8_is_arithmetic)];
+        let caught: Vec<&str> = attacking("sar8", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::SarAsShr))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "sar-as-shr")
     });
     reg(&mut suite, Meta { fault: "shift-mask".into(), target: "fuzz".into(), ..Meta::new("warrant/wx_fixed/negctl/fuzz/sar8/shift-mask", "negctl", "sar8", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("sar8_is_arithmetic", neg_fuz_sar8_is_arithmetic)];
-        let caught: Vec<&str> = attacking("sar8", || runs.iter().find(|(_, f)| is_detected(&f(Fault::ShiftMask))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("sar8_is_arithmetic", neg_fuz_sar8_is_arithmetic)];
+        let caught: Vec<&str> = attacking("sar8", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::ShiftMask))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "shift-mask")
     });
     reg(&mut suite, Meta { fault: "shift-mask".into(), target: "example".into(), ..Meta::new("warrant/wx_fixed/negctl/example/shl16/shift-mask", "negctl", "shl16", "") }, || {
@@ -2955,13 +2961,13 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "shift-ub")
     });
     reg(&mut suite, Meta { fault: "shift-mask".into(), target: "fuzz".into(), ..Meta::new("warrant/wx_fixed/negctl/fuzz/shl16/shift-mask", "negctl", "shl16", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("shl16_is_total_shift", neg_fuz_shl16_is_total_shift)];
-        let caught: Vec<&str> = attacking("shl16", || runs.iter().find(|(_, f)| is_detected(&f(Fault::ShiftMask))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("shl16_is_total_shift", neg_fuz_shl16_is_total_shift)];
+        let caught: Vec<&str> = attacking("shl16", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::ShiftMask))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "shift-mask")
     });
     reg(&mut suite, Meta { fault: "shift-ub".into(), target: "fuzz".into(), ..Meta::new("warrant/wx_fixed/negctl/fuzz/shl16/shift-ub", "negctl", "shl16", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("shl16_is_total_shift", neg_fuz_shl16_is_total_shift)];
-        let caught: Vec<&str> = attacking("shl16", || runs.iter().find(|(_, f)| is_detected(&f(Fault::ShiftUb))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("shl16_is_total_shift", neg_fuz_shl16_is_total_shift)];
+        let caught: Vec<&str> = attacking("shl16", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::ShiftUb))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "shift-ub")
     });
     reg(&mut suite, Meta { fault: "saturate-sub".into(), target: "example".into(), ..Meta::new("warrant/wx_fixed/negctl/example/sub8/saturate-sub", "negctl", "sub8", "") }, || {
@@ -2995,13 +3001,13 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "trap-as-zero-sub")
     });
     reg(&mut suite, Meta { fault: "saturate-sub".into(), target: "fuzz".into(), ..Meta::new("warrant/wx_fixed/negctl/fuzz/sub8/saturate-sub", "negctl", "sub8", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("sub8_is_wrapping_sub", neg_fuz_sub8_is_wrapping_sub), ("sub8_negation_is_complement_plus_one", neg_fuz_sub8_negation_is_complement_plus_one)];
-        let caught: Vec<&str> = attacking("sub8", || runs.iter().find(|(_, f)| is_detected(&f(Fault::SaturateSub))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 2] = [("sub8_is_wrapping_sub", neg_fuz_sub8_is_wrapping_sub), ("sub8_negation_is_complement_plus_one", neg_fuz_sub8_negation_is_complement_plus_one)];
+        let caught: Vec<&str> = attacking("sub8", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::SaturateSub))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "saturate-sub")
     });
     reg(&mut suite, Meta { fault: "trap-as-zero-sub".into(), target: "fuzz".into(), ..Meta::new("warrant/wx_fixed/negctl/fuzz/sub8/trap-as-zero-sub", "negctl", "sub8", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("sub8_is_wrapping_sub", neg_fuz_sub8_is_wrapping_sub), ("sub8_negation_is_complement_plus_one", neg_fuz_sub8_negation_is_complement_plus_one)];
-        let caught: Vec<&str> = attacking("sub8", || runs.iter().find(|(_, f)| is_detected(&f(Fault::TrapAsZeroSub))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 2] = [("sub8_is_wrapping_sub", neg_fuz_sub8_is_wrapping_sub), ("sub8_negation_is_complement_plus_one", neg_fuz_sub8_negation_is_complement_plus_one)];
+        let caught: Vec<&str> = attacking("sub8", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::TrapAsZeroSub))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "trap-as-zero-sub")
     });
     reg(&mut suite, Meta { fault: "off-by-one-range".into(), target: "example".into(), ..Meta::new("warrant/wx_fixed/negctl/example/try_u8/off-by-one-range", "negctl", "try_u8", "") }, || {
@@ -3020,8 +3026,8 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "off-by-one-range")
     });
     reg(&mut suite, Meta { fault: "off-by-one-range".into(), target: "fuzz".into(), ..Meta::new("warrant/wx_fixed/negctl/fuzz/try_u8/off-by-one-range", "negctl", "try_u8", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("try_u8_is_try", neg_fuz_try_u8_is_try)];
-        let caught: Vec<&str> = attacking("try_u8", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OffByOneRange))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(Fault) -> (Verdict, Stats)); 1] = [("try_u8_is_try", neg_fuz_try_u8_is_try)];
+        let caught: Vec<&str> = attacking("try_u8", || runs.iter().find(|(_, f)| is_detected_fuzz(&f(Fault::OffByOneRange))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "off-by-one-range")
     });
     suite
