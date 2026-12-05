@@ -1550,6 +1550,16 @@ where
         slot.open = false;
         slot.kind = HandleKind::Empty;
         slot.token = 0;
+        // `Handle` is `Copy`, so Dup/Over may leave aliases on the active
+        // stack. Tombstone the exact generation before this slot can be reused.
+        for value in &mut self.stack[..self.stack_len] {
+            if *value == Value::Handle(handle) {
+                *value = Value::Handle(Handle {
+                    index: handle.index,
+                    generation: 0,
+                });
+            }
+        }
         Ok(())
     }
 
@@ -4232,5 +4242,85 @@ mod tests {
                 )
             ]
         );
+    }
+
+    #[test]
+    fn successful_close_tombstones_exact_aliases_across_generations_and_stack_masks() {
+        const STACK: usize = 8;
+        const ACTIVE: usize = 6;
+        const ALIAS_POSITIONS: usize = 4;
+        let different_index = Value::Handle(Handle {
+            index: 1,
+            generation: 211,
+        });
+
+        for generation in 1..=u8::MAX {
+            let different_generation = if generation == u8::MAX {
+                generation - 1
+            } else {
+                generation + 1
+            };
+            let handle = Handle {
+                index: 0,
+                generation,
+            };
+            for alias_mask in 0..(1u8 << ALIAS_POSITIONS) {
+                let mut runtime: Runtime<FakeHal, STACK, 2> = Runtime::new(FakeHal::new());
+                runtime.handles[0] = HandleSlot {
+                    generation,
+                    kind: HandleKind::Gpio,
+                    token: 13,
+                    open: true,
+                };
+                runtime.handles[1] = HandleSlot {
+                    generation: 211,
+                    kind: HandleKind::I2c,
+                    token: 27,
+                    open: true,
+                };
+                runtime.stack_len = ACTIVE;
+                let before: [Value; STACK] = core::array::from_fn(|position| {
+                    match position {
+                        0..=3 if alias_mask & (1 << position) != 0 => Value::Handle(handle),
+                        0..=3 => Value::U8(position as u8),
+                        4 => different_index,
+                        5 => Value::Handle(Handle {
+                            index: handle.index,
+                            generation: different_generation,
+                        }),
+                        6 => Value::Handle(handle), // outside the active stack prefix
+                        _ => Value::U8(0x55),
+                    }
+                });
+                runtime.stack = before;
+
+                runtime.close_handle(handle, 0).unwrap();
+
+                for position in 0..ACTIVE {
+                    let expected = if alias_mask & (1 << position) != 0 {
+                        Value::Handle(Handle {
+                            index: handle.index,
+                            generation: 0,
+                        })
+                    } else {
+                        before[position]
+                    };
+                    assert_eq!(
+                        runtime.stack[position], expected,
+                        "generation {generation}, alias mask {alias_mask:#06b}, position {position}"
+                    );
+                }
+                for position in ACTIVE..STACK {
+                    assert_eq!(
+                        runtime.stack[position], before[position],
+                        "inactive stack slot {position} changed for generation {generation}"
+                    );
+                }
+                assert!(!runtime.handles[0].open, "matching slot remains open");
+                assert_eq!(runtime.handles[0].token, 0, "closed slot retains token");
+                assert!(runtime.handles[1].open, "unrelated live handle was changed");
+                assert_eq!(runtime.handles[1].token, 27);
+            }
+        }
     }
 }
