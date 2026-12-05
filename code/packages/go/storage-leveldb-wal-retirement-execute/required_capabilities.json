@@ -1,0 +1,20 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "go/storage-leveldb-wal-retirement-execute",
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "delete",
+      "target": "exact captured WAL basenames admitted by the retirement planner in the caller-held database directory",
+      "justification": "The caller-provided RemoveWAL callback removes only the ordered names returned by the pure retirement planner."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "directory metadata for the caller-held database directory",
+      "justification": "The caller-provided Sync callback acknowledges namespace changes after a complete nonempty removal pass."
+    }
+  ],
+  "justification": "All filesystem effects are delegated through caller callbacks restricted to the attested database directory and the pure plan's exact WAL names."
+}
