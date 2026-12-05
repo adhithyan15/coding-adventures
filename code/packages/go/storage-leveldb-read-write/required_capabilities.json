@@ -7,7 +7,7 @@
       "category": "fs",
       "action": "list",
       "target": "caller-provided existing LevelDB directory",
-      "justification": "Open lists the supplied directory to discover CURRENT, the selected manifest, live tables, and reusable WALs."
+      "justification": "Open lists the supplied directory to discover CURRENT, the selected manifest, live tables, and reusable WALs; CreateLockedRoot checks under LOCK that no unrelated entries can be adopted."
     },
     {
       "category": "fs",
@@ -18,15 +18,15 @@
     {
       "category": "fs",
       "action": "write",
-      "target": "caller-provided existing selected newest LevelDB WAL file",
-      "justification": "OpenRoot opens the selected newest WAL read-write to repair its tail and append durable batches; it does not create or delete files."
+      "target": "caller-provided existing selected newest LevelDB WAL file and newly created bootstrap files",
+      "justification": "OpenRoot repairs and appends to the selected newest WAL; CreateLockedRoot writes and syncs newly created manifest, empty WAL, and CURRENT staging files."
     },
     {
       "category": "fs",
       "action": "create",
-      "target": "conventional LOCK entry under the caller-provided existing LevelDB directory",
-      "justification": "OpenLockedRoot may create the conventional LOCK entry while acquiring the directory lease."
+      "target": "conventional LOCK entry and initial MANIFEST-000001, 000002.log, 000001.dbtmp, and CURRENT names under the caller-provided existing directory",
+      "justification": "OpenLockedRoot may create LOCK; CreateLockedRoot exclusively creates the initial manifest, WAL, and staging file, then publishes CURRENT only when absent."
     }
   ],
-  "justification": "The package lists and reads the caller-provided existing database, writes the selected newest WAL for repair and durable appends, and can create the conventional LOCK entry through OpenLockedRoot."
+  "justification": "The package lists and reads the caller-provided directory, writes the selected newest WAL and new bootstrap files, and creates only conventional LOCK and initial bootstrap names without overwriting existing destinations or adopting unrelated existing files."
 }

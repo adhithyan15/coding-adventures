@@ -5,3 +5,7 @@
 - Add a public owner composing existing directory discovery, held tables, and
   writable WAL recovery for read/write access to an existing LevelDB.
 - Document exclusive directory ownership and opt-in Linux LOCK handling.
+- Add opt-in locked creation of a minimal LevelDB namespace with no-replace
+  CURRENT publication.
+- Refuse locked creation in directories containing unrelated files, including
+  orphan WALs, before any bootstrap files are created.

@@ -4,10 +4,14 @@ package storageleveldbreadwrite
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"sync"
 
+	storageleveldbbootstraplinuxdirectory "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-linux-directory"
+	storageleveldbbootstrapplan "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-plan"
+	storageleveldbbootstrappublish "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-publish"
 	storageleveldbdirectorylock "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-directory-lock"
 	storageleveldbdirectoryrecovery "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-directory-recovery"
 	storageleveldblivetableset "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-live-table-set"
@@ -22,6 +26,22 @@ import (
 
 // ErrNilDirectory reports a nil directory or root supplied to Open/OpenRoot.
 var ErrNilDirectory = errors.New("LevelDB read-write: nil directory")
+
+// ErrDirectoryNotEmpty reports a non-bootstrap entry in a creation target.
+var ErrDirectoryNotEmpty = errors.New("LevelDB read-write: creation directory is not empty")
+
+// ExistingDirectoryEntryError identifies an entry that prevents safe initial
+// database creation. Reserved bootstrap names retain the publisher's typed
+// ReservedNameError instead.
+type ExistingDirectoryEntryError struct{ Name string }
+
+func (err *ExistingDirectoryEntryError) Error() string {
+	return fmt.Sprintf("%s: %s", ErrDirectoryNotEmpty, err.Name)
+}
+
+func (err *ExistingDirectoryEntryError) Is(target error) bool {
+	return target == ErrDirectoryNotEmpty
+}
 
 type state struct {
 	mu             sync.RWMutex
@@ -92,8 +112,9 @@ func OpenRoot(root *os.Root, limits storageleveldbdirectoryrecovery.Limits) (DB,
 }
 
 // OpenLockedRoot opts into a kernel-backed directory LOCK lease before
-// discovery or data-file access. The lease is retained by DB until Close. Linux is
-// supported; other platforms return the lock package's ErrUnsupported.
+// discovery or data-file access. root is borrowed only during this call; the
+// lease is retained by DB until Close. Linux is supported; other platforms
+// return the lock package's ErrUnsupported.
 func OpenLockedRoot(root *os.Root, limits storageleveldbdirectoryrecovery.Limits) (DB, storageleveldbwaltailrestore.Receipt, error) {
 	lease, err := storageleveldbdirectorylock.Acquire(root)
 	if err != nil {
@@ -106,6 +127,75 @@ func OpenLockedRoot(root *os.Root, limits storageleveldbdirectoryrecovery.Limits
 	}
 	db.state.directoryLease = lease
 	return db, receipt, nil
+}
+
+// CreateReceipt reports bootstrap publication and subsequent WAL recovery.
+// Recovery is zero when creation fails before OpenRoot succeeds.
+type CreateReceipt struct {
+	Bootstrap storageleveldbbootstrappublish.Receipt
+	Recovery  storageleveldbwaltailrestore.Receipt
+}
+
+// CreateLockedRoot atomically publishes a new minimal database while holding
+// the directory's kernel LOCK, then opens it and transfers that same lease to
+// the returned DB. Existing bootstrap names are refused without replacement.
+// The directory may contain only LOCK; unrelated entries, including orphan
+// WALs and old tables, are refused before bootstrap file creation.
+// root is borrowed only during this call. Linux is supported; other platforms
+// return the directory-lock package's ErrUnsupported.
+func CreateLockedRoot(root *os.Root, limits storageleveldbdirectoryrecovery.Limits) (DB, CreateReceipt, error) {
+	if root == nil {
+		return DB{}, CreateReceipt{}, ErrNilDirectory
+	}
+	lease, err := storageleveldbdirectorylock.Acquire(root)
+	if err != nil {
+		return DB{}, CreateReceipt{}, err
+	}
+	err = checkFreshCreateDirectory(root)
+	if err != nil {
+		_ = lease.Close()
+		return DB{}, CreateReceipt{}, err
+	}
+	adapter, err := storageleveldbbootstraplinuxdirectory.Open(root)
+	if err != nil {
+		_ = lease.Close()
+		return DB{}, CreateReceipt{}, err
+	}
+	bootstrapReceipt, publishErr := storageleveldbbootstrappublish.Publish(adapter, limits.Manifest.MaxRecordBytes, limits.Manifest.MaxFieldBytes)
+	closeErr := adapter.Close()
+	receipt := CreateReceipt{Bootstrap: bootstrapReceipt}
+	if publishErr != nil {
+		_ = lease.Close()
+		return DB{}, receipt, publishErr
+	}
+	if closeErr != nil {
+		_ = lease.Close()
+		return DB{}, receipt, closeErr
+	}
+	db, recoveryReceipt, err := OpenRoot(root, limits)
+	if err != nil {
+		_ = lease.Close()
+		return DB{}, receipt, err
+	}
+	receipt.Recovery = recoveryReceipt
+	db.state.directoryLease = lease
+	return db, receipt, nil
+}
+
+func checkFreshCreateDirectory(root *os.Root) error {
+	entries, err := fs.ReadDir(root.FS(), ".")
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		switch entry.Name() {
+		case "LOCK", storageleveldbbootstrapplan.CurrentName, storageleveldbbootstrapplan.ManifestName, storageleveldbbootstrapplan.WALName, storageleveldbbootstrappublish.CurrentTempName:
+			continue
+		default:
+			return &ExistingDirectoryEntryError{Name: entry.Name()}
+		}
+	}
+	return nil
 }
 
 // Get returns the newest visible value or tombstone for user.

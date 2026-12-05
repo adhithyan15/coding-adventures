@@ -13,22 +13,22 @@ env.update({"GOWORK": "off", "GOTOOLCHAIN": "local", "GOPROXY": "off", "GOFLAGS"
 mutations = [
     {
         "name": "lock-before-manifest-discovery",
-        "old": "lease, err := storageleveldbdirectorylock.Acquire(root)",
-        "new": "if _, _, err := OpenRoot(root, limits); err != nil { return DB{}, storageleveldbwaltailrestore.Receipt{}, err }\n\tlease, err := storageleveldbdirectorylock.Acquire(root)",
+        "old": "func OpenLockedRoot(root *os.Root, limits storageleveldbdirectoryrecovery.Limits) (DB, storageleveldbwaltailrestore.Receipt, error) {\n\tlease, err := storageleveldbdirectorylock.Acquire(root)",
+        "new": "func OpenLockedRoot(root *os.Root, limits storageleveldbdirectoryrecovery.Limits) (DB, storageleveldbwaltailrestore.Receipt, error) {\n\tif _, _, err := OpenRoot(root, limits); err != nil { return DB{}, storageleveldbwaltailrestore.Receipt{}, err }\n\tlease, err := storageleveldbdirectorylock.Acquire(root)",
         "test": "^TestLockContentionPrecedesMalformedCurrent$",
         "witness": "contended malformed open error=",
     },
     {
         "name": "lease-attached-to-successful-owner",
-        "old": "db.state.directoryLease = lease",
-        "new": "_ = lease",
+        "old": "db, receipt, err := OpenRoot(root, limits)\n\tif err != nil {\n\t\t_ = lease.Close()\n\t\treturn DB{}, receipt, err\n\t}\n\tdb.state.directoryLease = lease",
+        "new": "db, receipt, err := OpenRoot(root, limits)\n\tif err != nil {\n\t\t_ = lease.Close()\n\t\treturn DB{}, receipt, err\n\t}\n\t_ = lease",
         "test": "^TestOpenLockedRootOwnsLeaseAcrossRootCloseAndReopen$",
         "witness": "lease not released after DB close:",
     },
     {
         "name": "failed-open-releases-lease",
-        "old": "_ = lease.Close()\n\t\treturn DB{}, receipt, err",
-        "new": "_ = DB{}.Close()\n\t\treturn DB{}, receipt, err",
+        "old": "db, receipt, err := OpenRoot(root, limits)\n\tif err != nil {\n\t\t_ = lease.Close()\n\t\treturn DB{}, receipt, err\n\t}",
+        "new": "db, receipt, err := OpenRoot(root, limits)\n\tif err != nil {\n\t\t_ = DB{}.Close()\n\t\treturn DB{}, receipt, err\n\t}",
         "test": "^TestFailedLockedOpenReleasesLease$",
         "witness": "failed OpenLockedRoot leaked lock:",
     },
@@ -38,6 +38,13 @@ mutations = [
         "new": "if false { state.closeErr = nil }",
         "test": "^TestCloseReleasesDirectoryLeaseAfterWALCloseError$",
         "witness": "lease retained after WAL close refusal:",
+    },
+    {
+        "name": "create-rejects-orphan-files",
+        "old": "return &ExistingDirectoryEntryError{Name: entry.Name()}",
+        "new": "continue",
+        "test": "^TestCreateLockedRootRefusesValidOrphanWALWithoutEffects$",
+        "witness": "orphan refusal returned state/receipt:",
     },
 ]
 

@@ -38,6 +38,24 @@ mutations = [
         "test": "^TestSyncErrorAfterPhysicalSyncIsRecoveredOnColdOpen$",
         "witness": "Write error=<nil>",
     },
+    {
+        "name": "create-retains-lock-through-db-lifetime",
+        "file": "read_write.go",
+        "old": "receipt.Recovery = recoveryReceipt\n\tdb.state.directoryLease = lease",
+        "new": "receipt.Recovery = recoveryReceipt\n\t_ = lease.Close() // mutation: dropped lease before return\n\tdb.state.directoryLease = storageleveldbdirectorylock.Lease{}",
+        "count": 1,
+        "test": "^TestCreateLockedRootPublishesThenReopensWritableDatabase$",
+        "witness": "CreateLockedRoot live DB did not retain its lease",
+    },
+    {
+        "name": "create-releases-lock-after-publication-refusal",
+        "file": "read_write.go",
+        "old": "if publishErr != nil {\n\t\t_ = lease.Close()",
+        "new": "if publishErr != nil {\n\t\t// mutation: leaked lease",
+        "count": 1,
+        "test": "^TestCreateLockedRootRefusesExistingNameAndReleasesLease$",
+        "witness": "failed create leaked LOCK",
+    },
 ]
 
 for mutation in mutations:

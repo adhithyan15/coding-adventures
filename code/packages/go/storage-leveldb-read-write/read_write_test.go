@@ -1,6 +1,7 @@
 package storageleveldbreadwrite
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"io"
@@ -13,6 +14,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	storageleveldbbootstrappublish "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-publish"
 	storageleveldbdirectorylock "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-directory-lock"
 	storageleveldbdirectoryrecovery "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-directory-recovery"
 	storageleveldbheldversionrecovery "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-held-version-recovery"
@@ -715,4 +717,232 @@ func TestCloseReleasesDirectoryLeaseAfterWALCloseError(t *testing.T) {
 	}
 	_ = contender.Close()
 	_ = root.Close()
+}
+
+func TestCreateLockedRootPublishesThenReopensWritableDatabase(t *testing.T) {
+	requireLinuxLockProfile(t)
+	path := t.TempDir()
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, receipt, err := CreateLockedRoot(root, testLimits())
+	if err != nil {
+		t.Fatalf("CreateLockedRoot=(%+v,%v)", receipt, err)
+	}
+	if receipt.Bootstrap.Stage != storageleveldbbootstrappublish.StageComplete {
+		t.Fatalf("bootstrap receipt=%+v", receipt.Bootstrap)
+	}
+	contenderRoot, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	contenderLease, lockErr := storageleveldbdirectorylock.Acquire(contenderRoot)
+	if lockErr == nil {
+		_ = contenderLease.Close()
+		t.Fatal("CreateLockedRoot live DB did not retain its lease")
+	}
+	if !errors.Is(lockErr, storageleveldbdirectorylock.ErrBusy) {
+		t.Fatalf("CreateLockedRoot live lease check=%v", lockErr)
+	}
+	if err := contenderRoot.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Write([]storageleveldbwritebatch.Operation{{Kind: storageleveldbwritebatch.Put, Key: []byte("from-create"), Value: []byte("durable")}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := root.Close(); err != nil {
+		t.Fatal(err)
+	}
+	root, err = os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reopened, reopenReceipt, err := OpenLockedRoot(root, testLimits())
+	if err != nil {
+		t.Fatalf("OpenLockedRoot after create: receipt=%+v err=%v", reopenReceipt, err)
+	}
+	got, err := reopened.Get([]byte("from-create"))
+	if err != nil || string(got.Point.Value) != "durable" || got.Point.Sequence != 1 {
+		t.Fatalf("reopened Get=%+v err=%v", got, err)
+	}
+	if err := reopened.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := root.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCreateLockedRootRefusesExistingNameAndReleasesLease(t *testing.T) {
+	requireLinuxLockProfile(t)
+	path := t.TempDir()
+	existing := []byte("preserve existing bytes")
+	if err := os.WriteFile(filepath.Join(path, "MANIFEST-000001"), existing, 0600); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, receipt, err := CreateLockedRoot(root, testLimits())
+	if db.state != nil || err == nil {
+		t.Fatalf("CreateLockedRoot=(%v,%+v,%v)", db.state, receipt, err)
+	}
+	var reserved *storageleveldbbootstrappublish.ReservedNameError
+	if !errors.As(err, &reserved) || reserved.Name != "MANIFEST-000001" {
+		t.Fatalf("error=%v, want exact reserved manifest error", err)
+	}
+	if receipt.Bootstrap.Stage != storageleveldbbootstrappublish.StageNoEffects || receipt.Bootstrap.FailureEffect != storageleveldbbootstrappublish.EffectCheckReservedName {
+		t.Fatalf("refusal receipt=%+v", receipt.Bootstrap)
+	}
+	got, readErr := os.ReadFile(filepath.Join(path, "MANIFEST-000001"))
+	if readErr != nil || !bytes.Equal(got, existing) {
+		t.Fatalf("existing manifest=%q err=%v", got, readErr)
+	}
+	lease, err := storageleveldbdirectorylock.Acquire(root)
+	if err != nil {
+		t.Fatalf("failed create leaked LOCK: %v", err)
+	}
+	if err := lease.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := root.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCreateLockedRootContentionPrecedesReservedNameChecks(t *testing.T) {
+	requireLinuxLockProfile(t)
+	path := t.TempDir()
+	existing := []byte("preserve under contention")
+	if err := os.WriteFile(filepath.Join(path, "MANIFEST-000001"), existing, 0600); err != nil {
+		t.Fatal(err)
+	}
+	ownerRoot, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, err := storageleveldbdirectorylock.Acquire(ownerRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	contenderRoot, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, receipt, err := CreateLockedRoot(contenderRoot, testLimits())
+	if db.state != nil || receipt != (CreateReceipt{}) || !errors.Is(err, storageleveldbdirectorylock.ErrBusy) {
+		t.Fatalf("contended create=(%v,%+v,%v)", db.state, receipt, err)
+	}
+	got, readErr := os.ReadFile(filepath.Join(path, "MANIFEST-000001"))
+	if readErr != nil || !bytes.Equal(got, existing) {
+		t.Fatalf("manifest after contention=%q err=%v", got, readErr)
+	}
+	entries, err := os.ReadDir(path)
+	if err != nil || len(entries) != 2 {
+		t.Fatalf("entries after contention=%v err=%v", entries, err)
+	}
+	if err := contenderRoot.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := owner.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := ownerRoot.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCreateLockedRootRecoveryRefusalRetainsBootstrapReceiptAndReleasesLease(t *testing.T) {
+	requireLinuxLockProfile(t)
+	path := t.TempDir()
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	limits := testLimits()
+	limits.WAL.MaxOperations = -1
+	db, receipt, err := CreateLockedRoot(root, limits)
+	if db.state != nil || err != storageleveldbwritebatch.ErrInvalidOperationLimit {
+		t.Fatalf("invalid WAL limits create=(%v,%+v,%v)", db.state, receipt, err)
+	}
+	if receipt.Bootstrap.Stage != storageleveldbbootstrappublish.StageComplete || receipt.Recovery != (storageleveldbwaltailrestore.Receipt{}) {
+		t.Fatalf("refused recovery receipt=%+v", receipt)
+	}
+	lease, err := storageleveldbdirectorylock.Acquire(root)
+	if err != nil {
+		t.Fatalf("recovery refusal leaked LOCK: %v", err)
+	}
+	if err := lease.Close(); err != nil {
+		t.Fatal(err)
+	}
+	recovered, _, err := OpenLockedRoot(root, testLimits())
+	if err != nil {
+		t.Fatalf("normally configured open after recovery refusal: %v", err)
+	}
+	if err := recovered.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := root.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCreateLockedRootRefusesValidOrphanWALWithoutEffects(t *testing.T) {
+	requireLinuxLockProfile(t)
+	path := t.TempDir()
+	batch, err := storageleveldbwritebatch.Encode(storageleveldbwritebatch.Batch{
+		Sequence:   1,
+		Operations: []storageleveldbwritebatch.Operation{{Kind: storageleveldbwritebatch.Put, Key: []byte("orphan-key"), Value: []byte("old-value")}},
+	}, 4, 128)
+	if err != nil {
+		t.Fatal(err)
+	}
+	orphan, err := storageleveldblogfragment.Encode(0, storageleveldblogfragment.Full, batch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const orphanName = "000007.log"
+	if err := os.WriteFile(filepath.Join(path, orphanName), orphan, 0600); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, receipt, err := CreateLockedRoot(root, testLimits())
+	if db.state != nil || receipt != (CreateReceipt{}) {
+		t.Fatalf("orphan refusal returned state/receipt: %v %+v", db.state, receipt)
+	}
+	var existing *ExistingDirectoryEntryError
+	if !errors.As(err, &existing) || existing.Name != orphanName || !errors.Is(err, ErrDirectoryNotEmpty) {
+		t.Fatalf("orphan error=%v, want typed nonempty refusal for %s", err, orphanName)
+	}
+	gotOrphan, readErr := os.ReadFile(filepath.Join(path, orphanName))
+	if readErr != nil || !bytes.Equal(gotOrphan, orphan) {
+		t.Fatalf("orphan WAL changed: equal=%t err=%v", bytes.Equal(gotOrphan, orphan), readErr)
+	}
+	for _, name := range []string{"CURRENT", "MANIFEST-000001", "000002.log", "000001.dbtmp"} {
+		if _, err := os.Lstat(filepath.Join(path, name)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("bootstrap name %s appeared: %v", name, err)
+		}
+	}
+	entries, err := os.ReadDir(path)
+	if err != nil || len(entries) != 2 {
+		t.Fatalf("directory entries after refusal=%v err=%v", entries, err)
+	}
+	lease, err := storageleveldbdirectorylock.Acquire(root)
+	if err != nil {
+		t.Fatalf("orphan refusal leaked lease: %v", err)
+	}
+	if err := lease.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := root.Close(); err != nil {
+		t.Fatal(err)
+	}
 }

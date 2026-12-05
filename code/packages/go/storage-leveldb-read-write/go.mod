@@ -29,6 +29,9 @@ require (
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-crc32c v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-exact-read-at v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-exact-write-at v0.0.0 // indirect
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-linux-directory v0.0.0
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-plan v0.0.0
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-publish v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-compaction-pointers v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-current-pointer v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-current-read v0.0.0 // indirect
@@ -81,6 +84,7 @@ require (
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-sst-open-index v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-sst-read-table v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-sst-table-directory v0.0.0 // indirect
+	golang.org/x/sys v0.43.0 // indirect
 )
 
 replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-directory-recovery => ../storage-leveldb-directory-recovery
@@ -232,3 +236,9 @@ replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-sst-ta
 replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-sst-table-index => ../storage-sst-table-index
 
 replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-directory-lock => ../storage-leveldb-directory-lock
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-publish => ../storage-leveldb-bootstrap-publish
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-linux-directory => ../storage-leveldb-bootstrap-linux-directory
+
+replace github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-plan => ../storage-leveldb-bootstrap-plan
