@@ -1,2 +1,3 @@
-REM # build-tool: deps=python/multi-directed-graph
+REM # build-tool: deps=python/multi-directed-graph,python/test-bootstrap
+cd ../multi-directed-graph && set PYTHONPATH=src;..\test-bootstrap\src&& python -m pytest tests
 set PYTHONPATH=src;..\test-bootstrap\src;..\multi-directed-graph\src&& python tests\test_neural_network.py
