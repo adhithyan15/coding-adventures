@@ -16,6 +16,11 @@ import (
 func TestWarrantGrammarInputsSelectTheirConsumers(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "rust/warrant-grammar", Language: "rust"},
+		{Name: "rust/vos-pool-any", Language: "rust"},
+		{Name: "rust/vos-pool-bitmap", Language: "rust"},
+		{Name: "rust/vos-sched-any", Language: "rust"},
+		{Name: "rust/vos-sched-fp-bitmap", Language: "rust"},
+		{Name: "rust/vos-sched-rr", Language: "rust"},
 		{Name: "python/warrant-oracle", Language: "python"},
 		{Name: "rust/ct-compare", Language: "rust"},
 		{Name: "rust/test-bootstrap", Language: "rust"},
@@ -74,9 +79,16 @@ func TestWarrantGrammarInputsSelectTheirConsumers(t *testing.T) {
 			want["unknown/products"] = true
 		}
 		if input == "code/scripts/warrant_negctl.py" {
+			// Warrant consumers, the TS mutant controller, and VOS implementations with
+			// BUILD sabotage suites share this process supervisor.
 			// The CRC Warrant oracle also imports the shared process supervisor.
 			want["python/warrant-oracle"] = true
 			want["typescript/board-vm-client"] = true
+			want["rust/vos-pool-any"] = true
+			want["rust/vos-pool-bitmap"] = true
+			want["rust/vos-sched-any"] = true
+			want["rust/vos-sched-fp-bitmap"] = true
+			want["rust/vos-sched-rr"] = true
 		}
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("%s: got %v, err %v; want %v", input, got, err, want)
@@ -759,6 +771,11 @@ func TestWarrantDocumentGlobAgreesWithPredicate(t *testing.T) {
 func TestNegativeControlCheckerSelectsDeclaredConsumers(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "rust/warrant-grammar", Language: "rust"},
+		{Name: "rust/vos-pool-any", Language: "rust"},
+		{Name: "rust/vos-pool-bitmap", Language: "rust"},
+		{Name: "rust/vos-sched-any", Language: "rust"},
+		{Name: "rust/vos-sched-fp-bitmap", Language: "rust"},
+		{Name: "rust/vos-sched-rr", Language: "rust"},
 		{Name: "python/warrant-oracle", Language: "python"},
 		{Name: "rust/lzw", Language: "rust"},
 		{Name: "rust/wasm-leb128", Language: "rust"},
@@ -775,8 +792,18 @@ func TestNegativeControlCheckerSelectsDeclaredConsumers(t *testing.T) {
 		got, err := repositoryInputConsumersForChange([]string{input}, packages, "all")
 		want := map[string]bool{"rust/warrant-grammar": true, "rust/board-vm-protocol": true, "rust/board-vm-ir": true}
 		if input == "code/scripts/warrant_negctl.py" {
-			want["python/warrant-oracle"] = true
-			want["typescript/board-vm-client"] = true
+			want = map[string]bool{
+				"rust/warrant-grammar":       true,
+				"rust/board-vm-protocol":     true,
+				"rust/board-vm-ir":           true,
+				"rust/vos-pool-any":          true,
+				"rust/vos-pool-bitmap":       true,
+				"rust/vos-sched-any":         true,
+				"rust/vos-sched-fp-bitmap":   true,
+				"rust/vos-sched-rr":          true,
+				"python/warrant-oracle":      true,
+				"typescript/board-vm-client": true,
+			}
 		}
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("%s: got %v, err %v; want %v", input, got, err, want)

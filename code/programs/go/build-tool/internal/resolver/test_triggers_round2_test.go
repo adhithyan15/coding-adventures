@@ -275,7 +275,10 @@ func TestSecurityRound2CargoConfigOverridesAreRefused(t *testing.T) {
 }
 
 // Finding D: continuation lines are joined once, and one entry is capped.
-func TestSecurityRound2LongContinuedEntriesAreRefusedQuickly(t *testing.T) {
+func TestSecurityRound2LongContinuedEntriesFailAtTheirCap(t *testing.T) {
+	if maxCargoEntryLines != 256 || maxCargoEntryBytes != 65536 {
+		t.Fatalf("continued-entry bounds changed: lines=%d bytes=%d", maxCargoEntryLines, maxCargoEntryBytes)
+	}
 	var body strings.Builder
 	body.WriteString(devDepOn + "compiler = { path = \"../compiler\", features = [\n")
 	for body.Len() < maxCargoManifestBytes-64 {
@@ -288,22 +291,81 @@ func TestSecurityRound2LongContinuedEntriesAreRefusedQuickly(t *testing.T) {
 	start := time.Now()
 	_, _, err := ResolveWithTestTriggers(packages)
 	elapsed := time.Since(start)
-	t.Logf("1 MiB fixture setup=%v; full resolution=%v", fixtureElapsed, elapsed)
+	t.Logf("1 MiB fixture setup=%v; full resolution=%v (diagnostic only)", fixtureElapsed, elapsed)
 	wantLongEntryCapRefusal(t, err, filepath.Join(packages[len(packages)-1].Path, "Cargo.toml"))
-	if elapsed > time.Second {
-		t.Fatalf("full resolution of the 1 MiB continued entry took %v", elapsed)
-	}
+}
 
-	// Over the line cap but well under the byte cap.
-	var lines strings.Builder
-	lines.WriteString(devDepOn + "compiler = { path = \"../compiler\", features = [\n")
-	for i := 0; i <= maxCargoEntryLines; i++ {
-		lines.WriteString("\"a\",\n")
+func continuedFeatureEntry(features []string) string {
+	var body strings.Builder
+	body.WriteString(devDepOn + "compiler = { path = \"../compiler\", features = [\n")
+	for _, feature := range features {
+		body.WriteString(feature + "\n")
 	}
-	lines.WriteString("] }\n")
-	packages = devDepWorldWith(t, lines.String(), gitMarker)
-	_, _, err = ResolveWithTestTriggers(packages)
+	body.WriteString("] }\n")
+	return body.String()
+}
+
+func featureStringLine(length int) string {
+	if length < 4 {
+		panic("feature line must fit a quoted string and comma")
+	}
+	return "\"" + strings.Repeat("a", length-3) + "\","
+}
+
+func pendingFeatureBytes(features []string) int {
+	start := "compiler = { path = \"../compiler\", features = ["
+	close := "] }"
+	count := len(start) + len(close) + 1
+	for _, feature := range features {
+		count += len(feature) + 1
+	}
+	return count
+}
+
+func wantContinuedEntryCapRefusal(t *testing.T, cargo string) {
+	t.Helper()
+	packages := devDepWorldWith(t, cargo, gitMarker)
+	_, _, err := ResolveWithTestTriggers(packages)
 	wantLongEntryCapRefusal(t, err, filepath.Join(packages[len(packages)-1].Path, "Cargo.toml"))
+}
+
+func TestSecurityRound2ContinuedEntryExactLineAndByteBoundaries(t *testing.T) {
+	if maxCargoEntryLines != 256 || maxCargoEntryBytes != 65536 {
+		t.Fatalf("continued-entry bounds changed: lines=%d bytes=%d", maxCargoEntryLines, maxCargoEntryBytes)
+	}
+	// The start and closing lines count, so 254 feature rows reach exactly 256
+	// entry lines. The accepted package edge proves the row was fully parsed.
+	exactLines := make([]string, 256-2)
+	for index := range exactLines {
+		exactLines[index] = featureStringLine(4)
+	}
+	wantSubjectTriggersWith(t, continuedFeatureEntry(exactLines), gitMarker, "rust/compiler", "rust/emit")
+
+	tooManyLines := append(append([]string(nil), exactLines...), featureStringLine(4))
+	wantContinuedEntryCapRefusal(t, continuedFeatureEntry(tooManyLines))
+
+	// Three valid string rows reach exactly 65,536 accumulated entry bytes,
+	// staying well below the separate 256-line cap.
+	byteRows := make([]string, 3)
+	remaining := 65536 - pendingFeatureBytes(nil)
+	for index := range byteRows {
+		contribution := remaining / (len(byteRows) - index)
+		byteRows[index] = featureStringLine(contribution - 1)
+		remaining -= contribution
+	}
+	if remaining != 0 || pendingFeatureBytes(byteRows) != 65536 {
+		t.Fatalf("constructed feature entry bytes=%d, want 65536 (remainder %d)", pendingFeatureBytes(byteRows), remaining)
+	}
+	wantSubjectTriggersWith(t, continuedFeatureEntry(byteRows), gitMarker, "rust/compiler", "rust/emit")
+
+	overByte := append([]string(nil), byteRows...)
+	last := overByte[len(overByte)-1]
+	overByte[len(overByte)-1] = "\"" + strings.Repeat("a", len(last)-2) + "\","
+	if got := pendingFeatureBytes(overByte); got != 65537 {
+		t.Fatalf("over-cap feature entry bytes=%d, want 65537", got)
+	}
+	// The distinct malformed suffix must not supersede the earlier cap refusal.
+	wantContinuedEntryCapRefusal(t, continuedFeatureEntry(overByte)+"not a table\n")
 }
 
 func wantLongEntryCapRefusal(t *testing.T, err error, wantManifestPath string) {

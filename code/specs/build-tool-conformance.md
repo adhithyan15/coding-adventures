@@ -1912,6 +1912,126 @@ workspace/replace redirection, and non-HTTPS/non-SSH Git sources fail atomically
 with an empty result and one stable bounded error. Diagnostics and successful
 results MUST NOT echo raw Git URLs, registry names, versions, or refs.
 
+#### Full-resolver admission and per-call Cargo snapshots
+
+The authority-free `cargo_manifest_snapshot` operation above remains a pure
+transformation of supplied bytes. The full resolver has a separate host
+boundary: after its existing `checkMosaicNameCollisions(packages)` guard, and
+before normal graph expansion, language package-name lookup, or traversal of
+unrelated test-trigger paths, it MUST admit each selected Rust/WASM manifest
+that supplies test-trigger data. The Mosaic-name collision guard retains its
+current precedence over Cargo errors. Admission uses the existing bounded file
+reader: reject non-regular files, open and verify that the opened object is the
+same file checked by the metadata guard, and read at most the 1 MiB limit plus
+one detection byte. A symlink or a file that grows past the cap is refused
+before its content is used for identity or dependency discovery.
+
+One resolver invocation reads each admitted Cargo path at most once. It
+derives the package-name identity, normal/build link projection, and strict
+test-trigger projection from the same captured bytes; parsers for different
+roles apply their existing role-specific rules to that immutable snapshot.
+If multiple selected package records refer to the same Cargo file under
+different language roles, the resolver MUST derive each demanded role from
+the same snapshot without collapsing their role-specific trigger results or
+refusals. It MUST preserve caller-order refusal attribution across those
+records. Resolve a package directory's physical identity before capturing its
+manifest and associate the snapshot only with that resolved directory; read
+the manifest through that physical path so a later alias retarget cannot bind
+one directory's bytes to another directory's closure. Report errors against
+the logical manifest path of the selected record whose role refused. This
+identity binding is local to one resolver call and does not claim race-free
+protection from concurrent filesystem mutation.
+Before later using a selected manifest's captured role facts, the resolver
+MUST verify that the selected logical package path still resolves to the
+captured physical directory. A changed identity is an observed directory-drift
+refusal attributed to that logical manifest; captured facts MUST NOT be used
+to derive graph edges or trigger results under the new directory. Apply the
+same rule before walking closure facts: if the logical closure target no
+longer resolves to the physical directory whose manifest was captured, refuse
+that edge before using its entries. This is a bounded observed-change check,
+not a claim that concurrent filesystem mutation is race-free. Static aliases
+whose identity remains stable during the resolver call keep their existing
+behavior.
+The resolver may retain compact parsed facts for the duration of the call, but
+MUST NOT retain a full large manifest for every package when only leaf values
+are needed, key reusable facts by package name alone, or reuse them across
+top-level resolver calls. A later call observes the current file contents.
+The selected roots are processed in caller order, so the first selected-root
+refusal is deterministic and does not depend on Go map iteration. Known-only
+dependencies remain distinct from selected roots: invalid development or
+patch trigger data on a known-only package MUST NOT veto a filtered run that
+does not select that package. A selected Mosaic package uses its existing
+Mosaic trigger-table roles, not the Rust/WASM role. Following a closure-only
+crate never causes its development dependencies to become graph edges or
+causes its own test triggers to be followed.
+
+The root-screening and closure readers intentionally have different accepted
+shapes. For example, the `rust_root` screen accepts an established one-level
+`[dependencies.<name>]` link sub-table that the `crate_closure` profile
+refuses. Sharing one captured byte snapshot MUST preserve that distinction:
+the root's screen/link facts can be accepted while a closure-specific error is
+retained for later. Such an error is raised only if traversal actually reaches
+the crate whose closure projection is invalid. Closure facts may be parsed
+lazily when traversal needs them, or represented by a compact projection or
+deferred error derived earlier from the snapshot. The resolver MUST NOT
+eagerly apply closure-mode refusal to every selected root or reopen the
+manifest when a closure reaches it. Likewise, a missing selected-root
+manifest keeps the existing `found=false` result, while a missing manifest
+reached as a required linked crate remains an error.
+
+If strict admission refuses a selected manifest, the resolver returns the
+existing stable, bounded, source-attributed refusal for that manifest without
+partially publishing graph or trigger relations. This refusal may precede
+work on unrelated packages; it MUST NOT be hidden by an earlier unbounded name
+probe or a lenient whole-file parse. For accepted manifests, edge order,
+package-name precedence, path validation, cycle and configuration refusals,
+known-only filtering, and the one-hop trigger rule remain unchanged. The
+snapshot is local to one resolution; it is not a cross-run cache or an
+execution attestation.
+
+The strict trigger parser MUST count its existing byte and logical-line
+ceilings while iterating lines lazily. It MUST NOT allocate a vector containing
+every line of a bounded manifest merely to stop after the 256-line refusal.
+The lenient link parser SHOULD likewise avoid materializing all lines where
+its continuation and header semantics permit. These changes preserve the
+current LF/CRLF, blank/comment line, final unterminated line, continuation,
+and exact 1 MiB, 256-line, and 64 KiB boundary behavior; they do not broaden
+the admitted TOML dialect or restore repeated string concatenation.
+
+The resolver regression MUST exercise the reported full entry point, not only
+the strict reader in isolation. It verifies that the long-continuation input
+is refused with the existing line/byte-cap reason before the lenient parser or
+package-name probe consumes it, and that the same captured bytes supply all
+accepted projections. It also keeps the existing one-second test limit and
+setup exclusion, covers the exact accepted boundaries and their first
+refusals, valid link-only and trigger-only dependencies, Mosaic and known-only
+selection, the accepted-root/refused-reached-closure shape above, ignored
+invalid trigger data on a filtered known-only package, Mosaic-collision before
+bad-Cargo precedence, and missing-selected (`found=false`) versus
+missing-linked refusal. It also covers file/path guards, cycle/configuration
+refusals, and observes a fresh read on a later call. A bounded injected reader
+or equivalent structural
+test may establish read count and ordering; a timing-only substitute is not
+sufficient. Linux allocation profiles are diagnostic comparisons under the
+same source, input, and toolchain, not replacements for the unchanged native
+Windows gate. No Windows failure phase is inferred from Linux timings.
+
+The native snapshot tests use a bounded injected reader to observe the exact
+Cargo paths the resolver opens. Their ordinary fixture packages and expected
+read keys MUST be rooted beneath the canonical physical spelling of one trusted
+top-level test temporary directory. On Windows, a temporary directory can be
+returned through a short-name alias such as `RUNNER~1` while the production
+reader opens its `EvalSymlinks` spelling; a callback keyed by the uncanonical
+fixture path can then miss every intended mutation or retarget without the test
+noticing. Resolve the trusted test root once before constructing packages and
+reader expectations, and make every injected mutation/retarget assert that its
+callback fired exactly once before checking the resolver result. Keep deliberate
+package aliases, retargeted directory aliases, missing roots, and logical
+diagnostic paths explicit in their tests: do not canonicalize the attack path
+or add path normalization to the production reader to make the fixture pass.
+Retain a positive selected-manifest control that proves its guarded read occurs
+exactly once. This fixture setup rule does not change the resolver's identity,
+no-follow, caller-order, error-attribution, or timing contract.
 The Go resolver's continued-entry refusal regression runs the complete
 `ResolveWithTestTriggers` path and checks the exact subject manifest and stable
 cap diagnostic for both the byte ceiling and the logical-line ceiling. Its
