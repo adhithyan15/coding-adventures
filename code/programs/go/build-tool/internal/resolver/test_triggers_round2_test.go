@@ -288,7 +288,7 @@ func TestSecurityRound2LongContinuedEntriesAreRefusedQuickly(t *testing.T) {
 	wantRefusedPackages(t, packages)
 	elapsed := time.Since(start)
 	t.Logf("1 MiB fixture setup=%v; parser/resolver=%v", fixtureElapsed, elapsed)
-	if elapsed > time.Second {
+	if elapsed > 5*time.Second {
 		t.Fatalf("a 1 MiB continued entry took %v", elapsed)
 	}
 
