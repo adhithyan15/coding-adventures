@@ -1,0 +1,6 @@
+set -eu
+go test -count=1 ./... -cover
+go test -race -count=1 ./...
+go vet ./...
+python3 tools/check_mutations.py
+go test -run=^$ -fuzz=FuzzRunBatchSchedule -fuzztime=2s -parallel=1 .
