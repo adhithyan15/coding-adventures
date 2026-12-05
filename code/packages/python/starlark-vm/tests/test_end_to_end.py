@@ -10,8 +10,6 @@ the final variable state and/or output.
 
 from __future__ import annotations
 
-import pytest
-
 from starlark_ast_to_bytecode_compiler import compile_starlark, create_starlark_ast_to_bytecode_compiler, Op
 from starlark_vm import create_starlark_vm, StarlarkResult
 

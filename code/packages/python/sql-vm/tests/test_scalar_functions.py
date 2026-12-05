@@ -32,7 +32,7 @@ from __future__ import annotations
 
 import math
 
-import pytest
+from _harness import approx, raises
 
 from sql_vm.errors import UnsupportedFunction, WrongNumberOfArguments
 from sql_vm.scalar_functions import call
@@ -54,7 +54,7 @@ def fn(name: str, *args: object) -> object:
 
 class TestRegistry:
     def test_unknown_function_raises(self) -> None:
-        with pytest.raises(UnsupportedFunction) as exc:
+        with raises(UnsupportedFunction) as exc:
             fn("no_such_function", 1)
         assert exc.value.name == "no_such_function"
         assert "no_such_function" in str(exc.value)
@@ -74,23 +74,23 @@ class TestRegistry:
         # dispatch get the right function.
         assert call("abs", [-3]) == 3  # lower
         # Upper-case lookup does NOT match — callers must lower-case.
-        with pytest.raises(UnsupportedFunction):
+        with raises(UnsupportedFunction):
             call("ABS", [-3])
 
     def test_round_wrong_arity(self) -> None:
-        with pytest.raises(WrongNumberOfArguments):
+        with raises(WrongNumberOfArguments):
             fn("round", 3.14, 2, "extra")
 
     def test_trim_wrong_arity(self) -> None:
-        with pytest.raises(WrongNumberOfArguments):
+        with raises(WrongNumberOfArguments):
             fn("trim")
 
     def test_log_wrong_arity(self) -> None:
-        with pytest.raises(WrongNumberOfArguments):
+        with raises(WrongNumberOfArguments):
             fn("log")
 
     def test_printf_no_args_raises(self) -> None:
-        with pytest.raises(WrongNumberOfArguments):
+        with raises(WrongNumberOfArguments):
             fn("printf")
 
 
@@ -218,7 +218,7 @@ class TestCast:
         assert isinstance(result, float)
 
     def test_cast_string_to_real(self) -> None:
-        assert fn("cast", "3.14", "real") == pytest.approx(3.14)
+        assert fn("cast", "3.14", "real") == approx(3.14)
 
     def test_cast_int_to_text(self) -> None:
         assert fn("cast", 42, "text") == "42"
@@ -276,7 +276,7 @@ class TestNumeric:
         assert fn("abs", -5) == 5
 
     def test_abs_negative_float(self) -> None:
-        assert fn("abs", -3.14) == pytest.approx(3.14)
+        assert fn("abs", -3.14) == approx(3.14)
 
     def test_abs_zero(self) -> None:
         assert fn("abs", 0) == 0
@@ -298,7 +298,7 @@ class TestNumeric:
         assert fn("round", -3.5) == -4.0
 
     def test_round_with_precision(self) -> None:
-        assert fn("round", 3.14159, 2) == pytest.approx(3.14)
+        assert fn("round", 3.14159, 2) == approx(3.14)
 
     def test_round_null(self) -> None:
         assert fn("round", None) is None
@@ -359,7 +359,7 @@ class TestNumeric:
 
     def test_mod_float(self) -> None:
         result = fn("mod", 7.5, 2.5)
-        assert result == pytest.approx(0.0)
+        assert result == approx(0.0)
 
     def test_mod_non_numeric_returns_null(self) -> None:
         assert fn("mod", "a", 3) is None
@@ -372,7 +372,7 @@ class TestNumeric:
 
 class TestMathFunctions:
     def test_sqrt_positive(self) -> None:
-        assert fn("sqrt", 4) == pytest.approx(2.0)
+        assert fn("sqrt", 4) == approx(2.0)
 
     def test_sqrt_null(self) -> None:
         assert fn("sqrt", None) is None
@@ -385,33 +385,33 @@ class TestMathFunctions:
 
     # POW / POWER -------------------------------------------------------
     def test_pow_basic(self) -> None:
-        assert fn("pow", 2, 10) == pytest.approx(1024.0)
+        assert fn("pow", 2, 10) == approx(1024.0)
 
     def test_power_alias(self) -> None:
-        assert fn("power", 3, 3) == pytest.approx(27.0)
+        assert fn("power", 3, 3) == approx(27.0)
 
     def test_pow_null(self) -> None:
         assert fn("pow", None, 2) is None
         assert fn("pow", 2, None) is None
 
     def test_pow_zero_base(self) -> None:
-        assert fn("pow", 0, 5) == pytest.approx(0.0)
+        assert fn("pow", 0, 5) == approx(0.0)
 
     # LOG / LN ----------------------------------------------------------
     def test_log_base_10(self) -> None:
         # SQLite: LOG(x) is base-10 logarithm.  LOG(100) → 2.0
         result = fn("log", 100)
-        assert result == pytest.approx(2.0)
+        assert result == approx(2.0)
 
     def test_ln_natural(self) -> None:
         # SQLite: LN(x) is the natural logarithm.  LN(e) → 1.0
         result = fn("ln", math.e)
-        assert result == pytest.approx(1.0)
+        assert result == approx(1.0)
 
     def test_log_base_2(self) -> None:
         # LOG(B, x) → log base B of x
         result = fn("log", 2, 8)
-        assert result == pytest.approx(3.0)
+        assert result == approx(3.0)
 
     def test_log_null(self) -> None:
         assert fn("log", None) is None
@@ -422,61 +422,61 @@ class TestMathFunctions:
 
     # LOG2 / LOG10 / EXP ------------------------------------------------
     def test_log2(self) -> None:
-        assert fn("log2", 8) == pytest.approx(3.0)
+        assert fn("log2", 8) == approx(3.0)
 
     def test_log10(self) -> None:
-        assert fn("log10", 1000) == pytest.approx(3.0)
+        assert fn("log10", 1000) == approx(3.0)
 
     def test_exp_zero(self) -> None:
-        assert fn("exp", 0) == pytest.approx(1.0)
+        assert fn("exp", 0) == approx(1.0)
 
     def test_exp_one(self) -> None:
-        assert fn("exp", 1) == pytest.approx(math.e)
+        assert fn("exp", 1) == approx(math.e)
 
     def test_exp_null(self) -> None:
         assert fn("exp", None) is None
 
     # PI ----------------------------------------------------------------
     def test_pi(self) -> None:
-        assert fn("pi") == pytest.approx(math.pi)
+        assert fn("pi") == approx(math.pi)
 
     # Trigonometric -----------------------------------------------------
     def test_sin_zero(self) -> None:
-        assert fn("sin", 0) == pytest.approx(0.0)
+        assert fn("sin", 0) == approx(0.0)
 
     def test_sin_half_pi(self) -> None:
-        assert fn("sin", math.pi / 2) == pytest.approx(1.0)
+        assert fn("sin", math.pi / 2) == approx(1.0)
 
     def test_cos_zero(self) -> None:
-        assert fn("cos", 0) == pytest.approx(1.0)
+        assert fn("cos", 0) == approx(1.0)
 
     def test_tan_zero(self) -> None:
-        assert fn("tan", 0) == pytest.approx(0.0)
+        assert fn("tan", 0) == approx(0.0)
 
     def test_asin_one(self) -> None:
-        assert fn("asin", 1) == pytest.approx(math.pi / 2)
+        assert fn("asin", 1) == approx(math.pi / 2)
 
     def test_asin_out_of_domain(self) -> None:
         assert fn("asin", 2) is None
 
     def test_acos_one(self) -> None:
-        assert fn("acos", 1) == pytest.approx(0.0)
+        assert fn("acos", 1) == approx(0.0)
 
     def test_atan_one(self) -> None:
-        assert fn("atan", 1) == pytest.approx(math.pi / 4)
+        assert fn("atan", 1) == approx(math.pi / 4)
 
     def test_atan_two_args(self) -> None:
         result = fn("atan", 1, 1)
-        assert result == pytest.approx(math.pi / 4)
+        assert result == approx(math.pi / 4)
 
     def test_atan2(self) -> None:
-        assert fn("atan2", 1, 1) == pytest.approx(math.pi / 4)
+        assert fn("atan2", 1, 1) == approx(math.pi / 4)
 
     def test_degrees(self) -> None:
-        assert fn("degrees", math.pi) == pytest.approx(180.0)
+        assert fn("degrees", math.pi) == approx(180.0)
 
     def test_radians(self) -> None:
-        assert fn("radians", 180) == pytest.approx(math.pi)
+        assert fn("radians", 180) == approx(math.pi)
 
     def test_trig_null_propagation(self) -> None:
         for name in ("sin", "cos", "tan", "asin", "acos", "degrees", "radians",
@@ -1009,7 +1009,7 @@ class TestVmCallScalar:
             labels={},
             result_schema=(),
         )
-        with pytest.raises(UnsupportedFunction):
+        with raises(UnsupportedFunction):
             execute(prog, InMemoryBackend())
 
     def test_printf_via_vm(self) -> None:
@@ -1504,29 +1504,29 @@ class TestHyperbolicTrig:
         assert fn("sinh", 0) == 0.0
 
     def test_sinh_one(self) -> None:
-        assert fn("sinh", 1) == pytest.approx(math.sinh(1))
+        assert fn("sinh", 1) == approx(math.sinh(1))
 
     def test_cosh_zero(self) -> None:
         assert fn("cosh", 0) == 1.0
 
     def test_cosh_one(self) -> None:
-        assert fn("cosh", 1) == pytest.approx(math.cosh(1))
+        assert fn("cosh", 1) == approx(math.cosh(1))
 
     def test_tanh_zero(self) -> None:
         assert fn("tanh", 0) == 0.0
 
     def test_tanh_large(self) -> None:
         # tanh saturates to ±1 for |x| > ~20
-        assert fn("tanh", 100) == pytest.approx(1.0)
-        assert fn("tanh", -100) == pytest.approx(-1.0)
+        assert fn("tanh", 100) == approx(1.0)
+        assert fn("tanh", -100) == approx(-1.0)
 
     def test_asinh_inverse(self) -> None:
         # asinh(sinh(x)) == x for all reals
-        assert fn("asinh", math.sinh(1.5)) == pytest.approx(1.5)
+        assert fn("asinh", math.sinh(1.5)) == approx(1.5)
 
     def test_asinh_negative(self) -> None:
         # asinh is defined for all reals, including negatives
-        assert fn("asinh", -1) == pytest.approx(math.asinh(-1))
+        assert fn("asinh", -1) == approx(math.asinh(-1))
 
     def test_acosh_one(self) -> None:
         # acosh(1) = 0 (the minimum of the domain)

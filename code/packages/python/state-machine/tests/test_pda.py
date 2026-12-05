@@ -1,6 +1,6 @@
 """Tests for the Pushdown Automaton (PDA) implementation."""
 
-import pytest
+from _harness import fixture, raises
 
 from state_machine.pda import PDATransition, PushdownAutomaton
 
@@ -9,7 +9,7 @@ from state_machine.pda import PDATransition, PushdownAutomaton
 # ============================================================
 
 
-@pytest.fixture()
+@fixture
 def balanced_parens() -> PushdownAutomaton:
     """PDA that accepts balanced parentheses: (), (()), ((())), etc."""
     return PushdownAutomaton(
@@ -28,7 +28,7 @@ def balanced_parens() -> PushdownAutomaton:
     )
 
 
-@pytest.fixture()
+@fixture
 def anbn() -> PushdownAutomaton:
     """PDA that accepts a^n b^n: ab, aabb, aaabbb, etc.
 
@@ -71,7 +71,7 @@ class TestPDAConstruction:
 
     def test_empty_states_rejected(self) -> None:
         """Empty states set is invalid."""
-        with pytest.raises(ValueError, match="non-empty"):
+        with raises(ValueError, match="non-empty"):
             PushdownAutomaton(
                 states=set(), input_alphabet=set(), stack_alphabet={"$"},
                 transitions=[], initial="q0", initial_stack_symbol="$",
@@ -80,7 +80,7 @@ class TestPDAConstruction:
 
     def test_initial_not_in_states(self) -> None:
         """Initial state must be in states."""
-        with pytest.raises(ValueError, match="Initial"):
+        with raises(ValueError, match="Initial"):
             PushdownAutomaton(
                 states={"q0"}, input_alphabet=set(), stack_alphabet={"$"},
                 transitions=[], initial="q_bad", initial_stack_symbol="$",
@@ -89,7 +89,7 @@ class TestPDAConstruction:
 
     def test_initial_stack_not_in_alphabet(self) -> None:
         """Initial stack symbol must be in stack alphabet."""
-        with pytest.raises(ValueError, match="stack symbol"):
+        with raises(ValueError, match="stack symbol"):
             PushdownAutomaton(
                 states={"q0"}, input_alphabet=set(), stack_alphabet={"$"},
                 transitions=[], initial="q0", initial_stack_symbol="X",
@@ -98,7 +98,7 @@ class TestPDAConstruction:
 
     def test_duplicate_transitions_rejected(self) -> None:
         """Duplicate transitions make the PDA non-deterministic."""
-        with pytest.raises(ValueError, match="Duplicate"):
+        with raises(ValueError, match="Duplicate"):
             PushdownAutomaton(
                 states={"q0", "q1"},
                 input_alphabet={"a"},
@@ -252,7 +252,7 @@ class TestPDAProcessing:
             initial_stack_symbol="$",
             accepting=set(),
         )
-        with pytest.raises(ValueError, match="No transition"):
+        with raises(ValueError, match="No transition"):
             pda.process("a")
 
     def test_stack_inspection(self, balanced_parens: PushdownAutomaton) -> None:

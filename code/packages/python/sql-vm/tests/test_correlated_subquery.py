@@ -25,7 +25,7 @@ program's ``LoadOuterColumn`` resolves against the outer scan's snapshot.
 
 from __future__ import annotations
 
-import pytest
+from _harness import fixture
 from sql_backend.in_memory import InMemoryBackend
 from sql_backend.schema import ColumnDef
 from sql_codegen import (
@@ -61,7 +61,7 @@ from sql_vm import execute
 # ---------------------------------------------------------------------------
 
 
-@pytest.fixture
+@fixture
 def two_table_backend() -> InMemoryBackend:
     """Employees + departments in-memory backend for correlated-subquery tests.
 

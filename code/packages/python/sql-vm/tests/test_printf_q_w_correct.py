@@ -33,7 +33,7 @@ the same trap.
 
 from __future__ import annotations
 
-import pytest
+from _harness import parametrize
 
 from sql_vm.scalar_functions import call
 
@@ -48,7 +48,7 @@ def _p(*args: object) -> object:
 
 
 class TestPercentQ:
-    @pytest.mark.parametrize(
+    @parametrize(
         ("arg", "expected"),
         [
             ("hello", "hello"),         # no quotes → unchanged
@@ -76,7 +76,7 @@ class TestPercentQ:
 
 
 class TestPercentBigQ:
-    @pytest.mark.parametrize(
+    @parametrize(
         ("arg", "expected"),
         [
             ("hello", "'hello'"),
@@ -99,7 +99,7 @@ class TestPercentBigQ:
 
 
 class TestPercentW:
-    @pytest.mark.parametrize(
+    @parametrize(
         ("arg", "expected"),
         [
             ("hello", "hello"),         # plain identifier

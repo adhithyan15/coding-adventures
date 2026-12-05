@@ -1,1 +1,2 @@
-uv venv --quiet --clear && uv pip install -e ../sql-backend -e ".[dev]" --quiet && .venv/bin/ruff check src/ tests/ && .venv/bin/python -m pytest tests/
+# build-tool: deps=python/sql-backend
+PYTHONPATH="src:../test-bootstrap/src:../sql-backend/src" python3 tests/run_tests.py

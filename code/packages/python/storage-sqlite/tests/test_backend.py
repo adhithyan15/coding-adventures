@@ -38,7 +38,6 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-import pytest
 from sql_backend import ColumnDef, ConstraintViolation, TableAlreadyExists, TableNotFound
 from sql_backend.conformance import (
     USERS_COLUMNS,
@@ -49,6 +48,7 @@ from sql_backend.conformance import (
     run_transaction,
 )
 
+from _harness import raises
 from storage_sqlite import record
 from storage_sqlite.backend import (
     SqliteFileBackend,
@@ -343,7 +343,7 @@ def test_not_null_on_insert(tmp_path: Path) -> None:
     """NOT NULL constraint is enforced on insert."""
     path = str(tmp_path / "nn.db")
     b = _make_file_backend(path)
-    with pytest.raises(ConstraintViolation):
+    with raises(ConstraintViolation):
         b.insert("users", {"id": 100, "name": None, "age": 1, "email": None})
     b.close()
 
@@ -352,7 +352,7 @@ def test_duplicate_pk_on_insert(tmp_path: Path) -> None:
     """Duplicate INTEGER PRIMARY KEY raises ConstraintViolation."""
     path = str(tmp_path / "dupk.db")
     b = _make_file_backend(path)
-    with pytest.raises(ConstraintViolation):
+    with raises(ConstraintViolation):
         b.insert("users", {"id": 1, "name": "dup", "age": 0, "email": None})
     b.close()
 
@@ -361,7 +361,7 @@ def test_unique_constraint_on_insert(tmp_path: Path) -> None:
     """UNIQUE constraint is enforced on insert for non-NULL values."""
     path = str(tmp_path / "uniq.db")
     b = _make_file_backend(path)
-    with pytest.raises(ConstraintViolation):
+    with raises(ConstraintViolation):
         b.insert("users", {"id": 99, "name": "x", "age": 0, "email": "alice@example.com"})
     b.close()
 
@@ -389,7 +389,7 @@ def test_not_null_on_update(tmp_path: Path) -> None:
     b = _make_file_backend(path)
     cursor = b._open_cursor("users")
     cursor.next()  # alice, id=1
-    with pytest.raises(ConstraintViolation):
+    with raises(ConstraintViolation):
         b.update("users", cursor, {"name": None})
     cursor.close()
     b.close()
@@ -417,7 +417,7 @@ def test_create_table_already_exists_raises(tmp_path: Path) -> None:
     b = SqliteFileBackend(path)
     cols = [ColumnDef(name="id", type_name="INTEGER", primary_key=True)]
     b.create_table("t", cols, if_not_exists=False)
-    with pytest.raises(TableAlreadyExists):
+    with raises(TableAlreadyExists):
         b.create_table("t", cols, if_not_exists=False)
     b.close()
 
@@ -434,7 +434,7 @@ def test_drop_table_not_found_raises(tmp_path: Path) -> None:
     """drop_table with if_exists=False on a missing table raises TableNotFound."""
     path = str(tmp_path / "drop_nf.db")
     b = SqliteFileBackend(path)
-    with pytest.raises(TableNotFound):
+    with raises(TableNotFound):
         b.drop_table("ghost", if_exists=False)
     b.close()
 
@@ -443,7 +443,7 @@ def test_scan_missing_table_raises(tmp_path: Path) -> None:
     """scan() on an unknown table raises TableNotFound."""
     path = str(tmp_path / "scan_nf.db")
     b = SqliteFileBackend(path)
-    with pytest.raises(TableNotFound):
+    with raises(TableNotFound):
         b.scan("missing")
     b.close()
 
@@ -452,7 +452,7 @@ def test_columns_missing_table_raises(tmp_path: Path) -> None:
     """columns() on an unknown table raises TableNotFound."""
     path = str(tmp_path / "cols_nf.db")
     b = SqliteFileBackend(path)
-    with pytest.raises(TableNotFound):
+    with raises(TableNotFound):
         b.columns("missing")
     b.close()
 
@@ -704,7 +704,7 @@ def test_sql_to_columns_roundtrip() -> None:
 
 
 def test_sql_to_columns_no_parens() -> None:
-    with pytest.raises(ValueError):
+    with raises(ValueError):
         _sql_to_columns("CREATE TABLE t")
 
 
@@ -821,7 +821,7 @@ def test_apply_defaults_existing_value_not_overwritten() -> None:
 
 def test_check_not_null_raises_on_null() -> None:
     cols = [ColumnDef(name="name", type_name="TEXT", not_null=True)]
-    with pytest.raises(ConstraintViolation):
+    with raises(ConstraintViolation):
         _check_not_null("t", {"name": None}, cols)
 
 
@@ -833,7 +833,7 @@ def test_check_not_null_ok_with_value() -> None:
 def test_check_not_null_ipk_implied() -> None:
     """INTEGER PRIMARY KEY implies NOT NULL."""
     cols = [ColumnDef(name="id", type_name="INTEGER", primary_key=True)]
-    with pytest.raises(ConstraintViolation):
+    with raises(ConstraintViolation):
         _check_not_null("t", {"id": None}, cols)
 
 
@@ -919,7 +919,7 @@ def test_add_column_with_default(tmp_path: Path) -> None:
 def test_add_column_unknown_table_raises(tmp_path: Path) -> None:
     """add_column raises TableNotFound for an unknown table."""
     path = str(tmp_path / "act.db")
-    with SqliteFileBackend(path) as b, pytest.raises(TableNotFound):
+    with SqliteFileBackend(path) as b, raises(TableNotFound):
         b.add_column("ghost", ColumnDef("x", "TEXT"))
 
 
@@ -929,7 +929,7 @@ def test_add_column_duplicate_raises(tmp_path: Path) -> None:
     path = str(tmp_path / "acd2.db")
     with SqliteFileBackend(path) as b:
         b.create_table("t", [ColumnDef("id", "INTEGER", primary_key=True)], if_not_exists=False)
-        with pytest.raises(ColumnAlreadyExists):
+        with raises(ColumnAlreadyExists):
             b.add_column("t", ColumnDef("id", "TEXT"))
 
 
@@ -998,9 +998,9 @@ def test_savepoint_unknown_name_raises(tmp_path: Path) -> None:
     with SqliteFileBackend(path) as b:
         b.create_table("t", [ColumnDef("id", "INTEGER")], if_not_exists=False)
         h = b.begin_transaction()
-        with pytest.raises(Unsupported):
+        with raises(Unsupported):
             b.rollback_to_savepoint("no_such")
-        with pytest.raises(Unsupported):
+        with raises(Unsupported):
             b.release_savepoint("no_such")
         b.rollback(h)
 
@@ -1080,7 +1080,7 @@ def test_drop_trigger_not_found_raises(tmp_path: Path) -> None:
     """drop_trigger raises TriggerNotFound for an unknown name."""
     from sql_backend import TriggerNotFound
     path = str(tmp_path / "trg5.db")
-    with SqliteFileBackend(path) as b, pytest.raises(TriggerNotFound):
+    with SqliteFileBackend(path) as b, raises(TriggerNotFound):
         b.drop_trigger("ghost")
 
 
@@ -1093,7 +1093,7 @@ def test_create_trigger_duplicate_raises(tmp_path: Path) -> None:
         b.create_table("t", [ColumnDef("id", "INTEGER")], if_not_exists=False)
         defn = TriggerDef(name="trg", table="t", timing="AFTER", event="INSERT", body="SELECT 1;")
         b.create_trigger(defn)
-        with pytest.raises(TriggerAlreadyExists):
+        with raises(TriggerAlreadyExists):
             b.create_trigger(defn)
 
 

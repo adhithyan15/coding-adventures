@@ -25,7 +25,7 @@ Structure
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 from sql_backend.in_memory import InMemoryBackend
 from sql_backend.schema import ColumnDef
 from sql_codegen import compile
@@ -649,7 +649,7 @@ class TestTransactions:
         execute(compile(Begin()), be)
         execute(compile(Commit()), be)
         # A second COMMIT with no active transaction should raise.
-        with pytest.raises(TransactionError):
+        with raises(TransactionError):
             execute(compile(Commit()), be)
 
     def test_rollback_clears_handle(self) -> None:
@@ -657,7 +657,7 @@ class TestTransactions:
         be = self._fresh_backend()
         execute(compile(Begin()), be)
         execute(compile(Rollback()), be)
-        with pytest.raises(TransactionError):
+        with raises(TransactionError):
             execute(compile(Rollback()), be)
 
     def test_multiple_transactions_sequential(self) -> None:
@@ -696,7 +696,7 @@ class TestTransactionErrors:
         """Nested BEGIN raises TransactionError."""
         be = self._fresh_backend()
         execute(compile(Begin()), be)
-        with pytest.raises(TransactionError) as exc:
+        with raises(TransactionError) as exc:
             execute(compile(Begin()), be)
         assert "already active" in str(exc.value).lower()
         # Clean up the first transaction.
@@ -705,14 +705,14 @@ class TestTransactionErrors:
     def test_commit_without_begin_raises(self) -> None:
         """COMMIT with no active transaction raises TransactionError."""
         be = self._fresh_backend()
-        with pytest.raises(TransactionError) as exc:
+        with raises(TransactionError) as exc:
             execute(compile(Commit()), be)
         assert "no active" in str(exc.value).lower()
 
     def test_rollback_without_begin_raises(self) -> None:
         """ROLLBACK with no active transaction raises TransactionError."""
         be = self._fresh_backend()
-        with pytest.raises(TransactionError) as exc:
+        with raises(TransactionError) as exc:
             execute(compile(Rollback()), be)
         assert "no active" in str(exc.value).lower()
 
