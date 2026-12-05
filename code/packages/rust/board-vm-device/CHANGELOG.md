@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add an opt-in device and stream-endpoint admission path that can refuse
+  validated requests before dispatch while preserving the existing default
+  entry points and error enums. Valid RUN payloads are decoded once and the
+  same `RunRequest` is passed through admission and dispatch.
 - Propagate failed runtime cleanup through STOP, RESET_VM, reset-before-run,
   program replacement, and reboot; never report STOPPED or acknowledge reboot
   while owned resources remain quarantined.

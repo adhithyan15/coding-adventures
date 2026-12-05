@@ -84,6 +84,7 @@ export type NormalizedV2Binding = {
 interface BindingLine { readonly directive: string; readonly args: readonly string[]; readonly options?: ReadonlyMap<string, string> }
 interface ParsedState { readonly single: ReadonlyMap<string, string>; readonly values: readonly string[]; readonly types: readonly BindingLine[]; readonly ops: readonly BindingLine[] }
 const parsedStates = new WeakMap<object, ParsedState>();
+const validatedHosts = new WeakSet<object>();
 const ONE_ARG = new Set(["lane", "package", "module", "import", "source", "seed", "depth", "levels"]);
 const LEVELS = new Set(["ir.core", "ir.fixed", "ir.tuple", "ir.data", "ir.seq", "ir.list", "ir.inout.records"]);
 const VALUE_NAMES = new Set(["Bool", "U8", "U16", "U32", "U64", "I8", "I16", "I32", "I64", "Nat", "Bytes", "List", "Option", "Tuple"]);
@@ -325,21 +326,39 @@ function assertUniqueNames(input: unknown): input is readonly string[] {
   }
   return new Set(names).size === names.length;
 }
-function readHost(raw: V2BindingHost): V2BindingHost {
+function isValidatedHost(value: unknown): value is V2BindingHost {
+  return typeof value === "object" && value !== null && validatedHosts.has(value);
+}
+
+/** Validate an untrusted host description once and return its immutable projection. */
+export function readV2BindingHost(raw: unknown): V2BindingHost {
+  if (isValidatedHost(raw)) return raw;
+  const host = readHost(snapshotContext(raw));
+  validatedHosts.add(host);
+  return host;
+}
+
+function readHost(raw: unknown): V2BindingHost {
   const host = ownRecord(raw);
   const expected = ["values", "exports", "discriminators", "immutable"];
   if (Object.keys(host).length !== expected.length || expected.some((key) => !Object.hasOwn(host, key))) argument();
   const valuesRaw = ownRecord(host["values"]);
+  const values: Record<string, readonly string[]> = Object.create(null) as Record<string, readonly string[]>;
   for (const key of Object.keys(valuesRaw)) {
-    if (!VALUE_NAMES.has(key) || !assertUniqueNames(valuesRaw[key])) argument();
+    const names = valuesRaw[key];
+    if (!VALUE_NAMES.has(key) || !assertUniqueNames(names)) argument();
+    values[key] = Object.freeze([...names]);
   }
-  for (const key of ["exports", "discriminators", "immutable"] as const) if (!assertUniqueNames(host[key])) argument();
-  return {
-    values: valuesRaw as Readonly<Record<string, readonly string[]>>,
-    exports: host["exports"] as readonly string[],
-    discriminators: host["discriminators"] as readonly string[],
-    immutable: host["immutable"] as readonly string[],
-  };
+  const exports = host["exports"];
+  const discriminators = host["discriminators"];
+  const immutable = host["immutable"];
+  if (!assertUniqueNames(exports) || !assertUniqueNames(discriminators) || !assertUniqueNames(immutable)) argument();
+  return Object.freeze({
+    values: Object.freeze(values),
+    exports: Object.freeze([...exports]),
+    discriminators: Object.freeze([...discriminators]),
+    immutable: Object.freeze([...immutable]),
+  });
 }
 
 function corpusViews(raw: V2BindingCorpus): { table: TypeTable; ops: Map<string, OpSig> } {
@@ -393,8 +412,8 @@ function corpusViews(raw: V2BindingCorpus): { table: TypeTable; ops: Map<string,
 }
 
 /** Internal kit preflight: malformed corpus/host data is a harness failure before byte outcomes. */
-export function prepareV2BindingContext(rawCorpus: V2BindingCorpus, rawHost: V2BindingHost): void {
-  readHost(snapshotContext(rawHost) as V2BindingHost);
+export function prepareV2BindingContext(rawCorpus: V2BindingCorpus, rawHost: unknown): void {
+  readV2BindingHost(rawHost);
   corpusViews(snapshotContext(rawCorpus) as V2BindingCorpus);
 }
 function directValueName(ty: Ty): string | undefined {
@@ -653,11 +672,11 @@ function isImmutableResult(
 }
 
 /** Validate the whole binding against its corpus declarations and closed host lists. */
-export function validateV2Binding(parsed: ParsedV2Binding, rawCorpus: V2BindingCorpus, rawHost: V2BindingHost): NormalizedV2Binding {
+export function validateV2Binding(parsed: ParsedV2Binding, rawCorpus: V2BindingCorpus, rawHost: unknown): NormalizedV2Binding {
   if (typeof parsed !== "object" || parsed === null || !parsedStates.has(parsed as object)) argument();
   const state = parsedStates.get(parsed as object);
   if (state === undefined) argument();
-  const host = readHost(snapshotContext(rawHost) as V2BindingHost);
+  const host = readV2BindingHost(rawHost);
   const { table, ops } = corpusViews(snapshotContext(rawCorpus) as V2BindingCorpus);
   const required = ["lane", "package", "module", "import", "source", "seed", "depth", "levels"];
   if (required.some((key) => !state.single.has(key))) invalid("missing-directive");

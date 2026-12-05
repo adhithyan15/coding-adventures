@@ -1,7 +1,9 @@
+# build-tool: deps=typescript/test-bootstrap
 npm ci --prefix ../test-bootstrap --silent
 npm run build --prefix ../test-bootstrap
-cd ../pixel-container && npm ci --quiet
-cd ../paint-instructions && npm ci --quiet
-cd ../barcode-2d && npm ci --quiet
-npm ci --quiet
-npx vitest run --coverage
+npm ci --prefix ../pixel-container --silent
+npm ci --prefix ../paint-instructions --silent
+npm ci --prefix ../barcode-2d --silent
+npm ci --silent
+npm run build
+npm test
