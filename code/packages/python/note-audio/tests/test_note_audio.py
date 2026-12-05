@@ -184,7 +184,7 @@ def test_to_wav_bytes_round_trip() -> None:
 def test_write_wav_writes_the_same_bytes() -> None:
     pcm_buffer = PCMBuffer((0,), PCMFormat(sample_rate_hz=8.0))
     with tempfile.TemporaryDirectory() as tmpdir:
-        output_path = Path(tmpdir) / "tone.wav"
+        output_path = Path(tmpdir).resolve(strict=True) / "tone.wav"
 
         returned_path = write_wav(output_path, pcm_buffer)
 
