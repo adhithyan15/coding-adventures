@@ -16,7 +16,7 @@
  *  - encode_and_layout returns a valid PaintScene
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 
 import {
   encode,

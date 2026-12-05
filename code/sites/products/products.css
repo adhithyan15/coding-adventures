@@ -1,0 +1,187 @@
+/* products.css — layout and theme for the products site.
+ *
+ * Colours are tokens on :root. Light text/background pairs are at least
+ * 7:1; the dark scheme is selected with prefers-color-scheme. Focus is
+ * always visible. Nothing animates, so prefers-reduced-motion only has to
+ * keep smooth scrolling off. The layout is one column up to 40rem, so it
+ * holds at a 360px viewport with no horizontal page scroll.
+ */
+:root {
+  --bg: #fbfaf6; --fg: #15231f; --muted: #3f4f49; --card: #ffffff; --line: #c9d1cc;
+  --accent: #a82c10; --link: #0b5a8f; --focus: #0b5a8f;
+  --live: #0b5a2b; --ready: #0b5a8f; --proto: #7a4a00; --research: #5a2a8a; --spec: #4a4a4a;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #101816; --fg: #eef3f0; --muted: #b8c6bf; --card: #18221f; --line: #34443e;
+    --accent: #ff9b80; --link: #8cc8f5; --focus: #8cc8f5;
+    --live: #7fdc9f; --ready: #8cc8f5; --proto: #f0c070; --research: #d2aef5; --spec: #c8c8c8;
+  }
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body { margin: 0; background: var(--bg); color: var(--fg);
+  font: 1rem/1.6 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+.shell { max-width: 62rem; margin: 0 auto; padding: 0 1rem; }
+a { color: var(--link); text-underline-offset: 0.15em; }
+a:focus-visible, pre:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 2px; }
+.skip-link { position: absolute; left: -999px; top: 0; background: var(--card); color: var(--fg); padding: 0.5rem 1rem; z-index: 10; }
+.skip-link:focus { left: 0.5rem; top: 0.5rem; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.site-header { border-bottom: 1px solid var(--line); }
+.site-header .shell { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; align-items: center; justify-content: space-between; padding-top: 0.75rem; padding-bottom: 0.75rem; }
+.brand { font-weight: 800; color: var(--fg); text-decoration: none; }
+nav a { margin-right: 1rem; }
+h1 { font: 800 clamp(2rem, 7vw, 3.25rem)/1.1 Georgia, "Iowan Old Style", serif; margin: 0.25rem 0 0.75rem; overflow-wrap: anywhere; }
+h2 { font-size: 1.5rem; line-height: 1.25; margin: 0 0 0.75rem; }
+h3 { font-size: 1.125rem; margin: 0 0 0.35rem; }
+section { padding: 1.5rem 0; border-top: 1px solid var(--line); }
+.hero, .page-head { padding: 2rem 0 1.5rem; }
+.crumb, .asof, .recorded, .empty { color: var(--muted); }
+.lede { font-size: 1.2rem; max-width: 46rem; color: var(--muted); }
+.badges { list-style: none; display: flex; flex-wrap: wrap; gap: 0.5rem; padding: 0; margin: 1rem 0 0; }
+.badge { border: 2px solid currentColor; border-radius: 999px; padding: 0.1rem 0.7rem; font-size: 0.875rem; font-weight: 700; }
+.evidence-badge { color: var(--muted); }
+.status-live { color: var(--live); } .status-ready { color: var(--ready); }
+.status-prototype { color: var(--proto); } .status-research { color: var(--research); } .status-spec { color: var(--spec); }
+.cards { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr)); gap: 1rem; padding: 0; margin: 0; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 1rem; }
+.card p { margin: 0.25rem 0; }
+.two-col { display: grid; gap: 1.5rem; }
+@media (min-width: 40rem) { .two-col { grid-template-columns: 1fr 1fr; } }
+.button { display: inline-block; background: var(--link); color: var(--bg); padding: 0.6rem 1.1rem; border-radius: 6px; font-weight: 700; text-decoration: none; }
+pre { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 0.75rem; overflow-x: auto; margin: 0; }
+code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 0.9em; overflow-wrap: anywhere; }
+pre code { overflow-wrap: normal; }
+.command { margin: 1rem 0; }
+figcaption { margin-top: 0.5rem; }
+.evidence, .paths { padding-left: 1.25rem; }
+.evidence li, .timeline li { margin-bottom: 0.5rem; }
+.evidence .badge { display: inline-block; }
+.site-footer { border-top: 1px solid var(--line); margin-top: 2rem; padding: 1.5rem 0; color: var(--muted); }
+.muted { color: var(--muted); }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: 0.35rem 0.6rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+td code { overflow-wrap: anywhere; word-break: break-all; }
+
+/* Prose pages (/factory/, /factory/lessons/, /factory/playbook/, /about/) */
+.toc { margin-top: 1rem; }
+.toc ol { display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; padding-left: 1.25rem; margin: 0; }
+.callout { border-left: 4px solid var(--accent); background: var(--card); padding: 0.75rem 1rem; border-radius: 0 6px 6px 0; }
+section p, section li { max-width: 50rem; }
+.table-wrap { overflow-x: auto; margin: 1rem 0; }
+.table-wrap:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+caption { text-align: left; color: var(--muted); padding-bottom: 0.5rem; }
+th[scope="row"] { font-weight: 600; }
+.flow { margin: 1rem 0; }
+.flow figcaption { color: var(--muted); margin: 0 0 0.5rem; }
+.steps { list-style: none; counter-reset: step; display: grid; gap: 0.75rem; padding: 0; margin: 0; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); }
+.steps li { counter-increment: step; position: relative; background: var(--card); border: 2px solid var(--line); border-radius: 8px; padding: 0.75rem; display: flex; flex-direction: column; gap: 0.35rem; max-width: none; }
+.steps li::before { content: counter(step); font-weight: 800; color: var(--accent); }
+.steps li + li::after { content: "\2192"; position: absolute; left: -0.95rem; top: 50%; color: var(--muted); font-weight: 800; }
+@media (max-width: 40rem) { .steps li + li::after { content: "\2193"; left: 50%; top: -1.05rem; } }
+.chart { margin: 1.5rem 0; }
+.chart svg { width: 100%; height: auto; max-width: 40rem; display: block; }
+.chart .grid { stroke: var(--line); stroke-width: 1; }
+.chart .tick, .chart .label { fill: var(--muted); font: 12px ui-sans-serif, system-ui, sans-serif; }
+.chart .label { fill: var(--fg); font-weight: 700; }
+.chart .line { stroke-width: 3; }
+.chart .s1 { stroke: var(--link); fill: var(--link); }
+.chart .s2 { stroke: var(--accent); fill: var(--accent); }
+.chart .line.s2 { stroke-dasharray: 8 5; }
+.chart .line { fill: none; }
+.chart .bar.s1 { fill: var(--link); } .chart .bar.s2 { fill: var(--accent); }
+.legend { list-style: none; display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; padding: 0; margin: 0.5rem 0; }
+.legend li { display: flex; align-items: center; gap: 0.5rem; max-width: none; }
+.chart svg.swatch { width: 28px; height: 12px; max-width: none; flex: none; }
+.legend .swatch .line { stroke-width: 3; }
+.data summary { cursor: pointer; font-weight: 600; padding: 0.25rem 0; }
+.data summary:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.lessons { padding-left: 0; list-style: none; counter-reset: lesson; }
+.lesson { counter-increment: lesson; border-top: 1px solid var(--line); padding: 0.75rem 0 0.75rem 2.5rem; position: relative; }
+.lesson::before { content: counter(lesson); position: absolute; left: 0; font-weight: 800; color: var(--accent); }
+.lesson h3 { margin: 0 0 0.25rem; overflow-wrap: anywhere; }
+.lesson p { margin: 0.25rem 0; }
+.lesson .meta .badge { display: inline-block; margin-right: 0.5rem; }
+.stats { display: flex; flex-wrap: wrap; gap: 0.75rem; list-style: none; padding: 0; margin: 1rem 0; }
+.stats li { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 0.6rem 1rem; max-width: none; }
+.stats strong { display: block; font-size: 1.6rem; line-height: 1.1; }
+.recent { list-style: none; padding: 0; }
+.recent li { border-top: 1px solid var(--line); padding: 0.6rem 0; max-width: none; }
+.recent .meta { color: var(--muted); margin: 0.15rem 0; }
+.activity-group h3 { margin-top: 1rem; }
+/* Long generated lists (hundreds of lessons) are laid out lazily so the page
+ * stays fast; browsers that do not support this simply lay everything out. */
+.recent > li, .lessons > li { content-visibility: auto; contain-intrinsic-size: auto 6.5rem; }
+/* The wayback collection page: cards reuse .cards/.card; these are the extras. */
+.wayback .card h3, .wayback .card h4 { font-size: 1.125rem; margin: 0 0 0.25rem; overflow-wrap: anywhere; }
+.wayback .card .meta { color: var(--muted); margin: 0.5rem 0; }
+.wayback .card .meta .badge { display: inline-block; margin-right: 0.5rem; }
+.wayback .links { margin: 0.5rem 0 0; overflow-wrap: anywhere; }
+.wayback .links a { display: inline-block; padding: 0.2rem 0; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 0.9em; }
+.wayback .sources a { display: block; }
+.wayback .sources { margin-top: 0.5rem; }
+.wayback .sources summary { cursor: pointer; font-weight: 600; }
+.wayback .sources summary:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.wayback .cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); }
+.wayback .card { content-visibility: auto; contain-intrinsic-size: auto 14rem; min-width: 0; }
+.wayback h3 + .cards { margin-top: 0.5rem; }
+.names { margin: 0 0 1rem; color: var(--muted); }
+.wayback-link { margin: 0 0 1.5rem; }
+/* Documentation sites (PF-021): sidebar, page, "On this page", pager, code and tables.
+ * One column up to 56rem (the sidebar sits above the page), two columns beyond. */
+.docs { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; padding-top: 1rem; }
+@media (min-width: 56rem) {
+  .docs { grid-template-columns: 15rem minmax(0, 1fr); gap: 2rem; }
+  .docs-nav { position: sticky; top: 1rem; align-self: start; max-height: calc(100vh - 2rem); overflow-y: auto; }
+}
+.docs-nav { border: 1px solid var(--line); border-radius: 8px; background: var(--card); padding: 0.75rem 1rem; }
+.docs-nav-title { margin: 0 0 0.5rem; font-weight: 800; }
+.docs-nav ol { list-style: none; margin: 0; padding: 0; }
+.docs-nav li a, .doc-toc li a, .plain li a { display: inline-block; padding: 0.2rem 0; }
+.docs-nav a[aria-current="page"] { color: var(--fg); font-weight: 800; text-decoration: none; border-left: 4px solid var(--accent); padding-left: 0.5rem; margin-left: -0.75rem; }
+.doc { min-width: 0; padding-bottom: 2rem; }
+.doc h1 { margin-top: 0; }
+.doc-body h2 { margin-top: 2rem; padding-top: 0.5rem; border-top: 1px solid var(--line); }
+.doc-body h3 { margin-top: 1.5rem; font-size: 1.2rem; }
+.doc-body h4, .doc-body h5, .doc-body h6 { margin: 1.25rem 0 0.35rem; }
+.doc-body p, .doc-body li { max-width: 46rem; overflow-wrap: anywhere; }
+.anchor { margin-left: 0.4rem; font-weight: 400; text-decoration: none; color: var(--muted); display: inline-block; min-width: 1.5rem; min-height: 1.5rem; text-align: center; }
+.doc-toc { border: 1px solid var(--line); border-radius: 8px; padding: 0.5rem 1rem; margin: 1rem 0; background: var(--card); }
+.doc-toc-title { margin: 0; font-weight: 800; }
+.doc-toc ol { list-style: none; margin: 0.25rem 0 0; padding: 0; }
+.doc-toc .toc-3 { padding-left: 1.25rem; }
+.code { margin: 1rem 0; border: 1px solid var(--line); border-radius: 6px; background: var(--card); }
+.code figcaption { margin: 0; padding: 0.15rem 0.75rem; border-bottom: 1px solid var(--line); color: var(--muted); font: 700 0.75rem/1.6 ui-monospace, "SF Mono", Menlo, Consolas, monospace; text-transform: uppercase; letter-spacing: 0.06em; }
+.code pre { border: 0; border-radius: 0 0 6px 6px; }
+.table-scroll { overflow-x: auto; margin: 1rem 0; }
+.table-scroll:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+table { border-collapse: collapse; width: 100%; font-size: 0.95rem; }
+th, td { border: 1px solid var(--line); padding: 0.4rem 0.6rem; text-align: left; vertical-align: top; }
+thead th { background: var(--card); }
+.doc-body blockquote { margin: 1rem 0; padding: 0.25rem 1rem; border-left: 4px solid var(--line); color: var(--muted); }
+.doc-source { margin-top: 1.5rem; padding-top: 0.75rem; border-top: 1px dashed var(--line); color: var(--muted); font-size: 0.9rem; }
+.pager { display: grid; gap: 0.75rem; margin-top: 2rem; }
+@media (min-width: 40rem) { .pager { grid-template-columns: 1fr 1fr; } .pager .next { text-align: right; grid-column: 2; } }
+.pager a { display: block; border: 1px solid var(--line); border-radius: 8px; padding: 0.75rem 1rem; background: var(--card); text-decoration: none; font-weight: 700; }
+.pager .muted { display: block; font-weight: 400; font-size: 0.85rem; }
+.doc-index { list-style: none; padding: 0; margin: 1.5rem 0; display: grid; gap: 1rem; }
+.doc-index li { border: 1px solid var(--line); border-radius: 8px; padding: 0.75rem 1rem; background: var(--card); }
+.doc-index h2 { font-size: 1.2rem; margin: 0 0 0.25rem; }
+.doc-index p { margin: 0.25rem 0; }
+.plain { list-style: none; padding: 0; }
+.spec-list summary { cursor: pointer; font-weight: 700; padding: 0.4rem 0; }
+.specs { overflow-wrap: anywhere; line-height: 2; }
+.specs a { margin-right: 0.5rem; }
+/* Package pages (PF-020b): check states, short link lists and the letter lists.
+ * State is always spelled out in the cell; the colour only reinforces it. */
+td.ok { color: var(--live); font-weight: 700; } td.no { color: var(--accent); font-weight: 700; } td.nc { color: var(--muted); }
+.pkgs { list-style: none; display: flex; flex-wrap: wrap; gap: 0.15rem 1rem; padding: 0; margin: 0.5rem 0; }
+.pkgs li { max-width: none; }
+.names-list { list-style: none; padding: 0; columns: 16rem; column-gap: 1.5rem; }
+.names-list li { break-inside: avoid; padding: 0.15rem 0; max-width: none; overflow-wrap: anywhere; }
+.readme h3, .readme h4, .readme h5 { margin: 1rem 0 0.35rem; }
+.readme p, .readme li { overflow-wrap: anywhere; }
+section h4 { margin: 1rem 0 0.35rem; }
+abbr[title] { text-decoration: underline dotted; text-underline-offset: 0.2em; }

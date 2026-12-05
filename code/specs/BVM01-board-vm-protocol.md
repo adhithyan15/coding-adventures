@@ -115,6 +115,13 @@ Version is a single byte for v1:
 Future incompatible revisions use a new version byte. Hosts must fail the
 handshake if the board reports no mutually supported version.
 
+The host's `HELLO` advertises its offered version interval. A high-level host
+client accepts `HELLO_ACK.selected_version` only if that value is both inside
+the outstanding offer and implemented by that client. The v1 Rust client
+currently offers `[1, 1]` and implements only version `1`, so `1` is the only
+accepted selection. Structural payload decoding may preserve any `u8` version
+value; semantic negotiation validation belongs to the high-level handshake.
+
 ### Flags
 
 ```
@@ -196,6 +203,13 @@ decode response frames and opaque message tags for host-side use.
 Message types `0x80..0xFF` are board-vendor extensions. A portable host SDK
 must not require them for core behavior.
 
+`RESET_VM` has an empty request payload and a nonzero request id. A board must
+reject a response-flagged frame as a request so an echoed acknowledgement
+cannot reset the VM. A successful reset replies with an empty `RESET_VM`
+response carrying the request id; a cleanup failure replies with `ERROR` and
+the same request id, with `bytecode_offset` set to `0xFFFFFFFF`. The response
+is sent only after the runtime has released all resources it can close.
+
 ## Payloads
 
 ### `Hello`
@@ -207,7 +221,12 @@ host_name: string
 host_nonce: u32
 ```
 
-The board replies with the selected version and echoes the nonce.
+The board replies with the selected version and echoes the nonce. A high-level
+host client accepts the reply only when `HelloAck.host_nonce` exactly equals
+the nonce from its outstanding `HELLO`. A mismatch is a typed client error and
+the handshake does not succeed. The nonce correlates this reply with the host
+request; it is not authentication, proof of board identity, or replay
+protection. `board_nonce` remains an opaque value to the host in v1.
 
 ### `HelloAck`
 
@@ -329,12 +348,17 @@ return_count: uleb128
 returns: Value[return_count]
 ```
 
-The declared return count is untrusted. Before allocating return-value storage,
-a host client checks that the count is representable as a host index and no
-greater than the remaining encoded report bytes, since each `Value` consumes at
-least its one-byte tag. A count that cannot fit in the payload or a fallible
-reservation failure returns a typed client error; the count alone must never
-cause an unbounded allocation.
+The declared return count is untrusted. Before reserving storage for decoded
+values, a decoder MUST establish that the count is representable as a host
+index and no larger than the number of encoded bytes remaining, since each
+`Value` consumes at least its one-byte tag. The count alone MUST NOT drive an
+unbounded allocation. A host client reports an impossible count or fallible
+reservation failure through its typed client error; the Rust language-core
+decoder reports an impossible count as a malformed response through the
+existing `RuntimeError` category. In either case, the per-value decoder still
+validates each complete encoding and the report decoder still rejects trailing
+payload bytes. This constraint applies even when a transport or frame-size
+limit is also enforced.
 
 Status:
 
@@ -440,6 +464,22 @@ If the board is running a background program, it must still accept `STOP`,
 - Unknown message and unknown enum tests.
 - Cross-language conformance: every SDK encodes the same payload to identical
   bytes before COBS and CRC.
+- Structural `HELLO_ACK` decoding accepts every possible `selected_version`
+  byte (`0..=255`); the high-level Rust `BoardVmClient::hello` API accepts only
+  the offered, implemented v1 value (`1`). Drive all 256 values through that
+  public client API using a validly framed response with the requested nonce.
+- For nonce validation through `BoardVmClient::hello`, prove matching boundary
+  values `0`, `1`, and `u32::MAX` succeed; prove boundary mismatches
+  `(host=0, ack=1)`, `(host=1, ack=0)`, and
+  `(host=u32::MAX, ack=u32::MAX ^ 1)` fail. Keep these boundary cases separate
+  from a named test that rejects every one-bit flip of a fixed nontrivial
+  32-bit nonce (all 32 bit positions), so the nonce guard mutant must fail on a
+  one-bit case rather than a boundary case.
+- Run real public-API guard mutants in an isolated source/build copy: bypassing
+  selected-version validation must fail the 256-value version matrix, and
+  bypassing nonce validation must fail the single-bit mismatch matrix. The
+  named assertion must be the relevant typed client error, not a generic
+  transport or compile failure.
 
 ## Future Extensions
 

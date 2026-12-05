@@ -1052,6 +1052,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "board-vm-browser"
+version = "0.1.0"
+dependencies = [
+ "board-vm-ir",
+ "board-vm-client",
+ "board-vm-host",
+ "board-vm-loopback",
+ "board-vm-protocol",
+ "board-vm-runtime",
+]
+
+[[package]]
 name = "board-vm-cli"
 version = "0.1.0"
 dependencies = [
@@ -4733,6 +4745,9 @@ dependencies = [
 [[package]]
 name = "coding_adventures_ca_capability_analyzer"
 version = "0.3.2"
+dependencies = [
+ "capability-cage",
+]
 
 [[package]]
 name = "coding_adventures_canonical_cbor"
@@ -6122,6 +6137,10 @@ name = "daw-envelope-lfo"
 version = "0.1.0"
 
 [[package]]
+name = "daw-eq-dynamics"
+version = "0.1.0"
+
+[[package]]
 name = "daw-mixer"
 version = "0.1.0"
 
@@ -7488,6 +7507,10 @@ dependencies = [
 [[package]]
 name = "graph"
 version = "0.1.0"
+dependencies = [
+ "cdcl-sat",
+ "coding_adventures_test_bootstrap",
+]
 
 [[package]]
 name = "half"
@@ -8468,6 +8491,10 @@ dependencies = [
 
 [[package]]
 name = "indian-percussion"
+version = "0.1.0"
+
+[[package]]
+name = "indian-plucked-drone"
 version = "0.1.0"
 
 [[package]]
@@ -14644,6 +14671,10 @@ dependencies = [
  "quote",
  "syn 3.0.10",
 ]
+
+[[package]]
+name = "synth-fm-wavetable"
+version = "0.1.0"
 
 [[package]]
 name = "synth-physical-granular"

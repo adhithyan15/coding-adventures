@@ -1,5 +1,15 @@
 # Changelog — @coding-adventures/paint-vm
 
+## Unreleased
+
+### Changed
+
+- Migrated test runner from Vitest (`vitest`, `@vitest/coverage-v8`) to
+  `@coding-adventures/test-bootstrap` and Node's native test runner
+  (`node --test --experimental-transform-types` with
+  `--experimental-test-coverage --test-coverage-lines=90`).
+- Added `BUILD_windows` aligned with `BUILD`.
+
 ## 0.1.0 — 2026-04-03
 
 Initial release implementing the P2D01 PaintVM dispatch-table VM spec.

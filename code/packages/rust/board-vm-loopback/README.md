@@ -9,3 +9,7 @@ SDK conformance fixtures. It applies board request-envelope admission before
 dispatch: request IDs must be nonzero, response-direction flags and board-only
 message tags are refused, and rejected frames cause no state change or response
 frame.
+
+The endpoint implements `RESET_VM` and STOP using the runtime's fallible cleanup
+contract, so tests can observe error responses when a HAL resource cannot yet
+be released.

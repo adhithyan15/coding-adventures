@@ -109,7 +109,7 @@ enum RepositorySourceInputBoundaryProjection {
     private static let embeddedJSON = #"""
         {
           "schema_version": 1,
-          "language_source_input_registry_sha256": "63c460690782885e03c2d1c8cb4dd1b9b74e5d72bf6a8497bc2217a5dca8cac7",
+          "language_source_input_registry_sha256": "812b64a02199082e549b368d4e0ec8a30319d8dd56e16e83fa689f9c5f5c294d",
           "boundaries": [
             {
               "id": "dart-hash-map-v1-corpus-input",
@@ -198,7 +198,6 @@ enum RepositorySourceInputBoundaryProjection {
                   "code/packages/python/ca-capability-analyzer",
                   "code/packages/python/clock",
                   "code/packages/python/clr-simulator",
-                  "code/packages/python/cpu-simulator",
                   "code/packages/python/daw-envelope-lfo",
                   "code/packages/python/daw-eq-dynamics",
                   "code/packages/python/daw-mixer",
@@ -215,6 +214,10 @@ enum RepositorySourceInputBoundaryProjection {
                   "code/packages/python/fp-arithmetic",
                   "code/packages/python/gpu-core",
                   "code/packages/python/grammar-tools",
+                  "code/packages/python/indian-music-theory",
+                  "code/packages/python/indian-percussion",
+                  "code/packages/python/indian-plucked-drone",
+                  "code/packages/python/indian-wind-bowed-reed",
                   "code/packages/python/intel4004-simulator",
                   "code/packages/python/intel8008-gatelevel",
                   "code/packages/python/intel8008-simulator",
@@ -229,9 +232,11 @@ enum RepositorySourceInputBoundaryProjection {
                   "code/packages/python/rom-bios",
                   "code/packages/python/simulator-protocol",
                   "code/packages/python/state-machine",
+                  "code/packages/python/synth-fm-wavetable",
+                  "code/packages/python/synth-physical-granular",
+                  "code/packages/python/synth-subtractive",
                   "code/packages/python/test-bootstrap",
                   "code/packages/python/tree-set-native",
-                  "code/packages/python/vendor-api-simulators",
                   "code/packages/python/virtual-machine",
                   "code/packages/python/wasm-simulator"
                 ],
@@ -1208,6 +1213,7 @@ enum RepositorySourceInputBoundaryProjection {
                   "code/packages/typescript/blas-library",
                   "code/packages/typescript/block-ram",
                   "code/packages/typescript/bloom-filter",
+                  "code/packages/typescript/board-vm-client",
                   "code/packages/typescript/bootloader",
                   "code/packages/typescript/brainfuck",
                   "code/packages/typescript/brainfuck-ir-compiler",
