@@ -17,6 +17,18 @@ import (
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/plan"
 )
 
+// canonicalBluetoothTempDir canonicalizes only this test-owned fixture root.
+// The production repository-input boundary intentionally rejects symlinked
+// path components; CI temp roots may be aliases on macOS and Windows.
+func canonicalBluetoothTempDir(t *testing.T) string {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatalf("canonicalize test temp root: %v", err)
+	}
+	return root
+}
+
 func TestBoardVMBluetoothControlInputsSelectAndHashExactConsumers(t *testing.T) {
 	allInputs := append(append([]string{}, boardVMBluetoothWriteControlRoutePaths...),
 		".cargo/config/child", "code/packages/rust/.cargo/config/child",
@@ -69,7 +81,7 @@ func TestBoardVMBluetoothControlInputsSelectAndHashExactConsumers(t *testing.T) 
 	if got := repositoryInputsByPackage()["rust/board-vm-bluetooth"]; got == nil || !reflect.DeepEqual(got.paths, boardVMBluetoothWriteControlRoutePaths) {
 		t.Fatalf("Bluetooth route export = %v, want %v", got, boardVMBluetoothWriteControlRoutePaths)
 	}
-	root := t.TempDir()
+	root := canonicalBluetoothTempDir(t)
 	packagePath := filepath.Join(root, "code", "packages", "rust", "board-vm-bluetooth")
 	if err := os.MkdirAll(packagePath, 0o755); err != nil {
 		t.Fatal(err)
@@ -173,7 +185,7 @@ func TestBoardVMBluetoothOptionalPathsSelectCommittedAddsChangesAndDeletes(t *te
 	if err != nil {
 		t.Skip("git executable is unavailable")
 	}
-	repo := t.TempDir()
+	repo := canonicalBluetoothTempDir(t)
 	runGit := func(args ...string) string {
 		t.Helper()
 		command := exec.Command(git, args...)
@@ -248,7 +260,7 @@ func TestBoardVMBluetoothOptionalChangesReachEmittedAndReloadedPlans(t *testing.
 	if err != nil {
 		t.Skip("git executable is unavailable")
 	}
-	root := t.TempDir()
+	root := canonicalBluetoothTempDir(t)
 	packageRoot := filepath.Join(root, "code", "packages", "rust", "board-vm-bluetooth")
 	if err := os.MkdirAll(packageRoot, 0o755); err != nil {
 		t.Fatal(err)
@@ -385,7 +397,7 @@ func TestBoardVMBluetoothOptionalChangesReachEmittedAndReloadedPlans(t *testing.
 }
 
 func TestBoardVMBluetoothInputsChangeActualPackageHash(t *testing.T) {
-	root := t.TempDir()
+	root := canonicalBluetoothTempDir(t)
 	packageRoot := filepath.Join(root, "code", "packages", "rust", "board-vm-bluetooth")
 	if err := os.MkdirAll(packageRoot, 0o755); err != nil {
 		t.Fatal(err)
@@ -424,7 +436,7 @@ func TestBoardVMBluetoothInputsChangeActualPackageHash(t *testing.T) {
 }
 
 func TestBoardVMBluetoothOptionalRefusalFilesChangeAndRestoreActualHash(t *testing.T) {
-	root := t.TempDir()
+	root := canonicalBluetoothTempDir(t)
 	ensureBoardVMBluetoothFixturePackage(t, root)
 	packageRoot := filepath.Join(root, "code", "packages", "rust", "board-vm-bluetooth")
 	pkg := discovery.Package{Name: "rust/board-vm-bluetooth", Language: "rust", Path: packageRoot}
@@ -473,7 +485,7 @@ func TestBoardVMBluetoothOptionalRefusalFilesChangeAndRestoreActualHash(t *testi
 func TestBoardVMBluetoothOptionalInputTypeAndSymlinkRefusals(t *testing.T) {
 	for _, kind := range []string{"directory", "symlink", "oversized"} {
 		t.Run(kind, func(t *testing.T) {
-			root := t.TempDir()
+			root := canonicalBluetoothTempDir(t)
 			ensureBoardVMBluetoothFixturePackage(t, root)
 			path := filepath.Join(root, filepath.FromSlash(boardVMBluetoothOptionalRefusalPaths[3]))
 			switch kind {
@@ -507,7 +519,7 @@ func TestBoardVMBluetoothOptionalInputTypeAndSymlinkRefusals(t *testing.T) {
 }
 
 func TestBoardVMBluetoothOptionalPathRequiresItsAncestors(t *testing.T) {
-	root := t.TempDir()
+	root := canonicalBluetoothTempDir(t)
 	if _, err := snapshotOneBoardVMBluetoothOptionalInput(root, ".cargo/config"); err == nil {
 		t.Fatal("missing optional-input ancestor was treated as an absent leaf")
 	}
@@ -530,11 +542,11 @@ func TestBoardVMBluetoothOptionalRootAndPathShapeRefusals(t *testing.T) {
 	}{
 		{name: "missing-root", root: func(t *testing.T) string {
 			t.Helper()
-			return filepath.Join(t.TempDir(), "missing")
+			return filepath.Join(canonicalBluetoothTempDir(t), "missing")
 		}},
 		{name: "file-root", root: func(t *testing.T) string {
 			t.Helper()
-			path := filepath.Join(t.TempDir(), "root-file")
+			path := filepath.Join(canonicalBluetoothTempDir(t), "root-file")
 			if err := os.WriteFile(path, []byte("not a directory"), 0o644); err != nil {
 				t.Fatal(err)
 			}
@@ -549,7 +561,7 @@ func TestBoardVMBluetoothOptionalRootAndPathShapeRefusals(t *testing.T) {
 		})
 	}
 
-	root := t.TempDir()
+	root := canonicalBluetoothTempDir(t)
 	for _, path := range []string{"", ".", "../outside", ".cargo/../../outside", filepath.Join(root, "absolute")} {
 		t.Run("path-"+strings.ReplaceAll(path, "/", "_"), func(t *testing.T) {
 			if _, err := snapshotOneBoardVMBluetoothOptionalInput(root, path); err == nil {
@@ -563,7 +575,7 @@ func TestBoardVMBluetoothOptionalSnapshotRejectsSymlinkedAncestor(t *testing.T) 
 	if runtime.GOOS == "windows" {
 		t.Skip("symlink creation may require elevated privileges on Windows")
 	}
-	root := t.TempDir()
+	root := canonicalBluetoothTempDir(t)
 	actual := filepath.Join(root, "actual")
 	if err := os.Mkdir(actual, 0o755); err != nil {
 		t.Fatal(err)
@@ -578,7 +590,7 @@ func TestBoardVMBluetoothOptionalSnapshotRejectsSymlinkedAncestor(t *testing.T) 
 }
 
 func TestBoardVMBluetoothOptionalMembershipChangeDuringHashRefuses(t *testing.T) {
-	root := t.TempDir()
+	root := canonicalBluetoothTempDir(t)
 	ensureBoardVMBluetoothFixturePackage(t, root)
 	packageRoot := filepath.Join(root, "code", "packages", "rust", "board-vm-bluetooth")
 	pkg := discovery.Package{Name: "rust/board-vm-bluetooth", Language: "rust", Path: packageRoot}
@@ -596,7 +608,7 @@ func TestBoardVMBluetoothOptionalMembershipChangeDuringHashRefuses(t *testing.T)
 }
 
 func TestBoardVMBluetoothOptionalModeChangeDuringHashRefuses(t *testing.T) {
-	root := t.TempDir()
+	root := canonicalBluetoothTempDir(t)
 	ensureBoardVMBluetoothFixturePackage(t, root)
 	packageRoot := filepath.Join(root, "code", "packages", "rust", "board-vm-bluetooth")
 	path := filepath.Join(root, filepath.FromSlash(boardVMBluetoothOptionalRefusalPaths[0]))
@@ -637,7 +649,7 @@ func TestBoardVMBluetoothRootReplacementAfterHashRefuses(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("directory symlink replacement is exercised on Unix")
 	}
-	root := t.TempDir()
+	root := canonicalBluetoothTempDir(t)
 	ensureBoardVMBluetoothFixturePackage(t, root)
 	packageRoot := filepath.Join(root, "code", "packages", "rust", "board-vm-bluetooth")
 	pkg := discovery.Package{Name: "rust/board-vm-bluetooth", Language: "rust", Path: packageRoot}
@@ -668,7 +680,7 @@ func TestBoardVMBluetoothRootReplacementAfterHashRefuses(t *testing.T) {
 }
 
 func TestBoardVMBluetoothHashErrorIsPropagated(t *testing.T) {
-	root := t.TempDir()
+	root := canonicalBluetoothTempDir(t)
 	ensureBoardVMBluetoothFixturePackage(t, root)
 	pkg := discovery.Package{
 		Name: "rust/board-vm-bluetooth", Language: "rust",
@@ -687,7 +699,7 @@ func TestBoardVMBluetoothOptionalHashUsesAdmittedBytesDuringSwapAndRestore(t *te
 	if runtime.GOOS == "windows" {
 		t.Skip("atomic same-path replacement behavior is exercised on Unix")
 	}
-	root := t.TempDir()
+	root := canonicalBluetoothTempDir(t)
 	ensureBoardVMBluetoothFixturePackage(t, root)
 	optionalPath := boardVMBluetoothOptionalRefusalPaths[0]
 	path := filepath.Join(root, filepath.FromSlash(optionalPath))

@@ -39,14 +39,14 @@ from board_vm_bluetooth_write_controls import (
 class CommandReceiptTests(unittest.TestCase):
     def test_failed_command_is_durably_recorded_before_error(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
-            receipt_root = Path(temp)
+            receipt_root = Path(temp).resolve()
             with (
                 mock.patch.object(gate, "_ACTIVE_RECEIPT_DIR", receipt_root),
                 mock.patch.object(gate, "_COMMAND_SEQUENCE", 0),
                 mock.patch.object(gate, "_run", return_value=(17, "raw stdout", "raw stderr", None, False)),
                 self.assertRaises(RuntimeError),
             ):
-                gate._checked_run(["cargo", "test"], Path(temp), 1)
+                gate._checked_run(["cargo", "test"], Path(temp).resolve(), 1)
             receipt = json.loads((receipt_root / "commands/001-cargo.json").read_text())
             self.assertEqual(receipt["returncode"], 17)
             self.assertEqual(receipt["stdout"], "raw stdout")
@@ -54,7 +54,7 @@ class CommandReceiptTests(unittest.TestCase):
 
     def test_failed_named_metadata_command_keeps_its_phase_label(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
-            receipt_root = Path(temp)
+            receipt_root = Path(temp).resolve()
             with (
                 mock.patch.object(gate, "_ACTIVE_RECEIPT_DIR", receipt_root),
                 mock.patch.object(gate, "_COMMAND_SEQUENCE", 0),
@@ -63,7 +63,7 @@ class CommandReceiptTests(unittest.TestCase):
             ):
                 gate._checked_run(
                     ["cargo", "metadata", "--offline"],
-                    Path(temp),
+                    Path(temp).resolve(),
                     gate.TIMEOUT_SECONDS,
                     label="metadata-offline",
                 )
@@ -81,7 +81,7 @@ class SelectedOfflineMetadataTests(unittest.TestCase):
 
     def test_one_cold_locked_offline_query_uses_selected_host_and_label(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
-            repo = Path(temp)
+            repo = Path(temp).resolve()
             rust_root = repo / "code/packages/rust"
             rust_root.mkdir(parents=True)
             checked_run = mock.Mock(return_value=self._cargo_result())
@@ -95,7 +95,7 @@ class SelectedOfflineMetadataTests(unittest.TestCase):
                     repo, rust_root, "aarch64-apple-darwin", b"locked bytes"
                 )
             argv = checked_run.call_args.args[0]
-            self.assertEqual(argv[0], "/pinned/cargo")
+            self.assertEqual(argv[0], str(Path("/pinned/cargo")))
             self.assertIn("--locked", argv)
             self.assertIn("--offline", argv)
             self.assertEqual(argv[argv.index("--filter-platform") + 1], "aarch64-apple-darwin")
@@ -105,21 +105,21 @@ class SelectedOfflineMetadataTests(unittest.TestCase):
 
     def test_build_uses_same_resolved_host_as_metadata_filter(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
+            root = Path(temp).resolve()
             rust_root = root / "code/packages/rust"
             with (
                 mock.patch.object(gate, "_CARGO_PATH", Path("/pin/bin/cargo")),
                 mock.patch.object(gate, "_RESOLVED_HOST", "aarch64-apple-darwin"),
             ):
                 argv = _cargo_command(root, root / "target", rust_root)
-            self.assertEqual(argv[0], "/pin/bin/cargo")
+            self.assertEqual(argv[0], str(Path("/pin/bin/cargo")))
             self.assertEqual(argv[argv.index("--target") + 1], "aarch64-apple-darwin")
             self.assertIn("--locked", argv)
             self.assertIn("--offline", argv)
 
     def test_members_and_lock_projection_retain_only_declared_local_identity(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
+            root = Path(temp).resolve()
             rust_root = root / "rust"
             rust_root.mkdir()
             package = rust_root / PACKAGE
@@ -166,9 +166,9 @@ class SelectedOfflineMetadataTests(unittest.TestCase):
         git = shutil.which("git")
         self.assertIsNotNone(git)
         with tempfile.TemporaryDirectory() as temp:
-            repo = Path(temp) / "repo"
+            repo = Path(temp).resolve() / "repo"
             repo.mkdir()
-            home = Path(temp) / "cargo-home"
+            home = Path(temp).resolve() / "cargo-home"
             home.mkdir()
             source_path = repo / "code/scripts/warrant_negctl.py"
             source_path.parent.mkdir(parents=True)
@@ -182,6 +182,12 @@ class SelectedOfflineMetadataTests(unittest.TestCase):
             subprocess.run([git, "config", "user.email", "test@example.invalid"], cwd=repo, check=True)
             subprocess.run([git, "config", "user.name", "Test"], cwd=repo, check=True)
             subprocess.run([git, "add", "code/scripts/warrant_negctl.py"], cwd=repo, check=True)
+            # Set the admitted Git mode explicitly: Windows may not preserve
+            # executable bits from chmod when core.filemode is disabled.
+            subprocess.run(
+                [git, "update-index", "--chmod=+x", "code/scripts/warrant_negctl.py"],
+                cwd=repo, check=True,
+            )
             subprocess.run([git, "commit", "-qm", "admit test supervisor"], cwd=repo, check=True)
             commit = subprocess.check_output([git, "rev-parse", "HEAD"], cwd=repo, text=True).strip()
             with (
@@ -197,7 +203,7 @@ class SelectedOfflineMetadataTests(unittest.TestCase):
 
     def test_materialized_source_rejects_missing_or_extra_tracked_members(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
+            root = Path(temp).resolve()
             rows = [{"path": "tracked.txt", "mode": "100644", "bytes": 4,
                      "sha256": gate._sha256(b"data"), "git_blob": "blob"}]
             with self.assertRaisesRegex(RuntimeError, "missing=.*tracked.txt"):
@@ -258,7 +264,7 @@ class SelectedOfflineMetadataTests(unittest.TestCase):
         git = shutil.which("git")
         self.assertIsNotNone(git)
         with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp) / "repo"
+            root = Path(temp).resolve() / "repo"
             root.mkdir()
             rust_root = root / "code/packages/rust"
             package = rust_root / PACKAGE
@@ -307,9 +313,9 @@ class SelectedOfflineMetadataTests(unittest.TestCase):
             (package / "Cargo.toml").write_text(
                 '[package]\nname="board-vm-bluetooth"\nversion="0.1.0"\n', encoding="utf-8"
             )
-            home = Path(temp) / "cargo-home"
+            home = Path(temp).resolve() / "cargo-home"
             home.mkdir()
-            destination = Path(temp) / "materialized"
+            destination = Path(temp).resolve() / "materialized"
             with (
                 mock.patch.object(gate, "_GIT_PATH", Path(git)),
                 mock.patch.object(gate, "_GIT_SHA256", gate._hash_file(Path(git).resolve())),
@@ -330,7 +336,7 @@ class SelectedOfflineMetadataTests(unittest.TestCase):
             projections = {}
             for name, mutant in (("canonical", False), ("baseline", False), ("mutant", True)):
                 info = gate._copy_closure(
-                    destination, Path(temp) / name, roots,
+                    destination, Path(temp).resolve() / name, roots,
                     destination / "code/packages/rust", lock_bytes, mutant,
                     rows, directories,
                 )
@@ -353,7 +359,7 @@ class SelectedOfflineMetadataTests(unittest.TestCase):
                 mock.patch.object(gate, "_git_tree_entry_at", side_effect=with_unsupported_toolchain),
                 self.assertRaisesRegex(RuntimeError, "outside the declared BLE build-input set"),
             ):
-                gate._git_source_inputs(root, commit, Path(temp) / "unsupported")
+                gate._git_source_inputs(root, commit, Path(temp).resolve() / "unsupported")
             (dependency / "Cargo.toml").write_text(
                 '[package]\nname="board-vm-client"\nversion="0.2.0"\n'
                 '[dependencies]\nserde="1"\n', encoding="utf-8"
@@ -384,13 +390,13 @@ class SelectedOfflineMetadataTests(unittest.TestCase):
                 mock.patch.object(gate, "_CARGO_HOME", home),
                 self.assertRaisesRegex(RuntimeError, "outside the declared BLE build-input set"),
             ):
-                gate._git_source_inputs(root, directory_commit, Path(temp) / "unsupported-tree")
+                gate._git_source_inputs(root, directory_commit, Path(temp).resolve() / "unsupported-tree")
 
 
 class HermeticEnvironmentTests(unittest.TestCase):
     def test_default_rustup_home_is_validated(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
-            home = Path(temp)
+            home = Path(temp).resolve()
             (home / ".rustup").mkdir()
             self.assertEqual(gate._resolve_rustup_home(None, home), (home / ".rustup").resolve())
             with self.assertRaisesRegex(RuntimeError, "Rustup home is missing"):
@@ -398,7 +404,7 @@ class HermeticEnvironmentTests(unittest.TestCase):
 
     def test_symlinked_repository_or_receipt_ancestor_is_refused(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
+            root = Path(temp).resolve()
             real = root / "real"
             real.mkdir()
             alias = root / "alias"
@@ -409,7 +415,7 @@ class HermeticEnvironmentTests(unittest.TestCase):
 
     def test_owned_receipt_path_filter_does_not_drop_similar_unowned_paths(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
+            root = Path(temp).resolve()
             owned = root / ".tools/receipts/controller/run-one"
             status = (
                 "?? .tools/receipts/controller/run-one/log.txt\0"
@@ -430,7 +436,7 @@ class HermeticEnvironmentTests(unittest.TestCase):
 
     def test_apple_toolchain_uses_trusted_system_xcrun_and_rejects_redirect(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
+            root = Path(temp).resolve()
             developer = root / "Developer"
             sdk = root / "SDK"
             clang = developer / "Toolchains/clang"
@@ -445,18 +451,34 @@ class HermeticEnvironmentTests(unittest.TestCase):
             ]
             real_is_file = Path.is_file
             def is_file(path: Path) -> bool:
-                return str(path) == "/usr/bin/xcrun" or real_is_file(path)
+                return path == Path("/usr/bin/xcrun") or real_is_file(path)
             with (
                 mock.patch.object(gate.sys, "platform", "darwin"),
                 mock.patch.dict(os.environ, {}, clear=True),
                 mock.patch.object(Path, "is_file", is_file),
                 mock.patch.object(gate.subprocess, "run", side_effect=results) as run,
+                mock.patch.object(gate, "_APPLE_ENV", {}),
+                mock.patch.object(gate, "_APPLE_LINKER", None),
             ):
                 receipt = gate._prepare_apple_toolchain()
-            self.assertEqual(receipt["xcrun"], "/usr/bin/xcrun")
-            self.assertEqual(run.call_args_list[1].args[0], ["/usr/bin/xcrun", "--sdk", "macosx", "--show-sdk-path"])
+                self.assertEqual(gate._APPLE_ENV["SDKROOT"], str(sdk.resolve()))
+            self.assertEqual(receipt["xcrun"], str(Path("/usr/bin/xcrun")))
+            self.assertEqual(run.call_args_list[1].args[0], [str(Path("/usr/bin/xcrun")), "--sdk", "macosx", "--show-sdk-path"])
             self.assertIn("--sdk", run.call_args_list[2].args[0])
-            self.assertEqual(gate._APPLE_ENV["SDKROOT"], str(sdk.resolve()))
+
+            redirected_sdk = root / "redirected-sdk"
+            redirected_sdk.mkdir()
+            with (
+                mock.patch.object(gate.sys, "platform", "darwin"),
+                mock.patch.dict(os.environ, {"SDKROOT": str(redirected_sdk)}, clear=True),
+                mock.patch.object(Path, "is_file", is_file),
+                mock.patch.object(gate.subprocess, "run", side_effect=results[:2]) as redirect_run,
+                mock.patch.object(gate, "_APPLE_ENV", {}),
+                mock.patch.object(gate, "_APPLE_LINKER", None),
+                self.assertRaisesRegex(RuntimeError, "SDKROOT differs from the installed macOS SDK"),
+            ):
+                gate._prepare_apple_toolchain()
+            self.assertEqual(redirect_run.call_count, 2)
 
     def test_metadata_only_main_prints_resolver_identity_not_native_target(self) -> None:
         output = io.StringIO()
@@ -478,7 +500,7 @@ class HermeticEnvironmentTests(unittest.TestCase):
 
     def test_child_environment_drops_ambient_flags_and_pins_ci_profile(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
+            root = Path(temp).resolve()
             with (
                 mock.patch.dict(os.environ, {
                     "RUSTFLAGS": "--cfg hostile", "CARGO_BUILD_TARGET": "foreign",
@@ -493,10 +515,10 @@ class HermeticEnvironmentTests(unittest.TestCase):
                 mock.patch.object(gate, "_RUSTUP_HOME", root / "rustup-home"),
             ):
                 env = gate._child_environment(
-                    ["/pin/bin/cargo", "test"], root,
+                    [str(Path("/pin/bin/cargo")), "test"], root,
                     target_dir=root / "target",
                 )
-            self.assertEqual(env["RUSTC"], "/pin/bin/rustc")
+            self.assertEqual(env["RUSTC"], str(Path("/pin/bin/rustc")))
             self.assertEqual(env["RUSTUP_HOME"], str(root / "rustup-home"))
             self.assertEqual(env["CARGO_PROFILE_DEV_DEBUG"], "line-tables-only")
             self.assertEqual(env["CARGO_NET_OFFLINE"], "true")
@@ -514,9 +536,9 @@ class HermeticEnvironmentTests(unittest.TestCase):
                     "GIT_CONFIG_VALUE_0": "https://bad/",
                 }, clear=True),
                 mock.patch.object(gate, "_GIT_PATH", Path("/pin/bin/git")),
-                mock.patch.object(gate, "_CARGO_HOME", Path(temp)),
+                mock.patch.object(gate, "_CARGO_HOME", Path(temp).resolve()),
             ):
-                env = gate._git_environment(Path(temp))
+                env = gate._git_environment(Path(temp).resolve())
             self.assertNotIn("GIT_DIR", env)
             self.assertNotIn("GIT_WORK_TREE", env)
             self.assertNotIn("GIT_CONFIG_COUNT", env)
@@ -524,7 +546,7 @@ class HermeticEnvironmentTests(unittest.TestCase):
 
     def test_cargo_config_inventory_rejects_unreviewed_ancestor_config(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
+            root = Path(temp).resolve()
             cwd = root / "work"
             cwd.mkdir()
             (root / ".cargo").mkdir()
@@ -534,7 +556,7 @@ class HermeticEnvironmentTests(unittest.TestCase):
 
     def test_cargo_config_inventory_requires_exact_cwd_config_and_rejects_home_config(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
+            root = Path(temp).resolve()
             cwd = root / "work"
             home = root / "cargo-home"
             (cwd / ".cargo").mkdir(parents=True)
@@ -569,7 +591,7 @@ class HermeticEnvironmentTests(unittest.TestCase):
 
     def test_cargo_config_refusal_is_durable_and_precedes_command_launch(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
+            root = Path(temp).resolve()
             cwd = root / "work"
             cwd.mkdir()
             (root / ".cargo").mkdir()
@@ -594,7 +616,7 @@ class HermeticEnvironmentTests(unittest.TestCase):
     def test_unapproved_cwd_or_home_config_refuses_before_any_cargo_launch(self) -> None:
         for location in ("cwd", "home"):
             with self.subTest(location=location), tempfile.TemporaryDirectory() as temp:
-                root = Path(temp)
+                root = Path(temp).resolve()
                 cwd = root / "source"
                 cwd.mkdir()
                 home = root / "cargo-home"
@@ -623,7 +645,7 @@ class HermeticEnvironmentTests(unittest.TestCase):
 class DeadlineControlTests(unittest.TestCase):
     def test_mutant_failure_keeps_distinct_baseline_receipt(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
+            root = Path(temp).resolve()
             source = root / "baseline/source"
             source.mkdir(parents=True)
             mutant_source = root / "mutant/source"
@@ -686,7 +708,7 @@ class DeadlineControlTests(unittest.TestCase):
 
     def test_owned_copies_allow_only_the_named_source_mutation(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp) / "checkout"
+            root = Path(temp).resolve() / "checkout"
             rust_root = root / "code/packages/rust"
             package_root = rust_root / PACKAGE
             source_file = root / MUTANT_REL
@@ -707,10 +729,10 @@ class DeadlineControlTests(unittest.TestCase):
             (rust_root / "Cargo.lock").write_bytes(lock)
             source_file.write_text("before\n" + _MUTANT_OLD + "\nafter\n", encoding="utf-8")
             baseline = _copy_closure(
-                root, Path(temp) / "baseline", [package_root], rust_root, lock, False
+                root, Path(temp).resolve() / "baseline", [package_root], rust_root, lock, False
             )
             mutant = _copy_closure(
-                root, Path(temp) / "mutant", [package_root], rust_root, lock, True
+                root, Path(temp).resolve() / "mutant", [package_root], rust_root, lock, True
             )
             _refresh_copy_manifest(baseline)
             _refresh_copy_manifest(mutant)
@@ -824,7 +846,7 @@ class DeadlineControlTests(unittest.TestCase):
 
     def test_artifact_must_be_unique_and_inside_owned_target(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
-            target = Path(temp) / "target"
+            target = Path(temp).resolve() / "target"
             executable = target / "aarch64-apple-darwin/debug/deps/macos_no_radio-test"
             executable.parent.mkdir(parents=True)
             executable.write_bytes(b"native executable stand-in")
@@ -834,7 +856,7 @@ class DeadlineControlTests(unittest.TestCase):
                 "kind": ["test"],
                 "crate_types": ["bin"],
                 "required-features": ["macos-no-radio-tests"],
-                "src_path": str(Path(temp) / "owned-copy/tests/macos_no_radio.rs"),
+                "src_path": str(Path(temp).resolve() / "owned-copy/tests/macos_no_radio.rs"),
             }
             event = {
                 "reason": "compiler-artifact",
@@ -852,7 +874,7 @@ class DeadlineControlTests(unittest.TestCase):
                 mock.patch.object(gate, "_RESOLVED_HOST", "aarch64-apple-darwin"),
             ):
                 _artifact_path(json.dumps(event) + "\n" + json.dumps(event), target, package_id, expected_target)
-            outside = dict(event, executable=str(Path(temp) / "outside"))
+            outside = dict(event, executable=str(Path(temp).resolve() / "outside"))
             with (
                 self.assertRaises(RuntimeError),
                 mock.patch.object(gate, "_RESOLVED_HOST", "aarch64-apple-darwin"),

@@ -3,3 +3,5 @@
   inputs, then adds optional files only when present after bounded no-follow
   checks; absent, empty, changed, removed, and directory transitions have
   distinct and restored cache behavior as appropriate.
+- Canonicalize test-owned scratch roots before passing them to the strict
+  repository-input boundary, preserving the real symlink refusal controls.

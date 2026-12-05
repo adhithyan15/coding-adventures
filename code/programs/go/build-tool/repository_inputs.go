@@ -148,6 +148,13 @@ var (
 		append([]string(nil), boardVMBluetoothWriteControlPaths...),
 		boardVMBluetoothOptionalRefusalPaths...,
 	)
+	javaBoardVMProtocolInputPaths = []string{
+		"code/specs/BVM12-java-board-vm-protocol-foundation.md",
+		"code/specs/BVM01-board-vm-protocol.md",
+		"code/specs/BVM09-board-vm-protocol-conformance-corpus.md",
+		boardVMProtocolVectorsPath,
+		boardVMProtocolReferencePath,
+	}
 	boardVMTypeScriptBaseConfigPath      = "code/packages/typescript/tsconfig.base.json"
 	boardVMTypeScriptInputControlsPath   = "code/scripts/board_vm_typescript_input_controls.py"
 	boardVMTypeScriptInputSupervisorPath = "code/scripts/warrant_negctl.py"
@@ -866,6 +873,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		inputs:  "the native macOS write-waiter mutation controller and shared bounded process supervisor",
 		matches: isBoardVMBluetoothWriteControlInput,
 		paths:   boardVMBluetoothWriteControlRoutePaths,
+	},
+	{
+		name:     "java/board-vm-protocol",
+		language: "java",
+		inputs:   "the Java BVM01 codec contract, shared v1 corpus, and independent Python reference",
+		matches:  isJavaBoardVMProtocolInput,
+		paths:    javaBoardVMProtocolInputPaths,
 	},
 	{
 		name: "typescript/board-vm-client", language: "typescript",
@@ -2937,6 +2951,15 @@ func isBoardVMBluetoothWriteControlInput(changed string) bool {
 	return false
 }
 
+func isJavaBoardVMProtocolInput(changed string) bool {
+	for _, path := range javaBoardVMProtocolInputPaths {
+		if changed == path {
+			return true
+		}
+	}
+	return false
+}
+
 func isBoardVMTypeScriptInputControl(changed string) bool {
 	return changed == boardVMTypeScriptBaseConfigPath || changed == boardVMTypeScriptInputControlsPath || changed == boardVMTypeScriptInputSupervisorPath
 }
@@ -3012,6 +3035,9 @@ func isGoRV32IBranchDepthInput(changed string) bool {
 func repositoryInputsForPackage(packageName string) []string {
 	if packageName == "rust/board-vm-bluetooth" {
 		return append([]string(nil), boardVMBluetoothWriteControlPaths...)
+	}
+	if packageName == "java/board-vm-protocol" {
+		return append([]string(nil), javaBoardVMProtocolInputPaths...)
 	}
 	if packageName == "go/programs/microbenchmark-experiments" {
 		return microbenchmarkExperimentPlanPaths
