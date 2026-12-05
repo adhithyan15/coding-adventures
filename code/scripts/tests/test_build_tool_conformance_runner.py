@@ -661,7 +661,7 @@ class CorpusTests(unittest.TestCase):
         )
         self.assertEqual(
             runner.repository_source_input_boundary_digest(boundary),
-            "e1b3b789733b5783cf97bc63a5abe4611d7700b0aa8f4da11b8f6c8fdbcf3738",
+            "8a7321ffbbb92ebbd401ddbac212f12fdd9d6b0ff2cdfb0b624e57bf78079c9e",
         )
         by_id = {entry["id"]: entry for entry in boundary["boundaries"]}
         dart_hash_map = by_id["dart-hash-map-v1-corpus-input"]
@@ -1534,9 +1534,12 @@ class CorpusTests(unittest.TestCase):
                 "landing.css",
             ],
             # The products site is data-driven: every tracked `data/*.product`
-            # file, its identity sidecar, and the stylesheet.
+            # file and its identity sidecar, every prose page under
+            # `data/pages/` (/factory/, /factory/lessons/, /factory/playbook/,
+            # /about/), the wayback collection (`data/wayback.collection`,
+            # /products/wayback/), and the stylesheet.
             "code/sites/products": sorted(
-                ["products.css"]
+                ["products.css", "data/wayback.collection"]
                 + [
                     path
                     for name in os.listdir(
@@ -1544,6 +1547,13 @@ class CorpusTests(unittest.TestCase):
                     )
                     if name.endswith(".product")
                     for path in (f"data/{name}", f"data/.{name}.id.json")
+                ]
+                + [
+                    f"data/pages/{name}"
+                    for name in os.listdir(
+                        runner.REPO_ROOT / "code/sites/products/data/pages"
+                    )
+                    if name.endswith(".page")
                 ]
             ),
         }
