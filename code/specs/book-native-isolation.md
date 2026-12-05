@@ -62,6 +62,13 @@ Do not impose an arbitrary page or artifact-size limit on course length.
   A child-only memory-limited sparse-artifact test verifies bounded host export
   memory. A real-driver PDF-stream fixture uses a test-owned regular stdin file
   to prove that private descriptor content cannot reach a production PDF.
+* The timeout regression must first prove its native descendant started. Gate
+  its output on a host-owned release token written only after timeout handling
+  returns, so a delayed host waiter cannot mistake pre-timeout output for a
+  surviving child. Include a live-child release control, delayed-host-wait
+  coverage, and a fault control that deliberately omits timeout cleanup and
+  must be detected. Keep startup and observation waits bounded; preserve the
+  production timeout, isolation flags, and refusal assertions.
 * Existing Bash guard/compatibility and real TeX policy suites still pass.
   Compile all 23 books and run the unchanged warning baseline locally before
   considering this issue ready for publication.
