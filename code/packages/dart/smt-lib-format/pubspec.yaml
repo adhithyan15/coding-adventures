@@ -1,0 +1,24 @@
+name: coding_adventures_smt_lib_format
+version: 0.1.0
+description: 'Strict SMT-LIB v2 reader/writer over the Constraint-VM IR.'
+repository: https://github.com/adhithyan15/coding-adventures/tree/main/code/packages/dart/smt-lib-format
+publish_to: none
+
+environment:
+  sdk: ^3.0.0
+
+dependencies:
+  # All mirror the reference's dependencies. Promote these lanes
+  # first, in this order: constraint-core, constraint-instructions.
+  coding_adventures_constraint_core:
+    path: ../constraint-core
+  coding_adventures_constraint_instructions:
+    path: ../constraint-instructions
+
+dev_dependencies:
+  test: ^1.24.0
+  coverage: ^1.6.0
+  coding_adventures_pbt:
+    path: ../pbt
+  coding_adventures_fuzz:
+    path: ../fuzz
