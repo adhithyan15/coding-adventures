@@ -35,7 +35,7 @@ String runSchedule(Uint8List input, int schedule) {
     i = end == i ? input.length : end;
     totalFed += chunk.length;
     f.feed(chunk);
-    out.write('s${f.bufferSize()}');
+    out.write('s${f.bufferSize}');
     // Hostile drain schedule.
     if ((schedule >> step) % 3 == 0) {
       for (final frame in f.frames()) {

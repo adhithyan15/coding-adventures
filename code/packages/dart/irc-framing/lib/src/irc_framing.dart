@@ -127,5 +127,5 @@ class Framer {
   }
 
   /// The number of bytes currently held in the internal buffer.
-  int bufferSize() => _buf.length;
+  int get bufferSize => _buf.length;
 }

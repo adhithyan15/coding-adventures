@@ -73,7 +73,7 @@ void main() {
         ..add(bytes('\r\n'));
       f.feed(data.toBytes());
       expect(f.frames(), isEmpty);
-      expect(f.bufferSize(), equals(0));
+      expect(f.bufferSize, equals(0));
     });
 
     test('reset mid-partial leaves no residue', () {
@@ -105,7 +105,7 @@ void main() {
       final f = Framer();
       f.feed(bytes('a\rb\r'));
       expect(f.frames(), isEmpty);
-      expect(f.bufferSize(), equals(4));
+      expect(f.bufferSize, equals(4));
       f.feed(bytes('c\n'));
       final frames = f.frames();
       expect(frames.length, equals(1));

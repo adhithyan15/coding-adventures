@@ -111,7 +111,7 @@ void main() {
             final reps = n.toInt() ~/ 100 + 1;
             for (var i = 0; i < reps; i++) {
               f.feed(chunk);
-              if (f.bufferSize() > 512) return false;
+              if (f.bufferSize > 512) return false;
             }
             return f.frames().isEmpty;
           },
@@ -129,13 +129,13 @@ void main() {
           (data) {
             final f = Framer();
             f.feed(data);
-            final beforeSize = f.bufferSize();
+            final beforeSize = f.bufferSize;
             f.feed(Uint8List(0));
-            if (f.bufferSize() != beforeSize) return false;
+            if (f.bufferSize != beforeSize) return false;
             f.frames();
-            final sizeAfterDrain = f.bufferSize();
+            final sizeAfterDrain = f.bufferSize;
             f.feed(Uint8List(0));
-            if (f.bufferSize() != sizeAfterDrain) return false;
+            if (f.bufferSize != sizeAfterDrain) return false;
             // Nothing new arrived, so the second drain is empty.
             return f.frames().isEmpty;
           },
@@ -154,14 +154,14 @@ void main() {
             final f = Framer();
             f.feed(data);
             f.reset();
-            if (f.bufferSize() != 0) return false;
+            if (f.bufferSize != 0) return false;
             if (f.frames().isNotEmpty) return false;
             // Behaves as fresh on the same suffix.
             final g = Framer();
             f.feed(data);
             g.feed(data);
             return framesEqual(f.frames(), g.frames()) &&
-                f.bufferSize() == g.bufferSize();
+                f.bufferSize == g.bufferSize;
           },
         ),
       );

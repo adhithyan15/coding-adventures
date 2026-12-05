@@ -43,13 +43,13 @@ void main() {
       final f = Framer();
       f.feed(bytes('NICK al'));
       expect(f.frames(), isEmpty);
-      expect(f.bufferSize(), equals(7));
+      expect(f.bufferSize, equals(7));
 
       f.feed(bytes('ice\r\n'));
       final frames = f.frames();
       expect(frames.length, equals(1));
       expect(frames[0], equals(bytes('NICK alice')));
-      expect(f.bufferSize(), equals(0));
+      expect(f.bufferSize, equals(0));
     });
 
     test('split across crlf boundary', () {
@@ -65,7 +65,7 @@ void main() {
     test('empty feed', () {
       final f = Framer();
       f.feed(Uint8List(0));
-      expect(f.bufferSize(), equals(0));
+      expect(f.bufferSize, equals(0));
       expect(f.frames(), isEmpty);
     });
 
@@ -109,13 +109,13 @@ void main() {
       final f = Framer();
       f.feed(bytes('partial data'));
       f.reset();
-      expect(f.bufferSize(), equals(0));
+      expect(f.bufferSize, equals(0));
       expect(f.frames(), isEmpty);
     });
 
     test('default produces empty framer', () {
       final f = Framer();
-      expect(f.bufferSize(), equals(0));
+      expect(f.bufferSize, equals(0));
     });
 
     test('three messages split across feeds', () {
@@ -142,7 +142,7 @@ void main() {
       var worst = 0;
       for (var i = 0; i < sixteenMib ~/ chunk.length; i++) {
         f.feed(chunk);
-        if (f.bufferSize() > worst) worst = f.bufferSize();
+        if (f.bufferSize > worst) worst = f.bufferSize;
       }
       expect(worst, lessThanOrEqualTo(512),
           reason: 'buffer grew to $worst bytes with no LF');
@@ -152,8 +152,8 @@ void main() {
     test('no lf in one feed is bounded', () {
       final f = Framer();
       f.feed(filled(65, sixteenMib));
-      expect(f.bufferSize(), lessThanOrEqualTo(512),
-          reason: 'buffer grew to ${f.bufferSize()}');
+      expect(f.bufferSize, lessThanOrEqualTo(512),
+          reason: 'buffer grew to ${f.bufferSize}');
       expect(f.frames(), isEmpty);
     });
 
@@ -167,7 +167,7 @@ void main() {
       final frames = f.frames();
       expect(frames.length, equals(1));
       expect(frames[0], equals(bytes('NICK alice')));
-      expect(f.bufferSize(), equals(0));
+      expect(f.bufferSize, equals(0));
     });
 
     test('pending line at limit is kept', () {
@@ -178,7 +178,7 @@ void main() {
         ..add(filled(65, 510))
         ..add([13]);
       f.feed(data.toBytes());
-      expect(f.bufferSize(), equals(511));
+      expect(f.bufferSize, equals(511));
       f.feed(bytes('\n'));
       final frames = f.frames();
       expect(frames.length, equals(1));
@@ -188,7 +188,7 @@ void main() {
     test('pending line over limit is dropped', () {
       final f = Framer();
       f.feed(filled(65, 512));
-      expect(f.bufferSize(), equals(0));
+      expect(f.bufferSize, equals(0));
       f.feed(bytes('\r\nPING x\r\n'));
       final frames = f.frames();
       expect(frames.length, equals(1));
@@ -204,7 +204,7 @@ void main() {
       final frames = f.frames();
       expect(frames.length, equals(1));
       expect(frames[0], equals(bytes('NICK a')));
-      expect(f.bufferSize(), equals(0));
+      expect(f.bufferSize, equals(0));
     });
 
     test('reset clears discard mode', () {
