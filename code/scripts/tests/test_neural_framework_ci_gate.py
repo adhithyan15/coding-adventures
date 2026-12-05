@@ -107,7 +107,7 @@ class NeuralFrameworkCIGateTests(unittest.TestCase):
         self.assertNotIn("  pull_request:", triggers)
         self.assertNotIn("  push:", triggers)
         for command in (
-            "python -m pytest",
+            "python tests/run_tests.py",
             "npm run build",
             "npm run test:coverage",
             "python code/scripts/validate_neural_framework_interchange.py",
