@@ -224,7 +224,6 @@ enum RepositorySourceInputBoundaryProjection {
                   "code/packages/python/jit-compiler",
                   "code/packages/python/jvm-simulator",
                   "code/packages/python/lexer",
-                  "code/packages/python/logic-gates",
                   "code/packages/python/music-analysis",
                   "code/packages/python/parallel-execution-engine",
                   "code/packages/python/parser",
