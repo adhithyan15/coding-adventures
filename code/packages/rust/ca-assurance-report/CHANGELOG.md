@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Lane-loader toolchain-version fixtures follow the manifest.** The digest and loader tests now read `toolchain.version` from the parsed manifest, mutate only that field, and assert that every unrelated field is preserved. The digest test covers the two observed manifest versions (`3.12.14` and `3.13.18`) plus a third synthetic version, while retaining the toolchain-name sensitivity check.
+
 - **D005a model-lemma report counts.** Serialize `cases`, `discarded`, and `admitted` with exact integer tokens and require each present, nonnegative field to be at most 2^53 when decoding. Model-lemma rows remain diagnostics and do not increase report strength.
 
 - **VOS-D168 exact JSON integer counts.** Retain numeric tokens when floating-point rounding or overflow would change their integer value, including exponent-cancelled counts whose `f64` view is non-finite. Preserve exact count tokens in both renderers, including lane `cases_by_label`, so typed report fields reject present fractional, underflowed, negative, or oversized counters instead of substituting zero; absent optional legacy counters still default to zero. Ordinary finite floating-point metrics retain their existing behavior. Regenerated the package effect certificate for the current report source.

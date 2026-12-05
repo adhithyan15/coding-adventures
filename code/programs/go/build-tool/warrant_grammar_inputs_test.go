@@ -36,9 +36,9 @@ func TestWarrantGrammarInputsSelectTheirConsumers(t *testing.T) {
 		{Name: "fsharp/test-bootstrap", Language: "fsharp"},
 		{Name: "ocaml/test-bootstrap", Language: "ocaml"},
 		{Name: "rust/ca-assurance-report", Language: "rust"},
+		{Name: "unknown/products", Language: "unknown"},
 		{Name: "rust/board-vm-protocol", Language: "rust"},
 		{Name: "rust/board-vm-ir", Language: "rust"},
-		{Name: "unknown/products", Language: "unknown"},
 		{Name: "typescript/board-vm-client", Language: "typescript"},
 	}
 	for _, input := range []string{
@@ -68,13 +68,18 @@ func TestWarrantGrammarInputsSelectTheirConsumers(t *testing.T) {
 		if input == "code/scripts/warrant_negctl.py" || input == "code/scripts/tests/test_warrant_negctl.py" {
 			want["rust/board-vm-protocol"] = true
 		}
+		if input == "code/specs/VER04-warrant-language.md" {
+			// This spec is also an explicit products renderer input; keep the
+			// expected consumer independent of the production path predicate.
+			want["unknown/products"] = true
+		}
 		if input == "code/scripts/warrant_negctl.py" {
 			// The CRC Warrant oracle also imports the shared process supervisor.
 			want["python/warrant-oracle"] = true
 			want["typescript/board-vm-client"] = true
 		}
-		if err != nil || !reflect.DeepEqual(got, withProductsConsumer(input, want)) {
-			t.Fatalf("%s: got %v, err %v", input, got, err)
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("%s: got %v, err %v; want %v", input, got, err, want)
 		}
 		withoutGrammar := make([]discovery.Package, 0, len(packages)-1)
 		for _, pkg := range packages {

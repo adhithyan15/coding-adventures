@@ -167,6 +167,59 @@ fn manifest_rel(package: &str) -> String {
     format!("code/packages/{package}/evidence/test-manifest.json")
 }
 
+/// Return the manifest's runner-selected toolchain version without assuming a
+/// particular Python release.
+fn toolchain_version(manifest: &JsonValue) -> &str {
+    manifest
+        .get("toolchain")
+        .and_then(|toolchain| toolchain.get("version"))
+        .and_then(JsonValue::as_str)
+        .expect("manifest has a string toolchain.version")
+}
+
+fn toolchain_version_mut(manifest: &mut JsonValue) -> &mut String {
+    match manifest {
+        JsonValue::Object(root) => match root.get_mut("toolchain") {
+            Some(JsonValue::Object(toolchain)) => match toolchain.get_mut("version") {
+                Some(JsonValue::String(version)) => version,
+                _ => panic!("manifest has a string toolchain.version"),
+            },
+            _ => panic!("manifest has a toolchain object"),
+        },
+        _ => panic!("manifest is an object"),
+    }
+}
+
+fn without_toolchain_version(manifest: &JsonValue) -> JsonValue {
+    let mut versionless = manifest.clone();
+    match &mut versionless {
+        JsonValue::Object(root) => match root.get_mut("toolchain") {
+            Some(JsonValue::Object(toolchain)) => {
+                assert!(toolchain.remove("version").is_some());
+            }
+            _ => panic!("manifest has a toolchain object"),
+        },
+        _ => panic!("manifest is an object"),
+    }
+    versionless
+}
+
+/// Mutate exactly the version field and prove that the serialized manifest's
+/// remaining structure is unchanged.
+fn replace_toolchain_version(text: &str, replacement: &str) -> String {
+    let mut manifest = JsonValue::parse(text).expect("manifest parses");
+    assert_ne!(toolchain_version(&manifest), replacement);
+    let unchanged_fields = without_toolchain_version(&manifest);
+    *toolchain_version_mut(&mut manifest) = replacement.to_owned();
+    assert_eq!(without_toolchain_version(&manifest), unchanged_fields);
+
+    let serialized = manifest.to_pretty_string(2);
+    let reparsed = JsonValue::parse(&serialized).expect("mutated manifest parses");
+    assert_eq!(toolchain_version(&reparsed), replacement);
+    assert_eq!(without_toolchain_version(&reparsed), unchanged_fields);
+    serialized
+}
+
 fn labels_rel(package: &str) -> String {
     format!("code/packages/{package}/evidence/domain-labels.json")
 }
@@ -415,14 +468,33 @@ fn the_labels_digest_reproduces_each_runner_written_value() {
 
 #[test]
 fn the_labels_digest_ignores_the_toolchain_version_but_not_its_name() {
-    let manifest = fs::read(real_root().join(manifest_rel("python/ct-compare"))).unwrap();
-    let text = String::from_utf8(manifest).unwrap();
-    let base = labels_manifest_digest(text.as_bytes()).unwrap();
-    let version = text.replacen("\"version\": \"3.13.18\"", "\"version\": \"0.0.1\"", 1);
-    assert_ne!(version, text);
-    assert_eq!(labels_manifest_digest(version.as_bytes()).unwrap(), base);
-    let name = text.replacen("\"name\": \"python\"", "\"name\": \"cpython\"", 1);
-    assert_ne!(name, text);
+    let source = fs::read(real_root().join(manifest_rel("python/ct-compare"))).unwrap();
+    let source = String::from_utf8(source).unwrap();
+
+    // Exercise both observed manifest versions and a third synthetic value.
+    // Each case must really change only toolchain.version.
+    for (source_version, replacement) in [
+        ("3.12.14", "0.0.1"),
+        ("3.13.18", "0.0.1"),
+        ("9.9.9", "0.0.1"),
+    ] {
+        let mut fixture = JsonValue::parse(&source).unwrap();
+        *toolchain_version_mut(&mut fixture) = source_version.to_owned();
+        let fixture = fixture.to_pretty_string(2);
+        let before = JsonValue::parse(&fixture).unwrap();
+        assert_eq!(toolchain_version(&before), source_version);
+        let unchanged_fields = without_toolchain_version(&before);
+        let changed = replace_toolchain_version(&fixture, replacement);
+        let after = JsonValue::parse(&changed).unwrap();
+        assert_eq!(toolchain_version(&after), replacement);
+        assert_eq!(without_toolchain_version(&after), unchanged_fields);
+        let digest = labels_manifest_digest(fixture.as_bytes()).unwrap();
+        assert_eq!(labels_manifest_digest(changed.as_bytes()).unwrap(), digest);
+    }
+
+    let name = source.replacen("\"name\": \"python\"", "\"name\": \"cpython\"", 1);
+    assert_ne!(name, source);
+    let base = labels_manifest_digest(source.as_bytes()).unwrap();
     assert_ne!(labels_manifest_digest(name.as_bytes()).unwrap(), base);
 }
 
@@ -430,7 +502,11 @@ fn the_labels_digest_ignores_the_toolchain_version_but_not_its_name() {
 fn a_different_toolchain_version_still_loads_but_a_different_name_does_not() {
     let repo = Repo::new();
     let rel = manifest_rel("python/ct-compare");
-    repo.edit_text(&rel, "\"version\": \"3.13.18\"", "\"version\": \"9.9.9\"");
+    let original = String::from_utf8(repo.read(&rel)).unwrap();
+    let current = toolchain_version(&JsonValue::parse(&original).unwrap()).to_owned();
+    let replacement = if current == "9.9.9" { "8.8.8" } else { "9.9.9" };
+    let changed = replace_toolchain_version(&original, replacement);
+    repo.write(&rel, changed.as_bytes());
     repo.load("python/ct-compare")
         .expect("toolchain.version is not evidence");
     repo.edit_text(&rel, "\"name\": \"python\"", "\"name\": \"pypy\"");
