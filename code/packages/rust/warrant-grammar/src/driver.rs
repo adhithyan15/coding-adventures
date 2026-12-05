@@ -1062,6 +1062,17 @@ pub fn validate_driver_consistency(
     file: &WarrantFile<'_>,
     bindings: &EvidenceBindingFile,
 ) -> Result<(), CheckerError> {
+    validate_driver_consistency_bounded(file, bindings, usize::MAX).map(|_| ())
+}
+
+/// Return the ground evaluator work consumed by driver exercise checks. A
+/// host reader supplies its remaining planner budget; ordinary generation
+/// retains the evaluator's independent per-expression limits.
+pub(crate) fn validate_driver_consistency_bounded(
+    file: &WarrantFile<'_>,
+    bindings: &EvidenceBindingFile,
+    work_limit: usize,
+) -> Result<usize, CheckerError> {
     let driven: Vec<&OpDecl<'_>> = file
         .declarations
         .iter()
@@ -1079,7 +1090,7 @@ pub fn validate_driver_consistency(
         })
         .collect();
     if driven.is_empty() {
-        return Ok(());
+        return Ok(0);
     }
     // Rule 5 (second half): drivers need a v1 document.
     if file.version != Version::V1 {
@@ -1093,6 +1104,12 @@ pub fn validate_driver_consistency(
         ));
     }
     let env = TyEnv::new(file);
+    let mut evaluations = DriverEvaluations {
+        evaluator: Evaluator::new(file, CodegenLimits::default()),
+        used: 0,
+        limit: work_limit,
+        exhausted: false,
+    };
     for op in driven {
         let Some(binding) = bindings.manifest.bindings.get(op.name) else {
             continue;
@@ -1119,9 +1136,24 @@ pub fn validate_driver_consistency(
                 ));
             }
         }
-        check_driver_exercised(file, op, drive_index, &driven_ty, record.result)?;
+        let exercise = check_driver_exercised(
+            file,
+            op,
+            drive_index,
+            &driven_ty,
+            record.result,
+            &mut evaluations,
+        );
+        if evaluations.exhausted {
+            return Err(w_fault(
+                DiagnosticCode::W0602,
+                "driver evaluations exceed the registration work budget".into(),
+                op.span,
+            ));
+        }
+        exercise?;
     }
-    Ok(())
+    Ok(evaluations.used)
 }
 
 // ---------------------------------------------------------------------------
@@ -1263,6 +1295,13 @@ fn value_nonempty(v: &EvalValue, t: &Ty) -> bool {
     }
 }
 
+struct DriverEvaluations<'a> {
+    evaluator: Evaluator<'a>,
+    used: usize,
+    limit: usize,
+    exhausted: bool,
+}
+
 /// Whether a driven argument can drive a two-element exercise (VER04k 3.5).
 /// Ground arguments (literals, literal arithmetic, `len` of literals,
 /// nullary models over literals) are measured EXACTLY through the ground
@@ -1272,13 +1311,29 @@ fn value_nonempty(v: &EvalValue, t: &Ty) -> bool {
 /// (VER04k 3.7's own claims do), so opacity counts as exercisable and the
 /// runtime coverage control (evaluation slice) is the backstop for
 /// semantically-small-but-syntactically-opaque drives.
-fn drives_big(arg: &Expression<'_>, driven: &Ty, file: &WarrantFile<'_>) -> bool {
-    let mut evaluator = Evaluator::new(file, CodegenLimits::default());
-    if let Ok(value) = evaluator.eval(arg, &std::collections::HashMap::new()) {
+fn drives_big<'a>(
+    arg: &Expression<'a>,
+    driven: &Ty,
+    evaluations: &mut DriverEvaluations<'a>,
+) -> bool {
+    // Reserve the worst cost of one evaluation before starting it. Keep only
+    // its measured work afterwards, and refuse the whole check on exhaustion.
+    let per_evaluation_limit = CodegenLimits::default().max_work;
+    if evaluations.limit.saturating_sub(evaluations.used) < per_evaluation_limit {
+        evaluations.exhausted = true;
+        return true;
+    }
+    evaluations.evaluator.reset_work();
+    let result = evaluations
+        .evaluator
+        .eval(arg, &std::collections::HashMap::new());
+    // An oversized individual evaluator charge is refused before its operation.
+    evaluations.used += evaluations.evaluator.work_used().min(per_evaluation_limit);
+    if let Ok(value) = result {
         return value_drives_big(&value, driven);
     }
     match arg {
-        Expression::Grouped { inner, .. } => drives_big(inner, driven, file),
+        Expression::Grouped { inner, .. } => drives_big(inner, driven, evaluations),
         Expression::List { elements, .. } => match driven {
             Ty::List(t) => {
                 elements.len() >= 2
@@ -1306,8 +1361,13 @@ fn drives_big(arg: &Expression<'_>, driven: &Ty, file: &WarrantFile<'_>) -> bool
             then_branch,
             else_branch,
             ..
-        } => drives_big(then_branch, driven, file) || drives_big(else_branch, driven, file),
-        Expression::Match { arms, .. } => arms.iter().any(|a| drives_big(&a.body, driven, file)),
+        } => {
+            drives_big(then_branch, driven, evaluations)
+                || drives_big(else_branch, driven, evaluations)
+        }
+        Expression::Match { arms, .. } => arms
+            .iter()
+            .any(|a| drives_big(&a.body, driven, evaluations)),
         // Binary, unary, tuple, projection: opaque or mistyped; the checker
         // owns mistyped, opacity counts as exercisable.
         _ => true,
@@ -1317,12 +1377,12 @@ fn drives_big(arg: &Expression<'_>, driven: &Ty, file: &WarrantFile<'_>) -> bool
 /// Whether expression `e` contains a call to `op` whose driven argument can
 /// drive two elements. The recursion follows expression structure, which the
 /// parser caps at 128 deep, so even an unchecked document cannot overflow it.
-fn call_drives_big(
-    e: &Expression<'_>,
+fn call_drives_big<'a>(
+    e: &Expression<'a>,
     op: &str,
     drive_index: usize,
     driven_ty: &Ty,
-    file: &WarrantFile<'_>,
+    evaluations: &mut DriverEvaluations<'a>,
 ) -> bool {
     match e {
         Expression::Reference { name, args, .. } => {
@@ -1331,42 +1391,50 @@ fn call_drives_big(
             };
             if name.segments.as_slice() == [op] {
                 if let Some(arg) = args.get(drive_index) {
-                    if drives_big(arg, driven_ty, file) {
+                    if drives_big(arg, driven_ty, evaluations) {
                         return true;
                     }
                 }
             }
             // Not a big-driving call to this op; nested calls may still be.
             args.iter()
-                .any(|a| call_drives_big(a, op, drive_index, driven_ty, file))
+                .any(|a| call_drives_big(a, op, drive_index, driven_ty, evaluations))
         }
-        Expression::Grouped { inner, .. } => call_drives_big(inner, op, drive_index, driven_ty, file),
+        Expression::Grouped { inner, .. } => {
+            call_drives_big(inner, op, drive_index, driven_ty, evaluations)
+        }
         Expression::Binary { left, right, .. } => {
-            call_drives_big(left, op, drive_index, driven_ty, file)
-                || call_drives_big(right, op, drive_index, driven_ty, file)
+            call_drives_big(left, op, drive_index, driven_ty, evaluations)
+                || call_drives_big(right, op, drive_index, driven_ty, evaluations)
         }
-        Expression::Unary { operand, .. } => call_drives_big(operand, op, drive_index, driven_ty, file),
+        Expression::Unary { operand, .. } => {
+            call_drives_big(operand, op, drive_index, driven_ty, evaluations)
+        }
         Expression::Conditional {
             condition,
             then_branch,
             else_branch,
             ..
         } => {
-            call_drives_big(condition, op, drive_index, driven_ty, file)
-                || call_drives_big(then_branch, op, drive_index, driven_ty, file)
-                || call_drives_big(else_branch, op, drive_index, driven_ty, file)
+            call_drives_big(condition, op, drive_index, driven_ty, evaluations)
+                || call_drives_big(then_branch, op, drive_index, driven_ty, evaluations)
+                || call_drives_big(else_branch, op, drive_index, driven_ty, evaluations)
         }
         Expression::Match { target, arms, .. } => {
-            call_drives_big(target, op, drive_index, driven_ty, file)
+            call_drives_big(target, op, drive_index, driven_ty, evaluations)
                 || arms
                     .iter()
-                    .any(|a| call_drives_big(&a.body, op, drive_index, driven_ty, file))
+                    .any(|a| call_drives_big(&a.body, op, drive_index, driven_ty, evaluations))
         }
-        Expression::Quantified { body, .. } => call_drives_big(body, op, drive_index, driven_ty, file),
+        Expression::Quantified { body, .. } => {
+            call_drives_big(body, op, drive_index, driven_ty, evaluations)
+        }
         Expression::List { elements, .. } | Expression::Tuple { elements, .. } => elements
             .iter()
-            .any(|a| call_drives_big(a, op, drive_index, driven_ty, file)),
-        Expression::Project { base, .. } => call_drives_big(base, op, drive_index, driven_ty, file),
+            .any(|a| call_drives_big(a, op, drive_index, driven_ty, evaluations)),
+        Expression::Project { base, .. } => {
+            call_drives_big(base, op, drive_index, driven_ty, evaluations)
+        }
         Expression::Literal { .. } => false,
     }
 }
@@ -1374,12 +1442,13 @@ fn call_drives_big(
 /// Fail with W0601 unless some claim or example calls `op` with a
 /// two-element exercise on the driven parameter (VER04k 3.5). Skipped when
 /// no two-element fault applies: there is nothing to catch.
-fn check_driver_exercised(
-    file: &WarrantFile<'_>,
+fn check_driver_exercised<'a>(
+    file: &WarrantFile<'a>,
     op: &OpDecl<'_>,
     drive_index: usize,
     driven_ty: &Ty,
     result: DriverResult,
+    evaluations: &mut DriverEvaluations<'a>,
 ) -> Result<(), CheckerError> {
     let needy = NEEDY_FAULTS
         .iter()
@@ -1393,7 +1462,7 @@ fn check_driver_exercised(
             Declaration::Example(e) => &e.body,
             _ => return false,
         };
-        call_drives_big(body, op.name, drive_index, driven_ty, file)
+        call_drives_big(body, op.name, drive_index, driven_ty, evaluations)
     });
     if exercised {
         Ok(())

@@ -516,6 +516,21 @@ the L0 case, a bounded-exhaustive suite, a property suite, a fuzz suite and
 sabotage controls. The oracle is the *translated claim body*. See
 `examples/gen_evidence.rs` and [VER04h](../../../specs/VER04h-warrant-derived-evidence.md).
 
+`evidence::plan_evidence_registrations` exposes the checked suite's static
+registration roster for host consumers. It preserves producer order and returns
+each row's exact ID, kind, claim and primary operation, plus complete
+source-ordered applied-call membership and the separately filtered telemetry
+operation set. The planner requires the exact admitted Warrant source and raw
+binding bytes in `EvidenceSourceContext`; it reparses and checks that context,
+then derives state-role identities itself. Call sets are interned and exposed
+as read-only operation-name indices. The planner derives vector-table
+identities from checked `VectorsDecl` nodes; it does not read TFV payloads. The
+generator still performs its normal pinned-table loading and row validation.
+Plans are capped at 262,144 rows, 1,048,576 call edges, 16 MiB of
+operation-name/registration metadata and 4,194,304 deterministic work units.
+The work count is resource accounting only. The plan describes registrations,
+not test outcomes or proof strength.
+
 ### By-value state-role observations (VER04m E8a, D005b2)
 
 `evidence.bindings` can opt an operation into a checked by-value state role:
