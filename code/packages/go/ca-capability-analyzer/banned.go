@@ -85,10 +85,11 @@ func detectCgo(fset *token.FileSet, f *ast.File, filename string) []BannedConstr
 		if spec.Path.Value == `"C"` {
 			pos := fset.Position(spec.Pos())
 			found = append(found, BannedConstruct{
-				File:      filename,
-				Line:      pos.Line,
-				Construct: bannedConstructImportC,
-				Kind:      `import "C" (CGo)`,
+				File:         filename,
+				Line:         pos.Line,
+				sourceOffset: physicalSourceOffset(fset, spec.Pos()),
+				Construct:    bannedConstructImportC,
+				Kind:         `import "C" (CGo)`,
 			})
 		}
 	}
@@ -129,10 +130,11 @@ func detectUnsafe(fset *token.FileSet, f *ast.File, filename string) []BannedCon
 		if ident.Name == localName && sel.Sel.Name == "Pointer" {
 			pos := fset.Position(call.Pos())
 			found = append(found, BannedConstruct{
-				File:      filename,
-				Line:      pos.Line,
-				Construct: bannedConstructUnsafePointer,
-				Kind:      "unsafe.Pointer conversion",
+				File:         filename,
+				Line:         pos.Line,
+				sourceOffset: physicalSourceOffset(fset, call.Pos()),
+				Construct:    bannedConstructUnsafePointer,
+				Kind:         "unsafe.Pointer conversion",
 			})
 		}
 		return true
@@ -171,10 +173,11 @@ func detectPlugin(fset *token.FileSet, f *ast.File, filename string) []BannedCon
 		if ident.Name == localName && sel.Sel.Name == "Open" {
 			pos := fset.Position(call.Pos())
 			found = append(found, BannedConstruct{
-				File:      filename,
-				Line:      pos.Line,
-				Construct: bannedConstructPluginOpen,
-				Kind:      "plugin.Open (dynamic library loading)",
+				File:         filename,
+				Line:         pos.Line,
+				sourceOffset: physicalSourceOffset(fset, call.Pos()),
+				Construct:    bannedConstructPluginOpen,
+				Kind:         "plugin.Open (dynamic library loading)",
 			})
 		}
 		return true
@@ -242,10 +245,11 @@ func detectReflect(fset *token.FileSet, f *ast.File, filename string) []BannedCo
 				construct = bannedConstructReflectMethodByName
 			}
 			found = append(found, BannedConstruct{
-				File:      filename,
-				Line:      pos.Line,
-				Construct: construct,
-				Kind:      "reflect." + sel.Sel.Name + " (dynamic dispatch)",
+				File:         filename,
+				Line:         pos.Line,
+				sourceOffset: physicalSourceOffset(fset, call.Pos()),
+				Construct:    construct,
+				Kind:         "reflect." + sel.Sel.Name + " (dynamic dispatch)",
 			})
 		}
 		return true
@@ -270,10 +274,11 @@ func detectLinkname(fset *token.FileSet, f *ast.File, filename string) []BannedC
 			if strings.Contains(c.Text, "go:linkname") {
 				pos := fset.Position(c.Pos())
 				found = append(found, BannedConstruct{
-					File:      filename,
-					Line:      pos.Line,
-					Construct: bannedConstructLinkname,
-					Kind:      "//go:linkname directive",
+					File:         filename,
+					Line:         pos.Line,
+					sourceOffset: physicalSourceOffset(fset, c.Pos()),
+					Construct:    bannedConstructLinkname,
+					Kind:         "//go:linkname directive",
 				})
 			}
 		}

@@ -129,6 +129,43 @@ its regular `go.mod`.
 result. The CLI has no partial-scope mode: both scopes must pass. `--verbose`
 prints authorized detections from both scopes.
 
+### Bounded private helper summaries (A1 draft)
+
+The A1 draft can carry a proven network acquisition through eligible direct
+calls to private package-level helpers. A helper is eligible only when it is
+source-present, non-generic, non-variadic, type-correct in its scope, and called
+through a direct identifier that resolves to that exact Go object. The analyzer
+first inventories every helper reference across admitted production, internal
+test, and external test contexts. It then propagates the complete acquisition
+token—scope, source file, byte offset, handle kind, action, exact target, and
+result position—through supported parameters and result positions. Precision
+is discharged per typed use after every caller and use obligation is classified.
+
+This is bounded flow analysis, not general pointer or call-graph analysis.
+Exported helpers such as `OpenSession`, indirect or selector calls, function
+values, generic or variadic helpers, recursive calls, caller-owned connections,
+unknown or mixed origins, mutable or escaping storage, unsupported results,
+cross-scope uses, closures, goroutines, `defer`, `t.Cleanup`, callbacks, and
+helper-mediated `bufio`/`io` adapters remain coarse. The `DialTCP` to exported
+`OpenSession` edge and owner fields/readers are outside A1. Existing direct
+`net.Listener.Accept` behavior is unchanged; A1 does not transfer an accepted
+connection through a helper or create a new acquisition grant. Coarse `net:*:*`
+findings remain non-authorizable.
+
+The seven per-scope summary limits are 128 bodies, 4,096 caller-inventory
+entries, 512 direct callsites, 4,096 tracked object uses, 32 slots per body,
+8 forwarding hops per token path, and 65,536 transfer-work units. Separate
+scratch caps allow 65,536 origin-state slot/token pairs and 65,536 result-use
+index entries per source scope. Exceeding any limit disables affected A1
+precision and reports a deterministic nonpassing diagnostic while retaining
+recognized acquisitions and coarse findings. Production and test budgets and
+verdicts remain separate.
+
+A1 also orders reported events deterministically: production before tests,
+then normalized relative source path, physical byte offset, and semantic/token
+tie keys. `//line` directives do not change physical ordering. Distinct uses
+on one line remain distinct events even when their rendered lines are equal.
+
 ### Special patterns
 
 | Expression | Detected Capability |
@@ -257,6 +294,19 @@ provenance.
 - Call-level and import-level rules are tested individually
 - All 5 banned construct categories tested individually
 - Integration tests via the scoped APIs and `AnalyzeDir` on real temporary packages
+
+## Current qualification status
+
+The A1 analyzer change is a reviewed local draft successor based on PR #20918;
+the frozen #20918 analyzer remains unchanged. Publication is blocked until
+that parent is merged to `main` and the required CI gates pass, including
+native Windows execution. The measured statement
+coverage for the current four-package qualification is 84.9% overall (83.0% for
+the analyzer), below the repository's 95% library target. No coverage threshold
+or SDK scanner PASS is claimed. The Board VM SDK's exported owner handoff,
+fields, readers, callbacks, accepted-connection transfers, and helper-mediated
+adapters require separately reviewed A2/B work and a fresh exact-source
+all-scope scan before any SDK adoption claim.
 
 ## Dependencies
 

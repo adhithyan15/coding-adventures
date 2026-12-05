@@ -29,6 +29,22 @@
   broken-first paths from the native long spelling of one owned temp directory.
   This preserves exact path comparisons when `t.TempDir()` returned an 8.3
   alias and the Windows PATH resolver reports the long spelling.
+- A1 adds bounded provenance summaries for eligible, private, same-scope,
+  direct, acyclic helper calls. It inventories exact typed helper uses and
+  carries full acquisition tokens through supported parameter and result
+  positions. Unsupported owners, adapters, callbacks, captures, mutable or
+  unknown origins, cross-scope uses, recursion, and exhausted budgets stay
+  coarse; production and test findings remain independent.
+- Detected capabilities and violations now use a deterministic global event
+  order based on scope, normalized path, physical byte offset, and semantic
+  origin. Distinct same-line source uses remain separate events; CAP001 and
+  CAP002 entries are ordered together.
+- This analyzer increment is a reviewed draft successor based on PR #20918;
+  the frozen #20918 analyzer remains unchanged. The parent merge and required
+  CI, including native Windows execution, remain pending. Current measured
+  statement coverage is 84.9% across the four Go
+  packages (83.0% for the analyzer), below the 95% library target. No Board VM
+  SDK adoption or scanner PASS is claimed; A2/B scope remains outstanding.
 
 - D21's nondeterminism categories (VER00 §6.3). Manifests accept the
   25-pair taxonomy (`rand:read`, `thread:spawn`, `thread:message`,

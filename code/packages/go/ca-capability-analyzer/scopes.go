@@ -61,16 +61,23 @@ func (r *ScopedAnalysisResult) Passed() bool {
 }
 
 type sourceScope struct {
-	name            string
-	files           map[string]*ast.File
-	paths           map[string]string
-	snapshots       map[string][]byte
-	manifestData    []byte
-	manifestPresent bool
-	manifestErr     error
-	fset            *token.FileSet
-	parseErrs       []string
-	module          string
+	name                       string
+	files                      map[string]*ast.File
+	paths                      map[string]string
+	snapshots                  map[string][]byte
+	manifestData               []byte
+	manifestPresent            bool
+	manifestErr                error
+	fset                       *token.FileSet
+	parseErrs                  []string
+	module                     string
+	analysisErrors             []string
+	typedContexts              []netTypedContext
+	extraDetections            []DetectedCapability
+	helperUseInventory         []helperUseInventoryRecord
+	helperUseInventoryReady    bool
+	helperUseInventoryComplete bool
+	helperTestSourceIncomplete bool
 }
 
 func AnalyzeScopes(dir string) (*ScopedAnalysisResult, error) {
@@ -134,13 +141,21 @@ func analyzeScopes(dir string, bundle *typeExportBundle) (*ScopedAnalysisResult,
 	result := &ScopedAnalysisResult{Dir: absDir}
 	var prodInfo, testInfo map[string]*types.Info
 	var prodTypeErrors, testTypeErrors []string
+	var typedContexts []netTypedContext
 	if bundle != nil {
 		if err := validateBundleForPackage(bundle, absDir, identity, module, moduleBytes, prod, tests); err != nil {
 			prodTypeErrors = append(prodTypeErrors, err.Error())
 			testTypeErrors = append(testTypeErrors, err.Error())
 		} else {
-			prodInfo, testInfo, prodTypeErrors, testTypeErrors = typeCheckNetScopes(prod, tests, bundle, module)
+			prodInfo, testInfo, prodTypeErrors, testTypeErrors, typedContexts = typeCheckNetScopes(prod, tests, bundle, module)
 		}
+	}
+	prod.typedContexts, tests.typedContexts = typedContexts, typedContexts
+	if bundle != nil && len(typedContexts) != 0 {
+		findings, errors := crossScopeHelperUses(prod, tests, typedContexts)
+		tests.extraDetections = append(tests.extraDetections, findings...)
+		prod.analysisErrors = append(prod.analysisErrors, errors...)
+		tests.analysisErrors = append(tests.analysisErrors, errors...)
 	}
 	result.Production = analyzeSourceScope(absDir, identity, "production", prod, bundle, prodInfo, prodTypeErrors, packageHasNetImports)
 	result.Tests = analyzeSourceScope(absDir, identity, "tests", tests, bundle, testInfo, testTypeErrors, packageHasNetImports)
@@ -239,7 +254,7 @@ func readSourceScopes(dir, module string, context build.Context) (*sourceScope, 
 			if strings.HasSuffix(name, "_test.go") {
 				owner = tests
 			}
-			owner.parseErrs = append(owner.parseErrs, fmt.Sprintf("%s: source is not a regular file", name))
+			recordSourceParseError(owner, name, fmt.Sprintf("%s: source is not a regular file", name))
 			continue
 		}
 		if info.Size() < 0 || info.Size() > maxTypeExportFileBytes {
@@ -247,7 +262,7 @@ func readSourceScopes(dir, module string, context build.Context) (*sourceScope, 
 			if strings.HasSuffix(name, "_test.go") {
 				owner = tests
 			}
-			owner.parseErrs = append(owner.parseErrs, fmt.Sprintf("%s: source exceeds byte limit", name))
+			recordSourceParseError(owner, name, fmt.Sprintf("%s: source exceeds byte limit", name))
 			continue
 		}
 		remaining := maxTypeExportTotalBytes - sourceBytes
@@ -264,7 +279,7 @@ func readSourceScopes(dir, module string, context build.Context) (*sourceScope, 
 			if strings.HasSuffix(name, "_test.go") {
 				owner = tests
 			}
-			owner.parseErrs = append(owner.parseErrs, fmt.Sprintf("%s: %v", name, err))
+			recordSourceParseError(owner, name, fmt.Sprintf("%s: %v", name, err))
 			continue
 		}
 		if int64(len(source)) > remaining {
@@ -286,7 +301,7 @@ func readSourceScopes(dir, module string, context build.Context) (*sourceScope, 
 			if strings.HasSuffix(name, "_test.go") {
 				owner = tests
 			}
-			owner.parseErrs = append(owner.parseErrs, fmt.Sprintf("%s: build context: %v", name, err))
+			recordSourceParseError(owner, name, fmt.Sprintf("%s: build context: %v", name, err))
 			continue
 		}
 		if !matched {
@@ -302,7 +317,7 @@ func readSourceScopes(dir, module string, context build.Context) (*sourceScope, 
 		}
 		f, err := parser.ParseFile(owner.fset, path, source, parser.ParseComments|parser.AllErrors)
 		if err != nil {
-			owner.parseErrs = append(owner.parseErrs, fmt.Sprintf("%s: parse error: %v", name, err))
+			recordSourceParseError(owner, name, fmt.Sprintf("%s: parse error: %v", name, err))
 			continue
 		}
 		owner.files[name] = f
@@ -321,17 +336,24 @@ func readSourceScopes(dir, module string, context build.Context) (*sourceScope, 
 	}
 	for filename, file := range tests.files {
 		if productionName == "" {
-			tests.parseErrs = append(tests.parseErrs, fmt.Sprintf("%s: test package name cannot be checked without production Go source", filename))
+			recordSourceParseError(tests, filename, fmt.Sprintf("%s: test package name cannot be checked without production Go source", filename))
 			continue
 		}
 		if file.Name.Name != productionName && file.Name.Name != productionName+"_test" {
-			tests.parseErrs = append(tests.parseErrs, fmt.Sprintf("%s: test package name %q must be %q or %q", filename, file.Name.Name, productionName, productionName+"_test"))
+			recordSourceParseError(tests, filename, fmt.Sprintf("%s: test package name %q must be %q or %q", filename, file.Name.Name, productionName, productionName+"_test"))
 		}
 	}
 	validatePackageSelfImports(module, productionName, production, tests)
 	sort.Strings(production.parseErrs)
 	sort.Strings(tests.parseErrs)
 	return production, tests, nil
+}
+
+func recordSourceParseError(scope *sourceScope, name, message string) {
+	scope.parseErrs = append(scope.parseErrs, message)
+	if scope.name == "tests" && strings.HasSuffix(name, "_test.go") {
+		scope.helperTestSourceIncomplete = true
+	}
 }
 
 func validatePackageSelfImports(module, productionName string, production, tests *sourceScope) {
@@ -345,7 +367,7 @@ func validatePackageSelfImports(module, productionName string, production, tests
 				if scope == tests && strings.HasSuffix(filename, "_test.go") && file.Name.Name == productionName+"_test" {
 					continue
 				}
-				scope.parseErrs = append(scope.parseErrs, fmt.Sprintf("%s: target package self-import is only permitted from a conventional external test package", filename))
+				recordSourceParseError(scope, filename, fmt.Sprintf("%s: target package self-import is only permitted from a conventional external test package", filename))
 			}
 		}
 	}
@@ -376,7 +398,11 @@ func analyzeSourceScope(dir, identity, scopeName string, scope *sourceScope, bun
 		if isGeneratedCapabilityFile(file) {
 			continue
 		}
-		result.Banned = append(result.Banned, DetectBanned(scope.fset, parsed, file)...)
+		banned := DetectBanned(scope.fset, parsed, file)
+		for i := range banned {
+			banned[i].scopeOrder = scopeOrder(scopeName)
+		}
+		result.Banned = append(result.Banned, banned...)
 	}
 	if packageHasNetImports {
 		if bundle == nil {
@@ -385,7 +411,11 @@ func analyzeSourceScope(dir, identity, scopeName string, scope *sourceScope, bun
 			result.Detected = append(result.Detected, classifyNetOperations(scope, typeInfo)...)
 		}
 	}
+	result.Detected = append(result.Detected, scope.extraDetections...)
+	setDetectionScope(result.Detected, scopeName)
+	result.Errors = append(result.Errors, scope.analysisErrors...)
 	result.Detected = dedupeDetections(result.Detected)
+	sortDetectedCapabilities(result.Detected)
 	for _, detection := range result.Detected {
 		if !capabilityAuthorized(manifest, detection.Capability) {
 			result.Violations = append(result.Violations, newViolationCAP001(detection))
@@ -393,6 +423,7 @@ func analyzeSourceScope(dir, identity, scopeName string, scope *sourceScope, bun
 	}
 	remainingBanned := make([]BannedConstruct, 0, len(result.Banned))
 	for _, banned := range result.Banned {
+		banned.scopeOrder = scopeOrder(scopeName)
 		allowed, hint := allowBannedConstruct(manifest, banned)
 		if !allowed {
 			remainingBanned = append(remainingBanned, banned)
@@ -400,7 +431,25 @@ func analyzeSourceScope(dir, identity, scopeName string, scope *sourceScope, bun
 		}
 	}
 	result.Banned = remainingBanned
+	sortBannedConstructs(result.Banned)
+	for i := range result.Violations {
+		result.Violations[i].scopeOrder = scopeOrder(scopeName)
+	}
+	orderViolations(result.Violations)
 	return result
+}
+
+func scopeOrder(name string) int {
+	switch name {
+	case "production":
+		return 0
+	case "tests", "internal-tests":
+		return 1
+	case "external-tests":
+		return 2
+	default:
+		return 3
+	}
 }
 
 func loadStrictScopeManifest(dir, name, identity string, optional bool) (*ManifestData, error) {
@@ -617,11 +666,55 @@ func dedupeDetections(items []DetectedCapability) []DetectedCapability {
 	seen := make(map[string]bool, len(items))
 	out := make([]DetectedCapability, 0, len(items))
 	for _, item := range items {
-		key := fmt.Sprintf("%s\x00%d\x00%s\x00%s", item.File, item.Line, item.Capability, item.Evidence)
+		key := fmt.Sprintf("%d\x00%s\x00%d\x00%s\x00%s\x00%#v\x00%d", item.scopeOrder, normalizedFindingPath(item.File), item.sourceOffset, item.Capability, item.Evidence, item.orderToken, item.orderOrdinal)
 		if !seen[key] {
 			seen[key] = true
 			out = append(out, item)
 		}
 	}
 	return out
+}
+
+func sortDetectedCapabilities(items []DetectedCapability) {
+	sort.SliceStable(items, func(i, j int) bool {
+		a, b := items[i], items[j]
+		if a.scopeOrder != b.scopeOrder {
+			return a.scopeOrder < b.scopeOrder
+		}
+		if normalizedFindingPath(a.File) != normalizedFindingPath(b.File) {
+			return normalizedFindingPath(a.File) < normalizedFindingPath(b.File)
+		}
+		if a.sourceOffset != b.sourceOffset {
+			return a.sourceOffset < b.sourceOffset
+		}
+		if a.Capability != b.Capability {
+			return a.Capability < b.Capability
+		}
+		if a.Evidence != b.Evidence {
+			return a.Evidence < b.Evidence
+		}
+		if comparison := compareOriginKeys(a.orderToken, b.orderToken); comparison != 0 {
+			return comparison < 0
+		}
+		return a.orderOrdinal < b.orderOrdinal
+	})
+}
+
+func sortBannedConstructs(items []BannedConstruct) {
+	sort.SliceStable(items, func(i, j int) bool {
+		a, b := items[i], items[j]
+		if a.scopeOrder != b.scopeOrder {
+			return a.scopeOrder < b.scopeOrder
+		}
+		if normalizedFindingPath(a.File) != normalizedFindingPath(b.File) {
+			return normalizedFindingPath(a.File) < normalizedFindingPath(b.File)
+		}
+		if a.sourceOffset != b.sourceOffset {
+			return a.sourceOffset < b.sourceOffset
+		}
+		if a.Construct != b.Construct {
+			return a.Construct < b.Construct
+		}
+		return a.Kind < b.Kind
+	})
 }
