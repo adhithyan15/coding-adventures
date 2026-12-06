@@ -13,6 +13,10 @@ const MAX_JSON_BYTES = 24 * 1024 * 1024;
 const MAX_BLOB_BYTES = 100 * 1024 * 1024;
 const MAX_BLOB_JSON_BYTES = 144 * 1024 * 1024;
 const MAX_TREE_ENTRIES = 100_000;
+// A valid whole-site diff can still time out in GitHub's tree builder. Bound
+// both the work per request and its encoded size, retaining base-tree inheritance.
+const MAX_TREE_WRITE_ENTRIES = 100;
+const MAX_TREE_WRITE_BYTES = 64 * 1024;
 const MAX_RESPONSE_CHUNKS = 100_000;
 const MAX_OWNERSHIP_MANIFESTS = 1_024;
 const MAX_OWNERSHIP_BYTES = 16 * 1024 * 1024;
@@ -278,15 +282,21 @@ function createBoundary(options: GitHubRestReadBoundaryOptions): GitHubPagesBoun
       return { sha: stringField(value.sha, "created blob sha") };
     },
     createTree: async (input: BoundaryInput<"createTree">) => {
-      const value = await request<Record<string, unknown>>(repoPath(input, "git/trees"), {
-        method: "POST",
-        body: {
-          base_tree: input.baseTreeSha,
-          tree: input.entries.map(toGitHubTreeEntry),
-        },
-        signal: input.signal,
-      });
-      return { sha: stringField(value.sha, "created tree sha") };
+      // Preflight every batch before creating objects. Trees are immutable;
+      // carrying each result forward preserves prior batches and all siblings.
+      // Publication still happens only in the caller's final ref update.
+      const batches = treeWriteBatches(input);
+      let baseTreeSha = input.baseTreeSha;
+      for (const entries of batches) {
+        const value = await request<Record<string, unknown>>(repoPath(input, "git/trees"), {
+          method: "POST",
+          body: { base_tree: baseTreeSha, tree: entries },
+          signal: input.signal,
+        });
+        baseTreeSha = stringField(value.sha, "created tree sha");
+        if (!/^[a-f0-9]{40}$/.test(baseTreeSha)) throw malformed("created tree sha must be a Git SHA-1");
+      }
+      return { sha: baseTreeSha };
     },
     createCommit: async (input: BoundaryInput<"createCommit">) => {
       const value = await request<Record<string, unknown>>(repoPath(input, "git/commits"), {
@@ -310,6 +320,32 @@ function createBoundary(options: GitHubRestReadBoundaryOptions): GitHubPagesBoun
 
 function toGitHubTreeEntry(entry: GitHubTreeEntry): Record<string, unknown> {
   return { path: entry.path, mode: entry.mode, type: entry.type, sha: entry.sha };
+}
+
+/** Count the actual serialized UTF-8 bytes, including separators and envelope. */
+function treeWriteBatches(input: BoundaryInput<"createTree">): Record<string, unknown>[][] {
+  const batches: Record<string, unknown>[][] = [];
+  const envelopeBytes = Buffer.byteLength(JSON.stringify({ base_tree: input.baseTreeSha, tree: [] }));
+  let entries: Record<string, unknown>[] = [];
+  let bytes = envelopeBytes;
+  for (const entry of input.entries) {
+    const serialized = toGitHubTreeEntry(entry);
+    const entryBytes = Buffer.byteLength(JSON.stringify(serialized));
+    if (envelopeBytes + entryBytes > MAX_TREE_WRITE_BYTES) {
+      throw new TypeError("GitHub tree entry exceeds the 64 KiB request limit");
+    }
+    if (entries.length === MAX_TREE_WRITE_ENTRIES
+      || bytes + entryBytes + (entries.length > 0 ? 1 : 0) > MAX_TREE_WRITE_BYTES) {
+      batches.push(entries);
+      entries = [];
+      bytes = envelopeBytes;
+    }
+    bytes += entryBytes + (entries.length > 0 ? 1 : 0);
+    entries.push(serialized);
+  }
+  // Preserve GitHub's existing behavior for an explicitly empty tree request.
+  if (entries.length > 0 || batches.length === 0) batches.push(entries);
+  return batches;
 }
 
 function repoPath(

@@ -8,8 +8,8 @@ import math
 import sys
 from collections import deque
 
-import pytest
-
+from _harness import raises, register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 from daw_time_fx import (
     MAX_BLOCK_FRAMES,
     MAX_CHANNELS,
@@ -51,48 +51,48 @@ NON_FINITES = (math.nan, math.inf, -math.inf)
 
 def test_hostile_cwe_20_non_finite_rejected_across_all_processors() -> None:
     for bad in NON_FINITES:
-        with pytest.raises(TimeFxError) as exc_info:
+        with raises(TimeFxError) as exc_info:
             flush_denormal(bad)
         assert exc_info.value.kind == "NonFiniteOutput"
 
-        with pytest.raises(TimeFxError) as exc_info:
+        with raises(TimeFxError) as exc_info:
             seconds_to_samples_checked("delay", bad, 48_000.0)
         assert exc_info.value.kind == "NonFiniteInput"
         assert exc_info.value.field == "delay"
 
-        with pytest.raises(TimeFxError) as exc_info:
+        with raises(TimeFxError) as exc_info:
             TapeDelay(bad, 2, TapeDelayConfig())
         assert exc_info.value.kind == "NonFiniteInput"
         assert exc_info.value.field == "sample_rate_hz"
 
-        with pytest.raises(TimeFxError) as exc_info:
+        with raises(TimeFxError) as exc_info:
             TapeDelay(48_000.0, 2, TapeDelayConfig(delay_seconds=bad))
         assert exc_info.value.kind == "NonFiniteInput"
         assert exc_info.value.field == "delay_seconds"
 
-        with pytest.raises(TimeFxError) as exc_info:
+        with raises(TimeFxError) as exc_info:
             TapeDelay(48_000.0, 2, TapeDelayConfig(feedback=bad))
         assert exc_info.value.kind == "NonFiniteInput"
         assert exc_info.value.field == "feedback"
 
-        with pytest.raises(TimeFxError) as exc_info:
+        with raises(TimeFxError) as exc_info:
             Chorus(48_000.0, 2, ChorusConfig(depth_ms=bad))
         assert exc_info.value.kind == "NonFiniteInput"
         assert exc_info.value.field == "depth_ms"
 
-        with pytest.raises(TimeFxError) as exc_info:
+        with raises(TimeFxError) as exc_info:
             ThroughZeroFlanger(
                 48_000.0, 2, ThroughZeroFlangerConfig(center_delay_ms=bad)
             )
         assert exc_info.value.kind == "NonFiniteInput"
         assert exc_info.value.field == "center_delay_ms"
 
-        with pytest.raises(TimeFxError) as exc_info:
+        with raises(TimeFxError) as exc_info:
             Phaser(48_000.0, 2, PhaserConfig(min_freq_hz=bad))
         assert exc_info.value.kind == "NonFiniteInput"
         assert exc_info.value.field == "min_freq_hz"
 
-        with pytest.raises(TimeFxError) as exc_info:
+        with raises(TimeFxError) as exc_info:
             FdnReverb(48_000.0, 2, FdnReverbConfig(rt60_seconds=bad))
         assert exc_info.value.kind == "NonFiniteInput"
         assert exc_info.value.field == "rt60_seconds"
@@ -103,190 +103,190 @@ def test_hostile_python_bool_and_huge_int_rejected() -> None:
     neg_huge = -(10**400)
 
     for b in (True, False):
-        with pytest.raises(TimeFxError):
+        with raises(TimeFxError):
             validate_finite("x", b)
-        with pytest.raises(TimeFxError):
+        with raises(TimeFxError):
             flush_denormal(b)
-        with pytest.raises(TimeFxError):
+        with raises(TimeFxError):
             validate_channels(b)
-        with pytest.raises(TimeFxError):
+        with raises(TimeFxError):
             TapeDelay(b, 2)  # type: ignore[arg-type]
-        with pytest.raises(TimeFxError):
+        with raises(TimeFxError):
             TapeDelay(48_000.0, b)  # type: ignore[arg-type]
-        with pytest.raises(TimeFxError):
+        with raises(TimeFxError):
             Chorus(48_000.0, 2, ChorusConfig(voices=b))  # type: ignore[arg-type]
-        with pytest.raises(TimeFxError):
+        with raises(TimeFxError):
             Phaser(48_000.0, 2, PhaserConfig(stages=b))  # type: ignore[arg-type]
 
         delay = TapeDelay(48_000.0, 1)
         buf = [0.0, b]  # type: ignore[list-item]
-        with pytest.raises(TimeFxError):
+        with raises(TimeFxError):
             delay.process_block([buf])
 
     for big in (huge, neg_huge):
-        with pytest.raises(TimeFxError) as exc_info:
+        with raises(TimeFxError) as exc_info:
             validate_finite("huge_float", big)
         assert exc_info.value.kind == "NonFiniteInput"
         assert str(exc_info.value)
 
-        with pytest.raises(TimeFxError) as exc_info:
+        with raises(TimeFxError) as exc_info:
             flush_denormal(big)
         assert exc_info.value.kind == "NonFiniteOutput"
 
-        with pytest.raises(TimeFxError) as exc_info:
+        with raises(TimeFxError) as exc_info:
             validate_channels(big)
         assert str(exc_info.value)
 
-        with pytest.raises(TimeFxError) as exc_info:
+        with raises(TimeFxError) as exc_info:
             Chorus(48_000.0, 2, ChorusConfig(voices=big))
         assert str(exc_info.value)
 
-        with pytest.raises(TimeFxError) as exc_info:
+        with raises(TimeFxError) as exc_info:
             Phaser(48_000.0, 2, PhaserConfig(stages=big))
         assert str(exc_info.value)
 
         delay = TapeDelay(48_000.0, 1)
-        with pytest.raises(TimeFxError) as exc_info:
+        with raises(TimeFxError) as exc_info:
             delay.process_block([[0.0, big]])  # type: ignore[list-item]
         assert exc_info.value.kind == "NonFiniteInput"
 
 
 def test_hostile_cwe_369_zero_division_and_zero_dimension() -> None:
-    with pytest.raises(TimeFxError) as exc_info:
+    with raises(TimeFxError) as exc_info:
         TapeDelay(0.0, 2, TapeDelayConfig())
     assert exc_info.value.kind == "ZeroDivision"
     assert exc_info.value.field == "sample_rate_hz"
 
-    with pytest.raises(TimeFxError) as exc_info:
+    with raises(TimeFxError) as exc_info:
         TapeDelay(48_000.0, 0, TapeDelayConfig())
     assert exc_info.value.kind == "ZeroDimension"
     assert exc_info.value.field == "channels"
 
-    with pytest.raises(TimeFxError) as exc_info:
+    with raises(TimeFxError) as exc_info:
         TapeDelay(48_000.0, 2, TapeDelayConfig(damping_hz=0.0))
     assert exc_info.value.kind == "ZeroDivision"
     assert exc_info.value.field == "damping_hz"
 
-    with pytest.raises(TimeFxError) as exc_info:
+    with raises(TimeFxError) as exc_info:
         Chorus(48_000.0, 2, ChorusConfig(voices=0))
     assert exc_info.value.kind == "ZeroDimension"
     assert exc_info.value.field == "voices"
 
-    with pytest.raises(TimeFxError) as exc_info:
+    with raises(TimeFxError) as exc_info:
         Phaser(48_000.0, 2, PhaserConfig(stages=0))
     assert exc_info.value.kind == "ZeroDimension"
     assert exc_info.value.field == "stages"
 
-    with pytest.raises(TimeFxError) as exc_info:
+    with raises(TimeFxError) as exc_info:
         Phaser(48_000.0, 2, PhaserConfig(min_freq_hz=0.0))
     assert exc_info.value.kind == "ZeroDivision"
     assert exc_info.value.field == "min_freq_hz"
 
-    with pytest.raises(TimeFxError) as exc_info:
+    with raises(TimeFxError) as exc_info:
         Phaser(48_000.0, 2, PhaserConfig(min_freq_hz=1.0e-309, max_freq_hz=1_000.0))
     assert exc_info.value.kind == "OutOfRange"
     assert exc_info.value.field == "min_freq_hz"
 
-    with pytest.raises(TimeFxError) as exc_info:
+    with raises(TimeFxError) as exc_info:
         FdnReverb(48_000.0, 2, FdnReverbConfig(rt60_seconds=0.0))
     assert exc_info.value.kind == "ZeroDivision"
     assert exc_info.value.field == "rt60_seconds"
 
 
 def test_hostile_cwe_400_bounds_and_limits_enforced() -> None:
-    with pytest.raises(TimeFxError) as exc_info:
+    with raises(TimeFxError) as exc_info:
         TapeDelay(MAX_SAMPLE_RATE_HZ + 1.0, 2, TapeDelayConfig())
     assert exc_info.value.kind == "OutOfRange"
     assert exc_info.value.field == "sample_rate_hz"
 
-    with pytest.raises(TimeFxError) as exc_info:
+    with raises(TimeFxError) as exc_info:
         TapeDelay(48_000.0, MAX_CHANNELS + 1, TapeDelayConfig())
     assert exc_info.value.kind == "LimitExceeded"
     assert exc_info.value.limit == "MAX_CHANNELS"
 
-    with pytest.raises(TimeFxError) as exc_info:
+    with raises(TimeFxError) as exc_info:
         TapeDelay(48_000.0, 1, TapeDelayConfig(mode=DelayMode.PING_PONG))
     assert exc_info.value.kind == "ShapeMismatch"
 
-    with pytest.raises(TimeFxError) as exc_info:
+    with raises(TimeFxError) as exc_info:
         TapeDelay(48_000.0, 2, TapeDelayConfig(delay_seconds=MAX_DELAY_SECONDS + 0.01))
     assert exc_info.value.kind == "OutOfRange"
     assert exc_info.value.field == "delay_seconds"
 
     for bad_fb in (MAX_FEEDBACK + 0.001, -MAX_FEEDBACK - 0.001):
-        with pytest.raises(TimeFxError) as exc_info:
+        with raises(TimeFxError) as exc_info:
             TapeDelay(48_000.0, 2, TapeDelayConfig(feedback=bad_fb))
         assert exc_info.value.kind == "OutOfRange"
         assert exc_info.value.field == "feedback"
 
-    with pytest.raises(TimeFxError) as exc_info:
+    with raises(TimeFxError) as exc_info:
         Chorus(48_000.0, 2, ChorusConfig(voices=MAX_VOICES + 1))
     assert exc_info.value.kind == "LimitExceeded"
     assert exc_info.value.limit == "MAX_VOICES"
 
-    with pytest.raises(TimeFxError) as exc_info:
+    with raises(TimeFxError) as exc_info:
         ThroughZeroFlanger(
             48_000.0, 2, ThroughZeroFlangerConfig(center_delay_ms=2.0, depth_ms=2.5)
         )
     assert exc_info.value.kind == "OutOfRange"
     assert exc_info.value.field == "depth_ms"
 
-    with pytest.raises(TimeFxError) as exc_info:
+    with raises(TimeFxError) as exc_info:
         Phaser(48_000.0, 2, PhaserConfig(stages=MAX_STAGES + 1))
     assert exc_info.value.kind == "LimitExceeded"
     assert exc_info.value.limit == "MAX_STAGES"
 
-    with pytest.raises(TimeFxError) as exc_info:
+    with raises(TimeFxError) as exc_info:
         Phaser(
             48_000.0, 2, PhaserConfig(max_freq_hz=48_000.0 * NYQUIST_GUARD_RATIO)
         )
     assert exc_info.value.kind == "OutOfRange"
     assert exc_info.value.field == "max_freq_hz"
 
-    with pytest.raises(TimeFxError) as exc_info:
+    with raises(TimeFxError) as exc_info:
         Phaser(48_000.0, 2, PhaserConfig(min_freq_hz=3_000.0, max_freq_hz=1_000.0))
     assert exc_info.value.kind == "OutOfRange"
     assert exc_info.value.field == "min_freq_hz"
 
-    with pytest.raises(TimeFxError) as exc_info:
+    with raises(TimeFxError) as exc_info:
         FdnReverb(48_000.0, 2, FdnReverbConfig(rt60_seconds=MAX_RT60_SECONDS + 1.0))
     assert exc_info.value.kind == "OutOfRange"
     assert exc_info.value.field == "rt60_seconds"
 
-    with pytest.raises(TimeFxError) as exc_info:
+    with raises(TimeFxError) as exc_info:
         FdnReverb(48_000.0, 2, FdnReverbConfig(room_size=MAX_ROOM_SIZE + 0.1))
     assert exc_info.value.kind == "OutOfRange"
     assert exc_info.value.field == "room_size"
 
-    with pytest.raises(TimeFxError) as exc_info:
+    with raises(TimeFxError) as exc_info:
         FdnReverb(48_000.0, 2, FdnReverbConfig(pre_delay_ms=MAX_PRE_DELAY_MS + 1.0))
     assert exc_info.value.kind == "OutOfRange"
     assert exc_info.value.field == "pre_delay_ms"
 
     phaser = Phaser(48_000.0, 1, PhaserConfig())
     huge = [0.0] * (MAX_BLOCK_FRAMES + 1)
-    with pytest.raises(TimeFxError) as exc_info:
+    with raises(TimeFxError) as exc_info:
         phaser.process_block([huge])
     assert exc_info.value.kind == "LimitExceeded"
     assert exc_info.value.limit == "MAX_BLOCK_FRAMES"
 
 
 def test_hostile_cwe_190_681_extreme_finite_samples_and_ftz() -> None:
-    with pytest.raises(TimeFxError) as exc_info:
+    with raises(TimeFxError) as exc_info:
         seconds_to_samples_checked("huge", 1.0e305, 384_000.0)
     assert exc_info.value.kind == "CheckedOverflow"
     assert exc_info.value.field == "huge"
 
-    with pytest.raises(TimeFxError) as exc_info:
+    with raises(TimeFxError) as exc_info:
         seconds_to_samples_checked("huge_int", 1.0e20, 384_000.0)
     assert exc_info.value.kind == "CheckedOverflow"
 
-    with pytest.raises(TimeFxError) as exc_info:
+    with raises(TimeFxError) as exc_info:
         seconds_to_samples_checked("over_limit", 100.0, 384_000.0)
     assert exc_info.value.kind == "LimitExceeded"
     assert exc_info.value.limit == "MAX_DELAY_SAMPLES"
 
-    with pytest.raises(TimeFxError) as exc_info:
+    with raises(TimeFxError) as exc_info:
         seconds_to_samples_checked("neg", -0.1, 48_000.0)
     assert exc_info.value.kind == "OutOfRange"
 
@@ -356,7 +356,7 @@ def test_hostile_transactional_atomicity_across_all_processors() -> None:
     delay_orig = delay.clone()
     l_buf = [0.25, 0.5, 0.75, 1.0]
     r_buf = [0.25, 0.5, 0.75, math.nan]
-    with pytest.raises(TimeFxError) as exc_info:
+    with raises(TimeFxError) as exc_info:
         delay.process_block([l_buf, r_buf])
     assert exc_info.value.kind == "NonFiniteInput"
     assert exc_info.value.field == "sample"
@@ -367,54 +367,54 @@ def test_hostile_transactional_atomicity_across_all_processors() -> None:
 
     chorus = Chorus(sr, 2, ChorusConfig())
     chorus_orig = chorus.clone()
-    with pytest.raises(TimeFxError):
+    with raises(TimeFxError):
         chorus.process_block([l_buf, r_buf])
     assert l_buf == [0.25, 0.5, 0.75, 1.0]
     assert chorus == chorus_orig
 
     flanger = ThroughZeroFlanger(sr, 2, ThroughZeroFlangerConfig())
     flanger_orig = flanger.clone()
-    with pytest.raises(TimeFxError):
+    with raises(TimeFxError):
         flanger.process_block([l_buf, r_buf])
     assert l_buf == [0.25, 0.5, 0.75, 1.0]
     assert flanger == flanger_orig
 
     phaser = Phaser(sr, 2, PhaserConfig())
     phaser_orig = phaser.clone()
-    with pytest.raises(TimeFxError):
+    with raises(TimeFxError):
         phaser.process_block([l_buf, r_buf])
     assert l_buf == [0.25, 0.5, 0.75, 1.0]
     assert phaser == phaser_orig
 
     reverb = FdnReverb(sr, 2, FdnReverbConfig())
     reverb_orig = reverb.clone()
-    with pytest.raises(TimeFxError):
+    with raises(TimeFxError):
         reverb.process_block([l_buf, r_buf])
     assert l_buf == [0.25, 0.5, 0.75, 1.0]
     assert reverb == reverb_orig
 
     # 2. Shape mismatch (channel count, uneven slices, aliasing, immutable)
     short_r = [0.25, 0.5]
-    with pytest.raises(TimeFxError) as exc_info:
+    with raises(TimeFxError) as exc_info:
         reverb.process_block([l_buf, short_r])
     assert exc_info.value.kind == "ShapeMismatch"
     assert l_buf == [0.25, 0.5, 0.75, 1.0]
     assert short_r == [0.25, 0.5]
     assert reverb == reverb_orig
 
-    with pytest.raises(TimeFxError) as exc_info:
+    with raises(TimeFxError) as exc_info:
         reverb.process_block([l_buf])
     assert exc_info.value.kind == "ShapeMismatch"
 
-    with pytest.raises(TimeFxError) as exc_info:
+    with raises(TimeFxError) as exc_info:
         reverb.process_block([l_buf, l_buf])
     assert exc_info.value.kind == "ShapeMismatch"
 
-    with pytest.raises(TimeFxError) as exc_info:
+    with raises(TimeFxError) as exc_info:
         reverb.process_block("not-channels")  # type: ignore[arg-type]
     assert exc_info.value.kind == "ShapeMismatch"
 
-    with pytest.raises(TimeFxError) as exc_info:
+    with raises(TimeFxError) as exc_info:
         reverb.process_block([(0.0, 0.1), (0.0, 0.1)])  # type: ignore[list-item]
     assert exc_info.value.kind == "ShapeMismatch"
 
@@ -576,7 +576,7 @@ def test_regression_deque_rejection_transactional_atomicity() -> None:
         snap = proc.clone()
         dq_l = deque([1.0, 0.0])
         dq_r = deque([0.5, -0.5])
-        with pytest.raises(TimeFxError) as exc_info:
+        with raises(TimeFxError) as exc_info:
             proc.process_block([dq_l, dq_r])  # type: ignore[list-item]
         assert exc_info.value.kind == "ShapeMismatch"
         assert list(dq_l) == [1.0, 0.0]
@@ -584,12 +584,12 @@ def test_regression_deque_rejection_transactional_atomicity() -> None:
         assert proc == snap
 
         # Tuple and bytearray containers also fail atomically before state commit.
-        with pytest.raises(TimeFxError) as exc_info:
+        with raises(TimeFxError) as exc_info:
             proc.process_block([(0.1, 0.2), (0.3, 0.4)])  # type: ignore[list-item]
         assert exc_info.value.kind == "ShapeMismatch"
         assert proc == snap
 
-        with pytest.raises(TimeFxError) as exc_info:
+        with raises(TimeFxError) as exc_info:
             proc.process_block(
                 [bytearray(b"\x01\x02"), bytearray(b"\x03\x04")]  # type: ignore[list-item]
             )
@@ -610,17 +610,17 @@ def test_regression_ftz_subnormal_and_neg_zero_canonicalization() -> None:
 
     _assert_pos_zero(validate_range("r", neg_zero, 0.0, 1.0))
     _assert_pos_zero(validate_range("r", sub, 0.0, 1.0))
-    with pytest.raises(TimeFxError) as exc_info:
+    with raises(TimeFxError) as exc_info:
         validate_range("r", neg_sub, 0.0, 1.0)
     assert exc_info.value.kind == "OutOfRange"
 
     # validate_positive_bounded rejects -0.0 (ZeroDivision) and subnormals (OutOfRange).
-    with pytest.raises(TimeFxError) as exc_info:
+    with raises(TimeFxError) as exc_info:
         validate_positive_bounded("x", neg_zero, 0.0, 1.0)
     assert exc_info.value.kind == "ZeroDivision"
 
     for bad_sub in (sub, neg_sub, 0.5 * SUBNORMAL_THRESHOLD):
-        with pytest.raises(TimeFxError) as exc_info:
+        with raises(TimeFxError) as exc_info:
             validate_positive_bounded("x", bad_sub, 0.0, 1.0)
         assert exc_info.value.kind == "OutOfRange"
     assert (
@@ -727,3 +727,13 @@ def test_regression_ftz_subnormal_and_neg_zero_canonicalization() -> None:
             _assert_pos_zero(s)
         assert ch_l[3] == 0.25
         assert ch_r[3] == -0.25
+
+def register_tests(suite: Suite) -> None:
+    """Register all hostile_inputs tests into ``suite``."""
+    register_module_tests(suite, "hostile_inputs", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))
