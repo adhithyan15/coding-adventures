@@ -1,0 +1,412 @@
+// Package storagelsmrunstore owns bounded, disposable ordered-run files behind
+// a caller-supplied namespace. It does not open or name filesystem paths.
+package storagelsmrunstore
+
+import (
+	"errors"
+	"io"
+	"io/fs"
+	"math"
+	"reflect"
+	"sort"
+
+	internalkey "github.com/adhithyan15/coding-adventures/code/packages/go/storage-lsm-internal-key"
+	orderedrun "github.com/adhithyan15/coding-adventures/code/packages/go/storage-lsm-ordered-run"
+)
+
+var (
+	ErrNilBackend          = errors.New("LSM run store: nil backend")
+	ErrInvalidLimits       = errors.New("LSM run store: invalid limits")
+	ErrStoreClosed         = errors.New("LSM run store: store is closed")
+	ErrWriterActive        = errors.New("LSM run store: a writer is active")
+	ErrAttemptLimit        = errors.New("LSM run store: attempt limit reached")
+	ErrRunLimit            = errors.New("LSM run store: live run limit reached")
+	ErrReaderLimit         = errors.New("LSM run store: reader limit reached")
+	ErrRetainedLimit       = errors.New("LSM run store: retained byte limit reached")
+	ErrIdentifierExhausted = errors.New("LSM run store: run identifiers exhausted")
+	ErrUnknownID           = errors.New("LSM run store: unknown run identifier")
+	ErrNotOwned            = errors.New("LSM run store: run ownership is not established")
+	ErrRunUnsealed         = errors.New("LSM run store: run is not sealed")
+	ErrRunOpen             = errors.New("LSM run store: run has an open handle")
+	ErrNilFile             = errors.New("LSM run store: backend returned a nil file")
+	ErrBackendContract     = errors.New("LSM run store: backend contract violation")
+	ErrExtentMismatch      = errors.New("LSM run store: advertised extent changed")
+	ErrReceiptMismatch     = errors.New("LSM run store: verified receipt changed")
+	ErrReaderClosed        = errors.New("LSM run store: reader is closed")
+	ErrWriterClosed        = errors.New("LSM run store: writer is closed")
+)
+
+// ID is a store-issued, monotonically increasing identifier. The backend maps
+// it into its private namespace; callers cannot provide or alter a basename.
+type ID uint64
+
+// CreateOutcome is the backend's assertion about namespace effect. Unknown is
+// the zero value so an omitted classification never authorizes cleanup.
+type CreateOutcome uint8
+
+const (
+	CreateUnknown CreateOutcome = iota
+	CreateCreated
+	CreateNoEffect
+)
+
+// ReadAtCloser is one caller-owned stable view of a completed run extent.
+type ReadAtCloser interface {
+	io.ReaderAt
+	io.Closer
+}
+
+// Backend owns the mapping from IDs to a private namespace and must be bound to
+// exactly one Store; reusing it across Stores can alias their monotonic IDs.
+// CreateExclusive must classify the outcome: Created establishes this ID's ownership, NoEffect
+// guarantees no entry was created, and Unknown establishes neither. Any
+// nonnil returned handle transfers to the store even with an error. NoEffect
+// must return no handle. Open reports the exact stable extent; Remove must
+// operate only on the exact ID. The store preserves all non-absence errors.
+type Backend interface {
+	CreateExclusive(ID) (io.WriteCloser, CreateOutcome, error)
+	Open(ID) (ReadAtCloser, int64, error)
+	Remove(ID) error
+}
+
+// Limits bound attempts, simultaneously retained runs, open readers, and
+// aggregate retained bytes. A live incomplete or uncertain creation reserves
+// the full Run.MaxRunBytes until it is removed; sealed runs account for their
+// exact verified file size. MaxAttempts also bounds retained catalog metadata.
+type Limits struct {
+	Run              orderedrun.Limits
+	MaxAttempts      uint64
+	MaxRuns          uint64
+	MaxOpenReaders   uint64
+	MaxRetainedBytes uint64
+}
+
+// Attempt reports the ID consumed by Begin, including when Begin returns an
+// error. CleanupError records a close refusal without replacing the operation
+// error. NoEffect attempts consume their ID but do not occupy the run catalog.
+type Attempt struct {
+	ID           ID
+	Outcome      CreateOutcome
+	CleanupError error
+}
+
+// RunReceipt is available on Finish. Sealed is true only if the codec footer
+// and the underlying handle close both succeeded.
+type RunReceipt struct {
+	ID           ID
+	Run          orderedrun.Receipt
+	Sealed       bool
+	CleanupError error
+}
+
+type runState uint8
+
+const (
+	runUnknown runState = iota
+	runOwnedOpen
+	runOwnedUnsealed
+	runSealed
+)
+
+type runRecord struct {
+	state       runState
+	reservation uint64
+	receipt     orderedrun.Receipt
+	writer      *Writer
+}
+
+// Store is a caller-serialized owner. It supports one writer at a time and
+// bounded concurrent-by-lifecycle readers, but callers must not invoke its
+// methods concurrently. Close is terminal for create/open/write operations;
+// explicit Remove remains available afterward for known-owned IDs.
+type Store struct {
+	backend Backend
+	limits  Limits
+
+	attempts  uint64
+	nextID    uint64
+	exhausted bool
+	liveRuns  uint64
+	retained  uint64
+	active    *Writer
+	readers   map[ID]*RunReader
+	records   map[ID]*runRecord
+	closed    bool
+	closeErr  error
+}
+
+// New validates limits and borrows backend for the Store lifetime. At least
+// one maximum-size run must fit in the retained-byte budget.
+func New(backend Backend, limits Limits) (*Store, error) {
+	if absent(backend) {
+		return nil, ErrNilBackend
+	}
+	if err := validateLimits(limits); err != nil {
+		return nil, err
+	}
+	return &Store{
+		backend: backend,
+		limits:  limits,
+		nextID:  1,
+		readers: make(map[ID]*RunReader),
+		records: make(map[ID]*runRecord),
+	}, nil
+}
+
+// Begin reserves a fresh ID, run slot, and MaxRunBytes before calling the
+// backend. The returned writer owns a Created handle. An Unknown outcome keeps
+// its full reservation and is never removable by this store; retry uses a new
+// ID. A NoEffect outcome releases the reservation but consumes the ID.
+func (store *Store) Begin() (*Writer, Attempt, error) {
+	if store == nil {
+		return nil, Attempt{}, ErrNilBackend
+	}
+	if store.closed {
+		return nil, Attempt{}, ErrStoreClosed
+	}
+	if store.active != nil {
+		return nil, Attempt{}, ErrWriterActive
+	}
+	if store.attempts >= store.limits.MaxAttempts {
+		return nil, Attempt{}, ErrAttemptLimit
+	}
+	if store.liveRuns >= store.limits.MaxRuns {
+		return nil, Attempt{}, ErrRunLimit
+	}
+	maximum := store.limits.Run.MaxRunBytes
+	if maximum > store.limits.MaxRetainedBytes-store.retained {
+		return nil, Attempt{}, ErrRetainedLimit
+	}
+	if store.exhausted || store.nextID == 0 {
+		return nil, Attempt{}, ErrIdentifierExhausted
+	}
+	id := ID(store.nextID)
+	if store.nextID == math.MaxUint64 {
+		store.exhausted = true
+	} else {
+		store.nextID++
+	}
+	store.attempts++
+	store.liveRuns++
+	store.retained += maximum
+	file, outcome, createErr := store.backend.CreateExclusive(id)
+	attempt := Attempt{ID: id, Outcome: outcome}
+	if absent(file) {
+		file = nil
+	}
+	switch outcome {
+	case CreateNoEffect:
+		store.liveRuns--
+		store.retained -= maximum
+		if file != nil {
+			attempt.CleanupError = file.Close()
+			if createErr == nil {
+				createErr = ErrBackendContract
+			}
+			return nil, attempt, createErr
+		}
+		if createErr == nil {
+			createErr = ErrBackendContract
+		}
+		return nil, attempt, createErr
+	case CreateUnknown:
+		store.records[id] = &runRecord{state: runUnknown, reservation: maximum}
+		if file != nil {
+			attempt.CleanupError = file.Close()
+		}
+		if createErr == nil {
+			createErr = ErrBackendContract
+		}
+		return nil, attempt, createErr
+	case CreateCreated:
+		record := &runRecord{state: runOwnedUnsealed, reservation: maximum}
+		store.records[id] = record
+		if createErr != nil {
+			if file != nil {
+				attempt.CleanupError = file.Close()
+			}
+			return nil, attempt, createErr
+		}
+		if file == nil {
+			return nil, attempt, ErrNilFile
+		}
+		codec, err := orderedrun.NewWriter(file, store.limits.Run)
+		if err != nil {
+			attempt.CleanupError = file.Close()
+			return nil, attempt, err
+		}
+		writer := &Writer{store: store, id: id, record: record, file: file, codec: codec}
+		record.state = runOwnedOpen
+		record.writer = writer
+		store.active = writer
+		return writer, attempt, nil
+	default:
+		store.records[id] = &runRecord{state: runUnknown, reservation: maximum}
+		if file != nil {
+			attempt.CleanupError = file.Close()
+		}
+		if createErr != nil {
+			return nil, attempt, createErr
+		}
+		return nil, attempt, ErrBackendContract
+	}
+}
+
+// Open admits at most one reader per ID and at most MaxOpenReaders globally.
+// It checks the backend's advertised extent before constructing the codec;
+// terminal Next must verify an identical receipt before clean EOF is exposed.
+func (store *Store) Open(id ID) (*RunReader, error) {
+	if store == nil {
+		return nil, ErrNilBackend
+	}
+	if store.closed {
+		return nil, ErrStoreClosed
+	}
+	record := store.records[id]
+	if record == nil {
+		return nil, ErrUnknownID
+	}
+	if record.state != runSealed {
+		return nil, ErrRunUnsealed
+	}
+	if store.readers[id] != nil {
+		return nil, ErrRunOpen
+	}
+	if uint64(len(store.readers)) >= store.limits.MaxOpenReaders {
+		return nil, ErrReaderLimit
+	}
+	file, size, err := store.backend.Open(id)
+	if absent(file) {
+		file = nil
+	}
+	if err != nil {
+		if file != nil {
+			_ = file.Close()
+		}
+		return nil, err
+	}
+	if file == nil {
+		return nil, ErrNilFile
+	}
+	if size < 0 || uint64(size) != record.receipt.FileBytes {
+		_ = file.Close()
+		return nil, ErrExtentMismatch
+	}
+	codec, err := orderedrun.Open(file, size, store.limits.Run)
+	if err != nil {
+		_ = file.Close()
+		return nil, err
+	}
+	reader := &RunReader{store: store, id: id, record: record, file: file, codec: codec}
+	store.readers[id] = reader
+	return reader, nil
+}
+
+// Remove retries cleanup for one known-created ID. It never removes Unknown
+// or NoEffect outcomes. A missing entry is treated as successful completion,
+// which makes a retry after a lost remove acknowledgement idempotent.
+func (store *Store) Remove(id ID) error {
+	if store == nil {
+		return ErrNilBackend
+	}
+	record := store.records[id]
+	if record == nil {
+		return ErrUnknownID
+	}
+	if record.state == runUnknown {
+		return ErrNotOwned
+	}
+	if record.state == runOwnedOpen || record.writer != nil || store.readers[id] != nil {
+		return ErrRunOpen
+	}
+	if err := store.backend.Remove(id); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	delete(store.records, id)
+	store.liveRuns--
+	store.retained -= record.reservation
+	return nil
+}
+
+// Close is terminal and attempts every open descriptor exactly once. It does
+// not remove files; known-owned entries remain available to explicit Remove.
+func (store *Store) Close() error {
+	if store == nil {
+		return nil
+	}
+	if store.closed {
+		return store.closeErr
+	}
+	store.closed = true
+	if store.active != nil {
+		writer := store.active
+		store.active = nil
+		writerErr := writer.closeFile()
+		if writerErr != nil && store.closeErr == nil {
+			store.closeErr = writerErr
+		}
+		writer.record.writer = nil
+		writer.record.state = runOwnedUnsealed
+	}
+	readerIDs := make([]ID, 0, len(store.readers))
+	for id := range store.readers {
+		readerIDs = append(readerIDs, id)
+	}
+	sort.Slice(readerIDs, func(left, right int) bool { return readerIDs[left] < readerIDs[right] })
+	for _, id := range readerIDs {
+		reader := store.readers[id]
+		if err := reader.closeFile(); err != nil && store.closeErr == nil {
+			store.closeErr = err
+		}
+	}
+	return store.closeErr
+}
+
+// RetainedBytes is a detached accounting snapshot. It includes the full
+// conservative reservation for every incomplete or uncertain attempt.
+func (store *Store) RetainedBytes() uint64 {
+	if store == nil {
+		return 0
+	}
+	return store.retained
+}
+
+// Attempts returns the number of IDs consumed, including known-no-effect
+// attempts. It never exceeds Limits.MaxAttempts.
+func (store *Store) Attempts() uint64 {
+	if store == nil {
+		return 0
+	}
+	return store.attempts
+}
+
+// LiveRuns reports owned or uncertain entries still charged against MaxRuns.
+func (store *Store) LiveRuns() uint64 {
+	if store == nil {
+		return 0
+	}
+	return store.liveRuns
+}
+
+func validateLimits(limits Limits) error {
+	if limits.MaxAttempts == 0 || limits.MaxRuns == 0 || limits.MaxOpenReaders == 0 || limits.MaxRetainedBytes < limits.Run.MaxRunBytes {
+		return ErrInvalidLimits
+	}
+	if limits.Run.MaxRunBytes < 40 || limits.Run.MaxRunBytes > math.MaxInt64 || limits.Run.MaxKeyBytes > internalkey.MaxEncodedKeyBytes {
+		return ErrInvalidLimits
+	}
+	return nil
+}
+
+func absent(value any) bool {
+	if value == nil {
+		return true
+	}
+	ref := reflect.ValueOf(value)
+	switch ref.Kind() {
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
+		return ref.IsNil()
+	default:
+		return false
+	}
+}
