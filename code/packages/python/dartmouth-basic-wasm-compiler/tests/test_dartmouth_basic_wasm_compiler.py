@@ -7,11 +7,11 @@ tests but targets the WASM backend.
 
 from __future__ import annotations
 
-import pytest
 from unittest.mock import patch
 
+from _harness import raises, register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 from dartmouth_basic_wasm_compiler import BasicError, RunResult, run_basic
-
 
 # ---------------------------------------------------------------------------
 # LET / arithmetic
@@ -363,17 +363,17 @@ class TestErrors:
     """BasicError is raised for unsupported features and bad input."""
 
     def test_gosub_raises(self) -> None:
-        with pytest.raises(BasicError):
+        with raises(BasicError):
             run_basic("10 GOSUB 100\n20 END\n100 RETURN\n")
 
     def test_unsupported_char_raises(self) -> None:
-        with pytest.raises(BasicError):
+        with raises(BasicError):
             run_basic("10 PRINT \"@#$\"\n20 END\n")
 
     def test_parse_error_wraps_as_basic_error(self) -> None:
         """A parser failure in stage 1 is wrapped as BasicError."""
         with patch("dartmouth_basic_parser.parse_dartmouth_basic", side_effect=ValueError("bad input")):
-            with pytest.raises(BasicError, match="parse error"):
+            with raises(BasicError, match="parse error"):
                 run_basic("10 END\n")
 
     def test_wasm_lowering_error_wraps_as_basic_error(self) -> None:
@@ -382,13 +382,13 @@ class TestErrors:
             "ir_to_wasm_compiler.IrToWasmCompiler.compile",
             side_effect=RuntimeError("lowering failed"),
         ):
-            with pytest.raises(BasicError):
+            with raises(BasicError):
                 run_basic("10 END\n")
 
     def test_encode_error_wraps_as_basic_error(self) -> None:
         """An exception from the WASM encoder in stage 4 is wrapped as BasicError."""
         with patch("wasm_module_encoder.encode_module", side_effect=ValueError("encode fail")):
-            with pytest.raises(BasicError, match="WASM encode error"):
+            with raises(BasicError, match="WASM encode error"):
                 run_basic("10 END\n")
 
     def test_runtime_error_wraps_as_basic_error(self) -> None:
@@ -397,7 +397,7 @@ class TestErrors:
             "wasm_runtime.WasmRuntime.load_and_run",
             side_effect=RuntimeError("execution fault"),
         ):
-            with pytest.raises(BasicError, match="runtime error"):
+            with raises(BasicError, match="runtime error"):
                 run_basic("10 END\n")
 
     def test_basic_error_from_runtime_propagates_unchanged(self) -> None:
@@ -407,7 +407,7 @@ class TestErrors:
             "wasm_runtime.WasmRuntime.load_and_run",
             side_effect=original,
         ):
-            with pytest.raises(BasicError) as exc_info:
+            with raises(BasicError) as exc_info:
                 run_basic("10 END\n")
         assert exc_info.value is original
 
@@ -435,3 +435,13 @@ class TestRunResult:
     def test_halt_address_is_zero(self) -> None:
         result = run_basic("10 END\n")
         assert result.halt_address == 0
+
+def register_tests(suite: Suite) -> None:
+    """Register all dartmouth_basic_wasm_compiler tests into ``suite``."""
+    register_module_tests(suite, "dartmouth_basic_wasm_compiler", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

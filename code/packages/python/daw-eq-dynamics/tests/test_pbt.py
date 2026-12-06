@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import math
 
+from _harness import register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 from daw_eq_dynamics import (
     MAX_EQ_BANDS,
     SUBNORMAL_THRESHOLD,
@@ -221,3 +223,13 @@ def test_pbt_loudness_meter_chunk_invariant_and_true_peak_ge_sample_peak() -> No
         assert abs(s_whole.integrated_lufs - s_chunked.integrated_lufs) < 1.0e-9
         assert abs(s_whole.rms_linear - s_chunked.rms_linear) < 1.0e-12
         assert abs(s_whole.true_peak - s_chunked.true_peak) < 1.0e-12
+
+def register_tests(suite: Suite) -> None:
+    """Register all pbt tests into ``suite``."""
+    register_module_tests(suite, "pbt", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))
