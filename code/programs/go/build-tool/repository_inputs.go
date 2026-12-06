@@ -3076,6 +3076,11 @@ func repositoryInputsForPackage(packageName string) []string {
 	if packageName == "java/board-vm-protocol" {
 		return append([]string(nil), javaBoardVMProtocolInputPaths...)
 	}
+	// The CRC checker copies this canonical workspace config into its temp
+	// mirror because Cargo discovers config from the child process cwd.
+	if packageName == "python/warrant-oracle" {
+		return []string{warrantOracleCargoConfig}
+	}
 	if packageName == "go/programs/microbenchmark-experiments" {
 		return microbenchmarkExperimentPlanPaths
 	}

@@ -2468,18 +2468,44 @@ fn any_with(
     bind: impl Fn(&str) -> String,
     plan: impl Fn(&str) -> String,
 ) -> Outcome {
+    any_with_custom_contract(label, doc, bind, plan, |d| (contract_c1(d), None))
+}
+
+fn any_with_custom_contract(
+    label: &str,
+    doc: impl Fn(&str) -> String,
+    bind: impl Fn(&str) -> String,
+    plan: impl Fn(&str) -> String,
+    contract: impl Fn(&str) -> (String, Option<String>),
+) -> Outcome {
+    let r = any_fixture(label, doc, bind, plan, contract);
+    let g = gen_build(&r.pkg(ANY), None).expect("a verdict");
+    assert!(g.findings.is_empty(), "generator setup failed: {}", show(&g));
+    run(&r, ANY)
+}
+
+fn any_fixture(
+    label: &str,
+    doc: impl Fn(&str) -> String,
+    bind: impl Fn(&str) -> String,
+    plan: impl Fn(&str) -> String,
+    contract: impl Fn(&str) -> (String, Option<String>),
+) -> Repo {
     let r = good(label, ANY, "any", false);
     let d = doc(&any_doc());
     r.write(&format!("code/specs/{ANY}.warrant"), d.clone());
-    // The contract owns `c1` with the text this document has (a test that changes `c1` changes the
-    // contract's too, so the claim stays the contract's; `cc11_a_decoy_claim...` breaks that on purpose).
-    r.write(CONTRACT_ANY, contract_c1(&d));
+    let (contract_any, contract_safety) = contract(&d);
+    r.write(CONTRACT_ANY, contract_any);
+    if let Some(contract_safety) = contract_safety {
+        r.write(
+            "code/packages/rust/vos-sched-contract/warrant/obligations-safety.part",
+            contract_safety,
+        );
+    }
     r.write(&p(ANY, "evidence.bindings"), bind(&any_bindings(ANY)));
     r.write(&p(ANY, "warrant/sabotage.plan"), plan(&any_plan()));
     put_manifest(&r, ANY, manifest(&["c1", "c2"], 4096, 5000, 10, &[]));
-    let g = gen_build(&r.pkg(ANY), None).expect("a verdict");
-    assert!(g.findings.is_empty(), "{}", show(&g));
-    run(&r, ANY)
+    r
 }
 
 const CONTRACT_ANY: &str = "code/packages/rust/vos-sched-contract/warrant/obligations-any.part";
@@ -2489,6 +2515,13 @@ fn contract_c1(doc: &str) -> String {
     let at = doc.find("  claim c1:\n").expect("claim c1");
     let rest = &doc[at..];
     let end = rest.find("  claim c2:").expect("claim c2");
+    rest[..end].to_string()
+}
+
+fn contract_c2(doc: &str) -> String {
+    let at = doc.find("  claim c2:\n").expect("claim c2");
+    let rest = &doc[at..];
+    let end = rest.find("  example e1:").expect("example e1");
     rest[..end].to_string()
 }
 
@@ -2507,10 +2540,95 @@ fn same(s: &str) -> String {
 
 const FLIP_LAST: &str = "no `exhaustive/<claim> field-flip-last` entry";
 
+fn natural_pair_doc(document: &str) -> String {
+    document
+        .replace("op f(s: Impl, t: U8) -> Impl", "op f(s: Impl) -> (U8, Impl)")
+        .replace(
+            "f(Impl(1u8, 2u8), 3u8).c == 2u8",
+            "f(Impl(1u8, 2u8)).1.c == 2u8",
+        )
+        .replace(
+            "  labels f:\n    s public\n    t public\n",
+            "  labels f:\n    s public\n",
+        )
+}
+
+fn natural_pair_bindings(bindings: &str) -> String {
+    bindings.replace(
+        "args=Impl,u8 ret=Impl faults=field-zero,wrong-ctor,field-flip-last",
+        "args=Impl ret=(u8,Impl) faults=tuple1-field-flip-last",
+    )
+}
+
+fn natural_pair_plan(plan: &str) -> String {
+    plan.replace(
+        "exhaustive/c1 field-flip-last\n",
+        "exhaustive/c1 tuple1-field-flip-last attack=f\n",
+    )
+    .replace("exhaustive/c1 field-zero\n", "")
+    .replace("exhaustive/c2 wrong-ctor\n", "")
+    .replace("example/e1 field-zero\n", "")
+}
+
 #[test]
 fn cc11_the_passing_any_fixture_is_clean() {
     let o = any_with("cc11-pass", same, same, same);
     assert!(o.findings.is_empty(), "{}", show(&o));
+}
+
+#[test]
+fn cc11_accepts_a_contract_owned_exact_natural_pair_tuple_fault() {
+    let accepted = any_with(
+        "cc11-natural-pair-pass",
+        natural_pair_doc,
+        natural_pair_bindings,
+        natural_pair_plan,
+    );
+    assert!(accepted.findings.is_empty(), "{}", show(&accepted));
+}
+
+#[test]
+fn cc11_refuses_a_natural_pair_whose_fault_is_ineligible() {
+    let narrow_doc = |document: &str| {
+        natural_pair_doc(document)
+            .replace("record Impl(x: U8, c: U8)", "record Impl(c: U8)")
+            .replace("Impl(if m.a then 1u8 else 0u8, 0u8)", "Impl(0u8)")
+            .replace("Impl(1u8, 2u8)", "Impl(2u8)")
+    };
+    let narrow_bindings = |bindings: &str| {
+        natural_pair_bindings(bindings).replace("fields=x:u8,c:u8", "fields=c:u8")
+    };
+    let fixture = any_fixture(
+        "cc11-natural-pair-ineligible",
+        narrow_doc,
+        narrow_bindings,
+        natural_pair_plan,
+        |document| (contract_c1(document), None),
+    );
+    let generated = gen_build(&fixture.pkg(ANY), None).expect("a generator verdict");
+    assert!(
+        generated.findings.is_empty(),
+        "the generated BUILD must be valid before checking the CC11 refusal: {}",
+        show(&generated)
+    );
+    let refused = run(&fixture, ANY);
+    assert_eq!(refused.findings.len(), 1, "{}", show(&refused));
+    assert_eq!(refused.findings[0].code, "CC11");
+    assert!(refused.findings[0].message.contains("not eligible for `tuple1-field-flip-last`"), "{}", show(&refused));
+}
+
+#[test]
+fn cc11_requires_the_natural_pair_claim_to_be_owned_by_the_any_tier_digest() {
+    let wrong_digest = any_with_custom_contract(
+        "cc11-natural-pair-wrong-digest", natural_pair_doc, natural_pair_bindings, natural_pair_plan,
+        |document| (contract_c1(document).replace(".1.c == 2u8", ".1.c == 1u8"), None),
+    );
+    assert!(wrong_digest.findings.iter().any(|finding| finding.code == "CC11"), "{}", show(&wrong_digest));
+    let wrong_tier = any_with_custom_contract(
+        "cc11-natural-pair-wrong-tier", natural_pair_doc, natural_pair_bindings, natural_pair_plan,
+        |document| (contract_c2(document), Some(contract_c1(document))),
+    );
+    assert!(wrong_tier.findings.iter().any(|finding| finding.code == "CC11"), "{}", show(&wrong_tier));
 }
 
 #[test]
