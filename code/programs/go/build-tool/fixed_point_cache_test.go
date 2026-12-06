@@ -223,6 +223,13 @@ func copyFixedPointReaderInputs(t *testing.T, repositoryRoot, root string) {
 	// root so the production package hasher can exercise the declared closure.
 	inputs = append(inputs, warrantGrammarPaths...)
 	inputs = append(inputs, warrantGrammarBoardVMCompatPaths...)
+	inputs = append(inputs,
+		boardVMResponseExchangesPath,
+		boardVMClientResetControlsPath,
+		boardVMClientResetControlsTestPath,
+		boardVMTypeScriptInputSupervisorPath,
+		boardVMClientRustCargoConfigPath,
+	)
 	seen := map[string]bool{}
 	for _, input := range inputs {
 		if seen[input] {
@@ -259,7 +266,7 @@ func copyFixedPointReaderInputs(t *testing.T, repositoryRoot, root string) {
 
 func ensureFixedPointReaderPackages(t *testing.T, root string) {
 	t.Helper()
-	for _, packageName := range []string{"fixed-point", "ca-assurance-report", "warrant-ir", "warrant-grammar"} {
+	for _, packageName := range []string{"board-vm-client", "fixed-point", "ca-assurance-report", "warrant-ir", "warrant-grammar"} {
 		packageRoot := filepath.Join(root, "code/packages/rust", packageName)
 		if err := os.MkdirAll(packageRoot, 0o755); err != nil {
 			t.Fatal(err)
@@ -479,6 +486,10 @@ func TestFixedPointRustFilteredPlanEmitAndReplaySelectsAllInputs(t *testing.T) {
 			wantAffected = []string{"rust/ca-assurance-report", "rust/fixed-point", "rust/game-clock", "rust/warrant-ir"}
 			if input == "code/packages/rust/Cargo.lock" {
 				wantAffected = append(wantAffected, "rust/board-vm-ir", "rust/warrant-grammar")
+				sort.Strings(wantAffected)
+			}
+			if input == "code/packages/rust/.cargo/config.toml" {
+				wantAffected = append(wantAffected, "rust/board-vm-client")
 				sort.Strings(wantAffected)
 			}
 		case "code/specs/fixed-point.warrant":

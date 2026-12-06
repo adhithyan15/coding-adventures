@@ -9,6 +9,8 @@ board-vm-host = { path = "../board-vm-host" }
 board-vm-protocol = { path = "../board-vm-protocol" }
 
 [dev-dependencies]
+board-vm-device = { path = "../board-vm-device" }
+board-vm-ir = { path = "../board-vm-ir" }
 board-vm-loopback = { path = "../board-vm-loopback" }
 board-vm-runtime = { path = "../board-vm-runtime" }
 

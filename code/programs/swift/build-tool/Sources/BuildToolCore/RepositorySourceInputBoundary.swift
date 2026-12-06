@@ -204,12 +204,6 @@ enum RepositorySourceInputBoundaryProjection {
                   "code/packages/python/daw-time-fx",
                   "code/packages/python/daw-timeline",
                   "code/packages/python/device-simulator",
-                  "code/packages/python/dsp-complex",
-                  "code/packages/python/dsp-conv",
-                  "code/packages/python/dsp-dct",
-                  "code/packages/python/dsp-fft",
-                  "code/packages/python/dsp-filters",
-                  "code/packages/python/dsp-stft",
                   "code/packages/python/dsp-wavelets",
                   "code/packages/python/fp-arithmetic",
                   "code/packages/python/gpu-core",
@@ -236,8 +230,7 @@ enum RepositorySourceInputBoundaryProjection {
                   "code/packages/python/synth-physical-granular",
                   "code/packages/python/synth-subtractive",
                   "code/packages/python/test-bootstrap",
-                  "code/packages/python/tree-set-native",
-                  "code/packages/python/wasm-simulator"
+                  "code/packages/python/tree-set-native"
                 ],
                 "descendant_roots": [],
                 "excluded_roots": []

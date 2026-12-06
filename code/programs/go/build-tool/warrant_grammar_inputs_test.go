@@ -15,6 +15,7 @@ import (
 
 func TestWarrantGrammarInputsSelectTheirConsumers(t *testing.T) {
 	packages := []discovery.Package{
+		{Name: "rust/board-vm-client", Language: "rust"},
 		{Name: "rust/warrant-grammar", Language: "rust"},
 		{Name: "rust/vos-pool-any", Language: "rust"},
 		{Name: "rust/vos-pool-bitmap", Language: "rust"},
@@ -82,6 +83,7 @@ func TestWarrantGrammarInputsSelectTheirConsumers(t *testing.T) {
 			// Warrant consumers, the TS mutant controller, and VOS implementations with
 			// BUILD sabotage suites share this process supervisor.
 			// The CRC Warrant oracle also imports the shared process supervisor.
+			want["rust/board-vm-client"] = true
 			want["python/warrant-oracle"] = true
 			want["typescript/board-vm-client"] = true
 			want["rust/vos-pool-any"] = true
@@ -290,6 +292,7 @@ func TestBoardVMTableInputsChangeProductionWarrantGrammarHash(t *testing.T) {
 
 func TestWarrantLaneArtifactsSelectGrammarAndAssuranceConsumers(t *testing.T) {
 	packages := []discovery.Package{
+		{Name: "rust/board-vm-client", Language: "rust"},
 		{Name: "rust/warrant-grammar", Language: "rust"},
 		{Name: "rust/ca-assurance-report", Language: "rust"},
 		{Name: "rust/ct-compare", Language: "rust"},
@@ -770,6 +773,7 @@ func TestWarrantDocumentGlobAgreesWithPredicate(t *testing.T) {
 // the three Rust package builds but not by the Python oracle.
 func TestNegativeControlCheckerSelectsDeclaredConsumers(t *testing.T) {
 	packages := []discovery.Package{
+		{Name: "rust/board-vm-client", Language: "rust"},
 		{Name: "rust/warrant-grammar", Language: "rust"},
 		{Name: "rust/vos-pool-any", Language: "rust"},
 		{Name: "rust/vos-pool-bitmap", Language: "rust"},
@@ -794,6 +798,7 @@ func TestNegativeControlCheckerSelectsDeclaredConsumers(t *testing.T) {
 		if input == "code/scripts/warrant_negctl.py" {
 			want = map[string]bool{
 				"rust/warrant-grammar":       true,
+				"rust/board-vm-client":       true,
 				"rust/board-vm-protocol":     true,
 				"rust/board-vm-ir":           true,
 				"rust/vos-pool-any":          true,
