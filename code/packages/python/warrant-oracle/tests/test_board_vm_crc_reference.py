@@ -22,6 +22,7 @@ from warrant_negctl import run_command  # noqa: E402
 SPEC_REL = Path("code/specs/board-vm-crc.warrant")
 FIXTURE_REL = Path("code/specs/fixtures/board-vm-crc-warrant-v2")
 PROFILE_REL = FIXTURE_REL / "corpus.profile"
+CARGO_CONFIG_REL = Path("code/packages/rust/.cargo/config.toml")
 SPEC = ROOT / SPEC_REL
 FIXTURE = ROOT / FIXTURE_REL
 PROFILE = ROOT / PROFILE_REL
@@ -158,6 +159,19 @@ def run_controls() -> None:
             "-p", "coding_adventures_warrant_corpus_gen", "--bin", "warrant-corpus-gen", "--",
             "--warrant", cli_paths[0], "--profile", cli_paths[1], "--out", cli_paths[2],
         ]
+        # Cargo discovers config from its working directory, not from an
+        # absolute --manifest-path. This invocation runs from the detached
+        # corpus mirror, so carry over the canonical Rust workspace linker policy.
+        config_source = ROOT / CARGO_CONFIG_REL
+        if not config_source.is_file():
+            raise AssertionError(f"canonical Rust Cargo config is missing: {config_source}")
+        cargo_config = mirror / ".cargo"
+        cargo_config.mkdir()
+        config_target = cargo_config / "config.toml"
+        shutil.copyfile(config_source, config_target)
+        if config_target.read_bytes() != config_source.read_bytes():
+            raise AssertionError("temporary mirror Cargo config differs from the canonical Rust workspace config")
+
         # `run_command` owns the process group/tree and captures output to temp files. Its
         # wrapper has no cwd parameter, so this constant Python shim changes cwd and
         # launches cargo with an argument vector, without involving a shell.

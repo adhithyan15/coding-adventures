@@ -5,7 +5,8 @@ from __future__ import annotations
 import math
 from collections.abc import Sequence
 
-import pytest
+from _harness import assert_raises, register_module_tests
+from coding_adventures_test_bootstrap import Suite
 
 from dsp_filters import (
     MAX_ORDER,
@@ -112,16 +113,19 @@ def test_checked_inputs_are_strict_and_integer_rounding_is_documented() -> None:
         pass
 
     for bad in (True, FloatSubclass(1.0), "1", math.inf, math.nan, 10**10000):
-        with pytest.raises(InvalidCoefficientError):
-            CheckedBiquad(bad, 0.0, 0.0, 1.0, 0.0, 0.0)
+        assert_raises(
+            InvalidCoefficientError,
+            lambda bad=bad: CheckedBiquad(bad, 0.0, 0.0, 1.0, 0.0, 0.0),
+        )
 
-    with pytest.raises(InvalidCoefficientError):
-        CheckedBiquad(1.0, 0.0, 0.0, -0.0, 0.0, 0.0)
+    assert_raises(
+        InvalidCoefficientError,
+        lambda: CheckedBiquad(1.0, 0.0, 0.0, -0.0, 0.0, 0.0),
+    )
 
     identity = CheckedBiquad(1, 0, 0, 1, 0, 0)
     assert identity.process_sample(2**53 + 1) == float(2**53)
-    with pytest.raises(InvalidCoefficientError):
-        identity.process_sample(True)
+    assert_raises(InvalidCoefficientError, lambda: identity.process_sample(True))
 
 
 def test_checked_sample_rejects_output_and_each_candidate_delay_overflow() -> None:
@@ -129,42 +133,48 @@ def test_checked_sample_rejects_output_and_each_candidate_delay_overflow() -> No
     assert math.isfinite(large)
 
     output_overflow = CheckedBiquad(2.0, 0.0, 0.0, 1.0, 0.0, 0.0)
-    with pytest.raises(InvalidCoefficientError):
-        output_overflow.process_sample(large)
+    assert_raises(
+        InvalidCoefficientError, lambda: output_overflow.process_sample(large)
+    )
     assert output_overflow.process_sample(0.0) == 0.0
 
     z1_overflow = CheckedBiquad(0.0, 2.0, 0.0, 1.0, 0.0, 0.0)
-    with pytest.raises(InvalidCoefficientError):
-        z1_overflow.process_sample(large)
+    assert_raises(InvalidCoefficientError, lambda: z1_overflow.process_sample(large))
     assert z1_overflow.process_sample(0.0) == 0.0
 
     z2_overflow = CheckedBiquad(0.0, 0.0, 2.0, 1.0, 0.0, 0.0)
-    with pytest.raises(InvalidCoefficientError):
-        z2_overflow.process_sample(large)
+    assert_raises(InvalidCoefficientError, lambda: z2_overflow.process_sample(large))
     assert z2_overflow.process_sample(0.0) == 0.0
 
-    with pytest.raises(InvalidCoefficientError):
-        CheckedBiquad(2.0, 0.0, 0.0, float.fromhex("0x0.0000000000001p-1022"), 0.0, 0.0)
+    assert_raises(
+        InvalidCoefficientError,
+        lambda: CheckedBiquad(
+            2.0, 0.0, 0.0, float.fromhex("0x0.0000000000001p-1022"), 0.0, 0.0
+        ),
+    )
 
 
 def test_checked_state_is_atomic_for_invalid_samples_accessors_and_overflow() -> None:
     delay = CheckedBiquad(0.0, 0.0, 1.0, 1.0, 0.0, 0.0)
     assert delay.process([1.0, 2.0]) == [0.0, 0.0]
-    with pytest.raises(InvalidCoefficientError):
-        delay.process([3.0, math.nan, 4.0])
+    assert_raises(
+        InvalidCoefficientError, lambda: delay.process([3.0, math.nan, 4.0])
+    )
     assert delay.process([0.0, 0.0]) == [1.0, 2.0]
 
     delay.reset()
-    with pytest.raises(RuntimeError, match="caller accessor failed"):
-        delay.process(_RaiseOnSecond())
+    assert_raises(
+        RuntimeError,
+        lambda: delay.process(_RaiseOnSecond()),
+        match="caller accessor failed",
+    )
     assert delay.process([0.0, 0.0]) == [0.0, 0.0]
 
     maximum = float.fromhex("0x1.fffffffffffffp+1023")
     assert math.isfinite(maximum)
     rounded = CheckedBiquad(maximum, 0.0, 0.0, 1.0, 1.0, 0.0)
     assert rounded.process_sample(1.0) == maximum
-    with pytest.raises(InvalidCoefficientError):
-        rounded.process_sample(2.0)
+    assert_raises(InvalidCoefficientError, lambda: rounded.process_sample(2.0))
     assert rounded.process_sample(0.0) == -maximum
     rounded.reset()
     assert rounded.process_sample(1.0) == maximum
@@ -188,14 +198,21 @@ def test_checked_lengths_are_captured_once_and_caller_length_errors_propagate() 
     assert CheckedBiquad(1, 0, 0, 1, 0, 0).process(signal) == [1.0]
     assert signal.length_reads == 1
     marker = RuntimeError("caller length marker")
-    with pytest.raises(RuntimeError, match="caller length marker") as raised:
-        CheckedBiquad(1, 0, 0, 1, 0, 0).process(_RaiseOnLength(marker))
-    assert raised.value is marker
+    raised = assert_raises(
+        RuntimeError,
+        lambda: CheckedBiquad(1, 0, 0, 1, 0, 0).process(_RaiseOnLength(marker)),
+        match="caller length marker",
+    )
+    assert raised is marker
 
     assert CheckedBiquad(1, 0, 0, 1, 0, 0).process(_StaticLengthSequence()) == [1.0]
     for raw_length in (True, 1.0, _IntSubclass(1), _IndexHook(), -1, 2**100):
-        with pytest.raises(InvalidCoefficientError):
-            CheckedBiquad(1, 0, 0, 1, 0, 0).process(_RawLengthSequence(raw_length))
+        assert_raises(
+            InvalidCoefficientError,
+            lambda rl=raw_length: CheckedBiquad(1, 0, 0, 1, 0, 0).process(
+                _RawLengthSequence(rl)
+            ),
+        )
 
 
 def test_checked_sos_is_one_shot_ordered_and_preserves_empty_identity_zero() -> None:
@@ -203,14 +220,14 @@ def test_checked_sos_is_one_shot_ordered_and_preserves_empty_identity_zero() -> 
     half = [0.5, 0.0, 0.0, 1.0, 0.0, 0.0]
     gain_two = [2.0, 0.0, 0.0, 1.0, 0.0, 0.0]
     assert checked_sosfilt([half, gain_two], [large]) == [large]
-    with pytest.raises(InvalidCoefficientError):
-        checked_sosfilt([gain_two, half], [large])
+    assert_raises(
+        InvalidCoefficientError, lambda: checked_sosfilt([gain_two, half], [large])
+    )
 
     identity = checked_sosfilt([], [-0.0, 1.0])
     assert math.copysign(1.0, identity[0]) == -1.0
     assert identity[1] == 1.0
-    with pytest.raises(EmptySignalError):
-        checked_sosfilt([], [])
+    assert_raises(EmptySignalError, lambda: checked_sosfilt([], []))
 
 
 def test_checked_sos_validation_order_avoids_poison_accessors() -> None:
@@ -222,25 +239,30 @@ def test_checked_sos_validation_order_avoids_poison_accessors() -> None:
             raise AssertionError("section indexed before signal check")
 
     empty_sections = PoisonSectionLength()
-    with pytest.raises(EmptySignalError):
-        checked_sosfilt(empty_sections, [])
+    assert_raises(EmptySignalError, lambda: checked_sosfilt(empty_sections, []))
 
     overlong_signal = _PoisonSequence(MAX_SAMPLES + 1)
     overcap_sections = _PoisonSequence(MAX_ORDER + 1)
-    with pytest.raises(InvalidCoefficientError):
-        checked_sosfilt(overcap_sections, overlong_signal)
+    assert_raises(
+        InvalidCoefficientError,
+        lambda: checked_sosfilt(overcap_sections, overlong_signal),
+    )
     assert overlong_signal.reads == 0
     assert overcap_sections.reads == 0
 
-    with pytest.raises(InvalidCoefficientError):
-        checked_sosfilt(overcap_sections, [1.0])
+    assert_raises(
+        InvalidCoefficientError, lambda: checked_sosfilt(overcap_sections, [1.0])
+    )
     assert overcap_sections.reads == 0
 
-    with pytest.raises(InvalidCoefficientError):
-        checked_sosfilt([object()], [1.0])
+    assert_raises(InvalidCoefficientError, lambda: checked_sosfilt([object()], [1.0]))
 
-    with pytest.raises(InvalidCoefficientError):
-        CheckedBiquad(1, 0, 0, 1, 0, 0).process(_PoisonSequence(MAX_SAMPLES + 1))
+    assert_raises(
+        InvalidCoefficientError,
+        lambda: CheckedBiquad(1, 0, 0, 1, 0, 0).process(
+            _PoisonSequence(MAX_SAMPLES + 1)
+        ),
+    )
 
     class WrongRow(Sequence[object]):
         def __init__(self, row_length: int) -> None:
@@ -256,8 +278,9 @@ def test_checked_sos_validation_order_avoids_poison_accessors() -> None:
 
     for row_length in (5, 7):
         row = WrongRow(row_length)
-        with pytest.raises(InvalidCoefficientError):
-            checked_sosfilt([row], [1.0])
+        assert_raises(
+            InvalidCoefficientError, lambda row=row: checked_sosfilt([row], [1.0])
+        )
         assert row.reads == 0
 
     class InvalidFirstSlot(Sequence[object]):
@@ -276,8 +299,7 @@ def test_checked_sos_validation_order_avoids_poison_accessors() -> None:
             return 0.0
 
     row = InvalidFirstSlot()
-    with pytest.raises(InvalidCoefficientError):
-        checked_sosfilt([row], [1.0])
+    assert_raises(InvalidCoefficientError, lambda: checked_sosfilt([row], [1.0]))
     assert row.reads == [0]
 
 
@@ -295,3 +317,8 @@ def test_checked_exact_sample_and_section_caps() -> None:
 
     sections = [([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]) for _ in range(MAX_ORDER)]
     assert checked_sosfilt(sections, [1.0]) == [1.0]
+
+
+def register_tests(suite: Suite, prefix: str = "checked_biquad") -> None:
+    """Register all checked Biquad/SOS tests on ``suite``."""
+    register_module_tests(suite, prefix, globals())
