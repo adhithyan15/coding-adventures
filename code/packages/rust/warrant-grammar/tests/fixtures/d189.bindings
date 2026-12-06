@@ -1,0 +1,12 @@
+package d189_subject
+revision 0.1.0
+spec code/packages/rust/warrant-grammar/tests/fixtures/d189.warrant
+output code/packages/rust/warrant-grammar/tests/generated/d189_evidence.rs
+seed 0x4431383900000001
+property_cases 8
+fuzz_iterations 8
+negctl_fuzz_iterations 8
+exhaustive_budget 32
+struct Impl path=d189_subject::Impl fields=x:u8,choice:u8
+op advance export=advance args=Impl ret=(bool,Impl) faults=tuple1-field-flip-last
+op preserve_record export=preserve_record args=Impl ret=Impl faults=field-flip-last
