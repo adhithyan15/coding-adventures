@@ -593,9 +593,11 @@ usage.
 |---|---|---|
 | `os.ReadFile(path)` | `fs:read:{path}` | `capabilitycage.ReadFile(m, path)` |
 | `os.Create(path)` | `fs:create:{path}` | `capabilitycage.CreateFile(m, path)` |
-| `net.Dial()` | `net:connect:{host}:{port}` | `capabilitycage.Connect(m, host, port)` |
+| `net.Dial()` or `net.Dialer.DialContext()` | `net:connect:{host}:{port}` | `capabilitycage.Connect(m, host, port)` |
 | `os/exec.Command()` | `proc:exec:{cmd}` | `capabilitycage.Exec(m, cmd, args)` |
 | `os.Getenv(key)` | `env:read:{key}` | `capabilitycage.ReadEnv(m, key)` |
+
+For Go analysis, ordinary name resolution performed only to complete a requested `net.Dial` or `net.Dialer.DialContext` is part of `net:connect`; it does not add `net:dns`. Direct address discovery such as `net.LookupHost`, `net.LookupAddr`, or a `net.Resolver.Lookup*` operation requires `net:dns`. `net.LookupPort` and `net.Resolver.LookupPort` consult the local service-name database rather than performing DNS; until that distinct effect has a capability rule, analyzers report it conservatively and fail closed. The Go analyzer’s operation and fallback contract is specified in [BVM11j](BVM11j-go-capability-analysis-scopes.md).
 
 **TypeScript — flagged patterns (ESLint rule `capability-cage/no-raw-io`):**
 
