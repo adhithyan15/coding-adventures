@@ -121,6 +121,43 @@ class BoundedJsonWindowsCITests(unittest.TestCase):
             set(affected),
         )
 
+    def test_go_capability_analyzer_selects_macos_but_other_go_does_not(self):
+        analyzer = "go/ca-capability-analyzer"
+        plan = {
+            "affected_packages": [analyzer],
+            "packages": [{"name": analyzer, "language": "go"}],
+            "platform_overrides": {
+                "linux": {"affected_packages": [analyzer]},
+                "darwin": {"affected_packages": [analyzer]},
+                "windows": {"affected_packages": [analyzer]},
+            },
+        }
+        out = self.plan(plan, RUN_MACOS_OS_SUITES="true")
+        entries = json.loads(out["build_matrix"])
+        self.assertIn("macos-latest", [entry["os"] for entry in entries])
+        self.assertIn(
+            "RUN_MACOS_OS_SUITES: ${{ steps.detect.outputs.run_build_macos_os_suites }}",
+            CI,
+        )
+
+        unrelated = "go/neural-framework"
+        out = self.plan(
+            {
+                "affected_packages": [unrelated],
+                "packages": [{"name": unrelated, "language": "go"}],
+                "platform_overrides": {
+                    "linux": {"affected_packages": [unrelated]},
+                    "darwin": {"affected_packages": [unrelated]},
+                    "windows": {"affected_packages": [unrelated]},
+                },
+            },
+            RUN_MACOS_OS_SUITES="false",
+        )
+        unrelated_entries = json.loads(out["build_matrix"])
+        self.assertNotIn(
+            "macos-latest", [entry["os"] for entry in unrelated_entries]
+        )
+
     def test_adaptive_pr_matrix_rejects_missing_or_partial_partition(self):
         selected = {
             "schema_version": 1,
