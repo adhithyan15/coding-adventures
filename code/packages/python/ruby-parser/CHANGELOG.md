@@ -6,6 +6,7 @@ All notable changes to the Ruby Parser package will be documented in this file.
 
 ### Changed
 
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_ruby_parser.py`).
 - Regenerated for #18798's next batch: `return`, `break` and `next` take a
   trailing modifier (`return x if c`, `next unless c`) as a
   `modifier_statement`, and a jump followed by a modifier is no longer a
