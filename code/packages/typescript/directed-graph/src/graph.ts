@@ -108,6 +108,18 @@ export type GraphPropertyValue = string | number | boolean | null;
 export type GraphPropertyBag = Record<string, GraphPropertyValue>;
 export type WeightedEdge = readonly [string, string, number];
 
+/** A directed edge between component indices in a condensation graph. */
+export type CondensationEdge = readonly [fromComponent: number, toComponent: number];
+
+/**
+ * The DAG formed by collapsing each strongly connected component to one node.
+ * Component indices refer to the stable order in `components`.
+ */
+export interface CondensationGraph {
+  readonly components: readonly (readonly string[])[];
+  readonly edges: readonly CondensationEdge[];
+}
+
 function edgeKey(fromNode: string, toNode: string): string {
   return `${fromNode}\0${toNode}`;
 }
@@ -953,6 +965,57 @@ export class Graph {
 
     components.sort((left, right) => compareStrings(left[0]!, right[0]!));
     return components;
+  }
+
+  /**
+   * Return the DAG quotient obtained by collapsing every strongly connected
+   * component into one component index. Components use the same deterministic
+   * order as `stronglyConnectedComponents()`, and every crossing edge appears
+   * once, ordered by source and destination index. Internal edges disappear;
+   * isolated nodes remain as singleton components. The result is deeply frozen
+   * and detached from the graph. An empty graph returns empty arrays.
+   *
+   * Uses the iterative SCC traversal followed by one scan of graph edges.
+   * If Q is the number of quotient edges, deterministic ordering takes
+   * O(V + E + V log V + Q log Q) time and O(V + Q) additional space.
+   */
+  condensation(): CondensationGraph {
+    const components = this.stronglyConnectedComponents();
+    const componentOf = new Map<string, number>();
+    components.forEach((component, index) => {
+      for (const node of component) componentOf.set(node, index);
+    });
+
+    const quotient = new Map<number, Set<number>>();
+    for (const [fromNode, successors] of this._forward) {
+      const fromComponent = componentOf.get(fromNode)!;
+      for (const toNode of successors.keys()) {
+        const toComponent = componentOf.get(toNode)!;
+        if (fromComponent === toComponent) continue;
+        let destinations = quotient.get(fromComponent);
+        if (destinations === undefined) {
+          destinations = new Set<number>();
+          quotient.set(fromComponent, destinations);
+        }
+        destinations.add(toComponent);
+      }
+    }
+
+    const edges: CondensationEdge[] = [];
+    for (const [fromComponent, destinations] of quotient) {
+      for (const toComponent of destinations) {
+        edges.push(Object.freeze([fromComponent, toComponent] as const));
+      }
+    }
+    edges.sort((left, right) => left[0] - right[0] || left[1] - right[1]);
+
+    const frozenComponents = Object.freeze(
+      components.map((component) => Object.freeze(component)),
+    );
+    return Object.freeze({
+      components: frozenComponents,
+      edges: Object.freeze(edges),
+    });
   }
 
   private assertNode(node: string): void {

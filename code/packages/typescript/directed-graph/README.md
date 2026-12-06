@@ -96,6 +96,12 @@ console.log(g.affectedNodes(new Set(["parse"])));
 | `independentGroups()` | Partition into parallel execution levels |
 | `affectedNodes(changed)` | Changed nodes + all transitive dependents (returns `Set`) |
 | `stronglyConnectedComponents()` | All maximal mutually reachable node groups; members and groups sorted deterministically |
+| `condensation()` | Frozen DAG quotient with deterministic SCC membership and deduplicated `[fromComponent, toComponent]` edges |
+
+The condensation result's component indices refer to its `components` array.
+An original edge within one component disappears; every crossing edge appears
+once. Isolated nodes remain as singleton components. This turns cycles in the
+source graph into individual component nodes and leaves an acyclic quotient.
 
 ### Error Classes
 

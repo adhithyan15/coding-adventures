@@ -11,6 +11,7 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- Added `Graph.condensation()` and readonly `CondensationGraph` / `CondensationEdge` types for a deterministic, frozen DAG quotient of the graph's SCCs.
 - Added iterative Kosaraju `stronglyConnectedComponents()` with deterministic component and member ordering.
 - Published the built ESM entry point and TypeScript declarations through package exports while preserving the source entry point for workspace tooling.
 - Added graph, node, and directed edge property bags using JSON-like scalar values.
