@@ -1,2 +1,3 @@
 REM # build-tool: deps=python/rank-statistics
 set PYTHONPATH=src;..\test-bootstrap\src;..\rank-statistics\src&& python tests\test_microbenchmark.py
+python ../../../../code/scripts/microbenchmark-installed-consumer.py python

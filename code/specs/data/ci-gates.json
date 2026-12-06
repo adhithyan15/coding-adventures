@@ -557,10 +557,11 @@
     },
     "build-macos-os-suites": {
       "scope": "step",
-      "description": "Suites that run only on the macOS build leg, independent of any toolchain flag.",
+      "description": "Suites that run only on macOS plus the Go capability analyzer tests whose temp-path and architecture checks are platform-sensitive.",
       "packages": [
         "typescript/forme-sandbox-core",
-        "typescript/forme-sandbox-macos"
+        "typescript/forme-sandbox-macos",
+        "go/ca-capability-analyzer"
       ],
       "paths": [
         "code/scripts/adj_stdlib_provenance.py",
