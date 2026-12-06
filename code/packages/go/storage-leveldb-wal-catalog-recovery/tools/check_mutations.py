@@ -89,3 +89,17 @@ mutation(
     "TestRecoverWithBudgetSelectedFileCountPreflight",
     "strict zero selected-file cap=",
 )
+mutation(
+    "report-exact-captured-descriptor-bytes",
+    "DescriptorBytes: admittedBytes,",
+    "DescriptorBytes: 0,",
+    "TestRecoverWithBudgetAndUsageReportsExactCapturedTotals",
+    "bounded usage result=",
+)
+mutation(
+    "withhold-partial-usage-on-later-open-refusal",
+    "return Recovered{}, Usage{}, &FileError{Log: log, Stage: StageOpen, Err: err}",
+    "return Recovered{}, Usage{SelectedFiles: uint64(len(logs))}, &FileError{Log: log, Stage: StageOpen, Err: err}",
+    "TestRecoverWithBudgetAndUsageReturnsZeroOnRefusalAfterPrefix",
+    "second-file open refusal=",
+)

@@ -367,6 +367,67 @@ func TestRecoverWithBudgetSelectedFileCountPreflight(t *testing.T) {
 	}
 }
 
+func TestRecoverWithBudgetAndUsageReportsExactCapturedTotals(t *testing.T) {
+	firstName, emptyName := "001.log", "2.log"
+	firstData := fullFrame(t, batch(1, []byte("key"), []byte("value")))
+	files := map[string]*walFile{
+		firstName: {name: firstName, data: firstData},
+		emptyName: {name: emptyName},
+	}
+	directory := newWALDirectory(files)
+	logs := []storageleveldbwalcatalog.Log{{Number: 1, Name: firstName}, {Number: 2, Name: emptyName}}
+	budget := testBudget(uint64(len(firstData)), uint64(len(firstData)), 1, 1)
+	budget.MaxSelectedFiles = 2
+	got, usage, err := RecoverWithBudgetAndUsage(directory, logs, limits(), budget)
+	wantUsage := Usage{SelectedFiles: 2, DescriptorBytes: uint64(len(firstData)), RetainedEntries: 1}
+	if err != nil || usage != wantUsage || len(got.Runs) != 2 || got.Runs[0].File.Run.Len() != 1 || got.Runs[1].File.Run.Len() != 0 {
+		t.Fatalf("bounded usage result=(%+v,%+v,%v), want usage %+v", got, usage, err, wantUsage)
+	}
+	events, maxActive, active := directory.trace()
+	wantEvents := []string{
+		"open:" + firstName, "stat:" + firstName, "read:" + firstName, "close:" + firstName,
+		"open:" + emptyName, "stat:" + emptyName, "close:" + emptyName,
+	}
+	if !slices.Equal(events, wantEvents) || maxActive != 1 || active != 0 {
+		t.Fatalf("usage re-opened/restatted files or changed order: events=%v max/active=%d/%d", events, maxActive, active)
+	}
+
+	empty, emptyUsage, err := RecoverWithBudgetAndUsage(newWALDirectory(nil), nil, limits(), Budget{})
+	if err != nil || !isZeroRecovered(empty) || emptyUsage != (Usage{}) {
+		t.Fatalf("empty bounded usage=(%+v,%+v,%v)", empty, emptyUsage, err)
+	}
+}
+
+func TestRecoverWithBudgetAndUsageReturnsZeroOnRefusalAfterPrefix(t *testing.T) {
+	firstName, secondName := "1.log", "2.log"
+	firstData := fullFrame(t, batch(1, []byte("key"), []byte("value")))
+	failure := errors.New("second log open refused")
+	first := &walFile{name: firstName, data: firstData}
+	directory := newWALDirectory(map[string]*walFile{firstName: first})
+	directory.openErrs[secondName] = failure
+	logs := []storageleveldbwalcatalog.Log{{Number: 1, Name: firstName}, {Number: 2, Name: secondName}}
+	budget := testBudget(uint64(len(firstData)), uint64(len(firstData))*2-1, 4, 4)
+	budget.MaxSelectedFiles = 2
+	got, usage, err := RecoverWithBudgetAndUsage(directory, logs, limits(), budget)
+	var fileFailure *FileError
+	if !errors.As(err, &fileFailure) || fileFailure.Log != logs[1] || fileFailure.Stage != StageOpen || fileFailure.Err != failure ||
+		!isZeroRecovered(got) || usage != (Usage{}) {
+		t.Fatalf("second-file open refusal=(%+v,%+v,%v), want zero result and usage", got, usage, err)
+	}
+	events, _, active := directory.trace()
+	if active != 0 || !slices.Equal(events, []string{"open:1.log", "stat:1.log", "read:1.log", "close:1.log", "open:2.log"}) {
+		t.Fatalf("failure effects=%v active=%d", events, active)
+	}
+
+	second := &walFile{name: secondName, data: firstData}
+	directory = newWALDirectory(map[string]*walFile{firstName: {name: firstName, data: firstData}, secondName: second})
+	got, usage, err = RecoverWithBudgetAndUsage(directory, logs, limits(), budget)
+	assertFileFailure(t, got, err, logs[1], StageBudget, ErrTotalByteLimit)
+	if usage != (Usage{}) {
+		t.Fatalf("total-byte refusal exposed partial usage: %+v", usage)
+	}
+}
+
 func TestRecoverWithBudgetFileAndTotalBytesRefuseBeforeReplay(t *testing.T) {
 	name := "1.log"
 	data := fullFrame(t, batch(1, []byte("key"), []byte("value")))
@@ -737,6 +798,38 @@ func FuzzCatalogFileCountBudget(f *testing.F) {
 		}
 		if events, maxActive, active := directory.trace(); active != 0 || maxActive > 1 || len(events) != count*3 {
 			t.Fatalf("within-cap effects=%v max/active=%d/%d", events, maxActive, active)
+		}
+	})
+}
+
+func FuzzCatalogBudgetUsage(f *testing.F) {
+	f.Add(fullFrameForSeed(batch(4, []byte("key"), []byte("value"))), uint8(255), uint8(255), uint8(1), uint8(1))
+	f.Add([]byte{}, uint8(0), uint8(0), uint8(0), uint8(0))
+	f.Add([]byte{0xff}, uint8(1), uint8(1), uint8(1), uint8(1))
+	f.Fuzz(func(t *testing.T, data []byte, fileCap, totalCap, operationCap, entryCap uint8) {
+		if len(data) > storageleveldblogfragment.BlockBytes {
+			t.Skip()
+		}
+		name := "1.log"
+		directory := newWALDirectory(map[string]*walFile{name: {name: name, data: append([]byte(nil), data...)}})
+		got, usage, err := RecoverWithBudgetAndUsage(
+			directory,
+			[]storageleveldbwalcatalog.Log{{Number: 1, Name: name}},
+			limits(),
+			testBudget(uint64(fileCap), uint64(totalCap), uint64(operationCap), uint64(entryCap)),
+		)
+		if err != nil {
+			if !isZeroRecovered(got) || usage != (Usage{}) {
+				t.Fatalf("refusal published recovered data or usage: (%+v,%+v,%v)", got, usage, err)
+			}
+		} else {
+			if len(got.Runs) != 1 || usage.SelectedFiles != 1 || usage.DescriptorBytes != uint64(len(data)) ||
+				usage.RetainedEntries != uint64(got.Runs[0].File.Run.Len()) || usage.RetainedEntries > uint64(entryCap) {
+				t.Fatalf("success usage mismatch: result=%+v usage=%+v", got, usage)
+			}
+			if uint64(len(data)) > uint64(fileCap) || uint64(len(data)) > uint64(totalCap) {
+				t.Fatalf("success exceeds byte budgets: size=%d caps=%d/%d", len(data), fileCap, totalCap)
+			}
 		}
 	})
 }

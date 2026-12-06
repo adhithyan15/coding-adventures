@@ -42,6 +42,14 @@ In the public DB open path, live table decoding
 happens before WAL catalog replay, so these WAL limits do not claim to bound
 table memory or the full open operation.
 
+`RecoverWithBudgetAndUsage` is the opt-in form for a caller that must continue
+accounting across another held WAL. Its `Usage` reports exact sizes captured
+during this successful open sequence and the sum of the returned frozen runs'
+`Run.Len()` values. It performs no extra opens or Stat calls. Both `Usage` and
+the recovered catalog are zero on any refusal, including one after earlier
+files completed. The `Recover` and `RecoverWithBudget` signatures remain
+available.
+
 Run `sh BUILD` and `sh BUILD_windows` for package checks. The guided fuzz and
 named mutation controls are:
 
@@ -49,5 +57,6 @@ named mutation controls are:
 go test -run=^$ -fuzz=FuzzCatalogLogOrder -fuzztime=100000x -parallel=1
 go test -run=^$ -fuzz=FuzzCatalogRecoveryBudgets -fuzztime=100000x -parallel=1
 go test -run=^$ -fuzz=FuzzCatalogFileCountBudget -fuzztime=100000x -parallel=1
+go test -run=^$ -fuzz=FuzzCatalogBudgetUsage -fuzztime=100000x -parallel=1
 python3 tools/check_mutations.py
 ```
