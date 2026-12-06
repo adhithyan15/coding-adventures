@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import math
 
+from _harness import register_module_tests
+from coding_adventures_test_bootstrap import Suite
+
 from dsp_stft import WindowType, stft
 
 
@@ -40,3 +43,8 @@ def test_stft_frequency_localization() -> None:
     ]
     max_bin = max(range(bins), key=lambda k: powers[k])
     assert max_bin == k_target
+
+
+def register_tests(suite: Suite, prefix: str = "stft") -> None:
+    """Register all STFT tests on ``suite``."""
+    register_module_tests(suite, prefix, globals())
