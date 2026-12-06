@@ -1,6 +1,6 @@
 # @coding-adventures/directed-graph
 
-A directed graph library with weighted directed edges, graph/node/edge metadata, topological sort, cycle detection, transitive closure, and parallel execution level computation. Built for use in build systems, dependency resolution, task scheduling, and graph-defined neural-network runtimes.
+A directed graph library with weighted directed edges, graph/node/edge metadata, topological sort, cycle detection, transitive closure, strongly connected components, and parallel execution level computation. Built for use in build systems, dependency resolution, task scheduling, and graph-defined neural-network runtimes.
 
 ## Where it fits in the stack
 
@@ -95,6 +95,7 @@ console.log(g.affectedNodes(new Set(["parse"])));
 | `transitiveDependents(node)` | All nodes that depend on node, reverse (returns `Set`) |
 | `independentGroups()` | Partition into parallel execution levels |
 | `affectedNodes(changed)` | Changed nodes + all transitive dependents (returns `Set`) |
+| `stronglyConnectedComponents()` | All maximal mutually reachable node groups; members and groups sorted deterministically |
 
 ### Error Classes
 

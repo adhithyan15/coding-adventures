@@ -54,6 +54,43 @@ function expectSetsEqual(actual: Set<string>, expected: Set<string>): void {
   expect([...actual].sort()).toEqual([...expected].sort());
 }
 
+function partitionMatchesReachability(graph: Graph, components: string[][]): boolean {
+  const nodes = graph.nodes();
+  const reachable = new Map(nodes.map((node) => [node, new Set([node])]));
+  for (const node of nodes) {
+    for (const successor of graph.successors(node)) reachable.get(node)!.add(successor);
+  }
+  // Floyd-Warshall reachability is independent of the SCC DFS algorithm.
+  for (const via of nodes) {
+    for (const from of nodes) {
+      if (!reachable.get(from)!.has(via)) continue;
+      for (const to of nodes) {
+        if (reachable.get(via)!.has(to)) reachable.get(from)!.add(to);
+      }
+    }
+  }
+  const componentOf = new Map<string, number>();
+  let memberCount = 0;
+  components.forEach((component, index) => {
+    component.forEach((node) => {
+      memberCount += 1;
+      if (componentOf.has(node)) componentOf.set(node, -1);
+      else componentOf.set(node, index);
+    });
+  });
+  if (memberCount !== nodes.length || componentOf.size !== nodes.length) return false;
+  if (nodes.some((node) => !componentOf.has(node))) return false;
+  if ([...componentOf.values()].some((index) => index < 0)) return false;
+  return nodes.every((from) => nodes.every((to) =>
+    (componentOf.get(from) === componentOf.get(to)) ===
+      (reachable.get(from)!.has(to) && reachable.get(to)!.has(from))
+  ));
+}
+
+function sccPartitionMatchesReachability(graph: Graph): boolean {
+  return partitionMatchesReachability(graph, graph.stronglyConnectedComponents());
+}
+
 // ======================================================================
 // Helper: build common graph shapes
 // ======================================================================
@@ -910,6 +947,75 @@ describe("Affected Nodes", () => {
 // This test models the actual dependency graph of the packages in the
 // coding-adventures repository. It serves as an integration test to make
 // sure all the algorithms work together on a realistic graph.
+
+describe("Strongly Connected Components", () => {
+  it("returns sorted SCCs including isolates", () => {
+    const g = new Graph();
+    for (const node of ["Z", "E", "D", "C", "B", "A"]) g.addNode(node);
+    g.addEdge("A", "B"); g.addEdge("B", "C"); g.addEdge("C", "A");
+    g.addEdge("C", "D"); g.addEdge("D", "E");
+    expect(g.stronglyConnectedComponents()).toEqual([["A", "B", "C"], ["D"], ["E"], ["Z"]]);
+    expect(new Graph().stronglyConnectedComponents()).toEqual([]);
+  });
+
+  it("handles self-loops and directed cycles", () => {
+    const g = new Graph({ allowSelfLoops: true });
+    g.addEdge("loop", "loop"); g.addEdge("x", "y"); g.addEdge("y", "x"); g.addNode("alone");
+    expect(g.stronglyConnectedComponents()).toEqual([["alone"], ["loop"], ["x", "y"]]);
+  });
+
+  it("matches independent reachability on exhaustive small graphs", () => {
+    for (let count = 0; count <= 4; count += 1) {
+      const pairs: Array<[number, number]> = [];
+      for (let from = 0; from < count; from += 1) for (let to = 0; to < count; to += 1) {
+        if (count === 3 || from !== to) pairs.push([from, to]);
+      }
+      for (let mask = 0; mask < 2 ** pairs.length; mask += 1) {
+        const g = new Graph({ allowSelfLoops: count === 3 });
+        for (let node = 0; node < count; node += 1) g.addNode(`n${node}`);
+        pairs.forEach(([from, to], bit) => {
+          if ((mask & (1 << bit)) !== 0) g.addEdge(`n${from}`, `n${to}`);
+        });
+        expect(sccPartitionMatchesReachability(g)).toBe(true);
+      }
+    }
+  });
+
+  it("matches reachability across seeded edge mutations and insertion orders", () => {
+    let state = 0x5cc2026;
+    const random = (): number => {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      return state / 0x1_0000_0000;
+    };
+    for (let sample = 0; sample < 120; sample += 1) {
+      const edges: Array<[string, string]> = [];
+      for (let from = 0; from < 7; from += 1) for (let to = 0; to < 7; to += 1) {
+        if (from !== to && random() < 0.24) edges.push([`n${from}`, `n${to}`]);
+      }
+      const first = new Graph(); const second = new Graph();
+      for (let node = 0; node < 7; node += 1) { first.addNode(`n${node}`); second.addNode(`n${node}`); }
+      for (const [from, to] of edges) first.addEdge(from, to);
+      for (const [from, to] of [...edges].reverse()) second.addEdge(from, to);
+      expect(sccPartitionMatchesReachability(first)).toBe(true);
+      expect(sccPartitionMatchesReachability(second)).toBe(true);
+      expect(second.stronglyConnectedComponents()).toEqual(first.stronglyConnectedComponents());
+    }
+  });
+
+  it("shows a deliberately split cycle is rejected by reachability", () => {
+    const g = new Graph(); g.addEdge("a", "b"); g.addEdge("b", "a");
+    const split = [["a"], ["b"]];
+    expect(partitionMatchesReachability(g, g.stronglyConnectedComponents())).toBe(true);
+    expect(partitionMatchesReachability(g, split)).toBe(false);
+  });
+
+  it("handles deep graphs without recursion", () => {
+    const g = new Graph();
+    for (let i = 0; i < 12_000; i += 1) g.addNode(`n${i}`);
+    for (let i = 0; i < 11_999; i += 1) g.addEdge(`n${i}`, `n${i + 1}`);
+    expect(g.stronglyConnectedComponents()).toHaveLength(12_000);
+  });
+});
 
 describe("Real Repo Graph", () => {
   /**

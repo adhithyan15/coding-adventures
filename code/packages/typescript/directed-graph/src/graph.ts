@@ -891,6 +891,70 @@ export class Graph {
     return result;
   }
 
+  /**
+   * Return the strongly connected components of this graph.
+   *
+   * Each component is a maximal set of nodes where every node can reach every
+   * other node by following directed edges. Isolated nodes are returned as
+   * singleton components. Component members and the component list are sorted
+   * in JavaScript code-unit order, so the result is deterministic regardless
+   * of node or edge insertion order. An empty graph returns an empty array.
+   *
+   * Uses iterative Kosaraju DFS, avoiding call-stack limits on deep graphs.
+   * Traversal is O(V + E); deterministic sorting makes the total
+   * O(V + E + V log V), with O(V) auxiliary space.
+   */
+  stronglyConnectedComponents(): string[][] {
+    const nodes = [...this._forward.keys()];
+    const finishOrder: string[] = [];
+    const visited = new Set<string>();
+
+    // The explicit iterator stack reproduces recursive DFS post-order.
+    for (const start of nodes) {
+      if (visited.has(start)) continue;
+      visited.add(start);
+      const stack: Array<[string, Iterator<string>]> = [
+        [start, this._forward.get(start)!.keys()],
+      ];
+      while (stack.length > 0) {
+        const frame = stack[stack.length - 1]!;
+        const next = frame[1].next();
+        if (next.done) {
+          finishOrder.push(frame[0]);
+          stack.pop();
+        } else if (!visited.has(next.value)) {
+          visited.add(next.value);
+          stack.push([next.value, this._forward.get(next.value)!.keys()]);
+        }
+      }
+    }
+
+    const assigned = new Set<string>();
+    const components: string[][] = [];
+    for (let i = finishOrder.length - 1; i >= 0; i -= 1) {
+      const start = finishOrder[i]!;
+      if (assigned.has(start)) continue;
+      const component: string[] = [];
+      const stack = [start];
+      assigned.add(start);
+      while (stack.length > 0) {
+        const node = stack.pop()!;
+        component.push(node);
+        for (const predecessor of this._reverse.get(node)!.keys()) {
+          if (!assigned.has(predecessor)) {
+            assigned.add(predecessor);
+            stack.push(predecessor);
+          }
+        }
+      }
+      component.sort(compareStrings);
+      components.push(component);
+    }
+
+    components.sort((left, right) => compareStrings(left[0]!, right[0]!));
+    return components;
+  }
+
   private assertNode(node: string): void {
     if (!this.hasNode(node)) {
       throw new NodeNotFoundError(node);
@@ -940,4 +1004,8 @@ export class Graph {
     this._forward.get(fromNode)!.set(toNode, weight);
     this._reverse.get(toNode)!.set(fromNode, weight);
   }
+}
+
+function compareStrings(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
 }

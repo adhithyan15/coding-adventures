@@ -11,6 +11,8 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- Added iterative Kosaraju `stronglyConnectedComponents()` with deterministic component and member ordering.
+- Published the built ESM entry point and TypeScript declarations through package exports while preserving the source entry point for workspace tooling.
 - Added graph, node, and directed edge property bags using JSON-like scalar values.
 - Added weighted directed edge storage with `edgeWeight`, `edgesWeighted`, and `successorsWeighted`.
 - Synchronized the canonical `weight` edge property with directed edge weights.
