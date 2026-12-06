@@ -4,6 +4,7 @@ package resolver
 // reader. Every test here failed against the round-1 reader (9bbf7fe0eee).
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -282,14 +283,15 @@ func TestSecurityRound2LongContinuedEntriesAreRefusedQuickly(t *testing.T) {
 	}
 	body.WriteString("] }\n")
 	fixtureStarted := time.Now()
-	packages := devDepWorld(t, body.String())
+	packages := devDepWorldWith(t, body.String(), gitMarker)
 	fixtureElapsed := time.Since(fixtureStarted)
 	start := time.Now()
-	wantRefusedPackages(t, packages)
+	_, _, err := ResolveWithTestTriggers(packages)
 	elapsed := time.Since(start)
-	t.Logf("1 MiB fixture setup=%v; parser/resolver=%v", fixtureElapsed, elapsed)
+	t.Logf("1 MiB fixture setup=%v; full resolution=%v", fixtureElapsed, elapsed)
+	wantLongEntryCapRefusal(t, err, filepath.Join(packages[len(packages)-1].Path, "Cargo.toml"))
 	if elapsed > time.Second {
-		t.Fatalf("a 1 MiB continued entry took %v", elapsed)
+		t.Fatalf("full resolution of the 1 MiB continued entry took %v", elapsed)
 	}
 
 	// Over the line cap but well under the byte cap.
@@ -299,7 +301,28 @@ func TestSecurityRound2LongContinuedEntriesAreRefusedQuickly(t *testing.T) {
 		lines.WriteString("\"a\",\n")
 	}
 	lines.WriteString("] }\n")
-	wantRefused(t, lines.String())
+	packages = devDepWorldWith(t, lines.String(), gitMarker)
+	_, _, err = ResolveWithTestTriggers(packages)
+	wantLongEntryCapRefusal(t, err, filepath.Join(packages[len(packages)-1].Path, "Cargo.toml"))
+}
+
+func wantLongEntryCapRefusal(t *testing.T, err error, wantManifestPath string) {
+	t.Helper()
+	var manifestErr *CargoManifestError
+	if !errors.As(err, &manifestErr) {
+		t.Fatalf("want *CargoManifestError for the continued-entry cap, got %v", err)
+	}
+	if manifestErr.Path != wantManifestPath {
+		t.Fatalf("cap refusal names %q, want subject manifest %q", manifestErr.Path, wantManifestPath)
+	}
+	wantReason := fmt.Sprintf(
+		"line 6: one dependency entry spans more than %d lines or %d bytes",
+		maxCargoEntryLines,
+		maxCargoEntryBytes,
+	)
+	if manifestErr.Reason != wantReason {
+		t.Fatalf("continued-entry refusal reason = %q, want %q", manifestErr.Reason, wantReason)
+	}
 }
 
 // A -language run resolves path entries against every discovered package:

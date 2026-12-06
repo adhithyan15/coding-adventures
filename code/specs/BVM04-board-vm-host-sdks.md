@@ -345,6 +345,21 @@ bytecode_offset
 message
 ```
 
+Session response admission follows BVM01: a successful reply has flags exactly
+`0x02` (`is_response`), a nonzero outer request id matching the outstanding
+request, and the expected response type. An error reply has flags exactly
+`0x06` (`is_response | is_error_response`), type `ERROR`, and an inner
+`ErrorPayload.request_id` matching that same outer and outstanding id. The
+`response_required` bit is clear on all replies. Generic frame codecs remain
+structural and do not perform these session checks.
+
+A complete SDK decodes a valid `ERROR` payload into its language-native remote
+error while preserving the fields above. A deliberately limited protocol or
+session slice that has no remote-error payload API may instead return its
+existing typed exchange failure and close the session. It must not accept an
+error reply as the expected successful response; that failure path is not
+credit for decoding or mapping the remote error payload.
+
 High-level APIs should fail early where possible. If the board does not report
 PWM, `board.pwm(...)` should fail before sending bytecode.
 
@@ -389,6 +404,27 @@ pub trait BoardVmClient {
     fn reset_vm(&mut self) -> Result<(), ClientError>;
 }
 ```
+
+### `reset_vm` response contract
+
+The Rust `BoardVmClient::reset_vm` operation writes an empty `RESET_VM`
+request with the next nonzero session request ID. It returns `Ok(())` only for
+an empty `RESET_VM` response whose outer request ID matches the request and
+whose response flag is set. A correlated `ERROR` remains a typed board error;
+wrong message type, request ID, response direction, malformed frame, or
+nonempty `RESET_VM` response must remain a typed client refusal. A nonempty
+success payload is malformed even though the outer message and request ID
+match. In Rust, report a nonempty successful payload through the existing
+`ClientError::Protocol(ProtocolError::PayloadLengthMismatch)` variant rather
+than adding another `ClientError` variant.
+
+The client delegates request-ID allocation and frame encoding to
+`HostSession::reset_vm_frame` and response-envelope validation to the existing
+checked exchange path. Each invocation performs one raw-frame exchange. A
+refusal does not report cleanup success, silently consume an error, invalidate
+or promise recovery of the caller's transport, or add retry behavior. A caller
+may invoke the operation again; the session generates the next request ID and
+applies the same checks to the next exchange.
 
 The high-level hardware facade:
 

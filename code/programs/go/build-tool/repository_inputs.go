@@ -132,9 +132,13 @@ var (
 		boardVMProtocolVectorsPath,
 		boardVMProtocolReferencePath,
 	}
+	boardVMResponseExchangesPath         = "code/fixtures/board-vm/protocol/v1/response-exchanges.tsv"
 	boardVMTypeScriptBaseConfigPath      = "code/packages/typescript/tsconfig.base.json"
 	boardVMTypeScriptInputControlsPath   = "code/scripts/board_vm_typescript_input_controls.py"
 	boardVMTypeScriptInputSupervisorPath = "code/scripts/warrant_negctl.py"
+	boardVMClientResetControlsPath       = "code/scripts/board_vm_client_reset_controls.py"
+	boardVMClientResetControlsTestPath   = "code/scripts/tests/test_board_vm_client_reset_controls.py"
+	boardVMClientRustCargoConfigPath     = "code/packages/rust/.cargo/config.toml"
 	historicalUnixFixturePath            = "code/specs/fixtures/historical-unix-v1/file-read.json"
 	historicalUnixReplayPath             = "code/specs/fixtures/historical-unix-v1/replay_cli.py"
 	historicalUnixElixirBuildPath        = "code/specs/fixtures/historical-unix-v1/build_elixir.py"
@@ -301,12 +305,22 @@ var (
 		"code/packages/rust/state-machine",
 		"code/packages/rust/toml-lexer",
 		"code/packages/rust/toml-parser",
-		// VOS-039a: vos-link reads the evidence manifest with bounded-json, and every
-		// generated BUILD runs its sabotage lines through the shared negative-control checker.
+		// VOS-039a: vos-link reads the evidence manifest with bounded-json.
 		"code/packages/rust/bounded-json",
-		"code/scripts/warrant_negctl.py",
 		"code/grammars/vos_contract",
 		"code/grammars/vos_document",
+	}
+	// vosToolFiles are shared VOS BUILD inputs that are individual files rather than
+	// directories; they need exact-path matching so file edits select every VOS consumer.
+	vosToolFiles = []string{
+		"code/scripts/warrant_negctl.py",
+	}
+	vosNegctlImplementationCrates = map[string]bool{
+		"vos-pool-any":        true,
+		"vos-pool-bitmap":     true,
+		"vos-sched-any":       true,
+		"vos-sched-fp-bitmap": true,
+		"vos-sched-rr":        true,
 	}
 	// vosContractSatPaths are what a contract crate's BUILD runs ONLY when its vos.toml says
 	// `sat = "model"` (VOS-040c, VOS31 10.1 and 10.4): the host model-SAT lane,
@@ -595,11 +609,13 @@ var (
 	warrantGoRunnerPackage   = "code/packages/go/warrant-corpus"
 	warrantGoLaneCorpusPaths = append(append([]string{}, warrantGoLaneInputs...), warrantConformanceFixture)
 	warrantGoLanePilotPaths  = append(append([]string{}, warrantGoLaneInputs...), warrantGoRunnerPackage)
-	// warrantOraclePaths are the files the independent Warrant oracle
-	// (python/warrant-oracle, VER04r section 10) reads: every adopter
-	// specification it parses and the one v1 corpus it gates against. The
-	// oracle re-derives everything from the source, so a change to any of
-	// these files must re-run it (that is the gate of VER04r 10.4).
+	// The CRC checker copies this canonical workspace config into its temp
+	// mirror because Cargo discovers config from the child process cwd.
+	warrantOracleCargoConfig = "code/packages/rust/.cargo/config.toml"
+	// warrantOraclePaths are the repository files consumed by the independent
+	// Warrant oracle (python/warrant-oracle, VER04r section 10): adopter specs,
+	// the v1 corpus it gates, and the CRC checker's copied Rust Cargo config.
+	// A change to any of these files must re-run the oracle (VER04r 10.4).
 	warrantOraclePaths = append([]string{
 		"code/specs/ct-compare.warrant",
 		"code/specs/daw-timeline.warrant",
@@ -613,6 +629,7 @@ var (
 		"code/specs/indian-music-theory.warrant",
 		"code/specs/board-vm-crc.warrant",
 		"code/packages/python/warrant-oracle/tests/test_board_vm_crc_reference.py",
+		warrantOracleCargoConfig,
 		"code/scripts/warrant_negctl.py",
 		"code/specs/fixtures/ct-compare-warrant-v1/corpus.json",
 		// CV2-S3d: the BUILD also runs verify-v2 on each adopter's committed v2 fixture, with
@@ -831,6 +848,14 @@ const (
 
 var repositoryInputConsumers = []repositoryInputConsumer{
 	{
+		name:     "unknown/products",
+		language: "unknown",
+		inputs:   "the docs sources, statistics, manifests and CLI spec files its render stage reads",
+		matches:  isProductsDocsInput,
+		paths:    productsDocsPaths,
+		globs:    productsDocsGlobs,
+	},
+	{
 		name:     "go/programs/microbenchmark-experiments",
 		language: "go",
 		inputs:   "the predeclared traversal and growth experiment plans",
@@ -859,10 +884,28 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		paths:   []string{boardVMProtocolVectorsPath, boardVMProtocolReferencePath},
 	},
 	{
+		name: "rust/board-vm-client", language: "rust",
+		inputs:  "the shared high-level response exchange cases",
+		matches: isBoardVMResponseExchangeInput,
+		paths:   []string{boardVMResponseExchangesPath},
+	},
+	{
+		name: "typescript/board-vm-client", language: "typescript",
+		inputs:  "the shared high-level response exchange cases",
+		matches: isBoardVMResponseExchangeInput,
+		paths:   []string{boardVMResponseExchangesPath},
+	},
+	{
 		name: "typescript/board-vm-client", language: "typescript",
 		inputs:  "the shared TypeScript base config, isolated source-mutation controller, and process-tree supervisor",
 		matches: isBoardVMTypeScriptInputControl,
 		paths:   []string{boardVMTypeScriptBaseConfigPath, boardVMTypeScriptInputControlsPath, boardVMTypeScriptInputSupervisorPath},
+	},
+	{
+		name: "rust/board-vm-client", language: "rust",
+		inputs:  "the isolated RESET client source-control runner, its selector tests, shared process-tree supervisor, and canonical Rust Cargo config",
+		matches: isBoardVMClientResetControlInput,
+		paths:   []string{boardVMClientResetControlsPath, boardVMClientResetControlsTestPath, boardVMTypeScriptInputSupervisorPath, boardVMClientRustCargoConfigPath},
 	},
 	// F02's public Python replay reads the canonical Rust-owned corpus and its
 	// independent candidate oracle. Register both exact inputs for selection,
@@ -1419,6 +1462,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	},
 	vosImplementationRow("vos-sched-fp-bitmap"),
 	vosImplementationRow("vos-pool-any"),
+	vosImplementationRow("vos-pool-bitmap"),
 	vosImplementationRow("vos-sched-any"),
 	vosImplementationRow("vos-sched-rr"),
 	vosImplementationRow("vos-probe-ready"),
@@ -2908,6 +2952,10 @@ func isBoardVMProtocolCorpusInput(changed string) bool {
 	return changed == boardVMProtocolVectorsPath || changed == boardVMProtocolReferencePath
 }
 
+func isBoardVMResponseExchangeInput(changed string) bool {
+	return changed == boardVMResponseExchangesPath
+}
+
 func isJavaBoardVMProtocolInput(changed string) bool {
 	for _, path := range javaBoardVMProtocolInputPaths {
 		if changed == path {
@@ -2919,6 +2967,10 @@ func isJavaBoardVMProtocolInput(changed string) bool {
 
 func isBoardVMTypeScriptInputControl(changed string) bool {
 	return changed == boardVMTypeScriptBaseConfigPath || changed == boardVMTypeScriptInputControlsPath || changed == boardVMTypeScriptInputSupervisorPath
+}
+
+func isBoardVMClientResetControlInput(changed string) bool {
+	return changed == boardVMClientResetControlsPath || changed == boardVMClientResetControlsTestPath || changed == boardVMTypeScriptInputSupervisorPath || changed == boardVMClientRustCargoConfigPath
 }
 
 func isRustRiscvDmemReadyInput(changed string) bool {
@@ -2988,8 +3040,18 @@ func isGoRV32IBranchDepthInput(changed string) bool {
 // repositoryInputsForPackage returns exact repository-relative files that
 // package tests read and that must participate in the fallback cache key.
 func repositoryInputsForPackage(packageName string) []string {
+	if packageName == "python/warrant-oracle" {
+		// This config is copied into the detached CRC corpus mirror before Cargo
+		// runs, so changes must invalidate the oracle package's fallback hash.
+		return []string{warrantOracleCargoConfig}
+	}
 	if packageName == "java/board-vm-protocol" {
 		return append([]string(nil), javaBoardVMProtocolInputPaths...)
+	}
+	// The CRC checker copies this canonical workspace config into its temp
+	// mirror because Cargo discovers config from the child process cwd.
+	if packageName == "python/warrant-oracle" {
+		return []string{warrantOracleCargoConfig}
 	}
 	if packageName == "go/programs/microbenchmark-experiments" {
 		return microbenchmarkExperimentPlanPaths
@@ -3110,10 +3172,13 @@ func repositoryInputsForPackage(packageName string) []string {
 		return []string{
 			boardVMProtocolVectorsPath,
 			boardVMProtocolReferencePath,
+			boardVMResponseExchangesPath,
 			boardVMTypeScriptBaseConfigPath,
 			boardVMTypeScriptInputControlsPath,
 			boardVMTypeScriptInputSupervisorPath,
 		}
+	case "rust/board-vm-client":
+		return []string{boardVMResponseExchangesPath, boardVMClientResetControlsPath, boardVMClientResetControlsTestPath, boardVMTypeScriptInputSupervisorPath, boardVMClientRustCargoConfigPath}
 	case "rust/tls-limb-arithmetic":
 		return []string{tlsLimbArithmeticCasesPath, tlsLimbArithmeticOraclePath, tlsLimbMultiplyCasesPath, tlsLimbMultiplyOraclePath}
 	case "rust/tls-p256-field":
@@ -3590,15 +3655,23 @@ func isVosPublishInput(changed string) bool {
 }
 
 // isVosToolInput reports whether a changed path is a source of a tool that a VOS
-// implementation's BUILD runs outside Cargo (VOS-D066): a directory of vosToolPaths
-// (the repository-relative path with a trailing slash, never a lookalike) or one of the
-// two vos_* grammars.
+// implementation's BUILD runs outside Cargo (VOS-D066): a file from vosToolPaths,
+// one of the exact vosToolFiles, or one of the two vos_* grammars.
 //
 //	code/programs/rust/vos-link/src/check.rs   → true
 //	code/packages/rust/vos-manifest-x/src/a.rs → false
 func isVosToolInput(changed string) bool {
 	for _, d := range vosToolPaths {
 		if strings.HasPrefix(changed, d+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func isVosToolFileInput(changed string) bool {
+	for _, file := range vosToolFiles {
+		if changed == file {
 			return true
 		}
 	}
@@ -3613,12 +3686,20 @@ func isVosToolInput(changed string) bool {
 // (VOS02 D-GD3: the document name is exactly the crate name).
 func vosImplementationRow(crate string) repositoryInputConsumer {
 	doc := "code/specs/" + crate + ".warrant"
+	paths := append([]string{doc}, vosToolPaths...)
+	inputs := "its generated document " + doc + " and the VOS tools its BUILD runs outside Cargo (vos-link check-doc, vos-shape-check, the evidence generator, and the capability analyzer)"
+	if vosNegctlImplementationCrates[crate] {
+		paths = append(paths, vosToolFiles...)
+		inputs += " plus the shared warrant_negctl.py sabotage helper"
+	}
 	return repositoryInputConsumer{
 		name:     "rust/" + crate,
 		language: "rust",
-		inputs:   "its generated document " + doc + " and the VOS tools its BUILD runs outside Cargo (vos-link check-doc, vos-shape-check, the evidence generator, the capability analyzer)",
-		matches:  func(changed string) bool { return changed == doc || isVosToolInput(changed) },
-		paths:    append([]string{doc}, vosToolPaths...),
+		inputs:   inputs,
+		matches: func(changed string) bool {
+			return changed == doc || isVosToolInput(changed) || (vosNegctlImplementationCrates[crate] && isVosToolFileInput(changed))
+		},
+		paths: paths,
 	}
 }
 
