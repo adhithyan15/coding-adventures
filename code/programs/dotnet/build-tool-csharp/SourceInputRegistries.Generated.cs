@@ -1139,8 +1139,6 @@ internal static class SourceInputRegistryProjection
           "code/packages/python/music-analysis",
           "code/packages/python/parallel-execution-engine",
           "code/packages/python/parser",
-          "code/packages/python/riscv-simulator",
-          "code/packages/python/rom-bios",
           "code/packages/python/simulator-protocol",
           "code/packages/python/state-machine",
           "code/packages/python/synth-fm-wavetable",
