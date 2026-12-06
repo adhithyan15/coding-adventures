@@ -22,10 +22,24 @@ Successful `Finish` plus successful file close seals a run and reduces its
 accounting reservation to the exact encoded size. Partial or failed runs stay
 charged at the maximum size until `Remove` succeeds. Remove retries the exact
 ID; an observed `fs.ErrNotExist` completes cleanup after a lost acknowledgment.
-`Store.Close` closes owned handles once and becomes terminal, but does not
-delete namespace entries. Explicit cleanup of known-created IDs remains
-available afterward. Unknown files require a separate ownership proof and are
+`Writer.Abort` closes an unfinished file once without writing a footer. The ID
+stays known-owned but unsealed and remains charged until `Remove` succeeds; it
+cannot be opened. A successful `Finish` is irreversible, and later `Abort` is
+a no-op. `Store.Close` also closes an active writer without a footer, closes
+readers in ascending ID order, and becomes terminal, but does not delete
+namespace entries. Explicit cleanup of known-created IDs remains available
+afterward. Unknown files require a separate ownership proof and are
 intentionally outside this API's cleanup authority.
+
+After `Store.Close` has aborted its active writer, a later `Abort` returns the
+writer's prior append error or recorded close result, including nil after a
+clean close, without performing more I/O.
+
+Error precedence preserves the first append/codec refusal over a later file
+close error, which remains available through `CleanupError`. `Abort` follows
+the same rule. `Finish` returns that primary error, otherwise its close error.
+`Store.Close` returns the first close error in its fixed writer-then-reader
+order; previously returned append errors do not replace close failures.
 
 All limits are caller-supplied: attempt count also bounds retained ID metadata,
 live run count bounds retained catalog entries, reader count bounds open

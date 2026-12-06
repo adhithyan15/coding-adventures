@@ -328,8 +328,11 @@ func (store *Store) Remove(id ID) error {
 	return nil
 }
 
-// Close is terminal and attempts every open descriptor exactly once. It does
-// not remove files; known-owned entries remain available to explicit Remove.
+// Close is terminal and attempts every open descriptor exactly once, closing
+// the active writer first and then readers in ascending ID order. It returns
+// the first close error in that order and never writes an active writer footer.
+// It does not remove files; known-owned entries remain available to explicit
+// Remove afterward.
 func (store *Store) Close() error {
 	if store == nil {
 		return nil
@@ -345,6 +348,7 @@ func (store *Store) Close() error {
 		if writerErr != nil && store.closeErr == nil {
 			store.closeErr = writerErr
 		}
+		writer.aborted = true
 		writer.record.writer = nil
 		writer.record.state = runOwnedUnsealed
 	}

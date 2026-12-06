@@ -370,6 +370,172 @@ func TestPartialWriteAndCloseFailureRemainChargedAndRetryCleanup(t *testing.T) {
 	}
 }
 
+func TestAbortWritesNoFooterKeepsIDUnsealedAndAllowsCleanup(t *testing.T) {
+	backend := newBackend()
+	store, err := New(backend, testLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer, attempt, err := store.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := backend.files[attempt.ID]
+	if got := len(file.data); got != 16 {
+		t.Fatalf("new run header bytes=%d, want 16", got)
+	}
+	if err := writer.Abort(); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Abort(); err != nil {
+		t.Fatalf("repeated Abort()=%v", err)
+	}
+	if got := len(file.data); got != 16 || file.closeCalls != 1 {
+		t.Fatalf("aborted file bytes=%d close calls=%d; want header-only and one close", got, file.closeCalls)
+	}
+	if _, err := writer.Finish(); !errors.Is(err, ErrWriterClosed) {
+		t.Fatalf("Finish after Abort()=%v, want closed", err)
+	}
+	if err := writer.Append(memtable.Entry{}); !errors.Is(err, ErrWriterClosed) {
+		t.Fatalf("Append after Abort()=%v, want closed", err)
+	}
+	if _, err := store.Open(attempt.ID); !errors.Is(err, ErrRunUnsealed) || backend.openCalls != 0 {
+		t.Fatalf("Open aborted ID=%v opens=%d, want admission refusal", err, backend.openCalls)
+	}
+	if store.RetainedBytes() != testLimits().Run.MaxRunBytes {
+		t.Fatal("abort released its conservative reservation")
+	}
+	if err := store.Remove(attempt.ID); err != nil {
+		t.Fatal(err)
+	}
+	if store.RetainedBytes() != 0 {
+		t.Fatal("successful abort cleanup did not release budget")
+	}
+	_ = store.Close()
+}
+
+func TestAbortPreservesAppendAndCloseErrorsAndRetriesCleanup(t *testing.T) {
+	backend := newBackend()
+	store, err := New(backend, testLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer, attempt, err := store.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := backend.files[attempt.ID]
+	file.failWriteAt = 2
+	file.writeErr = errWrite
+	file.shortCount = 2
+	file.closeErr = errClose
+	if err := writer.Append(memtable.Entry{InternalKey: encoded(t, "a", 1), Value: []byte("value")}); err != errWrite {
+		t.Fatalf("Append()=%v, want exact raw write error", err)
+	}
+	if err := writer.Abort(); err != errWrite {
+		t.Fatalf("Abort()=%v, want prior write error", err)
+	}
+	if writer.CleanupError() != errClose || file.closeCalls != 1 {
+		t.Fatalf("cleanup error=%v close calls=%d", writer.CleanupError(), file.closeCalls)
+	}
+	if got := len(file.data); got != 18 {
+		t.Fatalf("partial run bytes=%d, want header plus 2 bytes and no footer", got)
+	}
+	if err := writer.Abort(); err != errWrite || file.closeCalls != 1 {
+		t.Fatalf("repeated Abort()=%v close calls=%d", err, file.closeCalls)
+	}
+	if _, err := writer.Finish(); err != errWrite || len(file.data) != 18 {
+		t.Fatalf("Finish after Abort()=%v bytes=%d", err, len(file.data))
+	}
+	backend.removeThenErr = true
+	backend.removeError = errRemove
+	if err := store.Remove(attempt.ID); err != errRemove {
+		t.Fatalf("first cleanup=%v, want exact error", err)
+	}
+	if store.RetainedBytes() != testLimits().Run.MaxRunBytes {
+		t.Fatal("failed cleanup released run reservation")
+	}
+	if err := store.Remove(attempt.ID); err != nil {
+		t.Fatalf("cleanup retry=%v, want absent success", err)
+	}
+	_ = store.Close()
+}
+
+func TestStoreClosePreservesExistingWriterPrecedenceAfterAppendFailure(t *testing.T) {
+	backend := newBackend()
+	store, err := New(backend, testLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer, attempt, err := store.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := backend.files[attempt.ID]
+	file.failWriteAt = 2
+	file.writeErr = errWrite
+	file.closeErr = errClose
+	entry := memtable.Entry{InternalKey: encoded(t, "a", 1), Value: []byte("v")}
+	if err := writer.Append(entry); err != errWrite {
+		t.Fatalf("Append()=%v, want exact write error", err)
+	}
+	if err := store.Close(); err != errClose {
+		t.Fatalf("Store.Close()=%v, want exact close error", err)
+	}
+	if file.closeCalls != 1 || writer.CleanupError() != errClose {
+		t.Fatalf("close calls=%d cleanup=%v", file.closeCalls, writer.CleanupError())
+	}
+	if err := writer.Append(entry); err != ErrStoreClosed {
+		t.Fatalf("Append after Store.Close()=%v, want ErrStoreClosed", err)
+	}
+	if _, err := writer.Finish(); err != ErrWriterClosed {
+		t.Fatalf("Finish after Store.Close()=%v, want ErrWriterClosed", err)
+	}
+	if err := writer.Abort(); err != errWrite {
+		t.Fatalf("Abort after Store.Close()=%v, want prior Append error", err)
+	}
+	if writer.CleanupError() != errClose || file.closeCalls != 1 {
+		t.Fatalf("post-close cleanup=%v calls=%d", writer.CleanupError(), file.closeCalls)
+	}
+}
+
+func TestAbortAfterFinishDoesNotRevokeSealedRun(t *testing.T) {
+	backend := newBackend()
+	store, err := New(backend, testLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer, attempt, err := store.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry := memtable.Entry{InternalKey: encoded(t, "a", 1), Value: []byte("value")}
+	if err := writer.Append(entry); err != nil {
+		t.Fatal(err)
+	}
+	receipt, err := writer.Finish()
+	if err != nil || !receipt.Sealed {
+		t.Fatalf("Finish()=(%+v,%v)", receipt, err)
+	}
+	if err := writer.Abort(); err != nil {
+		t.Fatalf("Abort sealed writer=%v", err)
+	}
+	if store.records[attempt.ID].state != runSealed || store.records[attempt.ID].receipt != receipt.Run {
+		t.Fatal("Abort revoked or changed the sealed run")
+	}
+	reader, err := store.Open(attempt.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, more, err := reader.Next(); err != nil || !more || !bytes.Equal(got.InternalKey, entry.InternalKey) {
+		t.Fatalf("sealed Next()=(%+v,%v,%v)", got, more, err)
+	}
+	if _, more, err := reader.Next(); err != nil || more {
+		t.Fatalf("sealed EOF=(%v,%v)", more, err)
+	}
+	_ = store.Close()
+}
+
 func TestCapacityPreflightAndFailedOpenAreNoEffect(t *testing.T) {
 	backend := newBackend()
 	limits := testLimits()
@@ -513,6 +679,9 @@ func TestCloseClosesActiveHandlesButLeavesExplicitCleanupAvailable(t *testing.T)
 	}
 	if backend.readCloseCalls != 1 || backend.files[attempt.ID].closeCalls != 1 {
 		t.Fatalf("Close resource counts read=%d writer=%d", backend.readCloseCalls, backend.files[attempt.ID].closeCalls)
+	}
+	if got := len(backend.files[attempt.ID].data); got != 16 {
+		t.Fatalf("Store.Close wrote an active-run footer: bytes=%d", got)
 	}
 	if err := store.Close(); err != nil {
 		t.Fatal(err)

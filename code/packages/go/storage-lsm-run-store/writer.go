@@ -18,6 +18,7 @@ type Writer struct {
 	firstErr error
 	closeErr error
 	closed   bool
+	aborted  bool
 	finished bool
 	receipt  RunReceipt
 }
@@ -31,8 +32,11 @@ func (writer *Writer) ID() ID {
 	return writer.id
 }
 
-// Append encodes one entry. The codec's first refusal is sticky. A failed run
-// remains charged and known-owned until explicit Remove succeeds.
+// Append encodes one entry. After Store.Close it returns ErrStoreClosed. While
+// the Store remains open, the first Append refusal is sticky. After successful
+// Finish it returns the codec's ErrWriterFinished; after Abort it returns
+// ErrWriterClosed. An aborted run remains charged and known-owned until explicit
+// Remove succeeds.
 func (writer *Writer) Append(entry memtable.Entry) error {
 	if writer == nil {
 		return ErrWriterClosed
@@ -49,7 +53,7 @@ func (writer *Writer) Append(entry memtable.Entry) error {
 	if writer.finished {
 		return orderedrun.ErrWriterFinished
 	}
-	if writer.closed || writer.codec == nil {
+	if writer.aborted || writer.closed || writer.codec == nil {
 		return ErrWriterClosed
 	}
 	if err := writer.codec.Append(entry); err != nil {
@@ -60,8 +64,11 @@ func (writer *Writer) Append(entry memtable.Entry) error {
 }
 
 // Finish writes the codec footer, closes the file exactly once, and seals the
-// ID only when both operations succeed. It returns a receipt even on failure
-// so the caller can distinguish a sealed run from a known-owned partial file.
+// ID only when both operations succeed. An earlier Append error takes
+// precedence over the footer/close result; otherwise the first Finish or Close
+// error is returned. It returns a receipt even on failure so the caller can
+// distinguish a sealed run from a known-owned partial file. After Store.Close,
+// Finish returns ErrWriterClosed unless it had already finished.
 func (writer *Writer) Finish() (RunReceipt, error) {
 	if writer == nil {
 		return RunReceipt{}, ErrWriterClosed
@@ -69,7 +76,13 @@ func (writer *Writer) Finish() (RunReceipt, error) {
 	if writer.finished {
 		return writer.receipt, writer.firstErr
 	}
-	if writer.closed || writer.store == nil || writer.codec == nil || writer.store.closed {
+	if writer.store == nil || writer.store.closed {
+		return writer.receipt, ErrWriterClosed
+	}
+	if writer.aborted || writer.closed || writer.codec == nil {
+		if writer.firstErr != nil {
+			return writer.receipt, writer.firstErr
+		}
 		return writer.receipt, ErrWriterClosed
 	}
 	primary := writer.firstErr
@@ -99,8 +112,50 @@ func (writer *Writer) Finish() (RunReceipt, error) {
 	return writer.receipt, primary
 }
 
-// CleanupError reports an underlying Close error separately when Finish had
-// an earlier append or codec failure.
+// Abort closes an unfinished run exactly once without writing its footer.
+// The known-created ID remains unsealed and charged until Store.Remove succeeds.
+// A prior Append error remains the returned primary error; CleanupError retains
+// a later close error. Abort after a successful Finish is an idempotent no-op
+// and never changes the sealed receipt. Store.Close aborts its active writer.
+// A later Abort returns that writer's prior Append error or recorded close
+// result, including nil after a clean close, and performs no further I/O.
+func (writer *Writer) Abort() error {
+	if writer == nil {
+		return ErrWriterClosed
+	}
+	if writer.finished || writer.aborted {
+		if writer.firstErr != nil {
+			return writer.firstErr
+		}
+		return writer.closeErr
+	}
+	if writer.store == nil {
+		return ErrWriterClosed
+	}
+	if writer.store.closed {
+		if writer.firstErr != nil {
+			return writer.firstErr
+		}
+		if writer.closeErr != nil {
+			return writer.closeErr
+		}
+		return ErrStoreClosed
+	}
+	primary := writer.firstErr
+	closeErr := writer.closeFile()
+	if primary == nil {
+		primary = closeErr
+	}
+	writer.firstErr = primary
+	writer.aborted = true
+	writer.record.writer = nil
+	writer.record.state = runOwnedUnsealed
+	writer.store.active = nil
+	return primary
+}
+
+// CleanupError reports a Close error separately when Append or codec work had
+// already failed before Finish or Abort.
 func (writer *Writer) CleanupError() error {
 	if writer == nil {
 		return nil

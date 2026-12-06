@@ -47,6 +47,22 @@ MUTATIONS = [
         "test": "TestReaderRequiresReceiptMatchAtVerifiedEOF",
         "witness": "EOF Next() = more",
     },
+    {
+        "name": "abort-does-not-write-footer",
+        "file": "writer.go",
+        "old": "primary := writer.firstErr\n\tcloseErr := writer.closeFile()",
+        "new": "primary := writer.firstErr\n\t_, _ = writer.codec.Finish()\n\tcloseErr := writer.closeFile()",
+        "test": "TestAbortWritesNoFooterKeepsIDUnsealedAndAllowsCleanup",
+        "witness": "aborted file bytes=",
+    },
+    {
+        "name": "aborted-run-remains-unreadable",
+        "file": "writer.go",
+        "old": "writer.record.writer = nil\n\twriter.record.state = runOwnedUnsealed\n\twriter.store.active = nil\n\treturn primary",
+        "new": "writer.record.writer = nil\n\twriter.record.state = runSealed\n\twriter.store.active = nil\n\treturn primary",
+        "test": "TestAbortWritesNoFooterKeepsIDUnsealedAndAllowsCleanup",
+        "witness": "Open aborted ID=",
+    },
 ]
 
 selected = set(sys.argv[1:])
