@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import math
 
-import pytest
-
+from _harness import raises, register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 from daw_eq_dynamics import (
     MAX_EQ_BANDS,
     SURROUND_WEIGHT,
@@ -391,20 +391,20 @@ def test_utility_and_pole_verification_edge_cases() -> None:
     assert ms_to_samples("lookahead_ms", 0.0, 50.0, 48_000.0) == 0
     assert ms_to_samples("lookahead_ms", 0.5, 50.0, 1_000.0) == 1
 
-    with pytest.raises(EqDynamicsError) as exc_info:
+    with raises(EqDynamicsError) as exc_info:
         verify_biquad_poles(0.0, 1.0)
     assert exc_info.value.kind == "UnstableFilter"
 
-    with pytest.raises(EqDynamicsError) as exc_info2:
+    with raises(EqDynamicsError) as exc_info2:
         verify_biquad_poles(-2.5, 0.9)
     assert exc_info2.value.kind == "UnstableFilter"
 
-    with pytest.raises(EqDynamicsError) as exc_info3:
+    with raises(EqDynamicsError) as exc_info3:
         db_to_linear(10_000.0)
     assert exc_info3.value.kind == "OutOfRange"
 
     assert abs(verify_biquad_poles(0.0, -0.5) - math.sqrt(0.5)) < 1e-12
-    with pytest.raises(EqDynamicsError) as exc_info4:
+    with raises(EqDynamicsError) as exc_info4:
         verify_biquad_poles(math.nan, 0.0)
     assert exc_info4.value.kind == "UnstableFilter"
 
@@ -434,29 +434,39 @@ def test_utility_and_pole_verification_edge_cases() -> None:
     assert Compressor(48_000.0, 1) != "not-a-comp"
 
     # Non-enum / invalid config type guards
-    with pytest.raises(EqDynamicsError):
+    with raises(EqDynamicsError):
         ParametricEq(48_000.0, 1, [EqBand(enabled="yes")])  # type: ignore[arg-type]
-    with pytest.raises(EqDynamicsError):
+    with raises(EqDynamicsError):
         ParametricEq(48_000.0, 1, [EqBand(band_type="HPF")])  # type: ignore[arg-type]
-    with pytest.raises(EqDynamicsError):
+    with raises(EqDynamicsError):
         ParametricEq(48_000.0, 1, [EqBand(topology="ZDF")])  # type: ignore[arg-type]
-    with pytest.raises(EqDynamicsError):
+    with raises(EqDynamicsError):
         ParametricEq(48_000.0, 1, "bad")  # type: ignore[arg-type]
-    with pytest.raises(EqDynamicsError):
+    with raises(EqDynamicsError):
         ParametricEq(48_000.0, 1).set_bands("bad")  # type: ignore[arg-type]
-    with pytest.raises(EqDynamicsError):
+    with raises(EqDynamicsError):
         Compressor(48_000.0, 1, CompressorConfig(mode="Peak"))  # type: ignore[arg-type]
-    with pytest.raises(EqDynamicsError):
+    with raises(EqDynamicsError):
         Compressor(
             48_000.0, 1, CompressorConfig(link_channels=1)  # type: ignore[arg-type]
         )
-    with pytest.raises(EqDynamicsError):
+    with raises(EqDynamicsError):
         LookaheadLimiter(
             48_000.0,
             1,
             LookaheadLimiterConfig(link_channels=1),  # type: ignore[arg-type]
         )
-    with pytest.raises(EqDynamicsError):
+    with raises(EqDynamicsError):
         NoiseGate(
             48_000.0, 1, NoiseGateConfig(link_channels=1)  # type: ignore[arg-type]
         )
+
+def register_tests(suite: Suite) -> None:
+    """Register all eq_dynamics tests into ``suite``."""
+    register_module_tests(suite, "eq_dynamics", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))
