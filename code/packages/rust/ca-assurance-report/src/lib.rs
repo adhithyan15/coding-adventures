@@ -23,17 +23,17 @@ pub mod registry;
 pub mod report;
 mod source_equivalence;
 
-pub use assumptions::{AssumptionCheckError, AssumptionSummary, check_assumptions};
+pub use assumptions::{check_assumptions, AssumptionCheckError, AssumptionSummary};
 pub use catalogue::{CatalogueError, CatalogueSet};
-pub use checker::{CheckError, CheckVerdict, verify_assurance_report};
+pub use checker::{verify_assurance_report, CheckError, CheckVerdict};
 pub use evidence::{
-    Evidence, EvidenceCheckError, EvidenceError, derive_claims, verify_evidence, verify_profile,
+    derive_claims, verify_evidence, verify_profile, Evidence, EvidenceCheckError, EvidenceError,
 };
 pub use matrix::{
-    AuditEvidence, LanguageSafetyProfile, MatrixError, PackageAuditContext, WeaknessRow,
-    WeaknessStatus, build_weakness_matrix,
+    build_weakness_matrix, AuditEvidence, LanguageSafetyProfile, MatrixError, PackageAuditContext,
+    WeaknessRow, WeaknessStatus,
 };
-pub use profile::{AuditProfile, PROFILE_FILE, ProfileError, ProfileKind};
+pub use profile::{AuditProfile, ProfileError, ProfileKind, PROFILE_FILE};
 pub use registry::{RegistryError, WeaknessClass, WeaknessRegistry};
 pub use report::{
     AssuranceReport, CapabilitiesSummary, CatalogueRef, ClaimEvidence, ComputedExemption,
@@ -140,6 +140,7 @@ pub fn generate_package_report(
         weaknesses,
         claims,
         model_lemmas,
+        operation_observations: evidence.operation_observations_for_report(),
         rungs,
         // Derived from the consumer registry and the lane loader only (VER04i
         // 8.3): never from the Rust proof, effect or weakness evidence above.

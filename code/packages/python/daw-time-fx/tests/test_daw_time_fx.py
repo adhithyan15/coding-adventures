@@ -5,8 +5,8 @@ from __future__ import annotations
 import math
 import sys
 
-import pytest
-
+from _harness import raises, register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 from daw_time_fx import (
     FDN_CHANNELS,
     MAX_CHANNELS,
@@ -321,40 +321,50 @@ def test_overflow_safe_helpers_and_error_edge_cases() -> None:
     assert validate_positive_bounded("p", 1.0, 0.05, 30.0) == 1.0
     assert flush_denormal(1.0e-35) == 0.0
 
-    with pytest.raises(TimeFxError):
+    with raises(TimeFxError):
         validate_positive_bounded("p", 50.0, 0.05, 30.0)
-    with pytest.raises(TimeFxError):
+    with raises(TimeFxError):
         RingDelayLine(-1)
-    with pytest.raises(TimeFxError):
+    with raises(TimeFxError):
         TapeDelay(48_000.0, -1)
-    with pytest.raises(TimeFxError):
+    with raises(TimeFxError):
         Chorus(48_000.0, 2, ChorusConfig(voices=-1))
-    with pytest.raises(TimeFxError):
+    with raises(TimeFxError):
         Phaser(48_000.0, 2, PhaserConfig(stages=-1))
-    with pytest.raises(TimeFxError):
+    with raises(TimeFxError):
         ThroughZeroFlanger(
             48_000.0, 2, ThroughZeroFlangerConfig(invert="yes")  # type: ignore[arg-type]
         )
-    with pytest.raises(TimeFxError):
+    with raises(TimeFxError):
         ThroughZeroFlanger(48_000.0, 2).current_relative_delay_samples(5)
-    with pytest.raises(TimeFxError):
+    with raises(TimeFxError):
         TapeDelay(48_000.0, 2, "bad")  # type: ignore[arg-type]
-    with pytest.raises(TimeFxError):
+    with raises(TimeFxError):
         TapeDelay(48_000.0, 2).set_config("bad")  # type: ignore[arg-type]
-    with pytest.raises(TimeFxError):
+    with raises(TimeFxError):
         TapeDelay(48_000.0, 2, TapeDelayConfig(mode="stereo"))  # type: ignore[arg-type]
-    with pytest.raises(TimeFxError):
+    with raises(TimeFxError):
         Chorus(48_000.0, 2, "bad")  # type: ignore[arg-type]
-    with pytest.raises(TimeFxError):
+    with raises(TimeFxError):
         ThroughZeroFlanger(48_000.0, 2, "bad")  # type: ignore[arg-type]
-    with pytest.raises(TimeFxError):
+    with raises(TimeFxError):
         Phaser(48_000.0, 2, "bad")  # type: ignore[arg-type]
-    with pytest.raises(TimeFxError):
+    with raises(TimeFxError):
         FdnReverb(48_000.0, 2, "bad")  # type: ignore[arg-type]
-    with pytest.raises(TimeFxError):
+    with raises(TimeFxError):
         FdnReverb(48_000.0, 2, FdnReverbConfig(matrix="bad"))  # type: ignore[arg-type]
 
     err1 = TimeFxError.non_finite_output()
     err2 = TimeFxError.non_finite_output()
     assert err1 == err2
     assert (err1 == "x") is False
+
+def register_tests(suite: Suite) -> None:
+    """Register all daw_time_fx tests into ``suite``."""
+    register_module_tests(suite, "daw_time_fx", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))
