@@ -34,6 +34,24 @@ func parseForBanned(t *testing.T, src string) (*token.FileSet, *ast.File) {
 	return fset, f
 }
 
+func TestNormalizeBannedConstructNameCanonicalizesManifestForms(t *testing.T) {
+	cases := map[string]string{
+		` import "C" from fixture `:      `import "C"`,
+		"plugin.Open()":                  "plugin.Open",
+		"unsafe.Pointer(value)":          "unsafe.Pointer",
+		"reflect.Value.CallSlice()":      "reflect.Value.CallSlice",
+		"reflect.Value.Call()":           "reflect.Value.Call",
+		"reflect.Value.MethodByName()":   "reflect.Value.MethodByName",
+		"prefix //go:linkname directive": "//go:linkname",
+		"customConstruct()":              "customConstruct",
+	}
+	for input, want := range cases {
+		if got := normalizeBannedConstructName(input); got != want {
+			t.Errorf("normalizeBannedConstructName(%q) = %q, want %q", input, got, want)
+		}
+	}
+}
+
 // TestBanned_CGo verifies that import "C" is detected as a banned construct.
 func TestBanned_CGo(t *testing.T) {
 	src := `package foo
