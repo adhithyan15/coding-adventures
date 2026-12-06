@@ -4,6 +4,9 @@ All notable changes to the products site are recorded here.
 
 ## [Unreleased]
 
+- Supply a deterministic activity fixture to package build tests. The Blog
+  build waits for the Products output it checks.
+
 ### Added
 
 - Initial Forme site (PF00 PF-010): `.product` model and strict validator, claims
