@@ -87,7 +87,7 @@ public enum Hasher {
         "812b64a02199082e549b368d4e0ec8a30319d8dd56e16e83fa689f9c5f5c294d"
     static let repositorySourceInputBoundaryRegistry = RepositorySourceInputBoundaryProjection.value
     static let repositorySourceInputBoundaryDigest =
-        "36e7873af436e822d832a63814ed8c5169211984354d7eb7b9a54bcff7f1253d"
+        "c3fbb1893bd23a7ef9fd1e717cf1101bae3483442f00205542ba8eca7e03988e"
     static var repositoryBoundaryRegisteredPaths: [String] {
         repositorySourceInputBoundaryRegistry.registeredInputPaths
     }
