@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -374,7 +375,11 @@ func TestManifestCopiesShareCloseAndClosedReadIsRejected(t *testing.T) {
 }
 
 func TestOpenRealRootKeepsSelectedIdentityAfterPointerAndDirectoryMove(t *testing.T) {
-	directoryPath := t.TempDir()
+	parent := t.TempDir()
+	directoryPath := filepath.Join(parent, "database")
+	if err := os.Mkdir(directoryPath, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	selected := rawManifestLog()
 	if err := os.WriteFile(filepath.Join(directoryPath, "CURRENT"), []byte("MANIFEST-0000001\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -394,15 +399,17 @@ func TestOpenRealRootKeepsSelectedIdentityAfterPointerAndDirectoryMove(t *testin
 		_ = root.Close()
 		t.Fatal(err)
 	}
+	defer func() { _ = manifest.Close() }()
 	if err := root.Close(); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(directoryPath, "CURRENT"), []byte("MANIFEST-1\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	moved := directoryPath + "-moved"
-	if err := os.Rename(directoryPath, moved); err != nil {
-		t.Fatal(err)
+	moved := filepath.Join(parent, "database-moved")
+	moveErr := os.Rename(directoryPath, moved)
+	if moveErr != nil && (runtime.GOOS != "windows" || !errors.Is(moveErr, fs.ErrPermission)) {
+		t.Fatal(moveErr)
 	}
 	got := make([]byte, len(selected))
 	if count, err := manifest.ReadAt(got, 0); err != nil || count != len(selected) || !bytes.Equal(got, selected) {
@@ -410,6 +417,13 @@ func TestOpenRealRootKeepsSelectedIdentityAfterPointerAndDirectoryMove(t *testin
 	}
 	if err := manifest.Close(); err != nil {
 		t.Fatal(err)
+	}
+	// Windows can deny moving a directory while a child file is open.
+	// Require the same move to work after releasing the selected manifest.
+	if moveErr != nil {
+		if err := os.Rename(directoryPath, moved); err != nil {
+			t.Fatalf("rename after closing manifest: %v (while open: %v)", err, moveErr)
+		}
 	}
 }
 
