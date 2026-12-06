@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import math
 
-import pytest
+from _harness import assert_raises, register_module_tests
+from coding_adventures_test_bootstrap import Suite
 
 from dsp_complex import ComplexTensor
 
@@ -85,10 +86,8 @@ def test_indexing_and_iteration() -> None:
     assert items == [(1.0, 3.0), (2.0, 4.0)]
     assert t[0] == (1.0, 3.0)
     assert t[1] == (2.0, 4.0)
-    with pytest.raises(IndexError):
-        _ = t[2]
-    with pytest.raises(IndexError):
-        _ = t[-3]
+    assert_raises(IndexError, lambda: t[2])
+    assert_raises(IndexError, lambda: t[-3])
 
 
 def test_equality_and_repr() -> None:
@@ -100,3 +99,8 @@ def test_equality_and_repr() -> None:
     assert t1 != "not_a_tensor"
     rep = repr(t1)
     assert "ComplexTensor(len=2" in rep
+
+
+def register_tests(suite: Suite, prefix: str = "complex_tensor") -> None:
+    """Register all complex tensor tests on ``suite``."""
+    register_module_tests(suite, prefix, globals())

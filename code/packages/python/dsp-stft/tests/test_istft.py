@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import math
 
+from _harness import register_module_tests
+from coding_adventures_test_bootstrap import Suite
+
 from dsp_stft import WindowType, istft, stft
 
 
@@ -44,3 +47,8 @@ def test_istft_default_output_length() -> None:
     spec = stft(sig, n_fft, hop, WindowType.HAMMING)
     reconstructed = istft(spec, n_fft, hop, WindowType.HAMMING)
     assert len(reconstructed) > 0
+
+
+def register_tests(suite: Suite, prefix: str = "istft") -> None:
+    """Register all ISTFT tests on ``suite``."""
+    register_module_tests(suite, prefix, globals())
