@@ -5,8 +5,8 @@ from __future__ import annotations
 import math
 import time
 
-import pytest
-
+from _harness import raises, register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 from daw_timeline import (
     I64_MAX,
     I64_MIN,
@@ -79,7 +79,7 @@ def test_hostile_subnormals_neg_zero_and_non_finite_rejected_or_canonicalized() 
         float("-inf"),
     ]
     for bad in bad_floats:
-        with pytest.raises(TimelineError) as exc:
+        with raises(TimelineError) as exc:
             validate_positive_finite("x", bad)
         assert exc.value.kind == TimelineErrorKind.INVALID_PARAMETER
 
@@ -123,7 +123,7 @@ def test_hostile_subnormals_neg_zero_and_non_finite_rejected_or_canonicalized() 
         float("nan"),
         float("inf"),
     ):
-        with pytest.raises(TimelineError):
+        with raises(TimelineError):
             validate_sample_rate(bad_sr)
 
     for bad_bpm in (
@@ -135,60 +135,60 @@ def test_hostile_subnormals_neg_zero_and_non_finite_rejected_or_canonicalized() 
         float("nan"),
         float("-inf"),
     ):
-        with pytest.raises(TimelineError):
+        with raises(TimelineError):
             validate_tempo_bpm(bad_bpm)
 
 
 def test_hostile_python_bool_huge_int_and_width_bounds() -> None:
     # Explicit bool rejection (bool is a subclass of int in Python).
     for b in (True, False):
-        with pytest.raises(TimelineError) as exc:
+        with raises(TimelineError) as exc:
             validate_ppqn(b)  # type: ignore[arg-type]
         assert exc.value.kind == TimelineErrorKind.INVALID_PARAMETER
 
-        with pytest.raises(TimelineError):
+        with raises(TimelineError):
             validate_block_frames(b)  # type: ignore[arg-type]
 
-        with pytest.raises(TimelineError):
+        with raises(TimelineError):
             validate_positive_finite("x", b)  # type: ignore[arg-type]
 
-        with pytest.raises(TimelineError):
+        with raises(TimelineError):
             canonicalize_float("x", b)  # type: ignore[arg-type]
 
-        with pytest.raises(TimelineError):
+        with raises(TimelineError):
             NoteEvent.new(b, 10, 0, 60, 100)  # type: ignore[arg-type]
 
-        with pytest.raises(TimelineError):
+        with raises(TimelineError):
             ticks_to_sample_count(b, 480, 12_000, 48_000)  # type: ignore[arg-type]
 
     # OverflowError guard for huge ints exceeding IEEE-754 float64 range.
     huge = 10**400
     for val in (huge, -huge):
-        with pytest.raises(TimelineError) as exc:
+        with raises(TimelineError) as exc:
             canonicalize_float("x", val)  # type: ignore[arg-type]
         assert exc.value.kind == TimelineErrorKind.INVALID_PARAMETER
 
-        with pytest.raises(TimelineError):
+        with raises(TimelineError):
             validate_positive_finite("x", val)  # type: ignore[arg-type]
 
-        with pytest.raises(TimelineError):
+        with raises(TimelineError):
             validate_sample_rate(val)  # type: ignore[arg-type]
 
-        with pytest.raises(TimelineError):
+        with raises(TimelineError):
             validate_tempo_bpm(val)  # type: ignore[arg-type]
 
     # Explicit u8/u16/u32/u64/i64 width bounds.
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         NoteEvent.new(-1, 10, 0, 60, 100)
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         NoteEvent.new(U64_MAX + 1, 10, 0, 60, 100)
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         NoteEvent.new(0, 10, U8_MAX + 1, 60, 100)
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         ticks_to_sample_count(0, U16_MAX + 1, 12_000, 48_000)
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         ticks_to_sample_count(0, 480, U32_MAX + 1, 48_000)
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         tala_position_at_tick(U64_MAX + 1, 480, 16)
 
     tl = Timeline.new(480, 48_000.0, 120.0)
@@ -199,19 +199,19 @@ def test_hostile_python_bool_huge_int_and_width_bounds() -> None:
         )
     )
     cid = tl.place_clip(trk, src, 0, 480, 0, 1.0)
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         tl.slip_clip(trk, cid, I64_MIN - 1)
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         tl.slip_clip(trk, cid, I64_MAX + 1)
 
 
 def test_hostile_note_and_clip_guards() -> None:
-    with pytest.raises(TimelineError) as exc:
+    with raises(TimelineError) as exc:
         NoteEvent.new(0, 0, 0, 60, 100)
     assert exc.value.kind == TimelineErrorKind.INVALID_PARAMETER
     assert exc.value.field == "duration_ticks"
 
-    with pytest.raises(TimelineError) as exc:
+    with raises(TimelineError) as exc:
         NoteEvent.new(U64_MAX, 1, 0, 60, 100)
     assert exc.value.kind == TimelineErrorKind.ARITHMETIC_OVERFLOW
 
@@ -224,7 +224,7 @@ def test_hostile_note_and_clip_guards() -> None:
         (0, 10, 0, 60, 100, 0.0, 1.01, 0.0),
         (0, 10, 0, 60, 100, 0.0, 0.0, -0.01),
     ):
-        with pytest.raises(TimelineError):
+        with raises(TimelineError):
             NoteEvent.new(*args)
 
     a = NoteEvent.new(100, 200, 0, 60, 100)
@@ -232,118 +232,118 @@ def test_hostile_note_and_clip_guards() -> None:
     c_adjacent = NoteEvent.new(300, 100, 0, 60, 100)
     d_other_note = NoteEvent.new(150, 100, 0, 61, 100)
 
-    with pytest.raises(TimelineError) as exc:
+    with raises(TimelineError) as exc:
         MidiClip.new(500, [a, b_overlap])
     assert exc.value.kind == TimelineErrorKind.OVERLAP
 
     valid_clip = MidiClip.new(500, [a, c_adjacent, d_other_note])
     before = valid_clip.clone()
-    with pytest.raises(TimelineError) as exc:
+    with raises(TimelineError) as exc:
         valid_clip.add_note(b_overlap)
     assert exc.value.kind == TimelineErrorKind.OVERLAP
     assert valid_clip == before
 
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         MidiClip.new(0, [])
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         AudioClip.new(0, 100, 48_000.0, 2)
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         AudioClip.new(100, 0, 48_000.0, 2)
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         AudioClip.new(100, 100, 48_000.0, 0)
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         AudioClip.new(100, 100, 48_000.0, 9)
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         AutomationClip.new(0, [])
 
     too_many = [NoteEvent.new(0, 1, 0, 60, 100)] * (MAX_EVENTS_PER_CLIP + 1)
-    with pytest.raises(TimelineError) as exc:
+    with raises(TimelineError) as exc:
         MidiClip.new(100, too_many)
     assert exc.value.kind == TimelineErrorKind.LIMIT_EXCEEDED
     assert exc.value.limit == "MAX_EVENTS_PER_CLIP"
 
     p0 = AutomationPoint.new(10, 0.5)
     p1 = AutomationPoint.new(10, 0.6)
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         AutomationClip.new(100, [p0, p1])
 
 
 def test_hostile_quantize_transport_and_tala_bounds() -> None:
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         validate_ppqn(0)
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         validate_ppqn(32_768)
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         validate_block_frames(0)
-    with pytest.raises(TimelineError) as exc:
+    with raises(TimelineError) as exc:
         validate_block_frames(MAX_BLOCK_FRAMES + 1)
     assert exc.value.kind == TimelineErrorKind.LIMIT_EXCEEDED
     assert exc.value.limit == "MAX_BLOCK_FRAMES"
 
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         grid_ticks_checked(1, GridDivision.SixtyFourth, GridModifier.Straight)
 
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         quantize_tick_swung_checked(100, 0, 1_000, 0)
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         quantize_tick_swung_checked(100, MAX_GRID_TICKS + 1, 1_000, 0)
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         quantize_tick_swung_checked(100, 120, 1_001, 0)
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         quantize_tick_swung_checked(100, 120, 1_000, 751)
 
     n1 = NoteEvent.new(10, 200, 0, 60, 100)
     n2 = NoteEvent.new(220, 100, 0, 60, 100)
     clip = MidiClip.new(480, [n1, n2])
     q_cfg = QuantizeConfig.new(GridDivision.Quarter, GridModifier.Straight, 1.0, 0.0)
-    with pytest.raises(TimelineError) as exc:
+    with raises(TimelineError) as exc:
         quantize_midi_clip(clip, 480, q_cfg)
     assert exc.value.kind == TimelineErrorKind.OVERLAP
 
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         TimeSignature.new(0, 4)
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         TimeSignature.new(65, 4)
     for bad_den in (0, 3, 5, 6, 7, 12, 64):
-        with pytest.raises(TimelineError):
+        with raises(TimelineError):
             TimeSignature.new(4, bad_den)
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         tick_to_bar_beat_tick(0, 1, 4, 8)
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         ticks_to_sample_count(U64_MAX, 1, 2_000, 384_000)
 
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         tala_position_at_tick(0, 0, 16)
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         tala_position_at_tick(0, 480, 0)
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         tala_position_at_tick(0, 480, 129)
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         TalaGrid.custom(480, [])
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         TalaGrid.custom(480, [(0, VibhagMarker.Sam)])
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         TalaGrid.custom(480, [(17, VibhagMarker.Sam)])
 
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         TempoMap.from_points([])
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         TempoMap.from_points([TempoPoint.new(10, 120.0, TempoCurve.Constant)])
 
     tm = TempoMap.new(120.0)
     tm_snap = tm.clone()
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         tm.set_point(TempoPoint.new(480, 19.0, TempoCurve.Constant))
     assert tm == tm_snap
     assert MAX_TEMPO_POINTS == 65_536
 
     tr = Transport.new(480, 48_000.0, 120.0)
     tr_snap = tr.clone()
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         tr.set_loop_region(480, 480)
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         tr.set_loop_region(960, 480)
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         tr.set_time_signature(TimeSignature(numerator=4, denominator=3))
     assert tr == tr_snap
 
@@ -353,16 +353,16 @@ def test_hostile_timeline_caps_and_transactional_scheduler() -> None:
     for i in range(MAX_TRACKS):
         tl.add_track(f"T{i}", TrackKind.Midi, PlacementPolicy.NonOverlapping)
     tracks_before = len(tl.tracks())
-    with pytest.raises(TimelineError) as exc:
+    with raises(TimelineError) as exc:
         tl.add_track("Overflow", TrackKind.Midi, PlacementPolicy.NonOverlapping)
     assert exc.value.kind == TimelineErrorKind.LIMIT_EXCEEDED
     assert exc.value.limit == "MAX_TRACKS"
     assert len(tl.tracks()) == tracks_before
 
     tl2 = Timeline.new(480, 48_000.0, 120.0)
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         tl2.add_track("", TrackKind.Midi, PlacementPolicy.Layered)
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         tl2.add_track("a" * 129, TrackKind.Midi, PlacementPolicy.Layered)
 
     t_id = tl2.add_track("Main", TrackKind.Midi, PlacementPolicy.NonOverlapping)
@@ -370,30 +370,30 @@ def test_hostile_timeline_caps_and_transactional_scheduler() -> None:
     src_id = tl2.register_source(ClipSourceKind.Midi(MidiClip.new(480, [n1])))
     c1 = tl2.place_clip(t_id, src_id, 0, 480, 0, 1.0)
 
-    with pytest.raises(TimelineError) as exc:
+    with raises(TimelineError) as exc:
         tl2.place_clip(t_id, src_id, 240, 480, 0, 1.0)
     assert exc.value.kind == TimelineErrorKind.OVERLAP
 
     c2 = tl2.place_clip(t_id, src_id, 480, 480, 0, 1.0)
-    with pytest.raises(TimelineError) as exc:
+    with raises(TimelineError) as exc:
         tl2.trim_clip(t_id, c2, 240, 480)
     assert exc.value.kind == TimelineErrorKind.INVALID_PARAMETER
 
-    with pytest.raises(TimelineError) as exc:
+    with raises(TimelineError) as exc:
         tl2.trim_clip(t_id, c1, 0, 600)
     assert exc.value.kind == TimelineErrorKind.OVERLAP
 
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         split_clip_bounds(U64_MAX, 1, 0, U64_MAX)
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         tl2.split_clip(t_id, c1, 0)
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         tl2.split_clip(t_id, c1, 480)
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         tl2.slip_clip(t_id, c1, -1)
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         tl2.slip_clip(t_id, c1, 480)
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         tl2.set_clip_loop(t_id, c1, True, 0, 481)
 
     tl2.transport.set_state(TransportState.Playing)
@@ -401,7 +401,7 @@ def test_hostile_timeline_caps_and_transactional_scheduler() -> None:
     phase_before = tl2.transport.sub_tick_phase()
     samp_before = tl2.transport.position_samples()
     tiny_buf = [_dummy_event()]
-    with pytest.raises(TimelineError) as exc:
+    with raises(TimelineError) as exc:
         tl2.schedule_block(24_000, tiny_buf)
     assert exc.value.kind == TimelineErrorKind.BUFFER_TOO_SMALL
     assert tl2.transport.position_ticks() == pos_before
@@ -459,7 +459,7 @@ def test_hostile_non_integer_tempo_and_large_tick_precision() -> None:
 
     tr = Transport.new(480, 48_000.0, 120.0)
     tr_snap = tr.clone()
-    with pytest.raises(TimelineError) as exc:
+    with raises(TimelineError) as exc:
         tr.locate_tick(1 << 63)
     assert exc.value.kind == TimelineErrorKind.ARITHMETIC_OVERFLOW
     assert tr == tr_snap
@@ -508,7 +508,7 @@ def test_hostile_note_offs_ordering_audio_slice_and_split_bounds() -> None:
     atrk2 = tl_aud.add_track("Audio2", TrackKind.Audio, PlacementPolicy.Layered)
     c_long = tl_aud.place_clip(atrk2, asrc, 0, 1_200, 0, 1.0)
     snap_clips = tl_aud.tracks()[1].clips()
-    with pytest.raises(TimelineError) as exc:
+    with raises(TimelineError) as exc:
         tl_aud.split_clip(atrk2, c_long, 960)
     assert exc.value.kind == TimelineErrorKind.INVALID_PARAMETER
     assert exc.value.field == "split_tick"
@@ -544,15 +544,15 @@ def test_hostile_u64_max_scheduler_no_panic_or_dos() -> None:
     assert isinstance(out[0].kind, ScheduledEventKind.NoteOn)
     assert out[0].kind.note == 60
 
-    with pytest.raises(TimelineError) as exc:
+    with raises(TimelineError) as exc:
         tick_to_bar_beat_tick(U64_MAX, 8, 1, 32)
     assert exc.value.kind == TimelineErrorKind.ARITHMETIC_OVERFLOW
 
-    with pytest.raises(TimelineError) as exc:
+    with raises(TimelineError) as exc:
         tala_position_at_tick(U64_MAX, 1, 1)
     assert exc.value.kind == TimelineErrorKind.ARITHMETIC_OVERFLOW
 
-    with pytest.raises(TimelineError) as exc:
+    with raises(TimelineError) as exc:
         quantize_tick_swung_checked(U64_MAX, 1, 0, 750)
     assert exc.value.kind == TimelineErrorKind.ARITHMETIC_OVERFLOW
 
@@ -573,7 +573,7 @@ def test_hostile_max_scheduled_events_atomic_cap() -> None:
     samp_before = tl.transport.position_samples()
     state_before = tl.transport.state()
 
-    with pytest.raises(TimelineError) as exc:
+    with raises(TimelineError) as exc:
         tl.schedule_block(4_096)
     assert exc.value.kind == TimelineErrorKind.LIMIT_EXCEEDED
     assert exc.value.limit == "MAX_SCHEDULED_EVENTS"
@@ -594,7 +594,7 @@ def test_hostile_max_scheduled_events_atomic_cap() -> None:
     tl_loop.transport.set_state(TransportState.Playing)
     tr_snap = tl_loop.transport.clone()
 
-    with pytest.raises(TimelineError) as exc2:
+    with raises(TimelineError) as exc2:
         tl_loop.schedule_block(4_096)
     assert exc2.value.kind == TimelineErrorKind.LIMIT_EXCEEDED
     assert exc2.value.limit == "MAX_SCHEDULED_EVENTS"
@@ -735,17 +735,17 @@ def test_hostile_looped_clip_bisect_preloop_wrap_and_parity() -> None:
 
 
 def test_hostile_bytearray_neg_subnormals_and_exhausted_clips_skip() -> None:
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         MidiClip.new(100, bytearray())  # type: ignore[arg-type]
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         AutomationClip.new(100, bytearray())  # type: ignore[arg-type]
 
     # Negative hardware subnormal -5e-324 must be rejected on [0.0, ...] fields
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         AutomationPoint.new(0, -5e-324)
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         NoteEvent.new(0, 10, 0, 60, 100, 0.0, -5e-324, 0.0)
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         QuantizeConfig.new(GridDivision.Quarter, GridModifier.Straight, -5e-324, 0.0)
 
     tl = Timeline.new(480, 48_000.0, 120.0)
@@ -753,7 +753,7 @@ def test_hostile_bytearray_neg_subnormals_and_exhausted_clips_skip() -> None:
     src = tl.register_source(
         ClipSourceKind.Midi(MidiClip.new(100, [NoteEvent.new(0, 10, 0, 60, 100)]))
     )
-    with pytest.raises(TimelineError):
+    with raises(TimelineError):
         tl.place_clip(trk, src, 0, 100, 0, -5e-324)
 
     # Exhausted clips past clip_end use U64_MAX + 1 sentinel for O(1) skip
@@ -768,3 +768,13 @@ def test_hostile_bytearray_neg_subnormals_and_exhausted_clips_skip() -> None:
     tl_fast.transport.locate_tick(1_000)
     tl_fast.transport.set_state(TransportState.Playing)
     assert tl_fast.schedule_block(8_192) == []
+
+def register_tests(suite: Suite) -> None:
+    """Register all hostile_inputs tests into ``suite``."""
+    register_module_tests(suite, "hostile_inputs", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))
