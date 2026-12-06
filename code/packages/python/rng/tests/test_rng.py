@@ -5,7 +5,10 @@ All reference values are cross-checked against the Go reference implementation.
 
 from __future__ import annotations
 
-import pytest
+from typing import Any
+
+from _harness import wrap_test
+from coding_adventures_test_bootstrap import Suite
 
 from rng import LCG, PCG32, Xorshift64, __version__
 
@@ -119,42 +122,34 @@ class TestXorshift64Seed0:
 # ── Float range ───────────────────────────────────────────────────────────────
 
 
-class TestFloatRange:
-    """next_float() must return values in [0.0, 1.0)."""
-
-    @pytest.mark.parametrize("cls,seed", [(LCG, 7), (Xorshift64, 7), (PCG32, 7)])
-    def test_float_in_range(self, cls: type, seed: int) -> None:
-        g = cls(seed)
-        for _ in range(1000):
-            f = g.next_float()
-            assert 0.0 <= f < 1.0, f"{cls.__name__} produced float {f}"
+def _check_float_in_range(cls: type[Any], seed: int) -> None:
+    g = cls(seed)
+    for _ in range(1000):
+        f = g.next_float()
+        assert 0.0 <= f < 1.0, f"{cls.__name__} produced float {f}"
 
 
 # ── Integer range bounds ───────────────────────────────────────────────────────
 
 
-class TestIntInRangeBounds:
-    """next_int_in_range(min, max) must always satisfy min <= result <= max."""
+def _check_die_roll_bounds(cls: type[Any]) -> None:
+    g = cls(999)
+    for _ in range(1000):
+        v = g.next_int_in_range(1, 6)
+        assert 1 <= v <= 6, f"{cls.__name__} returned {v}"
 
-    @pytest.mark.parametrize("cls", [LCG, Xorshift64, PCG32])
-    def test_die_roll_bounds(self, cls: type) -> None:
-        g = cls(999)
-        for _ in range(1000):
-            v = g.next_int_in_range(1, 6)
-            assert 1 <= v <= 6, f"{cls.__name__} returned {v}"
 
-    @pytest.mark.parametrize("cls", [LCG, Xorshift64, PCG32])
-    def test_single_value_range(self, cls: type) -> None:
-        g = cls(5)
-        for _ in range(20):
-            assert g.next_int_in_range(42, 42) == 42
+def _check_single_value_range(cls: type[Any]) -> None:
+    g = cls(5)
+    for _ in range(20):
+        assert g.next_int_in_range(42, 42) == 42
 
-    @pytest.mark.parametrize("cls", [LCG, Xorshift64, PCG32])
-    def test_negative_range(self, cls: type) -> None:
-        g = cls(11)
-        for _ in range(500):
-            v = g.next_int_in_range(-10, -1)
-            assert -10 <= v <= -1, f"{cls.__name__} returned {v}"
+
+def _check_negative_range(cls: type[Any]) -> None:
+    g = cls(11)
+    for _ in range(500):
+        v = g.next_int_in_range(-10, -1)
+        assert -10 <= v <= -1, f"{cls.__name__} returned {v}"
 
 
 # ── Distribution ──────────────────────────────────────────────────────────────
@@ -200,37 +195,64 @@ class TestDistribution:
 # calls on an identically-seeded generator.
 
 
-class TestU64Composition:
-    """next_u64() == (next_u32() << 32) | next_u32()."""
-
-    @pytest.mark.parametrize("cls", [LCG, Xorshift64, PCG32])
-    def test_u64_composition(self, cls: type) -> None:
-        g_u64 = cls(55)
-        g_u32 = cls(55)
-        for _ in range(50):
-            u64_val = g_u64.next_u64()
-            hi = g_u32.next_u32()
-            lo = g_u32.next_u32()
-            expected = (hi << 32) | lo
-            assert u64_val == expected, f"{cls.__name__}: u64={u64_val} vs {expected}"
+def _check_u64_composition(cls: type[Any]) -> None:
+    g_u64 = cls(55)
+    g_u32 = cls(55)
+    for _ in range(50):
+        u64_val = g_u64.next_u64()
+        hi = g_u32.next_u32()
+        lo = g_u32.next_u32()
+        expected = (hi << 32) | lo
+        assert u64_val == expected, f"{cls.__name__}: u64={u64_val} vs {expected}"
 
 
 # ── Output range sanity ───────────────────────────────────────────────────────
 
 
-class TestOutputRange:
-    """next_u32() fits in 32 bits; next_u64() fits in 64 bits."""
+def _check_u32_range(cls: type[Any]) -> None:
+    g = cls(77)
+    for _ in range(200):
+        v = g.next_u32()
+        assert 0 <= v < 2**32, f"{cls.__name__} u32 out of range: {v}"
 
-    @pytest.mark.parametrize("cls", [LCG, Xorshift64, PCG32])
-    def test_u32_range(self, cls: type) -> None:
-        g = cls(77)
-        for _ in range(200):
-            v = g.next_u32()
-            assert 0 <= v < 2**32, f"{cls.__name__} u32 out of range: {v}"
 
-    @pytest.mark.parametrize("cls", [LCG, Xorshift64, PCG32])
-    def test_u64_range(self, cls: type) -> None:
-        g = cls(77)
-        for _ in range(100):
-            v = g.next_u64()
-            assert 0 <= v < 2**64, f"{cls.__name__} u64 out of range: {v}"
+def _check_u64_range(cls: type[Any]) -> None:
+    g = cls(77)
+    for _ in range(100):
+        v = g.next_u64()
+        assert 0 <= v < 2**64, f"{cls.__name__} u64 out of range: {v}"
+
+
+def register_parametrized(suite: Suite) -> None:
+    """Register parametrized RNG unit tests into ``suite``."""
+    for cls, seed in ((LCG, 7), (Xorshift64, 7), (PCG32, 7)):
+        suite.add(
+            f"test_rng/TestFloatRange.test_float_in_range.{cls.__name__}.{seed}",
+            wrap_test(lambda c=cls, s=seed: _check_float_in_range(c, s)),
+        )
+
+    for cls in (LCG, Xorshift64, PCG32):
+        suite.add(
+            f"test_rng/TestIntInRangeBounds.test_die_roll_bounds.{cls.__name__}",
+            wrap_test(lambda c=cls: _check_die_roll_bounds(c)),
+        )
+        suite.add(
+            f"test_rng/TestIntInRangeBounds.test_single_value_range.{cls.__name__}",
+            wrap_test(lambda c=cls: _check_single_value_range(c)),
+        )
+        suite.add(
+            f"test_rng/TestIntInRangeBounds.test_negative_range.{cls.__name__}",
+            wrap_test(lambda c=cls: _check_negative_range(c)),
+        )
+        suite.add(
+            f"test_rng/TestU64Composition.test_u64_composition.{cls.__name__}",
+            wrap_test(lambda c=cls: _check_u64_composition(c)),
+        )
+        suite.add(
+            f"test_rng/TestOutputRange.test_u32_range.{cls.__name__}",
+            wrap_test(lambda c=cls: _check_u32_range(c)),
+        )
+        suite.add(
+            f"test_rng/TestOutputRange.test_u64_range.{cls.__name__}",
+            wrap_test(lambda c=cls: _check_u64_range(c)),
+        )
