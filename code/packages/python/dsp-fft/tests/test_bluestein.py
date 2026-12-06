@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import math
 
+from _harness import register_module_tests
+from coding_adventures_test_bootstrap import Suite
+
 from dsp_fft import Direction, bluestein_scalar, fft_scalar
 
 
@@ -68,3 +71,8 @@ def test_bluestein_matches_radix2_on_powers_of_two() -> None:
         spec_r2 = fft_scalar(sig)
         spec_blue = bluestein_scalar(sig, Direction.FORWARD)
         _assert_close(spec_blue, spec_r2, tol=1e-4)
+
+
+def register_tests(suite: Suite, prefix: str = "bluestein") -> None:
+    """Register all Bluestein FFT tests on ``suite``."""
+    register_module_tests(suite, prefix, globals())
