@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import math
 
+from _harness import register_module_tests
+from coding_adventures_test_bootstrap import Suite
+
 from dsp_stft import (
     WindowType,
     blackman_window,
@@ -74,3 +77,8 @@ def test_window_len_one() -> None:
         # Also test passing WindowType enum directly
         w_enum = build_window(wt, 16)
         assert len(w_enum) == 16
+
+
+def register_tests(suite: Suite, prefix: str = "windows") -> None:
+    """Register all window function tests on ``suite``."""
+    register_module_tests(suite, prefix, globals())
