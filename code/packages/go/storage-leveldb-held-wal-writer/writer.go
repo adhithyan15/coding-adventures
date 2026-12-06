@@ -76,10 +76,29 @@ type FrozenRuns struct {
 // manifest and recovered WAL sequences. The caller remains responsible for
 // exclusive device identity and recapturing file size after a failed open.
 func Open(device Device, fileSize int64, manifestSequence uint64, limits storageleveldbwalfilerecovery.Limits) (*Writer, storageleveldbwaltailrestore.Receipt, error) {
+	return open(device, fileSize, manifestSequence, limits, nil)
+}
+
+// OpenWithBudget restores one stable caller-owned device subject to the
+// bounded tail-replay operation and exact retained-entry limits. A refusal
+// returns no writer and preserves the tail receipt; the device remains owned
+// by the caller. Open retains its existing unbounded-by-catalog-budget API.
+func OpenWithBudget(device Device, fileSize int64, manifestSequence uint64, limits storageleveldbwalfilerecovery.Limits, budget storageleveldbwaltailrestore.Budget) (*Writer, storageleveldbwaltailrestore.Receipt, error) {
+	return open(device, fileSize, manifestSequence, limits, &budget)
+}
+
+func open(device Device, fileSize int64, manifestSequence uint64, limits storageleveldbwalfilerecovery.Limits, budget *storageleveldbwaltailrestore.Budget) (*Writer, storageleveldbwaltailrestore.Receipt, error) {
 	if _, err := storageleveldbsequencespan.Admit(manifestSequence, 0); err != nil {
 		return nil, storageleveldbwaltailrestore.Receipt{Stage: storageleveldbwaltailrestore.StageNoEffects}, err
 	}
-	recovered, receipt, err := storageleveldbwaltailrestore.Restore(device, fileSize, limits)
+	var recovered storageleveldbwalfilerecovery.Recovered
+	var receipt storageleveldbwaltailrestore.Receipt
+	var err error
+	if budget == nil {
+		recovered, receipt, err = storageleveldbwaltailrestore.Restore(device, fileSize, limits)
+	} else {
+		recovered, receipt, err = storageleveldbwaltailrestore.RestoreWithBudget(device, fileSize, limits, *budget)
+	}
 	if err != nil {
 		return nil, receipt, err
 	}
