@@ -14,6 +14,7 @@ import (
 
 func TestWarrantGrammarInputsSelectOnlyTheirConsumer(t *testing.T) {
 	packages := []discovery.Package{
+		{Name: "rust/board-vm-client", Language: "rust"},
 		{Name: "rust/warrant-grammar", Language: "rust"},
 		{Name: "rust/vos-pool-any", Language: "rust"},
 		{Name: "rust/vos-pool-bitmap", Language: "rust"},
@@ -66,24 +67,36 @@ func TestWarrantGrammarInputsSelectOnlyTheirConsumer(t *testing.T) {
 		if input == "code/scripts/warrant_negctl.py" {
 			// Warrant consumers, the TS mutant controller, and VOS implementations with
 			// BUILD sabotage suites share this process supervisor.
+			want["rust/board-vm-client"] = true
 			want["python/warrant-oracle"] = true
 			want["typescript/board-vm-client"] = true
-			for crate := range vosNegctlImplementationCrates {
-				want["rust/"+crate] = true
-			}
+			want["rust/vos-pool-any"] = true
+			want["rust/vos-pool-bitmap"] = true
+			want["rust/vos-sched-any"] = true
+			want["rust/vos-sched-fp-bitmap"] = true
+			want["rust/vos-sched-rr"] = true
 		}
 		got, err := repositoryInputConsumersForChange([]string{input}, packages, "all")
-		if err != nil || !reflect.DeepEqual(got, withProductsConsumer(input, want)) {
-			t.Fatalf("%s: got %v, err %v", input, got, err)
-		}
-		withoutSelectedConsumers := make([]discovery.Package, 0, len(packages)-len(want))
-		for _, pkg := range packages {
-			if !want[pkg.Name] {
-				withoutSelectedConsumers = append(withoutSelectedConsumers, pkg)
+		wantConsumers := want
+		if input == "code/specs/VER04-warrant-language.md" {
+			// VER04 is also a products render input; keep that expected consumer
+			// independent from the shared supervisor consumer set above.
+			wantConsumers = map[string]bool{
+				"rust/warrant-grammar": true,
+				"unknown/products":     true,
 			}
 		}
-		if _, err := repositoryInputConsumersForChange([]string{input}, withoutSelectedConsumers, "all"); err == nil {
-			t.Fatal("missing Warrant consumer must fail closed")
+		if err != nil || !reflect.DeepEqual(got, wantConsumers) {
+			t.Fatalf("%s: got %v, err %v", input, got, err)
+		}
+		withoutWarrantReader := make([]discovery.Package, 0, len(packages)-1)
+		for _, pkg := range packages {
+			if pkg.Name != "rust/warrant-grammar" {
+				withoutWarrantReader = append(withoutWarrantReader, pkg)
+			}
+		}
+		if _, err := repositoryInputConsumersForChange([]string{input}, withoutWarrantReader, "all"); err == nil || !strings.Contains(err.Error(), `repository input consumer "rust/warrant-grammar"`) {
+			t.Fatalf("missing Warrant reader must fail closed even with every other peer present; got %v", err)
 		}
 		if got, err := repositoryInputConsumersForChange([]string{input}, packages, "go"); err != nil || len(got) != 0 {
 			t.Fatalf("language filtering: %v, %v", got, err)
@@ -116,6 +129,7 @@ func TestWarrantGrammarInputsSelectOnlyTheirConsumer(t *testing.T) {
 
 func TestWarrantLaneArtifactsSelectGrammarAndAssuranceConsumers(t *testing.T) {
 	packages := []discovery.Package{
+		{Name: "rust/board-vm-client", Language: "rust"},
 		{Name: "rust/warrant-grammar", Language: "rust"},
 		{Name: "rust/ca-assurance-report", Language: "rust"},
 		{Name: "rust/ct-compare", Language: "rust"},
@@ -595,6 +609,7 @@ func TestWarrantDocumentGlobAgreesWithPredicate(t *testing.T) {
 // CRC oracle for bounded generator controls. It must not rebuild unrelated lanes.
 func TestNegativeControlCheckerSelectsDeclaredConsumers(t *testing.T) {
 	packages := []discovery.Package{
+		{Name: "rust/board-vm-client", Language: "rust"},
 		{Name: "rust/warrant-grammar", Language: "rust"},
 		{Name: "rust/vos-pool-any", Language: "rust"},
 		{Name: "rust/vos-pool-bitmap", Language: "rust"},
@@ -615,12 +630,14 @@ func TestNegativeControlCheckerSelectsDeclaredConsumers(t *testing.T) {
 		got, err := repositoryInputConsumersForChange([]string{input}, packages, "all")
 		want := map[string]bool{"rust/warrant-grammar": true}
 		if input == "code/scripts/warrant_negctl.py" {
-			want["rust/vos-sched-fp-bitmap"] = true
+			want["rust/board-vm-client"] = true
 			want["typescript/board-vm-client"] = true
 			want["python/warrant-oracle"] = true
-			for crate := range vosNegctlImplementationCrates {
-				want["rust/"+crate] = true
-			}
+			want["rust/vos-pool-any"] = true
+			want["rust/vos-pool-bitmap"] = true
+			want["rust/vos-sched-any"] = true
+			want["rust/vos-sched-fp-bitmap"] = true
+			want["rust/vos-sched-rr"] = true
 		}
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("%s: got %v, err %v", input, got, err)
@@ -630,6 +647,7 @@ func TestNegativeControlCheckerSelectsDeclaredConsumers(t *testing.T) {
 
 func TestD174HelpersSelectOnlyTheirRealConsumers(t *testing.T) {
 	packages := []discovery.Package{
+		{Name: "rust/board-vm-client", Language: "rust"},
 		{Name: "rust/warrant-grammar", Language: "rust"},
 		{Name: "rust/vos-sched-fp-bitmap", Language: "rust"},
 		{Name: "rust/vos-sched-any", Language: "rust"},
@@ -649,6 +667,7 @@ func TestD174HelpersSelectOnlyTheirRealConsumers(t *testing.T) {
 			for _, consumer := range []string{"rust/vos-sched-any", "rust/vos-sched-rr", "rust/vos-pool-any", "rust/vos-pool-bitmap"} {
 				want[consumer] = true
 			}
+			want["rust/board-vm-client"] = true
 			want["typescript/board-vm-client"] = true
 			want["python/warrant-oracle"] = true
 		}
@@ -658,6 +677,7 @@ func TestD174HelpersSelectOnlyTheirRealConsumers(t *testing.T) {
 		if input == "code/scripts/warrant_negctl.py" {
 			selected, err := repositoryInputConsumersForChange([]string{input}, packages, "rust")
 			wantRust := map[string]bool{
+				"rust/board-vm-client": true,
 				"rust/warrant-grammar": true, "rust/vos-sched-fp-bitmap": true,
 				"rust/vos-sched-any": true, "rust/vos-sched-rr": true,
 				"rust/vos-pool-any": true, "rust/vos-pool-bitmap": true,
