@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from _harness import register_module_tests
+from coding_adventures_test_bootstrap import Suite
+
 from dsp_filters import fir, fir_fft, iir
 
 
@@ -86,3 +89,8 @@ def test_pbt_iir_linearity() -> None:
     iir_y = iir(y, b_coef, a_coef)
     rhs = [a_scalar * iir_x[i] + b_scalar * iir_y[i] for i in range(n)]
     _assert_close(lhs, rhs, tol=1e-4)
+
+
+def register_tests(suite: Suite, prefix: str = "pbt") -> None:
+    """Register all property-based filter tests on ``suite``."""
+    register_module_tests(suite, prefix, globals())

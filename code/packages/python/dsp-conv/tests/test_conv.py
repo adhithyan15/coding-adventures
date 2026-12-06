@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from _harness import register_module_tests
+from coding_adventures_test_bootstrap import Suite
+
 from dsp_conv import (
     BoundaryMode,
     ConvMode,
@@ -65,3 +68,8 @@ def test_correlate_impulse() -> None:
     delta = [1.0]
     out = correlate(x, delta, mode=ConvMode.SAME)
     _assert_close(out, x)
+
+
+def register_tests(suite: Suite, prefix: str = "conv") -> None:
+    """Register all 1-D convolution tests on ``suite``."""
+    register_module_tests(suite, prefix, globals())
