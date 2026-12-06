@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`).
 - Recreate both BUILD environments with Python 3.13 and run Ruff, formatting,
   strict MyPy, and pytest through the named package-local interpreter.
 - Resolve the newly active lint and strict-type findings without changing RESP

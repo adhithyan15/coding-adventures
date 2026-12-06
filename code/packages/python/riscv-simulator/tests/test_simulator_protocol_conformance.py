@@ -29,17 +29,16 @@ from __future__ import annotations
 
 import dataclasses
 
-import pytest
+from _harness import raises
+from simulator_protocol import ExecutionResult, StepTrace
 
 from riscv_simulator import RiscVSimulator, RiscVState
 from riscv_simulator.encoding import (
     assemble,
-    encode_addi,
     encode_add,
+    encode_addi,
     encode_ecall,
 )
-from simulator_protocol import ExecutionResult, StepTrace
-
 
 # ---------------------------------------------------------------------------
 # get_state() tests
@@ -128,14 +127,14 @@ class TestGetStateIsFrozen:
         """Assigning to any field must raise FrozenInstanceError."""
         sim = RiscVSimulator(1024)
         state = sim.get_state()
-        with pytest.raises(dataclasses.FrozenInstanceError):
+        with raises(dataclasses.FrozenInstanceError):
             state.pc = 99  # type: ignore[misc]
 
     def test_registers_tuple_is_immutable(self) -> None:
         """The registers field is a tuple — item assignment is forbidden."""
         sim = RiscVSimulator(1024)
         state = sim.get_state()
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             state.registers[1] = 42  # type: ignore[index]
 
     def test_registers_is_tuple_not_list(self) -> None:

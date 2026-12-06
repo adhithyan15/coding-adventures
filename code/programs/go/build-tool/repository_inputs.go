@@ -136,6 +136,9 @@ var (
 	boardVMTypeScriptBaseConfigPath      = "code/packages/typescript/tsconfig.base.json"
 	boardVMTypeScriptInputControlsPath   = "code/scripts/board_vm_typescript_input_controls.py"
 	boardVMTypeScriptInputSupervisorPath = "code/scripts/warrant_negctl.py"
+	boardVMClientResetControlsPath       = "code/scripts/board_vm_client_reset_controls.py"
+	boardVMClientResetControlsTestPath   = "code/scripts/tests/test_board_vm_client_reset_controls.py"
+	boardVMClientRustCargoConfigPath     = "code/packages/rust/.cargo/config.toml"
 	historicalUnixFixturePath            = "code/specs/fixtures/historical-unix-v1/file-read.json"
 	historicalUnixReplayPath             = "code/specs/fixtures/historical-unix-v1/replay_cli.py"
 	historicalUnixElixirBuildPath        = "code/specs/fixtures/historical-unix-v1/build_elixir.py"
@@ -422,6 +425,7 @@ var (
 	dt17HashFunctionsPaths             = []string{"code/specs/DT17-hash-functions.md", "code/specs/DT17b-hash-functions-dart-profile.md", "code/specs/fixtures/hash-functions-v1"}
 	microbenchmarkPairsFixturePath     = "code/specs/fixtures/microbenchmark-pairs-v1.json"
 	historicalWebVectorsPath           = "code/specs/fixtures/historical-web-v1/vectors.json"
+	wasmMicrobenchmarkConsumerPath     = "code/tests/wasm-microbenchmark-consumer/consumer.mjs"
 	historicalWebHTML2ParagraphsPath   = "code/specs/fixtures/historical-web-html2-paragraphs-v1/vectors.json"
 	historicalWebHTTP10RequestLinePath = "code/specs/fixtures/historical-web-http10-request-line-v1/vectors.json"
 	historicalWebHTTP10StatusLinePath  = "code/specs/fixtures/historical-web-http10-status-line-v1/vectors.json"
@@ -898,6 +902,12 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		matches: isBoardVMTypeScriptInputControl,
 		paths:   []string{boardVMTypeScriptBaseConfigPath, boardVMTypeScriptInputControlsPath, boardVMTypeScriptInputSupervisorPath},
 	},
+	{
+		name: "rust/board-vm-client", language: "rust",
+		inputs:  "the isolated RESET client source-control runner, its selector tests, shared process-tree supervisor, and canonical Rust Cargo config",
+		matches: isBoardVMClientResetControlInput,
+		paths:   []string{boardVMClientResetControlsPath, boardVMClientResetControlsTestPath, boardVMTypeScriptInputSupervisorPath, boardVMClientRustCargoConfigPath},
+	},
 	// F02's public Python replay reads the canonical Rust-owned corpus and its
 	// independent candidate oracle. Register both exact inputs for selection,
 	// Kiln export, and the legacy package cache key.
@@ -1316,6 +1326,177 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	historicalUnixBuildOcamlSwiftRow("ocaml"),
 	historicalUnixBuildOcamlSwiftRow("swift"),
 	{
+		name:     "rust/twig-guest-microbenchmark",
+		language: "rust",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	// The WASM package BUILD runs the independent Node consumer after producing
+	// the artifact. Keep the exact script in both selection and hash inputs; the
+	// test directory is not a separately discovered package root.
+	{
+		name:     "wasm/microbenchmark",
+		language: "wasm",
+		inputs:   "the external Node consumer that loads and exercises the emitted WASM artifact",
+		matches:  isWasmMicrobenchmarkConsumer,
+		paths:    []string{wasmMicrobenchmarkConsumerPath},
+	},
+	{
+		name:     "rust/wasm-guest-microbenchmark",
+		language: "rust",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "go/programs/benchmark-tool",
+		language: "go",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "csharp/microbenchmark",
+		language: "csharp",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "csharp/rank-statistics",
+		language: "csharp",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "fsharp/microbenchmark",
+		language: "fsharp",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "fsharp/rank-statistics",
+		language: "fsharp",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "java/microbenchmark",
+		language: "java",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "java/rank-statistics",
+		language: "java",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "kotlin/microbenchmark",
+		language: "kotlin",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "kotlin/rank-statistics",
+		language: "kotlin",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "c/microbenchmark",
+		language: "c",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "c/rank-statistics",
+		language: "c",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "swift/microbenchmark",
+		language: "swift",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "swift/rank-statistics",
+		language: "swift",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "cpp/microbenchmark",
+		language: "cpp",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "cpp/rank-statistics",
+		language: "cpp",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "ruby/microbenchmark",
+		language: "ruby",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "ruby/rank_statistics",
+		language: "ruby",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "rust/microbenchmark",
+		language: "rust",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "rust/rank-statistics",
+		language: "rust",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "typescript/microbenchmark",
+		language: "typescript",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "typescript/rank-statistics",
+		language: "typescript",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
 		name:     "go/microbenchmark",
 		language: "go",
 		inputs:   "the shared paired microbenchmark results fixture",
@@ -1344,8 +1525,85 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		paths:    []string{microbenchmarkPairsFixturePath},
 	},
 	{
-		name:     "typescript/rank-statistics",
-		language: "typescript",
+		name:     "dart/microbenchmark",
+		language: "dart",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "dart/rank-statistics",
+		language: "dart",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "elixir/microbenchmark",
+		language: "elixir",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "elixir/rank_statistics",
+		language: "elixir",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "lua/microbenchmark",
+		language: "lua",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "lua/rank_statistics",
+		language: "lua",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "perl/microbenchmark",
+		language: "perl",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "perl/rank-statistics",
+		language: "perl",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "haskell/microbenchmark",
+		language: "haskell",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "haskell/rank-statistics",
+		language: "haskell",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "ocaml/microbenchmark",
+		language: "ocaml",
+		inputs:   "the shared paired microbenchmark results fixture",
+		matches:  isMicrobenchmarkPairsFixture,
+		paths:    []string{microbenchmarkPairsFixturePath},
+	},
+	{
+		name:     "ocaml/rank-statistics",
+		language: "ocaml",
 		inputs:   "the shared paired microbenchmark results fixture",
 		matches:  isMicrobenchmarkPairsFixture,
 		paths:    []string{microbenchmarkPairsFixturePath},
@@ -2731,6 +2989,12 @@ func isMicrobenchmarkPairsFixture(changed string) bool {
 	return changed == microbenchmarkPairsFixturePath
 }
 
+// isWasmMicrobenchmarkConsumer matches only the external host script that the
+// WASM package BUILD executes against its emitted artifact.
+func isWasmMicrobenchmarkConsumer(changed string) bool {
+	return changed == wasmMicrobenchmarkConsumerPath
+}
+
 var microbenchmarkExperimentPlanPaths = []string{
 	"code/benchmarks/microbenchmarks/learning-plan.json",
 	"code/benchmarks/microbenchmarks/smoke-plan.json",
@@ -2960,6 +3224,10 @@ func isBoardVMTypeScriptInputControl(changed string) bool {
 	return changed == boardVMTypeScriptBaseConfigPath || changed == boardVMTypeScriptInputControlsPath || changed == boardVMTypeScriptInputSupervisorPath
 }
 
+func isBoardVMClientResetControlInput(changed string) bool {
+	return changed == boardVMClientResetControlsPath || changed == boardVMClientResetControlsTestPath || changed == boardVMTypeScriptInputSupervisorPath || changed == boardVMClientRustCargoConfigPath
+}
+
 func isRustRiscvDmemReadyInput(changed string) bool {
 	for _, path := range rustRiscvDmemReadyPaths {
 		if changed == path {
@@ -3150,8 +3418,6 @@ func repositoryInputsForPackage(packageName string) []string {
 	switch packageName {
 	case "rust/board-vm-protocol":
 		return []string{boardVMProtocolVectorsPath, boardVMProtocolReferencePath}
-	case "rust/board-vm-client":
-		return []string{boardVMResponseExchangesPath}
 	case "typescript/board-vm-client":
 		return []string{
 			boardVMProtocolVectorsPath,
@@ -3161,6 +3427,8 @@ func repositoryInputsForPackage(packageName string) []string {
 			boardVMTypeScriptInputControlsPath,
 			boardVMTypeScriptInputSupervisorPath,
 		}
+	case "rust/board-vm-client":
+		return []string{boardVMResponseExchangesPath, boardVMClientResetControlsPath, boardVMClientResetControlsTestPath, boardVMTypeScriptInputSupervisorPath, boardVMClientRustCargoConfigPath}
 	case "rust/tls-limb-arithmetic":
 		return []string{tlsLimbArithmeticCasesPath, tlsLimbArithmeticOraclePath, tlsLimbMultiplyCasesPath, tlsLimbMultiplyOraclePath}
 	case "rust/tls-p256-field":
@@ -3211,7 +3479,22 @@ func repositoryInputsForPackage(packageName string) []string {
 		return []string{dartPbtV1CasesPath}
 	case "dart/fuzz":
 		return []string{dartFuzzV1CasesPath}
-	case "go/microbenchmark", "go/rank-statistics", "python/microbenchmark", "python/rank-statistics", "typescript/rank-statistics":
+	case "wasm/microbenchmark":
+		return []string{wasmMicrobenchmarkConsumerPath}
+	case "go/programs/benchmark-tool", "go/microbenchmark", "go/rank-statistics", "python/microbenchmark", "python/rank-statistics",
+		"cpp/microbenchmark", "cpp/rank-statistics", "ruby/microbenchmark", "ruby/rank_statistics",
+		"rust/twig-guest-microbenchmark", "rust/wasm-guest-microbenchmark", "rust/microbenchmark", "rust/rank-statistics", "typescript/microbenchmark", "typescript/rank-statistics",
+		"c/microbenchmark", "c/rank-statistics", "swift/microbenchmark", "swift/rank-statistics",
+		"csharp/microbenchmark", "csharp/rank-statistics",
+		"fsharp/microbenchmark", "fsharp/rank-statistics",
+		"java/microbenchmark", "java/rank-statistics",
+		"kotlin/microbenchmark", "kotlin/rank-statistics",
+		"dart/microbenchmark", "dart/rank-statistics",
+		"elixir/microbenchmark", "elixir/rank_statistics",
+		"lua/microbenchmark", "lua/rank_statistics",
+		"perl/microbenchmark", "perl/rank-statistics",
+		"haskell/microbenchmark", "haskell/rank-statistics",
+		"ocaml/microbenchmark", "ocaml/rank-statistics":
 		return []string{microbenchmarkPairsFixturePath}
 	case "rust/game-clock":
 		return gameClockInputPaths
