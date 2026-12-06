@@ -136,6 +136,9 @@ var (
 	boardVMTypeScriptBaseConfigPath      = "code/packages/typescript/tsconfig.base.json"
 	boardVMTypeScriptInputControlsPath   = "code/scripts/board_vm_typescript_input_controls.py"
 	boardVMTypeScriptInputSupervisorPath = "code/scripts/warrant_negctl.py"
+	boardVMClientResetControlsPath       = "code/scripts/board_vm_client_reset_controls.py"
+	boardVMClientResetControlsTestPath   = "code/scripts/tests/test_board_vm_client_reset_controls.py"
+	boardVMClientRustCargoConfigPath     = "code/packages/rust/.cargo/config.toml"
 	historicalUnixFixturePath            = "code/specs/fixtures/historical-unix-v1/file-read.json"
 	historicalUnixReplayPath             = "code/specs/fixtures/historical-unix-v1/replay_cli.py"
 	historicalUnixElixirBuildPath        = "code/specs/fixtures/historical-unix-v1/build_elixir.py"
@@ -1038,6 +1041,12 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		inputs:  "the shared TypeScript base config, isolated source-mutation controller, and process-tree supervisor",
 		matches: isBoardVMTypeScriptInputControl,
 		paths:   []string{boardVMTypeScriptBaseConfigPath, boardVMTypeScriptInputControlsPath, boardVMTypeScriptInputSupervisorPath},
+	},
+	{
+		name: "rust/board-vm-client", language: "rust",
+		inputs:  "the isolated RESET client source-control runner, its selector tests, shared process-tree supervisor, and canonical Rust Cargo config",
+		matches: isBoardVMClientResetControlInput,
+		paths:   []string{boardVMClientResetControlsPath, boardVMClientResetControlsTestPath, boardVMTypeScriptInputSupervisorPath, boardVMClientRustCargoConfigPath},
 	},
 	// F02's public Python replay reads the canonical Rust-owned corpus and its
 	// independent candidate oracle. Register both exact inputs for selection,
@@ -3140,6 +3149,10 @@ func repositoryFileInputsExcludingTrees(paths, trees []string) []string {
 	return files
 }
 
+func isBoardVMClientResetControlInput(changed string) bool {
+	return changed == boardVMClientResetControlsPath || changed == boardVMClientResetControlsTestPath || changed == boardVMTypeScriptInputSupervisorPath || changed == boardVMClientRustCargoConfigPath
+}
+
 func isRustRiscvDmemReadyInput(changed string) bool {
 	for _, path := range rustRiscvDmemReadyPaths {
 		if changed == path {
@@ -3334,8 +3347,6 @@ func repositoryInputsForPackage(packageName string) []string {
 		return append([]string(nil), boardVMIREvidencePaths...)
 	case "rust/board-vm-protocol":
 		return append([]string(nil), boardVMProtocolEvidencePaths...)
-	case "rust/board-vm-client":
-		return []string{boardVMResponseExchangesPath}
 	case "typescript/board-vm-client":
 		return []string{
 			boardVMProtocolVectorsPath,
@@ -3345,6 +3356,8 @@ func repositoryInputsForPackage(packageName string) []string {
 			boardVMTypeScriptInputControlsPath,
 			boardVMTypeScriptInputSupervisorPath,
 		}
+	case "rust/board-vm-client":
+		return []string{boardVMResponseExchangesPath, boardVMClientResetControlsPath, boardVMClientResetControlsTestPath, boardVMTypeScriptInputSupervisorPath, boardVMClientRustCargoConfigPath}
 	case "rust/tls-limb-arithmetic":
 		return []string{tlsLimbArithmeticCasesPath, tlsLimbArithmeticOraclePath, tlsLimbMultiplyCasesPath, tlsLimbMultiplyOraclePath}
 	case "rust/tls-p256-field":
