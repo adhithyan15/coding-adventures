@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import pytest
-
+from _harness import raises, register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 from daw_timeline import (
     MAX_GRID_TICKS,
     U64_MAX,
@@ -161,7 +161,7 @@ def test_pbt_non_destructive_split_preserves_source_and_duration() -> None:
         )
         if expected_right_off >= src_len:
             snap = tl.clone()
-            with pytest.raises(TimelineError):
+            with raises(TimelineError):
                 tl.split_clip(track, clip_id, split_tick)
             assert tl.tracks()[0].clips() == snap.tracks()[0].clips()
             continue
@@ -231,3 +231,13 @@ def test_pbt_block_scheduler_across_tempo_ramp_and_partitioning() -> None:
             tl_single.transport.position_ticks()
             == tl_chunked.transport.position_ticks()
         )
+
+def register_tests(suite: Suite) -> None:
+    """Register all pbt tests into ``suite``."""
+    register_module_tests(suite, "pbt", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

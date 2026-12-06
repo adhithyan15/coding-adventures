@@ -200,7 +200,10 @@ step bound, compiler lowering, and two-slot frame remain C02i review gates.
 This feasibility profile does not prove a runtime-indexed access bound.
 
 VOS-C02c may define the deterministic total transition relation and its
-safety/canonical laws without waiting for every implementation-only tool.
+safety/canonical laws for this reduced X1 shape without claiming shipped-shape
+X2 evidence. VOS-D068's strategy in VOS01 section 4.1 requires a separate future
+shipped-shape host property/fuzz run and per-trap image monitor, joined to the
+same source/build and configuration identity; none is implemented here.
 Its independent lemmas must cover initialization, legal transitions, error
 outputs, frame, closure, and configuration mapping with semantic mutants; the
 scratch wrapper faults do not discharge those obligations. C02i remains gated
