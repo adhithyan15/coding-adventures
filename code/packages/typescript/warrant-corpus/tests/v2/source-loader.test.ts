@@ -38,7 +38,7 @@ function runSource(
       files: rows,
       edges: edges.map((edge) => ({ parent: new URL(edge.parent, root).href, specifier: edge.specifier, target: edge.target.startsWith("node:") ? edge.target : new URL(edge.target, root).href })),
     };
-    const result = spawnSync(process.execPath, [...FLAGS, loader, bootstrap], {
+    const result = spawnSync(process.execPath, [...FLAGS, pathToFileURL(loader).href, bootstrap], {
       encoding: "utf8",
       env: { ...process.env, WARRANT_V2_SOURCE_MAP: JSON.stringify(map), TEST_ENTRY: entry, TEST_TARGET: new URL("hidden.ts", root).href },
     });
@@ -81,7 +81,7 @@ test("source loader refuses a mapped file whose bytes drift before evaluation", 
     const root = `${pathToFileURL(source).href}/`;
     const entry = new URL("main.ts", root).href;
     const map = { bootstrap: pathToFileURL(bootstrap).href, root, entry, files: [{ url: entry, sha256: sha("export function answer() { return 0; }\n") }], edges: [] };
-    const result = spawnSync(process.execPath, [...FLAGS, loader, bootstrap], {
+    const result = spawnSync(process.execPath, [...FLAGS, pathToFileURL(loader).href, bootstrap], {
       encoding: "utf8",
       env: { ...process.env, WARRANT_V2_SOURCE_MAP: JSON.stringify(map), TEST_ENTRY: entry, TEST_TARGET: new URL("hidden.ts", root).href },
     });
