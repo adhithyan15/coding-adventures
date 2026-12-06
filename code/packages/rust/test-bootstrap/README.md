@@ -60,6 +60,11 @@ as success. These checks catch links already present during validation; they
 do not claim to prevent another process from swapping a directory between
 validation and use.
 
+`manifest::Json::Null` renders the JSON literal `null` using the same sorted,
+escaped, two-space deterministic encoding as the other manifest values. Use it
+when a declared field is present but its value is unavailable; omit a field
+only when the schema says the field is not declared.
+
 ## Usage
 
 A test binary is a plain `main` with Cargo's libtest turned off:

@@ -619,6 +619,76 @@ pub(super) fn post_monitor<'a>(
     Ok(body)
 }
 
+/// The mixed WX-G/WX-H post monitor records outcomes without unwinding so the
+/// same completed result can still reach the allocation/output monitor. The
+/// enclosing registered claim turns any recorded monitor failure into a
+/// failed instance after its expression has finished evaluating.
+pub(super) fn post_monitor_mixed<'a>(
+    op: &OpDecl<'a>,
+    ens: &EnsuresDecl<'a>,
+    models: &HashSet<String>,
+    ops: &HashMap<String, usize>,
+    errors: &HashSet<String>,
+    ctors: &HashMap<String, (String, usize, usize)>,
+    widths: &mut BTreeMap<String, BTreeSet<u64>>,
+) -> Result<String, CodegenError> {
+    let n = op.name;
+    if !op.static_params.is_empty() {
+        return Err(unsupported(
+            format!("operation `{n}`: an `ensures` block on an operation with static widths is not supported"),
+            ens.span,
+        ));
+    }
+    let mut binders: HashSet<String> = op.params.iter().map(|p| p.name.to_string()).collect();
+    binders.insert("result".to_string());
+    let mut cx = Cx {
+        binders,
+        models,
+        ops,
+        errors,
+        allow_ops: false,
+        widths,
+        v1: true,
+        ctors,
+    };
+    let mut refinements = Vec::new();
+    for p in &op.params {
+        if let Some(r) = &p.refinement {
+            refinements.push(emit(r, &mut cx)?);
+        }
+    }
+
+    let mut body = String::from("#[allow(unused_variables, unused_mut)]\n");
+    let _ = writeln!(body, "fn post_{n}(args: &[V], result: &V, call_index: u64) {{");
+    for (i, p) in op.params.iter().enumerate() {
+        let _ = writeln!(body, "    let b_{} = args[{i}].clone();", p.name);
+    }
+    let _ = writeln!(body, "    let admitted = catch_unwind(AssertUnwindSafe(|| {{");
+    for refinement in &refinements {
+        let _ = writeln!(body, "        if !({refinement}.truthy()) {{ return false; }}");
+    }
+    body.push_str("        true\n    }));\n    match admitted {\n");
+    body.push_str(&format!(
+        "        Ok(true) => {{}},\n        Ok(false) => {{ mixed_post_outside(\"{n}\"); return; }},\n        Err(_) => {{ mixed_post_refinement_unavailable(\"{n}\", call_index, \"postcondition-refinement-unevaluable: {n}\"); return; }},\n    }}\n"
+    ));
+    body.push_str("    let b_result = result.clone();\n");
+    let _ = writeln!(body, "    post_count(\"{n}\");");
+    for (i, row) in ens.rows.iter().enumerate() {
+        let r = emit(row, &mut cx)?;
+        let k = i + 1;
+        let _ = writeln!(
+            body,
+            "    match catch_unwind(AssertUnwindSafe(|| {r}.truthy())) {{\n\
+             \x20       Ok(true) => mixed_post_row_satisfied(\"{n}\", call_index, {k}),\n\
+             \x20       Ok(false) => {{ mixed_post_row_failed(\"{n}\", call_index, {k}, false); return; }},\n\
+             \x20       Err(_) => {{ mixed_post_row_failed(\"{n}\", call_index, {k}, true); return; }},\n\
+             \x20   }}"
+        );
+    }
+    body.push_str("}\n\n");
+    Ok(body)
+}
+
 /// The wrapper every call of a monitored operation goes through.  The operation's
 /// own adapter was renamed `op_<n>_core` by the caller.
 pub(super) fn post_wrapper(n: &str) -> String {
