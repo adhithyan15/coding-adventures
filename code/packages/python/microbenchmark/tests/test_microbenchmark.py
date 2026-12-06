@@ -11,6 +11,7 @@ import statistics
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
@@ -83,6 +84,7 @@ class _Approx:
 def _approx(expected: object, *, rel: float = 1e-6, abs: float = 1e-12) -> _Approx:
     return _Approx(expected, rel=rel, abs=abs)
 
+
 FIXTURE = Path(__file__).with_name("microbenchmark-pairs-v1.json")
 if not FIXTURE.exists():
     FIXTURE = (
@@ -118,6 +120,198 @@ def test_calibration_balanced_schedule_replay_and_seed_reproducibility():
     assert [row.order for row in first.pairs] == [row.order for row in second.pairs]
     replay = Report.from_dict(json.loads(json.dumps(first.to_dict())))
     assert replay.to_dict() == first.to_dict()
+
+
+def test_analyze_pair_limit_before_ratio_work():
+    pair = Observation(1, 1, "baseline-first")
+    with _raises(ValueError, match="10000"):
+        analyze([pair] * 10_001)
+    assert analyze([pair] * 10_000).ratio == 1.0
+
+
+_VALID_WORKLOADS = [
+    "indexed-array-sum-4096",
+    "dependent-link-order",
+    " \tx",
+    "\u2003",
+    "\xa0",
+    "🚀",
+]
+
+
+def _check_report_replay_validates_workload_before_core_projection(
+    workload: str,
+) -> None:
+    core = collect(
+        good, good, ONE_PASS, Config(pairs=2, target_ns=5), fixed_clock([5] * 6)
+    ).to_dict()
+    raw = {
+        **core,
+        "workload": workload,
+        "invocation": [],
+        "revision": "producer-revision",
+        "runtime": "producer-runtime",
+        "os": "windows",
+        "arch": "amd64",
+        "profile": "native-go",
+    }
+    original = json.dumps(raw)
+    assert Report.from_dict(raw).to_dict() == core
+    assert json.dumps(raw) == original
+    assert Report.from_dict(core).to_dict() == core
+
+
+_INVALID_WORKLOADS = [
+    "",
+    " ",
+    "\t",
+    "\n",
+    "\r",
+    "\v",
+    "\f",
+    " \t\n\r\v\f",
+    "\0",
+    "x\0y",
+    None,
+    42,
+    True,
+    [],
+    {},
+    "\ud800",
+    "\udfff",
+]
+
+
+def _check_report_replay_rejects_invalid_workload_metadata(workload: object) -> None:
+    raw = collect(
+        good, good, ONE_PASS, Config(pairs=2, target_ns=5), fixed_clock([5] * 6)
+    ).to_dict()
+    raw.update(
+        {
+            "workload": workload,
+            "invocation": [],
+            "revision": "revision",
+            "runtime": "runtime",
+            "os": "linux",
+            "arch": "x86_64",
+        }
+    )
+    with _raises(ValueError, match="workload"):
+        Report.from_dict(raw)
+
+
+def core_report_mapping(pairs=2):
+    return collect(
+        good,
+        good,
+        ONE_PASS,
+        Config(pairs=pairs, target_ns=5),
+        fixed_clock([5] * (2 * (pairs + 1))),
+    ).to_dict()
+
+
+_UNKNOWN_FIELD_PATHS: list[tuple[tuple[object, ...], str]] = [
+    ((), "unexpected"),
+    (("config",), "unexpected"),
+    (("pairs", 0), "unexpected"),
+    (("analysis",), "unexpected"),
+]
+
+
+def _check_report_replay_rejects_unknown_fields_at_each_object_depth(
+    path: tuple[object, ...], key: str
+) -> None:
+    raw = core_report_mapping()
+    target = raw
+    for component in path:
+        target = target[component]
+    target[key] = 1
+    with _raises(ValueError, match="unknown fields"):
+        Report.from_dict(raw)
+
+
+def test_report_replay_rejects_unbalanced_pair_orders():
+    raw = core_report_mapping(3)
+    for pair in raw["pairs"]:
+        pair["order"] = "candidate-first"
+    with _raises(ValueError, match="unbalanced"):
+        Report.from_dict(raw)
+
+
+_INVALID_METADATA_GROUPS = [
+    {"workload": "other"},
+    {"profile": "native"},
+    {"workload": "other", "invocation": []},
+    {
+        "workload": "other",
+        "invocation": [],
+        "revision": "rev",
+        "runtime": "runtime",
+        "os": "linux",
+        "arch": "x86_64",
+        "profile": "",
+    },
+]
+
+
+def _check_report_replay_rejects_partial_or_invalid_metadata_group(
+    metadata: dict[str, object],
+) -> None:
+    raw = core_report_mapping()
+    raw.update(metadata)
+    with _raises(ValueError):
+        Report.from_dict(raw)
+
+
+def test_report_replay_accepts_empty_invocation_and_empty_arguments():
+    raw = core_report_mapping()
+    raw.update(
+        {
+            "workload": "producer-workload",
+            "invocation": ["", "  "],
+            "revision": "revision",
+            "runtime": "runtime",
+            "os": "linux",
+            "arch": "x86_64",
+            "profile": "profile",
+        }
+    )
+    assert Report.from_dict(raw).to_dict() == {
+        key: raw[key] for key in ("config", "batch_size", "pairs", "analysis")
+    }
+    raw["invocation"] = []
+    assert Report.from_dict(raw).to_dict()["pairs"] == raw["pairs"]
+
+
+_INVALID_METADATA_VALUES: list[tuple[str, object]] = [
+    ("revision", "rev\0ision"),
+    ("runtime", "runtime\0"),
+    ("os", "linux\0"),
+    ("arch", "x86_64\0"),
+    ("profile", "profile\0"),
+    ("invocation", ["ok", "bad\0arg"]),
+    ("invocation", ["\ud800"]),
+]
+
+
+def _check_report_replay_rejects_nul_or_malformed_unicode_in_metadata(
+    field: str, value: object
+) -> None:
+    raw = core_report_mapping()
+    raw.update(
+        {
+            "workload": "producer-workload",
+            "invocation": [],
+            "revision": "revision",
+            "runtime": "runtime",
+            "os": "linux",
+            "arch": "x86_64",
+            "profile": "profile",
+        }
+    )
+    raw[field] = value
+    with _raises(ValueError):
+        Report.from_dict(raw)
 
 
 def test_calibration_doubles_to_target_and_fails_at_limit():
@@ -436,7 +630,7 @@ def _check_report_from_dict_rejects_malformed(
 
 
 def test_report_from_dict_rejects_non_object_and_wrong_pair_count():
-    with _raises(ValueError, match="malformed"):
+    with _raises(ValueError, match="object"):
         Report.from_dict(None)
     report = collect(
         good, good, ONE_PASS, Config(pairs=1, target_ns=1), fixed_clock([1] * 4)
@@ -483,7 +677,17 @@ def test_array_workload_correctness_and_cli_json_entrypoint():
     def deterministic_collect(baseline, candidate, checksum, config):
         return collect(baseline, candidate, checksum, config, fixed_clock([1, 1, 1, 1]))
 
-    with mock.patch.object(array_driver, "collect", deterministic_collect):
+    def _fail_os():
+        raise AssertionError("CLI metadata must not probe the host OS")
+
+    def _fail_arch():
+        raise AssertionError("CLI metadata must not probe the host architecture")
+
+    with (
+        mock.patch.object(array_driver, "collect", deterministic_collect),
+        mock.patch.object(array_driver.platform, "system", _fail_os),
+        mock.patch.object(array_driver.platform, "machine", _fail_arch),
+    ):
         buf1 = io.StringIO()
         with redirect_stdout(buf1):
             array_driver.main(args)
@@ -498,9 +702,31 @@ def test_array_workload_correctness_and_cli_json_entrypoint():
     assert result["revision"] == "abc123"
     assert isinstance(result["invocation"], list)
     assert all(key in result for key in ("runtime", "os", "arch"))
+    assert result["os"], "OS metadata must remain nonempty"
+    assert result["arch"], "architecture metadata must remain nonempty"
+    assert (result["os"], result["arch"]) == array_driver._platform_metadata()
     assert Report.from_dict(
         {key: result[key] for key in ("config", "batch_size", "pairs", "analysis")}
     )
+
+
+def test_platform_metadata_uses_constants_and_nonempty_fallback():
+    with mock.patch.object(
+        array_driver,
+        "sys",
+        SimpleNamespace(
+            platform="test-os",
+            implementation=SimpleNamespace(_multiarch="test-arch"),
+        ),
+    ):
+        assert array_driver._platform_metadata() == ("test-os", "test-arch")
+
+    with mock.patch.object(
+        array_driver,
+        "sys",
+        SimpleNamespace(platform="", implementation=SimpleNamespace()),
+    ):
+        assert array_driver._platform_metadata() == ("unknown", "unknown")
 
 
 def test_cli_help_and_invalid_configuration_are_user_facing():
@@ -597,8 +823,8 @@ def build_suite() -> Suite:
         suite.add(
             f"test_invalid_analysis_inputs/case-{idx}",
             _wrap(
-                lambda p=pairs, c=confidence, f=factor: (
-                    _check_invalid_analysis_input(p, c, f)
+                lambda p=pairs, c=confidence, f=factor: _check_invalid_analysis_input(
+                    p, c, f
                 )
             ),
         )
@@ -606,6 +832,55 @@ def build_suite() -> Suite:
         suite.add(
             f"test_report_from_dict_rejects_malformed_json_shapes/{label}",
             _wrap(lambda m=mutation: _check_report_from_dict_rejects_malformed(m)),
+        )
+    for idx, workload in enumerate(_VALID_WORKLOADS):
+        suite.add(
+            f"test_report_replay_validates_workload_before_core_projection/case-{idx}",
+            _wrap(
+                lambda w=workload: (
+                    _check_report_replay_validates_workload_before_core_projection(w)
+                )
+            ),
+        )
+    for idx, workload in enumerate(_INVALID_WORKLOADS):
+        suite.add(
+            f"test_report_replay_rejects_invalid_workload_metadata/case-{idx}",
+            _wrap(
+                lambda w=workload: (
+                    _check_report_replay_rejects_invalid_workload_metadata(w)
+                )
+            ),
+        )
+    for idx, (path, key) in enumerate(_UNKNOWN_FIELD_PATHS):
+        suite.add(
+            f"test_report_replay_rejects_unknown_fields_at_each_object_depth/case-{idx}",
+            _wrap(
+                lambda p=path, k=key: (
+                    _check_report_replay_rejects_unknown_fields_at_each_object_depth(
+                        p, k
+                    )
+                )
+            ),
+        )
+    for idx, metadata in enumerate(_INVALID_METADATA_GROUPS):
+        suite.add(
+            f"test_report_replay_rejects_partial_or_invalid_metadata_group/case-{idx}",
+            _wrap(
+                lambda m=metadata: (
+                    _check_report_replay_rejects_partial_or_invalid_metadata_group(m)
+                )
+            ),
+        )
+    for idx, (field, value) in enumerate(_INVALID_METADATA_VALUES):
+        suite.add(
+            f"test_report_replay_rejects_nul_or_malformed_unicode_in_metadata/case-{idx}",
+            _wrap(
+                lambda f=field, v=value: (
+                    _check_report_replay_rejects_nul_or_malformed_unicode_in_metadata(
+                        f, v
+                    )
+                )
+            ),
         )
     return suite
 

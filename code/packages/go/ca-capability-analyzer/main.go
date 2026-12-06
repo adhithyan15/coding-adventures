@@ -1,28 +1,8 @@
 package main
 
-// main.go is the CLI entry point for ca-capability-analyzer.
-//
-// Usage:
-//
-//	ca-capability-analyzer [--dir <path>] [--verbose]
-//
-// Options:
-//
-//	--dir      Path to the Go package directory to analyze. Default: current directory.
-//	--verbose  Print detected capabilities even when the analysis passes.
-//
-// Exit codes:
-//
-//	0  All detected capabilities are declared in the manifest; no banned constructs.
-//	1  One or more violations found (undeclared capability or banned construct).
-//	2  Tool error (directory not found, parse error, internal failure).
-//
-// # Architecture: main() vs run()
-//
-// The logic is split into two functions:
-//   - main() handles flag parsing and os.Exit. It cannot be unit-tested because
-//     os.Exit terminates the process.
-//   - run() does the actual work and returns an exit code. It is unit-testable.
+// main.go exposes the complete two-scope analyzer to build recipes. The
+// optional type-export path is explicit: without it, network effects that need
+// imported types remain coarse and non-passing.
 
 import (
 	"flag"
@@ -31,52 +11,60 @@ import (
 	"os"
 )
 
-// run executes the analyzer with the given arguments and writes output to stdout/stderr.
-//
-// It is separated from main() so that tests can call it directly without
-// triggering os.Exit. Returns the exit code: 0 = pass, 1 = violations, 2 = error.
 func run(dir string, verbose bool, stdout, stderr io.Writer) int {
-	result, err := AnalyzeDir(dir)
+	return runWithTypeExports(dir, "", verbose, stdout, stderr)
+}
+
+// runWithTypeExports is the testable CLI core. It always evaluates both
+// production and test scopes and returns one exit code for the complete check.
+func runWithTypeExports(dir, bundle string, verbose bool, stdout, stderr io.Writer) int {
+	var scopes *ScopedAnalysisResult
+	var err error
+	if bundle == "" {
+		scopes, err = AnalyzeScopes(dir)
+	} else {
+		scopes, err = AnalyzeScopesWithTypeExports(dir, bundle)
+	}
 	if err != nil {
 		fmt.Fprintf(stderr, "ca-capability-analyzer: %v\n", err)
 		return 2
 	}
-
-	// Always print parse errors to stderr. A file that could not be parsed is
-	// not analyzed, so violations within it go undetected. Surfacing this as
-	// a visible warning prevents a false-clean exit code 0.
-	for _, pe := range result.ParseErrors {
-		fmt.Fprintf(stderr, "ca-capability-analyzer: warning: %s\n", pe)
-	}
-
-	// With --verbose (or when violations exist), print all detected capabilities
-	// so the developer can see what was found even on a passing run.
-	if verbose || !result.Passed() {
-		if len(result.Detected) > 0 {
-			fmt.Fprintln(stdout, "Detected capabilities:")
-			for _, d := range result.Detected {
-				fmt.Fprintf(stdout, "  %s:%d: %s (%s)\n", d.File, d.Line, d.Capability, d.Evidence)
+	for _, scoped := range []struct {
+		name   string
+		result AnalysisResult
+	}{{"production", scopes.Production}, {"tests", scopes.Tests}} {
+		for _, parseErr := range scoped.result.ParseErrors {
+			fmt.Fprintf(stderr, "ca-capability-analyzer: %s warning: %s\n", scoped.name, parseErr)
+		}
+		for _, analysisErr := range scoped.result.Errors {
+			fmt.Fprintf(stderr, "ca-capability-analyzer: %s: %s\n", scoped.name, analysisErr)
+		}
+		if verbose || !scoped.result.Passed() {
+			if len(scoped.result.Detected) > 0 {
+				fmt.Fprintf(stdout, "Detected capabilities (%s scope):\n", scoped.name)
+				for _, d := range scoped.result.Detected {
+					fmt.Fprintf(stdout, "  %s:%d: %s (%s)\n", d.File, d.Line, d.Capability, d.Evidence)
+				}
+			}
+			if len(scoped.result.Banned) > 0 {
+				fmt.Fprintf(stdout, "Banned constructs (%s scope):\n", scoped.name)
+				for _, b := range scoped.result.Banned {
+					fmt.Fprintf(stdout, "  %s:%d: %s\n", b.File, b.Line, b.Kind)
+				}
 			}
 		}
-		if len(result.Banned) > 0 {
-			fmt.Fprintln(stdout, "Banned constructs:")
-			for _, b := range result.Banned {
-				fmt.Fprintf(stdout, "  %s:%d: %s\n", b.File, b.Line, b.Kind)
-			}
+		for _, violation := range scoped.result.Violations {
+			fmt.Fprintf(stdout, "%s: %s\n", scoped.name, violation.Format())
 		}
 	}
-
-	// Always print violations.
-	for _, v := range result.Violations {
-		fmt.Fprintln(stdout, v.Format())
+	if len(scopes.Production.Errors)+len(scopes.Tests.Errors) > 0 {
+		return 2
 	}
-
-	if !result.Passed() {
+	if !scopes.Passed() {
 		return 1
 	}
-
 	if verbose {
-		fmt.Fprintf(stdout, "ca-capability-analyzer: %s passed\n", result.Dir)
+		fmt.Fprintf(stdout, "ca-capability-analyzer: %s passed (production and tests)\n", scopes.Dir)
 	}
 	return 0
 }
@@ -84,7 +72,7 @@ func run(dir string, verbose bool, stdout, stderr io.Writer) int {
 func main() {
 	dir := flag.String("dir", ".", "path to Go package directory to analyze")
 	verbose := flag.Bool("verbose", false, "show detected capabilities even when passing")
+	bundle := flag.String("type-exports", "", "validated offline standard-library export bundle")
 	flag.Parse()
-
-	os.Exit(run(*dir, *verbose, os.Stdout, os.Stderr))
+	os.Exit(runWithTypeExports(*dir, *bundle, *verbose, os.Stdout, os.Stderr))
 }
