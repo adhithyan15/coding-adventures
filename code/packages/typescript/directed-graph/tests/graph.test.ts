@@ -1196,6 +1196,21 @@ describe("Condensation DAG", () => {
     expectedEdges.sort((left, right) => left[0] - right[0] || left[1] - right[1]);
     expect(result.edges).toEqual(expectedEdges);
   });
+
+  it("handles a deep cycle as one component without recursion", () => {
+    const count = 12_000;
+    const graph = new Graph();
+    const nodes = Array.from({ length: count }, (_, index) => `n${index}`);
+    for (const node of nodes) graph.addNode(node);
+    for (let index = 0; index < count; index += 1) {
+      graph.addEdge(nodes[index]!, nodes[(index + 1) % count]!);
+    }
+
+    const result = graph.condensation();
+    expect(result.components).toHaveLength(1);
+    expect(result.components[0]).toEqual([...nodes].sort());
+    expect(result.edges).toEqual([]);
+  });
 });
 
 describe("Real Repo Graph", () => {
