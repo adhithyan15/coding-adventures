@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strconv"
 	"sync"
 	"testing"
@@ -173,20 +174,23 @@ func TestRecoverKeepsCallerRootUsableAcrossDirectoryReplacement(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer root.Close()
-
 	directory := rootFS{root: root}
 	first, err := Recover(directory, "leveldb.BytewiseComparator", testLimits())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Rename(directoryPath, filepath.Join(parent, "moved-db")); err != nil {
-		t.Fatal(err)
+	movedPath := filepath.Join(parent, "moved-db")
+	moveErr := os.Rename(directoryPath, movedPath)
+	if moveErr != nil && runtime.GOOS != "windows" {
+		t.Fatal(moveErr)
 	}
-	if err := os.Mkdir(directoryPath, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(directoryPath, "CURRENT"), []byte("bad\n"), 0o600); err != nil {
-		t.Fatal(err)
+	if moveErr == nil {
+		if err := os.Mkdir(directoryPath, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(directoryPath, "CURRENT"), []byte("bad\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	const readers = 8
@@ -204,6 +208,17 @@ func TestRecoverKeepsCallerRootUsableAcrossDirectoryReplacement(t *testing.T) {
 	for index, gotErr := range errorsSeen {
 		if gotErr != nil || !reflect.DeepEqual(results[index], first) {
 			t.Fatalf("recovery %d=(%+v,%v), want held snapshot %+v", index, results[index], gotErr, first)
+		}
+	}
+	if moveErr != nil {
+		// Windows may deny replacing a directory while os.OpenRoot holds it.
+		// Keep the concurrent checks above, then require relocation to succeed
+		// after releasing the handle.
+		if err := root.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(directoryPath, movedPath); err != nil {
+			t.Fatalf("rename after closing root: %v (while open: %v)", err, moveErr)
 		}
 	}
 }
