@@ -4,6 +4,18 @@ These tests verify that the TypedDict structures are correctly defined
 and can be constructed with valid data.
 """
 
+from __future__ import annotations
+
+from collections.abc import Callable
+
+from coding_adventures_test_bootstrap import (
+    PASS,
+    Ctx,
+    HarnessVerdict,
+    Suite,
+    run_main,
+)
+
 from coding_adventures_document_ast import (
     AutolinkNode,
     BlockquoteNode,
@@ -305,3 +317,55 @@ class TestNesting:
         assert doc["children"][0]["type"] == "heading"
         assert doc["children"][1]["type"] == "paragraph"
         assert doc["children"][2]["type"] == "list"
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _body(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _body
+
+
+_TEST_CLASSES = (
+    TestDocumentNode,
+    TestHeadingNode,
+    TestParagraphNode,
+    TestCodeBlockNode,
+    TestBlockquoteNode,
+    TestListNode,
+    TestListItemNode,
+    TestThematicBreakNode,
+    TestRawBlockNode,
+    TestTextNode,
+    TestEmphasisNode,
+    TestStrongNode,
+    TestCodeSpanNode,
+    TestLinkNode,
+    TestImageNode,
+    TestAutolinkNode,
+    TestRawInlineNode,
+    TestHardBreakNode,
+    TestSoftBreakNode,
+    TestNesting,
+)
+
+
+def register_tests(suite: Suite, prefix: str = "document-ast") -> None:
+    """Register all document-ast type tests on ``suite``."""
+    for cls in _TEST_CLASSES:
+        instance = cls()
+        for attr in dir(instance):
+            if attr.startswith("test_"):
+                suite.add(
+                    f"{prefix}/{cls.__name__}/{attr}", _wrap(getattr(instance, attr))
+                )
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))
