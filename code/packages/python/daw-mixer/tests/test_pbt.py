@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import math
 
+from _harness import register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 from daw_mixer import (
     MAX_CHANNELS,
     SUBNORMAL_THRESHOLD,
@@ -208,3 +210,13 @@ def test_pbt_limiter_ceiling_and_meter_true_peak_invariant() -> None:
 
         post = MeterDetector.measure_block(blk)
         assert post.true_peak <= ceiling + 1e-9
+
+def register_tests(suite: Suite) -> None:
+    """Register all pbt tests into ``suite``."""
+    register_module_tests(suite, "pbt", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

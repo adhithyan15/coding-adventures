@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import math
 
-import pytest
-
+from _harness import raises, register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 from daw_mixer import (
     F32_MAX,
     MAX_AUTOMATION_SECONDS,
@@ -236,7 +236,7 @@ def test_bus_config_methods_and_diamond_dag() -> None:
     # Cycle rejected atomically
     prev_buses = mixer.buses()
     prev_order = mixer.topo_order()
-    with pytest.raises(MixerError) as exc_info:
+    with raises(MixerError) as exc_info:
         mixer.set_bus_parent(0, 3)
     assert exc_info.value.kind == "CycleDetected"
     assert mixer.buses() == prev_buses
@@ -360,3 +360,13 @@ def test_integer_bounds_and_f32_narrowing_boundaries() -> None:
     assert MAX_GAIN_LINEAR == 16.0
     assert MIN_RELEASE_SECONDS == 0.001
     assert MAX_RELEASE_SECONDS == 5.0
+
+def register_tests(suite: Suite) -> None:
+    """Register all unit tests into ``suite``."""
+    register_module_tests(suite, "unit", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))
