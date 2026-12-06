@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 
-import pytest
+from _harness import approx_equal, raises
 from wasm_execution import LinearMemory, f64, i32
 
 from wasm_runtime.wasi_host import (
@@ -79,7 +79,7 @@ class TestWasiHostResolve:
         assert func is not None
 
         result = func.call([f64(9.0), f64(0.5)])
-        assert result[0].value == pytest.approx(3.0)
+        assert approx_equal(result[0].value, 3.0)
 
     def test_compiler_math_domain_error_returns_nan(self) -> None:
         host = WasiHost()
@@ -281,14 +281,14 @@ class TestProcExit:
     def test_proc_exit_raises(self) -> None:
         host = WasiHost()
         func = host.resolve_function("wasi_snapshot_preview1", "proc_exit")
-        with pytest.raises(ProcExitError) as exc_info:
+        with raises(ProcExitError) as exc_info:
             func.call([i32(42)])
         assert exc_info.value.exit_code == 42
 
     def test_proc_exit_zero(self) -> None:
         host = WasiHost()
         func = host.resolve_function("wasi_snapshot_preview1", "proc_exit")
-        with pytest.raises(ProcExitError) as exc_info:
+        with raises(ProcExitError) as exc_info:
             func.call([i32(0)])
         assert exc_info.value.exit_code == 0
 
