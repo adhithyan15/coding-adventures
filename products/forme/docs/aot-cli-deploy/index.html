@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Ahead-of-time compilation (FM06), the command line and dev server (FM07) and the deploy runner (FM08).">
+  <link rel="canonical" href="https://adhithyan15.github.io/coding-adventures/products/forme/docs/aot-cli-deploy/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="AOT, CLI and deploy · Forme docs · Coding Adventures products">
+  <meta property="og:description" content="Ahead-of-time compilation (FM06), the command line and dev server (FM07) and the deploy runner (FM08).">
+  <meta property="og:url" content="https://adhithyan15.github.io/coding-adventures/products/forme/docs/aot-cli-deploy/">
+  <meta name="generator" content="Forme">
+  <title>AOT, CLI and deploy · Forme docs · Coding Adventures products</title>
+  <style>
+:root{--bg:#fbfaf6;--fg:#15231f;--muted:#3f4f49;--card:#ffffff;--line:#c9d1cc;--accent:#a82c10;--link:#0b5a8f;--focus:#0b5a8f;--live:#0b5a2b;--ready:#0b5a8f;--proto:#7a4a00;--research:#5a2a8a;--spec:#4a4a4a}@media (prefers-color-scheme:dark){:root{--bg:#101816;--fg:#eef3f0;--muted:#b8c6bf;--card:#18221f;--line:#34443e;--accent:#ff9b80;--link:#8cc8f5;--focus:#8cc8f5;--live:#7fdc9f;--ready:#8cc8f5;--proto:#f0c070;--research:#d2aef5;--spec:#c8c8c8}}*{box-sizing:border-box}html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}body{margin:0;background:var(--bg);color:var(--fg);font:1rem/1.6 ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}.shell{max-width:62rem;margin:0 auto;padding:0 1rem}a{color:var(--link);text-underline-offset:0.15em}a:focus-visible,pre:focus-visible{outline:3px solid var(--focus);outline-offset:2px;border-radius:2px}.skip-link{position:absolute;left:-999px;top:0;background:var(--card);color:var(--fg);padding:0.5rem 1rem;z-index:10}.skip-link:focus{left:0.5rem;top:0.5rem}.site-header{border-bottom:1px solid var(--line)}.site-header .shell{display:flex;flex-wrap:wrap;gap:0.5rem 1.5rem;align-items:center;justify-content:space-between;padding-top:0.75rem;padding-bottom:0.75rem}.brand{font-weight:800;color:var(--fg);text-decoration:none}nav a{margin-right:1rem}h1{font:800 clamp(2rem,7vw,3.25rem)/1.1 Georgia,"Iowan Old Style",serif;margin:0.25rem 0 0.75rem;overflow-wrap:anywhere}h2{font-size:1.5rem;line-height:1.25;margin:0 0 0.75rem}h3{font-size:1.125rem;margin:0 0 0.35rem}section{padding:1.5rem 0;border-top:1px solid var(--line)}.crumb,.asof,.recorded,.empty{color:var(--muted)}.lede{font-size:1.2rem;max-width:46rem;color:var(--muted)}pre{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:0.75rem;overflow-x:auto;margin:0}code{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:0.9em;overflow-wrap:anywhere}pre code{overflow-wrap:normal}figcaption{margin-top:0.5rem}.site-footer{border-top:1px solid var(--line);margin-top:2rem;padding:1.5rem 0;color:var(--muted)}.muted{color:var(--muted)}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:0.35rem 0.6rem;border-bottom:1px solid var(--line);vertical-align:top}td code{overflow-wrap:anywhere;word-break:break-all}section p,section li{max-width:50rem}caption{text-align:left;color:var(--muted);padding-bottom:0.5rem}th[scope="row"]{font-weight:600}.docs{display:grid;grid-template-columns:minmax(0,1fr);gap:1rem;padding-top:1rem}@media (min-width:56rem){.docs{grid-template-columns:15rem minmax(0,1fr);gap:2rem}.docs-nav{position:sticky;top:1rem;align-self:start;max-height:calc(100vh - 2rem);overflow-y:auto}}.docs-nav{border:1px solid var(--line);border-radius:8px;background:var(--card);padding:0.75rem 1rem}.docs-nav-title{margin:0 0 0.5rem;font-weight:800}.docs-nav ol{list-style:none;margin:0;padding:0}.docs-nav li a,.doc-toc li a,.plain li a{display:inline-block;padding:0.2rem 0}.docs-nav a[aria-current="page"]{color:var(--fg);font-weight:800;text-decoration:none;border-left:4px solid var(--accent);padding-left:0.5rem;margin-left:-0.75rem}.doc{min-width:0;padding-bottom:2rem}.doc h1{margin-top:0}.doc-body h2{margin-top:2rem;padding-top:0.5rem;border-top:1px solid var(--line)}.doc-body h3{margin-top:1.5rem;font-size:1.2rem}.doc-body h4,.doc-body h5,.doc-body h6{margin:1.25rem 0 0.35rem}.doc-body p,.doc-body li{max-width:46rem;overflow-wrap:anywhere}.anchor{margin-left:0.4rem;font-weight:400;text-decoration:none;color:var(--muted);display:inline-block;min-width:1.5rem;min-height:1.5rem;text-align:center}.doc-toc{border:1px solid var(--line);border-radius:8px;padding:0.5rem 1rem;margin:1rem 0;background:var(--card)}.doc-toc-title{margin:0;font-weight:800}.doc-toc ol{list-style:none;margin:0.25rem 0 0;padding:0}.doc-toc .toc-3{padding-left:1.25rem}.table-scroll{overflow-x:auto;margin:1rem 0}.table-scroll:focus-visible{outline:3px solid var(--focus);outline-offset:2px}table{border-collapse:collapse;width:100%;font-size:0.95rem}th,td{border:1px solid var(--line);padding:0.4rem 0.6rem;text-align:left;vertical-align:top}thead th{background:var(--card)}.doc-body blockquote{margin:1rem 0;padding:0.25rem 1rem;border-left:4px solid var(--line);color:var(--muted)}.doc-source{margin-top:1.5rem;padding-top:0.75rem;border-top:1px dashed var(--line);color:var(--muted);font-size:0.9rem}.pager{display:grid;gap:0.75rem;margin-top:2rem}@media (min-width:40rem){.pager{grid-template-columns:1fr 1fr}.pager .next{text-align:right;grid-column:2}}.pager a{display:block;border:1px solid var(--line);border-radius:8px;padding:0.75rem 1rem;background:var(--card);text-decoration:none;font-weight:700}.pager .muted{display:block;font-weight:400;font-size:0.85rem}section h4{margin:1rem 0 0.35rem}abbr[title]{text-decoration:underline dotted;text-underline-offset:0.2em}
+  </style>
+</head>
+<body>
+  <!-- Generated by Forme. Edit data/*.product, data/pages/*.page or products.css, not this file. -->
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header"><div class="shell">
+    <a class="brand" href="/coding-adventures/">coding-adventures</a>
+    <nav aria-label="Primary navigation"><a href="/coding-adventures/products/">Products</a><a href="/coding-adventures/factory/">How it's built</a><a href="/coding-adventures/about/">About</a><a href="/coding-adventures/blog/index.html">Blog</a><a href="https://github.com/adhithyan15/coding-adventures">Source</a></nav>
+  </div></header>
+  <div class="shell">
+  <div class="docs"><nav class="docs-nav" aria-label="Forme documentation">
+    <p class="docs-nav-title"><a href="/coding-adventures/products/forme/">Forme</a> docs</p>
+    <ol><li><a href="/coding-adventures/products/forme/docs/">Documentation home</a></li><li><a href="/coding-adventures/products/forme/docs/what-forme-is/">What Forme is</a></li><li><a href="/coding-adventures/products/forme/docs/stages-dag-capabilities/">Stages, the DAG and capabilities</a></li><li><a href="/coding-adventures/products/forme/docs/style-and-interactivity-ir/">Style IR and interactivity IR</a></li><li><a href="/coding-adventures/products/forme/docs/aot-cli-deploy/" aria-current="page">AOT, CLI and deploy</a></li><li><a href="/coding-adventures/products/forme/docs/authoring-shell/">The authoring shell</a></li><li><a href="/coding-adventures/products/forme/docs/gates/">Gates: Lighthouse, CSP, no-JS, reproducibility</a></li><li><a href="/coding-adventures/products/forme/docs/built-with-forme/">Built with Forme</a></li></ol>
+  </nav>
+  <main id="main"><article class="doc">
+    <p class="crumb"><a href="/coding-adventures/products/">Products</a> / <a href="/coding-adventures/products/forme/">Forme</a> / <a href="/coding-adventures/products/forme/docs/">Docs</a></p>
+    <h1>AOT, CLI and deploy</h1>
+    <p class="lede">Ahead-of-time compilation (FM06), the command line and dev server (FM07) and the deploy runner (FM08).</p>
+    <nav class="doc-toc" aria-label="On this page"><p class="doc-toc-title">On this page</p><ol><li class="toc-2"><a href="#the-aot-compiler-fm06">The AOT compiler (FM06)</a></li><li class="toc-3"><a href="#the-aot-compiler-fm06-implementation-status">Implementation status</a></li><li class="toc-3"><a href="#the-aot-compiler-fm06-1-purpose">1. Purpose</a></li><li class="toc-3"><a href="#the-aot-compiler-fm06-3-per-page-slicing">3. Per-page slicing</a></li><li class="toc-3"><a href="#the-aot-compiler-fm06-4-incremental-cache">4. Incremental cache</a></li><li class="toc-2"><a href="#the-cli-and-dev-server-fm07">The CLI and dev server (FM07)</a></li><li class="toc-3"><a href="#the-cli-and-dev-server-fm07-implementation-status">Implementation status</a></li><li class="toc-3"><a href="#the-cli-and-dev-server-fm07-1-purpose">1. Purpose</a></li><li class="toc-3"><a href="#the-cli-and-dev-server-fm07-2-commands">2. Commands</a></li><li class="toc-2"><a href="#the-deploy-runner-fm08">The deploy runner (FM08)</a></li><li class="toc-3"><a href="#the-deploy-runner-fm08-implementation-status">Implementation status</a></li><li class="toc-3"><a href="#the-deploy-runner-fm08-1-purpose">1. Purpose</a></li><li class="toc-3"><a href="#the-deploy-runner-fm08-7-atomicity-guarantees">7. Atomicity guarantees</a></li><li class="toc-3"><a href="#the-deploy-runner-fm08-8-idempotency">8. Idempotency</a></li><li class="toc-3"><a href="#the-deploy-runner-fm08-9-dry-run-mode">9. Dry-run mode</a></li></ol></nav>
+    <div class="doc-body">
+<h2 id="the-aot-compiler-fm06">The AOT compiler (FM06) <a class="anchor" href="#the-aot-compiler-fm06" aria-label="Link to this section">#</a></h2><h3 id="the-aot-compiler-fm06-implementation-status">Implementation status <a class="anchor" href="#the-aot-compiler-fm06-implementation-status" aria-label="Link to this section">#</a></h3>
+<div class="table-scroll" role="region" aria-label="Table 1" tabindex="0"><table>
+<thead>
+<tr>
+<th>Surface</th>
+<th>Status</th>
+<th>Evidence / next step</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Per-page Style IR slicing</td>
+<td>Implemented</td>
+<td><code>forme-aot-css-slicer</code> is exercised by both live Forme sites.</td>
+</tr>
+<tr>
+<td>Incremental slice cache</td>
+<td>Implemented</td>
+<td><code>forme-aot-incremental-cache</code> plus <code>forme-aot-fs-cache</code>.</td>
+</tr>
+<tr>
+<td>Page/style/script emission</td>
+<td>Implemented</td>
+<td>Page, HTML document, style-tag, script-tag, and bundle emitters exist.</td>
+</tr>
+<tr>
+<td>Site metadata emission</td>
+<td>Implemented</td>
+<td>Sitemap, robots, discovery links, and deploy-manifest emitters exist.</td>
+</tr>
+<tr>
+<td>Interactivity tree shaking</td>
+<td>Implemented</td>
+<td>FM-B060 composes exact renderer, script-asset, and deploy-route usage, while pages without selected islands remain zero-JavaScript.</td>
+</tr>
+<tr>
+<td>Multi-backend release proof</td>
+<td>Implemented</td>
+<td>FM-B017 adds terminal buffers and a capability-free terminal artifact packager to the live blog fan-out.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3 id="the-aot-compiler-fm06-1-purpose">1. Purpose <a class="anchor" href="#the-aot-compiler-fm06-1-purpose" aria-label="Link to this section">#</a></h3>
+<p>FM06 is the canonical specification location referenced by the shipped
+<code>forme-aot-*</code> packages. Those packages landed before this file, so this
+document records their stable boundary and prevents their historical FM06
+cross-references from pointing at a missing specification.</p>
+<p>The AOT layer consumes validated IR plus exact per-page usage and emits the
+smallest deterministic static artifacts required by each page. It does not
+execute the pipeline (<a href="/coding-adventures/products/forme/docs/stages-dag-capabilities/">FM03</a>), define Style IR
+(<a href="/coding-adventures/products/forme/docs/style-and-interactivity-ir/">FM04</a>), or publish artifacts to an external target
+(<a href="/coding-adventures/products/forme/docs/aot-cli-deploy/">FM08</a>).</p>
+<h3 id="the-aot-compiler-fm06-3-per-page-slicing">3. Per-page slicing <a class="anchor" href="#the-aot-compiler-fm06-3-per-page-slicing" aria-label="Link to this section">#</a></h3>
+<p><code>forme-aot-css-slicer</code> intersects a validated <code>StyleDocument</code> with the exact
+<code>usedStyle</code> identifiers reported for a page. It emits scoped CSS and a stable
+content hash. Unknown identifiers are diagnostics, not an invitation to retain
+unrelated rules silently. Aggregate pages that cannot expose an inspectable AST
+may deliberately retain a complete trusted theme, as documented by FM04.</p>
+<p>For Interactivity IR, the web renderer validates the route's document, resolves
+every authored element reference against the rendered body, and preserves
+declaration order in <code>usedIslands</code>. An explicitly authorized, reviewed-content
+allowlist maps each selected <code>(packageName, export)</code> pair to one script <code>Asset</code>
+identity and exact SHA-256 bytes; this stage does not claim FM02 authentication.
+Element-reference resolution MUST retain HTML5 tree-construction semantics for
+ignored start tags, foreign content, raw-text elements, and detached HTML
+<code>template</code> contents. It MUST also handle at least 10,000 nested elements within
+the ordinary test deadline; implementations may optimize parser bookkeeping
+only when they can prove that the resulting element tree is unchanged.
+Neither the renderer nor the AOT layer imports executable code while deciding.</p>
+<p><code>RenderedPage</code> carries the exact <code>IslandId</code> to script-asset and digest bindings.
+The static-site emitter verifies that list against <code>usedIslands</code>, recomputes the
+reviewed digest, fingerprints only the referenced script assets, emits one
+external module tag per distinct selected asset, and copies
+the IDs unchanged into the deploy route. Script assets present in the input but
+unused by every page are omitted. When <code>usedIslands</code> is empty, no module tag or
+script asset is emitted.</p>
+<h3 id="the-aot-compiler-fm06-4-incremental-cache">4. Incremental cache <a class="anchor" href="#the-aot-compiler-fm06-4-incremental-cache" aria-label="Link to this section">#</a></h3>
+<p><code>forme-aot-incremental-cache</code> derives canonical keys from the validated IR,
+sorted usage sets, active contexts, compiler version, and target options.
+<code>forme-aot-fs-cache</code> supplies the filesystem backend. Corrupt, missing, or
+version-mismatched entries fail open to recompilation and must never become a
+successful artifact.</p>
+<p>This cache is an AOT optimization. Pipeline-wide affected-set scheduling and
+stream checkpoints remain FM03 responsibilities.</p>
+<p class="doc-source">Rendered from <code>code/specs/FM06-forme-aot-compiler.md</code> (selected sections). <a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/FM06-forme-aot-compiler.md">Read the full file on GitHub</a>.</p>
+<h2 id="the-cli-and-dev-server-fm07">The CLI and dev server (FM07) <a class="anchor" href="#the-cli-and-dev-server-fm07" aria-label="Link to this section">#</a></h2><h3 id="the-cli-and-dev-server-fm07-implementation-status">Implementation status <a class="anchor" href="#the-cli-and-dev-server-fm07-implementation-status" aria-label="Link to this section">#</a></h3>
+<div class="table-scroll" role="region" aria-label="Table 1" tabindex="0"><table>
+<thead>
+<tr>
+<th>Surface</th>
+<th>Status</th>
+<th>Evidence / next step</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>forme build</code> and <code>forme run</code> alias</td>
+<td>Implemented</td>
+<td>Both live sites build through <code>forme-cli</code>.</td>
+</tr>
+<tr>
+<td><code>forme check</code></td>
+<td>Implemented</td>
+<td>Loads and validates configuration without running the pipeline.</td>
+</tr>
+<tr>
+<td><code>forme clean</code></td>
+<td>Implemented</td>
+<td>Removes only containment-checked output and cache targets.</td>
+</tr>
+<tr>
+<td><code>forme watch</code> preview server</td>
+<td>Implemented</td>
+<td>Coalesced rebuilds, SSE reload, last-good output, and clean cancellation are tested.</td>
+</tr>
+<tr>
+<td><code>forme deploy</code></td>
+<td>Implemented in FM-B047/FM-B012</td>
+<td>Uses CLI Builder for one manifest, exactly one content-store shape, one explicit target config, target-aware dry-run, and publication through the FM08 adapters.</td>
+</tr>
+<tr>
+<td><code>forme install</code> and trust UX</td>
+<td>Implemented in FM-B056</td>
+<td>Composes the completed FM02 authority and atomic-installer cores for bounded local package directories.</td>
+</tr>
+<tr>
+<td>Installed plugin runtime</td>
+<td>Implemented in FM-B057/FM-B058/FM-B015</td>
+<td>Manifest-bound grants, language selection, native platform sandboxes, and bounded live storage watches compose into CLI/orchestrator execution.</td>
+</tr>
+<tr>
+<td>Authoring shell integration</td>
+<td>Implemented</td>
+<td>FM09 and completed FM-B062–FM-B068 compose the non-developer desktop product; FM07 remains its build/preview boundary.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3 id="the-cli-and-dev-server-fm07-1-purpose">1. Purpose <a class="anchor" href="#the-cli-and-dev-server-fm07-1-purpose" aria-label="Link to this section">#</a></h3>
+<p>FM07 is the canonical specification location for the already implemented
+headless CLI and preview server. <code>forme build</code> is the preferred static-site
+vocabulary; <code>forme run</code> is an exact compatibility alias retained for older
+FM03 examples and scripts.</p>
+<p>The CLI is a product adapter around <a href="/coding-adventures/products/forme/docs/stages-dag-capabilities/">FM03</a>. It may
+load configuration, select commands, format diagnostics, manage signals, and
+compose explicitly authorized services. It must not reimplement DAG execution,
+cache policy, or stage semantics.</p>
+<h3 id="the-cli-and-dev-server-fm07-2-commands">2. Commands <a class="anchor" href="#the-cli-and-dev-server-fm07-2-commands" aria-label="Link to this section">#</a></h3>
+<h4 id="the-cli-and-dev-server-fm07-21-build-and-compatibility-run">2.1 Build and compatibility run <a class="anchor" href="#the-cli-and-dev-server-fm07-21-build-and-compatibility-run" aria-label="Link to this section">#</a></h4>
+<p><code>forme build [--config PATH] [--reproducible] [--deploy-input DIR]</code> loads one project config,
+executes it, emits a stable report, and exits non-zero on fatal diagnostics.
+<code>forme run</code> accepts the same arguments and behavior.</p>
+<p>When <code>--deploy-input DIR</code> is present, a successful build merges the exact named
+<code>dist-tree</code> outputs into one collision-checked complete set, writes one
+digest-keyed content store, and writes its strict deploy manifest last. The
+directory must remain beneath the selected project root. No implicit scan of a
+stage output directory may substitute for these in-memory artifacts.</p>
+<h4 id="the-cli-and-dev-server-fm07-22-check">2.2 Check <a class="anchor" href="#the-cli-and-dev-server-fm07-22-check" aria-label="Link to this section">#</a></h4>
+<p><code>forme check [--config PATH]</code> resolves the configuration and validates the
+typed DAG without invoking stages or mutating project output.</p>
+<h4 id="the-cli-and-dev-server-fm07-23-clean">2.3 Clean <a class="anchor" href="#the-cli-and-dev-server-fm07-23-clean" aria-label="Link to this section">#</a></h4>
+<p><code>forme clean [--config PATH]</code> considers only declared direct-stage
+<code>DeployArtifact</code> output directories plus <code>settings.cacheDir</code>. Targets must be
+inside the project, must not equal the project root, and are deduplicated before
+removal.</p>
+<h4 id="the-cli-and-dev-server-fm07-24-watch-and-preview">2.4 Watch and preview <a class="anchor" href="#the-cli-and-dev-server-fm07-24-watch-and-preview" aria-label="Link to this section">#</a></h4>
+<p><code>forme watch [--config PATH]</code> runs an initial build, coalesces project changes,
+and serves only the last successful in-memory artifact set. Successful rebuilds
+notify browsers over server-sent events; failed rebuilds retain the last good
+site. SIGINT cancels the build, watcher, and server without orphaned handles.</p>
+<h4 id="the-cli-and-dev-server-fm07-25-deploy">2.5 Deploy <a class="anchor" href="#the-cli-and-dev-server-fm07-25-deploy" aria-label="Link to this section">#</a></h4>
+<p><code>forme deploy</code> accepts the FM08 manifest, exactly one of directory, canonical
+bundle, or explicit-descriptor inline content, a target and strict target
+configuration, and optional previous-manifest, dry-run, bootstrap, retry, and
+report inputs. CLI Builder owns parsing, required flags, and the exclusive
+content-store group. The command never loads a project config or changes the
+invocation working directory.</p>
+<h4 id="the-cli-and-dev-server-fm07-26-install">2.6 Install <a class="anchor" href="#the-cli-and-dev-server-fm07-26-install" aria-label="Link to this section">#</a></h4>
+<p><code>forme install &lt;package-directory&gt;</code> accepts one local directory as the v1
+registry adapter. It loads the selected project config, snapshots only bounded
+regular files, reads the user trust store, and resolves capability templates
+against the same configured storage/cache roots used at runtime. A side-effect-
+free installer preflight validates and classifies the exact snapshot before the
+CLI displays every required and optional capability with the plugin identity,
+trust tier, manifest reason, and a sensitive marker where applicable. Terminal
+controls in package-authored text are escaped. Required capabilities have no
+default; optional capabilities default to deny. Every grant therefore comes
+from an explicit interactive answer, not a bypass flag. The complete reviewed
+snapshot is committed by the FM02 atomic installer beneath the current
+project's <code>forme-plugins/</code> discovery root.</p>
+<p>The source tree and install root must be canonical directories. Symlinks,
+non-regular entries, racing file identities, unsafe install-root permissions,
+and malformed authority files fail closed. On Windows the command remains
+unavailable unless FM-B057's native verifier proves that the complete root or
+existing target tree excludes untrusted writers.</p>
+<h4 id="the-cli-and-dev-server-fm07-27-installed-plugin-runtime-composition">2.7 Installed plugin runtime composition <a class="anchor" href="#the-cli-and-dev-server-fm07-27-installed-plugin-runtime-composition" aria-label="Link to this section">#</a></h4>
+<p>Pipelines containing only direct first-party stages retain the existing
+process-free path. When a pipeline contains a plugin <code>StageRef</code>, the CLI opens
+the canonical <code>&lt;project&gt;/forme-plugins</code> discovery root and loads only the
+current manifest-bound grants stored beside each installed plugin. Missing or
+stale grants grant nothing; malformed authority data is fatal.</p>
+<p>The CLI selects the native sandbox factory for the current operating system;
+there is no ambient subprocess fallback. <code>node</code> plugins use the current
+canonical Node executable, <code>binary</code> plugins execute the exact selected entry,
+and <code>deno</code>, <code>bun</code>, and <code>python</code> require explicitly configured absolute runtime
+executables and roots in <code>settings.pluginRuntimes</code>. The product host supplies
+the bounded storage adapter and the grant-mediated network, environment, and
+broad user-filesystem adapters defined by FM01; third-party shell execution
+remains forbidden. Host-owned plugin installation and cache roots MUST be
+reserved from storage and broad filesystem adapters even when the configured
+storage root is the project root. The resulting plugin host is passed to the
+orchestrator and disposed on every success, failure, and cancellation path.</p>
+<p>A mixed direct/<code>StageRef</code> DAG must validate without launching a subprocess and
+must launch the referenced runner lazily for build and watch. Platform product
+tests execute the same mixed pipeline through the real Linux, macOS, or Windows
+sandbox instead of a process-free test double.</p>
+<p>On Windows, a native ACL verifier canonicalizes the install root and existing
+target tree without following reparse points, proves that only the current user
+or trusted administrators retain write authority, and binds its result to the
+opened identities. Inherit-only write rules are rejected on the install root
+where transaction children are created, while every ancestor through the
+volume root is checked for effective replacement authority. Product discovery
+rechecks the root identity after the cancellable host snapshot pass. Any
+unprovable owner, DACL, inheritance, ancestor, cancellation, or identity change
+fails closed before installation or launch.</p>
+<p class="doc-source">Rendered from <code>code/specs/FM07-forme-cli-dev-server.md</code> (selected sections). <a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/FM07-forme-cli-dev-server.md">Read the full file on GitHub</a>.</p>
+<h2 id="the-deploy-runner-fm08">The deploy runner (FM08) <a class="anchor" href="#the-deploy-runner-fm08" aria-label="Link to this section">#</a></h2><h3 id="the-deploy-runner-fm08-implementation-status">Implementation status <a class="anchor" href="#the-deploy-runner-fm08-implementation-status" aria-label="Link to this section">#</a></h3>
+<div class="table-scroll" role="region" aria-label="Table 1" tabindex="0"><table>
+<thead>
+<tr>
+<th>Surface</th>
+<th>Status</th>
+<th>Evidence / next step</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Deploy manifest producer</td>
+<td>Implemented</td>
+<td><code>forme-aot-deploy-manifest-emitter</code> produces the input contract.</td>
+</tr>
+<tr>
+<td>Core planning and validation</td>
+<td>Implemented in FM-B044</td>
+<td><code>forme-deploy-runner-core</code> validates manifests, plans complete output sets, preflights bytes, and emits deterministic dry-run reports without capabilities.</td>
+</tr>
+<tr>
+<td>Filesystem adapter</td>
+<td>Implemented in FM-B045</td>
+<td><code>forme-deploy-runner-fs-adapter</code> proves atomic tree replacement, rollback, idempotency, stale-file/directory pruning, and adversarial containment.</td>
+</tr>
+<tr>
+<td>GitHub Pages source-branch adapter</td>
+<td>Implemented in FM-B046</td>
+<td>Publishes one owned prefix of the repository's shared <code>gh-pages</code> source branch through atomic Git ref updates.</td>
+</tr>
+<tr>
+<td><code>forme deploy</code> composition</td>
+<td>Implemented in FM-B047</td>
+<td>The FM07 CLI composes strict directory, bundle, and inline stores with filesystem and GitHub Pages targets; both live sites prove clean build, write-free inspection, explicit legacy bootstrap, publication, rollback tests, and availability checks.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>FM08 was originally checked in as FM05. FM-B011 moved it without changing its
+deploy contract so FM05 can retain the Interactivity IR number reserved by
+FM01–FM04.</p>
+<h3 id="the-deploy-runner-fm08-1-purpose">1. Purpose <a class="anchor" href="#the-deploy-runner-fm08-1-purpose" aria-label="Link to this section">#</a></h3>
+<p>The deploy runner is a <strong>standalone program</strong> (not a pure
+transform) that reads a <code>deploy-manifest.json</code> produced by
+<code>forme-aot-deploy-manifest-emitter</code>, resolves each file's
+content from a content store, and writes every file to a
+deployment target — local filesystem, S3 bucket, Netlify edge,
+Cloudflare Pages, etc.</p>
+<p>It is the <strong>publication trust boundary</strong> where already-built artifacts become
+files or remote objects. Earlier filesystem sources and emitters already use
+narrow <code>storage:*</code> authority; this runner may additionally require an explicit
+<code>filesystem:user</code>, <code>network:&lt;host&gt;</code>, or <code>env:&lt;name&gt;</code> grant for the selected
+target. Pure planning stays in the capability-free core package.</p>
+<h3 id="the-deploy-runner-fm08-7-atomicity-guarantees">7. Atomicity guarantees <a class="anchor" href="#the-deploy-runner-fm08-7-atomicity-guarantees" aria-label="Link to this section">#</a></h3>
+<h4 id="the-deploy-runner-fm08-71-per-object-always">7.1 Per object (always) <a class="anchor" href="#the-deploy-runner-fm08-71-per-object-always" aria-label="Link to this section">#</a></h4>
+<p>Every adapter MUST guarantee that for any single <code>outputPath</code>,
+the file is either fully written or unchanged.  A half-written
+file (truncated, partially overwritten, mid-PUT) MUST NOT be
+observable.</p>
+<h4 id="the-deploy-runner-fm08-72-transactional-publication">7.2 Transactional publication <a class="anchor" href="#the-deploy-runner-fm08-72-transactional-publication" aria-label="Link to this section">#</a></h4>
+<p>When <code>target.begin()</code> returns a transaction, the runner uses
+it: all <code>writeFile</code> calls happen on the transaction; on success
+<code>commit()</code>. The <code>FsAdapter</code> MUST always return a transaction and implement it
+with the exclusive complete-tree staging, same-parent swap, backup, and restore
+contract in §3.1.1. Netlify's draft deploy supplies the corresponding remote
+transaction. Either the complete named-output set is published or the previous
+set remains available.</p>
+<p>A remote adapter with no bundle transaction, such as S3, guarantees only
+per-object atomic PUT/DELETE. It MUST NOT emulate filesystem rename semantics or
+claim whole-deploy atomicity. It uploads new/changed objects first, verifies
+them, then deletes previous-only owned keys. A mid-operation failure can leave a
+mixed remote set; the report marks every completed operation and a retry is the
+recovery path. Such an adapter is unsuitable when the caller requires atomic
+whole-site publication.</p>
+<h4 id="the-deploy-runner-fm08-73-rollback">7.3 Rollback <a class="anchor" href="#the-deploy-runner-fm08-73-rollback" aria-label="Link to this section">#</a></h4>
+<p>After <code>begin()</code> succeeds, every write, verification, commit, timeout,
+cancellation, or adapter failure MUST attempt <code>rollback()</code>. A rollback failure
+is appended to the report but never replaces the primary failure or changes a
+failed/cancelled result into success. The filesystem adapter restores its
+same-parent backup before reporting rollback success.</p>
+<p>An adapter that returned <code>null</code> from <code>begin()</code> has no automatic whole-deploy
+rollback. Partial remote state is reported explicitly and the operator retries
+or repairs it; the runner must not imply that per-object atomicity provides a
+transaction.</p>
+<h3 id="the-deploy-runner-fm08-8-idempotency">8. Idempotency <a class="anchor" href="#the-deploy-runner-fm08-8-idempotency" aria-label="Link to this section">#</a></h3>
+<p>The runner is idempotent in two senses:</p>
+<ol>
+<li><strong>Re-running with the same manifest + same content store +
+same target</strong> produces no writes (every file's SHA-256
+matches; everything is skipped).</li>
+<li><strong>Re-running after a partial deploy</strong> completes the deploy
+— already-written files are detected via target-side
+<code>verifyFile</code> (when supported) or via the previous-manifest
+diff and skipped.</li>
+</ol>
+<p>The diff mode (<code>--previous</code>) makes (2) cheap: the runner only
+considers files that differ between previous and new manifest.</p>
+<h3 id="the-deploy-runner-fm08-9-dry-run-mode">9. Dry-run mode <a class="anchor" href="#the-deploy-runner-fm08-9-dry-run-mode" aria-label="Link to this section">#</a></h3>
+<p><code>--dry-run</code> performs every step EXCEPT the actual <code>writeFile</code> /
+<code>deleteFile</code> calls:</p>
+<ul>
+<li>Parse + validate the manifest.</li>
+<li>Resolve every unique content digest from the store with bounded retention
+(catches missing, size-mismatched, and hash-mismatched content errors).</li>
+<li>Compute the diff plan.</li>
+<li>Inspect the configured target through a target-specific read-only boundary.
+Filesystem inspection takes no lock and creates no staging path. GitHub
+inspection exposes only GET operations and creates no Git object or ref
+update. Bootstrap dry-run verifies the same bound expectation without
+creating its ownership commit.</li>
+<li>Produce a deploy report with <code>action</code> set as if the writes
+had happened, but <code>bytesWritten</code> set to <code>0</code> and <code>elapsedMs</code>
+set to <code>0</code> for the unwritten files.</li>
+</ul>
+<p>Dry-run output is byte-identical to a real deploy report
+(modulo <code>bytesWritten</code> and <code>elapsedMs</code>) so CI can diff the
+plan.</p>
+<p class="doc-source">Rendered from <code>code/specs/FM08-forme-deploy-runner.md</code> (selected sections). <a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/FM08-forme-deploy-runner.md">Read the full file on GitHub</a>.</p>
+    </div>
+    <nav class="pager" aria-label="Previous and next pages"><a class="prev" rel="prev" href="/coding-adventures/products/forme/docs/style-and-interactivity-ir/"><span class="muted">Previous</span> Style IR and interactivity IR</a><a class="next" rel="next" href="/coding-adventures/products/forme/docs/authoring-shell/"><span class="muted">Next</span> The authoring shell</a></nav>
+  </article></main></div>
+  </div>
+  <footer class="site-footer"><div class="shell"><p>Built with <a href="/coding-adventures/blog/2026-05-12-why-forme.html">Forme</a>, the repository's own static-site pipeline. <a href="/coding-adventures/products/build-report/">Build report</a>. <a href="/coding-adventures/products/wayback/">Wayback machine</a>. <a href="/coding-adventures/factory/">How it's built</a>. <a href="/coding-adventures/about/">About</a>.</p></div></footer>
+</body>
+</html>

@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Four backwards-compatible additions: enum optional values, flag presence detection, int64 integers and the count type.">
+  <link rel="canonical" href="https://adhithyan15.github.io/coding-adventures/products/cli-builder/docs/whats-new-in-v1-1/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="What changed in v1.1 · CLI Builder docs · Coding Adventures products">
+  <meta property="og:description" content="Four backwards-compatible additions: enum optional values, flag presence detection, int64 integers and the count type.">
+  <meta property="og:url" content="https://adhithyan15.github.io/coding-adventures/products/cli-builder/docs/whats-new-in-v1-1/">
+  <meta name="generator" content="Forme">
+  <title>What changed in v1.1 · CLI Builder docs · Coding Adventures products</title>
+  <style>
+:root{--bg:#fbfaf6;--fg:#15231f;--muted:#3f4f49;--card:#ffffff;--line:#c9d1cc;--accent:#a82c10;--link:#0b5a8f;--focus:#0b5a8f;--live:#0b5a2b;--ready:#0b5a8f;--proto:#7a4a00;--research:#5a2a8a;--spec:#4a4a4a}@media (prefers-color-scheme:dark){:root{--bg:#101816;--fg:#eef3f0;--muted:#b8c6bf;--card:#18221f;--line:#34443e;--accent:#ff9b80;--link:#8cc8f5;--focus:#8cc8f5;--live:#7fdc9f;--ready:#8cc8f5;--proto:#f0c070;--research:#d2aef5;--spec:#c8c8c8}}*{box-sizing:border-box}html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}body{margin:0;background:var(--bg);color:var(--fg);font:1rem/1.6 ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}.shell{max-width:62rem;margin:0 auto;padding:0 1rem}a{color:var(--link);text-underline-offset:0.15em}a:focus-visible,pre:focus-visible{outline:3px solid var(--focus);outline-offset:2px;border-radius:2px}.skip-link{position:absolute;left:-999px;top:0;background:var(--card);color:var(--fg);padding:0.5rem 1rem;z-index:10}.skip-link:focus{left:0.5rem;top:0.5rem}.site-header{border-bottom:1px solid var(--line)}.site-header .shell{display:flex;flex-wrap:wrap;gap:0.5rem 1.5rem;align-items:center;justify-content:space-between;padding-top:0.75rem;padding-bottom:0.75rem}.brand{font-weight:800;color:var(--fg);text-decoration:none}nav a{margin-right:1rem}h1{font:800 clamp(2rem,7vw,3.25rem)/1.1 Georgia,"Iowan Old Style",serif;margin:0.25rem 0 0.75rem;overflow-wrap:anywhere}h2{font-size:1.5rem;line-height:1.25;margin:0 0 0.75rem}h3{font-size:1.125rem;margin:0 0 0.35rem}section{padding:1.5rem 0;border-top:1px solid var(--line)}.crumb,.asof,.recorded,.empty{color:var(--muted)}.lede{font-size:1.2rem;max-width:46rem;color:var(--muted)}pre{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:0.75rem;overflow-x:auto;margin:0}code{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:0.9em;overflow-wrap:anywhere}pre code{overflow-wrap:normal}figcaption{margin-top:0.5rem}.site-footer{border-top:1px solid var(--line);margin-top:2rem;padding:1.5rem 0;color:var(--muted)}.muted{color:var(--muted)}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:0.35rem 0.6rem;border-bottom:1px solid var(--line);vertical-align:top}td code{overflow-wrap:anywhere;word-break:break-all}section p,section li{max-width:50rem}caption{text-align:left;color:var(--muted);padding-bottom:0.5rem}th[scope="row"]{font-weight:600}.docs{display:grid;grid-template-columns:minmax(0,1fr);gap:1rem;padding-top:1rem}@media (min-width:56rem){.docs{grid-template-columns:15rem minmax(0,1fr);gap:2rem}.docs-nav{position:sticky;top:1rem;align-self:start;max-height:calc(100vh - 2rem);overflow-y:auto}}.docs-nav{border:1px solid var(--line);border-radius:8px;background:var(--card);padding:0.75rem 1rem}.docs-nav-title{margin:0 0 0.5rem;font-weight:800}.docs-nav ol{list-style:none;margin:0;padding:0}.docs-nav li a,.doc-toc li a,.plain li a{display:inline-block;padding:0.2rem 0}.docs-nav a[aria-current="page"]{color:var(--fg);font-weight:800;text-decoration:none;border-left:4px solid var(--accent);padding-left:0.5rem;margin-left:-0.75rem}.doc{min-width:0;padding-bottom:2rem}.doc h1{margin-top:0}.doc-body h2{margin-top:2rem;padding-top:0.5rem;border-top:1px solid var(--line)}.doc-body h3{margin-top:1.5rem;font-size:1.2rem}.doc-body h4,.doc-body h5,.doc-body h6{margin:1.25rem 0 0.35rem}.doc-body p,.doc-body li{max-width:46rem;overflow-wrap:anywhere}.anchor{margin-left:0.4rem;font-weight:400;text-decoration:none;color:var(--muted);display:inline-block;min-width:1.5rem;min-height:1.5rem;text-align:center}.doc-toc{border:1px solid var(--line);border-radius:8px;padding:0.5rem 1rem;margin:1rem 0;background:var(--card)}.doc-toc-title{margin:0;font-weight:800}.doc-toc ol{list-style:none;margin:0.25rem 0 0;padding:0}.doc-toc .toc-3{padding-left:1.25rem}.code{margin:1rem 0;border:1px solid var(--line);border-radius:6px;background:var(--card)}.code figcaption{margin:0;padding:0.15rem 0.75rem;border-bottom:1px solid var(--line);color:var(--muted);font:700 0.75rem/1.6 ui-monospace,"SF Mono",Menlo,Consolas,monospace;text-transform:uppercase;letter-spacing:0.06em}.code pre{border:0;border-radius:0 0 6px 6px}.table-scroll{overflow-x:auto;margin:1rem 0}.table-scroll:focus-visible{outline:3px solid var(--focus);outline-offset:2px}table{border-collapse:collapse;width:100%;font-size:0.95rem}th,td{border:1px solid var(--line);padding:0.4rem 0.6rem;text-align:left;vertical-align:top}thead th{background:var(--card)}.doc-body blockquote{margin:1rem 0;padding:0.25rem 1rem;border-left:4px solid var(--line);color:var(--muted)}.doc-source{margin-top:1.5rem;padding-top:0.75rem;border-top:1px dashed var(--line);color:var(--muted);font-size:0.9rem}.pager{display:grid;gap:0.75rem;margin-top:2rem}@media (min-width:40rem){.pager{grid-template-columns:1fr 1fr}.pager .next{text-align:right;grid-column:2}}.pager a{display:block;border:1px solid var(--line);border-radius:8px;padding:0.75rem 1rem;background:var(--card);text-decoration:none;font-weight:700}.pager .muted{display:block;font-weight:400;font-size:0.85rem}section h4{margin:1rem 0 0.35rem}abbr[title]{text-decoration:underline dotted;text-underline-offset:0.2em}
+  </style>
+</head>
+<body>
+  <!-- Generated by Forme. Edit data/*.product, data/pages/*.page or products.css, not this file. -->
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header"><div class="shell">
+    <a class="brand" href="/coding-adventures/">coding-adventures</a>
+    <nav aria-label="Primary navigation"><a href="/coding-adventures/products/">Products</a><a href="/coding-adventures/factory/">How it's built</a><a href="/coding-adventures/about/">About</a><a href="/coding-adventures/blog/index.html">Blog</a><a href="https://github.com/adhithyan15/coding-adventures">Source</a></nav>
+  </div></header>
+  <div class="shell">
+  <div class="docs"><nav class="docs-nav" aria-label="CLI Builder documentation">
+    <p class="docs-nav-title"><a href="/coding-adventures/products/cli-builder/">CLI Builder</a> docs</p>
+    <ol><li><a href="/coding-adventures/products/cli-builder/docs/">Documentation home</a></li><li><a href="/coding-adventures/products/cli-builder/docs/why-a-json-shaped-cli/">Why a JSON-shaped CLI</a></li><li><a href="/coding-adventures/products/cli-builder/docs/getting-started/">Getting started</a></li><li><a href="/coding-adventures/products/cli-builder/docs/spec-format/">Spec format reference (v1)</a></li><li><a href="/coding-adventures/products/cli-builder/docs/whats-new-in-v1-1/" aria-current="page">What changed in v1.1</a></li><li><a href="/coding-adventures/products/cli-builder/docs/help-errors-did-you-mean/">Help, errors and "did you mean"</a></li><li><a href="/coding-adventures/products/cli-builder/docs/used-across-the-repository/">Used across the repository</a></li></ol>
+  </nav>
+  <main id="main"><article class="doc">
+    <p class="crumb"><a href="/coding-adventures/products/">Products</a> / <a href="/coding-adventures/products/cli-builder/">CLI Builder</a> / <a href="/coding-adventures/products/cli-builder/docs/">Docs</a></p>
+    <h1>What changed in v1.1</h1>
+    <p class="lede">Four backwards-compatible additions: enum optional values, flag presence detection, int64 integers and the count type.</p>
+    <nav class="doc-toc" aria-label="On this page"><p class="doc-toc-title">On this page</p><ol><li class="toc-2"><a href="#1-overview">1. Overview</a></li><li class="toc-3"><a href="#11-whats-new">1.1 What's New</a></li><li class="toc-3"><a href="#12-backwards-compatibility">1.2 Backwards Compatibility</a></li><li class="toc-2"><a href="#2-feature-1-enum-optional-values-default_when_present">2. Feature 1: Enum Optional Values (default_when_present)</a></li><li class="toc-3"><a href="#21-motivation">2.1 Motivation</a></li><li class="toc-3"><a href="#22-spec-changes">2.2 Spec Changes</a></li><li class="toc-3"><a href="#23-parsing-behavior">2.3 Parsing Behavior</a></li><li class="toc-3"><a href="#24-validation">2.4 Validation</a></li><li class="toc-3"><a href="#25-short-flags">2.5 Short Flags</a></li><li class="toc-2"><a href="#3-feature-2-flag-presence-detection-explicit_flags">3. Feature 2: Flag Presence Detection (explicit_flags)</a></li><li class="toc-3"><a href="#31-motivation">3.1 Motivation</a></li><li class="toc-3"><a href="#32-parseresult-changes">3.2 ParseResult Changes</a></li><li class="toc-3"><a href="#33-implementation">3.3 Implementation</a></li><li class="toc-3"><a href="#34-language-specific-types">3.4 Language-Specific Types</a></li><li class="toc-2"><a href="#4-feature-3-int64-default-for-integers">4. Feature 3: int64 Default for Integers</a></li><li class="toc-3"><a href="#41-motivation">4.1 Motivation</a></li><li class="toc-3"><a href="#42-formalization">4.2 Formalization</a></li><li class="toc-3"><a href="#43-validation">4.3 Validation</a></li><li class="toc-3"><a href="#44-no-spec-file-changes">4.4 No Spec File Changes</a></li><li class="toc-2"><a href="#5-feature-4-count-type">5. Feature 4: Count Type</a></li><li class="toc-3"><a href="#51-motivation">5.1 Motivation</a></li><li class="toc-3"><a href="#52-spec-changes">5.2 Spec Changes</a></li><li class="toc-3"><a href="#53-parsing-behavior">5.3 Parsing Behavior</a></li><li class="toc-3"><a href="#54-interaction-with-other-features">5.4 Interaction with Other Features</a></li><li class="toc-3"><a href="#55-short-flag-stacking">5.5 Short Flag Stacking</a></li><li class="toc-3"><a href="#56-no-value-consumed">5.6 No Value Consumed</a></li><li class="toc-3"><a href="#57-result-type">5.7 Result Type</a></li></ol></nav>
+    <div class="doc-body">
+<h2 id="1-overview">1. Overview <a class="anchor" href="#1-overview" aria-label="Link to this section">#</a></h2>
+<p>CLI Builder v1.0 has been battle-tested across 56 Unix tool implementations in 6
+languages. After six rounds of tool building (Tiers 0–6), four friction points
+emerged that can be addressed with purely additive changes. No existing spec files
+or parsing behavior change — old specs with <code>&quot;cli_builder_spec_version&quot;: &quot;1.0&quot;</code>
+continue to work identically.</p>
+<h3 id="11-whats-new">1.1 What's New <a class="anchor" href="#11-whats-new" aria-label="Link to this section">#</a></h3>
+<div class="table-scroll" role="region" aria-label="Table 1" tabindex="0"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>Feature</th>
+<th>Summary</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>Enum optional values</td>
+<td>Enum flags can act as boolean when no value is given</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Flag presence detection</td>
+<td>ParseResult reports which flags were explicitly set</td>
+</tr>
+<tr>
+<td>3</td>
+<td>int64 default for integers</td>
+<td>All languages must use 64-bit signed integers</td>
+</tr>
+<tr>
+<td>4</td>
+<td>Count type</td>
+<td>New <code>&quot;type&quot;: &quot;count&quot;</code> for flags like <code>-vvv</code></td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3 id="12-backwards-compatibility">1.2 Backwards Compatibility <a class="anchor" href="#12-backwards-compatibility" aria-label="Link to this section">#</a></h3>
+<p>All four features are purely additive:</p>
+<ul>
+<li><strong>Feature 1</strong> adds an optional <code>&quot;default_when_present&quot;</code> field to flag definitions.
+Existing flags without this field behave exactly as before.</li>
+<li><strong>Feature 2</strong> adds an <code>&quot;explicit_flags&quot;</code> field to ParseResult. Existing code that
+doesn't read this field is unaffected.</li>
+<li><strong>Feature 3</strong> is a clarification, not a change. All six implementations already
+use 64-bit integers internally. This section formalizes the requirement.</li>
+<li><strong>Feature 4</strong> adds a new value to the <code>type</code> enum. Existing specs don't use it.</li>
+</ul>
+<p>The spec version remains <code>&quot;1.0&quot;</code> — these are additive features within the v1.0
+schema, not breaking changes that would warrant a new schema version. However,
+implementations should bump their library version to <code>1.1.0</code>.</p>
+<hr />
+<h2 id="2-feature-1-enum-optional-values-default_when_present">2. Feature 1: Enum Optional Values (<code>default_when_present</code>) <a class="anchor" href="#2-feature-1-enum-optional-values-default_when_present" aria-label="Link to this section">#</a></h2>
+<h3 id="21-motivation">2.1 Motivation <a class="anchor" href="#21-motivation" aria-label="Link to this section">#</a></h3>
+<p>Many Unix tools have flags that work both as a boolean toggle and as an enum
+selector. The canonical example is <code>--color</code>:</p>
+<figure class="code"><figcaption>text</figcaption><pre tabindex="0"><code>ls --color          # Enables color with default value "always"
+ls --color=auto     # Enables color with explicit value "auto"
+ls --color=never    # Disables color
+ls                  # No color flag at all → uses default (usually "auto")
+</code></pre></figure>
+<p>In v1.0, an enum flag MUST receive a value — <code>--color</code> without <code>=value</code> is a
+parse error. This forces tool authors to use two separate flags or handle the
+logic outside the parser.</p>
+<h3 id="22-spec-changes">2.2 Spec Changes <a class="anchor" href="#22-spec-changes" aria-label="Link to this section">#</a></h3>
+<p>Add an optional <code>&quot;default_when_present&quot;</code> field to the flag definition schema
+(§2.2 of the v1.0 spec):</p>
+<figure class="code"><figcaption>json</figcaption><pre tabindex="0"><code class="language-json">{
+  "id": "color",
+  "long": "color",
+  "description": "Colorize output",
+  "type": "enum",
+  "enum_values": ["always", "auto", "never"],
+  "default": "auto",
+  "default_when_present": "always"
+}
+</code></pre></figure>
+<div class="table-scroll" role="region" aria-label="Table 2" tabindex="0"><table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>default_when_present</code></td>
+<td>string</td>
+<td>no</td>
+<td>Value to use when the flag is present but no value is given (e.g., <code>--color</code> without <code>=always</code>). Only valid when <code>type</code> is <code>&quot;enum&quot;</code>. Must be one of <code>enum_values</code>.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3 id="23-parsing-behavior">2.3 Parsing Behavior <a class="anchor" href="#23-parsing-behavior" aria-label="Link to this section">#</a></h3>
+<p>When the parser encounters a flag with <code>&quot;default_when_present&quot;</code> set:</p>
+<ol>
+<li><strong><code>--color=always</code></strong> → value is <code>&quot;always&quot;</code> (normal enum parsing, unchanged)</li>
+<li><strong><code>--color always</code></strong> → This is ambiguous. The parser must check whether the next
+token is a valid enum value. If it is, consume it as the value. If it is not
+(or there is no next token), use <code>default_when_present</code>.</li>
+<li><strong><code>--color</code></strong> (at end of argv, or next token starts with <code>-</code>) → value is
+<code>&quot;always&quot;</code> (the <code>default_when_present</code> value)</li>
+<li><strong>Flag absent</strong> → value is <code>&quot;auto&quot;</code> (the <code>default</code> value, unchanged)</li>
+</ol>
+<p><strong>Disambiguation rule for <code>--flag value</code> form:</strong></p>
+<p>When the parser sees <code>--color</code> followed by a non-flag token <code>T</code>:</p>
+<ul>
+<li>If <code>T</code> is in <code>enum_values</code> → consume <code>T</code> as the value</li>
+<li>If <code>T</code> is NOT in <code>enum_values</code> → use <code>default_when_present</code> and leave <code>T</code>
+unconsumed (it becomes a positional argument or the next flag's value)</li>
+</ul>
+<p>This is consistent with how GNU <code>--color[=WHEN]</code> works in coreutils.</p>
+<h3 id="24-validation">2.4 Validation <a class="anchor" href="#24-validation" aria-label="Link to this section">#</a></h3>
+<p>At spec load time:</p>
+<ul>
+<li>If <code>default_when_present</code> is set, <code>type</code> MUST be <code>&quot;enum&quot;</code>.</li>
+<li><code>default_when_present</code> MUST be one of <code>enum_values</code>.</li>
+<li>If <code>default_when_present</code> is set but <code>enum_values</code> is empty, that's a spec error.</li>
+</ul>
+<h3 id="25-short-flags">2.5 Short Flags <a class="anchor" href="#25-short-flags" aria-label="Link to this section">#</a></h3>
+<p>For short flags with <code>default_when_present</code>, the same rules apply:</p>
+<ul>
+<li><code>-c always</code> → check if next token is a valid enum value</li>
+<li><code>-c=always</code> → value is <code>&quot;always&quot;</code> (if short flag value syntax is supported)</li>
+<li><code>-c</code> (at end or next is a flag) → use <code>default_when_present</code></li>
+</ul>
+<p>In stacked short flags (e.g., <code>-lc</code>), a flag with <code>default_when_present</code> must be
+the LAST flag in the stack (since it might not consume a value). If it appears
+in the middle, it uses <code>default_when_present</code> and parsing continues with the
+remaining stack characters.</p>
+<hr />
+<h2 id="3-feature-2-flag-presence-detection-explicit_flags">3. Feature 2: Flag Presence Detection (<code>explicit_flags</code>) <a class="anchor" href="#3-feature-2-flag-presence-detection-explicit_flags" aria-label="Link to this section">#</a></h2>
+<h3 id="31-motivation">3.1 Motivation <a class="anchor" href="#31-motivation" aria-label="Link to this section">#</a></h3>
+<p>In v1.0, ParseResult's <code>flags</code> map contains entries for ALL flags in scope —
+both those the user explicitly typed and those filled in with defaults. There is
+no way to distinguish between:</p>
+<figure class="code"><figcaption>text</figcaption><pre tabindex="0"><code>ls -l          # User explicitly set "long_listing" to true
+ls             # "long_listing" defaults to false
+</code></pre></figure>
+<p>For boolean flags this is fine (true = present, false = absent). But for flags
+with non-null defaults, the distinction matters:</p>
+<figure class="code"><figcaption>text</figcaption><pre tabindex="0"><code>sort --separator=,    # User explicitly chose comma
+sort                  # Separator defaults to whitespace
+</code></pre></figure>
+<p>Both produce <code>{&quot;separator&quot;: &quot;,&quot;}</code> or <code>{&quot;separator&quot;: &quot; &quot;}</code> — but the tool may
+want to know whether the user made an active choice. Real-world use cases:</p>
+<ul>
+<li><code>--color</code> defaulting to <code>&quot;auto&quot;</code> but detecting if the user explicitly set it</li>
+<li>Config file merging: CLI flags override config, but only if explicitly set</li>
+<li>Warnings: &quot;you didn't specify --format, defaulting to json&quot;</li>
+</ul>
+<h3 id="32-parseresult-changes">3.2 ParseResult Changes <a class="anchor" href="#32-parseresult-changes" aria-label="Link to this section">#</a></h3>
+<p>Add an <code>explicit_flags</code> field to the ParseResult output:</p>
+<figure class="code"><figcaption>json</figcaption><pre tabindex="0"><code class="language-json">{
+  "program": "ls",
+  "command_path": ["ls"],
+  "flags": {
+    "long_listing": true,
+    "color": "auto",
+    "separator": "\t"
+  },
+  "arguments": {},
+  "explicit_flags": ["long_listing"]
+}
+</code></pre></figure>
+<div class="table-scroll" role="region" aria-label="Table 3" tabindex="0"><table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>explicit_flags</code></td>
+<td>array of strings</td>
+<td>List of flag IDs that were explicitly provided by the user on the command line. Flags filled in with defaults are NOT included.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3 id="33-implementation">3.3 Implementation <a class="anchor" href="#33-implementation" aria-label="Link to this section">#</a></h3>
+<p>During parsing, maintain a set/list of flag IDs that the user explicitly typed.
+Every time a flag token is consumed from argv (whether as <code>--flag</code>, <code>--flag=val</code>,
+<code>-f</code>, or <code>-f val</code>), add its <code>id</code> to the explicit set.</p>
+<p>Flags that are only present because of <code>default</code> values are NOT in this set.</p>
+<p>Built-in flags (<code>--help</code>, <code>--version</code>) trigger special results and never appear
+in ParseResult, so they are never in <code>explicit_flags</code>.</p>
+<h3 id="34-language-specific-types">3.4 Language-Specific Types <a class="anchor" href="#34-language-specific-types" aria-label="Link to this section">#</a></h3>
+<div class="table-scroll" role="region" aria-label="Table 4" tabindex="0"><table>
+<thead>
+<tr>
+<th>Language</th>
+<th>Type</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Go</td>
+<td><code>ExplicitFlags []string</code> on <code>ParseResult</code> struct</td>
+</tr>
+<tr>
+<td>Python</td>
+<td><code>explicit_flags: list[str]</code> on <code>ParseResult</code> dataclass</td>
+</tr>
+<tr>
+<td>Ruby</td>
+<td>Add <code>:explicit_flags</code> to the <code>ParseResult</code> Struct</td>
+</tr>
+<tr>
+<td>Rust</td>
+<td><code>pub explicit_flags: Vec&lt;String&gt;</code> on <code>ParseResult</code> struct</td>
+</tr>
+<tr>
+<td>TypeScript</td>
+<td><code>explicitFlags: string[]</code> on <code>ParseResult</code> interface</td>
+</tr>
+<tr>
+<td>Elixir</td>
+<td><code>:explicit_flags</code> key on <code>ParseResult</code> defstruct</td>
+</tr>
+</tbody>
+</table>
+</div>
+<hr />
+<h2 id="4-feature-3-int64-default-for-integers">4. Feature 3: int64 Default for Integers <a class="anchor" href="#4-feature-3-int64-default-for-integers" aria-label="Link to this section">#</a></h2>
+<h3 id="41-motivation">4.1 Motivation <a class="anchor" href="#41-motivation" aria-label="Link to this section">#</a></h3>
+<p>All six implementations already parse integers as 64-bit signed values internally:</p>
+<div class="table-scroll" role="region" aria-label="Table 5" tabindex="0"><table>
+<thead>
+<tr>
+<th>Language</th>
+<th>Current Implementation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Go</td>
+<td><code>strconv.ParseInt(raw, 10, 64)</code> → <code>int64</code></td>
+</tr>
+<tr>
+<td>Python</td>
+<td><code>int(raw)</code> → arbitrary precision (always ≥ 64-bit)</td>
+</tr>
+<tr>
+<td>Ruby</td>
+<td><code>Integer(str)</code> → arbitrary precision (always ≥ 64-bit)</td>
+</tr>
+<tr>
+<td>Rust</td>
+<td><code>raw.parse::&lt;i64&gt;()</code> → <code>i64</code></td>
+</tr>
+<tr>
+<td>TypeScript</td>
+<td><code>Number(raw)</code> → IEEE 754 double (53-bit integer precision)</td>
+</tr>
+<tr>
+<td>Elixir</td>
+<td><code>Integer.parse(value)</code> → arbitrary precision (always ≥ 64-bit)</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3 id="42-formalization">4.2 Formalization <a class="anchor" href="#42-formalization" aria-label="Link to this section">#</a></h3>
+<p>This section formalizes what's already true in practice:</p>
+<blockquote>
+<p><strong>Requirement:</strong> When <code>type</code> is <code>&quot;integer&quot;</code>, implementations MUST parse and
+store the value as a signed 64-bit integer (or the language's closest
+equivalent). The valid range is −2^63 to 2^63 − 1.</p>
+</blockquote>
+<p><strong>Language-specific notes:</strong></p>
+<ul>
+<li><strong>TypeScript</strong>: JavaScript's <code>Number</code> type can only represent integers exactly
+up to 2^53 − 1 (<code>Number.MAX_SAFE_INTEGER</code>). Values outside this range should
+produce an <code>invalid_value</code> error. Implementations MAY use <code>BigInt</code> internally
+but MUST convert to <code>Number</code> for the ParseResult if the value fits in 53 bits.</li>
+<li><strong>Python, Ruby, Elixir</strong>: These languages have arbitrary-precision integers.
+Values outside the int64 range (−2^63 to 2^63 − 1) should produce an
+<code>invalid_value</code> error to maintain cross-language consistency.</li>
+</ul>
+<h3 id="43-validation">4.3 Validation <a class="anchor" href="#43-validation" aria-label="Link to this section">#</a></h3>
+<p>Add a range check after parsing: if the parsed integer is outside
+[−9,223,372,036,854,775,808, 9,223,372,036,854,775,807], emit an
+<code>invalid_value</code> error with a message like:</p>
+<figure class="code"><figcaption>text</figcaption><pre tabindex="0"><code>Integer value '99999999999999999999' is out of range (must fit in 64 bits)
+</code></pre></figure>
+<h3 id="44-no-spec-file-changes">4.4 No Spec File Changes <a class="anchor" href="#44-no-spec-file-changes" aria-label="Link to this section">#</a></h3>
+<p>This feature requires no changes to the JSON spec format. The <code>&quot;integer&quot;</code> type
+already exists; this is a behavioral clarification for implementations.</p>
+<hr />
+<h2 id="5-feature-4-count-type">5. Feature 4: Count Type <a class="anchor" href="#5-feature-4-count-type" aria-label="Link to this section">#</a></h2>
+<h3 id="51-motivation">5.1 Motivation <a class="anchor" href="#51-motivation" aria-label="Link to this section">#</a></h3>
+<p>Many Unix tools use repeated flags to increase verbosity or debug level:</p>
+<figure class="code"><figcaption>text</figcaption><pre tabindex="0"><code>curl -v        # verbose
+curl -vv       # more verbose
+curl -vvv      # maximum verbosity
+
+gcc -O         # optimization level 1
+gcc -O -O -O   # same flag repeated 3 times
+</code></pre></figure>
+<p>In v1.0, repeating a non-repeatable flag is a <code>duplicate_flag</code> error. The
+<code>repeatable</code> option collects values into an array, but for boolean flags that
+produces <code>[true, true, true]</code> — not a count.</p>
+<h3 id="52-spec-changes">5.2 Spec Changes <a class="anchor" href="#52-spec-changes" aria-label="Link to this section">#</a></h3>
+<p>Add <code>&quot;count&quot;</code> as a new value in the type system (§3 of the v1.0 spec):</p>
+<div class="table-scroll" role="region" aria-label="Table 6" tabindex="0"><table>
+<thead>
+<tr>
+<th>Type</th>
+<th>Description</th>
+<th>Validation at Parse Time</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>count</code></td>
+<td>Counts the number of times the flag appears. No value token is consumed.</td>
+<td>N/A (like boolean, no value)</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Example spec:</p>
+<figure class="code"><figcaption>json</figcaption><pre tabindex="0"><code class="language-json">{
+  "id": "verbose",
+  "short": "v",
+  "long": "verbose",
+  "description": "Increase verbosity (can be repeated: -v, -vv, -vvv)",
+  "type": "count",
+  "default": 0
+}
+</code></pre></figure>
+<h3 id="53-parsing-behavior">5.3 Parsing Behavior <a class="anchor" href="#53-parsing-behavior" aria-label="Link to this section">#</a></h3>
+<ul>
+<li>Each occurrence of the flag increments the count by 1.</li>
+<li><code>-v</code> → <code>{&quot;verbose&quot;: 1}</code></li>
+<li><code>-vv</code> → <code>{&quot;verbose&quot;: 2}</code> (stacked short flags, each <code>v</code> counts as one)</li>
+<li><code>-v -v -v</code> → <code>{&quot;verbose&quot;: 3}</code></li>
+<li><code>--verbose --verbose</code> → <code>{&quot;verbose&quot;: 2}</code></li>
+<li>Flag absent → <code>{&quot;verbose&quot;: 0}</code> (or <code>default</code> if specified)</li>
+</ul>
+<h3 id="54-interaction-with-other-features">5.4 Interaction with Other Features <a class="anchor" href="#54-interaction-with-other-features" aria-label="Link to this section">#</a></h3>
+<ul>
+<li><strong><code>repeatable</code></strong>: Ignored for count flags. Count flags are inherently repeatable
+— specifying <code>&quot;repeatable&quot;: true</code> is redundant but not an error.</li>
+<li><strong><code>conflicts_with</code></strong>: Works as expected. If a count flag conflicts with another
+flag, any non-zero count triggers the conflict.</li>
+<li><strong><code>default</code></strong>: If specified, must be a non-negative integer. The count starts
+from 0 (not from the default). The default is only used when the flag is absent.</li>
+<li><strong><code>explicit_flags</code></strong>: A count flag is in <code>explicit_flags</code> if it appears at least
+once (count ≥ 1).</li>
+</ul>
+<h3 id="55-short-flag-stacking">5.5 Short Flag Stacking <a class="anchor" href="#55-short-flag-stacking" aria-label="Link to this section">#</a></h3>
+<p>In stacked short flags like <code>-vvv</code>, each character <code>v</code> increments the count.
+This is the natural behavior since stacking is already defined as &quot;each character
+is a separate flag occurrence.&quot;</p>
+<h3 id="56-no-value-consumed">5.6 No Value Consumed <a class="anchor" href="#56-no-value-consumed" aria-label="Link to this section">#</a></h3>
+<p>Like boolean flags, count flags do NOT consume a value token. <code>--verbose 5</code> does
+NOT set verbose to 5 — the <code>5</code> is a positional argument. To set a specific level,
+use an integer flag instead.</p>
+<h3 id="57-result-type">5.7 Result Type <a class="anchor" href="#57-result-type" aria-label="Link to this section">#</a></h3>
+<p>The parsed value for a count flag is always a non-negative integer:</p>
+<div class="table-scroll" role="region" aria-label="Table 7" tabindex="0"><table>
+<thead>
+<tr>
+<th>Language</th>
+<th>Type</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Go</td>
+<td><code>int64</code> (0, 1, 2, ...)</td>
+</tr>
+<tr>
+<td>Python</td>
+<td><code>int</code></td>
+</tr>
+<tr>
+<td>Ruby</td>
+<td><code>Integer</code></td>
+</tr>
+<tr>
+<td>Rust</td>
+<td><code>serde_json::Value::Number</code> (i64)</td>
+</tr>
+<tr>
+<td>TypeScript</td>
+<td><code>number</code></td>
+</tr>
+<tr>
+<td>Elixir</td>
+<td><code>integer</code></td>
+</tr>
+</tbody>
+</table>
+</div>
+<hr />
+<p class="doc-source">Rendered from <code>code/specs/cli-builder-v1.1-spec.md</code> (selected sections). <a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/cli-builder-v1.1-spec.md">Read the full file on GitHub</a>.</p>
+    </div>
+    <nav class="pager" aria-label="Previous and next pages"><a class="prev" rel="prev" href="/coding-adventures/products/cli-builder/docs/spec-format/"><span class="muted">Previous</span> Spec format reference (v1)</a><a class="next" rel="next" href="/coding-adventures/products/cli-builder/docs/help-errors-did-you-mean/"><span class="muted">Next</span> Help, errors and "did you mean"</a></nav>
+  </article></main></div>
+  </div>
+  <footer class="site-footer"><div class="shell"><p>Built with <a href="/coding-adventures/blog/2026-05-12-why-forme.html">Forme</a>, the repository's own static-site pipeline. <a href="/coding-adventures/products/build-report/">Build report</a>. <a href="/coding-adventures/products/wayback/">Wayback machine</a>. <a href="/coding-adventures/factory/">How it's built</a>. <a href="/coding-adventures/about/">About</a>.</p></div></footer>
+</body>
+</html>

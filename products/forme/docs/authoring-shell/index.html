@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Editing, previewing and publishing through one transactional project (FM09), and the documentation-site cluster (DOC00).">
+  <link rel="canonical" href="https://adhithyan15.github.io/coding-adventures/products/forme/docs/authoring-shell/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="The authoring shell · Forme docs · Coding Adventures products">
+  <meta property="og:description" content="Editing, previewing and publishing through one transactional project (FM09), and the documentation-site cluster (DOC00).">
+  <meta property="og:url" content="https://adhithyan15.github.io/coding-adventures/products/forme/docs/authoring-shell/">
+  <meta name="generator" content="Forme">
+  <title>The authoring shell · Forme docs · Coding Adventures products</title>
+  <style>
+:root{--bg:#fbfaf6;--fg:#15231f;--muted:#3f4f49;--card:#ffffff;--line:#c9d1cc;--accent:#a82c10;--link:#0b5a8f;--focus:#0b5a8f;--live:#0b5a2b;--ready:#0b5a8f;--proto:#7a4a00;--research:#5a2a8a;--spec:#4a4a4a}@media (prefers-color-scheme:dark){:root{--bg:#101816;--fg:#eef3f0;--muted:#b8c6bf;--card:#18221f;--line:#34443e;--accent:#ff9b80;--link:#8cc8f5;--focus:#8cc8f5;--live:#7fdc9f;--ready:#8cc8f5;--proto:#f0c070;--research:#d2aef5;--spec:#c8c8c8}}*{box-sizing:border-box}html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}body{margin:0;background:var(--bg);color:var(--fg);font:1rem/1.6 ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}.shell{max-width:62rem;margin:0 auto;padding:0 1rem}a{color:var(--link);text-underline-offset:0.15em}a:focus-visible,pre:focus-visible{outline:3px solid var(--focus);outline-offset:2px;border-radius:2px}.skip-link{position:absolute;left:-999px;top:0;background:var(--card);color:var(--fg);padding:0.5rem 1rem;z-index:10}.skip-link:focus{left:0.5rem;top:0.5rem}.site-header{border-bottom:1px solid var(--line)}.site-header .shell{display:flex;flex-wrap:wrap;gap:0.5rem 1.5rem;align-items:center;justify-content:space-between;padding-top:0.75rem;padding-bottom:0.75rem}.brand{font-weight:800;color:var(--fg);text-decoration:none}nav a{margin-right:1rem}h1{font:800 clamp(2rem,7vw,3.25rem)/1.1 Georgia,"Iowan Old Style",serif;margin:0.25rem 0 0.75rem;overflow-wrap:anywhere}h2{font-size:1.5rem;line-height:1.25;margin:0 0 0.75rem}h3{font-size:1.125rem;margin:0 0 0.35rem}section{padding:1.5rem 0;border-top:1px solid var(--line)}.crumb,.asof,.recorded,.empty{color:var(--muted)}.lede{font-size:1.2rem;max-width:46rem;color:var(--muted)}pre{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:0.75rem;overflow-x:auto;margin:0}code{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:0.9em;overflow-wrap:anywhere}pre code{overflow-wrap:normal}figcaption{margin-top:0.5rem}.site-footer{border-top:1px solid var(--line);margin-top:2rem;padding:1.5rem 0;color:var(--muted)}.muted{color:var(--muted)}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:0.35rem 0.6rem;border-bottom:1px solid var(--line);vertical-align:top}td code{overflow-wrap:anywhere;word-break:break-all}section p,section li{max-width:50rem}caption{text-align:left;color:var(--muted);padding-bottom:0.5rem}th[scope="row"]{font-weight:600}.docs{display:grid;grid-template-columns:minmax(0,1fr);gap:1rem;padding-top:1rem}@media (min-width:56rem){.docs{grid-template-columns:15rem minmax(0,1fr);gap:2rem}.docs-nav{position:sticky;top:1rem;align-self:start;max-height:calc(100vh - 2rem);overflow-y:auto}}.docs-nav{border:1px solid var(--line);border-radius:8px;background:var(--card);padding:0.75rem 1rem}.docs-nav-title{margin:0 0 0.5rem;font-weight:800}.docs-nav ol{list-style:none;margin:0;padding:0}.docs-nav li a,.doc-toc li a,.plain li a{display:inline-block;padding:0.2rem 0}.docs-nav a[aria-current="page"]{color:var(--fg);font-weight:800;text-decoration:none;border-left:4px solid var(--accent);padding-left:0.5rem;margin-left:-0.75rem}.doc{min-width:0;padding-bottom:2rem}.doc h1{margin-top:0}.doc-body h2{margin-top:2rem;padding-top:0.5rem;border-top:1px solid var(--line)}.doc-body h3{margin-top:1.5rem;font-size:1.2rem}.doc-body h4,.doc-body h5,.doc-body h6{margin:1.25rem 0 0.35rem}.doc-body p,.doc-body li{max-width:46rem;overflow-wrap:anywhere}.anchor{margin-left:0.4rem;font-weight:400;text-decoration:none;color:var(--muted);display:inline-block;min-width:1.5rem;min-height:1.5rem;text-align:center}.doc-toc{border:1px solid var(--line);border-radius:8px;padding:0.5rem 1rem;margin:1rem 0;background:var(--card)}.doc-toc-title{margin:0;font-weight:800}.doc-toc ol{list-style:none;margin:0.25rem 0 0;padding:0}.doc-toc .toc-3{padding-left:1.25rem}.code{margin:1rem 0;border:1px solid var(--line);border-radius:6px;background:var(--card)}.code figcaption{margin:0;padding:0.15rem 0.75rem;border-bottom:1px solid var(--line);color:var(--muted);font:700 0.75rem/1.6 ui-monospace,"SF Mono",Menlo,Consolas,monospace;text-transform:uppercase;letter-spacing:0.06em}.code pre{border:0;border-radius:0 0 6px 6px}.table-scroll{overflow-x:auto;margin:1rem 0}.table-scroll:focus-visible{outline:3px solid var(--focus);outline-offset:2px}table{border-collapse:collapse;width:100%;font-size:0.95rem}th,td{border:1px solid var(--line);padding:0.4rem 0.6rem;text-align:left;vertical-align:top}thead th{background:var(--card)}.doc-body blockquote{margin:1rem 0;padding:0.25rem 1rem;border-left:4px solid var(--line);color:var(--muted)}.doc-source{margin-top:1.5rem;padding-top:0.75rem;border-top:1px dashed var(--line);color:var(--muted);font-size:0.9rem}.pager{display:grid;gap:0.75rem;margin-top:2rem}@media (min-width:40rem){.pager{grid-template-columns:1fr 1fr}.pager .next{text-align:right;grid-column:2}}.pager a{display:block;border:1px solid var(--line);border-radius:8px;padding:0.75rem 1rem;background:var(--card);text-decoration:none;font-weight:700}.pager .muted{display:block;font-weight:400;font-size:0.85rem}section h4{margin:1rem 0 0.35rem}abbr[title]{text-decoration:underline dotted;text-underline-offset:0.2em}
+  </style>
+</head>
+<body>
+  <!-- Generated by Forme. Edit data/*.product, data/pages/*.page or products.css, not this file. -->
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header"><div class="shell">
+    <a class="brand" href="/coding-adventures/">coding-adventures</a>
+    <nav aria-label="Primary navigation"><a href="/coding-adventures/products/">Products</a><a href="/coding-adventures/factory/">How it's built</a><a href="/coding-adventures/about/">About</a><a href="/coding-adventures/blog/index.html">Blog</a><a href="https://github.com/adhithyan15/coding-adventures">Source</a></nav>
+  </div></header>
+  <div class="shell">
+  <div class="docs"><nav class="docs-nav" aria-label="Forme documentation">
+    <p class="docs-nav-title"><a href="/coding-adventures/products/forme/">Forme</a> docs</p>
+    <ol><li><a href="/coding-adventures/products/forme/docs/">Documentation home</a></li><li><a href="/coding-adventures/products/forme/docs/what-forme-is/">What Forme is</a></li><li><a href="/coding-adventures/products/forme/docs/stages-dag-capabilities/">Stages, the DAG and capabilities</a></li><li><a href="/coding-adventures/products/forme/docs/style-and-interactivity-ir/">Style IR and interactivity IR</a></li><li><a href="/coding-adventures/products/forme/docs/aot-cli-deploy/">AOT, CLI and deploy</a></li><li><a href="/coding-adventures/products/forme/docs/authoring-shell/" aria-current="page">The authoring shell</a></li><li><a href="/coding-adventures/products/forme/docs/gates/">Gates: Lighthouse, CSP, no-JS, reproducibility</a></li><li><a href="/coding-adventures/products/forme/docs/built-with-forme/">Built with Forme</a></li></ol>
+  </nav>
+  <main id="main"><article class="doc">
+    <p class="crumb"><a href="/coding-adventures/products/">Products</a> / <a href="/coding-adventures/products/forme/">Forme</a> / <a href="/coding-adventures/products/forme/docs/">Docs</a></p>
+    <h1>The authoring shell</h1>
+    <p class="lede">Editing, previewing and publishing through one transactional project (FM09), and the documentation-site cluster (DOC00).</p>
+    <nav class="doc-toc" aria-label="On this page"><p class="doc-toc-title">On this page</p><ol><li class="toc-2"><a href="#the-authoring-shell-fm09">The authoring shell (FM09)</a></li><li class="toc-3"><a href="#the-authoring-shell-fm09-implementation-status">Implementation status</a></li><li class="toc-3"><a href="#the-authoring-shell-fm09-1-purpose-and-delivery-boundary">1. Purpose and delivery boundary</a></li><li class="toc-3"><a href="#the-authoring-shell-fm09-2-authoring-project-v1">2. Authoring project v1</a></li><li class="toc-3"><a href="#the-authoring-shell-fm09-7-publish">7. Publish</a></li><li class="toc-2"><a href="#documentation-sites-doc00">Documentation sites (DOC00)</a></li><li class="toc-3"><a href="#documentation-sites-doc00-1-purpose">1. Purpose</a></li><li class="toc-3"><a href="#documentation-sites-doc00-3-architecture-overview">3. Architecture overview</a></li></ol></nav>
+    <div class="doc-body">
+<h2 id="the-authoring-shell-fm09">The authoring shell (FM09) <a class="anchor" href="#the-authoring-shell-fm09" aria-label="Link to this section">#</a></h2><h3 id="the-authoring-shell-fm09-implementation-status">Implementation status <a class="anchor" href="#the-authoring-shell-fm09-implementation-status" aria-label="Link to this section">#</a></h3>
+<div class="table-scroll" role="region" aria-label="Table 1" tabindex="0"><table>
+<thead>
+<tr>
+<th>Surface</th>
+<th>Status</th>
+<th>Evidence / next step</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Bounded project codec</td>
+<td>Implemented</td>
+<td><code>forme-authoring-core</code> validates the closed v1 project and authorable Content IR subset with hard recursive limits.</td>
+</tr>
+<tr>
+<td>Crash-safe autosave and persistent undo/redo</td>
+<td>Implemented</td>
+<td>The injected compare-and-swap adapter, immutable transactions, and canonical persisted history pass failure, conflict, cancellation, and restart tests.</td>
+</tr>
+<tr>
+<td>Accessible block editor and configuration UI</td>
+<td>Implemented</td>
+<td><code>forme-authoring-editor</code> provides keyboard-complete settings, document, block, history, and declarative plugin-slot controls over the durable core.</td>
+</tr>
+<tr>
+<td>Pipeline-backed preview</td>
+<td>Implemented</td>
+<td><code>forme-authoring-preview</code> runs exact persisted revisions through the real FM03/FM07 watch and artifact path with cancellation, last-good retention, and bounded diagnostics.</td>
+</tr>
+<tr>
+<td>Reviewed publish workflow</td>
+<td>Implemented</td>
+<td><code>forme-authoring-publish</code> composes exact-revision product builds with FM08 validation, closed target review, cleanup, and durable acknowledgement without exposing host authority.</td>
+</tr>
+<tr>
+<td>First-run shell composition</td>
+<td>Implemented</td>
+<td><code>forme-authoring-shell</code> composes the proven layers through bounded injected handles, explicit preview and publish actions, complete target review, fixed failures, and shared disposal.</td>
+</tr>
+<tr>
+<td>Installable desktop shell</td>
+<td>Implemented</td>
+<td><code>forme-shell-desktop</code> packages the capability-free React shell with crash-safe native storage, an exact bundled worker under the audited macOS launcher, loopback capability preview, reviewed atomic local publication, and clean-profile product acceptance.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3 id="the-authoring-shell-fm09-1-purpose-and-delivery-boundary">1. Purpose and delivery boundary <a class="anchor" href="#the-authoring-shell-fm09-1-purpose-and-delivery-boundary" aria-label="Link to this section">#</a></h3>
+<p>The authoring shell is the non-developer product surface described by FM00.
+It does not create a second build system. Editing produces validated Forme
+inputs, preview invokes the real pipeline, and publish invokes the real FM08
+deploy runner. The shell owns window and project lifecycle; plugins contribute
+editor controls through reviewed slots and never receive ambient host handles.</p>
+<p>FM-B016 is a completion milestone rather than one code review. Its original
+acceptance gate spans five independently risky boundaries: durable user data,
+editor behavior, preview fidelity, deployment authority, and desktop
+packaging. FM-B062 through FM-B066 make those boundaries explicit while
+preserving one linear path to the original product outcome.</p>
+<p>The first slice is intentionally UI-free. A block editor cannot promise
+autosave or undo until the state it edits has a bounded codec and an atomic
+persistence contract. Conversely, the core must not know about DOM, Tauri,
+filesystem paths, network tokens, or pipeline processes.</p>
+<h3 id="the-authoring-shell-fm09-2-authoring-project-v1">2. Authoring project v1 <a class="anchor" href="#the-authoring-shell-fm09-2-authoring-project-v1" aria-label="Link to this section">#</a></h3>
+<p>An <code>AuthoringProject</code> is a closed, versioned value:</p>
+<figure class="code"><figcaption>ts</figcaption><pre tabindex="0"><code class="language-ts">interface AuthoringProject {
+  readonly schemaVersion: 1;
+  readonly projectId: string;       // canonical UUIDv7 text
+  readonly title: string;
+  readonly site: {
+    readonly baseUrl: string | null;
+    readonly themeId: string;
+  };
+  readonly documents: readonly AuthoringDocument[];
+  readonly activeDocumentId: string | null;
+}
+
+interface AuthoringDocument {
+  readonly id: string;              // canonical UUIDv7 text
+  readonly slug: string;            // one portable URL segment
+  readonly title: string;
+  readonly status: "draft" | "published";
+  readonly body: DocumentNode;      // Content IR
+}
+</code></pre></figure>
+<p>The codec is stricter than TypeScript's structural types. It rejects unknown
+fields, accessors, prototypes other than plain objects, sparse arrays,
+duplicate identifiers or slugs, dangling active-document references,
+non-finite numbers, lone surrogates, unsafe URL schemes, raw backend nodes,
+and values beyond the hard limits below. Authoring v1 permits paragraph,
+heading, blockquote, list, task item, code block, thematic break, table, text,
+emphasis, strong, strikethrough, code span, link, image, autolink, and break
+nodes. Raw block and raw inline nodes remain import-only until a later trusted
+source mode is specified.</p>
+<p>The canonical serializer recursively orders object keys, preserves document
+and child order, and produces UTF-8 JSON with no insignificant whitespace. It
+is the only persisted representation used by the core.</p>
+<h4 id="the-authoring-shell-fm09-21-hard-limits">2.1 Hard limits <a class="anchor" href="#the-authoring-shell-fm09-21-hard-limits" aria-label="Link to this section">#</a></h4>
+<p>The implementation may expose lower caller-selected limits, but never exceed:</p>
+<div class="table-scroll" role="region" aria-label="Table 2" tabindex="0"><table>
+<thead>
+<tr>
+<th>Resource</th>
+<th align="right">Hard maximum</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Persisted JSON bytes</td>
+<td align="right">8 MiB</td>
+</tr>
+<tr>
+<td>Documents per project</td>
+<td align="right">1,000</td>
+</tr>
+<tr>
+<td>Document tree depth</td>
+<td align="right">64</td>
+</tr>
+<tr>
+<td>Nodes per document</td>
+<td align="right">100,000</td>
+</tr>
+<tr>
+<td>Inline or literal string</td>
+<td align="right">1 MiB</td>
+</tr>
+<tr>
+<td>Project/document title</td>
+<td align="right">512 Unicode scalar values</td>
+</tr>
+<tr>
+<td>Slug or URL</td>
+<td align="right">2,048 Unicode scalar values</td>
+</tr>
+<tr>
+<td>Retained history entries</td>
+<td align="right">200</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Limits are checked before expensive traversal where possible and throughout
+recursive validation. Diagnostics contain bounded field paths and never echo
+untrusted persisted strings.</p>
+<h3 id="the-authoring-shell-fm09-7-publish">7. Publish <a class="anchor" href="#the-authoring-shell-fm09-7-publish" aria-label="Link to this section">#</a></h3>
+<p>FM-B065 first builds the exact persisted authoring revision, then invokes FM08
+with one reviewed target configuration. Editor plugins never see deployment
+credentials. The shell's host boundary obtains and stores credentials through
+platform facilities, renders the complete target and ownership decision, and
+requires an explicit publish action. A failed or indeterminate deployment does
+not mark documents published. A successful deployment records the manifest
+identity and authoring revision in the project workflow metadata.</p>
+<p>The durable project contains a closed <code>workflow</code> record whose
+<code>lastPublication</code> value is either <code>null</code> or the exact
+<code>authoringRevision</code>, base64 SHA-256 <code>manifestSha256</code>, and reviewed <code>targetId</code>
+from the most recent acknowledged publication. The authoring core exposes one
+semantic <code>record-publication</code> command and an exact-revision dispatch operation.
+That operation executes in the session's serialized transaction queue and
+rejects unless the current storage revision still equals the expected source
+revision. Its single compare-and-swap write records the publication and changes
+every document in that exact snapshot to <code>published</code>; validation, conflict,
+cancellation, or storage failure leaves both workflow metadata and document
+statuses unchanged. Undo and redo retain their existing durable semantics, so
+reverting the local acknowledgement never asserts that an external deployment
+was rolled back.</p>
+<p><code>forme-authoring-publish</code> is the capability-free coordinator for this
+boundary. It snapshots and validates the session, captures one injected build
+method and one injected reviewed-target method, and permits only one active
+explicit action. The target's public review is closed bounded data: a portable
+target identity, a human label, and a destination summary. Credentials,
+filesystem paths, environment access, network clients, target configuration
+files, and arbitrary callbacks are not fields in the review or the builder
+input. The opaque host target owns those capabilities and receives only a
+validated FM08 manifest, a manifest-bound content store, the computed manifest
+identity, and a cancellation signal.</p>
+<p>Admission is reserved before any caller-controlled session accessor runs, so
+re-entry cannot start a second action or dispose a half-admitted one. Session
+properties are read through a bounded descriptor walk after rejecting proxy
+links; adapter, preparation, and review schemas require data fields. Unknown
+enumerable fields are rejected under the closed schemas; symbols and
+non-enumerable fields are ignored because only copied required data leaves the
+boundary. Concurrent disposal callers share one settlement and wait for the
+same active cleanup.</p>
+<p>The build adapter receives a deeply frozen copy of the exact project and its
+storage revision. It must run the real product pipeline and returns a separately
+releasable manifest/content preparation. Before deployment, the coordinator
+parses and freezes the manifest through FM08, computes the identity from its
+canonical bytes, preflights every referenced content digest, confirms the
+session revision is still exact, and then closes the build boundary. The
+coordinator never accepts a target-selected manifest identity or silently
+substitutes preview output. The target receives a manifest-restricted store,
+not the raw builder store: every target read re-verifies size and digest, and
+retirement revokes the wrapper, so mutable or retained builder content cannot
+escape the reviewed manifest.</p>
+<p>A rejected build promise is a known pre-preparation failure. Once the builder
+resolves, however, an absent or malformed own retirement method leaves cleanup
+unknown; the coordinator classifies that result as indeterminate and poisons
+retry just like an invoked retirement failure.</p>
+<p>The reviewed target resolves one closed result: <code>success</code>, <code>failed</code>, or
+<code>indeterminate</code>, always attributed to the supplied manifest identity. <code>failed</code>
+is permitted only when the adapter knows no external commit occurred;
+malformed success data, loss of acknowledgement after a possible commit, or an
+adapter-defined uncertain result is <code>indeterminate</code>. Rejection is treated as a
+closed failure only because the injected boundary contract guarantees rejection
+before its commit point; hosts must convert post-commit rejection to an
+indeterminate resolution. On success, preparation retirement completes before
+the exact-revision metadata transaction. A retirement or metadata failure after
+external success is indeterminate and never marks documents published. An
+indeterminate coordinator is poisoned against retry until the shell reloads and
+reconciles target state. A failed build or known pre-commit target failure may
+be retried. Diagnostics are bounded closed data and never include adapter
+exceptions, credentials, paths, or target configuration.</p>
+<p class="doc-source">Rendered from <code>code/specs/FM09-forme-authoring-shell.md</code> (selected sections). <a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/FM09-forme-authoring-shell.md">Read the full file on GitHub</a>.</p>
+<h2 id="documentation-sites-doc00">Documentation sites (DOC00) <a class="anchor" href="#documentation-sites-doc00" aria-label="Link to this section">#</a></h2><h3 id="documentation-sites-doc00-1-purpose">1. Purpose <a class="anchor" href="#documentation-sites-doc00-1-purpose" aria-label="Link to this section">#</a></h3>
+<p>Every package in this repo needs documentation. Today there are
+hundreds of packages across many languages, and the set keeps
+growing. DOC00 provides the capability-free transforms used to
+assemble documentation sites; it is not a turnkey site generator.
+Callers compose the stages and own source discovery, CSS, browser
+UI wiring, bundling, and I/O. The shipped pieces are:</p>
+<ul>
+<li><strong>Composable</strong> — focused stages transform frontmatter, ASTs,
+navigation, search data, rendered pages, and bundle entries.</li>
+<li><strong>Trivial to host</strong> — pure HTML, CSS, and JS.  Drop into S3,
+Cloudflare Pages, GitHub Pages, a fileserver.  No runtime
+server logic.  No external services.</li>
+<li><strong>Searchable client-side</strong> — build deterministic index shards
+and run exact-token queries without Algolia, Elasticsearch, or
+another hosted search service. The caller owns the results UI.</li>
+<li><strong>Small by construction</strong> — no framework or search runtime is
+bundled by the cluster. Product callers measure their final
+browser bundle and page-load budgets after supplying UI assets.</li>
+<li><strong>Composable with FM00</strong> — the cluster's terminal package
+produces a <code>PageBundleConfig</code> for
+<code>forme-aot-page-bundle-emitter</code>, so docs sites flow through
+the same deploy manifest path as everything else.</li>
+</ul>
+<p>DOC00 is the layer above FM00.  FM00 produces individual HTML
+documents and packs them for deploy; DOC00 produces the
+specific kind of multi-page documentation site that turns a
+package's markdown source into a navigable, searchable static
+site.</p>
+<h3 id="documentation-sites-doc00-3-architecture-overview">3. Architecture overview <a class="anchor" href="#documentation-sites-doc00-3-architecture-overview" aria-label="Link to this section">#</a></h3>
+<p>DOC00 follows the same layered shape as FM00: many small
+pure-transform packages, each owning one transform stage,
+composed via type contracts.  No giant monolithic &quot;docs
+generator&quot; package.</p>
+<figure class="code"><figcaption>text</figcaption><pre tabindex="0"><code>┌─ Content pipeline ─────────────────────────────────────┐
+│  forme-doc-frontmatter                                  │
+│  forme-doc-heading-anchors                              │
+│  forme-doc-toc-extractor                                │
+│  forme-doc-code-block-decorator                         │
+│  forme-doc-syntax-highlighter                           │
+└─────────────────────────────────────────────────────────┘
+            ↓ (AST + metadata per .md file)
+┌─ Site structure ────────────────────────────────────────┐
+│  forme-doc-sidebar-builder                              │
+│  forme-doc-page-shell                                   │
+└─────────────────────────────────────────────────────────┘
+            ↓ (HTML chunks per page, with chrome)
+┌─ Search engine ─────────────────────────────────────────┐
+│  forme-doc-search-tokenizer                             │
+│  forme-doc-search-index-builder    ← build-time         │
+│  forme-doc-search-client-js        ← browser-ready logic│
+└─────────────────────────────────────────────────────────┘
+            ↓ (manifest + shards + optional caller-bundled client JS)
+┌─ Site assembly ─────────────────────────────────────────┐
+│  forme-doc-site-emitter                                 │
+└─────────────────────────────────────────────────────────┘
+            ↓ (PageBundleConfig for forme-aot-page-bundle-emitter)
+┌─ FM00 deploy path (already built) ──────────────────────┐
+│  forme-aot-page-bundle-emitter                          │
+│  forme-aot-deploy-manifest-emitter                      │
+│  forme-deploy-runner                                    │
+└─────────────────────────────────────────────────────────┘
+</code></pre></figure>
+<p>Eleven new packages.  Every one a pure transform; capabilities
+<code>[]</code>.  Each ships with the same template as FM00 (BUILD,
+README, CHANGELOG, required_capabilities.json, ≥95% line
+coverage tests, pre-push security review).</p>
+<p class="doc-source">Rendered from <code>code/specs/DOC00-docs-vision.md</code> (selected sections). <a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/DOC00-docs-vision.md">Read the full file on GitHub</a>.</p>
+    </div>
+    <nav class="pager" aria-label="Previous and next pages"><a class="prev" rel="prev" href="/coding-adventures/products/forme/docs/aot-cli-deploy/"><span class="muted">Previous</span> AOT, CLI and deploy</a><a class="next" rel="next" href="/coding-adventures/products/forme/docs/gates/"><span class="muted">Next</span> Gates: Lighthouse, CSP, no-JS, reproducibility</a></nav>
+  </article></main></div>
+  </div>
+  <footer class="site-footer"><div class="shell"><p>Built with <a href="/coding-adventures/blog/2026-05-12-why-forme.html">Forme</a>, the repository's own static-site pipeline. <a href="/coding-adventures/products/build-report/">Build report</a>. <a href="/coding-adventures/products/wayback/">Wayback machine</a>. <a href="/coding-adventures/factory/">How it's built</a>. <a href="/coding-adventures/about/">About</a>.</p></div></footer>
+</body>
+</html>

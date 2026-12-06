@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Forme in one page: the observation behind it, its goals and where the completion roadmap stands.">
+  <link rel="canonical" href="https://adhithyan15.github.io/coding-adventures/products/forme/docs/what-forme-is/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="What Forme is · Forme docs · Coding Adventures products">
+  <meta property="og:description" content="Forme in one page: the observation behind it, its goals and where the completion roadmap stands.">
+  <meta property="og:url" content="https://adhithyan15.github.io/coding-adventures/products/forme/docs/what-forme-is/">
+  <meta name="generator" content="Forme">
+  <title>What Forme is · Forme docs · Coding Adventures products</title>
+  <style>
+:root{--bg:#fbfaf6;--fg:#15231f;--muted:#3f4f49;--card:#ffffff;--line:#c9d1cc;--accent:#a82c10;--link:#0b5a8f;--focus:#0b5a8f;--live:#0b5a2b;--ready:#0b5a8f;--proto:#7a4a00;--research:#5a2a8a;--spec:#4a4a4a}@media (prefers-color-scheme:dark){:root{--bg:#101816;--fg:#eef3f0;--muted:#b8c6bf;--card:#18221f;--line:#34443e;--accent:#ff9b80;--link:#8cc8f5;--focus:#8cc8f5;--live:#7fdc9f;--ready:#8cc8f5;--proto:#f0c070;--research:#d2aef5;--spec:#c8c8c8}}*{box-sizing:border-box}html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}body{margin:0;background:var(--bg);color:var(--fg);font:1rem/1.6 ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}.shell{max-width:62rem;margin:0 auto;padding:0 1rem}a{color:var(--link);text-underline-offset:0.15em}a:focus-visible,pre:focus-visible{outline:3px solid var(--focus);outline-offset:2px;border-radius:2px}.skip-link{position:absolute;left:-999px;top:0;background:var(--card);color:var(--fg);padding:0.5rem 1rem;z-index:10}.skip-link:focus{left:0.5rem;top:0.5rem}.site-header{border-bottom:1px solid var(--line)}.site-header .shell{display:flex;flex-wrap:wrap;gap:0.5rem 1.5rem;align-items:center;justify-content:space-between;padding-top:0.75rem;padding-bottom:0.75rem}.brand{font-weight:800;color:var(--fg);text-decoration:none}nav a{margin-right:1rem}h1{font:800 clamp(2rem,7vw,3.25rem)/1.1 Georgia,"Iowan Old Style",serif;margin:0.25rem 0 0.75rem;overflow-wrap:anywhere}h2{font-size:1.5rem;line-height:1.25;margin:0 0 0.75rem}h3{font-size:1.125rem;margin:0 0 0.35rem}section{padding:1.5rem 0;border-top:1px solid var(--line)}.crumb,.asof,.recorded,.empty{color:var(--muted)}.lede{font-size:1.2rem;max-width:46rem;color:var(--muted)}pre{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:0.75rem;overflow-x:auto;margin:0}code{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:0.9em;overflow-wrap:anywhere}pre code{overflow-wrap:normal}figcaption{margin-top:0.5rem}.site-footer{border-top:1px solid var(--line);margin-top:2rem;padding:1.5rem 0;color:var(--muted)}.muted{color:var(--muted)}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:0.35rem 0.6rem;border-bottom:1px solid var(--line);vertical-align:top}td code{overflow-wrap:anywhere;word-break:break-all}section p,section li{max-width:50rem}caption{text-align:left;color:var(--muted);padding-bottom:0.5rem}th[scope="row"]{font-weight:600}.docs{display:grid;grid-template-columns:minmax(0,1fr);gap:1rem;padding-top:1rem}@media (min-width:56rem){.docs{grid-template-columns:15rem minmax(0,1fr);gap:2rem}.docs-nav{position:sticky;top:1rem;align-self:start;max-height:calc(100vh - 2rem);overflow-y:auto}}.docs-nav{border:1px solid var(--line);border-radius:8px;background:var(--card);padding:0.75rem 1rem}.docs-nav-title{margin:0 0 0.5rem;font-weight:800}.docs-nav ol{list-style:none;margin:0;padding:0}.docs-nav li a,.doc-toc li a,.plain li a{display:inline-block;padding:0.2rem 0}.docs-nav a[aria-current="page"]{color:var(--fg);font-weight:800;text-decoration:none;border-left:4px solid var(--accent);padding-left:0.5rem;margin-left:-0.75rem}.doc{min-width:0;padding-bottom:2rem}.doc h1{margin-top:0}.doc-body h2{margin-top:2rem;padding-top:0.5rem;border-top:1px solid var(--line)}.doc-body h3{margin-top:1.5rem;font-size:1.2rem}.doc-body h4,.doc-body h5,.doc-body h6{margin:1.25rem 0 0.35rem}.doc-body p,.doc-body li{max-width:46rem;overflow-wrap:anywhere}.anchor{margin-left:0.4rem;font-weight:400;text-decoration:none;color:var(--muted);display:inline-block;min-width:1.5rem;min-height:1.5rem;text-align:center}.doc-toc{border:1px solid var(--line);border-radius:8px;padding:0.5rem 1rem;margin:1rem 0;background:var(--card)}.doc-toc-title{margin:0;font-weight:800}.doc-toc ol{list-style:none;margin:0.25rem 0 0;padding:0}.doc-toc .toc-3{padding-left:1.25rem}.table-scroll{overflow-x:auto;margin:1rem 0}.table-scroll:focus-visible{outline:3px solid var(--focus);outline-offset:2px}table{border-collapse:collapse;width:100%;font-size:0.95rem}th,td{border:1px solid var(--line);padding:0.4rem 0.6rem;text-align:left;vertical-align:top}thead th{background:var(--card)}.doc-body blockquote{margin:1rem 0;padding:0.25rem 1rem;border-left:4px solid var(--line);color:var(--muted)}.doc-source{margin-top:1.5rem;padding-top:0.75rem;border-top:1px dashed var(--line);color:var(--muted);font-size:0.9rem}.pager{display:grid;gap:0.75rem;margin-top:2rem}@media (min-width:40rem){.pager{grid-template-columns:1fr 1fr}.pager .next{text-align:right;grid-column:2}}.pager a{display:block;border:1px solid var(--line);border-radius:8px;padding:0.75rem 1rem;background:var(--card);text-decoration:none;font-weight:700}.pager .muted{display:block;font-weight:400;font-size:0.85rem}section h4{margin:1rem 0 0.35rem}abbr[title]{text-decoration:underline dotted;text-underline-offset:0.2em}
+  </style>
+</head>
+<body>
+  <!-- Generated by Forme. Edit data/*.product, data/pages/*.page or products.css, not this file. -->
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header"><div class="shell">
+    <a class="brand" href="/coding-adventures/">coding-adventures</a>
+    <nav aria-label="Primary navigation"><a href="/coding-adventures/products/">Products</a><a href="/coding-adventures/factory/">How it's built</a><a href="/coding-adventures/about/">About</a><a href="/coding-adventures/blog/index.html">Blog</a><a href="https://github.com/adhithyan15/coding-adventures">Source</a></nav>
+  </div></header>
+  <div class="shell">
+  <div class="docs"><nav class="docs-nav" aria-label="Forme documentation">
+    <p class="docs-nav-title"><a href="/coding-adventures/products/forme/">Forme</a> docs</p>
+    <ol><li><a href="/coding-adventures/products/forme/docs/">Documentation home</a></li><li><a href="/coding-adventures/products/forme/docs/what-forme-is/" aria-current="page">What Forme is</a></li><li><a href="/coding-adventures/products/forme/docs/stages-dag-capabilities/">Stages, the DAG and capabilities</a></li><li><a href="/coding-adventures/products/forme/docs/style-and-interactivity-ir/">Style IR and interactivity IR</a></li><li><a href="/coding-adventures/products/forme/docs/aot-cli-deploy/">AOT, CLI and deploy</a></li><li><a href="/coding-adventures/products/forme/docs/authoring-shell/">The authoring shell</a></li><li><a href="/coding-adventures/products/forme/docs/gates/">Gates: Lighthouse, CSP, no-JS, reproducibility</a></li><li><a href="/coding-adventures/products/forme/docs/built-with-forme/">Built with Forme</a></li></ol>
+  </nav>
+  <main id="main"><article class="doc">
+    <p class="crumb"><a href="/coding-adventures/products/">Products</a> / <a href="/coding-adventures/products/forme/">Forme</a> / <a href="/coding-adventures/products/forme/docs/">Docs</a></p>
+    <h1>What Forme is</h1>
+    <p class="lede">Forme in one page: the observation behind it, its goals and where the completion roadmap stands.</p>
+    <nav class="doc-toc" aria-label="On this page"><p class="doc-toc-title">On this page</p><ol><li class="toc-2"><a href="#the-vision-fm00">The vision (FM00)</a></li><li class="toc-3"><a href="#the-vision-fm00-implementation-status">Implementation status</a></li><li class="toc-3"><a href="#the-vision-fm00-0-preface">0. Preface</a></li><li class="toc-3"><a href="#the-vision-fm00-1-the-observation-behind-the-design">1. The Observation Behind the Design</a></li><li class="toc-3"><a href="#the-vision-fm00-2-goals">2. Goals</a></li><li class="toc-2"><a href="#the-completion-roadmap">The completion roadmap</a></li><li class="toc-3"><a href="#the-completion-roadmap-implementation-status">Implementation status</a></li><li class="toc-3"><a href="#the-completion-roadmap-what-complete-means">What “complete” means</a></li></ol></nav>
+    <div class="doc-body">
+<h2 id="the-vision-fm00">The vision (FM00) <a class="anchor" href="#the-vision-fm00" aria-label="Link to this section">#</a></h2><h3 id="the-vision-fm00-implementation-status">Implementation status <a class="anchor" href="#the-vision-fm00-implementation-status" aria-label="Link to this section">#</a></h3>
+<div class="table-scroll" role="region" aria-label="Table 1" tabindex="0"><table>
+<thead>
+<tr>
+<th>Surface</th>
+<th>Status</th>
+<th>Evidence / next step</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Headless build/check/preview</td>
+<td>Implemented</td>
+<td>FM01, FM03, FM04, FM06, and FM07 have live product coverage.</td>
+</tr>
+<tr>
+<td>Headless deployment</td>
+<td>Implemented</td>
+<td><a href="/coding-adventures/products/forme/docs/aot-cli-deploy/">FM08</a> and FM-B044–FM-B047 close the FM-B012 milestone with live product publication.</td>
+</tr>
+<tr>
+<td>Third-party plugin runtime</td>
+<td>Implemented</td>
+<td><a href="/coding-adventures/products/forme/docs/stages-dag-capabilities/">FM02</a>'s host, runners, installation, grants, sandboxes, product composition, and live storage-watch mediation close FM-B015 and Extensible v1.</td>
+</tr>
+<tr>
+<td>Interactivity IR</td>
+<td>Implemented</td>
+<td><a href="/coding-adventures/products/forme/docs/style-and-interactivity-ir/">FM05</a> defines the normative v1 contract; FM-B059–FM-B061 deliver validation, exact per-page selection, and the live progressive-enhancement proof.</td>
+</tr>
+<tr>
+<td>Authoring shell and multi-backend proof</td>
+<td>Authoring v1 implemented</td>
+<td><a href="/coding-adventures/products/forme/docs/authoring-shell/">FM09</a> defines the completed authoring product boundary; FM-B017 proves the live HTML/terminal fan-out, and FM-B018 closes the supported-platform release-quality contract.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>This document remains the long-range vision. The implementation ledger and
+ordered delivery state live in the companion completion roadmap; numbered
+specifications are authoritative for their narrower contracts.</p>
+<h3 id="the-vision-fm00-0-preface">0. Preface <a class="anchor" href="#the-vision-fm00-0-preface" aria-label="Link to this section">#</a></h3>
+<p>This document describes a system for authoring structured content once and
+rendering it into any number of targets — blog posts on a CDN, a book as a
+PDF, a documentation site with search, a newsletter for web and email, an
+EPUB, a slide deck, a scientific paper typeset with LaTeX. The system is a
+<strong>typed DAG of composable packages</strong>, deliberately designed so that what we
+commonly call &quot;a blog platform&quot; or &quot;a static site generator&quot; or &quot;a
+typesetting system&quot; are all configurations of the same underlying parts.</p>
+<p>It is a companion to <strong>BR01 Venture</strong> (the browser). Where Venture turns URLs
+into pixels, Forme turns authored content into URLs, print, email, or any
+other medium.</p>
+<hr />
+<h3 id="the-vision-fm00-1-the-observation-behind-the-design">1. The Observation Behind the Design <a class="anchor" href="#the-vision-fm00-1-the-observation-behind-the-design" aria-label="Link to this section">#</a></h3>
+<p>Look at WordPress, Substack, Squarespace, Jekyll, Astro, Docusaurus, Medium,
+Blogger, Ghost, LaTeX, Typst, Pandoc, InDesign, Quark. They appear to be
+wildly different products serving different audiences. They aren't.</p>
+<p>Every one of them does the same six things:</p>
+<ol>
+<li><strong>Source</strong> — gather content from somewhere (a filesystem, a database, a
+hosted CMS, a git repo, a notebook)</li>
+<li><strong>Parse</strong> — turn raw input into a structured, typed representation</li>
+<li><strong>Collect</strong> — group and order individual documents (chronological posts,
+chaptered book, tagged topics, sidebar-ordered docs)</li>
+<li><strong>Transform</strong> — walk the structure and enrich it (syntax highlighting,
+table of contents, autolinks, cross-references, footnote resolution)</li>
+<li><strong>Render</strong> — produce the output medium from the enriched structure</li>
+<li><strong>Emit</strong> — deliver the rendered output to its destination</li>
+</ol>
+<p>They differ in <em>where each stage runs</em>, <em>what intermediate representation the
+stages agree on</em>, and <em>what backend stage 5 targets</em>. WordPress runs the full
+pipeline per request against a MySQL source. Jekyll runs it once at build
+time against a filesystem source. Substack runs it against a hosted source
+and emits to web and email simultaneously. LaTeX runs it against <code>.tex</code> files
+and emits PDF. Every product welded the pipeline to its backend and hid the
+intermediate representations inside itself, and the result is that you cannot
+reuse any piece across products. You buy the whole stack or none of it.</p>
+<p><strong>Forme is the observation that this welding is an accident, not a
+requirement.</strong> If the content, style, and interactivity intermediate
+representations are made explicit and shared, the pipeline becomes a
+composition of small packages, and the backend becomes just another stage
+you swap in. Every named product in the list above becomes a one-line
+configuration, not a separate project.</p>
+<p>The insight extends further: once the pipeline and the backend are separate,
+the <strong>smallest backend wins</strong>. A page with no interactivity ships zero
+bytes of JavaScript. A page with one interactive widget ships the bytes
+for that widget and nothing more. The pipeline becomes a Ahead-Of-Time
+compiler that emits the minimum artifact sufficient to serve a particular
+piece of content on a particular medium.</p>
+<hr />
+<h3 id="the-vision-fm00-2-goals">2. Goals <a class="anchor" href="#the-vision-fm00-2-goals" aria-label="Link to this section">#</a></h3>
+<ol>
+<li><strong>Separate content from presentation from behavior</strong> via three
+independent, typed intermediate representations that all stages agree on.</li>
+<li><strong>Compose small packages into arbitrary pipelines</strong> so that a blog, a
+book, a docs site, a newsletter, or a scientific paper is a one-line
+configuration of the same parts.</li>
+<li><strong>Target any backend</strong> from the same upstream stages: HTML + CSS + JS
+islands for web, LaTeX for print-quality typesetting, direct PDF, EPUB
+for ebooks, HTML email for newsletters, terminal for CLI output, image
+for social cards.</li>
+<li><strong>Ship the minimum artifact</strong> the chosen backend needs. Pages with no
+interactivity get no JS. Pages with one island get the bytes for that
+island. Static content gets static files. Dynamic content gets handlers.</li>
+<li><strong>Make the authoring surface pluggable</strong> so first parties and third
+parties both extend it through the same API. The default editor is a
+plugin. Themes are plugins. Publish workflows are plugins.</li>
+<li><strong>Keep the user's data in the user's hands.</strong> Content lives where the
+user chose to put it (local filesystem, Google Drive, GitHub, Dropbox,
+S3), and passes browser → user's hosting without ever entering
+infrastructure Forme operates.</li>
+<li><strong>Be useful to a developer and usable by a non-developer.</strong> The same
+system powers a dev's GitHub-Pages-published blog and a parent's
+point-and-click personal site. The former drives the latter through
+dogfooding.</li>
+<li><strong>Reuse the existing coding-adventures primitives</strong> where they fit —
+<code>document-ast</code> as the Content IR, <code>directed-graph</code> as the orchestrator
+skeleton, <code>content_addressable_storage</code> for identity, <code>compiler-ir</code>
+patterns where applicable, <code>commonmark-parser</code> / <code>gfm-parser</code> /
+<code>asciidoc-parser</code> for parsing.</li>
+</ol>
+<p class="doc-source">Rendered from <code>code/specs/FM00-forme-vision.md</code> (selected sections). <a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/FM00-forme-vision.md">Read the full file on GitHub</a>.</p>
+<h2 id="the-completion-roadmap">The completion roadmap <a class="anchor" href="#the-completion-roadmap" aria-label="Link to this section">#</a></h2><h3 id="the-completion-roadmap-implementation-status">Implementation status <a class="anchor" href="#the-completion-roadmap-implementation-status" aria-label="Link to this section">#</a></h3>
+<div class="table-scroll" role="region" aria-label="Table 1" tabindex="0"><table>
+<thead>
+<tr>
+<th>Surface</th>
+<th>Status</th>
+<th>Canonical specification</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Vision and delivery backlog</td>
+<td>All 76 roadmap items done; no item active</td>
+<td><a href="/coding-adventures/products/forme/docs/what-forme-is/">FM00 vision</a> and this roadmap</td>
+</tr>
+<tr>
+<td>Kernel</td>
+<td>Product contract and extension-kind subtype enforcement implemented</td>
+<td><a href="/coding-adventures/products/forme/docs/stages-dag-capabilities/">FM01</a></td>
+</tr>
+<tr>
+<td>Plugin host</td>
+<td>Extensible v1 implemented: installation, authority, runners, native sandboxes, product composition, and live storage watches</td>
+<td><a href="/coding-adventures/products/forme/docs/stages-dag-capabilities/">FM02</a></td>
+</tr>
+<tr>
+<td>Orchestrator</td>
+<td>Headless v0 product and declarative TOML parity implemented</td>
+<td><a href="/coding-adventures/products/forme/docs/stages-dag-capabilities/">FM03</a></td>
+</tr>
+<tr>
+<td>Style IR</td>
+<td>Implemented</td>
+<td><a href="/coding-adventures/products/forme/docs/style-and-interactivity-ir/">FM04</a></td>
+</tr>
+<tr>
+<td>Interactivity IR</td>
+<td>Implemented</td>
+<td><a href="/coding-adventures/products/forme/docs/style-and-interactivity-ir/">FM05</a></td>
+</tr>
+<tr>
+<td>AOT compiler</td>
+<td>Static v0 implemented</td>
+<td><a href="/coding-adventures/products/forme/docs/aot-cli-deploy/">FM06</a></td>
+</tr>
+<tr>
+<td>CLI and development server</td>
+<td>Headless v0 implemented</td>
+<td><a href="/coding-adventures/products/forme/docs/aot-cli-deploy/">FM07</a></td>
+</tr>
+<tr>
+<td>Deploy runner</td>
+<td>Headless v0 implemented</td>
+<td><a href="/coding-adventures/products/forme/docs/aot-cli-deploy/">FM08</a></td>
+</tr>
+<tr>
+<td>Authoring shell</td>
+<td>Authoring v1 implemented: first-run desktop product, multi-backend proof, and supported-platform release contract</td>
+<td><a href="/coding-adventures/products/forme/docs/authoring-shell/">FM09</a></td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3 id="the-completion-roadmap-what-complete-means">What “complete” means <a class="anchor" href="#the-completion-roadmap-what-complete-means" aria-label="Link to this section">#</a></h3>
+<p>Forme is complete when it is a usable product, not merely a collection of
+well-tested packages. We will deliver that in three horizons:</p>
+<ol>
+<li><strong>Headless v0:</strong> a clean checkout can build, check, preview, and deploy the
+Coding Adventures blog and repository landing page with Forme. The output
+includes routed pages, indexes, feeds, sitemaps, assets, and a Style IR
+theme. Incremental and reproducible builds have measured correctness gates.</li>
+<li><strong>Extensible v1:</strong> third-party stages can be installed and run through the
+FM02 plugin protocol with explicit capabilities, trust decisions, runtime
+adapters, and operating-system sandboxing.</li>
+<li><strong>Authoring v1:</strong> a non-developer can create and publish a site through a
+live-preview authoring shell. Interactivity IR, at least one non-HTML
+backend, accessibility, performance, and security gates are part of the
+release contract.</li>
+</ol>
+<p>Headless v0, Extensible v1, and Authoring v1 are complete. Their interactivity,
+shell, backend, scale, accessibility, performance, API, security, and
+supported-platform evidence stays visible so later operational work cannot
+quietly weaken the completed release contract.</p>
+<p class="doc-source">Rendered from <code>code/specs/FM00-forme-completion-roadmap.md</code> (selected sections). <a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/FM00-forme-completion-roadmap.md">Read the full file on GitHub</a>.</p>
+    </div>
+    <nav class="pager" aria-label="Previous and next pages"><a class="prev" rel="prev" href="/coding-adventures/products/forme/docs/"><span class="muted">Back to</span> Documentation home</a><a class="next" rel="next" href="/coding-adventures/products/forme/docs/stages-dag-capabilities/"><span class="muted">Next</span> Stages, the DAG and capabilities</a></nav>
+  </article></main></div>
+  </div>
+  <footer class="site-footer"><div class="shell"><p>Built with <a href="/coding-adventures/blog/2026-05-12-why-forme.html">Forme</a>, the repository's own static-site pipeline. <a href="/coding-adventures/products/build-report/">Build report</a>. <a href="/coding-adventures/products/wayback/">Wayback machine</a>. <a href="/coding-adventures/factory/">How it's built</a>. <a href="/coding-adventures/about/">About</a>.</p></div></footer>
+</body>
+</html>

@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="The kernel&#39;s stage contract and capability model (FM01), the plugin host (FM02) and the orchestrator that runs the DAG (FM03).">
+  <link rel="canonical" href="https://adhithyan15.github.io/coding-adventures/products/forme/docs/stages-dag-capabilities/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Stages, the DAG and capabilities · Forme docs · Coding Adventures products">
+  <meta property="og:description" content="The kernel&#39;s stage contract and capability model (FM01), the plugin host (FM02) and the orchestrator that runs the DAG (FM03).">
+  <meta property="og:url" content="https://adhithyan15.github.io/coding-adventures/products/forme/docs/stages-dag-capabilities/">
+  <meta name="generator" content="Forme">
+  <title>Stages, the DAG and capabilities · Forme docs · Coding Adventures products</title>
+  <style>
+:root{--bg:#fbfaf6;--fg:#15231f;--muted:#3f4f49;--card:#ffffff;--line:#c9d1cc;--accent:#a82c10;--link:#0b5a8f;--focus:#0b5a8f;--live:#0b5a2b;--ready:#0b5a8f;--proto:#7a4a00;--research:#5a2a8a;--spec:#4a4a4a}@media (prefers-color-scheme:dark){:root{--bg:#101816;--fg:#eef3f0;--muted:#b8c6bf;--card:#18221f;--line:#34443e;--accent:#ff9b80;--link:#8cc8f5;--focus:#8cc8f5;--live:#7fdc9f;--ready:#8cc8f5;--proto:#f0c070;--research:#d2aef5;--spec:#c8c8c8}}*{box-sizing:border-box}html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}body{margin:0;background:var(--bg);color:var(--fg);font:1rem/1.6 ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}.shell{max-width:62rem;margin:0 auto;padding:0 1rem}a{color:var(--link);text-underline-offset:0.15em}a:focus-visible,pre:focus-visible{outline:3px solid var(--focus);outline-offset:2px;border-radius:2px}.skip-link{position:absolute;left:-999px;top:0;background:var(--card);color:var(--fg);padding:0.5rem 1rem;z-index:10}.skip-link:focus{left:0.5rem;top:0.5rem}.site-header{border-bottom:1px solid var(--line)}.site-header .shell{display:flex;flex-wrap:wrap;gap:0.5rem 1.5rem;align-items:center;justify-content:space-between;padding-top:0.75rem;padding-bottom:0.75rem}.brand{font-weight:800;color:var(--fg);text-decoration:none}nav a{margin-right:1rem}h1{font:800 clamp(2rem,7vw,3.25rem)/1.1 Georgia,"Iowan Old Style",serif;margin:0.25rem 0 0.75rem;overflow-wrap:anywhere}h2{font-size:1.5rem;line-height:1.25;margin:0 0 0.75rem}h3{font-size:1.125rem;margin:0 0 0.35rem}section{padding:1.5rem 0;border-top:1px solid var(--line)}.crumb,.asof,.recorded,.empty{color:var(--muted)}.lede{font-size:1.2rem;max-width:46rem;color:var(--muted)}pre{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:0.75rem;overflow-x:auto;margin:0}code{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:0.9em;overflow-wrap:anywhere}pre code{overflow-wrap:normal}figcaption{margin-top:0.5rem}.site-footer{border-top:1px solid var(--line);margin-top:2rem;padding:1.5rem 0;color:var(--muted)}.muted{color:var(--muted)}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:0.35rem 0.6rem;border-bottom:1px solid var(--line);vertical-align:top}td code{overflow-wrap:anywhere;word-break:break-all}section p,section li{max-width:50rem}caption{text-align:left;color:var(--muted);padding-bottom:0.5rem}th[scope="row"]{font-weight:600}.docs{display:grid;grid-template-columns:minmax(0,1fr);gap:1rem;padding-top:1rem}@media (min-width:56rem){.docs{grid-template-columns:15rem minmax(0,1fr);gap:2rem}.docs-nav{position:sticky;top:1rem;align-self:start;max-height:calc(100vh - 2rem);overflow-y:auto}}.docs-nav{border:1px solid var(--line);border-radius:8px;background:var(--card);padding:0.75rem 1rem}.docs-nav-title{margin:0 0 0.5rem;font-weight:800}.docs-nav ol{list-style:none;margin:0;padding:0}.docs-nav li a,.doc-toc li a,.plain li a{display:inline-block;padding:0.2rem 0}.docs-nav a[aria-current="page"]{color:var(--fg);font-weight:800;text-decoration:none;border-left:4px solid var(--accent);padding-left:0.5rem;margin-left:-0.75rem}.doc{min-width:0;padding-bottom:2rem}.doc h1{margin-top:0}.doc-body h2{margin-top:2rem;padding-top:0.5rem;border-top:1px solid var(--line)}.doc-body h3{margin-top:1.5rem;font-size:1.2rem}.doc-body h4,.doc-body h5,.doc-body h6{margin:1.25rem 0 0.35rem}.doc-body p,.doc-body li{max-width:46rem;overflow-wrap:anywhere}.anchor{margin-left:0.4rem;font-weight:400;text-decoration:none;color:var(--muted);display:inline-block;min-width:1.5rem;min-height:1.5rem;text-align:center}.doc-toc{border:1px solid var(--line);border-radius:8px;padding:0.5rem 1rem;margin:1rem 0;background:var(--card)}.doc-toc-title{margin:0;font-weight:800}.doc-toc ol{list-style:none;margin:0.25rem 0 0;padding:0}.doc-toc .toc-3{padding-left:1.25rem}.code{margin:1rem 0;border:1px solid var(--line);border-radius:6px;background:var(--card)}.code figcaption{margin:0;padding:0.15rem 0.75rem;border-bottom:1px solid var(--line);color:var(--muted);font:700 0.75rem/1.6 ui-monospace,"SF Mono",Menlo,Consolas,monospace;text-transform:uppercase;letter-spacing:0.06em}.code pre{border:0;border-radius:0 0 6px 6px}.table-scroll{overflow-x:auto;margin:1rem 0}.table-scroll:focus-visible{outline:3px solid var(--focus);outline-offset:2px}table{border-collapse:collapse;width:100%;font-size:0.95rem}th,td{border:1px solid var(--line);padding:0.4rem 0.6rem;text-align:left;vertical-align:top}thead th{background:var(--card)}.doc-body blockquote{margin:1rem 0;padding:0.25rem 1rem;border-left:4px solid var(--line);color:var(--muted)}.doc-source{margin-top:1.5rem;padding-top:0.75rem;border-top:1px dashed var(--line);color:var(--muted);font-size:0.9rem}.pager{display:grid;gap:0.75rem;margin-top:2rem}@media (min-width:40rem){.pager{grid-template-columns:1fr 1fr}.pager .next{text-align:right;grid-column:2}}.pager a{display:block;border:1px solid var(--line);border-radius:8px;padding:0.75rem 1rem;background:var(--card);text-decoration:none;font-weight:700}.pager .muted{display:block;font-weight:400;font-size:0.85rem}section h4{margin:1rem 0 0.35rem}abbr[title]{text-decoration:underline dotted;text-underline-offset:0.2em}
+  </style>
+</head>
+<body>
+  <!-- Generated by Forme. Edit data/*.product, data/pages/*.page or products.css, not this file. -->
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header"><div class="shell">
+    <a class="brand" href="/coding-adventures/">coding-adventures</a>
+    <nav aria-label="Primary navigation"><a href="/coding-adventures/products/">Products</a><a href="/coding-adventures/factory/">How it's built</a><a href="/coding-adventures/about/">About</a><a href="/coding-adventures/blog/index.html">Blog</a><a href="https://github.com/adhithyan15/coding-adventures">Source</a></nav>
+  </div></header>
+  <div class="shell">
+  <div class="docs"><nav class="docs-nav" aria-label="Forme documentation">
+    <p class="docs-nav-title"><a href="/coding-adventures/products/forme/">Forme</a> docs</p>
+    <ol><li><a href="/coding-adventures/products/forme/docs/">Documentation home</a></li><li><a href="/coding-adventures/products/forme/docs/what-forme-is/">What Forme is</a></li><li><a href="/coding-adventures/products/forme/docs/stages-dag-capabilities/" aria-current="page">Stages, the DAG and capabilities</a></li><li><a href="/coding-adventures/products/forme/docs/style-and-interactivity-ir/">Style IR and interactivity IR</a></li><li><a href="/coding-adventures/products/forme/docs/aot-cli-deploy/">AOT, CLI and deploy</a></li><li><a href="/coding-adventures/products/forme/docs/authoring-shell/">The authoring shell</a></li><li><a href="/coding-adventures/products/forme/docs/gates/">Gates: Lighthouse, CSP, no-JS, reproducibility</a></li><li><a href="/coding-adventures/products/forme/docs/built-with-forme/">Built with Forme</a></li></ol>
+  </nav>
+  <main id="main"><article class="doc">
+    <p class="crumb"><a href="/coding-adventures/products/">Products</a> / <a href="/coding-adventures/products/forme/">Forme</a> / <a href="/coding-adventures/products/forme/docs/">Docs</a></p>
+    <h1>Stages, the DAG and capabilities</h1>
+    <p class="lede">The kernel's stage contract and capability model (FM01), the plugin host (FM02) and the orchestrator that runs the DAG (FM03).</p>
+    <nav class="doc-toc" aria-label="On this page"><p class="doc-toc-title">On this page</p><ol><li class="toc-2"><a href="#the-kernel-fm01">The kernel (FM01)</a></li><li class="toc-3"><a href="#the-kernel-fm01-implementation-status">Implementation status</a></li><li class="toc-3"><a href="#the-kernel-fm01-0-preface">0. Preface</a></li><li class="toc-3"><a href="#the-kernel-fm01-5-the-capability-model">5. The Capability Model</a></li><li class="toc-2"><a href="#the-plugin-host-fm02">The plugin host (FM02)</a></li><li class="toc-3"><a href="#the-plugin-host-fm02-implementation-status">Implementation status</a></li><li class="toc-3"><a href="#the-plugin-host-fm02-0-preface">0. Preface</a></li><li class="toc-2"><a href="#the-orchestrator-fm03">The orchestrator (FM03)</a></li><li class="toc-3"><a href="#the-orchestrator-fm03-implementation-status">Implementation status</a></li><li class="toc-3"><a href="#the-orchestrator-fm03-0-preface">0. Preface</a></li><li class="toc-3"><a href="#the-orchestrator-fm03-6-incremental-rebuild">6. Incremental Rebuild</a></li><li class="toc-3"><a href="#the-orchestrator-fm03-8-reproducible-builds">8. Reproducible Builds</a></li></ol></nav>
+    <div class="doc-body">
+<h2 id="the-kernel-fm01">The kernel (FM01) <a class="anchor" href="#the-kernel-fm01" aria-label="Link to this section">#</a></h2><h3 id="the-kernel-fm01-implementation-status">Implementation status <a class="anchor" href="#the-kernel-fm01-implementation-status" aria-label="Link to this section">#</a></h3>
+<div class="table-scroll" role="region" aria-label="Table 1" tabindex="0"><table>
+<thead>
+<tr>
+<th>Surface</th>
+<th>Status</th>
+<th>Evidence / next step</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Types and kind descriptors</td>
+<td>Implemented</td>
+<td><code>forme-types</code> provides the shared value and kind contracts.</td>
+</tr>
+<tr>
+<td>Stage and capability contracts</td>
+<td>Implemented</td>
+<td><code>forme-stage</code> and <code>forme-capability</code> are used by the live pipelines.</td>
+</tr>
+<tr>
+<td>Identity and revision primitives</td>
+<td>Implemented</td>
+<td><code>forme-identity</code> covers logical IDs, UUIDv7 identities, and canonical revisions.</td>
+</tr>
+<tr>
+<td>Manifest validation</td>
+<td>Implemented</td>
+<td><code>forme-manifest</code> validates first-party manifest data; FM02 owns host enforcement.</td>
+</tr>
+<tr>
+<td>Shared diagnostics</td>
+<td>Implemented</td>
+<td><code>forme-errors</code> supplies the common error surface.</td>
+</tr>
+<tr>
+<td>Style/interactivity compatibility shapes</td>
+<td>Retained by design</td>
+<td><code>forme-types</code> remains the dependency-graph leaf with minimal carrier envelopes; the normative FM04/FM05 contracts and validators live in <code>forme-style-ir</code> and <code>forme-interactivity-ir</code>.</td>
+</tr>
+<tr>
+<td>Terminal output shape</td>
+<td>Implemented</td>
+<td><code>TerminalBuffer</code> carries bounded ANSI text, exact usage, canonical provenance, a content/config revision, and explicit non-web degradation records in the live FM-B017 product path.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<hr />
+<h3 id="the-kernel-fm01-0-preface">0. Preface <a class="anchor" href="#the-kernel-fm01-0-preface" aria-label="Link to this section">#</a></h3>
+<p>FM00 sketched a vision: every blog platform, SSG, typesetting system, and
+CMS is the same pipeline welded to a different backend, and Forme
+separates the two. That spec named the shapes but did not pin them down.</p>
+<p>FM01 pins them down.</p>
+<p>After FM01, a TypeScript programmer holding only this document, the
+existing <code>document-ast</code> package, and the coding-adventures build
+conventions can implement the entire kernel. Every subsequent Forme
+package — every parser, every renderer, every emitter, every editor
+plugin — will import from the packages this spec defines.</p>
+<p>The kernel is small on purpose. It is the set of things that must never
+change their contract once plugins exist, because breaking them breaks
+every plugin at once. Everything else lives in layers above.</p>
+<h4 id="the-kernel-fm01-01-relationship-to-fm00">0.1 Relationship to FM00 <a class="anchor" href="#the-kernel-fm01-01-relationship-to-fm00" aria-label="Link to this section">#</a></h4>
+<p>Where FM00 and FM01 disagree, FM01 — the one closer to running code —
+wins, and FM00 is updated. Where FM01 is silent on something FM00
+addresses, FM00 applies.</p>
+<h4 id="the-kernel-fm01-02-what-this-spec-pins-down">0.2 What this spec pins down <a class="anchor" href="#the-kernel-fm01-02-what-this-spec-pins-down" aria-label="Link to this section">#</a></h4>
+<ol>
+<li><strong>The Kind system</strong> — the compile-time and runtime representation of
+the data types that flow between stages.</li>
+<li><strong>The Stage contract</strong> — the typed interface every pipeline package
+implements.</li>
+<li><strong>The StageContext</strong> — the runtime object stages receive, including
+every capability-gated API.</li>
+<li><strong>The Capability model</strong> — the permission vocabulary, declaration
+syntax, and enforcement contract.</li>
+<li><strong>The Plugin manifest</strong> — the schema for <code>plugin.toml</code>, including
+the <code>apiVersion</code> compatibility rules.</li>
+<li><strong>The Identity scheme</strong> — how content gets stable IDs across renames
+and revisions.</li>
+<li><strong>The Error model</strong> — the typed errors the kernel throws and what
+invariants they preserve.</li>
+</ol>
+<h4 id="the-kernel-fm01-03-compatibility-promise">0.3 Compatibility promise <a class="anchor" href="#the-kernel-fm01-03-compatibility-promise" aria-label="Link to this section">#</a></h4>
+<p>The kernel's public types and function signatures are stable within an
+<code>apiVersion</code>. Breaking changes require a new <code>apiVersion</code>. Plugins
+declare the <code>apiVersion</code> they target; the host refuses to load plugins
+targeting an unsupported version.</p>
+<p><code>apiVersion</code> is a single integer that increments only on source-breaking
+changes to the contracts in this document. Non-breaking additions
+(a new optional field, a new kind added to a union in a way that is
+source-compatible because consumers do exhaustiveness checks that
+default gracefully) do not bump <code>apiVersion</code> — they are captured in the
+kernel package's semver minor.</p>
+<p>The initial <code>apiVersion</code> was <code>1</code>. The stable Forme package line targets
+<code>apiVersion</code> <code>2</code>; v2 removes the temporary <code>RenderedPage.source</code> producer
+shape and requires revision-aware provenance on every rendered page.</p>
+<hr />
+<h3 id="the-kernel-fm01-5-the-capability-model">5. The Capability Model <a class="anchor" href="#the-kernel-fm01-5-the-capability-model" aria-label="Link to this section">#</a></h3>
+<h4 id="the-kernel-fm01-51-capability-names">5.1 Capability names <a class="anchor" href="#the-kernel-fm01-51-capability-names" aria-label="Link to this section">#</a></h4>
+<p>A capability is a string. Conventionally structured as
+<code>&lt;realm&gt;:&lt;scope&gt;[:&lt;detail&gt;]</code>:</p>
+<figure class="code"><figcaption>text</figcaption><pre tabindex="0"><code>storage:read
+storage:write
+storage:read-db
+network:*
+network:cloudflare
+network:api.github.com
+env:GITHUB_TOKEN
+env:*
+filesystem:user
+system:shell
+system:time-nondeterministic
+content:extend
+editor:inject-ui
+telemetry:emit
+</code></pre></figure>
+<p>A plugin declares the list of capability strings it exercises. The host
+parses these into a <code>ParsedCapability</code> tree at load time.</p>
+<figure class="code"><figcaption>typescript</figcaption><pre tabindex="0"><code class="language-typescript">export type Capability = string;
+
+export interface ParsedCapability {
+  readonly realm: string;
+  readonly scope: string;
+  readonly detail: string | null;
+  readonly wildcard: boolean; // true if any segment was "*"
+}
+
+export function parseCapability(cap: Capability): ParsedCapability;
+export function matchesCapability(declared: Capability, requested: Capability): boolean;
+</code></pre></figure>
+<h4 id="the-kernel-fm01-52-built-in-capability-realms">5.2 Built-in capability realms <a class="anchor" href="#the-kernel-fm01-52-built-in-capability-realms" aria-label="Link to this section">#</a></h4>
+<div class="table-scroll" role="region" aria-label="Table 2" tabindex="0"><table>
+<thead>
+<tr>
+<th>Realm</th>
+<th>Example scopes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>storage</code></td>
+<td><code>read</code>, <code>write</code>, <code>read-db</code>, <code>watch</code></td>
+</tr>
+<tr>
+<td><code>network</code></td>
+<td><code>*</code>, any host, <code>&lt;scheme&gt;:&lt;host&gt;</code></td>
+</tr>
+<tr>
+<td><code>env</code></td>
+<td><code>*</code>, <code>&lt;VAR_NAME&gt;</code></td>
+</tr>
+<tr>
+<td><code>filesystem</code></td>
+<td><code>user</code>, <code>temp</code></td>
+</tr>
+<tr>
+<td><code>system</code></td>
+<td><code>shell</code> (first-party only), <code>time-nondeterministic</code></td>
+</tr>
+<tr>
+<td><code>content</code></td>
+<td><code>extend</code></td>
+</tr>
+<tr>
+<td><code>editor</code></td>
+<td><code>inject-ui</code>, <code>command</code>, <code>sidebar</code></td>
+</tr>
+<tr>
+<td><code>telemetry</code></td>
+<td><code>emit</code></td>
+</tr>
+<tr>
+<td><code>plugin</code></td>
+<td><code>load</code>, <code>register-kind</code></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Plugins MAY define new realms under the <code>ext:</code> namespace for their own
+extension points, but the host treats them as opaque — they gate only
+calls into APIs the plugin itself provides, not anything kernel-level.</p>
+<h4 id="the-kernel-fm01-53-enforcement">5.3 Enforcement <a class="anchor" href="#the-kernel-fm01-53-enforcement" aria-label="Link to this section">#</a></h4>
+<p>Enforcement happens in three places:</p>
+<ol>
+<li><strong>Static — manifest validation.</strong> Manifests with malformed
+capability strings fail to load.</li>
+<li><strong>Runtime — API gating.</strong> Every API in <code>StageContext</code> that
+corresponds to a capability is wrapped. A call without the
+corresponding declaration receives a no-op API whose methods throw
+<code>CapabilityError</code>. The host constructs the wrappers from the
+declared list; a stage cannot upgrade itself.</li>
+<li><strong>Sandbox — ambient access blocking.</strong> The plugin host runs plugin
+code in a context where <code>globalThis.fetch</code>, <code>require('fs')</code>,
+<code>process.env</code>, <code>Date.now</code>, and <code>child_process</code> are either
+inaccessible or re-routed to the gated versions.</li>
+</ol>
+<p>The third layer is the strongest. Even if a stage implementor forgets
+to go through <code>ctx.network</code>, the sandbox catches the direct call. The
+first two layers are for correctness and ergonomics; the third is
+defense in depth.</p>
+<p><strong>Sandbox implementation note:</strong> exact mechanism varies by runtime.
+In Node (desktop shell and CLI), we use a VM context with a
+custom Module loader and restricted builtins. In the browser (editor
+preview), we use a Worker with <code>postMessage</code>-based APIs. FM02 (plugin
+host) owns the detailed design.</p>
+<h4 id="the-kernel-fm01-54-granting-flow">5.4 Granting flow <a class="anchor" href="#the-kernel-fm01-54-granting-flow" aria-label="Link to this section">#</a></h4>
+<p>Capabilities are granted at plugin <strong>install time</strong>, not every run.
+The install UI shows the list, explains each, and asks for explicit
+approval:</p>
+<figure class="code"><figcaption>text</figcaption><pre tabindex="0"><code>@forme/publish-mailgun asks for:
+  ✓ network:api.mailgun.com   — send newsletter emails
+  ✓ env:MAILGUN_API_KEY       — authenticate with Mailgun
+
+  [ Install ]   [ Cancel ]
+</code></pre></figure>
+<p>Revoking a capability later uninstalls or disables the plugin. There
+is no &quot;this plugin has it installed but is denied network access right
+now&quot; state — either the plugin is fully trusted to its declared scope,
+or it is uninstalled.</p>
+<p>Sensitive capabilities (<code>network:*</code>, <code>env:*</code>, <code>filesystem:user</code>,
+<code>system:shell</code>) always surface a stark warning in the install UI.</p>
+<h4 id="the-kernel-fm01-55-first-party-capabilities">5.5 First-party capabilities <a class="anchor" href="#the-kernel-fm01-55-first-party-capabilities" aria-label="Link to this section">#</a></h4>
+<p>First-party stages ship with the kernel and are given access to all
+capabilities their manifest declares automatically (no install-time
+prompt). This is the only difference between first-party and
+third-party — the permission gate itself is identical.</p>
+<p>The list of first-party package names is declared in the host's
+configuration. A package publishing itself as <code>@forme/…</code> is a
+convention signalling first-party but is not enforced at that layer;
+the host's declared list is the source of truth.</p>
+<hr />
+<p class="doc-source">Rendered from <code>code/specs/FM01-forme-kernel.md</code> (selected sections). <a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/FM01-forme-kernel.md">Read the full file on GitHub</a>.</p>
+<h2 id="the-plugin-host-fm02">The plugin host (FM02) <a class="anchor" href="#the-plugin-host-fm02" aria-label="Link to this section">#</a></h2><h3 id="the-plugin-host-fm02-implementation-status">Implementation status <a class="anchor" href="#the-plugin-host-fm02-implementation-status" aria-label="Link to this section">#</a></h3>
+<div class="table-scroll" role="region" aria-label="Table 1" tabindex="0"><table>
+<thead>
+<tr>
+<th>Surface</th>
+<th>Status</th>
+<th>Evidence / next step</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Manifest parser</td>
+<td>Implemented</td>
+<td><code>forme-manifest</code> validates the current first-party manifest shape.</td>
+</tr>
+<tr>
+<td>Plugin discovery and handshake</td>
+<td>Implemented</td>
+<td>FM-B014 ships deterministic discovery, manifest-authored proxies, negotiation, and typed streaming.</td>
+</tr>
+<tr>
+<td>Capability mediation and crash isolation</td>
+<td>Implemented</td>
+<td>FM-B014 proves denial, cancellation escalation, malformed-wire isolation, process failure, and cleanup boundaries.</td>
+</tr>
+<tr>
+<td>Trust and grant persistence</td>
+<td>Implemented</td>
+<td>FM-B048 provides bounded exact codecs, manifest-bound stale-grant denial, safe reads, and atomic restrictive writes.</td>
+</tr>
+<tr>
+<td>Atomic plugin installation</td>
+<td>Implemented</td>
+<td>FM-B049 consumes registry-independent immutable snapshots and publishes one complete host-owned plugin directory.</td>
+</tr>
+<tr>
+<td>TypeScript runner</td>
+<td>Implemented</td>
+<td>FM-B050 supplies the bounded reference SDK and host-launched end-to-end fixture.</td>
+</tr>
+<tr>
+<td>Shared runner conformance</td>
+<td>Implemented</td>
+<td>FM-B053 provides canonical vectors and a language-neutral subprocess driver, with the TypeScript runner passing the extracted suite.</td>
+</tr>
+<tr>
+<td>Python runner</td>
+<td>Implemented</td>
+<td>FM-B054 provides the first non-TypeScript SDK and passes the complete shared corpus without fixture changes.</td>
+</tr>
+<tr>
+<td>Rust runner</td>
+<td>Implemented</td>
+<td>FM-B055 provides typed stage/context APIs, bounded protocol concurrency and streams, and passes the complete shared corpus without fixture changes.</td>
+</tr>
+<tr>
+<td>OS sandbox profiles</td>
+<td>Implemented</td>
+<td>FM-B052 ships exact-snapshot Linux, macOS, and Windows launchers with platform CI.</td>
+</tr>
+<tr>
+<td>Install/trust CLI</td>
+<td>Implemented</td>
+<td>FM-B056 composes the completed installer and authority stores into FM07.</td>
+</tr>
+<tr>
+<td>Product runtime composition</td>
+<td>Implemented</td>
+<td>FM-B057 composes manifest-bound grants, language runners, and native platform sandboxes into FM07.</td>
+</tr>
+<tr>
+<td>Live storage-watch mediation</td>
+<td>Implemented</td>
+<td>FM-B058 bridges authorized watches through bounded cancellable host-to-plugin streams in every runner and the contained product adapter.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<hr />
+<h3 id="the-plugin-host-fm02-0-preface">0. Preface <a class="anchor" href="#the-plugin-host-fm02-0-preface" aria-label="Link to this section">#</a></h3>
+<p>FM01 specified the contract every stage implements. FM03 specified
+the runtime that wires stages into a pipeline. Both presumed that
+stages were available as plain TypeScript values — loaded via direct
+import, trusted by virtue of being in the dependency tree the user
+pinned in their config.</p>
+<p>FM02 is what changes when stages come from <strong>someone else</strong> — a
+plugin published to npm by a developer the user has never met. The
+plugin's bytes arrived on the user's machine because the user typed
+its name into a config file. The user has not audited the source,
+will not audit the source, and should not have to audit the source.
+That is the entire problem this document solves.</p>
+<p>The mental model: <strong>a plugin is a piece of untrusted code that may
+do anything its author wants, including malicious things</strong>, and the
+host's job is to give it just enough access to do its declared job
+and nothing else. The boundary is enforced by the operating system,
+not by the language. A Node <code>vm.Context</code> is not a security boundary.
+A Worker thread is not a security boundary. Only a separate process
+with restricted syscalls is a security boundary, and that is what
+FM02 specifies.</p>
+<h4 id="the-plugin-host-fm02-01-relationship-to-other-fm-specs">0.1 Relationship to other FM specs <a class="anchor" href="#the-plugin-host-fm02-01-relationship-to-other-fm-specs" aria-label="Link to this section">#</a></h4>
+<ul>
+<li><strong>FM00</strong> sets the vision — pluggable authoring surface, third-party
+plugins, themes-as-plugins, capability-gated APIs.</li>
+<li><strong>FM01</strong> defines <code>Stage&lt;In, Out&gt;</code>, <code>StageContext</code>, <code>Capability</code>,
+<code>LogicalId</code>, <code>RevisionId</code>, the error model, and the manifest
+schema <em>outline</em>. FM02 fills in the manifest schema concretely
+and specifies how the runtime APIs FM01 names get realised across
+a process boundary.</li>
+<li><strong>FM03</strong> consumes a <code>PluginHost</code> interface to load stages
+(<code>loadStage</code>), check capabilities (<code>validateCapability</code>), and
+build per-stage contexts (<code>buildContext</code>). FM02 supplies the
+third-party implementation of that interface — the
+<code>SubprocessPluginHost</code> — alongside the existing first-party
+<code>DefaultDirectImportHost</code>.</li>
+<li><strong>FM04, FM05, FM06, FM07</strong> consume plugin-host services
+transparently. None of them need to know whether a stage is
+in-process or sandboxed.</li>
+</ul>
+<h4 id="the-plugin-host-fm02-02-what-this-spec-pins-down">0.2 What this spec pins down <a class="anchor" href="#the-plugin-host-fm02-02-what-this-spec-pins-down" aria-label="Link to this section">#</a></h4>
+<ol>
+<li><strong>The threat model.</strong> What we protect against, what we
+explicitly don't, and where the trust boundary sits.</li>
+<li><strong>The plugin manifest (<code>plugin.toml</code>).</strong> Concrete schema, JSON
+Schema validator, signature scheme stub.</li>
+<li><strong>Discovery and loading.</strong> Where plugins live on disk; how
+<code>StageRef</code>s resolve.</li>
+<li><strong>The sandbox architecture.</strong> One subprocess per plugin
+instance, plus OS-level sandboxing on top.</li>
+<li><strong>The wire protocol.</strong> JSON-RPC 2.0 with Content-Length framing
+(LSP-style) over stdio. Every host-mediated API has a documented
+method, every error has a code, every notification has a shape.</li>
+<li><strong>Capability mediation.</strong> Every capability-gated API in
+<code>StageContext</code> becomes a host-mediated RPC. The plugin's
+subprocess never makes a syscall outside of stdio.</li>
+<li><strong>Per-OS sandboxing.</strong> seccomp-bpf + namespaces on Linux;
+<code>sandbox-exec</code> profiles on macOS; Job Objects + AppContainer on
+Windows. The OS layer is defence in depth — the wire protocol is
+the primary boundary.</li>
+<li><strong>Lifecycle.</strong> Spawn, handshake, init, run, dispose, kill.</li>
+<li><strong>Streaming.</strong> How <code>Stream&lt;K&gt;</code> and <code>AsyncIterable&lt;K&gt;</code> cross the
+process boundary with backpressure.</li>
+<li><strong>Resource limits.</strong> Memory, CPU, wall-clock, file-descriptor
+caps; both rlimit-style and orchestrator-side enforcement.</li>
+<li><strong>Plugin SDKs.</strong> The per-language libraries that hide the wire
+protocol behind a clean <code>defineStage</code>-shaped API. Reference
+TypeScript SDK; sketch for Python and Rust.</li>
+<li><strong>Package layout.</strong> Eight TypeScript packages plus the Python and Rust
+runner SDKs; their dependencies; their
+BUILD ordering.</li>
+<li><strong>Testing contract.</strong> The fault-injection matrix every
+implementation must pass.</li>
+</ol>
+<h4 id="the-plugin-host-fm02-03-compatibility-promise">0.3 Compatibility promise <a class="anchor" href="#the-plugin-host-fm02-03-compatibility-promise" aria-label="Link to this section">#</a></h4>
+<p>The wire protocol is versioned by an <code>apiVersion</code> integer that
+matches FM01's <code>KERNEL_API_VERSION</code>. A plugin built against
+<code>apiVersion: 2</code> runs against any host that supports <code>apiVersion: 2</code>.
+Breaking changes bump the version; the host loads only plugins
+whose declared <code>apiVersion</code> falls inside its supported set.</p>
+<p><code>plugin.toml</code> is versioned by a separate <code>manifestVersion</code> field
+(initial value <code>1</code>), so the manifest schema can evolve independently
+of the wire protocol when changes are confined to discovery/loading.</p>
+<hr />
+<p class="doc-source">Rendered from <code>code/specs/FM02-forme-plugin-host.md</code> (selected sections). <a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/FM02-forme-plugin-host.md">Read the full file on GitHub</a>.</p>
+<h2 id="the-orchestrator-fm03">The orchestrator (FM03) <a class="anchor" href="#the-orchestrator-fm03" aria-label="Link to this section">#</a></h2><h3 id="the-orchestrator-fm03-implementation-status">Implementation status <a class="anchor" href="#the-orchestrator-fm03-implementation-status" aria-label="Link to this section">#</a></h3>
+<div class="table-scroll" role="region" aria-label="Table 1" tabindex="0"><table>
+<thead>
+<tr>
+<th>Surface</th>
+<th>Status</th>
+<th>Evidence / next step</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Config validation and typed DAG</td>
+<td>Implemented</td>
+<td><code>forme-pipeline-config</code> and <code>forme-orchestrator</code> power both live sites.</td>
+</tr>
+<tr>
+<td>Declarative TOML configuration</td>
+<td>Implemented</td>
+<td>Bounded parsing, TS-form parity, FM02 resolution, and CLI product acceptance are covered by FM-B073.</td>
+</tr>
+<tr>
+<td>Deterministic fan-in/fan-out</td>
+<td>Implemented</td>
+<td>Named ports, bounded multicast, and stable ordering are tested.</td>
+</tr>
+<tr>
+<td>Persistent cache and affected set</td>
+<td>Implemented</td>
+<td>External source ledgers and topology checkpoints work across CLI processes.</td>
+</tr>
+<tr>
+<td>Concurrent scheduling and cancellation</td>
+<td>Implemented</td>
+<td>One FIFO permit pool bounds ready stages, items, and iterator pulls.</td>
+</tr>
+<tr>
+<td>Reproducible reports</td>
+<td>Implemented</td>
+<td>Clean and warm live builds compare canonical reports and artifact hashes.</td>
+</tr>
+<tr>
+<td>Third-party stage loading</td>
+<td>Implemented</td>
+<td>Optional FM02 <code>PluginStageLoader</code> resolution is covered end to end.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<hr />
+<h3 id="the-orchestrator-fm03-0-preface">0. Preface <a class="anchor" href="#the-orchestrator-fm03-0-preface" aria-label="Link to this section">#</a></h3>
+<p>FM01 specified the kernel — the types every stage speaks, the
+contracts every stage implements, the capability model every API
+respects. FM03 specifies the runtime that takes a configuration of
+those stages and <em>runs</em> them: builds the DAG, walks it in the right
+order, threads each stage's <code>StageContext</code>, propagates errors, caches
+results, and (optionally) re-runs only the slice affected by a change.</p>
+<p>The orchestrator is the engine. The kernel is the type system. A
+pipeline is the program written in that type system; the orchestrator
+is its interpreter.</p>
+<h4 id="the-orchestrator-fm03-01-relationship-to-other-fm-specs">0.1 Relationship to other FM specs <a class="anchor" href="#the-orchestrator-fm03-01-relationship-to-other-fm-specs" aria-label="Link to this section">#</a></h4>
+<ul>
+<li><strong>FM00</strong> sets the vision and the named-product configurations the
+orchestrator must support.</li>
+<li><strong>FM01</strong> defines <code>Stage&lt;In, Out&gt;</code>, <code>StageContext</code>, <code>KindDescriptor</code>,
+the capability model, identity, errors. FM03 consumes all of these
+and adds nothing to their contracts.</li>
+<li><strong>FM02</strong> (next, but separable) handles plugin loading and
+sandboxing. FM03 accepts stages as plain values; whether they came
+from a sandboxed plugin or a direct import is FM02's concern.</li>
+<li><strong>FM04 / FM05 / FM06</strong> consume orchestrator services (Style IR,
+Interactivity IR, AOT compiler) but do not influence the
+orchestrator's contract.</li>
+</ul>
+<h4 id="the-orchestrator-fm03-02-what-this-spec-pins-down">0.2 What this spec pins down <a class="anchor" href="#the-orchestrator-fm03-02-what-this-spec-pins-down" aria-label="Link to this section">#</a></h4>
+<ol>
+<li><strong>Pipeline configuration</strong> — the shape of a <code>PipelineConfig</code>,
+the canonical TypeScript form, the declarative TOML form, and the
+compatibility rules between them.</li>
+<li><strong>Orchestrator lifecycle</strong> — five phases (resolve → typecheck → init
+→ execute → dispose) with documented invariants at each boundary.</li>
+<li><strong>DAG construction</strong> — how a flat list of stage instantiations
+becomes a typed directed acyclic graph the executor can walk.</li>
+<li><strong>Execution model</strong> — topological scheduling, streaming, parallelism,
+backpressure, resource limits.</li>
+<li><strong>Cache</strong> — content-addressed key derivation, pluggable backends,
+invalidation, scope.</li>
+<li><strong>Incremental rebuild</strong> — revision-based dependency tracking and
+partial DAG re-execution.</li>
+<li><strong>Watch mode</strong> — source watching, debouncing, integration with the
+live preview server.</li>
+<li><strong>Reproducible builds</strong> — the determinism guarantees and the modes
+that enable them.</li>
+<li><strong>Error handling</strong> — recoverable vs fatal, batched diagnostics,
+continue-on-error semantics.</li>
+<li><strong>Cancellation</strong> — token plumbing, cleanup, partial-output handling.</li>
+<li><strong>Observability</strong> — structured logs, per-stage metrics, OpenTelemetry
+trace export.</li>
+</ol>
+<h4 id="the-orchestrator-fm03-03-compatibility-promise">0.3 Compatibility promise <a class="anchor" href="#the-orchestrator-fm03-03-compatibility-promise" aria-label="Link to this section">#</a></h4>
+<p>The orchestrator's public API (the configuration type, the <code>run</code>
+function, the result types) is stable within <code>KERNEL_API_VERSION</code> from
+FM01. Breaking changes require a kernel API bump. Internals (the cache
+format, the trace shape) follow semver but do not require a kernel
+API bump unless they break a stage's externally observable contract.</p>
+<hr />
+<h3 id="the-orchestrator-fm03-6-incremental-rebuild">6. Incremental Rebuild <a class="anchor" href="#the-orchestrator-fm03-6-incremental-rebuild" aria-label="Link to this section">#</a></h3>
+<h4 id="the-orchestrator-fm03-61-the-mental-model">6.1 The mental model <a class="anchor" href="#the-orchestrator-fm03-61-the-mental-model" aria-label="Link to this section">#</a></h4>
+<p>A pipeline run produces a per-instance map:</p>
+<figure class="code"><figcaption>text</figcaption><pre tabindex="0"><code>instance_id → { input_revisions, output_revisions }
+</code></pre></figure>
+<p>Stored alongside the cache, this lets the next run determine which
+instances need re-execution: any instance whose input revisions
+changed, plus everything downstream of those.</p>
+<h4 id="the-orchestrator-fm03-62-change-detection">6.2 Change detection <a class="anchor" href="#the-orchestrator-fm03-62-change-detection" aria-label="Link to this section">#</a></h4>
+<p>On each run:</p>
+<ol>
+<li><strong>Sources</strong> publish an external-state revision. An unchanged source may
+restore a validated whole-instance checkpoint; a source without that
+observation contract reruns.</li>
+<li>For every other instance, compare its current input revisions
+against the stored set.</li>
+<li>If any input revision differs → re-execute.</li>
+<li>If every input revision matches → reuse a validated cached output. For a
+capability-bearing stage, reuse is allowed only when it implements
+<code>Stage.replay</code>; the scheduler calls the hook before marking the instance
+skipped.</li>
+</ol>
+<h4 id="the-orchestrator-fm03-63-partial-dag-re-execution">6.3 Partial DAG re-execution <a class="anchor" href="#the-orchestrator-fm03-63-partial-dag-re-execution" aria-label="Link to this section">#</a></h4>
+<p>The orchestrator computes the <strong>affected set</strong>: instances whose
+inputs changed plus the transitive downstream closure. Only these run.
+Untouched downstream instances pull their cached outputs, which
+preserves byte-stability of the build artifact between runs that
+modify only a subset.</p>
+<p>Effectful stages are a deliberate boundary. A capability-free instance can be
+restored directly. A capability-bearing instance can be restored only when it
+opts into <code>Stage.replay</code> and its materialized output completely describes its
+effects. Replay receives the normal capability-gated <code>StageContext</code>. If the
+checkpoint is absent, corrupt, has the wrong output revision, cannot be
+decoded, or the replay hook rejects it, the scheduler fails open by executing
+<code>run</code> normally and refreshing the checkpoint after success. A replay failure
+is logged as a warning rather than reported as a failed pipeline attempt.</p>
+<p>This is the same algorithm used by the existing
+<code>code/programs/go/build-tool/</code> package's affected-package detection,
+adapted to per-instance granularity.</p>
+<h4 id="the-orchestrator-fm03-64-first-run-behaviour">6.4 First-run behaviour <a class="anchor" href="#the-orchestrator-fm03-64-first-run-behaviour" aria-label="Link to this section">#</a></h4>
+<p>First run with an empty cache: every instance executes; the cache is
+populated. Subsequent runs use the cache opportunistically.</p>
+<h4 id="the-orchestrator-fm03-65-invalidation-through-revisions">6.5 Invalidation through revisions <a class="anchor" href="#the-orchestrator-fm03-65-invalidation-through-revisions" aria-label="Link to this section">#</a></h4>
+<p>Because revisions are content-addressed (FM01 §7.3), incremental
+rebuild is naturally rename-safe and reproducible. A file moved from
+<code>a.md</code> to <code>b.md</code> with no content change has the same <code>RevisionId</code> →
+its downstream stages don't re-run.</p>
+<p>A file edited but renamed back to the original location has a new
+<code>RevisionId</code> → downstream re-runs.</p>
+<p>This is one of the subtle wins of the identity scheme: rename
+churn (which is common in active editing) does not blow up build times.</p>
+<hr />
+<h3 id="the-orchestrator-fm03-8-reproducible-builds">8. Reproducible Builds <a class="anchor" href="#the-orchestrator-fm03-8-reproducible-builds" aria-label="Link to this section">#</a></h3>
+<p>A reproducible build means: given identical inputs, the build
+produces byte-identical outputs.</p>
+<p>Enable with <code>settings.reproducibleBuild = true</code>. Effects:</p>
+<ol>
+<li><strong>Time freezes.</strong> <code>ctx.time.nowMs()</code> and <code>nowIso()</code> return a fixed
+timestamp for the entire run. The fixed value is the input
+pipeline's max input mtime, falling back to <code>0</code> if no inputs have
+timestamps.</li>
+<li><strong>Iteration order is sorted.</strong> Sources iterate paths in
+lexicographic order, not filesystem order.</li>
+<li><strong>Hashes use deterministic encoders.</strong> Already true for all kernel
+serialisers; reproducible mode just verifies it.</li>
+<li><strong>Random seeds are deterministic.</strong> Stages that need randomness
+(e.g. for jitter) read from <code>ctx.random.deterministic(name)</code> which
+seeds from the cache key. This is an addition to <code>StageContext</code>
+that this spec adds; the rationale is in §16.</li>
+<li><strong>Telemetry is suppressed.</strong> No timestamps in output artifacts,
+no per-run identifiers. Telemetry events still fire internally but
+are not embedded in artifacts.</li>
+</ol>
+<p>A test suite for reproducibility runs every reference pipeline twice
+in reproducible mode and diffs every artifact byte-for-byte. CI fails
+on any drift.</p>
+<hr />
+<p class="doc-source">Rendered from <code>code/specs/FM03-forme-orchestrator.md</code> (selected sections). <a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/FM03-forme-orchestrator.md">Read the full file on GitHub</a>.</p>
+    </div>
+    <nav class="pager" aria-label="Previous and next pages"><a class="prev" rel="prev" href="/coding-adventures/products/forme/docs/what-forme-is/"><span class="muted">Previous</span> What Forme is</a><a class="next" rel="next" href="/coding-adventures/products/forme/docs/style-and-interactivity-ir/"><span class="muted">Next</span> Style IR and interactivity IR</a></nav>
+  </article></main></div>
+  </div>
+  <footer class="site-footer"><div class="shell"><p>Built with <a href="/coding-adventures/blog/2026-05-12-why-forme.html">Forme</a>, the repository's own static-site pipeline. <a href="/coding-adventures/products/build-report/">Build report</a>. <a href="/coding-adventures/products/wayback/">Wayback machine</a>. <a href="/coding-adventures/factory/">How it's built</a>. <a href="/coding-adventures/about/">About</a>.</p></div></footer>
+</body>
+</html>

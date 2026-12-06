@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="The two intermediate representations that keep styling and behaviour out of content: FM04 and FM05.">
+  <link rel="canonical" href="https://adhithyan15.github.io/coding-adventures/products/forme/docs/style-and-interactivity-ir/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Style IR and interactivity IR · Forme docs · Coding Adventures products">
+  <meta property="og:description" content="The two intermediate representations that keep styling and behaviour out of content: FM04 and FM05.">
+  <meta property="og:url" content="https://adhithyan15.github.io/coding-adventures/products/forme/docs/style-and-interactivity-ir/">
+  <meta name="generator" content="Forme">
+  <title>Style IR and interactivity IR · Forme docs · Coding Adventures products</title>
+  <style>
+:root{--bg:#fbfaf6;--fg:#15231f;--muted:#3f4f49;--card:#ffffff;--line:#c9d1cc;--accent:#a82c10;--link:#0b5a8f;--focus:#0b5a8f;--live:#0b5a2b;--ready:#0b5a8f;--proto:#7a4a00;--research:#5a2a8a;--spec:#4a4a4a}@media (prefers-color-scheme:dark){:root{--bg:#101816;--fg:#eef3f0;--muted:#b8c6bf;--card:#18221f;--line:#34443e;--accent:#ff9b80;--link:#8cc8f5;--focus:#8cc8f5;--live:#7fdc9f;--ready:#8cc8f5;--proto:#f0c070;--research:#d2aef5;--spec:#c8c8c8}}*{box-sizing:border-box}html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}body{margin:0;background:var(--bg);color:var(--fg);font:1rem/1.6 ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}.shell{max-width:62rem;margin:0 auto;padding:0 1rem}a{color:var(--link);text-underline-offset:0.15em}a:focus-visible,pre:focus-visible{outline:3px solid var(--focus);outline-offset:2px;border-radius:2px}.skip-link{position:absolute;left:-999px;top:0;background:var(--card);color:var(--fg);padding:0.5rem 1rem;z-index:10}.skip-link:focus{left:0.5rem;top:0.5rem}.site-header{border-bottom:1px solid var(--line)}.site-header .shell{display:flex;flex-wrap:wrap;gap:0.5rem 1.5rem;align-items:center;justify-content:space-between;padding-top:0.75rem;padding-bottom:0.75rem}.brand{font-weight:800;color:var(--fg);text-decoration:none}nav a{margin-right:1rem}h1{font:800 clamp(2rem,7vw,3.25rem)/1.1 Georgia,"Iowan Old Style",serif;margin:0.25rem 0 0.75rem;overflow-wrap:anywhere}h2{font-size:1.5rem;line-height:1.25;margin:0 0 0.75rem}h3{font-size:1.125rem;margin:0 0 0.35rem}section{padding:1.5rem 0;border-top:1px solid var(--line)}.crumb,.asof,.recorded,.empty{color:var(--muted)}.lede{font-size:1.2rem;max-width:46rem;color:var(--muted)}pre{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:0.75rem;overflow-x:auto;margin:0}code{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:0.9em;overflow-wrap:anywhere}pre code{overflow-wrap:normal}figcaption{margin-top:0.5rem}.site-footer{border-top:1px solid var(--line);margin-top:2rem;padding:1.5rem 0;color:var(--muted)}.muted{color:var(--muted)}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:0.35rem 0.6rem;border-bottom:1px solid var(--line);vertical-align:top}td code{overflow-wrap:anywhere;word-break:break-all}section p,section li{max-width:50rem}caption{text-align:left;color:var(--muted);padding-bottom:0.5rem}th[scope="row"]{font-weight:600}.docs{display:grid;grid-template-columns:minmax(0,1fr);gap:1rem;padding-top:1rem}@media (min-width:56rem){.docs{grid-template-columns:15rem minmax(0,1fr);gap:2rem}.docs-nav{position:sticky;top:1rem;align-self:start;max-height:calc(100vh - 2rem);overflow-y:auto}}.docs-nav{border:1px solid var(--line);border-radius:8px;background:var(--card);padding:0.75rem 1rem}.docs-nav-title{margin:0 0 0.5rem;font-weight:800}.docs-nav ol{list-style:none;margin:0;padding:0}.docs-nav li a,.doc-toc li a,.plain li a{display:inline-block;padding:0.2rem 0}.docs-nav a[aria-current="page"]{color:var(--fg);font-weight:800;text-decoration:none;border-left:4px solid var(--accent);padding-left:0.5rem;margin-left:-0.75rem}.doc{min-width:0;padding-bottom:2rem}.doc h1{margin-top:0}.doc-body h2{margin-top:2rem;padding-top:0.5rem;border-top:1px solid var(--line)}.doc-body h3{margin-top:1.5rem;font-size:1.2rem}.doc-body h4,.doc-body h5,.doc-body h6{margin:1.25rem 0 0.35rem}.doc-body p,.doc-body li{max-width:46rem;overflow-wrap:anywhere}.anchor{margin-left:0.4rem;font-weight:400;text-decoration:none;color:var(--muted);display:inline-block;min-width:1.5rem;min-height:1.5rem;text-align:center}.doc-toc{border:1px solid var(--line);border-radius:8px;padding:0.5rem 1rem;margin:1rem 0;background:var(--card)}.doc-toc-title{margin:0;font-weight:800}.doc-toc ol{list-style:none;margin:0.25rem 0 0;padding:0}.doc-toc .toc-3{padding-left:1.25rem}.code{margin:1rem 0;border:1px solid var(--line);border-radius:6px;background:var(--card)}.code figcaption{margin:0;padding:0.15rem 0.75rem;border-bottom:1px solid var(--line);color:var(--muted);font:700 0.75rem/1.6 ui-monospace,"SF Mono",Menlo,Consolas,monospace;text-transform:uppercase;letter-spacing:0.06em}.code pre{border:0;border-radius:0 0 6px 6px}.table-scroll{overflow-x:auto;margin:1rem 0}.table-scroll:focus-visible{outline:3px solid var(--focus);outline-offset:2px}table{border-collapse:collapse;width:100%;font-size:0.95rem}th,td{border:1px solid var(--line);padding:0.4rem 0.6rem;text-align:left;vertical-align:top}thead th{background:var(--card)}.doc-body blockquote{margin:1rem 0;padding:0.25rem 1rem;border-left:4px solid var(--line);color:var(--muted)}.doc-source{margin-top:1.5rem;padding-top:0.75rem;border-top:1px dashed var(--line);color:var(--muted);font-size:0.9rem}.pager{display:grid;gap:0.75rem;margin-top:2rem}@media (min-width:40rem){.pager{grid-template-columns:1fr 1fr}.pager .next{text-align:right;grid-column:2}}.pager a{display:block;border:1px solid var(--line);border-radius:8px;padding:0.75rem 1rem;background:var(--card);text-decoration:none;font-weight:700}.pager .muted{display:block;font-weight:400;font-size:0.85rem}section h4{margin:1rem 0 0.35rem}abbr[title]{text-decoration:underline dotted;text-underline-offset:0.2em}
+  </style>
+</head>
+<body>
+  <!-- Generated by Forme. Edit data/*.product, data/pages/*.page or products.css, not this file. -->
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header"><div class="shell">
+    <a class="brand" href="/coding-adventures/">coding-adventures</a>
+    <nav aria-label="Primary navigation"><a href="/coding-adventures/products/">Products</a><a href="/coding-adventures/factory/">How it's built</a><a href="/coding-adventures/about/">About</a><a href="/coding-adventures/blog/index.html">Blog</a><a href="https://github.com/adhithyan15/coding-adventures">Source</a></nav>
+  </div></header>
+  <div class="shell">
+  <div class="docs"><nav class="docs-nav" aria-label="Forme documentation">
+    <p class="docs-nav-title"><a href="/coding-adventures/products/forme/">Forme</a> docs</p>
+    <ol><li><a href="/coding-adventures/products/forme/docs/">Documentation home</a></li><li><a href="/coding-adventures/products/forme/docs/what-forme-is/">What Forme is</a></li><li><a href="/coding-adventures/products/forme/docs/stages-dag-capabilities/">Stages, the DAG and capabilities</a></li><li><a href="/coding-adventures/products/forme/docs/style-and-interactivity-ir/" aria-current="page">Style IR and interactivity IR</a></li><li><a href="/coding-adventures/products/forme/docs/aot-cli-deploy/">AOT, CLI and deploy</a></li><li><a href="/coding-adventures/products/forme/docs/authoring-shell/">The authoring shell</a></li><li><a href="/coding-adventures/products/forme/docs/gates/">Gates: Lighthouse, CSP, no-JS, reproducibility</a></li><li><a href="/coding-adventures/products/forme/docs/built-with-forme/">Built with Forme</a></li></ol>
+  </nav>
+  <main id="main"><article class="doc">
+    <p class="crumb"><a href="/coding-adventures/products/">Products</a> / <a href="/coding-adventures/products/forme/">Forme</a> / <a href="/coding-adventures/products/forme/docs/">Docs</a></p>
+    <h1>Style IR and interactivity IR</h1>
+    <p class="lede">The two intermediate representations that keep styling and behaviour out of content: FM04 and FM05.</p>
+    <nav class="doc-toc" aria-label="On this page"><p class="doc-toc-title">On this page</p><ol><li class="toc-2"><a href="#style-ir-fm04">Style IR (FM04)</a></li><li class="toc-3"><a href="#style-ir-fm04-implementation-status">Implementation status</a></li><li class="toc-3"><a href="#style-ir-fm04-0-preface">0. Preface</a></li><li class="toc-3"><a href="#style-ir-fm04-10-per-page-collection-usedstyle">10. Per-Page Collection (usedStyle)</a></li><li class="toc-2"><a href="#interactivity-ir-fm05">Interactivity IR (FM05)</a></li><li class="toc-3"><a href="#interactivity-ir-fm05-implementation-status">Implementation status</a></li><li class="toc-3"><a href="#interactivity-ir-fm05-1-purpose-and-authority">1. Purpose and authority</a></li><li class="toc-3"><a href="#interactivity-ir-fm05-2-design-constraints">2. Design constraints</a></li><li class="toc-3"><a href="#interactivity-ir-fm05-9-islands-and-progressive-enhancement">9. Islands and progressive enhancement</a></li></ol></nav>
+    <div class="doc-body">
+<h2 id="style-ir-fm04">Style IR (FM04) <a class="anchor" href="#style-ir-fm04" aria-label="Link to this section">#</a></h2><h3 id="style-ir-fm04-implementation-status">Implementation status <a class="anchor" href="#style-ir-fm04-implementation-status" aria-label="Link to this section">#</a></h3>
+<div class="table-scroll" role="region" aria-label="Table 1" tabindex="0"><table>
+<thead>
+<tr>
+<th>Surface</th>
+<th>Status</th>
+<th>Evidence / next step</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Style IR and validator</td>
+<td>Implemented</td>
+<td><code>forme-style-ir</code> defines and validates the shipped schema.</td>
+</tr>
+<tr>
+<td>Themes and orchestration</td>
+<td>Implemented</td>
+<td><code>forme-style-theme</code>, <code>forme-theme-classless</code>, and <code>forme-style-orchestrator</code>.</td>
+</tr>
+<tr>
+<td>CSS, LaTeX, and terminal translation</td>
+<td>Implemented</td>
+<td>Backend translators have focused package coverage.</td>
+</tr>
+<tr>
+<td>Per-page CSS slicing</td>
+<td>Implemented</td>
+<td><a href="/coding-adventures/products/forme/docs/aot-cli-deploy/">FM06</a> is exercised by both live sites.</td>
+</tr>
+<tr>
+<td>Live theme persistence/editor UX</td>
+<td>Implemented</td>
+<td>FM09 and completed FM-B062–FM-B068 persist the reviewed theme identity and expose it through the editor and desktop shell.</td>
+</tr>
+<tr>
+<td>Cross-backend product proof</td>
+<td>Implemented</td>
+<td>FM-B017 wires the blog's resolved theme through HTML and terminal renderers, preserving exact ANSI rule usage and explicit skipped-property records.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<hr />
+<h3 id="style-ir-fm04-0-preface">0. Preface <a class="anchor" href="#style-ir-fm04-0-preface" aria-label="Link to this section">#</a></h3>
+<p>FM00 §3 names three parallel intermediate representations: Content,
+Style, Interactivity. FM01 §2.3.5 declared a stub <code>StyleDocument</code>
+type — three fields (<code>tokens</code>, <code>rules</code>, <code>theme</code>) shaped just well
+enough to let <code>Document</code> references compile without committing to a
+shape. FM04 is the real shape.</p>
+<p>The mental model: <strong>a stylesheet is data, not code</strong>. The same way
+<code>document-ast</code> represents the <em>semantic</em> shape of content without
+committing to HTML, the Style IR represents the <em>semantic</em> shape of
+style without committing to CSS. Stages produce style values;
+backends translate them. A single Style IR document can produce
+CSS for the web, LaTeX style commands for print, PDF style
+dictionaries, terminal ANSI codes, or nothing at all for a backend
+that doesn't care.</p>
+<p>What this enables:</p>
+<ol>
+<li><strong>Per-page CSS slicing.</strong> Each rendered page records which style
+rules it actually used; the AOT compiler emits per-page CSS that
+contains only those rules. Pages with no interactivity ship zero
+bytes of JS <em>and</em> tiny bytes of CSS.</li>
+<li><strong>Backend swap.</strong> Re-rendering the same content with a print
+backend doesn't need a new stylesheet — it needs a different
+translator. The Style IR is what survives the swap.</li>
+<li><strong>Theme overlay.</strong> A document can declare a base style plus a
+named theme override, and the consumer composes them. Themes are
+just more style IR values, not a separate concept.</li>
+<li><strong>Plugin extension.</strong> Plugins contribute new selectors,
+properties, and contexts without forking the IR — the same way
+they contribute new content kinds in FM01.</li>
+</ol>
+<h4 id="style-ir-fm04-01-relationship-to-other-fm-specs">0.1 Relationship to other FM specs <a class="anchor" href="#style-ir-fm04-01-relationship-to-other-fm-specs" aria-label="Link to this section">#</a></h4>
+<ul>
+<li><strong>FM00 §3.2</strong> sketches the Style IR informally. FM04 pins it down.</li>
+<li><strong>FM01 §2.3.5</strong> ships a stub <code>StyleDocument</code> interface; FM04
+replaces it without breaking field names (the stub's <code>tokens</code>,
+<code>rules</code>, <code>theme</code> survive into the real shape).</li>
+<li><strong>FM03</strong> consumes <code>StyleDocument</code> values as part of <code>Document</code>;
+the orchestrator doesn't need to know the shape, only that it
+flows.</li>
+<li><strong>FM05 (Interactivity IR)</strong> is parallel — same architectural
+pattern, different problem domain.</li>
+<li><strong>FM06 (AOT compiler)</strong> consumes the per-page <code>usedStyle</code> list
+(FM01 §2.3.6) plus the full <code>StyleDocument</code> to produce per-page
+CSS / per-island JS / per-page PDF.</li>
+</ul>
+<h4 id="style-ir-fm04-02-what-this-spec-pins-down">0.2 What this spec pins down <a class="anchor" href="#style-ir-fm04-02-what-this-spec-pins-down" aria-label="Link to this section">#</a></h4>
+<ol>
+<li><strong>Design tokens</strong> — <code>TokenSet</code> shape, allowed kinds, references.</li>
+<li><strong>Selectors</strong> — the discriminated union of selector forms;
+composition via <code>and</code>/<code>or</code>/<code>nth</code>.</li>
+<li><strong>Rules + properties</strong> — <code>StyleRule</code> shape, the closed list of
+property kinds, their value types.</li>
+<li><strong>Contexts</strong> — print/screen/dark/mode etc.; the gating
+mechanism.</li>
+<li><strong>Themes</strong> — named theme references and the composition rule.</li>
+<li><strong>The backend protocol</strong> — what a translator must implement,
+how unknown properties degrade.</li>
+<li><strong>Per-page collection</strong> — how <code>RenderedPage.usedStyle</code> is
+populated and what it carries.</li>
+<li><strong>Plugin extension</strong> — how plugins add tokens, selectors,
+properties, contexts.</li>
+<li><strong>Reproducible builds</strong> — style-hash derivation, ordering rules.</li>
+<li><strong>Package layout, testing, success criteria.</strong></li>
+</ol>
+<h4 id="style-ir-fm04-03-compatibility-promise">0.3 Compatibility promise <a class="anchor" href="#style-ir-fm04-03-compatibility-promise" aria-label="Link to this section">#</a></h4>
+<p><code>StyleDocument</code> and its components are stable within
+<code>KERNEL_API_VERSION</code>. Adding a new property kind / selector form is
+a backward-compatible minor; removing one requires a kernel major.
+Plugin-contributed extensions follow the same rule scoped to their
+own <code>apiVersion</code>.</p>
+<hr />
+<h3 id="style-ir-fm04-10-per-page-collection-usedstyle">10. Per-Page Collection (<code>usedStyle</code>) <a class="anchor" href="#style-ir-fm04-10-per-page-collection-usedstyle" aria-label="Link to this section">#</a></h3>
+<p><code>RenderedPage.usedStyle</code> (FM01 §2.3.6) is the per-page list of
+<code>StyleRuleId</code>s the page actually used. This is the AOT compiler's
+input for CSS slicing.</p>
+<h4 id="style-ir-fm04-101-how-a-renderer-populates-it">10.1 How a renderer populates it <a class="anchor" href="#style-ir-fm04-101-how-a-renderer-populates-it" aria-label="Link to this section">#</a></h4>
+<p>A renderer walks the document tree, matches each node against the
+StyleDocument's rules, and records each matching rule's id. The
+output list is:</p>
+<figure class="code"><figcaption>typescript</figcaption><pre tabindex="0"><code class="language-typescript">readonly usedStyle: readonly StyleRuleId[];
+</code></pre></figure>
+<p>Order is deterministic — sorted by source-order index of the rule
+in <code>StyleDocument.rules</code>. This makes per-page CSS hashes stable
+across renderer implementations.</p>
+<h4 id="style-ir-fm04-102-translator-integration">10.2 Translator integration <a class="anchor" href="#style-ir-fm04-102-translator-integration" aria-label="Link to this section">#</a></h4>
+<p>The translator receives the <code>emittedRules</code> list as part of
+<code>TranslateResult</code>. Combined with a renderer's per-page
+<code>usedStyle</code>, the AOT compiler intersects:</p>
+<figure class="code"><figcaption>text</figcaption><pre tabindex="0"><code>per-page-css-rules = translator.emittedRules ∩ renderedPage.usedStyle
+</code></pre></figure>
+<p>That intersection is what gets bundled per-page. Pages that use
+no rules get zero CSS bytes (beyond a <code>&lt;style&gt;&lt;/style&gt;</code> shell);
+pages that use many rules get exactly those rules.</p>
+<h4 id="style-ir-fm04-103-why-this-matters">10.3 Why this matters <a class="anchor" href="#style-ir-fm04-103-why-this-matters" aria-label="Link to this section">#</a></h4>
+<p>Without per-page slicing, the entire site's CSS ships with every
+page — typical SSGs do this and ship 50–200 KB of CSS per page
+even when 95% is unused. With per-page slicing, the bytes
+correlate with the page's actual visual complexity.</p>
+<p>Combined with FM05's per-page island tracking, this is the
+mechanism that delivers FM00's &quot;ship the minimum artifact&quot; thesis.</p>
+<hr />
+<p class="doc-source">Rendered from <code>code/specs/FM04-forme-style-ir.md</code> (selected sections). <a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/FM04-forme-style-ir.md">Read the full file on GitHub</a>.</p>
+<h2 id="interactivity-ir-fm05">Interactivity IR (FM05) <a class="anchor" href="#interactivity-ir-fm05" aria-label="Link to this section">#</a></h2><h3 id="interactivity-ir-fm05-implementation-status">Implementation status <a class="anchor" href="#interactivity-ir-fm05-implementation-status" aria-label="Link to this section">#</a></h3>
+<div class="table-scroll" role="region" aria-label="Table 1" tabindex="0"><table>
+<thead>
+<tr>
+<th>Surface</th>
+<th>Status</th>
+<th>Evidence / next step</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Kernel kind name</td>
+<td>Placeholder implemented</td>
+<td>FM01 and <code>forme-types</code> reserve the <code>Interactivity</code> kind.</td>
+</tr>
+<tr>
+<td>Behavior/event/state schema</td>
+<td>Implemented</td>
+<td>FM-B059 implements this contract in <code>forme-interactivity-ir</code>.</td>
+</tr>
+<tr>
+<td>Bounded validation and canonical bytes</td>
+<td>Implemented</td>
+<td>FM-B059 rejects hostile values and emits deterministic JSON.</td>
+</tr>
+<tr>
+<td>Per-page island tracking</td>
+<td>Implemented</td>
+<td>FM-B060 composes validated documents with rendered pages and records exact <code>usedIslands</code>.</td>
+</tr>
+<tr>
+<td>Progressive-enhancement proof</td>
+<td>Implemented</td>
+<td>FM-B061 ships a live fallback plus one bounded enhancement.</td>
+</tr>
+<tr>
+<td>Non-web degradation</td>
+<td>Implemented</td>
+<td>FM-B017's terminal renderer validates the same per-route IR, preserves fallback content, emits no executable module, and records one deterministic degradation per dropped island.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3 id="interactivity-ir-fm05-1-purpose-and-authority">1. Purpose and authority <a class="anchor" href="#interactivity-ir-fm05-1-purpose-and-authority" aria-label="Link to this section">#</a></h3>
+<p>This file is the canonical Interactivity IR contract. Earlier Forme
+specifications reserved FM05 for Interactivity IR, but a deploy-runner draft
+later reused the number. That deploy contract now lives at
+<a href="/coding-adventures/products/forme/docs/aot-cli-deploy/">FM08</a>.</p>
+<p>Interactivity IR is data, not executable source. It lets a backend answer four
+questions without running authored code:</p>
+<ol>
+<li>Which named state can change?</li>
+<li>Which stable authored element is affected?</li>
+<li>Which bounded declarative effect follows an event?</li>
+<li>Which separately reviewed island module must be selected for this page?</li>
+</ol>
+<p>The contract is parallel to Content IR and
+<a href="/coding-adventures/products/forme/docs/style-and-interactivity-ir/">Style IR</a>. A backend may realize supported behavior,
+preserve the required fallback, or explicitly report a degradation. It MUST
+NOT silently remove the fallback merely because it can load an island.</p>
+<h3 id="interactivity-ir-fm05-2-design-constraints">2. Design constraints <a class="anchor" href="#interactivity-ir-fm05-2-design-constraints" aria-label="Link to this section">#</a></h3>
+<p>The v1 representation follows these rules:</p>
+<ul>
+<li>Every union is discriminated by <code>kind</code>; unknown fields and union members are
+errors rather than extension points.</li>
+<li>Names are document-local ASCII identifiers. They are stable references, not
+JavaScript property paths or selectors.</li>
+<li>Element references identify authored semantic elements by stable ID. They do
+not contain CSS selectors, XPath, HTML, or executable expressions.</li>
+<li>Effects are a closed declarative set. Network, filesystem, environment,
+shell, clock, randomness, and raw-code effects are absent.</li>
+<li>An island names a package export that is resolved and authorized through the
+FM02 plugin/product boundary. The IR never carries module bytes, a local path,
+a URL, or an ambient capability grant.</li>
+<li>Validation snapshots the complete accepted value. Later caller mutation
+cannot change the validated document or its canonical bytes.</li>
+<li>Empty interactivity is valid and must keep the static path at zero JavaScript.</li>
+</ul>
+<h3 id="interactivity-ir-fm05-9-islands-and-progressive-enhancement">9. Islands and progressive enhancement <a class="anchor" href="#interactivity-ir-fm05-9-islands-and-progressive-enhancement" aria-label="Link to this section">#</a></h3>
+<figure class="code"><figcaption>typescript</figcaption><pre tabindex="0"><code class="language-typescript">export type IslandActivation = "load" | "visible" | "interaction";
+
+export interface IslandDeclaration {
+  readonly id: string;
+  readonly packageName: string;
+  readonly export: string;
+  readonly target: Extract&lt;NodeRef, { readonly kind: "element" }&gt;;
+  readonly fallback: Extract&lt;NodeRef, { readonly kind: "element" }&gt;;
+  readonly activation: IslandActivation;
+  readonly config: JsonValue;
+}
+</code></pre></figure>
+<p>An island is a reference to a reviewed package export, not code. <code>target</code>
+identifies the region the island may enhance. <code>fallback</code> identifies useful
+authored content that remains present when scripts are blocked, fail to load,
+or the backend does not implement islands. Target and fallback may be the same
+element.</p>
+<p><code>interaction</code> activation requires at least one handler that references the
+island through <code>run-island</code>. <code>visible</code> and <code>load</code> activation are selected by the
+page when their target resolves. An unused declaration is rejected so the
+canonical document cannot hide dormant executable dependencies.</p>
+<p>FM-B060 must emit exactly the selected <code>IslandId</code> values in <code>usedIslands</code> and
+the deploy route. A page with no selected declarations emits no island module,
+loader, inline program, or empty runtime shell.</p>
+<p>Before selection, the web renderer resolves every element reference against
+the rendered body. A referenced ID MUST occur exactly once. Missing and
+ambiguous IDs are errors; text that merely resembles markup inside a comment or
+raw-text element does not satisfy a reference. Selection preserves declaration
+order.</p>
+<p>The product config grants executable-output authority explicitly and supplies a
+reviewed <code>(packageName, export)</code> to script-asset allowlist. Every entry binds
+the exact asset identity and SHA-256 bytes; it does not claim that this stage
+performed FM02 installation or grant authentication. The renderer matches
+declarations against that allowlist without importing or inspecting the module.
+It records the selected script asset and digest beside each <code>IslandId</code>. The
+static-site emitter recomputes the digest, writes only referenced script assets,
+adds one external <code>type=&quot;module&quot;</code> tag per distinct selected module asset, and
+copies the exact <code>IslandId</code> list to the deploy route. Missing authority, an
+absent or duplicate mapping, a digest mismatch, a non-script asset, or a
+module-use list that differs from <code>usedIslands</code> is an error.</p>
+<p>FM-B061 proves this contract in the multi-page Coding Adventures blog. Only
+the <code>Hello, Forme</code> route declares a load-activated pipeline-step island. Its
+authored ordered list remains complete and usable when JavaScript is disabled;
+the reviewed module may add opt-in step navigation but may not replace or hide
+that fallback until the reader asks it to. The product composition attaches one
+stable <code>script</code> asset reference, binds the site package/export pair to its
+exact SHA-256 bytes, and grants executable-output authority explicitly. Clean
+and unchanged warm builds must agree byte-for-byte, emit exactly one module for
+that route, preserve declaration-order <code>usedIslands</code>, and leave every other
+article without scripts or island IDs.</p>
+<p class="doc-source">Rendered from <code>code/specs/FM05-forme-interactivity-ir.md</code> (selected sections). <a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/FM05-forme-interactivity-ir.md">Read the full file on GitHub</a>.</p>
+    </div>
+    <nav class="pager" aria-label="Previous and next pages"><a class="prev" rel="prev" href="/coding-adventures/products/forme/docs/stages-dag-capabilities/"><span class="muted">Previous</span> Stages, the DAG and capabilities</a><a class="next" rel="next" href="/coding-adventures/products/forme/docs/aot-cli-deploy/"><span class="muted">Next</span> AOT, CLI and deploy</a></nav>
+  </article></main></div>
+  </div>
+  <footer class="site-footer"><div class="shell"><p>Built with <a href="/coding-adventures/blog/2026-05-12-why-forme.html">Forme</a>, the repository's own static-site pipeline. <a href="/coding-adventures/products/build-report/">Build report</a>. <a href="/coding-adventures/products/wayback/">Wayback machine</a>. <a href="/coding-adventures/factory/">How it's built</a>. <a href="/coding-adventures/about/">About</a>.</p></div></footer>
+</body>
+</html>

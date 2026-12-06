@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="The JSON spec format: top-level fields, flags, arguments, commands, mutually exclusive groups and the type system.">
+  <link rel="canonical" href="https://adhithyan15.github.io/coding-adventures/products/cli-builder/docs/spec-format/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Spec format reference (v1) · CLI Builder docs · Coding Adventures products">
+  <meta property="og:description" content="The JSON spec format: top-level fields, flags, arguments, commands, mutually exclusive groups and the type system.">
+  <meta property="og:url" content="https://adhithyan15.github.io/coding-adventures/products/cli-builder/docs/spec-format/">
+  <meta name="generator" content="Forme">
+  <title>Spec format reference (v1) · CLI Builder docs · Coding Adventures products</title>
+  <style>
+:root{--bg:#fbfaf6;--fg:#15231f;--muted:#3f4f49;--card:#ffffff;--line:#c9d1cc;--accent:#a82c10;--link:#0b5a8f;--focus:#0b5a8f;--live:#0b5a2b;--ready:#0b5a8f;--proto:#7a4a00;--research:#5a2a8a;--spec:#4a4a4a}@media (prefers-color-scheme:dark){:root{--bg:#101816;--fg:#eef3f0;--muted:#b8c6bf;--card:#18221f;--line:#34443e;--accent:#ff9b80;--link:#8cc8f5;--focus:#8cc8f5;--live:#7fdc9f;--ready:#8cc8f5;--proto:#f0c070;--research:#d2aef5;--spec:#c8c8c8}}*{box-sizing:border-box}html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}body{margin:0;background:var(--bg);color:var(--fg);font:1rem/1.6 ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}.shell{max-width:62rem;margin:0 auto;padding:0 1rem}a{color:var(--link);text-underline-offset:0.15em}a:focus-visible,pre:focus-visible{outline:3px solid var(--focus);outline-offset:2px;border-radius:2px}.skip-link{position:absolute;left:-999px;top:0;background:var(--card);color:var(--fg);padding:0.5rem 1rem;z-index:10}.skip-link:focus{left:0.5rem;top:0.5rem}.site-header{border-bottom:1px solid var(--line)}.site-header .shell{display:flex;flex-wrap:wrap;gap:0.5rem 1.5rem;align-items:center;justify-content:space-between;padding-top:0.75rem;padding-bottom:0.75rem}.brand{font-weight:800;color:var(--fg);text-decoration:none}nav a{margin-right:1rem}h1{font:800 clamp(2rem,7vw,3.25rem)/1.1 Georgia,"Iowan Old Style",serif;margin:0.25rem 0 0.75rem;overflow-wrap:anywhere}h2{font-size:1.5rem;line-height:1.25;margin:0 0 0.75rem}h3{font-size:1.125rem;margin:0 0 0.35rem}section{padding:1.5rem 0;border-top:1px solid var(--line)}.crumb,.asof,.recorded,.empty{color:var(--muted)}.lede{font-size:1.2rem;max-width:46rem;color:var(--muted)}pre{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:0.75rem;overflow-x:auto;margin:0}code{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:0.9em;overflow-wrap:anywhere}pre code{overflow-wrap:normal}figcaption{margin-top:0.5rem}.site-footer{border-top:1px solid var(--line);margin-top:2rem;padding:1.5rem 0;color:var(--muted)}.muted{color:var(--muted)}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:0.35rem 0.6rem;border-bottom:1px solid var(--line);vertical-align:top}td code{overflow-wrap:anywhere;word-break:break-all}section p,section li{max-width:50rem}caption{text-align:left;color:var(--muted);padding-bottom:0.5rem}th[scope="row"]{font-weight:600}.docs{display:grid;grid-template-columns:minmax(0,1fr);gap:1rem;padding-top:1rem}@media (min-width:56rem){.docs{grid-template-columns:15rem minmax(0,1fr);gap:2rem}.docs-nav{position:sticky;top:1rem;align-self:start;max-height:calc(100vh - 2rem);overflow-y:auto}}.docs-nav{border:1px solid var(--line);border-radius:8px;background:var(--card);padding:0.75rem 1rem}.docs-nav-title{margin:0 0 0.5rem;font-weight:800}.docs-nav ol{list-style:none;margin:0;padding:0}.docs-nav li a,.doc-toc li a,.plain li a{display:inline-block;padding:0.2rem 0}.docs-nav a[aria-current="page"]{color:var(--fg);font-weight:800;text-decoration:none;border-left:4px solid var(--accent);padding-left:0.5rem;margin-left:-0.75rem}.doc{min-width:0;padding-bottom:2rem}.doc h1{margin-top:0}.doc-body h2{margin-top:2rem;padding-top:0.5rem;border-top:1px solid var(--line)}.doc-body h3{margin-top:1.5rem;font-size:1.2rem}.doc-body h4,.doc-body h5,.doc-body h6{margin:1.25rem 0 0.35rem}.doc-body p,.doc-body li{max-width:46rem;overflow-wrap:anywhere}.anchor{margin-left:0.4rem;font-weight:400;text-decoration:none;color:var(--muted);display:inline-block;min-width:1.5rem;min-height:1.5rem;text-align:center}.doc-toc{border:1px solid var(--line);border-radius:8px;padding:0.5rem 1rem;margin:1rem 0;background:var(--card)}.doc-toc-title{margin:0;font-weight:800}.doc-toc ol{list-style:none;margin:0.25rem 0 0;padding:0}.doc-toc .toc-3{padding-left:1.25rem}.code{margin:1rem 0;border:1px solid var(--line);border-radius:6px;background:var(--card)}.code figcaption{margin:0;padding:0.15rem 0.75rem;border-bottom:1px solid var(--line);color:var(--muted);font:700 0.75rem/1.6 ui-monospace,"SF Mono",Menlo,Consolas,monospace;text-transform:uppercase;letter-spacing:0.06em}.code pre{border:0;border-radius:0 0 6px 6px}.table-scroll{overflow-x:auto;margin:1rem 0}.table-scroll:focus-visible{outline:3px solid var(--focus);outline-offset:2px}table{border-collapse:collapse;width:100%;font-size:0.95rem}th,td{border:1px solid var(--line);padding:0.4rem 0.6rem;text-align:left;vertical-align:top}thead th{background:var(--card)}.doc-body blockquote{margin:1rem 0;padding:0.25rem 1rem;border-left:4px solid var(--line);color:var(--muted)}.doc-source{margin-top:1.5rem;padding-top:0.75rem;border-top:1px dashed var(--line);color:var(--muted);font-size:0.9rem}.pager{display:grid;gap:0.75rem;margin-top:2rem}@media (min-width:40rem){.pager{grid-template-columns:1fr 1fr}.pager .next{text-align:right;grid-column:2}}.pager a{display:block;border:1px solid var(--line);border-radius:8px;padding:0.75rem 1rem;background:var(--card);text-decoration:none;font-weight:700}.pager .muted{display:block;font-weight:400;font-size:0.85rem}section h4{margin:1rem 0 0.35rem}abbr[title]{text-decoration:underline dotted;text-underline-offset:0.2em}
+  </style>
+</head>
+<body>
+  <!-- Generated by Forme. Edit data/*.product, data/pages/*.page or products.css, not this file. -->
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header"><div class="shell">
+    <a class="brand" href="/coding-adventures/">coding-adventures</a>
+    <nav aria-label="Primary navigation"><a href="/coding-adventures/products/">Products</a><a href="/coding-adventures/factory/">How it's built</a><a href="/coding-adventures/about/">About</a><a href="/coding-adventures/blog/index.html">Blog</a><a href="https://github.com/adhithyan15/coding-adventures">Source</a></nav>
+  </div></header>
+  <div class="shell">
+  <div class="docs"><nav class="docs-nav" aria-label="CLI Builder documentation">
+    <p class="docs-nav-title"><a href="/coding-adventures/products/cli-builder/">CLI Builder</a> docs</p>
+    <ol><li><a href="/coding-adventures/products/cli-builder/docs/">Documentation home</a></li><li><a href="/coding-adventures/products/cli-builder/docs/why-a-json-shaped-cli/">Why a JSON-shaped CLI</a></li><li><a href="/coding-adventures/products/cli-builder/docs/getting-started/">Getting started</a></li><li><a href="/coding-adventures/products/cli-builder/docs/spec-format/" aria-current="page">Spec format reference (v1)</a></li><li><a href="/coding-adventures/products/cli-builder/docs/whats-new-in-v1-1/">What changed in v1.1</a></li><li><a href="/coding-adventures/products/cli-builder/docs/help-errors-did-you-mean/">Help, errors and "did you mean"</a></li><li><a href="/coding-adventures/products/cli-builder/docs/used-across-the-repository/">Used across the repository</a></li></ol>
+  </nav>
+  <main id="main"><article class="doc">
+    <p class="crumb"><a href="/coding-adventures/products/">Products</a> / <a href="/coding-adventures/products/cli-builder/">CLI Builder</a> / <a href="/coding-adventures/products/cli-builder/docs/">Docs</a></p>
+    <h1>Spec format reference (v1)</h1>
+    <p class="lede">The JSON spec format: top-level fields, flags, arguments, commands, mutually exclusive groups and the type system.</p>
+    <nav class="doc-toc" aria-label="On this page"><p class="doc-toc-title">On this page</p><ol><li class="toc-2"><a href="#2-specification-format">2. Specification Format</a></li><li class="toc-3"><a href="#21-top-level-structure">2.1 Top-Level Structure</a></li><li class="toc-3"><a href="#22-flag-definition">2.2 Flag Definition</a></li><li class="toc-3"><a href="#23-argument-definition">2.3 Argument Definition</a></li><li class="toc-3"><a href="#24-command-definition">2.4 Command Definition</a></li><li class="toc-3"><a href="#25-mutually-exclusive-groups">2.5 Mutually Exclusive Groups</a></li><li class="toc-2"><a href="#3-type-system">3. Type System</a></li></ol></nav>
+    <div class="doc-body">
+<h2 id="2-specification-format">2. Specification Format <a class="anchor" href="#2-specification-format" aria-label="Link to this section">#</a></h2>
+<p>The CLI specification is a UTF-8 JSON file. An implementation reads this file at
+startup, validates it, builds the internal directed graph and state machine, and
+is then ready to parse argv.</p>
+<h3 id="21-top-level-structure">2.1 Top-Level Structure <a class="anchor" href="#21-top-level-structure" aria-label="Link to this section">#</a></h3>
+<figure class="code"><figcaption>json</figcaption><pre tabindex="0"><code class="language-json">{
+  "cli_builder_spec_version": "1.0",
+  "name": "program-name",
+  "display_name": "Program Name",
+  "description": "One-line description of what this program does",
+  "version": "1.0.0",
+  "parsing_mode": "gnu",
+  "builtin_flags": { "help": true, "version": true },
+  "global_flags": [ ... ],
+  "flags": [ ... ],
+  "arguments": [ ... ],
+  "commands": [ ... ],
+  "mutually_exclusive_groups": [ ... ]
+}
+</code></pre></figure>
+<div class="table-scroll" role="region" aria-label="Table 1" tabindex="0"><table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>cli_builder_spec_version</code></td>
+<td>string</td>
+<td>yes</td>
+<td>Spec format version. Currently <code>&quot;1.0&quot;</code>.</td>
+</tr>
+<tr>
+<td><code>name</code></td>
+<td>string</td>
+<td>yes</td>
+<td>Program name as invoked (e.g., <code>&quot;ls&quot;</code>, <code>&quot;git&quot;</code>).</td>
+</tr>
+<tr>
+<td><code>display_name</code></td>
+<td>string</td>
+<td>no</td>
+<td>Human-readable name for help output.</td>
+</tr>
+<tr>
+<td><code>description</code></td>
+<td>string</td>
+<td>yes</td>
+<td>One-line description. Shown in help.</td>
+</tr>
+<tr>
+<td><code>version</code></td>
+<td>string</td>
+<td>no</td>
+<td>Version string. If present, <code>--version</code> is auto-enabled.</td>
+</tr>
+<tr>
+<td><code>parsing_mode</code></td>
+<td>string</td>
+<td>no</td>
+<td>One of <code>&quot;posix&quot;</code>, <code>&quot;gnu&quot;</code>, <code>&quot;subcommand_first&quot;</code>, <code>&quot;traditional&quot;</code>. Default: <code>&quot;gnu&quot;</code>.</td>
+</tr>
+<tr>
+<td><code>builtin_flags</code></td>
+<td>object</td>
+<td>no</td>
+<td>Control auto-injection of <code>--help</code> and <code>--version</code>. Default: both <code>true</code>.</td>
+</tr>
+<tr>
+<td><code>global_flags</code></td>
+<td>array</td>
+<td>no</td>
+<td>Flags valid at every nesting level (see §2.2).</td>
+</tr>
+<tr>
+<td><code>flags</code></td>
+<td>array</td>
+<td>no</td>
+<td>Flags valid only at root level (see §2.2).</td>
+</tr>
+<tr>
+<td><code>arguments</code></td>
+<td>array</td>
+<td>no</td>
+<td>Positional arguments at root level (see §2.3).</td>
+</tr>
+<tr>
+<td><code>commands</code></td>
+<td>array</td>
+<td>no</td>
+<td>Subcommands (see §2.4). Recursive — commands may contain commands.</td>
+</tr>
+<tr>
+<td><code>mutually_exclusive_groups</code></td>
+<td>array</td>
+<td>no</td>
+<td>Groups of mutually exclusive flags (see §2.5).</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p><strong>Parsing modes:</strong></p>
+<div class="table-scroll" role="region" aria-label="Table 2" tabindex="0"><table>
+<thead>
+<tr>
+<th>Mode</th>
+<th>Behavior</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>posix</code></td>
+<td>Flags must appear before positional arguments. The first non-flag token ends flag scanning. Equivalent to POSIX <code>getopt</code> behavior.</td>
+</tr>
+<tr>
+<td><code>gnu</code></td>
+<td>Flags may appear anywhere in argv. <code>--</code> always ends flag scanning. This is the default and matches most modern CLI tools.</td>
+</tr>
+<tr>
+<td><code>subcommand_first</code></td>
+<td>The first non-flag token is always interpreted as a subcommand name, never as a positional argument.</td>
+</tr>
+<tr>
+<td><code>traditional</code></td>
+<td>The first token may be stacked short flags without a leading <code>-</code> (tar-style). If <code>argv[1]</code> does not start with <code>-</code> and is not a recognized subcommand, it is treated as concatenated short flag characters: <code>tar xvf</code> is equivalent to <code>tar -x -v -f</code>. Falls back to <code>gnu</code> for all subsequent tokens.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<h3 id="22-flag-definition">2.2 Flag Definition <a class="anchor" href="#22-flag-definition" aria-label="Link to this section">#</a></h3>
+<p>A flag is a named, optional token prefixed with <code>-</code> (short form) or <code>--</code> (long
+form). At least one of <code>short</code>, <code>long</code>, or <code>single_dash_long</code> must be specified.</p>
+<figure class="code"><figcaption>json</figcaption><pre tabindex="0"><code class="language-json">{
+  "id": "long-listing",
+  "short": "l",
+  "long": "long-listing",
+  "long_aliases": ["long"],
+  "description": "Use long listing format",
+  "type": "boolean",
+  "required": false,
+  "default": null,
+  "value_name": null,
+  "enum_values": [],
+  "conflicts_with": ["single-column"],
+  "requires": [],
+  "required_unless": [],
+  "repeatable": false
+}
+</code></pre></figure>
+<div class="table-scroll" role="region" aria-label="Table 3" tabindex="0"><table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>id</code></td>
+<td>string</td>
+<td>yes</td>
+<td>Unique identifier within this scope. Used in <code>conflicts_with</code>, <code>requires</code>, output dict keys.</td>
+</tr>
+<tr>
+<td><code>short</code></td>
+<td>string</td>
+<td>no</td>
+<td>Single character without the <code>-</code> prefix (e.g., <code>&quot;l&quot;</code>).</td>
+</tr>
+<tr>
+<td><code>long</code></td>
+<td>string</td>
+<td>no</td>
+<td>Word or hyphenated word without the <code>--</code> prefix (e.g., <code>&quot;long-listing&quot;</code>).</td>
+</tr>
+<tr>
+<td><code>long_aliases</code></td>
+<td>array</td>
+<td>no</td>
+<td>Alternate double-dash spellings without the <code>--</code> prefix. Requires <code>long</code>; defaults to <code>[]</code>. All spellings resolve to the same canonical <code>id</code>.</td>
+</tr>
+<tr>
+<td><code>single_dash_long</code></td>
+<td>string</td>
+<td>no</td>
+<td>Multi-character name used with a single leading <code>-</code> (e.g., <code>&quot;classpath&quot;</code> → <code>-classpath</code>). Used by Java, X11, and some Unix utilities. Matched with longest-match-first (see §5.2).</td>
+</tr>
+<tr>
+<td><code>description</code></td>
+<td>string</td>
+<td>yes</td>
+<td>Human-readable description. Shown in help output.</td>
+</tr>
+<tr>
+<td><code>type</code></td>
+<td>string</td>
+<td>yes</td>
+<td>Value type (see §3).</td>
+</tr>
+<tr>
+<td><code>required</code></td>
+<td>boolean</td>
+<td>no</td>
+<td>Whether this flag must be present. Default: <code>false</code>.</td>
+</tr>
+<tr>
+<td><code>default</code></td>
+<td>any</td>
+<td>no</td>
+<td>Value used when the flag is absent and <code>required</code> is <code>false</code>.</td>
+</tr>
+<tr>
+<td><code>value_name</code></td>
+<td>string</td>
+<td>no</td>
+<td>Shown in help for non-boolean flags: <code>--output=VALUE</code>.</td>
+</tr>
+<tr>
+<td><code>enum_values</code></td>
+<td>array</td>
+<td>no</td>
+<td>Required when <code>type</code> is <code>&quot;enum&quot;</code>. Lists all valid string values.</td>
+</tr>
+<tr>
+<td><code>conflicts_with</code></td>
+<td>array</td>
+<td>no</td>
+<td>IDs of flags that cannot be used alongside this one. Edges in the flag conflict graph.</td>
+</tr>
+<tr>
+<td><code>requires</code></td>
+<td>array</td>
+<td>no</td>
+<td>IDs of flags that must also be present when this flag is used. Edges in the flag dependency graph G_flag.</td>
+</tr>
+<tr>
+<td><code>required_unless</code></td>
+<td>array</td>
+<td>no</td>
+<td>This flag is required unless at least one of the listed flag IDs is present.</td>
+</tr>
+<tr>
+<td><code>repeatable</code></td>
+<td>boolean</td>
+<td>no</td>
+<td>If <code>true</code>, the flag may appear multiple times. The result is an array of values. Default: <code>false</code>.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p><strong>Constraints:</strong></p>
+<ul>
+<li><code>id</code> must be unique within its scope (root, or a specific <code>commands</code> entry).</li>
+<li>Every <code>long_aliases</code> entry must be non-empty, omit the leading <code>-</code>, and be
+unique across all canonical long forms and aliases active in that command
+scope, including inherited globals and enabled built-ins.</li>
+<li>If <code>type</code> is <code>&quot;enum&quot;</code>, <code>enum_values</code> must be a non-empty array.</li>
+<li>If <code>type</code> is <code>&quot;boolean&quot;</code>, <code>value_name</code> and <code>enum_values</code> are ignored.</li>
+<li><code>conflicts_with</code> and <code>requires</code> must reference valid flag IDs within the same scope
+or within <code>global_flags</code>.</li>
+</ul>
+<h3 id="23-argument-definition">2.3 Argument Definition <a class="anchor" href="#23-argument-definition" aria-label="Link to this section">#</a></h3>
+<p>An argument is a positional token: one that does not begin with <code>-</code> and is not a
+subcommand name.</p>
+<figure class="code"><figcaption>json</figcaption><pre tabindex="0"><code class="language-json">{
+  "id": "source",
+  "display_name": "SOURCE",
+  "description": "Source file or directory to copy",
+  "type": "path",
+  "required": true,
+  "variadic": true,
+  "variadic_min": 1,
+  "variadic_max": null,
+  "default": null,
+  "enum_values": [],
+  "required_unless_flag": []
+}
+</code></pre></figure>
+<div class="table-scroll" role="region" aria-label="Table 4" tabindex="0"><table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>id</code></td>
+<td>string</td>
+<td>yes</td>
+<td>Unique identifier within this scope. Used in output dict keys.</td>
+</tr>
+<tr>
+<td><code>display_name</code></td>
+<td>string</td>
+<td>yes</td>
+<td>Display name shown in help text (e.g., <code>&quot;FILE&quot;</code>, <code>&quot;DEST&quot;</code>). Required args shown as <code>&lt;DISPLAY_NAME&gt;</code>, optional as <code>[DISPLAY_NAME]</code>.</td>
+</tr>
+<tr>
+<td><code>description</code></td>
+<td>string</td>
+<td>yes</td>
+<td>Human-readable description.</td>
+</tr>
+<tr>
+<td><code>type</code></td>
+<td>string</td>
+<td>yes</td>
+<td>Value type (see §3).</td>
+</tr>
+<tr>
+<td><code>required</code></td>
+<td>boolean</td>
+<td>no</td>
+<td>Whether at least one value must be provided. Default: <code>true</code>.</td>
+</tr>
+<tr>
+<td><code>variadic</code></td>
+<td>boolean</td>
+<td>no</td>
+<td>Whether multiple values may be provided. Default: <code>false</code>.</td>
+</tr>
+<tr>
+<td><code>variadic_min</code></td>
+<td>integer</td>
+<td>no</td>
+<td>Minimum count when <code>variadic</code> is <code>true</code>. Default: <code>1</code> if <code>required</code>, else <code>0</code>.</td>
+</tr>
+<tr>
+<td><code>variadic_max</code></td>
+<td>integer</td>
+<td>no</td>
+<td>Maximum count when <code>variadic</code> is <code>true</code>. <code>null</code> means unlimited. Default: <code>null</code>.</td>
+</tr>
+<tr>
+<td><code>default</code></td>
+<td>any</td>
+<td>no</td>
+<td>Used when <code>required</code> is <code>false</code> and the argument is absent.</td>
+</tr>
+<tr>
+<td><code>enum_values</code></td>
+<td>array</td>
+<td>no</td>
+<td>Required when <code>type</code> is <code>&quot;enum&quot;</code>.</td>
+</tr>
+<tr>
+<td><code>required_unless_flag</code></td>
+<td>array</td>
+<td>no</td>
+<td>This argument is optional if any of the listed flag IDs is present. Useful for patterns like <code>grep</code> where <code>-e PATTERN</code> makes the positional <code>PATTERN</code> optional.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p><strong>Argument ordering rules:</strong></p>
+<ol>
+<li>Arguments are consumed in the order they appear in the spec array.</li>
+<li>At most one argument in a scope may be <code>variadic</code>. It need not be last — but if
+non-variadic required arguments follow it, the positional resolution algorithm
+(§6.4) applies.</li>
+<li>Optional arguments (<code>required: false</code>) may appear in any position in the spec.
+The parser attempts to satisfy them in order but does not error if absent.</li>
+</ol>
+<p><strong>Backward compatibility note:</strong> The <code>display_name</code> field was previously called
+<code>name</code> in earlier drafts. Implementations should accept both <code>display_name</code> and
+<code>name</code> for arguments, preferring <code>display_name</code> when both are present. New specs
+should always use <code>display_name</code>.</p>
+<h3 id="24-command-definition">2.4 Command Definition <a class="anchor" href="#24-command-definition" aria-label="Link to this section">#</a></h3>
+<p>A command (subcommand) is a named routing token. When the parser encounters it
+during the routing phase, it transitions into that command's context: its own flags,
+arguments, and nested subcommands become active.</p>
+<figure class="code"><figcaption>json</figcaption><pre tabindex="0"><code class="language-json">{
+  "id": "cmd-remote-add",
+  "name": "add",
+  "aliases": ["a"],
+  "description": "Add a named remote repository",
+  "inherit_global_flags": true,
+  "flags": [ ... ],
+  "arguments": [ ... ],
+  "commands": [ ... ]
+}
+</code></pre></figure>
+<div class="table-scroll" role="region" aria-label="Table 5" tabindex="0"><table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>id</code></td>
+<td>string</td>
+<td>yes</td>
+<td>Unique identifier within the parent's <code>commands</code> array.</td>
+</tr>
+<tr>
+<td><code>name</code></td>
+<td>string</td>
+<td>yes</td>
+<td>The token the user types (e.g., <code>&quot;add&quot;</code>, <code>&quot;commit&quot;</code>).</td>
+</tr>
+<tr>
+<td><code>aliases</code></td>
+<td>array</td>
+<td>no</td>
+<td>Alternative tokens for this command. The canonical <code>name</code> is always used in the output's <code>command_path</code>.</td>
+</tr>
+<tr>
+<td><code>description</code></td>
+<td>string</td>
+<td>yes</td>
+<td>Human-readable description. Shown in <code>COMMANDS</code> table of parent's help.</td>
+</tr>
+<tr>
+<td><code>inherit_global_flags</code></td>
+<td>boolean</td>
+<td>no</td>
+<td>Whether <code>global_flags</code> defined at the root apply in this context. Default: <code>true</code>.</td>
+</tr>
+<tr>
+<td><code>flags</code></td>
+<td>array</td>
+<td>no</td>
+<td>Flags specific to this subcommand context. Same schema as §2.2.</td>
+</tr>
+<tr>
+<td><code>arguments</code></td>
+<td>array</td>
+<td>no</td>
+<td>Positional arguments for this subcommand. Same schema as §2.3.</td>
+</tr>
+<tr>
+<td><code>commands</code></td>
+<td>array</td>
+<td>no</td>
+<td>Nested subcommands. Same schema as §2.4. Recursive.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p><strong>Constraints:</strong></p>
+<ul>
+<li><code>id</code> must be unique among siblings (commands at the same nesting level).</li>
+<li><code>name</code> and all <code>aliases</code> must be unique among siblings.</li>
+<li>A command with no <code>commands</code> of its own is a leaf command. Its associated
+<code>flags</code> and <code>arguments</code> define what is accepted in its context.</li>
+</ul>
+<h3 id="25-mutually-exclusive-groups">2.5 Mutually Exclusive Groups <a class="anchor" href="#25-mutually-exclusive-groups" aria-label="Link to this section">#</a></h3>
+<p>A mutually exclusive group ensures that at most one (or, if <code>required</code>, exactly
+one) of a set of flags is used in a single invocation.</p>
+<figure class="code"><figcaption>json</figcaption><pre tabindex="0"><code class="language-json">{
+  "id": "grep-engine",
+  "flag_ids": ["extended-regexp", "fixed-strings", "perl-regexp"],
+  "required": false
+}
+</code></pre></figure>
+<div class="table-scroll" role="region" aria-label="Table 6" tabindex="0"><table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Required</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>id</code></td>
+<td>string</td>
+<td>yes</td>
+<td>Unique identifier.</td>
+</tr>
+<tr>
+<td><code>flag_ids</code></td>
+<td>array</td>
+<td>yes</td>
+<td>IDs of flags in this group. Must reference valid flags in the same scope.</td>
+</tr>
+<tr>
+<td><code>required</code></td>
+<td>boolean</td>
+<td>no</td>
+<td>If <code>true</code>, exactly one of the flags must be present. If <code>false</code>, at most one may be present. Default: <code>false</code>.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Note: <code>conflicts_with</code> on individual flags is bilateral and pairwise. Mutually
+exclusive groups are the right tool when three or more flags are collectively
+exclusive — expressing this with <code>conflicts_with</code> alone would require N² edges.</p>
+<hr />
+<h2 id="3-type-system">3. Type System <a class="anchor" href="#3-type-system" aria-label="Link to this section">#</a></h2>
+<p>The following types are valid for flag values and positional arguments.</p>
+<div class="table-scroll" role="region" aria-label="Table 7" tabindex="0"><table>
+<thead>
+<tr>
+<th>Type</th>
+<th>Description</th>
+<th>Validation at Parse Time</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>boolean</code></td>
+<td>Flag presence = <code>true</code>, absence = <code>false</code>. No value token is consumed.</td>
+<td>N/A</td>
+</tr>
+<tr>
+<td><code>string</code></td>
+<td>Any non-empty string.</td>
+<td>Must be non-empty.</td>
+</tr>
+<tr>
+<td><code>integer</code></td>
+<td>A whole number in base 10.</td>
+<td>Must parse as a signed integer.</td>
+</tr>
+<tr>
+<td><code>float</code></td>
+<td>A floating-point number.</td>
+<td>Must parse as an IEEE 754 double.</td>
+</tr>
+<tr>
+<td><code>path</code></td>
+<td>A filesystem path (file or directory).</td>
+<td>Must be syntactically valid. Existence is <strong>not</strong> checked at parse time. Use for output paths or paths that may not exist yet.</td>
+</tr>
+<tr>
+<td><code>file</code></td>
+<td>Path to an existing file.</td>
+<td>Must refer to an existing, readable file at parse time.</td>
+</tr>
+<tr>
+<td><code>directory</code></td>
+<td>Path to an existing directory.</td>
+<td>Must refer to an existing directory at parse time.</td>
+</tr>
+<tr>
+<td><code>enum</code></td>
+<td>One of a fixed set of strings.</td>
+<td>Must exactly match one of <code>enum_values</code>. Comparison is case-sensitive.</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p><strong>Notes:</strong></p>
+<ul>
+<li><code>file</code> and <code>directory</code> require filesystem access at parse time. Implementations
+must treat permission errors as an <code>invalid_value</code> error, not a crash.</li>
+<li>For variadic arguments, each element in the list is validated individually.</li>
+<li>Implementations should coerce types eagerly (at parse time) rather than returning
+raw strings and expecting the caller to coerce. The parsed result should contain
+native integer/float values, not strings.</li>
+</ul>
+<hr />
+<p class="doc-source">Rendered from <code>code/specs/cli-builder-spec.md</code> (selected sections). <a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/cli-builder-spec.md">Read the full file on GitHub</a>.</p>
+    </div>
+    <nav class="pager" aria-label="Previous and next pages"><a class="prev" rel="prev" href="/coding-adventures/products/cli-builder/docs/getting-started/"><span class="muted">Previous</span> Getting started</a><a class="next" rel="next" href="/coding-adventures/products/cli-builder/docs/whats-new-in-v1-1/"><span class="muted">Next</span> What changed in v1.1</a></nav>
+  </article></main></div>
+  </div>
+  <footer class="site-footer"><div class="shell"><p>Built with <a href="/coding-adventures/blog/2026-05-12-why-forme.html">Forme</a>, the repository's own static-site pipeline. <a href="/coding-adventures/products/build-report/">Build report</a>. <a href="/coding-adventures/products/wayback/">Wayback machine</a>. <a href="/coding-adventures/factory/">How it's built</a>. <a href="/coding-adventures/about/">About</a>.</p></div></footer>
+</body>
+</html>
