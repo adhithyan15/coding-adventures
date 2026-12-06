@@ -2,8 +2,8 @@
 
 import json
 
-import pytest
-
+from _harness import register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 from debug_sidecar.writer import DebugSidecarWriter
 
 
@@ -168,3 +168,13 @@ class TestFinish:
         assert payload["line_table"] == {}
         assert payload["functions"] == {}
         assert payload["variables"] == {}
+
+def register_tests(suite: Suite) -> None:
+    """Register all writer tests into ``suite``."""
+    register_module_tests(suite, "writer", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))
