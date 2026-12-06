@@ -159,6 +159,9 @@ var (
 	boardVMTypeScriptBaseConfigPath      = "code/packages/typescript/tsconfig.base.json"
 	boardVMTypeScriptInputControlsPath   = "code/scripts/board_vm_typescript_input_controls.py"
 	boardVMTypeScriptInputSupervisorPath = "code/scripts/warrant_negctl.py"
+	boardVMClientResetControlsPath       = "code/scripts/board_vm_client_reset_controls.py"
+	boardVMClientResetControlsTestPath   = "code/scripts/tests/test_board_vm_client_reset_controls.py"
+	boardVMClientRustCargoConfigPath     = "code/packages/rust/.cargo/config.toml"
 	historicalUnixFixturePath            = "code/specs/fixtures/historical-unix-v1/file-read.json"
 	historicalUnixReplayPath             = "code/specs/fixtures/historical-unix-v1/replay_cli.py"
 	historicalUnixElixirBuildPath        = "code/specs/fixtures/historical-unix-v1/build_elixir.py"
@@ -629,11 +632,13 @@ var (
 	warrantGoRunnerPackage   = "code/packages/go/warrant-corpus"
 	warrantGoLaneCorpusPaths = append(append([]string{}, warrantGoLaneInputs...), warrantConformanceFixture)
 	warrantGoLanePilotPaths  = append(append([]string{}, warrantGoLaneInputs...), warrantGoRunnerPackage)
-	// warrantOraclePaths are the files the independent Warrant oracle
-	// (python/warrant-oracle, VER04r section 10) reads: every adopter
-	// specification it parses and the one v1 corpus it gates against. The
-	// oracle re-derives everything from the source, so a change to any of
-	// these files must re-run it (that is the gate of VER04r 10.4).
+	// The CRC checker copies this canonical workspace config into its temp
+	// mirror because Cargo discovers config from the child process cwd.
+	warrantOracleCargoConfig = "code/packages/rust/.cargo/config.toml"
+	// warrantOraclePaths are the repository files consumed by the independent
+	// Warrant oracle (python/warrant-oracle, VER04r section 10): adopter specs,
+	// the v1 corpus it gates, and the CRC checker's copied Rust Cargo config.
+	// A change to any of these files must re-run the oracle (VER04r 10.4).
 	warrantOraclePaths = append([]string{
 		"code/specs/ct-compare.warrant",
 		"code/specs/daw-timeline.warrant",
@@ -647,6 +652,7 @@ var (
 		"code/specs/indian-music-theory.warrant",
 		"code/specs/board-vm-crc.warrant",
 		"code/packages/python/warrant-oracle/tests/test_board_vm_crc_reference.py",
+		warrantOracleCargoConfig,
 		"code/scripts/warrant_negctl.py",
 		"code/specs/fixtures/ct-compare-warrant-v1/corpus.json",
 		// CV2-S3d: the BUILD also runs verify-v2 on each adopter's committed v2 fixture, with
@@ -923,6 +929,12 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		inputs:  "the shared TypeScript base config, isolated source-mutation controller, and process-tree supervisor",
 		matches: isBoardVMTypeScriptInputControl,
 		paths:   []string{boardVMTypeScriptBaseConfigPath, boardVMTypeScriptInputControlsPath, boardVMTypeScriptInputSupervisorPath},
+	},
+	{
+		name: "rust/board-vm-client", language: "rust",
+		inputs:  "the isolated RESET client source-control runner, its selector tests, shared process-tree supervisor, and canonical Rust Cargo config",
+		matches: isBoardVMClientResetControlInput,
+		paths:   []string{boardVMClientResetControlsPath, boardVMClientResetControlsTestPath, boardVMTypeScriptInputSupervisorPath, boardVMClientRustCargoConfigPath},
 	},
 	// F02's public Python replay reads the canonical Rust-owned corpus and its
 	// independent candidate oracle. Register both exact inputs for selection,
@@ -3000,6 +3012,10 @@ func isBoardVMTypeScriptInputControl(changed string) bool {
 	return changed == boardVMTypeScriptBaseConfigPath || changed == boardVMTypeScriptInputControlsPath || changed == boardVMTypeScriptInputSupervisorPath
 }
 
+func isBoardVMClientResetControlInput(changed string) bool {
+	return changed == boardVMClientResetControlsPath || changed == boardVMClientResetControlsTestPath || changed == boardVMTypeScriptInputSupervisorPath || changed == boardVMClientRustCargoConfigPath
+}
+
 func isRustRiscvDmemReadyInput(changed string) bool {
 	for _, path := range rustRiscvDmemReadyPaths {
 		if changed == path {
@@ -3071,6 +3087,11 @@ func isGoRV32IBranchDepthInput(changed string) bool {
 func repositoryInputsForPackage(packageName string) []string {
 	if packageName == "rust/board-vm-bluetooth" {
 		return append([]string(nil), boardVMBluetoothWriteControlPaths...)
+	}
+	if packageName == "python/warrant-oracle" {
+		// This config is copied into the detached CRC corpus mirror before Cargo
+		// runs, so changes must invalidate the oracle package's fallback hash.
+		return []string{warrantOracleCargoConfig}
 	}
 	if packageName == "java/board-vm-protocol" {
 		return append([]string(nil), javaBoardVMProtocolInputPaths...)
@@ -3190,8 +3211,6 @@ func repositoryInputsForPackage(packageName string) []string {
 	switch packageName {
 	case "rust/board-vm-protocol":
 		return []string{boardVMProtocolVectorsPath, boardVMProtocolReferencePath}
-	case "rust/board-vm-client":
-		return []string{boardVMResponseExchangesPath}
 	case "typescript/board-vm-client":
 		return []string{
 			boardVMProtocolVectorsPath,
@@ -3201,6 +3220,8 @@ func repositoryInputsForPackage(packageName string) []string {
 			boardVMTypeScriptInputControlsPath,
 			boardVMTypeScriptInputSupervisorPath,
 		}
+	case "rust/board-vm-client":
+		return []string{boardVMResponseExchangesPath, boardVMClientResetControlsPath, boardVMClientResetControlsTestPath, boardVMTypeScriptInputSupervisorPath, boardVMClientRustCargoConfigPath}
 	case "rust/tls-limb-arithmetic":
 		return []string{tlsLimbArithmeticCasesPath, tlsLimbArithmeticOraclePath, tlsLimbMultiplyCasesPath, tlsLimbMultiplyOraclePath}
 	case "rust/tls-p256-field":
