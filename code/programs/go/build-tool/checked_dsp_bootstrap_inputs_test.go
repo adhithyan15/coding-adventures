@@ -36,9 +36,9 @@ func TestDSPFiltersBootstrapChangesSelectTheirConsumers(t *testing.T) {
 		t.Fatalf("actual repository BUILD files must declare graph prerequisites: %v", err)
 	}
 	for _, recipe := range []struct{ path, command string }{
-		{"code/packages/python/dsp-filters/BUILD_windows", "# build-tool: deps=python/test-bootstrap"},
-		{"code/packages/python/dsp-filters/BUILD_windows", "uv pip install --no-deps -e ../test-bootstrap"},
-		{"code/packages/python/dsp-stft/BUILD_windows", "uv pip install --no-deps -e ../test-bootstrap"},
+		{"code/packages/python/dsp-filters/BUILD_windows", "# build-tool: deps=python/test-bootstrap,python/dsp-complex,python/dsp-fft"},
+		{"code/packages/python/dsp-filters/BUILD_windows", `..\test-bootstrap\src`},
+		{"code/packages/python/dsp-stft/BUILD_windows", `..\test-bootstrap\src`},
 		{"code/packages/typescript/dsp-filters/BUILD_windows", "npm ci --prefix ../test-bootstrap"},
 		{"code/packages/typescript/dsp-filters/BUILD_windows", "npm run build --prefix ../test-bootstrap"},
 	} {
@@ -88,11 +88,11 @@ func TestDSPFiltersBootstrapChangesSelectTheirConsumers(t *testing.T) {
 		if withoutWindowsAnnotation[i].Name != "python/dsp-filters" {
 			continue
 		}
-		const annotation = "# build-tool: deps=python/test-bootstrap"
+		const annotation = "python/test-bootstrap,"
 		if !strings.Contains(withoutWindowsAnnotation[i].BuildContent, annotation) {
 			t.Fatal("Windows Python DSP filters recipe has no prerequisite annotation to mutate")
 		}
-		withoutWindowsAnnotation[i].BuildContent = strings.Replace(withoutWindowsAnnotation[i].BuildContent, annotation+"\n", "", 1)
+		withoutWindowsAnnotation[i].BuildContent = strings.Replace(withoutWindowsAnnotation[i].BuildContent, annotation, "", 1)
 		withoutWindowsAnnotation[i].BuildCommands = strings.Split(withoutWindowsAnnotation[i].BuildContent, "\n")
 	}
 	withoutGraph, withoutTriggers, err := resolver.ResolveWithTestTriggersAgainst(withoutWindowsAnnotation, withoutWindowsAnnotation)
