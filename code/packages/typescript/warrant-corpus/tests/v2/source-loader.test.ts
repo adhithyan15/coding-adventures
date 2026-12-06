@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -19,7 +19,7 @@ function runSource(
   edges: Array<{ parent: string; specifier: string; target: string }>,
   bootstrapText = `const m = await import(process.env.TEST_ENTRY); console.log(m.answer());\n`,
 ): { status: number | null; stdout: string; stderr: string } {
-  const dir = mkdtempSync(join(tmpdir(), "warrant-v2-loader-"));
+  const dir = mkdtempSync(join(realpathSync(tmpdir()), "warrant-v2-loader-"));
   try {
     const source = join(dir, "source");
     const bootstrap = join(dir, "bootstrap.mjs");
@@ -68,7 +68,7 @@ test("source loader rejects an undeclared in-root edge before importing its targ
 });
 
 test("source loader refuses a mapped file whose bytes drift before evaluation", () => {
-  const dir = mkdtempSync(join(tmpdir(), "warrant-v2-loader-drift-"));
+  const dir = mkdtempSync(join(realpathSync(tmpdir()), "warrant-v2-loader-drift-"));
   try {
     const source = join(dir, "source");
     const bootstrap = join(dir, "bootstrap.mjs");
