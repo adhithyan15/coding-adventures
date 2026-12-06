@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import math
 
+from _harness import register_module_tests
+from coding_adventures_test_bootstrap import Suite
+
 from dsp_conv import ConvMode, convolve, overlap_add
 
 
@@ -32,3 +35,8 @@ def test_overlap_add_same_and_valid() -> None:
     valid_direct = convolve(x, h, mode=ConvMode.VALID)
     valid_ola = overlap_add(x, h, block_size=16, mode=ConvMode.VALID)
     _assert_close(valid_direct, valid_ola, tol=1e-4)
+
+
+def register_tests(suite: Suite, prefix: str = "overlap_add") -> None:
+    """Register all overlap-add tests on ``suite``."""
+    register_module_tests(suite, prefix, globals())
