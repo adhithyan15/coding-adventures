@@ -5273,6 +5273,11 @@ jobs:
 
           where.exe swift
 
+      - name: Re-promote the compatible Visual Studio Clang after Swift setup
+        if: runner.os == 'Windows' && needs.detect.outputs.needs_swift == 'true' && (needs.detect.outputs.needs_lua == 'true' || needs.detect.outputs.needs_cpp == 'true' || needs.detect.outputs.needs_venture_windows == 'true' || needs.detect.outputs.needs_lang_windows == 'true' || needs.detect.outputs.run_build_windows_os_suites == 'true' || needs.detect.outputs.needs_c_bounded_json_windows == 'true' || needs.detect.outputs.needs_c_neural_framework_windows == 'true' || needs.detect.outputs.needs_cpp_bounded_json_windows == 'true' || needs.detect.outputs.needs_cpp_neural_framework_windows == 'true')
+        shell: pwsh
+        run: python code/scripts/setup_msvc_dev_cmd.py --arch x64 --promote-vs-clang-cl
+
       # ── Java / Kotlin ──────────────────────────────────────────
       #
       # Both Java and Kotlin packages use Gradle and JDK 21. Venture's
@@ -5308,10 +5313,14 @@ jobs:
             sudo apt-get install -y cpanminus
             # Pre-install Test2::V0 to the system Perl location (requires sudo).
             # Without sudo, cpanm falls back to ~/perl5 which prove cannot find.
-            sudo cpanm --quiet --notest Test2::V0
+            sudo cpanm --quiet --notest Test2::V0 Devel::Cover@1.52
           elif [ "$RUNNER_OS" = "macOS" ]; then
             brew install cpanminus
-            cpanm --quiet --notest Test2::V0
+            cpanm --local-lib="$HOME/perl5" --quiet --notest Test2::V0 Devel::Cover@1.52
+            printf '%s\n' "$HOME/perl5/bin" >> "$GITHUB_PATH"
+            printf 'PERL5LIB=%s%s\n' "$HOME/perl5/lib/perl5" "${PERL5LIB:+:$PERL5LIB}" >> "$GITHUB_ENV"
+            PATH="$HOME/perl5/bin:$PATH" command -v cover
+            PERL5LIB="$HOME/perl5/lib/perl5${PERL5LIB:+:$PERL5LIB}" perl -MDevel::Cover -e 'die "wrong version: $Devel::Cover::VERSION" unless $Devel::Cover::VERSION eq "1.52"'
           fi
 
       - name: Set up Haskell
@@ -5744,6 +5753,11 @@ jobs:
         with:
           packages: 'platform-tools'
 
+      - name: Normalize Windows PATH before build steps
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: python code/scripts/setup_msvc_dev_cmd.py --arch x64 --normalize-windows-path
+
       - name: Diagnose tracked root Cargo config after setup (Windows)
         if: runner.os == 'Windows' && needs.detect.outputs.full_build != 'true' && (needs.detect.outputs.needs_swift == 'true' || needs.detect.outputs.needs_elixir == 'true' || needs.detect.outputs.needs_dotnet == 'true' || needs.detect.outputs.needs_ocaml == 'true' || needs.detect.outputs.run_build_windows_os_suites == 'true' || needs.detect.outputs.run_build_windows_recipes == 'true')
         shell: pwsh
@@ -5838,6 +5852,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) {
             throw "Venture Mosaic package tests failed with exit code $LASTEXITCODE"
           }
+          # Deduplicate PATH so cmd.exe (invoked by npm scripts in build-all.ps1)
+          # stays below its 8,191-character limit and resolves node_modules\.bin\vitest.
+          $seenPath = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+          $dedupPath = @($env:Path -split ';' | Where-Object { $_ -and $seenPath.Add($_.TrimEnd('\')) })
+          $env:Path = $dedupPath -join ';'
           powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build-all.ps1
           if ($LASTEXITCODE -ne 0) {
             throw "Venture Windows backend matrix failed with exit code $LASTEXITCODE"
@@ -7006,6 +7025,9 @@ jobs:
             echo "::warning::build-plan.json missing; deepening shallow clone for git-diff fallback"
             git fetch --no-tags --unshallow origin +refs/heads/main:refs/remotes/origin/main
           fi
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            eval "$(python code/scripts/setup_msvc_dev_cmd.py --arch x64 --print-posix-path)"
+          fi
           $BT \
             -root . \
             "${PLAN_FLAG[@]}" \
@@ -7059,6 +7081,9 @@ jobs:
           # dependency tree into its own target/, and keeping them all filled
           # the runner disk part-way through a shard (X-7). A leaf's target/
           # goes once its build has reported.
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            eval "$(python code/scripts/setup_msvc_dev_cmd.py --arch x64 --print-posix-path)"
+          fi
           $BT -root . -plan-file build-plan.json -shard-index "${{ matrix.shard_index }}" -force -validate-build-files -clippy -prune-leaf-targets -language all
 
   # D199 narrows native coverage to the resolver whose path/manifest behavior
