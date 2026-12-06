@@ -89,6 +89,10 @@ type bannedConstructExceptionJSON struct {
 type ManifestData struct {
 	Declared                  map[CapabilityString]bool
 	BannedConstructExceptions map[string]bool
+	// NetGrants retains exact manifest entries; unlike legacy non-network
+	// categories, net targets must never gain a synthetic wildcard grant.
+	NetGrants []CapabilityString
+	Package   string
 }
 
 // canonicalCapabilityString converts a (category, action, target) triple to
@@ -194,6 +198,7 @@ func LoadManifestData(dir string) (*ManifestData, error) {
 	manifest := &ManifestData{
 		Declared:                  make(map[CapabilityString]bool),
 		BannedConstructExceptions: make(map[string]bool),
+		Package:                   mf.Package,
 	}
 	for i, cap := range mf.Capabilities {
 		if !validCapabilityPair(cap.Category, cap.Action) {
@@ -204,7 +209,12 @@ func LoadManifestData(dir string) (*ManifestData, error) {
 		}
 
 		// Add the exact capability as declared.
-		manifest.Declared[canonicalCapabilityString(cap.Category, cap.Action, cap.Target)] = true
+		canonical := canonicalCapabilityString(cap.Category, cap.Action, cap.Target)
+		manifest.Declared[canonical] = true
+		if cap.Category == "net" {
+			manifest.NetGrants = append(manifest.NetGrants, canonical)
+			continue
+		}
 
 		// Also add a wildcard-target entry for this (category, action) pair.
 		// This allows the analyzer to treat any declared target as covering the

@@ -1,0 +1,31 @@
+-- D005b1: same-operation heap, output, and postcondition composition for Bytes.
+warrant b1_bytes v1
+  model expected(data: Bytes, mode: U8) -> Bytes = if mode == 3u8 or mode == 4u8 then concat(data, b"ff") else data
+
+  op transform(data: Bytes, mode: U8) -> Bytes
+
+  labels transform:
+    data public
+    mode public
+
+  bound transform:
+    heap <= 4 * len(data) + 64
+    output <= len(data)
+
+  ensures transform:
+    result == expected(data, mode)
+    len(result) >= len(data)
+
+  example transform_honest:
+    transform(b"6162", 0u8) == b"6162"
+  example transform_heap_only:
+    transform(b"6162", 1u8) == b"6162"
+  example transform_post_only:
+    transform(b"6162", 2u8) == b"6162"
+  example transform_output_only:
+    transform(b"", 3u8) == b"ff"
+  example transform_heap_post_output:
+    transform(b"6162", 4u8) == b"6162ff"
+
+  claim transform_matches_model:
+    forall data: Bytes, mode: U8 | mode < 5u8. transform(data, mode) == expected(data, mode)
