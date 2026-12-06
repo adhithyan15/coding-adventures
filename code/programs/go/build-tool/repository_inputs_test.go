@@ -196,6 +196,7 @@ func TestMicrobenchmarkPairsFixtureSelectsThirtyNineConsumers(t *testing.T) {
 
 func TestGameClockInputsSelectRustConsumerAndGlobalWarrantChecker(t *testing.T) {
 	packages := []discovery.Package{
+		{Name: "rust/board-vm-client", Language: "rust"},
 		{Name: "rust/game-clock", Language: "rust"},
 		{Name: "rust/fixed-point", Language: "rust"},
 		{Name: "rust/ca-assurance-report", Language: "rust"},
@@ -285,11 +286,13 @@ func TestGameClockInputsSelectRustConsumerAndGlobalWarrantChecker(t *testing.T) 
 
 func TestGameInputFrameV1SelectsRustAndTypeScriptConsumers(t *testing.T) {
 	packages := []discovery.Package{
+		{Name: "rust/board-vm-client", Language: "rust"},
 		{Name: "rust/game-input-frame", Language: "rust"},
 		{Name: "rust/game-clock", Language: "rust"},
 		{Name: "rust/fixed-point", Language: "rust"},
 		{Name: "rust/ca-assurance-report", Language: "rust"},
 		{Name: "rust/warrant-ir", Language: "rust"},
+		{Name: "python/warrant-oracle", Language: "python"},
 		{Name: "typescript/game-input-frame", Language: "typescript"},
 		{Name: "typescript/board-vm-client", Language: "typescript"},
 	}
@@ -3766,6 +3769,7 @@ func TestRepositoryInputConsumersPlan(t *testing.T) {
 
 func TestFixedPointInputConsumersSelectExactRustReaders(t *testing.T) {
 	packages := []discovery.Package{
+		{Name: "rust/board-vm-client", Language: "rust"},
 		{Name: "rust/fixed-point", Language: "rust"},
 		{Name: "rust/game-clock", Language: "rust"},
 		{Name: "rust/ca-assurance-report", Language: "rust"},
@@ -3780,6 +3784,9 @@ func TestFixedPointInputConsumersSelectExactRustReaders(t *testing.T) {
 			want["rust/game-clock"] = true
 			want["rust/ca-assurance-report"] = true
 			want["rust/warrant-ir"] = true
+			if input == "code/packages/rust/.cargo/config.toml" {
+				want["rust/board-vm-client"] = true
+			}
 		case "code/specs/fixed-point.warrant":
 			want["rust/ca-assurance-report"] = true
 			want["rust/warrant-ir"] = true
