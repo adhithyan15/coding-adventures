@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import math
 
+from _harness import register_module_tests
+from coding_adventures_test_bootstrap import Suite
 from dsp_complex import ComplexTensor
 
 from dsp_fft import fft, fft_scalar, ifft, ifft_scalar
@@ -80,3 +82,8 @@ def test_single_element_fft() -> None:
     assert math.isclose(spec.real()[0], 4.2)
     rec = ifft(spec)
     assert math.isclose(rec.real()[0], 4.2)
+
+
+def register_tests(suite: Suite, prefix: str = "fft") -> None:
+    """Register all radix-2 FFT tests on ``suite``."""
+    register_module_tests(suite, prefix, globals())
