@@ -8,7 +8,8 @@
 use hnl_builder::datapath::*;
 use hnl_builder::{BuildError, Limits, NetlistBuilder};
 
-const CAP: usize = 65_536;
+/// The default width cap, which is `gate_netlist_format::MAX_WIDTH`.
+const CAP: usize = Limits::DEFAULT.max_width;
 const HUGE: [usize; 5] = [
     CAP + 1,
     u32::MAX as usize,
