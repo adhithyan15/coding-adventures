@@ -1,0 +1,20 @@
+-- D167: direct zero-argument initializer, with passing, false-model and panic outcomes.
+warrant b2_nullary v1
+  record State(live: Bool)
+
+  model valid(s: State) -> Bool = s.live
+  op start() -> State
+  op bad() -> State
+  op explode() -> State
+
+  example start_honest:
+    valid(start()) == true
+  example start_other:
+    valid(start()) == true
+  example bad_model:
+    valid(bad()) == true
+  example panic_init:
+    valid(explode()) == true
+
+  claim bool_identity:
+    forall flag: Bool. flag == flag

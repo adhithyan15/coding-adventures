@@ -77,6 +77,31 @@ func (file File) Metadata() (Metadata, bool) {
 	return Metadata{Level: file.level, Number: file.number, FileSize: file.size}, true
 }
 
+// CompareUserBounds compares user against the user-key portions of the
+// validated smallest and largest internal-key boundaries. Internal-key
+// sequence and kind do not participate. The zero File returns zero results
+// and ErrUnconfigured. It does not allocate or expose the stored boundaries.
+func (file File) CompareUserBounds(user []byte) (toSmallest int, toLargest int, err error) {
+	if !file.configured {
+		return 0, 0, ErrUnconfigured
+	}
+	smallest, _ := storageleveldbinternalkey.Parse(file.smallest)
+	largest, _ := storageleveldbinternalkey.Parse(file.largest)
+	return bytes.Compare(user, smallest.UserKey), bytes.Compare(user, largest.UserKey), nil
+}
+
+// CompareLargestKey compares the largest validated internal key with probe
+// using the LevelDB internal-key order. The zero File returns zero and
+// ErrUnconfigured before inspecting probe. Malformed probes preserve the
+// exact internal-key codec error. This operation does not allocate or expose
+// the stored boundary.
+func (file File) CompareLargestKey(probe []byte) (int, error) {
+	if !file.configured {
+		return 0, ErrUnconfigured
+	}
+	return storageleveldbinternalkey.Compare(file.largest, probe)
+}
+
 // CompareSmallest orders file declarations by smallest internal key, then by
 // ascending file number. It is intended to order files within one level.
 func CompareSmallest(left, right File) (int, error) {
