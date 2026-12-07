@@ -222,7 +222,7 @@ fn r16(n: usize) -> u64 {
 /// `SET_SLOT_BYTES`, `BIT_BYTES`, `ENTRY_BYTES`): the finished [`Netlist`] is
 /// made of exactly those records (`Net`, `Instance`, one `HashMap` entry per
 /// connection), whether the builder emits them or `flatten()` copies them.
-/// The flat formulas in [`FlatAcc`] must stay in step with
+/// The flat formulas in `FlatAcc` must stay in step with
 /// `gate-netlist-format/src/flatten.rs`; the storage formulas add what the
 /// builder itself keeps while building (its own net table, name sets and pin
 /// arena).  Names are rounded up to 16 bytes, as the allocator does.
@@ -486,7 +486,7 @@ impl fmt::Display for Shown<'_> {
 
 impl fmt::Display for BuildError {
     /// Every string field is printed escaped (names with `{:?}`, labels and
-    /// messages through [`Shown`]), so an error
+    /// messages through `Shown`), so an error
     /// built from hostile text (a name, or the `what` label of
     /// [`NetlistBuilder::check_width`]) cannot smuggle a newline or a
     /// terminal escape sequence into a log (CWE-117/150).
@@ -1449,12 +1449,14 @@ impl NetlistBuilder {
             return;
         };
         let width = self.nets[id].width as usize;
+        if bus.len() != width {
+            let what = format!("output {}", clip(name));
+            self.check_eq(&what, width, bus.len());
+            return;
+        }
         // One BUF per bit is charged even though most bits end up renamed
         // instead: which ones is only known at `finish()`.
-        if !self.check_eq(&format!("output {}", clip(name)), width, bus.len())
-            || !self.valid_bus(bus)
-            || !self.charge_bufs(width)
-        {
+        if !self.valid_bus(bus) || !self.charge_bufs(width) {
             return;
         }
         for (i, &src) in bus.iter().enumerate() {
@@ -2027,16 +2029,29 @@ impl NetlistBuilder {
                     });
                     return out;
                 };
-                if !self.check_eq(
-                    &format!("instance {} port {}", clip(inst), clip(&p.name)),
-                    width,
-                    bus.len(),
-                ) || !self.valid_bus(bus)
-                {
+                if bus.len() != width {
+                    // (the label is only built when it is needed)
+                    let what = format!("instance {} port {}", clip(inst), clip(&p.name));
+                    self.check_eq(&what, width, bus.len());
+                    return out;
+                }
+                if !self.valid_bus(bus) {
                     return out;
                 }
                 if bus.windows(2).any(|w| w[0].net != w[1].net) {
+                    // A gather net: `finish()` adds one net of this width,
+                    // named `{inst}_{port}_{n}`, and one BUF per bit (the
+                    // BUFs are charged below).  If the bits turn out to be
+                    // renamed onto one output port instead, the connection
+                    // names that port: charge the longest name there is.
                     gather = gather.saturating_add(width);
+                    net_name = self.limits.max_name_len;
+                    store = store.saturating_add(
+                        cost::NET
+                            + cost::BUILD_NET
+                            + 4 * r16(generated)
+                            + cost::BIT.saturating_mul(u64::from(p.width)),
+                    );
                 } else {
                     net_name = bus.first().map_or(0, |s| self.net_name_len(s.net));
                 }
