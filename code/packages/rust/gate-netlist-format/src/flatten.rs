@@ -114,7 +114,12 @@ impl Names {
         }
         let counter = self.next.entry(wanted.clone()).or_insert(1);
         loop {
-            let cand = format!("{wanted}_{counter}");
+            // exact capacity: `format!` may over-allocate up to 2x, and this
+            // string is stored for good
+            let mut cand = String::with_capacity(wanted.len() + 11);
+            cand.push_str(&wanted);
+            cand.push('_');
+            cand.push_str(&counter.to_string());
             *counter += 1;
             if self.used.insert(cand.clone()) {
                 return (cand, extra);
@@ -368,7 +373,7 @@ impl<'a> Flattener<'a> {
                         Self::bits_of(&n, port.width)
                     }
                 };
-                let entry = ENTRY_BYTES + port.name.len() as u64;
+                let entry = ENTRY_BYTES + r16(port.name.len());
                 self.charge_bytes(entry)?;
                 frame_bytes += entry;
                 child_scope.entry(port.name.clone()).or_insert(bits);
@@ -561,11 +566,19 @@ pub(crate) fn flatten_module(nl: &Netlist, top_name: &str) -> Result<Netlist, Ne
         .map(|p| (&p.name, p.width))
         .chain(top.nets.iter().map(|n| (&n.name, n.width)))
     {
-        top_bytes += ENTRY_BYTES + name.len() as u64 + BIT_BYTES * u64::from(width);
+        top_bytes += ENTRY_BYTES + r16(name.len()) + BIT_BYTES * u64::from(width);
     }
     f.charge_bytes(top_bytes)?;
+    // the top module's names also sit in the used-names sets; its nets are
+    // persistent records (net record, the name in `Net` and in the set)
+    for p in &top.ports {
+        f.charge_bytes(SET_SLOT_BYTES + r16(p.name.len()))?;
+    }
     for n in &top.nets {
-        f.charge_bytes(NET_BYTES + 2 * n.name.len() as u64)?;
+        f.charge_bytes(NET_BYTES + SET_SLOT_BYTES + 2 * r16(n.name.len()))?;
+    }
+    for i in &top.instances {
+        f.charge_bytes(SET_SLOT_BYTES + r16(i.name.len()))?;
     }
     let mut scope: Scope = HashMap::new();
     for (name, width) in top

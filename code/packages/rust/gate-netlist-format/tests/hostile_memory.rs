@@ -226,6 +226,48 @@ fn peak_heap_stays_within_the_stated_bound_at_the_limits() {
         assert!(peak < BOUND, "long net {copies}x{cells}: heap {peak}");
         assert!(rss < BOUND, "long net {copies}x{cells}: RSS {rss}");
     }
+
+    // 7. round 8: module-count padding. 360 000 empty modules (4 MB of JSON)
+    //    used to parse into ~108 MB and make validate/flatten build a pin
+    //    table per module; now refused while reading. The largest ACCEPTED
+    //    padding (MAX_MODULES) and a 60 000-instance junk module are bounded.
+    {
+        let pad = |n: usize, junk: usize| {
+            let mut mods = vec![r#""t":{"instances":[{"name":"c","type":"CONST_0"}]}"#.to_string()];
+            for i in 0..n {
+                mods.push(format!(r#""{i:x}":{{}}"#));
+            }
+            if junk > 0 {
+                let j: Vec<String> = (0..junk)
+                    .map(|_| r#"{"name":"a","type":"b"}"#.to_string())
+                    .collect();
+                mods.push(format!(r#""junk":{{"instances":[{}]}}"#, j.join(",")));
+            }
+            format!(
+                r#"{{"format":"HNL","top":"t","modules":{{{}}}}}"#,
+                mods.join(",")
+            )
+        };
+        for (n, junk, should_parse) in [
+            (360_000usize, 0usize, false),
+            (229_400, 60_000, false),
+            (4_000, 0, true),
+            (4_000, 60_000, true),
+        ] {
+            let text = pad(n, junk);
+            assert!(text.len() <= gate_netlist_format::MAX_JSON_BYTES);
+            let (peak, rss, r) = peak_with_rss(|| Netlist::from_json(&text));
+            assert_eq!(r.is_ok(), should_parse, "pad {n} junk {junk}");
+            assert!(peak < BOUND && rss < BOUND, "pad parse: {peak} / {rss}");
+            if let Ok(nl) = r {
+                let (peak, rss, rep) = peak_with_rss(|| nl.validate());
+                assert!(peak < BOUND && rss < BOUND, "pad validate: {peak} / {rss}");
+                assert!(rep.errors.len() <= 1001);
+                let (peak, rss, _) = peak_with_rss(|| nl.flatten());
+                assert!(peak < BOUND && rss < BOUND, "pad flatten: {peak} / {rss}");
+            }
+        }
+    }
 }
 
 /// Like `peak_of`, plus the peak resident set in bytes (Linux VmHWM after a

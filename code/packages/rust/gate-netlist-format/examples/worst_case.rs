@@ -654,5 +654,57 @@ fn main() {
                 &format!(" {}", if r.is_ok() { "ok" } else { "limit error" }),
             );
         }
+        // round 8: module-count padding, parse then validate then flatten
+        for (n, junk) in [
+            (360_000usize, 0usize),
+            (229_400, 60_000),
+            (4_000, 0),
+            (4_000, 60_000),
+        ] {
+            let mut mods = vec![r#""t":{"instances":[{"name":"c","type":"CONST_0"}]}"#.to_string()];
+            for i in 0..n {
+                mods.push(format!(r#""{i:x}":{{}}"#));
+            }
+            if junk > 0 {
+                let j: Vec<String> = (0..junk)
+                    .map(|_| r#"{"name":"a","type":"b"}"#.to_string())
+                    .collect();
+                mods.push(format!(r#""junk":{{"instances":[{}]}}"#, j.join(",")));
+            }
+            let text = format!(
+                r#"{{"format":"HNL","top":"t","modules":{{{}}}}}"#,
+                mods.join(",")
+            );
+            let (s, p, r) = measure(|| Netlist::from_json(&text));
+            let shape = format!(
+                "{} B: {n} empty modules + {junk}-instance junk module",
+                text.len()
+            );
+            row(
+                "from_json",
+                &shape,
+                s,
+                p,
+                if r.is_ok() { " ok" } else { " refused" },
+            );
+            if let Ok(nl) = r {
+                let (s, p, rep) = measure(|| nl.validate());
+                row(
+                    "validate",
+                    &shape,
+                    s,
+                    p,
+                    &format!(" {} errors", rep.errors.len()),
+                );
+                let (s, p, r) = measure(|| nl.flatten());
+                row(
+                    "flatten",
+                    &shape,
+                    s,
+                    p,
+                    if r.is_ok() { " ok" } else { " limit error" },
+                );
+            }
+        }
     }
 }
