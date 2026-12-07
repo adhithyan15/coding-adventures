@@ -67,12 +67,171 @@ func TestNewValidationAndZeroReader(t *testing.T) {
 	if record, ok, err := zero.Next(); record.Offset != 0 || len(record.Bytes) != 0 || ok || err != nil || zero.Offset() != 0 {
 		t.Fatalf("zero reader=(%+v,%v,%v), offset=%d", record, ok, err, zero.Offset())
 	}
+	if end, ok := zero.LastRecordEnd(); end != 0 || ok {
+		t.Fatalf("zero reader last end=(%d,%t)", end, ok)
+	}
+	var nilReader *Reader
+	if end, ok := nilReader.LastRecordEnd(); end != 0 || ok {
+		t.Fatalf("nil reader last end=(%d,%t)", end, ok)
+	}
 	reader, err := New(input, 0, 8, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if record, ok, err := reader.Next(); record.Offset != 0 || ok || err != nil || reader.Offset() != 0 || len(input.calls) != 0 {
 		t.Fatalf("empty reader=(%+v,%v,%v), offset=%d calls=%v", record, ok, err, reader.Offset(), input.calls)
+	}
+	if end, ok := reader.LastRecordEnd(); end != 0 || ok {
+		t.Fatalf("empty reader last end=(%d,%t)", end, ok)
+	}
+}
+
+func TestLastRecordEndTracksOnlySuccessfullyDeliveredRecords(t *testing.T) {
+	first := frame(storageleveldblogfragment.Full, nil)
+	second := frame(storageleveldblogfragment.Full, []byte("next"))
+	image := append(append([]byte(nil), first...), second...)
+	input := &traceReader{image: image}
+	reader, err := New(input, int64(len(image)), 64, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if end, ok := reader.LastRecordEnd(); end != 0 || ok {
+		t.Fatalf("initial end=(%d,%t)", end, ok)
+	}
+	for index, want := range []struct {
+		start int64
+		end   int64
+		value []byte
+	}{{0, int64(len(first)), nil}, {int64(len(first)), int64(len(image)), []byte("next")}} {
+		record, ok, err := reader.Next()
+		if err != nil || !ok || record.Offset != want.start || !bytes.Equal(record.Bytes, want.value) {
+			t.Fatalf("record %d=(%+v,%t,%v)", index, record, ok, err)
+		}
+		if end, ok := reader.LastRecordEnd(); !ok || end != want.end || end != reader.Offset() {
+			t.Fatalf("record %d end=(%d,%t), reader offset=%d want=%d", index, end, ok, reader.Offset(), want.end)
+		}
+	}
+	if record, ok, err := reader.Next(); record.Offset != 0 || ok || err != nil {
+		t.Fatalf("EOF=(%+v,%t,%v)", record, ok, err)
+	}
+	if end, ok := reader.LastRecordEnd(); !ok || end != int64(len(image)) {
+		t.Fatalf("EOF replaced last record end: (%d,%t)", end, ok)
+	}
+}
+
+func TestLastRecordEndUsesLastFragmentEndAndSurvivesDropsAndFailures(t *testing.T) {
+	const block = storageleveldblogfragment.BlockBytes
+	first := frame(storageleveldblogfragment.Full, []byte("before"))
+	left := bytes.Repeat([]byte{'l'}, block-len(first)-storageleveldblogfragment.HeaderBytes)
+	pending := frame(storageleveldblogfragment.First, left)
+	last := frame(storageleveldblogfragment.Last, []byte("right"))
+	unknown := rawFrame(250, []byte("drop"))
+	image := make([]byte, block+len(last)+len(unknown))
+	copy(image, first)
+	copy(image[len(first):], pending)
+	copy(image[block:], append(append([]byte(nil), last...), unknown...))
+	input := &traceReader{image: image}
+	reader, err := New(input, int64(len(image)), block, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	initialRecord, ok, err := reader.Next()
+	if err != nil || !ok || initialRecord.Offset != 0 || !bytes.Equal(initialRecord.Bytes, []byte("before")) {
+		t.Fatalf("initial record=(%+v,%t,%v)", initialRecord, ok, err)
+	}
+	if end, ok := reader.LastRecordEnd(); !ok || end != int64(len(first)) {
+		t.Fatalf("initial end=(%d,%t), want %d", end, ok, len(first))
+	}
+	record, ok, err := reader.Next()
+	wantEnd := int64(block + len(last))
+	if err != nil || !ok || record.Offset != int64(len(first)) || len(record.Bytes) != len(left)+len("right") || !bytes.HasPrefix(record.Bytes, left) || !bytes.HasSuffix(record.Bytes, []byte("right")) {
+		t.Fatalf("fragmented record=(%+v,%t,%v)", record, ok, err)
+	}
+	if end, ok := reader.LastRecordEnd(); !ok || end != wantEnd {
+		t.Fatalf("fragment end=(%d,%t), want %d", end, ok, wantEnd)
+	}
+	if record, ok, err := reader.Next(); record.Offset != 0 || ok || err != nil {
+		t.Fatalf("drop/EOF=(%+v,%t,%v)", record, ok, err)
+	}
+	if end, ok := reader.LastRecordEnd(); !ok || end != wantEnd {
+		t.Fatalf("drop/EOF changed last end=(%d,%t), want %d", end, ok, wantEnd)
+	}
+
+	// A later source refusal is sticky but cannot erase a record already
+	// returned to the caller.
+	faultImage := make([]byte, block+20)
+	copy(faultImage, first)
+	faultReader := &traceReader{image: faultImage, failOffset: block, failError: errDevice}
+	failed, err := New(faultReader, int64(len(faultImage)), 64, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := failed.Next(); err != nil || !ok {
+		t.Fatalf("pre-fault record ok=%t err=%v", ok, err)
+	}
+	if _, ok, err := failed.Next(); ok || err != errDevice {
+		t.Fatalf("later failure ok=%t err=%v", ok, err)
+	}
+	if end, ok := failed.LastRecordEnd(); !ok || end != int64(len(first)) {
+		t.Fatalf("source failure changed last end=(%d,%t)", end, ok)
+	}
+}
+
+func TestLastRecordEndStaysUnsetWhenReportPolicyRejectsBeforeDelivery(t *testing.T) {
+	good := frame(storageleveldblogfragment.Full, []byte("good"))
+	bad := rawFrame(250, []byte("discarded"))
+	image := append(append([]byte(nil), good...), bad...)
+	input := &traceReader{image: image}
+	reader, err := NewWithReportPolicy(input, int64(len(image)), 64, func(Report) error { return errDevice })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := reader.Next(); err != nil || !ok {
+		t.Fatalf("valid first record ok=%t err=%v", ok, err)
+	}
+	prior := int64(len(good))
+	if end, ok := reader.LastRecordEnd(); !ok || end != prior {
+		t.Fatalf("first end=(%d,%t), want %d", end, ok, prior)
+	}
+	if _, ok, err := reader.Next(); ok || err != errDevice {
+		t.Fatalf("rejected report ok=%t err=%v", ok, err)
+	}
+	if end, ok := reader.LastRecordEnd(); !ok || end != prior {
+		t.Fatalf("report refusal changed end=(%d,%t), want %d", end, ok, prior)
+	}
+
+	// Rejection before any successful record leaves the value absent.
+	emptyReader, err := NewWithReportPolicy(&traceReader{image: bad}, int64(len(bad)), 64, func(Report) error { return errDevice })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := emptyReader.Next(); ok || err != errDevice {
+		t.Fatalf("first refused report ok=%t err=%v", ok, err)
+	}
+	if end, ok := emptyReader.LastRecordEnd(); end != 0 || ok {
+		t.Fatalf("refused initial report end=(%d,%t)", end, ok)
+	}
+}
+
+func TestLastRecordEndWaitsForSameFeedDropReportBeforeCandidateDelivery(t *testing.T) {
+	pending := frame(storageleveldblogfragment.First, []byte("unfinished"))
+	candidate := frame(storageleveldblogfragment.Full, []byte("complete candidate"))
+	image := append(append([]byte(nil), pending...), candidate...)
+	input := &traceReader{image: image}
+	reader, err := NewWithReportPolicy(input, int64(len(image)), 64, func(report Report) error {
+		if report != (Report{Kind: LogicalDrop, Offset: int64(len(pending)), Bytes: uint64(len("unfinished")), Reason: storageleveldblogreplayrecords.PartialBeforeFull}) {
+			t.Fatalf("same-feed report=%+v", report)
+		}
+		return errDevice
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if record, ok, err := reader.Next(); record.Offset != 0 || ok || err != errDevice {
+		t.Fatalf("refused candidate=(%+v,%t,%v)", record, ok, err)
+	}
+	if end, ok := reader.LastRecordEnd(); end != 0 || ok {
+		t.Fatalf("candidate end recorded before report admission=(%d,%t)", end, ok)
 	}
 }
 
@@ -107,6 +266,9 @@ func TestNewAtValidationRoundingAndNoReadAtOrBeyondEOF(t *testing.T) {
 				if record, ok, err := reader.Next(); record.Offset != 0 || ok || err != nil || reader.Offset() != test.file || len(input.calls) != before {
 					t.Fatalf("no-read result=(%+v,%v,%v) offset=%d calls=%v", record, ok, err, reader.Offset(), input.calls)
 				}
+				if end, ok := reader.LastRecordEnd(); end != 0 || ok {
+					t.Fatalf("no-read last end=(%d,%t)", end, ok)
+				}
 			}
 		})
 	}
@@ -125,6 +287,9 @@ func TestNewAtSkipsBeforeFloorAndKeepsExactStart(t *testing.T) {
 	record, ok, err := reader.Next()
 	if err != nil || !ok || record.Offset != int64(len(before)) || !bytes.Equal(record.Bytes, []byte("exact")) || len(reports) != 0 {
 		t.Fatalf("exact-boundary result=(%+v,%v,%v), reports=%+v", record, ok, err, reports)
+	}
+	if end, ok := reader.LastRecordEnd(); !ok || end != int64(len(image)) {
+		t.Fatalf("resynchronized last end=(%d,%t), want %d", end, ok, len(image))
 	}
 }
 
@@ -390,6 +555,9 @@ func TestTornFinalRecordEndsQuietlyAtFileSize(t *testing.T) {
 	if record, ok, err := reader.Next(); record.Offset != 0 || ok || err != nil || len(reports) != 0 || reader.Offset() != int64(len(image)) || len(input.calls) != 1 {
 		t.Fatalf("torn EOF=(%+v,%v,%v), reports=%+v offset=%d calls=%v", record, ok, err, reports, reader.Offset(), input.calls)
 	}
+	if end, ok := reader.LastRecordEnd(); end != 0 || ok {
+		t.Fatalf("torn EOF produced last end=(%d,%t)", end, ok)
+	}
 }
 
 func TestSourceAndRecordLimitErrorsAreStickyAtAttempt(t *testing.T) {
@@ -402,6 +570,9 @@ func TestSourceAndRecordLimitErrorsAreStickyAtAttempt(t *testing.T) {
 		if record, ok, got := reader.Next(); record.Offset != 0 || ok || got != errDevice || reader.Offset() != 0 {
 			t.Fatalf("source failure=(%+v,%v,%v), offset=%d", record, ok, got, reader.Offset())
 		}
+	}
+	if end, ok := reader.LastRecordEnd(); end != 0 || ok {
+		t.Fatalf("source failure produced last end=(%d,%t)", end, ok)
 	}
 	if len(input.calls) != 1 {
 		t.Fatalf("sticky source calls=%v", input.calls)
@@ -417,6 +588,9 @@ func TestSourceAndRecordLimitErrorsAreStickyAtAttempt(t *testing.T) {
 		if record, ok, got := reader.Next(); record.Offset != 0 || ok || got != storageleveldblogreassembly.ErrRecordTooLarge || reader.Offset() != 0 {
 			t.Fatalf("size failure=(%+v,%v,%v), offset=%d", record, ok, got, reader.Offset())
 		}
+	}
+	if end, ok := reader.LastRecordEnd(); end != 0 || ok {
+		t.Fatalf("record-size refusal produced last end=(%d,%t)", end, ok)
 	}
 	if len(input.calls) != 1 {
 		t.Fatalf("sticky cap calls=%v", input.calls)
@@ -436,14 +610,23 @@ func FuzzReplayStream(f *testing.F) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		lastEnd, hasLastEnd := reader.LastRecordEnd()
 		for i := 0; i < 16; i++ {
 			record, ok, err := reader.Next()
+			end, hasEnd := reader.LastRecordEnd()
 			if err != nil || !ok {
+				if end != lastEnd || hasEnd != hasLastEnd {
+					t.Fatalf("non-delivery changed last end from (%d,%t) to (%d,%t)", lastEnd, hasLastEnd, end, hasEnd)
+				}
 				break
 			}
 			if record.Offset < 0 || len(record.Bytes) > int(limit) {
 				t.Fatalf("invalid record=%+v", record)
 			}
+			if !hasEnd || end != reader.Offset() || (hasLastEnd && end <= lastEnd) {
+				t.Fatalf("delivered end=(%d,%t), prior=(%d,%t), reader offset=%d", end, hasEnd, lastEnd, hasLastEnd, reader.Offset())
+			}
+			lastEnd, hasLastEnd = end, hasEnd
 		}
 		_ = reports
 	})
@@ -464,14 +647,23 @@ func FuzzReplayStreamAt(f *testing.F) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		lastEnd, hasLastEnd := reader.LastRecordEnd()
 		for i := 0; i < 8; i++ {
 			record, ok, err := reader.Next()
+			end, hasEnd := reader.LastRecordEnd()
 			if err != nil || !ok {
+				if end != lastEnd || hasEnd != hasLastEnd {
+					t.Fatalf("non-delivery changed end from (%d,%t) to (%d,%t)", lastEnd, hasLastEnd, end, hasEnd)
+				}
 				break
 			}
 			if record.Offset < initial || len(record.Bytes) > 64 {
 				t.Fatalf("invalid initial-offset record=%+v, initial=%d", record, initial)
 			}
+			if !hasEnd || end != reader.Offset() || (hasLastEnd && end <= lastEnd) {
+				t.Fatalf("delivered end=(%d,%t), prior=(%d,%t), reader offset=%d", end, hasEnd, lastEnd, hasLastEnd, reader.Offset())
+			}
+			lastEnd, hasLastEnd = end, hasEnd
 		}
 	})
 }

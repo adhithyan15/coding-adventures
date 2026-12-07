@@ -57,3 +57,19 @@ mutation(
     "TestRecoverEmptyBatchDoesNotAdvanceSequence",
     "empty batch recovery=",
 )
+
+mutation(
+    "append-position-is-last-admitted-record-end-not-file-size",
+    "lastRecordEnd, _ := stream.LastRecordEnd()\n\treturn Recovered{Run: memtable.Freeze(), LastSequence: lastSequence, HasSequence: hasSequence}, lastRecordEnd, nil",
+    "lastRecordEnd := fileSize\n\treturn Recovered{Run: memtable.Freeze(), LastSequence: lastSequence, HasSequence: hasSequence}, lastRecordEnd, nil",
+    "TestRecoverForAppendKeepsAdmittedPrefixBeforeQuietTornTail",
+    "torn-tail recovery=",
+)
+
+mutation(
+    "semantic-refusal-withholds-physical-position",
+    "span, err := storageleveldbwalbatchapply.Apply(&memtable, record.Bytes, limits.MaxOperations, limits.MaxFieldBytes)\n\t\tif err != nil {\n\t\t\treturn Recovered{}, 0, err\n\t\t}",
+    "span, err := storageleveldbwalbatchapply.Apply(&memtable, record.Bytes, limits.MaxOperations, limits.MaxFieldBytes)\n\t\tif err != nil {\n\t\t\treturn Recovered{}, record.Offset, err\n\t\t}",
+    "TestRecoverReportAndRecordRefusalsReturnZeroAndStopReads",
+    "late semantic refusal=",
+)
