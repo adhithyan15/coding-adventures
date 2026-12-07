@@ -1,5 +1,6 @@
 cargo test --locked -p hnl-builder -- --nocapture
-cargo test --locked -q -p hnl-builder --release --test hostile_input --test hostile_resource --test hostile_arith --test hostile_fuzz
+cargo build --locked -q -p hnl-builder --release --example worst_case
+cargo test --locked -q -p hnl-builder --release --test hostile_input --test hostile_resource --test hostile_arith --test hostile_fuzz --test hostile_review --test hostile_round3 --test hostile_release
 cargo clippy --locked -p hnl-builder --all-targets -- -D warnings
 set "RUSTDOCFLAGS=-D warnings" && cargo doc --locked -p hnl-builder --no-deps
 cargo run --locked -q -p coding_adventures_ca_capability_analyzer -- --dir .

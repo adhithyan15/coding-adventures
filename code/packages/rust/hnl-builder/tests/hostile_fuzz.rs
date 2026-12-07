@@ -57,6 +57,7 @@ fn limits() -> Limits {
         max_modules: 16,
         max_module_depth: 4,
         max_name_len: 16,
+        ..Limits::DEFAULT
     }
 }
 

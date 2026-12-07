@@ -121,7 +121,8 @@ struct Design {
 
 /// Build a random acyclic design.  `async_from_nets` allows R/S pins to be
 /// driven by arbitrary internal nets (which can make the async feedback
-/// oscillate: the simulator must then answer `Unstable`, not hang).
+/// depend on flop state: the simulator must then refuse the design with
+/// `Unsupported`, not run it).
 fn random_design(rng: &mut Rng, with_flops: bool, async_from_nets: bool) -> Design {
     let n_in = 2 + rng.below(4) as usize;
     let mut inputs: Vec<(String, u32)> = vec![("clk".into(), 1)];
@@ -377,7 +378,12 @@ fn fuzz_64_lane_mode_equals_64_scalar_runs() {
     let runs = (iters() / 10).max(20);
     for it in 0..runs {
         let d = random_design(&mut rng, true, it % 4 == 0);
-        let mut wide = HnlSimulator64::new(&d.nl).unwrap();
+        // Designs whose R/S happen to read flop state are (correctly) refused.
+        let mut wide = match HnlSimulator64::new(&d.nl) {
+            Ok(w) => w,
+            Err(HnlError::Unsupported(_)) => continue,
+            Err(e) => panic!("iter {it}: {e}"),
+        };
         let mut scalars: Vec<HnlSimulator> =
             (0..64).map(|_| HnlSimulator::new(&d.nl).unwrap()).collect();
         let check = |wide: &HnlSimulator64, scalars: &[HnlSimulator], what: &str| {
@@ -433,7 +439,7 @@ fn fuzz_64_lane_mode_equals_64_scalar_runs() {
                     diverged_ok = r64.is_ok() == all_ok;
                     if r64.is_err() {
                         assert!(diverged_ok, "iter {it} step {step}: Ok/Err disagree");
-                        break; // Unstable: stop this design
+                        break;
                     }
                 }
             }
@@ -573,7 +579,7 @@ fn fuzz_hostile_drive_of_random_designs_never_panics() {
         let names = all_names(&d.nl);
         match HnlSimulator::new(&d.nl) {
             Ok(mut sim) => hammer(&mut sim, &mut rng, &names, 60),
-            Err(HnlError::Unstable) => {}
+            Err(HnlError::Unsupported(_)) => {} // state-dependent R/S
             Err(e) => panic!("random valid design rejected: {e}"),
         }
     }
