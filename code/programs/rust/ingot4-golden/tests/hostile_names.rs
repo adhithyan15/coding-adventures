@@ -3,7 +3,9 @@
 
 mod common;
 use common::{committed, data_dir};
-use ingot4_golden::{find, validate_file_name, DirStore, GoldenError, MemStore, Store};
+use ingot4_golden::{
+    find, generate, validate_file_name, DirStore, GoldenError, MemStore, Store, MAX_FILE_BYTES,
+};
 use std::path::PathBuf;
 
 const BAD_NAMES: [&str; 14] = [
@@ -117,7 +119,7 @@ fn hostile_symlinks_are_refused_for_read_and_write_and_the_target_is_untouched()
 }
 
 #[test]
-fn hostile_oversized_file_on_disk_is_refused_before_reading() {
+fn hostile_oversized_file_on_disk_is_refused() {
     let d = Scratch::new("big");
     std::fs::write(d.0.join("G1.hex"), vec![b'x'; 70_000]).unwrap();
     let s = DirStore::new(d.0.clone()).unwrap();
@@ -125,6 +127,242 @@ fn hostile_oversized_file_on_disk_is_refused_before_reading() {
         s.read("G1.hex"),
         Err(GoldenError::TooLarge { .. })
     ));
+}
+
+/// The cap is enforced by *reading*, not by trusting `metadata().len()`: a
+/// 100 MB sparse file is refused, and `len` shows only cap + 1 bytes were read.
+#[test]
+fn a_file_larger_than_the_cap_is_refused_after_at_most_cap_plus_one_bytes() {
+    let d = Scratch::new("sparse");
+    let f = std::fs::File::create(d.0.join("G1.hex")).unwrap();
+    f.set_len(100_000_000).unwrap();
+    let s = DirStore::new(d.0.clone()).unwrap();
+    assert_eq!(
+        s.read("G1.hex").unwrap_err(),
+        GoldenError::TooLarge {
+            file: "G1.hex".into(),
+            len: MAX_FILE_BYTES + 1
+        }
+    );
+    // Exactly at the cap is fine.
+    std::fs::write(d.0.join("G2.hex"), vec![b'y'; MAX_FILE_BYTES]).unwrap();
+    assert_eq!(s.read("G2.hex").unwrap().unwrap().len(), MAX_FILE_BYTES);
+}
+
+/// A directory named like a corpus file is refused, not read.
+#[test]
+fn a_directory_named_like_a_corpus_file_is_refused_on_read() {
+    let d = Scratch::new("dirread");
+    std::fs::create_dir(d.0.join("G1.hex")).unwrap();
+    let s = DirStore::new(d.0.clone()).unwrap();
+    assert!(matches!(s.read("G1.hex"), Err(GoldenError::BadName(_))));
+}
+
+/// Run `mkfifo`; `None` (with a printed note) if it is not available.
+#[cfg(target_os = "linux")]
+fn make_fifo(path: &std::path::Path) -> Option<()> {
+    match std::process::Command::new("mkfifo").arg(path).status() {
+        Ok(s) if s.success() => Some(()),
+        other => {
+            eprintln!("SKIPPED: mkfifo unavailable or failed ({other:?})");
+            None
+        }
+    }
+}
+
+/// A FIFO named like a corpus file must be refused promptly, not hang the read
+/// waiting for a writer (a hang would also bypass the size cap).
+#[cfg(target_os = "linux")]
+#[test]
+fn a_fifo_named_like_a_corpus_file_is_refused_not_hung() {
+    let d = Scratch::new("fifo");
+    if make_fifo(&d.0.join("G1.hex")).is_none() {
+        return;
+    }
+    let s = DirStore::new(d.0.clone()).unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(s.read("G1.hex"));
+    });
+    let r = rx
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("read of a FIFO hung");
+    assert!(matches!(r, Err(GoldenError::BadName(_))), "{r:?}");
+}
+
+/// Write a copy of the committed sources into `dir`.
+fn plant_sources(dir: &std::path::Path) {
+    let mut s = DirStore::new(dir.to_path_buf()).unwrap();
+    for (name, bytes) in common::sources_only().files {
+        s.write(&name, &bytes).unwrap();
+    }
+}
+
+fn leftovers(dir: &std::path::Path) -> Vec<String> {
+    std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| n.starts_with('.'))
+        .collect()
+}
+
+/// A hard link planted at a target shares its inode with a file outside the data
+/// directory.  Writing *through* it would change that file; `gen` must instead
+/// replace the directory entry and leave the outside file alone.
+#[cfg(unix)]
+#[test]
+fn gen_does_not_write_through_a_hard_link_to_an_outside_file() {
+    use std::os::unix::fs::MetadataExt;
+    let outside = Scratch::new("hl-outside");
+    let inside = Scratch::new("hl-inside");
+    plant_sources(&inside.0);
+    let victim = outside.0.join("precious.txt");
+    std::fs::write(&victim, b"do not touch").unwrap();
+    std::fs::hard_link(&victim, inside.0.join("G1.hex")).unwrap();
+    assert_eq!(std::fs::metadata(&victim).unwrap().nlink(), 2);
+
+    let mut s = DirStore::new(inside.0.clone()).unwrap();
+    generate(&mut s).unwrap();
+
+    assert_eq!(std::fs::read(&victim).unwrap(), b"do not touch");
+    assert_eq!(
+        std::fs::metadata(&victim).unwrap().nlink(),
+        1,
+        "link replaced"
+    );
+    let fresh = std::fs::read_to_string(inside.0.join("G1.hex")).unwrap();
+    assert!(fresh.starts_with(':'), "G1.hex now holds the generated hex");
+    assert!(leftovers(&inside.0).is_empty());
+}
+
+/// `gen` replaces a planted symlink (it does not follow it) and an outside
+/// target stays unchanged.
+#[cfg(unix)]
+#[test]
+fn gen_replaces_a_planted_symlink_without_following_it() {
+    let outside = Scratch::new("sl-outside");
+    let inside = Scratch::new("sl-inside");
+    plant_sources(&inside.0);
+    let victim = outside.0.join("precious.txt");
+    std::fs::write(&victim, b"do not touch").unwrap();
+    std::os::unix::fs::symlink(&victim, inside.0.join("G2.expect.json")).unwrap();
+    let mut s = DirStore::new(inside.0.clone()).unwrap();
+    generate(&mut s).unwrap();
+    assert_eq!(std::fs::read(&victim).unwrap(), b"do not touch");
+    let meta = std::fs::symlink_metadata(inside.0.join("G2.expect.json")).unwrap();
+    assert!(meta.is_file(), "the symlink entry was replaced by a file");
+}
+
+/// `gen` replaces a FIFO planted at a target instead of opening (and hanging on) it.
+#[cfg(target_os = "linux")]
+#[test]
+fn gen_replaces_a_planted_fifo() {
+    let inside = Scratch::new("fifo-gen");
+    plant_sources(&inside.0);
+    if make_fifo(&inside.0.join("G3.hex")).is_none() {
+        return;
+    }
+    let mut s = DirStore::new(inside.0.clone()).unwrap();
+    generate(&mut s).unwrap();
+    assert!(std::fs::symlink_metadata(inside.0.join("G3.hex"))
+        .unwrap()
+        .is_file());
+}
+
+/// A rename that fails part-way: the set is *not* atomic.  Earlier targets keep
+/// their new content, later ones their old content, and every temporary is
+/// removed.  OBSERVED, so a change to it is a visible decision.
+#[cfg(unix)]
+#[test]
+fn observed_a_failed_rename_leaves_earlier_targets_new_and_removes_all_temporaries() {
+    let d = Scratch::new("partial");
+    plant_sources(&d.0);
+    std::fs::write(d.0.join("G1.hex"), b"old1").unwrap();
+    std::fs::write(d.0.join("G1.expect.json"), b"old2").unwrap();
+    // G2.hex is a non-empty directory: rename(file, dir) fails.
+    std::fs::create_dir(d.0.join("G2.hex")).unwrap();
+    std::fs::write(d.0.join("G2.hex").join("x"), b"x").unwrap();
+    std::fs::write(d.0.join("G2.expect.json"), b"old4").unwrap();
+    let mut s = DirStore::new(d.0.clone()).unwrap();
+    let e = generate(&mut s).unwrap_err();
+    assert!(
+        matches!(&e, GoldenError::Io { file, .. } if file == "G2.hex"),
+        "{e:?}"
+    );
+    assert_ne!(std::fs::read(d.0.join("G1.hex")).unwrap(), b"old1");
+    assert_ne!(std::fs::read(d.0.join("G1.expect.json")).unwrap(), b"old2");
+    assert_eq!(std::fs::read(d.0.join("G2.expect.json")).unwrap(), b"old4");
+    assert!(leftovers(&d.0).is_empty(), "{:?}", leftovers(&d.0));
+}
+
+/// A failure while *staging* (here: every temporary name for the second output
+/// is taken) touches no target, and the first output's temporary is removed.
+#[test]
+fn a_staging_failure_touches_no_target_and_cleans_up() {
+    let d = Scratch::new("stage-fail");
+    let pid = std::process::id();
+    for attempt in 0..8 {
+        std::fs::write(
+            d.0.join(format!(".ingot4-gen-{pid}-1-{attempt}.tmp")),
+            b"stale",
+        )
+        .unwrap();
+    }
+    let mut s = DirStore::new(d.0.clone()).unwrap();
+    let files = vec![
+        ("A1.hex".to_string(), b"a".to_vec()),
+        ("A2.hex".to_string(), b"b".to_vec()),
+    ];
+    let e = s.write_all(&files).unwrap_err();
+    assert!(
+        matches!(&e, GoldenError::Io { file, message } if file == "A2.hex" && message.contains("no free temporary name")),
+        "{e:?}"
+    );
+    assert!(!d.0.join("A1.hex").exists() && !d.0.join("A2.hex").exists());
+    // Only the 8 stale files we planted remain; the first output's temporary is gone.
+    assert_eq!(leftovers(&d.0).len(), 8);
+}
+
+/// A stale temporary from a crashed run does not block `gen`: the next free
+/// attempt name is used.
+#[test]
+fn a_stale_temporary_name_is_skipped() {
+    let d = Scratch::new("stale");
+    let pid = std::process::id();
+    std::fs::write(d.0.join(format!(".ingot4-gen-{pid}-0-0.tmp")), b"stale").unwrap();
+    let mut s = DirStore::new(d.0.clone()).unwrap();
+    s.write_all(&[("A1.hex".to_string(), b"a".to_vec())])
+        .unwrap();
+    assert_eq!(std::fs::read(d.0.join("A1.hex")).unwrap(), b"a");
+    assert_eq!(leftovers(&d.0), [format!(".ingot4-gen-{pid}-0-0.tmp")]);
+}
+
+/// A bad name anywhere in the batch is refused before any file is created.
+#[test]
+fn write_all_validates_every_name_before_creating_anything() {
+    let d = Scratch::new("batch-names");
+    let mut s = DirStore::new(d.0.clone()).unwrap();
+    let files = vec![
+        ("A1.hex".to_string(), b"a".to_vec()),
+        ("../evil".to_string(), b"b".to_vec()),
+    ];
+    assert!(matches!(s.write_all(&files), Err(GoldenError::BadName(_))));
+    assert_eq!(std::fs::read_dir(&d.0).unwrap().count(), 0);
+    let mut m = MemStore::default();
+    assert!(matches!(m.write_all(&files), Err(GoldenError::BadName(_))));
+    assert!(m.files.is_empty(), "MemStore is all-or-nothing too");
+    m.write_all(&files[..1]).unwrap();
+    assert_eq!(m.files["A1.hex"], b"a");
+}
+
+/// A successful `gen` into a real directory leaves no temporaries behind.
+#[test]
+fn a_successful_gen_leaves_no_temporaries() {
+    let d = Scratch::new("clean");
+    plant_sources(&d.0);
+    let mut s = DirStore::new(d.0.clone()).unwrap();
+    assert_eq!(generate(&mut s).unwrap().len(), 18);
+    assert!(leftovers(&d.0).is_empty());
 }
 
 #[test]

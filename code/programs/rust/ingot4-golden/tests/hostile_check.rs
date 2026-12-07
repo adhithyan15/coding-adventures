@@ -173,12 +173,34 @@ fn hostile_non_utf8_and_oversized_sources_are_refused() {
 
 #[test]
 fn hostile_assembler_input_for_u1_is_a_clean_error() {
-    for src in ["", "BOGUS 1", "ORG", "LDM 99\nHLT", "JUN nowhere"] {
+    // The last four make `intel-4004-assembler` itself panic (a `u8` overflow in
+    // `2 * parse_pair`; slicing a line by its *upper-cased* length, which differs
+    // for U+0149 and U+0390).  `compile` must turn each into a typed error.
+    let panicking = ["SRC P200", "FIN P130", "\u{149}", "\u{390}"];
+    for src in ["", "BOGUS 1", "ORG", "LDM 99\nHLT", "JUN nowhere"]
+        .into_iter()
+        .chain(panicking)
+    {
         let mut m = sources_only();
         m.write("U1.asm", src.as_bytes()).unwrap();
         let r = generate(&mut m);
         assert!(r.is_err(), "{src:?} -> {r:?}");
+        assert!(!m.files.contains_key("U1.hex"), "{src:?}: nothing written");
     }
+    for src in panicking {
+        let mut m = sources_only();
+        m.write("U1.asm", src.as_bytes()).unwrap();
+        let e = generate(&mut m).unwrap_err();
+        assert!(
+            matches!(&e, GoldenError::Compile { name, message }
+                if name == "U1" && message.contains("intel-4004-assembler panicked")),
+            "{src:?}: {e:?}"
+        );
+        let c = corrupt("U1.asm", src.as_bytes());
+        assert!(matches!(check(&c), Err(GoldenError::Compile { .. })));
+    }
+    // The ŉ case from the review is exactly the two bytes C5 89.
+    assert_eq!("\u{149}".as_bytes(), [0xC5, 0x89]);
 }
 
 // ---- semantic sabotage: valid programs with the wrong behaviour --------------------
