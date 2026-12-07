@@ -62,6 +62,21 @@ export const productsTargets: readonly QualityTarget[] = [
     },
   },
   {
+    id: "products-forme",
+    route: `${PRODUCTS_ROUTE_PREFIX}forme/`,
+    document: `${PRODUCTS_DIST_DIR}/products/forme/index.html`,
+    performanceMinimum: 0.95,
+    accessibilityMinimum: 1,
+    resources: { total: 64 * 1024, script: 0 },
+    fallback: {
+      requiredSelectors: ["main#main header.showcase h1", "aside.showcase-flow ol", "section#benefits .benefit-card", "section#evidence", "section#not-done"],
+      minimumTextCharacters: 2_000,
+      minimumLinks: 10,
+      minimumListItems: 10,
+      maximumScripts: 0,
+    },
+  },
+  {
     // The wayback collection: 75 entry cards in five sections.  The ceiling
     // leaves about 100% headroom over the built size (~95 KB) because every new
     // simulator adds a card; the cards use content-visibility so the long list

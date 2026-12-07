@@ -6,30 +6,6 @@ excerpt: Why Forme builds complete HTML first, where edge caching helps, and wha
 
 # Zero JavaScript is a delivery contract
 
-## Start with the first Forme commit
-
-The earliest Forme specification in this repository was committed on
-April 23, 2026:
-[FM00 in commit 95101a31a67](https://github.com/adhithyan15/coding-adventures/blob/95101a31a67f99b9742bc7d1dbe9c64953894d1d/code/specs/FM00-forme-vision.md),
-through [PR #1153](https://github.com/adhithyan15/coding-adventures/pull/1153).
-It began with a problem shared by blogs, documentation and typesetting tools:
-each gathers, parses, collects, transforms, renders and emits content, but
-those stages are commonly tied to one output product.
-
-That first spec proposed making the stages and their intermediate
-representations reusable. It also explicitly proposed that a page without
-interactivity ship zero bytes of JavaScript. This was part of the original
-delivery model, rather than a performance claim added after implementation.
-
-The typed stage contract followed on May 15 in
-[PR #3285](https://github.com/adhithyan15/coding-adventures/pull/3285),
-with the pipeline runtime in
-[PR #3298](https://github.com/adhithyan15/coding-adventures/pull/3298).
-The original spec also describes longer-term outputs; those goals are not
-evidence that every backend is implemented today.
-
-## Start with the document
-
 A reader follows a link to documentation. The useful result is the document:
 its headings, examples, links and navigation. Forme builds that result ahead
 of time. A static page arrives as complete HTML with its CSS and declared
@@ -39,6 +15,20 @@ That is the starting point behind **zero JavaScript by default**. The page
 does not need a client framework to reconstruct its content after loading.
 There is no baseline JavaScript bundle to fetch, parse and execute, and no
 hydration step before the document can be used.
+
+## Why build a publishing pipeline?
+
+Blogs, documentation and print tools often repeat the same work: gather the
+source, parse it, organize it, enrich it, render it and deliver the result.
+When those stages are tied to one output, adding another format or fixing
+a shared parser becomes work in several places.
+
+Forme makes the stages and the content, style and interactivity models
+explicit. A renderer can consume the parsed document without owning the
+Markdown parser, and a delivery adapter can change without rewriting the
+content pipeline. Static HTML is one useful result of that separation:
+when a document needs no interactive behavior, its delivery artifact needs
+no JavaScript runtime.
 
 ## What this changes for a reader
 
@@ -117,3 +107,8 @@ evidence; they are not an exhaustive bill of health for the whole stack.
 Read the [Forme overview](/coding-adventures/products/forme/) and its
 [documentation](/coding-adventures/products/forme/docs/) for the shipped
 pipeline, examples and current limitations.
+
+## Sources and further reading
+
+- [The original Forme design](https://github.com/adhithyan15/coding-adventures/blob/95101a31a67f99b9742bc7d1dbe9c64953894d1d/code/specs/FM00-forme-vision.md): the shared publishing stages and minimum-artifact goal.
+- [The stage contract](https://github.com/adhithyan15/coding-adventures/pull/3285) and [pipeline runtime](https://github.com/adhithyan15/coding-adventures/pull/3298): the first concrete kernel and runtime implementations.

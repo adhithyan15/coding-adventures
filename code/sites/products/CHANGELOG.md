@@ -6,6 +6,12 @@ All notable changes to the products site are recorded here.
 
 ### Added
 
+- Optional, validated benefits-first product introductions with responsive
+  hero/workflow layouts and plain-text benefit cards. Forme explains static
+  delivery, route-specific interactivity, caching boundaries and build evidence.
+- A source-backed Forme article about zero-JavaScript delivery, linked from its
+  product page. Broader component validation remains explicitly unqualified.
+
 - Initial Forme site (PF00 PF-010): `.product` model and strict validator, claims
   lint, catalog grouped by the seven product lines, one page per product, and
   seed pages for `build-tool`, `kiln` and `lattice`.

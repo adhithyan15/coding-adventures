@@ -72,7 +72,7 @@ STAT_RE = re.compile(r"\{\{\s*stat:([^}\s]*)\s*\}\}")
 REQUIRED = ("slug", "name", "line", "status", "evidence", "pitch", "why", "how", "demo",
             "commands", "limitations", "timeline", "paths", "builtFrom", "usedBy", "posts")
 # Optional fields (PF-021): a product with a documentation site lists its pages.
-OPTIONAL = ("docs",)
+OPTIONAL = ("docs", "showcase")
 DOC_KEYS = {"slug", "title", "source", "description", "sections"}
 DOC_PART_KEYS = {"path", "heading", "sections"}
 
@@ -158,6 +158,33 @@ def _strings(node: object):
 
 def _is_str(x: object) -> bool:
     return isinstance(x, str) and x.strip() != ""
+
+
+def _check_showcase(value: object, bad: Callable[[str, str], None]) -> None:
+    """The bounded, plain-text introduction from PF01 section 7."""
+    keys = {"eyebrow", "headline", "summary", "benefits", "workflow"}
+    if not isinstance(value, dict) or set(value) != keys:
+        bad("PC-02", "showcase must have exactly eyebrow, headline, summary, benefits, workflow")
+        return
+
+    def text(value: object, where: str) -> None:
+        if not _is_str(value) or (isinstance(value, str) and STAT_RE.search(value)):
+            bad("PC-02", f"{where} must be non-empty plain text without stat tokens")
+
+    for key in ("eyebrow", "headline", "summary"):
+        text(value[key], f"showcase.{key}")
+    for key in ("benefits", "workflow"):
+        items = value[key]
+        if not isinstance(items, list) or not 2 <= len(items) <= 6:
+            bad("PC-02", f"showcase.{key} must have two to six entries")
+            continue
+        for i, item in enumerate(items):
+            at = f"showcase.{key}[{i}]"
+            if not isinstance(item, dict) or set(item) != {"title", "body"}:
+                bad("PC-02", f"{at} must have exactly title and body")
+                continue
+            text(item["title"], f"{at}.title")
+            text(item["body"], f"{at}.body")
 
 
 def _check_docs(docs: object, files: set[str], dirs: set[str], bad: Callable[[str, str], None]) -> None:
@@ -300,6 +327,8 @@ def lint_product(
     # --- docs (optional, PF-021) -------------------------------------------
     if "docs" in product:
         _check_docs(product["docs"], files, dirs, bad)
+    if "showcase" in product:
+        _check_showcase(product["showcase"], bad)
 
     # --- demo, commands, timeline -----------------------------------------
     demo = product.get("demo")

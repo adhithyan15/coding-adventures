@@ -379,6 +379,10 @@ export function renderProductPage(model: ProductModel, all: readonly ProductMode
   const line = LINES.find(item => item.name === model.line)!;
   const sections: string[] = [];
 
+  if (model.showcase !== undefined) {
+    sections.push(section("benefits", "Why it matters", `<div class="benefit-grid">${model.showcase.benefits.map((card, i) =>
+      `<div class="benefit-card"><p class="benefit-number" aria-hidden="true">0${i + 1}</p><h3>${html(card.title)}</h3><p>${html(card.body)}</p></div>`).join("")}</div>`));
+  }
   sections.push(section("why", "Why we built it", paragraphs([model.why])));
   sections.push(section("how", "How it works", paragraphs(model.how)));
   sections.push(section("try-it", "Try it", tryIt(model)));
@@ -403,11 +407,11 @@ export function renderProductPage(model: ProductModel, all: readonly ProductMode
 
   const main = `<main id="main">
     <article>
-    <header class="hero"><p class="crumb"><a href="${BASE}/products/">Products</a> / ${html(line.name)}</p>
+    ${model.showcase === undefined ? `<header class="hero"><p class="crumb"><a href="${BASE}/products/">Products</a> / ${html(line.name)}</p>
     <h1>${html(model.name)}</h1>
     <p class="lede">${html(model.pitch)}</p>
     <ul class="badges" aria-label="Status and evidence">${badges(model)}</ul>${model.docs.length === 0 ? "" : `
-    <p><a class="button" href="${docsHref(model.slug, null)}">Read the ${html(model.name)} docs</a></p>`}</header>
+    <p><a class="button" href="${docsHref(model.slug, null)}">Read the ${html(model.name)} docs</a></p>`}</header>` : showcaseHero(model, line.name)}
     ${sections.join("\n    ")}
     </article>
   </main>`;
@@ -418,6 +422,24 @@ export function renderProductPage(model: ProductModel, all: readonly ProductMode
     css,
     body: main,
   });
+}
+
+/** A data-driven introduction: no product-specific claims or I/O in the renderer. */
+function showcaseHero(model: ProductModel, line: string): string {
+  const copy = model.showcase!;
+  return `<header class="hero showcase">
+    <p class="crumb"><a href="${BASE}/products/">Products</a> / ${html(line)}</p>
+    <div class="showcase-grid"><div class="showcase-copy">
+      <p class="showcase-wordmark">${html(model.name)}<span class="showcase-dot" aria-hidden="true">.</span></p>
+      <p class="showcase-eyebrow">${html(copy.eyebrow)}</p>
+      <h1>${html(copy.headline)}</h1><p class="showcase-summary">${html(copy.summary)}</p>
+      <div class="showcase-actions">${model.docs.length === 0 ? "" : `<a class="button" href="${docsHref(model.slug, null)}">Explore the docs</a>`}
+      ${model.demo.kind === "none" ? "" : `<a class="showcase-secondary" href="${attr(model.demo.href)}">${html(model.demo.label)}</a>`}</div>
+    </div><aside class="showcase-flow" aria-labelledby="delivery-title">
+      <p class="showcase-eyebrow">From source to delivery</p><h2 id="delivery-title">A page takes shape.</h2>
+      <ol>${copy.workflow.map((step, i) => `<li><span class="flow-index" aria-hidden="true">0${i + 1}</span><div><h3>${html(step.title)}</h3><p>${html(step.body)}</p></div></li>`).join("")}</ol>
+    </aside></div><ul class="badges" aria-label="Status and evidence">${badges(model)}</ul>
+  </header>`;
 }
 
 function tryIt(model: ProductModel): string {

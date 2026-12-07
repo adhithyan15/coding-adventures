@@ -11,6 +11,35 @@
   --accent: #a82c10; --link: #0b5a8f; --focus: #0b5a8f;
   --live: #0b5a2b; --ready: #0b5a8f; --proto: #7a4a00; --research: #5a2a8a; --spec: #4a4a4a;
 }
+
+/* Benefits-first product introductions. Every selector is scoped so the
+ * per-page CSS slicer leaves this design out of ordinary product pages. */
+.showcase { padding: 2rem 0 2.5rem; }
+.showcase-grid { display: grid; gap: 2.5rem; align-items: center; padding: 1.5rem 0 2rem; }
+.showcase-wordmark { font: 800 2rem/1.1 ui-sans-serif, system-ui, sans-serif; letter-spacing: -0.08em; margin: 0 0 2.5rem; }
+.showcase-dot { color: var(--accent); }
+.showcase-eyebrow { font: 700 0.7rem/1.5 ui-sans-serif, system-ui, sans-serif; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); margin: 0 0 0.8rem; }
+.showcase h1 { font-size: clamp(2.75rem, 6vw, 4.75rem); line-height: 1.02; letter-spacing: -0.045em; max-width: none; margin: 0 0 1.2rem; }
+.showcase-summary { max-width: 40ch; font-size: 1.05rem; line-height: 1.75; color: var(--muted); }
+.showcase-actions { display: flex; flex-wrap: wrap; gap: 1rem 1.4rem; align-items: center; margin: 1.8rem 0 0; }
+.showcase-secondary { font-weight: 650; text-underline-offset: 0.25em; }
+.showcase-flow { background: var(--fg); color: var(--bg); border-radius: 1.25rem; padding: clamp(1.3rem, 4vw, 2.2rem); }
+.showcase-flow .showcase-eyebrow { color: inherit; opacity: 0.8; }
+.showcase-flow h2 { font: 500 1.75rem/1.2 Georgia, serif; margin-bottom: 1.8rem; }
+.showcase-flow ol { padding: 0; margin: 0; list-style: none; }
+.showcase-flow li { display: grid; grid-template-columns: 2rem minmax(0, 1fr); gap: 0.8rem; padding: 1.3rem 0; border-top: 1px solid currentColor; }
+.showcase-flow h3 { font-size: 0.95rem; margin: 0 0 0.4rem; }
+.showcase-flow p { margin: 0; font-size: 0.85rem; line-height: 1.7; }
+.flow-index { font: 500 0.75rem/1.8 ui-monospace, monospace; }
+.benefit-grid { display: grid; gap: 1rem; }
+.benefit-card { border: 1px solid var(--line); border-radius: 0.8rem; padding: 1.5rem; background: var(--card); }
+.benefit-card h3 { font: 650 1.05rem/1.3 ui-sans-serif, system-ui, sans-serif; margin-bottom: 0.75rem; }
+.benefit-card p { font-size: 0.95rem; color: var(--muted); margin-bottom: 0; }
+.benefit-card .benefit-number { color: var(--accent); font: 700 0.75rem/1.4 ui-monospace, monospace; margin: 0 0 1.6rem; }
+@media (min-width: 48rem) {
+  .showcase-grid { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 3rem; }
+  .benefit-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #101816; --fg: #eef3f0; --muted: #b8c6bf; --card: #18221f; --line: #34443e;
