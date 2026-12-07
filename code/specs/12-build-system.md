@@ -346,8 +346,10 @@ language-neutral process-free oracle.
 The primary change detection mode uses git:
 
 ```
-git diff --name-only <base>...HEAD
+git diff --no-renames --name-only -z <base>...HEAD
 ```
+
+Every implementation MUST read paths as raw, NUL-delimited records (`-z`). Without it Git C-quotes any path holding non-ASCII bytes, `"`, `\` or a control character, the quoted text matches no package prefix, and the owning package is silently not selected. Paths are never trimmed or split on newlines. Rename detection MUST be off (`--no-renames`), so a rename lists both its old and its new path. A tool that needs each path's status uses `--name-status` in place of `--name-only`.
 
 This produces the list of files that changed relative to the base branch (typically `origin/main`). Changed files are mapped to packages by path prefix matching. The dependency graph is then used to find all affected packages — both directly changed packages and their transitive dependents. A package whose only changes are additions or edits of package-local metadata (its root changelog, capability manifest or assurance evidence; see below) is rebuilt without its dependents.
 

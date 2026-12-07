@@ -372,12 +372,15 @@ my $report = <<~"END";
     END
 ```
 
-### 7.5 Backticks for Shell Commands
+### 7.5 List-Form Pipe Open for Commands
 
 ```perl
-# Git diff for change detection
-my $output = `git diff --name-only $diff_base...HEAD`;
-my @changed_files = split /\n/, $output;
+# Git diff for change detection. The list form starts git with no shell, and
+# -z keeps path bytes unquoted (see 12-build-system.md, Change Detection).
+open my $git, '-|', 'git', '-C', $root,
+    qw(diff --no-renames --name-only -z), "$diff_base...HEAD"
+    or die "cannot start git: $!";
+my @changed_files = split /\0/, do { local $/; <$git> };
 ```
 
 ---
