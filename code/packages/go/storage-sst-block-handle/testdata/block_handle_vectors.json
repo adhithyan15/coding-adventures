@@ -1,0 +1,10 @@
+[
+  {"offset":"0","size":"0","wire":"0000"},
+  {"offset":"127","size":"128","wire":"7f8001"},
+  {"offset":"128","size":"127","wire":"80017f"},
+  {"offset":"16383","size":"16384","wire":"ff7f808001"},
+  {"offset":"16384","size":"16383","wire":"808001ff7f"},
+  {"offset":"2097152","size":"268435455","wire":"80808001ffffff7f"},
+  {"offset":"268435456","size":"34359738367","wire":"8080808001ffffffff7f"},
+  {"offset":"18446744073709551614","size":"18446744073709551614","wire":"feffffffffffffffff01feffffffffffffffff01"}
+]
