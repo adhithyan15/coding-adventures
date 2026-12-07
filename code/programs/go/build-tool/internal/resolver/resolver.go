@@ -752,6 +752,9 @@ func cargoLinkDependencyNames(text string) ([]string, error) {
 			subPath, subPackage = "", ""
 			continue
 		}
+		if kind == cargoLinkTableIgnored {
+			continue
+		}
 
 		equals := indexTomlOutsideStrings(line, '=')
 		if equals < 0 {

@@ -1,7 +1,2 @@
-uv venv --quiet --clear
-uv pip install --no-deps -e ../trig --quiet
-uv pip install --no-deps -e ../oscillator --quiet
-uv pip install --no-deps -e . --quiet
-uv pip install pytest pytest-cov ruff --quiet
-uv run --no-project ruff check src/ tests/
-uv run --no-project python -m pytest tests/ -v
+# build-tool: deps=python/trig,python/oscillator
+PYTHONPATH="src:../test-bootstrap/src:../trig/src:../oscillator/src" python3 tests/run_tests.py

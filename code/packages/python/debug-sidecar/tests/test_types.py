@@ -1,7 +1,8 @@
 """Tests for debug_sidecar.types — SourceLocation and Variable."""
 
-import pytest
 
+from _harness import raises, register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 from debug_sidecar.types import SourceLocation, Variable
 
 
@@ -12,7 +13,7 @@ class TestSourceLocation:
 
     def test_frozen(self):
         loc = SourceLocation(file="foo.tetrad", line=1, col=1)
-        with pytest.raises(Exception):  # FrozenInstanceError
+        with raises(Exception):  # FrozenInstanceError
             loc.line = 99  # type: ignore[misc]
 
     def test_hashable(self):
@@ -59,7 +60,7 @@ class TestVariable:
 
     def test_frozen(self):
         v = Variable(reg_index=0, name="x", type_hint="any", live_start=0, live_end=5)
-        with pytest.raises(Exception):
+        with raises(Exception):
             v.name = "y"  # type: ignore[misc]
 
     def test_single_instruction_range(self):
@@ -67,3 +68,13 @@ class TestVariable:
         assert v.is_live_at(5)
         assert not v.is_live_at(6)
         assert not v.is_live_at(4)
+
+def register_tests(suite: Suite) -> None:
+    """Register all types tests into ``suite``."""
+    register_module_tests(suite, "types", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

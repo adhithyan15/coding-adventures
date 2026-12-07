@@ -903,10 +903,9 @@ fn attacking<T>(op: &'static str, body: impl FnOnce() -> T) -> T {
 //     `WARRANT_OBS_TIMEOUT_SECS` may raise the 120 s bound (a slower machine);
 //     a value below the default is ignored, so it cannot be used to make a
 //     run time out sooner.
-//   * An abandoned worker is never joined: its `JoinHandle` is dropped at spawn
-//     (the thread is detached), its job channel is dropped when it is
-//     abandoned, and the process leaves through `process::exit`, which does not
-//     wait for threads (the generated `main` and libtest alike).
+//   * An abandoned worker is never joined. Dropping its job sender and any
+//     retained JoinHandle detaches it. Only a healthy Windows worker still
+//     owned by the supervisor can enter preterminal retirement (VER04j §56).
 //   * A worker only ever takes its own reply slot, and only for a few
 //     instructions.  No lock the supervisor, the TAP printer or the manifest
 //     writer needs (META, STATS, OBS_STATS, TABLE_STATS, SOURCE_SHA256) is ever
@@ -1193,6 +1192,10 @@ type ObsJob = Box<dyn FnOnce() + Send>;
 struct Worker {
     jobs: std::sync::mpsc::Sender<ObsJob>,
     slot: &'static Slot,
+    #[cfg(windows)]
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    #[cfg(windows)]
+    thread: std::thread::JoinHandle<()>,
 }
 
 fn obs_spawn() -> Worker {
@@ -1201,17 +1204,39 @@ fn obs_spawn() -> Worker {
         ready: std::sync::Condvar::new(),
     }));
     let (jobs, rx) = std::sync::mpsc::channel::<ObsJob>();
-    std::thread::Builder::new()
+    #[cfg(windows)]
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    #[cfg(windows)]
+    let worker_stop = std::sync::Arc::clone(&stop);
+    let thread = std::thread::Builder::new()
         .name("warrant-observer".into())
         .stack_size(16 << 20)
         .spawn(move || {
             WIN.with(|w| w.slot.set(Some(slot)));
+            #[cfg(not(windows))]
             while let Ok(job) = rx.recv() {
                 job();
             }
+            #[cfg(windows)]
+            while !worker_stop.load(std::sync::atomic::Ordering::Acquire) {
+                match rx.recv_timeout(std::time::Duration::from_millis(50)) {
+                    Ok(job) => job(),
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                }
+            }
         })
         .expect("cannot start the allocation observer worker");
-    Worker { jobs, slot }
+    #[cfg(not(windows))]
+    drop(thread);
+    Worker {
+        jobs,
+        slot,
+        #[cfg(windows)]
+        stop,
+        #[cfg(windows)]
+        thread,
+    }
 }
 
 static OBS_ABANDONED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -1219,6 +1244,79 @@ static OBS_HELD: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::ne
 
 thread_local! {
     static OBS_WORKER: std::cell::RefCell<Option<Worker>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(windows)]
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn GetCurrentProcess() -> *mut std::ffi::c_void;
+    fn TerminateProcess(process: *mut std::ffi::c_void, status: u32) -> i32;
+    fn WaitForSingleObject(handle: *mut std::ffi::c_void, milliseconds: u32) -> u32;
+}
+
+/// The last TAP point is still withheld. No stdio, sender drop, or process-exit
+/// TLS/CRT cleanup is safe here: the observer may be stuck in thread teardown.
+#[cfg(windows)]
+fn obs_retirement_fatal() -> ! {
+    // SAFETY: the pseudohandle is for this process and must never be closed.
+    unsafe { TerminateProcess(GetCurrentProcess(), OBS_TIMEOUT_EXIT as u32) };
+    std::process::abort()
+}
+
+#[cfg(windows)]
+fn obs_retire_healthy_worker() -> std::io::Result<()> {
+    use std::mem::ManuallyDrop;
+    use std::os::windows::io::AsRawHandle;
+    use std::time::{Duration, Instant};
+
+    let started = Instant::now();
+    let budget = Duration::from_secs(5);
+    // Extract without creating a worker. Neither the RefCell borrow nor a
+    // reply-slot lock is held while the worker runs its thread/TLS destructors.
+    let worker = OBS_WORKER.try_with(|cell| {
+        cell.try_borrow_mut().map(|mut slot| slot.take().map(ManuallyDrop::new))
+    });
+    let worker = match worker {
+        Ok(Ok(worker)) => worker,
+        _ => obs_retirement_fatal(),
+    };
+    if started.elapsed() >= budget {
+        obs_retirement_fatal();
+    }
+    let Some(worker) = worker else { return Ok(()) };
+    worker.stop.store(true, std::sync::atomic::Ordering::Release);
+    let remaining = budget.saturating_sub(started.elapsed());
+    // A zero-millisecond wait only probes. A positive fraction of a millisecond
+    // can round down: an early timeout refuses instead of extending the budget.
+    let milliseconds = remaining.as_millis() as u32;
+    // SAFETY: this is the still-owned Rust thread HANDLE. WAIT_OBJECT_0
+    // certifies OS thread termination, including completion of TLS teardown.
+    let status = unsafe { WaitForSingleObject(worker.thread.as_raw_handle(), milliseconds) };
+    if status != 0 || started.elapsed() >= budget {
+        obs_retirement_fatal();
+    }
+    // Keep the sender outside TLS and undropped until the terminated thread
+    // has joined. On a bad join the fatal routine never returns or unwinds.
+    let Worker { jobs, thread, stop, .. } = ManuallyDrop::into_inner(worker);
+    let jobs = ManuallyDrop::new(jobs);
+    if let Err(payload) = thread.join() {
+        std::mem::forget(payload);
+        obs_retirement_fatal();
+    }
+    if started.elapsed() >= budget {
+        obs_retirement_fatal();
+    }
+    drop(ManuallyDrop::into_inner(jobs));
+    drop(stop);
+    if started.elapsed() >= budget {
+        obs_retirement_fatal();
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn obs_retire_healthy_worker() -> std::io::Result<()> {
+    Ok(())
 }
 
 /// The result of one observed call.
@@ -3739,15 +3837,15 @@ fn seed_of(tag: &str) -> u64 {
     SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64()
 }
 
-fn write_manifest(outcomes: &[Outcome]) {
+fn write_manifest(outcomes: &[Outcome]) -> std::io::Result<()> {
     let Some(path) = manifest::output_path("WARRANT_EVIDENCE_OUT") else {
-        return;
+        return Ok(());
     };
     if std::env::var("WARRANT_EVIDENCE_FAULT").is_ok()
         || std::env::var("WARRANT_EVIDENCE_FILTER").is_ok()
     {
         eprintln!("refusing to write an evidence manifest from a sabotaged or filtered run");
-        return;
+        return Ok(());
     }
     let mut publication = lock_or_recover(&MIXED_PUBLICATION);
     let outcomes_match = {
@@ -3791,7 +3889,7 @@ fn write_manifest(outcomes: &[Outcome]) {
     if !valid_publication {
         publication.poisoned = true;
         eprintln!("refusing mixed-monitor telemetry without one complete honest suite publication");
-        return;
+        return Ok(());
     }
     publication.publishing = true;
     let mixed_ticket = publication.ticket.unwrap();
@@ -3899,13 +3997,13 @@ fn write_manifest(outcomes: &[Outcome]) {
         eprintln!("refusing an evidence manifest after mixed-monitor diagnostic or counter overflow");
         publication.poisoned = true;
         publication.publishing = false;
-        return;
+        return Ok(());
     }
     match manifest::write(&path, &doc) {
-        Err(e) => {
-            eprintln!("cannot write evidence manifest: {e}");
+        Err(error) => {
             publication.poisoned = true;
             publication.publishing = false;
+            Err(error)
         }
         Ok(()) => {
             if publication.ticket == Some(mixed_ticket) && publication.publishing {
@@ -3915,6 +4013,7 @@ fn write_manifest(outcomes: &[Outcome]) {
                 publication.poisoned = true;
                 publication.publishing = false;
             }
+            Ok(())
         }
     }
 }
@@ -3922,8 +4021,8 @@ fn write_manifest(outcomes: &[Outcome]) {
 /// Write the manifest of an in-process run (`Suite::run_recorded`) to
 /// `WARRANT_EVIDENCE_OUT`; the generated test target does this through
 /// `run_main`, a test of the generator does it through this wrapper.
-pub fn write_manifest_for(outcomes: &[Outcome]) {
-    write_manifest(outcomes);
+pub fn write_manifest_for(outcomes: &[Outcome]) -> std::io::Result<()> {
+    write_manifest(outcomes)
 }
 
 /// Decide the injected fault from the two sabotage variables.
@@ -4037,7 +4136,19 @@ pub fn run_main(src_dir: &std::path::Path) -> i32 {
         eprintln!("{msg}");
         return 2;
     }
-    run::main_recorded(&suite, write_manifest)
+    let mut manifest_write_result = None;
+    let finish = |outcomes: &[Outcome]| {
+        manifest_write_result = Some(write_manifest(outcomes));
+    };
+    let status =
+        run::main_recorded_with_preterminal(&suite, finish, obs_retire_healthy_worker)
+    ;
+    if matches!(manifest_write_result, Some(Err(_))) {
+        eprintln!("warrant: cannot write evidence manifest");
+        1
+    } else {
+        status
+    }
 }
 
 impl Meta {

@@ -23,6 +23,18 @@ MUTATIONS = (
         "register := ^uint32(0)",
         "TestUpdateSeedsAndEveryShortSplit",
     ),
+    (
+        "wrong-leveldb-mask-delta",
+        "const levelDBMaskDelta uint32 = 0xa282ead8",
+        "const levelDBMaskDelta uint32 = 0xa282ead9",
+        "TestMaskStorageVectors",
+    ),
+    (
+        "rotate-unmask-in-wrong-direction",
+        "bits.RotateLeft32(masked-levelDBMaskDelta, -17)",
+        "bits.RotateLeft32(masked-levelDBMaskDelta, 17)",
+        "TestMaskUnmaskRoundTripsAcrossBitsAndWrap",
+    ),
 )
 
 

@@ -5,6 +5,13 @@ All notable changes to `brainfuck-iir-compiler` are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- Migrated the test suite off `pytest` / `pytest-cov` onto the zero-dependency
+  `coding-adventures-test-bootstrap` TAP v14 harness.
+
 ## [0.3.0] — BF06: JIT for I/O programs (WASI fd_write / fd_read)
 
 ### Added
