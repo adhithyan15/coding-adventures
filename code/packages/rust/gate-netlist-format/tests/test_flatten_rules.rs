@@ -22,7 +22,7 @@ fn cell(name: &str, ty: &str, pins: &[(&str, &str, u32)]) -> Instance {
 fn module(name: &str, ports: &[(&str, Direction, u32)], nets: &[(&str, u32)]) -> Module {
     let mut m = Module::new(name);
     for (n, d, w) in ports {
-        m.ports.push(Port::new(*n, d.clone(), *w));
+        m.ports.push(Port::new(*n, *d, *w));
     }
     for (n, w) in nets {
         m.nets.push(Net::new(*n, *w));
