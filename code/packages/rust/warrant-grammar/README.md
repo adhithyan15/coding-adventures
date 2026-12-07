@@ -401,7 +401,11 @@ Unsupported or sampled domains are refused; a passing row requires at least
 one admitted case. These rows are diagnostic contract results: they do not
 contribute subject strength, negative-control coverage, or citation
 entitlement. By-value state closure, initialization witnesses, and adopter
-integration remain separate work.
+integration remain separate work. A checked `state_role=init role_inv=M` may
+select either the existing direct one-argument ground initializer witness or
+the D167 zero-argument form `M(init()) == true`. The latter pins an explicit
+no-argument identity and never implies a configuration or compiled-setting
+claim.
 
 ## Portable corpus (VER04i WD-003)
 
@@ -526,10 +530,9 @@ sabotage controls. The oracle is the *translated claim body*. See
 `state_role=step role_inv=M` records a step whose state is argument 0 and whose
 successor is result tuple field 1; `state_role=init role_inv=M
 init_example=name` records a selected, named initializer example. The current
-profile covers configured one-argument initializers and state-first step
-operations whose tuple result has state at field 1; nullary initializers are
-outside this profile. Roles are source-checked
-against the checked Warrant operation and nominal state type before the
+profile covers configured one-argument and direct zero-argument initializers,
+plus state-first step operations whose tuple result has state at field 1. Roles
+are source-checked against the checked Warrant operation and nominal state type before the
 generated harness records observations. Positive evidence points carry a
 complete role roster, including an empty roster when no role operation was
 called. The report consumer rechecks raw spec, source and binding identities

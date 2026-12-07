@@ -1134,8 +1134,6 @@ internal static class SourceInputRegistryProjection
           "code/packages/python/jit-compiler",
           "code/packages/python/logic-gates",
           "code/packages/python/music-analysis",
-          "code/packages/python/parallel-execution-engine",
-          "code/packages/python/parser",
           "code/packages/python/simulator-protocol",
           "code/packages/python/state-machine",
           "code/packages/python/synth-fm-wavetable",

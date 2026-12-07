@@ -79,6 +79,9 @@ func TestZeroFileEntryIsZero(t *testing.T) {
 
 var metadataSink Metadata
 var metadataSinkOK bool
+var userBoundsSinkSmallest int
+var userBoundsSinkLargest int
+var largestKeySink int
 
 func TestMetadataExactWidthAndAllocationFree(t *testing.T) {
 	file := mustFile(t, declaration(6, math.MaxUint64, internal([]byte("a"), math.MaxUint64>>8, 1), internal([]byte("z"), 0, 0)))
@@ -95,6 +98,101 @@ func TestMetadataExactWidthAndAllocationFree(t *testing.T) {
 	if allocations != 0 || metadataSink != want || !metadataSinkOK {
 		t.Fatalf("Metadata allocated %.2f times or returned %#v/%v", allocations, metadataSink, metadataSinkOK)
 	}
+}
+
+func TestCompareUserBoundsUsesOnlyUserKeyBytes(t *testing.T) {
+	file := mustFile(t, declaration(3, 9,
+		internal([]byte("same"), 99, 1),
+		internal([]byte("same"), 0, 0),
+	))
+	if small, large, err := file.CompareUserBounds([]byte("same")); small != 0 || large != 0 || err != nil {
+		t.Fatalf("same user at different tags = %d/%d, %v", small, large, err)
+	}
+	for _, test := range []struct {
+		user        []byte
+		wantSmall   int
+		wantLargest int
+	}{
+		{user: []byte("sam"), wantSmall: -1, wantLargest: -1},
+		{user: []byte("same\x00"), wantSmall: 1, wantLargest: 1},
+		{user: []byte{0, 0xff}, wantSmall: -1, wantLargest: -1},
+		{user: []byte("z"), wantSmall: 1, wantLargest: 1},
+	} {
+		small, large, err := file.CompareUserBounds(test.user)
+		if small != test.wantSmall || large != test.wantLargest || err != nil {
+			t.Fatalf("CompareUserBounds(%x)=%d/%d,%v, want %d/%d", test.user, small, large, err, test.wantSmall, test.wantLargest)
+		}
+	}
+
+	emptyBounds := mustFile(t, declaration(0, 0, internal(nil, 9, 1), internal([]byte{0}, 0, 0)))
+	if small, large, err := emptyBounds.CompareUserBounds(nil); small != 0 || large != -1 || err != nil {
+		t.Fatalf("empty/binary comparison=%d/%d,%v", small, large, err)
+	}
+}
+
+func TestCompareLargestKeyUsesInternalOrderAndExactErrors(t *testing.T) {
+	largest := internal([]byte{0, 0xff, 'k'}, 8, 1)
+	file := mustFile(t, declaration(2, 3, internal(nil, 1, 1), largest))
+	for _, test := range []struct {
+		probe []byte
+		want  int
+	}{
+		{probe: internal([]byte{0, 0xff, 'k'}, 7, 1), want: -1},
+		{probe: internal([]byte{0, 0xff, 'k'}, 8, 0), want: -1},
+		{probe: internal([]byte{0, 0xff, 'j'}, 9, 1), want: 1},
+		{probe: internal([]byte{0, 0xff, 'k'}, 9, 1), want: 1},
+	} {
+		got, err := file.CompareLargestKey(test.probe)
+		if got != test.want || err != nil {
+			t.Fatalf("CompareLargestKey(%x)=%d,%v, want %d", test.probe, got, err, test.want)
+		}
+	}
+	badKind := internal([]byte("k"), 1, 1)
+	badKind[len(badKind)-8] = 2
+	if got, err := file.CompareLargestKey(badKind); got != 0 || err != storageleveldbinternalkey.ErrKind {
+		t.Fatalf("malformed probe = %d,%v", got, err)
+	}
+	if got, err := file.CompareLargestKey([]byte{1}); got != 0 || err != storageleveldbinternalkey.ErrTruncated {
+		t.Fatalf("truncated probe = %d,%v", got, err)
+	}
+	if small, large, err := (File{}).CompareUserBounds([]byte{0}); small != 0 || large != 0 || err != ErrUnconfigured {
+		t.Fatalf("zero user bounds = %d/%d,%v", small, large, err)
+	}
+	if got, err := (File{}).CompareLargestKey([]byte{1}); got != 0 || err != ErrUnconfigured {
+		t.Fatalf("zero largest comparison = %d,%v", got, err)
+	}
+}
+
+func TestBoundaryProbesAreAllocationFree(t *testing.T) {
+	file := mustFile(t, declaration(5, 99, internal([]byte{0, 0xff, 'a'}, 9, 1), internal([]byte("z"), 0, 0)))
+	probe := internal([]byte("m"), 7, 1)
+	if allocations := testing.AllocsPerRun(1000, func() {
+		userBoundsSinkSmallest, userBoundsSinkLargest, _ = file.CompareUserBounds([]byte("m"))
+		largestKeySink, _ = file.CompareLargestKey(probe)
+	}); allocations != 0 {
+		t.Fatalf("boundary comparisons allocated %.2f times", allocations)
+	}
+}
+
+func TestConcurrentBoundaryProbes(t *testing.T) {
+	file := mustFile(t, declaration(6, 4, internal([]byte{0, 0xff}, 9, 1), internal([]byte("z"), 0, 0)))
+	probe := internal([]byte("m"), 5, 1)
+	var group sync.WaitGroup
+	for worker := 0; worker < 24; worker++ {
+		group.Add(1)
+		go func() {
+			defer group.Done()
+			for i := 0; i < 100; i++ {
+				small, large, err := file.CompareUserBounds([]byte("m"))
+				order, orderErr := file.CompareLargestKey(probe)
+				if small <= 0 || large >= 0 || err != nil || order <= 0 || orderErr != nil {
+					t.Errorf("concurrent probes = %d/%d/%v and %d/%v", small, large, err, order, orderErr)
+					return
+				}
+			}
+		}()
+	}
+	group.Wait()
 }
 
 func TestConcurrentMetadataAndDetachedEntryObservations(t *testing.T) {
@@ -254,4 +352,59 @@ func FuzzFileRange(f *testing.F) {
 			t.Fatalf("Entry mismatch: %#v", out)
 		}
 	})
+}
+
+func FuzzFileBoundaryProbes(f *testing.F) {
+	f.Add([]byte("m"), []byte("a"), uint64(9), uint8(1), []byte("z"), uint64(0), uint8(0), uint64(3), uint8(1))
+	f.Add([]byte{0, 0xff}, []byte{}, uint64(0), uint8(0), []byte{0xff}, uint64(1), uint8(1), uint64(0), uint8(0))
+	f.Fuzz(func(t *testing.T, user, smallestUser []byte, smallestSeq uint64, smallestKind uint8, largestUser []byte, largestSeq uint64, largestKind uint8, probeSeq uint64, probeKind uint8) {
+		if len(user) > 256 || len(smallestUser) > 256 || len(largestUser) > 256 {
+			t.Skip()
+		}
+		smallest := internal(smallestUser, smallestSeq&((1<<56)-1), smallestKind%2)
+		largest := internal(largestUser, largestSeq&((1<<56)-1), largestKind%2)
+		if order, err := storageleveldbinternalkey.Compare(smallest, largest); err != nil || order > 0 {
+			smallest, largest = largest, smallest
+		}
+		file := mustFile(t, declaration(0, 0, smallest, largest))
+		gotSmall, gotLarge, err := file.CompareUserBounds(user)
+		parsedSmall, _ := storageleveldbinternalkey.Parse(smallest)
+		parsedLarge, _ := storageleveldbinternalkey.Parse(largest)
+		wantSmall := bytes.Compare(user, parsedSmall.UserKey)
+		wantLarge := bytes.Compare(user, parsedLarge.UserKey)
+		if err != nil || gotSmall != wantSmall || gotLarge != wantLarge {
+			t.Fatalf("CompareUserBounds=%d/%d,%v; want %d/%d", gotSmall, gotLarge, err, wantSmall, wantLarge)
+		}
+		probe := internal(user, probeSeq&((1<<56)-1), probeKind%2)
+		got, err := file.CompareLargestKey(probe)
+		want, wantErr := referenceInternalCompare(largest, probe)
+		if err != wantErr || got != want {
+			t.Fatalf("CompareLargestKey=%d,%v; want %d,%v", got, err, want, wantErr)
+		}
+	})
+}
+
+func referenceInternalCompare(left, right []byte) (int, error) {
+	if len(left) < 8 || len(right) < 8 {
+		return 0, storageleveldbinternalkey.ErrTruncated
+	}
+	leftEnd := len(left) - 8
+	rightEnd := len(right) - 8
+	if order := bytes.Compare(left[:leftEnd], right[:rightEnd]); order != 0 {
+		return order, nil
+	}
+	leftTag := binary.LittleEndian.Uint64(left[leftEnd:])
+	rightTag := binary.LittleEndian.Uint64(right[rightEnd:])
+	leftKind, rightKind := leftTag&0xff, rightTag&0xff
+	if leftKind > 1 || rightKind > 1 {
+		return 0, storageleveldbinternalkey.ErrKind
+	}
+	leftSequence, rightSequence := leftTag>>8, rightTag>>8
+	if leftSequence > rightSequence || (leftSequence == rightSequence && leftKind > rightKind) {
+		return -1, nil
+	}
+	if leftSequence < rightSequence || (leftSequence == rightSequence && leftKind < rightKind) {
+		return 1, nil
+	}
+	return 0, nil
 }
