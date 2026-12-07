@@ -752,7 +752,8 @@ Hex images (for the ROM models and the fixtures): G1
 `500301d3b2d0b3d3b5f1a295f4f2f7b4a41417d9b34019d1b3c0`; G6
 `502201d0b3d0b4d4b5f1a495f3f7b6a6141ef1a382b3d1b1f1a481b44009a3b1c0c0d3b25003a1b2c0`;
 G7 `500301d0b2d1b3d0b4d7b5f1a495f3f7b6a61424f1a283b6a3b2a6b3d1b1f1a481b4400bc0`.
-(G5e differs from G5 only in the literal: byte 8 is `D4`.) The committed
+(G5e differs from G5 only in the value of `a`: byte 4 is `D4` (`LDM 4`)
+instead of `D3`. Byte 8, the comparison literal, stays `D3`.) The committed
 fixtures under `code/specs/data/ingot4/golden/` (ING00) are generated from the
 compiler by a Rust `gen` binary, and a `check` binary fails if the compiler
 output drifts; the hex above is the 2026-12-07 snapshot.
