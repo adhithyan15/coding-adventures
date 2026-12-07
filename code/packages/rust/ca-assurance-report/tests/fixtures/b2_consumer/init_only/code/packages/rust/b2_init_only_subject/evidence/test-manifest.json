@@ -1,0 +1,55 @@
+{
+  "evidence_seed": "4913480198763202894",
+  "module": "b2_init_only",
+  "schema": "warrant-test-evidence-v1",
+  "source_sha256": "0d54931a5b640099677e66bb2ed9951bc9213550ec6aed86d96a0d75dbb7973a",
+  "spec": "code/specs/b2_init_only_subject.warrant",
+  "spec_sha256": "8e5d7b1bd06b808d858fe2e4ab15a132036addcde538f51344030b1d62b1ca4b",
+  "state_role_bindings_sha256": "3a50ae8f5d508e1e28f732167ca0273778c7aca52eaa6c3549314b4c0ceecd41",
+  "tests": [
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/b2_init_only/example/start_honest",
+      "kind": "example",
+      "op": "start",
+      "state_role_observations": [
+        {
+          "calls_attempted": 1,
+          "calls_completed": 1,
+          "init_admitted_completed": 1,
+          "init_config_sha256": "fa70033c8e86bdcd93975a80f42ab7364455d4e7552dccbfc22a09561d50e6c0",
+          "init_config_type": "U8",
+          "init_example": "start_honest",
+          "init_example_sha256": "a0ae4f45070ccc520ba2e046a4e0dffd3c1db3fd296d749dabcdc124588edd7e",
+          "op": "start",
+          "role": "init",
+          "role_inv": "valid",
+          "state_type": "State"
+        }
+      ],
+      "verdict": "pass"
+    },
+    {
+      "admitted": 2,
+      "cases": 2,
+      "claim": "bool_identity",
+      "discarded": 0,
+      "id": "warrant/b2_init_only/lemma/bool_identity",
+      "kind": "lemma",
+      "op": "",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "start_honest",
+      "claim": "",
+      "fault": "record-change",
+      "id": "warrant/b2_init_only/negctl/example/start/record-change",
+      "kind": "negctl",
+      "op": "start",
+      "target": "example",
+      "verdict": "pass"
+    }
+  ],
+  "warrant_version": "v1"
+}
