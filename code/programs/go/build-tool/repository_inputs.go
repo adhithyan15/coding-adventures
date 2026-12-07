@@ -1877,6 +1877,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	warrantEvidenceRow("note-frequency"),
 	warrantEvidenceRow("pcm-audio"),
 	warrantEvidenceRow("sha1"),
+	warrantEvidenceRow("sha256"),
 	warrantEvidenceRow("wasm-leb128"),
 	warrantEvidenceRow("x25519"),
 	warrantEvidenceRow("zeroize"),

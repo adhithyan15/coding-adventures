@@ -120,22 +120,29 @@ type Mutation struct {
 	Kind     internalkey.Kind
 }
 
-// ApplyBatch preflights every mutation before publishing any of them. Inputs
-// are copied into the table only after the whole batch is admitted. Callers
-// serialize this operation with all other reads and writes on the table.
-func (m *Memtable) ApplyBatch(mutations []Mutation) error {
-	if m == nil {
-		return ErrNilMemtable
-	}
+// PreparedBatch contains detached, validated records ready for installation.
+// Its records are private and immutable, so copying a PreparedBatch is safe.
+// The zero value is an empty prepared batch.
+type PreparedBatch struct {
+	entries []record
+}
+
+// PrepareBatch validates and detaches every mutation without changing a
+// memtable. Caller buffers must remain stable until this synchronous call
+// returns. It validates all internal keys before cloning any value, preserving
+// ApplyBatch's refusal and allocation order. Records retain input order so
+// duplicate internal keys resolve in the same order as repeated Put or Delete
+// calls.
+func PrepareBatch(mutations []Mutation) (PreparedBatch, error) {
 	if len(mutations) == 0 {
-		return nil
+		return PreparedBatch{}, nil
 	}
 
 	prepared := make([]record, 0, len(mutations))
 	for _, mutation := range mutations {
 		encoded, err := internalkey.Encode(mutation.UserKey, mutation.Sequence, mutation.Kind)
 		if err != nil {
-			return err
+			return PreparedBatch{}, err
 		}
 		prepared = append(prepared, record{internalKey: encoded, value: mutation.Value})
 	}
@@ -146,13 +153,43 @@ func (m *Memtable) ApplyBatch(mutations []Mutation) error {
 			prepared[index].value = nil
 		}
 	}
+	return PreparedBatch{entries: prepared}, nil
+}
+
+// InstallPrepared installs already validated records into the serialized
+// owner. It performs no key or value admission. Prepared records are immutable
+// and may therefore be shared across independent memtables.
+func (m *Memtable) InstallPrepared(prepared PreparedBatch) error {
+	if m == nil {
+		return ErrNilMemtable
+	}
+	if len(prepared.entries) == 0 {
+		return nil
+	}
 	if m.entries == nil {
 		m.entries = newEntryIndex()
 	}
-	for _, entry := range prepared {
+	for _, entry := range prepared.entries {
 		m.entries.Insert(entry)
 	}
 	return nil
+}
+
+// ApplyBatch preflights every mutation before publishing any of them. Inputs
+// are detached before the whole batch is installed. Callers serialize this
+// operation with all other reads and writes on the table.
+func (m *Memtable) ApplyBatch(mutations []Mutation) error {
+	if m == nil {
+		return ErrNilMemtable
+	}
+	if len(mutations) == 0 {
+		return nil
+	}
+	prepared, err := PrepareBatch(mutations)
+	if err != nil {
+		return err
+	}
+	return m.InstallPrepared(prepared)
 }
 
 // Get returns the newest version of userKey visible at snapshotSequence. It
@@ -170,6 +207,41 @@ func (m *Memtable) Get(userKey []byte, snapshotSequence uint64) (ReadResult, err
 	if !found {
 		return ReadResult{Kind: ReadMissing}, nil
 	}
+	return resolveRecord(userKey, entry)
+}
+
+// Get returns the newest record for userKey that is visible at
+// snapshotSequence. It searches the immutable canonical internal-key order
+// directly, so lookup comparisons grow logarithmically with run length. The
+// compared keys are borrowed and the returned value is detached. A zero-value
+// run behaves as an empty run.
+func (run FrozenRun) Get(userKey []byte, snapshotSequence uint64) (ReadResult, error) {
+	probe, err := internalkey.Encode(userKey, snapshotSequence, internalkey.KindValue)
+	if err != nil {
+		return ReadResult{}, err
+	}
+	low, high := 0, len(run.entries)
+	for low < high {
+		middle := low + (high-low)/2
+		order, err := internalkey.Compare(probe, run.entries[middle].internalKey)
+		if err != nil {
+			// Frozen records were admitted by this package. An invalid stored key
+			// means the private ordered-run invariant has been violated.
+			panic(fmt.Sprintf("memtable invariant: frozen internal key is invalid: %v", err))
+		}
+		if order <= 0 {
+			high = middle
+		} else {
+			low = middle + 1
+		}
+	}
+	if low == len(run.entries) {
+		return ReadResult{Kind: ReadMissing}, nil
+	}
+	return resolveRecord(userKey, run.entries[low])
+}
+
+func resolveRecord(userKey []byte, entry record) (ReadResult, error) {
 	decoded, err := internalkey.Decode(entry.internalKey)
 	if err != nil {
 		return ReadResult{}, err
