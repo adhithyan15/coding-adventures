@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sync"
 	"testing"
@@ -453,18 +454,19 @@ func TestOpenHoldsSelectedFileAfterDirectoryRenameAndReplacement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer file.Close()
 	moved := filepath.Join(parent, "moved-db")
-	if err := os.Rename(directory, moved); err != nil {
-		_ = file.Close()
-		t.Fatal(err)
+	moveErr := os.Rename(directory, moved)
+	if moveErr != nil && runtime.GOOS != "windows" {
+		t.Fatal(moveErr)
 	}
-	if err := os.Mkdir(directory, 0o700); err != nil {
-		_ = file.Close()
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(directory, name), []byte("replacement"), 0o600); err != nil {
-		_ = file.Close()
-		t.Fatal(err)
+	if moveErr == nil {
+		if err := os.Mkdir(directory, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(directory, name), []byte("replacement"), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	got := make([]byte, len(original))
 	if _, err := file.ReadAt(got, 0); err != nil {
@@ -475,6 +477,13 @@ func TestOpenHoldsSelectedFileAfterDirectoryRenameAndReplacement(t *testing.T) {
 	}
 	if err := file.Close(); err != nil {
 		t.Fatal(err)
+	}
+	if moveErr != nil {
+		// Windows may deny the live rename while the selected file is open;
+		// releasing it must make the same directory relocation succeed.
+		if err := os.Rename(directory, moved); err != nil {
+			t.Fatalf("rename after closing file: %v (while open: %v)", err, moveErr)
+		}
 	}
 }
 
