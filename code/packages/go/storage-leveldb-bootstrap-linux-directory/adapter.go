@@ -15,6 +15,10 @@ var (
 	ErrUnsupported = errors.New("LevelDB bootstrap Linux directory: platform unsupported")
 	// ErrInvalidName reports an operation outside the four reserved basenames.
 	ErrInvalidName = errors.New("LevelDB bootstrap Linux directory: invalid basename")
+	// ErrNotRegular reports a known basename whose final entry is not a regular file.
+	ErrNotRegular = errors.New("LevelDB bootstrap Linux directory: entry is not regular")
+	// ErrEntryChanged reports replacement of a basename during descriptor acquisition.
+	ErrEntryChanged = errors.New("LevelDB bootstrap Linux directory: entry identity changed")
 )
 
 // Adapter owns the independent directory root and held directory descriptor.

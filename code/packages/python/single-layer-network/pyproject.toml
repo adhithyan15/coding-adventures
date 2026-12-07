@@ -12,11 +12,7 @@ authors = [{ name = "Adhithya Rajasekaran" }]
 readme = "README.md"
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0"]
+dev = []
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/single_layer_network"]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-pythonpath = ["src"]
