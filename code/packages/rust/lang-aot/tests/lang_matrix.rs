@@ -32392,7 +32392,7 @@ fn run_beam_iir(
 #[test]
 #[ignore = "LANG100 BEAM remainder-zero typed-trap regression; requires Erlang/OTP"]
 fn twig_beam_remainder_zero_raises_exact_divzero_trap() {
-    use interpreter_ir::instr::Operand;
+    use interpreter_ir::{instr::Operand, IIRFunction, IIRInstr, IIRModule};
 
     let artifact_root = std::path::PathBuf::from(
         std::env::var_os("LANG100_ARTIFACT_DIR")
@@ -32477,5 +32477,52 @@ fn twig_beam_remainder_zero_raises_exact_divzero_trap() {
                 assert_eq!(value.trim().parse::<i32>().ok(), Some(42), "LANG100 {name}: signed result oracle");
             }
         }
+    }
+
+    // BEAM's generic `rem/2` error for a non-integer operand is preserved.
+    // The operands are valid IIR registers with different numeric hints; only
+    // their runtime values choose the BIF's existing `badarith` path.
+    for (name, float_first) in [("noninteger-left", true), ("noninteger-right", false)] {
+        let mut function = IIRFunction::new("main", vec![], "i64", vec![]);
+        let (left, right) = if float_first {
+            function.instructions.extend([
+                IIRInstr::new("const", Some("left".into()), vec![Operand::Float(1.5)], "f64"),
+                IIRInstr::new("const", Some("right".into()), vec![Operand::Int(0)], "i64"),
+            ]);
+            ("left", "right")
+        } else {
+            function.instructions.extend([
+                IIRInstr::new("const", Some("left".into()), vec![Operand::Int(7)], "i64"),
+                IIRInstr::new("const", Some("right".into()), vec![Operand::Float(0.0)], "f64"),
+            ]);
+            ("left", "right")
+        };
+        function.instructions.extend([
+            IIRInstr::new("mod", Some("result".into()), vec![Operand::Var(left.into()), Operand::Var(right.into())], "i64"),
+            IIRInstr::new("ret", None, vec![Operand::Var("result".into())], "i64"),
+        ]);
+        let mut module = IIRModule::new("lang100", "twig");
+        module.entry_point = Some("main".into());
+        module.add_or_replace(function);
+        assert_eq!(module.validate(), Vec::<String>::new(), "LANG100 {name}: direct mixed-kind IIR validates");
+        let canonical_bytes = interpreter_ir::serialise::serialise(&module);
+        let case_dir = artifact_root.join(name);
+        std::fs::create_dir(&case_dir).expect("create LANG100 noninteger case directory");
+        std::fs::write(case_dir.join("canonical.iir"), &canonical_bytes)
+            .expect("retain LANG100 mixed-kind canonical IIR");
+        std::fs::write(case_dir.join("canonical.debug.txt"), format!("{module:#?}\n"))
+            .expect("retain LANG100 mixed-kind IIR debug view");
+        let output = run_beam_iir(&module, "lang100", true, Some(&case_dir))
+            .unwrap_or_else(|error| panic!("LANG100 {name}: execute mixed-kind IIR: {error}"));
+        let raw = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success(), "LANG100 {name}: caught badarith exits normally: {raw:?}");
+        assert_eq!(output.status.code(), Some(0));
+        assert!(output.stderr.is_empty(), "LANG100 {name}: unexpected Erlang stderr: {:?}", String::from_utf8_lossy(&output.stderr));
+        let (before, rest) = raw.split_once("<<T>>")
+            .unwrap_or_else(|| panic!("LANG100 {name}: expected generic trap marker, got {raw:?}"));
+        let (kind, _) = rest.split_once("<</T>>")
+            .unwrap_or_else(|| panic!("LANG100 {name}: unterminated trap marker, got {raw:?}"));
+        assert!(before.trim().is_empty(), "LANG100 {name}: no output before generic error");
+        assert_eq!(kind.trim().trim_matches('\''), "badarith", "LANG100 {name}: non-integer behavior remains generic");
     }
 }

@@ -69,6 +69,7 @@ fn import(m: &BEAMModule, idx: u64) -> String {
 #[derive(Debug, Clone, PartialEq)]
 enum Val {
     Int(i128),
+    Float(f64),
     Nil,
     Atom(String),
 }
@@ -82,6 +83,11 @@ enum Outcome {
 
 /// Run the single function in `m` with `args` in x0, x1, … on the opcode model.
 fn run(m: &BEAMModule, args: &[i64]) -> Outcome {
+    let values = args.iter().map(|value| Val::Int(i128::from(*value))).collect::<Vec<_>>();
+    run_values(m, &values)
+}
+
+fn run_values(m: &BEAMModule, args: &[Val]) -> Outcome {
     let code = &m.instructions;
     let labels: HashMap<u64, usize> = code
         .iter()
@@ -92,7 +98,7 @@ fn run(m: &BEAMModule, args: &[i64]) -> Outcome {
     // Start just after the func_info's following label (the entry label).
     let fi = code.iter().position(|i| i.opcode == OP_FUNC_INFO).expect("func_info");
     let mut pc = fi + 2;
-    let mut x: HashMap<u64, Val> = args.iter().enumerate().map(|(i, a)| (i as u64, Val::Int(i128::from(*a)))).collect();
+    let mut x: HashMap<u64, Val> = args.iter().cloned().enumerate().map(|(i, a)| (i as u64, a)).collect();
     let read = |x: &HashMap<u64, Val>, op: &BEAMOperand| -> Val {
         match op.tag {
             BEAMTag::X => x.get(&op.value).cloned().unwrap_or_else(|| panic!("read of unset x{}", op.value)),
@@ -124,7 +130,18 @@ fn run(m: &BEAMModule, args: &[i64]) -> Outcome {
                     pc = labels[&ops[0].value];
                 }
             }
+            OP_IS_INTEGER => {
+                if !matches!(read(&x, &ops[1]), Val::Int(_)) {
+                    pc = labels[&ops[0].value];
+                }
+            }
             OP_GC_BIF2 => {
+                if import(m, ops[2].value) == "erlang:rem/2"
+                    && (!matches!(read(&x, &ops[3]), Val::Int(_))
+                        || !matches!(read(&x, &ops[4]), Val::Int(_)))
+                {
+                    return Outcome::Raised("badarith".into());
+                }
                 let (l, r) = (int(read(&x, &ops[3])), int(read(&x, &ops[4])));
                 let result = match import(m, ops[2].value).as_str() {
                     "erlang:div/2" => {
@@ -203,7 +220,7 @@ fn truncating_mod_checks_both_runtime_kinds_and_zero_before_erlang_rem() {
     let trap_call = m
         .instructions
         .iter()
-        .position(|instruction| instruction.opcode == OP_CALL_EXT)
+        .position(|instruction| instruction.opcode == OP_CALL_EXT && import(&m, instruction.operands[1].value) == "erlang:error/1")
         .expect("zero divisor raises the registered trap");
     let rem_bif = m
         .instructions
@@ -216,8 +233,39 @@ fn truncating_mod_checks_both_runtime_kinds_and_zero_before_erlang_rem() {
 
     assert_eq!(integer_checks.len(), 2, "both runtime operands are checked");
     assert!(integer_checks.iter().all(|index| *index < zero_check));
+    assert!(integer_checks.iter().all(|index| m.instructions[*index].operands[0].value == m.instructions[rem_bif - 1].operands[0].value));
     assert!(zero_check < trap_call && trap_call < rem_bif);
-    assert!(m.atoms.iter().any(|atom| atom == "Trap.DivZero"));
+    assert_eq!(import(&m, m.instructions[trap_call].operands[1].value), "erlang:error/1");
+    let atom_move = &m.instructions[trap_call - 1];
+    assert_eq!(atom_move.opcode, OP_MOVE);
+    assert_eq!(atom(&m, atom_move.operands[0].value), "Trap.DivZero");
+    assert_eq!(atom_move.operands[1], BEAMOperand::x(0));
+    let rem_label = &m.instructions[rem_bif - 1];
+    assert_eq!(rem_label.opcode, OP_LABEL);
+    assert_eq!(m.instructions[zero_check].operands[0].value, rem_label.operands[0].value);
+    assert_eq!(m.instructions[integer_checks[0]].operands[0].value, rem_label.operands[0].value);
+    assert_eq!(m.instructions[integer_checks[1]].operands[0].value, rem_label.operands[0].value);
+    assert_eq!(run(&m, &[7, 0]), Outcome::Raised("Trap.DivZero".into()));
+    assert_eq!(run(&m, &[-17, 5]), Outcome::Returned(-2));
+}
+
+#[test]
+fn noninteger_truncating_mod_operands_keep_generic_erlang_badarith() {
+    let m = lower(
+        "f",
+        vec![("a".into(), "f64".into()), ("b".into(), "f64".into())],
+        "i64",
+        vec![
+            IIRInstr::new("mod", Some("r".into()), vec![v("a"), v("b")], "i64"),
+            IIRInstr::new("ret", None, vec![v("r")], "i64"),
+        ],
+    );
+    for args in [
+        vec![Val::Float(1.5), Val::Int(0)],
+        vec![Val::Int(7), Val::Float(0.0)],
+    ] {
+        assert_eq!(run_values(&m, &args), Outcome::Raised("badarith".into()));
+    }
 }
 
 #[test]
