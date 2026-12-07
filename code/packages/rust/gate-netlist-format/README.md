@@ -106,10 +106,23 @@ These public constants bound every analysis and are enforced by `from_json`,
 | `MAX_NAME_LEN` | 256 | longest module/port/net/instance/pin/cell-type name |
 | `MAX_TOTAL_BITS` | 32 000 000 | declared bits across all modules |
 | `MAX_JSON_BYTES` | 64 MiB | largest document `from_json` parses; callers should also cap what they read from disk/network to about this size before calling |
+| `MAX_JSON_DEPTH` | 24 | deepest array/object nesting `from_json` accepts, and the deepest an instance parameter may be (so parsing, cloning and dropping fit a small stack) |
+| `MAX_DIAGNOSTICS_PER_RULE` | 100 | most messages one rule reports per module; then one "at least N further violations suppressed" note |
+| `MAX_DIAGNOSTICS` | 1 000 | most errors (and, separately, most warnings) `validate()` returns; then one "report truncated" line |
 
 `validate()` additionally caps whole-design analysis (50M graph edges, 4M
 summary pairs, 200M search steps in total) and drops module summaries once
 every parent has been analysed; past a cap R10 is skipped with a warning.
+
+The *output* of `validate()` is bounded as well: a document of a few hundred
+kilobytes can contain millions of violations (every instance of a 3000-port
+module left bare is 3000 R3 errors), so each rule stops after
+`MAX_DIAGNOSTICS_PER_RULE` messages per module (and stops *looking*, so the
+work is bounded too), the whole report holds `MAX_DIAGNOSTICS` errors and as
+many warnings, and names inside messages are clipped to 64 characters.
+Errors and warnings have separate budgets, so a flood of warnings can never
+make an invalid netlist report no errors. Diagnostics come out in a fixed
+order (modules sorted by name for R1-R7, children-first for R8-R13).
 
 Violations are `NetlistError::LimitExceeded` from `from_json`/`flatten`, and
 `LIMIT:` errors from `validate()` (which then skips the bit-level rules).
@@ -170,12 +183,12 @@ serde_json).
 | 79 | Cross-Site Scripting | not applicable: no HTML output; OBSERVED that JSON output does not HTML-escape | `cwe79_116_json_output_encoding` |
 | 94 | Code Injection / Eval | not applicable: nothing is evaluated; parameters are inert JSON | `cwe94_1321_843_parameters_are_inert_json` |
 | 116 | Improper Output Encoding | attacked: tested | `cwe79_116_json_output_encoding`; `cwe116_unicode_escape_edge_cases_in_input` |
-| 117 | Log Injection | attacked: tested (found and fixed: diagnostics now escape control/bidi characters and are length-capped) | `cwe117_diagnostics_never_contain_raw_control_characters`; `cwe117_exact_escaping_of_a_forged_log_line`; `cwe117_overlong_messages_are_truncated` |
-| 400 | Uncontrolled Resource Consumption | attacked: tested; pending: Warrant W1/W2 bounded-heap and steps proof | `hostile_cwe400_770_resources::*`; `hostile_report_caps_and_shadowing::*`; `test_limits::*`; `test_limits_work::*` |
+| 117 | Log Injection | attacked: tested (found and fixed: diagnostics now escape control, bidi, line/paragraph-separator, word-joiner, tag and other invisible format characters and are length-capped) | `cwe117_diagnostics_never_contain_raw_control_characters`; `cwe117_exact_escaping_of_a_forged_log_line`; `cwe117_overlong_messages_are_truncated`; `hostile_amplifiers::amp_invisible_format_characters_are_escaped_in_diagnostics` |
+| 400 | Uncontrolled Resource Consumption | attacked: tested; every loop and allocation is listed in the audit table below; pending: Warrant W1/W2 bounded-heap and steps proof | `hostile_amplifiers::*`; `hostile_cwe400_770_resources::*`; `hostile_report_caps_and_shadowing::*`; `test_limits::*`; `test_limits_work::*` |
 | 409 | Decompression Bomb | not applicable: nothing is decompressed (amplification via declared sizes is CWE-400/770) | `cwe409_no_decompression_and_a_bomb_shaped_document_is_bounded` |
-| 674 | Uncontrolled Recursion | attacked: tested; pending: Warrant proof of the depth bound | `hostile_cwe674_recursion::*`; `hostile_cwe502_deserialization::cwe502_deep_nesting_*` |
+| 674 | Uncontrolled Recursion | attacked: tested (`flatten`'s descent is iterative, so native stack use does not depend on `MAX_HIER_DEPTH`; the one remaining recursion, serde_json's, is bounded by `MAX_JSON_DEPTH`); pending: Warrant proof of the depth bound | `hostile_cwe674_recursion::cwe674_flatten_and_validate_at_max_depth_on_a_64k_stack`; `::cwe674_depth_over_the_limit_is_a_clean_error_on_a_64k_stack`; `::cwe674_module_cycles_and_json_nesting_on_a_64k_stack` (all three on a 64 KiB thread stack, debug build); `::cwe674_*` (rest); `hostile_cwe502_deserialization::cwe502_deep_nesting_*` |
 | 1333 | ReDoS | not applicable: no regular expressions | `cwe1333_regex_shaped_names_cost_nothing_special` |
-| 407 | Inefficient Algorithmic Complexity | attacked: tested; pending: Warrant W1/W2 steps proof | `hostile_cwe407_complexity::*` |
+| 407 | Inefficient Algorithmic Complexity | attacked: tested (per-instance summary and pin-list work is indexed and charged; see the audit table); pending: Warrant W1/W2 steps proof | `hostile_cwe407_complexity::*`; `hostile_amplifiers::amp_e1_*` .. `amp_e4_*`, `amp_one_instance_connecting_fifty_thousand_ports_is_linear`, `amp_many_instances_of_a_many_port_module_do_not_copy_its_pins`, `amp_flatten_charges_nets_that_shadow_a_port` |
 | 208 | Observable Timing Discrepancy | not applicable: no secrets are handled | (blank: no secret-dependent operation exists to attack) |
 | 330 | Insufficiently Random Values | not applicable: no randomness used | (blank: the library draws no random values; nothing to attack) |
 | 327 | Broken or Risky Crypto | not applicable: no cryptography | (blank: no cryptographic code) |
@@ -188,6 +201,19 @@ serde_json).
 | 843 | Type Confusion | attacked: tested | `cwe843_type_confusion_between_json_types`; `hostile_cwe20_input_validation::cwe20_wrong_types_for_every_field_are_rejected` |
 | 704 | Incorrect Type Conversion or Cast | attacked: tested | `hostile_cwe190_704_arithmetic::cwe704_*`; numbers: `numbers_floats_negatives_and_beyond_u64` |
 
+Round 3 of security review found, and this change fixed: unbounded
+`validate()` output (R2-R7 pushed one string per violation: 215 MB from a
+156 KB document, an OOM kill from 1 MB), an uncharged per-instance walk over a
+child's summary pairs, two quadratic port lookups plus per-instance clones of
+every port name, `flatten`'s native recursion (a debug build overflowed a
+256 KiB stack), an uncharged net loop and prefix copy in `flatten`, and an
+incomplete set of invisible characters in diagnostics. Found while testing the edge cases: a document that defines
+a module with a built-in's name (say `BUF`) was treated as the built-in by
+validation but as the user module by `flatten`; built-in names now win
+everywhere (and are never child modules for R10/R11). The serde_json feature
+tripwire (`amp_serde_json_features_that_break_our_guarantees_are_off`) fails if
+another crate in the workspace enables `preserve_order` or `arbitrary_precision`.
+
 Real defects the attack tests found and this change fixed: duplicate map keys
 (modules, connections, parameters) were silently resolved last-wins and are now
 rejected; unescaped control
@@ -196,6 +222,107 @@ quadratic R7 net lookup (CWE-407), an unbounded `NetSlice::range` allocation
 (CWE-770), a semantic gap where an undriven child output looked driven in the
 parent (found by the fuzzer).
 
+## Loop and allocation audit (CWE-400 / CWE-407 / CWE-770 / CWE-674)
+
+Security review kept finding one amplifier per round, so this is the whole
+list: **every loop and every allocation in `src/` whose trip count or size
+depends on the input**, what bounds it, and the test that attacks it. It is
+the substitute for the pending Warrant W1/W2 bounded-heap and bounded-steps
+proofs, and **is itself only a review plus tests, not a proof**. "O(input)"
+means the cost is at most a small constant times the size of the document
+(or, for a programmatic netlist, of the structure the caller already built),
+with the argument given; anything not O(input) must name a limit.
+
+Test names are in `tests/hostile_amplifiers.rs` (`amp_*`) unless a file is
+named. `L-` rows are limits, `R-` rows are recursion.
+
+### `netlist.rs` (data model, JSON, `validate` front end)
+
+| Location | What bounds it | Attack test |
+|---|---|---|
+| `from_json`: document size | `MAX_JSON_BYTES`, checked before anything is read | `test_limits_work::oversized_json_is_refused_before_parsing` |
+| `json_depth_exceeds` (pre-scan) | O(input): one byte pass, iterative; returns at depth `MAX_JSON_DEPTH`+1 | `hostile_cwe674_recursion::cwe674_json_nesting_*` |
+| serde parse (`StrictMapVisitor`, `StrictValue`, derives) | O(input); recursion depth at most `MAX_JSON_DEPTH` (R-2); duplicate-key `HashMap` holds at most the keys of the input | `hostile_cwe502_deserialization::*`; `hostile_fuzz::*` |
+| `from_json`: restore module names | O(modules x name length) <= input | `cwe400_many_small_modules_validate_in_bounded_time` |
+| `check_limits`: declarations, names, connections | O(declarations + instances + connections); returns at `cap` messages (cap 1 for `from_json` and `flatten`, `MAX_DIAGNOSTICS_PER_RULE`+1 for `validate`); sums use `u64` | `amp_limit_checks_stop_at_the_cap`; `test_limits::*`; `test_limits_work::overlong_names_are_rejected_everywhere` |
+| `check_limits`: parameter nesting (`value_depth_exceeds`) | O(parameter nodes), iterative, stops at `MAX_JSON_DEPTH` | `hostile_cwe674_recursion::cwe674_programmatic_deep_parameter_values_*` |
+| `validate_netlist`: sort of module names | O(M log M) | `cwe400_many_small_modules_validate_in_bounded_time` |
+| `validate_module`: name sets and width maps | O(ports + nets) once per module | `hostile_cwe407_complexity::cwe407_dense_and_long_graphs_validate` |
+| R2 loop over instances | O(instances); messages capped by the sink | `amp_r2_unknown_cells_are_bounded` |
+| R3: input pins of the cell | O(this instance's connections + 1): it stops at the first suppressed report, and a pin that is present is a connection of the instance | `amp_r3_ports_times_instances_is_bounded`; `amp_one_instance_with_a_hundred_thousand_unconnected_inputs` |
+| R4-R7: sorted connection list, per-connection checks | O(k log k) per instance for k connections; R7's bit loop is O(bits of the slice) and stops at the cap | `amp_r4_*`, `amp_r5_*`, `amp_r6_*`, `amp_r7_*` |
+| R11 emission | O(recursive modules), stops at the cap; detection is the linear Tarjan pass below | `cwe674_module_recursion_is_rejected_not_followed` |
+| diagnostics text (`clip`, `q`) | a name contributes at most 64 characters to a message, so one message is O(1) | `amp_long_names_do_not_inflate_diagnostics` |
+| `sanitize_message` | O(min(length, `MAX_MESSAGE_CHARS`)) | `hostile_injection_encoding_misc::cwe117_*`; `amp_invisible_format_characters_*` |
+| `NetlistError` `Display` | O(length of the strings the error carries), which are document strings (<= input) or names already limited to `MAX_NAME_LEN`; output cut to `MAX_MESSAGE_CHARS` | `test_limits::error_display_mentions_the_limit` |
+| `to_json` / `sorted_map` | O(n log n) in the netlist the caller already holds | `cwe20_canonical_form_*` |
+| `stats()` | O(instances); one allocation per instance, each <= a name, freed at once | `test_netlist::*` |
+| `Module::port` / `Module::net` | linear public helpers; **no code in this crate calls them** (hash maps are used instead), so callers decide how often | n/a |
+
+### `diag.rs` (bounded report)
+
+| Location | What bounds it | Attack test |
+|---|---|---|
+| `Sink::emit` per rule | `MAX_DIAGNOSTICS_PER_RULE` per (module, rule); the message closure runs only when there is room | `amp_r3_*` ... `amp_r8_many_bad_bits_are_capped` |
+| `Sink` global budget | `MAX_DIAGNOSTICS` errors and, separately, as many warnings (+ one "report truncated" line each); a flood of warnings cannot hide an error | `amp_global_budget_caps_the_whole_report`; `amp_a_flood_of_warnings_cannot_hide_an_error` |
+| `Sink::state` / `flush` | linear in the number of distinct rule tags (a fixed dozen of static strings) | same |
+
+### `analysis.rs` (R8 R9 R10 R13, R11)
+
+| Location | What bounds it | Attack test |
+|---|---|---|
+| `CellTable::new` | O(total ports + built-in pins); built once per `validate`/`flatten`; borrows names, copies none | `amp_one_instance_connecting_fifty_thousand_ports_is_linear`; `amp_many_instances_of_a_many_port_module_do_not_copy_its_pins` |
+| `resolve_pins` | O(this instance's connections + bits); never scans the cell's pin list; one `Vec` per call, dropped at once | same two tests |
+| `BitSpace::new` / per-bit arrays (`ndrivers`, `non_tbuf`, `ext_driven`, `stamp`) | `MAX_FLAT_BITS` declared bits per module (about 7 bytes per bit there), freed per module | `cwe770_bits_per_module_and_per_netlist` |
+| `build_graph`: own input ports | O(port bits) <= `MAX_FLAT_BITS` | same |
+| `build_graph`: driver counting | O(connected bits) = O(input) | `hostile_cwe407_complexity::cwe407_dense_and_long_graphs_validate` |
+| `build_graph`: built-in cell edges | pins are 1 bit wide, so O(1) per cell; every edge goes through `add_edge` (`MAX_EDGES` per module, `MAX_TOTAL_EDGES` in all) | `test_limits_work::summary_budget_is_global_and_degrades_to_a_warning`; `a_parent_whose_graph_exceeds_the_edge_cap_skips_r10_with_a_warning` |
+| `build_graph`: child summary | a run of pairs is opened only if both ports are connected; each run and pair visited is charged to `MAX_TOTAL_STEPS`, each edge to the edge budgets; an instance with no valid pin is skipped | `amp_e1_*`, `amp_e2_*`, `amp_e3_*`, `amp_e4_*`; `amp_summary_index_still_finds_cycles_through_hierarchy` |
+| `summarize`: undriven-output set | its size is checked as it grows against `MAX_SUMMARY_PAIRS` and the whole-design pair budget | `a_child_with_millions_of_undriven_outputs_gets_no_summary` |
+| `summarize`: `Csr`, search, pair list | O(bits + edges) bounded by `MAX_FLAT_BITS` / `MAX_EDGES`; search steps by `MAX_SUMMARY_STEPS` and `MAX_TOTAL_STEPS`; pairs by `MAX_SUMMARY_PAIRS` and `MAX_TOTAL_PAIRS`; output ports scanned per searched bit are charged by width | `summary_budget_is_global_and_degrades_to_a_warning` |
+| `summarize`: sort and run index | O(pairs log pairs), pairs <= `MAX_SUMMARY_PAIRS` | `amp_e1_*` |
+| `post_order`, `parents_left`, `child_modules` | O(M + I log I); explicit stack (R-3) | `cwe674_validate_does_not_recurse_on_deep_hierarchies` |
+| R8 scan and `drivers_for` | scan O(bits) and stops at the cap + 1; `drivers_for` is ONE pass over the module for all <= 101 bad bits, naming `MAX_NAMED_DRIVERS` (8) drivers each and counting the rest | `amp_r8_names_few_drivers_and_counts_the_rest`; `amp_r8_many_bad_bits_are_capped` |
+| R9 loop, R13 loop | O(connected bits), O(output port bits); both stop at the cap | `hostile_report_caps_and_shadowing::*` |
+| `find_cycle` (Kahn + predecessor walk) | O(bits + edges); the walk visits a node at most once; the message names at most `MAX_NAMED_CYCLE` (64) nodes | `r10_*` in `test_flatten_rules` |
+| `recursive_modules` (Tarjan) | O(M + I), iterative (R-4) | `cwe674_module_recursion_is_rejected_not_followed` |
+
+### `flatten.rs`
+
+| Location | What bounds it | Attack test |
+|---|---|---|
+| `Names::new`, `Names::unique` | O(ports + nets); amortised O(1) per call: a per-base counter, and a used name can be probed by one base only | `cwe407_name_collision_flood_stays_linear`; `cwe407_precomputed_collision_chain_is_one_probe_not_many` |
+| `fresh_net` | charges `MAX_FLAT_BITS`, `MAX_FLAT_WORK`, `MAX_FLAT_BYTES` **before** it allocates | `cwe770_bit_limit_on_flattened_netlist` |
+| `step`: instance count | `MAX_FLAT_CELLS`; plus 1 + connections to `MAX_FLAT_WORK` per instance | `cwe770_cell_limit`; `cwe407_exponential_fan_out_hits_a_budget`; `cwe407_wide_fan_out_hits_a_budget` |
+| `step`: connection loop, `resolve` | sorted keys O(k log k); each connection charges its bits to `MAX_FLAT_WORK` before resolving; `resolved` holds at most the child's port bits | `wide_port_chain_hits_the_work_budget` |
+| `step`: recursion guard | `HashSet` lookup, O(1) (it was a scan of the path, O(depth) per instance) | `cwe674_*` |
+| `step`: child ports loop | charges the port width (>= 1) each | `cwe770_work_limit_on_wide_rebinding` |
+| `step`: child nets loop | **found by this audit**: nets that shadow a port were skipped without charge, so the loop was free per instance; now charges 1 per net, skipped or not | `amp_flatten_charges_nets_that_shadow_a_port` |
+| `step`: `child_prefix` | **found by this audit**: a prefix of up to `MAX_HIER_DEPTH` names is copied per user instance; now charged to `MAX_FLAT_BYTES` | `amp_flatten_charges_the_prefix_copy_of_every_user_instance` |
+| `step`: built-in copy, `json_size`, clone | the bytes it will copy are charged to `MAX_FLAT_BYTES` before `clone`; `json_size` is iterative over the value | `cwe770_byte_limit_on_cloned_parameters`; `cloned_parameters_are_charged_against_the_byte_budget` |
+| `bits_of`, scopes | about 24 bytes per bit; the top scope is its module's declared bits (<= `MAX_FLAT_BITS`), the frames live at once are distinct modules (<= `MAX_TOTAL_BITS` declared bits in all) | `cwe770_bits_per_module_and_per_netlist` |
+| `expand_all` frame stack | at most `MAX_HIER_DEPTH` frames, on the heap (R-1) | `cwe674_flatten_and_validate_at_max_depth_on_a_64k_stack` |
+| output module | O(flat nets + flat instances), each charged above | `cwe770_*` |
+
+### Recursion (CWE-674): every one is accounted for
+
+| # | Where | Status | Test |
+|---|---|---|---|
+| R-1 | `flatten`'s descent | **iterative** since this round: an explicit `Vec` of frames. It was one native stack frame per level, and a debug build overflowed a 256 KiB stack at `MAX_HIER_DEPTH`; a depth cap alone is not a stack bound because the caller picks the stack | `cwe674_flatten_and_validate_at_max_depth_on_a_64k_stack`; `cwe674_depth_over_the_limit_is_a_clean_error_on_a_64k_stack` |
+| R-2 | `serde_json` parse of the document; `Clone`, `Drop`, `PartialEq`, serialisation of a parameter `Value` | still recursive (inside serde_json), **bounded** by `MAX_JSON_DEPTH` = 24: an iterative pre-scan refuses deeper text before parsing, and `check_limits` refuses deeper programmatic parameter values before `flatten` clones them. 24 was chosen so the deepest accepted document parses in a **debug** build on a 64 KiB stack (25 levels of parameters did not) | `cwe674_module_cycles_and_json_nesting_on_a_64k_stack`; `cwe674_programmatic_deep_parameter_values_*` |
+| R-3 | `post_order`, summary building, cycle search | iterative (explicit stack, Kahn, worklists) | `cwe674_depth_over_the_limit_is_a_clean_error_on_a_64k_stack` (validate at depth 5000) |
+| R-4 | `recursive_modules` | iterative Tarjan | `cwe674_module_cycles_and_json_nesting_on_a_64k_stack` |
+| R-5 | `json_size`, `value_depth_exceeds`, `json_depth_exceeds` | iterative | as R-2 |
+
+Residual, stated plainly: (1) memory at the limits is large though bounded:
+roughly 24 bytes per live flat bit in `flatten` and up to about 30 bytes per
+node plus 8 bytes per edge in one module's analysis (hundreds of MB at
+`MAX_FLAT_BITS` / `MAX_EDGES`); callers that need less should lower their own
+input cap. (2) Peak native stack was measured only for the documented
+64 KiB debug-build cases above, not proved. (3) A `Netlist` built by the
+caller and handed to `to_json`, `Clone` or `Drop` without passing `validate`
+or `flatten` is not covered by the depth check on its parameters.
+
 ## Quality gates
 
 | Gate | Status |
@@ -203,9 +330,9 @@ parent (found by the fuzzer).
 | `#![forbid(unsafe_code)]` at the crate root | pass |
 | `required_capabilities.json` (`capabilities: []`, pure library, no fs/env/time/randomness) | pass |
 | Capability analyzer `--dir .`, `--check-module`, `--verify-cert effect_certificate.json` (in `BUILD` and `BUILD_windows`) | pass |
-| Line coverage >= 95% | pass: 98.84% (`cargo llvm-cov`-style, see below) |
-| Branch coverage >= 95% | pass: 97.73% (220 branches, 5 missed) |
-| Seeded fuzz / hostile-input tests on `from_json`, `validate`, `flatten` | pass (`tests/hostile_fuzz.rs`; `HNL_FUZZ_ITERS` env var runs longer) |
+| Line coverage >= 95% | pass: 98.64% (1 622 lines, 22 missed; rustc LLVM instrumentation, see below) |
+| Branch coverage >= 95% | pass: 97.92% (336 branches, 7 missed) |
+| Seeded fuzz / hostile-input tests on `from_json`, `validate`, `flatten` | pass (`tests/hostile_fuzz.rs`; `HNL_FUZZ_ITERS` env var runs longer; 20 000 iterations per strategy soaked clean on the final code) |
 | Integration round trip JSON -> validate -> flatten -> validate -> JSON | pass (`tests/test_integration.rs`) |
 | clippy `-D warnings`, rustfmt | pass |
 | Third-party runtime dependencies (VER31 F8: zero) | PENDING: serde and serde_json (the analyzer reports them as unanalyzed dependencies); not addressed here |
@@ -223,6 +350,11 @@ llvm-profdata merge -sparse prof/*.profraw -o all.profdata
 llvm-cov report --instr-profile=all.profdata --show-branch-summary <test binaries as --object>
 ```
 
-(`rustup component add llvm-tools` provides `llvm-profdata`/`llvm-cov`.) The 5
-missed branches are defensive: the multi-net pin guard in `flatten` (builtin
-pins are all 1 bit wide), the cumulative edge budget (50M edges), and similar.
+(`rustup component add llvm-tools` provides `llvm-profdata`/`llvm-cov`.) The 7
+missed branches are defensive or need hundreds of millions of steps: the
+multi-net pin guard in `flatten` (built-in pins are all 1 bit wide), the
+whole-design edge budget running out (50M edges) and the whole-design step
+budget running out (200M steps) in `build_graph`, the `None` arm of a summary
+pair lookup that cannot fail by construction, and one monomorphisation of the
+diagnostic sink's global-budget branch.
+All 185 tests pass under this instrumentation too.

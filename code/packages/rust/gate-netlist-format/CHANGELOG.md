@@ -17,6 +17,28 @@
 
 ### Security
 
+- Round 3 (security review): `validate()` output is bounded -- per rule per
+  module (`MAX_DIAGNOSTICS_PER_RULE`), globally (`MAX_DIAGNOSTICS`, errors and
+  warnings budgeted separately), names clipped in messages, `check_limits`
+  and `drivers_of` stop at the cap (`src/diag.rs`); R3 stops scanning at the
+  cap. A child module's summary is indexed by (input port, output port), so an
+  instance visits only the runs of pairs whose ports it connects, charged to
+  the step budget. Cell pin tables are built once (`CellTable`) instead of
+  cloned and linearly searched per instance. `flatten` descends iteratively
+  (explicit frame stack): native stack use no longer depends on
+  `MAX_HIER_DEPTH`, tested on a 64 KiB stack; `MAX_JSON_DEPTH` (24) bounds the
+  JSON parser's recursion and parameter nesting. Audit-found: `flatten`
+  charges nets that shadow a port and the hierarchical prefix copy.
+  `sanitize_message` also escapes U+2028/2029, U+061C, U+2060..U+206F, U+180E,
+  U+FFF9..FFFB and the tags block. `Direction` is now `Copy`. A test fails if
+  serde_json's `preserve_order` or `arbitrary_precision` is enabled.
+  Diagnostics order changed (R8-R13 now come out children-first). README has
+  the loop/allocation audit table. New tests: `tests/hostile_amplifiers.rs`,
+  64 KiB-stack tests in `tests/hostile_cwe674_recursion.rs`.
+  Fixed: a module named like a built-in (`BUF`) was the built-in for
+  validation but the user module for `flatten`; built-ins now win everywhere.
+  New edge-case tests in `tests/hostile_edges.rs`.
+
 - Hardened against hostile JSON: zero and oversized widths are rejected
   (`from_json`, `validate`, `flatten`) instead of panicking or allocating per
   bit; `flatten` has instance, bit and depth budgets (`MAX_FLAT_CELLS`,

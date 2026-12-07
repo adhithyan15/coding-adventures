@@ -1,4 +1,4 @@
-//! Bit-level connectivity analysis: pin lookup and validator rules
+//! Bit-level connectivity analysis: pin tables and validator rules
 //! R8, R9, R10 and R13.
 //!
 //! ## Why bit level?
@@ -49,14 +49,31 @@
 //! The netlist may be hostile (see the limits in `netlist.rs`), so beyond the
 //! width caps the analysis itself is bounded: per module at most
 //! [`MAX_EDGES`] graph edges, and at most [`MAX_SUMMARY_PAIRS`] summary pairs /
-//! [`MAX_SUMMARY_STEPS`] search steps per summary. When a bound is hit the
-//! affected R10 check is skipped and a *warning* says so; it is never silently
-//! dropped and never allocates without limit.
+//! [`MAX_SUMMARY_STEPS`] search steps per summary, and whole-design totals of
+//! each. When a bound is hit the affected R10 check is skipped and a
+//! *warning* says so; it is never silently dropped and never allocates
+//! without limit. Looking at a summary from the parent side costs steps too:
+//! an instance opens a block of summary pairs only when *both* ports of
+//! the block are connected on that instance, and every block and pair visited
+//! is charged to the same step budget. An instance with nothing connected
+//! costs nothing.
+//!
+//! The rules also keep their *output* bounded (see `diag.rs`).
+//!
+//! ## No per-instance copies of pin lists
+//!
+//! The pins of a cell type are the same for every instance of it. They are
+//! gathered once per netlist into a [`CellTable`] (name -> index, borrowed
+//! from the netlist) and every instance only does hash lookups for the pins
+//! *it connects*. Copying or scanning the whole pin list per instance would
+//! make a document with N instances of a cell with P ports cost N x P, which
+//! is far more than the N + P characters the document is made of.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::cells::BUILTIN_CELL_TYPES;
-use crate::netlist::{Direction, Instance, Module, Netlist, ValidationReport};
+use crate::diag::{clip, Sink, MAX_DIAGNOSTICS_PER_RULE};
+use crate::netlist::{Direction, Instance, Module, Netlist, Port};
 
 /// Most dependency edges one module's bit graph may hold.
 const MAX_EDGES: usize = 10_000_000;
@@ -70,40 +87,86 @@ const MAX_SUMMARY_STEPS: u64 = 100_000_000;
 const MAX_TOTAL_EDGES: u64 = 50_000_000;
 const MAX_TOTAL_PAIRS: u64 = 4_000_000;
 const MAX_TOTAL_STEPS: u64 = 200_000_000;
-/// Most diagnostics of one rule reported per module.
-const MAX_REPORTED: usize = 100;
+/// Drivers named in one R8 message; the rest are summarised as "+N more".
+const MAX_NAMED_DRIVERS: usize = 8;
+/// Nodes of a combinational cycle named in an R10 message.
+const MAX_NAMED_CYCLE: usize = 64;
 
-/// A pin of a built-in cell or a port of a user module.
-#[derive(Debug, Clone)]
-pub(crate) struct PinInfo {
-    pub name: String,
+/// A pin of a built-in cell or a port of a user module, borrowed from the
+/// netlist (or from the static built-in table); copying it copies no string.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct PinInfo<'a> {
+    pub name: &'a str,
     pub dir: Direction,
     pub width: u32,
 }
 
-/// Pins of `cell_type`: built-in cell first, otherwise a user module's ports.
-/// `None` means the type is unknown (rule R2).
-pub(crate) fn cell_pins(nl: &Netlist, cell_type: &str) -> Option<Vec<PinInfo>> {
-    if let Some(sig) = BUILTIN_CELL_TYPES.get(cell_type) {
-        let mk = |n: &&str, dir: Direction| PinInfo {
-            name: (*n).to_string(),
-            dir,
-            width: sig.width(n),
-        };
-        let mut v: Vec<PinInfo> = sig.inputs.iter().map(|n| mk(n, Direction::Input)).collect();
-        v.extend(sig.outputs.iter().map(|n| mk(n, Direction::Output)));
-        Some(v)
-    } else {
-        nl.modules.get(cell_type).map(|m| {
-            m.ports
+/// The pins of one cell type plus a name -> position index. For a user
+/// module, position `i` is the module's `ports[i]`; on a duplicated port name
+/// the first declaration is the one found by name.
+pub(crate) struct PinTable<'a> {
+    pub pins: Vec<PinInfo<'a>>,
+    index: HashMap<&'a str, usize>,
+}
+
+impl<'a> PinTable<'a> {
+    fn new(pins: Vec<PinInfo<'a>>) -> Self {
+        let mut index = HashMap::with_capacity(pins.len());
+        for (i, p) in pins.iter().enumerate() {
+            index.entry(p.name).or_insert(i);
+        }
+        Self { pins, index }
+    }
+
+    /// The pin called `name`, with its position.
+    pub fn get(&self, name: &str) -> Option<(usize, &PinInfo<'a>)> {
+        let &i = self.index.get(name)?;
+        Some((i, &self.pins[i]))
+    }
+}
+
+/// Pin tables for every cell type of a netlist: user modules and built-ins
+/// (a built-in wins on a name clash, as everywhere in this crate). Built once;
+/// O(total ports) time and memory.
+pub(crate) struct CellTable<'a> {
+    map: HashMap<&'a str, PinTable<'a>>,
+}
+
+impl<'a> CellTable<'a> {
+    pub fn new(nl: &'a Netlist) -> Self {
+        let mut map = HashMap::with_capacity(nl.modules.len() + BUILTIN_CELL_TYPES.len());
+        for (name, m) in &nl.modules {
+            let pins = m
+                .ports
                 .iter()
                 .map(|p| PinInfo {
-                    name: p.name.clone(),
-                    dir: p.direction.clone(),
+                    name: p.name.as_str(),
+                    dir: p.direction,
                     width: p.width,
                 })
-                .collect()
-        })
+                .collect();
+            map.insert(name.as_str(), PinTable::new(pins));
+        }
+        for (name, sig) in BUILTIN_CELL_TYPES.iter() {
+            let mut pins: Vec<PinInfo<'a>> = Vec::new();
+            for (list, dir) in [
+                (sig.inputs, Direction::Input),
+                (sig.outputs, Direction::Output),
+            ] {
+                pins.extend(list.iter().map(|n| PinInfo {
+                    name: n,
+                    dir,
+                    width: sig.width(n),
+                }));
+            }
+            map.insert(name, PinTable::new(pins));
+        }
+        Self { map }
+    }
+
+    /// Pins of `cell_type`; `None` means the type is unknown (rule R2).
+    pub fn get(&self, cell_type: &str) -> Option<&PinTable<'a>> {
+        self.map.get(cell_type)
     }
 }
 
@@ -148,16 +211,31 @@ impl BitSpace {
         }
     }
 
-    fn id(&self, net: &str, bit: u32) -> Option<u32> {
+    /// Node ids of the bits `bits` of `net` (`ids[i]` is `bits[i]`); `None` if
+    /// the net is unknown or a bit is out of range. One hash lookup for the
+    /// whole slice, not one per bit.
+    fn ids(&self, net: &str, bits: &[u32]) -> Option<Vec<u32>> {
         let &(off, w) = self.base.get(net)?;
-        (bit < w).then(|| (off + bit as usize) as u32)
+        bits.iter()
+            .map(|&b| (b < w).then(|| (off + b as usize) as u32))
+            .collect()
+    }
+
+    /// `(bit, node id)` for every bit of a declared port or net `name` that
+    /// lies inside its first declaration, looked up once.
+    fn bit_ids(&self, name: &str, width: u32) -> impl Iterator<Item = (u32, u32)> {
+        let span = self.base.get(name).copied();
+        (0..width).filter_map(move |b| {
+            let (off, w) = span?;
+            (b < w).then(|| (b, (off + b as usize) as u32))
+        })
     }
 
     fn label(&self, id: u32) -> String {
         let id = id as usize;
         let k = self.starts.partition_point(|(o, _)| *o <= id) - 1;
         let (off, name) = &self.starts[k];
-        format!("{name}[{}]", id - off)
+        format!("{}[{}]", clip(name), id - off)
     }
 }
 
@@ -195,13 +273,23 @@ impl Csr {
 /// `(input port index, bit, output port index, bit)`; port indices refer to
 /// the module's `ports` vector.
 struct Summary {
+    /// Sorted by (input port, output port, input bit, output bit), so that all
+    /// pairs between the same two ports are adjacent.
     pairs: Vec<(u32, u32, u32, u32)>,
+    /// One entry per (input port, output port) pair of ports that has any
+    /// summary pair: `(output port, lo, hi)` with `pairs[lo..hi]` being the
+    /// pairs between them.
+    runs: Vec<(u32, usize, usize)>,
+    /// `ranges[p]` is the slice of `runs` whose input port is `p` (empty for
+    /// non-input ports). A parent walks only the runs of the input ports it
+    /// connects, and opens a run only when the output port is connected too.
+    ranges: Vec<(usize, usize)>,
     /// Output-port bits `(port index, bit)` that nothing inside the module
     /// drives (the R13 warning). An instance of the module does not really
     /// drive these bits, so its parent must not count them as driven:
     /// otherwise "valid" would not survive flattening, where the bit becomes
     /// a plain undriven net (R9).
-    undriven: std::collections::HashSet<(u32, u32)>,
+    undriven: HashSet<(u32, u32)>,
 }
 
 type Summaries = HashMap<String, Option<Summary>>;
@@ -211,6 +299,18 @@ struct Budget {
     edges: u64,
     pairs: u64,
     steps: u64,
+}
+
+impl Budget {
+    /// Spend `n` steps; `false` (and the budget emptied) when they do not fit.
+    fn spend_steps(&mut self, n: u64) -> bool {
+        if n > self.steps {
+            self.steps = 0;
+            return false;
+        }
+        self.steps -= n;
+        true
+    }
 }
 
 /// Everything the four rules need, extracted in a single pass.
@@ -225,34 +325,53 @@ struct Graph {
     edges_truncated: bool,
 }
 
-/// Instance pins that are validly connected, each with its node ids
-/// (`ids[i]` is pin bit `i`). Pins with broken connections (reported by
-/// R4-R7) are skipped.
-fn resolve_pins(space: &BitSpace, inst: &Instance, nl: &Netlist) -> Vec<(PinInfo, Vec<u32>)> {
-    let Some(pins) = cell_pins(nl, &inst.cell_type) else {
+/// Instance pins that are validly connected, as `(pin position, pin, node
+/// ids)` in pin order (`ids[i]` is pin bit `i`). Pins with broken
+/// connections (reported by R4-R7) are skipped. Cost: O(this instance's
+/// connections), independent of how many pins the cell type has.
+fn resolve_pins<'a>(
+    space: &BitSpace,
+    inst: &Instance,
+    table: &CellTable<'a>,
+) -> Vec<(usize, PinInfo<'a>, Vec<u32>)> {
+    let Some(cell) = table.get(&inst.cell_type) else {
         return Vec::new();
     };
     let mut out = Vec::new();
-    for pin in pins {
-        let Some(slice) = inst.connections.get(&pin.name) else {
+    for (name, slice) in &inst.connections {
+        let Some((idx, pin)) = cell.get(name) else {
             continue;
         };
         if slice.width() != pin.width {
             continue;
         }
-        let ids: Option<Vec<u32>> = slice
-            .bits
-            .iter()
-            .map(|&b| space.id(&slice.net, b))
-            .collect();
-        if let Some(ids) = ids {
-            out.push((pin, ids));
+        if let Some(ids) = space.ids(&slice.net, &slice.bits) {
+            out.push((idx, *pin, ids));
         }
     }
+    // HashMap order is arbitrary; pin order makes everything downstream
+    // (diagnostics, edge order) deterministic.
+    out.sort_unstable_by_key(|e| e.0);
     out
 }
 
-fn build_graph(module: &Module, nl: &Netlist, summaries: &Summaries, budget: &mut Budget) -> Graph {
+/// Append one edge unless a limit is reached (then mark the graph truncated).
+fn add_edge(g: &mut Graph, budget: &mut Budget, e: (u32, u32)) -> bool {
+    if g.edges.len() >= MAX_EDGES || budget.edges == 0 {
+        g.edges_truncated = true;
+        return false;
+    }
+    budget.edges -= 1;
+    g.edges.push(e);
+    true
+}
+
+fn build_graph(
+    module: &Module,
+    table: &CellTable,
+    summaries: &Summaries,
+    budget: &mut Budget,
+) -> Graph {
     let space = BitSpace::new(module);
     let n = space.total;
     let mut g = Graph {
@@ -266,10 +385,7 @@ fn build_graph(module: &Module, nl: &Netlist, summaries: &Summaries, budget: &mu
 
     // The module's own INPUT ports drive their bits from outside.
     for p in &module.ports {
-        for b in 0..p.width {
-            let Some(id) = g.space.id(&p.name, b) else {
-                continue;
-            };
+        for (_, id) in g.space.bit_ids(&p.name, p.width) {
             let id = id as usize;
             match p.direction {
                 Direction::Input => {
@@ -283,20 +399,26 @@ fn build_graph(module: &Module, nl: &Netlist, summaries: &Summaries, budget: &mu
     }
 
     for inst in &module.instances {
-        let pins = resolve_pins(&g.space, inst, nl);
+        let pins = resolve_pins(&g.space, inst, table);
+        if pins.is_empty() {
+            continue; // nothing validly connected: no driver, no edge
+        }
         let tbuf = inst.cell_type == "TBUF";
-        let undriven = match summaries.get(&inst.cell_type) {
-            Some(Some(sm)) => Some((&sm.undriven, nl.modules.get(&inst.cell_type))),
+        // Summaries describe user modules; a built-in of the same name wins.
+        let summary = match summaries.get(&inst.cell_type) {
+            Some(Some(sm)) if !BUILTIN_CELL_TYPES.contains_key(inst.cell_type.as_str()) => Some(sm),
             _ => None,
         };
-        for (pin, ids) in &pins {
-            let port_idx = undriven
-                .and_then(|(_, c)| c.and_then(|c| c.ports.iter().position(|p| p.name == pin.name)));
+        for (idx, pin, ids) in &pins {
             for (bit, &id) in ids.iter().enumerate() {
                 let id = id as usize;
-                if let (Some((und, _)), Some(pi)) = (undriven, port_idx) {
-                    if pin.dir == Direction::Output && und.contains(&(pi as u32, bit as u32)) {
-                        continue; // not actually driven inside the child
+                if pin.dir == Direction::Output {
+                    if let Some(sm) = summary {
+                        if !sm.undriven.is_empty()
+                            && sm.undriven.contains(&(*idx as u32, bit as u32))
+                        {
+                            continue; // not actually driven inside the child
+                        }
                     }
                 }
                 match pin.dir {
@@ -310,42 +432,66 @@ fn build_graph(module: &Module, nl: &Netlist, summaries: &Summaries, budget: &mu
             }
         }
 
-        // Combinational edges.
-        let mut new_edges: Vec<(u32, u32)> = Vec::new();
+        // Combinational edges. Once the graph is truncated no more edges are
+        // wanted, but the loop above still has to count every driver.
+        if g.edges_truncated {
+            continue;
+        }
         if BUILTIN_CELL_TYPES.contains_key(inst.cell_type.as_str()) {
             if is_sequential(&inst.cell_type) {
                 continue;
             }
-            for (_, ii) in pins.iter().filter(|(p, _)| p.dir == Direction::Input) {
-                for (_, oi) in pins.iter().filter(|(p, _)| p.dir == Direction::Output) {
+            'cell: for (_, _, ii) in pins.iter().filter(|(_, p, _)| p.dir == Direction::Input) {
+                for (_, _, oi) in pins.iter().filter(|(_, p, _)| p.dir == Direction::Output) {
                     for &i in ii {
                         for &o in oi {
-                            new_edges.push((i, o));
+                            if !add_edge(&mut g, budget, (i, o)) {
+                                break 'cell;
+                            }
                         }
                     }
                 }
             }
-        } else if let (Some(Some(summary)), Some(child)) = (
-            summaries.get(&inst.cell_type),
-            nl.modules.get(&inst.cell_type),
-        ) {
-            let by_name: HashMap<&str, &Vec<u32>> =
-                pins.iter().map(|(p, ids)| (p.name.as_str(), ids)).collect();
-            let port_name = |k: u32| child.ports[k as usize].name.as_str();
-            for &(ip, ib, op, ob) in &summary.pairs {
-                let from = by_name.get(port_name(ip)).and_then(|v| v.get(ib as usize));
-                let to = by_name.get(port_name(op)).and_then(|v| v.get(ob as usize));
-                if let (Some(&f), Some(&t)) = (from, to) {
-                    new_edges.push((f, t));
+        } else if let Some(summary) = summary {
+            // The child's summary, restricted to the ports this instance
+            // connects: a run of pairs is opened only when BOTH of its ports
+            // are connected, and every run and pair visited is charged one
+            // step of the shared budget. An instance that connects no input
+            // pin (or whose connected inputs reach only unconnected outputs)
+            // therefore costs next to nothing, however big the summary is.
+            let by_port: HashMap<usize, &Vec<u32>> =
+                pins.iter().map(|(idx, _, ids)| (*idx, ids)).collect();
+            'inst: for (ip, _, from_ids) in
+                pins.iter().filter(|(_, p, _)| p.dir == Direction::Input)
+            {
+                // `ip` is a position in the child's own port list, which is
+                // exactly what `ranges` is indexed by.
+                let (rlo, rhi) = summary.ranges[*ip];
+                for &(op, lo, hi) in &summary.runs[rlo..rhi] {
+                    if !budget.spend_steps(1) {
+                        g.edges_truncated = true;
+                        break 'inst;
+                    }
+                    let Some(to_ids) = by_port.get(&(op as usize)) else {
+                        continue;
+                    };
+                    if !budget.spend_steps((hi - lo) as u64) {
+                        g.edges_truncated = true;
+                        break 'inst;
+                    }
+                    for &(_, ib, _, ob) in &summary.pairs[lo..hi] {
+                        let (Some(&f), Some(&t)) =
+                            (from_ids.get(ib as usize), to_ids.get(ob as usize))
+                        else {
+                            continue;
+                        };
+                        if !add_edge(&mut g, budget, (f, t)) {
+                            break 'inst;
+                        }
+                    }
                 }
             }
         }
-        if g.edges.len() + new_edges.len() > MAX_EDGES || new_edges.len() as u64 > budget.edges {
-            g.edges_truncated = true;
-            break;
-        }
-        budget.edges -= new_edges.len() as u64;
-        g.edges.extend(new_edges);
     }
     g
 }
@@ -356,23 +502,24 @@ fn summarize(module: &Module, g: &Graph, budget: &mut Budget) -> Option<Summary>
     if g.edges_truncated {
         return None;
     }
-    let mut undriven = std::collections::HashSet::new();
+    let mut undriven = HashSet::new();
+    let undriven_cap = MAX_SUMMARY_PAIRS.min(budget.pairs as usize);
     for (qi, q) in module.ports.iter().enumerate() {
         if q.direction != Direction::Output {
             continue;
         }
-        for ob in 0..q.width {
-            if let Some(id) = g.space.id(&q.name, ob) {
-                let i = id as usize;
-                if g.ndrivers[i] == 0 && !g.ext_driven[i] {
-                    undriven.insert((qi as u32, ob));
+        for (ob, id) in g.space.bit_ids(&q.name, q.width) {
+            let i = id as usize;
+            if g.ndrivers[i] == 0 && !g.ext_driven[i] {
+                undriven.insert((qi as u32, ob));
+                // Checked as it grows, not after the loop: a module may have
+                // millions of undriven output bits.
+                if undriven.len() > undriven_cap {
+                    budget.pairs = 0;
+                    return None;
                 }
             }
         }
-    }
-    if undriven.len() > MAX_SUMMARY_PAIRS.min(budget.pairs as usize) {
-        budget.pairs = 0;
-        return None;
     }
     budget.pairs -= undriven.len() as u64;
     let n = g.space.total;
@@ -383,15 +530,22 @@ fn summarize(module: &Module, g: &Graph, budget: &mut Budget) -> Option<Summary>
     let mut round = 0u32;
     let mut steps = 0u64;
     let mut pairs = Vec::new();
+    let mut ranges = vec![(0usize, 0usize); module.ports.len()];
+    let mut runs: Vec<(u32, usize, usize)> = Vec::new();
     let mut stack: Vec<u32> = Vec::new();
+    // Output ports only, so scanning them per searched bit is charged by width.
+    let outputs: Vec<(usize, &Port)> = module
+        .ports
+        .iter()
+        .enumerate()
+        .filter(|(_, q)| q.direction == Direction::Output)
+        .collect();
     for (pi, p) in module.ports.iter().enumerate() {
         if p.direction != Direction::Input {
             continue;
         }
-        for b in 0..p.width {
-            let Some(start) = g.space.id(&p.name, b) else {
-                continue;
-            };
+        let lo = pairs.len();
+        for (b, start) in g.space.bit_ids(&p.name, p.width) {
             if succ.of(start as usize).is_empty() {
                 continue;
             }
@@ -407,16 +561,11 @@ fn summarize(module: &Module, g: &Graph, budget: &mut Budget) -> Option<Summary>
                     }
                 }
             }
-            for (qi, q) in module.ports.iter().enumerate() {
-                if q.direction != Direction::Output {
-                    continue;
-                }
+            for &(qi, q) in &outputs {
                 steps += u64::from(q.width);
-                for ob in 0..q.width {
-                    if let Some(id) = g.space.id(&q.name, ob) {
-                        if stamp[id as usize] == round {
-                            pairs.push((pi as u32, b, qi as u32, ob));
-                        }
+                for (ob, id) in g.space.bit_ids(&q.name, q.width) {
+                    if stamp[id as usize] == round {
+                        pairs.push((pi as u32, b, qi as u32, ob));
                     }
                 }
             }
@@ -428,16 +577,35 @@ fn summarize(module: &Module, g: &Graph, budget: &mut Budget) -> Option<Summary>
                 return None;
             }
         }
+        // Group this input port's pairs by output port (see `Summary::runs`).
+        let hi = pairs.len();
+        pairs[lo..hi].sort_unstable_by_key(|&(_, ib, op, ob)| (op, ib, ob));
+        let run_lo = runs.len();
+        let mut k = lo;
+        while k < hi {
+            let op = pairs[k].2;
+            let mut e = k;
+            while e < hi && pairs[e].2 == op {
+                e += 1;
+            }
+            runs.push((op, k, e));
+            k = e;
+        }
+        ranges[pi] = (run_lo, runs.len());
     }
     budget.steps -= steps;
     budget.pairs -= pairs.len() as u64;
-    Some(Summary { pairs, undriven })
+    Some(Summary {
+        pairs,
+        runs,
+        ranges,
+        undriven,
+    })
 }
 
 /// Modules in an order where every module follows the modules it
 /// instantiates (iterative DFS post-order; cycles are cut, R11 reports them).
 fn post_order<'a>(nl: &'a Netlist, roots: &[&'a String]) -> Vec<&'a str> {
-    use std::collections::HashSet;
     let children = |m: &'a str| child_modules(nl, m);
     let mut seen: HashSet<&str> = HashSet::new();
     let mut order = Vec::new();
@@ -463,10 +631,15 @@ fn post_order<'a>(nl: &'a Netlist, roots: &[&'a String]) -> Vec<&'a str> {
     order
 }
 
-/// Run R8, R9, R13 and R10 on every module (diagnostics in `names` order).
-pub(crate) fn check_connectivity(nl: &Netlist, names: &[&String], report: &mut ValidationReport) {
+/// Run R8, R9, R13 and R10 on every module. Diagnostics go to `sink`, module
+/// by module in children-first order (deterministic).
+pub(crate) fn check_connectivity(
+    nl: &Netlist,
+    names: &[&String],
+    table: &CellTable,
+    sink: &mut Sink,
+) {
     let mut summaries: Summaries = HashMap::new();
-    let mut results: HashMap<&str, ValidationReport> = HashMap::new();
     let mut budget = Budget {
         edges: MAX_TOTAL_EDGES,
         pairs: MAX_TOTAL_PAIRS,
@@ -483,9 +656,9 @@ pub(crate) fn check_connectivity(nl: &Netlist, names: &[&String], report: &mut V
     }
     for name in post_order(nl, names) {
         let module = &nl.modules[name];
-        let g = build_graph(module, nl, &summaries, &mut budget);
-        let mut r = ValidationReport::default();
-        check_module(name, module, nl, &g, &summaries, &mut r);
+        let g = build_graph(module, table, &summaries, &mut budget);
+        sink.begin(name);
+        check_module(name, module, table, &g, &summaries, sink);
         for child in child_modules(nl, name) {
             // every child was counted above, so the entry exists
             let n = parents_left.entry(child).or_insert(1);
@@ -497,22 +670,19 @@ pub(crate) fn check_connectivity(nl: &Netlist, names: &[&String], report: &mut V
         if parents_left.get(name).copied().unwrap_or(0) > 0 {
             summaries.insert(name.to_string(), summarize(module, &g, &mut budget));
         }
-        results.insert(name, r);
-    }
-    for name in names {
-        // every module was analysed above, so a result exists for each name
-        let r = results.remove(name.as_str()).unwrap_or_default();
-        report.errors.extend(r.errors);
-        report.warnings.extend(r.warnings);
     }
 }
 
-/// Distinct user modules instantiated directly by module `m`, sorted.
+/// Distinct user modules instantiated directly by module `m`, sorted. (A
+/// built-in name means the built-in cell, so it is never a child module.)
 fn child_modules<'a>(nl: &'a Netlist, m: &str) -> Vec<&'a str> {
     let mut v: Vec<&str> = nl.modules[m]
         .instances
         .iter()
-        .filter(|i| nl.modules.contains_key(&i.cell_type))
+        .filter(|i| {
+            nl.modules.contains_key(&i.cell_type)
+                && !BUILTIN_CELL_TYPES.contains_key(i.cell_type.as_str())
+        })
         .map(|i| i.cell_type.as_str())
         .collect();
     v.sort_unstable();
@@ -523,81 +693,86 @@ fn child_modules<'a>(nl: &'a Netlist, m: &str) -> Vec<&'a str> {
 fn check_module(
     mod_name: &str,
     module: &Module,
-    nl: &Netlist,
+    table: &CellTable,
     g: &Graph,
     summaries: &Summaries,
-    report: &mut ValidationReport,
+    sink: &mut Sink,
 ) {
+    let m = clip(mod_name);
+
     // R8 — at most one driver per bit (a bus of only TBUFs may share a bit).
-    let bad: Vec<usize> = (0..g.space.total)
-        .filter(|&i| g.ndrivers[i] > 1 && g.non_tbuf[i])
-        .take(MAX_REPORTED + 1)
-        .collect();
-    for &id in bad.iter().take(MAX_REPORTED) {
-        let who = drivers_of(g, module, nl, id as u32);
-        report.errors.push(format!(
-            "R8: module {mod_name:?}: {} has {} drivers ({})",
-            g.space.label(id as u32),
-            who.len(),
-            who.join(", ")
-        ));
-    }
-    if bad.len() > MAX_REPORTED {
-        report.errors.push(format!(
-            "R8: module {mod_name:?}: further violations suppressed"
-        ));
+    // Looking stops one past the cap: enough for the sink to say "more".
+    if sink.open("R8") {
+        let bad: Vec<usize> = (0..g.space.total)
+            .filter(|&i| g.ndrivers[i] > 1 && g.non_tbuf[i])
+            .take(MAX_DIAGNOSTICS_PER_RULE + 1)
+            .collect();
+        let mut who = drivers_for(g, module, table, &bad);
+        for &id in &bad {
+            let (names, count) = who.remove(&(id as u32)).unwrap_or_default();
+            let more = if count > names.len() {
+                format!(", +{} more", count - names.len())
+            } else {
+                String::new()
+            };
+            if !sink.error("R8", || {
+                format!(
+                    "R8: module {m:?}: {} has {count} drivers ({}{more})",
+                    g.space.label(id as u32),
+                    names.join(", ")
+                )
+            }) {
+                break;
+            }
+        }
     }
 
     // R9 — every bit read by a cell input pin has a driver.
-    let mut r9 = 0usize;
-    'r9: for inst in &module.instances {
-        for (pin, ids) in resolve_pins(&g.space, inst, nl) {
-            if pin.dir != Direction::Input {
-                continue;
-            }
-            for id in ids {
-                let i = id as usize;
-                if g.ndrivers[i] == 0 && !g.ext_driven[i] {
-                    r9 += 1;
-                    if r9 > MAX_REPORTED {
-                        report.errors.push(format!(
-                            "R9: module {mod_name:?}: further violations suppressed"
-                        ));
+    if sink.open("R9") {
+        'r9: for inst in &module.instances {
+            for (_, pin, ids) in resolve_pins(&g.space, inst, table) {
+                if pin.dir != Direction::Input {
+                    continue;
+                }
+                for id in ids {
+                    let i = id as usize;
+                    if g.ndrivers[i] == 0
+                        && !g.ext_driven[i]
+                        && !sink.error("R9", || {
+                            format!(
+                                "R9: module {m:?}: instance {}.{} reads undriven net bit {}",
+                                clip(&inst.name),
+                                clip(pin.name),
+                                g.space.label(id)
+                            )
+                        })
+                    {
                         break 'r9;
                     }
-                    report.errors.push(format!(
-                        "R9: module {mod_name:?}: instance {}.{} reads undriven net bit {}",
-                        inst.name,
-                        pin.name,
-                        g.space.label(id)
-                    ));
                 }
             }
         }
     }
 
     // R13 — every OUTPUT port bit has a driver (warning).
-    let mut r13 = 0usize;
-    'r13: for p in module
-        .ports
-        .iter()
-        .filter(|p| p.direction == Direction::Output)
-    {
-        for b in 0..p.width {
-            if let Some(id) = g.space.id(&p.name, b) {
+    if sink.open_warn("R13") {
+        'r13: for p in module
+            .ports
+            .iter()
+            .filter(|p| p.direction == Direction::Output)
+        {
+            for (_, id) in g.space.bit_ids(&p.name, p.width) {
                 let i = id as usize;
-                if g.ndrivers[i] == 0 && !g.ext_driven[i] {
-                    r13 += 1;
-                    if r13 > MAX_REPORTED {
-                        report.warnings.push(format!(
-                            "R13: module {mod_name:?}: further undriven output bits suppressed"
-                        ));
-                        break 'r13;
-                    }
-                    report.warnings.push(format!(
-                        "R13: module {mod_name:?}: output port bit {} is not driven",
-                        g.space.label(id)
-                    ));
+                if g.ndrivers[i] == 0
+                    && !g.ext_driven[i]
+                    && !sink.warn("R13", || {
+                        format!(
+                            "R13: module {m:?}: output port bit {} is not driven",
+                            g.space.label(id)
+                        )
+                    })
+                {
+                    break 'r13;
                 }
             }
         }
@@ -605,50 +780,89 @@ fn check_module(
 
     // R10 — combinational cycles.
     if g.edges_truncated {
-        report.warnings.push(format!(
-            "R10: module {mod_name:?}: more than {MAX_EDGES} dependency edges, cycle check skipped"
-        ));
+        sink.warn("R10", || {
+            format!("R10: module {m:?}: dependency-edge budget exhausted, cycle check skipped")
+        });
     } else if let Some(cycle) = find_cycle(g.space.total, &g.edges) {
-        let path: Vec<String> = cycle.iter().map(|&i| g.space.label(i)).collect();
-        report.errors.push(format!(
-            "R10: module {mod_name:?}: combinational cycle {}",
-            path.join(" -> ")
-        ));
+        sink.error("R10", || {
+            // A cycle can be millions of nodes long; name only its start.
+            let path: Vec<String> = cycle
+                .iter()
+                .take(MAX_NAMED_CYCLE + 1)
+                .map(|&i| g.space.label(i))
+                .collect();
+            let more = if cycle.len() > MAX_NAMED_CYCLE + 1 {
+                format!(" -> ... ({} nodes)", cycle.len() - 1)
+            } else {
+                String::new()
+            };
+            format!(
+                "R10: module {m:?}: combinational cycle {}{more}",
+                path.join(" -> ")
+            )
+        });
     }
     // A child whose summary overflowed makes cycles through its instances
     // invisible; say so instead of staying silent.
-    for inst in &module.instances {
-        if nl.modules.contains_key(&inst.cell_type)
-            && !matches!(summaries.get(&inst.cell_type), Some(Some(_)))
-        {
-            report.warnings.push(format!(
-                "R10: module {mod_name:?}: instance {:?} of {:?} has no combinational summary \
+    if let Some(inst) = module.instances.iter().find(|i| {
+        module_known(table, &i.cell_type) && !matches!(summaries.get(&i.cell_type), Some(Some(_)))
+    }) {
+        sink.warn("R10", || {
+            format!(
+                "R10: module {m:?}: instance {:?} of {:?} has no combinational summary \
                  (size bound exceeded or recursive); cycles through it are not checked",
-                inst.name, inst.cell_type
-            ));
-            break;
-        }
+                clip(&inst.name),
+                clip(&inst.cell_type)
+            )
+        });
     }
 }
 
-/// Labels of everything driving node `id`, found by rescanning the module.
-/// Only called for the (few) nodes that violate R8.
-fn drivers_of(g: &Graph, module: &Module, nl: &Netlist, id: u32) -> Vec<String> {
-    let mut who = Vec::new();
+/// Is `cell_type` a user module (not a built-in)? The summaries map only
+/// holds user modules, so "known to the table but not built-in".
+fn module_known(table: &CellTable, cell_type: &str) -> bool {
+    table.get(cell_type).is_some() && !BUILTIN_CELL_TYPES.contains_key(cell_type)
+}
+
+/// For each node in `bad`: up to [`MAX_NAMED_DRIVERS`] driver labels and the
+/// total driver count, found in ONE pass over the module (not one rescan per
+/// node). Names are built only for the first few drivers of a node.
+fn drivers_for(
+    g: &Graph,
+    module: &Module,
+    table: &CellTable,
+    bad: &[usize],
+) -> HashMap<u32, (Vec<String>, usize)> {
+    let mut who: HashMap<u32, (Vec<String>, usize)> =
+        bad.iter().map(|&i| (i as u32, (Vec::new(), 0))).collect();
+    if who.is_empty() {
+        return who;
+    }
     for p in module
         .ports
         .iter()
         .filter(|p| p.direction == Direction::Input)
     {
-        if (0..p.width).any(|b| g.space.id(&p.name, b) == Some(id)) {
-            who.push(format!("input port {}", p.name));
+        for (_, id) in g.space.bit_ids(&p.name, p.width) {
+            if let Some((names, count)) = who.get_mut(&id) {
+                *count += 1;
+                if names.len() < MAX_NAMED_DRIVERS {
+                    names.push(format!("input port {}", clip(&p.name)));
+                }
+            }
         }
     }
     for inst in &module.instances {
-        for (pin, ids) in resolve_pins(&g.space, inst, nl) {
-            if pin.dir == Direction::Output {
-                for _ in ids.iter().filter(|&&x| x == id) {
-                    who.push(format!("{}.{}", inst.name, pin.name));
+        for (_, pin, ids) in resolve_pins(&g.space, inst, table) {
+            if pin.dir != Direction::Output {
+                continue;
+            }
+            for id in ids {
+                if let Some((names, count)) = who.get_mut(&id) {
+                    *count += 1;
+                    if names.len() < MAX_NAMED_DRIVERS {
+                        names.push(format!("{}.{}", clip(&inst.name), clip(pin.name)));
+                    }
                 }
             }
         }
