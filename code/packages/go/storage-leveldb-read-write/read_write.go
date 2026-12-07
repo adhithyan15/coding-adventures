@@ -5,6 +5,7 @@ package storageleveldbreadwrite
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"sync"
@@ -12,11 +13,15 @@ import (
 	storageleveldbbootstraplinuxdirectory "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-linux-directory"
 	storageleveldbbootstrapplan "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-plan"
 	storageleveldbbootstrappublish "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-publish"
+	storageleveldbbootstrapretryexecute "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-bootstrap-retry-execute"
 	storageleveldbdirectorylock "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-directory-lock"
 	storageleveldbdirectoryrecovery "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-directory-recovery"
+	storageleveldbfilenumberreservation "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-file-number-reservation"
 	storageleveldblivetableset "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-live-table-set"
 	storageleveldblogdurableappend "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-log-durable-append"
 	storageleveldbrecoveredpoint "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-recovered-point"
+	storageleveldbwalfilerecovery "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-file-recovery"
+	storageleveldbwallinuxdirectory "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-linux-directory"
 	storageleveldbwalpoint "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-point"
 	storageleveldbwaltailrestore "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-tail-restore"
 	storageleveldbwritablewalopen "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-writable-wal-open"
@@ -48,9 +53,15 @@ type state struct {
 	closed         bool
 	closeOnce      sync.Once
 	closeErr       error
-	directoryLease storageleveldbdirectorylock.Lease
+	directoryLease io.Closer
+	rotationDir    rotationDirectory
+	rotationErr    error
 	tables         storageleveldblivetableset.Set
-	wal            storageleveldbwritablewalrecovery.Recovered
+	wal            liveWAL
+	pending        *liveWAL
+	fileCursor     storageleveldbfilenumberreservation.Cursor
+	fileCursorErr  error
+	walLimits      storageleveldbwalfilerecovery.Limits
 	older          storageleveldbdirectoryrecovery.Recovered
 	cutoff         uint64
 }
@@ -67,10 +78,11 @@ func Open(directory storageleveldbdirectoryrecovery.Directory, open storagelevel
 	if directory == nil {
 		return DB{}, storageleveldbwaltailrestore.Receipt{}, ErrNilDirectory
 	}
-	discovery, err := storageleveldbdirectoryrecovery.Discover(directory, "leveldb.BytewiseComparator", limits.Manifest)
+	discovery, names, err := storageleveldbdirectoryrecovery.DiscoverWithFileNames(directory, "leveldb.BytewiseComparator", limits.Manifest)
 	if err != nil {
 		return DB{}, storageleveldbwaltailrestore.Receipt{}, err
 	}
+	cursor, cursorErr := recoveredFileCursor(discovery.Manifest.Snapshot.Counters.NextFileNumber, names)
 	tables, err := storageleveldblivetableset.Open(directory, discovery.Tables)
 	if err != nil {
 		return DB{}, storageleveldbwaltailrestore.Receipt{}, err
@@ -92,10 +104,13 @@ func Open(directory storageleveldbdirectoryrecovery.Directory, open storagelevel
 		WAL:      wal.Earlier,
 	}
 	owner := &state{
-		tables: tables,
-		wal:    wal,
-		cutoff: cutoff,
-		older:  older,
+		tables:        tables,
+		wal:           liveWAL{ActiveLog: wal.ActiveLog, Writer: wal.Writer, closer: &wal},
+		fileCursor:    cursor,
+		fileCursorErr: cursorErr,
+		walLimits:     limits.WAL,
+		cutoff:        cutoff,
+		older:         older,
 	}
 	return DB{state: owner}, receipt, nil
 }
@@ -120,12 +135,18 @@ func OpenLockedRoot(root *os.Root, limits storageleveldbdirectoryrecovery.Limits
 	if err != nil {
 		return DB{}, storageleveldbwaltailrestore.Receipt{}, err
 	}
+	rotationDir, rotationErr := storageleveldbwallinuxdirectory.Open(root)
 	db, receipt, err := OpenRoot(root, limits)
 	if err != nil {
+		if rotationDir != nil {
+			_ = rotationDir.Close()
+		}
 		_ = lease.Close()
 		return DB{}, receipt, err
 	}
 	db.state.directoryLease = lease
+	db.state.rotationDir = rotationDir
+	db.state.rotationErr = rotationErr
 	return db, receipt, nil
 }
 
@@ -133,6 +154,13 @@ func OpenLockedRoot(root *os.Root, limits storageleveldbdirectoryrecovery.Limits
 // Recovery is zero when creation fails before OpenRoot succeeds.
 type CreateReceipt struct {
 	Bootstrap storageleveldbbootstrappublish.Receipt
+	Recovery  storageleveldbwaltailrestore.Receipt
+}
+
+// RetryReceipt keeps the bootstrap action report and any subsequent writable
+// WAL recovery receipt, including when the later open refuses.
+type RetryReceipt struct {
+	Bootstrap storageleveldbbootstrapretryexecute.Receipt
 	Recovery  storageleveldbwaltailrestore.Receipt
 }
 
@@ -172,13 +200,19 @@ func CreateLockedRoot(root *os.Root, limits storageleveldbdirectoryrecovery.Limi
 		_ = lease.Close()
 		return DB{}, receipt, closeErr
 	}
+	rotationDir, rotationErr := storageleveldbwallinuxdirectory.Open(root)
 	db, recoveryReceipt, err := OpenRoot(root, limits)
 	if err != nil {
+		if rotationDir != nil {
+			_ = rotationDir.Close()
+		}
 		_ = lease.Close()
 		return DB{}, receipt, err
 	}
 	receipt.Recovery = recoveryReceipt
 	db.state.directoryLease = lease
+	db.state.rotationDir = rotationDir
+	db.state.rotationErr = rotationErr
 	return db, receipt, nil
 }
 
@@ -215,6 +249,17 @@ func (db DB) Get(user []byte) (storageleveldbrecoveredpoint.Result, error) {
 	active := storageleveldbwalpoint.Result{Point: point}
 	if point.Kind != 0 {
 		active.LogNumber = db.state.wal.ActiveLog.Number
+	}
+	if db.state.pending != nil {
+		olderPoint, err := db.state.pending.Writer.Get(user)
+		if err != nil {
+			return storageleveldbrecoveredpoint.Result{}, err
+		}
+		if olderPoint.Kind != 0 {
+			active = storageleveldbwalpoint.Choose(active, storageleveldbwalpoint.Result{
+				Point: olderPoint, LogNumber: db.state.pending.ActiveLog.Number,
+			})
+		}
 	}
 	return storageleveldbrecoveredpoint.LookupWithActive(db.state.older, db.state.tables.Lookup, user, db.state.cutoff, active)
 }
@@ -256,11 +301,23 @@ func (db DB) Close() error {
 		state.closed = true
 		state.mu.Unlock()
 		state.closeErr = state.wal.Close()
+		if state.pending != nil {
+			if err := state.pending.Close(); state.closeErr == nil {
+				state.closeErr = err
+			}
+		}
 		if err := state.tables.Close(); state.closeErr == nil {
 			state.closeErr = err
 		}
-		if err := state.directoryLease.Close(); state.closeErr == nil {
-			state.closeErr = err
+		if state.rotationDir != nil {
+			if err := state.rotationDir.Close(); state.closeErr == nil {
+				state.closeErr = err
+			}
+		}
+		if state.directoryLease != nil {
+			if err := state.directoryLease.Close(); state.closeErr == nil {
+				state.closeErr = err
+			}
 		}
 	})
 	return state.closeErr
