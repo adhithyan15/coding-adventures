@@ -14,8 +14,7 @@ from __future__ import annotations
 
 import struct
 
-import pytest
-
+from _bootstrap_helpers import raises
 from lang_parser import (
     Assignment,
     BinaryOp,
@@ -27,8 +26,6 @@ from lang_parser import (
 
 from bytecode_compiler.clr_compiler import (
     ADD,
-    CLRCodeObject,
-    CLRCompiler,
     DIV,
     LDC_I4,
     LDC_I4_0,
@@ -46,8 +43,9 @@ from bytecode_compiler.clr_compiler import (
     STLOC_3,
     STLOC_S,
     SUB,
+    CLRCodeObject,
+    CLRCompiler,
 )
-
 
 # =========================================================================
 # Helpers
@@ -564,7 +562,7 @@ class TestErrorHandling:
             pass
 
         compiler = CLRCompiler()
-        with pytest.raises(TypeError, match="Unknown expression type"):
+        with raises(TypeError, match="Unknown expression type"):
             compiler._compile_expression(FakeNode())  # type: ignore[arg-type]
 
     def test_string_literal_raises_type_error(self) -> None:
@@ -576,5 +574,5 @@ class TestErrorHandling:
                 )
             ]
         )
-        with pytest.raises(TypeError, match="CLR compiler does not support string"):
+        with raises(TypeError, match="CLR compiler does not support string"):
             compile_ast(program)

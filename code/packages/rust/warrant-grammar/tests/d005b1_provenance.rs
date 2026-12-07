@@ -60,6 +60,10 @@ fn run_if(case: &str, body: impl FnOnce()) {
 
 #[test]
 fn publication_cases_run_in_isolated_processes() {
+    const MANIFEST_FAILURE: &str = "manifest_io_failure_is_reported_after_complete_tap";
+    if std::env::var("D005B1_CASE").as_deref() == Ok(MANIFEST_FAILURE) {
+        return;
+    }
     let exe = std::env::current_exe().expect("test executable path");
     for case in [
         "honest_shuffled_and_empty_roster",
@@ -75,11 +79,22 @@ fn publication_cases_run_in_isolated_processes() {
         "writer_guard_blocks_concurrent_build",
         "writer_before_registration_complete_refuses",
         "digest_is_owned_by_suite_ticket",
+        MANIFEST_FAILURE,
     ] {
-        let output = Command::new(&exe)
-            .arg("--exact")
-            .arg(format!("case_{case}"))
-            .arg("--nocapture")
+        let mut child = Command::new(&exe);
+        if case == MANIFEST_FAILURE {
+            // The real Warrant CLI reads this process's arguments. Invoke
+            // the test binary without libtest arguments for this one case.
+            child
+                .env("RUST_TEST_NOCAPTURE", "1")
+                .env("RUST_TEST_THREADS", "1");
+        } else {
+            child
+                .arg("--exact")
+                .arg(format!("case_{case}"))
+                .arg("--nocapture");
+        }
+        let output = child
             .env("D005B1_CASE", case)
             .output()
             .expect("spawn isolated provenance case");
@@ -89,8 +104,32 @@ fn publication_cases_run_in_isolated_processes() {
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
         );
+        if case == MANIFEST_FAILURE {
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            let planned: usize = stdout
+                .lines()
+                .find_map(|line| line.strip_prefix("1.."))
+                .expect("complete TAP has a plan")
+                .parse()
+                .expect("TAP plan count");
+            let actual = stdout
+                .lines()
+                .filter(|line| line.starts_with("ok ") || line.starts_with("not ok "))
+                .count();
+            assert!(planned > 0);
+            assert_eq!(actual, planned, "full TAP is present after writer failure");
+            assert_eq!(
+                stderr
+                    .lines()
+                    .filter(|line| line.contains("cannot write evidence manifest"))
+                    .collect::<Vec<_>>(),
+                ["warrant: cannot write evidence manifest"]
+            );
+        }
     }
 }
+
 
 #[test]
 fn case_honest_shuffled_and_empty_roster() {
@@ -99,7 +138,7 @@ fn case_honest_shuffled_and_empty_roster() {
         let suite = harness::build_suite(harness::Fault::None);
         let outcomes = run(&suite, 0x00D0_05B1);
         assert!(!outcomes.is_empty());
-        harness::write_manifest_for(&outcomes);
+        harness::write_manifest_for(&outcomes).expect("no manifest I/O error");
         let manifest = std::fs::read_to_string(&path).expect("honest manifest");
         let identity = manifest
             .find("\"id\": \"warrant/b1_cross/example/tag_identity_honest\"")
@@ -126,7 +165,7 @@ fn case_faulty_then_honest_build_cannot_launder() {
         let _honest_but_overlapping = harness::build_suite(harness::Fault::None);
         let outcomes = run(&faulty, 1);
         let path = output_path("faulty-launder");
-        harness::write_manifest_for(&outcomes);
+        harness::write_manifest_for(&outcomes).expect("no manifest I/O error");
         assert!(!path.exists());
     });
 }
@@ -139,7 +178,7 @@ fn case_removed_filter_cannot_launder() {
         std::env::remove_var("WARRANT_EVIDENCE_FILTER");
         let outcomes = run(&suite, 2);
         let path = output_path("removed-filter");
-        harness::write_manifest_for(&outcomes);
+        harness::write_manifest_for(&outcomes).expect("no manifest I/O error");
         assert!(!path.exists());
     });
 }
@@ -158,7 +197,7 @@ fn case_non_utf8_filter_cannot_launder() {
         std::env::remove_var("WARRANT_EVIDENCE_FILTER");
         let outcomes = run(&suite, 12);
         let path = output_path("non-utf8-filter");
-        harness::write_manifest_for(&outcomes);
+        harness::write_manifest_for(&outcomes).expect("no manifest I/O error");
         assert!(!path.exists());
     });
 }
@@ -168,7 +207,7 @@ fn case_writer_before_callbacks_refuses() {
     run_if("writer_before_callbacks_refuses", || {
         let suite = harness::build_suite(harness::Fault::None);
         let path = output_path("missing-finalization");
-        harness::write_manifest_for(&[]);
+        harness::write_manifest_for(&[]).expect("no manifest I/O error");
         assert!(!path.exists());
         drop(suite);
     });
@@ -181,7 +220,7 @@ fn case_duplicate_outcome_refuses() {
         let mut outcomes = run(&suite, 3);
         outcomes.push(outcomes[0].clone());
         let path = output_path("duplicate-outcome");
-        harness::write_manifest_for(&outcomes);
+        harness::write_manifest_for(&outcomes).expect("no manifest I/O error");
         assert!(!path.exists());
     });
 }
@@ -193,7 +232,7 @@ fn case_partial_outcome_refuses() {
         let mut outcomes = run(&suite, 4);
         outcomes.pop();
         let path = output_path("partial-outcome");
-        harness::write_manifest_for(&outcomes);
+        harness::write_manifest_for(&outcomes).expect("no manifest I/O error");
         assert!(!path.exists());
     });
 }
@@ -208,7 +247,7 @@ fn case_outcome_verdict_must_match_callback() {
             "tampered test outcome",
         );
         let path = output_path("verdict-mismatch");
-        harness::write_manifest_for(&outcomes);
+        harness::write_manifest_for(&outcomes).expect("no manifest I/O error");
         assert!(!path.exists());
     });
 }
@@ -220,7 +259,7 @@ fn case_duplicate_callback_finalization_refuses() {
         let _first = run(&suite, 6);
         let second = run(&suite, 7);
         let path = output_path("duplicate-callback");
-        harness::write_manifest_for(&second);
+        harness::write_manifest_for(&second).expect("no manifest I/O error");
         assert!(!path.exists());
     });
 }
@@ -231,12 +270,12 @@ fn case_second_publication_requires_fresh_process() {
         let suite = harness::build_suite(harness::Fault::None);
         let first = run(&suite, 8);
         let path = output_path("second-publication");
-        harness::write_manifest_for(&first);
+        harness::write_manifest_for(&first).expect("no manifest I/O error");
         assert!(path.exists());
         std::fs::remove_file(&path).expect("remove first manifest");
         let second_suite = harness::build_suite(harness::Fault::None);
         let second = run(&second_suite, 9);
-        harness::write_manifest_for(&second);
+        harness::write_manifest_for(&second).expect("no manifest I/O error");
         assert!(!path.exists());
     });
 }
@@ -270,7 +309,10 @@ fn case_writer_guard_blocks_concurrent_build() {
         started_rx.recv().expect("builder reached build call");
         barrier.wait();
 
-        writer.join().expect("manifest writer thread");
+        writer
+            .join()
+            .expect("manifest writer thread")
+            .expect("write evidence manifest");
         builder.join().expect("foreign builder thread");
         harness::mixed_test_set_write_barrier(None);
 
@@ -288,7 +330,7 @@ fn case_writer_before_registration_complete_refuses() {
     run_if("writer_before_registration_complete_refuses", || {
         let path = output_path("registration-incomplete");
         harness::mixed_test_begin_unfinished_registration_window();
-        harness::write_manifest_for(&[]);
+        harness::write_manifest_for(&[]).expect("no manifest I/O error");
         assert!(!path.exists());
     });
 }
@@ -300,9 +342,27 @@ fn case_digest_is_owned_by_suite_ticket() {
         harness::set_test_digest("owner-digest-test");
         let suite = harness::build_suite(harness::Fault::None);
         let outcomes = run(&suite, 11);
-        harness::write_manifest_for(&outcomes);
+        harness::write_manifest_for(&outcomes).expect("no manifest I/O error");
         let manifest = std::fs::read_to_string(&path).expect("owner digest manifest");
         assert!(manifest.contains("\"source_sha256\": \"owner-digest-test\""));
         let _ = std::fs::remove_file(path);
+    });
+}
+
+#[test]
+fn case_manifest_io_failure_is_reported_after_complete_tap() {
+    run_if("manifest_io_failure_is_reported_after_complete_tap", || {
+        let path = output_path("writer-io-failure");
+        std::fs::create_dir(&path).expect("directory at the requested manifest path");
+        let source = path.join("subject.rs");
+        let contents = b"fn subject() {}\n";
+        std::fs::write(&source, contents).expect("source framing input");
+        assert_eq!(harness::run_main(&path), 1);
+        assert_eq!(
+            std::fs::read(&source).expect("original output remains"),
+            contents
+        );
+        std::fs::remove_file(source).expect("remove owned source");
+        std::fs::remove_dir(path).expect("remove owned directory");
     });
 }

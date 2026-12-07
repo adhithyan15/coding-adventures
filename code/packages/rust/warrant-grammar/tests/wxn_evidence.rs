@@ -142,7 +142,7 @@ fn the_manifest_labels_a_sampled_bytes_n_domain_as_sampled_and_a_full_one_as_ful
         .expect("canonical temp directory")
         .join(format!("wxn_manifest_{}.json", std::process::id()));
     std::env::set_var("WARRANT_EVIDENCE_OUT", &out);
-    harness::write_manifest_for(&outcomes);
+    harness::write_manifest_for(&outcomes).expect("write evidence manifest");
     std::env::remove_var("WARRANT_EVIDENCE_OUT");
     let m = std::fs::read_to_string(&out).expect("manifest written");
     let _ = std::fs::remove_file(&out);

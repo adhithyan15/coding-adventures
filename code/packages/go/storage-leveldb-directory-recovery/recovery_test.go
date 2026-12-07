@@ -136,6 +136,25 @@ func TestRecoverOrdersManifestBeforeSingleListing(t *testing.T) {
 	}
 }
 
+func TestDiscoverReturnsDetachedCatalogWithoutWALReads(t *testing.T) {
+	directory := testDirectory(t)
+	directory.entries = []fs.DirEntry{
+		listedEntry{name: "CURRENT"}, listedEntry{name: "MANIFEST-7"},
+		listedEntry{name: "000003.log"}, listedEntry{name: "notes.txt"},
+	}
+	got, err := Discover(directory, "leveldb.BytewiseComparator", testLimits().Manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Manifest.Pointer.Name != "MANIFEST-7" || len(got.Tables) != 0 || len(got.Logs) != 1 || got.Logs[0].Name != "000003.log" {
+		t.Fatalf("discovery=%+v", got)
+	}
+	wantPrefix := []string{"open:CURRENT", "open:MANIFEST-7", "list:."}
+	if !reflect.DeepEqual(directory.events, wantPrefix) {
+		t.Fatalf("events=%q, want exact discovery prefix %q", directory.events, wantPrefix)
+	}
+}
+
 func TestRecoverManifestRefusalStopsBeforeListing(t *testing.T) {
 	directory := testDirectory(t)
 	directory.MapFS["CURRENT"].Data = []byte("broken\n")

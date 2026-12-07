@@ -157,6 +157,68 @@ func TestRecoverEmptyBatchDoesNotAdvanceSequence(t *testing.T) {
 	}
 }
 
+func TestRecoverForAppendUsesLastAdmittedPhysicalRecord(t *testing.T) {
+	high := fullFrame(t, 0, writeBatch(20, batchOperation{kind: byte(storageleveldbwritebatch.Put), key: []byte("key"), value: []byte("high")}))
+	lower := fullFrame(t, int64(len(high)), writeBatch(3, batchOperation{kind: byte(storageleveldbwritebatch.Put), key: []byte("lower"), value: []byte("still admitted")}))
+	image := append(append([]byte(nil), high...), lower...)
+	got, end, err := RecoverForAppend(&traceReader{data: image}, int64(len(image)), testLimits())
+	if err != nil || end != int64(len(image)) {
+		t.Fatalf("append recovery=(%+v,end=%d,err=%v), want end=%d", got, end, err, len(image))
+	}
+	if !got.HasSequence || got.LastSequence != 20 || got.Run.Len() != 2 {
+		t.Fatalf("append recovery high-water=%d/%t run=%d", got.LastSequence, got.HasSequence, got.Run.Len())
+	}
+	legacy, err := Recover(&traceReader{data: image}, int64(len(image)), testLimits())
+	if err != nil || !reflect.DeepEqual(legacy, got) {
+		t.Fatalf("Recover/RecoverForAppend result mismatch: legacy=%+v append=%+v err=%v", legacy, got, err)
+	}
+}
+
+func TestRecoverForAppendCountsEmptyBatchesButNotEmptyFilesAsSequence(t *testing.T) {
+	emptySource := &traceReader{}
+	empty, end, err := RecoverForAppend(emptySource, 0, testLimits())
+	if err != nil || end != 0 || !reflect.DeepEqual(empty, Recovered{}) || len(emptySource.calls) != 0 {
+		t.Fatalf("empty append recovery=(%+v,end=%d,err=%v) reads=%v", empty, end, err, emptySource.calls)
+	}
+
+	first := fullFrame(t, 0, writeBatch(9, batchOperation{kind: byte(storageleveldbwritebatch.Put), key: []byte("key"), value: []byte("value")}))
+	emptyBatch := fullFrame(t, int64(len(first)), writeBatch(700))
+	image := append(append([]byte(nil), first...), emptyBatch...)
+	got, end, err := RecoverForAppend(&traceReader{data: image}, int64(len(image)), testLimits())
+	if err != nil || end != int64(len(image)) || !got.HasSequence || got.LastSequence != 9 || got.Run.Len() != 1 {
+		t.Fatalf("empty final batch=(%+v,end=%d,err=%v), want physical end %d and high-water 9", got, end, err, len(image))
+	}
+
+	onlyEmpty := fullFrame(t, 0, writeBatch(0))
+	got, end, err = RecoverForAppend(&traceReader{data: onlyEmpty}, int64(len(onlyEmpty)), testLimits())
+	if err != nil || end != int64(len(onlyEmpty)) || got.HasSequence || got.LastSequence != 0 || got.Run.Len() != 0 {
+		t.Fatalf("only empty batch=(%+v,end=%d,err=%v)", got, end, err)
+	}
+}
+
+func TestRecoverForAppendKeepsAdmittedPrefixBeforeQuietTornTail(t *testing.T) {
+	valid := fullFrame(t, 0, writeBatch(4, batchOperation{kind: byte(storageleveldbwritebatch.Put), key: []byte("kept"), value: []byte("value")}))
+	image := append(append([]byte(nil), valid...), 0x01, 0x02)
+	got, end, err := RecoverForAppend(&traceReader{data: image}, int64(len(image)), testLimits())
+	if err != nil || end != int64(len(valid)) || end >= int64(len(image)) || !got.HasSequence || got.LastSequence != 4 || got.Run.Len() != 1 {
+		t.Fatalf("torn-tail recovery=(%+v,end=%d,err=%v), prior end=%d file=%d", got, end, err, len(valid), len(image))
+	}
+}
+
+func TestRecoverForAppendQuietlyDropsIncompleteFinalLogicalRecord(t *testing.T) {
+	valid := fullFrame(t, 0, writeBatch(6, batchOperation{kind: byte(storageleveldbwritebatch.Put), key: []byte("kept"), value: []byte("yes")}))
+	partialBatch := writeBatch(7, batchOperation{kind: byte(storageleveldbwritebatch.Put), key: []byte("partial"), value: []byte("no")})
+	first, err := storageleveldblogfragment.Encode(int64(len(valid)), storageleveldblogfragment.First, partialBatch[:4])
+	if err != nil {
+		t.Fatal(err)
+	}
+	image := append(append([]byte(nil), valid...), first...)
+	got, end, err := RecoverForAppend(&traceReader{data: image}, int64(len(image)), testLimits())
+	if err != nil || end != int64(len(valid)) || !got.HasSequence || got.LastSequence != 6 || got.Run.Len() != 1 {
+		t.Fatalf("incomplete logical tail=(%+v,end=%d,err=%v), admitted end=%d", got, end, err, len(valid))
+	}
+}
+
 func TestRecoverFragmentedMultiBlockRecord(t *testing.T) {
 	key := bytes.Repeat([]byte{0x6b}, 40_000)
 	payload := writeBatch(7, batchOperation{kind: byte(storageleveldbwritebatch.Put), key: key, value: []byte("large")})
@@ -231,9 +293,9 @@ func TestRecoverReportAndRecordRefusalsReturnZeroAndStopReads(t *testing.T) {
 	copy(invalidImage[storageleveldblogfragment.BlockBytes*2:], lastFragment)
 	invalidSource := &traceReader{data: invalidImage, failOffset: storageleveldblogfragment.BlockBytes * 3, failError: deviceErr}
 	limits := Limits{MaxRecordBytes: 1 << 20, MaxOperations: 4, MaxFieldBytes: 70_000}
-	refused, err := Recover(invalidSource, int64(len(invalidImage)), limits)
-	if err != internalkey.ErrEncodedKeyTooLarge || !reflect.DeepEqual(refused, Recovered{}) {
-		t.Fatalf("late semantic refusal=(%+v,%v)", refused, err)
+	refused, end, err := RecoverForAppend(invalidSource, int64(len(invalidImage)), limits)
+	if err != internalkey.ErrEncodedKeyTooLarge || !reflect.DeepEqual(refused, Recovered{}) || end != 0 {
+		t.Fatalf("late semantic refusal=(%+v,end=%d,err=%v)", refused, end, err)
 	}
 	if !reflect.DeepEqual(invalidSource.calls, []int64{0, storageleveldblogfragment.BlockBytes, storageleveldblogfragment.BlockBytes * 2}) {
 		t.Fatalf("semantic refusal read later block: %v", invalidSource.calls)
@@ -253,6 +315,12 @@ func TestRecoverConstructorAndOperationErrorOrder(t *testing.T) {
 	source := &traceReader{}
 	if got, err := Recover(source, 0, Limits{MaxRecordBytes: 1, MaxOperations: -1}); err != storageleveldbwritebatch.ErrInvalidOperationLimit || !reflect.DeepEqual(got, Recovered{}) || len(source.calls) != 0 {
 		t.Fatalf("operation limit order=(%+v,%v), reads=%v", got, err, source.calls)
+	}
+	if got, end, err := RecoverForAppend(nil, -1, Limits{MaxRecordBytes: -1, MaxOperations: -1}); err != storageexactreadat.ErrNilReader || end != 0 || !reflect.DeepEqual(got, Recovered{}) {
+		t.Fatalf("nil append source=(%+v,end=%d,err=%v)", got, end, err)
+	}
+	if got, end, err := RecoverForAppend(&traceReader{}, -1, Limits{MaxRecordBytes: -1, MaxOperations: -1}); err != storageleveldblogreadblock.ErrNegativeFileSize || end != 0 || !reflect.DeepEqual(got, Recovered{}) {
+		t.Fatalf("negative append file size=(%+v,end=%d,err=%v)", got, end, err)
 	}
 }
 

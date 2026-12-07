@@ -1,5 +1,5 @@
-// Package storageleveldblengthprefixed reads one bounded borrowed field from
-// a LevelDB 1.23 length-prefixed byte sequence.
+// Package storageleveldblengthprefixed reads and writes bounded fields in
+// LevelDB 1.23 length-prefixed byte sequences.
 package storageleveldblengthprefixed
 
 import (
@@ -36,4 +36,36 @@ func Read(input []byte, maxBytes uint32) (field []byte, consumed int, err error)
 	fieldLength := int(length)
 	consumed = prefixBytes + fieldLength
 	return input[prefixBytes:consumed:consumed], consumed, nil
+}
+
+// Encode returns a detached canonical uint32-varint length followed by field.
+// The caller's maximum is checked before allocating or copying. ErrFieldTooLarge
+// also reports a prefix-plus-payload extent that cannot fit in an int.
+func Encode(field []byte, maxBytes uint32) ([]byte, error) {
+	if uint64(len(field)) > uint64(maxBytes) {
+		return nil, ErrFieldTooLarge
+	}
+
+	var prefix [5]byte
+	encodedPrefix := storageleveldbvarint.Append32(prefix[:0], uint32(len(field)))
+	total, ok := checkedExtent(len(encodedPrefix), len(field))
+	if !ok {
+		return nil, ErrFieldTooLarge
+	}
+
+	encoded := make([]byte, total)
+	copy(encoded, encodedPrefix)
+	copy(encoded[len(encodedPrefix):], field)
+	return encoded, nil
+}
+
+// checkedExtent reports whether a prefix and payload fit in one int-sized
+// allocation. Keeping the arithmetic here makes the 32-bit boundary testable
+// without constructing an enormous byte slice.
+func checkedExtent(prefixBytes, payloadBytes int) (int, bool) {
+	maxInt := int(^uint(0) >> 1)
+	if prefixBytes < 0 || payloadBytes < 0 || payloadBytes > maxInt-prefixBytes {
+		return 0, false
+	}
+	return prefixBytes + payloadBytes, true
 }

@@ -45,9 +45,9 @@ describe different bytes from the values emitted in that invocation.
 
 Source stages have a chicken-and-egg problem with `ctx.storage`: the storage API is supposed to be the orchestrator-supplied implementation, but **for the source-fs stage to read disk, *something* has to be that implementation**. We are.
 
-The pragmatic v0 resolution: source-fs declares `storage:read` and `storage:write` in its `required_capabilities.json` and accesses the filesystem via `node:fs/promises`. The write capability is limited to exclusive creation of missing `.<basename>.id.json` sidecars; existing metadata is never replaced. When the FM02 plugin host lands and the orchestrator wires real `StorageApi`s around stages, source-fs will be one of the storage *implementations* rather than a consumer.
+The pragmatic v0 resolution: source-fs declares `storage:read` and `storage:write` in its `required_capabilities.json` and accesses the filesystem via `node:fs/promises`. The write capability is limited to staging and exclusively publishing missing `.<basename>.id.json` sidecars. Existing metadata is never replaced. When the FM02 plugin host lands and the orchestrator wires real `StorageApi`s around stages, source-fs will be one of the storage *implementations* rather than a consumer.
 
-With `persistIdentities` enabled, first encounter creates a UUIDv7 sidecar atomically. Concurrent builds converge on the winning file. An existing malformed sidecar fails the build so published identity cannot silently change; delete or repair it explicitly. Set `persistIdentities: false` for an ephemeral, write-free source.
+With `persistIdentities` enabled, first encounter creates a UUIDv7 sidecar atomically. Concurrent builds converge on the winning file. For first-time creation, the source directory must support hard links so the complete JSON can be published without replacing another writer’s file. An existing malformed sidecar fails the build so published identity cannot silently change; delete or repair it explicitly. Set `persistIdentities: false` for an ephemeral, write-free source.
 
 Documented as a stage-level exception both in this README and in the source.
 
