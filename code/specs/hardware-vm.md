@@ -242,6 +242,7 @@ these differences from the Python reference (deliberate, to keep it sound):
 - **64-lane mode:** `HnlSimulator64` holds a `u64` per net bit (lane `k` = bit
   `k`) with identical per-lane semantics; all lanes share the clock edge, while
   `set_input_lanes` drives per-lane data, resets and sets.
+- **State access:** `flop_names()` (flattened instance names, instance order), `state()` and `load_state()` use that order (lane words in 64-way mode). `load_state` writes every `Q` then settles, so an asserted async `R` (or `S`) forces the effective value (R beats S).
 - Only `bits[0]` of a builtin-cell pin connection is used (all pins are 1 bit).
 
 ## VCD Event Emission

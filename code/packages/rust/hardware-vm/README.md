@@ -99,6 +99,8 @@ let q_lane_0 = wide.read_lane("q", 0)?;
   `R`/`S` with priority R > S > D; power-up value 0.
 * Every flop's `CLK` must be wired directly to a top-level input port
   (derived/gated clocks are rejected with `HnlError::DerivedClock`).
+* State access: `flop_names()`, `state()`, `load_state()` (and `load_state_named()`);
+  an asserted async `R` (or `S`) overrides the loaded value (R beats S).
 * Levelized evaluation: combinational cells are topologically sorted once.
 
 Benchmark (release build, 1,000 cells = 250 x DFF/XOR2/AND2/NOT, 10,000

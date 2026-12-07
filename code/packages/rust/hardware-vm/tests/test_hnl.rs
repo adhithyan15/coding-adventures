@@ -544,6 +544,78 @@ fn lane_accessors() {
 }
 
 // ---------------------------------------------------------------------------
+// State access
+// ---------------------------------------------------------------------------
+
+#[test]
+fn state_round_trip_and_forced_reset() {
+    let mut sim = HnlSimulator::new(&counter()).unwrap();
+    assert_eq!(sim.flop_names(), vec!["ff0", "ff1", "ff2", "ff3"]);
+    for _ in 0..6 {
+        sim.tick("clk").unwrap();
+    }
+    let st = sim.state();
+    assert_eq!(st, vec![false, true, true, false]); // 6 = 0b0110
+    let mut other = HnlSimulator::new(&counter()).unwrap();
+    other.load_state(&st).unwrap();
+    assert_eq!(other.read("q").unwrap(), 6);
+    assert_eq!(other.state(), st);
+    other.tick("clk").unwrap();
+    assert_eq!(other.read("q").unwrap(), 7);
+    // Named load keeps the other flops.
+    other.load_state_named(&[("ff3", true)]).unwrap();
+    assert_eq!(other.read("q").unwrap(), 15);
+    assert!(matches!(other.load_state_named(&[("zz", true)]), Err(HnlError::UnknownSignal(_))));
+    assert!(matches!(other.load_state(&[true]), Err(HnlError::BadLane(_))));
+    // R = 1: loading ones yields 0 (reset beats the loaded value).
+    other.set_input("rst", 1).unwrap();
+    other.load_state(&[true; 4]).unwrap();
+    assert_eq!(other.state(), vec![false; 4]);
+    assert_eq!(other.read("q").unwrap(), 0);
+}
+
+#[test]
+fn state_set_beats_load_and_reset_beats_set() {
+    let top = module(
+        "rs",
+        vec![input("clk", 1), input("d", 1), input("r", 1), input("s", 1), output("q", 1)],
+        vec![],
+        vec![g(
+            "f",
+            "DFF_RS",
+            &[("D", "d", 0), ("CLK", "clk", 0), ("R", "r", 0), ("S", "s", 0), ("Q", "q", 0)],
+        )],
+    );
+    let nl = netlist(top);
+    let mut sim = HnlSimulator::new(&nl).unwrap();
+    sim.set_input("s", 1).unwrap();
+    sim.load_state(&[false]).unwrap();
+    assert_eq!(sim.state(), vec![true]);
+    sim.set_input("r", 1).unwrap();
+    sim.load_state(&[true]).unwrap();
+    assert_eq!(sim.state(), vec![false]);
+}
+
+#[test]
+fn lanes64_state_access() {
+    let mut sim = HnlSimulator64::new(&counter()).unwrap();
+    // Lane k holds count (k % 16).
+    let st: Vec<u64> = (0..4)
+        .map(|bit| (0..64u64).fold(0, |w, k| w | (((k % 16) >> bit) & 1) << k))
+        .collect();
+    // Reset asserted in lanes 0..8 only.
+    sim.set_input_lanes("rst", &[0xff]).unwrap();
+    sim.load_state(&st).unwrap();
+    let eff = sim.state();
+    for k in 0..64usize {
+        let want = if k < 8 { 0 } else { (k % 16) as u64 };
+        assert_eq!(sim.read_lane("q", k).unwrap(), want, "lane {k}");
+        let got: u64 = (0..4).map(|b| ((eff[b] >> k) & 1) << b).sum();
+        assert_eq!(got, want);
+    }
+}
+
+// ---------------------------------------------------------------------------
 // 7. Errors
 // ---------------------------------------------------------------------------
 

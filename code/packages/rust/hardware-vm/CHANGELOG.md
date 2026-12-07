@@ -11,6 +11,7 @@
   `flop_count`; typed `HnlError`.
 - Hierarchy is flattened with `Netlist::flatten()` and checked with `validate()`.
 - Levelized combinational evaluation, two-phase flop update, async R/S.
+- State access: `flop_names`, `state`, `load_state`, `load_state_named` (async R/S override loaded values).
 - Depends on `gate-netlist-format`.
 - 20 integration tests plus an ignored 1,000-cell x 10,000-cycle benchmark.
 

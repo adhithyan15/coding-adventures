@@ -234,6 +234,7 @@ struct Comb {
 
 #[derive(Clone, Debug)]
 struct Flop {
+    name: String,
     d: usize,
     clk: usize,
     q: usize,
@@ -362,6 +363,7 @@ impl<L: Lane> HnlSimulatorG<L> {
                 let has_r = ty.ends_with("_R") || ty.ends_with("_RS");
                 let has_s = ty.ends_with("_S") || ty.ends_with("_RS");
                 let f = Flop {
+                    name: inst.name.clone(),
                     d: pin(inst, "D")?,
                     clk: pin(inst, "CLK")?,
                     q: pin(inst, "Q")?,
@@ -401,6 +403,53 @@ impl<L: Lane> HnlSimulatorG<L> {
     /// Number of combinational cells plus flip-flops.
     pub fn cell_count(&self) -> usize {
         self.comb.len() + self.flops.len()
+    }
+
+    /// Flattened instance names of all flip-flops, in a stable order (the
+    /// order of the flat top module's instances).  `state()` and
+    /// `load_state()` use this same order.
+    pub fn flop_names(&self) -> Vec<&str> {
+        self.flops.iter().map(|f| f.name.as_str()).collect()
+    }
+
+    /// Current `Q` of every flip-flop, in `flop_names()` order (one lane
+    /// word each).
+    pub fn state(&self) -> Vec<L> {
+        self.flops.iter().map(|f| self.vals[f.q]).collect()
+    }
+
+    /// Set every flip-flop's `Q` (in `flop_names()` order), then settle.
+    ///
+    /// Asynchronous `R`/`S` still win: if a flop's `R` is asserted (in a lane)
+    /// when the state is loaded, its effective `Q` is 0 there; else if `S` is
+    /// asserted, 1 (R beats S).  Read `state()` back to see effective values.
+    pub fn load_state(&mut self, state: &[L]) -> Result<(), HnlError> {
+        if state.len() != self.flops.len() {
+            return Err(HnlError::BadLane(format!(
+                "state has {} entries, design has {} flops",
+                state.len(),
+                self.flops.len()
+            )));
+        }
+        for (f, &v) in self.flops.iter().zip(state) {
+            self.vals[f.q] = v;
+        }
+        self.settle()
+    }
+
+    /// Like `load_state`, from `(flop name, value)` pairs; flops not named
+    /// keep their current `Q`.  Unknown names are an error.
+    pub fn load_state_named(&mut self, state: &[(&str, L)]) -> Result<(), HnlError> {
+        let mut staged = self.state();
+        for &(name, v) in state {
+            let i = self
+                .flops
+                .iter()
+                .position(|f| f.name == name)
+                .ok_or_else(|| HnlError::UnknownSignal(format!("flop {name}")))?;
+            staged[i] = v;
+        }
+        self.load_state(&staged)
     }
 
     /// Number of flip-flops.
