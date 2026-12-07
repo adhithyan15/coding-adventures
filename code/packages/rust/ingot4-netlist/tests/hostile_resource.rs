@@ -66,8 +66,10 @@ fn hostile_every_block_refuses_before_emitting_when_the_budget_is_too_small() {
 
 #[test]
 fn hostile_hierarchy_amplification_is_counted_not_expanded() {
-    // 10 000 ALU instances (109 cells each) overshoot the 1 000 000-cell cap:
-    // refused cleanly, quickly, with the cap named.
+    // 10 000 ALU instances (109 cells each, about 1.09M cells) overshoot the
+    // builder's default cell cap (`Limits::DEFAULT.max_cells`, which equals
+    // `gate_netlist_format::MAX_FLAT_CELLS`): refused cleanly, quickly, with
+    // the cap named, after exactly as many ALUs as fit under the cap.
     let mut b = NetlistBuilder::new("top");
     let s = b.input_bit("s");
     let d4 = b.input("d4", 4);
@@ -79,7 +81,10 @@ fn hostile_hierarchy_amplification_is_counted_not_expanded() {
         }
         accepted += 1;
     }
-    assert!(accepted > 5_000 && accepted < 10_000, "accepted {accepted}");
+    const ALU_CELLS: usize = 109;
+    let fit = hnl_builder::Limits::DEFAULT.max_cells / ALU_CELLS;
+    assert!(fit < 10_000, "the loop must overshoot the cap");
+    assert_eq!(accepted, fit, "accepted {accepted}, cap fits {fit}");
     assert!(matches!(b.finish(), Err(BuildError::TooManyCells { .. })));
 }
 
