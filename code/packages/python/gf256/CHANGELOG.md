@@ -1,5 +1,9 @@
 # Changelog — coding-adventures-gf256
 
+## [Unreleased]
+
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_gf256.py`).
+
 ## [0.2.0] — 2026-04-11
 
 ### Added
