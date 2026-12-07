@@ -170,6 +170,41 @@ func (m *Memtable) Get(userKey []byte, snapshotSequence uint64) (ReadResult, err
 	if !found {
 		return ReadResult{Kind: ReadMissing}, nil
 	}
+	return resolveRecord(userKey, entry)
+}
+
+// Get returns the newest record for userKey that is visible at
+// snapshotSequence. It searches the immutable canonical internal-key order
+// directly, so lookup comparisons grow logarithmically with run length. The
+// compared keys are borrowed and the returned value is detached. A zero-value
+// run behaves as an empty run.
+func (run FrozenRun) Get(userKey []byte, snapshotSequence uint64) (ReadResult, error) {
+	probe, err := internalkey.Encode(userKey, snapshotSequence, internalkey.KindValue)
+	if err != nil {
+		return ReadResult{}, err
+	}
+	low, high := 0, len(run.entries)
+	for low < high {
+		middle := low + (high-low)/2
+		order, err := internalkey.Compare(probe, run.entries[middle].internalKey)
+		if err != nil {
+			// Frozen records were admitted by this package. An invalid stored key
+			// means the private ordered-run invariant has been violated.
+			panic(fmt.Sprintf("memtable invariant: frozen internal key is invalid: %v", err))
+		}
+		if order <= 0 {
+			high = middle
+		} else {
+			low = middle + 1
+		}
+	}
+	if low == len(run.entries) {
+		return ReadResult{Kind: ReadMissing}, nil
+	}
+	return resolveRecord(userKey, run.entries[low])
+}
+
+func resolveRecord(userKey []byte, entry record) (ReadResult, error) {
 	decoded, err := internalkey.Decode(entry.internalKey)
 	if err != nil {
 		return ReadResult{}, err

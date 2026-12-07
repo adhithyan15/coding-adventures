@@ -14,9 +14,11 @@ the table's storage.
 
 `Freeze` captures the currently stored records in canonical internal-key order.
 The resulting `FrozenRun` is a copyable immutable value. `Len` reports the
-captured record count, and `EntryAt` returns detached internal-key and value
-bytes. Freezing an empty or zero-value table produces an empty run. Later
-changes to the source affect only later frozen generations.
+captured record count, `EntryAt` returns detached internal-key and value bytes,
+and `Get` resolves a snapshot directly in the ordered run without rebuilding an
+index. Returned values are detached. Freezing an empty or zero-value table
+produces an empty run. Later changes to the source affect only later frozen
+generations.
 
 ```go
 table := storagelsmversionedmemtable.New()
@@ -33,6 +35,14 @@ if result.Kind == storagelsmversionedmemtable.ReadValue {
 }
 
 run := table.Freeze()
+snapshot, err := run.Get([]byte("account/7"), 3)
+if err != nil {
+    return err
+}
+if snapshot.Kind == storagelsmversionedmemtable.ReadValue {
+    use(snapshot.Value)
+}
+
 entry, ok := run.EntryAt(0)
 if ok {
     use(entry.InternalKey)

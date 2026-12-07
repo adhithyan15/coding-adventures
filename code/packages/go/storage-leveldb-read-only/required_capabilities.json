@@ -1,0 +1,14 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "go/storage-leveldb-read-only",
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "caller-held LevelDB directory and its selected read-only files",
+      "justification": "Open recovers CURRENT, the selected manifest and WAL files, then opens verified live tables."
+    }
+  ],
+  "justification": "The package borrows one directory view and retains only checked read-only table owners."
+}
