@@ -11,8 +11,8 @@
     },
     {
       "badge": "Cross-backend",
-      "path": "code/packages/rust/lang-aot/tests/lang_matrix.rs",
-      "note": "the matrix's Twig rows declare native AOT, LLVM, WASM, JVM, CLR, VM, JIT and BEAM; the twig_ subset passes (9 tests)"
+      "path": "code/packages/rust/lang-aot/verification/LANG94-signed-comparison-2026-12-06/LANG94-observation.md",
+      "note": "The LANG94 run note records checkpoint 4d5e9ae0 (2026-12-06): 79 Twig rows, 535/535 declared cells across eight backends, and zero skips. This is a static test record; this site source does not include the raw run archive or a live playground."
     },
     {
       "badge": "Tested",
@@ -49,10 +49,6 @@
     {
       "cmd": "cd code/packages/rust && cargo test --offline -p twig-lexer -p twig-parser -p twig-type-checker -p lang-refinement-checker -p constraint-vm",
       "expected": "Every test binary reports ok; 379 tests passed in total, 0 failed."
-    },
-    {
-      "cmd": "cd code/packages/rust && cargo test --offline -p lang-aot --test lang_matrix twig_",
-      "expected": "test result: ok. 9 passed; 0 failed; 580 filtered out."
     }
   ],
   "limitations": [
