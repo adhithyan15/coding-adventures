@@ -38,7 +38,11 @@ fn field<'a>(line: &'a str, key: &str) -> &'a str {
         .unwrap_or("")
 }
 
+/// Shapes run one at a time: timings are meaningless under CPU contention.
+static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn shape(name: &str) -> (String, f64, u64) {
+    let _guard = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let out = Command::new(example())
         .arg(name)
         .output()
