@@ -8,11 +8,36 @@ import test from "node:test";
 import { encodeSessionRequest, prepareSourceMap, releaseSourceMap, runSourceWorker } from "../../src/v2/source-map.ts";
 import { deriveCanonicalDepth, validateV2Manifest } from "../../src/v2/manifest.ts";
 import { readConfinedBytes, renderJson } from "../../src/jsonio.ts";
-import { validateExampleTfv } from "../../src/v2/source-session.ts";
+import { runObservedSourceV2, validateExampleTfv } from "../../src/v2/source-session.ts";
 import { readTypeTable } from "../../src/v2/types.ts";
 import { parseV2Binding, validateV2Binding } from "../../src/v2/binding.ts";
 import { loadV2Corpus } from "../../src/v2/corpus.ts";
 import { firstMissing, firstMissingCodePoint } from "../../src/v2/levels.ts";
+import { referenceCrc16 } from "./support.ts";
+
+// Linux x64 must exercise the real worker. A wrong Node version or binary
+// on that platform remains a failing test, even though the runner refuses it.
+const workerPlatform = process.platform === "linux" && process.arch === "x64";
+const unsupportedRuntime = /runtime differs from the reviewed feasibility probe/;
+
+function assertWorkerRefuses(
+  map: ReturnType<typeof prepareSourceMap>,
+  request: Readonly<Record<string, unknown>>,
+): void {
+  const bootstrap = fileURLToPath(map.config.bootstrap);
+  assert.equal(existsSync(bootstrap), true);
+  assert.throws(() => runSourceWorker(map, request), unsupportedRuntime);
+  assert.equal(existsSync(bootstrap), false);
+}
+
+function copySessionMap(map: ReturnType<typeof prepareSourceMap>): Parameters<typeof runObservedSourceV2>[2] {
+  const { root, entry, files, edges } = map.config;
+  return { root, entry, files: files.map((file) => ({ ...file })), edges: edges.map((edge) => ({ ...edge })) };
+}
+
+// This test double exercises the in-process adapter and manifest checks.
+// Only the approved worker path runs the production export.
+const fixtureCrcSubject = { crc16CcittFalse: referenceCrc16 };
 
 function fixture(): { dir: string; root: string } {
   const dir = mkdtempSync(join(tmpdir(), "warrant-v2-source-map-"));
@@ -112,9 +137,12 @@ test("worker timeout kills the child and removes generated loader/bootstrap file
     { parent: "codec.ts", specifier: "./errors.js", target: "errors.ts" },
   ] });
   const bootstrapPath = new URL(map.config.bootstrap);
-  const bootstrapFile = decodeURIComponent(bootstrapPath.pathname);
+  const bootstrapFile = fileURLToPath(bootstrapPath);
   try {
-    assert.throws(() => runSourceWorker(map, {}, 1), /wall-time bound/);
+    assert.throws(
+      () => runSourceWorker(map, {}, 1),
+      workerPlatform ? /wall-time bound/ : unsupportedRuntime,
+    );
     assert.equal(existsSync(bootstrapFile), false);
   } finally {
     releaseSourceMap(map);
@@ -127,7 +155,7 @@ test("worker ignores mutations of the public prepared source map and uses its pr
   const map = prepareSourceMap({ sourceRoot: root, entry: "codec.ts", files: ["codec.ts", "errors.ts"], edges: [
     { parent: "codec.ts", specifier: "./errors.js", target: "errors.ts" },
   ] });
-  const bootstrapFile = decodeURIComponent(new URL(map.config.bootstrap).pathname);
+  const bootstrapFile = fileURLToPath(map.config.bootstrap);
   try {
     const mutable = map as unknown as {
       rootPath: string;
@@ -138,7 +166,10 @@ test("worker ignores mutations of the public prepared source map and uses its pr
     mutable.fullSourceSha256 = "0".repeat(64);
     mutable.config.entry = "file:///outside/changed.ts";
     mutable.config.edges[0]!.target = "file:///outside/changed.ts";
-    assert.throws(() => runSourceWorker(map, {}, 1), /wall-time bound/);
+    assert.throws(
+      () => runSourceWorker(map, {}, 1),
+      workerPlatform ? /wall-time bound/ : unsupportedRuntime,
+    );
     assert.equal(existsSync(bootstrapFile), false);
   } finally {
     releaseSourceMap(map);
@@ -171,19 +202,27 @@ test("a mutated public source map still completes the bound production CRC suite
     ],
   });
   try {
+    const fixtureMap = copySessionMap(map);
     const mutable = map as unknown as { rootPath: string; fullSourceSha256: string; config: { entry: string; edges: Array<{ target: string }> } };
     mutable.rootPath = tmpdir();
     mutable.fullSourceSha256 = "0".repeat(64);
     mutable.config.entry = "file:///outside/replacement.ts";
     mutable.config.edges[0]!.target = "file:///outside/replacement.ts";
-    const result = runSourceWorker(map, {
+    const request = {
       mode: "all", corpusDir, binding: Buffer.from(binding).toString("base64"), host,
       levels: ["ir.core", "ir.fixed", "ir.tuple"], depth: "full", repoRoot: repo, sourceDir: join(packageRoot, "src"),
-    });
-    assert.equal(result.status, 0, result.stderr);
-    assert.equal(result.signal, null);
-    const output = JSON.parse(result.stdout) as { warrant_v2_session: { suites: { id: string; cases: number; calls: number }[]; examples: { id: string }[]; controls: { id: string; state: string; caught_by: string[] }[]; source: string; sourceRoot: string; module: string; exampleCalls: number; manifest: Record<string, unknown>; manifestText: string } };
-    const session = output.warrant_v2_session;
+    };
+    let observed: unknown;
+    if (workerPlatform) {
+      const result = runSourceWorker(map, request);
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(result.signal, null);
+      observed = JSON.parse(result.stdout).warrant_v2_session;
+    } else {
+      assertWorkerRefuses(map, request);
+      observed = runObservedSourceV2(request, fixtureCrcSubject, fixtureMap);
+    }
+    const session = observed as { suites: { id: string; cases: number; calls: number }[]; examples: { id: string }[]; controls: { id: string; state: string; caught_by: string[] }[]; source: string; sourceRoot: string; module: string; exampleCalls: number; manifest: Record<string, unknown>; manifestText: string };
     const { manifest, manifestText, ...summary } = session;
     assert.deepEqual(summary, {
       suites: [{ id: "warrant/board_vm_crc/exhaustive/crc16_singleton", depth: "full", chunks: 1, cases: 256, calls: 256, state: "pass" }],
@@ -293,11 +332,20 @@ test("all-session preflight refuses an import outside the bound subtree before e
   ].join("\n");
   const host = { values: { Bytes: ["Uint8Array"], U16: ["number"] }, exports: ["crc16CcittFalse"], discriminators: [], immutable: [] };
   try {
-    assert.throws(() => runSourceWorker(map, {
+    const request = {
       mode: "all", corpusDir, binding: Buffer.from(binding).toString("base64"), host,
       levels: ["ir.core", "ir.fixed", "ir.tuple"], depth: "full", repoRoot: repo,
       sourceDir: join(sourceRoot, "__warrant_preflight_narrow"),
-    }), /every executable import is hash-bound inside the declared source subtree/);
+    };
+    if (workerPlatform) {
+      assert.throws(() => runSourceWorker(map, request), /every executable import is hash-bound inside the declared source subtree/);
+    } else {
+      assertWorkerRefuses(map, request);
+      assert.throws(
+        () => runObservedSourceV2(request, fixtureCrcSubject, copySessionMap(map)),
+        /every executable imported source is inside the declared source inventory/,
+      );
+    }
     // If the excluded subject is evaluated, the child exits with observedStatus.
   } finally {
     releaseSourceMap(map);
@@ -384,10 +432,18 @@ test("session writer and manifest checker preserve nested deferred match reach",
     { parent: "src/validation.ts", specifier: "node:util", target: "node:util" },
   ] });
   try {
-    const result = runSourceWorker(map, { mode: "all", corpusDir, binding: bindingBytes.toString("base64"), host,
-      levels: ["ir.core", "ir.fixed", "ir.tuple"], depth: "full", repoRoot: repo, sourceDir: join(packageRoot, "src") });
-    assert.equal(result.status, 0, result.stderr);
-    const session = (JSON.parse(result.stdout) as { warrant_v2_session: { manifest: Record<string, unknown>; manifestText: string; notLive: number } }).warrant_v2_session;
+    const request = { mode: "all", corpusDir, binding: bindingBytes.toString("base64"), host,
+      levels: ["ir.core", "ir.fixed", "ir.tuple"], depth: "full", repoRoot: repo, sourceDir: join(packageRoot, "src") };
+    let observed: unknown;
+    if (workerPlatform) {
+      const result = runSourceWorker(map, request);
+      assert.equal(result.status, 0, result.stderr);
+      observed = JSON.parse(result.stdout).warrant_v2_session;
+    } else {
+      assertWorkerRefuses(map, request);
+      observed = runObservedSourceV2(request, fixtureCrcSubject, copySessionMap(map));
+    }
+    const session = observed as { manifest: Record<string, unknown>; manifestText: string; notLive: number };
     assert.equal(session.notLive, 2);
     const manifestRows = session.manifest["tests"] as Record<string, unknown>[];
     const manifestSuite = manifestRows.find((row) => row["kind"] === "exhaustive")!;
