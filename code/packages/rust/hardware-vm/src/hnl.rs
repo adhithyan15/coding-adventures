@@ -73,6 +73,21 @@
 //! originate from [`HnlSimulatorG::set_input`] / [`HnlSimulatorG::tick`], so
 //! "all flops on this clock sample, then all update" is exact.
 //!
+//! ## Resource budgets (untrusted netlists, untrusted callers)
+//!
+//! A netlist is untrusted input, so every cost the simulator adds on top of
+//! what `gate-netlist-format` already admits is bounded and documented:
+//!
+//! | Cost | Bound |
+//! |------|-------|
+//! | memory | linear: one lane word per net bit (1 or 8 bytes), a few words per cell; the netlist itself is capped by `MAX_FLAT_BITS` / `MAX_FLAT_CELLS` |
+//! | construction time | linear in cells + bits (hash lookups, Kahn levelization, one pass over the flops for the clock check) |
+//! | one `settle` | at most [`MAX_SETTLE_WORK`] cell evaluations; past that [`HnlError::LimitExceeded`] |
+//! | `load_state_named` | linear in `flops + names` (a name index is built once) |
+//!
+//! Levelization and every other traversal here is iterative, so a
+//! combinational chain a million cells deep costs heap, never stack.
+//!
 //! ## Other rules
 //!
 //! * All nets and flops power up at 0, then the logic settles (so `NOT(0)=1`,
@@ -91,6 +106,39 @@ use std::fmt;
 use std::ops::{BitAnd, BitOr, BitXor, Not};
 
 use gate_netlist_format::{Direction, Instance, Netlist, NetlistError};
+
+/// Most cell evaluations (combinational cells + async-flop checks) one
+/// `settle` may spend.  One pass costs `comb + async flops + 1`; async R/S
+/// feedback needs one pass per link of a worst-case chain, so without this
+/// cap `passes x cells` is quadratic in the (untrusted) design size.  Sized
+/// like `gate_netlist_format::MAX_FLAT_WORK`: far above any realistic design
+/// (a pass over a million cells is ~1M), far below a denial of service.
+pub const MAX_SETTLE_WORK: u64 = 50_000_000;
+
+/// Longest error message (in characters) [`HnlError`]'s `Display` produces.
+pub const MAX_ERROR_CHARS: usize = 512;
+
+/// Make text safe to print or log (CWE-117): control characters and Unicode
+/// bidi / zero-width controls become `\u{..}` escapes and the text is cut at
+/// [`MAX_ERROR_CHARS`].  Port, net and flop names come from untrusted
+/// documents and untrusted callers, and appear in error messages.
+fn sanitize(s: &str) -> String {
+    let mut out = String::with_capacity(s.len().min(MAX_ERROR_CHARS) + 8);
+    for (n, c) in s.chars().enumerate() {
+        if n >= MAX_ERROR_CHARS {
+            out.push('\u{2026}');
+            break;
+        }
+        let bad = c.is_control()
+            || matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}');
+        if bad {
+            out.extend(c.escape_unicode());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
 
 /// Everything that can go wrong building or driving an HNL simulator.
 #[derive(Debug)]
@@ -117,37 +165,46 @@ pub enum HnlError {
     /// The signal is wider than 64 bits, so it cannot be a `u64`.
     WidthTooLarge { name: String, width: u32 },
     /// The value does not fit in the port's width.
-    ValueOverflow { port: String, value: u64, width: u32 },
+    ValueOverflow {
+        port: String,
+        value: u64,
+        width: u32,
+    },
     /// `tick` needs a 1-bit clock input port.
     BadClock(String),
     /// Lane index (or lane-vector length) out of range.
     BadLane(String),
+    /// A documented resource budget ([`MAX_SETTLE_WORK`]) was exhausted.
+    LimitExceeded(String),
 }
 
 impl fmt::Display for HnlError {
+    /// The message is built first and sanitized as a whole (see [`sanitize`]),
+    /// so no variant can smuggle a raw control character into a log line.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            HnlError::Netlist(e) => write!(f, "flatten failed: {e}"),
-            HnlError::Invalid(v) => write!(f, "netlist failed validation: {}", v.join("; ")),
-            HnlError::Unsupported(m) => write!(f, "unsupported: {m}"),
-            HnlError::DerivedClock { instance } => write!(
-                f,
+        let msg = match self {
+            HnlError::Netlist(e) => format!("flatten failed: {e}"),
+            HnlError::Invalid(v) => format!("netlist failed validation: {}", v.join("; ")),
+            HnlError::Unsupported(m) => format!("unsupported: {m}"),
+            HnlError::DerivedClock { instance } => format!(
                 "flip-flop {instance}: CLK must be driven directly by a top-level input port"
             ),
-            HnlError::CombinationalLoop => write!(f, "combinational loop"),
-            HnlError::Unstable => write!(f, "asynchronous reset/set did not settle"),
-            HnlError::UnknownPort(p) => write!(f, "unknown port {p:?}"),
-            HnlError::UnknownSignal(p) => write!(f, "unknown port or net {p:?}"),
-            HnlError::NotAnInput(p) => write!(f, "{p:?} is not an input port"),
+            HnlError::CombinationalLoop => "combinational loop".to_string(),
+            HnlError::Unstable => "asynchronous reset/set did not settle".to_string(),
+            HnlError::UnknownPort(p) => format!("unknown port {p:?}"),
+            HnlError::UnknownSignal(p) => format!("unknown port or net {p:?}"),
+            HnlError::NotAnInput(p) => format!("{p:?} is not an input port"),
             HnlError::WidthTooLarge { name, width } => {
-                write!(f, "{name:?} is {width} bits wide; at most 64 supported")
+                format!("{name:?} is {width} bits wide; at most 64 supported")
             }
             HnlError::ValueOverflow { port, value, width } => {
-                write!(f, "value {value:#x} does not fit in {width}-bit port {port:?}")
+                format!("value {value:#x} does not fit in {width}-bit port {port:?}")
             }
-            HnlError::BadClock(m) => write!(f, "bad clock: {m}"),
-            HnlError::BadLane(m) => write!(f, "bad lane: {m}"),
-        }
+            HnlError::BadClock(m) => format!("bad clock: {m}"),
+            HnlError::BadLane(m) => format!("bad lane: {m}"),
+            HnlError::LimitExceeded(m) => format!("resource limit exceeded: {m}"),
+        };
+        f.write_str(&sanitize(&msg))
     }
 }
 
@@ -205,7 +262,10 @@ impl Lane for u64 {
         }
     }
     fn lane(self, k: usize) -> bool {
-        (self >> k) & 1 == 1
+        // `k >= 64` would be a shift overflow (a panic in debug builds);
+        // lanes that do not exist read as 0.  The guard also keeps a huge
+        // `k` from being truncated by any narrowing cast.
+        k < 64 && (self >> k) & 1 == 1
     }
 }
 
@@ -291,6 +351,9 @@ pub struct HnlSimulatorG<L: Lane> {
     async_flops: Vec<usize>,
     /// Per signal bit: is it wired to some flop's CLK?
     is_clock: Vec<bool>,
+    /// Flop name -> index into `flops` (first one wins), built once so that
+    /// `load_state_named` is linear instead of `names x flops`.
+    flop_index: HashMap<String, usize>,
 }
 
 /// One simulation.
@@ -323,12 +386,23 @@ impl<L: Lane> HnlSimulatorG<L> {
             }
             sigs.insert(
                 p.name.clone(),
-                Sig { offset: total, width: p.width, dir: Some(p.direction.clone()) },
+                Sig {
+                    offset: total,
+                    width: p.width,
+                    dir: Some(p.direction.clone()),
+                },
             );
             total += p.width as usize;
         }
         for n in &module.nets {
-            sigs.insert(n.name.clone(), Sig { offset: total, width: n.width, dir: None });
+            sigs.insert(
+                n.name.clone(),
+                Sig {
+                    offset: total,
+                    width: n.width,
+                    dir: None,
+                },
+            );
             total += n.width as usize;
         }
 
@@ -336,12 +410,27 @@ impl<L: Lane> HnlSimulatorG<L> {
             let c = inst.connections.get(name).ok_or_else(|| {
                 HnlError::Unsupported(format!("instance {}: pin {name} unconnected", inst.name))
             })?;
-            let s = sigs.get(&c.net).ok_or_else(|| HnlError::UnknownSignal(c.net.clone()))?;
+            let s = sigs
+                .get(&c.net)
+                .ok_or_else(|| HnlError::UnknownSignal(c.net.clone()))?;
             let b = *c.bits.first().ok_or_else(|| {
-                HnlError::Unsupported(format!("instance {}: empty connection on {name}", inst.name))
+                HnlError::Unsupported(format!(
+                    "instance {}: empty connection on {name}",
+                    inst.name
+                ))
             })?;
             Ok(s.offset + b as usize)
         };
+
+        // Which signal bits are top-level input bits?  Computed once, so the
+        // per-flop clock check below is O(1) (it used to scan every signal
+        // for every flop: quadratic in the design).
+        let mut is_input_bit = vec![false; total];
+        for sig in sigs.values() {
+            if sig.dir == Some(Direction::Input) {
+                is_input_bit[sig.offset..sig.offset + sig.width as usize].fill(true);
+            }
+        }
 
         let mut comb = Vec::new();
         let mut flops = Vec::new();
@@ -358,7 +447,12 @@ impl<L: Lane> HnlSimulatorG<L> {
                         ins[i] = pin(inst, p)?;
                     }
                 }
-                comb.push(Comb { kind, ins, n, out: pin(inst, "Y")? });
+                comb.push(Comb {
+                    kind,
+                    ins,
+                    n,
+                    out: pin(inst, "Y")?,
+                });
             } else if is_flop(ty) {
                 let has_r = ty.ends_with("_R") || ty.ends_with("_RS");
                 let has_s = ty.ends_with("_S") || ty.ends_with("_RS");
@@ -371,13 +465,10 @@ impl<L: Lane> HnlSimulatorG<L> {
                     s: if has_s { Some(pin(inst, "S")?) } else { None },
                 };
                 // Clock restriction: CLK must be a bit of a top-level input.
-                let direct = sigs.values().any(|s| {
-                    s.dir == Some(Direction::Input)
-                        && f.clk >= s.offset
-                        && f.clk < s.offset + s.width as usize
-                });
-                if !direct {
-                    return Err(HnlError::DerivedClock { instance: inst.name.clone() });
+                if !is_input_bit[f.clk] {
+                    return Err(HnlError::DerivedClock {
+                        instance: inst.name.clone(),
+                    });
                 }
                 flops.push(f);
             } else {
@@ -393,9 +484,22 @@ impl<L: Lane> HnlSimulatorG<L> {
             is_clock[f.clk] = true;
         }
         let comb = levelize(comb, total)?;
-        let async_flops: Vec<usize> =
-            (0..flops.len()).filter(|&i| flops[i].r.is_some() || flops[i].s.is_some()).collect();
-        let mut sim = Self { sigs, vals: vec![L::ZERO; total], comb, flops, async_flops, is_clock };
+        let async_flops: Vec<usize> = (0..flops.len())
+            .filter(|&i| flops[i].r.is_some() || flops[i].s.is_some())
+            .collect();
+        let mut flop_index = HashMap::with_capacity(flops.len());
+        for (i, f) in flops.iter().enumerate() {
+            flop_index.entry(f.name.clone()).or_insert(i);
+        }
+        let mut sim = Self {
+            sigs,
+            vals: vec![L::ZERO; total],
+            comb,
+            flops,
+            async_flops,
+            is_clock,
+            flop_index,
+        };
         sim.settle()?;
         Ok(sim)
     }
@@ -442,10 +546,9 @@ impl<L: Lane> HnlSimulatorG<L> {
     pub fn load_state_named(&mut self, state: &[(&str, L)]) -> Result<(), HnlError> {
         let mut staged = self.state();
         for &(name, v) in state {
-            let i = self
-                .flops
-                .iter()
-                .position(|f| f.name == name)
+            let i = *self
+                .flop_index
+                .get(name)
                 .ok_or_else(|| HnlError::UnknownSignal(format!("flop {name}")))?;
             staged[i] = v;
         }
@@ -458,7 +561,9 @@ impl<L: Lane> HnlSimulatorG<L> {
     }
 
     fn sig(&self, name: &str) -> Result<&Sig, HnlError> {
-        self.sigs.get(name).ok_or_else(|| HnlError::UnknownSignal(name.to_string()))
+        self.sigs
+            .get(name)
+            .ok_or_else(|| HnlError::UnknownSignal(name.to_string()))
     }
 
     /// Evaluate all combinational cells once, in levelized order.
@@ -487,8 +592,13 @@ impl<L: Lane> HnlSimulatorG<L> {
 
     /// Evaluate logic, apply async R/S, repeat until stable.
     fn settle(&mut self) -> Result<(), HnlError> {
-        let limit = 4 * self.flops.len() + 16;
-        for _ in 0..limit {
+        // Convergence needs at most ~one pass per flop; bound the *work* too
+        // (see MAX_SETTLE_WORK): passes x (cells per pass) must stay linear.
+        let limit = 4 * self.flops.len() as u64 + 16;
+        let pass_cost = (self.comb.len() + self.async_flops.len() + 1) as u64;
+        let affordable = MAX_SETTLE_WORK / pass_cost;
+        let passes = limit.min(affordable);
+        for _ in 0..passes {
             self.eval_comb();
             let mut changed = false;
             for &fi in &self.async_flops {
@@ -507,7 +617,14 @@ impl<L: Lane> HnlSimulatorG<L> {
                 return Ok(());
             }
         }
-        Err(HnlError::Unstable)
+        if passes < limit {
+            Err(HnlError::LimitExceeded(format!(
+                "settling needs more than {passes} passes over {pass_cost} cells \
+                 (budget {MAX_SETTLE_WORK} evaluations)"
+            )))
+        } else {
+            Err(HnlError::Unstable)
+        }
     }
 
     /// Drive input port `port` with per-bit lane words (`lanes[i]` = bit `i`),
@@ -553,12 +670,21 @@ impl<L: Lane> HnlSimulatorG<L> {
     pub fn set_input(&mut self, port: &str, value: u64) -> Result<(), HnlError> {
         let s = self.sig(port)?;
         if s.width > 64 {
-            return Err(HnlError::WidthTooLarge { name: port.to_string(), width: s.width });
+            return Err(HnlError::WidthTooLarge {
+                name: port.to_string(),
+                width: s.width,
+            });
         }
         if s.width < 64 && value >> s.width != 0 {
-            return Err(HnlError::ValueOverflow { port: port.to_string(), value, width: s.width });
+            return Err(HnlError::ValueOverflow {
+                port: port.to_string(),
+                value,
+                width: s.width,
+            });
         }
-        let lanes: Vec<L> = (0..s.width).map(|i| L::splat((value >> i) & 1 == 1)).collect();
+        let lanes: Vec<L> = (0..s.width)
+            .map(|i| L::splat((value >> i) & 1 == 1))
+            .collect();
         self.set_input_lanes(port, &lanes)
     }
 
@@ -567,7 +693,9 @@ impl<L: Lane> HnlSimulatorG<L> {
     pub fn tick(&mut self, clk: &str) -> Result<(), HnlError> {
         let s = self.sig(clk)?;
         if s.dir != Some(Direction::Input) || s.width != 1 {
-            return Err(HnlError::BadClock(format!("{clk:?} is not a 1-bit input port")));
+            return Err(HnlError::BadClock(format!(
+                "{clk:?} is not a 1-bit input port"
+            )));
         }
         self.set_input(clk, 0)?;
         self.set_input(clk, 1)?;
@@ -587,7 +715,10 @@ impl<L: Lane> HnlSimulatorG<L> {
         }
         let s = self.sig(name)?;
         if s.width > 64 {
-            return Err(HnlError::WidthTooLarge { name: name.to_string(), width: s.width });
+            return Err(HnlError::WidthTooLarge {
+                name: name.to_string(),
+                width: s.width,
+            });
         }
         let mut v = 0u64;
         for i in 0..s.width as usize {
@@ -638,4 +769,95 @@ fn levelize(cells: Vec<Comb>, total: usize) -> Result<Vec<Comb>, HnlError> {
         return Err(HnlError::CombinationalLoop);
     }
     Ok(order.into_iter().map(|i| cells[i].clone()).collect())
+}
+
+// ---------------------------------------------------------------------------
+// Unit tests for the private pieces that the public API cannot reach.
+// ---------------------------------------------------------------------------
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn not_cell(input: usize, out: usize) -> Comb {
+        Comb {
+            kind: Kind::Not,
+            ins: [input, 0, 0, 0],
+            n: 1,
+            out,
+        }
+    }
+
+    /// `validate()` (rule R10) rejects combinational loops before the
+    /// simulator ever levelizes, so `levelize`'s own loop check is
+    /// defence in depth: it is exercised here directly, with the cycle
+    /// that `validate()` would have caught.
+    #[test]
+    fn levelize_rejects_a_two_cell_loop() {
+        // cell 0: net1 = NOT net0 ; cell 1: net0 = NOT net1
+        let cells = vec![not_cell(0, 1), not_cell(1, 0)];
+        assert!(matches!(
+            levelize(cells, 2),
+            Err(HnlError::CombinationalLoop)
+        ));
+    }
+
+    #[test]
+    fn levelize_rejects_a_self_loop_and_a_loop_behind_a_tail() {
+        assert!(matches!(
+            levelize(vec![not_cell(0, 0)], 1),
+            Err(HnlError::CombinationalLoop)
+        ));
+        // net0 is a source; cell0: net1 = NOT net0; cells 1,2 loop on nets 2,3
+        let cells = vec![
+            not_cell(0, 1),
+            not_cell(1, 2),
+            not_cell(2, 3),
+            not_cell(3, 2),
+        ];
+        assert!(matches!(
+            levelize(cells, 4),
+            Err(HnlError::CombinationalLoop)
+        ));
+    }
+
+    #[test]
+    fn levelize_orders_a_diamond_with_a_join_listed_first() {
+        // net0 -> NOT -> net1 ; net0 -> NOT -> net2 ; AND(net1, net2) -> net3,
+        // with the join listed first so its in-degree (2) must count down.
+        let join = Comb {
+            kind: Kind::And,
+            ins: [1, 2, 0, 0],
+            n: 2,
+            out: 3,
+        };
+        let cells = vec![join, not_cell(0, 1), not_cell(0, 2)];
+        let order = levelize(cells, 4).unwrap();
+        assert_eq!(order.last().unwrap().out, 3, "the join comes last");
+        assert_eq!(order.len(), 3);
+    }
+
+    #[test]
+    fn levelize_orders_a_reversed_chain() {
+        // listed last-to-first: net0 -> net1 -> net2 -> net3
+        let cells = vec![not_cell(2, 3), not_cell(1, 2), not_cell(0, 1)];
+        let order: Vec<usize> = levelize(cells, 4).unwrap().iter().map(|c| c.out).collect();
+        assert_eq!(order, vec![1, 2, 3]);
+    }
+
+    #[test]
+    fn sanitize_escapes_controls_and_truncates() {
+        assert_eq!(sanitize("a\nb\u{202e}c"), "a\\u{a}b\\u{202e}c");
+        assert_eq!(sanitize("plain caf\u{e9}"), "plain caf\u{e9}");
+        let long = "x".repeat(MAX_ERROR_CHARS + 50);
+        let s = sanitize(&long);
+        assert_eq!(s.chars().count(), MAX_ERROR_CHARS + 1);
+        assert!(s.ends_with('\u{2026}'));
+    }
+
+    #[test]
+    fn lane_words_behave() {
+        assert!(<u64 as Lane>::lane(1, 0));
+        assert!(!<u64 as Lane>::lane(1, 64));
+        assert!(<bool as Lane>::lane(true, 7));
+    }
 }
