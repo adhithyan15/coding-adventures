@@ -7,10 +7,20 @@ import {
   whenBookHashesReady,
 } from "../src/bookhashes.ts";
 import { REAL_LESSONS } from "./real-lessons.ts";
-import { languagesOf } from "../src/lessons.ts";
+import { languagesOf, type Lesson } from "../src/lessons.ts";
 import { HANDWRITTEN_CHAPTERS } from "./handwritten-chapters.ts";
 
 const loadLessons = () => REAL_LESSONS;
+
+// Index the browser-loaded lessons once so each witness only scans its chapter.
+// Appending in loader order gives the hash API the same input as its full-array filter.
+const lessonsByChapter = new Map<string, Lesson[]>();
+for (const lesson of loadLessons()) {
+  const key = `${lesson.language}/${lesson.chapter}`;
+  const chapterLessons = lessonsByChapter.get(key) ?? [];
+  chapterLessons.push(lesson);
+  lessonsByChapter.set(key, chapterLessons);
+}
 
 // The manifest is loaded lazily so it stays out of the app's eager chunk.
 // Every assertion below reads it, so wait for it once before any of them run.
@@ -86,10 +96,10 @@ describe("generated book source hashes", () => {
   });
 
   it("matches the browser-loaded AST for every generated chapter", () => {
-    const lessons = loadLessons();
     const drifted: string[] = [];
     for (const { language, chapter } of bookHashEntries()) {
       const expected = expectedBookHash(language, chapter);
+      const lessons = lessonsByChapter.get(`${language}/${chapter}`) ?? [];
       const actual = actualChapterHash(lessons, language, chapter);
       const status = bookHashStatus(lessons, language, chapter);
       if (actual !== expected?.sourceHash || status !== "synced") {
@@ -101,13 +111,10 @@ describe("generated book source hashes", () => {
   });
 
   it("agrees with the manifest on how many lessons each chapter holds", () => {
-    const lessons = loadLessons();
     const mismatched: string[] = [];
     for (const { language, chapter } of bookHashEntries()) {
       const expected = expectedBookHash(language, chapter);
-      const actual = lessons.filter(
-        (lesson) => lesson.language === language && lesson.chapter === chapter,
-      ).length;
+      const actual = lessonsByChapter.get(`${language}/${chapter}`)?.length ?? 0;
       if (actual !== expected?.lessonIds?.length) {
         mismatched.push(
           `${language} ch${chapter}: app ${actual} vs manifest ${expected?.lessonIds?.length}`,
