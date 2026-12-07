@@ -236,6 +236,12 @@ these differences from the Python reference (deliberate, to keep it sound):
   masking applies when a clock edge writes `Q` (`nq = R ? 0 : S ? 1 :
   sampled D`) and in `load_state`, so a flop held in reset never exposes `D`
   or a loaded value, even transiently.
+  *Deviation from the Python reference:* Python accepts R/S that depend on
+  flop state and iterates up to 1000 deltas (`RuntimeError`); that is exactly
+  the order-dependent, glitch-latching behaviour this rule removes.
+  (The first Rust draft iterated too, with a work budget `MAX_SETTLE_WORK` and
+  `HnlError::Unstable`; both are gone, and `HnlError::LimitExceeded` is kept
+  only as a reserved variant.)
 - **Edge timing within one write (HNLF s1.5):** a write to an input port first
   applies its non-clock bits and settles, then takes the clock edge, so the
   edge samples `R`, `S` and `D` under the *new* data inputs, exactly as the
@@ -243,13 +249,9 @@ these differences from the Python reference (deliberate, to keep it sound):
   shows when one port carries both clock and data bits and a single write
   changes both; a port with clock bits only skips the extra settle.  (The
   first round-2 draft sampled the old `R`/`S`/`D` there, which disagreed with
-  the reference.)
-  *Deviation from the Python reference:* Python accepts R/S that depend on
-  flop state and iterates up to 1000 deltas (`RuntimeError`); that is exactly
-  the order-dependent, glitch-latching behaviour this rule removes.
-  (The first Rust draft iterated too, with a work budget `MAX_SETTLE_WORK` and
-  `HnlError::Unstable`; both are gone, and `HnlError::LimitExceeded` is kept
-  only as a reserved variant.)
+  the reference.)  When one write changes several clock bits, every flop's
+  sample reads the *old* value of every clock bit (a cell or `D` that reads
+  a clock sees it before the edge).
 - **Names:** duplicate flip-flop instance names and a net named like a port are
   rejected (`HnlError::Unsupported`), so `load_state_named` and `set_input` are
   unambiguous.

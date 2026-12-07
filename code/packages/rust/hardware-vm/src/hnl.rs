@@ -793,7 +793,8 @@ impl<L: Lane> HnlSimulatorG<L> {
         }
         // Phase 1: sample for every flop whose clock rises.  The state is
         // settled under the new data inputs and the old clock values, so
-        // these are the pre-edge values.  The asynchronous pins mask the
+        // these are the pre-edge values (with several clock bits in one write,
+        // every sample sees the old value of all of them).  The asynchronous pins mask the
         // sample: a flop held in reset (or set) never takes D.  R and S cannot
         // depend on a clock bit (checked in `new`) nor on any flop, so their
         // values here are also their values after the edge.
