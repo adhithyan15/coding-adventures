@@ -1,10 +1,16 @@
-//! The corpus table: what PF46 section 10.3 (as amended by owner decision, ING00
-//! section 16) says each golden program must do.
+//! The corpus table: the recorded expectation from PF46 section 10.3 (as
+//! amended by the owner decisions of PF46 section 16) for each golden program.
 //!
-//! The numbers here were re-measured on 2026-12-07 with the Rust `nib-compiler`
-//! and `intel4004-simulator`.  They are an *independent statement* of the
-//! expected result: `check` fails if either oracle, or the compiler, drifts
-//! from them.
+//! PF46 section 10.3 was measured on 2026-12-07 with the Rust `nib-compiler`
+//! and `intel4004-simulator`, which is oracle 1 of the lock-step run.  So this
+//! table guards against *drift* (`check` fails if either oracle, or the
+//! compiler, stops producing these numbers); it is **not** independent evidence
+//! that the numbers are correct.  The test
+//! `the_pf46_10_3_hex_images_match_the_generated_corpus` reads the hex images
+//! straight from the spec so the spec and the fixtures cannot drift apart.
+//!
+//! U1 has no row in PF46 section 10.3 (only "per 07d"); its numbers were
+//! measured here, on the same two oracles, and carry the same caveat.
 
 /// How an input is turned into a binary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

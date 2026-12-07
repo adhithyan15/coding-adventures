@@ -13,13 +13,19 @@
       "category": "fs",
       "action": "write",
       "target": "code/specs/data/ingot4/golden/*",
-      "justification": "gen writes <name>.hex and <name>.expect.json next to the sources and nowhere else; it refuses to write through a symlink; check never writes."
+      "justification": "gen writes <name>.hex and <name>.expect.json next to the sources and nowhere else.  Each output is staged in a create_new temporary (dot-prefixed name, never a corpus name) and renamed over its target, so a symlink, hard link or FIFO planted at a target is replaced and never written through.  The set of renames is not atomic.  check never writes."
     },
     {
       "category": "fs",
       "action": "list",
       "target": "code/specs/data/ingot4/golden/*",
-      "justification": "The analyzer reports metadata and symlink probes (is_dir, metadata, symlink_metadata) as list: the store checks that the data directory is a directory, refuses a symlinked file and caps a file's size before reading; it enumerates nothing."
+      "justification": "The analyzer reports metadata and symlink probes (is_dir, metadata, symlink_metadata) as list: the store checks that the data directory is a directory and that a file is a regular file (not a symlink or FIFO) before and after the single open; it enumerates nothing."
+    },
+    {
+      "category": "fs",
+      "action": "delete",
+      "target": "code/specs/data/ingot4/golden/*",
+      "justification": "gen removes only its own temporary files (names starting .ingot4-gen-) after the renames, or after a failure; remove_file unlinks the name and never follows a symlink.  It deletes no corpus file."
     },
     {
       "category": "env",

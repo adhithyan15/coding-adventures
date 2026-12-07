@@ -162,7 +162,7 @@ fn io_error(name: &str, e: std::io::Error) -> GoldenError {
 /// Flags for the single `open` of a read, as literal constants because the
 /// standard library has no portable name for them and `libc` is not a
 /// dependency.  They are architecture-specific on Linux, hence the `cfg`s; on
-/// any other target no flag is passed and the `symlink_metadata` pre-check in
+/// any other target the flags are 0 and the `symlink_metadata` pre-check in
 /// [`DirStore::read`] is the only guard.
 ///
 /// * `O_NOFOLLOW`: fail (`ELOOP`) instead of following a symlink at the last
@@ -179,7 +179,7 @@ fn io_error(name: &str, e: std::io::Error) -> GoldenError {
         target_arch = "s390x"
     )
 ))]
-const OPEN_FLAGS: Option<i32> = Some(0o400000 | 0o4000); // O_NOFOLLOW | O_NONBLOCK (asm-generic)
+const OPEN_FLAGS: i32 = 0o400000 | 0o4000; // O_NOFOLLOW | O_NONBLOCK (asm-generic)
 #[cfg(all(
     target_os = "linux",
     any(
@@ -188,7 +188,7 @@ const OPEN_FLAGS: Option<i32> = Some(0o400000 | 0o4000); // O_NOFOLLOW | O_NONBL
         target_arch = "powerpc64"
     )
 ))]
-const OPEN_FLAGS: Option<i32> = Some(0o100000 | 0o4000); // O_NOFOLLOW | O_NONBLOCK (arm, powerpc)
+const OPEN_FLAGS: i32 = 0o100000 | 0o4000; // O_NOFOLLOW | O_NONBLOCK (arm, powerpc)
 #[cfg(not(all(
     target_os = "linux",
     any(
@@ -201,21 +201,36 @@ const OPEN_FLAGS: Option<i32> = Some(0o100000 | 0o4000); // O_NOFOLLOW | O_NONBL
         target_arch = "powerpc64"
     )
 )))]
-const OPEN_FLAGS: Option<i32> = None;
+const OPEN_FLAGS: i32 = 0; // no flag: `custom_flags(0)` changes nothing
 
 /// Open `path` for reading, once, without following a final symlink where the
 /// platform lets us say so.
-pub(crate) fn open_for_read(path: &Path) -> std::io::Result<std::fs::File> {
+pub fn open_for_read(path: &Path) -> std::io::Result<std::fs::File> {
     let mut options = std::fs::OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
-    if let Some(flags) = OPEN_FLAGS {
+    {
         use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(flags);
+        options.custom_flags(OPEN_FLAGS);
     }
     #[cfg(not(unix))]
     let _ = OPEN_FLAGS;
     options.open(path)
+}
+
+/// Accept only a regular file.  Used twice, on the path before the open
+/// (`symlink_metadata`, so a symlink shows up as one) and on the opened handle
+/// (so a swap between the two is caught).
+fn require_regular(name: &str, meta: &std::fs::Metadata) -> Result<(), GoldenError> {
+    if meta.file_type().is_symlink() {
+        Err(GoldenError::BadName(format!("{name} is a symlink")))
+    } else if !meta.is_file() {
+        Err(GoldenError::BadName(format!(
+            "{name} is not a regular file"
+        )))
+    } else {
+        Ok(())
+    }
 }
 
 /// Read at most [`MAX_FILE_BYTES`]` + 1` bytes from `reader`; more than
@@ -287,24 +302,12 @@ impl Store for DirStore {
         match std::fs::symlink_metadata(&path) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(io_error(name, e)),
-            Ok(m) if m.file_type().is_symlink() => {
-                return Err(GoldenError::BadName(format!("{name} is a symlink")))
-            }
-            Ok(m) if !m.is_file() => {
-                return Err(GoldenError::BadName(format!(
-                    "{name} is not a regular file"
-                )))
-            }
-            Ok(_) => {}
+            Ok(m) => require_regular(name, &m)?,
         }
         // One open; every later question is asked of this handle, not the path.
         let file = open_for_read(&path).map_err(|e| io_error(name, e))?;
         let meta = file.metadata().map_err(|e| io_error(name, e))?;
-        if !meta.is_file() {
-            return Err(GoldenError::BadName(format!(
-                "{name} is not a regular file"
-            )));
-        }
+        require_regular(name, &meta)?;
         read_capped(name, file).map(Some)
     }
 
@@ -402,26 +405,6 @@ mod tests {
         }
         let e = read_capped("f", Fails).unwrap_err();
         assert!(matches!(e, GoldenError::Io { ref message, .. } if message == "boom"));
-    }
-
-    /// Where `OPEN_FLAGS` is set, the open *itself* refuses a symlink, with no
-    /// help from the `symlink_metadata` pre-check (this is what closes the race
-    /// between that check and the open).
-    #[cfg(all(unix, target_os = "linux"))]
-    #[test]
-    fn the_open_itself_refuses_to_follow_a_symlink() {
-        if OPEN_FLAGS.is_none() {
-            return;
-        }
-        let dir = std::env::temp_dir().join(format!("ingot4-open-nofollow-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("real"), b"data").unwrap();
-        std::os::unix::fs::symlink(dir.join("real"), dir.join("link")).unwrap();
-        assert!(open_for_read(&dir.join("real")).is_ok());
-        let e = open_for_read(&dir.join("link")).unwrap_err();
-        assert_ne!(e.kind(), std::io::ErrorKind::NotFound, "{e}");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

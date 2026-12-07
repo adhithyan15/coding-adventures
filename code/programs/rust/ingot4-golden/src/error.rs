@@ -26,7 +26,7 @@ pub enum GoldenError {
     Lockstep { name: String, error: LockstepError },
     /// The program did not halt within the step bound.
     NotHalted { name: String, steps: u64 },
-    /// The final state, byte count or step count differs from PF46's table.
+    /// The final state, byte count or step count differs from the recorded PF46 section 10.3 expectation.
     StateMismatch { name: String, detail: String },
     /// A committed generated file differs from what the compiler produces now.
     Drift { file: String, detail: String },

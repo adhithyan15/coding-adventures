@@ -14,7 +14,7 @@
 //!
 //! * **gen** compiles every input, runs both 4004 oracles in lock step, and
 //!   writes `<name>.hex` and `<name>.expect.json`.  It refuses to write anything
-//!   if the oracles disagree or a final state is not the one PF46 predicts.
+//!   if the oracles disagree or a final state differs from the recorded PF46 section 10.3 expectation.
 //! * **check** recompiles and fails if any committed file differs byte for byte
 //!   (the compiler drifted, or someone hand-edited a fixture), then repeats the
 //!   lock-step run and the final-state assertions.  It never writes.

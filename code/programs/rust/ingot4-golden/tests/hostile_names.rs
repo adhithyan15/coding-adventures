@@ -3,6 +3,7 @@
 
 mod common;
 use common::{committed, data_dir};
+use ingot4_golden::store::open_for_read;
 use ingot4_golden::{
     find, generate, validate_file_name, DirStore, GoldenError, MemStore, Store, MAX_FILE_BYTES,
 };
@@ -431,4 +432,41 @@ fn error_messages_are_printable_for_every_variant() {
     let boxed: Box<dyn std::error::Error> = Box::new(all[0].clone());
     assert!(boxed.to_string().contains("refused"));
     let _ = committed();
+}
+
+/// A path that cannot even be inspected (the data directory was replaced by a
+/// regular file, so every name under it is `ENOTDIR`) is an `Io` error, not `None`.
+#[test]
+fn a_read_under_a_directory_that_became_a_file_is_an_io_error() {
+    let d = Scratch::new("enotdir");
+    let s = DirStore::new(d.0.clone()).unwrap();
+    std::fs::remove_dir(&d.0).unwrap();
+    std::fs::write(&d.0, b"now a file").unwrap();
+    let r = s.read("G1.hex");
+    std::fs::remove_file(&d.0).unwrap();
+    assert!(matches!(r, Err(GoldenError::Io { .. })), "{r:?}");
+    std::fs::create_dir(&d.0).unwrap(); // let Scratch clean up
+}
+
+/// Where the open flags are known (`O_NOFOLLOW`), the `open` itself refuses a
+/// symlink, with no help from the `symlink_metadata` pre-check: this is what closes
+/// the window between that check and the open.
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[test]
+fn the_open_itself_refuses_to_follow_a_symlink() {
+    let d = Scratch::new("nofollow");
+    std::fs::write(d.0.join("real"), b"data").unwrap();
+    std::os::unix::fs::symlink(d.0.join("real"), d.0.join("link")).unwrap();
+    assert!(open_for_read(&d.0.join("real")).is_ok());
+    let e = open_for_read(&d.0.join("link")).unwrap_err();
+    assert_ne!(e.kind(), std::io::ErrorKind::NotFound, "{e}");
+}
+
+#[test]
+fn open_for_read_reports_a_missing_file_as_an_error() {
+    let d = Scratch::new("openmissing");
+    assert!(open_for_read(&d.0.join("nothing")).is_err());
 }

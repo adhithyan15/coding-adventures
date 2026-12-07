@@ -208,7 +208,7 @@ fn hostile_assembler_input_for_u1_is_a_clean_error() {
 #[test]
 fn sabotage_a_source_that_compiles_but_computes_something_else_is_rejected() {
     // G1 with 6 instead of 5: compiles, both oracles agree, but the final state is
-    // not the one PF46 predicts, so gen refuses and check fails.
+    // not the recorded PF46 section 10.3 one, so gen refuses and check fails.
     let mut m = committed();
     m.write(
         "G1.nib",
@@ -237,4 +237,28 @@ fn sabotage_an_unimplemented_opcode_is_a_harness_error() {
     // DAA is implemented by both oracles but outside the Ingot-4 set; it will run, but
     // the final state then differs from the table.
     assert!(check(&m).is_err());
+}
+
+/// 4097 one-byte instructions: the image is larger than the 4 KiB limit.
+#[test]
+fn hostile_an_assembled_image_over_4_kib_is_a_bad_image() {
+    let mut m = sources_only();
+    m.write("U1.asm", "NOP\n".repeat(4097).as_bytes()).unwrap();
+    let e = generate(&mut m).unwrap_err();
+    assert!(
+        matches!(e, GoldenError::BadImage { len: 4097, .. }),
+        "{e:?}"
+    );
+}
+
+/// OBSERVED (cpu-lockstep README): 4096 `NOP`s and no `HLT`.  The simulator refuses
+/// the fetch past 4 KiB, the gate-level model wraps its 12-bit PC; the oracles
+/// disagree, and `gen` reports the divergence instead of writing anything.
+#[test]
+fn observed_a_program_that_runs_off_the_end_of_rom_is_a_lockstep_divergence() {
+    let mut m = sources_only();
+    m.write("U1.asm", "NOP\n".repeat(4096).as_bytes()).unwrap();
+    let e = generate(&mut m).unwrap_err();
+    assert!(matches!(e, GoldenError::Lockstep { .. }), "{e:?}");
+    assert!(!m.files.contains_key("U1.hex"));
 }

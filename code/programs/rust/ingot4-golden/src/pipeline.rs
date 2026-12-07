@@ -10,8 +10,10 @@
 //!
 //! Every program is run through `cpu-lockstep` with *both* oracles and the one
 //! shared step bound [`STEP_BOUND`].  Agreement alone is not enough (two oracles
-//! can share a bug), so the final state is also compared with the independent
-//! table in [`crate::corpus`], which is PF46's own statement of the answer.
+//! can share a bug), so the final state is also compared with the table in
+//! [`crate::corpus`]: the recorded expectation from PF46 section 10.3 (measured
+//! 2026-12-07 on `intel4004-simulator`; it guards against drift, it is not
+//! independent evidence of correctness).
 
 use crate::corpus::{Golden, Kind, CORPUS};
 use crate::error::GoldenError;
@@ -116,7 +118,7 @@ pub fn run_both(name: &str, image: &[u8]) -> Result<Run, GoldenError> {
     Ok(run)
 }
 
-/// Compare a run with PF46's table.
+/// Compare a run with the recorded PF46 section 10.3 expectation.
 pub fn verify_final(g: &Golden, image_len: usize, run: &Run) -> Result<(), GoldenError> {
     let mismatch = |detail: String| GoldenError::StateMismatch {
         name: g.name.to_string(),
@@ -124,20 +126,20 @@ pub fn verify_final(g: &Golden, image_len: usize, run: &Run) -> Result<(), Golde
     };
     if image_len != g.bytes {
         return Err(mismatch(format!(
-            "image is {image_len} bytes, PF46 says {}",
+            "image is {image_len} bytes, PF46 section 10.3 records {}",
             g.bytes
         )));
     }
     if run.steps != g.steps {
         return Err(mismatch(format!(
-            "{} steps, PF46 says {}",
+            "{} steps, PF46 section 10.3 records {}",
             run.steps, g.steps
         )));
     }
     let s = &run.final_state;
     if s.acc != 0 || s.carry || !s.halted {
         return Err(mismatch(format!(
-            "ACC={} CY={} halted={}, PF46 says ACC=0 CY=0 halted",
+            "ACC={} CY={} halted={}, PF46 section 10.3 records ACC=0 CY=0 halted",
             s.acc,
             u8::from(s.carry),
             s.halted
@@ -145,7 +147,7 @@ pub fn verify_final(g: &Golden, image_len: usize, run: &Run) -> Result<(), Golde
     }
     if s.regs != g.expected_registers() {
         return Err(mismatch(format!(
-            "registers {:?}, PF46 says {:?}",
+            "registers {:?}, PF46 section 10.3 records {:?}",
             s.regs,
             g.expected_registers()
         )));

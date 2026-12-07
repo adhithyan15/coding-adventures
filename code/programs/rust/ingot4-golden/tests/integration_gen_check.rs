@@ -22,7 +22,7 @@ fn gen_is_idempotent_against_the_committed_files() {
 }
 
 #[test]
-fn every_program_agrees_on_both_oracles_and_matches_pf46() {
+fn every_program_agrees_on_both_oracles_and_matches_the_recorded_pf46_expectation() {
     for g in &CORPUS {
         let src = String::from_utf8(
             committed().files[&format!("{}.{}", g.name, g.kind.extension())].clone(),
@@ -34,34 +34,144 @@ fn every_program_agrees_on_both_oracles_and_matches_pf46() {
     }
 }
 
-#[test]
-fn the_pf46_flat_hex_images_are_reproduced() {
-    let expected = [
-        ("G1", "500301d5b2d7b3f1a283b4c0"),
-        (
-            "G2",
-            "500301d0b2d1b3f1a283b4f1a384b5f1a485b6f1a586b7f1a687b8f1a788b9c0",
-        ),
-        ("G3", "500b01d1b1f1a281b1c0c0d5b25003a1b2c0"),
-        ("G4", "5003012264221bc0"),
-        ("G5", "500301d3b2d0b3d3b5f1a295f4f2f7b4a41417d9b34019d1b3c0"),
-        (
-            "G6",
-            "502201d0b3d0b4d4b5f1a495f3f7b6a6141ef1a382b3d1b1f1a481b44009a3b1c0c0d3b25003a1b2c0",
-        ),
-        (
-            "G7",
-            "500301d0b2d1b3d0b4d7b5f1a495f3f7b6a61424f1a283b6a3b2a6b3d1b1f1a481b4400bc0",
-        ),
-    ];
-    let m = committed();
-    for (name, flat) in expected {
-        let json = String::from_utf8(m.files[&format!("{name}.expect.json")].clone()).unwrap();
-        assert!(json.contains(&format!("\"image\": \"{flat}\"")), "{name}");
+// ---- the hex images, read straight from the spec -------------------------------------
+
+/// The spec file, located from `CARGO_MANIFEST_DIR` (`<repo>/code/programs/rust/ingot4-golden`;
+/// the third ancestor is `<repo>/code`), without a `..` component.
+fn pf46_text() -> Result<String, String> {
+    const CAP: u64 = 4 * 1024 * 1024;
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let code = manifest
+        .ancestors()
+        .nth(3)
+        .ok_or("manifest directory has no third ancestor")?;
+    let path = code.join("specs/PF46-ingot-4-cpu.md");
+    let file = std::fs::File::open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut text = String::new();
+    std::io::Read::read_to_string(&mut std::io::Read::take(file, CAP + 1), &mut text)
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    if text.len() as u64 > CAP {
+        return Err(format!("{} is larger than {CAP} bytes", path.display()));
     }
-    // G5e differs from G5 only in byte 8 (D3 -> D4).
-    let g5e = String::from_utf8(m.files["G5e.expect.json"].clone()).unwrap();
-    assert!(g5e.contains("500301d4b2d0b3d3b5"));
+    Ok(text)
+}
+
+/// The "Hex images" paragraph of section 10.3: from the words `Hex images` to the next
+/// blank line.  `get`/`find` only, so a missing or reshaped paragraph is an `Err`.
+fn hex_paragraph(spec: &str) -> Result<&str, String> {
+    let start = spec
+        .find("Hex images")
+        .ok_or("PF46 has no `Hex images` paragraph")?;
+    let rest = spec.get(start..).ok_or("bad paragraph start")?;
+    let end = rest.find("\n\n").unwrap_or(rest.len());
+    rest.get(..end)
+        .ok_or_else(|| "bad paragraph end".to_string())
+}
+
+/// The backticked text that follows the label `label` (whitespace allowed between them).
+fn image_after<'a>(paragraph: &'a str, label: &str) -> Result<&'a str, String> {
+    for (at, _) in paragraph.match_indices(label) {
+        let after = paragraph.get(at + label.len()..).unwrap_or("");
+        let Some(code) = after.trim_start().strip_prefix('`') else {
+            continue; // e.g. the `G5` inside `G5e`
+        };
+        let (image, _) = code
+            .split_once('`')
+            .ok_or_else(|| format!("{label}: unterminated backtick"))?;
+        if image.len() < 2
+            || image.len() > 2 * 4096
+            || image.len() % 2 != 0
+            || !image.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            return Err(format!("{label}: not a hex image: {image:?}"));
+        }
+        return Ok(image);
+    }
+    Err(format!("PF46 gives no hex image for {label}"))
+}
+
+/// The two numbers in "byte N is `HH`" (the G5e sentence): `(N, HH)`.
+fn g5e_claim(paragraph: &str) -> Result<(usize, u8), String> {
+    let at = paragraph
+        .find("byte ")
+        .ok_or("PF46 has no `byte N is` sentence for G5e")?;
+    let rest = paragraph.get(at + 5..).unwrap_or("");
+    let (n, tail) = rest.split_once(" is `").ok_or("G5e sentence is reshaped")?;
+    let value = tail.split('`').next().unwrap_or("");
+    let n: usize = n.trim().parse().map_err(|_| format!("byte number {n:?}"))?;
+    let value = u8::from_str_radix(value, 16).map_err(|_| format!("byte value {value:?}"))?;
+    Ok((n, value))
+}
+
+fn flat_hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn compiled_hex(name: &str) -> String {
+    let g = find(name).unwrap();
+    let ext = g.kind.extension();
+    let src = String::from_utf8(committed().files[&format!("{name}.{ext}")].clone()).unwrap();
+    flat_hex(&compile(g, &src).unwrap().bytes)
+}
+
+/// PF46 section 10.3 prints each image as a flat hex string.  Read those strings from
+/// the spec itself (not a copy in this file) and require that the compiler's bytes, and
+/// the committed `.expect.json`, equal them.  A parse failure fails the test with a
+/// message saying what could not be found.
+#[test]
+fn the_pf46_10_3_hex_images_match_the_generated_corpus() {
+    let spec = pf46_text().unwrap_or_else(|e| panic!("cannot read PF46: {e}"));
+    let para = hex_paragraph(&spec).unwrap_or_else(|e| panic!("PF46 section 10.3: {e}"));
+    let m = committed();
+    for name in ["G1", "G2", "G3", "G4", "G5", "G6", "G7"] {
+        let image = image_after(para, name)
+            .unwrap_or_else(|e| panic!("PF46 section 10.3: {e}"))
+            .to_ascii_lowercase();
+        assert_eq!(compiled_hex(name), image, "{name}: compiler vs PF46");
+        let json = String::from_utf8(m.files[&format!("{name}.expect.json")].clone()).unwrap();
+        assert!(
+            json.contains(&format!("\"image\": \"{image}\"")),
+            "{name}: committed expect.json vs PF46"
+        );
+    }
+    // G5e: "differs from G5 only in the literal ... is `D4`".  Exactly one byte differs
+    // and the new value is the one PF46 states.
+    let g5 = image_after(para, "G5").unwrap().to_ascii_lowercase();
+    let g5e = compiled_hex("G5e");
+    assert_eq!(g5.len(), g5e.len());
+    let differing: Vec<usize> = (0..g5.len() / 2)
+        .filter(|i| g5.get(2 * i..2 * i + 2) != g5e.get(2 * i..2 * i + 2))
+        .collect();
+    assert_eq!(differing.len(), 1, "G5e must differ from G5 in one byte");
+    let (claimed_byte, claimed_value) = g5e_claim(para).unwrap_or_else(|e| panic!("PF46: {e}"));
+    let at = differing[0];
+    let actual = u8::from_str_radix(g5e.get(2 * at..2 * at + 2).unwrap(), 16).unwrap();
+    assert_eq!(actual, claimed_value, "G5e's new byte vs PF46's `D4`");
+    // OBSERVED: PF46 says "byte 8", but the changed byte is the 4th (the `LDM 4` that
+    // loads `a`; byte 8 is the comparison literal, still `D3`).  Accept the spec's
+    // current wording or its correction; any other number is a new disagreement.
+    assert_eq!(at + 1, 4, "the changed byte is the 4th (1-based)");
+    assert!(
+        claimed_byte == 8 || claimed_byte == at + 1,
+        "PF46 now says byte {claimed_byte}: reconcile with the fixture (byte {})",
+        at + 1
+    );
+}
+
+/// The spec parser fails with a message, never a panic, on a reshaped paragraph.
+#[test]
+fn the_spec_parser_reports_reshaped_paragraphs_as_errors() {
+    assert!(hex_paragraph("no such heading").is_err());
+    let p = "Hex images: G1 `zz`; G2 `abc`; G3 `` G4 `5003";
+    for label in ["G1", "G2", "G3", "G4", "G9"] {
+        assert!(image_after(p, label).is_err(), "{label}");
+    }
+    assert_eq!(image_after("G1 `0a0B`", "G1").unwrap(), "0a0B");
+    assert!(g5e_claim("nothing").is_err());
+    assert!(g5e_claim("byte x is `D4`").is_err());
+    assert!(g5e_claim("byte 8 is `QQ`").is_err());
+    assert!(g5e_claim("byte 8 `D4`").is_err());
+    assert_eq!(g5e_claim("byte 8 is `D4`.").unwrap(), (8, 0xD4));
 }
 
 #[test]
@@ -92,6 +202,9 @@ fn verify_final_rejects_each_kind_of_mismatch() {
     let mut wrong_cy = run.clone();
     wrong_cy.final_state.carry = true;
     assert!(verify_final(g, c.bytes.len(), &wrong_cy).is_err());
+    let mut not_halted = run.clone();
+    not_halted.final_state.halted = false;
+    assert!(verify_final(g, c.bytes.len(), &not_halted).is_err());
     let mut wrong_reg = run;
     wrong_reg.final_state.regs[9] = 1;
     assert!(verify_final(g, c.bytes.len(), &wrong_reg).is_err());
@@ -164,6 +277,7 @@ fn binary_refuses_bad_usage_and_hostile_directories() {
         vec!["bogus".into()],
         vec!["check".into(), "extra".into()],
         vec!["check".into(), "--dir".into()],
+        vec!["check".into(), "--bogus".into(), "x".into()],
         vec![
             "check".into(),
             "--dir".into(),
