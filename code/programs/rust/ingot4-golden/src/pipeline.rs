@@ -1,0 +1,263 @@
+//! The gen / check pipeline, pure apart from the injected [`Store`].
+//!
+//! ```text
+//!   source file --compile--> image bytes --lock-step (both oracles)--> Run
+//!        |                        |                                      |
+//!        |                  <name>.hex  <------ text from the compiler   |
+//!        |                  <name>.expect.json <------ rendered from Run |
+//!   gen writes them; check re-derives them and compares byte for byte.
+//! ```
+//!
+//! Every program is run through `cpu-lockstep` with *both* oracles and the one
+//! shared step bound [`STEP_BOUND`].  Agreement alone is not enough (two oracles
+//! can share a bug), so the final state is also compared with the independent
+//! table in [`crate::corpus`], which is PF46's own statement of the answer.
+
+use crate::corpus::{Golden, Kind, CORPUS};
+use crate::error::GoldenError;
+use crate::store::Store;
+use cpu_lockstep::adapters::{GateLevelOracle, SimulatorOracle};
+use cpu_lockstep::{
+    run_lockstep, Oracle, Run, Termination, Verdict, MAX_PROGRAM_BYTES, MAX_STEP_BOUND,
+};
+
+/// The single step bound used for every golden run (the longest program is 180
+/// steps; this is generous but far below the harness's hard cap).
+pub const STEP_BOUND: u64 = 10_000;
+const _: () = assert!(STEP_BOUND <= MAX_STEP_BOUND);
+
+/// A compiled image and its Intel HEX text.
+pub struct Compiled {
+    /// Raw 4004 binary.
+    pub bytes: Vec<u8>,
+    /// Intel HEX text, exactly as the packager emits it.
+    pub hex: String,
+}
+
+/// Compile (or assemble) source text.
+pub fn compile(g: &Golden, source: &str) -> Result<Compiled, GoldenError> {
+    let fail = |message: String| GoldenError::Compile {
+        name: g.name.to_string(),
+        message,
+    };
+    let (bytes, hex) = match g.kind {
+        Kind::Nib => {
+            // `nib-compiler` (an oracle-side crate we must not edit) panics, rather than
+            // returning an error, on a lexically invalid source such as `$`.  A hostile
+            // source must still end in a clean `Err`, so the call is caught here.
+            let outcome = std::panic::catch_unwind(|| nib_compiler::compile_source(source));
+            let a = match outcome {
+                Ok(result) => result.map_err(fail)?,
+                Err(payload) => {
+                    let text = payload
+                        .downcast_ref::<String>()
+                        .map(String::as_str)
+                        .or_else(|| payload.downcast_ref::<&str>().copied())
+                        .unwrap_or("unknown panic");
+                    return Err(fail(format!(
+                        "nib-compiler panicked: {}",
+                        text.chars().take(200).collect::<String>()
+                    )));
+                }
+            };
+            (a.binary, a.hex_text)
+        }
+        Kind::Asm => {
+            let bytes = intel_4004_assembler::assemble(source).map_err(|e| fail(e.to_string()))?;
+            let hex = intel_4004_packager::encode_hex(&bytes, 0).map_err(fail)?;
+            (bytes, hex)
+        }
+    };
+    if bytes.is_empty() || bytes.len() > MAX_PROGRAM_BYTES {
+        return Err(GoldenError::BadImage {
+            name: g.name.to_string(),
+            len: bytes.len(),
+        });
+    }
+    Ok(Compiled { bytes, hex })
+}
+
+/// Run an image on both oracles in lock step and require agreement and a halt.
+pub fn run_both(name: &str, image: &[u8]) -> Result<Run, GoldenError> {
+    let wrap = |error| GoldenError::Lockstep {
+        name: name.to_string(),
+        error,
+    };
+    let mut sim = SimulatorOracle::new();
+    let mut gate = GateLevelOracle::new();
+    let verdict = run_lockstep(
+        &mut [&mut sim as &mut dyn Oracle, &mut gate],
+        image,
+        STEP_BOUND,
+    )
+    .map_err(wrap)?;
+    let run = match verdict {
+        Verdict::Agree(run) => run,
+        d @ Verdict::Diverged(_) => return Err(wrap(d.into_agreement().unwrap_err())),
+    };
+    if run.termination == Termination::BoundReached {
+        return Err(GoldenError::NotHalted {
+            name: name.to_string(),
+            steps: run.steps,
+        });
+    }
+    Ok(run)
+}
+
+/// Compare a run with PF46's table.
+pub fn verify_final(g: &Golden, image_len: usize, run: &Run) -> Result<(), GoldenError> {
+    let mismatch = |detail: String| GoldenError::StateMismatch {
+        name: g.name.to_string(),
+        detail,
+    };
+    if image_len != g.bytes {
+        return Err(mismatch(format!(
+            "image is {image_len} bytes, PF46 says {}",
+            g.bytes
+        )));
+    }
+    if run.steps != g.steps {
+        return Err(mismatch(format!(
+            "{} steps, PF46 says {}",
+            run.steps, g.steps
+        )));
+    }
+    let s = &run.final_state;
+    if s.acc != 0 || s.carry || !s.halted {
+        return Err(mismatch(format!(
+            "ACC={} CY={} halted={}, PF46 says ACC=0 CY=0 halted",
+            s.acc,
+            u8::from(s.carry),
+            s.halted
+        )));
+    }
+    if s.regs != g.expected_registers() {
+        return Err(mismatch(format!(
+            "registers {:?}, PF46 says {:?}",
+            s.regs,
+            g.expected_registers()
+        )));
+    }
+    Ok(())
+}
+
+fn hex_string(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Render `<name>.expect.json`.  Hand-written so there is no third-party
+/// dependency, and fully deterministic (fixed key order, fixed layout).
+pub fn expect_json(g: &Golden, image: &[u8], run: &Run) -> String {
+    let s = &run.final_state;
+    let regs: Vec<String> = s.regs.iter().map(u8::to_string).collect();
+    format!(
+        "{{\n  \"name\": \"{}\",\n  \"bytes\": {},\n  \"steps\": {},\n  \"halted\": {},\n  \
+         \"acc\": {},\n  \"carry\": {},\n  \"pc\": {},\n  \"registers\": [{}],\n  \
+         \"image\": \"{}\"\n}}\n",
+        g.name,
+        image.len(),
+        run.steps,
+        s.halted,
+        s.acc,
+        u8::from(s.carry),
+        s.pc,
+        regs.join(", "),
+        hex_string(image)
+    )
+}
+
+fn read_source(store: &dyn Store, g: &Golden) -> Result<String, GoldenError> {
+    let file = format!("{}.{}", g.name, g.kind.extension());
+    let raw = store
+        .read(&file)?
+        .ok_or(GoldenError::Missing(file.clone()))?;
+    String::from_utf8(raw).map_err(|_| GoldenError::NotUtf8(file))
+}
+
+/// Everything derived from one source.
+struct Built {
+    hex: String,
+    json: String,
+    steps: u64,
+}
+
+fn build_one(store: &dyn Store, g: &Golden) -> Result<Built, GoldenError> {
+    let source = read_source(store, g)?;
+    let compiled = compile(g, &source)?;
+    let run = run_both(g.name, &compiled.bytes)?;
+    verify_final(g, compiled.bytes.len(), &run)?;
+    Ok(Built {
+        json: expect_json(g, &compiled.bytes, &run),
+        hex: compiled.hex,
+        steps: run.steps,
+    })
+}
+
+/// `gen`: build every program and write its `.hex` and `.expect.json`.
+///
+/// Nothing is written unless **every** program built, agreed and matched the
+/// table, so a failure never leaves a half-updated corpus.
+pub fn generate(store: &mut dyn Store) -> Result<Vec<String>, GoldenError> {
+    let mut built = Vec::new();
+    for g in &CORPUS {
+        built.push((g, build_one(store, g)?));
+    }
+    let mut written = Vec::new();
+    for (g, b) in built {
+        let hex_name = format!("{}.hex", g.name);
+        let json_name = format!("{}.expect.json", g.name);
+        store.write(&hex_name, b.hex.as_bytes())?;
+        store.write(&json_name, b.json.as_bytes())?;
+        written.push(hex_name);
+        written.push(json_name);
+    }
+    Ok(written)
+}
+
+/// One line of the `check` report.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CheckLine {
+    /// Program id.
+    pub name: String,
+    /// Image length.
+    pub bytes: usize,
+    /// Steps retired.
+    pub steps: u64,
+}
+
+fn first_difference(a: &[u8], b: &[u8]) -> String {
+    match a.iter().zip(b).position(|(x, y)| x != y) {
+        Some(i) => format!("first difference at byte {i}"),
+        None => format!("committed {} bytes, regenerated {} bytes", a.len(), b.len()),
+    }
+}
+
+fn compare_file(store: &dyn Store, file: String, expected: &str) -> Result<(), GoldenError> {
+    let committed = store
+        .read(&file)?
+        .ok_or(GoldenError::Missing(file.clone()))?;
+    if committed == expected.as_bytes() {
+        Ok(())
+    } else {
+        Err(GoldenError::Drift {
+            detail: first_difference(&committed, expected.as_bytes()),
+            file,
+        })
+    }
+}
+
+/// `check`: rebuild everything and fail on the first drift or disagreement.
+pub fn check(store: &dyn Store) -> Result<Vec<CheckLine>, GoldenError> {
+    let mut lines = Vec::new();
+    for g in &CORPUS {
+        let b = build_one(store, g)?;
+        compare_file(store, format!("{}.hex", g.name), &b.hex)?;
+        compare_file(store, format!("{}.expect.json", g.name), &b.json)?;
+        lines.push(CheckLine {
+            name: g.name.to_string(),
+            bytes: g.bytes,
+            steps: b.steps,
+        });
+    }
+    Ok(lines)
+}

@@ -1,0 +1,218 @@
+//! Hostile inputs to `check` and `gen`: malformed hex, malformed JSON, hostile
+//! sources.  Every case must be a clean `Err`, never a panic.
+
+mod common;
+use common::{committed, sources_only};
+use ingot4_golden::{check, generate, GoldenError, MemStore, Store, MAX_FILE_BYTES};
+
+fn corrupt(file: &str, bytes: &[u8]) -> MemStore {
+    let mut m = committed();
+    m.write(file, bytes).unwrap();
+    m
+}
+
+fn drifted(m: &MemStore) -> bool {
+    matches!(check(m), Err(GoldenError::Drift { .. }))
+}
+
+#[test]
+fn the_committed_corpus_passes_check() {
+    let lines = check(&committed()).unwrap();
+    assert_eq!(lines.len(), 9);
+    assert_eq!(lines[0].name, "G1");
+}
+
+// ---- malformed hex --------------------------------------------------------------
+
+#[test]
+fn hostile_malformed_hex_files_are_drift_not_panics() {
+    let good = String::from_utf8(committed().files["G1.hex"].clone()).unwrap();
+    let cases: Vec<Vec<u8>> = vec![
+        b"".to_vec(),
+        b":".to_vec(),
+        b"not hex at all".to_vec(),
+        b":0000000".to_vec(),
+        b":ZZ00000001FF\n".to_vec(),
+        good.replace(":0C", ":0D").into_bytes(), // wrong record length
+        good.replacen('5', "6", 1).into_bytes(), // bad checksum
+        good.as_bytes()[..good.len() / 2].to_vec(), // truncated mid-record
+        good.replace('\n', "\r\n").into_bytes(), // different line endings
+        vec![0xFF, 0xFE, 0x00, 0x80],            // binary garbage
+        good.to_lowercase().into_bytes(),
+        format!("{good}{good}").into_bytes(), // duplicated
+    ];
+    for (i, bytes) in cases.iter().enumerate() {
+        let m = corrupt("G1.hex", bytes);
+        assert!(drifted(&m), "hex case {i}: {bytes:?}");
+    }
+}
+
+#[test]
+fn hostile_oversized_hex_is_refused_by_the_size_cap() {
+    let m = corrupt("G1.hex", &vec![b':'; MAX_FILE_BYTES + 1]);
+    assert!(matches!(check(&m), Err(GoldenError::TooLarge { .. })));
+}
+
+// ---- malformed JSON -------------------------------------------------------------
+
+#[test]
+fn hostile_malformed_json_files_are_drift_not_panics() {
+    let good = String::from_utf8(committed().files["G3.expect.json"].clone()).unwrap();
+    let cases: Vec<Vec<u8>> = vec![
+        b"".to_vec(),
+        b"{".to_vec(),
+        b"null".to_vec(),
+        b"[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[".to_vec(),
+        b"{\"name\": \"G3\",}".to_vec(),
+        good.replace("\"steps\": 15", "\"steps\": 16").into_bytes(), // valid JSON, wrong value
+        good.replace("\"halted\": true", "\"halted\": false")
+            .into_bytes(),
+        good.replace("6, 6", "6, 7").into_bytes(),
+        good.trim_end().as_bytes().to_vec(), // missing final newline
+        "{\"name\": \"\u{0}\"}".as_bytes().to_vec(),
+        vec![0x80; 100],
+    ];
+    for (i, bytes) in cases.iter().enumerate() {
+        let m = corrupt("G3.expect.json", bytes);
+        assert!(drifted(&m), "json case {i}");
+    }
+}
+
+#[test]
+fn drift_reports_the_first_differing_byte() {
+    let m = corrupt("G3.expect.json", b"{ }");
+    let Err(GoldenError::Drift { file, detail }) = check(&m) else {
+        panic!()
+    };
+    assert_eq!(file, "G3.expect.json");
+    assert!(detail.contains("byte"));
+    // A strict prefix reports lengths instead.
+    let full = committed().files["G3.expect.json"].clone();
+    let m = corrupt("G3.expect.json", &full[..full.len() - 1]);
+    let Err(GoldenError::Drift { detail, .. }) = check(&m) else {
+        panic!()
+    };
+    assert!(detail.contains("committed"));
+}
+
+// ---- missing and hostile sources -------------------------------------------------
+
+#[test]
+fn hostile_missing_files_are_reported() {
+    for file in ["G1.nib", "G1.hex", "G1.expect.json", "U1.asm"] {
+        let mut m = committed();
+        m.files.remove(file);
+        assert_eq!(check(&m).unwrap_err(), GoldenError::Missing(file.into()));
+    }
+    assert!(matches!(
+        generate(&mut MemStore::default()),
+        Err(GoldenError::Missing(_))
+    ));
+}
+
+#[test]
+fn hostile_sources_are_clean_compile_errors() {
+    let hostile: Vec<Vec<u8>> = vec![
+        b"fn main() { $(rm -rf /) }".to_vec(),
+        b"fn main() { let a: u4 = ; }".to_vec(),
+        b"\0\0\0".to_vec(),
+        b"fn main() { eval(\"1+1\"); import os; }".to_vec(),
+        "fn main() { let \u{202e}a: u4 = 5; }".as_bytes().to_vec(),
+        // 60 KB of unbalanced parentheses: a recursion / stack-depth probe for the parser.
+        "(".repeat(60_000).into_bytes(),
+        // a very long identifier
+        format!("fn main() {{ let {}: u4 = 1; }}", "a".repeat(60_000)).into_bytes(),
+    ];
+    for (i, src) in hostile.iter().enumerate() {
+        let mut m = sources_only();
+        m.write("G1.nib", src).unwrap();
+        let r = generate(&mut m);
+        // Compile errors, plus (OBSERVED) a 60 KB identifier that compiles to a
+        // 6-byte image and is then rejected by the PF46 table: all clean `Err`s.
+        assert!(
+            matches!(
+                r,
+                Err(GoldenError::Compile { .. } | GoldenError::StateMismatch { .. })
+            ),
+            "source case {i}: {r:?}"
+        );
+        // and nothing was written
+        assert!(!m.files.contains_key("G1.hex"));
+    }
+}
+
+/// OBSERVED: an empty Nib source is not a compile error; `nib-compiler` emits a
+/// 1-byte image for it.  The corpus table then rejects it as a state mismatch, so the
+/// outcome is still a clean `Err`, but through `StateMismatch`, not `Compile`.
+#[test]
+fn observed_an_empty_nib_source_compiles_to_a_one_byte_image() {
+    let mut m = sources_only();
+    m.write("G1.nib", b"").unwrap();
+    let e = generate(&mut m).unwrap_err();
+    assert!(
+        matches!(&e, GoldenError::StateMismatch { detail, .. } if detail.contains("1 bytes")),
+        "{e:?}"
+    );
+}
+
+#[test]
+fn hostile_non_utf8_and_oversized_sources_are_refused() {
+    let mut m = sources_only();
+    m.write("G1.nib", &[0xFF, 0xFE, 0xFD]).unwrap();
+    assert_eq!(
+        generate(&mut m).unwrap_err(),
+        GoldenError::NotUtf8("G1.nib".into())
+    );
+    let mut m = sources_only();
+    m.write("G1.nib", &vec![b' '; MAX_FILE_BYTES + 1]).unwrap();
+    assert!(matches!(
+        generate(&mut m),
+        Err(GoldenError::TooLarge { .. })
+    ));
+}
+
+#[test]
+fn hostile_assembler_input_for_u1_is_a_clean_error() {
+    for src in ["", "BOGUS 1", "ORG", "LDM 99\nHLT", "JUN nowhere"] {
+        let mut m = sources_only();
+        m.write("U1.asm", src.as_bytes()).unwrap();
+        let r = generate(&mut m);
+        assert!(r.is_err(), "{src:?} -> {r:?}");
+    }
+}
+
+// ---- semantic sabotage: valid programs with the wrong behaviour --------------------
+
+#[test]
+fn sabotage_a_source_that_compiles_but_computes_something_else_is_rejected() {
+    // G1 with 6 instead of 5: compiles, both oracles agree, but the final state is
+    // not the one PF46 predicts, so gen refuses and check fails.
+    let mut m = committed();
+    m.write(
+        "G1.nib",
+        b"fn main() { let a: u4 = 6; let b: u4 = 7; let c: u4 = a +% b; }\n",
+    )
+    .unwrap();
+    assert!(matches!(check(&m), Err(GoldenError::StateMismatch { .. })));
+    assert!(matches!(
+        generate(&mut m),
+        Err(GoldenError::StateMismatch { .. })
+    ));
+}
+
+#[test]
+fn sabotage_a_program_that_never_halts_is_rejected() {
+    // U1 replaced by an infinite loop (JUN 0): both oracles agree and run to the bound.
+    let mut m = committed();
+    m.write("U1.asm", b"ORG 0x000\nLOOP: JUN LOOP\n").unwrap();
+    assert!(matches!(check(&m), Err(GoldenError::NotHalted { .. })));
+}
+
+#[test]
+fn sabotage_an_unimplemented_opcode_is_a_harness_error() {
+    let mut m = committed();
+    m.write("U1.asm", b"ORG 0x000\nDAA\nHLT\n").unwrap();
+    // DAA is implemented by both oracles but outside the Ingot-4 set; it will run, but
+    // the final state then differs from the table.
+    assert!(check(&m).is_err());
+}
