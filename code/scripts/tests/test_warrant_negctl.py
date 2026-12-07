@@ -619,6 +619,76 @@ class Hang(unittest.TestCase):
         self.assertFalse(timed_out)
 
 
+class RunCommandContext(unittest.TestCase):
+    def test_optional_cwd_and_child_env_are_scoped(self):
+        with tempfile.TemporaryDirectory(prefix="negctl-context-") as tmp, tempfile.TemporaryDirectory(
+            prefix="negctl-other-cwd-"
+        ) as other:
+            env = os.environ.copy()
+            key = "WARRANT_NEGCTL_CONTEXT_TEST"
+            parent_value = os.environ.get(key)
+            env[key] = "child-only"
+            code, stdout, stderr, launch, timed_out = negctl.run_command(
+                child("import os; print(os.getcwd()); print(os.environ['WARRANT_NEGCTL_CONTEXT_TEST'])"),
+                5,
+                cwd=tmp,
+                env=env,
+            )
+            self.assertIsNone(launch)
+            self.assertFalse(timed_out, stderr)
+            self.assertEqual(code, 0, stderr)
+            child_cwd, child_value = stdout.splitlines()
+            self.assertTrue(os.path.samefile(child_cwd, tmp))
+            self.assertFalse(os.path.samefile(child_cwd, other))
+            self.assertEqual(child_value, "child-only")
+            self.assertEqual(os.environ.get(key), parent_value)
+
+    def test_cwd_symlink_alias_preserves_directory_identity(self):
+        with tempfile.TemporaryDirectory(prefix="negctl-cwd-alias-") as tmp, tempfile.TemporaryDirectory(
+            prefix="negctl-cwd-distinct-"
+        ) as other:
+            target = pathlib.Path(tmp) / "target"
+            target.mkdir()
+            alias = pathlib.Path(tmp) / "alias"
+            try:
+                alias.symlink_to(target, target_is_directory=True)
+            except (NotImplementedError, OSError) as error:
+                self.skipTest(f"directory symlinks unavailable: {error}")
+
+            code, stdout, stderr, launch, timed_out = negctl.run_command(
+                child("import os; print(os.getcwd())"), 5, cwd=alias
+            )
+
+            self.assertIsNone(launch, stderr)
+            self.assertFalse(timed_out, stderr)
+            self.assertEqual(code, 0, stderr)
+            child_cwd = stdout.strip()
+            self.assertTrue(os.path.samefile(child_cwd, target))
+            self.assertFalse(os.path.samefile(child_cwd, other))
+
+    def test_short_timeout_kills_grandchild_before_temp_cleanup(self):
+        with tempfile.TemporaryDirectory(prefix="negctl-grandchild-") as tmp:
+            marker = pathlib.Path(tmp) / "escaped-child.txt"
+            grandchild = (
+                "import pathlib,time; time.sleep(.5); pathlib.Path("
+                + repr(str(marker))
+                + ").write_text('alive')"
+            )
+            parent = (
+                "import subprocess,sys,time; subprocess.Popen([sys.executable,'-c',"
+                + repr(grandchild)
+                + "]); time.sleep(600)"
+            )
+            code, _, stderr, launch, timed_out = negctl.run_command(
+                child(parent), 0.2, cwd=tmp, env=os.environ.copy()
+            )
+            self.assertIsNone(launch, stderr)
+            self.assertTrue(timed_out)
+            self.assertNotEqual(code, 0)
+            time.sleep(0.7)
+            self.assertFalse(marker.exists(), "grandchild survived process-tree timeout cleanup")
+
+
 class WorkflowIntegration(unittest.TestCase):
     """The Windows workflow runs this suite for the package that owns it."""
 
