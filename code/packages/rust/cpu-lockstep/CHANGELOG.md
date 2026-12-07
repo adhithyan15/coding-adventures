@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Fixed (security review of the first slice)
+
+- `mutation_sweep` now runs the healthy design against the reference first and returns
+  `LockstepError::BaselineDiverged { step }` (no mutant run) if it already diverges; before,
+  a wrong healthy design made every mutant "killed".
+- `GateMutable::active_mutation()` (new required method) lets the sweep verify that `reset()`
+  keeps the active mutation (`LockstepError::MutationLostOnReset`); the contract is documented.
+- `MAX_MUTANTS = 100_000` and `LockstepError::TooManyMutants`, tested on both sides.
+- `Oracle` docs: an adapter must derive its mnemonic from its own fetched byte.
+
 ### Added
 
 - Initial slice of #20807 (Ingot epic #20816): the `Oracle` trait, the PF46 section 10.1

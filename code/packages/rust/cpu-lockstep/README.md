@@ -54,7 +54,7 @@ match run_lockstep(&mut [&mut sim, &mut gate], &program, 1_000).unwrap() {
 | `Oracle` trait | `oracle` | `name`, `reset`, `load`, `step`, `state`. Five methods, so a netlist adapter fits without any change to the core. |
 | Trace normaliser | `state` | `normalise` folds an oracle's report into PF46's tuple `(pc_before, mnemonic, acc, carry, r0..r15, stack_ptr, stack_slots, halted)`. |
 | Runner | `runner` | `run_lockstep`; `Verdict`, `Divergence` (step, disagreeing oracles, `FieldDiff`s, ring-buffer history of the last 5 rows per oracle). |
-| Gate-mutation hook | `mutation` | `GateMutable` + `mutation_sweep`: the interface the Ingot-4 netlist adapter (#20797) implements to ask "would the harness notice a stuck gate?". No netlist knowledge lives here. |
+| Gate-mutation hook | `mutation` | `GateMutable` + `mutation_sweep`: the interface the Ingot-4 netlist adapter (#20797) implements to ask "would the harness notice a stuck gate?". No netlist knowledge lives here. The sweep first runs the *healthy* design (a wrong healthy design is `BaselineDiverged`, never "100% killed"), checks after `set_mutation(Some(i))` + `reset()` that `active_mutation()` is still `Some(i)` (`MutationLostOnReset` otherwise), and refuses more than `MAX_MUTANTS` mutants. |
 | Adapters | `adapters` | `SimulatorOracle`, `GateLevelOracle`. |
 
 ### Cargo features (why the adapters are optional)
@@ -77,10 +77,25 @@ netlist adapter lives in the chip crate and never pays for oracles it does not u
 * One `max_steps` for every oracle, by construction (PF46: a mismatched bound once
   produced a false divergence).
 
+### The `Oracle` contract an adapter must honour
+
+* An adapter derives the mnemonic it reports from **its own fetched byte**, never from the
+  reference oracle or the input image; otherwise the `mnemonic` field agrees by construction.
+* For `GateMutable`, `reset()` must **keep** the active mutation.  This is detected: after
+  `set_mutation(Some(i))` and `reset()` the sweep asks `active_mutation()` and refuses with
+  `MutationLostOnReset { index: i }` unless it is `Some(i)` (tests
+  `a_mutable_oracle_whose_reset_clears_the_mutation_is_detected`).  What cannot be detected is
+  an adapter whose `active_mutation()` lies; the baseline run and the survivor list are the
+  remaining defence.
+* The sweep runs the healthy design first.  If it already disagrees with the reference it
+  returns `BaselineDiverged { step }` and runs no mutant (test
+  `a_healthy_but_wrong_mutable_oracle_is_refused_with_baseline_diverged`).
+
 ### Bounds
 
 `MAX_PROGRAM_BYTES = 4096`, `MAX_STEP_BOUND = 1_000_000`, `MAX_ORACLES = 8`,
-`HISTORY_DEPTH = 5`.  Past a bound the run is refused with a typed `LockstepError`
+`HISTORY_DEPTH = 5`, `MAX_MUTANTS = 100_000` (a 1,500-cell netlist with stuck-at-0/1 per cell is about
+3,000 mutants).  Past a bound the run is refused with a typed `LockstepError`
 before any oracle executes.
 
 ## OBSERVED behaviours (pinned by tests, so a change is a visible decision)
@@ -104,7 +119,7 @@ reach the rung `tested`, or `bounded` where a stated limit is hit.
 
 | Gate | Status |
 |---|---|
-| G1 unit tests, line and branch >= 95% | met: line 98.75% (481 lines, 6 missed), branch 100% (54 branches, 0 missed), regions 98.22%; 56 integration/unit tests plus doc tests. Measured with the llvm-cov method of `gate-netlist-format/README.md` (`RUSTC_BOOTSTRAP=1 RUSTFLAGS="-C instrument-coverage -Z coverage-options=branch"`, `llvm-profdata merge`, `llvm-cov report --show-branch-summary --sources src` over the test binaries). The missed lines are `Display` arms and the `Default` impls. |
+| G1 unit tests, line and branch >= 95% | met: line 99.22% (513 lines, 4 missed), branch 100% (60 branches, 0 missed), regions 98.32%; 61 tests including doc tests. Measured with the llvm-cov method of `gate-netlist-format/README.md` (`RUSTC_BOOTSTRAP=1 RUSTFLAGS="-C instrument-coverage -Z coverage-options=branch"`, `llvm-profdata merge`, `llvm-cov report --show-branch-summary --sources src` over the test binaries). The missed lines are `Display` arms and the `Default` impls (re-measured after the security-review fixes). |
 | G2 hostile and fuzz tests | met: `tests/hostile_input.rs`, `hostile_oracles.rs`, `hostile_fuzz.rs` (seeded xorshift, 100 ISA programs + 120 arbitrary-byte programs through both real oracles). No VER05/VER06 engine is wired for Rust yet; property tests of algebraic laws: pending. |
 | G-sec weakness matrix | pending: every row below names an attack test and none is "proved"; the assurance report needs a Warrant document (W-track) |
 | G3 integration | met: `tests/integration_golden.rs` (Nib source -> `nib-compiler` -> bytes -> both oracles through this harness -> PF46 final state, G1-G7 and G5e) |
@@ -139,7 +154,7 @@ Test paths are relative to `tests/` unless they start with `src/`.  An empty att
 | CWE-94 Code Injection / Eval | not-applicable |  | No eval, plugin or dynamic code path exists; oracles are trait objects supplied by the caller. |
 | CWE-116 Improper Output Encoding | discharged | `hostile_oracles.rs::hostile_mnemonic_with_control_characters_cannot_forge_report_lines` | Mnemonics reduced to <= 8 ASCII alphanumerics; oracle error text sanitised and capped. `tested`. Caveat OBSERVED: oracle names are not sanitised. |
 | CWE-117 Log Injection | discharged | `hostile_oracles.rs::hostile_mnemonic_with_control_characters_cannot_forge_report_lines`, `hostile_one_megabyte_error_text_is_truncated_in_the_report`, `hostile_one_megabyte_error_text_in_a_total_failure_is_truncated` | As 116: control characters never reach a report line. `tested`. |
-| CWE-400 Uncontrolled Resource Consumption | discharged | `hostile_input.rs::hostile_maximum_step_bound_on_a_never_halting_machine_stops_at_the_bound`, `hostile_step_bound_u64_max_is_refused`, `hostile_program_over_4_kib_is_refused_before_any_oracle_runs`, `hostile_oracle_count_limits` | Hard limits (4 KiB, 1,000,000 steps, 8 oracles, 5-row ring buffer). Rung `bounded`; a `steps` bound proof (W1/W2) would raise it. |
+| CWE-400 Uncontrolled Resource Consumption | discharged | `hostile_input.rs::hostile_maximum_step_bound_on_a_never_halting_machine_stops_at_the_bound`, `hostile_step_bound_u64_max_is_refused`, `hostile_program_over_4_kib_is_refused_before_any_oracle_runs`, `hostile_oracle_count_limits`, `mutation_control.rs::the_mutant_count_bound_is_exact` | Hard limits (4 KiB, 1,000,000 steps, 8 oracles, 100,000 mutants, 5-row ring buffer). Rung `bounded`; a `steps` bound proof (W1/W2) would raise it. |
 | CWE-409 Decompression Bomb | not-applicable |  | No decompressor or archive reader. |
 | CWE-674 Uncontrolled Recursion | discharged | `hostile_input.rs::hostile_unbounded_recursion_in_the_guest_wraps_the_stack_and_is_still_bounded`, `adapters.rs::observed_four_deep_call_overwrites_the_oldest_return_address` | The crate is iterative (one bounded loop); guest recursion is bounded by `max_steps`. `bounded`. |
 | CWE-1333 Inefficient Regular Expression (ReDoS) | not-applicable |  | No regular expressions. |
@@ -155,3 +170,11 @@ Test paths are relative to `tests/` unless they start with `src/`.  An empty att
 | CWE-20 Improper Input Validation | discharged | `hostile_input.rs` (empty, oversize, bound 0 and `u64::MAX`, oracle counts), `hostile_fuzz.rs::hostile_fuzz_arbitrary_bytes_end_in_clean_values` | Every size checked before any oracle runs; typed `LockstepError`; the fuzz corpus never panics. `tested`. |
 | CWE-843 Access of Resource Using Incompatible Type (Type Confusion) | excluded | `src/adapters.rs::tests::build_state_rejects_every_malformed_shape_without_panicking` | Typed `ArchState`; adapters reject wrong-shaped vectors. `tested`. |
 | CWE-704 Incorrect Type Conversion or Cast | discharged | `src/adapters.rs::tests::build_state_rejects_every_malformed_shape_without_panicking`, `hostile_oracles.rs::hostile_out_of_range_values_do_not_overflow_or_panic` | PC > `u16::MAX` and pointer > 255 are errors, values are never masked or wrapped. `tested`. |
+
+### Weakness-matrix additions for the mutation sweep (security review of this branch)
+
+| Class | Status | Attack test | What closes it |
+|---|---|---|---|
+| Vacuous evidence: a sweep that reports 100% kills for a wrong design | discharged | `mutation_control.rs::a_healthy_but_wrong_mutable_oracle_is_refused_with_baseline_diverged` | Baseline run before any mutant. `tested`. |
+| Mutation silently lost by `reset()` (every mutant runs healthy) | discharged for honest `active_mutation()` | `mutation_control.rs::a_mutable_oracle_whose_reset_clears_the_mutation_is_detected` | Post-reset `active_mutation()` check; a lying adapter is not detectable and is trusted code. `tested`. |
+| CWE-400 unbounded mutant count | discharged | `mutation_control.rs::the_mutant_count_bound_is_exact` | `MAX_MUTANTS`, checked before any run (both sides of the boundary tested). `bounded`. |

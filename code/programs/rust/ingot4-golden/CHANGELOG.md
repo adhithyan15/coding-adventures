@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Fixed (security review of the first slice)
+
+- `U1.asm` goes through `catch_unwind`: `intel-4004-assembler` panics on `SRC P200`, `FIN P130`,
+  U+0149 and U+0390; each is now a typed `Compile` error (tests added).  The assembler panics
+  are a follow-up for that crate.
+- Reads open the file once, require `is_file()` on the handle, read at most cap + 1 bytes, and on
+  Linux open with `O_NOFOLLOW | O_NONBLOCK`: a FIFO or a raced symlink is refused, and the 64 KiB
+  cap cannot be bypassed.
+- `gen` is two-phase: everything is built in memory, staged in `create_new` temporaries, then
+  renamed over the targets (so a hard link, symlink or FIFO at a target is replaced, never written
+  through).  Per-file atomic, not atomic across files; documented and pinned by an OBSERVED test.
+- Wording: the table in `src/corpus.rs` is "the recorded expectation from PF46 section 10.3
+  (measured 2026-12-07 on `intel4004-simulator`)", a drift guard, not independent evidence.
+  The hex test now reads the images from `code/specs/PF46-ingot-4-cpu.md` itself.
+- Citation fix: `corpus.rs` cited "ING00 section 16", which does not exist; the owner decisions
+  are PF46 section 16.
+
 ### Added
 
 - Initial slice of #20807: `gen` / `check` over the Ingot-4 golden corpus (G1-G7, G5e from
