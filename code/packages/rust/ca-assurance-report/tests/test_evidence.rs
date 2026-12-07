@@ -554,6 +554,47 @@ fn model_lemma_rows_are_source_derived_visible_and_not_subject_strength() {
     assert_eq!(roundtrip.model_lemmas, report.model_lemmas);
     verify_evidence(&report, &ev).expect("lemma is visible but not subject evidence");
 
+    fn set_lemma_count(json: &mut JsonValue, field: &str, value: Option<JsonValue>) {
+        let JsonValue::Object(top) = json else {
+            panic!("report root is an object")
+        };
+        let Some(JsonValue::Array(rows)) = top.get_mut("model_lemmas") else {
+            panic!("model_lemmas is an array")
+        };
+        let JsonValue::Object(row) = &mut rows[0] else {
+            panic!("model lemma row is an object")
+        };
+        if let Some(value) = value {
+            row.insert(field.into(), value);
+        } else {
+            row.remove(field);
+        }
+    }
+
+    for field in ["cases", "discarded", "admitted"] {
+        let mut at_limit = report.to_json_value();
+        set_lemma_count(
+            &mut at_limit,
+            field,
+            Some(JsonValue::parse("9007199254740992").unwrap()),
+        );
+        let parsed = AssuranceReport::from_json_value(&at_limit).unwrap();
+        let rendered = parsed.to_json_string();
+        assert!(rendered.contains(&format!("\"{field}\": 9007199254740992")));
+
+        for invalid in ["-1", "1.5", "9007199254740993"] {
+            let mut bad = report.to_json_value();
+            set_lemma_count(&mut bad, field, Some(JsonValue::parse(invalid).unwrap()));
+            assert!(
+                AssuranceReport::from_json_value(&bad).is_err(),
+                "model lemma {field} accepted {invalid}"
+            );
+        }
+        let mut missing = report.to_json_value();
+        set_lemma_count(&mut missing, field, None);
+        assert!(AssuranceReport::from_json_value(&missing).is_err());
+    }
+
     let mut exhausted = ev.clone();
     let exhausted_row = exhausted
         .tests

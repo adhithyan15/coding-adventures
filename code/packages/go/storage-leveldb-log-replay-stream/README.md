@@ -16,6 +16,13 @@ resynchronizes through eligible continuation fragments. Reports use their
 physical trigger offset and are filtered by the consumed byte span at the
 requested floor.
 
+`NewWithReportPolicy` starts at byte zero with an error-returning report
+callback. Returning nil admits a report and continues. Returning an error stops
+before another callback, source read, or record delivery, and makes that exact
+error sticky. Use this when a consumer must refuse corruption before replay
+touches the next block. `New` and `NewAt` retain their reporting-and-resume
+behavior.
+
 Calls must be serialized. Keep the reader value in place after first use and do
 not reenter it from the reporting callback. The underlying file view must stay
 stable for the duration of the replay.

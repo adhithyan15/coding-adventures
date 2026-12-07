@@ -349,6 +349,14 @@ The shipped fixtures are synthetic (`warrant-vectors-synthetic-v1`, README there
 records provenance); adding a NIST/RFC set is an owner decision and the loader is
 the hook.
 
+The repository-wide `tests/v0_compat.rs` regeneration sweep also loads each
+bound document's declared tables before compiling its harness. It compares
+table-bearing harnesses and their checked-in copies byte-for-byte with the
+existing table-aware generator; copies are read through the bounded,
+symlink-refusing fixture reader. This covers the CRC adopter and, when
+integrated, the IR adopter without changing their generated output or the v0
+goldens.
+
 ## Warrant v1: sequence built-ins, checker and evaluator (VER04k WX-D1)
 
 ```text
@@ -511,6 +519,25 @@ document into a Rust test target containing, for every `example` and `claim`,
 the L0 case, a bounded-exhaustive suite, a property suite, a fuzz suite and
 sabotage controls. The oracle is the *translated claim body*. See
 `examples/gen_evidence.rs` and [VER04h](../../../specs/VER04h-warrant-derived-evidence.md).
+
+### By-value state-role observations (VER04m E8a, D005b2)
+
+`evidence.bindings` can opt an operation into a checked by-value state role:
+`state_role=step role_inv=M` records a step whose state is argument 0 and whose
+successor is result tuple field 1; `state_role=init role_inv=M
+init_example=name` records a selected, named initializer example. The current
+profile covers configured one-argument initializers and state-first step
+operations whose tuple result has state at field 1; nullary initializers are
+outside this profile. Roles are source-checked
+against the checked Warrant operation and nominal state type before the
+generated harness records observations. Positive evidence points carry a
+complete role roster, including an empty roster when no role operation was
+called. The report consumer rechecks raw spec, source and binding identities
+and summarizes closure/init observations. These records are diagnostic
+witnesses for the named finite observations; they do not establish hidden
+state completeness, implementation refinement, or proof strength. See
+`tests/b2_*_evidence.rs` and `tests/b2_regen.rs` for actual writer fixtures and
+regeneration checks.
 
 ## `profile algorithm` and `realizes` (VER33 section 4, ADL-001a)
 
