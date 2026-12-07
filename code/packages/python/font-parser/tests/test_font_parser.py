@@ -10,9 +10,12 @@ Tests split into two categories:
 from __future__ import annotations
 
 import struct
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
-import pytest
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from font_parser import (
     FontError,
@@ -24,6 +27,24 @@ from font_parser import (
     kerning,
     load,
 )
+
+
+class _ExcInfo:
+    """Minimal exception holder mirroring ``pytest.ExceptionInfo``."""
+
+    value: Any
+
+
+@contextmanager
+def _raises(exc_type: type[BaseException]) -> Iterator[_ExcInfo]:
+    """Assert that the guarded block raises ``exc_type``."""
+    info = _ExcInfo()
+    try:
+        yield info
+    except exc_type as exc:
+        info.value = exc
+        return
+    raise AssertionError(f"Expected {exc_type.__name__} to be raised")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -185,14 +206,14 @@ def build_synthetic_font(
 
 class TestLoad:
     def test_empty_buffer_raises_buffer_too_short(self) -> None:
-        with pytest.raises(FontError) as exc_info:
+        with _raises(FontError) as exc_info:
             load(b"")
         assert exc_info.value.kind == "BufferTooShort"
 
     def test_wrong_magic_raises_invalid_magic(self) -> None:
         buf = bytearray(256)
         struct.pack_into(">I", buf, 0, 0xDEADBEEF)
-        with pytest.raises(FontError) as exc_info:
+        with _raises(FontError) as exc_info:
             load(bytes(buf))
         assert exc_info.value.kind == "InvalidMagic"
 
@@ -365,3 +386,40 @@ class TestKerning:
     def test_no_kern_table_returns_zero(self) -> None:
         font = load(inter_bytes())
         assert kerning(font, 0, 0) == 0
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test method to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all font-parser tests into a deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("Test") and isinstance(obj, type):
+            for method_name, member in obj.__dict__.items():
+                if method_name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, m: str = method_name) -> None:
+                        inst = cls()
+                        setup = getattr(inst, "setup_method", None)
+                        if callable(setup):
+                            setup()
+                        getattr(inst, m)()
+
+                    suite.add(f"{obj.__name__}.{method_name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))
+

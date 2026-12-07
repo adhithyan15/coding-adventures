@@ -6,3 +6,13 @@ description = "Portable bytecode IR for the Board VM interactive hardware runtim
 
 [lib]
 path = "src/lib.rs"
+
+# The generated evidence manifest binds this run to the exact IR source.
+[dev-dependencies]
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
+coding_adventures_sha256 = { path = "../sha256" }
+
+[[test]]
+name = "warrant_evidence"
+path = "tests/warrant_evidence.rs"
+harness = false
