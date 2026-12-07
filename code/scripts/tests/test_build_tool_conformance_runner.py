@@ -368,8 +368,8 @@ class CorpusTests(unittest.TestCase):
         self.assertEqual(summary["conformance_status"], "not-run")
         self.assertEqual(summary["source_input_language_count"], 23)
         self.assertEqual(len(summary["source_input_registry_sha256"]), 64)
-        self.assertEqual(summary["repository_source_boundary_count"], 46)
-        self.assertEqual(summary["repository_source_input_count"], 61)
+        self.assertEqual(summary["repository_source_boundary_count"], 47)
+        self.assertEqual(summary["repository_source_input_count"], 62)
         self.assertEqual(len(summary["repository_source_boundary_sha256"]), 64)
         self.assertEqual(
             summary["domains"],
@@ -653,15 +653,15 @@ class CorpusTests(unittest.TestCase):
         self.assertEqual(
             summary,
             {
-                "boundary_count": 46,
-                "input_count": 61,
-                "scope_count": 521,
-                "authorization_count": 542,
+                "boundary_count": 47,
+                "input_count": 62,
+                "scope_count": 522,
+                "authorization_count": 543,
             },
         )
         self.assertEqual(
             runner.repository_source_input_boundary_digest(boundary),
-            "6190a9db8f498e8cb3c9345f9924b4af08ddeeb749b063205b9d5ecdad20f2c2",
+            "6fc0db11d1635f9607292c0625093725196c484d22b6a8db9ce4c8095465ed5a",
         )
         by_id = {entry["id"]: entry for entry in boundary["boundaries"]}
         dart_hash_map = by_id["dart-hash-map-v1-corpus-input"]

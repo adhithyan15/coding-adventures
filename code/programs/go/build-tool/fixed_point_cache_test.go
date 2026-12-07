@@ -218,6 +218,7 @@ func TestFixedPointSyntheticWindowsFrontKeepsWarrantDependency(t *testing.T) {
 func copyFixedPointReaderInputs(t *testing.T, repositoryRoot, root string) {
 	t.Helper()
 	inputs := append(append(append(append([]string{}, fixedPointInputPaths...), fixedPointReporterInputs...), fixedPointWarrantIRInputs...), warrantAssurancePaths...)
+	inputs = append(inputs, caAssuranceCompileInputPaths...)
 	// Cache-plan subprocess fixtures now include the real Warrant provider as a
 	// prerequisite. Its typed external trees must exist in the synthetic repo
 	// root so the production package hasher can exercise the declared closure.
@@ -699,5 +700,72 @@ func TestFixedPointSelectorAndCanonicalBoundaryShareExactInputs(t *testing.T) {
 	sort.Strings(got)
 	if !reflect.DeepEqual(got, fixedPointInputPaths) {
 		t.Fatalf("canonical boundary paths=%v, want %v", got, fixedPointInputPaths)
+	}
+}
+
+func TestWeaknessRegistryGitDiffSelectsReporterAndDeletionKeepsOldPath(t *testing.T) {
+	root := makeCaAssurancePlanFixture(t)
+	for _, args := range [][]string{
+		{"init", "-q"},
+		{"config", "user.email", "build-tool-test@example.invalid"},
+		{"config", "user.name", "Build Tool Test"},
+		{"add", "."},
+		{"commit", "-qm", "assurance registry baseline"},
+	} {
+		fixedPointGit(t, root, args...)
+	}
+	base := strings.TrimSpace(fixedPointGitOutput(t, root, "rev-parse", "HEAD"))
+	const registryPath = "code/specs/data/weakness-registry-v1.json"
+	registry := filepath.Join(root, filepath.FromSlash(registryPath))
+	original := mustReadFile(t, registry)
+	old := []byte("\"name\": \"Use After Free\"")
+	if count := bytes.Count(original, old); count != 1 {
+		t.Fatalf("baseline registry has %d exact CWE-416 name fields", count)
+	}
+	mutated := bytes.Replace(original, old, []byte("\"name\": \"Use After Free (plan probe)\""), 1)
+	if err := os.WriteFile(registry, mutated, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fixedPointGit(t, root, "add", registryPath)
+	fixedPointGit(t, root, "commit", "-qm", "mutate compiled registry")
+	changed := strings.TrimSpace(fixedPointGitOutput(t, root, "diff", "--name-only", base, "HEAD"))
+	if changed != registryPath {
+		t.Fatalf("real Git diff path = %q, want %q", changed, registryPath)
+	}
+
+	planPath := filepath.Join(root, "assurance-registry-plan.json")
+	output := runBuildToolPlanProcess(t,
+		"-root", root, "-language", "rust", "-diff-base", base,
+		"-ci-gates=", "-emit-plan", planPath,
+	)
+	buildPlan, err := plan.Read(planPath)
+	if err != nil {
+		t.Fatalf("read emitted registry plan: %v", err)
+	}
+	want := []string{"rust/ca-assurance-report"}
+	if !reflect.DeepEqual(buildPlan.AffectedPackages, want) || !buildPlan.LanguagesNeeded["rust"] {
+		t.Fatalf("production plan affected=%v, want %v; languages=%v output=%q",
+			buildPlan.AffectedPackages, want, buildPlan.LanguagesNeeded, output)
+	}
+	if !strings.Contains(output, "rust/ca-assurance-report") {
+		t.Fatalf("plan output did not report the exact compiled-input consumer: %s", output)
+	}
+
+	fixedPointGit(t, root, "reset", "--hard", base)
+	fixedPointGit(t, root, "rm", registryPath)
+	fixedPointGit(t, root, "commit", "-qm", "delete compiled registry")
+	deleted := strings.TrimSpace(fixedPointGitOutput(t, root, "diff", "--name-only", base, "HEAD"))
+	if deleted != registryPath {
+		t.Fatalf("deleted Git diff path = %q, want retained old path %q", deleted, registryPath)
+	}
+	selected, err := repositoryInputConsumersForChange([]string{deleted}, []discovery.Package{
+		{Name: "rust/ca-assurance-report", Language: "rust"},
+		{Name: "rust/warrant-ir", Language: "rust"},
+	}, "rust")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(selected) != 1 || !selected["rust/ca-assurance-report"] {
+		t.Fatalf("deleted old compiled path selected %v, want reporter only", selected)
 	}
 }

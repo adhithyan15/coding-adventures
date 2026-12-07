@@ -651,6 +651,25 @@ enum RepositorySourceInputBoundaryProjection {
               "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
             },
             {
+              "id": "repository-rust-ca-assurance-report-compiled-weakness-registry-input",
+              "input_origin": "repository",
+              "applies_to": {
+                "exact_roots": [
+                  "code/packages/rust/ca-assurance-report"
+                ],
+                "descendant_roots": [],
+                "excluded_roots": []
+              },
+              "inputs": [
+                {
+                  "path": "code/specs/data/weakness-registry-v1.json",
+                  "role": "cross_package_exact"
+                }
+              ],
+              "reason": "The assurance report crate compiles the exact tracked weakness registry into WeaknessRegistry::embedded() with include_str!, so registry changes must select and hash this package.",
+              "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
+            },
+            {
               "id": "repository-rust-fixed-point-q16-inputs",
               "input_origin": "repository",
               "applies_to": {
