@@ -278,3 +278,76 @@ fn cwe20_empty_and_odd_documents() {
     assert!(!nl.validate().ok());
     assert!(nl.flatten().is_err());
 }
+
+#[test]
+fn cwe20_zero_width_ports_are_rejected_from_json_through_validate_and_flatten() {
+    // JSON route: serde skips Port::new's assert, so the loader itself checks.
+    let text = set(&["modules", "t", "ports", "0", "width"], json!(0));
+    let e = Netlist::from_json(&text).unwrap_err();
+    assert!(matches!(e, NetlistError::LimitExceeded(_)), "{e}");
+    assert!(e.to_string().contains("width 0"), "{e}");
+    // Programmatic route (struct literal, no loader): validate and flatten refuse it too.
+    let mut nl = Netlist::from_json(&base().to_string()).unwrap();
+    nl.modules.get_mut("t").unwrap().ports[0].width = 0;
+    assert!(nl.validate().errors.iter().any(|e| e.contains("width 0")));
+    assert!(matches!(
+        nl.flatten().unwrap_err(),
+        NetlistError::LimitExceeded(_)
+    ));
+}
+
+#[test]
+fn cwe20_canonical_form_to_json_is_independent_of_insertion_order() {
+    use gate_netlist_format::{Instance, Module, NetSlice, Port};
+    let build = |reverse: bool| {
+        let mut names: Vec<usize> = (0..12).collect();
+        if reverse {
+            names.reverse();
+        }
+        let mut nl = Netlist::new("m0");
+        for &i in &names {
+            let mut m = Module::new(format!("m{i}"));
+            m.ports
+                .push(Port::new("a", gate_netlist_format::Direction::Input, 1));
+            let mut inst = Instance::new("g", "AND2");
+            for &k in &names {
+                inst.connections
+                    .insert(format!("P{k}"), NetSlice::single("a", 0));
+                inst.parameters
+                    .insert(format!("k{k}"), json!({"z": k, "a": [k]}));
+            }
+            m.instances.push(inst);
+            nl.modules.insert(m.name.clone(), m);
+        }
+        nl
+    };
+    let (a, b) = (build(false), build(true));
+    assert_eq!(a, b);
+    assert_eq!(a.to_json().unwrap(), b.to_json().unwrap());
+    assert_eq!(a.to_json_pretty().unwrap(), b.to_json_pretty().unwrap());
+    // keys really are sorted in the text
+    let text = a.to_json().unwrap();
+    let pos = |k: &str| text.find(&format!("\"{k}\":")).unwrap();
+    assert!(pos("m0") < pos("m1") && pos("m1") < pos("m10") && pos("m10") < pos("m11"));
+}
+
+#[test]
+fn cwe20_canonical_form_round_trip_is_a_fixed_point() {
+    // to_json(from_json(s)) is stable: a second pass changes nothing, and
+    // two differently ordered spellings of one netlist normalise to one text.
+    let s1 = r#"{"format":"HNL","top":"t","modules":{"u":{"ports":[],"nets":[],"instances":[]},"t":{"instances":[{"name":"g","type":"BUF","connections":{"Y":{"net":"y","bits":[0]},"A":{"net":"a","bits":[0]}},"parameters":{"b":1,"a":{"y":2,"x":3}}}],"ports":[{"name":"a","dir":"input","width":1},{"name":"y","dir":"output","width":1}],"nets":[]}}}"#;
+    let s2 = r#"{"modules":{"t":{"nets":[],"ports":[{"name":"a","dir":"input","width":1},{"name":"y","dir":"output","width":1}],"instances":[{"parameters":{"a":{"x":3,"y":2},"b":1},"connections":{"A":{"net":"a","bits":[0]},"Y":{"net":"y","bits":[0]}},"type":"BUF","name":"g"}]},"u":{"nets":[],"instances":[],"ports":[]}},"top":"t","format":"HNL"}"#;
+    let c1 = Netlist::from_json(s1).unwrap().to_json().unwrap();
+    let c2 = Netlist::from_json(s2).unwrap().to_json().unwrap();
+    assert_eq!(c1, c2);
+    let again = Netlist::from_json(&c1).unwrap().to_json().unwrap();
+    assert_eq!(c1, again);
+    // flatten output is canonical too
+    let f1 = Netlist::from_json(&c1)
+        .unwrap()
+        .flatten()
+        .unwrap()
+        .to_json()
+        .unwrap();
+    assert_eq!(f1, Netlist::from_json(&f1).unwrap().to_json().unwrap());
+}

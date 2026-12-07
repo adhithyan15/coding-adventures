@@ -184,7 +184,7 @@ serde_json).
 | 367 | TOCTOU | not applicable: no filesystem; no state cached between calls | `cwe367_no_check_result_is_cached_between_calls` |
 | 502 | Deserialization of Untrusted Data | attacked: tested (duplicate keys rejected in every map, so no first-wins/last-wins interpretation conflict, CWE-436) | `hostile_cwe502_deserialization::*` (incl. `cwe502_436_duplicate_map_keys_are_rejected_in_every_map`) |
 | 1321 | Prototype Pollution | not applicable: Rust, typed structs | `cwe502_json_is_data_only_no_type_names_or_callbacks`; `cwe94_1321_843_*` |
-| 20 | Improper Input Validation | attacked: tested (incl. CWE-436 duplicate-key interpretation conflict) | `hostile_cwe20_input_validation::*`; `hostile_fuzz::*` |
+| 20 | Improper Input Validation | attacked: tested (incl. CWE-436 duplicate-key interpretation conflict; canonical form: `to_json` writes map keys sorted, so equal netlists give equal bytes) | `hostile_cwe20_input_validation::*` (incl. `cwe20_canonical_form_*`, `cwe20_zero_width_ports_*`); `hostile_fuzz::*` |
 | 843 | Type Confusion | attacked: tested | `cwe843_type_confusion_between_json_types`; `hostile_cwe20_input_validation::cwe20_wrong_types_for_every_field_are_rejected` |
 | 704 | Incorrect Type Conversion or Cast | attacked: tested | `hostile_cwe190_704_arithmetic::cwe704_*`; numbers: `numbers_floats_negatives_and_beyond_u64` |
 

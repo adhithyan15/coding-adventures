@@ -43,6 +43,10 @@
   connections, parameter objects at any depth) with an escaped key name, closing
   a first-wins/last-wins interpretation conflict (CWE-436).
 
+- `to_json`/`to_json_pretty` are deterministic: `modules`, `connections` and
+  `parameters` are written with sorted keys (public `HashMap` field types
+  unchanged), so the same netlist always yields the same bytes.
+
 ### Notes
 
 - Severities follow the spec table: R9 error, R13 warning.

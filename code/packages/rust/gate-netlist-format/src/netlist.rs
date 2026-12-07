@@ -12,6 +12,24 @@ use crate::cells::BUILTIN_CELL_TYPES;
 pub const SCHEMA_VERSION: &str = "0.1.0";
 
 // ---------------------------------------------------------------------------
+// Canonical output: maps are written with sorted keys
+// ---------------------------------------------------------------------------
+//
+// The public fields are `HashMap`s (other crates build them), and a HashMap's
+// iteration order changes from process to process. `to_json` must produce the
+// same bytes for the same netlist every time (proofs and receipts bind to a
+// hash of the text), so maps are serialised through a sorted view. (Objects
+// inside `parameters` are `serde_json::Value`, whose maps are already sorted.)
+
+fn sorted_map<S, V>(m: &HashMap<String, V>, s: S) -> Result<S::Ok, S::Error>
+where
+    S: serde::Serializer,
+    V: Serialize,
+{
+    s.collect_map(m.iter().collect::<std::collections::BTreeMap<_, _>>())
+}
+
+// ---------------------------------------------------------------------------
 // Strict maps: duplicate keys are an error
 // ---------------------------------------------------------------------------
 //
@@ -264,9 +282,9 @@ pub struct Instance {
     pub name: String,
     #[serde(rename = "type")]
     pub cell_type: String,
-    #[serde(default, deserialize_with = "strict_map")]
+    #[serde(default, deserialize_with = "strict_map", serialize_with = "sorted_map")]
     pub connections: HashMap<String, NetSlice>,
-    #[serde(default, deserialize_with = "strict_params")]
+    #[serde(default, deserialize_with = "strict_params", serialize_with = "sorted_map")]
     pub parameters: HashMap<String, serde_json::Value>,
 }
 
@@ -334,7 +352,7 @@ pub struct Netlist {
     pub top: String,
     /// Module bodies keyed by name. During serde the name comes from the
     /// map key, so each `Module`'s `name` field is skipped in JSON.
-    #[serde(deserialize_with = "strict_map")]
+    #[serde(deserialize_with = "strict_map", serialize_with = "sorted_map")]
     pub modules: HashMap<String, Module>,
 }
 
