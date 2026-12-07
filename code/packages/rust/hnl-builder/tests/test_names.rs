@@ -81,7 +81,7 @@ fn new_error_variants_display() {
     let msgs = [
         BuildError::ReservedName("BUF".into()).to_string(),
         BuildError::TooManyTotalBits { limit: 7 }.to_string(),
-        BuildError::TooManyPins { limit: 9 }.to_string(),
+        BuildError::TooMuchStorage { limit: 9 }.to_string(),
         BuildError::Invalid("R9: x".into()).to_string(),
     ];
     assert!(msgs[0].contains("BUF"));

@@ -47,6 +47,7 @@ pub mod capabilities;
 pub mod datapath;
 
 pub use builder::{
-    BuildError, Bus, InstOut, Limits, NetlistBuilder, Sig, HARD_MAX_CELLS, HARD_MAX_NETS,
-    HARD_MAX_PINS, HARD_MAX_TOTAL_BITS, HARD_MAX_WIDTH,
+    BuildError, Bus, InstOut, Limits, NetlistBuilder, Sig, Usage, HARD_MAX_CELLS,
+    HARD_MAX_FLAT_BYTES, HARD_MAX_FLAT_WORK, HARD_MAX_NETS, HARD_MAX_STORED_BYTES,
+    HARD_MAX_TOTAL_BITS, HARD_MAX_WIDTH,
 };

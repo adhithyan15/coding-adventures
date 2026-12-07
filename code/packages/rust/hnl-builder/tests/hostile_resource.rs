@@ -17,6 +17,7 @@ fn small() -> Limits {
         max_modules: 8,
         max_module_depth: 4,
         max_name_len: 32,
+        ..Limits::DEFAULT
     }
 }
 

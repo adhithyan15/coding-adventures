@@ -11,7 +11,8 @@
 //! INFO fail-closed `finish()`.
 
 use gate_netlist_format::{
-    MAX_FLAT_BITS, MAX_FLAT_CELLS, MAX_HIER_DEPTH, MAX_MODULES, MAX_NAME_LEN, MAX_WIDTH,
+    MAX_FLAT_BITS, MAX_FLAT_BYTES, MAX_FLAT_CELLS, MAX_FLAT_WORK, MAX_HIER_DEPTH, MAX_MODULES,
+    MAX_NAME_LEN, MAX_WIDTH,
 };
 use hnl_builder::{BuildError, Bus, Limits, NetlistBuilder, Sig};
 
@@ -290,24 +291,60 @@ fn medium4_duplicate_connection_is_refused() {
 
 #[test]
 fn medium4_pin_budget_is_enforced() {
-    // 2 instances x 4096 inputs fit; the pin budget (5M) caps the rest.
+    // Round 3: pins are no longer a per-module count.  Every instance of a
+    // module with one 4096-bit input costs `flatten()` 8194 elementary steps
+    // (itself, one connection, 4096 bits resolved, 4096 bits bound), so the
+    // flat-work ledger (the format's 5 000 000) stops one module at 610
+    // instances ...
+    let work_per_instance = 1 + 1 + 4096 + 4096;
+    let fill = |m: &mut NetlistBuilder| {
+        let x = m.input("x", 4096);
+        let mut made = 0;
+        for i in 0..2000 {
+            let _ = m.instance(&format!("u{i}"), "m", &[("d", &x)]);
+            if !m.is_ok() {
+                break;
+            }
+            made += 1;
+        }
+        made
+    };
     let mut b = NetlistBuilder::new("top");
     b.define_module("m", |m| {
         let _ = m.input("d", 4096);
     });
-    let x = b.input("x", 4096);
-    let mut made = 0;
-    for i in 0..2000 {
-        let _ = b.instance(&format!("u{i}"), "m", &[("d", &x)]);
-        if !b.is_ok() {
-            break;
+    assert_eq!(fill(&mut b), MAX_FLAT_WORK as usize / work_per_instance);
+    assert_eq!(
+        b.error(),
+        Some(&BuildError::TooMuchFlatWork {
+            limit: MAX_FLAT_WORK
+        })
+    );
+    // ... and the pins themselves (12 bytes per stored pin bit) are charged
+    // to the storage ledger that all modules share: sibling modules of 600
+    // such instances each run out of it together.
+    let mut b = NetlistBuilder::new("top");
+    b.define_module("m", |m| {
+        let _ = m.input("d", 4096);
+    });
+    let mut modules = 0;
+    while b.is_ok() && modules < 20 {
+        let before = b.usage().stored_bytes;
+        b.define_module(&format!("s{modules}"), |s| {
+            let x = s.input("x", 4096);
+            for i in 0..600 {
+                let _ = s.instance(&format!("u{i}"), "m", &[("d", &x)]);
+            }
+        });
+        if b.is_ok() {
+            let per = (b.usage().stored_bytes - before) / 600;
+            assert!(per >= 4096 * 12, "{per} bytes charged per instance");
+            modules += 1;
         }
-        made += 1;
     }
-    // Each instance costs one cell, so the 100 000-cell budget is not the
-    // binding one; the pin budget is: 5 000 000 / 4096 = 1220.
-    assert_eq!(made, 5_000_000 / 4096);
-    assert!(matches!(b.error(), Some(BuildError::TooManyPins { .. })));
+    let limit = Limits::DEFAULT.max_stored_bytes;
+    assert_eq!(b.error(), Some(&BuildError::TooMuchStorage { limit }));
+    assert_eq!(modules, limit / (600 * (4096 * 12 + 256)));
 }
 
 // -------------------------------------------------------------- MEDIUM-5
@@ -502,8 +539,14 @@ fn l2_limits_are_clamped_to_the_format_constants() {
         max_modules: usize::MAX,
         max_module_depth: usize::MAX,
         max_name_len: usize::MAX,
+        max_stored_bytes: usize::MAX,
+        max_flat_bytes: usize::MAX,
     };
     let got = NetlistBuilder::with_limits("t", l).limits();
+    assert_eq!(got.max_stored_bytes, hnl_builder::HARD_MAX_STORED_BYTES);
+    assert_eq!(got.max_flat_bytes, MAX_FLAT_BYTES as usize);
+    assert_eq!(hnl_builder::HARD_MAX_FLAT_BYTES, MAX_FLAT_BYTES as usize);
+    assert_eq!(hnl_builder::HARD_MAX_FLAT_WORK, MAX_FLAT_WORK);
     assert_eq!(got.max_width, MAX_WIDTH as usize);
     assert_eq!(got.max_cells, MAX_FLAT_CELLS as usize);
     assert_eq!(got.max_nets, MAX_FLAT_BITS as usize);
