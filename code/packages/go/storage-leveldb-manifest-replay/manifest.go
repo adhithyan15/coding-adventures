@@ -43,8 +43,6 @@ type readerState struct {
 	lower      storageleveldblogreplaystream.Reader
 	maxEntries int
 	maxField   uint32
-	report     Report
-	reportSeen bool
 	sticky     error
 	exhausted  bool
 }
@@ -53,11 +51,8 @@ type readerState struct {
 // admission. The caller must keep the selected file view stable while reading.
 func New(reader io.ReaderAt, fileSize int64, maxRecordBytes int, maxEntries int, maxFieldBytes uint32) (Reader, error) {
 	state := &readerState{maxEntries: maxEntries, maxField: maxFieldBytes}
-	lower, err := storageleveldblogreplaystream.New(reader, fileSize, maxRecordBytes, func(report storageleveldblogreplaystream.Report) {
-		if !state.reportSeen {
-			state.report = report
-			state.reportSeen = true
-		}
+	lower, err := storageleveldblogreplaystream.NewWithReportPolicy(reader, fileSize, maxRecordBytes, func(report storageleveldblogreplaystream.Report) error {
+		return &CorruptionError{Report: report}
 	})
 	if err != nil {
 		return Reader{}, err
@@ -80,12 +75,7 @@ func (reader *Reader) Next() (Record, bool, error) {
 	if state.sticky != nil {
 		return Record{}, false, state.sticky
 	}
-	state.reportSeen = false
-	state.report = Report{}
 	lowerRecord, ok, err := state.lower.Next()
-	if state.reportSeen {
-		return Record{}, false, state.fail(&CorruptionError{Report: state.report})
-	}
 	if err != nil {
 		return Record{}, false, state.fail(err)
 	}

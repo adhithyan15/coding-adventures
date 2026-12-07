@@ -24,7 +24,9 @@ def mutation(name: str, old: str, new: str, test: str, marker: str) -> None:
         mutated = root / "reader.go"
         overlay = root / "overlay.json"
         mutated.write_text(source.replace(old, new, 1), encoding="utf-8")
-        overlay.write_text(json.dumps({"Replace": {str(SOURCE): str(mutated)}}), encoding="utf-8")
+        overlay.write_text(
+            json.dumps({"Replace": {str(SOURCE): str(mutated)}}), encoding="utf-8"
+        )
         result = subprocess.run(
             [GO, "test", f"-overlay={overlay}", "-count=1", "-run", f"^{test}$", "."],
             cwd=PACKAGE,
@@ -68,4 +70,20 @@ mutation(
     "report.Bytes >= uint64(consumed-reader.initialOffset)",
     "TestNewAtReportFilterUsesConsumedSpanAndIncludesEquality",
     "exact_consumed_span",
+)
+
+mutation(
+    "propagate-report-policy-error",
+    "if err := reader.report(report); err != nil {\n\t\t\treader.offset = report.Offset\n\t\t\treturn err\n\t\t}",
+    "if err := reader.report(report); err != nil {\n\t\t\treader.offset = report.Offset\n\t\t\treturn nil\n\t\t}",
+    "TestRejectingPhysicalReportStopsBeforeNextBlockAndSticks",
+    "rejecting physical report=",
+)
+
+mutation(
+    "policy-error-sticky-before-read",
+    "if reader.sticky != nil {\n\t\treturn Record{}, false, reader.sticky\n\t}",
+    "if false {\n\t\treturn Record{}, false, reader.sticky\n\t}",
+    "TestRejectingPhysicalReportStopsBeforeNextBlockAndSticks",
+    "sticky Next=",
 )

@@ -1298,8 +1298,35 @@ func hashPackageWithRepositoryInputs(
 		return hasher.HashPackageWithRepositoryInputsAndTrees(pkg, repoRoot,
 			repositoryFileInputsExcludingTrees(boardVMIREvidencePaths, boardVMIREvidenceTreePaths), boardVMIREvidenceTreePaths)
 	case "rust/warrant-grammar":
-		return hasher.HashPackageWithRepositoryInputsAndTrees(pkg, repoRoot,
-			repositoryFileInputsExcludingTrees(warrantGrammarPaths, warrantGrammarTreePaths), warrantGrammarTreePaths)
+		staticFiles := repositoryFileInputsExcludingTrees(warrantGrammarPaths, warrantGrammarTreePaths)
+		before, err := discoverWarrantGrammarReaderInputs(repoRoot)
+		if err != nil {
+			return "", fmt.Errorf("discover Warrant grammar reader inputs: %w", err)
+		}
+		readerSet := make(map[string]struct{}, len(before.files))
+		for _, file := range before.files {
+			readerSet[file] = struct{}{}
+		}
+		staticWithoutReaderFiles := make([]string, 0, len(staticFiles))
+		for _, file := range staticFiles {
+			if _, readerFile := readerSet[file]; !readerFile {
+				staticWithoutReaderFiles = append(staticWithoutReaderFiles, file)
+			}
+		}
+		boundedFiles := make([]hasher.BoundedRepositoryFile, 0, len(before.files))
+		for _, file := range before.files {
+			boundedFiles = append(boundedFiles, hasher.BoundedRepositoryFile{Path: file, Info: before.fileInfo[file]})
+		}
+		hash, err := hasher.HashPackageWithRepositoryInputsAndTreesAndBoundedFiles(
+			pkg, repoRoot, staticWithoutReaderFiles, boundedFiles, warrantGrammarTreePaths)
+		if err != nil {
+			return "", err
+		}
+		after, err := discoverWarrantGrammarReaderInputs(repoRoot)
+		if err != nil || !sameWarrantGrammarReaderInventory(before, after) {
+			return "", fmt.Errorf("Warrant grammar reader inventory changed while hashing")
+		}
+		return hash, nil
 	case "rust/board-vm-protocol":
 		return hasher.HashPackageWithRepositoryInputsAndTrees(pkg, repoRoot,
 			repositoryFileInputsExcludingTrees(boardVMProtocolEvidencePaths, boardVMProtocolEvidenceTreePaths), boardVMProtocolEvidenceTreePaths)
