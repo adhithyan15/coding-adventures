@@ -186,6 +186,7 @@ proof engine. The generic pieces are Rust crates in `code/packages/rust/`
 | Crate | What it is | Issue |
 |---|---|---|
 | `gate-netlist-format` (exists) | The HNL data model. Gains `flatten()` (hierarchy to flat) and well-formedness rules **R8, R9, R10, R13** so that a netlist is rejected early if it has, for example, undriven nets or combinational loops | #21016 |
+| `hnl-flat` | **HNLF**, the canonical flat netlist format (spec `hnl-flat-format.md`): integer ids, one byte spelling per netlist, one driver per id and no combinational loop *by construction*. It is the file simulation, `hnl-aig`, proofs, Verilog and Tiny Tapeout bind to; the design identity is `hnlf-sha256:<hex>`. HNL JSON stays as authoring and interchange, behind the strict reader (owner decision 2026-12-07) | #21039 |
 | `hnl-builder` | A typed Rust builder for netlists: ports, buses, cell instances, a block hierarchy; deterministic output so netlists are reviewable and hash-stable | #21018 (hierarchy #20798) |
 | `hardware-vm::hnl` | A **cycle-accurate** HNL simulator (flops, reset, combinational settle) inside the existing `hardware-vm` crate | #21017 |
 | `cpu-lockstep` | Runs N machines on the same program and compares per-instruction traces; first-divergence report; mutation-test hook. Chips supply *oracle adapters* | #20807 |

@@ -252,7 +252,7 @@ that.
 | 11 | `JUN A12` | `0100 AAAA`, `AAAA AAAA` | `PC <- A12` | 2 | 2 | `for` back-edge, `if` join (`JUMP`) |
 | 12 | `JMS A12` | `0101 AAAA`, `AAAA AAAA` | push (address of next instr); `PC <- A12` | 2 | 2 | every function call (`CALL`, incl. `_start -> main`) |
 | 13 | `BBL N` | `1100 NNNN` | pop; `ACC <- N`; `PC <- popped` | 1 | 1 | every `return` (`RET` emits `BBL 0`) |
-| 14 | `HLT` | `0000 0001` | stop; `halted <- 1`; `PC` frozen | 1 | 1 | `_start` epilogue after `main` returns |
+| 14 | `HLT` | `0000 0001` | stop; `halted <- 1`; `PC` advances past the `HLT` byte like any 1-byte instruction, then stays frozen (both oracles end at `HLT` address + 1; decided 2026-12-07 from the lock-step survey) | 1 | 1 | `_start` epilogue after `main` returns |
 | 15 | `CLC` | `1111 0001` | `CY <- 0` | 1 | 1 | before every `ADD`/`SUB` (stale-carry fix) |
 | 16 | `CMC` | `1111 0011` | `CY <- ~CY` | 1 | 1 | comparison tails (`<`, `>`, `<=`, `!=`, `for`) |
 | 17 | `TCC` | `1111 0111` | `ACC <- CY`; `CY <- 0` | 1 | 1 | comparison tails (`==`, `<`, `for`) |
@@ -645,6 +645,22 @@ printing the last 5 instructions of all three. Notes:
   by our own simulator", not a particular class name.
 - The harness never edits an oracle. A mismatch is a bug in the netlist (or in
   the compiler), and the fix lands there.
+- **Where the oracles cannot vote.** The first `cpu-lockstep` slice
+  (2026-12-07) found three places where the oracles differ from this spec or
+  from each other. The harness pins all three as `OBSERVED` tests.
+  - **Tier-D bytes** (`0x02`–`0x0F`, `0xFE`–`0xFF` and the rest of
+    section 4.3 Tier D): both oracles *reject* them, but Ingot-4 decodes them
+    as `NOP`. Lock-step therefore stops with a clean harness error on such a
+    byte. The decode-as-`NOP` rule is checked against the Rust ISA model and
+    the decoder proof (section 10.2, U3), not by oracle vote.
+  - **PC wrap:** `intel4004-simulator` refuses a fetch past 4 KiB, while
+    `intel4004-gatelevel` wraps its 12-bit PC to 0. This spec's PC is `W` bits
+    and wraps, which agrees with the gate-level oracle at `W=12`. At the Tiny
+    Tapeout width `W=8` the netlist wraps at 256 bytes, where neither oracle
+    does. Golden programs therefore stay under 256 bytes (all of G1–G7, G5e
+    and U1 do), and wrap behaviour is a netlist-only check.
+  - **PC after `HLT`:** see row 14. The netlist must match the oracles:
+    `PC` ends one past the `HLT` byte.
 
 ### 10.2 Block-level checks (PF-046c; Rust `ingot4-netlist` + `hw-proof`)
 
