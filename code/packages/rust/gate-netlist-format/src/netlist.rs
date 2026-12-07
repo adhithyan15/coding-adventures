@@ -41,7 +41,13 @@ where
 // names, pin connections, parameter objects at any depth - therefore rejects a
 // repeated key, naming it (escaped) in the error.
 
-struct StrictMapVisitor<V>(std::marker::PhantomData<V>);
+struct StrictMapVisitor<V> {
+    /// Most entries accepted; the entry after that is refused as it arrives,
+    /// before anything is stored.
+    cap: usize,
+    what: &'static str,
+    _v: std::marker::PhantomData<V>,
+}
 
 impl<'de, V: Deserialize<'de>> serde::de::Visitor<'de> for StrictMapVisitor<V> {
     type Value = HashMap<String, V>;
@@ -53,6 +59,12 @@ impl<'de, V: Deserialize<'de>> serde::de::Visitor<'de> for StrictMapVisitor<V> {
     fn visit_map<A: serde::de::MapAccess<'de>>(self, mut a: A) -> Result<Self::Value, A::Error> {
         let mut out = HashMap::new();
         while let Some((k, v)) = a.next_entry::<String, V>()? {
+            if out.len() >= self.cap {
+                return Err(serde::de::Error::custom(format!(
+                    "more than {} {}",
+                    self.cap, self.what
+                )));
+            }
             if out.contains_key(&k) {
                 return Err(serde::de::Error::custom(format!(
                     "duplicate map key \"{}\"",
@@ -70,7 +82,25 @@ where
     D: serde::Deserializer<'de>,
     V: Deserialize<'de>,
 {
-    d.deserialize_map(StrictMapVisitor(std::marker::PhantomData))
+    d.deserialize_map(StrictMapVisitor {
+        cap: usize::MAX,
+        what: "entries",
+        _v: std::marker::PhantomData,
+    })
+}
+
+/// The `modules` map: like `strict_map`, but refuses the (`MAX_MODULES` + 1)th
+/// module as it is read. A 4 MiB document of `"1a2b":{}` entries describes
+/// about 360 000 empty modules, which parse into about 108 MB.
+fn strict_modules<'de, D>(d: D) -> Result<HashMap<String, Module>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    d.deserialize_map(StrictMapVisitor {
+        cap: MAX_MODULES,
+        what: "modules",
+        _v: std::marker::PhantomData,
+    })
 }
 
 /// One instance parameter value: a JSON integer in the `i64` range or a string
@@ -170,6 +200,12 @@ pub const MAX_WIDTH: u32 = 4_096;
 /// Largest total number of declared port + net bits in one module, and the
 /// largest number of net bits a flattened netlist may contain.
 pub const MAX_FLAT_BITS: u64 = 1_000_000;
+/// Most modules a netlist may define. About 10x the largest planned
+/// hierarchy (a few hundred module definitions), and equal to hnl-builder's
+/// `max_modules` default. It bounds the per-module bookkeeping (parsed
+/// `Module` records, one `PinTable` each) that no bit or byte budget sees: an
+/// empty module costs about 300 bytes resident for 9 bytes of JSON.
+pub const MAX_MODULES: usize = 4_096;
 /// Largest total number of declared port + net bits across all modules.
 pub const MAX_TOTAL_BITS: u64 = 4_000_000;
 /// Largest number of instances (user-module and built-in) `flatten` may
@@ -431,7 +467,7 @@ pub struct Netlist {
     pub top: String,
     /// Module bodies keyed by name. During serde the name comes from the
     /// map key, so each `Module`'s `name` field is skipped in JSON.
-    #[serde(deserialize_with = "strict_map", serialize_with = "sorted_map")]
+    #[serde(deserialize_with = "strict_modules", serialize_with = "sorted_map")]
     pub modules: HashMap<String, Module>,
 }
 
@@ -680,6 +716,14 @@ impl ValidationReport {
 /// sorted by name). The work is one pass over the declarations: O(input).
 pub(crate) fn check_limits(nl: &Netlist, cap: usize) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
+    // First, before anything is sorted or allocated per module.
+    if nl.modules.len() > MAX_MODULES {
+        out.push(format!(
+            "LIMIT: {} modules exceed the limit {MAX_MODULES}",
+            nl.modules.len()
+        ));
+        return out;
+    }
     let mut names: Vec<&String> = nl.modules.keys().collect();
     names.sort();
     let mut grand: u64 = 0;
@@ -806,6 +850,17 @@ fn too_long(out: &mut Vec<String>, cap: usize, shown: &str, kind: &str, n: &str)
 
 fn validate_netlist(nl: &Netlist) -> ValidationReport {
     let mut sink = Sink::new();
+
+    // Module count first: everything below builds per-module tables.
+    if nl.modules.len() > MAX_MODULES {
+        sink.error("LIMIT", || {
+            format!(
+                "LIMIT: {} modules exceed the limit {MAX_MODULES}",
+                nl.modules.len()
+            )
+        });
+        return sink.finish();
+    }
 
     // R1 — top exists.
     if !nl.modules.contains_key(&nl.top) {
