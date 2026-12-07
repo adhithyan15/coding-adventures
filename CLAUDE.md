@@ -49,13 +49,16 @@
 16. **Host services behind interfaces** — Reusable core code must never depend
     directly on host filesystem/File APIs or other ambient services (network,
     clocks, randomness, environment, standard streams, processes, or platform
-    FFI). Define or reuse narrow, language-appropriate interfaces and inject
-    implementations; keep direct host calls in explicit platform adapters wired
-    at the application boundary. Contracts must support alternate OSes and
-    file-like backends without requiring native paths or descriptors. Declare
-    actual adapter authority in `required_capabilities.json`; an interface is
-    not a sandbox. Apply this to new and changed host interactions, migrating
-    existing callers incrementally. See the [host-service interface lesson](lessons.d/reusable-code-must-receive-host-services-through-narrow-interfaces.md).
+    FFI). Declare requirements in `required_capabilities.json` and generate the
+    narrow, language-appropriate interfaces from those declarations. Libraries
+    accept capabilities; the consumer explicitly links or injects scoped
+    implementations at the application boundary. Generated library interfaces
+    must not acquire host authority or default to a native backend. Contracts
+    must support alternate OSes and file-like backends without requiring native
+    paths or descriptors. Follow [VER00 §8.6.4](code/specs/VER00-verified-shipping-program.md#864-libraries-take-capabilities-as-arguments),
+    including handle attenuation and sealing; interfaces alone are not a
+    sandbox. Record generation gaps explicitly and use narrow injected bridges
+    while migrating incrementally. See the [host-service interface lesson](lessons.d/reusable-code-must-receive-host-services-through-narrow-interfaces.md).
 
 ## Workflow
 
