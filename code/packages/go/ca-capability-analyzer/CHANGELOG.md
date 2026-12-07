@@ -4,6 +4,13 @@
 
 ### Added
 
+- Detected capabilities and banned constructs sort by normalized package-relative
+  path and physical byte offset, followed by their existing semantic keys.
+  Violations use path and offset, then code and semantic keys. Flattened results
+  retain production before tests; `//line` changes display lines, not ordering.
+- Same-line ordinary uses remain distinct when they are separate physical AST
+  events. Only a duplicate with the same physical event and semantic identity
+  may collapse. See the [deterministic ordering spec](../../../specs/ca-capability-analyzer-deterministic-ordering.md).
 - `AnalyzeScopes` reports independent production and `_test.go` verdicts using
   strict production and analyzer-only test manifests. `AnalyzeDir` and the CLI
   continue to check both scopes; `--verbose` retains authorized detections.
@@ -71,6 +78,14 @@
   unless their pure function or type-only use is recognized. Precise handle
   origin is limited to one-time, nonescaping function-local bindings; package
   variables, reassigned handles, and address-taken locals remain coarse.
+
+### Validation
+
+- Linux/amd64 qualification for ordinary finding ordering passed all four Go
+  module packages: 260 tests, build, vet, and race-enabled atomic coverage. The
+  analyzer package measured 89.3% statement coverage. Native macOS/Windows CI
+  and the broader repository Warrant run remain separate; this change makes no
+  private-helper precision claim.
 
 ### Security
 

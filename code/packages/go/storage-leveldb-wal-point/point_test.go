@@ -30,6 +30,42 @@ type revision struct {
 	log      uint64
 }
 
+func TestChooseValueDeletionSequenceAndLogTies(t *testing.T) {
+	valueBytes := []byte("winner")
+	value := Result{Point: storagelsmversionedmemtable.ReadResult{Kind: storagelsmversionedmemtable.ReadValue, Sequence: 5, Value: valueBytes}, LogNumber: 12}
+	deleted := Result{Point: storagelsmversionedmemtable.ReadResult{Kind: storagelsmversionedmemtable.ReadDeleted, Sequence: 5}, LogNumber: 20}
+	cases := []struct {
+		name              string
+		left, right, want Result
+	}{
+		{"missing-left", Result{}, value, value},
+		{"missing-right", value, Result{}, value},
+		{"higher-sequence", deleted, Result{Point: storagelsmversionedmemtable.ReadResult{Kind: storagelsmversionedmemtable.ReadDeleted, Sequence: 6}, LogNumber: 1}, Result{Point: storagelsmversionedmemtable.ReadResult{Kind: storagelsmversionedmemtable.ReadDeleted, Sequence: 6}, LogNumber: 1}},
+		{"value-over-deletion", deleted, value, value},
+		{"same-kind-higher-log", Result{Point: value.Point, LogNumber: 12}, Result{Point: value.Point, LogNumber: 13}, Result{Point: value.Point, LogNumber: 13}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := Choose(tc.left, tc.right)
+			if got.Point.Kind != tc.want.Point.Kind || got.Point.Sequence != tc.want.Point.Sequence || got.LogNumber != tc.want.LogNumber || !bytes.Equal(got.Point.Value, tc.want.Point.Value) {
+				t.Fatalf("Choose=%+v want=%+v", got, tc.want)
+			}
+		})
+	}
+	got := Choose(value, Result{Point: value.Point, LogNumber: 12})
+	if &got.Point.Value[0] != &valueBytes[0] {
+		t.Fatal("Choose allocated or copied selected value")
+	}
+}
+
+func TestChooseTwoMissingCandidatesReturnsExactZero(t *testing.T) {
+	left := Result{Point: storagelsmversionedmemtable.ReadResult{Kind: storagelsmversionedmemtable.ReadMissing, Value: []byte("ignored")}, LogNumber: 41}
+	right := Result{Point: storagelsmversionedmemtable.ReadResult{Kind: storagelsmversionedmemtable.ReadMissing, Sequence: 99}, LogNumber: 42}
+	if got := Choose(left, right); !reflect.DeepEqual(got, Result{}) {
+		t.Fatalf("Choose(missing, missing)=%+v, want exact zero", got)
+	}
+}
+
 func makeRun(number uint64, operations ...operation) storageleveldbwalcatalogrecovery.Run {
 	table := storagelsmversionedmemtable.New()
 	for _, item := range operations {

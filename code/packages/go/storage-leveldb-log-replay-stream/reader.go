@@ -47,6 +47,7 @@ type Reader struct {
 	fileSize      int64
 	initialOffset int64
 	offset        int64
+	lastRecordEnd int64
 	blockStart    int64
 	observedBytes int
 	cursor        storageleveldblogblockcursor.Cursor
@@ -135,6 +136,16 @@ func (reader *Reader) Offset() int64 {
 	return reader.offset
 }
 
+// LastRecordEnd returns the exclusive physical byte offset after the most
+// recent complete record successfully returned by Next. It does not return
+// fileSize at EOF; false means no record has been delivered.
+func (reader *Reader) LastRecordEnd() (int64, bool) {
+	if reader == nil || reader.lastRecordEnd == 0 {
+		return 0, false
+	}
+	return reader.lastRecordEnd, true
+}
+
 // Next returns one complete logical record. It does not read another block
 // after completing a record in the current one.
 func (reader *Reader) Next() (Record, bool, error) {
@@ -201,6 +212,7 @@ func (reader *Reader) Next() (Record, bool, error) {
 			return Record{}, false, reader.fail(err)
 		}
 		if outcome.Complete {
+			reader.lastRecordEnd = reader.cursor.Offset()
 			return Record{Offset: outcome.Offset, Bytes: outcome.Bytes}, true, nil
 		}
 	}

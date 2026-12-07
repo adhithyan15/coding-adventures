@@ -129,6 +129,16 @@ its regular `go.mod`.
 result. The CLI has no partial-scope mode: both scopes must pass. `--verbose`
 prints authorized detections from both scopes.
 
+### Deterministic finding order
+
+Within each scope, findings sort by normalized package-relative path and
+physical source byte offset, then by their existing semantic fields. Violations
+use path and offset, followed by violation code and semantic fields. `//line` directives continue to control displayed line numbers but do
+not change physical ordering. Separate ordinary events on the same source line
+remain separate; only the same physical event with the same semantic identity
+can collapse. The flattened API and CLI list production findings before test
+findings. See the [deterministic ordering spec](../../../specs/ca-capability-analyzer-deterministic-ordering.md).
+
 ### Special patterns
 
 | Expression | Detected Capability |
@@ -257,6 +267,10 @@ provenance.
 - Call-level and import-level rules are tested individually
 - All 5 banned construct categories tested individually
 - Integration tests via the scoped APIs and `AnalyzeDir` on real temporary packages
+- The Linux/amd64 ordering qualification passed all 260 module tests, build,
+  vet, and race-enabled atomic coverage; the analyzer measured 89.3% statement
+  coverage. Native macOS/Windows CI and the broader repository Warrant run remain
+  separate qualifications.
 
 ## Dependencies
 

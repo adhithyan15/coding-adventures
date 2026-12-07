@@ -19,6 +19,40 @@ type Result struct {
 	LogNumber uint64
 }
 
+// Choose returns the winner between two already-detached candidates. Missing
+// yields the other candidate; higher sequence wins, then a value wins over a
+// deletion at equal sequence, then the higher WAL number wins for equal kind.
+// On an exact log/kind tie the right candidate is retained deterministically.
+// The returned Result shares the selected candidate's detached value bytes and
+// does not allocate.
+func Choose(left, right Result) Result {
+	if left.Point.Kind == storagelsmversionedmemtable.ReadMissing {
+		if right.Point.Kind == storagelsmversionedmemtable.ReadMissing {
+			return Result{}
+		}
+		return right
+	}
+	if right.Point.Kind == storagelsmversionedmemtable.ReadMissing {
+		return left
+	}
+	if right.Point.Sequence > left.Point.Sequence {
+		return right
+	}
+	if right.Point.Sequence < left.Point.Sequence {
+		return left
+	}
+	if winsTie(right.Point.Kind, left.Point.Kind) {
+		return right
+	}
+	if winsTie(left.Point.Kind, right.Point.Kind) {
+		return left
+	}
+	if right.LogNumber >= left.LogNumber {
+		return right
+	}
+	return left
+}
+
 // Lookup resolves user at snapshot across runs in increasing WAL number order.
 // It borrows the runs and user bytes for the call. Value bytes in a hit are
 // detached by FrozenRun.Get. The inputs must remain stable and immutable while
@@ -48,10 +82,7 @@ func Lookup(runs []storageleveldbwalcatalogrecovery.Run, user []byte, snapshot u
 		if point.Kind == storagelsmversionedmemtable.ReadMissing {
 			continue
 		}
-		if result.Point.Kind == storagelsmversionedmemtable.ReadMissing || point.Sequence > result.Point.Sequence ||
-			(point.Sequence == result.Point.Sequence && winsTie(point.Kind, result.Point.Kind)) {
-			result = Result{Point: point, LogNumber: run.Log.Number}
-		}
+		result = Choose(result, Result{Point: point, LogNumber: run.Log.Number})
 	}
 	return result, nil
 }
@@ -60,5 +91,5 @@ func winsTie(candidate, selected storagelsmversionedmemtable.ReadKind) bool {
 	if candidate == storagelsmversionedmemtable.ReadValue && selected == storagelsmversionedmemtable.ReadDeleted {
 		return true
 	}
-	return candidate == selected
+	return false
 }

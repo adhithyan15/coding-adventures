@@ -78,6 +78,85 @@ func TestApplyMapsBatchOperationsToConsecutiveSequences(t *testing.T) {
 	}
 }
 
+func TestPrepareIsDetachedAndCanBeInstalledIntoIndependentMemtables(t *testing.T) {
+	operations := []wireOperation{
+		{kind: byte(storageleveldbwritebatch.Put), key: []byte("shared"), value: []byte("old")},
+		{kind: byte(storageleveldbwritebatch.Delete), key: []byte("removed"), value: []byte("ignored")},
+		{kind: byte(storageleveldbwritebatch.Put), key: []byte("shared"), value: []byte("new")},
+	}
+	wire := batchWire(30, operations...)
+	prepared, err := Prepare(wire, len(operations), 64)
+	wantSpan := storageleveldbsequencespan.Span{First: 30, Last: 32, Present: true}
+	if err != nil || prepared.Span() != wantSpan {
+		t.Fatalf("Prepare=(span=%+v err=%v), want %+v", prepared.Span(), err, wantSpan)
+	}
+
+	for index := range wire {
+		wire[index] ^= 0xff
+	}
+	first, second := new(storagelsmversionedmemtable.Memtable), new(storagelsmversionedmemtable.Memtable)
+	copyOfPrepared := prepared
+	for _, plan := range []PreparedApply{prepared, copyOfPrepared} {
+		span, err := InstallPrepared(first, plan)
+		if err != nil || span != wantSpan {
+			t.Fatalf("first install=(%+v,%v), want %+v", span, err, wantSpan)
+		}
+	}
+	span, err := InstallPrepared(second, prepared)
+	if err != nil || span != wantSpan {
+		t.Fatalf("second install=(%+v,%v), want %+v", span, err, wantSpan)
+	}
+	if !reflect.DeepEqual(first.Freeze(), second.Freeze()) {
+		t.Fatal("copied prepared plan installed different contents")
+	}
+	for _, table := range []*storagelsmversionedmemtable.Memtable{first, second} {
+		value, err := table.Get([]byte("shared"), 32)
+		if err != nil || value.Kind != storagelsmversionedmemtable.ReadValue || value.Sequence != 32 || string(value.Value) != "new" {
+			t.Fatalf("detached duplicate order yielded %+v, %v", value, err)
+		}
+		deleted, err := table.Get([]byte("removed"), 31)
+		if err != nil || deleted.Kind != storagelsmversionedmemtable.ReadDeleted {
+			t.Fatalf("detached delete yielded %+v, %v", deleted, err)
+		}
+	}
+	if err := first.Put([]byte("first-only"), []byte("x"), 33); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := second.Get([]byte("first-only"), 33); err != nil || got.Kind != storagelsmversionedmemtable.ReadMissing {
+		t.Fatalf("prepared installs coupled independent tables: %+v, %v", got, err)
+	}
+}
+
+func TestPrepareRefusalAndEmptyPlanPolicy(t *testing.T) {
+	invalidSequence, err := Prepare(batchWire(internalkey.MaxSequence+1), 0, 0)
+	if err != storageleveldbsequencespan.ErrFirstSequence || invalidSequence.Span() != (storageleveldbsequencespan.Span{}) {
+		t.Fatalf("invalid empty sequence plan=(%+v,%v)", invalidSequence.Span(), err)
+	}
+	empty, err := Prepare(batchWire(0), 0, 0)
+	if err != nil || empty.Span() != (storageleveldbsequencespan.Span{}) {
+		t.Fatalf("empty plan=(%+v,%v)", empty.Span(), err)
+	}
+	var zero storagelsmversionedmemtable.Memtable
+	span, err := InstallPrepared(&zero, empty)
+	if err != nil || span != (storageleveldbsequencespan.Span{}) || zero.Len() != 0 {
+		t.Fatalf("empty prepared install=(%+v,%v), len=%d", span, err, zero.Len())
+	}
+	var nilMemtable *storagelsmversionedmemtable.Memtable
+	if span, err := InstallPrepared(nilMemtable, empty); err != storagelsmversionedmemtable.ErrNilMemtable || span != (storageleveldbsequencespan.Span{}) {
+		t.Fatalf("nil prepared install=(%+v,%v)", span, err)
+	}
+
+	oversizedKey := make([]byte, internalkey.MaxEncodedKeyBytes-internalkey.TagBytes+1)
+	lateFailureWire := batchWire(10,
+		wireOperation{kind: byte(storageleveldbwritebatch.Put), key: []byte("ok"), value: []byte("owned")},
+		wireOperation{kind: byte(storageleveldbwritebatch.Put), key: oversizedKey, value: []byte("too wide")},
+	)
+	refused, err := Prepare(lateFailureWire, 2, uint32(len(oversizedKey)))
+	if err != internalkey.ErrEncodedKeyTooLarge || refused.Span() != (storageleveldbsequencespan.Span{}) {
+		t.Fatalf("late inner-key plan=(%+v,%v)", refused.Span(), err)
+	}
+}
+
 func TestApplyEmptyAndNilOwnerPrecedence(t *testing.T) {
 	var nilMemtable *storagelsmversionedmemtable.Memtable
 	if span, err := Apply(nilMemtable, nil, -1, 0); err != storagelsmversionedmemtable.ErrNilMemtable || span != (storageleveldbsequencespan.Span{}) {
@@ -165,12 +244,24 @@ func FuzzApply(f *testing.F) {
 			t.Fatal(err)
 		}
 		before := memtable.Freeze()
+		prepared, prepareErr := Prepare(wire, int(maxOperations), maxField)
 		span, err := Apply(memtable, wire, int(maxOperations), maxField)
 		if err != nil {
-			if span != (storageleveldbsequencespan.Span{}) || !reflect.DeepEqual(memtable.Freeze(), before) {
-				t.Fatalf("refusal changed state: span=%+v err=%v", span, err)
+			if prepareErr != err || prepared.Span() != (storageleveldbsequencespan.Span{}) || span != (storageleveldbsequencespan.Span{}) || !reflect.DeepEqual(memtable.Freeze(), before) {
+				t.Fatalf("refusal changed state: prepared=(%+v,%v) apply=(%+v,%v)", prepared.Span(), prepareErr, span, err)
 			}
 			return
+		}
+		if prepareErr != nil || prepared.Span() != span {
+			t.Fatalf("successful prepare/apply disagree: prepared=(%+v,%v) apply=(%+v,%v)", prepared.Span(), prepareErr, span, err)
+		}
+		preparedTable := storagelsmversionedmemtable.New()
+		if err := preparedTable.Put([]byte("seed"), []byte("before"), 1); err != nil {
+			t.Fatal(err)
+		}
+		installedSpan, err := InstallPrepared(preparedTable, prepared)
+		if err != nil || installedSpan != span || !reflect.DeepEqual(preparedTable.Freeze(), memtable.Freeze()) {
+			t.Fatalf("prepared installation disagrees: span=(%+v,%v), contents equal=%t", installedSpan, err, reflect.DeepEqual(preparedTable.Freeze(), memtable.Freeze()))
 		}
 		if !span.Present && len(wire) != 12 {
 			t.Fatalf("unexpected absent span for nonempty framing: %x", wire)

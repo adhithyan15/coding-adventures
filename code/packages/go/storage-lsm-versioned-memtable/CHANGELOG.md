@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Separate detached `PrepareBatch` admission from `InstallPrepared`, allowing
+  callers to validate and own a write set before deciding when to publish it.
 - Add a single-owner versioned memtable that composes the standalone ordered
   skip list with the canonical internal-key codec.
 - Add snapshot point reads, deletion markers, owned input/output bytes, and a

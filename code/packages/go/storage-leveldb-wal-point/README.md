@@ -6,6 +6,10 @@ revision using LevelDB's sequence and value-kind priority. A newer deletion
 shadows older values, a value wins over a deletion at the same sequence, and a
 later log wins when both sequence and kind are equal.
 
+`Choose(a, b)` exposes this pure winner rule for already-detached candidates.
+It returns one input by value without allocating or copying its detached value
+bytes; an exact log/kind tie keeps the right candidate deterministically.
+
 ```go
 point, err := storageleveldbwalpoint.Lookup(recovered.Runs, userKey, snapshot)
 if err != nil {

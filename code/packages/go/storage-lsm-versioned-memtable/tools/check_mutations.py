@@ -72,10 +72,18 @@ batch = PACKAGE / "memtable.go"
 run_mutation(
     "late-batch-refusal-remains-atomic",
     batch,
-    "if err != nil {\n\t\t\treturn err\n\t\t}\n\t\tprepared = append(prepared, record{internalKey: encoded, value: mutation.Value})",
+    "if err != nil {\n\t\t\treturn PreparedBatch{}, err\n\t\t}\n\t\tprepared = append(prepared, record{internalKey: encoded, value: mutation.Value})",
     "if err != nil {\n\t\t\tcontinue\n\t\t}\n\t\tprepared = append(prepared, record{internalKey: encoded, value: mutation.Value})",
-    "TestApplyBatchLateRefusalIsAtomicAndDoesNotConfigureZeroValue",
-    "ApplyBatch error=",
+    "TestPrepareBatchLateRefusalIsAtomicAndEmptyInstallationIsANoop",
+    "late preparation error=",
+)
+run_mutation(
+    "prepared-values-are-detached-before-installation",
+    batch,
+    "prepared[index].value = bytes.Clone(prepared[index].value)",
+    "prepared[index].value = prepared[index].value",
+    "TestPrepareBatchDetachesInputsAndCanBeInstalledMoreThanOnce",
+    "prepared value was not detached",
 )
 run_mutation(
     "empty-batch-does-not-configure-zero-value",

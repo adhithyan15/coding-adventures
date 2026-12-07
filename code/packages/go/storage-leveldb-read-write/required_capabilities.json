@@ -1,0 +1,32 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "go/storage-leveldb-read-write",
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "list",
+      "target": "caller-provided existing LevelDB directory",
+      "justification": "Open lists the supplied directory to discover CURRENT, the selected manifest, live tables, and reusable WALs; CreateLockedRoot checks under LOCK that no unrelated entries can be adopted."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "caller-provided existing LevelDB directory and selected manifest, table, and WAL files",
+      "justification": "Open reads CURRENT and manifest metadata, verifies held live tables, and replays selected WAL contents."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "caller-provided existing selected newest LevelDB WAL file and newly created bootstrap files",
+      "justification": "OpenRoot repairs and appends to the selected newest WAL; CreateLockedRoot writes and syncs newly created manifest, empty WAL, and CURRENT staging files."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "conventional LOCK entry and initial MANIFEST-000001, 000002.log, 000001.dbtmp, and CURRENT names under the caller-provided existing directory",
+      "justification": "OpenLockedRoot may create LOCK; CreateLockedRoot exclusively creates the initial manifest, WAL, and staging file, then publishes CURRENT only when absent."
+    }
+  ],
+  "justification": "The package lists and reads the caller-provided directory, writes the selected newest WAL and new bootstrap files, and creates only conventional LOCK and initial bootstrap names without overwriting existing destinations or adopting unrelated existing files."
+}
