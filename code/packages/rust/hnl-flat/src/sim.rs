@@ -113,7 +113,9 @@ impl<'a> Machine<'a> {
             for (slot, &id) in ins.iter_mut().zip(&cell.ins) {
                 *slot = val[id as usize];
             }
-            val[c0 + j] = cell.kind.eval(&ins[..cell.ins.len()]);
+            // `validate` fixed every cell's arity, so `eval` is always `Some`;
+            // the fail-closed `false` is unreachable, and never a panic.
+            val[c0 + j] = cell.kind.eval(&ins[..cell.ins.len()]).unwrap_or(false);
         }
     }
 

@@ -57,7 +57,7 @@ it stops; start at `src/lib.rs`, then `src/model.rs`, `src/read.rs`.
 ## Usage
 
 ```rust
-use hnl_flat::{identity, read, write, Limits, Machine};
+use hnl_flat::{identity, read, read_with_identity, write, Limits, Machine};
 
 let bytes: &[u8] = b"hnlf 1 t 1 1 1 1 0 1 0\ni a 1\no y 1 3\nc NOT 2\nend\n";
 
@@ -71,6 +71,13 @@ assert_eq!(write(&net)?, bytes);
 // The design identity cited by proofs and receipts.
 println!("{}", identity(bytes)); // hnlf-sha256:<64 hex digits>
 
+// Better: validate and name the very same bytes in one call, so a consumer
+// cannot hash a different buffer than the one it parsed.
+// (tests/observed.rs: observed_read_with_identity_hashes_exactly_the_validated_bytes)
+let (same_net, id) = read_with_identity(bytes, &Limits::default())?;
+assert_eq!(same_net, net);
+assert_eq!(id, identity(bytes));
+
 // The reference model of the cycle semantics (spec 1.5).
 let m = Machine::new(&net)?;
 assert_eq!(m.outputs(&[true]), [false]); // NOT 1 = 0
@@ -80,6 +87,10 @@ assert_eq!(m.outputs(&[true]), [false]); // NOT 1 = 0
 Raising a `Limits` field (up to `Limits::CEILING`, which `read` and `write`
 enforce) widens the attack surface: every bound in the audit tables below
 scales with the limits.
+
+Consumer guidance: a consumer that allocates per input id (an AIG importer, a
+simulator) must size its budget from `max_bits`, not from the file length. A
+file of 16 short `i` lines can declare 65,536 input ids at the default limits.
 
 ## Pending: from_netlist (slice 2)
 
@@ -111,8 +122,8 @@ llvm-cov report --show-branch-summary --instr-profile=cov/all.profdata <test bin
 
 | Gate | Result |
 |---|---|
-| Line coverage (`src/`) | 99.82% (1,124 lines, 2 missed: the `InputTooLarge` output-size path of `write`, which only the ignored release test reaches, and the `?` on a `fmt` write in `Display`) |
-| Branch coverage (`src/`) | 99.54% (218 branches, 1 missed: the same output-size branch of `write`) |
+| Line coverage (`src/`) | 99.82% (1,134 lines, 2 missed: the `InputTooLarge` output-size path of `write`, which only the ignored release test reaches, and the `?` on a `fmt` write in `Display`) |
+| Branch coverage (`src/`) | 99.55% (220 branches, 1 missed: the same output-size branch of `write`) |
 | Function coverage | 100% |
 | `cargo clippy -p hnl-flat --all-targets -- -D warnings` | clean |
 | `cargo fmt -p hnl-flat --check` | clean |
@@ -280,6 +291,12 @@ rows, the value and the output). The bar is about 2 s and 256 MB.
 | ceiling_names | read | 34.3 MB | 111 ms | 40.1 MB | 79 MB |
 | ceiling_names | write | 34.3 MB | 68 ms | 39.5 MB | 112 MB |
 | ceiling_names | identity | 34.3 MB | 189 ms | 0.0 MB | 112 MB |
+| ceiling_cells_names | read | 67.1 MB | 740 ms | 245.1 MB | 478 MB |
+| ceiling_cells_names | write | 67.1 MB | 484 ms | 67.1 MB | 528 MB |
+| ceiling_cells_names | identity | 67.1 MB | 436 ms | 0.0 MB | 528 MB |
+| ceiling_flops_cells | read | 44.0 MB | 337 ms | 184.5 MB | 340 MB |
+| ceiling_flops_cells | write | 44.0 MB | 117 ms | 67.1 MB | 383 MB |
+| ceiling_flops_cells | identity | 44.0 MB | 293 ms | 0.0 MB | 383 MB |
 | header lie: huge counts, tiny file (ceiling) | read (rejects) | 0.0 MB | 0 ms | 0.0 MB | 2 MB |
 | header lie: 4M cells, tiny file (ceiling) | read (rejects) | 0.0 MB | 0 ms | 0.0 MB | 2 MB |
 | header lie: 10-digit counts | read (rejects) | 0.0 MB | 0 ms | 0.0 MB | 2 MB |
@@ -292,17 +309,31 @@ How to read it:
 - **Default limits** (the reader policy): the largest realistic file (4 MB:
   100,000 flops, 100,000 cells, 40,000 symbols) reads in about 20 ms using
   about 9 MB of heap. Well inside the bar.
-- **Hard ceilings**: the largest file near every ceiling (64 MiB: 1,048,576
-  input bits and flops, 2,000,000 cells, 700,000 symbols) reads in about
-  0.35 s with about 138 MB of heap above the input. The "RSS" figures of 270
-  and 328 MB are the harness holding the 64 MB input, the value and (for the
-  write row) the 67 MB output at once; the reader on its own needs the input
-  plus the 138 MB value, about 202 MB. That is inside the 256 MB bar, but the
-  value model's per-cell `Vec` and per-name `String` are the cost (Known LOW
-  findings).
+- **Hard ceilings are opt-in and can need about 0.5 GB.** Read this before
+  raising a limit. The defaults are far inside the bar of 256 MB and 2 s (the
+  measured worst case at the default limits is 27 MB and 58 ms), but at
+  `Limits::CEILING` the worst valid file is *not* `ceiling_max`. The two
+  scenarios that are worse:
+  - `ceiling_cells_names`: 4,194,304 `c BUF 0` lines and 2,047,579 short
+    base-52 names, a valid 67 MB file. It reads in 0.74 s here (1.38 s in the
+    security review's measurement on a slower or busier machine) with 245 MB
+    requested and a **478 MB peak RSS** (528 MB for the write row, which also
+    holds the 67 MB output).
+  - `ceiling_flops_cells`: 1,048,576 flops and 4,194,304 cells, 44 MB, 0.34 s,
+    185 MB requested, **340 MB peak RSS**.
+
+  The "heap" column is the sum of *requested* sizes from a counting
+  allocator, not malloc chunks: a 4 to 16 byte `Vec` or a 1 to 3 byte
+  `String` really occupies a 32-byte chunk, so RSS is well above the counted
+  heap when records are tiny. The time stays under the 2 s bar everywhere; the
+  memory does not stay under 256 MB at the ceilings. The per-cell `Vec` and
+  per-name `String` of the value model are the cost (Known LOW findings, item
+  2). A consumer that lifts the limits to the ceilings must budget about
+  0.5 GB.
 - **Max names for the sort**: 131,072 names of 256 bytes (the maximum port
-  count in both directions) sort in about 0.1 s; 1,200,000 symbols sort
-  within the 0.3 s read.
+  count in both directions) sort in about 0.1 s; 700,000 symbols
+  (`ceiling_max`) sort within the 0.36 s read, and the 2,047,579 symbols
+  of `ceiling_cells_names` within its 0.74 s read.
 - **Max output bits**: `ceiling_bits` (1,048,576 input bits and as many
   output ids) takes about 20 ms and 4 MB of heap, because bits are only
   stored for outputs and inputs are never materialised.
@@ -318,9 +349,13 @@ How to read it:
    of the token. (`observed::observed_deferred_errors_report_the_start_of_the_offending_line`)
 2. **Memory per cell and per name.** The value model follows spec 1.8 (a list
    of ids per cell, a string per name), which costs about 48 bytes per cell
-   and about 56 per symbol on the heap. At the ceilings that is about 138 MB
-   (table above). A packed representation would be a model change, not a
-   reader change; not done in slice 1.
+   and about 56 per symbol on the heap, and each small allocation is rounded
+   up to a 32-byte malloc chunk. At the ceilings that is 138 MB requested for
+   `ceiling_max` and 245 MB requested (478 MB RSS) for `ceiling_cells_names`
+   (table above). A packed representation (one `Vec<u32>` arena with offsets
+   for cell inputs, one byte arena for symbol names) is a possible future
+   option; it would change the value model fixed by spec 1.8, so it is a model
+   change, not a reader change, and is not done in slice 1.
 3. **The writer can overshoot `max_bytes` by one line** before it reports
    `InputTooLarge`, so its buffer can briefly hold up to 64 MiB plus about
    0.5 MiB.

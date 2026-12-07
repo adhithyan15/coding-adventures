@@ -66,4 +66,4 @@ pub use model::{
 };
 pub use read::read;
 pub use sim::Machine;
-pub use write::{identity, write};
+pub use write::{identity, read_with_identity, write};

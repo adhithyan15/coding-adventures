@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `read_with_identity(bytes, &Limits)`: validates `bytes` and returns the netlist together with the `identity` of exactly those bytes, so a consumer cannot hash a different buffer than it parsed. Test: `observed_read_with_identity_hashes_exactly_the_validated_bytes`.
+- `examples/worst_case.rs`: scenarios `ceiling_cells_names` (valid 67 MB file, 478 MB peak RSS) and `ceiling_flops_cells` (44 MB, 340 MB peak RSS).
+
+### Changed
+- `CellKind::eval` is now total: it returns `Option<bool>` and yields `None` when `ins.len() != self.arity()` instead of panicking. (Breaking for 0.1.0 callers of this public method; `Machine` is updated.) Tests cover the wrong-length cases.
+
+### Fixed
+- README "Worst case at the limits": the ceilings can need about 0.5 GB RSS, not 202 MB; says plainly that the defaults are far inside the 256 MB / 2 s bar and that the counting allocator records requested sizes, not malloc chunks. The inconsistent 1,200,000 vs 700,000 symbol figures now use measured numbers.
+- README consumer guidance: size per-input-id budgets from `max_bits`, not the file length.
+- `src/error.rs` module doc: the backslash is escaped as `\\`, not `\xNN`.
+- README quality-gate line: 99.82% lines (1,134), 99.55% branches (220), 100% functions.
+
 ## [0.1.0] - 2026-12-07
 
 ### Added

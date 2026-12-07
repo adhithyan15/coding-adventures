@@ -208,7 +208,14 @@ fn every_cell_kind_matches_its_truth_table_exhaustively() {
                 "{} {ins:?}",
                 kind.name()
             );
-            assert_eq!(kind.eval(&ins), reference(kind, &ins));
+            assert_eq!(kind.eval(&ins), Some(reference(kind, &ins)));
+            // Any other length is refused, not a panic.
+            assert_eq!(kind.eval(&[]), None);
+            assert_eq!(kind.eval(&[true; 5]), None);
+            assert_eq!(kind.eval(&vec![true; a + 1]), None);
+            if a > 1 {
+                assert_eq!(kind.eval(&ins[..a - 1]), None);
+            }
         }
     }
 }

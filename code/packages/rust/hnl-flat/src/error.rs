@@ -19,8 +19,10 @@
 //!
 //! * the echo is cut to the first [`MAX_ECHO`] (32) bytes of the token;
 //! * every byte outside printable ASCII (`0x20..=0x7E`), and the backslash
-//!   itself, becomes `\xNN` (two lowercase hex digits).  The result can hold
-//!   only characters `0x20..=0x7E`, so no newline, no ESC, no NUL, no UTF-8;
+//!   itself, is escaped: a byte outside the printable range becomes `\xNN`
+//!   (two lowercase hex digits) and the backslash becomes `\\` (two
+//!   backslashes).  The result can hold only characters `0x20..=0x7E`, so no
+//!   newline, no ESC, no NUL, no UTF-8;
 //! * the `Display` text is built from the kind, the numbers and that echo,
 //!   never from the raw input.
 //!

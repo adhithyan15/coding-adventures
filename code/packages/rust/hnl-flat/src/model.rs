@@ -141,13 +141,23 @@ impl CellKind {
         }
     }
 
-    /// The kind's function (spec 1.1). `ins` must have exactly `arity()`
-    /// elements. `MUX2` pins are `A B S` and `Y = S ? B : A`.
-    pub fn eval(self, ins: &[bool]) -> bool {
+    /// The kind's function (spec 1.1). `MUX2` pins are `A B S` and
+    /// `Y = S ? B : A`.
+    ///
+    /// Total: it returns `None` when `ins.len() != self.arity()` instead of
+    /// indexing out of range. A public function that panics on a caller's
+    /// slice length is a denial of service waiting for a consumer that
+    /// forgot to check; `None` forces the caller to decide what a wrong
+    /// arity means (the validated reader and `Machine` can never produce
+    /// one).
+    pub fn eval(self, ins: &[bool]) -> Option<bool> {
+        if ins.len() != self.arity() {
+            return None;
+        }
         let and = || ins.iter().all(|&b| b);
         let or = || ins.iter().any(|&b| b);
         let xor = || ins.iter().fold(false, |a, &b| a ^ b);
-        match self {
+        Some(match self {
             CellKind::Buf => ins[0],
             CellKind::Not => !ins[0],
             CellKind::And2 | CellKind::And3 | CellKind::And4 => and(),
@@ -163,7 +173,7 @@ impl CellKind {
                     ins[0]
                 }
             }
-        }
+        })
     }
 }
 

@@ -22,6 +22,7 @@
 
 use crate::error::{ErrorKind, HnlfError};
 use crate::model::{FlatNetlist, Limits};
+use crate::read::read;
 use coding_adventures_sha256::sha256_hex;
 
 /// Append the decimal spelling of `v` (no sign, no leading zeros).
@@ -166,4 +167,37 @@ pub fn write(net: &FlatNetlist) -> Result<Vec<u8>, HnlfError> {
 /// ```
 pub fn identity(bytes: &[u8]) -> String {
     format!("hnlf-sha256:{}", sha256_hex(bytes))
+}
+
+/// Validate `bytes` and name exactly those bytes: returns the netlist and
+/// its [`identity`] in one call.
+///
+/// ## Why this exists
+///
+/// A proof or a fabrication receipt cites `hnlf-sha256:<hex>`, and that
+/// citation is only worth something if the hash covers the very bytes that
+/// were validated. With two separate calls, `read(&b)` then `identity(&c)`,
+/// a consumer can hash a different buffer than it parsed (a re-read of a
+/// file that changed, a buffer reused for something else). A time-of-check
+/// to time-of-use gap like that lets a design pass validation and be cited
+/// under another design's name. Here the one `bytes` slice is read and
+/// hashed in the same function, so the pair cannot disagree.
+///
+/// Nothing is hashed when `read` fails: an invalid file has no identity.
+/// Because the format has one spelling, the identity is also the identity
+/// of `write(&net)`.
+///
+/// ```
+/// use hnl_flat::{read_with_identity, Limits};
+/// let bytes = b"hnlf 1 t 1 1 1 1 0 1 0\ni a 1\no y 1 3\nc NOT 2\nend\n";
+/// let (net, id) = read_with_identity(bytes, &Limits::default()).unwrap();
+/// assert_eq!(net.cells.len(), 1);
+/// assert_eq!(id, hnl_flat::identity(bytes));
+/// ```
+pub fn read_with_identity(
+    bytes: &[u8],
+    limits: &Limits,
+) -> Result<(FlatNetlist, String), HnlfError> {
+    let net = read(bytes, limits)?;
+    Ok((net, identity(bytes)))
 }

@@ -71,3 +71,19 @@ fn observed_deferred_errors_report_the_start_of_the_offending_line() {
     assert_eq!(e.kind, ClockUsedAsData);
     assert_eq!(b[e.offset], b'o');
 }
+
+#[test]
+fn observed_read_with_identity_hashes_exactly_the_validated_bytes() {
+    let bytes = b"hnlf 1 t 1 1 1 1 0 1 0\ni a 1\no y 1 3\nc NOT 2\nend\n";
+    let (net, id) = read_with_identity(bytes, &Limits::default()).unwrap();
+    assert_eq!(net, read(bytes, &Limits::default()).unwrap());
+    assert_eq!(id, identity(bytes));
+    // One spelling: the identity is also that of the re-written value.
+    assert_eq!(id, identity(&write(&net).unwrap()));
+    // An invalid file yields the same error as `read`, and no identity.
+    let bad = b"hnlf 1 t 1 1 1 1 0 1 0\ni a 1\no y 1 3\nc NOT 2\nend\n\n";
+    assert_eq!(
+        read_with_identity(bad, &Limits::default()).unwrap_err(),
+        read(bad, &Limits::default()).unwrap_err()
+    );
+}

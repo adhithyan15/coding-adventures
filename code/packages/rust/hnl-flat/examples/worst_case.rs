@@ -142,6 +142,52 @@ fn long_names(k: usize) -> Vec<u8> {
     s.into_bytes()
 }
 
+/// The reviewer's worst case for memory: `c` `BUF` cells, then `n` symbols
+/// with short base-52 names (1 to 4 characters, no padding). Every cell is a
+/// 1-element `Vec` and every name a few-byte `String`; the allocator rounds
+/// each up to a 32-byte chunk, so the real footprint is far above the bytes
+/// this harness counts.
+fn many_cells_short_names(c: usize, n: usize) -> Vec<u8> {
+    const DIGITS: &[u8; 52] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    let mut s = String::with_capacity(c * 8 + n * 18 + 64);
+    writeln!(s, "hnlf 1 t 0 0 0 0 0 {c} {n}").unwrap();
+    for _ in 0..c {
+        s.push_str("c BUF 0\n");
+    }
+    for k in 0..n {
+        let mut x = k;
+        let mut name = Vec::new();
+        loop {
+            name.push(DIGITS[x % 52]);
+            x /= 52;
+            if x == 0 {
+                break;
+            }
+        }
+        name.reverse();
+        let name = std::str::from_utf8(&name).unwrap();
+        writeln!(s, "n {} {name} 0", 2 + k).unwrap();
+    }
+    s.push_str("end\n");
+    s.into_bytes()
+}
+
+/// `f` one-pin-data flops (`DFF`, D = constant 0, clock = the one input) and
+/// `c` `BUF` cells, no symbols: the most flop and cell records per byte.
+fn flops_and_cells(f: usize, c: usize) -> Vec<u8> {
+    let mut s = String::with_capacity(f * 10 + c * 8 + 64);
+    writeln!(s, "hnlf 1 t 1 1 0 0 {f} {c} 0").unwrap();
+    s.push_str("i clk 1\n");
+    for _ in 0..f {
+        s.push_str("f DFF 0 2\n");
+    }
+    for _ in 0..c {
+        s.push_str("c BUF 0\n");
+    }
+    s.push_str("end\n");
+    s.into_bytes()
+}
+
 fn run_read_write(name: &str, bytes: Vec<u8>, limits: &Limits, do_write: bool) {
     let len = bytes.len();
     let net = measure(name, "read", len, || read(&bytes, limits).expect("valid"));
@@ -185,6 +231,10 @@ fn scenario(name: &str) {
             &c,
             true,
         ),
+        "ceiling_cells_names" => {
+            run_read_write(name, many_cells_short_names(1 << 22, 2_047_579), &c, true)
+        }
+        "ceiling_flops_cells" => run_read_write(name, flops_and_cells(1 << 20, 1 << 22), &c, true),
         "ceiling_names" => run_read_write(name, long_names(65_536), &c, true),
         "header_lies" => {
             for (label, hdr) in [
@@ -209,7 +259,7 @@ fn scenario(name: &str) {
     }
 }
 
-const ALL: [&str; 10] = [
+const ALL: [&str; 12] = [
     "default_max",
     "default_bits",
     "default_names",
@@ -218,6 +268,8 @@ const ALL: [&str; 10] = [
     "ceiling_bits",
     "ceiling_symbols",
     "ceiling_names",
+    "ceiling_cells_names",
+    "ceiling_flops_cells",
     "header_lies",
     "over_max_bytes",
 ];
