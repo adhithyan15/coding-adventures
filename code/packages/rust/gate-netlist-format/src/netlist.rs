@@ -27,11 +27,25 @@ pub const MAX_WIDTH: u32 = 1 << 16;
 /// Largest total number of declared port + net bits in one module, and the
 /// largest number of net bits a flattened netlist may contain.
 pub const MAX_FLAT_BITS: u64 = 8_000_000;
+/// Largest total number of declared port + net bits across all modules.
+pub const MAX_TOTAL_BITS: u64 = 32_000_000;
 /// Largest number of instances (user-module and built-in) `flatten` may
 /// expand in total.
 pub const MAX_FLAT_CELLS: u64 = 1_000_000;
 /// Deepest module nesting `flatten` will follow.
 pub const MAX_HIER_DEPTH: usize = 256;
+/// Total elementary steps (connection bits resolved, port and net bits bound)
+/// `flatten` may spend. Instances and bits alone under-count: one instance can
+/// bind thousands of port bits, and every copy of it binds them again.
+pub const MAX_FLAT_WORK: u64 = 50_000_000;
+/// Bytes of names and cloned instance parameters a flattened netlist may emit.
+pub const MAX_FLAT_BYTES: u64 = 256 * 1024 * 1024;
+/// Longest allowed module, port, net, instance, pin or cell-type name, in
+/// bytes. (Flattened names concatenate up to `MAX_HIER_DEPTH` of them.)
+pub const MAX_NAME_LEN: usize = 256;
+/// Largest JSON document `from_json` will parse. Callers should also cap what
+/// they read from disk or the network to about this size *before* calling.
+pub const MAX_JSON_BYTES: usize = 64 * 1024 * 1024;
 
 // ---------------------------------------------------------------------------
 // Direction
@@ -225,6 +239,12 @@ impl Netlist {
     }
 
     pub fn from_json(s: &str) -> Result<Self, NetlistError> {
+        if s.len() > MAX_JSON_BYTES {
+            return Err(NetlistError::LimitExceeded(format!(
+                "JSON document of {} bytes exceeds {MAX_JSON_BYTES}",
+                s.len()
+            )));
+        }
         let mut nl: Self = serde_json::from_str(s).map_err(NetlistError::Json)?;
         if nl.format != "HNL" {
             return Err(NetlistError::BadFormat(nl.format));
@@ -357,6 +377,7 @@ pub(crate) fn check_limits(nl: &Netlist) -> Vec<String> {
     let mut out = Vec::new();
     let mut names: Vec<&String> = nl.modules.keys().collect();
     names.sort();
+    let mut grand: u64 = 0;
     for name in names {
         let m = &nl.modules[name];
         let mut total: u64 = 0;
@@ -376,6 +397,42 @@ pub(crate) fn check_limits(nl: &Netlist) -> Vec<String> {
         if total > MAX_FLAT_BITS {
             out.push(format!(
                 "LIMIT: module {name:?}: {total} declared bits exceed the limit {MAX_FLAT_BITS}"
+            ));
+        }
+
+        grand += total;
+        if grand > MAX_TOTAL_BITS {
+            out.push(format!("LIMIT: more than {MAX_TOTAL_BITS} declared bits in the whole netlist"));
+            return out;
+        }
+
+        // Name lengths: flattened names concatenate up to MAX_HIER_DEPTH of
+        // these, so each one must stay short. Only lengths are reported.
+        let mut long: Vec<(&str, usize)> = Vec::new();
+        let mut note = |kind: &'static str, n: &str| {
+            if n.len() > MAX_NAME_LEN {
+                long.push((kind, n.len()));
+            }
+        };
+        note("module name", name);
+        for p in &m.ports {
+            note("port name", &p.name);
+        }
+        for n in &m.nets {
+            note("net name", &n.name);
+        }
+        for i in &m.instances {
+            note("instance name", &i.name);
+            note("cell type", &i.cell_type);
+            for (pin, sl) in &i.connections {
+                note("pin name", pin);
+                note("connected net name", &sl.net);
+            }
+        }
+        for (kind, len) in long.iter().take(100) {
+            out.push(format!(
+                "LIMIT: module {:?}: a {kind} of {len} bytes exceeds the limit {MAX_NAME_LEN}",
+                name.chars().take(64).collect::<String>()
             ));
         }
     }

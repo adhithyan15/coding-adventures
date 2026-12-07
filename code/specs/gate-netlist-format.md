@@ -460,7 +460,7 @@ The cycle check (R10) is the most expensive — it requires building the cell gr
 
 ### Resource limits
 
-Because netlists are untrusted input, implementations bound their work. The Rust implementation uses: port/net width `1..=65536` (`MAX_WIDTH`); at most 8,000,000 declared bits per module and 8,000,000 net bits in a flattened netlist (`MAX_FLAT_BITS`); at most 1,000,000 instances expanded by `flatten` (`MAX_FLAT_CELLS`); hierarchy depth at most 256 (`MAX_HIER_DEPTH`). Violations are errors (`LimitExceeded` / `LIMIT:` validation errors), never panics. The R10 check additionally bounds per-module edges and summary size; if exceeded it is skipped with a warning.
+Because netlists are untrusted input, implementations bound their work. The Rust implementation uses: port/net width `1..=65536` (`MAX_WIDTH`); at most 8,000,000 declared bits per module and 8,000,000 net bits in a flattened netlist (`MAX_FLAT_BITS`); at most 1,000,000 instances expanded by `flatten` (`MAX_FLAT_CELLS`); hierarchy depth at most 256 (`MAX_HIER_DEPTH`). Violations are errors (`LimitExceeded` / `LIMIT:` validation errors), never panics. Also: `MAX_FLAT_WORK` 50,000,000 elementary flatten steps, `MAX_FLAT_BYTES` 256 MiB of emitted names/parameters, `MAX_NAME_LEN` 256 bytes, `MAX_TOTAL_BITS` 32,000,000 declared bits, `MAX_JSON_BYTES` 64 MiB. The R10 check additionally bounds per-module edges and summary size; if exceeded it is skipped with a warning.
 
 ## Worked Example 1 — 4-bit Adder (the smoke test)
 

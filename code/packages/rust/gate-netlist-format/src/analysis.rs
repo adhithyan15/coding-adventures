@@ -64,6 +64,12 @@ const MAX_EDGES: usize = 10_000_000;
 const MAX_SUMMARY_PAIRS: usize = 2_000_000;
 /// Most search steps spent building one module summary.
 const MAX_SUMMARY_STEPS: u64 = 100_000_000;
+/// Whole-design caps: the per-module bounds above are not cumulative, so a
+/// design of many modules could still add up to unbounded work. Once one of
+/// these runs out, remaining modules skip R10 (with a warning).
+const MAX_TOTAL_EDGES: u64 = 50_000_000;
+const MAX_TOTAL_PAIRS: u64 = 4_000_000;
+const MAX_TOTAL_STEPS: u64 = 200_000_000;
 /// Most diagnostics of one rule reported per module.
 const MAX_REPORTED: usize = 100;
 
@@ -194,6 +200,13 @@ struct Summary {
 
 type Summaries = HashMap<String, Option<Summary>>;
 
+/// What is left of the whole-design analysis budget.
+struct Budget {
+    edges: u64,
+    pairs: u64,
+    steps: u64,
+}
+
 /// Everything the four rules need, extracted in a single pass.
 struct Graph {
     space: BitSpace,
@@ -233,7 +246,7 @@ fn resolve_pins(space: &BitSpace, inst: &Instance, nl: &Netlist) -> Vec<(PinInfo
     out
 }
 
-fn build_graph(module: &Module, nl: &Netlist, summaries: &Summaries) -> Graph {
+fn build_graph(module: &Module, nl: &Netlist, summaries: &Summaries, budget: &mut Budget) -> Graph {
     let space = BitSpace::new(module);
     let n = space.total;
     let mut g = Graph {
@@ -310,10 +323,11 @@ fn build_graph(module: &Module, nl: &Netlist, summaries: &Summaries) -> Graph {
                 }
             }
         }
-        if g.edges.len() + new_edges.len() > MAX_EDGES {
+        if g.edges.len() + new_edges.len() > MAX_EDGES || new_edges.len() as u64 > budget.edges {
             g.edges_truncated = true;
             break;
         }
+        budget.edges -= new_edges.len() as u64;
         g.edges.extend(new_edges);
     }
     g
@@ -321,7 +335,7 @@ fn build_graph(module: &Module, nl: &Netlist, summaries: &Summaries) -> Graph {
 
 /// Which input-port bits of `module` combinationally reach which output-port
 /// bits, by searching its bit graph. `None` when a bound is exceeded.
-fn summarize(module: &Module, g: &Graph) -> Option<Summary> {
+fn summarize(module: &Module, g: &Graph, budget: &mut Budget) -> Option<Summary> {
     if g.edges_truncated {
         return None;
     }
@@ -370,11 +384,17 @@ fn summarize(module: &Module, g: &Graph) -> Option<Summary> {
                     }
                 }
             }
-            if steps > MAX_SUMMARY_STEPS || pairs.len() > MAX_SUMMARY_PAIRS {
+            if steps > MAX_SUMMARY_STEPS.min(budget.steps)
+                || pairs.len() > MAX_SUMMARY_PAIRS.min(budget.pairs as usize)
+            {
+                budget.steps = 0;
+                budget.pairs = 0;
                 return None;
             }
         }
     }
+    budget.steps -= steps;
+    budget.pairs -= pairs.len() as u64;
     Some(Summary { pairs })
 }
 
@@ -382,17 +402,7 @@ fn summarize(module: &Module, g: &Graph) -> Option<Summary> {
 /// instantiates (iterative DFS post-order; cycles are cut, R11 reports them).
 fn post_order<'a>(nl: &'a Netlist, roots: &[&'a String]) -> Vec<&'a str> {
     use std::collections::HashSet;
-    let children = |m: &'a str| -> Vec<&'a str> {
-        let mut v: Vec<&str> = nl.modules[m]
-            .instances
-            .iter()
-            .filter(|i| nl.modules.contains_key(&i.cell_type))
-            .map(|i| i.cell_type.as_str())
-            .collect();
-        v.sort_unstable();
-        v.dedup();
-        v
-    };
+    let children = |m: &'a str| child_modules(nl, m);
     let mut seen: HashSet<&str> = HashSet::new();
     let mut order = Vec::new();
     for root in roots {
@@ -421,12 +431,36 @@ fn post_order<'a>(nl: &'a Netlist, roots: &[&'a String]) -> Vec<&'a str> {
 pub(crate) fn check_connectivity(nl: &Netlist, names: &[&String], report: &mut ValidationReport) {
     let mut summaries: Summaries = HashMap::new();
     let mut results: HashMap<&str, ValidationReport> = HashMap::new();
+    let mut budget = Budget {
+        edges: MAX_TOTAL_EDGES,
+        pairs: MAX_TOTAL_PAIRS,
+        steps: MAX_TOTAL_STEPS,
+    };
+    // How many distinct modules instantiate each module: a summary is only
+    // needed until its last parent has been analysed, then it is dropped so
+    // retained memory does not accumulate over the whole design.
+    let mut parents_left: HashMap<&str, usize> = HashMap::new();
+    for name in names {
+        for child in child_modules(nl, name) {
+            *parents_left.entry(child).or_insert(0) += 1;
+        }
+    }
     for name in post_order(nl, names) {
         let module = &nl.modules[name];
-        let g = build_graph(module, nl, &summaries);
+        let g = build_graph(module, nl, &summaries, &mut budget);
         let mut r = ValidationReport::default();
         check_module(name, module, nl, &g, &summaries, &mut r);
-        summaries.insert(name.to_string(), summarize(module, &g));
+        for child in child_modules(nl, name) {
+            if let Some(n) = parents_left.get_mut(child) {
+                *n -= 1;
+                if *n == 0 {
+                    summaries.remove(child);
+                }
+            }
+        }
+        if parents_left.get(name).copied().unwrap_or(0) > 0 {
+            summaries.insert(name.to_string(), summarize(module, &g, &mut budget));
+        }
         results.insert(name, r);
     }
     for name in names {
@@ -435,6 +469,19 @@ pub(crate) fn check_connectivity(nl: &Netlist, names: &[&String], report: &mut V
             report.warnings.extend(r.warnings);
         }
     }
+}
+
+/// Distinct user modules instantiated directly by module `m`, sorted.
+fn child_modules<'a>(nl: &'a Netlist, m: &str) -> Vec<&'a str> {
+    let mut v: Vec<&str> = nl.modules[m]
+        .instances
+        .iter()
+        .filter(|i| nl.modules.contains_key(&i.cell_type))
+        .map(|i| i.cell_type.as_str())
+        .collect();
+    v.sort_unstable();
+    v.dedup();
+    v
 }
 
 fn check_module(

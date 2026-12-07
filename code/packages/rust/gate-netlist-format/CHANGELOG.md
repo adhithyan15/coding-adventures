@@ -25,6 +25,12 @@
   recursion). New `NetlistError::LimitExceeded`. Regression tests in
   `tests/test_limits.rs`.
 
+- Round 2: `flatten` charges all work (`MAX_FLAT_WORK`), emitted bytes incl.
+  cloned parameters (`MAX_FLAT_BYTES`); names are capped (`MAX_NAME_LEN`);
+  `from_json` caps document size (`MAX_JSON_BYTES`); total declared bits are
+  capped (`MAX_TOTAL_BITS`); validation analysis has whole-design budgets and
+  frees summaries early.
+
 ### Notes
 
 - Severities follow the spec table: R9 error, R13 warning.

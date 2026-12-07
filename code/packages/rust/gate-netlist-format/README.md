@@ -101,6 +101,15 @@ These public constants bound every analysis and are enforced by `from_json`,
 | `MAX_FLAT_BITS` | 8 000 000 | declared bits per module; net bits a flattened netlist may hold |
 | `MAX_FLAT_CELLS` | 1 000 000 | instances (user-module and built-in) `flatten` may expand |
 | `MAX_HIER_DEPTH` | 256 | module nesting depth `flatten` follows |
+| `MAX_FLAT_WORK` | 50 000 000 | elementary steps (connection bits resolved, port/net bits bound) `flatten` may spend |
+| `MAX_FLAT_BYTES` | 256 MiB | bytes of names and cloned instance parameters `flatten` may emit |
+| `MAX_NAME_LEN` | 256 | longest module/port/net/instance/pin/cell-type name |
+| `MAX_TOTAL_BITS` | 32 000 000 | declared bits across all modules |
+| `MAX_JSON_BYTES` | 64 MiB | largest document `from_json` parses; callers should also cap what they read from disk/network to about this size before calling |
+
+`validate()` additionally caps whole-design analysis (50M graph edges, 4M
+summary pairs, 200M search steps in total) and drops module summaries once
+every parent has been analysed; past a cap R10 is skipped with a warning.
 
 Violations are `NetlistError::LimitExceeded` from `from_json`/`flatten`, and
 `LIMIT:` errors from `validate()` (which then skips the bit-level rules).

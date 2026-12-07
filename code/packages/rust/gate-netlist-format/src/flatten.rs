@@ -61,8 +61,8 @@ use std::rc::Rc;
 
 use crate::analysis::cell_pins;
 use crate::netlist::{
-    Instance, Module, Net, NetSlice, Netlist, NetlistError, MAX_FLAT_BITS, MAX_FLAT_CELLS,
-    MAX_HIER_DEPTH,
+    Instance, Module, Net, NetSlice, Netlist, NetlistError, MAX_FLAT_BITS, MAX_FLAT_BYTES,
+    MAX_FLAT_CELLS, MAX_FLAT_WORK, MAX_HIER_DEPTH,
 };
 
 /// One flat bit: `(flat net name, bit index)`.
@@ -114,9 +114,57 @@ struct Flattener<'a> {
     cells: u64,
     /// Net bits created so far, against `MAX_FLAT_BITS`.
     bits: u64,
+    /// Elementary steps (connection bits resolved, port/net bits bound),
+    /// against `MAX_FLAT_WORK`. Instances alone are not enough of a cost
+    /// measure: one instance can bind thousands of bits.
+    work: u64,
+    /// Bytes of emitted names and cloned parameters, against `MAX_FLAT_BYTES`.
+    bytes: u64,
+}
+
+/// Approximate heap size of a JSON value (iterative: no recursion depth risk).
+fn json_size(v: &serde_json::Value) -> u64 {
+    use serde_json::Value;
+    let mut total = 0u64;
+    let mut stack = vec![v];
+    while let Some(v) = stack.pop() {
+        total += 16;
+        match v {
+            Value::String(s) => total += s.len() as u64,
+            Value::Array(a) => stack.extend(a.iter()),
+            Value::Object(o) => {
+                for (k, x) in o {
+                    total += k.len() as u64;
+                    stack.push(x);
+                }
+            }
+            _ => {}
+        }
+    }
+    total
 }
 
 impl Flattener<'_> {
+    fn charge_work(&mut self, n: u64) -> Result<(), NetlistError> {
+        self.work += n;
+        if self.work > MAX_FLAT_WORK {
+            return Err(NetlistError::LimitExceeded(format!(
+                "flattening needs more than {MAX_FLAT_WORK} elementary steps"
+            )));
+        }
+        Ok(())
+    }
+
+    fn charge_bytes(&mut self, n: u64) -> Result<(), NetlistError> {
+        self.bytes += n;
+        if self.bytes > MAX_FLAT_BYTES {
+            return Err(NetlistError::LimitExceeded(format!(
+                "flattened names and parameters exceed {MAX_FLAT_BYTES} bytes"
+            )));
+        }
+        Ok(())
+    }
+
     fn fresh_net(&mut self, name: String, width: u32) -> Result<Rc<str>, NetlistError> {
         self.bits += u64::from(width);
         if self.bits > MAX_FLAT_BITS {
@@ -124,6 +172,8 @@ impl Flattener<'_> {
                 "flattened netlist exceeds {MAX_FLAT_BITS} net bits"
             )));
         }
+        self.charge_work(u64::from(width))?;
+        self.charge_bytes(name.len() as u64)?;
         let name = self.net_names.unique(name);
         // Built directly: `Net::new` asserts, and widths were checked upstream.
         self.nets.push(Net {
@@ -176,6 +226,7 @@ impl Flattener<'_> {
                     "flattening expands more than {MAX_FLAT_CELLS} instances"
                 )));
             }
+            self.charge_work(1 + inst.connections.len() as u64)?;
             let ctx = || format!("instance {mod_name}.{}", inst.name);
             let pins =
                 cell_pins(self.nl, &inst.cell_type).ok_or_else(|| NetlistError::UnknownModule {
@@ -205,6 +256,7 @@ impl Flattener<'_> {
                         info.width
                     )));
                 }
+                self.charge_work(slice.bits.len() as u64)?;
                 let bits = Self::resolve(scope, || format!("{}.{pin}", ctx()), slice)?;
                 resolved.insert(pin.as_str(), bits);
             }
@@ -224,6 +276,7 @@ impl Flattener<'_> {
                 let mut child_scope: Scope = HashMap::new();
                 // Ports: bind to the parent's bits; unconnected ports get a fresh net.
                 for port in &child.ports {
+                    self.charge_work(u64::from(port.width))?;
                     let bits = match resolved.remove(port.name.as_str()) {
                         Some(b) => b,
                         None => {
@@ -248,6 +301,19 @@ impl Flattener<'_> {
                 r?;
             } else {
                 // ---- builtin cell: copy through the bit map ----
+                let mut copy_bytes = (prefix.len() + inst.name.len()) as u64;
+                for (k, c) in &inst.connections {
+                    // each connection is re-emitted with a (possibly long)
+                    // hierarchical net name
+                    copy_bytes += (k.len() + c.net.len() + prefix.len() + 8) as u64;
+                    copy_bytes += 4 * c.bits.len() as u64;
+                }
+                copy_bytes += inst
+                    .parameters
+                    .iter()
+                    .map(|(k, v)| k.len() as u64 + json_size(v))
+                    .sum::<u64>();
+                self.charge_bytes(copy_bytes)?;
                 let mut copy = inst.clone();
                 if !prefix.is_empty() {
                     copy.name = self.inst_names.unique(format!("{prefix}{}", inst.name));
@@ -301,6 +367,8 @@ pub(crate) fn flatten_module(nl: &Netlist, top_name: &str) -> Result<Netlist, Ne
         stack: vec![top_name.to_string()],
         cells: 0,
         bits: top.nets.iter().map(|n| u64::from(n.width)).sum(),
+        work: 0,
+        bytes: 0,
     };
 
     // The top scope is the identity map.
