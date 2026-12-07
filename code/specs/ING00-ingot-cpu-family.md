@@ -3,7 +3,7 @@
 **Status:** Draft for owner review (issue #20795; epic #20816). Spec only: no
 code changes with this document.
 **Owner decisions (2026-12-07):** the name is **Ingot** (first chip: Ingot-4,
-specified in [PF46](PF46-ingot-4-cpu.md)); licence Apache-2.0; **all new Ingot
+specified in [PF46](PF46-ingot-4-cpu.md)); licence **MIT** for everything; **all new Ingot
 work is in Rust**; ports of the kit to other languages are deferred (#21024).
 **Depends on (read first):** PF46 (Ingot-4), `gate-netlist-format`,
 [VER13](VER13-assumption-catalogue.md) (assumption catalogue),
@@ -60,13 +60,11 @@ claim.
 4. **Trademark check.** A trademark search on the name "Ingot" has not been
    done. It is an **owner action** and must happen before any public page,
    `info.yaml` or tape-out metadata uses the name.
-5. **Licence (decision needed).** PF46 Q1's default, accepted on 2026-12-07,
-   was Apache-2.0 for Ingot-4. VER31 release floor F9, however, requires the
-   manifest licence `MIT` for a *released package*. The two do not conflict if
-   they cover different things, so the record is: **Rust crates: MIT (VER31
-   F9); hardware design and the Tiny Tapeout package licence: to be confirmed
-   by the owner (#21022).** Tiny Tapeout requires an open-source licence on
-   submitted designs either way.
+5. **Licence: MIT, for everything** (owner decision, 2026-12-07): every kit
+   crate, every chip crate and the Tiny Tapeout package. This also satisfies
+   VER31 release floor F9 (manifest licence `MIT` plus a `LICENSE` file). It
+   replaces the earlier Apache-2.0 default of PF46 Q1. Tiny Tapeout requires an
+   open-source licence on submitted designs; MIT is one.
 6. **Honesty rule.** Claims use the rung names of VER31 section 4 and nothing
    stronger. Today hardware tops out at `checked`, never `proved` (section 3.1).
 
@@ -421,10 +419,13 @@ issues (epic #20816) and in each crate's README.
 Each gate sits on top of the previous ones. A kit crate or a chip is as strong
 as the highest gate it has met *with all lower gates met*.
 
+G-sec sits between G2 and G3: it needs the hostile-input corpus of G2, and everything above it assumes it. (The ids G1-G7 are unchanged; "G-sec" is the additional entry.)
+
 | Gate | What it demands |
 |---|---|
 | **G1** | Unit tests with at least **95% line and branch coverage** (the bare minimum; the repository bar of 80% is a floor, not a target). |
 | **G2** | **Fuzz and hostile-input tests** on every untrusted-input surface (netlist JSON, Verilog text, certificates, receipts, hex images), using the VER05 property and VER06 fuzz engines where they exist for the language, plus **property tests** for algebraic laws (for example: flatten then simulate equals simulate hierarchically). |
+| **G-sec** | **Whole vulnerability classes shown impossible** (section 9.5): the weakness matrix of the crate's lane (VER15/VER15a) has no open row. Classes the language and analyzer exclude are machine-excluded; the rest are attacked with hostile inputs and bounded, with a rung label that never exceeds the evidence. |
 | **G3** | **Integration tests across crates**: builder to flatten to simulator; simulator versus AIG (the same netlist, evaluated both ways, agrees); compiler to bytes to netlist. |
 | **G4** | **Differential and lock-step** checking against **independent oracles**: `intel4004-simulator`, `intel4004-gatelevel`, later Verilator and Yosys. Independent means written separately, not a wrapper of the thing under test. |
 | **G5** | **Exhaustive checking** (`domain: full`) wherever the input space allows. |
@@ -442,8 +443,9 @@ benchmarks, F7 README and CHANGELOG, **F8 zero third-party runtime
 dependencies**, **F9 licence (`MIT` in the manifest plus a `LICENSE` file)**,
 F10 a fresh generated assurance report, F11 version rules, F12 supply-chain
 provenance. F8 shapes the kit: a kit crate may depend on other kit crates and
-on the workspace's own libraries, not on third-party crates. F9 is why the
-licence decision in section 1 item 5 is open for the hardware.
+on the workspace's own libraries, not on third-party crates. F9 is why every
+crate, chip and the Tiny Tapeout package carry the MIT licence (section 1
+item 5).
 
 ### 9.3 Two design rules
 
@@ -474,6 +476,99 @@ A gate that is not met yet is recorded as **pending** in two places: the crate
 README's "Quality gates" section and the tracking issue. It is **never silently
 skipped** and never described as met. Throughput is preferred: land an
 increment with its pending gates documented, then update the README and the
-issue when the gate is met. A crate's README "Quality gates" section lists G1-G7
+issue when the gate is met. A crate's README "Quality gates" section lists G1-G7, G-sec (with its weakness matrix)
 and the floors, each as *met* (with the number or command that shows it) or
 *pending* (with the issue).
+
+### 9.5 G-sec: whole vulnerability classes shown impossible
+
+The owner's requirement, in his words: *Warrant requires you to prove that all
+classes of CVEs are not possible. We need to attack our own software with
+hostile inputs and prove that classes of issues are not possible.* This gate
+uses the machinery that already exists; it invents no new scheme.
+
+**The rule (VER00 section 8.2, VER15, VER15a).** The weakness registry
+(`code/specs/data/weakness-registry-v2.json`, 29 CWE classes) lists every
+class relevant to code this repository writes; the Rust lane's threat list is
+`code/specs/data/weakness-registry-v2/lanes/rust.json`. Every shipped package's
+assurance report carries a **weakness matrix**, one row per class, and each row
+is closed one of two ways: **excluded by construction** (machine-checked) or
+**applicable and discharged** (attack corpus, targeted fuzzing and a proof).
+**Any open row blocks release.** VER00 section 7.4.1 adds that **bounds**
+(`steps <= f(n)`, `heap <= f(n)`, `depth <= k`, `output <= f(n)`) are *required*
+for every operation that takes hostile input; they discharge CWE-400/770,
+409, 674, 1333 and 407.
+
+**Per-crate mechanics**, exactly as `rust/logic-gates`, `ct-compare`, `gf256`
+and `arithmetic` already do (see `code/packages/rust/logic-gates/BUILD`):
+
+- `#![forbid(unsafe_code)]` in the crate.
+- `required_capabilities.json`, **empty** for every pure kit crate.
+- The capability analyzer in `BUILD`:
+  `cargo run --locked -q -p coding_adventures_ca_capability_analyzer -- --dir .`,
+  then `--check-module`, then `--verify-cert effect_certificate.json` (with
+  `--emit-cert` to write the certificate). This **machine-excludes** the
+  memory-safety classes (CWE-416, 787, 125, 415, 476) and the capability
+  classes (CWE-78, 89, 22, 79, 117, 362, 367).
+- `assurance-profile.json`, and `assurance_report.json` produced and checked
+  by `coding_adventures_ca_assurance_report --check`, which carries the
+  weakness matrix.
+
+**Applicable classes for the kit.** The kit parses untrusted netlist JSON and
+builds and simulates hostile netlists, so these rows are *applicable* and need
+attack evidence:
+
+| Class | Hostile input | Evidence required |
+|---|---|---|
+| CWE-20 input validation | malformed or inconsistent netlists | a **rejection corpus at every position** (every field, every index) |
+| CWE-502 malformed deserialization | arbitrary bytes as netlist JSON, receipts, certificates | fuzz (VER06 engine where it exists) |
+| CWE-400 / CWE-770 memory exhaustion | huge net, cell or bus counts | hard size limits, with attack tests that hit each limit |
+| CWE-674 recursion depth | deeply nested hierarchy, long combinational chains | a depth limit, or iteration instead of recursion |
+| CWE-407 algorithmic complexity | adversarial netlists that blow up flatten, settle or AIG lowering | a work budget with a typed error when exceeded |
+| CWE-190 / CWE-704 width arithmetic | widths and indexes at the type boundary, narrowing casts | checked arithmetic plus boundary rows |
+| panic-freedom | every untrusted input | no input panics: the same corpora assert an error value, never a panic |
+
+**Honest status.** The full assurance report needs a Warrant document for the
+crate (the Warrant "W-track"). Until it exists, a crate records, in its README
+"Quality gates" section and in its tracking issue:
+
+1. which weakness rows are **machine-excluded now** (the analyzer output);
+2. which rows are **attacked and tested**, labelled `tested` or `bounded`, never
+   `proved`;
+3. which proofs are **pending**, with what closes them (W1/W2, a `steps` or
+   `heap` bound proof under VER00 section 7.4.1).
+
+A pending row is never described as closed. Each crate's gate table has a
+**weakness matrix** entry, valued *pass* (every row closed, report checked) or
+*pending* (with the list above).
+
+**Attack tests for every row (owner clarification, 2026-12-07).** The owner's
+words: *it might be impossible to prove everything, but we should at least add
+tests to see what happens.* So, normatively:
+
+- **Every row of a crate's weakness matrix names at least one attack test** that
+  *runs the attack* and *asserts the observed outcome*. This holds for **every
+  row status**: excluded by construction, not applicable, applicable and
+  discharged, and pending proof.
+- **A row is never closed by an argument alone.** "The analyzer excludes it" or
+  "the language cannot do that" is evidence for the status; it is not a
+  substitute for a test that tries the attack.
+- Behaviour that is **surprising but not a bug** is pinned by a test whose name
+  starts with `OBSERVED:` (for example `OBSERVED: a 4-deep call overwrites the
+  oldest return address`) and is **listed in the crate README**, so a later
+  change to it is a visible decision.
+- The matrix has **four columns**:
+
+  | Column | Content |
+  |---|---|
+  | class | the CWE id and name from the registry |
+  | status | `excluded`, `not-applicable`, `discharged` or `pending` |
+  | attack test | the test (file and name) that runs the attack and asserts the outcome |
+  | what closes it | for `pending`, the proof or bound that would close it (W1/W2, a `steps`/`heap` bound); otherwise the evidence already in hand |
+
+- A **blank attack-test cell needs a one-line reason** why no attack can be
+  expressed against this crate (for example, "no allocation API exists to
+  attack"). A blank without a reason fails the gate.
+- Tests reach the rung **`tested`**, or **`bounded`** when they hit a stated
+  limit. **Only proofs reach higher rungs.** A passing attack test never
+  upgrades a row to `proved`.

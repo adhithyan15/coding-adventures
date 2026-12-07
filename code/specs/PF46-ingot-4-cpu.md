@@ -5,7 +5,7 @@ Spec only. Backlog tracking lives in GitHub issues (epic #20816), not in this fi
 **Parent:** PF00 portfolio refresh, section S9 and Appendix C; family spec
 `ING00-ingot-cpu-family.md` (the ladder, the chip kit and the chip contract).
 **Name:** "Ingot-4" (renamed from the working name "Nibble-4" on 2026-12-07;
-decided by the owner, section 16 Q1). Licence: Apache-2.0.
+decided by the owner, section 16 Q1). Licence: MIT.
 **Implementation language:** Rust. The Python packages `python/hardware-vm`
 (`HnlSimulator`) and `python/nibble4-netlist` are a frozen earlier lane; they
 keep their names, are not extended, and are superseded by the Rust kit
@@ -102,9 +102,10 @@ is now mostly a record of work that has landed).
   behavioural contract. We do not copy any layout or schematic.
 - A quick legal check of the naming/wording is recommended before publishing a
   product page or submitting to a shuttle (owner action, section 14.3).
-- **Licence** for the hardware sources: **Apache-2.0** (owner decision,
-  2026-12-07). Tiny Tapeout requires an open-source licence on the submitted
-  design; CERN-OHL-P/-W were the considered alternatives.
+- **Licence: MIT** for everything, including the hardware sources and the Tiny
+  Tapeout package (owner decision, 2026-12-07; it replaces the earlier
+  Apache-2.0 default). Tiny Tapeout requires an open-source licence on the
+  submitted design.
 
 ---
 
@@ -824,7 +825,7 @@ this spec condensed), a cocotb test replaying G1-G7, and a LICENSE.
 ### 14.3 Owner actions (cannot be delegated)
 
 1. Create the Tiny Tapeout/GitHub accounts and the project repo.
-2. Decide the **final name** and **licence** (Apache-2.0 or CERN-OHL-P/-W).
+2. Decide the **final name**. (Decided: Ingot-4. The licence is also decided: MIT.)
 3. **Pay the shuttle fee** and accept the programme's terms.
 4. Submit the design (final click is the owner's).
 5. Optional: a quick legal/naming sanity check (section 2).
@@ -889,7 +890,7 @@ The owner answered on **2026-12-07**: all defaults accepted.
 
 | # | Question | Status |
 |---|---|---|
-| Q1 | Final product name (and the licence)? | **Decided 2026-12-07:** "Ingot-4", Apache-2.0. A trademark check on "Ingot" remains an owner action. |
+| Q1 | Final product name (and the licence)? | **Decided by the owner 2026-12-07:** "Ingot-4", licence **MIT** (for all crates, chips and the Tiny Tapeout package; the Apache-2.0 default is replaced). A trademark check on "Ingot" remains an owner action. |
 | Q2 | Confirm Option B (external ROM) as the Tiny Tapeout profile? | **Decided 2026-12-07:** yes, W=8 (the FPGA profile is W=12). |
 | Q3 | Debug-peek pin protocol, or a standalone demo ROM? | **Decided 2026-12-07:** peek. |
 | Q4 | Ship v1 with Tier B (`NOP`, `CLC`) as specified? | **Decided 2026-12-07:** yes. **Superseded in part by measurement the same day:** `CLC` is now emitted by the compiler (Tier A), `CMC` and `TCC` joined Tier A, `TCS` is no longer emitted (now Tier B), and the new `&` lowering uses `CLB`, `RAL`, `RAR` (Tier A2). v1 is 21 opcodes (section 4.3). **Re-decided 2026-12-07:** the owner chose the full 21-opcode v1 (Tier A 16 + Tier A2 `CLB`/`RAL`/`RAR` + Tier B `NOP`/`TCS`), so every program the Nib compiler accepts runs on Ingot-4. |
