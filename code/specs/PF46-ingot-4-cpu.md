@@ -434,6 +434,50 @@ source, `CY` write source, `PC` source (`+1`, `JUN/JMS target`, `JCN target`,
 the 4004 gate-level model that `decoder.py` already expresses as AND/OR/NOT
 networks; the netlist builder reuses that recipe (section 9).
 
+### 6.4 Block interfaces as built (`ingot4-netlist`, 2026-12-07)
+
+The Rust crate `ingot4-netlist` (#21019) builds the six blocks on
+`hnl-builder`. Its tests pin every behaviour below. The top-level netlist
+(#20797) wires to these interfaces.
+
+**ALU operation code** (`alu_op`, 4 bits):
+
+| Code | Op | Code | Op |
+|---:|---|---:|---|
+| 0 | `HOLD` (ACC and CY unchanged) | 7 | `CMC` |
+| 1 | `PASS_B` (`LD`: ACC <- B) | 8 | `TCC` |
+| 2 | `ADD` | 9 | `CLB` |
+| 3 | `SUB` | 10 | `RAL` |
+| 4 | `IAC` | 11 | `RAR` |
+| 5 | `CMA` | 12 | `TCS` |
+| 6 | `CLC` | 13-15 | reserved: behave as `HOLD` |
+
+The decoder never emits 13-15. They are defined as `HOLD` so that every
+input has a deterministic result, which the decoder and ALU proofs rely on.
+
+**Other block contracts:**
+- **Decoder.** It is a pure function of `(phase, IR, byte)`. Every control
+  output is gated by phase 1, so a phase-0 fetch clock asserts no write
+  enable.
+- **Unimplemented opcodes are one byte.** A Tier C/D opcode that is two bytes
+  on the 4004 (`ISZ`, and `SRC`, which shares `FIM`'s `0x2_` row with an odd
+  low nibble) decodes as a one-byte `NOP`. Its second byte is fetched as a new
+  instruction. Only `FIM` (even low nibble) and the Tier A two-byte
+  instructions take a second byte.
+- **PC.** `pc.next = pc + en` (W bits, wrapping). `JMS` pushes `pc.next`, so
+  the return address is the byte after the `JMS` operand.
+- **Register file.** It has two write ports for `XCH`. If both ports write the
+  same register in one clock, port 1 wins. The decoder never does this, and
+  the rule is pinned so the behaviour is still defined.
+- **Return stack** (3 deep). If push and pop are both asserted, push wins.
+  Underflow wraps silently, like the 4004. Internal slot numbering is an
+  implementation detail. Lock-step compares the stack as the oracles expose
+  it (section 10.1), and the observable behaviour is identical.
+- **Reset** dominates the clock for every flop (asynchronous, section 5).
+- **TEST pin.** It is a live input of the `JCN` condition (section 7.3). The
+  oracles hard-wire it to 0, so every lock-step run ties `TEST` low (section
+  10.1).
+
 ---
 
 ## 7. Memory and I/O architecture
@@ -661,6 +705,10 @@ printing the last 5 instructions of all three. Notes:
     and U1 do), and wrap behaviour is a netlist-only check.
   - **PC after `HLT`:** see row 14. The netlist must match the oracles:
     `PC` ends one past the `HLT` byte.
+  - **`TEST` pin:** both oracles hard-wire `TEST` to 0, while the netlist has
+    it as a live input (section 6.4). The netlist adapter ties it low, so
+    `JCN` on the `TEST` condition is compared only for `TEST = 0`. The
+    `TEST = 1` direction is a netlist-only check against the ISA model.
 
 ### 10.2 Block-level checks (PF-046c; Rust `ingot4-netlist` + `hw-proof`)
 
@@ -704,7 +752,8 @@ Hex images (for the ROM models and the fixtures): G1
 `500301d3b2d0b3d3b5f1a295f4f2f7b4a41417d9b34019d1b3c0`; G6
 `502201d0b3d0b4d4b5f1a495f3f7b6a6141ef1a382b3d1b1f1a481b44009a3b1c0c0d3b25003a1b2c0`;
 G7 `500301d0b2d1b3d0b4d7b5f1a495f3f7b6a61424f1a283b6a3b2a6b3d1b1f1a481b4400bc0`.
-(G5e differs from G5 only in the literal: byte 8 is `D4`.) The committed
+(G5e differs from G5 only in the value of `a`: byte 4 is `D4` (`LDM 4`)
+instead of `D3`. Byte 8, the comparison literal, stays `D3`.) The committed
 fixtures under `code/specs/data/ingot4/golden/` (ING00) are generated from the
 compiler by a Rust `gen` binary, and a `check` binary fails if the compiler
 output drifts; the hex above is the 2026-12-07 snapshot.
