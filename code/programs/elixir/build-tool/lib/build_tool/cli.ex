@@ -12,7 +12,7 @@ defmodule BuildTool.CLI do
     2. Discover packages (walk BUILD files under `code/`)
     3. Filter by language if requested
     4. Resolve dependencies (parse metadata files)
-    5. Git-diff change detection (`git diff --name-only <base>...HEAD`)
+    5. Git-diff change detection (`git diff --no-renames --name-only -z <base>...HEAD`)
     6. Hash all packages and their dependencies
     7. Load cache (fallback when git diff is unavailable)
     8. If `--dry-run`, report what would build and exit

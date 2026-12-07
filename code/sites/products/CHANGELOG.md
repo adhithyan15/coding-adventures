@@ -4,6 +4,9 @@ All notable changes to the products site are recorded here.
 
 ## [Unreleased]
 
+- Declare the Forme delivery article as a cross-site products build input,
+  preserving source-backed evidence links under incremental build selection.
+
 - Supply a deterministic activity fixture to package build tests. The Blog
   build waits for the Products output it checks.
 

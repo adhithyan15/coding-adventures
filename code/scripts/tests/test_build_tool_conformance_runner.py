@@ -655,13 +655,13 @@ class CorpusTests(unittest.TestCase):
             {
                 "boundary_count": 46,
                 "input_count": 61,
-                "scope_count": 521,
-                "authorization_count": 542,
+                "scope_count": 520,
+                "authorization_count": 541,
             },
         )
         self.assertEqual(
             runner.repository_source_input_boundary_digest(boundary),
-            "8c1c23631b499cd8a857673e729945929376b7ba7d3c77a76cf5cc245c728f8c",
+            "985b930688707bca3113cbb3166354dcf66133b9cd4034ae061d62e6d508a94b",
         )
         by_id = {entry["id"]: entry for entry in boundary["boundaries"]}
         dart_hash_map = by_id["dart-hash-map-v1-corpus-input"]
@@ -4471,8 +4471,10 @@ class PureDomainValidationTests(unittest.TestCase):
                 "CARGO_MANIFEST_TABLE_UNSUPPORTED",
             ),
             (
-                "target.'cfg(unix)' = { dev-dependencies = { "
-                "compiler = { path = '../compiler' } } }\n",
+                (
+                    "target.'cfg(unix)' = { dev-dependencies = { "
+                    "compiler = { path = '../compiler' } } }\n"
+                ),
                 "CARGO_MANIFEST_TABLE_UNSUPPORTED",
             ),
             (
