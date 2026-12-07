@@ -97,6 +97,32 @@ keyed; the export lists it with `"repo_inputs_unknown": true`, and Kiln marks
 every package whose closure contains it `uncacheable` (reason
 `unknown-repo-inputs:<name>`).
 
+### 2.1 Compile-time repository includes
+
+A Rust `include_str!` or `include_bytes!` may read a repository file outside
+its Cargo package at compile time. Cargo's dependency graph does not represent
+that external source file, and the legacy source collector does not infer it
+from the macro. Register the exact path as a repository input for the package
+that compiles it, so the same path drives package selection, its own-input hash,
+and the `repo_inputs` export. Do not add it to consumers that only share its
+format or use another independent input contract. Keep compile-time includes
+distinct in the documentation and tests from runtime readers: both need
+correct routing, but one does not prove the other's behavior.
+
+The production `rust/ca-assurance-report` crate embeds
+`code/specs/data/weakness-registry-v1.json` through
+`WeaknessRegistry::embedded()`. This exact file is therefore an external
+compile-time input to that crate. The crate's CLI also tries the same canonical
+repository path at runtime before falling back to the embedded snapshot; that
+runtime read is a second read path to the same file, not a new consumer relation.
+Add the path only to `rust/ca-assurance-report`, preserving its existing Warrant
+and fixed-point inputs. The changed/deleted old path still selects that package;
+if the declared input is absent when package hashing runs, hashing fails closed
+instead of silently omitting it. The graph export continues to publish the path
+for that package. This does not claim that the build tool discovers every
+include macro elsewhere in the repository.
+
+
 ## 3. The legacy key
 
 For package P on platform OS, the key is a KILN02 key with schema 1 and
@@ -746,3 +772,4 @@ Items continue the numbering of §11 and §12. (The loop item asked for a
     read from the base revision through `Source`, never from the working tree
     (KILN03 D6), so a PR cannot choose its own probes or allowlist. 7c-3 reads
     them from the tree it is given; the base-revision read is a later item.
+
