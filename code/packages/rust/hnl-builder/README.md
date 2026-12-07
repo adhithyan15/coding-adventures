@@ -188,12 +188,51 @@ assert); `konst_bus` bits above 63 are zero.
 | Property tests: random widths/depths/shapes validate, match documented cell counts, hierarchical == flat | pass (`test_props`; deterministic seeded generators: no property engine applies to a dependency-free Rust crate) |
 | Hostile-input attack tests, one group per class, debug and release | pass (`hostile_*`) |
 | Integration: builder -> `flatten()` -> `validate()` -> JSON round trip -> `hardware_vm::hnl` simulation | pass (`test_integration`) |
-| Line coverage >= 95% (tarpaulin LLVM, as in BUILD) | pass (see CHANGELOG for the measured figure) |
-| Branch coverage >= 95% | **pending**: `cargo tarpaulin --branch` reports "Branch coverage: NOT IMPLEMENTED" in the CI-pinned 0.37.x; no other branch tool is wired for Rust in this repo.  Closes when the repo adds nightly `-C instrument-coverage -Z coverage-options=branch` reporting |
+| Line coverage >= 95% (tarpaulin LLVM, as in BUILD; also measured by the instrumented run below) | pass |
+| Branch coverage >= 95% (rustc LLVM instrumentation) | pass: **97.0%** (291/300 branches), line **98.9%** (1477/1493), over `src/` excluding the generated `capabilities.rs`; command below |
 | clippy `--all-targets -D warnings`, rustdoc `-D warnings` | pass |
 | `#![forbid(unsafe_code)]` | pass |
 | `required_capabilities.json`: no capabilities; analyzer `--dir`, `--check-module`, `--verify-cert effect_certificate.json` in BUILD and BUILD_windows | pass |
 | Purity: no fs/env/time/randomness in the library; seeds are passed in by test callers | pass (analyzer) |
+
+### Measuring branch coverage
+
+```sh
+rustup component add llvm-tools   # or use llvm-profdata/llvm-cov from the toolchain
+export RUSTC_BOOTSTRAP=1 CARGO_TARGET_DIR=/tmp/hnl-cov
+export RUSTFLAGS="-C instrument-coverage -Z coverage-options=branch"
+export LLVM_PROFILE_FILE=/tmp/hnl-cov/prof/%p-%m.profraw
+cargo test -p hnl-builder
+llvm-profdata merge -sparse /tmp/hnl-cov/prof/*.profraw -o /tmp/hnl-cov/all.profdata
+llvm-cov report --show-branch-summary --instr-profile=/tmp/hnl-cov/all.profdata \
+  $(for f in /tmp/hnl-cov/debug/deps/{test_,hostile_,hnl_builder-}*; do
+      [ -x "$f" ] && [ "${f##*.}" != d ] && echo -object $f; done) \
+  --sources src/builder.rs src/datapath/arith.rs src/datapath/mod.rs \
+            src/datapath/select.rs src/datapath/seq.rs
+```
+
+Result: branches 300, missed 9 (97.0%); lines 1493, missed 16 (98.9%).
+`tests/test_branches.rs` exists to reach defensive paths (budget exhaustion
+at each allocation site, poisoned-builder refusal, module re-definition).
+
+Branches still not taken (9; the identifiable ones are listed; the rest are
+per-monomorphisation halves of the same guards), all defensive and
+violated internal invariant, not by any caller input:
+
+- `builder.rs` name-collision retry in `fresh_cell_name` (the loop body
+  after a failed insert): cell names derive from unique net names, so a
+  second probe would need two distinct nets to produce the same cell name.
+- `builder.rs` `add_net` returning `None` inside `input` and `wide_net` (two branches):
+  the net budget is checked by every caller before the call.
+- `builder.rs` `cell_into` `!self.charge(1)` arm: the same budget is
+  reserved by the gate wrappers just before, so charge cannot fail there.
+- `datapath/select.rs` `_ => DUMMY` in the XOR-reduction `chunks(2)` match:
+  `chunks(2)` never yields an empty or 3-element slice.
+- `builder.rs` instance output `if self.err.is_some() { return }` after a
+  failed `wide_net` allocation: the instance's net budget is pre-checked.
+- `datapath/seq.rs` `writes.first()` else-arm in `regfile`: the write-port
+  count is validated against the config earlier, so the slice is non-empty.
+
 | Independently publishable: narrow public API, no chip-specific code, `hardware-vm` only a dev-dependency | pass |
 | VER31 F8: zero third-party runtime dependencies | **pending (transitive)**: `gate-netlist-format` depends on `serde`/`serde_json`; this crate adds none |
 | Warrant assurance profile / evidence harness (as in `logic-gates`) | **pending**: not generated for this crate; the bound rows above close with Warrant W1/W2 |

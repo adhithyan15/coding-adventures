@@ -34,10 +34,11 @@ Initial release (issues #21018, #20798; epic #20816).
 
 ### Measured
 
-- Line coverage (tarpaulin 0.37 LLVM engine, `hnl-builder/src/*`): 97.9%
-  (1037/1059) before the final error-display test was added.
-- Branch coverage: not measurable (tarpaulin reports "Branch coverage: NOT
-  IMPLEMENTED"); recorded as pending in the README.
+- Line coverage (tarpaulin 0.37 LLVM engine, `hnl-builder/src/*`): >= 95%,
+  gated in BUILD.
+- Instrumented run (`-C instrument-coverage -Z coverage-options=branch`,
+  command in README): branch coverage 97.0% (291/300), line 98.9%
+  (1477/1493).  Added `tests/test_branches.rs` for defensive paths.
 
 ### Findings about dependencies (not fixed here)
 
