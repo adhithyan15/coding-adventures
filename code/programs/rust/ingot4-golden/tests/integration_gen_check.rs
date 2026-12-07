@@ -147,13 +147,13 @@ fn the_pf46_10_3_hex_images_match_the_generated_corpus() {
     let at = differing[0];
     let actual = u8::from_str_radix(g5e.get(2 * at..2 * at + 2).unwrap(), 16).unwrap();
     assert_eq!(actual, claimed_value, "G5e's new byte vs PF46's `D4`");
-    // OBSERVED: PF46 says "byte 8", but the changed byte is the 4th (the `LDM 4` that
-    // loads `a`; byte 8 is the comparison literal, still `D3`).  Accept the spec's
-    // current wording or its correction; any other number is a new disagreement.
+    // The changed byte is the 4th (the `LDM 4` that loads `a`); byte 8, the
+    // comparison literal, stays `D3`.  PF46 must say exactly that.
     assert_eq!(at + 1, 4, "the changed byte is the 4th (1-based)");
-    assert!(
-        claimed_byte == 8 || claimed_byte == at + 1,
-        "PF46 now says byte {claimed_byte}: reconcile with the fixture (byte {})",
+    assert_eq!(
+        claimed_byte,
+        at + 1,
+        "PF46 says byte {claimed_byte}; the fixtures differ at byte {}",
         at + 1
     );
 }

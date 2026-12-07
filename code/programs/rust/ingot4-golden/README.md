@@ -63,9 +63,9 @@ programs-wide workspace); `cpu-lockstep` is a member of the packages workspace.
 * A caught panic still prints its message to stderr through the default panic hook.  That is
   harmless noise: nothing is leaked beyond the hostile input's own text, no state survives the
   unwind, and the exit status and the printed `error:` line are what callers should read.
-* PF46 section 10.3 says G5e differs from G5 "only at byte 8 (`D4`)"; the fixtures differ at the
-  4th byte (the `LDM` that loads `a`; byte 8 is the comparison literal `D3`).  The hex test pins
-  the fixture fact and accepts the spec's wording or its correction.
+* PF46 section 10.3 once said G5e differs from G5 at byte 8; the fixtures differ at the 4th byte
+  (the `LDM` that loads `a`).  The spec is corrected, and the hex test now requires PF46 to name
+  exactly the byte the fixtures differ at.
 
 ## Quality gates
 
