@@ -1,0 +1,66 @@
+-- BVM-VER-03a: exact source binding for the public capability classifier.
+-- The complete CallU8 and CallU16 operand domains are tables; the other 17
+-- Op constructors are named, bounded examples. This does not cover all Op.
+warrant board_vm_ir v1
+  variant Op = Halt | Nop | PushFalse | PushTrue | PushU8(id: U8) | PushU16(id: U16) | PushU32(id: U32) | PushI16(id: I16) | PushBytes(offset: U16, len: U8) | Dup | Drop | Swap | Over | JumpS8(id: I8) | JumpIfFalseS8(id: I8) | JumpIfTrueS8(id: I8) | CallU8(id: U8) | CallU16(id: U16) | ReturnTop
+  op called_capability(op: Op) -> Option<U16>
+  labels called_capability:
+    op public
+
+  claim u8_widen_roundtrip:
+    forall id: U8. wrap<U8>(widen<U16>(id)) == id
+
+  example none_halt:
+    called_capability(Halt) == None
+  example none_nop:
+    called_capability(Nop) == None
+  example none_push_false:
+    called_capability(PushFalse) == None
+  example none_push_true:
+    called_capability(PushTrue) == None
+  example none_push_u8:
+    called_capability(PushU8(255u8)) == None
+  example none_push_u16:
+    called_capability(PushU16(65535u16)) == None
+  example none_push_u32:
+    called_capability(PushU32(4294967295u32)) == None
+  example none_push_i16:
+    called_capability(PushI16(-123i16)) == None
+  example none_push_bytes:
+    called_capability(PushBytes(65535u16, 255u8)) == None
+  example none_dup:
+    called_capability(Dup) == None
+  example none_drop:
+    called_capability(Drop) == None
+  example none_swap:
+    called_capability(Swap) == None
+  example none_over:
+    called_capability(Over) == None
+  example none_jump_s8:
+    called_capability(JumpS8(-12i8)) == None
+  example none_jump_if_false:
+    called_capability(JumpIfFalseS8(127i8)) == None
+  example none_jump_if_true:
+    called_capability(JumpIfTrueS8(-1i8)) == None
+  example none_return_top:
+    called_capability(ReturnTop) == None
+  example narrow_call:
+    called_capability(CallU8(255u8)) == Some(255u16)
+  example wide_call:
+    called_capability(CallU16(256u16)) == Some(256u16)
+
+  vectors call_u8:
+    source "board-vm-ir-v1/call-u8.tfv"
+    sha256 b"b002d7963c83a627a99bb3f2678ed4cab97f1fcd955ee98460e72557a034cf6b"
+    rows 256
+    column op: Op
+    column want: Option<U16>
+    holds called_capability(op) == want
+
+  vectors call_u16:
+    source "board-vm-ir-v1/call-u16.tfv"
+    sha256 b"19fcc3a757e2c90430f3aad5406413f5f2e6432b56f6587717d2e464f78be858"
+    rows 65536
+    column op: Op
+    column want: Option<U16>
+    holds called_capability(op) == want
