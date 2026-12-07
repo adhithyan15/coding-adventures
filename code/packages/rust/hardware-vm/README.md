@@ -101,6 +101,23 @@ let q_lane_0 = wide.read_lane("q", 0)?;
   (derived/gated clocks are rejected with `HnlError::DerivedClock`).
 * State access: `flop_names()`, `state()`, `load_state()` (and `load_state_named()`);
   an asserted async `R` (or `S`) overrides the loaded value (R beats S).
+* **State-independent asynchronous controls** (HNLF s1.4, VER18 s3.5): every
+  `R` and `S` pin must be a function of constants and non-clock primary inputs
+  only (a `NOT rst_n` cell is fine, `R = Q_other` is not).  Anything else is
+  rejected by `new` with `HnlError::Unsupported`.  With this rule the
+  effective state is `q_eff = R ? 0 : S ? 1 : Q`, `settle` is one pass, and a
+  flop held in reset never exposes `D` (at an edge) or a loaded value (in
+  `load_state`), even transiently.  This *narrows* what the first 0.2.0 draft
+  accepted: designs whose R/S read flop state used to be iterated to a fixed
+  point, which made the result depend on instance order (a transient value
+  could latch in a sticky set/reset) and let a long chain cost `flops x cells`.
+* Construction also rejects: duplicate flip-flop instance names (so
+  `load_state_named` is unambiguous), a net named like a port (it would shadow
+  the port), and any `validate()` *warning* (an undriven output would
+  silently read 0).
+* After a panic unwinds out of an update (only possible with a custom `Lane`),
+  the simulator is `HnlError::Poisoned`: every later call fails until `reset()`
+  (power-up state) or a successful `load_state()`.
 * Levelized evaluation: combinational cells are topologically sorted once.
 
 Benchmark (release build, 1,000 cells = 250 x DFF/XOR2/AND2/NOT, 10,000
@@ -116,15 +133,29 @@ tightened these to about 10x what any planned chip needs) it adds:
 
 | Constant | Value | Meaning |
 |---|---|---|
-| `hnl::MAX_SETTLE_WORK` | 50 000 000 | cell evaluations one `settle` may spend; past it `HnlError::LimitExceeded` (async R/S chains otherwise cost `flops x cells`) |
-| `hnl::MAX_ERROR_CHARS` | 512 | longest `Display` of an `HnlError`; control and bidi characters are shown as `\u{..}` |
+| `hnl::MAX_ERROR_CHARS` | 512 | longest `Display` of an `HnlError` (the cap applies to the escaped output); every character outside printable ASCII is shown as `\u{..}` |
+
+There is no settle budget any more: asynchronous controls are state
+independent, so `settle` is exactly one pass over the logic (plus one more
+only if an async flop changed), O(cells + flops).  `HnlError::LimitExceeded`
+is kept as a reserved variant nothing returns.  `HnlSimulatorG::work()` is a
+deterministic cost counter that tests use to assert operation counts instead
+of wall time.
 
 Measured at the format's maximum, in a release build. The ignored scale test
-builds a 100 000-cell NOT chain, runs it, and refuses 100 001 cells. The whole
-test takes 0.87 s with a peak RSS of 270 MB, which includes building both test
-netlists. The simulator's own tables (a lane word per net bit, a few words per
-cell) add less than the netlist itself. Earlier, at the old 1M-cell format
-limit, construction took about 8 s and peak RSS was about 1.85 GiB.
+builds a 100 000-cell NOT chain, runs it, frees both, and then refuses 100 001
+cells. The whole test takes 0.97 s with a peak RSS of 182 MB (the first
+netlist and simulator are dropped before the second netlist is built, so this
+is one netlist plus one simulator). The simulator's own tables (a lane word
+per net bit, a few words per cell) add less than the netlist itself.
+
+Per-input-change cost on the worst shape the review found (90 000 DFF_RS flops
+with R/S from random input bits, release build): a tick takes about 8 ms
+before and after the single-pass change (7 ms and 8 ms in three runs each);
+construction about 0.5 s either way (the independence pass is one linear
+sweep). The shape that used to be quadratic, an async chain, now fails at
+`new` in one linear pass instead of costing about 220 ms per settle (and
+failing with `LimitExceeded`) at 50 000 cells.
 
 ## Tests
 
@@ -134,18 +165,20 @@ cargo test --release -p hardware-vm --test hostile_cwe400_770_407_resources -- -
 HNL_FUZZ_ITERS=20000 cargo test --release -p hardware-vm --test hostile_fuzz               # long fuzz soak
 ```
 
-123 tests run by default (6 unit, 11 HIR integration, 23 HNL integration, 1
-doc-test, 82 hostile/fuzz/G3), plus 2 `#[ignore]`d: the HNL benchmark and the
-max-cell (100k) scale test.
+137 tests run by default (6 unit, 11 HIR integration, 23 HNL integration, 12
+async-control regression, 1 doc-test, 84 hostile/fuzz/G3), plus 2
+`#[ignore]`d that `BUILD` and `BUILD_windows` run in release: the HNL benchmark
+(with behavioural asserts) and the max-cell (100k) scale test.
 
 | File | Tests | Covers |
 |---|---|---|
 | `tests/test_hnl.rs` | 23 | functional behaviour of the HNL simulator |
-| `tests/hostile_cwe20_input_validation.rs` | 25 | unknown names, widths and values, derived clocks, DLATCH/TBUF/INOUT, loops, bad bit indices, async oscillation |
-| `tests/hostile_cwe400_770_407_resources.rs` | 13 (+1 ignored) | linear-time checks, settle budget, bit/cell/width limits, max-cell scale |
+| `tests/test_hnl_async_controls.rs` | 12 | review regressions: the M1 glitch circuit in all four orderings and its mirror, cross-coupled/oscillating controls, clock-derived controls, HNLF s1.5 `q_eff` table row by row (R through a cell), masked `load_state` in both lane modes, duplicate flop names, port/net clash, undriven output, poisoned state |
+| `tests/hostile_cwe20_input_validation.rs` | 25 | unknown names, widths and values, derived clocks, DLATCH/TBUF/INOUT, loops, bad bit indices, state-dependent async controls rejected, argument errors never mutate |
+| `tests/hostile_cwe400_770_407_resources.rs` | 13 (+1 ignored) | operation-count and scaling-ratio checks (no absolute time bounds), one-pass settle, bit/cell/width limits, max-cell scale |
 | `tests/hostile_cwe674_recursion.rs` | 7 | 100k-300k-deep chains on a 256 KiB stack, hierarchy depth |
 | `tests/hostile_cwe190_704_arithmetic.rs` | 8 | `u64::MAX`/`usize::MAX`/`u32::MAX` lanes, widths, values, bits |
-| `tests/hostile_injection_encoding_misc.rs` | 19 | hostile names, error escaping, no-`unsafe`, thread safety |
+| `tests/hostile_injection_encoding_misc.rs` | 21 | hostile names, error escaping, no-`unsafe`, thread safety |
 | `tests/hostile_fuzz.rs` | 6 | seeded fuzz, reference model, 64-lane differential, struct and JSON mutation |
 | `tests/test_integration.rs` | 4 | G3: JSON -> `from_json` -> `validate` -> `HnlSimulator` -> run |
 
@@ -156,8 +189,8 @@ command) or `PENDING` (with what is missing).
 
 | Gate | Status |
 |---|---|
-| G1 line coverage >= 95% on `src/hnl.rs` | pass: 98.12% (479 lines, 9 missed; see below) |
-| G1 branch coverage >= 95% on `src/hnl.rs` | pass: 100.00% (72 branches, 0 missed) as reported by `llvm-cov report` |
+| G1 line coverage >= 95% on `src/hnl.rs` | pass: 96.09% (562 lines, 22 missed; see below) |
+| G1 branch coverage >= 95% on `src/hnl.rs` | pass: 96.67% (90 branches, 3 missed) as reported by `llvm-cov report` |
 | G2 hostile-input and fuzz tests | pass: `tests/hostile_*.rs` (one group per applicable weakness class); seeded fuzz with a reference model, a 64-lane-equals-64-scalar differential and struct/JSON mutation; `HNL_FUZZ_ITERS` for long soaks |
 | G-sec `#![forbid(unsafe_code)]` | pass: no unsafe code in the crate |
 | G-sec `required_capabilities.json` (`capabilities: []`) | pass |
@@ -194,8 +227,8 @@ llvm-cov report --instr-profile=all.profdata --show-branch-summary \
 ```
 
 (`rustup component add llvm-tools` provides `llvm-profdata` and `llvm-cov`.)
-Result for `src/hnl.rs`: lines 98.12% (479, 9 missed), branches 100.00% (72, 0
-missed), regions 96.94%, functions 94.83%.
+Result for `src/hnl.rs`: lines 96.09% (562, 22 missed), branches 96.67% (90, 3
+missed), regions 96.42%, functions 95.38%.
 
 Because `HnlSimulatorG<L>` is generic and every test binary instantiates its
 own copy, `llvm-cov report` scores each generic function by its single best
@@ -208,8 +241,9 @@ Genuinely unreachable code, listed with reasons:
 * `pin()`'s "empty connection" error (`c.bits.first()` is `None`): `validate()`
   rule R5 rejects a pin connection whose bit count is not the pin width (1), so
   an empty bit list never reaches the simulator.  It stays as a defensive error
-  so that relaxing validation cannot turn into an index panic.  This accounts
-  for the 5 missed lines at `hnl.rs:417-421`.
+  so that relaxing validation cannot turn into an index panic.  The same goes
+  for the "duplicate port name" error (`validate()` rejects duplicate ports
+  first).
 * The remaining missed lines and functions are un-instantiated placeholder
   copies of the generic functions that rustc emits for the library's own test
   build (`HnlSimulatorG<_>` closures never called with a concrete lane type).
@@ -245,9 +279,9 @@ bounded-steps *proofs* are pending the Warrant track (W1/W2).  Test names are
 | 22 | Path Traversal | excluded (analyzer: no filesystem capability) | `hostile_injection_encoding_misc::cwe22_a_filename_is_not_a_document`; probe in `cwe78_89_22_94_1321_*` (`../../etc/passwd`) | analyzer: no `fs` capability |
 | 79 | Cross-Site Scripting | not applicable: no HTML output; OBSERVED that error text is not HTML-escaped | `hostile_injection_encoding_misc::cwe79_error_text_is_not_html_but_is_also_not_html_escaped` | callers embedding messages in HTML must escape them |
 | 94 | Code Injection / Eval | not applicable: nothing is evaluated; names and parameters are inert data | `hostile_injection_encoding_misc::cwe94_1321_843_json_pipeline_treats_every_field_as_data` | n/a (compiled, no eval) |
-| 116 | Improper Output Encoding | attacked: tested | `hostile_injection_encoding_misc::cwe116_display_escaping_leaves_ordinary_text_unchanged`; `cwe117_*` | `sanitize()` over every `Display` |
-| 117 | Log Injection | attacked: tested (found and fixed: `Display` used raw names in `{name}` positions and `DerivedClock`/`Unsupported`/`Invalid` text; now every message is escaped and capped) | `hostile_injection_encoding_misc::cwe117_display_of_every_variant_is_free_of_raw_control_characters`; `cwe117_exact_escaping_of_a_forged_log_line`; `cwe117_errors_raised_by_hostile_netlists_are_escaped_too`; `cwe117_overlong_messages_are_truncated_with_an_ellipsis` | `sanitize()` + `MAX_ERROR_CHARS`; accessors such as `flop_names()` still return raw names (OBSERVED) |
-| 400 | Uncontrolled Resource Consumption | attacked: tested; pending: Warrant W1/W2 bounded-heap and steps proof (found and fixed: `settle` was `passes x cells`, now `MAX_SETTLE_WORK`) | `hostile_cwe400_770_407_resources::cwe400_*`; `hostile_cwe20_input_validation::cwe20_cwe400_settle_budget_error_is_the_limit_variant_not_unstable` | `MAX_SETTLE_WORK`; Warrant W1/W2 |
+| 116 | Improper Output Encoding | attacked: tested | `hostile_injection_encoding_misc::cwe116_display_escaping_leaves_printable_ascii_unchanged`; `cwe117_*` | `sanitize()` over every `Display`: every character outside printable ASCII is escaped |
+| 117 | Log Injection | attacked: tested (found and fixed: `Display` used raw names in `{name}` positions and `DerivedClock`/`Unsupported`/`Invalid` text; now every message is escaped and capped) | `hostile_injection_encoding_misc::cwe117_display_of_every_variant_is_free_of_raw_control_characters`; `cwe117_exact_escaping_of_a_forged_log_line`; `cwe117_errors_raised_by_hostile_netlists_are_escaped_too`; `cwe117_overlong_messages_are_truncated_with_an_ellipsis`; `cwe117_every_non_printable_ascii_character_is_escaped` (U+2028/2029, U+061C, U+2060, U+00AD, U+FFF9, tag characters, DEL, C1); `cwe117_the_cap_applies_to_the_escaped_output` (2,000 controls stay within 512 displayed characters) | `sanitize()` + `MAX_ERROR_CHARS`; accessors such as `flop_names()` still return raw names (OBSERVED) |
+| 400 | Uncontrolled Resource Consumption | attacked: tested; pending: Warrant W1/W2 bounded-heap and steps proof (found and fixed: `settle` was `passes x cells`; first bounded by a work budget, now removed by rejecting state-dependent R/S, so `settle` is one pass) | `hostile_cwe400_770_407_resources::cwe400_*`; `hostile_cwe20_input_validation::cwe20_cwe400_a_long_async_chain_is_rejected_not_iterated` | state-independent R/S rule (checked in `new`); Warrant W1/W2 |
 | 409 | Decompression Bomb | not applicable: nothing is decompressed (declared-size amplification is CWE-400/770) | `hostile_injection_encoding_misc::cwe409_no_decompression_and_a_bomb_shaped_document_is_bounded` | n/a |
 | 674 | Uncontrolled Recursion | attacked: tested; pending: Warrant proof | `hostile_cwe674_recursion::*` (chains of `MAX_FLAT_CELLS` and `MAX_FLAT_CELLS - 1` gates on a 256 KiB stack; hierarchy at and past the depth limit, also on 256 KiB) | iterative Kahn levelization; the format's flatten is iterative and stops at `MAX_HIER_DEPTH`; Warrant proof pending |
 | 1333 | ReDoS | not applicable: no regular expressions | `hostile_injection_encoding_misc::cwe1333_regex_shaped_names_cost_nothing_special` | n/a |
@@ -273,16 +307,17 @@ before the simulator runs).
 
 | Location (function) | Size depends on | Bound | Test |
 |---|---|---|---|
-| `sanitize` loop | error text length | stops at `MAX_ERROR_CHARS` | `cwe770_error_values_do_not_grow_the_message_unboundedly` |
-| `new`: ports and nets loops, `sigs` map, `vals` (`vec![ZERO; total]`), `is_input_bit`, `is_clock` | declared bits and names | format caps: `MAX_FLAT_BITS` (8M bits), names <= 256 bytes; one lane word (1 or 8 bytes) per bit | `cwe770_at_the_bit_budget_the_lane_words_are_the_only_big_allocation`, `cwe770_over_the_bit_budget_*` |
+| `sanitize` loop | error text length | stops reading once the escaped output exceeds `MAX_ERROR_CHARS`, so a 5 MB name costs only a prefix | `cwe770_error_values_do_not_grow_the_message_unboundedly`, `cwe117_the_cap_applies_to_the_escaped_output` |
+| `new`: ports and nets loops, `sigs` map, `vals` (`vec![ZERO; total]`), `is_input_bit`, `is_clock` | declared bits and names | format caps: `MAX_FLAT_BITS` (1M bits), names <= 256 bytes; one lane word (1 or 8 bytes) per bit | `cwe770_at_the_bit_budget_the_lane_words_are_the_only_big_allocation`, `cwe770_over_the_bit_budget_*` |
 | `new`: `is_input_bit` fill | port widths | sum of port widths <= declared bits | same |
 | `new`: instance loop, `comb`/`flops` vectors, `pin()` lookups | cells | `MAX_FLAT_CELLS` (100k); O(1) map lookups per pin | `cwe770_cell_count_limit_is_the_formats`, `cwe400_770_the_largest_accepted_netlist_builds_and_runs` (ignored, release) |
 | `new`: per-flop clock check | flops | O(1) table lookup (was O(signals) per flop) | `cwe407_clock_check_is_linear_in_flops_times_signals_free` |
-| `new`: `flop_index` | flops | O(flops) one-time | `cwe407_load_state_named_is_linear_in_flops_plus_names` |
+| `new`: `flop_index` (also the duplicate-name check) | flops | O(flops) one-time | `cwe407_load_state_named_is_linear_in_flops_plus_names`, `l2_duplicate_flop_names_are_rejected` |
+| `new`: state-independence pass over `comb` and flop R/S pins | cells + flops | one linear sweep in levelized order | `m1_*`, `cwe400_async_chain_is_rejected_in_one_pass_not_iterated` |
 | `levelize`: `driver`, `indeg`, `fanout`, `ready`, `order` | bits, cells, edges (<= 4 per cell) | iterative Kahn, O(cells + edges); no recursion | `cwe674_longest_accepted_chain_does_not_touch_the_stack`, `cwe407_levelization_is_linear_for_wide_fanout_and_diamonds` |
-| `settle`: pass loop and inner `async_flops` loop | async feedback depth | passes <= min(`4*flops+16`, `MAX_SETTLE_WORK / pass_cost`) | `cwe400_async_chain_*`, `cwe20_async_feedback_that_never_settles_*` |
-| `eval_comb` loop | cells | one pass over `comb` per settle pass | `cwe400_settle_cost_is_a_single_pass_when_nothing_is_asynchronous` |
-| `set_input_lanes`: `Sig` clone, `updates` vector, flop loop, `range` zip | port width (<= 65 536); flops | width checked against `lanes.len()` first; `updates` <= flops | `cwe770_widest_legal_port_runs_in_both_lane_modes`, `cwe20_wrong_lane_vector_lengths_are_rejected` |
+| `settle`: one `eval_comb`, one loop over `async_flops`, at most one more `eval_comb` | cells + async flops | exactly one pass, no iteration | `cwe400_many_async_flops_settle_with_exactly_one_pass`, `cwe400_settle_cost_is_a_single_pass_when_nothing_is_asynchronous` |
+| `eval_comb` loop | cells | one pass over `comb` | same |
+| `set_input_lanes`: `Sig` clone, `updates` vector, flop loop, `range` zip | port width (<= 4 096); flops | width checked against `lanes.len()` first; `updates` <= flops | `cwe770_widest_legal_port_runs_in_both_lane_modes`, `cwe20_wrong_lane_vector_lengths_are_rejected` |
 | `set_input`: `lanes` vector | port width, only if <= 64 | `WidthTooLarge` past 64, before allocating | `cwe20_wide_ports_cannot_be_used_as_u64` |
 | `state`, `flop_names`, `load_state` loops | flops | O(flops); `load_state` length must equal flops | `cwe20_state_vectors_of_the_wrong_length_are_rejected` |
 | `load_state_named`: `staged` copy, loop over caller pairs | flops + caller list | O(flops + pairs) with the name index; the caller's own list length | `cwe407_load_state_named_is_linear_in_flops_plus_names`, `observed_load_state_named_with_repeated_names_is_last_write_wins` |
@@ -294,9 +329,12 @@ before the simulator runs).
 
 Surprising but harmless; each is pinned by a test so a change is deliberate.
 
-1. `hostile_cwe20_input_validation::observed_after_unstable_the_inputs_stay_applied_and_state_is_not_rolled_back`:
-   after `HnlError::Unstable` the input write and the partial settle are not
-   rolled back; discard the simulator after that error.
+1. `hostile_cwe20_input_validation::a_rejected_argument_never_changes_the_simulator`
+   (replaces the old "after `Unstable` the inputs stay applied"): `Unstable`
+   no longer exists, and every argument error is detected before anything is
+   written, so a failed call leaves the simulator unchanged.  The only way to
+   leave it half-updated is a panic unwinding out of a custom `Lane`; that
+   poisons the simulator (`test_hnl_async_controls::l6_*`).
 2. `hostile_cwe400_770_407_resources::observed_load_state_named_with_repeated_names_is_last_write_wins`:
    naming a flop twice is accepted; the later pair wins, and cost is linear in
    the list sent.
@@ -312,3 +350,11 @@ Surprising but harmless; each is pinned by a test so a change is deliberate.
    escaped.
 5. `hostile_injection_encoding_misc::cwe79_error_text_is_not_html_but_is_also_not_html_escaped`:
    `<script>` stays literal in messages.
+6. `Lane::lane(k)` for `k >= LANES` returns `false` (documented on the trait);
+   `read_lane` rejects such a lane with `BadLane` first.
+7. Semantic narrowing: a design whose R or S depends on a flop output or a
+   clock is rejected at construction (`Unsupported`), where the first 0.2.0
+   draft accepted and iterated it.  See `hostile_cwe20_input_validation::cwe20_async_feedback_through_flop_state_is_rejected_at_construction`.
+8. `HnlSimulatorG::work()` is a public counter (cell evaluations, async-flop
+   updates and edge-sampled flops); it exists so tests assert operation counts
+   and is not part of the simulation semantics.

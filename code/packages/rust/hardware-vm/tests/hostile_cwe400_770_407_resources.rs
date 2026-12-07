@@ -9,17 +9,20 @@
 //!   `MAX_WIDTH`, ...): tested at the limit and one past it;
 //! * an algorithm that is linear by construction (hash lookups, Kahn
 //!   levelization, a precomputed input-bit table for the clock check, a
-//!   precomputed flop-name index): tested with a design large enough that a
-//!   quadratic implementation would take minutes;
-//! * the simulator's own budget `MAX_SETTLE_WORK`: tested by a worst-case
-//!   asynchronous chain.
+//!   precomputed flop-name index, a single-pass settle): tested with
+//!   deterministic *operation counts* (`HnlSimulatorG::work`) where the cost
+//!   is an evaluation count, and with a *scaling ratio* (time for 2n over
+//!   time for n, best of several runs, must stay well under the 4x of a
+//!   quadratic) where it is construction time.  There are no absolute
+//!   wall-clock bounds.
 //!
-//! Wall-clock assertions are deliberately loose (tens of seconds in a debug
-//! build for work that takes milliseconds): they exist to catch an
-//! accidental O(n^2), not to benchmark.
+//! The asynchronous R/S fixed point that used to need a work budget is gone:
+//! controls are state independent, so `settle` is one pass (tested by exact
+//! counts), and a design with state-dependent controls is refused at
+//! construction.
 //!
-//! The 1M-cell scale tests are `#[ignore]`d (they need a release build to run
-//! in seconds); `BUILD` runs them with `cargo test --release -- --ignored`.
+//! The largest-netlist scale test is `#[ignore]`d (it needs a release build to
+//! run in about a second); `BUILD` runs it with `cargo test --release -- --ignored`.
 
 mod common;
 
@@ -27,19 +30,60 @@ use common::*;
 use gate_netlist_format::{
     Net, Netlist, NetlistError, MAX_FLAT_BITS, MAX_FLAT_CELLS, MAX_NAME_LEN, MAX_WIDTH,
 };
-use hardware_vm::hnl::{HnlError, HnlSimulator, HnlSimulator64, MAX_ERROR_CHARS, MAX_SETTLE_WORK};
+use hardware_vm::hnl::{HnlError, HnlSimulator, HnlSimulator64, MAX_ERROR_CHARS};
 use std::time::{Duration, Instant};
 
-/// Run `f`, and fail if it took longer than `limit`.
-fn within<T>(limit: Duration, what: &str, f: impl FnOnce() -> T) -> T {
-    let t = Instant::now();
-    let r = f();
-    let took = t.elapsed();
+/// Best (minimum) wall time of `runs` executions of `f`: the minimum filters
+/// out scheduler noise, which only ever adds time.
+fn best_of(runs: usize, mut f: impl FnMut()) -> Duration {
+    (0..runs)
+        .map(|_| {
+            let t = Instant::now();
+            f();
+            t.elapsed()
+        })
+        .min()
+        .unwrap()
+}
+
+/// Fail unless `f(2n)` takes less than `3.0 x` as long as `f(n)`: linear
+/// work gives about 2x, quadratic about 4x, so 3x separates them.
+fn assert_scales_linearly(what: &str, n: usize, mut f: impl FnMut(usize)) {
+    let t1 = best_of(5, || f(n));
+    let t2 = best_of(5, || f(2 * n));
+    let ratio = t2.as_secs_f64() / t1.as_secs_f64();
     assert!(
-        took < limit,
-        "{what} took {took:?} (limit {limit:?}): super-linear?"
+        ratio < 3.0,
+        "{what}: {n} -> {} took {t1:?} -> {t2:?} (x{ratio:.2}): super-linear?",
+        2 * n
     );
-    r
+}
+
+/// `n` DFF_RS flops whose R and S come from the input ports `r` and `s`
+/// (state independent: accepted), each with its own Q net.
+fn async_fan(n: usize) -> Netlist {
+    let mut nets = Vec::with_capacity(n);
+    let mut inst = Vec::with_capacity(n);
+    for i in 0..n {
+        nets.push(Net::new(format!("q{i}"), 1));
+        inst.push(g(
+            &format!("f{i}"),
+            "DFF_RS",
+            &[
+                ("D", "d", 0),
+                ("CLK", "clk", 0),
+                ("R", "r", 0),
+                ("S", "s", 0),
+                ("Q", &format!("q{i}"), 0),
+            ],
+        ));
+    }
+    netlist(module(
+        "fan",
+        vec![input("clk", 1), input("d", 1), input("r", 1), input("s", 1)],
+        nets,
+        inst,
+    ))
 }
 
 /// `n` flops, each with its own single-bit Q net, all clocked by `clk`.
@@ -69,30 +113,39 @@ fn many_flops(n: usize) -> Netlist {
 
 #[test]
 fn cwe407_clock_check_is_linear_in_flops_times_signals_free() {
-    // 40,000 flops and 40,000 nets.  The old check scanned every signal for
-    // every flop (1.6 billion comparisons); the input-bit table makes it
-    // one lookup per flop.
-    let nl = many_flops(40_000);
-    let mut sim = within(Duration::from_secs(60), "construction", || {
-        HnlSimulator::new(&nl).unwrap()
+    // many flops and as many nets.  The old check scanned every signal for
+    // every flop (quadratic); the input-bit table makes it one lookup per
+    // flop.  Construction time must double when the design doubles...
+    assert_scales_linearly("construction", 10_000, |n| {
+        let nl = many_flops(n);
+        HnlSimulator::new(&nl).unwrap();
     });
-    assert_eq!(sim.flop_count(), 40_000);
-    sim.set_input("d", 1).unwrap();
-    within(Duration::from_secs(30), "tick", || sim.tick("clk").unwrap());
-    assert!(sim.state().iter().all(|&b| b));
+    // ...and a tick costs exactly three clock-port updates, each visiting
+    // every flop once and the (empty) combinational list: 3 * flops.
+    for n in [10_000usize, 20_000] {
+        let mut sim = HnlSimulator::new(&many_flops(n)).unwrap();
+        assert_eq!(sim.flop_count(), n);
+        sim.set_input("d", 1).unwrap();
+        let w0 = sim.work();
+        sim.tick("clk").unwrap();
+        assert_eq!(sim.work() - w0, 3 * n as u64);
+        assert!(sim.state().iter().all(|&b| b));
+    }
 }
 
 #[test]
 fn cwe407_load_state_named_is_linear_in_flops_plus_names() {
-    let nl = many_flops(30_000);
-    let mut sim = HnlSimulator::new(&nl).unwrap();
-    let names: Vec<String> = (0..30_000).map(|i| format!("f{i}")).collect();
     // every flop named once, last-to-first (worst case for a linear scan)
-    let pairs: Vec<(&str, bool)> = names.iter().rev().map(|n| (n.as_str(), true)).collect();
-    within(Duration::from_secs(30), "load_state_named", || {
+    let run = |n: usize, sim: &mut HnlSimulator| {
+        let names: Vec<String> = (0..n).map(|i| format!("f{i}")).collect();
+        let pairs: Vec<(&str, bool)> = names.iter().rev().map(|n| (n.as_str(), true)).collect();
         sim.load_state_named(&pairs).unwrap();
+    };
+    assert_scales_linearly("load_state_named", 10_000, |n| {
+        let mut sim = HnlSimulator::new(&many_flops(n)).unwrap();
+        run(n, &mut sim);
+        assert!(sim.state().iter().all(|&b| b));
     });
-    assert!(sim.state().iter().all(|&b| b));
 }
 
 #[test]
@@ -117,24 +170,21 @@ fn observed_load_state_named_with_repeated_names_is_last_write_wins() {
 fn cwe407_hash_lookups_resist_collision_flooding() {
     // Names are hashed with std's per-process random SipHash keys, so an
     // attacker cannot precompute colliding names.  We cannot observe the
-    // seed, but we can check that 20,000 similar names (shared long prefix)
-    // construct and look up in comfortable time.
+    // seed, but we can check that names sharing a long prefix construct and
+    // look up in linear time.
     let prefix = "x".repeat(200);
-    let mut nets = Vec::new();
-    for i in 0..20_000 {
-        nets.push(Net::new(format!("{prefix}{i}"), 1));
-    }
-    let top = module(
-        "m",
-        vec![input("a", 1), output("y", 1)],
-        nets,
-        vec![g("u", "BUF", &[("A", "a", 0), ("Y", "y", 0)])],
-    );
-    let sim = within(Duration::from_secs(30), "build", || {
-        HnlSimulator::new(&netlist(top)).unwrap()
-    });
-    within(Duration::from_secs(10), "lookups", || {
-        for i in 0..20_000 {
+    assert_scales_linearly("build + lookups of similar names", 5_000, |n| {
+        let nets: Vec<Net> = (0..n)
+            .map(|i| Net::new(format!("{prefix}{i}"), 1))
+            .collect();
+        let top = module(
+            "m",
+            vec![input("a", 1), output("y", 1)],
+            nets,
+            vec![g("u", "BUF", &[("A", "a", 0), ("Y", "y", 0)])],
+        );
+        let sim = HnlSimulator::new(&netlist(top)).unwrap();
+        for i in 0..n {
             assert_eq!(sim.read(&format!("{prefix}{i}")).unwrap(), 0);
         }
     });
@@ -142,97 +192,113 @@ fn cwe407_hash_lookups_resist_collision_flooding() {
 
 #[test]
 fn cwe407_levelization_is_linear_for_wide_fanout_and_diamonds() {
-    // One input fanning out to 50,000 gates that all feed one OR4 tree: a
-    // dense graph shape (high out-degree, high in-degree on the join) that
-    // breaks naive "find the next ready cell" scans.
-    let n = 50_000usize;
-    let mut nets = Vec::new();
-    let mut inst = Vec::new();
-    for i in 0..n {
-        nets.push(Net::new(format!("w{i}"), 1));
-        inst.push(g(
-            &format!("b{i}"),
-            "BUF",
-            &[("A", "a", 0), ("Y", &format!("w{i}"), 0)],
-        ));
-    }
-    // OR-reduce w0..w{n-1} with a left fold of OR2 gates
-    nets.push(Net::new("acc0", 1));
-    inst.push(g(
-        "o0",
-        "OR2",
-        &[("A", "w0", 0), ("B", "w1", 0), ("Y", "acc0", 0)],
-    ));
-    for i in 2..n {
-        let src = format!("acc{}", i - 2);
-        let dst = if i == n - 1 {
-            "y".to_string()
-        } else {
-            format!("acc{}", i - 1)
-        };
-        if dst != "y" {
-            nets.push(Net::new(dst.clone(), 1));
+    // One input fanning out to n gates that all feed one OR2 fold: a dense
+    // graph shape (high out-degree, high in-degree on the join) that breaks
+    // naive "find the next ready cell" scans.
+    let build = |n: usize| {
+        let mut nets = Vec::new();
+        let mut inst = Vec::new();
+        for i in 0..n {
+            nets.push(Net::new(format!("w{i}"), 1));
+            inst.push(g(
+                &format!("b{i}"),
+                "BUF",
+                &[("A", "a", 0), ("Y", &format!("w{i}"), 0)],
+            ));
         }
+        // OR-reduce w0..w{n-1} with a left fold of OR2 gates
+        nets.push(Net::new("acc0", 1));
         inst.push(g(
-            &format!("o{}", i - 1),
+            "o0",
             "OR2",
-            &[("A", &src, 0), ("B", &format!("w{i}"), 0), ("Y", &dst, 0)],
+            &[("A", "w0", 0), ("B", "w1", 0), ("Y", "acc0", 0)],
         ));
-    }
-    let top = netlist(module(
-        "fan",
-        vec![input("a", 1), output("y", 1)],
-        nets,
-        inst,
-    ));
-    let mut sim = within(Duration::from_secs(60), "build", || {
-        HnlSimulator::new(&top).unwrap()
+        for i in 2..n {
+            let src = format!("acc{}", i - 2);
+            let dst = if i == n - 1 {
+                "y".to_string()
+            } else {
+                format!("acc{}", i - 1)
+            };
+            if dst != "y" {
+                nets.push(Net::new(dst.clone(), 1));
+            }
+            inst.push(g(
+                &format!("o{}", i - 1),
+                "OR2",
+                &[("A", &src, 0), ("B", &format!("w{i}"), 0), ("Y", &dst, 0)],
+            ));
+        }
+        netlist(module(
+            "fan",
+            vec![input("a", 1), output("y", 1)],
+            nets,
+            inst,
+        ))
+    };
+    assert_scales_linearly("levelization", 10_000, |n| {
+        HnlSimulator::new(&build(n)).unwrap();
     });
+    let mut sim = HnlSimulator::new(&build(20_000)).unwrap();
+    // one input change = exactly one pass over the combinational cells
+    let w0 = sim.work();
     sim.set_input("a", 1).unwrap();
+    assert_eq!(sim.work() - w0, sim.cell_count() as u64);
     assert_eq!(sim.read("y").unwrap(), 1);
     sim.set_input("a", 0).unwrap();
     assert_eq!(sim.read("y").unwrap(), 0);
 }
 
 // ---------------------------------------------------------------------------
-// CWE-400: the settle budget
+// CWE-400: settling is one pass
 // ---------------------------------------------------------------------------
 
 #[test]
-fn cwe400_async_chain_within_budget_settles() {
-    let mut sim = HnlSimulator::new(&async_chain(1_000)).unwrap();
-    within(Duration::from_secs(30), "settle", || {
-        sim.set_input("go", 1).unwrap()
+fn cwe400_async_chain_is_rejected_in_one_pass_not_iterated() {
+    // Each flop's S is the previous flop's Q: state-dependent controls.  The
+    // worst case for the old fixed-point loop (n passes of n cells) is now a
+    // construction-time error found by one linear sweep.
+    for n in [1_000usize, 8_000] {
+        match HnlSimulator::new(&async_chain(n)) {
+            Err(HnlError::Unsupported(m)) => assert!(m.contains("depends on flop state"), "{m}"),
+            other => panic!("{other:?}"),
+        }
+    }
+    assert_scales_linearly("async-chain rejection", 2_000, |n| {
+        assert!(HnlSimulator::new(&async_chain(n)).is_err());
     });
-    assert!(sim.state().iter().all(|&b| b), "every link propagated");
 }
 
 #[test]
-fn cwe400_async_chain_past_the_budget_is_limit_exceeded_not_a_stall() {
-    // 8,000 flops: needs 8,000 passes of 8,001 evaluations = 64M > 50M.
-    const _: () = assert!(8_000u64 * 8_001 > MAX_SETTLE_WORK);
-    let mut sim = HnlSimulator::new(&async_chain(8_000)).unwrap();
-    let err = within(Duration::from_secs(120), "bounded settle", || {
-        sim.set_input("go", 1).unwrap_err()
-    });
-    match &err {
-        HnlError::LimitExceeded(m) => assert!(m.contains("passes"), "{m}"),
-        other => panic!("{other:?}"),
+fn cwe400_many_async_flops_settle_with_exactly_one_pass() {
+    // n flops controlled by input ports.  Changing R re-evaluates the
+    // (empty) logic, forces n flops once, and re-evaluates: work = n
+    // regardless of n's size, never n * n.
+    for n in [1_000usize, 2_000, 4_000] {
+        let mut sim = HnlSimulator::new(&async_fan(n)).unwrap();
+        sim.set_input("d", 1).unwrap();
+        sim.tick("clk").unwrap();
+        assert!(sim.state().iter().all(|&b| b));
+        let w0 = sim.work();
+        sim.set_input("r", 1).unwrap();
+        assert_eq!(sim.work() - w0, n as u64, "one pass over {n} async flops");
+        assert!(sim.state().iter().all(|&b| !b), "reset reached every flop");
+        // held in reset: an edge with D=1 leaks nothing
+        sim.tick("clk").unwrap();
+        assert!(sim.state().iter().all(|&b| !b));
     }
-    // the message is bounded and printable
-    assert!(err.to_string().chars().count() <= MAX_ERROR_CHARS + 1);
 }
 
 #[test]
 fn cwe400_settle_cost_is_a_single_pass_when_nothing_is_asynchronous() {
-    // A big purely synchronous design: each input change costs one pass.
+    // A big purely synchronous design: each tick costs 3 * flops, always.
     let nl = many_flops(20_000);
     let mut sim = HnlSimulator::new(&nl).unwrap();
-    within(Duration::from_secs(30), "1000 ticks x 20k flops", || {
-        for _ in 0..50 {
-            sim.tick("clk").unwrap();
-        }
-    });
+    let w0 = sim.work();
+    for _ in 0..50 {
+        sim.tick("clk").unwrap();
+    }
+    assert_eq!(sim.work() - w0, 50 * 3 * 20_000);
 }
 
 // ---------------------------------------------------------------------------
@@ -241,8 +307,8 @@ fn cwe400_settle_cost_is_a_single_pass_when_nothing_is_asynchronous() {
 
 #[test]
 fn cwe770_over_the_bit_budget_is_rejected_before_the_simulator_allocates() {
-    // 123 nets x 65,536 bits > MAX_FLAT_BITS: flatten refuses, and the
-    // simulator never reaches its own allocations.
+    // 246 nets x 4,096 bits = 1,007,616 > MAX_FLAT_BITS (1,000,000): flatten
+    // refuses, and the simulator never reaches its own allocations.
     let mut m = Vec::new();
     for i in 0..(MAX_FLAT_BITS / u64::from(MAX_WIDTH) + 2) {
         m.push(Net::new(format!("n{i}"), MAX_WIDTH));
@@ -256,8 +322,8 @@ fn cwe770_over_the_bit_budget_is_rejected_before_the_simulator_allocates() {
 
 #[test]
 fn cwe770_at_the_bit_budget_the_lane_words_are_the_only_big_allocation() {
-    // 122 nets x 65,536 bits = 7,995,392 bits <= MAX_FLAT_BITS.  The 64-lane
-    // simulator holds one u64 per bit (about 64 MB); nothing is quadratic in
+    // 244 nets x 4,096 bits = 999,424 bits <= MAX_FLAT_BITS.  The 64-lane
+    // simulator holds one u64 per bit (about 8 MB); nothing is quadratic in
     // width, and a wide read is a single copy of the requested width.
     let mut nets = Vec::new();
     for i in 0..(MAX_FLAT_BITS / u64::from(MAX_WIDTH)) {
@@ -269,9 +335,7 @@ fn cwe770_at_the_bit_budget_the_lane_words_are_the_only_big_allocation() {
         nets,
         vec![g("u", "BUF", &[("A", "a", 0), ("Y", "y", 0)])],
     ));
-    let mut sim = within(Duration::from_secs(120), "build", || {
-        HnlSimulator64::new(&nl).unwrap()
-    });
+    let mut sim = HnlSimulator64::new(&nl).unwrap();
     sim.set_input("a", 1).unwrap();
     assert_eq!(sim.read_lane("y", 63).unwrap(), 1);
     assert_eq!(sim.read_lanes("n0").unwrap().len(), MAX_WIDTH as usize);
@@ -295,9 +359,7 @@ fn cwe770_widest_legal_port_runs_in_both_lane_modes() {
             .collect(),
     );
     let nl = netlist(top);
-    let mut s1 = within(Duration::from_secs(120), "build", || {
-        HnlSimulator::new(&nl).unwrap()
-    });
+    let mut s1 = HnlSimulator::new(&nl).unwrap();
     let ones = vec![true; w];
     s1.set_input_lanes("a", &ones).unwrap();
     assert_eq!(s1.read_lanes("y").unwrap(), ones);
@@ -323,18 +385,18 @@ fn cwe770_error_values_do_not_grow_the_message_unboundedly() {
     let e = sim.read(&huge).unwrap_err();
     let text = e.to_string();
     assert!(
-        text.chars().count() <= MAX_ERROR_CHARS + 1,
+        text.chars().count() <= MAX_ERROR_CHARS,
         "len {}",
         text.chars().count()
     );
-    assert!(text.ends_with('\u{2026}'));
+    assert!(text.ends_with("..."));
     // ...and netlist-side names are limited by the format to MAX_NAME_LEN.
     const _: () = assert!(MAX_NAME_LEN <= MAX_ERROR_CHARS);
 }
 
 #[test]
 fn cwe770_cell_count_limit_is_the_formats() {
-    // MAX_FLAT_CELLS + 1 buffers.  Checked with a *small* module that
+    // MAX_FLAT_CELLS + 1 or more buffers.  Checked with a *small* module that
     // instantiates itself-free sub-modules to stay cheap in a debug build:
     // 1,001 instances of a module holding 1,000 buffers = 1,001,000 cells.
     let mut leaf = module(
@@ -401,19 +463,21 @@ fn cwe770_cell_count_limit_is_the_formats() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "needs --release: a 1M-cell design takes ~10 s optimised, minutes in debug"]
+#[ignore = "needs --release: a 100k-cell design takes about a second optimised, much longer in debug"]
 fn cwe400_770_the_largest_accepted_netlist_builds_and_runs() {
-    // MAX_FLAT_CELLS cells in one combinational chain: the worst case for
-    // levelization depth, heap and per-input-change work.  Measured with a
-    // 999,990-cell chain on the reference machine: peak RSS ~1.85 GiB, which
-    // is the same as flatten() alone needs, so the simulator's own tables
-    // add less than the netlist's.  Construction about 8 s (flatten and
-    // validate are ~6 s of that); a settle is ~7 ms.
+    // MAX_FLAT_CELLS (100,000) cells in one combinational chain: the worst
+    // case for levelization depth, heap and per-input-change work.  The
+    // numbers measured for this test are in the README ("Measured at the
+    // format's maximum").
     let nl = not_chain(MAX_FLAT_CELLS as usize);
     let mut sim = HnlSimulator::new(&nl).unwrap();
     assert_eq!(sim.cell_count(), MAX_FLAT_CELLS as usize);
     sim.set_input("a", 1).unwrap();
-    assert_eq!(sim.read("y").unwrap(), 1, "1,000,000 inversions of 1 is 1");
+    assert_eq!(sim.read("y").unwrap(), 1, "100,000 inversions of 1 is 1");
+    // Free the first design before building the second, so the peak memory
+    // of this test is one netlist plus one simulator, not two of each.
+    drop(sim);
+    drop(nl);
     // one more cell is refused by the format, before the simulator allocates
     let over = not_chain(MAX_FLAT_CELLS as usize + 1);
     assert!(matches!(

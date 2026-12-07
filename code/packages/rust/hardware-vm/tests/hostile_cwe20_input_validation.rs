@@ -637,34 +637,47 @@ fn async_oscillator() -> Netlist {
 }
 
 #[test]
-fn cwe20_async_feedback_that_never_settles_is_unstable_not_a_hang() {
-    // Either construction fails with Unstable, or it succeeds and the first
-    // input change does: in both cases a bounded number of passes ran.
+fn cwe20_async_feedback_through_flop_state_is_rejected_at_construction() {
+    // R/S that depend on a flop output are the source of order-dependent,
+    // glitch-latching behaviour (and, before, of oscillation); the
+    // state-independent-controls rule rejects them up front.
     match build(&async_oscillator()) {
-        Err(HnlError::Unstable) => {}
-        Ok(mut sim) => {
-            let r = sim.set_input("clk", 1);
-            assert!(matches!(r, Err(HnlError::Unstable)), "{r:?}");
+        Err(HnlError::Unsupported(m)) => {
+            assert!(m.contains("depends on flop state"), "{m}");
+            assert!(m.contains("HNLF"), "{m}");
         }
         other => panic!("{other:?}"),
     }
 }
 
 #[test]
-fn observed_after_unstable_the_inputs_stay_applied_and_state_is_not_rolled_back() {
-    // OBSERVED: a failed `set_input` (Unstable) has already written the
-    // input and whatever the passes did; there is no rollback.  Harmless
-    // (the caller got an Err and the simulator is still memory-safe and
-    // usable), but a caller must discard the simulator after Unstable.
-    if let Ok(mut sim) = build(&async_oscillator()) {
-        assert!(sim.set_input("clk", 1).is_err());
-        assert_eq!(
-            sim.read("clk").unwrap(),
-            1,
-            "input write was not rolled back"
-        );
-        assert!(sim.read("qa").is_ok());
+fn a_rejected_argument_never_changes_the_simulator() {
+    // Every argument error is detected before anything is written, so a
+    // failed call leaves inputs, nets and flops exactly as they were (this
+    // replaces the old "after Unstable the input stays applied" observation:
+    // there is no half-applied failure left to observe).
+    let mut sim = build(&counter()).unwrap();
+    for _ in 0..5 {
+        sim.tick("clk").unwrap();
     }
+    let before = (
+        sim.state(),
+        sim.read("q").unwrap(),
+        sim.read("rst").unwrap(),
+    );
+    assert!(sim.set_input("rst", 2).is_err()); // overflow
+    assert!(sim.set_input("q", 0).is_err()); // output port
+    assert!(sim.set_input("nope", 0).is_err()); // unknown
+    assert!(sim.set_input_lanes("rst", &[]).is_err()); // wrong lane count
+    assert!(sim.tick("q").is_err()); // not a clock
+    assert!(sim.load_state(&[true]).is_err()); // wrong length
+    assert!(sim.load_state_named(&[("zz", true)]).is_err()); // unknown flop
+    let after = (
+        sim.state(),
+        sim.read("q").unwrap(),
+        sim.read("rst").unwrap(),
+    );
+    assert_eq!(before, after);
 }
 
 // ---------------------------------------------------------------------------
@@ -706,11 +719,12 @@ fn cwe20_an_edge_on_one_clock_port_never_clocks_flops_on_another() {
 }
 
 #[test]
-fn cwe20_cwe400_settle_budget_error_is_the_limit_variant_not_unstable() {
-    // 7,100 flops: 7,100 passes x 7,101 evaluations = 50.4M > MAX_SETTLE_WORK.
-    let mut sim = build(&async_chain(7_100)).unwrap();
-    match sim.set_input("go", 1) {
-        Err(HnlError::LimitExceeded(m)) => assert!(m.contains("passes"), "{m}"),
+fn cwe20_cwe400_a_long_async_chain_is_rejected_not_iterated() {
+    // 7,100 flops each set by the previous flop's Q: state-dependent
+    // controls, rejected in one linear pass at construction (it used to cost
+    // 7,100 settle passes).
+    match build(&async_chain(7_100)) {
+        Err(HnlError::Unsupported(m)) => assert!(m.contains("flip-flop"), "{m}"),
         other => panic!("{other:?}"),
     }
 }

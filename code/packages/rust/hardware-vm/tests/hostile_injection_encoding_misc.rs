@@ -11,7 +11,7 @@
 mod common;
 
 use common::*;
-use gate_netlist_format::{Direction, Net, NetSlice, Netlist, Port};
+use gate_netlist_format::{Direction, Net, Netlist, Port};
 use hardware_vm::hnl::{HnlError, HnlSimulator, HnlSimulator64, MAX_ERROR_CHARS};
 
 /// Names an attacker would choose.  None may change behaviour: a name is a
@@ -199,7 +199,7 @@ fn errors_with_payload(p: &str) -> Vec<HnlError> {
         HnlError::BadLane(p.to_string()),
         HnlError::LimitExceeded(p.to_string()),
         HnlError::CombinationalLoop,
-        HnlError::Unstable,
+        HnlError::Poisoned,
     ]
 }
 
@@ -287,7 +287,7 @@ fn cwe117_overlong_messages_are_truncated_with_an_ellipsis() {
     for e in errors_with_payload(&long) {
         let text = e.to_string();
         assert!(
-            text.chars().count() <= MAX_ERROR_CHARS + 1,
+            text.chars().count() <= MAX_ERROR_CHARS,
             "{}",
             text.chars().count()
         );
@@ -295,10 +295,69 @@ fn cwe117_overlong_messages_are_truncated_with_an_ellipsis() {
 }
 
 #[test]
-fn cwe116_display_escaping_leaves_ordinary_text_unchanged() {
-    // no double-escaping, no loss of legitimate non-ASCII text
-    let e = HnlError::UnknownPort("caf\u{e9} \u{4e2d}\u{6587}".to_string());
-    assert_eq!(e.to_string(), "unknown port \"caf\u{e9} \u{4e2d}\u{6587}\"");
+fn cwe117_every_non_printable_ascii_character_is_escaped() {
+    // The reviewer's list (U+2028/2029, U+061C, U+2060, U+00AD, U+FFF9, tag
+    // characters U+E0000..U+E007F) plus controls, DEL and C1.
+    let evil = "a\u{2028}FAKE\u{2029}b\u{061C}c\u{2060}d\u{E0041}\u{E0042}\u{E007F}e\u{00AD}f\u{FFF9}g\u{85}h\u{7f}i\u{1b}j";
+    let text = HnlError::DerivedClock {
+        instance: evil.to_string(),
+    }
+    .to_string();
+    assert!(
+        text.chars().all(|c| (' '..='~').contains(&c)),
+        "non-printable-ASCII survived: {text:?}"
+    );
+    for esc in [
+        "\\u{2028}",
+        "\\u{2029}",
+        "\\u{61c}",
+        "\\u{2060}",
+        "\\u{e0041}",
+        "\\u{e007f}",
+        "\\u{ad}",
+        "\\u{fff9}",
+        "\\u{85}",
+        "\\u{7f}",
+        "\\u{1b}",
+    ] {
+        assert!(text.contains(esc), "{esc} missing from {text}");
+    }
+}
+
+#[test]
+fn cwe117_the_cap_applies_to_the_escaped_output() {
+    // 2,000 control characters escape to 5 characters each (10,000): the
+    // *displayed* message must still be within the cap.
+    for payload in [
+        "\u{1}".repeat(2000),
+        "\u{E0041}".repeat(2000),
+        "\n".repeat(600),
+    ] {
+        for e in [
+            HnlError::Unsupported(payload.clone()),
+            HnlError::UnknownPort(payload.clone()),
+            HnlError::BadLane(payload.clone()),
+        ] {
+            let text = e.to_string();
+            assert!(
+                text.chars().count() <= MAX_ERROR_CHARS,
+                "{} chars",
+                text.chars().count()
+            );
+            assert!(text.ends_with("..."));
+            assert!(text.chars().all(|c| (' '..='~').contains(&c)));
+        }
+    }
+}
+
+#[test]
+fn cwe116_display_escaping_leaves_printable_ascii_unchanged() {
+    // no double-escaping of printable ASCII; non-ASCII is escaped (the
+    // message is an ASCII-only log line by construction)
+    let e = HnlError::UnknownPort("caf\u{e9}".to_string());
+    assert_eq!(e.to_string(), "unknown port \"caf\\u{e9}\"");
+    let e = HnlError::UnknownPort("plain_name[3]".to_string());
+    assert_eq!(e.to_string(), "unknown port \"plain_name[3]\"");
     // quotes and backslashes are escaped by `{:?}` so a name cannot close the quoting
     let e = HnlError::UnknownPort("a\"b\\c".to_string());
     assert_eq!(e.to_string(), "unknown port \"a\\\"b\\\\c\"");
@@ -466,9 +525,15 @@ fn cwe476_415_416_787_125_the_crate_contains_no_unsafe_code() {
 fn cwe125_787_every_public_index_taking_entry_point_rejects_out_of_range_input() {
     let mut s1 = HnlSimulator::new(&counter()).unwrap();
     let mut s64 = HnlSimulator64::new(&counter()).unwrap();
-    for idx in [0usize, 63, 64, usize::MAX] {
-        let _ = s1.read_lane("q", idx);
-        let _ = s64.read_lane("q", idx);
+    // lane 0 exists in both; lane 1..63 only in the 64-lane simulator
+    assert_eq!(s1.read_lane("q", 0).unwrap(), 0);
+    assert_eq!(s64.read_lane("q", 0).unwrap(), 0);
+    assert_eq!(s64.read_lane("q", 63).unwrap(), 0);
+    assert!(matches!(s1.read_lane("q", 1), Err(HnlError::BadLane(_))));
+    assert!(matches!(s1.read_lane("q", 63), Err(HnlError::BadLane(_))));
+    for idx in [64usize, usize::MAX] {
+        assert!(matches!(s1.read_lane("q", idx), Err(HnlError::BadLane(_))));
+        assert!(matches!(s64.read_lane("q", idx), Err(HnlError::BadLane(_))));
     }
     assert!(s1.set_input_lanes("q", &[]).is_err());
     assert!(s64.load_state(&[]).is_err());
@@ -481,5 +546,4 @@ fn cwe125_787_every_public_index_taking_entry_point_rejects_out_of_range_input()
         vec![g("u", "BUF", &[("A", "a", 0)])],
     ));
     assert!(HnlSimulator::new(&missing).is_err());
-    let _ = NetSlice::single("a", 0);
 }

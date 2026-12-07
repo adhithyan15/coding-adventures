@@ -2,6 +2,48 @@
 
 ## [0.2.0] — 2026-12-07
 
+### Changed (security review round 2: semantic narrowing)
+
+- **State-independent asynchronous controls.** `new` now rejects with
+  `HnlError::Unsupported` any flip-flop whose `R` or `S` pin is not a function
+  of constants and non-clock primary inputs only (HNLF s1.4, VER18 s3.5).
+  *Why:* a flop held in reset leaked `D` into `Q` at a clock edge (and a
+  loaded value in `load_state`); another flop's sticky set/reset then latched
+  the transient, so the outcome depended on instance order or on an inserted
+  `BUF` (`DFF_R` A with `R=rst`, `DFF_S` B with `S=Q_A`: `rst=1; tick` gave
+  `qb=1` in 3 of 4 orderings, expected `(0,0)`).  With state-independent
+  controls the effective state is `q_eff = R ? 0 : S ? 1 : Q`, a pure
+  function, so no iteration is needed.  This is a deliberate narrowing: the
+  earlier draft accepted such designs.
+- `settle` is a single pass (evaluate, mask every async flop, re-evaluate).
+  The clock-edge update applies `nq = R ? 0 : S ? 1 : sampled D` using the
+  pre-edge `R`/`S`; `load_state` stores the masked value.
+- Removed `HnlError::Unstable` and the `MAX_SETTLE_WORK` budget (both
+  unreachable now).  `HnlError::LimitExceeded` is kept as a *reserved* variant
+  that nothing returns, so callers matching on it still compile.
+- `new` also rejects duplicate flip-flop instance names (L2), a net named like
+  a port (L3), and every `validate()` warning, such as an undriven output
+  (I2); previously these were silently accepted.
+- Error text: every character outside printable ASCII is escaped (adds
+  U+2028/2029, U+061C, U+2060, U+00AD, U+FFF9, tag characters), and the cap is
+  applied to the escaped output (L5); `MAX_ERROR_CHARS` now bounds the
+  displayed length exactly (the truncation marker is `...`).
+- Documented `Lane::lane(k >= LANES) == false` on the trait (I1).
+- Tests: the `cwe407_*` wall-clock bounds (30-60 s) are replaced by operation
+  counts and a 2n/n scaling ratio; the vacuous post-`Unstable` test and the
+  read-and-discard lane test were rewritten; the benchmark now has behavioural
+  asserts and `BUILD`/`BUILD_windows` run it in release.  Stale 1M-cell /
+  8M-bit / 65 536 figures in comments and the README were corrected, and the
+  scale-test memory figure was re-measured (182 MB, 0.97 s).
+
+### Added (round 2)
+
+- `HnlSimulatorG::reset()` (power-up state; clears poisoning), the sticky
+  `HnlError::Poisoned` state (L6), and `HnlSimulatorG::work()`.
+- `tests/test_hnl_async_controls.rs`: the reviewer's glitch, cross-coupled
+  and shadowing reproducers, the HNLF s1.5 `q_eff` table row by row, and the
+  poisoning behaviour with a panicking `Lane`.
+
 ### Changed
 
 - Aligned with the tightened `gate-netlist-format` limits (`MAX_FLAT_CELLS`
@@ -10,8 +52,9 @@
   rather than hard-coded sizes. The async-chain helper uses one 1-bit net per
   link, because a single bus can no longer be wider than 4 096. Hierarchy
   tests now run on a 256 KiB stack, since the format's flatten is iterative.
-  The measured worst case is 0.87 s and 270 MB at 100k cells, down from about
-  8 s and 1.85 GiB at 1M.
+  The measured worst case is about 1 s and 182 MB at 100k cells (re-measured
+  in round 2 after freeing the first design before building the second), down
+  from about 8 s and 1.85 GiB at 1M.
 - `Direction` is `Copy` in the format, so a redundant `.clone()` was removed.
 
 ### Added
@@ -37,7 +80,7 @@
   registry v2 (CWE-20, 400/770/407, 674, 190/704, injection and encoding,
   362/367, memory safety), plus a seeded fuzz test with an independent
   reference model, a 64-lane-equals-64-scalar differential, and struct and JSON
-  mutation (`HNL_FUZZ_ITERS` for long soaks).  1M-cell scale test (ignored in
+  mutation (`HNL_FUZZ_ITERS` for long soaks).  Max-cell (100k) scale test (ignored in
   debug, run in release by `BUILD`).
 - **G3:** `tests/test_integration.rs`: JSON -> `from_json` -> `validate` ->
   `HnlSimulator` on a hierarchical 4-bit counter, checked cycle by cycle against
