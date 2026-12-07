@@ -186,3 +186,52 @@ func TestAdapterPreservesRawRenameFailureAndScopesNames(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestAdapterRefusesNilAndClosedRootsWithoutNamespaceEffects(t *testing.T) {
+	if adapter, err := Open(nil); adapter != nil || err != ErrNilRoot {
+		t.Fatalf("Open(nil)=(%v,%v)", adapter, err)
+	}
+
+	path := t.TempDir()
+	closedRoot := rootFor(t, path)
+	if err := closedRoot.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if adapter, err := Open(closedRoot); adapter != nil || err == nil {
+		t.Fatalf("Open(closed root)=(%v,%v), want refusal", adapter, err)
+	}
+
+	root := rootFor(t, path)
+	adapter, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := adapter.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := adapter.Lstat(storageleveldbbootstrapplan.CurrentName); !errors.Is(err, fs.ErrClosed) {
+		t.Fatalf("closed Lstat=%v", err)
+	}
+	if file, err := adapter.CreateExclusive(storageleveldbbootstrappublish.CurrentTempName, 0600); file != nil || !errors.Is(err, fs.ErrClosed) {
+		t.Fatalf("closed CreateExclusive=(%v,%v)", file, err)
+	}
+	if err := adapter.PublishNoReplace(storageleveldbbootstrappublish.CurrentTempName, storageleveldbbootstrapplan.CurrentName); !errors.Is(err, fs.ErrClosed) {
+		t.Fatalf("closed PublishNoReplace=%v", err)
+	}
+	if err := adapter.Sync(); !errors.Is(err, fs.ErrClosed) {
+		t.Fatalf("closed Sync=%v", err)
+	}
+	if err := adapter.Close(); err != nil {
+		t.Fatalf("repeated Close=%v", err)
+	}
+	entries, err := os.ReadDir(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("closed operations created namespace entries: %+v", entries)
+	}
+	if err := root.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
