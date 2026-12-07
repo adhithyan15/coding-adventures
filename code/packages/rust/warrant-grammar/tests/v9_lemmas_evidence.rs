@@ -96,7 +96,7 @@ fn suite_registers_lemmas_only_and_keeps_false_result_visible() {
         .join(format!("v9-lemmas-{}.json", std::process::id()));
     let _ = std::fs::remove_file(&path);
     std::env::set_var("WARRANT_EVIDENCE_OUT", &path);
-    harness::write_manifest_for(&outcomes);
+    harness::write_manifest_for(&outcomes).expect("write evidence manifest");
     std::env::remove_var("WARRANT_EVIDENCE_OUT");
     let manifest = std::fs::read_to_string(&path).expect("generated manifest is written");
     let _ = std::fs::remove_file(&path);
