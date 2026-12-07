@@ -17,10 +17,12 @@ import (
 )
 
 type countedReader struct {
-	data  []byte
-	err   error
-	calls int
-	trace []readCall
+	data       []byte
+	err        error
+	failOffset int64
+	failError  error
+	calls      int
+	trace      []readCall
 }
 
 type readCall struct {
@@ -31,6 +33,9 @@ type readCall struct {
 func (reader *countedReader) ReadAt(destination []byte, offset int64) (int, error) {
 	reader.calls++
 	reader.trace = append(reader.trace, readCall{offset: offset, size: len(destination)})
+	if reader.failError != nil && offset == reader.failOffset {
+		return 0, reader.failError
+	}
 	if reader.err != nil {
 		return 0, reader.err
 	}
@@ -131,10 +136,11 @@ func TestCorruptionReportPrecedesRecordAndBecomesSticky(t *testing.T) {
 	payload := wireEdit(t, storageleveldbversionedit.Edit{LastSequence: storageleveldbversionedit.OptionalNumber{Present: true, Value: 9}})
 	bad := wireFull(t, 0, payload)
 	bad[0] ^= 0xff
-	image := make([]byte, storageleveldblogfragment.BlockBytes+storageleveldblogfragment.HeaderBytes+len(payload))
+	image := make([]byte, storageleveldblogfragment.BlockBytes*2)
 	copy(image, bad)
 	copy(image[storageleveldblogfragment.BlockBytes:], wireFull(t, 0, payload))
-	reader := &countedReader{data: image}
+	secondBlockError := errors.New("second block must remain unread")
+	reader := &countedReader{data: image, failOffset: storageleveldblogfragment.BlockBytes, failError: secondBlockError}
 	manifest, err := New(reader, int64(len(image)), 1024, 8, 1024)
 	if err != nil {
 		t.Fatal(err)
@@ -147,9 +153,42 @@ func TestCorruptionReportPrecedesRecordAndBecomesSticky(t *testing.T) {
 	if corruption.Report.Kind != storageleveldblogreplaystream.PhysicalChecksum || corruption.Report.Offset != 0 {
 		t.Fatalf("corruption report = %#v", corruption.Report)
 	}
+	if reader.calls != 1 || !reflect.DeepEqual(reader.trace, []readCall{{offset: 0, size: storageleveldblogfragment.BlockBytes}}) {
+		t.Fatalf("report refusal touched later source: calls=%d trace=%+v", reader.calls, reader.trace)
+	}
 	calls := reader.calls
 	if got, ok, repeated := manifest.Next(); repeated != err || ok || !reflect.DeepEqual(got, Record{}) || reader.calls != calls {
 		t.Fatalf("sticky corruption Next = %#v, %t, %v; calls=%d", got, ok, repeated, reader.calls)
+	}
+}
+
+func TestLogicalReportSuppressesReadableFollowingRecord(t *testing.T) {
+	first, err := storageleveldblogfragment.Encode(0, storageleveldblogfragment.First, []byte("discard"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	full, err := storageleveldblogfragment.Encode(int64(len(first)), storageleveldblogfragment.Full, wireEdit(t, storageleveldbversionedit.Edit{LastSequence: storageleveldbversionedit.OptionalNumber{Present: true, Value: 9}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	image := make([]byte, storageleveldblogfragment.BlockBytes)
+	copy(image, append(first, full...))
+	reader := &countedReader{data: image}
+	manifest, err := New(reader, int64(len(image)), 1024, 8, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok, err := manifest.Next()
+	var corruption *CorruptionError
+	if ok || !reflect.DeepEqual(got, Record{}) || !errors.Is(err, ErrLogCorruption) || !errors.As(err, &corruption) {
+		t.Fatalf("logical corruption = %#v, %t, %v", got, ok, err)
+	}
+	wantOffset := int64(len(first))
+	if corruption.Report.Kind != storageleveldblogreplaystream.LogicalDrop || corruption.Report.Offset != wantOffset || reader.calls != 1 {
+		t.Fatalf("logical report=%+v reads=%d", corruption.Report, reader.calls)
+	}
+	if repeated, found, again := manifest.Next(); again != err || found || !reflect.DeepEqual(repeated, Record{}) || reader.calls != 1 {
+		t.Fatalf("sticky logical refusal=(%+v,%t,%v), reads=%d", repeated, found, again, reader.calls)
 	}
 }
 
