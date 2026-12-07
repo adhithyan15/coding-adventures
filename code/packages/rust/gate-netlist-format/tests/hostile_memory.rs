@@ -173,4 +173,73 @@ fn peak_heap_stays_within_the_stated_bound_at_the_limits() {
             assert!(peak < BOUND, "param from_json peak {peak}");
         }
     }
+
+    // 6. round 7: the flat NAME is stored several times (copy, used-names set,
+    //    counter map on a clash) and a connection stores the RESOLVED net name,
+    //    which can be an ancestor's long net. Both used to be under-charged by
+    //    2-3x (306-370 MB RSS). Measured as counted heap AND, on Linux, as
+    //    peak RSS, which sees malloc chunk rounding.
+    let long = "a".repeat(256);
+    // 6a. deep prefix: 63 levels of 256-byte instance names, K short-named
+    //     CONST_0 cells at the leaf, distinct and paired (clashing) names
+    for (cells, dup) in [(8_100usize, false), (8_100, true), (8_200, false)] {
+        let mut mods = Vec::new();
+        for lvl in 0..63 {
+            let mut m = Module::new(format!("m{lvl}"));
+            m.instances
+                .push(Instance::new(long.clone(), format!("m{}", lvl + 1)));
+            mods.push(m);
+        }
+        let mut leaf = Module::new("m63");
+        for k in 0..cells {
+            let n = if dup { k / 2 } else { k };
+            leaf.instances
+                .push(Instance::new(format!("c{n}"), "CONST_0"));
+        }
+        mods.push(leaf);
+        let nl = netlist("m0", mods);
+        let (peak, rss, r) = peak_with_rss(|| nl.flatten());
+        assert!(peak < BOUND, "deep prefix {cells} dup={dup}: heap {peak}");
+        assert!(rss < BOUND, "deep prefix {cells} dup={dup}: RSS {rss}");
+        assert!(r.is_err(), "these shapes sit over the byte budget");
+    }
+    // 6b. long parent net bound through a 1-byte port into many DFF_RS cells
+    for (copies, cells) in [(850usize, 99usize), (99, 850)] {
+        let mut m = Module::new("m");
+        m.ports.push(Port::new("a", Direction::Input, 1));
+        for k in 0..cells {
+            let mut g = Instance::new(format!("{k:0>256}"), "DFF_RS");
+            for pin in ["D", "CLK", "R", "S", "Q"] {
+                g = g.connect(pin, NetSlice::single("a", 0));
+            }
+            m.instances.push(g);
+        }
+        let mut t = Module::new("t");
+        t.nets.push(Net::new(long.clone(), 1));
+        for k in 0..copies {
+            t.instances.push(
+                Instance::new(format!("u{k}"), "m").connect("a", NetSlice::single(long.clone(), 0)),
+            );
+        }
+        let nl = netlist("t", vec![m, t]);
+        let (peak, rss, _r) = peak_with_rss(|| nl.flatten());
+        assert!(peak < BOUND, "long net {copies}x{cells}: heap {peak}");
+        assert!(rss < BOUND, "long net {copies}x{cells}: RSS {rss}");
+    }
+}
+
+/// Like `peak_of`, plus the peak resident set in bytes (Linux VmHWM after a
+/// reset; 0 where /proc is unavailable, which then skips the RSS assertion).
+fn peak_with_rss<T>(f: impl FnOnce() -> T) -> (usize, usize, T) {
+    let _ = std::fs::write("/proc/self/clear_refs", "5");
+    let (peak, r) = peak_of(f);
+    let kb: usize = std::fs::read_to_string("/proc/self/status")
+        .ok()
+        .and_then(|s| {
+            s.lines()
+                .find(|l| l.starts_with("VmHWM:"))
+                .and_then(|l| l.split_whitespace().nth(1)?.parse().ok())
+        })
+        .unwrap_or(0);
+    (peak, kb * 1024, r)
 }
