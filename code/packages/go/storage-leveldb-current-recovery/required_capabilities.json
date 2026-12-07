@@ -1,0 +1,14 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "go/storage-leveldb-current-recovery",
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "caller-supplied fs.FS",
+      "justification": "Selects CURRENT and reads the selected manifest from the caller-owned filesystem."
+    }
+  ],
+  "justification": "The package reads CURRENT and the selected MANIFEST from a caller-owned filesystem and does not retain directory ownership."
+}
