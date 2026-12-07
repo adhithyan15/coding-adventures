@@ -87,24 +87,51 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Arc;
 
 use gate_netlist_format::{
-    Direction, Instance, Module, Net, NetSlice, Netlist, Port, BUILTIN_CELL_TYPES,
+    Direction, Instance, Module, Net, NetSlice, Netlist, Port, BUILTIN_CELL_TYPES, MAX_FLAT_BITS,
+    MAX_FLAT_CELLS, MAX_FLAT_WORK, MAX_HIER_DEPTH, MAX_MODULES, MAX_NAME_LEN, MAX_TOTAL_BITS,
+    MAX_WIDTH,
 };
+
+/// Source of builder identities.  Every [`NetlistBuilder`] (and every child
+/// builder handed to a `define_module` closure) takes a fresh non-zero id,
+/// and every [`Sig`] carries the id of the builder that made it.  The
+/// counter only makes handles distinguishable; it never reaches the output.
+static NEXT_ID: AtomicU32 = AtomicU32::new(1);
+
+fn next_id() -> u32 {
+    loop {
+        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        if id != 0 {
+            return id;
+        }
+    }
+}
 
 /// One wire bit: bit `bit` of the net numbered `net` inside one builder.
 ///
 /// `Sig`s are cheap `Copy` handles.  They are only meaningful for the builder
-/// that created them (a handle out of range for another builder is rejected
-/// with [`BuildError::ForeignSignal`]).
+/// that created them: each handle carries the identity of its builder (and a
+/// child builder inside `define_module` has its own), so a handle used in
+/// the wrong builder is rejected with [`BuildError::ForeignSignal`] even when
+/// its net number happens to be in range there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Sig {
     net: u32,
     bit: u32,
+    owner: u32,
 }
 
-/// The placeholder returned once the builder has failed.
-const DUMMY: Sig = Sig { net: 0, bit: 0 };
+/// The placeholder returned once the builder has failed.  Owner 0 is never
+/// issued, so every check rejects it: it can never alias a real net.
+const DUMMY: Sig = Sig {
+    net: u32::MAX,
+    bit: u32::MAX,
+    owner: 0,
+};
 
 /// A multi-bit value, **LSB first**: `bus[0]` is bit 0.
 pub type Bus = Vec<Sig>;
@@ -116,7 +143,9 @@ pub struct Limits {
     pub max_width: usize,
     /// Largest number of cells in one module **after flattening**.
     pub max_cells: usize,
-    /// Largest number of nets in one module.
+    /// Largest number of net **bits** in one module (the sum of the widths
+    /// of its ports and wires, counting instance outputs and the gather
+    /// nets `finish()` adds).  A net is at least one bit.
     pub max_nets: usize,
     /// Largest number of modules in one netlist.
     pub max_modules: usize,
@@ -145,7 +174,7 @@ impl Limits {
         max_width: gate_netlist_format::MAX_WIDTH as usize,
         max_cells: gate_netlist_format::MAX_FLAT_CELLS as usize,
         max_nets: gate_netlist_format::MAX_FLAT_BITS as usize,
-        max_modules: 4_096,
+        max_modules: MAX_MODULES,
         max_module_depth: 32,
         max_name_len: 128,
     };
@@ -157,12 +186,17 @@ impl Default for Limits {
     }
 }
 
-/// Absolute ceiling on [`Limits::max_width`], whatever the caller asks for.
-pub const HARD_MAX_WIDTH: usize = 1 << 24;
-/// Absolute ceiling on [`Limits::max_nets`] (net ids are `u32`).
-pub const HARD_MAX_NETS: usize = 1 << 28;
-/// Absolute ceiling on [`Limits::max_cells`].
-pub const HARD_MAX_CELLS: usize = 1 << 28;
+/// Absolute ceiling on [`Limits::max_width`]: the format's `MAX_WIDTH`.
+pub const HARD_MAX_WIDTH: usize = MAX_WIDTH as usize;
+/// Absolute ceiling on [`Limits::max_nets`]: the format's `MAX_FLAT_BITS`.
+pub const HARD_MAX_NETS: usize = MAX_FLAT_BITS as usize;
+/// Absolute ceiling on [`Limits::max_cells`]: the format's `MAX_FLAT_CELLS`.
+pub const HARD_MAX_CELLS: usize = MAX_FLAT_CELLS as usize;
+/// Cap on net bits summed over **all** modules of one netlist (the format's
+/// `MAX_TOTAL_BITS`).
+pub const HARD_MAX_TOTAL_BITS: usize = MAX_TOTAL_BITS as usize;
+/// Cap on instance pin bits in one module (the format's `MAX_FLAT_WORK`).
+pub const HARD_MAX_PINS: usize = MAX_FLAT_WORK as usize;
 
 /// Why a build failed.  Strings in errors are clipped to 64 bytes.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -220,6 +254,16 @@ pub enum BuildError {
     ForeignSignal,
     /// A block parameter is out of its valid range (e.g. zero registers).
     BadParameter(String),
+    /// A module or top name is the name of a built-in cell type, which would
+    /// silently shadow it.
+    ReservedName(String),
+    /// The net-bit budget summed over all modules would be exceeded.
+    TooManyTotalBits { limit: usize },
+    /// The instance-pin budget of one module would be exceeded.
+    TooManyPins { limit: usize },
+    /// The finished netlist failed `gate_netlist_format`'s `validate()`;
+    /// the (escaped, capped) first message is attached.
+    Invalid(String),
 }
 
 fn clip(s: &str) -> String {
@@ -267,6 +311,12 @@ impl fmt::Display for BuildError {
             BuildError::Overflow(w) => write!(f, "arithmetic overflow computing {w}"),
             BuildError::ForeignSignal => write!(f, "signal does not belong to this builder"),
             BuildError::BadParameter(p) => write!(f, "bad parameter: {p}"),
+            BuildError::ReservedName(n) => write!(f, "name {n:?} is a built-in cell type"),
+            BuildError::TooManyTotalBits { limit } => {
+                write!(f, "more than {limit} net bits over all modules")
+            }
+            BuildError::TooManyPins { limit } => write!(f, "more than {limit} instance pin bits"),
+            BuildError::Invalid(m) => write!(f, "netlist failed validation: {m}"),
         }
     }
 }
@@ -307,7 +357,13 @@ enum Item {
 #[derive(Default)]
 struct Defs {
     modules: BTreeMap<String, Module>,
+    /// Ports of each module, shared so `instance()` need not copy them.
+    ports: BTreeMap<String, Arc<Vec<Port>>>,
     flat: BTreeMap<String, usize>,
+    /// Net bits allocated so far over every module (capped at
+    /// [`HARD_MAX_TOTAL_BITS`]); the same `Defs` travels through every
+    /// nested builder, so children share one budget.
+    total_bits: usize,
 }
 
 /// Outputs of an [`NetlistBuilder::instance`] call, by port name.
@@ -326,11 +382,22 @@ impl InstOut {
 /// Builds one module (plus any child modules defined inside it).
 pub struct NetlistBuilder {
     name: String,
+    /// Identity stamped on every `Sig` this builder issues (never 0).
+    id: u32,
+    /// Names of the modules whose definitions are in progress around this one.
+    ancestors: Vec<String>,
     limits: Limits,
     err: Option<BuildError>,
     depth: usize,
+    /// Net bits allocated in this module.
+    bits: usize,
+    /// Instance pin bits recorded in this module.
+    pins: usize,
     nets: Vec<NetInfo>,
-    net_names: HashSet<String>,
+    /// Port names (verbatim).  Generated wire names `{hint}_{n}` are unique
+    /// by construction (the last `_` splits a name back into hint and n), so
+    /// they are never stored in a set; they only have to avoid port names.
+    port_names: HashSet<String>,
     cell_names: HashSet<String>,
     counters: HashMap<String, usize>,
     cell_counters: HashMap<String, usize>,
@@ -365,15 +432,21 @@ impl NetlistBuilder {
             max_width: limits.max_width.min(HARD_MAX_WIDTH),
             max_nets: limits.max_nets.min(HARD_MAX_NETS),
             max_cells: limits.max_cells.min(HARD_MAX_CELLS),
-            ..limits
+            max_modules: limits.max_modules.min(MAX_MODULES),
+            max_module_depth: limits.max_module_depth.min(MAX_HIER_DEPTH),
+            max_name_len: limits.max_name_len.min(MAX_NAME_LEN),
         };
         let mut b = Self {
             name: name.chars().take(limits.max_name_len).collect(),
+            id: next_id(),
+            ancestors: Vec::new(),
             limits,
             err: None,
             depth: 0,
+            bits: 0,
+            pins: 0,
             nets: Vec::new(),
-            net_names: HashSet::new(),
+            port_names: HashSet::new(),
             cell_names: HashSet::new(),
             counters: HashMap::new(),
             cell_counters: HashMap::new(),
@@ -386,7 +459,7 @@ impl NetlistBuilder {
             consts: [None, None],
             defs: Defs::default(),
         };
-        b.check_name(name);
+        b.check_module_name(name);
         b
     }
 
@@ -437,6 +510,18 @@ impl NetlistBuilder {
             self.fail(BuildError::InvalidName(clip(name)));
         }
         ok
+    }
+
+    /// A module name: a valid name that is not a built-in cell type (the
+    /// built-in would silently shadow the module).
+    fn check_module_name(&mut self, name: &str) -> bool {
+        if !self.check_name(name) {
+            return false;
+        }
+        if BUILTIN_CELL_TYPES.contains_key(name) {
+            self.fail(BuildError::ReservedName(clip(name)));
+        }
+        self.err.is_none()
     }
 
     /// Check `1 <= width <= max_width` for `what`.
@@ -494,11 +579,71 @@ impl NetlistBuilder {
         true
     }
 
+    /// Reserve `n` net bits in this module and in the whole netlist.
+    fn charge_bits(&mut self, n: usize) -> bool {
+        if self.err.is_some() {
+            return false;
+        }
+        let module = self.bits.checked_add(n);
+        let total = self.defs.total_bits.checked_add(n);
+        match (module, total) {
+            (Some(m), Some(t)) if m <= self.limits.max_nets && t <= HARD_MAX_TOTAL_BITS => {
+                self.bits = m;
+                self.defs.total_bits = t;
+                true
+            }
+            (Some(m), _) if m <= self.limits.max_nets => {
+                self.fail(BuildError::TooManyTotalBits {
+                    limit: HARD_MAX_TOTAL_BITS,
+                });
+                false
+            }
+            _ => {
+                self.fail(BuildError::TooManyNets {
+                    limit: self.limits.max_nets,
+                });
+                false
+            }
+        }
+    }
+
+    /// Would `n` more net bits fit?  Refuses a request before any loop runs
+    /// (the bits are then charged one net at a time as they are allocated).
+    fn bits_fit(&mut self, n: usize) -> bool {
+        let (b, t) = (self.bits, self.defs.total_bits);
+        let ok = self.charge_bits(n);
+        if ok {
+            self.bits = b;
+            self.defs.total_bits = t;
+        }
+        ok
+    }
+
+    /// Reserve `n` instance pin bits in this module.
+    fn charge_pins(&mut self, n: usize) -> bool {
+        if self.err.is_some() {
+            return false;
+        }
+        match self.pins.checked_add(n) {
+            Some(p) if p <= HARD_MAX_PINS => {
+                self.pins = p;
+                true
+            }
+            _ => {
+                self.fail(BuildError::TooManyPins {
+                    limit: HARD_MAX_PINS,
+                });
+                false
+            }
+        }
+    }
+
     fn valid_sig(&mut self, s: Sig) -> bool {
-        let ok = self
-            .nets
-            .get(s.net as usize)
-            .is_some_and(|n| s.bit < n.width);
+        let ok = s.owner == self.id
+            && self
+                .nets
+                .get(s.net as usize)
+                .is_some_and(|n| s.bit < n.width);
         if !ok {
             self.fail(BuildError::ForeignSignal);
         }
@@ -513,20 +658,47 @@ impl NetlistBuilder {
     // Names
     // ---------------------------------------------------------------
 
+    /// Composed names must fit the same bound as caller-supplied ones
+    /// (`max_name_len`, itself clamped to the format's `MAX_NAME_LEN`).
+    fn fit_name(&mut self, name: String) -> String {
+        if name.len() > self.limits.max_name_len {
+            self.fail(BuildError::InvalidName(clip(&name)));
+        }
+        name
+    }
+
+    /// Has `name` (of the form `{hint}_{n}`, `n` canonical decimal) already
+    /// been handed out by `fresh_net_name`?
+    fn generated_already(&self, name: &str) -> bool {
+        let Some((hint, digits)) = name.rsplit_once('_') else {
+            return false;
+        };
+        let canonical = !digits.is_empty()
+            && digits.bytes().all(|c| c.is_ascii_digit())
+            && (digits == "0" || !digits.starts_with('0'));
+        match (canonical, digits.parse::<usize>()) {
+            (true, Ok(n)) => self.counters.get(hint).is_some_and(|&c| n < c),
+            _ => false,
+        }
+    }
+
     fn fresh_net_name(&mut self, hint: &str) -> String {
         loop {
-            let n = self.counters.entry(hint.to_string()).or_insert(0);
+            let n = match self.counters.get_mut(hint) {
+                Some(n) => n,
+                None => self.counters.entry(hint.to_string()).or_insert(0),
+            };
             let name = format!("{hint}_{n}");
             *n += 1;
-            if self.net_names.insert(name.clone()) {
-                return name;
+            if !self.port_names.contains(&name) {
+                return self.fit_name(name);
             }
         }
     }
 
     fn fresh_cell_name(&mut self, base: &str) -> String {
         if self.cell_names.insert(base.to_string()) {
-            return base.to_string();
+            return self.fit_name(base.to_string());
         }
         // A per-base counter makes N clashing names cost O(N) in total, not
         // O(N^2): the search resumes where the last one stopped.
@@ -535,7 +707,7 @@ impl NetlistBuilder {
             *k += 1;
             let name = format!("{base}_{k}");
             if self.cell_names.insert(name.clone()) {
-                return name;
+                return self.fit_name(name);
             }
         }
     }
@@ -546,10 +718,7 @@ impl NetlistBuilder {
 
     /// Add a net of `width` bits; `None` when a limit is hit (error recorded).
     fn add_net(&mut self, name: String, width: usize, kind: Kind) -> Option<u32> {
-        if self.nets.len() >= self.limits.max_nets {
-            self.fail(BuildError::TooManyNets {
-                limit: self.limits.max_nets,
-            });
+        if !self.charge_bits(width) {
             return None;
         }
         self.nets.push(NetInfo {
@@ -560,25 +729,29 @@ impl NetlistBuilder {
         Some((self.nets.len() - 1) as u32)
     }
 
-    fn net_bus(net: u32, width: usize) -> Bus {
-        (0..width as u32).map(|bit| Sig { net, bit }).collect()
+    fn net_bus(&self, net: u32, width: usize) -> Bus {
+        let owner = self.id;
+        (0..width as u32)
+            .map(|bit| Sig { net, bit, owner })
+            .collect()
     }
 
     fn add_port(&mut self, name: &str, width: usize, kind: Kind) -> Bus {
         if !self.check_name(name) || !self.check_width(name, width) {
             return Vec::new();
         }
-        if !self.net_names.insert(name.to_string()) {
+        if self.port_names.contains(name) || self.generated_already(name) {
             self.fail(BuildError::DuplicateName(clip(name)));
             return Vec::new();
         }
+        self.port_names.insert(name.to_string());
         match self.add_net(name.to_string(), width, kind) {
             Some(id) => {
                 self.port_order.push(id);
                 if kind == Kind::Output {
                     self.out_ports.insert(name.to_string(), id);
                 }
-                Self::net_bus(id, width)
+                self.net_bus(id, width)
             }
             None => Vec::new(),
         }
@@ -632,7 +805,7 @@ impl NetlistBuilder {
         let width = self.nets[id].width as usize;
         if !self.check_eq(&format!("output {}", clip(name)), width, bus.len())
             || !self.valid_bus(bus)
-            || !self.budget(Some(width))
+            || !self.charge(width)
         {
             return;
         }
@@ -640,6 +813,7 @@ impl NetlistBuilder {
             let dst = Sig {
                 net: id as u32,
                 bit: i as u32,
+                owner: self.id,
             };
             if !self.driven.insert(dst) {
                 self.fail(BuildError::DrivenTwice(clip(name)));
@@ -656,7 +830,11 @@ impl NetlistBuilder {
         }
         let name = self.fresh_net_name(hint);
         match self.add_net(name, 1, Kind::Wire) {
-            Some(id) => Sig { net: id, bit: 0 },
+            Some(id) => Sig {
+                net: id,
+                bit: 0,
+                owner: self.id,
+            },
             None => DUMMY,
         }
     }
@@ -667,15 +845,7 @@ impl NetlistBuilder {
         if !self.check_name(hint) || !self.check_width(hint, width) {
             return Vec::new();
         }
-        if self
-            .nets
-            .len()
-            .checked_add(width)
-            .is_none_or(|t| t > self.limits.max_nets)
-        {
-            self.fail(BuildError::TooManyNets {
-                limit: self.limits.max_nets,
-            });
+        if !self.bits_fit(width) {
             return Vec::new();
         }
         (0..width).map(|_| self.wire(hint)).collect()
@@ -685,7 +855,7 @@ impl NetlistBuilder {
     fn wide_net(&mut self, hint: &str, width: usize) -> Bus {
         let name = self.fresh_net_name(hint);
         match self.add_net(name, width, Kind::Wire) {
-            Some(id) => Self::net_bus(id, width),
+            Some(id) => self.net_bus(id, width),
             None => Vec::new(),
         }
     }
@@ -1017,15 +1187,20 @@ impl NetlistBuilder {
     /// already knows every module defined so far (so blocks can nest); its
     /// result becomes one HNL module.  Errors inside the child (or a name
     /// clash, the nesting limit, or the module limit) are recorded here.
+    ///
+    /// The name must not be the top module, a module whose definition is in
+    /// progress around this one, an existing module, or a built-in cell type.
+    /// The closure must keep using the builder it is given: replacing it
+    /// (`*m = NetlistBuilder::new(..)`) is detected and reported.
     pub fn define_module<F: FnOnce(&mut NetlistBuilder)>(&mut self, name: &str, f: F) {
-        if !self.check_name(name) {
+        if !self.check_module_name(name) {
             return;
         }
         if self.has_module(name) {
             self.fail(BuildError::ModuleExists(clip(name)));
             return;
         }
-        if name == self.name {
+        if name == self.name || self.ancestors.iter().any(|a| a == name) {
             self.fail(BuildError::DuplicateName(clip(name)));
             return;
         }
@@ -1043,12 +1218,31 @@ impl NetlistBuilder {
         }
         let mut child = NetlistBuilder::with_limits(name, self.limits);
         child.depth = self.depth + 1;
+        child.ancestors = self.ancestors.clone();
+        child.ancestors.push(self.name.clone());
         child.defs = std::mem::take(&mut self.defs);
+        let child_id = child.id;
         f(&mut child);
+        if child.id != child_id {
+            // The closure swapped the child for another builder: its error
+            // state and the modules defined so far are gone.  Fail closed.
+            self.fail(BuildError::BadParameter(
+                "define_module closure replaced its builder".to_string(),
+            ));
+            return;
+        }
         let flat = child.flat_cells;
-        let child_err = child.err.take();
-        let (module, mut defs) = child.into_module();
+        let mut child_err = child.err.take();
+        let (module, mut defs, into_err) = child.into_module();
+        if child_err.is_none() {
+            child_err = into_err;
+        }
+        if defs.modules.contains_key(name) {
+            child_err.get_or_insert(BuildError::ModuleExists(clip(name)));
+        }
         defs.flat.insert(name.to_string(), flat);
+        defs.ports
+            .insert(name.to_string(), Arc::new(module.ports.clone()));
         defs.modules.insert(name.to_string(), module);
         self.defs = defs;
         if let Some(e) = child_err {
@@ -1062,40 +1256,69 @@ impl NetlistBuilder {
     /// wires are created for every output port and returned.  If a connected
     /// bus draws bits from several nets, `finish()` gathers them through
     /// `BUF` cells into one net (a `NetSlice` can only name one net).
+    ///
+    /// Everything the instance will cost is charged **before** any work is
+    /// done: at least one cell (or the module's flattened cell count, if
+    /// more), one BUF and one net bit per gathered bit, one pin per connected
+    /// bit, and the output nets' bits.
     pub fn instance(&mut self, inst: &str, module: &str, conns: &[(&str, &Bus)]) -> InstOut {
         let mut out = InstOut::default();
         if !self.check_name(inst) {
             return out;
         }
-        let Some(m) = self.defs.modules.get(module) else {
+        let Some(ports) = self.defs.ports.get(module).cloned() else {
             self.fail(BuildError::UnknownModule(clip(module)));
             return out;
         };
-        let ports: Vec<Port> = m.ports.clone();
         let flat = self.defs.flat.get(module).copied().unwrap_or(0);
-        for (name, _) in conns {
-            if !ports
-                .iter()
-                .any(|p| p.name == *name && p.direction == Direction::Input)
-            {
-                self.fail(BuildError::NoSuchInput {
-                    instance: clip(inst),
-                    port: clip(name),
-                });
+        if conns.len() > ports.len() {
+            self.fail(BuildError::NoSuchInput {
+                instance: clip(inst),
+                port: "(too many connections)".to_string(),
+            });
+            return out;
+        }
+        // Price the instance first (all sizes here are lengths of slices the
+        // caller already holds, so this loop is bounded by `ports.len()`).
+        let mut conn_bits = 0usize;
+        let mut gather = 0usize;
+        for (_, bus) in conns {
+            conn_bits = conn_bits.saturating_add(bus.len());
+            if bus.windows(2).any(|w| w[0].net != w[1].net) {
+                gather = gather.saturating_add(bus.len());
+            }
+        }
+        let cost = flat.max(1).checked_add(gather);
+        if !self.charge_pins(conn_bits) || !self.budget(cost) || !self.charge_bits(gather) {
+            return out;
+        }
+        // (`charge_bits(gather)` above reserved the gather nets `finish()`
+        // will add for buses that span several nets.)
+        self.flat_cells += cost.unwrap_or(0);
+        let pmap: HashMap<&str, &Port> = ports.iter().map(|p| (p.name.as_str(), p)).collect();
+        let mut by_name: HashMap<&str, &Bus> = HashMap::with_capacity(conns.len());
+        for (name, bus) in conns {
+            match pmap.get(name) {
+                Some(p) if p.direction == Direction::Input => {}
+                _ => {
+                    self.fail(BuildError::NoSuchInput {
+                        instance: clip(inst),
+                        port: clip(name),
+                    });
+                    return out;
+                }
+            }
+            if by_name.insert(name, bus).is_some() {
+                self.fail(BuildError::DuplicateName(clip(name)));
                 return out;
             }
         }
-        let gather: usize = conns.iter().map(|(_, b)| b.len()).sum();
-        if !self.budget(flat.checked_add(gather)) {
-            return out;
-        }
-        self.flat_cells += flat;
         let cell_name = self.fresh_cell_name(inst);
         let mut pconns: Vec<(String, Bus)> = Vec::new();
-        for p in &ports {
+        for p in ports.iter() {
             match p.direction {
                 Direction::Input => {
-                    let Some((_, bus)) = conns.iter().find(|(n, _)| *n == p.name) else {
+                    let Some(bus) = by_name.get(p.name.as_str()) else {
                         self.fail(BuildError::Unconnected {
                             instance: clip(inst),
                             port: clip(&p.name),
@@ -1110,7 +1333,7 @@ impl NetlistBuilder {
                     {
                         return InstOut::default();
                     }
-                    pconns.push((p.name.clone(), (*bus).clone()));
+                    pconns.push((p.name.clone(), (**bus).clone()));
                 }
                 _ => {
                     let hint = format!("{inst}_{}", p.name);
@@ -1178,14 +1401,24 @@ impl NetlistBuilder {
             return Err(e);
         }
         let top = self.name.clone();
-        let (module, mut defs) = self.into_module();
+        let (module, mut defs, err) = self.into_module();
+        if let Some(e) = err {
+            return Err(e);
+        }
         defs.modules.insert(top.clone(), module);
         let mut nl = Netlist::new(top);
         nl.modules = defs.modules.into_iter().collect();
+        // Fail closed: whatever the builder returns as `Ok` is a netlist the
+        // format itself accepts (single driver, rules R1..R10, limits).
+        let report = nl.validate();
+        if let Some(first) = report.errors.first() {
+            let msg: String = first.escape_debug().take(200).collect();
+            return Err(BuildError::Invalid(msg));
+        }
         Ok(nl)
     }
 
-    fn into_module(mut self) -> (Module, Defs) {
+    fn into_module(mut self) -> (Module, Defs, Option<BuildError>) {
         // 1. Decide which wires get renamed to output-port bits.
         let mut alias: HashMap<Sig, Sig> = HashMap::new();
         let mut bufs: Vec<(Sig, Sig)> = Vec::new();
@@ -1204,7 +1437,11 @@ impl NetlistBuilder {
                 let mut dst_net = None;
                 let mut ok = true;
                 for bit in 0..n.width {
-                    let src = Sig { net, bit };
+                    let src = Sig {
+                        net,
+                        bit,
+                        owner: self.id,
+                    };
                     match first_drive.get(&src) {
                         Some(d) if dst_net.is_none_or(|x| x == d.net) => dst_net = Some(d.net),
                         _ => ok = false,
@@ -1236,18 +1473,7 @@ impl NetlistBuilder {
             };
             module.ports.push(Port::new(n.name.clone(), dir, n.width));
         }
-        for (id, n) in self.nets.iter().enumerate() {
-            if n.kind != Kind::Wire {
-                continue;
-            }
-            let renamed = alias.contains_key(&Sig {
-                net: id as u32,
-                bit: 0,
-            });
-            if !renamed {
-                module.nets.push(Net::new(n.name.clone(), n.width));
-            }
-        }
+        let mut gather_nets: Vec<Net> = Vec::new();
 
         // 3. Cells and instances, in creation order.
         let items = std::mem::take(&mut self.items);
@@ -1278,7 +1504,7 @@ impl NetlistBuilder {
                             _ => {
                                 // Gather bits of different nets into one fresh net.
                                 let g = self.fresh_net_name(&format!("{}_{}", pi.name, port));
-                                module.nets.push(Net::new(g.clone(), res.len() as u32));
+                                gather_nets.push(Net::new(g.clone(), res.len() as u32));
                                 for (i, s) in res.iter().enumerate() {
                                     let bname =
                                         self.fresh_cell_name(&format!("u_gather_{buf_counter}"));
@@ -1316,6 +1542,29 @@ impl NetlistBuilder {
                     .connect("Y", NetSlice::single(dname, dst.bit)),
             );
         }
-        (module, std::mem::take(&mut self.defs))
+        // 5. Surviving wires last: by now every instance pin has looked up
+        // the names it needs, so the names can be MOVED into the module
+        // instead of copied (halving peak memory for netlists of millions
+        // of one-bit nets).  Gather nets follow the wires, as before.
+        let owner = self.id;
+        module.nets.reserve(self.nets.len() + gather_nets.len());
+        for (id, n) in self.nets.iter_mut().enumerate() {
+            if n.kind != Kind::Wire {
+                continue;
+            }
+            let renamed = alias.contains_key(&Sig {
+                net: id as u32,
+                bit: 0,
+                owner,
+            });
+            if !renamed {
+                module
+                    .nets
+                    .push(Net::new(std::mem::take(&mut n.name), n.width));
+            }
+        }
+        module.nets.extend(gather_nets);
+        let err = self.err.take();
+        (module, std::mem::take(&mut self.defs), err)
     }
 }
