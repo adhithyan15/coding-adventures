@@ -197,8 +197,10 @@ pub enum HnlError {
     LimitExceeded(String),
     /// An earlier operation was interrupted (a panic unwound out of it, for
     /// example from a custom [`Lane`] type) and may have left the simulator
-    /// half-updated.  Every later call fails with this until
-    /// [`HnlSimulatorG::reset`] or [`HnlSimulatorG::load_state`] succeeds.
+    /// half-updated.  Every later fallible call fails with this until
+    /// [`HnlSimulatorG::reset`], [`HnlSimulatorG::load_state`] or
+    /// [`HnlSimulatorG::load_state_named`] succeeds.  ([`HnlSimulatorG::state`]
+    /// cannot fail; it returns the stored values, which may be stale.)
     Poisoned,
 }
 
@@ -594,6 +596,10 @@ impl<L: Lane> HnlSimulatorG<L> {
     /// Return to the power-up state: every net and flop 0 (inputs too), then
     /// settle.  Also clears the [`HnlError::Poisoned`] condition.
     pub fn reset(&mut self) {
+        // Poisoned while mutating, like every other writer: if `settle`
+        // unwinds (only a user-defined `Lane` can panic), the half-settled
+        // values must not be readable as if healthy.
+        self.poisoned = true;
         self.vals.fill(L::ZERO);
         self.settle();
         self.poisoned = false;
@@ -628,7 +634,9 @@ impl<L: Lane> HnlSimulatorG<L> {
     }
 
     /// Current `Q` of every flip-flop, in `flop_names()` order (one lane
-    /// word each).
+    /// word each).  Infallible, so it does not report [`HnlError::Poisoned`]:
+    /// after an interrupted call these are the stored values, not a settled
+    /// state.
     pub fn state(&self) -> Vec<L> {
         self.flops.iter().map(|f| self.vals[f.q]).collect()
     }
@@ -660,6 +668,14 @@ impl<L: Lane> HnlSimulatorG<L> {
 
     /// Like `load_state`, from `(flop name, value)` pairs; flops not named
     /// keep their current `Q`.  Unknown names are an error.
+    ///
+    /// Like `load_state` and `reset`, this also clears
+    /// [`HnlError::Poisoned`]: it ends in a full `load_state`, which writes
+    /// every `Q` and settles from scratch.  Flops not named keep the stored
+    /// `Q` they had when the interrupted call unwound; settling is a pure
+    /// function of the inputs and the stored `Q`, so the result is a
+    /// consistent state, though not necessarily the one the interrupted call
+    /// was heading for.
     pub fn load_state_named(&mut self, state: &[(&str, L)]) -> Result<(), HnlError> {
         // Not `check_live`: a poisoned simulator may be repaired by a full
         // `load_state`, and this ends in one.
@@ -753,13 +769,36 @@ impl<L: Lane> HnlSimulatorG<L> {
         }
         let range = s.offset..s.offset + s.width as usize;
         self.poisoned = true;
-        // Phase 1: sample D for every flop whose clock rises.  The state is
-        // settled here, so these are the pre-edge values.  The async masks
-        // are applied now too: a flop held in reset (or set) never takes D,
-        // so its Q is never glitched (R/S cannot depend on the clock, so the
-        // pre-edge values are also the post-edge ones).
+        // Phase 0: the non-clock bits of this write take their new values and
+        // settle *before* any edge.  This is HNLF s1.5: a cycle applies the
+        // input valuation `u`, then the rising edge samples
+        // `R ? 0 : S ? 1 : D` evaluated under that same `u`.  It only matters
+        // when one port carries both clock bits and data (or R/S) bits and a
+        // single write changes both: `p = 0b10` (R=1) then `p = 0b01` (R
+        // falls, clock rises) samples D, exactly as the reference model does.
+        // A port with no clock bit skips this phase (the one settle below
+        // suffices), and so does a clock-only port (nothing to apply).
+        let has_clock = range.clone().any(|b| self.is_clock[b]);
+        let mut data_changed = false;
+        if has_clock {
+            for (b, &l) in range.clone().zip(lanes) {
+                if !self.is_clock[b] && self.vals[b] != l {
+                    self.vals[b] = l;
+                    data_changed = true;
+                }
+            }
+        }
+        if data_changed {
+            self.settle();
+        }
+        // Phase 1: sample for every flop whose clock rises.  The state is
+        // settled under the new data inputs and the old clock values, so
+        // these are the pre-edge values.  The asynchronous pins mask the
+        // sample: a flop held in reset (or set) never takes D.  R and S cannot
+        // depend on a clock bit (checked in `new`) nor on any flop, so their
+        // values here are also their values after the edge.
         let mut updates: Vec<(usize, L)> = Vec::new();
-        if range.clone().any(|b| self.is_clock[b]) {
+        if has_clock {
             self.work = self.work.saturating_add(self.flops.len() as u64);
             for f in &self.flops {
                 if range.contains(&f.clk) {
@@ -772,6 +811,7 @@ impl<L: Lane> HnlSimulatorG<L> {
                 }
             }
         }
+        // Now the clock bits (and, harmlessly, the data bits again).
         for (b, &l) in range.zip(lanes) {
             self.vals[b] = l;
         }

@@ -234,8 +234,16 @@ these differences from the Python reference (deliberate, to keep it sound):
   state, so `settle` is one pass (evaluate, mask every async flop, evaluate
   again) with no iteration, no oscillation and no order dependence. The same
   masking applies when a clock edge writes `Q` (`nq = R ? 0 : S ? 1 :
-  sampled D`, `R`/`S` taken before the edge) and in `load_state`, so a flop
-  held in reset never exposes `D` or a loaded value, even transiently.
+  sampled D`) and in `load_state`, so a flop held in reset never exposes `D`
+  or a loaded value, even transiently.
+- **Edge timing within one write (HNLF s1.5):** a write to an input port first
+  applies its non-clock bits and settles, then takes the clock edge, so the
+  edge samples `R`, `S` and `D` under the *new* data inputs, exactly as the
+  HNLF reference model's cycle does (apply `u`, then the edge).  This only
+  shows when one port carries both clock and data bits and a single write
+  changes both; a port with clock bits only skips the extra settle.  (The
+  first round-2 draft sampled the old `R`/`S`/`D` there, which disagreed with
+  the reference.)
   *Deviation from the Python reference:* Python accepts R/S that depend on
   flop state and iterates up to 1000 deltas (`RuntimeError`); that is exactly
   the order-dependent, glitch-latching behaviour this rule removes.

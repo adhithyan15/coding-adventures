@@ -585,3 +585,73 @@ fn l6_reset_returns_to_power_up_and_a_healthy_simulator_is_never_poisoned() {
     sim.tick("clk").unwrap();
     assert_eq!(sim.read("q").unwrap(), 1);
 }
+
+#[test]
+fn l6_an_interrupted_reset_poisons_too() {
+    // Review round 2, LOW-1: `reset` used to mutate without raising the flag,
+    // so a panic inside its settle left a half-settled simulator that still
+    // answered reads with `Ok`.
+    use hardware_vm::hnl::HnlSimulatorG;
+    for fuse in [0u64, 2] {
+        let mut sim = HnlSimulatorG::<Boom>::new(&counter()).unwrap();
+        sim.tick("clk").unwrap();
+        FUSE.with(|f| f.set(fuse));
+        let r = catch_unwind(AssertUnwindSafe(|| sim.reset()));
+        FUSE.with(|f| f.set(u64::MAX));
+        assert!(r.is_err(), "fuse {fuse} must trip");
+        assert!(matches!(sim.read_lane("q", 0), Err(HnlError::Poisoned)));
+        sim.reset();
+        assert_eq!(sim.read_lane("q", 0).unwrap(), 0);
+    }
+}
+
+/// One 2-bit input port `p`: bit 0 is the flop's clock, bit 1 its `R` (or
+/// its `D`, with `d_on_port`).  A single `set_input` can then change a data
+/// bit and raise the clock at once.
+fn shared_port(d_on_port: bool) -> gate_netlist_format::Netlist {
+    let kind = if d_on_port { "DFF" } else { "DFF_R" };
+    let mut pins = vec![("CLK", "p", 0), ("Q", "q", 0)];
+    if d_on_port {
+        pins.push(("D", "p", 1));
+    } else {
+        pins.push(("D", "one", 0));
+        pins.push(("R", "p", 1));
+    }
+    netlist(module(
+        "t",
+        vec![input("p", 2), output("q", 1)],
+        vec![Net::new("one", 1)],
+        vec![g("c1", "CONST_1", &[("Y", "one", 0)]), g("f", kind, &pins)],
+    ))
+}
+
+#[test]
+fn a_write_that_changes_data_and_raises_the_clock_samples_the_new_data() {
+    // HNLF s1.5: a cycle applies the inputs `u`, then the edge samples
+    // `R ? 0 : S ? 1 : D` under that same `u`.  So when one write releases R
+    // (or changes D) and raises the clock, the flop takes the *new* value.
+    // (Review round 2, INFO-1: the simulator used to sample the old R and D.)
+    let reset = shared_port(false);
+    let data = shared_port(true);
+    let mut s = HnlSimulator::new(&reset).unwrap();
+    s.set_input("p", 0b10).unwrap(); // R held, clock low
+    assert_eq!(s.read("q").unwrap(), 0);
+    s.set_input("p", 0b01).unwrap(); // R released and clock rises together
+    assert_eq!(s.read("q").unwrap(), 1, "edge samples D = 1 under R = 0");
+    s.set_input("p", 0b00).unwrap();
+    s.set_input("p", 0b11).unwrap(); // R asserted and clock rises together
+    assert_eq!(s.read("q").unwrap(), 0, "R wins at the edge as well");
+
+    let mut d = HnlSimulator::new(&data).unwrap();
+    d.set_input("p", 0b11).unwrap(); // D = 1 and clock rises together
+    assert_eq!(d.read("q").unwrap(), 1);
+    d.set_input("p", 0b10).unwrap(); // clock falls, D stays 1: no edge
+    d.set_input("p", 0b01).unwrap(); // D = 0 and clock rises together
+    assert_eq!(d.read("q").unwrap(), 0);
+
+    // 64 lanes: lane k raises the clock only when k is odd; D = 1 in all.
+    let mut w = HnlSimulator64::new(&data).unwrap();
+    let odd = 0xAAAA_AAAA_AAAA_AAAAu64;
+    w.set_input_lanes("p", &[odd, u64::MAX]).unwrap();
+    assert_eq!(w.read_lanes("q").unwrap(), vec![odd]);
+}

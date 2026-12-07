@@ -96,7 +96,9 @@ let q_lane_0 = wide.read_lane("q", 0)?;
 * Cells: all combinational builtins, `CONST_0/1`, `DFF`, `DFF_R`, `DFF_S`, `DFF_RS`.
   `DLATCH`, `TBUF` and `INOUT` ports are rejected.
 * Flops sample on the rising edge with a two-phase update; async active-high
-  `R`/`S` with priority R > S > D; power-up value 0.
+  `R`/`S` with priority R > S > D; power-up value 0.  A write that changes data
+  bits and raises a clock in the same port applies the data first, then the
+  edge (HNLF s1.5).
 * Every flop's `CLK` must be wired directly to a top-level input port
   (derived/gated clocks are rejected with `HnlError::DerivedClock`).
 * State access: `flop_names()`, `state()`, `load_state()` (and `load_state_named()`);
