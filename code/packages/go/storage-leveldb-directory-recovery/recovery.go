@@ -1,0 +1,114 @@
+// Package storageleveldbdirectoryrecovery composes one held LevelDB directory
+// view into a complete read-only manifest, table, and WAL recovery result.
+package storageleveldbdirectoryrecovery
+
+import (
+	"errors"
+	"io/fs"
+	"reflect"
+	"strings"
+
+	storageleveldbcurrentrecovery "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-current-recovery"
+	storageleveldbheldversionrecovery "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-held-version-recovery"
+	storageleveldbtablecatalog "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-table-catalog"
+	storageleveldbwalcatalog "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-catalog"
+	storageleveldbwalcatalogrecovery "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-catalog-recovery"
+	storageleveldbwalfilerecovery "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-file-recovery"
+)
+
+var (
+	// ErrNilDirectory reports a nil caller-held filesystem view.
+	ErrNilDirectory = errors.New("LevelDB directory recovery: nil directory")
+	// ErrNilDirectoryEntry reports a nil entry in the single root listing.
+	ErrNilDirectoryEntry = errors.New("LevelDB directory recovery: nil directory entry")
+	// ErrInvalidEntryBasename reports an entry name that cannot be one basename.
+	ErrInvalidEntryBasename = errors.New("LevelDB directory recovery: invalid entry basename")
+)
+
+// Directory is one caller-held filesystem view with a single root listing.
+type Directory interface {
+	fs.FS
+	ReadDir(name string) ([]fs.DirEntry, error)
+}
+
+// Limits bounds manifest and WAL recovery independently.
+type Limits struct {
+	Manifest storageleveldbheldversionrecovery.Limits
+	WAL      storageleveldbwalfilerecovery.Limits
+}
+
+// Recovered is the complete detached result of one directory recovery pass.
+type Recovered struct {
+	Manifest     storageleveldbheldversionrecovery.Recovered
+	Tables       []storageleveldbtablecatalog.Table
+	WAL          storageleveldbwalcatalogrecovery.Recovered
+	LastSequence uint64
+}
+
+// Recover reads CURRENT and its held manifest, obtains one root listing,
+// binds live tables, then selects and replays WALs through the same directory.
+// The directory and its eligible file views must remain stable for the call.
+// Every refusal returns a zero Recovered value.
+func Recover(directory Directory, comparatorName string, limits Limits) (Recovered, error) {
+	if absent(directory) {
+		return Recovered{}, ErrNilDirectory
+	}
+
+	manifest, err := storageleveldbcurrentrecovery.Recover(directory, comparatorName, limits.Manifest)
+	if err != nil {
+		return Recovered{}, err
+	}
+
+	entries, err := directory.ReadDir(".")
+	if err != nil {
+		return Recovered{}, err
+	}
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if absent(entry) {
+			return Recovered{}, ErrNilDirectoryEntry
+		}
+		name := entry.Name()
+		if !validBasename(name) {
+			return Recovered{}, ErrInvalidEntryBasename
+		}
+		names = append(names, name)
+	}
+
+	tables, err := storageleveldbtablecatalog.Bind(manifest.Snapshot.Files, names)
+	if err != nil {
+		return Recovered{}, err
+	}
+	logs, err := storageleveldbwalcatalog.Select(names, manifest.Snapshot.Counters.LogNumber, manifest.Snapshot.Counters.PrevLogNumber)
+	if err != nil {
+		return Recovered{}, err
+	}
+	wal, err := storageleveldbwalcatalogrecovery.Recover(directory, logs, limits.WAL)
+	if err != nil {
+		return Recovered{}, err
+	}
+
+	lastSequence := manifest.Snapshot.Counters.LastSequence
+	if wal.HasSequence && wal.LastSequence > lastSequence {
+		lastSequence = wal.LastSequence
+	}
+	return Recovered{
+		Manifest:     manifest,
+		Tables:       tables,
+		WAL:          wal,
+		LastSequence: lastSequence,
+	}, nil
+}
+
+func absent(value any) bool {
+	if value == nil {
+		return true
+	}
+	reflected := reflect.ValueOf(value)
+	return reflected.Kind() == reflect.Ptr && reflected.IsNil()
+}
+
+func validBasename(name string) bool {
+	return name != "" && name != "." && name != ".." &&
+		!strings.ContainsAny(name, "/\x00")
+}
