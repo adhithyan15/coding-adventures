@@ -3,7 +3,7 @@
 
 #![forbid(unsafe_code)]
 
-use ingot4_golden::{check, generate, DirStore, GoldenError};
+use ingot4_golden::{check, generate, printable, DirStore, GoldenError};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -45,7 +45,29 @@ fn run(args: &[String]) -> Result<(), GoldenError> {
     }
 }
 
+/// Replace the default panic hook.  The compilers' panics are caught and
+/// turned into errors, but the default hook prints each panic to stderr
+/// *first*, with the payload text as std or the dependency wrote it.  That
+/// text can quote hostile source, so it goes through [`printable`] too, rather
+/// than relying on how a given std version formats its slice panics.
+fn quiet_panics() {
+    std::panic::set_hook(Box::new(|info| {
+        let payload = info.payload();
+        let text = payload
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| payload.downcast_ref::<&str>().copied())
+            .unwrap_or("unknown panic");
+        let at = info
+            .location()
+            .map(|l| format!("{}:{}", l.file(), l.line()))
+            .unwrap_or_default();
+        eprintln!("note: panic at {}: {}", printable(&at), printable(text));
+    }));
+}
+
 fn main() -> ExitCode {
+    quiet_panics();
     let args: Vec<String> = std::env::args().skip(1).collect();
     match run(&args) {
         Ok(()) => ExitCode::SUCCESS,

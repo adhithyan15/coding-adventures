@@ -32,5 +32,5 @@ pub mod store;
 
 pub use corpus::{find, Golden, Kind, CORPUS};
 pub use error::GoldenError;
-pub use pipeline::{check, expect_json, generate, CheckLine, STEP_BOUND};
+pub use pipeline::{check, expect_json, generate, printable, CheckLine, STEP_BOUND};
 pub use store::{validate_file_name, DirStore, MemStore, Store, MAX_FILE_BYTES};

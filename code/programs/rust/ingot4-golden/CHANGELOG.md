@@ -4,10 +4,14 @@
 
 ### Fixed (round-2 security review, LOW only)
 
-- Compile and assembler messages echo hostile source; they are now escaped (every control
-  character and invisible bidi or zero-width character becomes `\u{..}`) and cut to 300
-  characters before they can reach a terminal or CI log (CWE-150).  Tests pin both, and fail
-  with the escaping removed.
+- Compile and assembler messages echo hostile source; they now go through `printable`, a
+  whitelist (a space or visible ASCII passes, every other character becomes its `\u{..}`
+  escape), cut to 300 characters plus a `...[truncated]` marker, before they can reach a
+  terminal or CI log (CWE-150, CWE-117).  A first blacklist version missed U+2028, U+061C,
+  U+2060, U+00AD, tags and variation selectors (round-3 review).  Tests pin each of those, and
+  fail with the escaping removed.
+- `main` installs a panic hook that prints caught compiler panics through `printable` too: the
+  default hook prints the payload before `catch_unwind` returns, as std formats it.
 - A caught panic now reports its real message: `panic_text` was handed `&Box<dyn Any>`, which
   coerces to an `Any` of the box itself, so every panic read "unknown panic".  A test requires
   the real text (it fails on the old call).

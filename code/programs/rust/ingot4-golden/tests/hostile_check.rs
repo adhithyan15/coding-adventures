@@ -306,9 +306,62 @@ fn a_long_hostile_compile_message_is_capped() {
     let GoldenError::Compile { message, .. } = &e else {
         panic!("{e:?}")
     };
+    // 300 characters of text plus the 14-character "...[truncated]" marker.
     assert!(
-        message.chars().count() <= 300,
+        message.chars().count() <= 300 + "...[truncated]".len(),
         "{} chars",
         message.chars().count()
+    );
+    assert!(message.ends_with("...[truncated]"), "{message}");
+}
+
+#[test]
+fn printable_passes_only_space_and_visible_ascii() {
+    // Review round 3, LOW-B1: a blacklist missed line separators, invisible
+    // format characters and tags.  Every one of these must come out escaped.
+    use ingot4_golden::printable;
+    let sneaky = [
+        '\u{1b}',
+        '\u{7}',
+        '\u{9b}',
+        '\u{2028}',
+        '\u{2029}',
+        '\u{61c}',
+        '\u{2060}',
+        '\u{2064}',
+        '\u{ad}',
+        '\u{fff9}',
+        '\u{fffb}',
+        '\u{e0001}',
+        '\u{202e}',
+        '\u{200b}',
+        '\u{feff}',
+        '\u{180e}',
+        '\u{34f}',
+        '\u{fe0f}',
+        '\u{206a}',
+        '\n',
+        '\r',
+        '\t',
+    ];
+    for c in sneaky {
+        let out = printable(&format!("a{c}b"));
+        assert!(
+            out.chars().all(|o| o == ' ' || o.is_ascii_graphic()),
+            "{c:?} -> {out:?}"
+        );
+        assert!(
+            out.starts_with('a') && out.ends_with('b') && out.len() > 2,
+            "{out:?}"
+        );
+    }
+    assert_eq!(printable("SRC P200 ok"), "SRC P200 ok");
+    assert_eq!(printable("caf\u{e9}"), "caf\\u{e9}");
+    assert_eq!(printable(""), "");
+    // Exactly at the cap: no marker.  One more: cut and marked.
+    assert_eq!(printable(&"x".repeat(300)), "x".repeat(300));
+    assert_eq!(
+        printable(&"x".repeat(301)),
+        format!("{}...[truncated]", "x".repeat(300))
     );
 }

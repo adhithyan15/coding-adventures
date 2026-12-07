@@ -53,36 +53,53 @@ fn panic_text(who: &str, payload: &(dyn std::any::Any + Send)) -> String {
     format!("{who} panicked: {text}")
 }
 
-/// The longest compile message kept, in characters, after escaping.
+/// The longest compile message kept, in characters, after escaping (a cut
+/// message also gets the 14-character `...[truncated]` marker).
 const MAX_MESSAGE_CHARS: usize = 300;
 
 /// Make compiler text safe to print (CWE-150, CWE-117).
 ///
 /// Compiler and assembler messages echo the source, and the source is
 /// hostile input.  Printed raw, an `ESC [2J` in `U1.asm` would clear the
-/// terminal of whoever runs `check`, and a U+202E would reorder a CI log line.
-/// So every control character and every invisible bidi or zero-width
-/// formatting character is replaced by its `\u{..}` escape, and the result is
-/// cut to [`MAX_MESSAGE_CHARS`].
+/// terminal of whoever runs `check`, a U+202E would reorder a CI log line, and
+/// a U+2028 would forge a new line in web log viewers.
 ///
-/// | input            | output        |
-/// |------------------|---------------|
-/// | `P200 ESC[2J`    | `P200 \u{1b}[2J` |
-/// | `a<LF>b`         | `a\nb`        |
-/// | `x U+202E y`     | `x \u{202e} y` |
-pub(crate) fn printable(text: &str) -> String {
+/// ## Why a whitelist
+///
+/// The messages are diagnostics about ASCII assembly and Nib source, so
+/// nothing outside printable ASCII is needed to read them.  A blacklist of
+/// "dangerous" characters keeps missing some (U+2028, U+061C, U+2060, U+00AD,
+/// tag characters, variation selectors were all found by review), so the rule
+/// is the reverse: a space or a visible ASCII character passes; *every* other
+/// character becomes its `\u{..}` (or `\n`, `\t`) escape.  The result is cut
+/// to [`MAX_MESSAGE_CHARS`] and, if cut, ends in `...[truncated]`.
+///
+/// | input            | output             |
+/// |------------------|--------------------|
+/// | `P200 ESC[2J`    | `P200 \u{1b}[2J`   |
+/// | `a<LF>b`         | `a\nb`             |
+/// | `x U+2028 y`     | `x \u{2028} y`     |
+/// | `café`           | `caf\u{e9}`        |
+pub fn printable(text: &str) -> String {
     let mut out = String::new();
+    let mut cut = false;
     for c in text.chars() {
-        let invisible = matches!(c,
-            '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' |
-            '\u{2066}'..='\u{2069}' | '\u{FEFF}');
-        if c.is_control() || invisible {
-            out.extend(c.escape_default());
-        } else {
+        if c == ' ' || c.is_ascii_graphic() {
             out.push(c);
+        } else {
+            out.extend(c.escape_default());
+        }
+        if out.len() > MAX_MESSAGE_CHARS {
+            cut = true;
+            break;
         }
     }
-    out.chars().take(MAX_MESSAGE_CHARS).collect()
+    if cut {
+        // Everything in `out` is ASCII, so byte length is character count.
+        out.truncate(MAX_MESSAGE_CHARS);
+        out.push_str("...[truncated]");
+    }
+    out
 }
 
 /// Compile (or assemble) source text.
