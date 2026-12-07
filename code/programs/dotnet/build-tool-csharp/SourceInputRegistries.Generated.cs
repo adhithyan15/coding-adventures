@@ -1122,7 +1122,6 @@ internal static class SourceInputRegistryProjection
           "code/packages/python/clr-simulator",
           "code/packages/python/device-simulator",
           "code/packages/python/dsp-wavelets",
-          "code/packages/python/fp-arithmetic",
           "code/packages/python/indian-music-theory",
           "code/packages/python/indian-percussion",
           "code/packages/python/indian-plucked-drone",
