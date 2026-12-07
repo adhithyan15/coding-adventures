@@ -26,6 +26,9 @@ fn poc5_shapes_and_every_non_scalar_value_are_rejected() {
         r#"{"k":{}}"#,
         r#"{"k":1.5}"#,
         r#"{"k":1e2}"#,
+        r#"{"k":-0}"#,
+        r#"{"k":0.0}"#,
+        r#"{"k":1E400}"#,
         r#"{"k":true}"#,
         r#"{"k":false}"#,
         r#"{"k":null}"#,
@@ -158,4 +161,18 @@ fn cloning_parameters_stays_inside_the_byte_budget() {
         nl.flatten().unwrap_err(),
         NetlistError::LimitExceeded(_)
     ));
+}
+
+#[test]
+fn numbers_that_are_not_plain_i64_fail_closed() {
+    // `-0` is read by serde_json as a float, so it is rejected (documented).
+    // The parameter visitor implements only `visit_i64` / `visit_u64` /
+    // `visit_str`; if `arbitrary_precision` were ever unified on, numbers
+    // would arrive as a map and be rejected too, never accepted unchecked.
+    for lit in ["-0", "-0.0", "0e0", "1.0", "123456789012345678901234567890"] {
+        let e = Netlist::from_json(&doc(&format!(r#"{{"k":{lit}}}"#))).unwrap_err();
+        assert!(matches!(e, NetlistError::Json(_)), "{lit}: {e}");
+        assert!(e.to_string().contains("integer or a string"), "{lit}: {e}");
+    }
+    assert!(Netlist::from_json(&doc(r#"{"k":0}"#)).is_ok());
 }

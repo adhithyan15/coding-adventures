@@ -17,6 +17,15 @@
 
 ### Security
 
+- Round 6 (security review): per-clone charges were about 3x too low because
+  they ignored hashbrown buckets and malloc chunk rounding (poc6: 278 MB RSS).
+  Now 192 B per parameter, 176 B per connection and 192 B per instance plus
+  16-rounded payloads (`PARAM_BYTES`, `CONN_BYTES`, `INST_BYTES`), and
+  `MAX_FLAT_BYTES` is 128 MiB so a 100 000-cell design still flattens. The
+  `worst_case` example reports peak RSS (VmHWM) next to counted heap; all rows
+  are under 256 MB RSS. Parameter error message shortened; test pins
+  fail-closed numbers (`-0`, floats, big integers).
+
 - Round 5 (security review): instance `parameters` are now `int (i64) | string
   (<= 256 bytes)` as the spec says, at most 64 per instance
   (`MAX_PARAMS_PER_INSTANCE`) and 100 000 per document (`MAX_PARAMS_TOTAL`);

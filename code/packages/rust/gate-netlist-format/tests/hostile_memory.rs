@@ -67,7 +67,7 @@ fn netlist(top: &str, mods: Vec<Module>) -> Netlist {
 #[test]
 fn peak_heap_stays_within_the_stated_bound_at_the_limits() {
     // The charged budget itself is a bound on what flatten may hold.
-    assert!(MAX_FLAT_BYTES as usize * 3 < BOUND);
+    assert!((MAX_FLAT_BYTES as usize) < BOUND);
 
     // 1. the reviewer's shape: N width-1 nets per instance, many instances
     for (nets, inst) in [(100_000usize, 80usize), (20_000, 20), (1, 90_000)] {

@@ -79,8 +79,7 @@ where
 /// no nested value ever exists and a clone costs a known, small amount.
 struct ParamValue(serde_json::Value);
 
-const PARAM_EXPECTED: &str =
-    "a parameter value must be an integer or a string of at most 256 bytes";
+const PARAM_EXPECTED: &str = "an integer or a string of at most 256 bytes";
 
 impl<'de> Deserialize<'de> for ParamValue {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
@@ -185,7 +184,7 @@ pub const MAX_FLAT_WORK: u64 = 5_000_000;
 /// Charged memory `flatten` may hold: names, cloned instance parameters, and a
 /// realistic per-net (128 B), per-bound-bit (24 B) and per-scope-entry (64 B)
 /// cost. Peak heap stays well under 256 MB (see the README table).
-pub const MAX_FLAT_BYTES: u64 = 64 * 1024 * 1024;
+pub const MAX_FLAT_BYTES: u64 = 128 * 1024 * 1024;
 /// Longest allowed module, port, net, instance, pin or cell-type name, in
 /// bytes. (Flattened names concatenate up to `MAX_HIER_DEPTH` of them.)
 pub const MAX_NAME_LEN: usize = 256;

@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/gate-netlist-format",
-  "source_digest": "ed9f04a270f21e6f79e8300da9272fc0e63b8432e0a365bd4aac7a926c82c05d",
+  "source_digest": "ff4569d4d39deb312439ff463b069a475933abeedc673635c21ee0dc3de80b8c",
   "manifest_digest": "d4ffebcb54dddce07aceff4faff6c15b35dc5ea06918bf5a8eb2b13f5903fbb7",
   "declared_effects": [],
   "entry_points": [],

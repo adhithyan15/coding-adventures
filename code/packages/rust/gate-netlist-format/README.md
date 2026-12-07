@@ -102,7 +102,7 @@ These public constants bound every analysis and are enforced by `from_json`,
 | `MAX_FLAT_CELLS` | 100 000 | instances (user-module and built-in) `flatten` may expand |
 | `MAX_HIER_DEPTH` | 64 | module nesting depth `flatten` follows |
 | `MAX_FLAT_WORK` | 5 000 000 | elementary steps (connection bits resolved, port/net bits bound) `flatten` may spend |
-| `MAX_FLAT_BYTES` | 64 MiB | charged memory `flatten` may hold: names, cloned parameters, and realistic per-net (128 B), per-bound-bit (24 B) and per-scope-entry (64 B) costs; credited back when a hierarchy frame is left |
+| `MAX_FLAT_BYTES` | 128 MiB | charged memory `flatten` may hold: names, cloned parameters, and realistic per-net (128 B), per-bound-bit (24 B) and per-scope-entry (64 B) costs, and per cloned record 192 B + 16-rounded key and value per parameter, 176 B + rounded key, net and bits per connection, 192 B + rounded name per instance (derived from hashbrown bucket size at partial load plus malloc 16-byte granules); credited back when a hierarchy frame is left |
 | `MAX_NAME_LEN` | 256 | longest module/port/net/instance/pin/cell-type name |
 | `MAX_TOTAL_BITS` | 4 000 000 | declared bits across all modules |
 | `MAX_JSON_BYTES` | 4 MiB | largest document `from_json` parses; callers should also cap what they read from disk/network to about this size before calling |
@@ -300,7 +300,7 @@ named. `L-` rows are limits, `R-` rows are recursion.
 | `step`: child ports loop | charges the port width (>= 1) each | `cwe770_work_limit_on_wide_rebinding` |
 | `step`: child nets loop | **found by this audit**: nets that shadow a port were skipped without charge, so the loop was free per instance; now charges 1 per net, skipped or not | `amp_flatten_charges_nets_that_shadow_a_port` |
 | `step`: `child_prefix` | **found by this audit**: a prefix of up to `MAX_HIER_DEPTH` names is copied per user instance; now charged to `MAX_FLAT_BYTES` | `amp_flatten_charges_the_prefix_copy_of_every_user_instance` |
-| `step`: built-in copy, `param_size`, clone | the bytes it will copy are charged to `MAX_FLAT_BYTES` before `clone`: each parameter `64 + key + value` bytes (round 5: the old `json_size` undercharged nested values by 2-4x, a 3.8 MB object of 400k keys x 8 copies peaked at 318 MB; nested values no longer exist) | `cwe770_byte_limit_on_cloned_parameters`; `cloned_parameters_are_charged_against_the_byte_budget`; `hostile_params::cloning_parameters_stays_inside_the_byte_budget`; `hostile_memory` |
+| `step`: built-in copy, `param_size`, clone | the bytes it will copy are charged to `MAX_FLAT_BYTES` before `clone`: each parameter `PARAM_BYTES` (192) + 16-rounded key and value, each connection `CONN_BYTES` (176) + rounded key, net and bits, each instance `INST_BYTES` (192) (round 6: the first charge, `64 + key + value`, was about 3x too low once hashbrown buckets and malloc chunks are counted: 15 one-byte parameters on 6 600 cells x 30 copies peaked at 278 MB RSS; round 5: the old `json_size` undercharged nested values by 2-4x, a 3.8 MB object of 400k keys x 8 copies peaked at 318 MB; nested values no longer exist) | `cwe770_byte_limit_on_cloned_parameters`; `cloned_parameters_are_charged_against_the_byte_budget`; `hostile_params::cloning_parameters_stays_inside_the_byte_budget`; `hostile_memory` |
 | `bits_of`, scopes | about 24 bytes per bit; the top scope is its module's declared bits (<= `MAX_FLAT_BITS`), the frames live at once are distinct modules (<= `MAX_TOTAL_BITS` declared bits in all) | `cwe770_bits_per_module_and_per_netlist` |
 | `expand_all` frame stack | at most `MAX_HIER_DEPTH` frames, on the heap (R-1) | `cwe674_flatten_and_validate_at_max_depth_on_a_64k_stack` |
 | output module | O(flat nets + flat instances), each charged above | `cwe770_*` |
@@ -329,40 +329,43 @@ or `flatten` is not covered by the parameter-shape check (`to_json` of such a ne
 Acceptance bar: in a release build the worst case of every public operation at
 the default limits takes at most about 2 s and 256 MB peak heap. Reproduce with
 `cargo run --release --example worst_case` (counting global allocator; also
-pinned by `tests/hostile_memory.rs`, bound 256 MB).
+pinned by `tests/hostile_memory.rs`, bound 256 MB). "Peak RSS" is Linux `VmHWM` read from `/proc/self/status` after resetting it (`n/a` elsewhere); it also includes the live input netlist and memory the process has not returned to the OS, so it is an upper bound. The counting allocator cannot see malloc chunk rounding, which is why both columns are shown.
 
-| Operation | Shape | Time | Peak heap | Result |
-|---|---|---|---|---|
-| from_json | 4194147 B document of 41635 instances | 0.03 s | 24 MB | ok |
-| from_json | document over `MAX_JSON_BYTES` | 0.00 s | 0 MB | refused |
-| from_json | 4 MiB of `[` (nesting) | 0.00 s | 0 MB | refused |
-| from_json | 93449 ports of width 4096 (bit limit) | 0.02 s | 5 MB | refused |
-| validate | R3: 60000 output ports x 30000 bare instances | 0.05 s | 17 MB | 101 errors |
-| validate | R3: 200000 output ports x 100000 bare instances | 0.22 s | 45 MB | 101 errors |
-| validate | summary scan: 3500 long-named in/out ports (4 MiB of JSON) | 0.02 s | 5 MB | |
-| to_json | the same netlist | 0.00 s | 6 MB | |
-| validate | 160k-pair summary, 20000 bare instances | 0.01 s | 5 MB | 101 errors, 0 warnings |
-| validate | 160k-pair summary, 20000 output only instances | 0.02 s | 2 MB | 103 errors, 0 warnings |
-| validate | 160k-pair summary, 20000 input only instances | 0.06 s | 5 MB | 0 errors, 0 warnings |
-| validate | 160k-pair summary, 60 fully connected instances | 0.01 s | 13 MB | 0 errors, 1 warnings |
-| validate | 100000 cells in one module, 25 drivers per net | 0.11 s | 2 MB | 101 errors |
-| validate | 999 424 declared bits (limit 1 000 000), no cells | 0.01 s | 20 MB | |
-| validate | 100 000 cells forming 4096-node cycles and multi-driver bits | 0.10 s | 2 MB | 102 errors |
-| flatten | 99 000 cells, 99 x 1000-cell leaf (cells ~ limit) | 0.14 s | 57 MB | |
-| to_json | the flattened 99 000-cell netlist (12336330 B) | 0.04 s | 17 MB | |
-| validate | the flattened 99 000-cell netlist | 0.11 s | 4 MB | |
-| flatten | 100000 width-1 nets x 80 instances | 0.61 s | 49 MB | limit error |
-| flatten | 20000 width-1 nets x 20 instances | 0.48 s | 40 MB | ok |
-| flatten | 4096-bit net x 300 instances (bit budget) | 0.00 s | 0 MB | limit error |
-| flatten | 64 levels x 2 children x 4096-bit port (work budget) | 0.02 s | 6 MB | limit error |
-| flatten | 60 levels of 250-byte names, 20k user instances at the bottom | 0.00 s | 1 MB | limit error |
-| flatten | 64 params x 256 B key+value per leaf x 1000 instances | 0.01 s | 40 MB | ok |
-| to_json | the flattened parameter netlist | 0.04 s | 34 MB | 33219005 B |
-| flatten | 64 params x 256 B key+value per leaf x 3000 instances | 0.03 s | 73 MB | limit error |
-| from_json | 970569 B of small parameters, 100k total | 0.02 s | 12 MB | ok |
+| Operation | Shape | Time | Peak heap (counted) | Peak RSS | Result |
+|---|---|---|---|---|---|
+| from_json | 4194147 B document of 41635 instances | 0.04 s | 24 MB | 37 MB | ok |
+| from_json | document over `MAX_JSON_BYTES` | 0.00 s | 0 MB | 45 MB | refused |
+| from_json | 4 MiB of `[` (nesting) | 0.00 s | 0 MB | 50 MB | refused |
+| from_json | 93449 ports of width 4096 (bit limit) | 0.01 s | 5 MB | 61 MB | refused |
+| validate | R3: 60000 output ports x 30000 bare instances | 0.06 s | 17 MB | 38 MB | 101 errors |
+| validate | R3: 200000 output ports x 100000 bare instances | 0.71 s | 45 MB | 91 MB | 101 errors |
+| validate | summary scan: 3500 long-named in/out ports (4 MiB of JSON) | 0.03 s | 5 MB | 49 MB | |
+| to_json | the same netlist | 0.00 s | 6 MB | 49 MB | |
+| validate | 160k-pair summary, 20000 bare instances | 0.01 s | 5 MB | 49 MB | 101 errors, 0 warnings |
+| validate | 160k-pair summary, 20000 output only instances | 0.02 s | 2 MB | 53 MB | 103 errors, 0 warnings |
+| validate | 160k-pair summary, 20000 input only instances | 0.05 s | 5 MB | 54 MB | 0 errors, 0 warnings |
+| validate | 160k-pair summary, 60 fully connected instances | 0.00 s | 13 MB | 54 MB | 0 errors, 1 warnings |
+| validate | 100000 cells in one module, 25 drivers per net | 0.08 s | 2 MB | 77 MB | 101 errors |
+| validate | 999 424 declared bits (limit 1 000 000), no cells | 0.01 s | 20 MB | 77 MB | |
+| validate | 100 000 cells forming 4096-node cycles and multi-driver bits | 0.08 s | 2 MB | 78 MB | 102 errors |
+| flatten | 99 000 cells, 99 x 1000-cell leaf (cells ~ limit) | 0.11 s | 57 MB | 86 MB | |
+| to_json | the flattened 99 000-cell netlist (12336330 B) | 0.03 s | 17 MB | 98 MB | |
+| validate | the flattened 99 000-cell netlist | 0.08 s | 4 MB | 99 MB | |
+| flatten | 100000 width-1 nets x 80 instances | 0.92 s | 88 MB | 154 MB | limit error |
+| flatten | 20000 width-1 nets x 20 instances | 0.34 s | 40 MB | 106 MB | ok |
+| flatten | 4096-bit net x 300 instances (bit budget) | 0.00 s | 0 MB | 106 MB | limit error |
+| flatten | 64 levels x 2 children x 4096-bit port (work budget) | 0.02 s | 6 MB | 106 MB | limit error |
+| flatten | 60 levels of 250-byte names, 20k user instances at the bottom | 0.00 s | 1 MB | 106 MB | limit error |
+| flatten | 64 params x 256 B key+value per leaf x 1000 instances | 0.01 s | 40 MB | 106 MB | ok |
+| to_json | the flattened parameter netlist | 0.03 s | 34 MB | 140 MB | 33219005 B |
+| flatten | 64 params x 256 B key+value per leaf x 3000 instances | 0.04 s | 120 MB | 130 MB | limit error |
+| from_json | 970569 B of small parameters, 100k total | 0.01 s | 12 MB | 130 MB | ok |
+| flatten | 15 one-byte params x 6600 DFF_RS cells x 30 copies | 0.18 s | 79 MB | 150 MB | limit error |
+| flatten | 29 one-byte params x 1 DFF_RS cells x 45000 copies | 0.15 s | 84 MB | 156 MB | limit error |
 
 ## Known LOW findings
 
+- `-0` as a parameter is rejected: serde_json reads it as a float. Numbers that are not plain `i64` (floats, exponents, big integers) are rejected, and would stay rejected (fail closed) if `arbitrary_precision` were ever unified on (`numbers_that_are_not_plain_i64_fail_closed`).
 - `Debug` output and the raw public fields (`Netlist`, `Instance`, ...) are not
   sanitised: only `Display` of errors and validation messages escape control
   and invisible characters. A caller that logs `{:?}` of untrusted data or its
@@ -388,7 +391,7 @@ pinned by `tests/hostile_memory.rs`, bound 256 MB).
 | `#![forbid(unsafe_code)]` at the crate root | pass |
 | `required_capabilities.json` (`capabilities: []`, pure library, no fs/env/time/randomness) | pass |
 | Capability analyzer `--dir .`, `--check-module`, `--verify-cert effect_certificate.json` (in `BUILD` and `BUILD_windows`) | pass |
-| Line coverage >= 95% | pass: 98.77% (1 701 lines, 21 missed; rustc LLVM instrumentation, see below) |
+| Line coverage >= 95% | pass: 98.77% (1 707 lines, 21 missed; rustc LLVM instrumentation, see below) |
 | Branch coverage >= 95% | pass: 97.98% (346 branches, 7 missed) |
 | Seeded fuzz / hostile-input tests on `from_json`, `validate`, `flatten` | pass (`tests/hostile_fuzz.rs`; `HNL_FUZZ_ITERS` env var runs longer; 20 000 iterations per strategy soaked clean on the final code) |
 | Integration round trip JSON -> validate -> flatten -> validate -> JSON | pass (`tests/test_integration.rs`) |
