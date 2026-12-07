@@ -1116,7 +1116,6 @@ internal static class SourceInputRegistryProjection
         "exact_roots": [
           "code/packages/python/assembler",
           "code/packages/python/blas-library",
-          "code/packages/python/bytecode-compiler",
           "code/packages/python/ca-capability-analyzer",
           "code/packages/python/clock",
           "code/packages/python/clr-simulator",
@@ -1136,8 +1135,6 @@ internal static class SourceInputRegistryProjection
           "code/packages/python/lexer",
           "code/packages/python/logic-gates",
           "code/packages/python/music-analysis",
-          "code/packages/python/parallel-execution-engine",
-          "code/packages/python/parser",
           "code/packages/python/simulator-protocol",
           "code/packages/python/state-machine",
           "code/packages/python/synth-fm-wavetable",
