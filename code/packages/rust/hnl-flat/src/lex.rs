@@ -122,10 +122,10 @@ impl<'a> Line<'a> {
         let tok = self.word()?;
         let b = tok.bytes;
         // Length first: a hostile 1 MB "integer" is rejected by one compare.
-        let well_formed = !b.is_empty()
-            && b.len() <= 10
+        // (`word` never returns an empty token, so `b` has a first byte.)
+        let well_formed = b.len() <= 10
             && b.iter().all(u8::is_ascii_digit)
-            && (b[0] != b'0' || b.len() == 1);
+            && (b.first() != Some(&b'0') || b.len() == 1);
         if !well_formed {
             return Err(self.err(ErrorKind::BadInteger, &tok));
         }

@@ -1,0 +1,11 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/hnl-flat",
+  "source_digest": "a7cb8fe881d55bad6c355716edba9253d183cd0f604d304bd1f651c1dac617d6",
+  "manifest_digest": "a16aa060904c735dacd06b926c8d981eeb84a5f0735e0d4f401bba3c42ee510b",
+  "declared_effects": [],
+  "entry_points": [],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}
