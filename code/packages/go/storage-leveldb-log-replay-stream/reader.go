@@ -52,7 +52,7 @@ type Reader struct {
 	cursor        storageleveldblogblockcursor.Cursor
 	cursorActive  bool
 	replayer      storageleveldblogreplayrecords.Replayer
-	report        func(Report)
+	report        func(Report) error
 	sticky        error
 	resyncing     bool
 }
@@ -63,12 +63,33 @@ func New(reader io.ReaderAt, fileSize int64, maxRecordBytes int, report func(Rep
 	return NewAt(reader, fileSize, 0, maxRecordBytes, report)
 }
 
+// NewWithReportPolicy creates a zero-offset reader whose report callback may
+// reject a report. A rejection stops replay before another callback, read, or
+// record delivery, and becomes the reader's sticky error.
+func NewWithReportPolicy(reader io.ReaderAt, fileSize int64, maxRecordBytes int, report func(Report) error) (Reader, error) {
+	return newAt(reader, fileSize, 0, maxRecordBytes, report)
+}
+
+func legacyReportPolicy(report func(Report)) func(Report) error {
+	if report == nil {
+		return nil
+	}
+	return func(observation Report) error {
+		report(observation)
+		return nil
+	}
+}
+
 // NewAt starts physical replay from the block containing initialOffset. A
 // request in the final five bytes of a block starts at the next block because
 // no physical header can begin there. A positive offset activates LevelDB-
 // style record-boundary resynchronization. The initial offset and any rounded
 // block start at or beyond fileSize cause no source read.
 func NewAt(reader io.ReaderAt, fileSize, initialOffset int64, maxRecordBytes int, report func(Report)) (Reader, error) {
+	return newAt(reader, fileSize, initialOffset, maxRecordBytes, legacyReportPolicy(report))
+}
+
+func newAt(reader io.ReaderAt, fileSize, initialOffset int64, maxRecordBytes int, report func(Report) error) (Reader, error) {
 	if reader == nil {
 		return Reader{}, storageexactreadat.ErrNilReader
 	}
@@ -176,7 +197,9 @@ func (reader *Reader) Next() (Record, bool, error) {
 			reader.offset = item.Offset
 			return Record{}, false, reader.fail(err)
 		}
-		reader.emitLogical(item.Offset, reader.cursor.Offset(), outcome.Drop)
+		if err := reader.emitLogical(item.Offset, reader.cursor.Offset(), outcome.Drop); err != nil {
+			return Record{}, false, reader.fail(err)
+		}
 		if outcome.Complete {
 			return Record{Offset: outcome.Offset, Bytes: outcome.Bytes}, true, nil
 		}
@@ -214,19 +237,21 @@ func (reader *Reader) handlePhysicalFault(fault error) (bool, error) {
 		reader.finish()
 		return false, nil
 	case storageleveldblogreplayphysicalfault.SkipBlock:
-		drop := reader.replayer.BadPhysical()
-		reader.emitLogical(faultOffset, blockEnd, drop)
-		reader.advanceBlock()
-		return true, nil
 	case storageleveldblogreplayphysicalfault.ReportBadLength:
-		reader.emitAt(Report{Kind: PhysicalBadLength, Offset: faultOffset, Bytes: uint64(decision.DropBytes)}, blockEnd)
+		if err := reader.emitAt(Report{Kind: PhysicalBadLength, Offset: faultOffset, Bytes: uint64(decision.DropBytes)}, blockEnd); err != nil {
+			return false, err
+		}
 	case storageleveldblogreplayphysicalfault.ReportChecksum:
-		reader.emitAt(Report{Kind: PhysicalChecksum, Offset: faultOffset, Bytes: uint64(decision.DropBytes)}, blockEnd)
+		if err := reader.emitAt(Report{Kind: PhysicalChecksum, Offset: faultOffset, Bytes: uint64(decision.DropBytes)}, blockEnd); err != nil {
+			return false, err
+		}
 	default:
 		return false, storageleveldblogreplayphysicalfault.ErrUnexpectedFault
 	}
 	drop := reader.replayer.BadPhysical()
-	reader.emitLogical(faultOffset, blockEnd, drop)
+	if err := reader.emitLogical(faultOffset, blockEnd, drop); err != nil {
+		return false, err
+	}
 	reader.advanceBlock()
 	return true, nil
 }
@@ -249,20 +274,24 @@ func (reader *Reader) finish() {
 	reader.offset = reader.fileSize
 }
 
-func (reader *Reader) emitLogical(offset, consumed int64, drop storageleveldblogreplayrecords.Drop) {
+func (reader *Reader) emitLogical(offset, consumed int64, drop storageleveldblogreplayrecords.Drop) error {
 	if drop.Reason == storageleveldblogreplayrecords.NoDrop {
-		return
+		return nil
 	}
-	reader.emitAt(Report{Kind: LogicalDrop, Offset: offset, Bytes: drop.Bytes, Reason: drop.Reason}, consumed)
+	return reader.emitAt(Report{Kind: LogicalDrop, Offset: offset, Bytes: drop.Bytes, Reason: drop.Reason}, consumed)
 }
 
-func (reader *Reader) emitAt(report Report, consumed int64) {
+func (reader *Reader) emitAt(report Report, consumed int64) error {
 	if consumed < reader.initialOffset || report.Bytes > uint64(consumed-reader.initialOffset) {
-		return
+		return nil
 	}
 	if reader.report != nil {
-		reader.report(report)
+		if err := reader.report(report); err != nil {
+			reader.offset = report.Offset
+			return err
+		}
 	}
+	return nil
 }
 
 func (reader *Reader) fail(err error) error {
