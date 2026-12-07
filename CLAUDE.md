@@ -67,6 +67,19 @@
   5. Keep worktrees under `.claude/worktrees/` or `.codex/worktrees/`; do not scatter them elsewhere on disk.
   6. If you must leave a worktree behind with unmerged work, say why in the PR or hand-off.
 
+## Web consumers
+
+- **Mobile is a first-class consumer.** Responsive design is a release acceptance
+  requirement for every web surface, including generated documentation and
+  diagrams. Design for 320 CSS pixels first, then verify wider viewports, zoom,
+  keyboard/touch use and light/dark themes. Require readable content, complete
+  geometry and no page-level horizontal overflow. Hiding overflow or shrinking
+  text until it fits is not a fix. Dense diagrams may use an explicitly labelled,
+  keyboard-focusable local scroll region with visible instructions, a full-size
+  link and an accessible relationship summary. Follow
+  [MD03](code/specs/MD03-static-responsive-diagrams.md) for static diagram output;
+  missing mobile evidence must not be reported as a pass.
+
 ## Build System
 
 - The primary build tool is the Go implementation at `code/programs/go/build-tool/`
