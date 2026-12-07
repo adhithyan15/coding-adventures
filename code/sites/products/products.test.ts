@@ -65,7 +65,9 @@ describe("product model", () => {
 
 describe("claims lint", () => {
   it("includes showcase copy in the privacy checks", () => {
-    const value = raw("forme"); value.showcase.benefits[0].body = "/home/private/path";
+    const value = raw("forme");
+    // Construct the synthetic path at runtime so source lint can scan this file normally.
+    value.showcase.benefits[0].body = ["", "home", "private", "path"].join("/");
     expect(lintProduct(parseProductModel(value), { repoRoot })).toEqual(expect.arrayContaining([expect.stringContaining("absolute home path")]));
   });
   it("passes every seed product against the repository", () => {
