@@ -23,6 +23,11 @@ error sticky. Use this when a consumer must refuse corruption before replay
 touches the next block. `New` and `NewAt` retain their reporting-and-resume
 behavior.
 
+`LastRecordEnd` returns the exclusive file offset after the most recent
+complete record returned by `Next`. It is absent until the first record is
+delivered, remains at that record's end across later drops and errors, and
+does not become the declared file size at EOF. It reads no additional bytes.
+
 Calls must be serialized. Keep the reader value in place after first use and do
 not reenter it from the reporting callback. The underlying file view must stay
 stable for the duration of the replay.

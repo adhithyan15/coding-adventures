@@ -31,7 +31,8 @@ fn direct_faulted_suite_cannot_publish_accepted_observations() {
     let (_summary, outcomes) = suite
         .run_recorded(&Options::default(), &mut tap)
         .expect("faulted suite executes for diagnostics");
-    harness::write_manifest_for(&outcomes);
+    harness::write_manifest_for(&outcomes)
+        .expect("refuse publication without attempting I/O");
     std::env::remove_var("WARRANT_EVIDENCE_OUT");
 
     assert!(
