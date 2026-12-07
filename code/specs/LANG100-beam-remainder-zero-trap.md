@@ -16,12 +16,16 @@ existing semantics.
 ## Validation
 
 The direct lowering test checks that runtime type checks and the zero-divisor
-trap precede the `erlang:rem/2` BIF. The source gate compiles each ordinary
-Twig case once and passes the same canonical IIR to BEAM. It covers literal and
-runtime zero divisors and signed nonzero controls. Zero cases pass only when
-the runner reports exactly `Trap.DivZero`, with empty stdout, normal wrapper
-status, and no signal. Generic `badarith`, arbitrary crashes, load failures,
-and setup failures are not passing observations.
+trap precede the `erlang:rem/2` BIF; its opcode model also checks integer zero,
+signed nonzero values, and generic errors for a non-integer in either operand
+position. The source gate compiles each ordinary Twig case once and passes the
+same canonical IIR to BEAM. It covers literal and runtime zero divisors and
+signed nonzero controls. Two valid mixed-numeric IIR controls run under real
+Erlang to confirm that a non-integer in either operand position still reports
+`badarith`. Zero cases pass only when the runner reports exactly
+`Trap.DivZero`, with empty stdout, normal wrapper status, and no signal. Generic
+`badarith` for integer zero, arbitrary crashes, load failures, and setup
+failures are not passing observations.
 
 ## Scope
 
