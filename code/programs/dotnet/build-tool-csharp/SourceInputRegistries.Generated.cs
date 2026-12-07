@@ -1135,7 +1135,6 @@ internal static class SourceInputRegistryProjection
           "code/packages/python/lexer",
           "code/packages/python/logic-gates",
           "code/packages/python/music-analysis",
-          "code/packages/python/simulator-protocol",
           "code/packages/python/synth-fm-wavetable",
           "code/packages/python/synth-physical-granular",
           "code/packages/python/synth-subtractive",
