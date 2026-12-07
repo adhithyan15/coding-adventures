@@ -43,7 +43,7 @@ class ResetControlSourceTests(unittest.TestCase):
         self.assertIn('message.get("package_id")', controller)
         self.assertIn('profile.get("test")', controller)
         self.assertIn('git_command(["show", f"{SOURCE_COMMIT}:{relative}"])', controller)
-        self.assertIn('copy_committed_package(package_name, destination)', controller)
+        self.assertIn('copy_committed_package(directory, destination)', controller)
         self.assertIn('code/fixtures/board-vm/protocol/v1/response-exchanges.tsv', controller)
         self.assertIn('"retained_external_inputs": retained_external_inputs', controller)
         self.assertNotIn("from warrant_negctl import", controller)
@@ -192,8 +192,20 @@ class ResetControlSourceTests(unittest.TestCase):
         MODULE.SOURCE_COMMIT = MODULE.git_command(["rev-parse", "HEAD"]).decode("ascii").strip()
         resolver, local, resolved, edges, features, projection = MODULE.selected_manifest_projection()
         self.assertIn(resolver, {"1", "2", "3"})
-        self.assertEqual(local, sorted((name, "0.1.0") for name in MODULE.LOCAL_CLOSURE))
-        self.assertEqual(resolved, sorted((name, "0.1.0", None) for name in MODULE.LOCAL_CLOSURE))
+        expected_local = [
+            ("board-vm-client", "0.1.0"),
+            ("board-vm-device", "0.1.0"),
+            ("board-vm-host", "0.1.0"),
+            ("board-vm-ir", "0.1.0"),
+            ("board-vm-loopback", "0.1.0"),
+            ("board-vm-protocol", "0.1.0"),
+            ("board-vm-runtime", "0.1.0"),
+            ("coding_adventures_sha256", "0.1.0"),
+            ("coding_adventures_test_bootstrap", "0.5.2"),
+            ("coding_adventures_zeroize", "0.1.1"),
+        ]
+        self.assertEqual(local, expected_local)
+        self.assertEqual(resolved, [(name, version, None) for name, version in expected_local])
         self.assertEqual({package["name"] for package in projection["packages"]}, set(MODULE.LOCAL_CLOSURE))
         self.assertEqual(features, {name: [] for name in MODULE.LOCAL_CLOSURE})
         self.assertEqual(projection["edges"], edges)
@@ -208,6 +220,9 @@ class ResetControlSourceTests(unittest.TestCase):
             variant = MODULE.write_reduced_workspace(
                 Path(temporary) / "baseline", "baseline", resolver, resolved, local, edges, features, None
             )
+            for directory in ("sha256", "test-bootstrap", "zeroize"):
+                self.assertIn(directory, variant["members"])
+                self.assertTrue((Path(variant["rust_root"]) / directory / "Cargo.toml").is_file())
             expected_fixture = MODULE.committed_file_bytes(MODULE.RESPONSE_EXCHANGE_FIXTURE)
             fixture_copy = Path(variant["rust_root"]).parents[2] / MODULE.RESPONSE_EXCHANGE_FIXTURE
             self.assertEqual(fixture_copy.read_bytes(), expected_fixture)

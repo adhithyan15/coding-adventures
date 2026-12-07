@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../document-ast -e ../gfm-parser -e ../document-ast-to-html -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/test-bootstrap,python/document-ast,python/gfm-parser,python/document-ast-to-html
+PYTHONPATH="src:../test-bootstrap/src:../document-ast/src:../gfm-parser/src:../document-ast-to-html/src" python3 tests/test_commonmark.py
