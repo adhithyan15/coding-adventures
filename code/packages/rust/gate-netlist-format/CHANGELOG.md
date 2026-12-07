@@ -17,6 +17,17 @@
 
 ### Security
 
+- Round 7 (security review): a built-in copy's flat name is stored in the copy,
+  in the used-names set and (on a clash) as a counter-map key, and a
+  connection stores the resolved flat net name (possibly an ancestor's long
+  net); both were charged once or by the wrong length (306-370 MB RSS from
+  293 KB of JSON). `Names::unique` now reports the extra copy it keeps, the
+  used-set entry is charged, connections are charged by the resolved name
+  length, and the flat name is built with exact capacity. Net names are
+  charged per stored copy. `hostile_memory.rs` adds both shapes (distinct and
+  paired names, long parent net) and asserts counted heap and peak RSS (Linux)
+  under 256 MB; `MAX_FLAT_BYTES` stays 128 MiB.
+
 - Round 6 (security review): per-clone charges were about 3x too low because
   they ignored hashbrown buckets and malloc chunk rounding (poc6: 278 MB RSS).
   Now 192 B per parameter, 176 B per connection and 192 B per instance plus
