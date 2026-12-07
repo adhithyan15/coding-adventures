@@ -112,12 +112,12 @@ fn an_inout_pin_counts_as_an_external_driver() {
 
 #[test]
 fn a_child_whose_graph_hit_the_edge_cap_has_no_summary_for_its_parent() {
-    // `inner` holds exactly MAX_EDGES (10M) combinational edges from ten
-    // fully connected 1000 x 1000 hubs, and then one more cell: that cell's
+    // `inner` holds exactly MAX_EDGES (1M) combinational edges from sixteen
+    // fully connected 250 x 250 hubs, and then one more cell: that cell's
     // edge is refused (built-in path) and the graph is truncated. `inner` is
     // itself instantiated, so its summary is asked for and is `None`: the
     // parent says so in a warning instead of silently skipping cycles.
-    let n = 1000u32;
+    let n = 250u32;
     let mut hub = Module::new("big");
     hub.ports.push(Port::new("i", Direction::Input, n));
     hub.ports.push(Port::new("o", Direction::Output, n));
@@ -147,7 +147,7 @@ fn a_child_whose_graph_hit_the_edge_cap_has_no_summary_for_its_parent() {
     let mut inner = Module::new("inner");
     inner.ports.push(Port::new("a", Direction::Input, n));
     inner.nets.push(Net::new("extra", 1));
-    for k in 0..10 {
+    for k in 0..16 {
         inner.nets.push(Net::new(format!("y{k}"), n));
         inner.instances.push(
             Instance::new(format!("u{k}"), "big")

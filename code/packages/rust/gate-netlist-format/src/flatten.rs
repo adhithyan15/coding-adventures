@@ -66,6 +66,17 @@ use crate::netlist::{
     MAX_FLAT_CELLS, MAX_FLAT_WORK, MAX_HIER_DEPTH,
 };
 
+// Realistic memory per item, charged to `MAX_FLAT_BYTES` (measured: 100 000
+// width-1 nets in each of 80 instances took 1.37 GB, about 171 bytes per net,
+// while only the name bytes were charged). These are deliberately a little
+// pessimistic.
+/// A flat net: the `Net` record, its entry in the used-names set, bookkeeping.
+const NET_BYTES: u64 = 128;
+/// One bound bit in a scope: an `Rc<str>` handle plus the bit index.
+const BIT_BYTES: u64 = 24;
+/// One scope entry: map slot, key `String` header, `Vec` header.
+const ENTRY_BYTES: u64 = 64;
+
 /// One flat bit: `(flat net name, bit index)`.
 type FlatBit = (Rc<str>, u32);
 
@@ -172,7 +183,15 @@ impl<'a> Flattener<'a> {
         Ok(())
     }
 
-    fn fresh_net(&mut self, name: String, width: u32) -> Result<Rc<str>, NetlistError> {
+    /// Create a flat net and return the handle plus the bytes to charge to the
+    /// frame's scope (credited back when the frame is left). Everything is
+    /// charged BEFORE it is allocated.
+    fn fresh_net(
+        &mut self,
+        name: String,
+        width: u32,
+        frame_bytes: &mut u64,
+    ) -> Result<Rc<str>, NetlistError> {
         self.bits += u64::from(width);
         if self.bits > MAX_FLAT_BITS {
             return Err(NetlistError::LimitExceeded(format!(
@@ -180,7 +199,12 @@ impl<'a> Flattener<'a> {
             )));
         }
         self.charge_work(u64::from(width))?;
-        self.charge_bytes(name.len() as u64)?;
+        // persistent: the net record, the used-names entry, the name twice
+        self.charge_bytes(NET_BYTES + 2 * name.len() as u64)?;
+        // scope-lived: the bound bits (the `Vec` is built by the caller next)
+        let scope = ENTRY_BYTES + name.len() as u64 + BIT_BYTES * u64::from(width);
+        self.charge_bytes(scope)?;
+        *frame_bytes += scope;
         let name = self.net_names.unique(name);
         // Built directly: `Net::new` asserts, and widths were checked upstream.
         self.nets.push(Net {
@@ -251,6 +275,8 @@ impl<'a> Flattener<'a> {
         let mut pin_names: Vec<&String> = inst.connections.keys().collect();
         pin_names.sort();
         let mut resolved: HashMap<&str, Vec<FlatBit>> = HashMap::new();
+        // bytes held by `resolved` (moved into the child's scope, or freed)
+        let mut resolved_bytes = 0u64;
         for pin in pin_names {
             let slice = &inst.connections[pin];
             let (_, info) = pins.get(pin).ok_or_else(|| {
@@ -269,6 +295,9 @@ impl<'a> Flattener<'a> {
                 )));
             }
             self.charge_work(slice.bits.len() as u64)?;
+            let held = BIT_BYTES * slice.bits.len() as u64;
+            self.charge_bytes(held)?;
+            resolved_bytes += held;
             let bits = Self::resolve(scope, || format!("{}.{pin}", ctx()), slice)?;
             resolved.insert(pin.as_str(), bits);
         }
@@ -296,17 +325,24 @@ impl<'a> Flattener<'a> {
             // every user instance whether or not it has any nets.
             self.charge_bytes(child_prefix.len() as u64)?;
             let mut child_scope: Scope = HashMap::new();
-            // Ports: bind to the parent's bits; unconnected ports get a fresh net.
+            let mut frame_bytes = resolved_bytes; // the connected ports' bits
+                                                  // Ports: bind to the parent's bits; unconnected ports get a fresh net.
             for port in &child.ports {
                 self.charge_work(u64::from(port.width))?;
                 let bits = match resolved.remove(port.name.as_str()) {
                     Some(b) => b,
                     None => {
-                        let n =
-                            self.fresh_net(format!("{child_prefix}{}", port.name), port.width)?;
+                        let n = self.fresh_net(
+                            format!("{child_prefix}{}", port.name),
+                            port.width,
+                            &mut frame_bytes,
+                        )?;
                         Self::bits_of(&n, port.width)
                     }
                 };
+                let entry = ENTRY_BYTES + port.name.len() as u64;
+                self.charge_bytes(entry)?;
+                frame_bytes += entry;
                 child_scope.entry(port.name.clone()).or_insert(bits);
             }
             // Internal nets: fresh flat nets.
@@ -318,7 +354,11 @@ impl<'a> Flattener<'a> {
                 if child_scope.contains_key(&net.name) {
                     continue;
                 }
-                let n = self.fresh_net(format!("{child_prefix}{}", net.name), net.width)?;
+                let n = self.fresh_net(
+                    format!("{child_prefix}{}", net.name),
+                    net.width,
+                    &mut frame_bytes,
+                )?;
                 child_scope.insert(net.name.clone(), Self::bits_of(&n, net.width));
             }
             self.on_stack.insert(inst.cell_type.as_str());
@@ -328,6 +368,7 @@ impl<'a> Flattener<'a> {
                 module: child,
                 prefix: child_prefix,
                 scope: child_scope,
+                scope_bytes: frame_bytes,
                 next: 0,
                 entered: Some(inst.cell_type.as_str()),
             }));
@@ -370,6 +411,8 @@ impl<'a> Flattener<'a> {
                 );
             }
             self.instances.push(copy);
+            // `resolved` was consumed above: give its bytes back
+            self.bytes = self.bytes.saturating_sub(resolved_bytes);
         }
         Ok(None)
     }
@@ -388,6 +431,7 @@ impl<'a> Flattener<'a> {
         top_name: &'a str,
         top: &'a Module,
         scope: Scope,
+        top_bytes: u64,
     ) -> Result<(), NetlistError> {
         let mut frames = vec![Frame {
             mod_name: top_name,
@@ -396,6 +440,7 @@ impl<'a> Flattener<'a> {
             scope,
             next: 0,
             entered: None,
+            scope_bytes: top_bytes,
         }];
         while let Some(frame) = frames.last_mut() {
             let Some(inst) = frame.module.instances.get(frame.next) else {
@@ -404,6 +449,8 @@ impl<'a> Flattener<'a> {
                     self.on_stack.remove(name);
                 }
                 self.depth -= 1;
+                // the frame's scope is freed: give its bytes back
+                self.bytes = self.bytes.saturating_sub(frame.scope_bytes);
                 frames.pop();
                 continue;
             };
@@ -429,6 +476,8 @@ struct Frame<'a> {
     next: usize,
     /// The module name registered in `on_stack` for this frame (None: top).
     entered: Option<&'a str>,
+    /// Bytes charged for `scope` (credited back when the frame is popped).
+    scope_bytes: u64,
 }
 
 /// Flatten the hierarchy below `top_name` (which need not be `nl.top`).
@@ -460,7 +509,20 @@ pub(crate) fn flatten_module(nl: &Netlist, top_name: &str) -> Result<Netlist, Ne
         bytes: 0,
     };
 
-    // The top scope is the identity map.
+    // The top scope is the identity map. What it will hold is charged first.
+    let mut top_bytes = 0u64;
+    for (name, width) in top
+        .ports
+        .iter()
+        .map(|p| (&p.name, p.width))
+        .chain(top.nets.iter().map(|n| (&n.name, n.width)))
+    {
+        top_bytes += ENTRY_BYTES + name.len() as u64 + BIT_BYTES * u64::from(width);
+    }
+    f.charge_bytes(top_bytes)?;
+    for n in &top.nets {
+        f.charge_bytes(NET_BYTES + 2 * n.name.len() as u64)?;
+    }
     let mut scope: Scope = HashMap::new();
     for (name, width) in top
         .ports
@@ -472,7 +534,7 @@ pub(crate) fn flatten_module(nl: &Netlist, top_name: &str) -> Result<Netlist, Ne
             .entry(name.clone())
             .or_insert_with(|| Flattener::bits_of(&Rc::from(name.as_str()), width));
     }
-    f.expand_all(top_key.as_str(), top, scope)?;
+    f.expand_all(top_key.as_str(), top, scope, top_bytes)?;
 
     let mut flat = Module::new(top_name);
     flat.ports = top.ports.clone();

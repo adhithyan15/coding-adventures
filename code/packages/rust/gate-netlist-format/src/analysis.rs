@@ -73,20 +73,20 @@ use std::collections::{HashMap, HashSet};
 
 use crate::cells::BUILTIN_CELL_TYPES;
 use crate::diag::{clip, Sink, MAX_DIAGNOSTICS_PER_RULE};
-use crate::netlist::{Direction, Instance, Module, Netlist, Port};
+use crate::netlist::{Direction, Instance, Module, Netlist};
 
 /// Most dependency edges one module's bit graph may hold.
-const MAX_EDGES: usize = 10_000_000;
+const MAX_EDGES: usize = 1_000_000;
 /// Most (input bit, output bit) pairs in one module summary.
-const MAX_SUMMARY_PAIRS: usize = 2_000_000;
+const MAX_SUMMARY_PAIRS: usize = 200_000;
 /// Most search steps spent building one module summary.
-const MAX_SUMMARY_STEPS: u64 = 100_000_000;
+const MAX_SUMMARY_STEPS: u64 = 10_000_000;
 /// Whole-design caps: the per-module bounds above are not cumulative, so a
 /// design of many modules could still add up to unbounded work. Once one of
 /// these runs out, remaining modules skip R10 (with a warning).
-const MAX_TOTAL_EDGES: u64 = 50_000_000;
-const MAX_TOTAL_PAIRS: u64 = 4_000_000;
-const MAX_TOTAL_STEPS: u64 = 200_000_000;
+const MAX_TOTAL_EDGES: u64 = 5_000_000;
+const MAX_TOTAL_PAIRS: u64 = 400_000;
+const MAX_TOTAL_STEPS: u64 = 20_000_000;
 /// Drivers named in one R8 message; the rest are summarised as "+N more".
 const MAX_NAMED_DRIVERS: usize = 8;
 /// Nodes of a combinational cycle named in an R10 message.
@@ -106,6 +106,11 @@ pub(crate) struct PinInfo<'a> {
 /// the first declaration is the one found by name.
 pub(crate) struct PinTable<'a> {
     pub pins: Vec<PinInfo<'a>>,
+    /// Positions (in `pins`) of the INPUT pins, so that a per-instance check
+    /// of "is every input connected?" never walks the output pins: a module
+    /// with 200 000 outputs instantiated 100 000 times would otherwise cost
+    /// 20 000 000 000 steps for what the document spells in 12 MB.
+    pub inputs: Vec<u32>,
     index: HashMap<&'a str, usize>,
 }
 
@@ -115,7 +120,17 @@ impl<'a> PinTable<'a> {
         for (i, p) in pins.iter().enumerate() {
             index.entry(p.name).or_insert(i);
         }
-        Self { pins, index }
+        let inputs = pins
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.dir == Direction::Input)
+            .map(|(i, _)| i as u32)
+            .collect();
+        Self {
+            pins,
+            inputs,
+            index,
+        }
     }
 
     /// The pin called `name`, with its position.
@@ -533,13 +548,20 @@ fn summarize(module: &Module, g: &Graph, budget: &mut Budget) -> Option<Summary>
     let mut ranges = vec![(0usize, 0usize); module.ports.len()];
     let mut runs: Vec<(u32, usize, usize)> = Vec::new();
     let mut stack: Vec<u32> = Vec::new();
-    // Output ports only, so scanning them per searched bit is charged by width.
-    let outputs: Vec<(usize, &Port)> = module
+    // Output ports only, each with its first node id and usable width looked
+    // up ONCE here: the scan below runs per searched input bit and must not
+    // hash a port name each time (23 MB of ports cost 12 s that way).
+    let outputs: Vec<(u32, usize, u32)> = module
         .ports
         .iter()
         .enumerate()
         .filter(|(_, q)| q.direction == Direction::Output)
+        .filter_map(|(qi, q)| {
+            let &(off, w) = g.space.base.get(&q.name)?;
+            Some((qi as u32, off, q.width.min(w)))
+        })
         .collect();
+    let pair_cap = MAX_SUMMARY_PAIRS.min(budget.pairs as usize);
     for (pi, p) in module.ports.iter().enumerate() {
         if p.direction != Direction::Input {
             continue;
@@ -561,17 +583,21 @@ fn summarize(module: &Module, g: &Graph, budget: &mut Budget) -> Option<Summary>
                     }
                 }
             }
-            for &(qi, q) in &outputs {
-                steps += u64::from(q.width);
-                for (ob, id) in g.space.bit_ids(&q.name, q.width) {
-                    if stamp[id as usize] == round {
-                        pairs.push((pi as u32, b, qi as u32, ob));
+            for &(qi, off, w) in &outputs {
+                steps += u64::from(w).max(1);
+                for ob in 0..w {
+                    if stamp[off + ob as usize] == round {
+                        pairs.push((pi as u32, b, qi, ob));
+                        // checked as the list grows, not after the scan
+                        if pairs.len() > pair_cap {
+                            budget.steps = 0;
+                            budget.pairs = 0;
+                            return None;
+                        }
                     }
                 }
             }
-            if steps > MAX_SUMMARY_STEPS.min(budget.steps)
-                || pairs.len() > MAX_SUMMARY_PAIRS.min(budget.pairs as usize)
-            {
+            if steps > MAX_SUMMARY_STEPS.min(budget.steps) {
                 budget.steps = 0;
                 budget.pairs = 0;
                 return None;

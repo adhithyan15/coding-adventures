@@ -89,9 +89,9 @@ fn programmatic_zero_and_huge_widths_do_not_panic_or_allocate() {
 
 #[test]
 fn many_wide_nets_exceed_the_per_module_bit_budget() {
-    // 200 nets x 65536 bits = 13.1M declared bits, each net individually legal.
+    // 300 nets x 4096 bits = 1.2M declared bits, each net individually legal.
     let mut m = Module::new("t");
-    for i in 0..200 {
+    for i in 0..300 {
         m.nets.push(raw_net(&format!("n{i}"), MAX_WIDTH));
     }
     let mut nl = Netlist::new("t");
@@ -180,14 +180,14 @@ fn very_deep_acyclic_hierarchy_validates_without_recursion() {
 
 #[test]
 fn flat_bit_budget_is_enforced() {
-    // A child with a 65536-bit internal net, instantiated 200 times:
-    // 13M flat bits > MAX_FLAT_BITS, although every module is small.
+    // A child with a 4096-bit internal net, instantiated 300 times:
+    // 1.2M flat bits > MAX_FLAT_BITS, although every module is small.
     let mut child = Module::new("wide");
     child.ports.push(Port::new("a", Direction::Input, 1));
     child.nets.push(Net::new("bus", MAX_WIDTH));
     let mut top = Module::new("top");
     top.ports.push(Port::new("a", Direction::Input, 1));
-    for i in 0..200 {
+    for i in 0..300 {
         top.instances
             .push(Instance::new(format!("u{i}"), "wide").connect("a", NetSlice::single("a", 0)));
     }

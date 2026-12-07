@@ -17,6 +17,20 @@
 
 ### Security
 
+- Round 4 (security review): R3 walks only a cell's input pins
+  (`PinTable.inputs`; was all pins per instance, 20 G steps); `flatten`
+  charges realistic memory (128 B per net, 24 B per bound bit, 64 B per scope
+  entry, credited back at frame pop) so `MAX_FLAT_BYTES` bounds peak heap;
+  summary output bases precomputed and `MAX_SUMMARY_PAIRS` checked while
+  pushing; more invisible characters escaped (soft hyphen, variation
+  selectors, Hangul/braille fillers, no-break and typographic spaces).
+  **Default limits tightened** (about 10x any planned chip): `MAX_JSON_BYTES`
+  4 MiB, `MAX_FLAT_CELLS` 100 000, `MAX_WIDTH` 4 096, `MAX_HIER_DEPTH` 64,
+  `MAX_FLAT_BITS` 1 000 000, `MAX_TOTAL_BITS` 4 000 000, `MAX_FLAT_WORK`
+  5 000 000, `MAX_FLAT_BYTES` 64 MiB, validate budgets scaled down. New
+  `examples/worst_case.rs` and `tests/hostile_memory.rs`; README "Worst case
+  at the limits" and "Known LOW findings".
+
 - Round 3 (security review): `validate()` output is bounded -- per rule per
   module (`MAX_DIAGNOSTICS_PER_RULE`), globally (`MAX_DIAGNOSTICS`, errors and
   warnings budgeted separately), names clipped in messages, `check_limits`

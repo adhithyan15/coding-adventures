@@ -29,11 +29,11 @@ fn cwe190_widths_around_the_integer_limits() {
         "18446744073709551616",
         "1e10",
         "-1",
-        "65537",
+        "4097",
     ] {
         assert!(Netlist::from_json(&doc(w, "[0]")).is_err(), "width {w}");
     }
-    assert!(Netlist::from_json(&doc("65536", "[0]")).is_ok());
+    assert!(Netlist::from_json(&doc("4096", "[0]")).is_ok());
 }
 
 #[test]

@@ -165,10 +165,10 @@ fn amp_r7_out_of_range_bits_are_bounded() {
     // R7 is about 100 bytes of output per 2 bytes of JSON: a 65536-bit slice
     // of a 1-bit net.
     let mut m = Module::new("m");
-    m.ports.push(Port::new("w", Direction::Input, 65536));
+    m.ports.push(Port::new("w", Direction::Input, 4096));
     let mut top = Module::new("top");
     top.nets.push(Net::new("n", 1));
-    let bits: Vec<u32> = (0..65536).collect();
+    let bits: Vec<u32> = (0..4096).collect();
     for k in 0..40 {
         top.instances
             .push(Instance::new(format!("u{k}"), "m").connect(
@@ -379,7 +379,7 @@ fn all_bits(net: &str, n: u32) -> NetSlice {
 fn amp_e1_bare_instances_of_a_module_with_a_large_summary() {
     // 20 000 instances with nothing connected: before, each walked all 1M
     // summary pairs (2.5 ms apiece, ~40 minutes for 25 MB of JSON).
-    let n = 1000;
+    let n = 400;
     let mut top = Module::new("top");
     for k in 0..20_000 {
         top.instances.push(Instance::new(format!("u{k}"), "big"));
@@ -399,7 +399,7 @@ fn amp_e1_bare_instances_of_a_module_with_a_large_summary() {
 #[test]
 fn amp_e2_instances_that_connect_only_an_output() {
     // Pins exist but no input pin is connected: no pair can matter.
-    let n = 1000;
+    let n = 400;
     let mut top = Module::new("top");
     top.nets.push(Net::new("y", n));
     for k in 0..20_000 {
@@ -417,7 +417,7 @@ fn amp_e2_instances_that_connect_only_an_output() {
 fn amp_e3_instances_that_connect_only_an_input() {
     // The input reaches 1M (input bit, output bit) pairs, but the output port
     // is not connected, so the run of pairs is never opened.
-    let n = 1000;
+    let n = 400;
     let mut top = Module::new("top");
     top.ports.push(Port::new("a", Direction::Input, n));
     for k in 0..20_000 {
@@ -435,10 +435,10 @@ fn amp_e3_instances_that_connect_only_an_input() {
 fn amp_e4_fully_connected_instances_exhaust_the_budget_cleanly() {
     // Connect both ports: each instance really does contribute 1M edges. The
     // analysis stops at its budget and says so instead of running on.
-    let n = 1000;
+    let n = 400;
     let mut top = Module::new("top");
     top.ports.push(Port::new("a", Direction::Input, n));
-    for k in 0..300 {
+    for k in 0..30 {
         top.nets.push(Net::new(format!("y{k}"), n));
         top.instances.push(
             Instance::new(format!("u{k}"), "big")
@@ -492,12 +492,13 @@ fn amp_summary_index_still_finds_cycles_through_hierarchy() {
 fn one_instance_many_ports(n: u32) -> Netlist {
     let mut wide = Module::new("wide");
     let mut top = Module::new("top");
-    top.ports.push(Port::new("a", Direction::Input, n));
     let mut u = Instance::new("u", "wide");
     for k in 0..n {
         wide.ports
             .push(Port::new(format!("p{k}"), Direction::Input, 1));
-        u = u.connect(format!("p{k}"), NetSlice::single("a", k));
+        top.ports
+            .push(Port::new(format!("a{k}"), Direction::Input, 1));
+        u = u.connect(format!("p{k}"), NetSlice::single(format!("a{k}"), 0));
     }
     top.instances.push(u);
     netlist("top", vec![wide, top])
@@ -544,12 +545,12 @@ fn amp_many_instances_of_a_many_port_module_do_not_copy_its_pins() {
 
 #[test]
 fn amp_flatten_charges_the_prefix_copy_of_every_user_instance() {
-    // A 250-deep chain of 250-byte instance names (prefixes of ~60 KB), then a
+    // A 60-deep chain of 250-byte instance names (prefixes of ~15 KB), then a
     // leaf level with thousands of instances of an empty module. Each such
-    // instance builds a 60 KB prefix; those copies count against the byte
+    // instance builds a 15 KB prefix; those copies count against the byte
     // budget, so the attack ends in a clean error instead of gigabytes of
     // copying.
-    let depth = 250;
+    let depth = 60;
     let long = |k: usize| format!("{k:0>250}");
     let mut mods = Vec::new();
     for k in 0..depth {
@@ -572,6 +573,8 @@ fn amp_flatten_charges_the_prefix_copy_of_every_user_instance() {
     let (e, took) = timed(|| nl.flatten().unwrap_err());
     assert!(took < GENEROUS, "{took:?}");
     assert!(matches!(e, NetlistError::LimitExceeded(_)), "{e}");
+    // the byte budget ended it, not the depth or cell limit
+    assert!(e.to_string().contains("bytes"), "{e}");
 }
 
 // ---------------------------------------------------------------------------
@@ -673,4 +676,124 @@ fn amp_flatten_charges_nets_that_shadow_a_port() {
     let (e, took) = timed(|| nl.flatten().unwrap_err());
     assert!(took < GENEROUS, "{took:?}");
     assert!(matches!(e, NetlistError::LimitExceeded(_)), "{e}");
+}
+
+// ---------------------------------------------------------------------------
+// Round 4
+// ---------------------------------------------------------------------------
+
+fn bufi(name: &str, a: &str, y: &str) -> Instance {
+    Instance::new(name, "BUF")
+        .connect("A", NetSlice::single(a, 0))
+        .connect("Y", NetSlice::single(y, 0))
+}
+
+#[test]
+fn amp_r3_output_heavy_module_times_many_instances() {
+    // Round-4 HIGH: R3 walked ALL pins of the cell per instance, so a module
+    // with 200 000 OUTPUT ports (nothing to check) instantiated 100 000 times
+    // cost 20 billion steps. Only input pins are walked now, so an instance
+    // costs at most its connections + 1. (Scaled to 100 000 x 50 000 here.)
+    let mut m = Module::new("m");
+    for i in 0..100_000 {
+        m.ports
+            .push(Port::new(format!("o{i}"), Direction::Output, 1));
+    }
+    m.ports.push(Port::new("i", Direction::Input, 1));
+    let mut t = Module::new("t");
+    t.ports.push(Port::new("a", Direction::Input, 1));
+    for i in 0..50_000 {
+        // the input is connected: nothing to report, so no early exit helps
+        t.instances
+            .push(Instance::new(format!("u{i}"), "m").connect("i", NetSlice::single("a", 0)));
+    }
+    let nl = netlist("t", vec![m, t]);
+    let (r, took) = timed(|| nl.validate());
+    assert!(took < GENEROUS, "{took:?}");
+    assert_bounded(&r);
+    assert_eq!(count(&r, "R3"), 0);
+}
+
+#[test]
+fn amp_summary_scan_does_not_hash_port_names_per_input_bit() {
+    // Round-4 LOW: 3500 inputs x 3500 outputs with 246-byte names. The scan
+    // used to hash each output port name once per searched input bit.
+    let n = 3_500usize;
+    let pad = "x".repeat(240);
+    let mut m = Module::new("m");
+    for i in 0..n {
+        m.ports
+            .push(Port::new(format!("i{i}{pad}"), Direction::Input, 1));
+    }
+    for i in 0..n {
+        m.ports
+            .push(Port::new(format!("o{i}{pad}"), Direction::Output, 1));
+    }
+    for i in 0..n {
+        m.instances.push(bufi(
+            &format!("b{i}"),
+            &format!("i{i}{pad}"),
+            &format!("o{i}{pad}"),
+        ));
+    }
+    let mut t = Module::new("t");
+    t.instances.push(Instance::new("u", "m"));
+    let nl = netlist("t", vec![m, t]);
+    let (r, took) = timed(|| nl.validate());
+    assert!(took < GENEROUS, "{took:?}");
+    assert_bounded(&r);
+}
+
+#[test]
+fn amp_summary_pair_cap_is_checked_while_pairs_are_pushed() {
+    // One input bit that reaches 60 x 4000 = 240 000 output bits (> the
+    // 200 000 summary cap): the summary is refused, and the parent says so.
+    let mut m = Module::new("m");
+    m.ports.push(Port::new("i", Direction::Input, 1));
+    for k in 0..60 {
+        m.ports
+            .push(Port::new(format!("o{k}"), Direction::Output, 4000));
+    }
+    for k in 0..60 {
+        for b in 0..4000u32 {
+            m.instances.push(
+                Instance::new(format!("b{k}_{b}"), "BUF")
+                    .connect("A", NetSlice::single("i", 0))
+                    .connect("Y", NetSlice::single(format!("o{k}"), b)),
+            );
+        }
+    }
+    let mut t = Module::new("t");
+    t.ports.push(Port::new("a", Direction::Input, 1));
+    t.instances
+        .push(Instance::new("u", "m").connect("i", NetSlice::single("a", 0)));
+    let nl = netlist("t", vec![m, t]);
+    let (r, took) = timed(|| nl.validate());
+    assert!(took < GENEROUS, "{took:?}");
+    assert!(
+        r.warnings
+            .iter()
+            .any(|w| w.contains("no combinational summary")),
+        "{:?}",
+        r.warnings
+    );
+}
+
+#[test]
+fn amp_more_invisible_characters_are_escaped() {
+    let mut probes = vec![
+        '\u{00AD}', '\u{034F}', '\u{115F}', '\u{1160}', '\u{3164}', '\u{FFA0}', '\u{2800}',
+        '\u{00A0}', '\u{202F}', '\u{3000}',
+    ];
+    probes.extend('\u{FE00}'..='\u{FE0F}');
+    probes.extend('\u{1D173}'..='\u{1D17A}');
+    probes.extend('\u{2000}'..='\u{200A}');
+    for c in probes {
+        let shown = NetlistError::UnknownTop(format!("a{c}b")).to_string();
+        assert!(!shown.contains(c), "U+{:04X} leaked", c as u32);
+    }
+    // a plain space is ordinary text
+    assert!(NetlistError::UnknownTop("a b".into())
+        .to_string()
+        .contains("a b"));
 }

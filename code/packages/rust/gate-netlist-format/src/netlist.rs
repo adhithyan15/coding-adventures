@@ -140,33 +140,35 @@ fn strict_params<'de, D: serde::Deserializer<'de>>(
 // `flatten`.
 
 /// Largest allowed width of one port or net, in bits (and the smallest is 1).
-pub const MAX_WIDTH: u32 = 1 << 16;
+pub const MAX_WIDTH: u32 = 4_096;
 /// Largest total number of declared port + net bits in one module, and the
 /// largest number of net bits a flattened netlist may contain.
-pub const MAX_FLAT_BITS: u64 = 8_000_000;
+pub const MAX_FLAT_BITS: u64 = 1_000_000;
 /// Largest total number of declared port + net bits across all modules.
-pub const MAX_TOTAL_BITS: u64 = 32_000_000;
+pub const MAX_TOTAL_BITS: u64 = 4_000_000;
 /// Largest number of instances (user-module and built-in) `flatten` may
 /// expand in total.
-pub const MAX_FLAT_CELLS: u64 = 1_000_000;
+pub const MAX_FLAT_CELLS: u64 = 100_000;
 /// Deepest module nesting `flatten` will follow.
-pub const MAX_HIER_DEPTH: usize = 256;
+pub const MAX_HIER_DEPTH: usize = 64;
 /// Total elementary steps (connection bits resolved, port and net bits bound)
 /// `flatten` may spend. Instances and bits alone under-count: one instance can
 /// bind thousands of port bits, and every copy of it binds them again.
-pub const MAX_FLAT_WORK: u64 = 50_000_000;
-/// Bytes of names and cloned instance parameters a flattened netlist may emit.
-pub const MAX_FLAT_BYTES: u64 = 256 * 1024 * 1024;
+pub const MAX_FLAT_WORK: u64 = 5_000_000;
+/// Charged memory `flatten` may hold: names, cloned instance parameters, and a
+/// realistic per-net (128 B), per-bound-bit (24 B) and per-scope-entry (64 B)
+/// cost. Peak heap stays well under 256 MB (see the README table).
+pub const MAX_FLAT_BYTES: u64 = 64 * 1024 * 1024;
 /// Longest allowed module, port, net, instance, pin or cell-type name, in
 /// bytes. (Flattened names concatenate up to `MAX_HIER_DEPTH` of them.)
 pub const MAX_NAME_LEN: usize = 256;
 /// Largest JSON document `from_json` will parse. Callers should also cap what
 /// they read from disk or the network to about this size *before* calling.
-pub const MAX_JSON_BYTES: usize = 64 * 1024 * 1024;
+pub const MAX_JSON_BYTES: usize = 4 * 1024 * 1024;
 /// Deepest array/object nesting `from_json` accepts (and the deepest an
 /// instance parameter value may have). A real HNL document is about 8 levels
-/// deep; the rest is room for structured parameters (about 16 levels). The parser (and `Clone`
-/// and `Drop` of a `serde_json::Value`) recurse once per level, so this is
+/// deep; the rest is room for structured parameters (about 16 levels). The
+/// parser (and `Clone` and `Drop` of a `serde_json::Value`) recurse once per level, so this is
 /// what bounds their native stack use: serde_json's own limit of 128 is not
 /// small enough for a caller running on a small thread stack.
 pub const MAX_JSON_DEPTH: usize = 24;
@@ -604,6 +606,13 @@ fn is_invisible_format_char(c: char) -> bool {
         | '\u{2060}'..='\u{206F}'    // word joiner, invisible operators, deprecated format chars, isolates
         | '\u{FEFF}'                  // byte-order mark / zero-width no-break space
         | '\u{FFF9}'..='\u{FFFB}'    // interlinear annotation
+        | '\u{00AD}'                  // soft hyphen
+        | '\u{034F}'                  // combining grapheme joiner
+        | '\u{115F}' | '\u{1160}' | '\u{3164}' | '\u{FFA0}' // Hangul fillers
+        | '\u{2800}'                  // braille blank
+        | '\u{FE00}'..='\u{FE0F}'    // variation selectors
+        | '\u{1D173}'..='\u{1D17A}'  // musical formatting characters
+        | '\u{00A0}' | '\u{202F}' | '\u{3000}' | '\u{2000}'..='\u{200A}' // non-breaking and exotic spaces
         | '\u{E0000}'..='\u{E007F}'  // tags block
     )
 }
@@ -851,11 +860,14 @@ fn validate_module(mod_name: &str, module: &Module, table: &CellTable, sink: &mu
             continue;
         };
 
-        // R3 — every input pin connected. Stops at the first suppressed
-        // report: with the cap reached, scanning further pins would only
-        // spend time (a cell with 100 000 inputs, left unconnected, would
-        // otherwise be 100 000 steps per instance).
-        for pin in cell.pins.iter().filter(|p| p.dir == Direction::Input) {
+        // R3 — every input pin connected. Only the cell's INPUT pins are
+        // walked (`cell.inputs`), and the walk stops at the first suppressed
+        // report, so one instance costs at most (its connections + 1) steps:
+        // a pin that is present is one of the instance's own connections.
+        // (Walking all pins made 100 000 instances of a 200 000-output module
+        // cost 20 000 000 000 steps.)
+        for &pi in &cell.inputs {
+            let pin = &cell.pins[pi as usize];
             if !inst.connections.contains_key(pin.name)
                 && !sink.error("R3", || {
                     format!(
