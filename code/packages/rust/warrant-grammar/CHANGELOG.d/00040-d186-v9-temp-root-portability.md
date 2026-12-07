@@ -1,4 +1,4 @@
-# D186: Canonicalize the V9 fixture temp root
+## V9 fixture temp-root portability
 
 The V9 lemma integration fixture canonicalizes the trusted system temp
 directory before placing its temporary manifest there. This lets the fixture
