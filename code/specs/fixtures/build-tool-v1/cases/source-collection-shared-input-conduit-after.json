@@ -12,7 +12,7 @@
       "mode": "repository_boundary",
       "language": "swift",
       "package_root": "code/packages/swift/conduit",
-      "boundary_sha256": "e67676fa6b1598958556cf5d773602d47b7a2b42cd0cdc3112052e7d6e3b589b",
+      "boundary_sha256": "62da0de1e38d3f0c840d9a364e69f7da8aaf15a6663752e6fbe9905643f5e4fe",
       "candidates": [
         {"path": "code/packages/rust/Cargo.toml", "kind": "file", "tracked": true, "content_hex": "776f726b7370616365203d202275706461746564220a"},
         {"path": "code/packages/rust/Cargo.toml.backup", "kind": "file", "tracked": true, "content_hex": "6465636f790a"}

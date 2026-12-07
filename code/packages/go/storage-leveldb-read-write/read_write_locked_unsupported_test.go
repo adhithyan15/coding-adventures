@@ -33,6 +33,20 @@ func TestOpenLockedRootUnsupportedHasNoDatabaseEffects(t *testing.T) {
 	if _, err := root.Stat("LOCK"); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("unsupported OpenLockedRoot created LOCK: %v", err)
 	}
+	closedRoot, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := closedRoot.Close(); err != nil {
+		t.Fatal(err)
+	}
+	retainedDB, retryReceipt, retryErr := RetryLockedRoot(closedRoot, testLimits())
+	if retainedDB.state != nil || retryReceipt.Bootstrap.Projection != 0 || retryErr != storageleveldbdirectorylock.ErrUnsupported {
+		t.Fatalf("unsupported retry touched closed root: db=%v receipt=%+v err=%v", retainedDB.state, retryReceipt, retryErr)
+	}
+	if _, _, err := RetryLockedRoot(nil, testLimits()); err != storageleveldbdirectorylock.ErrNilRoot {
+		t.Fatalf("unsupported nil retry=%v, want ErrNilRoot", err)
+	}
 	db, createReceipt, err := CreateLockedRoot(root, testLimits())
 	if db.state != nil || createReceipt != (CreateReceipt{}) {
 		t.Fatalf("unsupported create returned state/receipt: %v %+v", db.state, createReceipt)

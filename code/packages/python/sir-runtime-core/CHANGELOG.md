@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — Test bootstrap migration
+
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_core.py`).
+
 ## Unreleased — Closure arity introspection default (#18798)
 
 - `Closure.__init__` now defaults `arity` to `_positional_arity(fn)` when `arity is None`, allowing directly-instantiated closures to report their arity to block dispatchers.

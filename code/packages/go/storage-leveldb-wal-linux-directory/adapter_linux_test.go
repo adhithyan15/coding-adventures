@@ -1,0 +1,331 @@
+//go:build linux
+
+package storageleveldbwallinuxdirectory
+
+import (
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"testing"
+
+	storageleveldbfilenumberreservation "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-file-number-reservation"
+	storageleveldbwalprepare "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-prepare"
+	storageleveldbwalrotationplan "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-rotation-plan"
+)
+
+func TestAdapterSatisfiesPreparationAndSyncsHeldDirectory(t *testing.T) {
+	directory := t.TempDir()
+	root, err := os.OpenRoot(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	adapter, err := Open(root)
+	if err != nil {
+		_ = root.Close()
+		t.Fatal(err)
+	}
+	if err := root.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	var callback storageleveldbwalprepare.Directory = adapter
+	cursor, err := storageleveldbfilenumberreservation.NewLive(4, []uint64{3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	prepared, err := storageleveldbwalprepare.Prepare(storageleveldbwalrotationplan.State{ActiveWAL: 3, LastSequence: 1}, cursor, callback)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if prepared.Receipt.WALName != "000004.log" || !prepared.Receipt.Ready || prepared.Receipt.LastAcknowledged != storageleveldbwalprepare.StageDirectorySynced {
+		t.Fatalf("receipt = %#v", prepared.Receipt)
+	}
+	file, ok := prepared.File.(*os.File)
+	if !ok {
+		t.Fatalf("dynamic file type = %T, want *os.File", prepared.File)
+	}
+	if info, err := os.Stat(filepath.Join(directory, "000004.log")); err != nil || !info.Mode().IsRegular() {
+		t.Fatalf("created WAL stat = (%v,%v)", info, err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := adapter.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCreateExclusiveReturnsExactEEXISTPathErrorAndNilInterface(t *testing.T) {
+	directory := t.TempDir()
+	if err := os.WriteFile(filepath.Join(directory, "000004.log"), []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	adapter, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := adapter.CreateExclusive("000004.log")
+	if file != nil || !errors.Is(err, fs.ErrExist) {
+		t.Fatalf("CreateExclusive() = (%T,%v), want literal nil and EEXIST", file, err)
+	}
+	var pathErr *os.PathError
+	if !errors.As(err, &pathErr) || pathErr.Op != "openat" || pathErr.Path != "000004.log" {
+		t.Fatalf("error = %#v, want original os.PathError", err)
+	}
+	if err := adapter.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := root.Close(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(directory, "000004.log"))
+	if err != nil || string(data) != "keep" {
+		t.Fatalf("existing file changed: data=%q err=%v", data, err)
+	}
+}
+
+func TestInvalidAndNoncanonicalNamesHaveNoEffects(t *testing.T) {
+	directory := t.TempDir()
+	root, err := os.OpenRoot(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	adapter, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{
+		"../outside.log", "/000004.log", "000000.log", "0000004.log", "000004.sst", "MANIFEST-000004", "000004.log/",
+	} {
+		file, err := adapter.CreateExclusive(name)
+		if file != nil || !errors.Is(err, ErrInvalidName) {
+			t.Errorf("CreateExclusive(%q) = (%T,%v)", name, file, err)
+		}
+	}
+	entries, err := os.ReadDir(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("invalid names created entries: %v", entries)
+	}
+	_ = adapter.Close()
+	_ = root.Close()
+}
+
+func TestSymlinkAndDirectoryNameCollisionsAreNotFollowed(t *testing.T) {
+	directory := t.TempDir()
+	target := filepath.Join(directory, "target")
+	if err := os.WriteFile(target, []byte("unchanged"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(directory, "000004.log")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(directory, "000005.log"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	adapter, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"000004.log", "000005.log"} {
+		file, err := adapter.CreateExclusive(name)
+		if file != nil || !errors.Is(err, fs.ErrExist) {
+			t.Errorf("CreateExclusive(%q) = (%T,%v)", name, file, err)
+		}
+	}
+	data, err := os.ReadFile(target)
+	if err != nil || string(data) != "unchanged" {
+		t.Fatalf("symlink target changed: %q %v", data, err)
+	}
+	_ = adapter.Close()
+	_ = root.Close()
+}
+
+func TestRetainedDirectoryIdentitySurvivesBorrowerCloseAndRename(t *testing.T) {
+	parent := t.TempDir()
+	original := filepath.Join(parent, "database")
+	moved := filepath.Join(parent, "renamed-database")
+	if err := os.Mkdir(original, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	adapter, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := root.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(original, moved); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(original, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	file, err := adapter.CreateExclusive("000008.log")
+	if err != nil {
+		t.Fatal(err)
+	}
+	osFile, ok := file.(*os.File)
+	if !ok {
+		t.Fatalf("dynamic file type = %T", file)
+	}
+	if err := osFile.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if err := adapter.Sync(); err != nil {
+		t.Fatal(err)
+	}
+	if err := osFile.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(moved, "000008.log")); err != nil {
+		t.Fatalf("held directory missing WAL: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(original, "000008.log")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("replacement directory received WAL: %v", err)
+	}
+	if err := adapter.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCloseFencesFurtherDirectoryCallsAndIsIdempotent(t *testing.T) {
+	root, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	adapter, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := adapter.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := adapter.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := adapter.CreateExclusive("000004.log"); !errors.Is(err, fs.ErrClosed) {
+		t.Fatalf("CreateExclusive after close error = %v", err)
+	}
+	if err := adapter.Sync(); !errors.Is(err, fs.ErrClosed) {
+		t.Fatalf("Sync after close error = %v", err)
+	}
+	if err := root.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCanonicalNamePredicateMatchesCodecRoundTrip(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		want bool
+	}{
+		{name: "000004.log", want: true},
+		{name: "999999999999999999.log", want: true},
+		{name: "000000.log"},
+		{name: "4.log"},
+		{name: "000004.sst"},
+		{name: "MANIFEST-000004"},
+		{name: "../000004.log"},
+	} {
+		if got := canonicalWAL(test.name); got != test.want {
+			t.Errorf("canonicalWAL(%q) = %t, want %t", test.name, got, test.want)
+		}
+	}
+}
+
+func TestNilAndClosedHandlesAreRefused(t *testing.T) {
+	var nilAdapter *Adapter
+	if err := nilAdapter.Sync(); !errors.Is(err, fs.ErrClosed) {
+		t.Fatalf("nil Adapter.Sync() = %v", err)
+	}
+	if file, err := nilAdapter.CreateExclusive("000004.log"); file != nil || !errors.Is(err, fs.ErrClosed) {
+		t.Fatalf("nil Adapter.CreateExclusive() = (%T,%v)", file, err)
+	}
+	if err := nilAdapter.Close(); err != nil {
+		t.Fatalf("nil Adapter.Close() = %v", err)
+	}
+	if _, err := Open(nil); !errors.Is(err, ErrNilRoot) {
+		t.Fatalf("Open(nil) = %v", err)
+	}
+
+	root, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := root.Close(); err != nil {
+		t.Fatal(err)
+	}
+	adapter, err := Open(root)
+	if adapter != nil || !errors.Is(err, fs.ErrClosed) {
+		t.Fatalf("Open(closed root) = (%v,%v)", adapter, err)
+	}
+}
+
+func TestConcurrentExclusiveCreateHasSingleWinner(t *testing.T) {
+	root, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	adapter, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const contenders = 24
+	results := make(chan error, contenders)
+	files := make(chan storageleveldbwalprepare.File, contenders)
+	start := make(chan struct{})
+	for i := 0; i < contenders; i++ {
+		go func() {
+			<-start
+			file, createErr := adapter.CreateExclusive("000004.log")
+			if file != nil {
+				files <- file
+			}
+			results <- createErr
+		}()
+	}
+	close(start)
+	var winners, collisions int
+	for i := 0; i < contenders; i++ {
+		err := <-results
+		switch {
+		case err == nil:
+			winners++
+		case errors.Is(err, fs.ErrExist):
+			collisions++
+		default:
+			t.Fatalf("create error = %v", err)
+		}
+	}
+	if winners != 1 || collisions != contenders-1 {
+		t.Fatalf("winners=%d collisions=%d", winners, collisions)
+	}
+	if len(files) != 1 {
+		t.Fatalf("received %d successful handles", len(files))
+	}
+	if err := (<-files).Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := adapter.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := root.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
