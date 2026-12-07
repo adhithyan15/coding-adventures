@@ -4,6 +4,9 @@ All notable changes to the products site are recorded here.
 
 ## [Unreleased]
 
+- Supply a deterministic activity fixture to package build tests. The Blog
+  build waits for the Products output it checks.
+
 ### Added
 
 - Initial Forme site (PF00 PF-010): `.product` model and strict validator, claims
@@ -78,3 +81,7 @@ All notable changes to the products site are recorded here.
 - The docs and lessons readers refuse symbolic links (`safe-read.ts`).
 - `portfolio_activity.py`: NUL-delimited `git log` records, `--end-of-options` before the `--as-of` revision, `--days` bounded to 1..3650 with exit 2.
 - `deploy-products.yml` path filters now include `code/sites/*/package.json`, `deploy.github-pages.json` and the blog and landing READMEs; the build-tool products row schedules the site for every spec or site path its product and page records name, guarded by a drift test.
+
+- Twig's stale nine-test matrix command was removed. Its cross-backend evidence
+  now points to the dated LANG94 run note (79 rows, 535 declared cells, eight
+  backends, zero skips) and states that the product page is a static record.

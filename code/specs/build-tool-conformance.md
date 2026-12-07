@@ -2032,6 +2032,12 @@ or add path normalization to the production reader to make the fixture pass.
 Retain a positive selected-manifest control that proves its guarded read occurs
 exactly once. This fixture setup rule does not change the resolver's identity,
 no-follow, caller-order, error-attribution, or timing contract.
+The Go resolver's continued-entry refusal regression runs the complete
+`ResolveWithTestTriggers` path and checks the exact subject manifest and stable
+cap diagnostic for both the byte ceiling and the logical-line ceiling. Its
+one-second hang guard measures resolution only; fixture construction is timed
+and reported separately. This remains a strict test limit, not a performance
+benchmark or a timeout waiver.
 
 The Rust Cargo-trigger crate-closure adopter is a second authority-free step
 over already captured snapshots. Its input contains at most 4,096 packages,

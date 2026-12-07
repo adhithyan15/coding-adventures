@@ -32,7 +32,7 @@ Repository = "https://github.com/adhithyan15/coding-adventures"
 Documentation = "https://github.com/adhithyan15/coding-adventures/tree/main/code/specs/FP01-floating-point-arithmetic.md"
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "pytest-cov>=5.0", "ruff>=0.4", "mypy>=1.10"]
+dev = ["ruff>=0.4", "mypy>=1.10"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/fp_arithmetic"]
@@ -52,10 +52,6 @@ select = [
     "SIM",  # simplify
     "ANN",  # type annotation enforcement
 ]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-addopts = "--cov=fp_arithmetic --cov-report=term-missing --cov-fail-under=85"
 
 [tool.coverage.run]
 source = ["src/fp_arithmetic"]

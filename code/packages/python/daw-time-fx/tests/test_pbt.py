@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import math
 
+from _harness import register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 from daw_time_fx import (
     FDN_CHANNELS,
     MAX_STAGES,
@@ -230,3 +232,13 @@ def test_pbt_fdn_reverb_coprime_and_lyapunov_decay() -> None:
             next_e = reverb.tank_energy()
             assert next_e <= prev_e + 1.0e-11
             prev_e = next_e
+
+def register_tests(suite: Suite) -> None:
+    """Register all pbt tests into ``suite``."""
+    register_module_tests(suite, "pbt", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))
