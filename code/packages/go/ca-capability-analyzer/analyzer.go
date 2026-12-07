@@ -46,6 +46,7 @@ import (
 // deduplicated by capability — use buildCapabilitySet for that.
 func DetectCapabilities(fset *token.FileSet, files map[string]*ast.File) []DetectedCapability {
 	var detected []DetectedCapability
+	sourceIdentities := normalizedSourceIdentities(files)
 
 	for filename, f := range files {
 		// Skip generated files entirely. They contain intentional raw OS calls
@@ -54,9 +55,17 @@ func DetectCapabilities(fset *token.FileSet, files map[string]*ast.File) []Detec
 			continue
 		}
 
-		detected = append(detected, detectInFile(fset, f, filename)...)
+		fileDetections := detectInFile(fset, f, filename)
+		for index := range fileDetections {
+			identity := sourceIdentities[filename]
+			fileDetections[index].source.path = identity.path
+			fileDetections[index].source.namespace = identity.namespace
+			fileDetections[index].source.aliasRank = identity.aliasRank
+		}
+		detected = append(detected, fileDetections...)
 	}
 
+	sortDetectedCapabilities(detected)
 	return detected
 }
 
@@ -85,7 +94,8 @@ func detectInFile(fset *token.FileSet, f *ast.File, filename string) []DetectedC
 			// exists (avoid flagging unused imports that the compiler would reject
 			// anyway). For import-level rules we do flag the import itself.
 			_ = localName // local name used in phase 2; here we flag the import line
-			importLine := importLine(fset, f, rule.ImportPath)
+			importPos := importSpecPosition(f, rule.ImportPath)
+			importLine := fset.Position(importPos).Line
 			if isNolintLine(commentsByLine, importLine) {
 				continue
 			}
@@ -93,6 +103,7 @@ func detectInFile(fset *token.FileSet, f *ast.File, filename string) []DetectedC
 				File:       filename,
 				Line:       importLine,
 				Capability: rule.Capability,
+				source:     physicalSourcePosition(filename, fset, importPos),
 				Evidence:   rule.Evidence,
 			})
 		}
@@ -148,6 +159,7 @@ func detectInFile(fset *token.FileSet, f *ast.File, filename string) []DetectedC
 				File:       filename,
 				Line:       callLine,
 				Capability: rule.Capability,
+				source:     physicalSourcePosition(filename, fset, call.Pos()),
 				Evidence:   rule.Evidence,
 			})
 		}
@@ -196,6 +208,7 @@ func detectGoStatements(
 			File:       filename,
 			Line:       line,
 			Capability: "thread:spawn:*",
+			source:     physicalSourcePosition(filename, fset, stmt.Pos()),
 			Evidence:   "go statement",
 		})
 		return true
@@ -249,6 +262,7 @@ func detectSpecialCalls(
 									Line:       callLine,
 									Capability: "stdout:write:*",
 									Evidence:   "os.Stdout." + outer.Sel.Name + " call",
+									source:     physicalSourcePosition(filename, fset, call.Pos()),
 								})
 							}
 						case "Stderr":
@@ -258,6 +272,7 @@ func detectSpecialCalls(
 									Line:       callLine,
 									Capability: "stdout:write:*",
 									Evidence:   "os.Stderr." + outer.Sel.Name + " call",
+									source:     physicalSourcePosition(filename, fset, call.Pos()),
 								})
 							}
 						case "Stdin":
@@ -267,6 +282,7 @@ func detectSpecialCalls(
 									Line:       callLine,
 									Capability: "stdin:read:*",
 									Evidence:   "os.Stdin.Read call",
+									source:     physicalSourcePosition(filename, fset, call.Pos()),
 								})
 							}
 						}
@@ -290,6 +306,7 @@ func detectSpecialCalls(
 										Line:       callLine,
 										Capability: "stdout:write:*",
 										Evidence:   "fmt.Fprintf(" + osLocal + "." + argSel.Sel.Name + ", ...) call",
+										source:     physicalSourcePosition(filename, fset, call.Pos()),
 									})
 								}
 							}
@@ -551,17 +568,15 @@ func isOperationsCall(call *ast.CallExpr) bool {
 	return false
 }
 
-// importLine returns the 1-based line number of the import statement for
-// the given import path in file f.
-//
-// If the import is not found, returns 0 (the caller should check hasImport first).
-func importLine(fset *token.FileSet, f *ast.File, importPath string) int {
+// importSpecPosition returns the physical import-spec position for an import
+// path already admitted by activeImports.
+func importSpecPosition(f *ast.File, importPath string) token.Pos {
 	for _, spec := range f.Imports {
 		if strings.Trim(spec.Path.Value, `"`) == importPath {
-			return fset.Position(spec.Pos()).Line
+			return spec.Pos()
 		}
 	}
-	return 0
+	return token.NoPos
 }
 
 // buildCapabilitySet converts a slice of DetectedCapability to a set of

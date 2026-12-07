@@ -212,7 +212,6 @@ enum RepositorySourceInputBoundaryProjection {
                   "code/packages/python/jvm-simulator",
                   "code/packages/python/lexer",
                   "code/packages/python/logic-gates",
-                  "code/packages/python/simulator-protocol",
                   "code/packages/python/state-machine",
                   "code/packages/python/synth-fm-wavetable",
                   "code/packages/python/synth-physical-granular",

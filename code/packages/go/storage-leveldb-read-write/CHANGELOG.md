@@ -10,3 +10,8 @@
 - Refuse locked creation in directories containing unrelated files, including
   orphan WALs, before any bootstrap files are created.
 - Verify unsupported locked operations preserve a pre-existing CURRENT file.
+- Add opt-in locked retry of recognized bootstrap projections and transfer the
+  retained assessment session to the writable DB owner.
+
+- Add locked-owner WAL rotation that durably prepares and attaches a successor
+  before switching the active writer, preserving one pending old WAL for reads.
