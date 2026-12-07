@@ -3119,7 +3119,7 @@ needsBuild cache pkgName pkgHash depHash =
 detectAffectedPackages :: FilePath -> String -> [Package] -> DG.DirectedGraph -> IO (Maybe (Set String))
 detectAffectedPackages repoRoot diffBase packages graph = do
     let diffPaths = ["diff", "--no-renames", "--name-only", "-z"]
-    diffBaseFiles <- gitPaths repoRoot (diffPaths ++ [diffBase ++ "...HEAD"])
+    diffBaseFiles <- gitPaths repoRoot (diffPaths ++ [diffBase ++ "...HEAD", "--"])
     worktreeFiles <- gitPaths repoRoot diffPaths
     untrackedFiles <- gitPaths repoRoot ["ls-files", "-z", "--others", "--exclude-standard"]
     case diffBaseFiles of
@@ -3149,7 +3149,9 @@ detectAffectedPackages repoRoot diffBase packages graph = do
 -- backslash or a control character in quotes and C-escapes it. Such a string
 -- starts with a quote, falls inside no package directory, and the package is
 -- silently skipped. The diff commands also pass @--no-renames@, which lists a
--- rename as its old path and its new path, so both owners are rebuilt.
+-- rename as its old path and its new path, so both owners are rebuilt. A
+-- command naming a revision ends with @--@: without it, a committed file named
+-- like that revision makes git refuse to answer.
 --
 -- The output is read as bytes: spaces and newlines are legal parts of a name,
 -- and a text-mode read could fail outright on a non-ASCII name in the C locale.

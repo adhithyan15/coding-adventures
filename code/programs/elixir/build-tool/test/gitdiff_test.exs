@@ -117,6 +117,10 @@ defmodule BuildTool.GitDiffTest do
     )
 
     {_, 0} = System.shell("git fast-import --quiet < odd-paths.stream", cd: root)
+    # Files named like the revisions must not make git refuse to answer.
+    for decoy <- ["HEAD~1", "HEAD~1...HEAD", "HEAD~1..HEAD"] do
+      File.write!(Path.join(root, decoy), "")
+    end
 
     root
   end

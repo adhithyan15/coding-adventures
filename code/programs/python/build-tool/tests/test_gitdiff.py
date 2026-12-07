@@ -365,6 +365,9 @@ def _make_odd_paths_repo(root: Path) -> None:
         check=True,
         capture_output=True,
     )
+    # Files named like the revisions must not make git refuse to answer.
+    for decoy in ("HEAD~1", "HEAD~1...HEAD", "HEAD~1..HEAD"):
+        (root / decoy).write_bytes(b"")
 
 
 class TestRawGitPaths:

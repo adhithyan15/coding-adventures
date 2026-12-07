@@ -48,13 +48,15 @@ def get_changed_files(
     three-dot syntax means "changes since the merge base", which is exactly
     what we want for PR builds.
 
-    The two flags matter:
+    Three arguments matter:
 
     * ``-z`` ends each path with a NUL byte and prints its bytes untouched.
       Without it git wraps any path holding non-ASCII bytes, ``"``, ``\`` or
       a control character in quotes and C-escapes it. Such a string starts
       with ``"``, matches no package prefix, and the package is silently
       skipped.
+    * The closing ``--`` says the arguments before it are revisions. Without
+      it, a committed file named like a revision makes git refuse to answer.
     * ``--no-renames`` lists a rename as its old path and its new path, so
       the package a file left is rebuilt as well as the one it joined.
 
@@ -72,7 +74,7 @@ def get_changed_files(
     command = ["git", "diff", "--no-renames", "--name-only", "-z"]
     try:
         result = subprocess.run(
-            [*command, f"{diff_base}...HEAD"],
+            [*command, f"{diff_base}...HEAD", "--"],
             capture_output=True,
             cwd=repo_root,
             timeout=30,
@@ -81,7 +83,7 @@ def get_changed_files(
             # Fallback: try two-dot diff (for when three-dot fails,
             # e.g., shallow clones or missing remote refs)
             result = subprocess.run(
-                [*command, diff_base, "HEAD"],
+                [*command, diff_base, "HEAD", "--"],
                 capture_output=True,
                 cwd=repo_root,
                 timeout=30,

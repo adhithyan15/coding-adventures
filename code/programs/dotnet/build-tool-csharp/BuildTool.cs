@@ -2765,7 +2765,7 @@ public static class Resolver
 public static class GitDiff
 {
     // Change detection asks git one question: which paths differ between the
-    // base and HEAD? Two flags make the answer trustworthy.
+    // base and HEAD? Three arguments make the answer trustworthy.
     //
     //   -z            Ends each path with a NUL byte and prints its bytes
     //                 untouched. Without it git wraps any path holding
@@ -2776,6 +2776,8 @@ public static class GitDiff
     //   --no-renames  Lists a rename as its old path and its new path, so the
     //                 package a file left is rebuilt as well as the one it
     //                 joined.
+    //   --            Ends the revisions. Without it, a committed file named
+    //                 like a revision makes git refuse to answer.
     //
     // The three-dot form (changes since the merge base) is tried first, then
     // the two-dot form.
@@ -2785,7 +2787,7 @@ public static class GitDiff
         string[][] revisionForms = [[$"{diffBase}...HEAD"], [diffBase, "HEAD"]];
         foreach (var revisions in revisionForms)
         {
-            var result = ProcessRunner.RunProcess("git", [.. command, .. revisions], repoRoot);
+            var result = ProcessRunner.RunProcess("git", [.. command, .. revisions, "--"], repoRoot);
             if (result.ReturnCode == 0)
             {
                 return ParseNulPaths(result.Stdout);

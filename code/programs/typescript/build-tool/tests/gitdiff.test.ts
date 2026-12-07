@@ -127,6 +127,10 @@ function makeOddPathsRepo(): string {
     cwd: root,
     input: ODD_PATHS_STREAM.replace(/\r\n/g, "\n"),
   });
+  // Files named like the revisions must not make git refuse to answer.
+  for (const decoy of ["HEAD~1", "HEAD~1...HEAD", "HEAD~1..HEAD"]) {
+    fs.writeFileSync(path.join(root, decoy), "");
+  }
   return root;
 }
 

@@ -55,7 +55,7 @@ sub new {
 # Tries the three-dot diff first. If it fails (no common ancestor), falls
 # back to the two-dot diff.
 #
-# Two flags matter:
+# Three arguments matter:
 #
 #   -z            Ends each path with a NUL byte and prints its bytes
 #                 untouched. Without it git wraps any path holding non-ASCII
@@ -64,6 +64,9 @@ sub new {
 #                 package prefix, and the package is silently skipped.
 #   --no-renames  Lists a rename as its old path and its new path, so the
 #                 package a file left is rebuilt as well as the one it joined.
+#   --            Ends the revisions. Without it, a committed file named like
+#                 a revision makes git refuse to answer, which this tool
+#                 would read as nothing changed.
 #
 # Paths stay as bytes, the same form the filesystem walk that discovered the
 # packages returns them in.
@@ -103,7 +106,7 @@ sub _diff_output {
     my ($self, $revisions) = @_;
     my @command = (
         'git', '-C', $self->{root},
-        qw(diff --no-renames --name-only -z), $revisions,
+        qw(diff --no-renames --name-only -z), $revisions, '--',
     );
 
     # Git's complaint about a missing ref is expected on the first attempt.

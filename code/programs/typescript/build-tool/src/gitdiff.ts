@@ -49,7 +49,7 @@ import {
  * syntax means "changes since the merge base", which is exactly what we want
  * for PR builds.
  *
- * The two flags matter:
+ * Three arguments matter:
  *
  * - `-z` ends each path with a NUL byte and prints its bytes untouched.
  *   Without it git wraps any path holding non-ASCII bytes, `"`, `\` or a
@@ -57,6 +57,8 @@ import {
  *   quote, matches no package prefix, and the package is silently skipped.
  * - `--no-renames` lists a rename as its old path and its new path, so the
  *   package a file left is rebuilt as well as the one it joined.
+ * - The closing `--` ends the revisions. Without it, a committed file named
+ *   like a revision makes git refuse to answer.
  *
  * Git is started directly with an argument list, so diffBase is never
  * interpreted by a shell.
@@ -79,7 +81,7 @@ export function getChangedFiles(
     parseNulPaths(
       execFileSync(
         "git",
-        ["diff", "--no-renames", "--name-only", "-z", ...revisions],
+        ["diff", "--no-renames", "--name-only", "-z", ...revisions, "--"],
         {
           cwd: repoRoot,
           encoding: "utf-8",

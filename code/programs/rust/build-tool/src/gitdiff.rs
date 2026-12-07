@@ -153,7 +153,7 @@ fn is_build_relevant(file_path: &str) -> bool {
 /// Uses three-dot diff which shows changes since the merge base — exactly
 /// what we want for PR builds. Falls back to two-dot diff if three-dot fails.
 ///
-/// The two flags matter:
+/// Three arguments matter:
 ///
 /// * `-z` ends each path with a NUL byte and prints its bytes untouched.
 ///   Without it git wraps any path holding non-ASCII bytes, `"`, `\` or a
@@ -161,11 +161,14 @@ fn is_build_relevant(file_path: &str) -> bool {
 ///   a quote, matches no package prefix, and the package is silently skipped.
 /// * `--no-renames` lists a rename as its old path and its new path, so the
 ///   package a file left is rebuilt as well as the one it joined.
+/// * The closing `--` ends the revisions. Without it, a committed file named
+///   like a revision makes git refuse to answer.
 pub fn get_changed_files(repo_root: &Path, diff_base: &str) -> Vec<String> {
     let diff = |revisions: &[&str]| -> Option<Vec<u8>> {
         let output = Command::new("git")
             .args(["diff", "--no-renames", "--name-only", "-z"])
             .args(revisions)
+            .arg("--")
             .current_dir(repo_root)
             .output()
             .ok()?;
@@ -625,6 +628,10 @@ x
             )
             .unwrap();
             assert!(import.wait().unwrap().success(), "git fast-import failed");
+            // Files named like the revisions must not make git refuse to answer.
+            for decoy in ["HEAD~1", "HEAD~1...HEAD", "HEAD~1..HEAD"] {
+                std::fs::write(repo.0.join(decoy), "").unwrap();
+            }
             repo
         }
     }

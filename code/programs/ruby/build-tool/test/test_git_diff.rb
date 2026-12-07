@@ -545,6 +545,10 @@ class TestGitDiff < Minitest::Test
         io.write(ODD_PATHS_STREAM)
       end
       assert Process.last_status.success?, "git fast-import failed"
+      # Files named like the revisions must not make git refuse to answer.
+      ["HEAD~1", "HEAD~1...HEAD", "HEAD~1..HEAD"].each do |decoy|
+        File.write(File.join(root, decoy), "")
+      end
 
       yield root
     end

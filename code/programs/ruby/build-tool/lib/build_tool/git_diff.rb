@@ -66,7 +66,7 @@ module BuildTool
     # the current branch, not changes that happened on the base branch
     # since the branch point. This is what CI needs for PR builds.
     #
-    # Two flags matter here:
+    # Three arguments matter here:
     #
     #   -z            Ends each path with a NUL byte and prints its bytes
     #                 untouched. Without it git wraps any path holding
@@ -77,6 +77,8 @@ module BuildTool
     #   --no-renames  Lists a rename as its old path and its new path, so the
     #                 package a file left is rebuilt as well as the one it
     #                 joined.
+    #   --            Ends the revisions. Without it, a committed file named
+    #                 like a revision makes git refuse to answer.
     #
     # @param repo_root [String] Path to the repository root.
     # @param diff_base [String] Git ref to diff against (e.g., "origin/main").
@@ -85,10 +87,10 @@ module BuildTool
       command = %w[diff --no-renames --name-only -z]
 
       # Try three-dot diff first (merge base).
-      out, status = run_git(repo_root, *command, "#{diff_base}...HEAD")
+      out, status = run_git(repo_root, *command, "#{diff_base}...HEAD", "--")
       unless status
         # Fallback: two-dot diff.
-        out, status = run_git(repo_root, *command, diff_base, "HEAD")
+        out, status = run_git(repo_root, *command, diff_base, "HEAD", "--")
         return nil unless status
       end
 

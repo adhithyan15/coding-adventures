@@ -378,7 +378,7 @@ my $report = <<~"END";
 # Git diff for change detection. The list form starts git with no shell, and
 # -z keeps path bytes unquoted (see 12-build-system.md, Change Detection).
 open my $git, '-|', 'git', '-C', $root,
-    qw(diff --no-renames --name-only -z), "$diff_base...HEAD"
+    qw(diff --no-renames --name-only -z), "$diff_base...HEAD", '--'
     or die "cannot start git: $!";
 my @changed_files = split /\0/, do { local $/; <$git> };
 ```

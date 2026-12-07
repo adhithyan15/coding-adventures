@@ -52,7 +52,7 @@ defmodule BuildTool.GitDiff do
   Uses three-dot diff first (merge base). Falls back to two-dot diff if
   three-dot fails. Returns an empty list if both fail.
 
-  The two flags matter:
+  Three arguments matter:
 
     * `-z` ends each path with a NUL byte and prints its bytes untouched.
       Without it git wraps any path holding non-ASCII bytes, `"`, a backslash
@@ -61,6 +61,8 @@ defmodule BuildTool.GitDiff do
       skipped.
     * `--no-renames` lists a rename as its old path and its new path, so the
       package a file left is rebuilt as well as the one it joined.
+    * The closing `--` ends the revisions. Without it, a committed file named
+      like a revision makes git refuse to answer.
 
   Git's warnings stay on stderr. Merging them into the output would splice
   warning text into the first path.
@@ -69,13 +71,13 @@ defmodule BuildTool.GitDiff do
     command = ["diff", "--no-renames", "--name-only", "-z"]
 
     # Try three-dot diff first (merge base).
-    case System.cmd("git", command ++ [diff_base <> "...HEAD"], cd: repo_root) do
+    case System.cmd("git", command ++ [diff_base <> "...HEAD", "--"], cd: repo_root) do
       {output, 0} ->
         parse_nul_paths(output)
 
       _ ->
         # Fallback: two-dot diff.
-        case System.cmd("git", command ++ [diff_base, "HEAD"], cd: repo_root) do
+        case System.cmd("git", command ++ [diff_base, "HEAD", "--"], cd: repo_root) do
           {output, 0} -> parse_nul_paths(output)
           _ -> []
         end

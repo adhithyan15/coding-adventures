@@ -490,6 +490,11 @@ public sealed class BuildToolTests : IDisposable
         import.StandardInput.Close();
         import.WaitForExit();
         Assert.Equal(0, import.ExitCode);
+        // Files named like the revisions must not make git refuse to answer.
+        foreach (var decoy in new[] { "HEAD~1", "HEAD~1...HEAD", "HEAD~1..HEAD" })
+        {
+            WriteFile(decoy, string.Empty);
+        }
     }
 
     [Fact]

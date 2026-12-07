@@ -101,6 +101,9 @@ withOddPathsRepo = bracket create removePathForcibly
         -- Git's default, pinned so a developer's config cannot hide the bug.
         git root ["config", "core.quotePath", "true"] Nothing
         git root ["fast-import", "--quiet"] (Just oddPathsStream)
+        -- Files named like the revisions must not make git refuse to answer.
+        forM_ ["HEAD~1", "HEAD~1...HEAD", "HEAD~1..HEAD"] $ \decoy ->
+            writeFile (root </> decoy) ""
         pure root
 
 gitDiffSpec :: Spec

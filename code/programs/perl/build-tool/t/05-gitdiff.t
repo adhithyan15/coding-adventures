@@ -383,6 +383,11 @@ sub make_odd_paths_repo {
     (my $stream = $ODD_PATHS_STREAM) =~ s/\r\n/\n/g;
     print {$import} $stream;
     close($import) or die 'git fast-import failed';
+    # Files named like the revisions must not make git refuse to answer.
+    for my $decoy ('HEAD~1', 'HEAD~1...HEAD', 'HEAD~1..HEAD') {
+        open(my $file, '>', "$root/$decoy") or die "cannot write $decoy: $!";
+        close($file);
+    }
     return $root;
 }
 
