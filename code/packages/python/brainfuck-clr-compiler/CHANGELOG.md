@@ -4,6 +4,8 @@
 
 ### Changed
 
+- Migrated the test suite off `pytest` / `pytest-cov` onto the zero-dependency
+  `coding-adventures-test-bootstrap` TAP v14 harness.
 - **`test_oct_out_syscall_raises_at_runtime` → `test_rejects_oct_out_syscall_at_compile_time`**:
   updated to reflect the new compile-time SYSCALL validation added to
   `ir-to-cil-bytecode`.  Oct's `out(17, val)` → SYSCALL 57 is now rejected by

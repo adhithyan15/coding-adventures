@@ -3027,12 +3027,10 @@ pub fn lower_iir_to_beam(
                     // operands and traps (`badarith`) on a float (found by
                     // a real-erl probe: `erlang:div(10.0, 4.0)` trapped),
                     // unlike `+`/`-`/`*` (`erlang:'+'`/`'-'`/`'*'`), which
-                    // are already polymorphic over int/float. `mod` has no
-                    // f64 case in any current frontend and is left
-                    // unchanged (a future frontend emitting f64 `mod` would
-                    // hit the same integer-only-BIF trap `div` did here —
-                    // see BEAM03-float-lowering.md §6 for the parallel,
-                    // still out-of-scope, f64-`div`-by-zero gap).
+                    // are already polymorphic over int/float. `mod` is
+                    // integer-only in current frontends. Its explicit zero
+                    // guard below checks runtime operand kinds and branches
+                    // non-integers into `rem/2`, preserving `badarith`.
                     let import_idx = match instr.op.as_str() {
                         "add" => import_add,
                         "sub" => import_sub,
@@ -3053,6 +3051,33 @@ pub fn lower_iir_to_beam(
                     // error rather than a panic when srcs is shorter than expected.
                     let r1 = integer_operand!(get_src!(instr, 0));
                     let r2 = integer_operand!(get_src!(instr, 1));
+                    if instr.op == "mod" {
+                        use interpreter_ir::exception_kind::TRAP_DIV_ZERO;
+                        let use_rem_bif = alloc_synth_label!("remainder operand and divisor guard");
+                        let trap_atom = atoms.intern(TRAP_DIV_ZERO);
+                        // Erlang's `rem/2` reports `badarith` for a zero
+                        // integer divisor. Preserve its non-integer behavior
+                        // by branching to the BIF if either operand is not an
+                        // integer; only the integer/zero case raises the
+                        // language's registered trap.
+                        for operand in [&r1, &r2] {
+                            instrs.push(BEAMInstruction::new(OP_IS_INTEGER, vec![
+                                BEAMOperand::f(use_rem_bif), operand.clone(),
+                            ]));
+                        }
+                        instrs.push(BEAMInstruction::new(OP_IS_EQ_EXACT, vec![
+                            BEAMOperand::f(use_rem_bif), r2.clone(), BEAMOperand::i(0),
+                        ]));
+                        instrs.push(BEAMInstruction::new(OP_MOVE, vec![
+                            BEAMOperand::a(trap_atom), BEAMOperand::x(0),
+                        ]));
+                        instrs.push(BEAMInstruction::new(OP_CALL_EXT, vec![
+                            BEAMOperand::u(1), BEAMOperand::u(import_error as u64),
+                        ]));
+                        instrs.push(BEAMInstruction::new(OP_LABEL, vec![
+                            BEAMOperand::u(use_rem_bif as u64),
+                        ]));
+                    }
                     instrs.push(BEAMInstruction::new(OP_GC_BIF2, vec![
                         BEAMOperand::f(0),
                         BEAMOperand::u(live),
