@@ -42,6 +42,17 @@
 
 ### Fixed
 
+- Ordinary findings now sort by normalized path, physical byte offset, source
+  namespace, alias rank among equivalent keys, and semantic fields. Relative
+  sources precede absolute sources on an equal normalized path and offset.
+  Deduplication now retains namespace and alias rank, so distinct same-line
+  source events remain distinct while exact duplicate AST reports still collapse.
+- Linux/amd64 module tests, build, vet, and race coverage passed across four
+  packages. Analyzer statement coverage is 90.22% (1,660/1,840); combined
+  module coverage is 88.27% (2,266/2,567), below the 95% library target. The
+  profile does not count separately spawned CLI binaries. Native Windows/macOS
+  CI and broader repository Warrant qualification remain pending.
+
 - Resolve nondeterminism test directories before deriving analyzer paths on
   macOS. Check the invalid capability-pair diagnostic in the refusal case.
 

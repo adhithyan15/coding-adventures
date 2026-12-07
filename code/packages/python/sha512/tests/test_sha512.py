@@ -8,11 +8,19 @@ same results as the one-shot sha512() function, and test edge cases like empty
 input, exact block boundaries, and very long inputs.
 """
 
-import re
-from array import array
-from pathlib import Path
+from __future__ import annotations
 
-import pytest
+import re
+import tempfile
+from array import array
+from contextlib import contextmanager
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
 
 from coding_adventures_sha512 import (
     SHA512Hasher,
@@ -88,11 +96,12 @@ def _fixture_lines(path: Path = _FIXTURE) -> list[str]:
     return lines
 
 
-def test_fixture_reader_rejects_oversized_file(tmp_path: Path) -> None:
-    path = tmp_path / "oversized.txt"
-    path.write_bytes(b"x" * 4097)
-    with pytest.raises(ValueError, match="byte size outside bounds"):
-        _fixture_lines(path)
+def test_fixture_reader_rejects_oversized_file() -> None:
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        path = Path(tmp_dir) / "oversized.txt"
+        path.write_bytes(b"x" * 4097)
+        with _raises(ValueError, match="byte size outside bounds"):
+            _fixture_lines(path)
 
 
 def test_fixture_reader_rejects_malformed_rows() -> None:
@@ -106,7 +115,7 @@ def test_fixture_reader_rejects_malformed_rows() -> None:
         "L|bad|0000000000000000|0000000000000000|ABC",
     ]
     for row in rows:
-        with pytest.raises(ValueError):
+        with _raises(ValueError):
             _parse_fixture(row.encode("ascii"))
 
 
@@ -132,7 +141,7 @@ def test_portable_length_corpus() -> None:
         _, case_id, high_hex, low_hex, expected = line.split("|")
         byte_count = (int(high_hex, 16) << 64) | int(low_hex, 16)
         if expected == "ERROR":
-            with pytest.raises(ValueError, match="less than 2\\^128 bits"):
+            with _raises(ValueError, match="less than 2\\^128 bits"):
                 _encode_bit_length(byte_count)
         else:
             assert _encode_bit_length(byte_count).hex() == expected, case_id
@@ -146,10 +155,10 @@ def test_update_consumes_input_without_aliasing() -> None:
 
 
 def test_invalid_update_is_atomic() -> None:
-    with pytest.raises(TypeError, match="bytes-like object"):
+    with _raises(TypeError, match="bytes-like object"):
         sha512("not bytes")  # type: ignore[arg-type]
     hasher = SHA512Hasher().update(b"ab")
-    with pytest.raises(TypeError, match="bytes-like object"):
+    with _raises(TypeError, match="bytes-like object"):
         hasher.update("not bytes")  # type: ignore[arg-type]
     assert hasher.update(b"c").digest() == sha512(b"abc")
 
@@ -164,10 +173,10 @@ def test_multibyte_contiguous_memoryview_uses_byte_length() -> None:
 
 def test_noncontiguous_memoryview_failure_is_atomic() -> None:
     view = memoryview(bytearray(b"abcdef"))[::2]
-    with pytest.raises(TypeError, match="contiguous bytes-like object"):
+    with _raises(TypeError, match="contiguous bytes-like object"):
         sha512(view)
     hasher = SHA512Hasher().update(b"ab")
-    with pytest.raises(TypeError, match="contiguous bytes-like object"):
+    with _raises(TypeError, match="contiguous bytes-like object"):
         hasher.update(view)
     assert hasher.update(b"c").digest() == sha512(b"abc")
 
@@ -176,7 +185,7 @@ def test_length_overflow_update_is_atomic() -> None:
     hasher = SHA512Hasher()
     hasher._byte_count = (1 << 125) - 1
     before = (hasher._state, bytes(hasher._buffer), hasher._byte_count)
-    with pytest.raises(ValueError, match="less than 2\\^128 bits"):
+    with _raises(ValueError, match="less than 2\\^128 bits"):
         hasher.update(b"x")
     assert (hasher._state, bytes(hasher._buffer), hasher._byte_count) == before
 
@@ -468,3 +477,53 @@ class TestStreaming:
         h = SHA512Hasher()
         result = h.update(b"ab").update(b"c").hex_digest()
         assert result == sha512_hex(b"abc")
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException],
+    match: str | None = None,
+) -> Iterator[None]:
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all sha512 tests into a deterministic Suite."""
+    suite = Suite()
+    for attr_name, obj in list(globals().items()):
+        if attr_name.startswith("Test") and isinstance(obj, type):
+            for name, member in obj.__dict__.items():
+                if name.startswith("test_") and callable(member):
+
+                    def _call(cls: type[Any] = obj, method_name: str = name) -> None:
+                        getattr(cls(), method_name)()
+
+                    suite.add(f"{obj.__name__}.{name}", _wrap(_call))
+        elif attr_name.startswith("test_") and callable(obj):
+            suite.add(attr_name, _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

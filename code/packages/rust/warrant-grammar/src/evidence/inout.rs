@@ -151,17 +151,24 @@ impl Carrier {
     }
 }
 
-/// The adapter of an operation with `inout` parameters (VER04k section 4.6),
-/// emitted in the shape every other adapter has: `fn op_<name>(_w, args, fault) -> V`.
-#[allow(clippy::too_many_lines)]
-pub(super) fn inout_adapter<'a>(
+pub(super) struct InoutMetadata {
+    ptys: Vec<Ty>,
+    carriers: Vec<Carrier>,
+    plain: Vec<usize>,
+    hargs: Vec<HostTy>,
+    slot: PostSlot,
+    payload: Ty,
+    cases: Vec<String>,
+    is_result: bool,
+    rem: Vec<Ty>,
+}
+
+pub(super) fn inout_metadata<'a>(
     op: &OpDecl<'a>,
     env: &TyEnv<'a>,
-    export: &str,
-    err_case: Option<&str>,
     faults: &[String],
     options: &EvidenceOptions,
-) -> Result<String, CodegenError> {
+) -> Result<InoutMetadata, CodegenError> {
     let n = op.name;
     let bad = |m: String| unsupported(format!("operation `{n}`: {m}"), op.span);
     if !op.static_params.is_empty() {
@@ -278,6 +285,44 @@ pub(super) fn inout_adapter<'a>(
         }
     }
 
+    Ok(InoutMetadata {
+        ptys,
+        carriers,
+        plain,
+        hargs,
+        slot,
+        payload,
+        cases,
+        is_result,
+        rem,
+    })
+}
+
+/// The adapter of an operation with `inout` parameters (VER04k section 4.6),
+/// emitted in the shape every other adapter has: `fn op_<name>(_w, args, fault) -> V`.
+#[allow(clippy::too_many_lines)]
+pub(super) fn inout_adapter<'a>(
+    op: &OpDecl<'a>,
+    env: &TyEnv<'a>,
+    export: &str,
+    err_case: Option<&str>,
+    faults: &[String],
+    options: &EvidenceOptions,
+) -> Result<String, CodegenError> {
+    let InoutMetadata {
+        ptys,
+        carriers,
+        plain,
+        hargs,
+        slot,
+        payload,
+        cases,
+        is_result,
+        rem,
+    } = inout_metadata(op, env, faults, options)?;
+    let n = op.name;
+    let host = &options.hosts.ops[n];
+    let bad = |m: String| unsupported(format!("operation `{n}`: {m}"), op.span);
     let mut hc = HostCx {
         op: n.to_string(),
         spec: &options.hosts,
