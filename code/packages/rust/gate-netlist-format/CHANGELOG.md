@@ -15,6 +15,38 @@
   one cycle path reported) and **R13** (undriven OUTPUT port bit, warning).
 - `tests/test_flatten_rules.rs` covering all of the above.
 
+### Security
+
+- Hardened against hostile JSON: zero and oversized widths are rejected
+  (`from_json`, `validate`, `flatten`) instead of panicking or allocating per
+  bit; `flatten` has instance, bit and depth budgets (`MAX_FLAT_CELLS`,
+  `MAX_FLAT_BITS`, `MAX_HIER_DEPTH`, `MAX_WIDTH`); `validate()` analyses
+  modules once, children first and iteratively (no per-module re-flatten, no
+  recursion). New `NetlistError::LimitExceeded`. Regression tests in
+  `tests/test_limits.rs`.
+
+- Round 2: `flatten` charges all work (`MAX_FLAT_WORK`), emitted bytes incl.
+  cloned parameters (`MAX_FLAT_BYTES`); names are capped (`MAX_NAME_LEN`);
+  `from_json` caps document size (`MAX_JSON_BYTES`); total declared bits are
+  capped (`MAX_TOTAL_BITS`); validation analysis has whole-design budgets and
+  frees summaries early.
+
+- Weakness hardening (registry v2 matrix in the README): `forbid(unsafe_code)`,
+  `required_capabilities.json` + analyzer BUILD steps + `effect_certificate.json`;
+  attack tests `tests/hostile_*.rs`; diagnostics escape control/bidi characters
+  and are capped at `MAX_MESSAGE_CHARS`; R11 is a linear iterative Tarjan pass;
+  R7 uses hash lookups; `NetSlice::range` panics on spans over `MAX_WIDTH`;
+  `NetSlice::width` saturates instead of truncating; an undriven child output
+  no longer counts as driving the parent's net.
+
+- `from_json` rejects duplicate keys in every map (module names, pin
+  connections, parameter objects at any depth) with an escaped key name, closing
+  a first-wins/last-wins interpretation conflict (CWE-436).
+
+- `to_json`/`to_json_pretty` are deterministic: `modules`, `connections` and
+  `parameters` are written with sorted keys (public `HashMap` field types
+  unchanged), so the same netlist always yields the same bytes.
+
 ### Notes
 
 - Severities follow the spec table: R9 error, R13 warning.
