@@ -1,0 +1,147 @@
+//! Mutation control: inject a fault, assert the harness reports it at the first
+//! affected instruction.  This is the sabotage control for the lock-step harness:
+//! a harness that cannot see a deliberately broken gate proves nothing.
+
+mod common;
+use common::{MiniCpu, ADD_PROGRAM, MUTANTS};
+use cpu_lockstep::{mutation_sweep, run_lockstep, GateMutable, LockstepError, Oracle, Verdict};
+
+#[test]
+fn add_dropping_the_carry_is_caught_at_the_add_instruction() {
+    let mut good = MiniCpu::new("reference");
+    let mut bad = MiniCpu::new("faulty");
+    bad.set_mutation(Some(0)).unwrap(); // ADD drops the carry out
+    let v = run_lockstep(&mut [&mut good, &mut bad], &ADD_PROGRAM, 100).unwrap();
+    let Verdict::Diverged(d) = v else {
+        panic!("fault went unnoticed")
+    };
+    // CLC, LDM, XCH, LDM are steps 1-4; ADD is step 5, the first instruction a
+    // carry fault can touch.
+    assert_eq!(d.step, 5);
+    assert_eq!(d.disagreeing, ["faulty"]);
+    assert_eq!(d.fields.len(), 1);
+    assert_eq!(d.fields[0].field, "carry");
+    assert_eq!(d.fields[0].values, ["1", "0"]);
+    assert_eq!(d.history[1].last.last().unwrap().mnemonic, "ADD");
+}
+
+#[test]
+fn sweep_kills_the_reachable_mutants_and_reports_the_survivor() {
+    let mut reference = MiniCpu::new("reference");
+    let mut mutant = MiniCpu::new("netlist-mock");
+    let out = mutation_sweep(&mut reference, &mut mutant, &ADD_PROGRAM, 100).unwrap();
+    assert_eq!(out.len(), MUTANTS.len());
+    // 0: carry out dropped -> ADD (step 5).
+    assert_eq!(out[0].first_divergence_step, Some(5));
+    // 1: carry-in ignored -> carry was cleared by CLC, so this program cannot see it.
+    assert_eq!(out[1].first_divergence_step, None);
+    // 2: XCH never writes ACC -> first XCH (step 3).
+    assert_eq!(out[2].first_divergence_step, Some(3));
+    // 3: LDM 15 -> the program never loads 15: a survivor, honestly reported.
+    assert!(!out[3].killed());
+    assert!(out[0].killed());
+    assert_eq!(out[0].label, MUTANTS[0]);
+    // The sweep leaves the design healthy.
+    let v = run_lockstep(&mut [&mut reference, &mut mutant], &ADD_PROGRAM, 100).unwrap();
+    assert!(matches!(v, Verdict::Agree(_)));
+}
+
+#[test]
+fn an_out_of_range_mutant_is_an_error_not_a_panic() {
+    let mut m = MiniCpu::new("m");
+    assert!(m.set_mutation(Some(MUTANTS.len())).is_err());
+    assert_eq!(m.mutation_label(MUTANTS.len()), None);
+    assert!(m.set_mutation(None).is_ok());
+}
+
+#[test]
+fn a_sweep_propagates_harness_errors_and_still_restores() {
+    let mut reference = MiniCpu::new("reference");
+    let mut mutant = MiniCpu::new("m");
+    // Empty program: the very first lock-step run refuses.
+    let e = mutation_sweep(&mut reference, &mut mutant, &[], 10).unwrap_err();
+    assert_eq!(e, LockstepError::EmptyProgram);
+    let v = run_lockstep(&mut [&mut reference, &mut mutant], &ADD_PROGRAM, 100).unwrap();
+    assert!(matches!(v, Verdict::Agree(_)), "healthy design restored");
+}
+
+/// A mutant interface that misbehaves: `set_mutation` fails.
+struct Broken(MiniCpu);
+impl Oracle for Broken {
+    fn name(&self) -> &str {
+        "broken"
+    }
+    fn reset(&mut self) {
+        self.0.reset()
+    }
+    fn load(&mut self, p: &[u8]) -> Result<(), cpu_lockstep::OracleError> {
+        self.0.load(p)
+    }
+    fn step(&mut self) -> Result<cpu_lockstep::Retired, cpu_lockstep::OracleError> {
+        self.0.step()
+    }
+    fn state(&self) -> Result<cpu_lockstep::ArchState, cpu_lockstep::OracleError> {
+        self.0.state()
+    }
+}
+impl GateMutable for Broken {
+    fn mutation_count(&self) -> usize {
+        1
+    }
+    fn mutation_label(&self, _: usize) -> Option<String> {
+        None
+    }
+    fn set_mutation(&mut self, _: Option<usize>) -> Result<(), cpu_lockstep::OracleError> {
+        Err(cpu_lockstep::OracleError::new("cannot mutate"))
+    }
+}
+
+#[test]
+fn a_mutation_hook_that_fails_is_reported_with_the_oracle_name() {
+    let mut reference = MiniCpu::new("reference");
+    let mut broken = Broken(MiniCpu::new("inner"));
+    let e = mutation_sweep(&mut reference, &mut broken, &ADD_PROGRAM, 10).unwrap_err();
+    assert!(matches!(e, LockstepError::State { ref oracle, .. } if oracle == "broken"));
+}
+
+/// A hook whose restore (`None`) fails after a successful sweep.
+struct FailsRestore(MiniCpu);
+impl Oracle for FailsRestore {
+    fn name(&self) -> &str {
+        "fails-restore"
+    }
+    fn reset(&mut self) {
+        self.0.reset()
+    }
+    fn load(&mut self, p: &[u8]) -> Result<(), cpu_lockstep::OracleError> {
+        self.0.load(p)
+    }
+    fn step(&mut self) -> Result<cpu_lockstep::Retired, cpu_lockstep::OracleError> {
+        self.0.step()
+    }
+    fn state(&self) -> Result<cpu_lockstep::ArchState, cpu_lockstep::OracleError> {
+        self.0.state()
+    }
+}
+impl GateMutable for FailsRestore {
+    fn mutation_count(&self) -> usize {
+        1
+    }
+    fn mutation_label(&self, _: usize) -> Option<String> {
+        Some("only".into())
+    }
+    fn set_mutation(&mut self, i: Option<usize>) -> Result<(), cpu_lockstep::OracleError> {
+        match i {
+            Some(_) => Ok(()),
+            None => Err(cpu_lockstep::OracleError::new("restore failed")),
+        }
+    }
+}
+
+#[test]
+fn a_failed_restore_is_reported_not_swallowed() {
+    let mut reference = MiniCpu::new("reference");
+    let mut m = FailsRestore(MiniCpu::new("inner"));
+    let e = mutation_sweep(&mut reference, &mut m, &ADD_PROGRAM, 10).unwrap_err();
+    assert!(matches!(e, LockstepError::State { ref message, .. } if message == "restore failed"));
+}
