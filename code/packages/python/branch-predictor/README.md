@@ -108,5 +108,5 @@ uv venv && uv pip install -e ".[dev]"
 ## Running Tests
 
 ```bash
-python -m pytest tests/ -v --cov=branch_predictor --cov-report=term-missing
+PYTHONPATH="src:../test-bootstrap/src:../graph/src:../directed-graph/src:../state-machine/src:tests" python3 tests/run_tests.py
 ```
