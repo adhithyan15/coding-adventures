@@ -33,9 +33,9 @@
 //! * Each target is replaced atomically: a reader sees the old or the new
 //!   content, never a mixture.
 //! * The set is **not** atomic.  If a `rename` fails part-way (the target is a
-//!   non-empty directory, the disk fails), the targets renamed before it keep
-//!   their new content and the rest keep their old one.  All temporaries are
-//!   removed and the error says which file failed.  `gen` builds and verifies
+//!   directory, even an empty one; the disk fails), the targets renamed before it keep
+//!   their new content and the rest keep their old one.  Every temporary not
+//!   yet renamed is removed and the error says which file failed.  `gen` builds and verifies
 //!   everything in memory before the first temporary is created, so a *build*
 //!   failure never touches the directory; only an I/O failure can leave a mix.
 //! * A hostile process that can already write into the data directory can still
@@ -341,18 +341,23 @@ impl Store for DirStore {
             }
         }
         // Phase 2: rename each over its target (only if staging all succeeded).
+        // `renamed` counts the temporaries that have become targets: their
+        // temporary *names* are free again, so cleanup must not touch them
+        // (another process could have created a file there since).
+        let mut renamed = 0;
         if outcome.is_ok() {
             for ((temp, target), (name, _)) in temps.iter().zip(&targets).zip(files) {
                 if let Err(e) = std::fs::rename(temp, target) {
                     outcome = Err(io_error(name, e));
                     break;
                 }
+                renamed += 1;
             }
         }
-        // Whatever happened, remove temporaries still on disk (a renamed one is
-        // gone, so its removal fails harmlessly).  `remove_file` unlinks the
-        // name and never follows a symlink.
-        for temp in &temps {
+        // Remove only the temporaries this call created and still owns: the
+        // ones not renamed.  `remove_file` unlinks the name and never follows
+        // a symlink.
+        for temp in &temps[renamed..] {
             let _ = std::fs::remove_file(temp);
         }
         outcome

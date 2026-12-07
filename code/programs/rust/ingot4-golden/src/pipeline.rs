@@ -39,23 +39,57 @@ pub struct Compiled {
 /// A caught panic payload as a short message.  The default panic hook has
 /// already printed the panic to stderr; that is noise, not a hole (stderr only,
 /// no state is corrupted: the callee's data is dropped with its stack frame).
+///
+/// `payload` must be the payload itself (`&*boxed`), not `&boxed`: a
+/// `&Box<dyn Any>` also coerces to `&dyn Any`, but then the `Any` is the *box*,
+/// both downcasts fail, and every panic reads "unknown panic".  A test pins the
+/// real message through.
 fn panic_text(who: &str, payload: &(dyn std::any::Any + Send)) -> String {
     let text = payload
         .downcast_ref::<String>()
         .map(String::as_str)
         .or_else(|| payload.downcast_ref::<&str>().copied())
         .unwrap_or("unknown panic");
-    format!(
-        "{who} panicked: {}",
-        text.chars().take(200).collect::<String>()
-    )
+    format!("{who} panicked: {text}")
+}
+
+/// The longest compile message kept, in characters, after escaping.
+const MAX_MESSAGE_CHARS: usize = 300;
+
+/// Make compiler text safe to print (CWE-150, CWE-117).
+///
+/// Compiler and assembler messages echo the source, and the source is
+/// hostile input.  Printed raw, an `ESC [2J` in `U1.asm` would clear the
+/// terminal of whoever runs `check`, and a U+202E would reorder a CI log line.
+/// So every control character and every invisible bidi or zero-width
+/// formatting character is replaced by its `\u{..}` escape, and the result is
+/// cut to [`MAX_MESSAGE_CHARS`].
+///
+/// | input            | output        |
+/// |------------------|---------------|
+/// | `P200 ESC[2J`    | `P200 \u{1b}[2J` |
+/// | `a<LF>b`         | `a\nb`        |
+/// | `x U+202E y`     | `x \u{202e} y` |
+pub(crate) fn printable(text: &str) -> String {
+    let mut out = String::new();
+    for c in text.chars() {
+        let invisible = matches!(c,
+            '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' |
+            '\u{2066}'..='\u{2069}' | '\u{FEFF}');
+        if c.is_control() || invisible {
+            out.extend(c.escape_default());
+        } else {
+            out.push(c);
+        }
+    }
+    out.chars().take(MAX_MESSAGE_CHARS).collect()
 }
 
 /// Compile (or assemble) source text.
 pub fn compile(g: &Golden, source: &str) -> Result<Compiled, GoldenError> {
     let fail = |message: String| GoldenError::Compile {
         name: g.name.to_string(),
-        message,
+        message: printable(&message),
     };
     let (bytes, hex) = match g.kind {
         Kind::Nib => {
@@ -65,7 +99,7 @@ pub fn compile(g: &Golden, source: &str) -> Result<Compiled, GoldenError> {
             let outcome = std::panic::catch_unwind(|| nib_compiler::compile_source(source));
             let a = match outcome {
                 Ok(result) => result.map_err(fail)?,
-                Err(payload) => return Err(fail(panic_text("nib-compiler", &payload))),
+                Err(payload) => return Err(fail(panic_text("nib-compiler", &*payload))),
             };
             (a.binary, a.hex_text)
         }
@@ -76,7 +110,7 @@ pub fn compile(g: &Golden, source: &str) -> Result<Compiled, GoldenError> {
             let outcome = std::panic::catch_unwind(|| intel_4004_assembler::assemble(source));
             let bytes = match outcome {
                 Ok(result) => result.map_err(|e| fail(e.to_string()))?,
-                Err(payload) => return Err(fail(panic_text("intel-4004-assembler", &payload))),
+                Err(payload) => return Err(fail(panic_text("intel-4004-assembler", &*payload))),
             };
             let hex = intel_4004_packager::encode_hex(&bytes, 0).map_err(fail)?;
             (bytes, hex)

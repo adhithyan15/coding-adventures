@@ -196,8 +196,21 @@ fn hostile_assembler_input_for_u1_is_a_clean_error() {
                 if name == "U1" && message.contains("intel-4004-assembler panicked")),
             "{src:?}: {e:?}"
         );
+        // The real panic text comes through, not the "unknown panic" fallback
+        // (passing `&Box<dyn Any>` instead of `&*box` silently gave that).
+        let GoldenError::Compile { message, .. } = &e else {
+            unreachable!()
+        };
+        assert!(!message.contains("unknown panic"), "{src:?}: {message}");
         let c = corrupt("U1.asm", src.as_bytes());
         assert!(matches!(check(&c), Err(GoldenError::Compile { .. })));
+    }
+    // The two slice panics carry std's own wording, so the message is pinned.
+    for src in ["\u{149}", "\u{390}"] {
+        let mut m = sources_only();
+        m.write("U1.asm", src.as_bytes()).unwrap();
+        let e = generate(&mut m).unwrap_err();
+        assert!(e.to_string().contains("byte index"), "{src:?}: {e}");
     }
     // The ŉ case from the review is exactly the two bytes C5 89.
     assert_eq!("\u{149}".as_bytes(), [0xC5, 0x89]);
@@ -261,4 +274,41 @@ fn observed_a_program_that_runs_off_the_end_of_rom_is_a_lockstep_divergence() {
     let e = generate(&mut m).unwrap_err();
     assert!(matches!(e, GoldenError::Lockstep { .. }), "{e:?}");
     assert!(!m.files.contains_key("U1.hex"));
+}
+
+#[test]
+fn compile_messages_echoing_hostile_source_are_escaped_before_printing() {
+    // The assembler echoes the bad operand back ("Invalid register pair: '..'").
+    // An ESC sequence and a bidi override in it must reach the terminal as
+    // escapes, never raw (CWE-150): `main` prints this Display text to stderr.
+    let hostile = "SRC P2 \u{1b}[2J\u{202e}x";
+    let mut m = sources_only();
+    m.write("U1.asm", hostile.as_bytes()).unwrap();
+    let e = generate(&mut m).unwrap_err();
+    let shown = e.to_string();
+    assert!(matches!(e, GoldenError::Compile { .. }), "{e:?}");
+    assert!(
+        !shown.chars().any(|c| c.is_control() || c == '\u{202e}'),
+        "raw control or bidi character in {shown:?}"
+    );
+    // The operand really was echoed, and arrives escaped rather than dropped.
+    assert!(shown.starts_with("U1: compile failed: "), "{shown}");
+    assert!(shown.contains("\\u{1b}[2J\\u{202e}x"), "{shown}");
+}
+
+#[test]
+fn a_long_hostile_compile_message_is_capped() {
+    // A 60 KiB operand: the stored message stays short whatever the assembler echoes.
+    let hostile = format!("SRC P{}", "\u{1b}".repeat(60_000));
+    let mut m = sources_only();
+    m.write("U1.asm", hostile.as_bytes()).unwrap();
+    let e = generate(&mut m).unwrap_err();
+    let GoldenError::Compile { message, .. } = &e else {
+        panic!("{e:?}")
+    };
+    assert!(
+        message.chars().count() <= 300,
+        "{} chars",
+        message.chars().count()
+    );
 }

@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Fixed (round-2 security review, LOW only)
+
+- Compile and assembler messages echo hostile source; they are now escaped (every control
+  character and invisible bidi or zero-width character becomes `\u{..}`) and cut to 300
+  characters before they can reach a terminal or CI log (CWE-150).  Tests pin both, and fail
+  with the escaping removed.
+- A caught panic now reports its real message: `panic_text` was handed `&Box<dyn Any>`, which
+  coerces to an `Any` of the box itself, so every panic read "unknown panic".  A test requires
+  the real text (it fails on the old call).
+- `gen` cleanup removes only temporaries that were not renamed.  A renamed temporary's name is
+  free again, and another process could have created a file there; deleting it would make the
+  `fs:delete` declaration ("removes only its own temporary files") untrue.
+
 ### Fixed (security review of the first slice)
 
 - `U1.asm` goes through `catch_unwind`: `intel-4004-assembler` panics on `SRC P200`, `FIN P130`,
