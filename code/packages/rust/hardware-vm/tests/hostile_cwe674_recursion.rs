@@ -5,8 +5,8 @@
 //!   million cells deep costs heap, not stack.
 //! * Evaluation is one loop over the levelized `Vec`.
 //! * `settle` is a bounded loop, not recursion through R/S feedback.
-//! * Hierarchy is flattened by `gate-netlist-format`, whose recursion is
-//!   capped at `MAX_HIER_DEPTH` and checked before descending.
+//! * Hierarchy is flattened by `gate-netlist-format`, which descends with an
+//!   explicit heap stack (not recursion) and stops at `MAX_HIER_DEPTH`.
 //!
 //! The tests run the whole pipeline on a thread with a deliberately SMALL
 //! stack (256 KiB: a recursive levelizer would die within a few thousand
@@ -15,7 +15,7 @@
 mod common;
 
 use common::*;
-use gate_netlist_format::{Instance, Module, NetSlice, Netlist, MAX_HIER_DEPTH};
+use gate_netlist_format::{Instance, Module, NetSlice, Netlist, MAX_FLAT_CELLS, MAX_HIER_DEPTH};
 use hardware_vm::hnl::{HnlError, HnlSimulator, HnlSimulator64};
 
 /// Run `f` on a thread with a 256 KiB stack and return its result; a stack
@@ -34,23 +34,30 @@ fn on_stack<T: Send + 'static>(bytes: usize, f: impl FnOnce() -> T + Send + 'sta
 }
 
 #[test]
-fn cwe674_chain_of_150k_gates_does_not_touch_the_stack() {
-    let nl = not_chain(150_000);
+fn cwe674_longest_accepted_chain_does_not_touch_the_stack() {
+    // The longest chain the format accepts: MAX_FLAT_CELLS inversions.
+    const _: () = assert!(
+        MAX_FLAT_CELLS.is_multiple_of(2),
+        "the parity check below needs an even count"
+    );
+    const N: usize = MAX_FLAT_CELLS as usize;
+    let nl = not_chain(N);
     let (y1, y0) = small_stack(move || {
         let mut sim = HnlSimulator::new(&nl).unwrap();
-        assert_eq!(sim.cell_count(), 150_000);
+        assert_eq!(sim.cell_count(), N);
         sim.set_input("a", 1).unwrap();
         let y1 = sim.read("y").unwrap();
         sim.set_input("a", 0).unwrap();
         (y1, sim.read("y").unwrap())
     });
-    // 150,000 inversions (even): output equals input.
+    // An even number of inversions: output equals input.
     assert_eq!((y1, y0), (1, 0));
 }
 
 #[test]
 fn cwe674_odd_chain_and_64_lane_mode() {
-    let nl = not_chain(100_001);
+    // MAX_FLAT_CELLS - 1 inversions: an odd count.
+    let nl = not_chain(MAX_FLAT_CELLS as usize - 1);
     let out = small_stack(move || {
         let mut sim = HnlSimulator64::new(&nl).unwrap();
         sim.set_input_lanes("a", &[0xDEAD_BEEF_0123_4567]).unwrap();
@@ -131,13 +138,11 @@ fn hierarchy(depth: usize) -> Netlist {
 
 #[test]
 fn cwe674_deep_hierarchies_are_bounded_and_fail_cleanly() {
-    // The format's recursive flatten is bounded by MAX_HIER_DEPTH (256) and
-    // checked before descending.  Run on Rust's default 2 MiB thread stack.
-    // OBSERVED: in a DEBUG build flatten needs more than 256 KiB at depth
-    // 256 (it overflowed there), so the small stack is used only for the
-    // iterative parts of the simulator.
-    let ok = hierarchy(120);
-    let out = on_stack(2 * 1024 * 1024, move || {
+    // Flatten is iterative now (it once overflowed a 256 KiB debug stack at
+    // depth 256), so the whole pipeline at the deepest accepted hierarchy
+    // runs on the small stack.
+    let ok = hierarchy(MAX_HIER_DEPTH);
+    let out = small_stack(move || {
         let mut sim = HnlSimulator::new(&ok).unwrap();
         sim.set_input("a", 1).unwrap();
         sim.read("y").unwrap()
@@ -145,7 +150,7 @@ fn cwe674_deep_hierarchies_are_bounded_and_fail_cleanly() {
     assert_eq!(out, 1);
     for depth in [MAX_HIER_DEPTH + 1, MAX_HIER_DEPTH + 10, 5_000] {
         let bad = hierarchy(depth);
-        let r = on_stack(2 * 1024 * 1024, move || HnlSimulator::new(&bad).map(|_| ()));
+        let r = small_stack(move || HnlSimulator::new(&bad).map(|_| ()));
         assert!(
             matches!(r, Err(HnlError::Netlist(_))),
             "depth {depth}: {r:?}"
@@ -154,17 +159,19 @@ fn cwe674_deep_hierarchies_are_bounded_and_fail_cleanly() {
 }
 
 #[test]
-fn observed_flat_names_cap_the_useful_depth_below_max_hier_depth() {
-    // OBSERVED: hierarchical names are joined with `_` (`u_u_u_..._b`), so a
-    // chain of one-letter instance names is already past MAX_NAME_LEN (256
-    // bytes) at depth ~128, well before MAX_HIER_DEPTH.  The simulator
-    // reports it as `Invalid(["LIMIT: ..."])` from validate(): clean, and
-    // the stack was never at risk.
-    let r = on_stack(2 * 1024 * 1024, || {
-        HnlSimulator::new(&hierarchy(200)).map(|_| ())
-    });
-    match r {
-        Err(HnlError::Invalid(v)) => assert!(v[0].contains("exceeds the limit"), "{v:?}"),
+fn observed_the_depth_cap_now_binds_before_the_name_cap() {
+    // OBSERVED: hierarchical names are joined with `_` (`u_u_u_..._b`). When
+    // MAX_HIER_DEPTH was 256, a chain of one-letter instance names hit
+    // MAX_NAME_LEN (256 bytes) at depth ~128, well before the depth cap. With
+    // MAX_HIER_DEPTH = 64 the longest flat name is about 130 bytes, so the
+    // deepest accepted hierarchy builds, and anything deeper is refused by
+    // the depth check, not the name check.
+    const _: () = assert!(2 * MAX_HIER_DEPTH + 1 < gate_netlist_format::MAX_NAME_LEN);
+    let r = small_stack(|| HnlSimulator::new(&hierarchy(MAX_HIER_DEPTH)).map(|_| ()));
+    assert!(r.is_ok(), "{r:?}");
+    let deeper = small_stack(|| HnlSimulator::new(&hierarchy(MAX_HIER_DEPTH + 1)).map(|_| ()));
+    match deeper {
+        Err(HnlError::Netlist(e)) => assert!(e.to_string().contains("deeper than"), "{e}"),
         other => panic!("{other:?}"),
     }
 }

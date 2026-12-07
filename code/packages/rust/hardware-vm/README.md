@@ -110,37 +110,39 @@ scalar ~54 ms (~184k cycles/s); 64-lane ~56 ms (~11.4M lane-cycles/s).
 ## Resource budgets and error text (HNL)
 
 The simulator takes untrusted netlists and untrusted names and values.  On
-top of the `gate-netlist-format` limits (`MAX_FLAT_BITS` 8M, `MAX_FLAT_CELLS`
-1M, `MAX_WIDTH` 65 536, names <= 256 bytes) it adds:
+top of the `gate-netlist-format` limits (`MAX_FLAT_BITS` 1M, `MAX_FLAT_CELLS`
+100k, `MAX_WIDTH` 4 096, `MAX_HIER_DEPTH` 64, names <= 256 bytes; the format
+tightened these to about 10x what any planned chip needs) it adds:
 
 | Constant | Value | Meaning |
 |---|---|---|
 | `hnl::MAX_SETTLE_WORK` | 50 000 000 | cell evaluations one `settle` may spend; past it `HnlError::LimitExceeded` (async R/S chains otherwise cost `flops x cells`) |
 | `hnl::MAX_ERROR_CHARS` | 512 | longest `Display` of an `HnlError`; control and bidi characters are shown as `\u{..}` |
 
-Measured at the format's maximum (a 1 000 000-cell NOT chain, release build):
-construction about 8 s (flatten and validate are about 6 s of that), one
-`set_input` settle about 7 ms, peak RSS about 1.85 GiB, which is what
-`flatten()` alone needs: the simulator's own tables (a lane word per net bit,
-a few words per cell) add less than the netlist itself.
+Measured at the format's maximum, in a release build. The ignored scale test
+builds a 100 000-cell NOT chain, runs it, and refuses 100 001 cells. The whole
+test takes 0.87 s with a peak RSS of 270 MB, which includes building both test
+netlists. The simulator's own tables (a lane word per net bit, a few words per
+cell) add less than the netlist itself. Earlier, at the old 1M-cell format
+limit, construction took about 8 s and peak RSS was about 1.85 GiB.
 
 ## Tests
 
 ```
 cargo test -p hardware-vm                      # everything below, debug build
-cargo test --release -p hardware-vm --test hostile_cwe400_770_407_resources -- --ignored   # 1M-cell scale
+cargo test --release -p hardware-vm --test hostile_cwe400_770_407_resources -- --ignored   # max-cell scale
 HNL_FUZZ_ITERS=20000 cargo test --release -p hardware-vm --test hostile_fuzz               # long fuzz soak
 ```
 
 123 tests run by default (6 unit, 11 HIR integration, 23 HNL integration, 1
 doc-test, 82 hostile/fuzz/G3), plus 2 `#[ignore]`d: the HNL benchmark and the
-1M-cell scale test.
+max-cell (100k) scale test.
 
 | File | Tests | Covers |
 |---|---|---|
 | `tests/test_hnl.rs` | 23 | functional behaviour of the HNL simulator |
 | `tests/hostile_cwe20_input_validation.rs` | 25 | unknown names, widths and values, derived clocks, DLATCH/TBUF/INOUT, loops, bad bit indices, async oscillation |
-| `tests/hostile_cwe400_770_407_resources.rs` | 13 (+1 ignored) | linear-time checks, settle budget, bit/cell/width limits, 1M-cell scale |
+| `tests/hostile_cwe400_770_407_resources.rs` | 13 (+1 ignored) | linear-time checks, settle budget, bit/cell/width limits, max-cell scale |
 | `tests/hostile_cwe674_recursion.rs` | 7 | 100k-300k-deep chains on a 256 KiB stack, hierarchy depth |
 | `tests/hostile_cwe190_704_arithmetic.rs` | 8 | `u64::MAX`/`usize::MAX`/`u32::MAX` lanes, widths, values, bits |
 | `tests/hostile_injection_encoding_misc.rs` | 19 | hostile names, error escaping, no-`unsafe`, thread safety |
@@ -247,7 +249,7 @@ bounded-steps *proofs* are pending the Warrant track (W1/W2).  Test names are
 | 117 | Log Injection | attacked: tested (found and fixed: `Display` used raw names in `{name}` positions and `DerivedClock`/`Unsupported`/`Invalid` text; now every message is escaped and capped) | `hostile_injection_encoding_misc::cwe117_display_of_every_variant_is_free_of_raw_control_characters`; `cwe117_exact_escaping_of_a_forged_log_line`; `cwe117_errors_raised_by_hostile_netlists_are_escaped_too`; `cwe117_overlong_messages_are_truncated_with_an_ellipsis` | `sanitize()` + `MAX_ERROR_CHARS`; accessors such as `flop_names()` still return raw names (OBSERVED) |
 | 400 | Uncontrolled Resource Consumption | attacked: tested; pending: Warrant W1/W2 bounded-heap and steps proof (found and fixed: `settle` was `passes x cells`, now `MAX_SETTLE_WORK`) | `hostile_cwe400_770_407_resources::cwe400_*`; `hostile_cwe20_input_validation::cwe20_cwe400_settle_budget_error_is_the_limit_variant_not_unstable` | `MAX_SETTLE_WORK`; Warrant W1/W2 |
 | 409 | Decompression Bomb | not applicable: nothing is decompressed (declared-size amplification is CWE-400/770) | `hostile_injection_encoding_misc::cwe409_no_decompression_and_a_bomb_shaped_document_is_bounded` | n/a |
-| 674 | Uncontrolled Recursion | attacked: tested; pending: Warrant proof | `hostile_cwe674_recursion::*` (100k-150k-gate chains on a 256 KiB stack; hierarchy at and past the depth limit) | iterative Kahn levelization; flatten recursion capped at `MAX_HIER_DEPTH` by the format; Warrant proof pending |
+| 674 | Uncontrolled Recursion | attacked: tested; pending: Warrant proof | `hostile_cwe674_recursion::*` (chains of `MAX_FLAT_CELLS` and `MAX_FLAT_CELLS - 1` gates on a 256 KiB stack; hierarchy at and past the depth limit, also on 256 KiB) | iterative Kahn levelization; the format's flatten is iterative and stops at `MAX_HIER_DEPTH`; Warrant proof pending |
 | 1333 | ReDoS | not applicable: no regular expressions | `hostile_injection_encoding_misc::cwe1333_regex_shaped_names_cost_nothing_special` | n/a |
 | 407 | Inefficient Algorithmic Complexity | attacked: tested; pending: Warrant W1/W2 steps proof (found and fixed: per-flop clock check was O(flops x signals); `load_state_named` was O(names x flops)) | `hostile_cwe400_770_407_resources::cwe407_*` | precomputed input-bit table, flop-name index; steps proof pending |
 | 208 | Observable Timing Discrepancy | not applicable: no secrets are handled | (blank: no secret-dependent operation exists to attack) | n/a |
@@ -274,10 +276,10 @@ before the simulator runs).
 | `sanitize` loop | error text length | stops at `MAX_ERROR_CHARS` | `cwe770_error_values_do_not_grow_the_message_unboundedly` |
 | `new`: ports and nets loops, `sigs` map, `vals` (`vec![ZERO; total]`), `is_input_bit`, `is_clock` | declared bits and names | format caps: `MAX_FLAT_BITS` (8M bits), names <= 256 bytes; one lane word (1 or 8 bytes) per bit | `cwe770_at_the_bit_budget_the_lane_words_are_the_only_big_allocation`, `cwe770_over_the_bit_budget_*` |
 | `new`: `is_input_bit` fill | port widths | sum of port widths <= declared bits | same |
-| `new`: instance loop, `comb`/`flops` vectors, `pin()` lookups | cells | `MAX_FLAT_CELLS` (1M); O(1) map lookups per pin | `cwe770_cell_count_limit_is_the_formats`, `cwe400_770_the_largest_accepted_netlist_builds_and_runs` (ignored, release) |
+| `new`: instance loop, `comb`/`flops` vectors, `pin()` lookups | cells | `MAX_FLAT_CELLS` (100k); O(1) map lookups per pin | `cwe770_cell_count_limit_is_the_formats`, `cwe400_770_the_largest_accepted_netlist_builds_and_runs` (ignored, release) |
 | `new`: per-flop clock check | flops | O(1) table lookup (was O(signals) per flop) | `cwe407_clock_check_is_linear_in_flops_times_signals_free` |
 | `new`: `flop_index` | flops | O(flops) one-time | `cwe407_load_state_named_is_linear_in_flops_plus_names` |
-| `levelize`: `driver`, `indeg`, `fanout`, `ready`, `order` | bits, cells, edges (<= 4 per cell) | iterative Kahn, O(cells + edges); no recursion | `cwe674_chain_of_150k_gates_does_not_touch_the_stack`, `cwe407_levelization_is_linear_for_wide_fanout_and_diamonds` |
+| `levelize`: `driver`, `indeg`, `fanout`, `ready`, `order` | bits, cells, edges (<= 4 per cell) | iterative Kahn, O(cells + edges); no recursion | `cwe674_longest_accepted_chain_does_not_touch_the_stack`, `cwe407_levelization_is_linear_for_wide_fanout_and_diamonds` |
 | `settle`: pass loop and inner `async_flops` loop | async feedback depth | passes <= min(`4*flops+16`, `MAX_SETTLE_WORK / pass_cost`) | `cwe400_async_chain_*`, `cwe20_async_feedback_that_never_settles_*` |
 | `eval_comb` loop | cells | one pass over `comb` per settle pass | `cwe400_settle_cost_is_a_single_pass_when_nothing_is_asynchronous` |
 | `set_input_lanes`: `Sig` clone, `updates` vector, flop loop, `range` zip | port width (<= 65 536); flops | width checked against `lanes.len()` first; `updates` <= flops | `cwe770_widest_legal_port_runs_in_both_lane_modes`, `cwe20_wrong_lane_vector_lengths_are_rejected` |
@@ -298,11 +300,13 @@ Surprising but harmless; each is pinned by a test so a change is deliberate.
 2. `hostile_cwe400_770_407_resources::observed_load_state_named_with_repeated_names_is_last_write_wins`:
    naming a flop twice is accepted; the later pair wins, and cost is linear in
    the list sent.
-3. `hostile_cwe674_recursion::observed_flat_names_cap_the_useful_depth_below_max_hier_depth`:
-   flattened names are `_`-joined, so one-letter instance chains exceed the
-   256-byte name limit near depth 128 (reported as `Invalid(["LIMIT: ..."])`).
-   Also noted in that file: the format's recursive `flatten` at depth 256 needs
-   more than 256 KiB of stack in a debug build.
+3. `hostile_cwe674_recursion::observed_the_depth_cap_now_binds_before_the_name_cap`:
+   flattened names are `_`-joined. At the old depth limit (256), one-letter
+   instance chains hit the 256-byte name limit near depth 128. At
+   `MAX_HIER_DEPTH` = 64 the longest flat name is about 130 bytes, so the
+   deepest accepted hierarchy builds, and depth 65 is refused by the depth
+   check. (The format's flatten used to recurse and overflowed a 256 KiB debug
+   stack at depth 256; it is now iterative.)
 4. `hostile_injection_encoding_misc::observed_debug_formatting_of_errors_escapes_controls_but_names_are_raw_data`:
    `flop_names()` and other accessors return names verbatim; only error text is
    escaped.

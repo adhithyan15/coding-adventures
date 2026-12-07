@@ -131,21 +131,35 @@ pub fn not_chain(n: usize) -> Netlist {
 /// propagates exactly one link, so settling takes `n` passes: the worst
 /// case for the async fixed-point loop.
 pub fn async_chain(n: usize) -> Netlist {
+    // Each link is its own 1-bit net `q{i}`, not one n-bit bus. The format
+    // caps a single net or port at MAX_WIDTH (4,096) bits, and the settle
+    // budget tests need chains longer than that. The last link drives the
+    // 1-bit output port `last`.
+    assert!(n >= 1);
     let mut inst = Vec::new();
+    let mut nets = Vec::new();
     for i in (0..n).rev() {
-        let (sn, sb) = if i == 0 {
-            ("go", 0)
+        let s_net = if i == 0 {
+            "go".to_string()
         } else {
-            ("q", (i - 1) as u32)
+            format!("q{}", i - 1)
         };
+        let q_net = if i == n - 1 {
+            "last".to_string()
+        } else {
+            format!("q{i}")
+        };
+        if i != n - 1 {
+            nets.push(Net::new(&q_net, 1));
+        }
         inst.push(g(
             &format!("f{i}"),
             "DFF_S",
             &[
                 ("D", "d", 0),
                 ("CLK", "clk", 0),
-                ("S", sn, sb),
-                ("Q", "q", i as u32),
+                ("S", &s_net, 0),
+                ("Q", &q_net, 0),
             ],
         ));
     }
@@ -155,9 +169,9 @@ pub fn async_chain(n: usize) -> Netlist {
             input("clk", 1),
             input("d", 1),
             input("go", 1),
-            output("q", n as u32),
+            output("last", 1),
         ],
-        vec![],
+        nets,
         inst,
     ))
 }

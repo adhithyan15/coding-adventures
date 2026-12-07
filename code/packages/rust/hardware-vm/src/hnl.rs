@@ -389,7 +389,7 @@ impl<L: Lane> HnlSimulatorG<L> {
                 Sig {
                     offset: total,
                     width: p.width,
-                    dir: Some(p.direction.clone()),
+                    dir: Some(p.direction),
                 },
             );
             total += p.width as usize;

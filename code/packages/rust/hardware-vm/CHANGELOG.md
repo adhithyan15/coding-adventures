@@ -2,6 +2,18 @@
 
 ## [0.2.0] — 2026-12-07
 
+### Changed
+
+- Aligned with the tightened `gate-netlist-format` limits (`MAX_FLAT_CELLS`
+  100k, `MAX_WIDTH` 4 096, `MAX_HIER_DEPTH` 64; owner decision: limits sized
+  to about 10x need). The scale and recursion tests use the format's constants
+  rather than hard-coded sizes. The async-chain helper uses one 1-bit net per
+  link, because a single bus can no longer be wider than 4 096. Hierarchy
+  tests now run on a 256 KiB stack, since the format's flatten is iterative.
+  The measured worst case is 0.87 s and 270 MB at 100k cells, down from about
+  8 s and 1.85 GiB at 1M.
+- `Direction` is `Copy` in the format, so a redundant `.clone()` was removed.
+
 ### Added
 
 - `hnl` module: cycle-accurate HNL simulator with flip-flops (#21017).
