@@ -3,12 +3,15 @@
 package storageleveldbrecoveredpoint
 
 import (
+	"errors"
 	storageleveldbdirectoryrecovery "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-directory-recovery"
 	storageleveldbtablepoint "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-table-point"
 	storageleveldbversionpoint "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-version-point"
 	storageleveldbwalpoint "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-point"
 	storagelsmversionedmemtable "github.com/adhithyan15/coding-adventures/code/packages/go/storage-lsm-versioned-memtable"
 )
+
+var ErrInvalidActive = errors.New("LevelDB recovered point: invalid active WAL candidate")
 
 // Source identifies the recovered layer that supplied a visible point.
 type Source uint8
@@ -41,6 +44,29 @@ func Lookup(
 	user []byte,
 	snapshot uint64,
 ) (Result, error) {
+	return lookupWithActive(recovered, read, user, snapshot, storageleveldbwalpoint.Result{})
+}
+
+// LookupWithActive resolves older WAL runs at frozenSnapshot, then folds in
+// one already-qualified active WAL candidate. A WAL hit suppresses table I/O;
+// only a complete WAL miss traverses the manifest tables at frozenSnapshot.
+func LookupWithActive(
+	recovered storageleveldbdirectoryrecovery.Recovered,
+	read storageleveldbversionpoint.ReadTable,
+	user []byte,
+	frozenSnapshot uint64,
+	active storageleveldbwalpoint.Result,
+) (Result, error) {
+	return lookupWithActive(recovered, read, user, frozenSnapshot, active)
+}
+
+func lookupWithActive(
+	recovered storageleveldbdirectoryrecovery.Recovered,
+	read storageleveldbversionpoint.ReadTable,
+	user []byte,
+	snapshot uint64,
+	active storageleveldbwalpoint.Result,
+) (Result, error) {
 	version := recovered.Manifest.Snapshot.Files
 	if read == nil {
 		return Result{}, storageleveldbversionpoint.ErrNilReadTable
@@ -51,11 +77,20 @@ func Lookup(
 		_, err := storageleveldbversionpoint.Lookup(version, read, user, snapshot)
 		return Result{}, err
 	}
+	if active.Point.Kind != storagelsmversionedmemtable.ReadMissing &&
+		active.Point.Kind != storagelsmversionedmemtable.ReadValue &&
+		active.Point.Kind != storagelsmversionedmemtable.ReadDeleted {
+		return Result{}, ErrInvalidActive
+	}
+	if (active.Point.Kind == storagelsmversionedmemtable.ReadValue || active.Point.Kind == storagelsmversionedmemtable.ReadDeleted) && active.LogNumber == 0 {
+		return Result{}, ErrInvalidActive
+	}
 
 	wal, err := storageleveldbwalpoint.Lookup(recovered.WAL.Runs, user, snapshot)
 	if err != nil {
 		return Result{}, err
 	}
+	wal = storageleveldbwalpoint.Choose(wal, active)
 	switch wal.Point.Kind {
 	case storagelsmversionedmemtable.ReadValue:
 		return Result{
