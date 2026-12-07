@@ -4,9 +4,8 @@ from __future__ import annotations
 
 import math
 
-import pytest
+from _harness import raises
 from clock import Clock, ClockEdge
-
 from parallel_execution_engine import (
     ActivationFunction,
     ExecutionModel,
@@ -74,7 +73,7 @@ class TestMACScheduleEntry:
 
     def test_frozen(self) -> None:
         entry = MACScheduleEntry(cycle=0, operation=MACOperation.MAC)
-        with pytest.raises(AttributeError):
+        with raises(AttributeError):
             entry.cycle = 5  # type: ignore[misc]
 
 
