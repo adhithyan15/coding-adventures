@@ -1,0 +1,10 @@
+{
+  "schema": "warrant-assurance-profile-v1",
+  "name": "b2-roles",
+  "kind": "transform",
+  "rows": {
+    "326": {"applicability":"excluded","reason":"fixture package has no key material"},
+    "327": {"applicability":"excluded","reason":"fixture package has no cipher, hash, or MAC"},
+    "407": {"applicability":"applicable","reason":"fixture Warrant operations have no declared steps bounds"}
+  }
+}

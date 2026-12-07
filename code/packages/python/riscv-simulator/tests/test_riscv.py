@@ -3,8 +3,6 @@
 Ports all 62 Go tests faithfully.
 """
 
-import pytest
-
 from riscv_simulator.csr import (
     CAUSE_ECALL_M_MODE,
     CSR_MCAUSE,
