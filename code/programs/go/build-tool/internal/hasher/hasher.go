@@ -547,6 +547,38 @@ func HashPackageWithRepositoryInputsAndTrees(
 	repositoryFiles []string,
 	repositoryTrees []string,
 ) (string, error) {
+	return hashPackageWithRepositoryInputsAndTrees(pkg, repoRoot, repositoryFiles, nil, repositoryTrees)
+}
+
+// BoundedRepositoryFile pins one discovered file to the metadata snapshot used
+// by its caller's inventory pass. The stable reader checks that identity again
+// before and after streaming the existing direct-file frame.
+type BoundedRepositoryFile struct {
+	Path string
+	Info os.FileInfo
+}
+
+// HashPackageWithRepositoryInputsAndTreesAndBoundedFiles adds a separately
+// bounded set of direct repository files. The bounded files use the same
+// path/content frames as ordinary repository files; only their stable read
+// limits differ. This is for freshly discovered, caller-owned inventories.
+func HashPackageWithRepositoryInputsAndTreesAndBoundedFiles(
+	pkg discovery.Package,
+	repoRoot string,
+	repositoryFiles []string,
+	boundedRepositoryFiles []BoundedRepositoryFile,
+	repositoryTrees []string,
+) (string, error) {
+	return hashPackageWithRepositoryInputsAndTrees(pkg, repoRoot, repositoryFiles, boundedRepositoryFiles, repositoryTrees)
+}
+
+func hashPackageWithRepositoryInputsAndTrees(
+	pkg discovery.Package,
+	repoRoot string,
+	repositoryFiles []string,
+	boundedRepositoryFiles []BoundedRepositoryFile,
+	repositoryTrees []string,
+) (string, error) {
 	var (
 		files []string
 		err   error
@@ -571,11 +603,11 @@ func HashPackageWithRepositoryInputsAndTrees(
 			return "", fmt.Errorf("source input is not stable")
 		}
 	}
-	if len(repositoryFiles)+len(repositoryTrees) > 0 {
+	if len(repositoryFiles)+len(boundedRepositoryFiles)+len(repositoryTrees) > 0 {
 		if repoRoot == "" {
 			return "", fmt.Errorf("repository input root is required")
 		}
-		seen := make(map[string]struct{}, len(repositoryFiles)+len(repositoryTrees))
+		seen := make(map[string]struct{}, len(repositoryFiles)+len(boundedRepositoryFiles)+len(repositoryTrees))
 		for _, input := range repositoryFiles {
 			if err := validateRepositoryInputPath(input, seen); err != nil {
 				return "", err
@@ -588,6 +620,16 @@ func HashPackageWithRepositoryInputsAndTrees(
 				return "", fmt.Errorf("repository file input is not a stable regular file")
 			}
 		}
+		var boundedTotal int64
+		for _, input := range boundedRepositoryFiles {
+			if err := validateRepositoryInputPath(input.Path, seen); err != nil {
+				return "", err
+			}
+			repositoryPath := filepath.Join(repoRoot, filepath.FromSlash(input.Path))
+			if err := writeBoundedRepositoryFileFrame(hash, packageRoot, repoRoot, repositoryPath, input.Info, &boundedTotal); err != nil {
+				return "", fmt.Errorf("bounded repository file input %q is not stable", input.Path)
+			}
+		}
 		for _, input := range repositoryTrees {
 			if err := validateRepositoryInputPath(input, seen); err != nil {
 				return "", err
@@ -598,6 +640,34 @@ func HashPackageWithRepositoryInputsAndTrees(
 		}
 	}
 	return hex.EncodeToString(hash.Sum(nil)), nil
+}
+
+func writeBoundedRepositoryFileFrame(hash io.Writer, packageRoot, root, path string, expected os.FileInfo, totalBytesRead *int64) error {
+	relative, err := portableRelativePath(root, path)
+	if err != nil {
+		return err
+	}
+	repositoryPath := packageRoot + "/" + relative
+	if err := validateRepositoryPath(repositoryPath); err != nil {
+		return err
+	}
+	pathBytes := []byte(repositoryPath)
+	if err := binary.Write(hash, binary.BigEndian, uint64(len(pathBytes))); err != nil {
+		return err
+	}
+	if _, err := hash.Write(pathBytes); err != nil {
+		return err
+	}
+	if err := ensureUnlinkedComponents(root, path); err != nil {
+		return err
+	}
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || hasWindowsReparsePoint(info) ||
+		!sameFileSnapshot(expected, info) {
+		return fmt.Errorf("file is not a stable regular input")
+	}
+	return writeStableContentFrameBounded(hash, root, path, expected,
+		defaultRepositoryTreeLimits.maxFileBytes, totalBytesRead, defaultRepositoryTreeLimits.maxTotalBytes)
 }
 
 // hashRepositoryTreeInputs applies the byte budget independently to each

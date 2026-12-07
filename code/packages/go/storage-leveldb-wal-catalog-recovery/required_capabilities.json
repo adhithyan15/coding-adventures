@@ -1,0 +1,14 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "go/storage-leveldb-wal-catalog-recovery",
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "caller-selected WAL basenames",
+      "justification": "Recovery opens and reads only the exact WAL names selected by the caller."
+    }
+  ],
+  "justification": "The caller retains the directory and this package opens one selected WAL at a time without changing filesystem state."
+}

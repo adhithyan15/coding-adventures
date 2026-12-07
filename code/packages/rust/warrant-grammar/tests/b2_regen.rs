@@ -86,6 +86,11 @@ fn checked_in_d005b2_harnesses_match_the_generator() {
             include_str!("fixtures/b2_post_only.bindings"),
             "tests/generated/b2_post_only_evidence.rs",
         ),
+        (
+            include_str!("fixtures/b2_nullary.warrant"),
+            include_str!("fixtures/b2_nullary.bindings"),
+            "tests/generated/b2_nullary_evidence.rs",
+        ),
     ];
 
     for (spec, bindings, relative) in fixtures {
