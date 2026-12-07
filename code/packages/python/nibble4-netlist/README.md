@@ -1,7 +1,7 @@
 # nibble4-netlist
 
 Generators that emit **HNL netlists** (see `gate-netlist-format`) for the blocks
-of the Nibble-4 CPU (spec `PF46-ingot-4-cpu.md`). The builders follow the same
+of the Nibble-4 CPU (spec `PF46-nibble-4-cpu.md`). The builders follow the same
 gate recipes as `intel4004-gatelevel`, so each block can be run on
 `hardware_vm.HnlSimulator` and compared with its oracle counterpart.
 
