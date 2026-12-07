@@ -1,0 +1,11 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/gate-netlist-format",
+  "source_digest": "03513d9770cb8b3af2f40ab7212dd5ee3ab3e89284f9eff5d6be57d5268067f9",
+  "manifest_digest": "d4ffebcb54dddce07aceff4faff6c15b35dc5ea06918bf5a8eb2b13f5903fbb7",
+  "declared_effects": [],
+  "entry_points": [],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

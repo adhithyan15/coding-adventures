@@ -106,7 +106,7 @@ Widths, depths and names are caller-supplied, so they are treated as hostile.
 * **No panics on any public path that takes a size, name or signal.**  The
   builder records the *first* `BuildError` and becomes inert (every later call
   returns a placeholder and allocates nothing); `finish()` returns it.
-* **Caps** (`Limits`, defaults): width 65 536, flattened cells 1 000 000, nets
+* **Caps** (`Limits`, defaults, equal to the `gate-netlist-format` constants `MAX_WIDTH`, `MAX_FLAT_CELLS` and `MAX_FLAT_BITS`): width 4 096, flattened cells 100 000, nets
   1 000 000, modules 4 096, module nesting 32, name length 128 bytes; decoder
   select <= 16 bits, register-file ports <= 256.  Hard ceilings
   (`HARD_MAX_*`) clamp even a caller who raises the limits.  Every cap is

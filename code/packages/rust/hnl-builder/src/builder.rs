@@ -127,12 +127,24 @@ pub struct Limits {
 }
 
 impl Limits {
-    /// Defaults: generous for any teaching CPU or small GPU, small enough
-    /// that a hostile request cannot exhaust memory (about 100 bytes per cell).
+    /// Defaults: the same ceilings `gate-netlist-format` enforces on the
+    /// netlist this builder produces, so anything the builder accepts by
+    /// default can also be validated and flattened by the format.  The
+    /// format's limits are sized at about 10x the largest planned chip
+    /// (owner decision 2026-12-07):
+    ///
+    /// | Builder limit | Format constant | Value |
+    /// |---|---|---|
+    /// | `max_width` | `MAX_WIDTH` | 4,096 |
+    /// | `max_cells` | `MAX_FLAT_CELLS` | 100,000 |
+    /// | `max_nets` | `MAX_FLAT_BITS` (a net is at least one bit) | 1,000,000 |
+    ///
+    /// A caller can raise a limit up to the `HARD_MAX_*` ceilings below, but
+    /// the result may then be refused by the format's own checks.
     pub const DEFAULT: Limits = Limits {
-        max_width: 65_536,
-        max_cells: 1_000_000,
-        max_nets: 1_000_000,
+        max_width: gate_netlist_format::MAX_WIDTH as usize,
+        max_cells: gate_netlist_format::MAX_FLAT_CELLS as usize,
+        max_nets: gate_netlist_format::MAX_FLAT_BITS as usize,
         max_modules: 4_096,
         max_module_depth: 32,
         max_name_len: 128,

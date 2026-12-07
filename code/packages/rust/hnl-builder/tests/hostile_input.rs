@@ -455,10 +455,11 @@ fn observed_duplicate_names_policy() {
 fn observed_hostile_json_documents_never_panic_the_reader() {
     // The reader belongs to gate-netlist-format; this probes that dependency
     // as the builder's consumers use it.  OBSERVED: malformed documents are
-    // `Err`; a structurally valid document with a zero-width port is
-    // *accepted by the reader* (the width assert lives in `Port::new`, which
-    // serde does not call) and is then reported by `validate()` or simply
-    // carried; nothing panics.
+    // `Err`, and nothing panics.  A structurally valid document with a
+    // zero-width port was once *accepted* by the reader (the width assert
+    // lives in `Port::new`, which serde does not call).  Since the format's
+    // hardened reader checks every width against `1..=MAX_WIDTH` at read
+    // time, it is now refused too (fail closed).
     for doc in [
         "",
         "{",
@@ -473,7 +474,6 @@ fn observed_hostile_json_documents_never_panic_the_reader() {
         assert!(Netlist::from_json(doc).is_err(), "{doc}");
     }
     let zero = r#"{"format":"HNL","version":"0.1.0","top":"t","modules":{"t":{"ports":[{"name":"a","dir":"input","width":0}]}}}"#;
-    let nl = Netlist::from_json(zero).expect("accepted by the reader");
-    let _ = nl.validate();
-    let _ = nl.flatten();
+    let e = Netlist::from_json(zero).expect_err("a zero width is refused by the reader");
+    assert!(e.to_string().contains("width 0"), "{e}");
 }
