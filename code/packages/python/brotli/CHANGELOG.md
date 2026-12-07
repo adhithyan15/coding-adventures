@@ -7,6 +7,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Changed
 
+- Migrated the test suite off `pytest` / `pytest-cov` onto the zero-dependency
+  `coding-adventures-test-bootstrap` TAP v14 harness.
 - Pin the canonical and Windows BUILD environments to Python 3.13 so the
   heap and Huffman Tree prerequisite closure is standalone-clean.
 

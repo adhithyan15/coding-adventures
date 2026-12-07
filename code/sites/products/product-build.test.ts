@@ -60,7 +60,10 @@ async function cleanBuild(): Promise<Record<string, string>> {
 }
 
 async function run(...args: string[]): Promise<void> {
-  const result = await execFileAsync(process.execPath, [forme, ...args], { cwd: here });
+  const configArgs = process.env.PRODUCTS_BUILD_ACTIVITY_FIXTURE === "1"
+    ? ["--config", "forme.activity-test.config.ts"]
+    : [];
+  const result = await execFileAsync(process.execPath, [forme, ...args, ...configArgs], { cwd: here });
   expect(result.stderr).toBe("");
 }
 

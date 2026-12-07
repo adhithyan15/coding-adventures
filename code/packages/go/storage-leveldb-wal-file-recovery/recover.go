@@ -44,16 +44,31 @@ type Recovered struct {
 
 // Recover applies one stable physical WAL view to a private memtable. It does
 // not close or retain source, and returns no prefix if any report or record
-// refuses.
+// refuses. It shares traversal and error behavior with RecoverForAppend.
 func Recover(source io.ReaderAt, fileSize int64, limits Limits) (Recovered, error) {
+	recovered, _, err := recoverWAL(source, fileSize, limits)
+	return recovered, err
+}
+
+// RecoverForAppend reads one stable captured WAL view and returns the recovered
+// prefix and the exclusive physical end of its last complete, semantically
+// admitted WriteBatch. The end is zero when no complete batch was admitted.
+// Any error withholds both results. It does not modify or truncate source.
+func RecoverForAppend(source io.ReaderAt, fileSize int64, limits Limits) (Recovered, int64, error) {
+	return recoverWAL(source, fileSize, limits)
+}
+
+// recoverWAL is the common traversal for both public entry points. It does not
+// expose the private memtable until replay reaches successful EOF.
+func recoverWAL(source io.ReaderAt, fileSize int64, limits Limits) (Recovered, int64, error) {
 	stream, err := storageleveldblogreplaystream.NewWithReportPolicy(source, fileSize, limits.MaxRecordBytes, func(report storageleveldblogreplaystream.Report) error {
 		return &CorruptionError{Report: report}
 	})
 	if err != nil {
-		return Recovered{}, err
+		return Recovered{}, 0, err
 	}
 	if limits.MaxOperations < 0 {
-		return Recovered{}, storageleveldbwritebatch.ErrInvalidOperationLimit
+		return Recovered{}, 0, storageleveldbwritebatch.ErrInvalidOperationLimit
 	}
 
 	var memtable storagelsmversionedmemtable.Memtable
@@ -62,19 +77,20 @@ func Recover(source io.ReaderAt, fileSize int64, limits Limits) (Recovered, erro
 	for {
 		record, ok, err := stream.Next()
 		if err != nil {
-			return Recovered{}, err
+			return Recovered{}, 0, err
 		}
 		if !ok {
 			break
 		}
 		span, err := storageleveldbwalbatchapply.Apply(&memtable, record.Bytes, limits.MaxOperations, limits.MaxFieldBytes)
 		if err != nil {
-			return Recovered{}, err
+			return Recovered{}, 0, err
 		}
 		if span.Present && (!hasSequence || span.Last > lastSequence) {
 			lastSequence = span.Last
 			hasSequence = true
 		}
 	}
-	return Recovered{Run: memtable.Freeze(), LastSequence: lastSequence, HasSequence: hasSequence}, nil
+	lastRecordEnd, _ := stream.LastRecordEnd()
+	return Recovered{Run: memtable.Freeze(), LastSequence: lastSequence, HasSequence: hasSequence}, lastRecordEnd, nil
 }

@@ -155,6 +155,100 @@ func TestApplyBatchDetachesInputsPreservesFrozenRunsAndDeleteIgnoresValue(t *tes
 	}
 }
 
+func TestPrepareBatchDetachesInputsAndCanBeInstalledMoreThanOnce(t *testing.T) {
+	key := []byte("key")
+	value := []byte("prepared")
+	ignored := []byte("ignored deletion value")
+	mutations := []Mutation{
+		{UserKey: key, Value: value, Sequence: 7, Kind: internalkey.KindValue},
+		{UserKey: []byte("gone"), Value: ignored, Sequence: 8, Kind: internalkey.KindDeletion},
+		{UserKey: []byte("key"), Value: []byte("replacement"), Sequence: 7, Kind: internalkey.KindValue},
+	}
+	prepared, err := PrepareBatch(mutations)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key[0] = 'X'
+	value[0] = 'X'
+	ignored[0] = 'X'
+	mutations[2].Value[0] = 'X'
+
+	first, second := new(Memtable), new(Memtable)
+	copyOfPrepared := prepared
+	for _, target := range []*Memtable{first, second} {
+		if err := target.InstallPrepared(prepared); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := first.InstallPrepared(copyOfPrepared); err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []*Memtable{first, second} {
+		got, err := target.Get([]byte("key"), 7)
+		if err != nil || got.Kind != ReadValue || !bytes.Equal(got.Value, []byte("replacement")) {
+			t.Fatalf("prepared value was not detached or ordered: %+v, %v", got, err)
+		}
+		deleted, err := target.Get([]byte("gone"), 8)
+		if err != nil || deleted.Kind != ReadDeleted || deleted.Value != nil {
+			t.Fatalf("prepared deletion retained a payload: %+v, %v", deleted, err)
+		}
+		run := target.Freeze()
+		for index := 0; index < run.Len(); index++ {
+			entry, ok := run.EntryAt(index)
+			if !ok {
+				t.Fatalf("prepared entry %d disappeared", index)
+			}
+			decoded, err := internalkey.Decode(entry.InternalKey)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if decoded.Kind == internalkey.KindDeletion && entry.Value != nil {
+				t.Fatalf("prepared deletion retained payload %q", entry.Value)
+			}
+		}
+	}
+	if err := first.Put([]byte("independent"), []byte("first only"), 9); err != nil {
+		t.Fatal(err)
+	}
+	got, err := second.Get([]byte("independent"), 9)
+	if err != nil || got.Kind != ReadMissing {
+		t.Fatalf("installing the same prepared value coupled tables: %+v, %v", got, err)
+	}
+}
+
+func TestPrepareBatchLateRefusalIsAtomicAndEmptyInstallationIsANoop(t *testing.T) {
+	table := New()
+	if err := table.Put([]byte("existing"), []byte("stable"), 4); err != nil {
+		t.Fatal(err)
+	}
+	before := table.Freeze()
+	mutations := []Mutation{
+		{UserKey: []byte("new"), Value: []byte("not installed"), Sequence: 5, Kind: internalkey.KindValue},
+		{UserKey: []byte("bad"), Sequence: 1, Kind: 9},
+	}
+	prepared, err := PrepareBatch(mutations)
+	if err != internalkey.ErrUnknownKind {
+		t.Fatalf("late preparation error=%v", err)
+	}
+	if !reflect.DeepEqual(prepared, PreparedBatch{}) {
+		t.Fatalf("failed preparation exposed a partial value: %#v", prepared)
+	}
+	if !reflect.DeepEqual(table.Freeze(), before) {
+		t.Fatalf("preparation changed a table: got=%#v want=%#v", table.Freeze(), before)
+	}
+	var zero Memtable
+	if err := zero.InstallPrepared(PreparedBatch{}); err != nil || zero.entries != nil {
+		t.Fatalf("empty install changed zero table: err=%v entries=%p", err, zero.entries)
+	}
+	if err := table.InstallPrepared(PreparedBatch{}); err != nil || !reflect.DeepEqual(table.Freeze(), before) {
+		t.Fatalf("empty install changed configured table: err=%v", err)
+	}
+	var nilTable *Memtable
+	if err := nilTable.InstallPrepared(PreparedBatch{}); err != ErrNilMemtable {
+		t.Fatalf("nil install error=%v", err)
+	}
+}
+
 func FuzzApplyBatchMatchesSequentialModel(f *testing.F) {
 	f.Add([]byte{0, 1, 0, 1, 2, 3, 1, 0})
 	f.Add([]byte{1, 9, 2, 2, 0, 4, 3, 7})
@@ -195,13 +289,25 @@ func FuzzApplyBatchMatchesSequentialModel(f *testing.F) {
 		}
 		batchErr := batchTable.ApplyBatch(mutations)
 		if firstErr != nil {
-			if batchErr != firstErr || !reflect.DeepEqual(batchTable.Freeze(), before) {
-				t.Fatalf("refusal=%v, want %v; table changed=%t", batchErr, firstErr, !reflect.DeepEqual(batchTable.Freeze(), before))
+			_, prepareErr := PrepareBatch(mutations)
+			if batchErr != firstErr || prepareErr != firstErr || !reflect.DeepEqual(batchTable.Freeze(), before) {
+				t.Fatalf("refusal apply=%v prepare=%v, want %v; table changed=%t", batchErr, prepareErr, firstErr, !reflect.DeepEqual(batchTable.Freeze(), before))
 			}
 			return
 		}
 		if batchErr != nil {
 			t.Fatal(batchErr)
+		}
+		preparedTable := New()
+		if err := preparedTable.Put([]byte("seed"), []byte("base"), 2); err != nil {
+			t.Fatal(err)
+		}
+		prepared, err := PrepareBatch(mutations)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := preparedTable.InstallPrepared(prepared); err != nil {
+			t.Fatal(err)
 		}
 		for _, mutation := range mutations {
 			var err error
@@ -216,6 +322,9 @@ func FuzzApplyBatchMatchesSequentialModel(f *testing.F) {
 		}
 		if !reflect.DeepEqual(batchTable.Freeze(), sequentialTable.Freeze()) {
 			t.Fatalf("batch differs from sequential model: %x", input)
+		}
+		if !reflect.DeepEqual(preparedTable.Freeze(), sequentialTable.Freeze()) {
+			t.Fatalf("prepared batch differs from sequential model: %x", input)
 		}
 	})
 }
@@ -235,6 +344,14 @@ func TestApplyBatchIndependentDeterministicModel(t *testing.T) {
 		}
 		batched := New()
 		if err := batched.ApplyBatch(mutations); err != nil {
+			t.Fatal(err)
+		}
+		prepared, err := PrepareBatch(mutations)
+		if err != nil {
+			t.Fatal(err)
+		}
+		preparedTable := New()
+		if err := preparedTable.InstallPrepared(prepared); err != nil {
 			t.Fatal(err)
 		}
 		expected := make(map[string][]byte)
@@ -261,6 +378,9 @@ func TestApplyBatchIndependentDeterministicModel(t *testing.T) {
 			return order < 0
 		})
 		frozen := batched.Freeze()
+		if !reflect.DeepEqual(frozen, preparedTable.Freeze()) {
+			t.Fatalf("history %d prepared and direct batch differ", history)
+		}
 		if frozen.Len() != len(keys) {
 			t.Fatalf("history %d length=%d, model=%d", history, frozen.Len(), len(keys))
 		}
