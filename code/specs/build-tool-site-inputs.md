@@ -94,9 +94,13 @@ the contract must stay compatible with.
   under `code/packages/<lang>` or `code/programs/<lang>`. The hasher's
   `sourceInputProfile` then maps an `unknown` package to the TypeScript
   profile **only** when its path is an exact three-component
-  `code/sites/<name>` root below the nearest real Git repository root **and**
-  that root is named by a TypeScript `package_exact_inputs` rule. Any other
-  `unknown` package fails before traversal.
+  `code/sites/<name>` root below the repository root the hasher locates
+  **and** that root is named by a TypeScript `package_exact_inputs` rule. Any
+  other `unknown` package fails before traversal. (Today the hasher locates
+  that repository root by walking up to the *nearest* real `.git`. That is a
+  description of the legacy hasher, not a rule this contract keeps: §3.4
+  defines the repository root for an active site as the single top-level root
+  of the invocation, never the nearest `.git`.)
 - Both sites use shell BUILD files, so `DeclaredSrcs` is empty and the Go
   tool selects them by package-path prefix. `DeclaredSrcs` is populated only
   from evaluated Starlark targets; setting it for a site would switch the
@@ -209,6 +213,10 @@ A declaration has authority only when **all** of the following hold:
    directory that holds the carrier, computed by the build tool from its own
    no-link traversal from the repository root (§9). The canonical root never
    comes from the declaration, from a saved plan, or from a path-suffix match.
+   The **repository root** is the single top-level root established for the
+   invocation (the `-root` argument, or the top-level worktree the tool was
+   started in). It is fixed once per run, and it is **never** discovered by
+   searching upward for the nearest `.git`.
 2. `<root>` is one of the two `packageRoot` values in §3.3.
 3. The declaration's `packageRoot` equals `<root>`.
 4. The declaration's remaining five values equal the table row for `<root>`.
@@ -221,6 +229,17 @@ never satisfies rule 2. The declared `packageRoot` is a *claim to be checked*,
 never a path to be followed, so a value such as `../../etc` or
 `code/sites/blog/../landing-page` is simply a table mismatch: no path derived
 from declaration text is ever opened.
+
+**No nested repository roots.** A submodule or a stray nested repository
+would otherwise let a `.git` entry relocate what "the repository root" means
+and so what a canonical root is. A `.git` entry of **any** type (directory,
+file, symbolic link, anything else) on any path component between the
+repository root and the package root, or anywhere inside the package root
+(its authored trees and ordinary inputs included), refuses the package with
+`SITE_INPUT_DECLARATION_FOREIGN_ROOT`. The check uses the same pinned, no-link
+traversal as §9, so it names an entry rather than following it. The package
+root's own ancestors up to the repository root are examined; the repository
+root's own `.git` is the expected one and is not an error.
 
 Where a declaration appears outside the two canonical roots:
 
@@ -330,6 +349,15 @@ normalization and no case folding. So `"version"` and `"version"` are the
 same key and are rejected together, while `"version"` and `"Version"` are
 different keys (and `Version` is then an unknown member where the object is
 closed).
+
+**Cost bounds.** Duplicate-key detection (here) and the case-fold collision
+check (§7.2) MUST run in O(n log n) time or better in the number of members or
+names: a hash set over the decoded names, or a sort followed by a comparison of
+adjacent elements. Comparing every pair is O(n²) and is not permitted. To keep
+even a correct implementation bounded, **one JSON object MUST NOT have more
+than 65,536 members**; the 65,537th member is `SITE_INPUT_JSON_INVALID`. The
+cap is checked as members are read, so a hostile carrier cannot force a large
+allocation before being refused.
 
 The duplicate rule applies to the **whole** carrier, including members this
 contract otherwise ignores (`scripts`, `dependencies`, and so on). A duplicate
@@ -485,7 +513,37 @@ For an active site, the **local input set** is the union of:
 
 The union is **de-duplicated by package-relative path**. Overlap is real: the
 blog's `data/assets/pipeline-steps.js` is both an ordinary input (suffix
-`.js`) and an authored-tree file. It is hashed once.
+`.js`) and an authored-tree file. It is hashed once, and it is **captured
+once**, by the authored collector (§7, §9); the ordinary selection never opens
+it a second time.
+
+**One capture, no legacy reader.** For an active site, every byte that enters
+the §10 stream comes from a single capture made under the §9 protocol and
+revalidated under §7.4. The site hash is computed **entirely by the new
+collector**, which applies the ordinary TypeScript-profile selection rules
+(item 1) itself, over pinned reads. Concretely:
+
+- The ordinary local inputs (`BUILD`, `package.json`, `*.ts`, and the rest of
+  item 1) are selected and read by the collector, not by the legacy
+  `Lstat`-then-open-by-name reader. That reader is a check followed by a
+  separate open (§9.1) and is not used for any byte of an active site.
+- The `package.json` bytes in the stream are **the very buffer** the
+  declaration was parsed from. The carrier is read once, not once for the
+  declaration and again for its hashed bytes, so the declaration the tool
+  validated and the bytes it hashed cannot differ.
+- A path that is both ordinary and authored is captured once, by the authored
+  collector, and appears once in the stream.
+- The **external** input (`code/sites/data/portfolio-stats.json` for the
+  landing page) is reached by pinned, no-link component traversal **from the
+  repository-root handle** (`code`, `sites`, `data`, then the file, each pinned
+  from its held parent under §9.2), and is snapshotted and revalidated exactly
+  like the carrier. It is not read by name.
+- **The ordinary selection MUST NOT descend into a declared authored tree.**
+  Matches inside `data/` come from the bounded collector's immutable facts
+  (§7.4), never from a second, unbounded directory walk. The whole-site
+  traversal, ordinary and authored together, is charged against the §7.3
+  budgets, so the legacy walker's lack of bounds (and its failure to prune
+  `data/`) cannot be used to bypass them.
 
 The whole `data/` tree is admitted on purpose, including files no page
 currently references. **Conservative invalidation from an unreferenced data
@@ -546,7 +604,16 @@ file. A symbolic link, junction or other reparse point, FIFO, socket,
 character or block device, or any other type is rejected with
 `SITE_INPUT_ENTRY_TYPE` — rejected, not skipped. Every entry MUST be on the
 same filesystem device as the package root; a mount point inside the tree is
-rejected the same way. The authored tree root itself (`data`) MUST be a real
+rejected the same way. Because a *bind mount* of the same filesystem keeps its
+device number, the device check alone cannot see it: every pinned handle's
+**mount id** (`statx` with `STATX_MNT_ID_UNIQUE`, else `STATX_MNT_ID`) MUST also
+equal the package root's mount id, else `SITE_INPUT_ENTRY_TYPE`. A kernel that
+cannot report a mount id is `SITE_INPUT_UNSUPPORTED_HOST`; there is no weaker
+fallback. Each authored regular file MUST have a link count of exactly one
+(`st_nlink == 1`), else `SITE_INPUT_ENTRY_TYPE`: a Git checkout never creates
+hard links in the working tree, so a second link means the inode is also
+reachable from somewhere outside the tree and may be written through that
+other name. The authored tree root itself (`data`) MUST be a real
 directory; if it is missing or of another type the outcome is
 `SITE_INPUT_TREE_UNAVAILABLE`.
 
@@ -555,14 +622,26 @@ directory; if it is missing or of another type the outcome is
 Every name component inside an authored tree, and every authored file name,
 MUST satisfy all of:
 
-- 1 to 255 bytes of well-formed UTF-8;
+- **drawn from the portable ASCII set**: only the letters `A`–`Z` and `a`–`z`,
+  the digits `0`–`9`, and the three characters `.`, `-` and `_`. Every other
+  byte, and in particular every non-ASCII character, is rejected with
+  `SITE_INPUT_NAME_INVALID`. This is deliberately narrower than "well-formed
+  UTF-8": every authored name on `main` today is ASCII, and restricting the
+  set removes whole classes of host disagreement at once (Unicode case-folding
+  and normalization collisions, superscript-digit device names such as
+  `COM¹`, bidirectional and invisible characters). The rules below still
+  apply on top of it;
+- 1 to 255 bytes;
 - not `.` or `..`;
-- no `/`, no `\`, no U+0000–U+001F, no U+007F;
-- none of `<`, `>`, `:`, `"`, `|`, `?`, `*`;
-- does not end in a space or a full stop;
-- is not a Windows device name (`CON`, `PRN`, `AUX`, `NUL`, `COM1`–`COM9`,
-  `LPT1`–`LPT9`, compared ASCII-case-insensitively, with or without an
-  extension);
+- does not end in a space or a full stop (a space cannot occur in the ASCII
+  set, so in effect: does not end in `.`);
+- is not a Windows device name: `CON`, `PRN`, `AUX`, `NUL`, `CONIN$`,
+  `CONOUT$`, `CLOCK$`, `COM1`–`COM9`, `LPT1`–`LPT9`, compared
+  ASCII-case-insensitively, with or without an extension. (`CONIN$`, `CONOUT$`
+  and `CLOCK$` contain `$`, which the ASCII set already excludes; they stay
+  listed so the list remains complete if the set is ever widened, and the
+  superscript-digit forms `COM¹`–`COM³` and `LPT¹`–`LPT³` are excluded by the
+  ASCII restriction for the same reason);
 - is not a **generated-directory name**: a name in the shared
   `generated_directory_components` list is rejected here, for files and
   directories alike. Outside the tree those directories are pruned; inside it,
@@ -572,7 +651,17 @@ MUST satisfy all of:
 
 Within one directory, no two names may be equal after ASCII case folding
 (`Post.md` beside `post.md` is rejected): such a tree cannot be checked out
-faithfully on case-insensitive hosts.
+faithfully on case-insensitive hosts. Because names are ASCII, ASCII folding
+is the whole of case folding; there is no Unicode folding or normalization to
+get wrong. The check obeys the cost bound of §4.4 (hash set, or sort and
+compare adjacent names).
+
+**Widening the set is a new declaration version.** Admitting any other
+character is a change to what a declaration means, so it requires a new
+declaration version (and new vectors), to be reviewed when #20886 qualifies a
+case-insensitive host. A selected-but-rejected name is still *selected*
+(§11.1), so a change that adds, say, a non-ASCII file under `data/` selects
+the site and the hash then fails closed.
 
 The full package-relative path of every entry MUST be at most 1,024 bytes.
 Violations are `SITE_INPUT_NAME_INVALID`.
@@ -593,6 +682,10 @@ All limits are per site and per run.
 | One file's content | 8,388,608 bytes |
 | **Aggregate** content bytes, all authored inputs | 67,108,864 bytes |
 | Entries requested per directory read page | at most 256 |
+
+The entry, name-byte and aggregate budgets cover the **whole site traversal**:
+for an active site the ordinary-profile selection and the authored collector
+are one bounded walk (§6.1), and nothing a site hashes is read outside it.
 
 For scale: today the blog tree is 46 files and about 195 KB; the landing tree
 is 4 files and about 492 KB.
@@ -623,8 +716,8 @@ record of what each entry *was* when it was first admitted:
 
 - At **first type admission** of an entry — the first time its type is
   established through its pinned handle (§9) — the collector records a
-  snapshot: device, inode, file type, size, modification time and
-  status-change time. For a directory the two timestamps are what reveal an
+  snapshot: device, **mount id**, inode, **link count**, file type, size,
+  modification time and status-change time. For a directory the two timestamps are what reveal an
   entry being added, removed or renamed underneath it.
 - The first snapshot is **preserved**. A later observation of the same name
   never overwrites it; a later observation that differs is a failure.
@@ -738,9 +831,14 @@ accepted as proof of this profile.
 
 ### 9.2 Linux/amd64: the qualified protocol
 
-On Linux on amd64, every checkout name the collector touches — the path
-components from the repository root to the package root, the carrier, each
-authored-tree directory, each file — is handled like this:
+On Linux on amd64, every checkout name the collector touches is handled like
+this. That is the path components from the repository root to the package
+root, the carrier, every directory and file the ordinary TypeScript-profile
+selection reads (§6.1), each authored-tree directory and file, the authored
+files, and the components and file of each external input (for the landing
+page: `code`, `sites`, `data`, `portfolio-stats.json`, pinned from the
+repository-root handle). The legacy open-by-name reader touches none of
+them:
 
 1. **Pin the name with `O_PATH`.** Open the name relative to its already-held
    parent directory handle with `O_PATH | O_NOFOLLOW | O_CLOEXEC`. An `O_PATH`
@@ -753,22 +851,33 @@ authored-tree directory, each file — is handled like this:
    `SITE_INPUT_ENTRY_TYPE`, having never been opened for reading. **Device
    files are never opened.** This is the first type admission of §7.4.
 3. **Read-open exactly the held inode.** Obtain a readable descriptor by
-   opening the pinned handle's entry in the **trusted current-process
-   procfs** (`/proc/self/fd/<n>`) — not by opening the name again. Reopening
+   opening the pinned handle's entry **relative to the held, verified procfs
+   directory handle** (see below):
+   `openat(<held procfs fd>, "thread-self/fd/<n>"` (or `"self/fd/<n>"`)`,
+   O_RDONLY | O_CLOEXEC | O_NOCTTY | O_NONBLOCK`, plus `O_DIRECTORY` when a
+   directory is expected`)`. It is never an absolute path string such as
+   `/proc/self/fd/<n>`, and `O_CREAT` and `O_TRUNC` are forbidden. Reopening
    through the descriptor resolves to the very inode already held and
    type-checked, whatever has happened to the name since.
 4. **Confirm.** `fstat` the readable descriptor and require the same device
-   and inode as the pinned handle, and a regular file (or directory).
+   and inode as the pinned handle, and a regular file (or directory). The
+   mount-id and link-count checks of §7.1 are made on the pinned handle in
+   step 2 and repeated here.
 5. **Read** under the bounds of §7.3, then **revalidate** per §7.4. The final
    name-binding checks also use `O_PATH` pins, so revalidation itself never
    opens anything for reading.
 
-"Trusted" procfs means the collector has verified, once per process and
-before relying on it, that the directory it opens descriptor entries through
-is the kernel's real `proc` filesystem (by filesystem type on a held handle),
-and that it refers to the current process. If that cannot be established, the
-outcome is `SITE_INPUT_UNSUPPORTED_HOST`; there is no fallback to opening by
-name.
+"Trusted" procfs means the collector opens the procfs root **once** and keeps
+that directory handle open for the whole run. It verifies the held handle
+with `fstatfs` (`f_type == PROC_SUPER_MAGIC`) and by its root inode
+(`st_ino == PROC_ROOT_INO`, i.e. 1). Every step-3 open goes through that held
+handle with `openat`, as above: verifying a path string once and then reopening
+by the same string would let an overmount of `/proc` (a FIFO or device node
+placed at the target) substitute something else between the check and the use.
+The held procfs handle is re-checked with `fstatfs` before each run; any change
+is `SITE_INPUT_UNSUPPORTED_HOST`. If trusted procfs cannot be established, the
+outcome is likewise `SITE_INPUT_UNSUPPORTED_HOST`; there is no fallback to
+opening by name.
 
 ### 9.3 Every other host fails closed
 
@@ -838,6 +947,11 @@ site hash = SHA-256(stream), 64 lowercase hex characters
   `package.json` bytes (which are a local input). A declaration change
   therefore changes the hash twice over, and a cache entry can never outlive
   the declaration it was computed under.
+- **Every byte in the stream** (the declaration frame, each local input and
+  each external input) comes from the single pinned capture of §6.1, made
+  under §9 and revalidated under §7.4. No byte is read by the legacy reader.
+  The `package.json` content is the very buffer the declaration was parsed
+  from.
 - **Local inputs** are the de-duplicated set of §6.1. Paths are full
   repository-relative paths (`code/sites/blog/data/…`), so the same bytes at
   a different path, or under a different site, hash differently.
@@ -869,7 +983,23 @@ changed path selects a site's graph key when the path is:
   for the landing page).
 
 Matching is on raw repository-relative path bytes as reported by the change
-source, with no OS normalization, case folding or quote decoding. Selection
+source, with no OS normalization, case folding or quote decoding.
+
+**The change source MUST deliver raw bytes.** Git's default `core.quotePath`
+makes a plain `git diff --name-only` C-quote any non-ASCII name (a file
+`code/sites/blog/data/ü.md` is reported as the literal text
+`"code/sites/blog/data/\303\274.md"`, quotes included). Prefix matching on
+that text fails, and a site whose `data/` gained an offending file is
+silently *not selected*, which is the fail-open that §7 and this section exist
+to prevent. Therefore the change source MUST deliver **unquoted, unescaped raw
+path bytes, NUL-delimited**: `git diff --no-renames --name-status -z`, or
+something equivalent that never quotes, escapes or re-encodes a path (the Go
+tool's change source is exactly this form). An implementation whose change
+source can quote, escape or re-encode paths MUST NOT implement site selection
+and MUST refuse active sites (`SITE_INPUT_CHANGE_SOURCE_INVALID`). A change
+record that cannot be parsed as raw bytes (a truncated record, a missing NUL,
+an unknown status) selects **every** active site, or refuses the run with the
+same code; it never selects nothing. Selection
 does **not** depend on whether a path would pass admission: a change that
 introduces an invalid name still selects the site, and the subsequent hash
 then fails closed. Selection that skipped inadmissible paths would turn an
@@ -911,13 +1041,14 @@ plan is missing, refused, or carries no usable site policy
 2. **The working tree counts.** A committed-range diff sees only committed
    changes, but the collector reads the *filesystem*. Recomputation MUST
    either
-   - include working-tree inputs in the change set: staged, unstaged and
-     untracked paths, **including ignored-but-admitted paths** — files Git
-     ignores but that sit inside an authored tree and would be admitted and
-     hashed; or
+   - include working-tree inputs in the change set: **any staged, unstaged,
+     untracked or ignored path that the site's local input set (ordinary or
+     authored) or its external inputs would admit** — including files Git
+     ignores but that sit in an authored tree, or elsewhere in the package
+     where the ordinary selection would pick them up, and would be hashed; or
    - verify a **clean live snapshot**: that, for every path the site's input
      set admits, the working tree equals the revision the range ends at, with
-     no untracked or ignored file inside an authored tree.
+     **no untracked or ignored file that the input set would admit**.
 
    If neither can be established, the site is treated as affected (or the run
    is refused); it is never treated as unaffected.
@@ -962,10 +1093,11 @@ repository-relative path, never file contents.
 
 | Code | Raised when |
 |---|---|
-| `SITE_INPUT_UNSUPPORTED_HOST` | The host is not qualified (§9.3), or trusted procfs cannot be established. Raised before any I/O. |
+| `SITE_INPUT_UNSUPPORTED_HOST` | The host is not qualified (§9.3), trusted procfs cannot be established or its held handle changed (§9.2), or the kernel cannot report a mount id (§7.1). Raised before any I/O when it is a host-level refusal. |
+| `SITE_INPUT_CHANGE_SOURCE_INVALID` | An active site is asked for selection by a change source that can quote, escape or re-encode paths, or a change record cannot be parsed as raw NUL-delimited bytes and the run refuses rather than selecting every active site (§11.1). |
 | `SITE_INPUT_CARRIER_UNAVAILABLE` | `<root>/package.json` is missing, is not a regular file, or cannot be read through the protocol of §9. |
 | `SITE_INPUT_BYTES_TOO_LARGE` | A carrier, declaration or sidecar exceeds its raw-byte bound (§4.1). |
-| `SITE_INPUT_JSON_INVALID` | Not well-formed UTF-8, a BOM, not exactly one JSON object, bad escape, lone surrogate, `\u0000`, unescaped control character, trailing bytes (§4.2–§4.4). |
+| `SITE_INPUT_JSON_INVALID` | Not well-formed UTF-8, a BOM, not exactly one JSON object, bad escape, lone surrogate, `\u0000`, unescaped control character, trailing bytes, or more than 65,536 members in one object (§4.2–§4.4). |
 | `SITE_INPUT_JSON_DEPTH` | Nesting deeper than 64 (§4.3). |
 | `SITE_INPUT_JSON_DUPLICATE_KEY` | Two members of one object decode to the same name (§4.4). |
 | `SITE_INPUT_DECLARATION_MISSING` | An active root has no declaration (§3.5). |
@@ -973,10 +1105,10 @@ repository-relative path, never file contents.
 | `SITE_INPUT_DECLARATION_UNKNOWN_MEMBER` | The declaration has a member outside §3.2. |
 | `SITE_INPUT_DECLARATION_VERSION_UNSUPPORTED` | `version` is a well-formed integer other than `1`. |
 | `SITE_INPUT_DECLARATION_BINDING_MISMATCH` | The decoded values are not the table row for the canonical root the carrier was read from (§3.3, §3.4). |
-| `SITE_INPUT_DECLARATION_FOREIGN_ROOT` | A declaration is present at a `code/sites/<name>` root outside the closed table (§3.4). |
+| `SITE_INPUT_DECLARATION_FOREIGN_ROOT` | A declaration is present at a `code/sites/<name>` root outside the closed table, or a `.git` entry of any type lies between the repository root and the package root or inside the package root (§3.4). |
 | `SITE_INPUT_TREE_UNAVAILABLE` | A declared authored tree or authored file is missing or of the wrong type (§6.1, §7.1). |
-| `SITE_INPUT_ENTRY_TYPE` | An entry is a link, reparse point, special file, or on another device (§7.1). |
-| `SITE_INPUT_NAME_INVALID` | A name fails the portable-name rules, is a generated-directory name, is a hidden non-sidecar, collides under case folding, or its path is too long (§7.2). |
+| `SITE_INPUT_ENTRY_TYPE` | An entry is a link, reparse point, special file, on another device or another mount, or an authored regular file has a link count other than one (§7.1). |
+| `SITE_INPUT_NAME_INVALID` | A name is not drawn from the portable ASCII set, fails the portable-name rules, is a generated-directory name, is a hidden non-sidecar, collides under case folding, or its path is too long (§7.2). |
 | `SITE_INPUT_LIMIT_EXCEEDED` | Depth, entry, name-byte, per-file or aggregate budget exceeded, including a delivered sentinel byte (§7.3). |
 | `SITE_INPUT_CHANGED_DURING_READ` | A snapshot or name binding differs at revalidation, or a read length differs from the admitted size (§7.4). |
 | `SITE_INPUT_SIDECAR_INVALID` | A sidecar fails §8.2 for a reason not already covered by a `SITE_INPUT_JSON_*` or size code. |
@@ -986,7 +1118,7 @@ repository-relative path, never file contents.
 Plan-level codes (`PLAN_SITE_POLICY_*`) are defined in `build-plan-v2.md`.
 
 When several things are wrong, the first failure in this order is reported:
-host support; carrier availability and size; JSON admission; declaration
+change-source admission (selection phase, §11.1); host support; carrier availability and size; JSON admission; declaration
 presence, shape, version, unknown members, binding; tree and file
 availability; entry type, names and limits in sorted traversal order; sidecar
 bytes; pairing; revalidation. The order makes diagnostics reproducible across
@@ -1041,6 +1173,25 @@ front door must do is decided by what it actually does at its CLI call sites:
   frames, digests, admission cases, later site-hash cases). They do not get
   an npm loader or a filesystem walker.
 
+**Change source (§11.1).** A port may implement site selection only if its
+change source delivers raw, NUL-delimited, unquoted paths with renames
+unpaired. Checked against the code on this branch (`git grep` of each port's
+`git diff` invocation):
+
+- **Go** satisfies it today: `git diff --no-renames --name-status -z`
+  (`internal/gitdiff/gitdiff.go`).
+- **Swift** passes `--name-only -z`, so its paths are raw and NUL-delimited,
+  but it omits `--no-renames`, so a rename reports only the new path and the
+  old owner is not selected (§11.2). It needs `--no-renames` before it may
+  handle active sites.
+- **C#**, **Elixir**, **Python**, **Ruby**, **Rust**, **TypeScript**,
+  **Haskell** and **Perl** use plain `git diff --name-only` with no `-z`, so
+  a non-ASCII path arrives C-quoted. They need a `-z` change source before
+  they may handle active sites; until then they MUST refuse them.
+- The remaining ports (Dart, Java, Kotlin, Lua, OCaml, F#) showed no
+  `git diff` invocation of their own in that search and are treated as not
+  satisfying the requirement until one is shown.
+
 A reader that cannot honour active-site policy MUST refuse, visibly. Silent
 fallback to the old per-file rows after they are removed would hash a site
 with no authored inputs.
@@ -1056,7 +1207,7 @@ push. Steps 2–6 add code with **no live caller**.
 | 2 | **Stage A** — pure declaration parser and digest | A pure function from raw declaration bytes plus the expected canonical root to a validated, immutable declaration and its digest. No file loading, tree walking, cache or plan access. | Both literal frames and digests of §5.2 match byte for byte, checked against independently computed goldens. Reordered and `\u`-escaped spellings give the same digest. Every row of §4 and §3.3 has a rejecting case: over-bound bytes, decoded duplicates, unknown member, each malformed integer spelling, unsupported version, each binding mismatch including a copied declaration. Every failure returns the zero value. New-package statement coverage above 95%; `go vet` clean; compiles for Windows and Darwin. |
 | 3 | **Stage B** — pure carrier and sidecar byte parsers | Bytes of a `package.json` to "absent" or the raw declaration span; bytes of a sidecar to a logical id. Still no filesystem. | Depth 64 accepted and 65 refused; size bound exact at *n* and *n + 1*; invalid UTF-8, BOM, lone and reversed surrogates, `\u0000` refused; escaped duplicate keys refused anywhere in the carrier; absence is data, not an error; sidecar with zero, one, and two (escaped) `logicalId` members; `createdAt`/`note` accepted, any other member refused. Coverage above 95%. |
 | 4 | **Stage C** — descriptor-safe reads | The Linux/amd64 pinned-inode reader for one carrier, and the unsupported-before-I/O adapter everywhere else. | Real, non-skipped tests for symlink, FIFO and name-swap refusal; a character-device case that proves no readable open occurs (it may skip only where the test host denies `mknod`, and must say so). Android selects the unsupported adapter, shown by source selection and a package build. Unsupported hosts perform no I/O. Compile-only checks for other targets are labelled as such. |
-| 5 | **Stage D** — authored-tree/CSS collector and pairing | Whole-tree capture, portable names, bounds, sentinel, snapshots, pairing, immutable facts; exposed only through an **inactive hasher wrapper** that supplies the canonical generated-directory policy. | Each bound refused at limit + 1; paged reads charge raw name bytes before validation; sentinel byte detected; first snapshot preserved and end revalidation catches replace, grow, add and remove; missing and orphan sidecars refused; generated-name and hidden non-sidecar entries refused, not skipped; `landing.css` captured as an exact file. No live caller exists (shown by a call-site search). Site-hash vectors added to §10. |
+| 5 | **Stage D** — authored-tree/CSS collector and pairing | Whole-tree capture, portable names, bounds, sentinel, snapshots, pairing, immutable facts; **the collector also covers the ordinary TypeScript profile for site roots** (selection rules applied over the same pinned reads, the carrier buffer shared with the declaration parse, the external input reached from the repository-root handle, no descent into authored trees), so that no byte of an active site is read by the legacy reader; exposed only through an **inactive hasher wrapper** that supplies the canonical generated-directory policy. | Each bound refused at limit + 1; paged reads charge raw name bytes before validation; sentinel byte detected; first snapshot preserved and end revalidation catches replace, grow, add and remove; missing and orphan sidecars refused; generated-name and hidden non-sidecar entries refused, not skipped; non-ASCII names, nlink above one, bind-mounted entries and nested `.git` entries refused; the overlap file captured once; the external input swapped mid-read detected; `landing.css` captured as an exact file. No live caller exists (shown by a call-site search). Site-hash vectors added to §10. |
 | 6 | **#20921 schema-2 decoder, then #20851 replay gate** | The data-only `site_input_policy` decoder; then live validation on replay, affected-set recomputation and the site hash epoch. | Decoder: byte bound exact; ordered two-entry claim; digest claims checked by projecting through the Stage A parser. Gate: fresh discovery versus replay agree; removed or changed declaration refuses; a schema-1 plan on an activated site refuses; a schema-2 plan on a schema-1 reader refuses; stale cache entries miss; strict workers fail instead of falling back. Exact legacy shell commands, dependencies and the landing statistics relation are unchanged. |
 | 7 | **Activation and registry projection** | The single atomic change of §13. | Requires #20886 closed and #20889 decided. Differential test: the admitted input set equals the union of the old per-content rows and the ordinary inputs for the tracked tree. Real site builds and every existing product assertion pass on every supported host. Projections and digests regenerated once. |
 | 8 | **First content-only acceptance change** | One new blog post: a payload and its sidecar. | The diff touches only `code/sites/blog/data/`. `unknown/blog` and nothing unrelated is selected; its hash changes; the site builds and its route exists. **Zero** registry, fingerprint, projection or build-tool edits. |

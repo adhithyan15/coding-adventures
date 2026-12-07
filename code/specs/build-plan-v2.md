@@ -235,8 +235,10 @@ are active (`build-tool-site-inputs.md` §3.5):
    and consumers built and run from one checkout in one CI run). Otherwise
    the consumer recomputes under `build-tool-site-inputs.md` §11.3 —
    independent caller/CI change-range authority, with working-tree inputs
-   (including ignored-but-admitted paths) included or a clean live snapshot
-   verified — or refuses.
+   (any staged, unstaged, untracked or ignored path the site's local or
+   external input set would admit) included or a clean live snapshot
+   verified, and through a change source that delivers raw NUL-delimited
+   paths (`build-tool-site-inputs.md` §11.1) — or refuses.
 
 A site's cache identity is its site hash
 (`build-tool-site-inputs.md` §10), which contains the site-policy epoch and
