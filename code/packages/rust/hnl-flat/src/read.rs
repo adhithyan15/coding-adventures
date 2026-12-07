@@ -207,8 +207,10 @@ pub fn read(bytes: &[u8], limits: &Limits) -> Result<FlatNetlist, HnlfError> {
 
     // `i` lines. The running width sum may never pass IB.
     let mut sum = 0u64;
+    let mut last = (1usize, 0usize); // (line, offset) of the last port line
     for _ in 0..pi.v {
         let mut l = cur.next_line()?;
+        last = (l.no, l.off);
         expect_tag(&mut l, b"i")?;
         let name = l.name(limits.max_name_len)?;
         let width = l.int()?;
@@ -226,11 +228,7 @@ pub fn read(bytes: &[u8], limits: &Limits) -> Result<FlatNetlist, HnlfError> {
     }
     if sum != ib.v {
         // Only reachable with PI > 0 (IB <= PI * w forces IB = 0 otherwise).
-        return Err(HnlfError::bare(
-            ErrorKind::WidthSumMismatch,
-            cur.lineno(),
-            cur.pos(),
-        ));
+        return Err(HnlfError::bare(ErrorKind::WidthSumMismatch, last.0, last.1));
     }
 
     // `o` lines. The width is checked against OB *before* its ids are read,
@@ -239,6 +237,7 @@ pub fn read(bytes: &[u8], limits: &Limits) -> Result<FlatNetlist, HnlfError> {
     let mut sum = 0u64;
     for _ in 0..po.v {
         let mut l = cur.next_line()?;
+        last = (l.no, l.off);
         expect_tag(&mut l, b"o")?;
         let name = l.name(limits.max_name_len)?;
         let width = l.int()?;
@@ -262,11 +261,7 @@ pub fn read(bytes: &[u8], limits: &Limits) -> Result<FlatNetlist, HnlfError> {
         });
     }
     if sum != ob.v {
-        return Err(HnlfError::bare(
-            ErrorKind::WidthSumMismatch,
-            cur.lineno(),
-            cur.pos(),
-        ));
+        return Err(HnlfError::bare(ErrorKind::WidthSumMismatch, last.0, last.1));
     }
 
     // `f` lines. The first flop fixes the clock id; every other flop must use
