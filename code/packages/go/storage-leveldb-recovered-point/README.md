@@ -33,3 +33,8 @@ named mutation controls are:
 go test -run=^$ -fuzz=FuzzLookupMatchesFoldedWALAndTableFallback -fuzztime=100000x -parallel=1
 python3 tools/check_mutations.py
 ```
+
+`LookupWithActive` applies the same ordering to older WAL runs at a frozen
+snapshot and one already-qualified active WAL result. A winning active or
+older WAL point suppresses table I/O; only a complete WAL miss calls the table
+resolver with the frozen snapshot.

@@ -45,15 +45,15 @@ def mutation(name: str, old: str, new: str, test: str, marker: str) -> None:
 
 mutation(
     "span-refusal-before-memtable-mutation",
-    "if err != nil {\n\t\treturn storageleveldbsequencespan.Span{}, err\n\t}\n\tif !span.Present {",
-    "if false {\n\t\treturn storageleveldbsequencespan.Span{}, err\n\t}\n\tif !span.Present {",
+    "span, err := storageleveldbsequencespan.Admit(batch.Sequence, uint64(len(batch.Operations)))\n\tif err != nil {\n\t\treturn PreparedApply{}, err\n\t}\n\tif !span.Present {",
+    "span, err := storageleveldbsequencespan.Admit(batch.Sequence, uint64(len(batch.Operations)))\n\tif false {\n\t\treturn PreparedApply{}, err\n\t}\n\tif !span.Present {",
     "TestApplyRefusalOrderAndAtomicLateMemtableFailure",
     "sequence refusal=",
 )
 mutation(
-    "atomic-late-key-refusal",
-    "if err := memtable.ApplyBatch(mutations); err != nil {\n\t\treturn storageleveldbsequencespan.Span{}, err\n\t}",
-    "for _, mutation := range mutations {\n\t\tvar err error\n\t\tif mutation.Kind == storagelsminternalkey.KindDeletion {\n\t\t\terr = memtable.Delete(mutation.UserKey, mutation.Sequence)\n\t\t} else {\n\t\t\terr = memtable.Put(mutation.UserKey, mutation.Value, mutation.Sequence)\n\t\t}\n\t\tif err != nil {\n\t\t\treturn storageleveldbsequencespan.Span{}, err\n\t\t}\n\t}",
+    "late-key-refusal-does-not-escape-as-a-successful-plan",
+    "if err != nil {\n\t\treturn PreparedApply{}, err\n\t}\n\treturn PreparedApply{span: span, batch: prepared}, nil",
+    "if err != nil {\n\t\treturn PreparedApply{span: span, batch: prepared}, nil\n\t}\n\treturn PreparedApply{span: span, batch: prepared}, nil",
     "TestApplyRefusalOrderAndAtomicLateMemtableFailure",
-    "late key refusal partially published",
+    "late key refusal=",
 )

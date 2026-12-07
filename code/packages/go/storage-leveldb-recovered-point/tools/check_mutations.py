@@ -53,3 +53,10 @@ mutation(
     "^TestLookupFallsBackToTableOnlyAfterCompleteWALMiss$",
     "table fallback",
 )
+mutation(
+    "active-fold-retains-older-wal-winner",
+    "wal = storageleveldbwalpoint.Choose(wal, active)",
+    "wal = active",
+    "^TestLookupWithActiveFoldsOlderAndActiveCandidates$",
+    "older WAL winner",
+)
