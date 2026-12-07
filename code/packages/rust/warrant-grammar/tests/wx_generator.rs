@@ -255,6 +255,8 @@ fn generation_is_deterministic_and_marks_the_version() {
         a.contains("pub fn write_manifest_for"),
         "the v1 prelude is selected"
     );
+    assert!(a.contains("pub fn write_manifest_for(outcomes: &[Outcome]) -> std::io::Result<()>"));
+    assert!(a.contains("fn write_manifest(outcomes: &[Outcome]) -> std::io::Result<()>"));
     assert!(a.contains("Json::str(\"v1\")"));
     assert!(!a.contains("//@"), "marker lines never reach the output");
     // The v0 prelude is not.

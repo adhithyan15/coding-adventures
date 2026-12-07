@@ -53,3 +53,18 @@ mutation(
     "TestReadReturnsExactBorrowAndLeavesTrailingBytes",
     "field capacity",
 )
+
+mutation(
+    "encoder-size-refusal-precedes-copy",
+    "if uint64(len(field)) > uint64(maxBytes) {\n\t\treturn nil, ErrFieldTooLarge\n\t}",
+    "if false {\n\t\treturn nil, ErrFieldTooLarge\n\t}",
+    "TestEncodeRefusesOverLimitWithoutMutation",
+    "Encode over limit",
+)
+mutation(
+    "encoder-payload-follows-prefix",
+    "copy(encoded[len(encodedPrefix):], field)",
+    "copy(encoded[:len(field)], field)",
+    "TestEncodeReturnsCanonicalDetachedRoundTrip",
+    "Encode =",
+)

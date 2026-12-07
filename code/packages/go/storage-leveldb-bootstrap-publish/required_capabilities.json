@@ -1,0 +1,26 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "go/storage-leveldb-bootstrap-publish",
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "caller-provided existing bootstrap namespace reserved entries",
+      "justification": "Publish checks with Lstat that CURRENT, MANIFEST-000001, 000002.log, and 000001.dbtmp are absent before creating anything."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "caller-provided bootstrap namespace MANIFEST-000001, 000002.log, and 000001.dbtmp entries",
+      "justification": "Publish exclusively creates the manifest, empty WAL, and staged CURRENT basename in an existing directory."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "caller-provided bootstrap namespace files and directory metadata",
+      "justification": "Publish writes and syncs bootstrap file contents, atomically publishes CURRENT without replacement, and syncs directory metadata."
+    }
+  ],
+  "justification": "Publish creates and durably publishes only the conventional files in a caller-provided existing directory, without deleting existing entries."
+}

@@ -64,6 +64,7 @@ interface RenderProductsConfig {
   readonly waybackPath: string;
   /** Directory holding portfolio-stats.json and ci-time-series.json. */
   readonly statsDir: string;
+  readonly activityDir?: string;
   /**
    * Render the package pages (PF-020b) for only the packages of this product line
    * (the staged rollout), or for every package when null.
@@ -95,6 +96,7 @@ const renderProducts = defineStage({
       pagesDir: { type: "string" },
       waybackPath: { type: "string" },
       statsDir: { type: "string" },
+      activityDir: { type: "string" },
       packagesLine: { type: ["string", "null"] },
       repoRoot: { type: "string" },
       repoStateDigest: { type: "string" },
@@ -157,7 +159,7 @@ const renderProducts = defineStage({
     const lessons = readLessons(repoLessonIo(resolve(config.repoRoot)));
     // Optional feed files (PF-019): absent in a plain checkout, written by the
     // deploy workflow.  A build without them is complete, just without a feed.
-    const activity = loadActivity(config.statsDir, loadWordlist());
+    const activity = loadActivity(config.activityDir ?? config.statsDir, loadWordlist());
     const published: ReturnType<typeof describeOutput>[] = [];
     const catalogHtml = renderCatalog(models, css);
     published.push(describeOutput("/products/index.html", catalogHtml));

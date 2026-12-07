@@ -104,6 +104,121 @@ func TestReadDoesNotAllocate(t *testing.T) {
 	}
 }
 
+func TestEncodeReturnsCanonicalDetachedRoundTrip(t *testing.T) {
+	payload := []byte{0, 1, 0x80, 0xff, 'x'}
+	before := bytes.Clone(payload)
+	encoded, err := Encode(payload, uint32(len(payload)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := append(storageleveldbvarint.Append32(nil, uint32(len(payload))), payload...)
+	if !bytes.Equal(encoded, want) {
+		t.Fatalf("Encode = %x, want %x", encoded, want)
+	}
+	if !bytes.Equal(payload, before) {
+		t.Fatalf("Encode changed input: %x != %x", payload, before)
+	}
+	field, consumed, err := Read(encoded, uint32(len(payload)))
+	if err != nil || consumed != len(encoded) || !bytes.Equal(field, payload) {
+		t.Fatalf("Read(Encode(payload)) = %x, %d, %v", field, consumed, err)
+	}
+	encoded[len(encoded)-1] ^= 0xff
+	if !bytes.Equal(payload, before) {
+		t.Fatalf("encoded output aliases input: %x", payload)
+	}
+}
+
+func TestEncodeEmptyAndExactLimit(t *testing.T) {
+	for _, field := range [][]byte{nil, {}} {
+		encoded, err := Encode(field, 0)
+		if err != nil || !bytes.Equal(encoded, []byte{0}) {
+			t.Fatalf("Encode empty = %x, %v", encoded, err)
+		}
+	}
+
+	encoded, err := Encode([]byte("ok"), 2)
+	if err != nil || !bytes.Equal(encoded, []byte{2, 'o', 'k'}) {
+		t.Fatalf("Encode exact limit = %x, %v", encoded, err)
+	}
+}
+
+func TestEncodeRefusesOverLimitWithoutMutation(t *testing.T) {
+	field := []byte{0, 0xff, 'x'}
+	before := bytes.Clone(field)
+	encoded, err := Encode(field, 2)
+	if err != ErrFieldTooLarge || encoded != nil {
+		t.Fatalf("Encode over limit = %x, %v", encoded, err)
+	}
+	if !bytes.Equal(field, before) {
+		t.Fatalf("Encode changed refused input: %x != %x", field, before)
+	}
+}
+
+func TestEncodeCanonicalVarintLengthBoundaries(t *testing.T) {
+	for _, size := range []int{0, 1, 127, 128, 16383, 16384, (1 << 21) - 1, 1 << 21} {
+		field := bytes.Repeat([]byte{0xa5}, size)
+		encoded, err := Encode(field, uint32(size))
+		if err != nil {
+			t.Fatalf("Encode size %d: %v", size, err)
+		}
+		prefix := storageleveldbvarint.Append32(nil, uint32(size))
+		if !bytes.Equal(encoded[:len(prefix)], prefix) || !bytes.Equal(encoded[len(prefix):], field) {
+			t.Fatalf("Encode size %d has noncanonical prefix or wrong payload", size)
+		}
+		decoded, consumed, err := Read(encoded, uint32(size))
+		if err != nil || consumed != len(encoded) || !bytes.Equal(decoded, field) {
+			t.Fatalf("roundtrip size %d: consumed %d, err %v", size, consumed, err)
+		}
+	}
+}
+
+func TestCheckedExtentRejectsIntOverflow(t *testing.T) {
+	maxInt := int(^uint(0) >> 1)
+	if got, ok := checkedExtent(5, maxInt-5); !ok || got != maxInt {
+		t.Fatalf("exact max extent = %d, %v", got, ok)
+	}
+	if got, ok := checkedExtent(5, maxInt-4); ok || got != 0 {
+		t.Fatalf("overflow extent = %d, %v", got, ok)
+	}
+	for _, pair := range [][2]int{{-1, 0}, {0, -1}} {
+		if got, ok := checkedExtent(pair[0], pair[1]); ok || got != 0 {
+			t.Fatalf("negative extent %v = %d, %v", pair, got, ok)
+		}
+	}
+}
+
+func FuzzEncode(f *testing.F) {
+	for _, seed := range [][]byte{nil, {}, {0}, {0, 0xff}, bytes.Repeat([]byte{0xa5}, 128)} {
+		f.Add(seed, uint32(len(seed)))
+	}
+	f.Fuzz(func(t *testing.T, field []byte, maxBytes uint32) {
+		before := bytes.Clone(field)
+		encoded, err := Encode(field, maxBytes)
+		if !bytes.Equal(field, before) {
+			t.Fatal("Encode changed caller bytes")
+		}
+		if uint64(len(field)) > uint64(maxBytes) {
+			if err != ErrFieldTooLarge || encoded != nil {
+				t.Fatalf("oversized Encode = %x, %v", encoded, err)
+			}
+			return
+		}
+		if err != nil {
+			t.Fatalf("Encode admitted field failed: %v", err)
+		}
+		decoded, consumed, err := Read(encoded, maxBytes)
+		if err != nil || consumed != len(encoded) || !bytes.Equal(decoded, field) {
+			t.Fatalf("round trip = %x, %d, %v", decoded, consumed, err)
+		}
+		if len(encoded) > 0 {
+			encoded[len(encoded)-1] ^= 0xff
+			if !bytes.Equal(field, before) {
+				t.Fatal("encoded result aliases caller input")
+			}
+		}
+	})
+}
+
 func FuzzRead(f *testing.F) {
 	for _, seed := range [][]byte{
 		{}, {0}, {0, 'x'}, {1, 'x', 'y'}, {0x82, 0, 'o', 'k'},
