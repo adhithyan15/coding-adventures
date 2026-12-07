@@ -102,7 +102,42 @@ that the consumer-bound interface design above is complete across languages.
 [Issue #21007](https://github.com/adhithyan15/coding-adventures/issues/21007)
 tracks the first TypeScript CLI Builder generation and binding increment.
 
-### Portable contracts and verification
+### The manifest also drives static analysis and defense in depth
+
+`required_capabilities.json` is a shared contract for generation, analysis and
+runtime policy. Generating an interface does not establish that the code
+actually uses it. Independently inspect implementations, adapters and the
+dependency closure for undeclared effects, targets outside the declared scope,
+direct host-API calls that bypass the required interface, and unsupported or
+unresolved constructs. Declaring file access does not excuse a direct host
+call inside reusable core code. Report what was analyzed; missing coverage
+or unresolved effects must not become a clean-pass label.
+
+Apply increasingly stringent checks as code moves toward a qualified artifact:
+
+| Layer | What it checks | Limit to record |
+| --- | --- | --- |
+| Generated narrow interfaces and injected grants | The intended API surface and exact resources a consumer delegates | A type or wrapper can be bypassed; it is not kernel confinement |
+| Independent static analysis | Detected code effects against declared operations/targets, plus host-API escape rules | Front-end, dynamic dispatch, native code, configuration and dependency coverage |
+| Normal, hostile, property and recorded-fuzz tests | Behavior, scope boundaries, invariants and known adversarial cases | Exercised inputs and budgets do not cover every possible behavior |
+| Locked-container enforcement and independent observation | Actual allowed/denied attempts against the manifest and narrower binding | Runtime/kernel/baseline assumptions and exercised paths |
+| Artifact and release checks | Exact validated sources and bytes, dependency closure and authorized publishing | Toolchain, signer, registry and consumer trust assumptions |
+
+Assume every layer can be individually defeated or misconfigured. Their
+combination should require more independent bypasses and create more
+reviewable evidence. Test the checks themselves with harmless negative
+controls; a disabled analyzer or non-live sandbox must not report success.
+Compare declared, statically detected and runtime-observed effects, including
+attempts that code catches or hides after denial. A mismatch is evidence to
+investigate, not a reason to widen the declaration automatically.
+
+Treat changes to the manifest, analyzer policy, generated adapter or gate
+configuration as security-sensitive review events. Keep the scope and bypass
+limits visible. This is the friction-engineering intent of
+[Spec 13](../code/specs/13-capability-security.md) and the layered assurance
+model in [VER00 §8](../code/specs/VER00-verified-shipping-program.md).
+
+### Portable interface checks
 
 - Describe resources and byte/stream operations without requiring native
   paths, file descriptors or host SDK objects in the core contract. Host

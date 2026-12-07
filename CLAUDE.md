@@ -72,6 +72,18 @@
     targets or wildcards for scopeable resources require a demonstrated need
     and explicit review. A consumer's wider authority must be attenuated before
     delegation; neither an injected provider nor a dependency may widen it.
+19. **Capability checks are defense in depth** — `required_capabilities.json`
+    drives generated interfaces, independent static analysis and scoped runtime
+    validation. Analyze code and adapter/dependency boundaries for undeclared
+    operations, out-of-scope targets and direct host-API escapes; an unresolved
+    analysis is not a clean pass. Add increasingly stringent tests, observed
+    sandbox checks and artifact/release verification. Assume each layer can be
+    defeated individually: combine independent checks, test the checks with
+    negative controls, and document assumptions, coverage gaps and bypasses.
+    The goal is cumulative friction and reviewable evidence, not an absolute
+    safety claim. Roll out gates incrementally without calling missing checks
+    passed. See [Spec 13](code/specs/13-capability-security.md) and
+    [VER00 §8](code/specs/VER00-verified-shipping-program.md).
 
 ## Workflow
 
