@@ -46,6 +46,16 @@
 13. **Package READMEs** — Every package must have its own README.md describing what it does, how it fits in the stack, and usage examples.
 14. **Literate programming** — All code must use Knuth-style literate programming. Explanations, truth tables, diagrams, analogies, and examples belong inline with the code. Someone new to programming should be able to learn from reading the source.
 15. **Linting required** — All Python code must pass ruff. All Ruby code must pass standardrb. All Go code must pass go vet.
+16. **Host services behind interfaces** — Reusable core code must never depend
+    directly on host filesystem/File APIs or other ambient services (network,
+    clocks, randomness, environment, standard streams, processes, or platform
+    FFI). Define or reuse narrow, language-appropriate interfaces and inject
+    implementations; keep direct host calls in explicit platform adapters wired
+    at the application boundary. Contracts must support alternate OSes and
+    file-like backends without requiring native paths or descriptors. Declare
+    actual adapter authority in `required_capabilities.json`; an interface is
+    not a sandbox. Apply this to new and changed host interactions, migrating
+    existing callers incrementally. See the [host-service interface lesson](lessons.d/reusable-code-must-receive-host-services-through-narrow-interfaces.md).
 
 ## Workflow
 
