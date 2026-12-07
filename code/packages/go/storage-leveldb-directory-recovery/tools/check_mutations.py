@@ -32,7 +32,7 @@ def mutation(name: str, old: str, new: str, test: str, marker: str) -> None:
             stderr=subprocess.STDOUT,
             check=False,
         )
-        if result.returncode == 0 or marker not in result.stdout:
+        if result.returncode == 0 or f"--- FAIL: {test}" not in result.stdout or marker not in result.stdout or "build failed" in result.stdout:
             print(result.stdout, file=sys.stderr)
             raise SystemExit(f"{name}: focused witness did not kill mutant")
         print(f"PASS {name}")
@@ -40,15 +40,22 @@ def mutation(name: str, old: str, new: str, test: str, marker: str) -> None:
 
 mutation(
     "manifest-refusal-stops-before-listing",
-    "if err != nil {\n\t\treturn Recovered{}, err\n\t}\n\n\tentries, err := directory.ReadDir(\".\")",
-    "if false {\n\t\treturn Recovered{}, err\n\t}\n\n\tentries, err := directory.ReadDir(\".\")",
+    "if err != nil {\n\t\treturn Discovery{}, err\n\t}\n\tentries, err := directory.ReadDir(\".\")",
+    "if false {\n\t\treturn Discovery{}, err\n\t}\n\tentries, err := directory.ReadDir(\".\")",
     "TestRecoverManifestRefusalStopsBeforeListing",
     "listing=",
 )
 mutation(
     "table-binding-refusal-precedes-WAL-selection",
-    "if err != nil {\n\t\treturn Recovered{}, err\n\t}\n\tlogs, err := storageleveldbwalcatalog.Select",
-    "if false {\n\t\treturn Recovered{}, err\n\t}\n\tlogs, err := storageleveldbwalcatalog.Select",
+    "if err != nil {\n\t\treturn Discovery{}, err\n\t}\n\tlogs, err := storageleveldbwalcatalog.Select",
+    "if false {\n\t\treturn Discovery{}, err\n\t}\n\tlogs, err := storageleveldbwalcatalog.Select",
     "TestLiveTableBindingRefusalPrecedesWALOpen",
     "Recover=",
+)
+mutation(
+    "discover-single-listing",
+    'entries, err := directory.ReadDir(".")',
+    'entries, err := directory.ReadDir(".")\n\tif err == nil { _, _ = directory.ReadDir(".") }',
+    "TestDiscoverReturnsDetachedCatalogWithoutWALReads",
+    "events=",
 )
