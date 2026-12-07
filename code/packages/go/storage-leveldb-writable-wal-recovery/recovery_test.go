@@ -4,6 +4,8 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"testing/fstest"
@@ -11,6 +13,7 @@ import (
 
 	storageleveldbwalcatalog "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-catalog"
 	storageleveldbwalfilerecovery "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-file-recovery"
+	storageleveldbwaltailrestore "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-tail-restore"
 )
 
 type activeFile struct {
@@ -98,6 +101,53 @@ func TestRecoverRefusesBeforeIOAndCleansRestoreFailure(t *testing.T) {
 	_, receipt, err := Recover(fstest.MapFS{}, []storageleveldbwalcatalog.Log{{Number: 1, Name: "000001.log"}}, ^uint64(0), limits(), func(string) (fs.File, error) { return active, nil })
 	if err == nil || receipt.Stage != 0 || active.closed != 1 {
 		t.Fatalf("err=%v receipt=%+v closes=%d", err, receipt, active.closed)
+	}
+}
+
+func TestRecoverRootOwnsNewestWALAndLeavesRootUsable(t *testing.T) {
+	if got, _, err := RecoverRoot(nil, nil, 0, limits()); got.Writer != nil || !errors.Is(err, ErrNilDirectory) {
+		t.Fatalf("nil root=(%+v,%v)", got, err)
+	}
+
+	path := t.TempDir()
+	if err := os.WriteFile(filepath.Join(path, "000002.log"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	got, receipt, err := RecoverRoot(root, []storageleveldbwalcatalog.Log{{Number: 2, Name: "000002.log"}}, 7, limits())
+	if err != nil || got.ActiveLog.Name != "000002.log" || got.ActiveLog.Number != 2 || got.Writer == nil || receipt.Stage != storageleveldbwaltailrestore.StageReady {
+		t.Fatalf("RecoverRoot=(%+v,%+v,%v)", got, receipt, err)
+	}
+	sequence, err := got.Writer.LastSequence()
+	if err != nil || sequence != 7 {
+		t.Fatalf("LastSequence=(%d,%v), want 7", sequence, err)
+	}
+	if err := got.Close(); err != nil {
+		t.Fatal(err)
+	}
+	file, err := root.Open("000002.log")
+	if err != nil {
+		t.Fatalf("root after recovered Close: %v", err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRecoverRootPreservesActiveOpenErrors(t *testing.T) {
+	path := t.TempDir()
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	got, receipt, err := RecoverRoot(root, []storageleveldbwalcatalog.Log{{Number: 2, Name: "000002.log"}}, 0, limits())
+	if got.Writer != nil || receipt.Stage != 0 || !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("RecoverRoot=(%+v,%+v,%v), want missing-file refusal", got, receipt, err)
 	}
 }
 
