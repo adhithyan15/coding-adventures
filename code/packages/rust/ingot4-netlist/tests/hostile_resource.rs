@@ -64,28 +64,112 @@ fn hostile_every_block_refuses_before_emitting_when_the_budget_is_too_small() {
     }
 }
 
-#[test]
-fn hostile_hierarchy_amplification_is_counted_not_expanded() {
-    // 10 000 ALU instances (109 cells each, about 1.09M cells) overshoot the
-    // builder's default cell cap (`Limits::DEFAULT.max_cells`, which equals
-    // `gate_netlist_format::MAX_FLAT_CELLS`): refused cleanly, quickly, with
-    // the cap named, after exactly as many ALUs as fit under the cap.
-    let mut b = NetlistBuilder::new("top");
+/// Build `count` ALU instances (`u0`, `u1`, ...) into a fresh builder.
+fn alu_farm(limits: Limits, count: usize) -> NetlistBuilder {
+    let mut b = NetlistBuilder::with_limits("top", limits);
     let s = b.input_bit("s");
     let d4 = b.input("d4", 4);
-    let mut accepted = 0usize;
-    for i in 0..10_000 {
+    for i in 0..count {
         alu_inst(&mut b, &format!("u{i}"), &d4, &d4, &d4, s);
         if !b.is_ok() {
             break;
         }
-        accepted += 1;
     }
-    const ALU_CELLS: usize = 109;
-    let fit = hnl_builder::Limits::DEFAULT.max_cells / ALU_CELLS;
-    assert!(fit < 10_000, "the loop must overshoot the cap");
-    assert_eq!(accepted, fit, "accepted {accepted}, cap fits {fit}");
-    assert!(matches!(b.finish(), Err(BuildError::TooManyCells { .. })));
+    b
+}
+
+#[test]
+fn hostile_hierarchy_amplification_is_counted_not_expanded() {
+    // Many instances of one module are *counted*, never expanded, and the
+    // builder stops after exactly as many ALUs as its tightest ledger allows.
+    //
+    // Which ledger is tightest is not obvious, so derive it instead of
+    // assuming.  Three of the builder's budgets grow with every ALU instance:
+    //
+    //   1. cells:  an instance counts as itself plus everything its module
+    //      flattens to, so one ALU costs 1 + 109 = 110 against
+    //      `max_cells` (100 000)           -> at most 909 ALUs;
+    //   2. stored bytes (`max_stored_bytes`, 112 MiB): about 2.5 KB per
+    //      instance (its record, its 14 pin connections and its output
+    //      nets)                           -> thousands of ALUs;
+    //   3. flat bytes (`max_flat_bytes`, 100 MiB): what `flatten()` will
+    //      charge for the instance's cloned cells and prefixed names,
+    //      about 138 KB per ALU            -> 751 ALUs (measured).
+    //
+    // So the *flat-byte* ledger binds first (751 < 909 < thousands),
+    // which is why the old "max_cells / 109" figure (917) was wrong.  The
+    // exact boundary is read off the builder's own published figure,
+    // `NetlistBuilder::usage().flat_bytes`: it is cumulative and an instance
+    // is refused when adding its price would pass `max_flat_bytes`.  The
+    // price is not constant (the flattened names carry the instance name, so
+    // `u10` costs more than `u9`), hence the oracle: a second builder with the
+    // flat-byte limit lifted to its hard ceiling records the running total
+    // after each ALU, and N is the largest count whose total fits the default.
+    let limits = Limits::DEFAULT;
+    let cells_per_alu = 1 + 109; // an instance plus the cells of its module
+    let by_cells = limits.max_cells / cells_per_alu;
+
+    let mut oracle = NetlistBuilder::with_limits(
+        "top",
+        Limits {
+            max_flat_bytes: hnl_builder::HARD_MAX_FLAT_BYTES,
+            ..limits
+        },
+    );
+    let s = oracle.input_bit("s");
+    let d4 = oracle.input("d4", 4);
+    let mut fit = 0usize;
+    for i in 0.. {
+        alu_inst(&mut oracle, &format!("u{i}"), &d4, &d4, &d4, s);
+        assert!(
+            oracle.is_ok(),
+            "oracle refused ALU {i}: {:?}",
+            oracle.error()
+        );
+        let u = oracle.usage();
+        if u.flat_bytes > limits.max_flat_bytes as u64 {
+            break; // ALU number i (0-based) is the first that does not fit
+        }
+        // While the flat-byte ledger still has room, the other two must too:
+        // that is what makes it the binding one.
+        assert!(u.flat_cells <= limits.max_cells, "cells bind first");
+        assert!(
+            u.stored_bytes <= limits.max_stored_bytes as u64,
+            "storage binds first"
+        );
+        fit = i + 1;
+    }
+    assert!(
+        fit < by_cells,
+        "flat bytes must bind before cells: {fit} vs {by_cells}"
+    );
+    assert!(fit > 100, "sanity: the cap is not absurdly small ({fit})");
+
+    // The real builder, default limits: N fit, N + 1 is refused with the
+    // typed flat-byte error naming the limit.
+    let b = alu_farm(limits, fit);
+    assert!(b.is_ok(), "{fit} ALUs must fit: {:?}", b.error());
+    assert_eq!(b.usage().flat_cells, fit * cells_per_alu);
+    let b = alu_farm(limits, fit + 1);
+    assert!(
+        matches!(
+            b.error(),
+            Some(BuildError::TooManyFlatBytes { limit }) if *limit == limits.max_flat_bytes
+        ),
+        "{:?}",
+        b.error()
+    );
+    // ... and a runaway loop is cut at the same place, quickly.
+    let b = alu_farm(limits, 10_000);
+    assert_eq!(
+        b.usage().flat_cells,
+        fit * cells_per_alu,
+        "stopped after exactly {fit}"
+    );
+    assert!(matches!(
+        b.finish(),
+        Err(BuildError::TooManyFlatBytes { .. })
+    ));
 }
 
 #[test]

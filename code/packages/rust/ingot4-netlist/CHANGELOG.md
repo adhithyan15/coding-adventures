@@ -4,6 +4,24 @@
 
 Initial release (issue #21019; epic #20816, PF46 section 10.2).
 
+### Changed (adapted to the final `hnl-builder` API)
+
+- Merged `claude/ingot-hnl-builder`.  The crate's sources needed no change:
+  nothing here names `HARD_MAX_PINS`, `BuildError::TooManyPins` or builds a
+  `Limits` literal without `..Limits::DEFAULT`, and no `match` on
+  `BuildError` exists in the crate.  The per-block cell counts are unchanged
+  (ALU 109, acc+cy 10, regfile 340, PC 4W-1, stack 3W+2 flops, decoder 78,
+  `jcn_taken` 5); `effect_certificate.json` still verifies.
+- `hostile_resource::hostile_hierarchy_amplification_is_counted_not_expanded`
+  asserted that exactly `Limits::DEFAULT.max_cells / 109` (917) ALU instances
+  fit.  Under the builder's new accounting an instance costs 1 plus the cells
+  of its module (110), and two byte ledgers exist; the binding one is
+  `max_flat_bytes` (100 MiB, about 138 KB per ALU), which stops the 752nd ALU
+  with `BuildError::TooManyFlatBytes`.  The test now derives N = 751 from
+  `NetlistBuilder::usage().flat_bytes` on an oracle builder with the limit
+  lifted to `HARD_MAX_FLAT_BYTES`, asserts the cell and storage ledgers have
+  room at N, that N ALUs build and N + 1 is refused with the typed error.
+
 ### Added
 
 - The six Ingot-4 blocks as netlist generators on `hnl-builder`, each as an
