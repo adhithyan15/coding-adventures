@@ -230,23 +230,18 @@ func FuzzCleanupTargetAdmissionMatchesFreshCounters(f *testing.F) {
 	})
 }
 
-func TestCleanupObsoleteWALsRefusesUnlockedBusyPoisonedAndChangedViews(t *testing.T) {
-	path := t.TempDir()
+func TestCleanupObsoleteWALsRefusesUnlockedRoot(t *testing.T) {
+	path := writeRootFixture(t)
 	root, err := os.OpenRoot(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	db, _, err := CreateLockedRoot(root, testLimits())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
+	t.Cleanup(func() { _ = root.Close() })
 	unlocked, _, err := OpenRoot(root, testLimits())
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = unlocked.Close() })
 	addObsoleteWAL(t, path, "000001.log")
 	if receipt, err := unlocked.CleanupObsoleteWALs(); err != ErrWALCleanupUnavailable || receipt.Stage != storageleveldbwalretirementexecute.StageNoEffects {
 		t.Fatalf("unlocked cleanup=(%+v,%v)", receipt, err)
@@ -254,13 +249,9 @@ func TestCleanupObsoleteWALsRefusesUnlockedBusyPoisonedAndChangedViews(t *testin
 	if _, err := os.Stat(filepath.Join(path, "000001.log")); err != nil {
 		t.Fatalf("unlocked cleanup changed name: %v", err)
 	}
-	if err := unlocked.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := root.Close(); err != nil {
-		t.Fatal(err)
-	}
+}
 
+func TestCleanupObsoleteWALsRefusesBusyPoisonedAndChangedViews(t *testing.T) {
 	locked, _, path := newWALCleanupDB(t)
 	addObsoleteWAL(t, path, "000001.log")
 	fault := &coldCleanupFaultDirectory{rotationDirectory: locked.state.rotationDir}

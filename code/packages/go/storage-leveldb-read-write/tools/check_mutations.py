@@ -133,7 +133,7 @@ mutations.extend([
         "old": "if discovery.Manifest.Pointer.Name != manifest.Pointer.Name || discovery.Manifest.Pointer.Number != manifest.Pointer.Number || !sameManifestSnapshot(discovery.Manifest.Snapshot, manifest.Snapshot) {",
         "new": "if false {",
         "count": 1,
-        "test": "^TestCleanupObsoleteWALsRefusesUnlockedBusyPoisonedAndChangedViews$",
+        "test": "^TestCleanupObsoleteWALsRefusesBusyPoisonedAndChangedViews$",
         "witness": "stale cleanup=",
     },
     {
