@@ -46,16 +46,41 @@ fn counter() -> Netlist {
         ff.push(g(
             &format!("ff{i}"),
             "DFF_R",
-            &[("D", "d", i), ("CLK", "clk", 0), ("R", "rst", 0), ("Q", "q", i)],
+            &[
+                ("D", "d", i),
+                ("CLK", "clk", 0),
+                ("R", "rst", 0),
+                ("Q", "q", i),
+            ],
         ));
     }
     let mut inst = ff;
     inst.push(g("i0", "NOT", &[("A", "q", 0), ("Y", "d", 0)]));
-    inst.push(g("i1", "XOR2", &[("A", "q", 1), ("B", "q", 0), ("Y", "d", 1)]));
-    inst.push(g("a1", "AND2", &[("A", "q", 1), ("B", "q", 0), ("Y", "c1", 0)]));
-    inst.push(g("i2", "XOR2", &[("A", "q", 2), ("B", "c1", 0), ("Y", "d", 2)]));
-    inst.push(g("a2", "AND3", &[("A", "q", 2), ("B", "q", 1), ("C", "q", 0), ("Y", "c2", 0)]));
-    inst.push(g("i3", "XOR2", &[("A", "q", 3), ("B", "c2", 0), ("Y", "d", 3)]));
+    inst.push(g(
+        "i1",
+        "XOR2",
+        &[("A", "q", 1), ("B", "q", 0), ("Y", "d", 1)],
+    ));
+    inst.push(g(
+        "a1",
+        "AND2",
+        &[("A", "q", 1), ("B", "q", 0), ("Y", "c1", 0)],
+    ));
+    inst.push(g(
+        "i2",
+        "XOR2",
+        &[("A", "q", 2), ("B", "c1", 0), ("Y", "d", 2)],
+    ));
+    inst.push(g(
+        "a2",
+        "AND3",
+        &[("A", "q", 2), ("B", "q", 1), ("C", "q", 0), ("Y", "c2", 0)],
+    ));
+    inst.push(g(
+        "i3",
+        "XOR2",
+        &[("A", "q", 3), ("B", "c2", 0), ("Y", "d", 3)],
+    ));
     netlist(module(
         "counter",
         vec![input("clk", 1), input("rst", 1), output("q", 4)],
@@ -109,12 +134,25 @@ fn counter_counts_wraps_and_resets_async() {
 fn shift_register_moves_one_stage_per_edge() {
     let top = module(
         "shift",
-        vec![input("clk", 1), input("din", 1), output("a", 1), output("b", 1)],
+        vec![
+            input("clk", 1),
+            input("din", 1),
+            output("a", 1),
+            output("b", 1),
+        ],
         vec![],
         vec![
             // Listed B-first on purpose: order must not matter.
-            g("fb", "DFF", &[("D", "a", 0), ("CLK", "clk", 0), ("Q", "b", 0)]),
-            g("fa", "DFF", &[("D", "din", 0), ("CLK", "clk", 0), ("Q", "a", 0)]),
+            g(
+                "fb",
+                "DFF",
+                &[("D", "a", 0), ("CLK", "clk", 0), ("Q", "b", 0)],
+            ),
+            g(
+                "fa",
+                "DFF",
+                &[("D", "din", 0), ("CLK", "clk", 0), ("Q", "a", 0)],
+            ),
         ],
     );
     let mut sim = HnlSimulator::new(&netlist(top)).unwrap();
@@ -162,16 +200,38 @@ fn full_adder_module() -> Module {
         vec![Net::new("x", 1), Net::new("a1", 1), Net::new("a2", 1)],
         vec![
             g("x1", "XOR2", &[("A", "a", 0), ("B", "b", 0), ("Y", "x", 0)]),
-            g("x2", "XOR2", &[("A", "x", 0), ("B", "cin", 0), ("Y", "s", 0)]),
-            g("n1", "AND2", &[("A", "a", 0), ("B", "b", 0), ("Y", "a1", 0)]),
-            g("n2", "AND2", &[("A", "x", 0), ("B", "cin", 0), ("Y", "a2", 0)]),
-            g("o1", "OR2", &[("A", "a1", 0), ("B", "a2", 0), ("Y", "cout", 0)]),
+            g(
+                "x2",
+                "XOR2",
+                &[("A", "x", 0), ("B", "cin", 0), ("Y", "s", 0)],
+            ),
+            g(
+                "n1",
+                "AND2",
+                &[("A", "a", 0), ("B", "b", 0), ("Y", "a1", 0)],
+            ),
+            g(
+                "n2",
+                "AND2",
+                &[("A", "x", 0), ("B", "cin", 0), ("Y", "a2", 0)],
+            ),
+            g(
+                "o1",
+                "OR2",
+                &[("A", "a1", 0), ("B", "a2", 0), ("Y", "cout", 0)],
+            ),
         ],
     )
 }
 
 fn adder_ports() -> Vec<Port> {
-    vec![input("a", 4), input("b", 4), input("cin", 1), output("sum", 4), output("cout", 1)]
+    vec![
+        input("a", 4),
+        input("b", 4),
+        input("cin", 1),
+        output("sum", 4),
+        output("cout", 1),
+    ]
 }
 
 fn hier_adder() -> Netlist {
@@ -207,10 +267,26 @@ fn flat_adder() -> Netlist {
         }
         let (x, a1, a2) = (format!("x{i}"), format!("a1{i}"), format!("a2{i}"));
         insts.push(g("", "XOR2", &[("A", "a", i), ("B", "b", i), ("Y", &x, 0)]));
-        insts.push(g("", "XOR2", &[("A", &x, 0), ("B", cin.0, cin.1), ("Y", "sum", i)]));
-        insts.push(g("", "AND2", &[("A", "a", i), ("B", "b", i), ("Y", &a1, 0)]));
-        insts.push(g("", "AND2", &[("A", &x, 0), ("B", cin.0, cin.1), ("Y", &a2, 0)]));
-        insts.push(g("", "OR2", &[("A", &a1, 0), ("B", &a2, 0), ("Y", cout.0, cout.1)]));
+        insts.push(g(
+            "",
+            "XOR2",
+            &[("A", &x, 0), ("B", cin.0, cin.1), ("Y", "sum", i)],
+        ));
+        insts.push(g(
+            "",
+            "AND2",
+            &[("A", "a", i), ("B", "b", i), ("Y", &a1, 0)],
+        ));
+        insts.push(g(
+            "",
+            "AND2",
+            &[("A", &x, 0), ("B", cin.0, cin.1), ("Y", &a2, 0)],
+        ));
+        insts.push(g(
+            "",
+            "OR2",
+            &[("A", &a1, 0), ("B", &a2, 0), ("Y", cout.0, cout.1)],
+        ));
     }
     for (k, inst) in insts.iter_mut().enumerate() {
         inst.name = format!("u{k}");
@@ -309,15 +385,23 @@ fn every_builtin_cell_truth_table() {
         conns.push(("Y", "y".to_string(), 0));
         let refs: Vec<(&str, &str, u32)> =
             conns.iter().map(|(p, n, b)| (*p, n.as_str(), *b)).collect();
-        let mut sim =
-            HnlSimulator::new(&netlist(module("c", ports, vec![], vec![g("u", ty, &refs)])))
-                .unwrap();
+        let mut sim = HnlSimulator::new(&netlist(module(
+            "c",
+            ports,
+            vec![],
+            vec![g("u", ty, &refs)],
+        )))
+        .unwrap();
         for combo in 0..(1u32 << n) {
             let v: Vec<bool> = (0..n).map(|i| (combo >> i) & 1 == 1).collect();
             for (i, p) in pins.iter().enumerate() {
                 sim.set_input(&format!("i{p}"), v[i] as u64).unwrap();
             }
-            assert_eq!(sim.read("y").unwrap() == 1, cell_model(ty, &v), "{ty} {combo:#b}");
+            assert_eq!(
+                sim.read("y").unwrap() == 1,
+                cell_model(ty, &v),
+                "{ty} {combo:#b}"
+            );
         }
     }
 }
@@ -365,7 +449,11 @@ fn flop_priority_table() {
                         } else {
                             q0
                         };
-                        assert_eq!(sim.read("q").unwrap(), level, "{ty} level q0={q0} r={r} s={s}");
+                        assert_eq!(
+                            sim.read("q").unwrap(),
+                            level,
+                            "{ty} level q0={q0} r={r} s={s}"
+                        );
                         // Rising edge.
                         sim.tick("clk").unwrap();
                         let edge = if r == 1 {
@@ -399,7 +487,16 @@ fn power_up_state_is_settled() {
         vec![
             g("a", "NOT", &[("A", "sset", 0), ("Y", "n", 0)]),
             g("b", "CONST_1", &[("Y", "one", 0)]),
-            g("c", "DFF_S", &[("D", "sset", 0), ("CLK", "clk", 0), ("S", "n", 0), ("Q", "q", 0)]),
+            g(
+                "c",
+                "DFF_S",
+                &[
+                    ("D", "sset", 0),
+                    ("CLK", "clk", 0),
+                    ("S", "n", 0),
+                    ("Q", "q", 0),
+                ],
+            ),
         ],
     );
     let sim = HnlSimulator::new(&netlist(top)).unwrap();
@@ -412,11 +509,25 @@ fn power_up_state_is_settled() {
 fn two_clock_domains_are_independent() {
     let top = module(
         "two",
-        vec![input("c1", 1), input("c2", 1), input("d", 1), output("q1", 1), output("q2", 1)],
+        vec![
+            input("c1", 1),
+            input("c2", 1),
+            input("d", 1),
+            output("q1", 1),
+            output("q2", 1),
+        ],
         vec![],
         vec![
-            g("f1", "DFF", &[("D", "d", 0), ("CLK", "c1", 0), ("Q", "q1", 0)]),
-            g("f2", "DFF", &[("D", "d", 0), ("CLK", "c2", 0), ("Q", "q2", 0)]),
+            g(
+                "f1",
+                "DFF",
+                &[("D", "d", 0), ("CLK", "c1", 0), ("Q", "q1", 0)],
+            ),
+            g(
+                "f2",
+                "DFF",
+                &[("D", "d", 0), ("CLK", "c2", 0), ("Q", "q2", 0)],
+            ),
         ],
     );
     let mut sim = HnlSimulator::new(&netlist(top)).unwrap();
@@ -457,7 +568,11 @@ fn random_netlist(seed: u64) -> (Netlist, Vec<String>) {
     }
     for k in 0..40u32 {
         let (ty, n) = types[(xorshift(&mut st) % 8) as usize];
-        let pin_names: &[&str] = if ty == "MUX2" { &["A", "B", "S"] } else { &["A", "B", "C", "D"] };
+        let pin_names: &[&str] = if ty == "MUX2" {
+            &["A", "B", "S"]
+        } else {
+            &["A", "B", "C", "D"]
+        };
         let mut conn: Vec<(&str, String, u32)> = vec![];
         for p in pin_names.iter().take(n) {
             let (net, bit) = srcs[(xorshift(&mut st) % srcs.len() as u64) as usize].clone();
@@ -565,8 +680,14 @@ fn state_round_trip_and_forced_reset() {
     // Named load keeps the other flops.
     other.load_state_named(&[("ff3", true)]).unwrap();
     assert_eq!(other.read("q").unwrap(), 15);
-    assert!(matches!(other.load_state_named(&[("zz", true)]), Err(HnlError::UnknownSignal(_))));
-    assert!(matches!(other.load_state(&[true]), Err(HnlError::BadLane(_))));
+    assert!(matches!(
+        other.load_state_named(&[("zz", true)]),
+        Err(HnlError::UnknownSignal(_))
+    ));
+    assert!(matches!(
+        other.load_state(&[true]),
+        Err(HnlError::BadLane(_))
+    ));
     // R = 1: loading ones yields 0 (reset beats the loaded value).
     other.set_input("rst", 1).unwrap();
     other.load_state(&[true; 4]).unwrap();
@@ -578,12 +699,24 @@ fn state_round_trip_and_forced_reset() {
 fn state_set_beats_load_and_reset_beats_set() {
     let top = module(
         "rs",
-        vec![input("clk", 1), input("d", 1), input("r", 1), input("s", 1), output("q", 1)],
+        vec![
+            input("clk", 1),
+            input("d", 1),
+            input("r", 1),
+            input("s", 1),
+            output("q", 1),
+        ],
         vec![],
         vec![g(
             "f",
             "DFF_RS",
-            &[("D", "d", 0), ("CLK", "clk", 0), ("R", "r", 0), ("S", "s", 0), ("Q", "q", 0)],
+            &[
+                ("D", "d", 0),
+                ("CLK", "clk", 0),
+                ("R", "r", 0),
+                ("S", "s", 0),
+                ("Q", "q", 0),
+            ],
         )],
     );
     let nl = netlist(top);
@@ -624,15 +757,28 @@ fn derived_clock_is_rejected() {
     for gated in [true, false] {
         let top = module(
             "dc",
-            vec![input("clk", 1), input("en", 1), input("d", 1), output("q", 1)],
+            vec![
+                input("clk", 1),
+                input("en", 1),
+                input("d", 1),
+                output("q", 1),
+            ],
             vec![Net::new("gclk", 1)],
             vec![
                 if gated {
-                    g("g", "AND2", &[("A", "clk", 0), ("B", "en", 0), ("Y", "gclk", 0)])
+                    g(
+                        "g",
+                        "AND2",
+                        &[("A", "clk", 0), ("B", "en", 0), ("Y", "gclk", 0)],
+                    )
                 } else {
                     g("g", "NOT", &[("A", "clk", 0), ("Y", "gclk", 0)])
                 },
-                g("f", "DFF", &[("D", "d", 0), ("CLK", "gclk", 0), ("Q", "q", 0)]),
+                g(
+                    "f",
+                    "DFF",
+                    &[("D", "d", 0), ("CLK", "gclk", 0), ("Q", "q", 0)],
+                ),
             ],
         );
         let e = HnlSimulator::new(&netlist(top)).unwrap_err();
@@ -648,8 +794,16 @@ fn flop_clocked_by_flop_output_is_rejected() {
         vec![Net::new("nq", 1)],
         vec![
             g("inv", "NOT", &[("A", "q", 0), ("Y", "nq", 0)]),
-            g("f1", "DFF", &[("D", "nq", 0), ("CLK", "clk", 0), ("Q", "q", 0)]),
-            g("f2", "DFF", &[("D", "nq", 0), ("CLK", "q", 0), ("Q", "q2", 0)]),
+            g(
+                "f1",
+                "DFF",
+                &[("D", "nq", 0), ("CLK", "clk", 0), ("Q", "q", 0)],
+            ),
+            g(
+                "f2",
+                "DFF",
+                &[("D", "nq", 0), ("CLK", "q", 0), ("Q", "q2", 0)],
+            ),
         ],
     );
     assert!(matches!(
@@ -679,7 +833,10 @@ fn combinational_loop_and_multiple_drivers_rejected_by_validate() {
             g("n2", "BUF", &[("A", "a", 0), ("Y", "y", 0)]),
         ],
     );
-    assert!(matches!(HnlSimulator::new(&netlist(two)).unwrap_err(), HnlError::Invalid(_)));
+    assert!(matches!(
+        HnlSimulator::new(&netlist(two)).unwrap_err(),
+        HnlError::Invalid(_)
+    ));
 }
 
 #[test]
@@ -688,7 +845,11 @@ fn unsupported_cells_and_ports_rejected() {
         "l",
         vec![input("d", 1), input("en", 1), output("q", 1)],
         vec![],
-        vec![g("u", "DLATCH", &[("D", "d", 0), ("EN", "en", 0), ("Q", "q", 0)])],
+        vec![g(
+            "u",
+            "DLATCH",
+            &[("D", "d", 0), ("EN", "en", 0), ("Q", "q", 0)],
+        )],
     );
     let e = HnlSimulator::new(&netlist(latch)).unwrap_err();
     assert!(matches!(e, HnlError::Unsupported(_)), "{e}");
@@ -698,13 +859,24 @@ fn unsupported_cells_and_ports_rejected() {
         "t",
         vec![input("a", 1), input("oe", 1), output("y", 1)],
         vec![],
-        vec![g("u", "TBUF", &[("A", "a", 0), ("OE", "oe", 0), ("Y", "y", 0)])],
+        vec![g(
+            "u",
+            "TBUF",
+            &[("A", "a", 0), ("OE", "oe", 0), ("Y", "y", 0)],
+        )],
     );
-    assert!(matches!(HnlSimulator::new(&netlist(tbuf)).unwrap_err(), HnlError::Unsupported(_)));
+    assert!(matches!(
+        HnlSimulator::new(&netlist(tbuf)).unwrap_err(),
+        HnlError::Unsupported(_)
+    ));
 
     let io = module(
         "io",
-        vec![input("a", 1), Port::new("p", Direction::Inout, 1), output("y", 1)],
+        vec![
+            input("a", 1),
+            Port::new("p", Direction::Inout, 1),
+            output("y", 1),
+        ],
         vec![],
         vec![g("u", "BUF", &[("A", "a", 0), ("Y", "y", 0)])],
     );
@@ -731,21 +903,36 @@ fn flatten_errors_are_surfaced() {
 #[test]
 fn port_and_value_errors() {
     let mut sim = HnlSimulator::new(&counter()).unwrap();
-    assert!(matches!(sim.set_input("nope", 0), Err(HnlError::UnknownSignal(_))));
+    assert!(matches!(
+        sim.set_input("nope", 0),
+        Err(HnlError::UnknownSignal(_))
+    ));
     assert!(matches!(sim.read("nope"), Err(HnlError::UnknownSignal(_))));
     // Internal net: readable, but not a port.
     assert_eq!(sim.read("c1").unwrap(), 0);
-    assert!(matches!(sim.set_input("c1", 0), Err(HnlError::UnknownPort(_))));
+    assert!(matches!(
+        sim.set_input("c1", 0),
+        Err(HnlError::UnknownPort(_))
+    ));
     // Output port is not drivable.
-    assert!(matches!(sim.set_input("q", 0), Err(HnlError::NotAnInput(_))));
+    assert!(matches!(
+        sim.set_input("q", 0),
+        Err(HnlError::NotAnInput(_))
+    ));
     // Overflow.
-    assert!(matches!(sim.set_input("rst", 2), Err(HnlError::ValueOverflow { .. })));
+    assert!(matches!(
+        sim.set_input("rst", 2),
+        Err(HnlError::ValueOverflow { .. })
+    ));
     // tick needs a 1-bit input.
     assert!(matches!(sim.tick("q"), Err(HnlError::BadClock(_))));
     assert!(matches!(sim.tick("nope"), Err(HnlError::UnknownSignal(_))));
     // Wrong lane-vector length.
     let mut wide = HnlSimulator64::new(&counter()).unwrap();
-    assert!(matches!(wide.set_input_lanes("rst", &[0, 0]), Err(HnlError::BadLane(_))));
+    assert!(matches!(
+        wide.set_input_lanes("rst", &[0, 0]),
+        Err(HnlError::BadLane(_))
+    ));
     let e = sim.set_input("rst", 2).unwrap_err();
     assert!(e.to_string().contains("does not fit"));
 }
@@ -756,10 +943,15 @@ fn wide_ports_cannot_be_u64() {
         "w",
         vec![input("a", 70), output("y", 70)],
         vec![],
-        (0..70).map(|i| g(&format!("b{i}"), "BUF", &[("A", "a", i), ("Y", "y", i)])).collect(),
+        (0..70)
+            .map(|i| g(&format!("b{i}"), "BUF", &[("A", "a", i), ("Y", "y", i)]))
+            .collect(),
     );
     let mut sim = HnlSimulator::new(&netlist(top)).unwrap();
-    assert!(matches!(sim.set_input("a", 0), Err(HnlError::WidthTooLarge { .. })));
+    assert!(matches!(
+        sim.set_input("a", 0),
+        Err(HnlError::WidthTooLarge { .. })
+    ));
     assert!(matches!(sim.read("y"), Err(HnlError::WidthTooLarge { .. })));
     let mut ones = vec![false; 70];
     ones[69] = true;
@@ -773,7 +965,9 @@ fn full_width_64_bit_port() {
         "w",
         vec![input("a", 64), output("y", 64)],
         vec![],
-        (0..64).map(|i| g(&format!("b{i}"), "BUF", &[("A", "a", i), ("Y", "y", i)])).collect(),
+        (0..64)
+            .map(|i| g(&format!("b{i}"), "BUF", &[("A", "a", i), ("Y", "y", i)]))
+            .collect(),
     );
     let mut sim = HnlSimulator::new(&netlist(top)).unwrap();
     sim.set_input("a", u64::MAX).unwrap();
@@ -792,7 +986,13 @@ fn oscillating_async_feedback_is_reported() {
             g(
                 "f",
                 "DFF_RS",
-                &[("D", "d", 0), ("CLK", "clk", 0), ("R", "q", 0), ("S", "nq", 0), ("Q", "q", 0)],
+                &[
+                    ("D", "d", 0),
+                    ("CLK", "clk", 0),
+                    ("R", "q", 0),
+                    ("S", "nq", 0),
+                    ("Q", "q", 0),
+                ],
             ),
         ],
     );
@@ -807,10 +1007,15 @@ fn error_display_strings() {
         HnlError::CombinationalLoop,
         HnlError::NotAnInput("x".into()),
         HnlError::UnknownPort("x".into()),
-        HnlError::WidthTooLarge { name: "x".into(), width: 70 },
+        HnlError::WidthTooLarge {
+            name: "x".into(),
+            width: 70,
+        },
         HnlError::BadClock("x".into()),
         HnlError::BadLane("x".into()),
-        HnlError::DerivedClock { instance: "f".into() },
+        HnlError::DerivedClock {
+            instance: "f".into(),
+        },
     ];
     for e in samples {
         assert!(!e.to_string().is_empty());
@@ -831,10 +1036,26 @@ fn benchmark_1000_cells_10000_cycles() {
         let p1 = (i + n - 1) % n;
         let p2 = (i + n - 2) % n;
         let p3 = (i + n - 3) % n;
-        insts.push(g(&format!("n{i}"), "NOT", &[("A", "q", p1), ("Y", "nq", i)]));
-        insts.push(g(&format!("a{i}"), "AND2", &[("A", "q", p2), ("B", "q", p3), ("Y", "t", i)]));
-        insts.push(g(&format!("x{i}"), "XOR2", &[("A", "nq", i), ("B", "t", i), ("Y", "d", i)]));
-        insts.push(g(&format!("f{i}"), "DFF", &[("D", "d", i), ("CLK", "clk", 0), ("Q", "q", i)]));
+        insts.push(g(
+            &format!("n{i}"),
+            "NOT",
+            &[("A", "q", p1), ("Y", "nq", i)],
+        ));
+        insts.push(g(
+            &format!("a{i}"),
+            "AND2",
+            &[("A", "q", p2), ("B", "q", p3), ("Y", "t", i)],
+        ));
+        insts.push(g(
+            &format!("x{i}"),
+            "XOR2",
+            &[("A", "nq", i), ("B", "t", i), ("Y", "d", i)],
+        ));
+        insts.push(g(
+            &format!("f{i}"),
+            "DFF",
+            &[("D", "d", i), ("CLK", "clk", 0), ("Q", "q", i)],
+        ));
     }
     let top = module(
         "bench",

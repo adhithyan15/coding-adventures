@@ -225,7 +225,12 @@ these differences from the Python reference (deliberate, to keep it sound):
   cells are topologically sorted once and re-evaluated in that order after every
   input change. Async `R`/`S` are re-applied (re-settling) until a fixed point;
   a bound of `4 * flops + 16` rounds turns oscillation into `HnlError::Unstable`
-  (Python: `RuntimeError` after 1000 deltas).
+  (Python: `RuntimeError` after 1000 deltas). The rounds are also capped by a
+  work budget, `MAX_SETTLE_WORK` (50M cell evaluations per settle): a design too
+  big to afford `4 * flops + 16` rounds fails with `HnlError::LimitExceeded`
+  instead of spending quadratic time on a hostile async chain. Error text is
+  escaped (control and bidi characters become `\u{..}`) and capped at
+  `MAX_ERROR_CHARS` characters.
 - **Hierarchy:** supported via flatten (Python accepts only flat netlists).
 - **Clocking:** every flop's `CLK` must be wired directly to a top-level input
   port; derived or gated clocks are rejected (`HnlError::DerivedClock`).
