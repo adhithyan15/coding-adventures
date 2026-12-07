@@ -24,6 +24,7 @@ const OP_FUNC_INFO: u8 = 2;
 const OP_CALL_EXT: u8 = 7;
 const OP_RETURN: u8 = 19;
 const OP_IS_LT: u8 = 39;
+const OP_IS_INTEGER: u8 = 45;
 const OP_IS_EQ_EXACT: u8 = 43;
 const OP_JUMP: u8 = 61;
 const OP_MOVE: u8 = 64;
@@ -170,6 +171,53 @@ fn floor_fn(op: &str) -> BEAMModule {
             IIRInstr::new("ret", None, vec![v("q")], "i64"),
         ],
     )
+}
+
+fn truncating_mod_fn() -> BEAMModule {
+    lower(
+        "f",
+        vec![("a".into(), "i64".into()), ("b".into(), "i64".into())],
+        "i64",
+        vec![
+            IIRInstr::new("mod", Some("r".into()), vec![v("a"), v("b")], "i64"),
+            IIRInstr::new("ret", None, vec![v("r")], "i64"),
+        ],
+    )
+}
+
+#[test]
+fn truncating_mod_checks_both_runtime_kinds_and_zero_before_erlang_rem() {
+    let m = truncating_mod_fn();
+    let integer_checks: Vec<_> = m
+        .instructions
+        .iter()
+        .enumerate()
+        .filter(|(_, instruction)| instruction.opcode == OP_IS_INTEGER)
+        .map(|(index, _)| index)
+        .collect();
+    let zero_check = m
+        .instructions
+        .iter()
+        .position(|instruction| instruction.opcode == OP_IS_EQ_EXACT)
+        .expect("integer divisor is compared with zero");
+    let trap_call = m
+        .instructions
+        .iter()
+        .position(|instruction| instruction.opcode == OP_CALL_EXT)
+        .expect("zero divisor raises the registered trap");
+    let rem_bif = m
+        .instructions
+        .iter()
+        .position(|instruction| {
+            instruction.opcode == OP_GC_BIF2
+                && import(&m, instruction.operands[2].value) == "erlang:rem/2"
+        })
+        .expect("the nonzero integer path invokes rem/2");
+
+    assert_eq!(integer_checks.len(), 2, "both runtime operands are checked");
+    assert!(integer_checks.iter().all(|index| *index < zero_check));
+    assert!(zero_check < trap_call && trap_call < rem_bif);
+    assert!(m.atoms.iter().any(|atom| atom == "Trap.DivZero"));
 }
 
 #[test]
