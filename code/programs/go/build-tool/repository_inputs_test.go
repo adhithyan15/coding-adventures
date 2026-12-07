@@ -203,6 +203,7 @@ func TestGameClockInputsSelectRustConsumerAndGlobalWarrantChecker(t *testing.T) 
 		{Name: "rust/warrant-ir", Language: "rust"},
 		{Name: "typescript/game-clock", Language: "typescript"},
 		{Name: "rust/warrant-grammar", Language: "rust"},
+		{Name: "rust/board-vm-ir", Language: "rust"},
 		{Name: "rust/wasm-leb128", Language: "rust"},
 		// wasm-leb128 is a warrantAdopters row since its adopter PR (CV2 S10), so a change to its spec
 		// selects the generator too, and a consumer missing from discovery is a hard error
@@ -292,6 +293,7 @@ func TestGameInputFrameV1SelectsRustAndTypeScriptConsumers(t *testing.T) {
 		{Name: "rust/fixed-point", Language: "rust"},
 		{Name: "rust/ca-assurance-report", Language: "rust"},
 		{Name: "rust/warrant-ir", Language: "rust"},
+		{Name: "rust/board-vm-ir", Language: "rust"},
 		{Name: "python/warrant-oracle", Language: "python"},
 		{Name: "typescript/game-input-frame", Language: "typescript"},
 		{Name: "typescript/board-vm-client", Language: "typescript"},
@@ -3775,6 +3777,7 @@ func TestFixedPointInputConsumersSelectExactRustReaders(t *testing.T) {
 		{Name: "rust/ca-assurance-report", Language: "rust"},
 		{Name: "rust/warrant-ir", Language: "rust"},
 		{Name: "rust/warrant-grammar", Language: "rust"},
+		{Name: "rust/board-vm-ir", Language: "rust"},
 	}
 	for _, input := range fixedPointInputPaths {
 		selected, err := repositoryInputConsumersForChange([]string{input}, packages, "rust")
@@ -3784,6 +3787,9 @@ func TestFixedPointInputConsumersSelectExactRustReaders(t *testing.T) {
 			want["rust/game-clock"] = true
 			want["rust/ca-assurance-report"] = true
 			want["rust/warrant-ir"] = true
+			if input == "code/packages/rust/Cargo.lock" {
+				want["rust/board-vm-ir"] = true
+			}
 			if input == "code/packages/rust/.cargo/config.toml" {
 				want["rust/board-vm-client"] = true
 			}
