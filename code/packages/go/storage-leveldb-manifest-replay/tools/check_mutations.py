@@ -19,12 +19,16 @@ def mutation(name: str, old: str, new: str, test: str, marker: str) -> None:
     source = SOURCE.read_text(encoding="utf-8")
     if source.count(old) != 1:
         raise SystemExit(f"{name}: source anchor is not unique")
-    with tempfile.TemporaryDirectory(prefix="leveldb-manifest-replay-mutant-") as temporary:
+    with tempfile.TemporaryDirectory(
+        prefix="leveldb-manifest-replay-mutant-"
+    ) as temporary:
         root = Path(temporary)
         mutated = root / "manifest.go"
         overlay = root / "overlay.json"
         mutated.write_text(source.replace(old, new, 1), encoding="utf-8")
-        overlay.write_text(json.dumps({"Replace": {str(SOURCE): str(mutated)}}), encoding="utf-8")
+        overlay.write_text(
+            json.dumps({"Replace": {str(SOURCE): str(mutated)}}), encoding="utf-8"
+        )
         result = subprocess.run(
             [GO, "test", f"-overlay={overlay}", "-count=1", "-run", f"^{test}$", "."],
             cwd=PACKAGE,
@@ -41,8 +45,8 @@ def mutation(name: str, old: str, new: str, test: str, marker: str) -> None:
 
 mutation(
     "corruption-report-precedes-following-record",
-    "if state.reportSeen {",
-    "if false {",
+    "return &CorruptionError{Report: report}",
+    "return nil",
     "TestCorruptionReportPrecedesRecordAndBecomesSticky",
     "want typed corruption",
 )
