@@ -1,0 +1,148 @@
+phase 0
+entry 000003.log 3 0
+entry CURRENT 0 4
+entry LOCK 0 1
+entry LOG 0 6
+entry MANIFEST-000001 1 3
+descriptor MANIFEST-000001 record 0
+VersionEdit {
+  Comparator: leveldb.BytewiseComparator
+  LogNumber: 0
+  NextFile: 2
+  LastSeq: 0
+}
+phase 1
+entry 000004.log 4 0
+entry 000005.ldb 5 2
+entry CURRENT 0 4
+entry LOCK 0 1
+entry LOG 0 6
+entry MANIFEST-000001 1 3
+descriptor MANIFEST-000001 record 0
+VersionEdit {
+  Comparator: leveldb.BytewiseComparator
+  LogNumber: 0
+  NextFile: 2
+  LastSeq: 0
+}
+descriptor MANIFEST-000001 record 1
+VersionEdit {
+  LogNumber: 4
+  PrevLogNumber: 0
+  NextFile: 6
+  LastSeq: 1
+  AddFile: 2 5 390 'file-number-census-1' @ 1 : 1 .. 'file-number-census-1' @ 1 : 1
+}
+phase 2
+entry 000005.ldb 5 2
+entry 000006.log 6 0
+entry 000007.ldb 7 2
+entry CURRENT 0 4
+entry LOCK 0 1
+entry LOG 0 6
+entry MANIFEST-000001 1 3
+descriptor MANIFEST-000001 record 0
+VersionEdit {
+  Comparator: leveldb.BytewiseComparator
+  LogNumber: 0
+  NextFile: 2
+  LastSeq: 0
+}
+descriptor MANIFEST-000001 record 1
+VersionEdit {
+  LogNumber: 4
+  PrevLogNumber: 0
+  NextFile: 6
+  LastSeq: 1
+  AddFile: 2 5 390 'file-number-census-1' @ 1 : 1 .. 'file-number-census-1' @ 1 : 1
+}
+descriptor MANIFEST-000001 record 2
+VersionEdit {
+  LogNumber: 6
+  PrevLogNumber: 0
+  NextFile: 8
+  LastSeq: 2
+  AddFile: 2 7 646 'file-number-census-2' @ 2 : 1 .. 'file-number-census-2' @ 2 : 1
+}
+phase 3
+entry 000005.ldb 5 2
+entry 000007.ldb 7 2
+entry 000008.log 8 0
+entry 000009.ldb 9 2
+entry CURRENT 0 4
+entry LOCK 0 1
+entry LOG 0 6
+entry MANIFEST-000001 1 3
+descriptor MANIFEST-000001 record 0
+VersionEdit {
+  Comparator: leveldb.BytewiseComparator
+  LogNumber: 0
+  NextFile: 2
+  LastSeq: 0
+}
+descriptor MANIFEST-000001 record 1
+VersionEdit {
+  LogNumber: 4
+  PrevLogNumber: 0
+  NextFile: 6
+  LastSeq: 1
+  AddFile: 2 5 390 'file-number-census-1' @ 1 : 1 .. 'file-number-census-1' @ 1 : 1
+}
+descriptor MANIFEST-000001 record 2
+VersionEdit {
+  LogNumber: 6
+  PrevLogNumber: 0
+  NextFile: 8
+  LastSeq: 2
+  AddFile: 2 7 646 'file-number-census-2' @ 2 : 1 .. 'file-number-census-2' @ 2 : 1
+}
+descriptor MANIFEST-000001 record 3
+VersionEdit {
+  LogNumber: 8
+  PrevLogNumber: 0
+  NextFile: 10
+  LastSeq: 3
+  AddFile: 2 9 902 'file-number-census-3' @ 3 : 1 .. 'file-number-census-3' @ 3 : 1
+}
+phase 4
+entry 000005.ldb 5 2
+entry 000007.ldb 7 2
+entry 000008.log 8 0
+entry 000009.ldb 9 2
+entry CURRENT 0 4
+entry LOCK 0 1
+entry LOG 0 6
+entry LOG.old 0 6
+entry MANIFEST-000001 1 3
+descriptor MANIFEST-000001 record 0
+VersionEdit {
+  Comparator: leveldb.BytewiseComparator
+  LogNumber: 0
+  NextFile: 2
+  LastSeq: 0
+}
+descriptor MANIFEST-000001 record 1
+VersionEdit {
+  LogNumber: 4
+  PrevLogNumber: 0
+  NextFile: 6
+  LastSeq: 1
+  AddFile: 2 5 390 'file-number-census-1' @ 1 : 1 .. 'file-number-census-1' @ 1 : 1
+}
+descriptor MANIFEST-000001 record 2
+VersionEdit {
+  LogNumber: 6
+  PrevLogNumber: 0
+  NextFile: 8
+  LastSeq: 2
+  AddFile: 2 7 646 'file-number-census-2' @ 2 : 1 .. 'file-number-census-2' @ 2 : 1
+}
+descriptor MANIFEST-000001 record 3
+VersionEdit {
+  LogNumber: 8
+  PrevLogNumber: 0
+  NextFile: 10
+  LastSeq: 3
+  AddFile: 2 9 902 'file-number-census-3' @ 3 : 1 .. 'file-number-census-3' @ 3 : 1
+}
+Original LevelDB retained three writes across WAL turnover and reopen.
