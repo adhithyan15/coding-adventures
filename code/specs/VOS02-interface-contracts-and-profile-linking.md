@@ -1289,6 +1289,29 @@ reads files can check **now** and what the `contract.<impl>.<...>` id would add
 | capability | Read `effect_certificate.json` and the capability audit; require the empty set. Permanent until VQ5 settles how a capability strength is classified | `contract.<impl>.capability.<category>` |
 | timing | `timing: none claimed`. A profile that requires a timing tier fails closed (VOS-031) | `contract.<impl>.timing.<op>` |
 
+**VOS-D171: by-value state-role and functional-report gates are distinct.**
+`vos-link check-component` CC08 validates the native-source and Warrant spec
+pins plus registered-suite coverage; CC09 checks declared ceilings and CC11
+checks the `any` oracle rule. None validates D005b2/D167 role identities,
+complete role-observation rosters, or parent-verdict-derived initializer and
+closure statuses. Before reporting observed host closure/init credit, a
+source-pinned manifest validator MUST validate those role records and derived
+statuses. A **configuration-labelled** observation additionally requires an
+exact, same-manifest/window/source/context join from the raw contract
+configuration to its direct bound getter and literal example, with an actual
+passing observation. CC08 coverage alone cannot establish either role evidence
+or that additional join.
+
+Publishing a functional result in this section, or claiming complete X1,
+separately requires `ca-assurance-report --check` over truthful supporting
+proof/profile/effect artifacts and anchors plus the other required X1 evidence.
+A Warrant test manifest—even with valid D005b2/D167 records—does not replace the
+full report, establish complete X1, or prove compiled behavior. `vos-link
+check-evidence` does not currently exist, and five kit validators have no
+generated report command. Before D021b's single final adopter regeneration,
+resolve shared input, registration, or pin changes required by either gate.
+Mechanical migration may proceed while publication claims are withheld.
+
 ### 8.1 A new finding: contract-less dependencies withhold three kinds
 
 VER29 section 7.2.1 says a timing, resource or capability strength is **withheld**
