@@ -52,6 +52,7 @@
 //! ```
 
 pub mod eval;
+pub mod hnl;
 
 use std::collections::HashMap;
 

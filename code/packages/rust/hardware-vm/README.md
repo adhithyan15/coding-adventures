@@ -71,10 +71,45 @@ vm.release("sum"); // reverts to combinational value
 `Unary`, `Binary`, `Ternary`.  `FunCall`, `SystemCall`, and `Attr` return 0
 (v0.2.0 work item).
 
+## HNL simulator (`hardware_vm::hnl`)
+
+A cycle-accurate simulator for gate-level `gate_netlist_format::Netlist`s with
+flip-flops.  Hierarchical netlists are flattened, then validated (single driver,
+driven inputs, no combinational loops).
+
+```rust
+use hardware_vm::hnl::{HnlSimulator, HnlSimulator64};
+
+let mut sim = HnlSimulator::new(&netlist)?;   // counter with ports clk, rst, q[4]
+sim.tick("clk")?;                              // low -> high (edge) -> low
+assert_eq!(sim.read("q")?, 1);
+sim.set_input("rst", 1)?;                      // async reset: q == 0 immediately
+assert_eq!(sim.read("q")?, 0);
+
+// 64 independent simulations in one pass (bit k of every word = lane k).
+let mut wide = HnlSimulator64::new(&netlist)?;
+wide.set_input_lanes("rst", &[0b1010])?;       // reset lanes 1 and 3 only
+wide.tick("clk")?;
+let q_lane_0 = wide.read_lane("q", 0)?;
+```
+
+* Cells: all combinational builtins, `CONST_0/1`, `DFF`, `DFF_R`, `DFF_S`, `DFF_RS`.
+  `DLATCH`, `TBUF` and `INOUT` ports are rejected.
+* Flops sample on the rising edge with a two-phase update; async active-high
+  `R`/`S` with priority R > S > D; power-up value 0.
+* Every flop's `CLK` must be wired directly to a top-level input port
+  (derived/gated clocks are rejected with `HnlError::DerivedClock`).
+* Levelized evaluation: combinational cells are topologically sorted once.
+
+Benchmark (release build, 1,000 cells = 250 x DFF/XOR2/AND2/NOT, 10,000
+ticks; `cargo test --release -p hardware-vm --test test_hnl -- --ignored --nocapture`):
+scalar ~54 ms (~184k cycles/s); 64-lane ~56 ms (~11.4M lane-cycles/s).
+
 ## Tests
 
 ```
 cargo test -p hardware-vm
 ```
 
-11 integration tests + 1 doc-test.
+11 HIR integration tests + 1 doc-test, plus 20 HNL integration tests
+(`tests/test_hnl.rs`) and one ignored benchmark.

@@ -215,6 +215,35 @@ therefore executes a flat HNL `Netlist` directly, with the same
 - `tick(clk)` drives a full low-high-low clock cycle.
 - HIR `Process`/`posedge` support is **not** part of this addition.
 
+### Rust HNL simulator (`hardware_vm::hnl`)
+
+The Rust crate implements the same HNL front end as `HnlSimulator` above, with
+these differences from the Python reference (deliberate, to keep it sound):
+
+- **Kernel:** levelized, not event-driven. The input is flattened
+  (`Netlist::flatten()`) and must pass `validate()` (R8/R9/R10); combinational
+  cells are topologically sorted once and re-evaluated in that order after every
+  input change. Async `R`/`S` are re-applied (re-settling) until a fixed point;
+  a bound of `4 * flops + 16` rounds turns oscillation into `HnlError::Unstable`
+  (Python: `RuntimeError` after 1000 deltas).
+- **Hierarchy:** supported via flatten (Python accepts only flat netlists).
+- **Clocking:** every flop's `CLK` must be wired directly to a top-level input
+  port; derived or gated clocks are rejected (`HnlError::DerivedClock`).
+  Python allows arbitrary `CLK` nets. Edges originate only from `set_input` /
+  `tick`; a rising edge samples all `D` of that clock's flops, then updates all
+  `Q` together. Several clock inputs are allowed.
+- **Cells:** builtin combinational cells, `CONST_0/1`, `DFF`, `DFF_R`, `DFF_S`,
+  `DFF_RS` (R > S > D; async, level-sensitive, active-high). `DLATCH`, `TBUF`
+  and `INOUT` ports are rejected (`HnlError::Unsupported`).
+- **State:** power-up 0 for every net and flop, then one settle (so `NOT(0)`,
+  `CONST_1` and async `S` are visible immediately). No X/Z.
+- **Values:** `set_input`/`read` use `u64` (LSB = bit 0), ports wider than 64
+  bits are an error; `set_input` rejects values that do not fit.
+- **64-lane mode:** `HnlSimulator64` holds a `u64` per net bit (lane `k` = bit
+  `k`) with identical per-lane semantics; all lanes share the clock edge, while
+  `set_input_lanes` drives per-lane data, resets and sets.
+- Only `bits[0]` of a builtin-cell pin connection is used (all pins are 1 bit).
+
 ## VCD Event Emission
 
 The simulator emits events for waveform writers (see `vcd-writer.md`):
