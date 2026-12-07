@@ -84,6 +84,7 @@ func TestBoardVMProtocolCorpusSelectsDeclaredConsumers(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "rust/board-vm-protocol", Language: "rust"},
 		{Name: "rust/board-vm-client", Language: "rust"},
+		{Name: "rust/board-vm-bluetooth", Language: "rust"},
 		{Name: "rust/board-vm-ir", Language: "rust"},
 		{Name: "rust/warrant-grammar", Language: "rust"},
 		{Name: "rust/vos-pool-any", Language: "rust"},
@@ -123,11 +124,12 @@ func TestBoardVMProtocolCorpusSelectsDeclaredConsumers(t *testing.T) {
 				want = map[string]bool{"rust/board-vm-protocol": true, "rust/warrant-grammar": true}
 			}
 			if input == "code/scripts/warrant_negctl.py" {
-				// The implementation is shared by the protocol, IR, Warrant
-				// grammar, and Python oracle consumers.
+				// The implementation is shared by the protocol, IR, Bluetooth,
+				// Warrant grammar, and Python oracle consumers.
 				want = map[string]bool{
 					"rust/board-vm-protocol":     true,
 					"rust/board-vm-ir":           true,
+					"rust/board-vm-bluetooth":    true,
 					"rust/board-vm-client":       true,
 					"rust/warrant-grammar":       true,
 					"rust/vos-pool-any":          true,
@@ -341,6 +343,34 @@ func TestBoardVMResponseExchangeFixtureSelectsHighLevelClients(t *testing.T) {
 	exported = repositoryInputsByPackage()["java/board-vm-protocol"]
 	if exported == nil || !reflect.DeepEqual(exported.paths, wantJavaInputs) || len(exported.globs) != 0 || exported.unknown {
 		t.Fatalf("Java codec exported inputs = %#v; want BVM01 inputs only", exported)
+	}
+}
+
+func TestBoardVMBluetoothWriteControlsSelectDeclaredConsumer(t *testing.T) {
+	// Independent contract pin: do not derive these from the production routing
+	// slice, or removing a declared input could silently shrink this test.
+	wantBluetoothInputs := []string{
+		".cargo/config.toml",
+		"code/packages/rust/.cargo/config.toml",
+		"code/packages/rust/Cargo.lock",
+		"code/packages/rust/Cargo.toml",
+		"code/packages/rust/board-vm-bluetooth/BUILD",
+		"code/scripts/board_vm_bluetooth_write_controls.py",
+		"code/scripts/tests/test_board_vm_bluetooth_write_controls.py",
+		"code/scripts/warrant_negctl.py",
+	}
+	if got := repositoryInputsForPackage("rust/board-vm-bluetooth"); !reflect.DeepEqual(got, wantBluetoothInputs) {
+		t.Fatalf("Bluetooth controller inputs = %v; want independently pinned %v", got, wantBluetoothInputs)
+	}
+	bluetoothPackageInventory := []discovery.Package{{Name: "rust/board-vm-bluetooth", Language: "rust"}}
+	for _, consumer := range repositoryInputConsumers {
+		bluetoothPackageInventory = append(bluetoothPackageInventory, discovery.Package{Name: consumer.name, Language: consumer.language})
+	}
+	for _, input := range wantBluetoothInputs {
+		selected, err := repositoryInputConsumersForChange([]string{input}, bluetoothPackageInventory, "all")
+		if err != nil || !selected["rust/board-vm-bluetooth"] {
+			t.Errorf("independent input %s selected %v, err %v; want Bluetooth consumer", input, selected, err)
+		}
 	}
 }
 
@@ -578,6 +608,7 @@ func TestBoardVMTypeScriptInputControlsSelectOnlyTypeScriptConsumer(t *testing.T
 		{Name: "rust/board-vm-ir", Language: "rust"},
 		{Name: "rust/board-vm-client", Language: "rust"},
 		{Name: "rust/warrant-grammar", Language: "rust"},
+		{Name: "rust/board-vm-bluetooth", Language: "rust"},
 		{Name: "rust/vos-pool-any", Language: "rust"},
 		{Name: "rust/vos-pool-bitmap", Language: "rust"},
 		{Name: "rust/vos-sched-any", Language: "rust"},
@@ -614,6 +645,7 @@ func TestBoardVMTypeScriptInputControlsSelectOnlyTypeScriptConsumer(t *testing.T
 			all: map[string]bool{
 				"typescript/board-vm-client": true,
 				"rust/warrant-grammar":       true,
+				"rust/board-vm-bluetooth":    true,
 				"rust/board-vm-protocol":     true,
 				"rust/board-vm-ir":           true,
 				"rust/board-vm-client":       true,
@@ -626,6 +658,7 @@ func TestBoardVMTypeScriptInputControlsSelectOnlyTypeScriptConsumer(t *testing.T
 			},
 			rust: map[string]bool{
 				"rust/warrant-grammar":     true,
+				"rust/board-vm-bluetooth":  true,
 				"rust/board-vm-protocol":   true,
 				"rust/board-vm-ir":         true,
 				"rust/vos-pool-any":        true,
@@ -695,9 +728,82 @@ func TestBoardVMTypeScriptInputControlsSelectOnlyTypeScriptConsumer(t *testing.T
 	}
 }
 
+func TestBoardVMBluetoothUniqueScriptRegistrationOmissionIsDetected(t *testing.T) {
+	const uniqueScript = "code/scripts/board_vm_bluetooth_write_controls.py"
+	// This path is deliberately unique to the BLE controller; unlike Cargo
+	// manifests/config, another package's global route cannot mask its removal.
+	original := append([]string(nil), boardVMBluetoothWriteControlPaths...)
+	defer func() { boardVMBluetoothWriteControlPaths = original }()
+
+	root := canonicalBluetoothTempDir(t)
+	packageRoot := filepath.Join(root, "code/packages/rust/board-vm-bluetooth")
+	if err := os.MkdirAll(packageRoot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(packageRoot, "marker"), []byte("package\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, input := range boardVMBluetoothWriteControlPaths {
+		path := filepath.Join(root, filepath.FromSlash(input))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("baseline input\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pkg := discovery.Package{
+		Name: "rust/board-vm-bluetooth", Language: "rust", Path: packageRoot,
+	}
+	baselineHash, err := hashPackageWithRepositoryInputs(pkg, root, hasher.HashPackage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scriptPath := filepath.Join(root, filepath.FromSlash(uniqueScript))
+	if err := os.WriteFile(scriptPath, []byte("controller changed once\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	registeredChangeHash, err := hashPackageWithRepositoryInputs(pkg, root, hasher.HashPackage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if registeredChangeHash == baselineHash {
+		t.Fatal("production hasher omitted the unique external control script")
+	}
+
+	// Apply the narrow omission mutant to the production route data. Both the
+	// actual selector and production hash dispatcher must now miss this script.
+	boardVMBluetoothWriteControlPaths = make([]string, 0, len(original)-1)
+	for _, input := range original {
+		if input != uniqueScript {
+			boardVMBluetoothWriteControlPaths = append(boardVMBluetoothWriteControlPaths, input)
+		}
+	}
+	selected, selectErr := repositoryInputConsumersForChange([]string{uniqueScript}, []discovery.Package{pkg}, "all")
+	mutantHash, hashErr := hashPackageWithRepositoryInputs(pkg, root, hasher.HashPackage)
+	if selectErr != nil || selected[pkg.Name] {
+		// A passing test under the mutant means the selector omission escaped.
+		t.Fatalf("omission control not detected by actual selector: selected=%v err=%v", selected, selectErr)
+	}
+	if hashErr != nil {
+		t.Fatal(hashErr)
+	}
+	if err := os.WriteFile(scriptPath, []byte("controller changed twice\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	afterOmittedMutationHash, err := hashPackageWithRepositoryInputs(pkg, root, hasher.HashPackage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterOmittedMutationHash != mutantHash {
+		t.Fatalf("omission mutant did not remove script from actual hash: before=%s after=%s", mutantHash, afterOmittedMutationHash)
+	}
+}
+
 func TestBoardVMResetControlsSelectAndHashRustClient(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "rust/board-vm-client", Language: "rust"},
+		{Name: "rust/board-vm-bluetooth", Language: "rust"},
 		{Name: "rust/board-vm-protocol", Language: "rust"},
 		{Name: "rust/board-vm-ir", Language: "rust"},
 		{Name: "rust/fixed-point", Language: "rust"},
@@ -740,7 +846,8 @@ func TestBoardVMResetControlsSelectAndHashRustClient(t *testing.T) {
 		if input == boardVMTypeScriptInputSupervisorPath {
 			wantAll := map[string]bool{
 				"rust/board-vm-client": true, "rust/warrant-grammar": true,
-				"rust/board-vm-protocol": true, "rust/board-vm-ir": true,
+				"rust/board-vm-bluetooth": true,
+				"rust/board-vm-protocol":  true, "rust/board-vm-ir": true,
 				"rust/vos-pool-any": true, "rust/vos-pool-bitmap": true,
 				"rust/vos-sched-any": true, "rust/vos-sched-fp-bitmap": true,
 				"rust/vos-sched-rr": true, "python/warrant-oracle": true,
@@ -751,7 +858,8 @@ func TestBoardVMResetControlsSelectAndHashRustClient(t *testing.T) {
 			}
 			wantRust := map[string]bool{
 				"rust/board-vm-client": true, "rust/warrant-grammar": true,
-				"rust/board-vm-protocol": true, "rust/board-vm-ir": true,
+				"rust/board-vm-bluetooth": true,
+				"rust/board-vm-protocol":  true, "rust/board-vm-ir": true,
 				"rust/vos-pool-any": true, "rust/vos-pool-bitmap": true,
 				"rust/vos-sched-any": true, "rust/vos-sched-fp-bitmap": true,
 				"rust/vos-sched-rr": true,
@@ -763,6 +871,7 @@ func TestBoardVMResetControlsSelectAndHashRustClient(t *testing.T) {
 		if input == boardVMClientRustCargoConfigPath {
 			for _, name := range []string{
 				"rust/board-vm-client",
+				"rust/board-vm-bluetooth",
 				"rust/fixed-point",
 				"rust/game-clock",
 				"rust/ca-assurance-report",
@@ -774,13 +883,14 @@ func TestBoardVMResetControlsSelectAndHashRustClient(t *testing.T) {
 					t.Errorf("shared Rust Cargo config did not select %s: %v", name, all)
 				}
 			}
-			if len(all) != 7 {
-				t.Errorf("shared Rust Cargo config selected %d consumers, want seven: %v", len(all), all)
+			if len(all) != 8 {
+				t.Errorf("shared Rust Cargo config selected %d consumers, want eight: %v", len(all), all)
 			}
 		}
 		if input == boardVMClientRustCargoConfigPath {
 			wantRust := map[string]bool{
 				"rust/board-vm-client":     true,
+				"rust/board-vm-bluetooth":  true,
 				"rust/fixed-point":         true,
 				"rust/game-clock":          true,
 				"rust/ca-assurance-report": true,
@@ -1162,6 +1272,7 @@ func TestBoardVMJavaAndResetRepositoryInputRoutesCoexist(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "java/board-vm-protocol", Language: "java"},
 		{Name: "rust/board-vm-client", Language: "rust"},
+		{Name: "rust/board-vm-bluetooth", Language: "rust"},
 		{Name: "rust/fixed-point", Language: "rust"},
 		{Name: "rust/game-clock", Language: "rust"},
 		{Name: "rust/ca-assurance-report", Language: "rust"},
@@ -1174,6 +1285,7 @@ func TestBoardVMJavaAndResetRepositoryInputRoutesCoexist(t *testing.T) {
 		"all": {
 			"java/board-vm-protocol":      true,
 			"rust/board-vm-client":        true,
+			"rust/board-vm-bluetooth":     true,
 			"rust/fixed-point":            true,
 			"rust/game-clock":             true,
 			"rust/ca-assurance-report":    true,
@@ -1184,6 +1296,7 @@ func TestBoardVMJavaAndResetRepositoryInputRoutesCoexist(t *testing.T) {
 		"java": {"java/board-vm-protocol": true},
 		"rust": {
 			"rust/board-vm-client":     true,
+			"rust/board-vm-bluetooth":  true,
 			"rust/fixed-point":         true,
 			"rust/game-clock":          true,
 			"rust/ca-assurance-report": true,
