@@ -60,8 +60,13 @@ claim.
 4. **Trademark check.** A trademark search on the name "Ingot" has not been
    done. It is an **owner action** and must happen before any public page,
    `info.yaml` or tape-out metadata uses the name.
-5. **Licence.** Hardware sources are Apache-2.0 (owner decision). Tiny Tapeout
-   requires an open-source licence on submitted designs.
+5. **Licence (decision needed).** PF46 Q1's default, accepted on 2026-12-07,
+   was Apache-2.0 for Ingot-4. VER31 release floor F9, however, requires the
+   manifest licence `MIT` for a *released package*. The two do not conflict if
+   they cover different things, so the record is: **Rust crates: MIT (VER31
+   F9); hardware design and the Tiny Tapeout package licence: to be confirmed
+   by the owner (#21022).** Tiny Tapeout requires an open-source licence on
+   submitted designs either way.
 6. **Honesty rule.** Claims use the rung names of VER31 section 4 and nothing
    stronger. Today hardware tops out at `checked`, never `proved` (section 3.1).
 
@@ -402,3 +407,73 @@ Cross-cutting: LRAT certificates checked by the kernel, which is the road to
   compiler is fixed, never `intel4004-simulator` or `intel4004-gatelevel`.
 - No timing closure, power or DRC/LVS claims: those belong to the external flow.
 - No Python or other-language implementation of the kit in this phase.
+
+---
+
+## 9. Quality gates for every kit crate and chip
+
+This section is a *static definition*. It says what "good enough" means and in
+what order; it deliberately carries no status table. Status lives in GitHub
+issues (epic #20816) and in each crate's README.
+
+### 9.1 The ladder
+
+Each gate sits on top of the previous ones. A kit crate or a chip is as strong
+as the highest gate it has met *with all lower gates met*.
+
+| Gate | What it demands |
+|---|---|
+| **G1** | Unit tests with at least **95% line and branch coverage** (the bare minimum; the repository bar of 80% is a floor, not a target). |
+| **G2** | **Fuzz and hostile-input tests** on every untrusted-input surface (netlist JSON, Verilog text, certificates, receipts, hex images), using the VER05 property and VER06 fuzz engines where they exist for the language, plus **property tests** for algebraic laws (for example: flatten then simulate equals simulate hierarchically). |
+| **G3** | **Integration tests across crates**: builder to flatten to simulator; simulator versus AIG (the same netlist, evaluated both ways, agrees); compiler to bytes to netlist. |
+| **G4** | **Differential and lock-step** checking against **independent oracles**: `intel4004-simulator`, `intel4004-gatelevel`, later Verilator and Yosys. Independent means written separately, not a wrapper of the thing under test. |
+| **G5** | **Exhaustive checking** (`domain: full`) wherever the input space allows. |
+| **G6** | **SAT/DRAT-checked claims** (VER18) with **sabotage controls**: each proof must reject a deliberately broken design. Rung: `checked` (section 3.1). |
+| **G7** | **Warrant-stated contracts** and VER29 linking: the claim is written in Warrant, bound to the artefact by hash, and published so that other layers can cite it. |
+
+### 9.2 The release floors
+
+On top of the ladder, every crate that is to be *released* meets the
+VER31 section 5 floors F1-F12 (see
+[VER31](VER31-tiered-release-standard.md)): F1 tests pass, F2 coverage at the
+repository bar, F3 lint (`clippy -D warnings`), F4 a recorded security review,
+F5 fuzz and property tests on every untrusted-input surface, F6 recorded
+benchmarks, F7 README and CHANGELOG, **F8 zero third-party runtime
+dependencies**, **F9 licence (`MIT` in the manifest plus a `LICENSE` file)**,
+F10 a fresh generated assurance report, F11 version rules, F12 supply-chain
+provenance. F8 shapes the kit: a kit crate may depend on other kit crates and
+on the workspace's own libraries, not on third-party crates. F9 is why the
+licence decision in section 1 item 5 is open for the hardware.
+
+### 9.3 Two design rules
+
+**(a) Composable, independently publishable crates.** Each kit crate stands
+alone: its own README, its own CHANGELOG, its own tests, a **narrow public
+API**. Kit crates have **no cyclic dependencies** and **no chip-specific
+dependencies**: `hw-proof` never imports `ingot4-netlist`; the chip depends on
+the kit, never the reverse. A chip crate supplies data and wiring through the
+interfaces of section 4.3.
+
+**(b) Dependency injection and capabilities.** Kit libraries are **pure**.
+Each has a `required_capabilities.json` that declares **no capabilities**, and
+its code uses no filesystem, no environment variables, no wall clock and no
+ambient randomness. Seeds, clocks and I/O are **injected by the caller** (a
+function takes a seed or a reader; it never opens a file). Only thin *program*
+crates (the `gen` and `check` binaries of section 4.4, and the proofs
+programs) touch files, and they declare **narrow capabilities** through the
+capability cage (`code/specs/13-capability-security.md`,
+[D21](D21-capability-cage.md); crates `capability-cage` and
+`required-capabilities-compiler`). `required-capabilities-compiler` generates
+narrow operation boundaries from the manifest today; extending it to generate
+narrow **filesystem boundaries for our programs** (a `gen` binary may write only
+under its fixture directory) is an extension and is **pending**.
+
+### 9.4 Pending gates are recorded, never skipped
+
+A gate that is not met yet is recorded as **pending** in two places: the crate
+README's "Quality gates" section and the tracking issue. It is **never silently
+skipped** and never described as met. Throughput is preferred: land an
+increment with its pending gates documented, then update the README and the
+issue when the gate is met. A crate's README "Quality gates" section lists G1-G7
+and the floors, each as *met* (with the number or command that shows it) or
+*pending* (with the issue).
