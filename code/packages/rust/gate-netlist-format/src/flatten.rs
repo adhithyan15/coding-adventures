@@ -140,26 +140,39 @@ struct Flattener<'a> {
     bytes: u64,
 }
 
-/// Approximate heap size of a JSON value (iterative: no recursion depth risk).
-fn json_size(v: &serde_json::Value) -> u64 {
-    use serde_json::Value;
-    let mut total = 0u64;
-    let mut stack = vec![v];
-    while let Some(v) = stack.pop() {
-        total += 16;
-        match v {
-            Value::String(s) => total += s.len() as u64,
-            Value::Array(a) => stack.extend(a.iter()),
-            Value::Object(o) => {
-                for (k, x) in o {
-                    total += k.len() as u64;
-                    stack.push(x);
-                }
-            }
-            _ => {}
+// Cloned-record costs. Measured (poc6: 15 one-byte parameters on 6 600 cells x
+// 30 copies peaked at 278 MB RSS against about 100 MB charged), so these are
+// derived from what the allocator and `HashMap` really use, not from the
+// payload bytes:
+//   * a hashbrown bucket holds the `String` key (24) + `Value` (32) + a control
+//     byte, and the table sits between 7/16 and 7/8 full, so a clone costs
+//     about 56-120 B of buckets per entry once the next power of two is
+//     counted;
+//   * the key and a string value are separate heap allocations, rounded up by
+//     malloc to 16-byte granules plus an 8-byte header (about 32 B for 1 byte);
+//   * 192 B per parameter and 176 B per connection cover the bucket, the
+//     allocator header and the slack; the payload is rounded up to 16.
+/// Fixed cost of one cloned parameter.
+const PARAM_BYTES: u64 = 192;
+/// Fixed cost of one cloned connection (key, `NetSlice`, bits `Vec` header).
+const CONN_BYTES: u64 = 176;
+/// Fixed cost of one cloned instance record (struct, two map headers, names).
+const INST_BYTES: u64 = 192;
+
+/// Round a payload length up to the allocator's 16-byte granule.
+fn r16(n: usize) -> u64 {
+    (n as u64).div_ceil(16) * 16
+}
+
+/// Bytes charged for cloning one parameter. Parameters are integers or short
+/// strings (enforced by `check_limits`, which `flatten` runs first).
+fn param_size(k: &str, v: &serde_json::Value) -> u64 {
+    PARAM_BYTES
+        + r16(k.len())
+        + match v {
+            serde_json::Value::String(s) => r16(s.len()),
+            _ => 0,
         }
-    }
-    total
 }
 
 impl<'a> Flattener<'a> {
@@ -374,17 +387,19 @@ impl<'a> Flattener<'a> {
             }));
         } else {
             // ---- builtin cell: copy through the bit map ----
-            let mut copy_bytes = (prefix.len() + inst.name.len()) as u64;
+            let mut copy_bytes = INST_BYTES + r16(prefix.len() + inst.name.len());
             for (k, c) in &inst.connections {
                 // each connection is re-emitted with a (possibly long)
                 // hierarchical net name
-                copy_bytes += (k.len() + c.net.len() + prefix.len() + 8) as u64;
-                copy_bytes += 4 * c.bits.len() as u64;
+                copy_bytes += CONN_BYTES
+                    + r16(k.len())
+                    + r16(c.net.len() + prefix.len())
+                    + r16(4 * c.bits.len());
             }
             copy_bytes += inst
                 .parameters
                 .iter()
-                .map(|(k, v)| k.len() as u64 + json_size(v))
+                .map(|(k, v)| param_size(k, v))
                 .sum::<u64>();
             self.charge_bytes(copy_bytes)?;
             let mut copy = inst.clone();

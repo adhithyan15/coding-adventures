@@ -49,24 +49,55 @@ unsafe impl GlobalAlloc for Counting {
 #[global_allocator]
 static A: Counting = Counting;
 
-/// Run `f`, return (seconds, peak bytes above the level when it started).
+/// Peak resident set (VmHWM, kB) of the last `measure`; 0 where unavailable.
+static LAST_RSS_KB: AtomicUsize = AtomicUsize::new(0);
+
+/// Reset the kernel's RSS high-water mark (Linux only; ignored elsewhere).
+fn reset_hwm() {
+    let _ = std::fs::write("/proc/self/clear_refs", "5");
+}
+
+/// Current VmHWM in kB, or 0 when /proc is unavailable.
+fn read_hwm_kb() -> usize {
+    std::fs::read_to_string("/proc/self/status")
+        .ok()
+        .and_then(|s| {
+            s.lines()
+                .find(|l| l.starts_with("VmHWM:"))
+                .and_then(|l| l.split_whitespace().nth(1)?.parse().ok())
+        })
+        .unwrap_or(0)
+}
+
+/// Run `f`, return (seconds, peak counted heap bytes above the level when it
+/// started). Peak RSS is recorded too: the counting allocator cannot see
+/// malloc chunk rounding or fragmentation, RSS can.
 fn measure<T>(f: impl FnOnce() -> T) -> (f64, usize, T) {
     let base = CUR.load(Relaxed);
     PEAK.store(base, Relaxed);
+    reset_hwm();
     let t = Instant::now();
     let r = f();
     let secs = t.elapsed().as_secs_f64();
+    LAST_RSS_KB.store(read_hwm_kb(), Relaxed);
     (secs, PEAK.load(Relaxed).saturating_sub(base), r)
 }
 
 fn row(op: &str, shape: &str, secs: f64, peak: usize, note: &str) {
     let mb = peak as f64 / 1e6;
-    let bar = if secs <= 2.0 && mb <= 256.0 {
+    let kb = LAST_RSS_KB.load(Relaxed);
+    let rss_mb = kb as f64 * 1024.0 / 1e6;
+    let rss = if kb == 0 {
+        "n/a".to_string()
+    } else {
+        format!("{rss_mb:.0} MB")
+    };
+    let bar = if secs <= 2.0 && mb <= 256.0 && rss_mb <= 256.0 {
         ""
     } else {
         " **OVER**"
     };
-    println!("| {op} | {shape} | {secs:.2} s | {mb:.0} MB |{note}{bar} |");
+    println!("| {op} | {shape} | {secs:.2} s | {mb:.0} MB | {rss} |{note}{bar} |");
 }
 
 fn netlist(top: &str, mods: Vec<Module>) -> Netlist {
@@ -116,8 +147,8 @@ fn hub(n: u32) -> Module {
 }
 
 fn main() {
-    println!("| Operation | Shape | Time | Peak heap | Result |");
-    println!("|---|---|---|---|---|");
+    println!("| Operation | Shape | Time | Peak heap (counted) | Peak RSS | Result |");
+    println!("|---|---|---|---|---|---|");
 
     // ---- from_json -------------------------------------------------------
     {
@@ -475,26 +506,91 @@ fn main() {
                 &format!(" {}", if r.is_ok() { "ok" } else { "limit error" }),
             );
         }
-        // parameters: large parameter objects cloned per leaf
-        {
+        // parameters: the worst accepted shape (64 x 256-byte key and value)
+        // cloned per leaf, at the copy count the budget allows and past it
+        for copies in [1_000usize, 3_000] {
             let mut leaf = Module::new("leaf");
             let mut g = Instance::new("g", "CONST_0");
-            let blob: serde_json::Value = serde_json::Value::Array(
-                (0..2000)
-                    .map(|i| serde_json::Value::String(format!("{i:0>200}")))
-                    .collect(),
-            );
-            g.parameters.insert("p".into(), blob);
+            for k in 0..64 {
+                g.parameters
+                    .insert(format!("{k:0>256}"), serde_json::json!("v".repeat(256)));
+            }
             leaf.instances.push(g);
             let mut t = Module::new("t");
-            for k in 0..1000 {
+            for k in 0..copies {
                 t.instances.push(Instance::new(format!("u{k}"), "leaf"));
             }
             let nl = netlist("t", vec![leaf, t]);
             let (s, p, r) = measure(|| nl.flatten());
             row(
                 "flatten",
-                "400 KB of parameters per leaf x 1000 instances",
+                &format!("64 params x 256 B key+value per leaf x {copies} instances"),
+                s,
+                p,
+                &format!(" {}", if r.is_ok() { "ok" } else { "limit error" }),
+            );
+            if let Ok(flat) = r {
+                let (s, p, text) = measure(|| flat.to_json().unwrap());
+                row(
+                    "to_json",
+                    "the flattened parameter netlist",
+                    s,
+                    p,
+                    &format!(" {} B", text.len()),
+                );
+            }
+        }
+        // parameters: a document of 100 000 small parameters (the total cap)
+        {
+            let mut t = Module::new("t");
+            for k in 0..1_562 {
+                let mut g = Instance::new(format!("g{k}"), "CONST_0");
+                for q in 0..64 {
+                    g.parameters.insert(format!("p{q}"), serde_json::json!(q));
+                }
+                t.instances.push(g);
+            }
+            let nl = netlist("t", vec![t]);
+            let text = nl.to_json().unwrap();
+            let (s, p, r) = measure(|| Netlist::from_json(&text));
+            row(
+                "from_json",
+                &format!("{} B of small parameters, 100k total", text.len()),
+                s,
+                p,
+                &format!(" {}", if r.is_ok() { "ok" } else { "refused" }),
+            );
+        }
+        // round 6 (poc6): many DFF_RS cells with small parameters, copied by
+        // hierarchy; the per-clone charges must cover real allocator cost
+        for (nparams, cells, copies) in [(15usize, 6_600usize, 30usize), (29, 1, 45_000)] {
+            let mut leaf = Module::new("m");
+            leaf.ports.push(Port::new("a", Direction::Input, 1));
+            for c in 0..cells {
+                let mut g = Instance::new(format!("c{c}"), "DFF_RS");
+                for pin in ["D", "CLK", "R", "S", "Q"] {
+                    g = g.connect(pin, NetSlice::single("a", 0));
+                }
+                for k in 0..nparams {
+                    g.parameters.insert(
+                        format!("{}", (b'A' + k as u8) as char),
+                        serde_json::json!("v"),
+                    );
+                }
+                leaf.instances.push(g);
+            }
+            let mut t = Module::new("t");
+            t.ports.push(Port::new("x", Direction::Input, 1));
+            for k in 0..copies {
+                t.instances.push(
+                    Instance::new(format!("u{k}"), "m").connect("a", NetSlice::single("x", 0)),
+                );
+            }
+            let nl = netlist("t", vec![leaf, t]);
+            let (s, p, r) = measure(|| nl.flatten());
+            row(
+                "flatten",
+                &format!("{nparams} one-byte params x {cells} DFF_RS cells x {copies} copies"),
                 s,
                 p,
                 &format!(" {}", if r.is_ok() { "ok" } else { "limit error" }),

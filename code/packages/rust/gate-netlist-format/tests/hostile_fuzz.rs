@@ -87,7 +87,7 @@ const COUNTER: &str = r#"{
     "nets":[{"name":"d","width":1}],
     "instances":[
       {"name":"ff","type":"DFF","connections":{"D":{"net":"d","bits":[0]},"CLK":{"net":"clk","bits":[0]},"Q":{"net":"q","bits":[0]}}},
-      {"name":"inv","type":"NOT","connections":{"A":{"net":"q","bits":[0]},"Y":{"net":"d","bits":[0]}},"parameters":{"note":["x",1,null,{"k":true}]}}]}}}"#;
+      {"name":"inv","type":"NOT","connections":{"A":{"net":"q","bits":[0]},"Y":{"net":"d","bits":[0]}},"parameters":{"note":"x","n":1}}]}}}"#;
 
 const BUS: &str = r#"{
   "format":"HNL","version":"0.1.0","top":"top",

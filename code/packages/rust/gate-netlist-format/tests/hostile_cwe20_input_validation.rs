@@ -313,8 +313,7 @@ fn cwe20_canonical_form_to_json_is_independent_of_insertion_order() {
             for &k in &names {
                 inst.connections
                     .insert(format!("P{k}"), NetSlice::single("a", 0));
-                inst.parameters
-                    .insert(format!("k{k}"), json!({"z": k, "a": [k]}));
+                inst.parameters.insert(format!("k{k}"), json!(k));
             }
             m.instances.push(inst);
             nl.modules.insert(m.name.clone(), m);
@@ -335,8 +334,8 @@ fn cwe20_canonical_form_to_json_is_independent_of_insertion_order() {
 fn cwe20_canonical_form_round_trip_is_a_fixed_point() {
     // to_json(from_json(s)) is stable: a second pass changes nothing, and
     // two differently ordered spellings of one netlist normalise to one text.
-    let s1 = r#"{"format":"HNL","top":"t","modules":{"u":{"ports":[],"nets":[],"instances":[]},"t":{"instances":[{"name":"g","type":"BUF","connections":{"Y":{"net":"y","bits":[0]},"A":{"net":"a","bits":[0]}},"parameters":{"b":1,"a":{"y":2,"x":3}}}],"ports":[{"name":"a","dir":"input","width":1},{"name":"y","dir":"output","width":1}],"nets":[]}}}"#;
-    let s2 = r#"{"modules":{"t":{"nets":[],"ports":[{"name":"a","dir":"input","width":1},{"name":"y","dir":"output","width":1}],"instances":[{"parameters":{"a":{"x":3,"y":2},"b":1},"connections":{"A":{"net":"a","bits":[0]},"Y":{"net":"y","bits":[0]}},"type":"BUF","name":"g"}]},"u":{"nets":[],"instances":[],"ports":[]}},"top":"t","format":"HNL"}"#;
+    let s1 = r#"{"format":"HNL","top":"t","modules":{"u":{"ports":[],"nets":[],"instances":[]},"t":{"instances":[{"name":"g","type":"BUF","connections":{"Y":{"net":"y","bits":[0]},"A":{"net":"a","bits":[0]}},"parameters":{"b":1,"a":"y"}}],"ports":[{"name":"a","dir":"input","width":1},{"name":"y","dir":"output","width":1}],"nets":[]}}}"#;
+    let s2 = r#"{"modules":{"t":{"nets":[],"ports":[{"name":"a","dir":"input","width":1},{"name":"y","dir":"output","width":1}],"instances":[{"parameters":{"a":"y","b":1},"connections":{"A":{"net":"a","bits":[0]},"Y":{"net":"y","bits":[0]}},"type":"BUF","name":"g"}]},"u":{"nets":[],"instances":[],"ports":[]}},"top":"t","format":"HNL"}"#;
     let c1 = Netlist::from_json(s1).unwrap().to_json().unwrap();
     let c2 = Netlist::from_json(s2).unwrap().to_json().unwrap();
     assert_eq!(c1, c2);

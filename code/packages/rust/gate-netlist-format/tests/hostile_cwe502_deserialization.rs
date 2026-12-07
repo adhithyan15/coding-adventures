@@ -9,7 +9,7 @@ const DOC: &str = r#"{"format":"HNL","version":"0.1.0","level":"generic","top":"
   "t":{"ports":[{"name":"a","dir":"input","width":1},{"name":"y","dir":"output","width":1}],
        "nets":[],"instances":[{"name":"g","type":"BUF",
          "connections":{"A":{"net":"a","bits":[0]},"Y":{"net":"y","bits":[0]}},
-         "parameters":{"p":[1,2,{"q":null}]}}]}}}"#;
+         "parameters":{"p":1,"s":"x"}}]}}}"#;
 
 #[test]
 fn cwe502_every_truncation_of_a_valid_document_is_a_clean_error() {
@@ -35,7 +35,7 @@ fn cwe502_trailing_garbage_is_rejected() {
 
 #[test]
 fn cwe502_deep_nesting_hits_the_parser_recursion_limit_not_the_stack() {
-    // Nesting deeper than MAX_JSON_DEPTH (24) is refused by an iterative
+    // Nesting deeper than MAX_JSON_DEPTH (12) is refused by an iterative
     // pre-scan before the (recursive) parser runs, so the parser's native
     // stack use is bounded whatever stack the caller has; serde_json's own
     // 128-level limit is the second line of defence. Test depths well beyond
@@ -44,7 +44,7 @@ fn cwe502_deep_nesting_hits_the_parser_recursion_limit_not_the_stack() {
     for depth in [129usize, 1_000, 100_000, 1_000_000] {
         let open = "[".repeat(depth);
         let close = "]".repeat(depth);
-        let in_params = DOC.replace(r#""p":[1,2,{"q":null}]"#, &format!(r#""p":{open}{close}"#));
+        let in_params = DOC.replace(r#""p":1"#, &format!(r#""p":{open}{close}"#));
         let e = Netlist::from_json(&in_params).unwrap_err();
         assert!(
             matches!(e, NetlistError::LimitExceeded(_)),
@@ -75,21 +75,19 @@ fn cwe502_deep_nesting_hits_the_parser_recursion_limit_not_the_stack() {
 
 #[test]
 fn cwe502_nesting_just_inside_the_limit_is_accepted_and_bounded() {
-    // The deepest parameter value that fits under MAX_JSON_DEPTH (24; the
-    // document itself uses 6 levels before the value); the parsed value is
-    // then cloned per flattened copy, which the byte budget charges (see the
-    // CWE-400 tests), so even legal nesting cannot amplify without bound.
-    let open = "[".repeat(18);
-    let close = "]".repeat(18);
-    let text = DOC.replace(r#""p":[1,2,{"q":null}]"#, &format!(r#""p":{open}{close}"#));
-    let nl = Netlist::from_json(&text).unwrap();
-    assert!(nl.flatten().is_ok());
-    // one level more is refused
-    let open = "[".repeat(19);
-    let close = "]".repeat(19);
-    let text = DOC.replace(r#""p":[1,2,{"q":null}]"#, &format!(r#""p":{open}{close}"#));
+    // The document itself uses 1 level at the root; an unknown field's value
+    // may nest up to MAX_JSON_DEPTH (12) in total. 11 levels of value is
+    // accepted, one more is refused.
+    let text = |n: usize| {
+        let (open, close) = ("[".repeat(n), "]".repeat(n));
+        DOC.replace(
+            r#""top":"t""#,
+            &format!(r#""top":"t","junk":{open}{close}"#),
+        )
+    };
+    assert!(Netlist::from_json(&text(11)).is_ok());
     assert!(matches!(
-        Netlist::from_json(&text).unwrap_err(),
+        Netlist::from_json(&text(12)).unwrap_err(),
         NetlistError::LimitExceeded(_)
     ));
 }
@@ -126,9 +124,6 @@ fn cwe502_436_duplicate_map_keys_are_rejected_in_every_map() {
         r#"{"format":"HNL","top":"t","modules":{"t":{"instances":[{"name":"g","type":"BUF","connections":{"A":{"net":"x","bits":[0]},"A":{"net":"y","bits":[0]}}}]}}}"#.to_string(),
         // parameters, top level
         r#"{"format":"HNL","top":"t","modules":{"t":{"instances":[{"name":"g","type":"BUF","parameters":{"k":1,"k":2}}]}}}"#.to_string(),
-        // parameters, nested object and object inside an array
-        r#"{"format":"HNL","top":"t","modules":{"t":{"instances":[{"name":"g","type":"BUF","parameters":{"k":{"a":1,"a":2}}}]}}}"#.to_string(),
-        r#"{"format":"HNL","top":"t","modules":{"t":{"instances":[{"name":"g","type":"BUF","parameters":{"k":[{"a":1,"a":2}]}}]}}}"#.to_string(),
     ];
     for d in &docs {
         let e = Netlist::from_json(d).unwrap_err();
@@ -153,7 +148,7 @@ fn cwe502_436_distinct_keys_still_round_trip() {
         "t":{"ports":[{"name":"a","dir":"input","width":1},{"name":"y","dir":"output","width":1}],
              "nets":[],"instances":[{"name":"g","type":"BUF",
                "connections":{"A":{"net":"a","bits":[0]},"Y":{"net":"y","bits":[0]}},
-               "parameters":{"k":{"a":1,"b":[{"c":null,"d":2.5,"e":"s","f":true,"g":-3}]},"j":18446744073709551615}}]},
+               "parameters":{"k":"s","m":-3,"j":9223372036854775807}}]},
         "u":{"ports":[],"nets":[],"instances":[]}}}"#;
     let nl = Netlist::from_json(text).unwrap();
     assert_eq!(nl.modules.len(), 2);
@@ -162,7 +157,7 @@ fn cwe502_436_distinct_keys_still_round_trip() {
     assert_eq!(back, nl);
     assert_eq!(
         nl.modules["t"].instances[0].parameters["j"],
-        serde_json::json!(18446744073709551615u64)
+        serde_json::json!(9223372036854775807i64)
     );
 }
 
@@ -174,10 +169,10 @@ fn cwe502_json_is_data_only_no_type_names_or_callbacks() {
         "constructor":{"prototype":{}}}"##;
     let nl = Netlist::from_json(text).unwrap();
     assert!(nl.modules.is_empty());
-    // As parameter values they are inert JSON.
+    // As parameter names and string values they are inert data.
     let text = DOC.replace(
-        r#""q":null"#,
-        r#""__proto__":{"x":1},"$type":"System.Diagnostics.Process""#,
+        r#""s":"x""#,
+        r#""__proto__":"{}","$type":"System.Diagnostics.Process""#,
     );
     assert!(Netlist::from_json(&text).is_ok());
 }

@@ -220,9 +220,8 @@ fn cwe94_1321_843_parameters_are_inert_json() {
     i.parameters
         .insert("code".into(), json!("eval(process.exit(1))"));
     i.parameters
-        .insert("__proto__".into(), json!({"polluted": true}));
-    i.parameters
-        .insert("t".into(), json!({"$type": "Evil", "@class": "x"}));
+        .insert("__proto__".into(), json!("{\"polluted\": true}"));
+    i.parameters.insert("$type".into(), json!("Evil"));
     let mut m = Module::new("t");
     m.ports
         .push(Port::new("a", gate_netlist_format::Direction::Input, 1));
