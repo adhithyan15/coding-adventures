@@ -70,6 +70,13 @@ lexer.go:42: [CAP001] undeclared capability: fs:read:* (os.ReadFile call) — ad
 main.go:7: [CAP002] banned construct: import "C" (CGo)
 ```
 
+Findings within each scope are ordered by normalized source path, physical byte
+offset, source namespace, alias rank among equivalent namespace/path keys, and
+semantic fields. Relative sources precede absolute sources when normalized
+path and offset match. These internal identity fields do not change displayed
+file names or line numbers. Distinct source events on the same displayed line
+remain separate.
+
 ## Capability Detection Rules
 
 ### Import-level rules

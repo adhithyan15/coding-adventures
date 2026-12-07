@@ -49,7 +49,7 @@ policy retains a separate owner.
    selecting the host-specific recipe override
 3. **Filter by language** — optional `--language` flag
 4. **Resolve dependencies** — parse `pyproject.toml`, `.gemspec`, `go.mod`, `package.json`, `Cargo.toml`, `mix.exs`
-5. **Git-diff change detection** — `git diff --name-only` against a base ref
+5. **Git-diff change detection** — `git diff --no-renames --name-only -z` against a base ref
 6. **Hash packages** — SHA256 of source files and transitive dependency hashes
 7. **Load cache** — JSON-based build cache (fallback when git diff unavailable)
 8. **Dry-run check** — report what would build and exit
