@@ -17,13 +17,14 @@ use std::process::Command;
 use std::time::Instant;
 
 use hnl_builder::datapath::{clog2, regfile, RegFileCfg, WritePort};
-use hnl_builder::{Bus, NetlistBuilder};
+use hnl_builder::{Bus, Limits, NetlistBuilder, HARD_MAX_NETS};
 
 pub const SHAPES: &[&str] = &[
-    "wires_1m",
+    "wires_250k",
+    "wires_1m_raised",
     "cells_100k",
     "regfile_512x32",
-    "ports_244x4096",
+    "ports_61x4096",
     "modules_4096",
     "ports_99k_instance",
     "ports_150k_instance",
@@ -56,9 +57,22 @@ fn verdict<T>(r: Result<T, hnl_builder::BuildError>) -> String {
 
 fn run(shape: &str) -> String {
     match shape {
-        "wires_1m" => {
-            let mut b = NetlistBuilder::new("top");
-            let mut left = 999_000;
+        "wires_250k" | "wires_1m_raised" => {
+            // `wires_1m_raised` lifts the net-bit limit to the format ceiling.
+            let (mut left, mut b) = if shape == "wires_250k" {
+                (249_000, NetlistBuilder::new("top"))
+            } else {
+                (
+                    999_000,
+                    NetlistBuilder::with_limits(
+                        "top",
+                        Limits {
+                            max_nets: HARD_MAX_NETS,
+                            ..Limits::DEFAULT
+                        },
+                    ),
+                )
+            };
             while left > 0 {
                 let w = left.min(4096);
                 let _ = b.wires("w", w);
@@ -109,9 +123,9 @@ fn run(shape: &str) -> String {
             }
             verdict(b.finish())
         }
-        "ports_244x4096" => {
+        "ports_61x4096" => {
             let mut b = NetlistBuilder::new("top");
-            for p in 0..244 {
+            for p in 0..61 {
                 let _ = b.input(&format!("i{p}"), 4096);
             }
             verdict(b.finish())
@@ -176,7 +190,7 @@ fn run(shape: &str) -> String {
         "wide_instance_outputs" => {
             let mut b = NetlistBuilder::new("top");
             b.define_module("e", |m| {
-                for p in 0..240 {
+                for p in 0..60 {
                     m.output(&format!("o{p}"), 4096);
                 }
             });
@@ -208,9 +222,9 @@ fn run(shape: &str) -> String {
         }
         "total_bits" => {
             let mut b = NetlistBuilder::new("top");
-            for k in 0..10 {
+            for k in 0..20 {
                 b.define_module(&format!("m{k}"), |m| {
-                    for p in 0..240 {
+                    for p in 0..60 {
                         m.output(&format!("o{p}"), 4096);
                     }
                 });

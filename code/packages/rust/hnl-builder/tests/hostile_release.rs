@@ -15,10 +15,12 @@ use std::process::Command;
 const MAX_SECS: f64 = 2.0;
 /// Memory ceiling per shape, KiB (256 MiB).
 const MAX_KB: u64 = 256 * 1024;
-/// The one shape allowed to exceed [`MAX_KB`]: a million one-bit nets.  The
-/// builder itself needs ~65 MB for it; the rest is `Netlist::validate()` in
-/// the format crate, which `finish()` runs (fail closed).
-const WIRES_1M_KB: u64 = 320 * 1024;
+/// Documented figure for the *raised* shape (net-bit limit lifted to the
+/// format ceiling, a million one-bit nets): the builder needs ~65 MB, the
+/// rest is `Netlist::validate()` in the format crate, which `finish()` runs.
+const WIRES_1M_RAISED_KB: u64 = 320 * 1024;
+/// ... and its time ceiling.
+const WIRES_1M_RAISED_SECS: f64 = 2.5;
 
 fn example() -> PathBuf {
     let exe = std::env::current_exe().expect("current_exe");
@@ -58,21 +60,16 @@ fn check(name: &str, expect_ok: bool) {
         "{name}: unexpected verdict {verdict}"
     );
     assert!(secs <= MAX_SECS, "{name}: {secs}s exceeds {MAX_SECS}s");
-    let cap = if name == "wires_1m" {
-        WIRES_1M_KB
-    } else {
-        MAX_KB
-    };
-    assert!(kb <= cap, "{name}: {kb} KiB exceeds {cap} KiB");
+    assert!(kb <= MAX_KB, "{name}: {kb} KiB exceeds {MAX_KB} KiB");
 }
 
 #[test]
 fn accepted_shapes_fit_the_envelope() {
     for s in [
-        "wires_1m",
+        "wires_250k",
         "cells_100k",
         "regfile_512x32",
-        "ports_244x4096",
+        "ports_61x4096",
         "modules_4096",
         "ports_99k_instance",
         "ports_150k_instance",
@@ -94,4 +91,22 @@ fn refused_shapes_are_refused_inside_the_envelope() {
     ] {
         check(s, false);
     }
+}
+
+/// Not a default: a caller who raises `max_nets` to the format ceiling gets a
+/// million one-bit wires, and pays for it at `finish()`.  The README quotes
+/// this figure; this test pins it.
+#[test]
+fn raised_to_ceiling_wires_stay_under_the_documented_figure() {
+    let (verdict, secs, kb) = shape("wires_1m_raised");
+    assert_eq!(verdict, "ok");
+    assert!(secs <= WIRES_1M_RAISED_SECS, "{secs}s");
+    assert!(
+        kb <= WIRES_1M_RAISED_KB,
+        "{kb} KiB exceeds the documented figure"
+    );
+    assert!(
+        kb > MAX_KB,
+        "if this now fits the default envelope, drop the README caveat"
+    );
 }

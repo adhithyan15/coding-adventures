@@ -1,6 +1,7 @@
 cargo test --locked -p hnl-builder -- --nocapture
 # The hostile-input attack tests also run in the RELEASE profile, where arithmetic
 # overflow wraps instead of panicking: the caps must hold without debug checks.
+cargo build --locked -q -p hnl-builder --release --example worst_case
 cargo test --locked -q -p hnl-builder --release --test hostile_input --test hostile_resource --test hostile_arith --test hostile_fuzz --test hostile_review --test hostile_release
 cargo clippy --locked -p hnl-builder --all-targets -- -D warnings
 RUSTDOCFLAGS="-D warnings" cargo doc --locked -p hnl-builder --no-deps

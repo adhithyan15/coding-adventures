@@ -156,24 +156,25 @@ pub struct Limits {
 }
 
 impl Limits {
-    /// Defaults: the same ceilings `gate-netlist-format` enforces on the
-    /// netlist this builder produces, so anything the builder accepts by
-    /// default can also be validated and flattened by the format.  The
+    /// Defaults: width and cells equal the ceilings `gate-netlist-format`
+    /// enforces; net bits are deliberately **tighter** than the format.  The
     /// format's limits are sized at about 10x the largest planned chip
     /// (owner decision 2026-12-07):
     ///
-    /// | Builder limit | Format constant | Value |
+    /// | Builder limit | Default | Source |
     /// |---|---|---|
-    /// | `max_width` | `MAX_WIDTH` | 4,096 |
-    /// | `max_cells` | `MAX_FLAT_CELLS` | 100,000 |
-    /// | `max_nets` | `MAX_FLAT_BITS` (a net is at least one bit) | 1,000,000 |
+    /// | `max_width` | 4,096 | `MAX_WIDTH` |
+    /// | `max_cells` | 100,000 | `MAX_FLAT_CELLS` |
+    /// | `max_nets` (net bits) | 250,000 | 2.5 x `MAX_FLAT_CELLS`, about 10x the ~25k nets of the largest planned chip (Ingot-4, tiny GPU): a design at the cell cap with one output bit per cell still fits |
     ///
-    /// A caller can raise a limit up to the `HARD_MAX_*` ceilings below, but
-    /// the result may then be refused by the format's own checks.
+    /// The format allows up to `MAX_FLAT_BITS` (1,000,000) net bits per module,
+    /// and a caller can raise `max_nets` that far ([`HARD_MAX_NETS`]).  Doing
+    /// so costs up to about 300 MB (and ~1.3 s) at `finish()`, mostly the
+    /// format's `validate()`: above the 256 MB envelope the defaults keep.
     pub const DEFAULT: Limits = Limits {
         max_width: gate_netlist_format::MAX_WIDTH as usize,
         max_cells: gate_netlist_format::MAX_FLAT_CELLS as usize,
-        max_nets: gate_netlist_format::MAX_FLAT_BITS as usize,
+        max_nets: 250_000,
         max_modules: MAX_MODULES,
         max_module_depth: 32,
         max_name_len: 128,

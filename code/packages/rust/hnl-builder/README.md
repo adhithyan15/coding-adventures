@@ -106,10 +106,15 @@ Widths, depths and names are caller-supplied, so they are treated as hostile.
 * **No panics on any public path that takes a size, name or signal.**  The
   builder records the *first* `BuildError` and becomes inert (every later call
   returns a placeholder and allocates nothing); `finish()` returns it.
-* **Caps** (`Limits`, defaults equal to the `gate-netlist-format` constants
-  `MAX_WIDTH`, `MAX_FLAT_CELLS`, `MAX_FLAT_BITS`, `MAX_MODULES`): width 4 096,
-  flattened cells 100 000, **net bits** per module 1 000 000 (`max_nets` counts
-  bits, not nets), net bits over all modules 4 000 000 (`MAX_TOTAL_BITS`),
+* **Caps** (`Limits`; width, cells and modules equal the `gate-netlist-format`
+  constants `MAX_WIDTH`, `MAX_FLAT_CELLS`, `MAX_MODULES`; net bits are
+  deliberately tighter than the format): width 4 096, flattened cells
+  100 000, **net bits** per module 250 000 (`max_nets` counts bits, not nets;
+  about 10x the largest planned chip and 2.5x the cell cap, so a design at
+  the cell cap with one output bit per cell still fits; the format allows
+  1 000 000 and a caller may raise `max_nets` that far, which costs about
+  300 MB and 1.2 s at `finish()`, mostly the format's `validate()`, above the
+  256 MB the defaults stay under), net bits over all modules 4 000 000 (`MAX_TOTAL_BITS`),
   instance pin bits per module 5 000 000 (`MAX_FLAT_WORK`), modules 4 096,
   module nesting 32, name length 128 bytes; decoder select <= 16 bits,
   register-file ports <= 256.  A caller who raises a limit is clamped to the
@@ -122,7 +127,7 @@ Widths, depths and names are caller-supplied, so they are treated as hostile.
   ones `finish()` adds later: one BUF per `drive_output` bit, one BUF and one
   net bit per bit of a bus gathered from several nets, and an instance costs
   at least one cell (or the flattened size of its module, if larger), so
-  millions of empty instances, a 1 -> 999 000 output fan-out, or "two
+  millions of empty instances, a 1 -> 200 000 output fan-out, or "two
   instances of the previous module" repeated 30 times are refused at the
   limit instead of producing a netlist that `flatten()` cannot digest.
   Instance output bits are charged against the net-bit budgets before the
@@ -160,28 +165,33 @@ PASS: effect certificate for 'rust/hnl-builder' verified (label: proved, entry_p
 `cargo run --release -p hnl-builder --example worst_case -- all` runs each
 shape in its own process and prints wall time and the process high-water mark
 (`VmHWM`).  `tests/hostile_release.rs` asserts <= 2 s and <= 256 MB per shape
-(one exception noted below).  Measured on the CI-class container:
+with the **default** limits (one shape, raised limits, is separate: see
+below).  Measured on the CI-class container:
 
 | shape | verdict | seconds | peak KiB |
 |---|---|---|---|
-| 999 000 one-bit wires (net-bit cap) | accepted | 1.3 | 294 000 |
-| 99 990 chained NOT cells (cell cap) | accepted | 0.33 | 114 000 |
-| register file 512 x 32, 2 read ports | accepted | 0.39 | 117 000 |
-| 244 input ports of 4 096 bits | accepted | 0.02 | 22 000 |
-| 4 095 modules | accepted | 0.03 | 14 000 |
-| instance with 99 000 / 150 000 ports | accepted | 0.36 / 0.69 | 65 000 / 111 000 |
-| 5 000 inputs with 100-byte names | accepted | 0.006 | 6 000 |
-| 1 -> 200 000 output fan-out | refused (cells) | 0.10 | 27 000 |
-| 2 000 000 empty instances | refused (cells) | 0.05 | 22 000 |
-| 300 instances fed by 4 096 one-bit nets | refused (cells) | 0.003 | 5 000 |
-| 100 000 instances with 983 040-bit outputs | refused (net bits) | 0.01 | 26 000 |
+| 249 000 one-bit wires (net-bit cap) | accepted | 0.21 | 76 000 |
+| 99 990 chained NOT cells (cell cap) | accepted | 0.38 | 114 000 |
+| register file 512 x 32, 2 read ports | accepted | 0.38 | 117 000 |
+| 61 input ports of 4 096 bits | accepted | 0.004 | 7 000 |
+| 4 095 modules | accepted | 0.03 | 13 000 |
+| instance with 99 000 / 150 000 ports | accepted | 0.29 / 0.63 | 65 000 / 111 000 |
+| 5 000 inputs with 100-byte names | accepted | 0.009 | 6 000 |
+| 1 -> 200 000 output fan-out | refused (cells) | 0.09 | 27 000 |
+| 2 000 000 empty instances | refused (cells) | 0.07 | 22 000 |
+| 300 instances fed by 4 096 one-bit nets | refused (cells) | 0.002 | 5 000 |
+| 100 000 instances with 245 760-bit outputs | refused (net bits) | 0.006 | 8 000 |
 | 30 levels of two-instance doubling | refused (cells) | 0.000 | 3 000 |
-| 10 modules of 983 040 bits | refused (total bits) | 0.002 | 3 000 |
+| 20 modules of 245 760 bits | refused (total bits) | 0.002 | 3 000 |
 
-The million-one-bit-wire shape is the only one above 256 MB: the builder
-itself needs about 65 MB for it, and the remaining ~230 MB is
-`Netlist::validate()` in `gate-netlist-format`, which `finish()` runs so that
-an `Ok` netlist is always valid.
+**Raised limits.**  With `max_nets` raised to the format ceiling
+(`HARD_MAX_NETS`, 1 000 000), 999 000 one-bit wires are accepted in 1.2 s with
+a peak of 294 000 KiB (about 290 MB): the builder itself needs about 65 MB and
+the remaining ~230 MB is `Netlist::validate()` in `gate-netlist-format`, which
+`finish()` runs so that an `Ok` netlist is always valid.  That is above the
+256 MB envelope, so it is a caller's opt-in, not a default;
+`hostile_release::raised_to_ceiling_wires_stay_under_the_documented_figure`
+pins it (<= 320 MB, <= 2.5 s).
 
 ### Weakness matrix (weakness registry v2)
 
@@ -239,7 +249,7 @@ assert); `konst_bus` bits above 63 are zero.
 | Tests: every block at >= 2 widths/depths vs integer reference models (exhaustive <= 16 input bits, else 10 000+ seeded random vectors; sequential: 10 000 cycles x 64 lanes compared every cycle) | pass |
 | Hierarchical vs flattened vs inline simulate identically (incl. random shapes) | pass (`test_props`, `test_arith`, `test_seq`) |
 | Property tests: random widths/depths/shapes validate, match documented cell counts, hierarchical == flat | pass (`test_props`; deterministic seeded generators: no property engine applies to a dependency-free Rust crate) |
-| Hostile-input attack tests, one group per class, debug and release; full-size shapes (release only) within 2 s and 256 MB each (one shape, a million one-bit nets, within 320 MB: ~230 MB of it is the format's `validate()`) | pass (`hostile_*`, `examples/worst_case.rs`) |
+| Hostile-input attack tests, one group per class, debug and release; full-size shapes (release only) within 2 s and 256 MB each (with the default limits; the raised-to-ceiling 1M-wire shape is pinned separately at <= 320 MB) | pass (`hostile_*`, `examples/worst_case.rs`) |
 | Integration: builder -> `flatten()` -> `validate()` -> JSON round trip -> `hardware_vm::hnl` simulation | pass (`test_integration`) |
 | Line coverage >= 95% (tarpaulin LLVM, as in BUILD; also measured by the instrumented run below) | pass |
 | Branch coverage >= 95% (rustc LLVM instrumentation) | pass: **96.3%** (341/354 branches), line **98.8%** (1615/1635), over `src/` excluding the generated `capabilities.rs`; command below |

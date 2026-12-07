@@ -174,8 +174,9 @@ fn high2_instance_output_bits_are_charged() {
         }
         made += 1;
     }
-    // 1 000 000 bits / 4096 = 244 instances fit.
-    assert_eq!(made, MAX_FLAT_BITS as usize / 4096);
+    // The default budget is 250 000 bits: 250 000 / 4096 = 61 instances fit.
+    assert_eq!(made, Limits::DEFAULT.max_nets / 4096);
+    assert_eq!(made, 61);
     assert!(matches!(b.finish(), Err(BuildError::TooManyNets { .. })));
 }
 
@@ -203,9 +204,9 @@ fn high3_total_bits_are_capped_across_modules() {
     // p6_nets: each child alone is under its per-module cap.
     let mut b = NetlistBuilder::new("top");
     let mut defined = 0usize;
-    for k in 0..10 {
+    for k in 0..20 {
         b.define_module(&format!("m{k}"), |m| {
-            for p in 0..240 {
+            for p in 0..60 {
                 m.output(&format!("o{p}"), 4096);
             }
         });
@@ -215,8 +216,8 @@ fn high3_total_bits_are_capped_across_modules() {
         defined += 1;
     }
     assert_eq!(
-        defined, 4,
-        "4 x 983 040 bits fit in 4 000 000; the 5th does not"
+        defined, 16,
+        "16 x 245 760 bits fit in 4 000 000; the 17th does not"
     );
     assert!(matches!(
         b.finish(),

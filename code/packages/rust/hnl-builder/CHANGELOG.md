@@ -29,6 +29,12 @@ proof-of-concept is now a regression test in `tests/hostile_review.rs`
   enclosing module under definition; an insert never overwrites.
 - MEDIUM-7: module and top names equal to built-in cell types are refused
   (`ReservedName`).
+- `Limits::DEFAULT.max_nets` is 250 000 net bits (2.5 x `MAX_FLAT_CELLS`,
+  about 10x the largest planned chip), tighter than the format's
+  `MAX_FLAT_BITS`; `HARD_MAX_NETS` stays at the format's 1 000 000.  Raising
+  `max_nets` to the ceiling costs about 300 MB at `finish()` (mostly the
+  format's `validate()`); the default shapes all stay within 2 s and 256 MB.
+  The raised shape is pinned by its own release test.
 - L1: composed names obey `max_name_len`.  L2: `max_name_len`,
   `max_modules`, `max_module_depth`, and now also `max_width`, `max_cells` and
   `max_nets` are clamped to the format constants (the `HARD_MAX_*` values are
@@ -98,8 +104,7 @@ Source-compatibility notes for dependents (`ingot4-netlist`):
 - Line coverage (tarpaulin 0.37 LLVM engine, `hnl-builder/src/*`): >= 95%,
   gated in BUILD.
 - Instrumented run after review round 2 (`-C instrument-coverage -Z coverage-options=branch`,
-  command in README): branch coverage 96.3% (341/354), line 98.8%
-  (1615/1635).  Added `tests/test_branches.rs`, `tests/test_names.rs`.
+  command in README): branch coverage 96.3% (341/354), line 98.8% (1615/1635).  Added `tests/test_branches.rs`, `tests/test_names.rs`.
 
 ### Findings about dependencies (not fixed here)
 
