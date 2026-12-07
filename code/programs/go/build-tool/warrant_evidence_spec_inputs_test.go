@@ -200,18 +200,22 @@ func TestRustEvidenceBindingsSelectTheBuildTool(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "go/programs/build-tool", Language: "go"},
 		{Name: "python/foo", Language: "python"},
+		{Name: "rust/warrant-grammar", Language: "rust"},
 	}
 	const want = "go/programs/build-tool"
 	for _, changed := range []string{"code/packages/rust/foo/evidence.bindings", "code/packages/rust/vos-x/evidence.bindings"} {
-		for _, lang := range []string{"all", "go"} {
-			if got, err := repositoryInputConsumersForChange([]string{changed}, packages, lang); err != nil || !got[want] {
-				t.Errorf("%s (%s) selected %v, err %v; want %s", changed, lang, got, err, want)
-			}
+		all, err := repositoryInputConsumersForChange([]string{changed}, packages, "all")
+		if err != nil || !reflect.DeepEqual(all, map[string]bool{want: true, "rust/warrant-grammar": true}) {
+			t.Errorf("%s (all) selected %v, err %v; want build-tool and Warrant grammar", changed, all, err)
 		}
-		for _, lang := range []string{"rust", "python"} {
-			if got, err := repositoryInputConsumersForChange([]string{changed}, packages, lang); err != nil || got[want] {
-				t.Errorf("%s (%s) selected %v, err %v; want no build-tool", changed, lang, got, err)
-			}
+		if got, err := repositoryInputConsumersForChange([]string{changed}, packages, "go"); err != nil || !got[want] {
+			t.Errorf("%s (go) selected %v, err %v; want %s", changed, got, err, want)
+		}
+		if got, err := repositoryInputConsumersForChange([]string{changed}, packages, "rust"); err != nil || !reflect.DeepEqual(got, map[string]bool{"rust/warrant-grammar": true}) {
+			t.Errorf("%s (rust) selected %v, err %v; want Warrant grammar", changed, got, err)
+		}
+		if got, err := repositoryInputConsumersForChange([]string{changed}, packages, "python"); err != nil || len(got) != 0 {
+			t.Errorf("%s (python) selected %v, err %v; want none", changed, got, err)
 		}
 		if !globmatch.MatchPath(rustEvidenceBindingsGlob, changed) {
 			t.Errorf("glob does not match %s", changed)
