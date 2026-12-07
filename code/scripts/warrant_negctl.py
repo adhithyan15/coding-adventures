@@ -163,7 +163,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 # A plan is the whole line "1..N".  The TF01 runner always starts at 1.
@@ -564,14 +564,19 @@ def _restore_term_handler(previous) -> None:
 
 
 def run_command(
-    argv: Sequence[str], timeout: float | None = None
+    argv: Sequence[str],
+    timeout: float | None = None,
+    *,
+    cwd: str | os.PathLike[str] | None = None,
+    env: Mapping[str, str] | None = None,
 ) -> tuple[int, str, str, str | None, bool]:
     """Run ``argv`` with no shell and capture output without waiting for pipe EOF.
 
     Return (returncode, stdout, stderr, launch_error, timed_out). The timeout
     measures the direct command's lifetime. Temporary-file capture prevents a
     descendant's inherited Windows output handle from keeping a pipe open after
-    that process exits.
+    that process exits. `cwd` and a complete child `env` mapping are optional;
+    omitting them preserves the original inherited process context.
     """
     with tempfile.TemporaryFile(mode="w+b") as stdout_file, tempfile.TemporaryFile(
         mode="w+b"
@@ -582,7 +587,8 @@ def run_command(
                 stdin=subprocess.DEVNULL,
                 stdout=stdout_file,
                 stderr=stderr_file,
-                env=os.environ.copy(),
+                cwd=cwd,
+                env=os.environ.copy() if env is None else dict(env),
                 start_new_session=(os.name != "nt"),
             )
         except (OSError, ValueError) as error:  # not found, not executable, NUL in argv ...

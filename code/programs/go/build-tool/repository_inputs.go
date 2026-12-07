@@ -574,6 +574,40 @@ var (
 		"code/specs/fixtures/ct-compare-warrant-v1/corpus.json",
 		"code/specs/fixtures/ct-compare-warrant-v1/consumers.json",
 		"code/specs/fixtures/ct-compare-warrant-v1/consumers.schema.json",
+		// BVMS-43: v0_compat reads each table fixture and its generated package
+		// copy while checking the table-aware evidence harness.
+		"code/specs/fixtures/board-vm-crc16-v1/crc16-singletons.tfv",
+		"code/packages/rust/board-vm-protocol/tests/generated/tables/crc16_singletons.tfv",
+		// The combined BVMS-43 integration sweep also reads the IR adopter's
+		// tables and checks the copies embedded in its package.
+		"code/specs/fixtures/board-vm-ir-v1/call-u8.tfv",
+		"code/specs/fixtures/board-vm-ir-v1/call-u16.tfv",
+		"code/packages/rust/board-vm-ir/tests/generated/tables/call_u8.tfv",
+		"code/packages/rust/board-vm-ir/tests/generated/tables/call_u16.tfv",
+		"code/specs/board-vm-ir.warrant",
+		"code/packages/rust/board-vm-ir/evidence.bindings",
+	}
+	// BVMS-43 direct file inputs for the shared warrant-grammar compatibility
+	// sweep. Keep this list exact; adopter-specific routes may select their own
+	// consumers independently.
+	warrantGrammarBoardVMTablePaths = []string{
+		"code/specs/fixtures/board-vm-crc16-v1/crc16-singletons.tfv",
+		"code/packages/rust/board-vm-protocol/tests/generated/tables/crc16_singletons.tfv",
+		"code/specs/fixtures/board-vm-ir-v1/call-u8.tfv",
+		"code/specs/fixtures/board-vm-ir-v1/call-u16.tfv",
+		"code/packages/rust/board-vm-ir/tests/generated/tables/call_u8.tfv",
+		"code/packages/rust/board-vm-ir/tests/generated/tables/call_u16.tfv",
+	}
+	warrantGrammarBoardVMAdopterPaths = []string{
+		"code/specs/board-vm-ir.warrant",
+		"code/packages/rust/board-vm-ir/evidence.bindings",
+	}
+	warrantGrammarBoardVMCompatPaths = append(append([]string{}, warrantGrammarBoardVMAdopterPaths...), warrantGrammarBoardVMTablePaths...)
+	warrantGrammarTreePaths          = []string{
+		"code/grammars/warrant",
+		"code/specs/fixtures/warrant-syntax-v1",
+		"code/specs/fixtures/warrant-profile-algorithm-v1",
+		"code/specs/fixtures/warrant-vectors-synthetic-v1",
 	}
 	// warrantConformanceFixture is the shared runner conformance fixture
 	// (VER04i 9.1, WD-100). Every lane's runner package runs all of its cases
@@ -623,13 +657,14 @@ var (
 	warrantGoRunnerPackage   = "code/packages/go/warrant-corpus"
 	warrantGoLaneCorpusPaths = append(append([]string{}, warrantGoLaneInputs...), warrantConformanceFixture)
 	warrantGoLanePilotPaths  = append(append([]string{}, warrantGoLaneInputs...), warrantGoRunnerPackage)
-	// The CRC checker copies this canonical workspace config into its temp
-	// mirror because Cargo discovers config from the child process cwd.
+	// warrantOracleCargoConfig is the Cargo configuration explicitly passed by
+	// the CRC model checker when it regenerates from a temporary mirror.
 	warrantOracleCargoConfig = "code/packages/rust/.cargo/config.toml"
-	// warrantOraclePaths are the repository files consumed by the independent
-	// Warrant oracle (python/warrant-oracle, VER04r section 10): adopter specs,
-	// the v1 corpus it gates, and the CRC checker's copied Rust Cargo config.
-	// A change to any of these files must re-run the oracle (VER04r 10.4).
+	// warrantOraclePaths are the files the independent Warrant oracle
+	// (python/warrant-oracle, VER04r section 10) reads: every adopter
+	// specification it parses and the one v1 corpus it gates against. The
+	// oracle re-derives everything from the source, so a change to any of
+	// these files must re-run it (that is the gate of VER04r 10.4).
 	warrantOraclePaths = append([]string{
 		"code/specs/ct-compare.warrant",
 		"code/specs/daw-timeline.warrant",
@@ -870,6 +905,103 @@ var historicalWebGoInputPaths = []string{
 
 var openFileDescriptionPythonPaths = []string{openFileDescriptionFixturePath, openFileDescriptionPythonReplayPath}
 
+// boardVMProtocolEvidencePaths are the exact BVM09 and BVM11 inputs consumed
+// by the Rust protocol package's corpus and CRC evidence checks. The CRC v1
+// fixture directory is a recursive tree because the Warrant generator resolves
+// every declared table below code/specs/fixtures.
+const boardVMCRC16FixtureTree = "code/specs/fixtures/board-vm-crc16-v1"
+
+var boardVMProtocolEvidenceTreePaths = []string{boardVMCRC16FixtureTree}
+
+// boardVMIREvidencePaths are the exact BVM11d Warrant adopter inputs.
+var boardVMIREvidencePaths = []string{
+	"code/packages/rust/Cargo.lock",
+	"code/specs/board-vm-ir.warrant",
+	"code/packages/rust/board-vm-ir/evidence.bindings",
+	"code/specs/fixtures/board-vm-ir-v1/call-u8.tfv",
+	"code/specs/fixtures/board-vm-ir-v1/call-u16.tfv",
+	"code/specs/fixtures/board-vm-ir-v1/generate.py",
+	"code/specs/fixtures/board-vm-ir-v1/test_generate.py",
+	"code/specs/fixtures/board-vm-ir-v1/README.md",
+	"code/packages/rust/board-vm-ir/tests/generated/warrant_evidence.rs",
+	"code/packages/rust/board-vm-ir/tests/generated/tables/call_u8.tfv",
+	"code/packages/rust/board-vm-ir/tests/generated/tables/call_u16.tfv",
+	"code/packages/rust/board-vm-ir/tests/warrant_evidence.rs",
+	"code/packages/rust/board-vm-ir/evidence/test-manifest.json",
+	"code/packages/rust/board-vm-ir/Cargo.toml",
+	"code/packages/rust/board-vm-ir/BUILD",
+	"code/packages/rust/board-vm-ir/BUILD_windows",
+	"code/scripts/run_board_vm_ir_evidence.py",
+	"code/scripts/test_run_board_vm_ir_evidence.py",
+	"code/scripts/run_board_vm_crc_evidence.py",
+	"code/scripts/check_board_vm_ir_mutant.py",
+	"code/scripts/test_board_vm_ir_mutant.py",
+	"code/scripts/check_board_vm_crc_mutant.py",
+	"code/scripts/warrant_negctl.py",
+	"code/scripts/tests/test_warrant_negctl.py",
+	"code/packages/rust/warrant-grammar/Cargo.toml",
+	"code/packages/rust/warrant-grammar/src",
+	"code/packages/rust/ct-compare/Cargo.toml",
+	"code/packages/rust/ct-compare/src",
+	"code/packages/rust/sha256/Cargo.toml",
+	"code/packages/rust/sha256/src",
+	"code/packages/rust/test-bootstrap/Cargo.toml",
+	"code/packages/rust/test-bootstrap/src",
+	"code/packages/rust/zeroize/Cargo.toml",
+	"code/packages/rust/zeroize/src",
+	"code/packages/rust/directed-graph/Cargo.toml",
+	"code/packages/rust/directed-graph/src",
+	"code/packages/rust/grammar-tools/Cargo.toml",
+	"code/packages/rust/grammar-tools/src",
+	"code/packages/rust/graph/Cargo.toml",
+	"code/packages/rust/graph/src",
+	"code/packages/rust/lexer/Cargo.toml",
+	"code/packages/rust/lexer/src",
+	"code/packages/rust/parser/Cargo.toml",
+	"code/packages/rust/parser/src",
+	"code/packages/rust/state-machine/Cargo.toml",
+	"code/packages/rust/state-machine/src",
+	"code/grammars/warrant",
+}
+
+var boardVMIREvidenceTreePaths = append(append([]string{}, boardVMIRGeneratorTreePaths...), "code/grammars/warrant")
+
+var boardVMIRGeneratorTreePaths = []string{
+	"code/packages/rust/warrant-grammar/src",
+	"code/packages/rust/ct-compare/src",
+	"code/packages/rust/sha256/src",
+	"code/packages/rust/test-bootstrap/src",
+	"code/packages/rust/zeroize/src",
+	"code/packages/rust/directed-graph/src",
+	"code/packages/rust/grammar-tools/src",
+	"code/packages/rust/graph/src",
+	"code/packages/rust/lexer/src",
+	"code/packages/rust/parser/src",
+	"code/packages/rust/state-machine/src",
+}
+
+// boardVMProtocolEvidencePaths are the exact BVM09 and BVM11 files consumed
+// by the Rust protocol package's corpus and CRC evidence checks.
+var boardVMProtocolEvidencePaths = []string{
+	"code/fixtures/board-vm/protocol/v1/frames.tsv",
+	"code/fixtures/board-vm/protocol/v1/reference.py",
+	"code/specs/board-vm-protocol.warrant",
+	"code/packages/rust/board-vm-protocol/evidence.bindings",
+	boardVMCRC16FixtureTree,
+	"code/packages/rust/board-vm-protocol/tests/generated/warrant_evidence.rs",
+	"code/packages/rust/board-vm-protocol/tests/generated/tables/crc16_singletons.tfv",
+	"code/packages/rust/board-vm-protocol/tests/warrant_evidence.rs",
+	"code/packages/rust/board-vm-protocol/evidence/test-manifest.json",
+	"code/packages/rust/board-vm-protocol/BUILD",
+	"code/packages/rust/board-vm-protocol/BUILD_windows",
+	"code/scripts/run_board_vm_crc_evidence.py",
+	"code/scripts/test_run_board_vm_crc_evidence.py",
+	"code/scripts/warrant_negctl.py",
+	"code/scripts/tests/test_warrant_negctl.py",
+	"code/scripts/check_board_vm_crc_mutant.py",
+	"code/scripts/test_board_vm_crc_mutant.py",
+}
+
 const (
 	tlsP256FieldSquareInverseCasesPath  = "code/specs/data/tls-p256-field-square-inverse/cases.json"
 	tlsP256FieldSquareInverseOraclePath = "code/specs/data/tls-p256-field-square-inverse/oracle.py"
@@ -891,13 +1023,22 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		matches:  isMicrobenchmarkExperimentPlan,
 		paths:    microbenchmarkExperimentPlanPaths,
 	},
-	// BVM09: the protocol integration test reads the canonical vectors, and the
-	// package BUILD checks the independent standard-library reference oracle.
+	// BVM11d binds the IR evidence and the locked Warrant generator dependency tree.
+	{
+		name: "rust/board-vm-ir", language: "rust",
+		inputs:    "the BVM11d evidence and the locked Warrant generator plus its local Cargo source dependency tree",
+		matches:   isBoardVMIREvidenceInput,
+		paths:     boardVMIREvidencePaths,
+		treePaths: boardVMIREvidenceTreePaths,
+	},
+	// BVM09/BVM11: the protocol corpus and CRC evidence checks consume these
+	// exact Warrant, fixture, generated evidence, and helper files.
 	{
 		name: "rust/board-vm-protocol", language: "rust",
-		inputs:  "the language-neutral BVM01 v1 vectors and independent Python reference",
-		matches: isBoardVMProtocolCorpusInput,
-		paths:   []string{boardVMProtocolVectorsPath, boardVMProtocolReferencePath},
+		inputs:    "the BVM01 protocol vectors/reference and BVM11 Warrant, CRC, fresh-output and mutation evidence inputs",
+		matches:   isBoardVMProtocolCorpusInput,
+		paths:     boardVMProtocolEvidencePaths,
+		treePaths: boardVMProtocolEvidenceTreePaths,
 	},
 	{
 		name:     "java/board-vm-protocol",
@@ -909,7 +1050,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name: "typescript/board-vm-client", language: "typescript",
 		inputs:  "the language-neutral BVM01 v1 vectors and independent Python reference",
-		matches: isBoardVMProtocolCorpusInput,
+		matches: isBoardVMProtocolVectorsInput,
 		paths:   []string{boardVMProtocolVectorsPath, boardVMProtocolReferencePath},
 	},
 	{
@@ -2887,12 +3028,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		paths:    testBootstrapPaths,
 	},
 	{
-		name:     "rust/warrant-grammar",
-		language: "rust",
-		inputs:   "canonical Warrant grammars, syntax corpus, vector fixtures, transport gate and the shared negative-control checker",
-		matches:  isWarrantGrammarInput,
-		paths:    warrantGrammarPaths,
-		globs:    []string{warrantDocumentGlob},
+		name:      "rust/warrant-grammar",
+		language:  "rust",
+		inputs:    "canonical Warrant grammars, syntax corpus, vector fixtures, transport gate and the shared negative-control checker",
+		matches:   isWarrantGrammarInput,
+		paths:     warrantGrammarPaths,
+		treePaths: warrantGrammarTreePaths,
+		globs:     []string{warrantDocumentGlob},
 	},
 	{
 		name:      "rust/ca-assurance-report",
@@ -3231,7 +3373,33 @@ func isRustRiscvD05Input(changed string) bool {
 	return changed == goRiscvD05FixtureInputPath
 }
 
+func isBoardVMIREvidenceInput(changed string) bool {
+	for _, path := range boardVMIREvidencePaths {
+		if changed == path {
+			return true
+		}
+	}
+	for _, tree := range boardVMIREvidenceTreePaths {
+		if strings.HasPrefix(changed, tree+"/") {
+			return true
+		}
+	}
+	return false
+}
+
 func isBoardVMProtocolCorpusInput(changed string) bool {
+	if path.Clean(changed) != changed || strings.Contains(changed, `\`) {
+		return false
+	}
+	for _, path := range boardVMProtocolEvidencePaths {
+		if changed == path || slices.Contains(boardVMProtocolEvidenceTreePaths, path) && strings.HasPrefix(changed, path+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func isBoardVMProtocolVectorsInput(changed string) bool {
 	return changed == boardVMProtocolVectorsPath || changed == boardVMProtocolReferencePath
 }
 
@@ -3250,6 +3418,18 @@ func isJavaBoardVMProtocolInput(changed string) bool {
 
 func isBoardVMTypeScriptInputControl(changed string) bool {
 	return changed == boardVMTypeScriptBaseConfigPath || changed == boardVMTypeScriptInputControlsPath || changed == boardVMTypeScriptInputSupervisorPath
+}
+
+// repositoryFileInputsExcludingTrees partitions one registered path list into
+// file inputs and typed recursive trees without inferring kinds from disk.
+func repositoryFileInputsExcludingTrees(paths, trees []string) []string {
+	files := make([]string, 0, len(paths))
+	for _, path := range paths {
+		if !slices.Contains(trees, path) {
+			files = append(files, path)
+		}
+	}
+	return files
 }
 
 func isBoardVMClientResetControlInput(changed string) bool {
@@ -3324,8 +3504,8 @@ func isGoRV32IBranchDepthInput(changed string) bool {
 // package tests read and that must participate in the fallback cache key.
 func repositoryInputsForPackage(packageName string) []string {
 	if packageName == "python/warrant-oracle" {
-		// This config is copied into the detached CRC corpus mirror before Cargo
-		// runs, so changes must invalidate the oracle package's fallback hash.
+		// Its bounded CRC checker runs Cargo from a temporary mirror, so it must
+		// pass this repository linker configuration explicitly with --config.
 		return []string{warrantOracleCargoConfig}
 	}
 	if packageName == "java/board-vm-protocol" {
@@ -3444,8 +3624,12 @@ func repositoryInputsForPackage(packageName string) []string {
 		return inputs
 	}
 	switch packageName {
+	case "rust/warrant-grammar":
+		return append([]string(nil), warrantGrammarBoardVMCompatPaths...)
+	case "rust/board-vm-ir":
+		return append([]string(nil), boardVMIREvidencePaths...)
 	case "rust/board-vm-protocol":
-		return []string{boardVMProtocolVectorsPath, boardVMProtocolReferencePath}
+		return append([]string(nil), boardVMProtocolEvidencePaths...)
 	case "typescript/board-vm-client":
 		return []string{
 			boardVMProtocolVectorsPath,
@@ -3565,6 +3749,12 @@ func repositoryInputsForPackage(packageName string) []string {
 // trees. The WAT guest's fixture-side build helper compiles these local Rust
 // sources, so edits/additions/deletions must invalidate its package cache.
 func repositoryInputTreesForPackage(packageName string) []string {
+	if packageName == "rust/warrant-grammar" {
+		return append([]string(nil), warrantGrammarTreePaths...)
+	}
+	if packageName == "rust/board-vm-protocol" {
+		return append([]string(nil), boardVMProtocolEvidenceTreePaths...)
+	}
 	if packageName == "wasm/unix-history-simulator" {
 		return append([]string{}, historicalUnixWasmCompilerTrees...)
 	}
@@ -3847,6 +4037,7 @@ func isWarrantDocument(changed string) bool {
 // Validator-test edits select the consumer too: its BUILD runs those tests.
 func isWarrantGrammarInput(changed string) bool {
 	return isWarrantDocument(changed) ||
+		slices.Contains(warrantGrammarBoardVMCompatPaths, changed) ||
 		strings.HasPrefix(changed, "code/grammars/warrant/") ||
 		strings.HasPrefix(changed, "code/specs/fixtures/warrant-syntax-v1/") ||
 		// ADL-001a: the profile-header and `realizes` diagnostics corpus that
@@ -3867,6 +4058,8 @@ func isWarrantGrammarInput(changed string) bool {
 		changed == "code/specs/fixtures/ct-compare-warrant-v1/corpus.json" ||
 		changed == "code/specs/fixtures/ct-compare-warrant-v1/consumers.json" ||
 		changed == "code/specs/fixtures/ct-compare-warrant-v1/consumers.schema.json" ||
+		changed == "code/specs/fixtures/board-vm-crc16-v1/crc16-singletons.tfv" ||
+		changed == "code/packages/rust/board-vm-protocol/tests/generated/tables/crc16_singletons.tfv" ||
 		changed == "code/specs/VER04-warrant-language.md" ||
 		changed == "code/specs/VER04a-warrant-source-admission.md" ||
 		changed == "code/specs/VER04p-warrant-floats.md" ||

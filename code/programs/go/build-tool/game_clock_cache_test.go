@@ -56,6 +56,7 @@ func writeGameClockCacheFixture(t *testing.T) (string, discovery.Package, *direc
 		t.Fatal(err)
 	}
 	ensureFixedPointReaderPackages(t, root)
+	ensureBoardVMIRDependencyPackage(t, root)
 	for _, entry := range []struct{ path, contents string }{
 		{"Cargo.toml", "[package]\nname = \"game-clock\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"},
 		{"BUILD", "echo game-clock-cache-probe\n"},
