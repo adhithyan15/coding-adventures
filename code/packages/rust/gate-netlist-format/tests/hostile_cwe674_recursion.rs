@@ -34,7 +34,7 @@ fn chain(depth: usize) -> Netlist {
 #[test]
 fn cwe674_hierarchy_depth_over_the_limit_is_an_error() {
     assert!(chain(MAX_HIER_DEPTH).flatten().is_ok());
-    for d in [MAX_HIER_DEPTH + 1, MAX_HIER_DEPTH + 50, 5_000] {
+    for d in [MAX_HIER_DEPTH + 1, MAX_HIER_DEPTH + 50, 4_000] {
         match chain(d).flatten().unwrap_err() {
             NetlistError::LimitExceeded(m) => assert!(m.contains("deeper"), "{m}"),
             other => panic!("{other}"),
@@ -45,7 +45,7 @@ fn cwe674_hierarchy_depth_over_the_limit_is_an_error() {
 #[test]
 fn cwe674_validate_does_not_recurse_on_deep_hierarchies() {
     // Far deeper than any thread stack could handle recursively.
-    let r = chain(20_000).validate();
+    let r = chain(4_000).validate();
     assert!(r.ok(), "{:?}", r.errors.iter().take(3).collect::<Vec<_>>());
 }
 
@@ -202,7 +202,7 @@ fn cwe674_flatten_and_validate_at_max_depth_on_a_64k_stack() {
 #[test]
 fn cwe674_depth_over_the_limit_is_a_clean_error_on_a_64k_stack() {
     on_small_stack(|| {
-        for d in [MAX_HIER_DEPTH + 1, MAX_HIER_DEPTH + 50, 5_000] {
+        for d in [MAX_HIER_DEPTH + 1, MAX_HIER_DEPTH + 50, 4_000] {
             let nl = chain_with_leaf(d);
             match nl.flatten().unwrap_err() {
                 NetlistError::LimitExceeded(m) => assert!(m.contains("deeper"), "{m}"),

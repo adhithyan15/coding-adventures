@@ -17,6 +17,15 @@
 
 ### Security
 
+- Round 8 (security review): `MAX_MODULES` = 4 096, enforced as the `modules`
+  map is read and in `check_limits`/`validate` before any per-module table is
+  built (4 MB of `"1a2b":{}` was 360 000 empty modules, 108 MB resident, 315 MB
+  peak in flatten/validate). Clash names are built with exact capacity; top
+  ports, nets and instances are charged with the set slot and rounding like
+  every other name. Observed capacity (byte budget binds before
+  `MAX_FLAT_CELLS` for pin-heavy designs) is documented and pinned by a 50k-cell
+  test; `MAX_FLAT_BYTES` unchanged.
+
 - Round 7 (security review): a built-in copy's flat name is stored in the copy,
   in the used-names set and (on a clash) as a counter-map key, and a
   connection stores the resolved flat net name (possibly an ancestor's long
