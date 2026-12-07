@@ -49,5 +49,5 @@ pub mod netlist;
 pub use cells::{CellTypeSig, BUILTIN_CELL_TYPES};
 pub use netlist::{
     Direction, Instance, Level, Module, Net, Netlist, NetlistError, NetlistStats, NetSlice, Port,
-    ValidationReport,
+    ValidationReport, MAX_FLAT_BITS, MAX_FLAT_CELLS, MAX_HIER_DEPTH, MAX_WIDTH,
 };

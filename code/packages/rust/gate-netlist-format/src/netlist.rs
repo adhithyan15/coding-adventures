@@ -12,6 +12,28 @@ use crate::cells::BUILTIN_CELL_TYPES;
 pub const SCHEMA_VERSION: &str = "0.1.0";
 
 // ---------------------------------------------------------------------------
+// Resource limits
+// ---------------------------------------------------------------------------
+//
+// Netlists arrive as JSON from outside, and a tiny document can describe an
+// astronomically large circuit: a net of width 4294967295, or twenty modules
+// that each instantiate the next one twice (2^20 copies of the leaf). Every
+// analysis here is bit-by-bit, so these limits bound memory and time *before*
+// anything is allocated. They are enforced by `from_json`, `validate` and
+// `flatten`.
+
+/// Largest allowed width of one port or net, in bits (and the smallest is 1).
+pub const MAX_WIDTH: u32 = 1 << 16;
+/// Largest total number of declared port + net bits in one module, and the
+/// largest number of net bits a flattened netlist may contain.
+pub const MAX_FLAT_BITS: u64 = 8_000_000;
+/// Largest number of instances (user-module and built-in) `flatten` may
+/// expand in total.
+pub const MAX_FLAT_CELLS: u64 = 1_000_000;
+/// Deepest module nesting `flatten` will follow.
+pub const MAX_HIER_DEPTH: usize = 256;
+
+// ---------------------------------------------------------------------------
 // Direction
 // ---------------------------------------------------------------------------
 
@@ -215,6 +237,10 @@ impl Netlist {
                 lib: SCHEMA_VERSION.to_string(),
             });
         }
+        // serde bypasses `Port::new`/`Net::new`, so enforce sane sizes here.
+        if let Some(first) = check_limits(&nl).into_iter().next() {
+            return Err(NetlistError::LimitExceeded(first));
+        }
         // Restore module names from map keys.
         for (name, module) in &mut nl.modules {
             module.name = name.clone();
@@ -246,6 +272,9 @@ impl Netlist {
     /// Errors: unknown top, unknown module/cell type, recursion, width
     /// mismatch, or a connection naming an undeclared net / pin / bit.
     pub fn flatten(&self) -> Result<Netlist, NetlistError> {
+        if let Some(first) = check_limits(self).into_iter().next() {
+            return Err(NetlistError::LimitExceeded(first));
+        }
         crate::flatten::flatten_module(self, &self.top)
     }
 
@@ -280,6 +309,8 @@ pub enum NetlistError {
     WidthMismatch(String),
     /// `flatten`: a connection is structurally broken (rules R4/R6/R7).
     Malformed(String),
+    /// A documented resource limit (width, bits, cells, depth) was exceeded.
+    LimitExceeded(String),
 }
 
 impl std::fmt::Display for NetlistError {
@@ -299,6 +330,7 @@ impl std::fmt::Display for NetlistError {
             }
             NetlistError::WidthMismatch(m) => write!(f, "width mismatch: {m}"),
             NetlistError::Malformed(m) => write!(f, "malformed netlist: {m}"),
+            NetlistError::LimitExceeded(m) => write!(f, "resource limit exceeded: {m}"),
         }
     }
 }
@@ -319,6 +351,37 @@ impl ValidationReport {
     pub fn ok(&self) -> bool { self.errors.is_empty() }
 }
 
+/// Check width and size limits of every module; one message per violation.
+/// Deterministic (modules sorted by name).
+pub(crate) fn check_limits(nl: &Netlist) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut names: Vec<&String> = nl.modules.keys().collect();
+    names.sort();
+    for name in names {
+        let m = &nl.modules[name];
+        let mut total: u64 = 0;
+        let decls = m
+            .ports
+            .iter()
+            .map(|p| ("port", &p.name, p.width))
+            .chain(m.nets.iter().map(|n| ("net", &n.name, n.width)));
+        for (kind, n, w) in decls {
+            if w == 0 || w > MAX_WIDTH {
+                out.push(format!(
+                    "LIMIT: module {name:?}: {kind} {n:?} has width {w}, allowed 1..={MAX_WIDTH}"
+                ));
+            }
+            total += u64::from(w);
+        }
+        if total > MAX_FLAT_BITS {
+            out.push(format!(
+                "LIMIT: module {name:?}: {total} declared bits exceed the limit {MAX_FLAT_BITS}"
+            ));
+        }
+    }
+    out
+}
+
 fn validate_netlist(nl: &Netlist) -> ValidationReport {
     let mut report = ValidationReport::default();
 
@@ -328,6 +391,11 @@ fn validate_netlist(nl: &Netlist) -> ValidationReport {
         return report;
     }
 
+    // Size limits first: the bit-level rules below allocate per net bit.
+    let limit_errors = check_limits(nl);
+    let too_big = !limit_errors.is_empty();
+    report.errors.extend(limit_errors);
+
     for (mod_name, module) in &nl.modules {
         validate_module(mod_name, module, nl, &mut report);
     }
@@ -336,15 +404,8 @@ fn validate_netlist(nl: &Netlist) -> ValidationReport {
     // Sorted so the diagnostics come out in a stable order.
     let mut names: Vec<&String> = nl.modules.keys().collect();
     names.sort();
-    let mut summaries = HashMap::new();
-    for mod_name in names {
-        crate::analysis::check_connectivity(
-            mod_name,
-            &nl.modules[mod_name],
-            nl,
-            &mut summaries,
-            &mut report,
-        );
+    if !too_big {
+        crate::analysis::check_connectivity(nl, &names, &mut report);
     }
 
     // R11 — no transitive self-instantiation.

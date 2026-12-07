@@ -458,6 +458,10 @@ The validator runs after every transformation. A netlist is valid iff:
 
 The cycle check (R10) is the most expensive — it requires building the cell graph (V = cells + ports, E = pin connections via nets) and running cycle detection while marking edges from a sequential cell's input as "broken." The existing `directed-graph` package's cycle detection is the right tool.
 
+### Resource limits
+
+Because netlists are untrusted input, implementations bound their work. The Rust implementation uses: port/net width `1..=65536` (`MAX_WIDTH`); at most 8,000,000 declared bits per module and 8,000,000 net bits in a flattened netlist (`MAX_FLAT_BITS`); at most 1,000,000 instances expanded by `flatten` (`MAX_FLAT_CELLS`); hierarchy depth at most 256 (`MAX_HIER_DEPTH`). Violations are errors (`LimitExceeded` / `LIMIT:` validation errors), never panics. The R10 check additionally bounds per-module edges and summary size; if exceeded it is skipped with a warning.
+
 ## Worked Example 1 — 4-bit Adder (the smoke test)
 
 The 4-bit ripple-carry adder. Top module `adder4` instantiates four `full_adder` modules; each `full_adder` is built from primitives. JSON shown above in §"HNL JSON Schema."

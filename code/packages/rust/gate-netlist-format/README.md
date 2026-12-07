@@ -88,6 +88,26 @@ resolved bit by bit (`bits[i]` is pin bit `i`), so multi-bit ports and slices
 work. Errors: `UnknownTop`, `UnknownModule`, `Recursive`, `WidthMismatch`,
 `Malformed`.
 
+## Resource limits
+
+HNL arrives as untrusted JSON, and a tiny document can describe an enormous
+circuit (a 4-billion-bit net; 60 modules each instantiating the next twice).
+These public constants bound every analysis and are enforced by `from_json`,
+`validate()` and `flatten()`:
+
+| Constant | Value | Meaning |
+|---|---|---|
+| `MAX_WIDTH` | 65 536 | width of one port or net must be `1..=MAX_WIDTH` (0 is rejected too) |
+| `MAX_FLAT_BITS` | 8 000 000 | declared bits per module; net bits a flattened netlist may hold |
+| `MAX_FLAT_CELLS` | 1 000 000 | instances (user-module and built-in) `flatten` may expand |
+| `MAX_HIER_DEPTH` | 256 | module nesting depth `flatten` follows |
+
+Violations are `NetlistError::LimitExceeded` from `from_json`/`flatten`, and
+`LIMIT:` errors from `validate()` (which then skips the bit-level rules).
+`validate()` analyses each module once, children first, so it is linear in the
+design and cannot blow up on exponential hierarchies. Per-module graph and
+summary size are bounded too; if a bound is hit, R10 is skipped with a warning.
+
 ## Validation rules
 
 `validate()` implements R1-R7, R11 and, at bit level, **R8** (at most one

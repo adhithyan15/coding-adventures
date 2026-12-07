@@ -15,6 +15,16 @@
   one cycle path reported) and **R13** (undriven OUTPUT port bit, warning).
 - `tests/test_flatten_rules.rs` covering all of the above.
 
+### Security
+
+- Hardened against hostile JSON: zero and oversized widths are rejected
+  (`from_json`, `validate`, `flatten`) instead of panicking or allocating per
+  bit; `flatten` has instance, bit and depth budgets (`MAX_FLAT_CELLS`,
+  `MAX_FLAT_BITS`, `MAX_HIER_DEPTH`, `MAX_WIDTH`); `validate()` analyses
+  modules once, children first and iteratively (no per-module re-flatten, no
+  recursion). New `NetlistError::LimitExceeded`. Regression tests in
+  `tests/test_limits.rs`.
+
 ### Notes
 
 - Severities follow the spec table: R9 error, R13 warning.
