@@ -48,12 +48,14 @@ pub(crate) mod analysis;
 /// (no capabilities: the library is pure). Needed by the effect certificate.
 pub mod capabilities;
 pub mod cells;
+mod diag;
 mod flatten;
 pub mod netlist;
 
 pub use cells::{CellTypeSig, BUILTIN_CELL_TYPES};
+pub use diag::{MAX_DIAGNOSTICS, MAX_DIAGNOSTICS_PER_RULE};
 pub use netlist::{
     Direction, Instance, Level, Module, Net, NetSlice, Netlist, NetlistError, NetlistStats, Port,
     ValidationReport, MAX_FLAT_BITS, MAX_FLAT_BYTES, MAX_FLAT_CELLS, MAX_FLAT_WORK, MAX_HIER_DEPTH,
-    MAX_JSON_BYTES, MAX_MESSAGE_CHARS, MAX_NAME_LEN, MAX_TOTAL_BITS, MAX_WIDTH,
+    MAX_JSON_BYTES, MAX_JSON_DEPTH, MAX_MESSAGE_CHARS, MAX_NAME_LEN, MAX_TOTAL_BITS, MAX_WIDTH,
 };

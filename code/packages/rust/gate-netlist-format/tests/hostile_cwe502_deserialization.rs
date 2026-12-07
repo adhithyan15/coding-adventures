@@ -35,9 +35,11 @@ fn cwe502_trailing_garbage_is_rejected() {
 
 #[test]
 fn cwe502_deep_nesting_hits_the_parser_recursion_limit_not_the_stack() {
-    // serde_json refuses nesting deeper than 128 levels ("recursion limit
-    // exceeded") instead of recursing until the stack overflows. Test depths
-    // well beyond it, in every position a hostile document can nest things:
+    // Nesting deeper than MAX_JSON_DEPTH (24) is refused by an iterative
+    // pre-scan before the (recursive) parser runs, so the parser's native
+    // stack use is bounded whatever stack the caller has; serde_json's own
+    // 128-level limit is the second line of defence. Test depths well beyond
+    // both, in every position a hostile document can nest things:
     // the parameters value, an unknown field, and the document root.
     for depth in [129usize, 1_000, 100_000, 1_000_000] {
         let open = "[".repeat(depth);
@@ -45,7 +47,7 @@ fn cwe502_deep_nesting_hits_the_parser_recursion_limit_not_the_stack() {
         let in_params = DOC.replace(r#""p":[1,2,{"q":null}]"#, &format!(r#""p":{open}{close}"#));
         let e = Netlist::from_json(&in_params).unwrap_err();
         assert!(
-            e.to_string().to_lowercase().contains("recursion limit"),
+            matches!(e, NetlistError::LimitExceeded(_)),
             "depth {depth}: {e}"
         );
 
@@ -73,14 +75,23 @@ fn cwe502_deep_nesting_hits_the_parser_recursion_limit_not_the_stack() {
 
 #[test]
 fn cwe502_nesting_just_inside_the_limit_is_accepted_and_bounded() {
-    // 100 levels fit under serde_json's 128 limit; the parsed value is then
-    // cloned per flattened copy, which the byte budget charges (see the
+    // The deepest parameter value that fits under MAX_JSON_DEPTH (24; the
+    // document itself uses 6 levels before the value); the parsed value is
+    // then cloned per flattened copy, which the byte budget charges (see the
     // CWE-400 tests), so even legal nesting cannot amplify without bound.
-    let open = "[".repeat(100);
-    let close = "]".repeat(100);
+    let open = "[".repeat(18);
+    let close = "]".repeat(18);
     let text = DOC.replace(r#""p":[1,2,{"q":null}]"#, &format!(r#""p":{open}{close}"#));
     let nl = Netlist::from_json(&text).unwrap();
     assert!(nl.flatten().is_ok());
+    // one level more is refused
+    let open = "[".repeat(19);
+    let close = "]".repeat(19);
+    let text = DOC.replace(r#""p":[1,2,{"q":null}]"#, &format!(r#""p":{open}{close}"#));
+    assert!(matches!(
+        Netlist::from_json(&text).unwrap_err(),
+        NetlistError::LimitExceeded(_)
+    ));
 }
 
 #[test]

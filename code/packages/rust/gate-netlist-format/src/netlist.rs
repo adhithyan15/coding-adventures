@@ -7,7 +7,8 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::cells::BUILTIN_CELL_TYPES;
+use crate::analysis::CellTable;
+use crate::diag::{clip, q, Sink, MAX_DIAGNOSTICS_PER_RULE};
 
 pub const SCHEMA_VERSION: &str = "0.1.0";
 
@@ -111,7 +112,9 @@ impl<'de> Deserialize<'de> for StrictValue {
             }
             fn visit_map<A: serde::de::MapAccess<'de>>(self, a: A) -> Result<Value, A::Error> {
                 let m = StrictMapVisitor::<StrictValue>(std::marker::PhantomData).visit_map(a)?;
-                Ok(Value::Object(m.into_iter().map(|(k, v)| (k, v.0)).collect()))
+                Ok(Value::Object(
+                    m.into_iter().map(|(k, v)| (k, v.0)).collect(),
+                ))
             }
         }
         d.deserialize_any(V).map(StrictValue)
@@ -137,35 +140,92 @@ fn strict_params<'de, D: serde::Deserializer<'de>>(
 // `flatten`.
 
 /// Largest allowed width of one port or net, in bits (and the smallest is 1).
-pub const MAX_WIDTH: u32 = 1 << 16;
+pub const MAX_WIDTH: u32 = 4_096;
 /// Largest total number of declared port + net bits in one module, and the
 /// largest number of net bits a flattened netlist may contain.
-pub const MAX_FLAT_BITS: u64 = 8_000_000;
+pub const MAX_FLAT_BITS: u64 = 1_000_000;
 /// Largest total number of declared port + net bits across all modules.
-pub const MAX_TOTAL_BITS: u64 = 32_000_000;
+pub const MAX_TOTAL_BITS: u64 = 4_000_000;
 /// Largest number of instances (user-module and built-in) `flatten` may
 /// expand in total.
-pub const MAX_FLAT_CELLS: u64 = 1_000_000;
+pub const MAX_FLAT_CELLS: u64 = 100_000;
 /// Deepest module nesting `flatten` will follow.
-pub const MAX_HIER_DEPTH: usize = 256;
+pub const MAX_HIER_DEPTH: usize = 64;
 /// Total elementary steps (connection bits resolved, port and net bits bound)
 /// `flatten` may spend. Instances and bits alone under-count: one instance can
 /// bind thousands of port bits, and every copy of it binds them again.
-pub const MAX_FLAT_WORK: u64 = 50_000_000;
-/// Bytes of names and cloned instance parameters a flattened netlist may emit.
-pub const MAX_FLAT_BYTES: u64 = 256 * 1024 * 1024;
+pub const MAX_FLAT_WORK: u64 = 5_000_000;
+/// Charged memory `flatten` may hold: names, cloned instance parameters, and a
+/// realistic per-net (128 B), per-bound-bit (24 B) and per-scope-entry (64 B)
+/// cost. Peak heap stays well under 256 MB (see the README table).
+pub const MAX_FLAT_BYTES: u64 = 64 * 1024 * 1024;
 /// Longest allowed module, port, net, instance, pin or cell-type name, in
 /// bytes. (Flattened names concatenate up to `MAX_HIER_DEPTH` of them.)
 pub const MAX_NAME_LEN: usize = 256;
 /// Largest JSON document `from_json` will parse. Callers should also cap what
 /// they read from disk or the network to about this size *before* calling.
-pub const MAX_JSON_BYTES: usize = 64 * 1024 * 1024;
+pub const MAX_JSON_BYTES: usize = 4 * 1024 * 1024;
+/// Deepest array/object nesting `from_json` accepts (and the deepest an
+/// instance parameter value may have). A real HNL document is about 8 levels
+/// deep; the rest is room for structured parameters (about 16 levels). The
+/// parser (and `Clone` and `Drop` of a `serde_json::Value`) recurse once per level, so this is
+/// what bounds their native stack use: serde_json's own limit of 128 is not
+/// small enough for a caller running on a small thread stack.
+pub const MAX_JSON_DEPTH: usize = 24;
+
+/// Deepest nesting of `s` as JSON text, found by an iterative scan that
+/// skips string contents (so brackets inside strings do not count). Stops as
+/// soon as the depth passes `limit`.
+fn json_depth_exceeds(s: &str, limit: usize) -> bool {
+    let (mut depth, mut in_str, mut esc) = (0usize, false, false);
+    for &b in s.as_bytes() {
+        if in_str {
+            if esc {
+                esc = false;
+            } else if b == b'\\' {
+                esc = true;
+            } else if b == b'"' {
+                in_str = false;
+            }
+            continue;
+        }
+        match b {
+            b'"' => in_str = true,
+            b'[' | b'{' => {
+                depth += 1;
+                if depth > limit {
+                    return true;
+                }
+            }
+            b']' | b'}' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    false
+}
+
+/// Does the JSON value nest deeper than `limit`? Iterative.
+fn value_depth_exceeds(v: &serde_json::Value, limit: usize) -> bool {
+    use serde_json::Value;
+    let mut stack = vec![(v, 1usize)];
+    while let Some((v, d)) = stack.pop() {
+        if d > limit {
+            return true;
+        }
+        match v {
+            Value::Array(a) => stack.extend(a.iter().map(|x| (x, d + 1))),
+            Value::Object(o) => stack.extend(o.values().map(|x| (x, d + 1))),
+            _ => {}
+        }
+    }
+    false
+}
 
 // ---------------------------------------------------------------------------
 // Direction
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Direction {
     Input,
@@ -282,9 +342,17 @@ pub struct Instance {
     pub name: String,
     #[serde(rename = "type")]
     pub cell_type: String,
-    #[serde(default, deserialize_with = "strict_map", serialize_with = "sorted_map")]
+    #[serde(
+        default,
+        deserialize_with = "strict_map",
+        serialize_with = "sorted_map"
+    )]
     pub connections: HashMap<String, NetSlice>,
-    #[serde(default, deserialize_with = "strict_params", serialize_with = "sorted_map")]
+    #[serde(
+        default,
+        deserialize_with = "strict_params",
+        serialize_with = "sorted_map"
+    )]
     pub parameters: HashMap<String, serde_json::Value>,
 }
 
@@ -389,6 +457,11 @@ impl Netlist {
                 s.len()
             )));
         }
+        if json_depth_exceeds(s, MAX_JSON_DEPTH) {
+            return Err(NetlistError::LimitExceeded(format!(
+                "JSON nesting deeper than {MAX_JSON_DEPTH} levels"
+            )));
+        }
         let mut nl: Self = serde_json::from_str(s).map_err(NetlistError::Json)?;
         if nl.format != "HNL" {
             return Err(NetlistError::BadFormat(nl.format));
@@ -402,7 +475,7 @@ impl Netlist {
             });
         }
         // serde bypasses `Port::new`/`Net::new`, so enforce sane sizes here.
-        if let Some(first) = check_limits(&nl).into_iter().next() {
+        if let Some(first) = check_limits(&nl, 1).into_iter().next() {
             return Err(NetlistError::LimitExceeded(first));
         }
         // Restore module names from map keys.
@@ -440,7 +513,7 @@ impl Netlist {
     /// Errors: unknown top, unknown module/cell type, recursion, width
     /// mismatch, or a connection naming an undeclared net / pin / bit.
     pub fn flatten(&self) -> Result<Netlist, NetlistError> {
-        if let Some(first) = check_limits(self).into_iter().next() {
+        if let Some(first) = check_limits(self, 1).into_iter().next() {
             return Err(NetlistError::LimitExceeded(first));
         }
         crate::flatten::flatten_module(self, &self.top)
@@ -508,8 +581,7 @@ pub(crate) fn sanitize_message(s: &str) -> String {
             out.push('…');
             break;
         }
-        let bad = c.is_control()
-            || matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}');
+        let bad = c.is_control() || is_invisible_format_char(c);
         if bad {
             out.extend(c.escape_unicode());
         } else {
@@ -517,6 +589,32 @@ pub(crate) fn sanitize_message(s: &str) -> String {
         }
     }
     out
+}
+
+/// Characters that print as nothing or reorder text, and so can hide or fake
+/// content in a log line (the "Trojan Source" family, CWE-117/CWE-451). Listed
+/// explicitly rather than by Unicode category, so the set is reviewable and
+/// needs no extra dependency.
+fn is_invisible_format_char(c: char) -> bool {
+    matches!(
+        c,
+        '\u{061C}'                    // Arabic letter mark (bidi)
+        | '\u{180E}'                  // Mongolian vowel separator
+        | '\u{200B}'..='\u{200F}'    // zero-width space/joiners, LRM, RLM
+        | '\u{2028}' | '\u{2029}'    // line / paragraph separator
+        | '\u{202A}'..='\u{202E}'    // bidi embeddings and overrides
+        | '\u{2060}'..='\u{206F}'    // word joiner, invisible operators, deprecated format chars, isolates
+        | '\u{FEFF}'                  // byte-order mark / zero-width no-break space
+        | '\u{FFF9}'..='\u{FFFB}'    // interlinear annotation
+        | '\u{00AD}'                  // soft hyphen
+        | '\u{034F}'                  // combining grapheme joiner
+        | '\u{115F}' | '\u{1160}' | '\u{3164}' | '\u{FFA0}' // Hangul fillers
+        | '\u{2800}'                  // braille blank
+        | '\u{FE00}'..='\u{FE0F}'    // variation selectors
+        | '\u{1D173}'..='\u{1D17A}'  // musical formatting characters
+        | '\u{00A0}' | '\u{202F}' | '\u{3000}' | '\u{2000}'..='\u{200A}' // non-breaking and exotic spaces
+        | '\u{E0000}'..='\u{E007F}'  // tags block
+    )
 }
 
 impl std::fmt::Display for NetlistError {
@@ -560,15 +658,18 @@ impl ValidationReport {
     }
 }
 
-/// Check width and size limits of every module; one message per violation.
-/// Deterministic (modules sorted by name).
-pub(crate) fn check_limits(nl: &Netlist) -> Vec<String> {
-    let mut out = Vec::new();
+/// Check width and size limits of every module; one message per violation,
+/// returning as soon as `cap` messages are collected (so `cap == 1` stops at
+/// the first violation without scanning the rest). Deterministic (modules
+/// sorted by name). The work is one pass over the declarations: O(input).
+pub(crate) fn check_limits(nl: &Netlist, cap: usize) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
     let mut names: Vec<&String> = nl.modules.keys().collect();
     names.sort();
     let mut grand: u64 = 0;
     for name in names {
         let m = &nl.modules[name];
+        let shown = q(name);
         let mut total: u64 = 0;
         let decls = m
             .ports
@@ -578,15 +679,22 @@ pub(crate) fn check_limits(nl: &Netlist) -> Vec<String> {
         for (kind, n, w) in decls {
             if w == 0 || w > MAX_WIDTH {
                 out.push(format!(
-                    "LIMIT: module {name:?}: {kind} {n:?} has width {w}, allowed 1..={MAX_WIDTH}"
+                    "LIMIT: module {shown}: {kind} {} has width {w}, allowed 1..={MAX_WIDTH}",
+                    q(n)
                 ));
+                if out.len() >= cap {
+                    return out;
+                }
             }
             total += u64::from(w);
         }
         if total > MAX_FLAT_BITS {
             out.push(format!(
-                "LIMIT: module {name:?}: {total} declared bits exceed the limit {MAX_FLAT_BITS}"
+                "LIMIT: module {shown}: {total} declared bits exceed the limit {MAX_FLAT_BITS}"
             ));
+            if out.len() >= cap {
+                return out;
+            }
         }
 
         grand += total;
@@ -599,76 +707,117 @@ pub(crate) fn check_limits(nl: &Netlist) -> Vec<String> {
 
         // Name lengths: flattened names concatenate up to MAX_HIER_DEPTH of
         // these, so each one must stay short. Only lengths are reported.
-        let mut long: Vec<(&str, usize)> = Vec::new();
-        let mut note = |kind: &'static str, n: &str| {
-            if n.len() > MAX_NAME_LEN {
-                long.push((kind, n.len()));
-            }
-        };
-        note("module name", name);
+        if too_long(&mut out, cap, &shown, "module name", name) {
+            return out;
+        }
         for p in &m.ports {
-            note("port name", &p.name);
+            if too_long(&mut out, cap, &shown, "port name", &p.name) {
+                return out;
+            }
         }
         for n in &m.nets {
-            note("net name", &n.name);
-        }
-        for i in &m.instances {
-            note("instance name", &i.name);
-            note("cell type", &i.cell_type);
-            for (pin, sl) in &i.connections {
-                note("pin name", pin);
-                note("connected net name", &sl.net);
+            if too_long(&mut out, cap, &shown, "net name", &n.name) {
+                return out;
             }
         }
-        for (kind, len) in long.iter().take(100) {
-            out.push(format!(
-                "LIMIT: module {:?}: a {kind} of {len} bytes exceeds the limit {MAX_NAME_LEN}",
-                name.chars().take(64).collect::<String>()
-            ));
+        for i in &m.instances {
+            if too_long(&mut out, cap, &shown, "instance name", &i.name)
+                || too_long(&mut out, cap, &shown, "cell type", &i.cell_type)
+            {
+                return out;
+            }
+            for (pin, sl) in &i.connections {
+                if too_long(&mut out, cap, &shown, "pin name", pin)
+                    || too_long(&mut out, cap, &shown, "connected net name", &sl.net)
+                {
+                    return out;
+                }
+            }
+            // Parameter values are cloned and dropped recursively by
+            // serde_json, so their nesting is bounded like the parser's.
+            for v in i.parameters.values() {
+                if value_depth_exceeds(v, MAX_JSON_DEPTH) {
+                    out.push(format!(
+                        "LIMIT: module {shown}: a parameter of instance {} nests deeper than {MAX_JSON_DEPTH} levels",
+                        q(&i.name)
+                    ));
+                    if out.len() >= cap {
+                        return out;
+                    }
+                }
+            }
         }
     }
     out
 }
 
+/// Record a LIMIT message if `n` is longer than `MAX_NAME_LEN`; `true` once
+/// `cap` messages are held. Only the length is reported.
+fn too_long(out: &mut Vec<String>, cap: usize, shown: &str, kind: &str, n: &str) -> bool {
+    if n.len() > MAX_NAME_LEN {
+        out.push(format!(
+            "LIMIT: module {shown}: a {kind} of {} bytes exceeds the limit {MAX_NAME_LEN}",
+            n.len()
+        ));
+        return out.len() >= cap;
+    }
+    false
+}
+
 fn validate_netlist(nl: &Netlist) -> ValidationReport {
-    let mut report = ValidationReport::default();
+    let mut sink = Sink::new();
 
     // R1 — top exists.
     if !nl.modules.contains_key(&nl.top) {
-        report
-            .errors
-            .push(format!("R1: top module {:?} not in modules", nl.top));
-        return report;
+        sink.error("R1", || {
+            format!("R1: top module {} not in modules", q(&nl.top))
+        });
+        return sink.finish();
     }
 
     // Size limits first: the bit-level rules below allocate per net bit.
-    let limit_errors = check_limits(nl);
+    // (One more than the per-rule cap, so the sink can tell it was cut.)
+    let limit_errors = check_limits(nl, MAX_DIAGNOSTICS_PER_RULE + 1);
     let too_big = !limit_errors.is_empty();
-    report.errors.extend(limit_errors);
+    for e in limit_errors {
+        sink.error("LIMIT", || e);
+    }
 
-    for (mod_name, module) in &nl.modules {
-        validate_module(mod_name, module, nl, &mut report);
+    // Sorted, so that the diagnostics (and which ones survive the caps) are
+    // the same on every run.
+    let mut names: Vec<&String> = nl.modules.keys().collect();
+    names.sort();
+    let table = CellTable::new(nl);
+    for mod_name in &names {
+        sink.begin(mod_name);
+        validate_module(mod_name, &nl.modules[*mod_name], &table, &mut sink);
     }
 
     // R8, R9, R10, R13 — bit-level driver and cycle analysis, per module.
-    // Sorted so the diagnostics come out in a stable order.
-    let mut names: Vec<&String> = nl.modules.keys().collect();
-    names.sort();
     if !too_big {
-        crate::analysis::check_connectivity(nl, &names, &mut report);
+        crate::analysis::check_connectivity(nl, &names, &table, &mut sink);
     }
 
     // R11 — no transitive self-instantiation.
+    sink.begin("");
     for mod_name in crate::analysis::recursive_modules(nl) {
-        report.errors.push(format!(
-            "R11: module {mod_name:?} transitively instantiates itself"
-        ));
+        if !sink.error("R11", || {
+            format!(
+                "R11: module {} transitively instantiates itself",
+                q(mod_name)
+            )
+        }) {
+            break;
+        }
     }
 
-    report
+    sink.finish()
 }
 
-fn validate_module(mod_name: &str, module: &Module, nl: &Netlist, report: &mut ValidationReport) {
+/// Rules R2-R7 for one module. Every per-instance cost is O(that instance's
+/// connections): pin lookups go through the shared [`CellTable`] (built once
+/// per netlist), never through a per-instance copy of the cell's pin list.
+fn validate_module(mod_name: &str, module: &Module, table: &CellTable, sink: &mut Sink) {
     use std::collections::HashSet;
 
     let port_names: HashSet<&str> = module.ports.iter().map(|p| p.name.as_str()).collect();
@@ -685,93 +834,96 @@ fn validate_module(mod_name: &str, module: &Module, nl: &Netlist, report: &mut V
     }
 
     if port_names.len() != module.ports.len() {
-        report
-            .errors
-            .push(format!("module {mod_name:?}: duplicate port names"));
+        sink.error("DUP", || {
+            format!("module {}: duplicate port names", q(mod_name))
+        });
     }
     if net_names.len() != module.nets.len() {
-        report
-            .errors
-            .push(format!("module {mod_name:?}: duplicate net names"));
+        sink.error("DUP", || {
+            format!("module {}: duplicate net names", q(mod_name))
+        });
     }
 
+    let m = clip(mod_name);
     for inst in &module.instances {
+        let iname = || clip(&inst.name);
         // Resolve: builtin or user module.
-        let (inst_inputs, inst_pin_set, inst_widths): (
-            Vec<&str>,
-            HashSet<&str>,
-            HashMap<&str, u32>,
-        ) = if let Some(sig) = BUILTIN_CELL_TYPES.get(inst.cell_type.as_str()) {
-            let pins: HashSet<&str> = sig
-                .inputs
-                .iter()
-                .chain(sig.outputs.iter())
-                .copied()
-                .collect();
-            let widths: HashMap<&str, u32> = pins.iter().map(|&p| (p, sig.width(p))).collect();
-            (sig.inputs.to_vec(), pins, widths)
-        } else if let Some(user_mod) = nl.modules.get(&inst.cell_type) {
-            let ports: HashSet<&str> = user_mod.ports.iter().map(|p| p.name.as_str()).collect();
-            let inputs: Vec<&str> = user_mod
-                .ports
-                .iter()
-                .filter(|p| p.direction == Direction::Input)
-                .map(|p| p.name.as_str())
-                .collect();
-            let widths: HashMap<&str, u32> = user_mod
-                .ports
-                .iter()
-                .map(|p| (p.name.as_str(), p.width))
-                .collect();
-            (inputs, ports, widths)
-        } else {
+        let Some(cell) = table.get(&inst.cell_type) else {
             // R2 — unknown cell type.
-            report.errors.push(format!(
-                "R2: instance {mod_name}.{}: unknown cell type {:?}",
-                inst.name, inst.cell_type
-            ));
+            sink.error("R2", || {
+                format!(
+                    "R2: instance {m}.{}: unknown cell type {}",
+                    iname(),
+                    q(&inst.cell_type)
+                )
+            });
             continue;
         };
 
-        // R3 — every input pin connected.
-        for in_pin in &inst_inputs {
-            if !inst.connections.contains_key(*in_pin) {
-                report.errors.push(format!(
-                    "R3: instance {mod_name}.{}: input pin {:?} not connected",
-                    inst.name, in_pin
-                ));
+        // R3 — every input pin connected. Only the cell's INPUT pins are
+        // walked (`cell.inputs`), and the walk stops at the first suppressed
+        // report, so one instance costs at most (its connections + 1) steps:
+        // a pin that is present is one of the instance's own connections.
+        // (Walking all pins made 100 000 instances of a 200 000-output module
+        // cost 20 000 000 000 steps.)
+        for &pi in &cell.inputs {
+            let pin = &cell.pins[pi as usize];
+            if !inst.connections.contains_key(pin.name)
+                && !sink.error("R3", || {
+                    format!(
+                        "R3: instance {m}.{}: input pin {} not connected",
+                        iname(),
+                        q(pin.name)
+                    )
+                })
+            {
+                break;
             }
         }
 
-        for (conn_pin, conn_slice) in &inst.connections {
+        // Sorted by pin name: HashMap order is arbitrary, and with the caps
+        // *which* violations are reported must not depend on it.
+        let mut conns: Vec<(&String, &NetSlice)> = inst.connections.iter().collect();
+        conns.sort_unstable_by(|a, b| a.0.cmp(b.0));
+        for (conn_pin, conn_slice) in conns {
             // R4 — connection key is a real pin.
-            if !inst_pin_set.contains(conn_pin.as_str()) {
-                report.errors.push(format!(
-                    "R4: instance {mod_name}.{}: pin {:?} not declared on {:?}",
-                    inst.name, conn_pin, inst.cell_type
-                ));
+            let Some((_, pin)) = cell.get(conn_pin) else {
+                sink.error("R4", || {
+                    format!(
+                        "R4: instance {m}.{}: pin {} not declared on {}",
+                        iname(),
+                        q(conn_pin),
+                        q(&inst.cell_type)
+                    )
+                });
                 continue;
-            }
+            };
 
             // R5 — width compatibility.
-            let expected = inst_widths.get(conn_pin.as_str()).copied().unwrap_or(1);
+            let expected = pin.width;
             if conn_slice.width() != expected {
-                report.errors.push(format!(
-                    "R5: instance {mod_name}.{}.{conn_pin}: \
-                     width {} != expected {expected}",
-                    inst.name,
-                    conn_slice.width()
-                ));
+                sink.error("R5", || {
+                    format!(
+                        "R5: instance {m}.{}.{}: width {} != expected {expected}",
+                        iname(),
+                        clip(conn_pin),
+                        conn_slice.width()
+                    )
+                });
             }
 
             // R6 — net exists.
             let net_ok = net_names.contains(conn_slice.net.as_str())
                 || port_names.contains(conn_slice.net.as_str());
             if !net_ok {
-                report.errors.push(format!(
-                    "R6: instance {mod_name}.{}.{conn_pin}: net {:?} not declared",
-                    inst.name, conn_slice.net
-                ));
+                sink.error("R6", || {
+                    format!(
+                        "R6: instance {m}.{}.{}: net {} not declared",
+                        iname(),
+                        clip(conn_pin),
+                        q(&conn_slice.net)
+                    )
+                });
                 continue;
             }
 
@@ -782,12 +934,17 @@ fn validate_module(mod_name: &str, module: &Module, nl: &Netlist, report: &mut V
                 .copied()
                 .unwrap_or(0);
             for &bit in &conn_slice.bits {
-                if bit >= target_width {
-                    report.errors.push(format!(
-                        "R7: instance {mod_name}.{}.{conn_pin}: \
-                         bit {bit} out of range for {:?} (width {target_width})",
-                        inst.name, conn_slice.net
-                    ));
+                if bit >= target_width
+                    && !sink.error("R7", || {
+                        format!(
+                            "R7: instance {m}.{}.{}: bit {bit} out of range for {} (width {target_width})",
+                            iname(),
+                            clip(conn_pin),
+                            q(&conn_slice.net)
+                        )
+                    })
+                {
+                    break;
                 }
             }
         }

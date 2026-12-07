@@ -119,7 +119,7 @@ fn diagnostics_are_capped_per_rule() {
 
 #[test]
 fn a_child_with_millions_of_undriven_outputs_gets_no_summary() {
-    // 33 output ports x 65,536 bits, all undriven: more undriven bits than the
+    // 60 output ports x 4,096 bits, all undriven: more undriven bits than the
     // summary cap allows. The parent is told so, instead of the library
     // building a multi-million-entry set.
     let mut c = Module::new("c");
@@ -127,7 +127,7 @@ fn a_child_with_millions_of_undriven_outputs_gets_no_summary() {
     let mut t = Module::new("t");
     t.ports.push(Port::new("x", Direction::Input, 1));
     let mut inst = Instance::new("u", "c").connect("i", NetSlice::single("x", 0));
-    for k in 0..33 {
+    for k in 0..60 {
         c.ports
             .push(Port::new(format!("o{k}"), Direction::Output, MAX_WIDTH));
         t.nets.push(Net::new(format!("w{k}"), MAX_WIDTH));
@@ -144,8 +144,8 @@ fn a_child_with_millions_of_undriven_outputs_gets_no_summary() {
     );
 }
 
-/// A module whose every input bit reaches every output bit: 1024 x 1024 = 1M
-/// summary pairs.
+/// A module whose every input bit reaches every output bit: w x w summary
+/// pairs (160 000 for w = 400, just under the per-summary cap).
 fn funnel(name: &str, w: u32) -> Module {
     let mut m = Module::new(name);
     m.ports.push(Port::new("i", Direction::Input, w));
@@ -176,12 +176,12 @@ fn funnel(name: &str, w: u32) -> Module {
 
 #[test]
 fn a_parent_whose_graph_exceeds_the_edge_cap_skips_r10_with_a_warning() {
-    // Eleven instances of a 1M-pair child contribute 11M dependency edges to
-    // the parent, over the 10M per-module cap.
-    let w = 1024u32;
+    // Seven instances of a 160k-pair child contribute 1.12M dependency edges
+    // to the parent, over the 1M per-module cap.
+    let w = 400u32;
     let mut t = Module::new("t");
     t.ports.push(Port::new("x", Direction::Input, w));
-    for k in 0..11 {
+    for k in 0..7 {
         t.nets.push(Net::new(format!("n{k}"), w));
         t.instances.push(
             Instance::new(format!("u{k}"), "f")

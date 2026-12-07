@@ -130,7 +130,7 @@ fn cwe770_bit_limit_on_flattened_netlist() {
     child.nets.push(Net::new("bus", MAX_WIDTH));
     let mut top = Module::new("top");
     top.ports.push(Port::new("a", Direction::Input, 1));
-    for i in 0..200 {
+    for i in 0..300 {
         top.instances
             .push(Instance::new(format!("u{i}"), "wide").connect("a", NetSlice::single("a", 0)));
     }

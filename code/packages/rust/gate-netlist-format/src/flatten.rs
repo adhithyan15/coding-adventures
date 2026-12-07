@@ -59,11 +59,23 @@
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use crate::analysis::cell_pins;
+use crate::analysis::CellTable;
+use crate::cells::BUILTIN_CELL_TYPES;
 use crate::netlist::{
     Instance, Module, Net, NetSlice, Netlist, NetlistError, MAX_FLAT_BITS, MAX_FLAT_BYTES,
     MAX_FLAT_CELLS, MAX_FLAT_WORK, MAX_HIER_DEPTH,
 };
+
+// Realistic memory per item, charged to `MAX_FLAT_BYTES` (measured: 100 000
+// width-1 nets in each of 80 instances took 1.37 GB, about 171 bytes per net,
+// while only the name bytes were charged). These are deliberately a little
+// pessimistic.
+/// A flat net: the `Net` record, its entry in the used-names set, bookkeeping.
+const NET_BYTES: u64 = 128;
+/// One bound bit in a scope: an `Rc<str>` handle plus the bit index.
+const BIT_BYTES: u64 = 24;
+/// One scope entry: map slot, key `String` header, `Vec` header.
+const ENTRY_BYTES: u64 = 64;
 
 /// One flat bit: `(flat net name, bit index)`.
 type FlatBit = (Rc<str>, u32);
@@ -105,11 +117,17 @@ impl Names {
 
 struct Flattener<'a> {
     nl: &'a Netlist,
+    /// Pin tables of every cell type, built once (see `analysis::CellTable`).
+    table: &'a CellTable<'a>,
     nets: Vec<Net>,
     instances: Vec<Instance>,
     net_names: Names,
     inst_names: Names,
-    stack: Vec<String>,
+    /// Modules currently being expanded: the recursion guard, O(1) per check
+    /// (a linear scan of the path made each instance cost O(depth)).
+    on_stack: HashSet<&'a str>,
+    /// Current module nesting depth, against `MAX_HIER_DEPTH`.
+    depth: usize,
     /// Instances expanded so far (user-module and built-in), against `MAX_FLAT_CELLS`.
     cells: u64,
     /// Net bits created so far, against `MAX_FLAT_BITS`.
@@ -144,7 +162,7 @@ fn json_size(v: &serde_json::Value) -> u64 {
     total
 }
 
-impl Flattener<'_> {
+impl<'a> Flattener<'a> {
     fn charge_work(&mut self, n: u64) -> Result<(), NetlistError> {
         self.work += n;
         if self.work > MAX_FLAT_WORK {
@@ -165,7 +183,15 @@ impl Flattener<'_> {
         Ok(())
     }
 
-    fn fresh_net(&mut self, name: String, width: u32) -> Result<Rc<str>, NetlistError> {
+    /// Create a flat net and return the handle plus the bytes to charge to the
+    /// frame's scope (credited back when the frame is left). Everything is
+    /// charged BEFORE it is allocated.
+    fn fresh_net(
+        &mut self,
+        name: String,
+        width: u32,
+        frame_bytes: &mut u64,
+    ) -> Result<Rc<str>, NetlistError> {
         self.bits += u64::from(width);
         if self.bits > MAX_FLAT_BITS {
             return Err(NetlistError::LimitExceeded(format!(
@@ -173,7 +199,12 @@ impl Flattener<'_> {
             )));
         }
         self.charge_work(u64::from(width))?;
-        self.charge_bytes(name.len() as u64)?;
+        // persistent: the net record, the used-names entry, the name twice
+        self.charge_bytes(NET_BYTES + 2 * name.len() as u64)?;
+        // scope-lived: the bound bits (the `Vec` is built by the caller next)
+        let scope = ENTRY_BYTES + name.len() as u64 + BIT_BYTES * u64::from(width);
+        self.charge_bytes(scope)?;
+        *frame_bytes += scope;
         let name = self.net_names.unique(name);
         // Built directly: `Net::new` asserts, and widths were checked upstream.
         self.nets.push(Net {
@@ -212,149 +243,255 @@ impl Flattener<'_> {
             .collect()
     }
 
-    fn expand(
+    /// Process ONE instance of the module being expanded. A built-in cell is
+    /// copied into the flat netlist (`Ok(None)`). A user module is not entered
+    /// here: its frame (child scope, prefix) is built and returned so the
+    /// caller's explicit work stack can descend into it (`Ok(Some(frame))`).
+    fn step(
         &mut self,
         mod_name: &str,
-        module: &Module,
+        inst: &'a Instance,
         prefix: &str,
         scope: &Scope,
-    ) -> Result<(), NetlistError> {
-        for inst in &module.instances {
-            self.cells += 1;
-            if self.cells > MAX_FLAT_CELLS {
-                return Err(NetlistError::LimitExceeded(format!(
-                    "flattening expands more than {MAX_FLAT_CELLS} instances"
+    ) -> Result<Option<Frame<'a>>, NetlistError> {
+        self.cells += 1;
+        if self.cells > MAX_FLAT_CELLS {
+            return Err(NetlistError::LimitExceeded(format!(
+                "flattening expands more than {MAX_FLAT_CELLS} instances"
+            )));
+        }
+        self.charge_work(1 + inst.connections.len() as u64)?;
+        let ctx = || format!("instance {mod_name}.{}", inst.name);
+        let table = self.table;
+        let pins = table
+            .get(&inst.cell_type)
+            .ok_or_else(|| NetlistError::UnknownModule {
+                instance: format!("{mod_name}.{}", inst.name),
+                module: inst.cell_type.clone(),
+            })?;
+
+        // Resolve + width-check every connection up front (sorted for
+        // deterministic error reporting; HashMap order is arbitrary).
+        let mut pin_names: Vec<&String> = inst.connections.keys().collect();
+        pin_names.sort();
+        let mut resolved: HashMap<&str, Vec<FlatBit>> = HashMap::new();
+        // bytes held by `resolved` (moved into the child's scope, or freed)
+        let mut resolved_bytes = 0u64;
+        for pin in pin_names {
+            let slice = &inst.connections[pin];
+            let (_, info) = pins.get(pin).ok_or_else(|| {
+                NetlistError::Malformed(format!(
+                    "{}: pin {pin:?} not declared on {:?}",
+                    ctx(),
+                    inst.cell_type
+                ))
+            })?;
+            if slice.width() != info.width {
+                return Err(NetlistError::WidthMismatch(format!(
+                    "{}.{pin}: width {} != expected {}",
+                    ctx(),
+                    slice.width(),
+                    info.width
                 )));
             }
-            self.charge_work(1 + inst.connections.len() as u64)?;
-            let ctx = || format!("instance {mod_name}.{}", inst.name);
-            let pins =
-                cell_pins(self.nl, &inst.cell_type).ok_or_else(|| NetlistError::UnknownModule {
-                    instance: format!("{mod_name}.{}", inst.name),
-                    module: inst.cell_type.clone(),
-                })?;
+            self.charge_work(slice.bits.len() as u64)?;
+            let held = BIT_BYTES * slice.bits.len() as u64;
+            self.charge_bytes(held)?;
+            resolved_bytes += held;
+            let bits = Self::resolve(scope, || format!("{}.{pin}", ctx()), slice)?;
+            resolved.insert(pin.as_str(), bits);
+        }
 
-            // Resolve + width-check every connection up front (sorted for
-            // deterministic error reporting; HashMap order is arbitrary).
-            let mut pin_names: Vec<&String> = inst.connections.keys().collect();
-            pin_names.sort();
-            let mut resolved: HashMap<&str, Vec<FlatBit>> = HashMap::new();
-            for pin in pin_names {
-                let slice = &inst.connections[pin];
-                let info = pins.iter().find(|p| &p.name == pin).ok_or_else(|| {
-                    NetlistError::Malformed(format!(
-                        "{}: pin {pin:?} not declared on {:?}",
-                        ctx(),
-                        inst.cell_type
-                    ))
-                })?;
-                if slice.width() != info.width {
-                    return Err(NetlistError::WidthMismatch(format!(
-                        "{}.{pin}: width {} != expected {}",
-                        ctx(),
-                        slice.width(),
-                        info.width
-                    )));
-                }
-                self.charge_work(slice.bits.len() as u64)?;
-                let bits = Self::resolve(scope, || format!("{}.{pin}", ctx()), slice)?;
-                resolved.insert(pin.as_str(), bits);
+        // A built-in name always means the built-in cell, even if the document
+        // also defines a module of that name (the pin table above says so too).
+        let child = if BUILTIN_CELL_TYPES.contains_key(inst.cell_type.as_str()) {
+            None
+        } else {
+            self.nl.modules.get(&inst.cell_type)
+        };
+        if let Some(child) = child {
+            // ---- user module: inline it ----
+            if self.on_stack.contains(inst.cell_type.as_str()) {
+                return Err(NetlistError::Recursive(inst.cell_type.clone()));
             }
-
-            if let Some(child) = self.nl.modules.get(&inst.cell_type) {
-                // ---- user module: inline it ----
-                if self.stack.iter().any(|m| m == &inst.cell_type) {
-                    return Err(NetlistError::Recursive(inst.cell_type.clone()));
+            if self.depth >= MAX_HIER_DEPTH {
+                return Err(NetlistError::LimitExceeded(format!(
+                    "hierarchy deeper than {MAX_HIER_DEPTH} levels at {}",
+                    ctx()
+                )));
+            }
+            let child_prefix = format!("{prefix}{}_", inst.name);
+            // Building the prefix copies up to MAX_HIER_DEPTH names, for
+            // every user instance whether or not it has any nets.
+            self.charge_bytes(child_prefix.len() as u64)?;
+            let mut child_scope: Scope = HashMap::new();
+            let mut frame_bytes = resolved_bytes; // the connected ports' bits
+                                                  // Ports: bind to the parent's bits; unconnected ports get a fresh net.
+            for port in &child.ports {
+                self.charge_work(u64::from(port.width))?;
+                let bits = match resolved.remove(port.name.as_str()) {
+                    Some(b) => b,
+                    None => {
+                        let n = self.fresh_net(
+                            format!("{child_prefix}{}", port.name),
+                            port.width,
+                            &mut frame_bytes,
+                        )?;
+                        Self::bits_of(&n, port.width)
+                    }
+                };
+                let entry = ENTRY_BYTES + port.name.len() as u64;
+                self.charge_bytes(entry)?;
+                frame_bytes += entry;
+                child_scope.entry(port.name.clone()).or_insert(bits);
+            }
+            // Internal nets: fresh flat nets.
+            for net in &child.nets {
+                // Charged even when the net is skipped below: a module
+                // may list a million nets that all shadow one port, and
+                // this loop runs once per instance of the module.
+                self.charge_work(1)?;
+                if child_scope.contains_key(&net.name) {
+                    continue;
                 }
-                if self.stack.len() >= MAX_HIER_DEPTH {
-                    return Err(NetlistError::LimitExceeded(format!(
-                        "hierarchy deeper than {MAX_HIER_DEPTH} levels at {}",
+                let n = self.fresh_net(
+                    format!("{child_prefix}{}", net.name),
+                    net.width,
+                    &mut frame_bytes,
+                )?;
+                child_scope.insert(net.name.clone(), Self::bits_of(&n, net.width));
+            }
+            self.on_stack.insert(inst.cell_type.as_str());
+            self.depth += 1;
+            return Ok(Some(Frame {
+                mod_name: inst.cell_type.as_str(),
+                module: child,
+                prefix: child_prefix,
+                scope: child_scope,
+                scope_bytes: frame_bytes,
+                next: 0,
+                entered: Some(inst.cell_type.as_str()),
+            }));
+        } else {
+            // ---- builtin cell: copy through the bit map ----
+            let mut copy_bytes = (prefix.len() + inst.name.len()) as u64;
+            for (k, c) in &inst.connections {
+                // each connection is re-emitted with a (possibly long)
+                // hierarchical net name
+                copy_bytes += (k.len() + c.net.len() + prefix.len() + 8) as u64;
+                copy_bytes += 4 * c.bits.len() as u64;
+            }
+            copy_bytes += inst
+                .parameters
+                .iter()
+                .map(|(k, v)| k.len() as u64 + json_size(v))
+                .sum::<u64>();
+            self.charge_bytes(copy_bytes)?;
+            let mut copy = inst.clone();
+            if !prefix.is_empty() {
+                copy.name = self.inst_names.unique(format!("{prefix}{}", inst.name));
+            }
+            let mut pins_sorted: Vec<_> = resolved.into_iter().collect();
+            pins_sorted.sort_by(|a, b| a.0.cmp(b.0));
+            for (pin, bits) in pins_sorted {
+                let net = &bits[0].0;
+                if bits.iter().any(|(n, _)| n != net) {
+                    return Err(NetlistError::Malformed(format!(
+                        "{}.{pin}: pin spans several flat nets, \
+                         which one NetSlice cannot express",
                         ctx()
                     )));
                 }
-                let child_prefix = format!("{prefix}{}_", inst.name);
-                let mut child_scope: Scope = HashMap::new();
-                // Ports: bind to the parent's bits; unconnected ports get a fresh net.
-                for port in &child.ports {
-                    self.charge_work(u64::from(port.width))?;
-                    let bits = match resolved.remove(port.name.as_str()) {
-                        Some(b) => b,
-                        None => {
-                            let n =
-                                self.fresh_net(format!("{child_prefix}{}", port.name), port.width)?;
-                            Self::bits_of(&n, port.width)
-                        }
-                    };
-                    child_scope.entry(port.name.clone()).or_insert(bits);
+                copy.connections.insert(
+                    pin.to_string(),
+                    NetSlice {
+                        net: net.to_string(),
+                        bits: bits.iter().map(|b| b.1).collect(),
+                    },
+                );
+            }
+            self.instances.push(copy);
+            // `resolved` was consumed above: give its bytes back
+            self.bytes = self.bytes.saturating_sub(resolved_bytes);
+        }
+        Ok(None)
+    }
+
+    /// Expand the whole hierarchy below the top module.
+    ///
+    /// The descent is **iterative**: a `Vec` of frames is the call stack. A
+    /// recursive expansion would use one native stack frame per hierarchy
+    /// level, and a depth cap alone is not a stack bound - the caller picks
+    /// the thread's stack size, and a debug build of the recursive version
+    /// overflowed a 256 KiB stack at `MAX_HIER_DEPTH`. Here native stack use
+    /// is constant; the frames live on the heap and are bounded by
+    /// `MAX_HIER_DEPTH` and the budgets.
+    fn expand_all(
+        &mut self,
+        top_name: &'a str,
+        top: &'a Module,
+        scope: Scope,
+        top_bytes: u64,
+    ) -> Result<(), NetlistError> {
+        let mut frames = vec![Frame {
+            mod_name: top_name,
+            module: top,
+            prefix: String::new(),
+            scope,
+            next: 0,
+            entered: None,
+            scope_bytes: top_bytes,
+        }];
+        while let Some(frame) = frames.last_mut() {
+            let Some(inst) = frame.module.instances.get(frame.next) else {
+                // module finished: leave it
+                if let Some(name) = frame.entered {
+                    self.on_stack.remove(name);
                 }
-                // Internal nets: fresh flat nets.
-                for net in &child.nets {
-                    if child_scope.contains_key(&net.name) {
-                        continue;
-                    }
-                    let n = self.fresh_net(format!("{child_prefix}{}", net.name), net.width)?;
-                    child_scope.insert(net.name.clone(), Self::bits_of(&n, net.width));
-                }
-                self.stack.push(inst.cell_type.clone());
-                let r = self.expand(&inst.cell_type, child, &child_prefix, &child_scope);
-                self.stack.pop();
-                r?;
-            } else {
-                // ---- builtin cell: copy through the bit map ----
-                let mut copy_bytes = (prefix.len() + inst.name.len()) as u64;
-                for (k, c) in &inst.connections {
-                    // each connection is re-emitted with a (possibly long)
-                    // hierarchical net name
-                    copy_bytes += (k.len() + c.net.len() + prefix.len() + 8) as u64;
-                    copy_bytes += 4 * c.bits.len() as u64;
-                }
-                copy_bytes += inst
-                    .parameters
-                    .iter()
-                    .map(|(k, v)| k.len() as u64 + json_size(v))
-                    .sum::<u64>();
-                self.charge_bytes(copy_bytes)?;
-                let mut copy = inst.clone();
-                if !prefix.is_empty() {
-                    copy.name = self.inst_names.unique(format!("{prefix}{}", inst.name));
-                }
-                let mut pins_sorted: Vec<_> = resolved.into_iter().collect();
-                pins_sorted.sort_by(|a, b| a.0.cmp(b.0));
-                for (pin, bits) in pins_sorted {
-                    let net = &bits[0].0;
-                    if bits.iter().any(|(n, _)| n != net) {
-                        return Err(NetlistError::Malformed(format!(
-                            "{}.{pin}: pin spans several flat nets, \
-                             which one NetSlice cannot express",
-                            ctx()
-                        )));
-                    }
-                    copy.connections.insert(
-                        pin.to_string(),
-                        NetSlice {
-                            net: net.to_string(),
-                            bits: bits.iter().map(|b| b.1).collect(),
-                        },
-                    );
-                }
-                self.instances.push(copy);
+                self.depth -= 1;
+                // the frame's scope is freed: give its bytes back
+                self.bytes = self.bytes.saturating_sub(frame.scope_bytes);
+                frames.pop();
+                continue;
+            };
+            frame.next += 1;
+            let (mod_name, module_prefix) = (frame.mod_name, &frame.prefix);
+            if let Some(child) = self.step(mod_name, inst, module_prefix, &frame.scope)? {
+                frames.push(child);
             }
         }
         Ok(())
     }
 }
 
-/// Flatten the hierarchy below `top_name` (which need not be `nl.top`).
-/// Used by `Netlist::flatten` itself and by the R10 cycle check to summarise
-/// the combinational behaviour of a module.
-pub(crate) fn flatten_module(nl: &Netlist, top_name: &str) -> Result<Netlist, NetlistError> {
-    let top = nl
-        .modules
-        .get(top_name)
-        .ok_or_else(|| NetlistError::UnknownTop(top_name.to_string()))?;
+/// One level of the explicit expansion stack (see `Flattener::expand_all`).
+struct Frame<'a> {
+    mod_name: &'a str,
+    module: &'a Module,
+    /// Hierarchical name prefix of this module's contents (`u_fa0_`).
+    prefix: String,
+    /// Local net/port name -> flat bits.
+    scope: Scope,
+    /// Index of the next instance to process.
+    next: usize,
+    /// The module name registered in `on_stack` for this frame (None: top).
+    entered: Option<&'a str>,
+    /// Bytes charged for `scope` (credited back when the frame is popped).
+    scope_bytes: u64,
+}
 
+/// Flatten the hierarchy below `top_name` (which need not be `nl.top`).
+/// Called by `Netlist::flatten` after the resource limits were checked.
+pub(crate) fn flatten_module(nl: &Netlist, top_name: &str) -> Result<Netlist, NetlistError> {
+    let (top_key, top) = nl
+        .modules
+        .get_key_value(top_name)
+        .ok_or_else(|| NetlistError::UnknownTop(crate::diag::clip(top_name)))?;
+
+    let table = CellTable::new(nl);
     let mut f = Flattener {
         nl,
+        table: &table,
         nets: top.nets.clone(),
         instances: Vec::new(),
         net_names: Names::new(
@@ -364,14 +501,28 @@ pub(crate) fn flatten_module(nl: &Netlist, top_name: &str) -> Result<Netlist, Ne
                 .chain(top.nets.iter().map(|n| n.name.clone())),
         ),
         inst_names: Names::new(top.instances.iter().map(|i| i.name.clone())),
-        stack: vec![top_name.to_string()],
+        on_stack: HashSet::from([top_key.as_str()]),
+        depth: 1,
         cells: 0,
         bits: top.nets.iter().map(|n| u64::from(n.width)).sum(),
         work: 0,
         bytes: 0,
     };
 
-    // The top scope is the identity map.
+    // The top scope is the identity map. What it will hold is charged first.
+    let mut top_bytes = 0u64;
+    for (name, width) in top
+        .ports
+        .iter()
+        .map(|p| (&p.name, p.width))
+        .chain(top.nets.iter().map(|n| (&n.name, n.width)))
+    {
+        top_bytes += ENTRY_BYTES + name.len() as u64 + BIT_BYTES * u64::from(width);
+    }
+    f.charge_bytes(top_bytes)?;
+    for n in &top.nets {
+        f.charge_bytes(NET_BYTES + 2 * n.name.len() as u64)?;
+    }
     let mut scope: Scope = HashMap::new();
     for (name, width) in top
         .ports
@@ -383,7 +534,7 @@ pub(crate) fn flatten_module(nl: &Netlist, top_name: &str) -> Result<Netlist, Ne
             .entry(name.clone())
             .or_insert_with(|| Flattener::bits_of(&Rc::from(name.as_str()), width));
     }
-    f.expand(top_name, top, "", &scope)?;
+    f.expand_all(top_key.as_str(), top, scope, top_bytes)?;
 
     let mut flat = Module::new(top_name);
     flat.ports = top.ports.clone();

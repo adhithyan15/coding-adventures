@@ -17,6 +17,42 @@
 
 ### Security
 
+- Round 4 (security review): R3 walks only a cell's input pins
+  (`PinTable.inputs`; was all pins per instance, 20 G steps); `flatten`
+  charges realistic memory (128 B per net, 24 B per bound bit, 64 B per scope
+  entry, credited back at frame pop) so `MAX_FLAT_BYTES` bounds peak heap;
+  summary output bases precomputed and `MAX_SUMMARY_PAIRS` checked while
+  pushing; more invisible characters escaped (soft hyphen, variation
+  selectors, Hangul/braille fillers, no-break and typographic spaces).
+  **Default limits tightened** (about 10x any planned chip): `MAX_JSON_BYTES`
+  4 MiB, `MAX_FLAT_CELLS` 100 000, `MAX_WIDTH` 4 096, `MAX_HIER_DEPTH` 64,
+  `MAX_FLAT_BITS` 1 000 000, `MAX_TOTAL_BITS` 4 000 000, `MAX_FLAT_WORK`
+  5 000 000, `MAX_FLAT_BYTES` 64 MiB, validate budgets scaled down. New
+  `examples/worst_case.rs` and `tests/hostile_memory.rs`; README "Worst case
+  at the limits" and "Known LOW findings".
+
+- Round 3 (security review): `validate()` output is bounded -- per rule per
+  module (`MAX_DIAGNOSTICS_PER_RULE`), globally (`MAX_DIAGNOSTICS`, errors and
+  warnings budgeted separately), names clipped in messages, `check_limits`
+  and `drivers_of` stop at the cap (`src/diag.rs`); R3 stops scanning at the
+  cap. A child module's summary is indexed by (input port, output port), so an
+  instance visits only the runs of pairs whose ports it connects, charged to
+  the step budget. Cell pin tables are built once (`CellTable`) instead of
+  cloned and linearly searched per instance. `flatten` descends iteratively
+  (explicit frame stack): native stack use no longer depends on
+  `MAX_HIER_DEPTH`, tested on a 64 KiB stack; `MAX_JSON_DEPTH` (24) bounds the
+  JSON parser's recursion and parameter nesting. Audit-found: `flatten`
+  charges nets that shadow a port and the hierarchical prefix copy.
+  `sanitize_message` also escapes U+2028/2029, U+061C, U+2060..U+206F, U+180E,
+  U+FFF9..FFFB and the tags block. `Direction` is now `Copy`. A test fails if
+  serde_json's `preserve_order` or `arbitrary_precision` is enabled.
+  Diagnostics order changed (R8-R13 now come out children-first). README has
+  the loop/allocation audit table. New tests: `tests/hostile_amplifiers.rs`,
+  64 KiB-stack tests in `tests/hostile_cwe674_recursion.rs`.
+  Fixed: a module named like a built-in (`BUF`) was the built-in for
+  validation but the user module for `flatten`; built-ins now win everywhere.
+  New edge-case tests in `tests/hostile_edges.rs`.
+
 - Hardened against hostile JSON: zero and oversized widths are rejected
   (`from_json`, `validate`, `flatten`) instead of panicking or allocating per
   bit; `flatten` has instance, bit and depth budgets (`MAX_FLAT_CELLS`,
