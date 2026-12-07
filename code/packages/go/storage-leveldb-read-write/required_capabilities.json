@@ -7,26 +7,26 @@
       "category": "fs",
       "action": "list",
       "target": "caller-provided existing LevelDB directory",
-      "justification": "Open lists the supplied directory to discover CURRENT, the selected manifest, live tables, and reusable WALs; CreateLockedRoot checks under LOCK that no unrelated entries can be adopted."
+      "justification": "Open lists the supplied directory to discover CURRENT, the selected manifest, live tables, and reusable WALs; RetryLockedRoot assesses bootstrap entries under LOCK before applying any canonical retry actions, and CreateLockedRoot checks that no unrelated entries can be adopted."
     },
     {
       "category": "fs",
       "action": "read",
       "target": "caller-provided existing LevelDB directory and selected manifest, table, and WAL files",
-      "justification": "Open reads CURRENT and manifest metadata, verifies held live tables, and replays selected WAL contents."
+      "justification": "Open reads CURRENT and manifest metadata, verifies held live tables, and replays selected WAL contents; RetryLockedRoot reads bounded canonical bootstrap entries under the retained session."
     },
     {
       "category": "fs",
       "action": "write",
-      "target": "caller-provided existing selected newest LevelDB WAL file and newly created bootstrap files",
-      "justification": "OpenRoot repairs and appends to the selected newest WAL; CreateLockedRoot writes and syncs newly created manifest, empty WAL, and CURRENT staging files."
+      "target": "caller-provided existing selected LevelDB WAL file, newly created bootstrap files, and one canonical successor WAL under the retained locked directory",
+      "justification": "OpenRoot repairs and appends to the selected newest WAL; CreateLockedRoot writes new bootstrap files, while RetryLockedRoot writes exact canonical suffixes and syncs files and directory metadata. RotateWAL exclusively creates and syncs a new canonical WAL file and syncs its containing directory before installing its writer."
     },
     {
       "category": "fs",
       "action": "create",
-      "target": "conventional LOCK entry and initial MANIFEST-000001, 000002.log, 000001.dbtmp, and CURRENT names under the caller-provided existing directory",
-      "justification": "OpenLockedRoot may create LOCK; CreateLockedRoot exclusively creates the initial manifest, WAL, and staging file, then publishes CURRENT only when absent."
+      "target": "conventional LOCK entry, initial MANIFEST-000001, 000002.log, 000001.dbtmp, CURRENT names, and one canonical successor WAL basename under the retained locked directory",
+      "justification": "OpenLockedRoot and RetryLockedRoot may create LOCK; CreateLockedRoot exclusively creates the initial manifest, WAL, and staging file, while RetryLockedRoot creates only canonical missing entries and publishes CURRENT only when absent. RotateWAL exclusively creates only the next canonical numbered WAL through the retained locked directory adapter."
     }
   ],
-  "justification": "The package lists and reads the caller-provided directory, writes the selected newest WAL and new bootstrap files, and creates only conventional LOCK and initial bootstrap names without overwriting existing destinations or adopting unrelated existing files."
+  "justification": "The package lists and reads the caller-provided directory, writes the selected newest WAL and new bootstrap or successor WAL files, and creates only conventional LOCK, initial bootstrap names, and one canonical successor WAL without overwriting existing destinations or adopting unrelated existing files."
 }
