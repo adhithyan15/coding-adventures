@@ -52,6 +52,9 @@ type CapabilityString string
 // a developer should be able to open the file, navigate to the line, and
 // immediately understand what to add to required_capabilities.json.
 type DetectedCapability struct {
+	// source is the physical location used only for deterministic ordering.
+	source sourcePosition
+
 	// File is the path to the source file, relative to the analyzed directory.
 	File string
 
@@ -71,6 +74,9 @@ type DetectedCapability struct {
 // everything else remains a CAP002 violation because it defeats static
 // capability analysis (dynamic dispatch, native code interop, linker tricks).
 type BannedConstruct struct {
+	// source is the physical location used only for deterministic ordering.
+	source sourcePosition
+
 	// File is the path to the source file, relative to the analyzed directory.
 	File string
 
@@ -95,6 +101,12 @@ type BannedConstruct struct {
 //     Fix: remove it, or for supported FFI-style constructs add the matching
 //     banned_construct_exceptions entry plus the required ffi capability.
 type Violation struct {
+	// source and semantic tie fields keep the existing display text independent
+	// from the deterministic order. They are intentionally not exported.
+	source        sourcePosition
+	sortPrimary   string
+	sortSecondary string
+
 	// Code is the short error code, "CAP001" or "CAP002".
 	Code string
 
@@ -157,7 +169,10 @@ func (r *AnalysisResult) Passed() bool {
 // The fix instruction is embedded so developers can act immediately.
 func newViolationCAP001(d DetectedCapability) Violation {
 	return Violation{
-		Code: "CAP001",
+		Code:          "CAP001",
+		source:        d.source,
+		sortPrimary:   string(d.Capability),
+		sortSecondary: d.Evidence,
 		Message: fmt.Sprintf(
 			"%s:%d: [CAP001] undeclared capability: %s (%s) — add to required_capabilities.json and regenerate gen_capabilities.go",
 			d.File, d.Line, d.Capability, d.Evidence,
@@ -182,7 +197,10 @@ func newViolationCAP002Hint(b BannedConstruct, hint string) Violation {
 		message += " — " + hint
 	}
 	return Violation{
-		Code:    "CAP002",
-		Message: message,
+		Code:          "CAP002",
+		source:        b.source,
+		sortPrimary:   b.Construct,
+		sortSecondary: b.Kind,
+		Message:       message,
 	}
 }
