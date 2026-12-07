@@ -1,6 +1,7 @@
 //! HNL data model: Port, Net, NetSlice, Instance, Module, Netlist.
 //!
-//! Includes JSON serde (stable schema) and structural validation rules R1-R11.
+//! Includes JSON serde (stable schema) and structural validation rules R1-R11, R13
+//! (plus R8-R10 via [`crate::analysis`]) and `Netlist::flatten`.
 
 use std::collections::HashMap;
 
@@ -235,6 +236,19 @@ impl Netlist {
         NetlistStats { cell_counts, total_cells, total_nets }
     }
 
+    /// Inline every instance of a user module into the top module.
+    ///
+    /// Returns a new netlist whose only module is `top`, containing only
+    /// built-in cells. See [`crate::flatten`] for the algorithm and the
+    /// naming scheme (`inst_subinst_net`). Flattening a flat netlist returns
+    /// an identical copy.
+    ///
+    /// Errors: unknown top, unknown module/cell type, recursion, width
+    /// mismatch, or a connection naming an undeclared net / pin / bit.
+    pub fn flatten(&self) -> Result<Netlist, NetlistError> {
+        crate::flatten::flatten_module(self, &self.top)
+    }
+
     pub fn validate(&self) -> ValidationReport {
         validate_netlist(self)
     }
@@ -256,6 +270,16 @@ pub enum NetlistError {
     Json(serde_json::Error),
     BadFormat(String),
     VersionMismatch { file: String, lib: String },
+    /// `flatten`: the `top` module is not in `modules`.
+    UnknownTop(String),
+    /// `flatten`: an instance names neither a built-in cell nor a module.
+    UnknownModule { instance: String, module: String },
+    /// `flatten`: a module (transitively) instantiates itself (rule R11).
+    Recursive(String),
+    /// `flatten`: a connection's width differs from its pin's width (rule R5).
+    WidthMismatch(String),
+    /// `flatten`: a connection is structurally broken (rules R4/R6/R7).
+    Malformed(String),
 }
 
 impl std::fmt::Display for NetlistError {
@@ -266,6 +290,15 @@ impl std::fmt::Display for NetlistError {
             NetlistError::VersionMismatch { file, lib } => {
                 write!(f, "HNL version mismatch: file={file}, lib={lib}")
             }
+            NetlistError::UnknownTop(m) => write!(f, "top module {m:?} not in modules"),
+            NetlistError::UnknownModule { instance, module } => {
+                write!(f, "instance {instance}: unknown cell type or module {module:?}")
+            }
+            NetlistError::Recursive(m) => {
+                write!(f, "module {m:?} transitively instantiates itself")
+            }
+            NetlistError::WidthMismatch(m) => write!(f, "width mismatch: {m}"),
+            NetlistError::Malformed(m) => write!(f, "malformed netlist: {m}"),
         }
     }
 }
@@ -297,6 +330,21 @@ fn validate_netlist(nl: &Netlist) -> ValidationReport {
 
     for (mod_name, module) in &nl.modules {
         validate_module(mod_name, module, nl, &mut report);
+    }
+
+    // R8, R9, R10, R13 — bit-level driver and cycle analysis, per module.
+    // Sorted so the diagnostics come out in a stable order.
+    let mut names: Vec<&String> = nl.modules.keys().collect();
+    names.sort();
+    let mut summaries = HashMap::new();
+    for mod_name in names {
+        crate::analysis::check_connectivity(
+            mod_name,
+            &nl.modules[mod_name],
+            nl,
+            &mut summaries,
+            &mut report,
+        );
     }
 
     // R11 — no transitive self-instantiation.

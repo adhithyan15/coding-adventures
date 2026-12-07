@@ -165,6 +165,8 @@ Executable model: `hardware_vm.HnlSimulator` (see `hardware-vm.md`).
 
 A module can instantiate other modules. There is no requirement that a netlist be flat. Tools that need a flat view (typically place & route) call a `flatten()` pass that walks the hierarchy and inlines.
 
+**Flatten naming (normative, Rust implementation):** a cell or net named `n` inside instance `i` becomes `i_n`; nested levels concatenate (`u_h1_u_fa0_axb`). A child port left unconnected becomes a fresh net `i_<port>`. On a name clash (`a_b`+`c` vs `a`+`b_c`) a suffix `_1`, `_2`, ... is appended in visit order, so output is deterministic. Top-level names are never changed (flattening a flat netlist is the identity). Child port bit `k` binds to the parent slice's `bits[k]` (little-endian). Errors: unknown top/module, recursion, width mismatch, undeclared net/pin/bit. INOUT ports flatten like any other port (pure aliasing). R8/R9/R10/R13 apply per module and hold on the flattened result.
+
 ```
 top
 ├── u_fa0 : full_adder
@@ -448,11 +450,11 @@ The validator runs after every transformation. A netlist is valid iff:
 | **R6** Net referenced exists | Error | Every `NetSlice.net` names a real net in the module (or a port). |
 | **R7** Bit indices in range | Error | Every `bits[i]` is `0 <= i < net.width`. |
 | **R8** Single driver per net bit | Error | For each (net, bit), at most one output pin or one `input` port drives it (unless all drivers are `TBUF` — wired-OR exception). |
-| **R9** Every used input has a driver | Error | For each (net, bit) referenced by an input pin, exactly one driver exists somewhere. |
-| **R10** No combinational cycles | Error | Cycles in the cell graph are only allowed if at least one edge crosses a sequential cell (DFF/DLATCH). Detected by a graph walk that "cuts" sequential cells. |
+| **R9** Every used input has a driver | Error | For each (net, bit) referenced by a cell input pin, at least one driver exists (R8 enforces "at most one"). `CONST_*` cells and module `INPUT` ports are drivers; `INOUT` is externally driven. |
+| **R10** No combinational cycles | Error | Cycles in the cell graph are only allowed if at least one edge crosses a sequential cell (DFF/DLATCH). Detected by a graph walk that "cuts" sequential cells. Implemented at net-bit level; instances of user modules use a per-module summary of which input bits combinationally reach which output bits. |
 | **R11** Module not self-instantiating | Error | A module cannot directly or transitively instantiate itself (no recursion in hardware). |
 | **R12** Naming convention | Warning | Names match `[A-Za-z_][A-Za-z0-9_$]*`. |
-| **R13** Output port driven | Warning | Every output port has at least one driver inside the module. |
+| **R13** Output port driven | Warning | Every output port bit has at least one driver inside the module (bit level; `INOUT` ports count as externally driven). |
 
 The cycle check (R10) is the most expensive — it requires building the cell graph (V = cells + ports, E = pin connections via nets) and running cycle detection while marking edges from a sequential cell's input as "broken." The existing `directed-graph` package's cycle detection is the right tool.
 
@@ -680,7 +682,7 @@ These are deferred to a future spec (`hnl-streaming.md`); v1 is in-memory only a
 3. **Versioning** — when HNL evolves (it will), how do we handle older files?
    - Header has `version: "0.1.0"`. Add a migration table in a future revision; for v1, refuse to load mismatched majors.
 
-4. **Hierarchical net naming for cross-module debugging** — when a flatten happens, internal nets get prefixed (e.g., `u_fa0.axb` becomes `u_fa0_axb`). This is unambiguous but ugly for debug. Consider a "preserve_hierarchical_names" flag.
+4. **Hierarchical net naming for cross-module debugging** — (naming scheme now fixed, see Hierarchy section) when a flatten happens, internal nets get prefixed (e.g., `u_fa0.axb` becomes `u_fa0_axb`). This is unambiguous but ugly for debug. Consider a "preserve_hierarchical_names" flag.
 
 5. **Should we have an "AIG" (And-Inverter Graph) level alongside generic and stdcell?**
    - AIG is what ABC operates on internally and enables huge optimization wins.

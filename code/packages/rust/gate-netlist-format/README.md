@@ -65,9 +65,38 @@ bus into scalar nets.
 |------|------|
 | `Netlist`, `Module`, `Instance`, `Net`, `Port`, `NetSlice`, `Direction`, `Level` | The data model |
 | `NetlistError` | Parse / construction failures, named rather than stringly-typed |
-| `ValidationReport` | Structural checks — dangling nets, width mismatches, unknown cell types |
+| `ValidationReport` | Structural checks — R1-R11, R13 (unknown cells, widths, drivers, cycles) |
+| `Netlist::flatten` | Inline the hierarchy into the top module |
 | `NetlistStats` | Cell and net counts, for pipeline reporting |
 | `BUILTIN_CELL_TYPES`, `CellTypeSig` | The GENERIC cell vocabulary and pin signatures |
+
+## Flattening
+
+`Netlist::flatten() -> Result<Netlist, NetlistError>` inlines every instance of
+a user module, leaving only the top module with built-in cells. Simulators and
+AIG importers want that flat view.
+
+```text
+top: u1 : inv2 (i=x, o=mid)        flat top: u1_a : NOT (A=x,    Y=u1_t)
+inv2: a: NOT i->t ; b: NOT t->o               u1_b : NOT (A=u1_t, Y=mid)
+```
+
+Naming: hierarchical names are joined with `_` (`u_fa0_u_x1`, nets
+`u_fa0_axb`); a clash gets a `_1`, `_2`, ... suffix. Top-level names are never
+touched, so flattening a flat netlist is the identity. Connections are
+resolved bit by bit (`bits[i]` is pin bit `i`), so multi-bit ports and slices
+work. Errors: `UnknownTop`, `UnknownModule`, `Recursive`, `WidthMismatch`,
+`Malformed`.
+
+## Validation rules
+
+`validate()` implements R1-R7, R11 and, at bit level, **R8** (at most one
+driver per net bit; an all-`TBUF` bus is exempt), **R9** (every bit read by a
+cell input pin is driven; error), **R10** (no combinational cycle; paths
+through `DFF*`/`DLATCH` are cut, and child modules are summarised so a
+registered child does not look cyclic; error, one cycle path reported) and
+**R13** (every OUTPUT port bit is driven; warning, as in the spec). `INPUT`
+port bits count as drivers; `INOUT` bits count as externally driven.
 
 ## Consumers
 

@@ -41,7 +41,9 @@
 //! }
 //! ```
 
+pub(crate) mod analysis;
 pub mod cells;
+mod flatten;
 pub mod netlist;
 
 pub use cells::{CellTypeSig, BUILTIN_CELL_TYPES};

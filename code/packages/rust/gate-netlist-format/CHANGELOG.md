@@ -1,5 +1,26 @@
 # Changelog — `gate-netlist-format`
 
+## 0.2.0 — 2026-12-07
+
+### Added
+
+- **`Netlist::flatten()`** — inlines every user-module instance into the top
+  module (bit-level port binding, `_`-joined hierarchical names with a
+  deterministic `_N` suffix on clashes, flat netlist is the identity).
+  New `NetlistError` variants: `UnknownTop`, `UnknownModule`, `Recursive`,
+  `WidthMismatch`, `Malformed`.
+- **Validator rules R8** (single driver per net bit, all-`TBUF` bus exempt),
+  **R9** (read bits must be driven, error), **R10** (no combinational cycles,
+  iterative Kahn + predecessor walk, flops/latches cut, hierarchy summarised;
+  one cycle path reported) and **R13** (undriven OUTPUT port bit, warning).
+- `tests/test_flatten_rules.rs` covering all of the above.
+
+### Notes
+
+- Severities follow the spec table: R9 error, R13 warning.
+- `NetSlice::bits` is documented (spec) as little-endian: `bits[i]` is pin
+  bit `i`. `NetSlice::range` still returns MSB-first; unchanged here.
+
 ## Unreleased — 2026-08-18
 
 Brought under CI: the crate had no `BUILD` file, so nothing ever ran its tests
