@@ -35,8 +35,42 @@
 //! flop at 0 as a convention of this model only; do not rely on it in a
 //! proof.
 
+use std::fmt;
+
 use crate::error::HnlfError;
 use crate::model::FlatNetlist;
+
+/// A caller handed [`Machine`] a vector of the wrong length.
+///
+/// ## Why this is an error and not a padding rule
+///
+/// The model is *evidence*: it votes in lock-step comparisons against
+/// simulators. If it quietly read a missing input bit as 0, or dropped an
+/// extra one, a caller's wiring mistake could produce a false "agree". So
+/// the model fails closed: the lengths must match exactly, and the check
+/// happens before any state is touched. The message carries numbers only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MachineError {
+    /// The state vector length is not the flop count `F`.
+    StateLength { expected: usize, got: usize },
+    /// The input vector length is not `IB`, the total input bits.
+    InputLength { expected: usize, got: usize },
+}
+
+impl fmt::Display for MachineError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            MachineError::StateLength { expected, got } => {
+                write!(f, "state vector has {got} bits, expected {expected}")
+            }
+            MachineError::InputLength { expected, got } => {
+                write!(f, "input vector has {got} bits, expected {expected}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for MachineError {}
 
 /// A validated netlist plus its state vector.
 pub struct Machine<'a> {
@@ -59,17 +93,45 @@ impl<'a> Machine<'a> {
         &self.q
     }
 
-    /// Overwrite the stored state. `q.len()` must equal the flop count;
-    /// extra or missing bits are ignored/zero-filled so this never panics.
-    pub fn set_state(&mut self, q: &[bool]) {
-        for (k, slot) in self.q.iter_mut().enumerate() {
-            *slot = q.get(k).copied().unwrap_or(false);
+    /// Overwrite the stored state. `q.len()` must equal the flop count `F`
+    /// exactly (an empty `q` is right when `F = 0`); otherwise
+    /// [`MachineError::StateLength`] is returned and the state is unchanged.
+    pub fn set_state(&mut self, q: &[bool]) -> Result<(), MachineError> {
+        if q.len() != self.q.len() {
+            return Err(MachineError::StateLength {
+                expected: self.q.len(),
+                got: q.len(),
+            });
+        }
+        self.q.copy_from_slice(q);
+        Ok(())
+    }
+
+    /// Refuse an input vector whose length is not exactly `IB`.
+    ///
+    /// ## The input vector
+    ///
+    /// `u[i]` is the bit with id `2 + i`, so the vector lists every input
+    /// bit in id order, port after port, LSB first. Its length must equal
+    /// `IB` ([`FlatNetlist::input_bits`]) exactly. The clock is an input id
+    /// like any other, so its entry must be present; its value is ignored.
+    /// With `IB = 0` the only valid vector is the empty one.
+    fn check_inputs(&self, u: &[bool]) -> Result<(), MachineError> {
+        let expected = self.net.input_bits() as usize;
+        if u.len() == expected {
+            Ok(())
+        } else {
+            Err(MachineError::InputLength {
+                expected,
+                got: u.len(),
+            })
         }
     }
 
     /// The value of every id (rules 1-5), given `u`: one bit per input id in
     /// id order (`u[i]` is the bit with id `2 + i`; the clock's entry is
-    /// ignored). Missing entries read as 0.
+    /// ignored). The caller has already checked `u.len() == IB`, so every
+    /// index below is in range.
     ///
     /// Returns `(values, q_eff)`.
     fn values(&self, u: &[bool]) -> (Vec<bool>, Vec<bool>) {
@@ -80,7 +142,7 @@ impl<'a> Machine<'a> {
         let mut val = vec![false; net.id_count() as usize];
         val[1] = true;
         for (i, slot) in val.iter_mut().enumerate().take(q0).skip(2) {
-            *slot = Some(i) != clock && u.get(i - 2).copied().unwrap_or(false);
+            *slot = Some(i) != clock && u[i - 2];
         }
         // Pass 1: flops provisionally 0; only R and S (state-independent)
         // are read from this pass.
@@ -121,18 +183,25 @@ impl<'a> Machine<'a> {
 
     /// The output bits (all ports, in order, LSB first) under the current
     /// state and `u`, with asynchronous reset/set applied (`q_eff`).
-    pub fn outputs(&self, u: &[bool]) -> Vec<bool> {
+    /// `u.len()` must equal `IB` (see [`Machine::set_state`] for the failure
+    /// shape; here it is [`MachineError::InputLength`]).
+    pub fn outputs(&self, u: &[bool]) -> Result<Vec<bool>, MachineError> {
+        self.check_inputs(u)?;
         let (val, _) = self.values(u);
-        self.net
+        Ok(self
+            .net
             .outputs
             .iter()
             .flat_map(|p| p.bits.iter().map(|&id| val[id as usize]))
-            .collect()
+            .collect())
     }
 
     /// One clock cycle: asynchronous update, then the rising edge. Returns
     /// the outputs observed after the asynchronous update (before the edge).
-    pub fn step(&mut self, u: &[bool]) -> Vec<bool> {
+    /// `u.len()` must equal `IB`; the length is checked before anything is
+    /// touched, so a refused `step` leaves the state unchanged.
+    pub fn step(&mut self, u: &[bool]) -> Result<Vec<bool>, MachineError> {
+        self.check_inputs(u)?;
         let (val, q_eff) = self.values(u);
         let outs: Vec<bool> = self
             .net
@@ -159,6 +228,6 @@ impl<'a> Machine<'a> {
             .collect();
         debug_assert_eq!(q_eff.len(), next.len());
         self.q = next;
-        outs
+        Ok(outs)
     }
 }

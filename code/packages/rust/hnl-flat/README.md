@@ -78,10 +78,12 @@ let (same_net, id) = read_with_identity(bytes, &Limits::default())?;
 assert_eq!(same_net, net);
 assert_eq!(id, identity(bytes));
 
-// The reference model of the cycle semantics (spec 1.5).
+// The reference model of the cycle semantics (spec 1.5). The input vector
+// has exactly `IB` entries (`u[i]` is input id `2 + i`; the clock's entry is
+// required but ignored); a wrong length is a `MachineError`, never padded.
 let m = Machine::new(&net)?;
-assert_eq!(m.outputs(&[true]), [false]); // NOT 1 = 0
-# Ok::<(), hnl_flat::HnlfError>(())
+assert_eq!(m.outputs(&[true]).unwrap(), [false]); // NOT 1 = 0
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 Raising a `Limits` field (up to `Limits::CEILING`, which `read` and `write`
@@ -122,8 +124,8 @@ llvm-cov report --show-branch-summary --instr-profile=cov/all.profdata <test bin
 
 | Gate | Result |
 |---|---|
-| Line coverage (`src/`) | 99.82% (1,134 lines, 2 missed: the `InputTooLarge` output-size path of `write`, which only the ignored release test reaches, and the `?` on a `fmt` write in `Display`) |
-| Branch coverage (`src/`) | 99.55% (220 branches, 1 missed: the same output-size branch of `write`) |
+| Line coverage (`src/`) | 99.83% (1,158 lines, 2 missed: the `InputTooLarge` output-size path of `write`, which only the ignored release test reaches, and the `?` on a `fmt` write in `Display`) |
+| Branch coverage (`src/`) | 99.55% (224 branches, 1 missed: the same output-size branch of `write`) |
 | Function coverage | 100% |
 | `cargo clippy -p hnl-flat --all-targets -- -D warnings` | clean |
 | `cargo fmt -p hnl-flat --check` | clean |

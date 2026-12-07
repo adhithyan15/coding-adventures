@@ -58,7 +58,7 @@ fn read_of_write_is_identity_on_random_valid_values() {
         let mut m = Machine::new(&x).unwrap();
         for _ in 0..4 {
             let u: Vec<bool> = (0..x.input_bits()).map(|_| rng.chance(1, 2)).collect();
-            m.step(&u);
+            m.step(&u).unwrap();
         }
         flops += x.flops.len();
         cells += x.cells.len();

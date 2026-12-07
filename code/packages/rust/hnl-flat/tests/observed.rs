@@ -47,8 +47,8 @@ fn observed_a_flop_may_feed_itself() {
     let n = ok(b);
     assert_eq!(n.flops[0].d, 3);
     let mut m = Machine::new(&n).unwrap();
-    m.set_state(&[true]);
-    m.step(&[false]);
+    m.set_state(&[true]).unwrap();
+    m.step(&[false]).unwrap();
     assert_eq!(m.state(), [true]);
 }
 

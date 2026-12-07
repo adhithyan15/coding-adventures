@@ -72,7 +72,7 @@ fn a_maximum_size_default_file_reads_writes_and_hashes_on_a_64k_stack() {
         let mut m = Machine::new(&net).unwrap();
         let mut u = vec![false; 2];
         u[1] = true;
-        let o = time("eval", 5_000, || m.step(&u));
+        let o = time("eval", 5_000, || m.step(&u).unwrap());
         assert_eq!(o, [true]); // the chain of BUFs copies `a`
     });
 }

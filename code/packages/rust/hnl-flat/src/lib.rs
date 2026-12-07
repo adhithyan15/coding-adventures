@@ -65,5 +65,5 @@ pub use model::{
     MAX_HEADER_LEN,
 };
 pub use read::read;
-pub use sim::Machine;
+pub use sim::{Machine, MachineError};
 pub use write::{identity, read_with_identity, write};
