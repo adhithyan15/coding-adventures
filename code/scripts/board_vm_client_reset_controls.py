@@ -37,15 +37,20 @@ RECEIPT_ROOT = Path(
 )
 RESPONSE_EXCHANGE_FIXTURE = "code/fixtures/board-vm/protocol/v1/response-exchanges.tsv"
 EXTERNAL_COMPILE_INPUTS = (RESPONSE_EXCHANGE_FIXTURE,)
-LOCAL_CLOSURE = (
-    "board-vm-client",
-    "board-vm-device",
-    "board-vm-host",
-    "board-vm-ir",
-    "board-vm-loopback",
-    "board-vm-protocol",
-    "board-vm-runtime",
-)
+# Lock the selected Cargo package identities and their real workspace
+# directories. The IR and protocol evidence tests add three local crates.
+LOCAL_CLOSURE = {
+    "board-vm-client": ("0.1.0", "board-vm-client"),
+    "board-vm-device": ("0.1.0", "board-vm-device"),
+    "board-vm-host": ("0.1.0", "board-vm-host"),
+    "board-vm-ir": ("0.1.0", "board-vm-ir"),
+    "board-vm-loopback": ("0.1.0", "board-vm-loopback"),
+    "board-vm-protocol": ("0.1.0", "board-vm-protocol"),
+    "board-vm-runtime": ("0.1.0", "board-vm-runtime"),
+    "coding_adventures_sha256": ("0.1.0", "sha256"),
+    "coding_adventures_test_bootstrap": ("0.5.2", "test-bootstrap"),
+    "coding_adventures_zeroize": ("0.1.1", "zeroize"),
+}
 TESTS = (
     "reset_vm_emits_the_literal_empty_request_and_accepts_only_empty_ack",
     "reset_vm_rejects_nonempty_ack_and_uses_next_request_id_after_refusal",
@@ -593,9 +598,12 @@ def selected_manifest_projection() -> tuple[str, list[tuple[str, str]], list[tup
             pending.append(dependency_manifest)
 
     local = sorted((name, doc["package"]["version"]) for name, (_, doc, _) in visited.items())
-    expected_names = sorted(LOCAL_CLOSURE)
-    if [name for name, _ in local] != expected_names:
-        raise RuntimeError(f"canonical RESET local closure changed: {local}; expected names {expected_names}")
+    expected_local = sorted((name, version) for name, (version, _) in LOCAL_CLOSURE.items())
+    if local != expected_local:
+        raise RuntimeError(f"canonical RESET local closure changed: {local}; expected {expected_local}")
+    for name, (_, directory) in LOCAL_CLOSURE.items():
+        if visited[name][0] != (RUST_SOURCE / directory / "Cargo.toml").resolve():
+            raise RuntimeError(f"canonical RESET manifest path changed for {name}")
     resolved = sorted((name, version, None) for name, version in local)
     for name, version in local:
         identity = (name, version, None)
@@ -681,8 +689,9 @@ def write_reduced_workspace(root: Path, source_variant: str, canonical_resolver:
     rust.mkdir(parents=True)
     copied_packages = []
     for package_name, version in expected_local:
-        destination = rust / package_name
-        files = copy_committed_package(package_name, destination)
+        directory = LOCAL_CLOSURE[package_name][1]
+        destination = rust / directory
+        files = copy_committed_package(directory, destination)
         copied_packages.append({
             "name": package_name,
             "version": version,
@@ -710,7 +719,7 @@ def write_reduced_workspace(root: Path, source_variant: str, canonical_resolver:
     config_destination.parent.mkdir(parents=True, exist_ok=True)
     config_bytes = committed_file_bytes("code/packages/rust/.cargo/config.toml")
     (config_destination).write_bytes(config_bytes)
-    members = [name for name, _ in expected_local]
+    members = sorted(LOCAL_CLOSURE[name][1] for name, _ in expected_local)
     canonical_manifest_bytes = committed_file_bytes("code/packages/rust/Cargo.toml")
     workspace_manifest = canonical_manifest_bytes.decode("utf-8")
     member_blocks = list(re.finditer(r"(?ms)^members\s*=\s*\[.*?^\]", workspace_manifest))
@@ -732,7 +741,7 @@ def write_reduced_workspace(root: Path, source_variant: str, canonical_resolver:
             raise RuntimeError(f"{source_variant}: mutation anchor count {count}, expected 1")
         subject.write_bytes(source.replace(mutant["anchor"], mutant["replacement"], 1))
     for package in copied_packages:
-        package_root = rust / package["name"]
+        package_root = rust / LOCAL_CLOSURE[package["name"]][1]
         package["retained_files"] = [
             {"path": item["path"], "sha256": sha256((package_root / item["path"]).read_bytes())}
             for item in package["committed_files"]

@@ -199,7 +199,6 @@ enum RepositorySourceInputBoundaryProjection {
                   "code/packages/python/clr-simulator",
                   "code/packages/python/device-simulator",
                   "code/packages/python/dsp-wavelets",
-                  "code/packages/python/fp-arithmetic",
                   "code/packages/python/gpu-core",
                   "code/packages/python/grammar-tools",
                   "code/packages/python/indian-music-theory",
