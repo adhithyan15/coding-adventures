@@ -100,16 +100,24 @@ impl Names {
         }
     }
 
-    fn unique(&mut self, wanted: String) -> String {
+    /// Returns the unique name and the bytes of EXTRA copies this call left
+    /// behind besides the returned name and its entry in `used`: on a clash
+    /// the `next` map keeps a copy of `wanted` as its key (charged by the
+    /// caller, which already charges the returned name and its `used` entry).
+    fn unique(&mut self, wanted: String) -> (String, u64) {
         if self.used.insert(wanted.clone()) {
-            return wanted;
+            return (wanted, 0);
+        }
+        let mut extra = 0;
+        if !self.next.contains_key(&wanted) {
+            extra = SET_SLOT_BYTES + r16(wanted.len());
         }
         let counter = self.next.entry(wanted.clone()).or_insert(1);
         loop {
             let cand = format!("{wanted}_{counter}");
             *counter += 1;
             if self.used.insert(cand.clone()) {
-                return cand;
+                return (cand, extra);
             }
         }
     }
@@ -156,6 +164,9 @@ struct Flattener<'a> {
 const PARAM_BYTES: u64 = 192;
 /// Fixed cost of one cloned connection (key, `NetSlice`, bits `Vec` header).
 const CONN_BYTES: u64 = 176;
+/// A `HashSet<String>` / `HashMap<String, _>` slot: key header plus control
+/// byte and load-factor slack.
+const SET_SLOT_BYTES: u64 = 48;
 /// Fixed cost of one cloned instance record (struct, two map headers, names).
 const INST_BYTES: u64 = 192;
 
@@ -212,13 +223,17 @@ impl<'a> Flattener<'a> {
             )));
         }
         self.charge_work(u64::from(width))?;
-        // persistent: the net record, the used-names entry, the name twice
-        self.charge_bytes(NET_BYTES + 2 * name.len() as u64)?;
-        // scope-lived: the bound bits (the `Vec` is built by the caller next)
-        let scope = ENTRY_BYTES + name.len() as u64 + BIT_BYTES * u64::from(width);
+        // persistent: the net record, the used-names entry (slot + copy) and
+        // the name in `Net`
+        self.charge_bytes(NET_BYTES + SET_SLOT_BYTES + 2 * r16(name.len()))?;
+        // scope-lived: the `Rc<str>` copy of the name and the bound bits (the
+        // `Vec` is built by the caller next)
+        let scope = ENTRY_BYTES + r16(name.len()) + BIT_BYTES * u64::from(width);
         self.charge_bytes(scope)?;
         *frame_bytes += scope;
-        let name = self.net_names.unique(name);
+        let (name, extra) = self.net_names.unique(name);
+        // a clash leaves one more copy (the base name) in the counter map
+        self.charge_bytes(extra)?;
         // Built directly: `Net::new` asserts, and widths were checked upstream.
         self.nets.push(Net {
             name: name.clone(),
@@ -387,14 +402,22 @@ impl<'a> Flattener<'a> {
             }));
         } else {
             // ---- builtin cell: copy through the bit map ----
-            let mut copy_bytes = INST_BYTES + r16(prefix.len() + inst.name.len());
+            // The flat name is stored in the copy AND in the used-names set.
+            let flat_name = if prefix.is_empty() {
+                0
+            } else {
+                SET_SLOT_BYTES + r16(prefix.len() + inst.name.len())
+            };
+            let mut copy_bytes = INST_BYTES + r16(prefix.len() + inst.name.len()) + flat_name;
             for (k, c) in &inst.connections {
-                // each connection is re-emitted with a (possibly long)
-                // hierarchical net name
-                copy_bytes += CONN_BYTES
-                    + r16(k.len())
-                    + r16(c.net.len() + prefix.len())
-                    + r16(4 * c.bits.len());
+                // Each connection is re-emitted with the RESOLVED flat net
+                // name, which may be an ancestor's long net, not this
+                // instance's own net name plus prefix.
+                let flat_net = match resolved.get(k.as_str()).and_then(|b| b.first()) {
+                    Some(bit) => bit.0.len(),
+                    None => c.net.len() + prefix.len(),
+                };
+                copy_bytes += CONN_BYTES + r16(k.len()) + r16(flat_net) + r16(4 * c.bits.len());
             }
             copy_bytes += inst
                 .parameters
@@ -404,7 +427,13 @@ impl<'a> Flattener<'a> {
             self.charge_bytes(copy_bytes)?;
             let mut copy = inst.clone();
             if !prefix.is_empty() {
-                copy.name = self.inst_names.unique(format!("{prefix}{}", inst.name));
+                // exact capacity: `format!` may over-allocate up to 2x
+                let mut wanted = String::with_capacity(prefix.len() + inst.name.len());
+                wanted.push_str(prefix);
+                wanted.push_str(&inst.name);
+                let (name, extra) = self.inst_names.unique(wanted);
+                self.charge_bytes(extra)?;
+                copy.name = name;
             }
             let mut pins_sorted: Vec<_> = resolved.into_iter().collect();
             pins_sorted.sort_by(|a, b| a.0.cmp(b.0));

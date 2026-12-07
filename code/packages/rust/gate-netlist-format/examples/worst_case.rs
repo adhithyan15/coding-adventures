@@ -596,5 +596,63 @@ fn main() {
                 &format!(" {}", if r.is_ok() { "ok" } else { "limit error" }),
             );
         }
+        // round 7: names stored several times, and a long ancestor net
+        let long = "a".repeat(256);
+        for (cells, dup) in [(8_100usize, false), (8_100, true), (8_200, false)] {
+            let mut mods = Vec::new();
+            for lvl in 0..63 {
+                let mut m = Module::new(format!("m{lvl}"));
+                m.instances
+                    .push(Instance::new(long.clone(), format!("m{}", lvl + 1)));
+                mods.push(m);
+            }
+            let mut leaf = Module::new("m63");
+            for k in 0..cells {
+                let n = if dup { k / 2 } else { k };
+                leaf.instances
+                    .push(Instance::new(format!("c{n}"), "CONST_0"));
+            }
+            mods.push(leaf);
+            let nl = netlist("m0", mods);
+            let (s, p, r) = measure(|| nl.flatten());
+            row(
+                "flatten",
+                &format!(
+                    "63 levels x 256-byte instance names, {cells} CONST_0 cells, {} names",
+                    if dup { "paired" } else { "distinct" }
+                ),
+                s,
+                p,
+                &format!(" {}", if r.is_ok() { "ok" } else { "limit error" }),
+            );
+        }
+        for (copies, cells) in [(850usize, 99usize), (99, 850)] {
+            let mut m = Module::new("m");
+            m.ports.push(Port::new("a", Direction::Input, 1));
+            for k in 0..cells {
+                let mut g = Instance::new(format!("{k:0>256}"), "DFF_RS");
+                for pin in ["D", "CLK", "R", "S", "Q"] {
+                    g = g.connect(pin, NetSlice::single("a", 0));
+                }
+                m.instances.push(g);
+            }
+            let mut t = Module::new("t");
+            t.nets.push(Net::new(long.clone(), 1));
+            for k in 0..copies {
+                t.instances.push(
+                    Instance::new(format!("u{k}"), "m")
+                        .connect("a", NetSlice::single(long.clone(), 0)),
+                );
+            }
+            let nl = netlist("t", vec![m, t]);
+            let (s, p, r) = measure(|| nl.flatten());
+            row(
+                "flatten",
+                &format!("256-byte parent net into {cells} DFF_RS cells (256-byte names) x {copies} copies"),
+                s,
+                p,
+                &format!(" {}", if r.is_ok() { "ok" } else { "limit error" }),
+            );
+        }
     }
 }
