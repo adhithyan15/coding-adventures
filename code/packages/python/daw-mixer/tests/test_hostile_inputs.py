@@ -6,8 +6,8 @@ from __future__ import annotations
 
 import math
 
-import pytest
-
+from _harness import raises, register_module_tests
+from coding_adventures_test_bootstrap import Suite, run_main
 from daw_mixer import (
     F32_MAX,
     F64_MAX,
@@ -66,51 +66,51 @@ def _is_canonical_zero(x: float) -> bool:
 
 def test_hostile_cwe_20_non_finite_out_of_range_and_ftz_hygiene() -> None:
     for bad in NON_FINITES:
-        with pytest.raises(MixerError) as exc:
+        with raises(MixerError) as exc:
             flush_denormal(bad)
         assert exc.value.kind == "NonFiniteOutput"
 
-        with pytest.raises(MixerError) as exc:
+        with raises(MixerError) as exc:
             AudioBlock(2, 16, bad)
         assert exc.value.kind == "NonFiniteInput"
         assert exc.value.field == "sample_rate_hz"
 
-        with pytest.raises(MixerError) as exc:
+        with raises(MixerError) as exc:
             AudioBlock.from_channels(48_000.0, [[0.0, bad]])
         assert exc.value.kind == "NonFiniteInput"
         assert exc.value.field == "sample"
 
-        with pytest.raises(MixerError) as exc:
+        with raises(MixerError) as exc:
             AudioBlock.from_interleaved_f64(1, 2, 48_000.0, [0.1, bad])
         assert exc.value.kind == "NonFiniteInput"
         assert exc.value.field == "sample"
 
-        with pytest.raises(MixerError) as exc:
+        with raises(MixerError) as exc:
             AudioBlock.from_interleaved_f32(1, 2, 48_000.0, [0.0, bad])
         assert exc.value.kind == "NonFiniteInput"
         assert exc.value.field == "sample"
 
-        with pytest.raises(MixerError) as exc:
+        with raises(MixerError) as exc:
             db_to_linear(bad)
         assert exc.value.kind == "NonFiniteInput"
         assert exc.value.field == "gain_db"
 
-        with pytest.raises(MixerError) as exc:
+        with raises(MixerError) as exc:
             linear_to_db(bad)
         assert exc.value.kind == "NonFiniteInput"
         assert exc.value.field == "gain_linear"
 
-        with pytest.raises(MixerError) as exc:
+        with raises(MixerError) as exc:
             constant_power_gains(bad)
         assert exc.value.kind == "NonFiniteInput"
         assert exc.value.field == "pan"
 
-        with pytest.raises(MixerError) as exc:
+        with raises(MixerError) as exc:
             AutomationLane(bad)
         assert exc.value.kind == "NonFiniteInput"
         assert exc.value.field == "default_value"
 
-        with pytest.raises(MixerError) as exc:
+        with raises(MixerError) as exc:
             SafetyLimiter(
                 2,
                 48_000.0,
@@ -120,7 +120,7 @@ def test_hostile_cwe_20_non_finite_out_of_range_and_ftz_hygiene() -> None:
         assert exc.value.field == "ceiling_linear"
 
         for fn in (f64_to_f32_audio, f64_to_f32_finite, f64_to_i16_pcm):
-            with pytest.raises(MixerError) as exc:
+            with raises(MixerError) as exc:
                 fn(bad)
             assert exc.value.kind == "NonFiniteInput"
             assert exc.value.field == "sample"
@@ -134,35 +134,35 @@ def test_hostile_cwe_20_non_finite_out_of_range_and_ftz_hygiene() -> None:
         assert _is_canonical_zero(v)
 
     # Out-of-range domain parameters
-    with pytest.raises(MixerError) as exc:
+    with raises(MixerError) as exc:
         db_to_linear(MIN_GAIN_DB - 0.1)
     assert exc.value.kind == "OutOfRange"
     assert exc.value.field == "gain_db"
 
-    with pytest.raises(MixerError) as exc:
+    with raises(MixerError) as exc:
         db_to_linear(MAX_GAIN_DB + 0.1)
     assert exc.value.kind == "OutOfRange"
     assert exc.value.field == "gain_db"
 
     for bad_pan in (-1.001, 1.001):
-        with pytest.raises(MixerError) as exc:
+        with raises(MixerError) as exc:
             constant_power_gains(bad_pan)
         assert exc.value.kind == "OutOfRange"
         assert exc.value.field == "pan"
 
-    with pytest.raises(MixerError) as exc:
+    with raises(MixerError) as exc:
         SafetyLimiter(2, 48_000.0, SafetyLimiterConfig(ceiling_linear=0.0))
     assert exc.value.kind == "OutOfRange"
     assert exc.value.field == "ceiling_linear"
 
-    with pytest.raises(MixerError) as exc:
+    with raises(MixerError) as exc:
         SafetyLimiter(
             2, 48_000.0, SafetyLimiterConfig(release_seconds=MIN_RELEASE_SECONDS * 0.5)
         )
     assert exc.value.kind == "OutOfRange"
     assert exc.value.field == "release_seconds"
 
-    with pytest.raises(MixerError) as exc:
+    with raises(MixerError) as exc:
         SafetyLimiter(
             2, 48_000.0, SafetyLimiterConfig(release_seconds=MAX_RELEASE_SECONDS + 0.5)
         )
@@ -174,14 +174,14 @@ def test_hostile_cwe_20_non_finite_out_of_range_and_ftz_hygiene() -> None:
         AutomationPoint(1.0, 0.0, AutomationCurve.LINEAR),
         AutomationPoint(0.999, 1.0, AutomationCurve.LINEAR),
     ]
-    with pytest.raises(MixerError) as exc:
+    with raises(MixerError) as exc:
         AutomationLane.from_points(0.0, bad_pts)
     assert exc.value.kind == "NonMonotonicTime"
     assert exc.value.index == 1
 
     lane = AutomationLane(0.0)
     lane.add_point(AutomationPoint(1.0, 0.5, AutomationCurve.LINEAR))
-    with pytest.raises(MixerError) as exc:
+    with raises(MixerError) as exc:
         lane.add_point(AutomationPoint(0.5, 1.0, AutomationCurve.LINEAR))
     assert exc.value.kind == "NonMonotonicTime"
     assert exc.value.index == 1
@@ -190,19 +190,19 @@ def test_hostile_cwe_20_non_finite_out_of_range_and_ftz_hygiene() -> None:
 def test_hostile_python_bool_and_huge_int_guards() -> None:
     # Reject bools everywhere (Python bool is subclass of int)
     for b in (True, False):
-        with pytest.raises(MixerError):
+        with raises(MixerError):
             AudioBlock(b, 4, 48_000.0)  # type: ignore[arg-type]
-        with pytest.raises(MixerError):
+        with raises(MixerError):
             AudioBlock(2, b, 48_000.0)  # type: ignore[arg-type]
-        with pytest.raises(MixerError):
+        with raises(MixerError):
             AudioBlock(2, 4, b)  # type: ignore[arg-type]
-        with pytest.raises(MixerError):
+        with raises(MixerError):
             flush_denormal(b)  # type: ignore[arg-type]
-        with pytest.raises(MixerError):
+        with raises(MixerError):
             db_to_linear(b)  # type: ignore[arg-type]
-        with pytest.raises(MixerError):
+        with raises(MixerError):
             validate_u64("v", b)
-        with pytest.raises(MixerError):
+        with raises(MixerError):
             StudioMixer(2, 4, 48_000.0, b)  # type: ignore[arg-type]
 
     # Huge ints that raise OverflowError in float(x) fail closed cleanly
@@ -216,12 +216,12 @@ def test_hostile_python_bool_and_huge_int_guards() -> None:
         f64_to_f32_finite,
         f64_to_i16_pcm,
     ):
-        with pytest.raises(MixerError):
+        with raises(MixerError):
             fn(huge)  # type: ignore[arg-type]
-        with pytest.raises(MixerError):
+        with raises(MixerError):
             fn(-huge)  # type: ignore[arg-type]
 
-    with pytest.raises(MixerError) as exc:
+    with raises(MixerError) as exc:
         AudioBlock(2, 4, huge)  # type: ignore[arg-type]
     assert exc.value.kind == "NonFiniteInput"
 
@@ -233,28 +233,28 @@ def test_hostile_python_bool_and_huge_int_guards() -> None:
         (validate_i16, (I16_MIN - 1, I16_MAX + 1)),
     ):
         for v in bad_vals:
-            with pytest.raises(MixerError) as exc:
+            with raises(MixerError) as exc:
                 fn("v", v)
             assert exc.value.kind == "OutOfRange"
 
 
 def test_hostile_cwe_369_zero_divisors_and_zero_dimensions_rejected() -> None:
-    with pytest.raises(MixerError) as exc:
+    with raises(MixerError) as exc:
         AudioBlock(2, 16, 0.0)
     assert exc.value.kind == "ZeroDivision"
     assert exc.value.field == "sample_rate_hz"
 
-    with pytest.raises(MixerError) as exc:
+    with raises(MixerError) as exc:
         AudioBlock(0, 16, 48_000.0)
     assert exc.value.kind == "ZeroDimension"
     assert exc.value.field == "channels"
 
-    with pytest.raises(MixerError) as exc:
+    with raises(MixerError) as exc:
         AudioBlock(2, 0, 48_000.0)
     assert exc.value.kind == "ZeroDimension"
     assert exc.value.field == "frames"
 
-    with pytest.raises(MixerError) as exc:
+    with raises(MixerError) as exc:
         linear_to_db(0.0)
     assert exc.value.kind == "ZeroDivision"
     assert exc.value.field == "gain_linear"
@@ -276,16 +276,16 @@ def test_hostile_cwe_190_overflow_safe_sizing_automation_and_rms() -> None:
     assert checked_sample_count(MAX_CHANNELS, MAX_BLOCK_FRAMES) == (
         MAX_CHANNELS * MAX_BLOCK_FRAMES
     )
-    with pytest.raises(MixerError) as exc:
+    with raises(MixerError) as exc:
         checked_sample_count(U64_MAX, 2)
     assert exc.value.kind == "LimitExceeded"
     assert exc.value.limit == "MAX_CHANNELS"
 
-    with pytest.raises(MixerError) as exc:
+    with raises(MixerError) as exc:
         checked_sample_count(U64_MAX + 1, 2)
     assert exc.value.kind == "CheckedOverflow"
 
-    with pytest.raises(MixerError) as exc:
+    with raises(MixerError) as exc:
         checked_sample_count(2, U64_MAX + 1)
     assert exc.value.kind == "CheckedOverflow"
 
@@ -308,32 +308,32 @@ def test_hostile_cwe_190_overflow_safe_sizing_automation_and_rms() -> None:
 
 
 def test_hostile_cwe_400_resource_limits_enforced() -> None:
-    with pytest.raises(MixerError) as exc:
+    with raises(MixerError) as exc:
         AudioBlock(MAX_CHANNELS + 1, 16, 48_000.0)
     assert exc.value.kind == "LimitExceeded"
     assert exc.value.limit == "MAX_CHANNELS"
 
-    with pytest.raises(MixerError) as exc:
+    with raises(MixerError) as exc:
         AudioBlock(2, MAX_BLOCK_FRAMES + 1, 48_000.0)
     assert exc.value.kind == "LimitExceeded"
     assert exc.value.limit == "MAX_BLOCK_FRAMES"
 
-    with pytest.raises(MixerError) as exc:
+    with raises(MixerError) as exc:
         AudioBlock(2, 16, MAX_SAMPLE_RATE_HZ + 1.0)
     assert exc.value.kind == "OutOfRange"
     assert exc.value.field == "sample_rate_hz"
 
-    with pytest.raises(MixerError) as exc:
+    with raises(MixerError) as exc:
         StudioMixer(2, 16, 48_000.0, MAX_BUSES + 1)
     assert exc.value.kind == "LimitExceeded"
     assert exc.value.limit == "MAX_BUSES"
 
-    with pytest.raises(MixerError) as exc:
+    with raises(MixerError) as exc:
         StudioMixer(2, 16, 48_000.0, 0)
     assert exc.value.kind == "OutOfRange"
     assert exc.value.field == "bus_count"
 
-    with pytest.raises(MixerError) as exc:
+    with raises(MixerError) as exc:
         SafetyLimiter(
             2,
             48_000.0,
@@ -345,7 +345,7 @@ def test_hostile_cwe_400_resource_limits_enforced() -> None:
     mixer = StudioMixer(1, 4, 48_000.0, 2)
     for _ in range(MAX_STRIPS):
         mixer.add_strip(ChannelStrip(0))
-    with pytest.raises(MixerError) as exc:
+    with raises(MixerError) as exc:
         mixer.add_strip(ChannelStrip(0))
     assert exc.value.kind == "LimitExceeded"
     assert exc.value.limit == "MAX_STRIPS"
@@ -354,7 +354,7 @@ def test_hostile_cwe_400_resource_limits_enforced() -> None:
     mixer2.add_strip(ChannelStrip(0))
     for _ in range(MAX_SENDS):
         mixer2.add_strip_send(0, AuxSend.new(1, 0.1, False))
-    with pytest.raises(MixerError) as exc:
+    with raises(MixerError) as exc:
         mixer2.add_strip_send(0, AuxSend.new(1, 0.1, False))
     assert exc.value.kind == "LimitExceeded"
     assert exc.value.limit == "MAX_SENDS"
@@ -364,12 +364,12 @@ def test_hostile_cwe_400_resource_limits_enforced() -> None:
         for i in range(MAX_AUTOMATION_POINTS)
     ]
     lane = AutomationLane.from_points(0.0, pts)
-    with pytest.raises(MixerError) as exc:
+    with raises(MixerError) as exc:
         lane.add_point(AutomationPoint(100.0, 1.0, AutomationCurve.LINEAR))
     assert exc.value.kind == "LimitExceeded"
     assert exc.value.limit == "MAX_AUTOMATION_POINTS"
 
-    with pytest.raises(MixerError) as exc:
+    with raises(MixerError) as exc:
         AutomationLane.from_points(
             0.0,
             [
@@ -387,23 +387,23 @@ def test_hostile_cwe_674_835_routing_cycles_rejected_and_deep_chain_iterative() 
         mixer.set_bus_parent(b, b - 1)
     assert len(mixer.topo_order()) == MAX_BUSES
 
-    with pytest.raises(MixerError) as exc:
+    with raises(MixerError) as exc:
         mixer.set_bus_parent(5, 5)
     assert exc.value.kind == "CycleDetected"
 
-    with pytest.raises(MixerError) as exc:
+    with raises(MixerError) as exc:
         mixer.add_bus_send(5, AuxSend.new(5, 0.5, False))
     assert exc.value.kind == "CycleDetected"
 
     prev_buses = mixer.buses()
     prev_order = mixer.topo_order()
-    with pytest.raises(MixerError) as exc:
+    with raises(MixerError) as exc:
         mixer.set_bus_parent(0, MAX_BUSES - 1)
     assert exc.value.kind == "CycleDetected"
     assert mixer.buses() == prev_buses
     assert mixer.topo_order() == prev_order
 
-    with pytest.raises(MixerError) as exc:
+    with raises(MixerError) as exc:
         mixer.add_bus_send(1, AuxSend.new(10, 0.5, True))
     assert exc.value.kind == "CycleDetected"
     assert mixer.buses() == prev_buses
@@ -442,7 +442,7 @@ def test_hostile_atomic_error_paths_never_partially_mutate_outputs() -> None:
     # 1. AudioBlock.accumulate_from preserves dst on overflow / non-finite error
     dst = AudioBlock.from_channels(48_000.0, [[1.0, 2.0]])
     overflow_src = AudioBlock.from_channels(48_000.0, [[1.0, F64_MAX]])
-    with pytest.raises(MixerError) as exc:
+    with raises(MixerError) as exc:
         dst.accumulate_from(overflow_src, 2.0)
     assert exc.value.kind == "NonFiniteOutput"
     assert dst.channel(0) == [1.0, 2.0]
@@ -450,19 +450,19 @@ def test_hostile_atomic_error_paths_never_partially_mutate_outputs() -> None:
     # 2. to_interleaved_* preserve out on length mismatch
     blk = AudioBlock.from_channels(48_000.0, [[0.5, -0.5]])
     f32_out = [0.77] * 3
-    with pytest.raises(MixerError):
+    with raises(MixerError):
         blk.to_interleaved_f32(f32_out)
     assert f32_out == [0.77] * 3
 
     i16_out = [1234] * 3
-    with pytest.raises(MixerError):
+    with raises(MixerError):
         blk.to_interleaved_i16(i16_out)
     assert i16_out == [1234] * 3
 
     # 3. AutomationLane.render_block preserves out on error
     lane = AutomationLane(0.5)
     auto_out = [99.0] * 4
-    with pytest.raises(MixerError):
+    with raises(MixerError):
         lane.render_block(float("nan"), 48_000.0, auto_out)
     assert auto_out == [99.0] * 4
 
@@ -474,7 +474,7 @@ def test_hostile_atomic_error_paths_never_partially_mutate_outputs() -> None:
     bad_input = AudioBlock.from_channels(48_000.0, [[F64_MAX] * 4, [0.0] * 4])
     master_out = AudioBlock.from_channels(48_000.0, [[0.42] * 4, [-0.42] * 4])
     snapshot = master_out.clone()
-    with pytest.raises(MixerError):
+    with raises(MixerError):
         mixer.process([bad_input], master_out)
     assert master_out == snapshot
 
@@ -488,12 +488,12 @@ def test_hostile_mixer_global_send_cap_bus_bounds_and_exclusive_solo() -> None:
         mixer.add_strip(s)
     assert mixer.total_sends() == MAX_SENDS
 
-    with pytest.raises(MixerError) as exc:
+    with raises(MixerError) as exc:
         mixer.add_strip_send(0, AuxSend.new(1, 0.1, False))
     assert exc.value.kind == "LimitExceeded"
     assert exc.value.limit == "MAX_SENDS"
 
-    with pytest.raises(MixerError) as exc:
+    with raises(MixerError) as exc:
         mixer.add_bus_send(1, AuxSend.new(0, 0.1, False))
     assert exc.value.kind == "LimitExceeded"
     assert exc.value.limit == "MAX_SENDS"
@@ -501,11 +501,11 @@ def test_hostile_mixer_global_send_cap_bus_bounds_and_exclusive_solo() -> None:
     m2 = StudioMixer(2, 4, 48_000.0, 2)
     m2.add_strip(ChannelStrip(0))
     m2.add_strip(ChannelStrip(1))
-    with pytest.raises(MixerError) as exc:
+    with raises(MixerError) as exc:
         m2.set_strip_target_bus(0, 2)
     assert exc.value.kind == "InvalidRouting"
 
-    with pytest.raises(MixerError) as exc:
+    with raises(MixerError) as exc:
         m2.add_strip_send(0, AuxSend.new(2, 0.5, False))
     assert exc.value.kind == "InvalidRouting"
 
@@ -548,144 +548,144 @@ def test_hostile_limiter_enforces_true_peak_ceiling_across_lookahead_modes() -> 
 
 def test_hostile_additional_dimension_and_type_validation() -> None:
     # Block dimension mismatches and invalid types
-    with pytest.raises(MixerError) as exc:
+    with raises(MixerError) as exc:
         AudioBlock.from_channels(48_000.0, [[0.0, 0.0], [0.0]])
     assert exc.value.kind == "DimensionMismatch"
 
-    with pytest.raises(MixerError) as exc:
+    with raises(MixerError) as exc:
         AudioBlock.from_interleaved_f64(2, 2, 48_000.0, [0.0, 0.0])
     assert exc.value.kind == "DimensionMismatch"
 
-    with pytest.raises(MixerError) as exc:
+    with raises(MixerError) as exc:
         AudioBlock.from_interleaved_f32(2, 2, 48_000.0, [0.0, 0.0])
     assert exc.value.kind == "DimensionMismatch"
 
-    with pytest.raises(MixerError) as exc:
+    with raises(MixerError) as exc:
         AudioBlock.from_interleaved_f32(1, 2, 48_000.0, [0.0, 1.0e300])
     assert exc.value.kind == "NonFiniteInput"
 
     b1 = AudioBlock(2, 4, 48_000.0)
     b2 = AudioBlock(1, 4, 48_000.0)
     b3 = AudioBlock(2, 4, 44_100.0)
-    with pytest.raises(MixerError) as exc:
+    with raises(MixerError) as exc:
         b1.check_compatible(b2)
     assert exc.value.kind == "DimensionMismatch"
-    with pytest.raises(MixerError) as exc:
+    with raises(MixerError) as exc:
         b1.check_compatible(b3)
     assert exc.value.kind == "DimensionMismatch"
-    with pytest.raises(MixerError) as exc:
+    with raises(MixerError) as exc:
         b1.channel(5)
     assert exc.value.kind == "OutOfRange"
-    with pytest.raises(MixerError) as exc:
+    with raises(MixerError) as exc:
         b1.set_channel(0, [1.0, 2.0])
     assert exc.value.kind == "DimensionMismatch"
 
     # Strip/Limiter mismatches
     lim = SafetyLimiter(2, 48_000.0)
-    with pytest.raises(MixerError) as exc:
+    with raises(MixerError) as exc:
         lim.process_block(b2)
     assert exc.value.kind == "DimensionMismatch"
-    with pytest.raises(MixerError) as exc:
+    with raises(MixerError) as exc:
         lim.process_block(b3)
     assert exc.value.kind == "DimensionMismatch"
 
     # Mixer wrong strip count / invalid strip index / invalid AuxSend
     m = StudioMixer(2, 4, 48_000.0, 2)
     m.add_strip(ChannelStrip(0))
-    with pytest.raises(MixerError) as exc:
+    with raises(MixerError) as exc:
         m.process_with_bus_outputs([])
     assert exc.value.kind == "DimensionMismatch"
-    with pytest.raises(MixerError) as exc:
+    with raises(MixerError) as exc:
         m.strip(9)
     assert exc.value.kind == "OutOfRange"
-    with pytest.raises(MixerError) as exc:
+    with raises(MixerError) as exc:
         AuxSend.new(MAX_BUSES, 0.5, False)
     assert exc.value.kind == "InvalidRouting"
-    with pytest.raises(MixerError) as exc:
+    with raises(MixerError) as exc:
         ChannelStrip(MAX_BUSES)
     assert exc.value.kind == "InvalidRouting"
 
     # Non-sequence / wrong-type guards across constructors and methods
-    with pytest.raises(MixerError):
+    with raises(MixerError):
         AudioBlock.from_channels(48_000.0, "bad")  # type: ignore[arg-type]
-    with pytest.raises(MixerError):
+    with raises(MixerError):
         AudioBlock.from_channels(48_000.0, ["bad"])  # type: ignore[list-item]
-    with pytest.raises(MixerError):
+    with raises(MixerError):
         AudioBlock.from_interleaved_f64(1, 2, 48_000.0, "ab")  # type: ignore[arg-type]
-    with pytest.raises(MixerError):
+    with raises(MixerError):
         AudioBlock.from_interleaved_f32(1, 2, 48_000.0, "ab")  # type: ignore[arg-type]
-    with pytest.raises(MixerError):
+    with raises(MixerError):
         b1.set_channel(0, "bad")  # type: ignore[arg-type]
-    with pytest.raises(MixerError):
+    with raises(MixerError):
         b1.check_compatible("bad")  # type: ignore[arg-type]
-    with pytest.raises(MixerError):
+    with raises(MixerError):
         b1.to_interleaved_f64("bad")  # type: ignore[arg-type]
-    with pytest.raises(MixerError):
+    with raises(MixerError):
         b1.to_interleaved_f32("bad")  # type: ignore[arg-type]
-    with pytest.raises(MixerError):
+    with raises(MixerError):
         b1.to_interleaved_f32_finite("bad")  # type: ignore[arg-type]
-    with pytest.raises(MixerError):
+    with raises(MixerError):
         b1.to_interleaved_i16("bad")  # type: ignore[arg-type]
 
     # Strip / AuxSend / Automation / Limiter / Mixer type and cap checks
-    with pytest.raises(MixerError):
+    with raises(MixerError):
         AuxSend.new(0, 0.5, "no")  # type: ignore[arg-type]
     strip = ChannelStrip(0)
-    with pytest.raises(MixerError):
+    with raises(MixerError):
         strip.set_mute("no")  # type: ignore[arg-type]
-    with pytest.raises(MixerError):
+    with raises(MixerError):
         strip.set_solo("no")  # type: ignore[arg-type]
-    with pytest.raises(MixerError):
+    with raises(MixerError):
         strip.set_polarity_invert("no")  # type: ignore[arg-type]
-    with pytest.raises(MixerError):
+    with raises(MixerError):
         strip.add_send("bad")  # type: ignore[arg-type]
-    with pytest.raises(MixerError):
+    with raises(MixerError):
         strip.is_audible("no")  # type: ignore[arg-type]
-    with pytest.raises(MixerError):
+    with raises(MixerError):
         strip.process_into("bad", False, b1)  # type: ignore[arg-type]
     for _ in range(256):
         strip.add_send(AuxSend.new(0, 0.1, False))
-    with pytest.raises(MixerError) as exc:
+    with raises(MixerError) as exc:
         strip.add_send(AuxSend.new(0, 0.1, False))
     assert exc.value.kind == "LimitExceeded"
 
-    with pytest.raises(MixerError):
+    with raises(MixerError):
         AutomationLane.from_points(0.0, "bad")  # type: ignore[arg-type]
-    with pytest.raises(MixerError):
+    with raises(MixerError):
         AutomationLane.from_points(0.0, ["bad"])  # type: ignore[list-item]
-    with pytest.raises(MixerError):
+    with raises(MixerError):
         AutomationLane.from_points(0.0, [AutomationPoint(0.0, 0.0, "bad")])  # type: ignore[arg-type]
-    with pytest.raises(MixerError):
+    with raises(MixerError):
         AutomationLane(0.0).render_block(0.0, 48_000.0, "bad")  # type: ignore[arg-type]
 
-    with pytest.raises(MixerError):
+    with raises(MixerError):
         MeterDetector.measure_block("bad")  # type: ignore[arg-type]
-    with pytest.raises(MixerError):
+    with raises(MixerError):
         SafetyLimiter(2, 48_000.0, "bad")  # type: ignore[arg-type]
-    with pytest.raises(MixerError):
+    with raises(MixerError):
         lim.process_block("bad")  # type: ignore[arg-type]
 
-    with pytest.raises(MixerError):
+    with raises(MixerError):
         m.add_strip("bad")  # type: ignore[arg-type]
-    with pytest.raises(MixerError):
+    with raises(MixerError):
         m.add_strip_send(0, "bad")  # type: ignore[arg-type]
-    with pytest.raises(MixerError):
+    with raises(MixerError):
         m.set_strip_solo(0, "bad", SoloMode.MULTI)  # type: ignore[arg-type]
-    with pytest.raises(MixerError):
+    with raises(MixerError):
         m.set_strip_solo(0, True, "bad")  # type: ignore[arg-type]
-    with pytest.raises(MixerError):
+    with raises(MixerError):
         m.set_bus_mute(0, "bad")  # type: ignore[arg-type]
-    with pytest.raises(MixerError):
+    with raises(MixerError):
         m.set_bus_polarity_invert(0, "bad")  # type: ignore[arg-type]
-    with pytest.raises(MixerError):
+    with raises(MixerError):
         m.add_bus_send(0, "bad")  # type: ignore[arg-type]
-    with pytest.raises(MixerError):
+    with raises(MixerError):
         m.process_with_bus_outputs("bad")  # type: ignore[arg-type]
-    with pytest.raises(MixerError):
+    with raises(MixerError):
         m._validate_block_geometry("bad")  # type: ignore[arg-type]
-    with pytest.raises(MixerError):
+    with raises(MixerError):
         m._validate_bus_index(True)
-    with pytest.raises(MixerError):
+    with raises(MixerError):
         m._validate_strip_index(True)
     # Strip with > MAX_SENDS rejected by add_strip when mixer already has sends
     m3 = StudioMixer(1, 4, 48_000.0, 2)
@@ -695,7 +695,7 @@ def test_hostile_additional_dimension_and_type_validation() -> None:
     m3.add_strip(s_full)
     s_one = ChannelStrip(0)
     s_one.add_send(AuxSend.new(1, 0.1, False))
-    with pytest.raises(MixerError) as exc:
+    with raises(MixerError) as exc:
         m3.add_strip(s_one)
     assert exc.value.kind == "LimitExceeded"
     assert exc.value.limit == "MAX_SENDS"
@@ -703,33 +703,43 @@ def test_hostile_additional_dimension_and_type_validation() -> None:
 
 def test_hostile_bytearray_sequences_rejected() -> None:
     raw = bytearray(b"\x01\x02")
-    with pytest.raises(MixerError):
+    with raises(MixerError):
         AudioBlock.from_interleaved_f64(1, 2, 48_000.0, raw)  # type: ignore[arg-type]
-    with pytest.raises(MixerError):
+    with raises(MixerError):
         AudioBlock.from_interleaved_f32(1, 2, 48_000.0, raw)  # type: ignore[arg-type]
-    with pytest.raises(MixerError):
+    with raises(MixerError):
         AudioBlock.from_channels(48_000.0, [raw])  # type: ignore[list-item]
-    with pytest.raises(MixerError):
+    with raises(MixerError):
         AudioBlock.from_channels(48_000.0, raw)  # type: ignore[arg-type]
     blk = AudioBlock(1, 2, 48_000.0)
-    with pytest.raises(MixerError):
+    with raises(MixerError):
         blk.set_channel(0, raw)  # type: ignore[arg-type]
-    with pytest.raises(MixerError):
+    with raises(MixerError):
         AutomationLane.from_points(0.0, raw)  # type: ignore[arg-type]
     m = StudioMixer(1, 2, 48_000.0, 1)
-    with pytest.raises(MixerError):
+    with raises(MixerError):
         m.process_with_bus_outputs(raw)  # type: ignore[arg-type]
 
 
 def test_hostile_channel_elements_and_negative_subnormals_rejected() -> None:
     for bad_ch in ([None], [123]):
-        with pytest.raises(MixerError):
+        with raises(MixerError):
             AudioBlock.from_channels(48_000.0, bad_ch)  # type: ignore[arg-type]
 
     strip = ChannelStrip(0)
-    with pytest.raises(MixerError):
+    with raises(MixerError):
         strip.set_gain_linear(-5e-324)
-    with pytest.raises(MixerError):
+    with raises(MixerError):
         AuxSend.new(0, -5e-324, False)
-    with pytest.raises(MixerError):
+    with raises(MixerError):
         SafetyLimiter(2, 48_000.0, SafetyLimiterConfig(lookahead_seconds=-5e-324))
+
+def register_tests(suite: Suite) -> None:
+    """Register all hostile_inputs tests into ``suite``."""
+    register_module_tests(suite, "hostile_inputs", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

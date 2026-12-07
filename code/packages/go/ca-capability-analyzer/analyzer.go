@@ -3,27 +3,24 @@ package main
 // analyzer.go is the core of ca-capability-analyzer. It orchestrates the
 // full analysis pipeline:
 //
-//  1. Walk a directory for .go files (skip gen_capabilities.go).
-//  2. Parse each file with go/parser (ParseComments mode required for //nolint:cap).
-//  3. Run capability detection and banned-construct detection.
-//  4. Load required_capabilities.json.
-//  5. Cross-reference detected vs declared → produce violations.
-//  6. Apply explicit banned-construct exceptions for supported FFI cases.
-//  7. Return AnalysisResult.
+//  1. Admit top-level Go sources for the active build context.
+//  2. Partition production and test files and validate their manifests.
+//  3. Detect capability and banned-construct use in each scope.
+//  4. Resolve supported net operations from explicit offline type exports when supplied.
+//  5. Return independent scope results or their compatibility projection.
 //
-// The two exported functions are:
+// The exported analysis functions are:
 //
 //   - DetectCapabilities: pure AST analysis, no filesystem access. Used by
 //     unit tests that parse source strings in memory.
-//   - AnalyzeDir: full pipeline including filesystem access and manifest loading.
-//     Used by the CLI and integration tests.
+//   - AnalyzeDir: compatibility projection of the complete production-and-test check.
+//   - AnalyzeScopes and AnalyzeScopesWithTypeExports: separate scope results,
+//     with optional precise network resolution.
 
 import (
 	"fmt"
 	"go/ast"
-	"go/parser"
 	"go/token"
-	"os"
 	"path/filepath"
 	"strings"
 )
@@ -53,7 +50,7 @@ func DetectCapabilities(fset *token.FileSet, files map[string]*ast.File) []Detec
 	for filename, f := range files {
 		// Skip generated files entirely. They contain intentional raw OS calls
 		// (marked //nolint:cap) and must never be flagged.
-		if filepath.Base(filename) == "gen_capabilities.go" {
+		if isGeneratedCapabilityFile(filename) {
 			continue
 		}
 
@@ -61,6 +58,10 @@ func DetectCapabilities(fset *token.FileSet, files map[string]*ast.File) []Detec
 	}
 
 	return detected
+}
+
+func isGeneratedCapabilityFile(filename string) bool {
+	return filepath.Base(filename) == "gen_capabilities.go"
 }
 
 // detectInFile runs capability detection on a single parsed file.
@@ -304,109 +305,36 @@ func detectSpecialCalls(
 	return detected
 }
 
-// AnalyzeDir performs a complete analysis of the Go package at dir.
-//
-// Steps:
-//  1. Walk dir for .go files (skipping gen_capabilities.go and test helpers).
-//  2. Parse each file with go/parser in ParseComments mode.
-//  3. Run DetectCapabilities and DetectBanned over all parsed files.
-//  4. Load required_capabilities.json via LoadManifestData.
-//  5. Cross-reference: detected ⊄ declared → CAP001 violations.
-//  6. Every remaining disallowed restricted construct → CAP002 violation.
-//  7. Return AnalysisResult.
+// AnalyzeDir keeps its existing signature and flattened result shape while
+// requiring production and test files to pass under their independent
+// manifests. Imported net effects remain coarse without an export bundle;
+// callers needing precise results use AnalyzeScopesWithTypeExports.
 func AnalyzeDir(dir string) (*AnalysisResult, error) {
-	absDir, err := filepath.Abs(dir)
+	scopes, err := AnalyzeScopes(dir)
 	if err != nil {
 		return nil, err
 	}
-
-	result := &AnalysisResult{Dir: absDir}
-
-	// ── Step 1+2: Walk and parse ──────────────────────────────────────────
-	fset := token.NewFileSet()
-	parsedFiles := make(map[string]*ast.File)
-
-	entries, err := os.ReadDir(absDir) //nolint:cap
-	if err != nil {
-		return nil, err
+	result := flattenScopedResult(scopes)
+	if len(result.Errors) > 0 {
+		return result, fmt.Errorf("scope analysis error: %s", strings.Join(result.Errors, "; "))
 	}
-
-	for _, entry := range entries {
-		if entry.IsDir() {
-			continue
-		}
-		name := entry.Name()
-		if !strings.HasSuffix(name, ".go") {
-			continue
-		}
-		fullPath := filepath.Join(absDir, name)
-		f, err := parser.ParseFile(fset, fullPath, nil, parser.ParseComments)
-		if err != nil {
-			// Record unparseable files (e.g., build-tag-restricted files or
-			// files with syntax errors) as parse warnings rather than silently
-			// skipping them. A silently skipped file means violations within it
-			// go undetected, which could produce a false-clean exit code 0.
-			// The CLI prints ParseErrors to stderr so developers see them.
-			result.ParseErrors = append(result.ParseErrors,
-				fmt.Sprintf("%s: parse error: %v", name, err))
-			continue
-		}
-		// Use the relative name as the key so that violation messages show
-		// short paths rather than absolute paths.
-		parsedFiles[name] = f
-	}
-
-	// ── Step 3: Detect capabilities and banned constructs ─────────────────
-	result.Detected = DetectCapabilities(fset, parsedFiles)
-
-	for filename, f := range parsedFiles {
-		if filepath.Base(filename) == "gen_capabilities.go" {
-			continue
-		}
-		result.Banned = append(result.Banned, DetectBanned(fset, f, filename)...)
-	}
-
-	// ── Step 4: Load manifest ─────────────────────────────────────────────
-	manifest, err := LoadManifestData(absDir)
-	if err != nil {
-		return nil, err
-	}
-	declared := manifest.Declared
-	for k := range declared {
-		result.Declared = append(result.Declared, k)
-	}
-
-	// ── Step 5: Cross-reference detected vs declared ──────────────────────
-	// Build the unique set of capability strings detected. We report one
-	// violation per unique capability (not per call site) to avoid flooding
-	// the output. Verbose mode shows all call sites separately.
-	detectedSet := buildCapabilitySet(result.Detected)
-	for cap := range detectedSet {
-		if !declared[cap] {
-			// Find one representative DetectedCapability for this cap string
-			// to get the file/line for the violation message.
-			for _, d := range result.Detected {
-				if d.Capability == cap {
-					result.Violations = append(result.Violations, newViolationCAP001(d))
-					break
-				}
-			}
-		}
-	}
-
-	// ── Step 6: Restricted constructs → violations ────────────────────────
-	filteredBanned := make([]BannedConstruct, 0, len(result.Banned))
-	for _, b := range result.Banned {
-		allowed, hint := allowBannedConstruct(manifest, b)
-		if allowed {
-			continue
-		}
-		filteredBanned = append(filteredBanned, b)
-		result.Violations = append(result.Violations, newViolationCAP002Hint(b, hint))
-	}
-	result.Banned = filteredBanned
-
 	return result, nil
+}
+
+func flattenScopedResult(scopes *ScopedAnalysisResult) *AnalysisResult {
+	result := &AnalysisResult{Dir: scopes.Dir}
+	result.Detected = append(result.Detected, scopes.Production.Detected...)
+	result.Detected = append(result.Detected, scopes.Tests.Detected...)
+	result.Banned = append(result.Banned, scopes.Production.Banned...)
+	result.Banned = append(result.Banned, scopes.Tests.Banned...)
+	result.Declared = append(result.Declared, scopes.Production.Declared...)
+	result.Violations = append(result.Violations, scopes.Production.Violations...)
+	result.Violations = append(result.Violations, scopes.Tests.Violations...)
+	result.ParseErrors = append(result.ParseErrors, scopes.Production.ParseErrors...)
+	result.ParseErrors = append(result.ParseErrors, scopes.Tests.ParseErrors...)
+	result.Errors = append(result.Errors, scopes.Production.Errors...)
+	result.Errors = append(result.Errors, scopes.Tests.Errors...)
+	return result
 }
 
 // allowBannedConstruct returns whether the restricted construct is explicitly
