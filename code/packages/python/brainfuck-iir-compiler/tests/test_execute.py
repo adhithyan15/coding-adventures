@@ -10,7 +10,6 @@ LANG pipeline is doing its job.
 
 from __future__ import annotations
 
-import pytest
 from brainfuck import execute_brainfuck
 
 from brainfuck_iir_compiler import BrainfuckVM
@@ -121,20 +120,19 @@ def test_hello_world_classic_program() -> None:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "source,input_bytes",
-    [
-        ("+.", b""),
-        ("+++>++<.>.", b""),
-        ("++[>+<-]>.", b""),
-        ("+++++[-].", b""),
-        ("[+]", b""),  # never enters the loop, no output
-        (",.", b"Z"),
-        (",+.", b"A"),  # input + 1
-        (",.,.", b"\x10\x20"),
-        (HELLO_WORLD, b""),
-    ],
-)
+REFERENCE_PARITY_CASES: list[tuple[str, bytes]] = [
+    ("+.", b""),
+    ("+++>++<.>.", b""),
+    ("++[>+<-]>.", b""),
+    ("+++++[-].", b""),
+    ("[+]", b""),  # never enters the loop, no output
+    (",.", b"Z"),
+    (",+.", b"A"),  # input + 1
+    (",.,.", b"\x10\x20"),
+    (HELLO_WORLD, b""),
+]
+
+
 def test_matches_reference_interpreter(source: str, input_bytes: bytes) -> None:
     vm = BrainfuckVM()
     iir_output = vm.run(source, input_bytes=input_bytes)

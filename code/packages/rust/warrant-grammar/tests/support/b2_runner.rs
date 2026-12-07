@@ -60,7 +60,7 @@ pub fn run_suite(
     fixture: FixturePackage<'_>,
     set_source_digest: impl FnOnce(&str),
     build_suite: impl FnOnce() -> Suite,
-    write_manifest: impl FnOnce(&[Outcome]),
+    write_manifest: impl FnOnce(&[Outcome]) -> std::io::Result<()>,
 ) -> Run {
     let package_dir = prepare_fixture_package(&fixture);
     let manifest_path = package_dir.join("evidence/test-manifest.json");
@@ -91,7 +91,7 @@ pub fn run_suite(
         .run_recorded(&Options::default(), &mut tap)
         .expect("generated suite runs");
     std::env::set_var("WARRANT_EVIDENCE_OUT", &manifest_path);
-    write_manifest(&outcomes);
+    write_manifest(&outcomes).expect("write evidence manifest");
     std::env::remove_var("WARRANT_EVIDENCE_OUT");
     let manifest =
         std::fs::read_to_string(&manifest_path).expect("the actual writer produced the manifest");
