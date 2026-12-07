@@ -140,26 +140,15 @@ struct Flattener<'a> {
     bytes: u64,
 }
 
-/// Approximate heap size of a JSON value (iterative: no recursion depth risk).
-fn json_size(v: &serde_json::Value) -> u64 {
-    use serde_json::Value;
-    let mut total = 0u64;
-    let mut stack = vec![v];
-    while let Some(v) = stack.pop() {
-        total += 16;
-        match v {
-            Value::String(s) => total += s.len() as u64,
-            Value::Array(a) => stack.extend(a.iter()),
-            Value::Object(o) => {
-                for (k, x) in o {
-                    total += k.len() as u64;
-                    stack.push(x);
-                }
-            }
-            _ => {}
+/// Bytes charged for cloning one parameter: a map slot and `Value` (64) plus
+/// the key and, for a string value, its bytes. Parameters are integers or
+/// short strings (enforced by `check_limits`, which `flatten` runs first).
+fn param_size(k: &str, v: &serde_json::Value) -> u64 {
+    64 + k.len() as u64
+        + match v {
+            serde_json::Value::String(s) => s.len() as u64,
+            _ => 0,
         }
-    }
-    total
 }
 
 impl<'a> Flattener<'a> {
@@ -384,7 +373,7 @@ impl<'a> Flattener<'a> {
             copy_bytes += inst
                 .parameters
                 .iter()
-                .map(|(k, v)| k.len() as u64 + json_size(v))
+                .map(|(k, v)| param_size(k, v))
                 .sum::<u64>();
             self.charge_bytes(copy_bytes)?;
             let mut copy = inst.clone();

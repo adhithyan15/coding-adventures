@@ -73,59 +73,86 @@ where
     d.deserialize_map(StrictMapVisitor(std::marker::PhantomData))
 }
 
-/// A JSON value whose objects (at every depth) reject duplicate keys.
-struct StrictValue(serde_json::Value);
+/// One instance parameter value: a JSON integer in the `i64` range or a string
+/// of at most `MAX_NAME_LEN` bytes (spec: `parameters: dict[str, int | str]`).
+/// Objects, arrays, floats, booleans and null are rejected at parse time, so
+/// no nested value ever exists and a clone costs a known, small amount.
+struct ParamValue(serde_json::Value);
 
-impl<'de> Deserialize<'de> for StrictValue {
+const PARAM_EXPECTED: &str =
+    "a parameter value must be an integer or a string of at most 256 bytes";
+
+impl<'de> Deserialize<'de> for ParamValue {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        use serde_json::Value;
         struct V;
         impl<'de> serde::de::Visitor<'de> for V {
-            type Value = Value;
+            type Value = serde_json::Value;
             fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                f.write_str("any JSON value")
+                f.write_str(PARAM_EXPECTED)
             }
-            fn visit_unit<E>(self) -> Result<Value, E> {
-                Ok(Value::Null)
+            fn visit_i64<E>(self, n: i64) -> Result<Self::Value, E> {
+                Ok(serde_json::Value::from(n))
             }
-            fn visit_bool<E>(self, b: bool) -> Result<Value, E> {
-                Ok(Value::Bool(b))
-            }
-            fn visit_i64<E>(self, n: i64) -> Result<Value, E> {
-                Ok(Value::from(n))
-            }
-            fn visit_u64<E>(self, n: u64) -> Result<Value, E> {
-                Ok(Value::from(n))
-            }
-            fn visit_f64<E>(self, n: f64) -> Result<Value, E> {
-                Ok(Value::from(n))
-            }
-            fn visit_str<E>(self, s: &str) -> Result<Value, E> {
-                Ok(Value::String(s.to_string()))
-            }
-            fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut a: A) -> Result<Value, A::Error> {
-                let mut v = Vec::new();
-                while let Some(StrictValue(x)) = a.next_element()? {
-                    v.push(x);
+            fn visit_u64<E: serde::de::Error>(self, n: u64) -> Result<Self::Value, E> {
+                match i64::try_from(n) {
+                    Ok(n) => Ok(serde_json::Value::from(n)),
+                    Err(_) => Err(E::custom("a parameter integer is outside the i64 range")),
                 }
-                Ok(Value::Array(v))
             }
-            fn visit_map<A: serde::de::MapAccess<'de>>(self, a: A) -> Result<Value, A::Error> {
-                let m = StrictMapVisitor::<StrictValue>(std::marker::PhantomData).visit_map(a)?;
-                Ok(Value::Object(
-                    m.into_iter().map(|(k, v)| (k, v.0)).collect(),
-                ))
+            fn visit_str<E: serde::de::Error>(self, s: &str) -> Result<Self::Value, E> {
+                if s.len() > MAX_NAME_LEN {
+                    return Err(E::custom(format!(
+                        "a parameter string of {} bytes exceeds the limit {MAX_NAME_LEN}",
+                        s.len()
+                    )));
+                }
+                Ok(serde_json::Value::String(s.to_string()))
             }
         }
-        d.deserialize_any(V).map(StrictValue)
+        d.deserialize_any(V).map(ParamValue)
     }
 }
 
+/// The `parameters` map of one instance: unique keys, at most
+/// `MAX_PARAMS_PER_INSTANCE` entries, keys of at most `MAX_NAME_LEN` bytes.
 fn strict_params<'de, D: serde::Deserializer<'de>>(
     d: D,
 ) -> Result<HashMap<String, serde_json::Value>, D::Error> {
-    let m: HashMap<String, StrictValue> = strict_map(d)?;
-    Ok(m.into_iter().map(|(k, v)| (k, v.0)).collect())
+    struct V;
+    impl<'de> serde::de::Visitor<'de> for V {
+        type Value = HashMap<String, serde_json::Value>;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a map of at most 64 parameters with unique keys")
+        }
+        fn visit_map<A: serde::de::MapAccess<'de>>(
+            self,
+            mut a: A,
+        ) -> Result<Self::Value, A::Error> {
+            let mut out = HashMap::new();
+            while let Some((k, v)) = a.next_entry::<String, ParamValue>()? {
+                if k.len() > MAX_NAME_LEN {
+                    return Err(serde::de::Error::custom(format!(
+                        "a parameter name of {} bytes exceeds the limit {MAX_NAME_LEN}",
+                        k.len()
+                    )));
+                }
+                if out.len() >= MAX_PARAMS_PER_INSTANCE {
+                    return Err(serde::de::Error::custom(format!(
+                        "more than {MAX_PARAMS_PER_INSTANCE} parameters on one instance"
+                    )));
+                }
+                if out.contains_key(&k) {
+                    return Err(serde::de::Error::custom(format!(
+                        "duplicate map key \"{}\"",
+                        sanitize_message(&k)
+                    )));
+                }
+                out.insert(k, v.0);
+            }
+            Ok(out)
+        }
+    }
+    d.deserialize_map(V)
 }
 
 // ---------------------------------------------------------------------------
@@ -165,13 +192,15 @@ pub const MAX_NAME_LEN: usize = 256;
 /// Largest JSON document `from_json` will parse. Callers should also cap what
 /// they read from disk or the network to about this size *before* calling.
 pub const MAX_JSON_BYTES: usize = 4 * 1024 * 1024;
-/// Deepest array/object nesting `from_json` accepts (and the deepest an
-/// instance parameter value may have). A real HNL document is about 8 levels
-/// deep; the rest is room for structured parameters (about 16 levels). The
-/// parser (and `Clone` and `Drop` of a `serde_json::Value`) recurse once per level, so this is
-/// what bounds their native stack use: serde_json's own limit of 128 is not
-/// small enough for a caller running on a small thread stack.
-pub const MAX_JSON_DEPTH: usize = 24;
+/// Deepest array/object nesting `from_json` accepts. A real HNL document is
+/// 8 levels deep and parameters are scalars, so 12 leaves slack. It is checked
+/// by an iterative pre-scan before the (recursive) parser runs.
+pub const MAX_JSON_DEPTH: usize = 12;
+/// Most parameters one instance may carry.
+pub const MAX_PARAMS_PER_INSTANCE: usize = 64;
+/// Most parameters in a whole document, so cloning them in `flatten` (each
+/// copy is charged `64 + key + value` bytes) stays inside the byte budget.
+pub const MAX_PARAMS_TOTAL: u64 = 100_000;
 
 /// Deepest nesting of `s` as JSON text, found by an iterative scan that
 /// skips string contents (so brackets inside strings do not count). Stops as
@@ -198,23 +227,6 @@ fn json_depth_exceeds(s: &str, limit: usize) -> bool {
                 }
             }
             b']' | b'}' => depth = depth.saturating_sub(1),
-            _ => {}
-        }
-    }
-    false
-}
-
-/// Does the JSON value nest deeper than `limit`? Iterative.
-fn value_depth_exceeds(v: &serde_json::Value, limit: usize) -> bool {
-    use serde_json::Value;
-    let mut stack = vec![(v, 1usize)];
-    while let Some((v, d)) = stack.pop() {
-        if d > limit {
-            return true;
-        }
-        match v {
-            Value::Array(a) => stack.extend(a.iter().map(|x| (x, d + 1))),
-            Value::Object(o) => stack.extend(o.values().map(|x| (x, d + 1))),
             _ => {}
         }
     }
@@ -614,6 +626,11 @@ fn is_invisible_format_char(c: char) -> bool {
         | '\u{1D173}'..='\u{1D17A}'  // musical formatting characters
         | '\u{00A0}' | '\u{202F}' | '\u{3000}' | '\u{2000}'..='\u{200A}' // non-breaking and exotic spaces
         | '\u{E0000}'..='\u{E007F}'  // tags block
+        | '\u{17B4}' | '\u{17B5}'    // Khmer inherent vowels
+        | '\u{180B}'..='\u{180D}'   // Mongolian free variation selectors
+        | '\u{1680}' | '\u{205F}'    // Ogham space mark, medium mathematical space
+        | '\u{E0100}'..='\u{E01EF}' // variation selectors supplement
+        | '\u{1BCA0}'..='\u{1BCA3}' // shorthand format controls
     )
 }
 
@@ -667,6 +684,7 @@ pub(crate) fn check_limits(nl: &Netlist, cap: usize) -> Vec<String> {
     let mut names: Vec<&String> = nl.modules.keys().collect();
     names.sort();
     let mut grand: u64 = 0;
+    let mut params_total: u64 = 0;
     for name in names {
         let m = &nl.modules[name];
         let shown = q(name);
@@ -733,18 +751,41 @@ pub(crate) fn check_limits(nl: &Netlist, cap: usize) -> Vec<String> {
                     return out;
                 }
             }
-            // Parameter values are cloned and dropped recursively by
-            // serde_json, so their nesting is bounded like the parser's.
-            for v in i.parameters.values() {
-                if value_depth_exceeds(v, MAX_JSON_DEPTH) {
+            // Programmatic netlists skip the parser's checks, so enforce
+            // the parameter shape here too.
+            params_total += i.parameters.len() as u64;
+            if i.parameters.len() > MAX_PARAMS_PER_INSTANCE {
+                out.push(format!(
+                    "LIMIT: module {shown}: instance {} has {} parameters (limit {MAX_PARAMS_PER_INSTANCE})",
+                    q(&i.name),
+                    i.parameters.len()
+                ));
+                if out.len() >= cap {
+                    return out;
+                }
+            }
+            for (k, v) in i.parameters.iter().take(MAX_PARAMS_PER_INSTANCE + 1) {
+                let ok = match v {
+                    serde_json::Value::Number(n) => n.is_i64(),
+                    serde_json::Value::String(t) => t.len() <= MAX_NAME_LEN,
+                    _ => false,
+                };
+                if !ok || k.len() > MAX_NAME_LEN {
                     out.push(format!(
-                        "LIMIT: module {shown}: a parameter of instance {} nests deeper than {MAX_JSON_DEPTH} levels",
+                        "LIMIT: module {shown}: instance {} has a parameter that is not an integer or a string of at most {MAX_NAME_LEN} bytes",
                         q(&i.name)
                     ));
                     if out.len() >= cap {
                         return out;
                     }
+                    break;
                 }
+            }
+            if params_total > MAX_PARAMS_TOTAL {
+                out.push(format!(
+                    "LIMIT: more than {MAX_PARAMS_TOTAL} parameters in the whole netlist"
+                ));
+                return out;
             }
         }
     }

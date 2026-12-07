@@ -788,6 +788,10 @@ fn amp_more_invisible_characters_are_escaped() {
     probes.extend('\u{FE00}'..='\u{FE0F}');
     probes.extend('\u{1D173}'..='\u{1D17A}');
     probes.extend('\u{2000}'..='\u{200A}');
+    probes.extend(['\u{17B4}', '\u{17B5}', '\u{1680}', '\u{205F}']);
+    probes.extend('\u{180B}'..='\u{180D}');
+    probes.extend('\u{E0100}'..='\u{E01EF}');
+    probes.extend('\u{1BCA0}'..='\u{1BCA3}');
     for c in probes {
         let shown = NetlistError::UnknownTop(format!("a{c}b")).to_string();
         assert!(!shown.contains(c), "U+{:04X} leaked", c as u32);

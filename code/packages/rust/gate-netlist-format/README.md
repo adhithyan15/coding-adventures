@@ -106,7 +106,9 @@ These public constants bound every analysis and are enforced by `from_json`,
 | `MAX_NAME_LEN` | 256 | longest module/port/net/instance/pin/cell-type name |
 | `MAX_TOTAL_BITS` | 4 000 000 | declared bits across all modules |
 | `MAX_JSON_BYTES` | 4 MiB | largest document `from_json` parses; callers should also cap what they read from disk/network to about this size before calling |
-| `MAX_JSON_DEPTH` | 24 | deepest array/object nesting `from_json` accepts, and the deepest an instance parameter may be (so parsing, cloning and dropping fit a small stack) |
+| `MAX_JSON_DEPTH` | 12 | deepest array/object nesting `from_json` accepts (a real document is 8 deep; parameters are scalars, so nothing nests below the document structure) |
+| `MAX_PARAMS_PER_INSTANCE` | 64 | parameters on one instance; each is an integer (i64) or a string of at most `MAX_NAME_LEN` bytes, with a key of at most `MAX_NAME_LEN` bytes (spec: `dict[str, int \| str]`) |
+| `MAX_PARAMS_TOTAL` | 100 000 | parameters in a whole document, so that cloning them stays inside the byte budget |
 | `MAX_DIAGNOSTICS_PER_RULE` | 100 | most messages one rule reports per module; then one "at least N further violations suppressed" note |
 | `MAX_DIAGNOSTICS` | 1 000 | most errors (and, separately, most warnings) `validate()` returns; then one "report truncated" line |
 
@@ -180,9 +182,9 @@ serde_json).
 | 89 | SQL Injection | not applicable: no database or query code | same probe as 78 (`; DROP TABLE`-style names are inert) |
 | 22 | Path Traversal | excluded (analyzer: no filesystem capability) | `cwe78_89_22_*` (`../../etc/passwd` names inert); `cwe22_a_filename_is_not_a_document` |
 | 79 | Cross-Site Scripting | not applicable: no HTML output; OBSERVED that JSON output does not HTML-escape | `cwe79_116_json_output_encoding` |
-| 94 | Code Injection / Eval | not applicable: nothing is evaluated; parameters are inert JSON | `cwe94_1321_843_parameters_are_inert_json` |
+| 94 | Code Injection / Eval | not applicable: nothing is evaluated; parameters are inert integers and short strings, never nested | `cwe94_1321_843_parameters_are_inert_json`; `hostile_params::*` |
 | 116 | Improper Output Encoding | attacked: tested | `cwe79_116_json_output_encoding`; `cwe116_unicode_escape_edge_cases_in_input` |
-| 117 | Log Injection | attacked: tested (found and fixed: diagnostics now escape control, bidi, line/paragraph-separator, word-joiner, tag, soft-hyphen, variation-selector, Hangul/braille filler, no-break and typographic space characters, and other invisible format characters and are length-capped) | `cwe117_diagnostics_never_contain_raw_control_characters`; `cwe117_exact_escaping_of_a_forged_log_line`; `cwe117_overlong_messages_are_truncated`; `hostile_amplifiers::amp_invisible_format_characters_are_escaped_in_diagnostics` |
+| 117 | Log Injection | attacked: tested (found and fixed: diagnostics now escape control, bidi, line/paragraph-separator, word-joiner, tag, soft-hyphen, Khmer vowel, Mongolian and Ogham, shorthand-format, variation-selector, Hangul/braille filler, no-break and typographic space characters, and other invisible format characters and are length-capped) | `cwe117_diagnostics_never_contain_raw_control_characters`; `cwe117_exact_escaping_of_a_forged_log_line`; `cwe117_overlong_messages_are_truncated`; `hostile_amplifiers::amp_invisible_format_characters_are_escaped_in_diagnostics` |
 | 400 | Uncontrolled Resource Consumption | attacked: tested; every loop and allocation is listed in the audit table below; pending: Warrant W1/W2 bounded-heap and steps proof | `hostile_amplifiers::*`; `hostile_cwe400_770_resources::*`; `hostile_report_caps_and_shadowing::*`; `test_limits::*`; `test_limits_work::*` |
 | 409 | Decompression Bomb | not applicable: nothing is decompressed (amplification via declared sizes is CWE-400/770) | `cwe409_no_decompression_and_a_bomb_shaped_document_is_bounded` |
 | 674 | Uncontrolled Recursion | attacked: tested (`flatten`'s descent is iterative, so native stack use does not depend on `MAX_HIER_DEPTH`; the one remaining recursion, serde_json's, is bounded by `MAX_JSON_DEPTH`); pending: Warrant proof of the depth bound | `hostile_cwe674_recursion::cwe674_flatten_and_validate_at_max_depth_on_a_64k_stack`; `::cwe674_depth_over_the_limit_is_a_clean_error_on_a_64k_stack`; `::cwe674_module_cycles_and_json_nesting_on_a_64k_stack` (all three on a 64 KiB thread stack, debug build); `::cwe674_*` (rest); `hostile_cwe502_deserialization::cwe502_deep_nesting_*` |
@@ -241,10 +243,10 @@ named. `L-` rows are limits, `R-` rows are recursion.
 |---|---|---|
 | `from_json`: document size | `MAX_JSON_BYTES`, checked before anything is read | `test_limits_work::oversized_json_is_refused_before_parsing` |
 | `json_depth_exceeds` (pre-scan) | O(input): one byte pass, iterative; returns at depth `MAX_JSON_DEPTH`+1 | `hostile_cwe674_recursion::cwe674_json_nesting_*` |
-| serde parse (`StrictMapVisitor`, `StrictValue`, derives) | O(input); recursion depth at most `MAX_JSON_DEPTH` (R-2); duplicate-key `HashMap` holds at most the keys of the input | `hostile_cwe502_deserialization::*`; `hostile_fuzz::*` |
+| serde parse (`StrictMapVisitor`, `ParamValue`, `strict_params`, derives) | O(input); recursion depth at most `MAX_JSON_DEPTH` (R-2); duplicate-key `HashMap` holds at most the keys of the input | `hostile_cwe502_deserialization::*`; `hostile_fuzz::*` |
 | `from_json`: restore module names | O(modules x name length) <= input | `cwe400_many_small_modules_validate_in_bounded_time` |
 | `check_limits`: declarations, names, connections | O(declarations + instances + connections); returns at `cap` messages (cap 1 for `from_json` and `flatten`, `MAX_DIAGNOSTICS_PER_RULE`+1 for `validate`); sums use `u64` | `amp_limit_checks_stop_at_the_cap`; `test_limits::*`; `test_limits_work::overlong_names_are_rejected_everywhere` |
-| `check_limits`: parameter nesting (`value_depth_exceeds`) | O(parameter nodes), iterative, stops at `MAX_JSON_DEPTH` | `hostile_cwe674_recursion::cwe674_programmatic_deep_parameter_values_*` |
+| `check_limits`: parameter shape and counts | O(parameters), at most 64 examined per instance, total capped at `MAX_PARAMS_TOTAL`; refuses non-integer/non-string values, strings or keys over `MAX_NAME_LEN` | `hostile_params::programmatic_*`, `the_document_total_cap_is_enforced`; `hostile_cwe674_recursion::cwe674_programmatic_deep_parameter_values_*` |
 | `validate_netlist`: sort of module names | O(M log M) | `cwe400_many_small_modules_validate_in_bounded_time` |
 | `validate_module`: name sets and width maps | O(ports + nets) once per module | `hostile_cwe407_complexity::cwe407_dense_and_long_graphs_validate` |
 | R2 loop over instances | O(instances); messages capped by the sink | `amp_r2_unknown_cells_are_bounded` |
@@ -298,7 +300,7 @@ named. `L-` rows are limits, `R-` rows are recursion.
 | `step`: child ports loop | charges the port width (>= 1) each | `cwe770_work_limit_on_wide_rebinding` |
 | `step`: child nets loop | **found by this audit**: nets that shadow a port were skipped without charge, so the loop was free per instance; now charges 1 per net, skipped or not | `amp_flatten_charges_nets_that_shadow_a_port` |
 | `step`: `child_prefix` | **found by this audit**: a prefix of up to `MAX_HIER_DEPTH` names is copied per user instance; now charged to `MAX_FLAT_BYTES` | `amp_flatten_charges_the_prefix_copy_of_every_user_instance` |
-| `step`: built-in copy, `json_size`, clone | the bytes it will copy are charged to `MAX_FLAT_BYTES` before `clone`; `json_size` is iterative over the value | `cwe770_byte_limit_on_cloned_parameters`; `cloned_parameters_are_charged_against_the_byte_budget` |
+| `step`: built-in copy, `param_size`, clone | the bytes it will copy are charged to `MAX_FLAT_BYTES` before `clone`: each parameter `64 + key + value` bytes (round 5: the old `json_size` undercharged nested values by 2-4x, a 3.8 MB object of 400k keys x 8 copies peaked at 318 MB; nested values no longer exist) | `cwe770_byte_limit_on_cloned_parameters`; `cloned_parameters_are_charged_against_the_byte_budget`; `hostile_params::cloning_parameters_stays_inside_the_byte_budget`; `hostile_memory` |
 | `bits_of`, scopes | about 24 bytes per bit; the top scope is its module's declared bits (<= `MAX_FLAT_BITS`), the frames live at once are distinct modules (<= `MAX_TOTAL_BITS` declared bits in all) | `cwe770_bits_per_module_and_per_netlist` |
 | `expand_all` frame stack | at most `MAX_HIER_DEPTH` frames, on the heap (R-1) | `cwe674_flatten_and_validate_at_max_depth_on_a_64k_stack` |
 | output module | O(flat nets + flat instances), each charged above | `cwe770_*` |
@@ -308,10 +310,10 @@ named. `L-` rows are limits, `R-` rows are recursion.
 | # | Where | Status | Test |
 |---|---|---|---|
 | R-1 | `flatten`'s descent | **iterative** since this round: an explicit `Vec` of frames. It was one native stack frame per level, and a debug build overflowed a 256 KiB stack at `MAX_HIER_DEPTH`; a depth cap alone is not a stack bound because the caller picks the stack | `cwe674_flatten_and_validate_at_max_depth_on_a_64k_stack`; `cwe674_depth_over_the_limit_is_a_clean_error_on_a_64k_stack` |
-| R-2 | `serde_json` parse of the document; `Clone`, `Drop`, `PartialEq`, serialisation of a parameter `Value` | still recursive (inside serde_json), **bounded** by `MAX_JSON_DEPTH` = 24: an iterative pre-scan refuses deeper text before parsing, and `check_limits` refuses deeper programmatic parameter values before `flatten` clones them. 24 was chosen so the deepest accepted document parses in a **debug** build on a 64 KiB stack (25 levels of parameters did not) | `cwe674_module_cycles_and_json_nesting_on_a_64k_stack`; `cwe674_programmatic_deep_parameter_values_*` |
+| R-2 | `serde_json` parse of the document; `Clone`, `Drop`, `PartialEq`, serialisation of a parameter `Value` | still recursive (inside serde_json), **bounded** by `MAX_JSON_DEPTH` = 12: an iterative pre-scan refuses deeper text before parsing. Parameters are scalars (round 5), so no parameter `Value` is ever nested, and `check_limits` refuses a programmatic one that is | `cwe674_module_cycles_and_json_nesting_on_a_64k_stack`; `cwe674_programmatic_deep_parameter_values_*` |
 | R-3 | `post_order`, summary building, cycle search | iterative (explicit stack, Kahn, worklists) | `cwe674_depth_over_the_limit_is_a_clean_error_on_a_64k_stack` (validate at depth 5000) |
 | R-4 | `recursive_modules` | iterative Tarjan | `cwe674_module_cycles_and_json_nesting_on_a_64k_stack` |
-| R-5 | `json_size`, `value_depth_exceeds`, `json_depth_exceeds` | iterative | as R-2 |
+| R-5 | `json_depth_exceeds` | iterative | as R-2 |
 
 Residual, stated plainly: (1) memory at the limits is large though bounded:
 roughly 24 bytes per live flat bit in `flatten` and up to about 30 bytes per
@@ -320,7 +322,7 @@ node plus 8 bytes per edge in one module's analysis (hundreds of MB at
 input cap. (2) Peak native stack was measured only for the documented
 64 KiB debug-build cases above, not proved. (3) A `Netlist` built by the
 caller and handed to `to_json`, `Clone` or `Drop` without passing `validate`
-or `flatten` is not covered by the depth check on its parameters.
+or `flatten` is not covered by the parameter-shape check (`to_json` of such a netlist is bounded only by its in-memory size).
 
 ## Worst case at the limits
 
@@ -331,32 +333,44 @@ pinned by `tests/hostile_memory.rs`, bound 256 MB).
 
 | Operation | Shape | Time | Peak heap | Result |
 |---|---|---|---|---|
-| from_json | 4194147 B document of 41635 instances | 0.05 s | 24 MB | ok |
+| from_json | 4194147 B document of 41635 instances | 0.03 s | 24 MB | ok |
 | from_json | document over `MAX_JSON_BYTES` | 0.00 s | 0 MB | refused |
 | from_json | 4 MiB of `[` (nesting) | 0.00 s | 0 MB | refused |
 | from_json | 93449 ports of width 4096 (bit limit) | 0.02 s | 5 MB | refused |
-| validate | R3: 60000 output ports x 30000 bare instances | 0.06 s | 17 MB | 101 errors |
-| validate | R3: 200000 output ports x 100000 bare instances | 0.26 s | 45 MB | 101 errors |
-| validate | summary scan: 3500 long-named in/out ports (4 MiB of JSON) | 0.03 s | 5 MB | |
+| validate | R3: 60000 output ports x 30000 bare instances | 0.05 s | 17 MB | 101 errors |
+| validate | R3: 200000 output ports x 100000 bare instances | 0.22 s | 45 MB | 101 errors |
+| validate | summary scan: 3500 long-named in/out ports (4 MiB of JSON) | 0.02 s | 5 MB | |
 | to_json | the same netlist | 0.00 s | 6 MB | |
 | validate | 160k-pair summary, 20000 bare instances | 0.01 s | 5 MB | 101 errors, 0 warnings |
 | validate | 160k-pair summary, 20000 output only instances | 0.02 s | 2 MB | 103 errors, 0 warnings |
-| validate | 160k-pair summary, 20000 input only instances | 0.07 s | 5 MB | 0 errors, 0 warnings |
+| validate | 160k-pair summary, 20000 input only instances | 0.06 s | 5 MB | 0 errors, 0 warnings |
 | validate | 160k-pair summary, 60 fully connected instances | 0.01 s | 13 MB | 0 errors, 1 warnings |
-| validate | 100000 cells in one module, 25 drivers per net | 0.13 s | 2 MB | 101 errors |
+| validate | 100000 cells in one module, 25 drivers per net | 0.11 s | 2 MB | 101 errors |
 | validate | 999 424 declared bits (limit 1 000 000), no cells | 0.01 s | 20 MB | |
-| validate | 100 000 cells forming 4096-node cycles and multi-driver bits | 0.11 s | 2 MB | 102 errors |
+| validate | 100 000 cells forming 4096-node cycles and multi-driver bits | 0.10 s | 2 MB | 102 errors |
 | flatten | 99 000 cells, 99 x 1000-cell leaf (cells ~ limit) | 0.14 s | 57 MB | |
 | to_json | the flattened 99 000-cell netlist (12336330 B) | 0.04 s | 17 MB | |
 | validate | the flattened 99 000-cell netlist | 0.11 s | 4 MB | |
-| flatten | 100000 width-1 nets x 80 instances | 0.80 s | 49 MB | limit error |
+| flatten | 100000 width-1 nets x 80 instances | 0.61 s | 49 MB | limit error |
 | flatten | 20000 width-1 nets x 20 instances | 0.48 s | 40 MB | ok |
 | flatten | 4096-bit net x 300 instances (bit budget) | 0.00 s | 0 MB | limit error |
-| flatten | 64 levels x 2 children x 4096-bit port (work budget) | 0.03 s | 6 MB | limit error |
+| flatten | 64 levels x 2 children x 4096-bit port (work budget) | 0.02 s | 6 MB | limit error |
 | flatten | 60 levels of 250-byte names, 20k user instances at the bottom | 0.00 s | 1 MB | limit error |
-| flatten | 400 KB of parameters per leaf x 1000 instances | 0.04 s | 72 MB | limit error |
+| flatten | 64 params x 256 B key+value per leaf x 1000 instances | 0.01 s | 40 MB | ok |
+| to_json | the flattened parameter netlist | 0.04 s | 34 MB | 33219005 B |
+| flatten | 64 params x 256 B key+value per leaf x 3000 instances | 0.03 s | 73 MB | limit error |
+| from_json | 970569 B of small parameters, 100k total | 0.02 s | 12 MB | ok |
 
 ## Known LOW findings
+
+- `Debug` output and the raw public fields (`Netlist`, `Instance`, ...) are not
+  sanitised: only `Display` of errors and validation messages escape control
+  and invisible characters. A caller that logs `{:?}` of untrusted data or its
+  raw names must escape them itself.
+- Pre-charge clones: `flatten` charges the bytes of a built-in instance's copy
+  just before cloning it, so one such clone (at most one instance's names,
+  connections and 64 parameters) exists unbilled; it is bounded by the 4 MiB
+  document.
 
 - A hostile but in-limit document can still make `validate()` or `flatten()`
   spend close to a second (the 100k-nets x 80-instances shape): the budgets
@@ -374,8 +388,8 @@ pinned by `tests/hostile_memory.rs`, bound 256 MB).
 | `#![forbid(unsafe_code)]` at the crate root | pass |
 | `required_capabilities.json` (`capabilities: []`, pure library, no fs/env/time/randomness) | pass |
 | Capability analyzer `--dir .`, `--check-module`, `--verify-cert effect_certificate.json` (in `BUILD` and `BUILD_windows`) | pass |
-| Line coverage >= 95% | pass: 98.64% (1 689 lines, 23 missed; rustc LLVM instrumentation, see below) |
-| Branch coverage >= 95% | pass: 97.92% (336 branches, 7 missed) |
+| Line coverage >= 95% | pass: 98.77% (1 701 lines, 21 missed; rustc LLVM instrumentation, see below) |
+| Branch coverage >= 95% | pass: 97.98% (346 branches, 7 missed) |
 | Seeded fuzz / hostile-input tests on `from_json`, `validate`, `flatten` | pass (`tests/hostile_fuzz.rs`; `HNL_FUZZ_ITERS` env var runs longer; 20 000 iterations per strategy soaked clean on the final code) |
 | Integration round trip JSON -> validate -> flatten -> validate -> JSON | pass (`tests/test_integration.rs`) |
 | clippy `-D warnings`, rustfmt | pass |

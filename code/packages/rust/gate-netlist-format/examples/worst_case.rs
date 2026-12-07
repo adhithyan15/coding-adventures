@@ -475,29 +475,59 @@ fn main() {
                 &format!(" {}", if r.is_ok() { "ok" } else { "limit error" }),
             );
         }
-        // parameters: large parameter objects cloned per leaf
-        {
+        // parameters: the worst accepted shape (64 x 256-byte key and value)
+        // cloned per leaf, at the copy count the budget allows and past it
+        for copies in [1_000usize, 3_000] {
             let mut leaf = Module::new("leaf");
             let mut g = Instance::new("g", "CONST_0");
-            let blob: serde_json::Value = serde_json::Value::Array(
-                (0..2000)
-                    .map(|i| serde_json::Value::String(format!("{i:0>200}")))
-                    .collect(),
-            );
-            g.parameters.insert("p".into(), blob);
+            for k in 0..64 {
+                g.parameters
+                    .insert(format!("{k:0>256}"), serde_json::json!("v".repeat(256)));
+            }
             leaf.instances.push(g);
             let mut t = Module::new("t");
-            for k in 0..1000 {
+            for k in 0..copies {
                 t.instances.push(Instance::new(format!("u{k}"), "leaf"));
             }
             let nl = netlist("t", vec![leaf, t]);
             let (s, p, r) = measure(|| nl.flatten());
             row(
                 "flatten",
-                "400 KB of parameters per leaf x 1000 instances",
+                &format!("64 params x 256 B key+value per leaf x {copies} instances"),
                 s,
                 p,
                 &format!(" {}", if r.is_ok() { "ok" } else { "limit error" }),
+            );
+            if let Ok(flat) = r {
+                let (s, p, text) = measure(|| flat.to_json().unwrap());
+                row(
+                    "to_json",
+                    "the flattened parameter netlist",
+                    s,
+                    p,
+                    &format!(" {} B", text.len()),
+                );
+            }
+        }
+        // parameters: a document of 100 000 small parameters (the total cap)
+        {
+            let mut t = Module::new("t");
+            for k in 0..1_562 {
+                let mut g = Instance::new(format!("g{k}"), "CONST_0");
+                for q in 0..64 {
+                    g.parameters.insert(format!("p{q}"), serde_json::json!(q));
+                }
+                t.instances.push(g);
+            }
+            let nl = netlist("t", vec![t]);
+            let text = nl.to_json().unwrap();
+            let (s, p, r) = measure(|| Netlist::from_json(&text));
+            row(
+                "from_json",
+                &format!("{} B of small parameters, 100k total", text.len()),
+                s,
+                p,
+                &format!(" {}", if r.is_ok() { "ok" } else { "refused" }),
             );
         }
     }

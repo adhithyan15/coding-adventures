@@ -17,6 +17,19 @@
 
 ### Security
 
+- Round 5 (security review): instance `parameters` are now `int (i64) | string
+  (<= 256 bytes)` as the spec says, at most 64 per instance
+  (`MAX_PARAMS_PER_INSTANCE`) and 100 000 per document (`MAX_PARAMS_TOTAL`);
+  objects, arrays, floats, booleans and null are rejected by the strict parser
+  and by `check_limits`. The public field type is still
+  `HashMap<String, serde_json::Value>`, so dependents are unaffected.
+  `flatten` charges `64 + key + value` bytes per cloned parameter (the old
+  `json_size` undercharged nested values by 2-4x: 318 MB peak at 3.8 MB of
+  input). `MAX_JSON_DEPTH` 24 -> 12. More invisible characters escaped
+  (U+17B4-17B5, U+180B-180D, U+1680, U+205F, U+E0100-E01EF, U+1BCA0-1BCA3).
+  New `tests/hostile_params.rs`, a parameter case in `hostile_memory.rs` and
+  `worst_case`; README documents the remaining LOW findings.
+
 - Round 4 (security review): R3 walks only a cell's input pins
   (`PinTable.inputs`; was all pins per instance, 20 G steps); `flatten`
   charges realistic memory (128 B per net, 24 B per bound bit, 64 B per scope

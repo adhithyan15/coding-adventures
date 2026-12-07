@@ -9,7 +9,7 @@
 //!   an explicit-stack post-order walk, and cycle search, SCC and summary
 //!   building are iterative.
 //! * JSON nesting: an iterative pre-scan refuses documents nested deeper
-//!   than `MAX_JSON_DEPTH` (24) before the recursive parser runs (see the
+//!   than `MAX_JSON_DEPTH` (12) before the recursive parser runs (see the
 //!   CWE-502 tests); `serde_json`'s own limit of 128 is a second layer.
 
 use gate_netlist_format::{
@@ -117,13 +117,14 @@ fn cwe674_json_nesting_beyond_the_parser_limit_is_an_error() {
 }
 
 #[test]
-fn cwe674_dropping_and_cloning_deep_values_is_safe() {
-    // 18 levels (+6 of document) is inside MAX_JSON_DEPTH: parse, clone
-    // (flatten) and drop must all work without recursion trouble.
-    let open = "[".repeat(18);
-    let close = "]".repeat(18);
+fn cwe674_dropping_and_cloning_scalar_parameters_is_safe() {
+    // Parameters are scalars now, so no nested value exists to clone or drop
+    // recursively. A deeply nested *unknown* field (skipped, never stored) at
+    // the deepest accepted level parses, flattens and drops fine.
+    let open = "[".repeat(11);
+    let close = "]".repeat(11);
     let text = format!(
-        r#"{{"format":"HNL","top":"t","modules":{{"t":{{"ports":[{{"name":"a","dir":"input","width":1}}],"nets":[{{"name":"y","width":1}}],"instances":[{{"name":"g","type":"BUF","connections":{{"A":{{"net":"a","bits":[0]}},"Y":{{"net":"y","bits":[0]}}}},"parameters":{{"p":{open}{close}}}}}]}}}}}}"#
+        r#"{{"format":"HNL","top":"t","junk":{open}{close},"modules":{{"t":{{"ports":[{{"name":"a","dir":"input","width":1}}],"nets":[{{"name":"y","width":1}}],"instances":[{{"name":"g","type":"BUF","connections":{{"A":{{"net":"a","bits":[0]}},"Y":{{"net":"y","bits":[0]}}}},"parameters":{{"p":1,"s":"x"}}}}]}}}}}}"#
     );
     let nl = Netlist::from_json(&text).unwrap();
     let flat = nl.flatten().unwrap();
@@ -238,12 +239,12 @@ fn cwe674_module_cycles_and_json_nesting_on_a_64k_stack() {
             assert!(Netlist::from_json(&objs).is_err());
         }
         // ... and the deepest accepted document parses on the small stack
-        let open = "[".repeat(18);
-        let close = "]".repeat(18);
+        let open = "[".repeat(11);
+        let close = "]".repeat(11);
         let text = format!(
-            r#"{{"format":"HNL","top":"t","modules":{{"t":{{"instances":[{{"name":"g","type":"CONST_0","parameters":{{"p":{open}{close}}}}}]}}}}}}"#
+            r#"{{"format":"HNL","top":"t","junk":{open}{close},"modules":{{"t":{{"instances":[{{"name":"g","type":"CONST_0","parameters":{{"p":1}}}}]}}}}}}"#
         );
-        let nl = Netlist::from_json(&text).expect("depth 24 is accepted");
+        let nl = Netlist::from_json(&text).expect("depth 12 is accepted");
         assert_eq!(nl.flatten().unwrap(), nl);
     });
 }
