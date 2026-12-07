@@ -4,7 +4,11 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { execFileSync } from "node:child_process";
 
-import { getChangedFiles, mapFilesToPackages } from "../src/gitdiff.js";
+import {
+  getChangedFiles,
+  mapFilesToPackages,
+  parseNulPaths,
+} from "../src/gitdiff.js";
 import { GlobPatternError } from "../src/glob-match.js";
 
 // Helper: create a tiny git repo on disk with a couple of commits so that
@@ -58,6 +62,116 @@ describe("getChangedFiles", () => {
       expect(getChangedFiles(tmp, "origin/main")).toEqual([]);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});
+
+// Raw paths from git (issue #20999).
+//
+// The repository is described as a `git fast-import` stream. The odd paths are
+// C-quoted inside the stream, so they live only in git's object database and
+// never have to exist on disk (NTFS cannot hold a newline or a double quote).
+//
+//   commit 1:  mover-src/src/moved.py
+//   commit 2:  + umlaut/src/<u-umlaut>.py
+//              + newline/src/line<LF>break.py
+//              + quoted/src/q"u\o.py
+//              mover-src/src/moved.py  ->  mover-dst/src/moved.py
+const ODD_PATHS_STREAM = String.raw`commit refs/heads/main
+committer t <t@example.invalid> 0 +0000
+data 4
+base
+M 100644 inline code/packages/python/mover-src/src/moved.py
+data 2
+x
+
+commit refs/heads/main
+committer t <t@example.invalid> 1 +0000
+data 6
+change
+M 100644 inline "code/packages/python/umlaut/src/\303\274.py"
+data 2
+x
+
+M 100644 inline "code/packages/python/newline/src/line\nbreak.py"
+data 2
+x
+
+M 100644 inline "code/packages/python/quoted/src/q\"u\\o.py"
+data 2
+x
+
+D code/packages/python/mover-src/src/moved.py
+M 100644 inline code/packages/python/mover-dst/src/moved.py
+data 2
+x
+
+`;
+
+const ODD_PACKAGES = ["umlaut", "newline", "quoted", "mover-src", "mover-dst"];
+
+function makeOddPathsRepo(): string {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "gitdiff-odd-"));
+  for (const args of [
+    ["init", "-q"],
+    ["symbolic-ref", "HEAD", "refs/heads/main"],
+    // Let git store names Windows could not check out.
+    ["config", "core.protectNTFS", "false"],
+    // Git's default, pinned so a developer's own config cannot hide the bug.
+    ["config", "core.quotePath", "true"],
+  ]) {
+    execFileSync("git", args, { cwd: root });
+  }
+  // A CRLF checkout of this file must not leak into the stream.
+  execFileSync("git", ["fast-import", "--quiet"], {
+    cwd: root,
+    input: ODD_PATHS_STREAM.replace(/\r\n/g, "\n"),
+  });
+  return root;
+}
+
+describe("getChangedFiles with unusual path bytes", () => {
+  it("still selects the packages that own non-ASCII, newline and quoted paths", () => {
+    const root = makeOddPathsRepo();
+    try {
+      const changed = getChangedFiles(root, "HEAD~1");
+
+      expect([...changed].sort()).toEqual(
+        [
+          "code/packages/python/mover-dst/src/moved.py",
+          "code/packages/python/mover-src/src/moved.py",
+          "code/packages/python/newline/src/line\nbreak.py",
+          'code/packages/python/quoted/src/q"u\\o.py',
+          "code/packages/python/umlaut/src/ü.py",
+        ].sort(),
+      );
+      const packagePaths = new Map(
+        ODD_PACKAGES.map((name) => [
+          name,
+          path.join(root, "code", "packages", "python", name),
+        ]),
+      );
+      expect(mapFilesToPackages(changed, packagePaths, root)).toEqual(
+        new Set(ODD_PACKAGES),
+      );
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("treats truncated git output as a failed diff", () => {
+    expect(parseNulPaths("a/x.ts\0b/y")).toEqual([]);
+    expect(parseNulPaths("")).toEqual([]);
+    expect(parseNulPaths("a/x.ts\0b/y.ts\0")).toEqual(["a/x.ts", "b/y.ts"]);
+  });
+
+  it("passes the diff base to git as one argument, never through a shell", () => {
+    const root = makeOddPathsRepo();
+    try {
+      expect(getChangedFiles(root, "HEAD~1; git init injected #")).toEqual([]);
+      expect(fs.existsSync(path.join(root, "injected"))).toBe(false);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
     }
   });
 });

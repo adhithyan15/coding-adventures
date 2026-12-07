@@ -11,7 +11,7 @@ file needed.
 
 How it works::
 
-    Step 1: Run ``git diff --name-only <base>...HEAD``
+    Step 1: Run ``git diff --no-renames --name-only -z <base>...HEAD``
             This gives us every file that changed between the base and HEAD.
 
     Step 2: Map each changed file to a package by matching its path prefix
@@ -41,12 +41,22 @@ def get_changed_files(
     repo_root: Path,
     diff_base: str = "origin/main",
 ) -> list[str]:
-    """Get the list of files changed between diff_base and HEAD.
+    r"""Get the list of files changed between diff_base and HEAD.
 
-    Uses ``git diff --name-only <base>...HEAD`` which shows files changed
-    on the current branch since it diverged from the base. The three-dot
-    syntax means "changes since the merge base", which is exactly what
-    we want for PR builds.
+    Uses ``git diff --no-renames --name-only -z <base>...HEAD`` which shows
+    files changed on the current branch since it diverged from the base. The
+    three-dot syntax means "changes since the merge base", which is exactly
+    what we want for PR builds.
+
+    The two flags matter:
+
+    * ``-z`` ends each path with a NUL byte and prints its bytes untouched.
+      Without it git wraps any path holding non-ASCII bytes, ``"``, ``\`` or
+      a control character in quotes and C-escapes it. Such a string starts
+      with ``"``, matches no package prefix, and the package is silently
+      skipped.
+    * ``--no-renames`` lists a rename as its old path and its new path, so
+      the package a file left is rebuilt as well as the one it joined.
 
     For pushes to main, use ``HEAD~1`` as the base to compare against
     the previous commit.
@@ -59,11 +69,11 @@ def get_changed_files(
         List of changed file paths relative to repo_root.
         Empty list if the diff command fails (e.g., no common ancestor).
     """
+    command = ["git", "diff", "--no-renames", "--name-only", "-z"]
     try:
         result = subprocess.run(
-            ["git", "diff", "--name-only", f"{diff_base}...HEAD"],
+            [*command, f"{diff_base}...HEAD"],
             capture_output=True,
-            text=True,
             cwd=repo_root,
             timeout=30,
         )
@@ -71,22 +81,40 @@ def get_changed_files(
             # Fallback: try two-dot diff (for when three-dot fails,
             # e.g., shallow clones or missing remote refs)
             result = subprocess.run(
-                ["git", "diff", "--name-only", diff_base, "HEAD"],
+                [*command, diff_base, "HEAD"],
                 capture_output=True,
-                text=True,
                 cwd=repo_root,
                 timeout=30,
             )
             if result.returncode != 0:
                 return []
 
-        return [
-            line.strip()
-            for line in result.stdout.strip().split("\n")
-            if line.strip()
-        ]
+        return _parse_nul_paths(result.stdout)
     except (subprocess.TimeoutExpired, FileNotFoundError):
         return []
+
+
+def _parse_nul_paths(output: bytes) -> list[str]:
+    r"""Split NUL-terminated git output into paths.
+
+    Example::
+
+        b"a/x.py\0b/y.py\0"  ->  ["a/x.py", "b/y.py"]
+
+    Nothing is trimmed: spaces and newlines are legal parts of a file name.
+    Bytes that are not UTF-8 are kept as surrogate escapes, the same way
+    Python decodes file names it reads from disk.
+
+    Output that does not end in NUL was cut short. A partial list would
+    silently skip packages, so it is treated like a failed diff.
+    """
+    if not output.endswith(b"\0"):
+        return []
+    return [
+        path.decode("utf-8", errors="surrogateescape")
+        for path in output.split(b"\0")
+        if path
+    ]
 
 
 def map_files_to_packages(

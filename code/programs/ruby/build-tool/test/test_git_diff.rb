@@ -7,8 +7,8 @@
 # core logic of git diff-based change detection. We test shell BUILD
 # packages, Starlark strict filtering, mixed packages, and edge cases.
 #
-# We do NOT test get_changed_files here because it shells out to git.
-# Integration testing of git diff is left to the CI pipeline.
+# get_changed_files shells out to git, so its tests build a throwaway
+# repository and check that unusual path bytes survive the trip.
 
 require_relative "test_helper"
 
@@ -449,5 +449,104 @@ class TestGitDiff < Minitest::Test
     )
 
     refute changed["python/foo"]
+  end
+
+  # -- Raw paths from git (issue #20999) ---------------------------------------
+  #
+  # A repository described as a `git fast-import` stream. The odd paths are
+  # C-quoted inside the stream, so they live only in git's object database and
+  # never have to exist on disk (NTFS cannot hold a newline or a double quote).
+  #
+  #   commit 1:  mover-src/src/moved.py
+  #   commit 2:  + umlaut/src/<u-umlaut>.py
+  #              + newline/src/line<LF>break.py
+  #              + quoted/src/q"u\o.py
+  #              mover-src/src/moved.py  ->  mover-dst/src/moved.py
+  ODD_PATHS_STREAM = <<~'STREAM'
+    commit refs/heads/main
+    committer t <t@example.invalid> 0 +0000
+    data 4
+    base
+    M 100644 inline code/packages/python/mover-src/src/moved.py
+    data 2
+    x
+
+    commit refs/heads/main
+    committer t <t@example.invalid> 1 +0000
+    data 6
+    change
+    M 100644 inline "code/packages/python/umlaut/src/\303\274.py"
+    data 2
+    x
+
+    M 100644 inline "code/packages/python/newline/src/line\nbreak.py"
+    data 2
+    x
+
+    M 100644 inline "code/packages/python/quoted/src/q\"u\\o.py"
+    data 2
+    x
+
+    D code/packages/python/mover-src/src/moved.py
+    M 100644 inline code/packages/python/mover-dst/src/moved.py
+    data 2
+    x
+
+  STREAM
+
+  ODD_PACKAGES = %w[umlaut newline quoted mover-src mover-dst].freeze
+
+  def test_truncated_output_counts_as_a_failed_diff
+    assert_nil BuildTool::GitDiff.parse_nul_paths("a/x.rb\0b/y")
+    assert_empty BuildTool::GitDiff.parse_nul_paths("")
+  end
+
+  def test_odd_paths_still_select_their_packages
+    with_odd_paths_repo do |root|
+      changed = BuildTool::GitDiff.get_changed_files(root, "HEAD~1")
+
+      assert_equal [
+        "code/packages/python/mover-dst/src/moved.py",
+        "code/packages/python/mover-src/src/moved.py",
+        "code/packages/python/newline/src/line\nbreak.py",
+        "code/packages/python/quoted/src/q\"u\\o.py",
+        "code/packages/python/umlaut/src/ü.py"
+      ], changed.sort
+
+      packages = ODD_PACKAGES.map do |name|
+        SimplePackage.new(name: name, path: Pathname(root) / "code/packages/python" / name)
+      end
+      selected = BuildTool::GitDiff.map_files_to_packages(changed, packages, root)
+
+      assert_equal ODD_PACKAGES.sort, selected.keys.sort
+    end
+  end
+
+  def test_unknown_base_returns_nil
+    with_odd_paths_repo do |root|
+      assert_nil BuildTool::GitDiff.get_changed_files(root, "no-such-ref")
+    end
+  end
+
+  private
+
+  def with_odd_paths_repo
+    Dir.mktmpdir("build_tool_git") do |root|
+      [
+        %w[init -q],
+        %w[symbolic-ref HEAD refs/heads/main],
+        # Let git store names Windows could not check out.
+        %w[config core.protectNTFS false],
+        # Git's default, pinned so a developer's own config cannot hide the bug.
+        %w[config core.quotePath true]
+      ].each { |args| assert system("git", *args, chdir: root), "git #{args.first} failed" }
+
+      IO.popen(["git", "fast-import", "--quiet"], "wb", chdir: root) do |io|
+        io.write(ODD_PATHS_STREAM)
+      end
+      assert Process.last_status.success?, "git fast-import failed"
+
+      yield root
+    end
   end
 end

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased - raw change paths from git
+
+- Change detection now reads `git diff --no-renames --name-only -z`, so paths arrive as raw, NUL-terminated bytes. Before, git C-quoted any path holding non-ASCII bytes, `"`, `\` or a control character; the quoted text matched no package prefix and the owning package was silently not selected (#20999).
+- A rename now lists its old path as well as its new one, so the package a file left is rebuilt too.
+- Git output is decoded as UTF-8 on every platform, and each argument is passed to git as given.
+
 ## Unreleased - source-input boundary sync (nand-flash)
 
 - Added `code/packages/typescript/nand-flash` to the generated repository source-input boundary and updated the pinned digest to `cb6fb486...` (513 scopes, 534 authorizations). No behavior change in the tool.

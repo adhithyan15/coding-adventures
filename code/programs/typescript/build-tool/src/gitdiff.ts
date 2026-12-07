@@ -11,7 +11,7 @@
  *
  * ## How it works
  *
- * 1. Run `git diff --name-only <base>...HEAD`
+ * 1. Run `git diff --no-renames --name-only -z <base>...HEAD`
  *    This gives us every file that changed between the base and HEAD.
  *    The three-dot syntax means "changes since the merge base", which is
  *    exactly what we want for PR builds.
@@ -33,7 +33,7 @@
  * diff against).
  */
 
-import { execSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import * as path from "node:path";
 import {
   compilePatterns,
@@ -44,10 +44,22 @@ import {
 /**
  * Get the list of files changed between diffBase and HEAD.
  *
- * Uses `git diff --name-only <base>...HEAD` which shows files changed
- * on the current branch since it diverged from the base. The three-dot
- * syntax means "changes since the merge base", which is exactly what
- * we want for PR builds.
+ * Uses `git diff --no-renames --name-only -z <base>...HEAD` which shows files
+ * changed on the current branch since it diverged from the base. The three-dot
+ * syntax means "changes since the merge base", which is exactly what we want
+ * for PR builds.
+ *
+ * The two flags matter:
+ *
+ * - `-z` ends each path with a NUL byte and prints its bytes untouched.
+ *   Without it git wraps any path holding non-ASCII bytes, `"`, `\` or a
+ *   control character in quotes and C-escapes it. Such a string starts with a
+ *   quote, matches no package prefix, and the package is silently skipped.
+ * - `--no-renames` lists a rename as its old path and its new path, so the
+ *   package a file left is rebuilt as well as the one it joined.
+ *
+ * Git is started directly with an argument list, so diffBase is never
+ * interpreted by a shell.
  *
  * For pushes to main, use `HEAD~1` as the base to compare against
  * the previous commit.
@@ -63,44 +75,52 @@ export function getChangedFiles(
   repoRoot: string,
   diffBase: string = "origin/main",
 ): string[] {
-  try {
-    // Try three-dot diff first (preferred for PR builds).
-    const result = execSync(
-      `git diff --name-only ${diffBase}...HEAD`,
-      {
-        cwd: repoRoot,
-        encoding: "utf-8",
-        timeout: 30000,
-        stdio: ["pipe", "pipe", "pipe"],
-      },
-    );
-
-    return result
-      .trim()
-      .split("\n")
-      .filter((line) => line.trim().length > 0);
-  } catch {
-    // Three-dot failed -- try two-dot fallback.
-    try {
-      const result = execSync(
-        `git diff --name-only ${diffBase} HEAD`,
+  const diff = (...revisions: string[]): string[] =>
+    parseNulPaths(
+      execFileSync(
+        "git",
+        ["diff", "--no-renames", "--name-only", "-z", ...revisions],
         {
           cwd: repoRoot,
           encoding: "utf-8",
           timeout: 30000,
+          // Node's 1 MiB default would turn a very large diff into a failure.
+          maxBuffer: 64 * 1024 * 1024,
           stdio: ["pipe", "pipe", "pipe"],
         },
-      );
+      ),
+    );
 
-      return result
-        .trim()
-        .split("\n")
-        .filter((line) => line.trim().length > 0);
+  try {
+    // Try three-dot diff first (preferred for PR builds).
+    return diff(`${diffBase}...HEAD`);
+  } catch {
+    // Three-dot failed -- try two-dot fallback.
+    try {
+      return diff(diffBase, "HEAD");
     } catch {
       // Both failed -- return empty list.
       return [];
     }
   }
+}
+
+/**
+ * Split NUL-terminated git output into paths.
+ *
+ * ```
+ * "a/x.ts\0b/y.ts\0"  ->  ["a/x.ts", "b/y.ts"]
+ * ```
+ *
+ * Nothing is trimmed: spaces and newlines are legal parts of a file name.
+ * Output that does not end in NUL was cut short. A partial list would silently
+ * skip packages, so it is treated like a failed diff (empty list).
+ */
+export function parseNulPaths(output: string): string[] {
+  if (!output.endsWith("\0")) {
+    return [];
+  }
+  return output.split("\0").filter((file) => file.length > 0);
 }
 
 /**

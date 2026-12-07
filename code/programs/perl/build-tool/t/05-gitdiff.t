@@ -318,4 +318,103 @@ subtest 'unsafe ci workflow change still forces a full rebuild' => sub {
     is(\@affected, ['perl/pkg-x', 'perl/pkg-y'], 'unsafe ci.yml change still rebuilds everything');
 };
 
+# ---------------------------------------------------------------------------
+# Raw paths from git (issue #20999)
+# ---------------------------------------------------------------------------
+#
+# The repository is described as a `git fast-import` stream. The odd paths are
+# C-quoted inside the stream, so they live only in git's object database and
+# never have to exist on disk (NTFS cannot hold a newline or a double quote).
+#
+#   commit 1:  mover-src/src/moved.py
+#   commit 2:  + umlaut/src/<u-umlaut>.py
+#              + newline/src/line<LF>break.py
+#              + quoted/src/q"u\o.py
+#              mover-src/src/moved.py  ->  mover-dst/src/moved.py
+my $ODD_PATHS_STREAM = <<'STREAM';
+commit refs/heads/main
+committer t <t@example.invalid> 0 +0000
+data 4
+base
+M 100644 inline code/packages/python/mover-src/src/moved.py
+data 2
+x
+
+commit refs/heads/main
+committer t <t@example.invalid> 1 +0000
+data 6
+change
+M 100644 inline "code/packages/python/umlaut/src/\303\274.py"
+data 2
+x
+
+M 100644 inline "code/packages/python/newline/src/line\nbreak.py"
+data 2
+x
+
+M 100644 inline "code/packages/python/quoted/src/q\"u\\o.py"
+data 2
+x
+
+D code/packages/python/mover-src/src/moved.py
+M 100644 inline code/packages/python/mover-dst/src/moved.py
+data 2
+x
+
+STREAM
+
+sub make_odd_paths_repo {
+    my $root = tempdir(CLEANUP => 1);
+    for my $args (
+        [qw(init -q)],
+        [qw(symbolic-ref HEAD refs/heads/main)],
+        # Let git store names Windows could not check out.
+        [qw(config core.protectNTFS false)],
+        # Git's default, pinned so a developer's own config cannot hide the bug.
+        [qw(config core.quotePath true)],
+    ) {
+        system('git', '-C', $root, @$args) == 0 or die "git @$args failed";
+    }
+
+    open(my $import, '|-', 'git', '-C', $root, 'fast-import', '--quiet')
+        or die "cannot start git fast-import: $!";
+    binmode($import);
+    # A CRLF checkout of this test must not leak into the stream.
+    (my $stream = $ODD_PATHS_STREAM) =~ s/\r\n/\n/g;
+    print {$import} $stream;
+    close($import) or die 'git fast-import failed';
+    return $root;
+}
+
+subtest 'unusual path bytes still select their packages' => sub {
+    my $root  = make_odd_paths_repo();
+    my @names = qw(mover-dst mover-src newline quoted umlaut);
+    my @packages =
+        map { make_pkg(name => $_, path => "$root/code/packages/python/$_") } @names;
+    my $graph = empty_graph(@packages);
+
+    my $gd = CodingAdventures::BuildTool::GitDiff->new(root => $root, diff_base => 'HEAD~1');
+
+    is(
+        [ sort $gd->changed_files() ],
+        [
+            'code/packages/python/mover-dst/src/moved.py',
+            'code/packages/python/mover-src/src/moved.py',
+            "code/packages/python/newline/src/line\nbreak.py",
+            'code/packages/python/quoted/src/q"u\\o.py',
+            "code/packages/python/umlaut/src/\xc3\xbc.py",
+        ],
+        'paths arrive as git stores them, and a rename lists both sides',
+    );
+    is([ sort $gd->affected_packages(\@packages, $graph) ], \@names, 'every owner is selected');
+};
+
+subtest 'unknown base and truncated output yield no files' => sub {
+    my $root = make_odd_paths_repo();
+    my $gd = CodingAdventures::BuildTool::GitDiff->new(root => $root, diff_base => 'no-such-ref');
+
+    is([ $gd->changed_files() ], [], 'unknown base');
+    is([ CodingAdventures::BuildTool::GitDiff::parse_nul_paths("a/x.pm\0b/y") ], [], 'truncated');
+};
+
 done_testing();

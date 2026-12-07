@@ -2764,26 +2764,48 @@ public static class Resolver
 
 public static class GitDiff
 {
+    // Change detection asks git one question: which paths differ between the
+    // base and HEAD? Two flags make the answer trustworthy.
+    //
+    //   -z            Ends each path with a NUL byte and prints its bytes
+    //                 untouched. Without it git wraps any path holding
+    //                 non-ASCII bytes, '"', '\' or a control character in
+    //                 quotes and C-escapes it. Such a string starts with a
+    //                 quote, matches no package prefix, and the package is
+    //                 silently skipped.
+    //   --no-renames  Lists a rename as its old path and its new path, so the
+    //                 package a file left is rebuilt as well as the one it
+    //                 joined.
+    //
+    // The three-dot form (changes since the merge base) is tried first, then
+    // the two-dot form.
     public static IReadOnlyList<string> GetChangedFiles(string repoRoot, string diffBase = "origin/main")
     {
-        foreach (var arguments in new[]
-                 {
-                     $"diff --name-only {diffBase}...HEAD",
-                     $"diff --name-only {diffBase} HEAD",
-                 })
+        string[] command = ["diff", "--no-renames", "--name-only", "-z"];
+        string[][] revisionForms = [[$"{diffBase}...HEAD"], [diffBase, "HEAD"]];
+        foreach (var revisions in revisionForms)
         {
-            var result = ProcessRunner.RunProcess("git", arguments, repoRoot, useShell: false);
+            var result = ProcessRunner.RunProcess("git", [.. command, .. revisions], repoRoot);
             if (result.ReturnCode == 0)
             {
-                return result.Stdout
-                    .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                    .Where(line => line.Length > 0)
-                    .ToArray();
+                return ParseNulPaths(result.Stdout);
             }
         }
 
         return [];
     }
+
+    // Split NUL-terminated git output into paths:
+    //
+    //   "a/x.cs\0b/y.cs\0"  ->  ["a/x.cs", "b/y.cs"]
+    //
+    // Nothing is trimmed: spaces and newlines are legal parts of a file name.
+    // Output that does not end in NUL was cut short. A partial list would
+    // silently skip packages, so it is treated like a failed diff.
+    internal static IReadOnlyList<string> ParseNulPaths(string output) =>
+        output.EndsWith('\0')
+            ? output.Split('\0', StringSplitOptions.RemoveEmptyEntries)
+            : [];
 
     public static HashSet<string> MapFilesToPackages(
         IEnumerable<string> changedFiles,
@@ -3858,8 +3880,7 @@ public static class ProcessRunner
 
     public static ProcessResult RunProcess(string fileName, string arguments, string workingDirectory, bool useShell)
     {
-        using var process = new Process();
-        process.StartInfo = new ProcessStartInfo
+        return Run(new ProcessStartInfo
         {
             FileName = fileName,
             Arguments = arguments,
@@ -3868,7 +3889,35 @@ public static class ProcessRunner
             RedirectStandardError = true,
             UseShellExecute = useShell,
             CreateNoWindow = true,
+        });
+    }
+
+    // Run a program with each argument passed through exactly as given, and
+    // read its standard output as UTF-8. The platform default would be the
+    // console code page on Windows, which garbles non-ASCII file names.
+    public static ProcessResult RunProcess(string fileName, IReadOnlyList<string> arguments, string workingDirectory)
+    {
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = fileName,
+            WorkingDirectory = workingDirectory,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
+            UseShellExecute = false,
+            CreateNoWindow = true,
         };
+        foreach (var argument in arguments)
+        {
+            startInfo.ArgumentList.Add(argument);
+        }
+
+        return Run(startInfo);
+    }
+
+    private static ProcessResult Run(ProcessStartInfo startInfo)
+    {
+        using var process = new Process { StartInfo = startInfo };
 
         process.Start();
         var stdout = process.StandardOutput.ReadToEnd();

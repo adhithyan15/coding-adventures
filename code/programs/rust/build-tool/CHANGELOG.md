@@ -4,6 +4,11 @@ All notable changes to the Rust build tool will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased - raw change paths from git
+
+- Change detection now reads `git diff --no-renames --name-only -z`, so paths arrive as raw, NUL-terminated bytes. Before, git C-quoted any path holding non-ASCII bytes, `"`, `\` or a control character; the quoted text matched no package prefix and the owning package was silently not selected (#20999).
+- A rename now lists its old path as well as its new one, so the package a file left is rebuilt too.
+
 ## [Unreleased]
 
 ### Added

@@ -14,7 +14,8 @@
 # How it works
 # ------------
 #
-# 1. Run `git diff --name-only <base>...HEAD` to get changed file paths.
+# 1. Run `git diff --no-renames --name-only -z <base>...HEAD` to get changed
+#    file paths as raw, NUL-terminated bytes.
 #    The three-dot diff shows changes since the merge base, which is
 #    exactly what we want for PR builds. If three-dot fails (e.g., the
 #    base ref doesn't exist), fall back to two-dot diff.
@@ -65,19 +66,56 @@ module BuildTool
     # the current branch, not changes that happened on the base branch
     # since the branch point. This is what CI needs for PR builds.
     #
+    # Two flags matter here:
+    #
+    #   -z            Ends each path with a NUL byte and prints its bytes
+    #                 untouched. Without it git wraps any path holding
+    #                 non-ASCII bytes, `"`, `\` or a control character in
+    #                 quotes and C-escapes it. Such a string starts with a
+    #                 quote, matches no package prefix, and the package is
+    #                 silently skipped.
+    #   --no-renames  Lists a rename as its old path and its new path, so the
+    #                 package a file left is rebuilt as well as the one it
+    #                 joined.
+    #
     # @param repo_root [String] Path to the repository root.
     # @param diff_base [String] Git ref to diff against (e.g., "origin/main").
     # @return [Array<String>, nil] Changed file paths, or nil on failure.
     def get_changed_files(repo_root, diff_base)
+      command = %w[diff --no-renames --name-only -z]
+
       # Try three-dot diff first (merge base).
-      out, status = run_git(repo_root, "diff", "--name-only", "#{diff_base}...HEAD")
+      out, status = run_git(repo_root, *command, "#{diff_base}...HEAD")
       unless status
         # Fallback: two-dot diff.
-        out, status = run_git(repo_root, "diff", "--name-only", diff_base, "HEAD")
+        out, status = run_git(repo_root, *command, diff_base, "HEAD")
         return nil unless status
       end
 
-      out.strip.split("\n").map(&:strip).reject(&:empty?)
+      parse_nul_paths(out)
+    end
+
+    # parse_nul_paths -- Split NUL-terminated git output into paths.
+    #
+    #   "a/x.rb\0b/y.rb\0"  ->  ["a/x.rb", "b/y.rb"]
+    #
+    # Nothing is trimmed: spaces and newlines are legal parts of a file name.
+    # A byte sequence that is not UTF-8 is replaced with U+FFFD, which leaves
+    # the leading package directory intact for prefix matching.
+    #
+    # Output that does not end in NUL was cut short. A partial list would
+    # silently skip packages, so it counts as a failed diff (nil).
+    #
+    # @param output [String] Raw bytes from `git diff -z`.
+    # @return [Array<String>, nil]
+    def parse_nul_paths(output)
+      bytes = output.b
+      return [] if bytes.empty?
+      return nil unless bytes.end_with?("\0")
+
+      bytes.split("\0").reject(&:empty?).map do |path|
+        path.force_encoding(Encoding::UTF_8).scrub
+      end
     end
 
     # map_files_to_packages -- Map changed file paths to package names.
@@ -188,7 +226,9 @@ module BuildTool
     # @return [Array(String, Boolean)] Output string and success flag.
     def run_git(repo_root, *args)
       require "open3"
-      stdout, _stderr, status = Open3.capture3("git", *args, chdir: repo_root.to_s)
+      # binmode keeps the output as raw bytes: no newline translation and no
+      # dependence on the locale's default encoding.
+      stdout, _stderr, status = Open3.capture3("git", *args, chdir: repo_root.to_s, binmode: true)
       [stdout, status.success?]
     rescue StandardError
       ["", false]

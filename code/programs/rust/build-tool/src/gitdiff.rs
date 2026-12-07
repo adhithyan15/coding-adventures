@@ -147,38 +147,59 @@ fn is_build_relevant(file_path: &str) -> bool {
 // Git diff
 // ---------------------------------------------------------------------------
 
-/// Runs `git diff --name-only <base>...HEAD` and returns the list of
-/// changed file paths relative to the repo root.
+/// Runs `git diff --no-renames --name-only -z <base>...HEAD` and returns the
+/// list of changed file paths relative to the repo root.
 ///
 /// Uses three-dot diff which shows changes since the merge base — exactly
 /// what we want for PR builds. Falls back to two-dot diff if three-dot fails.
+///
+/// The two flags matter:
+///
+/// * `-z` ends each path with a NUL byte and prints its bytes untouched.
+///   Without it git wraps any path holding non-ASCII bytes, `"`, `\` or a
+///   control character in quotes and C-escapes it. Such a string starts with
+///   a quote, matches no package prefix, and the package is silently skipped.
+/// * `--no-renames` lists a rename as its old path and its new path, so the
+///   package a file left is rebuilt as well as the one it joined.
 pub fn get_changed_files(repo_root: &Path, diff_base: &str) -> Vec<String> {
-    // Try three-dot diff first (merge base).
-    let three_dot = format!("{}...HEAD", diff_base);
-    let output = Command::new("git")
-        .args(["diff", "--name-only", &three_dot])
-        .current_dir(repo_root)
-        .output();
-
-    let out = match output {
-        Ok(o) if o.status.success() => o.stdout,
-        _ => {
-            // Fallback: two-dot diff.
-            let output = Command::new("git")
-                .args(["diff", "--name-only", diff_base, "HEAD"])
-                .current_dir(repo_root)
-                .output();
-            match output {
-                Ok(o) if o.status.success() => o.stdout,
-                _ => return Vec::new(),
-            }
-        }
+    let diff = |revisions: &[&str]| -> Option<Vec<u8>> {
+        let output = Command::new("git")
+            .args(["diff", "--no-renames", "--name-only", "-z"])
+            .args(revisions)
+            .current_dir(repo_root)
+            .output()
+            .ok()?;
+        output.status.success().then_some(output.stdout)
     };
 
-    let text = String::from_utf8_lossy(&out);
-    text.lines()
-        .map(|line| line.trim().to_string())
-        .filter(|line| !line.is_empty())
+    // Try three-dot diff first (merge base), then two-dot.
+    let three_dot = format!("{}...HEAD", diff_base);
+    diff(&[&three_dot])
+        .or_else(|| diff(&[diff_base, "HEAD"]))
+        .map(|out| parse_nul_paths(&out))
+        .unwrap_or_default()
+}
+
+/// Splits NUL-terminated git output into paths.
+///
+/// ```text
+/// "a/x.rs\0b/y.rs\0"  ->  ["a/x.rs", "b/y.rs"]
+/// ```
+///
+/// Nothing is trimmed: spaces and newlines are legal parts of a file name.
+/// Bytes that are not UTF-8 are replaced with U+FFFD, which leaves the
+/// leading package directory intact for prefix matching.
+///
+/// Output that does not end in NUL was cut short. A partial list would
+/// silently skip packages, so it is treated like a failed diff (empty list).
+fn parse_nul_paths(output: &[u8]) -> Vec<String> {
+    if output.last() != Some(&0) {
+        return Vec::new();
+    }
+    output
+        .split(|&byte| byte == 0)
+        .filter(|path| !path.is_empty())
+        .map(|path| String::from_utf8_lossy(path).into_owned())
         .collect()
 }
 
@@ -198,7 +219,7 @@ pub fn get_changed_files(repo_root: &Path, diff_base: &str) -> Vec<String> {
 ///
 /// # Arguments
 ///
-/// * `changed_files` — Paths from `git diff --name-only`, relative to repo root.
+/// * `changed_files` — Paths from [`get_changed_files`], relative to repo root.
 /// * `packages` — All discovered packages.
 /// * `repo_root` — Absolute path to the repository root.
 ///
@@ -514,5 +535,147 @@ mod tests {
 
         let result = map_files_to_packages(&changed_files, &packages, &repo_root);
         assert!(result.is_empty());
+    }
+
+    // -----------------------------------------------------------------------
+    // Raw paths from git (issue #20999)
+    // -----------------------------------------------------------------------
+    //
+    // The repository is described as a `git fast-import` stream. The odd
+    // paths are C-quoted inside the stream, so they live only in git's object
+    // database and never have to exist on disk (NTFS cannot hold a newline or
+    // a double quote).
+    //
+    //   commit 1:  mover-src/src/moved.py
+    //   commit 2:  + umlaut/src/<u-umlaut>.py
+    //              + newline/src/line<LF>break.py
+    //              + quoted/src/q"u\o.py
+    //              mover-src/src/moved.py  ->  mover-dst/src/moved.py
+    const ODD_PATHS_STREAM: &str = r#"commit refs/heads/main
+committer t <t@example.invalid> 0 +0000
+data 4
+base
+M 100644 inline code/packages/python/mover-src/src/moved.py
+data 2
+x
+
+commit refs/heads/main
+committer t <t@example.invalid> 1 +0000
+data 6
+change
+M 100644 inline "code/packages/python/umlaut/src/\303\274.py"
+data 2
+x
+
+M 100644 inline "code/packages/python/newline/src/line\nbreak.py"
+data 2
+x
+
+M 100644 inline "code/packages/python/quoted/src/q\"u\\o.py"
+data 2
+x
+
+D code/packages/python/mover-src/src/moved.py
+M 100644 inline code/packages/python/mover-dst/src/moved.py
+data 2
+x
+
+"#;
+
+    const ODD_PACKAGES: [&str; 5] = ["umlaut", "newline", "quoted", "mover-src", "mover-dst"];
+
+    /// Builds the throwaway repository and removes it again when dropped.
+    struct OddPathsRepo(PathBuf);
+
+    impl OddPathsRepo {
+        fn new(label: &str) -> Self {
+            let root = std::env::temp_dir().join(format!(
+                "build-tool-gitdiff-{}-{}",
+                label,
+                std::process::id()
+            ));
+            let _ = std::fs::remove_dir_all(&root);
+            std::fs::create_dir_all(&root).unwrap();
+            let repo = OddPathsRepo(root);
+            for args in [
+                &["init", "-q"][..],
+                &["symbolic-ref", "HEAD", "refs/heads/main"],
+                // Let git store names Windows could not check out.
+                &["config", "core.protectNTFS", "false"],
+                // Git's default, pinned so a developer's config cannot hide the bug.
+                &["config", "core.quotePath", "true"],
+            ] {
+                let status = Command::new("git")
+                    .args(args)
+                    .current_dir(&repo.0)
+                    .status()
+                    .unwrap();
+                assert!(status.success(), "git {args:?} failed");
+            }
+            let mut import = Command::new("git")
+                .args(["fast-import", "--quiet"])
+                .current_dir(&repo.0)
+                .stdin(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            // A CRLF checkout of this file must not leak into the stream.
+            std::io::Write::write_all(
+                &mut import.stdin.take().unwrap(),
+                ODD_PATHS_STREAM.replace("\r\n", "\n").as_bytes(),
+            )
+            .unwrap();
+            assert!(import.wait().unwrap().success(), "git fast-import failed");
+            repo
+        }
+    }
+
+    impl Drop for OddPathsRepo {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn test_odd_paths_still_select_their_packages() {
+        let repo = OddPathsRepo::new("odd");
+
+        let mut changed = get_changed_files(&repo.0, "HEAD~1");
+        changed.sort();
+
+        assert_eq!(
+            changed,
+            [
+                "code/packages/python/mover-dst/src/moved.py",
+                "code/packages/python/mover-src/src/moved.py",
+                "code/packages/python/newline/src/line\nbreak.py",
+                "code/packages/python/quoted/src/q\"u\\o.py",
+                "code/packages/python/umlaut/src/\u{fc}.py",
+            ]
+        );
+        let packages: Vec<Package> = ODD_PACKAGES
+            .iter()
+            .map(|name| Package {
+                name: name.to_string(),
+                path: repo.0.join("code/packages/python").join(name),
+                build_commands: vec![],
+                language: "python".to_string(),
+            })
+            .collect();
+        let selected = map_files_to_packages(&changed, &packages, &repo.0);
+        let expected: HashSet<String> = ODD_PACKAGES.iter().map(|name| name.to_string()).collect();
+        assert_eq!(selected, expected);
+    }
+
+    #[test]
+    fn test_unknown_base_returns_empty() {
+        let repo = OddPathsRepo::new("unknown");
+        assert!(get_changed_files(&repo.0, "no-such-ref").is_empty());
+    }
+
+    #[test]
+    fn test_truncated_output_counts_as_a_failed_diff() {
+        assert!(parse_nul_paths(b"a/x.rs\0b/y").is_empty());
+        assert!(parse_nul_paths(b"").is_empty());
+        assert_eq!(parse_nul_paths(b"a/x.rs\0b/y.rs\0"), ["a/x.rs", "b/y.rs"]);
     }
 }

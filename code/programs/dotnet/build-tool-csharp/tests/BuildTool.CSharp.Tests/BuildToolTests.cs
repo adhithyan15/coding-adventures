@@ -381,6 +381,117 @@ public sealed class BuildToolTests : IDisposable
         Assert.Equal(["fsharp/md5"], changed.OrderBy(value => value));
     }
 
+    // Raw paths from git (issue #20999).
+    //
+    // The repository is described as a `git fast-import` stream. The odd paths
+    // are C-quoted inside the stream, so they live only in git's object
+    // database and never have to exist on disk (NTFS cannot hold a newline or
+    // a double quote).
+    //
+    //   commit 1:  mover-src/src/moved.py
+    //   commit 2:  + umlaut/src/<u-umlaut>.py
+    //              + newline/src/line<LF>break.py
+    //              + quoted/src/q"u\o.py
+    //              mover-src/src/moved.py  ->  mover-dst/src/moved.py
+    private const string OddPathsStream = """
+        commit refs/heads/main
+        committer t <t@example.invalid> 0 +0000
+        data 4
+        base
+        M 100644 inline code/packages/python/mover-src/src/moved.py
+        data 2
+        x
+
+        commit refs/heads/main
+        committer t <t@example.invalid> 1 +0000
+        data 6
+        change
+        M 100644 inline "code/packages/python/umlaut/src/\303\274.py"
+        data 2
+        x
+
+        M 100644 inline "code/packages/python/newline/src/line\nbreak.py"
+        data 2
+        x
+
+        M 100644 inline "code/packages/python/quoted/src/q\"u\\o.py"
+        data 2
+        x
+
+        D code/packages/python/mover-src/src/moved.py
+        M 100644 inline code/packages/python/mover-dst/src/moved.py
+        data 2
+        x
+
+        """;
+
+    [Fact]
+    public void GitDiffSelectsPackagesOwningUnusualPaths()
+    {
+        MakeOddPathsRepository();
+        string[] names = ["mover-dst", "mover-src", "newline", "quoted", "umlaut"];
+        foreach (var name in names)
+        {
+            WriteFile($"code/packages/python/{name}/BUILD", "echo build\n");
+        }
+        var packages = Discovery.DiscoverPackages(Path.Combine(_tempRoot, "code"));
+
+        var changed = GitDiff.GetChangedFiles(_tempRoot, "HEAD~1");
+
+        Assert.Equal(
+            [
+                "code/packages/python/mover-dst/src/moved.py",
+                "code/packages/python/mover-src/src/moved.py",
+                "code/packages/python/newline/src/line\nbreak.py",
+                "code/packages/python/quoted/src/q\"u\\o.py",
+                "code/packages/python/umlaut/src/\u00fc.py",
+            ],
+            changed.OrderBy(value => value, StringComparer.Ordinal));
+        Assert.Equal(
+            names.Select(name => $"python/{name}"),
+            GitDiff.MapFilesToPackages(changed, packages, _tempRoot).OrderBy(value => value, StringComparer.Ordinal));
+        Assert.Empty(GitDiff.GetChangedFiles(_tempRoot, "no-such-ref"));
+    }
+
+    [Fact]
+    public void GitDiffTreatsTruncatedOutputAsAFailedDiff()
+    {
+        Assert.Empty(GitDiff.ParseNulPaths("a/x.cs\0b/y"));
+        Assert.Empty(GitDiff.ParseNulPaths(string.Empty));
+        Assert.Equal(["a/x.cs", "b/y.cs"], GitDiff.ParseNulPaths("a/x.cs\0b/y.cs\0"));
+    }
+
+    private void MakeOddPathsRepository()
+    {
+        string[][] setup =
+        [
+            ["init", "-q"],
+            ["symbolic-ref", "HEAD", "refs/heads/main"],
+            // Let git store names Windows could not check out.
+            ["config", "core.protectNTFS", "false"],
+            // Git's default, pinned so a developer's own config cannot hide the bug.
+            ["config", "core.quotePath", "true"],
+        ];
+        foreach (var arguments in setup)
+        {
+            Assert.Equal(0, ProcessRunner.RunProcess("git", arguments, _tempRoot).ReturnCode);
+        }
+
+        var startInfo = new System.Diagnostics.ProcessStartInfo("git", "fast-import --quiet")
+        {
+            WorkingDirectory = _tempRoot,
+            RedirectStandardInput = true,
+            UseShellExecute = false,
+        };
+        using var import = System.Diagnostics.Process.Start(startInfo)!;
+        // A CRLF checkout of this file must not leak into the stream.
+        var stream = System.Text.Encoding.ASCII.GetBytes(OddPathsStream.Replace("\r\n", "\n", StringComparison.Ordinal));
+        import.StandardInput.BaseStream.Write(stream);
+        import.StandardInput.Close();
+        import.WaitForExit();
+        Assert.Equal(0, import.ExitCode);
+    }
+
     [Fact]
     public void HasherChangesWhenSourceFileChanges()
     {
@@ -999,6 +1110,12 @@ public sealed class BuildToolTests : IDisposable
     {
         if (Directory.Exists(_tempRoot))
         {
+            // Git marks its object files read-only, which Windows refuses to delete.
+            foreach (var file in Directory.EnumerateFiles(_tempRoot, "*", SearchOption.AllDirectories))
+            {
+                File.SetAttributes(file, FileAttributes.Normal);
+            }
+
             Directory.Delete(_tempRoot, recursive: true);
         }
     }
