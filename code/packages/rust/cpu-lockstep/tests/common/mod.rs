@@ -208,6 +208,9 @@ impl GateMutable for MiniCpu {
             }
         }
     }
+    fn active_mutation(&self) -> Option<usize> {
+        self.mutation
+    }
 }
 
 /// `CLC; LDM 9; XCH R2; LDM 9; ADD R2; XCH R3; HLT`.

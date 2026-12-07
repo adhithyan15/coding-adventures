@@ -79,6 +79,17 @@ pub enum LockstepError {
     DidNotHalt { steps: u64 },
     /// The oracles diverged (from [`Verdict::into_agreement`]).
     Diverged(Box<Divergence>),
+    /// A mutation sweep ran the *healthy* design first and it already
+    /// disagrees with the reference at `step`.  Every mutant would then look
+    /// "killed" for free, so no mutant was run.
+    BaselineDiverged { step: u64 },
+    /// The mutable oracle offers more mutants than
+    /// [`MAX_MUTANTS`](crate::mutation::MAX_MUTANTS).
+    TooManyMutants { given: usize, max: usize },
+    /// After `set_mutation(Some(index))` and `reset()` the oracle no longer
+    /// reports `index` as active: its `reset()` clears the fault, so the
+    /// sweep would silently run healthy designs.
+    MutationLostOnReset { index: usize },
 }
 
 impl std::fmt::Display for LockstepError {
@@ -109,6 +120,17 @@ impl std::fmt::Display for LockstepError {
             }
             Self::DidNotHalt { steps } => write!(f, "did not halt within {steps} steps"),
             Self::Diverged(d) => write!(f, "{d}"),
+            Self::BaselineDiverged { step } => write!(
+                f,
+                "the healthy design already diverges from the reference at step {step}; no mutant was run"
+            ),
+            Self::TooManyMutants { given, max } => {
+                write!(f, "{given} mutants exceeds the limit of {max}")
+            }
+            Self::MutationLostOnReset { index } => write!(
+                f,
+                "mutant {index} was lost by reset(): the oracle's reset must keep the active mutation"
+            ),
         }
     }
 }

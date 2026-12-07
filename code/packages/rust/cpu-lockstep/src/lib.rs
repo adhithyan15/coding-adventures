@@ -61,7 +61,7 @@ pub mod state;
 #[cfg(feature = "simulator")]
 pub mod adapters;
 
-pub use mutation::{mutation_sweep, GateMutable, MutationOutcome};
+pub use mutation::{mutation_sweep, GateMutable, MutationOutcome, MAX_MUTANTS};
 pub use oracle::{Oracle, OracleError, Retired};
 pub use runner::{
     run_lockstep, Divergence, FieldDiff, LockstepError, OracleHistory, Run, Termination, Verdict,

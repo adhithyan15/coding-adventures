@@ -4,7 +4,10 @@
 
 mod common;
 use common::{MiniCpu, ADD_PROGRAM, MUTANTS};
-use cpu_lockstep::{mutation_sweep, run_lockstep, GateMutable, LockstepError, Oracle, Verdict};
+use cpu_lockstep::{
+    mutation_sweep, run_lockstep, ArchState, GateMutable, LockstepError, Oracle, OracleError,
+    Retired, Verdict, MAX_MUTANTS,
+};
 
 #[test]
 fn add_dropping_the_carry_is_caught_at_the_add_instruction() {
@@ -91,8 +94,14 @@ impl GateMutable for Broken {
     fn mutation_label(&self, _: usize) -> Option<String> {
         None
     }
-    fn set_mutation(&mut self, _: Option<usize>) -> Result<(), cpu_lockstep::OracleError> {
-        Err(cpu_lockstep::OracleError::new("cannot mutate"))
+    fn set_mutation(&mut self, i: Option<usize>) -> Result<(), cpu_lockstep::OracleError> {
+        match i {
+            Some(_) => Err(cpu_lockstep::OracleError::new("cannot mutate")),
+            None => Ok(()),
+        }
+    }
+    fn active_mutation(&self) -> Option<usize> {
+        None
     }
 }
 
@@ -105,7 +114,7 @@ fn a_mutation_hook_that_fails_is_reported_with_the_oracle_name() {
 }
 
 /// A hook whose restore (`None`) fails after a successful sweep.
-struct FailsRestore(MiniCpu);
+struct FailsRestore(MiniCpu, Option<usize>);
 impl Oracle for FailsRestore {
     fn name(&self) -> &str {
         "fails-restore"
@@ -130,18 +139,177 @@ impl GateMutable for FailsRestore {
     fn mutation_label(&self, _: usize) -> Option<String> {
         Some("only".into())
     }
+    // The baseline `None` (nothing active yet) succeeds; restoring after a
+    // mutant was switched on fails.
     fn set_mutation(&mut self, i: Option<usize>) -> Result<(), cpu_lockstep::OracleError> {
-        match i {
-            Some(_) => Ok(()),
-            None => Err(cpu_lockstep::OracleError::new("restore failed")),
+        match (i, self.1) {
+            (None, Some(_)) => Err(cpu_lockstep::OracleError::new("restore failed")),
+            _ => {
+                self.1 = i;
+                Ok(())
+            }
         }
+    }
+    fn active_mutation(&self) -> Option<usize> {
+        self.1
     }
 }
 
 #[test]
 fn a_failed_restore_is_reported_not_swallowed() {
     let mut reference = MiniCpu::new("reference");
-    let mut m = FailsRestore(MiniCpu::new("inner"));
+    let mut m = FailsRestore(MiniCpu::new("inner"), None);
     let e = mutation_sweep(&mut reference, &mut m, &ADD_PROGRAM, 10).unwrap_err();
     assert!(matches!(e, LockstepError::State { ref message, .. } if message == "restore failed"));
+}
+
+/// The reviewer's probe: a mutable oracle whose *healthy* design is already wrong
+/// (it reports `acc = 1` from power-on).  Without a baseline run every mutant
+/// would "diverge" and the sweep would report 100% kills.
+struct HealthyButWrong(MiniCpu);
+impl Oracle for HealthyButWrong {
+    fn name(&self) -> &str {
+        "healthy-but-wrong"
+    }
+    fn reset(&mut self) {
+        self.0.reset()
+    }
+    fn load(&mut self, p: &[u8]) -> Result<(), OracleError> {
+        self.0.load(p)
+    }
+    fn step(&mut self) -> Result<Retired, OracleError> {
+        self.0.step()
+    }
+    fn state(&self) -> Result<ArchState, OracleError> {
+        let mut s = self.0.state()?;
+        s.acc = 1;
+        Ok(s)
+    }
+}
+impl GateMutable for HealthyButWrong {
+    fn mutation_count(&self) -> usize {
+        MUTANTS.len()
+    }
+    fn mutation_label(&self, i: usize) -> Option<String> {
+        MUTANTS.get(i).map(|s| s.to_string())
+    }
+    fn set_mutation(&mut self, i: Option<usize>) -> Result<(), OracleError> {
+        self.0.set_mutation(i)
+    }
+    fn active_mutation(&self) -> Option<usize> {
+        self.0.active_mutation()
+    }
+}
+
+#[test]
+fn a_healthy_but_wrong_mutable_oracle_is_refused_with_baseline_diverged() {
+    let mut reference = MiniCpu::new("reference");
+    let mut wrong = HealthyButWrong(MiniCpu::new("inner"));
+    let e = mutation_sweep(&mut reference, &mut wrong, &ADD_PROGRAM, 100).unwrap_err();
+    // Step 0 is the power-on state, before any instruction: acc = 1 vs 0.
+    assert_eq!(e, LockstepError::BaselineDiverged { step: 0 });
+    assert!(e.to_string().contains("no mutant was run"));
+    assert_eq!(wrong.active_mutation(), None, "design left healthy");
+}
+
+/// A mutable oracle whose `reset()` clears the mutation, violating the
+/// [`GateMutable`] contract: every "mutant" run would be the healthy design.
+struct ResetClears(MiniCpu);
+impl Oracle for ResetClears {
+    fn name(&self) -> &str {
+        "reset-clears"
+    }
+    fn reset(&mut self) {
+        self.0.reset();
+        let _ = self.0.set_mutation(None); // the bug
+    }
+    fn load(&mut self, p: &[u8]) -> Result<(), OracleError> {
+        self.0.load(p)
+    }
+    fn step(&mut self) -> Result<Retired, OracleError> {
+        self.0.step()
+    }
+    fn state(&self) -> Result<ArchState, OracleError> {
+        self.0.state()
+    }
+}
+impl GateMutable for ResetClears {
+    fn mutation_count(&self) -> usize {
+        MUTANTS.len()
+    }
+    fn mutation_label(&self, i: usize) -> Option<String> {
+        MUTANTS.get(i).map(|s| s.to_string())
+    }
+    fn set_mutation(&mut self, i: Option<usize>) -> Result<(), OracleError> {
+        self.0.set_mutation(i)
+    }
+    fn active_mutation(&self) -> Option<usize> {
+        self.0.active_mutation()
+    }
+}
+
+#[test]
+fn a_mutable_oracle_whose_reset_clears_the_mutation_is_detected() {
+    let mut reference = MiniCpu::new("reference");
+    let mut m = ResetClears(MiniCpu::new("inner"));
+    let e = mutation_sweep(&mut reference, &mut m, &ADD_PROGRAM, 100).unwrap_err();
+    assert_eq!(e, LockstepError::MutationLostOnReset { index: 0 });
+    assert!(e.to_string().contains("reset"));
+    assert_eq!(m.active_mutation(), None, "design left healthy");
+}
+
+/// A mutable oracle with a configurable number of (no-op) mutants.
+struct Counted(MiniCpu, usize, Option<usize>);
+impl Oracle for Counted {
+    fn name(&self) -> &str {
+        "counted"
+    }
+    fn reset(&mut self) {
+        self.0.reset()
+    }
+    fn load(&mut self, p: &[u8]) -> Result<(), OracleError> {
+        self.0.load(p)
+    }
+    fn step(&mut self) -> Result<Retired, OracleError> {
+        self.0.step()
+    }
+    fn state(&self) -> Result<ArchState, OracleError> {
+        self.0.state()
+    }
+}
+impl GateMutable for Counted {
+    fn mutation_count(&self) -> usize {
+        self.1
+    }
+    fn mutation_label(&self, _: usize) -> Option<String> {
+        None
+    }
+    fn set_mutation(&mut self, i: Option<usize>) -> Result<(), OracleError> {
+        self.2 = i;
+        Ok(())
+    }
+    fn active_mutation(&self) -> Option<usize> {
+        self.2
+    }
+}
+
+#[test]
+fn the_mutant_count_bound_is_exact() {
+    // One past the bound: refused before anything runs.
+    let mut reference = MiniCpu::new("reference");
+    let mut m = Counted(MiniCpu::new("inner"), MAX_MUTANTS + 1, None);
+    let e = mutation_sweep(&mut reference, &mut m, &[0x01], 10).unwrap_err();
+    assert_eq!(
+        e,
+        LockstepError::TooManyMutants {
+            given: MAX_MUTANTS + 1,
+            max: MAX_MUTANTS
+        }
+    );
+    assert!(e.to_string().contains("exceeds the limit"));
+    // Exactly at the bound: accepted, all survive (they are no-ops).
+    let mut m = Counted(MiniCpu::new("inner"), MAX_MUTANTS, None);
+    let out = mutation_sweep(&mut reference, &mut m, &[0x01], 10).unwrap();
+    assert_eq!(out.len(), MAX_MUTANTS);
+    assert!(out.iter().all(|o| !o.killed()));
 }
