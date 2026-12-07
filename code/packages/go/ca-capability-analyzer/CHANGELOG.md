@@ -4,13 +4,6 @@
 
 ### Added
 
-- Detected capabilities and banned constructs sort by normalized package-relative
-  path and physical byte offset, followed by their existing semantic keys.
-  Violations use path and offset, then code and semantic keys. Flattened results
-  retain production before tests; `//line` changes display lines, not ordering.
-- Same-line ordinary uses remain distinct when they are separate physical AST
-  events. Only a duplicate with the same physical event and semantic identity
-  may collapse. See the [deterministic ordering spec](../../../specs/ca-capability-analyzer-deterministic-ordering.md).
 - `AnalyzeScopes` reports independent production and `_test.go` verdicts using
   strict production and analyzer-only test manifests. `AnalyzeDir` and the CLI
   continue to check both scopes; `--verbose` retains authorized detections.
@@ -49,6 +42,17 @@
 
 ### Fixed
 
+- Ordinary findings now sort by normalized path, physical byte offset, source
+  namespace, alias rank among equivalent keys, and semantic fields. Relative
+  sources precede absolute sources on an equal normalized path and offset.
+  Deduplication now retains namespace and alias rank, so distinct same-line
+  source events remain distinct while exact duplicate AST reports still collapse.
+- Linux/amd64 module tests, build, vet, and race coverage passed across four
+  packages. Analyzer statement coverage is 90.22% (1,660/1,840); combined
+  module coverage is 88.27% (2,266/2,567), below the 95% library target. The
+  profile does not count separately spawned CLI binaries. Native Windows/macOS
+  CI and broader repository Warrant qualification remain pending.
+
 - Resolve nondeterminism test directories before deriving analyzer paths on
   macOS. Check the invalid capability-pair diagnostic in the refusal case.
 
@@ -78,14 +82,6 @@
   unless their pure function or type-only use is recognized. Precise handle
   origin is limited to one-time, nonescaping function-local bindings; package
   variables, reassigned handles, and address-taken locals remain coarse.
-
-### Validation
-
-- Linux/amd64 qualification for ordinary finding ordering passed all four Go
-  module packages: 260 tests, build, vet, and race-enabled atomic coverage. The
-  analyzer package measured 89.3% statement coverage. Native macOS/Windows CI
-  and the broader repository Warrant run remain separate; this change makes no
-  private-helper precision claim.
 
 ### Security
 

@@ -46,7 +46,7 @@ import (
 // deduplicated by capability — use buildCapabilitySet for that.
 func DetectCapabilities(fset *token.FileSet, files map[string]*ast.File) []DetectedCapability {
 	var detected []DetectedCapability
-	sourcePaths := normalizedSourcePaths(files)
+	sourceIdentities := normalizedSourceIdentities(files)
 
 	for filename, f := range files {
 		// Skip generated files entirely. They contain intentional raw OS calls
@@ -57,7 +57,10 @@ func DetectCapabilities(fset *token.FileSet, files map[string]*ast.File) []Detec
 
 		fileDetections := detectInFile(fset, f, filename)
 		for index := range fileDetections {
-			fileDetections[index].source.path = sourcePaths[filename]
+			identity := sourceIdentities[filename]
+			fileDetections[index].source.path = identity.path
+			fileDetections[index].source.namespace = identity.namespace
+			fileDetections[index].source.aliasRank = identity.aliasRank
 		}
 		detected = append(detected, fileDetections...)
 	}

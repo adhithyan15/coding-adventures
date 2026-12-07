@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -36,7 +38,16 @@ type orderingLedgerViolation struct {
 	text  string
 }
 
-const orderingProductionSource = "package fixture\nimport (\"os\"; \"unsafe\")\nfunc prod(){ var p int; _ = unsafe.Pointer(&p); _,_ = os.ReadFile(\"x\"); _,_ = os.ReadFile(\"y\") }\n"
+type orderingLedgerBanned struct {
+	scope     string
+	path      string
+	line      int
+	offset    int
+	construct string
+	kind      string
+}
+
+const orderingProductionSource = "package fixture\nimport (\"os\"; \"unsafe\")\nfunc prod(){ var p int; _ = unsafe.Pointer(&p); _ = unsafe.Pointer(&p); _,_ = os.ReadFile(\"x\"); _,_ = os.ReadFile(\"y\") }\n"
 const orderingNetworkSource = "package fixture\nimport \"net\"\nfunc netProd(){ _,_ = net.Dial(\"tcp\", \"example.com:80\") }\n"
 const orderingTestSource = "package fixture\nimport (\"os\"; \"net\")\n//line virtual.go:900\nfunc TestEvents(){ _,_ = os.ReadFile(\"a\"); _,_ = os.ReadFile(\"b\"); _,_ = net.Listen(\"tcp\", \"127.0.0.1:0\") }\n"
 
@@ -47,6 +58,179 @@ func TestNormalizedSourcePathsKeepsSameBasenameFilesDistinct(t *testing.T) {
 	paths := normalizedSourcePaths(map[string]*ast.File{left: {}, right: {}})
 	if paths[left] != "a.go" || paths[right] != "nested/a.go" || strings.Contains(paths[left], root) || strings.Contains(paths[right], root) {
 		t.Fatalf("absolute AST paths were not reduced to distinct package-relative keys: %#v", paths)
+	}
+}
+
+func TestNormalizedSourcePathsEmptyRelativeAndMixedInputs(t *testing.T) {
+	if got := normalizedSourcePaths(map[string]*ast.File{}); len(got) != 0 {
+		t.Fatalf("empty input produced paths: %#v", got)
+	}
+	relative := filepath.Join("nested", "..", "src", "a.go")
+	gotRelative := normalizedSourcePaths(map[string]*ast.File{relative: {}})
+	if gotRelative[relative] != "src/a.go" {
+		t.Fatalf("relative path was not cleaned and slash-normalized: %#v", gotRelative)
+	}
+	absolute, err := filepath.Abs(filepath.Join(t.TempDir(), "analyzer-package", "a.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mixedInput := map[string]*ast.File{absolute: {}, "relative.go": {}}
+	gotMixed := normalizedSourcePaths(mixedInput)
+	if gotMixed[absolute] != "a.go" || gotMixed["relative.go"] != "relative.go" {
+		t.Fatalf("mixed absolute/relative input normalization mismatch: got %#v; want normalized a.go plus relative key", gotMixed)
+	}
+	permuted := map[string]*ast.File{"relative.go": {}, absolute: {}}
+	if got := normalizedSourcePaths(permuted); !reflect.DeepEqual(got, gotMixed) {
+		t.Fatalf("map insertion order changed normalization: first %#v, second %#v", gotMixed, got)
+	}
+}
+
+func TestPhysicalSourcePositionInvalidPositionUsesZeroOffset(t *testing.T) {
+	fset := token.NewFileSet()
+	for name, pos := range map[string]token.Pos{"NoPos": token.NoPos, "outside FileSet": token.Pos(1 << 20)} {
+		got := physicalSourcePosition(filepath.Join("nested", "..", "pkg", "a.go"), fset, pos)
+		if got.path != "pkg/a.go" || got.offset != 0 {
+			t.Errorf("%s: got %#v, want pkg/a.go at offset 0", name, got)
+		}
+	}
+}
+
+func TestDetectCapabilitiesASTPathIdentityIsInjectiveAndDeterministic(t *testing.T) {
+	absolute, err := filepath.Abs(filepath.Join(t.TempDir(), "p", "a.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const source = "package fixture\nimport \"os\"\nfunc f(){ _,_ = os.ReadFile(\"x\") }\n"
+	keyOrders := [][]string{
+		{absolute, "@absolute/a.go", "a.go", "./a.go"},
+		{"./a.go", "a.go", "@absolute/a.go", absolute},
+		{"a.go", absolute, "./a.go", "@absolute/a.go"},
+	}
+	type row struct {
+		file, path string
+		offset     int
+		capability CapabilityString
+		evidence   string
+	}
+	want := []row{
+		{"@absolute/a.go", "@absolute/a.go", 44, "fs:read:*", "os.ReadFile call"},
+		{"./a.go", "a.go", 44, "fs:read:*", "os.ReadFile call"},
+		{"a.go", "a.go", 44, "fs:read:*", "os.ReadFile call"},
+		{absolute, "a.go", 44, "fs:read:*", "os.ReadFile call"},
+	}
+	for attempt, keys := range keyOrders {
+		fset := token.NewFileSet()
+		files := make(map[string]*ast.File, len(keys))
+		for _, key := range keys {
+			parsed, err := parser.ParseFile(fset, key, source, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			files[key] = parsed
+		}
+		got := DetectCapabilities(fset, files)
+		rows := make([]row, 0, len(got))
+		for _, item := range got {
+			rows = append(rows, row{item.File, item.source.path, item.source.offset, item.Capability, item.Evidence})
+		}
+		if !reflect.DeepEqual(rows, want) {
+			t.Fatalf("key-order permutation %d changed source identity/order or lost an event: got %#v, want %#v", attempt, rows, want)
+		}
+		if distinct := dedupeDetections(got); len(distinct) != 4 {
+			t.Fatalf("key-order permutation %d deduped distinct cleaned-path identities: got %d events (%#v)", attempt, len(distinct), distinct)
+		}
+		duplicate := dedupeDetections([]DetectedCapability{got[0], got[0]})
+		if len(duplicate) != 1 {
+			t.Fatalf("exact same source/event identity was not deduped once: %#v", duplicate)
+		}
+	}
+}
+
+func TestOrderingComparatorsUseSemanticTiesAcrossPermutations(t *testing.T) {
+	loc := sourcePosition{path: "a.go", offset: 7}
+	locLater := sourcePosition{path: "a.go", offset: 9}
+	other := sourcePosition{path: "b.go", offset: 1}
+	bannedRows := []BannedConstruct{
+		{source: loc, File: "a.go", Line: 2, Construct: bannedConstructUnsafePointer, Kind: "unsafe.Pointer conversion"},
+		{source: loc, File: "a.go", Line: 2, Construct: bannedConstructImportC, Kind: `import "C" (CGo)`},
+		{source: loc, File: "a.go", Line: 2, Construct: bannedConstructUnsafePointer, Kind: "unsafe.Pointer"},
+	}
+	wantBanned := []BannedConstruct{
+		{source: loc, File: "a.go", Line: 2, Construct: bannedConstructImportC, Kind: `import "C" (CGo)`},
+		{source: loc, File: "a.go", Line: 2, Construct: bannedConstructUnsafePointer, Kind: "unsafe.Pointer"},
+		{source: loc, File: "a.go", Line: 2, Construct: bannedConstructUnsafePointer, Kind: "unsafe.Pointer conversion"},
+	}
+	bannedInputs := [][]BannedConstruct{
+		bannedRows,
+		{bannedRows[2], bannedRows[0], bannedRows[1]},
+		{bannedRows[1], bannedRows[2], bannedRows[0]},
+	}
+	for i, input := range bannedInputs {
+		got := append([]BannedConstruct(nil), input...)
+		sortBannedConstructs(got)
+		if !reflect.DeepEqual(got, wantBanned) {
+			t.Errorf("banned permutation %d: got %#v, want %#v", i, got, wantBanned)
+		}
+	}
+
+	detectedRows := []DetectedCapability{
+		{source: loc, File: "a.go", Line: 2, Capability: "net:read:*", Evidence: "b evidence"},
+		{source: loc, File: "a.go", Line: 2, Capability: "fs:read:*", Evidence: "z evidence"},
+		{source: loc, File: "a.go", Line: 2, Capability: "fs:read:*", Evidence: "a evidence"},
+		{source: locLater, File: "a.go", Line: 3, Capability: "fs:read:*", Evidence: "a evidence"},
+	}
+	wantDetected := []DetectedCapability{
+		{source: loc, File: "a.go", Line: 2, Capability: "fs:read:*", Evidence: "a evidence"},
+		{source: loc, File: "a.go", Line: 2, Capability: "fs:read:*", Evidence: "z evidence"},
+		{source: loc, File: "a.go", Line: 2, Capability: "net:read:*", Evidence: "b evidence"},
+		{source: locLater, File: "a.go", Line: 3, Capability: "fs:read:*", Evidence: "a evidence"},
+	}
+	detectedInputs := [][]DetectedCapability{
+		detectedRows,
+		{detectedRows[3], detectedRows[1], detectedRows[0], detectedRows[2]},
+		{detectedRows[2], detectedRows[0], detectedRows[3], detectedRows[1]},
+	}
+	violations := []Violation{
+		{source: other, Code: "CAP002", sortPrimary: bannedConstructUnsafePointer, sortSecondary: "unsafe.Pointer conversion", Message: "b.go:1 CAP002 literal"},
+		{source: loc, Code: "CAP002", sortPrimary: bannedConstructUnsafePointer, sortSecondary: "unsafe.Pointer conversion", Message: "a.go:2 CAP002 Z"},
+		{source: loc, Code: "CAP001", sortPrimary: "net:read:*", sortSecondary: "b evidence", Message: "a.go:2 CAP001 net"},
+		{source: loc, Code: "CAP001", sortPrimary: "fs:read:*", sortSecondary: "z evidence", Message: "a.go:2 CAP001 A"},
+		{source: loc, Code: "CAP001", sortPrimary: "fs:read:*", sortSecondary: "a evidence", Message: "a.go:2 CAP001 Z"},
+		{source: loc, Code: "CAP002", sortPrimary: bannedConstructImportC, sortSecondary: `import "C" (CGo)`, Message: "a.go:2 CAP002 cgo"},
+		{source: loc, Code: "CAP002", sortPrimary: bannedConstructUnsafePointer, sortSecondary: "unsafe.Pointer", Message: "a.go:2 CAP002 A"},
+		{source: locLater, Code: "CAP002", sortPrimary: bannedConstructImportC, sortSecondary: `import "C" (CGo)`, Message: "a.go:3 CAP002 later"},
+	}
+	wantViolations := []Violation{
+		{source: loc, Code: "CAP001", sortPrimary: "fs:read:*", sortSecondary: "a evidence", Message: "a.go:2 CAP001 Z"},
+		{source: loc, Code: "CAP001", sortPrimary: "fs:read:*", sortSecondary: "z evidence", Message: "a.go:2 CAP001 A"},
+		{source: loc, Code: "CAP001", sortPrimary: "net:read:*", sortSecondary: "b evidence", Message: "a.go:2 CAP001 net"},
+		{source: loc, Code: "CAP002", sortPrimary: bannedConstructImportC, sortSecondary: `import "C" (CGo)`, Message: "a.go:2 CAP002 cgo"},
+		{source: loc, Code: "CAP002", sortPrimary: bannedConstructUnsafePointer, sortSecondary: "unsafe.Pointer", Message: "a.go:2 CAP002 A"},
+		{source: loc, Code: "CAP002", sortPrimary: bannedConstructUnsafePointer, sortSecondary: "unsafe.Pointer conversion", Message: "a.go:2 CAP002 Z"},
+		{source: locLater, Code: "CAP002", sortPrimary: bannedConstructImportC, sortSecondary: `import "C" (CGo)`, Message: "a.go:3 CAP002 later"},
+		{source: other, Code: "CAP002", sortPrimary: bannedConstructUnsafePointer, sortSecondary: "unsafe.Pointer conversion", Message: "b.go:1 CAP002 literal"},
+	}
+	inputs := [][]Violation{
+		violations,
+		{violations[7], violations[3], violations[0], violations[6], violations[2], violations[5], violations[4], violations[1]},
+		{violations[1], violations[4], violations[2], violations[0], violations[7], violations[5], violations[6], violations[3]},
+	}
+	for i, input := range inputs {
+		got := AnalysisResult{
+			Detected:   append([]DetectedCapability(nil), detectedInputs[i]...),
+			Banned:     append([]BannedConstruct(nil), bannedInputs[i]...),
+			Violations: append([]Violation(nil), input...),
+		}
+		sortAnalysisFindings(&got)
+		if !reflect.DeepEqual(got.Detected, wantDetected) {
+			t.Errorf("detected permutation %d: got %#v, want %#v", i, got.Detected, wantDetected)
+		}
+		if !reflect.DeepEqual(got.Banned, wantBanned) {
+			t.Errorf("integrated banned permutation %d: got %#v, want %#v", i, got.Banned, wantBanned)
+		}
+		if !reflect.DeepEqual(got.Violations, wantViolations) {
+			t.Errorf("violation permutation %d: got %#v, want %#v", i, got.Violations, wantViolations)
+		}
 	}
 }
 
@@ -72,15 +256,33 @@ func TestOrdinaryFindingOrderEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	var gotBanned []orderingLedgerBanned
+	for _, scoped := range []struct {
+		name   string
+		result AnalysisResult
+	}{{"production", scopes.Production}, {"tests", scopes.Tests}} {
+		for _, item := range scoped.result.Banned {
+			gotBanned = append(gotBanned, orderingLedgerBanned{scoped.name, item.source.path, item.Line, item.source.offset, item.Construct, item.Kind})
+		}
+	}
+	wantBanned := []orderingLedgerBanned{
+		{"production", "a_events.go", 3, 68, bannedConstructUnsafePointer, "unsafe.Pointer conversion"},
+		{"production", "a_events.go", 3, 92, bannedConstructUnsafePointer, "unsafe.Pointer conversion"},
+	}
+	if !reflect.DeepEqual(gotBanned, wantBanned) {
+		t.Fatalf("banned physical event ledger mismatch: got %#v, want %#v", gotBanned, wantBanned)
+	}
+
 	wantEvents := []orderingLedgerEvent{
-		{scope: "production", path: "a_events.go", line: 3, offset: 94, capability: "fs:read:*", evidence: "os.ReadFile call"},
 		{scope: "production", path: "a_events.go", line: 3, offset: 118, capability: "fs:read:*", evidence: "os.ReadFile call"},
+		{scope: "production", path: "a_events.go", line: 3, offset: 142, capability: "fs:read:*", evidence: "os.ReadFile call"},
 		{scope: "production", path: "z_net.go", line: 3, offset: 51, capability: "net:connect:example.com:80", evidence: "net.Dial connect call"},
 		{scope: "tests", path: "events_test.go", line: 900, offset: 84, capability: "fs:read:*", evidence: "os.ReadFile call"},
 		{scope: "tests", path: "events_test.go", line: 900, offset: 108, capability: "fs:read:*", evidence: "os.ReadFile call"},
 		{scope: "tests", path: "events_test.go", line: 900, offset: 132, capability: "net:listen:127.0.0.1:0", evidence: "net.Listen listen call"},
 	}
 	wantViolations := []orderingLedgerViolation{
+		{scope: "production", code: "CAP002", path: "a_events.go", line: 3, text: "a_events.go:3: [CAP002] banned construct: unsafe.Pointer conversion"},
 		{scope: "production", code: "CAP002", path: "a_events.go", line: 3, text: "a_events.go:3: [CAP002] banned construct: unsafe.Pointer conversion"},
 		{scope: "production", code: "CAP001", path: "a_events.go", line: 3, text: "a_events.go:3: [CAP001] undeclared capability: fs:read:* (os.ReadFile call) — add to required_capabilities.json and regenerate gen_capabilities.go"},
 		{scope: "production", code: "CAP001", path: "a_events.go", line: 3, text: "a_events.go:3: [CAP001] undeclared capability: fs:read:* (os.ReadFile call) — add to required_capabilities.json and regenerate gen_capabilities.go"},
@@ -96,13 +298,24 @@ func TestOrdinaryFindingOrderEndToEnd(t *testing.T) {
 	if flatErr != nil {
 		t.Fatalf("AnalyzeDir returned an unexpected analysis error: %v", flatErr)
 	}
+	gotFlatBanned := make([]orderingLedgerBanned, 0, len(flat.Banned))
+	for _, item := range flat.Banned {
+		gotFlatBanned = append(gotFlatBanned, orderingLedgerBanned{"flattened", item.source.path, item.Line, item.source.offset, item.Construct, item.Kind})
+	}
+	wantFlatBanned := []orderingLedgerBanned{
+		{"flattened", "a_events.go", 3, 68, bannedConstructUnsafePointer, "unsafe.Pointer conversion"},
+		{"flattened", "a_events.go", 3, 92, bannedConstructUnsafePointer, "unsafe.Pointer conversion"},
+	}
+	if !reflect.DeepEqual(gotFlatBanned, wantFlatBanned) {
+		t.Fatalf("AnalyzeDir flattened banned ledger mismatch: got %#v, want %#v", gotFlatBanned, wantFlatBanned)
+	}
 	gotFlatEvents := make([]orderingLedgerEvent, 0, len(flat.Detected))
 	for _, item := range flat.Detected {
 		gotFlatEvents = append(gotFlatEvents, orderingLedgerEvent{path: item.source.path, line: item.Line, offset: item.source.offset, capability: item.Capability, evidence: item.Evidence})
 	}
 	wantFlatEvents := []orderingLedgerEvent{
-		{path: "a_events.go", line: 3, offset: 94, capability: "fs:read:*", evidence: "os.ReadFile call"},
 		{path: "a_events.go", line: 3, offset: 118, capability: "fs:read:*", evidence: "os.ReadFile call"},
+		{path: "a_events.go", line: 3, offset: 142, capability: "fs:read:*", evidence: "os.ReadFile call"},
 		{path: "z_net.go", line: 2, offset: 23, capability: "net:*:*", evidence: "unresolved net operation requires offline type exports"},
 		{path: "events_test.go", line: 2, offset: 30, capability: "net:*:*", evidence: "unresolved net operation requires offline type exports"},
 		{path: "events_test.go", line: 900, offset: 84, capability: "fs:read:*", evidence: "os.ReadFile call"},
@@ -116,6 +329,7 @@ func TestOrdinaryFindingOrderEndToEnd(t *testing.T) {
 		gotFlatViolations = append(gotFlatViolations, item.Code+"\x00"+item.Message)
 	}
 	wantFlatViolations := []string{
+		"CAP002\x00a_events.go:3: [CAP002] banned construct: unsafe.Pointer conversion",
 		"CAP002\x00a_events.go:3: [CAP002] banned construct: unsafe.Pointer conversion",
 		"CAP001\x00a_events.go:3: [CAP001] undeclared capability: fs:read:* (os.ReadFile call) — add to required_capabilities.json and regenerate gen_capabilities.go",
 		"CAP001\x00a_events.go:3: [CAP001] undeclared capability: fs:read:* (os.ReadFile call) — add to required_capabilities.json and regenerate gen_capabilities.go",
@@ -174,6 +388,8 @@ func TestOrdinaryFindingOrderEndToEnd(t *testing.T) {
 		"  z_net.go:3: net:connect:example.com:80 (net.Dial connect call)\n" +
 		"Banned constructs (production scope):\n" +
 		"  a_events.go:3: unsafe.Pointer conversion\n" +
+		"  a_events.go:3: unsafe.Pointer conversion\n" +
+		"production: a_events.go:3: [CAP002] banned construct: unsafe.Pointer conversion\n" +
 		"production: a_events.go:3: [CAP002] banned construct: unsafe.Pointer conversion\n" +
 		"production: a_events.go:3: [CAP001] undeclared capability: fs:read:* (os.ReadFile call) — add to required_capabilities.json and regenerate gen_capabilities.go\n" +
 		"production: a_events.go:3: [CAP001] undeclared capability: fs:read:* (os.ReadFile call) — add to required_capabilities.json and regenerate gen_capabilities.go\n" +

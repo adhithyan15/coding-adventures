@@ -70,6 +70,13 @@ lexer.go:42: [CAP001] undeclared capability: fs:read:* (os.ReadFile call) — ad
 main.go:7: [CAP002] banned construct: import "C" (CGo)
 ```
 
+Findings within each scope are ordered by normalized source path, physical byte
+offset, source namespace, alias rank among equivalent namespace/path keys, and
+semantic fields. Relative sources precede absolute sources when normalized
+path and offset match. These internal identity fields do not change displayed
+file names or line numbers. Distinct source events on the same displayed line
+remain separate.
+
 ## Capability Detection Rules
 
 ### Import-level rules
@@ -128,16 +135,6 @@ its regular `go.mod`.
 `AnalyzeDir` keeps its existing function signature and returns the all-scope
 result. The CLI has no partial-scope mode: both scopes must pass. `--verbose`
 prints authorized detections from both scopes.
-
-### Deterministic finding order
-
-Within each scope, findings sort by normalized package-relative path and
-physical source byte offset, then by their existing semantic fields. Violations
-use path and offset, followed by violation code and semantic fields. `//line` directives continue to control displayed line numbers but do
-not change physical ordering. Separate ordinary events on the same source line
-remain separate; only the same physical event with the same semantic identity
-can collapse. The flattened API and CLI list production findings before test
-findings. See the [deterministic ordering spec](../../../specs/ca-capability-analyzer-deterministic-ordering.md).
 
 ### Special patterns
 
@@ -267,10 +264,6 @@ provenance.
 - Call-level and import-level rules are tested individually
 - All 5 banned construct categories tested individually
 - Integration tests via the scoped APIs and `AnalyzeDir` on real temporary packages
-- The Linux/amd64 ordering qualification passed all 260 module tests, build,
-  vet, and race-enabled atomic coverage; the analyzer measured 89.3% statement
-  coverage. Native macOS/Windows CI and the broader repository Warrant run remain
-  separate qualifications.
 
 ## Dependencies
 

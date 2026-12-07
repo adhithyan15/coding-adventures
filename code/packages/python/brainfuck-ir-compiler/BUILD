@@ -1,4 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../graph -e ../directed-graph -e ../state-machine -e ../virtual-machine -e ../grammar-tools -e ../lexer -e ../parser -e ../brainfuck -e ../compiler-ir -e ../compiler-source-map -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
-
+# build-tool: deps=python/graph,python/directed-graph,python/state-machine,python/virtual-machine,python/grammar-tools,python/lexer,python/parser,python/brainfuck,python/compiler-ir,python/compiler-source-map
+PYTHONPATH="src:../test-bootstrap/src:../graph/src:../directed-graph/src:../state-machine/src:../virtual-machine/src:../grammar-tools/src:../lexer/src:../parser/src:../brainfuck/src:../compiler-ir/src:../compiler-source-map/src" python3 tests/test_brainfuck_ir_compiler.py

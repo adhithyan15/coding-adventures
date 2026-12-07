@@ -13,8 +13,21 @@ import (
 // change display positions, while the parsed file and its byte offset remain
 // tied to the source bytes.
 type sourcePosition struct {
-	path   string
-	offset int
+	path      string
+	offset    int
+	namespace uint8
+	aliasRank int
+}
+
+const (
+	sourceNamespaceRelative uint8 = iota
+	sourceNamespaceAbsolute
+)
+
+type sourceIdentity struct {
+	path      string
+	namespace uint8
+	aliasRank int
 }
 
 func physicalSourcePosition(filename string, fset *token.FileSet, pos token.Pos) sourcePosition {
@@ -25,6 +38,9 @@ func physicalSourcePosition(filename string, fset *token.FileSet, pos token.Pos)
 		path = filepath.Base(path)
 	}
 	position := sourcePosition{path: filepath.ToSlash(path)}
+	if filepath.IsAbs(filepath.Clean(filename)) {
+		position.namespace = sourceNamespaceAbsolute
+	}
 	if file := fset.File(pos); file != nil {
 		position.offset = file.Offset(pos)
 	}
@@ -37,13 +53,21 @@ func physicalSourcePosition(filename string, fset *token.FileSet, pos token.Pos)
 // same-basename files in different directories remain distinct without
 // retaining a temporary absolute root in the ordering metadata.
 func normalizedSourcePaths(files map[string]*ast.File) map[string]string {
+	identities := normalizedSourceIdentities(files)
 	paths := make(map[string]string, len(files))
+	for filename, identity := range identities {
+		paths[filename] = identity.path
+	}
+	return paths
+}
+
+func normalizedSourceIdentities(files map[string]*ast.File) map[string]sourceIdentity {
+	identities := make(map[string]sourceIdentity, len(files))
 	var root, firstVolume string
-	rootSet, mixedVolumes, hasRelative := false, false, false
+	rootSet, mixedVolumes := false, false
 	for filename := range files {
 		clean := filepath.Clean(filename)
 		if !filepath.IsAbs(clean) {
-			hasRelative = true
 			continue
 		}
 		volume := filepath.VolumeName(clean)
@@ -76,7 +100,7 @@ func normalizedSourcePaths(files map[string]*ast.File) map[string]string {
 	for filename := range files {
 		clean := filepath.Clean(filename)
 		if !filepath.IsAbs(clean) {
-			paths[filename] = filepath.ToSlash(clean)
+			identities[filename] = sourceIdentity{path: filepath.ToSlash(clean), namespace: sourceNamespaceRelative}
 			continue
 		}
 		var relative string
@@ -91,19 +115,37 @@ func normalizedSourcePaths(files map[string]*ast.File) map[string]string {
 		} else {
 			relative = filepath.ToSlash(filepath.Base(clean))
 		}
-		if hasRelative {
-			relative = "@absolute/" + relative
-		}
-		paths[filename] = relative
+		identities[filename] = sourceIdentity{path: relative, namespace: sourceNamespaceAbsolute}
 	}
-	return paths
+	// Distinct caller-supplied names can clean to the same path. Give each
+	// cleaned-path namespace group a stable rank derived from its original keys.
+	groups := make(map[sourceIdentity][]string)
+	for filename, identity := range identities {
+		group := sourceIdentity{path: identity.path, namespace: identity.namespace}
+		groups[group] = append(groups[group], filename)
+	}
+	for _, names := range groups {
+		sort.Strings(names)
+		for rank, filename := range names {
+			identity := identities[filename]
+			identity.aliasRank = rank
+			identities[filename] = identity
+		}
+	}
+	return identities
 }
 
 func sourcePositionLess(left, right sourcePosition) bool {
 	if left.path != right.path {
 		return left.path < right.path
 	}
-	return left.offset < right.offset
+	if left.offset != right.offset {
+		return left.offset < right.offset
+	}
+	if left.namespace != right.namespace {
+		return left.namespace < right.namespace
+	}
+	return left.aliasRank < right.aliasRank
 }
 
 func sortDetectedCapabilities(items []DetectedCapability) {
