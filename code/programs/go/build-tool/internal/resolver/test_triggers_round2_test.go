@@ -275,7 +275,7 @@ func TestSecurityRound2CargoConfigOverridesAreRefused(t *testing.T) {
 }
 
 // Finding D: continuation lines are joined once, and one entry is capped.
-func TestSecurityRound2LongContinuedEntriesFailAtTheirCap(t *testing.T) {
+func TestSecurityRound2LongContinuedEntriesAreRefusedQuickly(t *testing.T) {
 	if maxCargoEntryLines != 256 || maxCargoEntryBytes != 65536 {
 		t.Fatalf("continued-entry bounds changed: lines=%d bytes=%d", maxCargoEntryLines, maxCargoEntryBytes)
 	}
@@ -291,8 +291,11 @@ func TestSecurityRound2LongContinuedEntriesFailAtTheirCap(t *testing.T) {
 	start := time.Now()
 	_, _, err := ResolveWithTestTriggers(packages)
 	elapsed := time.Since(start)
-	t.Logf("1 MiB fixture setup=%v; full resolution=%v (diagnostic only)", fixtureElapsed, elapsed)
+	t.Logf("1 MiB fixture setup=%v; full resolution=%v", fixtureElapsed, elapsed)
 	wantLongEntryCapRefusal(t, err, filepath.Join(packages[len(packages)-1].Path, "Cargo.toml"))
+	if elapsed > time.Second {
+		t.Fatalf("full resolution of the 1 MiB continued entry took %v", elapsed)
+	}
 }
 
 func continuedFeatureEntry(features []string) string {

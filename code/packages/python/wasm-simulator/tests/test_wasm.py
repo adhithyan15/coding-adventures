@@ -1,6 +1,14 @@
 """Tests for the WASM stack-based virtual machine simulator."""
 
-import pytest
+from __future__ import annotations
+
+import inspect
+import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
 
 from wasm_simulator.simulator import (
     WasmDecoder,
@@ -14,6 +22,22 @@ from wasm_simulator.simulator import (
     encode_local_get,
     encode_local_set,
 )
+
+
+@contextmanager
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    match: str | None = None,
+) -> Iterator[None]:
+    try:
+        yield
+    except exc_type as exc:
+        if match is not None and not re.search(match, str(exc)):
+            raise AssertionError(
+                f"Pattern {match!r} did not match {str(exc)!r}"
+            ) from exc
+        return
+    raise AssertionError(f"Expected {exc_type} to be raised")
 
 
 class TestEncoding:
@@ -122,7 +146,7 @@ class TestDecoder:
     def test_decode_unknown_opcode(self) -> None:
         """Unknown opcodes should raise ValueError."""
         decoder = WasmDecoder()
-        with pytest.raises(ValueError, match="Unknown WASM opcode"):
+        with _raises(ValueError, match="Unknown WASM opcode"):
             decoder.decode(b"\xFF", pc=0)
 
 
@@ -268,7 +292,7 @@ class TestWasmSimulator:
         sim = WasmSimulator(num_locals=4)
         program = assemble_wasm([encode_end()])
         sim.run(program)
-        with pytest.raises(RuntimeError, match="halted"):
+        with _raises(RuntimeError, match="halted"):
             sim.step()
 
     def test_subtraction_program(self) -> None:
@@ -452,3 +476,41 @@ class TestSimulatorProtocolConformance:
         assert sim.locals[0] == 0
         assert sim.pc == 0
         assert sim.cycle == 0
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all wasm-simulator tests into one deterministic Suite."""
+    suite = Suite()
+    for attr_name, obj in list(globals().items()):
+        if (
+            attr_name.startswith("Test")
+            and isinstance(obj, type)
+            and obj.__module__ == __name__
+        ):
+            for name, member in obj.__dict__.items():
+                if (
+                    name.startswith("test_")
+                    and callable(member)
+                    and len(inspect.signature(member).parameters) == 1
+                ):
+
+                    def _call(cls: type[Any] = obj, method_name: str = name) -> None:
+                        getattr(cls(), method_name)()
+
+                    suite.add(f"{obj.__name__}.{name}", _wrap(_call))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))
