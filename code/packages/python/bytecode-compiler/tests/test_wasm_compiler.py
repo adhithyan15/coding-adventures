@@ -15,8 +15,7 @@ from __future__ import annotations
 
 import struct
 
-import pytest
-
+from _bootstrap_helpers import raises
 from lang_parser import (
     Assignment,
     BinaryOp,
@@ -38,7 +37,6 @@ from bytecode_compiler.wasm_compiler import (
     WASMCodeObject,
     WASMCompiler,
 )
-
 
 # =========================================================================
 # Helpers
@@ -480,7 +478,7 @@ class TestErrorHandling:
             pass
 
         compiler = WASMCompiler()
-        with pytest.raises(TypeError, match="Unknown expression type"):
+        with raises(TypeError, match="Unknown expression type"):
             compiler._compile_expression(FakeNode())  # type: ignore[arg-type]
 
     def test_string_literal_raises_type_error(self) -> None:
@@ -492,5 +490,5 @@ class TestErrorHandling:
                 )
             ]
         )
-        with pytest.raises(TypeError, match="WASM compiler does not support string"):
+        with raises(TypeError, match="WASM compiler does not support string"):
             compile_ast(program)

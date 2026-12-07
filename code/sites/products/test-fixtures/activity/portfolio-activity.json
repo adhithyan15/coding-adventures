@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "asOf": "2babe78508738099d3d18b6938b1056a4a1373f5",
+  "asOfDate": "2026-12-05",
+  "windowDays": 14,
+  "summary": {"pullRequests": 27, "botPullRequests": 0, "withheldTitles": 0, "products": 13},
+  "bots": {"label": "dependabot", "count": 0, "prs": []},
+  "inProgress": [],
+  "items": [
+    {"pr": 20893, "title": "feat(products): factory pages, package pages, docs sites, wayback and activity feed (PF-013, PF-019..021)", "date": "2026-12-05", "ids": [{"id": "PF-013", "path": null}, {"id": "PF-019", "path": null}, {"id": "PF-003", "path": null}, {"id": "PF00", "path": "code/specs/PF00-portfolio-refresh.md"}, {"id": "PF-010", "path": null}, {"id": "PF01", "path": "code/specs/PF01-product-data-format.md"}, {"id": "PF-011", "path": null}, {"id": "PF-014", "path": null}, {"id": "PF-018", "path": null}, {"id": "PF-018c", "path": null}, {"id": "PF-017", "path": null}, {"id": "PF-021", "path": null}, {"id": "FM00", "path": "code/specs/FM00-forme-completion-roadmap.md"}, {"id": "FM01", "path": "code/specs/FM01-forme-kernel.md"}, {"id": "FM03", "path": "code/specs/FM03-forme-orchestrator.md"}, {"id": "FM04", "path": "code/specs/FM04-forme-style-ir.md"}, {"id": "FM05", "path": "code/specs/FM05-forme-interactivity-ir.md"}, {"id": "FM06", "path": "code/specs/FM06-forme-aot-compiler.md"}, {"id": "FM08", "path": "code/specs/FM08-forme-deploy-runner.md"}, {"id": "FM09", "path": "code/specs/FM09-forme-authoring-shell.md"}, {"id": "DOC00", "path": "code/specs/DOC00-docs-vision.md"}, {"id": "PF-020b", "path": null}, {"id": "PF-020c", "path": null}, {"id": "VER31", "path": "code/specs/VER31-tiered-release-standard.md"}, {"id": "F11", "path": "code/specs/F11-grammar-token-adjacency-predicates.md"}, {"id": "F12", "path": "code/specs/F12-parser-driven-lexical-goals.md"}], "products": ["build-tool", "forme", "capability-security", "proof-kernel", "warrant"], "line": "Developer Infrastructure"},
+    {"pr": 20966, "title": "feat(warrant-corpus): add observed TypeScript Warrant v2 runner", "date": "2026-12-05", "ids": [], "products": ["warrant"], "line": "Trust & Security"},
+    {"pr": 20222, "title": "fix(graph): guard Rust shortest paths against invalid weights", "date": "2026-12-04", "ids": [], "products": [], "line": null},
+    {"pr": 20727, "title": "chore(python): port 10 packages off pytest onto python/test-bootstrap (Wave 12)", "date": "2026-12-04", "ids": [], "products": ["build-tool"], "line": "Developer Infrastructure"},
+    {"pr": 20772, "title": "chore(python): port 10 packages off pytest onto python/test-bootstrap (Wave 45)", "date": "2026-12-04", "ids": [], "products": [], "line": null},
+    {"pr": 20934, "title": "fix(board-vm-runtime): revoke closed stack handle aliases", "date": "2026-12-04", "ids": [], "products": ["board-vm"], "line": "Systems & Data"},
+    {"pr": 20935, "title": "feat(board-vm): add bounded Java protocol codecs", "date": "2026-12-04", "ids": [{"id": "BVM01", "path": "code/specs/BVM01-board-vm-protocol.md"}, {"id": "BVM09", "path": "code/specs/BVM09-board-vm-protocol-conformance-corpus.md"}], "products": ["build-tool", "board-vm"], "line": "Developer Infrastructure"},
+    {"pr": 20939, "title": "feat(board-vm-device): add pre-dispatch admission hooks", "date": "2026-12-04", "ids": [{"id": "BVMS-63a", "path": "code/specs/BVMS-63a-pre-dispatch-admission.md"}], "products": [], "line": null},
+    {"pr": 20744, "title": "chore(ts): migrate 10 non-leaf packages off vitest onto test-bootstrap (Wave 33)", "date": "2026-12-04", "ids": [], "products": [], "line": null},
+    {"pr": 20952, "title": "feat(warrant-corpus): execute Python v2 binding conformance", "date": "2026-12-04", "ids": [], "products": ["warrant"], "line": "Trust & Security"},
+    {"pr": 20773, "title": "chore(python): port 10 packages off pytest onto python/test-bootstrap (Wave 46)", "date": "2026-12-04", "ids": [], "products": ["build-tool"], "line": "Developer Infrastructure"},
+    {"pr": 20919, "title": "fix(rust-capability-analyzer): admit net host-port targets safely", "date": "2026-12-04", "ids": [{"id": "VER08a", "path": "code/specs/VER08a-net-target-colon-proposal.md"}], "products": ["capability-security", "proof-kernel", "warrant"], "line": "Trust & Security"},
+    {"pr": 20910, "title": "fix(board-vm-client): validate HELLO version and echoed nonce", "date": "2026-12-04", "ids": [], "products": ["board-vm"], "line": "Systems & Data"},
+    {"pr": 20901, "title": "test(board-vm-ruby): qualify public return-count admission", "date": "2026-12-03", "ids": [{"id": "BVMS49", "path": "code/specs/BVMS49-language-core-run-report-count.md"}], "products": ["board-vm"], "line": "Systems & Data"},
+    {"pr": 20891, "title": "fix(board-vm): retain resources until reset cleanup succeeds", "date": "2026-12-03", "ids": [], "products": ["board-vm"], "line": "Systems & Data"},
+    {"pr": 20858, "title": "test(board-vm): qualify a portable CRC corpus for SDK lanes", "date": "2026-12-03", "ids": [{"id": "BVM11c", "path": "code/specs/BVM11c-board-vm-crc-v2-adoption-proposal.md"}], "products": ["warrant", "build-tool", "board-vm"], "line": "Trust & Security"},
+    {"pr": 20767, "title": "chore(python): port 10 packages off pytest onto python/test-bootstrap (Wave 40)", "date": "2026-12-03", "ids": [{"id": "HOS03", "path": "code/specs/HOS03-modular-os-simulation.md"}], "products": ["nibble-4"], "line": "Machines"},
+    {"pr": 20764, "title": "chore(python): port 10 packages off pytest onto python/test-bootstrap (Wave 37)", "date": "2026-12-03", "ids": [], "products": ["nibble-4"], "line": "Machines"},
+    {"pr": 20651, "title": "chore(ts): migrate final 11 pure-TS leaf packages off vitest onto test-bootstrap (Wave 11)", "date": "2026-12-03", "ids": [], "products": ["twig"], "line": "Languages & Compilers"},
+    {"pr": 20760, "title": "chore(python): port 10 packages off pytest onto python/test-bootstrap (Wave 33)", "date": "2026-12-03", "ids": [], "products": ["nib"], "line": "Languages & Compilers"},
+    {"pr": 20750, "title": "chore(python): port 10 packages off pytest onto python/test-bootstrap (Wave 23)", "date": "2026-12-02", "ids": [], "products": ["nib"], "line": "Languages & Compilers"},
+    {"pr": 20736, "title": "chore(ts): migrate 10 non-leaf packages off vitest onto test-bootstrap (Wave 29)", "date": "2026-12-02", "ids": [], "products": ["lattice"], "line": "Languages & Compilers"},
+    {"pr": 20654, "title": "fix(engram-app): patch glob GHSA-qxr8-q827-836c in electron lockfile (DEP-04)", "date": "2026-12-02", "ids": [], "products": ["engram"], "line": "Interfaces & Apps"},
+    {"pr": 20606, "title": "feat(hardware-vm): PF-046b executable DFF + HNL simulator", "date": "2026-12-01", "ids": [{"id": "PF-046b", "path": null}, {"id": "PF-046c", "path": null}], "products": ["nibble-4"], "line": "Machines"},
+    {"pr": 20592, "title": "feat(mosaic-docs): One component, nine hosts gallery (PF-038)", "date": "2026-12-01", "ids": [{"id": "PF-038", "path": null}], "products": ["mosaic"], "line": "Interfaces & Apps"},
+    {"pr": 20578, "title": "Port the HTML 2.0 paragraph profile to Rust", "date": "2026-12-01", "ids": [{"id": "HWEB41", "path": "code/specs/HWEB41-html2-paragraphs-rust.md"}, {"id": "HWEB06", "path": "code/specs/HWEB06-html2-paragraph-slice.md"}], "products": ["venture", "build-tool"], "line": "Interfaces & Apps"},
+    {"pr": 20491, "title": "docs(spec): expand the historical HTML reading path", "date": "2026-11-30", "ids": [{"id": "HWEB21", "path": "code/specs/HWEB21-historical-web-support.md"}], "products": ["venture"], "line": "Interfaces & Apps"}
+  ],
+  "lessons": {
+    "added": 4,
+    "withChange": 4,
+    "sharePercent": 100,
+    "laterCitations": 0,
+    "items": [
+      {"file": "a-forme-site-that-emits-two-thousand-pages-hits-the-emitter-s", "title": "A Forme site that emits two thousand pages hits the emitter's 32 MiB content cap before any other limit, so page bytes are a build constraint, not only a Lighthouse one", "category": "TypeScript / JavaScript", "date": "2026-12-05", "pr": 20893, "change": {"files": 129, "kinds": ["CI workflow", "BUILD file", "tests", "script", "code", "config", "docs", "other"], "text": "+ CI workflow, + BUILD file, + tests, + script, + code, + config, + docs, + other, 129 files", "withChange": true}, "appliedLater": []},
+      {"file": "a-forme-stage-that-reads-files-outside-its-inputs-makes-incremental-builds", "title": "A Forme stage that reads files outside its inputs makes incremental builds publish stale pages", "category": "TypeScript / JavaScript", "date": "2026-12-05", "pr": 20893, "change": {"files": 129, "kinds": ["CI workflow", "BUILD file", "tests", "script", "code", "config", "docs", "other"], "text": "+ CI workflow, + BUILD file, + tests, + script, + code, + config, + docs, + other, 129 files", "withChange": true}, "appliedLater": []},
+      {"file": "lighthouse-s-simulated-network-makes-document-bytes-the-performance-lever-collap", "title": "Lighthouse's simulated network makes document bytes the performance lever; collapsed details do not help", "category": "Testing & coverage", "date": "2026-12-05", "pr": 20893, "change": {"files": 129, "kinds": ["CI workflow", "BUILD file", "tests", "script", "code", "config", "docs", "other"], "text": "+ CI workflow, + BUILD file, + tests, + script, + code, + config, + docs, + other, 129 files", "withChange": true}, "appliedLater": []},
+      {"file": "a-fixed-width-type-is-ir-core-only-fixed-width-ir-constructs", "title": "A fixed-width type is ir.core; only fixed-width IR constructs add ir.fixed", "category": "TypeScript / JavaScript", "date": "2026-12-05", "pr": 20966, "change": {"files": 31, "kinds": ["tests", "code", "config", "spec", "docs"], "text": "+ tests, + code, + config, + spec, + docs, 31 files", "withChange": true}, "appliedLater": []}
+    ]
+  }
+}

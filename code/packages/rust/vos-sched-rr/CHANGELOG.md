@@ -3,6 +3,7 @@
 All notable changes to this package are documented here.
 
 ## Unreleased — VOS-D098 closed: every control passes
+- Regenerate the source-bound Warrant evidence harness for the shared manifest writer contract: requested manifest write failures now produce exit status 1 after complete TAP output.
 
 - An operation's negative control is now attacked by every claim that calls it, not only those
   whose subject it is, so `safety_init` counts for `init` and the three `init`/`field-flip`

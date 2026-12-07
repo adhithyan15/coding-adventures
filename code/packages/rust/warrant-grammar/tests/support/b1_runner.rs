@@ -35,7 +35,7 @@ pub fn run_suite(
     subject_source: &[u8],
     set_source_digest: impl FnOnce(&str),
     build_suite: impl FnOnce() -> Suite,
-    write_manifest: impl FnOnce(&[Outcome]),
+    write_manifest: impl FnOnce(&[Outcome]) -> std::io::Result<()>,
 ) -> Run {
     let package_dir = prepare_fixture_package(module, spec, bindings, subject_source);
     let path = package_dir.join("evidence/test-manifest.json");
@@ -64,7 +64,7 @@ pub fn run_suite(
         .run_recorded(&Options::default(), &mut tap)
         .expect("generated suite runs");
     std::env::set_var("WARRANT_EVIDENCE_OUT", &path);
-    write_manifest(&outcomes);
+    write_manifest(&outcomes).expect("write evidence manifest");
     std::env::remove_var("WARRANT_EVIDENCE_OUT");
     let manifest = std::fs::read_to_string(&path).expect("writer produced the real manifest");
     assert!(manifest.contains(&format!("\"source_sha256\": \"{source_sha256}\"")));

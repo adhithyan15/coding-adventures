@@ -50,8 +50,8 @@ mutation(
 )
 mutation(
     "return-complete-record-before-another-read",
-    "if outcome.Complete {\n\t\t\treturn Record{Offset: outcome.Offset, Bytes: outcome.Bytes}, true, nil",
-    "if outcome.Complete && false {\n\t\t\treturn Record{Offset: outcome.Offset, Bytes: outcome.Bytes}, true, nil",
+    "if outcome.Complete {\n\t\t\treader.lastRecordEnd = reader.cursor.Offset()\n\t\t\treturn Record{Offset: outcome.Offset, Bytes: outcome.Bytes}, true, nil",
+    "if outcome.Complete && false {\n\t\t\treader.lastRecordEnd = reader.cursor.Offset()\n\t\t\treturn Record{Offset: outcome.Offset, Bytes: outcome.Bytes}, true, nil",
     "TestReplayRecordAndDropOrderingWithoutNextBlockRead",
     "Next=",
 )
@@ -86,4 +86,28 @@ mutation(
     "if false {\n\t\treturn Record{}, false, reader.sticky\n\t}",
     "TestRejectingPhysicalReportStopsBeforeNextBlockAndSticks",
     "sticky Next=",
+)
+
+mutation(
+    "remember-exclusive-end-for-delivered-record",
+    "if outcome.Complete {\n\t\t\treader.lastRecordEnd = reader.cursor.Offset()\n\t\t\treturn Record{Offset: outcome.Offset, Bytes: outcome.Bytes}, true, nil",
+    "if outcome.Complete {\n\t\t\treturn Record{Offset: outcome.Offset, Bytes: outcome.Bytes}, true, nil",
+    "TestLastRecordEndTracksOnlySuccessfullyDeliveredRecords",
+    "record 0 end=",
+)
+
+mutation(
+    "record-end-is-exclusive-not-record-start",
+    "reader.lastRecordEnd = reader.cursor.Offset()",
+    "reader.lastRecordEnd = outcome.Offset",
+    "TestLastRecordEndTracksOnlySuccessfullyDeliveredRecords",
+    "record 0 end=",
+)
+
+mutation(
+    "record-end-waits-for-same-feed-report-admission",
+    "if err := reader.emitLogical(item.Offset, reader.cursor.Offset(), outcome.Drop); err != nil {\n\t\t\treturn Record{}, false, reader.fail(err)\n\t\t}",
+    "if outcome.Complete {\n\t\t\treader.lastRecordEnd = reader.cursor.Offset()\n\t\t}\n\t\tif err := reader.emitLogical(item.Offset, reader.cursor.Offset(), outcome.Drop); err != nil {\n\t\t\treturn Record{}, false, reader.fail(err)\n\t\t}",
+    "TestLastRecordEndWaitsForSameFeedDropReportBeforeCandidateDelivery",
+    "candidate end recorded before report admission=",
 )
