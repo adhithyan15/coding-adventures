@@ -48,14 +48,32 @@ fn best_of(runs: usize, mut f: impl FnMut()) -> Duration {
 
 /// Fail unless `f(2n)` takes less than `3.0 x` as long as `f(n)`: linear
 /// work gives about 2x, quadratic about 4x, so 3x separates them.
+///
+/// ## Why up to three attempts
+///
+/// Wall time on a shared machine is noisy: with other test binaries on every
+/// core, a linear step was measured at x3.1 to x5.1 (review round 2).  Noise
+/// only ever *adds* time, and it rarely hits the same measurement three
+/// times running, while a genuinely quadratic step is about x4 on *every*
+/// attempt.  So the check passes as soon as one attempt shows the linear
+/// ratio, and fails only if all three are super-linear.  The exact,
+/// deterministic `work()` assertions in this file are the hard check;
+/// this one guards the parts `work()` does not count (hashing, allocation).
 fn assert_scales_linearly(what: &str, n: usize, mut f: impl FnMut(usize)) {
-    let t1 = best_of(5, || f(n));
-    let t2 = best_of(5, || f(2 * n));
-    let ratio = t2.as_secs_f64() / t1.as_secs_f64();
-    assert!(
-        ratio < 3.0,
-        "{what}: {n} -> {} took {t1:?} -> {t2:?} (x{ratio:.2}): super-linear?",
-        2 * n
+    let mut seen = Vec::new();
+    for _ in 0..3 {
+        let t1 = best_of(5, || f(n));
+        let t2 = best_of(5, || f(2 * n));
+        let ratio = t2.as_secs_f64() / t1.as_secs_f64();
+        if ratio < 3.0 {
+            return;
+        }
+        seen.push(format!("{t1:?} -> {t2:?} (x{ratio:.2})"));
+    }
+    panic!(
+        "{what}: {n} -> {} was super-linear on every attempt: {}",
+        2 * n,
+        seen.join("; ")
     );
 }
 

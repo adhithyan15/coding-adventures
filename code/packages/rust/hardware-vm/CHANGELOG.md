@@ -2,6 +2,24 @@
 
 ## [0.2.0] — 2026-12-07
 
+### Fixed (security review round 2: LOW/INFO findings)
+
+- `reset()` raises the poison flag while it mutates, like every other writer:
+  a panic inside its settle (only a user-defined `Lane` can panic) used to
+  leave a half-settled simulator answering reads with `Ok` (LOW-1).
+- Edge timing within one write now follows HNLF s1.5: the non-clock bits of the
+  write are applied and settled first, then the clock edge samples
+  `R ? 0 : S ? 1 : D`.  Before, a write that released `R` (or changed `D`) and
+  raised the clock in the same port sampled the old values, disagreeing with
+  the reference model (INFO-1).  The edge-time mask comment was wrong for that
+  case and is rewritten.
+- The 2n/n wall-clock ratio checks re-measure up to three times before failing:
+  under CPU contention a linear step measured x3.1 to x5.1 (LOW-2).  A
+  quadratic step is about x4 on every attempt, and the exact `work()`
+  assertions stay the hard check.
+- Docs: `load_state_named` also clears `Poisoned`; `state()` is infallible and
+  may return stale values after an interrupted call (INFO-3).
+
 ### Changed (security review round 2: semantic narrowing)
 
 - **State-independent asynchronous controls.** `new` now rejects with
@@ -16,8 +34,8 @@
   function, so no iteration is needed.  This is a deliberate narrowing: the
   earlier draft accepted such designs.
 - `settle` is a single pass (evaluate, mask every async flop, re-evaluate).
-  The clock-edge update applies `nq = R ? 0 : S ? 1 : sampled D` using the
-  pre-edge `R`/`S`; `load_state` stores the masked value.
+  The clock-edge update applies `nq = R ? 0 : S ? 1 : sampled D`;
+  `load_state` stores the masked value.
 - Removed `HnlError::Unstable` and the `MAX_SETTLE_WORK` budget (both
   unreachable now).  `HnlError::LimitExceeded` is kept as a *reserved* variant
   that nothing returns, so callers matching on it still compile.
