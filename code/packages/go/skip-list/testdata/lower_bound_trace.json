@@ -1,0 +1,15 @@
+{
+  "name": "integer-ascending",
+  "operations": [
+    {"action": "seek", "key": 7, "want_found": false, "want_contents": []},
+    {"action": "insert", "key": 3, "payload": 30, "want_inserted": true, "want_contents": [{"key": 3, "payload": 30}]},
+    {"action": "insert", "key": 1, "payload": 10, "want_inserted": true, "want_contents": [{"key": 1, "payload": 10}, {"key": 3, "payload": 30}]},
+    {"action": "insert", "key": 5, "payload": 50, "want_inserted": true, "want_contents": [{"key": 1, "payload": 10}, {"key": 3, "payload": 30}, {"key": 5, "payload": 50}]},
+    {"action": "seek", "key": 3, "want_found": true, "want_value": {"key": 3, "payload": 30}, "want_contents": [{"key": 1, "payload": 10}, {"key": 3, "payload": 30}, {"key": 5, "payload": 50}]},
+    {"action": "seek", "key": 4, "want_found": true, "want_value": {"key": 5, "payload": 50}, "want_contents": [{"key": 1, "payload": 10}, {"key": 3, "payload": 30}, {"key": 5, "payload": 50}]},
+    {"action": "insert", "key": 3, "payload": 300, "want_inserted": false, "want_contents": [{"key": 1, "payload": 10}, {"key": 3, "payload": 300}, {"key": 5, "payload": 50}]},
+    {"action": "delete", "key": 1, "want_deleted": true, "want_contents": [{"key": 3, "payload": 300}, {"key": 5, "payload": 50}]},
+    {"action": "seek", "key": 6, "want_found": false, "want_contents": [{"key": 3, "payload": 300}, {"key": 5, "payload": 50}]},
+    {"action": "delete", "key": 99, "want_deleted": false, "want_contents": [{"key": 3, "payload": 300}, {"key": 5, "payload": 50}]}
+  ]
+}
