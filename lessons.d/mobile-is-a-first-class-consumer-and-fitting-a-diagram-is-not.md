@@ -4,9 +4,13 @@ category: Repo policy / workflow reminders
 
 # Mobile is a first-class consumer and fitting a diagram is not proof that it is readable
 
-Mobile is a required consumer for web products and documentation, including
-generated diagrams. Start with a 320 CSS-pixel viewport and require responsive
-acceptance before shipping. Desktop screenshots do not establish mobile support.
+Mobile is a required consumer for every page: landing/product/package pages,
+documentation, blogs, demos and reports, with or without diagrams. This includes
+navigation, tables, code, forms and media. Derive coverage from every built HTML
+route, not selected pages or templates; follow
+[PF02](../code/specs/PF02-every-page-responsive-acceptance.md). Start with a 320
+CSS-pixel viewport and require responsive acceptance before shipping. Desktop
+screenshots do not establish mobile support.
 
 The SVG backend emitted intrinsic width and height without a `viewBox`, so CSS
 could resize the viewport while leaving fixed scene coordinates clipped. Adding

@@ -70,8 +70,12 @@
 ## Web consumers
 
 - **Mobile is a first-class consumer.** Responsive design is a release acceptance
-  requirement for every web surface, including generated documentation and
-  diagrams. Design for 320 CSS pixels first, then verify wider viewports, zoom,
+  requirement for **every page**, including landing/product/package pages,
+  documentation, blog pages, demos and generated reports, whether or not they
+  contain diagrams. Cover navigation, tables, code blocks, forms and media as
+  well as prose. Derive coverage from every built HTML route, not sampled pages;
+  follow [PF02](code/specs/PF02-every-page-responsive-acceptance.md). Design for
+  320 CSS pixels first, then verify wider viewports, zoom,
   keyboard/touch use and light/dark themes. Require readable content, complete
   geometry and no page-level horizontal overflow. Hiding overflow or shrinking
   text until it fits is not a fix. Dense diagrams may use an explicitly labelled,
