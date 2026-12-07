@@ -8,28 +8,6 @@ use hnl_flat::ErrorKind::*;
 use hnl_flat::*;
 
 #[test]
-fn observed_the_352_byte_header_window_is_looser_than_the_longest_header() {
-    // Spec section 3 counts eight integers; the header has seven. The
-    // longest legal header is 341 bytes. Lines of 342..=352 bytes are
-    // rejected by the grammar (TrailingToken), longer ones by HeaderTooLong.
-    let name = "a".repeat(256);
-    let max_ints = ["9999999999"; 7].join(" ");
-    let h = format!("hnlf 1 {name} {max_ints}\n");
-    assert_eq!(h.len(), 341);
-    let eight = format!("hnlf 1 {name} {max_ints} 1\n");
-    assert_eq!(
-        read(eight.as_bytes(), &Limits::CEILING).unwrap_err().kind,
-        TrailingToken
-    );
-    let mut long = vec![b'a'; 353];
-    long.push(b'\n');
-    assert_eq!(
-        read(&long, &Limits::CEILING).unwrap_err().kind,
-        HeaderTooLong
-    );
-}
-
-#[test]
 fn observed_the_writer_accepts_a_symbol_bit_the_default_reader_refuses() {
     // `bit < max_port_width` is checked against the reader's limit. The
     // writer works at the ceilings (65,536), the default reader at 4,096.

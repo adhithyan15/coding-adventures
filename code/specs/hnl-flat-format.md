@@ -388,9 +388,9 @@ the only untrusted-input surface of the crate.
 **Order of checks**, each before the work it protects:
 
 1. `bytes.len() <= limits.max_bytes`.
-2. **Header.** Find the first `\n` within the first 352 bytes, the longest
-   possible header (`hnlf 1 `, a 256-byte name, eight 10-digit integers with
-   their spaces, and `\n`). Parse that line alone. Then check:
+2. **Header.** Find the first `\n` within the first 341 bytes, the longest
+   possible header (`hnlf 1 `, a 256-byte name, the seven 10-digit integers
+   `PI IB PO OB F C N` with their spaces, and `\n`: 7 + 256 + 77 + 1). Parse that line alone. Then check:
    - every count against its limit;
    - `PI ≤ IB` and `PO ≤ OB` (every width is at least 1);
    - `IB ≤ PI · max_port_width` and `OB ≤ PO · max_port_width`;

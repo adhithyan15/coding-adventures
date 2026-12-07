@@ -29,9 +29,9 @@
 use crate::error::{ErrorKind, HnlfError};
 
 /// The longest line a header can be: `hnlf 1 ` (7 bytes), a 256-byte name,
-/// eight 10-digit integers each preceded by a space (88 bytes), and `\n`.
-/// 7 + 256 + 88 + 1 = 352.
-pub const MAX_HEADER_LEN: usize = 352;
+/// seven 10-digit integers (PI IB PO OB F C N) each preceded by a space
+/// (77 bytes), and `\n`. 7 + 256 + 77 + 1 = 341.
+pub const MAX_HEADER_LEN: usize = 341;
 
 /// Combinational cell kinds (spec 1.1), in the order the spec lists them.
 ///

@@ -48,7 +48,7 @@ pub enum ErrorKind {
     /// A line has no terminating `\n` (a missing final newline, or an empty
     /// input). Bytes such as `\r` are not newlines; they fail in the lexer.
     MissingNewline,
-    /// No `\n` within the first 352 bytes: the header cannot be that long.
+    /// No `\n` within the first 341 bytes: the header cannot be that long.
     HeaderTooLong,
     /// The input ended where another line was required.
     UnexpectedEof,

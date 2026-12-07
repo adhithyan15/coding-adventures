@@ -16,8 +16,8 @@
 //! ## The attack each step stops
 //!
 //! * **Step 1** stops a multi-gigabyte input from being scanned at all.
-//! * **Step 2** reads at most 352 bytes before it has decided anything, so a
-//!   file with no newline for 1 GB costs 352 byte comparisons.
+//! * **Step 2** reads at most 341 bytes before it has decided anything, so a
+//!   file with no newline for 1 GB costs 341 byte comparisons.
 //! * **Step 3** stops *header lies*. A 100-byte file whose header declares a
 //!   million cells would make a naive reader allocate a million cell slots
 //!   and only then discover the file is short. Every line has a minimum byte
@@ -104,7 +104,7 @@ pub fn read(bytes: &[u8], limits: &Limits) -> Result<FlatNetlist, HnlfError> {
     }
 
     // ---- 2. header ------------------------------------------------------
-    // Look for the first newline in at most 352 bytes: that is the longest
+    // Look for the first newline in at most 341 bytes: that is the longest
     // possible header, so a longer "header line" is a lie.
     let window = &bytes[..bytes.len().min(MAX_HEADER_LEN)];
     let nl = match window.iter().position(|&b| b == b'\n') {

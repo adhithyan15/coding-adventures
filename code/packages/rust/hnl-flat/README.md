@@ -196,7 +196,7 @@ bound. `bytes` is the input length; `PI PO IB OB F C N` are the header counts
 
 | Site | Loop / allocation | Bound |
 |---|---|---|
-| header window | scan for `\n` | at most 352 bytes |
+| header window | scan for `\n` | at most 341 bytes |
 | `Line::word` | scan to next space | each byte of a line once; `O(bytes)` in total |
 | `Line::int` | digit check and fold | length checked first, then at most 10 digits |
 | `check_name` | grammar scan | length checked first, then at most 256 bytes |
@@ -311,42 +311,36 @@ How to read it:
 
 ## Known LOW findings
 
-1. **Spec arithmetic: the 352-byte header window.** The spec derives 352 by
-   counting eight integers; the header has seven (PI IB PO OB F C N), so the
-   longest legal header is 341 bytes. The reader uses the spec's 352 window as
-   written. The only effect is that a line of 342..352 bytes is rejected as
-   `TrailingToken` rather than `HeaderTooLong`.
-   (`observed::observed_the_352_byte_header_window_is_looser_than_the_longest_header`)
-2. **Deferred diagnostics rescan the input.** The clock check, the reset check
+1. **Deferred diagnostics rescan the input.** The clock check, the reset check
    and the duplicate-name checks know their line from the counts; the byte
    offset is recovered by one scan of the input on the error path only. The
    success path never does it, and the offset is the start of the line, not
    of the token. (`observed::observed_deferred_errors_report_the_start_of_the_offending_line`)
-3. **Memory per cell and per name.** The value model follows spec 1.8 (a list
+2. **Memory per cell and per name.** The value model follows spec 1.8 (a list
    of ids per cell, a string per name), which costs about 48 bytes per cell
    and about 56 per symbol on the heap. At the ceilings that is about 138 MB
    (table above). A packed representation would be a model change, not a
    reader change; not done in slice 1.
-4. **The writer can overshoot `max_bytes` by one line** before it reports
+3. **The writer can overshoot `max_bytes` by one line** before it reports
    `InputTooLarge`, so its buffer can briefly hold up to 64 MiB plus about
    0.5 MiB.
-5. **The writer accepts what only a ceiling-configured reader accepts.** A
+4. **The writer accepts what only a ceiling-configured reader accepts.** A
    symbol bit between 4096 and 65535 is valid for the writer (ceiling) but is
    rejected by `Limits::default()` (reader policy).
    (`observed::observed_the_writer_accepts_a_symbol_bit_the_default_reader_refuses`)
-6. **Dependency closure.** `coding_adventures_sha256` depends on
+5. **Dependency closure.** `coding_adventures_sha256` depends on
    `coding_adventures_zeroize`, which contains `unsafe`. It is outside this
    crate's `forbid(unsafe_code)` and this crate's analyzer run (the analyzer
    reports `unanalyzed_dependencies=1`). Closure: the repo-wide dependency
    closure scan (LGE-RUST-HARDEN).
-7. **`Machine` is a reference, not a simulator.** It allocates `O(T)` per
+6. **`Machine` is a reference, not a simulator.** It allocates `O(T)` per
    call. Consumers that need speed implement spec 1.5 themselves and compare
    against it.
-8. **The sort is hand-written.** The standard library's sorts are recursive
+7. **The sort is hand-written.** The standard library's sorts are recursive
    inside (bounded depth); to keep "no recursion anywhere" literally true
    the crate uses its own bottom-up merge sort (`src/sort.rs`). It is
    tested on a 64 KiB stack at the default maximum symbol count.
-9. **Symbols on cell ids are valid.** A consumer resolving state through
+8. **Symbols on cell ids are valid.** A consumer resolving state through
    symbols must check the id is a flop id (spec 1.7).
    (`observed::observed_a_symbol_may_name_a_cell_which_is_a_wire_not_state`)
 
@@ -355,7 +349,7 @@ How to read it:
 None of these changed behaviour; each reading is the conservative one and has
 a pinning test.
 
-- **Header window** (finding 1 above): 352 vs the true 341.
+- **Header window:** the spec said 352 bytes by counting eight integers; the header has seven, so the window is 341. Fixed in the spec and the reader.
 - **Which clock error wins when one id is both on a `CLK` pin and elsewhere**:
   the spec lists the checks per section but not between a flop's own tokens.
   The reader checks, in token order, `d < T`, clock range, clock equality,

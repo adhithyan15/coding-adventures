@@ -221,7 +221,7 @@ fn each_line_kind_minimum_is_a_true_lower_bound() {
 }
 
 #[test]
-fn a_header_with_no_newline_costs_352_bytes_of_work() {
+fn a_header_with_no_newline_costs_341_bytes_of_work() {
     let big = vec![b'a'; 4 << 20];
     let t = Instant::now();
     let (r, alloc) = measured(|| read(&big, &Limits::default()));
@@ -230,12 +230,12 @@ fn a_header_with_no_newline_costs_352_bytes_of_work() {
     assert!(alloc <= 2048);
     assert!(t.elapsed().as_millis() < 500);
     assert!(e.token.len() <= 32);
-    // A 352-byte line is the boundary: 351 bytes + newline at index 351 is
+    // A 341-byte line is the boundary: 340 bytes + newline at index 340 is
     // still *looked at*, and then fails the grammar rather than the length.
-    let mut hdr = vec![b'a'; 351];
+    let mut hdr = vec![b'a'; 340];
     hdr.push(b'\n');
     assert_eq!(read(&hdr, &Limits::default()).unwrap_err().kind, BadMagic);
-    let mut hdr = vec![b'a'; 352];
+    let mut hdr = vec![b'a'; 341];
     hdr.push(b'\n');
     assert_eq!(
         read(&hdr, &Limits::default()).unwrap_err().kind,
@@ -244,12 +244,10 @@ fn a_header_with_no_newline_costs_352_bytes_of_work() {
 }
 
 #[test]
-fn the_longest_legal_header_and_the_352_byte_window() {
-    // OBSERVED: spec section 3 sizes the header window as 352 bytes by
-    // counting *eight* 10-digit integers, but the header has seven (PI IB PO
-    // OB F C N). The longest legal line is therefore 7 + 256 + 7 * 11 + 1 =
-    // 341 bytes. The reader uses the spec's 352 window; lines of 342..=352
-    // bytes are rejected by the grammar (an extra token), not by length.
+fn the_longest_legal_header_is_exactly_the_window() {
+    // The header has seven integers (PI IB PO OB F C N), so the longest legal
+    // line is 7 + 256 + 7 * 11 + 1 = 341 bytes, which is the window. One more
+    // token makes the line too long to be a header at all.
     let name = "a".repeat(256);
     let hdr = format!("hnlf 1 {name} 9999999999 9999999999 9999999999 9999999999 9999999999 9999999999 9999999999\n");
     assert_eq!(hdr.len(), 341);
@@ -259,9 +257,10 @@ fn the_longest_legal_header_and_the_352_byte_window() {
         CountAboveLimit
     );
     let longer = format!("{} 1\n", &hdr[..hdr.len() - 1]);
+    assert_eq!(longer.len(), 343);
     assert_eq!(
         read(longer.as_bytes(), &Limits::CEILING).unwrap_err().kind,
-        TrailingToken
+        HeaderTooLong
     );
 }
 
