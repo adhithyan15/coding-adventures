@@ -196,6 +196,12 @@ impl Csr {
 /// the module's `ports` vector.
 struct Summary {
     pairs: Vec<(u32, u32, u32, u32)>,
+    /// Output-port bits `(port index, bit)` that nothing inside the module
+    /// drives (the R13 warning). An instance of the module does not really
+    /// drive these bits, so its parent must not count them as driven:
+    /// otherwise "valid" would not survive flattening, where the bit becomes
+    /// a plain undriven net (R9).
+    undriven: std::collections::HashSet<(u32, u32)>,
 }
 
 type Summaries = HashMap<String, Option<Summary>>;
@@ -279,9 +285,20 @@ fn build_graph(module: &Module, nl: &Netlist, summaries: &Summaries, budget: &mu
     for inst in &module.instances {
         let pins = resolve_pins(&g.space, inst, nl);
         let tbuf = inst.cell_type == "TBUF";
+        let undriven = match summaries.get(&inst.cell_type) {
+            Some(Some(sm)) => Some((&sm.undriven, nl.modules.get(&inst.cell_type))),
+            _ => None,
+        };
         for (pin, ids) in &pins {
-            for &id in ids {
+            let port_idx = undriven
+                .and_then(|(_, c)| c.and_then(|c| c.ports.iter().position(|p| p.name == pin.name)));
+            for (bit, &id) in ids.iter().enumerate() {
                 let id = id as usize;
+                if let (Some((und, _)), Some(pi)) = (undriven, port_idx) {
+                    if pin.dir == Direction::Output && und.contains(&(pi as u32, bit as u32)) {
+                        continue; // not actually driven inside the child
+                    }
+                }
                 match pin.dir {
                     Direction::Output => {
                         g.ndrivers[id] = g.ndrivers[id].saturating_add(1);
@@ -339,6 +356,25 @@ fn summarize(module: &Module, g: &Graph, budget: &mut Budget) -> Option<Summary>
     if g.edges_truncated {
         return None;
     }
+    let mut undriven = std::collections::HashSet::new();
+    for (qi, q) in module.ports.iter().enumerate() {
+        if q.direction != Direction::Output {
+            continue;
+        }
+        for ob in 0..q.width {
+            if let Some(id) = g.space.id(&q.name, ob) {
+                let i = id as usize;
+                if g.ndrivers[i] == 0 && !g.ext_driven[i] {
+                    undriven.insert((qi as u32, ob));
+                }
+            }
+        }
+    }
+    if undriven.len() > MAX_SUMMARY_PAIRS.min(budget.pairs as usize) {
+        budget.pairs = 0;
+        return None;
+    }
+    budget.pairs -= undriven.len() as u64;
     let n = g.space.total;
     let succ = Csr::new(n, g.edges.iter().copied());
     // `stamp[v] == k` means "reached from the k-th searched input bit";
@@ -395,7 +431,7 @@ fn summarize(module: &Module, g: &Graph, budget: &mut Budget) -> Option<Summary>
     }
     budget.steps -= steps;
     budget.pairs -= pairs.len() as u64;
-    Some(Summary { pairs })
+    Some(Summary { pairs, undriven })
 }
 
 /// Modules in an order where every module follows the modules it
@@ -451,11 +487,11 @@ pub(crate) fn check_connectivity(nl: &Netlist, names: &[&String], report: &mut V
         let mut r = ValidationReport::default();
         check_module(name, module, nl, &g, &summaries, &mut r);
         for child in child_modules(nl, name) {
-            if let Some(n) = parents_left.get_mut(child) {
-                *n -= 1;
-                if *n == 0 {
-                    summaries.remove(child);
-                }
+            // every child was counted above, so the entry exists
+            let n = parents_left.entry(child).or_insert(1);
+            *n = n.saturating_sub(1);
+            if *n == 0 {
+                summaries.remove(child);
             }
         }
         if parents_left.get(name).copied().unwrap_or(0) > 0 {
@@ -464,10 +500,10 @@ pub(crate) fn check_connectivity(nl: &Netlist, names: &[&String], report: &mut V
         results.insert(name, r);
     }
     for name in names {
-        if let Some(r) = results.remove(name.as_str()) {
-            report.errors.extend(r.errors);
-            report.warnings.extend(r.warnings);
-        }
+        // every module was analysed above, so a result exists for each name
+        let r = results.remove(name.as_str()).unwrap_or_default();
+        report.errors.extend(r.errors);
+        report.warnings.extend(r.warnings);
     }
 }
 
@@ -667,4 +703,84 @@ fn find_cycle(n: usize, edges: &[(u32, u32)]) -> Option<Vec<u32>> {
             .min()
             .expect("a surviving node has a surviving predecessor");
     }
+}
+
+/// Names of all modules that (transitively) instantiate themselves, sorted
+/// (rule R11). A module is on such a cycle exactly when it lies in a strongly
+/// connected component of the instantiation graph with more than one member,
+/// or instantiates itself directly. One iterative Tarjan pass: O(modules +
+/// instances), explicit stack, so neither a long chain nor a big cycle can
+/// overflow the call stack or go quadratic.
+pub(crate) fn recursive_modules(nl: &Netlist) -> Vec<&str> {
+    let mut names: Vec<&str> = nl.modules.keys().map(String::as_str).collect();
+    names.sort_unstable();
+    let index: HashMap<&str, usize> = names.iter().enumerate().map(|(i, n)| (*n, i)).collect();
+    let adj: Vec<Vec<usize>> = names
+        .iter()
+        .map(|n| child_modules(nl, n).into_iter().map(|c| index[c]).collect())
+        .collect();
+
+    let n = names.len();
+    const UNSEEN: usize = usize::MAX;
+    let mut order = vec![UNSEEN; n]; // DFS discovery number
+    let mut low = vec![0usize; n];
+    let mut on_stack = vec![false; n];
+    let mut scc_stack: Vec<usize> = Vec::new();
+    let mut counter = 0usize;
+    let mut cyclic = vec![false; n];
+
+    for root in 0..n {
+        if order[root] != UNSEEN {
+            continue;
+        }
+        // frames of (node, index of the next child to visit)
+        let mut frames: Vec<(usize, usize)> = vec![(root, 0)];
+        order[root] = counter;
+        low[root] = counter;
+        counter += 1;
+        scc_stack.push(root);
+        on_stack[root] = true;
+        while let Some(&mut (v, ref mut next)) = frames.last_mut() {
+            if *next < adj[v].len() {
+                let w = adj[v][*next];
+                *next += 1;
+                if w == v {
+                    cyclic[v] = true; // direct self-instantiation
+                }
+                if order[w] == UNSEEN {
+                    order[w] = counter;
+                    low[w] = counter;
+                    counter += 1;
+                    scc_stack.push(w);
+                    on_stack[w] = true;
+                    frames.push((w, 0));
+                } else if on_stack[w] {
+                    low[v] = low[v].min(order[w]);
+                }
+            } else {
+                frames.pop();
+                if let Some(&(parent, _)) = frames.last() {
+                    low[parent] = low[parent].min(low[v]);
+                }
+                if low[v] == order[v] {
+                    // v is the root of an SCC: pop it
+                    let mut members = Vec::new();
+                    loop {
+                        let w = scc_stack.pop().expect("v is on the SCC stack");
+                        on_stack[w] = false;
+                        members.push(w);
+                        if w == v {
+                            break;
+                        }
+                    }
+                    if members.len() > 1 {
+                        for m in members {
+                            cyclic[m] = true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    (0..n).filter(|&i| cyclic[i]).map(|i| names[i]).collect()
 }

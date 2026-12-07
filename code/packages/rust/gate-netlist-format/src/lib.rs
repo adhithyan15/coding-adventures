@@ -41,14 +41,19 @@
 //! }
 //! ```
 
+#![forbid(unsafe_code)]
+
 pub(crate) mod analysis;
+/// The sealed capability witness generated from `required_capabilities.json`
+/// (no capabilities: the library is pure). Needed by the effect certificate.
+pub mod capabilities;
 pub mod cells;
 mod flatten;
 pub mod netlist;
 
 pub use cells::{CellTypeSig, BUILTIN_CELL_TYPES};
 pub use netlist::{
-    Direction, Instance, Level, Module, Net, Netlist, NetlistError, NetlistStats, NetSlice, Port,
+    Direction, Instance, Level, Module, Net, NetSlice, Netlist, NetlistError, NetlistStats, Port,
     ValidationReport, MAX_FLAT_BITS, MAX_FLAT_BYTES, MAX_FLAT_CELLS, MAX_FLAT_WORK, MAX_HIER_DEPTH,
-    MAX_JSON_BYTES, MAX_NAME_LEN, MAX_TOTAL_BITS, MAX_WIDTH,
+    MAX_JSON_BYTES, MAX_MESSAGE_CHARS, MAX_NAME_LEN, MAX_TOTAL_BITS, MAX_WIDTH,
 };

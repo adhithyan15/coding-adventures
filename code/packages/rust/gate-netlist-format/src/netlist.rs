@@ -87,7 +87,11 @@ pub struct Port {
 impl Port {
     pub fn new(name: impl Into<String>, direction: Direction, width: u32) -> Self {
         assert!(width >= 1, "port width must be >= 1");
-        Self { name: name.into(), direction, width }
+        Self {
+            name: name.into(),
+            direction,
+            width,
+        }
     }
 }
 
@@ -104,7 +108,10 @@ pub struct Net {
 impl Net {
     pub fn new(name: impl Into<String>, width: u32) -> Self {
         assert!(width >= 1, "net width must be >= 1");
-        Self { name: name.into(), width }
+        Self {
+            name: name.into(),
+            width,
+        }
     }
 }
 
@@ -124,16 +131,31 @@ pub struct NetSlice {
 
 impl NetSlice {
     pub fn single(net: impl Into<String>, bit: u32) -> Self {
-        Self { net: net.into(), bits: vec![bit] }
+        Self {
+            net: net.into(),
+            bits: vec![bit],
+        }
     }
 
+    /// Bits `msb` down to `lsb`, as a descending list. Panics if the span exceeds
+    /// `MAX_WIDTH` (like `Port::new`, a caller bug, and it also keeps this
+    /// helper from allocating billions of entries).
     pub fn range(net: impl Into<String>, msb: u32, lsb: u32) -> Self {
+        assert!(
+            msb < lsb || msb - lsb < MAX_WIDTH,
+            "NetSlice::range span exceeds MAX_WIDTH"
+        );
         let bits = (lsb..=msb).rev().collect();
-        Self { net: net.into(), bits }
+        Self {
+            net: net.into(),
+            bits,
+        }
     }
 
     pub fn width(&self) -> u32 {
-        self.bits.len() as u32
+        // Saturating, never truncating: a slice with more than u32::MAX bits
+        // must not wrap around to a small, plausible width.
+        u32::try_from(self.bits.len()).unwrap_or(u32::MAX)
     }
 }
 
@@ -186,7 +208,10 @@ pub struct Module {
 
 impl Module {
     pub fn new(name: impl Into<String>) -> Self {
-        Self { name: name.into(), ..Default::default() }
+        Self {
+            name: name.into(),
+            ..Default::default()
+        }
     }
 
     pub fn port(&self, name: &str) -> Option<&Port> {
@@ -216,8 +241,12 @@ pub struct Netlist {
     pub modules: HashMap<String, Module>,
 }
 
-fn default_format() -> String { "HNL".to_string() }
-fn default_version() -> String { SCHEMA_VERSION.to_string() }
+fn default_format() -> String {
+    "HNL".to_string()
+}
+fn default_version() -> String {
+    SCHEMA_VERSION.to_string()
+}
 
 impl Netlist {
     pub fn new(top: impl Into<String>) -> Self {
@@ -279,7 +308,11 @@ impl Netlist {
                 total_cells += 1;
             }
         }
-        NetlistStats { cell_counts, total_cells, total_nets }
+        NetlistStats {
+            cell_counts,
+            total_cells,
+            total_nets,
+        }
     }
 
     /// Inline every instance of a user module into the top module.
@@ -299,7 +332,12 @@ impl Netlist {
     }
 
     pub fn validate(&self) -> ValidationReport {
-        validate_netlist(self)
+        let mut r = validate_netlist(self);
+        // Diagnostics embed names from the document: neutralise control characters.
+        for m in r.errors.iter_mut().chain(r.warnings.iter_mut()) {
+            *m = sanitize_message(m);
+        }
+        r
     }
 }
 
@@ -318,11 +356,17 @@ pub struct NetlistStats {
 pub enum NetlistError {
     Json(serde_json::Error),
     BadFormat(String),
-    VersionMismatch { file: String, lib: String },
+    VersionMismatch {
+        file: String,
+        lib: String,
+    },
     /// `flatten`: the `top` module is not in `modules`.
     UnknownTop(String),
     /// `flatten`: an instance names neither a built-in cell nor a module.
-    UnknownModule { instance: String, module: String },
+    UnknownModule {
+        instance: String,
+        module: String,
+    },
     /// `flatten`: a module (transitively) instantiates itself (rule R11).
     Recursive(String),
     /// `flatten`: a connection's width differs from its pin's width (rule R5).
@@ -333,25 +377,53 @@ pub enum NetlistError {
     LimitExceeded(String),
 }
 
+/// Longest diagnostic (in characters) the library will hand back.
+pub const MAX_MESSAGE_CHARS: usize = 1024;
+
+/// Make a diagnostic safe to print or log: control characters (newline, NUL,
+/// ESC for ANSI sequences, ...) and Unicode bidi/zero-width controls are
+/// shown as `\u{..}` escapes, and the text is cut at `MAX_MESSAGE_CHARS`.
+/// Names come from untrusted documents and appear in messages, so without
+/// this a name such as `"x\n[ERROR] forged"` could forge log lines or
+/// terminal output (CWE-117).
+pub(crate) fn sanitize_message(s: &str) -> String {
+    let mut out = String::with_capacity(s.len().min(MAX_MESSAGE_CHARS) + 8);
+    for (n, c) in s.chars().enumerate() {
+        if n >= MAX_MESSAGE_CHARS {
+            out.push('…');
+            break;
+        }
+        let bad = c.is_control()
+            || matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}');
+        if bad {
+            out.extend(c.escape_unicode());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 impl std::fmt::Display for NetlistError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            NetlistError::Json(e) => write!(f, "JSON: {e}"),
-            NetlistError::BadFormat(fmt) => write!(f, "not an HNL document (format={fmt:?})"),
+        let msg = match self {
+            NetlistError::Json(e) => format!("JSON: {e}"),
+            NetlistError::BadFormat(fmt) => format!("not an HNL document (format={fmt:?})"),
             NetlistError::VersionMismatch { file, lib } => {
-                write!(f, "HNL version mismatch: file={file}, lib={lib}")
+                format!("HNL version mismatch: file={file}, lib={lib}")
             }
-            NetlistError::UnknownTop(m) => write!(f, "top module {m:?} not in modules"),
+            NetlistError::UnknownTop(m) => format!("top module {m:?} not in modules"),
             NetlistError::UnknownModule { instance, module } => {
-                write!(f, "instance {instance}: unknown cell type or module {module:?}")
+                format!("instance {instance}: unknown cell type or module {module:?}")
             }
             NetlistError::Recursive(m) => {
-                write!(f, "module {m:?} transitively instantiates itself")
+                format!("module {m:?} transitively instantiates itself")
             }
-            NetlistError::WidthMismatch(m) => write!(f, "width mismatch: {m}"),
-            NetlistError::Malformed(m) => write!(f, "malformed netlist: {m}"),
-            NetlistError::LimitExceeded(m) => write!(f, "resource limit exceeded: {m}"),
-        }
+            NetlistError::WidthMismatch(m) => format!("width mismatch: {m}"),
+            NetlistError::Malformed(m) => format!("malformed netlist: {m}"),
+            NetlistError::LimitExceeded(m) => format!("resource limit exceeded: {m}"),
+        };
+        f.write_str(&sanitize_message(&msg))
     }
 }
 
@@ -368,7 +440,9 @@ pub struct ValidationReport {
 }
 
 impl ValidationReport {
-    pub fn ok(&self) -> bool { self.errors.is_empty() }
+    pub fn ok(&self) -> bool {
+        self.errors.is_empty()
+    }
 }
 
 /// Check width and size limits of every module; one message per violation.
@@ -402,7 +476,9 @@ pub(crate) fn check_limits(nl: &Netlist) -> Vec<String> {
 
         grand += total;
         if grand > MAX_TOTAL_BITS {
-            out.push(format!("LIMIT: more than {MAX_TOTAL_BITS} declared bits in the whole netlist"));
+            out.push(format!(
+                "LIMIT: more than {MAX_TOTAL_BITS} declared bits in the whole netlist"
+            ));
             return out;
         }
 
@@ -444,7 +520,9 @@ fn validate_netlist(nl: &Netlist) -> ValidationReport {
 
     // R1 — top exists.
     if !nl.modules.contains_key(&nl.top) {
-        report.errors.push(format!("R1: top module {:?} not in modules", nl.top));
+        report
+            .errors
+            .push(format!("R1: top module {:?} not in modules", nl.top));
         return report;
     }
 
@@ -466,66 +544,79 @@ fn validate_netlist(nl: &Netlist) -> ValidationReport {
     }
 
     // R11 — no transitive self-instantiation.
-    for mod_name in nl.modules.keys() {
-        check_no_self_inst(mod_name, nl, &mut report);
+    for mod_name in crate::analysis::recursive_modules(nl) {
+        report.errors.push(format!(
+            "R11: module {mod_name:?} transitively instantiates itself"
+        ));
     }
 
     report
 }
 
-fn validate_module(
-    mod_name: &str,
-    module: &Module,
-    nl: &Netlist,
-    report: &mut ValidationReport,
-) {
+fn validate_module(mod_name: &str, module: &Module, nl: &Netlist, report: &mut ValidationReport) {
     use std::collections::HashSet;
 
     let port_names: HashSet<&str> = module.ports.iter().map(|p| p.name.as_str()).collect();
     let net_names: HashSet<&str> = module.nets.iter().map(|n| n.name.as_str()).collect();
+    // Name -> width maps (first declaration wins, as `Module::net`/`port` do):
+    // a linear search per connection made R7 quadratic in the module size.
+    let mut net_widths: HashMap<&str, u32> = HashMap::new();
+    for n in &module.nets {
+        net_widths.entry(n.name.as_str()).or_insert(n.width);
+    }
+    let mut port_widths: HashMap<&str, u32> = HashMap::new();
+    for p in &module.ports {
+        port_widths.entry(p.name.as_str()).or_insert(p.width);
+    }
 
     if port_names.len() != module.ports.len() {
-        report.errors.push(format!("module {mod_name:?}: duplicate port names"));
+        report
+            .errors
+            .push(format!("module {mod_name:?}: duplicate port names"));
     }
     if net_names.len() != module.nets.len() {
-        report.errors.push(format!("module {mod_name:?}: duplicate net names"));
+        report
+            .errors
+            .push(format!("module {mod_name:?}: duplicate net names"));
     }
 
     for inst in &module.instances {
         // Resolve: builtin or user module.
-        let (inst_inputs, inst_pin_set, inst_widths): (Vec<&str>, HashSet<&str>, HashMap<&str, u32>) =
-            if let Some(sig) = BUILTIN_CELL_TYPES.get(inst.cell_type.as_str()) {
-                let pins: HashSet<&str> = sig
-                    .inputs
-                    .iter()
-                    .chain(sig.outputs.iter())
-                    .copied()
-                    .collect();
-                let widths: HashMap<&str, u32> = pins
-                    .iter()
-                    .map(|&p| (p, sig.width(p)))
-                    .collect();
-                (sig.inputs.to_vec(), pins, widths)
-            } else if let Some(user_mod) = nl.modules.get(&inst.cell_type) {
-                let ports: HashSet<&str> =
-                    user_mod.ports.iter().map(|p| p.name.as_str()).collect();
-                let inputs: Vec<&str> = user_mod
-                    .ports
-                    .iter()
-                    .filter(|p| p.direction == Direction::Input)
-                    .map(|p| p.name.as_str())
-                    .collect();
-                let widths: HashMap<&str, u32> =
-                    user_mod.ports.iter().map(|p| (p.name.as_str(), p.width)).collect();
-                (inputs, ports, widths)
-            } else {
-                // R2 — unknown cell type.
-                report.errors.push(format!(
-                    "R2: instance {mod_name}.{}: unknown cell type {:?}",
-                    inst.name, inst.cell_type
-                ));
-                continue;
-            };
+        let (inst_inputs, inst_pin_set, inst_widths): (
+            Vec<&str>,
+            HashSet<&str>,
+            HashMap<&str, u32>,
+        ) = if let Some(sig) = BUILTIN_CELL_TYPES.get(inst.cell_type.as_str()) {
+            let pins: HashSet<&str> = sig
+                .inputs
+                .iter()
+                .chain(sig.outputs.iter())
+                .copied()
+                .collect();
+            let widths: HashMap<&str, u32> = pins.iter().map(|&p| (p, sig.width(p))).collect();
+            (sig.inputs.to_vec(), pins, widths)
+        } else if let Some(user_mod) = nl.modules.get(&inst.cell_type) {
+            let ports: HashSet<&str> = user_mod.ports.iter().map(|p| p.name.as_str()).collect();
+            let inputs: Vec<&str> = user_mod
+                .ports
+                .iter()
+                .filter(|p| p.direction == Direction::Input)
+                .map(|p| p.name.as_str())
+                .collect();
+            let widths: HashMap<&str, u32> = user_mod
+                .ports
+                .iter()
+                .map(|p| (p.name.as_str(), p.width))
+                .collect();
+            (inputs, ports, widths)
+        } else {
+            // R2 — unknown cell type.
+            report.errors.push(format!(
+                "R2: instance {mod_name}.{}: unknown cell type {:?}",
+                inst.name, inst.cell_type
+            ));
+            continue;
+        };
 
         // R3 — every input pin connected.
         for in_pin in &inst_inputs {
@@ -553,7 +644,8 @@ fn validate_module(
                 report.errors.push(format!(
                     "R5: instance {mod_name}.{}.{conn_pin}: \
                      width {} != expected {expected}",
-                    inst.name, conn_slice.width()
+                    inst.name,
+                    conn_slice.width()
                 ));
             }
 
@@ -569,10 +661,10 @@ fn validate_module(
             }
 
             // R7 — bits in range.
-            let target_width = module
-                .net(&conn_slice.net)
-                .map(|n| n.width)
-                .or_else(|| module.port(&conn_slice.net).map(|p| p.width))
+            let target_width = net_widths
+                .get(conn_slice.net.as_str())
+                .or_else(|| port_widths.get(conn_slice.net.as_str()))
+                .copied()
                 .unwrap_or(0);
             for &bit in &conn_slice.bits {
                 if bit >= target_width {
@@ -582,29 +674,6 @@ fn validate_module(
                         inst.name, conn_slice.net
                     ));
                 }
-            }
-        }
-    }
-}
-
-fn check_no_self_inst(start: &str, nl: &Netlist, report: &mut ValidationReport) {
-    use std::collections::HashSet;
-    let mut seen: HashSet<&str> = HashSet::new();
-    let mut stack: Vec<&str> = vec![start];
-    let mut first = true;
-
-    while let Some(cur) = stack.pop() {
-        if !first && cur == start {
-            report.errors.push(format!(
-                "R11: module {start:?} transitively instantiates itself"
-            ));
-            return;
-        }
-        first = false;
-        if !seen.insert(cur) { continue; }
-        if let Some(m) = nl.modules.get(cur) {
-            for inst in &m.instances {
-                stack.push(inst.cell_type.as_str());
             }
         }
     }

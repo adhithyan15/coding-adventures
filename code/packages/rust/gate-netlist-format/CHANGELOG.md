@@ -31,6 +31,14 @@
   capped (`MAX_TOTAL_BITS`); validation analysis has whole-design budgets and
   frees summaries early.
 
+- Weakness hardening (registry v2 matrix in the README): `forbid(unsafe_code)`,
+  `required_capabilities.json` + analyzer BUILD steps + `effect_certificate.json`;
+  attack tests `tests/hostile_*.rs`; diagnostics escape control/bidi characters
+  and are capped at `MAX_MESSAGE_CHARS`; R11 is a linear iterative Tarjan pass;
+  R7 uses hash lookups; `NetSlice::range` panics on spans over `MAX_WIDTH`;
+  `NetSlice::width` saturates instead of truncating; an undriven child output
+  no longer counts as driving the parent's net.
+
 ### Notes
 
 - Severities follow the spec table: R9 error, R13 warning.

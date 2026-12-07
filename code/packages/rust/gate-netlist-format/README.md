@@ -137,3 +137,90 @@ and `fpga-place-route-bridge`.
 ```sh
 cargo test -p gate-netlist-format -- --nocapture
 ```
+
+## Weakness matrix
+
+One row per class of the weakness registry v2
+(`code/specs/data/weakness-registry-v2.json`, 29 classes). Status words:
+`excluded (analyzer)` means the capability analyzer plus
+`#![forbid(unsafe_code)]` make the class impossible by construction (see
+`effect_certificate.json`); `attacked: tested` means a test runs the attack and
+pins the observed result (a clean `Err`, a bounded result, or documented
+acceptance); `not applicable` carries its reason; `pending` names what closes it.
+**Nothing here is claimed as proved**: every `attacked: tested` row is evidence
+from tests, not a proof. Bounded-heap and bounded-steps *proofs* are pending the
+Warrant track (W1/W2), and the full `assurance_report.json` is pending a Warrant
+document for this crate. Tests marked `OBSERVED:` in the test sources record
+surprising-but-acceptable behaviour (JSON output not HTML-escaped; BOM rejected;
+last duplicate map key wins; a cycle longer than `MAX_HIER_DEPTH` reports the
+depth limit before recursion; unknown-field junk is skipped iteratively by
+serde_json).
+
+| CWE | Class | Status | Attack test |
+|---|---|---|---|
+| 416 | Use After Free | excluded (analyzer) | `hostile_injection_encoding_misc::cwe476_415_416_no_pointer_misuse_is_reachable_from_the_fuzz_corpus`; `hostile_fuzz::*` |
+| 787 | Out-of-bounds Write | excluded (analyzer) | `hostile_cwe190_704_arithmetic::cwe125_cwe787_out_of_range_indices_never_panic_in_any_entry_point`; `hostile_fuzz::*` |
+| 125 | Out-of-bounds Read | excluded (analyzer) | same as 787; `hostile_cwe190_704_arithmetic::cwe190_bit_indices_around_the_integer_limits` |
+| 415 | Double Free | excluded (analyzer) | `cwe476_415_416_*` (as 416) |
+| 476 | NULL Pointer Dereference | excluded (analyzer) | `cwe476_415_416_*` (as 416); `hostile_fuzz::*` |
+| 190 | Integer Overflow to Buffer Boundary | attacked: tested (+ excluded (analyzer) for the memory-corruption outcome) | `hostile_cwe190_704_arithmetic::cwe190_*` |
+| 78 | OS Command Injection | excluded (analyzer: no process capability) | `hostile_injection_encoding_misc::cwe78_89_22_94_117_116_hostile_names_are_inert_data` |
+| 89 | SQL Injection | not applicable: no database or query code | same probe as 78 (`; DROP TABLE`-style names are inert) |
+| 22 | Path Traversal | excluded (analyzer: no filesystem capability) | `cwe78_89_22_*` (`../../etc/passwd` names inert); `cwe22_a_filename_is_not_a_document` |
+| 79 | Cross-Site Scripting | not applicable: no HTML output; OBSERVED that JSON output does not HTML-escape | `cwe79_116_json_output_encoding` |
+| 94 | Code Injection / Eval | not applicable: nothing is evaluated; parameters are inert JSON | `cwe94_1321_843_parameters_are_inert_json` |
+| 116 | Improper Output Encoding | attacked: tested | `cwe79_116_json_output_encoding`; `cwe116_unicode_escape_edge_cases_in_input` |
+| 117 | Log Injection | attacked: tested (found and fixed: diagnostics now escape control/bidi characters and are length-capped) | `cwe117_diagnostics_never_contain_raw_control_characters`; `cwe117_exact_escaping_of_a_forged_log_line`; `cwe117_overlong_messages_are_truncated` |
+| 400 | Uncontrolled Resource Consumption | attacked: tested; pending: Warrant W1/W2 bounded-heap and steps proof | `hostile_cwe400_770_resources::*`; `hostile_report_caps_and_shadowing::*`; `test_limits::*`; `test_limits_work::*` |
+| 409 | Decompression Bomb | not applicable: nothing is decompressed (amplification via declared sizes is CWE-400/770) | `cwe409_no_decompression_and_a_bomb_shaped_document_is_bounded` |
+| 674 | Uncontrolled Recursion | attacked: tested; pending: Warrant proof of the depth bound | `hostile_cwe674_recursion::*`; `hostile_cwe502_deserialization::cwe502_deep_nesting_*` |
+| 1333 | ReDoS | not applicable: no regular expressions | `cwe1333_regex_shaped_names_cost_nothing_special` |
+| 407 | Inefficient Algorithmic Complexity | attacked: tested; pending: Warrant W1/W2 steps proof | `hostile_cwe407_complexity::*` |
+| 208 | Observable Timing Discrepancy | not applicable: no secrets are handled | (blank: no secret-dependent operation exists to attack) |
+| 330 | Insufficiently Random Values | not applicable: no randomness used | (blank: the library draws no random values; nothing to attack) |
+| 327 | Broken or Risky Crypto | not applicable: no cryptography | (blank: no cryptographic code) |
+| 326 | Inadequate Encryption Strength | not applicable: no cryptography | (blank: no cryptographic code) |
+| 362 | Race Condition | attacked: tested (no shared mutable state; `Send + Sync` plain data, `forbid(unsafe_code)`) | `cwe362_shared_netlist_can_be_analysed_from_many_threads` |
+| 367 | TOCTOU | not applicable: no filesystem; no state cached between calls | `cwe367_no_check_result_is_cached_between_calls` |
+| 502 | Deserialization of Untrusted Data | attacked: tested | `hostile_cwe502_deserialization::*` |
+| 1321 | Prototype Pollution | not applicable: Rust, typed structs | `cwe502_json_is_data_only_no_type_names_or_callbacks`; `cwe94_1321_843_*` |
+| 20 | Improper Input Validation | attacked: tested | `hostile_cwe20_input_validation::*`; `hostile_fuzz::*` |
+| 843 | Type Confusion | attacked: tested | `cwe843_type_confusion_between_json_types`; `hostile_cwe20_input_validation::cwe20_wrong_types_for_every_field_are_rejected` |
+| 704 | Incorrect Type Conversion or Cast | attacked: tested | `hostile_cwe190_704_arithmetic::cwe704_*`; numbers: `numbers_floats_negatives_and_beyond_u64` |
+
+Real defects the attack tests found and this change fixed: unescaped control
+characters in diagnostics (CWE-117), a quadratic R11 recursion check and a
+quadratic R7 net lookup (CWE-407), an unbounded `NetSlice::range` allocation
+(CWE-770), a semantic gap where an undriven child output looked driven in the
+parent (found by the fuzzer).
+
+## Quality gates
+
+| Gate | Status |
+|---|---|
+| `#![forbid(unsafe_code)]` at the crate root | pass |
+| `required_capabilities.json` (`capabilities: []`, pure library, no fs/env/time/randomness) | pass |
+| Capability analyzer `--dir .`, `--check-module`, `--verify-cert effect_certificate.json` (in `BUILD` and `BUILD_windows`) | pass |
+| Line coverage >= 95% | pass: 98.84% (`cargo llvm-cov`-style, see below) |
+| Branch coverage >= 95% | pass: 97.73% (220 branches, 5 missed) |
+| Seeded fuzz / hostile-input tests on `from_json`, `validate`, `flatten` | pass (`tests/hostile_fuzz.rs`; `HNL_FUZZ_ITERS` env var runs longer) |
+| Integration round trip JSON -> validate -> flatten -> validate -> JSON | pass (`tests/test_integration.rs`) |
+| clippy `-D warnings`, rustfmt | pass |
+| Third-party runtime dependencies (VER31 F8: zero) | PENDING: serde and serde_json (the analyzer reports them as unanalyzed dependencies); not addressed here |
+| Bounded heap / bounded steps proofs | PENDING: Warrant W1/W2 |
+| `assurance_report.json` | PENDING: needs a Warrant document for this crate |
+| Miri | not applicable: no `unsafe` |
+
+Tarpaulin cannot measure branch coverage (`--branch` is "NOT IMPLEMENTED"), so
+branch numbers come from rustc's LLVM instrumentation:
+
+```sh
+RUSTC_BOOTSTRAP=1 RUSTFLAGS="-C instrument-coverage -Z coverage-options=branch" \
+  LLVM_PROFILE_FILE='prof/p-%p-%m.profraw' cargo test -p gate-netlist-format
+llvm-profdata merge -sparse prof/*.profraw -o all.profdata
+llvm-cov report --instr-profile=all.profdata --show-branch-summary <test binaries as --object>
+```
+
+(`rustup component add llvm-tools` provides `llvm-profdata`/`llvm-cov`.) The 5
+missed branches are defensive: the multi-net pin guard in `flatten` (builtin
+pins are all 1 bit wide), the cumulative edge budget (50M edges), and similar.
