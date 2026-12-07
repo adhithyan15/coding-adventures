@@ -12,6 +12,102 @@ use crate::cells::BUILTIN_CELL_TYPES;
 pub const SCHEMA_VERSION: &str = "0.1.0";
 
 // ---------------------------------------------------------------------------
+// Strict maps: duplicate keys are an error
+// ---------------------------------------------------------------------------
+//
+// serde's default map deserialisation silently keeps the LAST of two equal
+// keys. Another reader of the same file may keep the FIRST, so a hostile
+// document could show a reviewer one module and give the tools another
+// (CWE-436, an interpretation conflict). Every map this crate reads - module
+// names, pin connections, parameter objects at any depth - therefore rejects a
+// repeated key, naming it (escaped) in the error.
+
+struct StrictMapVisitor<V>(std::marker::PhantomData<V>);
+
+impl<'de, V: Deserialize<'de>> serde::de::Visitor<'de> for StrictMapVisitor<V> {
+    type Value = HashMap<String, V>;
+
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a map with unique keys")
+    }
+
+    fn visit_map<A: serde::de::MapAccess<'de>>(self, mut a: A) -> Result<Self::Value, A::Error> {
+        let mut out = HashMap::new();
+        while let Some((k, v)) = a.next_entry::<String, V>()? {
+            if out.contains_key(&k) {
+                return Err(serde::de::Error::custom(format!(
+                    "duplicate map key \"{}\"",
+                    sanitize_message(&k)
+                )));
+            }
+            out.insert(k, v);
+        }
+        Ok(out)
+    }
+}
+
+fn strict_map<'de, D, V>(d: D) -> Result<HashMap<String, V>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    V: Deserialize<'de>,
+{
+    d.deserialize_map(StrictMapVisitor(std::marker::PhantomData))
+}
+
+/// A JSON value whose objects (at every depth) reject duplicate keys.
+struct StrictValue(serde_json::Value);
+
+impl<'de> Deserialize<'de> for StrictValue {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        use serde_json::Value;
+        struct V;
+        impl<'de> serde::de::Visitor<'de> for V {
+            type Value = Value;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("any JSON value")
+            }
+            fn visit_unit<E>(self) -> Result<Value, E> {
+                Ok(Value::Null)
+            }
+            fn visit_bool<E>(self, b: bool) -> Result<Value, E> {
+                Ok(Value::Bool(b))
+            }
+            fn visit_i64<E>(self, n: i64) -> Result<Value, E> {
+                Ok(Value::from(n))
+            }
+            fn visit_u64<E>(self, n: u64) -> Result<Value, E> {
+                Ok(Value::from(n))
+            }
+            fn visit_f64<E>(self, n: f64) -> Result<Value, E> {
+                Ok(Value::from(n))
+            }
+            fn visit_str<E>(self, s: &str) -> Result<Value, E> {
+                Ok(Value::String(s.to_string()))
+            }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut a: A) -> Result<Value, A::Error> {
+                let mut v = Vec::new();
+                while let Some(StrictValue(x)) = a.next_element()? {
+                    v.push(x);
+                }
+                Ok(Value::Array(v))
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(self, a: A) -> Result<Value, A::Error> {
+                let m = StrictMapVisitor::<StrictValue>(std::marker::PhantomData).visit_map(a)?;
+                Ok(Value::Object(m.into_iter().map(|(k, v)| (k, v.0)).collect()))
+            }
+        }
+        d.deserialize_any(V).map(StrictValue)
+    }
+}
+
+fn strict_params<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<HashMap<String, serde_json::Value>, D::Error> {
+    let m: HashMap<String, StrictValue> = strict_map(d)?;
+    Ok(m.into_iter().map(|(k, v)| (k, v.0)).collect())
+}
+
+// ---------------------------------------------------------------------------
 // Resource limits
 // ---------------------------------------------------------------------------
 //
@@ -168,9 +264,9 @@ pub struct Instance {
     pub name: String,
     #[serde(rename = "type")]
     pub cell_type: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "strict_map")]
     pub connections: HashMap<String, NetSlice>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "strict_params")]
     pub parameters: HashMap<String, serde_json::Value>,
 }
 
@@ -238,6 +334,7 @@ pub struct Netlist {
     pub top: String,
     /// Module bodies keyed by name. During serde the name comes from the
     /// map key, so each `Module`'s `name` field is skipped in JSON.
+    #[serde(deserialize_with = "strict_map")]
     pub modules: HashMap<String, Module>,
 }
 

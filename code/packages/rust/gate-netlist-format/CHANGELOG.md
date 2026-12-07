@@ -39,6 +39,10 @@
   `NetSlice::width` saturates instead of truncating; an undriven child output
   no longer counts as driving the parent's net.
 
+- `from_json` rejects duplicate keys in every map (module names, pin
+  connections, parameter objects at any depth) with an escaped key name, closing
+  a first-wins/last-wins interpretation conflict (CWE-436).
+
 ### Notes
 
 - Severities follow the spec table: R9 error, R13 warning.

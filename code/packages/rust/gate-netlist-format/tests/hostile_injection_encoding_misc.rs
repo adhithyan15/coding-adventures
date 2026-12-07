@@ -325,13 +325,12 @@ fn numbers_floats_negatives_and_beyond_u64() {
 }
 
 #[test]
-fn duplicate_keys_which_value_wins() {
-    // Struct fields: rejected (see the CWE-502 tests). OBSERVED: map keys
-    // (module names, pin names): the LAST occurrence wins, silently.
+fn duplicate_keys_are_rejected_not_resolved() {
+    // Struct fields and map keys alike: a repeated key is an error, so there
+    // is no "which one wins" for another parser to disagree about.
     let text = r#"{"format":"HNL","top":"t","modules":{"t":{"instances":[
         {"name":"g","type":"BUF","connections":{"A":{"net":"x","bits":[0]},"A":{"net":"y","bits":[0]}}}]}}}"#;
-    let nl = Netlist::from_json(text).unwrap();
-    assert_eq!(nl.modules["t"].instances[0].connections["A"].net, "y");
+    assert!(Netlist::from_json(text).is_err());
 }
 
 #[test]

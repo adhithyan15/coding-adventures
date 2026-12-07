@@ -102,19 +102,57 @@ fn cwe502_duplicate_struct_fields_are_rejected() {
 }
 
 #[test]
-fn cwe502_duplicate_map_keys_are_deterministic_last_wins_and_still_validated() {
-    // Maps (`modules`, `connections`) tolerate repeated keys: the last value
-    // wins. That is deterministic and harmless here, because the *surviving*
-    // value is the only one anything ever sees (validate and flatten run on
-    // the parsed result), so nothing can be smuggled past a check.
-    let text = r#"{"format":"HNL","top":"t","modules":{
-        "t":{"ports":[{"name":"a","dir":"input","width":1}],"nets":[],"instances":[
-              {"name":"g","type":"MYSTERY"}]},
-        "t":{"ports":[{"name":"a","dir":"input","width":1}],"nets":[],"instances":[]}}}"#;
+fn cwe502_436_duplicate_map_keys_are_rejected_in_every_map() {
+    // Two readers disagreeing about which duplicate wins would let a hostile
+    // file show a reviewer one module and give the tools another (CWE-436).
+    // Every map is strict: module names, pin connections, and parameter
+    // objects at any depth.
+    let module = r#"{"ports":[],"nets":[],"instances":[]}"#;
+    let docs = [
+        // modules
+        format!(r#"{{"format":"HNL","top":"t","modules":{{"t":{module},"t":{module}}}}}"#),
+        // connections
+        r#"{"format":"HNL","top":"t","modules":{"t":{"instances":[{"name":"g","type":"BUF","connections":{"A":{"net":"x","bits":[0]},"A":{"net":"y","bits":[0]}}}]}}}"#.to_string(),
+        // parameters, top level
+        r#"{"format":"HNL","top":"t","modules":{"t":{"instances":[{"name":"g","type":"BUF","parameters":{"k":1,"k":2}}]}}}"#.to_string(),
+        // parameters, nested object and object inside an array
+        r#"{"format":"HNL","top":"t","modules":{"t":{"instances":[{"name":"g","type":"BUF","parameters":{"k":{"a":1,"a":2}}}]}}}"#.to_string(),
+        r#"{"format":"HNL","top":"t","modules":{"t":{"instances":[{"name":"g","type":"BUF","parameters":{"k":[{"a":1,"a":2}]}}]}}}"#.to_string(),
+    ];
+    for d in &docs {
+        let e = Netlist::from_json(d).unwrap_err();
+        assert!(matches!(e, NetlistError::Json(_)), "{d}: {e}");
+        assert!(e.to_string().contains("duplicate map key"), "{e}");
+    }
+}
+
+#[test]
+fn cwe502_436_duplicate_key_error_names_the_key_escaped() {
+    let d = r#"{"format":"HNL","top":"t","modules":{"a\nb\u001b[31m":{},"a\nb\u001b[31m":{}}}"#;
+    let e = Netlist::from_json(d).unwrap_err().to_string();
+    assert!(e.contains("duplicate map key"), "{e}");
+    // OBSERVED: the key is shown escaped, never raw
+    assert!(!e.contains('\n') && !e.contains('\u{1b}'), "{e:?}");
+    assert!(e.contains("a\\u{a}b"), "{e}");
+}
+
+#[test]
+fn cwe502_436_distinct_keys_still_round_trip() {
+    let text = r#"{"format":"HNL","version":"0.1.0","level":"generic","top":"t","modules":{
+        "t":{"ports":[{"name":"a","dir":"input","width":1},{"name":"y","dir":"output","width":1}],
+             "nets":[],"instances":[{"name":"g","type":"BUF",
+               "connections":{"A":{"net":"a","bits":[0]},"Y":{"net":"y","bits":[0]}},
+               "parameters":{"k":{"a":1,"b":[{"c":null,"d":2.5,"e":"s","f":true,"g":-3}]},"j":18446744073709551615}}]},
+        "u":{"ports":[],"nets":[],"instances":[]}}}"#;
     let nl = Netlist::from_json(text).unwrap();
-    assert_eq!(nl.modules.len(), 1);
-    assert!(nl.modules["t"].instances.is_empty());
+    assert_eq!(nl.modules.len(), 2);
     assert!(nl.validate().ok());
+    let back = Netlist::from_json(&nl.to_json().unwrap()).unwrap();
+    assert_eq!(back, nl);
+    assert_eq!(
+        nl.modules["t"].instances[0].parameters["j"],
+        serde_json::json!(18446744073709551615u64)
+    );
 }
 
 #[test]

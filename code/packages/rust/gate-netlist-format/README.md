@@ -152,7 +152,7 @@ from tests, not a proof. Bounded-heap and bounded-steps *proofs* are pending the
 Warrant track (W1/W2), and the full `assurance_report.json` is pending a Warrant
 document for this crate. Tests marked `OBSERVED:` in the test sources record
 surprising-but-acceptable behaviour (JSON output not HTML-escaped; BOM rejected;
-last duplicate map key wins; a cycle longer than `MAX_HIER_DEPTH` reports the
+a cycle longer than `MAX_HIER_DEPTH` reports the
 depth limit before recursion; unknown-field junk is skipped iteratively by
 serde_json).
 
@@ -182,13 +182,15 @@ serde_json).
 | 326 | Inadequate Encryption Strength | not applicable: no cryptography | (blank: no cryptographic code) |
 | 362 | Race Condition | attacked: tested (no shared mutable state; `Send + Sync` plain data, `forbid(unsafe_code)`) | `cwe362_shared_netlist_can_be_analysed_from_many_threads` |
 | 367 | TOCTOU | not applicable: no filesystem; no state cached between calls | `cwe367_no_check_result_is_cached_between_calls` |
-| 502 | Deserialization of Untrusted Data | attacked: tested | `hostile_cwe502_deserialization::*` |
+| 502 | Deserialization of Untrusted Data | attacked: tested (duplicate keys rejected in every map, so no first-wins/last-wins interpretation conflict, CWE-436) | `hostile_cwe502_deserialization::*` (incl. `cwe502_436_duplicate_map_keys_are_rejected_in_every_map`) |
 | 1321 | Prototype Pollution | not applicable: Rust, typed structs | `cwe502_json_is_data_only_no_type_names_or_callbacks`; `cwe94_1321_843_*` |
-| 20 | Improper Input Validation | attacked: tested | `hostile_cwe20_input_validation::*`; `hostile_fuzz::*` |
+| 20 | Improper Input Validation | attacked: tested (incl. CWE-436 duplicate-key interpretation conflict) | `hostile_cwe20_input_validation::*`; `hostile_fuzz::*` |
 | 843 | Type Confusion | attacked: tested | `cwe843_type_confusion_between_json_types`; `hostile_cwe20_input_validation::cwe20_wrong_types_for_every_field_are_rejected` |
 | 704 | Incorrect Type Conversion or Cast | attacked: tested | `hostile_cwe190_704_arithmetic::cwe704_*`; numbers: `numbers_floats_negatives_and_beyond_u64` |
 
-Real defects the attack tests found and this change fixed: unescaped control
+Real defects the attack tests found and this change fixed: duplicate map keys
+(modules, connections, parameters) were silently resolved last-wins and are now
+rejected; unescaped control
 characters in diagnostics (CWE-117), a quadratic R11 recursion check and a
 quadratic R7 net lookup (CWE-407), an unbounded `NetSlice::range` allocation
 (CWE-770), a semantic gap where an undriven child output looked driven in the
