@@ -4,7 +4,6 @@ package storageleveldbreadwrite
 
 import (
 	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -14,8 +13,9 @@ import (
 )
 
 func TestOpenLockedRootUnsupportedHasNoDatabaseEffects(t *testing.T) {
+	const current = "MISSING\n"
 	path := t.TempDir()
-	if err := os.WriteFile(filepath.Join(path, "CURRENT"), []byte("MISSING\n"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(path, "CURRENT"), []byte(current), 0600); err != nil {
 		t.Fatal(err)
 	}
 	root, err := os.OpenRoot(path)
@@ -30,7 +30,7 @@ func TestOpenLockedRootUnsupportedHasNoDatabaseEffects(t *testing.T) {
 	if !errors.Is(err, storageleveldbdirectorylock.ErrUnsupported) {
 		t.Fatalf("error=%v, want ErrUnsupported", err)
 	}
-	if _, err := root.Open("LOCK"); !errors.Is(err, os.ErrNotExist) {
+	if _, err := root.Stat("LOCK"); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("unsupported OpenLockedRoot created LOCK: %v", err)
 	}
 	db, createReceipt, err := CreateLockedRoot(root, testLimits())
@@ -40,8 +40,12 @@ func TestOpenLockedRootUnsupportedHasNoDatabaseEffects(t *testing.T) {
 	if !errors.Is(err, storageleveldbdirectorylock.ErrUnsupported) {
 		t.Fatalf("CreateLockedRoot error=%v, want directory-lock ErrUnsupported", err)
 	}
-	for _, name := range []string{"LOCK", "CURRENT", "MANIFEST-000001", "000002.log", "000001.dbtmp"} {
-		if _, err := root.Open(name); !errors.Is(err, fs.ErrNotExist) {
+	gotCurrent, err := root.ReadFile("CURRENT")
+	if err != nil || string(gotCurrent) != current {
+		t.Fatalf("unsupported locked operations changed CURRENT: contents=%q, err=%v", gotCurrent, err)
+	}
+	for _, name := range []string{"LOCK", "MANIFEST-000001", "000002.log", "000001.dbtmp"} {
+		if _, err := root.Stat(name); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("unsupported CreateLockedRoot affected %s: %v", name, err)
 		}
 	}

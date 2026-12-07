@@ -9,3 +9,4 @@
   CURRENT publication.
 - Refuse locked creation in directories containing unrelated files, including
   orphan WALs, before any bootstrap files are created.
+- Verify unsupported locked operations preserve a pre-existing CURRENT file.
