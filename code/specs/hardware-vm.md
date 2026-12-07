@@ -221,16 +221,36 @@ The Rust crate implements the same HNL front end as `HnlSimulator` above, with
 these differences from the Python reference (deliberate, to keep it sound):
 
 - **Kernel:** levelized, not event-driven. The input is flattened
-  (`Netlist::flatten()`) and must pass `validate()` (R8/R9/R10); combinational
-  cells are topologically sorted once and re-evaluated in that order after every
-  input change. Async `R`/`S` are re-applied (re-settling) until a fixed point;
-  a bound of `4 * flops + 16` rounds turns oscillation into `HnlError::Unstable`
-  (Python: `RuntimeError` after 1000 deltas). The rounds are also capped by a
-  work budget, `MAX_SETTLE_WORK` (50M cell evaluations per settle): a design too
-  big to afford `4 * flops + 16` rounds fails with `HnlError::LimitExceeded`
-  instead of spending quadratic time on a hostile async chain. Error text is
-  escaped (control and bidi characters become `\u{..}`) and capped at
-  `MAX_ERROR_CHARS` characters.
+  (`Netlist::flatten()`) and must pass `validate()` with **no errors and no
+  warnings** (R8/R9/R10, and R13 undriven outputs: a simulator must not
+  silently read 0); combinational cells are topologically sorted once and
+  re-evaluated in that order after every input change.
+- **State-independent asynchronous controls (HNLF s1.4, VER18 s3.5):** every
+  `R` and `S` pin must be a function of constants and non-clock primary inputs
+  only (its combinational fan-in cone reaches no flop `Q` and no clock);
+  `new` computes this per signal in levelized order and rejects any other
+  design with `HnlError::Unsupported`. Consequence: the effective state
+  `q_eff = R ? 0 : S ? 1 : Q` is a pure function of the inputs and the stored
+  state, so `settle` is one pass (evaluate, mask every async flop, evaluate
+  again) with no iteration, no oscillation and no order dependence. The same
+  masking applies when a clock edge writes `Q` (`nq = R ? 0 : S ? 1 :
+  sampled D`, `R`/`S` taken before the edge) and in `load_state`, so a flop
+  held in reset never exposes `D` or a loaded value, even transiently.
+  *Deviation from the Python reference:* Python accepts R/S that depend on
+  flop state and iterates up to 1000 deltas (`RuntimeError`); that is exactly
+  the order-dependent, glitch-latching behaviour this rule removes.
+  (The first Rust draft iterated too, with a work budget `MAX_SETTLE_WORK` and
+  `HnlError::Unstable`; both are gone, and `HnlError::LimitExceeded` is kept
+  only as a reserved variant.)
+- **Names:** duplicate flip-flop instance names and a net named like a port are
+  rejected (`HnlError::Unsupported`), so `load_state_named` and `set_input` are
+  unambiguous.
+- **Fail closed:** if a panic unwinds out of an update (possible only with a
+  custom `Lane`), the simulator is poisoned (`HnlError::Poisoned`) until
+  `reset()` or a successful `load_state()`.
+- **Error text:** every character outside printable ASCII is escaped as
+  `\u{..}`, and the *escaped* message is capped at `MAX_ERROR_CHARS`
+  characters.
 - **Hierarchy:** supported via flatten (Python accepts only flat netlists).
 - **Clocking:** every flop's `CLK` must be wired directly to a top-level input
   port; derived or gated clocks are rejected (`HnlError::DerivedClock`).

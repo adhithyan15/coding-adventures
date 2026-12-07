@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/hardware-vm",
-  "source_digest": "9d46d89773b72c859cae021b77025ec34e470f04d435b81dae5b47006bf79a7f",
+  "source_digest": "215ee1e3a0bfbec3f38e94b74998912a76da4a7365278543d15c0db0e266485b",
   "manifest_digest": "188c90bde0ca9cb02af30f2ddd9d00a1d983e83a1d131274c24632b463ab2788",
   "declared_effects": [],
   "entry_points": [

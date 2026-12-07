@@ -975,8 +975,9 @@ fn full_width_64_bit_port() {
 }
 
 #[test]
-fn oscillating_async_feedback_is_reported() {
-    // R = Q, S = NOT Q  =>  Q flips forever.
+fn state_dependent_async_feedback_is_rejected_at_construction() {
+    // R = Q, S = NOT Q: the old oscillator.  Controls must not depend on
+    // flop state (HNLF s1.4), so the design is refused up front.
     let top = module(
         "osc",
         vec![input("clk", 1), input("d", 1), output("q", 1)],
@@ -997,14 +998,16 @@ fn oscillating_async_feedback_is_reported() {
         ],
     );
     let e = HnlSimulator::new(&netlist(top)).unwrap_err();
-    assert!(matches!(e, HnlError::Unstable), "{e}");
-    assert!(e.to_string().contains("settle"));
+    assert!(matches!(e, HnlError::Unsupported(_)), "{e}");
+    assert!(e.to_string().contains("depends on flop state"));
 }
 
 #[test]
 fn error_display_strings() {
     let samples = [
         HnlError::CombinationalLoop,
+        HnlError::Poisoned,
+        HnlError::LimitExceeded("x".into()),
         HnlError::NotAnInput("x".into()),
         HnlError::UnknownPort("x".into()),
         HnlError::WidthTooLarge {
@@ -1027,7 +1030,7 @@ fn error_display_strings() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore]
+#[ignore = "release-mode benchmark; BUILD runs it with --release -- --ignored"]
 fn benchmark_1000_cells_10000_cycles() {
     // 250 stages x (DFF + XOR2 + AND2 + NOT) = 1,000 cells.
     let n = 250u32;
@@ -1087,4 +1090,18 @@ fn benchmark_1000_cells_10000_cycles() {
         dt,
         640_000.0 / dt.as_secs_f64()
     );
+    // Behavioural checks (so the run is a test, not just a stopwatch): the
+    // cost is exactly three updates per tick, each costing one pass over the
+    // 750 logic cells plus one visit to each of the 250 flops...
+    let w0 = sim.work();
+    sim.tick("clk").unwrap();
+    assert_eq!(sim.work() - w0, 3 * (750 + 250));
+    wide.tick("clk").unwrap();
+    // ...and every lane of the 64-lane run equals the scalar run (same
+    // stimulus: only a clock).
+    let scalar = sim.state();
+    for (lane_words, &bit) in wide.state().iter().zip(&scalar) {
+        assert!(*lane_words == 0 || *lane_words == !0, "lanes diverged");
+        assert_eq!(*lane_words == !0, bit);
+    }
 }
