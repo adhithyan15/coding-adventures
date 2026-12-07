@@ -202,7 +202,11 @@ pub fn random_valid(rng: &mut Rng) -> FlatNetlist {
     for id in q0..t {
         if rng.chance(1, 2) {
             // Names may collide with port names (separate namespaces).
-            let name = format!("{}{}", ["in0", "out0", "s", "_x"][rng.below(4) as usize], rng.below(2));
+            let name = format!(
+                "{}{}",
+                ["in0", "out0", "s", "_x"][rng.below(4) as usize],
+                rng.below(2)
+            );
             let bit = rng.below(3) as u32;
             if used.insert((name.clone(), bit)) {
                 symbols.push(Symbol { id, name, bit });

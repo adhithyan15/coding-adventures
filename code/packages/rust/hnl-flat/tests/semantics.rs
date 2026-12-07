@@ -13,7 +13,8 @@ fn bits(v: u32, n: usize) -> Vec<bool> {
 // ------------------------------------------------------------ q_eff ----
 
 /// Inputs clk(2) r(3) s(4) d(5); one DFF_RS (Q id 6); output q = 6.
-const RS: &[u8] = b"hnlf 1 rs 4 4 1 1 1 0 0\ni clk 1\ni r 1\ni s 1\ni d 1\no q 1 6\nf DFF_RS 5 2 3 4\nend\n";
+const RS: &[u8] =
+    b"hnlf 1 rs 4 4 1 1 1 0 0\ni clk 1\ni r 1\ni s 1\ni d 1\no q 1 6\nf DFF_RS 5 2 3 4\nend\n";
 
 #[test]
 fn q_eff_table_row_by_row() {
@@ -152,7 +153,10 @@ fn power_up_is_the_models_own_convention_zero() {
 fn machine_refuses_an_invalid_value() {
     let mut bad = ok(COUNTER);
     bad.cells[0].ins = vec![9, 4]; // forward read
-    assert_eq!(Machine::new(&bad).err().unwrap().kind, ErrorKind::ForwardRead);
+    assert_eq!(
+        Machine::new(&bad).err().unwrap().kind,
+        ErrorKind::ForwardRead
+    );
 }
 
 // ------------------------------------------------------------- cells ---
@@ -198,7 +202,12 @@ fn every_cell_kind_matches_its_truth_table_exhaustively() {
         let m = Machine::new(&net).unwrap();
         for v in 0..(1u32 << a) {
             let ins = bits(v, a);
-            assert_eq!(m.outputs(&ins), [reference(kind, &ins)], "{} {ins:?}", kind.name());
+            assert_eq!(
+                m.outputs(&ins),
+                [reference(kind, &ins)],
+                "{} {ins:?}",
+                kind.name()
+            );
             assert_eq!(kind.eval(&ins), reference(kind, &ins));
         }
     }
@@ -225,11 +234,17 @@ fn constants_and_unclocked_designs_evaluate() {
 fn cell_kind_and_flop_kind_tables_round_trip() {
     for k in CellKind::ALL {
         assert_eq!(CellKind::from_name(k.name().as_bytes()), Some(k));
-        assert_eq!(CellKind::from_name(k.name().to_lowercase().as_bytes()), None);
+        assert_eq!(
+            CellKind::from_name(k.name().to_lowercase().as_bytes()),
+            None
+        );
     }
     for k in FlopKind::ALL {
         assert_eq!(FlopKind::from_name(k.name().as_bytes()), Some(k));
-        assert_eq!(k.arity(), 2 + usize::from(k.has_r()) + usize::from(k.has_s()));
+        assert_eq!(
+            k.arity(),
+            2 + usize::from(k.has_r()) + usize::from(k.has_s())
+        );
     }
     assert_eq!(FlopKind::from_name(b"DFF_SR"), None);
 }
@@ -246,7 +261,7 @@ fn the_section_2_2_counter_steps_like_an_integer_counter() {
         let rst = rng.chance(1, 8);
         let en = rng.chance(2, 3);
         let u = [false, rst, en]; // clk, rst, en
-        // Outputs under q_eff: reset forces 0 immediately.
+                                  // Outputs under q_eff: reset forces 0 immediately.
         let observed = if rst { 0 } else { model };
         let out = m.step(&u);
         assert_eq!(out, bits(observed, 2), "cycle {cycle} outputs");
@@ -264,7 +279,10 @@ fn the_counter_counts_and_wraps() {
         seen.push(m.step(&[false, false, true]));
     }
     // outputs are the pre-edge state: 0 1 2 3 0 1
-    let as_int: Vec<u32> = seen.iter().map(|o| u32::from(o[0]) | u32::from(o[1]) << 1).collect();
+    let as_int: Vec<u32> = seen
+        .iter()
+        .map(|o| u32::from(o[0]) | u32::from(o[1]) << 1)
+        .collect();
     assert_eq!(as_int, [0, 1, 2, 3, 0, 1]);
     // enable low holds the value
     let before = m.state().to_vec();

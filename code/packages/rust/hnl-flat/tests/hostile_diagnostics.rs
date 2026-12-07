@@ -18,8 +18,14 @@ fn assert_bounded(e: &HnlfError) {
     // 32 input bytes escape to at most 4 characters each.
     assert!(e.token.len() <= 4 * MAX_ECHO, "{}", e.token.len());
     let shown = e.to_string();
-    assert!(printable(&shown), "Display is not printable ASCII: {shown:?}");
-    assert!(shown.len() < 4 * MAX_ECHO + 80, "Display grew with the input");
+    assert!(
+        printable(&shown),
+        "Display is not printable ASCII: {shown:?}"
+    );
+    assert!(
+        shown.len() < 4 * MAX_ECHO + 80,
+        "Display grew with the input"
+    );
     assert!(!format!("{e:?}").contains('\n') || format!("{e:?}").len() < 400);
 }
 
@@ -110,7 +116,10 @@ fn byte_offsets_point_at_the_token() {
     assert_eq!(&b[e.offset..e.offset + 2], b"01");
     let b = counter_with("c XOR2 5 4", "c XOR2 5 99");
     let e = rd(&b).unwrap_err();
-    assert_eq!((e.kind, &b[e.offset..e.offset + 2]), (ForwardRead, &b"99"[..]));
+    assert_eq!(
+        (e.kind, &b[e.offset..e.offset + 2]),
+        (ForwardRead, &b"99"[..])
+    );
 }
 
 // ---- first error, in the order of the checks --------------------------
@@ -120,7 +129,9 @@ fn the_first_error_in_file_order_is_reported() {
     // Two errors: line 2 (leading zero) and line 8 (forward read). Line 2
     // comes first.
     let b = counter_with("i clk 1", "i clk 01");
-    let b = String::from_utf8(b).unwrap().replace("c XOR2 5 4", "c XOR2 5 9");
+    let b = String::from_utf8(b)
+        .unwrap()
+        .replace("c XOR2 5 4", "c XOR2 5 9");
     assert_eq!(rd(b.as_bytes()).unwrap_err().line, 2);
     // Swap which one is earlier.
     let b = counter_with("c XOR2 5 4", "c XOR2 5 9");
@@ -148,7 +159,9 @@ fn clock_check_comes_after_the_f_lines_and_before_the_c_lines() {
     // Output reads the clock (deferred, after `f`), and a later cell has a
     // forward read. The clock error is reported first.
     let b = counter_with("o q 2 5 6", "o q 2 5 2");
-    let b = String::from_utf8(b).unwrap().replace("c XOR2 5 4", "c XOR2 5 9");
+    let b = String::from_utf8(b)
+        .unwrap()
+        .replace("c XOR2 5 4", "c XOR2 5 9");
     assert_eq!(rd(b.as_bytes()).unwrap_err().kind, ClockUsedAsData);
     // A bad reset (deferred, after `c`) and a later bad symbol: reset first.
     let b = counter_with("f DFF_R 7 2 3", "f DFF_R 7 2 5");
@@ -193,7 +206,10 @@ fn smallest_later_line_among_duplicate_port_names() {
     // x at lines 2 and 5; y at lines 3 and 4. Later occurrences are line 4
     // (y) and line 5 (x): the smallest is line 4, though x sorts first.
     let e = rd(&ports(&["x", "y", "y", "x"])).unwrap_err();
-    assert_eq!((e.kind, e.line, e.token.as_str()), (DuplicatePortName, 4, "y"));
+    assert_eq!(
+        (e.kind, e.line, e.token.as_str()),
+        (DuplicatePortName, 4, "y")
+    );
     // Three copies: later occurrences are lines 3 and 4.
     let e = rd(&ports(&["a", "a", "a"])).unwrap_err();
     assert_eq!((e.kind, e.line), (DuplicatePortName, 3));
@@ -208,14 +224,20 @@ fn smallest_later_line_among_duplicate_port_names() {
     let bytes = ports(&refs);
     assert_eq!(bytes[e.offset], b'i');
     assert!(bytes[..e.offset].ends_with(b"\n"));
-    assert_eq!(bytes[..e.offset].iter().filter(|&&b| b == b'\n').count(), e.line - 1);
+    assert_eq!(
+        bytes[..e.offset].iter().filter(|&&b| b == b'\n').count(),
+        e.line - 1
+    );
 }
 
 #[test]
 fn inputs_and_outputs_share_the_duplicate_namespace_in_line_order() {
     let b = b"hnlf 1 t 1 1 2 2 0 0 0\ni a 1\no b 1 0\no a 1 1\nend\n";
     let e = rd(b).unwrap_err();
-    assert_eq!((e.kind, e.line, e.token.as_str()), (DuplicatePortName, 4, "a"));
+    assert_eq!(
+        (e.kind, e.line, e.token.as_str()),
+        (DuplicatePortName, 4, "a")
+    );
     // output named like an earlier output
     let b = b"hnlf 1 t 0 0 2 2 0 0 0\no b 1 0\no b 1 1\nend\n";
     assert_eq!(rd(b).unwrap_err().line, 3);
@@ -241,7 +263,10 @@ fn smallest_later_line_among_duplicate_symbols() {
     let syms = [("x", 0), ("y", 1), ("y", 1), ("x", 0)];
     let e = rd(&symbols(&syms)).unwrap_err();
     // n lines start at line 3 + 4 = 7; the second y is the 3rd n line.
-    assert_eq!((e.kind, e.line, e.token.as_str()), (DuplicateSymbol, 9, "y"));
+    assert_eq!(
+        (e.kind, e.line, e.token.as_str()),
+        (DuplicateSymbol, 9, "y")
+    );
     // Same name, different bit is not a duplicate.
     ok(&symbols(&[("x", 0), ("x", 1), ("x", 2)]));
     // Same bit, different name is not a duplicate.
@@ -261,7 +286,10 @@ fn duplicate_detection_is_independent_of_sort_stability_and_position() {
             names.push(copy.clone());
             let refs: Vec<&str> = names.iter().map(String::as_str).collect();
             let e = read(&ports(&refs), &Limits::default()).unwrap_err();
-            assert_eq!((e.kind, e.line, e.token.as_str()), (DuplicatePortName, 2 + n, copy.as_str()));
+            assert_eq!(
+                (e.kind, e.line, e.token.as_str()),
+                (DuplicatePortName, 2 + n, copy.as_str())
+            );
         }
     }
 }

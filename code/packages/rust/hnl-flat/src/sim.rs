@@ -79,8 +79,8 @@ impl<'a> Machine<'a> {
         let clock = net.clock_id().map(|c| c as usize);
         let mut val = vec![false; net.id_count() as usize];
         val[1] = true;
-        for i in 2..q0 {
-            val[i] = Some(i) != clock && u.get(i - 2).copied().unwrap_or(false);
+        for (i, slot) in val.iter_mut().enumerate().take(q0).skip(2) {
+            *slot = Some(i) != clock && u.get(i - 2).copied().unwrap_or(false);
         }
         // Pass 1: flops provisionally 0; only R and S (state-independent)
         // are read from this pass.

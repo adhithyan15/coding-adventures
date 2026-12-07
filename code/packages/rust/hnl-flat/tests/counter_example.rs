@@ -9,10 +9,19 @@ fn counter_reads_to_the_expected_value() {
     let n = ok(COUNTER);
     assert_eq!(n.top, "counter2");
     assert_eq!(
-        n.inputs.iter().map(|p| (p.name.as_str(), p.width)).collect::<Vec<_>>(),
+        n.inputs
+            .iter()
+            .map(|p| (p.name.as_str(), p.width))
+            .collect::<Vec<_>>(),
         [("clk", 1), ("rst", 1), ("en", 1)]
     );
-    assert_eq!(n.outputs, [OutputPort { name: "q".into(), bits: vec![5, 6] }]);
+    assert_eq!(
+        n.outputs,
+        [OutputPort {
+            name: "q".into(),
+            bits: vec![5, 6]
+        }]
+    );
     assert_eq!(n.input_bits(), 3);
     assert_eq!(n.first_flop_id(), 5); // Q0
     assert_eq!(n.first_cell_id(), 7); // C0
@@ -21,23 +30,52 @@ fn counter_reads_to_the_expected_value() {
     assert_eq!(
         n.flops,
         [
-            Flop { kind: FlopKind::DffR, d: 7, clk: 2, r: Some(3), s: None },
-            Flop { kind: FlopKind::DffR, d: 9, clk: 2, r: Some(3), s: None },
+            Flop {
+                kind: FlopKind::DffR,
+                d: 7,
+                clk: 2,
+                r: Some(3),
+                s: None
+            },
+            Flop {
+                kind: FlopKind::DffR,
+                d: 9,
+                clk: 2,
+                r: Some(3),
+                s: None
+            },
         ]
     );
     assert_eq!(
         n.cells,
         [
-            Cell { kind: CellKind::Xor2, ins: vec![5, 4] },
-            Cell { kind: CellKind::And2, ins: vec![5, 4] },
-            Cell { kind: CellKind::Xor2, ins: vec![6, 8] },
+            Cell {
+                kind: CellKind::Xor2,
+                ins: vec![5, 4]
+            },
+            Cell {
+                kind: CellKind::And2,
+                ins: vec![5, 4]
+            },
+            Cell {
+                kind: CellKind::Xor2,
+                ins: vec![6, 8]
+            },
         ]
     );
     assert_eq!(
         n.symbols,
         [
-            Symbol { id: 5, name: "q".into(), bit: 0 },
-            Symbol { id: 6, name: "q".into(), bit: 1 },
+            Symbol {
+                id: 5,
+                name: "q".into(),
+                bit: 0
+            },
+            Symbol {
+                id: 6,
+                name: "q".into(),
+                bit: 1
+            },
         ]
     );
 }

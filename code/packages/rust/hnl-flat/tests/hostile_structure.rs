@@ -46,7 +46,11 @@ fn wrong_counts() {
 
 #[test]
 fn out_of_order_and_repeated_symbol_ids() {
-    expect(&counter_with("n 5 q 0\nn 6 q 1", "n 6 q 1\nn 5 q 0"), SymbolOrder, 12);
+    expect(
+        &counter_with("n 5 q 0\nn 6 q 1", "n 6 q 1\nn 5 q 0"),
+        SymbolOrder,
+        12,
+    );
     // Same id twice: not *strictly* increasing.
     expect(&counter_with("n 6 q 1", "n 5 q 1"), SymbolOrder, 12);
 }
@@ -103,7 +107,11 @@ fn width_sums_must_equal_ib_and_ob() {
     // Narrower: caught after the last `i` line.
     expect(&counter_header("3 4 1 2 2 3 2"), WidthSumMismatch, 4);
     // Output port wider than OB.
-    expect(&counter_with("o q 2 5 6", "o q 3 5 6 6"), WidthSumMismatch, 5);
+    expect(
+        &counter_with("o q 2 5 6", "o q 3 5 6 6"),
+        WidthSumMismatch,
+        5,
+    );
     // Width says 2 but only one id follows.
     expect(&counter_with("o q 2 5 6", "o q 2 5"), MissingToken, 5);
     // Width says 2 but three ids follow.
@@ -125,14 +133,26 @@ fn forward_reading_and_self_reading_cells() {
 #[test]
 fn out_of_range_ids() {
     expect(&counter_with("o q 2 5 6", "o q 2 5 10"), IdOutOfRange, 5);
-    expect(&counter_with("f DFF_R 7 2 3", "f DFF_R 10 2 3"), IdOutOfRange, 6);
-    expect(&counter_with("f DFF_R 7 2 3", "f DFF_R 7 2 10"), IdOutOfRange, 6);
+    expect(
+        &counter_with("f DFF_R 7 2 3", "f DFF_R 10 2 3"),
+        IdOutOfRange,
+        6,
+    );
+    expect(
+        &counter_with("f DFF_R 7 2 3", "f DFF_R 7 2 10"),
+        IdOutOfRange,
+        6,
+    );
 }
 
 #[test]
 fn two_clock_ids() {
     // Second flop clocked by `en`.
-    let e = expect(&counter_with("f DFF_R 9 2 3", "f DFF_R 9 4 3"), ClockMismatch, 7);
+    let e = expect(
+        &counter_with("f DFF_R 9 2 3", "f DFF_R 9 4 3"),
+        ClockMismatch,
+        7,
+    );
     assert_eq!(e.token, "4");
 }
 
@@ -149,8 +169,16 @@ fn clock_must_be_a_primary_input() {
 
 #[test]
 fn clock_read_by_a_cell() {
-    expect(&counter_with("c XOR2 5 4", "c XOR2 5 2"), ClockUsedAsData, 8);
-    expect(&counter_with("c AND2 5 4", "c AND2 2 4"), ClockUsedAsData, 9);
+    expect(
+        &counter_with("c XOR2 5 4", "c XOR2 5 2"),
+        ClockUsedAsData,
+        8,
+    );
+    expect(
+        &counter_with("c AND2 5 4", "c AND2 2 4"),
+        ClockUsedAsData,
+        9,
+    );
 }
 
 #[test]
@@ -158,44 +186,104 @@ fn clock_in_an_output() {
     let b = counter_with("o q 2 5 6", "o q 2 5 2");
     let e = expect(&b, ClockUsedAsData, 5);
     // The offset is recovered for the deferred check.
-    let line5_start: usize = b.split_inclusive(|&c| c == b'\n').take(4).map(|l| l.len()).sum();
+    let line5_start: usize = b
+        .split_inclusive(|&c| c == b'\n')
+        .take(4)
+        .map(|l| l.len())
+        .sum();
     assert_eq!(e.offset, line5_start);
     assert_eq!(e.token, "2");
 }
 
 #[test]
 fn clock_on_d_r_or_s() {
-    expect(&counter_with("f DFF_R 7 2 3", "f DFF_R 2 2 3"), ClockUsedAsData, 6);
-    expect(&counter_with("f DFF_R 9 2 3", "f DFF_R 9 2 2"), ClockUsedAsData, 7);
-    expect(&counter_with("f DFF_R 9 2 3", "f DFF_S 9 2 2"), ClockUsedAsData, 7);
-    expect(&counter_with("f DFF_R 9 2 3", "f DFF_RS 9 2 3 2"), ClockUsedAsData, 7);
+    expect(
+        &counter_with("f DFF_R 7 2 3", "f DFF_R 2 2 3"),
+        ClockUsedAsData,
+        6,
+    );
+    expect(
+        &counter_with("f DFF_R 9 2 3", "f DFF_R 9 2 2"),
+        ClockUsedAsData,
+        7,
+    );
+    expect(
+        &counter_with("f DFF_R 9 2 3", "f DFF_S 9 2 2"),
+        ClockUsedAsData,
+        7,
+    );
+    expect(
+        &counter_with("f DFF_R 9 2 3", "f DFF_RS 9 2 3 2"),
+        ClockUsedAsData,
+        7,
+    );
 }
 
 #[test]
 fn reset_reading_a_flop_or_a_cell_that_reads_a_flop() {
     // R = flop output 5.
-    expect(&counter_with("f DFF_R 7 2 3", "f DFF_R 7 2 5"), ResetNotStateIndependent, 6);
+    expect(
+        &counter_with("f DFF_R 7 2 3", "f DFF_R 7 2 5"),
+        ResetNotStateIndependent,
+        6,
+    );
     // R = cell 8 = AND2(5, 4), which reads flop 5.
-    expect(&counter_with("f DFF_R 7 2 3", "f DFF_R 7 2 8"), ResetNotStateIndependent, 6);
+    expect(
+        &counter_with("f DFF_R 7 2 3", "f DFF_R 7 2 8"),
+        ResetNotStateIndependent,
+        6,
+    );
     // Same for S and for the S of a DFF_RS.
-    expect(&counter_with("f DFF_R 7 2 3", "f DFF_S 7 2 6"), ResetNotStateIndependent, 6);
-    expect(&counter_with("f DFF_R 7 2 3", "f DFF_RS 7 2 3 7"), ResetNotStateIndependent, 6);
+    expect(
+        &counter_with("f DFF_R 7 2 3", "f DFF_S 7 2 6"),
+        ResetNotStateIndependent,
+        6,
+    );
+    expect(
+        &counter_with("f DFF_R 7 2 3", "f DFF_RS 7 2 3 7"),
+        ResetNotStateIndependent,
+        6,
+    );
     // Two cells deep: 9 reads 8 reads 5.
-    expect(&counter_with("f DFF_R 9 2 3", "f DFF_R 9 2 9"), ResetNotStateIndependent, 7);
+    expect(
+        &counter_with("f DFF_R 9 2 3", "f DFF_R 9 2 9"),
+        ResetNotStateIndependent,
+        7,
+    );
 }
 
 #[test]
 fn flop_arity_is_fixed_by_the_kind() {
-    expect(&counter_with("f DFF_R 7 2 3", "f DFF 7 2 3"), TrailingToken, 6);
-    expect(&counter_with("f DFF_R 7 2 3", "f DFF_RS 7 2 3"), MissingToken, 6);
-    expect(&counter_with("f DFF_R 7 2 3", "f DFF_R 7 2"), MissingToken, 6);
-    expect(&counter_with("f DFF_R 7 2 3", "f DFF_S 7 2 3 3"), TrailingToken, 6);
+    expect(
+        &counter_with("f DFF_R 7 2 3", "f DFF 7 2 3"),
+        TrailingToken,
+        6,
+    );
+    expect(
+        &counter_with("f DFF_R 7 2 3", "f DFF_RS 7 2 3"),
+        MissingToken,
+        6,
+    );
+    expect(
+        &counter_with("f DFF_R 7 2 3", "f DFF_R 7 2"),
+        MissingToken,
+        6,
+    );
+    expect(
+        &counter_with("f DFF_R 7 2 3", "f DFF_S 7 2 3 3"),
+        TrailingToken,
+        6,
+    );
 }
 
 #[test]
 fn cell_arity_is_fixed_by_the_kind() {
     expect(&counter_with("c XOR2 5 4", "c XOR2 5"), MissingToken, 8);
-    expect(&counter_with("c XOR2 5 4", "c XOR2 5 4 4"), TrailingToken, 8);
+    expect(
+        &counter_with("c XOR2 5 4", "c XOR2 5 4 4"),
+        TrailingToken,
+        8,
+    );
     expect(&counter_with("c XOR2 5 4", "c BUF 5 4"), TrailingToken, 8);
     expect(&counter_with("c XOR2 5 4", "c XOR2"), MissingToken, 8);
 }
@@ -203,10 +291,26 @@ fn cell_arity_is_fixed_by_the_kind() {
 #[test]
 fn a_cell_before_its_inputs_exist_is_rejected_not_wrapped() {
     // 4294967296 = 2^32 would wrap to 0 in a u32; it must be a forward read.
-    expect(&counter_with("c XOR2 5 4", "c XOR2 4294967296 4"), ForwardRead, 8);
-    expect(&counter_with("o q 2 5 6", "o q 2 4294967296 6"), IdOutOfRange, 5);
-    expect(&counter_with("f DFF_R 7 2 3", "f DFF_R 7 4294967298 3"), ClockNotInput, 6);
-    expect(&counter_with("n 6 q 1", "n 4294967302 q 1"), SymbolIdRange, 12);
+    expect(
+        &counter_with("c XOR2 5 4", "c XOR2 4294967296 4"),
+        ForwardRead,
+        8,
+    );
+    expect(
+        &counter_with("o q 2 5 6", "o q 2 4294967296 6"),
+        IdOutOfRange,
+        5,
+    );
+    expect(
+        &counter_with("f DFF_R 7 2 3", "f DFF_R 7 4294967298 3"),
+        ClockNotInput,
+        6,
+    );
+    expect(
+        &counter_with("n 6 q 1", "n 4294967302 q 1"),
+        SymbolIdRange,
+        12,
+    );
 }
 
 #[test]
@@ -243,7 +347,8 @@ fn reset_driven_by_not_of_an_input() {
 #[test]
 fn reset_tied_to_constants() {
     // R tied to 0 (never resets) and S tied to 1 (always set).
-    let b = b"hnlf 1 t 2 2 1 2 2 0 0\ni clk 1\ni d 1\no q 2 3 4\nf DFF_R 1 2 0\nf DFF_S 0 2 1\nend\n";
+    let b =
+        b"hnlf 1 t 2 2 1 2 2 0 0\ni clk 1\ni d 1\no q 2 3 4\nf DFF_R 1 2 0\nf DFF_S 0 2 1\nend\n";
     ok(b);
 }
 
@@ -304,7 +409,11 @@ fn every_cell_and_flop_kind_parses() {
     use hnl_flat::{CellKind, FlopKind};
     for k in CellKind::ALL {
         let ins: String = (0..k.arity()).map(|_| " 2").collect();
-        let b = format!("hnlf 1 t 1 1 1 1 0 1 0\ni a 1\no y 1 3\nc {}{}\nend\n", k.name(), ins);
+        let b = format!(
+            "hnlf 1 t 1 1 1 1 0 1 0\ni a 1\no y 1 3\nc {}{}\nend\n",
+            k.name(),
+            ins
+        );
         let n = ok(b.as_bytes());
         assert_eq!(n.cells[0].kind, k);
         assert_eq!(n.cells[0].ins.len(), k.arity());
@@ -312,7 +421,11 @@ fn every_cell_and_flop_kind_parses() {
     }
     for k in FlopKind::ALL {
         let pins: String = (0..k.arity() - 2).map(|_| " 3").collect();
-        let b = format!("hnlf 1 t 2 2 1 1 1 0 0\ni clk 1\ni r 1\no y 1 4\nf {} 0 2{}\nend\n", k.name(), pins);
+        let b = format!(
+            "hnlf 1 t 2 2 1 1 1 0 0\ni clk 1\ni r 1\no y 1 4\nf {} 0 2{}\nend\n",
+            k.name(),
+            pins
+        );
         let n = ok(b.as_bytes());
         assert_eq!(n.flops[0].kind, k);
         assert_eq!(hnl_flat::write(&n).unwrap(), b.as_bytes());
@@ -341,25 +454,55 @@ fn same_unit_in_both_namespaces_but_distinct_case() {
 fn raising_limits_is_honoured_and_lowering_rejects() {
     use hnl_flat::{read, Limits};
     // A lower cell limit rejects the counter's third cell count.
-    let lim = Limits { max_cells: 2, ..Limits::default() };
+    let lim = Limits {
+        max_cells: 2,
+        ..Limits::default()
+    };
     assert_eq!(read(COUNTER, &lim).unwrap_err().kind, CountAboveLimit);
-    let lim = Limits { max_port_width: 2, ..Limits::default() };
+    let lim = Limits {
+        max_port_width: 2,
+        ..Limits::default()
+    };
     assert!(read(COUNTER, &lim).is_ok());
-    let lim = Limits { max_port_width: 1, ..Limits::default() };
+    let lim = Limits {
+        max_port_width: 1,
+        ..Limits::default()
+    };
     // OB = 2 cannot fit one output port of width <= 1.
     assert_eq!(read(COUNTER, &lim).unwrap_err().kind, HeaderInconsistent);
-    let lim = Limits { max_ports: 2, ..Limits::default() };
+    let lim = Limits {
+        max_ports: 2,
+        ..Limits::default()
+    };
     assert_eq!(read(COUNTER, &lim).unwrap_err().kind, CountAboveLimit);
-    let lim = Limits { max_bits: 2, ..Limits::default() };
+    let lim = Limits {
+        max_bits: 2,
+        ..Limits::default()
+    };
     assert_eq!(read(COUNTER, &lim).unwrap_err().kind, CountAboveLimit);
-    let lim = Limits { max_flops: 1, ..Limits::default() };
+    let lim = Limits {
+        max_flops: 1,
+        ..Limits::default()
+    };
     assert_eq!(read(COUNTER, &lim).unwrap_err().kind, CountAboveLimit);
-    let lim = Limits { max_symbols: 1, ..Limits::default() };
+    let lim = Limits {
+        max_symbols: 1,
+        ..Limits::default()
+    };
     assert_eq!(read(COUNTER, &lim).unwrap_err().kind, CountAboveLimit);
-    let lim = Limits { max_bytes: COUNTER.len() as u64 - 1, ..Limits::default() };
+    let lim = Limits {
+        max_bytes: COUNTER.len() as u64 - 1,
+        ..Limits::default()
+    };
     assert_eq!(read(COUNTER, &lim).unwrap_err().kind, InputTooLarge);
-    let lim = Limits { max_bytes: COUNTER.len() as u64, ..Limits::default() };
+    let lim = Limits {
+        max_bytes: COUNTER.len() as u64,
+        ..Limits::default()
+    };
     assert!(read(COUNTER, &lim).is_ok());
-    let lim = Limits { max_name_len: 3, ..Limits::default() };
+    let lim = Limits {
+        max_name_len: 3,
+        ..Limits::default()
+    };
     assert_eq!(read(COUNTER, &lim).unwrap_err().kind, NameTooLong);
 }

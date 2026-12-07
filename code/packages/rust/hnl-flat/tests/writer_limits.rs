@@ -62,24 +62,80 @@ fn ceilings_are_the_spec_column() {
 fn limits_above_a_ceiling_are_refused_everywhere() {
     let c = Limits::CEILING;
     let raised: [(&str, Limits); 8] = [
-        ("max_bytes", Limits { max_bytes: c.max_bytes + 1, ..c }),
-        ("max_ports", Limits { max_ports: c.max_ports + 1, ..c }),
-        ("max_port_width", Limits { max_port_width: c.max_port_width + 1, ..c }),
-        ("max_bits", Limits { max_bits: c.max_bits + 1, ..c }),
-        ("max_flops", Limits { max_flops: c.max_flops + 1, ..c }),
-        ("max_cells", Limits { max_cells: c.max_cells + 1, ..c }),
-        ("max_symbols", Limits { max_symbols: c.max_symbols + 1, ..c }),
-        ("max_name_len", Limits { max_name_len: c.max_name_len + 1, ..c }),
+        (
+            "max_bytes",
+            Limits {
+                max_bytes: c.max_bytes + 1,
+                ..c
+            },
+        ),
+        (
+            "max_ports",
+            Limits {
+                max_ports: c.max_ports + 1,
+                ..c
+            },
+        ),
+        (
+            "max_port_width",
+            Limits {
+                max_port_width: c.max_port_width + 1,
+                ..c
+            },
+        ),
+        (
+            "max_bits",
+            Limits {
+                max_bits: c.max_bits + 1,
+                ..c
+            },
+        ),
+        (
+            "max_flops",
+            Limits {
+                max_flops: c.max_flops + 1,
+                ..c
+            },
+        ),
+        (
+            "max_cells",
+            Limits {
+                max_cells: c.max_cells + 1,
+                ..c
+            },
+        ),
+        (
+            "max_symbols",
+            Limits {
+                max_symbols: c.max_symbols + 1,
+                ..c
+            },
+        ),
+        (
+            "max_name_len",
+            Limits {
+                max_name_len: c.max_name_len + 1,
+                ..c
+            },
+        ),
     ];
     for (field, l) in raised {
         let e = l.validate().unwrap_err();
-        assert_eq!((e.kind, e.token.as_str(), e.line), (LimitAboveCeiling, field, 0));
+        assert_eq!(
+            (e.kind, e.token.as_str(), e.line),
+            (LimitAboveCeiling, field, 0)
+        );
         assert_eq!(read(COUNTER, &l).unwrap_err().kind, LimitAboveCeiling);
-        assert_eq!(counter().validate_with(&l).unwrap_err().kind, LimitAboveCeiling);
+        assert_eq!(
+            counter().validate_with(&l).unwrap_err().kind,
+            LimitAboveCeiling
+        );
     }
     // Limits::new refuses the same, and accepts the ceiling and smaller.
     assert_eq!(
-        Limits::new(c.max_bytes + 1, 1, 1, 1, 1, 1, 1, 1).unwrap_err().kind,
+        Limits::new(c.max_bytes + 1, 1, 1, 1, 1, 1, 1, 1)
+            .unwrap_err()
+            .kind,
         LimitAboveCeiling
     );
     assert_eq!(
@@ -87,8 +143,14 @@ fn limits_above_a_ceiling_are_refused_everywhere() {
         LimitAboveCeiling
     );
     let l = Limits::new(
-        c.max_bytes, c.max_ports, c.max_port_width, c.max_bits, c.max_flops, c.max_cells,
-        c.max_symbols, c.max_name_len,
+        c.max_bytes,
+        c.max_ports,
+        c.max_port_width,
+        c.max_bits,
+        c.max_flops,
+        c.max_cells,
+        c.max_symbols,
+        c.max_name_len,
     )
     .unwrap();
     assert_eq!(l, c);
@@ -105,9 +167,27 @@ fn validate_with_small_limits_checks_every_count() {
         (Limits { max_bits: 2, ..d }, true),
         (Limits { max_flops: 1, ..d }, true),
         (Limits { max_cells: 2, ..d }, true),
-        (Limits { max_symbols: 1, ..d }, true),
-        (Limits { max_port_width: 1, ..d }, true), // width-2 output
-        (Limits { max_name_len: 2, ..d }, true),
+        (
+            Limits {
+                max_symbols: 1,
+                ..d
+            },
+            true,
+        ),
+        (
+            Limits {
+                max_port_width: 1,
+                ..d
+            },
+            true,
+        ), // width-2 output
+        (
+            Limits {
+                max_name_len: 2,
+                ..d
+            },
+            true,
+        ),
         (Limits { max_bytes: 1, ..d }, false), // size is checked by write, not validate
     ];
     for (l, must_fail) in cases {
@@ -128,7 +208,10 @@ fn a_valid_value_writes_and_reads_back() {
 
 #[test]
 fn the_empty_design_round_trips() {
-    let n = FlatNetlist { top: "e".into(), ..Default::default() };
+    let n = FlatNetlist {
+        top: "e".into(),
+        ..Default::default()
+    };
     let b = write(&n).unwrap();
     assert_eq!(b, b"hnlf 1 e 0 0 0 0 0 0 0\nend\n");
     assert_eq!(ok(&b), n);
@@ -166,7 +249,12 @@ fn refuses_bad_widths_and_counts() {
     // IB above the ceiling: 17 ports of width 65536.
     refuse(
         |n| {
-            n.inputs = (0..17).map(|i| InputPort { name: format!("p{i}"), width: 65_536 }).collect();
+            n.inputs = (0..17)
+                .map(|i| InputPort {
+                    name: format!("p{i}"),
+                    width: 65_536,
+                })
+                .collect();
             n.flops.clear();
             n.cells.clear();
             n.symbols.clear();
@@ -177,14 +265,24 @@ fn refuses_bad_widths_and_counts() {
     // Too many ports: 65537 inputs.
     refuse(
         |n| {
-            n.inputs = (0..65_537).map(|i| InputPort { name: format!("p{i}"), width: 1 }).collect();
+            n.inputs = (0..65_537)
+                .map(|i| InputPort {
+                    name: format!("p{i}"),
+                    width: 1,
+                })
+                .collect();
         },
         CountAboveLimit,
     );
     // OB above the ceiling: 17 ports of 65536 bits.
     refuse(
         |n| {
-            n.outputs = (0..17).map(|i| OutputPort { name: format!("o{i}"), bits: vec![0; 65_536] }).collect();
+            n.outputs = (0..17)
+                .map(|i| OutputPort {
+                    name: format!("o{i}"),
+                    bits: vec![0; 65_536],
+                })
+                .collect();
         },
         CountAboveLimit,
     );
@@ -224,9 +322,27 @@ fn refuses_structural_violations() {
     refuse(|n| n.cells[2].ins[1] = u32::MAX, ForwardRead);
     refuse(|n| n.flops[0].clk = 4, ClockMismatch); // flop 0 clk 4, flop 1 clk 2
     refuse(|n| n.flops[1].clk = 4, ClockMismatch);
-    refuse(|n| { n.flops[0].clk = 5; n.flops[1].clk = 5 }, ClockNotInput);
-    refuse(|n| { n.flops[0].clk = 0; n.flops[1].clk = 0 }, ClockNotInput);
-    refuse(|n| { n.flops[0].clk = 1; n.flops[1].clk = 1 }, ClockNotInput);
+    refuse(
+        |n| {
+            n.flops[0].clk = 5;
+            n.flops[1].clk = 5
+        },
+        ClockNotInput,
+    );
+    refuse(
+        |n| {
+            n.flops[0].clk = 0;
+            n.flops[1].clk = 0
+        },
+        ClockNotInput,
+    );
+    refuse(
+        |n| {
+            n.flops[0].clk = 1;
+            n.flops[1].clk = 1
+        },
+        ClockNotInput,
+    );
     refuse(|n| n.cells[0].ins[1] = 2, ClockUsedAsData);
     refuse(|n| n.outputs[0].bits[1] = 2, ClockUsedAsData);
     refuse(|n| n.flops[0].d = 2, ClockUsedAsData);
@@ -249,7 +365,10 @@ fn refuses_bad_symbols() {
     let mut n = counter();
     n.symbols[1].bit = 65_535;
     let b = write(&n).unwrap();
-    assert_eq!(read(&b, &Limits::default()).unwrap_err().kind, BitOutOfRange);
+    assert_eq!(
+        read(&b, &Limits::default()).unwrap_err().kind,
+        BitOutOfRange
+    );
     assert_eq!(read(&b, &Limits::CEILING).unwrap(), n);
 }
 

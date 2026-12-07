@@ -72,10 +72,10 @@ fn huge_declared_counts_with_a_tiny_file_at_the_ceilings() {
     let c = Limits::CEILING;
     // Each count at its ceiling, others zero where consistent.
     for hdr in [
-        "hnlf 1 t 0 0 0 0 0 4194304 0",       // 4M cells, no body
-        "hnlf 1 t 0 0 0 0 1048576 0 0",       // 1M flops
+        "hnlf 1 t 0 0 0 0 0 4194304 0",             // 4M cells, no body
+        "hnlf 1 t 0 0 0 0 1048576 0 0",             // 1M flops
         "hnlf 1 t 0 0 0 0 1048576 4194304 5242880", // everything
-        "hnlf 1 t 1 1 0 0 0 0 0",             // one input promised, none given
+        "hnlf 1 t 1 1 0 0 0 0 0",                   // one input promised, none given
         "hnlf 1 t 65536 1048576 65536 1048576 1048576 4194304 5242880",
         "hnlf 1 t 1 65536 1 65536 0 0 0",
     ] {
@@ -92,7 +92,11 @@ fn huge_declared_counts_with_a_tiny_file_at_default_limits() {
     lie(b"hnlf 1 t 0 0 0 0 0 100001 0\nend\n", &d, CountAboveLimit);
     // At the default limit: passes the limit, fails the size check.
     lie(b"hnlf 1 t 0 0 0 0 0 100000 0\nend\n", &d, SizeInconsistent);
-    lie(b"hnlf 1 t 0 0 0 0 100000 100000 200000\nend\n", &d, SizeInconsistent);
+    lie(
+        b"hnlf 1 t 0 0 0 0 100000 100000 200000\nend\n",
+        &d,
+        SizeInconsistent,
+    );
 }
 
 #[test]
@@ -117,8 +121,16 @@ fn counts_whose_sums_exceed_32_bits_but_not_their_limits() {
     // multiplies in u64: IB = 1,048,577 is above max_bits, and IB = 1,048,576
     // is accepted by the header and then fails the size check.
     let c = Limits::CEILING;
-    lie(b"hnlf 1 t 65536 1048577 0 0 0 0 0\nend\n", &c, CountAboveLimit);
-    lie(b"hnlf 1 t 65536 1048576 0 0 0 0 0\nend\n", &c, SizeInconsistent);
+    lie(
+        b"hnlf 1 t 65536 1048577 0 0 0 0 0\nend\n",
+        &c,
+        CountAboveLimit,
+    );
+    lie(
+        b"hnlf 1 t 65536 1048576 0 0 0 0 0\nend\n",
+        &c,
+        SizeInconsistent,
+    );
     // 65536 * 6 + 65536 * 6 + 2 * 1,048,576 + 10 * 1,048,576 + 8 * 4,194,304
     // + 8 * 5,242,880 is about 86 MB: bigger than any tiny file.
     lie(
@@ -201,7 +213,11 @@ fn each_line_kind_minimum_is_a_true_lower_bound() {
     assert_eq!(n.symbols.len(), 1);
     let header_len = f.find('\n').unwrap() + 1;
     let need = header_len + 6 + 6 + 2 + 10 + 8 + 8 + 4;
-    assert_eq!(need, f.len(), "the minimal file meets the bound with equality");
+    assert_eq!(
+        need,
+        f.len(),
+        "the minimal file meets the bound with equality"
+    );
 }
 
 #[test]
@@ -221,7 +237,10 @@ fn a_header_with_no_newline_costs_352_bytes_of_work() {
     assert_eq!(read(&hdr, &Limits::default()).unwrap_err().kind, BadMagic);
     let mut hdr = vec![b'a'; 352];
     hdr.push(b'\n');
-    assert_eq!(read(&hdr, &Limits::default()).unwrap_err().kind, HeaderTooLong);
+    assert_eq!(
+        read(&hdr, &Limits::default()).unwrap_err().kind,
+        HeaderTooLong
+    );
 }
 
 #[test]
@@ -254,7 +273,10 @@ fn input_larger_than_max_bytes_is_rejected_before_any_scan() {
     assert!(alloc <= 2048);
     // At the default limit exactly: scanned (and rejected by the grammar).
     let at = vec![b'x'; 4 << 20];
-    assert_eq!(read(&at, &Limits::default()).unwrap_err().kind, HeaderTooLong);
+    assert_eq!(
+        read(&at, &Limits::default()).unwrap_err().kind,
+        HeaderTooLong
+    );
 }
 
 #[test]

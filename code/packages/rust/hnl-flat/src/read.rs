@@ -44,8 +44,8 @@
 use crate::error::{ErrorKind, HnlfError};
 use crate::lex::{Cursor, Int, Line};
 use crate::model::{
-    is_state_independent, Cell, CellKind, FlatNetlist, Flop, FlopKind, InputPort,
-    Layout, Limits, OutputPort, Symbol, MAX_HEADER_LEN,
+    is_state_independent, Cell, CellKind, FlatNetlist, Flop, FlopKind, InputPort, Layout, Limits,
+    OutputPort, Symbol, MAX_HEADER_LEN,
 };
 use crate::sort::first_duplicate;
 
@@ -174,7 +174,8 @@ pub fn read(bytes: &[u8], limits: &Limits) -> Result<FlatNetlist, HnlfError> {
 
     // ---- 3. size consistency -------------------------------------------
     // header + minimum bytes of every line the header promises.
-    let need = header_len as u64 + 6 * pi.v + 6 * po.v + 2 * ob.v + 10 * f.v + 8 * c.v + 8 * n.v + 4;
+    let need =
+        header_len as u64 + 6 * pi.v + 6 * po.v + 2 * ob.v + 10 * f.v + 8 * c.v + 8 * n.v + 4;
     if need > bytes.len() as u64 {
         return Err(HnlfError::bare(ErrorKind::SizeInconsistent, 1, 0));
     }
@@ -473,4 +474,3 @@ fn check_width(l: &Line<'_>, width: &Int<'_>, limits: &Limits) -> Result<(), Hnl
         Ok(())
     }
 }
-

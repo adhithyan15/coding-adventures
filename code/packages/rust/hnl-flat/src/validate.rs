@@ -162,17 +162,17 @@ impl FlatNetlist {
         for (j, cell) in self.cells.iter().enumerate() {
             let line = lay.line_cell(j as u64);
             if cell.ins.len() != cell.kind.arity() {
-                return Err(bad(ErrorKind::ValueArity, line, cell.kind.name().as_bytes()));
+                return Err(bad(
+                    ErrorKind::ValueArity,
+                    line,
+                    cell.kind.name().as_bytes(),
+                ));
             }
             let own = c0 + j as u64;
             let mut indep = true;
             for &id in &cell.ins {
                 if u64::from(id) >= own {
-                    return Err(bad(
-                        ErrorKind::ForwardRead,
-                        line,
-                        id.to_string().as_bytes(),
-                    ));
+                    return Err(bad(ErrorKind::ForwardRead, line, id.to_string().as_bytes()));
                 }
                 if Some(id) == clock {
                     return Err(bad(

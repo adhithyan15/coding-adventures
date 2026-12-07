@@ -19,11 +19,19 @@ fn the_undamaged_file_is_accepted() {
 
 #[test]
 fn leading_zero_in_header_count() {
-    let e = expect(&counter_with("3 3 1 2 2 3 2", "03 3 1 2 2 3 2"), BadInteger, 1);
+    let e = expect(
+        &counter_with("3 3 1 2 2 3 2", "03 3 1 2 2 3 2"),
+        BadInteger,
+        1,
+    );
     assert_eq!(e.token, "03");
     expect(&counter_with("i clk 1", "i clk 01"), BadInteger, 2);
     expect(&counter_with("o q 2 5 6", "o q 2 05 6"), BadInteger, 5);
-    expect(&counter_with("f DFF_R 7 2 3", "f DFF_R 07 2 3"), BadInteger, 6);
+    expect(
+        &counter_with("f DFF_R 7 2 3", "f DFF_R 07 2 3"),
+        BadInteger,
+        6,
+    );
     expect(&counter_with("n 5 q 0", "n 5 q 00"), BadInteger, 11);
 }
 
@@ -36,12 +44,28 @@ fn plus_and_minus_signs() {
 
 #[test]
 fn eleven_digit_integer_and_ten_digit_limits() {
-    expect(&counter_with("c XOR2 5 4", "c XOR2 5 00000000004"), BadInteger, 8);
-    expect(&counter_with("c XOR2 5 4", "c XOR2 5 10000000000"), BadInteger, 8);
+    expect(
+        &counter_with("c XOR2 5 4", "c XOR2 5 00000000004"),
+        BadInteger,
+        8,
+    );
+    expect(
+        &counter_with("c XOR2 5 4", "c XOR2 5 10000000000"),
+        BadInteger,
+        8,
+    );
     // Ten digits is well-formed; the *limit* then rejects it.
-    expect(&counter_with("3 3 1 2 2 3 2", "9999999999 3 1 2 2 3 2"), CountAboveLimit, 1);
+    expect(
+        &counter_with("3 3 1 2 2 3 2", "9999999999 3 1 2 2 3 2"),
+        CountAboveLimit,
+        1,
+    );
     // ... and as a cell input it is simply a forward read.
-    expect(&counter_with("c XOR2 5 4", "c XOR2 5 9999999999"), ForwardRead, 8);
+    expect(
+        &counter_with("c XOR2 5 4", "c XOR2 5 9999999999"),
+        ForwardRead,
+        8,
+    );
 }
 
 #[test]
@@ -82,7 +106,11 @@ fn magic_variants() {
 #[test]
 fn double_space() {
     expect(&counter_with("i clk 1", "i clk  1"), EmptyToken, 2);
-    expect(&counter_with("hnlf 1 counter2", "hnlf  1 counter2"), EmptyToken, 1);
+    expect(
+        &counter_with("hnlf 1 counter2", "hnlf  1 counter2"),
+        EmptyToken,
+        1,
+    );
     expect(&counter_with("c XOR2 5 4", "c XOR2  5 4"), EmptyToken, 8);
 }
 
@@ -97,12 +125,18 @@ fn trailing_space() {
     expect(&counter_with("c XOR2 5 4", "c XOR2 5 4 "), TrailingToken, 8);
     expect(&counter_with("end", "end "), TrailingToken, 13);
     // Header trailing space.
-    expect(&counter_with("3 3 1 2 2 3 2", "3 3 1 2 2 3 2 "), TrailingToken, 1);
+    expect(
+        &counter_with("3 3 1 2 2 3 2", "3 3 1 2 2 3 2 "),
+        TrailingToken,
+        1,
+    );
 }
 
 #[test]
 fn crlf_line_endings() {
-    let s = String::from_utf8(COUNTER.to_vec()).unwrap().replace('\n', "\r\n");
+    let s = String::from_utf8(COUNTER.to_vec())
+        .unwrap()
+        .replace('\n', "\r\n");
     let e = expect(s.as_bytes(), BadInteger, 1);
     assert_eq!(e.token, "2\\x0d");
     // Only the last line damaged.
@@ -183,7 +217,9 @@ fn lowercase_and_unknown_kinds() {
     expect(&counter_with("DFF_R 7 2 3", "dff_r 7 2 3"), BadKind, 6);
     expect(&counter_with("XOR2 5 4", "xor2 5 4"), BadKind, 8);
     expect(&counter_with("XOR2 5 4", "Xor2 5 4"), BadKind, 8);
-    for k in ["CONST_0", "CONST_1", "DLATCH", "TBUF", "XOR4", "AND5", "DFF_X", ""] {
+    for k in [
+        "CONST_0", "CONST_1", "DLATCH", "TBUF", "XOR4", "AND5", "DFF_X", "",
+    ] {
         let e = err(&counter_with("XOR2 5 4", &format!("{k} 5 4")));
         assert!(matches!(e.kind, BadKind | EmptyToken), "{k}: {e}");
     }
@@ -203,7 +239,9 @@ fn line_tags_are_exact() {
 
 #[test]
 fn name_grammar() {
-    for bad in ["1a", "-a", "a-b", "a b", "a/b", "a:b", "a\"b", "a'b", "a\\b", "a,b", "a[0]"] {
+    for bad in [
+        "1a", "-a", "a-b", "a b", "a/b", "a:b", "a\"b", "a'b", "a\\b", "a,b", "a[0]",
+    ] {
         let b = counter_with("i clk 1", &format!("i {bad} 1"));
         let e = err(&b);
         assert!(
@@ -224,7 +262,11 @@ fn name_length_boundary() {
     let n257 = "a".repeat(257);
     ok(&counter_with("i clk 1", &format!("i {n256} 1")));
     ok(&counter_with("counter2", &n256));
-    let e = expect(&counter_with("i clk 1", &format!("i {n257} 1")), NameTooLong, 2);
+    let e = expect(
+        &counter_with("i clk 1", &format!("i {n257} 1")),
+        NameTooLong,
+        2,
+    );
     assert!(e.token.len() <= 32);
     expect(&counter_with("counter2", &n257), NameTooLong, 1);
 }

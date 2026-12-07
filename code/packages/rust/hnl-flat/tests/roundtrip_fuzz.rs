@@ -18,11 +18,15 @@ fn assert_round_trip_if_accepted(bytes: &[u8], note: &str) -> bool {
     let r = catch_unwind(AssertUnwindSafe(|| read(bytes, &Limits::default())));
     let r = match r {
         Ok(r) => r,
-        Err(_) => panic!("read panicked ({note}) on {:?}", String::from_utf8_lossy(bytes)),
+        Err(_) => panic!(
+            "read panicked ({note}) on {:?}",
+            String::from_utf8_lossy(bytes)
+        ),
     };
     match r {
         Ok(net) => {
-            let out = write(&net).unwrap_or_else(|e| panic!("write refused an accepted file: {e} ({note})"));
+            let out = write(&net)
+                .unwrap_or_else(|e| panic!("write refused an accepted file: {e} ({note})"));
             assert_eq!(out, bytes, "write(read(b)) != b ({note})");
             assert_eq!(read(&out, &Limits::default()).unwrap(), net);
             assert_eq!(identity(&out), identity(bytes));
@@ -44,7 +48,8 @@ fn read_of_write_is_identity_on_random_valid_values() {
     let (mut flops, mut cells, mut syms) = (0usize, 0usize, 0usize);
     for i in 0..iters {
         let x = random_valid(&mut rng);
-        let b = write(&x).unwrap_or_else(|e| panic!("iteration {i}: write refused a valid value: {e}"));
+        let b =
+            write(&x).unwrap_or_else(|e| panic!("iteration {i}: write refused a valid value: {e}"));
         let y = read(&b, &Limits::default()).unwrap_or_else(|e| panic!("iteration {i}: {e}"));
         assert_eq!(x, y, "iteration {i}");
         assert_eq!(write(&y).unwrap(), b);
@@ -103,8 +108,14 @@ fn mutate(rng: &mut Rng, seed: &[u8], other: &[u8]) -> Vec<u8> {
             }
             6 => {
                 // duplicate a line
-                let start = b[..i].iter().rposition(|&c| c == b'\n').map_or(0, |p| p + 1);
-                let end = b[i..].iter().position(|&c| c == b'\n').map_or(b.len(), |p| i + p + 1);
+                let start = b[..i]
+                    .iter()
+                    .rposition(|&c| c == b'\n')
+                    .map_or(0, |p| p + 1);
+                let end = b[i..]
+                    .iter()
+                    .position(|&c| c == b'\n')
+                    .map_or(b.len(), |p| i + p + 1);
                 let line = b[start..end].to_vec();
                 b.splice(start..start, line);
             }
@@ -122,7 +133,7 @@ fn mutate(rng: &mut Rng, seed: &[u8], other: &[u8]) -> Vec<u8> {
             }
             _ => {
                 // insert a structural byte
-                let c = [b' ', b'\n', b'0', b'9', b'-', b'\r', b'\t'][rng.below(7) as usize];
+                let c = b" \n09-\r\t"[rng.below(7) as usize];
                 b.insert(i, c);
             }
         }
@@ -171,7 +182,9 @@ fn every_prefix_and_every_single_byte_deletion_of_the_counter_is_handled() {
 fn every_single_byte_substitution_of_the_counter_is_handled() {
     let mut accepted = 0;
     for i in 0..COUNTER.len() {
-        for v in [0u8, b' ', b'\n', b'\r', b'0', b'1', b'7', b'9', b'a', b'Z', b'_', 0x80, 0xff] {
+        for v in [
+            0u8, b' ', b'\n', b'\r', b'0', b'1', b'7', b'9', b'a', b'Z', b'_', 0x80, 0xff,
+        ] {
             let mut b = COUNTER.to_vec();
             b[i] = v;
             accepted += usize::from(assert_round_trip_if_accepted(&b, "substitution"));
@@ -235,7 +248,11 @@ fn break_value(rng: &mut Rng, x: &mut FlatNetlist) {
         }
         6 if !x.flops.is_empty() => {
             let k = rng.below(x.flops.len() as u64) as usize;
-            x.flops[k].r = if rng.chance(1, 2) { Some(pick(rng)) } else { None };
+            x.flops[k].r = if rng.chance(1, 2) {
+                Some(pick(rng))
+            } else {
+                None
+            };
         }
         7 if !x.flops.is_empty() => {
             let k = rng.below(x.flops.len() as u64) as usize;
@@ -306,7 +323,10 @@ fn writer_and_reader_agree_on_validity() {
         }
         // Arity mismatches (an R pin on a plain DFF, a 3-input NOT) cannot be
         // spelled in the file at all, so the writer alone refuses them.
-        let unspellable = x.flops.iter().any(|f| f.r.is_some() != f.kind.has_r() || f.s.is_some() != f.kind.has_s())
+        let unspellable = x
+            .flops
+            .iter()
+            .any(|f| f.r.is_some() != f.kind.has_r() || f.s.is_some() != f.kind.has_s())
             || x.cells.iter().any(|c| c.ins.len() != c.kind.arity());
         if unspellable {
             assert!(write(&x).is_err());
@@ -331,7 +351,10 @@ fn writer_and_reader_agree_on_validity() {
             ),
         }
     }
-    assert!(both_ok > iters / 10 && both_err > iters / 10, "{both_ok}/{both_err}/{skipped}");
+    assert!(
+        both_ok > iters / 10 && both_err > iters / 10,
+        "{both_ok}/{both_err}/{skipped}"
+    );
 }
 
 #[test]
@@ -344,7 +367,9 @@ fn identity_changes_with_any_value_change() {
         let b = write(&x).unwrap();
         let id = identity(&b);
         assert!(id.starts_with("hnlf-sha256:") && id.len() == 12 + 64);
-        assert!(id[12..].bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)));
+        assert!(id[12..]
+            .bytes()
+            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)));
         if let Some(prev) = seen.insert(id, x.clone()) {
             assert_eq!(prev, x, "two different values share an identity");
         }
