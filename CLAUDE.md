@@ -46,7 +46,13 @@
 13. **Package READMEs** — Every package must have its own README.md describing what it does, how it fits in the stack, and usage examples.
 14. **Literate programming** — All code must use Knuth-style literate programming. Explanations, truth tables, diagrams, analogies, and examples belong inline with the code. Someone new to programming should be able to learn from reading the source.
 15. **Linting required** — All Python code must pass ruff. All Ruby code must pass standardrb. All Go code must pass go vet.
-16. **Host services behind interfaces** — Reusable core code must never depend
+16. **Dependency injection and narrow interfaces are the default** — Inject
+    services and replaceable collaborators through explicit constructor or
+    function parameters. Define small contracts around the consumer's actual
+    needs; do not pass a whole service container or create concrete backends
+    inside reusable code. Assemble concrete implementations at the application
+    boundary, without global service locators or implicit singleton backends.
+17. **Host services behind interfaces** — Reusable core code must never depend
     directly on host filesystem/File APIs or other ambient services (network,
     clocks, randomness, environment, standard streams, processes, or platform
     FFI). Declare requirements in `required_capabilities.json` and generate the
@@ -59,6 +65,13 @@
     including handle attenuation and sealing; interfaces alone are not a
     sandbox. Record generation gaps explicitly and use narrow injected bridges
     while migrating incrementally. See the [host-service interface lesson](lessons.d/reusable-code-must-receive-host-services-through-narrow-interfaces.md).
+18. **Grant the smallest authority** — Capability grants belong to explicit
+    bindings, not a process-global permission switch. Scope each grant to the
+    needed operations and resources: reading one file grants read access to
+    that exact file, not its directory, siblings, or write access. Broader
+    targets or wildcards for scopeable resources require a demonstrated need
+    and explicit review. A consumer's wider authority must be attenuated before
+    delegation; neither an injected provider nor a dependency may widen it.
 
 ## Workflow
 

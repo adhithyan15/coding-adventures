@@ -9,6 +9,16 @@ core behavior to that filesystem, path syntax, runtime and access policy.
 That also makes a future in-memory, archive, virtual filesystem or remote
 file-like backend require changes inside the library.
 
+### Dependency injection is the repository default
+
+Inject services and replaceable collaborators through explicit constructor
+or function parameters. Write the narrow interface the consumer actually
+needs, using the language's interfaces, traits, protocols or function types.
+Do not pass a general service container just to obtain one dependency, and
+do not construct concrete service backends inside reusable code. Assemble
+implementations at the application boundary. Global service locators and
+implicit singleton backends conceal both dependencies and authority.
+
 ### Rule
 
 Reusable core code must not import or call host filesystem/File APIs directly.
@@ -34,6 +44,35 @@ network methods, nor an unrestricted host object that exposes them. The
 consumer supplies authority within the declared scope and may narrow it
 further. Missing required bindings fail before use; importing the core or
 constructing a pure parser must not initialize a native adapter.
+
+### Grants are local to the binding and limited to what is needed
+
+Declaring `fs:read` is not a global permission to read the filesystem. If a
+loader needs one configuration file, declare that exact target and give that
+loader a read-only capability for that file. Do not substitute its parent
+directory, sibling files, a wildcard, a read/write handle, or the consumer's
+unrestricted filesystem service. Each instance receives its own explicit
+binding; granting one loader access must not enable unrelated instances.
+
+The effective grant is limited by the declared requirement, the consumer's
+authorized grant and the narrower binding it passes. An overbroad provider
+must be attenuated or rejected before delegation, not trusted merely because
+it implements the interface. Validate targets before backend calls, and use
+the race-safe resource handles and attenuation rules of VER00 §8.6.4 rather
+than a string prefix check. A core contract must not leak a native handle
+that lets a caller recover broader authority.
+
+For scopeable resources, broad targets and wildcards require demonstrated
+functional need and explicit review. Categories whose schema requires `*`,
+such as time, do not grant access to other categories or create an ambient
+service. Declaring access never creates a process-global permission toggle.
+
+Contract and adapter tests must exercise the permitted operation on the
+exact resource and reject sibling/parent resources, writes through a read-only
+binding, and attempted scope widening. Include independent instances with
+different grants to detect leaked global state. Filesystem adapters must also
+test traversal, symlink and path-replacement escapes under the enforcement
+they claim; an interface-only test is not evidence of OS confinement.
 
 This is the existing object-capability design in
 [VER00 §8.6.1–§8.6.4](../code/specs/VER00-verified-shipping-program.md).
