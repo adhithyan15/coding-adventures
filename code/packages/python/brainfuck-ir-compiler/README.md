@@ -59,5 +59,5 @@ from brainfuck_ir_compiler import release_config
 
 ```bash
 cd code/packages/python/brainfuck-ir-compiler
-mise exec -- uv run pytest tests/ --cov=src --cov-report=term-missing -v
+PYTHONPATH="src:../test-bootstrap/src:../graph/src:../directed-graph/src:../state-machine/src:../virtual-machine/src:../grammar-tools/src:../lexer/src:../parser/src:../brainfuck/src:../compiler-ir/src:../compiler-source-map/src" python3 tests/test_brainfuck_ir_compiler.py
 ```
