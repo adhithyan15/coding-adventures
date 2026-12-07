@@ -21,6 +21,11 @@
 //! * `step()` on a halted machine should return an error (both 4004 oracles do);
 //!   the runner never calls it then.
 //! * `state()` must be a pure read.
+//! * An adapter must derive the mnemonic it reports in [`Retired`] from **its own
+//!   fetched byte** (what *its* machine decoded), never from the reference
+//!   oracle or from the program image it was given.  A mnemonic copied from the
+//!   reference would make the "mnemonic" field agree by construction and hide a
+//!   decoder fault.
 //! * The netlist adapter will sample at the *instruction boundary*, the clock
 //!   that executes the instruction (PF46 section 10.1), so its clock count
 //!   differs from the oracles' by design.  `step()` hides that.

@@ -51,8 +51,8 @@ pub const MAX_MUTANTS: usize = 100_000;
 /// is a property of the *design*, not of the machine state, so `reset()` must
 /// leave it switched on; otherwise every "mutant" run would execute the healthy
 /// design and report a survivor.  The sweep checks this: after
-/// `set_mutation(Some(i))` and `reset()` it asks [`active_mutation`]
-/// (Self::active_mutation) and refuses with
+/// `set_mutation(Some(i))` and `reset()` it asks
+/// [`active_mutation`](GateMutable::active_mutation) and refuses with
 /// [`LockstepError::MutationLostOnReset`] if the answer is not `Some(i)`.
 ///
 /// What the check cannot see: an oracle whose `active_mutation()` lies (says
@@ -103,6 +103,16 @@ pub fn mutation_sweep<M: GateMutable>(
     program: &[u8],
     max_steps: u64,
 ) -> Result<Vec<MutationOutcome>, LockstepError> {
+    // The body is not generic: one copy of the logic, whatever the oracle type.
+    sweep(reference, mutant, program, max_steps)
+}
+
+fn sweep(
+    reference: &mut dyn Oracle,
+    mutant: &mut dyn GateMutable,
+    program: &[u8],
+    max_steps: u64,
+) -> Result<Vec<MutationOutcome>, LockstepError> {
     let result = sweep_inner(reference, mutant, program, max_steps);
     // Always leave the design healthy; the first error wins.
     let restored = mutant.set_mutation(None);
@@ -114,9 +124,9 @@ pub fn mutation_sweep<M: GateMutable>(
     Ok(outcomes)
 }
 
-fn sweep_inner<M: GateMutable>(
+fn sweep_inner(
     reference: &mut dyn Oracle,
-    mutant: &mut M,
+    mutant: &mut dyn GateMutable,
     program: &[u8],
     max_steps: u64,
 ) -> Result<Vec<MutationOutcome>, LockstepError> {
@@ -161,7 +171,7 @@ fn sweep_inner<M: GateMutable>(
 }
 
 /// `set_mutation`, with the oracle's error turned into a [`LockstepError`].
-fn set<M: GateMutable>(mutant: &mut M, index: Option<usize>) -> Result<(), LockstepError> {
+fn set(mutant: &mut dyn GateMutable, index: Option<usize>) -> Result<(), LockstepError> {
     mutant
         .set_mutation(index)
         .map_err(|e| LockstepError::State {
