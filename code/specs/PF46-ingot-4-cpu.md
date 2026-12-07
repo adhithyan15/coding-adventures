@@ -1,9 +1,15 @@
-# PF46 - Nibble-4: our own 4-bit CPU, from NAND to Nib to silicon
+# PF46 - Ingot-4: our own 4-bit CPU, from NAND to Nib to silicon
 
-**Status:** Draft for owner review (backlog row PF-046a, spec only).
-**Parent:** PF00 portfolio refresh, section S9 and Appendix C.
-**Working name:** "Nibble-4". The name is **provisional** and is the owner's
-decision (see section 2).
+**Status:** Owner answers recorded 2026-12-07 (section 16); revised 2026-12-07.
+Spec only. Backlog tracking lives in GitHub issues (epic #20816), not in this file.
+**Parent:** PF00 portfolio refresh, section S9 and Appendix C; family spec
+`ING00-ingot-cpu-family.md` (the ladder, the chip kit and the chip contract).
+**Name:** "Ingot-4" (renamed from the working name "Nibble-4" on 2026-12-07;
+decided by the owner, section 16 Q1). Licence: Apache-2.0.
+**Implementation language:** Rust. The Python packages `python/hardware-vm`
+(`HnlSimulator`) and `python/nibble4-netlist` are a frozen earlier lane; they
+keep their names, are not extended, and are superseded by the Rust kit
+described in ING00 (see section 15).
 **Depends on (read first):** 07d (behavioural 4004), 07d2 (gate-level 4004),
 NIB00/NIB01 (Nib language and its 4004 backend), `gate-netlist-format`, `hdl-ir`,
 `hardware-vm`, `synthesis`, `tech-mapping`, `real-fpga-export`,
@@ -18,7 +24,7 @@ chain: logic gates, adders, an ALU, a gate-level 4004 *simulator*, a compiler
 from the Nib language to 4004 machine code, and a chain of hardware tools (HDL
 IR, netlists, tech mapping, an FPGA exporter). What we do **not** have is a
 CPU that exists as a *netlist* - a wiring list of gates and flip-flops that a
-tool could turn into an FPGA bitstream or a chip layout. Nibble-4 is that
+tool could turn into an FPGA bitstream or a chip layout. Ingot-4 is that
 CPU: a from-scratch design that executes a small, exactly-measured subset of
 the 4004 instruction set, assembled only from our own gate recipes, simulated
 gate by gate by our own simulator, running programs that our own Nib compiler
@@ -26,14 +32,15 @@ produced, and (as stretch goals) running on an FPGA and fabricated through
 Tiny Tapeout. The story we want to be able to tell is:
 
 ```
- NAND gate  ->  adder  ->  ALU  ->  Nibble-4 netlist  ->  Nib program runs
+ NAND gate  ->  adder  ->  ALU  ->  Ingot-4 netlist  ->  Nib program runs
    (ours)       (ours)    (ours)        (ours)              (ours)
 ```
 
 This document is the specification. It contains no implementation. Its job is
 to pin down *what* we are building, *which* instructions it must run (taken
 from evidence, not from memory), *where* the program memory lives, *how* we
-will prove it correct, and *what is missing* on the road (section 11).
+will prove it correct, and *what is missing* on the road (section 11, which
+is now mostly a record of work that has landed).
 
 ---
 
@@ -41,7 +48,7 @@ will prove it correct, and *what is missing* on the road (section 11).
 
 ### Goals
 
-1. **G1 - A real netlist CPU.** Nibble-4 exists as an HNL netlist
+1. **G1 - A real netlist CPU.** Ingot-4 exists as an HNL netlist
    (`gate-netlist-format`) built only from the cell set that format defines
    (`AND2`, `OR2`, `NOT`, `XOR2`, `MUX2`, `DFF_R`, ...), generated
    programmatically from our existing gate recipes (section 9).
@@ -79,24 +86,25 @@ will prove it correct, and *what is missing* on the road (section 11).
 
 ## 2. Naming and IP note
 
-- **Product name.** "Nibble-4" is a *working* name chosen so the project does
-  not borrow anyone's trademark. It is **provisional**: the owner decides the
-  final name before any public page, README, `info.yaml` or tape-out
-  metadata uses it. Rename is a find-and-replace on this document and the
-  generated module names; nothing structural depends on it. (If the name
-  changes, update PF00 S9, the product page B16 and the module prefix
-  `nibble4_` together.)
+- **Product name.** "Ingot-4" is the final name (owner decision, 2026-12-07;
+  previously the working name "Nibble-4"). It is the first rung of the Ingot
+  family (ING00). The name was chosen so the project does not borrow anyone's
+  trademark; a trademark check on "Ingot" is still an **owner action** before
+  any public page, `info.yaml` or tape-out metadata uses it. Module prefix:
+  `ingot4_` (e.g. `ingot4_core`, `tt_um_ingot4`). The product page
+  (`code/sites/products/data/nibble-4.product`) still carries the old name and
+  is refreshed by a separate chore.
 - **Never** call the product "Intel 4004", "i4004" or "MCS-4", and do not use
-  Intel logos or die imagery. Saying that Nibble-4 "executes a 4004-compatible
+  Intel logos or die imagery. Saying that Ingot-4 "executes a 4004-compatible
   instruction subset" (an ISA-compatibility statement) is accurate and fine.
 - The design is original: we write our own netlist builders from our own gate
   library and use the *public instruction-set description* only as a
   behavioural contract. We do not copy any layout or schematic.
 - A quick legal check of the naming/wording is recommended before publishing a
   product page or submitting to a shuttle (owner action, section 14.3).
-- **Licence** for the hardware sources: owner decision. Candidates:
-  Apache-2.0 (matches most of the repo) or CERN-OHL-P/-W (hardware-specific).
-  Tiny Tapeout requires an open-source licence on the submitted design.
+- **Licence** for the hardware sources: **Apache-2.0** (owner decision,
+  2026-12-07). Tiny Tapeout requires an open-source licence on the submitted
+  design; CERN-OHL-P/-W were the considered alternatives.
 
 ---
 
@@ -129,7 +137,7 @@ and the NIB00/NIB01 specs (167 candidate snippets, 95 compile end-to-end) plus
 targeted probes, and collected the mnemonics in the generated assembly
 (`CompileResult.assembly`).
 
-**Observed mnemonic set (14):** `LDM`, `LD`, `XCH`, `ADD`, `SUB`, `IAC`, `CMA`,
+**Observed mnemonic set (14, historical survey of 2026-11-30; re-measured below):** `LDM`, `LD`, `XCH`, `ADD`, `SUB`, `IAC`, `CMA`,
 `TCS`, `FIM`, `JCN`, `JUN`, `JMS`, `BBL`, `HLT`.
 
 Observed `JCN` condition codes: `0x4` (jump if ACC == 0) and `0xC` (jump if
@@ -142,39 +150,63 @@ the mnemonic `AND` for the `&` operator, which is **not a 4004 instruction**:
 the assembler rejects it (`Unknown mnemonic: 'AND'`), so a program using `&`
 fails at the assemble stage.
 
+**Re-measured 2026-12-07, after PF-046i landed (Rust `nib-compiler`).** The
+backend changed under the fixes (section 3.3), so the set above is the
+*historical* survey. Compiling the control-flow, arithmetic and bitwise
+constructs again and collecting the mnemonics gives:
+
+- Plain programs (`+%`, `if`/`else` with `== != < <= > >=`, `for`, calls,
+  `u8` literals): `LDM LD XCH ADD SUB IAC CMA CLC CMC TCC FIM JCN JUN JMS BBL
+  HLT` (16). Three differences from the old set: **`CLC`** now precedes every
+  `ADD` and `SUB` (the stale-carry fix), **`CMC`** and **`TCC`** now implement
+  the comparison tails, and **`TCS` is no longer emitted** (the old `TCS`
+  lowering was the loop bug).
+- The bitwise `&` operator (and `&&`, which lowers through it) is now
+  implemented as a rotate-and-add sequence that adds **`CLB`, `RAL`, `RAR`**
+  (plus `TCC`, `ADD`, `CLC`). It no longer emits the non-instruction `AND`.
+- Still unsupported by the Rust Nib compiler (compile-time error, not silent
+  miscompilation): `|`, `^`, `*`, `<<`, `>>`, `+?`, `while`.
+
+These changes are why section 4 grew (section 4.3). Nothing here changes the
+*method*: the subset follows the compiler, and a rung that the compiler stops
+using is demoted to a free rider rather than silently dropped.
+
 `HLT` (byte `0x01`) is not a real 4004 opcode; it is a repository-wide
-simulator convention (07d) that the Nib `_start` stub ends with. Nibble-4
+simulator convention (07d) that the Nib `_start` stub ends with. Ingot-4
 implements it (section 4.2).
 
-### 3.3 Toolchain defects found while surveying (not fixed here)
+### 3.3 Toolchain defects found while surveying (now fixed: PF-046i)
 
-These matter because Nibble-4 must be *faithful to the oracles*, and because a
-CPU that runs programs "identically" to the oracles will also run them
-identically *wrong*. They are logged here, scoped as prerequisite work items
-(PF-046i, PF-046j, section 15), and must never be "fixed" inside the CPU.
+These mattered because Ingot-4 must be *faithful to the oracles*, and a CPU
+that runs programs "identically" to the oracles will also run them
+identically *wrong*. They were logged here as prerequisite work (PF-046i) and
+were never to be "fixed" inside the CPU. **PF-046i is done**: the Nib backend
+fixes landed in every language lane (PRs #20601, #20602, #20604, #20605,
+#20608, #20612, #20614, #20616, #20628). The original findings, kept for the
+record, and their resolution as measured on 2026-12-07 with the Rust
+`nib-compiler` and `intel4004-simulator`:
 
-1. **ADD without carry clear.** `ADD` computes `ACC + Rn + carry`. The backend
-   never emits `CLC` before `ADD`, so a carry left over from an earlier
-   overflow leaks into the next addition. Reproduced: `15 +% 1` followed by
-   `2 +% 3` leaves `6` instead of `5` in the second destination (identically on
-   both simulators).
-2. **`for` loops never terminate.** `CMP_LT` is lowered to
-   `LD a; SUB b; TCS; XCH r`, but `TCS` yields `9 + carry` (9 or 10 - never
-   zero), so the following `JCN 0x4` (jump if zero) never exits the loop. The
-   backend comment claims `TCS` gives 0 or 10. Reproduced: `for i in 0..5 {}`
-   runs until the step limit on both simulators, step for step identically.
-3. **`==` has inverted polarity.** `CMP_EQ` lowers to `SUB; CMA; IAC` and
-   produces `0` when the operands are equal; `BRANCH_Z` then jumps to the
-   *else* arm. Reproduced: `if 3 == 3 {..} else {..}` takes the else arm.
-4. **Silently empty constructs.** `while`, `|`, `*`, `!=` and `>` (as probed)
-   compile to code with no body. Out of scope here; listed so nobody builds a
-   golden program on them.
+1. **ADD without carry clear.** `ADD` computes `ACC + Rn + carry`, so a carry
+   left from an earlier overflow leaked into the next addition (`15 +% 1`
+   followed by `2 +% 3` left `6`). *Fixed:* the backend emits `CLC` before
+   every `ADD` and `SUB`. This is why `CLC` is in the core set (section 4.3).
+2. **`for` loops never terminated.** `CMP_LT` was lowered to `SUB; TCS`, and
+   `TCS` yields `9 + carry`, never zero. *Fixed:* the comparison tail is now
+   `CLC; ...; SUB; CMC; TCC` and loops halt (G6 and G7 below run to `HLT`).
+3. **`==` had inverted polarity.** `if 3 == 3` took the else arm. *Fixed:*
+   G5 now takes the then arm (section 10.3). The old G5 expectation encoded
+   the wrong arm and is **stale**; section 10.3 records the corrected state.
+4. **Silently empty constructs** (`while`, `|`, `*`, `!=`, `>`). `!=` and `>`
+   now compile to real code; `while`, `|`, `^`, `*`, shifts and `+?` are now
+   rejected with a clear compile error instead of producing an empty body. Do
+   not build a golden program on them.
 
-Consequence for the golden programs (section 10.3): straight-line Nib
-programs are trustworthy today; loops and comparisons need PF-046i first. The
-*three-way agreement* goal is unaffected (all oracles agree on the buggy
-behaviour), but a demo that prints a *wrong* Fibonacci number would be
-embarrassing, so PF-046i gates the product page (PF-046g).
+Consequence: the golden programs in section 10.3 include loops and
+comparisons and G6/G7 are **required**. One observation worth keeping honest:
+the two `u8` lets of G4 are both placed in register pair `P1` by the current
+backend (the second `FIM` overwrites the first), so G4 distinguishes the
+oracles from the netlist only on the final pair value. That is the toolchain's
+behaviour, recorded as measured; it is not an Ingot-4 concern.
 
 ---
 
@@ -195,9 +227,13 @@ its low nibble), `N` = 4-bit immediate, `C` = 4-bit JCN condition,
 
 ### 4.2 The subset (v1 core: exactly what Nib emits)
 
-`Bytes` is the instruction length. `Clocks` is Nibble-4's cost (section 6:
+(Rows 1-14 are the original 2026-11-30 measurement. Rows 15-17 were added on
+2026-12-07 after PF-046i; row 8, `TCS`, is no longer emitted and is demoted to
+Tier B in section 4.3. See section 3.2 for the re-measurement.)
+
+`Bytes` is the instruction length. `Clocks` is Ingot-4's cost (section 6:
 one clock per byte fetched; everything executes in the clock of its last
-byte). The real 4004 spends 8 clock phases per byte; Nibble-4 does not copy
+byte). The real 4004 spends 8 clock phases per byte; Ingot-4 does not copy
 that.
 
 | # | Mnemonic | Encoding | Semantics (4-bit values, `CY` = carry) | Bytes | Clocks | Needed by (Nib construct) |
@@ -209,16 +245,20 @@ that.
 | 5 | `SUB Rn` | `1001 RRRR` | `{CY,ACC} <- ACC + ~Rn + ~CY`; `CY=1` means *no borrow* | 1 | 1 | `-%`, `<`, `==`, `for` bound test |
 | 6 | `IAC` | `1111 0010` | `ACC <- ACC + 1`; `CY <- (ACC was 15)` | 1 | 1 | `==` (`CMP_EQ` tail) |
 | 7 | `CMA` | `1111 0100` | `ACC <- ~ACC` | 1 | 1 | `==` (`CMP_EQ`) |
-| 8 | `TCS` | `1111 1001` | `ACC <- 9 + CY`; `CY <- 0` | 1 | 1 | `<` (`CMP_LT`), `for` loops |
+| 8 | `TCS` | `1111 1001` | `ACC <- 9 + CY`; `CY <- 0` | 1 | 1 | *not emitted since PF-046i* (was `<`, `for`); Tier B |
 | 9 | `FIM Pp,D` | `0010 PPP0`, `DDDD DDDD` | `R(2p) <- D[7:4]`, `R(2p+1) <- D[3:0]` | 2 | 2 | `u8` literals, `LOAD_ADDR` |
 | 10 | `JCN C,A` | `0001 CCCC`, `AAAA AAAA` | if cond(C): `PC <- {page, A}` where `page` is the page of the *next* instruction | 2 | 2 | `if`/`else`, `for` (`BRANCH_Z/NZ`) |
 | 11 | `JUN A12` | `0100 AAAA`, `AAAA AAAA` | `PC <- A12` | 2 | 2 | `for` back-edge, `if` join (`JUMP`) |
 | 12 | `JMS A12` | `0101 AAAA`, `AAAA AAAA` | push (address of next instr); `PC <- A12` | 2 | 2 | every function call (`CALL`, incl. `_start -> main`) |
 | 13 | `BBL N` | `1100 NNNN` | pop; `ACC <- N`; `PC <- popped` | 1 | 1 | every `return` (`RET` emits `BBL 0`) |
 | 14 | `HLT` | `0000 0001` | stop; `halted <- 1`; `PC` frozen | 1 | 1 | `_start` epilogue after `main` returns |
+| 15 | `CLC` | `1111 0001` | `CY <- 0` | 1 | 1 | before every `ADD`/`SUB` (stale-carry fix) |
+| 16 | `CMC` | `1111 0011` | `CY <- ~CY` | 1 | 1 | comparison tails (`<`, `>`, `<=`, `!=`, `for`) |
+| 17 | `TCC` | `1111 0111` | `ACC <- CY`; `CY <- 0` | 1 | 1 | comparison tails (`==`, `<`, `for`) |
 
-That is **14 opcodes**. The Nib-observed `JCN` conditions are `0x4` and
-`0xC`; Nibble-4 implements the full 4-bit condition field anyway (bits: 3 =
+Rows 1-7, 9-17 (that is, everything except `TCS`) are the **16 opcodes that
+plain Nib programs emit today**. The Nib-observed `JCN` conditions are `0x4` and
+`0xC`; Ingot-4 implements the full 4-bit condition field anyway (bits: 3 =
 invert, 2 = `ACC == 0`, 1 = `CY == 1`, 0 = `TEST` pin) because the extra
 logic is a 4-input OR plus one XOR.
 
@@ -238,17 +278,19 @@ JCN condition truth table (`T` = test result, then optionally inverted):
 
 | Tier | Opcodes | Decision |
 |---|---|---|
-| **A - core (14)** | table above | **Required in v1.** This is the contract. |
-| **B - free riders (2)** | `NOP` (`0x00`), `CLC` (`0xF1`) | **Implement in v1.** `NOP` is the all-zero byte (decodes to "do nothing", also what an unprogrammed ROM reads). `CLC` is needed by the *fix* for defect 3.3-1 (the backend must emit `CLC` before `ADD`); adding it later would force a silicon respin, so it is in from the start. Cost: one decode term. |
+| **A - core (16)** | rows 1-7 and 9-17 of the table | **Required in v1.** This is the contract. It is the measured set of plain Nib programs on 2026-12-07. |
+| **A2 - `&` lowering (3)** | `CLB` (`0xF0`: `ACC <- 0, CY <- 0`), `RAL` (`0xF5`: `{CY,ACC} <- {ACC,CY}` rotated left through carry), `RAR` (`0xF6`: rotated right through carry) | **Implement in v1 (proposed; owner to confirm, see section 16 Q4).** Nib's `&` and `&&` are now compiled to a rotate-and-add sequence that uses these three. The cost is three decode terms plus a rotate mux on `ACC`/`CY`. |
+| **B - free riders (2)** | `NOP` (`0x00`), `TCS` (`0xF9`) | **Implement in v1.** `NOP` is the all-zero byte (decodes to "do nothing", also what an unprogrammed ROM reads). `TCS` is no longer emitted but older compilers, hand-assembled programs and the oracles all define it, and the adder path (B forced to `1001`) already exists; dropping it would only save one decode term. (`CLC`, which Q4 originally listed under Tier B, graduated to Tier A because the compiler now emits it.) |
 | **C - RAM profile (3)** | `SRC`, `RDM`, `WRM` | **Not in v1.** Backend-reachable, never emitted from Nib source. Specified as a later profile if Nib `static` variables are ever lowered to RAM. Adds 64+ flops of RAM and an address register. |
-| **D - everything else** | `INC`, `ISZ`, `FIN`, `JIN`, `STC`, `CMC`, `RAL`, `RAR`, `TCC`, `DAC`, `DAA`, `KBP`, `DCL`, `WMP`, `WRR`, `WPM`, `WR0-3`, `RD0-3`, `RDR`, `SBM`, `ADM`, `CLB` | **Out of scope.** Unimplemented opcodes decode as `NOP` (documented, deterministic), so a stray byte never wedges the machine. The lock-step harness treats any golden program containing one as a harness error. |
+| **D - everything else** | `INC`, `ISZ`, `FIN`, `JIN`, `STC`, `DAC`, `DAA`, `KBP`, `DCL`, `WMP`, `WRR`, `WPM`, `WR0-3`, `RD0-3`, `RDR`, `SBM`, `ADM` | **Out of scope.** Unimplemented opcodes decode as `NOP` (documented, deterministic), so a stray byte never wedges the machine. The lock-step harness treats any golden program containing one as a harness error. |
 
-So **v1 hardware = 14 + 2 = 16 opcodes**; the *measured Nib subset* remains
-the 14 of Tier A. The harness reports unused Tier-B opcodes as "implemented,
-not yet exercised by any golden program" until a golden program uses them
-(PF-046f adds a `CLC` unit program).
+So **v1 hardware = 16 + 3 + 2 = 21 opcodes**; the *measured Nib subset*
+is the 16 of Tier A (19 with `&`). The harness reports implemented opcodes not
+yet exercised by any golden program (`NOP`, `TCS`, and any of `CLB`/`RAL`/`RAR`
+until a golden program uses them) as "implemented, not yet exercised" (the
+U-series unit programs of section 10.3 cover them).
 
-`HLT` deviates from silicon 4004 (which has no halt). On Nibble-4 it sets a
+`HLT` deviates from silicon 4004 (which has no halt). On Ingot-4 it sets a
 `halted` flip-flop that freezes the PC and drives an output pin. It is
 behaviourally identical to the oracles' `HLT` (07d).
 
@@ -257,7 +299,7 @@ behaviourally identical to the oracles' `HLT` (07d).
 ## 5. Architectural state
 
 ```
-   +------------------------------- Nibble-4 programmer's model ----------------+
+   +------------------------------- Ingot-4 programmer's model ----------------+
    |                                                                            |
    |  ACC   4 bits   accumulator: implicit source/destination of arithmetic     |
    |  CY    1 bit    carry / not-borrow flag                                    |
@@ -302,7 +344,7 @@ thousands. Source: 07d2.)
 
 ### 6.1 Execution model: one byte per clock
 
-The oracles execute one *instruction* per `step()`. Nibble-4 is a classic
+The oracles execute one *instruction* per `step()`. Ingot-4 is a classic
 byte-serial machine, designed to be as small as it can be and easy to draw:
 
 - Every clock, the CPU puts `PC` on the address bus, reads one byte from
@@ -318,11 +360,11 @@ byte-serial machine, designed to be as small as it can be and easy to draw:
 
 ```
  clock:   1        2        3        4        5
- PC:      0x000    0x001    0x002    0x003    0x004 ...
- fetch:   D0       B0       50       05       01        (the 5+7 program: LDM 0; XCH R0; JMS 5; HLT)
- phase:   0        0        0        1        0
- action:  LDM 0    XCH R0   latch    JMS 5    HLT
-                            0x50     (2nd byte)
+ PC:      0x000    0x001    0x003    0x004    0x005 ...
+ fetch:   50       03       D5       B2       D7        (the 5+7 program: JMS 3; HLT; LDM 5; XCH R2; LDM 7 ...)
+ phase:   0        1        0        0        0
+ action:  latch    JMS 3    LDM 5    XCH R2   LDM 7
+          0x50     (2nd byte; push 0x002, PC <- 3)
 ```
 
 Because `PC` has already advanced past the second byte when a two-byte
@@ -352,7 +394,9 @@ instruction executes, the *return address* for `JMS` is simply the current
 
 One adder serves `ADD`, `SUB` (B inverted, carry-in inverted), `IAC` (B = 0,
 cin = 1) and, with B forced to `1001`, `TCS`. `CMA` is a bank of four `NOT`
-gates through the result mux. `XCH` writes `ACC` to `Rn` and `Rn` to `ACC` in
+gates through the result mux; `TCC` and `CLB` are constants into the same mux;
+`RAL`/`RAR` are wire permutations of `{CY,ACC}` (no logic, just routing into
+the mux). `CLC` and `CMC` only touch the carry flop. `XCH` writes `ACC` to `Rn` and `Rn` to `ACC` in
 the same clock (two independent write ports; the register file's write data
 mux selects `ACC`, and the accumulator's write mux selects `Rn`).
 
@@ -397,7 +441,7 @@ networks; the netlist builder reuses that recipe (section 9).
 
 | Need | v1 | Evidence |
 |---|---|---|
-| Program memory (ROM) | **Yes.** Nib programs: 14 to 58 bytes (5+7: 19 B; Fibonacci unrolled: 44 B). | measured in section 10.3 |
+| Program memory (ROM) | **Yes.** Nib programs: 8 to 41 bytes (5+7: 12 B; Fibonacci unrolled: 32 B; the multiply loop: 41 B). | measured in section 10.3 |
 | Data RAM | **No.** Nib variables live in `R0..R15`; no `SRC/RDM/WRM` emitted. | section 3.2 |
 | I/O instructions | **No.** Nib has no I/O (backend turns `SYSCALL` into a comment). | NIB01 |
 | Observing results | Needed for demos: some way to see `Rn`/`ACC`. | section 7.4 |
@@ -440,7 +484,7 @@ microcontroller, an FPGA, a small EEPROM) answers.
   data in) must fit in a clock period, which is trivially true at the slow
   clocks (kHz to low MHz) a demo board supports.
 - Pin cost: 8 data in + address out. With **PC width W=8** (a 256-byte code
-  window: more than 4x our largest golden program) the address is exactly the
+  window: more than 6x our largest golden program) the address is exactly the
   8 `uo_out` pins and every `JCN` target is in-page by construction, which
   also removes the page-boundary corner case from the TT profile.
 
@@ -536,11 +580,11 @@ oracles).
 
 ## 9. Mapping of each block to existing gate recipes
 
-The netlist builders (PF-046c) are *generators*: Python functions that emit
+The netlist builders (PF-046c) are *generators*: functions (Rust `hnl-builder`; the frozen Python lane used Python) that emit
 `gate-netlist-format` instances and nets using the same structure as the
 existing simulation code, so each block can be compared with its counterpart.
 
-| Nibble-4 block | Recipe to follow (existing code) | Netlist cells | Notes |
+| Ingot-4 block | Recipe to follow (existing code) | Netlist cells | Notes |
 |---|---|---|---|
 | Full adder, 4-bit ripple adder | `arithmetic/adders.py` (`half_adder`, `full_adder`, `ripple_carry_adder`) | `XOR2`, `AND2`, `OR2` | Reproduce the same gate structure so gate counts line up |
 | ALU (add, sub, inc, complement) | `arithmetic/alu.py`, wrapped by `intel4004_gatelevel/alu.py` (`GateALU`) | adder + `XOR2`/`MUX2` operand conditioning | `SUB` = invert B and carry-in |
@@ -549,7 +593,7 @@ existing simulation code, so each block can be compared with its counterpart.
 | Accumulator, carry | `registers.py` (`Accumulator`, `CarryFlag`) | 5 `DFF_R` + write muxes | |
 | Program counter + increment | `intel4004_gatelevel/pc.py` | W `DFF_R` + W half-adder chain + `MUX2` | `increment2` is *not* needed (byte-serial fetch) |
 | Return stack | `intel4004_gatelevel/stack.py` (`HardwareStack`) | 3W `DFF_R`, 2-bit mod-3 pointer, W-bit `MUX2` read/write select | |
-| Decoder | `intel4004_gatelevel/decoder.py` (`decode`) | `AND2/3/4`, `OR2/3/4`, `NOT` | Reduced to the 16 opcodes of 4.2/4.3; unmatched = `NOP` |
+| Decoder | `intel4004_gatelevel/decoder.py` (`decode`) | `AND2/3/4`, `OR2/3/4`, `NOT` | Reduced to the 21 opcodes of 4.2/4.3; unmatched = `NOP` |
 | Fetch phase, IR, HALTED | new (tiny) | 10 `DFF_R` + logic | Not in the oracles; behaviour must be invisible at instruction boundaries |
 | TT wrapper, debug peek | new, netlist-only | `MUX2` | Verified separately |
 
@@ -572,7 +616,7 @@ authoritative count is whatever Yosys `stat` reports on the written netlist.
               v               v                v
    intel4004-simulator   NETLIST on        intel4004-gatelevel
      (behavioural)       a netlist sim      (gate-level, oracle 2)
-      oracle 1           (Nibble-4)
+      oracle 1           (Ingot-4)
               |               |                |
               +------ per-instruction traces --+
                               |
@@ -594,15 +638,14 @@ printing the last 5 instructions of all three. Notes:
   harness normalises both into the tuple above. Maximum step counts must be
   identical on all three (a mismatch here earlier produced a *false* divergence
   report during the survey - keep a single `max_steps`).
-- "Netlist on `hardware-vm`" requires the sequential primitive and an HNL
-  executor (section 11). If PF-046b chooses a dedicated HNL evaluator rather
-  than extending `hardware-vm`'s HIR engine, the harness uses that evaluator;
-  the spec requirement is "our netlist, executed by our own simulator", not a
-  particular class name.
+- "Netlist on `hardware-vm`" is the Rust HNL simulator `hardware-vm::hnl`
+  (#21017); the Rust lock-step crate `cpu-lockstep` (#20807) wraps the three
+  runs behind oracle adapters. The spec requirement is "our netlist, executed
+  by our own simulator", not a particular class name.
 - The harness never edits an oracle. A mismatch is a bug in the netlist (or in
   the compiler), and the fix lands there.
 
-### 10.2 Block-level checks (PF-046c)
+### 10.2 Block-level checks (PF-046c; Rust `ingot4-netlist` + `hw-proof`)
 
 Each builder is compared with its `intel4004-gatelevel` counterpart:
 exhaustively where the input space allows (ALU: 4+4+1 input bits, all `ADD`
@@ -612,69 +655,103 @@ seed elsewhere (register file, PC, stack, with sequences that overflow the
 
 ### 10.3 Golden programs
 
-Measured on 2026-11-30 (identical final state on both oracles).
+Re-measured on 2026-12-07 with the Rust `nib-compiler` (`compile_source`) and
+`intel4004-simulator` (run from reset, step limit 100,000), after PF-046i. The
+measurement was done in a throwaway scratch test (not committed): compile each
+source, run to `HLT`, read `registers`, `accumulator`, `carry` and `halted`.
+Register layout: `v1`/`R1` is the return-value register, and each `let` takes
+the next free register from `R2`; a `for` loop takes two more (the loop
+variable and its evaluated-once bound) and the comparison temporary is the
+next. `R0`, unlisted registers, `ACC` and `CY` are `0` at halt (the final
+instruction is `BBL 0`, then `_start` executes `HLT`). Steps are retired
+instructions, including `HLT`.
 
-| ID | Program | Size | Expected final state | Exercises |
-|---|---|---:|---|---|
-| **G1** | `fn main() { let a: u4 = 5; let b: u4 = 7; let c: u4 = a +% b; }` | 19 B | `R1=12 R2=5 R3=7 R4=12`, `ACC=0`, halted | `LDM XCH LD ADD JMS BBL HLT` |
-| **G2** | Fibonacci, **unrolled** (`f0=0,f1=1,f2=f0+f1 ... f7=f5+f6`) | 44 B | `R2..R9 = 0 1 1 2 3 5 8 13`, `R1=13`, halted | long `LD/ADD/XCH` chains, 2-nibble register use |
-| **G3** | Call + return: `fn inc(x: u4) -> u4 { return x +% 1; } fn main() { let y: u4 = inc(5); }` | 26 B | `R1=6 R2=6 R3=5`, halted | nested `JMS`/`BBL`, stack push/pop |
-| **G4** | `u8` literal: `let x: u8 = 100; let y: u8 = 27;` | 14 B | `R0=1 R1=11 R2=4 R3=11` | `FIM` |
-| **G5** | Branching: `if a == 3 { b = 9; } else { b = 1; }` | 34 B | `R1=1 R2=3 R3=1` (the *wrong* arm, defect 3.3-3, identical on all) | `SUB CMA IAC JCN JUN` |
-| **G6 (calc kernel, blocked)** | `fn mul(a: u4) -> u4` looping `r = r +% a` four times, `main` calling `mul(3)` | ~58 B | `R?=12`, halted (**after PF-046i**) | `for` loop: `SUB TCS JCN JUN`, accumulate, return value |
-| **G7 (Fibonacci, loop, blocked)** | same Fibonacci as G2 inside a `for` | ~45 B | F(7) after the loop (**after PF-046i**) | loop-carried state |
-| **U1** | hand-assembled `CLC; ADD` unit programs | few B | per 07d | Tier-B `CLC`, carry-in cases |
+| ID | Program (Nib source) | Bytes | Expected final state (all halted, `ACC=0`, `CY=0` unless noted) | Steps | Exercises |
+|---|---|---:|---|---:|---|
+| **G1** | `fn main() { let a: u4 = 5; let b: u4 = 7; let c: u4 = a +% b; }` | 12 | `R2=5 R3=7 R4=12` | 11 | `LDM XCH CLC LD ADD JMS BBL HLT` |
+| **G2** | Fibonacci, **unrolled**: `fn main() { let f0: u4 = 0; let f1: u4 = 1; let f2: u4 = f0 +% f1; let f3: u4 = f1 +% f2; let f4: u4 = f2 +% f3; let f5: u4 = f3 +% f4; let f6: u4 = f4 +% f5; let f7: u4 = f5 +% f6; }` | 32 | `R2..R9 = 0 1 1 2 3 5 8 13` | 31 | long `CLC/LD/ADD/XCH` chains |
+| **G3** | `fn inc(x: u4) -> u4 { return x +% 1; } fn main() { let y: u4 = inc(5); }` | 18 | `R1=6 R2=6` | 15 | nested `JMS`/`BBL`, stack push/pop |
+| **G4** | `fn main() { let x: u8 = 100; let y: u8 = 27; }` | 8 | `R2=1 R3=11` (the pair `P1` holds the second literal; see 3.3) | 5 | `FIM` |
+| **G5** | `fn main() { let a: u4 = 3; let b: u4 = 0; if a == 3 { b = 9; } else { b = 1; } }` | 26 | `R2=3 R3=9 R4=1 R5=3` (the **then** arm: `b=9`) | 21 | `CLC SUB CMA IAC TCC JCN JUN` |
+| **G5e** | the same program with `a = 4` (the **else** arm) | 26 | `R2=4 R3=1 R4=0 R5=3` | 20 | the other `JCN` direction |
+| **G6** | `fn mul(a: u4) -> u4 { let r: u4 = 0; for i: u4 in 0..4 { r = r +% a; } return r; } fn main() { let p: u4 = mul(3); }` | 41 | `R1=12 R2=12 R3=12 R4=4 R5=4` (`R1` is the return value; `R2` is `a` inside `mul` and `p` in `main`; `R3=r`; `R4=i`; `R5` the bound) | 101 | `for` loop: `SUB CMC TCC JCN JUN`, accumulate, call and return value |
+| **G7** | Fibonacci in a loop: `fn main() { let a: u4 = 0; let b: u4 = 1; for i: u4 in 0..7 { let t: u4 = a +% b; a = b; b = t; } }` | 37 | `R1=1 R2=13 R3=5 R4=7 R5=7` (`a=F(7)=13`; `b=F(8)=21 mod 16=5`; `R4=i=7`; `R5` the bound) | 180 | loop-carried state, `let` inside a loop body |
+| **U1** | hand-assembled `CLC; ADD`, and `CLC`/`CMC`/`TCC` carry cases | few | per 07d | - | Tier A carry instructions |
+| **U2** | hand-assembled `CLB`, `RAL`, `RAR`, and the Nib `x & y` programs over all 256 `u4` pairs | few / one per pair | per 07d; `x & y` agrees with Rust `x & y` | - | Tier A2 |
+| **U3** | hand-assembled `NOP`, `TCS`, and every Tier-D byte (decodes as `NOP`) | few | per 07d for `NOP`/`TCS`; Tier D is a *netlist-only* spec check, not an oracle comparison | - | Tier B and the decode default |
 
-Acceptance for the plan: G1-G5 (and U1) agree three ways; G6/G7 are
-specified now so PF-046i has a concrete target and become required once
-PF-046i lands. The final state of G1 is verified by the repository's own
-`nib-compiler` + both simulators; its hex image is `d0b0500501d5b1a1b2d7b1a1b3a283b1a1b4c0`.
+Hex images (for the ROM models and the fixtures): G1
+`500301d5b2d7b3f1a283b4c0`; G2
+`500301d0b2d1b3f1a283b4f1a384b5f1a485b6f1a586b7f1a687b8f1a788b9c0`; G3
+`500b01d1b1f1a281b1c0c0d5b25003a1b2c0`; G4 `5003012264221bc0`; G5
+`500301d3b2d0b3d3b5f1a295f4f2f7b4a41417d9b34019d1b3c0`; G6
+`502201d0b3d0b4d4b5f1a495f3f7b6a6141ef1a382b3d1b1f1a481b44009a3b1c0c0d3b25003a1b2c0`;
+G7 `500301d0b2d1b3d0b4d7b5f1a495f3f7b6a61424f1a283b6a3b2a6b3d1b1f1a481b4400bc0`.
+(G5e differs from G5 only in the literal: byte 8 is `D4`.) The committed
+fixtures under `code/specs/data/ingot4/golden/` (ING00) are generated from the
+compiler by a Rust `gen` binary, and a `check` binary fails if the compiler
+output drifts; the hex above is the 2026-12-07 snapshot.
+
+What changed against the 2026-11-30 table: every `CLC` insertion changed the
+byte lengths (G1 19 -> 12 B because the `_start` stub no longer emits
+`LDM 0; XCH R0` and the dead temporaries are gone; G2 44 -> 32 B; G3 26 -> 18
+B; G4 14 -> 8 B), the register numbering shifted (`R1` is now the return
+register and temporaries are reused), and **G5's old expected state encoded
+the inverted-`==` bug (the wrong arm) and is replaced** (G5 takes the then arm;
+G5e is new). G6 and G7 were specified but "blocked"; they are now written out
+in full, measured, and **required**.
+
+Acceptance for the plan: G1-G7 and U1-U3 agree three ways (behavioural
+simulator, Ingot-4 netlist on the Rust HNL simulator, `intel4004-gatelevel`).
+All of G1-G7 were verified by running the compiler's bytes on the behavioural
+simulator; the gate-level oracle agreement is part of the harness (#20807) and
+is not claimed until that lands.
 
 Disassembly of G1, to make the byte-serial walk concrete:
 
 ```
  addr  bytes   asm            effect
- 000   D0      LDM 0
- 001   B0      XCH R0         R0 = 0
- 002   50 05   JMS 0x005      push 0x004; PC = 5
- 004   01      HLT            (reached after main returns)
- 005   D5      LDM 5          _fn_main
- 006   B1      XCH R1
- 007   A1      LD  R1
- 008   B2      XCH R2         a = 5
- 009   D7      LDM 7
- 00A   B1      XCH R1
- 00B   A1      LD  R1
- 00C   B3      XCH R3         b = 7
- 00D   A2      LD  R2
- 00E   83      ADD R3         ACC = 12
- 00F   B1      XCH R1
- 010   A1      LD  R1
- 011   B4      XCH R4         c = 12
- 012   C0      BBL 0          pop 0x004; ACC = 0
+ 000   50 03   JMS 0x003      push 0x002; PC = 3
+ 002   01      HLT            (reached after main returns)
+ 003   D5      LDM 5          _fn_main
+ 004   B2      XCH R2         a = 5
+ 005   D7      LDM 7
+ 006   B3      XCH R3         b = 7
+ 007   F1      CLC            (the stale-carry fix: clear carry before ADD)
+ 008   A2      LD  R2
+ 009   83      ADD R3         ACC = 12
+ 00A   B4      XCH R4         c = 12
+ 00B   C0      BBL 0          pop 0x002; ACC = 0
 ```
 
 ---
 
 ## 11. The critical path
 
-Nothing in sections 4-10 can be demonstrated until the toolchain can express
-a **clocked** netlist. The honest status, verified in the source (2026-11-30):
+This section was written on 2026-11-30 as a list of gaps. It is kept, with
+status, because it is the order in which the pieces had to exist. **Revised
+2026-12-07: every remaining item is implemented in Rust** (the owner's
+decision); the Python work that already exists (PF-046b `HnlSimulator`,
+PF-046c `nibble4-netlist` builders) is a **frozen earlier lane**: it stays as
+it is, nothing new depends on it, and the Rust kit supersedes it. ING00
+describes the kit as a chip-independent set of crates that every later Ingot
+chip reuses.
 
-| # | Gap | Evidence | Needed for |
+| # | Gap (as found 2026-11-30) | Status and where it lands now | Issue |
 |---|---|---|---|
-| **1** | **No executable flip-flop.** HNL *names* `DFF/DFF_R` (cells.py), tech-mapping *maps* them, HIR has edge-sensitivity types - but there is no code that *simulates* a clocked cell. `hardware-vm` v0.1 evaluates `ContAssign` only; behavioural processes are documented as v0.2. | `hardware_vm/vm.py` docstring | everything: CPU state is flops |
-| **2** | **No HNL executor.** `hardware-vm` consumes HIR, not HNL; our generated CPU is naturally an HNL netlist. | `HardwareVM.__init__(hir)` | three-way harness |
-| **3** | **`synthesis` and `hdl-elaboration` are combinational only.** No flip-flop inference, no `always` handling. | `synthesis/synth.py`; `PF00 Appendix C` | only matters if we *write* the CPU in Verilog; our plan generates HNL directly, so this is **not** on the critical path |
-| **4** | **No HNL -> structural Verilog writer.** `real-fpga-export` writes Verilog from HIR only. | `verilog_writer.py` | Verilator lint, Yosys, FPGA, TT |
-| **5** | Stack/regs/pc recipes exist only as simulation code, not as netlist builders. | section 9 | PF-046c/d |
-| **6** | Nib backend defects (3.3) | section 3.3 | golden G6/G7, demo credibility |
-| **7** | Real `sky130_fd_sc_hd` cell data; our `standard-cell-library`/`sky130-pdk` are teaching subsets | PF00 App. C | only for our *own* P&R; irrelevant if TT's flow does the physical work |
+| **1** | No executable flip-flop; `hardware-vm` evaluated `ContAssign` only. | Python `HnlSimulator` exists (frozen). Rust: cycle-accurate HNL simulator in `hardware-vm::hnl`. | #21017 |
+| **2** | No HNL executor (`hardware-vm` consumed HIR, not HNL). | Same item; plus `flatten()` and the rules R8/R9/R10/R13 in `gate-netlist-format` so a hierarchical netlist can be simulated and proved. | #21016, #21017 |
+| **3** | `synthesis` and `hdl-elaboration` are combinational only. | Still **not on the critical path**: the netlist is generated structurally. | - |
+| **4** | No HNL -> structural Verilog writer. | Rust `hnl-verilog`. | #20809 |
+| **5** | Stack/regs/pc recipes only as simulation code. | Python builders exist (frozen). Rust: `hnl-builder` (with block hierarchy, #20798) and the six Ingot-4 blocks in `ingot4-netlist`, then the top-level core. | #21018, #21019, #20797 |
+| **6** | Nib backend defects (3.3). | **Done** (PF-046i; PRs #20601, #20602, #20604, #20605, #20608, #20612, #20614, #20616, #20628). | - |
+| **7** | Real `sky130_fd_sc_hd` cell data. | Unchanged: irrelevant if the Tiny Tapeout flow does the physical work. | - |
 
-So the dependency order is: **(1) DFF primitive and its simulation** ->
-(2) HNL executor -> (5) block builders -> top-level -> (4) Verilog writer ->
-external oracles -> FPGA/TT. Item 3 is deliberately avoided by generating the
-netlist structurally.
+Dependency order now: `gate-netlist-format` flatten and rules -> HNL simulator
+-> `hnl-builder` -> blocks -> top-level core -> `cpu-lockstep` -> Verilog
+writer -> external oracles -> FPGA/Tiny Tapeout. The verification track
+(`hnl-aig`, `hw-proof`, the Warrant Rust-lane profile, VER29 linking) runs
+beside it and is specified in ING00.
 
 ---
 
@@ -688,26 +765,27 @@ Our simulators check each other; external tools check *us*:
   mismatches). Stretch: a Verilator C++ testbench replays golden programs and
   its trace is compared to the harness trace (a fourth vote).
 - **Yosys** (*not installed locally today*): `read_verilog; synth -top
-  nibble4_core; stat` reports a **real gate/cell count and flop count**, which
+  ingot4_core; stat` reports a **real gate/cell count and flop count**, which
   replaces our estimates (sections 5, 7.2). Also `equiv`-style miter checks
   against a second independently generated netlist are possible later.
 - **iverilog / nextpnr / icepack**: not installed; needed for sections 13-14.
 
 Toolchain setup (installing yosys, nextpnr, an iCE40 programmer) is a
-local-machine action tracked in PF-046e/PF-046h, not part of this spec PR.
+local-machine action tracked with the Verilog writer (#20809) and the Tiny
+Tapeout package (#21022), not part of this spec PR.
 
 ---
 
 ## 13. FPGA path
 
 ```
- Nibble-4 netlist (HNL JSON)
+ Ingot-4 netlist (HNL JSON)
         |  PF-046e: HNL -> structural Verilog writer
         v
- nibble4_core.v  (+ fpga_top.v: ROM from Nib hex via $readmemh, clock divider, pin map)
+ ingot4_core.v  (+ fpga_top.v: ROM from Nib hex via $readmemh, clock divider, pin map)
         |  yosys  synth_ice40  -top fpga_top
         v
- nextpnr-ice40 --<device> --package <pkg> --pcf nibble4.pcf
+ nextpnr-ice40 --<device> --package <pkg> --pcf ingot4.pcf
         |
         v
  icepack  ->  .bin   ->  iceprog / openFPGAloader   (board)
@@ -741,7 +819,7 @@ Notes:
 
 `src/` Verilog (core + wrapper), `info.yaml` (title, author, description, pin
 descriptions per 7.3, clock rate, tile count), `docs/info.md` (how it works:
-this spec condensed), a cocotb test replaying G1-G5, and a LICENSE.
+this spec condensed), a cocotb test replaying G1-G7, and a LICENSE.
 
 ### 14.3 Owner actions (cannot be delegated)
 
@@ -759,95 +837,65 @@ Claude's role ends at "a lint-clean, simulated, hardened-in-CI-ready package".
 
 ## 15. Work items
 
-Each item is one PR (spec/tests/implementation/changelog per repo rules).
-Order is a dependency order; sizes are rough.
+Revised 2026-12-07. **Tracking lives in GitHub issues (epic #20816), not in
+this file**; the PF-046 labels are kept so older references still resolve. All
+remaining work is implemented in **Rust** (owner decision, 2026-12-07). The
+Python slices PF-046b and PF-046c were implemented earlier
+(`python/hardware-vm` `HnlSimulator`, `python/nibble4-netlist`, PRs #20606,
+#20607 and its siblings); that lane is **frozen**: it keeps its names, is not
+extended, and nothing new depends on it.
 
-**PF-046a - this spec.** Done when reviewed by the owner; open questions
-(section 16) answered or deferred.
+| Item | Was | Now (Rust) | Issue |
+|---|---|---|---|
+| **PF-046a** | this spec | done; revised here with the owner answers | #20795 |
+| **PF-046b** | flip-flop primitive + HNL executor | `hardware-vm::hnl` cycle-accurate simulator, with `gate-netlist-format` `flatten()` and rules R8/R9/R10/R13 | #21016, #21017 |
+| **PF-046c** | structural netlist builders | `hnl-builder` (block hierarchy #20798) and the six Ingot-4 blocks in `ingot4-netlist`: adder+ALU, registers+accumulator, PC, stack, decoder, fetch/IR/HALTED | #21018, #21019 |
+| **PF-046d** | top-level netlist | `ingot4_core` (W=8 and W=12 builds, optional debug peek) | #20797 |
+| **PF-046e** | structural Verilog writer | `hnl-verilog`, Verilator lint, Yosys equivalence and `stat` | #20809 |
+| **PF-046f** | lock-step harness | `cpu-lockstep` + the golden corpus (G1-G7, U1-U3) | #20807 |
+| **PF-046g** | product page, demo, post B16 | unchanged (separate chore; must use the Ingot-4 name) | - |
+| **PF-046h** | real hardware (optional) | Tiny Tapeout package `tt_um_ingot4` (the FPGA profile is W=12; no board chosen); submission is an owner action | #21022 |
+| **PF-046i** | Nib backend: loops and comparisons | **done** (PRs #20601, #20602, #20604, #20605, #20608, #20612, #20614, #20616, #20628) | - |
+| **PF-046j** | toolchain quirks (Python >= 3.12) | unchanged; applies only to the frozen Python lane | - |
 
-**PF-046b - flip-flop primitive (critical path).**
-- Add a clocked cell to the execution stack: HNL `DFF_R` (D, CLK, R; async
-  active-high reset per `gate-netlist-format`) with an executable model, and an
-  **HNL executor** able to evaluate a netlist cycle by cycle (extend
-  `hardware-vm` with an HNL front end, or a sibling `hnl-simulator`; decision
-  recorded in the PR). Include HIR `Process`/`posedge` support only if cheap.
-- Acceptance: (1) a 4-bit counter netlist (4 `DFF_R` + incrementer) counts
-  0..15..0 over 20 clocks with reset; (2) JSON round-trip
-  (`Netlist.to_json_str` -> `from_json_str`) of the counter is lossless and
-  re-simulates identically; (3) two-flop shift register propagates on the clock
-  edge, not before (a race/ordering test); (4) >=95% coverage; spec updates for
-  `gate-netlist-format` and `hardware-vm` call out the delta.
+Acceptance criteria are unchanged in spirit and sharper in checks:
 
-**PF-046c - structural netlist builders** (split into 2-3 PRs, "c1 adder+ALU",
-"c2 registers+accumulator+PC", "c3 stack+decoder").
-- One generator per block (section 9), parametric in `W`.
-- Acceptance: each block is exhaustively (ALU, decoder) or seeded-randomly
-  (registers, PC, stack, >=10k vectors incl. 4+ nested calls) equivalent to
-  its `intel4004-gatelevel` counterpart under the PF-046b executor; gate/flop
-  counts printed.
-
-**PF-046d - top-level netlist.**
-- Compose blocks into `nibble4_core` (+ fetch phase, IR, HALTED), W=8 and
-  W=12 builds, optional debug peek.
-- Acceptance: after reset, with a Python-side ROM model, G1 produces the same
+- **PF-046b.** A 4-bit counter netlist counts 0..15..0 with reset; the JSON
+  round-trip is lossless and re-simulates identically; a two-flop shift
+  register moves on the clock edge, not before. At least 95% coverage.
+- **PF-046c.** Each block is exhaustively (ALU, decoder) or seeded-randomly
+  (registers, PC, stack, at least 10k vectors including 4+ nested calls)
+  equivalent to its `intel4004-gatelevel` counterpart; ING00 adds exhaustive
+  and SAT/DRAT block proofs with sabotage controls.
+- **PF-046d.** After reset, with a Rust ROM model, G1 produces the same
   `(pc, acc, carry, registers)` trace as `intel4004-simulator` at every
   instruction boundary; stack-overflow wrap behaviour matches on a crafted
   4-deep call program.
-
-**PF-046e - structural Verilog writer.**
-- HNL -> Verilog, one module per HNL module, cell-level (no behavioural
-  shortcuts), deterministic output.
-- Acceptance: `verilator --lint-only -Wall` clean on W=8 and W=12 cores; a
-  Verilator testbench reproduces the G1 trace; `yosys synth; stat` (after the
-  tool is installed) reports gate and flop counts recorded in the spec
-  (replacing the estimates); a recorded decision on whether the core fits one
-  Tiny Tapeout tile.
-
-**PF-046f - lock-step harness.**
-- Nib -> hex -> three runs -> normalised traces -> first-divergence report.
-  Golden corpus in the repo (source, hex, expected final state).
-- Acceptance: G1-G5 and U1 agree three ways (G6/G7 once PF-046i is merged).
-  Mismatches are resolved in the netlist, never the oracles; the harness has a
-  mutation test (inject a wrong gate, harness must fail within the first
-  affected instruction).
-
-**PF-046g - product page, demo, post B16.**
-- Interactive page: pick a golden program, step the netlist, watch registers
-  and the datapath light up, with honest copy (naming, section 2; the "ROM is
-  external" caveat).
-- Acceptance: demo runs from checked-in artefacts; page claims match this spec.
-
-**PF-046h - real hardware (optional).**
-- FPGA build (section 13) then Tiny Tapeout package (section 14).
-- Acceptance: FPGA runs G1-G5 with LED/pin-observable results; TT repo passes
-  the template's CI (lint, cocotb, harden) - the submission click remains the
-  owner's.
-
-**PF-046i - Nib backend: loops and comparisons (prerequisite for G5-G7
-meaning and for B16).** Fix defects 3.3-2 and 3.3-3; add `CLC` before `ADD`
-(3.3-1); make `&` either lowered or rejected with a clear error. Acceptance:
-`for i in 0..5` halts with the loop body run five times on both oracles;
-`if 3 == 3` takes the then arm; the stale-carry example yields 5; each change
-has a regression test in `ir-to-intel-4004-compiler` and an end-to-end test in
-`nib-compiler`. **Owned by the Nib backend, not by Nibble-4.**
-
-**PF-046j - toolchain quirks.** Record the Python >= 3.12 requirement for the
-Nib toolchain (and that the system default `python3` may be older) in
-`quirks.d/`; make `nib-compiler` fail with a clear message on older Pythons.
+- **PF-046e.** `verilator --lint-only -Wall` is clean on W=8 and W=12 cores; a
+  Verilator testbench reproduces the G1 trace; `yosys synth; stat` reports
+  gate and flop counts recorded in this spec (replacing the estimates), with a
+  recorded decision on whether the core fits one Tiny Tapeout tile.
+- **PF-046f.** G1-G7 and U1-U3 agree three ways. Mismatches are resolved in
+  the netlist, never in the oracles. The harness has a mutation test: inject a
+  wrong gate, and the harness must fail within the first affected instruction.
+- **PF-046h.** The Tiny Tapeout repo passes the template's CI (lint, cocotb,
+  harden); the final submission click is the owner's.
 
 ---
 
-## 16. Open questions for the owner
+## 16. Owner questions
 
-| # | Question | Default if unanswered |
+The owner answered on **2026-12-07**: all defaults accepted.
+
+| # | Question | Status |
 |---|---|---|
-| Q1 | Final product name (and the licence)? | "Nibble-4", Apache-2.0 |
-| Q2 | Confirm Option B (external ROM) as the Tiny Tapeout profile? | yes, W=8 |
-| Q3 | Is a debug-peek pin protocol acceptable, or do we spend one more tile on a standalone demo ROM? | peek |
-| Q4 | Ship v1 with Tier B (`NOP`, `CLC`) as specified? | yes |
-| Q5 | Reset the 64 register flops (bigger cells, deterministic) or accept unspecified power-on registers (smaller, programs must initialise)? | reset (determinism first; revisit with the Yosys area number) |
-| Q6 | Which FPGA board (if any) should the FPGA profile target? | none until PF-046h |
-| Q7 | OK to schedule PF-046i (Nib backend fixes) before the product page? | yes |
+| Q1 | Final product name (and the licence)? | **Decided 2026-12-07:** "Ingot-4", Apache-2.0. A trademark check on "Ingot" remains an owner action. |
+| Q2 | Confirm Option B (external ROM) as the Tiny Tapeout profile? | **Decided 2026-12-07:** yes, W=8 (the FPGA profile is W=12). |
+| Q3 | Debug-peek pin protocol, or a standalone demo ROM? | **Decided 2026-12-07:** peek. |
+| Q4 | Ship v1 with Tier B (`NOP`, `CLC`) as specified? | **Decided 2026-12-07:** yes. **Superseded in part by measurement the same day:** `CLC` is now emitted by the compiler (Tier A), `CMC` and `TCC` joined Tier A, `TCS` is no longer emitted (now Tier B), and the new `&` lowering uses `CLB`, `RAL`, `RAR` (Tier A2). v1 is 21 opcodes (section 4.3). The owner's "yes" covers `NOP` and `CLC`; **Tier A2 and the new Tier A members are proposals that need the owner's confirmation.** |
+| Q5 | Reset the 64 register flops, or accept unspecified power-on registers? | **Decided 2026-12-07:** reset (determinism first; revisit with the Yosys area number). |
+| Q6 | Which FPGA board (if any)? | **Decided 2026-12-07:** none yet. |
+| Q7 | Schedule PF-046i (Nib backend fixes) before the product page? | **Decided 2026-12-07:** yes. **Done:** the fixes have landed (section 3.3). |
 
 ---
 
@@ -860,8 +908,9 @@ level" in this repo:
    storage call our gate functions (`full_adder`, `register`). It has no
    netlist; it is an oracle.
 2. A **netlist** (`gate-netlist-format`): data - a list of cell instances and
-   wires. Nibble-4 is this.
-3. A **netlist simulator**: code that evaluates (2) clock by clock, which does
-   not exist yet (PF-046b). Once it does, "Nibble-4 on our simulator" and
-   "the oracle" are two independent implementations of the same contract, and
-   the lock-step harness is the proof that they agree.
+   wires. Ingot-4 is this.
+3. A **netlist simulator**: code that evaluates (2) clock by clock. A Python
+   one exists (frozen lane); the Rust one is `hardware-vm::hnl` (#21017). Once
+   it runs the core, "Ingot-4 on our simulator" and "the oracle" are two
+   independent implementations of the same contract, and the lock-step
+   harness (`cpu-lockstep`, #20807) is the evidence that they agree.
