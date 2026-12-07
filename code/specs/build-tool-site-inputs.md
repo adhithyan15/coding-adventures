@@ -100,7 +100,7 @@ the contract must stay compatible with.
   that repository root by walking up to the *nearest* real `.git`. That is a
   description of the legacy hasher, not a rule this contract keeps: §3.4
   defines the repository root for an active site as the single top-level root
-  of the invocation, never the nearest `.git`.)
+  of the invocation, not the nearest `.git`.)
 - Both sites use shell BUILD files, so `DeclaredSrcs` is empty and the Go
   tool selects them by package-path prefix. `DeclaredSrcs` is populated only
   from evaluated Starlark targets; setting it for a site would switch the
@@ -214,12 +214,14 @@ A declaration has authority only when **all** of the following hold:
    no-link traversal from the repository root (§9). The canonical root never
    comes from the declaration, from a saved plan, or from a path-suffix match.
    The **repository root** is the single top-level root established for the
-   invocation: the `-root` argument if one is given; otherwise the worktree
-   found from the current directory. In the second case active sites are
-   **refused** (`SITE_INPUT_DECLARATION_FOREIGN_ROOT`) if that root is itself
-   inside another worktree or is a submodule (`git rev-parse
-   --show-superproject-working-tree` is non-empty). It is fixed once per run,
-   and it is **never** discovered by searching upward for the nearest `.git`.
+   invocation: the `-root` argument if one is given, otherwise `git rev-parse
+   --show-toplevel` run from the current directory. Active sites are
+   **refused** (`SITE_INPUT_DECLARATION_FOREIGN_ROOT`) if `git rev-parse
+   --show-superproject-working-tree` is non-empty (the root is a submodule),
+   or if `git -C <root>/.. rev-parse --show-toplevel` succeeds (the root is
+   nested inside another worktree). It is fixed once per run. The
+   canonical-root computation never uses a nearer `.git` found *below* the
+   established repository root; such an entry is refused (below), not adopted.
 2. `<root>` is one of the two `packageRoot` values in §3.3.
 3. The declaration's `packageRoot` equals `<root>`.
 4. The declaration's remaining five values equal the table row for `<root>`.
@@ -873,18 +875,21 @@ them:
    `SITE_INPUT_ENTRY_TYPE`, having never been opened for reading. **Device
    files are never opened.** This is the first type admission of §7.4.
 3. **Read-open exactly the held inode.** Obtain a readable descriptor by
-   opening the pinned handle's entry **relative to the held, verified procfs
-   directory handle** (see below). The `thread-self/fd` (or `self/fd`)
-   directory is itself opened with `openat2(..., RESOLVE_BENEATH |
-   RESOLVE_NO_XDEV)` from that handle, and its mount id MUST equal the procfs
-   root's; a kernel without `openat2` is `SITE_INPUT_UNSUPPORTED_HOST`. Each
-   entry is then opened as:
-   `openat(<held procfs fd>, "thread-self/fd/<n>"` (or `"self/fd/<n>"`)`,
-   O_RDONLY | O_CLOEXEC | O_NOCTTY | O_NONBLOCK`, plus `O_DIRECTORY` when a
-   directory is expected`)`. It is never an absolute path string such as
-   `/proc/self/fd/<n>`, and `O_CREAT` and `O_TRUNC` are forbidden. Reopening
-   through the descriptor resolves to the very inode already held and
-   type-checked, whatever has happened to the name since.
+   opening the pinned handle's entry through a **verified descriptor-directory
+   handle**. The collector opens `self/fd` **once** with
+   `openat2(<held procfs root>, "self/fd", O_PATH | O_DIRECTORY | O_CLOEXEC,
+   RESOLVE_BENEATH | RESOLVE_NO_XDEV)`, and that fd-directory handle's mount id
+   MUST equal the procfs root's. (The per-thread directory is deliberately not used: a
+   runtime that retires threads, as Go's does, can leave it stale.) A kernel
+   without `openat2` is `SITE_INPUT_UNSUPPORTED_HOST`. Each entry is then
+   opened as `openat(<verified fd-dir handle>, "<n>", O_RDONLY | O_CLOEXEC |
+   O_NOCTTY | O_NONBLOCK)`, plus `O_DIRECTORY` when a directory is expected,
+   where `<n>` is the pinned handle's descriptor number. The open goes through
+   the handle that was checked, never back through the procfs root and never
+   through an absolute path string such as `/proc/self/fd/<n>`; `O_CREAT` and
+   `O_TRUNC` are forbidden. Reopening through the descriptor resolves to the
+   very inode already held and type-checked, whatever has happened to the name
+   since.
 4. **Confirm.** `fstat` the readable descriptor and require the same device
    and inode as the pinned handle, and a regular file (or directory). The
    mount-id and link-count checks of §7.1 are made on the pinned handle in
@@ -1037,8 +1042,8 @@ source that is **unavailable, fails, or yields any unparseable record** (a
 truncated record, a missing NUL, an empty path, an unknown status) selects
 **every** active site, or refuses the run with the same code; it never selects
 nothing. A legacy hash-based cache fallback, taken when the change source
-gives no answer, is allowed for an active site **only** if its key is the full
-§10 site hash. **Git is run from the repository root** (§3.4), so that
+gives no answer, is allowed for an active site **only** if its package-hash component is the full
+§10 site hash **and** its dependency-hash component is kept unchanged. **Git is run from the repository root** (§3.4), so that
 `diff.relative` configuration cannot filter or relativize the reported paths. Selection
 does **not** depend on whether a path would pass admission: a change that
 introduces an invalid name still selects the site, and the subsequent hash
