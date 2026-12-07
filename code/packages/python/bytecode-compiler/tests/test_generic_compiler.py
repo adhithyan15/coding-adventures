@@ -11,13 +11,16 @@ These tests verify that the GenericCompiler correctly:
 
 from __future__ import annotations
 
-import pytest
-
+from _bootstrap_helpers import raises
 from lang_parser import ASTNode
 from lexer import Token
 
-from bytecode_compiler import GenericCompiler, CompilerError, UnhandledRuleError, CompilerScope
-
+from bytecode_compiler import (
+    CompilerError,
+    CompilerScope,
+    GenericCompiler,
+    UnhandledRuleError,
+)
 
 # =========================================================================
 # Helpers
@@ -219,7 +222,7 @@ class TestRuleDispatch:
             make_token("PLUS", "+"),
             make_token("NAME", "b"),
         ])
-        with pytest.raises(UnhandledRuleError, match="unknown_rule"):
+        with raises(UnhandledRuleError, match="unknown_rule"):
             compiler.compile_node(node)
 
     def test_bare_token_ignored(self):
@@ -263,7 +266,7 @@ class TestScopeManagement:
 
     def test_exit_scope_when_none_raises(self):
         compiler = GenericCompiler()
-        with pytest.raises(CompilerError):
+        with raises(CompilerError):
             compiler.exit_scope()
 
 
