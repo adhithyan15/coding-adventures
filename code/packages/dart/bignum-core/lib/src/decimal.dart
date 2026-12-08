@@ -358,6 +358,12 @@ final class BigDecimal implements Comparable<BigDecimal> {
       throw StateError(
           'BigDecimal scale magnitude exceeds the internal ceiling');
     }
+    // The shift itself is budgeted like alignment: it combines the
+    // target with both operand scales, so it can be huge even for a
+    // modest target (same cost family as _alignedMantissas).
+    if (shift > maxScale) {
+      throw StateError('scale alignment gap exceeds the cost budget');
+    }
     final rounded = e >= BigInt.zero
         ? _roundDiv(_mant.mul(_tenPow(shift)), other._mant, mode)
         : _roundDiv(_mant, other._mant.mul(_tenPow(shift)), mode);
@@ -375,6 +381,11 @@ final class BigDecimal implements Comparable<BigDecimal> {
     if (targetScale > internalScaleLimit || targetScale < -internalScaleLimit) {
       throw StateError(
           'BigDecimal scale magnitude exceeds the internal ceiling');
+    }
+    // The drop itself is budgeted like alignment (same cost family
+    // as _alignedMantissas).
+    if (drop > maxScale) {
+      throw StateError('scale alignment gap exceeds the cost budget');
     }
     return BigDecimal.fromParts(
         _roundDiv(_mant, _tenPow(drop), mode), targetScale);
@@ -422,10 +433,9 @@ final class BigDecimal implements Comparable<BigDecimal> {
     var allDigits = intDigits + fracDigits;
     if (negative) allDigits = '-$allDigits';
     BigInteger mant;
-    // PROOF (unreachable arms): both-empty inputs are rejected above and
+    // PROOF (unreachable arm): both-empty inputs are rejected above and
     // both digit groups are validated ASCII digits, so allDigits is always
-    // [-]digit+ here and the parse below always succeeds (same defensive
-    // shape as the reference).
+    // [-]digit+ here (same defensive shape as the reference).
     // coverage:ignore-start
     if (allDigits.isEmpty || allDigits == '-') {
       mant = BigInteger.zero();
@@ -433,11 +443,12 @@ final class BigDecimal implements Comparable<BigDecimal> {
       // coverage:ignore-end
       try {
         mant = BigInteger.parse(allDigits);
-        // coverage:ignore-start
       } on ParseBigIntError {
+        // Reachable via ParseBigIntTooLong on over-budget mantissas:
+        // surfaced as InvalidDigit to keep decimal parse errors in
+        // one hierarchy (fail-closed either way).
         throw const ParseDecimalInvalidDigit();
       }
-      // coverage:ignore-end
     }
     final scale = BigInt.from(fracDigits.length) - BigInt.from(exp);
     // frac >= 0 and exp <= maxInt64 pin scale >= -maxInt64, so only the top

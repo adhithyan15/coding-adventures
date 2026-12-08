@@ -105,6 +105,29 @@ void main() {
           equals('4'));
     });
 
+    test('division shifts are budgeted too', () {
+      final hi = BigDecimal.parse('1e1000000');
+      final lo = BigDecimal.parse('1e-1000000');
+      // shift = |0 + 1M - (-1M)| = 2M with a modest target of 0.
+      expect(() => hi.divRound(lo, 0, RoundingMode.down),
+          throwsA(isA<StateError>()));
+      expect(
+          BigDecimal.parse('20')
+              .divRound(BigDecimal.parse('4'), 0, RoundingMode.down)
+              .toString(),
+          equals('5'));
+    });
+
+    test('rounding drops are budgeted too', () {
+      final v = BigDecimal.parse('1e-1000000');
+      // drop = 1M + 8M = 9M with a modest target.
+      expect(() => v.roundToScale(-8000000, RoundingMode.down),
+          throwsA(isA<StateError>()));
+      expect(
+          BigDecimal.parse('1.2').roundToScale(0, RoundingMode.down).toString(),
+          equals('1'));
+    });
+
     test('toRational honors the same budget', () {
       final big = BigDecimal.fromParts(BigInteger.fromInt(1), 1000001);
       expect(() => big.toRational(), throwsA(isA<StateError>()));
@@ -143,6 +166,14 @@ void main() {
       expect(const ParseBigIntTooLong(100000).hashCode,
           equals(const ParseBigIntTooLong(100000).hashCode));
       expect(const ParseBigIntTooLong(100000).toString(), contains('100000'));
+    });
+
+    test('over-budget decimal mantissas fail closed', () {
+      // Surfaces as InvalidDigit (the decimal hierarchy keeps one
+      // error family for bigint failures).
+      expect(() => BigDecimal.parse('9' * 100001),
+          throwsA(isA<ParseDecimalInvalidDigit>()));
+      expect(BigDecimal.parse('9' * 1000).toString().length, equals(1000));
     });
 
     test('rational parts honor the budget', () {
