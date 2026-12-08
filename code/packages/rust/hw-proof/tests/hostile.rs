@@ -4,7 +4,7 @@ mod common;
 use common::*;
 use hnl_flat::{Cell, CellKind, FlatNetlist, Flop, FlopKind, InputPort, OutputPort};
 use hw_proof::mutate::{catalogue, cone_cells};
-use hw_proof::{prove, BvDomain, Claim, Code, Failure, Kind, Limits, Pred, Spec, SpecIo, SpecOut};
+use hw_proof::{BvDomain, Claim, Code, Failure, Kind, Limits, Pred, Spec, SpecIo, SpecOut};
 
 fn code(r: Result<hw_proof::Report, Failure>) -> Option<Code> {
     r.unwrap_err().code()
@@ -83,7 +83,7 @@ fn a_malformed_netlist_value_is_refused_not_trusted() {
             Some(Code::Hw01)
         );
         assert_eq!(
-            hw_proof::obligation_cnf(
+            obligation_cnf(
                 &Claim::comb("gate/t/z", "s", &Wires(1)),
                 &net,
                 &Limits::default()

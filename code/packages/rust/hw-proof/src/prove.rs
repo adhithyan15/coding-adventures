@@ -129,7 +129,9 @@ pub(crate) fn replayed_counterexample(
         ),
         Ok(p) => {
             // The disagreement must also reproduce on the independent cycle model.
-            if let Err(e) = machine_confirms(claim, net, cut, &i, &s, None, &p) {
+            if let Err(e) =
+                machine_confirms("the counterexample", claim, net, cut, (&i, &s), None, &p)
+            {
                 return e;
             }
             let names = group_names(cut, claim);
@@ -339,18 +341,13 @@ pub fn prove(claim: &Claim<'_>, net: &FlatNetlist, limits: &Limits) -> Result<Re
 
     // The mandatory control: a netlist mutation that must be SAT and replay.
     let candidates = catalogue(net, limits.max_candidates);
-    let ctl = crate::control::first_kill(claim, net, &cut, &candidates, limits)?;
-    let conj = crate::control::conj_controls(claim, net, &cut, limits)?;
+    // Every control rebuilds the miter and so re-runs `Env` and `Inv`; each rebuild must
+    // reproduce the predicates of THIS miter, the one that was solved (HW10 otherwise).
+    let reference = miter.predicates();
+    let ctl = crate::control::first_kill(claim, net, &cut, &candidates, &reference, limits)?;
+    let conj = crate::control::conj_controls(claim, net, &cut, &reference, limits)?;
     if conj.killed != conj.total {
         return Err(hw(Code::Hw06, "a per-group control survived"));
-    }
-    // The controls rebuilt the predicates; they must be the ones the proof used. (Each control
-    // is also compared with the build the controls started from, in `control`.)
-    if Miter::build(claim, &cut, None, limits)?.predicates() != miter.predicates() {
-        return Err(hw(
-            Code::Hw10,
-            "the environment or invariant predicate changed between two builds of the same claim",
-        ));
     }
 
     // Calibration of the control: enumeration must fail on it and contain the SAT model.
@@ -587,5 +584,54 @@ mod tests {
                 Some(Code::Hw08)
             );
         }
+    }
+
+    #[test]
+    fn a_counterexample_is_replayed_on_the_cycle_model_of_the_netlist() {
+        // The claim "y = a0 | a1" about the AND netlist is false; the SAT model replays on the
+        // AIG evaluator, and then on `hnl_flat::Machine` run on the *netlist*. Hand the replay
+        // a netlist that is not the one the cut came from (an OR cell: it agrees with the
+        // claim everywhere) and the cycle model contradicts the AIG: an internal error.
+        let or_claim = || {
+            Claim::from_parts(
+                Kind::Comb,
+                "gate/t/and",
+                "s",
+                |d, io| {
+                    let (a0, a1) = (d.bit(&io.inputs[0], 0), d.bit(&io.inputs[0], 1));
+                    SpecOut {
+                        outputs: vec![d.or(&a0, &a1)],
+                        next: None,
+                    }
+                },
+                |d, io| {
+                    let (a0, a1) = (d.bit(&io.inputs[0], 0), d.bit(&io.inputs[0], 1));
+                    SpecOut {
+                        outputs: vec![d.or(&a0, &a1)],
+                        next: None,
+                    }
+                },
+            )
+        };
+        let net = and_net();
+        let cut = import(&net).unwrap();
+        let claim = or_claim();
+        let miter = Miter::build(&claim, &cut, None, &Limits::ROUTE).unwrap();
+        let enc = miter.encode(true);
+        let out = solve_cnf(&enc.cnf, 1000, true);
+        let Ok(Judged::Model(model)) = judge(&enc.cnf, &out, &Limits::ROUTE) else {
+            panic!("the false claim has a counterexample")
+        };
+        let honest = replayed_counterexample(&claim, &net, &cut, &miter, &enc, &model);
+        assert!(matches!(honest, Failure::Counterexample(_)), "{honest}");
+        let mut other = net.clone();
+        other.cells[0].kind = CellKind::Or2;
+        let e = replayed_counterexample(&claim, &other, &cut, &miter, &enc, &model);
+        assert!(matches!(e, Failure::Internal(_)), "{e}");
+        assert!(
+            e.to_string()
+                .contains("cycle-model replay of the counterexample"),
+            "{e}"
+        );
     }
 }

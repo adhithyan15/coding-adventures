@@ -137,7 +137,6 @@ fn the_symbolic_domain_agrees_with_the_concrete_domain_on_every_input() {
             assert_eq!(got, lane0(cv), "op {k} at {p:#b}");
         }
     }
-    let _ = s.aig_mut();
     assert!(s.into_aig().num_inputs() == 7);
 }
 
@@ -326,4 +325,27 @@ fn fault_messages_are_plain_text() {
         let m = f.to_string();
         assert!(!m.is_empty() && forbidden_word_in(&m).is_none(), "{m}");
     }
+}
+
+#[test]
+fn the_first_fault_is_the_one_that_is_kept() {
+    // A second misuse does not overwrite the first: the message names where it went wrong
+    // first, in both domains.
+    fn first_of_two<D: BvDomain>(d: &mut D) {
+        let (a, b) = (d.constant(4, 1), d.constant(3, 1));
+        let _ = d.and(&a, &b);
+        let _ = d.slice(&a, 9, 0);
+    }
+    let mut c = Concrete::new();
+    first_of_two(&mut c);
+    assert!(matches!(
+        c.fault(),
+        Some(DomainFault::WidthMismatch { op: "and", .. })
+    ));
+    let mut s = Symbolic::new(Aig::new(), 1000);
+    first_of_two(&mut s);
+    assert!(matches!(
+        s.fault(),
+        Some(DomainFault::WidthMismatch { op: "and", .. })
+    ));
 }

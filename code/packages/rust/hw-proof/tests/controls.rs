@@ -3,9 +3,8 @@
 mod common;
 use common::*;
 use hnl_aig::import;
-use hw_proof::control::{conj_controls, first_kill};
 use hw_proof::mutate::{apply, catalogue, cone_cells};
-use hw_proof::{prove, Claim, Code, Limits, Mutation};
+use hw_proof::{Claim, Code, Limits, Mutation};
 
 fn setup() -> (hnl_flat::FlatNetlist, AdderSpec) {
     (adder(4), AdderSpec { w: 4, bug: false })
@@ -122,9 +121,18 @@ fn a_mutation_that_changes_the_interface_is_refused() {
     // Compare against the cut of a different netlist: the interface differs.
     let other = import(&adder(3)).unwrap();
     let real = catalogue(&net, 256).remove(0);
-    let e = first_kill(&claim, &net, &other, &[real], &Limits::default()).unwrap_err();
+    let r = reference(&claim, &cut);
+    let l = Limits::default();
+    let e = clean(hw_proof::control::first_kill(
+        &claim,
+        &net,
+        &other,
+        &[real],
+        &r,
+        &l,
+    ))
+    .unwrap_err();
     assert!(e.to_string().contains("changed the interface"), "{e}");
-    let _ = cut;
 }
 
 #[test]

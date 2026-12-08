@@ -3,7 +3,7 @@
 mod common;
 use common::*;
 use hw_proof::solve::{judge, solve_cnf, Judged, SolveOut, Verdict};
-use hw_proof::{obligation_cnf, prove, Claim, Code, Failure, Kind, Limits, Spec};
+use hw_proof::{Claim, Code, Failure, Kind, Limits, Spec};
 
 fn adder_obligation(w: usize) -> (hw_proof::Limits, cdcl_sat::Cnf) {
     let net = adder(w);

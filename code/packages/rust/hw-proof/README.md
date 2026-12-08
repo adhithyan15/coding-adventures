@@ -27,7 +27,9 @@ It depends on `hnl-flat`, `hnl-aig`, `bit-blaster`, `cdcl-sat`, `drat-check` and
 1. The netlist is imported to a cut AIG (`hnl-aig`); the shape of the claim is checked.
 2. A **miter** is built from the transition's own output and next-state edges. `Env` and `Inv`
    are unit-asserted constraints (no solver assumptions). An `Env` that reads state, or an
-   `Inv` that reads an input, is `HW10`.
+   `Inv` that reads an input, is `HW10`. So is a claim whose code leaves the graph in a shape
+   the engine did not hand it: an extra free variable, a changed netlist part, a node that
+   reads a node at or above itself, or a returned edge that is not a node of the graph.
 3. **Non-vacuity** (6.4): the constraints alone must be satisfiable and their model must replay.
 4. One CNF, `cdcl-sat` under a conflict budget with a DRAT proof, `drat-check` under
    `drat_check::Limits::default()`, which is never raised. UNSAT with an accepted DRAT is the
@@ -42,7 +44,9 @@ It depends on `hnl-flat`, `hnl-aig`, `bit-blaster`, `cdcl-sat`, `drat-check` and
    patterns on which the constraints hold, not `2^n`.
 6. **Sabotage controls** (7): a one-edit mutation of the netlist (or a flipped specification
    group) must come back SAT *and* replay, for the claim and for each compared group. A control
-   that comes back UNSAT fails the run (`HW06`).
+   that comes back UNSAT fails the run (`HW06`). `Env` and `Inv` are rebuilt for every control;
+   each control's predicates are compared with those of the miter that was solved (one
+   reference, a structural digest that no node index enters), and a difference is `HW10`.
 7. Receipts (8.2) are produced by `gen` and compared by `check` byte for byte (`HW09`).
 
 ## Usage
@@ -70,10 +74,11 @@ impl Spec for Mux {
 
 `Claim::step` takes a `Spec` whose `SpecOut::next` is the successor state; `with_env`,
 `with_inv` and `with_native` add the environment, the invariant and a native-integer
-cross-check. `gen` **refuses a claim that uses an `Inv`** (HW10): a row under an `Inv` cites an
-`invariant` row and a `reset` row, slice 1 can produce neither, and every cited id must be a row
-of the same receipt, so the claim would otherwise print at rung `checked` on an unestablished
-assumption. `prove` still accepts `with_inv` (the engine's own tests use it).
+cross-check. `gen` **refuses every claim that carries an `inv` or a `reset`** (HW10), before
+running it: such a row cites an `invariant` row and a `reset` row, and slice 1 has neither claim
+kind, so no citation can be established, whatever id it names (a missing row, the claim itself,
+an unrelated row). `Row::render` refuses such a row too, and `rung_of` ranks it no higher than
+`tested`. `prove` still accepts `with_inv` (the engine's own tests use it).
 `gen(chip, &limits, &jobs)` renders a receipt and `check(chip, &limits, &jobs,
 &text)` regenerates it and compares byte for byte.
 
@@ -84,18 +89,20 @@ assumption. `prove` still accepts `with_inv` (the engine's own tests use it).
 | holds (UNSAT, DRAT accepted) | none | `solve::judge` | `comb::a_four_bit_adder_holds_...` |
 | counterexample (SAT, replayed) | HW03 | `prove::replayed_counterexample` | `comb` (mutated adder, transposed mux) |
 | DRAT rejected or absent, or over the checker's own limits (including a CNF above its variable limit) | HW04 | `solve::judge_checked`, `prove::check_checker_size` | `outcomes::a_tampered_drat_is_rejected_with_hw04`, `solve::tests` |
-| no verdict (conflict budget, or accepted proof over the `check_work` budget) | HW05 | `solve::judge`, `solve::judge_checked` | `outcomes::a_conflict_budget_of_zero_or_one_...`, `solve::tests`, `review` |
+| no verdict (conflict budget, or accepted proof over the `check_work` budget) | HW05 | `solve::judge`, `solve::judge_checked` | `outcomes::a_conflict_budget_of_zero_or_one_...`, `solve::tests` |
 | control missing or survived | HW06 | `control` | `controls`, `flaky` |
 | vacuous constraints | HW07 | `prove::check_nonvacuity` | `step` (contradictory `Env`) |
 | enumeration, native form or control disagree with SAT | HW08 | `enumerate`, `prove::calibrate` | `enumeration`, `flaky` |
 | stale or malformed receipt | HW09 | `receipt::check` | `receipts` |
-| claim misuse (`Env` reads state, width, fault, foreign AIG edge, extra free variables, a predicate that changes between builds, a claim under an `Inv` given to `gen`, an id that is not `[A-Za-z0-9_./-]` or carries a forbidden word) | HW10 | `miter`, `eval`, `receipt`, `control` | `step`, `hostile`, `flaky`, `review` |
+| claim misuse (`Env` reads state, width, fault, a foreign AIG edge as a result or as an operand, extra free variables, a replaced graph, a predicate that changes between builds, a claim that cites an `inv` or a `reset` given to `gen`, an id that is not `[A-Za-z0-9_./-]` or carries a forbidden word as a token) | HW10 | `miter`, `eval`, `receipt`, `control` | `step`, `hostile`, `flaky`, `review`, `miter::tests` |
 | input refused, over a limit | HW01 | `limits`, `eval`, `import` | `hostile` |
 | SAT that does not replay, lying model, or a disagreement the independent cycle model does not reproduce | internal error | `prove`, `solve::judge`, `eval::machine_confirms` | `outcomes`, `flaky`, `solve::tests`, `eval::tests` |
 
 Every SAT counterexample, for the claim and for each control, is replayed twice: on the AIG
 evaluator and on `hnl_flat::Machine`, the reference cycle model, which shares no code with
-`hnl-aig`. The disagreement must reproduce on both. (Enumeration itself reads the AIG evaluator;
+`hnl-aig`. The disagreement must reproduce on both; each of the three call sites (the claim's
+counterexample, a control's model on the sabotaged side, the same model on the unmutated
+netlist) has a test that hands it the wrong netlist. (Enumeration itself reads the AIG evaluator;
 `review::the_cycle_model_agrees_with_the_aig_evaluator_on_every_pattern` cross-checks it against
 the model on every pattern of two designs.)
 
@@ -103,15 +110,24 @@ The `spec` field of a row is the digest of the **caller-supplied specification t
 the specification code: it binds the words the caller wrote, so changing the code without
 changing the text does not change the receipt. Keep the two in step.
 
-Labels never use forbidden words (`labels::FORBIDDEN_WORDS`, tested), and the `Rung` enum has no
-variant above `Checked`/`Exhaustive`.
+Labels and messages never use forbidden words (`labels::FORBIDDEN_WORDS`), and the `Rung` enum
+has no variant above `Checked`/`Exhaustive`. Two tests hold the line: `tests/words.rs` scans
+every string literal of `src/` (decoded as the compiler decodes it, alone and joined with its
+neighbours, test modules excluded by brace matching), and the wrappers in `tests/common` check
+the `Display` of every failure any suite provokes.
+
+Identifiers (claim, constraint and module ids) are matched **on whole tokens**: an id is split on
+`_ . / -`, and a forbidden word is carried when its own words are consecutive tokens. So
+`gate/x/proved` and `a/proof_of.correctness` are refused (HW10) while `improved-adder` is an
+ordinary name. The price: a word glued to other letters with no separator is a different token.
 
 ## Loop and allocation audit
 
 | Where | Bound | Source of the bound |
 |---|---|---|
 | `Concrete`/`Symbolic` ops | width at most 2^16; AND nodes at most `max_ands` | `MAX_WIDTH`, `Limits::max_ands` |
-| `Miter::build` | one pass over the claim; cones walked iteratively, once per node | `max_ands` |
+| `Miter::build` | one pass over the claim; one pass over the nodes for the structural checks; cones walked iteratively, once per node | `max_ands` |
+| `cone_digest` | iterative; one hash per cone node, memoised in a table of the cone's size | `max_ands` |
 | `solve_cnf` | `max_conflicts` conflicts | `Limits` (50,000 at most) |
 | `drat-check` | `Limits::default()`: 2^20 variables, 2^32 work | not raisable |
 | `enumerate` | 2^enum_bits patterns, 64 per word | `enum_bits` at most 30 |
@@ -134,7 +150,7 @@ Measured in release mode on the ripple adder of the tests (the route budget, `Li
 
 Ceilings: 50,000 conflicts; checker work 2^31 under a checker that stops at 2^32; an enumeration
 of at most 2^30 patterns (2^24 words); a miter of at most 2^22 AND nodes, and a CNF of at most
-2^20 variables (above that: `HW05`, no verdict).
+2^20 variables (above that: `HW04`, a limit of the checker).
 
 ## Pending (not in slice 1)
 
@@ -142,7 +158,7 @@ of at most 2^30 patterns (2^24 words); a miter of at most 2^22 AND nodes, and a 
 - The `M-relax` and `M-spec` necessity controls, and the cycle-simulator (`hardware-vm`) replay of 7
   (the independent replay here is `hnl_flat::Machine`, the reference model).
 - Enumeration through the independent cycle model (only the counterexample and control replays use it).
-- Establishing an `Inv` or `reset` (`gen` refuses any claim that uses an `Inv` until it can).
+- Establishing an `Inv` or `reset` (`gen` refuses any claim that cites either until it can).
 - A partial `check` at a lower `enum-bits`.
 - The `abs`, `k` and `diff-start` receipt fields.
 - The `ingot4-proofs` program and every chip claim: this crate names no chip.

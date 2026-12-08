@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/hw-proof",
-  "source_digest": "f1cd0bb6e43f77caeb32cbd219933d5164259b312861a1eb6fcf55b492197ba2",
+  "source_digest": "b695e9ce9da4ebae94606abeb93b58ef35c005bbf0808f504379e22f187704ff",
   "manifest_digest": "bee4bb29307f01d8691589590706732f3a5b0eae5f97de13a70a05842530e03f",
   "declared_effects": [],
   "entry_points": [],

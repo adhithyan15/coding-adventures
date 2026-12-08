@@ -5,7 +5,7 @@
 
 mod common;
 use common::*;
-use hw_proof::{prove, BvDomain, Claim, Code, Failure, Kind, Limits, Pred, SpecIo, SpecOut};
+use hw_proof::{BvDomain, Claim, Code, Failure, Kind, Limits, Pred, SpecIo, SpecOut};
 use std::cell::Cell;
 
 #[derive(Clone, Copy, Debug)]

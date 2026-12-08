@@ -268,17 +268,18 @@ pub(crate) fn point_eval(
 /// Enumeration, the counterexample replay and the control replay otherwise all read the
 /// outputs through `CutAig::step64`, the same graph the miter was built on; a bug in the AIG
 /// import would be common to all of them. This check is the second, unrelated witness. Any
-/// mismatch is an **internal error**: two engines that should agree do not.
+/// mismatch is an **internal error**: two engines that should agree do not. `what` names the
+/// call site in that error; the point is `(i, s)`, primary-input bits and state bits.
 pub(crate) fn machine_confirms(
+    what: &str,
     claim: &Claim<'_>,
     net: &FlatNetlist,
     cut: &CutAig,
-    i: &[bool],
-    s: &[bool],
+    (i, s): (&[bool], &[bool]),
     flip: Option<usize>,
     expect: &PointEval,
 ) -> Result<(), Failure> {
-    let internal = |m: String| Failure::Internal(format!("cycle-model replay: {m}"));
+    let internal = |m: String| Failure::Internal(format!("cycle-model replay of {what}: {m}"));
     let map = port_map(cut)?;
     // The input vector in HNLF port order; the clock bit reads 0 and is ignored by the model.
     let u: Vec<bool> = map
@@ -399,26 +400,56 @@ mod tests {
         for (i, want) in [([true, true], false), ([false, true], true)] {
             let p = point_eval(&claim, &c, &i, &[], None).unwrap();
             assert_eq!(p.bad, vec![want]);
-            assert!(machine_confirms(&claim, &net, &c, &i, &[], None, &p).is_ok());
+            assert!(
+                machine_confirms("a test point", &claim, &net, &c, (&i, &[]), None, &p).is_ok()
+            );
             // A claim about what the AIG saw that the model does not see is refused.
             let lie = PointEval {
                 bad: vec![!want],
                 ok: true,
             };
-            let e = machine_confirms(&claim, &net, &c, &i, &[], None, &lie).unwrap_err();
+            let e = machine_confirms("a test point", &claim, &net, &c, (&i, &[]), None, &lie)
+                .unwrap_err();
             assert!(matches!(e, Failure::Internal(_)), "{e}");
         }
         // A netlist the model refuses, and one whose input width is not the cut's.
         let p = point_eval(&claim, &c, &[true, true], &[], None).unwrap();
         let mut invalid = net.clone();
         invalid.cells[0].ins = vec![90, 91];
-        let e = machine_confirms(&claim, &invalid, &c, &[true, true], &[], None, &p).unwrap_err();
+        let e = machine_confirms(
+            "a test point",
+            &claim,
+            &invalid,
+            &c,
+            (&[true, true], &[]),
+            None,
+            &p,
+        )
+        .unwrap_err();
         assert!(e.to_string().contains("netlist refused"), "{e}");
         let mut wider = net.clone();
         wider.inputs[0].width = 3;
-        assert!(machine_confirms(&claim, &wider, &c, &[true, true], &[], None, &p).is_err());
+        assert!(machine_confirms(
+            "a test point",
+            &claim,
+            &wider,
+            &c,
+            (&[true, true], &[]),
+            None,
+            &p
+        )
+        .is_err());
         // A state vector of the wrong length is the model's refusal, surfaced as internal.
         let p = point_eval(&claim, &c, &[true, true], &[], None).unwrap();
-        assert!(machine_confirms(&claim, &net, &c, &[true, true], &[true], None, &p).is_err());
+        assert!(machine_confirms(
+            "a test point",
+            &claim,
+            &net,
+            &c,
+            (&[true, true], &[true]),
+            None,
+            &p
+        )
+        .is_err());
     }
 }

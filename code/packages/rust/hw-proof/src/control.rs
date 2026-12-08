@@ -27,8 +27,19 @@
 //! `max_candidates` (256) is SAT, or there is no candidate at all, the run fails (`HW06`).
 //! A UNSAT candidate's proof is checked too: a rejected proof is `HW04`.
 //!
-//! The cycle simulator (rule 4(c) and the second engine of 7.2 rule 5) is a later slice; (b)
-//! and (d) use the AIG evaluator only, and the report says so.
+//! (b) and (d) are each replayed twice: on the AIG evaluator and on `hnl_flat::Machine`, the
+//! cycle model that shares no code with `hnl-aig` (`eval::machine_confirms`). The two must see
+//! the same disagreement or the run is an internal error. The `hardware-vm` simulator (rule
+//! 4(c)) is a later slice.
+//!
+//! ## One reference for the predicates
+//!
+//! Every control rebuilds the miter, so it re-runs the claim's `Env` and `Inv`. Each rebuild's
+//! predicate digests are compared with **one** reference, [`PredicateDigests`], taken by the
+//! caller from the build the proof itself used (`prove` passes its own miter's; a caller of
+//! this module alone gets one from [`predicate_digests`]). A predicate that is one thing for
+//! the proof and another for a control is `HW10`: the control would not be a control of the
+//! obligation that was proved.
 //!
 //! ## Per-conjunct controls (7.2 rule 2, "MUST")
 //!
@@ -42,7 +53,8 @@ use crate::claim::Claim;
 use crate::error::{Code, Failure};
 use crate::eval::{groups, machine_confirms, point_eval};
 use crate::limits::Limits;
-use crate::miter::{Miter, PredicateDigests};
+use crate::miter::Miter;
+pub use crate::miter::PredicateDigests;
 use crate::mutate::{apply, Mutation};
 use crate::solve::{judge, solve_cnf, Judged};
 use hnl_aig::{import, CutAig};
@@ -116,10 +128,26 @@ fn attempt(
                 ));
             }
             // The same disagreement must show on the independent cycle model.
-            machine_confirms(claim, mutant_net, mutant, &i, &s, flip, &at_mutant)?;
+            machine_confirms(
+                "the control's model on the sabotaged side",
+                claim,
+                mutant_net,
+                mutant,
+                (&i, &s),
+                flip,
+                &at_mutant,
+            )?;
             // (d) the unmutated netlist against the unflipped spec agrees.
             let at_original = point_eval(claim, original, &i, &s, None)?;
-            machine_confirms(claim, original_net, original, &i, &s, None, &at_original)?;
+            machine_confirms(
+                "the control's model on the unmutated netlist",
+                claim,
+                original_net,
+                original,
+                (&i, &s),
+                None,
+                &at_original,
+            )?;
             if at_original.any_bad() {
                 return Err(hw06(
                     "the unmutated netlist also disagrees at the control's model: the mutation did not cause it",
@@ -132,15 +160,27 @@ fn attempt(
     }
 }
 
-/// Run the candidates in order and return the first that is SAT and replays.
+/// The predicate digests of `claim` built against `cut`: the reference a caller of
+/// [`first_kill`] or [`conj_controls`] hands in when it has no proof build of its own.
+/// (`prove` does not call this: it passes the digests of the miter it solved.)
+pub fn predicate_digests(
+    claim: &Claim<'_>,
+    cut: &CutAig,
+    limits: &Limits,
+) -> Result<PredicateDigests, Failure> {
+    Ok(Miter::build(claim, cut, None, limits)?.predicates())
+}
+
+/// Run the candidates in order and return the first that is SAT and replays. `reference` is
+/// the predicate digests every candidate's miter must reproduce (see the module docs).
 pub fn first_kill(
     claim: &Claim<'_>,
     net: &FlatNetlist,
     original: &CutAig,
     candidates: &[Mutation],
+    reference: &PredicateDigests,
     limits: &Limits,
 ) -> Result<ControlOutcome, Failure> {
-    let mut reference: Option<PredicateDigests> = None;
     let mut survivors = Vec::new();
     for (index, m) in candidates.iter().enumerate().take(limits.max_candidates) {
         let Some(mutant_net) = apply(net, m) else {
@@ -163,20 +203,14 @@ pub fn first_kill(
                 m.id()
             )));
         }
-        // Built after the interface check, so a candidate of the wrong shape is refused first.
-        let r = match reference.take() {
-            Some(r) => r,
-            None => Miter::build(claim, original, None, limits)?.predicates(),
-        };
         let found = attempt(
             claim,
             (net, original),
             (&mutant_net, &mutant),
             None,
-            &r,
+            reference,
             limits,
         )?;
-        reference = Some(r);
         if let Some((i, s)) = found {
             return Ok(ControlOutcome {
                 index,
@@ -197,14 +231,14 @@ pub fn first_kill(
 
 /// The per-group spec-side controls. Fails (`HW06`) on the first group whose control is not
 /// SAT-and-replayed, so a returned `killed` always equals `total`; the struct is what the
-/// receipt prints.
+/// receipt prints. `reference` is as for [`first_kill`].
 pub fn conj_controls(
     claim: &Claim<'_>,
     net: &FlatNetlist,
     cut: &CutAig,
+    reference: &PredicateDigests,
     limits: &Limits,
 ) -> Result<ConjOutcome, Failure> {
-    let reference = Miter::build(claim, cut, None, limits)?.predicates();
     let g = groups(cut, claim.kind);
     let mut killed = 0;
     let mut total = 0;
@@ -213,7 +247,7 @@ pub fn conj_controls(
             continue;
         }
         total += 1;
-        match attempt(claim, (net, cut), (net, cut), Some(k), &reference, limits)? {
+        match attempt(claim, (net, cut), (net, cut), Some(k), reference, limits)? {
             Some(_) => killed += 1,
             None => {
                 return Err(hw06(format!(

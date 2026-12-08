@@ -82,8 +82,35 @@ pub fn label_token(label: &str) -> String {
     label.replace(' ', "_")
 }
 
-/// The first forbidden word in `text`, if any (case-insensitive).
+/// The first forbidden word in `text`, if any (case-insensitive, **as a substring**). This is
+/// the rule for labels and messages, which are prose this crate writes.
 pub fn forbidden_word_in(text: &str) -> Option<&'static str> {
     let lower = text.to_ascii_lowercase();
     FORBIDDEN_WORDS.into_iter().find(|w| lower.contains(w))
+}
+
+/// The first forbidden word an **identifier** carries, if any (case-insensitive, **as whole
+/// tokens**). An identifier is split on its separators `_ . / -`; a forbidden word is carried
+/// when its own words (split on space and `-`) appear as consecutive tokens.
+///
+/// ```text
+///   gate/x/improved-adder    tokens  gate x improved adder       none: "improved" is not "proved"
+///   gate/x/proved            tokens  gate x proved               "proved"
+///   top.Certified-Correct    tokens  top certified correct       "certified-correct"
+///   a/proof_of.correctness   tokens  a proof of correctness      "proof of correctness"
+/// ```
+///
+/// Identifiers are names chosen by a chip's author (a module, a claim, a constraint), not
+/// prose: a substring rule would refuse `improved`, `approved` or `unverified`, which say
+/// nothing the rule exists to prevent. The exact words stay refused, however they are
+/// separated. The price, accepted here: a word glued to other letters with no separator
+/// (`isproved`) is a different token and passes.
+pub fn forbidden_word_in_id(id: &str) -> Option<&'static str> {
+    let is_sep = |c: char| matches!(c, '_' | '.' | '/' | '-');
+    let lower = id.to_ascii_lowercase();
+    let tokens: Vec<&str> = lower.split(is_sep).filter(|t| !t.is_empty()).collect();
+    FORBIDDEN_WORDS.into_iter().find(|w| {
+        let parts: Vec<&str> = w.split([' ', '-']).collect();
+        tokens.windows(parts.len()).any(|win| win == parts)
+    })
 }

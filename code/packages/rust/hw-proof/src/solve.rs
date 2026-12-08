@@ -192,7 +192,7 @@ pub fn judge(cnf: &Cnf, out: &SolveOut, limits: &Limits) -> Result<Judged, Failu
 /// is a pass; accepted but over the `check_work` budget is `HW05`; **rejected, or over the
 /// checker's own limit, is `HW04`** (the obligation is not proved and the limit is never
 /// raised).
-pub fn judge_checked(
+pub(crate) fn judge_checked(
     cnf: &Cnf,
     out: &SolveOut,
     drat: &str,
@@ -319,6 +319,38 @@ mod tests {
     /// Every sign pattern over two variables: unsatisfiable, and not by propagation alone.
     fn four() -> Cnf {
         cnf(2, &[&[1, 2], &[1, -2], &[-1, 2], &[-1, -2]])
+    }
+
+    #[test]
+    fn a_checker_limit_is_hw04_and_the_check_work_budget_is_hw05() {
+        let f = four();
+        let l = Limits::ROUTE;
+        let out = solve_cnf(&f, 1000, true);
+        let drat = out.drat.clone().unwrap();
+        let judged = |r| judge_checked(&f, &out, &drat, &l, r);
+        // VER18 6.5: rejected, or over the checker's own limit -> HW04.
+        assert_eq!(
+            judged(CheckResult::OverLimit).unwrap_err().code(),
+            Some(Code::Hw04)
+        );
+        assert_eq!(
+            judged(CheckResult::Rejected("x".into()))
+                .unwrap_err()
+                .code(),
+            Some(Code::Hw04)
+        );
+        // Accepted, but above the `check_work` budget -> HW05; at the budget it holds.
+        let tight = Limits {
+            max_check_work: 10,
+            ..l
+        };
+        let e =
+            judge_checked(&f, &out, &drat, &tight, CheckResult::Accepted { work: 11 }).unwrap_err();
+        assert_eq!(e.code(), Some(Code::Hw05));
+        assert!(matches!(
+            judge_checked(&f, &out, &drat, &tight, CheckResult::Accepted { work: 10 }),
+            Ok(Judged::Holds(_))
+        ));
     }
 
     #[test]

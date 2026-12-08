@@ -28,9 +28,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - HW04/HW05 follow VER18 6.5: a checker limit is HW04, the `check_work` budget is HW05.
 - Tests killing two mutants: the control-calibration probe rule (7.4) and the non-vacuity `Aig::eval` replay (6.4).
 
+### Review fixes, second round
+- **Citations.** `gen` refuses every claim that carries an `inv` or a `reset` (HW10), unconditionally and before running it; the earlier rule ("the cited id must be a row of the receipt") was satisfied by the claim's own id or by any unrelated row. `Row::render` refuses such a row, and `rung_of` ranks it no higher than `tested`.
+- **Cone digests** are structural (a Merkle hash with the operands of an AND sorted by hash; no node index). The rank-based digest reported an honest predicate as changed (HW10) when it shared a node with a mutated cell.
+- **One reference for predicate stability.** `prove` takes the digests of the miter it solved and hands them to `first_kill` and `conj_controls` (new `reference` parameter; `control::predicate_digests` and `PredicateDigests` for stand-alone callers). The controls' own first-build references and the final rebuild are gone: a predicate restrictive on exactly the first and one later build no longer passes.
+- **Graph checks in `Miter::build`** (all HW10): node order over every node the claim added (a foreign edge used as an operand used to panic in the encoder), the netlist's part of the graph unchanged (a closure could assign a different `Symbolic` through its reference), the free-variable count checked before any walk. `Symbolic::aig_mut` is now crate-private.
+- **Forbidden words.** The literal scan decodes escapes and line continuations, joins neighbouring literals, and skips only `#[cfg(test)] mod` blocks; every suite calls the engine through wrappers that check the `Display` of each failure. Identifiers are matched on whole tokens (`labels::forbidden_word_in_id`), and the HW10 message no longer echoes the word.
+- `solve::judge_checked` is crate-private; its test moved into `solve::tests`.
+- `eval::machine_confirms` names its call site in the internal error; tests hand each of the three call sites a wrong netlist. Tests for the digest, the per-control comparison and the wiring kill the mutants that survived the previous round.
+- Corrected stale text: a CNF above the checker's variable limit is HW04, not HW05.
+
 ### Divergences from VER18 (recorded in the spec)
 - Control candidates are in cell-index order (HNLF has no cell names).
 - M-invert uses the complement cell kind.
 - An `Inv` that reads an input is also `HW10`.
-- An AND-count budget on the miter gives `HW01`; a CNF over 2^20 variables gives `HW05` before solving.
-- A step claim that uses `Inv` must cite `reset`.
+- An AND-count budget on the miter gives `HW01`; a CNF over 2^20 variables gives `HW04` before solving (a limit of the checker).
+- A step claim that uses `Inv` must cite `reset`; `gen` refuses every claim that cites an `inv` or a `reset` until those claim kinds exist.
+- A forbidden word in an identifier is matched on whole tokens (split on `_ . / -`), not as a substring.

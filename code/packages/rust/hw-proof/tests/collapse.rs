@@ -3,7 +3,7 @@
 mod common;
 use common::*;
 use hw_proof::labels::{label_sat_collapsed, CollapseReason, LABEL_SAT_DRAT};
-use hw_proof::{prove, Claim, Limits};
+use hw_proof::{Claim, Limits};
 
 #[test]
 fn the_same_recipe_collapses_by_constant_fold_and_the_label_says_so() {

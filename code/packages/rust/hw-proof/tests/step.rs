@@ -2,7 +2,7 @@
 
 mod common;
 use common::*;
-use hw_proof::{prove, rung_of, Claim, Code, Failure, Limits, Rung};
+use hw_proof::{rung_of, Claim, Code, Failure, Limits, Rung};
 
 fn counter_claim<'a>(spec: &'a CounterSpec, inv: &'a NotThree) -> Claim<'a> {
     Claim::step("gate/t/counter", "counter spec", spec).with_inv("gate/t/inv", "gate/t/reset", inv)
@@ -17,7 +17,13 @@ fn the_counter_steps_like_its_specification_under_the_invariant() {
     assert_eq!(miter.reset.as_deref(), Some("gate/t/reset"));
     assert!(miter.witness, "Inv is witnessed satisfiable");
     assert!(miter.iface.as_deref().unwrap().starts_with("K=1,inv="));
-    assert_eq!(rung_of(miter), Rung::Checked);
+    // The miter is UNSAT with a checked proof, but it is stated under an invariant that slice 1
+    // cannot establish (no `invariant` or `reset` claim kind): the row ranks `tested`, never
+    // `checked`, and it cannot be rendered into a receipt at all (VER18 8.2, 14.2).
+    assert_eq!(rung_of(miter), Rung::Tested);
+    let e = miter.render().unwrap_err();
+    assert_eq!(e.code(), Some(Code::Hw10));
+    assert!(e.to_string().contains("stated under an invariant"), "{e}");
     // Under an invariant the enumeration is restricted, and ranks `tested`, never `exhaustive`.
     let e = &r.rows[1];
     assert_eq!(e.domain, "restricted:gate/t/inv");
@@ -50,9 +56,13 @@ fn an_environment_restricts_the_domain_and_is_listed() {
         r.rows[1].domain,
         "restricted:gate/t/env-no-reset+gate/t/inv"
     );
-    let line = r.rows[0].render().unwrap();
+    let iface = r.rows[0].iface.as_deref().unwrap();
+    assert!(iface.contains(",env="), "iface binds the environment cone");
+    // Without the invariant citation the same row renders, with the environment listed.
+    let mut row = r.rows[0].clone();
+    (row.inv, row.reset) = (None, None);
+    let line = row.render().unwrap();
     assert!(line.contains(" env gate/t/env-no-reset "));
-    assert!(line.contains(",env="), "iface binds the environment cone");
 }
 
 #[test]

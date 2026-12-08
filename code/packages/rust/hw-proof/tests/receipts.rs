@@ -4,7 +4,7 @@ mod common;
 use common::*;
 use hw_proof::labels::*;
 use hw_proof::receipt::{Collapsed, ControlKind, Method, Row, RowVerdict};
-use hw_proof::{check, gen, rung_of, Claim, Code, Failure, Job, Limits, Rung};
+use hw_proof::{rung_of, Claim, Code, Failure, Job, Limits, Rung};
 
 struct World {
     adder: hnl_flat::FlatNetlist,
@@ -321,6 +321,19 @@ fn a_reduced_budget_is_printed_as_reduced_and_a_raised_one_is_refused() {
         );
     }
     assert_eq!(Limits::ROUTE.class(), "route");
+    // Either number below the route budget's makes the class `reduced`.
+    for reduced in [
+        Limits {
+            max_conflicts: 10,
+            ..Limits::ROUTE
+        },
+        Limits {
+            max_check_work: 10,
+            ..Limits::ROUTE
+        },
+    ] {
+        assert_eq!(reduced.class(), "reduced");
+    }
     assert_eq!(Limits::default(), Limits::ROUTE);
 }
 

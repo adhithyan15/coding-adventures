@@ -4,9 +4,8 @@ mod common;
 use common::*;
 use hnl_aig::import;
 use hnl_flat::{Cell, CellKind, FlatNetlist, InputPort, OutputPort};
-use hw_proof::enumerate::enumerate;
 use hw_proof::mutate::{apply, catalogue};
-use hw_proof::{prove, BvDomain, Claim, Code, Limits, Pred, Spec, SpecIo, SpecOut};
+use hw_proof::{BvDomain, Claim, Code, Limits, Pred, Spec, SpecIo, SpecOut};
 
 /// The number of patterns on which the adder netlist is wrong, by brute force through the AIG
 /// evaluator and native integers (no crate code in the loop).
@@ -268,4 +267,27 @@ fn the_native_form_refuses_an_output_port_wider_than_64_bits() {
     let e = prove(&claim, &net, &Limits::default()).unwrap_err();
     assert_eq!(e.code(), Some(Code::Hw10), "{e}");
     assert!(e.to_string().contains("at most 64 bits"));
+}
+
+#[test]
+fn a_flipped_group_fails_on_every_pattern_and_skips_the_native_cross_check() {
+    // The spec-side control seen by enumeration: negate one compared group of a correct claim
+    // and every pattern disagrees. The native form describes the unflipped specification, so
+    // it is not consulted (it would report the flip as a mismatch of the two forms).
+    let net = adder(2);
+    let spec = AdderSpec { w: 2, bug: false };
+    let cut = import(&net).unwrap();
+    for native in [false, true] {
+        let claim = Claim::comb("gate/t/a", "s", &spec);
+        let claim = if native {
+            claim.with_native(adder_native(2))
+        } else {
+            claim
+        };
+        for group in 0..2 {
+            let r = enumerate(&claim, &cut, 30, Some(group), None).unwrap();
+            assert_eq!((r.patterns, r.failing), (32, 32), "group {group}");
+        }
+        assert_eq!(enumerate(&claim, &cut, 30, None, None).unwrap().failing, 0);
+    }
 }

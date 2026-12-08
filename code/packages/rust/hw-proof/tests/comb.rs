@@ -3,7 +3,7 @@
 mod common;
 use common::*;
 use hw_proof::mutate::{apply, catalogue};
-use hw_proof::{calibrate, prove, rung_of, Claim, Code, Failure, Limits, Rung};
+use hw_proof::{rung_of, Claim, Code, Failure, Limits, Rung};
 
 fn adder_claim<'a>(spec: &'a AdderSpec) -> Claim<'a> {
     Claim::comb("gate/t/adder", "adder spec v1", spec)

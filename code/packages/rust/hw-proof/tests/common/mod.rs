@@ -297,3 +297,108 @@ impl hw_proof::Pred for CinZero {
         d.not(&io.inputs[2])
     }
 }
+
+// ------------------------------------------------- checked entry points --
+//
+// Every suite calls the engine through these wrappers (they shadow the crate's functions of
+// the same names through `use common::*`). Each one looks at the `Failure` it is about to hand
+// back and panics if its `Display` carries a forbidden word (VER18 8.6): so every message any
+// test of any suite provokes is checked, not only the ones a single test lists.
+
+use hw_proof::control::{ConjOutcome, ControlOutcome, PredicateDigests};
+use hw_proof::enumerate::EnumResult;
+use hw_proof::labels::forbidden_word_in;
+use hw_proof::{Calibration, Claim, Generated, Job, Limits, Mutation, Report};
+
+/// Pass `r` through, after checking the message of a failure.
+pub fn clean<T>(r: Result<T, Failure>) -> Result<T, Failure> {
+    if let Err(e) = &r {
+        let m = e.to_string();
+        assert_eq!(
+            forbidden_word_in(&m),
+            None,
+            "a failure message carries a forbidden word: {m}"
+        );
+    }
+    r
+}
+
+pub fn prove(claim: &Claim<'_>, net: &FlatNetlist, limits: &Limits) -> Result<Report, Failure> {
+    clean(hw_proof::prove(claim, net, limits))
+}
+
+pub fn calibrate(
+    claim: &Claim<'_>,
+    net: &FlatNetlist,
+    limits: &Limits,
+) -> Result<Calibration, Failure> {
+    clean(hw_proof::calibrate(claim, net, limits))
+}
+
+pub fn obligation_cnf(
+    claim: &Claim<'_>,
+    net: &FlatNetlist,
+    limits: &Limits,
+) -> Result<cdcl_sat::Cnf, Failure> {
+    clean(hw_proof::obligation_cnf(claim, net, limits))
+}
+
+pub fn gen(chip: &str, limits: &Limits, jobs: &[Job<'_>]) -> Result<Generated, Failure> {
+    clean(hw_proof::gen(chip, limits, jobs))
+}
+
+pub fn check(
+    chip: &str,
+    limits: &Limits,
+    jobs: &[Job<'_>],
+    committed: &str,
+) -> Result<Generated, Failure> {
+    clean(hw_proof::check(chip, limits, jobs, committed))
+}
+
+pub fn enumerate(
+    claim: &Claim<'_>,
+    cut: &hnl_aig::CutAig,
+    enum_bits: u32,
+    flip: Option<usize>,
+    probe: Option<u64>,
+) -> Result<EnumResult, Failure> {
+    clean(hw_proof::enumerate::enumerate(
+        claim, cut, enum_bits, flip, probe,
+    ))
+}
+
+/// The reference a stand-alone control run compares its rebuilt predicates with: the digests
+/// of the claim built on `cut` (what `prove` takes from the miter it solved).
+pub fn reference(claim: &Claim<'_>, cut: &hnl_aig::CutAig) -> PredicateDigests {
+    hw_proof::control::predicate_digests(claim, cut, &Limits::default()).expect("the claim builds")
+}
+
+/// `control::first_kill` with the reference taken from `original`.
+pub fn first_kill(
+    claim: &Claim<'_>,
+    net: &FlatNetlist,
+    original: &hnl_aig::CutAig,
+    candidates: &[Mutation],
+    limits: &Limits,
+) -> Result<ControlOutcome, Failure> {
+    let r = clean(hw_proof::control::predicate_digests(
+        claim, original, limits,
+    ))?;
+    clean(hw_proof::control::first_kill(
+        claim, net, original, candidates, &r, limits,
+    ))
+}
+
+/// `control::conj_controls` with the reference taken from `cut`.
+pub fn conj_controls(
+    claim: &Claim<'_>,
+    net: &FlatNetlist,
+    cut: &hnl_aig::CutAig,
+    limits: &Limits,
+) -> Result<ConjOutcome, Failure> {
+    let r = clean(hw_proof::control::predicate_digests(claim, cut, limits))?;
+    clean(hw_proof::control::conj_controls(
+        claim, net, cut, &r, limits,
+    ))
+}

@@ -387,8 +387,9 @@ impl Symbolic {
         &self.aig
     }
 
-    /// The graph, mutably (the miter builder adds its XORs here).
-    pub fn aig_mut(&mut self) -> &mut Aig {
+    /// The graph, mutably. Crate-private: only the miter builder adds raw nodes (its XORs); a
+    /// specification builds through the [`BvDomain`] operations.
+    pub(crate) fn aig_mut(&mut self) -> &mut Aig {
         &mut self.aig
     }
 

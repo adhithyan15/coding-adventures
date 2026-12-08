@@ -178,8 +178,12 @@ pub enum Rung {
     Checked,
 }
 
-/// The rung of a row.
+/// The rung of a row. A row that cites an `inv` or a `reset` rests on a claim slice 1 cannot
+/// establish (`gen` refuses such a claim), so it is never above `Tested`, whatever its method.
 pub fn rung_of(row: &Row) -> Rung {
+    if row.inv.is_some() || row.reset.is_some() {
+        return Rung::Tested;
+    }
     match (row.method, row.domain.as_str()) {
         (Method::Enumerated, "full") => Rung::Exhaustive,
         (Method::Enumerated, _) => Rung::Tested,
@@ -210,7 +214,8 @@ pub(crate) fn token(what: &str, s: &str) -> Result<(), Failure> {
 
 /// An identifier (a claim id, a constraint id, a module name): 1 to 256 characters of
 /// `[A-Za-z0-9_./-]`, at least one of them not `-` (a lone `-` is the receipt's "absent"
-/// marker), and none of the words a receipt may never contain (VER18 8.6).
+/// marker), and none of the words a receipt may never contain (VER18 8.6), matched as whole
+/// tokens ([`crate::labels::forbidden_word_in_id`]).
 pub(crate) fn id_token(what: &str, s: &str) -> Result<(), Failure> {
     let ok = !s.is_empty()
         && s.len() <= 256
@@ -226,13 +231,36 @@ pub(crate) fn id_token(what: &str, s: &str) -> Result<(), Failure> {
             ),
         ));
     }
-    if let Some(w) = crate::labels::forbidden_word_in(s) {
+    if crate::labels::forbidden_word_in_id(s).is_some() {
+        // The word itself is not echoed: a message never carries it either.
         return Err(Failure::finding(
             Code::Hw10,
-            format!("{what} contains the word {w:?}, which a receipt never carries"),
+            format!("{what} carries one of the words a receipt never contains (VER18 8.6)"),
         ));
     }
     Ok(())
+}
+
+/// **No receipt row under an `Inv`, yet** (VER18 5.2, 8.2).
+///
+/// A step claim under `Inv` is only as meaningful as `Inv`: it must cite the `invariant`
+/// claim that establishes it and the `reset` claim that starts it. Slice 1 has neither claim
+/// kind, so no citation can be honoured, whatever it names: an id that is no row at all, the
+/// citing row itself, or some unrelated row of the same receipt would each let an
+/// unestablished predicate be printed beside `verdict unsat`. The rule is therefore
+/// unconditional: a claim (or a row) that cites an `inv` or a `reset` is refused with `HW10`.
+/// When the `invariant` and `reset` kinds exist, this is where the citation will be resolved
+/// to a row of that kind, about the same netlist.
+///
+/// The message echoes no id: this runs before the ids are validated.
+pub(crate) fn refuse_citations(inv: Option<&str>, reset: Option<&str>) -> Result<(), Failure> {
+    if inv.is_none() && reset.is_none() {
+        return Ok(());
+    }
+    Err(Failure::finding(
+        Code::Hw10,
+        "the claim is stated under an invariant: it cites an inv or a reset claim, and slice 1 has no invariant or reset claim kind, so the citation cannot be established and no receipt row is written for it",
+    ))
 }
 
 fn dash<T: ToString>(v: &Option<T>) -> String {
@@ -243,6 +271,7 @@ impl Row {
     /// The row as one line (no trailing newline), after validating every free-text field.
     pub fn render(&self) -> Result<String, Failure> {
         id_token("a claim id", &self.id)?;
+        refuse_citations(self.inv.as_deref(), self.reset.as_deref())?;
         id_token("a module name", &self.module)?;
         for (what, v) in [
             ("an inv id", &self.inv),
@@ -371,6 +400,11 @@ pub fn gen(chip: &str, limits: &Limits, jobs: &[Job<'_>]) -> Result<Generated, F
                 ),
             ));
         }
+        // Refused before any work is done, and again for each row by `Row::render`.
+        refuse_citations(
+            job.claim.inv.as_ref().map(|c| c.id.as_str()),
+            job.claim.reset.as_deref(),
+        )?;
         let report = prove(&job.claim, job.net, limits)?;
         for row in &report.rows {
             if seen.contains(&row.id) {
@@ -384,26 +418,6 @@ pub fn gen(chip: &str, limits: &Limits, jobs: &[Job<'_>]) -> Result<Generated, F
             text.push('\n');
         }
         reports.push(report);
-    }
-    // A row under an `Inv` cites an `invariant` row and a `reset` row (VER18 8.2). Slice 1
-    // can establish neither, so a citation must resolve to a row of this very receipt, and
-    // none can: a claim that uses an `Inv` is refused rather than printed at rung `checked`.
-    for report in &reports {
-        for row in &report.rows {
-            for (what, cited) in [("inv", &row.inv), ("reset", &row.reset)] {
-                if let Some(c) = cited {
-                    if !seen.contains(c) {
-                        return Err(Failure::finding(
-                            Code::Hw10,
-                            format!(
-                                "row {} cites {what} {c}, which is not a row of this receipt; slice 1 cannot establish invariants or resets, so a claim that uses an Inv is refused",
-                                row.id
-                            ),
-                        ));
-                    }
-                }
-            }
-        }
     }
     text.push_str("end\n");
     Ok(Generated { text, reports })
