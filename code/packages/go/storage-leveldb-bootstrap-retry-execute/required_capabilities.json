@@ -1,0 +1,26 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "go/storage-leveldb-bootstrap-retry-execute",
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "canonical bootstrap names in the caller-held database directory",
+      "justification": "The caller-supplied directory callbacks open and verify previously observed canonical files."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "canonical MANIFEST-000001, 000002.log, and 000001.dbtmp names in the caller-held database directory",
+      "justification": "The caller-supplied callbacks exclusively create files admitted by the pure retry plan."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "canonical bootstrap files and directory metadata in the caller-held database directory",
+      "justification": "The executor writes exact canonical suffixes, syncs files and directory metadata, and requests no-replace CURRENT publication."
+    }
+  ],
+  "justification": "All effects are delegated through the caller's held-directory callbacks and restricted to names and actions produced by the canonical pure retry planner."
+}

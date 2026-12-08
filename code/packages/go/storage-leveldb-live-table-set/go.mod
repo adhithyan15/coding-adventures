@@ -5,6 +5,7 @@ go 1.26
 require (
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-file-range v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-internal-key v0.0.0
+	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-live-table-open v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-live-table-point v0.0.0-00010101000000-000000000000
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-table-catalog v0.0.0
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-table-point v0.0.0
@@ -23,7 +24,6 @@ require (
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-file-version v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-length-prefixed v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-level-files v0.0.0 // indirect
-	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-live-table-open v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-varint v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-version-edit v0.0.0 // indirect
 	github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-version-edit-entry v0.0.0 // indirect

@@ -1115,7 +1115,6 @@ internal static class SourceInputRegistryProjection
       "applies_to": {
         "exact_roots": [
           "code/packages/python/assembler",
-          "code/packages/python/blas-library",
           "code/packages/python/ca-capability-analyzer",
           "code/packages/python/clock",
           "code/packages/python/clr-simulator",
@@ -1129,13 +1128,10 @@ internal static class SourceInputRegistryProjection
           "code/packages/python/indian-wind-bowed-reed",
           "code/packages/python/intel4004-simulator",
           "code/packages/python/intel8008-gatelevel",
-          "code/packages/python/intel8008-simulator",
           "code/packages/python/jit-compiler",
           "code/packages/python/jvm-simulator",
           "code/packages/python/lexer",
-          "code/packages/python/logic-gates",
           "code/packages/python/music-analysis",
-          "code/packages/python/simulator-protocol",
           "code/packages/python/state-machine",
           "code/packages/python/synth-fm-wavetable",
           "code/packages/python/synth-physical-granular",
