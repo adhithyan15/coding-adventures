@@ -152,7 +152,7 @@ so every executor (and every future Verilog writer) agrees.
   register `a -> b` therefore moves one stage per edge, never two.
 - **Reset / set are asynchronous and level-sensitive.** While `R=1`, `Q=0` and
   `D` is ignored, edge or no edge. `DFF_RS` gives `R` priority over `S`.
-  (The Nibble-4 spec, PF46 sec. 11, chose `DFF_R` async active-high.)
+  (The Ingot-4 spec, PF46 sec. 11, chose `DFF_R` async active-high.)
 - **No combinational path through a flip-flop.** `Q` changes only at an edge
   (or by reset/set), so `Q -> logic -> D` is legal feedback (rule R10 cuts the
   edge); a loop made only of combinational cells is a real loop and an
