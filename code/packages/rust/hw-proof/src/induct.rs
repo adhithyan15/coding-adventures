@@ -1351,3 +1351,112 @@ pub(crate) fn prove_transition(
         calibration: None,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{BvDomain, Pred, SpecIo};
+    use hnl_flat::{Cell, CellKind, Flop, FlopKind, InputPort, OutputPort};
+
+    /// `q <- !q` (or `q <- q` when `hold`), reset by input 1 (`rst`): ids 0 and 1 are the
+    /// constants, 2 is `clk`, 3 is `rst`, 4 is `q`, 5 is the inverter.
+    fn toggler(hold: bool) -> FlatNetlist {
+        FlatNetlist {
+            top: "tog".into(),
+            inputs: vec![
+                InputPort {
+                    name: "clk".into(),
+                    width: 1,
+                },
+                InputPort {
+                    name: "rst".into(),
+                    width: 1,
+                },
+            ],
+            outputs: vec![OutputPort {
+                name: "q".into(),
+                bits: vec![4],
+            }],
+            flops: vec![Flop {
+                kind: FlopKind::DffR,
+                d: if hold { 4 } else { 5 },
+                clk: 2,
+                r: Some(3),
+                s: None,
+            }],
+            cells: vec![Cell {
+                kind: CellKind::Not,
+                ins: vec![4],
+            }],
+            symbols: vec![],
+        }
+    }
+
+    struct Rst;
+    impl Pred for Rst {
+        fn eval<D: BvDomain>(&self, _d: &mut D, io: &SpecIo<D::V>) -> D::V {
+            io.inputs[1].clone()
+        }
+    }
+
+    #[test]
+    fn a_cut_and_a_cycle_model_that_disagree_are_an_internal_error() {
+        let cut = hnl_aig::import(&toggler(false)).unwrap();
+        let other = toggler(true);
+        let e = run_clocks(&other, &cut, &[false], &[vec![false]]).unwrap_err();
+        assert!(matches!(e, Failure::Internal(_)), "{e}");
+        // The same net agrees with itself.
+        let ok = run_clocks(&toggler(false), &cut, &[false], &[vec![false]]).unwrap();
+        assert_eq!(ok, vec![vec![true]]);
+    }
+
+    #[test]
+    fn a_point_of_the_wrong_shape_is_not_replayed() {
+        let net = toggler(false);
+        let cut = hnl_aig::import(&net).unwrap();
+        let claim = Claim::reset("a/b/reset", "s", &Rst, &[false]);
+        for pt in [
+            Point {
+                s: vec![],
+                is: vec![vec![false, false]],
+            },
+            Point {
+                s: vec![false],
+                is: vec![vec![false, false]],
+            },
+            Point {
+                s: vec![false],
+                is: vec![],
+            },
+        ] {
+            let e = replay(&claim, &net, &cut, Obl::Reset, Mode::Real, &pt).unwrap_err();
+            assert!(matches!(e, Failure::Internal(_)), "{e}");
+        }
+    }
+
+    #[test]
+    fn a_cone_walk_ignores_an_edge_outside_the_graph() {
+        let cut = hnl_aig::import(&toggler(false)).unwrap();
+        let mut big = Aig::new();
+        let mut far = big.input();
+        for _ in 0..cut.aig.num_nodes() + 3 {
+            let x = big.input();
+            far = big.and(far, x);
+        }
+        assert!(cone_nodes(&cut.aig, far).iter().all(|b| !b));
+    }
+
+    #[test]
+    fn a_claim_without_its_parts_is_refused_before_any_solving() {
+        let net = toggler(false);
+        let cut = hnl_aig::import(&net).unwrap();
+        let lim = Limits::default();
+        let mut c = Claim::invariant("a/b/inv", "s", &Rst);
+        c.rst = None;
+        let e = check_claim(&c, &cut, &lim).unwrap_err();
+        assert_eq!(e.code(), Some(Code::Hw10), "{e}");
+        let c = Claim::reset("a/b/reset", "s", &Rst, &[false]).with_predicate(&Rst);
+        let e = check_claim(&c, &cut, &lim).unwrap_err();
+        assert_eq!(e.code(), Some(Code::Hw10), "{e}");
+    }
+}
