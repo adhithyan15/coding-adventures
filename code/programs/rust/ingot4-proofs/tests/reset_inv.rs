@@ -5,7 +5,7 @@ use hnl_builder::datapath::{
     decoder_n, decrementer, equals_const, incrementer, mux_tree, StackCfg,
 };
 use hnl_builder::NetlistBuilder;
-use hnl_flat::{from_netlist, FlatNetlist};
+use hnl_flat::{from_netlist, FlatNetlist, FlopKind};
 use hw_proof::mutate::{apply, Mutation};
 use hw_proof::{closure, rung_of, rungs, Claim, Code, Failure, Job, RowKind, Rung};
 use ingot4_proofs::reset_spec::{zero_init, RstAt, ACC_RST, PC_RST, REGS_RST, STACK_RST};
@@ -115,9 +115,10 @@ fn a_reset_claim_with_a_wrong_initial_value_fails_on_that_bit() {
 }
 
 #[test]
-fn a_flop_whose_reset_is_removed_is_not_reset_from_every_state() {
-    // `FlopSibling` turns a DFF_R into a plain DFF: the design still looks reset from the
-    // power-up state (all zero) but not from a state where that flop is 1.
+fn a_flop_that_is_set_instead_of_reset_is_not_reset_from_every_state() {
+    // `FlopSibling` turns a DFF_R into a DFF_S, which forces the flop to 1 at reset: the claim
+    // "after one reset clock every flop is 0" fails on that bit. (It does NOT remove the reset;
+    // the next test does that.)
     let b = blocks();
     for (id, net, rst) in reset_cases(&b) {
         let mutant = apply(net, &Mutation::FlopSibling { flop: 0 }).expect("flop 0 has a reset");
@@ -131,6 +132,37 @@ fn a_flop_whose_reset_is_removed_is_not_reset_from_every_state() {
             c.i[rst_bit(net, rst)],
             "{id}: rst = 1 in the counterexample"
         );
+    }
+}
+
+#[test]
+fn a_flop_whose_reset_is_really_removed_is_not_reset_from_every_state() {
+    // Build the mutant by hand: the flop becomes a plain DFF with no reset pin. From the power-up
+    // state (all zero) the design still looks reset, but not from a state where that flop is 1:
+    // it then holds its value (or follows its data input) while `rst` is high.
+    let b = blocks();
+    for (id, net, rst) in reset_cases(&b) {
+        let n = net.flops.len();
+        for k in [0, n / 2, n - 1] {
+            let mut m = net.clone();
+            assert!(
+                m.flops[k].r.is_some(),
+                "{id}: flop {k} has a reset to remove"
+            );
+            m.flops[k].kind = FlopKind::Dff;
+            m.flops[k].r = None;
+            let claim = block_reset_claim(id, &rst, n);
+            let c = counterexample(hw_proof::prove(&claim, &m, &limits()).unwrap_err());
+            assert_eq!(
+                c.groups,
+                vec![format!("state bit {k} after one reset clock")],
+                "{id} flop {k}"
+            );
+            assert!(
+                c.i[rst_bit(net, rst)],
+                "{id} flop {k}: rst = 1 in the counterexample"
+            );
+        }
     }
 }
 
@@ -325,13 +357,16 @@ fn a_wrong_pure_stack_is_still_caught_under_the_invariant() {
     let b = blocks();
     let spec = Holds(StackModSpec::new(3));
     let pred = PtrNotThree { w: 3 };
-    let claim = Claim::step("gate/ingot4/stack-nopop", "wrong", &spec).with_inv(
-        "gate/ingot4/inv/x",
-        "gate/ingot4/reset/x",
-        &pred,
-    );
+    // As the claim in the receipt does (`stack_under_inv_claim`): `rst` is named.
+    let claim = Claim::step("gate/ingot4/stack-nopop", "wrong", &spec)
+        .with_inv("gate/ingot4/inv/x", "gate/ingot4/reset/x", &pred)
+        .with_rst(&STACK_RST);
     let c = counterexample(hw_proof::prove(&claim, &b.stack3, &limits()).unwrap_err());
     assert!(c.i[1], "pop = 1");
+    assert!(
+        !c.i[rst_bit(&b.stack3, STACK_RST)],
+        "rst = 0: reset clears the state, so the specs agree in it"
+    );
     assert_ne!(
         ptr_of(3, &c.s),
         3,
