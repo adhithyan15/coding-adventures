@@ -74,11 +74,14 @@ pub enum ConvertError {
     /// mismatch, a broken connection). The text is `gate-netlist-format`'s
     /// sanitised message.
     Flatten(String),
-    /// `flatten()` refused on one of its resource limits (`MAX_FLAT_CELLS`,
-    /// `MAX_FLAT_BITS`, `MAX_HIER_DEPTH`, `MAX_FLAT_WORK`, `MAX_FLAT_BYTES`,
-    /// `MAX_MODULES`, name and width limits).
+    /// `flatten()` or `validate()` refused on one of `gate-netlist-format`'s
+    /// resource limits (`MAX_FLAT_CELLS`, `MAX_FLAT_BITS`, `MAX_HIER_DEPTH`,
+    /// `MAX_FLAT_WORK`, `MAX_FLAT_BYTES`, `MAX_MODULES`, name and width
+    /// limits). A flattened net name above 256 bytes lands here, since
+    /// `validate` sees it first.
     FlattenLimit(String),
-    /// `validate()` reported an error that has no variant of its own. The
+    /// `validate()` reported an error that has no variant of its own (the
+    /// structural rules R2 to R7, duplicate declarations, R11). The
     /// text is the first error, in `gate-netlist-format`'s words.
     Invalid(String),
     /// `validate()` rule R8: a net bit has more than one driver.
@@ -164,6 +167,9 @@ impl ConvertError {
             "R8" => ConvertError::MultipleDrivers(first.to_string()),
             "R9" => ConvertError::UndrivenRead(first.to_string()),
             "R10" => ConvertError::CombinationalLoop(first.to_string()),
+            // A flattened name or width above `gate-netlist-format`'s limits
+            // (for example a net name of 301 bytes from nested instances).
+            "LIMIT" => ConvertError::FlattenLimit(first.to_string()),
             _ => ConvertError::Invalid(first.to_string()),
         }
     }

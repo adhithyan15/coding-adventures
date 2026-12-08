@@ -142,50 +142,114 @@ pub fn rs_flops_hnl() -> Netlist {
             inst("k1", "CONST_1", &[("Y", "one", 0)]),
             inst("k0", "CONST_0", &[("Y", "zero", 0)]),
             inst("inv", "NOT", &[("A", "nrst", 0), ("Y", "nr", 0)]),
-            inst("ra", "AND2", &[("A", "rs", 0), ("B", "one", 0), ("Y", "ra", 0)]),
-            inst("so", "OR2", &[("A", "rs", 1), ("B", "zero", 0), ("Y", "so", 0)]),
+            inst(
+                "ra",
+                "AND2",
+                &[("A", "rs", 0), ("B", "one", 0), ("Y", "ra", 0)],
+            ),
+            inst(
+                "so",
+                "OR2",
+                &[("A", "rs", 1), ("B", "zero", 0), ("Y", "so", 0)],
+            ),
             // data: each flop loads something that depends on state
-            inst("g0", "XOR2", &[("A", "q", 0), ("B", "d", 0), ("Y", "x0", 0)]),
-            inst("g1", "XNOR2", &[("A", "q", 1), ("B", "d", 1), ("Y", "x1", 0)]),
-            inst("g2", "NAND2", &[("A", "q", 0), ("B", "q", 2), ("Y", "x2", 0)]),
-            inst("g3", "NOR2", &[("A", "q", 3), ("B", "d", 0), ("Y", "x3", 0)]),
-            inst("g4", "MUX2", &[("A", "q", 3), ("B", "q", 1), ("S", "d", 1), ("Y", "x4", 0)]),
-            inst("g5", "XOR3", &[("A", "q", 4), ("B", "q", 5), ("C", "d", 0), ("Y", "x5", 0)]),
+            inst(
+                "g0",
+                "XOR2",
+                &[("A", "q", 0), ("B", "d", 0), ("Y", "x0", 0)],
+            ),
+            inst(
+                "g1",
+                "XNOR2",
+                &[("A", "q", 1), ("B", "d", 1), ("Y", "x1", 0)],
+            ),
+            inst(
+                "g2",
+                "NAND2",
+                &[("A", "q", 0), ("B", "q", 2), ("Y", "x2", 0)],
+            ),
+            inst(
+                "g3",
+                "NOR2",
+                &[("A", "q", 3), ("B", "d", 0), ("Y", "x3", 0)],
+            ),
+            inst(
+                "g4",
+                "MUX2",
+                &[("A", "q", 3), ("B", "q", 1), ("S", "d", 1), ("Y", "x4", 0)],
+            ),
+            inst(
+                "g5",
+                "XOR3",
+                &[("A", "q", 4), ("B", "q", 5), ("C", "d", 0), ("Y", "x5", 0)],
+            ),
             // f0: R = rs[0] AND 1, S = rs[1] OR 0       (DFF_RS, derived)
             inst(
                 "f0",
                 "DFF_RS",
-                &[("D", "x0", 0), ("CLK", "clk", 0), ("R", "ra", 0), ("S", "so", 0), ("Q", "q", 0)],
+                &[
+                    ("D", "x0", 0),
+                    ("CLK", "clk", 0),
+                    ("R", "ra", 0),
+                    ("S", "so", 0),
+                    ("Q", "q", 0),
+                ],
             ),
             // f1: S = set                               (DFF_S)
             inst(
                 "f1",
                 "DFF_S",
-                &[("D", "x1", 0), ("CLK", "clk", 0), ("S", "set", 0), ("Q", "q", 1)],
+                &[
+                    ("D", "x1", 0),
+                    ("CLK", "clk", 0),
+                    ("S", "set", 0),
+                    ("Q", "q", 1),
+                ],
             ),
             // f2: R = NOT nrst                          (DFF_R, derived)
             inst(
                 "f2",
                 "DFF_R",
-                &[("D", "x2", 0), ("CLK", "clk", 0), ("R", "nr", 0), ("Q", "q", 2)],
+                &[
+                    ("D", "x2", 0),
+                    ("CLK", "clk", 0),
+                    ("R", "nr", 0),
+                    ("Q", "q", 2),
+                ],
             ),
             // f3: R tied to constant 0                  (DFF_R that never resets)
             inst(
                 "f3",
                 "DFF_R",
-                &[("D", "x3", 0), ("CLK", "clk", 0), ("R", "zero", 0), ("Q", "q", 3)],
+                &[
+                    ("D", "x3", 0),
+                    ("CLK", "clk", 0),
+                    ("R", "zero", 0),
+                    ("Q", "q", 3),
+                ],
             ),
             // f4: R = rs[0], S = rs[1]                  (DFF_RS, reset beats set)
             inst(
                 "f4",
                 "DFF_RS",
-                &[("D", "x4", 0), ("CLK", "clk", 0), ("R", "rs", 0), ("S", "rs", 1), ("Q", "q", 4)],
+                &[
+                    ("D", "x4", 0),
+                    ("CLK", "clk", 0),
+                    ("R", "rs", 0),
+                    ("S", "rs", 1),
+                    ("Q", "q", 4),
+                ],
             ),
             // f5: R = rst                               (DFF_R)
             inst(
                 "f5",
                 "DFF_R",
-                &[("D", "x5", 0), ("CLK", "clk", 0), ("R", "rst", 0), ("Q", "q", 5)],
+                &[
+                    ("D", "x5", 0),
+                    ("CLK", "clk", 0),
+                    ("R", "rst", 0),
+                    ("Q", "q", 5),
+                ],
             ),
         ],
     )
@@ -199,17 +263,35 @@ pub fn clock_in_a_bus_hnl() -> Netlist {
         vec![input("ctl", 3), input("rst", 1), output("q", 2)],
         vec![net("t", 1), net("n", 1)],
         vec![
-            inst("g0", "AND2", &[("A", "ctl", 1), ("B", "q", 0), ("Y", "t", 0)]),
-            inst("g1", "XOR2", &[("A", "t", 0), ("B", "ctl", 2), ("Y", "n", 0)]),
+            inst(
+                "g0",
+                "AND2",
+                &[("A", "ctl", 1), ("B", "q", 0), ("Y", "t", 0)],
+            ),
+            inst(
+                "g1",
+                "XOR2",
+                &[("A", "t", 0), ("B", "ctl", 2), ("Y", "n", 0)],
+            ),
             inst(
                 "ff0",
                 "DFF_R",
-                &[("D", "n", 0), ("CLK", "ctl", 0), ("R", "rst", 0), ("Q", "q", 0)],
+                &[
+                    ("D", "n", 0),
+                    ("CLK", "ctl", 0),
+                    ("R", "rst", 0),
+                    ("Q", "q", 0),
+                ],
             ),
             inst(
                 "ff1",
                 "DFF_R",
-                &[("D", "q", 0), ("CLK", "ctl", 0), ("R", "rst", 0), ("Q", "q", 1)],
+                &[
+                    ("D", "q", 0),
+                    ("CLK", "ctl", 0),
+                    ("R", "rst", 0),
+                    ("Q", "q", 1),
+                ],
             ),
         ],
     )
@@ -394,6 +476,24 @@ fn sim_outputs(sim: &HnlSimulator, flat: &FlatNetlist) -> Vec<bool> {
 pub fn lockstep(nl: &gate_netlist_format::Netlist, flat: &FlatNetlist, seed: u64, cycles: usize) {
     let mut sim = HnlSimulator::new(nl).expect("simulator accepts the netlist");
     let mut m = Machine::new(flat).expect("machine accepts the value");
+    // Power-up. The format defines no initial state, and the two models
+    // start differently: `Machine` begins at Q = 0 and applies R and S only
+    // when the first input valuation arrives, while `HnlSimulator` powers up
+    // at 0 and then *settles under all-zero inputs*, so a flop whose R or S
+    // is asserted at u = 0 (for example `S = NOT rst`) is already set or
+    // reset. Lock-step therefore starts the Machine from the simulator's own
+    // state. `from_netlist` orders flops by flattened instance name, and the
+    // simulator reports those same names, so sorting them bytewise gives the
+    // HNLF flop order.
+    let mut start: Vec<(String, bool)> = sim
+        .flop_names()
+        .iter()
+        .map(|n| n.to_string())
+        .zip(sim.state())
+        .collect();
+    start.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
+    let q: Vec<bool> = start.iter().map(|x| x.1).collect();
+    m.set_state(&q).expect("one state bit per flop");
     let mut rng = Rng::new(seed);
     for cycle in 0..cycles {
         let u = draw_inputs(flat, &mut rng);

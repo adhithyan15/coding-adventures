@@ -61,7 +61,11 @@ fn a_json_round_trip_does_not_change_the_identity() {
         let mut rng = Rng::new(7);
         let s = shuffled(&back, &mut rng);
         let json2 = s.to_json().unwrap();
-        assert_eq!(canonical(&Netlist::from_json(&json2).unwrap()).1, id, "{name}");
+        assert_eq!(
+            canonical(&Netlist::from_json(&json2).unwrap()).1,
+            id,
+            "{name}"
+        );
     }
 }
 
@@ -110,7 +114,10 @@ fn flatten_name_clashes_make_the_result_depend_on_declaration_order() {
     b.modules.get_mut("top").unwrap().instances.reverse();
     let (ba, _) = canonical(&a);
     let (bb, _) = canonical(&b);
-    assert_ne!(ba, bb, "if this starts to pass equal, flatten changed: update the docs");
+    assert_ne!(
+        ba, bb,
+        "if this starts to pass equal, flatten changed: update the docs"
+    );
     // Still deterministic for one fixed declaration order.
     a.modules.get_mut("top").unwrap().instances.reverse();
     assert_eq!(canonical(&a).0, bb);

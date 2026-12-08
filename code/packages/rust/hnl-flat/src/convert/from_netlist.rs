@@ -259,13 +259,11 @@ pub fn from_netlist_with(nl: &Netlist, limits: &Limits) -> Result<FlatNetlist, C
 
     // ---- step 8: the single clock, the clock is not data, R/S ------------
     check_clock_and_resets(
-        &ports,
         &flops,
         &flat_flops,
         &pcells,
         &by_pos(&pos),
         &cells,
-        &outputs,
         q0 as u32,
         c0 as u32,
     )?;
@@ -697,17 +695,19 @@ fn by_pos(pos: &[u32]) -> Vec<u32> {
 ///
 /// Order of the checks (so that the error for a design with several defects
 /// is the same every time): every flop's clock, in flop order; then the clock
-/// as data in the outputs, the flops (`D`, `R`, `S`), the cells; then `R` and
-/// `S` independence.
-#[allow(clippy::too_many_arguments)]
+/// as data in the flops (`D`, `R`, `S`) and the cells; then `R` and `S`
+/// independence.
+///
+/// An output port bit cannot read the clock: in HNL a port net is driven by
+/// an instance, so an output reads a cell, a flop or a constant, and a cell
+/// that reads the clock is already refused above. (The final
+/// `validate_with` would still refuse such a value.)
 fn check_clock_and_resets(
-    ports: &Ports,
     flops: &[(&Instance, FlopKind)],
     flat_flops: &[Flop],
     pcells: &[PCell],
     order: &[u32],
     cells: &[Cell],
-    outputs: &[OutputPort],
     q0: u32,
     c0: u32,
 ) -> Result<(), ConvertError> {
@@ -734,11 +734,6 @@ fn check_clock_and_resets(
             instance: ConvertError::echo(instance),
             pin: pin.to_string(),
         };
-        for (op, port) in outputs.iter().zip(&ports.outs) {
-            if op.bits.contains(&clk) {
-                return Err(data(&port.name, "output"));
-            }
-        }
         for (&(inst, _), fl) in flops.iter().zip(flat_flops) {
             for (pin, id) in [("D", Some(fl.d)), ("R", fl.r), ("S", fl.s)] {
                 if id == Some(clk) {
