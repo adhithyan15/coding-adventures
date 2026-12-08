@@ -105,7 +105,7 @@ fn the_committed_receipt_is_current() {
 }
 
 #[test]
-fn every_block_has_a_checked_miter_row_and_a_full_exhaustive_row() {
+fn every_combinational_block_has_a_checked_miter_row_and_a_full_exhaustive_row() {
     let g = generate(&blocks(), &Specs::default()).expect("every gate passes");
     assert_eq!(
         g.reports.len(),

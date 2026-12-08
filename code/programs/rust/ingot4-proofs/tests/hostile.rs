@@ -56,7 +56,7 @@ fn a_tampered_receipt_fails_with_hw09_naming_the_line() {
         tried += 1;
     }
     assert!(tried >= 15, "{tried} positions tried");
-    // One digit of one digest, in each of the six rows.
+    // One digit of one digest, in each of the eleven rows.
     for row in COMMITTED.lines().filter(|l| l.starts_with("claim ")) {
         let at = row.find("cnf ").or_else(|| row.find("spec ")).unwrap() + 6;
         let mut forged = row.to_string();

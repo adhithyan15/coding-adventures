@@ -1,6 +1,9 @@
-//! Shared helpers: independent evaluation of a netlist (the AIG evaluator, 64 patterns a word)
-//! against a plain-integer model, so a test never trusts the engine's own verdict about a
-//! sabotaged netlist.
+//! Shared helpers: evaluation of a netlist by the AIG evaluator (64 patterns a word) against a
+//! plain-integer model, so a test never trusts the engine's own verdict about a sabotaged
+//! netlist. The *netlist* side is independent of the engine's proof; the models are not
+//! independent of the specifications: they are the specifications' own native forms
+//! (`alu_model`, `pc_native`, `acc_native`, ...). The independent anchor for the sequential
+//! blocks is the table of literal vectors in `tests/seq.rs`, worked by hand from PF46.
 #![allow(dead_code)]
 
 use hnl_aig::import;

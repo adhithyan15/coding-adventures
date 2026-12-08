@@ -274,3 +274,309 @@ fn the_wrong_native_form_of_a_step_claim_is_hw08() {
     assert_eq!(limits().enum_bits, 24);
     assert_eq!(Limits::default().enum_bits, 30);
 }
+
+// ------------------------------------------------- literal PF46 vectors --
+//
+// `pc_model` and `acc_model` are the specifications' own native forms, so agreeing with them
+// shows the netlist equals the specification, not that the specification says what PF46 says.
+// These vectors are worked by hand from the spec text and are checked against the native form
+// and, through the AIG evaluator, against the netlist itself.
+
+/// A flop-order state word holding the counter value `pc`.
+fn pc_state(w: usize, pc: u64) -> u64 {
+    flop_order(w)
+        .iter()
+        .enumerate()
+        .fold(0, |acc, (k, &bit)| acc | (((pc >> bit) & 1) << k))
+}
+
+struct PcVec {
+    w: usize,
+    pc: u64,
+    load_val: u64,
+    load: u64,
+    en: u64,
+    rst: u64,
+    /// The expected `q`, `next` (the `pc + en` output) and the next state value.
+    want: (u64, u64, u64),
+    why: &'static str,
+}
+
+fn pc_vectors() -> Vec<PcVec> {
+    let v = |w, pc, load_val, load, en, rst, want, why| PcVec {
+        w,
+        pc,
+        load_val,
+        load,
+        en,
+        rst,
+        want,
+        why,
+    };
+    vec![
+        // PF46 6.4: pc.next = pc + en, W bits, wrapping.
+        v(
+            8,
+            0xFF,
+            0,
+            0,
+            1,
+            0,
+            (0xFF, 0, 0),
+            "PF46 6.4: 0xFF + 1 wraps to 0 at W = 8",
+        ),
+        v(
+            12,
+            0xFFF,
+            0,
+            0,
+            1,
+            0,
+            (0xFFF, 0, 0),
+            "PF46 6.4: 0xFFF + 1 wraps to 0 at W = 12",
+        ),
+        v(
+            8,
+            0x0F,
+            0,
+            0,
+            1,
+            0,
+            (0x0F, 0x10, 0x10),
+            "PF46 6.4: the carry crosses nibbles",
+        ),
+        // Bits 10 and 11 of a W = 12 counter sit out of order in the flops (HNLF 8).
+        v(
+            12,
+            0x3FF,
+            0,
+            0,
+            1,
+            0,
+            (0x3FF, 0x400, 0x400),
+            "PF46 6.4: 0x3FF + 1 reaches bit 10",
+        ),
+        v(
+            12,
+            0x7FF,
+            0,
+            0,
+            1,
+            0,
+            (0x7FF, 0x800, 0x800),
+            "PF46 6.4: 0x7FF + 1 reaches bit 11",
+        ),
+        // PF46d 4.2: PC enable; hold when neither enable nor load.
+        v(
+            8,
+            0x34,
+            0xAA,
+            0,
+            0,
+            0,
+            (0x34, 0x34, 0x34),
+            "PF46d 4.2: hold (en = 0, load = 0)",
+        ),
+        // PF46d 4.2 / 4.3: PC load takes the load value (a load with en = 1 loads).
+        v(
+            8,
+            0x12,
+            0xAB,
+            1,
+            1,
+            0,
+            (0x12, 0x13, 0xAB),
+            "PF46d 4.2: load with en = 1 gives load_val",
+        ),
+        v(
+            8,
+            0x12,
+            0xAB,
+            1,
+            0,
+            0,
+            (0x12, 0x12, 0xAB),
+            "PF46d 4.2: load with en = 0 gives load_val",
+        ),
+        v(
+            12,
+            0x123,
+            0xFED,
+            1,
+            1,
+            0,
+            (0x123, 0x124, 0xFED),
+            "PF46d 4.2: load at W = 12",
+        ),
+        // PF46 5 / PF46d 7: reset sets PC = 0, asynchronous, dominates the clock.
+        v(
+            8,
+            0x34,
+            0x55,
+            1,
+            1,
+            1,
+            (0, 1, 0),
+            "PF46d 7: rst with load: q = 0, next state 0",
+        ),
+        v(
+            12,
+            0xABC,
+            0x555,
+            1,
+            0,
+            1,
+            (0, 0, 0),
+            "PF46d 7: rst with load at W = 12",
+        ),
+        v(
+            8,
+            0x34,
+            0,
+            0,
+            0,
+            1,
+            (0, 0, 0),
+            "PF46 5: rst clears the counter",
+        ),
+    ]
+}
+
+#[test]
+fn literal_pf46_vectors_for_the_program_counter_hold_for_the_native_form_and_the_netlist() {
+    let b = blocks();
+    for t in pc_vectors() {
+        let w = t.w;
+        // The native form. Inputs in port order: load_val, load, en, clk, rst.
+        let native = ingot4_proofs::pc_spec::pc_native(w);
+        let o = native(&hw_proof::NativeIo {
+            inputs: vec![t.load_val, t.load, t.en, 0, t.rst],
+            state: pc_state(w, t.pc),
+        });
+        assert_eq!(
+            (o.outputs[0], o.outputs[1], o.next),
+            (t.want.0, t.want.1, pc_state(w, t.want.2)),
+            "native form: {}",
+            t.why
+        );
+        // The netlist, by the AIG evaluator: inputs load_val bits, load, en, rst; the state in
+        // flop order. Outputs q then next, W bits each.
+        let net = if w == 8 { &b.pc8 } else { &b.pc12 };
+        let bits = |x: u64, n: usize| (0..n).map(move |k| (x >> k) & 1 == 1);
+        let i: Vec<bool> = bits(t.load_val, w)
+            .chain([t.load == 1, t.en == 1, t.rst == 1])
+            .collect();
+        let s: Vec<bool> = bits(pc_state(w, t.pc), w).collect();
+        let (out, next) = step_eval(net, &i, &s);
+        let mask = (1u64 << w) - 1;
+        assert_eq!(
+            (out & mask, out >> w, next),
+            (t.want.0, t.want.1, pc_state(w, t.want.2)),
+            "netlist: {}",
+            t.why
+        );
+    }
+}
+
+type AccIn = (u64, u64, u64, u64, u64, u64, u64);
+type AccOut = (u64, u64, u64, u64);
+
+#[test]
+fn literal_pf46_vectors_for_the_accumulator_hold_for_the_native_form_and_the_netlist() {
+    let b = blocks();
+    // (acc, cy, d, acc_we, cy_d, cy_we, rst) -> (acc out, cy out, next acc, next cy), why.
+    #[rustfmt::skip]
+    let vectors: [(AccIn, AccOut, &str); 7] = [
+        ((5, 1, 9, 1, 0, 0, 0), (5, 1, 9, 1), "PF46 4.2 / PF46d 4.2: acc_we writes ACC, cy_we = 0 keeps CY"),
+        ((5, 0, 9, 0, 1, 1, 0), (5, 0, 5, 1), "PF46 4.2 / PF46d 4.2: cy_we writes only CY, ACC kept"),
+        ((6, 1, 9, 0, 0, 0, 0), (6, 1, 6, 1), "PF46 4.2: neither enable set, both kept"),
+        ((6, 1, 9, 1, 0, 1, 0), (6, 1, 9, 0), "PF46d 4.2: both enables write both"),
+        ((10, 1, 3, 1, 1, 1, 1), (0, 0, 0, 0), "PF46 5 / PF46d 7: rst with both writes: outputs 0, next 0"),
+        ((10, 1, 3, 0, 0, 0, 1), (0, 0, 0, 0), "PF46 5: rst clears ACC and CY"),
+        ((15, 0, 0, 1, 1, 0, 0), (15, 0, 0, 0), "PF46d 4.2: ACC written with 0, CY kept at 0"),
+    ];
+    for ((acc, cy, d, acc_we, cy_d, cy_we, rst), (o_acc, o_cy, n_acc, n_cy), why) in vectors {
+        let state = acc | (cy << 4);
+        let want_next = n_acc | (n_cy << 4);
+        let o = ingot4_proofs::acc_spec::acc_native(&hw_proof::NativeIo {
+            // d, acc_we, cy_d, cy_we, clk, rst
+            inputs: vec![d, acc_we, cy_d, cy_we, 0, rst],
+            state,
+        });
+        assert_eq!(
+            (o.outputs[0], o.outputs[1], o.next),
+            (o_acc, o_cy, want_next),
+            "native form: {why}"
+        );
+        let bit = |x: u64, k: usize| (x >> k) & 1 == 1;
+        let mut i: Vec<bool> = (0..4).map(|k| bit(d, k)).collect();
+        i.extend([acc_we == 1, cy_d == 1, cy_we == 1, rst == 1]);
+        let s: Vec<bool> = (0..5).map(|k| bit(state, k)).collect();
+        let (out, next) = step_eval(&b.acc, &i, &s);
+        assert_eq!(
+            (out & 15, out >> 4, next),
+            (o_acc, o_cy, want_next),
+            "netlist: {why}"
+        );
+    }
+}
+
+#[test]
+#[should_panic(expected = "outside 1..=16")]
+fn a_zero_width_pc_specification_is_refused() {
+    let _ = PcSpec::new(0);
+}
+
+#[test]
+#[should_panic(expected = "outside 1..=16")]
+fn a_too_wide_pc_native_form_is_refused() {
+    let _ = ingot4_proofs::pc_spec::pc_native(64);
+}
+
+#[test]
+#[should_panic(expected = "outside 1..=16")]
+fn a_pc_specification_with_a_bad_width_set_by_hand_is_refused_when_evaluated() {
+    let b = blocks();
+    let bad = PcSpec {
+        w: 0,
+        count_beats_load: false,
+    };
+    let _ = hw_proof::prove(&pc12_claim(&bad), &b.pc12, &limits());
+}
+
+#[test]
+fn the_widest_allowed_pc_width_builds_a_native_form() {
+    // 16 is the top of the documented range: the mask does not overflow.
+    let native = ingot4_proofs::pc_spec::pc_native(16);
+    let o = native(&hw_proof::NativeIo {
+        inputs: vec![0, 0, 1, 0, 0],
+        state: pc_state(16, 0xFFFF),
+    });
+    assert_eq!(o.outputs[1], 0);
+}
+
+/// Opt-in (about 12 s in release): the smallest width at which the flop permutation is not the
+/// identity (`0 1 10 2 ... 9`) and the block (11 + 3 + 11 = 25 bits) can still be enumerated
+/// with the default `enum_bits` 30. A two-form claim there compares `pc_native`'s permutation
+/// with the symbolic form's, which the W = 8 row cannot. Run: `cargo test --release --test seq
+/// -- --ignored`.
+#[test]
+#[ignore = "about 12 s in release; run with --release -- --ignored"]
+fn the_two_form_pc_claim_at_w11_compares_the_permuted_native_form_with_the_symbolic_form() {
+    assert_ne!(flop_order(11), (0..11).collect::<Vec<_>>());
+    let spec = PcSpec::new(11);
+    let net = ingot4_proofs::blocks::pc_net(11).expect("a W = 11 counter builds");
+    let claim = Claim::step(
+        "gate/ingot4/pc-w11",
+        include_str!("../src/pc_spec.rs"),
+        &spec,
+    )
+    .with_native(ingot4_proofs::pc_spec::pc_native(11));
+    let limits = Limits {
+        enum_bits: 30,
+        ..Limits::default()
+    };
+    let r = hw_proof::prove(&claim, &net, &limits).expect("both forms and the netlist agree");
+    assert_eq!(r.rows.len(), 2);
+    assert_eq!(r.rows[1].cases, Some(1 << 25));
+}
