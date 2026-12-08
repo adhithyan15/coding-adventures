@@ -339,6 +339,16 @@ behaviourally identical to the oracles' `HLT` (07d).
 our fetch state; its RAM and status flops are the reason its total is in the
 thousands. Source: 07d2.)
 
+### 5.1 The ISA step model
+
+The state above, plus the two instruction bytes and the `TEST` pin, is the whole
+input of one instruction. `ISA-ingot4-step-model.md` states that function once
+(`step(state, byte0, byte1, test) -> (state', consumed)`), including the rules
+this section leaves implicit (halted, undefined opcodes, `PC` wrap, `sp = 3`), and
+the Rust crate `ingot4-isa` implements it over `hw_proof::BvDomain` so the same
+text is executable and bit-blastable (issue #20805). It is the specification side
+of the whole-CPU refinement (VER18 section 5.6).
+
 ---
 
 ## 6. Microarchitecture
