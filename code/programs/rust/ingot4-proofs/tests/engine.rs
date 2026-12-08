@@ -1,6 +1,7 @@
 //! The committed receipt, the sabotage controls and the wrong-specification controls.
 
 mod common;
+use common::wrong::AluFlipsCarry;
 use common::*;
 
 use hnl_aig::import;
@@ -16,9 +17,7 @@ use ingot4_proofs::{
     JCN_ID,
 };
 
-static ALU_SPEC: AluSpec = AluSpec {
-    flip_carry_of: None,
-};
+static ALU_SPEC: AluSpec = AluSpec;
 static DEC_SPEC: DecoderSpec = DecoderSpec;
 static JCN_SPEC: JcnSpec = JcnSpec;
 
@@ -214,10 +213,9 @@ fn an_alu_spec_with_one_carry_inverted_is_caught_by_sat_and_by_enumeration_and_t
     let b = blocks();
     let cut = import(&b.alu).expect("imports");
     for op in 1..OPS {
-        let wrong = AluSpec {
-            flip_carry_of: Some(op),
-        };
-        let claim = alu_claim(&wrong);
+        let wrong = AluFlipsCarry { op };
+        let claim = hw_proof::Claim::comb(ALU_ID, "wrong", &wrong)
+            .with_native(ingot4_proofs::alu_spec::alu_native);
         // SAT: a counterexample, which names the carry port and nothing else.
         let Err(Failure::Counterexample(c)) = hw_proof::prove(&claim, &b.alu, &Limits::default())
         else {

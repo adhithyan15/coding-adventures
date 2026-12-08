@@ -9,6 +9,7 @@
 
 use hw_proof::{BvDomain, Spec, SpecIo, SpecOut};
 use ingot4_proofs::acc_spec::AccSpec;
+use ingot4_proofs::alu_spec::AluSpec;
 use ingot4_proofs::pc_spec::flop_order;
 use ingot4_proofs::regs_spec::{RegsLayout, RegsSpec};
 use ingot4_proofs::stack_spec::{Field, StackLayout, StackSpec};
@@ -168,6 +169,23 @@ impl Spec for RegsPort0Wins {
             next = d.concat(b, &next);
         }
         out.next = Some(d.mux(rst, &zero_state, &next));
+        out
+    }
+}
+
+/// An ALU whose carry-out for op `op` is inverted (every other op is right).
+#[derive(Clone, Copy, Debug)]
+pub struct AluFlipsCarry {
+    pub op: u8,
+}
+
+impl Spec for AluFlipsCarry {
+    fn eval<D: BvDomain>(&self, d: &mut D, io: &SpecIo<D::V>) -> SpecOut<D::V> {
+        let mut out = AluSpec.eval(d, io);
+        let k = d.constant(4, u128::from(self.op));
+        let hit = d.eq(&io.inputs[0], &k);
+        let flipped = d.not(&out.outputs[1]);
+        out.outputs[1] = d.mux(&hit, &flipped, &out.outputs[1]);
         out
     }
 }

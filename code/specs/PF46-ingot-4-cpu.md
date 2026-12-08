@@ -478,7 +478,8 @@ input has a deterministic result, which the decoder and ALU proofs rely on.
   implementation detail. Lock-step compares the stack as the oracles expose
   it (section 10.1), and the observable behaviour is identical. The pointer is
   two bits, so the value 3 exists but is unreachable from reset; as built it
-  indexes like 2, a push writes slot 2 and wraps to 0, and a pop goes to 2.
+  indexes like 2, a push writes slot 2 (section 5 numbering) and wraps to 0,
+  and a pop goes to 2.
 - **Reset** dominates the clock for every flop (asynchronous, section 5).
 - **TEST pin.** It is a live input of the `JCN` condition (section 7.3). The
   oracles hard-wire it to 0, so every lock-step run ties `TEST` low (section

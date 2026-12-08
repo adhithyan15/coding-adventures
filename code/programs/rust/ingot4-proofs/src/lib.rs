@@ -88,7 +88,7 @@ pub fn limits() -> Limits {
     }
 }
 
-/// The specifications the claims run. Only a test changes a field (a wrong ALU).
+/// The specifications the claims run.
 #[derive(Clone, Copy, Debug)]
 pub struct Specs {
     /// The ALU specification.
@@ -118,7 +118,7 @@ pub struct Specs {
 impl Default for Specs {
     fn default() -> Specs {
         Specs {
-            alu: alu_spec::AluSpec::default(),
+            alu: alu_spec::AluSpec,
             decoder: decoder_spec::DecoderSpec,
             jcn: jcn_spec::JcnSpec,
             pc8: pc_spec::PcSpec::new(8),
