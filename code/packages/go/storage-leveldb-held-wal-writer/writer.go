@@ -61,6 +61,15 @@ type Writer struct {
 	initialized  bool
 }
 
+// FrozenRuns is a detached snapshot of both the recovered WAL prefix and the
+// writer's acknowledged live memtable. LastSequence is the high-water visible
+// to this owner when the snapshot was captured.
+type FrozenRuns struct {
+	Recovered    storagelsmversionedmemtable.FrozenRun
+	Active       storagelsmversionedmemtable.FrozenRun
+	LastSequence uint64
+}
+
 // Open restores one stable caller-owned device to its checked append boundary
 // and creates a new active memtable. The manifest sequence is validated before
 // recovery effects; the visible high-water is the maximum of the admitted
@@ -127,6 +136,34 @@ func (writer *Writer) LastSequence() (uint64, error) {
 	sequence := writer.lastSequence
 	writer.stateMu.RUnlock()
 	return sequence, nil
+}
+
+// FreezeRuns returns immutable copies of the recovered prefix and active
+// acknowledged memtable with their common sequence cutoff. It serializes with
+// physical writes before taking the shared publication lock, so an in-flight
+// append is either fully installed and included or not yet part of the
+// snapshot. Get remains concurrent because FreezeRuns and Get share the
+// read-only publication lock after writes have drained. A poisoned writer is
+// refused because its physical append position may contain unacknowledged data.
+func (writer *Writer) FreezeRuns() (FrozenRuns, error) {
+	if writer == nil {
+		return FrozenRuns{}, ErrNilWriter
+	}
+	writer.writerMu.Lock()
+	defer writer.writerMu.Unlock()
+	if !writer.initialized {
+		return FrozenRuns{}, ErrUninitializedWriter
+	}
+	if writer.poisoned != nil {
+		return FrozenRuns{}, writer.poisoned
+	}
+	writer.stateMu.RLock()
+	defer writer.stateMu.RUnlock()
+	return FrozenRuns{
+		Recovered:    writer.recovered,
+		Active:       writer.active.Freeze(),
+		LastSequence: writer.lastSequence,
+	}, nil
 }
 
 // Write appends one ordered batch at the next contiguous sequence range. A
