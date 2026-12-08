@@ -119,6 +119,7 @@ fn run(w: usize, seeds: std::ops::Range<u64>, steps: u64) -> Seen {
             );
             if before.halted {
                 assert_eq!(used, 0, "a halted machine consumes nothing");
+                assert_eq!(r.clocks, 1, "but ticks one idle clock (VER18 12.4: c = 1)");
                 seen.halted_held += 1;
                 halted_for += 1;
                 if halted_for > 12 {
