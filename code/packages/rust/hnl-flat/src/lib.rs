@@ -7,9 +7,11 @@
 //! `hnlf-sha256:<hex>`.
 //!
 //! The normative description is `code/specs/hnl-flat-format.md`. This crate
-//! is slice 1 of it: the value model, [`read`], [`write`], [`identity`] and a
-//! reference model of the cycle semantics ([`Machine`]). The conversions
-//! to and from HNL JSON (spec section 5) are a later slice.
+//! covers the value model, [`read`], [`write`], [`identity`] and a reference
+//! model of the cycle semantics ([`Machine`]) (slice 1), and, behind the
+//! cargo feature `hnl`, the conversions to and from HNL (spec section 5):
+//! `from_netlist`, `from_netlist_with`, `to_netlist` and `ConvertError`
+//! (slice 2).
 //!
 //! ```text
 //!   hostile bytes --read(limits)--> FlatNetlist --write--> canonical bytes
@@ -44,11 +46,15 @@
 //!   uses no recursion (including in its sorts), stops at the first error,
 //!   and never echoes more than 32 escaped bytes of input.
 //! * **One spelling.** `write(read(b)) == b` and `read(write(x)) == x`.
-//! * **Zero third-party dependencies** and `#![forbid(unsafe_code)]`.
+//! * **Zero third-party dependencies** and `#![forbid(unsafe_code)]`. The
+//!   `hnl` feature adds one in-repo dependency, `gate-netlist-format`, and
+//!   only that feature does.
 
 #![forbid(unsafe_code)]
 
 pub mod capabilities;
+#[cfg(feature = "hnl")]
+mod convert;
 mod error;
 mod lex;
 mod model;
@@ -59,6 +65,10 @@ mod validate;
 mod write;
 
 pub use capabilities::PureCapabilities;
+#[cfg(feature = "hnl")]
+pub use convert::{
+    from_netlist, from_netlist_with, to_netlist, ConvertError, NameKind, NameProblem,
+};
 pub use error::{escape_token, ErrorKind, HnlfError, MAX_ECHO};
 pub use model::{
     Cell, CellKind, FlatNetlist, Flop, FlopKind, InputPort, Limits, OutputPort, Symbol,

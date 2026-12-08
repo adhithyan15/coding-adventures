@@ -188,7 +188,7 @@ fn zero_flops_accepts_the_empty_state() {
     let net = ok(b"hnlf 1 t 1 1 1 1 0 1 0\ni a 1\no y 1 3\nc NOT 2\nend\n");
     let mut m = Machine::new(&net).unwrap();
     assert!(m.set_state(&[]).is_ok());
-    assert_eq!(m.state(), []);
+    assert_eq!(m.state(), [] as [bool; 0]);
     assert_eq!(
         m.set_state(&[true]),
         Err(MachineError::StateLength {
