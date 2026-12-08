@@ -40,7 +40,7 @@
 
 use crate::claim::{Claim, Kind, NativeIo};
 use crate::domain::Lanes;
-use crate::error::{Code, Failure};
+use crate::error::{echo, Code, Failure};
 use crate::eval::{lanes_eval, port_map};
 use crate::limits::MAX_ENUM_BITS;
 use hnl_aig::CutAig;
@@ -199,7 +199,8 @@ fn native_cross_check(
             Failure::finding(
                 Code::Hw08,
                 format!(
-                    "the native and concrete forms of the specification disagree on {what} at pattern {}: native {got:#x}, concrete {want:#x}",
+                    "the native and concrete forms of the specification disagree on {} at pattern {}: native {got:#x}, concrete {want:#x}",
+                    echo(what),
                     base + u64::from(l)
                 ),
             )

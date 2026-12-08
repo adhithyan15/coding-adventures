@@ -207,14 +207,16 @@ impl fmt::Display for Failure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Failure::Finding { code, message } => write!(f, "{code}: {message}"),
-            Failure::Counterexample(c) => write!(
+            Failure::Counterexample(c) => {
+                write!(
                 f,
                 "HW03: counterexample for {}: input bits (LSB first) {} state bits {} differ in {}",
                 echo(&c.claim),
                 bits_text(&c.i),
                 bits_text(&c.s),
-                c.groups.join(","),
-            ),
+                c.groups.iter().map(|g| echo(g)).collect::<Vec<_>>().join(","),
+            )
+            }
             Failure::Internal(m) => write!(f, "internal error: {m}"),
         }
     }

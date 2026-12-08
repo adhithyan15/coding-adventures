@@ -24,7 +24,7 @@
 
 use crate::claim::{Claim, Kind, SpecIo, SpecOut};
 use crate::domain::{BvDomain, Concrete, Lanes};
-use crate::error::{Code, Failure};
+use crate::error::{echo, Code, Failure};
 use hnl_aig::CutAig;
 use hnl_flat::{FlatNetlist, Machine};
 
@@ -59,7 +59,7 @@ pub(crate) fn port_map(cut: &CutAig) -> Result<Vec<Vec<Option<usize>>>, Failure>
             } else {
                 return Err(Failure::Internal(format!(
                     "input port {} bit {b} is not primary input {next} of the cut",
-                    p.name
+                    echo(&p.name)
                 )));
             }
         }
@@ -109,7 +109,7 @@ pub(crate) fn check_out_shape(
         if w != p.bits.width() {
             return Err(hw10(format!(
                 "specification output {k} is {w} bits, port {} is {} bits",
-                p.name,
+                echo(&p.name),
                 p.bits.width()
             )));
         }
