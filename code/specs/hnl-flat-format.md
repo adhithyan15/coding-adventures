@@ -505,7 +505,8 @@ on `gate-netlist-format` or serde.
 ### 5.1 `from_netlist` (normative)
 
 `from_netlist(&Netlist) -> Result<FlatNetlist, ConvertError>` is part of the
-format. The same HNL netlist always yields the same `FlatNetlist`, and hence
+format. (`from_netlist_with(&Netlist, &Limits)` is the same with the result
+bounded by a caller's limits; `from_netlist` uses `Limits::CEILING`.) The same HNL netlist always yields the same `FlatNetlist`, and hence
 the same HNLF bytes and identity, on every machine and in every
 implementation. The steps are:
 
@@ -523,7 +524,9 @@ implementation. The steps are:
    the one with the bytewise-smallest flattened instance name goes next (a
    min-heap keyed by name, `O(C log C)`). Cell `j` gets Y id `C0 + j`.
 6. **Symbols.** Every flop gets one symbol: the flattened name of the net on
-   its Q pin and the bit index within that net (§1.7). Cells get none.
+   its Q pin and the bit index within that net (§1.7). Cells get none. A flop
+   whose Q pin is unconnected has no net and so no name: that is a
+   `ConvertError` (`FlopWithoutQNet`), not a made-up symbol.
 7. **Names** are never truncated or rewritten. A port, top or symbol name that
    does not match the name grammar or exceeds 256 bytes is a `ConvertError`.
 8. **Refusals.** It returns a `ConvertError` for anything outside v1:
@@ -535,9 +538,16 @@ implementation. The steps are:
 
 ### 5.2 `to_netlist`
 
-`to_netlist(&FlatNetlist) -> Netlist` produces a one-module HNL netlist for
+`to_netlist(&FlatNetlist) -> Result<Netlist, ConvertError>` produces a one-module HNL netlist for
 tools that speak HNL JSON. Ports keep their names and order. Every other net
-it creates is named with the reserved prefix `hnlf_` and the id.
+it creates is named with the reserved prefix `hnlf_` and the id. It returns a
+`Result` (the first draft of this section said `Netlist`) because the input
+is a value that may not have been through `read`: it is validated first, a
+port whose name starts with `hnlf_` is refused (it could collide with a
+generated net), and the output is bounded by the HNL flatten limits
+(`MAX_WIDTH`, `MAX_FLAT_CELLS`, `MAX_FLAT_BITS`). Because it adds one `BUF` per
+output bit and a constant cell per constant, a design with exactly 100,000
+flat cells and an output can be refused by the limit.
 
 ### 5.3 Properties (tested)
 

@@ -5,6 +5,26 @@ All notable changes to the `hnl-flat` package will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - slice 2 (issue #21039)
+
+### Added
+- Cargo feature `hnl` (off by default; the default build still depends only on the in-repo sha256). It adds the optional dependency `gate-netlist-format` and the module `convert`.
+- `from_netlist(&Netlist)` and `from_netlist_with(&Netlist, &Limits)`: spec 5.1 steps 1-9 (flatten and validate, port order, constants to ids 0 and 1, flops sorted bytewise by flattened name, Kahn cell order with the smallest name first, one symbol per flop, names never rewritten, no optimisation, no recursion). Each step-8 refusal is a distinct `ConvertError` variant; names in errors are escaped and capped at 32 bytes.
+- `to_netlist(&FlatNetlist) -> Result<Netlist, ConvertError>`: spec 5.2, one module, ports keep name and order, generated nets `hnlf_<id>`.
+- `ConvertError`, `NameKind`, `NameProblem`.
+- `sort::sorted_indices` (crate-private, non-recursive merge sort), now also used by `first_duplicate`.
+- Tests (`--features hnl`): `convert_golden` (the spec example, byte-exact), `convert_lockstep` (spec 5.3 against `hardware-vm`'s `HnlSimulator`), `convert_determinism`, `convert_hostile` (one test per refusal), `convert_fuzz` (seeded structured fuzzer, no `rand`), and unit tests in `from_netlist.rs`. 80 more tests than 0.1.x with the feature on. Coverage of the new code: 99.12% lines, 97.06% branches.
+- `examples/worst_case.rs`: `convert_max`, `convert_long_names`, `convert_wide` (with `--features hnl`).
+- `BUILD` and `BUILD_windows` run the tests without and with `--features hnl`.
+- README: conversions section, audit table for `src/convert/`, conversion rows of the worst-case table. Spec: sections 5.1 and 5.2 updated (see Changed).
+
+### Changed
+- Spec 5.2: `to_netlist` returns `Result<Netlist, ConvertError>` (it validates its input, refuses `hnlf_`-prefixed port names, and bounds its output by the HNL flatten limits).
+- Spec 5.1 step 6: a flop whose Q pin is unconnected is refused (`FlopWithoutQNet`); it has no net name for its symbol. The spec now says so.
+- Spec 5.1: determinism holds for distinct flattened instance names (when two paths flatten to one string, `flatten()` picks by declaration order); documented and pinned by a test.
+- `tests/semantics.rs`: one empty-array assertion is typed (`[] as [bool; 0]`), because dev-dependencies put serde_json in the type graph.
+- `effect_certificate.json` re-emitted for 0.2.0 (no capabilities).
+
 ## [Unreleased]
 
 ### Added
