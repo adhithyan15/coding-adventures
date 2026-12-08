@@ -27,8 +27,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Dead guards removed by construction (fail-closed values in place of unreachable errors); a conjunct added to a claim that states no invariant is ignored.
 
 ### Fixed (found by the Ingot-4 reset claims)
-- A reset obligation on a design with many cells in its cone failed with `HW06` ("no control") although the design was correct. The candidate list is capped at `max_candidates` and lists the cell edits first. The flop edits and the whole-reset-network candidate came last, so they were truncated away. For `DFF_R` flops, only those edits can break a reset, because the reset pin overrides `D`. The 16 x 4 register file of Ingot-4 (64 flops) hit this. `catalogue_in` now reserves slots for the flop edits, and the reset/base/bmc obligations reserve one for the reset-network candidate. The cell edits get what is left. The order is unchanged, and so is any list that was under the cap.
-- Test `crowded_cone`: a ring of 40 `DFF_R` flops whose cone holds over 256 cell edits. All three tests fail on the old code.
+- A reset obligation on a design with many cells in its cone failed with `HW06` ("no control") although the design was correct.
+  - The candidate list is capped at `max_candidates` and lists the cell edits first, so the flop edits and the whole-reset-network candidate came last and were cut off.
+  - A reset on `DFF_R` flops cannot be broken by a cell edit in the `D` logic, because the reset pin overrides `D`. Only a flop edit, a reset-network edit, or a cell in the reset path can change it. Ingot-4's 16 x 4 register file (64 flops) hit this.
+  - The reset, base and bmc obligations now use `mutate::catalogue_in_reserving`. It reserves up to half the list for flop edits, and the caller reserves one slot for the reset-network candidate. The cell edits keep at least the other half, so a design with very many flops cannot starve them in turn.
+  - Comb, step and invariant-step obligations keep the plain order, `catalogue_in`.
+  - A list strictly under the cap is unchanged either way.
+- Test `crowded_cone`: a ring of 40 `DFF_R` flops whose cone holds over 256 cell edits. It covers the reservation, its half-cap, the plain order for step obligations, and a reset claim that now finds its control.
 
 ### Added (for clients)
 - `compare(committed, regenerated)`: the comparison half of `check`, now public, so a client can test many tampered receipts against **one** generation, with no second copy of the diff or its message hygiene. `check` is unchanged: it is `gen`, then `compare`.

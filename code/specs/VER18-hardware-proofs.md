@@ -907,12 +907,14 @@ imported by `hnl-aig` like any other). `M-spec` edits the spec circuit. `M-relax
    logic (listed in the uncommitted report). **A candidate that returns `Unknown` is `HW05`** (no
    verdict), never skipped: skipping on a budget would make the recorded index depend on the solver.
    UNSAT and SAT are definitive, so the index is solver-independent. If none of the first 256
-   candidates in the cone yields SAT, the row is `HW06`. **The flop edits, and for reset, base and
-   bmc obligations the whole-reset-network edit, have reserved slots within the 256.** The cell
-   edits get what is left, so a cone with many cells cannot push them off the end of the list. A
-   reset on `DFF_R` flops can only be broken by such an edit, since the reset pin overrides `D`.
-   Without the reservation the Ingot-4 16 x 4 register file (64 flops) was `HW06` with a correct
-   netlist.
+   candidates in the cone yields SAT, the row is `HW06`. **For the reset, base and bmc obligations, up to half of the
+   256 slots are reserved for flop edits, plus one for the whole-reset-network edit.** The cell
+   edits keep the rest, at least half. A reset on `DFF_R` flops cannot be broken by a cell edit in
+   the `D` logic, because the reset pin overrides `D`; only a flop edit, a reset-network edit or a
+   cell in the reset path (an `rst_n` inverter, for instance) can. Without the reservation, the
+   Ingot-4 16 x 4 register file (64 flops) was `HW06` with a correct netlist. Comb, step and
+   invariant-step obligations keep the plain order. A list strictly under the cap is the same
+   either way.
    **Per-conjunct controls (MUST).** Beyond the first-kill control, **for each compared conjunct**
    there MUST be a control whose counterexample differs in *that* conjunct: each `abs` field (and each
    bit group of it), `Boundary`, `Inv`, the clause (b'), each `obs` port, and `done` (clause (a)). A

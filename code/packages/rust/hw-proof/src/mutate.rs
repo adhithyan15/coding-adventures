@@ -37,19 +37,30 @@
 //! Cells in index order; for each cell the `M-sibling` options in the order of the table above,
 //! then `M-invert`, then `M-stuck` at 0, then at 1; then the flops. At most `max_candidates`.
 //!
-//! **The flop edits have reserved slots.** The cell edits get `max_candidates` minus the number of
-//! flop edits, so the flop edits are always offered, however many cells the cone holds. Without
-//! this, a cone with many cells fills the list with cell edits and the flop edits are cut off. For a
-//! reset obligation on `DFF_R` flops that was fatal: there, a cell edit in the `D` logic cannot change
-//! the verdict, because the reset pin overrides `D`, so only a flop or reset-network edit can be the
-//! control. The 16 x 4 register file (64 flops, a cone of hundreds of cells) failed with `HW06` that
-//! way. The reset-network candidate is reserved the same way by its caller (`induct.rs`).
+//! ### Reserved slots, for the obligations that start from the reset image
+//!
+//! [`catalogue_in`] is the order above, cut at `max`: on a cone with many cells, the flop edits
+//! (which come last) are cut off. For a comb, step or invariant-step obligation that is what we
+//! want: cell edits are the strongest test there, and a single `DFF_R` -> `DFF_S` flip rarely
+//! breaks an invariant step.
+//!
+//! A **reset** obligation (and the base and bmc obligations, which start from the reset image) is
+//! different. A cell edit in the `D` logic cannot change its verdict, because the reset pin
+//! overrides `D`. What can is an edit to a flop, to the reset network, or to a cell **in the reset
+//! path**, such as an `rst_n` inverter. When every candidate was a cell edit in the `D` logic, a
+//! correct design failed with `HW06` ("no control"). Ingot-4's 16 x 4 register file (64 flops,
+//! hundreds of cells) did. [`catalogue_in_reserving`] is used for those obligations: up to half
+//! the list is reserved for flop edits, and the cell edits keep at least the other half. The
+//! reset-network candidate gets one more reserved slot from its caller (`induct.rs`).
 //!
 //! ```text
-//!   flop edits f = min(#DFF_R/DFF_S flops in the cone, max)
-//!   cell edits   = the first (max - f) in the order above
-//!   list         = cell edits ++ flop edits          (still the fixed order; length <= max)
+//!   reserved r = min(#DFF_R/DFF_S flops in the cone, max / 2)
+//!   cell edits = the first (max - r) in the order above
+//!   list       = cell edits ++ flop edits, cut at max        (still the fixed order)
 //! ```
+//!
+//! Both lists are pure functions of the netlist, the cone and `max`, so the control index stays
+//! solver-independent. A list **strictly under** the cap is the same either way.
 
 use hnl_flat::{CellKind, FlatNetlist, FlopKind};
 
@@ -266,29 +277,40 @@ pub fn catalogue(net: &FlatNetlist, max: usize) -> Vec<Mutation> {
 }
 
 /// The candidate list restricted to a cone (`cells`, `flops`, as [`cone_of_flops`] returns):
-/// the same order as [`catalogue`], skipping every cell and flop outside it.
+/// the same order as [`catalogue`], skipping every cell and flop outside it, cut at `max`.
 pub fn catalogue_in(
     net: &FlatNetlist,
     cells: &[bool],
     flops: &[bool],
     max: usize,
 ) -> Vec<Mutation> {
-    // The flop edits first, so their slots can be reserved (see "Order" above).
-    let mut flop_edits: Vec<Mutation> = Vec::new();
-    for (k, f) in net.flops.iter().enumerate() {
-        if flop_edits.len() >= max {
-            break;
-        }
-        if flops.get(k).copied().unwrap_or(false)
-            && matches!(f.kind, FlopKind::DffR | FlopKind::DffS)
-        {
-            flop_edits.push(Mutation::FlopSibling { flop: k });
-        }
-    }
-    let cell_budget = max - flop_edits.len();
+    let mut out = cell_edits(net, cells, max);
+    out.extend(flop_edits(net, flops, max));
+    out.truncate(max);
+    out
+}
+
+/// [`catalogue_in`] with up to `max / 2` slots reserved for the flop edits, for the obligations
+/// that start from the reset image (see "Reserved slots" above).
+pub fn catalogue_in_reserving(
+    net: &FlatNetlist,
+    cells: &[bool],
+    flops: &[bool],
+    max: usize,
+) -> Vec<Mutation> {
+    let flop = flop_edits(net, flops, max);
+    let reserved = flop.len().min(max / 2);
+    let mut out = cell_edits(net, cells, max - reserved);
+    out.extend(flop);
+    out.truncate(max);
+    out
+}
+
+/// The cell edits of the cone, in the fixed order, at most `limit`.
+fn cell_edits(net: &FlatNetlist, cells: &[bool], limit: usize) -> Vec<Mutation> {
     let mut out: Vec<Mutation> = Vec::new();
     for (j, cell) in net.cells.iter().enumerate() {
-        if out.len() >= cell_budget {
+        if out.len() >= limit {
             break;
         }
         if !cells.get(j).copied().unwrap_or(false) {
@@ -311,9 +333,22 @@ pub fn catalogue_in(
             }
         }
     }
-    out.truncate(cell_budget);
-    out.extend(flop_edits);
+    out.truncate(limit);
     out
+}
+
+/// The flop edits of the cone (`DFF_R` <-> `DFF_S`), in flop order, at most `limit`.
+fn flop_edits(net: &FlatNetlist, flops: &[bool], limit: usize) -> Vec<Mutation> {
+    net.flops
+        .iter()
+        .enumerate()
+        .filter(|(k, f)| {
+            flops.get(*k).copied().unwrap_or(false)
+                && matches!(f.kind, FlopKind::DffR | FlopKind::DffS)
+        })
+        .map(|(k, _)| Mutation::FlopSibling { flop: k })
+        .take(limit)
+        .collect()
 }
 
 /// `DFF_R` becomes `DFF_S` and back (the pin moves with it); `false` for any other kind.

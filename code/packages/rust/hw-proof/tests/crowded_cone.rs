@@ -21,7 +21,7 @@ mod common;
 use common::*;
 use hnl_builder::NetlistBuilder;
 use hnl_flat::FlatNetlist;
-use hw_proof::mutate::{catalogue_in, cone_of_flops};
+use hw_proof::mutate::{catalogue_in, catalogue_in_reserving, cone_of_flops};
 use hw_proof::{Claim, Limits, Mutation};
 
 /// The number of flops: enough that the cell edits alone exceed 256.
@@ -64,7 +64,7 @@ fn the_flop_edits_keep_their_slots_when_the_cell_edits_alone_fill_the_cap() {
         "only {cell_edits} cell edits: not crowded"
     );
 
-    let capped = catalogue_in(&net, &cells, &flops, 256);
+    let capped = catalogue_in_reserving(&net, &cells, &flops, 256);
     assert_eq!(capped.len(), 256);
     let flop_edits: Vec<usize> = capped
         .iter()
@@ -87,18 +87,52 @@ fn the_flop_edits_keep_their_slots_when_the_cell_edits_alone_fill_the_cap() {
 }
 
 #[test]
-fn a_cap_smaller_than_the_flop_count_keeps_only_flop_edits() {
+fn the_reservation_is_at_most_half_so_the_cell_edits_keep_the_other_half() {
     let net = crowded();
     let all = vec![true; net.flops.len()];
     let (cells, flops) = cone_of_flops(&net, &all);
-    let capped = catalogue_in(&net, &cells, &flops, 5);
+    // 40 flops, a cap of 10: 5 slots for flop edits, 5 for cell edits.
+    let capped = catalogue_in_reserving(&net, &cells, &flops, 10);
+    let n_flop = capped
+        .iter()
+        .filter(|m| matches!(m, Mutation::FlopSibling { .. }))
+        .count();
+    assert_eq!((capped.len(), n_flop), (10, 5));
+    assert!(capped[..5]
+        .iter()
+        .all(|m| !matches!(m, Mutation::FlopSibling { .. })));
+    // An odd cap rounds the reservation down: the cell edits get the larger half.
+    let capped = catalogue_in_reserving(&net, &cells, &flops, 7);
+    assert_eq!(capped.len(), 7);
     assert_eq!(
-        capped,
-        (0..5)
-            .map(|flop| Mutation::FlopSibling { flop })
-            .collect::<Vec<_>>()
+        capped
+            .iter()
+            .filter(|m| matches!(m, Mutation::FlopSibling { .. }))
+            .count(),
+        3
     );
-    assert!(catalogue_in(&net, &cells, &flops, 0).is_empty());
+    assert!(catalogue_in_reserving(&net, &cells, &flops, 0).is_empty());
+    assert!(catalogue_in_reserving(&net, &cells, &flops, 1)
+        .iter()
+        .all(|m| !matches!(m, Mutation::FlopSibling { .. })));
+}
+
+#[test]
+fn the_plain_order_is_kept_for_step_obligations() {
+    // `catalogue_in` (comb, step and invariant-step obligations) reserves nothing: on a crowded
+    // cone the cap is all cell edits, as before.
+    let net = crowded();
+    let all = vec![true; net.flops.len()];
+    let (cells, flops) = cone_of_flops(&net, &all);
+    let plain = catalogue_in(&net, &cells, &flops, 256);
+    assert_eq!(plain.len(), 256);
+    assert!(plain
+        .iter()
+        .all(|m| !matches!(m, Mutation::FlopSibling { .. })));
+    // A list strictly under the cap is the same with or without the reservation.
+    let unlimited = catalogue_in(&net, &cells, &flops, usize::MAX);
+    let m = unlimited.len() + 1;
+    assert_eq!(catalogue_in_reserving(&net, &cells, &flops, m), unlimited);
 }
 
 #[test]

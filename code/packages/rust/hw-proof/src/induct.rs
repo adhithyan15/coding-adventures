@@ -80,7 +80,9 @@ use crate::miter::{
     cone_digest, ensure_same_domain, extends, nodes_are_ordered, predicate_edge, set_digest,
     Encoded,
 };
-use crate::mutate::{apply, catalogue_in, cone_of_flops, reset_network_candidates, Mutation};
+use crate::mutate::{
+    apply, catalogue_in, catalogue_in_reserving, cone_of_flops, reset_network_candidates, Mutation,
+};
 use crate::prove::{check_checker_size, RowEvidence, Uncommitted};
 use crate::receipt::{Collapsed, ControlKind, Method, Row, RowKind, RowVerdict};
 use crate::solve::{
@@ -1221,13 +1223,20 @@ fn run_obligation(ctx: &Ctx<'_, '_>, obl: Obl, row_id: &str) -> Result<ObOut, Fa
     // robust to any single wrong reset value). Its slot is **reserved**: the single edits get
     // the cap minus it, so a cone with many cells cannot push it off the end of the list
     // (it used to be appended and then truncated away; see `mutate.rs`, "Order").
-    let network = if matches!(obl, Obl::Reset | Obl::Base(_) | Obl::Bmc) {
+    // The reset-image obligations also reserve up to half the list for the flop edits
+    // (`mutate.rs`, "Reserved slots"); a step obligation keeps the plain order.
+    let from_reset = matches!(obl, Obl::Reset | Obl::Base(_) | Obl::Bmc);
+    let network = if from_reset {
         reset_network_candidates(ctx.net, &flops)
     } else {
         Vec::new()
     };
     let single_budget = ctx.limits.max_candidates.saturating_sub(network.len());
-    let mut candidates = catalogue_in(ctx.net, &cells, &flops, single_budget);
+    let mut candidates = if from_reset {
+        catalogue_in_reserving(ctx.net, &cells, &flops, single_budget)
+    } else {
+        catalogue_in(ctx.net, &cells, &flops, single_budget)
+    };
     candidates.extend(network);
     candidates.truncate(ctx.limits.max_candidates);
     let (control_index, mutation, survivors) = pick_control(ctx, obl, &candidates)?;
