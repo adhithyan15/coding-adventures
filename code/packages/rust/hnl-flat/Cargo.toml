@@ -1,0 +1,12 @@
+[package]
+name = "hnl-flat"
+version = "0.1.0"
+edition = "2021"
+description = "HNLF: the canonical flat netlist format. A strict, single-pass, zero-dependency reader and writer with exactly one byte spelling per netlist"
+license = "MIT"
+
+# The only dependency is the in-repo SHA-256 (used for `identity`). There is
+# no third-party crate: no serde, no rand, no hashing crate. Release floor
+# F8 (zero third-party runtime dependencies) stays closed.
+[dependencies]
+coding_adventures_sha256 = { path = "../sha256" }
