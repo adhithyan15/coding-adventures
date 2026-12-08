@@ -1717,6 +1717,11 @@ mod tests {
         let mut c = Claim::invariant("a/b/i", "s", &Rst).with_predicate(&Rst);
         c.0.reset = Some("a/b/y".into());
         refuse(&c, &lim, Code::Hw10, "cites a reset");
+        // A conjunct with no entry in the name list (the two are pushed together by the
+        // builders; a claim in which they differ would give a row no id).
+        let mut c = Claim::invariant("a/b/i", "s", &Rst).with_predicate(&Rst);
+        c.0.conj_names.clear();
+        refuse(&c, &lim, Code::Hw10, "a conjunct without a name entry");
         // Reset shapes.
         let c = Claim::reset("a/b/r", "s", &Rst, &[false]).with_dont_care(&[0]);
         refuse(&c, &lim, Code::Hw10, "don't-care");
@@ -2032,7 +2037,7 @@ mod tests {
         let claim = Claim::reset("a/b/reset", "s", &Rst, &[false]);
         let rep = replay(&claim, &net, &cut, Obl::Reset, Mode::Real, &pt).unwrap();
         assert_eq!(rep.bits, [false]);
-        assert!(rep.holds && !rep.bad);
+        assert_eq!((rep.holds, rep.bad), (true, false));
     }
 
     #[test]
@@ -2065,7 +2070,7 @@ mod tests {
         let rep = replay(&no_rst, &net, &cut, Obl::Base(0), Mode::Real, &pt).unwrap();
         assert!(!rep.holds);
         let rep = replay(&inv, &net, &cut, Obl::Base(7), Mode::Real, &pt).unwrap();
-        assert!(rep.holds && rep.bad);
+        assert_eq!((rep.holds, rep.bad), (true, true));
         let rep = replay(&bmc, &net, &cut, Obl::Bmc, Mode::FlipProp(9), &pt).unwrap();
         assert!(!rep.bad);
     }
@@ -2110,13 +2115,9 @@ mod tests {
             // One the builder has nothing for.
             let mut modes = good.clone();
             modes.push(bad);
-            match conjunct_controls(&ctx, obl, &modes) {
-                Err(e) => {
-                    assert_eq!(e.code(), Some(Code::Hw06), "{e}");
-                    assert!(e.to_string().contains("is UNSAT"), "{e}");
-                }
-                Ok(n) => panic!("{obl:?}: {n} controls passed, one of them {bad:?}"),
-            }
+            let e = conjunct_controls(&ctx, obl, &modes).unwrap_err();
+            assert_eq!(e.code(), Some(Code::Hw06), "{e}");
+            assert!(e.to_string().contains("is UNSAT"), "{e}");
         }
     }
 
@@ -2149,10 +2150,8 @@ mod tests {
         assert_eq!(g.num_ands(), before);
         // A variable with no replacement.
         let e = t.over(&mut g, 100, |k| (k == 0).then_some(c)).unwrap_err();
-        assert!(
-            e.code().is_none() && e.to_string().contains("no replacement"),
-            "{e}"
-        );
+        assert_eq!(e.code(), None, "{e}");
+        assert!(e.to_string().contains("no replacement"), "{e}");
         // A template whose root is outside its own cone list (a graph out of order).
         let broken = Template {
             root: f,

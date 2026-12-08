@@ -2000,6 +2000,97 @@ mod tests {
         refused(&[&base, &base], "emitted twice");
     }
 
+    /// `Row::consistent`, kind by kind: a row of each slice-2 kind with a citation it may
+    /// not have, with the wrong method or depth, and the kinds that need a citation without
+    /// one. Each is a row whose fields tell two stories.
+    #[test]
+    fn a_row_of_each_kind_is_refused_when_its_fields_disagree() {
+        let cite = |r: &mut Row| {
+            r.inv = Some("gate/c/inv".into());
+            r.reset = Some("gate/c/reset".into());
+            r.cites = vec!["gate/c/inv/base".into()];
+            if r.kind == Some(RowKind::Reset) {
+                // So that the inv-digest rule is not what refuses it.
+                r.iface = Some(format!("K=1,inv={HEX_A},rst={HEX_B}"));
+            }
+        };
+        for kind in [RowKind::Reset, RowKind::InvariantBase, RowKind::Bmc] {
+            let ok = good("gate/c/x", kind);
+            assert!(ok.consistent().is_ok(), "{kind:?}");
+            let mut r = ok.clone();
+            cite(&mut r);
+            let e = r.consistent().unwrap_err();
+            assert!(e.to_string().contains("no citation"), "{kind:?}: {e}");
+            let mut r = ok.clone();
+            r.method = Method::Enumerated;
+            assert!(r.consistent().is_err(), "{kind:?}: method");
+        }
+        // A bmc row with no depth at all, and one whose depth is not its bound.
+        let mut r = good("gate/c/bmc", RowKind::Bmc);
+        (r.k, r.bounded) = (None, None);
+        assert!(r.consistent().unwrap_err().to_string().contains("bmc row"));
+        let mut r = good("gate/c/bmc", RowKind::Bmc);
+        r.k = Some(3);
+        assert!(r.consistent().is_err());
+        // A step-equiv kind on a row that cites nothing (its inv digest removed, so that
+        // the kind is what refuses it), with a depth, or by induction.
+        let mut citing = good("gate/c/s/miter", RowKind::StepEquiv);
+        citing.cites = vec!["gate/c/inv/base".into()];
+        assert!(citing.consistent().is_ok());
+        let mut r = good("gate/c/s/miter", RowKind::StepEquiv);
+        (r.inv, r.reset) = (None, None);
+        r.iface = Some(format!("K=1,rst={HEX_B}"));
+        let e = r.consistent().unwrap_err();
+        assert!(e.to_string().contains("step-equiv kind"), "{e}");
+        let mut r = citing.clone();
+        r.k = Some(1);
+        assert!(r.consistent().is_err());
+        let mut r = citing.clone();
+        r.method = Method::Induction;
+        assert!(r.consistent().is_err());
+        // No kind: an induction row, and a row that cites.
+        let mut r = good("gate/c/x", RowKind::InvariantBase);
+        r.kind = None;
+        r.iface = Some(format!("K=1,rst={HEX_B}"));
+        r.label = crate::labels::LABEL_SAT_DRAT.to_string();
+        let e = r.consistent().unwrap_err();
+        assert!(e.to_string().contains("needs its kind"), "{e}");
+        let mut r = citing.clone();
+        r.kind = None;
+        assert!(r
+            .consistent()
+            .unwrap_err()
+            .to_string()
+            .contains("needs its kind"));
+    }
+
+    /// The audit's "a cited row cites nothing" clause, field by field: the `cites` list, the
+    /// `inv` field and the `reset` field of the cited row are each enough.
+    #[test]
+    fn a_cited_row_that_states_any_part_of_a_citation_is_refused() {
+        let base = good("gate/c/inv/base", RowKind::InvariantBase);
+        let stp = good("gate/c/inv/step", RowKind::InvariantStep);
+        let reset = good("gate/c/reset", RowKind::Reset);
+        let mut step = good("gate/c/s/miter", RowKind::StepEquiv);
+        step.cites = vec![base.id.clone(), stp.id.clone(), reset.id.clone()];
+        for field in 0..3 {
+            let mut bad = base.clone();
+            match field {
+                0 => bad.cites = vec![reset.id.clone()],
+                1 => bad.inv = Some("gate/c/x".into()),
+                _ => bad.reset = Some("gate/c/y".into()),
+            }
+            let rows = [&bad, &stp, &reset, &step];
+            let e = audit_row(&rows, &Index::of(&rows), 3).unwrap_err();
+            assert!(e.contains("cites rows itself"), "{field}: {e}");
+            // And `rungs` ranks the citing row tested for it.
+            let owned: Vec<Row> = rows.iter().map(|r| (*r).clone()).collect();
+            assert_eq!(rungs(&owned)[3], Rung::Tested, "{field}");
+        }
+        let owned = [base, stp, reset, step];
+        assert_eq!(rungs(&owned)[3], Rung::Checked);
+    }
+
     #[test]
     fn a_domain_names_what_restricted_it() {
         for ok in ["-", "full", "restricted:gate/c/env", "restricted:a+b"] {
