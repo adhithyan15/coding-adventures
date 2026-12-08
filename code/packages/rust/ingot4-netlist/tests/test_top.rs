@@ -316,8 +316,10 @@ fn halted_freezes_everything_whatever_the_rom_pins_do_and_reset_releases_it() {
         assert!(frozen.halted && frozen.pc == 4 && frozen.acc == 9 && frozen.regs[3] == 5);
         // Hammer the machine with every possible byte *on the ROM pins*: the
         // byte sits at the frozen PC, which is what rom_addr shows, and each
-        // is clocked twice so a two-byte opcode's second clock is covered
-        // too.  (A short ROM would put 0x00 on the pins whatever the byte.)
+        // is clocked twice.  (While halted the phase stays 0, so the second
+        // clock repeats the first: the phase-1-only enables, FIM and push,
+        // are covered by the gated next_phase, not by this loop.  A short
+        // ROM would put 0x00 on the pins whatever the byte.)
         let at = usize::from(frozen.pc);
         for byte in 0..=255u8 {
             let mut pins = vec![0u8; at + 1];
@@ -589,9 +591,16 @@ fn a_netlist_whose_rom_addr_is_not_an_ingot4_pc_width_is_refused() {
         let a = b.input("a", width);
         b.output_bus("rom_addr", &a);
         let nl = b.finish().unwrap();
+        let Err(e) = TopCpu::new(&nl) else {
+            panic!("{width}: a {width}-bit rom_addr was accepted");
+        };
         assert!(
-            matches!(TopCpu::new(&nl), Err(TopError::BadWidth(w)) if w == width),
-            "{width}"
+            matches!(e, TopError::BadWidth(w) if w == width),
+            "{width}: {e}"
+        );
+        assert_eq!(
+            e.to_string(),
+            format!("rom_addr is {width} bits; an Ingot-4 PC is 1..=16 bits")
         );
     }
 }

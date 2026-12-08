@@ -20,7 +20,8 @@ The top level (issue #20797, PF-046d; spec PF46d).
   `1..=MAX_PC_WIDTH`.
 - **LOW fixed: the HALTED freeze test drove only NOPs.**  It clocked a
   one-byte ROM at PC 4, so the pins always read 0x00.  The byte is now
-  placed at the frozen PC and clocked twice.
+  placed at the frozen PC (while halted the phase stays 0, so the
+  phase-1-only enables are covered by the gated `next_phase`).
 - `Cargo.toml` version raised to 0.2.0 to match this entry; one test renamed
   to say what it checks (termination and invariants).
 - Not changed: a two-byte instruction at 0xFF at W=8 shows as a false
