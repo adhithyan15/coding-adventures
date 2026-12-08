@@ -6,8 +6,9 @@ cargo fmt -- --check
 cargo clippy --locked --all-targets -- -D warnings
 # The oracle crate (intel4004-gatelevel) simulates every gate in software: release profile.
 cargo test --locked --release -q
-# The hostile-input and sabotage tests also run in DEBUG, where arithmetic overflow panics.
-cargo test --locked -q --test hostile --test engine --test words --test specs --test pf46_semantics
+# The sabotage and specification tests also run in DEBUG, where arithmetic overflow panics.
+# (tests/hostile.rs is release only: every receipt check re-runs a 2^19 enumeration, ~40x slower in debug.)
+cargo test --locked -q --test engine --test words --test specs --test pf46_semantics --test seq
 cargo run --locked --release -q -- check
 # Narrow capability declaration (one receipt file), re-checked every build.
 cargo run --locked -q --manifest-path ../../../packages/rust/Cargo.toml -p coding_adventures_ca_capability_analyzer -- --dir .

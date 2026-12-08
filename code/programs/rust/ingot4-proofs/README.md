@@ -1,13 +1,14 @@
 # ingot4-proofs
 
 The first chip client of the hardware-proof engine (`code/packages/rust/hw-proof`, spec
-`code/specs/VER18-hardware-proofs.md`). It asks one question of three Ingot-4 blocks, the 4-bit
-**ALU**, the **instruction decoder** and the **JCN condition**:
+`code/specs/VER18-hardware-proofs.md`). It asks one question of six Ingot-4 claims: three combinational blocks, the 4-bit
+**ALU**, the **instruction decoder** and the **JCN condition**, and three sequential ones, the
+**program counter** (at the profile widths W = 8 and W = 12) and the **accumulator + carry**:
 
 > Does this netlist compute exactly what PF46 says, for every possible input?
 
 and writes the answer down as a committed, regenerable **receipt**
-(`receipts/blocks.txt`). Issues #20800 (exhaustive ALU and decoder) and #20801 (ALU SAT miter with
+(`receipts/blocks.txt`). Issues #20802 (step-equivalence of the sequential blocks), #20800 (exhaustive ALU and decoder) and #20801 (ALU SAT miter with
 a DRAT certificate and a sabotage control), part of epic #20816.
 
 The engine contains no chip names. This program supplies what is chip-specific: the netlists
@@ -134,7 +135,59 @@ gate/ingot4/decoder/miter          sat-drat    rung checked     control sat   12
 gate/ingot4/decoder/exhaustive     enumerated  domain full      512 cases     rung exhaustive
 gate/ingot4/jcn-condition/miter    sat-drat    rung checked     control sat   1/1 ports
 gate/ingot4/jcn-condition/exhaustive  enumerated domain full    128 cases     rung exhaustive
+gate/ingot4/pc-w8/miter            sat-drat    rung checked     control sat   3/3 groups   (step-equiv)
+gate/ingot4/pc-w8/exhaustive       enumerated  domain full      524288 cases  rung exhaustive
+gate/ingot4/pc-w12/miter           sat-drat    rung checked     control sat   3/3 groups   (no exhaustive row)
+gate/ingot4/acc-cy/miter           sat-drat    rung checked     control sat   3/3 groups   (step-equiv)
+gate/ingot4/acc-cy/exhaustive      enumerated  domain full      8192 cases    rung exhaustive
 ```
+
+## The sequential blocks (`step-equiv`, VER18 5.2)
+
+A flip-flop block is checked **one clock at a time**: the engine cuts every flop, so the logic is
+a function of the inputs *and the present state*, and the claim is that for **all** states and
+inputs, the outputs and the next state equal the specification's (`src/pc_spec.rs`,
+`src/acc_spec.rs`). The flops' asynchronous reset is part of that cut semantics: a flop's
+effective output is `q_eff = rst ? 0 : q`, the logic and the outputs read `q_eff`, and the next
+state is 0 under reset. `rst` is simply one more input of each claim, so "the block resets to 0"
+and "a held reset beats a load or a write" are covered cycle by cycle.
+
+* **Program counter:** `next = q + en`, loads beat counting, reset clears. Two claims share one
+  specification (`PcSpec { w }`).
+* **Accumulator + carry:** each of ACC and CY is replaced when its write enable is 1 and kept
+  otherwise; reset clears both.
+
+**Which rung each row gets, and why.** The `/miter` row of every sequential claim is `checked`:
+UNSAT with an accepted DRAT, and a sabotage control that was SAT and replayed (the three
+compared groups each have a control: for the counter `q`, `next` and the next state). A
+`domain: full` row needs enumeration of *inputs and state together*: the accumulator has 8 + 5 =
+13 bits and the W = 8 counter 8 + 3 + 8 = 19, so both are enumerated (8192 and 524288 cases) against
+a native-integer form of the specification and are `exhaustive`. The W = 12 counter has 12 + 3 +
+12 = 27 bits, which is above `enum_bits`, which this receipt sets to **24** (a 2^27 enumeration
+is about twenty times the whole check's time budget). So the W = 12 claim is the specification
+written once, with no native form (the engine refuses a claim with two forms above `enum_bits`),
+and it gets the `/miter` row only: `checked`, no `exhaustive`. The *same generic* specification
+text runs at W = 8 under enumeration against its native form, which is what cross-checks the
+code that the W = 12 miter relies on.
+
+**The miters do not fold.** Written the obvious way, the counter and accumulator specifications
+are structurally the same circuit as the netlist and the miter collapses to a constant before
+any SAT call (the receipt would say `collapsed constant-fold`, and the DRAT would be trivial).
+The specifications therefore state the rules in a different shape (count by adding the constant 1
+and choosing with `en`; replace by an XOR delta), so each receipt row says `collapsed no`.
+
+**Flop order.** The state is the flops in flop order, and HNLF sorts flops by instance name as
+bytes. The counter's bits are named by decimal index, so from W = 11 the order is
+`0 1 10 11 2 ... 9`. The W = 8 counter cannot show this (the two orders agree below 11), the
+W = 12 one does; `flop_order` in `pc_spec.rs` encodes it and a test checks it against the
+netlist's symbol table.
+
+**What is not covered.** No `reset` claim and no `invariant` claim: the claims cite none (the
+engine refuses them in this slice), so nothing here shows that the machine *starts* in the
+reset state, or that any state is reachable; each step claim holds for every state, reachable
+or not, which is stronger than needed and needs no invariant. Not here either: the register
+file and the return stack (#20804, same machinery, not added), the fetch/top level, and
+multi-clock behaviour.
 
 Only solver-independent facts are committed (digests of the netlist, the specification text and
 the CNF, counts, verdict, control kind). Conflicts, checker work and the certificate id are
@@ -149,8 +202,8 @@ they assume: the Tseitin encoder, the checker, and that the specification is a f
 of PF46. Nothing here claims more, and a test scans the labels, messages, sources and this
 README for the words the engine forbids (VER18 8.6).
 
-What is **not** covered: the sequential blocks (accumulator, registers, program counter, return
-stack) and the fetch/top level are for later slices; the specifications are this program's
+What is **not** covered: the register file, the return stack and the fetch/top level (later
+slices), and any reset or invariant claim (see above); the specifications are this program's
 reading of PF46, written independently of the netlist but by the same author as the claims;
 the oracle disagreements (PF46 makes the opcodes `0x02..0x0F`, `0xFE`, `0xFF`, `SRC` and `ISZ`
 one-byte no-ops, unlike `intel4004-gatelevel`) are decided by PF46.
@@ -169,9 +222,9 @@ it regenerates the receipt (rebuild the AIG, re-solve, re-check the DRAT, re-run
 and compares text; a tampered, truncated, padded, non-UTF-8 or oversized receipt is refused, not
 parsed.
 
-Measured on the committed receipt, release build, one core: `check` takes about 0.03 s and
-13 MB of resident memory (the three miters are 386, 263 and 14 AND nodes; the largest CNF has 397
-variables and 1153 clauses).
+Measured on the committed receipt, release build, one core: `check` takes about 0.15 s and
+13 MB of resident memory (the largest miter is the ALU's, 386 AND nodes, 397 variables and 1153
+clauses; the W = 8 counter's enumeration of 2^19 patterns dominates the time).
 
 ## Tests
 
@@ -187,6 +240,12 @@ variables and 1153 clauses).
 * `tests/hostile.rs`: tampered bytes, edited verdicts, truncated, extended, CRLF, non-UTF-8,
   huge-line and control-character receipts (all `HW09`, one short printable line); the file layer
   (`..`, symlink, directory, oversize, missing, unwritable); the command line.
+* `tests/seq.rs`: the sequential rows and the rung each gets; port names, widths and flop counts of
+  the new netlists; the flop order against the netlist's symbols; every single-gate edit of the
+  W = 8 counter (99), the W = 12 counter (151) and the accumulator (20) caught, none equivalent;
+  wrong specifications (load/count priority reversed at both widths, carry written every clock)
+  caught by SAT and, where enumerable, by enumeration with the same failing patterns; a wrong
+  native form is `HW08` and a two-form claim at W = 12 is refused.
 * `tests/pf46_semantics.rs`: the decoder lines re-derived from instruction semantics (see above).
 * `tests/specs.rs`: hand-written rows of PF46 against the models. `tests/words.rs`: forbidden
   words.
