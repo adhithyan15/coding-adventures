@@ -57,9 +57,6 @@ fn check_width(w: usize) {
 pub struct PcSpec {
     /// The address width, 1 to 16 (checked by [`PcSpec::new`] and when the spec is evaluated).
     pub w: usize,
-    /// Only a test sets this: when true the load/count priority is reversed (a wrong
-    /// specification).
-    pub count_beats_load: bool,
 }
 
 impl PcSpec {
@@ -69,10 +66,7 @@ impl PcSpec {
     /// If `w` is not in 1 to 16.
     pub fn new(w: usize) -> PcSpec {
         check_width(w);
-        PcSpec {
-            w,
-            count_beats_load: false,
-        }
+        PcSpec { w }
     }
 }
 
@@ -84,7 +78,12 @@ impl Spec for PcSpec {
         let zero = d.constant(self.w, 0);
         // Flop k holds PC bit order[k]; reassemble the state as the PC value, bit 0 first.
         let order = flop_order(self.w);
-        let pos = |bit: usize| order.iter().position(|&b| b == bit).unwrap_or(0);
+        let pos = |bit: usize| {
+            order
+                .iter()
+                .position(|&b| b == bit)
+                .expect("flop_order is a permutation of 0..w")
+        };
         let mut state_pc = d.bit(&io.state, pos(0));
         for i in 1..self.w {
             let b = d.bit(&io.state, pos(i));
@@ -96,11 +95,7 @@ impl Spec for PcSpec {
         let one = d.constant(self.w, 1);
         let plus1 = d.add(&q, &one);
         let inc = d.mux(en, &plus1, &q);
-        // Both forms are built and the knob indexes between them (no branch on a field).
-        // The wrong one is wrong on purpose: counting when enabled, loading only otherwise.
-        let load_wins = d.mux(load, load_val, &inc);
-        let count_wins = d.mux(en, &inc, load_val);
-        let chosen = [load_wins, count_wins][usize::from(self.count_beats_load)].clone();
+        let chosen = d.mux(load, load_val, &inc);
         let next_pc = d.mux(rst, &zero, &chosen);
         // ... and put the next value back in flop order.
         let mut next = d.bit(&next_pc, order[0]);

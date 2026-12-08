@@ -18,13 +18,9 @@
 
 use hw_proof::{BvDomain, NativeIo, NativeOut, Spec, SpecIo, SpecOut};
 
-/// The accumulator + carry specification. `ignore_cy_we` exists only so a test can hand the
-/// engine a wrong specification (carry written on every clock).
+/// The accumulator + carry specification.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct AccSpec {
-    /// Wrong on purpose when true.
-    pub ignore_cy_we: bool,
-}
+pub struct AccSpec;
 
 impl Spec for AccSpec {
     fn eval<D: BvDomain>(&self, d: &mut D, io: &SpecIo<D::V>) -> SpecOut<D::V> {
@@ -49,9 +45,7 @@ impl Spec for AccSpec {
             let delta = d.xor(&cy, cy_d);
             let zero1 = d.constant(1, 0);
             let gated = d.mux(cy_we, &delta, &zero1);
-            let kept = d.xor(&cy, &gated);
-            // Wrong on purpose when the knob is set: written on every clock.
-            [kept, cy_d.clone()][usize::from(self.ignore_cy_we)].clone()
+            d.xor(&cy, &gated)
         };
         let joined = d.concat(&cy_next, &acc_next);
         let next = d.mux(rst, &zero5, &joined);

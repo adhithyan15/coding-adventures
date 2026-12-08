@@ -4,6 +4,7 @@
 //! each claim; no `inv` or `reset` claim is cited and none is established here.
 
 mod common;
+use common::wrong::{RegsPort0Wins, StackPopBeatsPush, StackTopIsSlotPtr};
 use common::*;
 
 use hnl_aig::import;
@@ -40,9 +41,9 @@ fn the_memory_rows_have_the_rungs_the_input_size_allows() {
     for (id, rows, groups, cases) in [
         ("gate/ingot4/stack-w8", 1, 3, None),
         ("gate/ingot4/stack-w12", 1, 3, None),
-        ("gate/ingot4/stack-w3-scaled", 2, 3, Some(1u64 << 17)),
+        ("gate/ingot4/model/stack-d3-w3", 2, 3, Some(1u64 << 17)),
         ("gate/ingot4/regfile-16x4", 1, 2, None),
-        ("gate/ingot4/regfile-4x1-scaled", 2, 2, Some(1 << 15)),
+        ("gate/ingot4/model/regfile-4x1", 2, 2, Some(1 << 15)),
     ] {
         let r = by_id(id);
         assert_eq!(r.rows.len(), rows, "{id}");
@@ -346,46 +347,18 @@ fn every_single_gate_edit_of_the_scaled_register_file_is_caught() {
     all_caught(&s, 100);
 }
 
-static SP8: StackSpec = StackSpec {
-    w: 8,
-    pop_beats_push: false,
-    top_is_slot_ptr: false,
-};
-static SP12: StackSpec = StackSpec {
-    w: 12,
-    pop_beats_push: false,
-    top_is_slot_ptr: false,
-};
-static SP3: StackSpec = StackSpec {
-    w: 3,
-    pop_beats_push: false,
-    top_is_slot_ptr: false,
-};
-static RS16: RegsSpec = RegsSpec {
-    regs: 16,
-    width: 4,
-    port0_wins: false,
-};
-static RS4: RegsSpec = RegsSpec {
-    regs: 4,
-    width: 1,
-    port0_wins: false,
-};
+static SP8: StackSpec = StackSpec { w: 8 };
+static SP12: StackSpec = StackSpec { w: 12 };
+static SP3: StackSpec = StackSpec { w: 3 };
+static RS16: RegsSpec = RegsSpec { regs: 16, width: 4 };
+static RS4: RegsSpec = RegsSpec { regs: 4, width: 1 };
 
 // -------------------------------------------------------- wrong specs --
-
-fn wrong_stack(w: usize, pop_beats_push: bool, top_is_slot_ptr: bool) -> StackSpec {
-    StackSpec {
-        w,
-        pop_beats_push,
-        top_is_slot_ptr,
-    }
-}
 
 #[test]
 fn a_stack_where_pop_beats_push_is_caught_by_sat_and_by_enumeration_and_they_agree() {
     let b = blocks();
-    let wrong = wrong_stack(8, true, false);
+    let wrong = StackPopBeatsPush { w: 8 };
     let claim = Claim::step("gate/ingot4/stack-w8-wrong", "wrong", &wrong);
     let Err(Failure::Counterexample(c)) = hw_proof::prove(&claim, &b.stack8, &limits()) else {
         panic!("the wrong specification was accepted");
@@ -400,7 +373,7 @@ fn a_stack_where_pop_beats_push_is_caught_by_sat_and_by_enumeration_and_they_agr
     assert_eq!(c.groups, vec!["next-state".to_string()]);
     // At the scaled width the same wrong specification fails on exactly those patterns:
     // push = pop = 1, rst = 0, any din (2^3) and any state (2^11).
-    let w3 = wrong_stack(3, true, false);
+    let w3 = StackPopBeatsPush { w: 3 };
     let claim = Claim::step("gate/ingot4/stack-w3-wrong", "wrong", &w3);
     let cut = import(&blocks().stack3).unwrap();
     let probe = 3 | (5 << 2) | (0x52B_u64 << 6);
@@ -414,7 +387,7 @@ fn a_stack_that_pops_slot_ptr_is_caught_in_the_top_output_only() {
     let b = blocks();
     // The enumeration at the scaled width sees it too, in the `top` output (the probe is a
     // push-free, pop-free clock from a state where slots p and p - 1 differ).
-    let w3 = wrong_stack(3, false, true);
+    let w3 = StackTopIsSlotPtr { w: 3 };
     let claim = Claim::step("gate/ingot4/stack-w3-wrong-top", "wrong", &w3);
     let cut = import(&b.stack3).unwrap();
     // inputs 0 (6 bits); state: e0 = 1, e1 = 2, e2 = 3, p = 1 (flop order: e0 e1 e2 sp)
@@ -423,7 +396,7 @@ fn a_stack_that_pops_slot_ptr_is_caught_in_the_top_output_only() {
     assert_eq!(r.probe_failing, Some(true));
 
     for (w, net) in [(8, &b.stack8), (12, &b.stack12)] {
-        let wrong = wrong_stack(w, false, true);
+        let wrong = StackTopIsSlotPtr { w };
         let claim = Claim::step("gate/ingot4/stack-wrong", "wrong", &wrong);
         let Err(Failure::Counterexample(c)) = hw_proof::prove(&claim, net, &limits()) else {
             panic!("W = {w}: the wrong specification was accepted");
@@ -435,11 +408,7 @@ fn a_stack_that_pops_slot_ptr_is_caught_in_the_top_output_only() {
 #[test]
 fn a_register_file_where_port_0_wins_is_caught_by_sat_and_by_enumeration_and_they_agree() {
     let b = blocks();
-    let wrong = RegsSpec {
-        regs: 16,
-        width: 4,
-        port0_wins: true,
-    };
+    let wrong = RegsPort0Wins { regs: 16, width: 4 };
     let claim = Claim::step("gate/ingot4/regfile-wrong", "wrong", &wrong);
     let Err(Failure::Counterexample(c)) = hw_proof::prove(&claim, &b.regs, &limits()) else {
         panic!("the wrong specification was accepted");
@@ -458,11 +427,7 @@ fn a_register_file_where_port_0_wins_is_caught_by_sat_and_by_enumeration_and_the
     // At 4 x 1 the same wrong specification fails on exactly the conflicting writes:
     // rst = 0, we0 = we1 = 1, equal addresses (4), different data (2 * 2 - 2), raddr (4),
     // any state (2^4).
-    let w4 = RegsSpec {
-        regs: 4,
-        width: 1,
-        port0_wins: true,
-    };
+    let w4 = RegsPort0Wins { regs: 4, width: 1 };
     let claim = Claim::step("gate/ingot4/regfile-4x1-wrong", "wrong", &w4);
     let cut = import(&blocks().regs4x1).unwrap();
     // rst 0, we0 1, waddr0 2, wdata0 1, we1 1, waddr1 2, wdata1 0, raddr 0, state 0.
@@ -476,7 +441,7 @@ fn a_register_file_where_port_0_wins_is_caught_by_sat_and_by_enumeration_and_the
 fn a_wrong_native_form_is_hw08_and_two_forms_above_enum_bits_are_hw10() {
     let b = blocks();
     let claim = Claim::step("gate/ingot4/stack-native", "drift", &SP3).with_native(|io| {
-        let mut o = stack_native(SP3)(io);
+        let mut o = stack_native(3)(io);
         o.next ^= 1;
         o
     });
@@ -490,7 +455,7 @@ fn a_wrong_native_form_is_hw08_and_two_forms_above_enum_bits_are_hw10() {
     let e = hw_proof::prove(&claim, &b.regs4x1, &limits()).unwrap_err();
     assert_eq!(e.code(), Some(Code::Hw08), "{e}");
     // Two forms on the real blocks (37, 47 and 87 bits) are refused, not accepted unchecked.
-    let claim = Claim::step("gate/ingot4/stack-two", "no", &SP8).with_native(stack_native(SP8));
+    let claim = Claim::step("gate/ingot4/stack-two", "no", &SP8).with_native(stack_native(8));
     let e = hw_proof::prove(&claim, &b.stack8, &limits()).unwrap_err();
     assert_eq!(e.code(), Some(Code::Hw10), "{e}");
     let claim = Claim::step("gate/ingot4/regs-two", "no", &RS16).with_native(regs_native(RS16));
@@ -507,7 +472,7 @@ fn a_stack_width_of_zero_is_refused() {
 #[test]
 #[should_panic(expected = "outside 1..=16")]
 fn a_stack_native_form_too_wide_is_refused() {
-    let _ = stack_native(wrong_stack(17, false, false));
+    let _ = stack_native(17);
 }
 
 #[test]
@@ -519,11 +484,7 @@ fn a_register_file_of_three_registers_is_refused() {
 #[test]
 #[should_panic(expected = "outside 2/4/8/16")]
 fn a_register_file_that_is_too_wide_is_refused_when_evaluated() {
-    let bad = RegsSpec {
-        regs: 4,
-        width: 5,
-        port0_wins: false,
-    };
+    let bad = RegsSpec { regs: 4, width: 5 };
     let _ = hw_proof::prove(&regs4x1_claim(&bad), &blocks().regs4x1, &limits());
 }
 
@@ -539,7 +500,7 @@ fn a_register_file_that_is_too_wide_is_refused_when_evaluated() {
 type StackCycle = (u64, u64, u64, u64, u64, u64);
 
 fn run_stack(w: usize, net: &FlatNetlist, cycles: &[StackCycle]) {
-    let native = stack_native(StackSpec::new(w));
+    let native = stack_native(w);
     let n_s = 3 * w + 2;
     // Start from garbage (every flop 1) so that the first cycle is a real reset.
     let mut state = (1u64 << n_s) - 1;
@@ -585,7 +546,7 @@ fn stack_sequence(a: u64, b: u64, c: u64, d: u64, e: u64) -> Vec<StackCycle> {
         (0, 1, 0, 0, c, 0), // p = 2
         (0, 1, 0, 0, b, 2), // p = 1
         (0, 1, 0, 0, d, 1), // p = 0: wrapped
-        // Push and pop together: push wins (kit header), s0 = e and p = 1.
+        // Push and pop together: push wins (PF46 6.4, "as built"), s0 = e and p = 1.
         (1, 1, e, 0, c, 0),
         (0, 0, 0, 0, e, 1), // hold: nothing changes
         (0, 0, 1, 0, e, 1),
@@ -613,7 +574,7 @@ fn literal_pf46_vectors_for_the_return_stack_hold_for_the_native_form_and_the_ne
 
 #[test]
 fn a_reset_clears_the_whole_stack() {
-    // PF46 5: reset sets the stack pointer to 0; the kit also clears the entries. After three
+    // PF46 5 and PF46d 7: reset clears the stack pointer and the entries. After three
     // pushes a reset clock gives next state 0, and the three pops then return 0.
     let b = blocks();
     let n_s = 3 * 8 + 2;
@@ -685,8 +646,8 @@ fn literal_pf46_vectors_for_the_register_file_hold_for_the_native_form_and_the_n
         (0, 0, 6, 0xE, 1, 7, 0x9, 7, 0x2),
         (0, 0, 0, 0, 0, 0, 0, 6, 0x1),
         (0, 0, 0, 0, 0, 0, 0, 7, 0x9),
-        // Both ports on the same register: port 1 wins (the kit's rule, regs.rs header; PF46
-        // does not define it, and FIM never does it).
+        // Both ports on the same register: port 1 wins (PF46 6.4, "as built"; FIM never does
+        // it).
         (0, 1, 9, 0x3, 1, 9, 0x4, 9, 0),
         (0, 0, 0, 0, 0, 0, 0, 9, 0x4),
         // R10 .. R15 (the registers whose flops sort before R1's).
@@ -729,33 +690,4 @@ fn a_reset_clears_all_64_register_bits() {
     assert_eq!(i.len(), 23);
     let (out, next) = step_eval(&b.regs, &i, &[true; 64]);
     assert_eq!((out, next), (0, 0));
-}
-
-#[test]
-fn the_wrong_native_forms_agree_with_the_wrong_symbolic_forms() {
-    // Enumeration cross-checks the native form with the concrete symbolic form on every
-    // pattern (VER18 7.5; it is `Err` if they disagree), whatever the netlist does. So a wrong
-    // specification with a wrong native form of the same kind passes it, and the netlist (which
-    // is right) then fails the enumeration: the native form of each knob does what the symbolic
-    // form of that knob does.
-    let b = blocks();
-    for (pop_beats_push, top_is_slot_ptr) in [(true, false), (false, true), (true, true)] {
-        let wrong = wrong_stack(3, pop_beats_push, top_is_slot_ptr);
-        let claim = Claim::step("gate/ingot4/stack-w3-both-wrong", "wrong", &wrong)
-            .with_native(stack_native(wrong));
-        let cut = import(&b.stack3).unwrap();
-        let r = enumerate(&claim, &cut, 24, None, None)
-            .unwrap_or_else(|e| panic!("{pop_beats_push} {top_is_slot_ptr}: {e}"));
-        assert!(r.failing > 0, "{pop_beats_push} {top_is_slot_ptr}");
-    }
-    let wrong = RegsSpec {
-        regs: 4,
-        width: 1,
-        port0_wins: true,
-    };
-    let claim =
-        Claim::step("gate/ingot4/regs-both-wrong", "wrong", &wrong).with_native(regs_native(wrong));
-    let cut = import(&b.regs4x1).unwrap();
-    let r = enumerate(&claim, &cut, 24, None, None).expect("the native form agrees");
-    assert_eq!(r.failing, 4 * 2 * 4 * 16);
 }

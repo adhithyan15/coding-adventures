@@ -69,11 +69,11 @@ pub const STACK8_ID: &str = "gate/ingot4/stack-w8";
 /// The claim id of the return stack at `W = 12`.
 pub const STACK12_ID: &str = "gate/ingot4/stack-w12";
 /// The claim id of the return stack generator at the scaled width 3 (a model, see the README).
-pub const STACK3_ID: &str = "gate/ingot4/stack-w3-scaled";
+pub const STACK3_ID: &str = "gate/ingot4/model/stack-d3-w3";
 /// The claim id of the 16 x 4 register file.
 pub const REGS_ID: &str = "gate/ingot4/regfile-16x4";
 /// The claim id of the register-file generator at the scaled size 4 x 1 (a model).
-pub const REGS4X1_ID: &str = "gate/ingot4/regfile-4x1-scaled";
+pub const REGS4X1_ID: &str = "gate/ingot4/model/regfile-4x1";
 
 /// The budgets of this receipt: the route budget with `enum_bits` 24. The `W = 12` program
 /// counter has 27 AIG input bits (12 + 3 inputs, 12 state), so it is **not** enumerated
@@ -123,7 +123,7 @@ impl Default for Specs {
             jcn: jcn_spec::JcnSpec,
             pc8: pc_spec::PcSpec::new(8),
             pc12: pc_spec::PcSpec::new(12),
-            acc: acc_spec::AccSpec::default(),
+            acc: acc_spec::AccSpec,
             stack8: stack_spec::StackSpec::new(8),
             stack12: stack_spec::StackSpec::new(12),
             stack3: stack_spec::StackSpec::new(3),
@@ -178,7 +178,7 @@ pub fn stack12_claim(spec: &stack_spec::StackSpec) -> Claim<'_> {
 /// The scaled return stack claim (`W = 3`, 17 bits): two forms, enumerated.
 pub fn stack3_claim(spec: &stack_spec::StackSpec) -> Claim<'_> {
     Claim::step(STACK3_ID, include_str!("stack_spec.rs"), spec)
-        .with_native(stack_spec::stack_native(*spec))
+        .with_native(stack_spec::stack_native(spec.w))
 }
 
 /// The 16 x 4 register file claim: one form (87 bits).
@@ -192,7 +192,8 @@ pub fn regs4x1_claim(spec: &regs_spec::RegsSpec) -> Claim<'_> {
         .with_native(regs_spec::regs_native(*spec))
 }
 
-/// The jobs, in receipt order: ALU, decoder, JCN condition, PC (8 and 12), accumulator.
+/// The jobs, in receipt order: ALU, decoder, JCN condition, PC (8 and 12), accumulator, stack
+/// (8, 12, then the scaled model), register file (16 x 4, then the scaled model).
 pub fn jobs<'a>(blocks: &'a Blocks, specs: &'a Specs) -> Vec<Job<'a>> {
     vec![
         Job {

@@ -1,8 +1,9 @@
 //! # The netlists under check
 //!
 //! Each block is built by `ingot4-netlist`'s **module** generator (`alu_module`,
-//! `decode_module`, `jcn_taken_module`, `pc_module`, `acc_cy_module`), that module is made the top of the netlist, and the
-//! netlist is converted to the flat form the engine reads (`hnl_flat::from_netlist`). So what
+//! `decode_module`, `jcn_taken_module`, `pc_module`, `acc_cy_module`, `return_stack_module`,
+//! `regfile_module`; the scaled register file is `hnl-builder`'s `regfile_module` at another
+//! `RegFileCfg`), that module is made the top of the netlist, and the netlist is converted to the flat form the engine reads (`hnl_flat::from_netlist`). So what
 //! is checked is the module the CPU top level instantiates, with its own ports, and the receipt
 //! names it (`module ingot4_alu`).
 

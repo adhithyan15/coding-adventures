@@ -6,6 +6,8 @@
 //! blocks is the table of literal vectors in `tests/seq.rs`, worked by hand from PF46.
 #![allow(dead_code)]
 
+pub mod wrong;
+
 use hnl_aig::import;
 use hnl_flat::FlatNetlist;
 use hw_proof::mutate::{apply, catalogue};
@@ -328,8 +330,7 @@ pub fn acc_model() -> StepModel {
 
 /// The return stack's model at entry width `w` (the specification's own native form).
 pub fn stack_model(w: usize) -> StepModel {
-    let native =
-        ingot4_proofs::stack_spec::stack_native(ingot4_proofs::stack_spec::StackSpec::new(w));
+    let native = ingot4_proofs::stack_spec::stack_native(w);
     StepModel {
         n_i: w + 3,
         n_s: 3 * w + 2,

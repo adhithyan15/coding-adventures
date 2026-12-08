@@ -3,16 +3,18 @@
 //! Sources: PF46 section 5 ("Stack: three registers of `W` bits and a pointer that counts
 //! modulo 3. `push`: write slot `ptr`, then `ptr <- (ptr + 1) mod 3`. `pop`: `ptr <- (ptr - 1)
 //! mod 3`, then read slot `ptr`. There is no overflow or underflow detection: a fourth nested
-//! call silently overwrites the oldest return address"), PF46 section 5 again for reset
-//! ("stack pointer = 0"), and PF46 section 6 for the `JMS` push and the `BBL` pop. Three facts
-//! are **not** in PF46 and come only from the headers of `ingot4-netlist/src/stack.rs` and
-//! `hnl-builder/src/datapath/seq.rs`, so for them this file is not an independent source:
-//! (1) push beats pop when both are asserted (the decoder never does that); (2) reset clears the
-//! three entries as well as the pointer (PF46 section 5 names only the pointer); (3) what a
-//! pointer value of 3 does. The pointer is two bits, so the value 3 exists although it counts
-//! modulo 3 and cannot be reached from reset; a step claim holds for every state, reachable or
-//! not, so this file has to say what the netlist does there: it indexes like 2 (the read mux
-//! clamps, `datapath::mux_tree`), a push writes slot 2 and wraps to 0, a pop goes to 2.
+//! call silently overwrites the oldest return address"), PF46 section 5 and PF46d section 7
+//! (reset clears "the stack entries and its pointer"), PF46 section 6.4 ("If push and pop are
+//! both asserted, push wins. Underflow wraps silently") and PF46 section 6 for the `JMS` push
+//! and the `BBL` pop. Caveat: PF46 section 6.4 is titled "Block interfaces **as built**" and was
+//! written from the `ingot4-netlist` crate (and PF46d section 7 after it), so for push-beats-pop
+//! and for reset clearing the entries those sections state the netlist's behaviour; they are
+//! not an independent source of it. Only one fact is in neither document: what the pointer
+//! value 3 does. The pointer is two bits, so the value 3 exists although it counts modulo 3 and
+//! cannot be reached from reset; a step claim holds for every state, reachable or not, so this
+//! file has to say what the netlist does there: it indexes like 2 (the read mux clamps,
+//! `datapath::mux_tree`), a push writes slot 2 and wraps to 0, a pop goes to 2. PF46 section 6.4
+//! now records it, as built (an addition made with this specification).
 //!
 //! ```text
 //!   PF46 slots s0 s1 s2 and pointer p; reset q_eff = 0
@@ -96,7 +98,10 @@ impl StackLayout {
 
     /// The flop holding `field`.
     fn at(&self, field: Field) -> usize {
-        self.owner.iter().position(|&f| f == field).unwrap_or(0)
+        self.owner
+            .iter()
+            .position(|&f| f == field)
+            .expect("every field of the stack is one of its flops")
     }
 }
 
@@ -105,10 +110,6 @@ impl StackLayout {
 pub struct StackSpec {
     /// The width of a return address, 1 to 16.
     pub w: usize,
-    /// Only a test sets this: pop beats push (wrong; PF46 header says push wins).
-    pub pop_beats_push: bool,
-    /// Only a test sets this: a pop reads slot `p` instead of slot `p - 1` (wrong).
-    pub top_is_slot_ptr: bool,
 }
 
 impl StackSpec {
@@ -118,11 +119,7 @@ impl StackSpec {
     /// If `w` is not in 1 to 16.
     pub fn new(w: usize) -> StackSpec {
         check_width(w);
-        StackSpec {
-            w,
-            pop_beats_push: false,
-            top_is_slot_ptr: false,
-        }
+        StackSpec { w }
     }
 }
 
@@ -167,28 +164,16 @@ impl Spec for StackSpec {
         };
         let high = d.or(&is2, &is3);
 
-        // The slot a pop reads, s[(p - 1) mod 3]; or s[p] in the wrong form. (Both forms are
-        // built and the knob indexes between them: no branch on a field, which keeps the
-        // generic code one path for every domain.)
-        let popped_ok = {
+        // The slot a pop reads, s[(p - 1) mod 3] (p = 3 reads like p = 2, that is s1).
+        let popped = {
             let t = d.mux(&is1, &s0, &s1);
             d.mux(&is0, &s2, &t)
         };
-        let popped_bad = {
-            let t = d.mux(&is1, &s1, &s2);
-            d.mux(&is0, &s0, &t)
-        };
-        let popped = [popped_ok, popped_bad][usize::from(self.top_is_slot_ptr)].clone();
 
         // push: write s[p] (p = 3 writes s2), then p <- (p + 1) mod 3 (p = 3 goes to 0).
-        let writing = {
-            let np = d.not(pop);
-            let push_only = d.and(push, &np);
-            [push.clone(), push_only][usize::from(self.pop_beats_push)].clone()
-        };
-        let w0 = d.and(&writing, &is0);
-        let w1 = d.and(&writing, &is1);
-        let w2 = d.and(&writing, &high);
+        let w0 = d.and(push, &is0);
+        let w1 = d.and(push, &is1);
+        let w2 = d.and(push, &high);
         let n0 = d.mux(&w0, din, &s0);
         let n1 = d.mux(&w1, din, &s1);
         let n2 = d.mux(&w2, din, &s2);
@@ -198,12 +183,10 @@ impl Spec for StackSpec {
         // pop: p <- (p - 1) mod 3 (p = 0 goes to 2, p = 3 to 2).
         let p_minus = d.sub(&p, &one);
         let p_pop = d.mux(&is0, &k2, &p_minus);
+        // Push wins over pop (PF46 6.4).
         let p_next = {
             let t = d.mux(pop, &p_pop, &p);
-            let push_wins = d.mux(push, &p_push, &t);
-            let t = d.mux(push, &p_push, &p);
-            let pop_wins = d.mux(pop, &p_pop, &t);
-            [push_wins, pop_wins][usize::from(self.pop_beats_push)].clone()
+            d.mux(push, &p_push, &t)
         };
 
         // Back to kit entries: e_k = s_((k + 2) mod 3), and out to the flops.
@@ -232,9 +215,8 @@ impl Spec for StackSpec {
 }
 
 /// The native-integer form at entry width `w` (state up to 64 bits: `3 w + 2 <= 64`).
-pub fn stack_native(spec: StackSpec) -> impl Fn(&NativeIo) -> NativeOut {
-    check_width(spec.w);
-    let w = spec.w;
+pub fn stack_native(w: usize) -> impl Fn(&NativeIo) -> NativeOut {
+    check_width(w);
     let lay = StackLayout::new(w);
     let mask = (1u64 << w) - 1;
     move |io| {
@@ -257,16 +239,13 @@ pub fn stack_native(spec: StackSpec) -> impl Fn(&NativeIo) -> NativeOut {
         // PF46 slots.
         let mut s = [e[1], e[2], e[0]];
         let c = p.min(2) as usize;
-        let top = s[[(c + 2) % 3, c][usize::from(spec.top_is_slot_ptr)]];
-        // Push wins, or (in the wrong form) pop wins: whoever loses is masked when both are set.
-        let pw = u64::from(spec.pop_beats_push);
-        let do_push = push & (1 ^ (pw & pop));
-        let do_pop = pop & (1 ^ ((1 ^ pw) & push));
+        let top = s[(c + 2) % 3];
+        // Push wins over pop (PF46 6.4).
         let mut np = p;
-        if do_push == 1 {
+        if push == 1 {
             s[c] = din;
             np = if p >= 2 { 0 } else { p + 1 };
-        } else if do_pop == 1 {
+        } else if pop == 1 {
             np = if p == 0 { 2 } else { p - 1 };
         }
         let ne = [s[2], s[0], s[1]];

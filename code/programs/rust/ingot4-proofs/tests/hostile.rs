@@ -48,8 +48,10 @@ fn a_tampered_receipt_fails_with_hw09_naming_the_line() {
     let bytes = COMMITTED.as_bytes();
     let mut tried = 0;
     // Every `check_bytes` regenerates the whole receipt (about 0.3 s in release, 3.4 s in the
-    // debug profile that BUILD runs for its overflow checks), so the debug run samples half as
-    // densely: the code under test is the same.
+    // debug profile that BUILD runs for its overflow checks). Release flips one byte in every
+    // 700th (17 positions) and forges a digest in all 18 rows; debug (the overflow-checked
+    // BUILD run) uses every 1400th byte (9 positions) and every other row (9). The code under
+    // test is the same.
     let (step, at_least, row_stride) = if cfg!(debug_assertions) {
         (1400, 8, 2)
     } else {

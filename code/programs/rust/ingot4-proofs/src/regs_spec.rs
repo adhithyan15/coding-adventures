@@ -3,12 +3,13 @@
 //! Sources: PF46 section 5 (`R0..R15`, 16 x 4 bits, pairs `P0..P7 = (R0,R1) ... (R14,R15)`,
 //! reset sets `R0..R15 = 0`), PF46 section 6 (`LD`, `ADD`, `SUB`, `XCH`, `INC` read the register
 //! the opcode names; `XCH Rn` writes `ACC` into `Rn`; `FIM Pp, D` writes `R(2p)` and `R(2p+1)`
-//! in one clock through two independent write ports) and PF46d section 4 (the caller chooses
-//! which address and data feed each port). Two facts are **not** in PF46 and come only from the
-//! headers of `ingot4-netlist/src/regs.rs` and `hnl-builder/src/datapath/seq.rs`: when both write
-//! ports hit the same register in one clock the higher-numbered port (1) wins, and the block
-//! itself is plain storage (no `INC`, no pair logic: those are the caller's wiring). So for the
-//! same-register rule this file is not an independent source.
+//! in one clock through two independent write ports), PF46 section 6.4 ("If both ports write
+//! the same register in one clock, port 1 wins"), PF46d section 7 (reset clears all 64 bits)
+//! and PF46d section 4 (the caller chooses which address and data feed each port). Caveat:
+//! PF46 section 6.4 is titled "Block interfaces **as built**" and was written from the
+//! `ingot4-netlist` crate, so for the port-1-wins rule it states the netlist's behaviour, not an
+//! independent source; the same rule is in the header of `ingot4-netlist/src/regs.rs`. The block
+//! itself is plain storage (no `INC`, no pair logic: those are the caller's wiring).
 //!
 //! ```text
 //!   q_eff = rst ? 0 : q                          (async reset, VER18 3.5)
@@ -71,8 +72,6 @@ pub struct RegsSpec {
     pub regs: usize,
     /// The register width, 1 to 4.
     pub width: usize,
-    /// Only a test sets this: port 0 wins a same-register conflict (wrong).
-    pub port0_wins: bool,
 }
 
 impl RegsSpec {
@@ -82,11 +81,7 @@ impl RegsSpec {
     /// If `regs` is not 2, 4, 8 or 16, or `width` is not in 1 to 4.
     pub fn new(regs: usize, width: usize) -> RegsSpec {
         check_shape(regs, width);
-        RegsSpec {
-            regs,
-            width,
-            port0_wins: false,
-        }
+        RegsSpec { regs, width }
     }
 
     /// The address width.
@@ -117,7 +112,12 @@ impl Spec for RegsSpec {
         // Register r, read out of the flops.
         let reg_of = |d: &mut D, r: usize| -> D::V {
             let pos: Vec<usize> = (0..self.width)
-                .map(|b| lay.owner.iter().position(|&f| f == (r, b)).unwrap_or(0))
+                .map(|b| {
+                    lay.owner
+                        .iter()
+                        .position(|&f| f == (r, b))
+                        .expect("every (register, bit) is a flop")
+                })
                 .collect();
             let mut v = d.bit(&q, pos[0]);
             for &p in &pos[1..] {
@@ -145,12 +145,9 @@ impl Spec for RegsSpec {
                 let m = d.eq(waddr1, &at);
                 d.and(we1, &m)
             };
-            // The ports in order of application, the last one winning; the knob picks the order.
-            let hits = [&hit0, &hit1];
-            let datas = [wdata0, wdata1];
-            let [first, second] = [[0, 1], [1, 0]][usize::from(self.port0_wins)];
-            let t = d.mux(hits[first], datas[first], &cur);
-            let v = d.mux(hits[second], datas[second], &t);
+            // The ports apply in turn, the later one overriding the earlier: port 1 wins.
+            let t = d.mux(&hit0, wdata0, &cur);
+            let v = d.mux(&hit1, wdata1, &t);
             after.push(v);
         }
         let bits: Vec<D::V> = lay
@@ -188,9 +185,9 @@ pub fn regs_native(spec: RegsSpec) -> impl Fn(&NativeIo) -> NativeOut {
             (io.inputs[2] & 1, io.inputs[3] & amask, io.inputs[4] & wmask),
             (io.inputs[5] & 1, io.inputs[6] & amask, io.inputs[7] & wmask),
         ];
-        let order: [usize; 2] = [[0, 1], [1, 0]][usize::from(spec.port0_wins)];
         let mut after = r.clone();
-        for p in order {
+        // Port 1 is applied last, so it wins a same-register conflict.
+        for p in [0, 1] {
             let (we, addr, data) = ports[p];
             if we == 1 {
                 after[addr as usize] = data;
