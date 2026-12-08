@@ -361,7 +361,7 @@ jobs:
 
       - name: Install uv
         if: env.HOME_MODE == 'runner'
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.7"
           # No cache restore or save: a census records, it does not need the speed.
@@ -475,7 +475,7 @@ jobs:
       # runner's system Ruby and defeat setup-ruby's selection.
       - name: Set up Ruby
         if: env.HOME_MODE == 'runner'
-        uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1.345.0
+        uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
         with:
           ruby-version: '3.4.12'
           bundler-cache: false
