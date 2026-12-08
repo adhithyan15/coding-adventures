@@ -981,7 +981,7 @@ fn run_obligation(ctx: &Ctx<'_, '_>, obl: Obl, row_id: &str) -> Result<ObOut, Fa
             let cone = cone_nodes(&ob.aig, ob.bad);
             ob.d0
                 .iter()
-                .map(|e| e.node() != 0 && cone.get(e.node()).copied().unwrap_or(false))
+                .map(|e| cone.get(e.node()).copied().unwrap_or(false))
                 .collect()
         }
         Obl::Reset | Obl::Bmc => vec![true; ctx.net.flops.len()],

@@ -147,6 +147,125 @@ impl Pred for NotOne {
     }
 }
 
+/// `x' = y`, `y' = 0` (flops `x`, `y`, both `DFF_R` on `rst`). `!x` is true after reset but not
+/// inductive (0,1 -> 1,0); `!x and !y` is.
+pub fn shift_zero() -> FlatNetlist {
+    let mut b = NetlistBuilder::new("shift_zero");
+    let clk = b.input_bit("clk");
+    let rst = b.input_bit("rst");
+    let x = b.wire("x");
+    let y = b.wire("y");
+    let zero = b.konst(false);
+    b.dff_r_into(y, clk, rst, x);
+    b.dff_r_into(zero, clk, rst, y);
+    b.output_bus("q", &vec![x, y]);
+    flat(b.finish().expect("shift_zero builds"))
+}
+
+/// `x' = !x`, `y' = !x`: from `!x and !y` the next state is `x = y = 1`, which violates both
+/// conjuncts at once, and each conjunct is "supported" by the other on the next state.
+pub fn circular() -> FlatNetlist {
+    let mut b = NetlistBuilder::new("circular");
+    let clk = b.input_bit("clk");
+    let rst = b.input_bit("rst");
+    let x = b.wire("x");
+    let y = b.wire("y");
+    let nx = b.not(x);
+    b.dff_r_into(nx, clk, rst, x);
+    b.dff_r_into(nx, clk, rst, y);
+    b.output_bus("q", &vec![x, y]);
+    flat(b.finish().expect("circular builds"))
+}
+
+/// A 2-bit up counter that wraps (0 1 2 3 0 ..), reset to 0: `!(q1 & q0)` holds for the first
+/// three states after reset and then fails, and is not inductive.
+pub fn up4() -> FlatNetlist {
+    let mut b = NetlistBuilder::new("up4");
+    let clk = b.input_bit("clk");
+    let rst = b.input_bit("rst");
+    let q0 = b.wire("q0");
+    let q1 = b.wire("q1");
+    let d0 = b.not(q0);
+    let d1 = b.xor(q1, q0);
+    b.dff_r_into(d0, clk, rst, q0);
+    b.dff_r_into(d1, clk, rst, q1);
+    b.output_bus("q", &vec![q0, q1]);
+    flat(b.finish().expect("up4 builds"))
+}
+
+/// `x' = x | in`, `x` reset by `rst` (ports `clk`, `rst`, `in`): `!x` is inductive only under
+/// the environment `!in`.
+pub fn latch() -> FlatNetlist {
+    let mut b = NetlistBuilder::new("latch");
+    let clk = b.input_bit("clk");
+    let rst = b.input_bit("rst");
+    let inp = b.input_bit("in");
+    let x = b.wire("x");
+    let d = b.or(x, inp);
+    b.dff_r_into(d, clk, rst, x);
+    b.output_sig("x", x);
+    flat(b.finish().expect("latch builds"))
+}
+
+/// The mod-3 counter with `q1`'s reset path removed: a plain `DFF` that holds its value
+/// (`D = q1`). (A plain `DFF` whose `D` reads a reset flop, as the real `q1` does, would still
+/// be cleared: it loads the reset flop's *effective* output, VER18 3.5.)
+pub fn counter_no_reset_on_q1() -> FlatNetlist {
+    let mut b = NetlistBuilder::new("mod3");
+    let clk = b.input_bit("clk");
+    let rst = b.input_bit("rst");
+    let q0 = b.wire("q0");
+    let q1 = b.wire("q1");
+    let d0 = b.nor(q1, q0);
+    let d1 = b.buf(q1);
+    b.dff_r_into(d0, clk, rst, q0);
+    b.dff_into(d1, clk, q1);
+    b.output_bus("q", &vec![q0, q1]);
+    flat(b.finish().expect("counter builds"))
+}
+
+/// `!state[k]`.
+pub struct StateLow(pub usize);
+
+impl Pred for StateLow {
+    fn eval<D: BvDomain>(&self, d: &mut D, io: &SpecIo<D::V>) -> D::V {
+        let b = d.bit(&io.state, self.0);
+        d.not(&b)
+    }
+}
+
+/// `!input port k` (1 bit).
+pub struct InputLow(pub usize);
+
+impl Pred for InputLow {
+    fn eval<D: BvDomain>(&self, d: &mut D, io: &SpecIo<D::V>) -> D::V {
+        d.not(&io.inputs[self.0])
+    }
+}
+
+/// The constant predicate.
+pub struct Const(pub bool);
+
+impl Pred for Const {
+    fn eval<D: BvDomain>(&self, d: &mut D, _io: &SpecIo<D::V>) -> D::V {
+        d.constant(1, u128::from(self.0))
+    }
+}
+
+/// `!(q1 & q0)` written as a mux, a different structure for the same function as
+/// [`NotThree`] (so its structural digest differs).
+pub struct NotThreeMux;
+
+impl Pred for NotThreeMux {
+    fn eval<D: BvDomain>(&self, d: &mut D, io: &SpecIo<D::V>) -> D::V {
+        let q0 = d.bit(&io.state, 0);
+        let q1 = d.bit(&io.state, 1);
+        let nq1 = d.not(&q1);
+        let one = d.constant(1, 1);
+        d.mux(&q0, &nq1, &one)
+    }
+}
+
 // ------------------------------------------------------------------ specs --
 
 /// `{cout, sum} = a + b + cin`, the integer sum, written with `add` on zero-extended values.
