@@ -400,6 +400,7 @@ func analyzeSourceScope(dir, identity, scopeName string, scope *sourceScope, bun
 		}
 	}
 	result.Banned = remainingBanned
+	sortAnalysisFindings(&result)
 	return result
 }
 
@@ -614,10 +615,15 @@ func packageIdentitySnapshot(dir string) (string, string, []byte, error) {
 }
 
 func dedupeDetections(items []DetectedCapability) []DetectedCapability {
-	seen := make(map[string]bool, len(items))
+	type eventKey struct {
+		source     sourcePosition
+		capability CapabilityString
+		evidence   string
+	}
+	seen := make(map[eventKey]bool, len(items))
 	out := make([]DetectedCapability, 0, len(items))
 	for _, item := range items {
-		key := fmt.Sprintf("%s\x00%d\x00%s\x00%s", item.File, item.Line, item.Capability, item.Evidence)
+		key := eventKey{source: item.source, capability: item.Capability, evidence: item.Evidence}
 		if !seen[key] {
 			seen[key] = true
 			out = append(out, item)
