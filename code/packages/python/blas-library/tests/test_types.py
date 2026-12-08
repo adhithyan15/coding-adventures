@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
-import pytest
+from typing import TYPE_CHECKING
+
+from conftest import raises, register_classes
 
 from blas_library import Matrix, Side, StorageOrder, Transpose, Vector
+
+if TYPE_CHECKING:
+    from coding_adventures_test_bootstrap import Suite
 
 # =========================================================================
 # Vector tests
@@ -34,12 +39,12 @@ class TestVector:
 
     def test_size_mismatch_raises(self) -> None:
         """Data length != size should raise ValueError."""
-        with pytest.raises(ValueError, match="3 elements but size=2"):
+        with raises(ValueError, match="3 elements but size=2"):
             Vector(data=[1.0, 2.0, 3.0], size=2)
 
     def test_size_mismatch_too_few(self) -> None:
         """Too few elements for declared size."""
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             Vector(data=[1.0], size=5)
 
     def test_negative_values(self) -> None:
@@ -80,7 +85,7 @@ class TestMatrix:
 
     def test_shape_mismatch_raises(self) -> None:
         """Data length != rows*cols should raise ValueError."""
-        with pytest.raises(ValueError, match="5 elements"):
+        with raises(ValueError, match="5 elements"):
             Matrix(data=[1.0, 2.0, 3.0, 4.0, 5.0], rows=2, cols=3)
 
     def test_default_order_is_row_major(self) -> None:
@@ -137,3 +142,8 @@ class TestEnums:
         assert Transpose.NO_TRANS != Transpose.TRANS
         assert Side.LEFT != Side.RIGHT
         assert StorageOrder.ROW_MAJOR != StorageOrder.COLUMN_MAJOR
+
+
+def register(suite: Suite) -> None:
+    """Register all BLAS data type tests on ``suite``."""
+    register_classes(suite, "types", TestVector, TestMatrix, TestEnums)
