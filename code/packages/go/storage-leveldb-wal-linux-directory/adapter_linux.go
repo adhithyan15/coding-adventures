@@ -7,6 +7,7 @@ import (
 	"os"
 
 	storageleveldbfilename "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-file-name"
+	storageleveldbretaineddirectory "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-retained-directory"
 	storageleveldbwalprepare "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-wal-prepare"
 )
 
@@ -17,16 +18,11 @@ func Open(root *os.Root) (*Adapter, error) {
 	if root == nil {
 		return nil, ErrNilRoot
 	}
-	owned, err := root.OpenRoot(".")
+	directory, err := storageleveldbretaineddirectory.Open(root)
 	if err != nil {
 		return nil, err
 	}
-	dir, err := owned.Open(".")
-	if err != nil {
-		_ = owned.Close()
-		return nil, err
-	}
-	return &Adapter{root: owned, dir: dir}, nil
+	return &Adapter{directory: directory}, nil
 }
 
 // CreateExclusive accepts only the exact canonical spelling of a positive
@@ -44,11 +40,47 @@ func (adapter *Adapter) CreateExclusive(name string) (storageleveldbwalprepare.F
 	if err := adapter.checkOpen(); err != nil {
 		return nil, err
 	}
-	file, err := adapter.root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
+	file, err := adapter.directory.CreateExclusive(name, 0o600)
 	if err != nil {
 		return nil, err
 	}
 	return file, nil
+}
+
+// RemoveWAL removes one exact observed positive WAL basename through the
+// retained directory identity. Unlike CreateExclusive, it accepts parsed WAL
+// aliases and preserves their spelling. It returns the lower unlink error
+// unchanged and does not sync; the caller performs the directory barrier after
+// the complete removal pass.
+func (adapter *Adapter) RemoveWAL(name string) error {
+	if !positiveWAL(name) {
+		return ErrInvalidName
+	}
+	return adapter.removeObservedWAL(name)
+}
+
+// RemoveObservedWAL removes one exact observed .log basename, including a
+// parsed zero-number WAL, through the retained directory identity. It accepts
+// noncanonical aliases and preserves their spelling. It returns lower unlink
+// errors unchanged and does not sync; the caller performs the directory
+// barrier after the complete pass.
+func (adapter *Adapter) RemoveObservedWAL(name string) error {
+	if !observedWAL(name) {
+		return ErrInvalidName
+	}
+	return adapter.removeObservedWAL(name)
+}
+
+func (adapter *Adapter) removeObservedWAL(name string) error {
+	if adapter == nil {
+		return fs.ErrClosed
+	}
+	adapter.mu.Lock()
+	defer adapter.mu.Unlock()
+	if err := adapter.checkOpen(); err != nil {
+		return err
+	}
+	return adapter.directory.UnlinkRegular(name)
 }
 
 // Sync durably records directory namespace changes in the retained identity.
@@ -61,7 +93,7 @@ func (adapter *Adapter) Sync() error {
 	if err := adapter.checkOpen(); err != nil {
 		return err
 	}
-	return adapter.dir.Sync()
+	return adapter.directory.Sync()
 }
 
 // Close releases both held directory handles, attempts both closes, and
@@ -77,29 +109,40 @@ func (adapter *Adapter) Close() error {
 		return adapter.closeErr
 	}
 	adapter.closed = true
-	if adapter.dir != nil {
-		if err := adapter.dir.Close(); err != nil {
-			adapter.closeErr = err
-		}
-	}
-	if adapter.root != nil {
-		if err := adapter.root.Close(); adapter.closeErr == nil {
-			adapter.closeErr = err
-		}
+	if adapter.directory != nil {
+		adapter.closeErr = adapter.directory.Close()
 	}
 	return adapter.closeErr
 }
 
 func (adapter *Adapter) checkOpen() error {
-	if adapter == nil || adapter.closed || adapter.root == nil || adapter.dir == nil {
+	if adapter == nil || adapter.closed || adapter.directory == nil {
 		return fs.ErrClosed
 	}
 	return nil
 }
 
-func canonicalWAL(name string) bool {
+func positiveWAL(name string) bool {
+	file, valid := parseObservedWAL(name)
+	return valid && file.Number != 0
+}
+
+func observedWAL(name string) bool {
+	_, valid := parseObservedWAL(name)
+	return valid
+}
+
+func parseObservedWAL(name string) (storageleveldbfilename.File, bool) {
 	file, err := storageleveldbfilename.Parse(name)
-	if err != nil || file.Kind != storageleveldbfilename.Log || file.Number == 0 {
+	if err != nil || file.Kind != storageleveldbfilename.Log {
+		return storageleveldbfilename.File{}, false
+	}
+	return file, true
+}
+
+func canonicalWAL(name string) bool {
+	file, valid := parseObservedWAL(name)
+	if !valid || file.Number == 0 {
 		return false
 	}
 	canonical, err := storageleveldbfilename.Format(file)

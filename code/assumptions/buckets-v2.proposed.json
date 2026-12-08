@@ -242,9 +242,9 @@
     },
     {
       "id": "wir.cost.step-model",
-      "bucket": "c",
+      "bucket": "b",
       "floor": false,
-      "rationale": "Our own WIR lowering, model, engine or proof object; a tool gap (VER31 section 3.3)."
+      "rationale": "Statement assumption: what a 'step' costs is a definition a person reads and accepts, closed by the signed statement sign-off. The owner's decision on VER11a Q7 (2026-11-23, confirmed 2026-12-07); it is still replaced by lower layers' costs at mc and gate (VER13 section 4)."
     },
     {
       "id": "memory.unaliased",
@@ -254,9 +254,9 @@
     },
     {
       "id": "wir.memory.provenance-model",
-      "bucket": "c",
+      "bucket": "b",
       "floor": false,
-      "rationale": "Our own WIR lowering, model, engine or proof object; a tool gap (VER31 section 3.3)."
+      "rationale": "Statement assumption: what an 'address' means under the (provenance id, offset) model is a definition a person reads and accepts, closed by the signed statement sign-off. The owner's decision on VER11a Q7 (2026-11-23, confirmed 2026-12-07); still instantiated per target at mc (rung R2)."
     },
     {
       "id": "wir.loop.bounded-k",
@@ -536,9 +536,9 @@
     },
     {
       "id": "kernel.logic.consistent",
-      "bucket": "c",
+      "bucket": "a",
       "floor": true,
-      "rationale": "Standing position: open until the owner decides VER11a Q5 (proposed (a), a mathematical floor). Registered as (c) so the proposal moves no bucket (VER31 section 3.4, follow-up item V3)."
+      "rationale": "Mathematical floor: the owner's decision on VER11a Q5 (2026-11-23, confirmed 2026-12-07). Goedel's second incompleteness theorem makes it impossible to discharge from inside the logic, so it is accepted like the physics floors; the floor flag keeps it out of the non-floor (a) ids that rung 5 requires discharged (VER31 section 3.4, proposed in section 13.7)."
     },
     {
       "id": "spec.goal.faithful",

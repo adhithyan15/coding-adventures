@@ -1,4 +1,16 @@
-from single_layer_network import SingleLayerNetwork, fit_single_layer_network, train_one_epoch_with_matrices
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, run_main
+from single_layer_network import (
+    SingleLayerNetwork,
+    fit_single_layer_network,
+    train_one_epoch_with_matrices,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 def near(actual, expected, epsilon=1e-6):
@@ -41,3 +53,29 @@ def test_fit_helper_infers_shape():
     prediction = model.predict([[3.0]])[0]
     near(prediction[0], 3.0, 0.2)
     near(prediction[1], 6.0, 0.4)
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    """Adapt a plain assertion test function to a ``Suite`` callback."""
+
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Collect all single-layer-network tests into a deterministic Suite."""
+    suite = Suite()
+    for name, obj in list(globals().items()):
+        if name.startswith("test_") and callable(obj):
+            suite.add(name, _wrap(obj))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

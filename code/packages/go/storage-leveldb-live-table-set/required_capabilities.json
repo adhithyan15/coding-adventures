@@ -7,8 +7,8 @@
       "category": "fs",
       "action": "read",
       "target": "caller-selected live table basenames",
-      "justification": "Open verifies and retains each exact table bound by the supplied LevelDB catalog."
+      "justification": "Open and Add verify and retain the exact existing table basenames bound by the supplied catalog or new binding."
     }
   ],
-  "justification": "The package borrows a caller filesystem only during admission and then uses held read-only table owners."
+  "justification": "The package borrows a caller filesystem only while admitting tables and then uses held read-only table owners."
 }
