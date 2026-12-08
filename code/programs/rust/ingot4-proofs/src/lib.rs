@@ -28,11 +28,11 @@
 //! scaled width and the register file at a scaled size stand in for it with an enumerated
 //! sibling. So the first eleven claims have eighteen rows.
 //!
-//! **Slice 2** adds, after them, seven `reset` claims (`reset_spec.rs`: from any state one reset
+//! **Slice 2** adds, after them, eight `reset` claims (`reset_spec.rs`: from any state one reset
 //! clock reaches all zero), three `invariant` claims (`stack_inv.rs`: the stack pointer is never
 //! 3, by 1-induction, citing nothing but the netlist) and three `step-equiv` claims for the pure
 //! mod-3 stack stated *under* that invariant and citing it and the matching reset claim (VER18
-//! 8.8). The receipt then has twenty-four claims and thirty-five rows.
+//! 8.8). The receipt then has twenty-five claims and thirty-six rows.
 //! Every row also carries the sabotage control: a one-edit mutation of the netlist that the
 //! same pipeline must report SAT, with a model that replays (`control sat`, and
 //! `conj-controls n/n` for the per-output controls).
@@ -279,8 +279,8 @@ pub fn stack_under_inv_claim<'a>(
 
 /// The jobs, in receipt order: ALU, decoder, JCN condition, PC (8 and 12), accumulator, stack
 /// (8, 12, then the scaled model), register file (16 x 4, then the scaled model); then the
-/// slice-2 claims: the seven reset claims (PC 8 and 12, accumulator, the three stacks, the scaled
-/// register file; the 16 x 4 register file's is blocked by an engine limit, see the README), the three stack-pointer invariants, and the three pure mod-3 stack step
+/// slice-2 claims: the eight reset claims (PC 8 and 12, accumulator, the three stacks, both
+/// register files), the three stack-pointer invariants, and the three pure mod-3 stack step
 /// claims stated under them. They are appended, so the first eleven claims are unchanged.
 pub fn jobs<'a>(blocks: &'a Blocks, specs: &'a Specs) -> Vec<Job<'a>> {
     vec![
@@ -353,6 +353,10 @@ pub fn jobs<'a>(blocks: &'a Blocks, specs: &'a Specs) -> Vec<Job<'a>> {
             net: &blocks.stack3,
         },
         Job {
+            claim: block_reset_claim(REGS_ID, &REGS_RST, blocks.regs.flops.len()),
+            net: &blocks.regs,
+        },
+        Job {
             claim: block_reset_claim(REGS4X1_ID, &REGS_RST, blocks.regs4x1.flops.len()),
             net: &blocks.regs4x1,
         },
@@ -409,14 +413,72 @@ pub fn generate(blocks: &Blocks, specs: &Specs) -> Result<Generated, Failure> {
     hw_proof::gen(CHIP, &limits(), &jobs(blocks, specs))
 }
 
-/// Regenerate everything and compare with `committed` byte for byte. A committed text that is
-/// not UTF-8 is refused as a stale receipt (`HW09`), the same code as any other difference.
-pub fn check_bytes(blocks: &Blocks, specs: &Specs, committed: &[u8]) -> Result<Generated, Failure> {
+/// Compare a receipt text that was already generated with `committed`, byte for byte.
+///
+/// This is the second half of [`check_bytes`], split out so a test can tamper with the
+/// committed bytes thousands of ways against **one** generation instead of regenerating (re-solving
+/// and re-checking every certificate) for each. A committed text that is not UTF-8 is refused as a
+/// stale receipt (`HW09`), the same code as any other difference. The message names the first
+/// differing line and echoes at most 160 printable ASCII characters of each side, with any word the
+/// engine forbids in a label masked, so a hostile receipt cannot make a long, multi-line or
+/// forbidden-word message.
+pub fn compare_receipt(generated: &str, committed: &[u8]) -> Result<(), Failure> {
     let Ok(text) = std::str::from_utf8(committed) else {
         return Err(Failure::finding(
             hw_proof::Code::Hw09,
             "the committed receipt is not UTF-8 text, so it cannot be the receipt this program writes",
         ));
     };
-    hw_proof::check(CHIP, &limits(), &jobs(blocks, specs), text)
+    let (mut a, mut b) = (text.split('\n'), generated.split('\n'));
+    let mut line = 0;
+    loop {
+        line += 1;
+        match (a.next(), b.next()) {
+            (None, None) => return Ok(()),
+            (x, y) if x == y => {}
+            (x, y) => {
+                return Err(Failure::finding(
+                    hw_proof::Code::Hw09,
+                    format!(
+                        "the receipts are stale: line {line} differs; committed {:?}, regenerated {:?}",
+                        echo(x.unwrap_or("<end of file>")),
+                        echo(y.unwrap_or("<end of file>"))
+                    ),
+                ));
+            }
+        }
+    }
+}
+
+/// Printable ASCII only, at most 160 characters, forbidden words masked.
+fn echo(text: &str) -> String {
+    let shown: String = text
+        .chars()
+        .take(160)
+        .map(|c| {
+            if c.is_ascii_graphic() || c == ' ' {
+                c
+            } else {
+                '?'
+            }
+        })
+        .collect();
+    if hw_proof::labels::forbidden_word_in(&shown).is_some() {
+        "<text withheld: carries a forbidden word>".to_string()
+    } else if text.chars().count() > 160 {
+        format!("{shown}...")
+    } else {
+        shown
+    }
+}
+
+/// Regenerate everything and compare with `committed` byte for byte ([`compare_receipt`]). A
+/// committed text that is not UTF-8 is refused before anything is regenerated.
+pub fn check_bytes(blocks: &Blocks, specs: &Specs, committed: &[u8]) -> Result<Generated, Failure> {
+    if std::str::from_utf8(committed).is_err() {
+        compare_receipt("", committed)?;
+    }
+    let generated = generate(blocks, specs)?;
+    compare_receipt(&generated.text, committed)?;
+    Ok(generated)
 }

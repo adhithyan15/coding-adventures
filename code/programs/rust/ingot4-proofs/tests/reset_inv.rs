@@ -14,7 +14,8 @@ use ingot4_proofs::stack_spec::{Field, StackLayout};
 use ingot4_proofs::{
     block_reset_claim, generate, jobs, limits, reset_id, stack_inv_claim, stack_under_inv_claim,
     Blocks, Specs, ACC_ID, INV_STACK12_ID, INV_STACK3_ID, INV_STACK8_ID, PC12_ID, PC8_ID,
-    REGS4X1_ID, STACK12_ID, STACK12_INV_ID, STACK3_ID, STACK3_INV_ID, STACK8_ID, STACK8_INV_ID,
+    REGS4X1_ID, REGS_ID, STACK12_ID, STACK12_INV_ID, STACK3_ID, STACK3_INV_ID, STACK8_ID,
+    STACK8_INV_ID,
 };
 
 fn blocks() -> Blocks {
@@ -50,7 +51,7 @@ fn ptr_of(w: usize, s: &[bool]) -> u8 {
 
 // ------------------------------------------------------------------ reset --
 
-/// `(claim id, the block, which rst predicate)` of the seven reset claims.
+/// `(claim id, the block, which rst predicate)` of the eight reset claims.
 fn reset_cases(b: &Blocks) -> Vec<(&'static str, &FlatNetlist, RstAt)> {
     vec![
         (PC8_ID, &b.pc8, PC_RST),
@@ -59,6 +60,7 @@ fn reset_cases(b: &Blocks) -> Vec<(&'static str, &FlatNetlist, RstAt)> {
         (STACK8_ID, &b.stack8, STACK_RST),
         (STACK12_ID, &b.stack12, STACK_RST),
         (STACK3_ID, &b.stack3, STACK_RST),
+        (REGS_ID, &b.regs, REGS_RST),
         (REGS4X1_ID, &b.regs4x1, REGS_RST),
     ]
 }
@@ -70,8 +72,6 @@ fn the_rst_predicates_read_the_pin_named_rst() {
         assert_eq!(net.inputs[rst.0].name, "rst", "{id}");
         assert_eq!(net.inputs[rst.0].width, 1, "{id}");
     }
-    // The real register file has the same port list as its scaled sibling at the front.
-    assert_eq!(b.regs.inputs[REGS_RST.0].name, "rst");
 }
 
 #[test]

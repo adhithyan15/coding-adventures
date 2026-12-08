@@ -1418,9 +1418,7 @@ As built in `ingot4-proofs` (slice 2), the three stack rows above are one per st
 `gate/ingot4/inv/stack-ptr-w8/{base,step}` (and `-w12`, `model/inv/stack-ptr-w3`), and the step claim
 under it `gate/ingot4/stack-w8-under-inv/miter` (and `-w12`, `model/stack-d3-w3-under-inv`), which cites
 both. The all-states stack claims (`stack-w8` and the others) remain. The program counter,
-accumulator and register-file reset claims are `<block>/reset`; the 16 x 4 register file's is not
-yet emitted (the engine's reset control search truncates its candidate list at 256 before the
-reset-network candidate; see `ingot4-proofs/README.md`).
+accumulator and register-file reset claims are `<block>/reset` (`regfile-16x4/reset` and `model/regfile-4x1/reset`).
 | `gate/ingot4/step-refinement` | `refine`, `K = 2`, **including the address-bus observation at each clock** (section 5.6; there is no separate observation-free row to cite) | sat-drat (case-split on failure to fit the budget) | state, two ROM bytes, `TEST`, reset input | `checked`; supports `gate.isa-equivalence` and `uarch.fetch.pc-trace` |
 | `gate/ingot4/bmc/...` | `bmc(N)` for any invariant that is not inductive | sat-drat | | `bounded(N)` only |
 

@@ -1,7 +1,7 @@
 # ingot4-proofs
 
 The first chip client of the hardware-proof engine (`code/packages/rust/hw-proof`, spec
-`code/specs/VER18-hardware-proofs.md`). It asks one question of eleven Ingot-4 block claims (plus, since slice 2, seven reset claims, three
+`code/specs/VER18-hardware-proofs.md`). It asks one question of eleven Ingot-4 block claims (plus, since slice 2, eight reset claims, three
 stack-pointer invariants and three stack claims stated under them): three combinational blocks, the 4-bit
 **ALU**, the **instruction decoder** and the **JCN condition**; three sequential ones, the
 **program counter** (at the profile widths W = 8 and W = 12) and the **accumulator + carry**;
@@ -156,6 +156,7 @@ gate/ingot4/acc-cy/reset           sat-drat    rung checked     control sat
 gate/ingot4/stack-w8/reset         sat-drat    rung checked     control sat
 gate/ingot4/stack-w12/reset        sat-drat    rung checked     control sat
 gate/ingot4/model/stack-d3-w3/reset  sat-drat  rung checked     control sat
+gate/ingot4/regfile-16x4/reset     sat-drat    rung checked     control sat
 gate/ingot4/model/regfile-4x1/reset  sat-drat  rung checked     control sat
 gate/ingot4/inv/stack-ptr-w8/{base,step}        induction k=1   rung checked   (ptr != 3)
 gate/ingot4/inv/stack-ptr-w12/{base,step}       induction k=1   rung checked
@@ -298,8 +299,8 @@ reachable or not; the slice-2 claims that follow state what is true of the reach
 The engine now has `reset`, `invariant` and citation claims, and this program uses them.
 
 **Reset claims** (`src/reset_spec.rs`), `<block>/reset`, one per sequential block: PC at W = 8
-and W = 12, accumulator + carry, the return stack at W = 8, W = 12 and W = 3, and the scaled
-4 x 1 register file. Each says: for **every** state (reachable or not) and every input with
+and W = 12, accumulator + carry, the return stack at W = 8, W = 12 and W = 3, the real 16 x 4 register file and the scaled
+4 x 1 one. Each says: for **every** state (reachable or not) and every input with
 `rst = 1`, one clock leaves every flop at its documented initial value. That value is all zero
 for every flop (PF46 section 5 and PF46d section 7; the generators build each storage bit as an
 async-reset flop with reset value 0, and the claim checks that against the netlist, flop by
@@ -335,14 +336,10 @@ state has `ptr = 3` and `rst = 0`, at W = 3, 8 and 12. Dropping the invariant is
 claim; the specification's `(3 + 1) mod 3` and its read of slot `(3 - 1) mod 3` differ from what
 the netlist does at 3 (it indexes like 2).
 
-**Open item: the 16 x 4 register file has no reset claim.** The first-form reset claim on
-`regfile-16x4` is refused with `HW06` ("none of the 256 candidate mutations ... made the
-obligation SAT"): the engine truncates the reset/base candidate list to `max_candidates` (256)
-*before* it appends the whole-reset-network candidate, and the catalogue of that netlist's cone
-(64 flops, many cells) already fills 256 entries with cell edits, none of which breaks reset, so the
-control search never reaches the flop edits. This is an engine limit, not a netlist finding (the scaled 4 x 1 register file, same generator, passes, and so
-do the other blocks). Its reset is covered by the step claim (`rst = 1` gives next state 0, one
-clock, from every state) and by the 4 x 1 sibling's reset row, which is a model.
+The **16 x 4 register file's reset claim** (`regfile-16x4/reset`, 64 flops, init all zero) was first
+refused by the engine (`HW06`: its control search cut the candidate list at 256 before the
+reset-network candidate, and 256 cell edits in that cone break nothing about reset). The engine now
+reserves slots for flop edits and the reset-network edit, and the claim passes.
 
 Only solver-independent facts are committed (digests of the netlist, the specification text and
 the CNF, counts, verdict, control kind). Conflicts, checker work and the certificate id are
@@ -357,7 +354,7 @@ they assume: the Tseitin encoder, the checker, and that the specification is a f
 of PF46. Nothing here claims more, and a test scans the labels, messages, sources and this
 README for the words the engine forbids (VER18 8.6).
 
-What is **not** covered: the fetch/top level (a later slice); a reset claim for the 16 x 4 register file (see above), `bmc` claims, and the second form of the reset claim; the specifications are this program's
+What is **not** covered: the fetch/top level (a later slice); `bmc` claims, and the second form of the reset claim; the specifications are this program's
 reading of PF46, written independently of the netlist but by the same author as the claims;
 the oracle disagreements (PF46 makes the opcodes `0x02..0x0F`, `0xFE`, `0xFF`, `SRC` and `ISZ`
 one-byte no-ops, unlike `intel4004-gatelevel`) are decided by PF46.
