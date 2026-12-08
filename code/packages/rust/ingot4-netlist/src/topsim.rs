@@ -244,7 +244,7 @@ impl TopCpu {
     }
 
     /// The 4-bit `dbg` pins (`ACC`, or the peeked register while halted).
-    pub fn dbg(&self) -> Result<u8, TopError> {
+    pub fn dbg_pins(&self) -> Result<u8, TopError> {
         Ok((self.sim.read("dbg")? & 0xF) as u8)
     }
 
@@ -316,7 +316,7 @@ impl TopCpu {
             return Err(TopError::NotHalted);
         }
         self.sim.set_input("rom_data", u64::from(reg & 0xF))?;
-        self.dbg()
+        self.dbg_pins()
     }
 
     /// All architectural state, read from the flip-flops.

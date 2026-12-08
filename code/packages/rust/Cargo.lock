@@ -8589,6 +8589,7 @@ dependencies = [
  "hnl-builder",
  "intel4004-gatelevel",
  "intel4004-simulator",
+ "nib-compiler",
  "serde_json",
 ]
 

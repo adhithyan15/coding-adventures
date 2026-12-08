@@ -244,9 +244,9 @@ pub fn top(b: &mut NetlistBuilder, w: usize) {
     b.dff_r_into(halted_next, clk, rst, halted);
 
     // ---- outputs ------------------------------------------------------------
-    let dbg = b.mux_bus(&acc, &rdata, halted);
+    let shown = b.mux_bus(&acc, &rdata, halted);
     b.output_bus("rom_addr", &pco.q);
-    b.output_bus("dbg", &dbg);
+    b.output_bus("dbg", &shown);
     b.output_sig("cy", cy);
     b.output_sig("halted", halted);
     b.output_sig("phase", phase);

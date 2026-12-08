@@ -2,11 +2,12 @@
 //!
 //! Ingot-4 is our own 4-bit CPU (spec PF46): the 21-opcode subset of the
 //! Intel 4004 that the Nib compiler emits, executed one byte per clock.  This
-//! crate is the first half of "the CPU as a netlist": **six block generators**
-//! written on the chip-generic [`hnl_builder`] kit.  Wiring them into the whole
-//! CPU (fetch phase, instruction register, `HALTED`, pins) is a separate work
-//! item; here every block is built and verified *on its own* against the
-//! `intel4004-gatelevel` oracle, and one test wires all six into a mini-core.
+//! crate holds **six block generators** written on the chip-generic
+//! [`hnl_builder`] kit, each verified *on its own* against the
+//! `intel4004-gatelevel` oracle, and the **top level** ([`build_top`], spec
+//! PF46d) that wires them into the whole CPU (fetch phase, instruction register,
+//! `HALTED`, pins).  [`TopCpu`] runs that CPU on the HNL simulator, feeding it
+//! bytes from a ROM slice.
 //!
 //! ```text
 //!                 phase, opcode byte
