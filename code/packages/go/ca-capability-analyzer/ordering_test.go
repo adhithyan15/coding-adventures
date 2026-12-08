@@ -562,26 +562,41 @@ func assertOrderingLedger(t *testing.T, scopes *ScopedAnalysisResult, events []o
 }
 
 func sameDetectionMultiset(left, right []DetectedCapability) bool {
-	key := func(items []DetectedCapability) map[DetectedCapability]int {
-		counts := make(map[DetectedCapability]int, len(items))
-		for _, item := range items {
-			counts[item]++
-		}
-		return counts
+	if len(left) != len(right) {
+		return false
 	}
-	return reflect.DeepEqual(key(left), key(right))
+	matched := make([]bool, len(right))
+	for _, item := range left {
+		found := false
+		for index, candidate := range right {
+			if !matched[index] && reflect.DeepEqual(item, candidate) {
+				matched[index] = true
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
 }
 
 func sameViolationMultiset(left, right []Violation) bool {
-	counts := make(map[Violation]int, len(left))
+	if len(left) != len(right) {
+		return false
+	}
+	matched := make([]bool, len(right))
 	for _, item := range left {
-		counts[item]++
-	}
-	for _, item := range right {
-		counts[item]--
-	}
-	for _, count := range counts {
-		if count != 0 {
+		found := false
+		for index, candidate := range right {
+			if !matched[index] && reflect.DeepEqual(item, candidate) {
+				matched[index] = true
+				found = true
+				break
+			}
+		}
+		if !found {
 			return false
 		}
 	}
