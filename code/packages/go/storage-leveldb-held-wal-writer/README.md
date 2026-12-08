@@ -6,7 +6,10 @@ acknowledged batches into an active memtable. It keeps the recovered immutable
 run as the read fallback and honors tombstones in the active table.
 
 `LastSequence` returns the current acknowledged high-water sequence under a
-short publication read lock. It includes the manifest/recovered starting
+short publication read lock. `FreezeRuns` captures the immutable recovered WAL
+segment and a detached copy of the acknowledged active memtable together with
+their `LastSequence` cutoff. It waits for an in-flight physical write to finish,
+refuses poisoned writers, and shares the publication read lock with `Get`. It includes the manifest/recovered starting
 maximum and advances only after a batch is durably acknowledged and installed;
 it remains readable during a pending or failed Sync.
 

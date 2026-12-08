@@ -1,16 +1,21 @@
 package storageleveldblivetableset
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
+	"reflect"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	storageleveldbfilerange "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-file-range"
 	storageleveldbinternalkey "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-internal-key"
+	storageleveldbliveopen "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-live-table-open"
 	storageleveldbtablecatalog "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-table-catalog"
 	storageleveldbpoint "github.com/adhithyan15/coding-adventures/code/packages/go/storage-leveldb-table-point"
 	storagesstblockhandle "github.com/adhithyan15/coding-adventures/code/packages/go/storage-sst-block-handle"
@@ -23,18 +28,24 @@ import (
 type testFS struct {
 	mu        sync.Mutex
 	files     map[string]*testFile
+	openFn    func(string) (fs.File, error)
 	opens     []string
 	panicName string
 }
 
 func (directory *testFS) Open(name string) (fs.File, error) {
 	directory.mu.Lock()
-	defer directory.mu.Unlock()
 	directory.opens = append(directory.opens, name)
-	if name == directory.panicName {
+	panicName := directory.panicName
+	openFn := directory.openFn
+	file := directory.files[name]
+	directory.mu.Unlock()
+	if name == panicName {
 		panic("admission panic")
 	}
-	file := directory.files[name]
+	if openFn != nil {
+		return openFn(name)
+	}
 	if file == nil {
 		return nil, fs.ErrNotExist
 	}
@@ -64,11 +75,11 @@ func (file *testFile) ReadAt(dst []byte, offset int64) (int, error) {
 	file.reads++
 	err := file.readErr
 	entered, release := file.entered, file.release
-	file.mu.Unlock()
 	block := file.blockNext && entered != nil
 	if block {
 		file.blockNext = false
 	}
+	file.mu.Unlock()
 	if block {
 		close(entered)
 		<-release
@@ -185,6 +196,339 @@ func TestOpenAndLookupUseHeldOwnersAndCheckExtentBeforeReads(t *testing.T) {
 	}
 	if _, err := set.Lookup(metadata(99, 0), nil, 9); err != fs.ErrClosed {
 		t.Fatalf("closed lookup error=%v", err)
+	}
+}
+
+func TestAddAdmitsAnyPositiveUniqueNumberAndPreservesAdmissionCloseOrder(t *testing.T) {
+	firstBytes := tableBytes(t, "first", "one")
+	addedBytes := tableBytes(t, "added", "two")
+	first := &testFile{name: "000010.ldb", data: firstBytes}
+	addedHigh := &testFile{name: "000020.ldb", data: addedBytes}
+	addedLow := &testFile{name: "000005.ldb", data: addedBytes}
+	var closeOrder []string
+	first.closeOrder, addedHigh.closeOrder, addedLow.closeOrder = &closeOrder, &closeOrder, &closeOrder
+	directory := &testFS{files: map[string]*testFile{first.name: first, addedHigh.name: addedHigh, addedLow.name: addedLow}}
+	set, err := Open(directory, []storageleveldbtablecatalog.Table{binding(10, first.name, firstBytes)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := set.Add(directory, binding(20, addedHigh.name, addedBytes)); err != nil {
+		t.Fatal(err)
+	}
+	if err := set.Add(directory, binding(5, addedLow.name, addedBytes)); err != nil {
+		t.Fatalf("out-of-order addition: %v", err)
+	}
+	beforeOpens := len(directory.opens)
+	if err := set.Add(directory, binding(20, addedHigh.name, addedBytes)); err != ErrDuplicateFileNumber {
+		t.Fatalf("duplicate error=%v", err)
+	}
+	if len(directory.opens) != beforeOpens {
+		t.Fatalf("known duplicate touched directory: opens %d -> %d", beforeOpens, len(directory.opens))
+	}
+	for _, number := range []uint64{5, 10, 20} {
+		entry := map[uint64]struct {
+			name string
+			data []byte
+		}{5: {"added", addedBytes}, 10: {"first", firstBytes}, 20: {"added", addedBytes}}[number]
+		got, err := set.Lookup(metadata(number, uint64(len(entry.data))), []byte(entry.name), 9)
+		if err != nil || got.Kind != storageleveldbpoint.Value {
+			t.Fatalf("lookup number %d=(%+v,%v)", number, got, err)
+		}
+	}
+	if err := set.Close(); err != nil {
+		t.Fatal(err)
+	}
+	wantOrder := []string{addedLow.name, addedHigh.name, first.name}
+	if !reflect.DeepEqual(closeOrder, wantOrder) {
+		t.Fatalf("close order=%v, want %v", closeOrder, wantOrder)
+	}
+}
+
+func TestAddRejectsZeroClosedAndBadCandidateWithoutAdoption(t *testing.T) {
+	set, err := Open(nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory := &testFS{}
+	if err := set.Add(directory, binding(0, "000000.ldb", nil)); err != ErrInvalidBindingOrder {
+		t.Fatalf("zero number error=%v", err)
+	}
+	if len(directory.opens) != 0 {
+		t.Fatalf("zero number touched directory: %v", directory.opens)
+	}
+
+	valid := tableBytes(t, "key", "value")
+	badExtent := &testFile{name: "000001.ldb", data: valid}
+	directory.files = map[string]*testFile{badExtent.name: badExtent}
+	if err := set.Add(directory, binding(1, badExtent.name, append(bytes.Clone(valid), 0))); err != storageleveldbliveopen.ErrDeclaredSizeMismatch {
+		t.Fatalf("bad extent error=%v", err)
+	}
+	if badExtent.closes != 1 {
+		t.Fatalf("bad extent candidate closes=%d", badExtent.closes)
+	}
+
+	badCRCBytes := bytes.Clone(valid)
+	badCRCBytes[len(badCRCBytes)-1] ^= 0xff
+	badCRC := &testFile{name: "000002.ldb", data: badCRCBytes}
+	directory.files[badCRC.name] = badCRC
+	if err := set.Add(directory, binding(2, badCRC.name, badCRCBytes)); err == nil {
+		t.Fatal("bad table checksum admitted")
+	}
+	if badCRC.closes != 1 {
+		t.Fatalf("bad CRC candidate closes=%d", badCRC.closes)
+	}
+	badGeometryBytes := bytes.Clone(valid)
+	footerAt := len(badGeometryBytes) - storagessttablefooter.FooterSize
+	footer, err := storagessttablefooter.Decode(badGeometryBytes[footerAt:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	footer.Index.Offset = uint64(len(badGeometryBytes) + 1)
+	encodedFooter, err := storagessttablefooter.Encode(footer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	copy(badGeometryBytes[footerAt:], encodedFooter)
+	badGeometry := &testFile{name: "000003.ldb", data: badGeometryBytes}
+	directory.files[badGeometry.name] = badGeometry
+	if err := set.Add(directory, binding(3, badGeometry.name, badGeometryBytes)); err == nil {
+		t.Fatal("bad table geometry admitted")
+	}
+	if badGeometry.closes != 1 {
+		t.Fatalf("bad geometry candidate closes=%d", badGeometry.closes)
+	}
+	if _, err := set.Lookup(metadata(1, 0), nil, 0); err != ErrUnknownFileNumber {
+		t.Fatalf("failed candidates changed set: %v", err)
+	}
+	if err := set.Close(); err != nil {
+		t.Fatal(err)
+	}
+	beforeOpens := len(directory.opens)
+	if err := set.Add(directory, binding(3, "000003.ldb", valid)); err != fs.ErrClosed {
+		t.Fatalf("closed Add error=%v", err)
+	}
+	if err := set.Add(directory, binding(0, "000000.ldb", nil)); err != fs.ErrClosed {
+		t.Fatalf("closed zero-number Add error=%v", err)
+	}
+	if len(directory.opens) != beforeOpens {
+		t.Fatalf("closed Add touched directory: %v", directory.opens)
+	}
+}
+
+func FuzzAddNumberAdmission(f *testing.F) {
+	f.Add([]byte{7, 5, 9, 7, 0})
+	f.Add([]byte{0})
+	f.Add([]byte{255, 1, 2})
+	f.Fuzz(func(t *testing.T, numbers []byte) {
+		if len(numbers) > 16 {
+			t.Skip()
+		}
+		data := tableBytes(t, "key", "value")
+		directory := &testFS{files: make(map[string]*testFile)}
+		set, err := Open(nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		admitted := make(map[uint64]*testFile)
+		for _, raw := range numbers {
+			number := uint64(raw)
+			name := fmt.Sprintf("%06d.ldb", number)
+			if directory.files[name] == nil {
+				directory.files[name] = &testFile{name: name, data: data}
+			}
+			candidate := directory.files[name]
+			err := set.Add(directory, binding(number, name, data))
+			switch {
+			case number == 0:
+				if err != ErrInvalidBindingOrder {
+					t.Fatalf("zero admission error=%v", err)
+				}
+			case admitted[number] != nil:
+				if err != ErrDuplicateFileNumber {
+					t.Fatalf("duplicate %d error=%v", number, err)
+				}
+			case err != nil:
+				t.Fatalf("new number %d error=%v", number, err)
+			default:
+				admitted[number] = candidate
+			}
+		}
+		for number := range admitted {
+			got, err := set.Lookup(metadata(number, uint64(len(data))), []byte("key"), 9)
+			if err != nil || got.Kind != storageleveldbpoint.Value || string(got.Value) != "value" {
+				t.Fatalf("admitted lookup %d=(%+v,%v)", number, got, err)
+			}
+		}
+		if err := set.Close(); err != nil {
+			t.Fatal(err)
+		}
+		for number, file := range admitted {
+			if file.closes != 1 {
+				t.Fatalf("file %d close count=%d", number, file.closes)
+			}
+		}
+	})
+}
+
+func TestAddValidationDoesNotBlockExistingLookup(t *testing.T) {
+	firstBytes := tableBytes(t, "old", "value")
+	addedBytes := tableBytes(t, "new", "value")
+	first := &testFile{name: "000001.ldb", data: firstBytes}
+	entered, release := make(chan struct{}), make(chan struct{})
+	candidate := &testFile{name: "000002.ldb", data: addedBytes, entered: entered, release: release, blockNext: true}
+	directory := &testFS{files: map[string]*testFile{first.name: first, candidate.name: candidate}}
+	set, err := Open(directory, []storageleveldbtablecatalog.Table{binding(1, first.name, firstBytes)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	added := make(chan error, 1)
+	go func() { added <- set.Add(directory, binding(2, candidate.name, addedBytes)) }()
+	<-entered
+	lookup := make(chan error, 1)
+	go func() {
+		got, err := set.Lookup(metadata(1, uint64(len(firstBytes))), []byte("old"), 9)
+		if err == nil && got.Kind != storageleveldbpoint.Value {
+			err = errors.New("existing lookup returned no value")
+		}
+		lookup <- err
+	}()
+	select {
+	case err := <-lookup:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Add held the set lock during table validation")
+	}
+	close(release)
+	if err := <-added; err != nil {
+		t.Fatal(err)
+	}
+	if err := set.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAddCloseDuringValidationRejectsAndClosesCandidate(t *testing.T) {
+	firstBytes := tableBytes(t, "old", "value")
+	addedBytes := tableBytes(t, "new", "value")
+	first := &testFile{name: "000001.ldb", data: firstBytes}
+	entered, release := make(chan struct{}), make(chan struct{})
+	candidate := &testFile{name: "000002.ldb", data: addedBytes, entered: entered, release: release, blockNext: true}
+	directory := &testFS{files: map[string]*testFile{first.name: first, candidate.name: candidate}}
+	set, err := Open(directory, []storageleveldbtablecatalog.Table{binding(1, first.name, firstBytes)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	added := make(chan error, 1)
+	go func() { added <- set.Add(directory, binding(2, candidate.name, addedBytes)) }()
+	<-entered
+	if err := set.Close(); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	if err := <-added; err != fs.ErrClosed {
+		t.Fatalf("Add after Close error=%v", err)
+	}
+	if candidate.closes != 1 {
+		t.Fatalf("losing candidate close count=%d", candidate.closes)
+	}
+}
+
+func TestConcurrentDuplicateAddsCloseLosingCandidateOnce(t *testing.T) {
+	firstBytes := tableBytes(t, "old", "value")
+	candidateBytes := tableBytes(t, "new", "value")
+	first := &testFile{name: "000001.ldb", data: firstBytes}
+	entered := []chan struct{}{make(chan struct{}), make(chan struct{})}
+	release := make(chan struct{})
+	candidates := []*testFile{
+		{name: "000007.ldb", data: candidateBytes, entered: entered[0], release: release, blockNext: true},
+		{name: "000007.ldb", data: candidateBytes, entered: entered[1], release: release, blockNext: true},
+	}
+	var opened atomic.Uint32
+	directory := &testFS{files: map[string]*testFile{first.name: first}}
+	directory.openFn = func(name string) (fs.File, error) {
+		if name == first.name {
+			return first, nil
+		}
+		index := opened.Add(1) - 1
+		if int(index) >= len(candidates) {
+			return nil, fs.ErrNotExist
+		}
+		return candidates[index], nil
+	}
+	set, err := Open(directory, []storageleveldbtablecatalog.Table{binding(1, first.name, firstBytes)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	results := make(chan error, 2)
+	for range candidates {
+		go func() { results <- set.Add(directory, binding(7, candidates[0].name, candidateBytes)) }()
+	}
+	<-entered[0]
+	<-entered[1]
+	close(release)
+	firstErr, secondErr := <-results, <-results
+	if !((firstErr == nil && secondErr == ErrDuplicateFileNumber) || (secondErr == nil && firstErr == ErrDuplicateFileNumber)) {
+		t.Fatalf("duplicate Add results=(%v,%v)", firstErr, secondErr)
+	}
+	closed := 0
+	for _, candidate := range candidates {
+		if candidate.closes != 0 {
+			closed++
+			if candidate.closes != 1 {
+				t.Fatalf("candidate closed %d times", candidate.closes)
+			}
+		}
+	}
+	if closed != 1 {
+		t.Fatalf("closed losing candidates=%d", closed)
+	}
+	if err := set.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, candidate := range candidates {
+		if candidate.closes != 1 {
+			t.Fatalf("candidate final close count=%d", candidate.closes)
+		}
+	}
+}
+
+func TestAddDuplicateRefusalSurvivesLosingCandidateCloseError(t *testing.T) {
+	data := tableBytes(t, "key", "value")
+	closeErr := errors.New("candidate close failed")
+	entered, release := make(chan struct{}), make(chan struct{})
+	slow := &testFile{name: "000007.ldb", data: data, entered: entered, release: release, blockNext: true, closeErr: closeErr}
+	fast := &testFile{name: "000007.ldb", data: data}
+	var calls atomic.Uint32
+	directory := &testFS{openFn: func(string) (fs.File, error) {
+		if calls.Add(1) == 1 {
+			return slow, nil
+		}
+		return fast, nil
+	}}
+	set, err := Open(nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slowResult := make(chan error, 1)
+	go func() { slowResult <- set.Add(directory, binding(7, slow.name, data)) }()
+	<-entered
+	if err := set.Add(directory, binding(7, fast.name, data)); err != nil {
+		t.Fatalf("fast candidate admission=%v", err)
+	}
+	close(release)
+	if err := <-slowResult; err != ErrDuplicateFileNumber {
+		t.Fatalf("duplicate refusal replaced by candidate close error: %v", err)
+	}
+	if slow.closes != 1 {
+		t.Fatalf("losing candidate close count=%d", slow.closes)
+	}
+	if err := set.Close(); err != nil {
+		t.Fatalf("winner close error=%v", err)
+	}
+	if fast.closes != 1 {
+		t.Fatalf("winning candidate close count=%d", fast.closes)
 	}
 }
 

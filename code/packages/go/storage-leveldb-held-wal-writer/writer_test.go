@@ -584,3 +584,125 @@ func FuzzHeldWriterRoundTrips(f *testing.F) {
 var _ Device = (*memoryDevice)(nil)
 var _ io.ReaderAt = (*memoryDevice)(nil)
 var _ io.WriterAt = (*memoryDevice)(nil)
+
+func TestFreezeRunsRetainsRecoveredAndActiveDetachedSegments(t *testing.T) {
+	baseline := batchFrame(t, 4,
+		storageleveldbwritebatch.Operation{Kind: storageleveldbwritebatch.Put, Key: []byte("recovered-a"), Value: []byte("base-a")},
+		storageleveldbwritebatch.Operation{Kind: storageleveldbwritebatch.Put, Key: []byte("recovered-b"), Value: []byte("base-b")},
+	)
+	device := newMemoryDevice(baseline)
+	writer, _, err := Open(device, int64(len(baseline)), 0, testLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := writer.FreezeRuns()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Recovered.Len() != 2 || first.Active.Len() != 0 || first.LastSequence != 5 {
+		t.Fatalf("first snapshot recovered=%d active=%d cutoff=%d", first.Recovered.Len(), first.Active.Len(), first.LastSequence)
+	}
+	if _, err := writer.Write([]storageleveldbwritebatch.Operation{
+		{Kind: storageleveldbwritebatch.Put, Key: []byte("active-a"), Value: []byte("live-a")},
+		{Kind: storageleveldbwritebatch.Delete, Key: []byte("recovered-a")},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	second, err := writer.FreezeRuns()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.Recovered.Len() != 2 || second.Active.Len() != 2 || second.LastSequence != 7 {
+		t.Fatalf("second snapshot recovered=%d active=%d cutoff=%d", second.Recovered.Len(), second.Active.Len(), second.LastSequence)
+	}
+	if first.Active.Len() != 0 || first.Recovered.Len() != 2 || first.LastSequence != 5 {
+		t.Fatalf("later write mutated first snapshot: %+v", first)
+	}
+	repeated, err := writer.FreezeRuns()
+	if err != nil || !reflect.DeepEqual(repeated, second) {
+		t.Fatalf("repeated snapshot=%+v err=%v, want identical %+v", repeated, err, second)
+	}
+	if _, err := writer.Write([]storageleveldbwritebatch.Operation{{Kind: storageleveldbwritebatch.Put, Key: []byte("active-b"), Value: []byte("live-b")}}); err != nil {
+		t.Fatal(err)
+	}
+	third, err := writer.FreezeRuns()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if third.Active.Len() != 3 || third.LastSequence != 8 || second.Active.Len() != 2 || second.LastSequence != 7 {
+		t.Fatalf("snapshots changed across later write: second=%+v third=%+v", second, third)
+	}
+	entry, ok := second.Active.EntryAt(0)
+	if !ok || !bytes.Equal(entry.Value, []byte("live-a")) {
+		t.Fatalf("detached active entry=%+v ok=%v", entry, ok)
+	}
+}
+
+func TestFreezeRunsDrainsCompetingWriteAndCapturesItsAcknowledgedBatch(t *testing.T) {
+	device := newMemoryDevice(nil)
+	writer, _, err := Open(device, 0, 0, testLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	entered, release := device.blockOneSync()
+	writeDone := make(chan error, 1)
+	go func() {
+		_, err := writer.Write([]storageleveldbwritebatch.Operation{{Kind: storageleveldbwritebatch.Put, Key: []byte("pending"), Value: []byte("acknowledged")}})
+		writeDone <- err
+	}()
+	<-entered
+	snapshotDone := make(chan struct {
+		snapshot FrozenRuns
+		err      error
+	}, 1)
+	go func() {
+		snapshot, err := writer.FreezeRuns()
+		snapshotDone <- struct {
+			snapshot FrozenRuns
+			err      error
+		}{snapshot: snapshot, err: err}
+	}()
+	select {
+	case got := <-snapshotDone:
+		close(release)
+		t.Fatalf("FreezeRuns returned during physical Sync: %+v err=%v", got.snapshot, got.err)
+	case <-time.After(25 * time.Millisecond):
+	}
+	close(release)
+	if err := <-writeDone; err != nil {
+		t.Fatal(err)
+	}
+	got := <-snapshotDone
+	if got.err != nil || got.snapshot.Recovered.Len() != 0 || got.snapshot.Active.Len() != 1 || got.snapshot.LastSequence != 1 {
+		t.Fatalf("snapshot after writer drain=%+v err=%v", got.snapshot, got.err)
+	}
+	entry, ok := got.snapshot.Active.EntryAt(0)
+	if !ok || !bytes.Equal(entry.Value, []byte("acknowledged")) {
+		t.Fatalf("captured entry=%+v ok=%v", entry, ok)
+	}
+}
+
+func TestFreezeRunsRefusesNilUninitializedAndPoisonedWriters(t *testing.T) {
+	var nilWriter *Writer
+	if snapshot, err := nilWriter.FreezeRuns(); !reflect.DeepEqual(snapshot, FrozenRuns{}) || err != ErrNilWriter {
+		t.Fatalf("nil FreezeRuns=(%+v,%v)", snapshot, err)
+	}
+	if snapshot, err := (&Writer{}).FreezeRuns(); !reflect.DeepEqual(snapshot, FrozenRuns{}) || err != ErrUninitializedWriter {
+		t.Fatalf("uninitialized FreezeRuns=(%+v,%v)", snapshot, err)
+	}
+
+	device := newMemoryDevice(nil)
+	writer, _, err := Open(device, 0, 0, testLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	device.mu.Lock()
+	device.syncErr = errInjected
+	device.mu.Unlock()
+	if _, err := writer.Write([]storageleveldbwritebatch.Operation{{Kind: storageleveldbwritebatch.Put, Key: []byte("poison"), Value: []byte("x")}}); err != errInjected {
+		t.Fatalf("first poisoned write=%v, want exact raw error", err)
+	}
+	if snapshot, err := writer.FreezeRuns(); !reflect.DeepEqual(snapshot, FrozenRuns{}) || !errors.Is(err, ErrWriterPoisoned) || errors.Unwrap(err) != errInjected {
+		t.Fatalf("poisoned FreezeRuns=(%+v,%v), want zero and retained poison", snapshot, err)
+	}
+}

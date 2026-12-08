@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
-
+from _harness import raises
 from logic_gates import mux2, mux4, mux8
 
 
@@ -29,31 +28,31 @@ def _bad_lists(n: int) -> list[object]:
 
 def test_mux4_sel_rejects_non_exact_lists() -> None:
     for bad in _bad_lists(2):
-        with pytest.raises(TypeError, match="list of bits"):
+        with raises(TypeError, match="list of bits"):
             mux4(1, 0, 0, 0, bad)  # type: ignore[arg-type]
 
 
 def test_mux8_rejects_non_exact_lists() -> None:
     for bad in _bad_lists(3):
-        with pytest.raises(TypeError, match="list of bits"):
+        with raises(TypeError, match="list of bits"):
             mux8([0] * 8, bad)  # type: ignore[arg-type]
     for bad in _bad_lists(8):
-        with pytest.raises(TypeError, match="list of bits"):
+        with raises(TypeError, match="list of bits"):
             mux8(bad, [0, 0, 0])  # type: ignore[arg-type]
 
 
 def test_mux2_sel_must_be_exact_int() -> None:
     for bad in ([1], (1,), range(1), {1: 1}, _gen(1), _Alternating([1])):
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             mux2(0, 1, bad)  # type: ignore[arg-type]
 
 
 def test_mux4_mux8_still_work_and_length_checked() -> None:
     assert mux4(0, 0, 0, 1, [1, 1]) == 1
     assert mux8([0] * 7 + [1], [1, 1, 1]) == 1
-    with pytest.raises(ValueError, match="exactly 2"):
+    with raises(ValueError, match="exactly 2"):
         mux4(0, 0, 0, 0, [0])
-    with pytest.raises(ValueError, match="exactly 8"):
+    with raises(ValueError, match="exactly 8"):
         mux8([0] * 7, [0, 0, 0])
-    with pytest.raises(ValueError, match="exactly 3"):
+    with raises(ValueError, match="exactly 3"):
         mux8([0] * 8, [0, 0])
